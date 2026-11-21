@@ -143,6 +143,13 @@ branch; un branch di sola registrazione comincia con `docs-` e non porta codice.
   E prima di `make check` parte **un campionatore della macchina**, `.github/sampler.sh`: ogni 30 secondi scrive carico,
   memoria e processi per nome nella cartella del log della suite, che il passo del log porta via. È uno strumento, non
   una difesa — non fa mai diventare rosso il job —, e lo tiene lo stesso test, con i suoi casi negativi.
+  ***Rivista di nuovo il 2026-11-21*** (risposte 78 e 79 dello stesso branch): **la seconda clausola cade**. 53m39s e
+  56m37s erano le ore in cui il server ha chiuso il job, non ore di una caduta, e nessun dato tiene l'ora di una caduta. **Il
+  40 resta per la prima clausola sola**, e ciò che sa fare è questo: taglia una suite appesa su un runner vivo, e un runner
+  che cade non lo vede. A `f3a25bc` il runner non ha tagliato il passo a 40 minuti, e il server ha chiuso il job 57m32s dopo
+  l'inizio del passo. Il campionatore su ubuntu sopravvive al suo passo e dà i numeri di base; su un runner che cade non
+  porta niente (verificato a `f3a25bc`): per questo guasto non è uno strumento. **Da qui in poi, uno strumento per un runner
+  che cade vale solo se il dato lascia la macchina prima che muoia.**
 - **Un test afferma solo ciò di cui ha costruito le precondizioni.** Se gli serve una macchina
   vera, la dichiara con uno `skipif`, che compare nel riepilogo — un `if` dentro il test no
   (ADR 0031 §6). Una precondizione che non si può costruire dichiarando il sistema si costruisce

@@ -99,6 +99,9 @@ jobs:
       # runs in the background through it, with its streams closed, so the step ends at once; the
       # step of the log carries its file away, and the end of the job stops it. Its failure turns no
       # job red: `continue-on-error`, and every exit of the script is 0. `make check` is unchanged.
+      # ***Revised on 2026-11-21*** (answer 79): when the runner falls its file does not arrive —
+      # at f3a25bc it fell with the runner — so for that fault it is not an instrument; below, at
+      # the step `make check`.
       - name: The machine's sampler
         continue-on-error: true
         run: nohup sh .github/sampler.sh "${{ runner.temp }}/suite-log" > /dev/null 2>&1 < /dev/null &
@@ -116,7 +119,14 @@ jobs:
       # step, that of 354bebf 56m37s into it, both under 65, and neither left a log. The rule,
       # written before the number: the longest healthy macOS step plus a quarter, rounded up to five
       # minutes, and at least ten minutes below the shortest fall — 31m39s × 1.25 = 39m34s: 40,
-      # under 53m39s − 10m = 43m39s.
+      # under 53m39s − 10m = 43m39s. ***Revised again on 2026-11-21*** (answer 78): the second
+      # clause has fallen. 53m39s and 56m37s were the hours the server closed the job, not hours of
+      # a fall, and no data holds the hour of a fall. 40 stands for the first clause alone. What it
+      # does: it cuts a suite that hangs on a runner that is alive; a runner that falls, it does not
+      # see. At f3a25bc (run 44906795702) the runner did not cut this step at 40 minutes, and the
+      # server closed the job 57m32s into it. The sampler, on ubuntu, outlives its step and gives
+      # the numbers of a healthy machine; on a runner that falls it brings nothing, as verified at
+      # f3a25bc: for this fault it is not an instrument (answer 79).
       - name: make check
         timeout-minutes: 40
         env:
