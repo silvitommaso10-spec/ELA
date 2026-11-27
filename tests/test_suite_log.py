@@ -12,7 +12,7 @@ import subprocess
 import sys
 from pathlib import Path
 
-from tests import suite_log
+from tests import own_session, suite_log
 
 REPO = Path(__file__).resolve().parent.parent
 CASES = "tests/suite_log_cases.py"
@@ -92,9 +92,11 @@ STEP = re.compile(
 
 def carried_away(workflow: str) -> bool:
     """Whether the job of ``make check`` sets the variable on its step and uploads the folder in a
-    step that always runs and never turns the job red."""
+    step that always runs and never turns the job red. ***Since 2026-11-27*** (M9.5b) the step runs
+    ``make check`` through the launcher of the suite in a session of its own."""
     return (
-        "env:\n          SUITE_LOG: ${{ runner.temp }}/suite-log\n        run: make check"
+        "env:\n          SUITE_LOG: ${{ runner.temp }}/suite-log\n"
+        f"        run: exec {own_session.COMMAND}"
         in workflow
         and STEP.search(workflow) is not None
     )
