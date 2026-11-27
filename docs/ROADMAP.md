@@ -44,8 +44,13 @@ browser arriva sul PC.
 
 - `M13.15` — Implementata — Le policy di Tommaso arrivano al login e ai file dal browser
 - `M13.17` — Implementata — I file di tutto il computer
+- `M9.5b` — Proposta — La suite in una sessione sua: un processo che la suite ferma non fa cadere il runner
 - `M13.17b` — Proposta — Un test di uno script non lancia un processo vero e non chiama un fornitore vero
 - `M13.11` — Proposta — Il browser sul PC: le capacità di M13.9 e M13.10 sul nodo Windows, e il verdetto che torna in busta
+
+***Annotato il 2026-11-27*** (decisione 146 del branch `m13.11-il-browser-sul-pc`): **`M9.5b` viene prima della chiusura
+di `M13.17b`**, sullo stesso branch. È la riparazione del runner macOS che perde la comunicazione, trovata nei giri di
+diagnosi di M13.17b. Con la riparazione verde riprende la chiusura di M13.17b, e poi viene M13.11 (decisione 153).
 
 ### Tappa 4 — ELA lavora sul codice
 
