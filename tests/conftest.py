@@ -19,16 +19,21 @@ socket — is stopped by nothing here. The fence of the socket is the scripts'
 script of ``scripts/`` launches nothing, connects to nothing and resolves no name of the world in a
 test that did not replace it; no test reads the ``.env`` or the ``ELA_`` variables of whoever runs
 the suite, and every process works in a folder and with a home of the test's.
+
+**And before all of it, the session of the suite** (M9.5b, ADR 0076): on a Mac the suite does not
+start in the session of ``launchd``, where a child it stops makes the kernel hang up its whole
+process group — on the runner of the CI, the runner too. ``tests/own_session.py`` launches it in a
+session of its own, and the sentence of the refusal names how.
 """
 
 from __future__ import annotations
 
-from collections.abc import Generator, Iterator
+from collections.abc import Callable, Generator, Iterator
 from typing import Any
 
 import pytest
 
-from tests import machines, profile_browser, script_fences, suite_log
+from tests import machines, own_session, profile_browser, script_fences, suite_log
 from tests.browser_leftovers import RAN_LAST
 
 NO_NETWORK = script_fences.NO_NETWORK
@@ -78,13 +83,29 @@ def pytest_runtest_makereport(
     return report
 
 
+def the_session_of_the_suite(config: object, kernel: str, session_of: Callable[[int], int]) -> None:
+    """**The suite does not start, on a Mac, in the session of ``launchd``** (M9.5b, ADR 0076):
+    it stops children of its own with ``SIGSTOP``, and there the kernel answers the exit of a
+    process ``launchd`` adopted with ``SIGHUP`` to the whole group — on the runner of the CI, to
+    the runner too. Asked in the main process only, before the collection: a worker of xdist
+    (``workerinput``) was started by a main process that was asked already. The rule and its
+    sentences are the launcher's (``tests/own_session.py``), which the sentence names."""
+    if hasattr(config, "workerinput"):
+        return
+    said = own_session.refusal(kernel, session_of)
+    if said is not None:
+        raise pytest.UsageError(said)
+
+
 @pytest.hookimpl(trylast=True)
 def pytest_configure(config: pytest.Config) -> None:
-    """The mark of the one place (``tests/machines.py``), who this process is for the log of the
-    suite (``tests/suite_log.py``), and **the fences of M13.17b**
+    """**The session of the suite first** (M9.5b): on a Mac, in the session of ``launchd``, the
+    suite does not start. Then the mark of the one place (``tests/machines.py``), who this process
+    is for the log of the suite (``tests/suite_log.py``), and **the fences of M13.17b**
     (``tests/script_fences.py``): once per process, before any fixture of any scope is set up.
     Last among the plugins' own ``pytest_configure``: the folder of pytest's temporary files is
     made by its own."""
+    the_session_of_the_suite(config, machines.here().kernel, machines.session_of)
     suite_log.configured(config)
     config.addinivalue_line(
         "markers",

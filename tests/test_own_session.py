@@ -64,14 +64,16 @@ for name in ("SIGINT", "SIGTERM", "SIGHUP"):
     signal.signal(getattr(signal, name), got)
 write(f"ready {role} {os.getpid()} {os.getpgid(0)} {os.getsid(0)}")
 if role == "child" and "with-a-grandchild" in sys.argv:
-    subprocess.Popen([sys.executable, __file__, record, "grandchild", leave_on])
+    stays = "never" if leave_on == "now" else leave_on
+    subprocess.Popen([sys.executable, __file__, record, "grandchild", stays])
 if leave_on == "now":
     sys.exit(0)
 while True:
     signal.pause()
 """
 """A command that says what it is and every signal it receives, and leaves on the one it is told
-to — or at once, ``now``, or never. With ``with-a-grandchild`` it starts one in its own group."""
+to — or at once, ``now``, or ``never``. With ``with-a-grandchild`` it starts one in its own group,
+which leaves on the same signal, and stays when the command leaves ``now``."""
 
 
 def until(check: Callable[[], bool], what: str, seconds: float = 20.0) -> None:

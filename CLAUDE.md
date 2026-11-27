@@ -117,6 +117,12 @@ branch; un branch di sola registrazione comincia con `docs-` e non porta codice.
   ***Dal 2026-11-10*** (decisione 35 di M13.13): i browser di questa macchina li trova da sé, e ciò
   che resta diverso dal runner è nel docstring di `tests/foreign_machine.py`, con la data — i saltati
   si confrontano lista per lista, file per file, mai nei totali.
+  ***Dal 2026-11-27*** (M9.5b, ADR 0076): **su un Mac la suite non gira nella sessione di `launchd`.** Ferma con
+  `SIGSTOP` dei figli suoi, che stanno nel gruppo di chi l'ha lanciata; lì, alla prima uscita di un processo adottato da
+  `launchd`, il kernel manda `SIGHUP` a tutto il gruppo, e sul runner macOS anche a Runner.Listener. Nella CI `make
+  check` passa da `tests/own_session.py`, che lo lancia in una sessione sua; la suite, all'avvio, rifiuta di partire
+  nella sessione del pid 1 (`tests/conftest.py`). Il fatto: col codice dopo `da241f8` il runner macOS ha perso la
+  comunicazione in 17 job su 24, e il giro micro 45929738560 l'ha riprodotto senza la suite.
 - **Dopo un push si lavora pure in locale, ma non si pusha di nuovo finché il giro di quel push non è
   finito e letto sui tre job.** Un giro annullato da un push non è una verifica: un rosso che nessuno ha
   visto non conta come verde. E la trappola è tolta: in `.github/workflows/ci.yml` `cancel-in-progress`
@@ -150,6 +156,9 @@ branch; un branch di sola registrazione comincia con `docs-` e non porta codice.
   l'inizio del passo. Il campionatore su ubuntu sopravvive al suo passo e dà i numeri di base; su un runner che cade non
   porta niente (verificato a `f3a25bc`): per questo guasto non è uno strumento. **Da qui in poi, uno strumento per un runner
   che cade vale solo se il dato lascia la macchina prima che muoia.**
+  ***Dal 2026-11-27*** (M9.5b, decisione 160): **il campionatore esce da `ci.yml`**, con `.github/sampler.sh` e i suoi
+  due test: il guasto che doveva vedere è trovato, e il runner perso non è più affare del limite (ADR 0076). Il limite
+  resta 40, per la prima clausola, e taglia una suite appesa su un runner vivo perché il passo del log porti via il log.
 - **Un test afferma solo ciò di cui ha costruito le precondizioni.** Se gli serve una macchina
   vera, la dichiara con uno `skipif`, che compare nel riepilogo — un `if` dentro il test no
   (ADR 0031 §6). Una precondizione che non si può costruire dichiarando il sistema si costruisce

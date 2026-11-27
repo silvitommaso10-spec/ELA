@@ -78,6 +78,14 @@ def here() -> Machine:
     return Machine(platform.system(), sys.platform, os.environ.get("GITHUB_ACTIONS") == "true")
 
 
+def session_of(pid: int) -> int:
+    """The session ``pid`` is in, as the kernel numbers it (``os.getsid``; ``0`` is this process).
+    The reading the guard of M9.5b is given (``tests/conftest.py``, ``tests/own_session.py``), and
+    it calls it on ``darwin`` only: ``ps -o sess`` says 0 of every process on macOS, and Windows has
+    no ``os.getsid``."""
+    return os.getsid(pid)
+
+
 @dataclass(frozen=True, eq=False)
 class Condition:
     """Something a test needs of the machine — compared by identity: each is written once, here."""
