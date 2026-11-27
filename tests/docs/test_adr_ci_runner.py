@@ -16,17 +16,19 @@ suite that hangs is cut while the runner is alive, and the next step carries the
 day the macOS runner of ``a83da54`` lost communication 53 minutes into ``make check``, and no log
 was left.
 
-***Since 2026-11-21*** (answer 67 B of the same branch): **the machine's sampler starts before
-``make check``, writes in the folder the step of the log carries away, and cannot turn the job
-red** — ``continue-on-error`` on its step, in the background with its streams closed, and no exit
-of ``.github/sampler.sh`` other than 0. On 2026-11-20 the macOS runner fell a second time, under
-the limit of the step, and again said nothing of itself.
+***Since 2026-11-27*** (M9.5b, ADR 0076): **the step ``make check`` is the launcher of the suite
+in a session of its own** — ``exec`` and ``own_session.COMMAND``, the same command the guard of the
+suite names. ``exec``, because the runner signals the process of the step and nothing else. The
+machine's sampler, which from 2026-11-21 ran beside it to see a runner that falls, is gone with its
+two tests (decision 160): for that fault it was not an instrument, and the fault is found.
 """
 
 from __future__ import annotations
 
 import re
 from pathlib import Path
+
+from tests import own_session
 
 ROOT = Path(__file__).resolve().parents[2]
 ADR_PATH = ROOT / "docs" / "adr" / "0053-ci-runner.md"
@@ -252,3 +254,53 @@ def test_a_sampler_that_is_late_elsewhere_in_the_foreground_or_can_fail_is_found
     assert unsampled(workflow, sampler.replace("|| exit 0", "|| exit 1", 1)) == [
         "the sampler can turn the job red"
     ]
+
+
+LAUNCHER_RUN = f"exec {own_session.COMMAND}"
+"""The step ``make check``, as M9.5b writes it: the shell gives its pid to the launcher."""
+SAMPLER_STEP_NAME = "The machine's sampler"
+
+
+def unlaunched(workflow: str) -> list[str]:
+    """What is missing for the suite of the CI to run in a session of its own, through the launcher
+    the guard names, with the Windows job as it was and no sampler left."""
+    missing = []
+    named = steps(workflow)
+    if RUN.findall(named.get("make check", "")) != [LAUNCHER_RUN]:
+        missing.append("the step make check does not exec the launcher")
+    if "own_session" in workflow.split("\n  node-windows:", 1)[1]:
+        missing.append("the Windows job has the launcher")
+    if SAMPLER_STEP_NAME in named or "sampler.sh" in workflow:
+        missing.append("the sampler is still there")
+    return missing
+
+
+def test_the_step_make_check_execs_the_launcher_the_guard_names() -> None:
+    assert unlaunched(CI.read_text(encoding="utf-8")) == []
+    assert not (ROOT / ".github" / "sampler.sh").exists()
+
+
+def test_a_step_that_does_not_exec_the_launcher_or_a_launcher_elsewhere_is_found() -> None:
+    """The negative cases: ``make check`` alone; the launcher without ``exec``; another command;
+    the launcher in the Windows job; the sampler back."""
+    workflow = CI.read_text(encoding="utf-8")
+    line = f"        run: {LAUNCHER_RUN}\n"
+    assert line in workflow
+    alone = workflow.replace(line, "        run: make check\n")
+    no_exec = workflow.replace(line, f"        run: {own_session.COMMAND}\n")
+    another = workflow.replace(line, f"        run: {LAUNCHER_RUN}-linux\n")
+    on_windows = workflow.replace(
+        "        run: uv run pytest -p no:cacheprovider",
+        "        run: .venv/bin/python -I tests/own_session.py uv run pytest -p no:cacheprovider",
+    )
+    sampled = workflow.replace(
+        "      - name: make check\n",
+        f"      - name: {SAMPLER_STEP_NAME}\n        run: sh .github/sampler.sh &\n\n"
+        "      - name: make check\n",
+    )
+
+    assert unlaunched(alone) == ["the step make check does not exec the launcher"]
+    assert unlaunched(no_exec) == ["the step make check does not exec the launcher"]
+    assert unlaunched(another) == ["the step make check does not exec the launcher"]
+    assert unlaunched(on_windows) == ["the Windows job has the launcher"]
+    assert unlaunched(sampled) == ["the sampler is still there"]
