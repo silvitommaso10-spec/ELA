@@ -173,7 +173,8 @@ dalle riservate. **`M13.14b`** è una riparazione di M13.14 trovata dopo la prov
 
 ***Annotato il 2026-12-01*** (decisione 191 del branch `m13.11-il-browser-sul-pc`, alla chiusura di `M13.17b`): si
 registrano fuori dalla fila **`M7.1b`** — ciò che il recinto del socket di M13.17b lascia fuori, la sua risposta 34 — e
-**`M13.9f`** — i due rischi del censimento della sua decisione 104 e il rosso della sua risposta 107.
+**`M13.9f`** — i due rischi del censimento della sua 94, che la decisione 104 manda a registrare, e il rosso della sua
+risposta 107.
 
 - `M7.1b` — Proposta — Un test senza uno script sulla pila può aprire un socket verso il mondo
 - `M9.2` — Proposta — Le liste che restano scritte a mano

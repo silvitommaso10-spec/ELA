@@ -77,10 +77,11 @@ branch; un branch di sola registrazione comincia con `docs-` e non porta codice.
 - **Un test di uno script di `scripts/` non lancia un processo vero e non chiama un fornitore vero.** ***Dal 2026-12-01***
   (M13.17b, decisione 13): `tests/script_fences.py`, installato da `tests/conftest.py` una volta per processo prima di ogni
   fixture di ogni ambito. Con un file di `scripts/` sulla pila — riconosciuto dal file del frame, risolto al momento della
-  chiamata, mai dal nome — un lancio, una connessione o la risoluzione di un nome fallisce forte, con una `BaseException`.
-  Passa solo ciò che il test nomina con la fixture `script_may`, un programma nella cartella temporanea di pytest o un
-  ascolto del processo stesso; un'esenzione non usata fa fallire il test. La suite non legge il `.env` di chi la lancia, e
-  ogni suo processo lavora in una cartella e con una casa sue. Un modo nuovo di far girare uno script lo trova il test a
+  chiamata, mai dal nome — un lancio o una connessione fallisce forte, con una `BaseException`, salvo un programma nella
+  cartella temporanea di pytest, un ascolto del processo stesso o ciò che il test nomina con la fixture `script_may`; e così
+  la risoluzione di un nome che non è di questa macchina. Un'esenzione non usata fa fallire il test. La suite non legge il
+  `.env` di chi la lancia; ogni suo processo ha una casa sua, e ogni processo che fa girare i test lavora in una cartella
+  sua. Un modo nuovo di far girare uno script lo trova il test a
   mondo chiuso, `tests/scripts/test_every_way_a_test_runs_a_script.py`. La guardia di M13.17, solo per `prova_*` e solo
   per i lanci, non c'è più.
 - Tutto ciò che gira in `make check` ha un test che ne dimostra il fallimento nel caso
