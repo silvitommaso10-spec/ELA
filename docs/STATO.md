@@ -92,6 +92,7 @@ le dà, e una fase senza nome è una fase che non ha ancora consegnato una miles
 | 6 — I nodi | `M6.3c` | Implementata | Un task fermato mentre il suo tool gira fa rispondere `run` con un `409`, e lascia lo step `RUNNING` |
 | 6 — I nodi | `M6.3d` | Implementata | Il «ferma» di un task che non ha ancora un piano risponde `404` |
 | 7 — Il modello | `M7.1` | Implementata | `ModelProvider` e provider Anthropic |
+| 7 — Il modello | `M7.1b` | Proposta | Un test senza uno script sulla pila può aprire un socket verso il mondo |
 | 7 — Il modello | `M7.2` | Implementata | Protocollo STARTED e `model.complete` |
 | 7 — Il modello | `M7.3` | Implementata | Model Router |
 | 8 — La porta | `M8.1` | Implementata | Composition root, configurazione e API |
@@ -148,6 +149,7 @@ le dà, e una fase senza nome è una fase che non ha ancora consegnato una miles
 | 13 — Il permesso prima dell'azione | `M13.9c` | Implementata | Solo l'adapter del vault lancia il programma del vault |
 | 13 — Il permesso prima dell'azione | `M13.9d` | Implementata | Un lancio del browser del profilo che a volte non arriva |
 | 13 — Il permesso prima dell'azione | `M13.9e` | Proposta | Un lancio del browser del profilo che in un test, una volta, non è arrivato |
+| 13 — Il permesso prima dell'azione | `M13.9f` | Proposta | Un test che manda un segnale a un pid letto prima, senza guardare di chi è |
 | 13 — Il permesso prima dell'azione | `M13.10` | Implementata | Più passi e i file: una sessione del browser fra gli step, una sequenza di gesti, e i file che entrano ed escono |
 | 13 — Il permesso prima dell'azione | `M13.10b` | Implementata | La domanda a occhio del login, nella prova di M13.10, chiede ciò che non mostra |
 | 13 — Il permesso prima dell'azione | `M13.11` | Proposta | Il browser sul PC: le capacità di M13.9 e M13.10 sul nodo Windows, e il verdetto che torna in busta |
@@ -193,7 +195,7 @@ dimensione del sistema oggi, non la dimensione che aveva quando qualcuno l'ha an
 | Che cosa | Quanti | Contati leggendo |
 |---|---|---|
 | ADR scritti | **75** | `docs/adr/NNNN-*.md` |
-| Milestone | **112, di cui 88 non più `Proposta`** | la riga `- **Stato:**` di ogni documento |
+| Milestone | **114, di cui 88 non più `Proposta`** | la riga `- **Stato:**` di ogni documento |
 | Regole di architettura | **74** | `RULES` in `tests/architecture/` |
 | Contratti import-linter | **16** | `pyproject.toml` |
 | Port | **36** | i `Protocol` di `src/ela/ports.py` |

@@ -171,6 +171,11 @@ M13.9d e M13.13c sono fatte**, con la prova a mano della sezione 34 passata a `f
 Accettate. **`M13.9e` resta Proposta, fuori dalla fila.** **`M13.17` è la prossima**: il suo documento nasce ora, ed esce
 dalle riservate. **`M13.14b`** è una riparazione di M13.14 trovata dopo la prova, fuori dalla fila.
 
+***Annotato il 2026-12-01*** (decisione 191 del branch `m13.11-il-browser-sul-pc`, alla chiusura di `M13.17b`): si
+registrano fuori dalla fila **`M7.1b`** — ciò che il recinto del socket di M13.17b lascia fuori, la sua risposta 34 — e
+**`M13.9f`** — i due rischi del censimento della sua decisione 104 e il rosso della sua risposta 107.
+
+- `M7.1b` — Proposta — Un test senza uno script sulla pila può aprire un socket verso il mondo
 - `M9.2` — Proposta — Le liste che restano scritte a mano
 - `M9.7` — Proposta — Ogni blocco della guida che mostra un'uscita della CLI è confrontato con la CLI
 - `M9.8` — Proposta — Le attese che nessun elenco conosceva
@@ -180,6 +185,7 @@ dalle riservate. **`M13.14b`** è una riparazione di M13.14 trovata dopo la prov
 - `M13.6` — Proposta — Spostare un lavoro già in corso: il ripiazzamento, quando due capability sanno dichiararsi ripetibili
 - `M13.9d` — Implementata — Un lancio del browser del profilo che a volte non arriva
 - `M13.9e` — Proposta — Un lancio del browser del profilo che in un test, una volta, non è arrivato
+- `M13.9f` — Proposta — Un test che manda un segnale a un pid letto prima, senza guardare di chi è
 - `M13.13c` — Implementata — Il browser del profilo che cade allo scaricamento, dal terzo sullo stesso profilo
 - `M13.14b` — Proposta — Il modello sente dire che il gesto chiede sempre, e da M13.14 non è vero
 - `M14.1c` — Proposta — Il caso peggiore senza prezzo: un ramo e un rifiuto che nessun produttore raggiunge
