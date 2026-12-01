@@ -74,6 +74,15 @@ branch; un branch di sola registrazione comincia con `docs-` e non porta codice.
   da sé — la cartella di lavoro, la casa, il `.env` (`tests/script_fences.py`) —; gli script di `scripts/` che Tommaso lancia
   seguendo la guida, le prove e le misure, perché li lancia lui, apposta, sulla sua macchina configurata, e più d'uno parla
   con l'ELA vera per mestiere.
+- **Un test di uno script di `scripts/` non lancia un processo vero e non chiama un fornitore vero.** ***Dal 2026-12-01***
+  (M13.17b, decisione 13): `tests/script_fences.py`, installato da `tests/conftest.py` una volta per processo prima di ogni
+  fixture di ogni ambito. Con un file di `scripts/` sulla pila — riconosciuto dal file del frame, risolto al momento della
+  chiamata, mai dal nome — un lancio, una connessione o la risoluzione di un nome fallisce forte, con una `BaseException`.
+  Passa solo ciò che il test nomina con la fixture `script_may`, un programma nella cartella temporanea di pytest o un
+  ascolto del processo stesso; un'esenzione non usata fa fallire il test. La suite non legge il `.env` di chi la lancia, e
+  ogni suo processo lavora in una cartella e con una casa sue. Un modo nuovo di far girare uno script lo trova il test a
+  mondo chiuso, `tests/scripts/test_every_way_a_test_runs_a_script.py`. La guardia di M13.17, solo per `prova_*` e solo
+  per i lanci, non c'è più.
 - Tutto ciò che gira in `make check` ha un test che ne dimostra il fallimento nel caso
   negativo.
 - **`make check` una volta, alla fine della milestone, prima del riepilogo; durante il lavoro solo
