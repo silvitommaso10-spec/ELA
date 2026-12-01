@@ -133,8 +133,8 @@ crescente, non senza buchi.
 - Su un runner della CI la suite non condivide più il gruppo né la sessione del runner: un suo figlio fermo non può più far
   mandare `SIGHUP` a Runner.Listener.
 - Su un Mac, chi lancia la suite dalla sessione di `launchd` la vede rifiutare, con il comando per lanciarla bene.
-- Il runner, al limite del passo, segnala il lanciatore, e il lanciatore gira il segnale alla suite: oggi, senza
-  lanciatore, il segnale arrivava al solo bash del passo.
+- Il runner, al limite del passo, segnala il lanciatore, e il lanciatore gira il segnale alla suite: prima di M9.5b,
+  senza lanciatore, il segnale arrivava al solo bash del passo.
 
 ## Alternative considerate
 
