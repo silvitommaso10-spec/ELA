@@ -21,10 +21,16 @@ in a session of its own** — ``exec`` and ``own_session.COMMAND``, the same com
 suite names. ``exec``, because the runner signals the process of the step and nothing else. The
 machine's sampler, which from 2026-11-21 ran beside it to see a runner that falls, is gone with its
 two tests (decision 160): for that fault it was not an instrument, and the fault is found.
+
+***Since 2026-12-01*** (decision 175 of M9.5b): **the number of the limit is held against the rule
+its comment writes** — the longest healthy macOS step, times 1.25, rounded up to five minutes. The
+comment names the step and writes the sum; ``timeout-minutes`` is its result. Until then a test said
+only that the limit was there and above zero, and nothing held 40 to its rule.
 """
 
 from __future__ import annotations
 
+import math
 import re
 from pathlib import Path
 
@@ -164,6 +170,83 @@ def test_a_suite_that_could_hang_the_runner_or_lose_its_log_is_found() -> None:
     assert unguarded(without) == ["the step make check has no limit"]
     assert unguarded(on_the_job) == ["the step make check has no limit", "a job has a limit"]
     assert unguarded(log_unguarded) == ["the step of the log does not always run"]
+
+
+GAP = r"[\s#]+"
+RULE = re.compile(
+    rf"(?P<step_m>\d+)m(?P<step_s>\d{{2}})s{GAP}×{GAP}1\.25{GAP}={GAP}"
+    rf"(?P<product_m>\d+)m(?P<product_s>\d{{2}})s:{GAP}(?P<result>\d+)\b"
+)
+"""The rule of the limit as the comment of the step writes it: the longest healthy macOS step, times
+1.25, and the product rounded up to five minutes — ``36m16s × 1.25 = 45m20s: 50``. Between its words
+a space, or the end of a line of the comment and the ``#`` of the next: a sum the file wraps is one
+sum."""
+
+
+def comment_above(workflow: str, name: str) -> str:
+    """The comment right above a step, its lines joined into one."""
+    before = workflow.split(f"\n      - name: {name}\n", 1)[0].splitlines()
+    kept: list[str] = []
+    for line in reversed(before):
+        if not line.lstrip().startswith("#"):
+            break
+        kept.append(line.lstrip().removeprefix("#").strip())
+    return " ".join(reversed(kept))
+
+
+def unruled(workflow: str) -> list[str]:
+    """Where the limit of the step ``make check`` and the rule its comment writes part ways."""
+    said = list(RULE.finditer(comment_above(workflow, "make check")))
+    limits = STEP_LIMIT.findall(steps(workflow).get("make check", ""))
+    if len(said) != 1 or len(limits) != 1:
+        return ["the comment of the step does not write its rule once"]
+    rule = said[0]
+    step = int(rule["step_m"]) * 60 + int(rule["step_s"])
+    product = int(rule["product_m"]) * 60 + int(rule["product_s"])
+    result = int(rule["result"])
+    missing = []
+    if abs(product - step * 1.25) > 0.5:
+        missing.append("the product is not the step times 1.25")
+    if result != math.ceil(product / 300) * 5:
+        missing.append("the result is not the product rounded up to five minutes")
+    if int(limits[0]) != result:
+        missing.append("the limit is not the result of its rule")
+    return missing
+
+
+def test_the_limit_of_the_step_is_the_result_of_the_rule_its_comment_writes() -> None:
+    workflow = CI.read_text(encoding="utf-8")
+
+    assert len(list(RULE.finditer(comment_above(workflow, "make check")))) == 1
+    assert unruled(workflow) == []
+
+
+def test_a_limit_that_leaves_its_rule_or_a_rule_that_leaves_its_limit_is_found() -> None:
+    """The negative cases: the number changed without the comment; the step of the comment changed
+    without the number — alone, or with its product and result; a comment with no rule."""
+    workflow = CI.read_text(encoding="utf-8")
+    rule = RULE.search(comment_above(workflow, "make check"))
+    limit = STEP_LIMIT.search(steps(workflow)["make check"])
+    assert rule is not None and limit is not None
+    written = f"{rule['step_m']}m{rule['step_s']}s ×"
+    assert workflow.count(written) == 1
+    later = int(rule["result"]) + 5
+    number = workflow.replace(limit.group(0), limit.group(0).replace(rule["result"], str(later)), 1)
+    step_alone = workflow.replace(written, f"{int(rule['step_m']) + 4}m{rule['step_s']}s ×")
+    # A whole rule that holds by itself and gives five minutes more: a product one minute into the
+    # bucket above, and the step that is four fifths of it.
+    product = (later - 4) * 60
+    step = product * 4 // 5
+    renewed = RULE.sub(
+        f"{step // 60}m{step % 60:02d}s × 1.25 = {product // 60}m{product % 60:02d}s: {later}",
+        workflow,
+    )
+    no_rule = RULE.sub("the rule", workflow)
+
+    assert unruled(number) == ["the limit is not the result of its rule"]
+    assert unruled(step_alone) == ["the product is not the step times 1.25"]
+    assert unruled(renewed) == ["the limit is not the result of its rule"]
+    assert unruled(no_rule) == ["the comment of the step does not write its rule once"]
 
 
 RUN = re.compile(r"^ +run: *(.+?) *$", re.MULTILINE)

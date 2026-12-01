@@ -159,6 +159,12 @@ branch; un branch di sola registrazione comincia con `docs-` e non porta codice.
   ***Dal 2026-11-27*** (M9.5b, decisione 160): **il campionatore esce da `ci.yml`**, con `.github/sampler.sh` e i suoi
   due test: il guasto che doveva vedere è trovato, e il runner perso non è più affare del limite (ADR 0076). Il limite
   resta 40, per la prima clausola, e taglia una suite appesa su un runner vivo perché il passo del log porti via il log.
+  ***Dal 2026-12-01*** (M9.5b, decisione 175): **il limite è 50**, con la stessa regola sui passi macOS sani
+  dell'officina più i sei giri della verifica di M9.5b. Il più lungo è `diag-verifica-2` (giro 46545932967, job
+  142296523356): 36m16s × 1,25 = 45m20s, arrotondato in su: 50. I Diag della 138 restano fuori dal conto: lì `make
+  check` girava in sfondo, e il passo che lo aspettava non era quello di `ci.yml`. Il commento del passo scrive la somma,
+  e `tests/docs/test_adr_ci_runner.py` tiene il numero contro di lei, con i suoi casi negativi: prima nessun test teneva
+  40 alla sua regola.
 - **Un test afferma solo ciò di cui ha costruito le precondizioni.** Se gli serve una macchina
   vera, la dichiara con uno `skipif`, che compare nel riepilogo — un `if` dentro il test no
   (ADR 0031 §6). Una precondizione che non si può costruire dichiarando il sistema si costruisce
