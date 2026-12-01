@@ -102,7 +102,7 @@ le dà, e una fase senza nome è una fase che non ha ancora consegnato una miles
 | 9 — Le liste che si accorgono di essere false | `M9.3` | Completata | Le esenzioni che si accorgono di essere false |
 | 9 — Le liste che si accorgono di essere false | `M9.4` | Completata | Le finestre, i negativi, e la release v0.1 |
 | 9 — Le liste che si accorgono di essere false | `M9.5` | Implementata | La disciplina della suite: gli skip che si accorgono di essere saltati, e i test che aspettano un evento |
-| 9 — Le liste che si accorgono di essere false | `M9.5b` | Proposta | La suite in una sessione sua: un processo che la suite ferma non fa cadere il runner |
+| 9 — Le liste che si accorgono di essere false | `M9.5b` | Implementata | La suite in una sessione sua: un processo che la suite ferma non fa cadere il runner |
 | 9 — Le liste che si accorgono di essere false | `M9.6` | Implementata | Niente di Tommaso nel codice: ciò che ELA installa e serve non porta le macchine e l'account di chi l'ha scritta |
 | 9 — Le liste che si accorgono di essere false | `M9.7` | Proposta | Ogni blocco della guida che mostra un'uscita della CLI è confrontato con la CLI |
 | 9 — Le liste che si accorgono di essere false | `M9.8` | Proposta | Le attese che nessun elenco conosceva |
@@ -193,7 +193,7 @@ dimensione del sistema oggi, non la dimensione che aveva quando qualcuno l'ha an
 | Che cosa | Quanti | Contati leggendo |
 |---|---|---|
 | ADR scritti | **75** | `docs/adr/NNNN-*.md` |
-| Milestone | **112, di cui 87 non più `Proposta`** | la riga `- **Stato:**` di ogni documento |
+| Milestone | **112, di cui 88 non più `Proposta`** | la riga `- **Stato:**` di ogni documento |
 | Regole di architettura | **74** | `RULES` in `tests/architecture/` |
 | Contratti import-linter | **16** | `pyproject.toml` |
 | Port | **36** | i `Protocol` di `src/ela/ports.py` |

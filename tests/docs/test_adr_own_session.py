@@ -1,7 +1,10 @@
-"""ADR 0076 — the suite runs in a session of its own (M9.5b) — held to the tree: a proposal until
-the verification of the decisions 162 and 151, in the index with its state, the command it writes
-the launcher's, the files and the tests it names there, and the point it puts in the account of
-M17.3.
+"""ADR 0076 — the suite runs in a session of its own (M9.5b) — held to the tree: accepted after
+the verification of the decisions 162 and 151, with the runs that hold it by id and what it still
+only read; in the index with its state; the command it writes the launcher's; the files and the
+tests it names there; and the point it puts in the account of M17.3.
+
+***Accepted on 2026-12-01*** (decision 181 of the branch ``m13.11-il-browser-sul-pc``): until then
+it was a proposal, and this file held that it said so and named the 162 and the 151.
 """
 
 from __future__ import annotations
@@ -27,12 +30,40 @@ def status_of(adr: str) -> str:
     return adr.split("- **Stato:**", 1)[1].split("\n- **", 1)[0]
 
 
-def test_it_is_a_proposal_until_the_verification_and_says_so() -> None:
+HELD_BY = (
+    "46539894003",
+    "`dd33ead`",
+    "46545932958",
+    "46545932967",
+    "46545933002",
+    "46545933831",
+    "46545934094",
+    "46539909244",
+    "142296523143",
+)
+"""The runs that hold it, by id: the CI of the branch at ``dd33ead``, the five ``diag-verifica``,
+the cuts, and the job with the red test that is not M9.5b's (decision 181)."""
+
+STILL_READ = ("l'annullamento di un job", "`DYLD_INSERT_LIBRARIES`", "Linux")
+"""What it read and did not measure (decision 177 (d))."""
+
+
+def test_it_is_accepted_without_a_proof_by_hand_and_names_the_runs_that_hold_it() -> None:
     said = " ".join(status_of(text()).split())
 
-    assert said.startswith("**Proposta**")
-    assert "162" in said and "151" in said
-    assert "nessuna prova a mano" in said.lower()
+    assert said.startswith("**Accettata** il **2026-12-01**")
+    assert "nessuna prova a mano" in said.lower() and "`src/` e `apps/`" in said
+    assert [run for run in HELD_BY if run not in said] == []
+    assert "sei job macOS su sei senza un runner perso" in said and "17 persi su 24" in said
+    assert "da 40 a 50" in said
+
+
+def test_it_says_what_it_still_only_read() -> None:
+    said = " ".join(status_of(text()).split())
+    still = said.split("**Resta letto, non misurato**", 1)
+
+    assert len(still) == 2, "the state line says what is still only read"
+    assert [what for what in STILL_READ if what not in still[1]] == []
 
 
 def test_the_index_names_it_with_its_state() -> None:
@@ -40,7 +71,7 @@ def test_the_index_names_it_with_its_state() -> None:
 
     assert (
         "| [0076](0076-the-suite-in-its-own-session.md) | La suite gira in una sessione sua | "
-        "Proposta |" in index
+        "Accettata |" in index
     )
 
 
