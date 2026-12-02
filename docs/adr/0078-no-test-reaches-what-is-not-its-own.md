@@ -1,10 +1,18 @@
 # 0078. Nessun test raggiunge ciò che non è suo
 
-- **Stato:** **Proposta** il 2026-12-02, con il codice di [M7.1b](../milestones/M7.1b.md), sul branch
-  `riparazioni-piccole-di-dicembre`, dopo il giro di diagnosi 46889567870 (ubuntu-24.04 e windows-latest, letto prima del
-  codice). Diventa Accettata nell'ultimo blocco del branch, dopo la prova a mano passata sull'ultimo commit pushato, con
-  un commit suo (decisione 30 del revisore): la riga dirà che la mano della prova non ha visto niente di lui, e quali giri
-  lo tengono, per id — anche il giro di diagnosi e il job di Windows con R7.
+- **Stato:** **Accettata** il **2026-12-02**, con un commit suo, sul branch `riparazioni-piccole-di-dicembre` (decisione
+  39 del revisore); Proposta dallo stesso giorno, con il codice di [M7.1b](../milestones/M7.1b.md), `496c903`. **La
+  prova a mano del branch è passata a `3386bd0`**, l'ultimo commit del branch su origin, con l'albero pulito: la sezione
+  36 di `docs/GETTING_STARTED.md`, con `scripts/prova_m13_14b.py` (`~/Downloads/prova-m13.14b-20261202-183441.txt`: 6
+  PASSATI al primo giro, 0 FALLITI, 0 no, 0 SALTATI). **La mano della prova non ha visto niente di lui**: cambia
+  `tests/` soltanto, e la prova guarda l'ELA di Tommaso. **Chi lo tiene, per id**: il giro di diagnosi 46889567870, su
+  ubuntu-24.04 e windows-latest, letto prima del codice; la suite, nella CI 46903637027 a `3386bd0`, verde sui tre job —
+  ubuntu 143539701572, Windows 143539701130, macOS 143550873220 al tentativo 2, dopo il job 143539701674 mai partito,
+  rifatto partire una volta —, e in `make check` a `3386bd0`, letto intero; **R7**, i due test della porta del proactor,
+  gira solo nel job di Windows, 143539701130, ed è verde lì. **A voce alta**: dopo quei giri sono cambiati solo `docs/`
+  e `tests/`, nei commit della chiusura del branch, questo compreso: le righe «Stato:» e l'indice dei due ADR del
+  branch, i loro test — `tests/docs/test_adr_worst_case.py` e `tests/docs/test_adr_no_test_reaches.py` —, e i documenti
+  della chiusura: le cinque milestone, il CHANGELOG, la ROADMAP e `docs/STATO.md`.
 - **Data:** 2026-12-02
 - **Riferimenti spec:** §51, §57, §58
 - **Milestone:** [M7.1b](../milestones/M7.1b.md)
