@@ -54,7 +54,7 @@ scrive in cache (ADR 0057 §2), quindi le colonne della scrittura restano fuori.
 `tests/docs/test_adr_provider.py` la legge contro il corpo della chiamata — per ogni riga, `build_payload` manda `effort` a
 quel modello. Una riga «no» fa fallire il test: un modello senza `effort` vuole indietro il rifiuto che M14.6b ha tolto.
 
-- **Listino verificato il:** 2026-11-11 (fonte: `platform.claude.com/docs/en/about-claude/pricing` e
+- **Listino verificato il:** 2026-12-02 (fonte: `platform.claude.com/docs/en/about-claude/pricing` e
   `platform.claude.com/docs/en/models/overview`)
 
 ***Riletto il 2026-11-11.*** Tommaso ha letto le due pagine nel suo Chrome e ne ha portato il testo al revisore — il
@@ -73,12 +73,32 @@ in tutte e due, con il suo prezzo, non segnato come ritirato.
 **Le date di ritiro**, come la pagina dei modelli le mostra il 2026-11-11: «Not sooner than» September 22, 2027 per
 Opus 5.5, September 28, 2027 per Sonnet 5.5, October 7, 2027 per Haiku 5.5.
 
+***Riletto il 2026-12-02.*** Tommaso ha letto le due pagine nel suo Chrome e ne ha portato il testo al revisore — il testo
+Markdown che dà il pulsante «Copy page», con l'indirizzo nell'intestazione —, che l'ha confrontato riga per riga con questa
+sezione, con ADR 0063 §6 e con la sezione «Che cosa rilegge Tommaso» di `docs/milestones/M14.6b.md`, per i tre modelli 5.5.
+La verifica di prima è quella del 2026-11-11, nella nota qui sopra. **La pagina dei prezzi è uguale in ogni riga**: i
+prezzi della tabella, modello per modello e fascia per fascia, con la soglia a «100,000»; la lettura dalla cache a 0.05x su
+Opus 5.5 e Sonnet 5.5 (la nota 2 della pagina) e «the standard 0.1x multiplier» sugli altri; la frase delle fasce, «a
+request whose prompt is over 100,000 tokens pays higher prices», com'era l'11 novembre; la frase di «Long context pricing»,
+uguale, con «and earlier requests keep the prices they were billed at». La pagina non mostra una data. **La pagina dei
+modelli è uguale**: gli id, che per tutti e tre sono anche l'alias; un milione di token di contesto e 128K d'uscita;
+«Default effort» medium per Opus 5.5, high per Sonnet 5.5, medium per Haiku 5.5. **Il pensiero, come la pagina lo scrive il
+2026-12-02**: «Adaptive» per Sonnet 5.5 e Haiku 5.5, «Adaptive (always on)» per Opus 5.5. Se «(always on)» ci fosse l'11
+novembre, la nota di allora non lo dice. Non tocca la chiamata: ELA non manda `thinking`, e il pensiero adattivo è ciò che
+dà ometterlo (`src/ela/providers/anthropic/payload.py:63-64`). Fuori dai tre modelli, e fuori dal listino: la pagina dei
+prezzi nomina Claude Fable 5.2 (8 $ e 40 $ per milione), e oggi anche Mythos 5.2, Fable 5.1, Mythos 5.1, Fable 5 e
+Mythos 5; Haiku 4.5 c'è ancora, con il suo prezzo, non segnato come ritirato. **Nessun prezzo cambia**: la tabella qui
+sopra, `PRICES`, i casi peggiori di §2 e i profili restano come sono.
+
+**Le date di ritiro**, come la pagina dei modelli le mostra il 2026-12-02: «Not sooner than» September 22, 2027 per
+Opus 5.5, September 28, 2027 per Sonnet 5.5, October 7, 2027 per Haiku 5.5 — le stesse dell'11 novembre.
+
 `tests/docs/test_adr_provider.py` legge il listino, i profili e la data da questo ADR, che è il più recente a scriverli; la
 scadenza la deriva `tests/composition/test_policy_wiring.py` dalla data e dai trenta giorni del promemoria, e vuole che
 questa sezione, le Conseguenze e ADR 0063 §6 la nominino.
 
-**Il prezzo non si controlla da sé**: lo rilegge una persona entro il 2026-12-11, e con lui la politica del fornitore
-di ADR 0063 §6.
+**Il prezzo non si controlla da sé**: lo rilegge una persona entro il 2027-01-01, e con lui la politica del fornitore
+di ADR 0063 §6. *Fino alla rilettura del 2026-12-02 era il 2026-12-11.*
 
 #### I profili
 
@@ -241,4 +261,5 @@ Ciò che questo ADR dichiara e non risolve:
 - **Il ramo `None` di `worst_cost` e `spending.unpriced` non hanno un produttore in produzione** (risposta 23): li tengono
   vivi un `Model` del test senza prezzo e un listino vuoto del test. Non si toccano qui: li prende
   [M14.1c](../milestones/M14.1c.md), registrata, che decide se il ramo esce o trova il suo produttore (risposta 30).
-- **Il prezzo non si controlla da sé**: lo rilegge una persona entro il 2026-12-11.
+- **Il prezzo non si controlla da sé**: lo rilegge una persona entro il 2027-01-01.
+  *Fino alla rilettura del 2026-12-02 era il 2026-12-11.*

@@ -773,6 +773,24 @@ L'articolo dei modelli «covered» non nomina nessuno dei tre modelli 5.5; il su
 Fable 5.2, 5.1 e 5 e Claude Mythos 5.2, 5.1 e 5. **I termini del contratto non sono stati riletti.** La scadenza della
 prossima rilettura passa dal 2026-11-28 al 2026-12-11, con quella del listino, che da M14.6b è ADR 0067 §1.
 
+***Riletta il 2026-12-02*** (con il listino di ADR 0067 §1, sul branch `docs-rilettura-di-dicembre`). Tommaso ha letto i
+tre articoli nel suo Chrome e ne ha portato il testo, copiato intero, al revisore, che l'ha confrontato riga per riga con
+questa sezione e con la sezione «Che cosa rilegge Tommaso» di `docs/milestones/M14.6b.md`, per i tre modelli 5.5 delle
+rotte:
+
+| La pagina | Le frasi della tabella | La data che mostra il 2026-12-02 |
+|---|---|---|
+| `privacy.claude.com/en/articles/7996866` | le tre ci sono, uguali, con le quattro eccezioni | «July 1, 2026» |
+| `privacy.claude.com/en/articles/15425996` | le quattro ci sono, uguali | nessuna data assoluta: «Updated over 3 weeks ago»; la regola, dice la pagina, è in vigore dal June 9, 2026 |
+| `privacy.claude.com/en/articles/7996868` | la frase sull'addestramento è uguale | «August 19, 2026» |
+
+Sull'articolo dei modelli «covered» la frase dei 30 giorni continua con «to support our safety work, on every platform
+where these models are offered»; la parte che la tabella cita è uguale. Il suo elenco nomina Claude Fable 5.2, 5.1 e 5 e
+Claude Mythos 5.2, 5.1 e 5 — gli stessi modelli che la nota dell'11 novembre elenca —, e nessuno dei tre modelli 5.5. La
+pagina dice anche che la regola tocca solo le organizzazioni con zero data retention: questa sezione non lo riportava, se
+sia nuovo non si sa, e per ELA non cambia niente. **I termini del contratto non sono stati riletti.** La scadenza della
+prossima rilettura passa dal 2026-12-11 al 2027-01-01, con quella del listino.
+
 **La frase sull'addestramento non sta più dove ADR 0060 §8 l'aveva letta**: sull'articolo della conservazione,
 oggi, non c'è nessuna frase sull'addestramento — tre letture, due dell'11 ottobre con uno strumento che
 riassume e una terza lo stesso giorno, che ha chiesto le frasi fra virgolette —; sta nelle due pagine delle
@@ -782,7 +800,8 @@ ultime due righe, ed è citata da lì. **ADR 0060 §8 si legge con questa tabell
 una pagina che cambia, e una copia a mano sarebbe sbagliata il giorno dopo. Ciò che ELA tiene è il modello
 della rotta nei termini di una policy, e **il test che lo tiene dice, nel messaggio con cui fallisce, che chi
 cambia il modello della rotta rilegge la policy del fornitore** per quel modello e la ridata qui. **La
-rilettura sta con quella del listino** (ADR 0067): una persona, entro il **2026-12-11**. *Fino alla rilettura del
+rilettura sta con quella del listino** (ADR 0067): una persona, entro il **2027-01-01**. *Fino alla rilettura del
+2026-12-02 era il 2026-12-11.* *Fino alla rilettura del
 2026-11-11 era il 2026-11-28, e il listino era ADR 0061; fino a quella del 2026-10-29, sotto la tabella, era il
 2026-11-07.*
 
