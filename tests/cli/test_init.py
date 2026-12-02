@@ -405,3 +405,12 @@ def test_the_list_of_the_ocr_is_json_in_the_example_too(monkeypatch: pytest.Monk
     monkeypatch.setenv("ELA_OCR_LANGUAGES", found.group(1))
     settings = CaptureSettings(_env_file=None)  # type: ignore[call-arg]
     assert settings.ocr_languages == DEFAULT_OCR_LANGUAGES
+
+
+def test_a_variable_no_section_declares_has_no_default_here() -> None:
+    """``default_here`` reads the field of a section, and a name no section declares has none: a
+    ``KeyError``, never a value made up."""
+    from ela.composition.settings import default_here
+
+    with pytest.raises(KeyError):
+        default_here("ELA_NOT_A_VARIABLE")

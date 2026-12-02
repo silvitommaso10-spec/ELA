@@ -27,13 +27,14 @@ from collections.abc import Callable, Mapping, Sequence
 from datetime import timedelta
 from decimal import Decimal
 from pathlib import Path
-from typing import Annotated, Final
+from typing import Annotated, Any, Final
 
 from pydantic import (
     BaseModel,
     ConfigDict,
     Field,
     SecretStr,
+    TypeAdapter,
     ValidationError,
     field_validator,
     model_validator,
@@ -1524,3 +1525,27 @@ def cannot_read(unreadable: SettingsError) -> str:
 def _variable(location: tuple[int | str, ...]) -> str:
     """The environment variable behind a field name: every settings class uses the prefix."""
     return "ELA_" + str(location[0]).upper()
+
+
+def default_here(variable: str) -> str:
+    """The default ELA uses for ``variable`` on this machine, as the value of one line of ``.env``
+    (M10.3b): what ``ela init`` writes beside a variable whose default is not a constant — a path
+    in the user's home, the machine's own name, the routing table of §25.
+
+    Read from the field of its section, with its default factory called **now**: the value is the
+    one ELA computes when the variable is absent, on the machine where this runs, and nothing is
+    written twice. A value the settings read as JSON — a table, a route — is written as JSON, in the
+    form they read back. A variable no section declares is a ``KeyError``.
+    """
+    for group in Settings.model_fields.values():
+        section: Any = group.annotation
+        for name, field in section.model_fields.items():
+            if f"ELA_{name.upper()}" != variable:
+                continue
+            value = field.get_default(call_default_factory=True, validated_data={})
+            if isinstance(value, str):
+                return value
+            if isinstance(value, Path):
+                return str(value)
+            return TypeAdapter(field.annotation).dump_json(value).decode()
+    raise KeyError(variable)
