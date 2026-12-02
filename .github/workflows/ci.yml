@@ -93,12 +93,28 @@ jobs:
           key: ms-playwright-${{ runner.os }}-${{ steps.playwright.outputs.version }}-${{ steps.browsers.outputs.set }}
 
       # The log of the suite (tests/suite_log.py, M9.5, decision 75): which test ran on which worker,
-      # when and for how long — what the log of a red did not say on 2026-11-12. Only here: without
-      # `SUITE_LOG` the suite writes nothing, and `make check` on a Mac prints what it printed.
+      # when and for how long. Only here: without `SUITE_LOG` the suite writes nothing, and `make
+      # check` on a Mac prints what it printed.
+      # **The suite runs in a session of its own** (M9.5b, ADR 0076): the step `exec`s the launcher,
+      # which runs `make check` in a new session and hands it the runner's signals. The suite stops
+      # children of its own with SIGSTOP; in the runner's process group, which on macOS is in the
+      # session of launchd, the exit of a process launchd adopted then made the kernel send SIGHUP
+      # to the whole group, the runner too (run 45929738560). `exec`, because the runner signals
+      # the process of the step and nothing else: SIGINT at the limit, SIGTERM 7.5 s later, SIGKILL
+      # 2.5 s after. Read in actions/runner v2.338.2, and measured on runner 2.338.2 by the cuts of
+      # run 46539909244: the launcher gets SIGINT at the limit and SIGTERM 7.5 s later and hands
+      # them on, and with a command that ignores both the step ends 15 s after the limit.
+      # **A limit on the step, not on the job**: it cuts a suite that hangs on a runner that is
+      # alive, so that the next step, which always runs, carries the log away. A lost runner is not
+      # its business any more (ADR 0076). The rule, written before the number: the longest healthy
+      # macOS step plus a quarter, rounded up to five minutes — diag-verifica-2 (run 46545932967,
+      # job 142296523356), 36m16s × 1.25 = 45m20s: 50. tests/docs/test_adr_ci_runner.py holds the
+      # number against the rule. Its history is in docs/milestones/M13.17b.md, M9.5b.md and CLAUDE.md.
       - name: make check
+        timeout-minutes: 50
         env:
           SUITE_LOG: ${{ runner.temp }}/suite-log
-        run: make check
+        run: exec .venv/bin/python -I tests/own_session.py make check
 
       # An instrument, not a defence: it runs whatever `make check` said, and its failure turns no
       # job red (`continue-on-error`). `gh run download <id>` brings it to the workshop.
@@ -148,4 +164,4 @@ jobs:
       # The files reserved to Windows are named here, one by one (M13.3, form J; ADR 0048): the ones
       # left out are in `tests/windows.py`, with the reason, and a test fails for a file in neither.
       - name: The node's suite
-        run: uv run pytest -p no:cacheprovider --no-cov -ra tests/node tests/conformance tests/composition/test_build_node.py tests/infrastructure/machine/test_acl_smoke.py tests/infrastructure/machine/test_power_smoke.py tests/tools/test_paths_windows.py tests/tools/test_fs_windows.py tests/composition/test_own_command.py
+        run: uv run pytest -p no:cacheprovider --no-cov -ra tests/node tests/conformance tests/composition/test_build_node.py tests/infrastructure/machine/test_acl_smoke.py tests/infrastructure/machine/test_power_smoke.py tests/tools/test_paths_windows.py tests/tools/test_fs_windows.py tests/composition/test_own_command.py tests/scripts/test_the_fences_on_windows.py tests/scripts/test_misura_m13_11_windows.py

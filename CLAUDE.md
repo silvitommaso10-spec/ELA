@@ -57,6 +57,33 @@ branch; un branch di sola registrazione comincia con `docs-` e non porta codice.
   sul disco non c'è più —, e il 2026-11-17 è costato un `make check` rosso. Un mutante della stessa lunghezza, rimesso
   nello stesso secondo, aveva lasciato un `.pyc` con lo stesso mtime e la stessa dimensione del sorgente vero
   (`.git/m9.5-reference/make-check-c30a4e3.txt`).
+- **Una sonda, una misura o uno strumento dell'officina che importa `ela` la lancia un lanciatore.** ***Dal 2026-11-20***
+  (decisione 52 del branch `m13.11-il-browser-sul-pc`): un processo figlio, con la cartella di lavoro in una cartella
+  temporanea sua e un ambiente costruito da zero — `PATH`, `HOME` e `USERPROFILE` a una cartella temporanea della sonda, ciò
+  che serve a Python, e nient'altro: nessuna `ELA_`, nessuna chiave —, mai dalla cartella del repository. Prima di importare
+  `ela` la sonda legge e stampa le sue precondizioni — la cartella di lavoro non è il repository e non ha un `.env`; nessuna
+  `ELA_` nell'ambiente; `Path.home()` è la sua cartella — e, se una manca, esce senza importare niente. Non importa mai un
+  modulo `__main__` (`ela.api` e `ela.cli` partono all'import), e non chiama `main`, `serve`, `build` né `Settings.load()`
+  sulla configurazione vera: importa per nome solo ciò che misura. Il 2026-11-20 una sonda che importava ogni modulo di `ela`
+  dalla cartella del repository ha avviato una seconda ELA contro la configurazione vera, e l'ha fermata soltanto la porta
+  occupata (`docs/milestones/M13.17b.md`, «L'incidente della sonda dell'ambiente»).
+  ***Precisata il 2026-11-20*** (risposta 58 dello stesso branch): **il perimetro è ciò che una sessione scrive e lancia da
+  sé** — i file di `.git/<branch>-reference/`: sonde, misure, strumenti, i giri dei mutanti — **e ogni giro della suite fatto
+  per misura**; e `scripts/generate_*.py`, quando li lancia una sessione: importano `ela`, e si lanciano chiusi. **Fuori**,
+  ciascuno con la sua ragione: `make check`, `make misura-m13.9` e la misura del costo, perché da M13.17b la suite si recinta
+  da sé — la cartella di lavoro, la casa, il `.env` (`tests/script_fences.py`) —; gli script di `scripts/` che Tommaso lancia
+  seguendo la guida, le prove e le misure, perché li lancia lui, apposta, sulla sua macchina configurata, e più d'uno parla
+  con l'ELA vera per mestiere.
+- **Un test di uno script di `scripts/` non lancia un processo vero e non chiama un fornitore vero.** ***Dal 2026-12-01***
+  (M13.17b, decisione 13): `tests/script_fences.py`, installato da `tests/conftest.py` una volta per processo prima di ogni
+  fixture di ogni ambito. Con un file di `scripts/` sulla pila — riconosciuto dal file del frame, risolto al momento della
+  chiamata, mai dal nome — un lancio o una connessione fallisce forte, con una `BaseException`, salvo un programma nella
+  cartella temporanea di pytest, un ascolto del processo stesso o ciò che il test nomina con la fixture `script_may`; e così
+  la risoluzione di un nome che non è di questa macchina. Un'esenzione non usata fa fallire il test. La suite non legge il
+  `.env` di chi la lancia; ogni suo processo ha una casa sua, e ogni processo che fa girare i test lavora in una cartella
+  sua. Un modo nuovo di far girare uno script lo trova il test a
+  mondo chiuso, `tests/scripts/test_every_way_a_test_runs_a_script.py`. La guardia di M13.17, solo per `prova_*` e solo
+  per i lanci, non c'è più.
 - Tutto ciò che gira in `make check` ha un test che ne dimostra il fallimento nel caso
   negativo.
 - **`make check` una volta, alla fine della milestone, prima del riepilogo; durante il lavoro solo
@@ -100,6 +127,12 @@ branch; un branch di sola registrazione comincia con `docs-` e non porta codice.
   ***Dal 2026-11-10*** (decisione 35 di M13.13): i browser di questa macchina li trova da sé, e ciò
   che resta diverso dal runner è nel docstring di `tests/foreign_machine.py`, con la data — i saltati
   si confrontano lista per lista, file per file, mai nei totali.
+  ***Dal 2026-11-27*** (M9.5b, ADR 0076): **su un Mac la suite non gira nella sessione di `launchd`.** Ferma con
+  `SIGSTOP` dei figli suoi, che stanno nel gruppo di chi l'ha lanciata; lì, alla prima uscita di un processo adottato da
+  `launchd`, il kernel manda `SIGHUP` a tutto il gruppo, e sul runner macOS anche a Runner.Listener. Nella CI `make
+  check` passa da `tests/own_session.py`, che lo lancia in una sessione sua; la suite, all'avvio, rifiuta di partire
+  nella sessione del pid 1 (`tests/conftest.py`). Il fatto: col codice dopo `da241f8` il runner macOS ha perso la
+  comunicazione in 17 job su 24, e il giro micro 45929738560 l'ha riprodotto senza la suite.
 - **Dopo un push si lavora pure in locale, ma non si pusha di nuovo finché il giro di quel push non è
   finito e letto sui tre job.** Un giro annullato da un push non è una verifica: un rosso che nessuno ha
   visto non conta come verde. E la trappola è tolta: in `.github/workflows/ci.yml` `cancel-in-progress`
@@ -113,6 +146,35 @@ branch; un branch di sola registrazione comincia con `docs-` e non porta codice.
   acquisito — non è né verde né rosso: si rifà partire una volta, solo lui, e si scrive; se non parte di nuovo ci si
   ferma. Il fatto: nel giro `44325747456`, a `fe776f4`, il job macos non è partito né al primo tentativo né al secondo
   («The job was not acquired by Runner of type hosted even after multiple attempts»), e non c'è stato un terzo.
+  ***Dal 2026-11-20*** (risposta 63 del branch `m13.11-il-browser-sul-pc`): **il passo `make check` dei due job ha un
+  limite di tempo, sul passo e non sul job**, e il passo del log della suite resta `if: always()`: una suite appesa si
+  taglia con il runner ancora vivo, e il log porta via anche il test in volo, che ha la riga del suo set-up e non quella
+  della fine. La regola, prima del numero: il doppio del passo sano più lungo fra i giri dell'officina, arrotondato in su
+  ai cinque minuti. Il 2026-11-20 il runner macOS di `a83da54` ha perso la comunicazione dopo 53 minuti di `make check`, e
+  non ha lasciato nessun log. Lo tiene `tests/docs/test_adr_ci_runner.py`, con il suo caso negativo.
+  ***Rivista il 2026-11-21*** (risposta 67 B dello stesso branch): la regola del doppio dava un numero sopra la caduta che
+  doveva tagliare — 65 minuti, e i runner di `a83da54` e di `354bebf` sono caduti a 53m39s e a 56m37s dall'inizio del
+  passo, tutti e due senza log. **La regola, prima del numero: il passo macOS sano più lungo più un quarto, arrotondato in
+  su ai cinque minuti, e almeno dieci minuti sotto la caduta più corta; se le due cose non stanno insieme, ci si ferma.**
+  E prima di `make check` parte **un campionatore della macchina**, `.github/sampler.sh`: ogni 30 secondi scrive carico,
+  memoria e processi per nome nella cartella del log della suite, che il passo del log porta via. È uno strumento, non
+  una difesa — non fa mai diventare rosso il job —, e lo tiene lo stesso test, con i suoi casi negativi.
+  ***Rivista di nuovo il 2026-11-21*** (risposte 78 e 79 dello stesso branch): **la seconda clausola cade**. 53m39s e
+  56m37s erano le ore in cui il server ha chiuso il job, non ore di una caduta, e nessun dato tiene l'ora di una caduta. **Il
+  40 resta per la prima clausola sola**, e ciò che sa fare è questo: taglia una suite appesa su un runner vivo, e un runner
+  che cade non lo vede. A `f3a25bc` il runner non ha tagliato il passo a 40 minuti, e il server ha chiuso il job 57m32s dopo
+  l'inizio del passo. Il campionatore su ubuntu sopravvive al suo passo e dà i numeri di base; su un runner che cade non
+  porta niente (verificato a `f3a25bc`): per questo guasto non è uno strumento. **Da qui in poi, uno strumento per un runner
+  che cade vale solo se il dato lascia la macchina prima che muoia.**
+  ***Dal 2026-11-27*** (M9.5b, decisione 160): **il campionatore esce da `ci.yml`**, con `.github/sampler.sh` e i suoi
+  due test: il guasto che doveva vedere è trovato, e il runner perso non è più affare del limite (ADR 0076). Il limite
+  resta 40, per la prima clausola, e taglia una suite appesa su un runner vivo perché il passo del log porti via il log.
+  ***Dal 2026-12-01*** (M9.5b, decisione 175): **il limite è 50**, con la stessa regola sui passi macOS sani
+  dell'officina più i sei giri della verifica di M9.5b. Il più lungo è `diag-verifica-2` (giro 46545932967, job
+  142296523356): 36m16s × 1,25 = 45m20s, arrotondato in su: 50. I Diag della 138 restano fuori dal conto: lì `make
+  check` girava in sfondo, e il passo che lo aspettava non era quello di `ci.yml`. Il commento del passo scrive la somma,
+  e `tests/docs/test_adr_ci_runner.py` tiene il numero contro di lei, con i suoi casi negativi: prima nessun test teneva
+  40 alla sua regola.
 - **Un test afferma solo ciò di cui ha costruito le precondizioni.** Se gli serve una macchina
   vera, la dichiara con uno `skipif`, che compare nel riepilogo — un `if` dentro il test no
   (ADR 0031 §6). Una precondizione che non si può costruire dichiarando il sistema si costruisce

@@ -92,6 +92,7 @@ le dà, e una fase senza nome è una fase che non ha ancora consegnato una miles
 | 6 — I nodi | `M6.3c` | Implementata | Un task fermato mentre il suo tool gira fa rispondere `run` con un `409`, e lascia lo step `RUNNING` |
 | 6 — I nodi | `M6.3d` | Implementata | Il «ferma» di un task che non ha ancora un piano risponde `404` |
 | 7 — Il modello | `M7.1` | Implementata | `ModelProvider` e provider Anthropic |
+| 7 — Il modello | `M7.1b` | Proposta | Un test senza uno script sulla pila può aprire un socket verso il mondo |
 | 7 — Il modello | `M7.2` | Implementata | Protocollo STARTED e `model.complete` |
 | 7 — Il modello | `M7.3` | Implementata | Model Router |
 | 8 — La porta | `M8.1` | Implementata | Composition root, configurazione e API |
@@ -102,6 +103,7 @@ le dà, e una fase senza nome è una fase che non ha ancora consegnato una miles
 | 9 — Le liste che si accorgono di essere false | `M9.3` | Completata | Le esenzioni che si accorgono di essere false |
 | 9 — Le liste che si accorgono di essere false | `M9.4` | Completata | Le finestre, i negativi, e la release v0.1 |
 | 9 — Le liste che si accorgono di essere false | `M9.5` | Implementata | La disciplina della suite: gli skip che si accorgono di essere saltati, e i test che aspettano un evento |
+| 9 — Le liste che si accorgono di essere false | `M9.5b` | Implementata | La suite in una sessione sua: un processo che la suite ferma non fa cadere il runner |
 | 9 — Le liste che si accorgono di essere false | `M9.6` | Implementata | Niente di Tommaso nel codice: ciò che ELA installa e serve non porta le macchine e l'account di chi l'ha scritta |
 | 9 — Le liste che si accorgono di essere false | `M9.7` | Proposta | Ogni blocco della guida che mostra un'uscita della CLI è confrontato con la CLI |
 | 9 — Le liste che si accorgono di essere false | `M9.8` | Proposta | Le attese che nessun elenco conosceva |
@@ -147,6 +149,7 @@ le dà, e una fase senza nome è una fase che non ha ancora consegnato una miles
 | 13 — Il permesso prima dell'azione | `M13.9c` | Implementata | Solo l'adapter del vault lancia il programma del vault |
 | 13 — Il permesso prima dell'azione | `M13.9d` | Implementata | Un lancio del browser del profilo che a volte non arriva |
 | 13 — Il permesso prima dell'azione | `M13.9e` | Proposta | Un lancio del browser del profilo che in un test, una volta, non è arrivato |
+| 13 — Il permesso prima dell'azione | `M13.9f` | Proposta | Un test che manda un segnale a un pid letto prima, senza guardare di chi è |
 | 13 — Il permesso prima dell'azione | `M13.10` | Implementata | Più passi e i file: una sessione del browser fra gli step, una sequenza di gesti, e i file che entrano ed escono |
 | 13 — Il permesso prima dell'azione | `M13.10b` | Implementata | La domanda a occhio del login, nella prova di M13.10, chiede ciò che non mostra |
 | 13 — Il permesso prima dell'azione | `M13.11` | Proposta | Il browser sul PC: le capacità di M13.9 e M13.10 sul nodo Windows, e il verdetto che torna in busta |
@@ -159,7 +162,7 @@ le dà, e una fase senza nome è una fase che non ha ancora consegnato una miles
 | 13 — Il permesso prima dell'azione | `M13.15` | Implementata | Le policy di Tommaso arrivano al login e ai file dal browser |
 | 13 — Il permesso prima dell'azione | `M13.16` | Proposta | Il terminale sotto le policy di Tommaso, con un confine dimostrato |
 | 13 — Il permesso prima dell'azione | `M13.17` | Implementata | I file di tutto il computer |
-| 13 — Il permesso prima dell'azione | `M13.17b` | Proposta | Un test di uno script non lancia un processo vero e non chiama un fornitore vero |
+| 13 — Il permesso prima dell'azione | `M13.17b` | Implementata | Un test di uno script non lancia un processo vero e non chiama un fornitore vero |
 | 14 — Il tetto, il Planner, e il modello che guarda e decide | `M14.1` | Implementata | Il tetto di spesa: la chiave di ELA, e un limite che ELA fa rispettare |
 | 14 — Il tetto, il Planner, e il modello che guarda e decide | `M14.1b` | Implementata | La docstring del tetto dice il secondo tetto giusto: il limite dell'organizzazione |
 | 14 — Il tetto, il Planner, e il modello che guarda e decide | `M14.1c` | Proposta | Il caso peggiore senza prezzo: un ramo e un rifiuto che nessun produttore raggiunge |
@@ -191,8 +194,8 @@ dimensione del sistema oggi, non la dimensione che aveva quando qualcuno l'ha an
 
 | Che cosa | Quanti | Contati leggendo |
 |---|---|---|
-| ADR scritti | **74** | `docs/adr/NNNN-*.md` |
-| Milestone | **111, di cui 87 non più `Proposta`** | la riga `- **Stato:**` di ogni documento |
+| ADR scritti | **75** | `docs/adr/NNNN-*.md` |
+| Milestone | **114, di cui 89 non più `Proposta`** | la riga `- **Stato:**` di ogni documento |
 | Regole di architettura | **74** | `RULES` in `tests/architecture/` |
 | Contratti import-linter | **16** | `pyproject.toml` |
 | Port | **36** | i `Protocol` di `src/ela/ports.py` |

@@ -301,3 +301,16 @@ def test_the_hook_of_the_suite_is_the_guard() -> None:
     assert f"ERROR {CASES}::test_is_red_because_no_job_runs_it" in said, said
     assert "this test runs on no job of the CI" in said, said
     assert "1 passed, 2 skipped, 2 errors" in said, said
+
+
+# ----------------------------------------------------------------------------------------
+# The sessions the guard of M9.5b reads (tests/own_session.py, ADR 0076)
+# ----------------------------------------------------------------------------------------
+
+
+@machines.needs(machines.DARWIN_KERNEL, why="the guard reads the sessions on darwin only")
+def test_on_a_mac_the_session_of_launchd_is_1_and_the_suite_s_is_another() -> None:
+    """The reading the guard is given on a Mac: ``launchd`` leads the session it is in, and this
+    suite, which the guard let start, is somewhere else."""
+    assert machines.session_of(1) == 1
+    assert machines.session_of(0) == os.getsid(0) != 1
