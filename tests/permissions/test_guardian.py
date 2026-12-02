@@ -225,6 +225,15 @@ def test_low_outside_scope_is_denied_naming_the_targets_and_where_the_scope_is_r
     assert decision.metadata["targets"] == (path,)
 
 
+def test_a_denial_of_the_scope_calls_the_command_ela(h: Harness) -> None:
+    """M13.14b: the sentence sends whoever reads it to ``ela diagnostics`` — the command of the
+    product, not the one of a repository."""
+    decision = h.guardian.decide(NOTE, {**NOTE_ARGS, "path": "other/x.md"})
+    assert rule_of(decision) is Rule.SCOPE
+    assert "(ela diagnostics shows it)" in decision.reason
+    assert "uv run" not in decision.reason
+
+
 @pytest.mark.parametrize(
     "arguments, targets",
     [({"body": "..."}, (None,)), ({"path": 7, "body": "..."}, (None,))],

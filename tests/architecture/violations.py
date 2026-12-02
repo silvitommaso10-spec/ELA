@@ -2060,6 +2060,25 @@ VIOLATIONS: tuple[Case, ...] = (
         "        await self._grants.grant(grants[0])\n",
         ".grant(",
     ),
+    # --- the-product-calls-itself-ela (rule 75, M13.14b) ---
+    Case(
+        # A sentence of the product that names the command of a repository.
+        "a-sentence-says-uv-run-ela",
+        "the-product-calls-itself-ela",
+        "tools/sentences.py",
+        'WHERE = "uv run ela diagnostics shows it"\n',
+        "uv run ela",
+    ),
+    Case(
+        # The same, as a piece of an f-string.
+        "an-f-string-says-uv-run-ela",
+        "the-product-calls-itself-ela",
+        "tools/sentences.py",
+        "def revoke(short: str) -> str:\n"
+        '    """What to type."""\n'
+        '    return f"revoke the policy (uv run ela policy revoke {short})"\n',
+        "uv run ela",
+    ),
     # --- a-program-is-launched-by-the-terminal (rule 74, M13.14) ---
     Case(
         # A tool that imports the launcher: a capability that launches, outside LAUNCHES_A_PROGRAM.
@@ -3282,6 +3301,27 @@ ALLOWED: tuple[Case, ...] = (
         "api/nodes.py",
         "async def revoke(ela, device_id, actor):\n"
         "    return await ela.devices.revoke(device_id, by=actor)\n",
+        "",
+    ),
+    Case(
+        # Rule 75: a docstring, and the documentation under an assignment, are not sentences of
+        # the product: the program never uses them.
+        "documentation-may-say-uv-run-ela",
+        "the-product-calls-itself-ela",
+        "tools/sentences.py",
+        '"""Measured with `uv run ela serve`."""\n'
+        "LIMIT = 3\n"
+        '"""As `uv run ela diagnostics` showed it."""\n'
+        "def f() -> None:\n"
+        '    """`uv run ela task list`."""\n',
+        "",
+    ),
+    Case(
+        # Rule 75: another program run by uv is not ELA's command.
+        "another-program-run-by-uv",
+        "the-product-calls-itself-ela",
+        "tools/sentences.py",
+        'INSTALL = "uv run playwright install --only-shell chromium"\n',
         "",
     ),
     Case(
