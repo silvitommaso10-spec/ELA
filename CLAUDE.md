@@ -19,6 +19,11 @@ e non usi mai --force: il merge lo fa l'utente dopo revisione esterna.
 Il titolo del merge ha la forma che `tests/docs/test_changelog.py` legge: la **testa**, prima del
 primo «: » o « — », è l'id della milestone in maiuscolo (più id uniti da «+») oppure il nome del
 branch; un branch di sola registrazione comincia con `docs-` e non porta codice.
+***Precisata il 2026-12-02*** (decisione 6 (b) di `docs-rilettura-di-dicembre`): **il titolo comincia con «Merge», poi
+la testa** — `Merge M13.3: …`, `Merge docs-roadmap: …` —, perché il test legge la testa solo dopo «Merge» (`MERGE`,
+`tests/docs/test_changelog.py:210`). Due merge in `main` non l'hanno, `ff39fc7` (2026-11-18) e `bf5cc32` (2026-11-19),
+e per le loro milestone la difesa contro una milestone fusa che si dice ancora `Proposta` non poteva scattare. È la forma
+che il test legge, non una regola nuova: la riparazione del test è di `M13.3b`.
 
 ## Prima di scrivere codice
 1. Leggi `docs/spec/ELA_spec.md` (sezioni rilevanti) e `docs/adr/`.
