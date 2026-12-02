@@ -151,6 +151,6 @@ async def refuse_the_moved_policies(
                 raise ConfigurationError(
                     f"ela: policy {short} of {spec.id} was born on {was} for {entry!r}, and with "
                     f"ELA_FS_ROOT={root} it would cover {would}. Put ELA_FS_ROOT back, revoke the "
-                    f"policy (uv run ela policy revoke {short}), then change the root again "
+                    f"policy (ela policy revoke {short}), then change the root again "
                     "(M13.17)."
                 )

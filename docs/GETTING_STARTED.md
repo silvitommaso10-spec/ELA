@@ -3778,7 +3778,7 @@ uv run ela task run <id>
 <!-- prova: 2.atteso -->
 ```
 outcome        denied
-reason         deny_by_decision: EXECUTING -> DENIED (targets ['example.org'] of browser.read are not within its scope (uv run ela diagnostics shows it))
+reason         deny_by_decision: EXECUTING -> DENIED (targets ['example.org'] of browser.read are not within its scope (ela diagnostics shows it))
 state          DENIED
 steps handled  b4c2d7e1-5a3f-4b69-8d20-000000000002
 stopped step   —
@@ -3794,7 +3794,7 @@ uv run ela task run <id>
 <!-- prova: 2.atteso -->
 ```
 outcome        denied
-reason         deny_by_decision: EXECUTING -> DENIED (targets ['example.org'] of browser.read are not within its scope (uv run ela diagnostics shows it))
+reason         deny_by_decision: EXECUTING -> DENIED (targets ['example.org'] of browser.read are not within its scope (ela diagnostics shows it))
 state          DENIED
 steps handled  —
 stopped step   —
@@ -3807,6 +3807,10 @@ seconda diceva `reason —`.
 sua SPEC): fino a M13.17 la frase stampava l'elenco dei siti dichiarati, `are not within scope ['example.com',
 'httpbin.org']`. Da M13.17 un diniego della regola `SCOPE` nomina i bersagli e mai l'elenco, e dice dove lo scope si
 legge: `uv run ela diagnostics`, alla riga `scopes`. Gli eventi già nell'audit tengono la frase di prima.
+
+***Riscritto il 2026-12-02*** (M13.14b): la frase nomina il comando del prodotto, `ela diagnostics`, e non quello di un
+repository: fino a M13.14b diceva «(uv run ela diagnostics shows it)». Gli eventi già nell'audit tengono la frase del
+loro giorno.
 
 ### 3. Un fallimento, due volte
 
