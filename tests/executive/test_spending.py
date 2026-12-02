@@ -424,3 +424,9 @@ async def test_reserve_refuses_before_reading_anything(
     assert isinstance(refused, Refusal) and refused.code is code
     assert await results.spending(month_of(NOW).since, month_of(NOW).until) == ()
     assert STARTED.status is ExecutionStatus.STARTED
+
+
+def test_no_spending_code_says_a_model_has_no_price() -> None:
+    """R4 of M14.1c: no model ELA can call is without a price, and no refusal says one is."""
+    assert "UNPRICED" not in SpendingCode.__members__
+    assert all("price" not in code.value for code in SpendingCode)

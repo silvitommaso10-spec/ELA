@@ -13,7 +13,7 @@ from typing import Any
 import pytest
 from pydantic import ValidationError
 
-from ela.domain import ExecutionResult, ExecutionStatus
+from ela.domain import ExecutionResult, ExecutionStatus, WorstCase
 from tests.domain.examples import EXECUTION_RESULT, WORST_CASE
 
 
@@ -46,3 +46,15 @@ def test_a_reservation_without_an_amount_is_refused() -> None:
 
     with pytest.raises(ValidationError, match="a reservation has an amount"):
         ExecutionResult.model_validate(result(ExecutionStatus.STARTED, worst_case=unpriced))
+
+
+def test_a_worst_case_always_has_an_amount() -> None:
+    """R1 of M14.1c: no producer makes a worst case without an amount — every model ELA can call
+    has a price —, and a call does not leave without one **by its type**, not by a check."""
+    data = WORST_CASE.model_dump()
+
+    with pytest.raises(ValidationError, match="amount"):
+        WorstCase.model_validate({**data, "amount": None})
+    del data["amount"]
+    with pytest.raises(ValidationError, match="amount"):
+        WorstCase.model_validate(data)
