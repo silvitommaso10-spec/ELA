@@ -26,7 +26,8 @@ e per le loro milestone la difesa contro una milestone fusa che si dice ancora `
 che il test legge, non una regola nuova: la riparazione del test è di `M13.3b`.
 ***Precisata di nuovo il 2026-12-02*** (`M13.3b`): **dei merge in prima linea di `main` il test legge la testa anche senza
 «Merge»** (`head_of_a_merge`), e la difesa vede anche `ff39fc7` e `bf5cc32`; fra i soggetti di tutti i commit «Merge» resta
-ciò che distingue un merge da un commit. **«Merge» resta la forma del titolo.**
+ciò che distingue un merge da un commit. **«Merge» resta la forma del titolo.** `MERGE` sta ora sotto il paragrafo datato
+del commento, a `tests/docs/test_changelog.py:221`.
 
 ## Prima di scrivere codice
 1. Leggi `docs/spec/ELA_spec.md` (sezioni rilevanti) e `docs/adr/`.

@@ -145,8 +145,9 @@ ACT_IS_ASKED: Final = "ELA asks the user, unless a policy of theirs covers the g
 """What a gesture asks, in the one sentence the model reads twice — in :data:`INSTRUCTIONS` and in
 :data:`ACT_DESCRIPTION` (M13.14b). Since M13.14 a policy of the gesture's capability on the site
 covers it, and nobody is asked (ADR 0068 §8; a policy of the session never covers a gesture); until
-M13.14b both said «the user is asked every time». ``tests/permissions/test_guardian_policies.py``
-holds the sentence against the Guardian under a policy."""
+M13.14b the description said «the user is asked every time», and the instructions «every single
+time». ``tests/permissions/test_guardian_policies.py`` holds the sentence against the Guardian under
+a policy."""
 
 INSTRUCTIONS: Final = f"""\
 You guide a web browser for ELA, the user's assistant, toward the user's goal.

@@ -2152,17 +2152,13 @@ def check_a_model_is_born_in_models(pkg_root: Path) -> list[Violation]:
         name = module_name(path, pkg_root)
         tree = parsed(path)
         nodes = walked(tree)
-        imported = {
-            alias.asname or alias.name: node.module or ""
-            for node in nodes
-            if isinstance(node, ast.ImportFrom)
-            for alias in node.names
-        }
-        models = {MODEL_CLASS} | {local for local, _ in _aliases_of(nodes, MODEL_CLASS)}
+        named = _aliases_of(nodes, MODEL_CLASS)
+        imports_a_model = bool(named)
+        models = {MODEL_CLASS} | {local for local, _ in named}
         copies = {
             local
             for local, module in _aliases_of(nodes, MODEL_COPY)
-            if module == DATACLASSES and MODEL_CLASS in imported
+            if module == DATACLASSES and imports_a_model
         }
         for node in nodes:
             if not isinstance(node, ast.Call):
@@ -2173,7 +2169,7 @@ def check_a_model_is_born_in_models(pkg_root: Path) -> list[Violation]:
             ):
                 found.append(Violation(rule, name, MODEL_CLASS, node.lineno))
             elif (isinstance(callee, ast.Name) and callee.id in copies) or (
-                MODEL_CLASS in imported
+                imports_a_model
                 and isinstance(callee, ast.Attribute)
                 and callee.attr == MODEL_COPY
                 and isinstance(callee.value, ast.Name)

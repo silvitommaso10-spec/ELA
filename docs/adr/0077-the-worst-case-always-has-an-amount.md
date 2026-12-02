@@ -67,7 +67,7 @@ Con il ramo, ogni suo lettore:
 
 ### 4. Le frasi del diniego del tetto, oggi
 
-La ragione nomina la riga, sempre. **Le tre frasi**, ciascuna con il suo codice nel payload dell'audit:
+La ragione nomina la riga, sempre. **Le frasi**, ciascuna con il suo codice nel payload dell'audit:
 
 - `spending.no_cap`: «no monthly cap: ELA_SPENDING_CAP_USD in the Core's .env sets it, in USD»;
 - `spending.unbounded`: «this call cannot be bounded: <codice>: <messaggio>»;

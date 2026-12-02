@@ -2099,6 +2099,17 @@ VIOLATIONS: tuple[Case, ...] = (
         "dataclasses.replace",
     ),
     Case(
+        # A Model imported under an alias, and copied through the module of dataclasses.
+        "a-model-under-an-alias-copied",
+        "a-model-is-born-in-models",
+        "providers/anthropic/elsewhere.py",
+        "import dataclasses\n"
+        "from ela.providers.anthropic.models import MODELS\n"
+        "from ela.providers.anthropic.models import Model as Priced\n"
+        'GPT: Priced = dataclasses.replace(MODELS["claude-opus-5-5"], id="gpt-4")\n',
+        "dataclasses.replace",
+    ),
+    Case(
         # The same through the module of dataclasses.
         "a-model-copied-through-dataclasses",
         "a-model-is-born-in-models",

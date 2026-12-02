@@ -11,11 +11,12 @@
 
 ## Contesto
 
-M7.1 (ADR 0020) ha reso inutilizzabili per ogni test i trasporti HTTP di `httpx` — da M13.17b anche quelli di `httpx2`
-—: un client vero del fornitore fallisce forte invece di spendere. M13.17b ha messo un recinto al socket, ma solo con uno
-script di `scripts/` sulla pila; la sua risposta 34 ha scritto il resto: **un test senza uno script che apre un socket
-con un altro client — `urllib`, `http.client`, un socket — non lo ferma niente**, e quattro frasi di ADR accettati lo
-dicevano più largo del vero (sotto, «Righe riviste»).
+M7.1 (ADR 0020) ha reso inutilizzabili per ogni test i trasporti di `httpx2`, il client dell'SDK del fornitore; M8.1 vi ha
+aggiunto quelli di `httpx`, e da M13.17b il rifiuto vale per ogni fixture di ogni ambito: un client vero del fornitore
+fallisce forte invece di spendere. M13.17b ha messo un recinto al socket, ma solo con uno script di `scripts/` sulla pila;
+la sua risposta 34 ha scritto il resto: **un test senza uno script che apre un socket con un altro client — `urllib`,
+`http.client`, un socket — non lo ferma niente**, e alcune frasi di ADR accettati lo dicevano più largo del vero (sotto,
+«Righe riviste»).
 
 Il censimento di M7.1b, a `c54ea19`, ha trovato i posti che un test attraversa senza uno script e che aprono una
 connessione: un `urlopen` di `localhost` verso un ascolto del test avvolto da `ssl`; i client verso l'ascolto di un figlio
@@ -24,7 +25,7 @@ asyncio, che si collega a un ascolto del processo stesso. Le misure: sul Mac, M1
 rifiuto al socket esce avvolto in un `ExceptionGroup` da anyio; `ssl` stacca il socket legato e il descrittore va in un
 altro oggetto; con `::1` primo, un rifiuto da porta chiusa lascia arrivare ogni client, un `AssertionError` li ferma
 tutti); il giro di diagnosi 46889567870, su ubuntu-24.04 e windows-latest: **`localhost` dà `::1` per primo su tutti e
-due**, il rifiuto da porta chiusa lascia arrivare i quattro client, il ciclo del proactor fa un `connect` solo verso un
+due**, il rifiuto da porta chiusa lascia arrivare ogni client misurato, il ciclo del proactor fa un `connect` solo verso un
 ascolto del processo, e la porta del proactor rifiuta prima della chiamata vera.
 
 ## Decisione
@@ -106,7 +107,7 @@ con la sezione di questo ADR a cui guardare.
 
 Le altre conseguenze:
 
-- **Nessun codice del prodotto**: cambia `tests/` soltanto — `tests/script_fences.py`, `tests/conftest.py`, i test di
-  `tests/security/` e il file dei recinti su Windows.
+- **Nessun codice del prodotto**: cambia `tests/` soltanto. I file sono nell'«Implementazione» di
+  [M7.1b](../milestones/M7.1b.md).
 - **Nessuna regola di architettura, nessun port, nessuna rotta e nessun comando nuovo**: i conti di oggi sono quelli di
   ADR 0077.

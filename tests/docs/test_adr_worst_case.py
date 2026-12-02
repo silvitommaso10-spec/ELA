@@ -41,7 +41,7 @@ def status_of(adr: str) -> str:
 
 
 def test_it_is_a_proposal_until_the_proof_of_its_branch() -> None:
-    """Decision 30: a proposal with the code; accepted then accepted, in a commit of its own."""
+    """Decision 30: a proposal with the code, accepted after the proof, in a commit of its own."""
     said = " ".join(status_of(text()).split())
 
     assert said.startswith("**Proposta** il 2026-12-02")

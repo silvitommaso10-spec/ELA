@@ -509,7 +509,8 @@ def test_what_the_model_reads_of_a_gesture_is_what_the_guardian_does_under_a_pol
 ) -> None:
     """M13.14b: since M13.14 (ADR 0068 §8) a policy of the gesture on the session's site covers
     it, and nobody is asked; what the model reads of ``act`` — its description and the
-    instructions of the session — said «the user is asked every time». The precondition is the
+    instructions of the session — said that the user is asked «every time», «every single time».
+    The precondition is the
     Guardian, built here, not a sentence about it."""
     from ela.tools.guided import ACT_DESCRIPTION, INSTRUCTIONS
 

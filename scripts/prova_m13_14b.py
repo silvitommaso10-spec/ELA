@@ -8,8 +8,9 @@ La sezione 36 di ``GETTING_STARTED.md``.
 
 **La guida è la fonte di verità.** Lo script legge dalla sezione 36 i blocchi con il marcatore
 sopra, ``<!-- prova: N.tipo -->``, con il lettore di ``scripts/prova_m6_3c.py``, e ne usa il
-confronto «a parole intere e in ordine», il rapporto e i comandi; il passo 2 della sezione 22 è il
-suo passo 2, letto con la riga ``reason`` di ``scripts/prova_m13_1c_m13_1d_m9_6.py``. I suoi tipi:
+confronto «a parole intere e in ordine», il rapporto e i comandi; il suo passo 2 è la prima corsa
+del passo 2 della sezione 22, letta con la riga ``reason`` di
+``scripts/prova_m13_1c_m13_1d_m9_6.py``. I suoi tipi:
 
 * ``conteggio``: il conteggio di M10.3b sul ``.env`` di Tommaso, che lo fa lui — lo script stampa
   il comando, :data:`COUNT`, e aspetta Invio: non legge il ``.env``;
@@ -18,13 +19,15 @@ suo passo 2, letto con la riga ``reason`` di ``scripts/prova_m13_1c_m13_1d_m9_6.
 * ``comando`` e ``atteso``, come nella sezione 22;
 * ``assente``: parole che l'uscita dell'ultimo comando non deve avere.
 
-**In più fa un confronto suo** (la bozza della SPEC, punto 1): **la frase dice da quale codice gira
-ELA**. Una riga ``reason`` con la frase di prima del branch — «(uv run ela diagnostics shows it)» —
-è un ELA acceso da un codice di prima: il passo è FALLITO con quella ragione, «riavvia ELA dal
-branch», e la prova si ferma, invece di un difetto. **Il passo 1** controlla ciò che la prova
-richiede al mondo — il commit, ELA che risponde, ``example.org`` fuori dai siti di ``browser.read``,
-letto nella riga ``scopes`` di ``GET /diagnostics`` —, con il lettore del passo 1 di M6.3c: la prima
-cosa che manca fa il passo 1 SALTATO, e lo script si ferma lì.
+**In più fa un confronto suo** (il passo 1 della bozza della SPEC, che qui è il passo 2): **la
+frase dice da quale codice gira ELA**. Una riga ``reason`` con la frase di prima del branch —
+«(uv run ela diagnostics shows it)» — è un ELA acceso da un codice di prima: il passo è FALLITO con
+quella ragione, «riavvia ELA dal branch», e la prova si ferma, invece di un difetto.
+
+**Il passo 1** controlla ciò che la prova richiede al mondo — il commit, ELA che risponde,
+``example.org`` fuori dai siti di ``browser.read``, letto nella riga ``scopes`` di
+``GET /diagnostics`` —, con il lettore del passo 1 di M6.3c: la prima cosa che manca fa il passo 1
+SALTATO, e lo script si ferma lì.
 
 **Lo script non legge né scrive il** ``.env`` **e non apre il database**: parla con ELA solo dalla
 CLI e dall'API. Tutto va anche nel file, in ``~/Downloads``.

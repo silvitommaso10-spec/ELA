@@ -483,6 +483,8 @@ class SessionBudget:
                 "router chose and the question named",
             )
         max_tokens = request.max_tokens
+        # ``worst`` is ``None`` exactly when the relay had no ``max_tokens`` of at least 1 to work
+        # it out with — the first two conditions: the third is the type's, not another refusal.
         if (
             max_tokens is None
             or not 1 <= max_tokens <= self.reservation.output_tokens
