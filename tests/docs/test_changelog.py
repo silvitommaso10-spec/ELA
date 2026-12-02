@@ -206,6 +206,17 @@ def test_an_entry_for_a_milestone_that_does_not_exist_is_detected() -> None:
 # **A branch whose name begins with ``docs-`` registers milestones and merges none.** That is a
 # name, and a name can lie, so the name is checked against what git says each such merge brought
 # into ``main``: never code (``test_a_registration_branch_brought_no_code_into_main``).
+#
+# **The merges into ``main`` are read without «Merge» too** (M13.3b, 2026-12-02). Two merges of
+# ``main``, ``ff39fc7`` and ``bf5cc32``, have a title that begins with its head, and ``head()`` gave
+# them ``None``: for M13.15, M13.9d, M13.13c and M13.17 this defence could not have fired, and a
+# ``docs-`` branch merged that way would not have been looked at either. Among the subjects of
+# every commit «Merge» is what tells a merge from a commit — at ``c54ea19``, read as heads, 426 of
+# the 814 ordinary commits of ``main`` would name a milestone —, and there it stays: ``head()``
+# does not change. Among the merges of the first-parent history git has already said what is a
+# merge, and there ``head_of_a_merge()`` reads the head with «Merge» or without. «Merge» stays the
+# form of a title (``CLAUDE.md``); no rule refuses one without it, because the two that are there
+# are history.
 
 MERGE = re.compile(r"^Merge\s+(?P<rest>.+)$")
 PROSE = re.compile(r": | — ")
@@ -249,18 +260,28 @@ def merged_in(subjects: Iterable[str]) -> set[str]:
     }
 
 
+def head_of_a_merge(title: str) -> str:
+    """The head of the title of a commit git already calls a merge into ``main``: «Merge» may be
+    there or not, and the prose is cut as :func:`head` cuts it (M13.3b). Only for the titles of
+    :func:`first_parent_merges`: among the subjects of every commit, «Merge» is what tells a merge
+    from a commit."""
+    found = MERGE.match(title)
+    rest = found.group("rest") if found is not None else title
+    return PROSE.split(rest, maxsplit=1)[0].strip()
+
+
 def merged_into_main(subjects: Iterable[str], merges: Iterable[tuple[str, str]]) -> set[str]:
     """The milestones in ``main``: what the merges among ``subjects`` name, and what the merges into
     ``main`` — ``(sha, title)`` of its first-parent history — name (M13.3b)."""
-    return merged_in(subjects)
+    return merged_in(subjects) | {
+        name for _, title in merges for name in named_by(head_of_a_merge(title))
+    }
 
 
 def registration_merges(merges: Iterable[tuple[str, str]]) -> list[tuple[str, str]]:
     """The merges into ``main`` of a branch that registers milestones (M13.3b)."""
     return [
-        (sha, title)
-        for sha, title in merges
-        if (merged := head(title)) is not None and merged.startswith(REGISTRATION)
+        (sha, title) for sha, title in merges if head_of_a_merge(title).startswith(REGISTRATION)
     ]
 
 
