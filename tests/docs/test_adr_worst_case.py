@@ -40,13 +40,27 @@ def status_of(adr: str) -> str:
     return adr.split("- **Stato:**", 1)[1].split("\n- **", 1)[0]
 
 
-def test_it_is_a_proposal_until_the_proof_of_its_branch() -> None:
-    """Decision 30: a proposal with the code, accepted after the proof, in a commit of its own."""
+CI_RUN = "46903637027"
+JOBS = ("143539701572", "143539701130", "143550873220", "143539701674")
+"""Ubuntu, Windows, macOS at its second attempt, and the macOS job of the first attempt that never
+started."""
+
+
+def test_it_is_accepted_after_the_proof_of_its_branch() -> None:
+    """Decisions 30 and 39: a proposal with the code, accepted after the proof of the branch passed,
+    in a commit of its own; its state line says the hand of the proof saw nothing of it, which runs
+    hold it, by id, and what changed after them."""
     said = " ".join(status_of(text()).split())
 
-    assert said.startswith("**Proposta** il 2026-12-02")
+    assert said.startswith("**Accettata** il **2026-12-02**")
+    assert "`~/Downloads/prova-m13.14b-20261202-183441.txt`: 6 PASSATI al primo giro" in said
+    assert "**La mano della prova non ha visto niente di lui**" in said
+    assert f"CI {CI_RUN} a `3386bd0`" in said
+    for job in JOBS:
+        assert job in said, job
+    assert "dopo quei giri sono cambiati solo `docs/` e `tests/`" in said
     found = INDEX_ROW.search((ADRS / "README.md").read_text(encoding="utf-8"))
-    assert found is not None and found.group(2) == "Proposta"
+    assert found is not None and found.group(2) == "Accettata"
 
 
 def test_the_branch_it_takes_away_is_gone_from_the_code() -> None:

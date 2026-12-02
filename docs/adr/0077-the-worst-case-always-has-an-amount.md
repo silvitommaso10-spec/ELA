@@ -1,9 +1,17 @@
 # 0077. Il caso peggiore ha sempre un importo
 
-- **Stato:** **Proposta** il 2026-12-02, con il codice di [M14.1c](../milestones/M14.1c.md), sul branch
-  `riparazioni-piccole-di-dicembre`. Diventa Accettata nell'ultimo blocco del branch, dopo la prova a mano passata
-  sull'ultimo commit pushato, con un commit suo (decisione 30 del revisore): la riga dirà che la mano della prova non ha
-  visto niente di lui, e quali giri lo tengono, per id.
+- **Stato:** **Accettata** il **2026-12-02**, con un commit suo, sul branch `riparazioni-piccole-di-dicembre` (decisione
+  39 del revisore); Proposta dallo stesso giorno, con il codice di [M14.1c](../milestones/M14.1c.md), `c2f9107`. **La
+  prova a mano del branch è passata a `3386bd0`**, l'ultimo commit del branch su origin, con l'albero pulito: la sezione
+  36 di `docs/GETTING_STARTED.md`, con `scripts/prova_m13_14b.py` (`~/Downloads/prova-m13.14b-20261202-183441.txt`: 6
+  PASSATI al primo giro, 0 FALLITI, 0 no, 0 SALTATI). **La mano della prova non ha visto niente di lui**: la prova
+  guarda le parole di M13.14b e il conteggio di M10.3b, e nessun passo passa dal caso peggiore. **Chi lo tiene, per
+  id**: la suite, nella CI 46903637027 a `3386bd0`, verde sui tre job — ubuntu 143539701572, Windows 143539701130, macOS
+  143550873220 al tentativo 2, dopo il job 143539701674 mai partito, rifatto partire una volta —, e in `make check` a
+  `3386bd0`, letto intero. **A voce alta**: dopo quei giri sono cambiati solo `docs/` e `tests/`, nei commit della
+  chiusura del branch, questo compreso: le righe «Stato:» e l'indice dei due ADR del branch, i loro test —
+  `tests/docs/test_adr_worst_case.py` e `tests/docs/test_adr_no_test_reaches.py` —, e i documenti della chiusura: le
+  cinque milestone, il CHANGELOG, la ROADMAP e `docs/STATO.md`.
 - **Data:** 2026-12-02
 - **Riferimenti spec:** §30, §33
 - **Milestone:** [M14.1c](../milestones/M14.1c.md)
@@ -19,7 +27,7 @@ Il censimento di M14.1c, il 2026-12-02 a `c54ea19` (nel suo documento, «Il cens
 `worst_cost` e fino al cancello della sessione: **nessuna strada del prodotto produce il ramo**. Il modello del provider
 viene da `MODELS`; quello del gateway è il modello della prenotazione, nato dal caso peggiore del provider; un `Model`
 in `src/` nasce solo in `providers/anthropic/models.py`. Un ramo che nessun produttore raggiunge, e un rifiuto che non
-scatta: lo stesso difetto che `CLAUDE.md` chiama una difesa che sembra attiva e non può scattare.
+scatta: lo stesso difetto che ADR 0026 §7 chiama «una difesa che sembra attiva e non può scattare».
 
 ADR 0061 §1 dice che «un modello che sparisce dal listino farebbe di una sua prenotazione aperta una chiamata senza
 prezzo». Non è un produttore del ramo: un listino cambia solo con un codice nuovo, cioè con un riavvio, e una sessione
@@ -32,7 +40,7 @@ chiamata, che è `estimate_cost` (§5).
 ### 1. `worst_cost` dà sempre un importo
 
 `worst_cost(model, output_tokens=…)` è un `Decimal`: legge `PRICES[model.id]`. Il `KeyError` di un modello senza prezzo
-**non ha strada**, per le due regole che i test tengono:
+**non ha strada**, per le regole che i test tengono:
 
 - **un `Model` dell'adapter nasce solo in `models.py`**, dentro `MODELS`: la regola di architettura **76**,
   `a-model-is-born-in-models` — nessuna chiamata a `Model` fuori da `providers/anthropic/models.py`, col suo nome, sotto un
@@ -88,7 +96,7 @@ sta».
 ## Alternative considerate
 
 - **Lasciare il ramo**, com'era: un rifiuto che nessuna strada raggiunge, e una frase che dice un caso che non c'è. La
-  registrazione di M14.1c è nata per toglierlo.
+  registrazione di M14.1c è nata per toglierlo, o per dargli un produttore vero.
 - **Un controllo all'avvio** che rifiuti un modello senza prezzo: il mondo chiuso lo tiene già un test, al giorno in cui
   il listino cambia; un secondo posto che dice la stessa cosa è uno di troppo.
 - **Il ramo, e una regola che dica che non scatta**: il tipo lo dice meglio, e senza un'eccezione.
@@ -100,7 +108,7 @@ con la sezione di questo ADR a cui guardare.
 
 - **ADR 0057** §2 — «Un modello che la tabella dei prezzi non conosce ha un caso peggiore senza importo, e la chiamata è
   negata (`spending.unpriced`)»: nessun modello che ELA chiama è senza prezzo, e il caso peggiore ha sempre un importo
-  (§1, §2). §7 — le frasi del diniego sono tre: la tabella di oggi è §4 di questo ADR.
+  (§1, §2). §7 — le frasi del diniego di oggi sono la tabella di §4 di questo ADR.
 - **ADR 0060** §2 — la riga «una chiamata che non ci sta, o senza prezzo» di `guided.cost`: «una chiamata che non ci sta»;
   una chiamata di cui non si può fare il conto, senza `max_tokens`, è `guided.max_tokens` (§3).
 

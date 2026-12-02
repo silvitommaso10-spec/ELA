@@ -17,7 +17,8 @@
   §2, senza Haiku 4.5; un id fuori dal listino è `provider.unknown_model_hint`, negato prima della prenotazione, e la
   risposta dice dove sta (ADR 0067 §3).
   **Rivista da ADR 0077 (M14.1c)** il 2026-12-02: §2 — nessun modello che ELA chiama è senza prezzo, e il caso peggiore
-  ha sempre un importo; §7 — `spending.unpriced` esce, e le frasi del diniego di oggi sono tre (ADR 0077 §1–§4).
+  ha sempre un importo; §7 — `spending.unpriced` esce, e le frasi del diniego di oggi sono la tabella di ADR 0077 §4
+  (ADR 0077 §1–§4).
 - **Data:** 2026-10-06
 - **Riferimenti spec:** §25, §26, §30, §32, §33, §57, §63, §64
 - **Milestone:** M14.1
