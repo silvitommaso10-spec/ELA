@@ -8,6 +8,7 @@
   sono argomentate dove valgono: `ELA_NOTES_SCOPE` sta in `CoreSettings` e non in
   `WorkspaceSettings` (§5), e il lettore unico della regola 29 è `api/schemas.py` e non
   `api/results.py` (§4).
+  **Rivista da ADR 0078 (M7.1b)** il 2026-12-02: §8, «una chiamata vera farebbe fallire il test da sola»: vera per ogni client da M7.1b, salvo ciò che ADR 0078 §5 nomina (ADR 0078 §1).
 - **Contesto:** M8.3, la milestone che paga i rinvii di Fase 8.
 - **Riferimenti spec:** §13, §14, §16, §25, §27, §29, §32, §34, §54, §57, §58, §63
 - **Sostituisce:** ADR 0010 §5 nella sola affermazione che `DEFAULT_NOTES_SCOPE` sia una

@@ -571,9 +571,12 @@ def test_a_name_of_the_world_is_never_resolved_for_a_script() -> None:
         walk(lambda: door("a-name-of-the-world.example", 443))
     for of_this_machine in ("localhost", "127.0.0.1", "::1", None):
         walk(lambda host=of_this_machine: door(host, 80))
-    door("a-name-of-the-world.example", 443)  # from the test: not the scripts' fence
+    # From the test the scripts' fence does not speak — since M7.1b the test's does, with the words
+    # of M7.1, before the resolver too.
+    with pytest.raises(AssertionError, match=script_fences.NO_NETWORK):
+        door("a-name-of-the-world.example", 443)
 
-    assert asked == ["localhost", "127.0.0.1", "::1", None, "a-name-of-the-world.example"]
+    assert asked == ["localhost", "127.0.0.1", "::1", None]
 
 
 def test_the_transports_of_httpx_refuse_a_test_with_the_words_of_ever() -> None:

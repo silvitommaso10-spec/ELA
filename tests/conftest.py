@@ -10,10 +10,20 @@ class and stays usable — it speaks to the application in this process and open
 **Since M13.17b** the refusal is installed once per process, in ``pytest_configure``, and not by a
 fixture of a function, which a fixture of a module or of the session ran before.
 
-**What is not true, and is said** (answer 34 of M13.17b): a test **without** a script of
-``scripts/`` on its stack that opens a socket with another client — ``urllib``, ``http.client``, a
-socket — is stopped by nothing here. The fence of the socket is the scripts'
-(``tests/script_fences.py``); the rest is M7.1b, which M13.17b registers when it closes.
+**A test reaches only the listeners of its own process** (M7.1b, ADR 0078), with any client and
+in any thread: the loopback that is not one of them is a closed port — ``ConnectionRefusedError``,
+with the address and M7.1b —, any other address the refusal of M7.1, and a name that is not of this
+machine is never resolved (``tests/script_fences.py``, ``judge_a_test``). Until M7.1b this paragraph
+said that a test without a script that opened a socket with another client than ``httpx`` was
+stopped by nothing (answer 34 of M13.17b).
+
+**What the fence does not see, by name**, so that nobody reads «no test opens a socket»: the
+loopback toward a listener of the test stays open; the connections of the **child processes** — the
+browsers, the driver of Playwright, ``ela serve``, ``claude`` —; the **other doors of the resolver**
+(``gethostbyname``, ``gethostbyaddr`` and their family — today only ``getfqdn`` passes there, on a
+literal of the loopback, from ``HTTPServer``); a **datagram** sent without ``connect``; a client
+that used ``_socket.socket`` instead of ``socket.socket``, or an extension in C; a socket of the
+**Unix domain**, which is no connection to the network.
 
 **And the fences of the scripts and of the environment** (M13.17b, ``tests/script_fences.py``): a
 script of ``scripts/`` launches nothing, connects to nothing and resolves no name of the world in a

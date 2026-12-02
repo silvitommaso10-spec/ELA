@@ -20,6 +20,14 @@ covered the day it is there, and a copy elsewhere is not.
    is not of this machine, at ``socket.getaddrinfo``, before the resolver is asked (answer 37). And
    **the transports of ``httpx`` and ``httpx2`` are unusable for every test** — the refusal of a
    test without a script on its stack is the one of M7.1, ``AssertionError(NO_NETWORK)``.
+   **Since M7.1b the same doors judge a test without a script too**, in every thread — the rule of
+   a test does not look at the stack (:func:`judge_a_test`): a listener of this process passes; the
+   loopback that is not one is a closed port, ``ConnectionRefusedError`` with the address and
+   M7.1b — ``connect_ex`` answers its code —, so that a client tries the next address of a name
+   whatever the order of ``localhost``; any other address, and the resolution of a name of the
+   world, is the refusal of M7.1. A listener is this process's also when the object that bound it
+   was replaced: :func:`ours` reads the descriptor recorded at the ``bind`` too — ``ssl`` detaches
+   the socket that was bound (M7.1b, the measure M4).
 3. **The environment** (answers 39, 54 and 56): the ``ELA_`` variables of the process are taken
    away; **the working folder and the home of the process are folders of the test** —
    ``PLAYWRIGHT_BROWSERS_PATH`` pinned on the real registry first, where the browsers are —; and a
@@ -32,16 +40,20 @@ a connection to a listener this process bound —; or **named** by the test with
 ``script_may`` of ``tests/conftest.py``, exactly, with its reason. A named exemption the test does
 not use fails it.
 
-**What the rule does not see**, by name (M13.17b, «La proposta», §8): a launch or a connection from
-a thread or an executor whose target is a library's — the rule looks at the thread that launches —;
-the driver of Playwright started from ``sync_playwright``'s greenlet, or from a loop the script did
-not start; the resolution of a name in asyncio's executor; a child process; what launched programs
-do by themselves. And the other doors of the resolver (``gethostbyname`` and its family): no client
-of ``NETWORK_CLIENTS`` passes there, and a test says so.
+**What the rule of the scripts does not see**, by name (M13.17b, «La proposta», §8): a launch or a
+connection from a thread or an executor whose target is a library's — the rule looks at the thread
+that launches; since M7.1b such a connection meets the rule of a test, which is wider —; the driver
+of Playwright started from ``sync_playwright``'s greenlet, or from a loop the script did not start;
+the resolution of a name in asyncio's executor; a child process; what launched programs do by
+themselves. And the other doors of the resolver (``gethostbyname`` and its family): no client of
+``NETWORK_CLIENTS`` passes there, and a test says so. **What the rule of a test does not see**
+(M7.1b): the connections of child processes, those doors of the resolver, a datagram without
+``connect``, a client of ``_socket`` or of C, a socket of the Unix domain (``tests/conftest.py``).
 """
 
 from __future__ import annotations
 
+import errno
 import functools
 import inspect
 import ipaddress
@@ -162,6 +174,9 @@ class _State:
         self.base: Path | None = None
         self.named: Named | None = None
         self.bound: weakref.WeakSet[socket.socket] = weakref.WeakSet()
+        self.descriptors: dict[int, int] = {}
+        """The descriptor of every socket this process bound, with its family (M7.1b): an object
+        that wraps it — ``ssl`` detaches the one that was bound — still holds the listener."""
         self.passing = threading.local()
 
 
@@ -393,7 +408,73 @@ def ours(sock: socket.socket, address: Any) -> bool:
             continue
         if _host(name[0]) == host and name[1] == address[1]:
             return True
+    return _held_by_a_descriptor(sock.family, host, address[1])
+
+
+def _held_by_a_descriptor(family: int, host: str, port: Any) -> bool:
+    """Whether a descriptor this process bound still holds ``host``:``port`` (M7.1b): read through
+    a view of the descriptor that is detached, never closed — the measure M4: ``ssl`` detaches the
+    socket that was bound, and the descriptor goes on in another object."""
+    for descriptor, bound_family in list(STATE.descriptors.items()):
+        if bound_family != family:
+            continue
+        try:
+            view = socket.socket(fileno=descriptor)
+        except OSError:
+            STATE.descriptors.pop(descriptor, None)
+            continue
+        try:
+            name = view.getsockname() if view.family == family else None
+        except OSError:
+            name = None
+        finally:
+            view.detach()
+        if name is not None and _host(name[0]) == host and name[1] == port:
+            return True
     return False
+
+
+LOOPBACK_OF: Final[Mapping[int, str]] = {socket.AF_INET: "127.0.0.1", socket.AF_INET6: "::1"}
+"""Where a socket of each family connects when it is given ``localhost`` or no name at all: it
+resolves the name inside, for its own family, and takes the first answer."""
+
+
+def _loopback(host: str) -> bool:
+    address = ipaddress.ip_address(host)
+    mapped = getattr(address, "ipv4_mapped", None)
+    return address.is_loopback or (mapped is not None and mapped.is_loopback)
+
+
+def judge_a_test(sock: socket.socket, address: Any) -> None:
+    """**A test without a script reaches only its own listeners** (M7.1b), in every thread.
+
+    A listener this process bound and holds passes, or one the test named with ``script_may``;
+    **the loopback that is not one is a closed port** — ``ConnectionRefusedError``, with the address
+    and M7.1b: a client tries the next address of a name, whatever the order of ``localhost``
+    (the run of diagnosis 46889567870: ``::1`` first on ubuntu and on Windows) —; **any other
+    address is the refusal of M7.1**, ``AssertionError(NO_NETWORK)``, and a name that is not of
+    this machine is never resolved. A socket that is not of the Internet's families is not judged:
+    it is no connection to the network."""
+    if sock.family not in LOOPBACK_OF or not isinstance(address, tuple) or len(address) < 2:
+        return
+    given = os.fsdecode(address[0]) if isinstance(address[0], (str, bytes)) else ""
+    target = LOOPBACK_OF[sock.family] if given in ("", "localhost") else _host(given)
+    if target is None:
+        raise AssertionError(NO_NETWORK)
+    port = address[1]
+    if ours(sock, (target, port, *address[2:])):
+        return
+    named = STATE.named
+    if named is not None and (target, port) in named.listeners:
+        named.used.add(f"connect {target}:{port}")
+        return
+    if _loopback(target):
+        raise ConnectionRefusedError(
+            errno.ECONNREFUSED,
+            f"a test tried to connect to {target}:{port}, which is not a listener of this "
+            "process: a test reaches only its own (M7.1b)",
+        )
+    raise AssertionError(NO_NETWORK)
 
 
 def judge_connection(script: str, sock: socket.socket, address: Any) -> None:
@@ -419,10 +500,32 @@ def _guarded_connect(real: Callable[..., Any]) -> Callable[..., Any]:
         script = from_a_script(sys._getframe(1))
         if script is not None:
             judge_connection(script, self, address)
+        else:
+            judge_a_test(self, address)
         return real(self, address)
 
     setattr(connect, GUARDED, True)
     return connect
+
+
+def _guarded_connect_ex(real: Callable[..., Any]) -> Callable[..., Any]:
+    """``connect_ex`` answers with a code, as is its way: the loopback that is not a listener of
+    this process is the code of a closed port (M7.1b)."""
+
+    @functools.wraps(real)
+    def connect_ex(self: socket.socket, address: Any) -> Any:
+        script = from_a_script(sys._getframe(1))
+        if script is not None:
+            judge_connection(script, self, address)
+        else:
+            try:
+                judge_a_test(self, address)
+            except ConnectionRefusedError:
+                return errno.ECONNREFUSED
+        return real(self, address)
+
+    setattr(connect_ex, GUARDED, True)
+    return connect_ex
 
 
 def _guarded_sock_connect(real: Callable[..., Any]) -> Callable[..., Any]:
@@ -433,6 +536,8 @@ def _guarded_sock_connect(real: Callable[..., Any]) -> Callable[..., Any]:
         script = from_a_script(sys._getframe(1))
         if script is not None:
             judge_connection(script, sock, address)
+        else:
+            judge_a_test(sock, address)
         return await real(self, sock, address)
 
     setattr(sock_connect, GUARDED, True)
@@ -451,6 +556,7 @@ def _guarded_getaddrinfo(real: Callable[..., Any]) -> Callable[..., Any]:
                     "Point the script at an address of a listener of the test, or replace its "
                     "client."
                 )
+            raise AssertionError(NO_NETWORK)
         return real(host, *args, **named)
 
     setattr(getaddrinfo, GUARDED, True)
@@ -462,6 +568,7 @@ def _guarded_bind(real: Callable[..., Any]) -> Callable[..., Any]:
     def bind(self: socket.socket, address: Any) -> Any:
         done = real(self, address)
         STATE.bound.add(self)
+        STATE.descriptors[self.fileno()] = self.family
         return done
 
     setattr(bind, GUARDED, True)
@@ -607,9 +714,10 @@ def install(base: Path) -> None:
                 lambda args, named: ([os.fsdecode(args[0])], None, None),
             )
     sockets: Any = socket.socket
-    for door in ("connect", "connect_ex"):
-        if not getattr(getattr(sockets, door), GUARDED, False):
-            setattr(sockets, door, _guarded_connect(getattr(sockets, door)))
+    if not getattr(sockets.connect, GUARDED, False):
+        sockets.connect = _guarded_connect(sockets.connect)
+    if not getattr(sockets.connect_ex, GUARDED, False):
+        sockets.connect_ex = _guarded_connect_ex(sockets.connect_ex)
     if not getattr(sockets.bind, GUARDED, False):
         sockets.bind = _guarded_bind(sockets.bind)
     if not getattr(socket.getaddrinfo, GUARDED, False):
