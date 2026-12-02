@@ -85,12 +85,6 @@ async def test_the_same_worst_case_as_the_cores_is_within_it(tmp_path: Path) -> 
             id="a-larger-max-tokens-or-a-dearer-route",
         ),
         pytest.param(
-            RESERVED.model_copy(update={"amount": None}),
-            RESERVED,
-            "has no price for m, and the Core reserved 0.25",
-            id="a-model-this-node-cannot-price",
-        ),
-        pytest.param(
             ErrorMetadata(code="provider.unavailable", message="no key"),
             RESERVED,
             "cannot bound this call (provider.unavailable: no key), and the Core reserved 0.25",

@@ -2,8 +2,8 @@
 amount (M14.1, ADR 0057 §4): the record written before a call that spends, and nothing else.
 
 A worst case on a result that ended would count twice in the month's ledger — the outcome closes
-a reservation with its cost —, and one without an amount is a call the cap does not let out: the
-domain refuses both, before any store sees them.
+a reservation with its cost —: the domain refuses it, before any store sees it. A worst case without
+an amount is not a worst case at all since M14.1c (ADR 0077): the type refuses it.
 """
 
 from __future__ import annotations
@@ -39,13 +39,6 @@ def test_a_started_record_carries_its_reservation() -> None:
 def test_a_result_that_ended_carries_no_reservation(status: ExecutionStatus) -> None:
     with pytest.raises(ValidationError, match="a result that ended"):
         ExecutionResult.model_validate(result(status))
-
-
-def test_a_reservation_without_an_amount_is_refused() -> None:
-    unpriced = {**WORST_CASE.model_dump(), "amount": None}
-
-    with pytest.raises(ValidationError, match="a reservation has an amount"):
-        ExecutionResult.model_validate(result(ExecutionStatus.STARTED, worst_case=unpriced))
 
 
 def test_a_worst_case_always_has_an_amount() -> None:

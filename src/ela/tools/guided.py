@@ -450,9 +450,7 @@ class BrowserGuidedTool(Tool):
                 looks=prepared.looks,
                 timeout_seconds=prepared.seconds,
                 sends=self._kind.sends.format(prepared.route.provider),
-                one_call="no price"
-                if prepared.worst.amount is None
-                else f"{_said(prepared.worst.amount)} USD",
+                one_call=f"{_said(prepared.worst.amount)} USD",
             )
         )
 
@@ -464,7 +462,7 @@ class BrowserGuidedTool(Tool):
             return self._refusal(prepared)
         one = prepared.worst
         return WorstCase(
-            amount=None if one.amount is None else prepared.max_cost,
+            amount=prepared.max_cost,
             currency=one.currency,
             model=one.model,
             input_tokens=one.input_tokens,
@@ -528,7 +526,7 @@ class BrowserGuidedTool(Tool):
         if isinstance(one, ErrorMetadata):
             refused = placed(one, task_type, None)
             return Outcome({}, refused.code, refused.message)
-        if one.amount is not None and max_cost < one.amount:
+        if max_cost < one.amount:
             return Outcome(
                 {},
                 GUIDED_CAP_BELOW_ONE_CALL,

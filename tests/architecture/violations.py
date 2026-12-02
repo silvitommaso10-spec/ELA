@@ -2060,6 +2060,54 @@ VIOLATIONS: tuple[Case, ...] = (
         "        await self._grants.grant(grants[0])\n",
         ".grant(",
     ),
+    # --- a-model-is-born-in-models (rule 76, M14.1c) ---
+    Case(
+        # A Model built beside the provider: a model the price list may not have.
+        "a-model-built-in-the-provider",
+        "a-model-is-born-in-models",
+        "providers/anthropic/elsewhere.py",
+        "from ela.providers.anthropic.models import Model\n"
+        'GPT = Model("gpt-4", max_output_tokens=4096, context_window=8192)\n',
+        "Model",
+    ),
+    Case(
+        # The same under an alias.
+        "a-model-built-under-an-alias",
+        "a-model-is-born-in-models",
+        "providers/anthropic/elsewhere.py",
+        "from ela.providers.anthropic import Model as Priced\n"
+        'GPT = Priced("gpt-4", max_output_tokens=4096, context_window=8192)\n',
+        "Model",
+    ),
+    Case(
+        # The same as an attribute of the module.
+        "a-model-built-through-the-module",
+        "a-model-is-born-in-models",
+        "tools/elsewhere.py",
+        "from ela.providers.anthropic import models\n"
+        'GPT = models.Model("gpt-4", max_output_tokens=4096, context_window=8192)\n',
+        "Model",
+    ),
+    Case(
+        # A Model made from another one: the copy of a dataclass, with another id.
+        "a-model-copied-with-another-id",
+        "a-model-is-born-in-models",
+        "providers/anthropic/elsewhere.py",
+        "from dataclasses import replace\n"
+        "from ela.providers.anthropic.models import MODELS, Model\n"
+        'GPT: Model = replace(MODELS["claude-opus-5-5"], id="gpt-4")\n',
+        "dataclasses.replace",
+    ),
+    Case(
+        # The same through the module of dataclasses.
+        "a-model-copied-through-dataclasses",
+        "a-model-is-born-in-models",
+        "providers/anthropic/elsewhere.py",
+        "import dataclasses\n"
+        "from ela.providers.anthropic.models import MODELS, Model\n"
+        'GPT: Model = dataclasses.replace(MODELS["claude-opus-5-5"], id="gpt-4")\n',
+        "dataclasses.replace",
+    ),
     # --- the-product-calls-itself-ela (rule 75, M13.14b) ---
     Case(
         # A sentence of the product that names the command of a repository.
@@ -3301,6 +3349,30 @@ ALLOWED: tuple[Case, ...] = (
         "api/nodes.py",
         "async def revoke(ela, device_id, actor):\n"
         "    return await ela.devices.revoke(device_id, by=actor)\n",
+        "",
+    ),
+    Case(
+        # Rule 76: a module that names Model without building one — a type, an import.
+        "a-model-named-and-not-built",
+        "a-model-is-born-in-models",
+        "providers/anthropic/elsewhere.py",
+        "from dataclasses import replace\n"
+        "from ela.providers.anthropic.models import MODELS, Model\n"
+        "def window(model: Model) -> int:\n"
+        "    return model.context_window\n"
+        "FIRST: Model = MODELS['claude-opus-5-5']\n",
+        "",
+    ),
+    Case(
+        # Rule 76: the copy of a dataclass in a module that does not import Model.
+        "a-copy-without-a-model",
+        "a-model-is-born-in-models",
+        "tools/elsewhere.py",
+        "from dataclasses import dataclass, replace\n"
+        "@dataclass(frozen=True)\n"
+        "class Point:\n"
+        "    x: int\n"
+        "MOVED = replace(Point(1), x=2)\n",
         "",
     ),
     Case(

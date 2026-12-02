@@ -227,7 +227,6 @@ async def test_the_worst_case_of_a_call_is_the_price_list_s() -> None:
     priced = gateway(lambda request: httpx.Response(200))
 
     assert await priced.worst(HAIKU_5_5, 8192) == worst_cost(MODELS[HAIKU_5_5], output_tokens=8192)
-    assert await priced.worst("nobody", 8192) is None
 
 
 def test_the_statuses_of_a_call_turned_down_before_it_ran() -> None:

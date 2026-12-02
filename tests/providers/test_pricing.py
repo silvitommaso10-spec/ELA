@@ -14,7 +14,6 @@ from ela.providers.anthropic.models import (
     MODELS,
     OPUS_5_5,
     SONNET_5_5,
-    Model,
     model_for_hint,
 )
 from ela.providers.anthropic.pricing import (
@@ -151,12 +150,6 @@ def test_the_worst_case_is_never_below_a_call_that_fits_the_window() -> None:
             cached_input_tokens=None,
         )
         assert cost is not None and cost <= worst
-
-
-def test_a_model_with_no_price_has_no_worst_case() -> None:
-    """``None`` is not ``0``: with a cap, a call nobody can bound is a call that is not made."""
-    unknown = Model("gpt-4", max_output_tokens=4_096, context_window=8_192)
-    assert worst_cost(unknown, output_tokens=1_000) is None
 
 
 def test_the_worst_case_is_rounded_up(monkeypatch: pytest.MonkeyPatch) -> None:

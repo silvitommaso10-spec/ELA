@@ -212,7 +212,7 @@ async def beyond_the_reservation(
     reserved, or ``None`` when it may (M14.1, ADR 0057).
 
     A tool that spends nothing is never stopped here. One that spends is, when the order carries
-    no reservation, when this node cannot bound the call or price it, or when its worst case is
+    no reservation, when this node cannot bound the call, or when its worst case is
     more than the Core's: the ``max_tokens`` that leaves this machine is this machine's, and the
     Core reserved its own. The result says the call was **not sent** — ``usage.sent`` false —,
     which is what closes the reservation at zero in the month's ledger.
@@ -221,16 +221,13 @@ async def beyond_the_reservation(
     if worst is None:
         return None
     bound = None if reserved is None else WorstCase.model_validate(reserved)
-    mine = worst.amount if isinstance(worst, WorstCase) else None
-    if bound is not None and bound.amount is not None and mine is not None and mine <= bound.amount:
+    if bound is not None and isinstance(worst, WorstCase) and worst.amount <= bound.amount:
         return None
-    said = "nothing" if bound is None or bound.amount is None else f"{bound.amount.normalize():f}"
+    said = "nothing" if bound is None else f"{bound.amount.normalize():f}"
     if isinstance(worst, ErrorMetadata):
         here = f"cannot bound this call ({worst.code}: {worst.message or ''})"
-    elif mine is None:
-        here = f"has no price for {worst.model}"
     else:
-        here = f"would spend up to {mine.normalize():f} on this call"
+        here = f"would spend up to {worst.amount.normalize():f} on this call"
     error = ErrorMetadata(
         code=SPENDING_OVER_RESERVATION,
         message=f"this node {here}, and the Core reserved {said}: not sent",

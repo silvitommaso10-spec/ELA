@@ -1542,10 +1542,10 @@ class Guided:
     timeout_seconds: int
     sends: str
     one_call: str
-    """The worst case of one call of the session, in dollars, or ``"no price"`` (M13.12, decision
-    9): what the preview of a policy names beside the most a session may spend — the limit is on
-    the reservation, and one call reserves this much. The question of a session does not show it:
-    it shows the worst case line, which already says «per call»."""
+    """The worst case of one call of the session, in dollars (M13.12, decision 9; since M14.1c,
+    ADR 0077, never ``"no price"``): what the preview of a policy names beside the most a session
+    may spend — the limit is on the reservation, and one call reserves this much. The question of
+    a session does not show it: it shows the worst case line, which already says «per call»."""
 
 
 @dataclass(frozen=True, slots=True)
@@ -2057,8 +2057,8 @@ class ModelProvider(Protocol):
         Computed with the functions that build the call — the model ``complete`` would choose and
         the output budget the payload would carry —, never with a second estimate. An error when
         the request could not be made at all, with the code ``complete`` would answer; never an
-        exception, like ``complete``. A model with no price is a :class:`~ela.domain.WorstCase`
-        with no amount.
+        exception, like ``complete``. A worst case always has an amount: every model the request
+        can name has a price (M14.1c, ADR 0077).
         """
 
 
@@ -3592,9 +3592,10 @@ class ModelGateway(Protocol):
         """What the call in ``body`` asks for: its model, ``max_tokens``, the names of its tools,
         whether it asks for the cache, and its bytes. A body that is not a call says nothing."""
 
-    async def worst(self, model: str, max_tokens: int) -> Decimal | None:
+    async def worst(self, model: str, max_tokens: int) -> Decimal:
         """The worst case of one call to ``model`` with ``max_tokens``, with the function of ADR
-        0057 §2 — the price list's —, or ``None`` for a model with no price."""
+        0057 §2 — the price list's. ``model`` is the reservation's, a model of the list: it always
+        has a price (M14.1c, ADR 0077)."""
 
     async def forward(self, admission: Admission, body: bytes, beta: str | None) -> Forwarded:
         """Send ``body`` as it is to the provider with the key, and hand its answer back event by

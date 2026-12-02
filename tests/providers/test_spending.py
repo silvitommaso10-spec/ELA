@@ -27,7 +27,6 @@ from ela.ports import (
     PROVIDER_UNKNOWN_MODEL_HINT,
     PROVIDER_UNSUPPORTED_PARAMETER,
 )
-from ela.providers.anthropic import pricing
 from ela.providers.anthropic.errors import ORGANIZATION_LIMIT_PREFIX, WORKSPACE_LIMIT_PREFIX
 from ela.providers.anthropic.models import (
     HAIKU_5_5,
@@ -142,19 +141,6 @@ async def test_without_a_key_there_is_no_worst_case_but_the_error_complete_gives
     assert isinstance(bound, ErrorMetadata) and bound.code == PROVIDER_UNAVAILABLE
     assert answered.error is not None
     assert (bound.code, bound.message) == (answered.error.code, answered.error.message)
-
-
-async def test_a_model_with_no_price_has_a_worst_case_with_no_amount(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    """``None`` is not ``0``: the cap turns this into a call that is not made."""
-    monkeypatch.setattr(pricing, "PRICES", {})
-    provider, _ = make_provider()
-
-    bound = await provider.worst_case(request())
-
-    assert isinstance(bound, WorstCase)
-    assert (bound.amount, bound.currency) == (None, None)
 
 
 # --------------------------------------------------------------------------------------

@@ -160,7 +160,7 @@ class AnthropicProvider:
         amount = worst_cost(model, output_tokens=output_tokens)
         return WorstCase(
             amount=amount,
-            currency=None if amount is None else CURRENCY,
+            currency=CURRENCY,
             model=model.id,
             input_tokens=model.context_window - output_tokens,
             output_tokens=output_tokens,

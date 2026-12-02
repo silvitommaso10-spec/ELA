@@ -40,6 +40,7 @@ from tests.docs.test_adr_three_models import WORST_ROW
 ROOT = Path(__file__).resolve().parents[2]
 ADR_DIR = ROOT / "docs" / "adr"
 ADR_PATH = ADR_DIR / "0057-spending-cap.md"
+ADR_0077 = ADR_DIR / "0077-the-worst-case-always-has-an-amount.md"
 STATO = ROOT / "docs" / "STATO.md"
 INDEX_ROW = re.compile(r"^\| \[0057\]\(0057-spending-cap\.md\) \| (.+?) \| (.+?) \|$", re.MULTILINE)
 REVISED = (
@@ -98,20 +99,27 @@ def test_the_line_it_names_is_the_one_settings_read() -> None:
     assert f"ELA_{field.upper()}" == CAP_VARIABLE
 
 
-def test_the_four_sentences_of_a_denial_are_the_gate_s_with_their_codes() -> None:
-    """Each sentence of §7 begins the way the gate's reason begins, and each names its code."""
-    text = " ".join(adr_text().split())
+def test_the_sentences_of_a_denial_are_the_gate_s_with_their_codes() -> None:
+    """Each sentence of today begins the way the gate's reason begins, and each names its code.
+
+    **Since M14.1c the table of today is ADR 0077 §4**, three sentences: §7 here keeps the four of
+    2026-10-06, with ``spending.unpriced``, which left with the branch of a model without a price —
+    the «Stato:» line says so, and the code has it no more."""
+    today = " ".join(ADR_0077.read_text(encoding="utf-8").split())
     month = month_of(datetime(2026, 10, 6, tzinfo=UTC))
     worst = WorstCase(amount=Decimal(4), currency="USD", model="m", input_tokens=1, output_tokens=1)
     no_cap = judge(cap=None, worst=worst, month=month)
-    unpriced = judge(cap=Decimal(5), worst=worst.model_copy(update={"amount": None}), month=month)
-    assert isinstance(no_cap, Refusal) and isinstance(unpriced, Refusal)
-    assert f"`{SpendingCode.NO_CAP.value}`: «{no_cap.reason}»" in text
-    said = unpriced.reason.replace("m has no price", "<modello> has no price", 1)
-    assert f"`{SpendingCode.UNPRICED.value}`: «{said}»" in text
-    assert f"`{SpendingCode.UNBOUNDED.value}`: «this call cannot be bounded:" in text
-    assert f"`{SpendingCode.OVER_CAP.value}`: «the monthly cap would be crossed: spent S" in text
-    assert f"`{SPENDING_OVER_RESERVATION}`" in text
+    assert isinstance(no_cap, Refusal)
+    assert f"`{SpendingCode.NO_CAP.value}`: «{no_cap.reason}»" in today
+    assert f"`{SpendingCode.UNBOUNDED.value}`: «this call cannot be bounded:" in today
+    assert f"`{SpendingCode.OVER_CAP.value}`: «the monthly cap would be crossed: spent S" in today
+    assert {code.value for code in SpendingCode} == set(re.findall(r"`(spending\.\w+)`: «", today))
+
+    history = " ".join(adr_text().split())
+    assert "`spending.unpriced`: «<modello> has no price in ELA's table" in history
+    assert "spending.unpriced" not in {code.value for code in SpendingCode}
+    assert "Rivista da ADR 0077 (M14.1c)" in history
+    assert f"`{SPENDING_OVER_RESERVATION}`" in history
 
 
 def test_the_table_of_the_worst_cases_is_the_price_list_s() -> None:

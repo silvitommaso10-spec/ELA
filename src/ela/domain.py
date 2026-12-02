@@ -852,12 +852,13 @@ class WorstCase(_DomainModel):
 
     An upper bound and never an average: ``output_tokens`` is the ``max_tokens`` the payload
     carries, and ``input_tokens`` is the rest of the model's context window — input and output
-    billed together fit in the window, and the API refuses an input that alone does not. ``amount``
-    is ``None`` for a model with no price, which with a cap is a call that is not made: ``None``
-    is not ``0``. ``model`` is the provider's name for the model, as the result will report it.
+    billed together fit in the window, and the API refuses an input that alone does not.
+    ``amount`` is always there (M14.1c, ADR 0077): every model ELA can call has a price, and a call
+    does not leave without a bound **by its type**. ``model`` is the provider's name for the model,
+    as the result will report it.
     """
 
-    amount: Annotated[Decimal, Field(ge=0)] | None
+    amount: Annotated[Decimal, Field(ge=0)]
     currency: str | None = None
     model: str
     input_tokens: Annotated[int, Field(ge=0)]
@@ -1673,11 +1674,6 @@ class ExecutionResult(_DomainModel):
             raise ValueError(
                 f"a worst case is the reservation of a call about to be made, and a result that "
                 f"ended {self.status.value} is not one (ADR 0057)"
-            )
-        if self.worst_case.amount is None:
-            raise ValueError(
-                "a reservation has an amount: a call whose worst case has none is a call the cap "
-                "does not let out (ADR 0057)"
             )
         return self
 

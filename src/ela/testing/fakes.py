@@ -2596,8 +2596,8 @@ class FakeModelGateway:
             request_bytes=len(body),
         )
 
-    async def worst(self, model: str, max_tokens: int) -> Decimal | None:
-        return self._prices.get(model)
+    async def worst(self, model: str, max_tokens: int) -> Decimal:
+        return self._prices[model]
 
     async def forward(self, admission: Admission, body: bytes, beta: str | None) -> Forwarded:
         self.forwarded.append((admission, body, beta))

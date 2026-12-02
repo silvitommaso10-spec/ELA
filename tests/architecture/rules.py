@@ -827,6 +827,12 @@ LAUNCHER_PORT = "CommandLauncher"
 LAUNCHER_HOLDERS = frozenset({Path(TOOLS_DIR) / "terminal.py", Path(TOOLS_DIR) / "registry.py"})
 #: Rule 75 (M13.14b): how a sentence of the product must not call ELA's own command — it is ``ela``.
 UV_RUN_ELA = "uv run ela"
+#: Rule 76 (M14.1c, ADR 0077): the model of the adapter, the one module that makes one, and the copy
+#: of a dataclass that would make one too.
+MODEL_CLASS = "Model"
+MODELS_MODULE = Path("providers") / "anthropic" / "models.py"
+DATACLASSES = "dataclasses"
+MODEL_COPY = "replace"
 FILE_GIVING_CALL = "set_input_files"
 BYTES_KEY = "buffer"
 DOOR_COMMAND = "Browser.setDownloadBehavior"
@@ -2126,6 +2132,66 @@ def check_the_product_calls_itself_ela(pkg_root: Path) -> list[Violation]:
             and id(node) not in documentation
         )
     return found
+
+
+def check_a_model_is_born_in_models(pkg_root: Path) -> list[Violation]:
+    """Rule 76: a ``Model`` of the adapter is born in ``models.py`` alone (M14.1c, ADR 0077).
+
+    The worst case of a call has no branch for a model without a price: the fail-safe stands on the
+    closed world of the price list and on this. Reported, in every module but
+    :data:`MODELS_MODULE`: a call of :data:`MODEL_CLASS` — by its name, under any alias it was
+    imported with, or as an attribute —; and, in a module that imports it, a call of
+    :data:`MODEL_COPY` of :data:`DATACLASSES`, which makes a ``Model`` from another. A heuristic on
+    a name, like rule 74: nothing else in ELA is called that. A copy made another way is not seen.
+    """
+    rule = "a-model-is-born-in-models"
+    found: list[Violation] = []
+    for path in _source_files(pkg_root):
+        if path.relative_to(pkg_root) == MODELS_MODULE:
+            continue
+        name = module_name(path, pkg_root)
+        tree = parsed(path)
+        nodes = walked(tree)
+        imported = {
+            alias.asname or alias.name: node.module or ""
+            for node in nodes
+            if isinstance(node, ast.ImportFrom)
+            for alias in node.names
+        }
+        models = {MODEL_CLASS} | {local for local, _ in _aliases_of(nodes, MODEL_CLASS)}
+        copies = {
+            local
+            for local, module in _aliases_of(nodes, MODEL_COPY)
+            if module == DATACLASSES and MODEL_CLASS in imported
+        }
+        for node in nodes:
+            if not isinstance(node, ast.Call):
+                continue
+            callee = node.func
+            if (isinstance(callee, ast.Name) and callee.id in models) or (
+                isinstance(callee, ast.Attribute) and callee.attr == MODEL_CLASS
+            ):
+                found.append(Violation(rule, name, MODEL_CLASS, node.lineno))
+            elif (isinstance(callee, ast.Name) and callee.id in copies) or (
+                MODEL_CLASS in imported
+                and isinstance(callee, ast.Attribute)
+                and callee.attr == MODEL_COPY
+                and isinstance(callee.value, ast.Name)
+                and callee.value.id == DATACLASSES
+            ):
+                found.append(Violation(rule, name, f"{DATACLASSES}.{MODEL_COPY}", node.lineno))
+    return found
+
+
+def _aliases_of(nodes: list[ast.AST], wanted: str) -> list[tuple[str, str]]:
+    """``(local name, module)`` of every ``from module import wanted [as local]``."""
+    return [
+        (alias.asname or alias.name, node.module or "")
+        for node in nodes
+        if isinstance(node, ast.ImportFrom)
+        for alias in node.names
+        if alias.name == wanted
+    ]
 
 
 def check_the_gate_looks_and_does_not_redo(pkg_root: Path) -> list[Violation]:
@@ -4407,6 +4473,7 @@ RULES: dict[str, Rule] = {
     ),
     "a-program-is-launched-by-the-terminal": check_a_program_is_launched_by_the_terminal,
     "the-product-calls-itself-ela": check_the_product_calls_itself_ela,
+    "a-model-is-born-in-models": check_a_model_is_born_in_models,
 }
 
 
@@ -4946,6 +5013,18 @@ CONSTANTS: tuple[Constant, ...] = (
     ),
     Constant(
         "a-file-is-given-as-bytes-and-a-download-is-named",
+        "ROOT_PACKAGE",
+        SUBJECT,
+        why=INEVITABLE,
+        reason=_THE_PACKAGE_ITSELF,
+    ),
+    # a-model-is-born-in-models (rule 76, M14.1c)
+    Constant("a-model-is-born-in-models", "MODEL_CLASS", DETECTOR),
+    Constant("a-model-is-born-in-models", "MODEL_COPY", DETECTOR),
+    Constant("a-model-is-born-in-models", "DATACLASSES", DETECTOR),
+    Constant("a-model-is-born-in-models", "MODELS_MODULE", EXEMPTION, adr="ADR 0077"),
+    Constant(
+        "a-model-is-born-in-models",
         "ROOT_PACKAGE",
         SUBJECT,
         why=INEVITABLE,

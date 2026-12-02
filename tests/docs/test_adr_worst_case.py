@@ -1,0 +1,102 @@
+"""ADR 0077 (M14.1c): the worst case always has an amount — held to the tree.
+
+The branch it takes away is gone from the code: the type of ``WorstCase.amount``, the codes of the
+cap, the two rules the fail-safe now stands on, named with their numbers; the marks it writes on the
+«Stato:» lines of the ADRs it revises; its row in the index; and the totals of today — the pin moves
+here from ADR 0068, because this ADR changes them. The sentences of a denial of today, its §4, are
+held by ``tests/docs/test_adr_spending.py``, beside the ones of ADR 0057 they replace.
+"""
+
+from __future__ import annotations
+
+import re
+import tomllib
+from decimal import Decimal
+from pathlib import Path
+
+import pytest
+from pydantic import ValidationError
+
+from ela.domain import WorstCase
+
+ROOT = Path(__file__).resolve().parents[2]
+ADRS = ROOT / "docs" / "adr"
+ADR_PATH = ADRS / "0077-the-worst-case-always-has-an-amount.md"
+INDEX_ROW = re.compile(
+    r"^\| \[0077\]\(0077-the-worst-case-always-has-an-amount\.md\) \| (.+?) \| (.+?) \|$",
+    re.MULTILINE,
+)
+REVISED = {
+    "0057-spending-cap.md": "**Rivista da ADR 0077 (M14.1c)** il 2026-12-02",
+    "0060-guided-browser.md": "**Rivista da ADR 0077 (M14.1c)** il 2026-12-02",
+}
+
+
+def text() -> str:
+    return ADR_PATH.read_text(encoding="utf-8")
+
+
+def status_of(adr: str) -> str:
+    return adr.split("- **Stato:**", 1)[1].split("\n- **", 1)[0]
+
+
+def test_it_is_a_proposal_until_the_proof_of_its_branch() -> None:
+    """Decision 30: a proposal with the code; accepted then accepted, in a commit of its own."""
+    said = " ".join(status_of(text()).split())
+
+    assert said.startswith("**Proposta** il 2026-12-02")
+    found = INDEX_ROW.search((ADRS / "README.md").read_text(encoding="utf-8"))
+    assert found is not None and found.group(2) == "Proposta"
+
+
+def test_the_branch_it_takes_away_is_gone_from_the_code() -> None:
+    from ela.executive.spending import SpendingCode
+
+    with pytest.raises(ValidationError):
+        WorstCase.model_validate(
+            {"amount": None, "model": "m", "input_tokens": 1, "output_tokens": 1}
+        )
+    assert WorstCase(amount=Decimal(0), model="m", input_tokens=1, output_tokens=1).amount == 0
+    assert "UNPRICED" not in SpendingCode.__members__
+
+
+def test_the_rules_it_stands_on_are_registered_with_their_numbers() -> None:
+    from tests.architecture.rules import RULES
+    from tests.docs.test_adr_placement import _rules_up_to
+
+    said = " ".join(text().split())
+    assert "la regola di architettura **76**, `a-model-is-born-in-models`" in said
+    assert "**Regola di architettura 76**, `a-model-is-born-in-models`" in said
+    assert set(_rules_up_to(76)) - set(_rules_up_to(75)) == {"a-model-is-born-in-models"}
+    assert set(_rules_up_to(75)) - set(_rules_up_to(74)) == {"the-product-calls-itself-ela"}
+    assert "la 75, `the-product-calls-itself-ela`, è di M13.14b" in said
+    assert len(RULES) >= 76
+
+
+def test_the_adrs_it_revises_carry_the_mark() -> None:
+    for name, mark in REVISED.items():
+        assert mark in status_of((ADRS / name).read_text(encoding="utf-8")), name
+
+
+def test_the_conseguenze_count_the_totals_of_today() -> None:
+    """The pin on today's totals, taken over from ADR 0068 (M13.14b adds the seventy-fifth rule
+    without an ADR, and M14.1c the seventy-sixth): it moves to the ADR that changes them."""
+    from ela.api.security import Kind
+    from ela.permissions import production_catalogue
+    from tests.architecture.rules import RULES
+    from tests.contracts.protocols import port_protocols
+    from tests.docs.test_adr_cli import coded_commands
+    from tests.docs.test_adr_composition import coded_routes
+
+    conseguenze = text().split("## Conseguenze", 1)[1]
+    contracts = tomllib.loads((ROOT / "pyproject.toml").read_text(encoding="utf-8"))["tool"][
+        "importlinter"
+    ]["contracts"]
+
+    assert "**settantasei**" in conseguenze and len(RULES) == 76
+    assert "**sedici**" in conseguenze and len(contracts) == 16
+    assert "**trentasei**" in conseguenze and len(tuple(port_protocols())) == 36
+    assert "**settantadue**" in conseguenze and len(coded_routes()) == 72
+    assert "**trentanove**" in conseguenze and len(coded_commands()) == 39
+    assert "**ventidue**" in conseguenze and len(production_catalogue().specs()) == 22
+    assert "**sei**" in conseguenze and len(Kind) == 6
