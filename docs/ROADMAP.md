@@ -180,6 +180,11 @@ risposta 107.
 **`M13.3b`** — due merge in `main`, `ff39fc7` e `bf5cc32`, hanno un titolo che non comincia con «Merge», e
 `tests/docs/test_changelog.py` non ne legge la testa. Nessun danno: le loro milestone sono Implementate.
 
+***Annotato il 2026-12-02*** (risposta 26 del branch `riparazioni-piccole-di-dicembre`): **`M13.9e` è riaperta**, dal
+giro 46804873994 della CI di `main` a `c54ea19` — un lancio del browser del profilo non arrivato in un test, sul job
+macOS, con il log della suite. **La sua sessione viene dopo `riparazioni-piccole-di-dicembre`, prima della parte seconda
+di `M13.11`.** I fatti del giro sono nel suo documento, [`M13.9e.md`](milestones/M13.9e.md).
+
 - `M7.1b` — Proposta — Un test senza uno script sulla pila può aprire un socket verso il mondo
 - `M9.2` — Proposta — Le liste che restano scritte a mano
 - `M9.7` — Proposta — Ogni blocco della guida che mostra un'uscita della CLI è confrontato con la CLI
