@@ -718,6 +718,27 @@ async def test_the_value_and_the_exception_pass_as_they_were(
     assert last["outcome"] == expected.get(raised and type(raised), "failed")
 
 
+async def test_what_playwright_refuses_is_refused_by_playwright(log: Log) -> None:
+    """A folder and arguments of another type: the refusal, and its words, are the same with the
+    instrument and without — which reads what it can."""
+
+    async def refused() -> str:
+        async with async_playwright() as playwright:
+            with pytest.raises(Exception) as raised:  # noqa: B017, PT011 — its words are compared
+                await playwright.chromium.launch_persistent_context(
+                    12,  # type: ignore[arg-type]
+                    args=3,  # type: ignore[arg-type]
+                )
+        return f"{type(raised.value).__name__}: {raised.value}"
+
+    without = await refused()
+    log.on()
+
+    assert await refused() == without
+    first, *_, last = log.lines("launch")
+    assert "arguments" not in first and last["outcome"] == "failed"
+
+
 def test_without_a_launch_nothing_is_born(tmp_path: Path, log: Log) -> None:
     log.on()
 

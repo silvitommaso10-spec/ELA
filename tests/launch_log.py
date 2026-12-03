@@ -440,7 +440,8 @@ class Instrument:
             self.faults += 1
             more["fault"] = type(error).__name__
         took = _cost() - started
-        call.spent += took
+        if at != "error":
+            call.spent += took  # at the error it is inside the time of ``ended``
         self._written(call, "look", **more, took=round(took, 4))
         return known
 
@@ -513,6 +514,24 @@ def _pid_of(holder: Any) -> int | None:
         return None
 
 
+def _asked(
+    name: str, browser: Any, args: Sequence[Any], named: Mapping[str, Any]
+) -> dict[str, Any]:
+    """What a launch was asked with; what cannot be read is left out, for Playwright to refuse."""
+    asked: dict[str, Any] = {
+        "driver": _pid_of(getattr(browser, "_impl_obj", None)),
+        "what": name,
+        "browser": "profile" if name == "launch_persistent_context" else "empty",
+        "window": named.get("headless") is False,
+    }
+    folder, arguments = args[0] if args else named.get("user_data_dir"), named.get("args") or ()
+    if isinstance(folder, (str, os.PathLike)):
+        asked["folder"] = os.fspath(folder)
+    if isinstance(arguments, (list, tuple)):
+        asked["arguments"] = len(arguments)
+    return asked
+
+
 def installed(instrument: Instrument) -> Callable[[], None]:
     """Wrap the start of the driver and the two launches; what is given back puts them as they
     were."""
@@ -536,16 +555,7 @@ def installed(instrument: Instrument) -> Callable[[], None]:
     def followed(name: str, launching: Callable[..., Any]) -> Callable[..., Any]:
         @functools.wraps(launching)
         async def launched(browser: Any, *args: Any, **named: Any) -> Any:
-            folder = args[0] if args else named.get("user_data_dir")
-            call = instrument.begun(
-                "launch",
-                driver=_pid_of(getattr(browser, "_impl_obj", None)),
-                folder=None if folder is None else os.fspath(folder),
-                what=name,
-                browser="profile" if name == "launch_persistent_context" else "empty",
-                window=named.get("headless") is False,
-                arguments=len(named.get("args") or ()),
-            )
+            call = instrument.begun("launch", **_asked(name, browser, args, named))
             try:
                 value = await launching(browser, *args, **named)
             except BaseException as error:
