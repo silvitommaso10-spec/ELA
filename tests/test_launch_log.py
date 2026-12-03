@@ -482,9 +482,22 @@ async def test_the_folder_of_the_profile_is_listed_one_level_with_its_ages(
 async def test_the_thread_is_stopped_and_collected_before_the_call_comes_back(
     tmp_path: Path, log: Log
 ) -> None:
-    """Even with a ``sample`` in flight: nothing the instrument started outlives the launch."""
+    """Even with a ``sample`` in flight, **interrupted before it is killed** — it ends its work on
+    the process it looks at —: nothing the instrument started outlives the launch."""
     silent = program(tmp_path, "silent", SILENT)
-    sampling = program(tmp_path, "sampling", "exec sleep 120")
+    interrupted = tmp_path / "interrupted"
+    sampling = program(
+        tmp_path,
+        "sampling",
+        f"rm '{tmp_path}/sampling.born'\n"
+        f"exec '{sys.executable}' -c 'import os, signal, sys, time\n"
+        "def said(*_):\n"
+        f'    open("{interrupted}", "w").close()\n'
+        "    sys.exit(0)\n"
+        "signal.signal(signal.SIGINT, said)\n"
+        f'open("{tmp_path}/sampling.born", "w").write(str(os.getpid()))\n'
+        "time.sleep(120)'",
+    )
     log.on(looks=(0.1, 0.5, 1.0, 2.0, 4.0, 8.0, 16.0), sample=str(sampling))
 
     async with async_playwright() as playwright:
@@ -493,6 +506,7 @@ async def test_the_thread_is_stopped_and_collected_before_the_call_comes_back(
         launching.cancel()
         with pytest.raises(asyncio.CancelledError):
             await launching
+        assert interrupted.exists()
         assert not alive(born(sampling))
         assert launch_log.THREAD not in {one.name for one in threading.enumerate()}
 
@@ -572,7 +586,11 @@ async def test_a_fault_of_the_instrument_is_not_seen(tmp_path: Path, log: Log, b
             await playwright.chromium.launch(executable_path=ends)
         launching = asyncio.create_task(playwright.chromium.launch(executable_path=silent))
         await soon(lambda: Path(f"{silent}.born").exists())
-        if broken != "folder":
+        if broken == "folder":
+            # Both lines of the driver, the three of the first launch, the first of this one — and
+            # its looks: a line that cannot be written stops nothing that comes after it.
+            await soon(lambda: made.faults > 8)
+        else:
             number = log.lines("launch", "begin")[-1]["n"]
             await soon(lambda: sum(one["n"] == number for one in log.looks()) > 3)
         launching.cancel()
