@@ -62,7 +62,10 @@ LOOKS: Final = (60.0, 150.0)
 call ever seen of a test of a few launches (33.1 s), and half a minute before Playwright's 180. No
 threshold of a test: a launch that arrives later leaves a line more."""
 PS: Final = "/bin/ps"
-PS_SECONDS: Final = 5.0
+PS_SECONDS: Final = 15.0
+ERROR_SECONDS: Final = 5.0
+"""How long a ``ps`` is waited for: while a launch is still nobody waits for it; when its error came
+back the caller does."""
 SAMPLE: Final = "/usr/bin/sample"
 SAMPLE_SECONDS: Final = 28.0
 """How long the stack is waited for at the last look — it ends before Playwright's 180 s. Before it,
@@ -352,7 +355,7 @@ class Instrument:
                         target=self._looked, args=(call, "error"), name=THREAD, daemon=True
                     )
                     aside.start()
-                    aside.join(PS_SECONDS * 2)
+                    aside.join(ERROR_SECONDS * 2)
             call.spent += _cost() - started
             self._written(call, "end", **more)
         except Exception:  # noqa: BLE001 — whatever it was, it is the instrument's
@@ -375,8 +378,9 @@ class Instrument:
         the call comes back."""
         call.over.set()
         running = call.running
-        if running is not None and running.poll() is None:
-            # Not killed at once: ``sample`` interrupted ends its work on the process it looks at.
+        if running is not None and running.args[0] == self._sample:
+            # Not killed at once: interrupted, it ends its work on the process it looks at. A
+            # ``ps`` is left to end: a look cut short would say that nobody was there.
             running.send_signal(signal.SIGINT)
         if call.watch is None:
             return
@@ -418,7 +422,10 @@ class Instrument:
         more: dict[str, Any] = {"at": at, "after": round(_mono() - call.began, 3)}
         known: list[Process] = []
         try:
-            known = rows(self._output(call, [self._ps, "-axo", COLUMNS], PS_SECONDS) or "")
+            limit = ERROR_SECONDS if at == "error" else PS_SECONDS
+            known = rows(self._output(call, [self._ps, "-axo", COLUMNS], limit) or "")
+            if not known:
+                raise LookupError("ps said nothing")
             mine = tree(known, call.driver, call.groups, call.seen)
             more["processes"] = [
                 self._process(one, one.pid in mine)
@@ -612,11 +619,15 @@ def place(lines: Sequence[Mapping[str, Any]]) -> str:
     launch = [one for one in lines if one["kind"] == "launch"]
     if not launch:
         return PLACES[1] if any(one["event"] == "end" for one in driver) else PLACES[0]
-    looks = [one for one in launch if one["event"] == "look" and one["at"] != "error"]
+    looks = [
+        one
+        for one in launch
+        if one["event"] == "look" and one["at"] != "error" and "processes" in one
+    ]
     ours = [
         one
         for look in looks
-        for one in look.get("processes", ())
+        for one in look["processes"]
         if one["ours"] and one["pid"] != launch[0]["driver"]
     ]
     told = [line for one in launch if one["event"] == "end" for line in one.get("story", ())]
