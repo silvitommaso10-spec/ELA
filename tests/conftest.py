@@ -43,7 +43,7 @@ from typing import Any
 
 import pytest
 
-from tests import machines, own_session, profile_browser, script_fences, suite_log
+from tests import launch_log, machines, own_session, profile_browser, script_fences, suite_log
 from tests.browser_leftovers import RAN_LAST
 
 NO_NETWORK = script_fences.NO_NETWORK
@@ -114,7 +114,8 @@ def pytest_configure(config: pytest.Config) -> None:
     is for the log of the suite (``tests/suite_log.py``), and **the fences of M13.17b**
     (``tests/script_fences.py``): once per process, before any fixture of any scope is set up.
     Last among the plugins' own ``pytest_configure``: the folder of pytest's temporary files is
-    made by its own."""
+    made by its own. After the fences, the log of the launches (``tests/launch_log.py``, M9.9): off
+    unless the log of the suite is on."""
     the_session_of_the_suite(config, machines.here().kernel, machines.session_of)
     suite_log.configured(config)
     config.addinivalue_line(
@@ -124,6 +125,7 @@ def pytest_configure(config: pytest.Config) -> None:
     )
     factory: Any = config._tmp_path_factory  # type: ignore[attr-defined]
     script_fences.install(factory.getbasetemp())
+    launch_log.configured(factory.getbasetemp())
 
 
 def pytest_collection_finish(session: pytest.Session) -> None:

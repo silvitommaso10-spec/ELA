@@ -1,0 +1,634 @@
+"""**The log of the launches**: where a launch of a browser that did not arrive had got to (M9.9).
+
+What a red of M13.9e did not say. A launch of the browser of the profile that Playwright declares
+``TimeoutError`` after its 180 seconds reaches the red as ``BrowserFailed: TimeoutError`` and
+nothing else: the product keeps the type of the error, for a reason of its own, and the story
+Playwright attaches to it — ``<launching>``, ``<launched> pid=…``, every line the browser wrote —
+is lost; nor does anything say whether the browser was born, stopped, or dead. **Turned on by the
+variable of the log of the suite** (``SUITE_LOG``, ``tests/suite_log.py``): without it nothing here
+runs, and Playwright's functions are Playwright's.
+
+**It wraps Playwright, never ELA**, in the process of pytest: the start of the driver
+(``PlaywrightContextManager.__aenter__``, which ``start`` calls too) and the two launches of the
+asynchronous ``BrowserType``. The value, the exception and the cancellation pass as they were; a
+fault of the instrument is swallowed and counted in its lines. **It does not see** the window ELA
+launches by itself, what a child process launches, nor ``playwright.sync_api``.
+
+**Its lines are in a folder of their own**, :data:`FOLDER` inside the folder of the log: the readers
+of that log read the ``*.jsonl`` beside them and never go down, so none meets a line that is not
+its own — and the step of the CI carries the whole folder away. ``<worker>-<pid>.jsonl``, one line
+when a driver or a launch begins and one when it ends, each written and closed at once: what never
+comes back leaves its first. Each line has **two clocks**, the system's and the monotonic one — on
+a Mac that sleeps the two part ways.
+
+**While a launch is still** (:data:`LOOKS`), and **once more when its error comes back**, before it
+is let through, the processes are looked at: by default **only the tree of the driver of that
+launch**. The wide look — the browsers and the drivers of the other workers, the load — is turned
+on by a variable of its own, :data:`WIDE`, and by nothing else.
+
+**It is an instrument with an end**: M13.9e is its owner, and the commit that closes that diagnosis
+takes this file away, or an ADR says why it stays (``tests/docs/test_the_launch_log_has_an_owner``).
+"""
+
+from __future__ import annotations
+
+import asyncio
+import functools
+import itertools
+import json
+import os
+import re
+import signal
+import socket
+import subprocess
+import tempfile
+import threading
+import time
+from collections.abc import Callable, Iterable, Mapping, Sequence
+from dataclasses import dataclass, field
+from pathlib import Path
+from typing import Any, Final
+
+from tests import suite_log
+
+__all__ = ["FOLDER", "LOOKS", "PLACES", "WIDE", "Instrument", "clean", "configured", "place"]
+
+WIDE: Final = "SUITE_LOG_WIDE"
+"""Turns the wide look on. ``.github/workflows/ci.yml`` sets it, and nothing else does."""
+FOLDER: Final = "launches"
+"""The folder of these lines, inside the folder of the log of the suite."""
+LOOKS: Final = (60.0, 150.0)
+"""When a launch that has not come back is looked at, in seconds from its beginning: above every
+call ever seen of a test of a few launches (33.1 s), and half a minute before Playwright's 180. No
+threshold of a test: a launch that arrives later leaves a line more."""
+PS: Final = "/bin/ps"
+PS_SECONDS: Final = 5.0
+SAMPLE: Final = "/usr/bin/sample"
+SAMPLE_SECONDS: Final = 28.0
+"""How long the stack is waited for at the last look — it ends before Playwright's 180 s. Before it,
+until the next look. On Chrome for Testing ``sample`` took 14 s on the Mac of 2026-12-04: one on the
+process, the others for the symbols."""
+INTERRUPTED_SECONDS: Final = 3.0
+ROUNDS: Final = 3
+THREAD: Final = "launch-log"
+COLUMNS: Final = "pid=,ppid=,pgid=,stat=,etime=,time=,comm="
+BROWSERS_AND_DRIVERS: Final = (
+    "Google Chrome for Testing",
+    "chrome",
+    "headless_shell",
+    "node",
+    "MainThread",
+)
+"""How the names of the processes of a browser and of a driver begin — of the wide look alone.
+``MainThread`` is what a Linux kernel calls the driver."""
+LINES: Final = 60
+WIDTH: Final = 300
+ENTRIES: Final = 80
+STACK: Final = 120
+LAUNCHES: Final = ("launch", "launch_persistent_context")
+"""The launches of Playwright's ``BrowserType`` that are followed."""
+WRAPPED: Final = "_ela_launch_log"
+"""The attribute of a function this module wrapped."""
+
+_wall = time.time
+_mono = time.monotonic
+_cost = time.perf_counter
+_Popen = subprocess.Popen
+
+
+# ----------------------------------------------------------------------------------------
+# The filter
+# ----------------------------------------------------------------------------------------
+
+VALUE = re.compile(r"(--[A-Za-z][\w-]*)=\S+")
+MOMENT = re.compile(r"\d{4}/\d{6}")
+"""The date and the time Chromium writes in its lines: the one slash that is not a path."""
+LAUNCHING: Final = "<launching> "
+LAUNCHED = re.compile(r"<launched> pid=(\d+)")
+
+
+def private_names() -> dict[str, str]:
+    """What of this machine no line says — its homes, its user, its name —, and what is written
+    instead."""
+    said: dict[str, str] = {}
+    for home in (os.environ.get("HOME", ""), os.environ.get("USERPROFILE", "")):
+        said[home] = "<home>"
+    try:
+        import pwd
+
+        entry = pwd.getpwuid(os.getuid())
+        said[entry.pw_dir] = "<home>"
+        said[entry.pw_name] = "<user>"
+    except (ImportError, KeyError):
+        said[os.environ.get("USERNAME", "")] = "<user>"
+    host = socket.gethostname()
+    said[host] = "<host>"
+    said[host.partition(".")[0]] = "<host>"
+    return {name: instead for name, instead in said.items() if len(name) > 1}
+
+
+def _without_a_path(token: str) -> str:
+    return "<path>" if "/" in MOMENT.sub("", token) else token
+
+
+def clean(text: str, private: Mapping[str, str], width: int = WIDTH) -> str:
+    """One line without what is of this machine: no home, no name of the user or of the machine, no
+    path, no value of an argument; and no longer than ``width``."""
+    for name in sorted(private, key=len, reverse=True):
+        if os.sep in name:
+            text = text.replace(name, "/" + private[name])
+    text = VALUE.sub(r"\1=<value>", text)
+    text = " ".join(_without_a_path(token) for token in text.split())
+    for name in sorted(private, key=len, reverse=True):
+        if os.sep not in name:
+            text = re.sub(rf"(?<![\w-]){re.escape(name)}(?![\w-])", private[name], text)
+    return text if len(text) <= width else text[:width] + "…"
+
+
+def short(program: str) -> str:
+    """The name of a program, without where it is."""
+    return program.rstrip("/").rpartition("/")[2]
+
+
+def story(said: str, private: Mapping[str, str]) -> list[str]:
+    """The story of a launch as Playwright tells it, a line at a time, filtered: of the command, the
+    short name and how many arguments; a line told twice, once; the middle of a long one left
+    out."""
+    told: list[str] = []
+    for raw in said.splitlines():
+        line = raw.strip().removeprefix("- ")
+        if line.startswith(LAUNCHING):
+            program, _, rest = line.removeprefix(LAUNCHING).partition(" --")
+            count = len(rest.split())
+            line = f"{LAUNCHING}{clean(short(program), private)} ({count} arguments)"
+        else:
+            line = clean(line, private)
+        if line and line not in told:
+            told.append(line)
+    if len(told) <= LINES:
+        return told
+    half = LINES // 2
+    return [*told[:half], f"… {len(told) - 2 * half} lines left out", *told[-half:]]
+
+
+# ----------------------------------------------------------------------------------------
+# The processes
+# ----------------------------------------------------------------------------------------
+
+
+@dataclass(frozen=True)
+class Process:
+    """A process as ``ps`` says it."""
+
+    pid: int
+    parent: int
+    group: int
+    state: str
+    age: str
+    cpu: str
+    name: str
+
+
+def rows(said: str) -> list[Process]:
+    """The processes of what ``ps`` said."""
+    found: list[Process] = []
+    for line in said.splitlines():
+        one = line.split(None, 6)
+        if len(one) == 7 and all(number.isdigit() for number in one[:3]):
+            pid, parent, group, state, age, cpu, program = one
+            found.append(
+                Process(int(pid), int(parent), int(group), state, age, cpu, short(program.strip()))
+            )
+    return found
+
+
+def tree(
+    known: Sequence[Process], driver: int | None, groups: set[int], seen: dict[int, str]
+) -> set[int]:
+    """The pids of the tree of a driver: itself, its descendants, and — when their parents are dead
+    and their parent is the system — whoever is in the group of a browser it started, which
+    Playwright gives each, and whoever was seen in the tree before, by pid and name. ``groups`` and
+    ``seen`` learn the new ones."""
+    children: dict[int, list[Process]] = {}
+    for one in known:
+        children.setdefault(one.parent, []).append(one)
+    found: set[int] = set()
+    todo = [] if driver is None else [driver]
+    groups.update(one.pid for one in children.get(driver or -1, []) if one.group == one.pid)
+    while todo:
+        pid = todo.pop()
+        if pid not in found:
+            found.add(pid)
+            todo.extend(one.pid for one in children.get(pid, []))
+    found.update(one.pid for one in known if one.group in groups)
+    found.update(one.pid for one in known if seen.get(one.pid) == one.name)
+    seen.update((one.pid, one.name) for one in known if one.pid in found)
+    return {one.pid for one in known if one.pid in found}
+
+
+def stack(said: str, private: Mapping[str, str]) -> list[str]:
+    """The functions and the libraries of what ``sample`` said: its call graph, and no address."""
+    _, _, graph = said.partition("Call graph:")
+    graph, _, _ = graph.partition("Total number in stack")
+    told = []
+    for line in graph.splitlines():
+        bare = re.sub(r"\s*\[0x[0-9a-f,x.\s]+\]|load address 0x[0-9a-f]+ ", "", line).strip()
+        if bare:
+            told.append(clean(bare, private))
+    return told[:STACK]
+
+
+# ----------------------------------------------------------------------------------------
+# The instrument
+# ----------------------------------------------------------------------------------------
+
+
+@dataclass
+class Call:
+    """One start of a driver, or one launch, while the instrument follows it."""
+
+    kind: str
+    number: int
+    said: dict[str, Any]
+    driver: int | None = None
+    folder: str | None = None
+    began: float = field(default_factory=_mono)
+    groups: set[int] = field(default_factory=set)
+    seen: dict[int, str] = field(default_factory=dict)
+    spent: float = 0.0
+    over: threading.Event = field(default_factory=threading.Event)
+    running: subprocess.Popen[bytes] | None = None
+    watch: threading.Thread | None = None
+
+
+class Instrument:
+    """What writes the lines: where, what it may look at, and with what — all given, so that a test
+    gives its own."""
+
+    def __init__(
+        self,
+        folder: Path,
+        *,
+        worker: str = "main",
+        wide: bool = False,
+        looks: Sequence[float] = LOOKS,
+        ps: str = PS,
+        sample: str = SAMPLE,
+        temporary: Iterable[Path] = (),
+        private: Mapping[str, str] | None = None,
+    ) -> None:
+        self.file = folder / f"{worker}-{os.getpid()}.jsonl"
+        self.wide = wide
+        self.faults = 0
+        self._looks = tuple(looks)
+        self._ps = ps
+        self._sample = sample
+        self._temporary = [os.path.realpath(one) for one in temporary]
+        self._private = private_names() if private is None else dict(private)
+        self._numbers = itertools.count(1)
+        self._lock = threading.Lock()
+
+    # The lines ------------------------------------------------------------------------------
+
+    def _written(self, call: Call, event: str, **more: Any) -> None:
+        """One line, written and closed at once; a fault of it is swallowed and counted."""
+        one = {
+            "kind": call.kind,
+            "event": event,
+            "n": call.number,
+            "test": os.environ.get("PYTEST_CURRENT_TEST", ""),
+            "wall": round(_wall(), 3),
+            "mono": round(_mono(), 3),
+            "driver": call.driver,
+            **call.said,
+            **more,
+            "spent": round(call.spent, 4),
+            "faults": self.faults,
+        }
+        try:
+            with self._lock:
+                self.file.parent.mkdir(parents=True, exist_ok=True)
+                with self.file.open("a", encoding="utf-8") as sink:
+                    sink.write(json.dumps(one) + "\n")
+        except (OSError, TypeError, ValueError):
+            self.faults += 1
+
+    def begun(self, kind: str, driver: int | None = None, **said: Any) -> Call:
+        """A driver starts, or a launch begins: its first line — and, for a launch, the thread that
+        looks at it while it is still."""
+        started = _cost()
+        folder = said.pop("folder", None)
+        call = Call(kind, next(self._numbers), said, driver=driver, folder=folder)
+        try:
+            self._written(call, "begin")
+            if kind == "launch":
+                call.watch = threading.Thread(
+                    target=self._watched, args=(call,), name=THREAD, daemon=True
+                )
+                call.watch.start()
+        except Exception:  # noqa: BLE001 — whatever it was, it is the instrument's
+            self.faults += 1
+        call.spent += _cost() - started
+        return call
+
+    def ended(self, call: Call, error: BaseException | None) -> None:
+        """It ended, however: the thread is stopped and collected, the third look is taken if it is
+        an error, the last line is written — and the caller lets through what it had."""
+        started = _cost()
+        seconds = round(_mono() - call.began, 3)
+        try:
+            self._collected(call)
+            more: dict[str, Any] = {"seconds": seconds}
+            if error is None:
+                more["outcome"] = "arrived"
+            elif isinstance(error, asyncio.CancelledError):
+                more["outcome"] = "cancelled"
+            else:
+                more |= {"outcome": "failed", "error": type(error).__name__}
+                more["story"] = told = story(str(error), self._private)
+                call.groups.update(int(pid) for pid in LAUNCHED.findall("\n".join(told)))
+                if call.kind == "launch" and isinstance(error, Exception):
+                    aside = threading.Thread(
+                        target=self._looked, args=(call, "error"), name=THREAD, daemon=True
+                    )
+                    aside.start()
+                    aside.join(PS_SECONDS * 2)
+            call.spent += _cost() - started
+            self._written(call, "end", **more)
+        except Exception:  # noqa: BLE001 — whatever it was, it is the instrument's
+            self.faults += 1
+
+    # The looks ------------------------------------------------------------------------------
+
+    def _watched(self, call: Call) -> None:
+        """The thread of a launch: a look at each time, until it is over."""
+        times = (*self._looks, *(one + SAMPLE_SECONDS for one in self._looks[-1:]))
+        for at, then in itertools.pairwise(times):
+            if call.over.wait(max(0.0, call.began + at - _mono())):
+                return
+            known = self._looked(call, at)
+            if known and not call.over.is_set():
+                self._sampled(call, known, at, call.began + then - _mono())
+
+    def _collected(self, call: Call) -> None:
+        """Stop the thread of a launch and wait for it: nothing of the instrument is running when
+        the call comes back."""
+        call.over.set()
+        running = call.running
+        if running is not None and running.poll() is None:
+            # Not killed at once: ``sample`` interrupted ends its work on the process it looks at.
+            running.send_signal(signal.SIGINT)
+        if call.watch is None:
+            return
+        for _ in range(ROUNDS):
+            call.watch.join(INTERRUPTED_SECONDS)
+            running = call.running
+            if not call.watch.is_alive():
+                return
+            if running is not None:
+                running.kill()
+        self.faults += 1
+
+    def _output(self, call: Call, argv: Sequence[str], limit: float) -> str | None:
+        """What a program of the system said, or ``None`` if it did not end within ``limit``."""
+        running = _Popen(
+            list(argv),
+            stdin=subprocess.DEVNULL,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.DEVNULL,
+            env={"PATH": "/usr/bin:/bin", "LC_ALL": "C"},
+        )
+        call.running = running
+        if call.over.is_set() and argv[0] == self._sample:
+            running.kill()
+        try:
+            said, _ = running.communicate(timeout=max(0.0, limit))
+        except subprocess.TimeoutExpired:
+            running.kill()
+            running.communicate()
+            return None
+        finally:
+            call.running = None
+        return said.decode("utf-8", "replace")
+
+    def _looked(self, call: Call, at: float | str) -> list[Process]:
+        """One look at the processes of a launch, and its line — with the folder of the profile at
+        its times, and one ``ps`` alone when the error came back. What it saw."""
+        started = _cost()
+        more: dict[str, Any] = {"at": at, "after": round(_mono() - call.began, 3)}
+        known: list[Process] = []
+        try:
+            known = rows(self._output(call, [self._ps, "-axo", COLUMNS], PS_SECONDS) or "")
+            mine = tree(known, call.driver, call.groups, call.seen)
+            more["processes"] = [
+                self._process(one, one.pid in mine)
+                for one in known
+                if one.pid in mine or (self.wide and one.name.startswith(BROWSERS_AND_DRIVERS))
+            ]
+            if at != "error":
+                more["profile"] = self._profile(call.folder)
+            if self.wide:
+                more["load"] = [round(one, 2) for one in os.getloadavg()]
+        except Exception as error:  # noqa: BLE001 — whatever it was, it is the instrument's
+            self.faults += 1
+            more["fault"] = type(error).__name__
+        took = _cost() - started
+        call.spent += took
+        self._written(call, "look", **more, took=round(took, 4))
+        return known
+
+    def _sampled(self, call: Call, known: Sequence[Process], at: float, limit: float) -> None:
+        """The stack of the main process of the browser of this launch, and its line: after the
+        look's, which does not wait for it."""
+        started = _cost()
+        try:
+            told = self._stack(call, known, limit)
+        except Exception as error:  # noqa: BLE001 — whatever it was, it is the instrument's
+            self.faults += 1
+            told = type(error).__name__
+        took = _cost() - started
+        call.spent += took
+        self._written(call, "stack", at=at, stack=told, took=round(took, 4))
+
+    def _process(self, one: Process, mine: bool) -> dict[str, Any]:
+        return {
+            "pid": one.pid,
+            "parent": one.parent,
+            "group": one.group,
+            "state": one.state,
+            "age": one.age,
+            "cpu": one.cpu,
+            "name": clean(one.name, self._private),
+            "ours": mine,
+        }
+
+    def _profile(self, folder: str | None) -> list[list[Any]] | str | None:
+        """What is in the folder of the profile, one level, and how old — **only of a folder that
+        is in a temporary one**: any other is not looked at."""
+        if folder is None:
+            return None
+        real = os.path.realpath(folder)
+        if not any(real.startswith(one + os.sep) for one in self._temporary):
+            return "not looked at: outside the temporary folders"
+        now = _wall()
+        found = []
+        with os.scandir(real) as entries:
+            for entry in entries:
+                age = round(now - entry.stat(follow_symlinks=False).st_mtime, 1)
+                found.append([clean(entry.name, self._private, width=80), age])
+        return sorted(found)[:ENTRIES]
+
+    def _stack(self, call: Call, known: Sequence[Process], limit: float) -> list[str] | str:
+        """What ``sample`` says of that process, where the system gives it."""
+        mains = [one for one in known if one.parent == call.driver and one.group == one.pid]
+        if not mains:
+            return "no browser among the children of the driver"
+        if not os.access(self._sample, os.X_OK):
+            return "no sample on this system"
+        main = max(mains, key=lambda one: one.pid)
+        argv = [self._sample, str(main.pid), "1", "-mayDie", "-file", "/dev/stdout"]
+        said = self._output(call, argv, limit)
+        if said is None:
+            return "sample did not end in time"
+        return stack(said, self._private) or "sample said nothing"
+
+
+# ----------------------------------------------------------------------------------------
+# Around Playwright
+# ----------------------------------------------------------------------------------------
+
+
+def _pid_of(holder: Any) -> int | None:
+    """The pid of the driver of a connection of Playwright's, or ``None`` if it cannot be read."""
+    try:
+        return int(holder._connection._transport._proc.pid)
+    except (AttributeError, TypeError, ValueError):
+        return None
+
+
+def installed(instrument: Instrument) -> Callable[[], None]:
+    """Wrap the start of the driver and the two launches; what is given back puts them as they
+    were."""
+    from playwright.async_api import BrowserType
+    from playwright.async_api._context_manager import PlaywrightContextManager
+
+    entering = PlaywrightContextManager.__aenter__
+
+    @functools.wraps(entering)
+    async def entered(manager: Any) -> Any:
+        call = instrument.begun("driver")
+        try:
+            value = await entering(manager)
+        except BaseException as error:
+            instrument.ended(call, error)
+            raise
+        call.driver = _pid_of(manager)
+        instrument.ended(call, None)
+        return value
+
+    def followed(name: str, launching: Callable[..., Any]) -> Callable[..., Any]:
+        @functools.wraps(launching)
+        async def launched(browser: Any, *args: Any, **named: Any) -> Any:
+            folder = args[0] if args else named.get("user_data_dir")
+            call = instrument.begun(
+                "launch",
+                driver=_pid_of(getattr(browser, "_impl_obj", None)),
+                folder=None if folder is None else os.fspath(folder),
+                what=name,
+                browser="profile" if name == "launch_persistent_context" else "empty",
+                window=named.get("headless") is False,
+                arguments=len(named.get("args") or ()),
+            )
+            try:
+                value = await launching(browser, *args, **named)
+            except BaseException as error:
+                instrument.ended(call, error)
+                raise
+            instrument.ended(call, None)
+            return value
+
+        return launched
+
+    launches = {name: getattr(BrowserType, name) for name in LAUNCHES}
+    setattr(entered, WRAPPED, True)
+    setattr(PlaywrightContextManager, "__aenter__", entered)  # noqa: B010
+    for name, launching in launches.items():
+        wrapped = followed(name, launching)
+        setattr(wrapped, WRAPPED, True)
+        setattr(BrowserType, name, wrapped)
+
+    def undone() -> None:
+        setattr(PlaywrightContextManager, "__aenter__", entering)  # noqa: B010
+        for name, launching in launches.items():
+            setattr(BrowserType, name, launching)
+
+    return undone
+
+
+def from_environment(environ: Mapping[str, str], base: Path) -> Instrument | None:
+    """The instrument of a process of the suite, or ``None``: off. ``base`` is pytest's temporary
+    folder."""
+    named = environ.get(suite_log.VARIABLE, "")
+    if not named:
+        return None
+    return Instrument(
+        Path(named) / FOLDER,
+        worker=suite_log.worker(),
+        wide=bool(environ.get(WIDE, "")),
+        temporary=(base, Path(tempfile.gettempdir()), Path("/tmp")),  # noqa: S108 — looked at only
+    )
+
+
+def configured(base: Path) -> None:
+    """Install the instrument in this process of the suite if the log of the suite is on."""
+    instrument = from_environment(os.environ, base)
+    if instrument is not None:
+        installed(instrument)
+
+
+# ----------------------------------------------------------------------------------------
+# Where it had got to
+# ----------------------------------------------------------------------------------------
+
+PLACES: Final = (
+    "before the driver answered",
+    "while the folder was prepared",
+    "in the driver, before the birth",
+    "at the birth, or in the driver itself",
+    "born late, or dead and not heard",
+    "born, and still at its start",
+    "started, and its page not initialised",
+    "stopped by somebody",
+)
+"""The rows of the table of M9.9, in their order."""
+UNTOLD: Final = "not told"
+"""A launch that was not looked at while it was still: the table has no row for it."""
+
+
+def place(lines: Sequence[Mapping[str, Any]]) -> str:
+    """Where a launch had got to: **the one reading of the table of M9.9**, from the lines of a
+    driver and of its launch."""
+    driver = [one for one in lines if one["kind"] == "driver"]
+    launch = [one for one in lines if one["kind"] == "launch"]
+    if not launch:
+        return PLACES[1] if any(one["event"] == "end" for one in driver) else PLACES[0]
+    looks = [one for one in launch if one["event"] == "look" and one["at"] != "error"]
+    ours = [
+        one
+        for look in looks
+        for one in look.get("processes", ())
+        if one["ours"] and one["pid"] != launch[0]["driver"]
+    ]
+    told = [line for one in launch if one["event"] == "end" for line in one.get("story", ())]
+    if any(one["state"].startswith("T") for one in ours):
+        return PLACES[7]
+    if told and not any(line.startswith(LAUNCHING) for line in told):
+        return PLACES[2]
+    if not looks:
+        return UNTOLD
+    browsers = {one["pid"] for one in ours if one["parent"] == launch[0]["driver"]}
+    if not browsers:
+        return PLACES[4] if any(LAUNCHED.search(line) for line in told) else PLACES[3]
+    its_own = any(one["parent"] in browsers for one in ours)
+    wrote = any(re.match(r"\[pid=\d+\]\[(err|out)\]", line) for line in told)
+    return PLACES[6] if its_own or wrote else PLACES[5]
