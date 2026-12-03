@@ -31,26 +31,15 @@ from typing import Any
 import pytest
 
 from tests import script_fences
+from tests.a_listener_of_another_process import (  # noqa: F401 — the fixture, by its name
+    the_listener_of_another_process,
+)
 from tests.composition.support import (  # noqa: F401 — it names the scripts of the proofs
     _only_the_declared_environment,
 )
 
 ROOT = Path(__file__).resolve().parents[2]
 SCRIPTS = ROOT / "scripts"
-
-LISTENER = """
-import pathlib, socket, sys
-mark = pathlib.Path(sys.argv[1])
-listening = socket.socket()
-listening.bind(("127.0.0.1", 0))
-listening.listen()
-print(listening.getsockname()[1], flush=True)
-while True:
-    connection, _ = listening.accept()
-    mark.write_text("arrived", encoding="utf-8")
-    connection.close()
-"""
-"""A listener of another process: whatever connects leaves the mark, and is closed at once."""
 
 
 def loaded(name: str) -> ModuleType:
@@ -84,22 +73,6 @@ def a_fake_ps(
     monkeypatch.setenv("PATH", f"{folder}{os.pathsep}{os.environ.get('PATH', '')}")
     yield mark
     shutil.rmtree(folder, ignore_errors=True)
-
-
-@pytest.fixture(scope="module")
-def a_listener_of_another_process(
-    tmp_path_factory: pytest.TempPathFactory,
-) -> Iterator[tuple[int, Path]]:
-    mark = tmp_path_factory.mktemp("listener") / "arrived"
-    child = subprocess.Popen(  # noqa: S603 — this interpreter, and the listener above
-        [sys.executable, "-c", LISTENER, str(mark)], stdout=subprocess.PIPE, text=True
-    )
-    try:
-        assert child.stdout is not None
-        yield int(child.stdout.readline()), mark
-    finally:
-        child.kill()
-        child.wait()
 
 
 def caught(what: Callable[[], Any]) -> BaseException | None:
@@ -598,9 +571,12 @@ def test_a_name_of_the_world_is_never_resolved_for_a_script() -> None:
         walk(lambda: door("a-name-of-the-world.example", 443))
     for of_this_machine in ("localhost", "127.0.0.1", "::1", None):
         walk(lambda host=of_this_machine: door(host, 80))
-    door("a-name-of-the-world.example", 443)  # from the test: not the scripts' fence
+    # From the test the scripts' fence does not speak — since M7.1b the test's does, with the words
+    # of M7.1, before the resolver too.
+    with pytest.raises(AssertionError, match=script_fences.NO_NETWORK):
+        door("a-name-of-the-world.example", 443)
 
-    assert asked == ["localhost", "127.0.0.1", "::1", None, "a-name-of-the-world.example"]
+    assert asked == ["localhost", "127.0.0.1", "::1", None]
 
 
 def test_the_transports_of_httpx_refuse_a_test_with_the_words_of_ever() -> None:

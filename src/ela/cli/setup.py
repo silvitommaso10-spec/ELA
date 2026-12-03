@@ -11,9 +11,11 @@ on a file that is already there it *reports* — which variables ELA knows and t
 set — and touches nothing.
 
 The directories are not created here. ``build`` already creates the database directory and the
-workspace when ELA starts (ADR 0006 §3, ADR 0013 §12), and creating them here would mean naming
-``ela.infrastructure`` from the CLI, which architecture rule 27 forbids and rule 28 would forbid
-again. Two places that create the same directory is one place too many.
+workspace when ELA starts (ADR 0006 §3, ADR 0013 §12), and two places that create the same
+directory is one place too many. Until M10.3b a second reason stood here — that ``init`` would
+have to name ``ela.infrastructure`` to know where the database is, which architecture rule 27
+forbids —, and it is no longer true: ``init`` knows that path now, and every other default that
+depends on the machine, through :func:`~ela.composition.settings.default_here`, without naming it.
 """
 
 from __future__ import annotations
@@ -27,7 +29,7 @@ from typing import Final
 import typer
 
 from ela.cli.errors import CONFIGURATION, fail, handled
-from ela.composition.settings import ROOT_EXAMPLE, SCOPE_EXAMPLE
+from ela.composition.settings import ROOT_EXAMPLE, SCOPE_EXAMPLE, default_here
 
 __all__ = [
     "ENV_FILE",
@@ -70,19 +72,19 @@ ELA requires» about an ``.env`` ELA would refuse. The list is not compared with
 (ADR 0046). A variable that becomes required and is not here makes that test fail.
 """
 
-VARIABLES: tuple[tuple[str, str], ...] = (
+VARIABLES: tuple[tuple[str, str | None], ...] = (
     ("ELA_API_HOST", "127.0.0.1"),
     ("ELA_API_PORT", "8351"),
     ("ELA_API_TAILNET_HOST", ""),
-    ("ELA_DB_URL", "sqlite:///<home>/.ela/ela.db"),
-    ("ELA_WORKSPACE_DIR", "<home>/.ela/workspace"),
+    ("ELA_DB_URL", None),
+    ("ELA_WORKSPACE_DIR", None),
     ("ELA_DEVICE_HEARTBEAT_TTL_SECONDS", "60"),
     ("ELA_ANTHROPIC_API_KEY", ""),
     ("ELA_ANTHROPIC_TIMEOUT_SECONDS", "60"),
     ("ELA_ANTHROPIC_MAX_RETRIES", "2"),
     ("ELA_ANTHROPIC_MAX_OUTPUT_TOKENS", "4096"),
-    ("ELA_MODEL_ROUTES", "the table of spec §25"),
-    ("ELA_MODEL_DEFAULT_ROUTE", "the default route of spec §25"),
+    ("ELA_MODEL_ROUTES", None),
+    ("ELA_MODEL_DEFAULT_ROUTE", None),
     ("ELA_SPENDING_CAP_USD", ""),
     ("ELA_AUTHORIZATION_TTL_SECONDS", "3600"),
     ("ELA_APPROVAL_TTL_SECONDS", "86400"),
@@ -99,13 +101,13 @@ VARIABLES: tuple[tuple[str, str], ...] = (
     ("ELA_PERCEPTION_SESSION_INTERVAL_SECONDS", "5"),
     ("ELA_PERCEPTION_PERMISSIONS_INTERVAL_SECONDS", "30"),
     ("ELA_PERCEPTION_PROBE_TIMEOUT_SECONDS", "2.0"),
-    ("ELA_CAPTURE_DIR", "<home>/.ela/captures"),
+    ("ELA_CAPTURE_DIR", None),
     ("ELA_CAPTURE_TTL_SECONDS", "300"),
     ("ELA_CAPTURE_MAX_COUNT", "20"),
     ("ELA_CAPTURE_MAX_BYTES", "209715200"),
     ("ELA_CAPTURE_TIMEOUT_SECONDS", "5.0"),
     ("ELA_OCR_TIMEOUT_SECONDS", "10.0"),
-    ("ELA_OCR_LANGUAGES", "it-IT,en-US"),
+    ("ELA_OCR_LANGUAGES", '["it-IT","en-US"]'),
     ("ELA_VOICE_ENABLED", "true"),
     ("ELA_VOICE_NAME", "Alice"),
     ("ELA_VOICE_TIMEOUT_SECONDS", "60.0"),
@@ -133,14 +135,22 @@ VARIABLES: tuple[tuple[str, str], ...] = (
     ("ELA_BROWSER_PROFILE_DIR", ""),
     ("ELA_VAULT_PROGRAM", ""),
     ("ELA_NODE_CORE_URL", "http://127.0.0.1:8351"),
-    ("ELA_NODE_STATE_DIR", "<home>/.ela"),
-    ("ELA_NODE_NAME", "the machine's own name"),
+    ("ELA_NODE_STATE_DIR", None),
+    ("ELA_NODE_NAME", None),
     ("ELA_NODE_PERFORMANCE", "UNKNOWN"),
     ("ELA_NODE_RETRY_SECONDS", "5.0"),
     ("ELA_NODE_RETRY_CEILING", "60"),
 )
 """Every optional variable, with ELA's own default beside it — the required ones are in
 :data:`REQUIRED`.
+
+**Every line, its ``#`` taken away, gives that default** (M10.3b): a commented line is a promise,
+and ``tests/cli/test_init.py`` passes each line ``init`` writes through ``Settings.load()``. A
+list is one line of JSON, as the settings read it. ``None`` is a default that is not a constant —
+a path in the home, the machine's own name, the routing table of §25 —: ``init`` writes the value
+:func:`~ela.composition.settings.default_here` computes when it writes, on that machine. Until
+M10.3b those lines carried a description — ``<home>/.ela/ela.db``, «the table of spec §25» —, and
+without the ``#`` ELA refused two of them and read the other five as something else, in silence.
 
 The same list as ``.env.example``, and a documentation test keeps the two the same: a variable
 added to ELA and not to both is a variable nobody discovers.
@@ -169,7 +179,10 @@ def template(token: str) -> str:
     lines = [HEADER % token]
     lines.extend(f"# {name}={example}" for name, example in REQUIRED)
     lines.append(OPTIONAL_HEADER)
-    lines.extend(f"# {name}={default}" for name, default in VARIABLES)
+    lines.extend(
+        f"# {name}={default_here(name) if default is None else default}"
+        for name, default in VARIABLES
+    )
     return "\n".join(lines) + "\n"
 
 

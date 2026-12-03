@@ -5,6 +5,7 @@
   resto dell'ADR — gli otto esiti di §9 compresi — non cambia.
   **ADR 0057 §3, §10 e §11** (M14.1): i modelli di §4 e i profili di §5 sono i 5.5, con Haiku all'id fissato; la cache di §6 è il 5% dell'input su Opus 5.5, e il listino si riverifica ogni 30 giorni; §7 ha un quindicesimo codice, `provider.spend_limit`; §8 ritenta solo il `429` di frequenza e il `529`, non il `429` del tetto del livello.
   **Rivista da ADR 0067 (M14.6b)** il 2026-11-11: §3 e §5 — il budget di default sta sotto l'uscita del modello più piccolo del listino, derivata, e nessun taglio per modello; `effort` lo prendono tutti i modelli, e il rifiuto «solo su un modello che lo supporta» è uscito (ADR 0067 §1, §5).
+  **Rivista da ADR 0078 (M7.1b)** il 2026-12-02: «Conseguenze», «L'intera suite non può usare la rete»: vera per ogni client del processo dei test da M7.1b, nei limiti che ADR 0078 §5 nomina (ADR 0078 §1).
 - **Data:** 2026-09-07
 - **Riferimenti spec:** §25, §26, §29, §32, §33, §50, §51, §57, §64
 

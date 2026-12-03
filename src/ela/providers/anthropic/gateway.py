@@ -164,9 +164,8 @@ class AnthropicGateway:
             request_bytes=len(body),
         )
 
-    async def worst(self, model: str, max_tokens: int) -> Decimal | None:
-        found = MODELS.get(model)
-        return None if found is None else worst_cost(found, output_tokens=max_tokens)
+    async def worst(self, model: str, max_tokens: int) -> Decimal:
+        return worst_cost(MODELS[model], output_tokens=max_tokens)
 
     async def forward(self, admission: Admission, body: bytes, beta: str | None) -> Forwarded:
         """``body`` to Anthropic with the key, as it is; the answer back as it comes."""

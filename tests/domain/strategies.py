@@ -161,7 +161,7 @@ provider_usages = st.builds(
 
 worst_cases = st.builds(
     WorstCase,
-    amount=_optional(decimals),
+    amount=decimals,
     currency=_optional(texts),
     model=texts,
     input_tokens=counts,

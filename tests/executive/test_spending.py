@@ -30,7 +30,6 @@ from ela.executive.spending import (
     Foresight,
     Month,
     Refusal,
-    ReservationError,
     SpendingCode,
     SpendingGate,
     dollars,
@@ -170,18 +169,6 @@ def test_a_started_record_with_no_reservation_and_a_stray_outcome_count_for_noth
     assert ledger([STARTED, stray, OTHER]) == EMPTY
 
 
-def test_a_reservation_without_an_amount_stops_the_ledger() -> None:
-    """The domain refuses such a row (ADR 0057 §4), so one read here was not made by it — and
-    counted at zero it would count in the wrong direction. The ledger refuses to say a number,
-    and the gate that asked it lets nothing out (§33)."""
-    unpriced = reserved(1).model_copy(
-        update={"worst_case": BOUND.model_copy(update={"amount": None})}
-    )
-
-    with pytest.raises(ReservationError, match="ADR 0057"):
-        ledger([unpriced])
-
-
 def test_the_same_rows_give_the_same_ledger() -> None:
     """Never a counter: reading twice changes nothing."""
     first = reserved(1)
@@ -190,7 +177,7 @@ def test_the_same_rows_give_the_same_ledger() -> None:
 
 
 # --------------------------------------------------------------------------------------
-# The verdict: a cap, a bound, a price, room — and every sentence names the line
+# The verdict: a cap, a bound, room — and every sentence names the line
 # --------------------------------------------------------------------------------------
 
 
@@ -209,17 +196,6 @@ def test_a_call_that_cannot_be_bounded_is_not_made() -> None:
     )
     bare = judge(cap=Decimal(5), worst=ErrorMetadata(code="x", message=""), month=OCTOBER)
     assert isinstance(bare, Refusal) and bare.reason == "this call cannot be bounded: x"
-
-
-def test_a_model_with_no_price_is_not_called_with_a_cap() -> None:
-    """``None`` is not ``0`` (decision D)."""
-    unpriced = BOUND.model_copy(update={"amount": None, "currency": None, "model": "gpt-4"})
-    refused = judge(cap=Decimal(5), worst=unpriced, month=OCTOBER)
-    assert isinstance(refused, Refusal) and refused.code is SpendingCode.UNPRICED
-    assert refused.reason == (
-        "gpt-4 has no price in ELA's table: a call whose cost cannot be bounded is not made "
-        f"({CAP_VARIABLE})"
-    )
 
 
 def test_a_call_that_would_cross_the_cap_says_the_four_numbers() -> None:
@@ -411,7 +387,6 @@ async def test_any_other_outcome_is_left_as_it_is(error: ErrorMetadata | None) -
     [
         (None, BOUND, SpendingCode.NO_CAP),
         (Decimal(5), ErrorMetadata(code="x", message="y"), SpendingCode.UNBOUNDED),
-        (Decimal(5), BOUND.model_copy(update={"amount": None}), SpendingCode.UNPRICED),
     ],
 )
 async def test_reserve_refuses_before_reading_anything(
@@ -424,3 +399,9 @@ async def test_reserve_refuses_before_reading_anything(
     assert isinstance(refused, Refusal) and refused.code is code
     assert await results.spending(month_of(NOW).since, month_of(NOW).until) == ()
     assert STARTED.status is ExecutionStatus.STARTED
+
+
+def test_no_spending_code_says_a_model_has_no_price() -> None:
+    """R4 of M14.1c: no model ELA can call is without a price, and no refusal says one is."""
+    assert "UNPRICED" not in SpendingCode.__members__
+    assert all("price" not in code.value for code in SpendingCode)

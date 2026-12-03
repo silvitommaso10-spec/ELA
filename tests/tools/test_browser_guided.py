@@ -190,17 +190,6 @@ async def test_the_worst_case_is_the_session_s_with_the_tokens_of_one_call() -> 
     assert (worst.input_tokens, worst.output_tokens) == (1_000, 100)
 
 
-async def test_an_unpriced_call_leaves_the_session_without_an_amount() -> None:
-    """The gate refuses it (``spending.unpriced``): the amount is the session's only if a call has
-    one."""
-    unpriced = WorstCase(amount=None, model="nobody", input_tokens=1, output_tokens=1)
-    world = guided_world(worst=unpriced)
-
-    worst = await world.tool.worst_case(ARGUMENTS)
-
-    assert isinstance(worst, WorstCase) and worst.amount is None
-
-
 async def test_a_session_runs_only_with_its_decision() -> None:
     world = guided_world()
     outcome = await world.tool._run(ARGUMENTS, FakeStop())  # noqa: SLF001

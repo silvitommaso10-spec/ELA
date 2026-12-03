@@ -180,12 +180,21 @@ risposta 107.
 **`M13.3b`** — due merge in `main`, `ff39fc7` e `bf5cc32`, hanno un titolo che non comincia con «Merge», e
 `tests/docs/test_changelog.py` non ne legge la testa. Nessun danno: le loro milestone sono Implementate.
 
-- `M7.1b` — Proposta — Un test senza uno script sulla pila può aprire un socket verso il mondo
+***Annotato il 2026-12-02*** (risposta 26 del branch `riparazioni-piccole-di-dicembre`): **`M13.9e` è riaperta**, dal
+giro 46804873994 della CI di `main` a `c54ea19` — un lancio del browser del profilo non arrivato in un test, sul job
+macOS, con il log della suite. **La sua sessione viene dopo `riparazioni-piccole-di-dicembre`, prima della parte seconda
+di `M13.11`.** I fatti del giro sono nel suo documento, [`M13.9e.md`](milestones/M13.9e.md).
+
+***Annotato il 2026-12-02*** (decisione 40 del branch `riparazioni-piccole-di-dicembre`): **`M13.3b`, `M10.3b`,
+`M13.14b`, `M14.1c` e `M7.1b` sono fatte**, con la prova a mano del branch passata a `3386bd0`, e ADR 0077 e ADR 0078
+Accettate. **`M13.9e` resta Proposta**, riaperta, fuori dalla fila.
+
+- `M7.1b` — Implementata — Un test senza uno script sulla pila può aprire un socket verso il mondo
 - `M9.2` — Proposta — Le liste che restano scritte a mano
 - `M9.7` — Proposta — Ogni blocco della guida che mostra un'uscita della CLI è confrontato con la CLI
 - `M9.8` — Proposta — Le attese che nessun elenco conosceva
-- `M10.3b` — Proposta — Una riga che `ela init` scrive, tolto il `#`, ferma l'avvio
-- `M13.3b` — Proposta — Un merge in main il cui titolo non comincia con Merge: il test non lo vede
+- `M10.3b` — Implementata — Una riga che `ela init` scrive, tolto il `#`, ferma l'avvio
+- `M13.3b` — Implementata — Un merge in main il cui titolo non comincia con Merge: il test non lo vede
 - `M13.4d` — Proposta — Lo shell del browser vuoto gira senza il sandbox di Chromium
 - `M13.4g` — Proposta — Il click che apre un'altra pagina, con il browser del profilo: un'azione che a volte non dice la sua pagina
 - `M13.6` — Proposta — Spostare un lavoro già in corso: il ripiazzamento, quando due capability sanno dichiararsi ripetibili
@@ -193,8 +202,8 @@ risposta 107.
 - `M13.9e` — Proposta — Un lancio del browser del profilo che in un test, una volta, non è arrivato
 - `M13.9f` — Proposta — Un test che manda un segnale a un pid letto prima, senza guardare di chi è
 - `M13.13c` — Implementata — Il browser del profilo che cade allo scaricamento, dal terzo sullo stesso profilo
-- `M13.14b` — Proposta — Il modello sente dire che il gesto chiede sempre, e da M13.14 non è vero
-- `M14.1c` — Proposta — Il caso peggiore senza prezzo: un ramo e un rifiuto che nessun produttore raggiunge
+- `M13.14b` — Implementata — Il modello sente dire che il gesto chiede sempre, e da M13.14 non è vero
+- `M14.1c` — Implementata — Il caso peggiore senza prezzo: un ramo e un rifiuto che nessun produttore raggiunge
 - **WhatsApp Web con il profilo di ELA**, senza un numero: nessuna milestone finché la causa della barra di
   caricamento ferma non è nota ([ADR 0065](adr/0065-browser-steps.md) §5, punto 9).
 

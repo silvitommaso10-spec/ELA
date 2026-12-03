@@ -194,8 +194,10 @@ class CaptureSettings(BaseSettings):
     capture_timeout_seconds: Annotated[float, Field(gt=0)] = DEFAULT_CAPTURE_TIMEOUT_SECONDS
     ocr_timeout_seconds: Annotated[float, Field(gt=0)] = DEFAULT_OCR_TIMEOUT_SECONDS
     ocr_languages: tuple[str, ...] = DEFAULT_OCR_LANGUAGES
-    """``ELA_OCR_LANGUAGES``, comma-separated. There is no recognition **level**: ``fast`` was
-    measured and does not ship (ADR 0030 §9), and a knob with one good value is not a knob."""
+    """``ELA_OCR_LANGUAGES``, one line of JSON — ``["it-IT","en-US"]`` —, as the settings read a
+    list (M10.3b: the form with commas it was described in was refused). There is no recognition
+    **level**: ``fast`` was measured and does not ship (ADR 0030 §9), and a knob with one good value
+    is not a knob."""
 
     @property
     def capture_ttl(self) -> timedelta:

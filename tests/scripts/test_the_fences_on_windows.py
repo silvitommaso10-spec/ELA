@@ -21,16 +21,15 @@ import socket
 import subprocess
 import sys
 from pathlib import Path
+from typing import Any
 
 import pytest
 
 from tests import machines, script_fences
-from tests.scripts.test_a_script_never_reaches_the_real_world import (
-    A_SCRIPT,
-    a_listener_of_another_process,  # noqa: F401 — the fixture, used by name below
-    a_script,
-    caught,
+from tests.a_listener_of_another_process import (  # noqa: F401 — the fixture, by its name
+    the_listener_of_another_process,
 )
+from tests.scripts.test_a_script_never_reaches_the_real_world import A_SCRIPT, a_script, caught
 
 pytestmark = machines.needs(
     machines.WINDOWS, why="the proactor loop and CreateProcess are Windows's"
@@ -89,7 +88,7 @@ def test_a_launch_of_multiprocessing_s_door_from_a_script_is_refused_on_windows(
 
 
 def test_a_connection_of_asyncio_on_the_proactor_is_refused_at_its_own_door(
-    a_listener_of_another_process: tuple[int, Path],  # noqa: F811 — the fixture imported above
+    a_listener_of_another_process: tuple[int, Path],
 ) -> None:
     port, mark = a_listener_of_another_process
     mark.unlink(missing_ok=True)
@@ -116,3 +115,43 @@ def test_the_home_and_the_folder_of_work_are_the_test_s_on_windows(
 
     assert Path.home().resolve().is_relative_to(base)
     assert Path.cwd().resolve().is_relative_to(base)
+
+
+def test_a_loop_is_born_and_a_connection_of_the_proactor_is_refused() -> None:
+    """R7 of M7.1b: a loop of asyncio is born — the ``connect`` of its ``socketpair`` goes to a
+    listener this process bound, and the fence of a test lets it through —, and the door of the
+    proactor, around a recorder in place of the real call, refuses a test without a script toward
+    an address outside the loopback, before the call: the recorder is never called."""
+    recorded: list[Any] = []
+
+    async def recorder(loop: Any, sock: socket.socket, address: Any) -> None:
+        recorded.append(address)
+
+    door = script_fences._guarded_sock_connect(recorder)
+
+    async def connect() -> None:
+        loop = asyncio.get_running_loop()
+        assert isinstance(loop, asyncio.ProactorEventLoop)
+        with socket.socket() as sock:
+            sock.setblocking(False)
+            await door(loop, sock, ("192.0.2.1", 9))
+
+    with pytest.raises(AssertionError, match=script_fences.NO_NETWORK):
+        asyncio.run(connect())
+    assert recorded == []
+
+
+def test_the_proactor_refuses_a_test_the_listener_of_another_process(
+    a_listener_of_another_process: tuple[int, Path],
+) -> None:
+    """R7 of M7.1b, on the installed door: a test without a script, with asyncio on the proactor,
+    toward the listener of a child — refused as a closed port, with M7.1b, and the mark not left."""
+    port, mark = a_listener_of_another_process
+    mark.unlink(missing_ok=True)
+
+    async def connect() -> None:
+        await asyncio.open_connection("127.0.0.1", port)
+
+    with pytest.raises(ConnectionRefusedError, match=r"M7\.1b"):
+        asyncio.run(connect())
+    assert not mark.exists()

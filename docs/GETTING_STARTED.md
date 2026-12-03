@@ -3778,7 +3778,7 @@ uv run ela task run <id>
 <!-- prova: 2.atteso -->
 ```
 outcome        denied
-reason         deny_by_decision: EXECUTING -> DENIED (targets ['example.org'] of browser.read are not within its scope (uv run ela diagnostics shows it))
+reason         deny_by_decision: EXECUTING -> DENIED (targets ['example.org'] of browser.read are not within its scope (ela diagnostics shows it))
 state          DENIED
 steps handled  b4c2d7e1-5a3f-4b69-8d20-000000000002
 stopped step   —
@@ -3794,7 +3794,7 @@ uv run ela task run <id>
 <!-- prova: 2.atteso -->
 ```
 outcome        denied
-reason         deny_by_decision: EXECUTING -> DENIED (targets ['example.org'] of browser.read are not within its scope (uv run ela diagnostics shows it))
+reason         deny_by_decision: EXECUTING -> DENIED (targets ['example.org'] of browser.read are not within its scope (ela diagnostics shows it))
 state          DENIED
 steps handled  —
 stopped step   —
@@ -3807,6 +3807,10 @@ seconda diceva `reason —`.
 sua SPEC): fino a M13.17 la frase stampava l'elenco dei siti dichiarati, `are not within scope ['example.com',
 'httpbin.org']`. Da M13.17 un diniego della regola `SCOPE` nomina i bersagli e mai l'elenco, e dice dove lo scope si
 legge: `uv run ela diagnostics`, alla riga `scopes`. Gli eventi già nell'audit tengono la frase di prima.
+
+***Riscritto il 2026-12-02*** (M13.14b): la frase nomina il comando del prodotto, `ela diagnostics`, e non quello di un
+repository: fino a M13.14b diceva «(uv run ela diagnostics shows it)». Gli eventi già nell'audit tengono la frase del
+loro giorno.
 
 ### 3. Un fallimento, due volte
 
@@ -9441,6 +9445,102 @@ nessuna policy viva
 ```
 Desktop/prova-m13.17
 ```
+
+## 36. Le parole del prodotto: la prova a mano di M13.14b
+
+> **Scritta con l'implementazione il 2026-12-02** (`milestones/M13.14b.md`, la bozza della prova nella SPEC, approvata
+> con le risposte 16–27 del revisore), e `tests/docs/test_prova_m13_14b.py` tiene lo script allineato a questa sezione,
+> e ne cammina i passi 2 e 3 con lo script contro un'ELA di prova. La si fa **sul Mac, senza il PC**, sull'**ultimo
+> commit del branch** `riparazioni-piccole-di-dicembre`, con lo script `scripts/prova_m13_14b.py`.
+
+**È la prova di tutto il branch** — M13.3b, M10.3b, M13.14b, M14.1c e M7.1b —, e solo M13.14b vi ha un passo: le altre
+dicono perché no nei loro documenti. Si guarda **la frase di un diniego attraverso due processi veri**, la CLI e la tua
+ELA accesa dal codice del branch: dice il comando del prodotto, `ela diagnostics`, e non quello di un repository.
+**Nessun sito è toccato**: il diniego viene prima. **Nessuna chiamata al modello e nessun sì**; una sola domanda al tuo
+occhio, sul numero del conteggio del passo 1, che lo script non legge; il resto lo confronta da sé.
+
+**Lo script non legge né scrive il `.env`, e non apre il database**: parla con ELA solo dalla CLI e dall'API. Stampa
+**PASSATO**, **FALLITO**, **SALTATO** o **FERMATO** per ogni passo, e scrive tutto in
+`~/Downloads/prova-m13.14b-<data>.txt`. Dei tipi della sezione 22 usa `comando`, `atteso` e `occhio`; della sezione 34
+`mano` e `assente`, con le stesse parole; e il suo, **`conteggio`**: lo script ti stampa il conteggio di M10.3b, e aspetta
+Invio.
+
+```
+uv run python scripts/prova_m13_14b.py
+```
+
+### 1. Prima
+
+Prima di riavviare ELA, **il conteggio di M10.3b sul tuo `.env`** — lo fai tu, a mano: lo script non legge il `.env`. Il
+comando è quello della SPEC di M10.3b, e stampa solo un numero; lo script te lo stampa:
+`grep -cE '^ELA_(OCR_LANGUAGES=[^[]|MODEL_ROUTES=the |MODEL_DEFAULT_ROUTE=the |NODE_NAME=the |(DB_URL|WORKSPACE_DIR|CAPTURE_DIR|NODE_STATE_DIR)=.*<home>)' .env`.
+Un numero più grande di 0 è una riga che, tolto il `#`, ELA rifiuta o legge come un'altra cosa: va scritta nella forma
+nuova o commentata **prima** di riaccendere ELA ([M10.3b](milestones/M10.3b.md), «Ciò che si chiede a Tommaso»). Sul PC
+il conteggio non è di questa prova: lo fai col revisore, nella sessione del PC.
+
+<!-- prova: 1.conteggio -->
+```
+Dalla cartella di ELA, lancia il conteggio che lo script stampa qui sotto. Se il numero non è 0, scrivi quelle righe del .env nella forma nuova o commentale, e conta di nuovo.
+```
+
+<!-- prova: 1.occhio -->
+```
+Il conteggio, sullo schermo, stampa 0?
+```
+
+<!-- prova: 1.mano -->
+```
+Spegni ELA e riaccendila dal codice del branch, con uv run ela serve.
+```
+
+Poi lo script controlla, e stampa **PASSATO** per ciascuno: il Mac è sull'ultimo commit del branch su `origin`, con
+l'albero pulito; ELA risponde; `example.org` non è fra i siti di `browser.read` — lo legge nella riga `scopes` di `GET
+/diagnostics`, non nel `.env`. **Se qualcosa manca, il passo 1 è SALTATO** con ciò che manca, e lo script si ferma lì: è
+il mondo che la prova richiede, non un comportamento di ELA.
+
+### 2. Il diniego dice il comando del prodotto
+
+Il piano di `docs/examples/browser-read-outside.json` chiede `browser.read` su `example.org`, che non hai dichiarato: la
+regola `SCOPE` lo nega prima di ogni sito, e la frase dice dove lo scope si legge.
+
+<!-- prova: 2.comando -->
+```
+uv run ela task create "un sito che non hai dichiarato" --json
+uv run ela task plan <id> --file docs/examples/browser-read-outside.json
+uv run ela task run <id>
+```
+
+<!-- prova: 2.atteso -->
+```
+outcome        denied
+reason         deny_by_decision: EXECUTING -> DENIED (targets ['example.org'] of browser.read are not within its scope (ela diagnostics shows it))
+state          DENIED
+steps handled  b4c2d7e1-5a3f-4b69-8d20-000000000002
+stopped step   —
+```
+
+<!-- prova: 2.assente -->
+```
+uv run
+```
+
+**La frase stessa dice da quale codice gira ELA.** Se la riga `reason` dice «(uv run ela diagnostics shows it)», ELA gira
+da un codice di prima del branch: lo script lo dice — «riavvia ELA dal branch» —, il passo è **FALLITO** con quella
+ragione e non come un difetto, e la prova si ferma. Si riavvia ELA dal branch e si rilancia.
+
+### 3. Dove la frase manda
+
+<!-- prova: 3.comando -->
+```
+uv run ela diagnostics
+```
+
+<!-- prova: 3.atteso -->
+```
+scopes
+```
+
+La riga `scopes` c'è: la frase manda lì, e lì si legge lo scope di ogni capability.
 
 ## Dove guardare dopo
 

@@ -303,3 +303,114 @@ async def test_an_env_without_the_scope_says_it_is_a_list_and_that_none_is_not_a
     refused = plain(result.stderr)
     assert 'ELA_FS_SCOPE=["Documents", "Desktop"]' in refused
     assert "one line of JSON" in refused and "[] is not an answer" in refused
+
+
+# ----------------------------------------------------------------------------------------
+# Every line `ela init` writes, its `#` taken away, is read back as the default (M10.3b)
+# ----------------------------------------------------------------------------------------
+# A commented line is a promise: «take the `#` away and you get the default». Until M10.3b no test
+# passed those lines through the parser, and eight of them did not keep it — three ELA refused (the
+# languages of the OCR, written with commas, and the two routes, described instead of written), and
+# five it read in silence as something else (four paths with a literal `<home>`, and a node called
+# «the machine's own name»). The lines are read from what `init` writes, never from a list here: a
+# variable that arrives with a default nobody can read back stops the suite the day it arrives.
+
+OPTIONAL_LINE = re.compile(r"^# (ELA_\w+)=(.*)$", re.MULTILINE)
+ENV_EXAMPLE = Path(__file__).resolve().parents[2] / ".env.example"
+
+
+def optional_lines(written: str) -> list[str]:
+    """The commented lines ``init`` wrote under the header of the optional ones."""
+    _, header, below = written.partition(setup.OPTIONAL_HEADER.strip())
+    assert header, "the header of the optional lines is not in what init wrote"
+    return [found.group(0) for found in OPTIONAL_LINE.finditer(below)]
+
+
+def not_read_back(env: Path, written: str, required_text: str, lines: list[str]) -> list[str]:
+    """The lines that, their ``#`` taken away one at a time, ELA refuses or reads as something
+    other than what it reads without them. ``written`` and ``required_text`` together are a file
+    ELA starts with."""
+    env.write_text(written + required_text, encoding="utf-8")
+    expected = Settings.load()
+    wrong: list[str] = []
+    for line in lines:
+        env.write_text(written + line.removeprefix("# ") + "\n" + required_text, encoding="utf-8")
+        try:
+            read = Settings.load()
+        except ConfigurationError as refused:
+            wrong.append(f"{line} — refused: {' '.join(str(refused).split())[:160]}")
+            continue
+        differ = [
+            name for name in Settings.model_fields if getattr(read, name) != getattr(expected, name)
+        ]
+        if differ:
+            wrong.append(f"{line} — read as something else, in {differ}")
+    return wrong
+
+
+async def _init_and_empty_the_environment(
+    cli: Cli, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> tuple[Path, str, str]:
+    """What ``init`` wrote, and the required lines with the values the fixtures declared — read
+    before every ``ELA_`` leaves the environment, as in the test above."""
+    declared = {name: os.environ[name] for name in required()}
+    await cli("init")
+    for name in list(os.environ):
+        if name.startswith("ELA_"):
+            monkeypatch.delenv(name)
+    env = env_file(tmp_path)
+    required_text = "".join(f"{name}={declared[name]}\n" for name in required())
+    return env, env.read_text(encoding="utf-8"), required_text
+
+
+async def test_every_line_init_writes_is_read_back_as_the_default(
+    cli: Cli, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """R1: each optional line of the output of ``ela init``, its ``#`` taken away, is accepted and
+    gives what ELA gives without it."""
+    env, written, required_text = await _init_and_empty_the_environment(cli, tmp_path, monkeypatch)
+    lines = optional_lines(written)
+
+    assert lines, "init wrote no optional line: this test would say nothing"
+    assert not_read_back(env, written, required_text, lines) == []
+
+
+async def test_a_line_that_is_not_read_back_is_named(
+    cli: Cli, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """R2, the negative case: the check of R1 on two lines built here — the form of the OCR before
+    M10.3b, which ELA refuses, and a description in place of a value, which it reads as something
+    else. Both are named, each with what happened to it."""
+    env, written, required_text = await _init_and_empty_the_environment(cli, tmp_path, monkeypatch)
+    built = ["# ELA_OCR_LANGUAGES=it-IT,en-US", "# ELA_NODE_NAME=the machine's own name"]
+
+    wrong = not_read_back(env, written, required_text, built)
+
+    assert [one.partition(" — ")[0] for one in wrong] == built
+    assert "refused" in wrong[0]
+    assert "read as something else" in wrong[1] and "'node'" in wrong[1]
+
+
+def test_the_list_of_the_ocr_is_json_in_the_example_too(monkeypatch: pytest.MonkeyPatch) -> None:
+    """R3: the line of ``.env.example`` and the one of ``ela init`` are the same, and the field
+    reads it."""
+    from ela.tools.settings import DEFAULT_OCR_LANGUAGES, CaptureSettings
+
+    found = re.search(
+        r"^# ELA_OCR_LANGUAGES=(\S*)", ENV_EXAMPLE.read_text(encoding="utf-8"), re.MULTILINE
+    )
+    assert found is not None
+    assert found.group(1) == dict(VARIABLES)["ELA_OCR_LANGUAGES"]
+
+    monkeypatch.setenv("ELA_OCR_LANGUAGES", found.group(1))
+    settings = CaptureSettings(_env_file=None)  # type: ignore[call-arg]
+    assert settings.ocr_languages == DEFAULT_OCR_LANGUAGES
+
+
+def test_a_variable_no_section_declares_has_no_default_here() -> None:
+    """``default_here`` reads the field of a section, and a name no section declares has none: a
+    ``KeyError``, never a value made up."""
+    from ela.composition.settings import default_here
+
+    with pytest.raises(KeyError):
+        default_here("ELA_NOT_A_VARIABLE")

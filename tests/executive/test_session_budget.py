@@ -71,11 +71,9 @@ def test_the_reservation_is_read_off_the_started_record() -> None:
     assert (held.amount, held.model) == (Decimal("0.05"), MODEL)
 
 
-def test_only_a_started_record_with_an_amount_is_a_reservation() -> None:
+def test_only_a_started_record_with_a_worst_case_is_a_reservation() -> None:
     record = started(Decimal("0.05"))
     assert reservation_of(record.model_copy(update={"worst_case": None})) is None
-    unpriced = record.worst_case.model_copy(update={"amount": None})  # type: ignore[union-attr]
-    assert reservation_of(record.model_copy(update={"worst_case": unpriced})) is None
     assert reservation_of(record.model_copy(update={"task_id": None})) is None
     assert reservation_of(record.model_copy(update={"step_id": None})) is None
 
@@ -151,9 +149,15 @@ def test_what_the_worst_case_would_not_hold_is_refused(
     assert isinstance(refused, BudgetRefusal) and refused.code is code
 
 
-def test_a_call_with_no_price_is_refused() -> None:
-    refused = budget().admit(call(), None)
-    assert isinstance(refused, BudgetRefusal) and refused.code is BudgetCode.COST
+@pytest.mark.parametrize("tokens", [None, 0], ids=["no-tokens", "zero-tokens"])
+def test_a_call_whose_worst_case_could_not_be_worked_out_is_refused_as_its_max_tokens(
+    tokens: int | None,
+) -> None:
+    """``None`` is what the relay passes when the request has no ``max_tokens`` of at least 1 to
+    work the worst case out with (M14.1c, ADR 0077) — the state built here: the reservation's
+    model always has a price, and the call is refused for what it lacks, before the cost."""
+    refused = budget().admit(call(max_tokens=tokens), None)
+    assert isinstance(refused, BudgetRefusal) and refused.code is BudgetCode.MAX_TOKENS
 
 
 def test_a_call_that_does_not_fit_beside_the_ones_in_flight_is_refused() -> None:

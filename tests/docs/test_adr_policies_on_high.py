@@ -265,7 +265,9 @@ def test_the_index_names_it_with_its_state() -> None:
 
 def test_the_conseguenze_count_the_totals_of_today() -> None:
     """The pin on today's totals, taken over from ADR 0066 (M13.14 adds the seventy-fourth rule and
-    the sixteenth contract): it moves to the ADR that changes them."""
+    the sixteenth contract): it moves to the ADR that changes them. **The rules, up to 74** since
+    2026-12-02: M13.14b adds the seventy-fifth, ``the-product-calls-itself-ela``, and has no ADR
+    (``docs/milestones/M13.14b.md``); an ADR is immutable, so this one keeps the count it wrote."""
     import tomllib
 
     from ela.api.security import Kind
@@ -281,8 +283,10 @@ def test_the_conseguenze_count_the_totals_of_today() -> None:
     ]["contracts"]
 
     assert "**settantaquattro**" in text and "**Regola di architettura 74**" in text
-    assert len(RULES) == 74
-    assert set(RULES) - set(_rules_up_to(73)) == {"a-program-is-launched-by-the-terminal"}
+    assert len(_rules_up_to(74)) == 74 <= len(RULES)
+    assert set(_rules_up_to(74)) - set(_rules_up_to(73)) == {
+        "a-program-is-launched-by-the-terminal"
+    }
     assert "**Contratto di import-linter 16**" in text and "**sedici**" in text
     assert len(contracts) == 16
     assert len([one for one in contracts if str(one["name"]).startswith("16. ")]) == 1

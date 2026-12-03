@@ -102,8 +102,8 @@ def estimate_cost(
     return cost.quantize(CENTS_OF_A_MICRO_DOLLAR)
 
 
-def worst_cost(model: Model, *, output_tokens: int) -> Decimal | None:
-    """The most a call with this output budget can cost on this model, or ``None`` with no price.
+def worst_cost(model: Model, *, output_tokens: int) -> Decimal:
+    """The most a call with this output budget can cost on this model.
 
     Input and output billed together fit in the context window, the output stays under
     ``output_tokens``, and an output token costs more than an input one: the worst case is the
@@ -114,10 +114,13 @@ def worst_cost(model: Model, *, output_tokens: int) -> Decimal | None:
     With tiers, the bound is the **dearest** tier that input can reach — not the last one, and not
     one the window cannot reach (M14.6, ADR 0061): the input is still the window, never a length
     read from the request (review of M14.3, decision 26).
+
+    **Always an amount** (M14.1c, ADR 0077): the model is one of ``MODELS`` — a ``Model`` is born
+    only in ``models.py`` (architecture rule 76) —, and ``PRICES`` has the same keys
+    (``tests/providers/test_pricing.py``). The ``KeyError`` of a model without a price has no road
+    to it, for those two rules the tests hold.
     """
-    price = PRICES.get(model.id)
-    if price is None:
-        return None
+    price = PRICES[model.id]
     input_tokens = model.context_window - output_tokens
     reached = [price] + [above for bound, above in TIERS.get(model.id, ()) if input_tokens > bound]
     cost = max(

@@ -72,7 +72,6 @@ __all__ = [
     "Foresight",
     "Month",
     "Refusal",
-    "ReservationError",
     "SessionBudget",
     "SettledCall",
     "SpendingCode",
@@ -95,28 +94,12 @@ CURRENCY: Final = "USD"
 """The cap's currency: the price list's and the console's. A conversion would be another belief."""
 
 
-class ReservationError(Exception):
-    """A reservation the ledger cannot count: a ``STARTED`` record whose worst case has no amount.
-
-    The domain refuses one (ADR 0057 §4), so a row that has it was not made by the domain; counted
-    at zero it would count in the wrong direction. The ledger says no number at all, and whoever
-    asked — the gate before a call, ``GET /spend`` — lets nothing out (§33)."""
-
-    def __init__(self, record: ExecutionResult) -> None:
-        self.record_id = record.id
-        super().__init__(
-            f"the reservation {record.id} has no amount: the ledger does not count it at zero "
-            "(ADR 0057 §4)"
-        )
-
-
 class SpendingCode(StrEnum):
     """Why a call that spends was not let out: the code in the audit payload of its denial. The
     reason is the sentence; the code is for whoever reads the audit."""
 
     NO_CAP = "spending.no_cap"
     OVER_CAP = "spending.over_cap"
-    UNPRICED = "spending.unpriced"
     UNBOUNDED = "spending.unbounded"
 
 
@@ -163,8 +146,6 @@ def ledger(rows: Iterable[ExecutionResult]) -> Ledger:
         if row.status is not ExecutionStatus.STARTED or row.worst_case is None:
             continue
         amount = row.worst_case.amount
-        if amount is None:
-            raise ReservationError(row)
         outcome = closing.get(str(row.id))
         if outcome is None:
             reserved += amount
@@ -181,7 +162,7 @@ def ledger(rows: Iterable[ExecutionResult]) -> Ledger:
 
 def worst_said(worst: WorstCase) -> str:
     """A worst case in one line, as a question shows it: the amount, the model, the tokens."""
-    amount = "no price" if worst.amount is None else f"{dollars(worst.amount)} {CURRENCY}"
+    amount = f"{dollars(worst.amount)} {CURRENCY}"
     each = " per call" if worst.per_call else ""
     return (
         f"{amount}, {worst.model}, up to {worst.input_tokens} tokens in and "
@@ -251,8 +232,8 @@ def judge(
     month: Month,
     held: Ledger | None = None,
 ) -> Refusal | Cleared:
-    """Whether a call may go out. The order is the order of what is missing: a cap, a bound, a
-    price, room — the last only when ``held`` is given."""
+    """Whether a call may go out. The order is the order of what is missing: a cap, a bound, room —
+    the last only when ``held`` is given. A bound always has a price (M14.1c, ADR 0077)."""
     if cap is None:
         reason = f"no monthly cap: {CAP_VARIABLE} in the Core's .env sets it, in {CURRENCY}"
         return Refusal(SpendingCode.NO_CAP, reason, month, None, worst, held)
@@ -260,12 +241,6 @@ def judge(
         said = f"{worst.code}: {worst.message}" if worst.message else worst.code
         reason = f"this call cannot be bounded: {said}"
         return Refusal(SpendingCode.UNBOUNDED, reason, month, cap, worst, held)
-    if worst.amount is None:
-        reason = (
-            f"{worst.model} has no price in ELA's table: a call whose cost cannot be bounded is "
-            f"not made ({CAP_VARIABLE})"
-        )
-        return Refusal(SpendingCode.UNPRICED, reason, month, cap, worst, held)
     cleared = Cleared(cap=cap, worst=worst, amount=worst.amount)
     if held is not None and not fits(held, cleared):
         return crossed(cleared, month, held)
@@ -383,7 +358,6 @@ def reservation_of(record: ExecutionResult) -> Reservation | None:
     if (
         record.status is not ExecutionStatus.STARTED
         or worst is None
-        or worst.amount is None
         or record.task_id is None
         or record.step_id is None
     ):
@@ -493,7 +467,8 @@ class SessionBudget:
     def admit(self, request: CallRequest, worst: Decimal | None) -> Admission | BudgetRefusal:
         """An :class:`~ela.domain.Admission` for this call, or why it does not go out. ``worst`` is
         the worst case of one call to the reservation's model with the request's ``max_tokens`` —
-        ``None`` for a model with no price."""
+        ``None`` when the request has no ``max_tokens`` to work it out with, refused as its
+        ``max_tokens``. The reservation's model always has a price (M14.1c, ADR 0077)."""
         if not self.checked:
             return BudgetRefusal(
                 BudgetCode.UNCHECKED, "a call before the tools of the start were checked"
@@ -508,7 +483,13 @@ class SessionBudget:
                 "router chose and the question named",
             )
         max_tokens = request.max_tokens
-        if max_tokens is None or not 1 <= max_tokens <= self.reservation.output_tokens:
+        # ``worst`` is ``None`` exactly when the relay had no ``max_tokens`` of at least 1 to work
+        # it out with — the first two conditions: the third is the type's, not another refusal.
+        if (
+            max_tokens is None
+            or not 1 <= max_tokens <= self.reservation.output_tokens
+            or worst is None
+        ):
             return BudgetRefusal(
                 BudgetCode.MAX_TOKENS,
                 f"the call's max_tokens is not between 1 and the "
@@ -518,10 +499,6 @@ class SessionBudget:
             return BudgetRefusal(
                 BudgetCode.CACHE,
                 "the call asks for the cache, whose writes the worst case does not price",
-            )
-        if worst is None:
-            return BudgetRefusal(
-                BudgetCode.COST, f"{self.reservation.model} has no price in ELA's table"
             )
         if self.spent + self.flying + worst > self.reservation.amount:
             return BudgetRefusal(

@@ -3,6 +3,7 @@ and the worst case a cap reserves before a call (M14.1)."""
 
 from __future__ import annotations
 
+from collections.abc import Mapping
 from decimal import Decimal
 
 import pytest
@@ -13,7 +14,6 @@ from ela.providers.anthropic.models import (
     MODELS,
     OPUS_5_5,
     SONNET_5_5,
-    Model,
     model_for_hint,
 )
 from ela.providers.anthropic.pricing import (
@@ -79,9 +79,36 @@ def test_the_id_of_haiku_4_5_the_world_still_holds_names_no_model_of_the_list() 
     assert model_for_hint(HAIKU_4_5_ID) is None
 
 
+def outside_the_list(
+    prices: Mapping[str, object], models: Mapping[str, object], tiers: Mapping[str, object]
+) -> set[str]:
+    """What breaks the closed world of the price list (M14.1c): a model without a price, a price
+    without a model, a tier without a price."""
+    return (set(models) ^ set(prices)) | (set(tiers) - set(prices))
+
+
 def test_every_model_ela_uses_has_a_price() -> None:
+    """R2 of M14.1c: with the branch of a model with no price gone, the fail-safe stands on this —
+    and on a ``Model`` born only in ``models.py`` (architecture rule)."""
     assert set(PRICES) == set(MODELS)
+    assert outside_the_list(PRICES, MODELS, TIERS) == set()
     assert CURRENCY == "USD"
+
+
+def test_a_price_list_that_is_not_the_list_of_the_models_is_seen() -> None:
+    """R5, the negative case of R2, on lists built here: one model more, one less, a tier more."""
+    assert outside_the_list(PRICES, {**MODELS, "claude-x": None}, TIERS) == {"claude-x"}
+    assert outside_the_list({**PRICES, "claude-x": None}, MODELS, TIERS) == {"claude-x"}
+    fewer = {name: price for name, price in PRICES.items() if name != OPUS_5_5}
+    assert outside_the_list(fewer, MODELS, TIERS) == {OPUS_5_5}
+    assert outside_the_list(PRICES, MODELS, {**TIERS, "claude-x": ()}) == {"claude-x"}
+
+
+def test_the_worst_case_of_every_model_is_an_amount() -> None:
+    """R3 of M14.1c: for every model of the list, with its own output ceiling."""
+    for model in MODELS.values():
+        worst = worst_cost(model, output_tokens=model.max_output_tokens)
+        assert isinstance(worst, Decimal) and worst >= 0, model.id
 
 
 def test_the_cache_read_rate_is_a_twentieth_on_the_5_5_models_and_a_tenth_on_haiku() -> None:
@@ -123,12 +150,6 @@ def test_the_worst_case_is_never_below_a_call_that_fits_the_window() -> None:
             cached_input_tokens=None,
         )
         assert cost is not None and cost <= worst
-
-
-def test_a_model_with_no_price_has_no_worst_case() -> None:
-    """``None`` is not ``0``: with a cap, a call nobody can bound is a call that is not made."""
-    unknown = Model("gpt-4", max_output_tokens=4_096, context_window=8_192)
-    assert worst_cost(unknown, output_tokens=1_000) is None
 
 
 def test_the_worst_case_is_rounded_up(monkeypatch: pytest.MonkeyPatch) -> None:

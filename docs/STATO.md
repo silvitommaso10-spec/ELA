@@ -92,7 +92,7 @@ le dà, e una fase senza nome è una fase che non ha ancora consegnato una miles
 | 6 — I nodi | `M6.3c` | Implementata | Un task fermato mentre il suo tool gira fa rispondere `run` con un `409`, e lascia lo step `RUNNING` |
 | 6 — I nodi | `M6.3d` | Implementata | Il «ferma» di un task che non ha ancora un piano risponde `404` |
 | 7 — Il modello | `M7.1` | Implementata | `ModelProvider` e provider Anthropic |
-| 7 — Il modello | `M7.1b` | Proposta | Un test senza uno script sulla pila può aprire un socket verso il mondo |
+| 7 — Il modello | `M7.1b` | Implementata | Un test senza uno script sulla pila può aprire un socket verso il mondo |
 | 7 — Il modello | `M7.2` | Implementata | Protocollo STARTED e `model.complete` |
 | 7 — Il modello | `M7.3` | Implementata | Model Router |
 | 8 — La porta | `M8.1` | Implementata | Composition root, configurazione e API |
@@ -110,7 +110,7 @@ le dà, e una fase senza nome è una fase che non ha ancora consegnato una miles
 | 10 — La percezione | `M10.1` | Completata | Perception Core: fondamenta |
 | 10 — La percezione | `M10.2` | Completata | Screen awareness: la prima lettura di contenuto |
 | 10 — La percezione | `M10.3` | Implementata | Comprendere ciò che si vede: il contesto che non costa niente, e il testo che non esce |
-| 10 — La percezione | `M10.3b` | Proposta | Una riga che `ela init` scrive, tolto il `#`, ferma l'avvio |
+| 10 — La percezione | `M10.3b` | Implementata | Una riga che `ela init` scrive, tolto il `#`, ferma l'avvio |
 | 10 — La percezione | `M10.4` | Implementata | Il Context Core: comporre senza decidere, e dire ciò che non si sa |
 | 11 — La voce | `M11.1` | Implementata | La voce che esce: ELA dice qualcosa, e non lascia traccia |
 | 11 — La voce | `M11.2` | Implementata | L'ascolto: ELA apre il microfono, e tiene solo le parole |
@@ -133,7 +133,7 @@ le dà, e una fase senza nome è una fase che non ha ancora consegnato una miles
 | 13 — Il permesso prima dell'azione | `M13.1f` | Implementata | Un test della prova di M13.1e lanciava davvero `uv run ela task show`, e passava per caso |
 | 13 — Il permesso prima dell'azione | `M13.2` | Implementata | Il terminale: un comando è `argv`, e i programmi ammessi stanno nello scope |
 | 13 — Il permesso prima dell'azione | `M13.3` | Implementata | L'azione che viaggia: il verifier dove avviene l'effetto, e i tre debiti che la fase paga qui |
-| 13 — Il permesso prima dell'azione | `M13.3b` | Proposta | Un merge in main il cui titolo non comincia con Merge: il test non lo vede |
+| 13 — Il permesso prima dell'azione | `M13.3b` | Implementata | Un merge in main il cui titolo non comincia con Merge: il test non lo vede |
 | 13 — Il permesso prima dell'azione | `M13.4` | Implementata | Il browser: Playwright, e il costo che la SPEC misura prima di decidere |
 | 13 — Il permesso prima dell'azione | `M13.4b` | Implementata | Una cancellazione di asyncio che arriva a `browser.act` dopo l'apertura lascia la pagina aperta |
 | 13 — Il permesso prima dell'azione | `M13.4c` | Implementata | La fermata di ELA alzata mentre `open` avvia il browser non ferma né la navigazione né i gesti |
@@ -159,14 +159,14 @@ le dà, e una fase senza nome è una fase che non ha ancora consegnato una miles
 | 13 — Il permesso prima dell'azione | `M13.13b` | Implementata | Uno scaricamento interrotto che a volte lascia il suo file a metà |
 | 13 — Il permesso prima dell'azione | `M13.13c` | Implementata | Il browser del profilo che cade allo scaricamento, dal terzo sullo stesso profilo |
 | 13 — Il permesso prima dell'azione | `M13.14` | Implementata | Le policy di Tommaso arrivano alle azioni HIGH |
-| 13 — Il permesso prima dell'azione | `M13.14b` | Proposta | Il modello sente dire che il gesto chiede sempre, e da M13.14 non è vero |
+| 13 — Il permesso prima dell'azione | `M13.14b` | Implementata | Il modello sente dire che il gesto chiede sempre, e da M13.14 non è vero |
 | 13 — Il permesso prima dell'azione | `M13.15` | Implementata | Le policy di Tommaso arrivano al login e ai file dal browser |
 | 13 — Il permesso prima dell'azione | `M13.16` | Proposta | Il terminale sotto le policy di Tommaso, con un confine dimostrato |
 | 13 — Il permesso prima dell'azione | `M13.17` | Implementata | I file di tutto il computer |
 | 13 — Il permesso prima dell'azione | `M13.17b` | Implementata | Un test di uno script non lancia un processo vero e non chiama un fornitore vero |
 | 14 — Il tetto, il Planner, e il modello che guarda e decide | `M14.1` | Implementata | Il tetto di spesa: la chiave di ELA, e un limite che ELA fa rispettare |
 | 14 — Il tetto, il Planner, e il modello che guarda e decide | `M14.1b` | Implementata | La docstring del tetto dice il secondo tetto giusto: il limite dell'organizzazione |
-| 14 — Il tetto, il Planner, e il modello che guarda e decide | `M14.1c` | Proposta | Il caso peggiore senza prezzo: un ramo e un rifiuto che nessun produttore raggiunge |
+| 14 — Il tetto, il Planner, e il modello che guarda e decide | `M14.1c` | Implementata | Il caso peggiore senza prezzo: un ramo e un rifiuto che nessun produttore raggiunge |
 | 14 — Il tetto, il Planner, e il modello che guarda e decide | `M14.2` | Implementata | Il Planner: ELA scrive i piani da sola |
 | 14 — Il tetto, il Planner, e il modello che guarda e decide | `M14.3` | Implementata | Il browser guidato dal modello: da una frase, il modello guarda la pagina e sceglie il gesto dopo |
 | 14 — Il tetto, il Planner, e il modello che guarda e decide | `M14.4` | Proposta | Il computer guidato dal modello: lo schermo, con il meccanismo di M14.3 |
@@ -195,9 +195,9 @@ dimensione del sistema oggi, non la dimensione che aveva quando qualcuno l'ha an
 
 | Che cosa | Quanti | Contati leggendo |
 |---|---|---|
-| ADR scritti | **75** | `docs/adr/NNNN-*.md` |
-| Milestone | **115, di cui 89 non più `Proposta`** | la riga `- **Stato:**` di ogni documento |
-| Regole di architettura | **74** | `RULES` in `tests/architecture/` |
+| ADR scritti | **77** | `docs/adr/NNNN-*.md` |
+| Milestone | **115, di cui 94 non più `Proposta`** | la riga `- **Stato:**` di ogni documento |
+| Regole di architettura | **76** | `RULES` in `tests/architecture/` |
 | Contratti import-linter | **16** | `pyproject.toml` |
 | Port | **36** | i `Protocol` di `src/ela/ports.py` |
 | Capability di produzione | **22** | `production_catalogue()` |

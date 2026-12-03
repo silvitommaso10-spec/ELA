@@ -22,11 +22,12 @@ from ela.permissions.capabilities import is_valid_scope_entry
 
 __all__ = ["SCOPE_IS_SHOWN", "scope_covers", "targets_of", "within_scope"]
 
-SCOPE_IS_SHOWN = "uv run ela diagnostics shows it"
+SCOPE_IS_SHOWN = "ela diagnostics shows it"
 """Where the scope a denial no longer prints is read (M13.17, ADR 0074; answer 37 of the review of
 its SPEC): **one place**, ``ela diagnostics`` and its route, derived from the catalogue. A denial
 of the rule ``SCOPE`` names its targets and never the list — a list of folders, sites or programs
-would reach the audit, the console, the phone and, for the sites, a provider."""
+would reach the audit, the console, the phone and, for the sites, a provider. The command is
+``ela``, the product's (M13.14b): until then the sentence said the repository's, ``uv run ela``."""
 
 
 def targets_of(spec: CapabilitySpec, arguments: Mapping[str, object]) -> tuple[object, ...]:
