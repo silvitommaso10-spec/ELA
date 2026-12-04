@@ -86,8 +86,6 @@ BROWSERS_AND_DRIVERS: Final = (
 ``MainThread`` is what a Linux kernel calls the driver."""
 LINES: Final = 60
 WIDTH: Final = 300
-ENTRIES: Final = 80
-STACK: Final = 120
 LAUNCHES: Final = ("launch", "launch_persistent_context")
 """The launches of Playwright's ``BrowserType`` that are followed."""
 WRAPPED: Final = "_ela_launch_log"
@@ -237,7 +235,7 @@ def stack(said: str, private: Mapping[str, str]) -> list[str]:
         bare = re.sub(r"\s*\[0x[0-9a-f,x.\s]+\]|load address 0x[0-9a-f]+ ", "", line).strip()
         if bare:
             told.append(clean(bare, private))
-    return told[:STACK]
+    return told
 
 
 # ----------------------------------------------------------------------------------------
@@ -440,8 +438,10 @@ class Instrument:
         return main
 
     def _sampled(self, call: Call, main: Process, at: float, limit: float) -> None:
-        """The stack of the main process of the browser of this launch, and its line: after the
-        look's, which does not wait for it."""
+        """The stack of the main process of the browser the first look named — the youngest child of
+        the driver that leads a group of its own —, and its line: after the look's, which does not
+        wait for it. It is the browser of this launch when the driver has no other, as the
+        product's has not: it starts a driver for each opening."""
         started = _cost()
         try:
             told = self._stack(call, main, limit)
@@ -481,17 +481,18 @@ class Instrument:
                 except FileNotFoundError:
                     continue  # gone while the folder was read: Chrome took it away
                 found.append([clean(entry.name, self._private, width=80), round(now - changed, 1)])
-        return sorted(found)[:ENTRIES]
+        return sorted(found)
 
     def _stack(self, call: Call, main: Process, limit: float) -> list[str] | str:
-        """What ``sample`` says of the main process of the browser, where the system gives it."""
+        """What ``sample`` says of that process, where the system gives it: its call graph, all of
+        it; that it gave none — a refusal, or nothing —; or that it was killed."""
         if not os.access(self._sample, os.X_OK):
             return "no sample on this system"
         argv = [self._sample, str(main.pid), "1", "-mayDie", "-file", "/dev/stdout"]
         said = self._output(call, argv, limit)
         if said is None:
             return "sample was cut"
-        return stack(said, self._private) or "sample said nothing"
+        return stack(said, self._private) or "sample gave no call graph"
 
 
 # ----------------------------------------------------------------------------------------
@@ -623,7 +624,10 @@ GONE: Final = "there, and gone at a later look"
 
 def place(lines: Sequence[Mapping[str, Any]]) -> str:
     """Where a launch had got to: **the one reading of the table of M9.9**, from the lines of one
-    driver and of **one** launch of it."""
+    driver and of **one** launch of it — of a driver that had no other browser while the launch was
+    looked at: the reading takes the browser among the driver's children for the launch's. The
+    product's drivers are so, one for each opening; a test that launches more than one browser on
+    a driver is not read by it."""
     driver = [one for one in lines if one["kind"] == "driver"]
     launch = [one for one in lines if one["kind"] == "launch"]
     if not launch:

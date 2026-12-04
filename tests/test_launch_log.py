@@ -42,6 +42,7 @@ BOUND = 60.0
 LOOKS = (0.1, 0.4)
 """Two looks, as the instrument has: short, so that a test does not wait for them."""
 NO_SAMPLE = "/nonexistent/sample"
+NO_SAMPLE_SAID = "no sample on this system"
 """The stack is asked of a program of the test's or of none: not of the one this machine has."""
 SILENT = "exec sleep 120"
 ENDS = "echo the program ends >&2; exit 7"
@@ -571,7 +572,7 @@ async def test_the_folder_of_the_profile_is_listed_one_level_with_its_ages(
     (tmp_path / "profile" / "Default" / "Cookies").touch()
     (tmp_path / "profile" / "lock").symlink_to("nowhere-1")
     (tmp_path / "profile" / ("A" * 200)).touch()
-    for number in range(launch_log.ENTRIES):
+    for number in range(80):
         (tmp_path / "profile" / f"z{number}").touch()
     then = time.time() - 1000
     os.utime(tmp_path / "profile" / "Default", (then, then))
@@ -585,7 +586,7 @@ async def test_the_folder_of_the_profile_is_listed_one_level_with_its_ages(
 
     entries = log.profiles()[0]
     assert {"Default", "lock", "A" * 80 + "…"} <= {name for name, _ in entries}
-    assert len(entries) == launch_log.ENTRIES
+    assert len(entries) == 83, "all of them, the folder and the link with them"
     assert 1000 <= dict(entries)["Default"] < 1000 + BOUND, "an age the test made"
     assert "Cookies" not in json.dumps(log.lines()) and "nowhere" not in json.dumps(log.lines())
 
@@ -716,8 +717,8 @@ async def test_a_fault_of_the_instrument_is_not_seen(tmp_path: Path, log: Log, b
                 # this launch are taken.
                 await soon(lambda: counted.exists() and len(counted.read_text().split()) == 2)
             elif "sample" in broken:
-                wanted = {"sample": "sample said nothing", "no sample": "no sample on this system"}
-                await soon(lambda: wanted[broken] in log.stacks())
+                wanted = "sample gave no call graph" if broken == "sample" else NO_SAMPLE_SAID
+                await soon(lambda: wanted in log.stacks())
             else:
                 await soon(lambda: len(log.looks()) == 2)
         assert launching.cancelled()
@@ -1173,7 +1174,7 @@ def test_of_a_sample_only_the_call_graph_stays_and_no_address() -> None:
     assert stack(said, PRIVATE) == ["9 start (in dyld) + 6992", "9 ??? (in Framework) + 0x740"]
     assert stack("sample cannot examine process 12", PRIVATE) == []
     deep = "Call graph:\n" + "\n".join(f"{one} f{one} (in lib)" for one in range(500))
-    assert stack(deep, PRIVATE) == [f"{one} f{one} (in lib)" for one in range(launch_log.STACK)]
+    assert stack(deep, PRIVATE) == [f"{one} f{one} (in lib)" for one in range(500)]
 
 
 DRIVER = 10
