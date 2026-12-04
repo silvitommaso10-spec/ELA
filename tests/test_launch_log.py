@@ -227,7 +227,11 @@ class Log:
 
 
 @pytest.fixture
-def log(tmp_path: Path) -> Iterator[Log]:
+def log(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Iterator[Log]:
+    """After ``monkeypatch`` and before it is undone: what a test put in the place of Playwright's
+    functions is undone after the instrument of the test, and the one of the suite is back where it
+    was. A ``ps`` of the test's that waits for a birth has the test's bound, not 15 s."""
+    monkeypatch.setattr(launch_log, "PS_SECONDS", 2 * BOUND)
     made = Log(tmp_path)
     yield made
     made.off()
@@ -243,7 +247,6 @@ async def test_a_launch_that_never_answers_says_where_it_had_got_to(
 ) -> None:
     """Its looks are after the birth, which the test builds — a ``ps`` that answers once the program
     is there —, and its time is the test's bound: a birth later than that is a red."""
-    monkeypatch.setattr(launch_log, "PS_SECONDS", 2 * BOUND)
     silent = program(tmp_path, "silent", SILENT)
     log.on(ps=ps_after(tmp_path, Path(f"{silent}.born")))
     (tmp_path / "profile").mkdir()
@@ -618,12 +621,12 @@ async def test_a_stack_that_does_not_come_is_cut_a_margin_before_the_second_look
 ) -> None:
     """``sample`` took 14 s on Chrome for Testing, on the Mac of 2026-12-04, most of them for the
     symbols. Its limit is the beginning of the second look less the margin — here 2 s after the
-    beginning of the launch, which nothing else ends: it is killed, has said nothing, and not before
-    its time — less half a second, for the writing of the line that begins the launch. When the
-    program is born after that, it is killed as soon as it is asked."""
+    beginning of the launch, which nothing else ends: it is killed, has said nothing, and its line
+    comes before the second look. When the program is born after that, it is killed as soon as it
+    is asked. Its limit, to the second: the test after this one."""
     monkeypatch.setattr(launch_log, "MARGIN", 1.0)
     silent = program(tmp_path, "silent", SILENT)
-    sampling = program(tmp_path, "sampling", "exec sleep 120")
+    sampling = in_python(tmp_path, "sampling", "born()\ntime.sleep(120)\n")
     born_file = Path(f"{silent}.born")
     log.on(looks=(0.1, 3.0), sample=str(sampling), ps=ps_after(tmp_path, born_file))
 
@@ -639,7 +642,7 @@ async def test_a_stack_that_does_not_come_is_cut_a_margin_before_the_second_look
         ("stack", 0.1),
         ("look", 3.0),
     ]
-    assert cut["stack"] == CUT and cut["mono"] - begun["mono"] >= 1.5
+    assert cut["stack"] == CUT and begun["event"] == "begin"
     told = Path(f"{sampling}.born")
     assert not told.exists() or not alive(born(sampling)), "what was born of it is dead"
 
@@ -718,10 +721,13 @@ async def test_a_fault_of_the_instrument_is_not_seen(tmp_path: Path, log: Log, b
             else:
                 await soon(lambda: len(log.looks()) == 2)
         assert launching.cancelled()
+        # The faults of that launch: the one after it may be looked at while it ends, and a look of
+        # a launch that ended is a fault of its own.
+        faults = made.faults
         with pytest.raises(PlaywrightError, match="has been closed"):
             await playwright.chromium.launch(executable_path=ends)
 
-    assert (made.faults > 0) is (broken in {"folder", "ps", "ps that fails"})
+    assert (faults > 0) is (broken in {"folder", "ps", "ps that fails"})
     if broken == "folder":
         assert not list(tmp_path.rglob("*.jsonl"))
     if broken in {"ps", "ps that fails"}:
@@ -771,6 +777,26 @@ async def test_a_ps_that_never_ends_is_cut_at_a_look_too(
         await soon(log.looks)
 
     assert [one["fault"] for one in log.looks()] == ["LookupError"]
+
+
+def test_the_limit_of_the_stack_is_the_second_look_less_the_margin(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Answer 49 (d): from :data:`LOOKS` and :data:`MARGIN`, on a clock of the test's — the first
+    look at 60 s, the second at 150, a margin of 5: the stack has 85 s."""
+    now = [1000.0]
+    monkeypatch.setattr(launch_log, "_mono", lambda: now[0])
+    asked: list[tuple[int, float, float]] = []
+    made = Instrument(tmp_path / "log", looks=(60.0, 150.0), ps=table(tmp_path, ROWS))
+
+    def sampled(call: launch_log.Call, main: Process, at: float, limit: float) -> None:
+        asked.append((main.pid, at, limit))
+        call.over.set()
+
+    monkeypatch.setattr(made, "_sampled", sampled)
+    made._watched(launch_log.Call("launch", 1, {}, driver=10, began=940.0))
+
+    assert asked == [(11, 60.0, 150.0 - 60.0 - launch_log.MARGIN)]
 
 
 def test_a_child_asked_as_the_launch_ended_is_killed_and_has_said_nothing(tmp_path: Path) -> None:
@@ -1254,9 +1280,11 @@ def table(folder: Path, rows: str) -> str:
 
 
 def lines_of(made: Instrument) -> list[dict[str, Any]]:
+    """What an instrument of the test's wrote — not a line its thread is writing."""
     if not made.file.exists():
         return []
-    return [json.loads(one) for one in made.file.read_text().splitlines()]
+    written = made.file.read_text().splitlines(keepends=True)
+    return [json.loads(one) for one in written if one.endswith("\n")]
 
 
 def watching(made: Instrument, call: launch_log.Call) -> threading.Thread:
@@ -1304,29 +1332,46 @@ def test_a_line_carries_the_test_that_began_its_call(
     assert [one["test"] for one in lines_of(made)] == [mine, mine]
 
 
-@pytest.mark.parametrize("named", ["no driver", "no browser", "the browser"])
-def test_only_a_first_look_that_named_the_browser_asks_its_stack(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, named: str
+@pytest.mark.parametrize("named", ["no driver", "no browser"])
+def test_a_first_look_that_did_not_name_the_browser_asks_no_stack(
+    tmp_path: Path, named: str
 ) -> None:
-    """Answer 49 (d): once, after the first look, and only if that look named the main process of
-    the browser among the descendants of the driver; the second look never asks."""
-    monkeypatch.setattr(launch_log, "MARGIN", 0.5, raising=False)
-    rows = ROWS.splitlines(keepends=True)[0] if named == "no browser" else ROWS
+    """Answer 49 (d): no driver, or a driver whose children lead no group of their own — a child
+    in the driver's group is not a browser —: no line of a stack, after either look."""
+    helper = "   12    10     5 S    00:01   0:00.01 helper\n"
+    rows = ROWS.splitlines(keepends=True)[0] + helper if named == "no browser" else ROWS
     asked = tmp_path / "asked"
     sampling = program(tmp_path, "sampling", f"echo \"$@\" >> '{asked}'")
     made = Instrument(
-        tmp_path / "log", looks=(0.01, 2.0), ps=table(tmp_path, rows), sample=str(sampling)
+        tmp_path / "log", looks=(0.01, 0.4), ps=table(tmp_path, rows), sample=str(sampling)
     )
     made._watched(launch_log.Call("launch", 1, {}, driver=None if named == "no driver" else 10))
 
-    stacks = [("stack", 0.01)] if named == "the browser" else []
+    assert [(one["event"], one["at"]) for one in lines_of(made)] == [("look", 0.01), ("look", 0.4)]
+    assert not asked.exists()
+
+
+def test_a_first_look_that_named_the_browser_asks_its_stack_once(tmp_path: Path) -> None:
+    """Answer 49 (d): after the first look, of the main process of the browser it named — awaited
+    as what it is, with all the time the test's bound gives it."""
+    asked = tmp_path / "asked"
+    sampling = program(tmp_path, "sampling", f"echo \"$@\" >> '{asked}'")
+    made = Instrument(
+        tmp_path / "log", looks=(0.01, 3 * BOUND), ps=table(tmp_path, ROWS), sample=str(sampling)
+    )
+    call = launch_log.Call("launch", 1, {}, driver=10)
+    thread = watching(made, call)
+    try:
+        until(lambda: any(one["event"] == "stack" for one in lines_of(made)))
+    finally:
+        call.over.set()
+        thread.join(BOUND)
+
     assert [(one["event"], one["at"]) for one in lines_of(made)] == [
         ("look", 0.01),
-        *stacks,
-        ("look", 2.0),
+        ("stack", 0.01),
     ]
-    sampled = asked.read_text().split()[:2] if asked.exists() else None
-    assert sampled == (["11", "1"] if named == "the browser" else None)
+    assert asked.read_text().split()[:2] == ["11", "1"]
 
 
 def test_a_sample_in_flight_when_the_launch_ends_is_killed_by_its_thread_and_said_nothing(
