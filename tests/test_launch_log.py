@@ -20,6 +20,7 @@ import threading
 import time
 import xml.etree.ElementTree as ElementTree
 from collections.abc import AsyncIterator, Awaitable, Callable, Iterator, Mapping
+from dataclasses import replace
 from pathlib import Path
 from types import SimpleNamespace
 from typing import Any
@@ -46,10 +47,11 @@ SILENT = "exec sleep 120"
 ENDS = "echo the program ends >&2; exit 7"
 
 
-def program(folder: Path, name: str, body: str) -> Path:
-    """A program that says it was born — a file beside it — and then does ``body``."""
+def program(folder: Path, name: str, body: str, *, first: str = "") -> Path:
+    """A program that does ``first``, says it was born — a file beside it — and then does
+    ``body``."""
     made = folder / name
-    made.write_text(f"#!/bin/sh\necho $$ > '{made}.born'\n{body}\n")
+    made.write_text(f"#!/bin/sh\n{first}\necho $$ > '{made}.born'\n{body}\n")
     made.chmod(0o755)
     return made
 
@@ -76,6 +78,17 @@ def born(made: Path) -> int:
     said = Path(f"{made}.born")
     until(lambda: said.exists() and said.read_text().strip() != "")
     return int(said.read_text())
+
+
+def started_once(made: Path) -> Path:
+    """A program that was started, and killed, before: under load the first start of a new file took
+    seconds on the Mac of 2026-12-04 — more than the time a test gives its ``ps``."""
+    running = subprocess.Popen([str(made)], stdout=subprocess.DEVNULL)
+    born(made)
+    running.kill()
+    running.wait()
+    Path(f"{made}.born").unlink()
+    return made
 
 
 async def born_at_last(made: Path) -> int:
@@ -654,7 +667,7 @@ async def test_the_thread_is_stopped_and_collected_before_the_call_comes_back(
     assert [one["event"] for one in log.lines("launch")][-1] == "end"
 
 
-CUT = "sample did not end in time"
+CUT = "sample was cut"
 DEAF = "signal.signal(signal.SIGINT, signal.SIG_IGN)\nborn()\ntime.sleep(120)\n"
 
 
@@ -847,31 +860,73 @@ async def test_a_ps_is_left_to_end_when_the_launch_ends(tmp_path: Path, log: Log
     assert log.stacks() == [], "and no stack is asked of a launch that is over"
 
 
-async def test_a_ps_that_never_ends_is_cut_and_the_error_is_let_through(
+async def test_a_look_cut_short_never_says_that_nobody_was_there(
     tmp_path: Path, log: Log, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """In its time, at a look and at the error — and the time is counted once."""
-    monkeypatch.setattr(launch_log, "PS_SECONDS", 0.2)
-    monkeypatch.setattr(launch_log, "ERROR_SECONDS", 2.0)
-    go = tmp_path / "go"
-    waits = program(tmp_path, "waits", f"while [ ! -e '{go}' ]; do sleep 0.05; done\nexit 7")
-    hung = program(tmp_path, "hung", "exec sleep 120")
-    made = log.on(looks=(0.1,), ps=str(hung))
+    """A ``ps`` still in flight when the launch ends is waited for, and killed: what it had said by
+    then is a part of the table, and a part is not a table."""
+    monkeypatch.setattr(launch_log, "INTERRUPTED_SECONDS", 1.0)
+    silent = program(tmp_path, "silent", SILENT)
+    half = in_python(
+        tmp_path,
+        "half",
+        "print('    1     0     1 Ss   03-09:47:28  20:27.74 /sbin/launchd', flush=True)\n"
+        "born()\ntime.sleep(120)\n",
+    )
+    made = log.on(looks=(0.1,), ps=str(half))
 
     async with (
         async_playwright() as playwright,
-        following(playwright.chromium.launch(executable_path=waits)) as launching,
+        following(playwright.chromium.launch(executable_path=silent)) as launching,
     ):
-        await soon(log.looks)
-        go.touch()
+        await soon(lambda: Path(f"{half}.born").exists())
+    assert launching.cancelled()
+
+    (looked,) = log.looks()
+    assert looked["fault"] == "LookupError" and "processes" not in looked
+    assert made.faults == 1 and log.stacks() == [] and not alive(born(half))
+
+
+@pytest.mark.parametrize("deaf", [False, True], ids=["interrupted", "killed"])
+async def test_a_ps_that_never_ends_is_cut_and_the_error_is_let_through(
+    tmp_path: Path, log: Log, monkeypatch: pytest.MonkeyPatch, deaf: bool
+) -> None:
+    """In its time, also if it will not be interrupted: nothing of the instrument is running when
+    the call comes back, and the time is counted once."""
+    monkeypatch.setattr(launch_log, "ERROR_SECONDS", 3.0)
+    monkeypatch.setattr(launch_log, "INTERRUPTED_SECONDS", 1.0)
+    ends = program(tmp_path, "ends", ENDS)
+    hung = started_once(program(tmp_path, "hung", SILENT, first="trap '' INT" if deaf else ""))
+    made = log.on(looks=(), ps=str(hung))
+
+    async with async_playwright() as playwright:
         with pytest.raises(PlaywrightError, match="has been closed"):
-            await asyncio.wait_for(launching, BOUND)
+            await asyncio.wait_for(playwright.chromium.launch(executable_path=ends), BOUND)
+        assert launch_log.THREAD not in {one.name for one in threading.enumerate()}
 
     *_, look, end = log.lines("launch")
     assert (look["at"], look["fault"], end["event"]) == ("error", "LookupError", "end")
-    assert look["took"] >= 2.0 and end["spent"] < 2 * look["took"]
-    assert made.faults == 2
-    assert not alive(born(hung))
+    assert look["took"] >= 3.0 and end["spent"] < 2 * look["took"]
+    assert made.faults == 1 and not alive(born(hung))
+
+
+async def test_a_ps_that_never_ends_is_cut_at_a_look_too(
+    tmp_path: Path, log: Log, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """In the look's own time: the error's is beyond the bound, and a look cut in that one would
+    never come while the test waits for it."""
+    monkeypatch.setattr(launch_log, "PS_SECONDS", 0.2)
+    monkeypatch.setattr(launch_log, "ERROR_SECONDS", 2 * BOUND)
+    silent = program(tmp_path, "silent", SILENT)
+    log.on(looks=(0.1,), ps=str(program(tmp_path, "hung", "exec sleep 120")))
+
+    async with (
+        async_playwright() as playwright,
+        following(playwright.chromium.launch(executable_path=silent)),
+    ):
+        await soon(log.looks)
+
+    assert [one["fault"] for one in log.looks()] == ["LookupError"]
 
 
 def test_a_sample_born_as_the_launch_ended_looks_at_nothing(tmp_path: Path) -> None:
@@ -880,7 +935,10 @@ def test_a_sample_born_as_the_launch_ended_looks_at_nothing(tmp_path: Path) -> N
     call = launch_log.Call("launch", 1, {})
     call.over.set()
 
-    assert made._output(call, [str(sampling)], BOUND) == ""
+    assert made._output(call, [str(sampling)], BOUND) is None
+    launch = launch_log.Call("launch", 2, {}, driver=10)
+    launch.over.set()
+    assert made._stack(launch, [process(11, 10, 11)], BOUND) == CUT, "it did not say nothing"
     assert made._output(call, ["/bin/echo", "a ps is not cut"], BOUND) == "a ps is not cut\n"
 
 
@@ -1214,18 +1272,34 @@ def test_the_tree_of_a_driver_is_its_descendants_and_the_groups_of_its_browsers(
         process(30, 1, 30, "born before"),
     ]
     groups: set[int] = set()
+    seen: dict[int, launch_log.Birth] = {}
+    # ``ps`` asked and answered at these instants; 14 is a second old at the first.
+    first, then = (1000.0, 1000.2), (1007.6, 1007.7)
 
-    seen: dict[int, str] = {}
-    later = [process(10, 5, 5, "node"), process(12, 1, 11), process(14, 1, 14, "deep")]
-    reused = [process(10, 5, 5, "node"), process(14, 1, 14, "somebody else")]
+    def on_14(age: str, name: str = "deep") -> list[Process]:
+        return [process(10, 5, 5, "node"), replace(process(14, 1, 14, name), age=age)]
 
-    assert tree(known, 10, groups, seen) == {10, 11, 12, 13, 14} and groups == {11}
+    assert tree(known, 10, groups, seen, *first) == {10, 11, 12, 13, 14} and groups == {11}
     assert set(seen) == {10, 11, 12, 13, 14}
-    assert tree(known, None, set(), {}) == set()
-    assert tree(known, 10, {30}, {}) == {10, 11, 12, 13, 14, 30}
-    assert tree(later, 10, {11}, {}) == {10, 12}, "the group of a browser that died"
-    assert tree(later, 10, set(), {14: "deep"}) == {10, 14}, "seen before, and nobody's now"
-    assert tree(reused, 10, set(), {14: "deep"}) == {10}, "another program on the same pid"
+    assert tree(known, None, set(), {}, *first) == set()
+    assert tree(known, 10, {30}, {}, *first) == {10, 11, 12, 13, 14, 30}
+    later = [process(10, 5, 5, "node"), process(12, 1, 11)]
+    assert tree(later, 10, {11}, {}, *then) == {10, 12}, "the group of a browser that died"
+    # The same process, eight seconds old now: seen before its exec, and nobody's.
+    assert tree(on_14("00:08", "its exec"), 10, set(), dict(seen), *then) == {10, 14}
+    # Another on the same pid, born after it, older than 14 was then, or younger: not 14.
+    assert tree(on_14("00:05"), 10, set(), dict(seen), *then) == {10}, "older, and not it"
+    assert tree(on_14("00:00"), 10, set(), dict(seen), *then) == {10}, "younger, and not it"
+    # The grain's case, by name: born within a second of 14 and the time of the two ``ps``.
+    assert tree(on_14("00:07"), 10, set(), dict(seen), *then) == {10, 14}, "the grain's case"
+
+
+@pytest.mark.parametrize(
+    ("age", "expected"),
+    [("00:07", 7), ("02:03", 123), ("01:02:03", 3723), ("3-01:02:03", 262_923)],
+)
+def test_the_age_of_a_process_is_read_in_seconds(age: str, expected: int) -> None:
+    assert launch_log.seconds(age) == expected
 
 
 def test_what_ps_says_is_read_with_the_name_alone() -> None:
