@@ -168,12 +168,26 @@ def test_a_state_nobody_declared_is_detected() -> None:
         assert (word in allowed) is known
 
 
+def beyond(names: Iterable[str]) -> str:
+    """The id of a milestone that does not exist: one phase past the last of ``names``. Derived, not
+    written by hand: one written by hand bites the day that milestone is born — here it was ``M9.9``
+    from 2026-09-08, and on 2026-12-03 the log of the launches took that number."""
+    return f"M{max(order_of(name)[0] for name in names) + 1}.1"
+
+
 def test_an_entry_for_a_milestone_that_does_not_exist_is_detected() -> None:
     """And the other direction: a milestone file with no entry."""
     known = {path.stem for path in milestones() if state_of(path) != PROPOSED}
-    assert not ({"M9.9"} <= known)
-    assert "M9.9" not in entries()
-    assert not (set(entries()) | {"M9.9"}) <= known
+    nobody_s = beyond(path.stem for path in milestones())
+    assert not (MILESTONES / f"{nobody_s}.md").exists()
+    assert not ({nobody_s} <= known)
+    assert nobody_s not in entries()
+    assert not (set(entries()) | {nobody_s}) <= known
+
+
+def test_the_id_that_does_not_exist_moves_when_its_milestone_is_born() -> None:
+    assert beyond(["M0.1", "M9.9", "M9.10", "M17.2c"]) == "M18.1"
+    assert beyond(["M17.2c", "M18.1"]) == "M19.1"
 
 
 # ----------------------------------------------------------------------------------------
