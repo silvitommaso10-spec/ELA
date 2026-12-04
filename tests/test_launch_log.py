@@ -1471,3 +1471,35 @@ def test_a_thread_that_does_not_come_back_in_its_margin_is_a_fault_and_its_late_
 
     (look,) = lines_of(made)
     assert (look["test"], look["fault"]) == (mine, "LookupError") and "processes" not in look
+
+
+# ----------------------------------------------------------------------------------------
+# The third reading (answer 57): what the instrument writes is what it saw
+# ----------------------------------------------------------------------------------------
+
+
+def test_a_sample_that_refused_has_given_no_call_graph_and_not_said_nothing(
+    tmp_path: Path,
+) -> None:
+    """Its 6: what a ``sample`` that ended by itself said without a call graph — a refusal, or
+    nothing at all — is no call graph; «said nothing» would not be true of a refusal."""
+    sampling = program(tmp_path, "sampling", "echo 'sample cannot examine process 11'; exit 1")
+    made = Instrument(tmp_path / "log", sample=str(sampling))
+
+    call = launch_log.Call("launch", 1, {}, driver=10)
+    assert made._stack(call, process(11, 10, 11), BOUND) == "sample gave no call graph"
+
+
+def test_no_list_is_cut_without_a_word(tmp_path: Path) -> None:
+    """Its 8: the folder of the profile and the call graph, whole — a list cut without a sign would
+    say that what was left out is not there."""
+    folder = tmp_path / "profile"
+    folder.mkdir()
+    for number in range(200):
+        (folder / f"z{number:03}").touch()
+    made = Instrument(tmp_path / "log", temporary=(tmp_path,))
+
+    listing = made._profile(str(folder))
+    assert isinstance(listing, list) and len(listing) == 200
+    deep = "Call graph:\n" + "\n".join(f"{one} f{one} (in lib)" for one in range(500))
+    assert stack(deep, PRIVATE) == [f"{one} f{one} (in lib)" for one in range(500)]
