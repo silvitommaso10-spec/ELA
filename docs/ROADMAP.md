@@ -198,6 +198,11 @@ sua SPEC** — due occorrenze, 1 su 124 job macOS arrivati in fondo ai test e 1 
 della CI di `main` a `df97770` — il suo test rosso sul job macOS, con il log della suite. **La sua sessione viene dopo quel
 branch.** I fatti del giro sono nel suo documento, [`M13.4g.md`](milestones/M13.4g.md).
 
+***Annotato il 2026-12-04*** (decisione 46 dello stesso branch, una scelta d'ordine di Tommaso): **la sessione di `M13.4g` viene
+dopo la parte seconda di `M13.11`.** Completa l'annotazione del 2026-12-03, che la metteva dopo quel branch e non diceva dove
+stava rispetto a `M13.11`. Se il suo test cade prima di allora non si rilancia: è un'occorrenza sua, e chi la vede la scrive nel
+suo documento.
+
 - `M7.1b` — Implementata — Un test senza uno script sulla pila può aprire un socket verso il mondo
 - `M9.2` — Proposta — Le liste che restano scritte a mano
 - `M9.7` — Proposta — Ogni blocco della guida che mostra un'uscita della CLI è confrontato con la CLI
