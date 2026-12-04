@@ -1425,3 +1425,191 @@ def test_the_table_of_the_document_has_as_many_rows_as_the_reading() -> None:
     table = document.split("| Il record porta |", 1)[1].split("\n\n", 1)[0]
 
     assert len(re.findall(r"^\| ", table, re.MULTILINE)) == len(launch_log.PLACES)
+
+
+# ----------------------------------------------------------------------------------------
+# The instrument reduced (answer 49 of the branch): what it writes now
+# ----------------------------------------------------------------------------------------
+
+ROWS = (
+    "   10     5     5 S    00:20   0:00.01 node\n   11    10    11 S    00:05   0:00.01 browser\n"
+)
+"""A table of the test's: a driver, 10, and the main process of its browser, 11."""
+
+
+def table(folder: Path, rows: str) -> str:
+    """A ``ps`` of the test's that says ``rows`` and ends."""
+    return str(program(folder, "ps-table", f"printf '{rows}'"))
+
+
+def lines_of(made: Instrument) -> list[dict[str, Any]]:
+    if not made.file.exists():
+        return []
+    return [json.loads(one) for one in made.file.read_text().splitlines()]
+
+
+def watching(made: Instrument, call: launch_log.Call) -> threading.Thread:
+    """The thread of a launch of the test's, started as the instrument starts its own."""
+    call.watch = threading.Thread(target=made._watched, args=(call,), daemon=True)
+    call.watch.start()
+    return call.watch
+
+
+def test_an_entry_that_goes_away_while_the_folder_is_read_is_left_out(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Answer 49 (e): Chrome takes a file of its own away while the folder is read."""
+    folder = tmp_path / "profile"
+    folder.mkdir()
+    (folder / "stays").touch()
+    (folder / "goes").touch()
+    real = os.scandir
+
+    @contextlib.contextmanager
+    def listed(path: str) -> Iterator[Iterator[os.DirEntry[str]]]:
+        with real(path) as entries:
+            found = list(entries)
+        (folder / "goes").unlink()
+        yield iter(found)
+
+    monkeypatch.setattr(os, "scandir", listed)
+    made = Instrument(tmp_path / "log", temporary=(tmp_path,))
+
+    listing = made._profile(str(folder))
+    assert isinstance(listing, list) and [name for name, _ in listing] == ["stays"]
+
+
+def test_a_line_carries_the_test_that_began_its_call(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Answer 49 (a): the name is the call's, fixed when it began — a line written later, while
+    another test runs, still says whose it is."""
+    made = Instrument(tmp_path / "log")
+    mine = os.environ["PYTEST_CURRENT_TEST"]
+    call = made.begun("driver")
+    monkeypatch.setenv("PYTEST_CURRENT_TEST", "tests/another.py::test_now (call)")
+    made.ended(call, None)
+
+    assert [one["test"] for one in lines_of(made)] == [mine, mine]
+
+
+@pytest.mark.parametrize("named", ["no driver", "no browser", "the browser"])
+def test_only_a_first_look_that_named_the_browser_asks_its_stack(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, named: str
+) -> None:
+    """Answer 49 (d): once, after the first look, and only if that look named the main process of
+    the browser among the descendants of the driver; the second look never asks."""
+    monkeypatch.setattr(launch_log, "MARGIN", 0.5, raising=False)
+    rows = ROWS.splitlines(keepends=True)[0] if named == "no browser" else ROWS
+    asked = tmp_path / "asked"
+    sampling = program(tmp_path, "sampling", f"echo \"$@\" >> '{asked}'")
+    made = Instrument(
+        tmp_path / "log", looks=(0.01, 2.0), ps=table(tmp_path, rows), sample=str(sampling)
+    )
+    made._watched(launch_log.Call("launch", 1, {}, driver=None if named == "no driver" else 10))
+
+    stacks = [("stack", 0.01)] if named == "the browser" else []
+    assert [(one["event"], one["at"]) for one in lines_of(made)] == [
+        ("look", 0.01),
+        *stacks,
+        ("look", 2.0),
+    ]
+    sampled = asked.read_text().split()[:2] if asked.exists() else None
+    assert sampled == (["11", "1"] if named == "the browser" else None)
+
+
+def test_a_sample_in_flight_when_the_launch_ends_is_killed_by_its_thread_and_said_nothing(
+    tmp_path: Path,
+) -> None:
+    """Answers 49 (c) and 50: the call signals and waits; the thread kills its child and comes
+    back. A ``sample`` that would have said its stack once interrupted — as the one of the Mac
+    does — is killed, and has said nothing."""
+    sampling = in_python(
+        tmp_path,
+        "sampling",
+        """
+        def said(*_):
+            print("Call graph:\\n    1 Thread_1", flush=True)
+            sys.exit(0)
+        signal.signal(signal.SIGINT, said)
+        born()
+        time.sleep(120)
+        """,
+    )
+    made = Instrument(
+        tmp_path / "log", looks=(0.01, BOUND), ps=table(tmp_path, ROWS), sample=str(sampling)
+    )
+    call = launch_log.Call("launch", 1, {}, driver=10)
+    thread = watching(made, call)
+    pid = born(sampling)
+    try:
+        made._collected(call)
+        thread.join(BOUND)
+    finally:
+        call.over.set()
+
+    assert not thread.is_alive() and not alive(pid)
+    assert [one["stack"] for one in lines_of(made) if one["event"] == "stack"] == [CUT]
+
+
+def test_a_ps_in_flight_when_the_launch_ends_is_killed_by_its_thread_and_the_look_is_a_fault(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Answer 49 (c): not left to end, not interrupted, not waited for by the call — killed by the
+    thread that started it, as soon as it sees the end; and what it had said is not a table."""
+    monkeypatch.setattr(launch_log, "PS_SECONDS", 10 * BOUND)
+    monkeypatch.setattr(launch_log, "INTERRUPTED_SECONDS", 10 * BOUND, raising=False)
+    half = in_python(
+        tmp_path,
+        "half",
+        "print('    1     0     1 Ss   03-09:47:28  20:27.74 /sbin/launchd', flush=True)\n"
+        "born()\ntime.sleep(120)\n",
+    )
+    made = Instrument(tmp_path / "log", looks=(0.01,), ps=str(half))
+    call = launch_log.Call("launch", 1, {}, driver=10)
+    thread = watching(made, call)
+    pid = born(half)
+    try:
+        threading.Thread(target=made._collected, args=(call,), daemon=True).start()
+        until(lambda: lines_of(made))
+        thread.join(BOUND)
+    finally:
+        if alive(pid):
+            os.kill(pid, 9)
+
+    (look,) = lines_of(made)
+    assert look["fault"] == "LookupError" and "processes" not in look
+    assert not thread.is_alive()
+
+
+def test_a_thread_that_does_not_come_back_in_its_margin_is_a_fault_and_its_late_line_is_its_own(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Answers 49 (c) and (a): the call waits for its thread no longer than the margin, and a line
+    the thread writes later says whose it is."""
+    monkeypatch.setattr(launch_log, "MARGIN", 0.1, raising=False)
+    monkeypatch.setattr(launch_log, "INTERRUPTED_SECONDS", 0.1, raising=False)
+    entered, go = threading.Event(), threading.Event()
+    real = launch_log._Popen
+
+    def held(*args: Any, **named: Any) -> Any:
+        entered.set()
+        go.wait(BOUND)
+        return real(*args, **named)
+
+    monkeypatch.setattr(launch_log, "_Popen", held)
+    made = Instrument(tmp_path / "log", looks=(0.01,), ps=table(tmp_path, ROWS))
+    mine = os.environ["PYTEST_CURRENT_TEST"]
+    call = launch_log.Call("launch", 1, {}, driver=10)
+    thread = watching(made, call)
+    try:
+        until(entered.is_set)
+        made._collected(call)
+        assert made.faults == 1 and thread.is_alive()
+        monkeypatch.setenv("PYTEST_CURRENT_TEST", "tests/another.py::test_now (call)")
+    finally:
+        go.set()
+    thread.join(BOUND)
+
+    (look,) = lines_of(made)
+    assert (look["test"], look["fault"]) == (mine, "LookupError") and "processes" not in look
