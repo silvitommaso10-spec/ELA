@@ -209,13 +209,55 @@ def rows(said: str) -> list[Process]:
     return found
 
 
+def seconds(age: str) -> int:
+    """How old a process is, from the ``[[days-]hours:]minutes:seconds`` of ``ps``."""
+    days, _, rest = age.rpartition("-")
+    total = 0
+    for part in rest.split(":"):
+        total = total * 60 + int(part)
+    return total + int(days or 0) * 86_400
+
+
+GRAIN: Final = 1.0
+"""The grain of an age as ``ps`` says it: whole seconds of the clock now and of the clock at the
+birth, each cut down — one second either way."""
+
+Birth = tuple[float, float]
+"""When a process was born, as a look can tell it: between two instants of the clock of the
+machine."""
+
+
+def birth(one: Process, asked: float, told: float) -> Birth:
+    """When ``one`` was born: its age is of an instant between when ``ps`` was asked and when it
+    answered, in the grain of ``ps``."""
+    age = seconds(one.age)
+    return (asked - age - GRAIN, told - age + GRAIN)
+
+
+def same(one: Birth, other: Birth) -> bool:
+    """Two births that may be one: the instants they allow meet."""
+    return max(one[0], other[0]) <= min(one[1], other[1])
+
+
 def tree(
-    known: Sequence[Process], driver: int | None, groups: set[int], seen: dict[int, str]
+    known: Sequence[Process],
+    driver: int | None,
+    groups: set[int],
+    seen: dict[int, Birth],
+    asked: float,
+    told: float,
 ) -> set[int]:
     """The pids of the tree of a driver: itself, its descendants, and — when their parents are dead
     and their parent is the system — whoever is in the group of a browser it started, which
-    Playwright gives each, and whoever was seen in the tree before, by pid and name. ``groups`` and
-    ``seen`` learn the new ones."""
+    Playwright gives each, and whoever was seen in the tree before, by pid and birth. Not by name: a
+    process seen before its ``exec`` has another at the next look. Not by age: a process on a pid
+    used again, born after the one that was seen, can be older than that one was then. ``known`` is
+    what ``ps`` said between ``asked`` and ``told``; ``groups`` and ``seen`` learn the new ones.
+
+    Two cases are not told apart. A pid used again by a process born within the instants the birth
+    of the one seen allows — a second either way and the time of the two ``ps`` — is taken for it.
+    A clock of the system moved between two looks moves the birth, and the same process is not
+    known again."""
     children: dict[int, list[Process]] = {}
     for one in known:
         children.setdefault(one.parent, []).append(one)
@@ -229,8 +271,9 @@ def tree(
             found.add(pid)
             todo.extend(one.pid for one in children.get(pid, []))
     found.update(one.pid for one in known if one.group in groups)
-    found.update(one.pid for one in known if seen.get(one.pid) == one.name)
-    seen.update((one.pid, one.name) for one in known if one.pid in found)
+    now = {one.pid: birth(one, asked, told) for one in known}
+    found.update(pid for pid, then in now.items() if pid in seen and same(seen[pid], then))
+    seen.update((pid, then) for pid, then in now.items() if pid in found)
     return {one.pid for one in known if one.pid in found}
 
 
@@ -262,7 +305,7 @@ class Call:
     folder: str | None = None
     began: float = field(default_factory=_mono)
     groups: set[int] = field(default_factory=set)
-    seen: dict[int, str] = field(default_factory=dict)
+    seen: dict[int, Birth] = field(default_factory=dict)
     spent: float = 0.0
     over: threading.Event = field(default_factory=threading.Event)
     running: subprocess.Popen[bytes] | None = None
@@ -386,7 +429,9 @@ class Instrument:
             target=self._looked, args=(call, "error"), name=THREAD, daemon=True
         )
         aside.start()
-        aside.join(ERROR_SECONDS + INTERRUPTED_SECONDS)
+        # A round more than the longest road of a ``ps`` that will not end — its time, the
+        # interruption, the kill — takes: the thread is over when the call comes back.
+        aside.join(ERROR_SECONDS + 2 * INTERRUPTED_SECONDS)
         if aside.is_alive():
             self.faults += 1
 
@@ -411,7 +456,8 @@ class Instrument:
         self.faults += 1
 
     def _output(self, call: Call, argv: Sequence[str], limit: float) -> str | None:
-        """What a program of the system said, or ``None`` if it did not end within ``limit``."""
+        """What a program of the system said, or ``None`` if it did not end by itself: within
+        ``limit``, or before the launch did. What it had said by then is not what it had to say."""
         running = _Popen(
             list(argv),
             stdin=subprocess.DEVNULL,
@@ -428,6 +474,8 @@ class Instrument:
             return self._cut(running)
         finally:
             call.running = None
+        if running.returncode < 0:
+            return None
         return said.decode("utf-8", "replace")
 
     def _cut(self, running: subprocess.Popen[bytes]) -> None:
@@ -447,12 +495,14 @@ class Instrument:
         known: list[Process] = []
         try:
             limit = ERROR_SECONDS if at == "error" else PS_SECONDS
+            asked = _wall()
             known = rows(self._output(call, [self._ps, "-axo", COLUMNS], limit) or "")
+            told = _wall()
             if not known:
                 raise LookupError("ps said nothing")
             if call.driver is None:
                 raise LookupError("no driver")
-            mine = tree(known, call.driver, call.groups, call.seen)
+            mine = tree(known, call.driver, call.groups, call.seen, asked, told)
             wide = self.wide and at != "error"
             more["processes"] = [
                 self._process(one, one.pid in mine)
@@ -524,7 +574,7 @@ class Instrument:
         argv = [self._sample, str(main.pid), "1", "-mayDie", "-file", "/dev/stdout"]
         said = self._output(call, argv, limit)
         if said is None:
-            return "sample did not end in time"
+            return "sample was cut"
         return stack(said, self._private) or "sample said nothing"
 
 
