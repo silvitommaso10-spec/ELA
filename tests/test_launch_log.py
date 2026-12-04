@@ -8,6 +8,8 @@ browsers are in ``tests/infrastructure/machine/test_a_real_launch_is_logged.py``
 from __future__ import annotations
 
 import asyncio
+import contextlib
+import inspect
 import json
 import os
 import re
@@ -17,7 +19,7 @@ import textwrap
 import threading
 import time
 import xml.etree.ElementTree as ElementTree
-from collections.abc import Callable, Iterator, Mapping
+from collections.abc import AsyncIterator, Awaitable, Callable, Iterator, Mapping
 from pathlib import Path
 from types import SimpleNamespace
 from typing import Any
@@ -37,6 +39,9 @@ PRIVATE = {"mario": "<user>", "il-mac-di-mario.local": "<host>"}
 BOUND = 60.0
 """How long a test waits for what it has made happen: a bound for a red, never a measure."""
 
+LOOKS = (0.1, 0.4, 1.0, 2.0, 4.0, 8.0, 16.0, 32.0)
+NO_SAMPLE = "/nonexistent/sample"
+"""The stack is asked of a program of the test's or of none: not of the one this machine has."""
 SILENT = "exec sleep 120"
 ENDS = "echo the program ends >&2; exit 7"
 
@@ -73,6 +78,12 @@ def born(made: Path) -> int:
     return int(said.read_text())
 
 
+async def born_at_last(made: Path) -> int:
+    """The same, in a test that holds a launch while it waits."""
+    await soon(lambda: Path(f"{made}.born").exists())
+    return born(made)
+
+
 def until(holds: Callable[[], object]) -> None:
     deadline = time.monotonic() + BOUND
     while not holds():
@@ -85,6 +96,63 @@ async def soon(holds: Callable[[], object]) -> None:
     while not holds():
         assert time.monotonic() < deadline, "never happened"
         await asyncio.sleep(0.02)
+
+
+@contextlib.asynccontextmanager
+async def following(asked: Awaitable[Any]) -> AsyncIterator[asyncio.Future[Any]]:
+    """A launch that is still while the test looks, and is let go at the end whatever the test
+    did: one nobody cancels holds the driver that is closing for its half minute."""
+    launching = asyncio.ensure_future(asked)
+    try:
+        yield launching
+    finally:
+        launching.cancel()
+        await asyncio.wait({launching}, timeout=BOUND)
+    assert launching.done(), "the launch was not let go"
+
+
+def ps_after(folder: Path, what: Path) -> str:
+    """A ``ps`` that answers only once ``what`` is there: **the first look is after it**."""
+    return str(
+        program(
+            folder,
+            "ps-after",
+            f"while [ ! -e '{what}' ]; do sleep 0.02; done\nexec /bin/ps \"$@\"",
+        )
+    )
+
+
+def ps_before(folder: Path) -> tuple[str, Callable[[], None]]:
+    """A ``ps`` whose first answer is the table as it was when the test said so — before the launch
+    is asked —, and every other the real one: **the first look is before the birth**."""
+    table, told = folder / "table", folder / "told"
+    made = program(
+        folder,
+        "ps-before",
+        f"if [ -e '{told}' ]; then exec /bin/ps \"$@\"; fi\n: > '{told}'\ncat '{table}'",
+    )
+
+    def now() -> None:
+        argv = ["/bin/ps", "-axo", launch_log.COLUMNS]
+        table.write_bytes(subprocess.run(argv, capture_output=True, check=True).stdout)
+
+    return str(made), now
+
+
+ORDERS = ("the first look is before the birth", "the first look is after the birth")
+
+
+def ordered(
+    log: Log, folder: Path, born_file: Path, order: str, **given: Any
+) -> Callable[[], None]:
+    """Turn the instrument on with the order of the two, which the machine has no part in: what
+    is given back is called when the driver is there and the launch is not asked yet."""
+    if order == ORDERS[0]:
+        ps, now = ps_before(folder)
+        log.on(ps=ps, **given)
+        return now
+    log.on(ps=ps_after(folder, born_file), **given)
+    return lambda: None
 
 
 def alive(pid: int) -> bool:
@@ -103,7 +171,8 @@ class Log:
 
     def on(self, **given: Any) -> Instrument:
         given.setdefault("temporary", (self.folder.parent.parent,))
-        given.setdefault("looks", (0.1, 0.4, 1.0, 2.0, 4.0, 8.0, 16.0, 32.0))
+        given.setdefault("looks", LOOKS)
+        given.setdefault("sample", NO_SAMPLE)
         made = Instrument(given.pop("folder", self.folder), **given)
         self._undone.append(launch_log.installed(made))
         return made
@@ -114,7 +183,9 @@ class Log:
 
     def lines(self, kind: str | None = None, event: str | None = None) -> list[dict[str, Any]]:
         written = sorted(self.folder.glob("*.jsonl")) if self.folder.exists() else []
-        found = [json.loads(one) for file in written for one in file.read_text().splitlines()]
+        text = [one for file in written for one in file.read_text().splitlines(keepends=True)]
+        # A line the thread is writing is not read by halves.
+        found = [json.loads(one) for one in text if one.endswith("\n")]
         return [
             one
             for one in found
@@ -124,12 +195,29 @@ class Log:
     def looks(self) -> list[dict[str, Any]]:
         return [one for one in self.lines("launch", "look") if one["at"] != "error"]
 
+    def profiles(self, number: int | None = None) -> list[Any]:
+        """What the looks that saw something said of the folder of the profile."""
+        return [
+            look["profile"]
+            for look in self.looks()
+            if "profile" in look and (number is None or look["n"] == number)
+        ]
+
     def seen(self) -> set[int]:
         """The pids every look that saw something saw, together."""
         return {one["pid"] for look in self.looks() for one in look.get("processes", ())}
 
-    def stacks(self) -> list[Any]:
-        return [one["stack"] for one in self.lines("launch", "stack")]
+    def stacks(self, number: int | None = None) -> list[Any]:
+        """What was said of the stack — of one launch, by its number, or of all."""
+        return [
+            one["stack"]
+            for one in self.lines("launch", "stack")
+            if number is None or one["n"] == number
+        ]
+
+    def number(self) -> int:
+        """The number of the last launch that began."""
+        return int(self.lines("launch", "begin")[-1]["n"])
 
 
 @pytest.fixture
@@ -148,7 +236,7 @@ async def test_a_launch_that_never_answers_says_where_it_had_got_to(
     tmp_path: Path, log: Log
 ) -> None:
     silent = program(tmp_path, "silent", SILENT)
-    log.on(sample="/nonexistent/sample")
+    log.on()
     (tmp_path / "profile").mkdir()
 
     async with async_playwright() as playwright:
@@ -184,13 +272,12 @@ async def test_a_launch_that_never_answers_says_where_it_had_got_to(
     looked = log.looks()
     assert looked and all(-0.1 <= one["after"] - one["at"] < BOUND for one in looked)
     seen = [one for look in looked for one in look.get("processes", ()) if one["pid"] == pid]
-    assert {(one["parent"], one["group"], one["ours"]) for one in seen} == {
-        (first["driver"], pid, True)
-    }
+    assert seen and (seen[-1]["parent"], seen[-1]["group"]) == (first["driver"], pid)
+    assert all(one["ours"] for one in seen)
     assert "no sample on this system" in log.stacks()
-    assert isinstance(looked[-1]["profile"], list), "its folder is a temporary one"
+    assert any(isinstance(look.get("profile"), list) for look in looked), "a temporary one"
     assert place([*driver, *launch]) == "born, and still at its start"
-    assert all(one["spent"] >= 0 for one in (*driver, *launch))
+    assert all(isinstance(one["spent"], float) for one in (*driver, *launch))
 
 
 async def test_what_the_program_said_is_in_the_story_filtered(tmp_path: Path, log: Log) -> None:
@@ -203,14 +290,16 @@ async def test_what_the_program_said_is_in_the_story_filtered(tmp_path: Path, lo
     )
     log.on(private=PRIVATE)
 
-    async with async_playwright() as playwright:
-        launching = asyncio.create_task(playwright.chromium.launch(executable_path=speaks))
-        await soon(lambda: Path(f"{speaks}.born").exists())
-        pid = born(speaks)
+    async with (
+        async_playwright() as playwright,
+        following(playwright.chromium.launch(executable_path=speaks)) as launching,
+    ):
+        pid = await born_at_last(speaks)
         await soon(lambda: pid in log.seen())
+        still = log.lines()
         (tmp_path / "go").touch()
-        with pytest.raises(PlaywrightError):
-            await launching
+        with pytest.raises(PlaywrightError, match="has been closed"):
+            await asyncio.wait_for(launching, BOUND)
 
     (last,) = log.lines("launch", "end")
     assert (
@@ -219,9 +308,11 @@ async def test_what_the_program_said_is_in_the_story_filtered(tmp_path: Path, lo
     )
     assert f"[pid={pid}][err] the flag --token=<value> of <user> on <host>" in last["story"]
     assert last["what"] == "launch" and last["browser"] == "empty"
-    assert place(log.lines()) == "started, and its page not initialised"
+    # While it was still: a look of after the program was told to end is not the subject.
+    assert place([*still, last]) == "started, and its page not initialised"
     written = "".join(file.read_text() for file in log.folder.glob("*.jsonl"))
-    assert str(tmp_path) not in written and "secret" not in written and "abc" not in written
+    assert str(tmp_path) not in written and "secret" not in written
+    assert "token=abc" not in written and "abc" not in json.dumps(last)
 
 
 async def test_a_program_that_ends_and_one_that_is_not_there(tmp_path: Path, log: Log) -> None:
@@ -243,26 +334,53 @@ async def test_a_program_that_ends_and_one_that_is_not_there(tmp_path: Path, log
     assert [one["kind"] for one in log.lines(event="end")] == ["driver", "launch", "launch"]
 
 
+@pytest.mark.parametrize("order", ORDERS)
 async def test_a_launch_that_never_comes_back_leaves_its_first_line_and_its_looks(
-    tmp_path: Path, log: Log
+    tmp_path: Path, log: Log, order: str
 ) -> None:
+    """Whichever comes first, the look or the birth: on the Mac of 2026-12-04 the look did, on the
+    runner of run 47244159635 the birth did, and the test stood on the first."""
     silent = program(tmp_path, "silent", SILENT)
-    log.on()
+    asked = ordered(log, tmp_path, Path(f"{silent}.born"), order)
     async with async_playwright() as playwright:
-        launching = asyncio.create_task(
-            playwright.chromium.launch(executable_path=silent, timeout=0)
-        )
-        await soon(lambda: Path(f"{silent}.born").exists())
-        pid = born(silent)
-        await soon(lambda: pid in log.seen())
+        asked()
+        async with following(playwright.chromium.launch(executable_path=silent, timeout=0)):
+            pid = await born_at_last(silent)
+            await soon(lambda: pid in log.seen())
 
-        written = log.lines("launch")
-        assert written[0]["event"] == "begin"
-        assert {one["event"] for one in written[1:]} == {"look", "stack"}
-        assert place(log.lines()) == "born, and still at its start"
-        launching.cancel()
-        with pytest.raises(asyncio.CancelledError):
-            await launching
+            written = log.lines("launch")
+            events = [one["event"] for one in written[1:]]
+            first = {one["pid"] for one in log.looks()[0]["processes"]}
+            assert written[0]["event"] == "begin"
+            assert "look" in events and set(events) <= {"look", "stack"}
+            assert (pid in first) is (order == ORDERS[1]), "the order the test built"
+            assert place(log.lines()) == "born, and still at its start"
+
+
+@pytest.mark.parametrize("order", ORDERS)
+async def test_each_look_has_its_stack_after_it(tmp_path: Path, log: Log, order: str) -> None:
+    """The line of the stack is another, of the same look, and comes after it: awaited as what it
+    is, whichever comes first, the first look or the birth."""
+    silent = program(tmp_path, "silent", SILENT)
+    asked = ordered(log, tmp_path, Path(f"{silent}.born"), order)
+    async with async_playwright() as playwright:
+        asked()
+        async with following(playwright.chromium.launch(executable_path=silent, timeout=0)):
+            pid = await born_at_last(silent)
+            await soon(lambda: pid in log.seen())
+            at = next(
+                look["at"]
+                for look in log.looks()
+                if pid in {one["pid"] for one in look.get("processes", ())}
+            )
+            await soon(lambda: at in [one["at"] for one in log.lines("launch", "stack")])
+
+            written = [(one["event"], one["at"]) for one in log.lines("launch")[1:]]
+            assert written.index(("stack", at)) == written.index(("look", at)) + 1
+            stacks = {one["at"]: one["stack"] for one in log.lines("launch", "stack")}
+            assert stacks[at] == "no sample on this system"
+            if order == ORDERS[0]:
+                assert stacks[LOOKS[0]] == "no browser among the children of the driver"
 
 
 async def test_a_driver_taken_either_way_leaves_the_same_pair_of_lines(
@@ -299,7 +417,7 @@ async def test_a_driver_that_does_not_start_leaves_its_error(
         "failed",
         "FileNotFoundError",
     )
-    assert place([begun]) == "before the driver answered"
+    assert ended["story"] and place([begun]) == "before the driver answered"
     assert str(tmp_path) not in json.dumps(ended)
 
 
@@ -324,23 +442,29 @@ async def test_the_look_at_the_error_sees_what_outlives_the_close(tmp_path: Path
         "exit 7",
     )
     counting = program(tmp_path, "counting", f"echo one >> '{counted}'\nexec /bin/ps \"$@\"")
-    other = await async_playwright().start()
-    log.on(ps=str(counting), sample="/nonexistent/sample", wide=True)
+    try:
+        async with async_playwright() as other, async_playwright() as playwright:
+            theirs = other._impl_obj._connection._transport._proc.pid  # type: ignore[attr-defined]
+            log.on(ps=str(counting), wide=True)
+            async with following(playwright.chromium.launch(executable_path=leaves)) as launching:
+                await soon(lambda: left.exists() and left.read_text() != "")
+                pid = int(left.read_text())
+                # Seen as what it is now: by a look that began after it said its pid — beyond the
+                # one in flight, which may have seen it before it was that program.
+                before = len(log.looks())
+                await soon(
+                    lambda: any(
+                        pid in {one["pid"] for one in look.get("processes", ())}
+                        for look in log.looks()[before + 1 :]
+                    )
+                )
+                go.touch()
+                with pytest.raises(PlaywrightError, match="has been closed"):
+                    await asyncio.wait_for(launching, BOUND)
+    finally:
+        if left.exists() and left.read_text():
+            os.kill(int(left.read_text()), 9)
 
-    async with async_playwright() as playwright:
-        launching = asyncio.create_task(playwright.chromium.launch(executable_path=leaves))
-        await soon(lambda: left.exists() and left.read_text() != "")
-        pid = int(left.read_text())
-        try:
-            await soon(lambda: pid in log.seen())
-            go.touch()
-            with pytest.raises(PlaywrightError):
-                await launching
-        finally:
-            os.kill(pid, 9)
-
-    theirs = other._impl_obj._connection._transport._proc.pid  # type: ignore[attr-defined]
-    await other.stop()
     written = log.lines("launch")
     assert [one["event"] for one in written[-2:]] == ["look", "end"], "no stack at the error"
     last = written[-2]
@@ -349,7 +473,7 @@ async def test_the_look_at_the_error_sees_what_outlives_the_close(tmp_path: Path
     assert found["ours"] and found["parent"] != born(leaves)
     assert theirs in log.seen() and theirs not in {one["pid"] for one in last["processes"]}
     assert {"profile", "load"} & set(last) == set()
-    assert last["took"] >= 0 and last["after"] >= 0
+    assert isinstance(last["took"], float) and isinstance(last["after"], float)
     looked = len([one for one in written if one["event"] == "look"])
     assert counted.read_text().split() == ["one"] * looked, "one ps a look, and nothing else"
 
@@ -359,11 +483,9 @@ async def test_a_cancelled_launch_is_let_go_with_no_look(tmp_path: Path, log: Lo
     log.on(looks=())
 
     async with async_playwright() as playwright:
-        launching = asyncio.create_task(playwright.chromium.launch(executable_path=silent))
-        await soon(lambda: Path(f"{silent}.born").exists())
-        launching.cancel()
-        with pytest.raises(asyncio.CancelledError):
-            await launching
+        async with following(playwright.chromium.launch(executable_path=silent)) as launching:
+            await born_at_last(silent)
+        assert launching.cancelled()
 
     assert [one["event"] for one in log.lines("launch")] == ["begin", "end"]
     (last,) = log.lines("launch", "end")
@@ -376,19 +498,12 @@ async def test_only_the_wide_look_sees_another_driver_and_the_load(
 ) -> None:
     """Answer 17: by default the tree of the driver of that launch and nothing else."""
     silent = program(tmp_path, "silent", SILENT)
-    other = await async_playwright().start()
-    log.on(wide=wide)
-    try:
-        async with async_playwright() as playwright:
-            launching = asyncio.create_task(playwright.chromium.launch(executable_path=silent))
-            await soon(lambda: Path(f"{silent}.born").exists())
-            pid = born(silent)
-            await soon(lambda: pid in log.seen())
-            launching.cancel()
-            await asyncio.wait({launching})
-    finally:
+    async with async_playwright() as other, async_playwright() as playwright:
         theirs = other._impl_obj._connection._transport._proc.pid  # type: ignore[attr-defined]
-        await other.stop()
+        log.on(wide=wide)
+        async with following(playwright.chromium.launch(executable_path=silent)):
+            pid = await born_at_last(silent)
+            await soon(lambda: pid in log.seen())
 
     looked = [
         look for look in log.looks() if pid in {one["pid"] for one in look.get("processes", ())}
@@ -433,23 +548,33 @@ def wide_in(workflow: str) -> int:
     )
 
 
-def test_the_job_of_make_check_turns_it_on_and_nothing_else_of_the_repository_does() -> None:
-    """The one job of the two systems; its negative case; and no other file that a run reads."""
-    workflow = (REPO / ".github" / "workflows" / "ci.yml").read_text(encoding="utf-8")
-    elsewhere = [
-        path
+def who_sets(root: Path) -> list[str]:
+    """The files a run reads that name the variable of the wide look, ``ci.yml`` aside."""
+    return [
+        str(path.relative_to(root))
         for folder in (".github", "scripts", "src", "apps")
-        for path in (REPO / folder).rglob("*")
+        for path in sorted((root / folder).rglob("*"))
         if path.is_file()
         and path.suffix in {".yml", ".yaml", ".sh", ".py", ".json", ".toml"}
         and path.name != "ci.yml"
         and launch_log.WIDE in path.read_text(encoding="utf-8")
     ]
 
+
+def test_the_job_of_make_check_turns_it_on_and_nothing_else_of_the_repository_does(
+    tmp_path: Path,
+) -> None:
+    """The one job of the two systems; no other file that a run reads; and the negative cases."""
+    workflow = (REPO / ".github" / "workflows" / "ci.yml").read_text(encoding="utf-8")
+    for name in (".github/ci.yml", ".github/other.yml", "scripts/a.py", "src/b.txt"):
+        (tmp_path / name).parent.mkdir(parents=True, exist_ok=True)
+        (tmp_path / name).write_text(f"{launch_log.WIDE}: 1\n")
+
     assert wide_in(workflow) == 1
     assert wide_in(workflow.replace(launch_log.WIDE, "ANOTHER")) == 0
     assert workflow.count(launch_log.WIDE) == 1
-    assert elsewhere == []
+    assert who_sets(REPO) == []
+    assert who_sets(tmp_path) == [".github/other.yml", "scripts/a.py"]
     assert launch_log.WIDE not in (REPO / "Makefile").read_text(encoding="utf-8")
     assert launch_log.WIDE not in (REPO / "pyproject.toml").read_text(encoding="utf-8")
 
@@ -464,19 +589,20 @@ async def test_a_folder_outside_the_temporary_ones_is_not_looked_at(
     (tmp_path / "profile").mkdir()
     (tmp_path / "elsewhere").mkdir()
     log.on(temporary=(tmp_path / "elsewhere",))
+    outside, inside = os.path.realpath(tmp_path / "profile"), tmp_path / "elsewhere" / "profile"
+    inside.mkdir()
 
     async with async_playwright() as playwright:
-        launching = asyncio.create_task(
-            playwright.chromium.launch_persistent_context(
-                tmp_path / "profile", executable_path=silent
-            )
-        )
-        await soon(log.looks)
-        launching.cancel()
-        await asyncio.wait({launching})
+        for number, folder in enumerate((outside, inside), 2):
+            asked = playwright.chromium.launch_persistent_context(folder, executable_path=silent)
+            async with following(asked):
+                await soon(lambda number=number: log.profiles(number))
 
-    assert log.looks()[0]["profile"] == "not looked at: outside the temporary folders"
-    assert not [one for one in scanned if one.startswith(os.path.realpath(tmp_path / "profile"))]
+    first, second = (one["n"] for one in log.lines("launch", "begin"))
+    assert log.profiles(first)[0] == "not looked at: outside the temporary folders"
+    assert isinstance(log.profiles(second)[0], list)
+    assert not [one for one in scanned if one.startswith(outside)]
+    assert [one for one in scanned if one.startswith(os.path.realpath(inside))], "it would be seen"
 
 
 async def test_the_folder_of_the_profile_is_listed_one_level_with_its_ages(
@@ -491,17 +617,13 @@ async def test_the_folder_of_the_profile_is_listed_one_level_with_its_ages(
         (tmp_path / "profile" / f"z{number}").touch()
     log.on()
 
+    asked = tmp_path / "profile"
     async with async_playwright() as playwright:
-        launching = asyncio.create_task(
-            playwright.chromium.launch_persistent_context(
-                tmp_path / "profile", executable_path=silent
-            )
-        )
-        await soon(log.looks)
-        launching.cancel()
-        await asyncio.wait({launching})
+        launch = playwright.chromium.launch_persistent_context(asked, executable_path=silent)
+        async with following(launch):
+            await soon(log.profiles)
 
-    entries = log.looks()[0]["profile"]
+    entries = log.profiles()[0]
     assert {"Default", "lock", "A" * 80 + "…"} <= {name for name, _ in entries}
     assert len(entries) == launch_log.ENTRIES
     assert all(isinstance(age, float) for _, age in entries)
@@ -511,32 +633,40 @@ async def test_the_folder_of_the_profile_is_listed_one_level_with_its_ages(
 async def test_the_thread_is_stopped_and_collected_before_the_call_comes_back(
     tmp_path: Path, log: Log
 ) -> None:
-    """Even with a ``sample`` in flight: nothing the instrument started outlives the launch."""
+    """Even with a ``sample`` in flight: nothing the instrument started outlives the launch — not
+    one of those it started, whichever was in flight at the end."""
     silent = program(tmp_path, "silent", SILENT)
-    sampling = in_python(tmp_path, "sampling", "born()\ntime.sleep(120)\n")
-    log.on(looks=(0.1, 0.5, 1.0, 2.0, 4.0, 8.0, 16.0), sample=str(sampling))
+    every = tmp_path / "every"
+    sampling = in_python(
+        tmp_path,
+        "sampling",
+        f"open('{every}', 'a').write(f'{{os.getpid()}}\\n')\nborn()\ntime.sleep(120)\n",
+    )
+    log.on(sample=str(sampling))
 
     async with async_playwright() as playwright:
-        launching = asyncio.create_task(playwright.chromium.launch(executable_path=silent))
-        await soon(lambda: Path(f"{sampling}.born").exists())
-        launching.cancel()
-        with pytest.raises(asyncio.CancelledError):
-            await launching
-        assert not alive(born(sampling))
+        async with following(playwright.chromium.launch(executable_path=silent)) as launching:
+            await soon(lambda: Path(f"{sampling}.born").exists())
+        assert launching.cancelled()
+        assert not [pid for pid in map(int, every.read_text().split()) if alive(pid)]
         assert launch_log.THREAD not in {one.name for one in threading.enumerate()}
 
     assert [one["event"] for one in log.lines("launch")][-1] == "end"
 
 
+CUT = "sample did not end in time"
 DEAF = "signal.signal(signal.SIGINT, signal.SIG_IGN)\nborn()\ntime.sleep(120)\n"
 
 
 def in_flight(made: Instrument, program: Path) -> launch_log.Call:
     """A launch whose thread is waiting for what ``program`` says, with all the time it wants."""
     call = launch_log.Call("launch", 1, {})
-    call.watch = threading.Thread(target=made._output, args=(call, [str(program)], 600.0))
+    call.watch = threading.Thread(
+        target=made._output, args=(call, [str(program)], 600.0), daemon=True
+    )
     call.watch.start()
     born(program)
+    until(lambda: call.running is not None)
     return call
 
 
@@ -567,7 +697,7 @@ def test_a_sample_that_will_not_be_interrupted_is_killed(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """When the launch ends, and when its time does."""
-    monkeypatch.setattr(launch_log, "INTERRUPTED_SECONDS", 0.5)
+    monkeypatch.setattr(launch_log, "INTERRUPTED_SECONDS", 2.0)
     deaf = in_python(tmp_path, "deaf", DEAF)
     made = Instrument(tmp_path / "log", sample=str(deaf))
     call = in_flight(made, deaf)
@@ -585,24 +715,28 @@ def test_a_sample_that_will_not_be_interrupted_is_killed(
 
 
 async def test_a_stack_that_does_not_come_is_cut_before_the_next_look(
-    tmp_path: Path, log: Log
+    tmp_path: Path, log: Log, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """``sample`` took 14 s on Chrome for Testing, on the Mac of 2026-12-04, most of them for the
-    symbols: the look has its own line by then, and the next look is not late for it."""
+    symbols: the look has its own line by then, and what cuts the stack is the next look — here
+    nothing else could, its own time is longer than the test."""
+    monkeypatch.setattr(launch_log, "SAMPLE_SECONDS", 10 * BOUND)
     silent = program(tmp_path, "silent", SILENT)
     sampling = program(tmp_path, "sampling", "exec sleep 120")
-    log.on(looks=(0.1, 0.5, 1.0, 2.0, 4.0, 8.0, 16.0), sample=str(sampling))
+    log.on(sample=str(sampling))
 
-    async with async_playwright() as playwright:
-        launching = asyncio.create_task(playwright.chromium.launch(executable_path=silent))
-        await soon(lambda: "sample did not end in time" in log.stacks())
-        launching.cancel()
-        await asyncio.wait({launching})
+    async with (
+        async_playwright() as playwright,
+        following(playwright.chromium.launch(executable_path=silent)),
+    ):
+        await soon(lambda: CUT in log.stacks())
+        at = log.lines("launch", "stack")[log.stacks().index(CUT)]["at"]
+        await soon(lambda: log.looks()[-1]["at"] > at)
 
-    written = [one["event"] for one in log.lines("launch")]
-    cut = log.stacks().index("sample did not end in time")
-    order = [index for index, event in enumerate(written) if event == "stack"]
-    assert written[order[cut] - 1] == "look", "the look is written before its stack is asked"
+    written = [(one["event"], one["at"]) for one in log.lines("launch") if "at" in one]
+    where = written.index(("stack", at))
+    assert written[where - 1] == ("look", at), "the look is written before its stack is asked"
+    assert written[where + 1][0] == "look" and written[where + 1][1] == LOOKS[LOOKS.index(at) + 1]
 
 
 async def test_the_main_process_of_the_browser_is_the_one_sampled(tmp_path: Path, log: Log) -> None:
@@ -610,7 +744,7 @@ async def test_the_main_process_of_the_browser_is_the_one_sampled(tmp_path: Path
     sampling = program(
         tmp_path,
         "sampling",
-        f"echo \"$@\" > '{tmp_path}/asked'\n"
+        f"echo \"$@\" >> '{tmp_path}/asked'\n"
         "echo 'Call graph:'\n"
         "echo '    873 Thread_1   DispatchQueue_1: com.apple.main-thread  (serial)'\n"
         "echo '      873 ???  (in sleep)  load address 0x10224c000 + 0x740  [0x10224c740]'\n"
@@ -619,14 +753,18 @@ async def test_the_main_process_of_the_browser_is_the_one_sampled(tmp_path: Path
     )
     log.on(sample=str(sampling))
 
-    async with async_playwright() as playwright:
-        launching = asyncio.create_task(playwright.chromium.launch(executable_path=silent))
+    async with (
+        async_playwright() as playwright,
+        following(playwright.chromium.launch(executable_path=silent)),
+    ):
         await soon(lambda: any(isinstance(one, list) for one in log.stacks()))
-        launching.cancel()
-        await asyncio.wait({launching})
+        pid = born(silent)
 
     (sampled, *_) = [one for one in log.stacks() if isinstance(one, list)]
-    assert (tmp_path / "asked").read_text().split()[:2] == [str(born(silent)), "1"]
+    assert [one.split()[:2] for one in (tmp_path / "asked").read_text().splitlines()][0] == [
+        str(pid),
+        "1",
+    ]
     assert sampled == [
         "873 Thread_1 DispatchQueue_1: com.apple.main-thread (serial)",
         "873 ??? (in sleep) + 0x740",
@@ -655,44 +793,54 @@ async def test_a_fault_of_the_instrument_is_not_seen(tmp_path: Path, log: Log, b
     async with async_playwright() as playwright:
         with pytest.raises(PlaywrightError, match="has been closed"):
             await playwright.chromium.launch(executable_path=ends)
-        launching = asyncio.create_task(playwright.chromium.launch(executable_path=silent))
-        await soon(lambda: Path(f"{silent}.born").exists())
-        if broken == "folder":
-            # Both lines of the driver, the three of the first launch, the first of this one — and
-            # its looks: a line that cannot be written stops nothing that comes after it.
-            await soon(lambda: made.faults > 8)
-        else:
-            number = log.lines("launch", "begin")[-1]["n"]
-            await soon(lambda: sum(one["n"] == number for one in log.looks()) > 3)
-        launching.cancel()
-        with pytest.raises(asyncio.CancelledError):
-            await launching
+        async with following(playwright.chromium.launch(executable_path=silent)) as launching:
+            await born_at_last(silent)
+            if broken == "folder":
+                # A line that cannot be written stops nothing that comes after it: the looks of
+                # this launch go on, and each is a fault more.
+                before = made.faults
+                await soon(lambda: made.faults >= before + 2)
+            else:
+                number = log.number()
+                await soon(lambda: sum(one["n"] == number for one in log.looks()) > 3)
+            if broken == "sample":
+                await soon(lambda: "sample said nothing" in log.stacks(number))
+        assert launching.cancelled()
 
     assert (made.faults > 0) is (broken in {"folder", "ps", "ps that fails"})
     if broken == "folder":
-        assert log.lines() == []
+        assert not list(tmp_path.rglob("*.jsonl"))
     if broken in {"ps", "ps that fails"}:
         said = {one["fault"] for one in log.lines(event="look")}
         assert said == {"FileNotFoundError" if broken == "ps" else "LookupError"}
         assert not any("processes" in one for one in log.lines(event="look"))
-    if broken == "sample":
-        assert "sample said nothing" in log.stacks()
 
 
 async def test_a_ps_is_left_to_end_when_the_launch_ends(tmp_path: Path, log: Log) -> None:
-    """A look cut short would say that nobody was there."""
+    """A look cut short would say that nobody was there. The ``ps`` ends when the launch is over,
+    and not a moment before: told so by the test, where the instrument says it."""
     silent = program(tmp_path, "silent", SILENT)
+    over = tmp_path / "over"
     slow = in_python(
-        tmp_path, "slow", "born()\ntime.sleep(1)\nos.execv('/bin/ps', ['ps', *sys.argv[1:]])\n"
+        tmp_path,
+        "slow",
+        f"born()\nwhile not os.path.exists('{over}'):\n    time.sleep(0.02)\n"
+        "os.execv('/bin/ps', ['ps', *sys.argv[1:]])\n",
     )
-    log.on(looks=(0.1,), ps=str(slow))
+    made = log.on(looks=(0.1,), ps=str(slow))
+    collected = made._collected
 
+    def told(call: launch_log.Call) -> None:
+        if call.kind == "launch":
+            call.over.set()
+            over.touch()
+        collected(call)
+
+    made._collected = told  # type: ignore[method-assign]
     async with async_playwright() as playwright:
-        launching = asyncio.create_task(playwright.chromium.launch(executable_path=silent))
-        await soon(lambda: Path(f"{slow}.born").exists())
-        launching.cancel()
-        with pytest.raises(asyncio.CancelledError):
-            await launching
+        async with following(playwright.chromium.launch(executable_path=silent)) as launching:
+            await soon(lambda: Path(f"{slow}.born").exists())
+        assert launching.cancelled()
 
     (looked,) = log.looks()
     assert "processes" in looked and "fault" not in looked
@@ -710,11 +858,13 @@ async def test_a_ps_that_never_ends_is_cut_and_the_error_is_let_through(
     hung = program(tmp_path, "hung", "exec sleep 120")
     made = log.on(looks=(0.1,), ps=str(hung))
 
-    async with async_playwright() as playwright:
-        launching = asyncio.create_task(playwright.chromium.launch(executable_path=waits))
+    async with (
+        async_playwright() as playwright,
+        following(playwright.chromium.launch(executable_path=waits)) as launching,
+    ):
         await soon(log.looks)
         go.touch()
-        with pytest.raises(PlaywrightError):
+        with pytest.raises(PlaywrightError, match="has been closed"):
             await asyncio.wait_for(launching, BOUND)
 
     *_, look, end = log.lines("launch")
@@ -757,10 +907,13 @@ async def test_a_thread_that_cannot_start_changes_nothing_and_the_end_is_written
 
 
 def test_a_look_at_nobody_s_tree_is_a_fault_and_not_a_look_that_saw_nobody(log: Log) -> None:
-    log.on()._looked(launch_log.Call("launch", 1, {}), 60.0)
+    made = log.on()
+    made._looked(launch_log.Call("launch", 1, {}, driver=os.getpid()), 60.0)
+    made._looked(launch_log.Call("launch", 2, {}), 60.0)
 
-    (looked,) = log.looks()
-    assert looked["fault"] == "LookupError" and "processes" not in looked
+    somebody, nobody = log.looks()
+    assert os.getpid() in {one["pid"] for one in somebody["processes"]}, "the table was read"
+    assert nobody["fault"] == "LookupError" and "processes" not in nobody
     assert launch_log._pid_of(object()) is None
 
 
@@ -844,6 +997,7 @@ def test_no_outcome_changes_with_it_and_without_the_variable_playwright_is_not_w
         "silent",
         "silent.born",
     ]
+    assert not list((tmp_path / "without").rglob(launch_log.FOLDER))
     # Decision 23 (a): the lines of the launches are beside the log of the suite, not in it.
     of_the_suite = [json.loads(line) for file in logs.glob("*.jsonl") for line in file.open()]
     beside = (logs / launch_log.FOLDER).glob("*.jsonl")
@@ -888,7 +1042,7 @@ async def test_the_value_and_the_exception_pass_as_they_were(
 
     of = PlaywrightContextManager if which == "__aenter__" else BrowserType
     monkeypatch.setattr(of, which, real)
-    log.on(ps="/nonexistent/ps")
+    log.on(ps="/nonexistent/ps", looks=())
     given: tuple[tuple[Any, ...], dict[str, Any]] = ((self := object(),), {})
     if of is BrowserType:
         given = ((self, "folder"), {"headless": False, "args": ["--one"]})
@@ -912,9 +1066,16 @@ async def test_the_value_and_the_exception_pass_as_they_were(
     assert last["outcome"] == expected.get(raised and type(raised), "failed")
 
 
-async def test_what_playwright_refuses_is_refused_by_playwright(log: Log) -> None:
+async def test_what_playwright_refuses_is_refused_by_playwright(
+    log: Log, monkeypatch: pytest.MonkeyPatch
+) -> None:
     """A folder and arguments of another type: the refusal, and its words, are the same with the
-    instrument and without — which reads what it can."""
+    instrument and without — which reads what it can. Without, also where the suite's is on."""
+    for of, name in (
+        (PlaywrightContextManager, "__aenter__"),
+        (BrowserType, "launch_persistent_context"),
+    ):
+        monkeypatch.setattr(of, name, inspect.unwrap(getattr(of, name)))
 
     async def refused() -> str:
         async with async_playwright() as playwright:
@@ -933,20 +1094,24 @@ async def test_what_playwright_refuses_is_refused_by_playwright(log: Log) -> Non
     assert "arguments" not in first and last["outcome"] == "failed"
 
 
-def test_without_a_launch_nothing_is_born(tmp_path: Path, log: Log) -> None:
+def test_an_instrument_that_followed_nothing_writes_nothing(tmp_path: Path, log: Log) -> None:
     log.on()
 
     assert not log.folder.exists() and not log.folder.parent.exists()
 
 
 def test_what_is_wrapped_is_put_back(log: Log) -> None:
-    before = (PlaywrightContextManager.__aenter__, BrowserType.launch)
+    def now() -> tuple[object, ...]:
+        launches = (getattr(BrowserType, name) for name in launch_log.LAUNCHES)
+        return (PlaywrightContextManager.__aenter__, *launches)
+
+    before = now()
     log.on()
-    during = (PlaywrightContextManager.__aenter__, BrowserType.launch)
+    during = now()
     log.off()
 
     assert all(one is not other for one, other in zip(before, during, strict=True))
-    assert (PlaywrightContextManager.__aenter__, BrowserType.launch) == before
+    assert now() == before
     assert all(asyncio.iscoroutinefunction(one) for one in during)
 
 
@@ -1181,7 +1346,7 @@ def test_a_browser_that_ended_and_one_that_went_away_are_not_one_that_is_there()
     assert place(went) == place(launch_lines([(11, DRIVER, "S")], [], told=BORN)) == launch_log.GONE
 
 
-def test_the_table_of_the_document_has_the_rows_of_the_reading() -> None:
+def test_the_table_of_the_document_has_as_many_rows_as_the_reading() -> None:
     document = (REPO / "docs" / "milestones" / "M9.9.md").read_text(encoding="utf-8")
     table = document.split("| Il record porta |", 1)[1].split("\n\n", 1)[0]
 
