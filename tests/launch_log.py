@@ -54,7 +54,8 @@ from tests import suite_log
 __all__ = ["FOLDER", "LOOKS", "PLACES", "WIDE", "Instrument", "clean", "configured", "place"]
 
 WIDE: Final = "SUITE_LOG_WIDE"
-"""Turns the wide look on. ``.github/workflows/ci.yml`` sets it, and nothing else does."""
+"""Turns the wide look on. The job of ``make check`` in ``.github/workflows/ci.yml`` sets it, and a
+diagnosis run of M13.9e; nothing else does."""
 FOLDER: Final = "launches"
 """The folder of these lines, inside the folder of the log of the suite."""
 LOOKS: Final = (60.0, 150.0)
@@ -103,7 +104,10 @@ _Popen = subprocess.Popen
 # The filter
 # ----------------------------------------------------------------------------------------
 
-VALUE = re.compile(r"(--[A-Za-z][\w-]*)=\S+")
+VALUE = re.compile(r"(--[A-Za-z][\w-]*)(?:=|\s+(?!-))\S+")
+PATH = re.compile(r"""(?<![\w/])(?:~|\.{1,2})?/[^"'`:;,()\[\]<>|]*""")
+"""A path, to the end of the line or to what cannot be in the middle of a name: one that is in a
+folder with a space in its name goes whole."""
 MOMENT = re.compile(r"\d{4}/\d{6}")
 """The date and the time Chromium writes in its lines: the one slash that is not a path."""
 LAUNCHING: Final = "<launching> "
@@ -122,6 +126,8 @@ def private_names() -> dict[str, str]:
         entry = pwd.getpwuid(os.getuid())
         said[entry.pw_dir] = "<home>"
         said[entry.pw_name] = "<user>"
+        called = entry.pw_gecos.replace(",", " ").split()
+        said |= {name: "<user>" for name in called if len(name) > 2}
     except (ImportError, KeyError):
         said[os.environ.get("USERNAME", "")] = "<user>"
     host = socket.gethostname()
@@ -131,20 +137,23 @@ def private_names() -> dict[str, str]:
 
 
 def _without_a_path(token: str) -> str:
-    return "<path>" if "/" in MOMENT.sub("", token) else token
+    return "<path>" if "/" in MOMENT.sub("", token.replace("<path>", "")) else token
 
 
 def clean(text: str, private: Mapping[str, str], width: int = WIDTH) -> str:
     """One line without what is of this machine: no home, no name of the user or of the machine, no
     path, no value of an argument; and no longer than ``width``."""
-    for name in sorted(private, key=len, reverse=True):
+    names = sorted(private, key=len, reverse=True)
+    for name in names:
         if os.sep in name:
-            text = text.replace(name, "/" + private[name])
+            text = text.replace(name, "/home")
     text = VALUE.sub(r"\1=<value>", text)
+    text = PATH.sub("<path>", text)
     text = " ".join(_without_a_path(token) for token in text.split())
-    for name in sorted(private, key=len, reverse=True):
+    for name in names:
         if os.sep not in name:
-            text = re.sub(rf"(?<![\w-]){re.escape(name)}(?![\w-])", private[name], text)
+            alone = rf"(?<![A-Za-z0-9]){re.escape(name)}(?![A-Za-z0-9])"
+            text = re.sub(alone, private[name], text, flags=re.IGNORECASE)
     return text if len(text) <= width else text[:width] + "…"
 
 
@@ -217,7 +226,8 @@ def tree(
         children.setdefault(one.parent, []).append(one)
     found: set[int] = set()
     todo = [] if driver is None else [driver]
-    groups.update(one.pid for one in children.get(driver or -1, []) if one.group == one.pid)
+    if driver is not None:
+        groups.update(one.pid for one in children.get(driver, []) if one.group == one.pid)
     while todo:
         pid = todo.pop()
         if pid not in found:
@@ -325,10 +335,11 @@ class Instrument:
         try:
             self._written(call, "begin")
             if kind == "launch":
-                call.watch = threading.Thread(
+                watch = threading.Thread(
                     target=self._watched, args=(call,), name=THREAD, daemon=True
                 )
-                call.watch.start()
+                watch.start()
+                call.watch = watch
         except Exception:  # noqa: BLE001 — whatever it was, it is the instrument's
             self.faults += 1
         call.spent += _cost() - started
@@ -338,28 +349,28 @@ class Instrument:
         """It ended, however: the thread is stopped and collected, the third look is taken if it is
         an error, the last line is written — and the caller lets through what it had."""
         started = _cost()
-        seconds = round(_mono() - call.began, 3)
+        more: dict[str, Any] = {"seconds": round(_mono() - call.began, 3)}
+        if error is None:
+            more["outcome"] = "arrived"
+        elif isinstance(error, asyncio.CancelledError):
+            more["outcome"] = "cancelled"
+        else:
+            more |= {"outcome": "failed", "error": type(error).__name__}
         try:
             self._collected(call)
-            more: dict[str, Any] = {"seconds": seconds}
-            if error is None:
-                more["outcome"] = "arrived"
-            elif isinstance(error, asyncio.CancelledError):
-                more["outcome"] = "cancelled"
-            else:
-                more |= {"outcome": "failed", "error": type(error).__name__}
-                more["story"] = told = story(str(error), self._private)
-                call.groups.update(int(pid) for pid in LAUNCHED.findall("\n".join(told)))
+            if more["outcome"] == "failed":
+                more["story"] = story(str(error), self._private)
                 if call.kind == "launch" and isinstance(error, Exception):
-                    aside = threading.Thread(
-                        target=self._looked, args=(call, "error"), name=THREAD, daemon=True
-                    )
-                    aside.start()
-                    aside.join(ERROR_SECONDS * 2)
-            call.spent += _cost() - started
-            self._written(call, "end", **more)
+                    self._looked_once_more(call)
         except Exception:  # noqa: BLE001 — whatever it was, it is the instrument's
             self.faults += 1
+        call.spent += _cost() - started
+        self._written(call, "end", **more)
+
+    def said_that_it_is_not_there(self, error: Exception) -> None:
+        """Nothing was wrapped: one line, in the place of every other."""
+        self.faults += 1
+        self._written(Call("instrument", 0, {}), "missing", error=type(error).__name__)
 
     # The looks ------------------------------------------------------------------------------
 
@@ -372,6 +383,17 @@ class Instrument:
             known = self._looked(call, at)
             if known and not call.over.is_set():
                 self._sampled(call, known, at, call.began + then - _mono())
+
+    def _looked_once_more(self, call: Call) -> None:
+        """The look when the error came back, in a thread of its own: whatever stands on the stack
+        of who launched, it is not the instrument's."""
+        aside = threading.Thread(
+            target=self._looked, args=(call, "error"), name=THREAD, daemon=True
+        )
+        aside.start()
+        aside.join(ERROR_SECONDS + INTERRUPTED_SECONDS)
+        if aside.is_alive():
+            self.faults += 1
 
     def _collected(self, call: Call) -> None:
         """Stop the thread of a launch and wait for it: nothing of the instrument is running when
@@ -404,16 +426,23 @@ class Instrument:
         )
         call.running = running
         if call.over.is_set() and argv[0] == self._sample:
-            running.kill()
+            running.kill()  # it was born as the launch ended: it has looked at nothing yet
         try:
             said, _ = running.communicate(timeout=max(0.0, limit))
         except subprocess.TimeoutExpired:
-            running.kill()
-            running.communicate()
-            return None
+            return self._cut(running)
         finally:
             call.running = None
         return said.decode("utf-8", "replace")
+
+    def _cut(self, running: subprocess.Popen[bytes]) -> None:
+        """A program that did not end in time: interrupted, and killed if that is not enough."""
+        running.send_signal(signal.SIGINT)
+        try:
+            running.communicate(timeout=INTERRUPTED_SECONDS)
+        except subprocess.TimeoutExpired:
+            running.kill()
+            running.communicate()
 
     def _looked(self, call: Call, at: float | str) -> list[Process]:
         """One look at the processes of a launch, and its line — with the folder of the profile at
@@ -426,15 +455,18 @@ class Instrument:
             known = rows(self._output(call, [self._ps, "-axo", COLUMNS], limit) or "")
             if not known:
                 raise LookupError("ps said nothing")
+            if call.driver is None:
+                raise LookupError("no driver")
             mine = tree(known, call.driver, call.groups, call.seen)
+            wide = self.wide and at != "error"
             more["processes"] = [
                 self._process(one, one.pid in mine)
                 for one in known
-                if one.pid in mine or (self.wide and one.name.startswith(BROWSERS_AND_DRIVERS))
+                if one.pid in mine or (wide and one.name.startswith(BROWSERS_AND_DRIVERS))
             ]
             if at != "error":
                 more["profile"] = self._profile(call.folder)
-            if self.wide:
+            if wide:
                 more["load"] = [round(one, 2) for one in os.getloadavg()]
         except Exception as error:  # noqa: BLE001 — whatever it was, it is the instrument's
             self.faults += 1
@@ -524,11 +556,11 @@ def _asked(
         "browser": "profile" if name == "launch_persistent_context" else "empty",
         "window": named.get("headless") is False,
     }
-    folder, arguments = args[0] if args else named.get("user_data_dir"), named.get("args") or ()
-    if isinstance(folder, (str, os.PathLike)):
-        asked["folder"] = os.fspath(folder)
-    if isinstance(arguments, (list, tuple)):
-        asked["arguments"] = len(arguments)
+    folder, arguments = args[0] if args else named.get("user_data_dir"), named.get("args")
+    if isinstance(folder, (str, Path)):
+        asked["folder"] = str(folder)
+    if arguments is None or isinstance(arguments, (list, tuple)):
+        asked["arguments"] = len(arguments or ())
     return asked
 
 
@@ -599,8 +631,12 @@ def from_environment(environ: Mapping[str, str], base: Path) -> Instrument | Non
 def configured(base: Path) -> None:
     """Install the instrument in this process of the suite if the log of the suite is on."""
     instrument = from_environment(os.environ, base)
-    if instrument is not None:
+    if instrument is None:
+        return
+    try:
         installed(instrument)
+    except Exception as error:  # noqa: BLE001 — a Playwright of another shape: no run stops for it
+        instrument.said_that_it_is_not_there(error)
 
 
 # ----------------------------------------------------------------------------------------
@@ -620,36 +656,39 @@ PLACES: Final = (
 """The rows of the table of M9.9, in their order."""
 UNTOLD: Final = "not told"
 """A launch that was not looked at while it was still: the table has no row for it."""
+GONE: Final = "there, and gone at a later look"
+"""A browser one look saw and a later one did not: the table has no row for it either."""
 
 
 def place(lines: Sequence[Mapping[str, Any]]) -> str:
-    """Where a launch had got to: **the one reading of the table of M9.9**, from the lines of a
-    driver and of its launch."""
+    """Where a launch had got to: **the one reading of the table of M9.9**, from the lines of one
+    driver and of **one** launch of it."""
     driver = [one for one in lines if one["kind"] == "driver"]
     launch = [one for one in lines if one["kind"] == "launch"]
     if not launch:
         return PLACES[1] if any(one["event"] == "end" for one in driver) else PLACES[0]
+    pid = launch[0]["driver"]
     looks = [
-        one
-        for one in launch
-        if one["event"] == "look" and one["at"] != "error" and "processes" in one
-    ]
-    ours = [
-        one
-        for look in looks
-        for one in look["processes"]
-        if one["ours"] and one["pid"] != launch[0]["driver"]
+        [one for one in look["processes"] if one["ours"] and one["pid"] != pid]
+        for look in launch
+        if look["event"] == "look" and look["at"] != "error" and "processes" in look
     ]
     told = [line for one in launch if one["event"] == "end" for line in one.get("story", ())]
-    if any(one["state"].startswith("T") for one in ours):
+    if any(one["state"].startswith("T") for look in looks for one in look):
         return PLACES[7]
     if told and not any(line.startswith(LAUNCHING) for line in told):
         return PLACES[2]
     if not looks:
         return UNTOLD
-    browsers = {one["pid"] for one in ours if one["parent"] == launch[0]["driver"]}
-    if not browsers:
+    # A browser that has ended and waits to be collected is one the driver has not heard.
+    seen = [
+        {one["pid"] for one in look if one["parent"] == pid and not one["state"].startswith("Z")}
+        for look in looks
+    ]
+    if not any(seen):
         return PLACES[4] if any(LAUNCHED.search(line) for line in told) else PLACES[3]
-    its_own = any(one["parent"] in browsers for one in ours)
+    if not seen[-1]:
+        return GONE
+    its_own = any(one["parent"] in seen[-1] for look in looks for one in look)
     wrote = any(re.match(r"\[pid=\d+\]\[(err|out)\]", line) for line in told)
     return PLACES[6] if its_own or wrote else PLACES[5]
