@@ -33,7 +33,7 @@ from tests.launch_log import Instrument, Process, clean, place, stack, story, tr
 
 REPO = Path(__file__).resolve().parent.parent
 CASES = "tests/launch_log_cases.py"
-PRIVATE = {"/Users/mario": "<home>", "mario": "<user>", "il-mac-di-mario.local": "<host>"}
+PRIVATE = {"mario": "<user>", "il-mac-di-mario.local": "<host>"}
 BOUND = 60.0
 """How long a test waits for what it has made happen: a bound for a red, never a measure."""
 
@@ -511,9 +511,37 @@ async def test_the_folder_of_the_profile_is_listed_one_level_with_its_ages(
 async def test_the_thread_is_stopped_and_collected_before_the_call_comes_back(
     tmp_path: Path, log: Log
 ) -> None:
-    """Even with a ``sample`` in flight, **interrupted before it is killed** — it ends its work on
-    the process it looks at —: nothing the instrument started outlives the launch."""
+    """Even with a ``sample`` in flight: nothing the instrument started outlives the launch."""
     silent = program(tmp_path, "silent", SILENT)
+    sampling = in_python(tmp_path, "sampling", "born()\ntime.sleep(120)\n")
+    log.on(looks=(0.1, 0.5, 1.0, 2.0, 4.0, 8.0, 16.0), sample=str(sampling))
+
+    async with async_playwright() as playwright:
+        launching = asyncio.create_task(playwright.chromium.launch(executable_path=silent))
+        await soon(lambda: Path(f"{sampling}.born").exists())
+        launching.cancel()
+        with pytest.raises(asyncio.CancelledError):
+            await launching
+        assert not alive(born(sampling))
+        assert launch_log.THREAD not in {one.name for one in threading.enumerate()}
+
+    assert [one["event"] for one in log.lines("launch")][-1] == "end"
+
+
+DEAF = "signal.signal(signal.SIGINT, signal.SIG_IGN)\nborn()\ntime.sleep(120)\n"
+
+
+def in_flight(made: Instrument, program: Path) -> launch_log.Call:
+    """A launch whose thread is waiting for what ``program`` says, with all the time it wants."""
+    call = launch_log.Call("launch", 1, {})
+    call.watch = threading.Thread(target=made._output, args=(call, [str(program)], 600.0))
+    call.watch.start()
+    born(program)
+    return call
+
+
+def test_a_sample_in_flight_is_interrupted_before_it_is_killed(tmp_path: Path) -> None:
+    """It ends its work on the process it looks at."""
     interrupted = tmp_path / "interrupted"
     sampling = in_python(
         tmp_path,
@@ -527,19 +555,33 @@ async def test_the_thread_is_stopped_and_collected_before_the_call_comes_back(
         time.sleep(120)
         """,
     )
-    log.on(looks=(0.1, 0.5, 1.0, 2.0, 4.0, 8.0, 16.0), sample=str(sampling))
+    made = Instrument(tmp_path / "log", sample=str(sampling))
+    call = in_flight(made, sampling)
+    made._collected(call)
 
-    async with async_playwright() as playwright:
-        launching = asyncio.create_task(playwright.chromium.launch(executable_path=silent))
-        await soon(lambda: Path(f"{sampling}.born").exists())
-        launching.cancel()
-        with pytest.raises(asyncio.CancelledError):
-            await launching
-        assert interrupted.exists()
-        assert not alive(born(sampling))
-        assert launch_log.THREAD not in {one.name for one in threading.enumerate()}
+    assert interrupted.exists() and not alive(born(sampling)) and made.faults == 0
+    assert call.watch is not None and not call.watch.is_alive()
 
-    assert [one["event"] for one in log.lines("launch")][-1] == "end"
+
+def test_a_sample_that_will_not_be_interrupted_is_killed(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """When the launch ends, and when its time does."""
+    monkeypatch.setattr(launch_log, "INTERRUPTED_SECONDS", 0.5)
+    deaf = in_python(tmp_path, "deaf", DEAF)
+    made = Instrument(tmp_path / "log", sample=str(deaf))
+    call = in_flight(made, deaf)
+    made._collected(call)
+    first = born(deaf)
+    Path(f"{deaf}.born").unlink()
+
+    assert not alive(first) and call.watch is not None and not call.watch.is_alive()
+
+    running = subprocess.Popen([str(deaf)], stdout=subprocess.PIPE)
+    second = born(deaf)
+    made._cut(running)
+
+    assert not alive(second)
 
 
 async def test_a_stack_that_does_not_come_is_cut_before_the_next_look(
@@ -682,26 +724,6 @@ async def test_a_ps_that_never_ends_is_cut_and_the_error_is_let_through(
     assert not alive(born(hung))
 
 
-async def test_a_sample_that_will_not_be_interrupted_is_killed(
-    tmp_path: Path, log: Log, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    monkeypatch.setattr(launch_log, "INTERRUPTED_SECONDS", 0.5)
-    silent = program(tmp_path, "silent", SILENT)
-    deaf = in_python(
-        tmp_path, "deaf", "signal.signal(signal.SIGINT, signal.SIG_IGN)\nborn()\ntime.sleep(120)\n"
-    )
-    log.on(looks=(0.1, 0.5, 1.0, 2.0, 4.0, 8.0, 16.0), sample=str(deaf))
-
-    async with async_playwright() as playwright:
-        launching = asyncio.create_task(playwright.chromium.launch(executable_path=silent))
-        await soon(lambda: Path(f"{deaf}.born").exists())
-        launching.cancel()
-        with pytest.raises(asyncio.CancelledError):
-            await launching
-        assert not alive(born(deaf))
-        assert launch_log.THREAD not in {one.name for one in threading.enumerate()}
-
-
 def test_a_sample_born_as_the_launch_ended_looks_at_nothing(tmp_path: Path) -> None:
     sampling = program(tmp_path, "sampling", "sleep 3; echo said")
     made = Instrument(tmp_path / "log", sample=str(sampling))
@@ -731,6 +753,7 @@ async def test_a_thread_that_cannot_start_changes_nothing_and_the_end_is_written
 
     assert [one["event"] for one in log.lines("launch")] == ["begin", "end"]
     assert made.faults == 2 and log.lines()[-1]["outcome"] == "failed"
+    assert any("the program ends" in line for line in log.lines()[-1]["story"])
 
 
 def test_a_look_at_nobody_s_tree_is_a_fault_and_not_a_look_that_saw_nobody(log: Log) -> None:
@@ -938,6 +961,7 @@ def test_what_is_wrapped_is_put_back(log: Log) -> None:
         ("cannot open /Users/mario/Library/x", "cannot open <path>"),
         ("cannot open /Users/mario/My secret file.txt: no", "cannot open <path>: no"),
         ("in (/Volumes/My disk/a b) x", "in (<path>) x"),
+        ("cannot open /Users/o'neil/a file", "cannot open <path> file"),
         ("~/x and ./y/z", "<path>"),
         ("file:///tmp/a", "file:<path>"),
         ("relative/to/nothing here", "<path> here"),
@@ -958,7 +982,7 @@ def test_nothing_of_a_home_gets_out_of_a_line(raw: str, filtered: str) -> None:
 def test_the_names_of_this_machine_are_the_ones_the_filter_knows(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    entry = SimpleNamespace(pw_dir="/Users/mr", pw_name="mr", pw_gecos="Mario de Rossi,,")
+    entry = SimpleNamespace(pw_dir="/Users/home", pw_name="mr", pw_gecos="Mario de Rossi,,")
     monkeypatch.setattr("pwd.getpwuid", lambda _: entry)
     monkeypatch.setenv("HOME", "/somewhere/of the test")
     monkeypatch.delenv("USERPROFILE", raising=False)
@@ -966,15 +990,17 @@ def test_the_names_of_this_machine_are_the_ones_the_filter_knows(
     names = launch_log.private_names()
 
     assert names == {
-        "/somewhere/of the test": "<home>",
-        "/Users/mr": "<home>",
+        "of the test": "<home>",
+        "home": "<home>",
         "mr": "<user>",
         "Mario": "<user>",
         "Rossi": "<user>",
         "machine.of.the.test": "<host>",
         "machine": "<host>",
     }
-    assert clean("/somewhere/of the test/x: on machine-2", names) == "<path>: on <host>-2"
+    assert clean("/somewhere/of the test/x: home on machine-2", names) == (
+        "<path>: <home> on <host>-2"
+    )
 
 
 def test_the_story_keeps_the_name_of_the_program_and_how_many_arguments() -> None:

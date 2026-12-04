@@ -115,16 +115,16 @@ LAUNCHED = re.compile(r"<launched> pid=(\d+)")
 
 
 def private_names() -> dict[str, str]:
-    """What of this machine no line says — its homes, its user, its name —, and what is written
-    instead."""
+    """The names of this machine no line says — of its homes, its user, itself —, and what is
+    written instead. Their paths go with every path (:data:`PATH`)."""
     said: dict[str, str] = {}
     for home in (os.environ.get("HOME", ""), os.environ.get("USERPROFILE", "")):
-        said[home] = "<home>"
+        said[short(home)] = "<home>"
     try:
         import pwd
 
         entry = pwd.getpwuid(os.getuid())
-        said[entry.pw_dir] = "<home>"
+        said[short(entry.pw_dir)] = "<home>"
         said[entry.pw_name] = "<user>"
         called = entry.pw_gecos.replace(",", " ").split()
         said |= {name: "<user>" for name in called if len(name) > 2}
@@ -143,17 +143,12 @@ def _without_a_path(token: str) -> str:
 def clean(text: str, private: Mapping[str, str], width: int = WIDTH) -> str:
     """One line without what is of this machine: no home, no name of the user or of the machine, no
     path, no value of an argument; and no longer than ``width``."""
-    names = sorted(private, key=len, reverse=True)
-    for name in names:
-        if os.sep in name:
-            text = text.replace(name, "/home")
     text = VALUE.sub(r"\1=<value>", text)
     text = PATH.sub("<path>", text)
     text = " ".join(_without_a_path(token) for token in text.split())
-    for name in names:
-        if os.sep not in name:
-            alone = rf"(?<![A-Za-z0-9]){re.escape(name)}(?![A-Za-z0-9])"
-            text = re.sub(alone, private[name], text, flags=re.IGNORECASE)
+    for name in sorted(private, key=len, reverse=True):
+        alone = rf"(?<![A-Za-z0-9]){re.escape(name)}(?![A-Za-z0-9])"
+        text = re.sub(alone, private[name], text, flags=re.IGNORECASE)
     return text if len(text) <= width else text[:width] + "…"
 
 
