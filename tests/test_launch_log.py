@@ -39,7 +39,8 @@ PRIVATE = {"mario": "<user>", "il-mac-di-mario.local": "<host>"}
 BOUND = 60.0
 """How long a test waits for what it has made happen: a bound for a red, never a measure."""
 
-LOOKS = (0.1, 0.4, 1.0, 2.0, 4.0, 8.0, 16.0, 32.0)
+LOOKS = (0.1, 0.4)
+"""Two looks, as the instrument has: short, so that a test does not wait for them."""
 NO_SAMPLE = "/nonexistent/sample"
 """The stack is asked of a program of the test's or of none: not of the one this machine has."""
 SILENT = "exec sleep 120"
@@ -122,14 +123,19 @@ def ps_after(folder: Path, what: Path) -> str:
     )
 
 
-def ps_before(folder: Path) -> tuple[str, Callable[[], None]]:
+def ps_before(folder: Path, what: Path) -> tuple[str, Callable[[], None]]:
     """A ``ps`` whose first answer is the table as it was when the test said so — before the launch
-    is asked —, and every other the real one: **the first look is before the birth**."""
+    is asked —, and every other the real one once ``what`` is there: **the first look is before the
+    birth, the others after it**."""
     table, told = folder / "table", folder / "told"
     made = program(
         folder,
         "ps-before",
-        f"if [ -e '{told}' ]; then exec /bin/ps \"$@\"; fi\n: > '{told}'\ncat '{table}'",
+        f"if [ -e '{told}' ]; then\n"
+        f"  while [ ! -e '{what}' ]; do sleep 0.02; done\n"
+        '  exec /bin/ps "$@"\n'
+        "fi\n"
+        f": > '{told}'\ncat '{table}'",
     )
 
     def now() -> None:
@@ -148,7 +154,7 @@ def ordered(
     """Turn the instrument on with the order of the two, which the machine has no part in: what
     is given back is called when the driver is there and the launch is not asked yet."""
     if order == ORDERS[0]:
-        ps, now = ps_before(folder)
+        ps, now = ps_before(folder, born_file)
         log.on(ps=ps, **given)
         return now
     log.on(ps=ps_after(folder, born_file), **given)
@@ -233,16 +239,19 @@ def log(tmp_path: Path) -> Iterator[Log]:
 
 
 async def test_a_launch_that_never_answers_says_where_it_had_got_to(
-    tmp_path: Path, log: Log
+    tmp_path: Path, log: Log, monkeypatch: pytest.MonkeyPatch
 ) -> None:
+    """Its looks are after the birth, which the test builds — a ``ps`` that answers once the program
+    is there —, and its time is the test's bound: a birth later than that is a red."""
+    monkeypatch.setattr(launch_log, "PS_SECONDS", 2 * BOUND)
     silent = program(tmp_path, "silent", SILENT)
-    log.on()
+    log.on(ps=ps_after(tmp_path, Path(f"{silent}.born")))
     (tmp_path / "profile").mkdir()
 
     async with async_playwright() as playwright:
         with pytest.raises(PlaywrightTimeout):
             await playwright.chromium.launch_persistent_context(
-                str(tmp_path / "profile"), executable_path=silent, timeout=8000
+                str(tmp_path / "profile"), executable_path=silent, timeout=BOUND * 1000
             )
 
     driver, launch = log.lines("driver"), log.lines("launch")
@@ -265,8 +274,9 @@ async def test_a_launch_that_never_answers_says_where_it_had_got_to(
     assert all(one["test"].endswith(here) for one in (*driver, *launch))
     assert all(isinstance(one[clock], float) for one in launch for clock in ("wall", "mono"))
     assert (last["outcome"], last["error"]) == ("failed", "TimeoutError")
-    assert 8.0 <= last["seconds"] < 8.0 + BOUND
-    assert last["story"][0] == ("BrowserType.launch_persistent_context: Timeout 8000ms exceeded.")
+    assert BOUND <= last["seconds"] < 2 * BOUND
+    timeout = f"Timeout {int(BOUND * 1000)}ms exceeded."
+    assert last["story"][0] == f"BrowserType.launch_persistent_context: {timeout}"
     assert re.fullmatch(r"<launching> silent \(\d+ arguments\)", last["story"][2])
     (pid,) = (int(one) for one in re.findall(r"<launched> pid=(\d+)", "\n".join(last["story"])))
     looked = log.looks()
@@ -277,7 +287,6 @@ async def test_a_launch_that_never_answers_says_where_it_had_got_to(
     assert "no sample on this system" in log.stacks()
     assert any(isinstance(look.get("profile"), list) for look in looked), "a temporary one"
     assert place([*driver, *launch]) == "born, and still at its start"
-    assert all(isinstance(one["spent"], float) for one in (*driver, *launch))
 
 
 async def test_what_the_program_said_is_in_the_story_filtered(tmp_path: Path, log: Log) -> None:
@@ -288,7 +297,7 @@ async def test_what_the_program_said_is_in_the_story_filtered(tmp_path: Path, lo
         "echo 'the flag --token=abc of mario on il-mac-di-mario.local' >&2\n"
         f"while [ ! -e '{tmp_path}/go' ]; do sleep 0.05; done; exit 7",
     )
-    log.on(private=PRIVATE)
+    log.on(private=PRIVATE, ps=ps_after(tmp_path, Path(f"{speaks}.born")))
 
     async with (
         async_playwright() as playwright,
@@ -446,7 +455,7 @@ async def test_only_the_wide_look_sees_another_driver_and_the_load(
     silent = program(tmp_path, "silent", SILENT)
     async with async_playwright() as other, async_playwright() as playwright:
         theirs = other._impl_obj._connection._transport._proc.pid  # type: ignore[attr-defined]
-        log.on(wide=wide)
+        log.on(wide=wide, ps=ps_after(tmp_path, Path(f"{silent}.born")))
         async with following(playwright.chromium.launch(executable_path=silent)):
             pid = await born_at_last(silent)
             await soon(lambda: pid in log.seen())
@@ -561,6 +570,8 @@ async def test_the_folder_of_the_profile_is_listed_one_level_with_its_ages(
     (tmp_path / "profile" / ("A" * 200)).touch()
     for number in range(launch_log.ENTRIES):
         (tmp_path / "profile" / f"z{number}").touch()
+    then = time.time() - 1000
+    os.utime(tmp_path / "profile" / "Default", (then, then))
     log.on()
 
     asked = tmp_path / "profile"
@@ -572,7 +583,7 @@ async def test_the_folder_of_the_profile_is_listed_one_level_with_its_ages(
     entries = log.profiles()[0]
     assert {"Default", "lock", "A" * 80 + "…"} <= {name for name, _ in entries}
     assert len(entries) == launch_log.ENTRIES
-    assert all(isinstance(age, float) for _, age in entries)
+    assert 1000 <= dict(entries)["Default"] < 1000 + BOUND, "an age the test made"
     assert "Cookies" not in json.dumps(log.lines()) and "nowhere" not in json.dumps(log.lines())
 
 
@@ -634,10 +645,13 @@ async def test_a_stack_that_does_not_come_is_cut_a_margin_before_the_second_look
 
 
 async def test_the_main_process_of_the_browser_is_the_one_sampled(tmp_path: Path, log: Log) -> None:
+    """And the look is written before its stack is asked: the sampler reads the log at its birth."""
     silent = program(tmp_path, "silent", SILENT)
+    looks_then = tmp_path / "looks-then"
     sampling = program(
         tmp_path,
         "sampling",
+        f"cat '{log.folder}'/*.jsonl | grep -c '\"event\": \"look\"' > '{looks_then}'\n"
         f"echo \"$@\" >> '{tmp_path}/asked'\n"
         "echo 'Call graph:'\n"
         "echo '    873 Thread_1   DispatchQueue_1: com.apple.main-thread  (serial)'\n"
@@ -656,6 +670,7 @@ async def test_the_main_process_of_the_browser_is_the_one_sampled(tmp_path: Path
         pid = born(silent)
 
     (sampled, *_) = [one for one in log.stacks() if isinstance(one, list)]
+    assert looks_then.read_text().split() == ["1"], "the look is written before its stack is asked"
     assert [one.split()[:2] for one in (tmp_path / "asked").read_text().splitlines()][0] == [
         str(pid),
         "1",
@@ -1341,10 +1356,12 @@ def test_a_sample_in_flight_when_the_launch_ends_is_killed_by_its_thread_and_sai
     try:
         made._collected(call)
         thread.join(BOUND)
+        assert not thread.is_alive() and not alive(pid)
     finally:
         call.over.set()
+        if alive(pid):
+            os.kill(pid, 9)
 
-    assert not thread.is_alive() and not alive(pid)
     assert [one["stack"] for one in lines_of(made) if one["event"] == "stack"] == [CUT]
 
 

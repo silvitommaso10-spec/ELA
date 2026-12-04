@@ -9,6 +9,7 @@ every test, and nothing left on the machine.
 from __future__ import annotations
 
 import json
+import time
 from collections.abc import Iterator
 from pathlib import Path
 from typing import Any
@@ -58,13 +59,15 @@ async def test_the_browser_of_the_profile_leaves_a_line_that_it_arrived(
     web = shell.site(served, PAGES)
     browser = chrome(profile)
 
+    started = time.monotonic()
     opened = await browser.open(web.origin + "/", everywhere, FakeStop())
     await browser.close(opened.page)
+    took = time.monotonic() - started
 
     assert said(log) == PAIRS
     last = lines(log)[-1]
     assert (last["outcome"], last["browser"], last["window"]) == ("arrived", "profile", False)
-    assert last["seconds"] > 0
+    assert 0 < last["seconds"] <= round(took, 3) + 0.001, "the launch is inside the opening"
     assert str(profile) not in json.dumps(lines(log))
 
 
