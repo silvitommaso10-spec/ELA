@@ -1517,3 +1517,77 @@ def test_no_list_is_cut_without_a_word(tmp_path: Path) -> None:
     assert isinstance(listing, list) and len(listing) == 200
     deep = "Call graph:\n" + "\n".join(f"{one} f{one} (in lib)" for one in range(500))
     assert stack(deep, PRIVATE) == [f"{one} f{one} (in lib)" for one in range(500)]
+
+
+# ----------------------------------------------------------------------------------------
+# The mutants that lived (answer 64): each one killed by a test of what it changed
+# ----------------------------------------------------------------------------------------
+
+
+def test_with_a_single_look_no_stack_is_asked(tmp_path: Path) -> None:
+    """The look named the browser, and no look comes after it: the stack has no limit to be given,
+    and is not asked."""
+    asked = tmp_path / "asked"
+    sampling = program(tmp_path, "sampling", f"echo \"$@\" >> '{asked}'")
+    made = Instrument(
+        tmp_path / "log", looks=(0.01,), ps=table(tmp_path, ROWS), sample=str(sampling)
+    )
+
+    made._watched(launch_log.Call("launch", 1, {}, driver=10))
+
+    assert [(one["event"], one["at"]) for one in lines_of(made)] == [("look", 0.01)]
+    assert not asked.exists()
+
+
+def test_a_ps_killed_by_another_after_part_of_its_table_has_said_nothing(tmp_path: Path) -> None:
+    """A child that ended by a signal not of the instrument's — here its own — has said nothing too:
+    what it wrote before is a part of a table, and a part says that the rest was not there."""
+    driver_only = ROWS.splitlines(keepends=True)[0]
+    cut = program(tmp_path, "ps-cut", f"printf '{driver_only}'; kill -9 $$")
+    made = Instrument(tmp_path / "log", looks=(0.01,), ps=str(cut))
+
+    made._watched(launch_log.Call("launch", 1, {}, driver=10))
+
+    (look,) = lines_of(made)
+    assert look["fault"] == "LookupError" and "processes" not in look and made.faults == 1
+
+
+def test_a_launch_that_ended_as_its_first_look_was_written_asks_no_stack(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The end of the launch came between the first look and its stack — built here by ending the
+    call as the look comes back —: the stack is not asked of a launch that is over."""
+    sampling = program(tmp_path, "sampling", SILENT)
+    made = Instrument(
+        tmp_path / "log", looks=(0.01, 3 * BOUND), ps=table(tmp_path, ROWS), sample=str(sampling)
+    )
+    looked = made._looked
+
+    def looked_and_ended(call: launch_log.Call, at: float) -> Process | None:
+        main = looked(call, at)
+        call.over.set()
+        return main
+
+    monkeypatch.setattr(made, "_looked", looked_and_ended)
+    made._watched(launch_log.Call("launch", 1, {}, driver=10))
+
+    assert [(one["event"], one["at"]) for one in lines_of(made)] == [("look", 0.01)]
+
+
+def test_a_fault_of_the_instrument_as_a_launch_ends_is_counted_and_the_end_is_written(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """What breaks in the instrument as a launch ends — here the story — is the instrument's:
+    counted, and the line of the end is written all the same."""
+
+    def broken(said: str, private: Mapping[str, str]) -> list[str]:
+        raise ValueError(said)
+
+    monkeypatch.setattr(launch_log, "story", broken)
+    made = Instrument(tmp_path / "log")
+
+    made.ended(launch_log.Call("launch", 1, {}, driver=10), RuntimeError("the launch's"))
+
+    (end,) = lines_of(made)
+    assert (end["event"], end["outcome"], end["error"]) == ("end", "failed", "RuntimeError")
+    assert end["faults"] == 1 and "story" not in end
