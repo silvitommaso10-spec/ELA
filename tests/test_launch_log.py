@@ -392,6 +392,7 @@ async def test_the_first_look_has_its_stack_after_it_if_it_named_the_browser(
         assert written == [("look", 0.1), ("stack", 0.1), ("look", 0.4)]
         assert log.stacks() == ["no sample on this system"]
         assert pid in {one["pid"] for one in log.looks()[0]["processes"]}
+        assert [one.get("pid") for one in log.lines("launch", "stack")] == [pid]
 
 
 async def test_a_driver_taken_either_way_leaves_the_same_pair_of_lines(
@@ -1094,7 +1095,7 @@ def test_the_names_of_this_machine_are_the_ones_the_filter_knows(
     )
 
 
-def test_the_story_keeps_the_name_of_the_program_and_how_many_arguments() -> None:
+def test_the_story_keeps_the_name_of_the_program_and_how_many_words() -> None:
     told = story(
         "BrowserType.launch: Timeout 3000ms exceeded.\nCall log:\n"
         "  - <launching> /Users/mario/x/Google Chrome for Testing --one --two=/x about:blank\n"
@@ -1107,10 +1108,21 @@ def test_the_story_keeps_the_name_of_the_program_and_how_many_arguments() -> Non
     assert told == [
         "BrowserType.launch: Timeout 3000ms exceeded.",
         "Call log:",
-        "<launching> Google Chrome for Testing (3 arguments)",
+        "<launching> Google Chrome for Testing (3 words)",
         "<launched> pid=12",
         "[pid=12][err] a line",
     ]
+
+
+def test_the_story_counts_the_words_of_the_command_not_its_arguments() -> None:
+    """Answer 59 (a): Playwright joins the arguments with a space (``coreBundle.js:9314``), and
+    after one that has a space in it no one can tell where it ends — three arguments, four words.
+    The line says what it counts; how many arguments the launch asked is in its first line."""
+    told = story(
+        "<launching> /x/Google Chrome for Testing --one --user-data-dir=/A B/C --two", PRIVATE
+    )
+
+    assert told == ["<launching> Google Chrome for Testing (4 words)"]
 
 
 def test_a_long_story_is_cut_in_its_middle_and_a_long_line_at_its_end() -> None:
@@ -1373,6 +1385,7 @@ def test_a_first_look_that_named_the_browser_asks_its_stack_once(tmp_path: Path)
         ("stack", 0.01),
     ]
     assert asked.read_text().split()[:2] == ["11", "1"]
+    assert [one.get("pid") for one in lines_of(made) if one["event"] == "stack"] == [11]
 
 
 def test_a_sample_in_flight_when_the_launch_ends_is_killed_by_its_thread_and_said_nothing(
