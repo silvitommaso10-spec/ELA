@@ -156,15 +156,16 @@ def short(program: str) -> str:
 
 def story(said: str, private: Mapping[str, str]) -> list[str]:
     """The story of a launch as Playwright tells it, a line at a time, filtered: of the command, the
-    short name and how many arguments; a line told twice, once; the middle of a long one left
-    out."""
+    short name and how many words after it — Playwright joins the arguments with a space, and an
+    argument with a space in it is two words: how many arguments the launch asked is in its first
+    line —; a line told twice, once; the middle of a long one left out."""
     told: list[str] = []
     for raw in said.splitlines():
         line = raw.strip().removeprefix("- ")
         if line.startswith(LAUNCHING):
             program, _, rest = line.removeprefix(LAUNCHING).partition(" --")
             count = len(rest.split())
-            line = f"{LAUNCHING}{clean(short(program), private)} ({count} arguments)"
+            line = f"{LAUNCHING}{clean(short(program), private)} ({count} words)"
         else:
             line = clean(line, private)
         if line and line not in told:
@@ -439,9 +440,10 @@ class Instrument:
 
     def _sampled(self, call: Call, main: Process, at: float, limit: float) -> None:
         """The stack of the main process of the browser the first look named — the youngest child of
-        the driver that leads a group of its own —, and its line: after the look's, which does not
-        wait for it. It is the browser of this launch when the driver has no other, as the
-        product's has not: it starts a driver for each opening."""
+        the driver that leads a group of its own —, and its line, with the pid of that process:
+        after the look's, which does not wait for it. It is the browser of this launch when the
+        driver has no other, as the product's has not: it starts a driver for each opening; with
+        that of ``<launched> pid=…`` in the story the line says which it was."""
         started = _cost()
         try:
             told = self._stack(call, main, limit)
@@ -450,7 +452,7 @@ class Instrument:
             told = type(error).__name__
         took = _cost() - started
         call.spent += took
-        self._written(call, "stack", at=at, stack=told, took=round(took, 4))
+        self._written(call, "stack", pid=main.pid, at=at, stack=told, took=round(took, 4))
 
     def _process(self, one: Process, mine: bool) -> dict[str, Any]:
         return {

@@ -281,7 +281,7 @@ async def test_a_launch_that_never_answers_says_where_it_had_got_to(
     assert BOUND <= last["seconds"] < 2 * BOUND
     timeout = f"Timeout {int(BOUND * 1000)}ms exceeded."
     assert last["story"][0] == f"BrowserType.launch_persistent_context: {timeout}"
-    assert re.fullmatch(r"<launching> silent \(\d+ arguments\)", last["story"][2])
+    assert re.fullmatch(r"<launching> silent \(\d+ words\)", last["story"][2])
     (pid,) = (int(one) for one in re.findall(r"<launched> pid=(\d+)", "\n".join(last["story"])))
     looked = log.looks()
     assert looked and all(-0.1 <= one["after"] - one["at"] < BOUND for one in looked)
@@ -1219,7 +1219,7 @@ def launch_lines(
 
 
 BEFORE = ["BrowserType.launch: Timeout 180000ms exceeded."]
-BORN = [*BEFORE, "Call log:", "<launching> chrome (9 arguments)", "<launched> pid=11"]
+BORN = [*BEFORE, "Call log:", "<launching> chrome (9 words)", "<launched> pid=11"]
 SPOKE = [*BORN, "[pid=11][err] a line"]
 
 
