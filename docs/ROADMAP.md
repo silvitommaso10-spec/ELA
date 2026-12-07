@@ -203,11 +203,17 @@ dopo la parte seconda di `M13.11`.** Completa l'annotazione del 2026-12-03, che 
 stava rispetto a `M13.11`. Se il suo test cade prima di allora non si rilancia: è un'occorrenza sua, e chi la vede la scrive nel
 suo documento.
 
+***Annotato il 2026-12-08*** (decisione 75 dell'ultimo blocco del branch `m13.9e-il-lancio-non-arrivato`): **`M9.9` è
+fatta**, lo strumento che fa dire a un lancio non arrivato dove si è fermato. **`M13.9e` resta Proposta**: il suo giro di
+diagnosi, 47894955355, non ha incontrato il caso in 12 317 lanci del browser del profilo — la riga 4 della sua regola —, e
+lo strumento resta acceso nei giri normali della CI, ad aspettarlo. **`M13.4g` ha occorrenze nuove** in quel giro, scritte
+nel suo documento. L'ordine resta quello scritto il 2026-12-04.
+
 - `M7.1b` — Implementata — Un test senza uno script sulla pila può aprire un socket verso il mondo
 - `M9.2` — Proposta — Le liste che restano scritte a mano
 - `M9.7` — Proposta — Ogni blocco della guida che mostra un'uscita della CLI è confrontato con la CLI
 - `M9.8` — Proposta — Le attese che nessun elenco conosceva
-- `M9.9` — Proposta — Il log dei lanci: un lancio del browser che non arriva dice dove si è fermato
+- `M9.9` — Implementata — Il log dei lanci: un lancio del browser che non arriva dice dove si è fermato
 - `M10.3b` — Implementata — Una riga che `ela init` scrive, tolto il `#`, ferma l'avvio
 - `M13.3b` — Implementata — Un merge in main il cui titolo non comincia con Merge: il test non lo vede
 - `M13.4d` — Proposta — Lo shell del browser vuoto gira senza il sandbox di Chromium

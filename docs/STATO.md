@@ -107,7 +107,7 @@ le dà, e una fase senza nome è una fase che non ha ancora consegnato una miles
 | 9 — Le liste che si accorgono di essere false | `M9.6` | Implementata | Niente di Tommaso nel codice: ciò che ELA installa e serve non porta le macchine e l'account di chi l'ha scritta |
 | 9 — Le liste che si accorgono di essere false | `M9.7` | Proposta | Ogni blocco della guida che mostra un'uscita della CLI è confrontato con la CLI |
 | 9 — Le liste che si accorgono di essere false | `M9.8` | Proposta | Le attese che nessun elenco conosceva |
-| 9 — Le liste che si accorgono di essere false | `M9.9` | Proposta | Il log dei lanci: un lancio del browser che non arriva dice dove si è fermato |
+| 9 — Le liste che si accorgono di essere false | `M9.9` | Implementata | Il log dei lanci: un lancio del browser che non arriva dice dove si è fermato |
 | 10 — La percezione | `M10.1` | Completata | Perception Core: fondamenta |
 | 10 — La percezione | `M10.2` | Completata | Screen awareness: la prima lettura di contenuto |
 | 10 — La percezione | `M10.3` | Implementata | Comprendere ciò che si vede: il contesto che non costa niente, e il testo che non esce |
@@ -197,7 +197,7 @@ dimensione del sistema oggi, non la dimensione che aveva quando qualcuno l'ha an
 | Che cosa | Quanti | Contati leggendo |
 |---|---|---|
 | ADR scritti | **77** | `docs/adr/NNNN-*.md` |
-| Milestone | **116, di cui 94 non più `Proposta`** | la riga `- **Stato:**` di ogni documento |
+| Milestone | **116, di cui 95 non più `Proposta`** | la riga `- **Stato:**` di ogni documento |
 | Regole di architettura | **76** | `RULES` in `tests/architecture/` |
 | Contratti import-linter | **16** | `pyproject.toml` |
 | Port | **36** | i `Protocol` di `src/ela/ports.py` |
