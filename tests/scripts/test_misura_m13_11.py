@@ -79,6 +79,8 @@ class Call:
     env: Mapping[str, str] | None
     stdin: bytes | None
     interactive: bool
+    at: float = 0.0
+    """The fake PC's monotonic clock when the call was made (part C)."""
 
 
 class Tommaso:
@@ -135,6 +137,27 @@ class FakePc:
     killed: list[int] = field(default_factory=list)
     keys: list[str] = field(default_factory=list)
     vault: dict[str, Any] = field(default_factory=dict)
+    # Part C
+    sandboxes: dict[bool, Any] = field(default_factory=dict)
+    by_itself: Any = None
+    holding: Any = None
+    jobbed: Any = None
+    killings: dict[str, Any] = field(default_factory=dict)
+    after: Any = None
+    piped: Any = None
+    shas: dict[str, str] = field(default_factory=dict)
+    monotonic: float = 1000.0
+    wall: float = 1_800_000_000.0
+    slept: float = 0.0
+    """Seconds the fake PC sleeps during its first pause: the wall's clock goes on, the monotonic
+    does not."""
+    key_falls: bool = False
+    falls_with: str = "lock"
+    """What ends the key when it falls: ``lock`` — the vault says ``locked`` — or ``logout``."""
+    """The key of the vault ends by itself once the fake clock has passed the hour of ADR 0063
+    §3."""
+    awakened: list[bool] = field(default_factory=list)
+    pauses: int = 0
 
     def __post_init__(self) -> None:
         home = Path.home()
@@ -256,7 +279,8 @@ class FakePc:
                 status, subject = "Valid", GOOGLE
             else:
                 status, subject = "NotSigned", ""
-            found[path] = script().FileFacts(1000, "ab" * 32, status, subject, "131.0.0.0")
+            digest = self.shas.get(path.name) or script().A2_SHA256.get(path.name) or "ab" * 32
+            found[path] = script().FileFacts(1000, digest, status, subject, "131.0.0.0")
         return found
 
     # Launches
@@ -270,11 +294,13 @@ class FakePc:
         interactive: bool = False,
         timeout: float | None = 60.0,
     ) -> Any:
-        self.ran.append(Call(tuple(argv), env, stdin, interactive))
+        self.ran.append(Call(tuple(argv), env, stdin, interactive, self.monotonic))
         if len(argv) > 1 and argv[1].endswith("bw-finto.py"):
             return self._vault(argv[2:], env or {}, stdin)
         name = Path(argv[0]).name
         if name == "bw.exe":
+            if self.launches.get(name) == "blocked":
+                raise Blocked()
             return self._vault(argv[1:], env or {}, stdin)
         if name in ("powershell.exe", "pwsh.exe"):
             return self._pipe(name, argv)
@@ -294,6 +320,9 @@ class FakePc:
         if not self.vault:
             # the script's code under the script's name: the fences see it (M13.17b, decision 3)
             exec(compile(script().FAKE_VAULT, str(SCRIPT), "exec"), self.vault)  # noqa: S102
+        if self.key_falls and self.monotonic - 1000.0 >= script().VAULT_OPEN_SECONDS:
+            self.vault["answer"]([self.falls_with], dict(env), b"")
+            self.key_falls = False
         code, out, err = self.vault["answer"](list(arguments), dict(env), stdin or b"")
         if arguments[:1] in (["login"], ["unlock"]) and code == 0:
             self.keys.append(out)
@@ -367,6 +396,59 @@ class FakePc:
             (12, "chrome-headless-shell.exe"),
         )
         return script().Orphans(tree, self.left, self.remaining)
+
+    # Part C
+
+    def sandboxed(self, url: str, folder: Path, *, window: bool) -> Any:
+        self.browsers.append(("sandboxed", url, folder, window))
+        return self.sandboxes.get(window) or a_sandbox()
+
+    def alone(self, cft: Path, folder: Path) -> Any:
+        self.browsers.append(("alone", cft, folder))
+        return self.by_itself or by_itself()
+
+    def held(self, url: str, folder: Path, cft: Path) -> Any:
+        self.browsers.append(("held", url, folder, cft))
+        return self.holding or a_hold()
+
+    def in_a_job(self, url: str, folder: Path) -> Any:
+        self.browsers.append(("in_a_job", url, folder))
+        return self.jobbed or script().InJob(
+            True, script().Attempt(script().TITLE), (("node.exe", True), ("chrome.exe", True))
+        )
+
+    def hung(self, url: str, folder: Path, *, how: str) -> Any:
+        self.browsers.append(("hung", url, folder, how))
+        return self.killings.get(how) or script().Killed(
+            ((10, "node.exe"), (11, "chrome.exe"), (12, "chrome.exe")), 2
+        )
+
+    def after_kill(self, url: str, folder: Path) -> Any:
+        self.browsers.append(("after_kill", url, folder))
+        return self.after or script().AfterKill(("Default",), (), script().Attempt(script().TITLE))
+
+    def channel(self) -> Any:
+        self.browsers.append(("channel",))
+        return self.piped or script().Channel(
+            None,
+            script().KEY_LINE.encode("ascii"),
+            "rifiutato, errore 231",
+            "rifiutato, errore 5",
+            f"D:P(A;;FA;;;{USER_SID})",
+        )
+
+    def clock(self) -> tuple[float, float]:
+        return self.monotonic, self.wall
+
+    def pause(self, seconds: float) -> None:
+        self.pauses += 1
+        self.monotonic += seconds
+        self.wall += seconds + self.slept
+        self.slept = 0.0
+
+    def awake(self, on: bool) -> Any:
+        self.awakened.append(on)
+        return None
 
 
 MODES = ("senza", "finestra")
@@ -1648,3 +1730,598 @@ def test_what_the_script_imports_of_ela_today_is_not_found() -> None:
     )
 
     assert configuration_named(allowed, frozenset({"PersistenceSettings"})) == []
+
+
+# --- part C (decision 212): the rule of each row, on fakes ----------------------------------------
+
+
+def a_token(integrity: int = 0x0000, restricted: bool = True, container: bool = False) -> Any:
+    return script().Token(integrity, restricted, container, True)
+
+
+def a_sandbox(renderer: Any = None, page: Any = None, log: Any = None, read: bool = True) -> Any:
+    """C1 as a PC where the sandbox holds would give it: a renderer at Untrusted with a restricted
+    token, the page of ``chrome://sandbox`` saying Lockdown of it, and no line of A3.1."""
+    measure = script()
+    tree = (
+        measure.Seen(10, "node.exe"),
+        measure.Seen(11, "chrome.exe", token=a_token(0x2000, False)),
+        measure.Seen(
+            12, "chrome.exe", "renderer", token=a_token() if renderer is None else renderer
+        ),
+        measure.Seen(13, "chrome.exe", "gpu-process", token=a_token(0x1000)),
+        measure.Seen(
+            14, "chrome.exe", "utility", "network.mojom.NetworkService", a_token(0x2000, False)
+        ),
+    )
+    if page is None:
+        page = (
+            "Process\tType\tName\tSandbox\tLockdown\tIntegrity",
+            "12\tRenderer\t\tSandboxed\tLockdown\tS-1-16-0",
+            f"13\tGPU\t\tSandboxed\tLimited\t{Path.home()}\\una\\cartella",
+        )
+    if log is None:
+        log = ("[pid=11][err] [11:20:1208/100000.000:INFO:qualcosa.cc(1)] niente di Sandbox",)
+    attempt = measure.Attempt(measure.TITLE) if read else measure.Attempt(None, "Error", "no")
+    return measure.Sandboxed(attempt, tree, page, log)
+
+
+def by_itself(line: bool = True) -> Any:
+    measure = script()
+    said = (
+        f"[10580:11616:1203/204828.446:ERROR:sandbox\\policy\\win\\sandbox_win.cc:804] Sandbox "
+        f"cannot access executable {Path.home()}\\AppData\\Local\\ms-playwright\\chrome.exe"
+    )
+    return measure.Alone(
+        measure.Launched(True, -1, said if line else "", timed_out=True),
+        (said,) if line else (),
+        (measure.Seen(10580, "chrome.exe"), measure.Seen(10600, "chrome.exe", "renderer")),
+        False,
+    )
+
+
+def a_hold(**changed: Any) -> Any:
+    measure = script()
+    held = {
+        "attempt": measure.Attempt(measure.TITLE),
+        "main": 11,
+        "running": ("Default", "lockfile"),
+        "opened": "errore 32",
+        "holders": ((11, "Google Chrome for Testing"),),
+        "second": measure.Attempt(None, "TargetClosedError", "Target page, context or browser"),
+        "second_seconds": 2.0,
+        "pages": 1,
+        "pages_after_second": 1,
+        "alive_after_second": True,
+        "window": measure.Launched(True, 0),
+        "pages_after_window": 1,
+        "alive_after_window": True,
+        "after": ("Default",),
+        "holders_after": (),
+    }
+    held.update(changed)
+    return measure.Held(**held)
+
+
+C_ROWS: Final = (
+    "C0",
+    "C2 il programma",
+    "C1 senza finestra",
+    "C1 con la finestra",
+    "C1 la riga",
+    "C3 chi la tiene",
+    "C3 un secondo lancio",
+    "C3 la finestra",
+    "C4 nel job",
+    "C4 appeso, il driver solo",
+    "C4 appeso, il job chiuso",
+    "C4 chi tiene il job muore",
+    "C4 la cartella dopo",
+    "C5 il tubo fino a uv",
+    "C5 il canale",
+    "C2",
+)
+
+
+def with_uv(fake: FakePc) -> FakePc:
+    """A fake PC as part C finds the real one: launched by ``uv run``, and Chrome for Testing not
+    signed, as A2 read it (A:36)."""
+    fake.environ["UV"] = "C:\\uv\\uv.exe"
+    fake.signatures.setdefault("chrome.exe", ("NotSigned", ""))
+    return fake
+
+
+def test_a_pc_where_everything_holds_gives_every_row_of_c_its_passato(tmp_path: Path) -> None:
+    fake = with_uv(FakePc(by_itself=by_itself(line=False)))
+    report = measured(tmp_path, fake, "C")
+
+    assert {row: report.rows[row].word for row in C_ROWS} == dict.fromkeys(C_ROWS, "PASSATO")
+    assert report.code == 0, report.text
+    assert "- S2: si legge con il file dell'altra parte — C1 lo lascia cominciare" in report.text
+    assert "nel file: niente di ciò che non deve" in report.text
+    never_in(report.text, fake)
+
+
+def test_c2_touches_the_key_twice_only_and_the_second_time_after_the_hour_and_a_minute(
+    tmp_path: Path,
+) -> None:
+    """A check is a use (decision 212): between the first ``bw status`` and the second nothing of
+    ``bw`` carries the key, and the second is asked an hour and a minute after the login, on the
+    clock — the PC kept awake meanwhile, and let sleep after."""
+    fake = with_uv(FakePc())
+    report = measured(tmp_path, fake, "C")
+    key = fake.keys[0]
+    with_the_key = [
+        call
+        for call in fake.ran
+        if call.env and call.env.get("BW_SESSION") == key and call.argv[1:] != ("--version",)
+    ]
+
+    assert [call.argv[1:] for call in with_the_key[:2]] == [("status",), ("status",)]
+    login = next(call for call in fake.ran if call.argv[1:] == ("login", "--raw"))
+    assert with_the_key[0].at == login.at
+    assert with_the_key[1].at - login.at >= script().VAULT_OPEN_SECONDS + 60
+    assert all(call.argv[1:] in (("status",), ("lock",)) for call in with_the_key[2:])
+    assert fake.awakened == [True, False]
+    assert report.rows["C2"].word == "PASSATO"
+    assert key not in report.text
+
+
+def test_c2_reopens_the_hour_without_stopping_when_the_key_ends_by_itself(tmp_path: Path) -> None:
+    fake = with_uv(FakePc(key_falls=True))
+    report = measured(tmp_path, fake, "C")
+
+    assert report.rows["C2"] == verdict("RIAPRE")
+    assert "la chiave è caduta da sola prima dell'ora" in report.text
+
+
+def test_c2_a_second_check_that_says_neither_unlocked_nor_locked_is_not_measured(
+    tmp_path: Path,
+) -> None:
+    fake = with_uv(FakePc(key_falls=True, falls_with="logout"))
+    report = measured(tmp_path, fake, "C")
+
+    assert report.rows["C2"].word == "SALTATO"
+    assert "bw non dice né unlocked né locked (unauthenticated)" in report.text
+
+
+def test_c2_is_not_measured_when_the_pc_slept(tmp_path: Path) -> None:
+    fake = with_uv(FakePc(slept=600.0))
+    report = measured(tmp_path, fake, "C")
+
+    assert report.rows["C2"].word == "SALTATO"
+    assert "il PC ha dormito" in report.text
+
+
+@pytest.mark.parametrize(
+    ("part", "row", "stops"), [("B", "B1", True), ("C", "C2 il programma", False)]
+)
+def test_bw_signed_by_bitwarden_and_blocked_stops_s3_in_part_b_and_nothing_in_part_c(
+    tmp_path: Path, part: str, row: str, stops: bool
+) -> None:
+    """In part B a blocked ``bw`` stops S3 (B1); in part C it reopens B1 without stopping — only
+    the two rows of C1 stop a stratum there (decision 212)."""
+    fake = with_uv(FakePc(launches={"bw.exe": "blocked"}))
+    report = measured(tmp_path, fake, part)
+
+    assert report.rows[row] == verdict("RIAPRE", stops)
+    if part == "C":
+        assert "- S3: non comincia" not in report.text
+
+
+def test_c2_without_bitwarden_s_signature_launches_no_bw_and_says_so(tmp_path: Path) -> None:
+    fake = with_uv(FakePc(bw_signature=("Valid", GOOGLE)))
+    report = measured(tmp_path, fake, "C")
+
+    assert report.rows["C2 il programma"].word == "SALTATO"
+    assert report.rows["C2"].word == "SALTATO"
+    assert not [call for call in fake.ran if Path(call.argv[0]).name == "bw.exe"]
+
+
+@pytest.mark.parametrize(
+    ("changed", "word"),
+    [
+        ({}, "PASSATO"),
+        ({"chrome.exe": "cd" * 32}, "RIAPRE"),
+        ({"node.exe": "cd" * 32}, "RIAPRE"),
+    ],
+)
+def test_c0_holds_the_digests_of_c_to_those_of_a2(
+    tmp_path: Path, changed: dict[str, str], word: str
+) -> None:
+    fake = with_uv(FakePc(shas=changed))
+    report = measured(tmp_path, fake, "C", "a-secco")
+    assert report.rows["C0"] == verdict(word)
+
+
+def test_c0_holds_the_status_of_the_signature_to_a2s_too(tmp_path: Path) -> None:
+    fake = with_uv(FakePc(signatures={"chrome.exe": ("Valid", GOOGLE)}))
+    report = measured(tmp_path, fake, "C", "a-secco")
+    assert report.rows["C0"] == verdict("RIAPRE")
+    assert "chrome.exe: sha256" in report.text and "DIVERSI da A2" in report.text
+
+
+def test_c0_says_a_browser_that_is_not_there_and_c1_skips_it(tmp_path: Path) -> None:
+    fake = with_uv(FakePc(missing={"chromium-1243"}))
+    report = measured(tmp_path, fake, "C")
+
+    assert report.rows["C0"].word == "SALTATO"
+    assert report.rows["C1 senza finestra"].word == "SALTATO"
+    assert not [one for one in fake.browsers if one[0] in ("sandboxed", "held", "hung")]
+
+
+@pytest.mark.parametrize(
+    ("sandbox", "expected"),
+    [
+        (a_sandbox, verdict("PASSATO")),
+        (lambda: a_sandbox(renderer=a_token(0x2000, False)), verdict("RIAPRE", True)),
+        (lambda: a_sandbox(renderer=a_token(0x0000, restricted=False)), verdict("RIAPRE", True)),
+        (lambda: a_sandbox(renderer=a_token(0x1000, False, True)), verdict("PASSATO")),
+        (
+            lambda: a_sandbox(renderer=script().Failure("OpenProcess: errore 5")),
+            verdict("PASSATO"),
+        ),
+        (
+            lambda: a_sandbox(renderer=script().Failure("errore 5"), page=("12 Renderer niente",)),
+            verdict("SALTATO"),
+        ),
+        (
+            lambda: a_sandbox(page=("12\tRenderer\tNot Sandboxed",)),
+            verdict("RIAPRE", True),
+        ),
+        (lambda: a_sandbox(read=False), verdict("SALTATO")),
+    ],
+)
+def test_c1_wants_every_renderer_closed_for_every_source_that_says_it(
+    sandbox: Any, expected: Any
+) -> None:
+    word, stops, _ = script().c1_verdict(sandbox())
+    assert script().Verdict(word, stops) == expected
+
+
+def test_c1_without_a_renderer_is_not_measured() -> None:
+    measure = script()
+    sandboxed = measure.Sandboxed(
+        measure.Attempt(measure.TITLE), (measure.Seen(11, "chrome.exe", token=a_token()),)
+    )
+    assert measure.c1_verdict(sandboxed)[:2] == ("SALTATO", False)
+
+
+def test_a_line_of_the_page_with_words_of_both_lists_says_not_closed() -> None:
+    page = ("12\tRenderer\tLockdown\tUnprotected",)
+    assert script().closed_for_the_browser(12, page) is False
+
+
+def test_c1_one_renderer_not_closed_stops_s2_even_beside_one_no_source_says() -> None:
+    measure = script()
+    tree = (
+        measure.Seen(12, "chrome.exe", "renderer", token=a_token(0x2000, False)),
+        measure.Seen(15, "chrome.exe", "renderer", token=measure.Failure("errore 5")),
+    )
+    sandboxed = measure.Sandboxed(measure.Attempt(measure.TITLE), tree, ("niente",), ())
+    assert measure.c1_verdict(sandboxed)[:2] == ("RIAPRE", True)
+
+
+def test_the_page_of_the_browser_names_a_process_by_its_whole_number() -> None:
+    measure = script()
+    page = ("123\tRenderer\tNot Sandboxed", "12\tRenderer\tLockdown")
+    assert measure.closed_for_the_browser(12, page) is True
+    assert measure.closed_for_the_browser(123, page) is False
+    assert measure.closed_for_the_browser(1, page) is None
+    assert measure.closed_for_the_browser(12, measure.Failure("non letta")) is None
+
+
+@pytest.mark.parametrize("window", [False, True])
+def test_c1_with_a_renderer_not_closed_stops_s2_and_s3(tmp_path: Path, window: bool) -> None:
+    fake = with_uv(FakePc(sandboxes={window: a_sandbox(renderer=a_token(0x2000, False))}))
+    report = measured(tmp_path, fake, "C")
+    row = "C1 con la finestra" if window else "C1 senza finestra"
+
+    assert report.rows[row] == verdict("RIAPRE", True)
+    assert "- S2: non comincia" in report.text
+    assert "- S3: non comincia — S2 non comincia" in report.text
+
+
+def test_c1_writes_each_process_with_its_type_and_the_page_raw_through_the_filter(
+    tmp_path: Path,
+) -> None:
+    fake = with_uv(FakePc())
+    report = measured(tmp_path, fake, "C")
+
+    assert (
+        "chrome.exe, tipo renderer: il sistema — integrità Untrusted, token ristretto sì, "
+        "AppContainer no, in un job sì; chrome://sandbox — chiuso"
+    ) in report.text
+    assert "chrome.exe, tipo utility (network.mojom.NetworkService)" in report.text
+    assert "  | 12\tRenderer\t\tSandboxed\tLockdown\tS-1-16-0" in report.text
+    assert "Limited\t~\\una\\cartella" in report.text
+    never_in(report.text, fake)
+
+
+@pytest.mark.parametrize(
+    ("log", "word"),
+    [
+        (
+            ("[pid=11][err] [12:20:x:ERROR:sandbox_win.cc:804] Sandbox cannot access executable",),
+            "RIAPRE",
+        ),
+        (("[pid=11][err] [11:20:x:INFO:a.cc(1)] altro",), "PASSATO"),
+        (None, "SALTATO"),
+    ],
+)
+def test_c1_the_line_of_a3_1_in_elas_launch_reopens_without_stopping(
+    tmp_path: Path, log: Any, word: str
+) -> None:
+    sandbox = a_sandbox(log=log if log is not None else script().Failure("nessuna riga"))
+    fake = with_uv(FakePc(sandboxes={False: sandbox}))
+    report = measured(tmp_path, fake, "C")
+
+    assert report.rows["C1 la riga"] == verdict(word)
+    if word == "RIAPRE":
+        assert "scritta da chrome.exe, tipo renderer" in report.text
+
+
+def test_c1_alone_says_which_process_printed_the_line_and_that_it_did_not_end(
+    tmp_path: Path,
+) -> None:
+    fake = with_uv(FakePc())
+    report = measured(tmp_path, fake, "C")
+
+    assert "scritta da chrome.exe, tipo il processo principale" in report.text
+    assert "finito da sé entro 60 s: no, l'ha fermato lo script" in report.text
+    assert "Sandbox cannot access executable ~\\AppData" in report.text
+
+
+def test_who_wrote_a_line_of_chromium_is_read_from_its_head() -> None:
+    measure = script()
+    tree = (measure.Seen(7, "chrome.exe", "renderer"),)
+    assert measure.printed_by("[7:1:x:ERROR:a.cc(1)] z", tree) == "chrome.exe, tipo renderer"
+    assert measure.printed_by("[8:1:x] z", tree).startswith("un processo che non c'era")
+    assert measure.printed_by("niente", tree).startswith("una riga senza il numero")
+
+
+@pytest.mark.parametrize(
+    ("changed", "row", "word"),
+    [
+        ({}, "C3 chi la tiene", "PASSATO"),
+        ({"holders": ((99, "altro"),)}, "C3 chi la tiene", "RIAPRE"),
+        ({"holders_after": ((11, "Google Chrome for Testing"),)}, "C3 chi la tiene", "RIAPRE"),
+        ({"holders": script().Failure("RmGetList: errore 5")}, "C3 chi la tiene", "SALTATO"),
+        ({"second": script().Attempt(script().TITLE)}, "C3 un secondo lancio", "RIAPRE"),
+        ({"pages_after_second": 2, "pages_after_window": 2}, "C3 un secondo lancio", "RIAPRE"),
+        ({"alive_after_second": False}, "C3 un secondo lancio", "RIAPRE"),
+        ({"pages_after_window": 2}, "C3 la finestra", "RIAPRE"),
+        ({"alive_after_window": False}, "C3 la finestra", "RIAPRE"),
+        ({"window": script().Launched(False, error=4551)}, "C3 la finestra", "SALTATO"),
+        ({"window": script().Launched(True, -1, timed_out=True)}, "C3 la finestra", "RIAPRE"),
+        ({"holders_after": script().Failure("RmGetList: errore 5")}, "C3 chi la tiene", "SALTATO"),
+        ({"main": None}, "C3 chi la tiene", "SALTATO"),
+    ],
+)
+def test_c3_reads_who_holds_the_folder_and_what_a_second_launch_and_the_window_do(
+    tmp_path: Path, changed: dict[str, Any], row: str, word: str
+) -> None:
+    fake = with_uv(FakePc(holding=a_hold(**changed)))
+    report = measured(tmp_path, fake, "C")
+    assert report.rows[row] == verdict(word)
+
+
+def test_c3_when_the_first_browser_does_not_read_skips_its_three_rows(tmp_path: Path) -> None:
+    fake = with_uv(FakePc(holding=a_hold(attempt=script().Attempt(None, "Error", "no"))))
+    report = measured(tmp_path, fake, "C")
+    for row in ("C3 chi la tiene", "C3 un secondo lancio", "C3 la finestra"):
+        assert report.rows[row].word == "SALTATO"
+
+
+@pytest.mark.parametrize(
+    ("killed", "word"),
+    [
+        ({}, "PASSATO"),
+        ({"left": ((11, "chrome.exe"),)}, "RIAPRE"),
+        ({"left": ((11, "chrome.exe"),), "remaining": ((11, "chrome.exe"),)}, "FALLITO"),
+        ({"suspended": 0}, "SALTATO"),
+        ({"error": "il browser non parte"}, "SALTATO"),
+    ],
+)
+@pytest.mark.parametrize(
+    ("how", "row"),
+    [
+        ("driver", "C4 appeso, il driver solo"),
+        ("job", "C4 appeso, il job chiuso"),
+        ("holder", "C4 chi tiene il job muore"),
+    ],
+)
+def test_c4_reads_what_is_left_of_a_hung_browser_each_way_it_is_ended(
+    tmp_path: Path, killed: dict[str, Any], word: str, how: str, row: str
+) -> None:
+    tree = ((10, "node.exe"), (11, "chrome.exe"), (12, "chrome.exe"))
+    made = script().Killed(**{"tree": tree, "suspended": 2, **killed})
+    fake = with_uv(FakePc(killings={how: made}))
+    report = measured(tmp_path, fake, "C")
+
+    assert report.rows[row].word == word
+    expected = "SALTATO" if how == "job" and word == "SALTATO" else "PASSATO"
+    assert report.rows["C4 la cartella dopo"].word == expected
+
+
+@pytest.mark.parametrize(
+    ("jobbed", "word"),
+    [
+        ((("node.exe", True), ("chrome.exe", False)), "RIAPRE"),
+        ((("node.exe", True), ("chrome.exe", script().Failure("errore 5"))), "SALTATO"),
+        ((), "SALTATO"),
+    ],
+)
+def test_c4_in_the_job_wants_every_process_of_the_tree_inside(
+    tmp_path: Path, jobbed: Any, word: str
+) -> None:
+    measure = script()
+    fake = with_uv(FakePc(jobbed=measure.InJob(False, measure.Attempt(measure.TITLE), jobbed)))
+    report = measured(tmp_path, fake, "C")
+
+    assert report.rows["C4 nel job"].word == word
+    assert "il processo dello script, prima: in nessun job" in report.text
+
+
+@pytest.mark.parametrize(
+    "refused", ["CreateJobObjectW: errore 5", "AssignProcessToJobObject: errore 5"]
+)
+def test_c4_a_job_that_cannot_be_made_or_entered_reopens_the_proposal(
+    tmp_path: Path, refused: str
+) -> None:
+    measure = script()
+    jobbed = measure.InJob(True, measure.Attempt(None), refused=refused)
+    report = measured(tmp_path, with_uv(FakePc(jobbed=jobbed)), "C")
+
+    assert report.rows["C4 nel job"] == verdict("RIAPRE")
+    assert refused in report.text
+
+
+def test_c4_a_browser_that_does_not_read_inside_the_job_reopens(tmp_path: Path) -> None:
+    measure = script()
+    jobbed = measure.InJob(True, measure.Attempt(None, "TargetClosedError", "chiuso"), ())
+    report = measured(tmp_path, with_uv(FakePc(jobbed=jobbed)), "C")
+    assert report.rows["C4 nel job"].word == "RIAPRE"
+
+
+def test_c4_a_new_launch_that_does_not_read_after_the_kill_reopens(tmp_path: Path) -> None:
+    measure = script()
+    after = measure.AfterKill(("Default", "lockfile"), ((7, "?"),), measure.Attempt(None, "E", "x"))
+    report = measured(tmp_path, with_uv(FakePc(after=after)), "C")
+    assert report.rows["C4 la cartella dopo"].word == "RIAPRE"
+
+
+@pytest.mark.parametrize(
+    ("bytes_given", "word"),
+    [
+        (None, "PASSATO"),
+        (script().BOM, "RIAPRE"),
+    ],
+)
+def test_c5_the_pipe_into_uv_run_is_judged_by_its_bytes(
+    tmp_path: Path, bytes_given: bytes | None, word: str
+) -> None:
+    key = script().KEY_LINE.encode("ascii")
+    pipe = {} if bytes_given is None else {"powershell.exe": bytes_given + key + b"\r\n"}
+    fake = with_uv(FakePc(pipe=pipe))
+    report = measured(tmp_path, fake, "C", "a-secco")
+
+    assert report.rows["C5 il tubo fino a uv"] == verdict(word)
+    launch = next(
+        call
+        for call in fake.ran
+        if Path(call.argv[0]).name == "powershell.exe"
+        and "uv.exe" in base64.b64decode(call.argv[-1]).decode("utf-16-le")
+    )
+    line = base64.b64decode(launch.argv[-1]).decode("utf-16-le")
+    assert launch.argv[1:4] == ("-NoProfile", "-NonInteractive", "-EncodedCommand")
+    assert "| & 'C:\\uv\\uv.exe' run --no-sync python " in line
+    assert "Set-Location -LiteralPath " in line
+    assert launch.env is not None and "PSModulePath" not in launch.env
+
+
+def test_c5_without_the_variable_of_uv_is_not_measured(tmp_path: Path) -> None:
+    report = measured(tmp_path, FakePc(), "C", "a-secco")
+    assert report.rows["C5 il tubo fino a uv"].word == "SALTATO"
+
+
+@pytest.mark.parametrize(
+    ("changed", "word"),
+    [
+        ({}, "PASSATO"),
+        ({"received": b"altro"}, "RIAPRE"),
+        ({"second": "connesso"}, "RIAPRE"),
+        ({"remote": "connesso"}, "RIAPRE"),
+        ({"remote": "nessuna risposta in 30 s"}, "RIAPRE"),
+        ({"dacl": f"D:P(A;;FA;;;{USER_SID})(A;;FA;;;WD)"}, "RIAPRE"),
+        ({"remote": "rifiutato, errore 231"}, "RIAPRE"),
+        ({"second": "connesso", "remote": "connesso"}, "RIAPRE"),
+        ({"dacl": script().Failure("GetSecurityInfo: errore 5")}, "SALTATO"),
+        ({"made": script().Failure("CreateNamedPipeW: errore 5")}, "SALTATO"),
+    ],
+)
+def test_c5_the_channel_lets_in_the_same_user_alone(
+    tmp_path: Path, changed: dict[str, Any], word: str
+) -> None:
+    measure = script()
+    channel = {
+        "made": None,
+        "received": measure.KEY_LINE.encode("ascii"),
+        "second": "rifiutato, errore 231",
+        "remote": "rifiutato, errore 5",
+        "dacl": f"D:P(A;;FA;;;{USER_SID})",
+        **changed,
+    }
+    fake = with_uv(FakePc(piped=measure.Channel(**channel)))
+    report = measured(tmp_path, fake, "C", "a-secco")
+
+    assert report.rows["C5 il canale"] == verdict(word)
+    never_in(report.text, fake)
+
+
+def test_the_dry_run_of_part_c_launches_no_browser_and_writes_a_clean_file(tmp_path: Path) -> None:
+    fake = with_uv(FakePc())
+    code, text = dry(tmp_path, fake, "C")
+
+    assert code == 0, text
+    assert not [
+        one
+        for one in fake.browsers
+        if one[0] in ("sandboxed", "alone", "held", "in_a_job", "hung", "after_kill")
+    ]
+    assert fake.awakened == [] and fake.pauses == 0
+    assert "a secco: nessun browser lanciato, nessun processo sospeso, nessun job" in text
+    assert "a secco: nessuna attesa" in text
+    assert "il vault è chiuso, l'account è lasciato" in text
+    never_in(text, fake)
+
+
+def test_part_c_for_real_wants_a_terminal(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(sys, "stdin", io.StringIO())
+    out = tmp_path / "misura.txt"
+    assert script().main(["C", "--out", str(out)]) == 2
+    assert not out.exists()
+
+
+def test_the_types_of_the_processes_are_read_with_their_empty_fields() -> None:
+    said = (
+        "77\n77 1 powershell.exe  \n11 10 chrome.exe  \n12 11 chrome.exe renderer \n"
+        "14 11 chrome.exe utility network.mojom.NetworkService\nrotta\n"
+    )
+    table = script().typed_from(said)
+    assert table == {
+        11: (10, "chrome.exe", "", ""),
+        12: (11, "chrome.exe", "renderer", ""),
+        14: (11, "chrome.exe", "utility", "network.mojom.NetworkService"),
+    }
+    assert [one.pid for one in script().tree_of(10, table)] == [10, 11, 12, 14]
+    assert script().main_of(script().tree_of(10, table)).pid == 11
+
+
+@pytest.mark.parametrize(
+    ("rows", "s2"),
+    [
+        (
+            {"C1 senza finestra": verdict("PASSATO"), "C1 con la finestra": verdict("PASSATO")},
+            "si legge",
+        ),
+        (
+            {"C1 senza finestra": verdict("PASSATO"), "C1 con la finestra": verdict("SALTATO")},
+            "non comincia",
+        ),
+        (
+            {
+                "C1 senza finestra": verdict("RIAPRE", True),
+                "C1 con la finestra": verdict("PASSATO"),
+            },
+            "non comincia",
+        ),
+        ({"C1 senza finestra": verdict("PASSATO")}, "non comincia"),
+    ],
+)
+def test_part_c_lets_s2_start_only_with_both_rows_of_c1_passed(
+    rows: dict[str, Any], s2: str
+) -> None:
+    decided = script().strata_c(rows)
+    assert decided["S2"][0].startswith(s2)
+    assert decided["S1"][0] == script().ELSEWHERE

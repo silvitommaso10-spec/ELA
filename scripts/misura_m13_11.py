@@ -4,6 +4,8 @@
     uv run python scripts/misura_m13_11.py B              # con Tommaso: il vault
     uv run python scripts/misura_m13_11.py A --a-secco    # nessun browser lanciato, nessuna domanda
     uv run python scripts/misura_m13_11.py B --a-secco    # nessun account: un vault finto, suo
+    uv run python scripts/misura_m13_11.py C              # con Tommaso: ciò che A e B non dicono
+    uv run python scripts/misura_m13_11.py C --a-secco    # nessun browser, nessun account
 
 **La lancia Tommaso sul PC, dal repository, in PowerShell, con l'interprete e mai con ``ela.exe``**
 (SPEC di M13.11, parte prima, «La misura»; decisione 17). Scrive tutto in un file nei Downloads,
@@ -32,6 +34,13 @@ quali cominciano secondo la regola recepita.
   di lanciarlo** (B1); il login e lo sblocco come K1–K3 di M13.9, con la chiave **solo in memoria**
   e ai figli **solo come** ``BW_SESSION``, mai in ``argv`` (B2); il tubo di PowerShell 5.1 e 7, con
   due programmi dello script e mai la chiave vera (B3).
+* **Parte C**, con Tommaso (decisione 212, «La parte C della misura» della SPEC): i file sono quelli
+  di A2 (C0); il sandbox del browser del profilo come lo lancia ELA, dal token di ogni processo e da
+  ``chrome://sandbox``, e chi scrive «Sandbox cannot access executable» (C1); la chiave del vault
+  non usata per un'ora e un minuto, con due controlli soli (C2); chi tiene la cartella del profilo,
+  un secondo lancio e la finestra (C3); il Job Object, con un browser appeso, e il nodo che muore
+  (C4); la strada della chiave fino al processo del nodo, il tubo fino a ``uv run`` e una pipe con
+  nome (C5). **Più di un'ora**: C2 apre il vault all'inizio e lo controlla alla fine.
 
 **Le recinzioni**: nessun sito vero — le pagine le serve lo script su ``127.0.0.1`` —; ogni cartella
 di profilo sotto una cartella temporanea dello script, cancellata alla fine e verificata; **del
@@ -85,10 +94,16 @@ from typing import Any, Final, Protocol, TextIO
 from urllib.parse import unquote, urlsplit
 
 from ela.composition.root import BROWSER_CLOSE_GRACE_SECONDS
-from ela.infrastructure.machine.account import LAUNCH_ARGUMENTS, AccountChrome, reports_in
+from ela.infrastructure.machine.account import (
+    LAUNCH_ARGUMENTS,
+    WINDOW_ARGUMENTS,
+    AccountChrome,
+    reports_in,
+)
 from ela.infrastructure.machine.browser import GONE_SECONDS, PlaywrightBrowser, _process_of
 from ela.infrastructure.machine.windows import POWERSHELL, encoded, without_module_path
 from ela.tools.terminal import CLOSED_PATH, LANGUAGE
+from ela.tools.vault import VAULT_OPEN_SECONDS
 
 ROOT: Final = Path(__file__).resolve().parents[1]
 EMAIL: Final = re.compile(r"[A-Za-z0-9._%+-]+(?:@|%40)[A-Za-z0-9.-]+\.[A-Za-z]{2,}")
@@ -609,6 +624,16 @@ class Machine(Protocol):
     def sddl(self, folder: Path) -> str | Failure: ...
     def closings(self, kind: str, url: str, folder: Path, *, how: str) -> Closings: ...
     def orphans(self, kind: str, url: str, folder: Path, *, how: str) -> Orphans: ...
+    def sandboxed(self, url: str, folder: Path, *, window: bool) -> Sandboxed: ...
+    def alone(self, cft: Path, folder: Path) -> Alone: ...
+    def held(self, url: str, folder: Path, cft: Path) -> Held: ...
+    def in_a_job(self, url: str, folder: Path) -> InJob: ...
+    def hung(self, url: str, folder: Path, *, how: str) -> Killed: ...
+    def after_kill(self, url: str, folder: Path) -> AfterKill: ...
+    def channel(self) -> Channel: ...
+    def clock(self) -> tuple[float, float]: ...
+    def pause(self, seconds: float) -> None: ...
+    def awake(self, on: bool) -> Failure | None: ...
 
 
 # ---------------------------------------------------------------------------------------------
@@ -941,6 +966,7 @@ class Pc:
 
     def __init__(self) -> None:
         self.environ: Mapping[str, str] = os.environ
+        self._win: Windows | None = None
 
     # Who and where ------------------------------------------------------------------------
 
@@ -1496,6 +1522,432 @@ class Pc:
             return asyncio.run(work())
         except Exception as error:  # noqa: BLE001 — whatever a browser raises is the answer
             return Orphans(error=f"{type(error).__name__}: {first_line(str(error))}")
+
+    # La parte C ---------------------------------------------------------------------------------
+
+    def _windows(self) -> Windows:
+        if self._win is None:
+            self._win = Windows()
+        return self._win
+
+    def _typed(self) -> dict[int, tuple[int, str, str, str]] | Failure:
+        ran = self.powershell(PROCESS_TYPES)
+        if isinstance(ran, Failure):
+            return ran
+        if ran.code != 0:
+            return Failure(f"uscita {ran.code}: {first_line(ran.err)}")
+        return typed_from(ran.out) or Failure(
+            "Win32_Process non ha dato una tabella che lo script legge"
+        )
+
+    def _seen(self, driver: int) -> tuple[Seen, ...]:
+        table = self._typed()
+        if isinstance(table, Failure):
+            return (Seen(driver, "?", token=table),)
+        windows = self._windows()
+        return tuple(
+            Seen(one.pid, one.name, one.kind, one.sub, windows.token(one.pid))
+            for one in tree_of(driver, table)
+        )
+
+    @contextlib.asynccontextmanager
+    async def _driver_logged(self, log: Path) -> AsyncIterator[tuple[Any, Any]]:
+        """A driver whose stderr goes to ``log``, with ``DEBUG=pw:browser``: what the browser
+        writes on its own stderr, as the driver logs it. Only the driver's logging changes."""
+        from playwright.async_api import async_playwright
+
+        manager = async_playwright()
+        with log.open("w", encoding="utf-8") as sink, variable("DEBUG", "pw:browser"):
+            before = sys.stderr
+            sys.stderr = sink
+            try:
+                playwright = await manager.start()
+            finally:
+                sys.stderr = before
+        try:
+            yield manager, playwright
+        finally:
+            await self._down(manager, playwright)
+
+    async def _sandbox_page(self, context: Any) -> tuple[str, ...] | Failure:
+        try:
+            page = await context.new_page()
+            await page.goto(SANDBOX_PAGE, timeout=NAVIGATION_MS)
+            text = ""
+            started = time.monotonic()
+            while time.monotonic() - started < PAGE_SECONDS:
+                text = str(await page.evaluate("document.body ? document.body.innerText : ''"))
+                if RENDERER in text.lower():
+                    break
+                await asyncio.sleep(0.5)
+            lines = [line.strip()[:300] for line in text.splitlines() if line.strip()]
+            return tuple(lines[:PAGE_LINES]) or Failure("la pagina è vuota")
+        except Exception as error:  # noqa: BLE001 — what the browser raises is the answer
+            return Failure(f"{type(error).__name__}: {first_line(str(error))}")
+
+    def sandboxed(self, url: str, folder: Path, *, window: bool) -> Sandboxed:
+        log = folder.with_name(f"{folder.name}-stderr.txt")
+
+        async def work() -> Sandboxed:
+            options = self._profile_options(folder, window=window, whole=False)
+            async with self._driver_logged(log) as (manager, playwright):
+                context = await playwright.chromium.launch_persistent_context(
+                    str(folder), **options
+                )
+                try:
+                    page = context.pages[0] if context.pages else await context.new_page()
+                    await page.goto(url, timeout=NAVIGATION_MS)
+                    title = str(await page.title())
+                    driver = _process_of(manager)
+                    tree = await asyncio.to_thread(self._seen, driver.pid) if driver else ()
+                    text = await self._sandbox_page(context)
+                finally:
+                    await _within(context.close, CLOSE_WITHIN)
+            return Sandboxed(Attempt(title), tree, text, browser_lines(log))
+
+        try:
+            return asyncio.run(work())
+        except Exception as error:  # noqa: BLE001 — whatever a browser raises is the answer
+            return Sandboxed(
+                Attempt(None, type(error).__name__, first_line(str(error))), log=browser_lines(log)
+            )
+
+    def alone(self, cft: Path, folder: Path) -> Alone:
+        argv = [str(cft), "--headless", "--dump-dom", f"--user-data-dir={folder}", "about:blank"]
+        log = folder.with_name(f"{folder.name}-stderr.txt")
+        seen: dict[int, Seen] = {}
+        with log.open("wb") as sink:
+            try:
+                process = subprocess.Popen(
+                    argv, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=sink
+                )
+            except OSError as error:
+                number = getattr(error, "winerror", None) or error.errno
+                return Alone(Launched(False, error=number, sentence=str(error.strerror or error)))
+            started, ended = time.monotonic(), False
+            try:
+                while time.monotonic() - started < ALONE_SECONDS:
+                    if process.poll() is not None:
+                        ended = True
+                        break
+                    table = self._typed()
+                    if not isinstance(table, Failure):
+                        seen.update((one.pid, one) for one in tree_of(process.pid, table))
+                    time.sleep(1.0)
+            finally:
+                if not ended:
+                    self.kill_tree(process.pid)
+                with contextlib.suppress(subprocess.TimeoutExpired):
+                    process.wait(10.0)
+        text = log.read_text(encoding="utf-8", errors="replace")
+        lines = tuple(line for line in text.splitlines() if SANDBOX_SAID in line)
+        first = first_line(text, 120)
+        code = process.returncode if ended else -1
+        return Alone(
+            Launched(True, code, first, timed_out=not ended), lines, tuple(seen.values()), ended
+        )
+
+    def _window(self, cft: Path, folder: Path) -> Launched:
+        """The binary launched as the window of the login by hand is: its closed list of arguments,
+        the folder, the folder of the crashes, no address, the closed environment."""
+        argv = [str(cft), f"--user-data-dir={folder}", reports_in(folder), *WINDOW_ARGUMENTS]
+        try:
+            process = subprocess.Popen(
+                argv,
+                env=self._closed(),
+                stdin=subprocess.DEVNULL,
+                stdout=subprocess.DEVNULL,
+                stderr=subprocess.DEVNULL,
+            )
+        except OSError as error:
+            number = getattr(error, "winerror", None) or error.errno
+            return Launched(False, error=number, sentence=str(error.strerror or error))
+        try:
+            process.wait(WINDOW_SECONDS)
+            return Launched(True, process.returncode)
+        except subprocess.TimeoutExpired:
+            self.kill_tree(process.pid)
+            with contextlib.suppress(subprocess.TimeoutExpired):
+                process.wait(10.0)
+            return Launched(True, -1, timed_out=True)
+
+    def held(self, url: str, folder: Path, cft: Path) -> Held:
+        windows = self._windows()
+        lock = folder / "lockfile"
+
+        def opened() -> str:
+            try:
+                with lock.open("rb"):
+                    return "aperto"
+            except OSError as error:
+                return f"errore {getattr(error, 'winerror', None) or error.errno}"
+
+        async def second(options: dict[str, Any]) -> Attempt:
+            async def work() -> str:
+                async with self._driver() as (_, playwright):
+                    context = await playwright.chromium.launch_persistent_context(
+                        str(folder), **options
+                    )
+                    try:
+                        page = context.pages[0] if context.pages else await context.new_page()
+                        await page.goto(url, timeout=NAVIGATION_MS)
+                        return str(await page.title())
+                    finally:
+                        await _within(context.close, CLOSE_WITHIN)
+
+            try:
+                return Attempt(title=await asyncio.wait_for(work(), HELD_SECONDS))
+            except Exception as error:  # noqa: BLE001 — what a second launch raises is the answer
+                return Attempt(None, type(error).__name__, first_line(str(error)))
+
+        def alive(pid: int | None) -> bool:
+            table = self._typed()
+            return pid is not None and not isinstance(table, Failure) and pid in table
+
+        async def work() -> Held:
+            options = self._profile_options(folder, window=False, whole=False)
+            async with self._driver() as (manager, playwright):
+                context = await playwright.chromium.launch_persistent_context(
+                    str(folder), **options
+                )
+                try:
+                    page = context.pages[0] if context.pages else await context.new_page()
+                    await page.goto(url, timeout=NAVIGATION_MS)
+                    title = str(await page.title())
+                    driver = _process_of(manager)
+                    table = await asyncio.to_thread(self._typed)
+                    tree = (
+                        tree_of(driver.pid, table)
+                        if driver and not isinstance(table, Failure)
+                        else []
+                    )
+                    main = main_of(tree)
+                    pid = main.pid if main else None
+                    running = names_in(folder)
+                    said = opened()
+                    holders = await asyncio.to_thread(windows.holders, lock)
+                    pages = len(context.pages)
+                    started = time.monotonic()
+                    other = await second(options)
+                    seconds = time.monotonic() - started
+                    after_second = len(context.pages)
+                    alive_second = await asyncio.to_thread(alive, pid)
+                    window = await asyncio.to_thread(self._window, cft, folder)
+                    await asyncio.sleep(1.0)
+                    after_window = len(context.pages)
+                    alive_window = await asyncio.to_thread(alive, pid)
+                finally:
+                    await _within(context.close, CLOSE_WITHIN)
+            return Held(
+                Attempt(title),
+                pid,
+                running,
+                said,
+                holders,
+                other,
+                seconds,
+                pages,
+                after_second,
+                alive_second,
+                window,
+                after_window,
+                alive_window,
+                names_in(folder),
+                windows.holders(lock),
+            )
+
+        try:
+            return asyncio.run(work())
+        except Exception as error:  # noqa: BLE001 — whatever a browser raises is the answer
+            return Held(Attempt(None, type(error).__name__, first_line(str(error))))
+
+    def in_a_job(self, url: str, folder: Path) -> InJob:
+        windows = self._windows()
+        itself = windows.in_any_job(os.getpid())
+        job = windows.job()
+        if isinstance(job, Failure):
+            return InJob(itself, Attempt(None), refused=job.said)
+
+        async def work() -> InJob:
+            from playwright.async_api import async_playwright
+
+            manager = async_playwright()
+            playwright = await manager.start()
+            try:
+                driver = _process_of(manager)
+                if driver is None:
+                    return InJob(itself, Attempt(None), error="il processo del driver non si legge")
+                problem = windows.assign(job, driver.pid)
+                if problem is not None:
+                    return InJob(itself, Attempt(None), refused=problem.said)
+                options = self._profile_options(folder, window=False, whole=False)
+                context = await playwright.chromium.launch_persistent_context(
+                    str(folder), **options
+                )
+                try:
+                    page = context.pages[0] if context.pages else await context.new_page()
+                    await page.goto(url, timeout=NAVIGATION_MS)
+                    title = str(await page.title())
+                    table = await asyncio.to_thread(self._typed)
+                    if isinstance(table, Failure):
+                        return InJob(itself, Attempt(title), error=table.said)
+                    members = tuple(
+                        (one.name, windows.contains(job, one.pid))
+                        for one in tree_of(driver.pid, table)
+                    )
+                finally:
+                    await _within(context.close, CLOSE_WITHIN)
+                return InJob(itself, Attempt(title), members)
+            finally:
+                await self._down(manager, playwright)
+
+        try:
+            return asyncio.run(work())
+        except Exception as error:  # noqa: BLE001 — whatever a browser raises is the answer
+            return InJob(itself, Attempt(None, type(error).__name__, first_line(str(error))))
+        finally:
+            windows.end_job(job)
+            windows.close(job)
+
+    def _hang_and_end(self, tree: Sequence[tuple[int, str]], end: Callable[[], object]) -> Killed:
+        """Suspend every process of the browser in ``tree`` — not the driver —, then ``end``; what
+        is alive ``GONE_SECONDS`` after; then the script's own cleanup, verified."""
+        windows = self._windows()
+        suspended = sum(windows.suspend(pid) for pid, name in tree if name.lower() != "node.exe")
+        end()
+        time.sleep(GONE_SECONDS)
+        after = self.processes()
+        left = still(tree, after) if not isinstance(after, Failure) else tuple(tree)
+        for pid, _ in left:
+            self.kill_tree(pid)
+        remaining = left
+        for _ in range(10):
+            final = self.processes()
+            remaining = still(tree, final) if not isinstance(final, Failure) else left
+            if not remaining:
+                break
+            time.sleep(0.5)
+        return Killed(tuple(tree), suspended, left, remaining)
+
+    def hung(self, url: str, folder: Path, *, how: str) -> Killed:
+        if how == "holder":
+            return self._holder_died(url, folder)
+        windows = self._windows()
+        job = windows.job() if how == "job" else None
+        if isinstance(job, Failure):
+            return Killed(error=job.said)
+
+        async def work() -> Killed:
+            from playwright.async_api import async_playwright
+
+            manager = async_playwright()
+            playwright = await manager.start()
+            try:
+                driver = _process_of(manager)
+                if driver is None:
+                    return Killed(error="il processo del driver non si legge")
+                if job is not None:
+                    problem = windows.assign(job, driver.pid)
+                    if problem is not None:
+                        return Killed(error=problem.said)
+                options = self._profile_options(folder, window=False, whole=False)
+                context = await playwright.chromium.launch_persistent_context(
+                    str(folder), **options
+                )
+                page = context.pages[0] if context.pages else await context.new_page()
+                await page.goto(url, timeout=NAVIGATION_MS)
+                table = await asyncio.to_thread(self.processes)
+                if isinstance(table, Failure):
+                    return Killed(error=f"i processi non si leggono: {table.said}")
+                tree = (
+                    (driver.pid, table.get(driver.pid, (0, "?"))[1]),
+                    *descendants(driver.pid, table),
+                )
+                pid = driver.pid
+                end = (
+                    (lambda: windows.end_job(job))
+                    if job is not None
+                    else (lambda: windows.terminate(pid))
+                )
+                return await asyncio.to_thread(self._hang_and_end, tree, end)
+            finally:
+                await self._down(manager, playwright)
+
+        try:
+            return asyncio.run(work())
+        except Exception as error:  # noqa: BLE001 — whatever a browser raises is the answer
+            return Killed(error=f"{type(error).__name__}: {first_line(str(error))}")
+        finally:
+            if job is not None:
+                windows.close(job)
+
+    def _holder_died(self, url: str, folder: Path) -> Killed:
+        """«C4 chi tiene il job muore»: the fake node is a child of the script running
+        :func:`holder`; the script ends **its interpreter** — the number it said of itself, not the
+        launcher of the venv (ADR 0040 §5) — with ``TerminateProcess``, as a window closed with
+        the X."""
+        windows = self._windows()
+        options = self._profile_options(folder, window=False, whole=False)
+        asked = json.dumps({"folder": str(folder), "options": options, "url": url})
+        log = folder.with_name(f"{folder.name}-nodo-stderr.txt")
+        with log.open("wb") as sink:
+            child = subprocess.Popen(
+                [sys.executable, "-c", HOLDER, str(Path(__file__).resolve())],
+                stdin=subprocess.PIPE,
+                stdout=subprocess.PIPE,
+                stderr=sink,
+            )
+        out, into = child.stdout, child.stdin
+        try:
+            assert out is not None and into is not None  # noqa: S101 — both are pipes
+            into.write(asked.encode("utf-8") + b"\n")
+            into.flush()
+            answer: list[bytes] = []
+
+            def read() -> None:
+                answer.append(out.readline())
+
+            reading = threading.Thread(target=read, daemon=True)
+            reading.start()
+            reading.join(HELD_SECONDS)
+            said = parsed(answer[0].decode("utf-8", "replace")) if answer else None
+            if not isinstance(said, dict) or "pid" not in said:
+                why = said.get("error") if isinstance(said, dict) else None
+                tail = log.read_text(encoding="utf-8", errors="replace").strip().splitlines()
+                return Killed(
+                    error=f"il nodo finto non è partito: {why or 'nessuna risposta'}"
+                    + (f"; l'ultima riga del suo stderr: {tail[-1][:200]}" if tail else "")
+                )
+            table = self.processes()
+            if isinstance(table, Failure):
+                return Killed(error=f"i processi non si leggono: {table.said}")
+            driver = int(said["driver"])
+            tree = ((driver, table.get(driver, (0, "?"))[1]), *descendants(driver, table))
+            return self._hang_and_end(tree, lambda: windows.terminate(int(said["pid"])))
+        finally:
+            if child.poll() is None:
+                self.kill_tree(child.pid)
+            with contextlib.suppress(subprocess.TimeoutExpired):
+                child.wait(10.0)
+
+    def after_kill(self, url: str, folder: Path) -> AfterKill:
+        names = names_in(folder)
+        holders = self._windows().holders(folder / "lockfile")
+        return AfterKill(names, holders, self.cft_title(url, folder, window=False, whole=False))
+
+    def channel(self) -> Channel:
+        return self._windows().channel(KEY_LINE.encode("ascii"))
+
+    def clock(self) -> tuple[float, float]:
+        """The clock that stops while the PC sleeps (``QueryUnbiasedInterruptTime``), and the
+        wall's: between them, a sleep shows."""
+        return self._windows().unbiased(), time.time()
+
+    def pause(self, seconds: float) -> None:
+        time.sleep(max(0.0, seconds))
+
+    def awake(self, on: bool) -> Failure | None:
+        return self._windows().awake(on)
 
 
 # ---------------------------------------------------------------------------------------------
@@ -2304,26 +2756,24 @@ def invented_item(value: str, addresses: Sequence[str]) -> bytes:
     return base64.b64encode(json.dumps(item).encode("utf-8"))
 
 
-def b1(report: Report, machine: Machine, work: Work, *, real: bool) -> Bw | None:
-    report.step("B1 — il programma del vault, e che sia di Bitwarden prima di lanciarlo")
+def b1(report: Report, machine: Machine, work: Work, *, real: bool, row: str = "B1") -> Bw | None:
+    report.step(f"{row} — il programma del vault, e che sia di Bitwarden prima di lanciarlo")
     if real:
         path = Path.home() / ".ela" / "bin" / "bw.exe"
         if not machine.is_file(path):
-            report.row(
-                "B1", "SALTATO", f"{path} non c'è: il passo 5 della guida; bw non è lanciato"
-            )
+            report.row(row, "SALTATO", f"{path} non c'è: il passo 5 della guida; bw non è lanciato")
             return None
         facts = machine.file_facts([path])
         one = None if isinstance(facts, Failure) else facts.get(path)
         if one is None:
             why = facts.said if isinstance(facts, Failure) else "nessuna risposta"
-            report.row("B1", "SALTATO", f"la firma non si legge ({why}): bw non è lanciato")
+            report.row(row, "SALTATO", f"la firma non si legge ({why}): bw non è lanciato")
             return None
         report.fact(f"firma: Status {one.status}; il soggetto: {one.subject or 'nessuno'}")
         why_not = not_of_bitwarden(one)
         if why_not is not None:
             report.row(
-                "B1",
+                row,
                 "SALTATO",
                 f"{why_not}: la password principale non si scrive in un programma che non è il "
                 "suo, e bw non è lanciato",
@@ -2345,15 +2795,15 @@ def b1(report: Report, machine: Machine, work: Work, *, real: bool) -> Bw | None
         number = getattr(error, "winerror", None) or error.errno
         report.fact(f"bw --version non parte — errore {number}: {error.strerror or error}")
         if real:
-            report.row("B1", "RIAPRE", "firmato da Bitwarden, e bloccato", stops=True)
+            report.row(row, "RIAPRE", "firmato da Bitwarden, e bloccato", stops=row == "B1")
         else:
             report.failed("il vault finto dello script non parte")
         return None
     report.fact(f"bw --version: {first_line(version.out, 60)!r} ({version.said})")
     if version.code == 0 and version.out:
-        report.row("B1", "PASSATO", "parte, e stampa una versione")
+        report.row(row, "PASSATO", "parte, e stampa una versione")
         return bw
-    report.row("B1", "SALTATO", "è partito ma non ha stampato una versione: il resto non si fa")
+    report.row(row, "SALTATO", "è partito ma non ha stampato una versione: il resto non si fa")
     return None
 
 
@@ -2957,6 +3407,1515 @@ every login and every unlock; its status carries an address, which the file must
 
 
 # ---------------------------------------------------------------------------------------------
+# Parte C: ciò che i due file del 3 dicembre non dicono (decisione 212)
+# ---------------------------------------------------------------------------------------------
+
+A2_REVISION: Final = "1243"
+A2_SHA256: Final[Mapping[str, str]] = {
+    "node.exe": "ba4e6d110e8c1592a1ecd390f6b05f3da124b13871a5be62b341a07a853c6c32",  # noqa: E501  # pragma: allowlist secret — a digest A2 read
+    "chrome-headless-shell.exe": "addfa79abb060e1e514e155ed745d4bf96140bca402735958bb4e223aea0b98c",  # noqa: E501  # pragma: allowlist secret — a digest A2 read
+    "chrome.exe": "9b07943f834485b43c9d54caea2951c78715f9f07070a80ab6658465ebd3e711",  # noqa: E501  # pragma: allowlist secret — a digest A2 read
+}
+"""What A2 read on the PC on 2026-12-03 (A:34, A:52, A:36 of its file): C0 holds the files part C
+launches to them — the verdict of A3 holds for those files and no others (decision 210, 3)."""
+A2_STATUS: Final[Mapping[str, str]] = {
+    "node.exe": "Valid",
+    "chrome-headless-shell.exe": "NotSigned",
+    "chrome.exe": "NotSigned",
+}
+"""The ``Status`` of their signatures, as A2 read it."""
+SANDBOX_SAID: Final = "Sandbox cannot access executable"
+"""The sentence A3.1 saw on the first line of Chrome for Testing launched by itself (A:78)."""
+CHROMIUM_HEAD: Final = re.compile(r"\[(\d+):\d+:")
+"""The head of a line of Chromium's own log, ``[pid:tid:…]``: the number of the process that wrote
+it."""
+RENDERER: Final = "renderer"
+"""The type of a process that draws the pages (``--type=renderer``)."""
+LOW: Final = 0x1000
+"""The RID of the label of the Low integrity, ``S-1-16-4096``. **Closed for the system**: at Low or
+under (Untrusted is ``0``), with a token that is restricted or of an AppContainer."""
+INTEGRITY: Final[Mapping[int, str]] = {
+    0x0000: "Untrusted",
+    0x1000: "Low",
+    0x2000: "Medium",
+    0x2100: "Medium Plus",
+    0x3000: "High",
+    0x4000: "System",
+}
+NOT_CLOSED_SAID: Final = re.compile(r"not sandboxed|unsandboxed|unprotected", re.I)
+CLOSED_SAID: Final = re.compile(r"lockdown|untrusted|restricted|appcontainer", re.I)
+"""What a line of ``chrome://sandbox`` says of a process, in the words of the rule of C1 — words
+from the SPEC's knowledge, not from the repository: the page is written raw for the reviewer."""
+SANDBOX_PAGE: Final = "chrome://sandbox"
+PAGE_LINES: Final = 80
+PAGE_SECONDS: Final = 10.0
+HOUR_AND_A_MINUTE: Final = VAULT_OPEN_SECONDS + 60
+"""When C2 asks the key the second time: the hour of ADR 0063 §3, and a minute."""
+CLOCKS_APART: Final = 60.0
+"""More than this between the clock that stops in a sleep and the wall's, and the PC slept: C2
+is SALTATO."""
+WATCH: Final = 60.0
+"""C2 waits a minute at a time, asking the clock — never one wait of an hour."""
+ALONE_SECONDS: Final = 60.0
+WINDOW_SECONDS: Final = 30.0
+HELD_SECONDS: Final = 120.0
+"""How long the script waits for the fake node of «C4 chi tiene il job muore» to say it is up."""
+PIPE_PREFIX: Final = "\\\\.\\pipe\\ela-misura-m1311-"
+REMOTE_PREFIX: Final = "\\\\localhost\\pipe\\ela-misura-m1311-"
+REMOTE_SECONDS: Final = 30.0
+ERROR_PIPE_CONNECTED: Final = 535
+
+PROCESS_TYPES: Final = """$ProgressPreference = 'SilentlyContinue'
+$ErrorActionPreference = 'Stop'
+try {
+  [Console]::Out.WriteLine($PID)
+  foreach ($p in Get-CimInstance Win32_Process) {
+    $line = [string]$p.CommandLine
+    $type = ''
+    $sub = ''
+    if ($line -match '--type=([^\\s"]+)') { $type = $Matches[1] }
+    if ($line -match '--utility-sub-type=([^\\s"]+)') { $sub = $Matches[1] }
+    $name = [System.Uri]::EscapeDataString([string]$p.Name)
+    $t = [System.Uri]::EscapeDataString($type)
+    $s = [System.Uri]::EscapeDataString($sub)
+    $row = '{0} {1} {2} {3} {4}' -f $p.ProcessId, $p.ParentProcessId, $name, $t, $s
+    [Console]::Out.WriteLine($row)
+  }
+} catch {
+  [Console]::Error.WriteLine($_.Exception.Message)
+  exit 1
+}
+"""
+"""Every process of ``Win32_Process``, with the value of ``--type=`` and ``--utility-sub-type=``
+read **inside PowerShell** from its command line: **the command line never leaves PowerShell**, only
+the two values."""
+
+
+def typed_from(said: str) -> dict[int, tuple[int, str, str, str]]:
+    """What :data:`PROCESS_TYPES` printed, by number: the parent, the name, the type, the
+    sub-type — without the PowerShell that listed them; each line split as it is."""
+    lines = said.splitlines()
+    if not lines or not lines[0].strip().isdigit():
+        return {}
+    itself = int(lines[0])
+    table: dict[int, tuple[int, str, str, str]] = {}
+    for line in lines[1:]:
+        parts = line.split(" ")
+        if len(parts) != 5 or not (parts[0].isdigit() and parts[1].isdigit()):
+            continue
+        if int(parts[0]) != itself:
+            table[int(parts[0])] = (int(parts[1]), *(unquote(one) for one in parts[2:]))  # type: ignore[misc]
+    return table
+
+
+@dataclass(frozen=True)
+class Token:
+    """A process's token as Windows says it — the RID of its integrity, whether it is restricted,
+    whether it is an AppContainer's — and whether the process is in a job."""
+
+    integrity: int
+    restricted: bool
+    appcontainer: bool
+    in_job: bool
+
+
+@dataclass(frozen=True)
+class Seen:
+    """One process of the tree of a driver: its number, its name, its type and sub-type, and its
+    token — or why it was not read."""
+
+    pid: int
+    name: str
+    kind: str = ""
+    sub: str = ""
+    token: Token | Failure | None = None
+
+
+def tree_of(root: int, table: Mapping[int, tuple[int, str, str, str]]) -> list[Seen]:
+    """``root`` and every process whose parentage leads to it, with their types."""
+    plain = {pid: (row[0], row[1]) for pid, row in table.items()}
+    found = [(root, table[root][1] if root in table else "?")]
+    found += descendants(root, plain)
+    return [
+        Seen(pid, name, *(table[pid][2:] if pid in table else ("", "")))  # type: ignore[arg-type]
+        for pid, name in found
+    ]
+
+
+def main_of(tree: Sequence[Seen]) -> Seen | None:
+    """The main process of a browser in a tree: the ``chrome.exe`` without a type."""
+    return next((one for one in tree if one.name.lower() == CFT_EXE and not one.kind), None)
+
+
+def browser_lines(log: Path) -> tuple[str, ...] | Failure:
+    """What the browser wrote on its stdout and stderr, as the driver logged it with
+    ``DEBUG=pw:browser`` (``[pid=N][err] …``) — a :class:`Failure` when no such line reached the
+    file: then nothing is said of the sentence of A3.1."""
+    try:
+        text = log.read_text(encoding="utf-8", errors="replace")
+    except OSError as error:
+        return Failure(f"il registro del driver non si legge ({type(error).__name__})")
+    lines = tuple(line for line in text.splitlines() if "[pid=" in line)
+    return lines or Failure("nessuna riga del browser nel registro del driver")
+
+
+@dataclass(frozen=True)
+class Sandboxed:
+    """C1, one launch: what the browser read, the tree of the driver with the tokens, the page of
+    ``chrome://sandbox`` as the browser said it, and the browser's lines as the driver logged
+    them."""
+
+    attempt: Attempt
+    tree: tuple[Seen, ...] = ()
+    page: tuple[str, ...] | Failure = Failure("non letta")
+    log: tuple[str, ...] | Failure = Failure("non letto")
+
+
+@dataclass(frozen=True)
+class Alone:
+    """C1 (ii): Chrome for Testing by itself as in A3.1 — whether it started, the lines of its
+    stderr with the sentence of A3.1, every process seen under it while it ran, and whether it ended
+    by itself within :data:`ALONE_SECONDS`."""
+
+    launched: Launched
+    lines: tuple[str, ...] = ()
+    tree: tuple[Seen, ...] = ()
+    ended: bool = False
+
+
+@dataclass(frozen=True)
+class Held:
+    """C3: who holds the folder of a profile — the names in it, what opening ``lockfile`` said,
+    who holds it by number —; what a second launch and the window do to the browser that holds it;
+    and the folder after a sound closing."""
+
+    attempt: Attempt
+    main: int | None = None
+    running: tuple[str, ...] = ()
+    opened: str = ""
+    holders: tuple[tuple[int, str], ...] | Failure = ()
+    second: Attempt | None = None
+    second_seconds: float = 0.0
+    pages: int = 0
+    pages_after_second: int = 0
+    alive_after_second: bool = False
+    window: Launched | None = None
+    pages_after_window: int = 0
+    alive_after_window: bool = False
+    after: tuple[str, ...] = ()
+    holders_after: tuple[tuple[int, str], ...] | Failure = ()
+
+
+@dataclass(frozen=True)
+class InJob:
+    """«C4 nel job»: whether the script's process was in a job already, what the browser read
+    inside the job, and for each process of the tree of the driver whether it is in the job."""
+
+    itself: bool | Failure
+    attempt: Attempt
+    members: tuple[tuple[str, bool | Failure], ...] = ()
+    error: str = ""
+    refused: str = ""
+    """What Windows said when the job could not be made or the driver could not enter it: a fact
+    against proposal (b), so RIAPRE — not «not measured»."""
+
+
+@dataclass(frozen=True)
+class Killed:
+    """C4, one way of ending a hung browser: the tree before, how many of its processes the script
+    suspended, what of it was alive ``GONE_SECONDS`` after, and after the script's own cleanup."""
+
+    tree: tuple[tuple[int, str], ...] = ()
+    suspended: int = 0
+    left: tuple[tuple[int, str], ...] = ()
+    remaining: tuple[tuple[int, str], ...] = ()
+    error: str = ""
+
+
+@dataclass(frozen=True)
+class AfterKill:
+    """«C4 la cartella dopo»: the names in the folder, who holds ``lockfile``, and a new launch."""
+
+    names: tuple[str, ...]
+    holders: tuple[tuple[int, str], ...] | Failure
+    attempt: Attempt
+
+
+@dataclass(frozen=True)
+class Channel:
+    """«C5 il canale»: the script's named pipe — what arrived from the same user, what a second
+    client and the same name through the network were told, the DACL read back."""
+
+    made: Failure | None
+    received: bytes | None = None
+    second: str = ""
+    remote: str = ""
+    dacl: str | Failure = Failure("non letto")
+
+
+def shown_token(token: Token | Failure | None) -> str:
+    if token is None:
+        return "non letto"
+    if isinstance(token, Failure):
+        return f"non letto — {token.said}"
+    level = INTEGRITY.get(token.integrity, f"0x{token.integrity:04x}")
+    return (
+        f"integrità {level}, token ristretto {'sì' if token.restricted else 'no'}, AppContainer "
+        f"{'sì' if token.appcontainer else 'no'}, in un job {'sì' if token.in_job else 'no'}"
+    )
+
+
+def closed_for_the_system(token: Token | Failure | None) -> bool | None:
+    """Whether the system says a process is closed: ``None`` when its token was not read."""
+    if not isinstance(token, Token):
+        return None
+    return token.integrity <= LOW and (token.restricted or token.appcontainer)
+
+
+def closed_for_the_browser(pid: int, page: tuple[str, ...] | Failure) -> bool | None:
+    """What the lines of ``chrome://sandbox`` that carry ``pid`` say of it: ``None`` when none
+    does, or none says it in the rule's words."""
+    if isinstance(page, Failure):
+        return None
+    number = re.compile(rf"(?<!\d){pid}(?!\d)")
+    lines = [line for line in page if number.search(line)]
+    if any(NOT_CLOSED_SAID.search(line) for line in lines):
+        return False
+    if any(CLOSED_SAID.search(line) for line in lines):
+        return True
+    return None
+
+
+def c1_verdict(sandboxed: Sandboxed) -> tuple[str, bool, str]:
+    """The rule of C1: every renderer said by at least one source, and closed for every source
+    that says it — or S2 stops (RIAPRE), or S2 waits (SALTATO)."""
+    if not reads(sandboxed.attempt):
+        return (
+            "SALTATO",
+            False,
+            f"il browser non ha letto la pagina: {shown_attempt(sandboxed.attempt)}",
+        )
+    renderers = [one for one in sandboxed.tree if one.kind == RENDERER]
+    if not renderers:
+        return "SALTATO", False, "nessun renderer nell'albero del driver: S2 aspetta"
+    unsaid, opened = 0, 0
+    for one in renderers:
+        said = [
+            answer
+            for answer in (
+                closed_for_the_system(one.token),
+                closed_for_the_browser(one.pid, sandboxed.page),
+            )
+            if answer is not None
+        ]
+        if not said:
+            unsaid += 1
+        elif not all(said):
+            opened += 1
+    if opened:
+        return (
+            "RIAPRE",
+            True,
+            f"{opened} renderer su {len(renderers)} non chiusi per una fonte: ELA chiederebbe un "
+            "sandbox che non c'è — decide il revisore",
+        )
+    if unsaid:
+        return (
+            "SALTATO",
+            False,
+            f"di {unsaid} renderer su {len(renderers)} nessuna fonte detta: S2 aspetta, e "
+            "decide il revisore",
+        )
+    return "PASSATO", False, f"ogni renderer ({len(renderers)}) è chiuso per ogni fonte che lo dice"
+
+
+def printed_by(line: str, tree: Sequence[Seen]) -> str:
+    """Who wrote a line of Chromium's log: the number at its head, looked for in ``tree``."""
+    head = CHROMIUM_HEAD.search(line)
+    if head is None:
+        return "una riga senza il numero di chi la scrive"
+    one = next((seen for seen in tree if seen.pid == int(head.group(1))), None)
+    if one is None:
+        return "un processo che non c'era quando l'albero è stato letto"
+    return f"{one.name}, tipo {one.kind or 'il processo principale'}" + (
+        f" ({one.sub})" if one.sub else ""
+    )
+
+
+def a_job_left(killed: Killed) -> tuple[str, bool, str]:
+    """The rule of the three rows of C4 that end a hung browser."""
+    if killed.error:
+        return "SALTATO", False, f"non misurato: {killed.error}"
+    if not killed.suspended:
+        return "SALTATO", False, "non misurato: nessun processo del browser si è sospeso"
+    if killed.remaining:
+        return "FALLITO", False, "la pulizia dello script lascia dei vivi"
+    if killed.left:
+        return "RIAPRE", False, f"restano dei vivi dopo {GONE_SECONDS} s"
+    return "PASSATO", False, f"non resta niente dopo {GONE_SECONDS} s"
+
+
+BUSY: Final = "errore 231"
+"""What a client of a named pipe is told while the one instance is connected: «busy», not a
+refusal of who it is."""
+
+
+def channel_verdict(channel: Channel) -> tuple[str, bool, str]:
+    if channel.made is not None:
+        return "SALTATO", False, f"la pipe non si crea: {channel.made.said}"
+    if isinstance(channel.dacl, Failure):
+        return "SALTATO", False, f"il DACL della pipe non si rilegge: {channel.dacl.said}"
+    whole = channel.received == KEY_LINE.encode("ascii")
+    remote = channel.remote.startswith("rifiutato") and not channel.remote.endswith(BUSY)
+    refused = channel.second.startswith("rifiutato") and remote
+    alone = len(dacl(channel.dacl)[1]) == 1
+    if whole and refused and alone:
+        return (
+            "PASSATO",
+            False,
+            "la riga arriva intera; il secondo e quello per la rete sono rifiutati",
+        )
+    return "RIAPRE", False, "il canale non fa ciò che la proposta (i) vuole"
+
+
+@dataclass
+class Opened:
+    """C2: the vault of part C, opened when the hour starts."""
+
+    vault: Vault
+    monotonic: float
+    wall: float
+
+
+def c0(report: Report, machine: Machine, found: Found) -> None:
+    report.step("C0 — i file che la parte C lancia sono quelli di A2")
+    registry, how = machine.registry()
+    if fenced(registry, machine.environ):
+        raise FenceBroken("il registro di Playwright è sotto la cartella del Chrome installato")
+    found.registry = registry
+    report.fact(f"il registro di Playwright: {registry} ({how})")
+    revisions = dict(machine.lock())
+    places = {
+        "chrome.exe": ("chromium", CFT_EXE),
+        "chrome-headless-shell.exe": ("chromium-headless-shell", SHELL_EXE),
+    }
+    paths: dict[str, Path | None] = {}
+    for label, (name, exe) in places.items():
+        revision = revisions.get(name)
+        report.fact(f"{name}: revisione {revision} nel lock (A2: {A2_REVISION})")
+        folder = registry / f"{name.replace('-', '_')}-{revision}"
+        paths[label] = next((p for p in machine.pe_files(folder) if p.name == exe), None)
+    node = machine.node()
+    paths["node.exe"] = node if machine.is_file(node) else None
+    found.cft, found.shell, found.node = (
+        paths["chrome.exe"],
+        paths["chrome-headless-shell.exe"],
+        paths["node.exe"],
+    )
+    there = [path for path in paths.values() if path is not None]
+    facts = machine.file_facts(there) if there else {}
+    if isinstance(facts, Failure):
+        report.row("C0", "SALTATO", f"i file non si leggono: {facts.said}")
+        return
+    missing = [label for label, path in paths.items() if path is None]
+    other = []
+    for label, path in paths.items():
+        if path is None:
+            continue
+        one = facts.get(path)
+        if one is None:
+            missing.append(label)
+            continue
+        same = one.sha256 == A2_SHA256[label] and one.status == A2_STATUS[label]
+        report.fact(
+            f"{label}: sha256 {one.sha256}, firma {one.status} — "
+            + ("gli stessi di A2" if same else "DIVERSI da A2")
+        )
+        if not same:
+            other.append(label)
+    if any(revisions.get(name) != A2_REVISION for name, _ in places.values()):
+        other.append("la revisione del lock")
+    if missing:
+        report.row("C0", "SALTATO", f"non c'è: {', '.join(missing)}")
+    elif other:
+        report.row(
+            "C0",
+            "RIAPRE",
+            f"diversi da A2: {', '.join(other)} — A2 e A3 si rifanno sui file nuovi prima "
+            "della prova",
+        )
+    else:
+        report.row(
+            "C0", "PASSATO", "gli stessi file di A2: il verdetto di A3 vale per ciò che C lancia"
+        )
+
+
+def c1(report: Report, machine: Machine, found: Found, work: Work, pages: Pages) -> None:
+    url = pages.url("/")
+    report.fact(
+        f"le opzioni dell'adapter del profilo: {' '.join(LAUNCH_ARGUMENTS)} "
+        f"{reports_in(Path('<cartella>'))}; "
+        "chromium_sandbox: sì"
+    )
+    first: Sandboxed | None = None
+    for window in (False, True):
+        label = "con la finestra" if window else "senza finestra"
+        report.step(f"C1 {label} — il sandbox del browser del profilo, come lo lancia ELA")
+        row = f"C1 {label}"
+        if found.cft is None:
+            report.row(row, "SALTATO", "Chrome for Testing non c'è (C0)")
+            continue
+        sandboxed = machine.sandboxed(
+            url, work.profile(f"c1-{'finestra' if window else 'senza'}"), window=window
+        )
+        if not window:
+            first = sandboxed
+        report.fact(f"la pagina di loopback: {shown_attempt(sandboxed.attempt)}")
+        for one in sandboxed.tree:
+            kind = one.kind or ("il processo principale" if one.name.lower() == CFT_EXE else "—")
+            browser = closed_for_the_browser(one.pid, sandboxed.page)
+            said = {True: "chiuso", False: "NON chiuso", None: "non detto"}[browser]
+            report.fact(
+                f"{one.name}, tipo {kind}{f' ({one.sub})' if one.sub else ''}: il sistema — "
+                f"{shown_token(one.token)}; chrome://sandbox — {said}"
+            )
+        if isinstance(sandboxed.page, Failure):
+            report.fact(f"chrome://sandbox: non letta — {sandboxed.page.said}")
+        else:
+            report.fact(f"chrome://sandbox, com'è ({len(sandboxed.page)} righe):")
+            for line in sandboxed.page:
+                report.fact(f"  | {line}")
+        word, stops, text = c1_verdict(sandboxed)
+        report.row(row, word, text, stops=stops)
+    report.step("C1 la riga — «Sandbox cannot access executable», e chi la scrive")
+    if first is None or found.cft is None:
+        report.row("C1 la riga", "SALTATO", "il lancio di C1 senza finestra non c'è stato")
+        return
+    if isinstance(first.log, Failure):
+        report.fact(f"(i) lo stderr del browser: {first.log.said}")
+    else:
+        said = [line for line in first.log if SANDBOX_SAID in line]
+        report.fact(
+            f"(i) le righe del browser nello stderr del driver: {len(first.log)}; con la frase: "
+            f"{len(said)}"
+        )
+        for line in said:
+            report.fact(f"  | {first_line(line, 300)} — scritta da {printed_by(line, first.tree)}")
+    alone = machine.alone(found.cft, work.profile("c1-da-solo"))
+    report.fact(f"(ii) Chrome for Testing da solo, come in A3.1: {said_of(alone.launched)}")
+    report.fact(
+        f"(ii) finito da sé entro {ALONE_SECONDS:.0f} s: "
+        + ("sì" if alone.ended else "no, l'ha fermato lo script")
+    )
+    for line in alone.lines:
+        report.fact(f"  | {first_line(line, 300)} — scritta da {printed_by(line, alone.tree)}")
+    if not alone.lines:
+        report.fact("(ii) la frase non compare nello stderr")
+    if isinstance(first.log, Failure):
+        report.row("C1 la riga", "SALTATO", "lo stderr del browser non è arrivato al file")
+    elif any(SANDBOX_SAID in line for line in first.log):
+        report.row("C1 la riga", "RIAPRE", "la frase compare anche nel lancio di ELA")
+    else:
+        report.row("C1 la riga", "PASSATO", "la frase non compare nel lancio di ELA")
+
+
+def c2_open(
+    report: Report,
+    ask: Callable[[str], str],
+    machine: Machine,
+    work: Work,
+    made: list[Vault],
+    *,
+    real: bool,
+) -> Opened | None:
+    """C2, the start: a data folder of the measure's own, the server, ``bw login --raw`` with the
+    terminal left to ``bw``, and the first of the two checks — the hour starts here."""
+    bw = b1(report, machine, work, real=real, row="C2 il programma")
+    if bw is None:
+        report.row("C2", "SALTATO", "nessun bw da lanciare: il vault non si apre")
+        return None
+    report.step("C2 — una cartella dei dati nuova, il server, e bw login")
+    if bw.status() != "unauthenticated" or not (bw.data / "data.json").exists():
+        report.row(
+            "C2", "SALTATO", "la cartella dei dati della misura non è nuova, o bw non la scrive"
+        )
+        return None
+    made.append(Vault(bw))
+    vault = made[0]
+    region = "" if real else "com"
+    while region not in SERVERS:
+        region = ask("L'account sta su bitwarden.com o su bitwarden.eu? (com/eu) ").strip().lower()
+    address, host = SERVERS[region]
+    if address is not None:
+        bw.run("config", "server", address)
+    if bw.server() != host:
+        report.row("C2", "SALTATO", f"il server di bw non è {host}: niente login")
+        return None
+    report.fact(f"il server di bw: {host}")
+    if real:
+        report.say(
+            "    Per tutta la misura — più di un'ora — non usare bw su questo PC: un tuo unlock "
+            "chiuderebbe la chiave della misura (K2). Bitwarden può chiederti un codice arrivato "
+            "per email: lo scrivi dentro bw, come la password."
+        )
+        ask("Premi Invio quando sei pronto a scrivere dentro bw: ")
+    key = a_key(report, ask, bw, "login", real=real)
+    if key is None:
+        report.row("C2", "SALTATO", "bw login non ha dato una chiave: il vault non si è aperto")
+        return None
+    vault.keys.append(key)
+    monotonic, wall = machine.clock()
+    vault.unlocked_at = monotonic
+    first = bw.status(key)
+    report.fact(f"il primo controllo, subito: la chiave dice {first}")
+    if real:
+        yes_or_no(
+            ask, report, "bw ti ha chiesto un codice arrivato per email, da dispositivo nuovo?"
+        )
+    if first != "unlocked":
+        report.row("C2", "SALTATO", "la chiave non apre il vault al primo controllo")
+        return None
+    return Opened(vault, monotonic, wall)
+
+
+def c2_check(report: Report, machine: Machine, opened: Opened | None, *, real: bool) -> None:
+    """C2, the end: nothing touched the key since the first check; the second check, an hour and
+    a minute after the login — or, a secco, at once."""
+    report.step("C2 — K3 nella sostanza: la chiave, non usata, dopo l'ora")
+    if opened is None:
+        return
+    due = HOUR_AND_A_MINUTE if real else 0
+    awake = machine.awake(True) if real else None
+    if isinstance(awake, Failure):
+        report.fact(f"il PC tenuto sveglio: no — {awake.said}")
+    try:
+        while machine.clock()[0] - opened.monotonic < due:
+            machine.pause(min(WATCH, due - (machine.clock()[0] - opened.monotonic)))
+    finally:
+        if real:
+            machine.awake(False)
+    monotonic, wall = machine.clock()
+    passed, on_the_wall = monotonic - opened.monotonic, wall - opened.wall
+    state = opened.vault.bw.status(opened.vault.key)
+    report.fact(
+        f"il secondo controllo: {passed:.0f} s dopo il login sull'orologio monotono, "
+        f"{on_the_wall:.0f} s su quello da parete; la chiave dice {state}"
+    )
+    if not real:
+        report.row(
+            "C2", "SALTATO", "a secco: nessuna attesa, e il vault è quello finto dello script"
+        )
+    elif abs(on_the_wall - passed) > CLOCKS_APART:
+        report.row("C2", "SALTATO", "fra i due orologi più di un minuto: il PC ha dormito")
+    elif state == "unlocked":
+        report.row(
+            "C2",
+            "PASSATO",
+            f"la chiave vale dopo {passed:.0f} s senza nessun uso: l'ora di ADR 0063 §3 resta",
+        )
+    elif state == "locked":
+        report.row(
+            "C2",
+            "RIAPRE",
+            "la chiave è caduta da sola prima dell'ora: l'ora e la chiusura di ADR 0063 §3, sul PC",
+        )
+    else:
+        report.row("C2", "SALTATO", f"bw non dice né unlocked né locked ({state})")
+
+
+def c3(report: Report, machine: Machine, found: Found, work: Work, pages: Pages) -> None:
+    report.step("C3 — chi tiene la cartella del profilo, un secondo lancio, e la finestra")
+    if found.cft is None:
+        for row in ("C3 chi la tiene", "C3 un secondo lancio", "C3 la finestra"):
+            report.row(row, "SALTATO", "Chrome for Testing non c'è (C0)")
+        return
+    held = machine.held(pages.url("/"), work.profile("c3"), found.cft)
+    report.fact(f"il primo lancio: {shown_attempt(held.attempt)}")
+    if not reads(held.attempt):
+        for row in ("C3 chi la tiene", "C3 un secondo lancio", "C3 la finestra"):
+            report.row(row, "SALTATO", "il primo browser non ha letto la pagina")
+        return
+    report.fact(f"mentre gira, nella cartella: {', '.join(held.running) or 'niente'}")
+    report.fact(f"lockfile aperto in lettura: {held.opened}")
+    holders = held.holders
+    shown = "non letti — " + holders.said if isinstance(holders, Failure) else counted(holders)
+    report.fact(f"chi tiene lockfile, per il Restart Manager: {shown}")
+    is_main = not isinstance(holders, Failure) and [pid for pid, _ in holders] == [held.main]
+    report.fact(f"è il processo principale del browser: {'sì' if is_main else 'no'}")
+    after = held.holders_after
+    report.fact(f"dopo la chiusura, nella cartella: {', '.join(held.after) or 'niente'}")
+    report.fact(
+        "dopo la chiusura, chi tiene lockfile: "
+        + ("non letti — " + after.said if isinstance(after, Failure) else counted(after))
+    )
+    if isinstance(holders, Failure) or isinstance(after, Failure) or held.main is None:
+        report.row(
+            "C3 chi la tiene",
+            "SALTATO",
+            "il Restart Manager non risponde, o il processo principale non si trova",
+        )
+    elif is_main and not after:
+        report.row(
+            "C3 chi la tiene",
+            "PASSATO",
+            "chi tiene la cartella si legge per pid, prima di lanciare",
+        )
+    else:
+        report.row(
+            "C3 chi la tiene",
+            "RIAPRE",
+            "chi tiene la cartella, su Windows, si legge per un'altra strada",
+        )
+    second = held.second or Attempt(None, "nessun lancio", "")
+    report.fact(
+        f"un secondo lancio sulla stessa cartella: {shown_attempt(second)}, in "
+        f"{held.second_seconds:.1f} s; il primo vivo: {'sì' if held.alive_after_second else 'no'}; "
+        f"le sue pagine: {held.pages} prima, "
+        f"{held.pages_after_second} dopo"
+    )
+    if held.second is None:
+        report.row("C3 un secondo lancio", "SALTATO", "non c'è stato")
+    elif not reads(second) and held.alive_after_second and held.pages_after_second == held.pages:
+        report.row(
+            "C3 un secondo lancio", "PASSATO", "il secondo non legge, e il primo resta com'era"
+        )
+    else:
+        report.row(
+            "C3 un secondo lancio",
+            "RIAPRE",
+            "due browser sulla stessa cartella, o il primo toccato",
+        )
+    if held.window is None:
+        report.row("C3 la finestra", "SALTATO", "non c'è stata")
+        return
+    report.fact(
+        f"la finestra del login, lanciata com'è: {said_of(held.window)}; il primo vivo: "
+        f"{'sì' if held.alive_after_window else 'no'}; le sue pagine dopo: "
+        f"{held.pages_after_window}"
+    )
+    if not held.window.started:
+        report.row("C3 la finestra", "SALTATO", "la finestra non parte")
+    elif (
+        not held.window.timed_out
+        and held.alive_after_window
+        and held.pages_after_window == held.pages_after_second
+    ):
+        report.row(
+            "C3 la finestra",
+            "PASSATO",
+            "la finestra non apre niente nel browser che tiene la cartella",
+        )
+    else:
+        report.row("C3 la finestra", "RIAPRE", "la finestra tocca il browser che tiene la cartella")
+
+
+def c4(report: Report, machine: Machine, found: Found, work: Work, pages: Pages) -> None:
+    rows = (
+        "C4 nel job",
+        "C4 appeso, il driver solo",
+        "C4 appeso, il job chiuso",
+        "C4 chi tiene il job muore",
+        "C4 la cartella dopo",
+    )
+    report.step("C4 — l'uccisione al limite su Windows: il Job Object, con un browser appeso")
+    if found.cft is None:
+        for row in rows:
+            report.row(row, "SALTATO", "Chrome for Testing non c'è (C0)")
+        return
+    url = pages.url("/")
+    inside = machine.in_a_job(url, work.profile("c4-nel-job"))
+    itself = inside.itself
+    report.fact(
+        "il processo dello script, prima: "
+        + (
+            f"non letto — {itself.said}"
+            if isinstance(itself, Failure)
+            else ("in un job" if itself else "in nessun job")
+        )
+    )
+    report.fact(f"nel job, il browser: {shown_attempt(inside.attempt)}")
+    outside = [name for name, there in inside.members if there is False]
+    unread = [name for name, there in inside.members if isinstance(there, Failure)]
+    report.fact(
+        f"l'albero del driver nel job: {len(inside.members) - len(outside) - len(unread)} su "
+        f"{len(inside.members)}"
+    )
+    if inside.refused:
+        report.row("C4 nel job", "RIAPRE", f"il job non regge: {inside.refused}")
+    elif inside.error:
+        report.row("C4 nel job", "SALTATO", f"non misurato: {inside.error}")
+    elif not reads(inside.attempt) or outside:
+        report.row(
+            "C4 nel job", "RIAPRE", "il browser non legge nel job, o un suo processo ne è fuori"
+        )
+    elif unread or not inside.members:
+        report.row("C4 nel job", "SALTATO", "non si legge per ogni processo se è nel job")
+    else:
+        report.row(
+            "C4 nel job", "PASSATO", "legge la pagina, e ogni processo dell'albero è nel job"
+        )
+    folder = work.profile("c4-job-chiuso")
+    for row, how, place in (
+        ("C4 appeso, il driver solo", "driver", work.profile("c4-driver")),
+        ("C4 appeso, il job chiuso", "job", folder),
+        ("C4 chi tiene il job muore", "holder", work.profile("c4-nodo")),
+    ):
+        killed = machine.hung(url, place, how=how)
+        report.fact(f"{row} — l'albero prima: {counted(killed.tree)}; sospesi: {killed.suspended}")
+        report.fact(f"{row} — vivi {GONE_SECONDS} s dopo: {counted(killed.left)}")
+        report.fact(f"{row} — vivi dopo la pulizia dello script: {counted(killed.remaining)}")
+        word, stops, text = a_job_left(killed)
+        report.row(row, word, text, stops=stops)
+    if report.rows.get("C4 appeso, il job chiuso", Verdict("SALTATO")).word == "SALTATO":
+        report.row("C4 la cartella dopo", "SALTATO", "la riga prima non c'è stata")
+        return
+    after = machine.after_kill(url, folder)
+    report.fact(f"dopo l'uccisione, nella cartella: {', '.join(after.names) or 'niente'}")
+    report.fact(
+        "dopo l'uccisione, chi tiene lockfile: "
+        + (
+            "non letti — " + after.holders.said
+            if isinstance(after.holders, Failure)
+            else counted(after.holders)
+        )
+    )
+    report.fact(f"un lancio nuovo sulla stessa cartella: {shown_attempt(after.attempt)}")
+    if reads(after.attempt):
+        report.row(
+            "C4 la cartella dopo", "PASSATO", "il lock di un browser ucciso non tiene niente"
+        )
+    else:
+        report.row(
+            "C4 la cartella dopo",
+            "RIAPRE",
+            "il lancio nuovo non legge: il lock dopo un'uccisione, su Windows",
+        )
+
+
+def uv_line(python: str, first: str, uv: str, second: str, out: str) -> str:
+    return (
+        "$ProgressPreference = 'SilentlyContinue'\n"
+        "[Console]::Out.WriteLine($PSVersionTable.PSVersion.ToString())\n"
+        f"Set-Location -LiteralPath {quoted(str(ROOT))}\n"
+        f"& {quoted(python)} {quoted(first)} | & {quoted(uv)} run --no-sync python "
+        f"{quoted(second)} {quoted(out)}\n"
+    )
+
+
+def uv_argv(shell: str, python: str, first: str, uv: str, second: str, out: str) -> list[str]:
+    return [
+        shell,
+        "-NoProfile",
+        "-NonInteractive",
+        "-EncodedCommand",
+        encoded(uv_line(python, first, uv, second, out)),
+    ]
+
+
+def c5(report: Report, machine: Machine, work: Work) -> None:
+    report.step("C5 — la strada della chiave fino al processo del nodo")
+    first, second = work.root / "primo.py", work.root / "secondo.py"
+    first.write_text(FIRST, encoding="utf-8")
+    second.write_text(SECOND, encoding="utf-8")
+    shell = machine.shells().get("powershell.exe")
+    uv = env_get(machine.environ, "UV")
+    if shell is None or not uv:
+        why = (
+            "powershell.exe non c'è"
+            if shell is None
+            else "la variabile UV non c'è: lo script non è partito da uv run"
+        )
+        report.row("C5 il tubo fino a uv", "SALTATO", why)
+    else:
+        out = work.root / "tubo-uv.bin"
+        argv = uv_argv(str(shell), sys.executable, str(first), uv, str(second), str(out))
+        try:
+            ran = machine.run(argv, env=without_module_path(machine.environ), timeout=180.0)
+        except OSError as error:
+            number = getattr(error, "winerror", None) or error.errno
+            report.row(
+                "C5 il tubo fino a uv", "SALTATO", f"powershell.exe non parte — errore {number}"
+            )
+            ran = None
+        if ran is not None and not out.exists():
+            report.fact(
+                f"il file del secondo programma non è nato ({ran.said}): "
+                f"{first_line(ran.err, 300) or 'niente'}"
+            )
+            report.row("C5 il tubo fino a uv", "SALTATO", "non misurata: il tubo non ha girato")
+        elif ran is not None:
+            piped = read_pipe(out.read_bytes())
+            report.fact(
+                f"powershell.exe {first_line(ran.out, 40) or '?'} → uv run: {piped.size} byte; "
+                f"prima della riga: {piped.before}; la riga: {piped.shape}; fine riga "
+                f"{piped.ending}; la riga non ASCII {piped.other}"
+            )
+            if piped.shape == CLEAN:
+                report.row(
+                    "C5 il tubo fino a uv",
+                    "PASSATO",
+                    f"la riga arriva sola e intera, con la fine {piped.ending}",
+                )
+            else:
+                report.row(
+                    "C5 il tubo fino a uv",
+                    "RIAPRE",
+                    f"la riga arriva {piped.shape}: il ricevente non passa da uv run",
+                )
+    channel = machine.channel()
+    if channel.made is None:
+        arrived = (
+            "intera"
+            if channel.received == KEY_LINE.encode("ascii")
+            else (
+                "niente" if channel.received is None else f"diversa, {len(channel.received)} byte"
+            )
+        )
+        report.fact(f"dallo stesso utente, la riga inventata arriva: {arrived}")
+        report.fact(f"un secondo cliente, con il primo connesso: {channel.second}")
+        report.fact(f"lo stesso nome per la rete, \\\\localhost: {channel.remote}")
+        shown = channel.dacl.said if isinstance(channel.dacl, Failure) else dacl_shown(channel.dacl)
+        report.fact(f"il DACL della pipe, riletto: {shown}")
+    word, stops, text = channel_verdict(channel)
+    report.row("C5 il canale", word, text, stops=stops)
+
+
+def part_c(
+    report: Report,
+    machine: Machine,
+    ask: Callable[[str], str],
+    *,
+    real: bool,
+    work: Work,
+    pages: Pages | None,
+    vaults: list[Vault],
+) -> None:
+    report.say("\n# Parte C — ciò che i due file del 3 dicembre non dicono")
+    found = Found()
+    c0(report, machine, found)
+    opened = c2_open(report, ask, machine, work, vaults, real=real)
+    if real and pages is not None:
+        c1(report, machine, found, work, pages)
+        c3(report, machine, found, work, pages)
+        c4(report, machine, found, work, pages)
+    else:
+        report.step("C1, C3 e C4 — a secco")
+        report.skipped("a secco: nessun browser lanciato, nessun processo sospeso, nessun job")
+    c5(report, machine, work)
+    c2_check(report, machine, opened, real=real)
+
+
+def holder() -> int:
+    """The fake node of «C4 chi tiene il job muore», run in a child of the script: it makes the job,
+    starts the driver and puts it in, launches the browser with the page, says who it is on its
+    stdout, and waits — the script ends it as a window closed with the X ends a node, with neither
+    ``finally`` nor ``atexit``. What it is asked comes on its stdin, as one line of JSON."""
+    asked = json.loads(sys.stdin.readline())
+    windows = Windows()
+
+    async def work() -> int:
+        from playwright.async_api import async_playwright
+
+        job = windows.job()
+        if isinstance(job, Failure):
+            print(json.dumps({"error": job.said}), flush=True)
+            return 1
+        manager = async_playwright()
+        playwright = await manager.start()
+        driver = _process_of(manager)
+        problem = (
+            windows.assign(job, driver.pid) if driver is not None else Failure("nessun driver")
+        )
+        if isinstance(problem, Failure):
+            print(json.dumps({"error": problem.said}), flush=True)
+            return 1
+        context = await playwright.chromium.launch_persistent_context(
+            asked["folder"], **asked["options"]
+        )
+        page = context.pages[0] if context.pages else await context.new_page()
+        await page.goto(asked["url"], timeout=NAVIGATION_MS)
+        title = str(await page.title())
+        print(json.dumps({"pid": os.getpid(), "driver": driver.pid, "title": title}), flush=True)
+        await asyncio.to_thread(sys.stdin.readline)
+        return 0
+
+    return asyncio.run(work())
+
+
+HOLDER: Final = (
+    "import importlib.util, sys\n"
+    "spec = importlib.util.spec_from_file_location('misura_m13_11_nodo', sys.argv[1])\n"
+    "module = importlib.util.module_from_spec(spec)\n"
+    "spec.loader.exec_module(module)\n"
+    "raise SystemExit(module.holder())\n"
+)
+"""How the child of «C4 chi tiene il job muore» runs :func:`holder`: this very file, loaded by its
+path, never as ``__main__``."""
+
+
+# ---------------------------------------------------------------------------------------------
+# Windows, con ctypes: le chiamate della parte C. Nessuna di queste righe gira su un Mac
+# ---------------------------------------------------------------------------------------------
+
+
+class Windows:
+    """The calls of Windows part C makes, through ``ctypes``: each gives what it read, or a
+    :class:`Failure` with the number Windows gave (``GetLastError``). Nothing here needs an
+    administrator, and nothing outlives the script: a job, a pipe and a suspension are the script's
+    own, on its own processes."""
+
+    PROCESS_TERMINATE: Final = 0x0001
+    PROCESS_SET_QUOTA: Final = 0x0100
+    PROCESS_SUSPEND_RESUME: Final = 0x0800
+    PROCESS_QUERY_LIMITED_INFORMATION: Final = 0x1000
+    TOKEN_QUERY: Final = 0x0008
+    TOKEN_USER: Final = 1
+    TOKEN_INTEGRITY_LEVEL: Final = 25
+    TOKEN_IS_APP_CONTAINER: Final = 29
+    JOB_EXTENDED_LIMITS: Final = 9
+    KILL_ON_JOB_CLOSE: Final = 0x2000
+    PIPE_ACCESS_INBOUND: Final = 0x00000001
+    FIRST_PIPE_INSTANCE: Final = 0x00080000
+    REJECT_REMOTE_CLIENTS: Final = 0x00000008
+    GENERIC_WRITE: Final = 0x40000000
+    GENERIC_READ: Final = 0x80000000
+    FILE_SHARE_ALL: Final = 0x00000007
+    OPEN_EXISTING: Final = 3
+    SE_KERNEL_OBJECT: Final = 6
+    DACL_SECURITY_INFORMATION: Final = 0x00000004
+    ES_CONTINUOUS: Final = 0x80000000
+    ES_SYSTEM_REQUIRED: Final = 0x00000001
+    ERROR_MORE_DATA: Final = 234
+
+    def __init__(self) -> None:
+        import ctypes
+        from ctypes import wintypes
+
+        self.c = ctypes
+        self.w = wintypes
+        self.k32 = ctypes.WinDLL("kernel32", use_last_error=True)  # type: ignore[attr-defined]
+        self.adv = ctypes.WinDLL("advapi32", use_last_error=True)  # type: ignore[attr-defined]
+        self.nt = ctypes.WinDLL("ntdll")  # type: ignore[attr-defined]
+        self.rm = ctypes.WinDLL("rstrtmgr")  # type: ignore[attr-defined]
+        handle, dword, boolean = wintypes.HANDLE, wintypes.DWORD, wintypes.BOOL
+        signatures: dict[tuple[Any, str], tuple[Any, list[Any]]] = {
+            (self.k32, "OpenProcess"): (handle, [dword, boolean, dword]),
+            (self.k32, "CloseHandle"): (boolean, [handle]),
+            (self.k32, "GetCurrentProcess"): (handle, []),
+            (self.k32, "TerminateProcess"): (boolean, [handle, wintypes.UINT]),
+            (self.k32, "IsProcessInJob"): (boolean, [handle, handle, ctypes.POINTER(boolean)]),
+            (self.k32, "CreateJobObjectW"): (handle, [ctypes.c_void_p, wintypes.LPCWSTR]),
+            (self.k32, "SetInformationJobObject"): (
+                boolean,
+                [handle, ctypes.c_int, ctypes.c_void_p, dword],
+            ),
+            (self.k32, "AssignProcessToJobObject"): (boolean, [handle, handle]),
+            (self.k32, "TerminateJobObject"): (boolean, [handle, wintypes.UINT]),
+            (self.k32, "CreateNamedPipeW"): (
+                handle,
+                [wintypes.LPCWSTR, dword, dword, dword, dword, dword, dword, ctypes.c_void_p],
+            ),
+            (self.k32, "ConnectNamedPipe"): (boolean, [handle, ctypes.c_void_p]),
+            (self.k32, "DisconnectNamedPipe"): (boolean, [handle]),
+            (self.k32, "CreateFileW"): (
+                handle,
+                [wintypes.LPCWSTR, dword, dword, ctypes.c_void_p, dword, dword, handle],
+            ),
+            (self.k32, "ReadFile"): (
+                boolean,
+                [handle, ctypes.c_void_p, dword, ctypes.POINTER(dword), ctypes.c_void_p],
+            ),
+            (self.k32, "WriteFile"): (
+                boolean,
+                [handle, ctypes.c_void_p, dword, ctypes.POINTER(dword), ctypes.c_void_p],
+            ),
+            (self.k32, "LocalFree"): (ctypes.c_void_p, [ctypes.c_void_p]),
+            (self.k32, "SetThreadExecutionState"): (dword, [dword]),
+            (self.k32, "QueryUnbiasedInterruptTime"): (
+                boolean,
+                [ctypes.POINTER(ctypes.c_ulonglong)],
+            ),
+            (self.adv, "OpenProcessToken"): (boolean, [handle, dword, ctypes.POINTER(handle)]),
+            (self.adv, "GetTokenInformation"): (
+                boolean,
+                [handle, ctypes.c_int, ctypes.c_void_p, dword, ctypes.POINTER(dword)],
+            ),
+            (self.adv, "IsTokenRestricted"): (boolean, [handle]),
+            (self.adv, "GetSidSubAuthorityCount"): (
+                ctypes.POINTER(ctypes.c_ubyte),
+                [ctypes.c_void_p],
+            ),
+            (self.adv, "GetSidSubAuthority"): (ctypes.POINTER(dword), [ctypes.c_void_p, dword]),
+            (self.adv, "ConvertSidToStringSidW"): (
+                boolean,
+                [ctypes.c_void_p, ctypes.POINTER(wintypes.LPWSTR)],
+            ),
+            (self.adv, "ConvertStringSecurityDescriptorToSecurityDescriptorW"): (
+                boolean,
+                [wintypes.LPCWSTR, dword, ctypes.POINTER(ctypes.c_void_p), ctypes.c_void_p],
+            ),
+            (self.adv, "GetSecurityInfo"): (
+                dword,
+                [
+                    handle,
+                    ctypes.c_int,
+                    dword,
+                    ctypes.c_void_p,
+                    ctypes.c_void_p,
+                    ctypes.POINTER(ctypes.c_void_p),
+                    ctypes.c_void_p,
+                    ctypes.POINTER(ctypes.c_void_p),
+                ],
+            ),
+            (self.adv, "ConvertSecurityDescriptorToStringSecurityDescriptorW"): (
+                boolean,
+                [ctypes.c_void_p, dword, dword, ctypes.POINTER(wintypes.LPWSTR), ctypes.c_void_p],
+            ),
+            (self.nt, "NtSuspendProcess"): (ctypes.c_long, [handle]),
+            (self.rm, "RmStartSession"): (dword, [ctypes.POINTER(dword), dword, wintypes.LPWSTR]),
+            (self.rm, "RmEndSession"): (dword, [dword]),
+            (self.rm, "RmRegisterResources"): (
+                dword,
+                [
+                    dword,
+                    wintypes.UINT,
+                    ctypes.POINTER(wintypes.LPCWSTR),
+                    wintypes.UINT,
+                    ctypes.c_void_p,
+                    wintypes.UINT,
+                    ctypes.c_void_p,
+                ],
+            ),
+            (self.rm, "RmGetList"): (
+                dword,
+                [
+                    dword,
+                    ctypes.POINTER(wintypes.UINT),
+                    ctypes.POINTER(wintypes.UINT),
+                    ctypes.c_void_p,
+                    ctypes.POINTER(dword),
+                ],
+            ),
+        }
+        for (library, name), (result, arguments) in signatures.items():
+            function = getattr(library, name)
+            function.restype = result
+            function.argtypes = arguments
+
+    # -- small pieces --------------------------------------------------------------------------
+
+    def _failed(self, what: str) -> Failure:
+        return Failure(f"{what}: errore {self.c.get_last_error()}")  # type: ignore[attr-defined]
+
+    def _valid(self, handle: Any) -> bool:
+        """A handle Windows gave: an integer that is neither ``NULL`` nor ``INVALID_HANDLE_VALUE``
+        — and never a :class:`Failure` that stood where a handle would."""
+        return isinstance(handle, int) and handle not in (0, self.w.HANDLE(-1).value)
+
+    def _open(self, pid: int, access: int) -> Any:
+        return self.k32.OpenProcess(access, False, pid)
+
+    def close(self, handle: Any) -> None:
+        """A handle closed, whether it came back as an integer or sits in a ``HANDLE`` the call
+        filled (a token)."""
+        value = getattr(handle, "value", handle)
+        if self._valid(value):
+            self.k32.CloseHandle(value)
+
+    # -- a process -----------------------------------------------------------------------------
+
+    def token(self, pid: int) -> Token | Failure:
+        """The integrity, the restriction and the AppContainer of a process's token, and whether the
+        process is in a job — all read, never set."""
+        c, w = self.c, self.w
+        process = self._open(pid, self.PROCESS_QUERY_LIMITED_INFORMATION)
+        if not self._valid(process):
+            return self._failed("OpenProcess")
+        try:
+            token = w.HANDLE()
+            if not self.adv.OpenProcessToken(process, self.TOKEN_QUERY, c.byref(token)):
+                return self._failed("OpenProcessToken")
+            try:
+                needed = w.DWORD()
+                self.adv.GetTokenInformation(
+                    token, self.TOKEN_INTEGRITY_LEVEL, None, 0, c.byref(needed)
+                )
+                buffer = c.create_string_buffer(max(needed.value, 64))
+                if not self.adv.GetTokenInformation(
+                    token, self.TOKEN_INTEGRITY_LEVEL, buffer, len(buffer), c.byref(needed)
+                ):
+                    return self._failed("GetTokenInformation(TokenIntegrityLevel)")
+                sid = c.cast(buffer, c.POINTER(c.c_void_p))[0]
+                count = self.adv.GetSidSubAuthorityCount(sid)[0]
+                integrity = int(self.adv.GetSidSubAuthority(sid, count - 1)[0])
+                restricted = bool(self.adv.IsTokenRestricted(token))
+                container = w.DWORD()
+                if not self.adv.GetTokenInformation(
+                    token, self.TOKEN_IS_APP_CONTAINER, c.byref(container), 4, c.byref(needed)
+                ):
+                    return self._failed("GetTokenInformation(TokenIsAppContainer)")
+            finally:
+                self.close(token)
+            inside = w.BOOL()
+            if not self.k32.IsProcessInJob(process, None, c.byref(inside)):
+                return self._failed("IsProcessInJob")
+            return Token(integrity, restricted, bool(container.value), bool(inside.value))
+        finally:
+            self.close(process)
+
+    def in_any_job(self, pid: int) -> bool | Failure:
+        process = self._open(pid, self.PROCESS_QUERY_LIMITED_INFORMATION)
+        if not self._valid(process):
+            return self._failed("OpenProcess")
+        try:
+            inside = self.w.BOOL()
+            if not self.k32.IsProcessInJob(process, None, self.c.byref(inside)):
+                return self._failed("IsProcessInJob")
+            return bool(inside.value)
+        finally:
+            self.close(process)
+
+    def suspend(self, pid: int) -> bool:
+        """``NtSuspendProcess`` on a process of the script's: what makes a browser hung."""
+        process = self._open(pid, self.PROCESS_SUSPEND_RESUME)
+        if not self._valid(process):
+            return False
+        try:
+            return int(self.nt.NtSuspendProcess(process)) == 0
+        finally:
+            self.close(process)
+
+    def terminate(self, pid: int) -> Failure | None:
+        """``TerminateProcess`` on that process alone — what ``Popen.kill()`` does on Windows."""
+        process = self._open(pid, self.PROCESS_TERMINATE)
+        if not self._valid(process):
+            return self._failed("OpenProcess")
+        try:
+            return (
+                None if self.k32.TerminateProcess(process, 1) else self._failed("TerminateProcess")
+            )
+        finally:
+            self.close(process)
+
+    def unbiased(self) -> float:
+        """``QueryUnbiasedInterruptTime``, in seconds: a clock that does not count a sleep."""
+        ticks = self.c.c_ulonglong()
+        self.k32.QueryUnbiasedInterruptTime(self.c.byref(ticks))
+        return ticks.value / 10_000_000
+
+    def awake(self, on: bool) -> Failure | None:
+        flags = self.ES_CONTINUOUS | (self.ES_SYSTEM_REQUIRED if on else 0)
+        return (
+            None
+            if self.k32.SetThreadExecutionState(flags)
+            else self._failed("SetThreadExecutionState")
+        )
+
+    # -- a job ---------------------------------------------------------------------------------
+
+    def job(self) -> Any:
+        """A job of the script's that kills what is in it when its last handle closes."""
+        c, w = self.c, self.w
+
+        class Basic(c.Structure):
+            _fields_ = [
+                ("PerProcessUserTimeLimit", w.LARGE_INTEGER),
+                ("PerJobUserTimeLimit", w.LARGE_INTEGER),
+                ("LimitFlags", w.DWORD),
+                ("MinimumWorkingSetSize", c.c_size_t),
+                ("MaximumWorkingSetSize", c.c_size_t),
+                ("ActiveProcessLimit", w.DWORD),
+                ("Affinity", c.c_size_t),
+                ("PriorityClass", w.DWORD),
+                ("SchedulingClass", w.DWORD),
+            ]
+
+        class Counters(c.Structure):
+            _fields_ = [
+                (name, c.c_ulonglong)
+                for name in ("Read", "Write", "Other", "ReadBytes", "WriteBytes", "OtherBytes")
+            ]
+
+        class Extended(c.Structure):
+            _fields_ = [
+                ("BasicLimitInformation", Basic),
+                ("IoInfo", Counters),
+                ("ProcessMemoryLimit", c.c_size_t),
+                ("JobMemoryLimit", c.c_size_t),
+                ("PeakProcessMemoryUsed", c.c_size_t),
+                ("PeakJobMemoryUsed", c.c_size_t),
+            ]
+
+        job = self.k32.CreateJobObjectW(None, None)
+        if not self._valid(job):
+            return self._failed("CreateJobObjectW")
+        limits = Extended()
+        limits.BasicLimitInformation.LimitFlags = self.KILL_ON_JOB_CLOSE
+        if not self.k32.SetInformationJobObject(
+            job, self.JOB_EXTENDED_LIMITS, c.byref(limits), c.sizeof(limits)
+        ):
+            failed = self._failed("SetInformationJobObject")
+            self.close(job)
+            return failed
+        return job
+
+    def assign(self, job: Any, pid: int) -> Failure | None:
+        process = self._open(pid, self.PROCESS_SET_QUOTA | self.PROCESS_TERMINATE)
+        if not self._valid(process):
+            return self._failed("OpenProcess")
+        try:
+            return (
+                None
+                if self.k32.AssignProcessToJobObject(job, process)
+                else self._failed("AssignProcessToJobObject")
+            )
+        finally:
+            self.close(process)
+
+    def contains(self, job: Any, pid: int) -> bool | Failure:
+        process = self._open(pid, self.PROCESS_QUERY_LIMITED_INFORMATION)
+        if not self._valid(process):
+            return self._failed("OpenProcess")
+        try:
+            inside = self.w.BOOL()
+            if not self.k32.IsProcessInJob(process, job, self.c.byref(inside)):
+                return self._failed("IsProcessInJob")
+            return bool(inside.value)
+        finally:
+            self.close(process)
+
+    def end_job(self, job: Any) -> Failure | None:
+        return None if self.k32.TerminateJobObject(job, 1) else self._failed("TerminateJobObject")
+
+    # -- who holds a file ----------------------------------------------------------------------
+
+    def holders(self, path: Path) -> tuple[tuple[int, str], ...] | Failure:
+        """Who holds ``path``, as the Restart Manager of Windows says it: number and name of the
+        application. Nothing is restarted or closed: the session only asks."""
+        c, w = self.c, self.w
+
+        class Unique(c.Structure):
+            _fields_ = [("dwProcessId", w.DWORD), ("ProcessStartTime", w.FILETIME)]
+
+        class Info(c.Structure):
+            _fields_ = [
+                ("Process", Unique),
+                ("strAppName", w.WCHAR * 256),
+                ("strServiceShortName", w.WCHAR * 64),
+                ("ApplicationType", c.c_int),
+                ("AppStatus", w.ULONG),
+                ("TSSessionId", w.DWORD),
+                ("bRestartable", w.BOOL),
+            ]
+
+        session = w.DWORD()
+        key = c.create_unicode_buffer(33)
+        said = self.rm.RmStartSession(c.byref(session), 0, key)
+        if said:
+            return Failure(f"RmStartSession: errore {said}")
+        try:
+            names = (w.LPCWSTR * 1)(str(path))
+            said = self.rm.RmRegisterResources(session, 1, names, 0, None, 0, None)
+            if said:
+                return Failure(f"RmRegisterResources: errore {said}")
+            needed, count, reasons = w.UINT(0), w.UINT(0), w.DWORD(0)
+            said = self.rm.RmGetList(
+                session, c.byref(needed), c.byref(count), None, c.byref(reasons)
+            )
+            if said == 0:
+                return ()
+            if said != self.ERROR_MORE_DATA:
+                return Failure(f"RmGetList: errore {said}")
+            found = (Info * needed.value)()
+            count = w.UINT(needed.value)
+            said = self.rm.RmGetList(
+                session, c.byref(needed), c.byref(count), found, c.byref(reasons)
+            )
+            if said:
+                return Failure(f"RmGetList: errore {said}")
+            return tuple(
+                (int(found[index].Process.dwProcessId), str(found[index].strAppName))
+                for index in range(count.value)
+            )
+        finally:
+            self.rm.RmEndSession(session)
+
+    # -- the channel ---------------------------------------------------------------------------
+
+    def user_sid(self) -> str | Failure:
+        """The SID of the user who runs the script, read from its token — never written."""
+        c, w = self.c, self.w
+        token = w.HANDLE()
+        if not self.adv.OpenProcessToken(
+            self.k32.GetCurrentProcess(), self.TOKEN_QUERY, c.byref(token)
+        ):
+            return self._failed("OpenProcessToken")
+        try:
+            needed = w.DWORD()
+            self.adv.GetTokenInformation(token, self.TOKEN_USER, None, 0, c.byref(needed))
+            buffer = c.create_string_buffer(max(needed.value, 64))
+            if not self.adv.GetTokenInformation(
+                token, self.TOKEN_USER, buffer, len(buffer), c.byref(needed)
+            ):
+                return self._failed("GetTokenInformation(TokenUser)")
+            sid = c.cast(buffer, c.POINTER(c.c_void_p))[0]
+            text = w.LPWSTR()
+            if not self.adv.ConvertSidToStringSidW(sid, c.byref(text)):
+                return self._failed("ConvertSidToStringSidW")
+            try:
+                return str(text.value)
+            finally:
+                self.k32.LocalFree(c.cast(text, c.c_void_p))
+        finally:
+            self.close(token)
+
+    def _client(self, name: str) -> tuple[Any, str]:
+        handle = self.k32.CreateFileW(
+            name, self.GENERIC_WRITE, 0, None, self.OPEN_EXISTING, 0, None
+        )
+        if self._valid(handle):
+            return handle, "connesso"
+        return None, f"rifiutato, errore {self.c.get_last_error()}"  # type: ignore[attr-defined]
+
+    def _dacl_of(self, handle: Any) -> str | Failure:
+        c, w = self.c, self.w
+        acl, descriptor = c.c_void_p(), c.c_void_p()
+        said = self.adv.GetSecurityInfo(
+            handle,
+            self.SE_KERNEL_OBJECT,
+            self.DACL_SECURITY_INFORMATION,
+            None,
+            None,
+            c.byref(acl),
+            None,
+            c.byref(descriptor),
+        )
+        if said:
+            return Failure(f"GetSecurityInfo: errore {said}")
+        try:
+            text = w.LPWSTR()
+            if not self.adv.ConvertSecurityDescriptorToStringSecurityDescriptorW(
+                descriptor, 1, self.DACL_SECURITY_INFORMATION, c.byref(text), None
+            ):
+                return self._failed("ConvertSecurityDescriptorToStringSecurityDescriptorW")
+            try:
+                return str(text.value)
+            finally:
+                self.k32.LocalFree(c.cast(text, c.c_void_p))
+        finally:
+            self.k32.LocalFree(descriptor)
+
+    def channel(self, line: bytes) -> Channel:
+        """«C5 il canale»: a named pipe of the script's, for its user alone, refusing remote
+        clients, one instance, inbound only. The same user writes ``line``; a second client tries
+        while the first is connected; the same name through the network tries; the DACL is read
+        back. Every thread is the script's, and every handle is closed."""
+        c, w = self.c, self.w
+        sid = self.user_sid()
+        if isinstance(sid, Failure):
+            return Channel(sid)
+
+        class Attributes(c.Structure):
+            _fields_ = [
+                ("nLength", w.DWORD),
+                ("lpSecurityDescriptor", c.c_void_p),
+                ("bInheritHandle", w.BOOL),
+            ]
+
+        descriptor = c.c_void_p()
+        if not self.adv.ConvertStringSecurityDescriptorToSecurityDescriptorW(
+            f"D:P(A;;GA;;;{sid})", 1, c.byref(descriptor), None
+        ):
+            return Channel(self._failed("ConvertStringSecurityDescriptorToSecurityDescriptorW"))
+        suffix = secrets.token_hex(8)
+        try:
+            attributes = Attributes(c.sizeof(Attributes), descriptor, False)
+            server = self.k32.CreateNamedPipeW(
+                PIPE_PREFIX + suffix,
+                self.PIPE_ACCESS_INBOUND | self.FIRST_PIPE_INSTANCE,
+                self.REJECT_REMOTE_CLIENTS,
+                1,
+                0,
+                4096,
+                0,
+                c.byref(attributes),
+            )
+        finally:
+            self.k32.LocalFree(descriptor)
+        if not self._valid(server):
+            return Channel(self._failed("CreateNamedPipeW"))
+        received: list[bytes] = []
+        name = PIPE_PREFIX + suffix
+
+        def serve() -> None:
+            if (
+                not self.k32.ConnectNamedPipe(server, None)
+                and c.get_last_error() != ERROR_PIPE_CONNECTED
+            ):  # type: ignore[attr-defined]  # noqa: E501
+                return
+            chunks, buffer, read = [], c.create_string_buffer(4096), w.DWORD()
+            while (
+                self.k32.ReadFile(server, buffer, len(buffer), c.byref(read), None) and read.value
+            ):
+                chunks.append(buffer.raw[: read.value])
+            received.append(b"".join(chunks))
+
+        def listen() -> None:
+            self.k32.ConnectNamedPipe(server, None)
+
+        def patient(target: str) -> tuple[Any, str]:
+            """A client that tries again while the one instance says it is busy: a busy pipe is
+            not a refusal of who is asking."""
+            handle, told = None, ""
+            for _ in range(50):
+                handle, told = self._client(target)
+                if handle is not None or not told.endswith(BUSY):
+                    break
+                time.sleep(0.1)
+            return handle, told
+
+        try:
+            serving = threading.Thread(target=serve, daemon=True)
+            serving.start()
+            first, said = patient(name)
+            if first is None:
+                return Channel(Failure(f"il primo cliente: {said}"))
+            second_handle, second = self._client(name)
+            self.close(second_handle)
+            written = w.DWORD()
+            self.k32.WriteFile(first, line, len(line), c.byref(written), None)
+            self.close(first)
+            serving.join(10.0)
+            self.k32.DisconnectNamedPipe(server)
+            listening = threading.Thread(target=listen, daemon=True)
+            listening.start()
+            time.sleep(0.5)
+            remote: list[str] = []
+
+            def far() -> None:
+                handle, told = patient(REMOTE_PREFIX + suffix)
+                self.close(handle)
+                remote.append(told)
+
+            trying = threading.Thread(target=far, daemon=True)
+            trying.start()
+            trying.join(REMOTE_SECONDS)
+            if listening.is_alive():
+                release, _ = self._client(name)
+                self.close(release)
+                listening.join(5.0)
+            return Channel(
+                None,
+                received[0] if received else None,
+                second,
+                remote[0] if remote else f"nessuna risposta in {REMOTE_SECONDS:.0f} s",
+                self._dacl_of(server),
+            )
+        finally:
+            self.close(server)
+
+
+# ---------------------------------------------------------------------------------------------
 # La fine: gli strati, i processi, la cartella, il file
 # ---------------------------------------------------------------------------------------------
 
@@ -3004,9 +4963,28 @@ def strata(rows: Mapping[str, Verdict], part: str) -> dict[str, tuple[str, list[
     return decided
 
 
+C1_ROWS: Final = ("C1 senza finestra", "C1 con la finestra")
+"""What S2 wants of part C (decision 213 (g)): its code does not start before C1 is read."""
+
+
+def strata_c(rows: Mapping[str, Verdict]) -> dict[str, tuple[str, list[str]]]:
+    """Part C's word on the strata: S2 wants C1 too, PASSATO — C1 has no RIAPRE that does not stop
+    it —, and no other row of C stops a stratum. What A and B say is read with their files."""
+    stopping = [describe(one, rows.get(one)) for one in C1_ROWS if not fine(rows.get(one))]
+    decided: dict[str, tuple[str, list[str]]] = {"S1": (ELSEWHERE, ["i file A e B"])}
+    if stopping:
+        decided["S2"] = (STOPPED, stopping)
+        decided["S3"] = (STOPPED, ["S2 non comincia"])
+    else:
+        decided["S2"] = (ELSEWHERE, ["C1 lo lascia cominciare; S1 e le righe di A, con il file A"])
+        decided["S3"] = (ELSEWHERE, ["S2; i file A e B"])
+    decided["S4"] = (ELSEWHERE, ["S1 o S2"])
+    return decided
+
+
 def strata_table(report: Report, part: str) -> None:
     report.say("\n## Gli strati — la tabella che vale dal 2026-11-20 (decisione 45)")
-    decided = strata(report.rows, part)
+    decided = strata_c(report.rows) if part == "C" else strata(report.rows, part)
     for name, (state, why) in decided.items():
         report.say(f"- {name}: {state}" + (f" — {'; '.join(why)}" if why else ""))
     if decided["S1"][0] == decided["S2"][0] == STOPPED:
@@ -3106,7 +5084,7 @@ def measure(
     root = Path(tempfile.mkdtemp(prefix="ela-misura-m1311-", dir=temporary)).resolve()
     work = Work(root, machine.environ)
     vaults: list[Vault] = []
-    pages = Pages() if part == "A" and real else None
+    pages = Pages() if part in ("A", "C") and real else None
 
     def ended(number: int, frame: object) -> None:
         raise Interrupted(signal.Signals(number).name)
@@ -3117,8 +5095,10 @@ def measure(
     try:
         if part == "A":
             part_a(report, machine, real=real, work=work, pages=pages)
-        else:
+        elif part == "B":
             part_b(report, machine, ask, real=real, work=work, vaults=vaults)
+        else:
+            part_c(report, machine, ask, real=real, work=work, pages=pages, vaults=vaults)
     except (KeyboardInterrupt, Interrupted) as stop:
         report.interrupted = True
         report.say(
@@ -3170,21 +5150,25 @@ def main(
     echo: Callable[[str], None] = screen,
 ) -> int:
     parser = argparse.ArgumentParser(description=(__doc__ or "").splitlines()[0])
-    parser.add_argument("parte", choices=("A", "B"), help="A senza account, B con il vault")
+    parser.add_argument(
+        "parte",
+        choices=("A", "B", "C"),
+        help="A senza account, B con il vault, C ciò che A e B non dicono (con il vault)",
+    )
     parser.add_argument(
         "--a-secco",
         action="store_const",
         const="a-secco",
         dest="mode",
-        help="nessun browser lanciato, nessuna domanda; per B un vault finto dello script",
+        help="nessun browser lanciato, nessuna domanda; per B e C un vault finto dello script",
     )
     parser.add_argument("--out", type=Path, default=None)
     arguments = parser.parse_args(argv)
     part, mode = arguments.parte, arguments.mode or "vera"
-    asked_here = mode == "vera" and part == "B" and ask is input
+    asked_here = mode == "vera" and part in ("B", "C") and ask is input
     if asked_here and not (sys.stdin.isatty() and sys.stderr.isatty()):
         print(
-            "La parte B vuole un terminale, con lo stderr sullo schermo: bw chiede lì la "
+            f"La parte {part} vuole un terminale, con lo stderr sullo schermo: bw chiede lì la "
             "password principale.",
             file=sys.stderr,
         )

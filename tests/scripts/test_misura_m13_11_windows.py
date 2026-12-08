@@ -15,9 +15,12 @@ from __future__ import annotations
 
 import hashlib
 import os
+import subprocess
 import sys
+import time
 import warnings
 from pathlib import Path
+from typing import Final
 
 from tests import machines
 from tests.script_fences import Named
@@ -151,3 +154,109 @@ def test_what_each_powershell_gives_through_the_pipe_is_read(
         assert received, (name, "the second program received nothing")
         assert piped.size == len(received), (name, piped)
         assert piped.shape in measure.SHAPES, (name, piped)
+
+
+# --- part C (decision 212): what only Windows answers, read as the script reads it ---------------
+
+PING: Final = r"C:\Windows\System32\PING.EXE"
+"""A program of the system that stays a minute and then ends by itself: the process the job, the
+suspension and the termination are tried on. Never the venv's ``python.exe``, which is a launcher
+with the interpreter as its child (ADR 0040 §5)."""
+
+
+def a_minute_of_ping() -> subprocess.Popen[bytes]:
+    return subprocess.Popen(
+        [PING, "-n", "60", "127.0.0.1"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL
+    )
+
+
+def test_win32_process_gives_the_type_of_each_process(script_may: Named) -> None:
+    """``--type=`` is read inside PowerShell; this process has none."""
+    script_may.launch(*powershell(script().PROCESS_TYPES), why=READING)
+    table = script().Pc()._typed()
+
+    assert not isinstance(table, script().Failure), table
+    parent, name, kind, sub = table[os.getpid()]
+    assert parent == os.getppid()
+    assert name.lower().endswith(".exe") and kind == "" and sub == ""
+
+
+def test_the_token_of_this_process_is_read() -> None:
+    token = script().Windows().token(os.getpid())
+
+    assert isinstance(token, script().Token), token
+    assert token.integrity >= 0x2000 and not token.restricted and not token.appcontainer
+
+
+def test_a_job_of_the_script_holds_a_process_and_ends_it() -> None:
+    windows = script().Windows()
+    child = a_minute_of_ping()
+    job = windows.job()
+    try:
+        assert not isinstance(job, script().Failure), job
+        assert windows.assign(job, child.pid) is None
+        assert windows.contains(job, child.pid) is True
+        assert windows.end_job(job) is None
+        assert child.wait(10.0) is not None
+    finally:
+        if not isinstance(job, script().Failure):
+            windows.close(job)
+        if child.poll() is None:
+            child.kill()
+            child.wait(10.0)
+
+
+def test_a_process_of_the_script_is_suspended_and_terminated() -> None:
+    windows = script().Windows()
+    child = a_minute_of_ping()
+    try:
+        assert windows.suspend(child.pid) is True
+        assert windows.terminate(child.pid) is None
+        assert child.wait(10.0) is not None
+    finally:
+        if child.poll() is None:
+            child.kill()
+            child.wait(10.0)
+
+
+def test_the_restart_manager_says_who_holds_a_file(tmp_path: Path) -> None:
+    windows = script().Windows()
+    held = tmp_path / "lockfile"
+    with held.open("wb"):
+        holders = windows.holders(held)
+        assert not isinstance(holders, script().Failure), holders
+        assert os.getpid() in [pid for pid, _ in holders]
+    assert windows.holders(held) == ()
+
+
+class WhatTheChannelGave(UserWarning):
+    """What the named pipe of C5 gave on the runner, said in the summary of the warnings."""
+
+
+def test_the_named_pipe_of_the_script_is_read() -> None:
+    """**It asserts that the script reads**, and the two things the pipe makes certain on any
+    Windows: the line of the same process arrives whole, and a second client of a pipe of one
+    instance is refused. What the network is told is the PC's to say."""
+    measure = script()
+    line = measure.KEY_LINE.encode("ascii")
+    channel = measure.Windows().channel(line)
+    warnings.warn(WhatTheChannelGave(f"C5: {channel}"), stacklevel=1)
+
+    assert channel.made is None, channel.made
+    assert channel.received == line
+    assert channel.second.startswith("rifiutato"), channel.second
+    assert channel.remote != "connesso"
+    assert isinstance(channel.dacl, str) and channel.dacl.startswith("D:"), channel.dacl
+
+
+def test_the_pc_is_kept_awake_and_let_sleep_again() -> None:
+    windows = script().Windows()
+    assert windows.awake(True) is None
+    assert windows.awake(False) is None
+
+
+def test_the_clock_that_does_not_count_a_sleep_goes_on() -> None:
+    windows = script().Windows()
+    first = windows.unbiased()
+    time.sleep(0.2)
+    assert windows.unbiased() - first >= 0.1
