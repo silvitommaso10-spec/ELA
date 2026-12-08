@@ -22,8 +22,9 @@ import importlib.util
 import io
 import re
 import sys
-from collections.abc import Mapping, Sequence
+from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, field
+from datetime import datetime
 from functools import cache
 from pathlib import Path
 from types import ModuleType
@@ -126,7 +127,7 @@ class FakePc:
     shell_versions: dict[str, str] = field(
         default_factory=lambda: {"powershell.exe": "5.1.26100.1", "pwsh.exe": "7.4.6"}
     )
-    alive_at_the_end: list[tuple[int, int, str]] = field(default_factory=list)
+    alive_at_the_end: list[tuple[Any, ...]] = field(default_factory=list)
     bw_there: bool = True
     bw_signature: tuple[str, str] = ("Valid", BITWARDEN)
     asked: list[Path] = field(default_factory=list)
@@ -158,6 +159,15 @@ class FakePc:
     §3."""
     awakened: list[bool] = field(default_factory=list)
     pauses: int = 0
+    unsaid: dict[str, list[str]] = field(default_factory=dict)
+    """What the closings of the fake PC leave alone, by the method in which they do: said once, when
+    the measure asks after the step."""
+    script_birth: int | None = 2_000_000
+    c_takes: float = 0.0
+    """Seconds C1–C5 take on the fake clocks: the channel of C5 moves them on."""
+    c_sleeps: float = 0.0
+    """Seconds the fake PC sleeps during C1–C5: the wall's clock goes on, the other does not."""
+    pending: list[str] = field(default_factory=list)
 
     def __post_init__(self) -> None:
         home = Path.home()
@@ -212,15 +222,20 @@ class FakePc:
         seven = Path(self.environ["ProgramFiles"]) / "PowerShell" / "7" / "pwsh.exe"
         return {"powershell.exe": windows, "pwsh.exe": seven if self.pwsh else None}
 
-    def processes(self) -> dict[int, tuple[int, str]]:
+    def processes(self) -> dict[int, Any]:
+        """The script is 4242, born at 2 000 000; who launched it, before; what is alive at the end,
+        with the birth the test gives, or one after the script's."""
+        self._closed_by("processes")
+        proc = script().Proc
         table = {
-            4242: (4241, "python.exe"),
-            4241: (4000, "python.exe"),
-            4000: (3000, "uv.exe"),
-            3000: (100, "powershell.exe"),
-            100: (1, "WindowsTerminal.exe"),
+            4242: proc(4241, "python.exe", self.script_birth),
+            4241: proc(4000, "python.exe", 1_900_000),
+            4000: proc(3000, "uv.exe", 1_800_000),
+            3000: proc(100, "powershell.exe", 1_700_000),
+            100: proc(1, "WindowsTerminal.exe", 1_000_000),
         }
-        table.update({pid: (parent, name) for pid, parent, name in self.alive_at_the_end})
+        for index, (pid, parent, name, *birth) in enumerate(self.alive_at_the_end):
+            table[pid] = proc(parent, name, birth[0] if birth else 2_000_001 + index)
         return table
 
     # Files
@@ -243,6 +258,7 @@ class FakePc:
         return Path(self.environ["LOCALAPPDATA"]) / "ms-playwright", "la cartella di Windows"
 
     def lock(self) -> list[tuple[str, str]]:
+        self._closed_by("lock")
         return [
             ("chromium", "1243"),
             ("chromium-headless-shell", "1243"),
@@ -342,9 +358,9 @@ class FakePc:
             return self.shell_ran[name]
         return script().Ran(0, self.shell_versions.get(name, ""), "", 9)
 
-    def kill_tree(self, pid: int) -> Any:
-        self.killed.append(pid)
-        return script().Ran(0, "", "", 1)
+    def end(self, member: Any) -> str | None:
+        self.killed.append(member.pid)
+        return None
 
     # Browsers
 
@@ -390,6 +406,7 @@ class FakePc:
 
     def orphans(self, kind: str, url: str, folder: Path, *, how: str) -> Any:
         self.browsers.append(("orphans", kind, folder, how))
+        self._closed_by("orphans")
         tree = (
             (10, "node.exe"),
             (11, "chrome-headless-shell.exe"),
@@ -409,6 +426,7 @@ class FakePc:
 
     def held(self, url: str, folder: Path, cft: Path) -> Any:
         self.browsers.append(("held", url, folder, cft))
+        self._closed_by("held")
         return self.holding or a_hold()
 
     def in_a_job(self, url: str, folder: Path) -> Any:
@@ -429,6 +447,9 @@ class FakePc:
 
     def channel(self) -> Any:
         self.browsers.append(("channel",))
+        self.monotonic += self.c_takes
+        self.wall += self.c_takes + self.c_sleeps
+        self._closed_by("channel")
         return self.piped or script().Channel(
             None,
             script().KEY_LINE.encode("ascii"),
@@ -449,6 +470,13 @@ class FakePc:
     def awake(self, on: bool) -> Any:
         self.awakened.append(on)
         return None
+
+    def left_alone(self) -> tuple[str, ...]:
+        said, self.pending = tuple(self.pending), []
+        return said
+
+    def _closed_by(self, method: str) -> None:
+        self.pending.extend(self.unsaid.get(method, ()))
 
 
 MODES = ("senza", "finestra")
@@ -605,11 +633,16 @@ def test_the_dacl_is_written_only_from_d_and_without_a_user_s_sid() -> None:
 
 def test_the_list_of_processes_leaves_out_the_powershell_that_listed_it() -> None:
     said = (
-        "4100\n4 0 System\n4100 4000 powershell.exe\n4242 4241 python.exe\n"
-        "0 0 System%20Idle%20Process\nrotto\n"
+        "4100\n4 0 System 133790000000000000\n4100 4000 powershell.exe 133790000000100000\n"
+        "4242 4241 python.exe 133790000000200000\n0 0 System%20Idle%20Process \nrotto\n"
     )
     table = script().processes_from(said)
-    assert table == {4: (0, "System"), 4242: (4241, "python.exe"), 0: (0, "System Idle Process")}
+    proc = script().Proc
+    assert table == {
+        4: proc(0, "System", 133790000000000000),
+        4242: proc(4241, "python.exe", 133790000000200000),
+        0: proc(0, "System Idle Process", None),
+    }
     assert script().processes_from("") == {}
 
 
@@ -659,20 +692,31 @@ def test_the_facts_of_a_file_keep_an_empty_field_wherever_it_is(
 @pytest.mark.parametrize(
     ("printed", "expected"),
     [
-        (b"4100\r\n77 4 \r\n", {77: (4, "")}),
-        (b"4100\r\n77 4 \r\n78 77 a.exe\r\n", {77: (4, ""), 78: (77, "a.exe")}),
-        (b"4100\r\n77  a.exe\r\n78 77 b.exe\r\n", {78: (77, "b.exe")}),
-        (b"4100\r\n 4 a.exe\r\n78 77 b.exe\r\n", {78: (77, "b.exe")}),
-        (b"\r\n77 4 a.exe\r\n", {}),
+        (b"4100\r\n77 4  \r\n", {77: (4, "", None)}),
+        (b"4100\r\n77 4  5\r\n78 77 a.exe 6\r\n", {77: (4, "", 5), 78: (77, "a.exe", 6)}),
+        (b"4100\r\n77  a.exe 5\r\n78 77 b.exe 6\r\n", {78: (77, "b.exe", 6)}),
+        (b"4100\r\n 4 a.exe 5\r\n78 77 b.exe 6\r\n", {78: (77, "b.exe", 6)}),
+        (b"4100\r\n78 77 b.exe nonunnumero\r\n", {78: (77, "b.exe", None)}),
+        (b"\r\n77 4 a.exe 5\r\n", {}),
     ],
-    ids=["at-the-end-last", "at-the-end-not-last", "in-the-middle", "at-the-head", "no-own-number"],
+    ids=[
+        "at-the-end-last",
+        "at-the-end-not-last",
+        "in-the-middle",
+        "at-the-head",
+        "a-birth-that-is-no-number",
+        "no-own-number",
+    ],
 )
 def test_the_list_of_processes_keeps_an_empty_name_and_no_row_without_its_numbers(
-    printed: bytes, expected: dict[int, tuple[int, str]]
+    printed: bytes, expected: dict[int, tuple[int, str, int | None]]
 ) -> None:
-    """A process with no name is still a process of the tree; a row without its own number or its
-    parent's has no place in it; and without PowerShell's own number there is no table."""
-    assert script().processes_from(script().what_it_printed(printed)) == expected
+    """A process with no name is still a process of the tree, and one whose birth is not said
+    keeps its row with ``None``; a row without its own number or its parent's has no place in it;
+    and without PowerShell's own number there is no table."""
+    proc = script().Proc
+    want = {pid: proc(*row) for pid, row in expected.items()}
+    assert script().processes_from(script().what_it_printed(printed)) == want
 
 
 @pytest.mark.parametrize(
@@ -714,11 +758,278 @@ def test_the_organization_of_a_signer_is_read_from_o(
     assert script().organization(subject) == organization
 
 
-def test_the_descendants_of_a_process_are_found_by_parentage_and_only_they() -> None:
-    table = {10: (1, "node.exe"), 11: (10, "chrome.exe"), 12: (11, "chrome.exe"), 13: (1, "altro")}
-    assert script().descendants(10, table) == [(11, "chrome.exe"), (12, "chrome.exe")]
-    assert script().still([(11, "chrome.exe"), (12, "altro.exe")], table) == ((11, "chrome.exe"),)
-    assert script().counted([(11, "chrome.exe"), (12, "chrome.exe")]) == "chrome.exe ×2"
+def a_table(*rows: tuple[int, int, str, int | None]) -> dict[int, Any]:
+    return {pid: script().Proc(parent, name, birth) for pid, parent, name, birth in rows}
+
+
+def test_the_descendants_of_a_process_are_found_by_parentage_and_birth_and_only_they() -> None:
+    member = script().Member
+    table = a_table(
+        (10, 1, "node.exe", 100),
+        (11, 10, "chrome.exe", 110),
+        (12, 11, "chrome.exe", 120),
+        (13, 1, "altro", 50),
+    )
+    assert script().descendants(10, table) == [
+        member(11, "chrome.exe", 110),
+        member(12, "chrome.exe", 120),
+    ]
+    assert script().still([member(11, "chrome.exe", 110), member(12, "altro.exe", 120)], table) == (
+        member(11, "chrome.exe", 110),
+    )
+    assert script().counted([member(11, "chrome.exe", 110), (12, "chrome.exe")]) == "chrome.exe ×2"
+
+
+def test_a_stranger_whose_parent_number_is_the_root_s_and_born_before_it_is_not_in_the_tree() -> (
+    None
+):
+    """Decision 230 (a): 20 took the number of a dead parent of its own, the number the driver
+    has today; it was born before the driver, and is no child of it."""
+    table = a_table(
+        (10, 1, "node.exe", 100),
+        (11, 10, "chrome.exe", 110),
+        (20, 10, "explorer.exe", 90),
+        (21, 11, "chrome.exe", 105),
+        (22, 20, "notepad.exe", 130),
+    )
+    members, left_out = script().tree(10, table)
+    assert [one.pid for one in members] == [10, 11]
+    assert left_out == []
+
+
+def test_a_process_whose_birth_is_not_said_is_left_out_by_name() -> None:
+    table = a_table((10, 1, "node.exe", 100), (11, 10, "chrome.exe", None), (12, 11, "x.exe", 130))
+    members, left_out = script().tree(10, table)
+    assert [one.pid for one in members] == [10]
+    assert left_out == ["chrome.exe"]
+    assert script().tree(10, a_table((10, 1, "node.exe", None))) == ([], ["node.exe"])
+    assert script().tree(10, {}) == ([], [])
+
+
+def test_a_member_is_still_there_only_with_its_name_and_its_birth() -> None:
+    member = script().Member
+    taken = a_table((11, 10, "chrome.exe", 999))
+    assert script().still([member(11, "chrome.exe", 110)], taken) == ()
+
+
+@pytest.mark.parametrize(
+    ("name", "birth", "same"),
+    [
+        ("chrome.exe", 1100, True),
+        ("CHROME.EXE", 1109, True),
+        ("chrome.exe", 1095, True),
+        ("chrome.exe", 1094, False),
+        ("chrome.exe", 1110, False),
+        ("explorer.exe", 1100, False),
+    ],
+)
+def test_the_handle_says_the_member_only_with_its_name_and_its_microsecond(
+    name: str, birth: int, same: bool
+) -> None:
+    """The birth of ``Win32_Process`` is at the microsecond (1100 here, in hundreds of
+    nanoseconds): the kernel's is the same if it falls in that microsecond, cut or rounded."""
+    member = script().Member(11, "chrome.exe", 1100)
+    assert script().same_process(member, name, birth) is same
+
+
+class Handles:
+    """An actor for a test: it reads the process through «its handle» — the table of now — and acts
+    only if the handle says the member (as :meth:`Windows.act` does on the PC)."""
+
+    def __init__(self, now: dict[int, Any]) -> None:
+        self.now = now
+        self.done: list[tuple[str, int]] = []
+
+    def act(self, member: Any, how: str) -> str | None:
+        row = self.now.get(member.pid)
+        if row is None or not script().same_process(member, row.name, row.birth):
+            return "non è più lui: un altro nome o un'altra nascita"
+        self.done.append((how, member.pid))
+        if how == "terminate":
+            del self.now[member.pid]
+        return None
+
+
+def test_c4_suspends_and_ends_only_the_members_the_handle_says(tmp_path: Path) -> None:
+    """Decision 230 (b) and (e): the stranger born before the driver is not in the tree, so it is
+    neither suspended nor ended; and a member whose number another process took between the
+    photograph and the act, with another birth, is left alone, and the row says so."""
+    measure = script()
+    before = a_table(
+        (10, 1, "node.exe", 100),
+        (11, 10, "chrome.exe", 110),
+        (12, 11, "chrome.exe", 120),
+        (20, 10, "explorer.exe", 90),
+    )
+    members, _ = measure.tree(10, before)
+    now = dict(before)
+    now[12] = measure.Proc(11, "chrome.exe", 500)
+    actor = Handles(now)
+    killed = measure.hang_and_end(
+        members, lambda: None, actor=actor, read=lambda: now, wait=lambda seconds: None
+    )
+
+    assert ("suspend", 20) not in actor.done and ("terminate", 20) not in actor.done
+    assert actor.done == [("suspend", 11), ("terminate", 10), ("terminate", 11)]
+    assert killed.suspended == 1
+    assert killed.alone == ("chrome.exe: non è più lui: un altro nome o un'altra nascita",)
+    assert killed.remaining == ()
+
+
+def test_the_end_of_the_measure_ends_only_its_own_verified_children(tmp_path: Path) -> None:
+    """The closing (decision 230 (c)): a stranger whose parent's number is the script's, born before
+    the script, is left alone; a child whose birth is not said is left out, by name; a child of the
+    script is ended by itself."""
+    fake = FakePc(
+        alive_at_the_end=[
+            (5000, 4242, "estraneo.exe", 10),
+            (5001, 4242, "chrome.exe", 2_000_001),
+            (5002, 4242, "senza-nascita.exe", None),
+        ]
+    )
+    report = measured(tmp_path, fake, "A", "a-secco")
+
+    assert fake.killed == [5001]
+    assert "processi dello script vivi alla fine: chrome.exe ×1" in report.text
+    assert "la nascita non si legge: senza-nascita.exe ×1" in report.text
+    assert report.code == 1
+    assert "dei processi sotto lo script non si verificano: la nascita non si legge" in report.text
+
+
+def test_the_end_without_the_script_s_birth_verifies_nothing_and_says_so(tmp_path: Path) -> None:
+    """Decision 230 (a): the root without a birth has no tree — the closing does not say «nessuno»
+    of processes it could not verify."""
+    fake = FakePc(script_birth=None, alive_at_the_end=[(5001, 4242, "chrome.exe", 2_000_001)])
+    report = measured(tmp_path, fake, "A", "a-secco")
+
+    assert fake.killed == []
+    assert "lo script non è nella tabella dei processi con la sua nascita" in report.text
+    assert "processi dello script vivi alla fine" not in report.text
+    assert report.code == 1
+
+
+def test_an_end_that_was_not_done_is_said_and_measures_nothing() -> None:
+    """The re-read of decision 230: the act that ends the hung browser — the driver terminated, the
+    job closed, the node terminated — may be refused; then what is alive after it says nothing of
+    the browser."""
+    measure = script()
+    table = a_table((10, 1, "node.exe", 100), (11, 10, "chrome.exe", 110))
+    members, _ = measure.tree(10, table)
+    actor = Handles(dict(table))
+    killed = measure.hang_and_end(
+        members,
+        lambda: "OpenProcess: errore 5",
+        actor=actor,
+        read=lambda: dict(actor.now),
+        wait=lambda seconds: None,
+    )
+
+    assert killed.refused == "OpenProcess: errore 5"
+    assert killed.remaining == ()
+    assert measure.a_job_left(killed) == (
+        "SALTATO",
+        False,
+        "non misurato: l'atto che chiude non è avvenuto — OpenProcess: errore 5",
+    )
+
+
+def readings(*said: Any) -> Callable[[], Any]:
+    """The processes as the fake reads them, one answer per reading; the last one stays."""
+    answers = list(said)
+    return lambda: answers.pop(0) if len(answers) > 1 else answers[0]
+
+
+@pytest.mark.parametrize(
+    ("after", "final", "word", "text"),
+    [
+        (
+            "rotta",
+            "vuota",
+            "SALTATO",
+            "i processi non si leggono dopo l'atto che chiude (rotta)",
+        ),
+        (
+            "il figlio",
+            "rotta",
+            "FALLITO",
+            "la pulizia dello script non si verifica: i processi non si leggono (rotta)",
+        ),
+        ("il figlio", "vuota", "RIAPRE", "restano dei vivi almeno 2.0 s dopo"),
+        ("vuota", "vuota", "PASSATO", "non resta niente, almeno 2.0 s dopo"),
+        ("vuota", "rotta", "PASSATO", "non resta niente, almeno 2.0 s dopo"),
+    ],
+)
+def test_c4_takes_nothing_for_alive_or_gone_without_a_reading(
+    after: str, final: str, word: str, text: str
+) -> None:
+    measure = script()
+    table = a_table((10, 1, "node.exe", 100), (11, 10, "chrome.exe", 110))
+    members, _ = measure.tree(10, table)
+    said = {
+        "rotta": measure.Failure("rotta"),
+        "vuota": {},
+        "il figlio": a_table((11, 10, "chrome.exe", 110)),
+    }
+    actor = Handles(dict(table))
+    killed = measure.hang_and_end(
+        members,
+        lambda: None,
+        actor=actor,
+        read=readings(said[after], said[final]),
+        wait=lambda seconds: None,
+    )
+
+    assert measure.a_job_left(killed) == (word, False, text)
+    if after == "rotta":
+        assert killed.left == () and killed.unread_after == "rotta"
+        assert ("terminate", 11) in actor.done
+    if final == "rotta" and after != "vuota":
+        assert killed.remaining == () and killed.unread_final == "rotta"
+    if after == "vuota":
+        assert killed.unread_final == "", "nothing left: no reading after the cleanup"
+
+
+def test_the_cleanup_of_c4_is_judged_before_the_end_that_was_refused() -> None:
+    """The second re-read: what the script's own cleanup leaves alive is FALLITO even when the act
+    that ends was refused or nothing was suspended — the members whose parent was terminated are out
+    of the script's tree, and the closing does not see them."""
+    measure = script()
+    one = measure.Member(11, "chrome.exe", 110)
+    for killed in (
+        measure.Killed((one,), 1, (one,), (one,), refused="TerminateJobObject: errore 5"),
+        measure.Killed((one,), 0, (one,), (one,)),
+        measure.Killed((one,), 1, (), (), unread_after="rotta", unread_final="rotta"),
+    ):
+        assert measure.a_job_left(killed)[0] == "FALLITO", killed
+
+
+def test_the_fake_node_is_ended_only_if_it_and_its_driver_are_in_the_script_s_tree() -> None:
+    """Decision 230 (b): the numbers the fake node says of itself and of its driver are not trusted
+    by themselves — the script's tree by parentage and birth must hold both."""
+    measure = script()
+    table = a_table(
+        (4242, 1, "python.exe", 1000),
+        (5000, 4242, "python.exe", 1100),
+        (5001, 5000, "python.exe", 1200),
+        (5002, 5001, "node.exe", 1300),
+        (5003, 5002, "chrome.exe", 1400),
+        (5004, 5002, "chrome.exe", None),
+        (6000, 1, "estraneo.exe", 50),
+        (6001, 4242, "nato-prima.exe", 900),
+    )
+    found = measure.the_holder({"pid": 5001, "driver": 5002}, table, 4242)
+    assert not isinstance(found, str)
+    members, left_out, node = found
+    assert [one.pid for one in members] == [5002, 5003]
+    assert left_out == ["chrome.exe"]
+    assert node == measure.Member(5001, "python.exe", 1200)
+    refused = "il nodo finto o il suo driver non sono nell'albero dello script: lasciati stare"
+    for said in (
+        {"pid": 6000, "driver": 5002},
+        {"pid": 5001, "driver": 6000},
+        {"pid": 6001, "driver": 5002},
+    ):
+        assert measure.the_holder(said, table, 4242) == refused
 
 
 QUESTION_MARKS = "arriva diversa — i suoi byte: 3f 3f 3f 3f 3f 20 3f 3f 3f"
@@ -1867,6 +2178,155 @@ def test_c2_touches_the_key_twice_only_and_the_second_time_after_the_hour_and_a_
     assert key not in report.text
 
 
+def test_what_a_closing_of_part_a_left_alone_is_said_by_the_end(tmp_path: Path) -> None:
+    """Parts A and B have no step that asks: the closing says what is left of it."""
+    fake = FakePc(unsaid={"orphans": ["la chiusura del driver — chrome.exe: non è più lui"]})
+    report = measured(tmp_path, fake, "A")
+    text = report.text
+    said = "lasciato stare o fuori, in una chiusura dello script: la chiusura del driver"
+
+    assert text.count(said) == 1
+    assert text.index("la fine: i processi dello script") < text.index(said)
+
+
+def test_what_a_closing_left_alone_is_said_under_its_step(tmp_path: Path) -> None:
+    """Decision 230 (a) and (b): what the script's own closings — of a driver, of a child that
+    overstays — leave alone or out of a tree is said by the step it happened in."""
+    fake = with_uv(
+        FakePc(
+            unsaid={
+                "lock": ["una lettura di PowerShell, passato il suo tempo — tolta da sola"],
+                "held": ["la chiusura del driver — chrome.exe: non è più lui"],
+                "channel": ["un programma passato il suo tempo — uv.exe: la nascita non si legge"],
+            }
+        )
+    )
+    report = measured(tmp_path, fake, "C")
+    text = report.text
+    c3 = text.index("lasciato stare o fuori, in una chiusura dello script: la chiusura del driver")
+    c5 = text.index("lasciato stare o fuori, in una chiusura dello script: un programma passato")
+    c0 = text.index("lasciato stare o fuori, in una chiusura dello script: una lettura di")
+
+    assert text.index("C0 —") < c0 < text.index("C2 — una cartella dei dati nuova")
+    assert text.index("C3 la finestra") < c3 < text.index("C4 —")
+    assert text.index("C5 il canale") < c5 < text.index("C2 — K3 nella sostanza")
+    assert text.count("lasciato stare o fuori") == 3
+
+
+@pytest.mark.parametrize(
+    ("takes", "sleeps", "said"),
+    [
+        (
+            600.0,
+            0.0,
+            f"sarà alle {datetime.fromtimestamp(1_800_000_000.0 + 3660):%H:%M} di questo PC",
+        ),
+        (
+            600.0,
+            1800.0,
+            f"sarà alle {datetime.fromtimestamp(1_800_000_000.0 + 3660 + 1800):%H:%M} di questo PC",
+        ),
+        (4000.0, 0.0, "Il secondo controllo della chiave è adesso: l'ora è passata durante C1–C5."),
+    ],
+)
+def test_the_hour_of_the_second_check_is_said_once_from_the_clock_that_counts(
+    tmp_path: Path, takes: float, sleeps: float, said: str
+) -> None:
+    """Decision 227: once, when the wait starts — the hour the clock that does not count sleep will
+    reach, on the wall of the PC; or «adesso» when C1–C5 took the hour. With half an hour of sleep
+    during C1–C5 the wall's clock is half an hour ahead of the other: the hour is half an hour
+    later than an hour and a minute after the login."""
+    fake = with_uv(FakePc(c_takes=takes, c_sleeps=sleeps))
+    report = measured(tmp_path, fake, "C")
+
+    assert report.text.count("Il secondo controllo della chiave") == 1
+    assert said in report.text
+
+
+@pytest.mark.parametrize(
+    ("changed", "row"),
+    [
+        ({"alive_after_second": None}, "C3 un secondo lancio"),
+        ({"alive_after_window": None}, "C3 la finestra"),
+    ],
+)
+def test_c3_takes_the_first_browser_for_neither_alive_nor_dead_without_a_reading(
+    tmp_path: Path, changed: dict[str, Any], row: str
+) -> None:
+    fake = with_uv(FakePc(holding=a_hold(left_out=("chrome.exe",), **changed)))
+    report = measured(tmp_path, fake, "C")
+
+    assert report.rows[row].word == "SALTATO"
+    assert "il primo vivo: non letto" in report.text
+    assert "lasciati fuori dall'albero, la nascita non si legge: chrome.exe ×1" in report.text
+
+
+def test_c1_says_a_tree_it_did_not_read_and_not_that_there_is_no_renderer(tmp_path: Path) -> None:
+    measure = script()
+    unread = measure.Sandboxed(
+        measure.Attempt(measure.TITLE), (), ("pid 11 renderer",), unread="uscita 1: rotta"
+    )
+    fake = with_uv(FakePc(sandboxes={False: unread}))
+    report = measured(tmp_path, fake, "C")
+
+    assert report.rows["C1 senza finestra"].word == "SALTATO"
+    assert "C1 senza finestra — l'albero del driver non si legge: uscita 1: rotta" in report.text
+    assert "l'albero del driver: non letto — uscita 1: rotta" in report.text
+
+
+@pytest.mark.parametrize(
+    "changed",
+    [{"main": None}, {"holders": script().Failure("RmGetList: errore 5")}],
+)
+def test_c3_does_not_say_who_holds_the_folder_is_not_the_main_process_unread(
+    tmp_path: Path, changed: dict[str, Any]
+) -> None:
+    fake = with_uv(FakePc(holding=a_hold(**changed)))
+    report = measured(tmp_path, fake, "C")
+
+    assert "è il processo principale del browser: non si sa" in report.text
+    assert report.rows["C3 chi la tiene"].word == "SALTATO"
+
+
+def test_the_end_says_what_its_own_readings_left_after_them_and_not_the_script_as_under_itself(
+    tmp_path: Path,
+) -> None:
+    fake = FakePc(script_birth=None, unsaid={"processes": ["una lettura di PowerShell — tolta"]})
+    report = measured(tmp_path, fake, "A", "a-secco")
+    text = report.text
+
+    assert "lasciati fuori dall'albero" not in text
+    assert text.index("lo script non è nella tabella") < text.index(
+        "lasciato stare o fuori, in una chiusura dello script: una lettura di PowerShell"
+    )
+
+
+def test_c4_says_the_end_that_was_refused_and_the_reading_that_failed(tmp_path: Path) -> None:
+    measure = script()
+    tree = ((10, "node.exe"), (11, "chrome.exe"))
+    fake = with_uv(
+        FakePc(
+            killings={
+                "job": measure.Killed(tree, 1, refused="TerminateJobObject: errore 5"),
+                "driver": measure.Killed(tree, 1, unread_after="rotta", unread_final="rotta"),
+            }
+        )
+    )
+    report = measured(tmp_path, fake, "C")
+
+    assert report.rows["C4 appeso, il job chiuso"].word == "SALTATO"
+    assert (
+        "C4 appeso, il job chiuso — l'atto che chiude non è avvenuto: TerminateJobObject: errore 5"
+        in report.text
+    )
+    assert report.rows["C4 appeso, il driver solo"].word == "FALLITO"
+    assert "C4 appeso, il driver solo — vivi almeno 2.0 s dopo: non letti — rotta" in report.text
+    assert (
+        "C4 appeso, il driver solo — vivi dopo la pulizia dello script: non letti — rotta"
+        in report.text
+    )
+
+
 def test_c2_reopens_the_hour_without_stopping_when_the_key_ends_by_itself(tmp_path: Path) -> None:
     fake = with_uv(FakePc(key_falls=True))
     report = measured(tmp_path, fake, "C")
@@ -2076,7 +2536,9 @@ def test_who_wrote_a_line_of_chromium_is_read_from_its_head() -> None:
     measure = script()
     tree = (measure.Seen(7, "chrome.exe", "renderer"),)
     assert measure.printed_by("[7:1:x:ERROR:a.cc(1)] z", tree) == "chrome.exe, tipo renderer"
-    assert measure.printed_by("[8:1:x] z", tree).startswith("un processo che non c'era")
+    assert measure.printed_by("[8:1:x] z", tree) == (
+        "un processo che non è nell'albero letto: non c'era, o la sua nascita non si legge"
+    )
     assert measure.printed_by("niente", tree).startswith("una riga senza il numero")
 
 
@@ -2285,17 +2747,25 @@ def test_part_c_for_real_wants_a_terminal(tmp_path: Path, monkeypatch: pytest.Mo
 
 def test_the_types_of_the_processes_are_read_with_their_empty_fields() -> None:
     said = (
-        "77\n77 1 powershell.exe  \n11 10 chrome.exe  \n12 11 chrome.exe renderer \n"
-        "14 11 chrome.exe utility network.mojom.NetworkService\nrotta\n"
+        "77\n77 1 powershell.exe   5\n10 1 node.exe   100\n11 10 chrome.exe   110\n"
+        "12 11 chrome.exe renderer  120\n"
+        "14 11 chrome.exe utility network.mojom.NetworkService 140\n"
+        "15 11 chrome.exe gpu-process  \nrotta\n"
     )
+    proc = script().Proc
     table = script().typed_from(said)
     assert table == {
-        11: (10, "chrome.exe", "", ""),
-        12: (11, "chrome.exe", "renderer", ""),
-        14: (11, "chrome.exe", "utility", "network.mojom.NetworkService"),
+        10: proc(1, "node.exe", 100),
+        11: proc(10, "chrome.exe", 110),
+        12: proc(11, "chrome.exe", 120, "renderer"),
+        14: proc(11, "chrome.exe", 140, "utility", "network.mojom.NetworkService"),
+        15: proc(11, "chrome.exe", None, "gpu-process"),
     }
-    assert [one.pid for one in script().tree_of(10, table)] == [10, 11, 12, 14]
-    assert script().main_of(script().tree_of(10, table)).pid == 11
+    seen, left_out = script().tree_of(10, table)
+    assert [one.pid for one in seen] == [10, 11, 12, 14]
+    assert [one.birth for one in seen] == [100, 110, 120, 140]
+    assert left_out == ["chrome.exe"]
+    assert script().main_of(seen).pid == 11
 
 
 @pytest.mark.parametrize(

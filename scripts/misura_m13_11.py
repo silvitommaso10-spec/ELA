@@ -61,6 +61,7 @@ import argparse
 import asyncio
 import base64
 import contextlib
+import dataclasses
 import getpass
 import hashlib
 import json
@@ -89,8 +90,8 @@ from collections.abc import (
 from dataclasses import dataclass, field
 from datetime import datetime
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
-from pathlib import Path
-from typing import Any, Final, Protocol, TextIO
+from pathlib import Path, PureWindowsPath
+from typing import Any, Final, NamedTuple, Protocol, TextIO
 from urllib.parse import unquote, urlsplit
 
 from ela.composition.root import BROWSER_CLOSE_GRACE_SECONDS
@@ -577,10 +578,11 @@ class Orphans:
     """A5 (ii): the tree of the driver before, what of it was alive ``GONE_SECONDS`` after the
     driver alone was terminated, and what was still alive after the script's own cleanup."""
 
-    tree: tuple[tuple[int, str], ...] = ()
-    left: tuple[tuple[int, str], ...] = ()
-    remaining: tuple[tuple[int, str], ...] = ()
+    tree: tuple[Member, ...] = ()
+    left: tuple[Member, ...] = ()
+    remaining: tuple[Member, ...] = ()
     error: str = ""
+    left_out: tuple[str, ...] = ()
 
 
 class Machine(Protocol):
@@ -598,7 +600,7 @@ class Machine(Protocol):
     def registry_sac(self) -> int | Failure: ...
     def defender_sac(self) -> str | Failure: ...
     def shells(self) -> dict[str, Path | None]: ...
-    def processes(self) -> dict[int, tuple[int, str]] | Failure: ...
+    def processes(self) -> dict[int, Proc] | Failure: ...
     def is_file(self, path: Path) -> bool: ...
     def registry(self) -> tuple[Path, str]: ...
     def lock(self) -> list[tuple[str, str]]: ...
@@ -614,7 +616,7 @@ class Machine(Protocol):
         interactive: bool = False,
         timeout: float | None = 60.0,
     ) -> Ran: ...
-    def kill_tree(self, pid: int) -> Ran | Failure: ...
+    def end(self, member: Member) -> str | None: ...
     def adapters_installed(self, registry: Path) -> tuple[str, str, str]: ...
     def adapter_title(self, url: str) -> Attempt: ...
     def shell_title(self, url: str, *, whole: bool) -> Attempt: ...
@@ -634,6 +636,7 @@ class Machine(Protocol):
     def clock(self) -> tuple[float, float]: ...
     def pause(self, seconds: float) -> None: ...
     def awake(self, on: bool) -> Failure | None: ...
+    def left_alone(self) -> tuple[str, ...]: ...
 
 
 # ---------------------------------------------------------------------------------------------
@@ -658,15 +661,21 @@ try {
   [Console]::Out.WriteLine($PID)
   foreach ($p in Get-CimInstance Win32_Process) {
     $name = [System.Uri]::EscapeDataString([string]$p.Name)
-    [Console]::Out.WriteLine(('{0} {1} {2}' -f $p.ProcessId, $p.ParentProcessId, $name))
+    $born = ''
+    if ($p.CreationDate) { $born = $p.CreationDate.ToUniversalTime().ToFileTimeUtc() }
+    $row = '{0} {1} {2} {3}' -f $p.ProcessId, $p.ParentProcessId, $name, $born
+    [Console]::Out.WriteLine($row)
   }
 } catch {
   [Console]::Error.WriteLine($_.Exception.Message)
   exit 1
 }
 """
-"""Every process of ``Win32_Process``: its number, its parent's and its name — never a command line.
-The first line is this PowerShell's own number, which the listing leaves out."""
+"""Every process of ``Win32_Process``: its number, its parent's, its name and **its birth** — the
+``CreationDate`` as a number (decision 230 (a)) —, never a command line. ``ToUniversalTime``
+first: ``ToFileTimeUtc`` alone takes a date whose kind is not said for one in UTC, and on a PC an
+hour from UTC every birth would be an hour off the kernel's. The first line is this PowerShell's
+own number, which the listing leaves out."""
 
 FILE_FACTS: Final = """$ProgressPreference = 'SilentlyContinue'
 $ErrorActionPreference = 'Stop'
@@ -725,21 +734,49 @@ def what_it_printed(printed: bytes | None) -> str:
     return (printed or b"").decode("utf-8", "replace").strip("\r\n")
 
 
-def processes_from(said: str) -> dict[int, tuple[int, str]]:
-    """What :data:`PROCESSES` printed, by number: the parent and the name — without the
+@dataclass(frozen=True)
+class Proc:
+    """One row of the table of the processes as ``Win32_Process`` says it: the parent's number, the
+    name, **the birth** — ``CreationDate`` as a FILETIME, hundreds of nanoseconds since 1601, given
+    at the microsecond —, or ``None`` when the birth is not said; and, for part C, the type and the
+    sub-type read inside PowerShell."""
+
+    parent: int
+    name: str
+    birth: int | None = None
+    kind: str = ""
+    sub: str = ""
+
+
+class Member(NamedTuple):
+    """A process of a tree, as the photograph saw it: the number, the name and the birth. What is
+    done to it is done only if the three are still those (decision 230 (b))."""
+
+    pid: int
+    name: str
+    birth: int
+
+
+def _birth(field: str) -> int | None:
+    return int(field) if field.isdigit() else None
+
+
+def processes_from(said: str) -> dict[int, Proc]:
+    """What :data:`PROCESSES` printed, by number: the parent, the name and the birth — without the
     PowerShell that listed them. Each line is split as it is, with no strip: a process with an
-    empty name keeps its row, and a row without its own number or its parent's has no place."""
+    empty name keeps its row, a process with no birth keeps it as ``None``, and a row without its
+    own number or its parent's has no place."""
     lines = said.splitlines()
     if not lines or not lines[0].strip().isdigit():
         return {}
     itself = int(lines[0])
-    table: dict[int, tuple[int, str]] = {}
+    table: dict[int, Proc] = {}
     for line in lines[1:]:
         parts = line.split(" ")
-        if len(parts) != 3 or not (parts[0].isdigit() and parts[1].isdigit()):
+        if len(parts) != 4 or not (parts[0].isdigit() and parts[1].isdigit()):
             continue
         if int(parts[0]) != itself:
-            table[int(parts[0])] = (int(parts[1]), unquote(parts[2]))
+            table[int(parts[0])] = Proc(int(parts[1]), unquote(parts[2]), _birth(parts[3]))
     return table
 
 
@@ -830,46 +867,166 @@ def not_of_bitwarden(facts: FileFacts) -> str | None:
     return None
 
 
-def descendants(root: int, table: Mapping[int, tuple[int, str]]) -> list[tuple[int, str]]:
-    """Every process whose parentage leads to ``root``, as ``table`` says it: number and name."""
-    found: list[tuple[int, str]] = []
+def tree(root: int, table: Mapping[int, Proc]) -> tuple[list[Member], list[str]]:
+    """``root`` and every process whose parentage leads to it **and that was born not before its
+    parent in the tree** (decision 230 (a)): on Windows a number is reused, and ``ParentProcessId``
+    can name a process that took the number of a dead parent — the stranger is born before the one
+    whose number it carries. **Not before** ``root`` **either** follows, and is not checked twice:
+    the root is the first parent, and each member is born not before a member. A process whose
+    birth is not said is not in the tree: its name is in the second list, said by the row. ``root``
+    without a birth has no tree."""
+    head = table.get(root)
+    if head is None or head.birth is None:
+        return [], [head.name] if head is not None else []
+    members = [Member(root, head.name, head.birth)]
+    left_out: list[str] = []
     seen = {root}
-    frontier = [root]
+    frontier = [members[0]]
     while frontier:
         parent = frontier.pop()
-        for pid, (ppid, name) in sorted(table.items()):
-            if ppid == parent and pid not in seen:
-                seen.add(pid)
-                found.append((pid, name))
-                frontier.append(pid)
-    return found
+        for pid, row in sorted(table.items()):
+            if row.parent != parent.pid or pid in seen:
+                continue
+            seen.add(pid)
+            if row.birth is None:
+                left_out.append(row.name)
+            elif row.birth >= parent.birth:
+                member = Member(pid, row.name, row.birth)
+                members.append(member)
+                frontier.append(member)
+    return members, left_out
 
 
-def ancestry(pid: int, table: Mapping[int, tuple[int, str]], depth: int = 8) -> list[str]:
-    """The names from ``pid`` up through its parents: who launched whom."""
+def descendants(root: int, table: Mapping[int, Proc]) -> list[Member]:
+    """The tree of ``root`` (:func:`tree`) without ``root`` itself."""
+    return tree(root, table)[0][1:]
+
+
+def ancestry(pid: int, table: Mapping[int, Proc], depth: int = 8) -> list[str]:
+    """The names from ``pid`` up through its parents: who launched whom. Only read and written,
+    never acted on."""
     chain: list[str] = []
     seen: set[int] = set()
     while pid in table and pid not in seen and len(chain) < depth:
         seen.add(pid)
-        parent, name = table[pid]
-        chain.append(name)
-        pid = parent
+        chain.append(table[pid].name)
+        pid = table[pid].parent
     return chain
 
 
-def still(
-    tree: Iterable[tuple[int, str]], table: Mapping[int, tuple[int, str]]
-) -> tuple[tuple[int, str], ...]:
-    """What of ``tree`` is still in ``table``: the same number with the same name."""
-    return tuple((pid, name) for pid, name in tree if pid in table and table[pid][1] == name)
+def still(tree: Iterable[Member], table: Mapping[int, Proc]) -> tuple[Member, ...]:
+    """What of ``tree`` is still in ``table``: the same number, with the same name and the same
+    birth."""
+    return tuple(
+        one
+        for one in tree
+        if one.pid in table
+        and table[one.pid].name == one.name
+        and table[one.pid].birth == one.birth
+    )
 
 
-def counted(processes: Iterable[tuple[int, str]]) -> str:
+def same_process(member: Member, name: str, birth: int) -> bool:
+    """Whether what a handle says of a process — its name and its birth, from the kernel, in
+    hundreds of nanoseconds — is ``member`` (decision 230 (b)). ``Win32_Process`` gives the birth
+    at the microsecond: the kernel's is the same if it falls in the same microsecond, cut or
+    rounded."""
+    microsecond = member.birth // 10
+    return name.lower() == member.name.lower() and microsecond in (birth // 10, (birth + 5) // 10)
+
+
+def counted(processes: Iterable[Sequence[Any]]) -> str:
     """Names with how many of each — never a number of a process, never a command line."""
     counts: dict[str, int] = {}
-    for _, name in processes:
+    for one in processes:
+        name = str(one[1])
         counts[name] = counts.get(name, 0) + 1
     return ", ".join(f"{name} ×{count}" for name, count in sorted(counts.items())) or "nessuno"
+
+
+def names_counted(names: Iterable[str]) -> str:
+    return counted((0, name) for name in names)
+
+
+def refused_by(failure: Failure | None) -> str | None:
+    """What an act that failed said; ``None`` when it was done."""
+    return None if failure is None else failure.said
+
+
+class Actor(Protocol):
+    """What acts on a process of the script's: it rereads the process through the handle it acts on,
+    and acts only if it is the member (decision 230 (b)). ``None`` when done; otherwise why it was
+    left alone."""
+
+    def act(self, member: Member, how: str) -> str | None: ...
+
+
+def hang_and_end(
+    members: Sequence[Member],
+    end: Callable[[], str | None],
+    *,
+    actor: Actor,
+    read: Callable[[], Mapping[int, Proc] | Failure],
+    wait: Callable[[float], None],
+) -> Killed:
+    """C4: suspend every member of the browser — not the driver —, then ``end``, and what it said
+    when it did not act; what is alive at a reading **at least** ``GONE_SECONDS`` after; then the
+    script's own cleanup, **each verified member terminated by itself**, never a tree by parentage
+    (decision 230 (c)), and verified. A reading that fails says so: nothing is taken for alive or
+    for gone without one."""
+    suspended = 0
+    alone: list[str] = []
+    for one in members:
+        if one.name.lower() == "node.exe":
+            continue
+        why = actor.act(one, "suspend")
+        if why is None:
+            suspended += 1
+        else:
+            alone.append(f"{one.name}: {why}")
+    refused = end() or ""
+    wait(GONE_SECONDS)
+    after = read()
+    unread_after = after.said if isinstance(after, Failure) else ""
+    left = tuple(members) if isinstance(after, Failure) else still(members, after)
+    for one in left:
+        why = actor.act(one, "terminate")
+        if why is not None:
+            alone.append(f"{one.name}: {why}")
+    remaining, unread_final = left, ""
+    for _ in range(10 if left else 0):
+        final = read()
+        if isinstance(final, Failure):
+            unread_final = final.said
+            break
+        remaining = still(members, final)
+        if not remaining:
+            break
+        wait(0.5)
+    return Killed(
+        tuple(members),
+        suspended,
+        () if unread_after else left,
+        () if unread_final else remaining,
+        alone=tuple(alone),
+        refused=refused,
+        unread_after=unread_after,
+        unread_final=unread_final,
+    )
+
+
+def the_holder(
+    said: Mapping[str, Any], table: Mapping[int, Proc], script: int
+) -> tuple[list[Member], list[str], Member] | str:
+    """«C4 chi tiene il job muore»: the tree of the driver the fake node says, and the node, **only
+    if both are in the script's own tree by parentage and birth** — numbers a child says are not
+    trusted by themselves (decision 230 (b)); otherwise why they are left alone."""
+    ours = {one.pid: one for one in tree(script, table)[0]}
+    driver, node = int(said["driver"]), int(said["pid"])
+    if driver not in ours or node not in ours:
+        return "il nodo finto o il suo driver non sono nell'albero dello script: lasciati stare"
+    members, left_out = tree(driver, table)
+    return members, left_out, ours[node]
 
 
 # ---------------------------------------------------------------------------------------------
@@ -967,6 +1124,17 @@ class Pc:
     def __init__(self) -> None:
         self.environ: Mapping[str, str] = os.environ
         self._win: Windows | None = None
+        self._unsaid: list[str] = []
+
+    def left_alone(self) -> tuple[str, ...]:
+        """What the script's own closings — of a driver, of a child that overstays — left alone or
+        out of a tree since the last time this was asked (decision 230 (a) and (b)): the step it
+        happened in says it, and the closing says the rest."""
+        said, self._unsaid = tuple(self._unsaid), []
+        return said
+
+    def _note(self, where: str, left: Sequence[str]) -> None:
+        self._unsaid.extend(f"{where} — {one}" for one in left)
 
     # Who and where ------------------------------------------------------------------------
 
@@ -1078,11 +1246,12 @@ class Pc:
                 env=without_module_path(os.environ),
                 stdin=stdin,
                 timeout=timeout,
+                alone=True,
             )
         except OSError as error:
             return Failure(f"{Path(shell).name} non parte: {error.strerror or error}")
 
-    def processes(self) -> dict[int, tuple[int, str]] | Failure:
+    def processes(self) -> dict[int, Proc] | Failure:
         ran = self.powershell(PROCESSES)
         if isinstance(ran, Failure):
             return ran
@@ -1099,10 +1268,12 @@ class Pc:
         stdin: bytes | None = None,
         interactive: bool = False,
         timeout: float | None = 60.0,
+        alone: bool = False,
     ) -> Ran:
         """A program by its path. **What does not start raises** ``OSError`` as the system said it
         — the caller reads it. An interactive one has the terminal: stdin and stderr inherited,
-        stdout read. One that overstays is ended with its tree."""
+        stdout read. One that overstays, or is interrupted, is ended with its tree — ``alone``, by
+        itself: a reading of PowerShell, whose end does not read the processes again."""
         started = time.monotonic()
         process = subprocess.Popen(
             list(argv),
@@ -1120,10 +1291,10 @@ class Pc:
             )
         except subprocess.TimeoutExpired:
             timed_out = True
-            self._end(process)
+            self._end(process, "passato il suo tempo", alone=alone)
             out, err = process.communicate()
         except BaseException:
-            self._end(process)
+            self._end(process, "interrotto", alone=alone)
             process.wait()
             raise
         return Ran(
@@ -1134,14 +1305,42 @@ class Pc:
             timed_out=timed_out,
         )
 
-    def _end(self, process: subprocess.Popen[bytes]) -> None:
-        if os.name == "nt":
-            self.kill_tree(process.pid)
-        with contextlib.suppress(OSError):
-            process.kill()
+    def _end(self, process: subprocess.Popen[bytes], why: str, *, alone: bool) -> None:
+        """A child that overstays or is interrupted: :meth:`_ended` — its tree by parentage and
+        birth, each verified member terminated by itself, then the child on the handle the script
+        holds (decision 230 (c)). **A reading of PowerShell** ends by itself, on its handle: its end
+        does not read the processes again — and a reading of the closing cannot call itself."""
+        if alone:
+            with contextlib.suppress(OSError):
+                process.kill()
+            self._note(f"una lettura di PowerShell, {why}", ["tolta da sola, sulla maniglia"])
+            return
+        self._note(f"un programma {why}", self._ended(process))
+
+    def end(self, member: Member) -> str | None:
+        """``member`` terminated by itself, if the handle says it is still it (decision 230 (b))."""
+        return self._windows().act(member, "terminate")
+
+    def end_tree(self, pid: int) -> list[str]:
+        """The tree of ``pid`` by parentage and birth, each verified member terminated by itself,
+        the last born first: what was left alone, said (decision 230 (c))."""
+        table = self.processes()
+        if isinstance(table, Failure):
+            return [f"i processi non si leggono: {table.said}"]
+        members, left_out = tree(pid, table)
+        windows = self._windows()
+        left = [f"{name}: la nascita non si legge, lasciato fuori" for name in left_out]
+        for one in sorted(members, key=lambda member: member.birth, reverse=True):
+            why = windows.act(one, "terminate")
+            if why is not None:
+                left.append(f"{one.name}: {why}")
+        return left
 
     def kill_tree(self, pid: int) -> Ran | Failure:
-        """``taskkill /T /F`` on ``pid``: the script's own cleanup, never ELA's kill."""
+        """``taskkill /T /F`` on ``pid``: the script's own cleanup, never ELA's kill. **Only part A
+        uses it** — in place of ELA's kill wherever part A builds the adapter with :meth:`_empty`
+        (A3.0, A3.2 (a), A5 (i)), and in A5 (ii) —: parts B and C and the closing terminate each
+        verified member by itself (decision 230 (c))."""
         if not Path(TASKKILL).is_file():
             return Failure("taskkill.exe non c'è al suo percorso")
         try:
@@ -1299,7 +1498,9 @@ class Pc:
         await _within(playwright.stop, CLOSE_WITHIN)
         process = _process_of(manager)
         if process is not None and process.returncode is None:
-            await asyncio.to_thread(self.kill_tree, process.pid)
+            self._note(
+                "la chiusura del driver", await asyncio.to_thread(self.end_tree, process.pid)
+            )
 
     @contextlib.asynccontextmanager
     async def _driver(self) -> AsyncIterator[tuple[Any, Any]]:
@@ -1499,22 +1700,24 @@ class Pc:
                 table = await asyncio.to_thread(self.processes)
                 if isinstance(table, Failure):
                     return Orphans(error=f"i processi non si leggono: {table.said}")
-                tree = ((driver.pid, table.get(driver.pid, (0, "?"))[1]),)
-                tree += tuple(descendants(driver.pid, table))
+                found, left_out = tree(driver.pid, table)
+                if not found:
+                    return Orphans(error="la nascita del driver non si legge: nessun albero")
+                members = tuple(found)
                 driver.kill()
                 await asyncio.sleep(GONE_SECONDS)
                 after = await asyncio.to_thread(self.processes)
-                left = still(tree, after) if not isinstance(after, Failure) else tree
-                for pid, _ in left:
-                    await asyncio.to_thread(self.kill_tree, pid)
+                left = still(members, after) if not isinstance(after, Failure) else members
+                for one in left:
+                    await asyncio.to_thread(self.kill_tree, one.pid)
                 remaining = left
                 for _ in range(10):
                     final = await asyncio.to_thread(self.processes)
-                    remaining = still(tree, final) if not isinstance(final, Failure) else left
+                    remaining = still(members, final) if not isinstance(final, Failure) else left
                     if not remaining:
                         break
                     await asyncio.sleep(0.5)
-                return Orphans(tree, left, remaining)
+                return Orphans(members, left, remaining, left_out=tuple(left_out))
             finally:
                 await self._down(manager, playwright)
 
@@ -1530,7 +1733,7 @@ class Pc:
             self._win = Windows()
         return self._win
 
-    def _typed(self) -> dict[int, tuple[int, str, str, str]] | Failure:
+    def _typed(self) -> dict[int, Proc] | Failure:
         ran = self.powershell(PROCESS_TYPES)
         if isinstance(ran, Failure):
             return ran
@@ -1540,15 +1743,19 @@ class Pc:
             "Win32_Process non ha dato una tabella che lo script legge"
         )
 
-    def _seen(self, driver: int) -> tuple[Seen, ...]:
+    def _seen(self, driver: int) -> tuple[tuple[Seen, ...], tuple[str, ...]] | Failure:
+        """The tree of the driver by parentage and birth, with each token; and what was left out."""
         table = self._typed()
         if isinstance(table, Failure):
-            return (Seen(driver, "?", token=table),)
+            return table
         windows = self._windows()
+        seen, left_out = tree_of(driver, table)
+        if not seen:
+            return Failure("la nascita del driver non si legge: nessun albero")
         return tuple(
-            Seen(one.pid, one.name, one.kind, one.sub, windows.token(one.pid))
-            for one in tree_of(driver, table)
-        )
+            Seen(one.pid, one.name, one.kind, one.sub, windows.token(one.pid), one.birth)
+            for one in seen
+        ), tuple(left_out)
 
     @contextlib.asynccontextmanager
     async def _driver_logged(self, log: Path) -> AsyncIterator[tuple[Any, Any]]:
@@ -1599,11 +1806,18 @@ class Pc:
                     await page.goto(url, timeout=NAVIGATION_MS)
                     title = str(await page.title())
                     driver = _process_of(manager)
-                    tree = await asyncio.to_thread(self._seen, driver.pid) if driver else ()
+                    found = (
+                        await asyncio.to_thread(self._seen, driver.pid)
+                        if driver
+                        else Failure("il processo del driver non si legge")
+                    )
                     text = await self._sandbox_page(context)
                 finally:
                     await _within(context.close, CLOSE_WITHIN)
-            return Sandboxed(Attempt(title), tree, text, browser_lines(log))
+            if isinstance(found, Failure):
+                return Sandboxed(Attempt(title), (), text, browser_lines(log), unread=found.said)
+            seen, left_out = found
+            return Sandboxed(Attempt(title), seen, text, browser_lines(log), left_out)
 
         try:
             return asyncio.run(work())
@@ -1616,6 +1830,7 @@ class Pc:
         argv = [str(cft), "--headless", "--dump-dom", f"--user-data-dir={folder}", "about:blank"]
         log = folder.with_name(f"{folder.name}-stderr.txt")
         seen: dict[int, Seen] = {}
+        out: set[str] = set()
         with log.open("wb") as sink:
             try:
                 process = subprocess.Popen(
@@ -1632,11 +1847,12 @@ class Pc:
                         break
                     table = self._typed()
                     if not isinstance(table, Failure):
-                        seen.update((one.pid, one) for one in tree_of(process.pid, table))
+                        members, left_out = tree_of(process.pid, table)
+                        seen.update((one.pid, one) for one in members)
+                        out.update(left_out)
                     time.sleep(1.0)
             finally:
-                if not ended:
-                    self.kill_tree(process.pid)
+                left = [] if ended else self._ended(process)
                 with contextlib.suppress(subprocess.TimeoutExpired):
                     process.wait(10.0)
         text = log.read_text(encoding="utf-8", errors="replace")
@@ -1644,8 +1860,23 @@ class Pc:
         first = first_line(text, 120)
         code = process.returncode if ended else -1
         return Alone(
-            Launched(True, code, first, timed_out=not ended), lines, tuple(seen.values()), ended
+            Launched(True, code, first, timed_out=not ended),
+            lines,
+            tuple(seen.values()),
+            ended,
+            tuple(left),
+            tuple(sorted(out)),
         )
+
+    def _ended(self, process: subprocess.Popen[bytes]) -> list[str]:
+        """A child of the script's that overstays: its tree by parentage and birth, each verified
+        member terminated by itself (decision 230 (c)); then the child itself on the handle the
+        script holds, in case its tree could not be read."""
+        try:
+            return self.end_tree(process.pid)
+        finally:
+            with contextlib.suppress(OSError):
+                process.kill()
 
     def _window(self, cft: Path, folder: Path) -> Launched:
         """The binary launched as the window of the login by hand is: its closed list of arguments,
@@ -1666,7 +1897,7 @@ class Pc:
             process.wait(WINDOW_SECONDS)
             return Launched(True, process.returncode)
         except subprocess.TimeoutExpired:
-            self.kill_tree(process.pid)
+            self._note("la finestra del login", self._ended(process))
             with contextlib.suppress(subprocess.TimeoutExpired):
                 process.wait(10.0)
             return Launched(True, -1, timed_out=True)
@@ -1700,9 +1931,13 @@ class Pc:
             except Exception as error:  # noqa: BLE001 — what a second launch raises is the answer
                 return Attempt(None, type(error).__name__, first_line(str(error)))
 
-        def alive(pid: int | None) -> bool:
-            table = self._typed()
-            return pid is not None and not isinstance(table, Failure) and pid in table
+        def alive(member: Member | None) -> bool | None:
+            """Whether the main process is still there — by number, name and birth —; ``None``
+            when it is not known or the processes are not read."""
+            table = self.processes()
+            if member is None or isinstance(table, Failure):
+                return None
+            return bool(still([member], table))
 
         async def work() -> Held:
             options = self._profile_options(folder, window=False, whole=False)
@@ -1716,13 +1951,18 @@ class Pc:
                     title = str(await page.title())
                     driver = _process_of(manager)
                     table = await asyncio.to_thread(self._typed)
-                    tree = (
+                    seen, left_out = (
                         tree_of(driver.pid, table)
                         if driver and not isinstance(table, Failure)
-                        else []
+                        else ([], [])
                     )
-                    main = main_of(tree)
+                    main = main_of(seen)
                     pid = main.pid if main else None
+                    member = (
+                        Member(main.pid, main.name, main.birth)
+                        if main is not None and main.birth is not None
+                        else None
+                    )
                     running = names_in(folder)
                     said = opened()
                     holders = await asyncio.to_thread(windows.holders, lock)
@@ -1731,11 +1971,11 @@ class Pc:
                     other = await second(options)
                     seconds = time.monotonic() - started
                     after_second = len(context.pages)
-                    alive_second = await asyncio.to_thread(alive, pid)
+                    alive_second = await asyncio.to_thread(alive, member)
                     window = await asyncio.to_thread(self._window, cft, folder)
                     await asyncio.sleep(1.0)
                     after_window = len(context.pages)
-                    alive_window = await asyncio.to_thread(alive, pid)
+                    alive_window = await asyncio.to_thread(alive, member)
                 finally:
                     await _within(context.close, CLOSE_WITHIN)
             return Held(
@@ -1754,6 +1994,7 @@ class Pc:
                 alive_window,
                 names_in(folder),
                 windows.holders(lock),
+                tuple(left_out),
             )
 
         try:
@@ -1791,13 +2032,11 @@ class Pc:
                     table = await asyncio.to_thread(self._typed)
                     if isinstance(table, Failure):
                         return InJob(itself, Attempt(title), error=table.said)
-                    members = tuple(
-                        (one.name, windows.contains(job, one.pid))
-                        for one in tree_of(driver.pid, table)
-                    )
+                    seen, left_out = tree_of(driver.pid, table)
+                    members = tuple((one.name, windows.contains(job, one.pid)) for one in seen)
                 finally:
                     await _within(context.close, CLOSE_WITHIN)
-                return InJob(itself, Attempt(title), members)
+                return InJob(itself, Attempt(title), members, left_out=tuple(left_out))
             finally:
                 await self._down(manager, playwright)
 
@@ -1809,25 +2048,14 @@ class Pc:
             windows.end_job(job)
             windows.close(job)
 
-    def _hang_and_end(self, tree: Sequence[tuple[int, str]], end: Callable[[], object]) -> Killed:
-        """Suspend every process of the browser in ``tree`` — not the driver —, then ``end``; what
-        is alive ``GONE_SECONDS`` after; then the script's own cleanup, verified."""
-        windows = self._windows()
-        suspended = sum(windows.suspend(pid) for pid, name in tree if name.lower() != "node.exe")
-        end()
-        time.sleep(GONE_SECONDS)
-        after = self.processes()
-        left = still(tree, after) if not isinstance(after, Failure) else tuple(tree)
-        for pid, _ in left:
-            self.kill_tree(pid)
-        remaining = left
-        for _ in range(10):
-            final = self.processes()
-            remaining = still(tree, final) if not isinstance(final, Failure) else left
-            if not remaining:
-                break
-            time.sleep(0.5)
-        return Killed(tuple(tree), suspended, left, remaining)
+    def _hang_and_end(
+        self, members: Sequence[Member], end: Callable[[], str | None], left_out: Sequence[str]
+    ) -> Killed:
+        """:func:`hang_and_end` on this PC: the acts through :meth:`Windows.act`, verified."""
+        killed = hang_and_end(
+            members, end, actor=self._windows(), read=self.processes, wait=time.sleep
+        )
+        return dataclasses.replace(killed, left_out=tuple(left_out))
 
     def hung(self, url: str, folder: Path, *, how: str) -> Killed:
         if how == "holder":
@@ -1859,17 +2087,16 @@ class Pc:
                 table = await asyncio.to_thread(self.processes)
                 if isinstance(table, Failure):
                     return Killed(error=f"i processi non si leggono: {table.said}")
-                tree = (
-                    (driver.pid, table.get(driver.pid, (0, "?"))[1]),
-                    *descendants(driver.pid, table),
-                )
-                pid = driver.pid
+                members, left_out = tree(driver.pid, table)
+                if not members:
+                    return Killed(error="la nascita del driver non si legge: nessun albero")
+                head = members[0]
                 end = (
-                    (lambda: windows.end_job(job))
+                    (lambda: refused_by(windows.end_job(job)))
                     if job is not None
-                    else (lambda: windows.terminate(pid))
+                    else (lambda: windows.act(head, "terminate"))
                 )
-                return await asyncio.to_thread(self._hang_and_end, tree, end)
+                return await asyncio.to_thread(self._hang_and_end, members, end, left_out)
             finally:
                 await self._down(manager, playwright)
 
@@ -1885,7 +2112,7 @@ class Pc:
         """«C4 chi tiene il job muore»: the fake node is a child of the script running
         :func:`holder`; the script ends **its interpreter** — the number it said of itself, not the
         launcher of the venv (ADR 0040 §5) — with ``TerminateProcess``, as a window closed with
-        the X."""
+        the X; only if it and its driver are in the script's tree (:func:`the_holder`)."""
         windows = self._windows()
         options = self._profile_options(folder, window=False, whole=False)
         asked = json.dumps({"folder": str(folder), "options": options, "url": url})
@@ -1921,12 +2148,14 @@ class Pc:
             table = self.processes()
             if isinstance(table, Failure):
                 return Killed(error=f"i processi non si leggono: {table.said}")
-            driver = int(said["driver"])
-            tree = ((driver, table.get(driver, (0, "?"))[1]), *descendants(driver, table))
-            return self._hang_and_end(tree, lambda: windows.terminate(int(said["pid"])))
+            found = the_holder(said, table, self.pid())
+            if isinstance(found, str):
+                return Killed(error=found)
+            members, left_out, holder = found
+            return self._hang_and_end(members, lambda: windows.act(holder, "terminate"), left_out)
         finally:
             if child.poll() is None:
-                self.kill_tree(child.pid)
+                self._note("il nodo finto", self._ended(child))
             with contextlib.suppress(subprocess.TimeoutExpired):
                 child.wait(10.0)
 
@@ -2545,6 +2774,11 @@ def a5_orphans(report: Report, orphans: Orphans) -> None:
         report.row("A5 (ii)", "SALTATO", f"non misurato: {orphans.error}")
         return
     report.fact(f"l'albero del driver, prima: {counted(orphans.tree)}")
+    if orphans.left_out:
+        report.fact(
+            "lasciati fuori dall'albero, la nascita non si legge: "
+            f"{names_counted(orphans.left_out)}"
+        )
     report.fact(f"vivi {GONE_SECONDS} s dopo il driver solo terminato: {counted(orphans.left)}")
     report.fact(f"vivi dopo il taskkill /T /F dello script: {counted(orphans.remaining)}")
     if orphans.remaining:
@@ -3478,7 +3712,9 @@ try {
     $name = [System.Uri]::EscapeDataString([string]$p.Name)
     $t = [System.Uri]::EscapeDataString($type)
     $s = [System.Uri]::EscapeDataString($sub)
-    $row = '{0} {1} {2} {3} {4}' -f $p.ProcessId, $p.ParentProcessId, $name, $t, $s
+    $born = ''
+    if ($p.CreationDate) { $born = $p.CreationDate.ToUniversalTime().ToFileTimeUtc() }
+    $row = '{0} {1} {2} {3} {4} {5}' -f $p.ProcessId, $p.ParentProcessId, $name, $t, $s, $born
     [Console]::Out.WriteLine($row)
   }
 } catch {
@@ -3488,23 +3724,29 @@ try {
 """
 """Every process of ``Win32_Process``, with the value of ``--type=`` and ``--utility-sub-type=``
 read **inside PowerShell** from its command line: **the command line never leaves PowerShell**, only
-the two values."""
+the two values; and the birth, as in :data:`PROCESSES` (decision 230 (a))."""
 
 
-def typed_from(said: str) -> dict[int, tuple[int, str, str, str]]:
-    """What :data:`PROCESS_TYPES` printed, by number: the parent, the name, the type, the
-    sub-type — without the PowerShell that listed them; each line split as it is."""
+def typed_from(said: str) -> dict[int, Proc]:
+    """What :data:`PROCESS_TYPES` printed, by number: the parent, the name, the birth, the type and
+    the sub-type — without the PowerShell that listed them; each line split as it is."""
     lines = said.splitlines()
     if not lines or not lines[0].strip().isdigit():
         return {}
     itself = int(lines[0])
-    table: dict[int, tuple[int, str, str, str]] = {}
+    table: dict[int, Proc] = {}
     for line in lines[1:]:
         parts = line.split(" ")
-        if len(parts) != 5 or not (parts[0].isdigit() and parts[1].isdigit()):
+        if len(parts) != 6 or not (parts[0].isdigit() and parts[1].isdigit()):
             continue
         if int(parts[0]) != itself:
-            table[int(parts[0])] = (int(parts[1]), *(unquote(one) for one in parts[2:]))  # type: ignore[misc]
+            table[int(parts[0])] = Proc(
+                int(parts[1]),
+                unquote(parts[2]),
+                _birth(parts[5]),
+                unquote(parts[3]),
+                unquote(parts[4]),
+            )
     return table
 
 
@@ -3529,17 +3771,17 @@ class Seen:
     kind: str = ""
     sub: str = ""
     token: Token | Failure | None = None
+    birth: int | None = None
 
 
-def tree_of(root: int, table: Mapping[int, tuple[int, str, str, str]]) -> list[Seen]:
-    """``root`` and every process whose parentage leads to it, with their types."""
-    plain = {pid: (row[0], row[1]) for pid, row in table.items()}
-    found = [(root, table[root][1] if root in table else "?")]
-    found += descendants(root, plain)
+def tree_of(root: int, table: Mapping[int, Proc]) -> tuple[list[Seen], list[str]]:
+    """The tree of ``root`` by parentage and birth (:func:`tree`), with the types; and the names of
+    what was left out because its birth is not said."""
+    members, left_out = tree(root, table)
     return [
-        Seen(pid, name, *(table[pid][2:] if pid in table else ("", "")))  # type: ignore[arg-type]
-        for pid, name in found
-    ]
+        Seen(one.pid, one.name, table[one.pid].kind, table[one.pid].sub, birth=one.birth)
+        for one in members
+    ], left_out
 
 
 def main_of(tree: Sequence[Seen]) -> Seen | None:
@@ -3569,6 +3811,9 @@ class Sandboxed:
     tree: tuple[Seen, ...] = ()
     page: tuple[str, ...] | Failure = Failure("non letta")
     log: tuple[str, ...] | Failure = Failure("non letto")
+    left_out: tuple[str, ...] = ()
+    unread: str = ""
+    """Why the tree of the driver was not read: then it says nothing of the renderers."""
 
 
 @dataclass(frozen=True)
@@ -3581,6 +3826,9 @@ class Alone:
     lines: tuple[str, ...] = ()
     tree: tuple[Seen, ...] = ()
     ended: bool = False
+    left: tuple[str, ...] = ()
+    """What the script's own end of it left alone (decision 230 (b))."""
+    left_out: tuple[str, ...] = ()
 
 
 @dataclass(frozen=True)
@@ -3598,12 +3846,13 @@ class Held:
     second_seconds: float = 0.0
     pages: int = 0
     pages_after_second: int = 0
-    alive_after_second: bool = False
+    alive_after_second: bool | None = None
     window: Launched | None = None
     pages_after_window: int = 0
-    alive_after_window: bool = False
+    alive_after_window: bool | None = None
     after: tuple[str, ...] = ()
     holders_after: tuple[tuple[int, str], ...] | Failure = ()
+    left_out: tuple[str, ...] = ()
 
 
 @dataclass(frozen=True)
@@ -3616,6 +3865,7 @@ class InJob:
     members: tuple[tuple[str, bool | Failure], ...] = ()
     error: str = ""
     refused: str = ""
+    left_out: tuple[str, ...] = ()
     """What Windows said when the job could not be made or the driver could not enter it: a fact
     against proposal (b), so RIAPRE — not «not measured»."""
 
@@ -3623,13 +3873,25 @@ class InJob:
 @dataclass(frozen=True)
 class Killed:
     """C4, one way of ending a hung browser: the tree before, how many of its processes the script
-    suspended, what of it was alive ``GONE_SECONDS`` after, and after the script's own cleanup."""
+    suspended, what of it was alive at a reading at least ``GONE_SECONDS`` after, and after the
+    script's own cleanup."""
 
-    tree: tuple[tuple[int, str], ...] = ()
+    tree: tuple[Member, ...] = ()
     suspended: int = 0
-    left: tuple[tuple[int, str], ...] = ()
-    remaining: tuple[tuple[int, str], ...] = ()
+    left: tuple[Member, ...] = ()
+    remaining: tuple[Member, ...] = ()
     error: str = ""
+    alone: tuple[str, ...] = ()
+    """The members the script did not suspend or terminate, and why: the handle said another
+    process (decision 230 (b))."""
+    left_out: tuple[str, ...] = ()
+    refused: str = ""
+    """What the act that ends the browser — the driver terminated, the job closed, the node
+    terminated — said when it was not done."""
+    unread_after: str = ""
+    unread_final: str = ""
+    """Why the processes were not read after the end, or after the cleanup: then ``left`` or
+    ``remaining`` says nothing."""
 
 
 @dataclass(frozen=True)
@@ -3695,6 +3957,8 @@ def c1_verdict(sandboxed: Sandboxed) -> tuple[str, bool, str]:
             False,
             f"il browser non ha letto la pagina: {shown_attempt(sandboxed.attempt)}",
         )
+    if sandboxed.unread:
+        return "SALTATO", False, f"l'albero del driver non si legge: {sandboxed.unread}"
     renderers = [one for one in sandboxed.tree if one.kind == RENDERER]
     if not renderers:
         return "SALTATO", False, "nessun renderer nell'albero del driver: S2 aspetta"
@@ -3736,23 +4000,44 @@ def printed_by(line: str, tree: Sequence[Seen]) -> str:
         return "una riga senza il numero di chi la scrive"
     one = next((seen for seen in tree if seen.pid == int(head.group(1))), None)
     if one is None:
-        return "un processo che non c'era quando l'albero è stato letto"
+        return "un processo che non è nell'albero letto: non c'era, o la sua nascita non si legge"
     return f"{one.name}, tipo {one.kind or 'il processo principale'}" + (
         f" ({one.sub})" if one.sub else ""
     )
 
 
 def a_job_left(killed: Killed) -> tuple[str, bool, str]:
-    """The rule of the three rows of C4 that end a hung browser."""
+    """The rule of the three rows of C4 that end a hung browser. **The script's own cleanup first**:
+    what it leaves alive, or cannot verify, is FALLITO whatever the rest — members whose parent was
+    terminated are out of the script's tree, and the closing does not see them."""
     if killed.error:
         return "SALTATO", False, f"non misurato: {killed.error}"
-    if not killed.suspended:
-        return "SALTATO", False, "non misurato: nessun processo del browser si è sospeso"
+    if killed.unread_final:
+        return (
+            "FALLITO",
+            False,
+            f"la pulizia dello script non si verifica: i processi non si leggono "
+            f"({killed.unread_final})",
+        )
     if killed.remaining:
         return "FALLITO", False, "la pulizia dello script lascia dei vivi"
+    if killed.refused:
+        return (
+            "SALTATO",
+            False,
+            f"non misurato: l'atto che chiude non è avvenuto — {killed.refused}",
+        )
+    if not killed.suspended:
+        return "SALTATO", False, "non misurato: nessun processo del browser si è sospeso"
+    if killed.unread_after:
+        return (
+            "SALTATO",
+            False,
+            f"i processi non si leggono dopo l'atto che chiude ({killed.unread_after})",
+        )
     if killed.left:
-        return "RIAPRE", False, f"restano dei vivi dopo {GONE_SECONDS} s"
-    return "PASSATO", False, f"non resta niente dopo {GONE_SECONDS} s"
+        return "RIAPRE", False, f"restano dei vivi almeno {GONE_SECONDS} s dopo"
+    return "PASSATO", False, f"non resta niente, almeno {GONE_SECONDS} s dopo"
 
 
 BUSY: Final = "errore 231"
@@ -3871,6 +4156,13 @@ def c1(report: Report, machine: Machine, found: Found, work: Work, pages: Pages)
         if not window:
             first = sandboxed
         report.fact(f"la pagina di loopback: {shown_attempt(sandboxed.attempt)}")
+        if sandboxed.unread:
+            report.fact(f"l'albero del driver: non letto — {sandboxed.unread}")
+        if sandboxed.left_out:
+            report.fact(
+                f"lasciati fuori dall'albero, la nascita non si legge: "
+                f"{names_counted(sandboxed.left_out)}"
+            )
         for one in sandboxed.tree:
             kind = one.kind or ("il processo principale" if one.name.lower() == CFT_EXE else "—")
             browser = closed_for_the_browser(one.pid, sandboxed.page)
@@ -3909,6 +4201,13 @@ def c1(report: Report, machine: Machine, found: Found, work: Work, pages: Pages)
     )
     for line in alone.lines:
         report.fact(f"  | {first_line(line, 300)} — scritta da {printed_by(line, alone.tree)}")
+    for why in alone.left:
+        report.fact(f"(ii) lasciato stare: {why}")
+    if alone.left_out:
+        report.fact(
+            f"(ii) lasciati fuori dall'albero, la nascita non si legge: "
+            f"{names_counted(alone.left_out)}"
+        )
     if not alone.lines:
         report.fact("(ii) la frase non compare nello stderr")
     if isinstance(first.log, Failure):
@@ -3985,6 +4284,16 @@ def c2_check(report: Report, machine: Machine, opened: Opened | None, *, real: b
     if opened is None:
         return
     due = HOUR_AND_A_MINUTE if real else 0
+    if real:
+        monotonic, wall = machine.clock()
+        rest = max(0.0, due - (monotonic - opened.monotonic))
+        at = datetime.fromtimestamp(wall + rest)
+        report.say(
+            f"    Il secondo controllo della chiave sarà alle {at:%H:%M} di questo PC. Fino ad "
+            "allora non usare bw, e non chiudere questa finestra con la X: per fermare, Ctrl-C."
+            if rest
+            else "    Il secondo controllo della chiave è adesso: l'ora è passata durante C1–C5."
+        )
     awake = machine.awake(True) if real else None
     if isinstance(awake, Failure):
         report.fact(f"il PC tenuto sveglio: no — {awake.said}")
@@ -4041,7 +4350,14 @@ def c3(report: Report, machine: Machine, found: Found, work: Work, pages: Pages)
     shown = "non letti — " + holders.said if isinstance(holders, Failure) else counted(holders)
     report.fact(f"chi tiene lockfile, per il Restart Manager: {shown}")
     is_main = not isinstance(holders, Failure) and [pid for pid, _ in holders] == [held.main]
-    report.fact(f"è il processo principale del browser: {'sì' if is_main else 'no'}")
+    report.fact(
+        "è il processo principale del browser: "
+        + (
+            "non si sa — chi la tiene, o il processo principale, non si legge"
+            if isinstance(holders, Failure) or held.main is None
+            else ("sì" if is_main else "no")
+        )
+    )
     after = held.holders_after
     report.fact(f"dopo la chiusura, nella cartella: {', '.join(held.after) or 'niente'}")
     report.fact(
@@ -4066,15 +4382,26 @@ def c3(report: Report, machine: Machine, found: Found, work: Work, pages: Pages)
             "RIAPRE",
             "chi tiene la cartella, su Windows, si legge per un'altra strada",
         )
+    if held.left_out:
+        report.fact(
+            f"lasciati fuori dall'albero, la nascita non si legge: {names_counted(held.left_out)}"
+        )
     second = held.second or Attempt(None, "nessun lancio", "")
     report.fact(
         f"un secondo lancio sulla stessa cartella: {shown_attempt(second)}, in "
-        f"{held.second_seconds:.1f} s; il primo vivo: {'sì' if held.alive_after_second else 'no'}; "
+        f"{held.second_seconds:.1f} s; il primo vivo: {yes_no_unread(held.alive_after_second)}; "
         f"le sue pagine: {held.pages} prima, "
         f"{held.pages_after_second} dopo"
     )
     if held.second is None:
         report.row("C3 un secondo lancio", "SALTATO", "non c'è stato")
+    elif held.alive_after_second is None:
+        report.row(
+            "C3 un secondo lancio",
+            "SALTATO",
+            "non si legge se il primo è vivo: il suo processo principale non si trova, o i "
+            "processi non si leggono",
+        )
     elif not reads(second) and held.alive_after_second and held.pages_after_second == held.pages:
         report.row(
             "C3 un secondo lancio", "PASSATO", "il secondo non legge, e il primo resta com'era"
@@ -4090,11 +4417,13 @@ def c3(report: Report, machine: Machine, found: Found, work: Work, pages: Pages)
         return
     report.fact(
         f"la finestra del login, lanciata com'è: {said_of(held.window)}; il primo vivo: "
-        f"{'sì' if held.alive_after_window else 'no'}; le sue pagine dopo: "
+        f"{yes_no_unread(held.alive_after_window)}; le sue pagine dopo: "
         f"{held.pages_after_window}"
     )
     if not held.window.started:
         report.row("C3 la finestra", "SALTATO", "la finestra non parte")
+    elif held.alive_after_window is None:
+        report.row("C3 la finestra", "SALTATO", "non si legge se il primo è vivo")
     elif (
         not held.window.timed_out
         and held.alive_after_window
@@ -4107,6 +4436,10 @@ def c3(report: Report, machine: Machine, found: Found, work: Work, pages: Pages)
         )
     else:
         report.row("C3 la finestra", "RIAPRE", "la finestra tocca il browser che tiene la cartella")
+
+
+def yes_no_unread(answer: bool | None) -> str:
+    return {True: "sì", False: "no", None: "non letto"}[answer]
 
 
 def c4(report: Report, machine: Machine, found: Found, work: Work, pages: Pages) -> None:
@@ -4134,6 +4467,10 @@ def c4(report: Report, machine: Machine, found: Found, work: Work, pages: Pages)
         )
     )
     report.fact(f"nel job, il browser: {shown_attempt(inside.attempt)}")
+    if inside.left_out:
+        report.fact(
+            f"lasciati fuori dall'albero, la nascita non si legge: {names_counted(inside.left_out)}"
+        )
     outside = [name for name, there in inside.members if there is False]
     unread = [name for name, there in inside.members if isinstance(there, Failure)]
     report.fact(
@@ -4162,8 +4499,31 @@ def c4(report: Report, machine: Machine, found: Found, work: Work, pages: Pages)
     ):
         killed = machine.hung(url, place, how=how)
         report.fact(f"{row} — l'albero prima: {counted(killed.tree)}; sospesi: {killed.suspended}")
-        report.fact(f"{row} — vivi {GONE_SECONDS} s dopo: {counted(killed.left)}")
-        report.fact(f"{row} — vivi dopo la pulizia dello script: {counted(killed.remaining)}")
+        if killed.refused:
+            report.fact(f"{row} — l'atto che chiude non è avvenuto: {killed.refused}")
+        report.fact(
+            f"{row} — vivi almeno {GONE_SECONDS} s dopo: "
+            + (
+                f"non letti — {killed.unread_after}"
+                if killed.unread_after
+                else counted(killed.left)
+            )
+        )
+        report.fact(
+            f"{row} — vivi dopo la pulizia dello script: "
+            + (
+                f"non letti — {killed.unread_final}"
+                if killed.unread_final
+                else counted(killed.remaining)
+            )
+        )
+        if killed.left_out:
+            report.fact(
+                f"{row} — lasciati fuori dall'albero, la nascita non si legge: "
+                f"{names_counted(killed.left_out)}"
+            )
+        for why in killed.alone:
+            report.fact(f"{row} — lasciato stare: {why}")
         word, stops, text = a_job_left(killed)
         report.row(row, word, text, stops=stops)
     if report.rows.get("C4 appeso, il job chiuso", Verdict("SALTATO")).word == "SALTATO":
@@ -4293,15 +4653,18 @@ def part_c(
     report.say("\n# Parte C — ciò che i due file del 3 dicembre non dicono")
     found = Found()
     c0(report, machine, found)
+    said_left(report, machine)
     opened = c2_open(report, ask, machine, work, vaults, real=real)
+    said_left(report, machine)
     if real and pages is not None:
-        c1(report, machine, found, work, pages)
-        c3(report, machine, found, work, pages)
-        c4(report, machine, found, work, pages)
+        for step in (c1, c3, c4):
+            step(report, machine, found, work, pages)
+            said_left(report, machine)
     else:
         report.step("C1, C3 e C4 — a secco")
         report.skipped("a secco: nessun browser lanciato, nessun processo sospeso, nessun job")
     c5(report, machine, work)
+    said_left(report, machine)
     c2_check(report, machine, opened, real=real)
 
 
@@ -4368,6 +4731,10 @@ class Windows:
     PROCESS_SET_QUOTA: Final = 0x0100
     PROCESS_SUSPEND_RESUME: Final = 0x0800
     PROCESS_QUERY_LIMITED_INFORMATION: Final = 0x1000
+    ERROR_INVALID_PARAMETER: Final = 87
+    """What ``OpenProcess`` says when no process has the number."""
+    STILL_ACTIVE: Final = 259
+    ENDED: Final = "già finito da sé"
     TOKEN_QUERY: Final = 0x0008
     TOKEN_USER: Final = 1
     TOKEN_INTEGRITY_LEVEL: Final = 25
@@ -4403,6 +4770,7 @@ class Windows:
             (self.k32, "CloseHandle"): (boolean, [handle]),
             (self.k32, "GetCurrentProcess"): (handle, []),
             (self.k32, "TerminateProcess"): (boolean, [handle, wintypes.UINT]),
+            (self.k32, "GetExitCodeProcess"): (boolean, [handle, ctypes.POINTER(dword)]),
             (self.k32, "IsProcessInJob"): (boolean, [handle, handle, ctypes.POINTER(boolean)]),
             (self.k32, "CreateJobObjectW"): (handle, [ctypes.c_void_p, wintypes.LPCWSTR]),
             (self.k32, "SetInformationJobObject"): (
@@ -4472,6 +4840,14 @@ class Windows:
                 [ctypes.c_void_p, dword, dword, ctypes.POINTER(wintypes.LPWSTR), ctypes.c_void_p],
             ),
             (self.nt, "NtSuspendProcess"): (ctypes.c_long, [handle]),
+            (self.k32, "GetProcessTimes"): (
+                boolean,
+                [handle, *[ctypes.POINTER(wintypes.FILETIME)] * 4],
+            ),
+            (self.k32, "QueryFullProcessImageNameW"): (
+                boolean,
+                [handle, dword, wintypes.LPWSTR, ctypes.POINTER(dword)],
+            ),
             (self.rm, "RmStartSession"): (dword, [ctypes.POINTER(dword), dword, wintypes.LPWSTR]),
             (self.rm, "RmEndSession"): (dword, [dword]),
             (self.rm, "RmRegisterResources"): (
@@ -4575,27 +4951,57 @@ class Windows:
         finally:
             self.close(process)
 
-    def suspend(self, pid: int) -> bool:
-        """``NtSuspendProcess`` on a process of the script's: what makes a browser hung."""
-        process = self._open(pid, self.PROCESS_SUSPEND_RESUME)
-        if not self._valid(process):
-            return False
-        try:
-            return int(self.nt.NtSuspendProcess(process)) == 0
-        finally:
-            self.close(process)
+    def identity(self, handle: Any) -> tuple[str, int] | Failure:
+        """What a handle says of its process: the name of its image and its birth, from the kernel
+        (``GetProcessTimes``), in hundreds of nanoseconds since 1601."""
+        c, w = self.c, self.w
+        created, exited, kernel, user = w.FILETIME(), w.FILETIME(), w.FILETIME(), w.FILETIME()
+        if not self.k32.GetProcessTimes(
+            handle, c.byref(created), c.byref(exited), c.byref(kernel), c.byref(user)
+        ):
+            return self._failed("GetProcessTimes")
+        size = w.DWORD(32768)
+        image = c.create_unicode_buffer(32768)
+        if not self.k32.QueryFullProcessImageNameW(handle, 0, image, c.byref(size)):
+            return self._failed("QueryFullProcessImageNameW")
+        birth = (created.dwHighDateTime << 32) | created.dwLowDateTime
+        return PureWindowsPath(image.value).name, birth
 
-    def terminate(self, pid: int) -> Failure | None:
-        """``TerminateProcess`` on that process alone — what ``Popen.kill()`` does on Windows."""
-        process = self._open(pid, self.PROCESS_TERMINATE)
-        if not self._valid(process):
-            return self._failed("OpenProcess")
+    def act(self, member: Member, how: str) -> str | None:
+        """``how`` — ``suspend`` (``NtSuspendProcess``) or ``terminate`` (``TerminateProcess``) — on
+        ``member``, **only if the handle it acts on says it is still it**: the name and the birth
+        read through that handle just before the act, equal to the photograph (decision 230 (b)).
+        The handle holds the process: between the reading and the act its number cannot pass to
+        another. **A process already ended** — no process with the number, or the handle says it
+        exited — is gone: to terminate it, nothing is left to do; to suspend it, :data:`ENDED`.
+        ``None`` when done; otherwise why it was left alone."""
+        right = self.PROCESS_SUSPEND_RESUME if how == "suspend" else self.PROCESS_TERMINATE
+        handle = self._open(member.pid, self.PROCESS_QUERY_LIMITED_INFORMATION | right)
+        if not self._valid(handle):
+            error = self.c.get_last_error()  # type: ignore[attr-defined]
+            if error == self.ERROR_INVALID_PARAMETER:
+                return None if how == "terminate" else self.ENDED
+            return f"OpenProcess: errore {error}"
         try:
-            return (
-                None if self.k32.TerminateProcess(process, 1) else self._failed("TerminateProcess")
-            )
+            code = self.w.DWORD()
+            if (
+                self.k32.GetExitCodeProcess(handle, self.c.byref(code))
+                and code.value != self.STILL_ACTIVE
+            ):
+                return None if how == "terminate" else self.ENDED
+            seen = self.identity(handle)
+            if isinstance(seen, Failure):
+                return seen.said
+            if not same_process(member, *seen):
+                return "non è più lui: un altro nome o un'altra nascita"
+            if how == "suspend":
+                said = int(self.nt.NtSuspendProcess(handle))
+                return None if said == 0 else f"NtSuspendProcess: stato {said:#x}"
+            if self.k32.TerminateProcess(handle, 1):
+                return None
+            return self._failed("TerminateProcess").said
         finally:
-            self.close(process)
+            self.close(handle)
 
     def unbiased(self) -> float:
         """``QueryUnbiasedInterruptTime``, in seconds: a clock that does not count a sleep."""
@@ -5002,6 +5408,13 @@ def removed(folder: Path) -> bool:
     return not folder.exists()
 
 
+def said_left(report: Report, machine: Machine) -> None:
+    """What the script's own closings left alone or out of a tree since the last step (decision 230
+    (a) and (b)), said under the step it happened in."""
+    for one in machine.left_alone():
+        report.fact(f"lasciato stare o fuori, in una chiusura dello script: {one}")
+
+
 def the_end(report: Report, machine: Machine, work: Work) -> None:
     report.step("la fine: i processi dello script, la cartella temporanea, il file")
     problems: list[str] = []
@@ -5010,12 +5423,27 @@ def the_end(report: Report, machine: Machine, work: Work) -> None:
         report.fact(f"i processi non si leggono: {table.said}")
         problems.append("i processi dello script non si verificano")
     else:
-        alive = descendants(machine.pid(), table)
-        report.fact(f"processi dello script vivi alla fine: {counted(alive)}")
+        members, left_out = tree(machine.pid(), table)
+        alive = members[1:]
+        if not members:
+            report.fact("lo script non è nella tabella dei processi con la sua nascita")
+            problems.append("i processi dello script non si verificano")
+        else:
+            report.fact(f"processi dello script vivi alla fine: {counted(alive)}")
+        if members and left_out:
+            report.fact(
+                f"lasciati fuori dall'albero, la nascita non si legge: {names_counted(left_out)}"
+            )
+            problems.append(
+                "dei processi sotto lo script non si verificano: la nascita non si legge"
+            )
         if alive:
-            for pid, _ in alive:
-                machine.kill_tree(pid)
+            for one in alive:
+                why = machine.end(one)
+                if why is not None:
+                    report.fact(f"{one.name}, lasciato stare: {why}")
             problems.append("dei processi dello script erano vivi alla fine")
+    said_left(report, machine)
     gone = removed(work.root)
     report.fact(
         f"la cartella temporanea della misura, con i profili, non c'è più: {'sì' if gone else 'no'}"

@@ -20,7 +20,7 @@ import sys
 import time
 import warnings
 from pathlib import Path
-from typing import Final
+from typing import Any, Final
 
 from tests import machines
 from tests.script_fences import Named
@@ -75,9 +75,10 @@ def test_win32_process_knows_this_process_and_its_parent(script_may: Named) -> N
     table = script().Pc().processes()
 
     assert not isinstance(table, script().Failure), table
-    parent, name = table[os.getpid()]
-    assert parent == os.getppid()
-    assert name.lower().endswith(".exe")
+    row = table[os.getpid()]
+    assert row.parent == os.getppid()
+    assert row.name.lower().endswith(".exe")
+    assert isinstance(row.birth, int), row
 
 
 def test_the_signature_the_size_and_the_digest_of_a_file_are_read(script_may: Named) -> None:
@@ -176,9 +177,10 @@ def test_win32_process_gives_the_type_of_each_process(script_may: Named) -> None
     table = script().Pc()._typed()
 
     assert not isinstance(table, script().Failure), table
-    parent, name, kind, sub = table[os.getpid()]
-    assert parent == os.getppid()
-    assert name.lower().endswith(".exe") and kind == "" and sub == ""
+    row = table[os.getpid()]
+    assert row.parent == os.getppid()
+    assert row.name.lower().endswith(".exe") and row.kind == "" and row.sub == ""
+    assert isinstance(row.birth, int), row
 
 
 def test_the_token_of_this_process_is_read() -> None:
@@ -206,17 +208,109 @@ def test_a_job_of_the_script_holds_a_process_and_ends_it() -> None:
             child.wait(10.0)
 
 
-def test_a_process_of_the_script_is_suspended_and_terminated() -> None:
+def ping_member(child: subprocess.Popen[bytes]) -> Any:
+    """PING.EXE as the photograph of the script sees it: number, name and birth, from
+    ``Win32_Process``; and the birth of this process, which launched it."""
+    table = script().Pc().processes()
+    assert not isinstance(table, script().Failure), table
+    row, parent = table[child.pid], table[os.getpid()]
+    assert isinstance(row.birth, int) and isinstance(parent.birth, int), (row, parent)
+    assert row.birth >= parent.birth, (row, parent)
+    return script().Member(child.pid, row.name, row.birth)
+
+
+def test_the_birth_of_ping_is_a_number_and_not_before_its_launcher(script_may: Named) -> None:
+    """Decision 230 (e): the birth is read as a number, and PING.EXE was not born before the
+    process that launched it."""
+    script_may.launch(*powershell(script().PROCESSES), why=READING)
+    child = a_minute_of_ping()
+    try:
+        ping_member(child)
+    finally:
+        child.kill()
+        child.wait(10.0)
+
+
+def test_a_verified_member_is_suspended_and_terminated(script_may: Named) -> None:
+    """Decision 230 (b): the act rereads the process through the handle it acts on — the name and
+    the birth from the kernel — and they are those of the photograph."""
+    script_may.launch(*powershell(script().PROCESSES), why=READING)
     windows = script().Windows()
     child = a_minute_of_ping()
     try:
-        assert windows.suspend(child.pid) is True
-        assert windows.terminate(child.pid) is None
+        member = ping_member(child)
+        assert windows.act(member, "suspend") is None
+        assert windows.act(member, "terminate") is None
         assert child.wait(10.0) is not None
     finally:
         if child.poll() is None:
             child.kill()
             child.wait(10.0)
+
+
+def test_a_member_that_ended_by_itself_is_gone_and_not_left_alone(script_may: Named) -> None:
+    """The second re-read: a member that ended between the photograph and the act — here killed by
+    the test, its handle still held by ``Popen``, so that its number is not reused — is gone: to
+    terminate it nothing is left to do, and to suspend it, «già finito da sé»."""
+    script_may.launch(*powershell(script().PROCESSES), why=READING)
+    windows = script().Windows()
+    child = a_minute_of_ping()
+    try:
+        member = ping_member(child)
+    finally:
+        child.kill()
+        child.wait(10.0)
+    assert windows.act(member, "terminate") is None
+    assert windows.act(member, "suspend") == script().Windows.ENDED
+
+
+CMD: Final = r"C:\Windows\System32\cmd.exe"
+
+
+def test_a_child_that_overstays_ends_with_its_tree_member_by_member(script_may: Named) -> None:
+    """The re-read of decision 230: a child of the script's past its time ends with its tree by
+    parentage and birth, each verified member by itself, the last born first — the ``PING.EXE`` that
+    ``cmd.exe`` started too, not the child alone —, and nothing was left alone."""
+    argv = (CMD, "/d", "/c", PING, "-n", "60", "127.0.0.1")
+    script_may.launch(*argv, why="a child of the script's with a child of its own, past its time")
+    script_may.launch(*powershell(script().PROCESSES), why=READING)
+    pc = script().Pc()
+    windows = pc._windows()
+    acted: list[Any] = []
+    act = windows.act
+
+    def recorded(member: Any, how: str) -> str | None:
+        acted.append(member)
+        return act(member, how)
+
+    windows.act = recorded  # type: ignore[method-assign]
+    ran = pc.run(list(argv), timeout=5.0)
+
+    assert ran.timed_out
+    names = [one.name.lower() for one in acted]
+    assert "ping.exe" in names and "cmd.exe" in names, names
+    assert names.index("ping.exe") < names.index("cmd.exe"), names
+    assert pc.left_alone() == ()
+    table = pc.processes()
+    assert not isinstance(table, script().Failure), table
+    assert script().still(acted, table) == ()
+
+
+def test_a_member_with_another_birth_is_left_alone(script_may: Named) -> None:
+    """Decision 230 (b): a number another process took — here, the same process with a birth that
+    is not its own — is not suspended nor terminated."""
+    script_may.launch(*powershell(script().PROCESSES), why=READING)
+    windows = script().Windows()
+    child = a_minute_of_ping()
+    try:
+        member = ping_member(child)
+        other = member._replace(birth=member.birth - 10_000_000)
+        assert windows.act(other, "terminate") == "non è più lui: un altro nome o un'altra nascita"
+        assert windows.act(other, "suspend") == "non è più lui: un altro nome o un'altra nascita"
+        assert child.poll() is None
+    finally:
+        child.kill()
+        child.wait(10.0)
 
 
 def test_the_restart_manager_says_who_holds_a_file(tmp_path: Path) -> None:
