@@ -209,6 +209,11 @@ diagnosi, 47894955355, non ha incontrato il caso in 12 317 lanci del browser del
 lo strumento resta acceso nei giri normali della CI, ad aspettarlo. **`M13.4g` ha occorrenze nuove** in quel giro, scritte
 nel suo documento. L'ordine resta quello scritto il 2026-12-04.
 
+***Annotato il 2026-12-08*** (risposta 225 della fermata A della parte seconda di `M13.11`, branch
+`m13.11-il-browser-sul-pc`): si registra fuori dalla fila **`M13.13d`** — il test del criterio 15 di `M13.13` confronta id di
+capability con nomi di tool, e non può diventare rosso. **Si ripara su quel branch**, nel primo commit di codice dello strato S1
+di `M13.11`, prima del codice che cambia ciò che viaggia.
+
 - `M7.1b` — Implementata — Un test senza uno script sulla pila può aprire un socket verso il mondo
 - `M9.2` — Proposta — Le liste che restano scritte a mano
 - `M9.7` — Proposta — Ogni blocco della guida che mostra un'uscita della CLI è confrontato con la CLI
@@ -223,6 +228,7 @@ nel suo documento. L'ordine resta quello scritto il 2026-12-04.
 - `M13.9e` — Proposta — Un lancio del browser del profilo che in un test, una volta, non è arrivato
 - `M13.9f` — Proposta — Un test che manda un segnale a un pid letto prima, senza guardare di chi è
 - `M13.13c` — Implementata — Il browser del profilo che cade allo scaricamento, dal terzo sullo stesso profilo
+- `M13.13d` — Proposta — Un test che non può diventare rosso: gli id delle capability dei file contro i nomi dei tool
 - `M13.14b` — Implementata — Il modello sente dire che il gesto chiede sempre, e da M13.14 non è vero
 - `M14.1c` — Implementata — Il caso peggiore senza prezzo: un ramo e un rifiuto che nessun produttore raggiunge
 - **WhatsApp Web con il profilo di ELA**, senza un numero: nessuna milestone finché la causa della barra di
