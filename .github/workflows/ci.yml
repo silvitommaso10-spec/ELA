@@ -14,6 +14,13 @@ jobs:
   check:
     name: make check (${{ matrix.os }})
     runs-on: ${{ matrix.os }}
+    # The wide look of the log of the launches (tests/launch_log.py, M9.9, answer 17 of the branch
+    # m13.9e-il-lancio-non-arrivato): on a runner a look at a launch that is still takes the
+    # browsers and the drivers of the other workers too, and the load. Declared here, and turned on
+    # by nothing else; without SUITE_LOG it does nothing. In the job and not in the step, whose
+    # `env` tests/test_suite_log.py reads whole.
+    env:
+      SUITE_LOG_WIDE: "1"
     strategy:
       fail-fast: false
       matrix:

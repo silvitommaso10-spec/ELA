@@ -49,6 +49,11 @@ def configured(config: pytest.Config) -> None:
     _worker[0] = str(workerinput["workerid"]) if workerinput else "main"
 
 
+def worker() -> str:
+    """Who this process is: ``gw0`` …, or ``main``."""
+    return _worker[0]
+
+
 def folder() -> Path | None:
     """Where the log goes, or ``None``: off."""
     named = os.environ.get(VARIABLE, "")
