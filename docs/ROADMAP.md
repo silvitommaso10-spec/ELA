@@ -214,6 +214,13 @@ nel suo documento. L'ordine resta quello scritto il 2026-12-04.
 capability con nomi di tool, e non può diventare rosso. **Si ripara su quel branch**, nel primo commit di codice dello strato S1
 di `M13.11`, prima del codice che cambia ciò che viaggia.
 
+***Annotato il 2026-12-09*** (risposta 244 della fermata B della parte seconda di `M13.11`, branch
+`m13.11-il-browser-sul-pc`): si registra fuori dalla fila **`M13.13e`** — il file del browser lasciato quando la posa di uno
+scaricamento trova il tetto delle attese del disco (ADR 0074 §7). Era in conto a `M13.11` dall'annotazione del 2026-11-19, e
+`M13.11` non tocca la posa. **Non si ripara su quel branch**: ha un branch suo, quando viene. E dalla risposta 242, decisione del
+revisore in attesa del sì di Tommaso: **una pagina tenuta su un nodo fra due step esce da `M13.11`** e va in conto a `M13.8`, che
+ha la stessa domanda — una cosa che vive su una macchina —; nessun numero nuovo.
+
 - `M7.1b` — Implementata — Un test senza uno script sulla pila può aprire un socket verso il mondo
 - `M9.2` — Proposta — Le liste che restano scritte a mano
 - `M9.7` — Proposta — Ogni blocco della guida che mostra un'uscita della CLI è confrontato con la CLI
@@ -229,6 +236,7 @@ di `M13.11`, prima del codice che cambia ciò che viaggia.
 - `M13.9f` — Proposta — Un test che manda un segnale a un pid letto prima, senza guardare di chi è
 - `M13.13c` — Implementata — Il browser del profilo che cade allo scaricamento, dal terzo sullo stesso profilo
 - `M13.13d` — Proposta — Un test che non può diventare rosso: gli id delle capability dei file contro i nomi dei tool
+- `M13.13e` — Proposta — Il file del browser lasciato quando la posa di uno scaricamento trova il tetto delle attese del disco
 - `M13.14b` — Implementata — Il modello sente dire che il gesto chiede sempre, e da M13.14 non è vero
 - `M14.1c` — Implementata — Il caso peggiore senza prezzo: un ramo e un rifiuto che nessun produttore raggiunge
 - **WhatsApp Web con il profilo di ELA**, senza un numero: nessuna milestone finché la causa della barra di
