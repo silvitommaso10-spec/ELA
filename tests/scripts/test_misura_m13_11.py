@@ -17,6 +17,7 @@ is in ``tests/scripts/test_misura_m13_11_windows.py``, on the line of the job ``
 
 from __future__ import annotations
 
+import asyncio
 import base64
 import importlib.util
 import io
@@ -27,10 +28,12 @@ from dataclasses import dataclass, field
 from datetime import datetime
 from functools import cache
 from pathlib import Path
-from types import ModuleType
+from types import ModuleType, SimpleNamespace
 from typing import Any, Final
 
 import pytest
+
+from tests import machines
 
 SCRIPT = Path(__file__).resolve().parents[2] / "scripts" / "misura_m13_11.py"
 USER = "Utente-Finto"
@@ -168,6 +171,10 @@ class FakePc:
     c_sleeps: float = 0.0
     """Seconds the fake PC sleeps during C1–C5: the wall's clock goes on, the other does not."""
     pending: list[str] = field(default_factory=list)
+    orphaned: dict[str, Any] = field(default_factory=dict)
+    """What the fake A5 (ii) says beyond the tree, the alive and the remaining (answer 233)."""
+    # Part D
+    window: Any = None
 
     def __post_init__(self) -> None:
         home = Path.home()
@@ -412,7 +419,7 @@ class FakePc:
             (11, "chrome-headless-shell.exe"),
             (12, "chrome-headless-shell.exe"),
         )
-        return script().Orphans(tree, self.left, self.remaining)
+        return script().Orphans(tree, self.left, self.remaining, **self.orphaned)
 
     # Part C
 
@@ -470,6 +477,11 @@ class FakePc:
     def awake(self, on: bool) -> Any:
         self.awakened.append(on)
         return None
+
+    def window_alone(self, cft: Path, folder: Path, pages: Any) -> Any:
+        self.browsers.append(("window_alone", cft, folder))
+        self._closed_by("window_alone")
+        return self.window or a_window()
 
     def left_alone(self) -> tuple[str, ...]:
         said, self.pending = tuple(self.pending), []
@@ -1032,6 +1044,35 @@ def test_the_fake_node_is_ended_only_if_it_and_its_driver_are_in_the_script_s_tr
         assert measure.the_holder(said, table, 4242) == refused
 
 
+FAKE_NODE: Final = (
+    "the fake node of «C4 chi tiene il job muore» and of D2, launched for real as the script "
+    "launches it, up to «dice chi è»: no job, no driver, no browser"
+)
+
+
+def the_fake_node_says_who_it_is(tmp_path: Path, named: Any) -> None:
+    """Decision 245 (d): on the PC the fake node never started — «AttributeError: 'NoneType' object
+    has no attribute '__dict__'» (C:258) —, and no test had launched it. Here it is launched for
+    real, through the script's own launch, **on every system and without a browser**: it says its
+    number before anything of Windows, and the end of its stdin, in place of «vai», ends it."""
+    measure = script()
+    named.launch(sys.executable, "-c", measure.HOLDER, str(SCRIPT), why=FAKE_NODE)
+    asked = {"folder": str(tmp_path / "profilo"), "options": {}, "url": "http://127.0.0.1:9/"}
+    child, said = measure.holder_started(asked, tmp_path / "nodo-stderr.txt")
+    try:
+        assert isinstance(said, dict), said
+        assert isinstance(said["pid"], int) and said["pid"] > 0, said
+    finally:
+        assert child.stdin is not None
+        child.stdin.close()
+        child.wait(60)
+    assert child.returncode == 0
+
+
+def test_the_fake_node_starts_and_says_who_it_is(tmp_path: Path, script_may: Any) -> None:
+    the_fake_node_says_who_it_is(tmp_path, script_may)
+
+
 QUESTION_MARKS = "arriva diversa — i suoi byte: 3f 3f 3f 3f 3f 20 3f 3f 3f"
 """The line that is not ASCII as Windows PowerShell 5.1 of the runner gave it on 2026-11-20."""
 IN_UTF_8 = "arriva in UTF-8, intatta"
@@ -1391,6 +1432,49 @@ def test_a5_reads_the_longest_closing_against_half_the_limit_and_what_is_left(
     assert report.rows[row] == verdict(*expected)
 
 
+@pytest.mark.parametrize(
+    ("orphaned", "remaining", "word", "text"),
+    [
+        (
+            {"unread_final": "rotta"},
+            (),
+            "FALLITO",
+            "la pulizia dello script non si verifica: i processi non si leggono (rotta)",
+        ),
+        (
+            {"refused": "OpenProcess: errore 5"},
+            ((11, "chrome-headless-shell.exe"),),
+            "FALLITO",
+            "la pulizia dello script lascia dei vivi",
+        ),
+        (
+            {"refused": "OpenProcess: errore 5"},
+            (),
+            "SALTATO",
+            "non misurato: il driver non è stato terminato — OpenProcess: errore 5",
+        ),
+        (
+            {"unread_after": "rotta"},
+            (),
+            "SALTATO",
+            "i processi non si leggono dopo il driver terminato (rotta)",
+        ),
+    ],
+)
+def test_a5_ii_judges_the_script_s_own_cleanup_first_as_c4_does(
+    tmp_path: Path, orphaned: dict[str, Any], remaining: Any, word: str, text: str
+) -> None:
+    """Answer 233: A5 (ii) with the rule of C4 — the cleanup first, then the driver not terminated
+    or the processes not read after it —, and the cleanup said as the script's own, never as a
+    ``taskkill``."""
+    report = measured(tmp_path, FakePc(orphaned=orphaned, remaining=remaining), "A")
+
+    assert report.rows["A5 (ii)"].word == word
+    assert f"A5 (ii) — {text}" in report.text
+    assert "vivi dopo la pulizia dello script:" in report.text
+    assert "taskkill" not in report.text
+
+
 def test_a5_ii_never_hands_the_adapter_s_own_kill_and_takes_the_shell_with_its_options(
     tmp_path: Path,
 ) -> None:
@@ -1398,6 +1482,101 @@ def test_a5_ii_never_hands_the_adapter_s_own_kill_and_takes_the_shell_with_its_o
     measured(tmp_path, fake, "A")
     orphans = [one for one in fake.browsers if one[0] == "orphans"]
     assert [(one[1], one[3]) for one in orphans] == [("shell", "chiuso")]
+
+
+class AsyncDriver:
+    """A driver as asyncio holds it in a test: its number, its wait, and the kill on its handle."""
+
+    def __init__(self, pid: int) -> None:
+        self.pid = pid
+        self.returncode: int | None = None
+        self.killed = 0
+
+    def kill(self) -> None:
+        self.killed += 1
+
+    async def wait(self) -> int:
+        return 0
+
+
+A_TREE: Final = (
+    (10, 1, "node.exe", 100),
+    (11, 10, "chrome-headless-shell.exe", 110),
+    (12, 11, "chrome-headless-shell.exe", 120),
+    (20, 10, "explorer.exe", 90),
+)
+"""The driver, two processes of its browser, and a stranger whose parent's number is the driver's,
+born before it (decision 230 (a))."""
+
+
+def test_part_a_takes_a_driver_past_the_limit_away_member_by_member(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Answer 233: where the adapter's close passes its limit, part A took the driver's tree away
+    with ``taskkill /T /F`` — by parentage. Now as in part C: the tree by parentage and birth, each
+    verified member terminated by itself, the last born first; the stranger is left alone."""
+    measure = script()
+    pc = measure.Pc()
+    actor = Handles(a_table(*A_TREE))
+    pc._win = actor
+    monkeypatch.setattr(pc, "processes", lambda: a_table(*A_TREE))
+    by_parentage: list[int] = []
+    monkeypatch.setattr(pc, "kill_tree", by_parentage.append, raising=False)
+    adapter = SimpleNamespace()
+    passed = pc._without_ela_s_kill(adapter)
+
+    asyncio.run(adapter._killing([AsyncDriver(10)]))
+
+    assert by_parentage == []
+    assert actor.done == [("terminate", 12), ("terminate", 11), ("terminate", 10)]
+    assert passed == ["il limite di chiusura è passato"]
+
+
+def test_a5_ii_ends_the_driver_and_cleans_up_member_by_member_never_by_parentage(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Answer 233: A5 (ii) terminated the driver alone and then ran ``taskkill /T /F`` on each
+    process of its tree still alive — by parentage —, and on every number of the tree when the
+    reading after failed. Now as «C4 appeso, il driver solo»: the driver terminated as a verified
+    member, and the script's own cleanup member by member; the stranger is never touched. Built
+    with Playwright, the browser and the processes read as fakes: no browser, no PowerShell."""
+    measure = script()
+    pc = measure.Pc()
+    actor = Handles(a_table(*A_TREE))
+    pc._win = actor
+    after = a_table(*A_TREE[1:])
+    monkeypatch.setattr(pc, "processes", readings(a_table(*A_TREE), after, a_table(A_TREE[3])))
+    by_parentage: list[int] = []
+    monkeypatch.setattr(pc, "kill_tree", by_parentage.append, raising=False)
+    driver = AsyncDriver(10)
+    monkeypatch.setattr(measure, "_process_of", lambda manager: driver)
+    monkeypatch.setattr(measure, "GONE_SECONDS", 0.0)
+
+    class Page:
+        async def goto(self, url: str, timeout: float) -> None:
+            return None
+
+    class Manager:
+        async def start(self) -> object:
+            return object()
+
+    async def launched(*_: object) -> tuple[None, Any]:
+        return None, SimpleNamespace(pages=[Page()])
+
+    async def down(*_: object) -> None:
+        return None
+
+    monkeypatch.setattr("playwright.async_api.async_playwright", Manager)
+    monkeypatch.setattr(pc, "_launched", launched)
+    monkeypatch.setattr(pc, "_down", down)
+
+    orphans = pc.orphans("shell", "http://127.0.0.1:9/", tmp_path, how="chiuso")
+
+    assert orphans.error == "", orphans.error
+    assert by_parentage == []
+    assert actor.done == [("terminate", 10), ("terminate", 11), ("terminate", 12)]
+    assert [one.pid for one in orphans.left] == [11, 12]
+    assert orphans.remaining == ()
 
 
 def test_a_dry_run_of_part_a_launches_nothing_and_no_browser(tmp_path: Path) -> None:
@@ -2097,7 +2276,7 @@ def a_hold(**changed: Any) -> Any:
         "attempt": measure.Attempt(measure.TITLE),
         "main": 11,
         "running": ("Default", "lockfile"),
-        "opened": "errore 32",
+        "opened": "errore 13",
         "holders": ((11, "Google Chrome for Testing"),),
         "second": measure.Attempt(None, "TargetClosedError", "Target page, context or browser"),
         "second_seconds": 2.0,
@@ -2795,3 +2974,313 @@ def test_part_c_lets_s2_start_only_with_both_rows_of_c1_passed(
     decided = script().strata_c(rows)
     assert decided["S2"][0].startswith(s2)
     assert decided["S1"][0] == script().ELSEWHERE
+
+
+# --- part D (decision 246) ---------------------------------------------------------------------
+
+D_ROWS: Final = ("D0", "D1 la finestra", "D2 chi tiene il job muore")
+
+
+def a_window(**change: Any) -> Any:
+    """D1 as a PC where the window holds would give it: up to the end of the readings, the page and
+    its image asked, a renderer at Untrusted with a restricted token, no sentence, and the close
+    verified."""
+    measure = script()
+    window: dict[str, Any] = {
+        "launched": measure.Launched(True, None, ""),
+        "stayed": True,
+        "seconds": 4.5,
+        "navigated": True,
+        "drawn": True,
+        "tree": (
+            measure.Seen(30, "chrome.exe", token=a_token(0x2000, False), birth=300),
+            measure.Seen(31, "chrome.exe", "renderer", token=a_token(), birth=310),
+            measure.Seen(
+                32,
+                "chrome.exe",
+                "utility",
+                "network.mojom.NetworkService",
+                a_token(0x2000, False),
+                320,
+            ),
+        ),
+        "closed": measure.Killed(((30, "chrome.exe"), (31, "chrome.exe"), (32, "chrome.exe"))),
+    }
+    window.update(change)
+    return measure.Window(**window)
+
+
+SAID_LINE: Final = (
+    "[30:40:1209/101010.000:ERROR:sandbox\\policy\\win\\sandbox_win.cc:804] Sandbox cannot "
+    "access executable chrome.exe. Check filesystem permissions are valid."
+)
+
+
+def a_renderer(token: Any) -> tuple[Any, ...]:
+    measure = script()
+    return (
+        measure.Seen(30, "chrome.exe", token=a_token(0x2000, False), birth=300),
+        measure.Seen(31, "chrome.exe", "renderer", token=token, birth=310),
+    )
+
+
+@pytest.mark.parametrize(
+    ("change", "word", "text"),
+    [
+        ({}, "PASSATO", "resta su, la pagina è disegnata, ogni renderer (1) è chiuso"),
+        (
+            {"stayed": False, "launched": ("started", 0)},
+            "RIAPRE",
+            "è uscita da sé, con il codice 0",
+        ),
+        ({"drawn": False}, "RIAPRE", "la richiesta della pagina non arriva"),
+        ({"tree": "the main only"}, "RIAPRE", "nessun renderer nell'albero"),
+        ({"tree": ("renderer", 0x1000, False)}, "RIAPRE", "1 renderer su 1 non chiusi"),
+        ({"tree": ("renderer", 0x2000, True)}, "RIAPRE", "1 renderer su 1 non chiusi"),
+        ({"lines": (SAID_LINE,)}, "RIAPRE", "la frase c'è"),
+        ({"launched": ("blocked",)}, "RIAPRE", "la finestra non parte — errore 4551"),
+        ({"unread": "uscita 1", "tree": ()}, "SALTATO", "l'albero della finestra non si legge"),
+        (
+            {"unread": "uscita 1", "tree": (), "drawn": False},
+            "RIAPRE",
+            "la richiesta della pagina non arriva",
+        ),
+        ({"tree": ("renderer", "unread")}, "SALTATO", "di 1 renderer su 1 il token non si legge"),
+        ({"closed": ("remaining",)}, "FALLITO", "la chiusura dello script lascia dei vivi"),
+        ({"closed": ("unread",)}, "FALLITO", "la chiusura dello script non si verifica"),
+        (
+            {"closed": ("remaining",), "drawn": False, "stayed": False},
+            "FALLITO",
+            "la chiusura dello script lascia dei vivi",
+        ),
+    ],
+)
+def test_d1_has_the_rule_written_before_the_numbers(
+    change: dict[str, Any], word: str, text: str
+) -> None:
+    """Decision 246: PASSATO only up, drawn, with a renderer, every renderer closed for the system
+    and no sentence; every other measured outcome reopens and **stops the window of the login** —
+    before any SALTATO —; FALLITO first, for the script's own close."""
+    measure = script()
+    built: dict[str, Any] = {}
+    for key, value in change.items():
+        if key == "launched" and value == ("blocked",):
+            built[key] = measure.Launched(False, error=4551, sentence="bloccato")
+        elif key == "launched":
+            built[key] = measure.Launched(True, value[1])
+        elif key == "tree" and value == "the main only":
+            built[key] = a_renderer(a_token())[:1]
+        elif key == "tree" and value == ("renderer", "unread"):
+            built[key] = a_renderer(measure.Failure("OpenProcess: errore 5"))
+        elif key == "tree" and value and value[0] == "renderer":
+            built[key] = a_renderer(a_token(value[1], value[2]))
+        elif key == "closed" and value == ("remaining",):
+            built[key] = measure.Killed(remaining=((31, "chrome.exe"),))
+        elif key == "closed":
+            built[key] = measure.Killed(unread_final="rotta")
+        else:
+            built[key] = value
+    found = measure.window_verdict(a_window(**built))
+    assert found[0] == word, found
+    assert found[1] is (word == "RIAPRE")
+    assert text in found[2], found
+
+
+def test_a_pc_where_everything_holds_gives_every_row_of_d_its_passato(tmp_path: Path) -> None:
+    fake = with_uv(FakePc())
+    report = measured(tmp_path, fake, "D")
+
+    assert {row: report.rows[row].word for row in D_ROWS} == dict.fromkeys(D_ROWS, "PASSATO")
+    assert report.code == 0, report.text
+    launched = [one for one in fake.browsers if one[0] in ("window_alone", "hung")]
+    assert [one[0] for one in launched] == ["window_alone", "hung"]
+    assert launched[1][3] == "holder"
+    assert "- la finestra del login (la (h) di S2): comincia" in report.text
+    assert "- S2: si legge con il file dell'altra parte — i file A e C" in report.text
+    assert "le sole differenze dal lancio del prodotto: l'indirizzo" in report.text
+    assert "la fonte è una sola, il sistema" in report.text
+    assert "D0 — gli stessi file di A2: il verdetto di A3 vale per ciò che D lancia" in report.text
+    never_in(report.text, fake)
+
+
+def test_d1_reopens_and_stops_the_window_of_the_login_and_not_s2(tmp_path: Path) -> None:
+    fake = with_uv(FakePc(window=a_window(drawn=False)))
+    report = measured(tmp_path, fake, "D")
+
+    assert report.rows["D1 la finestra"] == verdict("RIAPRE", True)
+    assert (
+        "la richiesta della pagina non arriva — decide il revisore — ferma la finestra del login, "
+        "non S2"
+    ) in report.text
+    assert (
+        "- la finestra del login (la (h) di S2): non comincia — D1 la finestra (RIAPRE, ferma)"
+    ) in report.text
+    assert "- S2: si legge con il file dell'altra parte — i file A e C" in report.text
+    assert report.code == 0, report.text
+
+
+def test_d_without_chrome_for_testing_skips_d1_and_d2_and_launches_nothing(tmp_path: Path) -> None:
+    fake = FakePc(missing={"chromium-1243"})
+    report = measured(tmp_path, fake, "D")
+
+    assert report.rows["D0"].word == "SALTATO"
+    assert report.rows["D1 la finestra"].word == "SALTATO"
+    assert report.rows["D2 chi tiene il job muore"].word == "SALTATO"
+    assert not [one for one in fake.browsers if one[0] in ("window_alone", "hung")]
+    assert "- la finestra del login (la (h) di S2): non comincia" in report.text
+
+
+def test_the_dry_run_of_part_d_launches_no_browser_and_writes_a_clean_file(tmp_path: Path) -> None:
+    fake = with_uv(FakePc())
+    code, text = dry(tmp_path, fake, "D")
+
+    assert code == 0, text
+    assert not [one for one in fake.browsers if one[0] in ("window_alone", "hung")]
+    assert "a secco: nessun browser lanciato, nessuna finestra, nessun job" in text
+    assert "# Parte D" in text
+    never_in(text, fake)
+
+
+def test_d2_is_c4_s_row_of_the_node_that_dies(tmp_path: Path) -> None:
+    """Decision 246: D2 is «C4 chi tiene il job muore» as the rule of C writes it — its word from
+    the same rule."""
+    killed = script().Killed(((10, "node.exe"), (11, "chrome.exe")), 1, ((11, "chrome.exe"),))
+    fake = with_uv(FakePc(killings={"holder": killed}))
+    report = measured(tmp_path, fake, "D")
+
+    assert report.rows["D2 chi tiene il job muore"] == verdict("RIAPRE")
+    assert "D2 chi tiene il job muore — vivi almeno 2.0 s dopo: chrome.exe ×1" in report.text
+
+
+A_FAKE_WINDOW: Final = """import http.client, json, os, sys, time
+from urllib.parse import urlsplit
+folder = sys.argv[1].split("=", 1)[1]
+with open(os.path.join(folder, "chiesto.json"), "w") as said:
+    json.dump({"argv": sys.argv[1:], "path": os.environ.get("PATH")}, said)
+address = urlsplit(sys.argv[-1])
+asked = http.client.HTTPConnection(address.hostname, address.port, timeout=10)
+asked.request("GET", address.path)
+page = asked.getresponse().read().decode()
+head = f"[{os.getpid()}:1:1209/101010.000:ERROR:sandbox_win.cc:804]"
+sys.stderr.write(head + " Sandbox cannot access executable x\\n")
+sys.stderr.flush()
+if os.path.exists(os.path.join(folder, "esce")):
+    sys.exit(3)
+if not os.path.exists(os.path.join(folder, "senza-immagine")):
+    image = page.split('<img src="', 1)[1].split('"', 1)[0]
+    asked.request("GET", image)
+    asked.getresponse().read()
+time.sleep(120)
+"""
+"""A browser for D1 in a test: it writes what it was given, asks the page, says the sentence of A3.1
+on its stderr, and — as the test's file in its folder says — leaves by itself, stays up without
+asking the image, or asks the image as a window that drew would, and stays up."""
+
+
+@machines.needs(machines.POSIX, why="the fake browser is a script with a #! line")
+@pytest.mark.parametrize(
+    ("how", "stayed", "drawn", "code"),
+    [("resta", True, True, None), ("senza-immagine", True, False, None), ("esce", False, False, 3)],
+)
+def test_the_window_of_d1_is_launched_as_the_product_launches_it_and_closed(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, how: str, stayed: bool, drawn: bool, code: Any
+) -> None:
+    """The body of ``Pc.window_alone`` for real, on a POSIX system — the fake node of C ran first on
+    the PC and did not start (decision 245 (d)): the preferences written, the arguments of the
+    window and the address, the closed environment with the empty ``PATH``, the page and its image
+    asked, the sentence read from the stderr, and the close. Only what reads Windows — the tree with
+    the tokens, the processes — is a fake; the browser is a program in pytest's folder."""
+    measure = script()
+    cft = tmp_path / "chrome.exe"
+    cft.write_text(f"#!{sys.executable}\n{A_FAKE_WINDOW}", encoding="utf-8")
+    cft.chmod(0o755)
+    folder = tmp_path / "profilo"
+    folder.mkdir()
+    (folder / how).touch()
+    pc = measure.Pc()
+    monkeypatch.setattr(measure, "SETTLE_SECONDS", 0.0)
+    monkeypatch.setattr(measure, "GONE_SECONDS", 0.0)
+    monkeypatch.setattr(measure, "WINDOW_SECONDS", 3.0)
+    seen: dict[str, Any] = {}
+
+    def the_tree(pid: int, whose: str) -> Any:
+        seen["pid"], seen["whose"] = pid, whose
+        now = a_table((pid, 1, "chrome.exe", 300), (pid + 100_000, pid, "chrome.exe", 310))
+        actor.now.update(now)
+        return (
+            measure.Seen(pid, "chrome.exe", token=a_token(0x2000, False), birth=300),
+            measure.Seen(pid + 100_000, "chrome.exe", "renderer", token=a_token(), birth=310),
+        ), ()
+
+    actor = Handles({})
+    pc._win = actor
+    monkeypatch.setattr(pc, "_seen", the_tree)
+
+    def the_processes() -> dict[int, Any]:
+        """The window that left is not in the table: then only what the readings saw of its tree
+        can close the renderer it left."""
+        gone = seen.get("pid") if how == "esce" else None
+        return {pid: row for pid, row in actor.now.items() if pid != gone}
+
+    monkeypatch.setattr(pc, "processes", the_processes)
+    pages = measure.Pages()
+    try:
+        window = pc.window_alone(cft, folder, pages)
+    finally:
+        pages.close()
+
+    asked = __import__("json").loads((folder / "chiesto.json").read_text(encoding="utf-8"))
+    assert asked["argv"] == [
+        f"--user-data-dir={folder}",
+        measure.reports_in(folder),
+        *measure.WINDOW_ARGUMENTS,
+        pages.url(measure.D1_PAGE),
+    ]
+    assert asked["path"] == ""
+    preferences = folder.joinpath(*measure.PREFERENCES_FILE).read_text(encoding="utf-8")
+    assert __import__("json").loads(preferences) == measure.with_preferences({})
+    assert seen["whose"] == "della finestra"
+    assert (window.stayed, window.navigated, window.drawn) == (stayed, True, drawn)
+    assert window.launched.code == code
+    assert len(window.lines) == 1
+    assert (
+        measure.printed_by(window.lines[0], window.tree)
+        == "chrome.exe, tipo il processo principale"
+    )
+    assert window.closed is not None and window.closed.remaining == ()
+    renderer, root = seen["pid"] + 100_000, seen["pid"]
+    expected = [renderer] if how == "esce" else [renderer, root]
+    assert actor.done == [("terminate", pid) for pid in expected]
+    assert measure.window_verdict(window)[:2] == ("RIAPRE", True)
+
+
+def test_what_the_closings_of_d_leave_is_said_by_the_step_it_happened_in(tmp_path: Path) -> None:
+    fake = with_uv(FakePc(unsaid={"window_alone": ["la finestra del login — chrome.exe: x"]}))
+    report = measured(tmp_path, fake, "D")
+
+    said = report.text.index("la finestra del login — chrome.exe: x")
+    assert report.text.index("passo 2: D1") < said < report.text.index("passo 3: D2")
+
+
+@machines.needs(machines.POSIX, why="Windows builds the job: there «vai» goes on to the browser")
+def test_after_go_the_fake_node_says_what_broke_as_one_line(
+    tmp_path: Path, script_may: Any
+) -> None:
+    """Decision 245 (d): after «vai» the fake node makes the job — on a system without Windows
+    ``Windows`` is not built, and the node says why as its second line, which the script reads."""
+    measure = script()
+    script_may.launch(sys.executable, "-c", measure.HOLDER, str(SCRIPT), why=FAKE_NODE)
+    asked = {"folder": str(tmp_path / "profilo"), "options": {}, "url": "http://127.0.0.1:9/"}
+    log = tmp_path / "nodo-stderr.txt"
+    child, said = measure.holder_started(asked, log)
+    try:
+        assert isinstance(said, dict), said
+        went = measure.holder_went(child, log)
+    finally:
+        child.wait(60)
+    assert isinstance(went, str)
+    assert went.startswith(
+        "il nodo finto non dice il suo driver: AttributeError: module 'ctypes' has no attribute "
+        "'WinDLL'"
+    ), went
+    assert child.returncode == 1

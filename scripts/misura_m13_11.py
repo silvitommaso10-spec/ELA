@@ -47,7 +47,8 @@ di profilo sotto una cartella temporanea dello script, cancellata alla fine e ve
 Chrome installato solo il file del programma, ai percorsi esatti di ``INSTALLED_CHROME``**, e
 niente altro sotto ``%LOCALAPPDATA%\\Google\\Chrome``; **né ``_killing`` né ``_alive`` di ELA
 girano sul PC** (decisione 44): dove una chiusura di ELA passasse il suo limite, l'albero lo toglie
-lo script con ``taskkill``, e lo dice. Il codice di ELA lo importa, non lo ricopia: gli argomenti e
+lo script, membro per membro, e lo dice (decisione 230, e per la parte A la risposta 233: nessun
+``taskkill /T``). Il codice di ELA lo importa, non lo ricopia: gli argomenti e
 le opzioni dei due adapter, le costanti, la lettura di PowerShell di
 ``infrastructure/machine/windows.py``.
 
@@ -91,15 +92,18 @@ from dataclasses import dataclass, field
 from datetime import datetime
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path, PureWindowsPath
-from typing import Any, Final, NamedTuple, Protocol, TextIO
+from typing import IO, Any, Final, NamedTuple, Protocol, TextIO
 from urllib.parse import unquote, urlsplit
 
 from ela.composition.root import BROWSER_CLOSE_GRACE_SECONDS
 from ela.infrastructure.machine.account import (
     LAUNCH_ARGUMENTS,
+    PREFERENCES_FILE,
+    PROFILE_MODE,
     WINDOW_ARGUMENTS,
     AccountChrome,
     reports_in,
+    with_preferences,
 )
 from ela.infrastructure.machine.browser import GONE_SECONDS, PlaywrightBrowser, _process_of
 from ela.infrastructure.machine.windows import POWERSHELL, encoded, without_module_path
@@ -135,7 +139,6 @@ CLOSE_WITHIN: Final = 30.0
 BLOCKED: Final = 4551
 """What Windows says of a file an application control policy blocked (os error 4551)."""
 BLOCKED_SAID: Final = re.compile(r"4551|controllo dell.applicazione|Application Control", re.I)
-TASKKILL: Final = r"C:\Windows\System32\taskkill.exe"
 """At a literal path, like ``POWERSHELL``: a binary of the system, never one the ``PATH`` chose."""
 SAC_KEY: Final = r"SYSTEM\CurrentControlSet\Control\CI\Policy"
 SAC_VALUE: Final = "VerifiedAndReputablePolicyState"
@@ -411,13 +414,18 @@ class Report:
         self.counts[word] += 1
         self.say(f"[{self.number}] {word}: {text}")
 
-    def row(self, name: str, word: str, text: str, *, stops: bool = False) -> None:
+    def row(
+        self, name: str, word: str, text: str, *, stops: bool = False, stopping: str = ""
+    ) -> None:
         """The answer to a row of the rule: its word, and — for a RIAPRE — whether it stops the
-        stratum that wants that row."""
+        stratum that wants that row, or what it names (``stopping``: D1 stops the window of the
+        login, not S2)."""
         self.rows[name] = Verdict(word, stops)
         tail = ""
-        if word == "RIAPRE":
-            tail = " — ferma lo strato che la vuole" if stops else " — non ferma"
+        if word == "RIAPRE" and stops:
+            tail = f" — ferma {stopping or 'lo strato che la vuole'}"
+        elif word == "RIAPRE":
+            tail = " — non ferma"
         self._mark(word, f"{name} — {text}{tail}")
 
     def passed(self, text: str) -> None:
@@ -575,14 +583,19 @@ class Closings:
 
 @dataclass(frozen=True)
 class Orphans:
-    """A5 (ii): the tree of the driver before, what of it was alive ``GONE_SECONDS`` after the
-    driver alone was terminated, and what was still alive after the script's own cleanup."""
+    """A5 (ii): the tree of the driver before, what of it was alive at least ``GONE_SECONDS`` after
+    the driver alone was terminated, and what was still alive after the script's own cleanup —
+    with what :class:`Killed` says of the acts and of the readings (answer 233)."""
 
     tree: tuple[Member, ...] = ()
     left: tuple[Member, ...] = ()
     remaining: tuple[Member, ...] = ()
     error: str = ""
     left_out: tuple[str, ...] = ()
+    alone: tuple[str, ...] = ()
+    refused: str = ""
+    unread_after: str = ""
+    unread_final: str = ""
 
 
 class Machine(Protocol):
@@ -632,6 +645,7 @@ class Machine(Protocol):
     def in_a_job(self, url: str, folder: Path) -> InJob: ...
     def hung(self, url: str, folder: Path, *, how: str) -> Killed: ...
     def after_kill(self, url: str, folder: Path) -> AfterKill: ...
+    def window_alone(self, cft: Path, folder: Path, pages: Pages) -> Window: ...
     def channel(self) -> Channel: ...
     def clock(self) -> tuple[float, float]: ...
     def pause(self, seconds: float) -> None: ...
@@ -968,15 +982,17 @@ def hang_and_end(
     actor: Actor,
     read: Callable[[], Mapping[int, Proc] | Failure],
     wait: Callable[[float], None],
+    hang: bool = True,
 ) -> Killed:
     """C4: suspend every member of the browser — not the driver —, then ``end``, and what it said
     when it did not act; what is alive at a reading **at least** ``GONE_SECONDS`` after; then the
     script's own cleanup, **each verified member terminated by itself**, never a tree by parentage
     (decision 230 (c)), and verified. A reading that fails says so: nothing is taken for alive or
-    for gone without one."""
+    for gone without one. **Without** ``hang`` nothing is suspended: A5 (ii), a sound browser
+    (answer 233)."""
     suspended = 0
     alone: list[str] = []
-    for one in members:
+    for one in members if hang else ():
         if one.name.lower() == "node.exe":
             continue
         why = actor.act(one, "suspend")
@@ -1336,24 +1352,6 @@ class Pc:
                 left.append(f"{one.name}: {why}")
         return left
 
-    def kill_tree(self, pid: int) -> Ran | Failure:
-        """``taskkill /T /F`` on ``pid``: the script's own cleanup, never ELA's kill. **Only part A
-        uses it** — in place of ELA's kill wherever part A builds the adapter with :meth:`_empty`
-        (A3.0, A3.2 (a), A5 (i)), and in A5 (ii) —: parts B and C and the closing terminate each
-        verified member by itself (decision 230 (c))."""
-        if not Path(TASKKILL).is_file():
-            return Failure("taskkill.exe non c'è al suo percorso")
-        try:
-            done = subprocess.run(
-                [TASKKILL, "/T", "/F", "/PID", str(pid)],
-                capture_output=True,
-                timeout=60,
-                check=False,
-            )
-        except (OSError, subprocess.SubprocessError) as error:
-            return Failure(type(error).__name__)
-        return Ran(done.returncode, "", "", 0)
-
     # I file ---------------------------------------------------------------------------------
 
     def is_file(self, path: Path) -> bool:
@@ -1442,13 +1440,21 @@ class Pc:
     def _without_ela_s_kill(self, adapter: PlaywrightBrowser) -> list[str]:
         """**Neither ``_killing`` nor ``_alive`` runs on the PC** (decision 44): if a closing of the
         adapter passes its limit, in place of ELA's kill the script takes the driver's tree away
-        with ``taskkill``, and the returned list says each time it happened."""
+        **as part C does** (answer 233): the tree by parentage and birth, each verified member
+        terminated by itself, the last born first (:meth:`end_tree`); then the driver on the handle
+        asyncio holds. The returned list says each time it happened, and the PC what was left."""
         passed: list[str] = []
 
         async def instead(drivers: Sequence[asyncio.subprocess.Process]) -> tuple[str, ...]:
             passed.append("il limite di chiusura è passato")
             for driver in drivers:
-                await asyncio.to_thread(self.kill_tree, driver.pid)
+                left: list[str] = []
+                try:
+                    left = await asyncio.to_thread(self.end_tree, driver.pid)
+                finally:
+                    with contextlib.suppress(OSError):
+                        driver.kill()
+                self._note("il limite di chiusura dell'adapter", left)
                 await _within(driver.wait, 10.0)
             return ()
 
@@ -1678,10 +1684,11 @@ class Pc:
             return Closings(error=f"{type(error).__name__}: {first_line(str(error))}")
 
     def orphans(self, kind: str, url: str, folder: Path, *, how: str) -> Orphans:
-        """A5 (ii), the row of decision 44: the tree of the driver read from ``Win32_Process``
-        with the page open; **the driver alone terminated** — ``Process.kill()``, which on Windows
-        is ``TerminateProcess``; after ``GONE_SECONDS`` what is left of that tree; then the
-        script's own ``taskkill /T /F`` on each, and what is left after it."""
+        """A5 (ii), the row of decision 44: the tree of the driver by parentage and birth, with
+        the page open; **the driver alone terminated**, as a verified member; at least
+        ``GONE_SECONDS`` after, what is left of that tree; then the script's own cleanup, each
+        verified member terminated by itself, and what is left after it — :func:`hang_and_end`
+        without the hanging, as «C4 appeso, il driver solo» on a sound browser (answer 233)."""
 
         async def work() -> Orphans:
             from playwright.async_api import async_playwright
@@ -1703,21 +1710,24 @@ class Pc:
                 found, left_out = tree(driver.pid, table)
                 if not found:
                     return Orphans(error="la nascita del driver non si legge: nessun albero")
-                members = tuple(found)
-                driver.kill()
-                await asyncio.sleep(GONE_SECONDS)
-                after = await asyncio.to_thread(self.processes)
-                left = still(members, after) if not isinstance(after, Failure) else members
-                for one in left:
-                    await asyncio.to_thread(self.kill_tree, one.pid)
-                remaining = left
-                for _ in range(10):
-                    final = await asyncio.to_thread(self.processes)
-                    remaining = still(members, final) if not isinstance(final, Failure) else left
-                    if not remaining:
-                        break
-                    await asyncio.sleep(0.5)
-                return Orphans(members, left, remaining, left_out=tuple(left_out))
+                windows, head = self._windows(), found[0]
+                killed = await asyncio.to_thread(
+                    self._hang_and_end,
+                    found,
+                    lambda: windows.act(head, "terminate"),
+                    left_out,
+                    hang=False,
+                )
+                return Orphans(
+                    killed.tree,
+                    killed.left,
+                    killed.remaining,
+                    left_out=killed.left_out,
+                    alone=killed.alone,
+                    refused=killed.refused,
+                    unread_after=killed.unread_after,
+                    unread_final=killed.unread_final,
+                )
             finally:
                 await self._down(manager, playwright)
 
@@ -1743,15 +1753,18 @@ class Pc:
             "Win32_Process non ha dato una tabella che lo script legge"
         )
 
-    def _seen(self, driver: int) -> tuple[tuple[Seen, ...], tuple[str, ...]] | Failure:
-        """The tree of the driver by parentage and birth, with each token; and what was left out."""
+    def _seen(
+        self, driver: int, whose: str = "del driver"
+    ) -> tuple[tuple[Seen, ...], tuple[str, ...]] | Failure:
+        """The tree of the driver — or of the window of D1 — by parentage and birth, with each
+        token; and what was left out."""
         table = self._typed()
         if isinstance(table, Failure):
             return table
         windows = self._windows()
         seen, left_out = tree_of(driver, table)
         if not seen:
-            return Failure("la nascita del driver non si legge: nessun albero")
+            return Failure(f"la nascita {whose} non si legge: nessun albero")
         return tuple(
             Seen(one.pid, one.name, one.kind, one.sub, windows.token(one.pid), one.birth)
             for one in seen
@@ -2049,11 +2062,16 @@ class Pc:
             windows.close(job)
 
     def _hang_and_end(
-        self, members: Sequence[Member], end: Callable[[], str | None], left_out: Sequence[str]
+        self,
+        members: Sequence[Member],
+        end: Callable[[], str | None],
+        left_out: Sequence[str],
+        *,
+        hang: bool = True,
     ) -> Killed:
         """:func:`hang_and_end` on this PC: the acts through :meth:`Windows.act`, verified."""
         killed = hang_and_end(
-            members, end, actor=self._windows(), read=self.processes, wait=time.sleep
+            members, end, actor=self._windows(), read=self.processes, wait=time.sleep, hang=hang
         )
         return dataclasses.replace(killed, left_out=tuple(left_out))
 
@@ -2115,40 +2133,19 @@ class Pc:
         the X; only if it and its driver are in the script's tree (:func:`the_holder`)."""
         windows = self._windows()
         options = self._profile_options(folder, window=False, whole=False)
-        asked = json.dumps({"folder": str(folder), "options": options, "url": url})
+        asked = {"folder": str(folder), "options": options, "url": url}
         log = folder.with_name(f"{folder.name}-nodo-stderr.txt")
-        with log.open("wb") as sink:
-            child = subprocess.Popen(
-                [sys.executable, "-c", HOLDER, str(Path(__file__).resolve())],
-                stdin=subprocess.PIPE,
-                stdout=subprocess.PIPE,
-                stderr=sink,
-            )
-        out, into = child.stdout, child.stdin
+        child, said = holder_started(asked, log)
         try:
-            assert out is not None and into is not None  # noqa: S101 — both are pipes
-            into.write(asked.encode("utf-8") + b"\n")
-            into.flush()
-            answer: list[bytes] = []
-
-            def read() -> None:
-                answer.append(out.readline())
-
-            reading = threading.Thread(target=read, daemon=True)
-            reading.start()
-            reading.join(HELD_SECONDS)
-            said = parsed(answer[0].decode("utf-8", "replace")) if answer else None
-            if not isinstance(said, dict) or "pid" not in said:
-                why = said.get("error") if isinstance(said, dict) else None
-                tail = log.read_text(encoding="utf-8", errors="replace").strip().splitlines()
-                return Killed(
-                    error=f"il nodo finto non è partito: {why or 'nessuna risposta'}"
-                    + (f"; l'ultima riga del suo stderr: {tail[-1][:200]}" if tail else "")
-                )
+            if isinstance(said, str):
+                return Killed(error=said)
+            went = holder_went(child, log)
+            if isinstance(went, str):
+                return Killed(error=went)
             table = self.processes()
             if isinstance(table, Failure):
                 return Killed(error=f"i processi non si leggono: {table.said}")
-            found = the_holder(said, table, self.pid())
+            found = the_holder({"pid": said["pid"], "driver": went["driver"]}, table, self.pid())
             if isinstance(found, str):
                 return Killed(error=found)
             members, left_out, holder = found
@@ -2158,6 +2155,99 @@ class Pc:
                 self._note("il nodo finto", self._ended(child))
             with contextlib.suppress(subprocess.TimeoutExpired):
                 child.wait(10.0)
+
+    def window_alone(self, cft: Path, folder: Path, pages: Pages) -> Window:
+        """D1 (decision 246): the binary launched as ``AccountChrome._launched`` launches the window
+        of the login by hand — the folder, where the reports of a crash go, ``WINDOW_ARGUMENTS``,
+        the preferences of the profile as ``_prepared`` writes them, and the closed environment
+        with the empty ``PATH`` of answer 238 —, on a folder of the script nobody holds. **What
+        differs from the product's launch, and only that**: the address, a page of the script on
+        ``127.0.0.1``, so that the measure knows the window drew; and the stderr, in a file of the
+        script. Then the readings, the close member by member, and a reading that verifies it."""
+        folder.joinpath(PREFERENCES_FILE[0]).mkdir(mode=PROFILE_MODE)
+        folder.joinpath(*PREFERENCES_FILE).write_text(
+            json.dumps(with_preferences({})), encoding="utf-8"
+        )
+        argv = [
+            str(cft),
+            f"--user-data-dir={folder}",
+            reports_in(folder),
+            *WINDOW_ARGUMENTS,
+            pages.url(D1_PAGE),
+        ]
+        log = folder.with_name(f"{folder.name}-stderr.txt")
+        with log.open("wb") as sink:
+            try:
+                process = subprocess.Popen(
+                    argv,
+                    env={**self._closed(), "PATH": ""},
+                    stdin=subprocess.DEVNULL,
+                    stdout=subprocess.DEVNULL,
+                    stderr=sink,
+                )
+            except OSError as error:
+                number = getattr(error, "winerror", None) or error.errno
+                return Window(Launched(False, error=number, sentence=str(error.strerror or error)))
+        found: tuple[tuple[Seen, ...], tuple[str, ...]] | Failure = Failure("non letto")
+        stayed, seconds = False, 0.0
+        closed: Killed | None = None
+        try:
+            started = time.monotonic()
+            while time.monotonic() - started < WINDOW_SECONDS and process.poll() is None:
+                if D1_DRAWN in pages.requests:
+                    break
+                time.sleep(0.5)
+            if process.poll() is None:
+                time.sleep(SETTLE_SECONDS)
+            found = self._seen(process.pid, "della finestra")
+            stayed = process.poll() is None
+            seconds = round(time.monotonic() - started, 1)
+        finally:
+            seen = () if isinstance(found, Failure) else found[0]
+            closed = self._closed_tree(process, seen)
+            with contextlib.suppress(subprocess.TimeoutExpired):
+                process.wait(10.0)
+        text = log.read_text(encoding="utf-8", errors="replace")
+        return Window(
+            Launched(True, None if stayed else process.returncode, first_line(text, 120)),
+            stayed=stayed,
+            seconds=seconds,
+            navigated=D1_PAGE in pages.requests,
+            drawn=D1_DRAWN in pages.requests,
+            tree=() if isinstance(found, Failure) else found[0],
+            left_out=() if isinstance(found, Failure) else found[1],
+            unread=found.said if isinstance(found, Failure) else "",
+            lines=tuple(line for line in text.splitlines() if SANDBOX_SAID in line),
+            closed=closed,
+        )
+
+    def _closed_tree(self, process: subprocess.Popen[bytes], seen: Sequence[Seen]) -> Killed:
+        """D1's close: what the readings saw of the window's tree, and its tree now if it is still
+        up, each verified member terminated by itself, the last born first; then the window on the
+        handle the script holds; and a reading that verifies what of them is still alive — the
+        rule of the cleanup of C4 (:func:`hang_and_end`, without the hanging)."""
+        known = {
+            (one.pid, one.birth): Member(one.pid, one.name, one.birth)
+            for one in seen
+            if one.birth is not None
+        }
+        table = self.processes()
+        if not isinstance(table, Failure):
+            members, _ = tree(process.pid, table)
+            known.update(((one.pid, one.birth), one) for one in members)
+        ordered = sorted(known.values(), key=lambda member: member.birth, reverse=True)
+        try:
+            return hang_and_end(
+                ordered,
+                lambda: None,
+                actor=self._windows(),
+                read=self.processes,
+                wait=time.sleep,
+                hang=False,
+            )
+        finally:
+            with contextlib.suppress(OSError):
+                process.kill()
 
     def after_kill(self, url: str, folder: Path) -> AfterKill:
         names = names_in(folder)
@@ -2250,7 +2340,12 @@ class Pages:
         class Handler(BaseHTTPRequestHandler):
             def do_GET(self) -> None:  # noqa: N802 — the name http.server calls
                 pages.requests.append(self.path)
-                body = f"<!doctype html><title>{TITLE}</title><h1>{TITLE}</h1>".encode()
+                if self.path == D1_DRAWN:
+                    self.send_response(204)
+                    self.end_headers()
+                    return
+                drawn = f'<img src="{D1_DRAWN}" alt="">' if self.path == D1_PAGE else ""
+                body = f"<!doctype html><title>{TITLE}</title><h1>{TITLE}</h1>{drawn}".encode()
                 self.send_response(200)
                 self.send_header("Content-Type", "text/html; charset=utf-8")
                 if self.path == "/cookie":
@@ -2759,7 +2854,8 @@ def a5_closings(report: Report, row: str, label: str, how: str, closings: Closin
     if closings.limit:
         report.fact(
             f"il limite di chiusura di ELA è passato {closings.limit} volte: l'uccisione di "
-            "ELA non gira sul PC (decisione 44), e l'albero lo ha tolto lo script con taskkill"
+            "ELA non gira sul PC (decisione 44), e l'albero lo ha tolto lo script, membro per "
+            "membro (risposta 233)"
         )
     if longest > HALF:
         report.row(
@@ -2770,6 +2866,9 @@ def a5_closings(report: Report, row: str, label: str, how: str, closings: Closin
 
 
 def a5_orphans(report: Report, orphans: Orphans) -> None:
+    """A5 (ii) with the rule of C4 (answer 233): **the script's own cleanup first** — what it leaves
+    alive, or cannot verify, is FALLITO —; then a driver not terminated, or the processes not read
+    after it, measure nothing."""
     if orphans.error:
         report.row("A5 (ii)", "SALTATO", f"non misurato: {orphans.error}")
         return
@@ -2779,10 +2878,43 @@ def a5_orphans(report: Report, orphans: Orphans) -> None:
             "lasciati fuori dall'albero, la nascita non si legge: "
             f"{names_counted(orphans.left_out)}"
         )
-    report.fact(f"vivi {GONE_SECONDS} s dopo il driver solo terminato: {counted(orphans.left)}")
-    report.fact(f"vivi dopo il taskkill /T /F dello script: {counted(orphans.remaining)}")
-    if orphans.remaining:
+    if orphans.refused:
+        report.fact(f"il driver non è stato terminato: {orphans.refused}")
+    report.fact(
+        f"vivi almeno {GONE_SECONDS} s dopo il driver solo terminato: "
+        + (f"non letti — {orphans.unread_after}" if orphans.unread_after else counted(orphans.left))
+    )
+    report.fact(
+        "vivi dopo la pulizia dello script: "
+        + (
+            f"non letti — {orphans.unread_final}"
+            if orphans.unread_final
+            else counted(orphans.remaining)
+        )
+    )
+    for why in orphans.alone:
+        report.fact(f"lasciato stare: {why}")
+    if orphans.unread_final:
+        report.row(
+            "A5 (ii)",
+            "FALLITO",
+            f"la pulizia dello script non si verifica: i processi non si leggono "
+            f"({orphans.unread_final})",
+        )
+    elif orphans.remaining:
         report.row("A5 (ii)", "FALLITO", "la pulizia dello script lascia dei vivi")
+    elif orphans.refused:
+        report.row(
+            "A5 (ii)",
+            "SALTATO",
+            f"non misurato: il driver non è stato terminato — {orphans.refused}",
+        )
+    elif orphans.unread_after:
+        report.row(
+            "A5 (ii)",
+            "SALTATO",
+            f"i processi non si leggono dopo il driver terminato ({orphans.unread_after})",
+        )
     elif orphans.left:
         report.row(
             "A5 (ii)",
@@ -2791,7 +2923,7 @@ def a5_orphans(report: Report, orphans: Orphans) -> None:
             "§13) o l'albero intero",
         )
     else:
-        report.row("A5 (ii)", "PASSATO", f"non resta niente dopo {GONE_SECONDS} s")
+        report.row("A5 (ii)", "PASSATO", f"non resta niente, almeno {GONE_SECONDS} s dopo")
 
 
 def part_a(
@@ -3694,6 +3826,14 @@ ALONE_SECONDS: Final = 60.0
 WINDOW_SECONDS: Final = 30.0
 HELD_SECONDS: Final = 120.0
 """How long the script waits for the fake node of «C4 chi tiene il job muore» to say it is up."""
+D1_PAGE: Final = "/d1"
+"""The page D1's window opens: it carries an image of the same server, which only a process that
+read the page asks for (decision 246)."""
+D1_DRAWN: Final = "/d1/disegnata"
+"""The image of :data:`D1_PAGE`: its request is how the measure knows the window drew. The request
+of the page itself the browser's network service makes, which C1 found outside the sandbox."""
+SETTLE_SECONDS: Final = 3.0
+"""How long D1 waits, after the page is drawn, before it reads the window's tree."""
 PIPE_PREFIX: Final = "\\\\.\\pipe\\ela-misura-m1311-"
 REMOTE_PREFIX: Final = "\\\\localhost\\pipe\\ela-misura-m1311-"
 REMOTE_SECONDS: Final = 30.0
@@ -3915,6 +4055,25 @@ class Channel:
     dacl: str | Failure = Failure("non letto")
 
 
+@dataclass(frozen=True)
+class Window:
+    """D1, the window of the login by hand, alone, on a free folder (decision 246): the launch;
+    whether it stayed up to the end of the readings, and how long from the launch; the request of
+    the page and the request of its image; the tree with each token, as the system says it; the
+    lines of its stderr with the sentence of A3.1; and the script's close, verified."""
+
+    launched: Launched
+    stayed: bool = False
+    seconds: float = 0.0
+    navigated: bool = False
+    drawn: bool = False
+    tree: tuple[Seen, ...] = ()
+    left_out: tuple[str, ...] = ()
+    unread: str = ""
+    lines: tuple[str, ...] = ()
+    closed: Killed | None = None
+
+
 def shown_token(token: Token | Failure | None) -> str:
     if token is None:
         return "non letto"
@@ -4045,6 +4204,59 @@ BUSY: Final = "errore 231"
 refusal of who it is."""
 
 
+def window_verdict(window: Window) -> tuple[str, bool, str]:
+    """The rule of D1 (decision 246). **FALLITO first**: the script's close leaves something alive,
+    or cannot verify it. Then **every measured outcome outside the PASSATO reopens**, and stops the
+    window of the login — even if another reading is missing. Then SALTATO for what was not
+    read."""
+    closed = window.closed
+    if closed is not None and closed.unread_final:
+        return (
+            "FALLITO",
+            False,
+            f"la chiusura dello script non si verifica: i processi non si leggono "
+            f"({closed.unread_final})",
+        )
+    if closed is not None and closed.remaining:
+        return "FALLITO", False, "la chiusura dello script lascia dei vivi"
+    if not window.launched.started:
+        return (
+            "RIAPRE",
+            True,
+            f"la finestra non parte — errore {window.launched.error}: {window.launched.sentence}",
+        )
+    renderers = [one for one in window.tree if one.kind == RENDERER]
+    opened = [one for one in renderers if closed_for_the_system(one.token) is False]
+    outside: list[str] = []
+    if not window.stayed:
+        outside.append(f"è uscita da sé, con il codice {window.launched.code}")
+    if not window.drawn:
+        outside.append("la richiesta della pagina non arriva")
+    if not window.unread and not renderers:
+        outside.append("nessun renderer nell'albero")
+    if opened:
+        outside.append(f"{len(opened)} renderer su {len(renderers)} non chiusi per il sistema")
+    if window.lines:
+        outside.append("la frase c'è")
+    if outside:
+        return "RIAPRE", True, "; ".join(outside) + " — decide il revisore"
+    if window.unread:
+        return "SALTATO", False, f"l'albero della finestra non si legge: {window.unread}"
+    unsaid = [one for one in renderers if closed_for_the_system(one.token) is None]
+    if unsaid:
+        return (
+            "SALTATO",
+            False,
+            f"di {len(unsaid)} renderer su {len(renderers)} il token non si legge",
+        )
+    return (
+        "PASSATO",
+        False,
+        f"resta su, la pagina è disegnata, ogni renderer ({len(renderers)}) è chiuso per il "
+        "sistema, e la frase non c'è",
+    )
+
+
 def channel_verdict(channel: Channel) -> tuple[str, bool, str]:
     if channel.made is not None:
         return "SALTATO", False, f"la pipe non si crea: {channel.made.said}"
@@ -4072,8 +4284,10 @@ class Opened:
     wall: float
 
 
-def c0(report: Report, machine: Machine, found: Found) -> None:
-    report.step("C0 — i file che la parte C lancia sono quelli di A2")
+def c0(report: Report, machine: Machine, found: Found, *, row: str = "C0") -> None:
+    """C0, and D0 as C0 (decision 246): the files the part launches are those of A2."""
+    part = row[0]
+    report.step(f"{row} — i file che la parte {part} lancia sono quelli di A2")
     registry, how = machine.registry()
     if fenced(registry, machine.environ):
         raise FenceBroken("il registro di Playwright è sotto la cartella del Chrome installato")
@@ -4100,7 +4314,7 @@ def c0(report: Report, machine: Machine, found: Found) -> None:
     there = [path for path in paths.values() if path is not None]
     facts = machine.file_facts(there) if there else {}
     if isinstance(facts, Failure):
-        report.row("C0", "SALTATO", f"i file non si leggono: {facts.said}")
+        report.row(row, "SALTATO", f"i file non si leggono: {facts.said}")
         return
     missing = [label for label, path in paths.items() if path is None]
     other = []
@@ -4121,17 +4335,19 @@ def c0(report: Report, machine: Machine, found: Found) -> None:
     if any(revisions.get(name) != A2_REVISION for name, _ in places.values()):
         other.append("la revisione del lock")
     if missing:
-        report.row("C0", "SALTATO", f"non c'è: {', '.join(missing)}")
+        report.row(row, "SALTATO", f"non c'è: {', '.join(missing)}")
     elif other:
         report.row(
-            "C0",
+            row,
             "RIAPRE",
             f"diversi da A2: {', '.join(other)} — A2 e A3 si rifanno sui file nuovi prima "
             "della prova",
         )
     else:
         report.row(
-            "C0", "PASSATO", "gli stessi file di A2: il verdetto di A3 vale per ciò che C lancia"
+            row,
+            "PASSATO",
+            f"gli stessi file di A2: il verdetto di A3 vale per ciò che {part} lancia",
         )
 
 
@@ -4497,35 +4713,7 @@ def c4(report: Report, machine: Machine, found: Found, work: Work, pages: Pages)
         ("C4 appeso, il job chiuso", "job", folder),
         ("C4 chi tiene il job muore", "holder", work.profile("c4-nodo")),
     ):
-        killed = machine.hung(url, place, how=how)
-        report.fact(f"{row} — l'albero prima: {counted(killed.tree)}; sospesi: {killed.suspended}")
-        if killed.refused:
-            report.fact(f"{row} — l'atto che chiude non è avvenuto: {killed.refused}")
-        report.fact(
-            f"{row} — vivi almeno {GONE_SECONDS} s dopo: "
-            + (
-                f"non letti — {killed.unread_after}"
-                if killed.unread_after
-                else counted(killed.left)
-            )
-        )
-        report.fact(
-            f"{row} — vivi dopo la pulizia dello script: "
-            + (
-                f"non letti — {killed.unread_final}"
-                if killed.unread_final
-                else counted(killed.remaining)
-            )
-        )
-        if killed.left_out:
-            report.fact(
-                f"{row} — lasciati fuori dall'albero, la nascita non si legge: "
-                f"{names_counted(killed.left_out)}"
-            )
-        for why in killed.alone:
-            report.fact(f"{row} — lasciato stare: {why}")
-        word, stops, text = a_job_left(killed)
-        report.row(row, word, text, stops=stops)
+        killed_row(report, row, machine.hung(url, place, how=how))
     if report.rows.get("C4 appeso, il job chiuso", Verdict("SALTATO")).word == "SALTATO":
         report.row("C4 la cartella dopo", "SALTATO", "la riga prima non c'è stata")
         return
@@ -4550,6 +4738,35 @@ def c4(report: Report, machine: Machine, found: Found, work: Work, pages: Pages)
             "RIAPRE",
             "il lancio nuovo non legge: il lock dopo un'uccisione, su Windows",
         )
+
+
+def killed_row(report: Report, row: str, killed: Killed) -> None:
+    """One row of C4 that ends a hung browser — and D2 —: what was before, what is alive after the
+    act that ends it and after the script's own cleanup, and the word of :func:`a_job_left`."""
+    report.fact(f"{row} — l'albero prima: {counted(killed.tree)}; sospesi: {killed.suspended}")
+    if killed.refused:
+        report.fact(f"{row} — l'atto che chiude non è avvenuto: {killed.refused}")
+    report.fact(
+        f"{row} — vivi almeno {GONE_SECONDS} s dopo: "
+        + (f"non letti — {killed.unread_after}" if killed.unread_after else counted(killed.left))
+    )
+    report.fact(
+        f"{row} — vivi dopo la pulizia dello script: "
+        + (
+            f"non letti — {killed.unread_final}"
+            if killed.unread_final
+            else counted(killed.remaining)
+        )
+    )
+    if killed.left_out:
+        report.fact(
+            f"{row} — lasciati fuori dall'albero, la nascita non si legge: "
+            f"{names_counted(killed.left_out)}"
+        )
+    for why in killed.alone:
+        report.fact(f"{row} — lasciato stare: {why}")
+    word, stops, text = a_job_left(killed)
+    report.row(row, word, text, stops=stops)
 
 
 def uv_line(python: str, first: str, uv: str, second: str, out: str) -> str:
@@ -4668,17 +4885,116 @@ def part_c(
     c2_check(report, machine, opened, real=real)
 
 
+D1_ROW: Final = "D1 la finestra"
+D2_ROW: Final = "D2 chi tiene il job muore"
+WINDOW_OF_THE_LOGIN: Final = "la finestra del login, non S2"
+"""What a RIAPRE of D1 stops (decision 246): the code of (h) in S2, and not S2."""
+
+
+def d1(report: Report, machine: Machine, found: Found, work: Work, pages: Pages) -> None:
+    report.step("D1 — la finestra del login, da sola, su una cartella libera")
+    if found.cft is None:
+        report.row(D1_ROW, "SALTATO", "Chrome for Testing non c'è (D0)")
+        return
+    report.fact(
+        "lanciata com'è lanciata la finestra del login a mano: --user-data-dir=<cartella> "
+        f"{reports_in(Path('<cartella>'))} {' '.join(WINDOW_ARGUMENTS)}; le preferenze come le "
+        "scrive _prepared; l'ambiente chiuso con il PATH vuoto (risposta 238)"
+    )
+    report.fact(
+        "le sole differenze dal lancio del prodotto: l'indirizzo, una pagina dello script su "
+        "127.0.0.1; lo stderr, in un file dello script"
+    )
+    window = machine.window_alone(found.cft, work.profile("d1-finestra"), pages)
+    report.fact(f"il lancio: {said_of(window.launched)}")
+    if window.launched.started:
+        stayed = "sì" if window.stayed else f"no — è uscita da sé, codice {window.launched.code}"
+        report.fact(f"resta su: {stayed} ({window.seconds:.1f} s dal lancio)")
+        report.fact(
+            "la richiesta della pagina, dal servizio di rete: "
+            + ("arrivata" if window.navigated else "non arrivata")
+            + "; la richiesta della sua immagine, da chi ha letto la pagina: "
+            + ("arrivata" if window.drawn else "non arrivata")
+        )
+    if window.unread:
+        report.fact(f"l'albero della finestra: non letto — {window.unread}")
+    if window.left_out:
+        report.fact(
+            f"lasciati fuori dall'albero, la nascita non si legge: {names_counted(window.left_out)}"
+        )
+    for one in window.tree:
+        kind = one.kind or ("il processo principale" if one.name.lower() == CFT_EXE else "—")
+        report.fact(
+            f"{one.name}, tipo {kind}{f' ({one.sub})' if one.sub else ''}: il sistema — "
+            f"{shown_token(one.token)}"
+        )
+    report.fact("chrome://sandbox: senza un driver non si legge — la fonte è una sola, il sistema")
+    report.fact(f"le righe con la frase, nel suo stderr: {len(window.lines)}")
+    for line in window.lines:
+        report.fact(f"  | {first_line(line, 300)} — scritta da {printed_by(line, window.tree)}")
+    if window.closed is not None:
+        closed = window.closed
+        for why in closed.alone:
+            report.fact(f"la chiusura — lasciato stare: {why}")
+        report.fact(
+            "vivi dopo la chiusura dello script: "
+            + (
+                f"non letti — {closed.unread_final}"
+                if closed.unread_final
+                else counted(closed.remaining)
+            )
+        )
+    word, stops, text = window_verdict(window)
+    report.row(D1_ROW, word, text, stops=stops, stopping=WINDOW_OF_THE_LOGIN)
+
+
+def d2(report: Report, machine: Machine, found: Found, work: Work, pages: Pages) -> None:
+    report.step("D2 — «C4 chi tiene il job muore», con il nodo finto riparato")
+    if found.cft is None:
+        report.row(D2_ROW, "SALTATO", "Chrome for Testing non c'è (D0)")
+        return
+    killed_row(report, D2_ROW, machine.hung(pages.url("/"), work.profile("d2-nodo"), how="holder"))
+
+
+def part_d(
+    report: Report, machine: Machine, *, real: bool, work: Work, pages: Pages | None
+) -> None:
+    report.say("\n# Parte D — la finestra del login su una cartella libera, e il nodo che muore")
+    found = Found()
+    c0(report, machine, found, row="D0")
+    said_left(report, machine)
+    if real and pages is not None:
+        for step in (d1, d2):
+            step(report, machine, found, work, pages)
+            said_left(report, machine)
+    else:
+        report.step("D1 e D2 — a secco")
+        report.skipped("a secco: nessun browser lanciato, nessuna finestra, nessun job")
+
+
+GO: Final = "vai"
+"""What the script writes the fake node once it has said who it is: only then the job, the driver
+and the browser (decision 245 (d))."""
+
+
 def holder() -> int:
-    """The fake node of «C4 chi tiene il job muore», run in a child of the script: it makes the job,
-    starts the driver and puts it in, launches the browser with the page, says who it is on its
-    stdout, and waits — the script ends it as a window closed with the X ends a node, with neither
-    ``finally`` nor ``atexit``. What it is asked comes on its stdin, as one line of JSON."""
+    """The fake node of «C4 chi tiene il job muore» and of D2, run in a child of the script.
+    **First it says who it is** — its number, on its stdout, before anything of Windows (decision
+    245 (d)) —; then it waits for :data:`GO` on its stdin, and anything else, or the end of its
+    stdin, ends it there. After «vai» it makes the job, starts the driver and puts it in, launches
+    the browser with the page, says its driver and the title, and waits — the script ends it as a
+    window closed with the X ends a node, with neither ``finally`` nor ``atexit``. What it is asked
+    comes on its stdin as one line of JSON; what fails after «vai» it says as one line of JSON
+    too."""
     asked = json.loads(sys.stdin.readline())
-    windows = Windows()
+    print(json.dumps({"pid": os.getpid()}), flush=True)
+    if sys.stdin.readline().strip() != GO:
+        return 0
 
     async def work() -> int:
         from playwright.async_api import async_playwright
 
+        windows = Windows()
         job = windows.job()
         if isinstance(job, Failure):
             print(json.dumps({"error": job.said}), flush=True)
@@ -4689,8 +5005,8 @@ def holder() -> int:
         problem = (
             windows.assign(job, driver.pid) if driver is not None else Failure("nessun driver")
         )
-        if isinstance(problem, Failure):
-            print(json.dumps({"error": problem.said}), flush=True)
+        if driver is None or isinstance(problem, Failure):
+            print(json.dumps({"error": problem.said if problem else "nessun driver"}), flush=True)
             return 1
         context = await playwright.chromium.launch_persistent_context(
             asked["folder"], **asked["options"]
@@ -4698,22 +5014,91 @@ def holder() -> int:
         page = context.pages[0] if context.pages else await context.new_page()
         await page.goto(asked["url"], timeout=NAVIGATION_MS)
         title = str(await page.title())
-        print(json.dumps({"pid": os.getpid(), "driver": driver.pid, "title": title}), flush=True)
+        print(json.dumps({"driver": driver.pid, "title": title}), flush=True)
         await asyncio.to_thread(sys.stdin.readline)
         return 0
 
-    return asyncio.run(work())
+    try:
+        return asyncio.run(work())
+    except Exception as error:  # noqa: BLE001 — what breaks after «vai» is said to the script
+        print(
+            json.dumps({"error": f"{type(error).__name__}: {first_line(str(error))}"}), flush=True
+        )
+        return 1
 
 
 HOLDER: Final = (
     "import importlib.util, sys\n"
     "spec = importlib.util.spec_from_file_location('misura_m13_11_nodo', sys.argv[1])\n"
     "module = importlib.util.module_from_spec(spec)\n"
+    "sys.modules[spec.name] = module\n"
     "spec.loader.exec_module(module)\n"
     "raise SystemExit(module.holder())\n"
 )
 """How the child of «C4 chi tiene il job muore» runs :func:`holder`: this very file, loaded by its
-path, never as ``__main__``."""
+path, never as ``__main__`` — **and put in** ``sys.modules`` **before it runs** (decision 245
+(d)): the script has ``from __future__ import annotations``, and for an annotation written as a
+string ``dataclasses`` asks ``sys.modules`` for the module of the class; without it,
+``None.__dict__`` at the first ``@dataclass`` (C:258)."""
+
+
+def holder_said(out: IO[bytes], seconds: float) -> dict[str, Any] | None:
+    """One line of JSON the fake node writes on its stdout, within ``seconds``; ``None`` when none
+    came in time, or it is not an object."""
+    answer: list[bytes] = []
+    reading = threading.Thread(target=lambda: answer.append(out.readline()), daemon=True)
+    reading.start()
+    reading.join(seconds)
+    said = parsed(answer[0].decode("utf-8", "replace")) if answer else None
+    return said if isinstance(said, dict) else None
+
+
+def holder_started(
+    asked: Mapping[str, Any], log: Path
+) -> tuple[subprocess.Popen[bytes], dict[str, Any] | str]:
+    """The fake node started (decision 245 (d)): this very file by its path in a child
+    (:data:`HOLDER`), what it is asked on its stdin as one line of JSON, its stderr in ``log``; and
+    **who it says it is** — its number — within :data:`HELD_SECONDS`, or why not, with the last
+    line of its stderr. The child is the caller's to end."""
+    with log.open("wb") as sink:
+        child = subprocess.Popen(
+            [sys.executable, "-c", HOLDER, str(Path(__file__).resolve())],
+            stdin=subprocess.PIPE,
+            stdout=subprocess.PIPE,
+            stderr=sink,
+        )
+    out, into = child.stdout, child.stdin
+    assert out is not None and into is not None  # noqa: S101 — both are pipes
+    with contextlib.suppress(OSError):
+        into.write(json.dumps(dict(asked)).encode("utf-8") + b"\n")
+        into.flush()
+    said = holder_said(out, HELD_SECONDS)
+    if said is None or not isinstance(said.get("pid"), int):
+        why = said.get("error") if said is not None else None
+        return child, f"il nodo finto non è partito: {why or 'nessuna risposta'}{_tail(log)}"
+    return child, said
+
+
+def holder_went(child: subprocess.Popen[bytes], log: Path) -> dict[str, Any] | str:
+    """:data:`GO` to the fake node that said who it is, and what it says next — its driver and the
+    title of the page — within :data:`HELD_SECONDS`; or why not, with the last line of its
+    stderr."""
+    out, into = child.stdout, child.stdin
+    assert out is not None and into is not None  # noqa: S101 — both are pipes
+    with contextlib.suppress(OSError):
+        into.write(GO.encode("ascii") + b"\n")
+        into.flush()
+    said = holder_said(out, HELD_SECONDS)
+    if said is None or not isinstance(said.get("driver"), int):
+        why = said.get("error") if said is not None else None
+        return f"il nodo finto non dice il suo driver: {why or 'nessuna risposta'}{_tail(log)}"
+    return said
+
+
+def _tail(log: Path) -> str:
+    """The last line of the fake node's stderr, as the SALTATO says it; nothing when it is empty."""
+    lines = log.read_text(encoding="utf-8", errors="replace").strip().splitlines()
+    return f"; l'ultima riga del suo stderr: {lines[-1][:200]}" if lines else ""
 
 
 # ---------------------------------------------------------------------------------------------
@@ -5388,9 +5773,33 @@ def strata_c(rows: Mapping[str, Verdict]) -> dict[str, tuple[str, list[str]]]:
     return decided
 
 
+WINDOW_STRATUM: Final = "la finestra del login (la (h) di S2)"
+
+
+def strata_d(rows: Mapping[str, Verdict]) -> dict[str, tuple[str, list[str]]]:
+    """Part D's word (decision 246): **the window of the login by hand wants D1 PASSATO**, and its
+    code does not start before; D stops no stratum, and what A, B and C say is read with their
+    files."""
+    decided: dict[str, tuple[str, list[str]]] = {
+        "S1": (ELSEWHERE, ["i file A e B"]),
+        "S2": (ELSEWHERE, ["i file A e C"]),
+        "S3": (ELSEWHERE, ["S2; i file A e B"]),
+    }
+    verdict = rows.get(D1_ROW)
+    decided[WINDOW_STRATUM] = (
+        (STARTS, []) if fine(verdict) else (STOPPED, [describe(D1_ROW, verdict)])
+    )
+    return decided
+
+
 def strata_table(report: Report, part: str) -> None:
     report.say("\n## Gli strati — la tabella che vale dal 2026-11-20 (decisione 45)")
-    decided = strata_c(report.rows) if part == "C" else strata(report.rows, part)
+    if part == "C":
+        decided = strata_c(report.rows)
+    elif part == "D":
+        decided = strata_d(report.rows)
+    else:
+        decided = strata(report.rows, part)
     for name, (state, why) in decided.items():
         report.say(f"- {name}: {state}" + (f" — {'; '.join(why)}" if why else ""))
     if decided["S1"][0] == decided["S2"][0] == STOPPED:
@@ -5512,7 +5921,7 @@ def measure(
     root = Path(tempfile.mkdtemp(prefix="ela-misura-m1311-", dir=temporary)).resolve()
     work = Work(root, machine.environ)
     vaults: list[Vault] = []
-    pages = Pages() if part in ("A", "C") and real else None
+    pages = Pages() if part in ("A", "C", "D") and real else None
 
     def ended(number: int, frame: object) -> None:
         raise Interrupted(signal.Signals(number).name)
@@ -5525,8 +5934,10 @@ def measure(
             part_a(report, machine, real=real, work=work, pages=pages)
         elif part == "B":
             part_b(report, machine, ask, real=real, work=work, vaults=vaults)
-        else:
+        elif part == "C":
             part_c(report, machine, ask, real=real, work=work, pages=pages, vaults=vaults)
+        else:
+            part_d(report, machine, real=real, work=work, pages=pages)
     except (KeyboardInterrupt, Interrupted) as stop:
         report.interrupted = True
         report.say(
@@ -5580,8 +5991,11 @@ def main(
     parser = argparse.ArgumentParser(description=(__doc__ or "").splitlines()[0])
     parser.add_argument(
         "parte",
-        choices=("A", "B", "C"),
-        help="A senza account, B con il vault, C ciò che A e B non dicono (con il vault)",
+        choices=("A", "B", "C", "D"),
+        help=(
+            "A senza account, B con il vault, C ciò che A e B non dicono (con il vault), D la "
+            "finestra del login su una cartella libera e il nodo che muore (senza vault)"
+        ),
     )
     parser.add_argument(
         "--a-secco",

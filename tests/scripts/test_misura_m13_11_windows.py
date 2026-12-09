@@ -24,7 +24,7 @@ from typing import Any, Final
 
 from tests import machines
 from tests.script_fences import Named
-from tests.scripts.test_misura_m13_11 import script
+from tests.scripts.test_misura_m13_11 import script, the_fake_node_says_who_it_is
 
 pytestmark = machines.needs(
     machines.WINDOWS, why="winreg, PowerShell and Win32_Process are Windows's"
@@ -354,3 +354,42 @@ def test_the_clock_that_does_not_count_a_sleep_goes_on() -> None:
     first = windows.unbiased()
     time.sleep(0.2)
     assert windows.unbiased() - first >= 0.1
+
+
+def test_the_fake_node_starts_and_says_who_it_is_on_windows(
+    tmp_path: Path, script_may: Named
+) -> None:
+    """Decision 245 (d), on the runner — where the interpreter of the venv is a launcher, and
+    ``Windows`` is built: the fake node launched for real through the script's own launch, up to
+    «dice chi è», and ended by the end of its stdin before «vai»: no job, no driver, no browser."""
+    the_fake_node_says_who_it_is(tmp_path, script_may)
+
+
+def test_the_close_of_d1_ends_a_tree_member_by_member_and_verifies_it(script_may: Named) -> None:
+    """D1's close (decision 246) on a child with a child of its own — ``cmd.exe`` and ``PING.EXE``,
+    launched by the test —: each verified member terminated by itself, the last born first, then
+    the child on its handle, and a reading that verifies nothing of the tree is alive."""
+    script_may.launch(*powershell(script().PROCESSES), why=READING)
+    pc = script().Pc()
+    child = subprocess.Popen(
+        [CMD, "/d", "/c", PING, "-n", "60", "127.0.0.1"],
+        stdout=subprocess.DEVNULL,
+        stderr=subprocess.DEVNULL,
+    )
+    try:
+        started = time.monotonic()
+        while time.monotonic() - started < 20.0:
+            table = pc.processes()
+            assert not isinstance(table, script().Failure), table
+            if any(row.parent == child.pid for row in table.values()):
+                break
+        closed = pc._closed_tree(child, ())
+    finally:
+        if child.poll() is None:
+            child.kill()
+        child.wait(10.0)
+
+    names = sorted(one.name.lower() for one in closed.tree)
+    assert names == ["cmd.exe", "ping.exe"], names
+    assert closed.alone == () and closed.unread_final == ""
+    assert closed.remaining == ()
