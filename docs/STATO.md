@@ -169,6 +169,8 @@ le dà, e una fase senza nome è una fase che non ha ancora consegnato una miles
 | 13 — Il permesso prima dell'azione | `M13.17b` | Implementata | Un test di uno script non lancia un processo vero e non chiama un fornitore vero |
 | 13 — Il permesso prima dell'azione | `M13.21` | Proposta | Il vault sul PC: un login con la password presa dal vault del PC |
 | 13 — Il permesso prima dell'azione | `M13.22` | Proposta | Chrome vero sul Mac: il browser del profilo nel Chrome installato |
+| 13 — Il permesso prima dell'azione | `M13.23` | Proposta | Le sessioni guidate su un nodo: `browser.guided` e `browser.guided_as_you`, e i loro figli, sul PC |
+| 13 — Il permesso prima dell'azione | `M13.24` | Proposta | Uno step su un nodo che sparisce: il task che nessuno sveglia |
 | 14 — Il tetto, il Planner, e il modello che guarda e decide | `M14.1` | Implementata | Il tetto di spesa: la chiave di ELA, e un limite che ELA fa rispettare |
 | 14 — Il tetto, il Planner, e il modello che guarda e decide | `M14.1b` | Implementata | La docstring del tetto dice il secondo tetto giusto: il limite dell'organizzazione |
 | 14 — Il tetto, il Planner, e il modello che guarda e decide | `M14.1c` | Implementata | Il caso peggiore senza prezzo: un ramo e un rifiuto che nessun produttore raggiunge |
@@ -201,7 +203,7 @@ dimensione del sistema oggi, non la dimensione che aveva quando qualcuno l'ha an
 | Che cosa | Quanti | Contati leggendo |
 |---|---|---|
 | ADR scritti | **77** | `docs/adr/NNNN-*.md` |
-| Milestone | **120, di cui 95 non più `Proposta`** | la riga `- **Stato:**` di ogni documento |
+| Milestone | **122, di cui 95 non più `Proposta`** | la riga `- **Stato:**` di ogni documento |
 | Regole di architettura | **76** | `RULES` in `tests/architecture/` |
 | Contratti import-linter | **16** | `pyproject.toml` |
 | Port | **36** | i `Protocol` di `src/ela/ports.py` |

@@ -47,10 +47,15 @@ browser arriva sul PC.
 - `M9.5b` — Implementata — La suite in una sessione sua: un processo che la suite ferma non fa cadere il runner
 - `M13.17b` — Implementata — Un test di uno script non lancia un processo vero e non chiama un fornitore vero
 - `M13.11` — Proposta — Il browser sul PC: le capacità di M13.9 e M13.10 sul nodo Windows, e il verdetto che torna in busta
+- `M13.23` — Proposta — Le sessioni guidate su un nodo: `browser.guided` e `browser.guided_as_you`, e i loro figli, sul PC
 
 ***Annotato il 2026-11-27*** (decisione 146 del branch `m13.11-il-browser-sul-pc`): **`M9.5b` viene prima della chiusura
 di `M13.17b`**, sullo stesso branch. È la riparazione del runner macOS che perde la comunicazione, trovata nei giri di
 diagnosi di M13.17b. Con la riparazione verde riprende la chiusura di M13.17b, e poi viene M13.11 (decisione 153).
+
+***Annotato il 2026-12-10*** (risposta 278 della fermata C della parte terza di `M13.11`, branch `m13.11-il-browser-sul-pc`):
+**`M13.23` viene subito dopo `M13.11`**: le sessioni guidate su un nodo sono la milestone dopo, perché i cinquantaquattro posti del
+loro conto non stanno nel colpo solo di `M13.11`. Il revisore l'ha detto a Tommaso; se Tommaso dice di no, la riga esce con la sua data.
 
 ### Tappa 4 — ELA lavora sul codice
 
@@ -228,6 +233,10 @@ sessione, una prova a mano, il merge.
 Si registrano fuori dalla fila **`M13.21`** — il vault sul PC: lo strato S3 di `M13.11` esce, perché sul PC le sessioni stanno nel
 profilo di ELA (decisione 267 (g)) — e **`M13.22`** — Chrome vero sul Mac: `M13.11` lo porta sul PC, e il Mac non cambia (267 (j)).
 
+***Annotato il 2026-12-10*** (risposta 282 (d) della fermata C della parte terza di `M13.11`): si registra fuori dalla fila
+**`M13.24`** — uno step su un nodo che sparisce: il task che nessuno sveglia. È il difetto generale di ogni step su un nodo, non della
+pagina tenuta di `M13.11`, e nessuna milestone lo aveva.
+
 - `M7.1b` — Implementata — Un test senza uno script sulla pila può aprire un socket verso il mondo
 - `M9.2` — Proposta — Le liste che restano scritte a mano
 - `M9.7` — Proposta — Ogni blocco della guida che mostra un'uscita della CLI è confrontato con la CLI
@@ -247,6 +256,7 @@ profilo di ELA (decisione 267 (g)) — e **`M13.22`** — Chrome vero sul Mac: `
 - `M13.14b` — Implementata — Il modello sente dire che il gesto chiede sempre, e da M13.14 non è vero
 - `M13.21` — Proposta — Il vault sul PC: un login con la password presa dal vault del PC
 - `M13.22` — Proposta — Chrome vero sul Mac: il browser del profilo nel Chrome installato
+- `M13.24` — Proposta — Uno step su un nodo che sparisce: il task che nessuno sveglia
 - `M14.1c` — Implementata — Il caso peggiore senza prezzo: un ramo e un rifiuto che nessun produttore raggiunge
 - **WhatsApp Web con il profilo di ELA**, senza un numero: nessuna milestone finché la causa della barra di
   caricamento ferma non è nota ([ADR 0065](adr/0065-browser-steps.md) §5, punto 9).
