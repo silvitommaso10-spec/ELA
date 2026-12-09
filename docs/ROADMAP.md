@@ -221,6 +221,13 @@ scaricamento trova il tetto delle attese del disco (ADR 0074 §7). Era in conto 
 revisore in attesa del sì di Tommaso: **una pagina tenuta su un nodo fra due step esce da `M13.11`** e va in conto a `M13.8`, che
 ha la stessa domanda — una cosa che vive su una macchina —; nessun numero nuovo.
 
+***Annotato il 2026-12-09*** (decisioni 267–271 della parte terza di `M13.11`, branch `m13.11-il-browser-sul-pc`, dalle decisioni
+di Tommaso del 9 dicembre): **alla 242 Tommaso ha detto no**, e la pagina tenuta su un nodo fra due step **torna in `M13.11`**, ultimo
+strato; non è più in conto a `M13.8`. **`M13.11` si fa in un colpo solo**: la SPEC intera, poi il codice di tutti gli strati in una
+sessione, una prova a mano, il merge.
+Si registrano fuori dalla fila **`M13.21`** — il vault sul PC: lo strato S3 di `M13.11` esce, perché sul PC le sessioni stanno nel
+profilo di ELA (decisione 267 (g)) — e **`M13.22`** — Chrome vero sul Mac: `M13.11` lo porta sul PC, e il Mac non cambia (267 (j)).
+
 - `M7.1b` — Implementata — Un test senza uno script sulla pila può aprire un socket verso il mondo
 - `M9.2` — Proposta — Le liste che restano scritte a mano
 - `M9.7` — Proposta — Ogni blocco della guida che mostra un'uscita della CLI è confrontato con la CLI
@@ -238,6 +245,8 @@ ha la stessa domanda — una cosa che vive su una macchina —; nessun numero nu
 - `M13.13d` — Proposta — Un test che non può diventare rosso: gli id delle capability dei file contro i nomi dei tool
 - `M13.13e` — Proposta — Il file del browser lasciato quando la posa di uno scaricamento trova il tetto delle attese del disco
 - `M13.14b` — Implementata — Il modello sente dire che il gesto chiede sempre, e da M13.14 non è vero
+- `M13.21` — Proposta — Il vault sul PC: un login con la password presa dal vault del PC
+- `M13.22` — Proposta — Chrome vero sul Mac: il browser del profilo nel Chrome installato
 - `M14.1c` — Implementata — Il caso peggiore senza prezzo: un ramo e un rifiuto che nessun produttore raggiunge
 - **WhatsApp Web con il profilo di ELA**, senza un numero: nessuna milestone finché la causa della barra di
   caricamento ferma non è nota ([ADR 0065](adr/0065-browser-steps.md) §5, punto 9).
