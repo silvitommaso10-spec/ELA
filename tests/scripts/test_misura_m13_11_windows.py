@@ -393,3 +393,40 @@ def test_the_close_of_d1_ends_a_tree_member_by_member_and_verifies_it(script_may
     assert names == ["cmd.exe", "ping.exe"], names
     assert closed.alone == () and closed.unread_final == ""
     assert closed.remaining == ()
+
+
+def test_the_title_of_a_visible_window_of_a_process_is_read() -> None:
+    """E1 (decision 270): ``Windows.titles`` reads the text of the visible top-level windows of the
+    processes it is given — here a window of the test's own process, made with the system's class
+    ``STATIC`` and taken away after; a window of another process is not said."""
+    import ctypes
+    from ctypes import wintypes
+
+    user = ctypes.WinDLL("user32", use_last_error=True)  # type: ignore[attr-defined]
+    user.CreateWindowExW.argtypes = [
+        wintypes.DWORD,
+        wintypes.LPCWSTR,
+        wintypes.LPCWSTR,
+        wintypes.DWORD,
+        *[ctypes.c_int] * 4,
+        wintypes.HWND,
+        wintypes.HMENU,
+        wintypes.HINSTANCE,
+        ctypes.c_void_p,
+    ]
+    user.CreateWindowExW.restype = wintypes.HWND
+    user.DestroyWindow.argtypes = [wintypes.HWND]
+    visible, overlapped = 0x10000000, 0x00CF0000
+    title = "ELA misura M13.11 — una finestra di prova"
+    window = user.CreateWindowExW(
+        0, "STATIC", title, visible | overlapped, 0, 0, 200, 100, None, None, None, None
+    )
+    assert window, ctypes.get_last_error()  # type: ignore[attr-defined]
+    try:
+        windows = script().Windows()
+        mine = windows.titles([os.getpid()])
+        assert not isinstance(mine, script().Failure), mine
+        assert title in mine
+        assert title not in windows.titles([os.getppid()])
+    finally:
+        user.DestroyWindow(window)

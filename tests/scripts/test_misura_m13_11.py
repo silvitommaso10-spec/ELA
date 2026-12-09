@@ -175,6 +175,18 @@ class FakePc:
     """What the fake A5 (ii) says beyond the tree, the alive and the remaining (answer 233)."""
     # Part D
     window: Any = None
+    # Part E
+    program_chrome: bool = False
+    """Whether the installed Chrome is at ``%ProgramFiles%`` — the one part E launches (E0)."""
+    program_signature: tuple[str, str] = ("Valid", GOOGLE)
+    e_windows: dict[str, Any] = field(default_factory=dict)
+    """E1, by step: ``chiuso`` and ``windows``."""
+    e_sandboxes: dict[str, Any] = field(default_factory=dict)
+    """E2, by sub-row: ``profilo`` and ``senza``."""
+    foreign: list[Any] = field(default_factory=lambda: [True, True])
+    """What the two readings of E5 answer, in order."""
+    timings: dict[bool, list[Any]] = field(default_factory=dict)
+    """E6, by «with the profile»: the seconds of each opening, or a :class:`Failure`."""
 
     def __post_init__(self) -> None:
         home = Path.home()
@@ -253,10 +265,15 @@ class FakePc:
     def bw(self) -> Path:
         return Path.home() / ".ela" / "bin" / "bw.exe"
 
+    def program_files_chrome(self) -> Path:
+        return Path(self.environ["ProgramFiles"], "Google", "Chrome", "Application", "chrome.exe")
+
     def is_file(self, path: Path) -> bool:
         self.asked.append(path)
         if path == self.node():
             return True
+        if path == self.program_files_chrome():
+            return self.program_chrome
         if path == self.bw():
             return self.bw_there
         return self.installed_chrome and path == self.chrome()
@@ -294,6 +311,11 @@ class FakePc:
         for path in paths:
             if path == self.bw():
                 status, subject = self.bw_signature
+            elif path == self.program_files_chrome():
+                status, subject = self.program_signature
+                digest = self.shas.get("installed") or "cd" * 32
+                found[path] = script().FileFacts(4264600, digest, status, subject, "158.0.8127.107")
+                continue
             elif path.name in self.signatures:
                 status, subject = self.signatures[path.name]
             elif path.name == "node.exe":
@@ -423,27 +445,37 @@ class FakePc:
 
     # Part C
 
-    def sandboxed(self, url: str, folder: Path, *, window: bool) -> Any:
-        self.browsers.append(("sandboxed", url, folder, window))
+    def sandboxed(
+        self,
+        url: str,
+        folder: Path,
+        *,
+        window: bool,
+        chrome: Path | None = None,
+        empty: bool = False,
+    ) -> Any:
+        self.browsers.append(("sandboxed", url, folder, window, chrome, empty))
+        if chrome is not None:
+            return self.e_sandboxes.get("senza" if empty else "profilo") or a_sandbox()
         return self.sandboxes.get(window) or a_sandbox()
 
     def alone(self, cft: Path, folder: Path) -> Any:
         self.browsers.append(("alone", cft, folder))
         return self.by_itself or by_itself()
 
-    def held(self, url: str, folder: Path, cft: Path) -> Any:
-        self.browsers.append(("held", url, folder, cft))
+    def held(self, url: str, folder: Path, cft: Path, *, installed: bool = False) -> Any:
+        self.browsers.append(("held", url, folder, cft, installed))
         self._closed_by("held")
         return self.holding or a_hold()
 
-    def in_a_job(self, url: str, folder: Path) -> Any:
-        self.browsers.append(("in_a_job", url, folder))
+    def in_a_job(self, url: str, folder: Path, *, chrome: Path | None = None) -> Any:
+        self.browsers.append(("in_a_job", url, folder, chrome))
         return self.jobbed or script().InJob(
             True, script().Attempt(script().TITLE), (("node.exe", True), ("chrome.exe", True))
         )
 
-    def hung(self, url: str, folder: Path, *, how: str) -> Any:
-        self.browsers.append(("hung", url, folder, how))
+    def hung(self, url: str, folder: Path, *, how: str, chrome: Path | None = None) -> Any:
+        self.browsers.append(("hung", url, folder, how, chrome))
         return self.killings.get(how) or script().Killed(
             ((10, "node.exe"), (11, "chrome.exe"), (12, "chrome.exe")), 2
         )
@@ -478,10 +510,31 @@ class FakePc:
         self.awakened.append(on)
         return None
 
-    def window_alone(self, cft: Path, folder: Path, pages: Any) -> Any:
-        self.browsers.append(("window_alone", cft, folder))
+    def window_alone(
+        self,
+        cft: Path,
+        folder: Path,
+        pages: Any,
+        *,
+        extra: Mapping[str, str] | None = None,
+        look: bool = False,
+    ) -> Any:
+        self.browsers.append(("window_alone", cft, folder, dict(extra or {}), look))
         self._closed_by("window_alone")
+        if look:
+            return self.e_windows.get("windows" if extra else "chiuso") or a_window(
+                title=(f"{script().TITLE} - Google Chrome",), holders=((30, "Google Chrome"),)
+            )
         return self.window or a_window()
+
+    def foreign_chrome(self) -> Any:
+        self.browsers.append(("foreign_chrome",))
+        return self.foreign.pop(0) if self.foreign else False
+
+    def timed(self, pages: Any, path: str, folder: Path, *, chrome: Path, profile: bool) -> Any:
+        self.browsers.append(("timed", path, folder, chrome, profile))
+        times = self.timings.setdefault(profile, [3.0] * 5)
+        return times.pop(0) if times else script().Failure("non misurato")
 
     def left_alone(self) -> tuple[str, ...]:
         said, self.pending = tuple(self.pending), []
@@ -860,6 +913,15 @@ class Handles:
         if how == "terminate":
             del self.now[member.pid]
         return None
+
+    def titles(self, pids: Sequence[int]) -> tuple[str, ...]:
+        """E1: the title of the window, for every root it is asked of."""
+        self.done.append(("titles", min(pids)))
+        return (f"{script().TITLE} - Google Chrome",)
+
+    def holders(self, path: Path) -> tuple[tuple[int, str], ...]:
+        self.done.append(("holders", 0))
+        return ((7, "Google Chrome"),)
 
 
 def test_c4_suspends_and_ends_only_the_members_the_handle_says(tmp_path: Path) -> None:
@@ -3156,7 +3218,14 @@ A_FAKE_WINDOW: Final = """import http.client, json, os, sys, time
 from urllib.parse import urlsplit
 folder = sys.argv[1].split("=", 1)[1]
 with open(os.path.join(folder, "chiesto.json"), "w") as said:
-    json.dump({"argv": sys.argv[1:], "path": os.environ.get("PATH")}, said)
+    json.dump(
+        {
+            "argv": sys.argv[1:],
+            "path": os.environ.get("PATH"),
+            "root": os.environ.get("SYSTEMROOT"),
+        },
+        said,
+    )
 address = urlsplit(sys.argv[-1])
 asked = http.client.HTTPConnection(address.hostname, address.port, timeout=10)
 asked.request("GET", address.path)
@@ -3194,8 +3263,8 @@ def test_the_window_of_d1_is_launched_as_the_product_launches_it_and_closed(
     cft = tmp_path / "chrome.exe"
     cft.write_text(f"#!{sys.executable}\n{A_FAKE_WINDOW}", encoding="utf-8")
     cft.chmod(0o755)
-    folder = tmp_path / "profilo"
-    folder.mkdir()
+    folder = tmp_path / "ela-misura-m1311-test" / "profili" / "d1-finestra"
+    folder.mkdir(parents=True)
     (folder / how).touch()
     pc = measure.Pc()
     monkeypatch.setattr(measure, "SETTLE_SECONDS", 0.0)
@@ -3284,3 +3353,499 @@ def test_after_go_the_fake_node_says_what_broke_as_one_line(
         "'WinDLL'"
     ), went
     assert child.returncode == 1
+
+
+# --- part E (decision 270): the installed Chrome, with a folder of ELA's ------------------------
+
+E_ROWS: Final = (
+    "E0",
+    "E1 la finestra",
+    "E2 con il profilo",
+    "E2 senza account",
+    "E3 chi la tiene",
+    "E3 un secondo lancio",
+    "E3 la finestra",
+    "E4 nel job",
+    "E4 appeso, il job chiuso",
+    "E4 chi tiene il job muore",
+    "E5 il Chrome di Tommaso",
+    "E6 il tempo",
+)
+
+
+def with_chrome(fake: FakePc) -> FakePc:
+    """A fake PC as part E finds the real one: the installed Chrome at ``%ProgramFiles%``, signed
+    by Google (A:31, A:59)."""
+    fake.program_chrome = True
+    return fake
+
+
+def test_a_pc_where_everything_holds_gives_every_row_of_e_its_passato(tmp_path: Path) -> None:
+    fake = with_chrome(FakePc())
+    report = measured(tmp_path, fake, "E")
+
+    assert {row: report.rows[row].word for row in E_ROWS} == dict.fromkeys(E_ROWS, "PASSATO")
+    assert report.code == 0, report.text
+    chrome = fake.program_files_chrome()
+    launched = [one for one in fake.browsers if one[0] != "foreign_chrome"]
+    assert [one[0] for one in launched] == [
+        "window_alone",
+        "window_alone",
+        "sandboxed",
+        "sandboxed",
+        "held",
+        "in_a_job",
+        "hung",
+        "hung",
+        *["timed"] * 10,
+    ]
+    assert all(chrome in one for one in launched), "every launch of E is the Chrome of E0"
+    assert [one[0] for one in fake.browsers].count("foreign_chrome") == 2
+    assert "E0 — il Chrome di E è quello di %ProgramFiles%: 158.0.8127.107" in report.text
+    assert "il periodo proposto, 1 s, regge" in report.text
+    never_in(report.text, fake)
+
+
+def test_e0_without_the_chrome_of_program_files_launches_nothing_even_with_another(
+    tmp_path: Path,
+) -> None:
+    """E0: only the Chrome of ``%ProgramFiles%`` is launched — one under ``%LOCALAPPDATA%``, which
+    the user can write, is said and not used; without it nothing of E is launched."""
+    fake = FakePc(installed_chrome=True)
+    report = measured(tmp_path, fake, "E")
+
+    assert report.rows["E0"].word == "SALTATO"
+    assert "il Chrome di %ProgramFiles% non c'è" in report.text
+    assert all(report.rows[row].word == "SALTATO" for row in E_ROWS)
+    assert [one[0] for one in fake.browsers] == []
+    assert fake.chrome() in fake.asked
+    assert "- S1 sul PC: non comincia — E0 (SALTATO)" in report.text
+
+
+@pytest.mark.parametrize(
+    ("signature", "said"),
+    [
+        (("NotSigned", ""), "Status NotSigned"),
+        (("Valid", "CN=Altro, O=Un'altra azienda, C=US"), "O=Un'altra azienda"),
+    ],
+)
+def test_e0_launches_no_chrome_that_google_did_not_sign(
+    tmp_path: Path, signature: tuple[str, str], said: str
+) -> None:
+    fake = with_chrome(FakePc(program_signature=signature))
+    report = measured(tmp_path, fake, "E")
+
+    assert report.rows["E0"].word == "SALTATO"
+    assert "non lanciato" in report.text
+    assert said in report.text
+    assert [one[0] for one in fake.browsers] == []
+
+
+def test_e0_reopens_without_stopping_when_the_driver_changed(tmp_path: Path) -> None:
+    fake = with_chrome(FakePc(shas={"node.exe": "ef" * 32}))
+    report = measured(tmp_path, fake, "E")
+
+    assert report.rows["E0"] == verdict("RIAPRE")
+    assert report.rows["E2 senza account"].word == "PASSATO"
+
+
+def test_e1_launches_the_window_twice_with_the_closed_environment_then_with_windows_s(
+    tmp_path: Path,
+) -> None:
+    """E1 (decision 270): two steps, the poorer first — the closed environment, then the same with
+    the variables libuv adds through the driver (decision 266 (c)), from the script's environment:
+    those this PC has, never ``PATH``, which the closed environment has, empty."""
+    fake = with_chrome(FakePc())
+    fake.environ.update({"USERPROFILE": "C:\\Users\\x", "WINDIR": "C:\\Windows", "PATH": "C:\\p"})
+    report = measured(tmp_path, fake, "E")
+
+    steps = [one for one in fake.browsers if one[0] == "window_alone"]
+    assert [one[3] for one in steps][0] == {}
+    second = steps[1][3]
+    assert second == {
+        "SystemRoot": "C:\\Windows",
+        "TEMP": fake.environ["TEMP"],
+        "USERPROFILE": "C:\\Users\\x",
+        "WINDIR": "C:\\Windows",
+    }
+    assert all(one[4] for one in steps), "E1 reads the title and who holds lockfile"
+    assert steps[0][2] != steps[1][2], "each step on a folder of its own"
+    assert (
+        f"il titolo della finestra, per il sistema: {script().TITLE} - Google Chrome" in report.text
+    )
+    assert "chi tiene lockfile mentre è su, per il Restart Manager: Google Chrome ×1" in report.text
+
+
+def test_the_list_of_e1_is_the_list_of_libuv() -> None:
+    """``deps/uv/src/win/process.c:50-61`` of node v24.21.0, as the SPEC quotes it."""
+    assert script().LIBUV_REQUIRED == (
+        "HOMEDRIVE",
+        "HOMEPATH",
+        "LOGONSERVER",
+        "PATH",
+        "SYSTEMDRIVE",
+        "SYSTEMROOT",
+        "TEMP",
+        "USERDOMAIN",
+        "USERNAME",
+        "USERPROFILE",
+        "WINDIR",
+    )
+
+
+@pytest.mark.parametrize(
+    ("first", "second", "word", "text"),
+    [
+        ({}, {}, "PASSATO", "(i)"),
+        ({"drawn": False}, {}, "PASSATO", "(ii) solo"),
+        ({"drawn": False}, {"lines": (SAID_LINE,)}, "RIAPRE", "nessun gradino"),
+        ({}, {"closed": ("remaining",)}, "FALLITO", "lascia dei vivi"),
+        ({"unread": "x", "tree": ()}, {"unread": "y", "tree": ()}, "SALTATO", "non si legge"),
+    ],
+)
+def test_e1_passes_on_one_step_at_least_and_says_which(
+    tmp_path: Path, first: dict[str, Any], second: dict[str, Any], word: str, text: str
+) -> None:
+    measure = script()
+
+    def built(change: dict[str, Any]) -> Any:
+        if change.get("closed") == ("remaining",):
+            change = {**change, "closed": measure.Killed(remaining=((31, "chrome.exe"),))}
+        return a_window(**change)
+
+    fake = with_chrome(FakePc(e_windows={"chiuso": built(first), "windows": built(second)}))
+    report = measured(tmp_path, fake, "E")
+
+    found = report.rows["E1 la finestra"]
+    assert found.word == word, report.text
+    assert found.stops is (word == "RIAPRE")
+    line = next(one for one in report.text.splitlines() if "E1 la finestra —" in one and "]" in one)
+    assert text in line, line
+    if word == "RIAPRE":
+        assert "ferma la finestra del login e S2" in line
+        assert "- S2 sul PC: non comincia — E1 la finestra (RIAPRE, ferma)" in report.text
+    if text == "(ii) solo":
+        assert "SYSTEMROOT" in line
+
+
+@pytest.mark.parametrize(("sub", "stopping"), [("profilo", "S2 sul PC"), ("senza", "S1 sul PC")])
+def test_e2_reopens_and_stops_its_stratum_for_a_renderer_not_closed_or_the_sentence(
+    tmp_path: Path, sub: str, stopping: str
+) -> None:
+    measure = script()
+    row = "E2 con il profilo" if sub == "profilo" else "E2 senza account"
+    fake = with_chrome(FakePc(e_sandboxes={sub: a_sandbox(renderer=a_token(0x2000, False))}))
+    report = measured(tmp_path, fake, "E")
+    assert report.rows[row] == verdict("RIAPRE", True)
+    assert f"ferma {stopping}" in report.text
+
+    line = f"[pid=11][err] [11:20:1208/100000.000:ERROR:x.cc(1)] {measure.SANDBOX_SAID} x"
+    fake = with_chrome(FakePc(e_sandboxes={sub: a_sandbox(log=(line,))}))
+    (tmp_path / "frase").mkdir()
+    report = measured(tmp_path / "frase", fake, "E")
+    assert report.rows[row] == verdict("RIAPRE", True)
+
+
+def test_e2_launches_on_the_path_with_the_sandbox_and_says_the_command_line(tmp_path: Path) -> None:
+    measure = script()
+    launching = "[pid=N] <launching> C:\\Program Files\\Google\\Chrome\\Application\\chrome.exe --x"
+    sandbox = measure.Sandboxed(
+        measure.Attempt(measure.TITLE),
+        a_sandbox().tree,
+        a_sandbox().page,
+        a_sandbox().log,
+        command=launching,
+    )
+    fake = with_chrome(FakePc(e_sandboxes={"profilo": sandbox}))
+    report = measured(tmp_path, fake, "E")
+
+    calls = [one for one in fake.browsers if one[0] == "sandboxed"]
+    assert [(one[3], one[4], one[5]) for one in calls] == [
+        (False, fake.program_files_chrome(), False),
+        (False, fake.program_files_chrome(), True),
+    ]
+    assert "la riga di comando del browser, com'è partita: [pid=N] <launching> C:\\Program" in (
+        report.text
+    )
+    assert "per percorso, non per channel" in report.text
+
+
+@pytest.mark.parametrize(
+    ("readings", "e2", "word"),
+    [
+        ([True, True], None, "PASSATO"),
+        ([True, False], None, "SALTATO"),
+        ([False, False], None, "SALTATO"),
+        ([True, True], "RIAPRE", "RIAPRE"),
+    ],
+)
+def test_e5_says_only_yes_or_no_and_reads_e1_and_e2(
+    tmp_path: Path, readings: list[bool], e2: str | None, word: str
+) -> None:
+    sandboxes = {"senza": a_sandbox(renderer=a_token(0x2000, False))} if e2 else {}
+    fake = with_chrome(FakePc(foreign=list(readings), e_sandboxes=sandboxes))
+    report = measured(tmp_path, fake, "E")
+
+    assert report.rows["E5 il Chrome di Tommaso"].word == word
+    assert report.rows["E5 il Chrome di Tommaso"].stops is False
+    assert "un chrome.exe che non è dello script, prima di E1: sì" in report.text or not readings[0]
+
+
+def test_e5_with_the_processes_unread_is_skipped(tmp_path: Path) -> None:
+    fake = with_chrome(FakePc(foreign=[script().Failure("uscita 1"), True]))
+    report = measured(tmp_path, fake, "E")
+    assert report.rows["E5 il Chrome di Tommaso"].word == "SALTATO"
+
+
+@pytest.mark.parametrize(
+    ("without", "with_profile", "word", "said"),
+    [
+        ([3.0, 2.5, 4.0, 2.2, 3.1], [5.0] * 5, "PASSATO", "il periodo proposto, 1 s, regge"),
+        ([3.0, 1.5, 4.0, 2.2, 3.1], [5.0] * 5, "RIAPRE", "il periodo scende a 0.7 s"),
+        ([3.0] * 5, [1.97] + [5.0] * 4, "RIAPRE", "il periodo scende a 0.9 s"),
+        ([3.0] * 4, [5.0] * 5, "SALTATO", "meno di cinque tempi"),
+    ],
+)
+def test_e6_takes_the_period_from_half_the_shortest_time(
+    tmp_path: Path, without: list[float], with_profile: list[float], word: str, said: str
+) -> None:
+    measure = script()
+    times: dict[bool, list[Any]] = {False: list(without), True: list(with_profile)}
+    if len(without) < 5:
+        times[False].append(measure.Failure("TimeoutError: la pagina non è arrivata"))
+    fake = with_chrome(FakePc(timings=times))
+    report = measured(tmp_path, fake, "E")
+
+    assert report.rows["E6 il tempo"] == verdict(word)
+    assert said in report.text
+    calls = [one for one in fake.browsers if one[0] == "timed"]
+    assert len({one[1] for one in calls}) == 10, "each opening asks a page of its own"
+    assert len({one[2] for one in calls if one[4]}) == 1, "the profile: the same folder each time"
+
+
+def test_e3_and_e4_are_c3_and_c4_with_the_installed_chrome(tmp_path: Path) -> None:
+    killed = script().Killed(((10, "node.exe"), (11, "chrome.exe")), 1, ((11, "chrome.exe"),))
+    fake = with_chrome(FakePc(killings={"job": killed}, holding=a_hold(holders=())))
+    report = measured(tmp_path, fake, "E")
+    chrome = fake.program_files_chrome()
+
+    assert report.rows["E3 chi la tiene"] == verdict("RIAPRE")
+    assert report.rows["E4 appeso, il job chiuso"] == verdict("RIAPRE")
+    held = next(one for one in fake.browsers if one[0] == "held")
+    assert (held[3], held[4]) == (chrome, True)
+    assert [one[3] for one in fake.browsers if one[0] == "hung"] == ["job", "holder"]
+    assert all(one[4] == chrome for one in fake.browsers if one[0] == "hung")
+    assert [one[3] for one in fake.browsers if one[0] == "in_a_job"] == [chrome]
+
+
+def test_the_strata_of_e_read_s1_and_s2_on_the_pc(tmp_path: Path) -> None:
+    fake = with_chrome(FakePc(e_sandboxes={"profilo": a_sandbox(renderer=a_token(0x2000, False))}))
+    report = measured(tmp_path, fake, "E")
+
+    assert "- S1 sul PC: si legge con il file dell'altra parte — A1, con il file A" in report.text
+    assert "- S2 sul PC: non comincia — E2 con il profilo (RIAPRE, ferma)" in report.text
+    assert "- la fermata: il periodo da E6 — 1 s" in report.text
+
+
+def test_the_dry_run_of_part_e_reads_e0_and_launches_nothing(tmp_path: Path) -> None:
+    fake = with_chrome(FakePc())
+    code, text = dry(tmp_path, fake, "E")
+
+    assert code == 0, text
+    assert [one[0] for one in fake.browsers] == []
+    assert "E0 — il Chrome di E è quello di %ProgramFiles%" in text
+    assert "a secco: nessun browser lanciato, nessuna finestra, nessun job" in text
+    never_in(text, fake)
+
+
+STARTERS: Final = frozenset(
+    {
+        "Popen",
+        "launch",
+        "launch_persistent_context",
+        "create_subprocess_exec",
+        "create_subprocess_shell",
+        "subprocess_exec",
+        "subprocess_shell",
+        "startfile",
+        "CreateProcessW",
+        "ShellExecuteW",
+    }
+)
+"""Every way a Python program starts another one: what the closed world of the script's launches
+looks for — the list of the product's test (decision 267 (b); the S1 adversary of the third part,
+4)."""
+SUBPROCESS_STARTERS: Final = frozenset({"run", "call", "check_call", "check_output"})
+OS_STARTERS: Final = frozenset(
+    {
+        "system",
+        "startfile",
+        "spawnv",
+        "spawnve",
+        "spawnl",
+        "execv",
+        "execve",
+        "execl",
+        "posix_spawn",
+    }
+)
+"""Of ``os``, by its owner — ``system`` alone is also ``platform.system()`` and the machine's."""
+
+
+def test_every_launch_in_the_script_is_known_and_has_a_folder_of_its_own() -> None:
+    """Decision 267 (b), at closed world: every call of the script that starts a program —
+    ``subprocess.Popen``, ``launch`` and ``launch_persistent_context`` —, with the function it is
+    in. A new one makes this red: then its folder is said here, with the reason it is the
+    script's (or the program is not a browser)."""
+    import ast
+
+    tree = ast.parse(SCRIPT.read_text(encoding="utf-8"))
+    found: list[tuple[str, str]] = []
+
+    def visit(node: ast.AST, where: str) -> None:
+        for child in ast.iter_child_nodes(node):
+            named = isinstance(child, ast.FunctionDef | ast.AsyncFunctionDef | ast.ClassDef)
+            here = f"{where}.{child.name}".lstrip(".") if named else where  # type: ignore[attr-defined]
+            if isinstance(child, ast.Call):
+                func = child.func
+                name = func.attr if isinstance(func, ast.Attribute) else getattr(func, "id", "")
+                owner = getattr(getattr(func, "value", None), "id", "")
+                if (
+                    name in STARTERS
+                    or (owner == "subprocess" and name in SUBPROCESS_STARTERS)
+                    or (owner == "os" and name in OS_STARTERS)
+                ):
+                    found.append((here, name))
+            visit(child, here)
+
+    visit(tree, "")
+    known = [(where, how) for where, how, _ in script().LAUNCHES]
+    assert sorted(found) == sorted(known), (
+        "a launch the closed list does not know: say its folder in LAUNCHES"
+    )
+    assert all(why for _, _, why in script().LAUNCHES)
+
+
+def test_a_window_of_the_installed_chrome_without_a_folder_of_the_script_is_refused(
+    tmp_path: Path,
+) -> None:
+    measure = script()
+    profiles = tmp_path / "ela-misura-m1311-x" / "profili"
+    profiles.mkdir(parents=True)
+    chrome = Path("C:/Program Files/Google/Chrome/Application/chrome.exe")
+    argv = measure.window_argv(chrome, profiles / "e1-chiuso", "http://127.0.0.1:1/e1")
+    assert argv[1] == f"--user-data-dir={profiles / 'e1-chiuso'}"
+    with pytest.raises(measure.FenceBroken):
+        measure.window_argv(chrome, tmp_path / "altrove", "http://127.0.0.1:1/e1")
+
+
+def test_the_options_of_e_carry_the_path_the_sandbox_and_the_empty_path() -> None:
+    measure = script()
+    pc = measure.Pc()
+    chrome = Path("C:/Program Files/Google/Chrome/Application/chrome.exe")
+    profile = pc._profile_options(Path("/x"), window=False, whole=False, chrome=chrome)
+    empty = pc._empty_options(chrome)
+    for options in (profile, empty):
+        assert options["executable_path"] == str(chrome)
+        assert options["chromium_sandbox"] is True
+        assert options["env"]["PATH"] == ""
+        assert "ignore_default_args" not in options
+        assert "channel" not in options
+    assert pc._profile_options(Path("/x"), window=False, whole=False)["env"]["PATH"] != ""
+
+
+def test_a_foreign_chrome_is_one_outside_the_script_s_tree(monkeypatch: pytest.MonkeyPatch) -> None:
+    measure = script()
+    pc = measure.Pc()
+    monkeypatch.setattr(pc, "pid", lambda: 10)
+    mine = a_table(
+        (10, 1, "python.exe", 100), (11, 10, "chrome.exe", 110), (5, 1, "explorer.exe", 1)
+    )
+    monkeypatch.setattr(pc, "processes", lambda: dict(mine))
+    assert pc.foreign_chrome() is False
+    theirs = {**mine, 20: script().Proc(5, "CHROME.EXE", 50)}
+    monkeypatch.setattr(pc, "processes", lambda: dict(theirs))
+    assert pc.foreign_chrome() is True
+    monkeypatch.setattr(pc, "processes", lambda: script().Failure("uscita 1"))
+    assert isinstance(pc.foreign_chrome(), script().Failure)
+
+
+@pytest.mark.parametrize("sub", ["profilo", "senza"])
+def test_e2_reopens_when_the_browser_of_the_pc_does_not_read(tmp_path: Path, sub: str) -> None:
+    """E2: in C1 a browser that did not read was SALTATO; here the browser of the PC that does not
+    read stops its stratum — before any SALTATO."""
+    row = "E2 con il profilo" if sub == "profilo" else "E2 senza account"
+    fake = with_chrome(FakePc(e_sandboxes={sub: a_sandbox(read=False)}))
+    report = measured(tmp_path, fake, "E")
+    assert report.rows[row] == verdict("RIAPRE", True)
+    assert "il browser non legge" in report.text
+
+
+def test_the_temporary_of_a_driver_of_e_is_a_folder_of_the_script(tmp_path: Path) -> None:
+    import os
+
+    measure = script()
+    before = (os.environ.get("TEMP"), os.environ.get("TMP"))
+    with measure.temporary_in(tmp_path):
+        assert (os.environ["TEMP"], os.environ["TMP"]) == (str(tmp_path), str(tmp_path))
+    assert (os.environ.get("TEMP"), os.environ.get("TMP")) == before
+    with measure.temporary_in(None):
+        assert (os.environ.get("TEMP"), os.environ.get("TMP")) == before
+    beside = measure._temporary_beside(tmp_path / "e2-senza")
+    assert beside == tmp_path / "e2-senza-tmp" and beside.is_dir()
+
+
+def test_the_command_line_of_e2_writes_the_script_s_folders_by_name(tmp_path: Path) -> None:
+    measure = script()
+    folder = tmp_path / "profili" / "e2-profilo"
+    log = tmp_path / "registro.txt"
+    log.write_text(
+        "pw:browser niente\n"
+        f"pw:browser <launching> C:\\Chrome\\chrome.exe --user-data-dir={folder} --x\n"
+        "pw:browser <launching> un altro\n",
+        encoding="utf-8",
+    )
+    said = measure.launching(log, {folder: "<cartella>"})
+    assert said == "pw:browser <launching> C:\\Chrome\\chrome.exe --user-data-dir=<cartella> --x"
+    assert measure.launching(tmp_path / "non-c-e.txt", {}) == ""
+
+
+@machines.needs(machines.POSIX, why="the fake browser is a script with a #! line")
+def test_the_window_of_e1_asks_its_own_page_with_the_variables_and_reads_title_and_holder(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The body of ``Pc.window_alone`` for E1, on a POSIX system: the page of its own folder, the
+    variables of the second step in its environment with the empty ``PATH``, and — ``look`` — the
+    title and who holds ``lockfile``, read while it is up."""
+    measure = script()
+    cft = tmp_path / "chrome.exe"
+    cft.write_text(f"#!{sys.executable}\n{A_FAKE_WINDOW}", encoding="utf-8")
+    cft.chmod(0o755)
+    folder = tmp_path / "ela-misura-m1311-test" / "profili" / "e1-windows"
+    folder.mkdir(parents=True)
+    (folder / "resta").touch()
+    pc = measure.Pc()
+    monkeypatch.setattr(measure, "SETTLE_SECONDS", 0.0)
+    monkeypatch.setattr(measure, "GONE_SECONDS", 0.0)
+    monkeypatch.setattr(measure, "WINDOW_SECONDS", 3.0)
+    actor = Handles({})
+    pc._win = actor
+
+    def the_tree(pid: int, whose: str) -> Any:
+        actor.now.update(a_table((pid, 1, "chrome.exe", 300)))
+        return (measure.Seen(pid, "chrome.exe", token=a_token(0x2000, False), birth=300),), ()
+
+    monkeypatch.setattr(pc, "_seen", the_tree)
+    monkeypatch.setattr(pc, "processes", lambda: dict(actor.now))
+    pages = measure.Pages()
+    try:
+        window = pc.window_alone(cft, folder, pages, extra={"SYSTEMROOT": "C:\\W"}, look=True)
+    finally:
+        pages.close()
+
+    asked = __import__("json").loads((folder / "chiesto.json").read_text(encoding="utf-8"))
+    assert asked["argv"][-1] == pages.url("/e1-e1-windows")
+    assert (asked["path"], asked["root"]) == ("", "C:\\W")
+    assert window.drawn and "/e1-e1-windows/disegnata" in pages.requests
+    assert window.title == (f"{measure.TITLE} - Google Chrome",)
+    assert window.holders == ((7, "Google Chrome"),)

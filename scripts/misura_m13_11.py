@@ -6,6 +6,10 @@
     uv run python scripts/misura_m13_11.py B --a-secco    # nessun account: un vault finto, suo
     uv run python scripts/misura_m13_11.py C              # con Tommaso: ciò che A e B non dicono
     uv run python scripts/misura_m13_11.py C --a-secco    # nessun browser, nessun account
+    uv run python scripts/misura_m13_11.py D              # la finestra del login, il nodo che muore
+    uv run python scripts/misura_m13_11.py E              # il Chrome installato, con il Chrome di
+                                                          # Tommaso aperto
+    uv run python scripts/misura_m13_11.py E --a-secco    # nessun browser: E0 soltanto
 
 **La lancia Tommaso sul PC, dal repository, in PowerShell, con l'interprete e mai con ``ela.exe``**
 (SPEC di M13.11, parte prima, «La misura»; decisione 17). Scrive tutto in un file nei Downloads,
@@ -41,6 +45,15 @@ quali cominciano secondo la regola recepita.
   un secondo lancio e la finestra (C3); il Job Object, con un browser appeso, e il nodo che muore
   (C4); la strada della chiave fino al processo del nodo, il tubo fino a ``uv run`` e una pipe con
   nome (C5). **Più di un'ora**: C2 apre il vault all'inizio e lo controlla alla fine.
+* **Parte D** (decisione 246): la finestra del login da sola su una cartella libera (D1), e il nodo
+  che muore con il nodo finto riparato (D2).
+* **Parte E** (decisione 270, «La parte E della misura» della SPEC): **il Chrome installato**, che
+  dalla decisione 267 è il solo browser del PC: che cosa c'è (E0); la finestra del login, in due
+  gradini di ambiente (E1); come lo lancia ELA, attraverso il driver, sul percorso (E2); le righe di
+  C3 e di C4 con lui (E3, E4); con il Chrome di Tommaso aperto (E5); il tempo fino alla navigazione,
+  che dà il periodo del rinnovo veloce (E6). **Ogni lancio del Chrome installato porta
+  ``--user-data-dir`` su una cartella dello script, mai senza** (267 (b)): :data:`LAUNCHES` è il
+  mondo chiuso dei lanci dello script, e un test lo tiene.
 
 **Le recinzioni**: nessun sito vero — le pagine le serve lo script su ``127.0.0.1`` —; ogni cartella
 di profilo sotto una cartella temporanea dello script, cancellata alla fine e verificata; **del
@@ -63,6 +76,7 @@ import asyncio
 import base64
 import contextlib
 import dataclasses
+import functools
 import getpass
 import hashlib
 import json
@@ -233,6 +247,37 @@ WINDOWS_KEPT: Final = frozenset(
 )
 """What a child of the vault gets of this process's environment on Windows, by name: what a program
 of the system needs, and nothing of the user's — no key, no ``ELA_``, no token."""
+LIBUV_REQUIRED: Final = (
+    "HOMEDRIVE",
+    "HOMEPATH",
+    "LOGONSERVER",
+    "PATH",
+    "SYSTEMDRIVE",
+    "SYSTEMROOT",
+    "TEMP",
+    "USERDOMAIN",
+    "USERNAME",
+    "USERPROFILE",
+    "WINDIR",
+)
+"""The variables libuv adds to a child's environment when they are missing from the one it is given,
+from the environment of the process that launches it: ``required_vars[]`` of
+``deps/uv/src/win/process.c:50-61`` at node v24.21.0, the driver's node (decision 266 (c),
+verified on the source). The second step of E1 adds those the closed environment lacks."""
+GOOGLE: Final = "Google LLC"
+"""The organization the installed Chrome must be signed by before part E launches it at all (E0)."""
+PROGRAM_FILES_CHROME: Final = INSTALLED_CHROME[0]
+"""The installed Chrome part E launches: ``%ProgramFiles%``, which only an administrator writes —
+never the one under ``%LOCALAPPDATA%``, which the user can (decision 267 (c), the SPEC's
+proposal)."""
+E6_TIMES: Final = 5
+E6_FLOOR: Final = 2.0
+"""E6 (decision 250): the proposed period of the quick renewal, 1 s, holds if half the shortest time
+from the start of the driver to the request of the navigation is at least it."""
+E6_PERIOD: Final = 1.0
+CLOSED_KEYS: Final = ("PATH", "HOME", "TMPDIR", "LANG")
+"""The keys of the closed environment of the browser, as ``root.py:992-997`` composes it — what
+:meth:`Pc._closed` gives, and what the second step of E1 does not add again."""
 
 
 @dataclass(frozen=True)
@@ -392,6 +437,8 @@ class Report:
         self.rows: dict[str, Verdict] = {}
         self.withheld_lines = 0
         self.interrupted = False
+        self.notes: dict[str, str] = {}
+        """What a row leaves for the table of the strata: E6's period."""
 
     def secret(self, value: str) -> None:
         self.filter.secret(value)
@@ -639,13 +686,33 @@ class Machine(Protocol):
     def sddl(self, folder: Path) -> str | Failure: ...
     def closings(self, kind: str, url: str, folder: Path, *, how: str) -> Closings: ...
     def orphans(self, kind: str, url: str, folder: Path, *, how: str) -> Orphans: ...
-    def sandboxed(self, url: str, folder: Path, *, window: bool) -> Sandboxed: ...
+    def sandboxed(
+        self,
+        url: str,
+        folder: Path,
+        *,
+        window: bool,
+        chrome: Path | None = None,
+        empty: bool = False,
+    ) -> Sandboxed: ...
     def alone(self, cft: Path, folder: Path) -> Alone: ...
-    def held(self, url: str, folder: Path, cft: Path) -> Held: ...
-    def in_a_job(self, url: str, folder: Path) -> InJob: ...
-    def hung(self, url: str, folder: Path, *, how: str) -> Killed: ...
+    def held(self, url: str, folder: Path, cft: Path, *, installed: bool = False) -> Held: ...
+    def in_a_job(self, url: str, folder: Path, *, chrome: Path | None = None) -> InJob: ...
+    def hung(self, url: str, folder: Path, *, how: str, chrome: Path | None = None) -> Killed: ...
     def after_kill(self, url: str, folder: Path) -> AfterKill: ...
-    def window_alone(self, cft: Path, folder: Path, pages: Pages) -> Window: ...
+    def window_alone(
+        self,
+        cft: Path,
+        folder: Path,
+        pages: Pages,
+        *,
+        extra: Mapping[str, str] | None = None,
+        look: bool = False,
+    ) -> Window: ...
+    def foreign_chrome(self) -> bool | Failure: ...
+    def timed(
+        self, pages: Pages, path: str, folder: Path, *, chrome: Path, profile: bool
+    ) -> float | Failure: ...
     def channel(self) -> Channel: ...
     def clock(self) -> tuple[float, float]: ...
     def pause(self, seconds: float) -> None: ...
@@ -1099,6 +1166,59 @@ def variable(name: str, value: str | None) -> Iterator[None]:
             os.environ[name] = before
 
 
+@contextlib.contextmanager
+def temporary_in(folder: Path | None) -> Iterator[None]:
+    """``TEMP`` and ``TMP`` in ``folder`` for the time of the block — a driver started in it makes
+    there the folder it makes for a browser by itself (decision 267 (b)); nothing with ``None``."""
+    if folder is None:
+        yield
+        return
+    with variable("TEMP", str(folder)), variable("TMP", str(folder)):
+        yield
+
+
+def _temporary_beside(folder: Path) -> Path:
+    """The temporary folder of a driver of part E: beside ``folder``, under the script's folder of
+    the profiles, taken away with it at the end."""
+    made = folder.with_name(f"{folder.name}-tmp")
+    made.mkdir(mode=0o700, exist_ok=True)
+    return made
+
+
+def launching(log: Path, folders: Mapping[Path, str]) -> str:
+    """The line of the browser's command as the driver logged it with ``DEBUG=pw:browser`` — its
+    ``<launching>`` line —, with the script's folders written as ``folders`` says: what E2 shows
+    of how the browser started; empty when the driver logged none."""
+    try:
+        text = log.read_text(encoding="utf-8", errors="replace")
+    except OSError:
+        return ""
+    line = next((one for one in text.splitlines() if "<launching>" in one), "")
+    for folder, said in sorted(folders.items(), key=lambda item: -len(str(item[0]))):
+        line = line.replace(str(folder), said)
+    return line.strip()
+
+
+def window_argv(chrome: Path, folder: Path, url: str | None = None) -> list[str]:
+    """The arguments of a window launched alone — the window of the login by hand, as
+    ``AccountChrome._launched`` launches it, with the address of a page of the script —, **with
+    ``--user-data-dir`` on a folder of the script, first, always** (decision 267 (b)). A folder that
+    is not one of the script's profiles, or that is under the installed Chrome's own folder, is
+    refused: :class:`FenceBroken`."""
+    in_the_script = folder.parent.name == "profili" and folder.parent.parent.name.startswith(
+        "ela-misura-m1311-"
+    )
+    if not in_the_script or fenced(folder, os.environ):
+        raise FenceBroken("una finestra su una cartella che non è una cartella della misura")
+    return [
+        str(chrome),
+        f"--user-data-dir={folder}",
+        reports_in(folder),
+        *WINDOW_ARGUMENTS,
+        *([url] if url else []),
+    ]
+
+
 def names_in(folder: Path) -> tuple[str, ...]:
     return tuple(sorted(one.name for one in folder.iterdir()))
 
@@ -1427,6 +1547,11 @@ class Pc:
             "LANG": LANGUAGE,
         }
 
+    def _closed_empty(self) -> dict[str, str]:
+        """The closed environment with the empty ``PATH`` of answer 238: what part E gives the
+        installed Chrome, alone and through the driver (D1 had it alone)."""
+        return {**self._closed(), "PATH": ""}
+
     def _empty(self) -> tuple[PlaywrightBrowser, list[str]]:
         adapter = PlaywrightBrowser(
             asyncio.Event(),
@@ -1473,20 +1598,43 @@ class Pc:
             options["env"] = dict(os.environ)
         return options
 
-    def _profile_options(self, folder: Path, *, window: bool, whole: bool) -> dict[str, Any]:
+    def _profile_options(
+        self, folder: Path, *, window: bool, whole: bool, chrome: Path | None = None
+    ) -> dict[str, Any]:
         """The options and the arguments of the adapter of the profile, from its code: Chrome for
-        Testing, ``LAUNCH_ARGUMENTS``, the folder of the crashes, ``chromium_sandbox``."""
+        Testing, ``LAUNCH_ARGUMENTS``, the folder of the crashes, ``chromium_sandbox``. With
+        ``chrome`` — part E —, **the installed Chrome by its path**, never by ``channel`` (the rule
+        of E), and the closed environment with the empty ``PATH``."""
         options = AccountChrome(
             asyncio.Event(),
-            environment=self._closed(),
+            environment=self._closed() if chrome is None else self._closed_empty(),
             kept=_nothing,
             system=platform.system(),
             profile=folder,
             shown=lambda: window,
             closing=BROWSER_CLOSE_GRACE_SECONDS,
         )._launch()
+        if chrome is not None:
+            options.pop("channel", None)
+            options["executable_path"] = str(chrome)
         if whole:
             options["env"] = dict(os.environ)
+        return options
+
+    def _empty_options(self, chrome: Path) -> dict[str, Any]:
+        """E2 without an account, and E6: the options of the empty adapter, from its code, with the
+        installed Chrome by its path and **the sandbox on** — the SPEC's proposal for S1 on the PC —
+        and the closed environment with the empty ``PATH``. The folder is the one the driver makes
+        by itself, under the ``TEMP`` the script gives that driver (:meth:`_driver`)."""
+        options: dict[str, Any] = PlaywrightBrowser(
+            asyncio.Event(),
+            environment=self._closed_empty(),
+            kept=_nothing,
+            system=platform.system(),
+            closing=BROWSER_CLOSE_GRACE_SECONDS,
+        )._launch()
+        options["executable_path"] = str(chrome)
+        options["chromium_sandbox"] = True
         return options
 
     async def _launched(
@@ -1509,11 +1657,14 @@ class Pc:
             )
 
     @contextlib.asynccontextmanager
-    async def _driver(self) -> AsyncIterator[tuple[Any, Any]]:
+    async def _driver(self, temp: Path | None = None) -> AsyncIterator[tuple[Any, Any]]:
+        """A driver of the script's — with ``temp``, its ``TEMP`` and ``TMP`` there, so that the
+        folder it makes for a browser by itself is a folder of the script (decision 267 (b))."""
         from playwright.async_api import async_playwright
 
         manager = async_playwright()
-        playwright = await manager.start()
+        with temporary_in(temp):
+            playwright = await manager.start()
         try:
             yield manager, playwright
         finally:
@@ -1771,13 +1922,20 @@ class Pc:
         ), tuple(left_out)
 
     @contextlib.asynccontextmanager
-    async def _driver_logged(self, log: Path) -> AsyncIterator[tuple[Any, Any]]:
+    async def _driver_logged(
+        self, log: Path, temp: Path | None = None
+    ) -> AsyncIterator[tuple[Any, Any]]:
         """A driver whose stderr goes to ``log``, with ``DEBUG=pw:browser``: what the browser
-        writes on its own stderr, as the driver logs it. Only the driver's logging changes."""
+        writes on its own stderr, as the driver logs it. Only the driver's logging changes — and,
+        with ``temp``, its ``TEMP`` and ``TMP``, as :meth:`_driver`."""
         from playwright.async_api import async_playwright
 
         manager = async_playwright()
-        with log.open("w", encoding="utf-8") as sink, variable("DEBUG", "pw:browser"):
+        with (
+            log.open("w", encoding="utf-8") as sink,
+            variable("DEBUG", "pw:browser"),
+            temporary_in(temp),
+        ):
             before = sys.stderr
             sys.stderr = sink
             try:
@@ -1805,15 +1963,35 @@ class Pc:
         except Exception as error:  # noqa: BLE001 — what the browser raises is the answer
             return Failure(f"{type(error).__name__}: {first_line(str(error))}")
 
-    def sandboxed(self, url: str, folder: Path, *, window: bool) -> Sandboxed:
+    def sandboxed(
+        self,
+        url: str,
+        folder: Path,
+        *,
+        window: bool,
+        chrome: Path | None = None,
+        empty: bool = False,
+    ) -> Sandboxed:
+        """C1 — and E2, with ``chrome``: the installed Chrome by its path, with the profile's
+        options on ``folder``, or, ``empty``, with the empty adapter's and the sandbox on, on the
+        folder the driver makes under ``folder``; and the line of its command, as the driver logged
+        it."""
         log = folder.with_name(f"{folder.name}-stderr.txt")
+        temp = None if chrome is None else _temporary_beside(folder)
 
         async def work() -> Sandboxed:
-            options = self._profile_options(folder, window=window, whole=False)
-            async with self._driver_logged(log) as (manager, playwright):
-                context = await playwright.chromium.launch_persistent_context(
-                    str(folder), **options
-                )
+            browser: Any = None
+            async with self._driver_logged(log, temp) as (manager, playwright):
+                if chrome is not None and empty:
+                    browser = await playwright.chromium.launch(**self._empty_options(chrome))
+                    context = await browser.new_context()
+                else:
+                    options = self._profile_options(
+                        folder, window=window, whole=False, chrome=chrome
+                    )
+                    context = await playwright.chromium.launch_persistent_context(
+                        str(folder), **options
+                    )
                 try:
                     page = context.pages[0] if context.pages else await context.new_page()
                     await page.goto(url, timeout=NAVIGATION_MS)
@@ -1827,10 +2005,19 @@ class Pc:
                     text = await self._sandbox_page(context)
                 finally:
                     await _within(context.close, CLOSE_WITHIN)
+                    if browser is not None:
+                        await _within(browser.close, CLOSE_WITHIN)
+            command = launching(
+                log, {folder: "<cartella>", **({temp: "<cartella>"} if temp else {})}
+            )
             if isinstance(found, Failure):
-                return Sandboxed(Attempt(title), (), text, browser_lines(log), unread=found.said)
+                return Sandboxed(
+                    Attempt(title), (), text, browser_lines(log), unread=found.said, command=command
+                )
             seen, left_out = found
-            return Sandboxed(Attempt(title), seen, text, browser_lines(log), left_out)
+            return Sandboxed(
+                Attempt(title), seen, text, browser_lines(log), left_out, command=command
+            )
 
         try:
             return asyncio.run(work())
@@ -1891,14 +2078,19 @@ class Pc:
             with contextlib.suppress(OSError):
                 process.kill()
 
-    def _window(self, cft: Path, folder: Path) -> Launched:
+    def _window(self, cft: Path, folder: Path, *, installed: bool = False) -> Launched:
         """The binary launched as the window of the login by hand is: its closed list of arguments,
-        the folder, the folder of the crashes, no address, the closed environment."""
-        argv = [str(cft), f"--user-data-dir={folder}", reports_in(folder), *WINDOW_ARGUMENTS]
+        the folder, the folder of the crashes, no address, the closed environment — with the empty
+        ``PATH`` for the installed Chrome (E3), whose arguments :func:`window_argv` builds."""
+        argv = (
+            window_argv(cft, folder)
+            if installed
+            else [str(cft), f"--user-data-dir={folder}", reports_in(folder), *WINDOW_ARGUMENTS]
+        )
         try:
             process = subprocess.Popen(
                 argv,
-                env=self._closed(),
+                env=self._closed_empty() if installed else self._closed(),
                 stdin=subprocess.DEVNULL,
                 stdout=subprocess.DEVNULL,
                 stderr=subprocess.DEVNULL,
@@ -1915,8 +2107,11 @@ class Pc:
                 process.wait(10.0)
             return Launched(True, -1, timed_out=True)
 
-    def held(self, url: str, folder: Path, cft: Path) -> Held:
+    def held(self, url: str, folder: Path, cft: Path, *, installed: bool = False) -> Held:
+        """C3 — and E3, ``installed``: ``cft`` is then the installed Chrome, launched by its path
+        through the driver and alone as the window."""
         windows = self._windows()
+        chrome = cft if installed else None
         lock = folder / "lockfile"
 
         def opened() -> str:
@@ -1953,7 +2148,7 @@ class Pc:
             return bool(still([member], table))
 
         async def work() -> Held:
-            options = self._profile_options(folder, window=False, whole=False)
+            options = self._profile_options(folder, window=False, whole=False, chrome=chrome)
             async with self._driver() as (manager, playwright):
                 context = await playwright.chromium.launch_persistent_context(
                     str(folder), **options
@@ -1985,7 +2180,9 @@ class Pc:
                     seconds = time.monotonic() - started
                     after_second = len(context.pages)
                     alive_second = await asyncio.to_thread(alive, member)
-                    window = await asyncio.to_thread(self._window, cft, folder)
+                    window = await asyncio.to_thread(
+                        functools.partial(self._window, cft, folder, installed=installed)
+                    )
                     await asyncio.sleep(1.0)
                     after_window = len(context.pages)
                     alive_window = await asyncio.to_thread(alive, member)
@@ -2015,7 +2212,7 @@ class Pc:
         except Exception as error:  # noqa: BLE001 — whatever a browser raises is the answer
             return Held(Attempt(None, type(error).__name__, first_line(str(error))))
 
-    def in_a_job(self, url: str, folder: Path) -> InJob:
+    def in_a_job(self, url: str, folder: Path, *, chrome: Path | None = None) -> InJob:
         windows = self._windows()
         itself = windows.in_any_job(os.getpid())
         job = windows.job()
@@ -2034,7 +2231,7 @@ class Pc:
                 problem = windows.assign(job, driver.pid)
                 if problem is not None:
                     return InJob(itself, Attempt(None), refused=problem.said)
-                options = self._profile_options(folder, window=False, whole=False)
+                options = self._profile_options(folder, window=False, whole=False, chrome=chrome)
                 context = await playwright.chromium.launch_persistent_context(
                     str(folder), **options
                 )
@@ -2075,9 +2272,9 @@ class Pc:
         )
         return dataclasses.replace(killed, left_out=tuple(left_out))
 
-    def hung(self, url: str, folder: Path, *, how: str) -> Killed:
+    def hung(self, url: str, folder: Path, *, how: str, chrome: Path | None = None) -> Killed:
         if how == "holder":
-            return self._holder_died(url, folder)
+            return self._holder_died(url, folder, chrome)
         windows = self._windows()
         job = windows.job() if how == "job" else None
         if isinstance(job, Failure):
@@ -2096,7 +2293,7 @@ class Pc:
                     problem = windows.assign(job, driver.pid)
                     if problem is not None:
                         return Killed(error=problem.said)
-                options = self._profile_options(folder, window=False, whole=False)
+                options = self._profile_options(folder, window=False, whole=False, chrome=chrome)
                 context = await playwright.chromium.launch_persistent_context(
                     str(folder), **options
                 )
@@ -2126,13 +2323,13 @@ class Pc:
             if job is not None:
                 windows.close(job)
 
-    def _holder_died(self, url: str, folder: Path) -> Killed:
+    def _holder_died(self, url: str, folder: Path, chrome: Path | None = None) -> Killed:
         """«C4 chi tiene il job muore»: the fake node is a child of the script running
         :func:`holder`; the script ends **its interpreter** — the number it said of itself, not the
         launcher of the venv (ADR 0040 §5) — with ``TerminateProcess``, as a window closed with
         the X; only if it and its driver are in the script's tree (:func:`the_holder`)."""
         windows = self._windows()
-        options = self._profile_options(folder, window=False, whole=False)
+        options = self._profile_options(folder, window=False, whole=False, chrome=chrome)
         asked = {"folder": str(folder), "options": options, "url": url}
         log = folder.with_name(f"{folder.name}-nodo-stderr.txt")
         child, said = holder_started(asked, log)
@@ -2156,31 +2353,41 @@ class Pc:
             with contextlib.suppress(subprocess.TimeoutExpired):
                 child.wait(10.0)
 
-    def window_alone(self, cft: Path, folder: Path, pages: Pages) -> Window:
+    def window_alone(
+        self,
+        cft: Path,
+        folder: Path,
+        pages: Pages,
+        *,
+        extra: Mapping[str, str] | None = None,
+        look: bool = False,
+    ) -> Window:
         """D1 (decision 246): the binary launched as ``AccountChrome._launched`` launches the window
         of the login by hand — the folder, where the reports of a crash go, ``WINDOW_ARGUMENTS``,
         the preferences of the profile as ``_prepared`` writes them, and the closed environment
         with the empty ``PATH`` of answer 238 —, on a folder of the script nobody holds. **What
         differs from the product's launch, and only that**: the address, a page of the script on
         ``127.0.0.1``, so that the measure knows the window drew; and the stderr, in a file of the
-        script. Then the readings, the close member by member, and a reading that verifies it."""
+        script. Then the readings, the close member by member, and a reading that verifies it.
+
+        **E1** (decision 270) is the same launch with the installed Chrome: ``extra`` are the
+        variables of its second step, added to the closed environment; ``look`` reads too, while it
+        is up, the title of its window as the system says it and who holds ``lockfile``. Each launch
+        asks a page of its own — the one of the folder's name —, so that a step is not drawn by the
+        one before."""
         folder.joinpath(PREFERENCES_FILE[0]).mkdir(mode=PROFILE_MODE)
         folder.joinpath(*PREFERENCES_FILE).write_text(
             json.dumps(with_preferences({})), encoding="utf-8"
         )
-        argv = [
-            str(cft),
-            f"--user-data-dir={folder}",
-            reports_in(folder),
-            *WINDOW_ARGUMENTS,
-            pages.url(D1_PAGE),
-        ]
+        page = D1_PAGE if not look else f"{E1_PAGE}-{folder.name}"
+        drawn_at = page + DRAWN
+        argv = window_argv(cft, folder, pages.url(page))
         log = folder.with_name(f"{folder.name}-stderr.txt")
         with log.open("wb") as sink:
             try:
                 process = subprocess.Popen(
                     argv,
-                    env={**self._closed(), "PATH": ""},
+                    env={**self._closed_empty(), **(extra or {})},
                     stdin=subprocess.DEVNULL,
                     stdout=subprocess.DEVNULL,
                     stderr=sink,
@@ -2191,15 +2398,21 @@ class Pc:
         found: tuple[tuple[Seen, ...], tuple[str, ...]] | Failure = Failure("non letto")
         stayed, seconds = False, 0.0
         closed: Killed | None = None
+        title: tuple[str, ...] | Failure | None = None
+        holders: tuple[tuple[int, str], ...] | Failure | None = None
         try:
             started = time.monotonic()
             while time.monotonic() - started < WINDOW_SECONDS and process.poll() is None:
-                if D1_DRAWN in pages.requests:
+                if drawn_at in pages.requests:
                     break
                 time.sleep(0.5)
             if process.poll() is None:
                 time.sleep(SETTLE_SECONDS)
             found = self._seen(process.pid, "della finestra")
+            if look:
+                pids = [process.pid] if isinstance(found, Failure) else [o.pid for o in found[0]]
+                title = self._windows().titles(pids)
+                holders = self._windows().holders(folder / "lockfile")
             stayed = process.poll() is None
             seconds = round(time.monotonic() - started, 1)
         finally:
@@ -2212,14 +2425,69 @@ class Pc:
             Launched(True, None if stayed else process.returncode, first_line(text, 120)),
             stayed=stayed,
             seconds=seconds,
-            navigated=D1_PAGE in pages.requests,
-            drawn=D1_DRAWN in pages.requests,
+            navigated=page in pages.requests,
+            drawn=drawn_at in pages.requests,
             tree=() if isinstance(found, Failure) else found[0],
             left_out=() if isinstance(found, Failure) else found[1],
             unread=found.said if isinstance(found, Failure) else "",
             lines=tuple(line for line in text.splitlines() if SANDBOX_SAID in line),
             closed=closed,
+            title=title,
+            holders=holders,
         )
+
+    def foreign_chrome(self) -> bool | Failure:
+        """E5: whether a ``chrome.exe`` that is not in the script's tree, by parentage and birth,
+        is running — **yes or no, and nothing else**: never its number, its path or its command
+        line, and nothing is done to it (decision 270)."""
+        table = self.processes()
+        if isinstance(table, Failure):
+            return table
+        members, _ = tree(self.pid(), table)
+        if not members:
+            return Failure("lo script non è nella tabella dei processi con la sua nascita")
+        own = {one.pid for one in members}
+        return any(row.name.lower() == CFT_EXE and pid not in own for pid, row in table.items())
+
+    def timed(
+        self, pages: Pages, path: str, folder: Path, *, chrome: Path, profile: bool
+    ) -> float | Failure:
+        """E6, one opening as the adapter opens: a new driver, the installed Chrome with the
+        adapter's options — the profile's on ``folder``, or the empty one's —, a page, and the
+        navigation to ``path`` of the script's server; the seconds from the start of the driver to
+        the arrival of the request, on the script's monotonic clock."""
+        temp = _temporary_beside(folder)
+
+        async def work() -> float | Failure:
+            started = time.monotonic()
+            browser: Any = None
+            async with self._driver(temp) as (_, playwright):
+                if profile:
+                    options = self._profile_options(
+                        folder, window=False, whole=False, chrome=chrome
+                    )
+                    context = await playwright.chromium.launch_persistent_context(
+                        str(folder), **options
+                    )
+                else:
+                    browser = await playwright.chromium.launch(**self._empty_options(chrome))
+                    context = await browser.new_context()
+                try:
+                    page = context.pages[0] if context.pages else await context.new_page()
+                    await page.goto(pages.url(path), timeout=NAVIGATION_MS)
+                finally:
+                    await _within(context.close, CLOSE_WITHIN)
+                    if browser is not None:
+                        await _within(browser.close, CLOSE_WITHIN)
+            arrived = pages.arrived.get(path)
+            if arrived is None:
+                return Failure("la richiesta della navigazione non è arrivata")
+            return round(arrived - started, 3)
+
+        try:
+            return asyncio.run(work())
+        except Exception as error:  # noqa: BLE001 — what the browser raises is the answer
+            return Failure(f"{type(error).__name__}: {first_line(str(error))}")
 
     def _closed_tree(self, process: subprocess.Popen[bytes], seen: Sequence[Seen]) -> Killed:
         """D1's close: what the readings saw of the window's tree, and its tree now if it is still
@@ -2335,16 +2603,20 @@ class Pages:
 
     def __init__(self) -> None:
         self.requests: list[str] = []
+        self.arrived: dict[str, float] = {}
+        """When each path was first asked, on the script's monotonic clock (E6)."""
         pages = self
 
         class Handler(BaseHTTPRequestHandler):
             def do_GET(self) -> None:  # noqa: N802 — the name http.server calls
+                pages.arrived.setdefault(self.path, time.monotonic())
                 pages.requests.append(self.path)
-                if self.path == D1_DRAWN:
+                if self.path.endswith(DRAWN):
                     self.send_response(204)
                     self.end_headers()
                     return
-                drawn = f'<img src="{D1_DRAWN}" alt="">' if self.path == D1_PAGE else ""
+                drawing = self.path == D1_PAGE or self.path.startswith(E1_PAGE)
+                drawn = f'<img src="{self.path}{DRAWN}" alt="">' if drawing else ""
                 body = f"<!doctype html><title>{TITLE}</title><h1>{TITLE}</h1>{drawn}".encode()
                 self.send_response(200)
                 self.send_header("Content-Type", "text/html; charset=utf-8")
@@ -2396,6 +2668,8 @@ class Found:
     shell_how: str | None = None
     cft_how: str | None = None
     cft_read: dict[bool, bool] = field(default_factory=dict)
+    chrome: Path | None = None
+    """The installed Chrome of ``%ProgramFiles%``, signed by Google: what part E launches (E0)."""
 
 
 def sac_on(reading: int | str | Failure) -> bool | None:
@@ -3829,7 +4103,11 @@ HELD_SECONDS: Final = 120.0
 D1_PAGE: Final = "/d1"
 """The page D1's window opens: it carries an image of the same server, which only a process that
 read the page asks for (decision 246)."""
-D1_DRAWN: Final = "/d1/disegnata"
+DRAWN: Final = "/disegnata"
+"""The image a page of D1 and E1 carries, at the page's path with this after it."""
+D1_DRAWN: Final = D1_PAGE + DRAWN
+E1_PAGE: Final = "/e1"
+"""The pages of E1: one for each step, with the name of its folder after it."""
 """The image of :data:`D1_PAGE`: its request is how the measure knows the window drew. The request
 of the page itself the browser's network service makes, which C1 found outside the sandbox."""
 SETTLE_SECONDS: Final = 3.0
@@ -3954,6 +4232,8 @@ class Sandboxed:
     left_out: tuple[str, ...] = ()
     unread: str = ""
     """Why the tree of the driver was not read: then it says nothing of the renderers."""
+    command: str = ""
+    """E2: the line of the browser's command as the driver logged it (:func:`launching`)."""
 
 
 @dataclass(frozen=True)
@@ -4072,6 +4352,10 @@ class Window:
     unread: str = ""
     lines: tuple[str, ...] = ()
     closed: Killed | None = None
+    title: tuple[str, ...] | Failure | None = None
+    """E1: the titles of the window's visible top-level windows, as the system says them."""
+    holders: tuple[tuple[int, str], ...] | Failure | None = None
+    """E1: who holds ``lockfile`` while the window is up, for the Restart Manager."""
 
 
 def shown_token(token: Token | Failure | None) -> str:
@@ -4554,10 +4838,20 @@ def c3(report: Report, machine: Machine, found: Found, work: Work, pages: Pages)
         for row in ("C3 chi la tiene", "C3 un secondo lancio", "C3 la finestra"):
             report.row(row, "SALTATO", "Chrome for Testing non c'è (C0)")
         return
-    held = machine.held(pages.url("/"), work.profile("c3"), found.cft)
+    held_rows(report, machine.held(pages.url("/"), work.profile("c3"), found.cft), "C3")
+
+
+def held_rows(report: Report, held: Held, prefix: str) -> None:
+    """The three rows of C3 — and of E3 (decision 270), with the same rule: who holds the folder, a
+    second launch, and the window on a held folder."""
+    first, second_row, window_row = (
+        f"{prefix} chi la tiene",
+        f"{prefix} un secondo lancio",
+        f"{prefix} la finestra",
+    )
     report.fact(f"il primo lancio: {shown_attempt(held.attempt)}")
     if not reads(held.attempt):
-        for row in ("C3 chi la tiene", "C3 un secondo lancio", "C3 la finestra"):
+        for row in (first, second_row, window_row):
             report.row(row, "SALTATO", "il primo browser non ha letto la pagina")
         return
     report.fact(f"mentre gira, nella cartella: {', '.join(held.running) or 'niente'}")
@@ -4582,19 +4876,19 @@ def c3(report: Report, machine: Machine, found: Found, work: Work, pages: Pages)
     )
     if isinstance(holders, Failure) or isinstance(after, Failure) or held.main is None:
         report.row(
-            "C3 chi la tiene",
+            first,
             "SALTATO",
             "il Restart Manager non risponde, o il processo principale non si trova",
         )
     elif is_main and not after:
         report.row(
-            "C3 chi la tiene",
+            first,
             "PASSATO",
             "chi tiene la cartella si legge per pid, prima di lanciare",
         )
     else:
         report.row(
-            "C3 chi la tiene",
+            first,
             "RIAPRE",
             "chi tiene la cartella, su Windows, si legge per un'altra strada",
         )
@@ -4610,26 +4904,24 @@ def c3(report: Report, machine: Machine, found: Found, work: Work, pages: Pages)
         f"{held.pages_after_second} dopo"
     )
     if held.second is None:
-        report.row("C3 un secondo lancio", "SALTATO", "non c'è stato")
+        report.row(second_row, "SALTATO", "non c'è stato")
     elif held.alive_after_second is None:
         report.row(
-            "C3 un secondo lancio",
+            second_row,
             "SALTATO",
             "non si legge se il primo è vivo: il suo processo principale non si trova, o i "
             "processi non si leggono",
         )
     elif not reads(second) and held.alive_after_second and held.pages_after_second == held.pages:
-        report.row(
-            "C3 un secondo lancio", "PASSATO", "il secondo non legge, e il primo resta com'era"
-        )
+        report.row(second_row, "PASSATO", "il secondo non legge, e il primo resta com'era")
     else:
         report.row(
-            "C3 un secondo lancio",
+            second_row,
             "RIAPRE",
             "due browser sulla stessa cartella, o il primo toccato",
         )
     if held.window is None:
-        report.row("C3 la finestra", "SALTATO", "non c'è stata")
+        report.row(window_row, "SALTATO", "non c'è stata")
         return
     report.fact(
         f"la finestra del login, lanciata com'è: {said_of(held.window)}; il primo vivo: "
@@ -4637,21 +4929,21 @@ def c3(report: Report, machine: Machine, found: Found, work: Work, pages: Pages)
         f"{held.pages_after_window}"
     )
     if not held.window.started:
-        report.row("C3 la finestra", "SALTATO", "la finestra non parte")
+        report.row(window_row, "SALTATO", "la finestra non parte")
     elif held.alive_after_window is None:
-        report.row("C3 la finestra", "SALTATO", "non si legge se il primo è vivo")
+        report.row(window_row, "SALTATO", "non si legge se il primo è vivo")
     elif (
         not held.window.timed_out
         and held.alive_after_window
         and held.pages_after_window == held.pages_after_second
     ):
         report.row(
-            "C3 la finestra",
+            window_row,
             "PASSATO",
             "la finestra non apre niente nel browser che tiene la cartella",
         )
     else:
-        report.row("C3 la finestra", "RIAPRE", "la finestra tocca il browser che tiene la cartella")
+        report.row(window_row, "RIAPRE", "la finestra tocca il browser che tiene la cartella")
 
 
 def yes_no_unread(answer: bool | None) -> str:
@@ -4672,7 +4964,19 @@ def c4(report: Report, machine: Machine, found: Found, work: Work, pages: Pages)
             report.row(row, "SALTATO", "Chrome for Testing non c'è (C0)")
         return
     url = pages.url("/")
-    inside = machine.in_a_job(url, work.profile("c4-nel-job"))
+    in_job_row(report, machine.in_a_job(url, work.profile("c4-nel-job")), "C4 nel job")
+    folder = work.profile("c4-job-chiuso")
+    for row, how, place in (
+        ("C4 appeso, il driver solo", "driver", work.profile("c4-driver")),
+        ("C4 appeso, il job chiuso", "job", folder),
+        ("C4 chi tiene il job muore", "holder", work.profile("c4-nodo")),
+    ):
+        killed_row(report, row, machine.hung(url, place, how=how))
+    after_kill_row(report, machine, url, folder)
+
+
+def in_job_row(report: Report, inside: InJob, row: str) -> None:
+    """«C4 nel job» — and «E4 nel job», with the same rule."""
     itself = inside.itself
     report.fact(
         "il processo dello script, prima: "
@@ -4694,26 +4998,19 @@ def c4(report: Report, machine: Machine, found: Found, work: Work, pages: Pages)
         f"{len(inside.members)}"
     )
     if inside.refused:
-        report.row("C4 nel job", "RIAPRE", f"il job non regge: {inside.refused}")
+        report.row(row, "RIAPRE", f"il job non regge: {inside.refused}")
     elif inside.error:
-        report.row("C4 nel job", "SALTATO", f"non misurato: {inside.error}")
+        report.row(row, "SALTATO", f"non misurato: {inside.error}")
     elif not reads(inside.attempt) or outside:
-        report.row(
-            "C4 nel job", "RIAPRE", "il browser non legge nel job, o un suo processo ne è fuori"
-        )
+        report.row(row, "RIAPRE", "il browser non legge nel job, o un suo processo ne è fuori")
     elif unread or not inside.members:
-        report.row("C4 nel job", "SALTATO", "non si legge per ogni processo se è nel job")
+        report.row(row, "SALTATO", "non si legge per ogni processo se è nel job")
     else:
-        report.row(
-            "C4 nel job", "PASSATO", "legge la pagina, e ogni processo dell'albero è nel job"
-        )
-    folder = work.profile("c4-job-chiuso")
-    for row, how, place in (
-        ("C4 appeso, il driver solo", "driver", work.profile("c4-driver")),
-        ("C4 appeso, il job chiuso", "job", folder),
-        ("C4 chi tiene il job muore", "holder", work.profile("c4-nodo")),
-    ):
-        killed_row(report, row, machine.hung(url, place, how=how))
+        report.row(row, "PASSATO", "legge la pagina, e ogni processo dell'albero è nel job")
+
+
+def after_kill_row(report: Report, machine: Machine, url: str, folder: Path) -> None:
+    """«C4 la cartella dopo»."""
     if report.rows.get("C4 appeso, il job chiuso", Verdict("SALTATO")).word == "SALTATO":
         report.row("C4 la cartella dopo", "SALTATO", "la riga prima non c'è stata")
         return
@@ -4906,6 +5203,13 @@ def d1(report: Report, machine: Machine, found: Found, work: Work, pages: Pages)
         "127.0.0.1; lo stderr, in un file dello script"
     )
     window = machine.window_alone(found.cft, work.profile("d1-finestra"), pages)
+    window_facts(report, window)
+    word, stops, text = window_verdict(window)
+    report.row(D1_ROW, word, text, stops=stops, stopping=WINDOW_OF_THE_LOGIN)
+
+
+def window_facts(report: Report, window: Window) -> None:
+    """What D1 says of a window launched alone — and E1, of each of its steps."""
     report.fact(f"il lancio: {said_of(window.launched)}")
     if window.launched.started:
         stayed = "sì" if window.stayed else f"no — è uscita da sé, codice {window.launched.code}"
@@ -4944,8 +5248,6 @@ def d1(report: Report, machine: Machine, found: Found, work: Work, pages: Pages)
                 else counted(closed.remaining)
             )
         )
-    word, stops, text = window_verdict(window)
-    report.row(D1_ROW, word, text, stops=stops, stopping=WINDOW_OF_THE_LOGIN)
 
 
 def d2(report: Report, machine: Machine, found: Found, work: Work, pages: Pages) -> None:
@@ -4970,6 +5272,484 @@ def part_d(
     else:
         report.step("D1 e D2 — a secco")
         report.skipped("a secco: nessun browser lanciato, nessuna finestra, nessun job")
+
+
+# ---------------------------------------------------------------------------------------------
+# Parte E — il Chrome installato, con una cartella di ELA (decisione 270)
+# ---------------------------------------------------------------------------------------------
+
+LAUNCHES: Final = (
+    (
+        "Pc.run",
+        "Popen",
+        "un programma per percorso — node.exe, ffmpeg, powershell.exe, bw.exe, e il lancio da solo "
+        "di A3.1 e A3.3, i cui argomenti portano --user-data-dir su una cartella dello script",
+    ),
+    ("Pc._launched", "launch", "lo shell, con la cartella temporanea del driver"),
+    ("Pc._launched", "launch_persistent_context", "una cartella dello script (work.profile)"),
+    ("Pc.shell_title.work", "launch", "lo shell, con la cartella temporanea del driver"),
+    ("Pc.cft_title.work", "launch_persistent_context", "una cartella dello script"),
+    ("Pc.cookie_twice.work", "launch_persistent_context", "una cartella dello script, la prima"),
+    ("Pc.cookie_twice.work", "launch_persistent_context", "la stessa cartella, la seconda"),
+    (
+        "Pc.sandboxed.work",
+        "launch",
+        "E2 senza account: la cartella del driver, sotto TEMP e TMP in una cartella dello script",
+    ),
+    ("Pc.sandboxed.work", "launch_persistent_context", "C1 ed E2: una cartella dello script"),
+    ("Pc.alone", "Popen", "C1 (ii): --user-data-dir su una cartella dello script"),
+    (
+        "Pc._window",
+        "Popen",
+        "C3 ed E3: la cartella tenuta, dello script; per il Chrome installato window_argv",
+    ),
+    (
+        "Pc.held.second.work",
+        "launch_persistent_context",
+        "C3 ed E3: la stessa cartella dello script",
+    ),
+    ("Pc.held.work", "launch_persistent_context", "C3 ed E3: una cartella dello script"),
+    ("Pc.in_a_job.work", "launch_persistent_context", "C4 ed E4: una cartella dello script"),
+    ("Pc.hung.work", "launch_persistent_context", "C4 ed E4: una cartella dello script"),
+    ("Pc.window_alone", "Popen", "D1 ed E1: window_argv, --user-data-dir prima, sempre"),
+    ("Pc.timed.work", "launch_persistent_context", "E6: una cartella dello script"),
+    (
+        "Pc.timed.work",
+        "launch",
+        "E6: la cartella del driver, sotto TEMP e TMP in una cartella dello script",
+    ),
+    ("a3_1", "launch", "la funzione dello script: Pc.run, con --user-data-dir per i browser"),
+    ("a3_3", "launch", "la funzione dello script: Pc.run, con --user-data-dir"),
+    ("holder.work", "launch_persistent_context", "C4, D2 ed E4: la cartella che lo script dà"),
+    ("holder_started", "Popen", "il nodo finto: un interprete, non un browser"),
+)
+"""**Every call of the script that starts a program**, at closed world (decision 267 (b)): the
+function it is in, the call, and why the folder of a browser it starts is the script's — or why
+it starts no browser. ``tests/scripts/test_misura_m13_11.py`` walks the script and finds these and
+no other: a new launch makes it red until its folder is said here."""
+
+E0_ROW: Final = "E0"
+E1_ROW: Final = "E1 la finestra"
+E2_PROFILE: Final = "E2 con il profilo"
+E2_EMPTY: Final = "E2 senza account"
+E5_ROW: Final = "E5 il Chrome di Tommaso"
+E6_ROW: Final = "E6 il tempo"
+E_ROWS: Final = (
+    E0_ROW,
+    E1_ROW,
+    E2_PROFILE,
+    E2_EMPTY,
+    "E3 chi la tiene",
+    "E3 un secondo lancio",
+    "E3 la finestra",
+    "E4 nel job",
+    "E4 appeso, il job chiuso",
+    "E4 chi tiene il job muore",
+    E5_ROW,
+    E6_ROW,
+)
+WINDOW_AND_S2: Final = "la finestra del login e S2"
+"""What a RIAPRE of E1 stops (decision 262): S2 goes to the merge with its window."""
+
+
+def e0(report: Report, machine: Machine, found: Found) -> None:
+    """E0: the installed Chrome at the exact paths of A2 — of the one of ``%ProgramFiles%`` the
+    size, the sha256, the signature and the version —, and the driver's ``node.exe`` against A2.
+    **Nothing of E is launched** unless that Chrome is there, ``Valid``, signed by Google."""
+    report.step("E0 — che cosa c'è: il Chrome installato, e node.exe del driver")
+    target: Path | None = None
+    for name, place in chrome_places(machine.environ):
+        if place is None:
+            report.fact(f"il Chrome installato, %{name}%: la variabile non c'è")
+            continue
+        there = machine.is_file(place)
+        report.fact(f"il Chrome installato, {place}: {"c'è" if there else "non c'è"}")
+        if there and (name, *place.parts[-4:]) == PROGRAM_FILES_CHROME:
+            target = place
+    if target is None:
+        report.row(E0_ROW, "SALTATO", "il Chrome di %ProgramFiles% non c'è: niente di E si lancia")
+        return
+    node = machine.node()
+    facts = machine.file_facts([target, node])
+    if isinstance(facts, Failure):
+        report.row(E0_ROW, "SALTATO", f"i file non si leggono: {facts.said}")
+        return
+    chrome = facts.get(target)
+    if chrome is None:
+        report.row(E0_ROW, "SALTATO", "la firma del Chrome installato non si legge")
+        return
+    report.fact(
+        f"{target}: {chrome.size} byte, sha256 {chrome.sha256}, firma {chrome.status}, "
+        f"{chrome.subject or 'nessun firmatario'}, versione {chrome.version or 'non letta'}"
+    )
+    if chrome.status != "Valid" or organization(chrome.subject) != GOOGLE or not chrome.version:
+        report.row(
+            E0_ROW,
+            "SALTATO",
+            f"non lanciato: Status {chrome.status}, il firmatario {chrome.subject or 'nessuno'}, "
+            f"la versione {chrome.version or 'non letta'} — decide il revisore",
+        )
+        return
+    found.chrome = target
+    driver = facts.get(node)
+    same = (
+        driver is not None
+        and driver.sha256 == A2_SHA256["node.exe"]
+        and driver.status == A2_STATUS["node.exe"]
+    )
+    if driver is not None:
+        report.fact(
+            f"node.exe del driver: sha256 {driver.sha256}, firma {driver.status} — "
+            + ("gli stessi di A2" if same else "DIVERSI da A2")
+        )
+    if not same:
+        report.row(
+            E0_ROW,
+            "RIAPRE",
+            f"node.exe del driver diverso da A2 — le righe di A2 e A3 su di lui si rifanno; il "
+            f"Chrome di E è quello di %ProgramFiles%: {chrome.version}",
+        )
+    else:
+        report.row(
+            E0_ROW, "PASSATO", f"il Chrome di E è quello di %ProgramFiles%: {chrome.version}"
+        )
+
+
+def windows_variables(environ: Mapping[str, str], closed: Iterable[str]) -> dict[str, str]:
+    """The second step of E1 (decision 266 (c)): of :data:`LIBUV_REQUIRED`, those the closed
+    environment does not have — by name, in any spelling, as libuv compares them —, with the value
+    this PC's environment gives, if it gives one. ``PATH`` is never among them: the closed
+    environment has it, empty."""
+    have = {name.upper() for name in closed}
+    added: dict[str, str] = {}
+    for name in LIBUV_REQUIRED:
+        if name in have:
+            continue
+        key = next((one for one in environ if one.upper() == name), None)
+        if key is not None and environ[key]:
+            added[key] = environ[key]
+    return added
+
+
+def e1_verdict(steps: Sequence[tuple[str, Window]], added: Sequence[str]) -> tuple[str, bool, str]:
+    """E1: **FALLITO first**, a step whose close leaves something alive or unverified; then
+    **PASSATO if D1's PASSATO holds on one step at least**, saying which; then **RIAPRE, which stops
+    the window of the login and S2**, if every measured step is outside; else SALTATO."""
+    said = [(label, window_verdict(window)) for label, window in steps]
+    failed = [f"{label}: {text}" for label, (word, _, text) in said if word == "FALLITO"]
+    if failed:
+        return "FALLITO", False, "; ".join(failed)
+    passed = [label for label, (word, _, _) in said if word == "PASSATO"]
+    if passed and passed[0] == "(i)":
+        return (
+            "PASSATO",
+            False,
+            "passa al gradino (i): la finestra del prodotto ha l'ambiente chiuso",
+        )
+    if passed:
+        return (
+            "PASSATO",
+            False,
+            "(ii) solo: la finestra del prodotto riceve le variabili di Windows — "
+            + ", ".join(name.upper() for name in added),
+        )
+    reopened = [f"{label}: {text}" for label, (word, _, text) in said if word == "RIAPRE"]
+    if reopened:
+        return "RIAPRE", True, "nessun gradino passa — " + "; ".join(reopened)
+    return "SALTATO", False, "; ".join(f"{label}: {text}" for label, (_, _, text) in said)
+
+
+def e1(report: Report, machine: Machine, found: Found, work: Work, pages: Pages) -> None:
+    report.step("E1 — la finestra del login, il Chrome installato da solo, in due gradini")
+    if found.chrome is None:
+        report.row(E1_ROW, "SALTATO", "E0 SALTATO: niente di E si lancia")
+        return
+    added = windows_variables(machine.environ, CLOSED_KEYS)
+    report.fact(
+        "lanciata com'è lanciata la finestra del login a mano: --user-data-dir=<cartella> "
+        f"{reports_in(Path('<cartella>'))} {' '.join(WINDOW_ARGUMENTS)}; le preferenze come le "
+        "scrive _prepared; e l'indirizzo di una pagina dello script su 127.0.0.1"
+    )
+    report.fact(
+        "(ii) le variabili di Windows che libuv aggiunge e che l'ambiente chiuso non ha, con i "
+        f"valori di questo PC: {', '.join(name.upper() for name in added) or 'nessuna'}"
+    )
+    steps: list[tuple[str, Window]] = []
+    for label, folder, extra in (
+        ("(i)", "e1-chiuso", {}),
+        ("(ii)", "e1-windows", added),
+    ):
+        report.fact(
+            f"{label} — "
+            + ("l'ambiente chiuso, il PATH vuoto" if not extra else "con le variabili")
+        )
+        window = machine.window_alone(
+            found.chrome, work.profile(folder), pages, extra=extra, look=True
+        )
+        window_facts(report, window)
+        title = window.title
+        report.fact(
+            f"{label} il titolo della finestra, per il sistema: "
+            + (
+                "non letto"
+                if title is None
+                else (
+                    f"non letto — {title.said}"
+                    if isinstance(title, Failure)
+                    else (" | ".join(title) or "nessuna finestra visibile")
+                )
+            )
+        )
+        holders = window.holders
+        main = main_of(window.tree)
+        report.fact(
+            f"{label} chi tiene lockfile mentre è su, per il Restart Manager: "
+            + (
+                "non letto"
+                if holders is None
+                else (
+                    f"non letti — {holders.said}"
+                    if isinstance(holders, Failure)
+                    else counted(holders)
+                    + (
+                        "; è il processo principale"
+                        if main is not None and [pid for pid, _ in holders] == [main.pid]
+                        else ""
+                    )
+                )
+            )
+        )
+        word, _, text = window_verdict(window)
+        report.fact(f"{label} il gradino: {word} — {text}")
+        steps.append((label, window))
+    word, stops, text = e1_verdict(steps, list(added))
+    report.row(E1_ROW, word, text, stops=stops, stopping=WINDOW_AND_S2)
+
+
+def e2_verdict(sandboxed: Sandboxed) -> tuple[str, bool, str]:
+    """E2: **RIAPRE, which stops its stratum, before any SALTATO** — the browser of the PC that does
+    not read (in C1 a SALTATO: there a browser that did not read said nothing of the sandbox; here
+    it is the launch itself that does not go), the sentence of A3.1 in the driver's log —; then the
+    rule of C1 on the installed Chrome."""
+    if not reads(sandboxed.attempt):
+        return (
+            "RIAPRE",
+            True,
+            f"il browser non legge: {shown_attempt(sandboxed.attempt)} — decide il revisore",
+        )
+    lines = () if isinstance(sandboxed.log, Failure) else sandboxed.log
+    if any(SANDBOX_SAID in line for line in lines):
+        return "RIAPRE", True, "la frase c'è nel registro del driver — decide il revisore"
+    return c1_verdict(sandboxed)
+
+
+def e2(report: Report, machine: Machine, found: Found, work: Work, pages: Pages) -> None:
+    report.step("E2 — come lo lancia ELA: attraverso il driver, senza finestra, sul percorso")
+    report.fact(
+        'per percorso, non per channel: channel="chrome" su Windows cerca prima sotto '
+        "%LOCALAPPDATA%, che l'utente scrive; executable_path lancia il file di E0"
+    )
+    for row, empty, stratum in ((E2_PROFILE, False, "S2 sul PC"), (E2_EMPTY, True, "S1 sul PC")):
+        if found.chrome is None:
+            report.row(row, "SALTATO", "E0 SALTATO: niente di E si lancia")
+            continue
+        report.fact(
+            f"{row}: "
+            + (
+                "launch con le opzioni dell'adapter vuoto e chromium_sandbox sì, la cartella del "
+                "driver sotto quella dello script"
+                if empty
+                else f"launch_persistent_context con {' '.join(LAUNCH_ARGUMENTS)} "
+                f"{reports_in(Path('<cartella>'))}; chromium_sandbox: sì"
+            )
+        )
+        sandboxed = machine.sandboxed(
+            pages.url("/"),
+            work.profile("e2-senza" if empty else "e2-profilo"),
+            window=False,
+            chrome=found.chrome,
+            empty=empty,
+        )
+        report.fact(f"{row} — la pagina di loopback: {shown_attempt(sandboxed.attempt)}")
+        report.fact(
+            f"{row} — la riga di comando del browser, com'è partita: "
+            f"{sandboxed.command or 'non nel registro del driver'}"
+        )
+        if sandboxed.unread:
+            report.fact(f"{row} — l'albero del driver: non letto — {sandboxed.unread}")
+        for one in sandboxed.tree:
+            kind = one.kind or ("il processo principale" if one.name.lower() == CFT_EXE else "—")
+            browser = closed_for_the_browser(one.pid, sandboxed.page)
+            said = {True: "chiuso", False: "NON chiuso", None: "non detto"}[browser]
+            report.fact(
+                f"{row} — {one.name}, tipo {kind}{f' ({one.sub})' if one.sub else ''}: il sistema "
+                f"— {shown_token(one.token)}; chrome://sandbox — {said}"
+            )
+        if isinstance(sandboxed.page, Failure):
+            report.fact(f"{row} — chrome://sandbox: non letta — {sandboxed.page.said}")
+        else:
+            report.fact(f"{row} — chrome://sandbox, com'è ({len(sandboxed.page)} righe):")
+            for line in sandboxed.page:
+                report.fact(f"  | {line}")
+        if isinstance(sandboxed.log, Failure):
+            report.fact(f"{row} — lo stderr del browser: {sandboxed.log.said}")
+        else:
+            with_it = [line for line in sandboxed.log if SANDBOX_SAID in line]
+            report.fact(
+                f"{row} — le righe del browser nel registro del driver: "
+                f"{len(sandboxed.log)}; con la frase: {len(with_it)}"
+            )
+            for line in with_it:
+                report.fact(
+                    f"  | {first_line(line, 300)} — scritta da {printed_by(line, sandboxed.tree)}"
+                )
+        word, stops, text = e2_verdict(sandboxed)
+        report.row(row, word, text, stops=stops, stopping=stratum)
+
+
+def e3(report: Report, machine: Machine, found: Found, work: Work, pages: Pages) -> None:
+    report.step("E3 — le righe di C3 con il Chrome installato")
+    if found.chrome is None:
+        for row in ("E3 chi la tiene", "E3 un secondo lancio", "E3 la finestra"):
+            report.row(row, "SALTATO", "E0 SALTATO: niente di E si lancia")
+        return
+    held = machine.held(pages.url("/"), work.profile("e3"), found.chrome, installed=True)
+    held_rows(report, held, "E3")
+
+
+def e4(report: Report, machine: Machine, found: Found, work: Work, pages: Pages) -> None:
+    report.step("E4 — le righe del job con il Chrome installato")
+    rows = ("E4 nel job", "E4 appeso, il job chiuso", "E4 chi tiene il job muore")
+    if found.chrome is None:
+        for row in rows:
+            report.row(row, "SALTATO", "E0 SALTATO: niente di E si lancia")
+        return
+    url = pages.url("/")
+    in_job_row(
+        report, machine.in_a_job(url, work.profile("e4-nel-job"), chrome=found.chrome), rows[0]
+    )
+    for row, how, folder in ((rows[1], "job", "e4-job-chiuso"), (rows[2], "holder", "e4-nodo")):
+        killed_row(
+            report, row, machine.hung(url, work.profile(folder), how=how, chrome=found.chrome)
+        )
+
+
+def foreign_said(reading: bool | Failure) -> str:
+    if isinstance(reading, Failure):
+        return f"non letto — {reading.said}"
+    return "sì" if reading else "no"
+
+
+def e5(report: Report, first: bool | Failure | None, second: bool | Failure | None) -> None:
+    """E5: yes or no, twice — before E1 and after E2 —; what a second Chrome on another folder does
+    E1 and E2 say."""
+    report.step("E5 — il Chrome di Tommaso aperto: un chrome.exe che non è dello script")
+    if first is None or second is None:
+        report.row(E5_ROW, "SALTATO", "E0 SALTATO: niente di E si lancia")
+        return
+    report.fact(f"un chrome.exe che non è dello script, prima di E1: {foreign_said(first)}")
+    report.fact(f"un chrome.exe che non è dello script, dopo E2: {foreign_said(second)}")
+    if isinstance(first, Failure) or isinstance(second, Failure):
+        report.row(E5_ROW, "SALTATO", "i processi non si leggono")
+        return
+    if not (first and second):
+        report.row(
+            E5_ROW,
+            "SALTATO",
+            "il Chrome di Tommaso non girava per tutto il tempo di E1 ed E2: non misurato",
+        )
+        return
+    rows = [report.rows.get(one) for one in (E1_ROW, E2_PROFILE, E2_EMPTY)]
+    if all(one is not None and one.word == "PASSATO" for one in rows):
+        report.row(
+            E5_ROW,
+            "PASSATO",
+            "con il Chrome di Tommaso aperto E1 ed E2 passano: un secondo Chrome su un'altra "
+            "cartella non si attacca al primo",
+        )
+    else:
+        report.row(
+            E5_ROW,
+            "RIAPRE",
+            "con il Chrome di Tommaso aperto E1 o E2 non passano: la segnalazione letta in rete "
+            "non è smentita — ciò che fermano lo dicono E1 ed E2",
+        )
+
+
+def e6_period(shortest: float) -> float:
+    """The period the rule of the stop takes from E6 (decision 241): half the shortest time, rounded
+    down to the tenth of a second — never more than the proposed one."""
+    return min(E6_PERIOD, int(shortest / 2 * 10) / 10)
+
+
+def e6(report: Report, machine: Machine, found: Found, work: Work, pages: Pages) -> None:
+    report.step("E6 — il tempo dall'apertura dell'adapter alla richiesta della navigazione")
+    if found.chrome is None:
+        report.row(E6_ROW, "SALTATO", "E0 SALTATO: niente di E si lancia")
+        return
+    folders = {False: work.profile("e6-senza"), True: work.profile("e6-profilo")}
+    series: dict[bool, list[float]] = {False: [], True: []}
+    failed: list[str] = []
+    for profile in (False, True):
+        label = "con il profilo" if profile else "senza account"
+        for number in range(1, E6_TIMES + 1):
+            path = f"/e6-{'profilo' if profile else 'senza'}-{number}"
+            one = machine.timed(pages, path, folders[profile], chrome=found.chrome, profile=profile)
+            if isinstance(one, Failure):
+                failed.append(f"{label} {number}: {one.said}")
+                report.fact(f"{label}, {number}: non misurato — {one.said}")
+            else:
+                series[profile].append(one)
+                report.fact(f"{label}, {number}: {one:.2f} s")
+        if series[profile]:
+            report.fact(f"{label}: il minimo {min(series[profile]):.2f} s")
+    if any(len(times) < E6_TIMES for times in series.values()):
+        report.row(E6_ROW, "SALTATO", f"meno di cinque tempi in una serie — {'; '.join(failed)}")
+        return
+    shortest = min(min(times) for times in series.values())
+    period = e6_period(shortest)
+    report.notes["periodo"] = f"{period:g} s"
+    report.fact(
+        f"il minimo dei due: {shortest:.2f} s; il periodo che la regola ne ricava: {period:g} s"
+    )
+    if shortest >= E6_FLOOR:
+        report.row(
+            E6_ROW, "PASSATO", f"il minimo è {shortest:.2f} s: il periodo proposto, 1 s, regge"
+        )
+    else:
+        report.row(
+            E6_ROW,
+            "RIAPRE",
+            f"il minimo è {shortest:.2f} s: il periodo scende a {period:g} s — una riga datata "
+            "nella SPEC",
+        )
+
+
+def part_e(
+    report: Report, machine: Machine, *, real: bool, work: Work, pages: Pages | None
+) -> None:
+    report.say("\n# Parte E — il Chrome installato, con una cartella dello script")
+    found = Found()
+    e0(report, machine, found)
+    said_left(report, machine)
+    if not real or pages is None:
+        report.step("E1–E6 — a secco")
+        report.skipped("a secco: nessun browser lanciato, nessuna finestra, nessun job")
+        return
+    if found.chrome is None:
+        for step in (e1, e2, e3, e4, e6):
+            step(report, machine, found, work, pages)
+        e5(report, None, None)
+        return
+    first = machine.foreign_chrome()
+    for step in (e1, e2):
+        step(report, machine, found, work, pages)
+        said_left(report, machine)
+    second = machine.foreign_chrome()
+    e5(report, first, second)
+    for step in (e3, e4, e6):
+        step(report, machine, found, work, pages)
+        said_left(report, machine)
 
 
 GO: Final = "vai"
@@ -5533,6 +6313,40 @@ class Windows:
 
     # -- the channel ---------------------------------------------------------------------------
 
+    def titles(self, pids: Sequence[int]) -> tuple[str, ...] | Failure:
+        """The text of every visible top-level window of one of ``pids`` — the title of a window as
+        the system says it (E1): ``EnumWindows``, ``GetWindowThreadProcessId``, ``IsWindowVisible``,
+        ``GetWindowTextW``; read, never set."""
+        user = self.c.WinDLL("user32", use_last_error=True)  # type: ignore[attr-defined]
+        w = self.w
+        callback = self.c.WINFUNCTYPE(w.BOOL, w.HWND, w.LPARAM)  # type: ignore[attr-defined]
+        user.EnumWindows.argtypes = [callback, w.LPARAM]
+        user.EnumWindows.restype = w.BOOL
+        user.GetWindowThreadProcessId.argtypes = [w.HWND, self.c.POINTER(w.DWORD)]
+        user.GetWindowThreadProcessId.restype = w.DWORD
+        user.IsWindowVisible.argtypes = [w.HWND]
+        user.IsWindowVisible.restype = w.BOOL
+        user.GetWindowTextLengthW.argtypes = [w.HWND]
+        user.GetWindowTextLengthW.restype = self.c.c_int
+        user.GetWindowTextW.argtypes = [w.HWND, w.LPWSTR, self.c.c_int]
+        user.GetWindowTextW.restype = self.c.c_int
+        wanted, found = set(pids), []
+
+        def each(window: Any, _: Any) -> bool:
+            owner = w.DWORD()
+            user.GetWindowThreadProcessId(window, self.c.byref(owner))
+            if owner.value in wanted and user.IsWindowVisible(window):
+                length = user.GetWindowTextLengthW(window)
+                text = self.c.create_unicode_buffer(length + 1)
+                user.GetWindowTextW(window, text, length + 1)
+                if text.value:
+                    found.append(text.value)
+            return True
+
+        if not user.EnumWindows(callback(each), 0):
+            return self._failed("EnumWindows")
+        return tuple(found)
+
     def user_sid(self) -> str | Failure:
         """The SID of the user who runs the script, read from its token — never written."""
         c, w = self.c, self.w
@@ -5792,8 +6606,34 @@ def strata_d(rows: Mapping[str, Verdict]) -> dict[str, tuple[str, list[str]]]:
     return decided
 
 
+def strata_e(rows: Mapping[str, Verdict], period: str | None) -> dict[str, tuple[str, list[str]]]:
+    """Part E's word (decision 270): on the PC the strata are read with E — **S1 wants E0 not
+    SALTATO and E2 without an account PASSATO**, A1 with the file A; **S2 wants S1, E1 and E2 with
+    the profile PASSATO**; the stop wants the number of E6, which does not stop it; S4 wants S1 or
+    S2. E3, E4 and E5 stop nothing."""
+    decided: dict[str, tuple[str, list[str]]] = {}
+    first = [describe(one, rows.get(one)) for one in (E0_ROW, E2_EMPTY) if not fine(rows.get(one))]
+    decided["S1 sul PC"] = (STOPPED, first) if first else (ELSEWHERE, ["A1, con il file A"])
+    second = [
+        describe(one, rows.get(one)) for one in (E1_ROW, E2_PROFILE) if not fine(rows.get(one))
+    ]
+    if first:
+        second.insert(0, "S1 sul PC non comincia")
+    decided["S2 sul PC"] = (STOPPED, second) if second else (ELSEWHERE, ["S1 sul PC"])
+    decided["la fermata"] = (f"il periodo da E6 — {period or 'non misurato'}", [])
+    if first and second:
+        decided["S4"] = (STOPPED, ["né S1 né S2 cominciano sul PC"])
+    else:
+        decided["S4"] = (ELSEWHERE, ["S1 o S2 sul PC"])
+    return decided
+
+
 def strata_table(report: Report, part: str) -> None:
     report.say("\n## Gli strati — la tabella che vale dal 2026-11-20 (decisione 45)")
+    if part == "E":
+        for name, (state, why) in strata_e(report.rows, report.notes.get("periodo")).items():
+            report.say(f"- {name}: {state}" + (f" — {'; '.join(why)}" if why else ""))
+        return
     if part == "C":
         decided = strata_c(report.rows)
     elif part == "D":
@@ -5921,7 +6761,7 @@ def measure(
     root = Path(tempfile.mkdtemp(prefix="ela-misura-m1311-", dir=temporary)).resolve()
     work = Work(root, machine.environ)
     vaults: list[Vault] = []
-    pages = Pages() if part in ("A", "C", "D") and real else None
+    pages = Pages() if part in ("A", "C", "D", "E") and real else None
 
     def ended(number: int, frame: object) -> None:
         raise Interrupted(signal.Signals(number).name)
@@ -5936,8 +6776,10 @@ def measure(
             part_b(report, machine, ask, real=real, work=work, vaults=vaults)
         elif part == "C":
             part_c(report, machine, ask, real=real, work=work, pages=pages, vaults=vaults)
-        else:
+        elif part == "D":
             part_d(report, machine, real=real, work=work, pages=pages)
+        else:
+            part_e(report, machine, real=real, work=work, pages=pages)
     except (KeyboardInterrupt, Interrupted) as stop:
         report.interrupted = True
         report.say(
@@ -5991,10 +6833,11 @@ def main(
     parser = argparse.ArgumentParser(description=(__doc__ or "").splitlines()[0])
     parser.add_argument(
         "parte",
-        choices=("A", "B", "C", "D"),
+        choices=("A", "B", "C", "D", "E"),
         help=(
             "A senza account, B con il vault, C ciò che A e B non dicono (con il vault), D la "
-            "finestra del login su una cartella libera e il nodo che muore (senza vault)"
+            "finestra del login su una cartella libera e il nodo che muore (senza vault), E il "
+            "Chrome installato, con una cartella dello script (senza vault)"
         ),
     )
     parser.add_argument(
