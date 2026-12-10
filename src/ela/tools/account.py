@@ -717,9 +717,9 @@ class LoginTool(_OnTheProfile, _BrowserTool):
             return None
         return Outcome({}, NO_WINDOW, f"{NO_WINDOW_MESSAGE}: no question is asked")
 
-    async def _opened(self, call: _Call, stop: TaskStop) -> Opened:
+    async def _opened(self, call: _Call, stop: TaskStop, opening: str = "") -> Opened:
         """The page of a login, opened **with a window whatever the switch says**."""
-        return await self._browser.open_shown(call.visit.address, call.allowed, stop)
+        return await self._browser.open_shown(call.visit.address, call.allowed, stop, opening)
 
     async def _decided(
         self,

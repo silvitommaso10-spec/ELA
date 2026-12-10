@@ -40,13 +40,17 @@ from ela.node.errors import (
 )
 from ela.permissions import BROWSER_READ, SITE_PATTERN
 from ela.ports import (
+    KILLED,
     NO_SITES,
     SPENDING_OVER_RESERVATION,
     NotAllowedError,
     ToolPort,
     VerifierPort,
     WireCode,
+    killed_counted,
+    killed_of,
 )
+from ela.tools import VERIFIED_ON_THE_NODE
 
 __all__ = ["Node", "declaration", "envelope_of", "sites_of", "verdict_of"]
 
@@ -213,7 +217,23 @@ async def envelope_of(world: NodeWorld, order: Mapping[str, Any]) -> dict[str, A
         envelope["verdict"] = await verdict_of(
             verifier, conditions, dict(order["arguments"]), result
         )
+    # **After the verdict** (M13.11, ADR 0075 §7): the verifier's look closed the page the tool
+    # handed it, and what that closing killed is written under the step's opening — read here, and
+    # carried with what the tool's own closings killed.
+    browser = world.browser.browser
+    if browser is not None and capability in VERIFIED_ON_THE_NODE:
+        looked = await browser.killed_under(str(decision.step_id))
+        if looked:
+            envelope["output"] = {**envelope["output"], KILLED: _added(envelope["output"], looked)}
     return envelope
+
+
+def _added(output: Mapping[str, Any], names: tuple[str, ...]) -> dict[str, int]:
+    """What the tool said was killed, with ``names`` counted beside it."""
+    counts = dict(killed_of(output))
+    for name, count in killed_counted(names).items():
+        counts[name] = counts.get(name, 0) + count
+    return dict(sorted(counts.items()))
 
 
 def sites_of(order: Mapping[str, Any]) -> tuple[str, ...] | None:

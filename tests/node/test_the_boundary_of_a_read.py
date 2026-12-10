@@ -91,3 +91,43 @@ def test_the_sites_are_revalidated_with_the_core_s_grammar() -> None:
     assert sites_of({"sites": ("a.it",)}) == ("a.it",)
     assert sites_of({"sites": ["a..it"]}) is None
     assert sites_of({}) is None
+
+
+async def test_what_the_verifier_s_look_killed_is_carried_after_the_verdict(tmp_path: Path) -> None:
+    """M13.11, ADR 0075 §7: on a node the verifier's look comes after ``execute``; what its closing
+    killed is written under the step's opening, and the envelope reads it after the verdict,
+    beside what the tool's own closings killed."""
+    from ela.composition.node import NodeBrowser
+    from ela.ports import KILLED
+    from ela.testing.fakes import FakeBrowser
+
+    built, _ = browsing(tmp_path, BROWSER_ACT)
+    tool = FakeTool(
+        BROWSER_ACT, built.clock, built.ids, output={"status": 200, KILLED: {"chrome.exe": 1}}
+    )
+    browser = FakeBrowser()
+    built = replace(
+        built,
+        tools=ToolRegistry((tool,)),
+        browser=NodeBrowser("found", browser),  # type: ignore[arg-type]
+    )
+    given = an_order(BROWSER_ACT)
+    step = given["decision"]["step_id"]
+    browser.kills[str(step)] = ("chrome.exe", "node")
+
+    envelope = await envelope_of(built, given)
+
+    assert envelope["output"][KILLED] == {"chrome.exe": 2, "node": 1}
+    assert browser.kills == {}
+
+
+async def test_a_step_whose_look_killed_nothing_carries_only_its_own(tmp_path: Path) -> None:
+    from ela.composition.node import NodeBrowser
+    from ela.testing.fakes import FakeBrowser
+
+    built, _ = browsing(tmp_path, BROWSER_ACT)
+    built = replace(built, browser=NodeBrowser("found", FakeBrowser()))  # type: ignore[arg-type]
+
+    envelope = await envelope_of(built, an_order(BROWSER_ACT))
+
+    assert "killed" not in envelope["output"]

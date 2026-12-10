@@ -505,3 +505,42 @@ def test_the_digest_is_of_the_whole_envelope_and_not_of_its_order() -> None:
         Envelope(form=Delivery.REFUSED).digest
         != Envelope(form=Delivery.EXCEPTION, exception="E").digest
     )
+
+
+async def test_what_a_node_says_was_killed_enters_the_audit_of_the_step() -> None:
+    """M13.11, ADR 0075 §7: the names and how many, from the envelope, in ``TOOL_EXECUTED`` — the
+    audit of the step that made the opening."""
+    from ela.ports import KILLED
+
+    w = world()
+    _, remote, assignment = await handed(w)
+    await w.executor.begin(assignment.id, remote.id)  # type: ignore[attr-defined]
+
+    await w.executor.deliver(
+        assignment.id,  # type: ignore[attr-defined]
+        remote.id,  # type: ignore[attr-defined]
+        answered(output={"ok": True, KILLED: {"chrome.exe": 8, "node": 1}}),
+    )
+
+    executed = [e for e in await w.events() if e.event_type is AuditEventType.TOOL_EXECUTED]
+    assert executed[-1].payload[KILLED] == {"chrome.exe": 8, "node": 1}
+
+
+@pytest.mark.parametrize(
+    "said", [{"a\nb": 1}, {"chrome.exe": 0}, [["chrome.exe", 1]]], ids=["a-line", "zero", "a-list"]
+)
+async def test_what_a_node_says_was_killed_outside_its_grammar_is_a_422(said: object) -> None:
+    """A ``ValueError`` at the delivery is a ``422``, before anything is written — as for the
+    numbers of the audit."""
+    from ela.ports import KILLED
+
+    w = world()
+    _, remote, assignment = await handed(w)
+    await w.executor.begin(assignment.id, remote.id)  # type: ignore[attr-defined]
+
+    with pytest.raises(ValueError, match="killed"):
+        await w.executor.deliver(
+            assignment.id,  # type: ignore[attr-defined]
+            remote.id,  # type: ignore[attr-defined]
+            answered(output={"ok": True, KILLED: said}),
+        )

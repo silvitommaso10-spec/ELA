@@ -175,6 +175,9 @@ LEFT: Final = "closing left unfinished"
 """What the line of a kill names beside the processes, for a closing that had not ended even once
 what it waited for was killed: left to the loop, and nothing of ELA's close waits for it (M13.9d,
 decision 93)."""
+KILLS_KEPT: Final = 64
+"""How many openings' kills the adapter keeps for whoever has not read them yet (M13.11, ADR 0075
+§7): a bound, so a kill nobody reads — the verifier's look on the Core — does not stay forever."""
 DRIVER: Final = "node"
 """What a driver is called when ELA says it killed one: the binary Playwright starts it with. Said
 by the adapter, which started it, and **not read from** ``ps``: a Linux kernel calls that process
@@ -233,6 +236,9 @@ class _Run:
     ended within the limit."""
 
     drivers: list[asyncio.subprocess.Process] = field(default_factory=list)
+    opening: str = ""
+    """The name of the opening this member is part of, when it is one (M13.11, ADR 0075 §7): what
+    its limit kills is written under it."""
 
 
 _RUN: contextvars.ContextVar[_Run | None] = contextvars.ContextVar("ela_browser_run", default=None)
@@ -323,6 +329,9 @@ class _Open:
     """Held by a task between two of its steps (M13.10, ADR 0065 §3): the look does not close it,
     and no deadline of this adapter's does — whoever holds it closes it."""
     tasks: set[asyncio.Task[None]] = field(default_factory=set)
+    opening: str = ""
+    """The name the tool chose for this opening (M13.11, ADR 0075 §7): what its closings kill is
+    written under it."""
     navigation: asyncio.Event | None = None
     """The last navigation the main frame asked for (``Page.frameRequestedNavigation``), set when
     the main frame stops loading (``Page.frameStoppedLoading``): measured on 2026-11-03 on the two
@@ -390,6 +399,10 @@ class PlaywrightBrowser:
         """The waits that give a closing, or a cancelled member, its limit (M13.9d): apart from
         :attr:`_closing`, which holds what closes something — a close of the profile waits for
         that, and a wait for a limit is not a closing."""
+        self._kills: dict[str, list[str]] = {}
+        """**What the closings of each opening killed, under its name** (M13.11, ADR 0075 §7):
+        the tool that chose the name reads it, and takes it away, with :meth:`killed_under` — the
+        names of the processes, never a command line nor a path."""
         self._doomed: dict[int, asyncio.Future[None]] = {}
         """The drivers a kill of this adapter is ending now, by pid: a second kill waits for the
         first, and never kills or names them twice."""
@@ -451,21 +464,27 @@ class PlaywrightBrowser:
         work: Coroutine[Any, Any, None],
         drivers: Callable[[], Sequence[asyncio.subprocess.Process]],
         swept: Callable[[], None] | None = None,
+        opening: str | None = None,
     ) -> asyncio.Task[None]:
         """**A closing with its limit** (M13.9d, ADR 0072): ``work`` carried (:meth:`_carried`),
         and the wait that gives it its limit **from its start** — a closing nobody cancels has one
         too. Past the limit ``drivers`` are killed with what they started, and ``swept`` takes away
         from the disk what the closing would have. Returns that wait: it ends when the closing
-        does, or when the limit has done its part."""
-        return self._limited_by(self._carried(work), drivers, swept)
+        does, or when the limit has done its part. ``opening`` is the name its kills are written
+        under — by default the opening of the member running now, if it is one (M13.11)."""
+        if opening is None:
+            run = _RUN.get()
+            opening = "" if run is None else run.opening
+        return self._limited_by(self._carried(work), drivers, swept, opening)
 
     def _limited_by(
         self,
         task: asyncio.Task[Any],
         drivers: Callable[[], Sequence[asyncio.subprocess.Process]],
         swept: Callable[[], None] | None = None,
+        opening: str = "",
     ) -> asyncio.Task[None]:
-        waiting = _outside_any_run(self._limited(task, drivers, swept))
+        waiting = _outside_any_run(self._limited(task, drivers, swept, opening))
         self._limits.add(waiting)
         waiting.add_done_callback(self._limits.discard)
         return waiting
@@ -489,7 +508,7 @@ class PlaywrightBrowser:
             if task.done() and not task.cancelled():
                 return task.result()
             task.cancel()
-            await asyncio.shield(self._limited_by(task, lambda: run.drivers))
+            await asyncio.shield(self._limited_by(task, lambda: run.drivers, opening=run.opening))
             raise
 
     async def _limited(
@@ -497,6 +516,7 @@ class PlaywrightBrowser:
         task: asyncio.Future[Any],
         drivers: Callable[[], Sequence[asyncio.subprocess.Process]],
         swept: Callable[[], None] | None,
+        opening: str = "",
     ) -> None:
         """**The limit** (M13.9d, ADR 0072). ``task`` is waited for at most the limit; past it:
 
@@ -506,7 +526,8 @@ class PlaywrightBrowser:
         3. ``task`` is waited for at most the limit again — and past that it is **left**:
            cancelled, out of :attr:`_closing`, and named beside what was killed (:data:`LEFT`).
 
-        What was killed, and what was left, is told — once."""
+        What was killed, and what was left, is told — once; and **written under** ``opening``,
+        when the closing is of one (M13.11, ADR 0075 §7), for the tool that chose the name."""
         await asyncio.wait({task}, timeout=self._limit)
         if not task.done() and self._stopping.is_set():
             # ELA is stopping: its own close kills what is left, past its grace, and says it as its
@@ -529,6 +550,19 @@ class PlaywrightBrowser:
             killed = (*killed, LEFT)
         if killed:
             self._say_killed(killed)
+            if opening:
+                self._kills.setdefault(opening, []).extend(killed)
+                # Bounded (M13.11): the kill of the verifier's look comes after the tool has read
+                # its own, and on the Core nobody reads that one again — it is said on the error
+                # stream as every kill of a closing. The oldest names go first.
+                while len(self._kills) > KILLS_KEPT:
+                    del self._kills[next(iter(self._kills))]
+
+    async def killed_under(self, opening: str) -> tuple[str, ...]:
+        """What the closings of the opening named ``opening`` killed — and taken away: the tool
+        reads it once, in a ``finally``, cancelled or not (M13.11, ADR 0075 §7). Two openings never
+        share it: each reads its own name."""
+        return tuple(self._kills.pop(opening, ()))
 
     def _say_killed(self, names: tuple[str, ...]) -> None:
         """Tell who the composition said what a closing that passed its limit killed. **A
@@ -681,7 +715,16 @@ class PlaywrightBrowser:
         )
 
     @_guarded
-    async def open(self, address: str, allowed: Callable[[str], bool], stop: TaskStop) -> Opened:
+    async def open(
+        self,
+        address: str,
+        allowed: Callable[[str], bool],
+        stop: TaskStop,
+        opening: str = "",
+    ) -> Opened:
+        run = _RUN.get()
+        if run is not None:
+            run.opening = opening
         self._refuse_if_stopping()
         self._watch()
         # In flight from here to its end, whatever the end: the stop does not call itself done
@@ -689,7 +732,7 @@ class PlaywrightBrowser:
         self._opening += 1
         self._settled.clear()
         try:
-            return await self._opened(address, allowed, stop)
+            return await self._opened(address, allowed, stop, opening)
         finally:
             self._opening -= 1
             if not self._opening:
@@ -701,6 +744,7 @@ class PlaywrightBrowser:
         driver: asyncio.subprocess.Process,
         token: str,
         allowed: Callable[[str], bool],
+        opening: str = "",
     ) -> _Open:
         """A page of a browser just started, in the table under ``token``, **and nothing asked of
         any site yet**: its gate on and proved, the door of its downloads closed and telling, the
@@ -751,16 +795,19 @@ class PlaywrightBrowser:
             driver,
             ended,
             documents,
+            opening=opening,
         )
         self._pages[token] = made
         await self._navigations_of(made)
         return made
 
-    async def _opened(self, address: str, allowed: Callable[[str], bool], stop: TaskStop) -> Opened:
+    async def _opened(
+        self, address: str, allowed: Callable[[str], bool], stop: TaskStop, opening: str = ""
+    ) -> Opened:
         playwright, driver = await self._driver()
         token = uuid4().hex
         try:
-            made = await self._made(playwright, driver, token, allowed)
+            made = await self._made(playwright, driver, token, allowed, opening)
             page, gate, refused = made.page, made.gate, made.refused
             # The last instant before the site sees anything (M6.3c, ADR 0054 §3): a stopped task
             # leaves here with ToolStopped, and the page and its browser are closed below. **No
@@ -1316,7 +1363,9 @@ class PlaywrightBrowser:
         if opened.kept is not None and opened.kept is not asyncio.current_task():
             opened.kept.cancel()
         _used(opened.driver)
-        await asyncio.shield(self._closed(_shut(opened), lambda: [opened.driver]))
+        await asyncio.shield(
+            self._closed(_shut(opened), lambda: [opened.driver], opening=opened.opening)
+        )
 
 
 UNJUDGED: Final = "the boundary could not be asked about a request of the page: nothing was sent"

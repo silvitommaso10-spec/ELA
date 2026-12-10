@@ -102,6 +102,7 @@ graph TD
     node --> domain
     node --> permissions
     node --> ports
+    node --> tools
     perception --> domain
     perception --> ports
     permissions --> domain

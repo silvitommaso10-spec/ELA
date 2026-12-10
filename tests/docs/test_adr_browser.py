@@ -27,6 +27,7 @@ from tests.docs.guided_ports import (
     GUIDED_PORTS,
     STEPS_PORTS,
 )
+from tests.docs.node_additions import added_members as node_members
 from tests.docs.steps_additions import added_members as steps_members
 from tests.docs.steps_additions import rewritten_rows
 from tests.docs.test_adr_composition import coded_routes, routes_after_0056
@@ -154,7 +155,8 @@ def test_the_port_row_is_the_running_port() -> None:
     0065 (M13.10) and ADR 0066 (M13.13) added after that."""
     line = next(line for line in adr_text().splitlines() if line.startswith("| `Browser` |"))
     here, later = frozenset(CODE.findall(line.split("|")[4])), added_members()["Browser"]
-    latest = steps_members()["Browser"] | files_members()["Browser"]
+    # And since M13.11, ADR 0075's (rewritten openly on 2026-12-10).
+    latest = steps_members()["Browser"] | files_members()["Browser"] | node_members()["Browser"]
 
     assert not here & later and not (here | later) & latest
     assert here | later | latest == frozenset(members(Browser))

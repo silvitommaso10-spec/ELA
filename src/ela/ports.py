@@ -27,6 +27,7 @@ comparison in ``tests/contracts/test_protocols.py`` covers what ``isinstance`` c
 from __future__ import annotations
 
 import dataclasses
+import re
 from collections.abc import AsyncIterator, Awaitable, Callable, Mapping, Sequence
 from dataclasses import dataclass
 from datetime import datetime
@@ -260,8 +261,11 @@ __all__ = [
     "SPEECH_UNKNOWN_MODEL",
     "SPEECH_UNKNOWN_VOICE",
     "SPEECH_UNREACHABLE",
+    "KILLED",
+    "KILLED_NAME",
     "NO_SITES",
     "SPENDING_OVER_RESERVATION",
+    "UNNAMED",
     "STARTED_ID",
     "ScreenCapturePort",
     "Secret",
@@ -305,6 +309,8 @@ __all__ = [
     "WireCode",
     "at_a_site",
     "audited_numbers",
+    "killed_counted",
+    "killed_of",
     "check_answer",
     "check_limit",
     "check_verifiable",
@@ -1600,6 +1606,48 @@ class Prospect:
     keeps it beside the approval, never shows it, never writes it in the audit, and hands it back
     to :meth:`ToolPort.execute` with the yes — so the yes stays bound to what the user read, across
     a restart too, and no tool remembers anything between the question and the yes."""
+
+
+KILLED: Final = "killed"
+"""The key of a result's output that says **what the closings of the step's opening killed**
+(M13.11, ADR 0075 §7): the names of the processes, each with how many — never a command line nor a
+path. Present only when something was killed."""
+KILLED_NAME: Final = r"[\w .()+-]{1,64}"
+"""**The grammar of a name that may be said killed**: letters, digits, the space, the dot, the
+parentheses, the plus and the hyphen, at most 64 — the names of a browser's processes on the three
+systems. A name outside it is said ``unnamed``."""
+UNNAMED: Final = "unnamed"
+
+
+def killed_counted(names: Sequence[str]) -> dict[str, int]:
+    """The names of what was killed, each once with how many, in the grammar of
+    :data:`KILLED_NAME` — a name outside it counted as :data:`UNNAMED`: what a tool writes under
+    :data:`KILLED` (M13.11, ADR 0075 §7)."""
+    counts: dict[str, int] = {}
+    for name in names:
+        shown = name if re.fullmatch(KILLED_NAME, name) else UNNAMED
+        counts[shown] = counts.get(shown, 0) + 1
+    return dict(sorted(counts.items()))
+
+
+def killed_of(output: JsonMapping) -> dict[str, int]:
+    """**What a result says was killed**, read with its grammar (M13.11, ADR 0075 §7): a mapping of
+    at most 64 names of :data:`KILLED_NAME`, each with a whole count of at least one — ``{}`` when
+    the key is not there. Anything else is a :class:`ValueError` that names what is wrong and never
+    a value: at a node's delivery it is a ``422``, as for :func:`audited_numbers`."""
+    found = output.get(KILLED)
+    if found is None:
+        return {}
+    if not isinstance(found, Mapping) or not 0 < len(found) <= 64:
+        raise ValueError(f"{KILLED!r} is not a mapping of one to 64 names of processes")
+    said: dict[str, int] = {}
+    for name, count in found.items():
+        if not isinstance(name, str) or re.fullmatch(KILLED_NAME, name) is None:
+            raise ValueError(f"a name under {KILLED!r} is not the name of a process")
+        if type(count) is not int or count < 1:
+            raise ValueError(f"a count under {KILLED!r} is not a whole number of at least one")
+        said[name] = count
+    return said
 
 
 def audited_numbers(declared: frozenset[str], output: JsonMapping) -> dict[str, JsonValue]:
@@ -3181,7 +3229,13 @@ class Browser(Protocol):
     async def installed(self) -> bool:
         """Whether the browser the lock names is on this machine. No page, no network."""
 
-    async def open(self, address: str, allowed: Callable[[str], bool], stop: TaskStop) -> Opened:
+    async def open(
+        self,
+        address: str,
+        allowed: Callable[[str], bool],
+        stop: TaskStop,
+        opening: str = "",
+    ) -> Opened:
         """Open ``address`` in a new, empty browser; a navigation ``allowed`` refuses is not sent.
 
         **What it returns is said of a page inside its boundary** (M13.4f): the page that was
@@ -3191,9 +3245,20 @@ class Browser(Protocol):
         ``stop`` is listened to **right before the navigation**, as :data:`NAVIGATION` (M6.3c): a
         stopped task leaves the page unopened and the site unvisited.
 
+        ``opening`` is **the name the tool chose for this opening** before calling (M13.11, ADR 0075
+        §7): what the closings of this opening kill — the page closed, looked at by the verifier,
+        an opening that fails or is cancelled — is written under it, and :meth:`killed_under` reads
+        it. Empty: written under nobody's.
+
         :raises BrowserNotInstalled, SiteUnreachable, LeftSite, BrowserStopped, BrowserFailed:
             and :class:`ToolStopped`; nothing stays open behind the exception.
         """
+
+    async def killed_under(self, opening: str) -> tuple[str, ...]:
+        """**What the closings of the opening** ``opening`` **killed**, by the names of the
+        processes — never a command line nor a path —, **and taken away** (M13.11, ADR 0075 §7):
+        the tool that chose the name reads it once, in a ``finally``, cancelled or not; two
+        openings never share it. Empty when nothing was killed."""
 
     async def count(self, page: str, selector: str) -> int:
         """How many elements ``selector`` finds on the page."""
@@ -3413,7 +3478,7 @@ class AccountBrowser(Browser, Protocol):
         """
 
     async def open_shown(
-        self, address: str, allowed: Callable[[str], bool], stop: TaskStop
+        self, address: str, allowed: Callable[[str], bool], stop: TaskStop, opening: str = ""
     ) -> Opened:
         """:meth:`open`, in a browser that **has a window whatever the user's switch says**.
         Everything else is :meth:`open`'s: the boundary, the stop, what it returns and raises.

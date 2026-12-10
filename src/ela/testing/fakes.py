@@ -1256,6 +1256,11 @@ class FakeBrowser:
         self.raising: dict[str, Exception] = {}
         self.opened: list[str] = []
         self.allowed: list[Callable[[str], bool]] = []
+        self.openings: list[str] = []
+        """The name each :meth:`open` was given (M13.11, ADR 0075 §7)."""
+        self.kills: dict[str, tuple[str, ...]] = {}
+        """What a test says the closings of an opening killed: :meth:`killed_under` hands it over
+        once, and takes it away."""
         self.fills: list[tuple[str, str]] = []
         self.clicks: list[str] = []
         self.kept: list[str] = []
@@ -1368,8 +1373,15 @@ class FakeBrowser:
             self.launch_reached.set()
             await self.launch_released.wait()
 
-    async def open(self, address: str, allowed: Callable[[str], bool], stop: TaskStop) -> Opened:
+    async def open(
+        self,
+        address: str,
+        allowed: Callable[[str], bool],
+        stop: TaskStop,
+        opening: str = "",
+    ) -> Opened:
         self._raise("open")
+        self.openings.append(opening)
         await self._launched()
         stop.listen(NAVIGATION)
         self.opened.append(address)
@@ -1394,6 +1406,9 @@ class FakeBrowser:
             address=address if self.page.address is None else self.page.address,
             left=self.page.left,
         )
+
+    async def killed_under(self, opening: str) -> tuple[str, ...]:
+        return self.kills.pop(opening, ())
 
     async def count(self, page: str, selector: str) -> int:
         self._on(page, "count")
@@ -1675,12 +1690,18 @@ class FakeAccountBrowser(FakeBrowser):
         self._raise("occupied")
         return self._held_by()
 
-    async def open(self, address: str, allowed: Callable[[str], bool], stop: TaskStop) -> Opened:
+    async def open(
+        self,
+        address: str,
+        allowed: Callable[[str], bool],
+        stop: TaskStop,
+        opening: str = "",
+    ) -> Opened:
         self._raise("open")
         holder = self._held_by()
         if holder is not None:
             raise ProfileBusy(holder)
-        return await super().open(address, allowed, stop)
+        return await super().open(address, allowed, stop, opening)
 
     async def downloaded_from(
         self, address: str, allowed: Callable[[str], bool], stop: TaskStop, into: str
@@ -1697,14 +1718,14 @@ class FakeAccountBrowser(FakeBrowser):
         return self.screen
 
     async def open_shown(
-        self, address: str, allowed: Callable[[str], bool], stop: TaskStop
+        self, address: str, allowed: Callable[[str], bool], stop: TaskStop, opening: str = ""
     ) -> Opened:
         """What the adapter does: with no window to be had nothing is opened; with one, the
         page is opened as every other, and written down as one that has a window."""
         self._raise("open_shown")
         if not self.screen:
             raise NoWindow("no window can be had")
-        opened = await self.open(address, allowed, stop)
+        opened = await self.open(address, allowed, stop, opening)
         self.shown_opens.append(address)
         return opened
 

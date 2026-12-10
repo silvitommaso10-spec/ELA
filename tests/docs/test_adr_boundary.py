@@ -36,6 +36,7 @@ from tests.contracts.protocols import members, port_protocols
 from tests.docs.boundary_additions import added_codes, added_members
 from tests.docs.files_additions import added_members as files_members
 from tests.docs.guided_ports import STEPS_PORTS, before_the_files
+from tests.docs.node_additions import added_members as node_members
 from tests.docs.steps_additions import added_members as steps_members
 from tests.docs.test_adr_accounts import PASSED_ON, THE_PROOF
 from tests.docs.test_adr_browser import codes
@@ -74,7 +75,8 @@ def test_the_member_and_the_names_it_adds_to_the_port_are_the_port_s() -> None:
     row = next(line for line in adr_0052().splitlines() if line.startswith("| `Browser` |"))
 
     # What ADR 0065 (M13.10) and ADR 0066 (M13.13) added after this one.
-    later = steps_members()["Browser"] | files_members()["Browser"]
+    # And since M13.11, ADR 0075's (rewritten openly on 2026-12-10).
+    later = steps_members()["Browser"] | files_members()["Browser"] | node_members()["Browser"]
     assert added_members() == {
         "Browser": frozenset(members(Browser)) - codes(row.split("|")[4]) - later
     }

@@ -1115,12 +1115,18 @@ class AccountChrome(PlaywrightBrowser):
     # A page ---------------------------------------------------------------------------------
 
     @_guarded
-    async def open(self, address: str, allowed: Callable[[str], bool], stop: TaskStop) -> Opened:
+    async def open(
+        self,
+        address: str,
+        allowed: Callable[[str], bool],
+        stop: TaskStop,
+        opening: str = "",
+    ) -> Opened:
         self._refuse_if_stopping()
         await self._free()
         # From the look of ``_free`` to the count of this opening there is no wait: a second
         # opening that looks now finds this one.
-        return await super().open(address, allowed, stop)
+        return await super().open(address, allowed, stop, opening)
 
     @_guarded
     async def downloaded_from(
@@ -1141,7 +1147,7 @@ class AccountChrome(PlaywrightBrowser):
 
     @_guarded
     async def open_shown(
-        self, address: str, allowed: Callable[[str], bool], stop: TaskStop
+        self, address: str, allowed: Callable[[str], bool], stop: TaskStop, opening: str = ""
     ) -> Opened:
         """A page in a browser that has a window, whatever the switch says — and no page at all
         where no window can be had: asked first, before the folder is looked at."""
@@ -1156,7 +1162,7 @@ class AccountChrome(PlaywrightBrowser):
         # that looks now finds this one, and is refused before it launches.
         self._with_a_window = True
         try:
-            return await super().open(address, allowed, stop)
+            return await super().open(address, allowed, stop, opening)
         finally:
             self._with_a_window = False
 

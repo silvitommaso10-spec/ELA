@@ -405,7 +405,11 @@ async def test_a_page_that_never_opens_is_bounded_by_the_step_s_time(
 
     class Unanswered(FakeBrowser):
         async def open(
-            self, address: str, allowed: Callable[[str], bool], stop: TaskStop
+            self,
+            address: str,
+            allowed: Callable[[str], bool],
+            stop: TaskStop,
+            opening: str = "",
         ) -> Opened:
             await asyncio.Event().wait()
             raise AssertionError("never reached")

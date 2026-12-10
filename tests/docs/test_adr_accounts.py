@@ -35,6 +35,7 @@ from tests.architecture.rules import RULES
 from tests.contracts.protocols import members, port_protocols
 from tests.docs.files_additions import added_members as files_members
 from tests.docs.guided_ports import STEPS_PORTS, before_the_files
+from tests.docs.node_additions import added_members as node_members
 from tests.docs.steps_additions import added_members as steps_members
 from tests.docs.steps_additions import rewritten_rows, rewritten_verifier_rows
 from tests.docs.test_adr_browser import CODE, TOOL_ROW, VERIFIER_ROW, codes
@@ -154,7 +155,12 @@ def test_the_port_row_is_the_running_port() -> None:
     """This ADR's row, and what ADR 0065 (M13.10) and ADR 0066 (M13.13) added to it."""
     line = next(line for line in adr_text().splitlines() if line.startswith("| `AccountBrowser` |"))
     here = frozenset(CODE.findall(line.split("|")[4]))
-    later = steps_members()["AccountBrowser"] | files_members()["AccountBrowser"]
+    # And since M13.11, ADR 0075's (rewritten openly on 2026-12-10).
+    later = (
+        steps_members()["AccountBrowser"]
+        | files_members()["AccountBrowser"]
+        | node_members()["AccountBrowser"]
+    )
 
     assert not here & later
     assert here | later == frozenset(members(AccountBrowser))

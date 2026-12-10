@@ -147,6 +147,7 @@ from ela.permissions import (
     would_cover,
 )
 from ela.ports import (
+    KILLED,
     STARTED_ID,
     AlreadyExistsError,
     ApprovalStore,
@@ -175,6 +176,7 @@ from ela.ports import (
     VerifierRegistryPort,
     Visit,
     audited_numbers,
+    killed_of,
 )
 from ela.tasks.engine import TERMINAL_STATES, TaskEngine
 from ela.tasks.errors import TaskError
@@ -1381,6 +1383,8 @@ class Executor:
         # A node's numbers pass the same function a tool's do, before anything is written: a value
         # that is not an integer under a declared key is a ``ValueError``, which is a ``422``.
         audited_numbers(ready.tool.audit_numbers, envelope.output)
+        # And what it says was killed, with its grammar (M13.11, ADR 0075 §7): another ``422``.
+        killed_of(envelope.output)
         if envelope.verdict is not None and not ready.verifier.reads_the_machine:
             # The same door and for the same reason: a verdict about work the Core verifies here
             # is a node claiming to have decided something it was not asked (M13.3).
@@ -2648,6 +2652,9 @@ class Executor:
                         if tool.audit_numbers
                         else {}
                     ),
+                    # What the closings of the step's opening killed (M13.11, ADR 0075 §7): the
+                    # names and how many, read with their grammar — never a line nor a path.
+                    **({KILLED: dict(killed_of(result.output))} if KILLED in result.output else {}),
                     **({RECOVERED: True} if recovered else {}),
                 },
             )

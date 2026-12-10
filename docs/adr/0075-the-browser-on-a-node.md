@@ -178,6 +178,32 @@ filtro duro suo, l'ottavo:
 `browser.no_page_to_continue`, prima di ogni domanda. **S4 lo sostituisce** con «va dov'è la pagina»: il rifiuto è il punto da cui
 S4 parte, non un vincolo che resta.
 
+### 7. L'uccisione è dell'apertura che l'ha fatta (risposte 239 e 253)
+
+**L'apertura ha un nome che il tool sceglie prima di chiamare `open`** — l'id del suo step — **e tiene in mano**; l'adapter
+scrive sotto quel nome ciò che uccidono le chiusure di quell'apertura — i nomi dei processi con quanti di ciascuno, mai una riga
+di comando né un percorso —: la chiusura della pagina, lo sguardo del verifier, l'apertura che fallisce o è cancellata. **Il tool
+lo legge e lo toglie in un `finally`, anche quando è cancellato** (`killed_under`), e lo porta nel suo esito, alla chiave
+`killed`; **l'uccisione alla scadenza del tool entra nell'esito `browser.timeout`** — il chiamante cancellato aspetta
+l'uccisione. Due step non se la scambiano: ciascuno legge il suo nome. **L'audit dello step la porta**: `TOOL_EXECUTED` scrive
+`killed` dall'esito, letto con la sua grammatica (`killed_of`: al più 64 nomi di `KILLED_NAME`, ciascuno con un conto intero
+da uno in su); un nome fuori dalla grammatica il tool lo conta come `unnamed`. **Sul nodo** l'esito viaggia nella busta, e il Core
+scrive l'audit dalla busta; **lo sguardo del verifier viene dopo `execute`**, e la busta rilegge il nome dell'apertura **dopo il
+verdetto**; i nomi in busta hanno la stessa grammatica, e il Core risponde `422` a ciò che non la rispetta, come per
+`audited_numbers`. **Sul Core** l'uccisione dello sguardo del verifier, che viene dopo l'audit dello step, è detta dove ELA dice
+ogni uccisione di una chiusura, sullo stderr di `ela serve`; l'adapter tiene i nomi di al più 64 aperture (`KILLS_KEPT`), perché
+uno che nessuno rilegge non resti per sempre. **Le chiusure di nessuno step** — la stanza, la scadenza di una pagina consegnata,
+la fermata di ELA — restano dette come oggi; **sul nodo** scrivono sullo stderr di `ela node run`.
+
+Port estesi:
+
+| Port | Spec | Modalità | Membri |
+|---|---|---|---|
+| `Browser` | §19 | async | `killed_under` |
+| `AccountBrowser` | §19 | async | `killed_under` |
+
+`open` riceve il nome dell'apertura, `opening`; `open_shown` anche.
+
 ## Conseguenze
 
 **Righe riviste** — gli ADR non si riscrivono: si leggono con questo accanto, e la riga «Stato:» di ciascuno lo dice,

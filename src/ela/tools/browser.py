@@ -64,6 +64,7 @@ from ela.permissions import (
 from ela.ports import (
     CONTINUES,
     ENVELOPE,
+    KILLED,
     NAVIGATION,
     Browser,
     BrowserFailed,
@@ -81,6 +82,7 @@ from ela.ports import (
     TaskPages,
     TaskStop,
     Visit,
+    killed_counted,
 )
 from ela.tools.base import ARGUMENTS_INVALID, Outcome, Tool
 
@@ -641,8 +643,24 @@ class _BrowserTool(Tool):
         return replace(call, task=decision.task_id, step=decision.step_id)
 
     async def _ran(self, looked: _Call, stop: TaskStop) -> Outcome:
-        """The run of a call already shaped: the page opened — or taken back from the room, for
-        a call that continues —, the work, every way out."""
+        """The run of a call already shaped, **and what its closings killed** (M13.11, ADR 0075
+        §7): the opening is named before the browser is asked — the step's id —, and what the
+        closings of that opening killed is read, and taken away, in a ``finally``: cancelled or
+        not, two steps never share it. A kill at the tool's time is in its ``browser.timeout``."""
+        opening = "" if looked.step is None else str(looked.step)
+        try:
+            outcome = await self._ran_on(looked, stop, opening)
+        finally:
+            # Awaited, and it never suspends: a cancelled caller still reads its own names.
+            killed = await self._browser.killed_under(opening) if opening else ()
+        if killed:
+            said: dict[str, JsonValue] = dict(killed_counted(killed).items())
+            outcome = replace(outcome, output={**outcome.output, KILLED: said})
+        return outcome
+
+    async def _ran_on(self, looked: _Call, stop: TaskStop, opening: str) -> Outcome:
+        """The run itself: the page opened — or taken back from the room, for a call that
+        continues —, the work, every way out."""
         site = looked.visit.site
         done = _Done()
         opened: Opened | None = None
@@ -664,7 +682,7 @@ class _BrowserTool(Tool):
                         if looked.task is not None:
                             # The same task opens another page: the one it keeps is closed first.
                             await self._pages.release(looked.task)
-                        opened = await self._opened(looked, stop)
+                        opened = await self._opened(looked, stop, opening)
                     outcome = await self._on_the_page(looked, opened, done, stop)
             except FELL as fell:
                 outcome = self._fell(fell, site, done, opened)
@@ -741,9 +759,9 @@ class _BrowserTool(Tool):
                 return
         await self._browser.keep(page)
 
-    async def _opened(self, call: _Call, stop: TaskStop) -> Opened:
-        """The page of the call, opened: as the browser opens any page."""
-        return await self._browser.open(call.visit.address, call.allowed, stop)
+    async def _opened(self, call: _Call, stop: TaskStop, opening: str = "") -> Opened:
+        """The page of the call, opened: as the browser opens any page, under ``opening``."""
+        return await self._browser.open(call.visit.address, call.allowed, stop, opening)
 
     async def _awaited(
         self, page: str, selector: str, stop: TaskStop, done: _Done, words: str
@@ -890,6 +908,7 @@ class BrowserReadTool(_BrowserTool):
             ANOTHER_PAGE,
             LEFT_WHILE_WAITING,
             DOWNLOAD_REFUSED,
+            KILLED,
         }
     )
     audit_numbers: ClassVar[frozenset[str]] = frozenset({"status", "shown", "total"})
@@ -995,6 +1014,7 @@ class BrowserActTool(_BrowserTool):
             LEFT_WHILE_WAITING,
             UNANSWERED,
             DOWNLOAD_REFUSED,
+            KILLED,
         }
     )
     audit_numbers: ClassVar[frozenset[str]] = frozenset({"status", "gestures", STOPPED_AT})
