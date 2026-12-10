@@ -204,7 +204,7 @@ dimensione del sistema oggi, non la dimensione che aveva quando qualcuno l'ha an
 |---|---|---|
 | ADR scritti | **78** | `docs/adr/NNNN-*.md` |
 | Milestone | **122, di cui 96 non più `Proposta`** | la riga `- **Stato:**` di ogni documento |
-| Regole di architettura | **76** | `RULES` in `tests/architecture/` |
+| Regole di architettura | **77** | `RULES` in `tests/architecture/` |
 | Contratti import-linter | **16** | `pyproject.toml` |
 | Port | **36** | i `Protocol` di `src/ela/ports.py` |
 | Capability di produzione | **22** | `production_catalogue()` |

@@ -130,3 +130,32 @@ def test_the_remembered_version_is_written_with_its_code_and_its_file() -> None:
     text = ADR_PATH.read_text(encoding="utf-8")
     assert CHROME_CHANGED == "browser.chrome_changed" and f"`{CHROME_CHANGED}`" in text
     assert f"`{CHROME_VERSION_FILE}`" in text
+
+
+def test_the_conseguenze_count_the_totals_of_today() -> None:
+    """The pin on today's totals, taken over from ADR 0077 (M13.11 adds the seventy-seventh rule):
+    it moves to the ADR that changes them."""
+    import tomllib
+
+    from ela.api.security import Kind
+    from ela.permissions import production_catalogue
+    from tests.architecture.rules import RULES
+    from tests.contracts.protocols import port_protocols
+    from tests.docs.test_adr_cli import coded_commands
+    from tests.docs.test_adr_composition import coded_routes
+    from tests.docs.test_adr_placement import _rules_up_to
+
+    conseguenze = ADR_PATH.read_text(encoding="utf-8").split("## Conseguenze", 1)[1]
+    contracts = tomllib.loads((ROOT / "pyproject.toml").read_text(encoding="utf-8"))["tool"][
+        "importlinter"
+    ]["contracts"]
+
+    assert "**settantasette**" in conseguenze and len(RULES) == 77
+    assert set(_rules_up_to(77)) - set(_rules_up_to(76)) == {"every-launch-is-named"}
+    assert "**Regola di architettura 77**, `every-launch-is-named`" in conseguenze
+    assert "**sedici**" in conseguenze and len(contracts) == 16
+    assert "**trentasei**" in conseguenze and len(tuple(port_protocols())) == 36
+    assert "**settantadue**" in conseguenze and len(coded_routes()) == 72
+    assert "**trentanove**" in conseguenze and len(coded_commands()) == 39
+    assert "**ventidue**" in conseguenze and len(production_catalogue().specs()) == 22
+    assert "**sei**" in conseguenze and len(Kind) == 6

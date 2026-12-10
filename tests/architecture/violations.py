@@ -2119,6 +2119,110 @@ VIOLATIONS: tuple[Case, ...] = (
         'GPT: Model = dataclasses.replace(MODELS["claude-opus-5-5"], id="gpt-4")\n',
         "dataclasses.replace",
     ),
+    # --- every-launch-is-named (rule 77, M13.11) ---
+    Case(
+        # A program started where the table does not name it.
+        "a-launch-nobody-named",
+        "every-launch-is-named",
+        "tools/elsewhere.py",
+        "import asyncio\n"
+        "async def opened(chrome):\n"
+        "    return await asyncio.create_subprocess_exec(chrome)\n",
+        "opened:create_subprocess_exec",
+    ),
+    Case(
+        # The same name, in a module the table names but in another function.
+        "a-launch-in-another-function-of-a-named-module",
+        "every-launch-is-named",
+        "infrastructure/machine/elsewhere.py",
+        "class AccountChrome:\n"
+        "    async def _begun_again(self, playwright, folder):\n"
+        "        return await playwright.chromium.launch_persistent_context(folder)\n",
+        "AccountChrome._begun_again:launch_persistent_context",
+    ),
+    Case(
+        # A browser launched by an engine of Playwright.
+        "a-browser-launched-by-its-engine",
+        "every-launch-is-named",
+        "infrastructure/machine/elsewhere.py",
+        "async def shown(playwright):\n    return await playwright.chromium.launch()\n",
+        "shown:launch",
+    ),
+    Case(
+        # The driver of Playwright started elsewhere.
+        "a-driver-started-elsewhere",
+        "every-launch-is-named",
+        "infrastructure/machine/elsewhere.py",
+        "from playwright.async_api import async_playwright\n"
+        "async def driver():\n"
+        "    return await async_playwright().start()\n",
+        "driver:async_playwright",
+    ),
+    Case(
+        # The module whose every use starts a program.
+        "subprocess-imported",
+        "every-launch-is-named",
+        "tools/elsewhere.py",
+        "import subprocess as quiet\n",
+        "subprocess",
+    ),
+    Case(
+        # The same, through a name of its own.
+        "subprocess-imported-by-name",
+        "every-launch-is-named",
+        "tools/elsewhere.py",
+        "from subprocess import run as quiet\n",
+        "subprocess",
+    ),
+    Case(
+        # A shell asked by os.
+        "a-shell-asked-by-os",
+        "every-launch-is-named",
+        "tools/elsewhere.py",
+        "import os\ndef started(line):\n    return os.system(line)\n",
+        "started:os.system",
+    ),
+    Case(
+        # The same, imported from os under another name.
+        "a-shell-imported-from-os",
+        "every-launch-is-named",
+        "tools/elsewhere.py",
+        "from os import popen as read\n",
+        "os.popen",
+    ),
+    Case(
+        # A file opened by the shell of Windows.
+        "a-file-opened-by-the-shell-of-windows",
+        "every-launch-is-named",
+        "tools/elsewhere.py",
+        "import os\ndef shown(path):\n    os.startfile(path)\n",
+        "shown:startfile",
+    ),
+    Case(
+        # A process created through ctypes.
+        "a-process-created-through-ctypes",
+        "every-launch-is-named",
+        "infrastructure/machine/elsewhere.py",
+        "def started(kernel32, line):\n"
+        "    return kernel32.CreateProcessW(None, line, None, None, False, 0, None, None, 0, 0)\n",
+        "started:CreateProcessW",
+    ),
+    Case(
+        # The option that takes --user-data-dir away from a launch, as a keyword.
+        "ignore-default-args-as-a-keyword",
+        "every-launch-is-named",
+        "infrastructure/machine/elsewhere.py",
+        "def options(make):\n    return make(ignore_default_args=True)\n",
+        "ignore_default_args",
+    ),
+    Case(
+        # The same, as the key of the options a launch is given.
+        "ignore-default-args-as-a-key",
+        "every-launch-is-named",
+        "infrastructure/machine/elsewhere.py",
+        'def options():\n    return {"ignore_default_args": ["--user-data-dir"]}\n',
+        "ignore_default_args",
+    ),
     # --- the-product-calls-itself-ela (rule 75, M13.14b) ---
     Case(
         # A sentence of the product that names the command of a repository.
@@ -2443,6 +2547,25 @@ VIOLATIONS: tuple[Case, ...] = (
     ),
 )
 ALLOWED: tuple[Case, ...] = (
+    Case(
+        # The system's name, and a session of a room launched: neither starts a program.
+        "a-name-that-is-not-a-launch",
+        "every-launch-is-named",
+        "tools/elsewhere.py",
+        "import platform\n"
+        "async def where(sessions):\n"
+        "    await sessions.launch()\n"
+        "    return platform.system()\n",
+        "",
+    ),
+    Case(
+        # Documentation that names the option a launch never takes.
+        "ignore-default-args-in-documentation",
+        "every-launch-is-named",
+        "infrastructure/machine/elsewhere.py",
+        'def options():\n    """``ignore_default_args`` is never passed."""\n    return {}\n',
+        "",
+    ),
     Case(
         # The executor hands the event straight to the stop of one call, which cannot raise it.
         "the-executor-hands-the-stop-to-a-call",

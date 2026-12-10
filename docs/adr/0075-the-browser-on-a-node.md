@@ -116,6 +116,14 @@ Chrome installato per l'utente solo vuol dire nessun browser, e la riga dell'avv
 che su Windows cerca prima proprio lì: il driver lancia per `executable_path` esattamente il file che il nodo ha guardato. **Un
 Python a 32 bit** riceve dal sistema `Program Files (x86)`, e la riga dell'avvio lo dice.
 
+**Ogni lancio del Chrome installato porta `--user-data-dir` su una cartella di ELA, mai senza** (267 (b)): attraverso il driver
+ci pensa Playwright — la cartella temporanea sua, se non ne è data una —, ed ELA non passa mai `ignore_default_args`, che lo
+toglierebbe. **La regola di architettura 77**, `every-launch-is-named`, tiene a mondo chiuso ogni lancio di un programma in `src/`:
+`launch` su un motore di Playwright, `launch_persistent_context`, `async_playwright`, `asyncio.create_subprocess_exec` e
+`loop.subprocess_exec`, `Popen` e il modulo `subprocess`, `CreateProcessW` con `ctypes`, `os.startfile`, `os.system`, `os.popen`,
+le famiglie `exec` e `spawn` —, ciascuno con la funzione in cui sta e la sua ragione; una chiamata nuova la fa parlare. Non vede
+un lancio attraverso `getattr` o una stringa, né ciò che una libreria avvia da sé oltre al driver.
+
 **Prima di ogni lancio** (`installed`): che il file ci sia e sia un file, né un link né un punto di rianalisi — `os.lstat` e
 l'attributo di Windows, microsecondi —. **All'avvio, la versione**, letta dal file (`GetFileVersionInfoW`, nel processo del
 nodo, nessun figlio). **Non lo sha256**, che cambia a ogni aggiornamento e non dice `<versione>\chrome.dll`; **non la firma**,
@@ -267,6 +275,14 @@ con la sezione di questo ADR a cui guardare.
   dopo una chiusura sana un membro vivo è un'uccisione (§8).
 - **ADR 0074** §10 — un elenco di siti non arrivava a niente fuori dal Core: ora va a un nodo, nell'ordine di una lettura
   (§5).
+
+- **Regola di architettura 77**, `every-launch-is-named` (§4): ogni lancio di un programma in `src/` — per modulo, funzione e
+  nome che lo avvia — sta nella sua tabella con la ragione per cui la cartella di un Chrome che avvia è di ELA, o per cui non avvia
+  un browser; e `ignore_default_args` non si passa mai (267 (b)).
+
+Con questo ADR le regole di architettura sono **settantasette**: la 77 è di questo. I contratti di import-linter restano
+**sedici**; i port **trentasei**, le rotte dell'API **settantadue**, i comandi della CLI **trentanove**, le capability
+**ventidue**, le identità del middleware **sei**.
 
 ### Ciò che questo ADR dichiara e non risolve
 

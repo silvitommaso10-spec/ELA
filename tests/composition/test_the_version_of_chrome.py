@@ -177,3 +177,20 @@ async def test_the_runner_of_the_node_delivers_chrome_changed(tmp_path: Path) ->
 
     assert envelope["status"] == ExecutionStatus.FAILED.value
     assert envelope["error"]["code"] == CHROME_CHANGED
+
+
+def test_the_version_outlives_a_restart_of_the_node(tmp_path: Path) -> None:
+    """S1.5 (answer 274): the version a step wrote is read by the node that starts after it."""
+    before = remembering(tmp_path, now="158.0.8127.108")
+    before.judged(BROWSER_READ, succeeded())
+
+    after = NodeBrowser(
+        "The browser of this node: Chrome.",
+        chrome=InstalledChrome(CHROME, "159.0.1.2"),
+        remembered=tmp_path / CHROME_VERSION_FILE,
+        version_of=lambda _: "159.0.1.2",
+    )
+
+    judged = after.judged(BROWSER_READ, failed(FAILED))
+    assert judged["error"]["code"] == CHROME_CHANGED
+    assert "158.0.8127.108" in judged["error"]["message"]

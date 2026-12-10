@@ -2179,6 +2179,249 @@ def check_a_model_is_born_in_models(pkg_root: Path) -> list[Violation]:
     return found
 
 
+LAUNCHING_NAMES = frozenset(
+    {
+        "launch_persistent_context",
+        "create_subprocess_exec",
+        "create_subprocess_shell",
+        "subprocess_exec",
+        "subprocess_shell",
+        "Popen",
+        "CreateProcessW",
+        "CreateProcessA",
+        "CreateProcessAsUserW",
+        "CreateProcessWithLogonW",
+        "ShellExecuteW",
+        "ShellExecuteExW",
+        "WinExec",
+        "startfile",
+        "posix_spawn",
+        "posix_spawnp",
+        "fork",
+        "forkpty",
+        "execl",
+        "execle",
+        "execlp",
+        "execlpe",
+        "execv",
+        "execve",
+        "execvp",
+        "execvpe",
+        "spawnl",
+        "spawnle",
+        "spawnlp",
+        "spawnlpe",
+        "spawnv",
+        "spawnve",
+        "spawnvp",
+        "spawnvpe",
+        "async_playwright",
+        "sync_playwright",
+    }
+)
+"""Rule 77: the names that start a program whatever they are called on — the driver of Playwright
+too, which is a program."""
+LAUNCHING_MODULES = frozenset({"subprocess"})
+"""Rule 77: a module whose every use starts a program: importing it is reported."""
+OS_LAUNCHES = frozenset({"system", "popen"})
+"""Rule 77: the names of ``os`` that start a program and are the names of other things elsewhere
+(``platform.system``): reported on ``os`` and when imported from it."""
+ENGINES = frozenset({"chromium", "firefox", "webkit"})
+"""Rule 77: ``launch`` starts a browser when it is called on one of Playwright's engines."""
+IGNORED_DEFAULTS = "ignore_default_args"
+"""Rule 77: the option of Playwright that would take ``--user-data-dir`` away from a launch (267
+(b)): never passed, as a keyword or as the key of the options."""
+LAUNCHES = frozenset(
+    {
+        (
+            "infrastructure/machine/account.py",
+            "command_line",
+            "create_subprocess_exec",
+            "ps, the system's own program at its absolute path: the arguments of one process; "
+            "no browser",
+        ),
+        (
+            "infrastructure/machine/account.py",
+            "process_table",
+            "create_subprocess_exec",
+            "ps, the system's own program at its absolute path: the processes of this user; "
+            "no browser",
+        ),
+        (
+            "infrastructure/machine/account.py",
+            "AccountChrome._begun",
+            "launch_persistent_context",
+            "Chrome on the profile folder of ELA, its user_data_dir (ADR 0062); never "
+            "ignore_default_args",
+        ),
+        (
+            "infrastructure/machine/account.py",
+            "AccountChrome._launched",
+            "create_subprocess_exec",
+            "the window of the login: its first argument is --user-data-dir=<the profile folder "
+            "of ELA>",
+        ),
+        (
+            "infrastructure/machine/agent.py",
+            "ClaudeAgentSession._is_the_binary",
+            "create_subprocess_exec",
+            "the binary of the agent, asked its version; no browser",
+        ),
+        (
+            "infrastructure/machine/browser.py",
+            "PlaywrightBrowser._begun",
+            "launch",
+            "Chrome — the shell of the lock, or the installed one on a Windows node — on "
+            "Playwright's temporary profile, a folder of its own in TEMP; never "
+            "ignore_default_args nor a channel (ADR 0075 §4)",
+        ),
+        (
+            "infrastructure/machine/browser.py",
+            "PlaywrightBrowser._driver",
+            "async_playwright",
+            "the driver of Playwright: launches no browser by itself",
+        ),
+        (
+            "infrastructure/machine/browser.py",
+            "_processes",
+            "create_subprocess_exec",
+            "ps, the system's own program at its absolute path: the process table; no browser",
+        ),
+        (
+            "infrastructure/machine/browser.py",
+            "_profiles",
+            "create_subprocess_exec",
+            "ps, the system's own program at its absolute path: the arguments of the browsers "
+            "the adapter started; no browser",
+        ),
+        (
+            "infrastructure/machine/darwin.py",
+            "_start",
+            "subprocess_exec",
+            "the launcher of the machine's own commands — say, afplay, pmset, PowerShell —, each "
+            "at its absolute path, named by its caller; no browser",
+        ),
+        (
+            "infrastructure/machine/launcher.py",
+            "ProcessGroupLauncher.run",
+            "subprocess_exec",
+            "the commands of the terminal, each decided by the Guardian (ADR 0068); never a "
+            "browser of ELA",
+        ),
+        (
+            "infrastructure/machine/vault.py",
+            "BitwardenVault._run",
+            "create_subprocess_exec",
+            "bw, at the path the configuration names (ADR 0063); no browser",
+        ),
+    }
+)
+"""Rule 77: **every launch of a program in ``src/``, by its module, its function and the name that
+starts it, with the reason why the folder of a Chrome it starts is ELA's or why it starts no
+browser** (M13.11, 267 (b); the adversary of S1 of the third part, 4)."""
+
+
+def check_every_launch_is_named(pkg_root: Path) -> list[Violation]:
+    """Rule 77: every launch of a program in the product is one of :data:`LAUNCHES` (M13.11, ADR
+    0075 §4; 267 (b)).
+
+    A Chrome launched without ``--user-data-dir`` would open the profile of whoever uses the
+    machine. Reported: a call of one of :data:`LAUNCHING_NAMES` — by its name or as an attribute —;
+    ``launch`` called on one of :data:`ENGINES`; ``os.system`` and ``os.popen``
+    (:data:`OS_LAUNCHES`), and either imported from ``os``; an import of a module of
+    :data:`LAUNCHING_MODULES`; **unless** the module, the function it stands in — its classes and
+    functions joined by dots — and the name are a row of :data:`LAUNCHES`. And
+    :data:`IGNORED_DEFAULTS` as a keyword or a string that is not documentation, everywhere.
+
+    **What it does not see, by name**: a launch through ``getattr`` or a string, ``ctypes`` reaching
+    a function under another name, a C extension, and what a library starts by itself beyond the
+    driver of Playwright.
+    """
+    rule = "every-launch-is-named"
+    named = {(path, function, primitive) for path, function, primitive, _ in LAUNCHES}
+    found: list[Violation] = []
+    for path in _source_files(pkg_root):
+        relative = path.relative_to(pkg_root).as_posix()
+        name = module_name(path, pkg_root)
+        tree = parsed(path)
+        documentation = {
+            id(node.value)
+            for node in walked(tree)
+            if isinstance(node, ast.Expr) and isinstance(node.value, ast.Constant)
+        }
+        for node in walked(tree):
+            if isinstance(node, ast.keyword) and node.arg == IGNORED_DEFAULTS:
+                found.append(Violation(rule, name, IGNORED_DEFAULTS, node.value.lineno))
+            elif (
+                isinstance(node, ast.Constant)
+                and node.value == IGNORED_DEFAULTS
+                and id(node) not in documentation
+            ):
+                found.append(Violation(rule, name, IGNORED_DEFAULTS, node.lineno))
+            elif isinstance(node, ast.Import):
+                found.extend(
+                    Violation(rule, name, alias.name, node.lineno)
+                    for alias in node.names
+                    if alias.name.split(".")[0] in LAUNCHING_MODULES
+                )
+            elif isinstance(node, ast.ImportFrom):
+                module = node.module or ""
+                if module.split(".")[0] in LAUNCHING_MODULES:
+                    found.append(Violation(rule, name, module, node.lineno))
+                elif module == "os":
+                    found.extend(
+                        Violation(rule, name, f"os.{alias.name}", node.lineno)
+                        for alias in node.names
+                        if alias.name in OS_LAUNCHES
+                    )
+        for function, call, primitive in _launches_in(tree):
+            if (relative, function, primitive) not in named:
+                found.append(Violation(rule, name, f"{function}:{primitive}", call.lineno))
+    return found
+
+
+def _launches_in(tree: ast.Module) -> list[tuple[str, ast.Call, str]]:
+    """``(function, call, name)`` of every call of ``tree`` that starts a program, with the
+    classes and functions it stands in joined by dots (empty at the module's top)."""
+    found: list[tuple[str, ast.Call, str]] = []
+
+    def visit(node: ast.AST, inside: tuple[str, ...]) -> None:
+        if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)):
+            inside = (*inside, node.name)
+        if isinstance(node, ast.Call):
+            primitive = _launching(node.func)
+            if primitive is not None:
+                found.append((".".join(inside), node, primitive))
+        for child in ast.iter_child_nodes(node):
+            visit(child, inside)
+
+    visit(tree, ())
+    return found
+
+
+def _launching(callee: ast.expr) -> str | None:
+    """The name that starts a program, when ``callee`` is one."""
+    if isinstance(callee, ast.Name):
+        return callee.id if callee.id in LAUNCHING_NAMES else None
+    if not isinstance(callee, ast.Attribute):
+        return None
+    if callee.attr in LAUNCHING_NAMES:
+        return callee.attr
+    receiver = callee.value
+    last = (
+        receiver.attr
+        if isinstance(receiver, ast.Attribute)
+        else receiver.id
+        if isinstance(receiver, ast.Name)
+        else None
+    )
+    if callee.attr == "launch" and last in ENGINES:
+        return "launch"
+    if callee.attr in OS_LAUNCHES and isinstance(receiver, ast.Name) and receiver.id == "os":
+        return f"os.{callee.attr}"
+    return None
+
+
 def _aliases_of(nodes: list[ast.AST], wanted: str) -> list[tuple[str, str]]:
     """``(local name, module)`` of every ``from module import wanted [as local]``."""
     return [
@@ -4470,6 +4713,7 @@ RULES: dict[str, Rule] = {
     "a-program-is-launched-by-the-terminal": check_a_program_is_launched_by_the_terminal,
     "the-product-calls-itself-ela": check_the_product_calls_itself_ela,
     "a-model-is-born-in-models": check_a_model_is_born_in_models,
+    "every-launch-is-named": check_every_launch_is_named,
 }
 
 
@@ -5021,6 +5265,20 @@ CONSTANTS: tuple[Constant, ...] = (
     Constant("a-model-is-born-in-models", "MODELS_MODULE", EXEMPTION, adr="ADR 0077"),
     Constant(
         "a-model-is-born-in-models",
+        "ROOT_PACKAGE",
+        SUBJECT,
+        why=INEVITABLE,
+        reason=_THE_PACKAGE_ITSELF,
+    ),
+    # every-launch-is-named (rule 77, M13.11)
+    Constant("every-launch-is-named", "LAUNCHING_NAMES", DETECTOR),
+    Constant("every-launch-is-named", "LAUNCHING_MODULES", DETECTOR),
+    Constant("every-launch-is-named", "OS_LAUNCHES", DETECTOR),
+    Constant("every-launch-is-named", "ENGINES", DETECTOR),
+    Constant("every-launch-is-named", "IGNORED_DEFAULTS", DETECTOR),
+    Constant("every-launch-is-named", "LAUNCHES", EXEMPTION, by=EACH, adr="ADR 0075 §4"),
+    Constant(
+        "every-launch-is-named",
         "ROOT_PACKAGE",
         SUBJECT,
         why=INEVITABLE,
