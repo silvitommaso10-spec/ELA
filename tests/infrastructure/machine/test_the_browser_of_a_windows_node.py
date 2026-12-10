@@ -24,12 +24,14 @@ import pytest
 
 from ela.composition.node import the_node_s_browser
 from ela.composition.settings import NodeConfig, NodeFilesystemSettings, NodeSettings
+from ela.infrastructure.machine.chrome import installed_chrome
 from ela.providers.anthropic import AnthropicSettings
 from ela.providers.elevenlabs import ElevenLabsSettings
 from ela.routing import RoutingSettings
 from ela.testing.fakes import FakeStop
 from ela.tools.settings import VoiceSettings
 from tests import machines
+from tests.the_machine_s_folders import the_user_s_folders
 
 pytestmark = machines.needs(machines.WINDOWS, why="the installed Chrome and a Job Object")
 
@@ -121,7 +123,11 @@ async def test_the_installed_chrome_reads_a_page_in_its_job_with_every_renderer_
 ) -> None:
     said: list[str] = []
     found = await the_node_s_browser(
-        config(tmp_path), said=said.append, system="Windows", environment={}
+        config(tmp_path),
+        said=said.append,
+        system="Windows",
+        environment={},
+        chrome=lambda: installed_chrome(folders=the_user_s_folders),
     )
     assert found.browser is not None, found.said
     browser = found.browser
@@ -152,7 +158,11 @@ async def test_a_kill_of_the_installed_chrome_leaves_nothing_and_names_the_membe
     tmp_path: Path, server: str
 ) -> None:
     found = await the_node_s_browser(
-        config(tmp_path), said=lambda _: None, system="Windows", environment={}
+        config(tmp_path),
+        said=lambda _: None,
+        system="Windows",
+        environment={},
+        chrome=lambda: installed_chrome(folders=the_user_s_folders),
     )
     assert found.browser is not None, found.said
     browser = found.browser

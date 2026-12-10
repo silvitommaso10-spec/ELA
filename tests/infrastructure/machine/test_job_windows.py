@@ -130,8 +130,10 @@ def test_a_child_that_asks_to_leave_the_job_stays_inside(tmp_path: Path) -> None
         encoding="utf-8",
     )
     job = WindowsJob()
+    # The base interpreter and not ``sys.executable``: in a venv of Windows that is a launcher,
+    # which starts the real Python as its child in a job of its own (giro 48616003386).
     child = subprocess.Popen(
-        [sys.executable, str(asking)],
+        [getattr(sys, "_base_executable", sys.executable), str(asking)],
         stdout=subprocess.PIPE,
         creationflags=CREATE_SUSPENDED,
     )

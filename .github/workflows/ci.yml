@@ -174,36 +174,6 @@ jobs:
           }
           (Get-Item -LiteralPath $chrome).VersionInfo.FileVersion
 
-      # M13.11, answer 308 of the review — AN INSTRUMENT, NOT A DEFENCE: it never makes the job red
-      # (`continue-on-error`), and it goes when the cause of the red of giro 48599713444 is found
-      # (SHGetKnownFolderPath answered 0x80070002 inside the suite; the named pipe of the script read
-      # nothing). Outside the suite: what Windows says of its known folders to a plain process.
-      - name: The known folders, outside the suite (instrument of answer 308)
-        continue-on-error: true
-        run: uv run python -I tests/known_folders.py
-
-      # The tests red without an explanation, alone, each in a process of its own, before the suite:
-      # alone green and in the suite red says that another test, or the fence of the suite, changes
-      # what the process sees; alone red says the image or the job.
-      - name: The red tests alone, each in its own process (instrument of answer 308)
-        continue-on-error: true
-        shell: pwsh
-        env:
-          PYTHONPATH: "."
-        run: |
-          $red = @(
-            'tests/infrastructure/machine/test_chrome.py::test_the_runner_s_chrome_is_found_by_the_system_and_its_version_read',
-            'tests/infrastructure/machine/test_the_browser_of_a_windows_node.py::test_the_installed_chrome_reads_a_page_in_its_job_with_every_renderer_sandboxed',
-            'tests/infrastructure/machine/test_the_browser_of_a_windows_node.py::test_a_kill_of_the_installed_chrome_leaves_nothing_and_names_the_members',
-            'tests/infrastructure/machine/test_profile_folder_windows.py::test_the_data_folder_of_chrome_is_below_the_local_data_of_the_user',
-            'tests/scripts/test_misura_m13_11_windows.py::test_the_named_pipe_of_the_script_is_read'
-          )
-          foreach ($one in $red) {
-            Write-Output "=== alone: $one"
-            uv run pytest -p no:cacheprovider --no-cov -ra -n 0 -p tests.known_folders_probe $one
-          }
-          exit 0
-
       # No `-q`: `addopts` has one, and with two pytest drops the line of counts criterion 17 reads.
       # `-ra` names every skip with its reason — the Darwin kit's and the 0o600 bits' among them —
       # because a skip the summary does not name is a defence that does not exist (review of dec. G),
@@ -215,9 +185,10 @@ jobs:
       # that only this runner can measure (M13.9, decision 98).
       # The files reserved to Windows are named here, one by one (M13.3, form J; ADR 0048): the ones
       # left out are in `tests/windows.py`, with the reason, and a test fails for a file in neither.
-      # `-p tests.known_folders_probe` (and the `PYTHONPATH` it needs) is the instrument of answer
-      # 308, inside the suite: it goes with the two steps above.
+      # M13.11, answer 308 (7) of the review, 2026-12-10: the test of the named pipe of the script of
+      # the measure leaves this job. It was red once (giro 48599713444, image 20261207.335.1) and
+      # green on the image before (giro 48616003386), with no explanation; it is a line of a road
+      # withdrawn (243), of a stratum gone out (M13.21), and the product does not use it. The fact is
+      # among the open things of M13.21.
       - name: The node's suite
-        env:
-          PYTHONPATH: "."
-        run: uv run pytest -p no:cacheprovider --no-cov -ra -p tests.known_folders_probe tests/node tests/conformance tests/composition/test_build_node.py tests/infrastructure/machine/test_acl_smoke.py tests/infrastructure/machine/test_power_smoke.py tests/tools/test_paths_windows.py tests/tools/test_fs_windows.py tests/composition/test_own_command.py tests/scripts/test_the_fences_on_windows.py tests/scripts/test_misura_m13_11_windows.py tests/infrastructure/machine/test_chrome.py tests/composition/test_the_node_s_browser.py tests/infrastructure/machine/test_job_windows.py tests/infrastructure/machine/test_the_browser_of_a_windows_node.py tests/infrastructure/machine/test_profile_folder_windows.py tests/infrastructure/machine/test_profile_folder.py tests/infrastructure/machine/test_account_on_windows.py tests/infrastructure/machine/test_holders.py tests/infrastructure/machine/test_restart_manager_windows.py
+        run: uv run pytest -p no:cacheprovider --no-cov -ra --deselect=tests/scripts/test_misura_m13_11_windows.py::test_the_named_pipe_of_the_script_is_read tests/node tests/conformance tests/composition/test_build_node.py tests/infrastructure/machine/test_acl_smoke.py tests/infrastructure/machine/test_power_smoke.py tests/tools/test_paths_windows.py tests/tools/test_fs_windows.py tests/composition/test_own_command.py tests/scripts/test_the_fences_on_windows.py tests/scripts/test_misura_m13_11_windows.py tests/infrastructure/machine/test_chrome.py tests/composition/test_the_node_s_browser.py tests/infrastructure/machine/test_job_windows.py tests/infrastructure/machine/test_the_browser_of_a_windows_node.py tests/infrastructure/machine/test_profile_folder_windows.py tests/infrastructure/machine/test_profile_folder.py tests/infrastructure/machine/test_account_on_windows.py tests/infrastructure/machine/test_holders.py tests/infrastructure/machine/test_restart_manager_windows.py

@@ -138,13 +138,22 @@ def looked_up(
     return InstalledChrome(path, version, folders.thirty_two_bits)
 
 
-def installed_chrome() -> InstalledChrome | NoInstalledChrome:
-    """The installed Chrome of this Windows machine, or why there is none: asked of the system."""
+def installed_chrome(
+    folders: Callable[[], WindowsFolders] | None = None,
+) -> InstalledChrome | NoInstalledChrome:
+    """The installed Chrome of this Windows machine, or why there is none: asked of the system.
+
+    ``folders`` is **the reader of the folders, a dependency** (M13.11, answer 308 (6)): the
+    system's own (:func:`windows_folders`) unless a caller names another. ``SHGetKnownFolderPath``
+    resolves the user's local data under ``%USERPROFILE%`` — inside the suite, where every process
+    has a home of its own, a folder of the test's (giro 48616003386) —, so the tests of the real
+    Chrome name the reader of the machine they declare."""
+    reader = windows_folders if folders is None else folders
     try:
-        folders = windows_folders()
+        found = reader()
     except OSError as error:
         return NoInstalledChrome(f"the system did not say where the programs are ({error})")
-    return looked_up(folders, version_of=file_version)
+    return looked_up(found, version_of=file_version)
 
 
 def windows_folders() -> WindowsFolders:

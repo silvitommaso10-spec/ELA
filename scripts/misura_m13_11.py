@@ -4521,10 +4521,6 @@ class Channel:
     second: str = ""
     remote: str = ""
     dacl: str | Failure = Failure("non letto")
-    trace: tuple[str, ...] = ()
-    """**An instrument** (answer 308 (5) of the review, giro 48599713444): what each call of the
-    channel answered and when, in milliseconds from its start — the server's thread, the first
-    client, the write, the wait for the read. It goes when the cause of the red is found."""
 
 
 @dataclass(frozen=True)
@@ -6925,26 +6921,17 @@ class Windows:
             return Channel(self._failed("CreateNamedPipeW"))
         received: list[bytes] = []
         name = PIPE_PREFIX + suffix
-        began = time.monotonic()
-        trace: list[str] = []
-
-        def said(event: str) -> None:
-            trace.append(f"{(time.monotonic() - began) * 1000:.1f} ms {event}")
 
         def serve() -> None:
-            said("server: ConnectNamedPipe asked")
-            connected = self.k32.ConnectNamedPipe(server, None)
-            error = c.get_last_error()
-            said(f"server: ConnectNamedPipe -> {bool(connected)}, error {error}")
-            if not connected and error != ERROR_PIPE_CONNECTED:
+            if (
+                not self.k32.ConnectNamedPipe(server, None)
+                and c.get_last_error() != ERROR_PIPE_CONNECTED
+            ):  # type: ignore[attr-defined]  # noqa: E501
                 return
             chunks, buffer, read = [], c.create_string_buffer(4096), w.DWORD()
-            while True:
-                ok = self.k32.ReadFile(server, buffer, len(buffer), c.byref(read), None)
-                error = c.get_last_error()
-                said(f"server: ReadFile -> {bool(ok)}, {read.value} bytes, error {error}")
-                if not (ok and read.value):
-                    break
+            while (
+                self.k32.ReadFile(server, buffer, len(buffer), c.byref(read), None) and read.value
+            ):
                 chunks.append(buffer.raw[: read.value])
             received.append(b"".join(chunks))
 
@@ -6965,21 +6952,15 @@ class Windows:
         try:
             serving = threading.Thread(target=serve, daemon=True)
             serving.start()
-            first, told = patient(name)
-            said(f"first client: {told}")
+            first, said = patient(name)
             if first is None:
-                return Channel(Failure(f"il primo cliente: {told}"), trace=tuple(trace))
+                return Channel(Failure(f"il primo cliente: {said}"))
             second_handle, second = self._client(name)
-            said(f"second client: {second}")
             self.close(second_handle)
             written = w.DWORD()
-            wrote = self.k32.WriteFile(first, line, len(line), c.byref(written), None)
-            error = c.get_last_error()
-            said(f"first client: WriteFile -> {bool(wrote)}, {written.value} bytes, error {error}")
+            self.k32.WriteFile(first, line, len(line), c.byref(written), None)
             self.close(first)
-            said("first client: closed")
             serving.join(10.0)
-            said(f"server thread alive after the wait: {serving.is_alive()}")
             self.k32.DisconnectNamedPipe(server)
             listening = threading.Thread(target=listen, daemon=True)
             listening.start()
@@ -7004,7 +6985,6 @@ class Windows:
                 second,
                 remote[0] if remote else f"nessuna risposta in {REMOTE_SECONDS:.0f} s",
                 self._dacl_of(server),
-                tuple(trace),
             )
         finally:
             self.close(server)

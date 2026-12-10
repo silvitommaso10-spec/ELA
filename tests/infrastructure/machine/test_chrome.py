@@ -14,6 +14,8 @@ import os
 import re
 from pathlib import Path
 
+import pytest
+
 from ela.infrastructure.machine.chrome import (
     CHROME_IN_THE_PROGRAMS,
     InstalledChrome,
@@ -22,8 +24,10 @@ from ela.infrastructure.machine.chrome import (
     installed_chrome,
     launchable,
     looked_up,
+    windows_folders,
 )
 from tests import machines
+from tests.the_machine_s_folders import the_user_s_folders, the_user_s_profile
 
 
 def folders(tmp_path: Path, *, thirty_two_bits: bool = False) -> WindowsFolders:
@@ -120,10 +124,37 @@ def test_a_link_is_never_launched(tmp_path: Path) -> None:
 @machines.needs(machines.WINDOWS, why="the folders and the version are asked of Windows")
 def test_the_runner_s_chrome_is_found_by_the_system_and_its_version_read() -> None:
     """Answer 277: the Chrome of the image of the runner, in the folder of the programs; a step of
-    the job verifies it is there before the tests, and its absence is red."""
-    found = installed_chrome()
+    the job verifies it is there before the tests, and its absence is red. **With the reader of the
+    machine's folders** (answer 308 (6)): inside the suite the home is the test's."""
+    found = installed_chrome(folders=the_user_s_folders)
 
     assert isinstance(found, InstalledChrome), found
     assert found.path.parts[-4:] == CHROME_IN_THE_PROGRAMS
     assert re.fullmatch(r"\d+\.\d+\.\d+\.\d+", found.version), found.version
     assert launchable(found.path) is None
+
+
+@machines.needs(machines.WINDOWS, why="the known folders are asked of Windows")
+def test_the_system_s_reader_answers_under_the_user_s_own_home(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Answer 308 (6): **the condition of the product, built** — ``USERPROFILE`` the user's own
+    profile, as on the PC —, and the system's reader answers with the user's local data."""
+    monkeypatch.setenv("USERPROFILE", str(the_user_s_profile()))
+
+    folders = windows_folders()
+
+    assert folders.local == Path(os.environ["LOCALAPPDATA"])
+    assert folders.programs == the_user_s_folders().programs
+
+
+@machines.needs(machines.WINDOWS, why="the known folders are asked of Windows")
+def test_under_a_home_without_its_local_data_the_system_s_reader_says_so(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    """The negative of the one above, and the fact of the giro 48616003386: a home with no
+    ``AppData\\Local`` — the test's — and ``SHGetKnownFolderPath`` answers an error."""
+    monkeypatch.setenv("USERPROFILE", str(tmp_path))
+
+    with pytest.raises(OSError, match="SHGetKnownFolderPath"):
+        windows_folders()

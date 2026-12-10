@@ -25,10 +25,13 @@ from __future__ import annotations
 import ntpath
 import os
 import re
-from collections.abc import Mapping
+from collections.abc import Callable, Mapping
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Final, Protocol
+from typing import TYPE_CHECKING, Final, Protocol
+
+if TYPE_CHECKING:
+    from ela.infrastructure.machine.chrome import WindowsFolders
 
 __all__ = [
     "MADE",
@@ -176,8 +179,15 @@ class SystemLook:
     TOKEN_USER: Final = 1
     REPARSE_POINT: Final = 0x400
 
-    def __init__(self, environment: Mapping[str, str] | None = None) -> None:
+    def __init__(
+        self,
+        environment: Mapping[str, str] | None = None,
+        folders: Callable[[], WindowsFolders] | None = None,
+    ) -> None:
         self._environment = dict(os.environ if environment is None else environment)
+        self._folders = folders
+        """The reader of the folders, a dependency (answer 308 (6)): the system's own unless a
+        caller names another — the tests of the machine name the reader of the machine."""
 
     def final(self, path: Path) -> Path:
         return Path(os.path.realpath(path))
@@ -286,7 +296,8 @@ class SystemLook:
     def chrome_data(self) -> Path | None:
         from ela.infrastructure.machine.chrome import windows_folders
 
-        return windows_folders().local.joinpath(*CHROME_DATA)
+        reader = windows_folders if self._folders is None else self._folders
+        return reader().local.joinpath(*CHROME_DATA)
 
     def onedrive(self) -> tuple[Path, ...]:
         return onedrive_roots(self._environment)

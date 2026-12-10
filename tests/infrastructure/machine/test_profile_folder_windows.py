@@ -20,6 +20,7 @@ from ela.infrastructure.machine.profile_folder import (
     descriptor_of,
 )
 from tests import machines
+from tests.the_machine_s_folders import the_user_s_folders
 
 pytestmark = machines.needs(machines.WINDOWS, why="the readers of the folder are Windows's")
 
@@ -66,7 +67,7 @@ def test_a_folder_of_this_disk_is_not_of_the_network(tmp_path: Path) -> None:
 
 
 def test_the_data_folder_of_chrome_is_below_the_local_data_of_the_user() -> None:
-    found = SystemLook().chrome_data()
+    found = SystemLook(folders=the_user_s_folders).chrome_data()
 
     assert found is not None and found.parts[-2:] == CHROME_DATA
     assert found.parent.parent.name == "Local", found

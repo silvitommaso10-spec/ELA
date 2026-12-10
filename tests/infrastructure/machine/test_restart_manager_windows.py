@@ -28,8 +28,10 @@ print("closed", flush=True)
 
 def test_a_file_kept_open_by_a_child_names_the_child_and_then_nobody(tmp_path: Path) -> None:
     held = tmp_path / "lockfile"
+    # The base interpreter: in a venv of Windows ``sys.executable`` is a launcher, and the process
+    # that keeps the file would be its child, not the one the test knows (giro 48616003386).
     child = subprocess.Popen(
-        [sys.executable, "-c", KEEPER, str(held)],
+        [getattr(sys, "_base_executable", sys.executable), "-c", KEEPER, str(held)],
         stdin=subprocess.PIPE,
         stdout=subprocess.PIPE,
         text=True,
