@@ -11,8 +11,9 @@ asks for more time and is told (architecture rule 53).
 from __future__ import annotations
 
 import asyncio
+import functools
 import re
-from collections.abc import Awaitable, Mapping
+from collections.abc import Awaitable, Callable, Mapping
 from datetime import datetime
 from typing import Any, Final
 
@@ -28,7 +29,7 @@ from ela.domain import (
     ProviderUsage,
     WorstCase,
 )
-from ela.node.client import NodeClient
+from ela.node.client import NodeClient, Reply
 from ela.node.errors import (
     REVOKED,
     TWIN,
@@ -38,13 +39,18 @@ from ela.node.errors import (
     NodeRevoked,
     TwinNode,
 )
+from ela.node.stop import NodeStop
 from ela.permissions import BROWSER_READ, SITE_PATTERN
 from ela.ports import (
     KILLED,
     NO_SITES,
+    QUESTION,
     SPENDING_OVER_RESERVATION,
+    CoreUnanswered,
     NotAllowedError,
+    TaskStop,
     ToolPort,
+    ToolStopped,
     VerifierPort,
     WireCode,
     killed_counted,
@@ -100,6 +106,12 @@ class _NeverStopped:
 
 
 NEVER_STOPPED: Final = _NeverStopped()
+STOPPED_FORM: Final = "stopped"
+"""The form of an envelope whose tool was stopped before its point (M13.11, ADR 0080): it did not
+act, and the Core mints the result of a stop."""
+UNANSWERED_FORM: Final = "unanswered"
+"""The form of an envelope whose question had no answer that can be read before the point (M13.11,
+ADR 0080): the tool did not pass it, and the Core mints ``node.unanswered``."""
 
 
 async def declaration(world: NodeWorld) -> dict[str, Any]:
@@ -151,7 +163,12 @@ async def _usable(world: NodeWorld, name: str) -> bool:
     return await half.available()
 
 
-async def envelope_of(world: NodeWorld, order: Mapping[str, Any]) -> dict[str, Any]:
+async def envelope_of(
+    world: NodeWorld,
+    order: Mapping[str, Any],
+    *,
+    ask: Callable[[], Awaitable[Reply]] | None = None,
+) -> dict[str, Any]:
     """Run the call on **this** node and put what came back in an envelope (ADR 0038 §4).
 
     The three forms come from the three ways a tool ends, and this is where they are told apart: an
@@ -180,6 +197,13 @@ async def envelope_of(world: NodeWorld, order: Mapping[str, Any]) -> dict[str, A
     own tool the worst case — its route, its output budget, its prices — and **does not spend
     beyond what the Core reserved** (:func:`beyond_the_reservation`). Not a cap of the node's: the
     Core decided, and the node keeps to it.
+
+    **And the question, for a tool that asks** (M13.11, the stop; ADR 0080): ``ask`` is the
+    question of the work in hand, and a tool whose ``stop_point.on_a_node`` is
+    :data:`~ela.ports.QUESTION` hears a :class:`~ela.node.stop.NodeStop` built on it; every other
+    tool, and every call with no ``ask``, the stop that is never raised. **Two forms more**: a tool
+    stopped before its point is ``stopped``; a question with no answer that can be read before the
+    point is ``unanswered`` — each a form alone, with nothing of the tool's.
     """
     asked = order.get("success_conditions")
     checked: tuple[VerifierPort, tuple[str, ...]] | None = None
@@ -202,9 +226,16 @@ async def envelope_of(world: NodeWorld, order: Mapping[str, Any]) -> dict[str, A
             sites = sites_of(order)
             if sites is None:
                 return without_sites(world, tool)
-        result = await tool.execute(decision, dict(order["arguments"]), NEVER_STOPPED, sites=sites)
+        stop: TaskStop = NEVER_STOPPED
+        if ask is not None and tool.stop_point.on_a_node == QUESTION:
+            stop = NodeStop(ask, tool.stop_point.here)
+        result = await tool.execute(decision, dict(order["arguments"]), stop, sites=sites)
     except NotAllowedError:
         return {"form": "refused"}
+    except ToolStopped:
+        return {"form": STOPPED_FORM}
+    except CoreUnanswered:
+        return {"form": UNANSWERED_FORM}
     except Exception as raised:  # noqa: BLE001 — a node reports the type, never the message
         return {"form": "exception", "exception": type(raised).__name__}
     envelope: dict[str, Any] = {
@@ -472,8 +503,14 @@ class Node:
         before it passes, and reads the new one from the answer. At the cap the Core says ``409``
         and the node stops asking — it does not take the time it was refused.
         """
-        running = asyncio.ensure_future(envelope_of(self._world, order))
         assignment_id = str(order["assignment_id"])
+        running = asyncio.ensure_future(
+            envelope_of(
+                self._world,
+                order,
+                ask=functools.partial(self._client.renew, assignment_id, question=True),
+            )
+        )
         expires_at = datetime.fromisoformat(str(order["expires_at"]))
         while True:
             left = (expires_at - self._world.clock.now()).total_seconds()

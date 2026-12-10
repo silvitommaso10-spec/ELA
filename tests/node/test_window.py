@@ -66,3 +66,12 @@ async def test_a_refusal_of_the_adapter_is_the_command_s_refusal() -> None:
         await window(None, None, browser=browser)  # type: ignore[arg-type]
 
     assert browser.stopping.is_set()
+
+
+async def test_with_no_browser_named_the_start_up_of_the_node_is_asked(tmp_path: Any) -> None:
+    """The command's own path: the start-up of the node's browser, which without the line of the
+    browser builds none — and the window is refused with the start-up's sentence."""
+    from tests.node.support import config
+
+    with pytest.raises(WindowRefused, match="ELA_NODE_BROWSER=1"):
+        await window(config(tmp_path), None)

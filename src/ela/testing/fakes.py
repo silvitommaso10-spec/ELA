@@ -2018,6 +2018,9 @@ class FakeTool:
         if decision.expires_at is not None and decision.expires_at <= self._clock.now():
             raise NotAllowedError(self._capability_id, f"decision expired at {decision.expires_at}")
         if self.stop_point.here is not None:
+            # Asked right before the listening, with nothing between (M13.11, ADR 0080): on the Core
+            # the wait is already done; on a node it is the question.
+            await stop.asked(self.stop_point.here)
             stop.listen(self.stop_point.here)
         self.calls = (*self.calls, ToolCall(decision, arguments))
         return ExecutionResult(

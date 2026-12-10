@@ -185,11 +185,14 @@ class NodeClient:
         )
         return Reply(answered.status_code, _body(answered))
 
-    async def renew(self, assignment_id: str) -> Reply:
-        """``POST /nodes/work/renew``: ask for more time on the work in hand, never take it."""
-        answered = await self._client.post(
-            "/nodes/work/renew", json={"assignment_id": assignment_id}, headers=self._bearer
-        )
+    async def renew(self, assignment_id: str, *, question: bool = False) -> Reply:
+        """``POST /nodes/work/renew``: ask for more time on the work in hand, never take it —
+        **or, with** ``question``, **ask whether to pass the point of a tool** (M13.11, the stop;
+        ADR 0080): the same route, with the key; a question with time left writes nothing."""
+        body: dict[str, Any] = {"assignment_id": assignment_id}
+        if question:
+            body["question"] = True
+        answered = await self._client.post("/nodes/work/renew", json=body, headers=self._bearer)
         return Reply(answered.status_code, _body(answered))
 
     async def aclose(self) -> None:
