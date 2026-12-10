@@ -20,6 +20,7 @@ from types import MappingProxyType
 from typing import Final
 
 from ela.domain import CapabilityId
+from ela.permissions import BROWSER_ACT, BROWSER_READ
 from ela.ports import (
     AccountBrowser,
     AgentSession,
@@ -51,7 +52,12 @@ from ela.tools.account import (
     LoginVerifier,
 )
 from ela.tools.base import NotNow
-from ela.tools.browser import BrowserActTool, BrowserReadTool, Browsing
+from ela.tools.browser import (
+    BROWSER_TIMEOUT_SECONDS,
+    BrowserActTool,
+    BrowserReadTool,
+    Browsing,
+)
 from ela.tools.browser_files import (
     AccountDownloadTool,
     AccountFileDownloadedVerifier,
@@ -102,9 +108,13 @@ from ela.tools.verifiers import (
 from ela.tools.voice import SpeakTool
 from ela.tools.voice_online import VOICE_SPEAK_ONLINE, SpeakOnlineTool
 
-VERIFIED_ON_THE_NODE: Final[frozenset[CapabilityId]] = frozenset({FS_READ, FS_WRITE})
+VERIFIED_ON_THE_NODE: Final[frozenset[CapabilityId]] = frozenset(
+    {FS_READ, FS_WRITE, BROWSER_READ, BROWSER_ACT}
+)
 """The capabilities a node verifies on its own machine (M13.3, ADR 0048): their verifier reads the
-machine, and a node that has a root carries it with the tool.
+machine, and a node that has a root carries it with the tool. **And since M13.11 the browser
+without accounts** (ADR 0075 §3): ``browser.read`` and ``browser.act``, whose verifier looks at the
+page in the browser that opened it — on a node, the node's —, carried by a node that built them.
 
 **A constant, and the one source**: :func:`node_verifiers` builds these verifiers on the node's
 root, and the composition hands this set to the orchestrator, whose filter F7 lets them go to a node
@@ -466,9 +476,12 @@ def node_tools(
     fs_root: Path | None,
     protected: Mapping[str, Path],
     disk: Disk | None = None,
+    browser: Browser | None = None,
+    pages: TaskPages | None = None,
 ) -> ToolRegistry:
     """What a node runs: the four capabilities that travel (M12.1 D15, M12.2 dec. L, M12.3 dec. F),
-    and ``fs.read`` and ``fs.write`` on a node that has a root (M13.3, ADR 0048).
+    ``fs.read`` and ``fs.write`` on a node that has a root (M13.3, ADR 0048), and ``browser.read``
+    and ``browser.act`` on a node that has a browser (M13.11, ADR 0075 §3).
 
     Three families — the echo, the model, the voice — and four classes, because the voice has two
     implementations and both are a voice. Beside :func:`production_tools` and :func:`tools_v01`
@@ -492,6 +505,12 @@ def node_tools(
     root the tool has nothing to act on, and the node does not declare what it does not have.
     ``protected`` is what the node uses to exist (M13.14, ADR 0068): no write of ``fs.write``
     reaches it, and since M13.15 (ADR 0071) no read of ``fs.read``.
+
+    ``browser`` is the node's browser, built by the composition only with the line of the
+    ``.env`` that asks for it and the browser found at start-up (answer 275); ``pages`` the room of
+    a node, which keeps no page between two steps — a chain that continues does not go to a node
+    until S4 (M13.11, S1, 11). **The node does not read** ``ELA_BROWSER_SITES``: the boundary of a
+    read arrives with each order (answer 273), and the tools are built with none.
     """
     tools: list[ToolPort] = [
         EchoTool(clock, ids),
@@ -509,28 +528,50 @@ def node_tools(
                 FsWriteTool(fs_root, clock, ids, protected=protected, disk=disk),
             )
         )
+    if browser is not None and pages is not None:
+        browsing = Browsing(sites=())
+        tools.extend(
+            (
+                BrowserReadTool(browsing, browser, clock, ids, pages=pages),
+                BrowserActTool(browsing, browser, clock, ids, pages=pages),
+            )
+        )
     return ToolRegistry(tools)
 
 
 def node_verifiers(
-    fs_root: Path | None, protected: Mapping[str, Path], disk: Disk | None = None
+    fs_root: Path | None,
+    protected: Mapping[str, Path],
+    disk: Disk | None = None,
+    browser: Browser | None = None,
+    browser_seconds: float = float(BROWSER_TIMEOUT_SECONDS),
 ) -> VerifierRegistry:
-    """What a node verifies on its own machine: :data:`VERIFIED_ON_THE_NODE`, on its root (M13.3).
+    """What a node verifies on its own machine: :data:`VERIFIED_ON_THE_NODE`, on its root (M13.3),
+    and on its browser (M13.11, ADR 0075 §3).
 
     Beside :func:`node_tools` and for its reason — a list that is read and pinned, not a subset
     computed. The verifiers read the node's disk, which is where the effect happened: the one
     place from which a verifier that reads the machine proves anything (ADR 0038 §14). Empty with
-    no root, as the tools are.
+    no root, as the tools are; and the browser's look at the page in the browser that opened it,
+    with the tool's own time, only with the browser.
     """
-    if fs_root is None:
-        return VerifierRegistry(())
-    disk = Disk() if disk is None else disk
-    return VerifierRegistry(
-        (
-            FsReadVerifier(fs_root, protected=protected, disk=disk),
-            FsWriteVerifier(fs_root, protected=protected, disk=disk),
+    verifiers: list[VerifierPort] = []
+    if fs_root is not None:
+        disk = Disk() if disk is None else disk
+        verifiers.extend(
+            (
+                FsReadVerifier(fs_root, protected=protected, disk=disk),
+                FsWriteVerifier(fs_root, protected=protected, disk=disk),
+            )
         )
-    )
+    if browser is not None:
+        verifiers.extend(
+            (
+                BrowserReadVerifier(browser, browser_seconds),
+                BrowserActVerifier(browser, browser_seconds),
+            )
+        )
+    return VerifierRegistry(verifiers)
 
 
 def production_verifiers(

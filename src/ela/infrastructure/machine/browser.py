@@ -101,6 +101,7 @@ from playwright.async_api import (
 from playwright.async_api import Error as PlaywrightError
 from playwright.async_api import TimeoutError as PlaywrightTimeout
 
+from ela.infrastructure.machine.chrome import launchable
 from ela.ports import (
     DOWNLOAD_GESTURE,
     NAVIGATION,
@@ -349,6 +350,13 @@ class PlaywrightBrowser:
     ``BROWSER_CLOSE_GRACE_SECONDS``, and no number of its own lives here. ``killed`` is told the
     names of what a closing that passed it killed — the composition says them where ELA's close
     says its own.
+
+    ``executable`` is **the installed Chrome of a Windows node** (M13.11, ADR 0075 §2): launched by
+    ``executable_path`` — exactly the file the node looked at, never a ``channel`` —, with
+    ``chromium_sandbox`` (answer 272: measured by «E2 senza account» and «E7 S1 tutto insieme»), and
+    :meth:`installed` is the look at that file. ``None`` — the Core, and a node that is not
+    Windows — is the Chrome Headless Shell of the lock, as before. ``ignore_default_args`` is never
+    passed: it would take away the ``--user-data-dir`` Playwright gives every launch.
     """
 
     def __init__(
@@ -360,9 +368,11 @@ class PlaywrightBrowser:
         system: str,
         closing: float,
         killed: Callable[[tuple[str, ...]], None] = _nobody_is_told_of_a_kill,
+        executable: Path | None = None,
     ) -> None:
         self._stopping = stopping
         self._system = system
+        self._chrome = executable
         self._environment: dict[str, str | float | bool] = dict(environment)
         self._kept = kept
         self._limit = closing
@@ -385,13 +395,17 @@ class PlaywrightBrowser:
         first, and never kills or names them twice."""
 
     def _launch(self) -> dict[str, Any]:
-        return {
+        launched: dict[str, Any] = {
             "headless": True,
             "env": self._environment,
             "handle_sigint": False,
             "handle_sigterm": False,
             "handle_sighup": False,
         }
+        if self._chrome is not None:
+            launched["executable_path"] = str(self._chrome)
+            launched["chromium_sandbox"] = True
+        return launched
 
     def _refuse_if_stopping(self) -> None:
         if self._stopping.is_set():
@@ -652,8 +666,12 @@ class PlaywrightBrowser:
 
     async def installed(self) -> bool:
         """Whether the shell's executable is where Playwright would launch it from: a look at a
-        file, and nothing started — the launch that does the work says the rest."""
+        file, and nothing started — the launch that does the work says the rest. **With an
+        installed Chrome** (M13.11), the look at that file: there, a file, neither a link nor a
+        reparse point (:func:`~ela.infrastructure.machine.chrome.launchable`)."""
         self._refuse_if_stopping()
+        if self._chrome is not None:
+            return await asyncio.to_thread(launchable, self._chrome) is None
         folder = shell_folder(os.environ, self._system)
         if folder is None:
             raise BrowserUnsupported(self._system)

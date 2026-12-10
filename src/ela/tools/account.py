@@ -62,6 +62,7 @@ from ela.ports import (
     LOGIN_FORM,
     LOGIN_FORM_AMBIGUOUS,
     LOGIN_FORM_NOT_FOUND,
+    NAVIGATION,
     NO_LOGIN_FORM,
     PROFILE_PROCESS,
     PROFILE_STEP,
@@ -522,6 +523,8 @@ class AccountReadTool(_OnTheProfile, BrowserReadTool):
     }
     does: ClassVar[str] = READS_AS_YOU
     continuing: ClassVar[str] = READS_ON_AS_YOU
+    stop_point: ClassVar[StopPoint] = StopPoint(here=NAVIGATION, on_a_node=None)
+    """``browser.read``'s point, and it does not travel — until S2 of M13.11 (ADR 0079)."""
 
     def __init__(
         self,
@@ -571,6 +574,8 @@ class AccountActTool(_OnTheProfile, BrowserActTool):
     error_codes: ClassVar[frozenset[str]] = BrowserActTool.error_codes | ACCOUNT_CODES
     does: ClassVar[str] = ACTS_AS_YOU
     continuing: ClassVar[str] = ACTS_ON_AS_YOU
+    stop_point: ClassVar[StopPoint] = StopPoint(here=FIRST_GESTURE, on_a_node=None)
+    """``browser.act``'s point, and it does not travel — until S2 of M13.11 (ADR 0079)."""
 
     def __init__(
         self,

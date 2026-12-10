@@ -785,6 +785,9 @@ class BrowserUploadTool(BrowserActTool):
         | {NO_ANSWER}  # M13.17, ADR 0074: the guard of the disk
         | READ_REFUSALS
     )
+    stop_point: ClassVar[StopPoint] = StopPoint(here=FIRST_GESTURE, on_a_node=None)
+    """``browser.act``'s point — the file is given at the first gesture —, and it never travels:
+    the files from the browser stay on the Core (ADR 0066 §4)."""
     output_keys: ClassVar[frozenset[str]] = (BrowserActTool.output_keys - {LEFT_WHILE_WAITING}) | {
         NAMED_SIZE,
         NAMED_DIGEST,

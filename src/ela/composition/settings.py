@@ -911,6 +911,14 @@ class NodeSettings(BaseSettings):
     """
     node_retry_seconds: Annotated[float, Field(gt=0)] = DEFAULT_NODE_RETRY_SECONDS
     node_retry_ceiling: Annotated[int, Field(gt=0)] = DEFAULT_NODE_RETRY_CEILING
+    node_browser: bool = False
+    """Whether this node builds the tools of the browser (M13.11, ADR 0075; answer 275): **a line
+    the user writes once, on that machine** — the browser on a machine is turned on there, by
+    whoever uses it. Without it the node builds none, and ``ela node run`` says so in one line;
+    with it, the node builds ``browser.read`` and ``browser.act`` if the browser is there at
+    start-up — on Windows the installed Chrome, elsewhere the browser of the lock. And before it,
+    the privacy of the task: a step goes to a node only from a task that declares it may
+    travel."""
 
 
 def refuse_the_root(root: Path, own: Mapping[str, Path], *, home: Path) -> None:

@@ -16,21 +16,37 @@ composing **less**.
 
 from __future__ import annotations
 
+import asyncio
+import os
 import platform
 import sys
-from collections.abc import Mapping
-from dataclasses import dataclass
+import tempfile
+from collections.abc import Awaitable, Callable, Mapping, MutableMapping
+from dataclasses import dataclass, field
 from enum import StrEnum
 from pathlib import Path
 from types import MappingProxyType
 from typing import Final
 
 from ela.composition.errors import ConfigurationError
+from ela.composition.root import (
+    BROWSER_CLOSE_GRACE_SECONDS,
+    KILLED,
+    _lasting,
+    counted,
+    killed_at_a_closing,
+)
 from ela.composition.routes import every_route_names_a_model
 from ela.composition.settings import NodeConfig
-from ela.composition.system import PowerReading, SystemClock, UuidGenerator, power_reading
+from ela.composition.system import (
+    PowerReading,
+    SystemClock,
+    UuidGenerator,
+    power_reading,
+    without_node_variables,
+)
 from ela.devices import UnsupportedOperatingSystemError, operating_system
-from ela.domain import OperatingSystem
+from ela.domain import OperatingSystem, StepId, TaskId
 from ela.infrastructure.machine import (
     AFPLAY,
     OnlineSpeechCommand,
@@ -39,12 +55,23 @@ from ela.infrastructure.machine import (
     UnsupportedSpeech,
     sweep_speech_files,
 )
-from ela.ports import Clock, IdGenerator, RoutingError, SpeechPort
+from ela.infrastructure.machine.browser import PlaywrightBrowser
+from ela.infrastructure.machine.chrome import InstalledChrome, NoInstalledChrome, installed_chrome
+from ela.ports import (
+    Browser,
+    BrowserUnsupported,
+    Clock,
+    IdGenerator,
+    RoutingError,
+    SpeechPort,
+    WaitingPage,
+)
 from ela.providers.anthropic import anthropic_provider
 from ela.providers.elevenlabs import ElevenLabsVoice
 from ela.providers.registry import ProviderRegistry
 from ela.routing import ModelRouter
 from ela.tools import (
+    BROWSER_TIMEOUT_SECONDS,
     DIRECTORY_MODE,
     VERIFIED_ON_THE_NODE,
     VOICE_ONLINE_TOOL_NAME,
@@ -55,16 +82,31 @@ from ela.tools import (
     node_verifiers,
 )
 from ela.tools.disk import Disk
+from ela.tools.terminal import CLOSED_PATH, LANGUAGE
 
 __all__ = [
     "ACL_SINCE",
+    "NO_BROWSER",
+    "KeptNowhere",
+    "NodeBrowser",
     "NodeWorld",
     "PermissionMode",
     "build_node",
     "carried",
     "mkdir_applies_the_acl",
+    "killed_at_the_end",
     "online_player",
+    "removed_said",
+    "the_node_s_browser",
 ]
+
+NO_BROWSER: Final = (
+    "No ELA_NODE_BROWSER=1 here: this node does not declare browser.read and browser.act, and the "
+    "Core will not send it that work. Write ELA_NODE_BROWSER=1 in this machine's .env to have them."
+)
+"""The line a node without the line of the browser says at start-up (M13.11, ADR 0075 §3; answer
+275): the browser on a machine is turned on there, once, by whoever uses it — and silence would
+leave them wondering why a page is never read on this machine."""
 
 
 class PermissionMode(StrEnum):
@@ -112,6 +154,157 @@ def online_player(system: str) -> str | None:
     if system == "Darwin":
         return AFPLAY
     return None
+
+
+class KeptNowhere:
+    """The room of a node's pages (M13.11, ADR 0075 §3; S1, 11): **it keeps nothing**.
+
+    A step that leaves its page, and the step that continues on it, do not go to a node until a
+    page is held on a node between two steps (S4): every page a step of the node opens goes to its
+    verifier, which closes it with its look. The other members answer «no page» — a step that
+    continues never reaches a node, refused before by the placement and by its question
+    (``browser.no_page_to_continue``)."""
+
+    async def leave(
+        self, task: TaskId, step: StepId, page: str, browser: Browser, *, profile: bool
+    ) -> bool:
+        return False
+
+    async def take(self, task: TaskId, browser: Browser) -> str | None:
+        return None
+
+    async def where(self, task: TaskId, browser: Browser) -> str | None:
+        return None
+
+    async def release(self, task: TaskId) -> None:
+        return None
+
+    async def waiting(self) -> tuple[WaitingPage, ...]:
+        return ()
+
+
+@dataclass(frozen=True, slots=True)
+class NodeBrowser:
+    """The browser a node found at start-up (M13.11, ADR 0075 §2–§3): the line ``ela node run``
+    says; the adapter, or ``None``; the stop the node raises when it ends, which closes every page;
+    and the ``NODE_`` variables taken out of the node's environment before the driver could
+    inherit them (ADR 0052 §14), by name."""
+
+    said: str
+    browser: PlaywrightBrowser | None = None
+    stopping: asyncio.Event = field(default_factory=asyncio.Event)
+    removed: tuple[str, ...] = ()
+
+    async def closed(self, grace: Callable[[], Awaitable[None]] | None = None) -> tuple[str, ...]:
+        """**The node's close of its browser, with the limit of** ``ela serve``'s (M13.4e; S1, 5):
+        the stop raised — every page closes —, and past :data:`BROWSER_CLOSE_GRACE_SECONDS` what
+        the adapter started is killed, and named. Called by the node as it ends, a ``Ctrl-C``
+        included, before its loop is gone: a driver that already left on the ``Ctrl-C`` of the
+        console is a closing that fails at once, and the job closes the rest."""
+        if self.browser is None:
+            return ()
+        self.stopping.set()
+        return await self.browser.settle(grace or _lasting(BROWSER_CLOSE_GRACE_SECONDS))
+
+
+def removed_said(names: tuple[str, ...]) -> str:
+    """What a node says of the ``NODE_`` variables it took out of its environment before its
+    browser's driver could inherit them: the names, never the values (ADR 0052 §14) — the
+    sentence of ``ela serve``'s, for a node."""
+    return (
+        f"ela: removed {', '.join(names)} from this node's environment: the browser's driver must "
+        "not inherit what turns its checks off (ADR 0052 §14)"
+    )
+
+
+def killed_at_the_end(names: tuple[str, ...]) -> str:
+    """What a node says when, as it ended, its browser did not close within the limit of ELA's
+    close and the adapter killed what it had started — in the form of ``ela serve``'s line."""
+    return (
+        f"ela: the browser of this node did not close within {BROWSER_CLOSE_GRACE_SECONDS} s of "
+        f"its end: {KILLED} — {counted(names)}"
+    )
+
+
+async def _the_shell_is_there(browser: PlaywrightBrowser) -> bool:
+    return await browser.installed()
+
+
+async def the_node_s_browser(
+    config: NodeConfig,
+    *,
+    said: Callable[[str], None],
+    system: str | None = None,
+    environment: MutableMapping[str, str] | None = None,
+    chrome: Callable[[], InstalledChrome | NoInstalledChrome] = installed_chrome,
+    installed: Callable[[PlaywrightBrowser], Awaitable[bool]] = _the_shell_is_there,
+) -> NodeBrowser:
+    """The browser of this node, asked at its asynchronous start-up and before :func:`build_node`
+    (M13.11, ADR 0075 §2–§3; S1, 5 and 7): none without ``ELA_NODE_BROWSER=1``; on Windows the
+    installed Chrome of the folder of the programs (:func:`installed_chrome`), launched by its
+    path, with the sandbox; elsewhere the Chrome Headless Shell of the lock, if it is installed.
+
+    **The closed environment of ADR 0052 §10**, with the Core's four keys and, on Windows, **the
+    empty** ``PATH`` (238): through the driver, libuv adds to the browser the variables of Windows
+    it lacks, from the driver's environment — the node's (the 266 (c), E:19) —, and that is the
+    closed environment of a browser on Windows. **And no** ``NODE_``: taken out of the node's own
+    environment, by the prefix, before the driver could inherit them (ADR 0052 §14), and said by
+    name. ``killed`` writes, through ``said``, what a closing that passed its limit killed — the
+    line of the Core's.
+
+    ``system``, ``environment``, ``chrome`` and ``installed`` are the seams, and the tests'.
+    """
+    if not config.node.node_browser:
+        return NodeBrowser(NO_BROWSER)
+    # A statement and not a ternary (architecture rule 37).
+    if system is None:
+        system = platform.system()
+    if environment is None:
+        environment = os.environ
+    executable: Path | None = None
+    line = "The browser of this node: the Chrome Headless Shell of the lock."
+    if system == "Windows":
+        found = await asyncio.to_thread(chrome)
+        if isinstance(found, NoInstalledChrome):
+            return NodeBrowser(f"No browser on this node: {found.reason}.")
+        executable = found.path
+        line = f"The browser of this node: Chrome {found.version}, {found.path}."
+        if found.thirty_two_bits:
+            line += " This Python is a 32-bit one: the system gave it Program Files (x86)."
+    # The empty ``PATH`` on Windows (238), a statement and not a ternary (architecture rule 37).
+    path = CLOSED_PATH
+    if system == "Windows":
+        path = ""
+    stopping = asyncio.Event()
+    adapter = PlaywrightBrowser(
+        stopping,
+        environment={
+            "PATH": path,
+            "HOME": str(Path.home()),
+            "TMPDIR": tempfile.gettempdir(),
+            "LANG": LANGUAGE,
+        },
+        kept=_lasting(BROWSER_TIMEOUT_SECONDS),
+        system=system,
+        closing=BROWSER_CLOSE_GRACE_SECONDS,
+        killed=lambda names: said(killed_at_a_closing(names)),
+        executable=executable,
+    )
+    if executable is None:
+        try:
+            there = await installed(adapter)
+        except BrowserUnsupported:
+            return NodeBrowser(
+                f"No browser on this node: ELA does not know where Playwright keeps its browsers "
+                f"on {system}."
+            )
+        if not there:
+            return NodeBrowser(
+                "No browser on this node: the Chrome Headless Shell of the lock is not installed "
+                "here (uv run playwright install --only-shell chromium)."
+            )
+    removed = without_node_variables(environment)
+    return NodeBrowser(line, adapter, stopping, removed)
 
 
 @dataclass(frozen=True, slots=True)
@@ -169,6 +362,9 @@ class NodeWorld:
     on that line after ``O_EXCL`` had made the file and before its first byte (M12.4, P1).
     """
     speech_dir: Path
+    browser: NodeBrowser = field(default_factory=lambda: NodeBrowser(NO_BROWSER))
+    """The browser the start-up found, or none (M13.11, ADR 0075 §3): what the node closes as it
+    ends."""
 
     def sweep_speech(self) -> int:
         """Delete what a crash between making the audio's file and unlinking it would leave.
@@ -212,8 +408,9 @@ def build_node(
     system: str | None = None,
     power: PowerReading | None = None,
     python_version: tuple[int, int, int] | None = None,
+    browser: NodeBrowser | None = None,
 ) -> NodeWorld:
-    """Build a node from ``config``, in one function and with six seams that are declared.
+    """Build a node from ``config``, in one function and with seven seams that are declared.
 
     ``system`` is what ``platform.system()`` answers, and it defaults to this machine's answer. It
     is a parameter so that a platform choice is proved by **naming** the system and never by being
@@ -242,6 +439,11 @@ def build_node(
     ``python_version`` is the sixth, and it defaults to this interpreter's (M12.4 dec. B): on
     Windows a Python older than 3.12.4 is refused, and the refusal is proved by **naming** a
     version, never by patching the interpreter — the argument ``system`` already makes.
+
+    ``browser`` is the seventh (M13.11, ADR 0075 §3): what :func:`the_node_s_browser` found at the
+    asynchronous start-up — this function is synchronous, and asking whether a browser is there is
+    not. With an adapter the node builds ``browser.read`` and ``browser.act`` and their verifiers
+    on it, with a room that keeps nothing (:class:`KeptNowhere`); without, neither.
 
     :raises ConfigurationError: for a system no node of ELA knows (``operating_system``), before
         anything is built: a node declares what it runs on, and there it would have nothing true to
@@ -376,8 +578,17 @@ def build_node(
         protected=config.own(),
         # One guard of the disk for the node (M13.17, ADR 0074), shared by its tools and verifiers.
         disk=disk,
+        # The browser the start-up found (M13.11, ADR 0075 §3), and a room that keeps no page.
+        browser=None if browser is None else browser.browser,
+        pages=KeptNowhere(),
     )
-    verifiers = node_verifiers(config.filesystem.root, config.own(), disk)
+    verifiers = node_verifiers(
+        config.filesystem.root,
+        config.own(),
+        disk,
+        browser=None if browser is None else browser.browser,
+        browser_seconds=float(BROWSER_TIMEOUT_SECONDS),
+    )
     carried(tools, verifiers)
 
     return NodeWorld(
@@ -391,4 +602,5 @@ def build_node(
         power=power,
         permissions=permissions,
         speech_dir=scratch,
+        browser=NodeBrowser(NO_BROWSER) if browser is None else browser,
     )

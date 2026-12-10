@@ -9,6 +9,7 @@
   niente; due sue parti non sono state fatte, e sono qui fra i vincoli dichiarati. I numeri di dec. J
   stanno in `docs/milestones/M12.4.md`. §5, il meccanismo dell'attesa: il caso del nipote che tiene
   la pipe è riparato da ADR 0047 §13, per ogni chiamante del lanciatore.
+  **Rivista da ADR 0075 (M13.11)** il 2026-12-10: Conseguenze — `build_node` ha un settimo parametro dichiarato, `browser` (ADR 0075 §2).
 - **Data:** 2026-09-17 (accettata il 2026-09-18)
 - **Riferimenti spec:** §4, §9, §16, §17, §48, §56, §57
 - **Continua:** ADR 0023 §10; ADR 0028 §1; ADR 0029 §3, §16; ADR 0031 §3, §5, §6; ADR 0033 §9;

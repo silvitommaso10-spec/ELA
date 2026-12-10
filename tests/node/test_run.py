@@ -8,12 +8,14 @@ nobody can revoke, because nobody can name it.
 from __future__ import annotations
 
 import asyncio
+import dataclasses
 import json
 import os
 from pathlib import Path
 
 import pytest
 
+from ela.composition.node import NO_BROWSER, NodeBrowser, killed_at_the_end, removed_said
 from ela.node import (
     CoreUnreachable,
     NodeError,
@@ -204,6 +206,92 @@ async def test_a_node_with_no_world_handed_to_it_builds_its_own(tmp_path: Path) 
 
     with pytest.raises(CoreUnreachable):
         await run(built.config, transport=replies(dropped()).transport())
+
+
+async def test_a_node_built_from_its_configuration_says_first_what_browser_it_has(
+    tmp_path: Path,
+) -> None:
+    """M13.11 (ADR 0075 §2): the browser is asked at the asynchronous start-up, before the world is
+    built, and the node says it — here the line of a node without ``ELA_NODE_BROWSER=1``."""
+    (tmp_path / "node.json").write_text(
+        json.dumps({"device_id": BORN["device_id"], "secret": BORN["secret"]}), encoding="utf-8"
+    )
+    built = world(tmp_path, node_retry_ceiling=1, node_retry_seconds=0.001)
+    said: list[str] = []
+
+    with pytest.raises(CoreUnreachable):
+        await run(built.config, transport=replies(dropped()).transport(), said=said.append)
+
+    assert said == [NO_BROWSER]
+
+
+async def test_a_node_says_the_node_variables_it_took_out_by_name(tmp_path: Path) -> None:
+    """ADR 0052 §14 on a node that builds the browser: the names, never the values."""
+    (tmp_path / "node.json").write_text(
+        json.dumps({"device_id": BORN["device_id"], "secret": BORN["secret"]}), encoding="utf-8"
+    )
+    built = world(tmp_path, node_retry_ceiling=1, node_retry_seconds=0.001)
+    said: list[str] = []
+
+    with pytest.raises(CoreUnreachable):
+        await run(
+            built.config,
+            transport=replies(dropped()).transport(),
+            said=said.append,
+            browser=NodeBrowser("The browser of this node: found.", removed=("NODE_OPTIONS",)),
+        )
+
+    assert said == ["The browser of this node: found.", removed_said(("NODE_OPTIONS",))]
+
+
+class Settling:
+    """An adapter whose close had to kill: what :meth:`NodeBrowser.closed` hands back."""
+
+    def __init__(self) -> None:
+        self.settled = False
+
+    async def settle(self, grace: object) -> tuple[str, ...]:
+        self.settled = True
+        return ("chrome.exe", "node")
+
+
+async def test_the_node_closes_its_browser_as_it_ends_and_says_what_was_killed(
+    tmp_path: Path,
+) -> None:
+    """S1, 5: the node's end closes its browser — here the end is the ceiling of a Core that never
+    answers, raised through ``run`` — and says what the close had to kill, on its error stream."""
+    (tmp_path / "node.json").write_text(
+        json.dumps({"device_id": BORN["device_id"], "secret": BORN["secret"]}), encoding="utf-8"
+    )
+    adapter = Settling()
+    built = dataclasses.replace(
+        world(tmp_path, node_retry_ceiling=1, node_retry_seconds=0.001),
+        browser=NodeBrowser("found", adapter),  # type: ignore[arg-type]
+    )
+    said: list[str] = []
+
+    with pytest.raises(CoreUnreachable):
+        await run(
+            built.config, world=built, transport=replies(dropped()).transport(), said=said.append
+        )
+
+    assert adapter.settled
+    assert said == [killed_at_the_end(("chrome.exe", "node"))]
+
+
+async def test_a_node_whose_close_kills_nothing_says_nothing(tmp_path: Path) -> None:
+    (tmp_path / "node.json").write_text(
+        json.dumps({"device_id": BORN["device_id"], "secret": BORN["secret"]}), encoding="utf-8"
+    )
+    built = world(tmp_path, node_retry_ceiling=1, node_retry_seconds=0.001)
+    said: list[str] = []
+
+    with pytest.raises(CoreUnreachable):
+        await run(
+            built.config, world=built, transport=replies(dropped()).transport(), said=said.append
+        )
+
+    assert said == []
 
 
 async def test_the_stop_a_nodes_tool_hears_is_never_raised() -> None:

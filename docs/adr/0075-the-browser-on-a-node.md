@@ -53,6 +53,83 @@ ed è un cambio di ciò che decide.
 **Il costo, a voce alta**: sul PC un gesto chiede anche dove sul Mac una policy lo copre. Il proprietario è
 [M13.8](../milestones/M13.8.md): chi sceglie la macchina può preferire il Core quando lì una policy copre.
 
+### 2. Che cosa viaggia, e il nodo che costruisce il browser
+
+**`browser.read` e `browser.act` entrano in `VERIFIED_ON_THE_NODE`**, con `fs.read` e `fs.write`: il loro verifier guarda la
+pagina nel browser che l'ha aperta, e su un nodo quel browser è del nodo. **Un nodo li costruisce solo con il loro verifier**
+(`carried`), e **solo con la riga `ELA_NODE_BROWSER=1` del suo `.env`** (risposta 275): il browser su una macchina lo accende chi
+la usa, una volta, su quella macchina; senza la riga nessun tool del browser, e `ela node run` lo dice in una riga. Con la riga,
+**il browser c'è all'avvio o non c'è**: su Windows il Chrome installato della cartella dei programmi (§4); altrove il browser del
+lock, la Chrome Headless Shell, se è installato. La domanda «c'è?» è asincrona e `build_node` no: il nodo la fa **nel suo avvio
+asincrono, prima di costruire** (`the_node_s_browser`), e passa a `build_node` ciò che ha trovato: **`build_node` prende un
+settimo parametro dichiarato, `browser`** (ADR 0040 ne contava sei).
+
+**L'ambiente chiuso del browser del nodo** è quello di ADR 0052 §10 — le quattro chiavi del Core —, con **il `PATH` vuoto su
+Windows** (risposta 238): attraverso il driver libuv aggiunge al browser le variabili di Windows che gli mancano, dall'ambiente
+del driver, cioè del nodo (la 266 (c) di M13.11; E:19). **E niente `NODE_`**: il nodo che costruisce il browser le toglie dal
+proprio ambiente, dal prefisso, prima che il driver le erediti, e le dice per nome — la frase di `ela serve` (ADR 0052 §14, qui
+rivisto: «il nodo non lo fa» non vale più per un nodo che costruisce il browser).
+
+**La stanza delle pagine di un nodo non tiene niente** (`KeptNowhere`): uno step che lascia la sua pagina, e quello che la
+continua, non vanno su un nodo finché una pagina non si tiene su un nodo fra due step (S4 di M13.11): ogni pagina che uno step del
+nodo apre va al suo verifier, che la chiude con il suo sguardo.
+
+**La fine del nodo chiude il browser** — anche al `Ctrl-C` —, con il limite della chiusura di `ela serve`
+(`BROWSER_CLOSE_GRACE_SECONDS`): il nodo alza la fermata del suo browser, ogni pagina si chiude, e passato il limite ciò che
+l'adapter ha avviato è ucciso e detto sullo stderr di `ela node run`, come ogni uccisione di una chiusura che passa il limite.
+
+Le due metà della fermata dei due tool, nella forma di ADR 0054 §3 — **sul nodo il punto è l'ordine mandato** finché non c'è lo
+strato della fermata (ADR 0080):
+
+| Capability | `here` | `on_a_node` |
+|---|---|---|
+| `browser.read` | `the navigation` | la busta |
+| `browser.act` | `the first gesture` | la busta |
+
+**Che cosa smette di essere provato quando il verifier gira sul nodo**, nella forma di ADR 0048 §12, per le due:
+
+| Capability | Il verifier legge | Dal nodo prova | Dal nodo non prova | Legge la macchina |
+|---|---|---|---|---|
+| `browser.read` | la pagina, nel browser del nodo che l'ha aperta | che il nodo dice di aver riguardato la pagina, ancora sul sito, e di averci trovato il testo che il piano chiedeva | che la pagina fosse quella; che il testo sia quello; che il browser fosse il Chrome che il nodo ha detto all'avvio; che a verificare sia stato il codice del Core | `True`, del nodo |
+| `browser.act` | la pagina, nel browser del nodo che l'ha aperta, dopo i gesti | che il nodo dice di aver riguardato la pagina dopo i gesti, ancora sul sito, e di averci trovato il testo atteso | le stesse cose; che il gesto sia andato; che i campi riempiti siano quelli della domanda; che il verifier sia girato dopo il tool | `True`, del nodo |
+
+**Che cosa il Core prova ancora**: che il verdetto viene dal nodo a cui il lavoro era affidato, in tempo, con le condizioni del
+piano e i codici del verifier (ADR 0048 §12). **La versione del nodo** resta dichiarata e non risolta.
+
+### 3. I pesi di ADR 0048 §13, riletti
+
+**I pesi restano come sono**, e chi sceglie la macchina resta di [M13.8](../milestones/M13.8.md). Con il Mac sotto corrente e
+libero 50 a 35, il Mac; sotto corrente e occupato da un tool 30 a 35, a batteria e libero 30 a 35, a batteria e occupato 10 a 35:
+il PC. **I pesi sono in parte ciò che il nodo dice di sé**: la prestazione la dichiara il nodo (`ELA_NODE_PERFORMANCE`), e carico,
+stato e alimentazione li porta il suo battito; con `HIGH` un PC onesto fa 50 e pareggia il Mac libero sotto corrente — decide il
+primo —, e uno che mente fa 60 e prende ogni step del browser di un task che può viaggiare. «50 a 35» vale per un nodo che dichiara
+`UNKNOWN`. **Solo per un task che dichiara di poter viaggiare**: un task nasce `LOCAL_ONLY`, e un nodo remoto non può avere quel
+tetto. **Detto a voce alta**: lo stesso piano riesce o fallisce secondo l'alimentatore. Il filo dei pesi è diventato rosso con
+questo strato, come doveva, e la risposta è questa.
+
+### 4. Il Chrome del PC: dove il nodo lo trova, che cosa ne guarda, che cosa dice
+
+**Un percorso solo**: `Google\Chrome\Application\chrome.exe` sotto **la cartella dei programmi della macchina, chiesta al
+sistema** all'avvio — `SHGetKnownFolderPath(FOLDERID_ProgramFiles)`, con `ctypes`: ciò che dice il sistema, non ciò che dice
+l'ambiente di chi ha lanciato il nodo —, che solo un amministratore scrive. **Mai `%LOCALAPPDATA%`**, che l'utente scrive: un
+Chrome installato per l'utente solo vuol dire nessun browser, e la riga dell'avvio lo dice. **Mai il `channel` di Playwright**,
+che su Windows cerca prima proprio lì: il driver lancia per `executable_path` esattamente il file che il nodo ha guardato. **Un
+Python a 32 bit** riceve dal sistema `Program Files (x86)`, e la riga dell'avvio lo dice.
+
+**Prima di ogni lancio** (`installed`): che il file ci sia e sia un file, né un link né un punto di rianalisi — `os.lstat` e
+l'attributo di Windows, microsecondi —. **All'avvio, la versione**, letta dal file (`GetFileVersionInfoW`, nel processo del
+nodo, nessun figlio). **Non lo sha256**, che cambia a ogni aggiornamento e non dice `<versione>\chrome.dll`; **non la firma**,
+che può chiedere in rete la revoca di un certificato — la leggono la misura (E0) e la prova.
+
+**Che cosa dice**: `ela node run` dice in una riga il Chrome che ha trovato — la versione e il percorso — o perché non ha
+costruito i tool del browser: la riga che manca, il Chrome che non c'è nella cartella dei programmi, quello installato per l'utente
+solo, la versione che non si legge.
+
+**Il sandbox: `chromium_sandbox` sì** per il Chrome installato (risposta 272). Senza, Playwright aggiunge `--no-sandbox`. Lo
+misurano «E2 senza account» — ogni renderer chiuso per il sistema e per `chrome://sandbox`, e la riga `<launching>` senza
+`--no-sandbox` (E:162) — ed «E7 S1 tutto insieme». **In sicurezza, a voce alta: il sandbox misurato vale per la versione
+misurata**, 158.0.8127.108 (E:13). Lo shell del Mac resta com'è (M13.4d).
+
 ## Conseguenze
 
 **Righe riviste** — gli ADR non si riscrivono: si leggono con questo accanto, e la riga «Stato:» di ciascuno lo dice,
@@ -60,6 +137,12 @@ con la sezione di questo ADR a cui guardare.
 
 - **ADR 0019** §4 — il nodo entra in **due** regole del Guardian, tutte e due per togliere: `ELSEWHERE` di ADR 0068 e
   `ON_A_NODE` (§1).
+- **ADR 0040** Conseguenze — `build_node` ha un settimo parametro dichiarato, `browser` (§2).
+- **ADR 0048** §12 e §13 — la tabella di ciò che smette di essere provato, per le due capability del browser che viaggiano; e i
+  pesi, riletti per il browser (§2, §3).
+- **ADR 0052** §2, §10 e §14 — il perimetro: il Core, e un nodo con la riga del browser; l'ambiente chiuso su Windows, con il
+  `PATH` vuoto e le variabili che libuv aggiunge dall'ambiente del driver; e «il nodo non lo fa: non costruisce il browser» (§2).
+- **ADR 0054** §3 — la tabella delle due metà, per `browser.read` e `browser.act` (§2).
 - **ADR 0068** §4 — «una regola sola lo legge, solo per togliere» diventa due; e `device_id=None` arriva al predicato come
   «non detto», non come un nodo: `ELSEWHERE` lo tratta com'era, `ON_A_NODE` no (§1).
 - **ADR 0071** §2 — la tabella del predicato del suo giorno, senza `ON_A_NODE`; e `POLICY_VERSION`, che da `v0.5` passa a

@@ -8,6 +8,7 @@
   2026-10-01 con le domande 1–17; i numeri di §13 sono la misura del 2026-10-01.
   **ADR 0059 §8** (M13.1e): il protocollo di §8 per `docs/outcomes.txt` vale anche per la ragione di una fine, con le righe «perché no» di `docs/milestones/M13.1e.md`.
   **Rivista da ADR 0072 (M13.9d)** il 2026-11-18: §11 — il «ferma» a metà di uno step del browser chiude entro il caso peggiore di ADR 0072 §1, la formula delle costanti, per la strada della scadenza (ADR 0072 §1).
+  **Rivista da ADR 0075 (M13.11)** il 2026-12-10: §3 — la tabella delle due metà, per `browser.read` e `browser.act`: sul nodo la busta (ADR 0075 §2).
 - **Data:** 2026-09-30
 - **Riferimenti spec:** §14, §15, §18, §19, §32, §33, §51, §52, §53, §63, §65
 - **Milestone:** M6.3c

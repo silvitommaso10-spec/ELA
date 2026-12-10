@@ -140,6 +140,7 @@ VARIABLES: tuple[tuple[str, str | None], ...] = (
     ("ELA_NODE_PERFORMANCE", "UNKNOWN"),
     ("ELA_NODE_RETRY_SECONDS", "5.0"),
     ("ELA_NODE_RETRY_CEILING", "60"),
+    ("ELA_NODE_BROWSER", "0"),
 )
 """Every optional variable, with ELA's own default beside it — the required ones are in
 :data:`REQUIRED`.

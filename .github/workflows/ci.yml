@@ -159,6 +159,21 @@ jobs:
       - name: Install dependencies
         run: uv sync --locked
 
+      # M13.11, answer 277 (ADR 0075 §4): the node's browser on Windows is the installed Chrome of
+      # the folder of the programs, and the job uses the one of the runner's image. Its absence is
+      # red, never a skip: this step asks the system for the folder, as the node does, and fails
+      # without the file. If a first run says the image has none, a line here installs it.
+      - name: The installed Chrome is where the node looks for it
+        shell: pwsh
+        run: |
+          $programs = [Environment]::GetFolderPath('ProgramFiles')
+          $chrome = Join-Path $programs 'Google\Chrome\Application\chrome.exe'
+          if (-not (Test-Path -LiteralPath $chrome -PathType Leaf)) {
+            Write-Error "no Chrome at $chrome"
+            exit 1
+          }
+          (Get-Item -LiteralPath $chrome).VersionInfo.FileVersion
+
       # No `-q`: `addopts` has one, and with two pytest drops the line of counts criterion 17 reads.
       # `-ra` names every skip with its reason — the Darwin kit's and the 0o600 bits' among them —
       # because a skip the summary does not name is a defence that does not exist (review of dec. G),
@@ -171,4 +186,4 @@ jobs:
       # The files reserved to Windows are named here, one by one (M13.3, form J; ADR 0048): the ones
       # left out are in `tests/windows.py`, with the reason, and a test fails for a file in neither.
       - name: The node's suite
-        run: uv run pytest -p no:cacheprovider --no-cov -ra tests/node tests/conformance tests/composition/test_build_node.py tests/infrastructure/machine/test_acl_smoke.py tests/infrastructure/machine/test_power_smoke.py tests/tools/test_paths_windows.py tests/tools/test_fs_windows.py tests/composition/test_own_command.py tests/scripts/test_the_fences_on_windows.py tests/scripts/test_misura_m13_11_windows.py
+        run: uv run pytest -p no:cacheprovider --no-cov -ra tests/node tests/conformance tests/composition/test_build_node.py tests/infrastructure/machine/test_acl_smoke.py tests/infrastructure/machine/test_power_smoke.py tests/tools/test_paths_windows.py tests/tools/test_fs_windows.py tests/composition/test_own_command.py tests/scripts/test_the_fences_on_windows.py tests/scripts/test_misura_m13_11_windows.py tests/infrastructure/machine/test_chrome.py tests/composition/test_the_node_s_browser.py

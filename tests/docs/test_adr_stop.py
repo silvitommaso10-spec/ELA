@@ -49,6 +49,10 @@ def test_the_table_of_the_two_halves_is_production(tmp_path: Path) -> None:
     guided = ADR_PATH.with_name("0060-guided-browser.md").read_text(encoding="utf-8")
     accounts = ADR_PATH.with_name("0063-browser-with-your-accounts.md").read_text(encoding="utf-8")
     files = ADR_PATH.with_name("0066-browser-files.md").read_text(encoding="utf-8")
+    # The rows of the browser that travels (M13.11, ADR 0075 §2): read last, so its row of
+    # ``browser.read`` and ``browser.act`` is the one that holds — the table of ADR 0054 §3 stays
+    # as it was written, revised openly.
+    node = ADR_PATH.with_name("0075-the-browser-on-a-node.md").read_text(encoding="utf-8")
     rows = {
         match.group(1): (match.group(2), match.group(3))
         for line in (
@@ -56,6 +60,7 @@ def test_the_table_of_the_two_halves_is_production(tmp_path: Path) -> None:
             *guided.splitlines(),
             *accounts.splitlines(),
             *files.splitlines(),
+            *node.splitlines(),
         )
         if (match := ROW.match(line))
     }

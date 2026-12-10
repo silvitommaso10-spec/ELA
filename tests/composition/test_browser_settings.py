@@ -79,7 +79,10 @@ def test_the_node_neither_reads_nor_asks_for_the_sites(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
     """Decision 1: the ``.env`` of the PC stays as it is. The node's settings have no such field,
-    and load without the line."""
+    and load without the line. **Rewritten openly on 2026-12-10** (M13.11, ADR 0075 §2; answer
+    275): the node has **one** field about the browser, ``ELA_NODE_BROWSER`` — the switch that
+    turns its browser on —, and still none about the sites, which reach it in each order of a
+    read (answer 273)."""
     declare(monkeypatch, tmp_path)
     monkeypatch.delenv(SITES)
     monkeypatch.setenv("ELA_NODE_STATE_DIR", str(tmp_path / "node"))
@@ -91,4 +94,5 @@ def test_the_node_neither_reads_nor_asks_for_the_sites(
         for section in type(config).model_fields
         for name in type(getattr(config, section)).model_fields
     }
-    assert not any("browser" in name for name in fields)
+    assert [name for name in fields if "browser" in name] == ["node_browser"]
+    assert not any("sites" in name for name in fields)

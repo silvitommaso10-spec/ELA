@@ -1,16 +1,20 @@
-"""``browser.read`` and ``browser.act`` do not travel, and a test says so (M13.4 form A, ADR 0052
-§2).
+"""What of the browser travels, and what stays (M13.4 form A, ADR 0052 §2; M13.11, ADR 0075 §2).
 
-Their verifier looks at a page that lives in a process of **this** machine — the kind of thing ADR
-0038 §14 already counts as the machine —, and no node carries it: the third answer of ADR 0048 §7.
-The orchestrator refuses a node that is not ``local`` with ``UNVERIFIABLE`` **even if it declared
-the tool**, shown here on a node built to win on points, so that «it went to ``local``» cannot be
-the points instead of the filter.
+Until M13.11 no capability of the browser travelled: their verifier looks at a page that lives in a
+process of the machine that opened it, and no node carried one — the third answer of ADR 0048 §7.
+**Rewritten openly on 2026-12-10** (M13.11, S1, 1): ``browser.read`` and ``browser.act`` are in
+``VERIFIED_ON_THE_NODE`` — a node that built them carries their verifier —, and they go to a node
+that wins on points; **every other capability of the browser stays** ``UNVERIFIABLE`` on every node,
+**even one that declared the tool and would win on points** — the login (M13.21), the guided
+sessions (M13.23), the four files from the browser (ADR 0066 §4), and the two «with your accounts»
+until S2 —, so that «it went to ``local``» cannot be the points instead of the filter. And a node
+that does not declare a tool that travels gets ``MISSING_TOOL``.
 """
 
 from __future__ import annotations
 
 from datetime import timedelta
+from typing import Any, Final
 
 import pytest
 
@@ -23,33 +27,58 @@ from ela.domain import (
     PowerSource,
     PrivacyLevel,
 )
-from ela.permissions import BROWSER_ACT, BROWSER_READ
+from ela.permissions import (
+    BROWSER_ACT,
+    BROWSER_ACT_AS_YOU,
+    BROWSER_DOWNLOAD,
+    BROWSER_DOWNLOAD_AS_YOU,
+    BROWSER_GUIDED,
+    BROWSER_GUIDED_AS_YOU,
+    BROWSER_LOGIN,
+    BROWSER_READ,
+    BROWSER_READ_AS_YOU,
+    BROWSER_UPLOAD,
+    BROWSER_UPLOAD_AS_YOU,
+)
 from ela.testing.fakes import (
     FakeAuditLog,
-    FakeBrowser,
     FakeCapabilityRegistry,
     FakeClock,
     FakeDeviceRegistry,
     FakeIdGenerator,
     FakeTool,
     FakeToolRegistry,
+    FakeVerifier,
     FakeVerifierRegistry,
 )
 from ela.tools import VERIFIED_ON_THE_NODE
-from ela.tools.verifiers import BrowserActVerifier, BrowserReadVerifier
 from tests.devices.nodes import node, step
 from tests.domain.examples import TASK_ID
 
+TRAVELS: Final = (BROWSER_READ, BROWSER_ACT)
+"""What of the browser a node verifies on its own machine (ADR 0075 §2)."""
 
-@pytest.mark.parametrize(
-    ("capability", "tool"), [(BROWSER_READ, "browser-read"), (BROWSER_ACT, "browser-act")]
+STAYS: Final = (
+    BROWSER_LOGIN,
+    BROWSER_GUIDED,
+    BROWSER_GUIDED_AS_YOU,
+    BROWSER_DOWNLOAD,
+    BROWSER_DOWNLOAD_AS_YOU,
+    BROWSER_UPLOAD,
+    BROWSER_UPLOAD_AS_YOU,
+    BROWSER_READ_AS_YOU,
+    BROWSER_ACT_AS_YOU,
 )
-async def test_a_page_is_opened_here_and_the_other_node_is_refused_as_unverifiable(
-    capability: CapabilityId, tool: str
-) -> None:
+"""Every other capability of the browser: what no node verifies today."""
+
+
+async def placed(capability: CapabilityId, far_tools: tuple[str, ...]) -> tuple[Any, Any]:
+    """Where a step of ``capability`` goes, between ``local`` with the tool and a winning node with
+    ``far_tools`` — the verifier reading the machine, as every verifier of the browser does."""
+    tool = str(capability).replace(".", "-")
     far = node(
-        "mac-lontano",
-        tools=(tool,),
+        "pc-lontano",
+        tools=far_tools,
         privacy=PrivacyLevel.TRUSTED,
         performance=PerformanceClass.HIGH,
         network=NetworkKind.LOCAL,
@@ -62,30 +91,55 @@ async def test_a_page_is_opened_here_and_the_other_node_is_refused_as_unverifiab
     for device in (node("local", tools=(tool,)), far):
         await port.register(device.model_copy(update={"last_seen_at": clock.now()}))
     audit = FakeAuditLog()
-    browser = FakeBrowser()
     orchestrator = DeviceOrchestrator(
         DeviceRegistry(port, clock, audit, FakeIdGenerator(), heartbeat_ttl=timedelta(seconds=60)),
         FakeToolRegistry([FakeTool(capability, clock, FakeIdGenerator(), name=tool)]),
         audit,
         FakeIdGenerator(),
         clock,
-        verifiers=FakeVerifierRegistry(
-            [BrowserReadVerifier(browser, 30.0), BrowserActVerifier(browser, 30.0)]
-        ),
+        verifiers=FakeVerifierRegistry([FakeVerifier(capability, reads_the_machine=True)]),
         capabilities=FakeCapabilityRegistry(),
         carried=VERIFIED_ON_THE_NODE,
     )
-
-    placed = await orchestrator.place(
+    decided = await orchestrator.place(
         step(capabilities=(capability,), goal="aprire una pagina"),
         task_id=TASK_ID,
         max_privacy=PrivacyLevel.TRUSTED,
     )
+    return decided, far
 
-    assert placed.device is not None and placed.device.id == LOCAL_DEVICE_ID
-    refused = {judged.device_id: judged.refusals for judged in placed.scores}
+
+@pytest.mark.parametrize("capability", TRAVELS)
+async def test_the_browser_without_accounts_goes_to_a_node_that_wins_on_points(
+    capability: CapabilityId,
+) -> None:
+    decided, far = await placed(capability, (str(capability).replace(".", "-"),))
+
+    assert decided.device is not None and decided.device.id == far.id
+
+
+@pytest.mark.parametrize("capability", TRAVELS)
+async def test_a_node_without_the_tool_is_refused_as_missing_it(capability: CapabilityId) -> None:
+    decided, far = await placed(capability, ())
+
+    assert decided.device is not None and decided.device.id == LOCAL_DEVICE_ID
+    refused = {judged.device_id: judged.refusals for judged in decided.scores}
+    assert refused[far.id] == (Refusal.MISSING_TOOL,)
+
+
+@pytest.mark.parametrize("capability", STAYS)
+async def test_every_other_capability_of_the_browser_stays_here_even_against_a_winner(
+    capability: CapabilityId,
+) -> None:
+    decided, far = await placed(capability, (str(capability).replace(".", "-"),))
+
+    assert decided.device is not None and decided.device.id == LOCAL_DEVICE_ID
+    refused = {judged.device_id: judged.refusals for judged in decided.scores}
     assert refused[far.id] == (Refusal.UNVERIFIABLE,)
 
 
-def test_no_node_carries_the_browser_s_verifiers() -> None:
-    assert {BROWSER_READ, BROWSER_ACT}.isdisjoint(VERIFIED_ON_THE_NODE)
+def test_a_node_carries_the_verifiers_of_the_two_and_of_no_other_capability_of_the_browser() -> (
+    None
+):
+    assert set(TRAVELS) <= VERIFIED_ON_THE_NODE
+    assert set(STAYS).isdisjoint(VERIFIED_ON_THE_NODE)

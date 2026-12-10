@@ -16,9 +16,19 @@ macOS and Windows lives here; what is not goes behind a port, in the shape of
 
 from __future__ import annotations
 
+import sys
+from collections.abc import Callable
+
 import httpx
 
-from ela.composition.node import NodeWorld, build_node
+from ela.composition.node import (
+    NodeBrowser,
+    NodeWorld,
+    build_node,
+    killed_at_the_end,
+    removed_said,
+    the_node_s_browser,
+)
 from ela.composition.settings import NodeConfig
 from ela.node.client import NodeClient, Reply, open_node_client
 from ela.node.errors import (
@@ -85,12 +95,18 @@ async def join_or_read(
     return client
 
 
+def _to_the_error_stream(line: str) -> None:
+    print(line, file=sys.stderr, flush=True)
+
+
 async def run(
     config: NodeConfig,
     *,
     join: str | None = None,
     world: NodeWorld | None = None,
     transport: httpx.AsyncBaseTransport | None = None,
+    said: Callable[[str], None] = _to_the_error_stream,
+    browser: NodeBrowser | None = None,
 ) -> None:
     """Be a node until something says to stop (dec. C).
 
@@ -103,16 +119,45 @@ async def run(
     ``world`` and ``transport`` are the seams, and they are the **tests'**: the conformance kit
     drives the acts one at a time and builds its own :class:`Node`, so the caller of this function
     is the command — and, in ``tests/node/``, whatever is driving the whole cycle at once.
+
+    **The browser is asked first** (M13.11, ADR 0075 §3; S1, 5): whether it is there is an
+    asynchronous question, and :func:`build_node` is not. ``said`` writes the node's lines — the
+    browser found, or why there is none; the ``NODE_`` variables taken out; what a closing of the
+    browser killed —, on the error stream of ``ela node run`` by default. **And the browser is
+    closed as the node ends**, a ``Ctrl-C`` included — ``asyncio.run`` cancels this coroutine, and
+    the closing runs before the loop is gone —, with the limit of ``ela serve``'s. ``browser`` is
+    a seam of the tests', beside ``world``: what the start-up would have found.
     """
     # An ``if`` and not ``build_node(config) if world is None else world``: a ternary carries no
     # arc, so the arm **production** takes — building the world from the configuration — would be
     # reported as covered by tests that all pass one in. It is rule 37's argument, one package
     # over: the side that does not run costs the 100% branch gate nothing.
     built: NodeWorld
-    if world is None:  # noqa: SIM108 — a ternary carries no arc; see above
-        built = build_node(config)
+    if world is None:
+        if browser is None:
+            browser = await the_node_s_browser(config, said=said)
+        said(browser.said)
+        if browser.removed:
+            said(removed_said(browser.removed))
+        built = build_node(config, browser=browser)
     else:
         built = world
+    try:
+        await _served(built, config, join=join, transport=transport)
+    finally:
+        killed = await built.browser.closed()
+        if killed:
+            said(killed_at_the_end(killed))
+
+
+async def _served(
+    built: NodeWorld,
+    config: NodeConfig,
+    *,
+    join: str | None,
+    transport: httpx.AsyncBaseTransport | None,
+) -> None:
+    """The node's life once it is built: the speech swept, its identity, and the cycle."""
     built.sweep_speech()
     try:
         client = await join_or_read(built, code=join, transport=transport)

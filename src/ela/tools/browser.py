@@ -63,6 +63,7 @@ from ela.permissions import (
 )
 from ela.ports import (
     CONTINUES,
+    ENVELOPE,
     NAVIGATION,
     Browser,
     BrowserFailed,
@@ -865,8 +866,11 @@ class BrowserReadTool(_BrowserTool):
     continuing: ClassVar[str] = READS_ON
     acts: ClassVar[bool] = False
     under_the_root: ClassVar[bool] = False
-    stop_point: ClassVar[StopPoint] = StopPoint(here=NAVIGATION, on_a_node=None)
-    """The visit is the effect: the adapter listens right before the navigation (M6.3c)."""
+    stop_point: ClassVar[StopPoint] = StopPoint(here=NAVIGATION, on_a_node=ENVELOPE)
+    """The visit is the effect: the adapter listens right before the navigation (M6.3c). **On a
+    node, since M13.11** (ADR 0075 §3), the point is the order sent — :data:`ENVELOPE` —: the stop
+    of the task reaches the node with the stratum of the stop (ADR 0080), and until then it does
+    not."""
 
     def __init__(
         self,
@@ -959,13 +963,14 @@ class BrowserActTool(_BrowserTool):
     continuing: ClassVar[str] = ACTS_ON
     acts: ClassVar[bool] = True
     under_the_root: ClassVar[bool] = False
-    stop_point: ClassVar[StopPoint] = StopPoint(here=FIRST_GESTURE, on_a_node=None)
+    stop_point: ClassVar[StopPoint] = StopPoint(here=FIRST_GESTURE, on_a_node=ENVELOPE)
     """Before the first gesture (decision 2 of M6.3c); the navigation before it is listened to
     without being this tool's point, and after it no gesture follows a stop (decision 5). **One
     point declared, and the stop heard before every gesture and inside every wait** (M13.10,
     decision 41 of its review): once a gesture is made the tool ends the step itself, with
     ``browser.stopped`` and the gestures counted — never the executor's «stopped before it
-    acted», which would be false."""
+    acted», which would be false. **On a node** (M13.11, ADR 0075 §3) the point is the order sent,
+    :data:`ENVELOPE`, until the stratum of the stop (ADR 0080)."""
 
     async def prospect_place(self, place: str, values: tuple[str, ...] = ()) -> Prospect:
         """Whether a gesture on the site ``place`` could start now — asked by the birth of a policy,

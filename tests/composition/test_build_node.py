@@ -57,6 +57,7 @@ from ela.routing.policy import Route
 from ela.testing.fakes import FakeClock, FakeIdGenerator, FakeSpeech
 from ela.tools import (
     DIRECTORY_MODE,
+    FS_READ,
     FS_READ_TOOL_NAME,
     FS_WRITE,
     FS_WRITE_TOOL_NAME,
@@ -104,7 +105,10 @@ def test_it_builds_neither_the_browser_s_tools_nor_its_browser(tmp_path: Path) -
     """M13.4 form A and C12: the process of the node imports the adapter — ``ela.composition`` is
     one package, and ``root.py`` sits beside ``node.py`` —, and that starts nothing. What matters is
     what
-    is built, and a test on the module alone would pass while the process imports it."""
+    is built, and a test on the module alone would pass while the process imports it.
+    ***Since 2026-12-10*** (M13.11, ADR 0075 §2): a node builds them with the line of the browser
+    and the browser its start-up found (``tests/composition/test_the_node_s_browser.py``) —
+    without them, as here, still neither."""
     built = build_node(config(tmp_path), speech=FakeSpeech())
 
     names = {tool.name for tool in built.tools.tools()}
@@ -149,6 +153,9 @@ def test_it_builds_nothing_that_decides(tmp_path: Path) -> None:
         "power",
         "permissions",
         "speech_dir",
+        # M13.11 (ADR 0075 §2): the browser the start-up found — an adapter and its stop, which
+        # run pages; nothing in it decides.
+        "browser",
     }
     assert not hasattr(built, "database")
     assert not hasattr(built, "guardian")
@@ -546,7 +553,10 @@ def test_a_node_with_a_root_builds_the_filesystem_and_carries_its_verifiers(tmp_
     built = build_node(rooted(tmp_path / "state", tmp_path / "files"), speech=FakeSpeech())
 
     assert {tool.name for tool in built.tools.tools()} >= {FS_READ_TOOL_NAME, FS_WRITE_TOOL_NAME}
-    assert {v.capability_id for v in built.verifiers.verifiers()} == VERIFIED_ON_THE_NODE
+    # Without a browser the node verifies the filesystem alone (M13.11: the browser's two come
+    # with the browser, ``tests/composition/test_the_node_s_browser.py``).
+    assert {v.capability_id for v in built.verifiers.verifiers()} == {FS_READ, FS_WRITE}
+    assert {FS_READ, FS_WRITE} < VERIFIED_ON_THE_NODE
 
 
 def test_a_node_without_a_root_builds_neither_tool_nor_verifier(tmp_path: Path) -> None:

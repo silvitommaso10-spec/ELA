@@ -23,7 +23,7 @@ ROOT: Final = Path(__file__).resolve().parents[2]
 ADRS: Final = ROOT / "docs" / "adr"
 ADR_PATH: Final = ADRS / "0075-the-browser-on-a-node.md"
 REVISED_MARK: Final = "**Rivista da ADR 0075 (M13.11)**"
-REVISED: Final[frozenset[str]] = frozenset({"0019", "0068", "0071"})
+REVISED: Final[frozenset[str]] = frozenset({"0019", "0040", "0048", "0052", "0054", "0068", "0071"})
 """What the commits of S1 revise so far: each section that arrives with its code brings its own."""
 
 

@@ -672,8 +672,8 @@ PRODUCTION: dict[str, tuple[str | None, str | None]] = {
     "fs.read": (None, ENVELOPE),
     "fs.write": ("the first write to the disk", ENVELOPE),
     "terminal.run": ("the exec of the program", None),
-    "browser.read": ("the navigation", None),
-    "browser.act": ("the first gesture", None),
+    "browser.read": ("the navigation", ENVELOPE),  # M13.11, ADR 0075 §2: it travels
+    "browser.act": ("the first gesture", ENVELOPE),  # M13.11, ADR 0075 §2: it travels
     "browser.guided": ("the launch of the session", None),
     "browser.read_as_you": ("the navigation", None),
     "browser.act_as_you": ("the first gesture", None),
