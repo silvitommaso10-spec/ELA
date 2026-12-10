@@ -96,6 +96,12 @@ strato della fermata (ADR 0080):
 **Che cosa il Core prova ancora**: che il verdetto viene dal nodo a cui il lavoro era affidato, in tempo, con le condizioni del
 piano e i codici del verifier (ADR 0048 §12). **La versione del nodo** resta dichiarata e non risolta.
 
+**La storia della conformità** (la quindicesima, `what_the_browser_reads_on_the_node_is_verified_there`): l'ordine di una lettura
+porta il sito dichiarato, il browser del nodo legge, il verdetto viaggia in busta e chiude lo step, e la traccia dice dove è stato
+preso; e una pagina del nodo che, allo sguardo, mostra un altro testo fa fallire lo step mentre il browser del Core mostra quello
+del risultato — un verifier sul Core avrebbe detto sì. La recitano i tre kit, con un browser che è un copione; il Core della
+storia ha anche il suo, così che nessun Chrome parta.
+
 ### 3. I pesi di ADR 0048 §13, riletti
 
 **I pesi restano come sono**, e chi sceglie la macchina resta di [M13.8](../milestones/M13.8.md). Con il Mac sotto corrente e

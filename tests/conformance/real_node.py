@@ -56,6 +56,7 @@ one thing the fake node could not show, because its "new process" was the same P
 
 from __future__ import annotations
 
+import asyncio
 from collections.abc import Mapping
 from dataclasses import replace
 from pathlib import Path
@@ -64,7 +65,7 @@ from typing import Any
 from httpx import ASGITransport
 
 from ela.composition import NodeConfig, NodeFilesystemSettings, NodeSettings, build_node
-from ela.composition.node import ACL_SINCE, online_player
+from ela.composition.node import ACL_SINCE, NodeBrowser, online_player
 from ela.domain import PowerSource
 from ela.node import (
     Node,
@@ -79,7 +80,7 @@ from ela.node import (
 from ela.providers.anthropic import AnthropicSettings
 from ela.providers.elevenlabs import ElevenLabsSettings
 from ela.routing import RoutingSettings
-from ela.testing.fakes import FakeClock, FakePower, FakeSpeech
+from ela.testing.fakes import FakeBrowser, FakeClock, FakePage, FakePower, FakeSpeech
 from ela.tools import FS_WRITE, ToolRegistry
 from ela.tools.settings import VoiceSettings
 from tests.conformance.driver import Answered, Conformance, NodeDriver
@@ -136,6 +137,7 @@ class RealNode:
         tools: tuple[str, ...] | None = None,
         fs_root: Path | None = None,
         liar: bool = False,
+        page: FakePage | None = None,
     ) -> None:
         self._world = world
         self._system = system
@@ -169,6 +171,11 @@ class RealNode:
             # The first interpreter a Windows node accepts, named (M14.1): the kit is about the
             # contract, and left to the machine a Windows kit is refused on a 3.12.3.
             python_version=ACL_SINCE,
+            browser=None
+            if page is None
+            else NodeBrowser(
+                "The browser of this node: a script.", FakeBrowser(page), asyncio.Event()
+            ),
         )
         if liar:
             # The world the composition built, with its ``fs.write`` swapped for one that lies
@@ -357,6 +364,7 @@ class RealNodeKit:
         tools: tuple[str, ...] | None = None,
         fs_root: Path | None = None,
         liar: bool = False,
+        page: FakePage | None = None,
     ) -> RealNode:
         """Enrolled through the routes of M12.1, reporting once so the registry finds it available.
 
@@ -372,6 +380,7 @@ class RealNodeKit:
             tools=tools,
             fs_root=fs_root,
             liar=liar,
+            page=page,
         )
         born = await node.enroll(await world.issue(privacy))
         assert born.status == 201, born.body

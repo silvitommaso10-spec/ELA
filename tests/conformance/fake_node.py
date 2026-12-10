@@ -21,9 +21,19 @@ from collections.abc import Mapping
 from pathlib import Path
 from typing import Any
 
+from ela.composition.node import KeptNowhere
 from ela.domain import CapabilityId, ExecutionStatus, PermissionDecision
+from ela.permissions import BROWSER_READ
 from ela.ports import NotAllowedError, ToolPort, VerifierPort
-from ela.testing.fakes import DEFAULT_START, FakeClock, FakeIdGenerator, FakeSpeech, FakeStop
+from ela.testing.fakes import (
+    DEFAULT_START,
+    FakeBrowser,
+    FakeClock,
+    FakeIdGenerator,
+    FakePage,
+    FakeSpeech,
+    FakeStop,
+)
 from ela.tools import (
     FS_READ,
     FS_WRITE,
@@ -34,6 +44,8 @@ from ela.tools import (
     FsWriteVerifier,
     SpeakTool,
 )
+from ela.tools.browser import BROWSER_TIMEOUT_SECONDS, BrowserReadTool, Browsing
+from ela.tools.verifiers import BrowserReadVerifier
 from tests.conformance.driver import Answered, Conformance, NodeDriver
 from tests.conformance.liar import SilentWrite
 
@@ -59,6 +71,7 @@ class FakeNode:
         clock: FakeClock,
         fs_root: Path | None = None,
         liar: bool = False,
+        page: FakePage | None = None,
     ) -> None:
         self._world = world
         self._fs_root = fs_root
@@ -91,6 +104,17 @@ class FakeNode:
                 FS_READ: FsReadVerifier(fs_root, protected={}),
                 FS_WRITE: FsWriteVerifier(fs_root, protected={}),
             }
+        if page is not None:
+            # The node's browser, a script (M13.11, ADR 0075): ``browser.read`` and its verifier,
+            # which looks at the page of this browser — the node's, never the Core's. Built with no
+            # site: the boundary of a read arrives with its order.
+            browser = FakeBrowser(page)
+            self._tools[BROWSER_READ] = BrowserReadTool(
+                Browsing(sites=()), browser, clock, self._ids, pages=KeptNowhere()
+            )
+            self._verifiers[BROWSER_READ] = BrowserReadVerifier(
+                browser, float(BROWSER_TIMEOUT_SECONDS)
+            )
         self.order: Mapping[str, Any] | None = None
         """The last order this node received, as it received it."""
         self.held: dict[str, Any] | None = None
@@ -193,7 +217,14 @@ class FakeNode:
         verifier = None if conditions is None else self._verifiers[capability]
         envelope: dict[str, Any]
         try:
-            result = await tool.execute(decision, dict(order["arguments"]), FakeStop())
+            # The boundary of a read is its order's (M13.11, answer 273); every other call has none.
+            sites = order.get("sites")
+            result = await tool.execute(
+                decision,
+                dict(order["arguments"]),
+                FakeStop(),
+                sites=None if sites is None else tuple(str(site) for site in sites),
+            )
         except NotAllowedError:
             envelope = {"form": "refused"}
         except Exception as raised:  # noqa: BLE001 — a node reports the type, never the message
@@ -298,6 +329,7 @@ class FakeNodeKit:
         tools: tuple[str, ...] | None = None,
         fs_root: Path | None = None,
         liar: bool = False,
+        page: FakePage | None = None,
     ) -> FakeNode:
         """Enrolled through the routes of M12.1, reporting once so the registry finds it available.
 
@@ -312,6 +344,7 @@ class FakeNodeKit:
             clock=FakeClock(ONE_HOUR_BEHIND),
             fs_root=fs_root,
             liar=liar,
+            page=page,
         )
         born = await node.enroll(await world.issue(privacy))
         assert born.status == 201, born.body

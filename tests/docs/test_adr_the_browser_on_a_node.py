@@ -172,3 +172,11 @@ def test_the_debt_of_adr_0066_is_paid_where_stato_reads_it() -> None:
 
     assert "### 9. Il debito di ADR 0066 §10, saldato" in text
     assert "saldato da ADR 0075 §9" in (ROOT / "docs" / "STATO.md").read_text(encoding="utf-8")
+
+
+def test_the_story_of_the_conformance_is_named_by_its_key() -> None:
+    """§2: the fifteenth story, by the key the driver holds."""
+    from tests.conformance.driver import STORIES
+
+    story = "what_the_browser_reads_on_the_node_is_verified_there"
+    assert story in STORIES and f"`{story}`" in ADR_PATH.read_text(encoding="utf-8")

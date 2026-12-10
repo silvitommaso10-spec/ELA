@@ -56,9 +56,11 @@ from ela.domain import (
     TaskEventType,
     TaskId,
 )
+from ela.testing.fakes import FakePage
 from ela.tools.verifiers import SPEECH_TEXT_MATCHES, SPEECH_TOOK_REAL_TIME
 from tests import machines
 from tests.api.support import echo_plan, note_plan
+from tests.conformance.conftest import CORE_PAGE_TEXT, SITE
 from tests.conformance.driver import Conformance, NodeDriver, NodeKit, needs
 from tests.conformance.fake_node import FAKE
 from tests.conformance.real_node import MACOS, WINDOWS
@@ -772,3 +774,70 @@ async def test_story_a_node_that_brings_no_verdict_is_not_believed(
     error = verified[-1].error
     assert error is not None and error.code == "verification.failed"
     assert [f["code"] for f in error.details["failures"]] == ["verification.missing"]  # type: ignore[index, union-attr]
+
+
+# ----------------------------------------------------------------------------------------
+# 15. What the browser reads on the node is verified there (M13.11, ADR 0075)
+# ----------------------------------------------------------------------------------------
+
+
+def read_plan() -> dict[str, Any]:
+    """A plan of one ``browser.read`` step of the declared site: ``LOW``, never asked."""
+    return {
+        "goal": "leggere una pagina da un'altra macchina",
+        "steps": [
+            {
+                "id": "7d1e5a42-3c6b-4e8f-a1d2-9b0c8e7f6a15",
+                "goal": "read",
+                "required_capabilities": ["browser.read"],
+                "arguments": {"site": SITE, "path": "/", "purpose": "la storia 15 del contratto"},
+                "risk": "LOW",
+                "expected_result": "the text of the page",
+                "success_conditions": ["browser.text_matches"],
+                "requires_authorization": False,
+            }
+        ],
+    }
+
+
+async def test_story_what_the_browser_reads_on_the_node_is_verified_there(
+    browsing: Conformance, kit: NodeKit
+) -> None:
+    """S1 of M13.11, the first way. The order of a read carries the declared site — the node
+    reads no ``ELA_BROWSER_SITES`` (answer 273) —, the node's browser reads the page, the verdict
+    of the node's verifier travels in the envelope and closes the step, and the trail says where
+    it was taken."""
+    needs(kit, "what_the_browser_reads_on_the_node_is_verified_there")
+    node = await kit.node(browsing, page=FakePage(texts={None: CORE_PAGE_TEXT}))
+    task_id, _, order = await taken(browsing, kit, read_plan(), node=node)
+
+    delivered = await node.deliver(await node.run(order))
+
+    assert order["sites"] == [SITE]
+    assert order["success_conditions"] == ["browser.text_matches"]
+    assert delivered.status == 200 and delivered.body["step"] == "COMPLETED"
+    verified = [e for e in await audit(browsing, task_id) if e.event_type is E.EXECUTION_VERIFIED]
+    assert verified[-1].payload["passed"] is True
+    assert verified[-1].payload["verified_on"] == node.device_id
+
+
+async def test_story_a_page_that_changed_on_the_node_is_not_saved_by_the_core_s_page(
+    browsing: Conformance, kit: NodeKit
+) -> None:
+    """S1 of M13.11, the other way: the node's page shows, at the verifier's look, another text
+    than the one the tool read, while the Core's own browser shows the text the result carries —
+    a verifier on the Core would have said yes. The node's verifier looks at the node's page, and
+    the step fails."""
+    needs(kit, "what_the_browser_reads_on_the_node_is_verified_there")
+    node = await kit.node(
+        browsing,
+        page=FakePage(texts={None: CORE_PAGE_TEXT}, changes_to={None: "un altro testo"}),
+    )
+    task_id, _, order = await taken(browsing, kit, read_plan(), node=node)
+
+    delivered = await node.deliver(await node.run(order))
+
+    assert delivered.status == 200 and delivered.body["step"] == "FAILED"
+    verified = [e for e in await audit(browsing, task_id) if e.event_type is E.EXECUTION_VERIFIED]
+    assert verified[-1].payload["passed"] is False
+    assert verified[-1].payload["verified_on"] == node.device_id

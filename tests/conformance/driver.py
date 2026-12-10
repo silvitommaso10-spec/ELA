@@ -37,7 +37,7 @@ from fastapi import FastAPI
 from httpx import ASGITransport, AsyncClient
 
 from ela.composition import Ela
-from ela.testing.fakes import FakeClock
+from ela.testing.fakes import FakeClock, FakePage
 
 STORIES: tuple[str, ...] = (
     "enrolled_and_reports",
@@ -54,9 +54,11 @@ STORIES: tuple[str, ...] = (
     "an_undeclared_task_never_arrives",
     "what_is_verified_only_here_never_arrives",
     "what_is_verified_on_the_node_is_verified_there",
+    "what_the_browser_reads_on_the_node_is_verified_there",
 )
 """The stories of dec. P, by key, in the order the spec lists them — thirteen, and since M13.3 a
-fourteenth (ADR 0048): the effect a node verifies on its own machine is verified there.
+fourteenth (ADR 0048): the effect a node verifies on its own machine is verified there; and since
+M13.11 a fifteenth (ADR 0075): what the node's browser read is verified on the node's page.
 
 Keys and not test names: a story is a *property of the protocol*, and the test that plays it may be
 renamed or split without the map of what a driver cannot do changing meaning. Every key here has a
@@ -251,6 +253,7 @@ class NodeKit(Protocol):
         tools: tuple[str, ...] | None = None,
         fs_root: Path | None = None,
         liar: bool = False,
+        page: FakePage | None = None,
     ) -> NodeDriver:
         """A node of this implementation, enrolled and ready: the Core minted its id and secret.
 
@@ -258,6 +261,8 @@ class NodeKit(Protocol):
         the verifiers it carries. ``liar`` swaps its ``fs.write`` for one that answers
         ``SUCCEEDED`` and writes nothing (:class:`~tests.conformance.liar.SilentWrite`) — the one
         way to build the false positive of ADR 0038 §14, since a real tool writes or fails.
+        ``page`` is what the node's browser shows (M13.11, ADR 0075): with it the node builds
+        ``browser.read`` and ``browser.act`` and their verifiers, on a browser that is a script.
         """
 
 
