@@ -214,7 +214,12 @@ def _handler(failure: Failure) -> Callable[[Request, Exception], Awaitable[Respo
                 title=failure.code.value,
                 text=said,
             )
-        return JSONResponse(status_code=failure.status, content=problem(failure.code, said))
+        # The third key of the cap's ``409`` (M13.11, ADR 0080): read off the one exception that
+        # carries it, and a boolean or nothing.
+        stopped = failed.stopped if isinstance(failed, AssignmentAtCapError) else None
+        return JSONResponse(
+            status_code=failure.status, content=problem(failure.code, said, stopped=stopped)
+        )
 
     return handle
 

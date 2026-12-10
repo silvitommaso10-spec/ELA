@@ -1086,11 +1086,16 @@ class WorkResultIn(BaseModel):
 
 
 class WorkRenewIn(BaseModel):
-    """A node asking for more time on the work it holds (ADR 0038 §13)."""
+    """A node asking for more time on the work it holds (ADR 0038 §13) — **or a question**
+    (M13.11, the stop; ADR 0080): right before the point of a tool, whether to pass it."""
 
     model_config = NODE_BODY
 
     assignment_id: UUID
+    question: bool = False
+    """**Who asks** (305): a question writes nothing while more than half of the TTL is left; the
+    cycle's renewal — and a node with the code of before, which sends no such key — writes as
+    always."""
 
 
 class DeliveredOut(BaseModel):
@@ -1102,10 +1107,15 @@ class DeliveredOut(BaseModel):
 
 
 class RenewedOut(BaseModel):
-    """The new deadline of work in hand. At its cap the answer is ``409``, not a later date."""
+    """The new deadline of work in hand. At its cap the answer is ``409``, not a later date — with
+    ``stopped`` inside its ``error`` (ADR 0080)."""
 
     assignment_id: UUID
     expires_at: datetime
+    stopped: bool
+    """**Whether the task has ended, read from the audit** (M13.11, the stop; 257, ADR 0080): a node
+    asking before the point of its tool does not pass it when this is true. A node with the code of
+    before reads ``expires_at`` alone, and is not told anything it does not read."""
 
 
 class ChainOut(BaseModel):

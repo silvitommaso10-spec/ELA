@@ -271,8 +271,14 @@ async def renew_work(body: WorkRenewIn, ela: ElaDep, identity: IdentityDep) -> R
     the expiry. At the cap ``409`` and the work expires when it says; an offer is ``404``, like
     work that is not yours, and expired work is ``410``.
     """
-    work = await ela.assignments.renew(AssignmentId(body.assignment_id), identity.node)
-    return RenewedOut(assignment_id=work.id, expires_at=work.expires_at)
+    work = await ela.assignments.renew(
+        AssignmentId(body.assignment_id), identity.node, question=body.question
+    )
+    return RenewedOut(
+        assignment_id=work.id,
+        expires_at=work.expires_at,
+        stopped=await ela.assignments.stopped(work.task_id),
+    )
 
 
 @router.post("/{device_id}/revoke")

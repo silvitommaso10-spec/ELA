@@ -117,9 +117,15 @@ class AssignmentAtCapError(Exception):
     not hold a step for ever.
     """
 
-    def __init__(self, assignment_id: UUID, expires_at: datetime) -> None:
+    def __init__(
+        self, assignment_id: UUID, expires_at: datetime, *, stopped: bool | None = None
+    ) -> None:
         self.assignment_id = assignment_id
         self.expires_at = expires_at
+        self.stopped = stopped
+        """**Whether the task of the work has ended in the audit** (M13.11, the stop; 301 (d);
+        ADR 0080): a question of a node at the cap is answered with it, as a ``200`` would be —
+        the one failure whose ``error`` carries a third key (ADR 0023 §10, revised)."""
         super().__init__(
             f"assignment {assignment_id} is at its cap: it expires at {expires_at.isoformat()}"
         )

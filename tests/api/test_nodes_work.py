@@ -662,3 +662,61 @@ async def test_a_delivery_holding_a_lone_surrogate_fails_the_step_with_a_name_of
     assert "\ud800" not in result["error"]["message"]
     assert "\\ud800" not in result["error"]["message"]
     assert (await client.post(f"/tasks/{task_id}/run")).json()["outcome"] == "failed"
+
+
+# ----------------------------------------------------------------------------------------
+# The question of a node before the point of its tool (M13.11, the stop; 301, 305; ADR 0080)
+# ----------------------------------------------------------------------------------------
+
+ANSWER_KEYS = {"assignment_id", "expires_at", "stopped"}
+"""The keys of the answer to a renewal, a closed world: a key more would be something every node
+receives and nobody decided to send (F.4)."""
+
+
+async def test_the_answer_of_a_renewal_has_its_keys_and_no_other(
+    client: AsyncClient, ela: Ela
+) -> None:
+    _, order, headers, _ = await taken(client, ela)
+
+    renewed = await client.post(
+        "/nodes/work/renew", json={"assignment_id": order["assignment_id"]}, headers=headers
+    )
+
+    assert renewed.status_code == 200, renewed.text
+    assert set(renewed.json()) == ANSWER_KEYS
+    assert renewed.json()["stopped"] is False
+
+
+async def test_a_question_with_time_left_moves_nothing_and_says_whether_to_stop(
+    client: AsyncClient, ela: Ela
+) -> None:
+    task_id, order, headers, _ = await taken(client, ela)
+    trail = len(await ela.repository.events(TaskId(UUID(task_id))))
+
+    asked = await client.post(
+        "/nodes/work/renew",
+        json={"assignment_id": order["assignment_id"], "question": True},
+        headers=headers,
+    )
+
+    assert asked.status_code == 200, asked.text
+    assert asked.json()["expires_at"] == order["expires_at"]
+    assert asked.json()["stopped"] is False
+    assert len(await ela.repository.events(TaskId(UUID(task_id)))) == trail
+
+
+async def test_a_question_after_the_user_s_stop_is_told_to_stop(
+    client: AsyncClient, ela: Ela
+) -> None:
+    """257: ``stopped`` from the audit of the task the user stopped through the API."""
+    task_id, order, headers, _ = await taken(client, ela)
+    await client.post(f"/tasks/{task_id}/cancel", json={"reason": "non mi serve più"})
+
+    asked = await client.post(
+        "/nodes/work/renew",
+        json={"assignment_id": order["assignment_id"], "question": True},
+        headers=headers,
+    )
+
+    assert asked.status_code == 200, asked.text
+    assert asked.json()["stopped"] is True

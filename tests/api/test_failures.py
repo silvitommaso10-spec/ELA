@@ -92,6 +92,7 @@ from ela.ports import (
     EnrollmentRoleError,
     IdentityConflictError,
     NotFoundError,
+    WireCode,
 )
 from ela.tasks.errors import GraphError, TaskError
 from tests.api.guided import MAX_COST, Guided, Script, guided
@@ -822,7 +823,13 @@ def told(response: Response) -> tuple[str, str]:
     console that cannot see the sites of a policy."""
     if surface_of(response.request.url.path) is None:
         body = response.json()
-        assert set(body) == {"error"} and set(body["error"]) == {"code", "message"}
+        # The one third key (M13.11, ADR 0080, revising ADR 0023 §10): the cap's ``409`` says
+        # whether the task has ended — rewritten openly from «two keys, always».
+        keys = {"code", "message"}
+        if body.get("error", {}).get("code") == WireCode.ASSIGNMENT_AT_CAP.value:
+            keys = {"code", "message", "stopped"}
+            assert isinstance(body["error"]["stopped"], bool)
+        assert set(body) == {"error"} and set(body["error"]) == keys
         return body["error"]["code"], body["error"]["message"]
     found = REFUSED_PAGE.search(response.text)
     assert found is not None, response.text

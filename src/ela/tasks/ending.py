@@ -27,7 +27,7 @@ from pydantic import JsonValue
 from ela.domain import AuditEvent, Task, TaskEvent, TaskEventType, TaskId, TaskState
 from ela.tasks.state_machine import TERMINAL_STATES
 
-__all__ = ["REASONED", "Ending", "of_the_audit", "of_the_trail"]
+__all__ = ["REASONED", "Ending", "ended", "of_the_audit", "of_the_trail"]
 
 REASONED: Final[frozenset[TaskState]] = frozenset(TERMINAL_STATES - {TaskState.COMPLETED})
 """The ends that say why: every one but ``COMPLETED``, which explains itself (M13.1c, ADR 0055).
@@ -60,6 +60,15 @@ def _text(value: JsonValue | None) -> str | None:
 
 def _task(value: JsonValue | None) -> TaskId | None:
     return None if (said := _text(value)) is None else TaskId(UUID(said))
+
+
+def ended(audit: Sequence[AuditEvent]) -> bool:
+    """**Whether one of the events of a task's audit wrote a final state** — ``payload.new_state``
+    among :data:`~ela.tasks.engine.TERMINAL_STATES` (M13.11, the stop; 257, ADR 0080): what the
+    renewal of a node's work answers in ``stopped``. The events of a step write
+    ``new_step_state``, and are not read as an end."""
+    finals = {state.value for state in TERMINAL_STATES}
+    return any(event.payload.get("new_state") in finals for event in audit)
 
 
 def of_the_audit(task: Task, audit: Sequence[AuditEvent]) -> Ending | None:
