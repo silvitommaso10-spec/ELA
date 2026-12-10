@@ -1007,9 +1007,20 @@ STOP_RAISER = Path(TASKS_DIR) / "engine.py"
 STOP_OF_A_CALL = "StopOfTask"
 STOPS_MODULE = Path("executive") / "stops.py"
 RAISE_METHOD = "set"
+# Rule 58, widened by M13.11 (the stop; ADR 0080 §1–§2; the adversary of the stop of the third part,
+# 10): **on a node** the stop of a tool's call is raised only where the question is answered — the
+# module of the node's stop, the one method of the answer —; and **for a node** the end of a task is
+# read only by the one module that composes ``stopped``: under the two packages that answer a node,
+# nobody else calls the reader of the end.
+NODE_STOP_MODULE = Path(NODE_DIR) / "stop.py"
+THE_ANSWER = "_question"
+END_READER = "ended"
+READING_FOR_A_NODE = ("api", "executive")
+STOP_COMPOSER = Path("executive") / "assignments.py"
 # Rule 59 (M6.3c, ADR 0054 §3): the stop of a task arrives per call, never at construction. The
 # names of its types, and the method that builds an object.
-STOP_TYPES = frozenset({"TaskStop", STOP_OF_A_CALL})
+STOP_TYPES = frozenset({"TaskStop", STOP_OF_A_CALL, "NodeStop"})
+"""``NodeStop`` since 2026-12-10 (M13.11, ADR 0080 §2): the node's stop is one per call too."""
 CONSTRUCTOR = "__init__"
 RESPOND_METHOD = "respond"
 # Rule 18 (ADR 0014 §10): the module of the verifiers, and the shared path classification the
@@ -1679,6 +1690,14 @@ def check_only_the_engine_raises_a_stop(pkg_root: Path) -> list[Violation]:
       raise it;
     * in the module of that stop, :data:`STOPS_MODULE`, any ``.set(...)``.
 
+    **Widened by M13.11** (the stop; ADR 0080): on a node the stop is raised by the answer to the
+    question, and the end of a task is read for a node in one place:
+
+    * in the module of the node's stop, :data:`NODE_STOP_MODULE`, a ``.set(...)`` outside the method
+      of the answer, :data:`THE_ANSWER`;
+    * under :data:`READING_FOR_A_NODE`, a call of the reader of the end, :data:`END_READER`, outside
+      :data:`STOP_COMPOSER` — the one module that composes ``stopped`` from the audit.
+
     **Its limit, written**: an event held under another name and raised elsewhere is not seen —
     the event can only be had from ``stop_signal``, and that is what the first half watches.
     """
@@ -1702,6 +1721,28 @@ def check_only_the_engine_raises_a_stop(pkg_root: Path) -> list[Violation]:
                 found.append(Violation(rule, name, f".{STOP_SIGNAL_METHOD}(", node.lineno))
             elif node.func.attr == RAISE_METHOD and relative == STOPS_MODULE:
                 found.append(Violation(rule, name, f".{RAISE_METHOD}(", node.lineno))
+        if relative == NODE_STOP_MODULE:
+            answered = {
+                id(inner)
+                for function in walked(tree)
+                if isinstance(function, ast.AsyncFunctionDef | ast.FunctionDef)
+                and function.name == THE_ANSWER
+                for inner in ast.walk(function)
+            }
+            found.extend(
+                Violation(rule, name, f".{RAISE_METHOD}(", node.lineno)
+                for node in walked(tree)
+                if isinstance(node, ast.Call)
+                and isinstance(node.func, ast.Attribute)
+                and node.func.attr == RAISE_METHOD
+                and id(node) not in answered
+            )
+        if relative.parts[0] in READING_FOR_A_NODE and relative != STOP_COMPOSER:
+            found.extend(
+                Violation(rule, name, f"{END_READER}(", node.lineno)
+                for node in walked(tree)
+                if isinstance(node, ast.Call) and _call_name(node.func) == END_READER
+            )
     return found
 
 
@@ -5140,6 +5181,13 @@ CONSTANTS: tuple[Constant, ...] = (
         "only-the-engine-raises-a-stop", "STOP_RAISER", EXEMPTION, by=WHOLE, adr="ADR 0054 §2"
     ),
     Constant("only-the-engine-raises-a-stop", "STOP_SIGNAL_METHOD", DETECTOR),
+    Constant("only-the-engine-raises-a-stop", "NODE_STOP_MODULE", DETECTOR),
+    Constant("only-the-engine-raises-a-stop", "END_READER", DETECTOR),
+    Constant("only-the-engine-raises-a-stop", "READING_FOR_A_NODE", DETECTOR),
+    Constant("only-the-engine-raises-a-stop", "THE_ANSWER", EXEMPTION, by=WHOLE, adr="ADR 0080 §2"),
+    Constant(
+        "only-the-engine-raises-a-stop", "STOP_COMPOSER", EXEMPTION, by=WHOLE, adr="ADR 0080 §1"
+    ),
     Constant(
         "only-the-engine-raises-a-stop",
         "ROOT_PACKAGE",

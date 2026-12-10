@@ -94,3 +94,18 @@ def test_the_story_it_names_is_the_sixteenth_of_the_contract() -> None:
 
     assert STORIES[15] == "the_stop_reaches_the_node_before_the_point"
     assert f"`{STORIES[15]}`" in adr_text() and "la sedicesima" in adr_text()
+
+
+def test_the_rules_it_widens_are_the_code_s() -> None:
+    """§6: rule 58 on the side of the node and for the reader of the end; rule 59, NodeStop."""
+    from tests.architecture import rules
+
+    text = " ".join(adr_text().split())
+
+    assert "NodeStop" in rules.STOP_TYPES and "`NodeStop`" in text
+    assert rules.THE_ANSWER == "_question" and f"`{rules.THE_ANSWER}`" in text
+    assert rules.END_READER == "ended" and f"`{rules.END_READER}`" in text
+    assert (
+        str(rules.STOP_COMPOSER) == "executive/assignments.py"
+        and "`executive/assignments.py`" in text
+    )

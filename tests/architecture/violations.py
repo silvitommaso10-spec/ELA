@@ -1579,6 +1579,32 @@ VIOLATIONS: tuple[Case, ...] = (
         "class StopOfTask:\n    def halt(self):\n        self._event.set()\n",
         ".set(",
     ),
+    Case(
+        # M13.11 (ADR 0080 §2): the node's stop raised by a listening, not by the answer to the
+        # question — a stop the Core did not say.
+        "the-node-s-stop-raised-outside-the-answer",
+        "only-the-engine-raises-a-stop",
+        "node/stop.py",
+        "class NodeStop:\n    def listen(self, where):\n        self._event.set()\n",
+        ".set(",
+    ),
+    Case(
+        # M13.11 (ADR 0080 §1): a route composing the stop for a node from the end, beside the one
+        # module that does.
+        "a-route-reads-the-end-for-a-node",
+        "only-the-engine-raises-a-stop",
+        "api/nodes.py",
+        "def renewed(audit):\n    return ended(audit)\n",
+        "ended(",
+    ),
+    Case(
+        # The executive too: only the module of the assignments composes ``stopped``.
+        "the-runner-reads-the-end-for-a-node",
+        "only-the-engine-raises-a-stop",
+        "executive/runner.py",
+        "from ela.tasks.ending import ended\ndef over(events):\n    return ended(events)\n",
+        "ended(",
+    ),
     # --- a-stop-arrives-per-call (rule 59, M6.3c) ---
     Case(
         # A launcher built with the stop of the first task it served.
@@ -1595,6 +1621,14 @@ VIOLATIONS: tuple[Case, ...] = (
         "tools/held.py",
         "class T:\n    stop: StopOfTask\n",
         "StopOfTask",
+    ),
+    Case(
+        # M13.11 (ADR 0080 §2): a tool built with the node's stop of the first call it served.
+        "a-tool-built-with-a-node-s-stop",
+        "a-stop-arrives-per-call",
+        "tools/asking.py",
+        "class T:\n    def __init__(self, stop: NodeStop) -> None:\n        self._stop = stop\n",
+        "NodeStop",
     ),
     Case(
         # The composition handing a stop out: it builds once, for every task.
@@ -2564,6 +2598,22 @@ ALLOWED: tuple[Case, ...] = (
         "every-launch-is-named",
         "infrastructure/machine/elsewhere.py",
         'def options():\n    """``ignore_default_args`` is never passed."""\n    return {}\n',
+        "",
+    ),
+    Case(
+        # M13.11 (ADR 0080 §2): the node's stop raised in the answer to the question.
+        "the-node-s-stop-raised-by-the-answer",
+        "only-the-engine-raises-a-stop",
+        "node/stop.py",
+        "class NodeStop:\n    async def _question(self, where):\n        self._event.set()\n",
+        "",
+    ),
+    Case(
+        # M13.11 (ADR 0080 §1): the module of the assignments composes ``stopped`` from the end.
+        "the-assignments-read-the-end",
+        "only-the-engine-raises-a-stop",
+        "executive/assignments.py",
+        "from ela.tasks.ending import ended\ndef stopped(events):\n    return ended(events)\n",
         "",
     ),
     Case(

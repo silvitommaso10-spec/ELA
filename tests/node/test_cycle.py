@@ -845,3 +845,33 @@ async def test_a_renewal_lost_before_the_expiry_is_asked_again_at_the_next_renew
         "/nodes/work/result",
     ]
     assert node.held is None
+
+
+async def test_the_cycle_reads_the_expiry_alone_and_a_key_it_does_not_know_changes_nothing(
+    tmp_path: Path,
+) -> None:
+    """F.4 (ADR 0080 §1): the cycle's renewal reads ``expires_at`` and nothing else — as the code of
+    before did —, so the ``stopped`` of M13.11, and any key after it, leaves a node of before as it
+    was. The other half: the same answer without the key is the same turn."""
+    for answered in (
+        {"expires_at": SOON.isoformat(), "stopped": False, "a key of tomorrow": [1, 2]},
+        {"expires_at": SOON.isoformat()},
+    ):
+        gate = asyncio.Event()
+        given = order(expires_at=NOW, decision=decision())
+        script = replies(
+            status(200, given),
+            ok({}),
+            opening(gate, ok({"assignment_id": given["assignment_id"], **answered})),
+            ok({"state": "DELIVERED", "step": "COMPLETED"}),
+        )
+        node, _ = node_of(gated(world(tmp_path, clock=FakeClock(NOW)), gate), script)
+
+        await node.turn()
+
+        assert [path for _, path in script.seen] == [
+            "/nodes/work",
+            "/nodes/heartbeat",
+            "/nodes/work/renew",
+            "/nodes/work/result",
+        ]

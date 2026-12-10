@@ -99,6 +99,31 @@ I codici che i tool aggiungono a quelli che gli ADR di prima scrivono:
 
 `browser.upload` e `browser.upload_as_you`, che fanno gesti con lo stesso codice di `browser.act`, non lo aggiungono: non viaggiano.
 
+### 5. Il ciclo che non abbandona il suo tool (301 (f))
+
+**Un Core che riparte a metà step**: la domanda non ha risposta (§2), e la busta resta al nodo e si consegna al ritorno. Perché sia
+vero, **un battito o un rinnovo del ciclo che non trovano il Core non escono più dal ciclo lasciando il tool in corsa**: prima della
+scadenza che il ciclo ha letto si richiede al rinnovo dopo, con la regola di oggi; passata quella scadenza si smette di chiedere e si
+aspetta il tool, come al tetto. Il nodo è sequenziale, e la presa rifiuta un nodo con una presa viva: un secondo lavoro arriva solo dopo
+la scadenza della prima assegnazione.
+
+### 6. Le regole d'architettura
+
+**La regola 58 si allarga** (`only-the-engine-raises-a-stop`): **sul nodo** l'evento della fermata di una chiamata si alza solo nella
+risposta alla domanda — `_question` di `ela.node.stop`, e nessun'altra riga di quel modulo —; **per un nodo** la fine di un task si
+legge in un posto solo — sotto `api` ed `executive` nessuno chiama `ended` fuori da `executive/assignments.py`, il modulo che compone
+`stopped` —. **La regola 59** (`a-stop-arrives-per-call`) prende `NodeStop` fra i tipi della fermata: anche la fermata del nodo arriva
+per chiamata. I casi negativi sono nella suite d'architettura.
+
+### 7. Che cosa si perde rispetto al Core (301 (g); i doveri 1 e 10)
+
+| Che cosa | Sul Core | Su un nodo |
+|---|---|---|
+| **un «ferma» mentre una navigazione è appesa** | la chiude | non la interrompe: finisce alla scadenza del tool, e nessun gesto parte dopo |
+| **la finestra di una domanda** | quasi zero: l'evento è alzato dopo l'audit | un «ferma» scritto dopo che il Core ha composto la risposta, e prima del punto, non ferma quel punto: la durata di una domanda |
+| **un'attesa di un elemento** | la mette in corsa con la fermata | non sente la fermata: finisce quando l'elemento compare, o alla scadenza con `element.missing` |
+| **il punto di un risultato** | `PASSED` o `NOT_REACHED` | una busta `result` dice sempre «ha agito»: soltanto `stopped` e `unanswered` dicono «non ha agito» |
+
 ## Conseguenze
 
 **Righe riviste** — gli ADR non si riscrivono: si leggono con questo accanto, e la riga «Stato:» di ciascuno lo dice,
@@ -106,7 +131,8 @@ con la sezione di questo ADR a cui guardare.
 
 - **ADR 0023** §10 — la forma unica degli errori ha una terza chiave, `stopped`, nel `409` di un rinnovo al tetto (§1).
 - **ADR 0038** §4 — la busta ha cinque forme: `stopped` e `unanswered` accanto alle tre, ciascuna sola, da un tool che chiede (§2).
-- **ADR 0054** §3 — la metà sul nodo ha un secondo valore, la domanda, per i quattro tool del browser che viaggiano (§3).
+- **ADR 0054** §2, §3 — la regola 58 si allarga al lato del nodo e al lettore della fine (§6); la metà sul nodo ha un secondo
+  valore, la domanda, per i quattro tool del browser che viaggiano (§3).
 
 ### Ciò che questo ADR dichiara e non risolve
 
