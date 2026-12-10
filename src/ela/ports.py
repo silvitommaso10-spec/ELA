@@ -134,6 +134,7 @@ __all__ = [
     "Clock",
     "Command",
     "CommandLauncher",
+    "CoreUnanswered",
     "DOWNLOAD_GESTURE",
     "DeviceRegistryPort",
     "DeviceRevokedError",
@@ -204,6 +205,7 @@ __all__ = [
     "ModelProvider",
     "ModelRouterPort",
     "NAVIGATION",
+    "NODE_UNANSWERED",
     "NOT_HELD",
     "NO_LOGIN_FORM",
     "NO_SITES",
@@ -242,6 +244,7 @@ __all__ = [
     "ProfileUnsafe",
     "Prospect",
     "ProviderRegistryPort",
+    "QUESTION",
     "ROUTING_EMPTY_ROUTES",
     "ROUTING_ERROR_CODES",
     "ROUTING_UNKNOWN_PROVIDER",
@@ -388,6 +391,14 @@ class WireCode(StrEnum):
 
 class PortError(Exception):
     """Base class of every error a port may raise, so a caller can catch them in one clause."""
+
+
+class CoreUnanswered(PortError):
+    """**The question of a node had no answer that can be read as a yes** (M13.11, the stop; 301
+    (c), (d); ADR 0080): no answer in time, a failure of the transport, a ``5xx``; or an answer of
+    the Core that the work is no longer the node's — ``404``, ``410``, ``401`` —, or of another
+    shape. **Not** :class:`ToolStopped`: the tool does not pass its point, and the step says so
+    with its own code, :data:`NODE_UNANSWERED`."""
 
 
 def named(key: object) -> str:
@@ -1695,6 +1706,16 @@ def audited_numbers(declared: frozenset[str], output: JsonMapping) -> dict[str, 
 ENVELOPE: Final = "the envelope"
 """The point of no return of a step placed on a node (M6.3c, ADR 0054 §3): the order goes out as the
 answer to the node's own request, and the stop of a task does not reach the node."""
+QUESTION: Final = "the question"
+"""**The second half a tool that travels may have** (M13.11, the stop; 301; ADR 0080): on a node the
+tool asks the Core, right before its point, whether its task has ended — :meth:`TaskStop.asked` —,
+and does not pass the point on a yes, on a no answer, or on an answer it cannot read. The tools of
+the browser that travel and have a point: ``browser.read``, ``browser.act`` and the two «with your
+accounts»."""
+NODE_UNANSWERED: Final = "node.unanswered"
+"""The code of a step on a node whose question had no answer that can be read as a yes before a
+point (M13.11, the stop; ADR 0080): not a stop — the answer was missing, or the work was no longer
+the node's —, and ``retryable``."""
 
 
 @dataclass(frozen=True, slots=True)
@@ -1736,6 +1757,16 @@ class TaskStop(Protocol):
         """What completes when the task is stopped: what a launcher races a running program
         against. A sync member that hands out the awaitable, so the port has one mode — a sync
         one, because :meth:`listen` must not yield the loop (ADR 0005 §1)."""
+
+    def asked(self, where: str) -> Awaitable[object]:
+        """**What a tool awaits right before** :meth:`listen` **at** ``where``, **or before**
+        :meth:`is_set` (M13.11, the stop; 301; ADR 0080). A sync member that hands out the wait, as
+        :meth:`stopped`. **On the Core the wait is already done** — the stop is the event the engine
+        raises after the audit — and awaiting it yields nothing. **On a node it is the question**:
+        the stop asks the Core, and on a yes it raises its own event, so :meth:`listen` raises
+        :class:`ToolStopped` as on the Core. Awaited, it raises :class:`CoreUnanswered` when the
+        Core gave no answer that can be read as a yes — a tool does not pass its point then.
+        **No ``await`` of ELA stands between its end and the listening**."""
 
 
 @runtime_checkable

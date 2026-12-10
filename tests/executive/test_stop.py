@@ -137,6 +137,13 @@ class _Unheard:
     def stopped(self) -> Awaitable[object]:
         return asyncio.Event().wait()
 
+    def asked(self, where: str) -> Awaitable[object]:
+        """Already done: nothing asks (M13.11, the stop; ADR 0080)."""
+        del where
+        future: asyncio.Future[object] = asyncio.get_running_loop().create_future()
+        future.set_result(None)
+        return future
+
 
 def hooked_world(**options: Any) -> tuple[World, Hooked]:
     built = world()

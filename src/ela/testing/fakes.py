@@ -124,6 +124,7 @@ from ela.ports import (
     CallRequest,
     Clock,
     Command,
+    CoreUnanswered,
     DeviceRevokedError,
     Downloaded,
     DownloadNotStarted,
@@ -1034,12 +1035,19 @@ class FakeStop:
     listened at, in order: what a test reads to know the tool listened where it declared.
     """
 
-    def __init__(self, *, stopped: bool = False, after: str | None = None) -> None:
+    def __init__(
+        self, *, stopped: bool = False, after: str | None = None, unanswered: str | None = None
+    ) -> None:
         self.event = asyncio.Event()
         if stopped:
             self.event.set()
         self.after = after
         self.listened: list[str] = []
+        self.asked_at: list[str] = []
+        """Every place the tool asked at, in order (M13.11, the stop; ADR 0080)."""
+        self.unanswered = unanswered
+        """The place where the question gets no answer: awaited there, :meth:`asked` raises
+        :class:`~ela.ports.CoreUnanswered` — the node's Core that did not answer."""
 
     def listen(self, where: str) -> None:
         self.listened.append(where)
@@ -1053,6 +1061,14 @@ class FakeStop:
 
     def stopped(self) -> Awaitable[object]:
         return self.event.wait()
+
+    def asked(self, where: str) -> Awaitable[object]:
+        self.asked_at.append(where)
+        return self._answer(where)
+
+    async def _answer(self, where: str) -> None:
+        if where == self.unanswered:
+            raise CoreUnanswered(f"the Core did not answer before {where}")
 
 
 class ToolCall(NamedTuple):

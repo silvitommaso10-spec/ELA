@@ -92,6 +92,12 @@ class _NeverStopped:
     def stopped(self) -> Awaitable[object]:
         return asyncio.Event().wait()
 
+    def asked(self, where: str) -> Awaitable[object]:
+        del where
+        future: asyncio.Future[object] = asyncio.get_running_loop().create_future()
+        future.set_result(None)
+        return future
+
 
 NEVER_STOPPED: Final = _NeverStopped()
 
