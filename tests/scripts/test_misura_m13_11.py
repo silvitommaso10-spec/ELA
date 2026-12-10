@@ -531,8 +531,8 @@ class FakePc:
             )
         return self.window or a_window()
 
-    def window_first(self, chrome: Path, folder: Path, pages: Any) -> Any:
-        self.browsers.append(("window_first", chrome, folder))
+    def window_first(self, chrome: Path, folder: Path, pages: Any, extra: Mapping[str, str]) -> Any:
+        self.browsers.append(("window_first", chrome, folder, dict(extra)))
         return self.first_window or a_first_window()
 
     def s1_together(self, chrome: Path, folder: Path, pages: Any) -> Any:
@@ -3992,6 +3992,101 @@ def test_e3_the_window_first_has_the_rule_written_before_the_numbers(
     assert text in line, line
     calls = [one for one in fake.browsers if one[0] == "window_first"]
     assert len(calls) == 1 and calls[0][1] == fake.program_files_chrome()
+
+
+def not_drawn() -> Any:
+    """A step of E1 as step (i) went on the PC of 2026-12-10 (E:22–:23, :37): up, nothing asked."""
+    return a_window(navigated=False, drawn=False)
+
+
+def test_e3_the_window_first_launches_with_the_step_of_e1_that_passed(tmp_path: Path) -> None:
+    """Decision 300 (d): «E3 la finestra prima» launches with the environment of the step of E1
+    that passed — on the PC of 2026-12-10 step (ii) only (E:37, :59) —, never with step (i)'s
+    because it comes first: at ``248e0d0`` it did, and the window did not draw (E:275, :277)."""
+    fake = with_chrome(FakePc(e_windows={"chiuso": not_drawn()}))
+    report = measured(tmp_path, fake, "E")
+
+    windows = [one for one in fake.browsers if one[0] == "window_alone"]
+    first = next(one for one in fake.browsers if one[0] == "window_first")
+    assert windows[1][3] and first[3] == windows[1][3]
+    assert "E3 la finestra prima — l'ambiente: quello del gradino (ii) di E1" in report.text
+
+
+def test_e3_the_window_first_launches_with_step_i_when_step_i_passed(tmp_path: Path) -> None:
+    fake = with_chrome(FakePc())
+    report = measured(tmp_path, fake, "E")
+
+    first = next(one for one in fake.browsers if one[0] == "window_first")
+    assert first[3] == {}
+    assert "E3 la finestra prima — l'ambiente: quello del gradino (i) di E1" in report.text
+
+
+def test_e3_the_window_first_is_skipped_when_no_step_of_e1_passed(tmp_path: Path) -> None:
+    fake = with_chrome(FakePc(e_windows={"chiuso": not_drawn(), "windows": not_drawn()}))
+    report = measured(tmp_path, fake, "E")
+
+    assert not [one for one in fake.browsers if one[0] == "window_first"]
+    assert report.rows["E3 la finestra prima"] == verdict("SALTATO")
+    line = next(
+        one for one in report.text.splitlines() if "E3 la finestra prima —" in one and "]" in one
+    )
+    assert "nessun gradino di E1 è passato" in line, line
+
+
+def test_e3_the_window_first_says_not_read_of_the_holders_it_did_not_read(tmp_path: Path) -> None:
+    """Decision 300 (d): with the page not drawn the script does not ask the Restart Manager, and
+    «chi tiene lockfile prima: nessuno» (E:275) was the empty value of its structure, not a
+    reading."""
+    measure = script()
+    assert measure.WindowFirst(measure.Launched(True, None)).holders_before is None
+    assert measure.WindowFirst(measure.Launched(True, None)).holders_after is None
+    fake = with_chrome(
+        FakePc(first_window=measure.WindowFirst(measure.Launched(True, None), pid=30))
+    )
+    report = measured(tmp_path, fake, "E")
+
+    said = "E3 la finestra prima — la pagina disegnata: no; chi tiene lockfile prima: non letto"
+    assert said in report.text
+    assert report.rows["E3 la finestra prima"] == verdict("SALTATO")
+
+
+def test_e3_the_window_first_says_not_read_in_its_verdict_for_holders_it_never_read() -> None:
+    """Decision 300 (d): holders that were never read — ``None``, not a refusal of the Restart
+    Manager — make the row SALTATO, and its sentence says «non letto»."""
+    measure = script()
+    for which in ("holders_before", "holders_after"):
+        word, stops, text = measure.first_verdict(a_first_window(**{which: None}))
+        assert (word, stops) == ("SALTATO", False)
+        assert text == "chi tiene lockfile non si legge — non letto", text
+
+
+def test_the_body_of_window_first_launches_with_the_variables_it_is_given(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The body of ``Pc.window_first`` up to its launch (decision 300 (d)): the closed environment
+    with the empty ``PATH``, and the variables of the step of E1 that passed. ``Popen`` is a fake
+    that refuses, so nothing is launched and the body ends at its first refusal."""
+    measure = script()
+    folder = tmp_path / "ela-misura-m1311-test" / "profili" / "e3-finestra-prima"
+    folder.mkdir(parents=True)
+    seen: dict[str, Any] = {}
+
+    def refused(argv: Sequence[str], **kwargs: Any) -> Any:
+        seen.update(kwargs, argv=list(argv))
+        raise OSError(5, "negato")
+
+    monkeypatch.setattr(measure.subprocess, "Popen", refused)
+    pc = measure.Pc()
+    pc._win = Handles({})
+    pages = measure.Pages()
+    try:
+        first = pc.window_first(tmp_path / "chrome.exe", folder, pages, {"SYSTEMROOT": "C:\\W"})
+    finally:
+        pages.close()
+
+    assert (seen["env"]["PATH"], seen["env"]["SYSTEMROOT"]) == ("", "C:\\W")
+    assert seen["argv"][-2] == "--disable-breakpad"
+    assert not first.launched.started and first.launched.error == 5
 
 
 @pytest.mark.parametrize(

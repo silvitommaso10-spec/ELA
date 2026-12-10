@@ -710,7 +710,9 @@ class Machine(Protocol):
         look: bool = False,
     ) -> Window: ...
     def foreign_chrome(self) -> bool | Failure: ...
-    def window_first(self, chrome: Path, folder: Path, pages: Pages) -> WindowFirst: ...
+    def window_first(
+        self, chrome: Path, folder: Path, pages: Pages, extra: Mapping[str, str]
+    ) -> WindowFirst: ...
     def s1_together(self, chrome: Path, folder: Path, pages: Pages) -> Together: ...
     def timed(
         self, pages: Pages, path: str, folder: Path, *, chrome: Path, profile: bool
@@ -2495,12 +2497,18 @@ class Pc:
         except Exception as error:  # noqa: BLE001 — what the browser raises is the answer
             return Failure(f"{type(error).__name__}: {first_line(str(error))}")
 
-    def window_first(self, chrome: Path, folder: Path, pages: Pages) -> WindowFirst:
+    def window_first(
+        self, chrome: Path, folder: Path, pages: Pages, extra: Mapping[str, str]
+    ) -> WindowFirst:
         """«E3 la finestra prima» (decision 284): the installed Chrome launched alone as the window
         of the login, on a free folder of the script, with a page of the script; who holds
         ``lockfile`` once it drew; then, with the window still up, a launch through the driver on
         the same folder; a second after, whether the window is still up and who holds ``lockfile``;
-        then the window closed member by member, and verified."""
+        then the window closed member by member, and verified.
+
+        **With the environment of the step of E1 that passed** — the closed one with the empty
+        ``PATH``, and ``extra`` (decision 300 (d)): at ``248e0d0`` it was step (i)'s, the one E1
+        showed not to draw (E:22–:23), and the row was SALTATO (E:277)."""
         folder.joinpath(PREFERENCES_FILE[0]).mkdir(mode=PROFILE_MODE)
         folder.joinpath(*PREFERENCES_FILE).write_text(
             json.dumps(with_preferences({})), encoding="utf-8"
@@ -2510,7 +2518,7 @@ class Pc:
         try:
             process = subprocess.Popen(
                 window_argv(chrome, folder, pages.url(page), breakpad=True),
-                env=self._closed_empty(),
+                env={**self._closed_empty(), **extra},
                 stdin=subprocess.DEVNULL,
                 stdout=subprocess.DEVNULL,
                 stderr=subprocess.DEVNULL,
@@ -2833,6 +2841,12 @@ class Found:
     """The folder E1's step (i) used, its close verified: E2 «con il profilo» runs on it (286)."""
     window_reason: str = "il gradino (i) di E1 non è partito"
     """Why E2 «con il profilo» took a new folder, when it did."""
+    window_step: dict[str, str] | None = None
+    """The variables of the first step of E1 that passed — ``{}`` for step (i), the variables of
+    Windows for step (ii) —, or ``None`` when none did: «E3 la finestra prima» launches with them
+    (decision 300 (d)); at ``248e0d0`` it launched with step (i)'s, which did not draw."""
+    window_step_label: str = ""
+    """Which step that was: ``(i)`` or ``(ii)``."""
 
 
 def sac_on(reading: int | str | Failure) -> bool | None:
@@ -4530,11 +4544,12 @@ class WindowFirst:
     launched: Launched
     pid: int | None = None
     drawn: bool = False
-    holders_before: tuple[tuple[int, str], ...] | Failure = ()
+    holders_before: tuple[tuple[int, str], ...] | Failure | None = None
+    """``None`` when not read — the page not drawn —: never «nobody» (decision 300 (d), E:275)."""
     second: Attempt | None = None
     seconds: float = 0.0
     alive_after: bool = False
-    holders_after: tuple[tuple[int, str], ...] | Failure = ()
+    holders_after: tuple[tuple[int, str], ...] | Failure | None = None
     closed: Killed | None = None
 
 
@@ -5740,6 +5755,8 @@ def e1(report: Report, machine: Machine, found: Found, work: Work, pages: Pages)
         )
         word, _, text = window_verdict(window)
         report.fact(f"{label} il gradino: {word} — {text}")
+        if word == "PASSATO" and found.window_step is None:
+            found.window_step, found.window_step_label = dict(extra), label
         steps.append((label, window))
     word, stops, text = e1_verdict(steps, list(added))
     report.row(E1_ROW, word, text, stops=stops, stopping=WINDOW_AND_S2)
@@ -5838,7 +5855,17 @@ def e3(report: Report, machine: Machine, found: Found, work: Work, pages: Pages)
         return
     held = machine.held(pages.url("/"), work.profile("e3"), found.chrome, installed=True)
     held_rows(report, held, "E3")
-    first = machine.window_first(found.chrome, work.profile("e3-finestra-prima"), pages)
+    if found.window_step is None:
+        report.row(
+            E3_FIRST,
+            "SALTATO",
+            "nessun gradino di E1 è passato: la riga non ha un ambiente in cui la finestra disegni",
+        )
+        return
+    report.fact(f"{E3_FIRST} — l'ambiente: quello del gradino {found.window_step_label} di E1")
+    first = machine.window_first(
+        found.chrome, work.profile("e3-finestra-prima"), pages, found.window_step
+    )
     report.fact(f"{E3_FIRST} — la finestra: {said_of(first.launched)}")
     report.fact(
         f"{E3_FIRST} — la pagina disegnata: {'sì' if first.drawn else 'no'}; chi tiene lockfile "
@@ -5866,7 +5893,10 @@ def e3(report: Report, machine: Machine, found: Found, work: Work, pages: Pages)
     report.row(E3_FIRST, word, text, stops=stops)
 
 
-def holders_said(holders: tuple[tuple[int, str], ...] | Failure) -> str:
+def holders_said(holders: tuple[tuple[int, str], ...] | Failure | None) -> str:
+    """Who holds ``lockfile`` as a line says it: ``None`` is «non letto», never «nessuno»."""
+    if holders is None:
+        return "non letto"
     return f"non letti — {holders.said}" if isinstance(holders, Failure) else counted(holders)
 
 
@@ -5907,16 +5937,16 @@ def first_verdict(first: WindowFirst) -> tuple[str, bool, str]:
         touched.append("la finestra è uscita")
     before, after = first.holders_before, first.holders_after
     if (
-        not isinstance(before, Failure)
-        and not isinstance(after, Failure)
+        isinstance(before, tuple)
+        and isinstance(after, tuple)
         and [pid for pid, _ in before] != [pid for pid, _ in after]
     ):
         touched.append("chi tiene lockfile è cambiato")
     if touched:
         return "RIAPRE", False, "; ".join(touched)
-    if isinstance(before, Failure) or isinstance(after, Failure):
-        unread = before if isinstance(before, Failure) else after
-        said = unread.said if isinstance(unread, Failure) else ""
+    if not isinstance(before, tuple) or not isinstance(after, tuple):
+        unread = before if not isinstance(before, tuple) else after
+        said = unread.said if isinstance(unread, Failure) else "non letto"
         return "SALTATO", False, f"chi tiene lockfile non si legge — {said}"
     if first.pid not in [pid for pid, _ in before]:
         return "SALTATO", False, "la finestra non tiene lockfile: la riga non misura ciò che dice"
