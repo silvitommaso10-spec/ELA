@@ -427,8 +427,9 @@ class _BrowserTool(Tool):
     """What the two browser tools share: the checks before the question, and the page's life."""
 
     relocatable: ClassVar[bool] = False
-    """**Not relocatable** (form A): the browser does not travel, and a page opened from another
-    machine is another visit — another address, another hour."""
+    """**Not relocatable** (form A): a page opened from another machine is another visit — another
+    address, another hour. Since M13.11 ``browser.read`` and ``browser.act`` travel to a node with
+    a browser (ADR 0075 §2), and a step placed there runs there: placed, never moved."""
     does: ClassVar[str]
     acts: ClassVar[bool]
     continuing: ClassVar[str] = ""

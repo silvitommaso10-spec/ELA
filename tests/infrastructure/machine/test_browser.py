@@ -49,6 +49,7 @@ import pytest
 from playwright.async_api import Error as PlaywrightError
 from playwright.async_api import async_playwright
 
+from ela.composition.node import ACL_SINCE, NodeBrowser, build_node
 from ela.composition.root import BROWSER_CLOSE_GRACE_SECONDS as CLOSING
 from ela.domain import (
     DecisionId,
@@ -67,6 +68,7 @@ from ela.infrastructure.machine.browser import (
     _temporary_profiles,
     shell_folder,
 )
+from ela.node import envelope_of
 from ela.permissions import BROWSER_ACT, BROWSER_READ
 from ela.ports import (
     NAVIGATION,
@@ -78,7 +80,7 @@ from ela.ports import (
     SiteUnreachable,
     ToolStopped,
 )
-from ela.testing.fakes import FakeClock, FakeIdGenerator, FakeStop, FakeTaskPages
+from ela.testing.fakes import FakeClock, FakeIdGenerator, FakeSpeech, FakeStop, FakeTaskPages
 from ela.tools.browser import (
     ELEMENT_AMBIGUOUS,
     ELEMENT_MISSING,
@@ -100,6 +102,8 @@ from ela.tools.verifiers import (
 )
 from tests import machines
 from tests.browser_leftovers import RAN_LAST, collected, left, scratch, sweep
+from tests.node.support import config as node_config
+from tests.node.support import order as node_order
 
 INSTALL = "uv run playwright install --only-shell chromium"
 SYSTEM = platform.system()
@@ -550,6 +554,50 @@ async def test_a_read_follows_a_redirect_to_another_declared_site(
     assert result.output["text"] == "Sull'altro sito"
     assert (web.requests, other.requests) == (["GET /"], ["GET /altro"])
     assert failures == ()
+
+
+async def test_on_a_node_a_read_follows_a_redirect_between_two_sites_its_order_names(
+    browser: PlaywrightBrowser, served: list[Site], tmp_path: Path
+) -> None:
+    """S1 of M13.11 (answer 273; ADR 0075 §5): the node builds its tools with no site and reads no
+    ``ELA_BROWSER_SITES``; the boundary of a read is the sites its order carries, and a redirect
+    between two of them is followed on the node as on the Core. The node's real composition, with
+    this machine's browser and the origin seam on the test's servers (S1, 8)."""
+    other = site(served, {"/altro": (200, {}, "<title>Altro</title><h1>Sull'altro sito</h1>")})
+    web = site(served, {"/": (302, {"Location": other.origin + "/altro"}, "")})
+    names = {"sito0.example": web.origin, "sito1.example": other.origin}
+    built = build_node(
+        node_config(tmp_path),
+        clock=CLOCK,
+        speech=FakeSpeech(),
+        speech_online=FakeSpeech(),
+        system=SYSTEM,
+        python_version=ACL_SINCE,
+        browser=NodeBrowser(
+            "The browser of this node.", browser, asyncio.Event(), origin=lambda n: names[n]
+        ),
+    )
+    arguments = {"site": "sito0.example", "path": "/", "selector": "h1", "purpose": "x"}
+    given = node_order(
+        capability=str(BROWSER_READ),
+        expires_at=CLOCK.now() + timedelta(minutes=5),
+        decision=decision(BROWSER_READ).model_dump(mode="json"),
+        arguments=arguments,
+    )
+    given["sites"] = ["sito0.example", "sito1.example"]
+    given["success_conditions"] = [BROWSER_TEXT_MATCHES]
+
+    envelope = await envelope_of(built, given)
+
+    assert envelope.get("status") == ExecutionStatus.SUCCEEDED.value, envelope
+    assert envelope["output"]["address"] == other.origin + "/altro"
+    assert envelope["output"]["text"] == "Sull'altro sito"
+    assert (web.requests, other.requests) == (["GET /"], ["GET /altro"])
+    assert envelope["verdict"] == {
+        "conditions": [BROWSER_TEXT_MATCHES],
+        "failed": [],
+        "exception": None,
+    }
 
 
 async def test_an_action_follows_a_redirect_on_its_site_to_the_form(
