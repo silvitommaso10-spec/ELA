@@ -133,6 +133,7 @@ from ela.executive.spending import CURRENCY, Foresight, Refusal, SpendingGate, d
 from ela.executive.stops import StopOfTask
 from ela.permissions import (
     ASKING_RULES,
+    BROWSER_READ,
     DEFAULT_AUTHORIZATION_TTL,
     SINGLE_USE,
     UNUSABLE,
@@ -673,6 +674,12 @@ class Claimed(NamedTuple):
     worst_case: WorstCase | None = None
     """The reservation of a call that spends (M14.1, ADR 0057): the most the Core let it cost. The
     node does not spend beyond it. ``None`` for every call that spends nothing."""
+    sites: tuple[str, ...] | None = None
+    """**The boundary of a read on a node** (M13.11, ADR 0075 §5; answer 273): the host names of
+    ``ELA_BROWSER_SITES``, for ``browser.read`` alone — the node does not read the line, and a read
+    follows a redirect between two declared sites as on the Core. ``None`` for every other call:
+    ``browser.act``'s boundary is the one site of its question, and ``browser.read_as_you`` is not
+    mixed."""
 
 
 class Delivered(NamedTuple):
@@ -922,6 +929,7 @@ class Executor:
         approval_ttl: timedelta = DEFAULT_APPROVAL_TTL,
         spending: SpendingGate | None = None,
         sessions: Attesting | None = None,
+        browser_sites: tuple[str, ...] = (),
     ) -> None:
         if not timedelta(0) < approval_ttl <= MAX_APPROVAL_TTL:
             raise ValueError(
@@ -953,6 +961,10 @@ class Executor:
         out (decision B) — the safe default for an executor composed without it."""
         self._running_here = 0
         """How many tools run on this machine now, each from its start to its result stored."""
+        self._browser_sites = browser_sites
+        """``ELA_BROWSER_SITES``, the host names (M13.11, ADR 0075 §5): what the order of a read
+        on a node carries — composed here from the settings the Core's own tool is built with, so
+        the two roads are the same (ADR 0038 §3)."""
 
     def running_here(self) -> bool:
         """Whether a tool runs on this machine now: the status of ``local`` (M13.3, ADR 0048 §13).
@@ -1300,6 +1312,11 @@ class Executor:
                 raise AssignmentStateError(assignment_id, AssignmentState.CLAIMED)
             reserved = started.worst_case
         await self._sensor_activated(spec, decision, device_id)
+        # The boundary of a read (M13.11, ADR 0075 §5; answer 273): the declared sites, for
+        # ``browser.read`` alone — a statement, so each arm is an arc of its own.
+        sites: tuple[str, ...] | None = None
+        if spec.id == BROWSER_READ:
+            sites = self._browser_sites
         # A verifier that reads the machine proves an effect only on the machine where it
         # happened, and a claim is always a node's: the node verifies, with the plan's conditions.
         return Claimed(
@@ -1308,6 +1325,7 @@ class Executor:
             arguments,
             step.success_conditions if verifier.reads_the_machine else None,
             reserved,
+            sites,
         )
 
     async def deliver(

@@ -526,6 +526,11 @@ class AccountReadTool(_OnTheProfile, BrowserReadTool):
     stop_point: ClassVar[StopPoint] = StopPoint(here=NAVIGATION, on_a_node=None)
     """``browser.read``'s point, and it does not travel — until S2 of M13.11 (ADR 0079)."""
 
+    def _bounded(self, call: _Call, sites: tuple[str, ...]) -> _Call:
+        """**Not mixed** (M13.11, answer 273): the boundary of a read with your accounts is the one
+        site of its question, whatever list a call is handed — and its order carries none."""
+        return call
+
     def __init__(
         self,
         browsing: Browsing,
@@ -722,6 +727,7 @@ class LoginTool(_OnTheProfile, _BrowserTool):
         arguments: JsonMapping,
         stop: TaskStop,
         named: JsonMapping,
+        sites: tuple[str, ...] | None = None,
     ) -> Outcome:
         """The login of **the entry the question named** (M13.10, ADR 0065): the plan's, when it
         named one, or the one the executor hands back with the yes — never one found again after

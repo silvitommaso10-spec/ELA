@@ -130,6 +130,28 @@ misurano «E2 senza account» — ogni renderer chiuso per il sistema e per `chr
 `--no-sandbox` (E:162) — ed «E7 S1 tutto insieme». **In sicurezza, a voce alta: il sandbox misurato vale per la versione
 misurata**, 158.0.8127.108 (E:13). Lo shell del Mac resta com'è (M13.4d).
 
+### 5. Il confine di una lettura viaggia nel suo ordine (risposta 273)
+
+**Il nodo non legge `ELA_BROWSER_SITES`**, e i suoi tool del browser nascono senza siti. **L'ordine di `browser.read` porta
+una chiave sua, `sites`**: i nomi di host dei siti dichiarati — mai un percorso né una query —, composti da `begin` dalla
+stessa tupla con cui il Core costruisce il proprio tool, così che le due strade siano uguali (ADR 0038 §3). Il nodo **li
+rivalida** con la grammatica di un nome di host del Core (`SITE_PATTERN`), **ne deriva da sé le origini `https`**, e **non
+esegue un ordine di lettura che arriva senza**, o con un nome che non lo è: un risultato fallito, `node.no_sites`, prima di
+aprire qualunque pagina. **Il valore arriva al tool per chiamata, accanto alla fermata** (la regola 59): `ToolPort.execute`
+riceve `sites`, e una lettura su un nodo segue un rimando fra due siti dichiarati come sul Core. Nessun argomento riservato,
+nessun tool per ordine. **`browser.read_as_you` non si mescola**: il suo confine è il solo sito della domanda, e la chiave
+non c'è. **Per `browser.act`** il confine è già il sito della domanda (ADR 0052 §6), letto dagli argomenti: la chiave non
+c'è, e una che arrivasse non si legge. **Una cucitura nominata sul nodo**, `NodeBrowser.origin`, sostituisce l'origine con un
+server di loopback nei test del browser vero, come `Browsing.origin` sul Core; un test tiene che la produzione resti `https`.
+
+**Le diagnostics del Core** (`GET /diagnostics`, `ela system diagnostics`) dicono una volta, alla riga «a read on a node
+stays within», i siti entro cui resta una lettura su un nodo.
+
+**Che cosa si rivede apertamente**: l'insieme chiuso delle chiavi dell'ordine — le sei di ADR 0038 §11, le condizioni di
+M13.3, la riserva di M14.1 e ora `sites`, assente per ogni altra capability —; e **l'elenco dei siti, contenuto `LOCAL_ONLY`
+che va a un nodo arruolato**, un ordine di lettura alla volta (ADR 0062; ADR 0074 §10, che teneva l'elenco fuori da ogni
+frase).
+
 ## Conseguenze
 
 **Righe riviste** — gli ADR non si riscrivono: si leggono con questo accanto, e la riga «Stato:» di ciascuno lo dice,
@@ -137,16 +159,22 @@ con la sezione di questo ADR a cui guardare.
 
 - **ADR 0019** §4 — il nodo entra in **due** regole del Guardian, tutte e due per togliere: `ELSEWHERE` di ADR 0068 e
   `ON_A_NODE` (§1).
+- **ADR 0038** §11 e §16 — le chiavi dell'ordine: `sites`, per `browser.read` e nessun'altra capability; e ciò che un ordine
+  porta della sensibilità del task, l'elenco dei siti (§5).
 - **ADR 0040** Conseguenze — `build_node` ha un settimo parametro dichiarato, `browser` (§2).
 - **ADR 0048** §12 e §13 — la tabella di ciò che smette di essere provato, per le due capability del browser che viaggiano; e i
   pesi, riletti per il browser (§2, §3).
 - **ADR 0052** §2, §10 e §14 — il perimetro: il Core, e un nodo con la riga del browser; l'ambiente chiuso su Windows, con il
   `PATH` vuoto e le variabili che libuv aggiunge dall'ambiente del driver; e «il nodo non lo fa: non costruisce il browser» (§2).
 - **ADR 0054** §3 — la tabella delle due metà, per `browser.read` e `browser.act` (§2).
+- **ADR 0062** il tetto di una policy — «i suoi siti sono contenuto `LOCAL_ONLY`» —: l'elenco dei siti dichiarati va a un
+  nodo arruolato, nell'ordine di una lettura (§5).
 - **ADR 0068** §4 — «una regola sola lo legge, solo per togliere» diventa due; e `device_id=None` arriva al predicato come
   «non detto», non come un nodo: `ELSEWHERE` lo tratta com'era, `ON_A_NODE` no (§1).
 - **ADR 0071** §2 — la tabella del predicato del suo giorno, senza `ON_A_NODE`; e `POLICY_VERSION`, che da `v0.5` passa a
   `v0.6` (§1).
+- **ADR 0074** §10 — un elenco di siti non arrivava a niente fuori dal Core: ora va a un nodo, nell'ordine di una lettura
+  (§5).
 
 ### Ciò che questo ADR dichiara e non risolve
 

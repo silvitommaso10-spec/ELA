@@ -1893,6 +1893,9 @@ class FakeTool:
         self.named: tuple[JsonMapping | None, ...] = ()
         """What every :meth:`execute` was handed as ``named``, in order (M13.10): what the
         executor gave back of the question, with the yes."""
+        self.sites: tuple[tuple[str, ...] | None, ...] = ()
+        """The boundary each call was handed (M13.11, ADR 0075 §5): ``None`` but for a read on a
+        node, whose order carries the declared sites."""
         self.prospects = Prospect() if prospect is None else prospect
         self.assertions = Prospect()
         self.places: Prospect = Prospect()
@@ -1965,8 +1968,10 @@ class FakeTool:
         arguments: JsonMapping,
         stop: TaskStop,
         named: JsonMapping | None = None,
+        sites: tuple[str, ...] | None = None,
     ) -> ExecutionResult:
         self.named = (*self.named, named)
+        self.sites = (*self.sites, sites)
         if decision.capability_id != self._capability_id:
             raise NotAllowedError(
                 self._capability_id, f"the decision is about {decision.capability_id}"

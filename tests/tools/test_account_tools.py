@@ -457,6 +457,20 @@ async def test_a_read_with_the_profile_does_not_leave_the_site_it_names() -> Non
     assert without("https://altro.example/")
 
 
+async def test_a_read_with_the_profile_is_not_mixed_with_the_sites_of_a_call() -> None:
+    """M13.11, answer 273: ``browser.read_as_you`` is not mixed — its boundary is the one site of
+    its question whatever list a call is handed, and its order carries none."""
+    accounts = FakeAccountBrowser()
+
+    await AccountReadTool(SITES, accounts, CLOCK, FakeIdGenerator(), pages=FakeTaskPages()).execute(
+        decision(BROWSER_READ_AS_YOU), READ, FakeStop(), sites=("posta.example", "altro.example")
+    )
+
+    (allowed,) = accounts.allowed
+    assert allowed("https://posta.example/an/other/page")
+    assert not allowed("https://altro.example/")
+
+
 async def test_a_redirect_to_another_declared_site_is_left_site_and_reads_nothing() -> None:
     browser = FakeAccountBrowser(FakePage(left="https://altro.example/accedi?next=x"))
 

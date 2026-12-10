@@ -23,7 +23,9 @@ ROOT: Final = Path(__file__).resolve().parents[2]
 ADRS: Final = ROOT / "docs" / "adr"
 ADR_PATH: Final = ADRS / "0075-the-browser-on-a-node.md"
 REVISED_MARK: Final = "**Rivista da ADR 0075 (M13.11)**"
-REVISED: Final[frozenset[str]] = frozenset({"0019", "0040", "0048", "0052", "0054", "0068", "0071"})
+REVISED: Final[frozenset[str]] = frozenset(
+    {"0019", "0038", "0040", "0048", "0052", "0054", "0062", "0068", "0071", "0074"}
+)
 """What the commits of S1 revise so far: each section that arrives with its code brings its own."""
 
 
@@ -79,3 +81,16 @@ def test_what_it_costs_is_said_aloud() -> None:
         in text
     )
     assert "[M13.8](../milestones/M13.8.md)" in text
+
+
+def test_the_boundary_of_a_read_and_its_refusal_are_the_code_s() -> None:
+    """§5 (answer 273): the key of the order, the code of its refusal, the diagnostics row."""
+    from ela.api.schemas import WorkOrderOut
+    from ela.ports import NO_SITES
+
+    text = " ".join(adr_text().split())
+
+    assert "sites" in WorkOrderOut.model_fields
+    assert NO_SITES == "node.no_sites" and f"`{NO_SITES}`" in text
+    assert "«a read on a node stays within»" in text
+    assert "**`browser.read_as_you` non si mescola**" in text

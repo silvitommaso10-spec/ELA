@@ -422,6 +422,53 @@ async def test_a_page_that_never_opens_is_bounded_by_the_step_s_time(
     assert browser.closed == [], "no page came back, so there is none to close"
 
 
+async def test_a_read_on_a_node_is_bounded_by_the_sites_its_call_was_handed() -> None:
+    """M13.11, answer 273 (ADR 0075 §5): the node's tool is built with no site — the node does not
+    read ``ELA_BROWSER_SITES`` —, and the boundary of a read is the one its order carried, handed
+    per call: a redirect between two declared sites is followed as on the Core."""
+    browser = FakeBrowser(FakePage(title="Example Domain", texts={"h1": "Example Domain"}))
+
+    result = await read(browser, Browsing(sites=())).execute(
+        decision(BROWSER_READ),
+        with_(READ, selector="h1"),
+        FakeStop(),
+        sites=("example.com", "httpbin.org"),
+    )
+
+    assert result.status is ExecutionStatus.SUCCEEDED
+    (allowed,) = browser.allowed
+    assert allowed("https://example.com/")
+    assert allowed("https://httpbin.org/anything"), "a read on a node may follow a declared site"
+    assert not allowed("https://example.org/")
+
+
+async def test_without_the_sites_of_its_call_the_node_s_read_has_no_boundary_but_its_own() -> None:
+    """The negative case: with no sites handed, the tool of a node — built with none — lets no
+    navigation through; the node refuses such an order before the tool (``node.no_sites``)."""
+    browser = FakeBrowser(FakePage(title="Example Domain", texts={"h1": "Example Domain"}))
+
+    await read(browser, Browsing(sites=())).execute(
+        decision(BROWSER_READ), with_(READ, selector="h1"), FakeStop()
+    )
+
+    (allowed,) = browser.allowed
+    assert not allowed("https://example.com/")
+
+
+async def test_the_sites_of_a_call_do_not_widen_an_action() -> None:
+    """``browser.act``'s boundary is the one site of its question (ADR 0052 §6): a list handed
+    with the call changes nothing."""
+    browser = FakeBrowser()
+
+    await act(browser).execute(
+        decision(BROWSER_ACT), ACT, FakeStop(), sites=("example.com", "httpbin.org")
+    )
+
+    (allowed,) = browser.allowed
+    assert allowed("https://httpbin.org/post")
+    assert not allowed("https://example.com/")
+
+
 # ----------------------------------------------------------------------------------------
 # An action: every element before the first gesture, then the gestures (form H)
 # ----------------------------------------------------------------------------------------

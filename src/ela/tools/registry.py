@@ -14,7 +14,7 @@ capability without both is not executable.
 
 from __future__ import annotations
 
-from collections.abc import Iterable, Mapping
+from collections.abc import Callable, Iterable, Mapping
 from pathlib import Path
 from types import MappingProxyType
 from typing import Final
@@ -57,6 +57,7 @@ from ela.tools.browser import (
     BrowserActTool,
     BrowserReadTool,
     Browsing,
+    https_origin,
 )
 from ela.tools.browser_files import (
     AccountDownloadTool,
@@ -478,6 +479,7 @@ def node_tools(
     disk: Disk | None = None,
     browser: Browser | None = None,
     pages: TaskPages | None = None,
+    origin: Callable[[str], str] = https_origin,
 ) -> ToolRegistry:
     """What a node runs: the four capabilities that travel (M12.1 D15, M12.2 dec. L, M12.3 dec. F),
     ``fs.read`` and ``fs.write`` on a node that has a root (M13.3, ADR 0048), and ``browser.read``
@@ -510,7 +512,8 @@ def node_tools(
     ``.env`` that asks for it and the browser found at start-up (answer 275); ``pages`` the room of
     a node, which keeps no page between two steps — a chain that continues does not go to a node
     until S4 (M13.11, S1, 11). **The node does not read** ``ELA_BROWSER_SITES``: the boundary of a
-    read arrives with each order (answer 273), and the tools are built with none.
+    read arrives with each order (answer 273), and the tools are built with none. ``origin`` is
+    ``https`` in production, and the seam a test of the real browser names (S1, 8).
     """
     tools: list[ToolPort] = [
         EchoTool(clock, ids),
@@ -529,7 +532,7 @@ def node_tools(
             )
         )
     if browser is not None and pages is not None:
-        browsing = Browsing(sites=())
+        browsing = Browsing(sites=(), origin=origin)
         tools.extend(
             (
                 BrowserReadTool(browsing, browser, clock, ids, pages=pages),

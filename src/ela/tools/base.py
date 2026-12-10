@@ -187,6 +187,7 @@ class Tool(ABC):
         arguments: JsonMapping,
         stop: TaskStop,
         named: JsonMapping | None = None,
+        sites: tuple[str, ...] | None = None,
     ) -> ExecutionResult:
         """Check the decision, act, and answer with a result whose status says how it went.
 
@@ -195,7 +196,9 @@ class Tool(ABC):
         :meth:`_decided` (M13.10, ADR 0065): what the question of this call named, with the yes."""
         started = self._clock.now()
         check_decision(decision, self._capability_id, started)
-        outcome = await self._decided(decision, arguments, stop, {} if named is None else named)
+        outcome = await self._decided(
+            decision, arguments, stop, {} if named is None else named, sites
+        )
         finished = self._clock.now()
         error = (
             None
@@ -272,6 +275,7 @@ class Tool(ABC):
         arguments: JsonMapping,
         stop: TaskStop,
         named: JsonMapping,
+        sites: tuple[str, ...] | None = None,
     ) -> Outcome:
         """The hook with the decision (M14.3, ADR 0060): the task and the step the call is for —
         and, since M13.10, what the question of the call named (ADR 0065).

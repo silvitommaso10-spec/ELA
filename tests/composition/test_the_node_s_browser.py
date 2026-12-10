@@ -301,3 +301,19 @@ async def test_the_defaults_are_this_machine_s_and_the_node_variables_of_this_pr
     assert found.said == "The browser of this node: the Chrome Headless Shell of the lock."
     assert found.removed == ("NODE_ELA_TEST",)
     assert "NODE_ELA_TEST" not in os.environ
+
+
+async def test_the_origin_of_the_node_s_tools_is_https_in_production(tmp_path: Path) -> None:
+    """S1, 8: the named seam of the node — a server of loopback in the tests of the real browser —
+    is ``https`` when nobody names it."""
+    from ela.tools import https_origin
+
+    built = build_node(
+        config(tmp_path, browser=True),
+        speech=FakeSpeech(),
+        browser=NodeBrowser("found", FakeBrowser()),  # type: ignore[arg-type]
+    )
+
+    assert NodeBrowser("found").origin is https_origin
+    reads = [tool for tool in built.tools.tools() if tool.name == "browser-read"]
+    assert reads and all(tool._browsing.origin is https_origin for tool in reads)  # type: ignore[attr-defined]

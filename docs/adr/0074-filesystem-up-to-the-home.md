@@ -28,6 +28,7 @@
   
   Proposta il **2026-11-19**, con il codice del branch `m13.17-i-file-di-tutto-il-computer`. **Le «Righe riviste» di questo
   ADR hanno il loro marchio** sulle righe «Stato:» di ADR 0014, 0045, 0047, 0048, 0066, 0068 e 0071.
+  **Rivista da ADR 0075 (M13.11)** il 2026-12-10: §10 — l'elenco dei siti va a un nodo, nell'ordine di una lettura (ADR 0075 §5).
 - **Data:** 2026-11-18
 - **Riferimenti spec:** §29, §30, §32, §33, §57, §59, §65
 - **Milestone:** [M13.17](../milestones/M13.17.md)

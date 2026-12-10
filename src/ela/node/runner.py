@@ -11,6 +11,7 @@ asks for more time and is told (architecture rule 53).
 from __future__ import annotations
 
 import asyncio
+import re
 from collections.abc import Awaitable, Mapping
 from datetime import datetime
 from typing import Any, Final
@@ -37,7 +38,9 @@ from ela.node.errors import (
     NodeRevoked,
     TwinNode,
 )
+from ela.permissions import BROWSER_READ, SITE_PATTERN
 from ela.ports import (
+    NO_SITES,
     SPENDING_OVER_RESERVATION,
     NotAllowedError,
     ToolPort,
@@ -45,7 +48,7 @@ from ela.ports import (
     WireCode,
 )
 
-__all__ = ["Node", "declaration", "envelope_of", "verdict_of"]
+__all__ = ["Node", "declaration", "envelope_of", "sites_of", "verdict_of"]
 
 RENEW_AT: Final = 0.5
 """How much of the remaining time to let pass before asking for more.
@@ -181,7 +184,15 @@ async def envelope_of(world: NodeWorld, order: Mapping[str, Any]) -> dict[str, A
         )
         if beyond is not None:
             return beyond
-        result = await tool.execute(decision, dict(order["arguments"]), NEVER_STOPPED)
+        # The boundary of a read (M13.11, ADR 0075 §5; answer 273): the order of ``browser.read``
+        # carries the declared sites — this node does not read them —, revalidated here; an order
+        # of a read that comes without is not run. Every other order carries none.
+        sites: tuple[str, ...] | None = None
+        if capability == BROWSER_READ:
+            sites = sites_of(order)
+            if sites is None:
+                return without_sites(world, tool)
+        result = await tool.execute(decision, dict(order["arguments"]), NEVER_STOPPED, sites=sites)
     except NotAllowedError:
         return {"form": "refused"}
     except Exception as raised:  # noqa: BLE001 — a node reports the type, never the message
@@ -203,6 +214,36 @@ async def envelope_of(world: NodeWorld, order: Mapping[str, Any]) -> dict[str, A
             verifier, conditions, dict(order["arguments"]), result
         )
     return envelope
+
+
+def sites_of(order: Mapping[str, Any]) -> tuple[str, ...] | None:
+    """The sites an order of a read carries, **revalidated on this node** with the Core's grammar
+    of a host name (``SITE_PATTERN``), or ``None`` when there is no list, an empty one, or a name
+    that is not one: the node trusts a list no more than it trusts its caller (§28)."""
+    found = order.get("sites")
+    if not isinstance(found, list | tuple) or not found:
+        return None
+    if not all(isinstance(one, str) and re.fullmatch(SITE_PATTERN, one) for one in found):
+        return None
+    return tuple(found)
+
+
+def without_sites(world: NodeWorld, tool: ToolPort) -> dict[str, Any]:
+    """The envelope of a read this node does not make: its order came without its boundary
+    (:data:`~ela.ports.NO_SITES`). A result that failed, before any page was opened."""
+    error = ErrorMetadata(
+        code=NO_SITES,
+        message="the order of this read came without the sites of its boundary: nothing was opened",
+        tool_name=tool.name,
+    )
+    return {
+        "form": "result",
+        "status": ExecutionStatus.FAILED.value,
+        "output": {},
+        "duration_ms": 0,
+        "node": {"ran_at": world.clock.now().isoformat(), "result_id": str(world.ids.new_uuid())},
+        "error": error.model_dump(mode="json"),
+    }
 
 
 async def beyond_the_reservation(

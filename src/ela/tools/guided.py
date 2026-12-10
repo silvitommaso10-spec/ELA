@@ -556,6 +556,7 @@ class BrowserGuidedTool(Tool):
         arguments: JsonMapping,
         stop: TaskStop,
         named: JsonMapping,
+        sites: tuple[str, ...] | None = None,
     ) -> Outcome:
         prepared = await self._prepared(arguments)
         if isinstance(prepared, Outcome):

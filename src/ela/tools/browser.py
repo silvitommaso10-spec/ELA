@@ -594,12 +594,22 @@ class _BrowserTool(Tool):
         arguments: JsonMapping,
         stop: TaskStop,
         named: JsonMapping,
+        sites: tuple[str, ...] | None = None,
     ) -> Outcome:
-        """The call, with the task and the step its decision is for (M13.10, ADR 0065 §3)."""
+        """The call, with the task and the step its decision is for (M13.10, ADR 0065 §3) — and,
+        on a node, with the boundary its order carried (M13.11, ADR 0075 §5; answer 273)."""
         looked = self._shaped(arguments)
         if isinstance(looked, Outcome):
             return looked
+        if sites is not None:
+            looked = self._bounded(looked, sites)
         return await self._ran(self._of(looked, decision), stop)
+
+    def _bounded(self, call: _Call, sites: tuple[str, ...]) -> _Call:
+        """The call within the boundary a node's order carried: unchanged for a tool whose boundary
+        is the one site of its question — ``browser.act``, ADR 0052 §6 —; ``browser.read``'s is the
+        whole list of the declared sites, and it overrides this."""
+        return call
 
     def _of(self, call: _Call, decision: PermissionDecision) -> _Call:
         return replace(call, task=decision.task_id, step=decision.step_id)
@@ -890,14 +900,24 @@ class BrowserReadTool(_BrowserTool):
             refused = _selector(selector, "selector")
             if refused is not None:
                 return refused
-        origins = frozenset(self._browsing.origin(one) for one in self._browsing.sites)
         return _Call(
             visit=self._visit(site, address, (), ""),
             fills=(),
             click=None,
             selector=selector if isinstance(selector, str) else None,
-            allowed=boundary(origins),
+            allowed=self._within(self._browsing.sites),
         )
+
+    def _within(self, sites: tuple[str, ...]) -> Callable[[str], bool]:
+        """The boundary of a read: the ``https`` origin of every declared site, derived here from
+        the host names — a redirect between two of them is followed, as on the Core."""
+        return boundary(frozenset(self._browsing.origin(one) for one in sites))
+
+    def _bounded(self, call: _Call, sites: tuple[str, ...]) -> _Call:
+        """**The sites the order of a node carried** (M13.11, ADR 0075 §5; answer 273): the node
+        does not read ``ELA_BROWSER_SITES``, and its tool was built with none; the boundary of this
+        call is theirs."""
+        return replace(call, allowed=self._within(sites))
 
     async def _work(self, call: _Call, opened: Opened, done: _Done, stop: TaskStop) -> Outcome:
         """The text of the page, or of the one element the selector names — **awaited** when it

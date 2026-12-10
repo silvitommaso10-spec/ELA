@@ -354,3 +354,37 @@ async def test_what_the_grammar_refuses_on_a_node_is_refused_before_the_question
     assert execution.approval is None
     assert await w.step_state(task.id, step.id) is StepState.FAILED
     assert E.APPROVAL_REQUESTED not in await w.event_types(task.id)
+
+
+async def test_the_order_of_a_read_carries_the_declared_sites_and_no_other_order_does() -> None:
+    """M13.11, answer 273 (ADR 0075 §5): ``begin`` composes the boundary of a read from the sites
+    the Core's own tool is built with — the same tuple, so the two roads are the same —, for
+    ``browser.read`` alone. The capability here is the echo under that id, with a schema that takes
+    the empty arguments of this world: what is proved is where the key is born, not the read."""
+    from ela.domain import CapabilityId as Id
+    from ela.permissions import BROWSER_READ
+    from ela.testing.fakes import FakeTool, FakeVerifier
+    from tests.permissions.support import CATALOGUE
+
+    read_like = ECHO.model_copy(update={"id": Id(BROWSER_READ), "input_schema": {"type": "object"}})
+    w = world(carried=frozenset({BROWSER_READ}), browser_sites=("a.it", "b.it"))
+    w = verified_there(
+        world(
+            catalogue=(*CATALOGUE, read_like),
+            tools=[FakeTool(BROWSER_READ, w.clock, w.ids, name="browser-read")],
+            verifiers=[FakeVerifier(BROWSER_READ, reads_the_machine=True)],
+            carried=frozenset({BROWSER_READ}),
+            browser_sites=("a.it", "b.it"),
+        )
+    )
+    remote = await w.remote()
+    task, (step,) = await w.queued(BROWSER_READ, max_privacy=PrivacyLevel.TRUSTED)
+    assert (await w.runner.run(task.id)).outcome is RunOutcome.ASSIGNED
+    stand = await w.assignments.standing(task.id, step.id)
+    assert stand.assignment is not None
+
+    taken = await w.executor.begin(stand.assignment.id, remote.id)
+    _, _, plain, _ = await claimed(a_world(browser_sites=("a.it", "b.it")))
+
+    assert taken.sites == ("a.it", "b.it")
+    assert plain.sites is None

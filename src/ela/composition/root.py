@@ -1204,6 +1204,9 @@ async def build(
             # The room of the guided sessions: asked for its word when a step a session's model
             # wrote is decided, and by nobody else (M13.9, ADR 0063 §1).
             sessions=sessions,
+            # The sites a read on a node is bounded by, carried in its order (M13.11, ADR 0075 §5):
+            # the same tuple the Core's own tool is built with.
+            browser_sites=settings.browser.sites,
         )
         # And it is alive: the local node *is* this process, so ELA can say so about itself
         # without claiming anything it does not know (§16). A node registered and never heard

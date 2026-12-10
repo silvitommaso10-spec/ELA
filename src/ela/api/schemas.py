@@ -988,18 +988,28 @@ class WorkOrderOut(BaseModel):
     expires_at: datetime
     success_conditions: tuple[str, ...] | None = None
     worst_case: WorstCase | None = None
+    sites: tuple[str, ...] | None = None
+    """**And one more since M13.11** (ADR 0075 §5; answer 273): the order of ``browser.read``
+    carries ``sites``, the host names of ``ELA_BROWSER_SITES`` — never a path, never a query —, the
+    boundary of that read; the node does not read the line, revalidates each name, derives the
+    ``https`` origins itself, and refuses an order of a read that comes without. Absent for every
+    other capability: the boundary of ``browser.act`` is the one site of its question, and
+    ``browser.read_as_you`` is not mixed. **Content of** ``LOCAL_ONLY`` **that goes to an enrolled
+    node**, one order of a read at a time (ADR 0062, ADR 0074 §10, revised openly)."""
 
     @model_serializer(mode="wrap")
     def _six_keys_unless_verified_there(
         self, handler: SerializerFunctionWrapHandler
     ) -> dict[str, object]:
-        """The seventh and eighth keys only when there is something in them: absent, not ``null``,
-        otherwise."""
+        """The seventh, eighth and ninth keys only when there is something in them: absent, not
+        ``null``, otherwise."""
         dumped = cast(dict[str, object], handler(self))
         if self.success_conditions is None:
             dumped.pop("success_conditions", None)
         if self.worst_case is None:
             dumped.pop("worst_case", None)
+        if self.sites is None:
+            dumped.pop("sites", None)
         return dumped
 
 
@@ -1491,6 +1501,10 @@ class DiagnosticsOut(BaseModel):
     scopes: dict[str, tuple[str, ...]]
     """The scope every capability declares, derived from the catalogue (answer 37): the one place
     where the scope a denial no longer prints is read."""
+    node_reads_within: tuple[str, ...]
+    """**The boundary of a read on a node is the Core's** (M13.11, ADR 0075 §5; answer 273): the
+    sites of ``ELA_BROWSER_SITES``, which the order of every ``browser.read`` sent to a node
+    carries — said once, here, because the node itself does not read the line."""
     perception: PerceptionSummaryOut
     voice: VoiceOut
     listening: ListeningOut

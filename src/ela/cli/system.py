@@ -70,6 +70,7 @@ def _composition(payload: dict[str, Any]) -> list[tuple[str, Any]]:
         ("perception", _perception(payload["perception"])),
         *_files(payload["files"]),
         ("scopes", _scopes(payload["scopes"])),
+        _node_reads(payload["node_reads_within"]),
         (
             "recovered at start-up",
             f"{recovered['failed']} failed, {recovered['skipped']} skipped, "
@@ -237,6 +238,12 @@ NO_SCOPE: Final = "none: every call is refused"
 """What the row ``scopes`` says of a capability whose declared scope is empty (M13.17, ADR
 0074): ``ELA_TERMINAL_PROGRAMS=[]`` and ``ELA_BROWSER_SITES=[]`` are answers, and the denial of the
 rule ``SCOPE`` points here."""
+
+
+def _node_reads(sites: Sequence[str]) -> tuple[str, str]:
+    """The row that says once that a read on a node is bounded by the Core's sites, which its order
+    carries (M13.11, ADR 0075 §5) — an empty list said, not left blank."""
+    return ("a read on a node stays within", ", ".join(sites) or NO_SCOPE)
 
 
 def _scopes(scopes: Mapping[str, Sequence[str]]) -> dict[str, str]:

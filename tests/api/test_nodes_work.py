@@ -191,6 +191,42 @@ def test_the_order_of_work_the_node_verifies_has_a_seventh_key_and_no_other_does
     assert len(plain.model_dump(mode="json")) == 6
 
 
+def test_the_order_of_a_read_carries_its_sites_and_no_other_order_does() -> None:
+    """M13.11, answer 273 (ADR 0075 §5): the order of ``browser.read`` carries ``sites``, the host
+    names of ``ELA_BROWSER_SITES`` — the boundary of the read, which a node does not read —; for
+    every other the key is absent, not null. **The closed world of the keys, widened openly**: the
+    six of ADR 0038 §11, the conditions of M13.3, the reservation of M14.1, and these. The negative
+    case: an order with no sites carries no key."""
+
+    class _Assignment:
+        id = uuid4()
+        device_id = DeviceId(uuid4())
+        decision = PERMISSION_DECISION
+        expires_at = PERMISSION_DECISION.created_at
+
+    node = _Assignment.device_id
+    read = work_order(
+        Claimed(
+            _Assignment(), "browser-read", {}, ("browser.text_matches",), None, ("a.it", "b.it")
+        ),  # type: ignore[arg-type]
+        node,
+    )
+    plain = work_order(Claimed(_Assignment(), "browser-act", {}, ("browser.text_matches",)), node)  # type: ignore[arg-type]
+
+    assert read.model_dump(mode="json")["sites"] == ["a.it", "b.it"]
+    assert "sites" not in plain.model_dump(mode="json")
+    assert set(read.model_dump(mode="json")) == {
+        "assignment_id",
+        "capability_id",
+        "tool_name",
+        "decision",
+        "arguments",
+        "expires_at",
+        "success_conditions",
+        "sites",
+    }
+
+
 def test_a_delivery_carries_the_verdict_as_codes_and_refuses_anything_else_in_it() -> None:
     body = {
         "assignment_id": str(uuid4()),

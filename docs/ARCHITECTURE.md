@@ -100,6 +100,7 @@ graph TD
     infrastructure --> providers
     node --> composition
     node --> domain
+    node --> permissions
     node --> ports
     perception --> domain
     perception --> ports

@@ -463,6 +463,7 @@ class BrowserDownloadTool(_BrowserTool):
         arguments: JsonMapping,
         stop: TaskStop,
         named: JsonMapping,
+        sites: tuple[str, ...] | None = None,
     ) -> Outcome:
         looked = self._looked(arguments)
         if isinstance(looked, Outcome):
@@ -984,6 +985,7 @@ class BrowserUploadTool(BrowserActTool):
         arguments: JsonMapping,
         stop: TaskStop,
         named: JsonMapping,
+        sites: tuple[str, ...] | None = None,
     ) -> Outcome:
         """ELA reads the file, itself, and gives the page **those** bytes. Under a yes, a file
         that is not the one the question named — by size or by sha256 — does not leave. Under a

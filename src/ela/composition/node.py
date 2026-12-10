@@ -78,6 +78,7 @@ from ela.tools import (
     VOICE_TOOL_NAME,
     ToolRegistry,
     VerifierRegistry,
+    https_origin,
     node_tools,
     node_verifiers,
 )
@@ -194,6 +195,10 @@ class NodeBrowser:
     browser: PlaywrightBrowser | None = None
     stopping: asyncio.Event = field(default_factory=asyncio.Event)
     removed: tuple[str, ...] = ()
+    origin: Callable[[str], str] = https_origin
+    """The origin of a site, ``https`` in production — **the named seam** a test of the real
+    browser on a node replaces with a server of loopback, as ``Browsing.origin`` on the Core
+    (M13.11, S1, 8); a test holds that production stays ``https``."""
 
     async def closed(self, grace: Callable[[], Awaitable[None]] | None = None) -> tuple[str, ...]:
         """**The node's close of its browser, with the limit of** ``ela serve``'s (M13.4e; S1, 5):
@@ -581,6 +586,7 @@ def build_node(
         # The browser the start-up found (M13.11, ADR 0075 §3), and a room that keeps no page.
         browser=None if browser is None else browser.browser,
         pages=KeptNowhere(),
+        origin=https_origin if browser is None else browser.origin,
     )
     verifiers = node_verifiers(
         config.filesystem.root,

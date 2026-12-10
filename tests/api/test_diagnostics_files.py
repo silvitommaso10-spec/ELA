@@ -41,3 +41,13 @@ async def test_an_empty_scope_is_shown_where_the_denial_says_it_is_read(
 
     assert ela.capabilities.get(TERMINAL_RUN).scope == ()
     assert shown["scopes"]["terminal.run"] == []
+
+
+async def test_the_diagnostics_say_once_that_a_read_on_a_node_has_the_core_s_boundary(
+    ela: Ela, client: AsyncClient
+) -> None:
+    """M13.11, answer 273 (ADR 0075 §5): the node does not read ``ELA_BROWSER_SITES``; the order
+    of its read carries them, and the Core says here which they are."""
+    shown = (await client.get("/diagnostics")).json()
+
+    assert shown["node_reads_within"] == list(ela.settings.browser.sites)

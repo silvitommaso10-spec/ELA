@@ -260,6 +260,7 @@ __all__ = [
     "SPEECH_UNKNOWN_MODEL",
     "SPEECH_UNKNOWN_VOICE",
     "SPEECH_UNREACHABLE",
+    "NO_SITES",
     "SPENDING_OVER_RESERVATION",
     "STARTED_ID",
     "ScreenCapturePort",
@@ -1295,6 +1296,12 @@ class ApprovalStore(Protocol):
         answers exactly one is recorded."""
 
 
+NO_SITES: Final = "node.no_sites"
+"""A node did not run a read of the browser because its order came without the sites of its
+boundary, or with one that is not a host name (M13.11, ADR 0075 §5; answer 273): the node does not
+read ``ELA_BROWSER_SITES``, and a read with no boundary is a read it does not make. Nothing was
+opened."""
+
 SPENDING_OVER_RESERVATION: Final = "spending.over_reservation"
 """A node did not make a call that spends because its own worst case was more than the Core
 reserved (M14.1, ADR 0057): another output budget, another route, another price list — another
@@ -1822,6 +1829,7 @@ class ToolPort(Protocol):
         arguments: JsonMapping,
         stop: TaskStop,
         named: JsonMapping | None = None,
+        sites: tuple[str, ...] | None = None,
     ) -> ExecutionResult:
         """Run the capability under ``decision``; :class:`NotAllowedError` if it does not allow.
 
@@ -1829,7 +1837,12 @@ class ToolPort(Protocol):
         point, and :class:`ToolStopped` leaves the call there, before any effect. ``named`` is
         what :attr:`Prospect.named` said when the question of this call was composed, handed back
         by the executor from the approval that gave the grant (M13.10, ADR 0065) — ``None`` when
-        no question was asked, and on a node, where it never travels."""
+        no question was asked, and on a node, where it never travels.
+
+        ``sites`` is **the boundary of a read, per call, beside the stop** (M13.11, ADR 0075 §5;
+        answer 273): the host names of ``ELA_BROWSER_SITES``, which a node does not read — they
+        arrive in the order of ``browser.read``, and the node hands them here. ``None`` on the Core,
+        where the tool holds the same names from the composition; every other tool ignores it."""
 
 
 @runtime_checkable
