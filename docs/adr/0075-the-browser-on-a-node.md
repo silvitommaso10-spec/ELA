@@ -187,7 +187,8 @@ lo dice all'avvio dalle sue impostazioni. **Il nome predefinito, quello del sist
 (`machine_name`): ogni carattere fuori diventa `-`, ciò che passa i 64 si taglia, e una macchina senza nome è `node`; un nome che
 già lo rispetta resta com'è. Solo un `ELA_NODE_NAME` scritto a mano fuori dalla grammatica è rifiutato. `NodeSettings` è una
 sezione anche delle impostazioni del Core: il giro 48566618110 ha trovato un runner macOS con un nome di 91 caratteri, e senza
-l'adattamento né il Core né il nodo partivano su quella macchina.
+l'adattamento né il Core né il nodo partivano su quella macchina. **La riga dell'avvio di `ela node run` dice il nome adattato, e che è stato
+adattato** (`name_said`, risposta 309): è il «dove» delle domande dei suoi step. Un nome scritto in `ELA_NODE_NAME` non lo dice nessuno.
 
 **La catena delle pagine resta sul Core** finché una pagina non si tiene su un nodo fra due step (S4 di M13.11): uno step che
 continua la pagina del suo task, e lo step prima che gliela lascia, **non vanno su un nodo**. **Una strada sola dal runner al

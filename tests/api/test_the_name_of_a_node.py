@@ -15,7 +15,7 @@ import pytest
 from pydantic import ValidationError
 
 from ela.api.schemas import DeclarationIn
-from ela.composition.settings import UNNAMED_MACHINE, NodeSettings
+from ela.composition.settings import UNNAMED_MACHINE, NodeSettings, name_said
 
 GOOD = ["pc-casa", "DESKTOP-ABC123", "Tommasos-MacBook-Air.local", "PC di Tommaso", "più veloce"]
 BAD = ["", "a" * 65, "a‮b", "a\nb", "a\tb", "<script>", "pc;rm"]
@@ -66,3 +66,24 @@ def test_the_default_is_the_machine_s_name_made_a_name_a_node_may_declare(
 
     assert NodeSettings().node_name == declared
     assert DeclarationIn.model_validate({"name": declared, "os": "WINDOWS"}).name == declared
+
+
+def test_the_start_up_says_a_name_adapted_from_the_machine(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Answer 309: said when the machine's name was adapted, and only then."""
+    monkeypatch.delenv("ELA_NODE_NAME", raising=False)
+    monkeypatch.setattr(platform, "node", lambda: RUNNER)
+
+    said = name_said(NodeSettings())
+
+    assert said is not None and repr(RUNNER) in said and repr(RUNNER[:64]) in said
+
+
+def test_the_start_up_says_nothing_of_a_name_the_machine_already_had_or_one_written(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.delenv("ELA_NODE_NAME", raising=False)
+    monkeypatch.setattr(platform, "node", lambda: "DESKTOP-ABC123")
+
+    assert name_said(NodeSettings()) is None
+    monkeypatch.setattr(platform, "node", lambda: RUNNER)
+    assert name_said(NodeSettings(node_name="pc-casa")) is None

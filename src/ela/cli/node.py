@@ -22,6 +22,7 @@ import typer
 
 from ela.cli.errors import REFUSED, UNREACHABLE, fail, handled
 from ela.composition import NodeConfig
+from ela.composition.settings import name_said
 from ela.node import CoreUnreachable, NodeError, run
 
 __all__ = ["NO_ROOT", "run_node"]
@@ -65,6 +66,9 @@ def run_node(
     config = NodeConfig.load()
     if config.filesystem.root is None:
         typer.echo(NO_ROOT)
+    adapted = name_said(config.node)
+    if adapted is not None:
+        typer.echo(adapted)
     try:
         asyncio.run(run(config, join=code))
     except CoreUnreachable as away:

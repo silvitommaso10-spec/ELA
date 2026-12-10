@@ -18,6 +18,7 @@ from ela.cli import node as command
 from ela.cli.app import app
 from ela.cli.errors import CONFIGURATION, OK, REFUSED, UNREACHABLE
 from ela.composition import ConfigurationError
+from ela.composition import settings as command_settings
 from ela.node import CoreUnreachable, NodeRevoked, NotEnrolled
 
 runner = CliRunner()
@@ -144,10 +145,36 @@ def test_a_node_without_a_root_says_so_at_start_up(
     """M13.3, criterion 14: a node without ``ELA_FS_ROOT`` declares neither ``fs.*`` tool, and says
     so with one line — and a node with one says nothing about it."""
     answering(monkeypatch, KeyboardInterrupt())
-    loaded = SimpleNamespace(filesystem=SimpleNamespace(root=root))
+    loaded = SimpleNamespace(
+        filesystem=SimpleNamespace(root=root),
+        node=SimpleNamespace(node_name="pc", model_fields_set={"node_name"}),
+    )
     monkeypatch.setattr(command.NodeConfig, "load", staticmethod(lambda: loaded))
 
     result = runner.invoke(app, ["node", "run"])
 
     assert result.exit_code == OK
     assert (command.NO_ROOT in result.output) is said
+
+
+@pytest.mark.parametrize(
+    ("written", "said"), [(False, True), (True, False)], ids=["the-machine-s", "written"]
+)
+def test_a_name_adapted_from_the_machine_is_said_at_start_up(
+    monkeypatch: pytest.MonkeyPatch, written: bool, said: bool
+) -> None:
+    """M13.11, answer 309: the name of the machine outside the grammar is adapted, and the line of
+    the start-up says the name this node declares — the «where» of its questions —; a name written
+    in ``ELA_NODE_NAME`` is said by nobody."""
+    answering(monkeypatch, KeyboardInterrupt())
+    monkeypatch.setattr(command_settings.platform, "node", lambda: "Tommaso’s PC")
+    node = SimpleNamespace(
+        node_name="Tommaso-s PC", model_fields_set={"node_name"} if written else set()
+    )
+    loaded = SimpleNamespace(filesystem=SimpleNamespace(root="/somewhere"), node=node)
+    monkeypatch.setattr(command.NodeConfig, "load", staticmethod(lambda: loaded))
+
+    result = runner.invoke(app, ["node", "run"])
+
+    assert result.exit_code == OK
+    assert ("this node declares itself 'Tommaso-s PC'" in result.output) is said

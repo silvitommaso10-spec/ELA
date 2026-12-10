@@ -909,6 +909,23 @@ def machine_name() -> str:
     return named or UNNAMED_MACHINE
 
 
+def name_said(node: NodeSettings) -> str | None:
+    """**What ``ela node run`` says when the name it declares is the machine's, adapted** (M13.11,
+    answer 309): the name of the machine as the system says it, and the name this node declares —
+    the «where» of the questions of its steps. ``None`` for a name written in ``ELA_NODE_NAME``,
+    and for a machine's name that was already one."""
+    if "node_name" in node.model_fields_set:
+        return None
+    machine = platform.node()
+    if node.node_name == machine:
+        return None
+    return (
+        f"The name of this machine, {machine!r}, is outside the grammar of a node's name: this "
+        f"node declares itself {node.node_name!r}, the name its questions say. Write "
+        "ELA_NODE_NAME in the .env to choose another."
+    )
+
+
 class NodeSettings(BaseSettings):
     """What a node reads from the environment, from ``ELA_NODE_*`` (M12.3).
 
