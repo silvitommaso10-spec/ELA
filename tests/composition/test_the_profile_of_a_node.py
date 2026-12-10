@@ -154,3 +154,24 @@ async def test_the_environment_of_the_window_is_read_once_at_the_start_up(tmp_pa
 
     assert given["PATH"] == "" and given["WINDIR"] == "C:\\Windows"
     assert given["USERPROFILE"] == "C:\\Users\\you" and "SECRET" not in given
+
+
+async def test_the_finder_of_the_system_receives_the_reader_of_the_folders(tmp_path: Path) -> None:
+    """Answer 308 (6): with no finder named, the start-up asks the system's finder, **with the
+    reader of the folders it was given** — here one of the test's, where the programs hold no
+    Chrome: no browser, and the line says why."""
+    from ela.infrastructure.machine.chrome import WindowsFolders
+
+    programs = tmp_path / "Program Files"
+    programs.mkdir()
+
+    browser = await the_node_s_browser(
+        config(tmp_path, None),
+        said=lambda _: None,
+        system="Windows",
+        environment={},
+        folders=lambda: WindowsFolders(programs=programs, local=tmp_path, thirty_two_bits=False),
+    )
+
+    assert browser.browser is None
+    assert browser.said.startswith("No browser on this node:")

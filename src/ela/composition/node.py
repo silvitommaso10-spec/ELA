@@ -17,6 +17,7 @@ composing **less**.
 from __future__ import annotations
 
 import asyncio
+import functools
 import os
 import platform
 import sys
@@ -71,9 +72,11 @@ from ela.infrastructure.machine.browser import PlaywrightBrowser
 from ela.infrastructure.machine.chrome import (
     InstalledChrome,
     NoInstalledChrome,
+    WindowsFolders,
     file_version,
     installed_chrome,
 )
+from ela.infrastructure.machine.profile_folder import SystemLook
 from ela.permissions import BROWSER_ACT, BROWSER_ACT_AS_YOU, BROWSER_READ, BROWSER_READ_AS_YOU
 from ela.ports import (
     CHROME_CHANGED,
@@ -337,8 +340,9 @@ async def the_node_s_browser(
     said: Callable[[str], None],
     system: str | None = None,
     environment: MutableMapping[str, str] | None = None,
-    chrome: Callable[[], InstalledChrome | NoInstalledChrome] = installed_chrome,
+    chrome: Callable[[], InstalledChrome | NoInstalledChrome] | None = None,
     installed: Callable[[PlaywrightBrowser], Awaitable[bool]] = _the_shell_is_there,
+    folders: Callable[[], WindowsFolders] | None = None,
 ) -> NodeBrowser:
     """The browser of this node, asked at its asynchronous start-up and before :func:`build_node`
     (M13.11, ADR 0075 §2–§3; S1, 5 and 7): none without ``ELA_NODE_BROWSER=1``; on Windows the
@@ -353,7 +357,9 @@ async def the_node_s_browser(
     name. ``killed`` writes, through ``said``, what a closing that passed its limit killed — the
     line of the Core's.
 
-    ``system``, ``environment``, ``chrome`` and ``installed`` are the seams, and the tests'.
+    ``system``, ``environment``, ``chrome`` and ``installed`` are the seams, and the tests'; and
+    ``folders``, **the reader of the folders of Windows** (answer 308 (6)): the system's own unless
+    a caller names another, handed to the finder of Chrome and to the look at the profile's folder.
     """
     if not config.node.node_browser:
         return NodeBrowser(NO_BROWSER)
@@ -366,7 +372,10 @@ async def the_node_s_browser(
     the_chrome: InstalledChrome | None = None
     line = "The browser of this node: the Chrome Headless Shell of the lock."
     if system == "Windows":
-        found = await asyncio.to_thread(chrome)
+        finder = chrome
+        if finder is None:
+            finder = functools.partial(installed_chrome, folders)
+        found = await asyncio.to_thread(finder)
         if isinstance(found, NoInstalledChrome):
             return NodeBrowser(f"No browser on this node: {found.reason}.")
         executable = found.path
@@ -408,7 +417,9 @@ async def the_node_s_browser(
                 "here (uv run playwright install --only-shell chromium)."
             )
     removed = without_node_variables(environment)
-    accounts, profile_said = _the_profile(config, system, the_chrome, closed, stopping, said)
+    accounts, profile_said = _the_profile(
+        config, system, the_chrome, closed, stopping, said, SystemLook(folders=folders)
+    )
     return NodeBrowser(
         f"{line} {profile_said}",
         adapter,
@@ -428,6 +439,7 @@ def _the_profile(
     closed: Mapping[str, str],
     stopping: asyncio.Event,
     said: Callable[[str], None],
+    look: SystemLook,
 ) -> tuple[AccountChrome | None, str]:
     """**The browser of ELA's profile on this node** (M13.11, S2, 1 and 8; ADR 0079), and the
     sentence ``ela node run`` says of it: built on Windows only, with the installed Chrome the
@@ -453,6 +465,7 @@ def _the_profile(
         closing=BROWSER_CLOSE_GRACE_SECONDS,
         killed=lambda names: said(killed_at_a_closing(names)),
         executable=chrome.path,
+        look=look,
     )
     return accounts, f"The profile of ELA: {profile}."
 
