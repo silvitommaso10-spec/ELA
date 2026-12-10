@@ -82,8 +82,8 @@ def test_every_story_of_the_contract_is_played_by_a_test() -> None:
 
     assert missing == []
     # dec. P's thirteen, M13.3's fourteenth (ADR 0048), M13.11's fifteenth (ADR 0075), and since
-    # 2026-12-10 its sixteenth (the stop on a node, ADR 0080)
-    assert len(STORIES) == 16
+    # 2026-12-10 its sixteenth (the stop on a node, ADR 0080) and the seven of S4 (ADR 0082)
+    assert len(STORIES) == 23
 
 
 def test_the_skip_of_an_unrecitable_story_says_which_driver_and_why() -> None:

@@ -260,7 +260,7 @@ class RealNode:
 
     async def ask(self) -> Answered:
         answered = await self._client.ask()
-        return Answered(answered.status, answered.body)
+        return Answered(answered.status, answered.body, stopping=answered.stopping)
 
     async def run(self, order: Mapping[str, Any]) -> Mapping[str, Any]:
         """Run the call with this node's tools and keep the envelope until the Core has it — with

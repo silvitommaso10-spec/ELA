@@ -21,10 +21,17 @@ from collections.abc import Mapping
 from pathlib import Path
 from typing import Any
 
-from ela.composition.node import KeptNowhere
+from ela.composition.node import NodePages, Ordered
 from ela.domain import CapabilityId, ExecutionStatus, PermissionDecision
 from ela.permissions import BROWSER_READ
-from ela.ports import CoreUnanswered, NotAllowedError, ToolPort, ToolStopped, VerifierPort
+from ela.ports import (
+    STOPPING_HEADER,
+    CoreUnanswered,
+    NotAllowedError,
+    ToolPort,
+    ToolStopped,
+    VerifierPort,
+)
 from ela.testing.fakes import (
     DEFAULT_START,
     FakeBrowser,
@@ -117,6 +124,8 @@ class FakeNode:
                 self.speech, clock, self._ids, voice="Alice", enabled=True
             ),
         }
+        self._pages = NodePages()
+        """The room of the pages this node holds between two steps (M13.11, S4)."""
         self._verifiers: dict[CapabilityId, VerifierPort] = {}
         """What this node verifies on its own machine (M13.3): ``fs.*`` on its root, if any."""
         if fs_root is not None:
@@ -137,7 +146,7 @@ class FakeNode:
             # site: the boundary of a read arrives with its order.
             browser = FakeBrowser(page)
             self._tools[BROWSER_READ] = BrowserReadTool(
-                Browsing(sites=()), browser, clock, self._ids, pages=KeptNowhere()
+                Browsing(sites=()), browser, clock, self._ids, pages=self._pages
             )
             self._verifiers[BROWSER_READ] = BrowserReadVerifier(
                 browser, float(BROWSER_TIMEOUT_SECONDS)
@@ -227,7 +236,11 @@ class FakeNode:
         body: Mapping[str, Any] = {} if answered.status_code == 204 else answered.json()
         if answered.status_code == 200:
             self.order = body
-        return Answered(answered.status_code, body)
+        return Answered(
+            answered.status_code,
+            body,
+            stopping=answered.headers.get(STOPPING_HEADER) is not None,
+        )
 
     async def run(self, order: Mapping[str, Any]) -> Mapping[str, Any]:
         """Run the call on **this** node and keep the envelope until the Core has it.
@@ -243,6 +256,9 @@ class FakeNode:
         conditions = order.get("success_conditions")
         verifier = None if conditions is None else self._verifiers[capability]
         envelope: dict[str, Any]
+        # The page held between two steps (M13.11, S4; ADR 0082): the room under the order.
+        ordered = Ordered.of(order)
+        self._pages.ordered(ordered)
         try:
             # The boundary of a read is its order's (M13.11, answer 273); every other call has none.
             sites = order.get("sites")
@@ -277,6 +293,12 @@ class FakeNode:
                 envelope["verdict"] = await _verdict(
                     verifier, tuple(conditions), dict(order["arguments"]), result
                 )
+            if ordered is not None and result.status is ExecutionStatus.SUCCEEDED:
+                place = await self._pages.held_place(ordered.task)
+                if place is not None:
+                    envelope["held"] = place
+        finally:
+            self._pages.done()
         self.held = {**envelope, "assignment_id": str(order["assignment_id"])}
         return envelope
 

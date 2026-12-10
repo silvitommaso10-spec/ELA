@@ -20,7 +20,7 @@ ROOT: Final = Path(__file__).resolve().parents[2]
 ADRS: Final = ROOT / "docs" / "adr"
 ADR_PATH: Final = ADRS / "0082-the-page-held-on-a-node.md"
 REVISED_MARK: Final = "**Rivista da ADR 0082 (M13.11)**"
-REVISED: Final[frozenset[str]] = frozenset({"0065"})
+REVISED: Final[frozenset[str]] = frozenset({"0017", "0019", "0038", "0039", "0065", "0075"})
 TOOLS_TABLE: Final = "I codici che i tool aggiungono a quelli che gli ADR di prima scrivono:"
 ADDED_ROW: Final = re.compile(r"^\| `([a-z_.]+)` \| (.+) \|$", re.M)
 
@@ -83,3 +83,11 @@ def test_the_codes_it_adds_are_the_tools_that_give_them(tmp_path: Path) -> None:
         "browser.read_as_you",
         "browser.act_as_you",
     }
+
+
+def test_the_stories_it_names_are_the_seven_of_s4() -> None:
+    from tests.conformance.driver import STORIES
+
+    assert len(STORIES) == 23
+    for story in STORIES[16:23]:
+        assert f"`{story}`" in adr_text(), story

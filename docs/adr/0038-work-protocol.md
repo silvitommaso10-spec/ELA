@@ -11,6 +11,7 @@
   **Riletta da ADR 0063 (M13.9)** il 2026-10-11: §11, il timeout di spegnimento rifiutato: non è la grazia entro cui la chiusura porta a riposo i browser — quello interromperebbe un handler che può essere avvisato, questa chiude un figlio che è stato avvisato e non è uscito —; e il gestore del segnale è di ELA, non quello che uvicorn installa (`docs/milestones/M13.4e.md`; ADR 0063, «Conseguenze»).
   **Rivista da ADR 0075 (M13.11)** il 2026-12-10: §11, §16 — l'ordine di `browser.read` porta una chiave in più, `sites`, i nomi di host dei siti dichiarati, assente per ogni altra capability (ADR 0075 §5).
   **Rivista da ADR 0080 (M13.11)** il 2026-12-10: §4 — la busta ha cinque forme: `stopped` e `unanswered`, da un tool che chiede prima del punto (ADR 0080 §2).
+  **Rivista da ADR 0082 (M13.11)** il 2026-12-10: §4, §9, §11, §12 — la busta dice `held`; il rinnovo di un'assegnazione consegnata è una lettura della stanza, senza scrittura; l'ordine dice `leaves` e `place`, e il `204` della fermata porta `ELA-Stopping`; una replica non registra una tenuta (ADR 0082 §2).
 - **Data:** 2026-09-11
 - **Riferimenti spec:** §11, §14, §15, §16, §17, §20, §27, §32, §33, §56, §57, §63
 - **Continua:** ADR 0005 §2-bis; ADR 0008 §5, §6, §8, §11, §12; ADR 0009 §8; ADR 0011 §9; ADR 0012

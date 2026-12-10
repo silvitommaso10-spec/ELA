@@ -51,6 +51,19 @@ Port estesi:
 |---|---|---|---|
 | `TaskPages` | §19 | async | `expected` |
 
+**Le storie della conformità** (dalla diciassettesima alla ventitreesima): `a_page_held_on_the_node_is_continued_on_there`,
+`the_node_lies_about_a_page_held`, `the_node_restarts_between_two_steps`, `a_delivery_after_the_task_ended_holds_no_page`,
+`the_core_restarts_with_a_page_held`, `a_page_held_past_its_end_is_let_go`, `the_stop_of_ela_says_to_close_the_pages_held`. I tre
+kit della suite le recitano tutte.
+
+**La stanza del nodo** (`NodePages`, nella composizione del nodo: il pacchetto del nodo importa quel modulo) chiude dal lato sicuro e
+in nessun altro caso: un no della consegna o del rinnovo, un `404` o un `410`, la fine nominata — sul suo orologio monotono, contata
+dall'ultima `ends_in` —, il segno della fermata, la fine del nodo, un «held» non accettato entro la scadenza del suo lavoro, la morte
+del rinnovatore. **Rinnova a metà di `seconds`, mai oltre la fine.** **All'ordine dello step che continua la pagina esce dalla
+tenuta e il rinnovatore si ferma, senza un `await` in mezzo; la presa dà sempre la pagina**, e lo step verifica dov'è. **Il nodo che
+tiene una pagina non esce** finché la sua fine non passa. **La regola 53** resta com'è: sotto `ela.node` nessun `timedelta` e nessun
+`expires_at=`; la fine di una tenuta il nodo non la costruisce, la riceve come una durata.
+
 I codici che i tool aggiungono a quelli che gli ADR di prima scrivono:
 
 | Tool | Codici aggiunti |
@@ -65,9 +78,24 @@ I codici che i tool aggiungono a quelli che gli ADR di prima scrivono:
 **Righe riviste** — gli ADR non si riscrivono: si leggono con questo accanto, e la riga «Stato:» di ciascuno lo dice,
 con la sezione di questo ADR a cui guardare.
 
-- **ADR 0065** §3 — un sì non ancora speso non è una fine, e il grant che conta è quello della domanda (§1).
+- **ADR 0017** §6 — uno step che continua una pagina che la stanza non tiene più non è un'attesa (§2).
+- **ADR 0019** §5, §9 — il ramo del runner, uno step avviato senza nodo e fallito dall'executor (§2).
+- **ADR 0038** §4, §9, §11, §12 — `held` nella busta; il rinnovo di una consegnata è una lettura; `leaves`, `place` e il segno del
+  `204`; una replica non registra una tenuta (§2).
+- **ADR 0039** §5 — il nodo tiene una fine sola, nominata dal Core come una durata (§2).
+- **ADR 0065** §3 — un sì non ancora speso non è una fine, e il grant che conta è quello della domanda (§1); la stanza tiene le pagine
+  di un nodo, e «dov'è adesso», per un nodo, è «verificato dal nodo alla presa» (§2).
+- **ADR 0075** §6 — il rifiuto della catena di pagine cade; resta quello dei figli di una sessione (§2).
 
 ### Ciò che questo ADR dichiara e non risolve
 
 - **Un sì dato e mai speso** tiene la pagina fino alla scadenza della sua domanda — fino a un giorno, `DEFAULT_APPROVAL_TTL` —, come la
   domanda stessa la teneva prima del sì.
+- **Con il Core irraggiungibile la pagina resta aperta sul PC fino alla fine nominata**; con un Core ucciso, fino al suo ritorno o alla
+  fine — sette giorni al più dalla prima accettazione, senza una domanda —. **Una chiusura decisa dal Core arriva alla pagina entro metà
+  del TTL.** **Il segno del `204` arriva solo a un nodo che è nel long poll.**
+- **Il nodo verifica alla presa host e percorso**, e nient'altro: non la query, il frammento, i parametri dopo «;», né lo stato della
+  pagina allo stesso indirizzo; e non a ogni gesto.
+- **Tre chiusure del nodo onesto lasciano una tenuta sul Core** fino alla fine o all'annuncio; **l'annuncio toglie il sì speso solo a un
+  nodo riavviato prima che lo step che continua sia assegnato**; **un nodo che dorme** tiene la pagina oltre la fine per la durata del
+  sonno; **un nodo che mente su «tenuta»** è lo stesso nodo a cui il Core affida il verdetto.
