@@ -8,11 +8,14 @@ from its settings, instead of being refused at its announcement.
 
 from __future__ import annotations
 
+import platform
+from typing import Final
+
 import pytest
 from pydantic import ValidationError
 
 from ela.api.schemas import DeclarationIn
-from ela.composition.settings import NodeSettings
+from ela.composition.settings import UNNAMED_MACHINE, NodeSettings
 
 GOOD = ["pc-casa", "DESKTOP-ABC123", "Tommasos-MacBook-Air.local", "PC di Tommaso", "più veloce"]
 BAD = ["", "a" * 65, "a‮b", "a\nb", "a\tb", "<script>", "pc;rm"]
@@ -32,3 +35,34 @@ def test_a_name_outside_the_grammar_is_refused_by_the_core_and_by_the_node(name:
         DeclarationIn.model_validate({"name": name, "os": "WINDOWS"})
     with pytest.raises(ValidationError):
         NodeSettings(node_name=name)
+
+
+RUNNER: Final = (
+    "sat12-bq167-f4f6d83c-6e8a-4f4b-9c1d-0a1b2c3d4e5f-7c2d1a0b-5e6f-4a3b-31e3-9A9268C9D9B6.local"
+)
+"""A name of the shape the macOS runner of giro 48566618110 had (job 149223019310): longer than 64,
+and the default of every ``NodeSettings`` — a section of the Core's settings too."""
+
+
+@pytest.mark.parametrize(
+    ("machine", "declared"),
+    [
+        ("Tommasos-MacBook-Air.local", "Tommasos-MacBook-Air.local"),
+        ("DESKTOP-ABC123", "DESKTOP-ABC123"),
+        (RUNNER, RUNNER[:64]),
+        ("Tommaso’s MacBook", "Tommaso-s MacBook"),
+        ("pc‮casa", "pc-casa"),
+        ("", UNNAMED_MACHINE),
+    ],
+    ids=["conforming", "windows", "too-long", "curly-apostrophe", "bidi", "nameless"],
+)
+def test_the_default_is_the_machine_s_name_made_a_name_a_node_may_declare(
+    machine: str, declared: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A Core or a node on a machine whose name is outside the grammar starts all the same: only a
+    name written by hand in ``ELA_NODE_NAME`` is refused."""
+    monkeypatch.delenv("ELA_NODE_NAME", raising=False)
+    monkeypatch.setattr(platform, "node", lambda: machine)
+
+    assert NodeSettings().node_name == declared
+    assert DeclarationIn.model_validate({"name": declared, "os": "WINDOWS"}).name == declared

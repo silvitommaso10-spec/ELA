@@ -878,6 +878,29 @@ class AccountSettings(BaseSettings):
         return value
 
 
+UNNAMED_MACHINE: Final = "node"
+"""The name of a node whose system says no name of its own — ``platform.node`` may answer an empty
+string."""
+NODE_NAME_MOST: Final = 64
+"""How long a name of a node is, at most: the bound of :data:`~ela.domain.NODE_NAME_PATTERN`."""
+_OUTSIDE_A_NAME: Final = re.compile(r"[^\w .'()-]")
+
+
+def machine_name() -> str:
+    """The machine's own name, as the system says it (``platform.node``), **made a name a node may
+    declare** (M13.11, ADR 0075 §6): every character outside :data:`~ela.domain.NODE_NAME_PATTERN`
+    becomes ``-``, what is past :data:`NODE_NAME_MOST` is cut, and a machine with no name is
+    :data:`UNNAMED_MACHINE`. **A name that is already one is left as it is.**
+
+    The default is the system's, and a Core or a node does not refuse to start because of a name
+    it did not write: a section of the Core's settings too, ``NodeSettings`` is read at every
+    start-up. The giro 48566618110 met a runner of macOS named with 91 characters. Only a name
+    written by hand in ``ELA_NODE_NAME`` is refused, and said at start-up.
+    """
+    named = _OUTSIDE_A_NAME.sub("-", platform.node())[:NODE_NAME_MOST]
+    return named or UNNAMED_MACHINE
+
+
 class NodeSettings(BaseSettings):
     """What a node reads from the environment, from ``ELA_NODE_*`` (M12.3).
 
@@ -899,7 +922,7 @@ class NodeSettings(BaseSettings):
     ``ELA_CAPTURE_DIR`` has).
     """
     node_name: Annotated[str, Field(pattern=NODE_NAME_PATTERN)] = Field(
-        default_factory=platform.node
+        default_factory=machine_name
     )
     """What ``ela device list`` shows. The machine's own name by default, because a name a program
     invented is a name nobody recognises in a list of three. **Limited** since M13.11 (ADR 0075

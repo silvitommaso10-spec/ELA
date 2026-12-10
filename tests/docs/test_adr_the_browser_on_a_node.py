@@ -121,6 +121,10 @@ def test_the_question_of_a_gesture_on_a_node_and_the_chain_of_pages_are_the_code
     assert f"«{UNSEEN_PAGE}» (`UNSEEN_PAGE`)" in text
     assert "`NODE_NAME_PATTERN`" in text and "al più 64" in text and "{1,64}" in NODE_NAME_PATTERN
     assert f"`{Refusal.NO_PAGE_TO_CONTINUE.value}`" in text
+    from ela.composition.settings import NODE_NAME_MOST, UNNAMED_MACHINE
+
+    assert "`machine_name`" in text and f"una macchina senza nome è `{UNNAMED_MACHINE}`" in text
+    assert NODE_NAME_MOST == 64 and "{1,64}" in NODE_NAME_PATTERN
 
 
 def test_the_remembered_version_is_written_with_its_code_and_its_file() -> None:

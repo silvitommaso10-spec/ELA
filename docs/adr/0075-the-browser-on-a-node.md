@@ -177,7 +177,11 @@ mostrano com'è, con l'etichetta di una pagina e non di un disco. **`browser.rea
 decisione di chi usa ELA del 2026-09-30. **Il nome della macchina è quello che il nodo dichiara, ed è il solo «dove» della
 domanda**: per questo è limitato nei caratteri e nella lunghezza (`NODE_NAME_PATTERN`: lettere, cifre, lo spazio, il punto,
 il trattino, il trattino basso, l'apostrofo e le parentesi, al più 64) — il Core rifiuta con un `422` un nome fuori, e il nodo
-lo dice all'avvio dalle sue impostazioni.
+lo dice all'avvio dalle sue impostazioni. **Il nome predefinito, quello del sistema** (`platform.node`), **si adatta da sé**
+(`machine_name`): ogni carattere fuori diventa `-`, ciò che passa i 64 si taglia, e una macchina senza nome è `node`; un nome che
+già lo rispetta resta com'è. Solo un `ELA_NODE_NAME` scritto a mano fuori dalla grammatica è rifiutato. `NodeSettings` è una
+sezione anche delle impostazioni del Core: il giro 48566618110 ha trovato un runner macOS con un nome di 91 caratteri, e senza
+l'adattamento né il Core né il nodo partivano su quella macchina.
 
 **La catena delle pagine resta sul Core** finché una pagina non si tiene su un nodo fra due step (S4 di M13.11): uno step che
 continua la pagina del suo task, e lo step prima che gliela lascia, **non vanno su un nodo**. **Una strada sola dal runner al
