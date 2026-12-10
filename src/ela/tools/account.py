@@ -57,6 +57,7 @@ from ela.permissions import (
 )
 from ela.ports import (
     BROWSER_LOGIN_FORM_GONE,
+    ENVELOPE,
     HELD,
     HELD_IN_PART,
     LOGIN_FORM,
@@ -540,8 +541,9 @@ class AccountReadTool(_OnTheProfile, BrowserReadTool):
     }
     does: ClassVar[str] = READS_AS_YOU
     continuing: ClassVar[str] = READS_ON_AS_YOU
-    stop_point: ClassVar[StopPoint] = StopPoint(here=NAVIGATION, on_a_node=None)
-    """``browser.read``'s point, and it does not travel — until S2 of M13.11 (ADR 0079)."""
+    stop_point: ClassVar[StopPoint] = StopPoint(here=NAVIGATION, on_a_node=ENVELOPE)
+    """``browser.read``'s point; **it travels since S2 of M13.11** (ADR 0079), and on a node the
+    stop reaches it with the envelope until the layer of the stop (ADR 0080)."""
 
     def _bounded(self, call: _Call, sites: tuple[str, ...]) -> _Call:
         """**Not mixed** (M13.11, answer 273): the boundary of a read with your accounts is the one
@@ -596,8 +598,9 @@ class AccountActTool(_OnTheProfile, BrowserActTool):
     error_codes: ClassVar[frozenset[str]] = BrowserActTool.error_codes | ACCOUNT_CODES
     does: ClassVar[str] = ACTS_AS_YOU
     continuing: ClassVar[str] = ACTS_ON_AS_YOU
-    stop_point: ClassVar[StopPoint] = StopPoint(here=FIRST_GESTURE, on_a_node=None)
-    """``browser.act``'s point, and it does not travel — until S2 of M13.11 (ADR 0079)."""
+    stop_point: ClassVar[StopPoint] = StopPoint(here=FIRST_GESTURE, on_a_node=ENVELOPE)
+    """``browser.act``'s point; **it travels since S2 of M13.11** (ADR 0079), and on a node the
+    stop reaches it with the envelope until the layer of the stop (ADR 0080)."""
 
     def __init__(
         self,

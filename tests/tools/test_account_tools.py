@@ -240,7 +240,10 @@ def test_what_the_three_tools_declare() -> None:
     assert AccountReadTool.idempotent is True
     assert AccountActTool.idempotent is False and LoginTool.idempotent is False
     for tool in (AccountReadTool, AccountActTool, LoginTool):
-        assert tool.relocatable is False, "the browser does not travel, and neither does a login"
+        # Rewritten openly in M13.11 (S2; ADR 0079 §4): it said «the browser does not travel»; the
+        # two «with your accounts» travel to a node now, placed and never moved, and the login
+        # stays on the Core (M13.21).
+        assert tool.relocatable is False, "a page opened elsewhere is another visit"
         assert tool.error_codes >= ACCOUNT_CODES
     assert AccountReadTool.audit_numbers == {"status", "shown", "total"}
     assert AccountActTool.audit_numbers == {"status", "gestures", STOPPED_AT}

@@ -53,6 +53,8 @@ def test_the_table_of_the_two_halves_is_production(tmp_path: Path) -> None:
     # ``browser.read`` and ``browser.act`` is the one that holds — the table of ADR 0054 §3 stays
     # as it was written, revised openly.
     node = ADR_PATH.with_name("0075-the-browser-on-a-node.md").read_text(encoding="utf-8")
+    # And the rows of the profile that travels (M13.11, S2; ADR 0079 §4).
+    profile = ADR_PATH.with_name("0079-the-profile-on-a-node.md").read_text(encoding="utf-8")
     rows = {
         match.group(1): (match.group(2), match.group(3))
         for line in (
@@ -61,6 +63,7 @@ def test_the_table_of_the_two_halves_is_production(tmp_path: Path) -> None:
             *accounts.splitlines(),
             *files.splitlines(),
             *node.splitlines(),
+            *profile.splitlines(),
         )
         if (match := ROW.match(line))
     }

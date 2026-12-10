@@ -14,6 +14,7 @@
   **Rivista da ADR 0071 (M13.15)** il 2026-11-17: §2, §5, §6, §7, §9 e «Ciò che questo ADR dichiara e non risolve» — l'esempio del login senza termini; la frase di `EXHAUSTED` e del `409`, «… of its 5 uses», e il gap `VALUE`, che la tabella del suo giorno non ha; la firma di `prospect_place`, con i valori; la lista dei posti protetti va anche a chi legge; l'ordine dell'anteprima, con i valori e il prodotto; «il login e le quattro capability dei file chiedono a ogni uso fino a M13.15», che M13.15 compie (ADR 0071 §1, §2, §3, §4, §9, §10).
   **Rivista da ADR 0074 (M13.17)** il 2026-11-19: §6, §7 e «Ciò che questo ADR dichiara e non risolve» — la spesa con il disco che non risponde; la lista dei posti va anche ai verifier e al terminale, e guadagna ciò che ELA usa; le tre strade, più larghe, e un'altra copia del repository o un altro `.env` sotto la radice (ADR 0074 §5, §7).
   **Rivista da ADR 0075 (M13.11)** il 2026-12-10: §4 — le regole che leggono il nodo sono due, tutte e due per togliere: nessuna policy copre uno step su un nodo (`ON_A_NODE`); e `device_id=None` arriva al predicato come «non detto» (ADR 0075 §1).
+  **Rivista da ADR 0079 (M13.11)** il 2026-12-10: §4, i posti del nodo prendono la cartella del profilo di ELA e quella dei dati del Chrome installato (ADR 0079 §4).
 
 ## Contesto
 

@@ -41,6 +41,8 @@ from tests import machines
 from tests.domain.examples import STEP_ID, TASK_ID
 
 CHROME = Path("C:/Program Files/Google/Chrome/Application/chrome.exe")
+NO_PROFILE = "No tool with your accounts: ELA_BROWSER_PROFILE_DIR is not set on this node."
+"""What the line of a node without the profile's line adds (M13.11, S2, 8; ADR 0079)."""
 
 
 def config(directory: Path, *, browser: bool) -> NodeConfig:
@@ -121,7 +123,7 @@ async def test_on_windows_the_installed_chrome_is_launched_by_its_path_with_the_
         tmp_path, system="Windows", chrome=lambda: InstalledChrome(CHROME, "158.0.8127.108")
     )
 
-    assert found.said == f"The browser of this node: Chrome 158.0.8127.108, {CHROME}."
+    assert found.said == f"The browser of this node: Chrome 158.0.8127.108, {CHROME}. {NO_PROFILE}"
     assert isinstance(found.browser, PlaywrightBrowser)
     launched = found.browser._launch()
     assert launched["executable_path"] == str(CHROME)
@@ -142,7 +144,7 @@ async def test_a_32_bit_python_is_said(tmp_path: Path) -> None:
     )
 
     assert found.said.endswith(
-        " This Python is a 32-bit one: the system gave it Program Files (x86)."
+        f" This Python is a 32-bit one: the system gave it Program Files (x86). {NO_PROFILE}"
     )
 
 
@@ -152,7 +154,10 @@ async def test_elsewhere_the_shell_of_the_lock_when_it_is_installed(tmp_path: Pa
 
     found, _, _ = await found_with(tmp_path, system="Darwin", installed=there)
 
-    assert found.said == "The browser of this node: the Chrome Headless Shell of the lock."
+    assert (
+        found.said
+        == f"The browser of this node: the Chrome Headless Shell of the lock. {NO_PROFILE}"
+    )
     assert isinstance(found.browser, PlaywrightBrowser)
     launched = found.browser._launch()
     assert "executable_path" not in launched and "chromium_sandbox" not in launched
@@ -298,7 +303,10 @@ async def test_the_defaults_are_this_machine_s_and_the_node_variables_of_this_pr
 
     found = await the_node_s_browser(config(tmp_path, browser=True), said=lambda _: None)
 
-    assert found.said == "The browser of this node: the Chrome Headless Shell of the lock."
+    assert (
+        found.said
+        == f"The browser of this node: the Chrome Headless Shell of the lock. {NO_PROFILE}"
+    )
     assert found.removed == ("NODE_ELA_TEST",)
     assert "NODE_ELA_TEST" not in os.environ
 

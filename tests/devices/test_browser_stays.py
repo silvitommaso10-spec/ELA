@@ -8,7 +8,9 @@ that wins on points; **every other capability of the browser stays** ``UNVERIFIA
 **even one that declared the tool and would win on points** — the login (M13.21), the guided
 sessions (M13.23), the four files from the browser (ADR 0066 §4), and the two «with your accounts»
 until S2 —, so that «it went to ``local``» cannot be the points instead of the filter. And a node
-that does not declare a tool that travels gets ``MISSING_TOOL``.
+that does not declare a tool that travels gets ``MISSING_TOOL``. **And again with S2** (ADR 0079
+§4): ``browser.read_as_you`` and ``browser.act_as_you`` travel too, on the node's own profile; the
+login stays (M13.21).
 """
 
 from __future__ import annotations
@@ -55,8 +57,8 @@ from ela.tools import VERIFIED_ON_THE_NODE
 from tests.devices.nodes import node, step
 from tests.domain.examples import TASK_ID
 
-TRAVELS: Final = (BROWSER_READ, BROWSER_ACT)
-"""What of the browser a node verifies on its own machine (ADR 0075 §2)."""
+TRAVELS: Final = (BROWSER_READ, BROWSER_ACT, BROWSER_READ_AS_YOU, BROWSER_ACT_AS_YOU)
+"""What of the browser a node verifies on its own machine (ADR 0075 §2; ADR 0079 §4)."""
 
 STAYS: Final = (
     BROWSER_LOGIN,
@@ -66,8 +68,6 @@ STAYS: Final = (
     BROWSER_DOWNLOAD_AS_YOU,
     BROWSER_UPLOAD,
     BROWSER_UPLOAD_AS_YOU,
-    BROWSER_READ_AS_YOU,
-    BROWSER_ACT_AS_YOU,
 )
 """Every other capability of the browser: what no node verifies today."""
 
@@ -110,7 +110,7 @@ async def placed(capability: CapabilityId, far_tools: tuple[str, ...]) -> tuple[
 
 
 @pytest.mark.parametrize("capability", TRAVELS)
-async def test_the_browser_without_accounts_goes_to_a_node_that_wins_on_points(
+async def test_what_travels_of_the_browser_goes_to_a_node_that_wins_on_points(
     capability: CapabilityId,
 ) -> None:
     decided, far = await placed(capability, (str(capability).replace(".", "-"),))

@@ -20,7 +20,7 @@ from types import MappingProxyType
 from typing import Final
 
 from ela.domain import CapabilityId
-from ela.permissions import BROWSER_ACT, BROWSER_READ
+from ela.permissions import BROWSER_ACT, BROWSER_ACT_AS_YOU, BROWSER_READ, BROWSER_READ_AS_YOU
 from ela.ports import (
     AccountBrowser,
     AgentSession,
@@ -110,12 +110,14 @@ from ela.tools.voice import SpeakTool
 from ela.tools.voice_online import VOICE_SPEAK_ONLINE, SpeakOnlineTool
 
 VERIFIED_ON_THE_NODE: Final[frozenset[CapabilityId]] = frozenset(
-    {FS_READ, FS_WRITE, BROWSER_READ, BROWSER_ACT}
+    {FS_READ, FS_WRITE, BROWSER_READ, BROWSER_ACT, BROWSER_READ_AS_YOU, BROWSER_ACT_AS_YOU}
 )
 """The capabilities a node verifies on its own machine (M13.3, ADR 0048): their verifier reads the
 machine, and a node that has a root carries it with the tool. **And since M13.11 the browser
 without accounts** (ADR 0075 §3): ``browser.read`` and ``browser.act``, whose verifier looks at the
 page in the browser that opened it — on a node, the node's —, carried by a node that built them.
+**And since S2 the two «with your accounts»** (ADR 0079): ``browser.read_as_you`` and
+``browser.act_as_you``, on the node's own profile; ``browser.login`` stays on the Core (M13.21).
 
 **A constant, and the one source**: :func:`node_verifiers` builds these verifiers on the node's
 root, and the composition hands this set to the orchestrator, whose filter F7 lets them go to a node
@@ -480,6 +482,7 @@ def node_tools(
     browser: Browser | None = None,
     pages: TaskPages | None = None,
     origin: Callable[[str], str] = https_origin,
+    accounts: AccountBrowser | None = None,
 ) -> ToolRegistry:
     """What a node runs: the four capabilities that travel (M12.1 D15, M12.2 dec. L, M12.3 dec. F),
     ``fs.read`` and ``fs.write`` on a node that has a root (M13.3, ADR 0048), and ``browser.read``
@@ -539,6 +542,16 @@ def node_tools(
                 BrowserActTool(browsing, browser, clock, ids, pages=pages),
             )
         )
+    # The two «with your accounts» on the node's own profile (M13.11, S2, 8; ADR 0079): their
+    # boundary is the one site each names, never a list; the login stays on the Core (M13.21).
+    if accounts is not None and pages is not None:
+        browsing = Browsing(sites=(), origin=origin)
+        tools.extend(
+            (
+                AccountReadTool(browsing, accounts, clock, ids, pages=pages),
+                AccountActTool(browsing, accounts, clock, ids, pages=pages),
+            )
+        )
     return ToolRegistry(tools)
 
 
@@ -548,6 +561,7 @@ def node_verifiers(
     disk: Disk | None = None,
     browser: Browser | None = None,
     browser_seconds: float = float(BROWSER_TIMEOUT_SECONDS),
+    accounts: AccountBrowser | None = None,
 ) -> VerifierRegistry:
     """What a node verifies on its own machine: :data:`VERIFIED_ON_THE_NODE`, on its root (M13.3),
     and on its browser (M13.11, ADR 0075 §3).
@@ -572,6 +586,13 @@ def node_verifiers(
             (
                 BrowserReadVerifier(browser, browser_seconds),
                 BrowserActVerifier(browser, browser_seconds),
+            )
+        )
+    if accounts is not None:
+        verifiers.extend(
+            (
+                AccountReadVerifier(accounts, browser_seconds),
+                AccountActVerifier(accounts, browser_seconds),
             )
         )
     return VerifierRegistry(verifiers)

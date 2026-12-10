@@ -62,6 +62,7 @@ from ela.infrastructure.machine import (
     UnsupportedSpeech,
     sweep_speech_files,
 )
+from ela.infrastructure.machine.account import PROFILE_VARIABLE, AccountChrome
 from ela.infrastructure.machine.browser import PlaywrightBrowser
 from ela.infrastructure.machine.chrome import (
     InstalledChrome,
@@ -69,7 +70,7 @@ from ela.infrastructure.machine.chrome import (
     file_version,
     installed_chrome,
 )
-from ela.permissions import BROWSER_ACT, BROWSER_READ
+from ela.permissions import BROWSER_ACT, BROWSER_ACT_AS_YOU, BROWSER_READ, BROWSER_READ_AS_YOU
 from ela.ports import (
     CHROME_CHANGED,
     Browser,
@@ -222,6 +223,18 @@ class NodeBrowser:
     """**Where the node remembers the last version a step of the browser succeeded with** — a file
     of its state folder, so the version outlives a restart (answer 274)."""
     version_of: Callable[[Path], str | None] = file_version
+    accounts: AccountChrome | None = None
+    """**The browser of ELA's profile on this node** (M13.11, S2, 8; ADR 0079): the installed
+    Chrome on the folder of ``ELA_BROWSER_PROFILE_DIR``, built only on Windows, with the line of the
+    browser and the Chrome found — or ``None``. It shares the stop of the browser without accounts:
+    the node's end closes both."""
+
+    def adapter_of(self, capability: CapabilityId) -> PlaywrightBrowser | None:
+        """The adapter a step of ``capability`` ran on: the profile's for the two «with your
+        accounts», the empty browser's for the others."""
+        if capability in ACCOUNT_STEPS:
+            return self.accounts
+        return self.browser
 
     def judged(self, capability: CapabilityId, envelope: dict[str, Any]) -> dict[str, Any]:
         """**What a step of the browser says of the Chrome it ran in** (M13.11, ADR 0075 §4;
@@ -259,10 +272,14 @@ class NodeBrowser:
         the adapter started is killed, and named. Called by the node as it ends, a ``Ctrl-C``
         included, before its loop is gone: a driver that already left on the ``Ctrl-C`` of the
         console is a closing that fails at once, and the job closes the rest."""
-        if self.browser is None:
+        adapters = [one for one in (self.browser, self.accounts) if one is not None]
+        if not adapters:
             return ()
         self.stopping.set()
-        return await self.browser.settle(grace or _lasting(BROWSER_CLOSE_GRACE_SECONDS))
+        named: list[str] = []
+        for adapter in adapters:
+            named.extend(await adapter.settle(grace or _lasting(BROWSER_CLOSE_GRACE_SECONDS)))
+        return tuple(named)
 
 
 def removed_said(names: tuple[str, ...]) -> str:
@@ -286,8 +303,10 @@ def killed_at_the_end(names: tuple[str, ...]) -> str:
 
 CHROME_FAILURES: Final = frozenset({BROWSER_FAILED, BROWSER_NOT_INSTALLED})
 """The codes of a launch or of a protocol that failed: the ones a changed Chrome can explain."""
-BROWSER_STEPS: Final = frozenset({BROWSER_READ, BROWSER_ACT})
-"""The steps of the node's browser (S1); S2 adds the two «with your accounts»."""
+ACCOUNT_STEPS: Final = frozenset({BROWSER_READ_AS_YOU, BROWSER_ACT_AS_YOU})
+"""The steps of the node's profile (S2): the two «with your accounts»; the login is the Core's."""
+BROWSER_STEPS: Final = frozenset({BROWSER_READ, BROWSER_ACT}) | ACCOUNT_STEPS
+"""The steps of the node's browsers: the empty one's (S1) and the profile's (S2)."""
 CHROME_VERSION_FILE: Final = "chrome-version"
 """The file of the node's state folder that keeps the last version of Chrome a step succeeded
 with (answer 274)."""
@@ -352,14 +371,15 @@ async def the_node_s_browser(
     if system == "Windows":
         path = ""
     stopping = asyncio.Event()
+    closed = {
+        "PATH": path,
+        "HOME": str(Path.home()),
+        "TMPDIR": tempfile.gettempdir(),
+        "LANG": LANGUAGE,
+    }
     adapter = PlaywrightBrowser(
         stopping,
-        environment={
-            "PATH": path,
-            "HOME": str(Path.home()),
-            "TMPDIR": tempfile.gettempdir(),
-            "LANG": LANGUAGE,
-        },
+        environment=closed,
         kept=_lasting(BROWSER_TIMEOUT_SECONDS),
         system=system,
         closing=BROWSER_CLOSE_GRACE_SECONDS,
@@ -380,14 +400,57 @@ async def the_node_s_browser(
                 "here (uv run playwright install --only-shell chromium)."
             )
     removed = without_node_variables(environment)
+    accounts, profile_said = _the_profile(config, system, the_chrome, closed, stopping, said)
     return NodeBrowser(
-        line,
+        f"{line} {profile_said}",
         adapter,
         stopping,
         removed,
         chrome=the_chrome,
         remembered=config.node.node_state_dir / CHROME_VERSION_FILE,
+        accounts=accounts,
     )
+
+
+def _the_profile(
+    config: NodeConfig,
+    system: str,
+    chrome: InstalledChrome | None,
+    closed: Mapping[str, str],
+    stopping: asyncio.Event,
+    said: Callable[[str], None],
+) -> tuple[AccountChrome | None, str]:
+    """**The browser of ELA's profile on this node** (M13.11, S2, 1 and 8; ADR 0079), and the
+    sentence ``ela node run`` says of it: built on Windows only, with the installed Chrome the
+    start-up found, on the folder of the node's ``ELA_BROWSER_PROFILE_DIR`` — never a channel,
+    never the Mac's folder —, in the same closed environment and with the same stop as the empty
+    browser. Without the line, or elsewhere, no tool «with your accounts»: ``MISSING_TOOL`` on the
+    Core, and the sentence says why."""
+    profile = config.profile.browser_profile_dir
+    if profile is None:
+        return None, f"No tool with your accounts: {PROFILE_VARIABLE} is not set on this node."
+    if system != "Windows" or chrome is None:
+        return None, (
+            "No tool with your accounts: the profile of ELA on a node is the installed Chrome "
+            "of a Windows node."
+        )
+    accounts = AccountChrome(
+        stopping,
+        environment=dict(closed),
+        kept=_lasting(BROWSER_TIMEOUT_SECONDS),
+        system=system,
+        profile=profile,
+        shown=_never_shown,
+        closing=BROWSER_CLOSE_GRACE_SECONDS,
+        killed=lambda names: said(killed_at_a_closing(names)),
+        executable=chrome.path,
+    )
+    return accounts, f"The profile of ELA: {profile}."
+
+
+def _never_shown() -> bool:
+    """A step of a node never shows a window: the window of the login is ``ela node window``."""
+    return False
 
 
 @dataclass(frozen=True, slots=True)
@@ -665,6 +728,8 @@ def build_node(
         browser=None if browser is None else browser.browser,
         pages=KeptNowhere(),
         origin=https_origin if browser is None else browser.origin,
+        # The profile of ELA on this node (M13.11, S2, 8): the two «with your accounts».
+        accounts=None if browser is None else browser.accounts,
     )
     verifiers = node_verifiers(
         config.filesystem.root,
@@ -672,6 +737,7 @@ def build_node(
         disk,
         browser=None if browser is None else browser.browser,
         browser_seconds=float(BROWSER_TIMEOUT_SECONDS),
+        accounts=None if browser is None else browser.accounts,
     )
     carried(tools, verifiers)
 

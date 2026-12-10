@@ -782,9 +782,16 @@ OPENING_METHOD = "reveal"
 #: name — :data:`PROFILE_READERS` — and by no other module: not a route, not a tool, not the
 #: audit. Whoever else needs to know something of the profile asks the port, which answers with
 #: facts.
+#: **And since M13.11 the composition root of a node** (S2, 8; ADR 0079): a Windows node has a
+#: profile of its own, and ``composition/node.py`` hands its folder to the adapter as ``root.py``
+#: does on the Core.
 PROFILE_FIELD = "browser_profile_dir"
 PROFILE_READERS = frozenset(
-    {Path(COMPOSITION_DIR) / "settings.py", Path(COMPOSITION_DIR) / "root.py"}
+    {
+        Path(COMPOSITION_DIR) / "settings.py",
+        Path(COMPOSITION_DIR) / "root.py",
+        Path(COMPOSITION_DIR) / "node.py",
+    }
 )
 #: Rule 72 (M13.9c, ADR 0066 §3): the vault's program is launched by the vault's adapter alone,
 #: with its closed list of commands (ADR 0063 §2) — a program of the terminal is launched with the

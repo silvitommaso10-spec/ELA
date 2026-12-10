@@ -102,19 +102,25 @@ def test_the_two_lines_are_read_from_the_env_file_as_the_guide_writes_them(
     assert accounts.vault_program == str(program)
 
 
-def test_a_node_reads_neither(monkeypatch: pytest.MonkeyPatch) -> None:
-    """The profile and the vault are the Core's: a node is not asked for them, and a line of
-    theirs that the Core would refuse does not stop ``ela node run``."""
+def test_a_node_reads_its_own_profile_and_never_the_vault(monkeypatch: pytest.MonkeyPatch) -> None:
+    """The vault is the Core's: a node is not asked for its program, and a line of it that the Core
+    would refuse does not stop ``ela node run``. **Rewritten openly in M13.11** (S2, 2; ADR 0079):
+    it said «a node reads neither»; a Windows node has **a profile of its own** now, read with the
+    Core's rule from its own ``.env`` — and the vault's program stays the Core's alone."""
     assert "accounts" not in NodeConfig.model_fields
-    assert all(
-        not set(AccountSettings.model_fields) & set(section.annotation.model_fields)  # type: ignore[union-attr]
+    read = {
+        name
         for section in NodeConfig.model_fields.values()
-    )
+        for name in section.annotation.model_fields  # type: ignore[union-attr]
+    }
+    assert set(AccountSettings.model_fields) & read == {"browser_profile_dir"}
+
+    monkeypatch.setenv(PROGRAM, "bw")
+    assert NodeConfig.load().profile.browser_profile_dir is None
 
     monkeypatch.setenv(PROFILE, "not/absolute")
-    monkeypatch.setenv(PROGRAM, "bw")
-
-    assert NodeConfig.load() is not None
+    with pytest.raises(ConfigurationError, match="ELA_BROWSER_PROFILE_DIR"):
+        NodeConfig.load()
 
 
 # ----------------------------------------------------------------------------------------

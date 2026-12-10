@@ -812,6 +812,26 @@ providers of File Provider keep in step —, relative to the home. A home that h
 nothing: the comparison is between places, and is the same on every system."""
 
 
+def a_profile_folder(value: Path | None) -> Path | None:
+    """The line ``ELA_BROWSER_PROFILE_DIR``, as the Core and a node read it alike: an absolute path,
+    and not a link — nothing is made here."""
+    if value is None:
+        return None
+    if not value.is_absolute():
+        raise ValueError(
+            f"{str(value)!r} is not an absolute path. Write the whole path of the folder, "
+            "from the first slash: ELA does not expand ~ and does not choose where your "
+            "sessions are kept"
+        )
+    # A junction is a link (ADR 0048 §4): ``is_symlink`` does not see one on Windows.
+    if value.is_symlink() or value.is_junction():
+        raise ValueError(
+            f"{value} is a symbolic link (-> {value.readlink()}). The folder that holds the "
+            "sessions of your accounts is named by the path it really has: write that one"
+        )
+    return value
+
+
 class AccountSettings(BaseSettings):
     """The browser with the user's accounts: the folder of its profile, and the program of the
     vault (M13.9, ADR 0063; decisions 16d and 35).
@@ -835,7 +855,9 @@ class AccountSettings(BaseSettings):
 
     **A section of its own, and only the Core's**: the profile and the vault's key never travel to
     a node, so :class:`NodeConfig` does not read this, and a line the Core would refuse does not
-    stop ``ela node run``.
+    stop ``ela node run``. ***Since M13.11*** (S2, 2; ADR 0079): a Windows node has **a profile of
+    its own**, read from its own ``.env`` by :class:`NodeProfileSettings` — never this section,
+    never the vault's program, and never a copy of the Core's folder.
     """
 
     model_config = SettingsConfigDict(
@@ -850,21 +872,7 @@ class AccountSettings(BaseSettings):
     @field_validator("browser_profile_dir")
     @classmethod
     def _an_absolute_folder_that_is_not_a_link(cls, value: Path | None) -> Path | None:
-        if value is None:
-            return None
-        if not value.is_absolute():
-            raise ValueError(
-                f"{str(value)!r} is not an absolute path. Write the whole path of the folder, "
-                "from the first slash: ELA does not expand ~ and does not choose where your "
-                "sessions are kept"
-            )
-        # A junction is a link (ADR 0048 §4): ``is_symlink`` does not see one on Windows.
-        if value.is_symlink() or value.is_junction():
-            raise ValueError(
-                f"{value} is a symbolic link (-> {value.readlink()}). The folder that holds the "
-                "sessions of your accounts is named by the path it really has: write that one"
-            )
-        return value
+        return a_profile_folder(value)
 
     @field_validator("vault_program")
     @classmethod
@@ -1352,7 +1360,7 @@ class Settings(BaseModel):
         # Those that may not be there: a database that is not a file, a ``.env`` nobody wrote, a
         # profile nobody declared. One loop rather than a condition each, so that "it is not
         # there" is one answer and not as many shapes of the same answer.
-        profile = f"the profile of ELA's browser ({PROFILE_VARIABLE})"
+        profile = THE_PROFILE
         database = _sqlite_file(self.persistence.db_url)
         for what, place in (
             ("the database", database),
@@ -1433,6 +1441,37 @@ class Settings(BaseModel):
             raise ConfigurationError(explain(invalid)) from invalid
 
 
+class NodeProfileSettings(BaseSettings):
+    """**The folder of ELA's profile on a node** (M13.11, S2, 2; ADR 0079):
+    ``ELA_BROWSER_PROFILE_DIR`` in the node's own ``.env`` — **a folder of that machine's, never a
+    copy of the Core's** —, read with the Core's rule (:func:`a_profile_folder`). Optional: without
+    it the node builds no tool «with your accounts», and ``ela node run`` says so. **Only this
+    line**: the vault's program is the Core's alone, and so is the login (M13.21)."""
+
+    model_config = SettingsConfigDict(
+        env_prefix="ELA_", env_file=".env", extra="ignore", env_ignore_empty=True
+    )
+
+    browser_profile_dir: Path | None = None
+
+    @field_validator("browser_profile_dir")
+    @classmethod
+    def _an_absolute_folder_that_is_not_a_link(cls, value: Path | None) -> Path | None:
+        return a_profile_folder(value)
+
+
+def _nobody_s_profile() -> NodeProfileSettings:
+    return NodeProfileSettings(browser_profile_dir=None)
+
+
+THE_PROFILE: Final = f"the profile of ELA's browser ({PROFILE_VARIABLE})"
+"""How the folder of ELA's profile is named among the places ELA uses to exist — on the Core and on
+a node alike."""
+CHROME_DATA_OF_THE_USER: Final = ("Google", "Chrome")
+"""Below the user's local data, on Windows: the data folder of the installed Chrome — **the profile
+of whoever uses the PC**, which no read and no write of a node reaches (S2, 2; 267 (b))."""
+
+
 class NodeConfig(BaseModel):
     """What a **node** reads from the environment: six sections, and not the Core's thirteen.
 
@@ -1468,6 +1507,9 @@ class NodeConfig(BaseModel):
     elevenlabs: ElevenLabsSettings
     filesystem: NodeFilesystemSettings
     """The node's root, when it has one (M13.3, ADR 0048): the sixth section, and optional."""
+    profile: NodeProfileSettings = Field(default_factory=_nobody_s_profile)
+    """The folder of ELA's profile on this node, when it has one (M13.11, S2, 2; ADR 0079): the
+    seventh section, optional, and nobody's unless :meth:`load` reads it."""
 
     @model_validator(mode="after")
     def _a_root_that_is_not_the_node_s_own(self) -> NodeConfig:
@@ -1499,8 +1541,24 @@ class NodeConfig(BaseModel):
             "ELA's own source tree": _ela_source_tree(),
             THE_ENV: env_path(),
             **_the_python_ela_runs_on(),
+            **self._the_profiles(),
         }
         return {what: place.expanduser().absolute().resolve() for what, place in own.items()}
+
+    def _the_profiles(self) -> dict[str, Path]:
+        """**The profiles a node keeps its hands off** (M13.11, S2, 2; ADR 0079): the folder of
+        ELA's, when the node has one — as on the Core —, and, where the system names the user's
+        local data (``LOCALAPPDATA``, Windows), **the data folder of the installed Chrome**, which
+        holds the profile of whoever uses the PC and which a root in the home would reach."""
+        places: dict[str, Path] = {}
+        if self.profile.browser_profile_dir is not None:
+            places[THE_PROFILE] = self.profile.browser_profile_dir
+        local = os.environ.get("LOCALAPPDATA")
+        if local:
+            places["the data folder of the installed Chrome"] = Path(local).joinpath(
+                *CHROME_DATA_OF_THE_USER
+            )
+        return places
 
     @classmethod
     def load(cls) -> NodeConfig:
@@ -1513,6 +1571,7 @@ class NodeConfig(BaseModel):
                 voice=VoiceSettings(),
                 elevenlabs=ElevenLabsSettings(),
                 filesystem=NodeFilesystemSettings(),
+                profile=NodeProfileSettings(),
             )
         except ValidationError as invalid:
             raise ConfigurationError(explain(invalid)) from invalid

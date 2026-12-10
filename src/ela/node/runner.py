@@ -220,7 +220,8 @@ async def envelope_of(world: NodeWorld, order: Mapping[str, Any]) -> dict[str, A
     # **After the verdict** (M13.11, ADR 0075 §7): the verifier's look closed the page the tool
     # handed it, and what that closing killed is written under the step's opening — read here, and
     # carried with what the tool's own closings killed.
-    browser = world.browser.browser
+    # The adapter the step ran on: the profile's for the two «with your accounts» (S2, 8).
+    browser = world.browser.adapter_of(capability)
     if browser is not None and capability in VERIFIED_ON_THE_NODE:
         looked = await browser.killed_under(str(decision.step_id))
         if looked:

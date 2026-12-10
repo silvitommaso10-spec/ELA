@@ -82,7 +82,8 @@ def test_the_node_neither_reads_nor_asks_for_the_sites(
     and load without the line. **Rewritten openly on 2026-12-10** (M13.11, ADR 0075 §2; answer
     275): the node has **one** field about the browser, ``ELA_NODE_BROWSER`` — the switch that
     turns its browser on —, and still none about the sites, which reach it in each order of a
-    read (answer 273)."""
+    read (answer 273). **And again with S2** (ADR 0079): **a second**, ``ELA_BROWSER_PROFILE_DIR``
+    — the folder of the node's own profile —, and still none about the sites."""
     declare(monkeypatch, tmp_path)
     monkeypatch.delenv(SITES)
     monkeypatch.setenv("ELA_NODE_STATE_DIR", str(tmp_path / "node"))
@@ -94,5 +95,8 @@ def test_the_node_neither_reads_nor_asks_for_the_sites(
         for section in type(config).model_fields
         for name in type(getattr(config, section)).model_fields
     }
-    assert [name for name in fields if "browser" in name] == ["node_browser"]
+    assert sorted(name for name in fields if "browser" in name) == [
+        "browser_profile_dir",
+        "node_browser",
+    ]
     assert not any("sites" in name for name in fields)

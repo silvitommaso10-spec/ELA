@@ -86,6 +86,7 @@ cambia, si scrive un nuovo ADR che sostituisce il precedente.
 | [0076](0076-the-suite-in-its-own-session.md) | La suite gira in una sessione sua | Accettata |
 | [0077](0077-the-worst-case-always-has-an-amount.md) | Il caso peggiore ha sempre un importo | Accettata |
 | [0078](0078-no-test-reaches-what-is-not-its-own.md) | Nessun test raggiunge ciò che non è suo | Accettata |
+| [0079](0079-the-profile-on-a-node.md) | Il profilo di ELA su un nodo Windows: la cartella, il Chrome installato, la finestra del login | Proposta |
 
 ## Template
 

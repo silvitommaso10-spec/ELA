@@ -16,7 +16,15 @@ from ela.composition import CoreSettings
 from ela.devices import BEATS_PER_TTL, DeviceOrchestrator, DeviceRegistry, LocalHeartbeat
 from ela.domain import CapabilityId
 from ela.executive import VERIFICATION_MISSING, Executor
-from ela.permissions import BROWSER_ACT, BROWSER_READ, CORE_ECHO, MODEL_COMPLETE, TERMINAL_RUN
+from ela.permissions import (
+    BROWSER_ACT,
+    BROWSER_ACT_AS_YOU,
+    BROWSER_READ,
+    BROWSER_READ_AS_YOU,
+    CORE_ECHO,
+    MODEL_COMPLETE,
+    TERMINAL_RUN,
+)
 from ela.ports import LocalBeat, ToolRegistryPort, VerifierRegistryPort
 from ela.testing.fakes import (
     FakeAuditLog,
@@ -228,8 +236,16 @@ def test_the_guard_sees_one_relocatable_tool_more() -> None:
 def test_the_section_of_the_verifier_on_the_node_names_what_the_code_holds() -> None:
     text = section(7)
 
-    # Since M13.11 (ADR 0075 §2) the browser without accounts is verified on the node too.
-    assert {FS_READ, FS_WRITE, BROWSER_READ, BROWSER_ACT} == VERIFIED_ON_THE_NODE
+    # Since M13.11 (ADR 0075 §2) the browser without accounts is verified on the node too, and
+    # since its S2 (ADR 0079 §4) the two «with your accounts».
+    assert {
+        FS_READ,
+        FS_WRITE,
+        BROWSER_READ,
+        BROWSER_ACT,
+        BROWSER_READ_AS_YOU,
+        BROWSER_ACT_AS_YOU,
+    } == VERIFIED_ON_THE_NODE
     for named in (
         "`VERIFIED_ON_THE_NODE`",
         "`verification.missing`",
@@ -260,11 +276,14 @@ def test_the_section_of_the_question_says_what_is_lost_and_what_is_not() -> None
 
 ANSWER_ROW = re.compile(r"^\| \*\*(Quale [^*]+|Perché [^*]+)\*\* \| (.+) \|$")
 LOSS_ROW = re.compile(
-    r"^\| `((?:fs|browser)\.[a-z]+)` \| [^|]+ \| [^|]+ \| [^|]+ \| `(True|False)`, del nodo \|$"
+    r"^\| `((?:fs|browser)\.[a-z_]+)` \| [^|]+ \| [^|]+ \| [^|]+ \| `(True|False)`, del nodo \|$"
 )
 THE_BROWSER_ON_A_NODE = ROOT / "docs" / "adr" / "0075-the-browser-on-a-node.md"
 """The ADR that lets the browser travel (M13.11): its table of what stops being proven is the one of
 §12 for ``browser.read`` and ``browser.act``, and the weights are read again there."""
+THE_PROFILE_ON_A_NODE = ROOT / "docs" / "adr" / "0079-the-profile-on-a-node.md"
+"""The ADR that lets the profile travel (M13.11, S2): its table for the two «with your
+accounts», and the weights read again for them."""
 TRAVELLING_TODAY = frozenset(
     {
         "core.echo",
@@ -275,12 +294,15 @@ TRAVELLING_TODAY = frozenset(
         "fs.write",
         "browser.read",
         "browser.act",
+        "browser.read_as_you",
+        "browser.act_as_you",
     }
 )
 """The capabilities F7 lets go to a node — pinned, because the weights of §17 were chosen for these
 and for no other (ADR 0048 §13). **Since M13.11** (ADR 0075 §3) ``browser.read`` and
 ``browser.act`` too: the tripwire went red with S1, as it should, and the weights were read again
-for the browser there."""
+for the browser there; **and with its S2** (ADR 0079 §5) the two «with your accounts», read again
+there."""
 
 
 def test_the_terminal_and_its_linux_residue_are_re_declared_to_m13_7() -> None:
@@ -319,6 +341,7 @@ def test_what_stops_being_proven_is_written_for_the_two_that_travel_with_their_v
     lines = (
         *section(12).splitlines(),
         *THE_BROWSER_ON_A_NODE.read_text(encoding="utf-8").splitlines(),
+        *THE_PROFILE_ON_A_NODE.read_text(encoding="utf-8").splitlines(),
     )
     rows = {
         match.group(1): match.group(2) == "True"
@@ -345,6 +368,9 @@ def test_the_tripwire_of_the_weights(tmp_path: Path) -> None:
     )
     assert "### 13. I pesi di §17" in adr_text()
     assert "### 3. I pesi di ADR 0048 §13, riletti" in THE_BROWSER_ON_A_NODE.read_text(
+        encoding="utf-8"
+    )
+    assert "### 5. I pesi, riletti per i due «as you»" in THE_PROFILE_ON_A_NODE.read_text(
         encoding="utf-8"
     )
 

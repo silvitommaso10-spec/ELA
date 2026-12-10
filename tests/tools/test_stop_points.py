@@ -675,8 +675,8 @@ PRODUCTION: dict[str, tuple[str | None, str | None]] = {
     "browser.read": ("the navigation", ENVELOPE),  # M13.11, ADR 0075 §2: it travels
     "browser.act": ("the first gesture", ENVELOPE),  # M13.11, ADR 0075 §2: it travels
     "browser.guided": ("the launch of the session", None),
-    "browser.read_as_you": ("the navigation", None),
-    "browser.act_as_you": ("the first gesture", None),
+    "browser.read_as_you": ("the navigation", ENVELOPE),  # M13.11, ADR 0079: it travels
+    "browser.act_as_you": ("the first gesture", ENVELOPE),  # M13.11, ADR 0079: it travels
     "browser.login": ("the first gesture", None),
     "browser.guided_as_you": ("the launch of the session", None),
     "browser.download": ("the gesture that starts the download", None),
