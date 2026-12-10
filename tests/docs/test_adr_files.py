@@ -325,8 +325,10 @@ OLD_ROW = (
 NEW_ROW = (
     "| ADR 0066 §10 — il debito di ADR 0065 §6, ridichiarato — un processo del browser lasciato "
     "su ubuntu da un test non identificato | 2026-11-11 | di M13.11, la milestone del browser sul "
-    "PC | **aperto** |"
+    "PC | saldato da ADR 0075 §9 |"
 )
+"""The new row, **open until M13.11 paid it** in ADR 0075 §9 (2026-12-10): the count reached eight
+at ``da241f8`` and went on without a case. Rewritten openly from ``**aperto**``."""
 RUN = re.compile(r"^\| (\d+) \| `([0-9a-f]{7})` \| (\d+) \| .+ \| (\d+) \|$", re.MULTILINE)
 """A row of the count: its number, the commit, the run of the CI, and the errors of the fixture."""
 
@@ -340,7 +342,7 @@ def test_the_debt_of_adr_0065_changes_hands_with_its_count_and_who_inherits_it_s
     and the number it says is the number of its rows, none with an error of the fixture and fewer
     than eight; it carries the rule the count goes on with; the milestone it is charged to names it
     among what it inherits, with that rule; and STATO says it of both rows — the old one no longer
-    open, the new one open."""
+    open, the new one paid by ADR 0075 §9 since M13.11 (it was open until then)."""
     text = adr_text()
 
     assert THE_DEBT in text

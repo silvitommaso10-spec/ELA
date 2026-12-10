@@ -33,6 +33,7 @@ REVISED: Final[frozenset[str]] = frozenset(
         "0052",
         "0054",
         "0062",
+        "0066",
         "0068",
         "0070",
         "0071",
@@ -163,3 +164,11 @@ def test_the_conseguenze_count_the_totals_of_today() -> None:
     assert "**trentanove**" in conseguenze and len(coded_commands()) == 39
     assert "**ventidue**" in conseguenze and len(production_catalogue().specs()) == 22
     assert "**sei**" in conseguenze and len(Kind) == 6
+
+
+def test_the_debt_of_adr_0066_is_paid_where_stato_reads_it() -> None:
+    """§9: the heading STATO reads a payment from (``PAID`` of ``scripts/generate_stato.py``)."""
+    text = ADR_PATH.read_text(encoding="utf-8")
+
+    assert "### 9. Il debito di ADR 0066 §10, saldato" in text
+    assert "saldato da ADR 0075 §9" in (ROOT / "docs" / "STATO.md").read_text(encoding="utf-8")

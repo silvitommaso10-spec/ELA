@@ -252,6 +252,20 @@ l'assegnazione è dentro, un figlio che chiede di uscire resta dentro, i nomi le
 pagina letta nel job, ogni renderer `Untrusted` con il token ristretto (S1.12), una chiusura sana che lascia il job vuoto, e
 un'uccisione che non lascia niente.
 
+### 9. Il debito di ADR 0066 §10, saldato: il conto dei giri del job ubuntu senza un errore del fixture
+
+**La regola** è quella di ADR 0066 §10, «La regola, per M13.11» (decisione 45 di M13.13): ogni giro completo del job ubuntu senza
+errori del fixture `nothing_left_behind` conta, con il suo commit e il suo run id, e con otto l'ADR di M13.11 paga il debito. **Il conto
+è arrivato a otto al giro di `da241f8`** (run 44572230618, job ubuntu 135730145005, il primo push di questo branch), **e non si è mai
+azzerato**: nessun giro ha mostrato il caso. **Al giro di `538b79f`** (run 48566618110, job ubuntu 149223019887) **il conto è a venti**:
+quel giro è rosso per un test dei contratti — `ports.__all__` fuori ordine, riparato a `e8bb75f` —, non per il fixture, ed è completo.
+Il registro, giro per giro, con le righe dei log contate, è nell'officina: `.git/m13.11-il-browser-sul-pc-reference/ci/giri.txt`, dopo
+i sei di M13.13 (`.git/m13.13-reference/ci/giri.txt`).
+
+**Che cosa si sa, e che cosa no**: la causa è stata trovata nel fixture `window` e riparata a `95874bd` (M13.10, decisioni 84–86);
+questi giri la verificano su Linux nel solo senso che conta qui — il caso non si è mostrato —, non spiegano perché. **La difesa più
+piccola resta il fixture stesso** (ADR 0065 §6): ciò che trova prima che un test cominci lo nomina con la riga di comando intera.
+
 ## Conseguenze
 
 **Righe riviste** — gli ADR non si riscrivono: si leggono con questo accanto, e la riga «Stato:» di ciascuno lo dice,
@@ -270,6 +284,7 @@ con la sezione di questo ADR a cui guardare.
 - **ADR 0054** §3 — la tabella delle due metà, per `browser.read` e `browser.act` (§2).
 - **ADR 0062** il tetto di una policy — «i suoi siti sono contenuto `LOCAL_ONLY`» —: l'elenco dei siti dichiarati va a un
   nodo arruolato, nell'ordine di una lettura (§5).
+- **ADR 0066** §10 — il debito ridichiarato, saldato: il conto dei giri del job ubuntu senza un errore del fixture (§9).
 - **ADR 0068** §4 — «una regola sola lo legge, solo per togliere» diventa due; e `device_id=None` arriva al predicato come
   «non detto», non come un nodo: `ELSEWHERE` lo tratta com'era, `ON_A_NODE` no (§1).
 - **ADR 0070** §4 — i due numeri ridichiarati per nome, sull'adapter come M13.11 lo lascia (§8).
