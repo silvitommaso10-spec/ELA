@@ -457,14 +457,17 @@ async def selected_on(w: World, task_id: Any) -> list[Any]:
     return [e.device_id for e in await w.events(task_id) if e.event_type is E.DEVICE_SELECTED]
 
 
-async def test_a_chain_of_pages_stays_on_the_core_against_a_node_that_would_win() -> None:
-    """M13.11, S1, 11 (ADR 0075 §6): the step that leaves its page, and the one that continues on
-    it, are placed on the Core — F8 — although a node that wins on points carries both."""
-    from ela.devices import LOCAL_DEVICE_ID
+async def test_the_step_that_leaves_its_page_goes_where_the_weights_say() -> None:
+    """M13.11, S1, 11 (ADR 0075 §6) kept the step that leaves its page, and the one that continues
+    on it, on the Core — F8 —, against a node that wins on points carrying both. ***Rewritten openly
+    on 2026-12-10*** (M13.11, S4; ADR 0082): **that refusal falls** — the step that leaves its page
+    goes where the weights say, and the step that continues goes where its page is; the whole chain
+    is held by ``tests/executive/test_pages_on_a_node.py``. Here, the first half, in a world with no
+    room: the read goes to the node that wins."""
     from ela.permissions import BROWSER_ACT, BROWSER_READ
 
     w = browsing_world()
-    await w.remote()
+    remote = await w.remote()
     task, _ = await w.queued(
         BROWSER_READ,
         BROWSER_ACT,
@@ -472,9 +475,8 @@ async def test_a_chain_of_pages_stays_on_the_core_against_a_node_that_would_win(
         arguments=({}, {"continues": True}),
     )
 
-    await w.runner.run(task.id)
-
-    assert await selected_on(w, task.id) == [LOCAL_DEVICE_ID, LOCAL_DEVICE_ID]
+    assert (await w.runner.run(task.id)).outcome is RunOutcome.ASSIGNED
+    assert await selected_on(w, task.id) == [remote.id]
 
 
 async def test_without_a_chain_the_read_goes_where_the_weights_say() -> None:

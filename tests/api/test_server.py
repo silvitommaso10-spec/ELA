@@ -33,6 +33,7 @@ from ela.composition import Ela, Settings, build
 from ela.composition.settings import (
     ApiSettings,
 )
+from ela.ports import STOPPING_HEADER
 from ela.testing.fakes import FakeBrowser, FakePower
 from tests import machines
 from tests.api.test_nodes import enrolled
@@ -209,6 +210,8 @@ async def test_a_stop_wakes_the_node_that_waits(
 
     assert answered.status_code == 204
     assert read == [False, True], "one reading in flight, and one when the stop woke it"
+    # **The sign of a Core that stops** (M13.11, S4; answer 294): a header on this ``204``.
+    assert answered.headers.get(STOPPING_HEADER) == "1"
 
 
 def test_a_socket_is_bound_where_it_is_asked_and_refused_where_the_address_is_not_here() -> None:

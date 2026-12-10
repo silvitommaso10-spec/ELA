@@ -1000,6 +1000,13 @@ class WorkOrderOut(BaseModel):
     ``browser.read_as_you`` is not mixed. **Content of** ``LOCAL_ONLY`` **that goes to an enrolled
     node**, one order of a read at a time (ADR 0062, ADR 0074 §10, revised openly)."""
 
+    leaves: bool = False
+    """**And two more since M13.11, S4** (ADR 0082): the step leaves its page to the step right
+    after it, which continues — the node keeps it and says so in its envelope. Absent when false."""
+    place: str | None = None
+    """For a step that continues: **where its page is**, what the question showed (320) — the node
+    verifies it at the take, and refuses an order that continues without it. Absent otherwise."""
+
     @model_serializer(mode="wrap")
     def _six_keys_unless_verified_there(
         self, handler: SerializerFunctionWrapHandler
@@ -1013,6 +1020,10 @@ class WorkOrderOut(BaseModel):
             dumped.pop("worst_case", None)
         if self.sites is None:
             dumped.pop("sites", None)
+        if not self.leaves:
+            dumped.pop("leaves", None)
+        if self.place is None:
+            dumped.pop("place", None)
         return dumped
 
 
@@ -1051,6 +1062,8 @@ class WorkResultIn(BaseModel):
     """The node's own instants, by its own clock: reported data, never an instant of the chain."""
     verdict: VerdictIn | None = None
     """For a capability the node verifies on its own machine (M13.3): what its verifier said."""
+    held: Annotated[str, Field(min_length=1, max_length=2048)] | None = None
+    """**The page the node held at the end of the step** (M13.11, S4): its place, host and path."""
 
     @field_validator("status")
     @classmethod
@@ -1080,6 +1093,7 @@ class WorkResultIn(BaseModel):
                 failed=self.verdict.failed,
                 exception=self.verdict.exception,
             ),
+            held=self.held,
         )
         check_envelope(envelope)
         return envelope
@@ -1104,6 +1118,38 @@ class DeliveredOut(BaseModel):
     assignment_id: UUID
     state: str
     step: str
+    held: bool = False
+    """**Whether the room holds the page this delivery left on the node** (M13.11, S4; ADR 0082):
+    false, and the node closes it. A node with the code of before reads none of these keys."""
+    seconds: int | None = None
+    """With ``held``: the time the answer names, the TTL of an assignment — the node renews the
+    tenure at half of it, as the work in hand (292)."""
+    ends_in: int | None = None
+    """With ``held``: **the end the room names, as a duration from now**, in seconds — never an
+    instant of the Core's wall clock: the node does not compare two wall clocks (292)."""
+
+    @model_serializer(mode="wrap")
+    def _three_keys_unless_held(self, handler: SerializerFunctionWrapHandler) -> dict[str, object]:
+        """The three keys of a tenure only when the room holds the page: absent otherwise — the
+        answer of every delivery that held nothing is the one it was, and an absent ``held`` is,
+        for the node, a page to close."""
+        dumped = cast(dict[str, object], handler(self))
+        if not self.held:
+            for key in ("held", "seconds", "ends_in"):
+                dumped.pop(key, None)
+        return dumped
+
+
+class TenureOut(BaseModel):
+    """**The answer to the renewal of a delivered assignment** (M13.11, S4; ADR 0082): a reading of
+    the room — ``held`` and, while it is, ``seconds`` and ``ends_in`` as in :class:`DeliveredOut`. A
+    ``200`` either way: a no is not a refusal written in the audit. It has no ``stopped``, and the
+    question of a tool reads it as no answer."""
+
+    assignment_id: UUID
+    held: bool
+    seconds: int | None = None
+    ends_in: int | None = None
 
 
 class RenewedOut(BaseModel):

@@ -208,6 +208,7 @@ __all__ = [
     "NODE_UNANSWERED",
     "NOT_HELD",
     "NO_LOGIN_FORM",
+    "NO_PAGE_TO_CONTINUE",
     "NO_SITES",
     "NoWindow",
     "NotAllowedError",
@@ -270,6 +271,7 @@ __all__ = [
     "SPEECH_UNREACHABLE",
     "SPENDING_OVER_RESERVATION",
     "STARTED_ID",
+    "STOPPING_HEADER",
     "ScreenCapturePort",
     "Secret",
     "SessionEnd",
@@ -1715,6 +1717,16 @@ tool asks the Core, right before its point, whether its task has ended — :meth
 and does not pass the point on a yes, on a no answer, or on an answer it cannot read. The tools of
 the browser that travel and have a point: ``browser.read``, ``browser.act`` and the two «with your
 accounts»."""
+NO_PAGE_TO_CONTINUE: Final = "browser.no_page_to_continue"
+"""A step continues, and its task keeps no page on its browser (M13.10, ADR 0065 §3; here since
+M13.11, S4, which the executor fails with it): before the question, where nobody is asked a yes that
+cannot help; and after it — ELA restarted meanwhile, or what the task waited for ran out — with the
+yes spent and nothing done. Not retryable: the page is not coming back, and the plan asks again by
+opening one."""
+STOPPING_HEADER: Final = "ELA-Stopping"
+"""**The sign of a Core that stops** (M13.11, S4; answer 294; ADR 0082): the header of the ``204``
+the long poll gives at ELA's stop — no route of its own. At it a node closes the pages it holds
+between two steps. A Core killed sends none."""
 NODE_UNANSWERED: Final = "node.unanswered"
 """The code of a step on a node whose question had no answer that can be read as a yes before a
 point (M13.11, the stop; ADR 0080): not a stop — the answer was missing, or the work was no longer

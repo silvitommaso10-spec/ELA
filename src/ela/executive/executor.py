@@ -128,6 +128,7 @@ from ela.executive.errors import (
     DeliveryConflictError,
     ExecutorError,
 )
+from ela.executive.pages import PageRoom, following
 from ela.executive.readiness import Unready, readiness
 from ela.executive.spending import CURRENCY, Foresight, Refusal, SpendingGate, dollars, worst_said
 from ela.executive.stops import StopOfTask
@@ -147,7 +148,9 @@ from ela.permissions import (
     would_cover,
 )
 from ela.ports import (
+    CONTINUES,
     KILLED,
+    NO_PAGE_TO_CONTINUE,
     NODE_UNANSWERED,
     QUESTION,
     STARTED_ID,
@@ -190,12 +193,22 @@ __all__ = [
     "ASKED",
     "AUDIT_NUMBER_INVALID",
     "AUTHORIZATION_NAMESPACE",
+    "Attesting",
     "CONSUMING_RULES",
+    "Claimed",
+    "Closing",
     "DEFAULT_APPROVAL_TTL",
     "DELIVERY_NAMESPACE",
+    "Delivered",
+    "Delivery",
     "EXECUTION_INTERRUPTED",
     "EXECUTION_STOPPED",
+    "Envelope",
+    "Execution",
+    "Executor",
     "GRANT_VANISHED",
+    "HELD_MOST",
+    "Holding",
     "MAX_APPROVAL_TTL",
     "NOT_ACTED_REASON",
     "NOT_REACHED",
@@ -214,14 +227,6 @@ __all__ = [
     "VERIFICATION_EXCEPTION",
     "VERIFICATION_FAILED",
     "VERIFICATION_MISSING",
-    "Attesting",
-    "Claimed",
-    "Closing",
-    "Delivered",
-    "Delivery",
-    "Envelope",
-    "Execution",
-    "Executor",
     "Verdict",
     "Verification",
     "approved_targets",
@@ -470,6 +475,10 @@ class Envelope(NamedTuple):
     node: JsonMapping = _NOTHING
     verdict: Verdict | None = None
     """What the node's verifier said, for a capability verified on the node (M13.3, ADR 0048)."""
+    held: str | None = None
+    """**The page the node held at the end of the step** (M13.11, S4; ADR 0082): its place, host
+    and path as the node's ``place_of`` says it — an opaque text to the Core, of a bounded length.
+    Absent when the node held none."""
 
     @property
     def digest(self) -> str:
@@ -494,6 +503,10 @@ class Envelope(NamedTuple):
         verdict: dict[str, JsonValue] = (
             {} if self.verdict is None else {"verdict": self.verdict.as_json()}
         )
+        # **The held page in the digest, listed only when there is one** (M13.11, S4): every
+        # envelope without it has the digest it had.
+        if self.held is not None:
+            verdict["held"] = self.held
         usage: dict[str, JsonValue] | None = None
         if self.usage is not None:
             unsaid = {"request_bytes"} if self.usage.request_bytes is None else None
@@ -593,6 +606,13 @@ def check_envelope(envelope: Envelope) -> None:
         envelope.output or envelope.error is not None or envelope.usage is not None
     ):
         raise ValueError("a tool that refused the decision produced nothing: the envelope is empty")
+    if envelope.held is not None and (
+        envelope.form is not Delivery.RESULT or not 0 < len(envelope.held) <= HELD_MOST
+    ):
+        raise ValueError(
+            f"a page is held only by a tool that answered, and its place is 1 to {HELD_MOST} "
+            "characters"
+        )
     if envelope.form in NOT_ACTED and (
         envelope.output
         or envelope.error is not None
@@ -610,6 +630,9 @@ def check_envelope(envelope: Envelope) -> None:
         )
 
 
+HELD_MOST: Final = 2048
+"""The longest place of a held page the Core takes (M13.11, S4; the adversary after 322): opaque,
+and bounded."""
 NOT_ACTED: Final = frozenset({Delivery.STOPPED, Delivery.UNANSWERED})
 """The forms of a tool that did not pass its point (M13.11, ADR 0080): each its form alone."""
 
@@ -713,6 +736,13 @@ class Claimed(NamedTuple):
     follows a redirect between two declared sites as on the Core. ``None`` for every other call:
     ``browser.act``'s boundary is the one site of its question, and ``browser.read_as_you`` is not
     mixed."""
+    leaves: bool = False
+    """**The step leaves its page to the step right after it, which continues** (M13.11, S4): read
+    from the plan by the room's own function at the claim — never a value that travels."""
+    place: str | None = None
+    """**For a step that continues on a node**, where its page is: what the question showed, read by
+    the room at the take (answer 320). ``None`` for every other step — and for a step that continues
+    on a page the room no longer holds: the node refuses that order before the point."""
 
 
 class Delivered(NamedTuple):
@@ -725,6 +755,17 @@ class Delivered(NamedTuple):
     assignment: Assignment
     step_state: StepState
     execution: Execution | None
+    held: datetime | None = None
+    """**The end the room names for the page this delivery left held on the node** (M13.11, S4;
+    ADR 0082), on the Core's wall clock; ``None`` when the room holds none of this assignment's."""
+
+
+class Holding(NamedTuple):
+    """**The renewal of a tenure** (M13.11, S4; answer 292): whether the page the assignment left is
+    still held, and until when — on the Core's wall clock, said to the node as a duration."""
+
+    held: bool
+    until: datetime | None = None
 
 
 Candidate = tuple[Authorization, int]
@@ -963,6 +1004,7 @@ class Executor:
         spending: SpendingGate | None = None,
         sessions: Attesting | None = None,
         browser_sites: tuple[str, ...] = (),
+        pages: PageRoom | None = None,
     ) -> None:
         if not timedelta(0) < approval_ttl <= MAX_APPROVAL_TTL:
             raise ValueError(
@@ -998,6 +1040,10 @@ class Executor:
         """``ELA_BROWSER_SITES``, the host names (M13.11, ADR 0075 §5): what the order of a read
         on a node carries — composed here from the settings the Core's own tool is built with, so
         the two roads are the same (ADR 0038 §3)."""
+        self._pages = pages
+        """**The room of the pages** (M13.11, S4; ADR 0082): for the pages held on a node — the
+        take at the claim, the tenure at the delivery and at its renewal. Without one — a node, a
+        test — no page is held on a node."""
 
     def running_here(self) -> bool:
         """Whether a tool runs on this machine now: the status of ``local`` (M13.3, ADR 0048 §13).
@@ -1350,6 +1396,18 @@ class Executor:
         sites: tuple[str, ...] | None = None
         if spec.id == BROWSER_READ:
             sites = self._browser_sites
+        # **The chain of pages on a node** (M13.11, S4; ADR 0082), after the claim succeeded and
+        # nothing refused it (the adversary after 322, 7): whether the step leaves its page, from
+        # the plan by the room's function; and, for a step that continues, **the take** — the room
+        # lets the tenure go, and hands the place the question showed (318, 320).
+        leaves = False
+        place: str | None = None
+        if self._pages is not None:
+            leaves = await self._pages.leaves(assignment.task_id, assignment.step_id)
+            if arguments.get(CONTINUES) is True:
+                place = await self._pages.taken(
+                    assignment.task_id, device_id, assignment.authorization_id
+                )
         # A verifier that reads the machine proves an effect only on the machine where it
         # happened, and a claim is always a node's: the node verifies, with the plan's conditions.
         return Claimed(
@@ -1359,6 +1417,8 @@ class Executor:
             step.success_conditions if verifier.reads_the_machine else None,
             reserved,
             sites,
+            leaves,
+            place,
         )
 
     async def deliver(
@@ -1390,7 +1450,10 @@ class Executor:
             if assignment.delivery_digest != digest:
                 await self._refuse(assignment, device_id, WorkRejection.DELIVERY_CONFLICT)
                 raise DeliveryConflictError(assignment_id)
-            return await self._again(assignment)
+            # A replica neither registers nor renews a tenure: its answer reads the room (ADR
+            # 0038 §12; the adversary of S4 rewritten, 5).
+            again = await self._again(assignment)
+            return again._replace(held=await self._tenure_of(assignment.id))
         task = await self._repository.get(assignment.task_id)
         graph = await self._engine.graph(assignment.task_id)
         # A task that ended while the node worked still takes the delivery of a step that is
@@ -1438,14 +1501,99 @@ class Executor:
         fresh = await self._stored_once(result)
         marked = await self._assignments.deliver(assignment_id, device_id, digest=digest, now=now)
         if not fresh:  # window A8: the row was already there, so the writes after it may be missing
-            return await self._again(marked)
+            again = await self._again(marked)
+            return again._replace(held=await self._tenure_of(assignment_id))
         uses = (
             None
             if assignment.authorization_id is None
             else await self._authorizations.uses(assignment.authorization_id)
         )
         execution = await self._settled(task, graph, ready, None, None, result, uses)
-        return Delivered(marked, execution.graph.states[assignment.step_id], execution)
+        state = execution.graph.states[assignment.step_id]
+        held = await self._held(envelope, marked, ready.tool, state)
+        return Delivered(marked, state, execution, held)
+
+    async def _held(
+        self, envelope: Envelope, assignment: Assignment, tool: ToolPort, state: StepState
+    ) -> datetime | None:
+        """**«Held», accepted or not** (M13.11, S4; 296; the adversary of S4 rewritten, 14): only
+        for a step that leaves its page — the plan says it, never the node —, **completed after its
+        verdict**, in a task that is not final. A «held» not accepted is no refusal: the result is
+        taken as any other, and the answer says the room holds nothing — the node closes."""
+        if self._pages is None or envelope.held is None or state is not StepState.COMPLETED:
+            return None
+        if (await self._repository.get(assignment.task_id)).state in TERMINAL_STATES:
+            return None
+        if not await self._pages.leaves(assignment.task_id, assignment.step_id):
+            return None
+        return await self._pages.hold(
+            assignment.task_id,
+            assignment.step_id,
+            machine=assignment.device_id,
+            assignment=assignment.id,
+            place=envelope.held,
+            profile=getattr(tool, "profile", False) is True,
+        )
+
+    async def no_page(self, task_id: TaskId, step_id: StepId) -> Task:
+        """**A step that continues on a page the room holds nowhere** (M13.11, S4; answer 291; the
+        adversary of S4 rewritten, 3): failed here, the one that fails a step, with
+        ``browser.no_page_to_continue`` — before any question, and with no yes spent. The moves are
+        the ones the states allow: the task started if it is ``QUEUED``, the step started with no
+        machine if it is ``PENDING`` — from ``PENDING`` a step goes only to ``RUNNING`` or
+        ``CANCELLED`` —, then failed."""
+        task = await self._repository.get(task_id)
+        if task.state is TaskState.QUEUED:
+            task = await self._engine.start(task_id)
+        graph = await self._engine.graph(task_id)
+        if graph.states[step_id] is StepState.PENDING:
+            await self._engine.start_step(task_id, step_id)
+        spec = self._registry.get(graph.graph.step(step_id).required_capabilities[0])
+        tool = self._tools.get(spec.id)
+        await self._engine.fail_step(
+            task_id,
+            step_id,
+            ErrorMetadata(
+                code=NO_PAGE_TO_CONTINUE,
+                message=(
+                    f"the step continues on the page its task kept, and no machine holds it any "
+                    f"more: {tool.name} has nothing to continue on, and no question is asked"
+                ),
+                tool_name=tool.name,
+            ),
+        )
+        return await self._repository.get(task_id)
+
+    async def _tenure_of(self, assignment: AssignmentId) -> datetime | None:
+        return None if self._pages is None else await self._pages.tenure(assignment)
+
+    async def holding(self, assignment_id: AssignmentId, device_id: DeviceId) -> Holding | None:
+        """**The renewal of a delivered assignment: a reading of the room** (M13.11, S4; ADR 0082;
+        292, 318): no heartbeat, no ``UPDATE``, nothing in the audit. ``None`` for work that is not
+        ``device_id``'s or not delivered — the caller's renewal of today answers that, as today.
+        **Held** while the room holds the page this assignment left, until the end it names; or,
+        **after the take, while the assignment of the step that continues is alive** and its task
+        is not final, until that assignment's expiry — the closing does not race the take, and an
+        assignment alive outlives a restart of the Core (the adversary after 322, 6)."""
+        try:
+            assignment = await self._assignments.held(assignment_id)
+        except NotFoundError:
+            return None
+        if assignment.device_id != device_id or assignment.state is not AssignmentState.DELIVERED:
+            return None
+        if self._pages is None:
+            return Holding(held=False)
+        until = await self._pages.tenure(assignment.id)
+        if until is not None:
+            return Holding(held=True, until=until)
+        task = await self._repository.get(assignment.task_id)
+        after = following((await self._repository.plan(task.id)).steps, assignment.step_id)
+        if after is None or task.state in TERMINAL_STATES:
+            return Holding(held=False)
+        stand = await self._assignments.standing(task.id, after.id)
+        if stand.standing is Standing.LIVE and stand.assignment is not None:
+            return Holding(held=True, until=stand.assignment.expires_at)
+        return Holding(held=False)
 
     async def finish(self, task_id: TaskId, step_id: StepId) -> Execution:
         """The second half alone, for a step whose node left something behind (ADR 0038 §2).

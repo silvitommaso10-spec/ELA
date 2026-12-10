@@ -65,6 +65,7 @@ from ela.ports import (
     CONTINUES,
     KILLED,
     NAVIGATION,
+    NO_PAGE_TO_CONTINUE,
     NODE_UNANSWERED,
     QUESTION,
     Browser,
@@ -177,11 +178,6 @@ STOPPED: Final = "browser.stopped"
 """ELA was stopping, and closed the browser. Not :data:`TIMEOUT`: the time had not run out."""
 FAILED: Final = "browser.failed"
 """Anything else the engine raised, by its type's name: poor, and said (form J)."""
-NO_PAGE_TO_CONTINUE: Final = "browser.no_page_to_continue"
-"""A step continues, and its task keeps no page on its browser (M13.10, ADR 0065 §3): before the
-question, where nobody is asked a yes that cannot help; and after it — ELA restarted meanwhile,
-or what the task waited for ran out — with the yes spent and nothing done. Not retryable: the
-page is not coming back, and the plan asks again by opening one."""
 NO_PAGE: Final = (
     "the task of this step keeps no page on {browser} — a step continues only on the page the "
     "step right before it in the same task left, on the same browser, and that page is closed "

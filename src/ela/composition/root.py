@@ -58,7 +58,7 @@ from ela.domain import (
     RawSpeech,
     TaskId,
 )
-from ela.executive import Assignments, Executor, TaskRunner
+from ela.executive import MAX_APPROVAL_TTL, Assignments, Executor, TaskRunner
 from ela.executive.pages import PageRoom
 from ela.executive.planner import Planner
 from ela.executive.sessions import SessionRoom
@@ -1088,6 +1088,8 @@ async def build(
             ends=engine.stop_signal,
             stopping=stopping,
             clock=clock,
+            # The cap of a tenure held on a node (M13.11, S4; answer 292): the cap of a question.
+            cap=MAX_APPROVAL_TTL,
         )
         # One guard of the disk for the process (M13.17, ADR 0074): the tools and the verifiers that
         # look under the root share it, so the waits it abandons are counted together.
@@ -1207,6 +1209,7 @@ async def build(
             # The sites a read on a node is bounded by, carried in its order (M13.11, ADR 0075 §5):
             # the same tuple the Core's own tool is built with.
             browser_sites=settings.browser.sites,
+            pages=pages,
         )
         # And it is alive: the local node *is* this process, so ELA can say so about itself
         # without claiming anything it does not know (§16). A node registered and never heard
@@ -1239,6 +1242,7 @@ async def build(
             audit=audit,
             assignments=assignments,
             beat=heartbeat,
+            pages=pages,
         )
         sessions.bind(runner=runner, verifiers=verifiers)
 

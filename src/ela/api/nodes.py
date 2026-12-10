@@ -17,9 +17,10 @@ when it is missing — never in the body, where ``revision`` is a field the node
 from __future__ import annotations
 
 import asyncio
+import math
 import re
 from contextlib import suppress
-from datetime import timedelta
+from datetime import datetime, timedelta
 from typing import Annotated, Final
 from uuid import UUID
 
@@ -37,6 +38,7 @@ from ela.api.schemas import (
     EnrollmentIn,
     HeartbeatIn,
     RenewedOut,
+    TenureOut,
     WorkOrderOut,
     WorkRenewIn,
     WorkResultIn,
@@ -55,6 +57,7 @@ from ela.domain import (
 )
 from ela.executive import Claimed
 from ela.ports import (
+    STOPPING_HEADER,
     AssignmentNotUsableError,
     AssignmentStateError,
     DeviceRevokedError,
@@ -196,6 +199,9 @@ async def announce(
         )
     except DeviceRevokedError:
         return unauthorized()
+    # **The announcement of a node makes the Core forget the pages held on it** (M13.11, S4; answer
+    # 295): a new process has none of the pages of the one before — a fact the node says.
+    await ela.pages.forget(device.id)
     _tagged(response, device)
     return await _judged(ela, device)
 
@@ -227,7 +233,12 @@ async def take_work(
         if order is not None:
             return order
         left = deadline - loop.time()
-        if stopping.is_set() or left <= 0:
+        if stopping.is_set():
+            # **The sign of a Core that stops** (M13.11, S4; answer 294): a header on the ``204``,
+            # no route of its own; at it the node closes the pages it holds, as the browsers of the
+            # Core close theirs at the stop. A Core killed sends none.
+            return Response(status_code=204, headers={STOPPING_HEADER: "1"})
+        if left <= 0:
             return Response(status_code=204)
         with suppress(TimeoutError):
             await asyncio.wait_for(stopping.wait(), timeout=min(left, reread))
@@ -263,14 +274,27 @@ async def deliver_work(
         running.discard(held.task_id)
 
 
-@router.post("/work/renew")
-async def renew_work(body: WorkRenewIn, ela: ElaDep, identity: IdentityDep) -> RenewedOut:
+@router.post("/work/renew", response_model=None)
+async def renew_work(
+    body: WorkRenewIn, ela: ElaDep, identity: IdentityDep
+) -> RenewedOut | TenureOut:
     """A tool working longer than the TTL asks for more time (ADR 0038 §13).
 
     No lock: the writes are a ``HEARTBEAT`` and a conditional ``UPDATE`` that excludes itself by
     the expiry. At the cap ``409`` and the work expires when it says; an offer is ``404``, like
     work that is not yours, and expired work is ``410``.
+
+    **Since M13.11, S4** (ADR 0082): the renewal of **work this node delivered** is a reading of the
+    room — the page it left held on the node, and until when —, answered with :class:`TenureOut`
+    and nothing written: no heartbeat, no ``UPDATE``, no rejection in the audit.
     """
+    holding = await ela.executor.holding(AssignmentId(body.assignment_id), identity.node)
+    if holding is not None:
+        return TenureOut(
+            assignment_id=body.assignment_id,
+            held=holding.held,
+            **_tenure(ela, holding.until),
+        )
     work = await ela.assignments.renew(
         AssignmentId(body.assignment_id), identity.node, question=body.question
     )
@@ -306,7 +330,20 @@ async def _delivered(
         assignment_id=delivered.assignment.id,
         state=delivered.assignment.state.value,
         step=delivered.step_state.value,
+        held=delivered.held is not None,
+        **_tenure(ela, delivered.held),
     )
+
+
+def _tenure(ela: Ela, until: datetime | None) -> dict[str, int | None]:
+    """``seconds`` and ``ends_in`` of a tenure (M13.11, S4; 292): the TTL of an assignment — the
+    node renews at half of it — and the end the room names **as a duration from now**, never an
+    instant of this clock; nothing while the room holds nothing."""
+    if until is None:
+        return {"seconds": None, "ends_in": None}
+    # Up, never down: microseconds of this request do not shorten the end the room named.
+    left = max(math.ceil((until - ela.clock.now()).total_seconds()), 0)
+    return {"seconds": int(ela.settings.core.assignment_ttl.total_seconds()), "ends_in": left}
 
 
 async def _known(ela: Ela, assignment_id: AssignmentId) -> Assignment | None:
@@ -368,6 +405,8 @@ def work_order(claimed: Claimed, device_id: DeviceId) -> WorkOrderOut:
         success_conditions=claimed.conditions,
         worst_case=claimed.worst_case,
         sites=claimed.sites,
+        leaves=claimed.leaves,
+        place=claimed.place,
     )
 
 

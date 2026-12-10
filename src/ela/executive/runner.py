@@ -33,6 +33,7 @@ from enum import StrEnum
 from types import MappingProxyType
 from typing import Final, NamedTuple
 
+from ela.devices import LOCAL_DEVICE_ID
 from ela.devices.orchestrator import DeviceOrchestrator, PageChain, PlacementDecision
 from ela.domain import (
     AuditEventType,
@@ -49,7 +50,7 @@ from ela.domain import (
 from ela.executive.assignments import Assignments, Lapse, Stand, Standing
 from ela.executive.errors import RunnerError
 from ela.executive.executor import Execution, Executor
-from ela.executive.pages import leaves_its_page
+from ela.executive.pages import PageRoom, leaves_its_page
 from ela.ports import CONTINUES, AuditLog, ExecutionResultStore, LocalBeat, TaskRepository
 from ela.tasks.engine import TERMINAL_STATES, TaskEngine
 from ela.tasks.errors import TaskError
@@ -184,6 +185,7 @@ class TaskRunner:
         "_engine",
         "_executor",
         "_orchestrator",
+        "_pages",
         "_repository",
         "_results",
     )
@@ -199,7 +201,12 @@ class TaskRunner:
         audit: AuditLog,
         assignments: Assignments,
         beat: LocalBeat,
+        pages: PageRoom | None = None,
     ) -> None:
+        self._pages = pages
+        """**The room of the pages** (M13.11, S4; ADR 0082): where the page of a step that continues
+        is — the machine the step goes to, or none, and the step fails. Without one — a test — a
+        chain of pages stays on the Core, as before S4."""
         self._beat = beat
         self._engine = engine
         self._orchestrator = orchestrator
@@ -334,6 +341,15 @@ class TaskRunner:
                     task = await self._repository.get(task_id)
                     if task.state in OUTCOMES:
                         return await self._closing(task, execution, steps, executions)
+                graph = await self._engine.graph(task_id)
+                continue
+            if await self._no_page(task_id, step_id, graph):
+                # **A step that continues on a page the room no longer holds** (M13.11, S4; answer
+                # 291; the adversary after 322, 4): after ``_stand``, only for work nobody holds,
+                # before ``_node``. The executor closes it — the one that fails a step — and the
+                # walk goes on from the graph it leaves. A placement that found none would wait for
+                # ever: an empty placement is a wait, and a page that is gone is not one.
+                task = await self._executor.no_page(task_id, step_id)
                 graph = await self._engine.graph(task_id)
                 continue
             placement = await self._node(task_id, step_id, graph, max_privacy)
@@ -529,9 +545,11 @@ class TaskRunner:
         # that does, stays on the Core until a page is held on a node — read from the plan with
         # the room's own function.
         plan = await self._repository.plan(task_id)
+        continues = step.arguments.get(CONTINUES) is True
         chain = PageChain(
-            continues=step.arguments.get(CONTINUES) is True,
+            continues=continues,
             leaves=leaves_its_page(plan.steps, step_id),
+            machine=await self._page_machine(task_id) if continues else None,
         )
         if graph.states[step_id] is StepState.RUNNING:
             return await self._orchestrator.confirm(
@@ -544,6 +562,23 @@ class TaskRunner:
         return await self._orchestrator.place(
             step, task_id=task_id, max_privacy=max_privacy, chain=chain
         )
+
+    async def _page_machine(self, task_id: TaskId) -> DeviceId:
+        """Where the page of a step that continues is (M13.11, S4): the node the room holds it on,
+        or this machine — for a page of the Core's, and, without a room, for every chain."""
+        if self._pages is None:
+            return LOCAL_DEVICE_ID
+        machine = await self._pages.machine_of(task_id)
+        return LOCAL_DEVICE_ID if machine is None else machine
+
+    async def _no_page(self, task_id: TaskId, step_id: StepId, graph: GraphState) -> bool:
+        """Whether ``step_id`` continues on a page the room holds nowhere (M13.11, S4; 291)."""
+        if self._pages is None:
+            return False
+        step = graph.graph.step(step_id)
+        if step.arguments.get(CONTINUES) is not True:
+            return False
+        return not await self._pages.keeps(task_id)
 
     async def _started_on(self, task_id: TaskId, step_id: StepId) -> DeviceId:
         """The node the last ``STEP_STARTED`` of this step names; a doubt is a failure (§33)."""

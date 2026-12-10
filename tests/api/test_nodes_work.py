@@ -530,10 +530,15 @@ async def test_renewing_work_that_is_not_yours_is_the_same_404(
 ) -> None:
     """M12.2b: the delivery's oracle, closed on the renewal too (ADR 0038 §12).
 
-    An id the Core never minted, another node's work and work already delivered get one status,
-    one code and **one sentence**. Until M12.2b the first came back ``not_found`` with its own
-    words, and the difference was the answer. This test asserted the status alone, which is the
-    weak assertion that let the divergence through — so it asserts the whole body now.
+    An id the Core never minted and another node's work get one status, one code and **one
+    sentence**. Until M12.2b the first came back ``not_found`` with its own words, and the
+    difference was the answer. This test asserted the status alone, which is the weak assertion
+    that let the divergence through — so it asserts the whole body now.
+    ***Rewritten openly on 2026-12-10*** (M13.11, S4; ADR 0082): **work this node delivered** is no
+    longer a third way of «not yours»: its renewal is the reading of a tenure — a ``200`` with
+    ``held`` false, and nothing written in the audit, because the «no» of a tenure is not a refusal
+    at every normal end. Of the two others nothing changes, and the oracle stays closed: a node
+    learns only of its own delivered work.
     """
     _, order, headers, device_id = await taken(client, ela)
     _, other = await enrolled(client, "TRUSTED", available_tools=["core-echo"])
@@ -554,11 +559,18 @@ async def test_renewing_work_that_is_not_yours_is_the_same_404(
         "/nodes/work/renew", json={"assignment_id": order["assignment_id"]}, headers=headers
     )
 
-    for answered in (unknown, not_mine, no_longer):
+    for answered in (unknown, not_mine):
         assert answered.status_code == 404, answered.text
         assert answered.json() == {"error": {"code": "not_assigned", "message": NOT_YOUR_WORK}}
+    assert no_longer.status_code == 200, no_longer.text
+    assert no_longer.json() == {
+        "assignment_id": order["assignment_id"],
+        "held": False,
+        "seconds": None,
+        "ends_in": None,
+    }
     reasons = [one for one in await rejections(ela) if one["reason"] == "not_assigned"]
-    assert [one["assignment_known"] for one in reasons] == [False, True, True]
+    assert [one["assignment_known"] for one in reasons] == [False, True]
 
 
 async def test_renewing_work_that_is_over_is_gone(client: AsyncClient, ela: Ela) -> None:
@@ -720,3 +732,114 @@ async def test_a_question_after_the_user_s_stop_is_told_to_stop(
 
     assert asked.status_code == 200, asked.text
     assert asked.json()["stopped"] is True
+
+
+# ----------------------------------------------------------------------------------------
+# The page held on a node between two steps (M13.11, S4; ADR 0082)
+# ----------------------------------------------------------------------------------------
+
+
+def test_the_order_of_a_chain_carries_leaves_and_place_and_no_other_order_does() -> None:
+    """**The closed world of the keys, widened openly once more** (S4, 9; rule 51): ``leaves`` for
+    a step that leaves its page, ``place`` for one that continues — absent, not null, otherwise."""
+
+    class _Assignment:
+        id = uuid4()
+        device_id = DeviceId(uuid4())
+        decision = PERMISSION_DECISION
+        expires_at = PERMISSION_DECISION.created_at
+
+    node = _Assignment.device_id
+    leaving = work_order(Claimed(_Assignment(), "browser-read", {}, leaves=True), node)  # type: ignore[arg-type]
+    continuing = work_order(
+        Claimed(_Assignment(), "browser-act", {"continues": True}, place="a.it/x"),  # type: ignore[arg-type]
+        node,
+    )
+    plain = work_order(Claimed(_Assignment(), "core-echo", {}), node)  # type: ignore[arg-type]
+
+    assert leaving.model_dump(mode="json")["leaves"] is True
+    assert "place" not in leaving.model_dump(mode="json")
+    assert continuing.model_dump(mode="json")["place"] == "a.it/x"
+    assert "leaves" not in continuing.model_dump(mode="json")
+    assert not {"leaves", "place"} & set(plain.model_dump(mode="json"))
+
+
+async def test_the_answer_of_a_delivery_that_left_a_page_held_names_its_end(
+    client: AsyncClient, ela: Ela, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """292: ``held``, ``seconds`` — the TTL of an assignment — and ``ends_in``, a duration from now;
+    the answer of every other delivery is the one it was (the negative case, above)."""
+    from datetime import timedelta
+
+    from ela.executive.executor import Delivered
+
+    _, order, headers, _ = await taken(client, ela)
+    real = ela.executor.deliver
+
+    async def held(*arguments: Any, **named: Any) -> Delivered:
+        delivered = await real(*arguments, **named)
+        return delivered._replace(held=ela.clock.now() + timedelta(seconds=600))
+
+    monkeypatch.setattr(ela.executor, "deliver", held)
+    answered = await client.post(
+        "/nodes/work/result",
+        json={"assignment_id": order["assignment_id"], **ENVELOPE},
+        headers=headers,
+    )
+
+    assert answered.status_code == 200, answered.text
+    body = answered.json()
+    assert body["held"] is True and body["ends_in"] == 600
+    assert body["seconds"] == int(ela.settings.core.assignment_ttl.total_seconds())
+
+
+async def test_the_renewal_of_a_delivered_assignment_is_the_room_s_reading(
+    client: AsyncClient, ela: Ela, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A ``200`` with ``held`` and the end as a duration, and nothing written in the audit."""
+    from datetime import timedelta
+
+    from ela.executive.executor import Holding
+
+    _, order, headers, _ = await taken(client, ela)
+    until = ela.clock.now() + timedelta(seconds=300)
+
+    async def holding(*arguments: Any) -> Holding:
+        return Holding(held=True, until=until)
+
+    monkeypatch.setattr(ela.executor, "holding", holding)
+    events = len(await ela.audit.read())
+    answered = await client.post(
+        "/nodes/work/renew", json={"assignment_id": order["assignment_id"]}, headers=headers
+    )
+
+    assert answered.status_code == 200, answered.text
+    assert answered.json() == {
+        "assignment_id": order["assignment_id"],
+        "held": True,
+        "seconds": int(ela.settings.core.assignment_ttl.total_seconds()),
+        "ends_in": 300,
+    }
+    assert len(await ela.audit.read()) == events
+
+
+async def test_the_announcement_of_a_node_makes_the_room_forget_its_pages(
+    client: AsyncClient, ela: Ela, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """295: at ``PUT /nodes/me`` the Core forgets the pages held on that machine."""
+    forgotten: list[Any] = []
+
+    async def forget(machine: Any) -> None:
+        forgotten.append(machine)
+
+    monkeypatch.setattr(ela.pages, "forget", forget)
+    device_id, headers = await a_node(client, ela)
+    seen = await client.get("/nodes/me", headers=headers)
+    from tests.api.test_nodes import DECLARATION
+
+    announced = await client.put(
+        "/nodes/me", json=DECLARATION, headers={**headers, "If-Match": seen.headers["ETag"]}
+    )
+
+    assert announced.status_code == 200, announced.text
+    assert [str(one) for one in forgotten] == [device_id]

@@ -12,6 +12,7 @@ from __future__ import annotations
 import pytest
 
 from ela.devices import (
+    LOCAL_DEVICE_ID,
     NETWORK_POINTS,
     PERFORMANCE_POINTS,
     POWER_POINTS,
@@ -394,7 +395,8 @@ REFUSED_BY = {
     ),
     Refusal.REVOKED: (node("gone", revoked_at=LATER), needs()),
     Refusal.UNVERIFIABLE: (node("far"), needs(verified_here=["workspace.write_note"])),
-    Refusal.NO_PAGE_TO_CONTINUE: (node("far"), needs(page_here=True)),
+    # M13.11, S4: the page of a step that continues is on another machine — here, the Core.
+    Refusal.NO_PAGE_TO_CONTINUE: (node("far"), needs(page_on=LOCAL_DEVICE_ID)),
 }
 """One node and one requirement per member of :class:`Refusal`: the smallest thing that fires it.
 

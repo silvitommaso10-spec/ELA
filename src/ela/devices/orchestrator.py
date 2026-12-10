@@ -145,10 +145,11 @@ class Refusal(StrEnum):
     the reason reaches whoever waits (ADR 0035 §6); ADR 0014 §3 in the one form the repository
     admits — an action that cannot be verified is not executed *there*."""
     NO_PAGE_TO_CONTINUE = "NO_PAGE_TO_CONTINUE"
-    """The step continues on the page its task keeps, or leaves its page to the step right after
-    it, which continues — and **no page is held on a node between two steps** until S4 of M13.11
-    (ADR 0075 §6): the page lives on the Core, and so does its chain. The eighth refusal, born with
-    its rendering (ADR 0035 §6); the point S4 starts from, not a constraint that stays."""
+    """The step continues on the page its task keeps, and **the page is on another machine**
+    (M13.11, S4; ADR 0082): a step that continues goes where its page is, even against a node that
+    would win on points. The eighth refusal, born with its rendering (ADR 0035 §6). ***Until S4***
+    it said that no page was held on a node between two steps, and kept a whole chain on the Core
+    (ADR 0075 §6): the step that leaves its page goes now where the weights say."""
 
 
 TRAIT_POINTS: Final = 40
@@ -233,9 +234,10 @@ class Requirements(NamedTuple):
     """Required capabilities whose verifier reads this machine (ADR 0038 §14): while there is one,
     only ``local`` is eligible. Derived through the verifier registry, a port, as the tools are
     (ADR 0017 §3): ``ela.devices`` knows no verifier."""
-    page_here: bool = False
-    """The step is a link of a chain of pages — it continues, or leaves its page to one that does
-    (M13.11, ADR 0075 §6): only ``local`` is eligible, until a page is held on a node (S4)."""
+    page_on: DeviceId | None = None
+    """**The machine the page of a step that continues is on** (M13.11, S4; ADR 0082): only that
+    machine is eligible. ``None`` for every other step — the one that leaves its page goes where the
+    weights say."""
 
 
 class PageChain(NamedTuple):
@@ -247,6 +249,10 @@ class PageChain(NamedTuple):
 
     continues: bool = False
     leaves: bool = False
+    machine: DeviceId | None = None
+    """**Where the page of a step that continues is** (M13.11, S4): read by the runner from the room
+    — ``local`` for a page of the Core's, the node for one held there. ``None`` for a step that does
+    not continue."""
 
 
 class Score(NamedTuple):
@@ -379,7 +385,7 @@ def refusals(device: Device, requirements: Requirements) -> tuple[Refusal, ...]:
         found.append(Refusal.REVOKED)
     if requirements.verified_here and device.id != LOCAL_DEVICE_ID:
         found.append(Refusal.UNVERIFIABLE)
-    if requirements.page_here and device.id != LOCAL_DEVICE_ID:
+    if requirements.page_on is not None and device.id != requirements.page_on:
         found.append(Refusal.NO_PAGE_TO_CONTINUE)
     return tuple(found)
 
@@ -590,7 +596,7 @@ class DeviceOrchestrator:
             max_privacy=max_privacy,
             unresolved=tuple(unresolved),
             verified_here=tuple(here),
-            page_here=chain is not None and (chain.continues or chain.leaves),
+            page_on=None if chain is None or not chain.continues else chain.machine,
         )
 
     def _risk_of(self, step: TaskStep) -> RiskLevel:
