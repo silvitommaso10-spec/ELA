@@ -2539,7 +2539,7 @@ class Pc:
                 return Attempt(None, type(error).__name__, first_line(str(error)))
 
         lock = folder / "lockfile"
-        found = WindowFirst(Launched(True, None))
+        found = WindowFirst(Launched(True, None), pid=process.pid)
         try:
             started = time.monotonic()
             while time.monotonic() - started < WINDOW_SECONDS and process.poll() is None:
@@ -2548,7 +2548,11 @@ class Pc:
                 time.sleep(0.5)
             drawn = page + DRAWN in pages.requests
             if process.poll() is not None:
-                found = WindowFirst(Launched(True, process.returncode), drawn=drawn)
+                found = WindowFirst(
+                    Launched(True, process.returncode), pid=process.pid, drawn=drawn
+                )
+            elif not drawn:
+                found = WindowFirst(Launched(True, None), pid=process.pid)
             else:
                 before = windows.holders(lock)
                 begun = time.monotonic()
@@ -2558,12 +2562,13 @@ class Pc:
                 alive = process.poll() is None
                 found = WindowFirst(
                     Launched(True, None),
-                    drawn,
-                    before,
-                    other,
-                    seconds,
-                    alive,
-                    windows.holders(lock),
+                    pid=process.pid,
+                    drawn=True,
+                    holders_before=before,
+                    second=other,
+                    seconds=seconds,
+                    alive_after=alive,
+                    holders_after=windows.holders(lock),
                 )
         finally:
             closed = self._closed_tree(process, ())
@@ -2592,18 +2597,25 @@ class Pc:
             try:
                 driver = _process_of(manager)
                 if driver is None:
-                    return Together(Attempt(None), error="il processo del driver non si legge")
+                    return Together(Attempt(None), refused="il processo del driver non si legge")
                 problem = windows.assign(job, driver.pid)
                 if problem is not None:
                     return Together(Attempt(None), refused=problem.said)
-                browser = await playwright.chromium.launch(**self._empty_options(chrome))
-                context = await browser.new_context()
-                page = await context.new_page()
-                await page.goto(pages.url("/"), timeout=NAVIGATION_MS)
-                title = str(await page.title())
+                try:
+                    browser = await playwright.chromium.launch(**self._empty_options(chrome))
+                except Exception as error:  # noqa: BLE001 — a launch that fails is the answer
+                    return Together(Attempt(None, type(error).__name__, first_line(str(error))))
+                launched.append(True)
+                try:
+                    context = await browser.new_context()
+                    page = await context.new_page()
+                    await page.goto(pages.url("/"), timeout=NAVIGATION_MS)
+                    attempt = Attempt(str(await page.title()))
+                except Exception as error:  # noqa: BLE001 — a browser that does not read is the answer
+                    attempt = Attempt(None, type(error).__name__, first_line(str(error)))
                 found = await asyncio.to_thread(self._seen, driver.pid)
                 if isinstance(found, Failure):
-                    return Together(Attempt(title), error=found.said)
+                    return Together(attempt, error=found.said, launched=True)
                 seen, left_out = found
                 members = tuple((one.name, windows.contains(job, one.pid)) for one in seen)
                 verified = [
@@ -2616,14 +2628,20 @@ class Pc:
                     left_out,
                     hang=False,
                 )
-                return Together(Attempt(title), members, tuple(seen), killed)
+                return Together(attempt, members, tuple(seen), killed, launched=True)
             finally:
                 await self._down(manager, playwright)
 
+        launched: list[bool] = []
         try:
             together = asyncio.run(work())
         except Exception as error:  # noqa: BLE001 — whatever a browser raises is the answer
-            together = Together(Attempt(None, type(error).__name__, first_line(str(error))))
+            said = f"{type(error).__name__}: {first_line(str(error))}"
+            together = Together(
+                Attempt(None, type(error).__name__, first_line(str(error))),
+                error=f"lo script si è fermato — {said}",
+                launched=bool(launched),
+            )
         finally:
             windows.close(job)
         made = tuple(sorted(one.name for one in temp.glob("playwright_chromiumdev_profile-*")))
@@ -2812,7 +2830,9 @@ class Found:
     chrome: Path | None = None
     """The installed Chrome of ``%ProgramFiles%``, signed by Google: what part E launches (E0)."""
     window_folder: Path | None = None
-    """The folder E1's step (i) used: E2 «con il profilo» runs on it (decision 286)."""
+    """The folder E1's step (i) used, its close verified: E2 «con il profilo» runs on it (286)."""
+    window_reason: str = "il gradino (i) di E1 non è partito"
+    """Why E2 «con il profilo» took a new folder, when it did."""
 
 
 def sac_on(reading: int | str | Failure) -> bool | None:
@@ -4508,6 +4528,7 @@ class WindowFirst:
     up; and the script's close, verified."""
 
     launched: Launched
+    pid: int | None = None
     drawn: bool = False
     holders_before: tuple[tuple[int, str], ...] | Failure = ()
     second: Attempt | None = None
@@ -4531,6 +4552,7 @@ class Together:
     removed: bool | None = None
     refused: str = ""
     error: str = ""
+    launched: bool = False
 
 
 def shown_token(token: Token | Failure | None) -> str:
@@ -5657,7 +5679,8 @@ def e1(report: Report, machine: Machine, found: Found, work: Work, pages: Pages)
     added = windows_variables(machine.environ, CLOSED_KEYS)
     report.fact(
         "lanciata com'è lanciata la finestra del login a mano: --user-data-dir=<cartella> "
-        f"{reports_in(Path('<cartella>'))} {' '.join(WINDOW_ARGUMENTS)}; le preferenze come le "
+        f"{reports_in(Path('<cartella>'))} {' '.join(WINDOW_ARGUMENTS)} --disable-breakpad; le "
+        "preferenze come le "
         "scrive _prepared; e l'indirizzo di una pagina dello script su 127.0.0.1"
     )
     report.fact(
@@ -5675,7 +5698,12 @@ def e1(report: Report, machine: Machine, found: Found, work: Work, pages: Pages)
         )
         made = work.profile(folder)
         window = machine.window_alone(found.chrome, made, pages, extra=extra, look=True)
-        if label == "(i)" and window.launched.started:
+        closed = window.closed
+        if label == "(i)" and not window.launched.started:
+            found.window_reason = "il gradino (i) di E1 non è partito"
+        elif label == "(i)" and (closed is None or closed.remaining or closed.unread_final):
+            found.window_reason = "la chiusura del gradino (i) di E1 non è verificata"
+        elif label == "(i)":
             found.window_folder = made
         window_facts(report, window)
         title = window.title
@@ -5761,7 +5789,7 @@ def e2(report: Report, machine: Machine, found: Found, work: Work, pages: Pages)
             report.fact(f"{row}: sulla cartella di E1 (i), che la finestra ha usato (286)")
         else:
             folder = work.profile("e2-profilo")
-            report.fact(f"{row}: una cartella nuova: il gradino (i) di E1 non è partito")
+            report.fact(f"{row}: una cartella nuova: {found.window_reason}")
         sandboxed = machine.sandboxed(
             pages.url("/"), folder, window=False, chrome=found.chrome, empty=empty
         )
@@ -5858,8 +5886,20 @@ def first_verdict(first: WindowFirst) -> tuple[str, bool, str]:
             False,
             f"la finestra non parte — errore {first.launched.error}: {first.launched.sentence}",
         )
+    if first.second is None and first.launched.code is not None:
+        return (
+            "SALTATO",
+            False,
+            f"la finestra è uscita prima del lancio attraverso il driver (codice "
+            f"{first.launched.code})",
+        )
     if first.second is None:
-        return "SALTATO", False, "la finestra è uscita prima del lancio attraverso il driver"
+        return (
+            "SALTATO",
+            False,
+            f"la pagina non è disegnata entro {WINDOW_SECONDS:.0f} s: il lancio attraverso il "
+            "driver non parte",
+        )
     touched: list[str] = []
     if reads(first.second):
         touched.append("il lancio attraverso il driver legge: due browser sulla stessa cartella")
@@ -5874,6 +5914,12 @@ def first_verdict(first: WindowFirst) -> tuple[str, bool, str]:
         touched.append("chi tiene lockfile è cambiato")
     if touched:
         return "RIAPRE", False, "; ".join(touched)
+    if isinstance(before, Failure) or isinstance(after, Failure):
+        unread = before if isinstance(before, Failure) else after
+        said = unread.said if isinstance(unread, Failure) else ""
+        return "SALTATO", False, f"chi tiene lockfile non si legge — {said}"
+    if first.pid not in [pid for pid, _ in before]:
+        return "SALTATO", False, "la finestra non tiene lockfile: la riga non misura ciò che dice"
     return (
         "PASSATO",
         False,
@@ -5914,7 +5960,14 @@ def together_verdict(together: Together) -> tuple[str, bool, str]:
     if killed is not None and killed.remaining:
         return "FALLITO", False, "la pulizia dello script lascia dei vivi"
     if together.refused:
-        return "SALTATO", False, f"il job non regge: {together.refused}"
+        return "SALTATO", False, f"il job non si crea o il driver non vi entra: {together.refused}"
+    if not together.launched:
+        return (
+            "SALTATO",
+            False,
+            f"il browser non è stato lanciato: {shown_attempt(together.attempt)} — la pulizia è la "
+            "chiusura del job",
+        )
     renderers = [one for one in together.tree if one.kind == RENDERER]
     opened = [one for one in renderers if closed_for_the_system(one.token) is False]
     outside: list[str] = []
@@ -5926,10 +5979,27 @@ def together_verdict(together: Together) -> tuple[str, bool, str]:
         outside.append(f"{len(opened)} renderer su {len(renderers)} non chiusi per il sistema")
     if killed is not None and killed.left:
         outside.append(f"vivi dopo la chiusura del job: {counted(killed.left)}")
+    unverified = (
+        f"; la pulizia è la chiusura del job, non verificata ({together.error})"
+        if together.error
+        else ""
+    )
     if outside:
-        return "RIAPRE", True, "; ".join(outside) + " — decide il revisore"
+        return "RIAPRE", True, "; ".join(outside) + unverified + " — decide il revisore"
     if together.error:
-        return "SALTATO", False, f"l'albero non si legge: {together.error}"
+        return (
+            "SALTATO",
+            False,
+            f"l'albero non si legge: la pulizia è la chiusura del job, non verificata "
+            f"({together.error})",
+        )
+    unread = [name for name, there in together.members if isinstance(there, Failure)]
+    if unread:
+        return (
+            "SALTATO",
+            False,
+            f"per un processo non si legge se è nel job ({names_counted(unread)})",
+        )
     if not renderers:
         return "SALTATO", False, "nessun renderer nell'albero del driver"
     if any(closed_for_the_system(one.token) is None for one in renderers):
@@ -5955,11 +6025,14 @@ def e7(report: Report, machine: Machine, found: Found, work: Work, pages: Pages)
     report.fact(f"{E7_ROW} — la pagina di loopback: {shown_attempt(together.attempt)}")
     if together.refused:
         report.fact(f"{E7_ROW} — il job: {together.refused}")
+    inside = [name for name, there in together.members if there is True]
     outside = [name for name, there in together.members if there is False]
     report.fact(
-        f"{E7_ROW} — l'albero del driver nel job: {len(together.members) - len(outside)} su "
-        f"{len(together.members)}"
+        f"{E7_ROW} — l'albero del driver nel job: {len(inside)} su {len(together.members)}; fuori: "
+        f"{len(outside)}; non letti: {len(together.members) - len(inside) - len(outside)}"
     )
+    if together.error:
+        report.fact(f"{E7_ROW} — {together.error}")
     for one in together.tree:
         kind = one.kind or ("il processo principale" if one.name.lower() == CFT_EXE else "—")
         report.fact(
@@ -6089,7 +6162,7 @@ def part_e(
     e0(report, machine, found)
     said_left(report, machine)
     if not real or pages is None:
-        report.step("E1–E6 — a secco")
+        report.step("E1–E7 — a secco")
         report.skipped("a secco: nessun browser lanciato, nessuna finestra, nessun job")
         return
     if found.chrome is None:
@@ -6964,9 +7037,9 @@ def strata_d(rows: Mapping[str, Verdict]) -> dict[str, tuple[str, list[str]]]:
 
 def strata_e(rows: Mapping[str, Verdict], period: str | None) -> dict[str, tuple[str, list[str]]]:
     """Part E's word (decision 270): on the PC the strata are read with E — **S1 wants E0 not
-    SALTATO and E2 without an account PASSATO**, A1 with the file A; **S2 wants S1, E1 and E2 with
-    the profile PASSATO**; the stop wants the number of E6, which does not stop it; S4 wants S1 or
-    S2. E3, E4 and E5 stop nothing."""
+    SALTATO, E2 without an account PASSATO and E7 PASSATO or a RIAPRE that does not stop** (288),
+    A1 with the file A; **S2 wants S1, E1 and E2 with the profile PASSATO**; the stop wants the
+    number of E6, which does not stop it; S4 wants S1 or S2. E3, E4 and E5 stop nothing."""
     decided: dict[str, tuple[str, list[str]]] = {}
     first = [
         describe(one, rows.get(one))

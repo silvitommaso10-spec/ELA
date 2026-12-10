@@ -3874,6 +3874,7 @@ def a_first_window(**change: Any) -> Any:
     measure = script()
     first: dict[str, Any] = {
         "launched": measure.Launched(True, None, ""),
+        "pid": 30,
         "drawn": True,
         "holders_before": ((30, "Google Chrome"),),
         "second": measure.Attempt(None, "TargetClosedError", "Target page, context or browser"),
@@ -3900,6 +3901,7 @@ def all_together(**change: Any) -> Any:
         "killed": measure.Killed(((10, "node.exe"), (11, "chrome.exe"), (12, "chrome.exe"))),
         "temporary": ("playwright_chromiumdev_profile-x",),
         "removed": True,
+        "launched": True,
     }
     together.update(change)
     return measure.Together(**together)
@@ -3936,10 +3938,28 @@ def test_e2_with_the_profile_takes_a_new_folder_when_e1_did_not_start(tmp_path: 
         ({"alive_after": False}, "RIAPRE", "la finestra è uscita"),
         ({"holders_after": ((31, "Google Chrome"),)}, "RIAPRE", "chi tiene lockfile è cambiato"),
         ({"launched": ("blocked",)}, "SALTATO", "la finestra non parte"),
-        ({"second": None}, "SALTATO", "la finestra è uscita prima del lancio"),
+        (
+            {"second": None, "launched": ("exited",)},
+            "SALTATO",
+            "la finestra è uscita prima del lancio",
+        ),
         ({"closed": ("remaining",)}, "FALLITO", "la chiusura dello script lascia dei vivi"),
         ({"closed": ("remaining",), "second": ("reads",)}, "FALLITO", "lascia dei vivi"),
         ({"closed": ("unread",), "second": ("reads",)}, "FALLITO", "non si verifica"),
+        ({"drawn": False, "second": None}, "SALTATO", "la pagina non è disegnata"),
+        (
+            {"launched": ("exited",), "drawn": False, "second": None},
+            "SALTATO",
+            "la finestra è uscita prima del lancio",
+        ),
+        ({"holders_before": ("unread",)}, "SALTATO", "chi tiene lockfile non si legge"),
+        ({"holders_after": ("unread",)}, "SALTATO", "chi tiene lockfile non si legge"),
+        ({"holders_before": (), "holders_after": ()}, "SALTATO", "la finestra non tiene lockfile"),
+        (
+            {"holders_before": ("unread",), "second": ("reads",)},
+            "RIAPRE",
+            "il lancio attraverso il driver legge",
+        ),
     ],
 )
 def test_e3_the_window_first_has_the_rule_written_before_the_numbers(
@@ -3950,8 +3970,12 @@ def test_e3_the_window_first_has_the_rule_written_before_the_numbers(
     for key, value in change.items():
         if key == "second" and value == ("reads",):
             built[key] = measure.Attempt(measure.TITLE)
+        elif key == "launched" and value == ("exited",):
+            built[key] = measure.Launched(True, 21)
         elif key == "launched":
             built[key] = measure.Launched(False, error=4551, sentence="bloccato")
+        elif key.startswith("holders") and value == ("unread",):
+            built[key] = measure.Failure("RmGetList: errore 5")
         elif key == "closed" and value == ("unread",):
             built[key] = measure.Killed(unread_final="Process32FirstW: errore 5")
         elif key == "closed":
@@ -3979,12 +4003,50 @@ def test_e3_the_window_first_has_the_rule_written_before_the_numbers(
         ({"tree": ("open",)}, "RIAPRE", True, "non chiusi per il sistema"),
         ({"killed": ("left",)}, "RIAPRE", True, "vivi dopo la chiusura del job"),
         ({"removed": False}, "RIAPRE", False, "la cartella temporanea non si toglie"),
-        ({"refused": "AssignProcessToJobObject: errore 5"}, "SALTATO", False, "il job non regge"),
         (
-            {"error": "il processo del driver non si legge", "tree": ()},
+            {"refused": "AssignProcessToJobObject: errore 5"},
             "SALTATO",
             False,
-            "non si legge",
+            "il driver non vi entra",
+        ),
+        (
+            {
+                "attempt": ("none",),
+                "refused": "il processo del driver non si legge",
+                "launched": False,
+            },
+            "SALTATO",
+            False,
+            "il driver non vi entra",
+        ),
+        (
+            {"attempt": ("fails",), "launched": False, "members": (), "tree": (), "killed": None},
+            "SALTATO",
+            False,
+            "il browser non è stato lanciato",
+        ),
+        (
+            {"error": "Process32FirstW: errore 5", "members": (), "tree": (), "killed": None},
+            "SALTATO",
+            False,
+            "la pulizia è la chiusura del job, non verificata",
+        ),
+        (
+            {
+                "attempt": ("fails",),
+                "error": "Process32FirstW: errore 5",
+                "members": (),
+                "tree": (),
+            },
+            "RIAPRE",
+            True,
+            "la pulizia è la chiusura del job, non verificata",
+        ),
+        (
+            {"members": (("node.exe", True), ("chrome.exe", "unread"))},
+            "SALTATO",
+            False,
+            "se è nel job",
         ),
         ({"killed": ("remaining",)}, "FALLITO", False, "la pulizia dello script lascia dei vivi"),
         ({"killed": ("remaining",), "attempt": ("fails",)}, "FALLITO", False, "lascia dei vivi"),
@@ -3996,8 +4058,17 @@ def test_e7_s1_all_together_has_the_rule_written_before_the_numbers(
     measure = script()
     built: dict[str, Any] = {}
     for key, value in change.items():
-        if key == "attempt":
+        if key == "attempt" and value == ("none",):
+            built[key] = measure.Attempt(None)
+        elif key == "attempt":
             built[key] = measure.Attempt(None, "Error", "no")
+        elif key == "members":
+            built[key] = tuple(
+                (name, measure.Failure("IsProcessInJob: errore 5") if there == "unread" else there)
+                for name, there in value
+            )
+        elif key == "killed" and value is None:
+            built[key] = None
         elif key == "tree" and value == ("open",):
             built[key] = (measure.Seen(12, "chrome.exe", "renderer", token=a_token(0x2000, False)),)
         elif key == "killed" and value == ("left",):
@@ -4039,3 +4110,31 @@ def test_the_windows_of_e_carry_disable_breakpad_and_d1_s_does_not(tmp_path: Pat
     without = measure.window_argv(chrome, profiles / "d1", "http://127.0.0.1:1/d1")
     assert "--disable-breakpad" in with_it and "--disable-breakpad" not in without
     assert with_it[-1] == "http://127.0.0.1:1/e1"
+
+
+def test_e2_with_the_profile_takes_a_new_folder_when_the_close_of_e1_i_is_not_verified(
+    tmp_path: Path,
+) -> None:
+    """The rule of 286: E2 «con il profilo» on E1 (i)'s folder only after its close is verified."""
+    measure = script()
+    left = a_window(closed=measure.Killed(((30, "chrome.exe"),), remaining=((30, "chrome.exe"),)))
+    fake = with_chrome(FakePc(e_windows={"chiuso": left}))
+    report = measured(tmp_path, fake, "E")
+
+    windows = [one for one in fake.browsers if one[0] == "window_alone"]
+    profile = next(one for one in fake.browsers if one[0] == "sandboxed" and not one[5])
+    assert profile[2] != windows[0][2]
+    assert "la chiusura del gradino (i) di E1 non è verificata" in report.text
+
+
+def test_the_fact_of_e1_names_the_arguments_the_window_really_carries(tmp_path: Path) -> None:
+    report = measured(tmp_path, with_chrome(FakePc()), "E")
+
+    line = next(one for one in report.text.splitlines() if "lanciata com'è lanciata" in one)
+    assert "--disable-breakpad" in line
+
+
+def test_part_e_dry_says_every_row_it_does_not_run(tmp_path: Path) -> None:
+    report = measured(tmp_path, with_chrome(FakePc()), "E", "--a-secco")
+
+    assert "E1–E7 — a secco" in report.text
