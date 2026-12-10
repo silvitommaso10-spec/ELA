@@ -187,6 +187,10 @@ class FakePc:
     """What the two readings of E5 answer, in order."""
     timings: dict[bool, list[Any]] = field(default_factory=dict)
     """E6, by «with the profile»: the seconds of each opening, or a :class:`Failure`."""
+    first_window: Any = None
+    """E3 la finestra prima (decision 284)."""
+    together: Any = None
+    """E7 S1 tutto insieme (decision 283)."""
 
     def __post_init__(self) -> None:
         home = Path.home()
@@ -526,6 +530,14 @@ class FakePc:
                 title=(f"{script().TITLE} - Google Chrome",), holders=((30, "Google Chrome"),)
             )
         return self.window or a_window()
+
+    def window_first(self, chrome: Path, folder: Path, pages: Any) -> Any:
+        self.browsers.append(("window_first", chrome, folder))
+        return self.first_window or a_first_window()
+
+    def s1_together(self, chrome: Path, folder: Path, pages: Any) -> Any:
+        self.browsers.append(("s1_together", chrome, folder))
+        return self.together or all_together()
 
     def foreign_chrome(self) -> Any:
         self.browsers.append(("foreign_chrome",))
@@ -3394,9 +3406,11 @@ def test_a_pc_where_everything_holds_gives_every_row_of_e_its_passato(tmp_path: 
         "sandboxed",
         "sandboxed",
         "held",
+        "window_first",
         "in_a_job",
         "hung",
         "hung",
+        "s1_together",
         *["timed"] * 10,
     ]
     assert all(chrome in one for one in launched), "every launch of E is the Chrome of E0"
@@ -3845,7 +3859,183 @@ def test_the_window_of_e1_asks_its_own_page_with_the_variables_and_reads_title_a
 
     asked = __import__("json").loads((folder / "chiesto.json").read_text(encoding="utf-8"))
     assert asked["argv"][-1] == pages.url("/e1-e1-windows")
+    assert asked["argv"][-2] == "--disable-breakpad"
     assert (asked["path"], asked["root"]) == ("", "C:\\W")
     assert window.drawn and "/e1-e1-windows/disegnata" in pages.requests
     assert window.title == (f"{measure.TITLE} - Google Chrome",)
     assert window.holders == ((7, "Google Chrome"),)
+
+
+# --- part E, the three rows of decision 288 ---------------------------------------------------
+
+
+def a_first_window(**change: Any) -> Any:
+    """E3 la finestra prima as a PC where Chrome keeps the folder to the window would give it."""
+    measure = script()
+    first: dict[str, Any] = {
+        "launched": measure.Launched(True, None, ""),
+        "drawn": True,
+        "holders_before": ((30, "Google Chrome"),),
+        "second": measure.Attempt(None, "TargetClosedError", "Target page, context or browser"),
+        "seconds": 0.8,
+        "alive_after": True,
+        "holders_after": ((30, "Google Chrome"),),
+        "closed": measure.Killed(((30, "chrome.exe"),)),
+    }
+    first.update(change)
+    return measure.WindowFirst(**first)
+
+
+def all_together(**change: Any) -> Any:
+    """E7 as a PC where S1's configuration holds would give it."""
+    measure = script()
+    together: dict[str, Any] = {
+        "attempt": measure.Attempt(measure.TITLE),
+        "members": (("node.exe", True), ("chrome.exe", True), ("chrome.exe", True)),
+        "tree": (
+            measure.Seen(10, "node.exe", birth=100),
+            measure.Seen(11, "chrome.exe", token=a_token(0x2000, False), birth=110),
+            measure.Seen(12, "chrome.exe", "renderer", token=a_token(), birth=120),
+        ),
+        "killed": measure.Killed(((10, "node.exe"), (11, "chrome.exe"), (12, "chrome.exe"))),
+        "temporary": ("playwright_chromiumdev_profile-x",),
+        "removed": True,
+    }
+    together.update(change)
+    return measure.Together(**together)
+
+
+def test_e2_with_the_profile_runs_on_the_folder_the_window_of_e1_used(tmp_path: Path) -> None:
+    """Decision 286: E2 «con il profilo» on the folder of E1's step (i), after its close."""
+    fake = with_chrome(FakePc())
+    report = measured(tmp_path, fake, "E")
+
+    windows = [one for one in fake.browsers if one[0] == "window_alone"]
+    profile = next(one for one in fake.browsers if one[0] == "sandboxed" and not one[5])
+    assert profile[2] == windows[0][2]
+    assert "sulla cartella di E1 (i)" in report.text
+
+
+def test_e2_with_the_profile_takes_a_new_folder_when_e1_did_not_start(tmp_path: Path) -> None:
+    measure = script()
+    blocked = a_window(launched=measure.Launched(False, error=4551, sentence="bloccato"))
+    fake = with_chrome(FakePc(e_windows={"chiuso": blocked}))
+    report = measured(tmp_path, fake, "E")
+
+    windows = [one for one in fake.browsers if one[0] == "window_alone"]
+    profile = next(one for one in fake.browsers if one[0] == "sandboxed" and not one[5])
+    assert profile[2] != windows[0][2]
+    assert "una cartella nuova: il gradino (i) di E1 non è partito" in report.text
+
+
+@pytest.mark.parametrize(
+    ("change", "word", "text"),
+    [
+        ({}, "PASSATO", "Chrome rifiuta da sé un secondo lancio"),
+        ({"second": ("reads",)}, "RIAPRE", "il lancio attraverso il driver legge"),
+        ({"alive_after": False}, "RIAPRE", "la finestra è uscita"),
+        ({"holders_after": ((31, "Google Chrome"),)}, "RIAPRE", "chi tiene lockfile è cambiato"),
+        ({"launched": ("blocked",)}, "SALTATO", "la finestra non parte"),
+        ({"second": None}, "SALTATO", "la finestra è uscita prima del lancio"),
+        ({"closed": ("remaining",)}, "FALLITO", "la chiusura dello script lascia dei vivi"),
+        ({"closed": ("remaining",), "second": ("reads",)}, "FALLITO", "lascia dei vivi"),
+        ({"closed": ("unread",), "second": ("reads",)}, "FALLITO", "non si verifica"),
+    ],
+)
+def test_e3_the_window_first_has_the_rule_written_before_the_numbers(
+    tmp_path: Path, change: dict[str, Any], word: str, text: str
+) -> None:
+    measure = script()
+    built: dict[str, Any] = {}
+    for key, value in change.items():
+        if key == "second" and value == ("reads",):
+            built[key] = measure.Attempt(measure.TITLE)
+        elif key == "launched":
+            built[key] = measure.Launched(False, error=4551, sentence="bloccato")
+        elif key == "closed" and value == ("unread",):
+            built[key] = measure.Killed(unread_final="Process32FirstW: errore 5")
+        elif key == "closed":
+            built[key] = measure.Killed(remaining=((30, "chrome.exe"),))
+        else:
+            built[key] = value
+    fake = with_chrome(FakePc(first_window=a_first_window(**built)))
+    report = measured(tmp_path, fake, "E")
+
+    assert report.rows["E3 la finestra prima"] == verdict(word)
+    line = next(
+        one for one in report.text.splitlines() if "E3 la finestra prima —" in one and "]" in one
+    )
+    assert text in line, line
+    calls = [one for one in fake.browsers if one[0] == "window_first"]
+    assert len(calls) == 1 and calls[0][1] == fake.program_files_chrome()
+
+
+@pytest.mark.parametrize(
+    ("change", "word", "stops", "text"),
+    [
+        ({}, "PASSATO", False, "la configurazione di S1 regge"),
+        ({"attempt": ("fails",)}, "RIAPRE", True, "il browser non legge"),
+        ({"members": (("node.exe", True), ("chrome.exe", False))}, "RIAPRE", True, "fuori dal job"),
+        ({"tree": ("open",)}, "RIAPRE", True, "non chiusi per il sistema"),
+        ({"killed": ("left",)}, "RIAPRE", True, "vivi dopo la chiusura del job"),
+        ({"removed": False}, "RIAPRE", False, "la cartella temporanea non si toglie"),
+        ({"refused": "AssignProcessToJobObject: errore 5"}, "SALTATO", False, "il job non regge"),
+        (
+            {"error": "il processo del driver non si legge", "tree": ()},
+            "SALTATO",
+            False,
+            "non si legge",
+        ),
+        ({"killed": ("remaining",)}, "FALLITO", False, "la pulizia dello script lascia dei vivi"),
+        ({"killed": ("remaining",), "attempt": ("fails",)}, "FALLITO", False, "lascia dei vivi"),
+    ],
+)
+def test_e7_s1_all_together_has_the_rule_written_before_the_numbers(
+    tmp_path: Path, change: dict[str, Any], word: str, stops: bool, text: str
+) -> None:
+    measure = script()
+    built: dict[str, Any] = {}
+    for key, value in change.items():
+        if key == "attempt":
+            built[key] = measure.Attempt(None, "Error", "no")
+        elif key == "tree" and value == ("open",):
+            built[key] = (measure.Seen(12, "chrome.exe", "renderer", token=a_token(0x2000, False)),)
+        elif key == "killed" and value == ("left",):
+            built[key] = measure.Killed(((12, "chrome.exe"),), left=((12, "chrome.exe"),))
+        elif key == "killed":
+            built[key] = measure.Killed(((12, "chrome.exe"),), remaining=((12, "chrome.exe"),))
+        else:
+            built[key] = value
+    fake = with_chrome(FakePc(together=all_together(**built)))
+    report = measured(tmp_path, fake, "E")
+
+    assert report.rows["E7 S1 tutto insieme"] == verdict(word, stops)
+    line = next(
+        one for one in report.text.splitlines() if "E7 S1 tutto insieme —" in one and "]" in one
+    )
+    assert text in line, line
+    if word == "RIAPRE" and stops:
+        assert "ferma S1 sul PC" in line
+        assert "- S1 sul PC: non comincia — E7 S1 tutto insieme (RIAPRE, ferma)" in report.text
+
+
+def test_the_order_of_e_runs_e7_after_e4_and_before_e6(tmp_path: Path) -> None:
+    fake = with_chrome(FakePc())
+    report = measured(tmp_path, fake, "E")
+
+    order = [one[0] for one in fake.browsers if one[0] not in ("foreign_chrome",)]
+    assert order.index("window_first") > order.index("held")
+    assert order.index("hung") < order.index("s1_together") < order.index("timed")
+    assert report.text.index("E7 S1 tutto insieme") < report.text.index("E6 il tempo")
+
+
+def test_the_windows_of_e_carry_disable_breakpad_and_d1_s_does_not(tmp_path: Path) -> None:
+    """Decision 285: the windows of E carry what the product's window will; D1 stays as it was."""
+    measure = script()
+    profiles = tmp_path / "ela-misura-m1311-x" / "profili"
+    profiles.mkdir(parents=True)
+    chrome = Path("C:/Program Files/Google/Chrome/Application/chrome.exe")
+    with_it = measure.window_argv(chrome, profiles / "e1", "http://127.0.0.1:1/e1", breakpad=True)
+    without = measure.window_argv(chrome, profiles / "d1", "http://127.0.0.1:1/d1")
+    assert "--disable-breakpad" in with_it and "--disable-breakpad" not in without
+    assert with_it[-1] == "http://127.0.0.1:1/e1"
