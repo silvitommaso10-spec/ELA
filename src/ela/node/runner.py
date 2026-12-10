@@ -530,8 +530,20 @@ class Node:
             # found at start-up, one floor down, and the comment that said a turn is bounded by
             # the poll window was false exactly here: a turn that gets work lasts the window
             # **plus** the tool.
-            await self.report(BUSY)
-            renewed = await self._client.renew(assignment_id)
+            try:
+                await self.report(BUSY)
+                renewed = await self._client.renew(assignment_id)
+            except httpx.TransportError:
+                # **The cycle does not leave its tool running alone** (M13.11, the stop; 301 (f);
+                # the adversary of the stop, 4): a beat or a renewal that meets no Core — the Core
+                # gone halfway through a step — is asked again at the next renewal, by the rule of
+                # today on the expiry the cycle read; past that expiry there is no more time to be
+                # had, as at the cap: the cycle stops asking and waits for its tool, whose envelope
+                # is then the node's to deliver. Until M13.11 the error left ``_run`` here, the tool
+                # ran on alone, and its envelope was lost.
+                if expires_at <= self._world.clock.now():
+                    return await running
+                continue
             if renewed.status == httpx.codes.UNAUTHORIZED:
                 raise NodeRevoked(REVOKED)
             if renewed.status != httpx.codes.OK:

@@ -9,7 +9,9 @@ asks for more before it passes, and at the cap stops asking instead of taking wh
 
 from __future__ import annotations
 
+import asyncio
 from contextlib import contextmanager
+from dataclasses import replace
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Any
@@ -32,9 +34,11 @@ from ela.node import (
 )
 from ela.ports import WireCode
 from ela.testing.fakes import FakeClock, FakeSpeech
+from ela.tools import ToolRegistry
 from ela.tools.settings import VoiceSettings
 from tests.node.support import (
     CORE,
+    SlowEcho,
     config,
     costly,
     dropped,
@@ -750,4 +754,94 @@ async def test_a_deferred_delivery_comes_back_but_not_at_the_speed_of_the_socket
         await _turns(node, 2, sleeper=counted)
 
     assert waited == [0.5], "one wait, between the refusal and the second attempt"
+    assert node.held is None
+
+
+# ----------------------------------------------------------------------------------------
+# The cycle does not leave a tool running alone (M13.11, the stop; 301 (f); the adversary, 4)
+# ----------------------------------------------------------------------------------------
+
+
+class GatedEcho(SlowEcho):
+    """``core.echo`` that answers when the test opens its gate: the order of the events, never a
+    time — the renewal of the cycle happens while the tool is still running, for sure."""
+
+    def __init__(self, clock: Any, ids: Any, gate: asyncio.Event) -> None:
+        super().__init__(clock, ids, 0.0)
+        self._gate = gate
+
+    async def _run(self, arguments: Any, stop: Any) -> Any:
+        await self._gate.wait()
+        return await super()._run(arguments, stop)
+
+
+def gated(built: Any, gate: asyncio.Event) -> Any:
+    return replace(built, tools=ToolRegistry((GatedEcho(built.clock, built.ids, gate),)))
+
+
+def opening(gate: asyncio.Event, answer: Any) -> Any:
+    """An answer of the script that opens the gate of the tool as it answers."""
+
+    def _answer(request: httpx.Request) -> httpx.Response:
+        gate.set()
+        return answer(request)
+
+    return _answer
+
+
+async def test_a_beat_lost_after_the_expiry_it_read_waits_for_the_tool_and_keeps_the_envelope(
+    tmp_path: Path,
+) -> None:
+    """The Core gone halfway through a step (301 (f)): the beat of the cycle meets no Core. Past the
+    expiry the cycle read there is no more time to be had — as at the cap —: the cycle stops
+    asking, waits for its tool, and the envelope is the node's to deliver. Until M13.11 the error
+    left ``_run`` with the tool still running, and its envelope was lost."""
+    gate = asyncio.Event()
+    given = order(expires_at=NOW, decision=decision())
+    script = replies(
+        status(200, given),
+        opening(gate, dropped()),  # the beat of the cycle: nobody there
+        ok({"state": "DELIVERED", "step": "COMPLETED"}),
+    )
+    node, _ = node_of(gated(world(tmp_path, clock=FakeClock(NOW)), gate), script)
+
+    await node.turn()
+
+    assert [path for _, path in script.seen] == [
+        "/nodes/work",
+        "/nodes/heartbeat",
+        "/nodes/work/result",
+    ]
+    assert node.held is None
+
+
+async def test_a_renewal_lost_before_the_expiry_is_asked_again_at_the_next_renewal(
+    tmp_path: Path,
+) -> None:
+    """Before the expiry it read, a renewal that meets no Core is asked again at the next renewal,
+    by the rule of today on that expiry; the Core that comes back answers, and the work goes on."""
+    gate = asyncio.Event()
+    given = order(expires_at=NOW + timedelta(milliseconds=2), decision=decision())
+    script = replies(
+        status(200, given),
+        ok({}),  # the beat
+        dropped(),  # the renewal: nobody there
+        ok({}),  # the beat again, at the next renewal
+        opening(
+            gate, ok({"assignment_id": given["assignment_id"], "expires_at": SOON.isoformat()})
+        ),
+        ok({"state": "DELIVERED", "step": "COMPLETED"}),
+    )
+    node, _ = node_of(gated(world(tmp_path, clock=FakeClock(NOW)), gate), script)
+
+    await node.turn()
+
+    assert [path for _, path in script.seen] == [
+        "/nodes/work",
+        "/nodes/heartbeat",
+        "/nodes/work/renew",
+        "/nodes/heartbeat",
+        "/nodes/work/renew",
+        "/nodes/work/result",
+    ]
     assert node.held is None
