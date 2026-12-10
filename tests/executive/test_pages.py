@@ -149,14 +149,23 @@ class World:
             approval.id, status=status, responded_by="tommaso", now=self.clock.now()
         )
 
-    async def granted(self, task: TaskId, number: StepId, *, seconds: int) -> Authorization:
+    async def granted(
+        self, task: TaskId, number: StepId, *, seconds: int, approval: Approval | None = None
+    ) -> Authorization:
+        """The grant of a yes — of ``approval``, or of the last question of the step —, as the
+        executor writes it at the run after the yes: its ``approval_id`` is the question's
+        (M13.10b: the room reads the grant of the question, and no other)."""
+        if approval is None:
+            asked = [one for one in await self.approvals.for_task(task) if one.step_id == number]
+            approval = max(asked, key=lambda one: one.created_at)
         grant = Authorization(
-            id=AuthorizationId(UUID(int=900)),
+            id=AuthorizationId(UUID(int=900 + len(await self.authorizations.for_capability(ACT)))),
             created_at=self.clock.now(),
             capability_id=ACT,
             granted_by="tommaso",
             task_id=task,
             step_id=number,
+            approval_id=approval.id,
             expires_at=self.clock.now() + timedelta(seconds=seconds),
             max_uses=1,
         )
@@ -400,15 +409,72 @@ async def test_a_no_closes_the_page_at_once(world: World) -> None:
     assert world.waited == [], "nothing is waited for"
 
 
-async def test_a_yes_whose_grant_is_gone_closes_the_page(world: World) -> None:
+async def test_a_yes_not_spent_yet_keeps_the_page_until_its_question_expires(world: World) -> None:
+    """**M13.10b** (answer 319; the adversary of S4 rewritten, 2): the grant of a yes is born at
+    the run after the yes, and between ``ela task approve`` and ``ela task run`` there is none.
+    Until M13.10b the room read that as «the grant is gone» and closed the page — the test of this
+    name said ``test_a_yes_whose_grant_is_gone_closes_the_page`` and asserted it as wanted, against
+    ADR 0065 §3 («after the yes, the grant until the step runs»). **A yes not spent yet lasts until
+    its question expires.**"""
     task = await world.task(1, step(FIRST, READ), step(SECOND, ACT, continues=True))
-    await world.asked(task, SECOND, ApprovalStatus.GRANTED)
+    asked = await world.asked(task, SECOND, ApprovalStatus.GRANTED, seconds=600)
+    page = await world.page()
+
+    await world.room.leave(task, FIRST, page, world.browser, profile=False)
+    await settled()
+
+    assert world.browser.closed == []
+    assert await world.room.waiting() == (
+        WaitingPage(task=task, profile=False, until=asked.expires_at),
+    )
+
+
+async def test_a_yes_not_spent_closes_the_page_when_its_question_expires(world: World) -> None:
+    task = await world.task(1, step(FIRST, READ), step(SECOND, ACT, continues=True))
+    asked = await world.asked(task, SECOND, ApprovalStatus.GRANTED, seconds=90)
+    page = await world.page()
+    world.ticking = True
+
+    await world.room.leave(task, FIRST, page, world.browser, profile=False)
+    await settled()
+
+    assert world.browser.closed == [page]
+    assert asked.expires_at is not None and world.clock.now() >= asked.expires_at
+
+
+async def test_a_yes_whose_grant_is_revoked_closes_the_page(world: World) -> None:
+    """The other half: a grant that is there and revoked is over — «not born» is a question with
+    no grant at all, never one whose grant was taken back."""
+    task = await world.task(1, step(FIRST, READ), step(SECOND, ACT, continues=True))
+    await world.asked(task, SECOND, ApprovalStatus.GRANTED, seconds=600)
+    grant = await world.granted(task, SECOND, seconds=600)
+    await world.authorizations.revoke(grant.id, at=world.clock.now())
     page = await world.page()
 
     await world.room.leave(task, FIRST, page, world.browser, profile=False)
     await settled()
 
     assert world.browser.closed == [page]
+
+
+async def test_a_second_question_counts_its_own_grant_and_not_the_first_one_s(
+    world: World,
+) -> None:
+    """The grant of the last question, never the grant of the step: a first yes whose grant was
+    spent and is near its end does not close the page a second yes, not spent yet, keeps."""
+    task = await world.task(1, step(FIRST, READ), step(SECOND, ACT, continues=True))
+    first = await world.asked(task, SECOND, ApprovalStatus.GRANTED, seconds=600)
+    await world.granted(task, SECOND, seconds=30, approval=first)
+    world.clock.advance(timedelta(seconds=1))
+    second = await world.asked(task, SECOND, ApprovalStatus.GRANTED, seconds=3600)
+    page = await world.page()
+
+    await world.room.leave(task, FIRST, page, world.browser, profile=False)
+    await settled()
+
+    assert await world.room.waiting() == (
+        WaitingPage(task=task, profile=False, until=second.expires_at),
+    )
 
 
 async def test_a_task_that_waits_for_nothing_that_ends_keeps_its_page_until_it_ends(

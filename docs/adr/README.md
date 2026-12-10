@@ -88,6 +88,7 @@ cambia, si scrive un nuovo ADR che sostituisce il precedente.
 | [0078](0078-no-test-reaches-what-is-not-its-own.md) | Nessun test raggiunge ciò che non è suo | Accettata |
 | [0079](0079-the-profile-on-a-node.md) | Il profilo di ELA su un nodo Windows: la cartella, il Chrome installato, la finestra del login | Proposta |
 | [0080](0080-the-stop-on-a-node.md) | La fermata fino al nodo: la domanda prima del punto | Proposta |
+| [0082](0082-the-page-held-on-a-node.md) | La pagina tenuta su un nodo fra due step | Proposta |
 
 ## Template
 

@@ -47,6 +47,7 @@ browser arriva sul PC.
 - `M9.5b` — Implementata — La suite in una sessione sua: un processo che la suite ferma non fa cadere il runner
 - `M13.17b` — Implementata — Un test di uno script non lancia un processo vero e non chiama un fornitore vero
 - `M13.11` — Proposta — Il browser sul PC: le capacità di M13.9 e M13.10 sul nodo Windows, e il verdetto che torna in busta
+- `M13.10c` — Proposta — Un sì non ancora speso chiudeva la pagina tenuta fra due step
 - `M13.23` — Proposta — Le sessioni guidate su un nodo: `browser.guided` e `browser.guided_as_you`, e i loro figli, sul PC
 
 ***Annotato il 2026-11-27*** (decisione 146 del branch `m13.11-il-browser-sul-pc`): **`M9.5b` viene prima della chiusura
@@ -56,6 +57,10 @@ diagnosi di M13.17b. Con la riparazione verde riprende la chiusura di M13.17b, e
 ***Annotato il 2026-12-10*** (risposta 278 della fermata C della parte terza di `M13.11`, branch `m13.11-il-browser-sul-pc`):
 **`M13.23` viene subito dopo `M13.11`**: le sessioni guidate su un nodo sono la milestone dopo, perché i cinquantaquattro posti del
 loro conto non stanno nel colpo solo di `M13.11`. Il revisore l'ha detto a Tommaso; se Tommaso dice di no, la riga esce con la sua data.
+
+***Annotato il 2026-12-10*** (risposta 319 del branch `m13.11-il-browser-sul-pc`): **`M13.10c`** — un sì non ancora
+speso chiudeva la pagina tenuta fra due step — è una riparazione di M13.10 dentro S4 di `M13.11`, sullo stesso branch; il titolo del
+merge porta i due id uniti da «+».
 
 ### Tappa 4 — ELA lavora sul codice
 

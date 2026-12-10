@@ -31,7 +31,7 @@ from dataclasses import dataclass, field
 from datetime import datetime
 from typing import Final
 
-from ela.domain import ApprovalStatus, CapabilityId, StepId, TaskId, TaskStep
+from ela.domain import ApprovalStatus, StepId, TaskId, TaskStep
 from ela.ports import (
     CONTINUES,
     ApprovalStore,
@@ -75,7 +75,6 @@ class _Kept:
     task: TaskId
     step: StepId
     """The step that will continue on it: the one right after the step that left it."""
-    capability: CapabilityId | None
     page: str
     browser: Browser
     profile: bool
@@ -128,9 +127,6 @@ class PageRoom:
         kept = _Kept(
             task=task,
             step=following.id,
-            capability=following.required_capabilities[0]
-            if following.required_capabilities
-            else None,
             page=page,
             browser=browser,
             profile=profile,
@@ -206,14 +202,21 @@ class PageRoom:
         last = max(asked, key=lambda one: one.created_at)
         if last.status is ApprovalStatus.PENDING:
             return last.expires_at
-        if last.status is not ApprovalStatus.GRANTED or kept.capability is None:
+        if last.status is not ApprovalStatus.GRANTED:
             return NOW
+        # **The grant of this question, and no other** (M13.10b; answer 319; the adversary of S4
+        # after 322, 5): the grant of a yes is born at the run after the yes, so a question
+        # GRANTED with no grant is **a yes not spent yet** — it lasts until the question expires —;
+        # a grant that is there and revoked, or past its end, is over. «Over» is never «spent»:
+        # the uses are not read. Until M13.10b a yes not spent yet closed the page.
         grants = [
             one
-            for one in await self._authorizations.for_capability(kept.capability)
-            if one.step_id == kept.step and one.revoked_at is None
+            for one in await self._authorizations.for_capability(last.capability_id)
+            if one.approval_id == last.id
         ]
         if not grants:
+            return NOW if last.expires_at is None else last.expires_at
+        if any(one.revoked_at is not None for one in grants):
             return NOW
         if any(one.expires_at is None for one in grants):
             return None
