@@ -34,6 +34,8 @@ if TYPE_CHECKING:
     from ela.infrastructure.machine.chrome import WindowsFolders
 
 __all__ = [
+    "ADMINISTRATORS",
+    "ELEVATED",
     "MADE",
     "Descriptor",
     "FolderLook",
@@ -80,12 +82,26 @@ def descriptor_of(sddl: str) -> Descriptor:
     )
 
 
-def kept_as_made(sddl: str, user: str) -> str | None:
+ADMINISTRATORS: Final = "BA"
+"""The owner of a folder a process **that runs elevated** makes: the group of the administrators,
+as SDDL names it (M13.11, answer 321; the runner of the CI)."""
+ELEVATED: Final = (
+    "it belongs to the administrators, because this node runs elevated: start ela node from a "
+    "window of a normal user, not from one opened as an administrator"
+)
+"""The refusal of a folder of the administrators **on a node that runs elevated** (answer 321):
+«another user» would be false to the letter — it is this node's, made with the token of an
+administrator. The refusal stays, and says the case and what to do."""
+
+
+def kept_as_made(sddl: str, user: str, *, elevated: bool = False) -> str | None:
     """Why the descriptor ``sddl`` is not the one ELA made for ``user`` — or ``None``.
 
     **Exactly**: the DACL protected and nothing else among its flags, its entries the three of
     :data:`MADE` as a set and each once — an entry inherited carries ``ID`` among its flags, and is
-    not one of them —, and the owner ``user``, the SID of the process's ``TokenUser``.
+    not one of them —, and the owner ``user``, the SID of the process's ``TokenUser``. **A folder
+    of the administrators on a node that runs elevated** (``elevated``) is refused with
+    :data:`ELEVATED`, which says the case (answer 321).
     """
     found = descriptor_of(sddl)
     if found.flags != PROTECTED:
@@ -93,6 +109,8 @@ def kept_as_made(sddl: str, user: str) -> str | None:
     if len(found.entries) != len(MADE) or set(found.entries) != MADE:
         return "its permissions are not the ones ELA makes: you, the system and the administrators"
     if found.owner != user:
+        if elevated and found.owner == ADMINISTRATORS:
+            return ELEVATED
         return "it belongs to another user"
     return None
 
@@ -114,6 +132,9 @@ class FolderLook(Protocol):
 
     def user(self) -> str:
         """The SID of the user of this process, from its token."""
+
+    def elevated(self) -> bool:
+        """Whether this process runs elevated — an administrator's token, ``TokenElevation``."""
 
     def chrome_data(self) -> Path | None:
         """The data folder of the installed Chrome, from ``FOLDERID_LocalAppData``."""
@@ -155,7 +176,7 @@ def refusal(profile: Path, look: FolderLook) -> str | None:
     default = profile / DEFAULT
     if default.exists() and look.reparse(default):
         return f"`{DEFAULT}`, inside it, is a junction or a link"
-    return kept_as_made(look.descriptor(profile), look.user())
+    return kept_as_made(look.descriptor(profile), look.user(), elevated=look.elevated())
 
 
 def _inside(path: Path, folder: Path) -> bool:
@@ -177,6 +198,7 @@ class SystemLook:
     SE_FILE_OBJECT: Final = 1
     TOKEN_QUERY: Final = 0x0008
     TOKEN_USER: Final = 1
+    TOKEN_ELEVATION: Final = 20
     REPARSE_POINT: Final = 0x400
 
     def __init__(
@@ -290,6 +312,30 @@ class SystemLook:
                 return str(text.value)
             finally:
                 kernel32.LocalFree(ctypes.cast(text, ctypes.c_void_p))
+        finally:
+            kernel32.CloseHandle(token)
+
+    def elevated(self) -> bool:
+        import ctypes
+        from ctypes import wintypes
+
+        advapi32 = ctypes.WinDLL("advapi32", use_last_error=True)  # type: ignore[attr-defined]
+        kernel32 = ctypes.WinDLL("kernel32", use_last_error=True)  # type: ignore[attr-defined]
+        _signed(advapi32, kernel32)
+        token = wintypes.HANDLE()
+        if not advapi32.OpenProcessToken(
+            kernel32.GetCurrentProcess(), self.TOKEN_QUERY, ctypes.byref(token)
+        ):
+            raise OSError(ctypes.get_last_error(), "OpenProcessToken")  # type: ignore[attr-defined]
+        try:
+            # A buffer, as for ``TokenUser``: a ``TOKEN_ELEVATION`` is one ``DWORD``.
+            buffer = ctypes.create_string_buffer(4)
+            needed = wintypes.DWORD()
+            if not advapi32.GetTokenInformation(
+                token, self.TOKEN_ELEVATION, buffer, len(buffer), ctypes.byref(needed)
+            ):
+                raise OSError(ctypes.get_last_error(), "GetTokenInformation")  # type: ignore[attr-defined]
+            return int.from_bytes(buffer.raw[:4], "little") != 0
         finally:
             kernel32.CloseHandle(token)
 

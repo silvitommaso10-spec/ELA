@@ -41,7 +41,7 @@ from tests.infrastructure.machine.test_the_browser_of_a_windows_node import (
     sandboxed,
     server,  # noqa: F401, F811 — the fixture, taken by name
 )
-from tests.the_machine_s_folders import the_user_s_folders
+from tests.the_machine_s_folders import a_folder_of_the_user, the_user_s_folders
 
 pytestmark = machines.needs(machines.WINDOWS, why="the installed Chrome, a Job Object, the RM")
 
@@ -61,6 +61,12 @@ def config(directory: Path) -> NodeConfig:
 
 
 async def started(directory: Path) -> NodeBrowser:
+    """The node's browser on ``directory``, **with ELA's folder as a PC of a normal user has it**
+    (answer 321): the suite runs elevated on the runner, and the folder the node would make there
+    belongs to the administrators — refused, rightly."""
+    profile = directory / "ela-profile"
+    if not profile.exists():
+        a_folder_of_the_user(profile)
     found = await the_node_s_browser(
         config(directory),
         said=lambda _: None,

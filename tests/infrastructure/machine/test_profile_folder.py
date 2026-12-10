@@ -15,6 +15,7 @@ from pathlib import Path
 import pytest
 
 from ela.infrastructure.machine.profile_folder import (
+    ELEVATED,
     MADE,
     descriptor_of,
     kept_as_made,
@@ -38,6 +39,7 @@ class Look:
     finals: dict[Path, Path] = field(default_factory=dict)
     sddl: str = AS_MADE
     who: str = USER
+    raised: bool = False
 
     def final(self, path: Path) -> Path:
         return self.finals.get(path, path)
@@ -53,6 +55,9 @@ class Look:
 
     def user(self) -> str:
         return self.who
+
+    def elevated(self) -> bool:
+        return self.raised
 
     def chrome_data(self) -> Path | None:
         return self.chrome
@@ -114,6 +119,33 @@ def test_another_owner_is_refused(owner: str) -> None:
     sddl = AS_MADE.replace(f"O:{USER}", f"O:{owner}" if owner else "")
 
     assert kept_as_made(sddl, USER) == "it belongs to another user"
+
+
+def test_a_folder_of_the_administrators_on_an_elevated_node_says_the_case(profile: Path) -> None:
+    """Answer 321: **a node that runs elevated makes a folder whose owner is the administrators'**,
+    and «it belongs to another user» would be false to the letter. The refusal stays — the folder is
+    not the one a PC of a normal user makes (A4 (iv)) — and it says why, and what to do."""
+    sddl = AS_MADE.replace(f"O:{USER}", "O:BA")
+
+    said = refusal(profile, Look(sddl=sddl, raised=True))
+
+    assert said == ELEVATED
+    assert "elevated" in said and "a window of a normal user" in said
+
+
+def test_a_folder_of_the_administrators_on_a_node_that_is_not_elevated_is_another_s(
+    profile: Path,
+) -> None:
+    """The other half: not elevated, a folder of the administrators was not made by this node."""
+    sddl = AS_MADE.replace(f"O:{USER}", "O:BA")
+
+    assert refusal(profile, Look(sddl=sddl, raised=False)) == "it belongs to another user"
+
+
+def test_another_user_s_folder_on_an_elevated_node_is_another_s(profile: Path) -> None:
+    sddl = AS_MADE.replace(f"O:{USER}", "O:S-1-5-21-1111111111-2222222222-3333333333-1002")
+
+    assert refusal(profile, Look(sddl=sddl, raised=True)) == "it belongs to another user"
 
 
 def test_inside_the_data_folder_of_chrome_is_refused(tmp_path: Path) -> None:

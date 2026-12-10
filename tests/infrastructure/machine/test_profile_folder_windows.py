@@ -18,9 +18,11 @@ from ela.infrastructure.machine.profile_folder import (
     MADE,
     SystemLook,
     descriptor_of,
+    kept_as_made,
+    refusal,
 )
 from tests import machines
-from tests.the_machine_s_folders import the_user_s_folders
+from tests.the_machine_s_folders import a_folder_of_the_user, the_user_s_folders
 
 pytestmark = machines.needs(machines.WINDOWS, why="the readers of the folder are Windows's")
 
@@ -31,6 +33,29 @@ def test_the_user_is_the_sid_of_this_process() -> None:
     user = SystemLook().user()
 
     assert user.startswith("S-1-5-"), user
+
+
+def test_whether_this_process_runs_elevated_is_read_from_its_token() -> None:
+    """Answer 321: ``TokenElevation``, and the shell's own reading of the same token agrees — an
+    administrator's token is elevated exactly when the shell says the user is an administrator."""
+    import ctypes
+    from ctypes import wintypes
+
+    shell32 = ctypes.WinDLL("shell32")  # type: ignore[attr-defined]
+    shell32.IsUserAnAdmin.restype = wintypes.BOOL
+    shell32.IsUserAnAdmin.argtypes = []
+
+    assert SystemLook().elevated() is bool(shell32.IsUserAnAdmin())
+
+
+def test_a_folder_of_the_user_is_the_one_the_node_makes_on_a_pc(tmp_path: Path) -> None:
+    """The condition the tests of the profile build (answer 321): the descriptor of a PC of a normal
+    user, which the refusal lets through."""
+    folder = a_folder_of_the_user(tmp_path / "profile")
+    look = SystemLook(folders=the_user_s_folders)
+
+    assert kept_as_made(look.descriptor(folder), look.user()) is None
+    assert refusal(folder, look) is None
 
 
 def test_a_folder_made_by_mkdir_0700_has_the_protected_dacl_of_the_three(tmp_path: Path) -> None:

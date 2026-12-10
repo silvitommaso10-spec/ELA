@@ -1,4 +1,4 @@
-"""The folders of the Windows machine the suite runs on, **as the user has them** (M13.11, answer
+r"""The folders of the Windows machine the suite runs on, **as the user has them** (M13.11, answer
 308 (6); the giro 48616003386).
 
 Inside the suite every process has a home of its own (``tests/script_fences.py``): ``USERPROFILE``
@@ -9,6 +9,16 @@ of the real Chrome declare the machine and name this reader**: the folder of the
 the system — the home does not move it — and the local data from ``LOCALAPPDATA``, which the fence
 leaves as the runner set it. The system's own reader is proved where its condition is built:
 ``tests/infrastructure/machine/test_chrome.py``, with ``USERPROFILE`` put back.
+***Corrected 2026-12-10*** (answer 321, the giro 48644119856): the user's profile was asked of
+``FOLDERID_Profile``, said here to be «from the registry — the home does not move it»; it is not —
+inside the fence it answered the fence's home, and the test put back the fence's home. **The
+profile is read from** ``LOCALAPPDATA``, which the fence leaves as the runner set it: two folders
+above it, ``<profile>\AppData\Local``.
+
+**And the folder of ELA's profile as a PC of a normal user makes it** (answer 321): on the runner
+the suite runs elevated, and a folder an elevated process makes belongs to the administrators — the
+node refuses it, rightly. :func:`a_folder_of_the_user` builds the PC's condition: the folder made by
+``mkdir(0o700)``, the user of the process its owner.
 """
 
 from __future__ import annotations
@@ -18,9 +28,7 @@ import sys
 from pathlib import Path
 
 from ela.infrastructure.machine.chrome import PROGRAM_FILES, WindowsFolders, _known_folder
-
-PROFILE = "5e6c858f-0e22-4760-9afe-ea3317b67173"
-"""``FOLDERID_Profile``: the user's own profile, from the registry — the home does not move it."""
+from ela.infrastructure.machine.profile_folder import SystemLook, descriptor_of
 
 
 def the_user_s_folders() -> WindowsFolders:
@@ -33,5 +41,59 @@ def the_user_s_folders() -> WindowsFolders:
 
 
 def the_user_s_profile() -> Path:
-    """The user's own profile, as the registry names it."""
-    return _known_folder(PROFILE)
+    """The user's own profile, two folders above ``LOCALAPPDATA``, which the fence does not move."""
+    local = Path(os.environ["LOCALAPPDATA"])
+    assert local.parts[-2:] == ("AppData", "Local"), local
+    return local.parents[1]
+
+
+def a_folder_of_the_user(folder: Path) -> Path:
+    """``folder`` as the node makes it on a PC of a normal user: ``mkdir(0o700)`` — the protected
+    DACL of the three — and **the user of this process its owner**, set with
+    ``SetNamedSecurityInfoW``: the user's SID is always one a token may give as owner. Checked
+    after, so the precondition is a fact and not a hope."""
+    import ctypes
+    from ctypes import wintypes
+
+    folder.mkdir(mode=0o700, parents=True)
+    look = SystemLook()
+    user = look.user()
+    advapi32 = ctypes.WinDLL("advapi32", use_last_error=True)  # type: ignore[attr-defined]
+    kernel32 = ctypes.WinDLL("kernel32", use_last_error=True)  # type: ignore[attr-defined]
+    advapi32.ConvertStringSidToSidW.restype = wintypes.BOOL
+    advapi32.ConvertStringSidToSidW.argtypes = [
+        wintypes.LPCWSTR,
+        ctypes.POINTER(ctypes.c_void_p),
+    ]
+    advapi32.SetNamedSecurityInfoW.restype = wintypes.DWORD
+    advapi32.SetNamedSecurityInfoW.argtypes = [
+        wintypes.LPWSTR,
+        ctypes.c_int,
+        wintypes.DWORD,
+        ctypes.c_void_p,
+        ctypes.c_void_p,
+        ctypes.c_void_p,
+        ctypes.c_void_p,
+    ]
+    kernel32.LocalFree.restype = ctypes.c_void_p
+    kernel32.LocalFree.argtypes = [ctypes.c_void_p]
+    sid = ctypes.c_void_p()
+    if not advapi32.ConvertStringSidToSidW(user, ctypes.byref(sid)):
+        raise OSError(ctypes.get_last_error(), "ConvertStringSidToSidW")  # type: ignore[attr-defined]
+    try:
+        said = advapi32.SetNamedSecurityInfoW(
+            str(folder),
+            SystemLook.SE_FILE_OBJECT,
+            SystemLook.OWNER_INFORMATION,
+            sid,
+            None,
+            None,
+            None,
+        )
+        if said:
+            raise OSError(said, "SetNamedSecurityInfoW")
+    finally:
+        kernel32.LocalFree(sid)
+    owner = descriptor_of(look.descriptor(folder)).owner
+    assert owner == user, (owner, user)
+    return folder
