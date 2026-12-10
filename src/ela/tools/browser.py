@@ -63,15 +63,17 @@ from ela.permissions import (
 )
 from ela.ports import (
     CONTINUES,
-    ENVELOPE,
     KILLED,
     NAVIGATION,
+    NODE_UNANSWERED,
+    QUESTION,
     Browser,
     BrowserFailed,
     BrowserNotInstalled,
     BrowserStopped,
     BrowserUnsupported,
     Clock,
+    CoreUnanswered,
     IdGenerator,
     LeftSite,
     Opened,
@@ -676,7 +678,9 @@ class _BrowserTool(Tool):
                             return self._without_a_page()
                         if not self.acts:
                             # The point of a read, right before the first use of the page (M6.3c):
-                            # a stopped task leaves the page unread.
+                            # a stopped task leaves the page unread — asked first, on a node the
+                            # question (M13.11, ADR 0080).
+                            await stop.asked(NAVIGATION)
                             stop.listen(NAVIGATION)
                         opened = await self._browser.resume(taken, looked.allowed)
                     else:
@@ -922,7 +926,8 @@ class BrowserReadTool(_BrowserTool):
     continuing: ClassVar[str] = READS_ON
     acts: ClassVar[bool] = False
     under_the_root: ClassVar[bool] = False
-    stop_point: ClassVar[StopPoint] = StopPoint(here=NAVIGATION, on_a_node=ENVELOPE)
+    # The question on a node since 2026-12-10 (M13.11, the stop; ADR 0080).
+    stop_point: ClassVar[StopPoint] = StopPoint(here=NAVIGATION, on_a_node=QUESTION)
     """The visit is the effect: the adapter listens right before the navigation (M6.3c). **On a
     node, since M13.11** (ADR 0075 §3), the point is the order sent — :data:`ENVELOPE` —: the stop
     of the task reaches the node with the stratum of the stop (ADR 0080), and until then it does
@@ -1003,7 +1008,7 @@ class BrowserActTool(_BrowserTool):
     """Fills fields on one page of a declared site and clicks (§19, **HIGH**)."""
 
     error_codes: ClassVar[frozenset[str]] = frozenset(
-        {ARGUMENTS_INVALID, NO_PAGE_TO_CONTINUE, *BROWSER_CODES}
+        {ARGUMENTS_INVALID, NO_PAGE_TO_CONTINUE, NODE_UNANSWERED, *BROWSER_CODES}
     )
     output_keys: ClassVar[frozenset[str]] = frozenset(
         {
@@ -1030,7 +1035,8 @@ class BrowserActTool(_BrowserTool):
     continuing: ClassVar[str] = ACTS_ON
     acts: ClassVar[bool] = True
     under_the_root: ClassVar[bool] = False
-    stop_point: ClassVar[StopPoint] = StopPoint(here=FIRST_GESTURE, on_a_node=ENVELOPE)
+    # The question on a node since 2026-12-10 (M13.11, the stop; ADR 0080).
+    stop_point: ClassVar[StopPoint] = StopPoint(here=FIRST_GESTURE, on_a_node=QUESTION)
     """Before the first gesture (decision 2 of M6.3c); the navigation before it is listened to
     without being this tool's point, and after it no gesture follows a stop (decision 5). **One
     point declared, and the stop heard before every gesture and inside every wait** (M13.10,
@@ -1151,6 +1157,17 @@ class BrowserActTool(_BrowserTool):
                         f"{which} names a field that declares itself a password, a one-time code "
                         f"or a card, on the page of {site}: ELA does not fill it",
                     )
+            # **Asked right before every gesture** (M13.11, the stop; 301 (a); ADR 0080): on the
+            # Core the wait is already done; on a node it is the question, and the stop it raises
+            # is heard by the look right after, with no await of ELA's between the two. No answer
+            # before the first gesture leaves the tool as it is — nothing was done —; after one,
+            # the tool ends the step itself, with the gestures counted.
+            try:
+                await stop.asked(FIRST_GESTURE if not done.made else which)
+            except CoreUnanswered:
+                if not done.made:
+                    raise
+                return self._unanswered(opened, done, site)
             if not done.made:
                 stop.listen(FIRST_GESTURE)
             elif stop.is_set():
@@ -1193,6 +1210,17 @@ class BrowserActTool(_BrowserTool):
         if done.made:
             made = {"status": opened.status, **made}
         return Outcome(made, code, message + self._after(done))
+
+    def _unanswered(self, opened: Opened, done: _Done, site: str) -> Outcome:
+        """**On a node, the Core gave no answer that can be read before a gesture after the first**
+        (M13.11, the stop; 301 (c); ADR 0080): no other gesture is made, and it is not a stop."""
+        return Outcome(
+            {"status": opened.status, **self._partial(done)},
+            NODE_UNANSWERED,
+            f"the Core gave no answer that can be read before the next gesture on the page of "
+            f"{site}{self._after(done)}, and no other gesture followed",
+            retryable=True,
+        )
 
     def _stopped(self, opened: Opened, done: _Done, site: str) -> Outcome:
         """The task was stopped after the first gesture: no other one is made (M6.3c)."""

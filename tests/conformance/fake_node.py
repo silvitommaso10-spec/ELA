@@ -24,7 +24,7 @@ from typing import Any
 from ela.composition.node import KeptNowhere
 from ela.domain import CapabilityId, ExecutionStatus, PermissionDecision
 from ela.permissions import BROWSER_READ
-from ela.ports import NotAllowedError, ToolPort, VerifierPort
+from ela.ports import CoreUnanswered, NotAllowedError, ToolPort, ToolStopped, VerifierPort
 from ela.testing.fakes import (
     DEFAULT_START,
     FakeBrowser,
@@ -56,6 +56,33 @@ A node's clock is its own (D1), and the Core's chain must not inherit it — cri
 not ahead, because a node ahead of the Core by more than a decision's remaining life refuses the
 call at ``check_decision``, which is a story of its own and not the default.
 """
+
+
+class _Asking(FakeStop):
+    """**This implementation's stop of a tool that asks** (ADR 0080 §2), written from the protocol
+    and not from ``ela.node``: the question is a renewal with ``question``, and only a ``200`` or
+    the cap's ``409`` with a boolean ``stopped`` is an answer — anything else, no answer."""
+
+    def __init__(self, node: FakeNode, assignment_id: str) -> None:
+        super().__init__()
+        self._node = node
+        self._assignment_id = assignment_id
+
+    def asked(self, where: str) -> Any:
+        self.asked_at.append(where)
+        return self._question(where)
+
+    async def _question(self, where: str) -> None:
+        answered = await self._node.question(self._assignment_id)
+        body = answered.body
+        said = body.get("stopped") if answered.status == 200 else None
+        if answered.status == 409 and isinstance(body.get("error"), Mapping):
+            error = body["error"]
+            said = error.get("stopped") if error.get("code") == "assignment.at_cap" else None
+        if not isinstance(said, bool):
+            raise CoreUnanswered(f"no answer that can be read before {where}")
+        if said:
+            self.event.set()
 
 
 class FakeNode:
@@ -222,11 +249,16 @@ class FakeNode:
             result = await tool.execute(
                 decision,
                 dict(order["arguments"]),
-                FakeStop(),
+                _Asking(self, str(order["assignment_id"])),
                 sites=None if sites is None else tuple(str(site) for site in sites),
             )
         except NotAllowedError:
             envelope = {"form": "refused"}
+        except ToolStopped:
+            # The two forms of a tool that asks (ADR 0080 §2): its form alone.
+            envelope = {"form": "stopped"}
+        except CoreUnanswered:
+            envelope = {"form": "unanswered"}
         except Exception as raised:  # noqa: BLE001 — a node reports the type, never the message
             envelope = {"form": "exception", "exception": type(raised).__name__}
         else:
@@ -266,6 +298,15 @@ class FakeNode:
     async def renew(self, assignment_id: str) -> Answered:
         answered = await self._client.post(
             "/nodes/work/renew", json={"assignment_id": assignment_id}, headers=self._bearer
+        )
+        return Answered(answered.status_code, answered.json())
+
+    async def question(self, assignment_id: str) -> Answered:
+        """The renewal a tool asks right before its point (ADR 0080 §1)."""
+        answered = await self._client.post(
+            "/nodes/work/renew",
+            json={"assignment_id": assignment_id, "question": True},
+            headers=self._bearer,
         )
         return Answered(answered.status_code, answered.json())
 

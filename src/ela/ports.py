@@ -1705,7 +1705,10 @@ def audited_numbers(declared: frozenset[str], output: JsonMapping) -> dict[str, 
 
 ENVELOPE: Final = "the envelope"
 """The point of no return of a step placed on a node (M6.3c, ADR 0054 §3): the order goes out as the
-answer to the node's own request, and the stop of a task does not reach the node."""
+answer to the node's own request, and the stop of a task does not reach the node.
+***Since 2026-12-10*** (M13.11, the stop; ADR 0080): for a tool whose half on a node is not
+:data:`QUESTION` — ``fs.write``, ``model.complete``, ``voice.*``: they listen on the node to a stop
+that is never raised."""
 QUESTION: Final = "the question"
 """**The second half a tool that travels may have** (M13.11, the stop; 301; ADR 0080): on a node the
 tool asks the Core, right before its point, whether its task has ended — :meth:`TaskStop.asked` —,
@@ -1728,6 +1731,9 @@ class StopPoint:
     one listening is the executor's, before the grant. ``on_a_node`` is :data:`ENVELOPE` for a tool
     that travels and ``None`` for one that does not: never a promise to listen on a node, because
     the stop does not reach one — for a step on a node, the point is the order sent.
+    ***Since 2026-12-10*** (M13.11, the stop; ADR 0080): **or** :data:`QUESTION`, **for a tool of
+    the browser that travels and has a point**: on a node it asks the Core right before the point,
+    and the stop reaches it there. Derived, never promised: a test holds the predicate.
     """
 
     here: str | None

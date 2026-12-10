@@ -841,3 +841,39 @@ async def test_story_a_page_that_changed_on_the_node_is_not_saved_by_the_core_s_
     verified = [e for e in await audit(browsing, task_id) if e.event_type is E.EXECUTION_VERIFIED]
     assert verified[-1].payload["passed"] is False
     assert verified[-1].payload["verified_on"] == node.device_id
+
+
+# ----------------------------------------------------------------------------------------
+# 16. The stop of a task reaches the node before the point (M13.11, ADR 0080)
+# ----------------------------------------------------------------------------------------
+
+
+async def test_story_the_stop_reaches_the_node_before_the_point(
+    browsing: Conformance, kit: NodeKit
+) -> None:
+    """The layer of the stop of M13.11. The task is stopped after the node took the read and before
+    the tool reached its point: the tool asks, the Core says the task has ended — read from the
+    audit —, and the tool does not pass. The envelope says so with its form alone, and the Core
+    writes a stop that did not act. The other half is the fifteenth story: asked and not stopped,
+    the read runs."""
+    needs(kit, "the_stop_reaches_the_node_before_the_point")
+    node = await kit.node(browsing, page=FakePage(texts={None: CORE_PAGE_TEXT}))
+    task_id, _, order = await taken(browsing, kit, read_plan(), node=node)
+    cancelled = await browsing.client.post(
+        f"/tasks/{task_id}/cancel", json={"reason": "la storia 16 del contratto"}
+    )
+    assert cancelled.status_code == 200, cancelled.json()
+
+    envelope = await node.run(order)
+    delivered = await node.deliver(envelope)
+
+    assert envelope == {"form": "stopped"}
+    assert delivered.status == 200, delivered.body
+    results = await browsing.ela.results.for_step(
+        TaskId(UUID(task_id)), StepId(UUID(read_plan()["steps"][0]["id"]))
+    )
+    # The record of the claim, and the outcome the Core minted from the envelope.
+    (result,) = [one for one in results if one.status is not ExecutionStatus.STARTED]
+    assert result.status is ExecutionStatus.CANCELLED
+    assert result.error is not None and result.error.code == "execution.stopped"
+    assert result.metadata["point"] == "not_reached"

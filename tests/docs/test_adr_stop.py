@@ -14,7 +14,7 @@ from pathlib import Path
 
 from ela.cli.tasks import HALT_WORDS
 from ela.domain import Halt
-from ela.ports import ENVELOPE
+from ela.ports import ENVELOPE, QUESTION
 from tests.architecture.rules import RULES
 from tests.docs.test_adr_cli import coded_commands, commands_after_0056
 from tests.docs.test_adr_composition import coded_routes, routes_after_0056
@@ -25,7 +25,9 @@ from tests.tools.test_registry import _production
 
 ROOT = Path(__file__).resolve().parents[2]
 ADR_PATH = ROOT / "docs" / "adr" / "0054-stopped-midway.md"
-ROW = re.compile(r"^\| `([a-z_.]+)` \| (`[^`]+`|`None`) \| (la busta|`None`) \|$")
+# «la domanda» since 2026-12-10 (M13.11, the stop; ADR 0080 §3): the second value of the half on a
+# node, for the tools of the browser that travel and have a point.
+ROW = re.compile(r"^\| `([a-z_.]+)` \| (`[^`]+`|`None`) \| (la busta|la domanda|`None`) \|$")
 HALT_ROW = re.compile(r"^\| `([A-Z_]+)` \| [^|]+ \| `([^`]+)` \|$")
 
 
@@ -55,6 +57,8 @@ def test_the_table_of_the_two_halves_is_production(tmp_path: Path) -> None:
     node = ADR_PATH.with_name("0075-the-browser-on-a-node.md").read_text(encoding="utf-8")
     # And the rows of the profile that travels (M13.11, S2; ADR 0079 §4).
     profile = ADR_PATH.with_name("0079-the-profile-on-a-node.md").read_text(encoding="utf-8")
+    # And the rows of the stop on a node (M13.11, the stop; ADR 0080 §3), read last of all.
+    question = ADR_PATH.with_name("0080-the-stop-on-a-node.md").read_text(encoding="utf-8")
     rows = {
         match.group(1): (match.group(2), match.group(3))
         for line in (
@@ -64,6 +68,7 @@ def test_the_table_of_the_two_halves_is_production(tmp_path: Path) -> None:
             *files.splitlines(),
             *node.splitlines(),
             *profile.splitlines(),
+            *question.splitlines(),
         )
         if (match := ROW.match(line))
     }
@@ -72,6 +77,8 @@ def test_the_table_of_the_two_halves_is_production(tmp_path: Path) -> None:
     def written(half: str | None, *, node: bool) -> str:
         if half is None:
             return "`None`"
+        if node and half == QUESTION:
+            return "la domanda"
         return "la busta" if node and half == ENVELOPE else f"`{half}`"
 
     assert rows == {

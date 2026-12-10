@@ -76,6 +76,7 @@ from ela.ports import (
     BrowserNotInstalled,
     BrowserStopped,
     BrowserUnsupported,
+    CoreUnanswered,
     PageGone,
     SiteUnreachable,
     ToolStopped,
@@ -1185,6 +1186,41 @@ async def test_a_stopped_task_leaves_before_the_navigation_and_the_site_sees_not
 
     assert caught.value.where == NAVIGATION
     assert stop.listened == [NAVIGATION]
+    assert web.requests == []
+    assert descendants() == []
+
+
+async def test_the_adapter_asks_right_before_it_listens_at_the_navigation(
+    browser: PlaywrightBrowser, served: list[Site]
+) -> None:
+    """**On a node the question is the adapter's** (M13.11, the stop; ADR 0080 §3): after the
+    browser, the context, the gate and its proof — so that nothing of the start stands between
+    the answer and the listening. A yes there is heard by the listening right after, and the site
+    sees nothing."""
+    web = site(served, {"/": (200, {}, "<p>x</p>")})
+    stop = FakeStop(yes_at=NAVIGATION)
+
+    with pytest.raises(ToolStopped) as caught:
+        await browser.open(web.origin + "/", lambda url: True, stop)
+
+    assert caught.value.where == NAVIGATION
+    assert stop.asked_at == [NAVIGATION] and stop.listened == [NAVIGATION]
+    assert web.requests == []
+    assert descendants() == []
+
+
+async def test_no_answer_to_the_adapter_s_question_opens_nothing_on_the_site(
+    browser: PlaywrightBrowser, served: list[Site]
+) -> None:
+    """No answer that can be read before the navigation: the tool does not pass its point — the
+    site sees nothing, and the browser started for the page is gone (ADR 0080 §2)."""
+    web = site(served, {"/": (200, {}, "<p>x</p>")})
+    stop = FakeStop(unanswered=NAVIGATION)
+
+    with pytest.raises(CoreUnanswered):
+        await browser.open(web.origin + "/", lambda url: True, stop)
+
+    assert stop.listened == []
     assert web.requests == []
     assert descendants() == []
 

@@ -1036,7 +1036,12 @@ class FakeStop:
     """
 
     def __init__(
-        self, *, stopped: bool = False, after: str | None = None, unanswered: str | None = None
+        self,
+        *,
+        stopped: bool = False,
+        after: str | None = None,
+        unanswered: str | None = None,
+        yes_at: str | None = None,
     ) -> None:
         self.event = asyncio.Event()
         if stopped:
@@ -1048,6 +1053,9 @@ class FakeStop:
         self.unanswered = unanswered
         """The place where the question gets no answer: awaited there, :meth:`asked` raises
         :class:`~ela.ports.CoreUnanswered` — the node's Core that did not answer."""
+        self.yes_at = yes_at
+        """The place where the question answers yes: the stop the Core wrote by then, raised by
+        the asking — as a node's stop raises it on a yes (M13.11, ADR 0080 §2)."""
 
     def listen(self, where: str) -> None:
         self.listened.append(where)
@@ -1069,6 +1077,8 @@ class FakeStop:
     async def _answer(self, where: str) -> None:
         if where == self.unanswered:
             raise CoreUnanswered(f"the Core did not answer before {where}")
+        if where == self.yes_at:
+            self.event.set()
 
 
 class ToolCall(NamedTuple):
@@ -1399,6 +1409,8 @@ class FakeBrowser:
         self._raise("open")
         self.openings.append(opening)
         await self._launched()
+        # Asked right before the listening, as the adapter does (M13.11, ADR 0080 §3).
+        await stop.asked(NAVIGATION)
         stop.listen(NAVIGATION)
         self.opened.append(address)
         self.allowed.append(allowed)

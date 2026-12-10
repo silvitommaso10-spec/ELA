@@ -57,6 +57,7 @@ one thing the fake node could not show, because its "new process" was the same P
 from __future__ import annotations
 
 import asyncio
+import functools
 from collections.abc import Mapping
 from dataclasses import replace
 from pathlib import Path
@@ -262,8 +263,13 @@ class RealNode:
         return Answered(answered.status, answered.body)
 
     async def run(self, order: Mapping[str, Any]) -> Mapping[str, Any]:
-        """Run the call with this node's tools and keep the envelope until the Core has it."""
-        envelope = await envelope_of(self._built, order)
+        """Run the call with this node's tools and keep the envelope until the Core has it — with
+        the question of a tool that asks, as :meth:`~ela.node.Node._run` gives it (ADR 0080)."""
+        envelope = await envelope_of(
+            self._built,
+            order,
+            ask=functools.partial(self._client.renew, str(order["assignment_id"]), question=True),
+        )
         self.held = {**envelope, "assignment_id": str(order["assignment_id"])}
         return envelope
 

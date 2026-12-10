@@ -57,7 +57,6 @@ from ela.permissions import (
 )
 from ela.ports import (
     BROWSER_LOGIN_FORM_GONE,
-    ENVELOPE,
     HELD,
     HELD_IN_PART,
     LOGIN_FORM,
@@ -69,6 +68,7 @@ from ela.ports import (
     PROFILE_STEP,
     PROFILE_TASK,
     PROFILE_WINDOW,
+    QUESTION,
     AccountBrowser,
     BrowserError,
     BrowserFailed,
@@ -541,7 +541,8 @@ class AccountReadTool(_OnTheProfile, BrowserReadTool):
     }
     does: ClassVar[str] = READS_AS_YOU
     continuing: ClassVar[str] = READS_ON_AS_YOU
-    stop_point: ClassVar[StopPoint] = StopPoint(here=NAVIGATION, on_a_node=ENVELOPE)
+    # The question on a node since 2026-12-10 (M13.11, the stop; ADR 0080).
+    stop_point: ClassVar[StopPoint] = StopPoint(here=NAVIGATION, on_a_node=QUESTION)
     """``browser.read``'s point; **it travels since S2 of M13.11** (ADR 0079), and on a node the
     stop reaches it with the envelope until the layer of the stop (ADR 0080)."""
 
@@ -598,7 +599,8 @@ class AccountActTool(_OnTheProfile, BrowserActTool):
     error_codes: ClassVar[frozenset[str]] = BrowserActTool.error_codes | ACCOUNT_CODES
     does: ClassVar[str] = ACTS_AS_YOU
     continuing: ClassVar[str] = ACTS_ON_AS_YOU
-    stop_point: ClassVar[StopPoint] = StopPoint(here=FIRST_GESTURE, on_a_node=ENVELOPE)
+    # The question on a node since 2026-12-10 (M13.11, the stop; ADR 0080).
+    stop_point: ClassVar[StopPoint] = StopPoint(here=FIRST_GESTURE, on_a_node=QUESTION)
     """``browser.act``'s point; **it travels since S2 of M13.11** (ADR 0079), and on a node the
     stop reaches it with the envelope until the layer of the stop (ADR 0080)."""
 

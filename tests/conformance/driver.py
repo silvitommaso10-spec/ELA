@@ -55,10 +55,12 @@ STORIES: tuple[str, ...] = (
     "what_is_verified_only_here_never_arrives",
     "what_is_verified_on_the_node_is_verified_there",
     "what_the_browser_reads_on_the_node_is_verified_there",
+    "the_stop_reaches_the_node_before_the_point",
 )
 """The stories of dec. P, by key, in the order the spec lists them — thirteen, and since M13.3 a
 fourteenth (ADR 0048): the effect a node verifies on its own machine is verified there; and since
-M13.11 a fifteenth (ADR 0075): what the node's browser read is verified on the node's page.
+M13.11 a fifteenth (ADR 0075): what the node's browser read is verified on the node's page; and a
+sixteenth (ADR 0080): the stop of a task reaches a tool on a node, which asks before its point.
 
 Keys and not test names: a story is a *property of the protocol*, and the test that plays it may be
 renamed or split without the map of what a driver cannot do changing meaning. Every key here has a

@@ -953,7 +953,10 @@ class PlaywrightBrowser:
             # The last instant before the site sees anything (M6.3c, ADR 0054 §3): a stopped task
             # leaves here with ToolStopped, and the page and its browser are closed below. **No
             # use of the page stands between the check of the gate and this navigation**
-            # (ADR 0064 §3).
+            # (ADR 0064 §3). **Asked right before it** (M13.11, the stop; ADR 0080): on the Core
+            # the wait is already done, on a node it is the question to the Core — here and not in
+            # the tool, so that no await of ELA's stands between the answer and the listening.
+            await stop.asked(NAVIGATION)
             stop.listen(NAVIGATION)
             # And ELA's own stop, looked at again now that the page is in the table (M13.4c): a
             # stop raised while the browser was starting woke the task that closes every page

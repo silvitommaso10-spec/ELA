@@ -11,6 +11,7 @@ from __future__ import annotations
 import asyncio
 from collections.abc import Callable
 from datetime import timedelta
+from typing import Any
 
 import pytest
 
@@ -25,10 +26,12 @@ from ela.domain import (
 from ela.permissions import BROWSER_ACT, BROWSER_READ, FILLS_MAX, VALUE_MAX_LENGTH
 from ela.ports import (
     NAVIGATION,
+    NODE_UNANSWERED,
     BrowserFailed,
     BrowserNotInstalled,
     BrowserStopped,
     BrowserUnsupported,
+    CoreUnanswered,
     Field,
     Opened,
     PageGone,
@@ -910,3 +913,123 @@ async def test_a_cancellation_given_again_while_the_page_closes_is_still_a_cance
     await cancelled(running)
 
     assert browser.closed == ["page-1"] and browser.kept == []
+
+
+# ----------------------------------------------------------------------------------------
+# The question before the point, on a node (M13.11, the stop; 301; ADR 0080 §3)
+# ----------------------------------------------------------------------------------------
+
+
+class Ordered(FakeStop):
+    """A stop that writes, in one list, every asking and every listening — and the browser's
+    gestures are appended to the same list: the order of the events, never a time."""
+
+    def __init__(self, events: list[str], **kwargs: object) -> None:
+        super().__init__(**kwargs)  # type: ignore[arg-type]
+        self.events = events
+
+    def asked(self, where: str) -> Any:
+        self.events.append(f"asked {where}")
+        return super().asked(where)
+
+    def listen(self, where: str) -> None:
+        self.events.append(f"listened {where}")
+        super().listen(where)
+
+    def is_set(self) -> bool:
+        self.events.append("looked")
+        return super().is_set()
+
+
+def recording(browser: FakeBrowser, events: list[str]) -> FakeBrowser:
+    fill, click = browser.fill, browser.click
+
+    async def filled(page: str, selector: str, value: str) -> None:
+        events.append(f"fill {selector}")
+        await fill(page, selector, value)
+
+    async def clicked(page: str, selector: str) -> None:
+        events.append(f"click {selector}")
+        await click(page, selector)
+
+    browser.fill = filled  # type: ignore[method-assign]
+    browser.click = clicked  # type: ignore[method-assign]
+    return browser
+
+
+async def test_an_action_asks_before_every_gesture_and_listens_right_after() -> None:
+    events: list[str] = []
+    browser = recording(FakeBrowser(), events)
+
+    result = await act(browser).execute(decision(BROWSER_ACT), ACT, Ordered(events))
+
+    assert result.status is ExecutionStatus.SUCCEEDED
+    gestures = [one for one in events if not one.startswith(f"listened {NAVIGATION}")]
+    assert gestures[gestures.index(f"asked {FIRST_GESTURE}") :] == [
+        f"asked {FIRST_GESTURE}",
+        f"listened {FIRST_GESTURE}",
+        "fill input[name=custname]",
+        "asked gesture 2 of 2",
+        "looked",
+        "click form button",
+    ]
+
+
+async def test_an_opening_asks_before_the_navigation_and_listens_right_after() -> None:
+    events: list[str] = []
+
+    await read(FakeBrowser()).execute(decision(BROWSER_READ), READ, Ordered(events))
+
+    assert events[:2] == [f"asked {NAVIGATION}", f"listened {NAVIGATION}"]
+
+
+async def test_a_yes_between_two_gestures_stops_the_second() -> None:
+    browser = FakeBrowser()
+
+    result = await act(browser).execute(
+        decision(BROWSER_ACT), ACT, FakeStop(yes_at="gesture 2 of 2")
+    )
+
+    assert result.error is not None and result.error.code == STOPPED
+    assert result.output == {"status": 200, "gestures": 1, STOPPED_AT: 2}
+    assert browser.clicks == []
+
+
+async def test_a_yes_before_the_first_gesture_is_the_tool_s_point() -> None:
+    browser = FakeBrowser()
+
+    with pytest.raises(ToolStopped):
+        await act(browser).execute(decision(BROWSER_ACT), ACT, FakeStop(yes_at=FIRST_GESTURE))
+
+    assert browser.fills == [] and browser.clicks == []
+
+
+async def test_no_answer_before_the_first_gesture_leaves_the_tool_as_it_is() -> None:
+    browser = FakeBrowser()
+
+    with pytest.raises(CoreUnanswered):
+        await act(browser).execute(decision(BROWSER_ACT), ACT, FakeStop(unanswered=FIRST_GESTURE))
+
+    assert browser.fills == [] and browser.clicks == []
+
+
+async def test_no_answer_after_a_gesture_ends_the_step_with_the_gestures_counted() -> None:
+    browser = FakeBrowser()
+
+    result = await act(browser).execute(
+        decision(BROWSER_ACT), ACT, FakeStop(unanswered="gesture 2 of 2")
+    )
+
+    assert result.error is not None and result.error.code == NODE_UNANSWERED
+    assert result.error.retryable is True
+    assert result.output == {"status": 200, "gestures": 1, STOPPED_AT: 2}
+    assert browser.clicks == []
+
+
+async def test_no_answer_before_the_navigation_opens_nothing() -> None:
+    browser = FakeBrowser()
+
+    with pytest.raises(CoreUnanswered):
+        await read(browser).execute(decision(BROWSER_READ), READ, FakeStop(unanswered=NAVIGATION))
+
+    assert browser.opened == []

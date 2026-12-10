@@ -7,6 +7,7 @@ are the code's.
 
 from __future__ import annotations
 
+import re
 from pathlib import Path
 from typing import Final
 
@@ -20,11 +21,38 @@ ROOT: Final = Path(__file__).resolve().parents[2]
 ADRS: Final = ROOT / "docs" / "adr"
 ADR_PATH: Final = ADRS / "0080-the-stop-on-a-node.md"
 REVISED_MARK: Final = "**Rivista da ADR 0080 (M13.11)**"
-REVISED: Final[frozenset[str]] = frozenset({"0023"})
+REVISED: Final[frozenset[str]] = frozenset({"0023", "0038", "0054"})
+TOOLS_TABLE: Final = "I codici che i tool aggiungono a quelli che gli ADR di prima scrivono:"
+ADDED_ROW: Final = re.compile(r"^\| `([a-z_.]+)` \| (.+) \|$", re.M)
 
 
 def adr_text() -> str:
     return ADR_PATH.read_text(encoding="utf-8")
+
+
+def added_codes() -> dict[str, frozenset[str]]:
+    """The codes a tool adds to those the ADRs before wrote (§4), by capability: read by the tests
+    of those ADRs, whose rows stay as they were."""
+    table = adr_text().split(TOOLS_TABLE, 1)[1].split("\n\n", 2)[1]
+    return {
+        name: frozenset(re.findall(r"`([\w.]+)`", cells))
+        for name, cells in ADDED_ROW.findall(table)
+    }
+
+
+def test_the_codes_it_adds_are_the_tools_that_give_them(tmp_path: Path) -> None:
+    """Every tool of production that gives ``node.unanswered`` has its row, and every row is such
+    a tool: the two that act and ask (§3, §4) — not an upload, which acts and does not travel."""
+    from ela.ports import NODE_UNANSWERED
+    from tests.tools.test_stop_points import _production
+
+    tools, _, _ = _production(tmp_path)
+    giving = {
+        str(tool.capability_id) for tool in tools.tools() if NODE_UNANSWERED in tool.error_codes
+    }
+
+    assert added_codes() == {name: frozenset({NODE_UNANSWERED}) for name in giving}
+    assert giving == {"browser.act", "browser.act_as_you"}
 
 
 def test_it_is_a_proposal_until_the_proof_by_hand() -> None:
@@ -59,3 +87,10 @@ def test_the_names_it_writes_are_the_code_s() -> None:
     assert QUESTION == "the question"
     assert CoreUnanswered.__name__ in text and callable(TaskStop.asked)
     assert "`tasks.ending.ended`" in text
+
+
+def test_the_story_it_names_is_the_sixteenth_of_the_contract() -> None:
+    from tests.conformance.driver import STORIES
+
+    assert STORIES[15] == "the_stop_reaches_the_node_before_the_point"
+    assert f"`{STORIES[15]}`" in adr_text() and "la sedicesima" in adr_text()

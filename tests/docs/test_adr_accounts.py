@@ -116,12 +116,16 @@ def test_the_tool_rows_are_the_running_tools() -> None:
     assert set(rows) == set(running)
     # Where ADR 0065 (M13.10) wrote a row again, that row wins: an accepted ADR is not rewritten.
     rows |= {capability: row for capability, row in rewritten_rows().items() if capability in rows}
+    # And the codes ADR 0080 §4 adds (M13.11, the stop): the rows stay as they were written.
+    from tests.docs.test_adr_the_stop_on_a_node import added_codes as added_by_0080
+
+    added = added_by_0080()
     for capability, tool in running.items():
         _, class_name, name, idempotent, errors, numbers = rows[capability]
         assert class_name == tool.__name__
         assert name == capability.replace(".", "-").replace("_", "-")
         assert (idempotent == "sì") is tool.idempotent
-        assert codes(errors) == tool.error_codes
+        assert codes(errors) | added.get(capability, frozenset()) == tool.error_codes
         assert codes(numbers) == tool.audit_numbers
 
 

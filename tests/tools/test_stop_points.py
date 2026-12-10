@@ -56,6 +56,7 @@ from ela.ports import (
     ENVELOPE,
     GUIDED_STOPPED,
     NAVIGATION,
+    QUESTION,
     Field,
     ProbeFamily,
     StopPoint,
@@ -113,7 +114,7 @@ from ela.tools import (
 )
 from ela.tools.account import AccountActTool, AccountReadTool, LoginTool
 from ela.tools.browser import STOPPED as BROWSER_STOPPED
-from ela.tools.browser import BrowserActTool, BrowserReadTool
+from ela.tools.browser import BrowserActTool, BrowserReadTool, _BrowserTool
 from ela.tools.browser_files import (
     AccountDownloadTool,
     AccountUploadTool,
@@ -672,11 +673,17 @@ PRODUCTION: dict[str, tuple[str | None, str | None]] = {
     "fs.read": (None, ENVELOPE),
     "fs.write": ("the first write to the disk", ENVELOPE),
     "terminal.run": ("the exec of the program", None),
-    "browser.read": ("the navigation", ENVELOPE),  # M13.11, ADR 0075 §2: it travels
-    "browser.act": ("the first gesture", ENVELOPE),  # M13.11, ADR 0075 §2: it travels
+    "browser.read": ("the navigation", QUESTION),  # M13.11, ADR 0075 §2 and ADR 0080 §3: it asks
+    "browser.act": ("the first gesture", QUESTION),  # M13.11, ADR 0075 §2 and ADR 0080 §3: it asks
     "browser.guided": ("the launch of the session", None),
-    "browser.read_as_you": ("the navigation", ENVELOPE),  # M13.11, ADR 0079: it travels
-    "browser.act_as_you": ("the first gesture", ENVELOPE),  # M13.11, ADR 0079: it travels
+    "browser.read_as_you": (
+        "the navigation",
+        QUESTION,
+    ),  # M13.11, ADR 0079 and ADR 0080 §3: it asks
+    "browser.act_as_you": (
+        "the first gesture",
+        QUESTION,
+    ),  # M13.11, ADR 0079 and ADR 0080 §3: it asks
     "browser.login": ("the first gesture", None),
     "browser.guided_as_you": ("the launch of the session", None),
     "browser.download": ("the gesture that starts the download", None),
@@ -708,21 +715,40 @@ def test_the_two_halves_of_production_are_the_table(tmp_path: Path) -> None:
 # ----------------------------------------------------------------------------------------
 
 
+def half_on_a_node(tool: ToolPort, travels: set[str]) -> str | None:
+    """**The half a tool must declare on a node, derived** (M13.11, the stop; 307; ADR 0080 §3):
+    ``None`` for one that does not travel; **the question** for one that travels, is of the
+    browser — its class descends from the tools of the browser — and has a point; the envelope for
+    every other that travels. Never a list by hand."""
+    if tool.name not in travels:
+        return None
+    if isinstance(tool, _BrowserTool) and tool.stop_point.here is not None:
+        return QUESTION
+    return ENVELOPE
+
+
 def wrong_promises(tools: ToolRegistry, verifiers: VerifierRegistry) -> list[str]:
     """The tools whose ``on_a_node`` does not say what the orchestrator does with them."""
     travels = travelling(tools, verifiers)
     return sorted(
         tool.name
         for tool in tools.tools()
-        if tool.stop_point.on_a_node != (ENVELOPE if tool.name in travels else None)
+        if tool.stop_point.on_a_node != half_on_a_node(tool, travels)
     )
 
 
 def test_on_a_node_says_the_envelope_for_exactly_what_travels(tmp_path: Path) -> None:
+    """A closed world: every tool of production, and the half the predicate gives it."""
     tools, verifiers, _ = _production(tmp_path)
 
     assert wrong_promises(tools, verifiers) == []
     assert {name for name, (_, node) in PRODUCTION.items() if node} != set()
+    assert {name for name, (_, node) in PRODUCTION.items() if node == QUESTION} == {
+        "browser.read",
+        "browser.act",
+        "browser.read_as_you",
+        "browser.act_as_you",
+    }
 
 
 def _fake_world(stop_point: StopPoint, *, travels: bool) -> tuple[ToolRegistry, VerifierRegistry]:

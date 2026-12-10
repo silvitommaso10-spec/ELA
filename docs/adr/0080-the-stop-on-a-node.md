@@ -42,12 +42,71 @@ Port estesi:
 |---|---|---|---|
 | `TaskStop` | §65 | sync | `asked` |
 
+### 2. Le due forme della busta di un tool che chiede (301 (b), (c); i doveri 1, 3, 6)
+
+**La fermata del nodo**, `NodeStop` (`ela.node.stop`), è una per chiamata, al posto di `_NeverStopped`, per un tool la cui metà sul
+nodo è la domanda (§3): fa la domanda — un rinnovo con `question` — e **legge la risposta con una regola sola, dal lato sicuro**: è una
+risposta soltanto un `200`, o un `409` con il codice `assignment.at_cap`, con `stopped` booleano; tutto il resto — un altro `409`, un
+corpo che non è JSON, un `3xx`, un `404`, un `410`, un `401`, un `5xx`, un `200` senza `stopped` — **non è una risposta**. Su tutta la
+domanda, la connessione e la risposta insieme, un limite di **2 s** (`QUESTION_SECONDS`, la 304). A un sì alza il suo evento, e da lì
+`listen` solleva `ToolStopped`, come sul Core.
+
+**La busta prende due forme**, accanto alle tre di ADR 0038 §4: **`stopped`** — il tool è stato fermato prima del suo punto — e
+**`unanswered`** — prima del punto la domanda non ha avuto una risposta che si possa leggere —. Le compone `envelope_of` da
+`ToolStopped` e da `CoreUnanswered`. **Ciascuna porta la sua forma sola**: un `output`, un `error`, un `usage` o un verdetto sono un
+`422`. **Il Core le accetta solo da un tool che chiede**, e `stopped` **solo se il task è finale al cancello della consegna**: un nodo
+non dice una fermata che il Core non ha scritto; tutte e due le volte un `422`, prima di scrivere. **Le conia il timbro di `_minted`** —
+l'id deterministico della consegna, l'istante del cancello —, così una replica è lo stesso risultato: da `stopped` un `CANCELLED` con
+`execution.stopped`, da `unanswered` un `FAILED` con `node.unanswered`, `retryable`; **tutte e due con il punto non raggiunto**. **Dal
+nodo una busta `result` dice sempre «ha agito»** (il dovere 1): soltanto le due forme nuove dicono «non ha agito» — è il lato sicuro: un
+passo scritto «ha agito» senza averlo fatto non si ripete da sé.
+
+**La storia della conformità** (la sedicesima, `the_stop_reaches_the_node_before_the_point`): il task è fermato dopo che il nodo ha
+preso la lettura e prima del punto del tool; il tool chiede, il Core dice che il task è finito, e il tool non passa; la busta dice
+`stopped`, e il Core scrive una fermata che non ha agito. L'altra metà è la quindicesima: chiesto e non fermato, la lettura gira.
+I due kit della suite chiedono come un nodo vero.
+
+### 3. Chi chiede, e dove (301 (a), (c); 307)
+
+**La metà sul nodo di un tool è la domanda** — `QUESTION`, accanto a `ENVELOPE` (ADR 0054 §3) — **per un tool del browser che viaggia e
+ha un punto**: un predicato, mai una lista a mano — il tool è del browser (la sua classe discende da quella dei tool del browser), la
+sua capability viaggia (F7, ADR 0075 §2) e il tool dichiara un punto —, tenuto da un test a mondo chiuso su tutti i tool di produzione.
+Oggi sono quattro: `browser.read`, `browser.act`, `browser.read_as_you`, `browser.act_as_you`. `fs.write`, `model.complete` e `voice.*`
+viaggiano e restano `ENVELOPE`.
+
+| Capability | Il punto qui | Il punto su un nodo |
+|---|---|---|
+| `browser.read` | `the navigation` | la domanda |
+| `browser.act` | `the first gesture` | la domanda |
+| `browser.read_as_you` | `the navigation` | la domanda |
+| `browser.act_as_you` | `the first gesture` | la domanda |
+
+**Prima della navigazione chiede l'adattatore del browser**, subito prima di `listen(NAVIGATION)`, dopo l'avvio di Chrome, il contesto,
+il cancello e la prova: una domanda nel tool, prima di aprire, lascerebbe i secondi dell'avvio fra la risposta e l'ascolto. **Prima di
+ogni gesto chiede il tool**, non solo del primo: il primo con il luogo del suo punto, gli altri con il nome del gesto che sta per
+partire. **Senza risposta prima del primo gesto** `CoreUnanswered` esce dal tool com'è — niente è stato fatto — e la busta dice
+`unanswered`; **dopo un gesto** `browser.act` chiude lo step da sé, con i gesti contati e il codice `node.unanswered`: nessun altro gesto
+è seguito, e non è una fermata. **Una lettura che continua** chiede prima del primo uso della pagina, come sul Core ascolta lì.
+
+### 4. I codici
+
+I codici che i tool aggiungono a quelli che gli ADR di prima scrivono:
+
+| Tool | Codici aggiunti |
+|---|---|
+| `browser.act` | `node.unanswered` |
+| `browser.act_as_you` | `node.unanswered` |
+
+`browser.upload` e `browser.upload_as_you`, che fanno gesti con lo stesso codice di `browser.act`, non lo aggiungono: non viaggiano.
+
 ## Conseguenze
 
 **Righe riviste** — gli ADR non si riscrivono: si leggono con questo accanto, e la riga «Stato:» di ciascuno lo dice,
 con la sezione di questo ADR a cui guardare.
 
 - **ADR 0023** §10 — la forma unica degli errori ha una terza chiave, `stopped`, nel `409` di un rinnovo al tetto (§1).
+- **ADR 0038** §4 — la busta ha cinque forme: `stopped` e `unanswered` accanto alle tre, ciascuna sola, da un tool che chiede (§2).
+- **ADR 0054** §3 — la metà sul nodo ha un secondo valore, la domanda, per i quattro tool del browser che viaggiano (§3).
 
 ### Ciò che questo ADR dichiara e non risolve
 

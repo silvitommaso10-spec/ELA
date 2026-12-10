@@ -87,7 +87,11 @@ class _NeverStopped:
 
     The stop of a task does not reach a node, and every tool that travels says so in
     ``stop_point.on_a_node`` — the point of a step on a node is the order sent. Its tools listen
-    to this, and hear nothing: a promise to listen here would be a defence that cannot fire."""
+    to this, and hear nothing: a promise to listen here would be a defence that cannot fire.
+    ***Since 2026-12-10*** (M13.11, the stop; ADR 0080): **for a tool whose half on a node is the
+    envelope** — ``fs.write``, ``model.complete``, ``voice.*`` —, and for a call with no question
+    to ask. A tool whose half is the question gets the node's stop that asks
+    (:class:`~ela.node.stop.NodeStop`)."""
 
     def listen(self, where: str) -> None:
         del where
