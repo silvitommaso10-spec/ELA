@@ -376,6 +376,22 @@ def _held(holder: str, waiting: WaitingPage | None = None) -> str:
     return f"ELA's browser with your accounts is in use — {HELD_BY.get(holder, holder)}"
 
 
+NAMES_SAID: Final = 4
+"""How many holders a sentence names, at most: the rest are counted."""
+NAME_SAID: Final = 64
+"""How long one name a sentence says, at most: a name is the system's word, not ELA's."""
+
+
+def _named_by(names: tuple[str, ...]) -> str:
+    """Who holds the folder, by name, where the system said so (M13.11, S2, 4): a few names, each
+    cut, never the whole of what the system said."""
+    if not names:
+        return ""
+    said = ", ".join(name[:NAME_SAID] for name in names[:NAMES_SAID])
+    more = len(names) - NAMES_SAID
+    return f" (held by {said}{f' and {more} more' if more > 0 else ''})"
+
+
 def _kept(waiting: WaitingPage | None) -> str:
     """Who keeps the profile between two steps, until when, and how it ends (M13.10, ADR 0065 §3;
     decision 26 of the review of its SPEC)."""
@@ -494,7 +510,8 @@ class _OnTheProfile(_BrowserTool):
             return Outcome(
                 nothing,
                 PROFILE_BUSY,
-                f"{_held(busy.by, waiting)}: the yes was spent, and no browser was started",
+                f"{_held(busy.by, waiting)}{_named_by(busy.names)}: the yes was spent, and no "
+                "browser was started",
                 retryable=True,
             )
         except ProfileUndeclared as undeclared:

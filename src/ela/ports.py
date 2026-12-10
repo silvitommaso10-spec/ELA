@@ -3048,11 +3048,17 @@ class ProfileUnsafe(BrowserError):
 class ProfileBusy(BrowserError):
     """A process already holds the profile, and ELA does not launch a second one on a folder it
     found held: ``by`` is one of :data:`PROFILE_STEP`, :data:`PROFILE_TASK`,
-    :data:`PROFILE_WINDOW` and :data:`PROFILE_PROCESS`. Retryable: what holds it ends."""
+    :data:`PROFILE_WINDOW` and :data:`PROFILE_PROCESS`. Retryable: what holds it ends.
 
-    def __init__(self, by: str) -> None:
-        super().__init__(f"the profile of ELA's browser is held ({by})")
+    ``names`` is **who holds it, by name**, where the system says so (M13.11, S2, 4; ADR 0079): on
+    a Windows node the applications the Restart Manager names on the folder's ``lockfile``; empty
+    where nobody was named."""
+
+    def __init__(self, by: str, names: tuple[str, ...] = ()) -> None:
+        held = f"{by}: {', '.join(names)}" if names else by
+        super().__init__(f"the profile of ELA's browser is held ({held})")
         self.by = by
+        self.names = names
 
 
 @dataclass(frozen=True, slots=True)

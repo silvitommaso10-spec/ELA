@@ -20,12 +20,20 @@ from ela.composition.root import BROWSER_CLOSE_GRACE_SECONDS as CLOSING
 from ela.infrastructure.machine.account import (
     LAUNCH_ARGUMENTS,
     MEASURED,
+    NOT_SAID,
     PREFERENCES_FILE,
     AccountChrome,
     _prepared,
     reports_in,
 )
-from ela.ports import BrowserUnsupported, ProfileUnsafe
+from ela.infrastructure.machine.holders import LOCKFILE, FolderLock
+from ela.ports import (
+    PROFILE_PROCESS,
+    PROFILE_WINDOW,
+    BrowserUnsupported,
+    ProfileBusy,
+    ProfileUnsafe,
+)
 from tests.infrastructure.machine.test_profile_folder import AS_MADE, Look
 
 
@@ -158,3 +166,96 @@ def test_the_preferences_are_written_where_python_has_no_o_nofollow(
     _prepared(profile, driven=False)
 
     assert profile.joinpath(*PREFERENCES_FILE).is_file()
+
+
+# ----------------------------------------------------------------------------------------
+# Who holds the folder on Windows, and the lock (S2, 4 and 7; answer 284)
+# ----------------------------------------------------------------------------------------
+
+
+class Holding:
+    """The Restart Manager as a test names it: who holds which file, or a doubt."""
+
+    def __init__(self, *named: str, doubt: bool = False) -> None:
+        self.named = named
+        self.doubt = doubt
+        self.asked: list[Path] = []
+
+    def holders(self, path: Path) -> tuple[tuple[int, str], ...]:
+        self.asked.append(path)
+        if self.doubt:
+            raise OSError(5, "RmGetList")
+        return tuple((1000 + index, name) for index, name in enumerate(self.named))
+
+
+def holding(profile: Path, held: Holding) -> AccountChrome:
+    made = chrome(profile)
+    made._holders = held
+    return made
+
+
+async def test_on_windows_a_folder_nobody_holds_is_taken_and_let_go(tmp_path: Path) -> None:
+    profile = tmp_path / "profile"
+    held = Holding()
+    made = holding(profile, held)
+
+    assert await made._free() == profile
+
+    assert held.asked == [profile / LOCKFILE]
+    assert FolderLock(profile).take() is False, "taken from the look until the launch ended"
+    made._let_go()
+    other = FolderLock(profile)
+    assert other.take() is True
+    other.release()
+
+
+async def test_on_windows_a_folder_held_is_refused_with_who_holds_it(tmp_path: Path) -> None:
+    profile = tmp_path / "profile"
+    made = holding(profile, Holding("Google Chrome"))
+
+    with pytest.raises(ProfileBusy) as busy:
+        await made._free()
+
+    assert (busy.value.by, busy.value.names) == (PROFILE_PROCESS, ("Google Chrome",))
+    assert FolderLock(profile).take() is True, "a refusal lets the lock go"
+
+
+async def test_on_windows_a_restart_manager_that_does_not_answer_is_held(tmp_path: Path) -> None:
+    profile = tmp_path / "profile"
+    made = holding(profile, Holding(doubt=True))
+
+    with pytest.raises(ProfileBusy) as busy:
+        await made._free()
+
+    assert (busy.value.by, busy.value.names) == (PROFILE_PROCESS, (NOT_SAID,))
+
+
+async def test_on_windows_a_lock_another_holds_is_the_window(tmp_path: Path) -> None:
+    profile = tmp_path / "profile"
+    made = holding(profile, Holding())
+    made._usable()
+    window = FolderLock(profile)
+    assert window.take() is True
+
+    try:
+        with pytest.raises(ProfileBusy) as busy:
+            await made._free()
+    finally:
+        window.release()
+
+    assert busy.value.by == PROFILE_WINDOW
+
+
+@pytest.mark.parametrize(
+    ("held", "said"),
+    [
+        (Holding(), None),
+        (Holding("Google Chrome"), PROFILE_PROCESS),
+        (Holding(doubt=True), PROFILE_PROCESS),
+    ],
+    ids=["nobody", "held", "doubt"],
+)
+async def test_on_windows_who_holds_the_folder_is_asked_of_the_restart_manager(
+    tmp_path: Path, held: Holding, said: str | None
+) -> None:
+    assert await holding(tmp_path / "profile", held).occupied() == said

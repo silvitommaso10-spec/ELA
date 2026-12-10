@@ -103,6 +103,7 @@ from ela.infrastructure.machine.browser import (
     registry_folder,
 )
 from ela.infrastructure.machine.chrome import launchable
+from ela.infrastructure.machine.holders import LOCKFILE, FolderLock, Holders, RestartManager
 from ela.infrastructure.machine.profile_folder import FolderLook, SystemLook, refusal
 from ela.ports import (
     HELD,
@@ -167,6 +168,8 @@ SUPPORTED: Final = "Darwin"
 Mac, with Chrome for Testing of the lock."""
 WINDOWS: Final = "Windows"
 MEASURED: Final = frozenset({SUPPORTED, WINDOWS})
+NOT_SAID: Final = "the Restart Manager did not answer"
+"""Who holds the folder when Windows did not say: **a doubt, held** (S2, 4)."""
 """**The systems measured** (M13.11, S2, 1; ADR 0079): a Mac with Chrome for Testing, as before;
 a Windows node with **the installed Chrome**, launched by its path and never by a channel, on the
 folder of ELA's profile. A system nobody measured says so at its first use."""
@@ -836,6 +839,7 @@ class AccountChrome(PlaywrightBrowser):
         unforgotten: Callable[[str], None] = _nobody_is_told_of_the_history,
         executable: Path | None = None,
         look: FolderLook | None = None,
+        holders: Holders | None = None,
     ) -> None:
         super().__init__(
             stopping,
@@ -846,6 +850,12 @@ class AccountChrome(PlaywrightBrowser):
             killed=killed,
             executable=executable,
         )
+        self._holders = holders
+        """**Who holds the folder, on Windows** (M13.11, S2, 4): the Restart Manager, asked about
+        ``lockfile`` before every launch. ``None`` takes the system's own; the tests name a fake."""
+        self._locked: FolderLock | None = None
+        """The lock of the folder this adapter holds, on Windows, **from the look until the browser
+        holds** ``lockfile`` (answer 284): taken by :meth:`_free`, let go once the launch ended."""
         self._look = look
         """**What Windows says of the folder** (M13.11, S2, 2–3): its owner and DACL, junctions,
         the network, Chrome's data folder, OneDrive. ``None`` takes the system's own, at the
@@ -1118,7 +1128,12 @@ class AccountChrome(PlaywrightBrowser):
         """Who holds the folder now: derived, in this order — what this adapter has in flight,
         its window, and then the folder's own lock. Asking the system about the lock's process
         takes its time, so what this adapter has in flight is **looked at again after it**: no
-        wait stands between the answer and whoever acts on it."""
+        wait stands between the answer and whoever acts on it. **On Windows** the Restart Manager
+        on ``lockfile``, and a doubt is held (M13.11, S2, 4)."""
+        if self._system == WINDOWS:
+            if self._mine() is None and await self._held_on_windows(profile) is not None:
+                return self._mine() or PROFILE_PROCESS
+            return self._mine()
         if self._mine() is None and await self._named(profile) is not None:
             return self._mine() or PROFILE_PROCESS
         return self._mine()
@@ -1130,10 +1145,50 @@ class AccountChrome(PlaywrightBrowser):
             raise BrowserUnsupported(self._system)
         return await asyncio.to_thread(self._usable)
 
+    async def _held_on_windows(self, profile: Path) -> tuple[str, ...] | None:
+        """Who holds ``profile`` on Windows, by name — ``None`` for nobody. **A doubt is held**: the
+        Restart Manager that does not answer names :data:`NOT_SAID`."""
+        holders = self._holders if self._holders is not None else RestartManager()
+        self._holders = holders
+        try:
+            held = await asyncio.to_thread(holders.holders, profile / LOCKFILE)
+        except OSError:
+            return (NOT_SAID,)
+        return tuple(name for _, name in held) or None
+
+    async def _taken_on_windows(self, profile: Path) -> None:
+        """**On Windows, the folder taken** (M13.11, S2, 4 and 7; answer 284): the lock of the
+        folder, then the Restart Manager on ``lockfile``. The lock stays this adapter's until the
+        launch ended (:meth:`_let_go`): between the look and the moment the browser holds
+        ``lockfile`` there are the driver, Chrome and the preparation, and a window started by
+        ``ela node window`` in between finds the lock taken."""
+        lock = FolderLock(profile)
+        try:
+            taken = await asyncio.to_thread(lock.take)
+        except OSError:
+            taken = False
+        if not taken:
+            raise ProfileBusy(self._mine() or PROFILE_WINDOW)
+        held = await self._held_on_windows(profile)
+        mine = self._mine()
+        if mine is not None or held is not None:
+            lock.release()
+            raise ProfileBusy(mine or PROFILE_PROCESS, () if mine is not None else held or ())
+        self._locked = lock
+
+    def _let_go(self) -> None:
+        """The lock of the folder let go: the launch it covered has ended, one way or the other."""
+        lock, self._locked = self._locked, None
+        if lock is not None:
+            lock.release()
+
     async def _free(self) -> Path:
         """The folder, usable and held by nobody — or the error that says which it is not. No
         wait stands between the look this ends with and what the caller does next."""
         profile = await self._folder()
+        if self._system == WINDOWS:
+            await self._taken_on_windows(profile)
+            return profile
         holder = await self._holder(profile)
         if holder is not None:
             raise ProfileBusy(holder)
@@ -1182,7 +1237,10 @@ class AccountChrome(PlaywrightBrowser):
         await self._free()
         # From the look of ``_free`` to the count of this opening there is no wait: a second
         # opening that looks now finds this one.
-        return await super().open(address, allowed, stop, opening)
+        try:
+            return await super().open(address, allowed, stop, opening)
+        finally:
+            self._let_go()
 
     @_guarded
     async def downloaded_from(
@@ -1193,7 +1251,10 @@ class AccountChrome(PlaywrightBrowser):
         wait, as in :meth:`open`."""
         self._refuse_if_stopping()
         await self._free()
-        return await super().downloaded_from(address, allowed, stop, into)
+        try:
+            return await super().downloaded_from(address, allowed, stop, into)
+        finally:
+            self._let_go()
 
     async def can_show(self) -> bool:
         self._refuse_if_stopping()
@@ -1221,6 +1282,7 @@ class AccountChrome(PlaywrightBrowser):
             return await super().open(address, allowed, stop, opening)
         finally:
             self._with_a_window = False
+            self._let_go()
 
     async def _begun(self, playwright: Playwright) -> tuple[Chromium | None, BrowserContext]:
         profile = self._profile

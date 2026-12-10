@@ -432,6 +432,37 @@ async def test_what_the_opening_itself_refuses_is_named_and_nothing_was_started(
     assert not [call for call in vault.calls if call.startswith("take")]
 
 
+@pytest.mark.parametrize(
+    ("names", "said"),
+    [
+        ((), ": the yes was spent"),
+        (("Google Chrome",), " (held by Google Chrome): the yes was spent"),
+        (
+            ("a", "b", "c", "d", "e", "f"),
+            " (held by a, b, c, d and 2 more): the yes was spent",
+        ),
+        (("x" * 100,), f" (held by {'x' * 64}): the yes was spent"),
+    ],
+    ids=["nobody-named", "one", "more-than-four", "a-long-name"],
+)
+async def test_who_holds_the_folder_is_said_by_name_where_the_system_named_it(
+    tmp_path: Path, names: tuple[str, ...], said: str
+) -> None:
+    """M13.11, S2, 4: on a Windows node the Restart Manager names who holds the folder, and the
+    sentence says it — a few names, each cut: the system's word, not ELA's."""
+    browser = FakeAccountBrowser(page())
+    tool = tools(browser, await door(FakeVault([MARIO]), tmp_path))[BROWSER_READ_AS_YOU]
+    await questioned(tool, CALLS[BROWSER_READ_AS_YOU])
+    browser.raising["open"] = ProfileBusy(PROFILE_PROCESS, names)
+
+    result = await tool.execute(
+        decision(BROWSER_READ_AS_YOU), CALLS[BROWSER_READ_AS_YOU], FakeStop()
+    )
+
+    assert result.error is not None and result.error.code == PROFILE_BUSY
+    assert said in result.error.message
+
+
 # ----------------------------------------------------------------------------------------
 # A read: the site it names, and no other
 # ----------------------------------------------------------------------------------------
