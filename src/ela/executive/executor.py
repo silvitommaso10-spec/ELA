@@ -148,6 +148,8 @@ from ela.permissions import (
 )
 from ela.ports import (
     KILLED,
+    NODE_UNANSWERED,
+    QUESTION,
     STARTED_ID,
     AlreadyExistsError,
     ApprovalStore,
@@ -415,6 +417,13 @@ class Delivery(StrEnum):
     """The tool refused the decision — expired at the node's clock, for one — and nothing ran."""
     EXCEPTION = "exception"
     """The tool raised: the type's name, never the message (§57)."""
+    STOPPED = "stopped"
+    """**The tool was stopped before its point** (M13.11, the stop; ADR 0080): it asked, the Core
+    said the task had ended, and it did not act. Only for a tool that asks, and only when the task
+    is final at the gate of the delivery."""
+    UNANSWERED = "unanswered"
+    """**The question had no answer that can be read before the point** (M13.11, ADR 0080): the
+    tool did not pass it. Only for a tool that asks; the Core mints ``node.unanswered``."""
 
 
 class Verdict(NamedTuple):
@@ -584,11 +593,25 @@ def check_envelope(envelope: Envelope) -> None:
         envelope.output or envelope.error is not None or envelope.usage is not None
     ):
         raise ValueError("a tool that refused the decision produced nothing: the envelope is empty")
+    if envelope.form in NOT_ACTED and (
+        envelope.output
+        or envelope.error is not None
+        or envelope.usage is not None
+        or envelope.verdict is not None
+    ):
+        raise ValueError(
+            f"a tool that did not pass its point produced nothing: an envelope of form "
+            f"{envelope.form.value} carries its form alone"
+        )
     if envelope.verdict is not None and envelope.status is not ExecutionStatus.SUCCEEDED:
         raise ValueError(
             "a verdict is about a result that succeeded: a failure, a refusal or an exception "
             "carries none, as on this machine"
         )
+
+
+NOT_ACTED: Final = frozenset({Delivery.STOPPED, Delivery.UNANSWERED})
+"""The forms of a tool that did not pass its point (M13.11, ADR 0080): each its form alone."""
 
 
 class Verification(NamedTuple):
@@ -1391,6 +1414,19 @@ class Executor:
             raise ValueError(
                 f"{ready.spec.id} is verified here, by the Core: the node was asked for no verdict"
             )
+        if envelope.form in NOT_ACTED:
+            # **The two forms of a tool that asks** (M13.11, ADR 0080): refused before anything is
+            # written — a ``422`` — for a tool that does not ask, and «stopped» for a task that is
+            # not final: a node cannot say a stop the Core did not write.
+            if ready.tool.stop_point.on_a_node != QUESTION:
+                raise ValueError(
+                    f"{ready.spec.id} does not ask before its point: the form "
+                    f"{envelope.form.value} is not one it can bring"
+                )
+            if envelope.form is Delivery.STOPPED and task.state not in TERMINAL_STATES:
+                raise ValueError(
+                    f"the task is {task.state.value}: a stop the Core did not write is not one"
+                )
         if envelope.form is Delivery.REFUSED:
             return await self._refused_there(task, graph, ready, assignment, digest, now)
         started, _ = await self._stored(assignment.task_id, assignment.step_id)
@@ -1689,6 +1725,32 @@ class Executor:
         """
         error = envelope.error
         status = envelope.status
+        metadata_point: dict[str, JsonValue] = {}
+        if envelope.form is Delivery.STOPPED:
+            # The result of a stop (ADR 0054 §4), stamped as every delivered result is: the
+            # deterministic id, the gate's instant, the call's stamp — a repeated envelope is the
+            # same result (the adversary of the stop, 4).
+            status = ExecutionStatus.CANCELLED
+            error = ErrorMetadata(
+                code=EXECUTION_STOPPED,
+                message=f"the task was stopped before {tool.name} acted, on the node",
+                tool_name=tool.name,
+                device_id=assignment.device_id,
+            )
+            metadata_point = {POINT: NOT_REACHED}
+        if envelope.form is Delivery.UNANSWERED:
+            status = ExecutionStatus.FAILED
+            error = ErrorMetadata(
+                code=NODE_UNANSWERED,
+                message=(
+                    f"the Core gave no answer that the node could read before the point of "
+                    f"{tool.name}, and the node did not pass it"
+                ),
+                tool_name=tool.name,
+                device_id=assignment.device_id,
+                retryable=True,
+            )
+            metadata_point = {POINT: NOT_REACHED}
         if envelope.form is Delivery.EXCEPTION:
             # The form ``_run_tool`` gives an exception here, built here for the same reason: the
             # type's name is information, its message is the user's content (§57).
@@ -1707,7 +1769,7 @@ class Executor:
                 tool_name=tool.name,
                 device_id=assignment.device_id,
             )
-        metadata: dict[str, JsonValue] = {"node": dict(envelope.node)}
+        metadata: dict[str, JsonValue] = {"node": dict(envelope.node), **metadata_point}
         if record is not None:
             metadata[STARTED_ID] = str(record.id)
         if envelope.verdict is not None:

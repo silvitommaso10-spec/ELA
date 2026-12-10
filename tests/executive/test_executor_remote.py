@@ -28,6 +28,9 @@ from ela.domain import (
 )
 from ela.executive import (
     DELIVERY_NAMESPACE,
+    EXECUTION_STOPPED,
+    NOT_REACHED,
+    POINT,
     TOOL_EXCEPTION,
     TOOL_REFUSED,
     AssignmentVoidError,
@@ -42,8 +45,11 @@ from ela.executive import (
 )
 from ela.infrastructure.persistence.mappers import assignment_values
 from ela.ports import (
+    NODE_UNANSWERED,
+    QUESTION,
     AssignmentExpiredError,
     AssignmentHeldElsewhereError,
+    StopPoint,
 )
 from tests.executive.support import OK, World, world
 from tests.permissions.support import ECHO
@@ -544,3 +550,90 @@ async def test_what_a_node_says_was_killed_outside_its_grammar_is_a_422(said: ob
             remote.id,  # type: ignore[attr-defined]
             answered(output={"ok": True, KILLED: said}),
         )
+
+
+# ----------------------------------------------------------------------------------------
+# The two forms of a tool that asks (M13.11, the stop; ADR 0080)
+# ----------------------------------------------------------------------------------------
+
+
+def asking(w: World) -> None:
+    """The echo of this world, as a tool that asks before its point on a node."""
+    w.fake_tools[ECHO.id].stop_point = StopPoint(here="the point", on_a_node=QUESTION)
+
+
+async def test_a_stopped_envelope_is_minted_as_a_stop_that_did_not_act() -> None:
+    w = world()
+    asking(w)
+    step, remote, assignment = await handed(w)
+    await w.executor.begin(assignment.id, remote.id)  # type: ignore[attr-defined]
+    await w.engine.cancel(assignment.task_id, reason="the user changed their mind")  # type: ignore[attr-defined]
+
+    delivered = await w.executor.deliver(  # type: ignore[attr-defined]
+        assignment.id, remote.id, Envelope(form=Delivery.STOPPED)
+    )
+
+    (result,) = await w.results.for_step(assignment.task_id, step.id)  # type: ignore[attr-defined]
+    assert result.status is ExecutionStatus.CANCELLED
+    assert result.error is not None and result.error.code == EXECUTION_STOPPED
+    assert result.metadata[POINT] == NOT_REACHED
+    assert result.id == uuid5(DELIVERY_NAMESPACE, str(assignment.id))
+    assert delivered.step_state is not StepState.COMPLETED
+
+
+async def test_the_same_stopped_envelope_twice_is_one_result() -> None:
+    """The adversary of the stop, 4: the stamp of ``_minted``, its deterministic id."""
+    w = world()
+    asking(w)
+    step, remote, assignment = await handed(w)
+    await w.executor.begin(assignment.id, remote.id)  # type: ignore[attr-defined]
+    await w.engine.cancel(assignment.task_id, reason="the user changed their mind")  # type: ignore[attr-defined]
+    await w.executor.deliver(assignment.id, remote.id, Envelope(form=Delivery.STOPPED))  # type: ignore[attr-defined]
+
+    await w.executor.deliver(assignment.id, remote.id, Envelope(form=Delivery.STOPPED))  # type: ignore[attr-defined]
+
+    assert len(await w.results.for_step(assignment.task_id, step.id)) == 1  # type: ignore[attr-defined]
+
+
+async def test_a_stop_the_core_did_not_write_is_refused_and_nothing_is_written() -> None:
+    w = world()
+    asking(w)
+    step, remote, assignment = await handed(w)
+    await w.executor.begin(assignment.id, remote.id)  # type: ignore[attr-defined]
+
+    with pytest.raises(ValueError, match="a stop the Core did not write"):
+        await w.executor.deliver(assignment.id, remote.id, Envelope(form=Delivery.STOPPED))  # type: ignore[attr-defined]
+
+    assert await w.results.for_step(assignment.task_id, step.id) == ()  # type: ignore[attr-defined]
+
+
+async def test_an_unanswered_envelope_is_minted_as_node_unanswered_that_did_not_act() -> None:
+    w = world()
+    asking(w)
+    step, remote, assignment = await handed(w)
+    await w.executor.begin(assignment.id, remote.id)  # type: ignore[attr-defined]
+
+    await w.executor.deliver(assignment.id, remote.id, Envelope(form=Delivery.UNANSWERED))  # type: ignore[attr-defined]
+
+    (result,) = await w.results.for_step(assignment.task_id, step.id)  # type: ignore[attr-defined]
+    assert result.status is ExecutionStatus.FAILED
+    assert result.error is not None and result.error.code == NODE_UNANSWERED
+    assert result.error.retryable is True
+    assert result.metadata[POINT] == NOT_REACHED
+
+
+@pytest.mark.parametrize("form", [Delivery.STOPPED, Delivery.UNANSWERED])
+async def test_a_form_of_a_tool_that_asks_is_refused_for_one_that_does_not(form: Delivery) -> None:
+    w = world()
+    step, remote, assignment = await handed(w)
+    await w.executor.begin(assignment.id, remote.id)  # type: ignore[attr-defined]
+    await w.engine.cancel(assignment.task_id, reason="the user changed their mind")  # type: ignore[attr-defined]
+
+    with pytest.raises(ValueError, match="does not ask before its point"):
+        await w.executor.deliver(assignment.id, remote.id, Envelope(form=form))  # type: ignore[attr-defined]
+
+
+@pytest.mark.parametrize("form", [Delivery.STOPPED, Delivery.UNANSWERED])
+def test_a_form_of_a_tool_that_did_not_act_carries_its_form_alone(form: Delivery) -> None:
+    with pytest.raises(ValueError, match="carries its form alone"):
+        check_envelope(Envelope(form=form, output={"text": "x"}))
