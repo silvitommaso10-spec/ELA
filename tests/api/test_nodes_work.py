@@ -776,9 +776,12 @@ async def test_the_answer_of_a_delivery_that_left_a_page_held_names_its_end(
     _, order, headers, _ = await taken(client, ela)
     real = ela.executor.deliver
 
+    instant = ela.clock.now()
+
     async def held(*arguments: Any, **named: Any) -> Delivered:
         delivered = await real(*arguments, **named)
-        return delivered._replace(held=ela.clock.now() + timedelta(seconds=600))
+        monkeypatch.setattr(type(ela.clock), "now", lambda _: instant)
+        return delivered._replace(held=instant + timedelta(seconds=600))
 
     monkeypatch.setattr(ela.executor, "deliver", held)
     answered = await client.post(
@@ -802,7 +805,11 @@ async def test_the_renewal_of_a_delivered_assignment_is_the_room_s_reading(
     from ela.executive.executor import Holding
 
     _, order, headers, _ = await taken(client, ela)
-    until = ela.clock.now() + timedelta(seconds=300)
+    # One instant for the test and for the route: the giro 48671698434 read the clock twice, a
+    # second apart on the runner of ubuntu, and the duration came out one second short.
+    instant = ela.clock.now()
+    monkeypatch.setattr(type(ela.clock), "now", lambda _: instant)
+    until = instant + timedelta(seconds=300)
 
     async def holding(*arguments: Any) -> Holding:
         return Holding(held=True, until=until)

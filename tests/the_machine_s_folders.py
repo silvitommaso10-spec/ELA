@@ -60,51 +60,87 @@ def the_user_s_home(monkeypatch: Any) -> None:
 
 def a_folder_of_the_user(folder: Path) -> Path:
     """``folder`` as the node makes it on a PC of a normal user: ``mkdir(0o700)`` — the protected
-    DACL of the three — and **the user of this process its owner**, set with
-    ``SetNamedSecurityInfoW``: the user's SID is always one a token may give as owner. Checked
-    after, so the precondition is a fact and not a hope."""
+    DACL of the three — and **the user of this process its owner**. Only when ``mkdir`` gave it
+    another owner, the owner is set, **and then the DACL the node makes, again**: ***corrected on
+    2026-12-11*** (the giro 48671698434), a change of owner rewrites an explicit entry of OWNER
+    RIGHTS — read on the runner as ``(A;IO;FA;;;OW)`` —, so the DACL is written after the owner, in
+    a call of its own. Checked after, so the precondition is a fact and not a hope."""
     import ctypes
     from ctypes import wintypes
+
+    from ela.infrastructure.machine.profile_folder import MADE
 
     folder.mkdir(mode=0o700, parents=True)
     look = SystemLook()
     user = look.user()
-    advapi32 = ctypes.WinDLL("advapi32", use_last_error=True)  # type: ignore[attr-defined]
-    kernel32 = ctypes.WinDLL("kernel32", use_last_error=True)  # type: ignore[attr-defined]
-    advapi32.ConvertStringSidToSidW.restype = wintypes.BOOL
-    advapi32.ConvertStringSidToSidW.argtypes = [
-        wintypes.LPCWSTR,
-        ctypes.POINTER(ctypes.c_void_p),
-    ]
-    advapi32.SetNamedSecurityInfoW.restype = wintypes.DWORD
-    advapi32.SetNamedSecurityInfoW.argtypes = [
-        wintypes.LPWSTR,
-        ctypes.c_int,
-        wintypes.DWORD,
-        ctypes.c_void_p,
-        ctypes.c_void_p,
-        ctypes.c_void_p,
-        ctypes.c_void_p,
-    ]
-    kernel32.LocalFree.restype = ctypes.c_void_p
-    kernel32.LocalFree.argtypes = [ctypes.c_void_p]
-    sid = ctypes.c_void_p()
-    if not advapi32.ConvertStringSidToSidW(user, ctypes.byref(sid)):
-        raise OSError(ctypes.get_last_error(), "ConvertStringSidToSidW")  # type: ignore[attr-defined]
-    try:
-        said = advapi32.SetNamedSecurityInfoW(
-            str(folder),
-            SystemLook.SE_FILE_OBJECT,
-            SystemLook.OWNER_INFORMATION,
-            sid,
-            None,
-            None,
-            None,
-        )
-        if said:
-            raise OSError(said, "SetNamedSecurityInfoW")
-    finally:
-        kernel32.LocalFree(sid)
-    owner = descriptor_of(look.descriptor(folder)).owner
-    assert owner == user, (owner, user)
+    if descriptor_of(look.descriptor(folder)).owner != user:
+        advapi32 = ctypes.WinDLL("advapi32", use_last_error=True)  # type: ignore[attr-defined]
+        kernel32 = ctypes.WinDLL("kernel32", use_last_error=True)  # type: ignore[attr-defined]
+        advapi32.ConvertStringSecurityDescriptorToSecurityDescriptorW.restype = wintypes.BOOL
+        advapi32.ConvertStringSecurityDescriptorToSecurityDescriptorW.argtypes = [
+            wintypes.LPCWSTR,
+            wintypes.DWORD,
+            ctypes.POINTER(ctypes.c_void_p),
+            ctypes.c_void_p,
+        ]
+        for name in ("GetSecurityDescriptorOwner", "GetSecurityDescriptorDacl"):
+            getattr(advapi32, name).restype = wintypes.BOOL
+        advapi32.GetSecurityDescriptorOwner.argtypes = [
+            ctypes.c_void_p,
+            ctypes.POINTER(ctypes.c_void_p),
+            ctypes.POINTER(wintypes.BOOL),
+        ]
+        advapi32.GetSecurityDescriptorDacl.argtypes = [
+            ctypes.c_void_p,
+            ctypes.POINTER(wintypes.BOOL),
+            ctypes.POINTER(ctypes.c_void_p),
+            ctypes.POINTER(wintypes.BOOL),
+        ]
+        advapi32.SetNamedSecurityInfoW.restype = wintypes.DWORD
+        advapi32.SetNamedSecurityInfoW.argtypes = [
+            wintypes.LPWSTR,
+            ctypes.c_int,
+            wintypes.DWORD,
+            ctypes.c_void_p,
+            ctypes.c_void_p,
+            ctypes.c_void_p,
+            ctypes.c_void_p,
+        ]
+        kernel32.LocalFree.restype = ctypes.c_void_p
+        kernel32.LocalFree.argtypes = [ctypes.c_void_p]
+        made = f"O:{user}D:P" + "".join(sorted(MADE))
+        descriptor = ctypes.c_void_p()
+        if not advapi32.ConvertStringSecurityDescriptorToSecurityDescriptorW(
+            made, 1, ctypes.byref(descriptor), None
+        ):
+            raise OSError(ctypes.get_last_error(), "ConvertStringSecurityDescriptor")  # type: ignore[attr-defined]
+        try:
+            owner, dacl = ctypes.c_void_p(), ctypes.c_void_p()
+            present, defaulted = wintypes.BOOL(), wintypes.BOOL()
+            advapi32.GetSecurityDescriptorOwner(
+                descriptor, ctypes.byref(owner), ctypes.byref(defaulted)
+            )
+            advapi32.GetSecurityDescriptorDacl(
+                descriptor, ctypes.byref(present), ctypes.byref(dacl), ctypes.byref(defaulted)
+            )
+            protected_dacl = 0x80000000
+            for information, given_owner, given_dacl in (
+                (SystemLook.OWNER_INFORMATION, owner, None),
+                (SystemLook.DACL_INFORMATION | protected_dacl, None, dacl),
+            ):
+                said = advapi32.SetNamedSecurityInfoW(
+                    str(folder),
+                    SystemLook.SE_FILE_OBJECT,
+                    information,
+                    given_owner,
+                    None,
+                    given_dacl,
+                    None,
+                )
+                if said:
+                    raise OSError(said, "SetNamedSecurityInfoW")
+        finally:
+            kernel32.LocalFree(descriptor)
+    read = descriptor_of(look.descriptor(folder))
+    assert read.owner == user and set(read.entries) == MADE and read.flags == "P", read
     return folder
