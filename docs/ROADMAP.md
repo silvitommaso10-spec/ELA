@@ -251,7 +251,7 @@ pagina tenuta di `M13.11`, e nessuna milestone lo aveva.
 - `M13.9e` — Proposta — Un lancio del browser del profilo che in un test, una volta, non è arrivato
 - `M13.9f` — Proposta — Un test che manda un segnale a un pid letto prima, senza guardare di chi è
 - `M13.13c` — Implementata — Il browser del profilo che cade allo scaricamento, dal terzo sullo stesso profilo
-- `M13.13d` — Proposta — Un test che non può diventare rosso: gli id delle capability dei file contro i nomi dei tool
+- `M13.13d` — Implementata — Un test che non può diventare rosso: gli id delle capability dei file contro i nomi dei tool
 - `M13.13e` — Proposta — Il file del browser lasciato quando la posa di uno scaricamento trova il tetto delle attese del disco
 - `M13.14b` — Implementata — Il modello sente dire che il gesto chiede sempre, e da M13.14 non è vero
 - `M13.21` — Proposta — Il vault sul PC: un login con la password presa dal vault del PC

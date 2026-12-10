@@ -207,7 +207,10 @@ def test_the_adr_says_the_node_reaches_no_rule_of_the_guardian_and_adr_0068_revi
     """ADR 0019 §4 said no rule reads the node; ADR 0068 §4 revises it openly (M13.14, answer 21 of
     the review of its SPEC): **one** rule reads it, only to take away. So ``decide`` sees the node
     in one place — the line that turns it into «is this step on the Core» — and nowhere else: a
-    second reading would be the second permission axis ADR 0019 §4 refused."""
+    second reading would be the second permission axis ADR 0019 §4 refused. **Rewritten openly on
+    2026-12-10** (M13.11, ADR 0075; answer 281): the one line now keeps «nobody said» as ``None``,
+    so the second rule that takes away, ``ON_A_NODE``, meets a node and never a silence — still
+    one reading, and ADR 0075 revises ADR 0019 §4 and ADR 0068 §4 for it."""
     body = section("4.")
     assert "non entra in nessuna regola del Guardian" in body
     root = Path(__file__).resolve().parents[2]
@@ -218,7 +221,8 @@ def test_the_adr_says_the_node_reaches_no_rule_of_the_guardian_and_adr_0068_revi
     decide = guardian[start : guardian.index("    async def authorize(")]
     body_of_decide = decide.split('"""', 2)[2]
     readings = [line.strip() for line in body_of_decide.splitlines() if "device_id" in line]
-    assert readings == ["device_id is not None and device_id == self._core,"], readings
+    assert "**Rivista da ADR 0075 (M13.11)**" in state.split("\n## ", 1)[0]
+    assert readings == ["None if device_id is None else device_id == self._core,"], readings
 
 
 def test_the_adr_lists_the_four_places_the_node_reaches() -> None:

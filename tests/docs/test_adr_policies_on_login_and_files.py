@@ -11,6 +11,7 @@ from __future__ import annotations
 
 import re
 from pathlib import Path
+from typing import Final
 
 from ela.permissions import (
     GAPS,
@@ -95,8 +96,24 @@ def test_the_second_dimension_the_core_and_the_words_are_the_catalogue_s() -> No
         ), name
 
 
+GAPS_OF_0071: Final = [
+    "REVOKED",
+    "EXPIRED",
+    "EXHAUSTED",
+    "TERMS",
+    "ELSEWHERE",
+    "SITE",
+    "VALUE",
+    "LIMIT",
+    "ARGUMENT",
+]
+
+
 def test_the_gaps_and_the_checks_of_today_are_the_code_s_in_their_order() -> None:
-    assert documented_gaps(adr_text()) == [gap.value for gap in GAPS]
+    """The table of its day: since M13.11 ADR 0075 holds today's, with ``ON_A_NODE`` — and the
+    order of that day is still the code's, around it."""
+    assert documented_gaps(adr_text()) == GAPS_OF_0071
+    assert [gap.value for gap in GAPS if gap.value in GAPS_OF_0071] == GAPS_OF_0071
     assert documented_checks(adr_text()) == [check.value for check in POLICY_CHECKS]
 
 
@@ -136,9 +153,11 @@ def test_the_refusals_before_a_spend_are_codes_of_the_tools() -> None:
     assert named and named <= given, named - given
 
 
-def test_the_version_is_the_code_s() -> None:
-    assert POLICY_VERSION == "v0.5"
-    assert f"`POLICY_VERSION` passa da `v0.4` a `{POLICY_VERSION}`" in adr_text()
+def test_the_version_is_the_one_of_its_day() -> None:
+    """The version this ADR moved to, ``v0.5``: since M13.11 the code's is ``v0.6``, held by ADR
+    0075's test (answer 281)."""
+    assert POLICY_VERSION != "v0.4"
+    assert "`POLICY_VERSION` passa da `v0.4` a `v0.5`" in adr_text()
 
 
 def test_what_it_declares_is_said_in_plain_words() -> None:

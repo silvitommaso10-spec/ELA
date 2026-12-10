@@ -8,6 +8,7 @@
   nome del test citato in §3: rivisti da **ADR 0051** (M6.3b) — gli step trattati, e un vuoto che non
   dice chi ha chiuso il task.
   **Rivista da ADR 0068 (M13.14)** il 2026-11-12: §4 — il nodo entra in una regola del Guardian, una sola e solo per togliere: una policy di una capability che dichiara `on_the_core` non copre uno step su un nodo, né uno di cui nessuno ha detto dove (ADR 0068 §4).
+  **Rivista da ADR 0075 (M13.11)** il 2026-12-10: §4 — le regole sono due, tutte e due per togliere: anche nessuna policy copre uno step su un nodo, qualunque cosa dicano i suoi termini (ADR 0075 §1).
 - **Data:** 2026-09-07
 - **Riferimenti spec:** §13, §14, §15, §17, §18, §27, §32, §33, §63
 - **Milestone:** M6.3

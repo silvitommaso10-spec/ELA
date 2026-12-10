@@ -355,14 +355,22 @@ async def test_authorize_hands_the_place_to_the_rule_and_the_audit() -> None:
     assert [event.device_id for event in events] == [CORE, NODE]
 
 
-def test_a_gesture_s_policy_covers_wherever_the_step_is() -> None:
-    """``on_the_core`` is a term of ``fs.write`` only: a gesture's policy does not read the
-    place."""
+def test_a_gesture_s_policy_covers_a_step_on_the_core_and_never_on_a_node() -> None:
+    """``on_the_core`` is a term of ``fs.write`` only, and until M13.11 a gesture's policy did not
+    read the place. **Rewritten openly on 2026-12-10** (M13.11, ADR 0075; answer 281): **no
+    policy covers a step on a node** — a rule of the Guardian's, not a term —, and the gesture
+    asks there; on the Core, and where nobody said, the policy covers as it did."""
     policy = policy_for(ACT, scope=("httpbin.org",))
 
-    for device in (CORE, NODE, None):
+    for device in (CORE, None):
         decision = guardian_of(ACT).decide(ACT, ACT_ARGS, authorization=policy, device_id=device)
         assert decision.outcome is PermissionOutcome.ALLOWED, device
+    decision = guardian_of(ACT).decide(ACT, ACT_ARGS, authorization=policy, device_id=NODE)
+    assert decision.outcome is not PermissionOutcome.ALLOWED
+    assert decision.reason.endswith(
+        "no policy covers a step on a node, and this step is placed on one: policy "
+        f"{short_id(policy.id)} does not cover it"
+    )
 
 
 RANK = {
@@ -389,9 +397,14 @@ def test_with_a_node_a_decision_is_never_more_permissive_than_with_the_core() ->
     every row, with no grant, a yes and a standing grant, the place can only take away — and it
     takes away exactly the policies of the capabilities whose terms say ``on_the_core`` on a step
     that is not on the Core: ``fs.write``'s, and since M13.15 (ADR 0071; decisions 12 and 41) the
-    login's and the four files' from the browser — derived from the declarations, never listed."""
+    login's and the four files' from the browser — derived from the declarations, never listed.
+    **Rewritten openly on 2026-12-10** (M13.11, ADR 0075; answer 281): **on a node it takes away
+    every standing policy** — no policy covers a step there —, and where nobody said it takes away
+    what it took before, the policies of the Core's."""
     guardian = guardian_of(registry=CATALOGUE)
     differing = []
+    unsaid = []
+    covered = []
     for spec in CATALOGUE.specs():
         arguments = CALLS[spec.id]
         step = TaskStep(
@@ -420,12 +433,19 @@ def test_with_a_node_a_decision_is_never_more_permissive_than_with_the_core() ->
                 assert RANK[outcomes[elsewhere]] <= RANK[outcomes[CORE]], (spec.id, name)
             if outcomes[NODE] is not outcomes[CORE]:
                 differing.append((spec.id, name))
+            if outcomes[None] is not outcomes[CORE]:
+                unsaid.append((spec.id, name))
+            standing = name == "standing" and spec.policy_terms is not None
+            if standing and outcomes[CORE] is PermissionOutcome.ALLOWED:
+                covered.append((spec.id, name))
     of_the_core = [
         (spec.id, "standing")
         for spec in CATALOGUE.specs()
         if spec.policy_terms is not None and spec.policy_terms.on_the_core
     ]
-    assert differing == of_the_core
+    assert differing == covered
+    assert {("browser.act", "standing"), ("fs.write", "standing")} <= set(covered)
+    assert unsaid == of_the_core
     assert {"fs.write", "browser.login", "browser.upload"} <= {one for one, _ in of_the_core}
 
 

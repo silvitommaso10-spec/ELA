@@ -21,6 +21,7 @@ from ela.infrastructure.persistence.engine import make_session_factory
 from ela.infrastructure.persistence.mappers import authorization_to_row
 from ela.permissions import (
     GAPS,
+    Gap,
     PolicyRequest,
     authorization_from_policy,
     production_catalogue,
@@ -77,4 +78,8 @@ async def test_a_policy_saved_without_on_the_core_covers_the_same_session(
     assert "on_the_core" not in str(stored), "the row is in the form of that day"
     assert read.bounds is not None and read.bounds.terms == spec.policy_terms
     assert shortfall(read, spec, call, now=NOW, gaps=GAPS) is None
-    assert shortfall(read, spec, call, now=NOW, on_the_core=False, gaps=GAPS) is None
+    assert shortfall(read, spec, call, now=NOW, on_the_core=True, gaps=GAPS) is None
+    # Not on a node (M13.11, ADR 0075; answer 281): no policy covers a step there, saved before or
+    # not — a rule of the Guardian's, and the row is read as it was written.
+    found = shortfall(read, spec, call, now=NOW, on_the_core=False, gaps=GAPS)
+    assert found is not None and found.gap is Gap.ON_A_NODE

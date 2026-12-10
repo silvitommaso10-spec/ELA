@@ -1,0 +1,81 @@
+"""ADR 0075 — the browser of ELA on a node (M13.11, stratum S1) — held to the tree: a proposal until
+the proof by hand of its branch, the table of the gaps of today and the version of the Guardian,
+the ADRs it revises saying so on their state line and no other, and its row in the index.
+
+**The table of today's gaps moves here from ADR 0071** (answer 281): ``ON_A_NODE`` is a gap of
+M13.11's, and ADR 0071's test keeps the table of its day.
+"""
+
+from __future__ import annotations
+
+from pathlib import Path
+from typing import Final
+
+from ela.permissions import GAPS, POLICY_VERSION
+from tests.docs.test_adr_a_closing_has_a_limit import (
+    revised_by_the_list,
+    revised_by_their_state,
+    status_of,
+)
+from tests.docs.test_adr_policies import documented_gaps
+
+ROOT: Final = Path(__file__).resolve().parents[2]
+ADRS: Final = ROOT / "docs" / "adr"
+ADR_PATH: Final = ADRS / "0075-the-browser-on-a-node.md"
+REVISED_MARK: Final = "**Rivista da ADR 0075 (M13.11)**"
+REVISED: Final[frozenset[str]] = frozenset({"0019", "0068", "0071"})
+"""What the commits of S1 revise so far: each section that arrives with its code brings its own."""
+
+
+def adr_text() -> str:
+    return ADR_PATH.read_text(encoding="utf-8")
+
+
+def test_it_is_a_proposal_until_the_proof_by_hand() -> None:
+    """217: born «Proposta» with the code of its stratum, «Accettata» with a commit of its own after
+    the proof passed on the last commit of the branch."""
+    assert status_of(adr_text()).strip().startswith("**Proposta** il **2026-12-10**")
+
+
+def test_the_gaps_of_today_are_the_code_s_in_their_order() -> None:
+    """The table of the predicate, taken over from ADR 0071: ``ON_A_NODE`` beside ``ELSEWHERE``."""
+    assert documented_gaps(adr_text()) == [gap.value for gap in GAPS]
+    assert "| 6 | `ON_A_NODE` |" in adr_text()
+
+
+def test_the_version_is_the_code_s() -> None:
+    assert POLICY_VERSION == "v0.6"
+    assert f"**`POLICY_VERSION` passa da `v0.5` a `{POLICY_VERSION}`**" in adr_text()
+
+
+def test_the_index_names_it_with_its_state() -> None:
+    index = (ADRS / "README.md").read_text(encoding="utf-8")
+
+    assert (
+        "| [0075](0075-the-browser-on-a-node.md) | Il browser di ELA su un nodo: il Chrome "
+        "installato di un PC Windows, senza account, con il verifier sul nodo | Proposta |" in index
+    )
+
+
+def test_the_adrs_it_revises_say_so_on_their_state_line_and_no_other_does() -> None:
+    listed = revised_by_the_list(adr_text())
+
+    assert listed == REVISED
+    assert listed == revised_by_their_state(REVISED_MARK, ADR_PATH)
+
+
+def test_a_revised_adr_that_does_not_say_so_is_found() -> None:
+    """The negative case: a mark nobody wrote is not found on a state line."""
+    assert revised_by_their_state("**Rivista da ADR 9999 (M0.0)**", ADR_PATH) == set()
+
+
+def test_what_it_costs_is_said_aloud() -> None:
+    """Answer 281: on the PC a gesture asks also where on the Mac a policy covers it, and the owner
+    is M13.8."""
+    text = " ".join(adr_text().split())
+
+    assert (
+        "**Il costo, a voce alta**: sul PC un gesto chiede anche dove sul Mac una policy lo copre"
+        in text
+    )
+    assert "[M13.8](../milestones/M13.8.md)" in text

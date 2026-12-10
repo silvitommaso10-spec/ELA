@@ -74,21 +74,30 @@ def gap(policy: Any = POLICY, arguments: dict[str, Any] | None = None, **kwargs:
 
 def test_the_order_of_the_gaps_is_the_one_of_decision_4() -> None:
     """With the two gaps of M13.14 (ADR 0068), each in its slice: ``EXHAUSTED`` after the expiry,
-    ``ELSEWHERE`` after the terms; and since M13.15 (ADR 0071) ``VALUE``, the second dimension,
-    after the scope."""
+    ``ELSEWHERE`` after the terms; since M13.15 (ADR 0071) ``VALUE``, the second dimension,
+    after the scope; and since M13.11 (ADR 0075; answer 281) ``ON_A_NODE``, beside ``ELSEWHERE``."""
     assert GAPS == (
         Gap.REVOKED,
         Gap.EXPIRED,
         Gap.EXHAUSTED,
         Gap.TERMS,
         Gap.ELSEWHERE,
+        Gap.ON_A_NODE,
         Gap.SITE,
         Gap.VALUE,
         Gap.LIMIT,
         Gap.ARGUMENT,
     )
     assert UNUSABLE == (Gap.REVOKED, Gap.EXPIRED, Gap.EXHAUSTED)
-    assert UNCOVERED == (Gap.TERMS, Gap.ELSEWHERE, Gap.SITE, Gap.VALUE, Gap.LIMIT, Gap.ARGUMENT)
+    assert UNCOVERED == (
+        Gap.TERMS,
+        Gap.ELSEWHERE,
+        Gap.ON_A_NODE,
+        Gap.SITE,
+        Gap.VALUE,
+        Gap.LIMIT,
+        Gap.ARGUMENT,
+    )
     assert set(UNUSABLE) | set(UNCOVERED) == set(GAPS)
     assert not set(UNUSABLE) & set(UNCOVERED)
 
@@ -663,8 +672,12 @@ def test_a_policy_of_the_core_does_not_cover_a_step_elsewhere(where: bool | None
     assert gap_of(policy, WRITE, WRITE_ARGS, where, UNUSABLE) is None
 
 
-def test_a_policy_not_of_the_core_covers_a_step_wherever_it_is() -> None:
-    """A gesture's terms do not say ``on_the_core``: the place is not read for it."""
+def test_a_policy_not_of_the_core_covers_a_step_on_the_core_and_never_on_a_node() -> None:
+    """A gesture's terms do not say ``on_the_core``, and until M13.11 the place was not read for
+    it: it covered a step wherever it was. **Rewritten openly on 2026-12-10** (M13.11, ADR 0075;
+    answer 281): **no policy covers a step on a node** — the gap ``ON_A_NODE``, beside
+    ``ELSEWHERE`` —, and the policy saved before covers a step on the Core as it did; «not said» is
+    not a node."""
     policy = born(PolicyRequest(ACT.id, ("httpbin.org",), {}, 1), HIGH_CATALOGUE)
     act = {
         "site": "httpbin.org",
@@ -675,8 +688,24 @@ def test_a_policy_not_of_the_core_covers_a_step_wherever_it_is() -> None:
         "purpose": "la prova",
     }
 
-    for where in (True, False, None):
+    for where in (True, None):
         assert shortfall(policy, ACT, act, now=NOW, on_the_core=where) is None
+    found = shortfall(policy, ACT, act, now=NOW, on_the_core=False)
+    assert found is not None and found.gap is Gap.ON_A_NODE
+    assert found.reason == (
+        "no policy covers a step on a node, and this step is placed on one: policy "
+        f"{short_id(policy.id)} does not cover it"
+    )
+    assert gap_of(policy, ACT, act, False, UNCOVERED) is Gap.ON_A_NODE
+    assert gap_of(policy, ACT, act, False, UNUSABLE) is None
+
+
+def test_a_policy_of_the_core_on_a_node_says_elsewhere_before_on_a_node() -> None:
+    """The order (answer 281): a policy whose terms say ``on_the_core`` meets ``ELSEWHERE`` first,
+    and its sentence is the one of M13.14 — the new gap takes nothing from the old one."""
+    policy = born(PolicyRequest(WRITE.id, ("ELA/prova/uno",), {}, 1), HIGH_CATALOGUE)
+
+    assert gap_of(policy, WRITE, WRITE_ARGS, False, UNCOVERED) is Gap.ELSEWHERE
 
 
 def gap_of(
@@ -740,14 +769,18 @@ def test_the_line_says_a_policy_spent_its_uses_and_one_of_the_core() -> None:
 
 def test_an_old_session_policy_without_the_new_terms_still_covers() -> None:
     """Criterion 21: a policy of M13.9 or M13.12, saved without ``on_the_core``, reads as the
-    declaration of today — its terms default to the same — and covers what it covered, wherever."""
+    declaration of today — its terms default to the same — and covers what it covered, wherever.
+    **Rewritten openly on 2026-12-10** (M13.11, ADR 0075; answer 281): wherever **but on a node**,
+    which no policy covers; on the Core and where not said, as before."""
     stored = POLICY.model_dump(mode="json")
     assert stored["bounds"] is not None
     del stored["bounds"]["terms"]["on_the_core"]
     old = Authorization.model_validate(stored)
 
-    for where in (True, False, None):
+    for where in (True, None):
         assert shortfall(old, GUIDED, GUIDED_ARGS, now=NOW, on_the_core=where) is None
+    found = shortfall(old, GUIDED, GUIDED_ARGS, now=NOW, on_the_core=False)
+    assert found is not None and found.gap is Gap.ON_A_NODE
 
 
 # ----------------------------------------------------------------------------------------

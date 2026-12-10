@@ -700,7 +700,7 @@ def select_authorization(
     arguments: Mapping[str, object],
     targets: Sequence[object],
     now: datetime,
-    on_the_core: bool = False,
+    on_the_core: bool | None = None,
     last_used: Mapping[AuthorizationId, datetime] | None = None,
 ) -> Candidate | None:
     """The grant to hand the Guardian for this call, or ``None`` (ADR 0013 §3). Pure.
@@ -712,7 +712,8 @@ def select_authorization(
     if not revoked, not expired at ``now`` (closed bound) and not exhausted. ``capability`` is the
     registered specification, as the Guardian's; ``on_the_core`` whether the step is placed on the
     Core — a policy of a capability that covers only the Core is never handed over for a step
-    elsewhere (M13.14, ADR 0068).
+    elsewhere (M13.14, ADR 0068), and since M13.11 no policy is handed over for a step on a node
+    (ADR 0075; answer 281). ``None`` is «not said», as the Guardian's: the executor always says.
 
     Grants bound to this step come first, then the rest, in store order. The first covering and
     usable candidate wins; failing that, a grant bound to this step; failing that, **the covering
@@ -766,7 +767,7 @@ def _covers(
     capability: CapabilitySpec,
     arguments: Mapping[str, object],
     now: datetime,
-    on_the_core: bool,
+    on_the_core: bool | None,
 ) -> bool:
     if grant.task_id is not None and grant.task_id != task.id:
         return False
