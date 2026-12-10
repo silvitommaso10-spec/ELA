@@ -31,6 +31,7 @@ from pydantic import (
 
 from ela.audit.chain import ChainSummary
 from ela.domain import (
+    NODE_NAME_PATTERN,
     Actor,
     Approval,
     ApprovalStatus,
@@ -919,7 +920,9 @@ class DeclarationIn(BaseModel):
 
     model_config = NODE_BODY
 
-    name: Annotated[str, Field(min_length=1)]
+    name: Annotated[str, Field(pattern=NODE_NAME_PATTERN)]
+    """The only «where» of the question of a step placed on this node (M13.11, ADR 0075 §6):
+    limited in its characters and in its length, and a name outside them is a ``422``."""
     os: OperatingSystem
     capabilities: tuple[DeviceCapability, ...] = ()
     available_tools: tuple[str, ...] = ()

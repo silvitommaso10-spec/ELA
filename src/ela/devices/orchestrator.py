@@ -80,6 +80,7 @@ __all__ = [
     "UNGUARDED_RISK",
     "WORKLOAD_POINTS",
     "DeviceOrchestrator",
+    "PageChain",
     "Placement",
     "PlacementDecision",
     "Refusal",
@@ -143,6 +144,11 @@ class Refusal(StrEnum):
     quella capability non viaggia». A refusal and not a candidate taken away in silence, so that
     the reason reaches whoever waits (ADR 0035 §6); ADR 0014 §3 in the one form the repository
     admits — an action that cannot be verified is not executed *there*."""
+    NO_PAGE_TO_CONTINUE = "NO_PAGE_TO_CONTINUE"
+    """The step continues on the page its task keeps, or leaves its page to the step right after
+    it, which continues — and **no page is held on a node between two steps** until S4 of M13.11
+    (ADR 0075 §6): the page lives on the Core, and so does its chain. The eighth refusal, born with
+    its rendering (ADR 0035 §6); the point S4 starts from, not a constraint that stays."""
 
 
 TRAIT_POINTS: Final = 40
@@ -227,6 +233,20 @@ class Requirements(NamedTuple):
     """Required capabilities whose verifier reads this machine (ADR 0038 §14): while there is one,
     only ``local`` is eligible. Derived through the verifier registry, a port, as the tools are
     (ADR 0017 §3): ``ela.devices`` knows no verifier."""
+    page_here: bool = False
+    """The step is a link of a chain of pages — it continues, or leaves its page to one that does
+    (M13.11, ADR 0075 §6): only ``local`` is eligible, until a page is held on a node (S4)."""
+
+
+class PageChain(NamedTuple):
+    """**One road from the runner to the placement** (M13.11, answers 254 and 278): what the task
+    says of the step and of its plan — whether the step **continues** on the page its task keeps,
+    and whether it **leaves** its page to the step right after it, which continues. Derived by the
+    runner from the plan with the room's own function, never from an author: nothing here reads who
+    wrote the plan."""
+
+    continues: bool = False
+    leaves: bool = False
 
 
 class Score(NamedTuple):
@@ -359,6 +379,8 @@ def refusals(device: Device, requirements: Requirements) -> tuple[Refusal, ...]:
         found.append(Refusal.REVOKED)
     if requirements.verified_here and device.id != LOCAL_DEVICE_ID:
         found.append(Refusal.UNVERIFIABLE)
+    if requirements.page_here and device.id != LOCAL_DEVICE_ID:
+        found.append(Refusal.NO_PAGE_TO_CONTINUE)
     return tuple(found)
 
 
@@ -531,7 +553,11 @@ class DeviceOrchestrator:
         hands in :data:`~ela.tools.VERIFIED_ON_THE_NODE`, the same set the node builds from."""
 
     def requirements(
-        self, step: TaskStep, *, max_privacy: PrivacyLevel = PrivacyLevel.LOCAL_ONLY
+        self,
+        step: TaskStep,
+        *,
+        max_privacy: PrivacyLevel = PrivacyLevel.LOCAL_ONLY,
+        chain: PageChain | None = None,
     ) -> Requirements:
         """What ``step`` needs, with its capabilities resolved into the tools that implement them.
 
@@ -542,6 +568,9 @@ class DeviceOrchestrator:
         may be verified elsewhere is unknown, and a doubt keeps it here (§33), where the executor
         refuses it for its own reason. One that a node carries goes: the node verifies it where the
         effect happens, and a node without the tool is refused ``MISSING_TOOL`` by F4.
+
+        ``chain`` is what the runner says of the step and its plan (M13.11, ADR 0075 §6): a link of
+        a chain of pages stays on the Core (F8). ``None`` — a caller that did not say — is no link.
         """
         tools: set[str] = set()
         unresolved: list[CapabilityId] = []
@@ -561,6 +590,7 @@ class DeviceOrchestrator:
             max_privacy=max_privacy,
             unresolved=tuple(unresolved),
             verified_here=tuple(here),
+            page_here=chain is not None and (chain.continues or chain.leaves),
         )
 
     def _risk_of(self, step: TaskStep) -> RiskLevel:
@@ -606,6 +636,7 @@ class DeviceOrchestrator:
         *,
         task_id: TaskId,
         max_privacy: PrivacyLevel = PrivacyLevel.LOCAL_ONLY,
+        chain: PageChain | None = None,
     ) -> PlacementDecision:
         """Choose a node for ``step`` and record the choice — or the wait — in the audit log.
 
@@ -616,7 +647,7 @@ class DeviceOrchestrator:
         The answer comes back as a :class:`PlacementDecision` and not as a bare id, so that
         whoever executes can check it instead of trusting it (ADR 0026 §2).
         """
-        requirements = self.requirements(step, max_privacy=max_privacy)
+        requirements = self.requirements(step, max_privacy=max_privacy, chain=chain)
         placement = choose(await self._registry.devices(), requirements)
         await self._audit.append(self._event(placement, step, task_id, requirements))
         return PlacementDecision(
@@ -636,6 +667,7 @@ class DeviceOrchestrator:
         *,
         task_id: TaskId,
         max_privacy: PrivacyLevel = PrivacyLevel.LOCAL_ONLY,
+        chain: PageChain | None = None,
     ) -> PlacementDecision:
         """A decision for the node a **resumed** step was already given (ADR 0026 §4).
 
@@ -651,7 +683,7 @@ class DeviceOrchestrator:
         ``DEVICE_SELECTED`` would claim a choice nobody made, and the choice this confirms is
         already in the log.
         """
-        requirements = self.requirements(step, max_privacy=max_privacy)
+        requirements = self.requirements(step, max_privacy=max_privacy, chain=chain)
         found = [node for node in await self._registry.devices() if node.id == device_id]
         if not found:
             return self._confirmation(

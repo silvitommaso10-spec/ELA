@@ -12,7 +12,7 @@ through the engine, never by writing the repository.
 
 from __future__ import annotations
 
-from collections.abc import Callable, Iterable
+from collections.abc import Callable, Iterable, Sequence
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta
 from typing import Any
@@ -315,8 +315,12 @@ class World:
         goal: str = "walk the plan",
         deadline: datetime | None = None,
         max_privacy: PrivacyLevel = PrivacyLevel.LOCAL_ONLY,
+        arguments: Sequence[JsonMapping] | None = None,
     ) -> tuple[Task, tuple[TaskStep, ...]]:
         """A QUEUED task with one PENDING step per capability: what a runner is handed.
+
+        ``arguments``, one per step, replace this world's for a test that needs its own — a step
+        that continues on the page its task keeps (M13.11).
 
         ``chain`` makes each step depend on the one before it, so the topological order is the
         order given; without it the steps are independent and any of them may go first.
@@ -333,7 +337,9 @@ class World:
                     created_at=self.now,
                     goal=f"step {index}",
                     required_capabilities=(capability_id,),
-                    arguments=ARGUMENTS.get(capability_id, {}),
+                    arguments=ARGUMENTS.get(capability_id, {})
+                    if arguments is None
+                    else arguments[index],
                     risk=RiskLevel.LOW,
                     expected_result="done",
                     success_conditions=conditions,

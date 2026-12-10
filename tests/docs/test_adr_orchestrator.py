@@ -43,6 +43,8 @@ ADR_0027 = ADR_PATH.with_name("0027-exemptions-withdrawn.md")
 ADR_0037 = ADR_PATH.with_name("0037-node-identity.md")
 ADR_0038 = ADR_PATH.with_name("0038-work-protocol.md")
 ADR_0048 = ADR_PATH.with_name("0048-travelling-action.md")
+ADR_0075 = ADR_PATH.with_name("0075-the-browser-on-a-node.md")
+"""The ADR of the eighth filter (M13.11): F8, a chain of pages stays on the Core until S4."""
 """The ADR that last changed a weight (M13.3, decision 2 of the review of the implementation): its
 rows are read over ADR 0017's, and the sentence of the ceiling is its to say."""
 
@@ -90,8 +92,14 @@ def later_filter_rows(path: Path) -> list[re.Match[str]]:
 
 def filter_rows() -> list[re.Match[str]]:
     """ADR 0017 §4, then ADR 0037 §12's F6 and ADR 0038 §14's F7: ADR 0017 is immutable, so each
-    later row lives in the ADR that added it, and the table the code must match is the union."""
-    return [*rows(FILTER_ROW), *later_filter_rows(ADR_0037), *later_filter_rows(ADR_0038)]
+    later row lives in the ADR that added it, and the table the code must match is the union.
+    **And since M13.11** ADR 0075 §6's F8, read last (rewritten openly on 2026-12-10)."""
+    return [
+        *rows(FILTER_ROW),
+        *later_filter_rows(ADR_0037),
+        *later_filter_rows(ADR_0038),
+        *later_filter_rows(ADR_0075),
+    ]
 
 
 def test_the_filter_table_names_every_refusal_exactly_once() -> None:
@@ -112,6 +120,9 @@ def test_adr_0017_still_says_five_adr_0037_the_sixth_and_adr_0038_the_seventh() 
     assert [match.group(4) for match in rows(FILTER_ROW)][-1] == Refusal.DEGRADED.value
     assert [match.group(4) for match in later_filter_rows(ADR_0037)] == [Refusal.REVOKED.value]
     assert [match.group(4) for match in later_filter_rows(ADR_0038)] == [Refusal.UNVERIFIABLE.value]
+    assert [match.group(4) for match in later_filter_rows(ADR_0075)] == [
+        Refusal.NO_PAGE_TO_CONTINUE.value
+    ]
 
 
 def test_the_risk_threshold_of_the_document_is_the_one_in_the_code() -> None:

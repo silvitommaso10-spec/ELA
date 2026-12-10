@@ -33,7 +33,7 @@ from enum import StrEnum
 from types import MappingProxyType
 from typing import Final, NamedTuple
 
-from ela.devices.orchestrator import DeviceOrchestrator, PlacementDecision
+from ela.devices.orchestrator import DeviceOrchestrator, PageChain, PlacementDecision
 from ela.domain import (
     AuditEventType,
     DeviceId,
@@ -49,7 +49,8 @@ from ela.domain import (
 from ela.executive.assignments import Assignments, Lapse, Stand, Standing
 from ela.executive.errors import RunnerError
 from ela.executive.executor import Execution, Executor
-from ela.ports import AuditLog, ExecutionResultStore, LocalBeat, TaskRepository
+from ela.executive.pages import leaves_its_page
+from ela.ports import CONTINUES, AuditLog, ExecutionResultStore, LocalBeat, TaskRepository
 from ela.tasks.engine import TERMINAL_STATES, TaskEngine
 from ela.tasks.errors import TaskError
 from ela.tasks.graph import GraphState
@@ -523,14 +524,26 @@ class TaskRunner:
         """
         step = graph.graph.step(step_id)
         await self._beat.beat()
+        # What the task says of the step and of its plan (M13.11, answers 254 and 278; ADR 0075
+        # §6): a step that continues on the page its task keeps, or leaves its page to the one
+        # that does, stays on the Core until a page is held on a node — read from the plan with
+        # the room's own function.
+        plan = await self._repository.plan(task_id)
+        chain = PageChain(
+            continues=step.arguments.get(CONTINUES) is True,
+            leaves=leaves_its_page(plan.steps, step_id),
+        )
         if graph.states[step_id] is StepState.RUNNING:
             return await self._orchestrator.confirm(
                 await self._started_on(task_id, step_id),
                 step,
                 task_id=task_id,
                 max_privacy=max_privacy,
+                chain=chain,
             )
-        return await self._orchestrator.place(step, task_id=task_id, max_privacy=max_privacy)
+        return await self._orchestrator.place(
+            step, task_id=task_id, max_privacy=max_privacy, chain=chain
+        )
 
     async def _started_on(self, task_id: TaskId, step_id: StepId) -> DeviceId:
         """The node the last ``STEP_STARTED`` of this step names; a doubt is a failure (§33)."""

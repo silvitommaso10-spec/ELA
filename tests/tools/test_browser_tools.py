@@ -469,6 +469,42 @@ async def test_the_sites_of_a_call_do_not_widen_an_action() -> None:
     assert not allowed("https://example.com/")
 
 
+async def test_what_an_action_on_a_node_asserts_is_its_whole_visit_without_asking_a_browser() -> (
+    None
+):
+    """M13.11 (ADR 0075 §6): the question of a gesture placed on a node is ``asserted`` — the
+    browser is the node's, and this one is not asked whether it is there —, with the address in
+    full, the fields and the click."""
+    browser = FakeBrowser(installed=False)
+
+    prospect = await act(browser).asserted(ACT)
+
+    assert prospect.refusal is None and prospect.visit is not None
+    assert prospect.visit.address == "https://httpbin.org/forms/post"
+    assert prospect.visit.gestures == (
+        "fills input[name=custname] with “ELA prova 7431”",
+        "clicks form button",
+    )
+    assert (await act(browser).prospect(ACT)).refusal is not None, "the Core's own does ask"
+
+
+async def test_a_call_that_continues_is_refused_by_what_it_asserts() -> None:
+    """S1, 11: no page is held on a node until S4 — the second door, beside the placement."""
+    continuing = {key: value for key, value in ACT.items() if key != "path"} | {"continues": True}
+
+    prospect = await act(FakeBrowser()).asserted(continuing)
+
+    assert prospect.refusal is not None
+    assert prospect.refusal.code == "browser.no_page_to_continue"
+    assert "on a node" in prospect.refusal.message
+
+
+async def test_a_call_whose_shape_is_wrong_is_refused_by_what_it_asserts_too() -> None:
+    prospect = await read(FakeBrowser()).asserted({"site": "not a host", "path": "/"})
+
+    assert prospect.refusal is not None and prospect.refusal.code == ARGUMENTS_INVALID
+
+
 # ----------------------------------------------------------------------------------------
 # An action: every element before the first gesture, then the gestures (form H)
 # ----------------------------------------------------------------------------------------

@@ -319,7 +319,8 @@ def _rows(one: Mapping[str, Any]) -> list[tuple[str, Any]]:
         ("size", None if size is None else f"{size} bytes"),
         ("sha256", one.get("digest") or None),
         ("does", one.get("does") or None),
-        ("disk", one.get("unseen") or None),
+        # A page for a call of the browser, a disk for a file (M13.11, ADR 0075 §6).
+        ("page" if one.get("address") else "disk", one.get("unseen") or None),
         ("asks", _seen(one["prompt"])),
     ]
     return [

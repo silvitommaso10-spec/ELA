@@ -479,6 +479,32 @@ class _BrowserTool(Tool):
             )
         return Prospect(visit=looked.visit)
 
+    async def asserted(self, arguments: JsonMapping) -> Prospect:
+        """What a call placed on a node asserts (M13.11, ADR 0075 §6), **without looking at a
+        browser**: the browser is the node's, and ELA has not opened anything there. The shape and
+        the grammar — the question names the address in full, the fields and the click —, and
+        **a call that continues is refused here**, before any question: no page is held on a node
+        between two steps until S4 of M13.11, and the placement keeps such a step on the Core —
+        this is the second door, for a story that passes beside the placement."""
+        looked = self._shaped(arguments)
+        if not isinstance(looked, Outcome) and looked.continues:
+            looked = Outcome(
+                {},
+                NO_PAGE_TO_CONTINUE,
+                f"{self._no_page()} on a node: no page is held on a node between two steps, and "
+                "no question is asked",
+            )
+        if isinstance(looked, Outcome):
+            return Prospect(
+                refusal=ErrorMetadata(
+                    code=looked.code or ARGUMENTS_INVALID,
+                    message=looked.message,
+                    tool_name=self.name,
+                    retryable=looked.retryable,
+                )
+            )
+        return Prospect(visit=looked.visit)
+
     async def _where(self, call: _Call, task: TaskId | None) -> _Call | Outcome:
         """The call that continues, with where the page of its task is now — or the refusal."""
         where = None if task is None else await self._pages.where(task, self._browser)

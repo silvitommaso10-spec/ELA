@@ -205,6 +205,7 @@ __all__ = [
     "TOOL_EXCEPTION",
     "TOOL_REFUSED",
     "UNSEEN",
+    "UNSEEN_PAGE",
     "VERDICT",
     "VERIFICATION_EXCEPTION",
     "VERIFICATION_FAILED",
@@ -297,6 +298,13 @@ UNSEEN: Final = (
 machine's disk (M13.3, ADR 0048): written here, where the question is composed, and rendered as it
 stands by every surface — none composes a sentence of its own. The cost is said in ADR 0048: a
 question can be born already lost, and then the yes is spent and nothing else happens."""
+UNSEEN_PAGE: Final = (
+    "ELA has not opened that page on that machine: what this question says of the page is what "
+    "the plan asserts"
+)
+"""What the question of a step of the browser placed on a node says (M13.11, ADR 0075 §6; «Ciò
+che vale per tutti», 9): **the words of a browser, not of a disk** — the node opens the page, and
+what the question names of it is the plan's. Beside the machine, as :data:`UNSEEN` is."""
 DEFAULT_APPROVAL_TTL: Final = timedelta(hours=24)
 """How long a request for approval stays answerable (ADR 0013 §5, decision E).
 
@@ -2379,7 +2387,11 @@ class Executor:
             # The name the node chose, which may change and is not unique, and the start of the id
             # the Core minted (M13.3, decision 10); and what ELA did not do (:data:`UNSEEN`).
             asked["machine"] = f"{there.name} ({str(there.id)[:8]})"
+            # A browser's words for a page, a disk's for a file (M13.11, ADR 0075 §6): a call that
+            # visits a site names a page the node opens, and ELA has not opened it.
             asked["unseen"] = UNSEEN
+            if visit is not None:
+                asked["unseen"] = UNSEEN_PAGE
         if guided is not None:
             # A guided session of the browser (M14.3, ADR 0060; decision 4): the sentence, the
             # sites, the model, the most it may spend, the looks, the duration, and that the text

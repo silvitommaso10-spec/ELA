@@ -46,7 +46,7 @@ import ela
 from ela.composition.errors import ConfigurationError
 from ela.context import ContextSettings
 from ela.devices.settings import DeviceSettings
-from ela.domain import PerformanceClass, ela_home
+from ela.domain import NODE_NAME_PATTERN, PerformanceClass, ela_home
 from ela.executive import (
     DEFAULT_APPROVAL_TTL,
     DEFAULT_ASSIGNMENT_CAP,
@@ -898,9 +898,14 @@ class NodeSettings(BaseSettings):
     sync leaves the machine without anybody having decided it (ADR 0029 §1, the same reason
     ``ELA_CAPTURE_DIR`` has).
     """
-    node_name: Annotated[str, Field(min_length=1)] = Field(default_factory=platform.node)
+    node_name: Annotated[str, Field(pattern=NODE_NAME_PATTERN)] = Field(
+        default_factory=platform.node
+    )
     """What ``ela device list`` shows. The machine's own name by default, because a name a program
-    invented is a name nobody recognises in a list of three."""
+    invented is a name nobody recognises in a list of three. **Limited** since M13.11 (ADR 0075
+    §6): it is the only «where» of the question of a step placed on this node — the Core refuses a
+    name outside :data:`~ela.domain.NODE_NAME_PATTERN`, and the node says so at start-up instead of
+    being refused at its announcement."""
     node_performance: PerformanceClass = PerformanceClass.UNKNOWN
     """What the node claims of its own power, and it claims nothing by default.
 

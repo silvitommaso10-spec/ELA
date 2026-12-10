@@ -24,7 +24,7 @@ ADRS: Final = ROOT / "docs" / "adr"
 ADR_PATH: Final = ADRS / "0075-the-browser-on-a-node.md"
 REVISED_MARK: Final = "**Rivista da ADR 0075 (M13.11)**"
 REVISED: Final[frozenset[str]] = frozenset(
-    {"0019", "0038", "0040", "0048", "0052", "0054", "0062", "0068", "0071", "0074"}
+    {"0017", "0019", "0038", "0040", "0048", "0052", "0054", "0062", "0068", "0071", "0074"}
 )
 """What the commits of S1 revise so far: each section that arrives with its code brings its own."""
 
@@ -94,3 +94,16 @@ def test_the_boundary_of_a_read_and_its_refusal_are_the_code_s() -> None:
     assert NO_SITES == "node.no_sites" and f"`{NO_SITES}`" in text
     assert "«a read on a node stays within»" in text
     assert "**`browser.read_as_you` non si mescola**" in text
+
+
+def test_the_question_of_a_gesture_on_a_node_and_the_chain_of_pages_are_the_code_s() -> None:
+    """§6: the sentence of the page, the grammar of the name, the eighth filter."""
+    from ela.devices import Refusal
+    from ela.domain import NODE_NAME_PATTERN
+    from ela.executive import UNSEEN_PAGE
+
+    text = " ".join(adr_text().split())
+
+    assert f"«{UNSEEN_PAGE}» (`UNSEEN_PAGE`)" in text
+    assert "`NODE_NAME_PATTERN`" in text and "al più 64" in text and "{1,64}" in NODE_NAME_PATTERN
+    assert f"`{Refusal.NO_PAGE_TO_CONTINUE.value}`" in text

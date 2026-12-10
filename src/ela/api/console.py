@@ -548,7 +548,9 @@ def _pairs(found: ApprovalOut, seen: bool) -> pages.Markup:
         pairs.append(pages.fragment(HERE, "pair", key="Che cosa fa", value=found.does))
     if seen and found.unseen:
         # And what ELA did not do on that machine, in the executor's sentence (M13.3, ADR 0048).
-        pairs.append(pages.fragment(HERE, "pair", key="Il disco", value=found.unseen))
+        # A page for a call of the browser, a disk for a file (M13.11, ADR 0075 §6).
+        where = "La pagina" if found.address else "Il disco"
+        pairs.append(pages.fragment(HERE, "pair", key=where, value=found.unseen))
     return pages.joined(pairs)
 
 

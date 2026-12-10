@@ -26,7 +26,7 @@ from __future__ import annotations
 
 import asyncio
 import contextlib
-from collections.abc import Awaitable, Callable
+from collections.abc import Awaitable, Callable, Sequence
 from dataclasses import dataclass, field
 from datetime import datetime
 from typing import Final
@@ -42,7 +42,7 @@ from ela.ports import (
     WaitingPage,
 )
 
-__all__ = ["WATCH_SECONDS", "PageRoom"]
+__all__ = ["WATCH_SECONDS", "PageRoom", "following", "leaves_its_page"]
 
 WATCH_SECONDS: Final = 60
 """How often the room looks at the clock, and at what the task waits for, while a page waits: the
@@ -50,6 +50,22 @@ form of the vault's keeper. A question composed while the page waits is seen wit
 a question lives a day."""
 
 Wait = Callable[[float], Awaitable[None]]
+
+
+def following(steps: Sequence[TaskStep], step: StepId) -> TaskStep | None:
+    """The step right after ``step`` in the plan, or ``None``: **the one function that says to which
+    step a page is left** (M13.10, ADR 0065 §3; M13.11, answer 278) — the room reads it to keep a
+    page, and the runner to keep a chain of pages on the Core (ADR 0075 §6)."""
+    for index, one in enumerate(steps):
+        if one.id == step:
+            return steps[index + 1] if index + 1 < len(steps) else None
+    return None
+
+
+def leaves_its_page(steps: Sequence[TaskStep], step: StepId) -> bool:
+    """Whether ``step`` leaves its page to the step right after it — which continues on it."""
+    after = following(steps, step)
+    return after is not None and after.arguments.get(CONTINUES) is True
 
 
 @dataclass
@@ -168,12 +184,7 @@ class PageRoom:
                 await one
 
     async def _following(self, task: TaskId, step: StepId) -> TaskStep | None:
-        plan = await self._repository.plan(task)
-        steps = list(plan.steps)
-        for index, one in enumerate(steps):
-            if one.id == step:
-                return steps[index + 1] if index + 1 < len(steps) else None
-        return None
+        return following((await self._repository.plan(task)).steps, step)
 
     def _unkept(self, task: TaskId) -> _Kept | None:
         """The page of ``task``, no longer kept: whoever has it now closes it, or uses it."""

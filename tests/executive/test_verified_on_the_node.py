@@ -317,6 +317,43 @@ async def test_the_question_of_a_step_on_a_node_names_the_machine_and_what_the_p
     assert (asked["target"], asked["does"]) == ("ELA/prova.md", "CIÒ-CHE-IL-PIANO-AFFERMA")
 
 
+async def test_the_question_of_a_gesture_on_a_node_speaks_of_a_page_and_not_of_a_disk() -> None:
+    """M13.11, «Ciò che vale per tutti», 9 (ADR 0075 §6): a call that visits a site, placed on a
+    node, names the machine, the address in full, the fields and the click — what the plan asserts
+    —, and says ELA has not opened that page on that machine."""
+    from ela.executive import UNSEEN_PAGE
+    from ela.ports import Visit
+
+    w = a_world()
+    remote = await w.remote("pc-casa")
+    task, step = await w.running(
+        ECHO.id, requires_authorization=True, max_privacy=PrivacyLevel.TRUSTED
+    )
+    w.tool(ECHO.id).assertions = Prospect(
+        visit=Visit(
+            site="httpbin.org",
+            label="site",
+            does="fills fields on a page of the site and clicks",
+            address="https://httpbin.org/forms/post?x=1",
+            gestures=("fills #nome", "clicks form button"),
+            expect="grazie",
+            timeout_seconds=30,
+        )
+    )
+    placement = await w.placement(
+        task.id, step.id, device_id=remote.id, max_privacy=PrivacyLevel.TRUSTED
+    )
+
+    execution = await w.execute(task.id, step.id, placement=placement)
+
+    assert execution.approval is not None
+    asked = execution.approval.metadata["asked"]
+    assert asked["machine"] == f"pc-casa ({str(remote.id)[:8]})"
+    assert asked["unseen"] == UNSEEN_PAGE
+    assert asked["address"] == "https://httpbin.org/forms/post?x=1"
+    assert list(asked["gestures"]) == ["fills #nome", "clicks form button"]
+
+
 async def test_the_question_of_a_step_on_this_machine_is_the_one_it_always_was() -> None:
     """Criterion 6's other half: on ``local`` the tool looks at the disk, as since M13.1 — a disk
     that refuses means nobody is asked — and no key of a node enters the bag."""
@@ -388,3 +425,98 @@ async def test_the_order_of_a_read_carries_the_declared_sites_and_no_other_order
 
     assert taken.sites == ("a.it", "b.it")
     assert plain.sites is None
+
+
+def browsing_world() -> World:
+    """A world whose read and act travel — their verifier reads the machine, and a node carries
+    it — under their real ids, as the echo, with a schema that takes what a step says."""
+    from ela.domain import CapabilityId as Id
+    from ela.permissions import BROWSER_ACT, BROWSER_READ
+    from ela.testing.fakes import FakeClock, FakeIdGenerator, FakeTool, FakeVerifier
+    from tests.permissions.support import CATALOGUE
+
+    clock, ids = FakeClock(), FakeIdGenerator()
+    shaped = {"type": "object"}
+    read_like = ECHO.model_copy(update={"id": Id(BROWSER_READ), "input_schema": shaped})
+    act_like = ECHO.model_copy(update={"id": Id(BROWSER_ACT), "input_schema": shaped})
+    return world(
+        catalogue=(*CATALOGUE, read_like, act_like),
+        tools=[
+            FakeTool(BROWSER_READ, clock, ids, name="browser-read"),
+            FakeTool(BROWSER_ACT, clock, ids, name="browser-act"),
+        ],
+        verifiers=[
+            FakeVerifier(BROWSER_READ, reads_the_machine=True),
+            FakeVerifier(BROWSER_ACT, reads_the_machine=True),
+        ],
+        carried=frozenset({BROWSER_READ, BROWSER_ACT}),
+    )
+
+
+async def selected_on(w: World, task_id: Any) -> list[Any]:
+    return [e.device_id for e in await w.events(task_id) if e.event_type is E.DEVICE_SELECTED]
+
+
+async def test_a_chain_of_pages_stays_on_the_core_against_a_node_that_would_win() -> None:
+    """M13.11, S1, 11 (ADR 0075 §6): the step that leaves its page, and the one that continues on
+    it, are placed on the Core — F8 — although a node that wins on points carries both."""
+    from ela.devices import LOCAL_DEVICE_ID
+    from ela.permissions import BROWSER_ACT, BROWSER_READ
+
+    w = browsing_world()
+    await w.remote()
+    task, _ = await w.queued(
+        BROWSER_READ,
+        BROWSER_ACT,
+        max_privacy=PrivacyLevel.TRUSTED,
+        arguments=({}, {"continues": True}),
+    )
+
+    await w.runner.run(task.id)
+
+    assert await selected_on(w, task.id) == [LOCAL_DEVICE_ID, LOCAL_DEVICE_ID]
+
+
+async def test_without_a_chain_the_read_goes_where_the_weights_say() -> None:
+    """The negative case: the same two steps, neither continuing — the read goes to the node that
+    wins on points."""
+    from ela.permissions import BROWSER_ACT, BROWSER_READ
+
+    w = browsing_world()
+    remote = await w.remote()
+    task, _ = await w.queued(
+        BROWSER_READ, BROWSER_ACT, max_privacy=PrivacyLevel.TRUSTED, arguments=({}, {})
+    )
+
+    assert (await w.runner.run(task.id)).outcome is RunOutcome.ASSIGNED
+    assert await selected_on(w, task.id) == [remote.id]
+
+
+@pytest.mark.parametrize("capability", ["browser.read", "browser.act"])
+async def test_a_child_of_a_session_stays_on_the_core_by_its_privacy_against_a_winner(
+    capability: str,
+) -> None:
+    """M13.11, S1, 12 (answers 237 and 278): with S1 the gestures of a guided session — the reads
+    and the acts its children are — travel; **but a child is born** ``LOCAL_ONLY``, by the one
+    producer of children (``create_child``, the room of the sessions' and the planner's), and a
+    node that would win on points refuses it with ``PRIVACY`` — no new refusal is needed. **The
+    day the privacy of a child changes, this test goes red**, and the guided sessions on a node are
+    [M13.23](M13.23.md). The negative case: a task of its own, declared ``TRUSTED``, goes where the
+    weights say."""
+    from ela.devices import LOCAL_DEVICE_ID, Refusal
+    from tests.devices.nodes import step as a_step
+
+    w = browsing_world()
+    remote = await w.remote()
+    parent, _ = await w.queued(ECHO.id, max_privacy=PrivacyLevel.TRUSTED)
+    child = await w.engine.create_child(parent.id, key="gesto", goal="un gesto della sessione")
+    gesture = a_step(capabilities=(capability,), goal=f"un gesto {capability}")
+
+    assert child.max_privacy is PrivacyLevel.LOCAL_ONLY
+    placed = await w.orchestrator.place(gesture, task_id=child.id, max_privacy=child.max_privacy)
+    refused = {judged.device_id: judged.refusals for judged in placed.scores}
+    assert placed.device is not None and placed.device.id == LOCAL_DEVICE_ID
+    assert refused[remote.id] == (Refusal.PRIVACY,)
+
+    own = await w.orchestrator.place(gesture, task_id=parent.id, max_privacy=PrivacyLevel.TRUSTED)
+    assert own.device is not None and own.device.id == remote.id

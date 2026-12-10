@@ -394,6 +394,7 @@ REFUSED_BY = {
     ),
     Refusal.REVOKED: (node("gone", revoked_at=LATER), needs()),
     Refusal.UNVERIFIABLE: (node("far"), needs(verified_here=["workspace.write_note"])),
+    Refusal.NO_PAGE_TO_CONTINUE: (node("far"), needs(page_here=True)),
 }
 """One node and one requirement per member of :class:`Refusal`: the smallest thing that fires it.
 

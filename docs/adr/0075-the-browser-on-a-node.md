@@ -152,6 +152,32 @@ M13.3, la riserva di M14.1 e ora `sites`, assente per ogni altra capability —;
 che va a un nodo arruolato**, un ordine di lettura alla volta (ADR 0062; ADR 0074 §10, che teneva l'elenco fuori da ogni
 frase).
 
+### 6. La domanda di un gesto su un nodo, e la catena delle pagine che resta sul Core
+
+**La domanda** (229 (c), 265): per un tool del browser che viaggia la domanda è **`asserted`** — il verifier è costruito
+sul nodo, ed ELA non ha guardato quella macchina —, **con le parole di un browser e non di un disco**: «ELA has not opened that
+page on that machine: what this question says of the page is what the plan asserts» (`UNSEEN_PAGE`), accanto alla macchina.
+Nomina **l'indirizzo per intero** — come ADR 0052 §7 e come sul Core —, e per un gesto i campi e il click. Le superfici la
+mostrano com'è, con l'etichetta di una pagina e non di un disco. **`browser.read` su un nodo non chiede**, come sul Core: è la
+decisione di chi usa ELA del 2026-09-30. **Il nome della macchina è quello che il nodo dichiara, ed è il solo «dove» della
+domanda**: per questo è limitato nei caratteri e nella lunghezza (`NODE_NAME_PATTERN`: lettere, cifre, lo spazio, il punto,
+il trattino, il trattino basso, l'apostrofo e le parentesi, al più 64) — il Core rifiuta con un `422` un nome fuori, e il nodo
+lo dice all'avvio dalle sue impostazioni.
+
+**La catena delle pagine resta sul Core** finché una pagina non si tiene su un nodo fra due step (S4 di M13.11): uno step che
+continua la pagina del suo task, e lo step prima che gliela lascia, **non vanno su un nodo**. **Una strada sola dal runner al
+piazzamento** (risposte 254 e 278): il runner legge dal piano, con la funzione della stanza (`following`), se lo step continua e
+se lascia la sua pagina, e lo dice all'orchestratore (`PageChain`); **l'autore no**, che nessuno leggerebbe. Il rifiuto è un
+filtro duro suo, l'ottavo:
+
+| # | Filtro | Regola | Rifiuto | Perché |
+|---|--------|--------|---------|--------|
+| F8 | pagina | `device.id == LOCAL_DEVICE_ID or not requirements.page_here` | `NO_PAGE_TO_CONTINUE` | nessuna pagina si tiene su un nodo fra due step, fino a S4: la catena resta dove sta la pagina |
+
+**E la seconda porta**, per una storia che passa accanto al piazzamento: `asserted` rifiuta una chiamata che continua con
+`browser.no_page_to_continue`, prima di ogni domanda. **S4 lo sostituisce** con «va dov'è la pagina»: il rifiuto è il punto da cui
+S4 parte, non un vincolo che resta.
+
 ## Conseguenze
 
 **Righe riviste** — gli ADR non si riscrivono: si leggono con questo accanto, e la riga «Stato:» di ciascuno lo dice,
@@ -159,6 +185,7 @@ con la sezione di questo ADR a cui guardare.
 
 - **ADR 0019** §4 — il nodo entra in **due** regole del Guardian, tutte e due per togliere: `ELSEWHERE` di ADR 0068 e
   `ON_A_NODE` (§1).
+- **ADR 0017** §4 — un ottavo filtro duro, F8, `NO_PAGE_TO_CONTINUE` (§6).
 - **ADR 0038** §11 e §16 — le chiavi dell'ordine: `sites`, per `browser.read` e nessun'altra capability; e ciò che un ordine
   porta della sensibilità del task, l'elenco dei siti (§5).
 - **ADR 0040** Conseguenze — `build_node` ha un settimo parametro dichiarato, `browser` (§2).

@@ -952,6 +952,24 @@ def test_a_question_about_a_node_s_disk_names_the_machine_and_what_ela_did_not_d
     assert "Su quale macchina" not in here and "Il disco" not in here
 
 
+def test_a_question_about_a_page_on_a_node_names_the_page_and_not_a_disk() -> None:
+    """M13.11 (ADR 0075 §6): a call of the browser on a node — it has an address — renders the
+    executor's sentence about the page ELA has not opened, labelled as a page."""
+    from ela.executive import UNSEEN_PAGE
+
+    there = an_approval(
+        target="httpbin.org",
+        address="https://httpbin.org/forms/post",
+        machine="pc-casa (3f2b1a00)",
+        unseen=UNSEEN_PAGE,
+    )
+
+    pairs = _pairs(there, seen=True)
+
+    assert "La pagina" in pairs and "ELA has not opened that page on that machine" in pairs
+    assert "Il disco" not in pairs
+
+
 def test_a_question_about_no_file_says_nothing_about_one() -> None:
     """Eight capabilities of ten touch no file, and their question must not invent one."""
     pairs = _pairs(an_approval(), seen=True)

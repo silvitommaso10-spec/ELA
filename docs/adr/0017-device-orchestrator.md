@@ -2,6 +2,7 @@
 
 - **Stato:** Accettata. Il vincolo per M6.3 di §6 è applicato da ADR 0019 §9: chi riceve un `Placement` vuoto lascia il task `QUEUED`, non lo fallisce, non riscrive `DEVICE_UNAVAILABLE` e ritorna con esito `WAITING_DEVICE`.
   **ADR 0048 §13** (M13.3): le grandezze dei pesi di §5 sono una scelta, con i valori di questo ADR, e quella parte del «da ritarare» è chiusa; `POWER_POINTS` `AC` passa da 10 a 20, lo stato di `local` lo osserva il Core (`BUSY` mentre un tool gira lì), e potenza di calcolo e carico sono stub tenuti da un tripwire; l'ordine di `NETWORK_POINTS` è misurato dalla prova a mano di M13.3, il 2026-09-26, per `local` contro un nodo sulla tailnet, e le mediane stanno in ADR 0048 §13.
+  **Rivista da ADR 0075 (M13.11)** il 2026-12-10: §4 — un ottavo filtro duro, F8, `NO_PAGE_TO_CONTINUE`: la catena delle pagine resta sul Core fino a S4 (ADR 0075 §6).
 - **Data:** 2026-09-07
 - **Riferimenti spec:** §13, §15, §16, §17, §32, §33, §57
 

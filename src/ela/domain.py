@@ -105,6 +105,7 @@ __all__ = [
     "Ledger",
     "ModelRoute",
     "NAME_MAX_LENGTH",
+    "NODE_NAME_PATTERN",
     "NetworkKind",
     "Observation",
     "OperatingSystem",
@@ -1147,6 +1148,14 @@ class TaskEvent(_DomainModel):
     new_state: TaskState | None = None
     message: str = ""
     metadata: JsonMapping = _json_payload(_METADATA_DESCRIPTION)
+
+
+NODE_NAME_PATTERN: Final = r"^[\w .'()-]{1,64}$"
+"""**The name a node declares** (M13.11, ADR 0075 §6; S1, 7): letters, digits, a space, the dot,
+the hyphen, the underscore, the apostrophe and the parentheses, at most 64 characters. It is **the
+only «where» of the question** of a step placed on that node, so it carries no control character,
+no mark that turns the direction of the text and no line of its own — a node chooses it, and a
+question is not the node's to write."""
 
 
 class Device(_DomainModel):
