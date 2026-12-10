@@ -12,9 +12,9 @@ from __future__ import annotations
 
 import os
 import re
+import subprocess
+import sys
 from pathlib import Path
-
-import pytest
 
 from ela.infrastructure.machine.chrome import (
     CHROME_IN_THE_PROGRAMS,
@@ -24,7 +24,6 @@ from ela.infrastructure.machine.chrome import (
     installed_chrome,
     launchable,
     looked_up,
-    windows_folders,
 )
 from tests import machines
 from tests.the_machine_s_folders import the_user_s_folders, the_user_s_profile
@@ -134,27 +133,45 @@ def test_the_runner_s_chrome_is_found_by_the_system_and_its_version_read() -> No
     assert launchable(found.path) is None
 
 
+def the_reader_in_a_process_of_its_own(home: Path) -> subprocess.CompletedProcess[str]:
+    """The system's reader of the folders asked **in a new process** whose ``USERPROFILE`` is
+    ``home``. Not in the suite's own: the shell keeps a known folder it resolved for the life of the
+    process, so a reading there depends on the tests before it — the giro 48660817584 found the
+    negative below green alone and red after the positive."""
+    reading = (
+        "from ela.infrastructure.machine.chrome import windows_folders\n"
+        "folders = windows_folders()\n"
+        "print(folders.local)\n"
+        "print(folders.programs)\n"
+    )
+    return subprocess.run(
+        [sys.executable, "-c", reading],
+        env={**os.environ, "USERPROFILE": str(home)},
+        capture_output=True,
+        text=True,
+        timeout=60,
+        check=False,
+    )
+
+
 @machines.needs(machines.WINDOWS, why="the known folders are asked of Windows")
-def test_the_system_s_reader_answers_under_the_user_s_own_home(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
+def test_the_system_s_reader_answers_under_the_user_s_own_home() -> None:
     """Answer 308 (6): **the condition of the product, built** — ``USERPROFILE`` the user's own
     profile, as on the PC —, and the system's reader answers with the user's local data."""
-    monkeypatch.setenv("USERPROFILE", str(the_user_s_profile()))
+    asked = the_reader_in_a_process_of_its_own(the_user_s_profile())
 
-    folders = windows_folders()
-
-    assert folders.local == Path(os.environ["LOCALAPPDATA"])
-    assert folders.programs == the_user_s_folders().programs
+    assert asked.returncode == 0, asked.stderr
+    assert asked.stdout.splitlines() == [
+        os.environ["LOCALAPPDATA"],
+        str(the_user_s_folders().programs),
+    ]
 
 
 @machines.needs(machines.WINDOWS, why="the known folders are asked of Windows")
-def test_under_a_home_without_its_local_data_the_system_s_reader_says_so(
-    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
-) -> None:
+def test_under_a_home_without_its_local_data_the_system_s_reader_says_so(tmp_path: Path) -> None:
     """The negative of the one above, and the fact of the giro 48616003386: a home with no
     ``AppData\\Local`` — the test's — and ``SHGetKnownFolderPath`` answers an error."""
-    monkeypatch.setenv("USERPROFILE", str(tmp_path))
+    asked = the_reader_in_a_process_of_its_own(tmp_path)
 
-    with pytest.raises(OSError, match="SHGetKnownFolderPath"):
-        windows_folders()
+    assert asked.returncode != 0
+    assert "SHGetKnownFolderPath" in asked.stderr, asked.stderr

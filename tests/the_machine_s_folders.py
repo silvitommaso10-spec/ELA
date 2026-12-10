@@ -26,6 +26,7 @@ from __future__ import annotations
 import os
 import sys
 from pathlib import Path
+from typing import Any
 
 from ela.infrastructure.machine.chrome import PROGRAM_FILES, WindowsFolders, _known_folder
 from ela.infrastructure.machine.profile_folder import SystemLook, descriptor_of
@@ -45,6 +46,16 @@ def the_user_s_profile() -> Path:
     local = Path(os.environ["LOCALAPPDATA"])
     assert local.parts[-2:] == ("AppData", "Local"), local
     return local.parents[1]
+
+
+def the_user_s_home(monkeypatch: Any) -> None:
+    """**The home of the PC, built**, for a test that launches the real Chrome (the giro
+    48660817584): under the fence ``USERPROFILE`` is the test's home, with no ``AppData\\Local``,
+    and the installed Chrome, which resolves its own default folder of data from it, refuses the
+    folder Playwright gives it — «DevTools remote debugging requires a non-default data
+    directory» — and closes. On the PC ``USERPROFILE`` is the user's; ``Path.home()``, which the
+    closed environment hands the browser, reads it on Windows."""
+    monkeypatch.setenv("USERPROFILE", str(the_user_s_profile()))
 
 
 def a_folder_of_the_user(folder: Path) -> Path:

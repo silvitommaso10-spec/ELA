@@ -82,9 +82,10 @@ def descriptor_of(sddl: str) -> Descriptor:
     )
 
 
-ADMINISTRATORS: Final = "BA"
-"""The owner of a folder a process **that runs elevated** makes: the group of the administrators,
-as SDDL names it (M13.11, answer 321; the runner of the CI)."""
+ADMINISTRATORS: Final = "S-1-5-32-544"
+"""The group of the administrators, by its SID — the owner a process **that runs elevated** may give
+a folder it makes (M13.11, answer 321). By its SID: the owner is read by its SID, never by the
+letters SDDL gives some accounts (:meth:`SystemLook.descriptor`)."""
 ELEVATED: Final = (
     "it belongs to the administrators, because this node runs elevated: start ela node from a "
     "window of a normal user, not from one opened as an administrator"
@@ -128,7 +129,7 @@ class FolderLook(Protocol):
         """Whether ``path`` is on a volume of the network: UNC, a mapped drive, a ``subst``."""
 
     def descriptor(self, path: Path) -> str:
-        """The owner and the DACL of ``path``, in SDDL."""
+        """The owner and the DACL of ``path``, in SDDL — the owner by its SID, never by an alias."""
 
     def user(self) -> str:
         """The SID of the user of this process, from its token."""
@@ -272,13 +273,25 @@ class SystemLook:
         if said:
             raise OSError(said, "GetNamedSecurityInfoW")
         try:
+            # **The owner by its SID, never by an alias** (M13.11, the giro 48660817584): SDDL
+            # names some accounts with two letters — the built-in Administrator, RID 500, is
+            # ``LA`` — and the user of the process, read from its token, is a SID: compared as
+            # strings, the folder of that user was «another user's». The DACL keeps its letters:
+            # :data:`MADE` is written in them.
+            owned = wintypes.LPWSTR()
+            if not advapi32.ConvertSidToStringSidW(owner, ctypes.byref(owned)):
+                raise OSError(ctypes.get_last_error(), "ConvertSidToStringSidW")  # type: ignore[attr-defined]
+            try:
+                said_owner = str(owned.value)
+            finally:
+                kernel32.LocalFree(ctypes.cast(owned, ctypes.c_void_p))
             text = wintypes.LPWSTR()
             if not advapi32.ConvertSecurityDescriptorToStringSecurityDescriptorW(
-                descriptor, 1, wanted, ctypes.byref(text), None
+                descriptor, 1, self.DACL_INFORMATION, ctypes.byref(text), None
             ):
                 raise OSError(ctypes.get_last_error(), "ConvertSecurityDescriptorToString")  # type: ignore[attr-defined]
             try:
-                return str(text.value)
+                return f"O:{said_owner}{text.value}"
             finally:
                 kernel32.LocalFree(ctypes.cast(text, ctypes.c_void_p))
         finally:

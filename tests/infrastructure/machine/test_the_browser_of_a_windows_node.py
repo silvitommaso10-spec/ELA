@@ -31,7 +31,7 @@ from ela.routing import RoutingSettings
 from ela.testing.fakes import FakeStop
 from ela.tools.settings import VoiceSettings
 from tests import machines
-from tests.the_machine_s_folders import the_user_s_folders
+from tests.the_machine_s_folders import the_user_s_folders, the_user_s_home
 
 pytestmark = machines.needs(machines.WINDOWS, why="the installed Chrome and a Job Object")
 
@@ -119,8 +119,9 @@ def sandboxed(pid: int) -> tuple[int, bool]:
 
 
 async def test_the_installed_chrome_reads_a_page_in_its_job_with_every_renderer_sandboxed(
-    tmp_path: Path, server: str
+    tmp_path: Path, server: str, monkeypatch: pytest.MonkeyPatch
 ) -> None:
+    the_user_s_home(monkeypatch)
     said: list[str] = []
     found = await the_node_s_browser(
         config(tmp_path),
@@ -155,8 +156,9 @@ async def test_the_installed_chrome_reads_a_page_in_its_job_with_every_renderer_
 
 
 async def test_a_kill_of_the_installed_chrome_leaves_nothing_and_names_the_members(
-    tmp_path: Path, server: str
+    tmp_path: Path, server: str, monkeypatch: pytest.MonkeyPatch
 ) -> None:
+    the_user_s_home(monkeypatch)
     found = await the_node_s_browser(
         config(tmp_path),
         said=lambda _: None,

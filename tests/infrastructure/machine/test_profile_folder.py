@@ -15,6 +15,7 @@ from pathlib import Path
 import pytest
 
 from ela.infrastructure.machine.profile_folder import (
+    ADMINISTRATORS,
     ELEVATED,
     MADE,
     descriptor_of,
@@ -125,7 +126,7 @@ def test_a_folder_of_the_administrators_on_an_elevated_node_says_the_case(profil
     """Answer 321: **a node that runs elevated makes a folder whose owner is the administrators'**,
     and «it belongs to another user» would be false to the letter. The refusal stays — the folder is
     not the one a PC of a normal user makes (A4 (iv)) — and it says why, and what to do."""
-    sddl = AS_MADE.replace(f"O:{USER}", "O:BA")
+    sddl = AS_MADE.replace(f"O:{USER}", f"O:{ADMINISTRATORS}")
 
     said = refusal(profile, Look(sddl=sddl, raised=True))
 
@@ -137,7 +138,7 @@ def test_a_folder_of_the_administrators_on_a_node_that_is_not_elevated_is_anothe
     profile: Path,
 ) -> None:
     """The other half: not elevated, a folder of the administrators was not made by this node."""
-    sddl = AS_MADE.replace(f"O:{USER}", "O:BA")
+    sddl = AS_MADE.replace(f"O:{USER}", f"O:{ADMINISTRATORS}")
 
     assert refusal(profile, Look(sddl=sddl, raised=False)) == "it belongs to another user"
 

@@ -41,7 +41,7 @@ from tests.infrastructure.machine.test_the_browser_of_a_windows_node import (
     sandboxed,
     server,  # noqa: F401, F811 — the fixture, taken by name
 )
-from tests.the_machine_s_folders import a_folder_of_the_user, the_user_s_folders
+from tests.the_machine_s_folders import a_folder_of_the_user, the_user_s_folders, the_user_s_home
 
 pytestmark = machines.needs(machines.WINDOWS, why="the installed Chrome, a Job Object, the RM")
 
@@ -99,8 +99,9 @@ def terminated(pid: int) -> None:
 
 
 async def test_the_window_holds_ela_s_folder_refuses_the_node_and_ends_when_closed(
-    tmp_path: Path,
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
+    the_user_s_home(monkeypatch)
     found = await started(tmp_path)
     accounts = found.accounts
     assert isinstance(accounts, AccountChrome)
@@ -136,9 +137,11 @@ async def test_the_window_holds_ela_s_folder_refuses_the_node_and_ends_when_clos
 async def test_the_renderers_of_the_profile_are_closed_in_the_sandbox(
     tmp_path: Path,
     server: str,  # noqa: F811 — the fixture imported above
+    monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     """S2.4: the browser of the profile, headless on ELA's folder, with every renderer of its job
     ``Untrusted`` and restricted — as the empty browser's (S1.12)."""
+    the_user_s_home(monkeypatch)
     found = await started(tmp_path)
     accounts = found.accounts
     assert isinstance(accounts, AccountChrome)

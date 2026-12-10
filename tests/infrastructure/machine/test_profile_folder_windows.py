@@ -14,6 +14,7 @@ import subprocess
 from pathlib import Path
 
 from ela.infrastructure.machine.profile_folder import (
+    ADMINISTRATORS,
     CHROME_DATA,
     MADE,
     SystemLook,
@@ -67,7 +68,18 @@ def test_a_folder_made_by_mkdir_0700_has_the_protected_dacl_of_the_three(tmp_pat
 
     assert read.flags == "P", read
     assert set(read.entries) == MADE and len(read.entries) == len(MADE), read
-    assert read.owner in {look.user(), "BA"}, read
+    assert read.owner in {look.user(), ADMINISTRATORS}, read
+
+
+def test_the_owner_of_a_folder_is_said_by_its_sid_never_by_an_alias(tmp_path: Path) -> None:
+    """The giro 48660817584: the user of the runner is the built-in Administrator, which SDDL calls
+    ``LA``; read by its SID, a folder of the user is the user's (``a_folder_of_the_user``)."""
+    look = SystemLook()
+    folder = a_folder_of_the_user(tmp_path / "profile")
+
+    owner = descriptor_of(look.descriptor(folder)).owner
+
+    assert owner == look.user() and owner.startswith("S-1-"), owner
 
 
 def test_a_folder_is_not_a_reparse_point_and_a_junction_is(tmp_path: Path) -> None:
