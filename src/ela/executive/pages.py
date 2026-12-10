@@ -210,6 +210,12 @@ class PageRoom:
             )
         return tuple(said)
 
+    async def expected(self, task: TaskId) -> str | None:
+        """On the Core nobody says where the page must be: the question named where it is now, read
+        live (ADR 0065 §3), and nothing is verified at the take."""
+        del task
+        return None
+
     # ----------------------------------------------------------------------------------
     # The pages held on a node (M13.11, S4; ADR 0082)
     # ----------------------------------------------------------------------------------

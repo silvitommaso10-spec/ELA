@@ -156,6 +156,9 @@ def test_it_builds_nothing_that_decides(tmp_path: Path) -> None:
         # M13.11 (ADR 0075 §2): the browser the start-up found — an adapter and its stop, which
         # run pages; nothing in it decides.
         "browser",
+        # M13.11, S4 (ADR 0082): the room of the pages the node holds between two steps — it
+        # executes and closes from the safe side; the room of the Core decides when a tenure ends.
+        "pages",
     }
     assert not hasattr(built, "database")
     assert not hasattr(built, "guardian")

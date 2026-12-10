@@ -116,9 +116,13 @@ def test_the_tool_rows_are_the_running_tools() -> None:
     assert set(rows) == {BROWSER_READ, BROWSER_ACT}
     rows |= {capability: row for capability, row in rewritten_rows().items() if capability in rows}
     # And the codes ADR 0080 §4 adds (M13.11, the stop): the rows stay as they were written.
+    from tests.docs.test_adr_the_page_held_on_a_node import added_codes as added_by_0082
     from tests.docs.test_adr_the_stop_on_a_node import added_codes as added_by_0080
 
-    added = added_by_0080()
+    added = {
+        name: added_by_0080().get(name, frozenset()) | added_by_0082().get(name, frozenset())
+        for name in {*added_by_0080(), *added_by_0082()}
+    }
     for tool in (BrowserReadTool, BrowserActTool):
         capability = BROWSER_READ if tool is BrowserReadTool else BROWSER_ACT
         _, class_name, name, idempotent, errors, numbers = rows[capability]

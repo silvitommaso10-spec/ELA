@@ -88,7 +88,9 @@ from ela.tools.browser import (
     FIRST_GESTURE,
     LEFT_SITE,
     LEFT_WHILE_WAITING,
+    MOVED_TO,
     NO_PAGE_TO_CONTINUE,
+    PAGE_MOVED,
     SECRET_FIELD,
     STOPPED,
     BrowserActTool,
@@ -782,7 +784,7 @@ class BrowserUploadTool(BrowserActTool):
 
     error_codes: ClassVar[frozenset[str]] = (
         # Not ``node.unanswered`` (M13.11, ADR 0080 §4): an upload does not travel, and never asks.
-        (BrowserActTool.error_codes - {NO_PAGE_TO_CONTINUE, NODE_UNANSWERED})
+        (BrowserActTool.error_codes - {NO_PAGE_TO_CONTINUE, NODE_UNANSWERED, PAGE_MOVED})
         | {SITE_NOT_DECLARED, NOT_A_FILE_FIELD, FILE_CHANGED, FILE_TOO_LARGE, NO_ROOT, IO_ERROR}
         | {ELA_S_OWN, HARD_LINK}
         | {NO_ANSWER}  # M13.17, ADR 0074: the guard of the disk
@@ -791,7 +793,9 @@ class BrowserUploadTool(BrowserActTool):
     stop_point: ClassVar[StopPoint] = StopPoint(here=FIRST_GESTURE, on_a_node=None)
     """``browser.act``'s point — the file is given at the first gesture —, and it never travels:
     the files from the browser stay on the Core (ADR 0066 §4)."""
-    output_keys: ClassVar[frozenset[str]] = (BrowserActTool.output_keys - {LEFT_WHILE_WAITING}) | {
+    output_keys: ClassVar[frozenset[str]] = (
+        BrowserActTool.output_keys - {LEFT_WHILE_WAITING, MOVED_TO}
+    ) | {
         NAMED_SIZE,
         NAMED_DIGEST,
     }

@@ -3826,6 +3826,12 @@ class TaskPages(Protocol):
         """Every page kept now, with its task and until when: what ``ela browser status`` and the
         console say, and what a step of another task is refused with."""
 
+    async def expected(self, task: TaskId) -> str | None:
+        """**Where the page a step of** ``task`` **continues on must be** (M13.11, S4; ADR 0082;
+        answer 297): on a node, the place its order carries — what the question showed —, which
+        the step verifies right after the take and before its point; ``None`` where nobody says it,
+        and nothing is verified: on the Core the question names where the page is now."""
+
 
 @dataclass(frozen=True, slots=True)
 class OpenedSession:

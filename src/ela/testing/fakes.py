@@ -1844,9 +1844,17 @@ class FakeTaskPages:
     opened another page; ``until`` is what :meth:`waiting` says of every page.
     """
 
-    def __init__(self, continued: Iterable[StepId] = (), *, until: datetime | None = None) -> None:
+    def __init__(
+        self,
+        continued: Iterable[StepId] = (),
+        *,
+        until: datetime | None = None,
+        expected: str | None = None,
+    ) -> None:
         self.continued = set(continued)
         self.until = until
+        self.place = expected
+        """What :meth:`expected` says of every task — a node's room, said by the test."""
         self.kept: dict[TaskId, tuple[str, Browser, bool]] = {}
         self.offered: list[tuple[TaskId, StepId, str]] = []
         self.released: list[TaskId] = []
@@ -1889,6 +1897,10 @@ class FakeTaskPages:
             WaitingPage(task=task, profile=profile, until=self.until)
             for task, (_, _, profile) in self.kept.items()
         )
+
+    async def expected(self, task: TaskId) -> str | None:
+        del task
+        return self.place
 
 
 class FakeTool:

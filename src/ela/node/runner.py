@@ -19,7 +19,7 @@ from typing import Any, Final
 
 import httpx
 
-from ela.composition.node import NodeWorld
+from ela.composition.node import NodeWorld, Ordered
 from ela.domain import (
     CapabilityId,
     ErrorMetadata,
@@ -27,6 +27,7 @@ from ela.domain import (
     ExecutionStatus,
     PermissionDecision,
     ProviderUsage,
+    TaskId,
     WorstCase,
 )
 from ela.node.client import NodeClient, Reply
@@ -168,6 +169,33 @@ async def _usable(world: NodeWorld, name: str) -> bool:
 
 
 async def envelope_of(
+    world: NodeWorld,
+    order: Mapping[str, Any],
+    *,
+    ask: Callable[[], Awaitable[Reply]] | None = None,
+) -> dict[str, Any]:
+    """:func:`_enveloped`, **under the order of the moment in the room of the pages** (M13.11, S4;
+    ADR 0082): the room knows whether the step leaves its page and where the page it continues on
+    must be; and a page the step left held goes in the envelope as ``held`` — host and path —, for
+    the Core to accept or not."""
+    ordered = Ordered.of(order)
+    world.pages.ordered(ordered)
+    try:
+        envelope = await _enveloped(world, order, ask=ask)
+        if (
+            ordered is not None
+            and envelope.get("form") == "result"
+            and envelope.get("status") == ExecutionStatus.SUCCEEDED.value
+        ):
+            held = await world.pages.held_place(ordered.task)
+            if held is not None:
+                envelope = {**envelope, "held": held}
+        return envelope
+    finally:
+        world.pages.done()
+
+
+async def _enveloped(
     world: NodeWorld,
     order: Mapping[str, Any],
     *,
@@ -387,6 +415,10 @@ class Node:
         self._world = world
         self._client = client
         self._revision = 0
+        self._held_task: TaskId | None = None
+        """The task of the envelope in hand, for the page it may have left held (M13.11, S4)."""
+        self._held_due = ""
+        """The expiry of the work of the envelope in hand, as the order said it."""
         self._held: dict[str, Any] | None = None
         """The envelope it has not delivered yet — the one thing a node keeps (M12.1 D7).
 
@@ -411,6 +443,17 @@ class Node:
     @property
     def held(self) -> Mapping[str, Any] | None:
         return self._held
+
+    async def held_pages(self) -> None:
+        """The pages held between two steps, looked at once a pass (M13.11, S4): a renewal that saw
+        a ``401`` stops the node; a page whose end passed is closed."""
+        if self._world.pages.revoked:
+            raise NodeRevoked(REVOKED)
+        await self._world.pages.lapsed()
+
+    def holds_a_page(self) -> bool:
+        """Whether the node holds a page the Core accepted, before its end."""
+        return self._world.pages.holding()
 
     # ----------------------------------------------------------------------------------
     # Coming up: read who I am, say what I am, say I am here
@@ -491,8 +534,18 @@ class Node:
         if asked.status == httpx.codes.UNAUTHORIZED:
             raise NodeRevoked(REVOKED)
         if asked.status != httpx.codes.OK:
+            if asked.stopping:
+                # **The sign of a Core that stops** (M13.11, S4; answer 294): the pages held
+                # between two steps are closed, as the browsers of the Core close theirs.
+                await self._world.pages.close_all()
             return False
         order = asked.body
+        # **The take, at the order** (the adversary after 322, 3): the page of a step that
+        # continues leaves its tenure, and its renewal stops — before any ``await``.
+        ordered = Ordered.of(order)
+        self._world.pages.ordered(ordered)
+        self._held_task = None if ordered is None else ordered.task
+        self._held_due = str(order.get("expires_at", ""))
         self._held = {
             **await self._run(order),
             "assignment_id": str(order["assignment_id"]),
@@ -553,6 +606,43 @@ class Node:
                 return await running
             expires_at = datetime.fromisoformat(str(renewed.body["expires_at"]))
 
+    async def _tenure(self, assignment: str, body: Mapping[str, Any]) -> None:
+        """**The answer of a delivery, for the page held** (M13.11, S4; ADR 0082): the Core holds
+        it — the renewal starts —, or not, and the page is closed."""
+        task = self._held_task
+        if task is None:
+            return
+        seconds, ends_in = body.get("seconds"), body.get("ends_in")
+        if body.get("held") is True and isinstance(seconds, int) and isinstance(ends_in, int):
+            self._world.pages.accepted(
+                task,
+                assignment,
+                seconds=seconds,
+                ends_in=ends_in,
+                renew=functools.partial(self._renewal, assignment),
+            )
+            return
+        await self._world.pages.close(task, assignment)
+
+    async def _renewal(self, assignment: str) -> tuple[int, Mapping[str, Any]] | None:
+        """One renewal of a tenure, for the room: the answer, or ``None`` — no answer."""
+        try:
+            answered = await self._client.renew(assignment)
+        except httpx.TransportError:
+            return None
+        return answered.status, answered.body
+
+    def _unaccepted_past_due(self) -> bool:
+        """Whether the page of the envelope in hand waits for the Core past the expiry its work
+        had — the order's, by this node's clock, as :meth:`_run` reads it."""
+        if self._held_task is None or not self._world.pages.pending(self._held_task):
+            return False
+        try:
+            due = datetime.fromisoformat(self._held_due)
+        except ValueError:
+            return True
+        return due <= self._world.clock.now()
+
     async def deliver(self) -> None:
         """Hand the envelope over, and keep it only when the Core said "not now" (D7).
 
@@ -567,12 +657,20 @@ class Node:
         answered = await self._client.deliver(held)
         if answered.status == httpx.codes.UNAUTHORIZED:
             raise NodeRevoked(REVOKED)
+        assignment = str(held.get("assignment_id"))
         if answered.status == httpx.codes.OK:
             self._held = None  # the Core has it: a node keeps nothing it has been told about
+            await self._tenure(assignment, answered.body)
             return
         decided = answered.status in DECIDED or answered.code == WireCode.DELIVERY_CONFLICT
         if decided:
             self._held = None
+            if self._held_task is not None:
+                await self._world.pages.close(self._held_task, assignment)
+        elif self._held_task is not None and self._unaccepted_past_due():
+            # **A «held» not accepted within the expiry of its work** (the adversary of S4 after
+            # 282, 6; the (f)): the page is closed — its envelope still goes.
+            await self._world.pages.close(self._held_task, assignment)
         # And on anything else the envelope **stays**. The first version let it go on every
         # answer that was not ``409 already_running``, which quietly included the ``503`` of a
         # database that was busy and the ``500`` of a Core having a bad day — cases where the Core
@@ -634,6 +732,7 @@ async def forever(node: Node, *, wait: float, ceiling: int) -> None:
             # happens — would end the node with "nobody answered after 60 tries", which would have
             # been false sixty times.
             missed = 0
+            await node.held_pages()
             await node.turn()
             if node.held is not None:
                 # The Core said "not now" (``409 already_running``) and the envelope is still
@@ -643,7 +742,12 @@ async def forever(node: Node, *, wait: float, ceiling: int) -> None:
                 await asyncio.sleep(wait)
         except httpx.TransportError:
             missed += 1
-            if missed >= ceiling:
+            await node.held_pages()
+            if missed >= ceiling and node.holds_a_page():
+                # **A node that holds a page does not leave** (the 282 (a); S4, 12): until the
+                # end the Core named passes; then it leaves as today.
+                missed = ceiling - 1
+            elif missed >= ceiling:
                 raise CoreUnreachable(
                     f"nobody answered at the Core's address after {ceiling} tries."
                 ) from None

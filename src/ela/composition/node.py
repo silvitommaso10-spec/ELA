@@ -22,12 +22,14 @@ import os
 import platform
 import sys
 import tempfile
+import time
 from collections.abc import Awaitable, Callable, Mapping, MutableMapping
 from dataclasses import dataclass, field
 from enum import StrEnum
 from pathlib import Path
 from types import MappingProxyType
 from typing import Any, Final
+from uuid import UUID
 
 from ela.composition.errors import ConfigurationError
 from ela.composition.root import (
@@ -80,6 +82,7 @@ from ela.infrastructure.machine.profile_folder import SystemLook
 from ela.permissions import BROWSER_ACT, BROWSER_ACT_AS_YOU, BROWSER_READ, BROWSER_READ_AS_YOU
 from ela.ports import (
     CHROME_CHANGED,
+    CONTINUES,
     Browser,
     BrowserUnsupported,
     Clock,
@@ -106,6 +109,7 @@ from ela.tools import (
 )
 from ela.tools.browser import FAILED as BROWSER_FAILED
 from ela.tools.browser import NOT_INSTALLED as BROWSER_NOT_INSTALLED
+from ela.tools.browser import place_of
 from ela.tools.disk import Disk
 from ela.tools.terminal import CLOSED_PATH, LANGUAGE
 
@@ -113,6 +117,8 @@ __all__ = [
     "ACL_SINCE",
     "NO_BROWSER",
     "KeptNowhere",
+    "NodePages",
+    "Ordered",
     "NodeBrowser",
     "NodeWorld",
     "PermissionMode",
@@ -206,6 +212,274 @@ class KeptNowhere:
 
     async def waiting(self) -> tuple[WaitingPage, ...]:
         return ()
+
+    async def expected(self, task: TaskId) -> str | None:
+        return None
+
+
+Renewal = Callable[[], Awaitable["tuple[int, Mapping[str, Any]] | None"]]
+"""**The renewal of a tenure, as the room of a node asks it** (M13.11, S4): the status and the body
+of the Core's answer, or ``None`` — no answer, the transport failed —. Written by the node's runner,
+which holds the client: this module names no network library (contract 3)."""
+TENURE_RENEW_AT: Final = 0.5
+"""**The cadence of a tenure** (answer 292): half of the time the answer names, as the renewal of
+the work in hand (``RENEW_AT`` of the node's runner) — not a cadence of its own."""
+
+
+@dataclass(frozen=True, slots=True)
+class Ordered:
+    """**What an order says of the page of its step** (M13.11, S4; ADR 0082): its task and its
+    assignment, whether the step leaves its page, whether it continues on one, and where that page
+    must be (``place``) — read once from the order."""
+
+    task: TaskId
+    assignment: str
+    leaves: bool
+    continues: bool
+    place: str | None
+
+    @classmethod
+    def of(cls, order: Mapping[str, Any]) -> Ordered | None:
+        """The order read, or ``None`` for one with no task in its decision — nothing to keep."""
+        decision = order.get("decision")
+        task = decision.get("task_id") if isinstance(decision, Mapping) else None
+        if not isinstance(task, str):
+            return None
+        arguments = order.get("arguments")
+        place = order.get("place")
+        return cls(
+            task=TaskId(UUID(task)),
+            assignment=str(order.get("assignment_id")),
+            leaves=order.get("leaves") is True,
+            continues=isinstance(arguments, Mapping) and arguments.get(CONTINUES) is True,
+            place=place if isinstance(place, str) else None,
+        )
+
+
+@dataclass
+class _Held:
+    """A page this node holds between two steps: on which browser, which assignment left it,
+    whether the Core accepted it, the end it named — on this node's monotonic clock — and the
+    renewal that keeps asking."""
+
+    page: str
+    browser: Browser
+    assignment: str
+    accepted: bool = False
+    end: float | None = None
+    renewer: asyncio.Task[None] | None = None
+
+
+class NodePages:
+    """**The room of the pages of a node** (M13.11, S4; ADR 0082): implements
+    :class:`~ela.ports.TaskPages` for the node's tools, one page per task, under the order of the
+    moment. **Here and not in** ``ela.node``: the node's package imports this module, and the tools
+    this module builds are handed the room.
+
+    **The node executes, and closes from the safe side only**: when the answer of the delivery
+    says the room of the Core holds nothing, or the delivery is refused with a decision; when a
+    renewal of the tenure says no, ``404`` or ``410``; when the end the Core named passes — on this
+    node's monotonic clock, counted from the last ``ends_in`` —; at the sign of a Core that stops;
+    when the node stops — and its job with it —; when a «held» is not accepted within the expiry of
+    its work; when the renewal dies unexpectedly. **No answer** — the network, a ``5xx`` — keeps the
+    page until the end. **At the order of the step that continues** the page leaves the tenure and
+    its renewal is stopped, with no ``await`` between the two (the adversary after 322, 3), and
+    **the take gives it always**: the step verifies where it is.
+    """
+
+    def __init__(
+        self,
+        *,
+        now: Callable[[], float] = time.monotonic,
+        sleep: Callable[[float], Awaitable[None]] = asyncio.sleep,
+        renew_at: float = TENURE_RENEW_AT,
+    ) -> None:
+        self._now = now
+        self._sleep = sleep
+        self._renew_at = renew_at
+        self._held: dict[TaskId, _Held] = {}
+        self._order: Ordered | None = None
+        self.revoked = False
+        """A renewal of a tenure answered ``401``: the node is revoked, and its loop stops."""
+
+    # ----------------------------------------------------------------------------------
+    # The order of the moment
+    # ----------------------------------------------------------------------------------
+
+    def ordered(self, order: Ordered | None) -> None:
+        """The order the node runs now. **For a step that continues, the take**: the page of its
+        task is no longer a tenure — its renewal stopped, in this same synchronous call."""
+        self._order = order
+        if order is None or not order.continues:
+            return
+        held = self._held.get(order.task)
+        if held is not None:
+            held.accepted = False
+            if held.renewer is not None:
+                held.renewer.cancel()
+                held.renewer = None
+
+    def done(self) -> None:
+        """The order has its envelope."""
+        self._order = None
+
+    # ----------------------------------------------------------------------------------
+    # TaskPages, for the node's tools
+    # ----------------------------------------------------------------------------------
+
+    async def leave(
+        self, task: TaskId, step: StepId, page: str, browser: Browser, *, profile: bool
+    ) -> bool:
+        order = self._order
+        if order is None or order.task != task or not order.leaves:
+            return False
+        await self.release(task)
+        await browser.hold(page)
+        self._held[task] = _Held(page=page, browser=browser, assignment=order.assignment)
+        return True
+
+    async def take(self, task: TaskId, browser: Browser) -> str | None:
+        held = self._held.pop(task, None)
+        if held is None:
+            return None
+        if held.renewer is not None:
+            held.renewer.cancel()
+        order = self._order
+        if (
+            order is None
+            or order.task != task
+            or not order.continues
+            or order.place is None
+            or held.browser is not browser
+        ):
+            # An order that continues with no place — the Core forgot it —, or a page of the
+            # other browser: closed, and the step has none (the adversary after 322, 1).
+            await held.browser.close(held.page)
+            return None
+        return held.page
+
+    async def where(self, task: TaskId, browser: Browser) -> str | None:
+        held = self._held.get(task)
+        if held is None or held.browser is not browser:
+            return None
+        return await browser.where(held.page)
+
+    async def release(self, task: TaskId) -> None:
+        await self.close(task)
+
+    async def waiting(self) -> tuple[WaitingPage, ...]:
+        return ()
+
+    async def expected(self, task: TaskId) -> str | None:
+        order = self._order
+        if order is None or order.task != task or not order.continues:
+            return None
+        return order.place
+
+    # ----------------------------------------------------------------------------------
+    # The tenure
+    # ----------------------------------------------------------------------------------
+
+    async def held_place(self, task: TaskId) -> str | None:
+        """Where the page this order left held is — host and path —, for the envelope; ``None``
+        when the order held none."""
+        order = self._order
+        held = self._held.get(task)
+        if order is None or held is None or held.assignment != order.assignment:
+            return None
+        where = await held.browser.where(held.page)
+        return None if where is None else place_of(where)
+
+    def pending(self, task: TaskId) -> bool:
+        """Whether a page of ``task`` waits for the Core to accept it."""
+        held = self._held.get(task)
+        return held is not None and not held.accepted
+
+    def accepted(
+        self, task: TaskId, assignment: str, *, seconds: int, ends_in: int, renew: Renewal
+    ) -> None:
+        """The Core holds the page: the end it named, and the renewal that keeps asking."""
+        held = self._held.get(task)
+        if held is None or held.assignment != assignment:
+            return
+        held.accepted = True
+        held.end = self._now() + ends_in
+        held.renewer = asyncio.create_task(self._renewing(task, held, seconds, renew))
+
+    async def close(self, task: TaskId, assignment: str | None = None) -> None:
+        """Close the page held for ``task`` — only the one ``assignment`` left, when named: a late
+        closing finds the room empty, or another tenure, and closes nothing."""
+        held = self._held.get(task)
+        if held is None or (assignment is not None and held.assignment != assignment):
+            return
+        del self._held[task]
+        if held.renewer is not None and held.renewer is not asyncio.current_task():
+            held.renewer.cancel()
+        await held.browser.close(held.page)
+
+    async def close_all(self) -> None:
+        """The sign of a Core that stops, or the node's own end: every page held is closed."""
+        for task in list(self._held):
+            await self.close(task)
+
+    def holding(self) -> bool:
+        """Whether a page is held, accepted, and its end not passed: the node does not leave."""
+        now = self._now()
+        return any(
+            held.accepted and held.end is not None and held.end > now
+            for held in self._held.values()
+        )
+
+    async def lapsed(self) -> None:
+        """Close every accepted page whose end passed (the (c))."""
+        now = self._now()
+        for task, held in list(self._held.items()):
+            if held.accepted and held.end is not None and held.end <= now:
+                await self.close(task, held.assignment)
+
+    async def _renewing(self, task: TaskId, held: _Held, seconds: int, renew: Renewal) -> None:
+        """Renew the tenure at half of the time the answer names — never past the end it named
+        (the adversary after 322, 11) — until the Core says no, or the end passes."""
+        try:
+            while True:
+                left = (held.end or 0.0) - self._now()
+                if left <= 0:
+                    await self.close(task, held.assignment)
+                    return
+                await self._sleep(min(seconds * self._renew_at, left))
+                if (held.end or 0.0) - self._now() <= 0:
+                    await self.close(task, held.assignment)
+                    return
+                answered = await renew()
+                if answered is None:
+                    continue
+                status, body = answered
+                if status == UNAUTHORIZED:
+                    self.revoked = True
+                    return
+                said_end, said_seconds = body.get("ends_in"), body.get("seconds")
+                if (
+                    status == OK
+                    and body.get("held") is True
+                    and isinstance(said_end, int)
+                    and isinstance(said_seconds, int)
+                ):
+                    held.end = self._now() + said_end
+                    seconds = said_seconds
+                    continue
+                if status == OK or status in DECIDED_GONE:
+                    await self.close(task, held.assignment)
+                    return
+        except asyncio.CancelledError:
+            raise
+        except Exception:  # noqa: BLE001 — a renewal that dies unexpectedly closes (the (g))
+            await self.close(task, held.assignment)
+
+
+OK: Final = 200
+UNAUTHORIZED: Final = 401
+DECIDED_GONE: Final = frozenset({404, 410})
+"""The answers of a renewal that say the work is no longer this node's: the page is closed."""
 
 
 @dataclass(frozen=True, slots=True)
@@ -533,6 +807,9 @@ class NodeWorld:
     browser: NodeBrowser = field(default_factory=lambda: NodeBrowser(NO_BROWSER))
     """The browser the start-up found, or none (M13.11, ADR 0075 §3): what the node closes as it
     ends."""
+    pages: NodePages = field(default_factory=NodePages)
+    """**The room of the pages the node holds between two steps** (M13.11, S4; ADR 0082): the one
+    its tools were built with, which its runner drives."""
 
     def sweep_speech(self) -> int:
         """Delete what a crash between making the audio's file and unlinking it would leave.
@@ -729,6 +1006,8 @@ def build_node(
     # every use. The tools of the filesystem and their verifiers are
     # built on it together, and ``carried`` checks that they were.
     disk = Disk()
+    # The room of the pages the node holds between two steps (M13.11, S4; ADR 0082).
+    pages = NodePages()
     tools = node_tools(
         clock=the_clock,
         ids=ids,
@@ -746,9 +1025,10 @@ def build_node(
         protected=config.own(),
         # One guard of the disk for the node (M13.17, ADR 0074), shared by its tools and verifiers.
         disk=disk,
-        # The browser the start-up found (M13.11, ADR 0075 §3), and a room that keeps no page.
+        # The browser the start-up found (M13.11, ADR 0075 §3), and the room of the pages the node
+        # holds between two steps (S4, ADR 0082).
         browser=None if browser is None else browser.browser,
-        pages=KeptNowhere(),
+        pages=pages,
         origin=https_origin if browser is None else browser.origin,
         # The profile of ELA on this node (M13.11, S2, 8): the two «with your accounts».
         accounts=None if browser is None else browser.accounts,
@@ -775,4 +1055,5 @@ def build_node(
         permissions=permissions,
         speech_dir=scratch,
         browser=NodeBrowser(NO_BROWSER) if browser is None else browser,
+        pages=pages,
     )

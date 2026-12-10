@@ -19,6 +19,7 @@ from typing import Any, Final
 import httpx
 
 from ela.node.state import NodeIdentity
+from ela.ports import STOPPING_HEADER
 
 __all__ = [
     "ASK_TIMEOUT_SECONDS",
@@ -49,6 +50,9 @@ class Reply:
     status: int
     body: Mapping[str, Any]
     etag: str | None = None
+    stopping: bool = False
+    """**The sign of a Core that stops** (M13.11, S4; answer 294): the ``204`` of the long poll
+    carries :data:`~ela.ports.STOPPING_HEADER`. Read only there."""
 
     @property
     def revision(self) -> int | None:
@@ -176,7 +180,11 @@ class NodeClient:
         answered = await self._client.post(
             "/nodes/work", headers=self._bearer, timeout=ASK_TIMEOUT_SECONDS
         )
-        return Reply(answered.status_code, _body(answered))
+        return Reply(
+            answered.status_code,
+            _body(answered),
+            stopping=answered.headers.get(STOPPING_HEADER) is not None,
+        )
 
     async def deliver(self, envelope: Mapping[str, Any]) -> Reply:
         """``POST /nodes/work/result``: the envelope, with the id of the work in the body."""

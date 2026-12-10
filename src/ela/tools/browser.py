@@ -178,6 +178,12 @@ STOPPED: Final = "browser.stopped"
 """ELA was stopping, and closed the browser. Not :data:`TIMEOUT`: the time had not run out."""
 FAILED: Final = "browser.failed"
 """Anything else the engine raised, by its type's name: poor, and said (form J)."""
+PAGE_MOVED: Final = "browser.page_moved"
+"""**The page a step continues on moved since the question showed it** (M13.11, S4; ADR 0082; answer
+297): on a node, before the point; nothing was done on it. Not retryable: the plan asks again."""
+MOVED_TO: Final = "moved_to"
+"""The key of the output of :data:`PAGE_MOVED`: where the page is now, host and path — in the
+output, because a path is never in the sentence of an error (ADR 0052 §12)."""
 NO_PAGE: Final = (
     "the task of this step keeps no page on {browser} — a step continues only on the page the "
     "step right before it in the same task left, on the same browser, and that page is closed "
@@ -672,6 +678,9 @@ class _BrowserTool(Tool):
                         taken = await self._taken(looked)
                         if taken is None:
                             return self._without_a_page()
+                        moved = await self._moved(looked, taken)
+                        if moved is not None:
+                            return moved
                         if not self.acts:
                             # The point of a read, right before the first use of the page (M6.3c):
                             # a stopped task leaves the page unread — asked first, on a node the
@@ -741,6 +750,30 @@ class _BrowserTool(Tool):
         if call.task is None:
             return None
         return await self._pages.take(call.task, self._browser)
+
+    async def _moved(self, call: _Call, page: str) -> Outcome | None:
+        """**The page moved since the question showed it** (M13.11, S4; answer 297; the adversary
+        after 322, 2): on a node the order says where the page must be, and the step verifies it
+        right after the take, before its point — host and path only. Where it is now goes in the
+        output, never in the sentence, which reaches the audit (ADR 0052 §12). The page is this
+        step's: it is closed on the way out. ``None`` where nobody says (the Core), or where the
+        page is."""
+        expected = None if call.task is None else await self._pages.expected(call.task)
+        if expected is None:
+            return None
+        where = await self._browser.where(page)
+        if where is None:
+            # Gone between the take and this look: no page to continue on.
+            return self._without_a_page()
+        now = place_of(where)
+        if now == expected:
+            return None
+        return Outcome(
+            {**self._partial(_Done()), MOVED_TO: now},
+            PAGE_MOVED,
+            "the page this step continues on is no longer where the question showed it: nothing "
+            "was done on it",
+        )
 
     def _without_a_page(self) -> Outcome:
         """The task keeps no page on this browser after the yes: ELA restarted meanwhile, or what
@@ -895,10 +928,11 @@ class BrowserReadTool(_BrowserTool):
     """Opens one page of a declared site and reads its text (§19, **LOW**)."""
 
     error_codes: ClassVar[frozenset[str]] = frozenset(
-        {ARGUMENTS_INVALID, NO_PAGE_TO_CONTINUE, *BROWSER_CODES}
+        {ARGUMENTS_INVALID, NO_PAGE_TO_CONTINUE, PAGE_MOVED, *BROWSER_CODES}
     ) - {SECRET_FIELD}
     output_keys: ClassVar[frozenset[str]] = frozenset(
         {
+            MOVED_TO,
             "address",
             "status",
             "title",
@@ -1004,10 +1038,11 @@ class BrowserActTool(_BrowserTool):
     """Fills fields on one page of a declared site and clicks (§19, **HIGH**)."""
 
     error_codes: ClassVar[frozenset[str]] = frozenset(
-        {ARGUMENTS_INVALID, NO_PAGE_TO_CONTINUE, NODE_UNANSWERED, *BROWSER_CODES}
+        {ARGUMENTS_INVALID, NO_PAGE_TO_CONTINUE, NODE_UNANSWERED, PAGE_MOVED, *BROWSER_CODES}
     )
     output_keys: ClassVar[frozenset[str]] = frozenset(
         {
+            MOVED_TO,
             "status",
             "gestures",
             STOPPED_AT,

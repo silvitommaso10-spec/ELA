@@ -48,7 +48,9 @@ from ela.tools.browser import (
     ACTS_ON,
     LEFT_SITE,
     LEFT_WHILE_WAITING,
+    MOVED_TO,
     NO_PAGE_TO_CONTINUE,
+    PAGE_MOVED,
     READS_ON,
     BrowserActTool,
     BrowserReadTool,
@@ -520,3 +522,46 @@ async def test_a_page_of_a_task_the_room_no_longer_names_is_still_said_to_end_wi
 
     assert result.error is not None and result.error.code == PROFILE_BUSY
     assert "a page a task keeps between two of its steps holds it" in result.error.message
+
+
+# ----------------------------------------------------------------------------------------
+# On a node: the place of the order, verified at the take (M13.11, S4; ADR 0082; answer 297)
+# ----------------------------------------------------------------------------------------
+
+
+@EVERY
+async def test_on_a_node_a_page_where_the_question_showed_it_is_continued_on(
+    capability: str,
+) -> None:
+    browser = browser_for(capability, FakePage(address="https://sito.example/modulo?chi=io"))
+    pages = FakeTaskPages(expected="sito.example/modulo")
+    await kept(browser, pages)
+
+    result = await tool(capability, browser, pages).execute(
+        decision(capability), CALLS[capability], FakeStop()
+    )
+
+    assert result.error is None or result.error.code != PAGE_MOVED, result.error
+    assert MOVED_TO not in result.output
+
+
+@EVERY
+async def test_on_a_node_a_page_that_moved_is_refused_before_the_point_and_says_where(
+    capability: str,
+) -> None:
+    """The adversary after 322, 2 and 8: refused before the point — nothing done on it, no
+    gesture —, the page closed as every page the step took, and where it is now in the output,
+    never in the sentence."""
+    browser = browser_for(capability, FakePage(address="https://sito.example/altrove?chi=io"))
+    pages = FakeTaskPages(expected="sito.example/modulo")
+    page = await kept(browser, pages)
+
+    result = await tool(capability, browser, pages).execute(
+        decision(capability), CALLS[capability], FakeStop()
+    )
+
+    assert result.error is not None and result.error.code == PAGE_MOVED
+    assert result.output[MOVED_TO] == "sito.example/altrove"
+    assert "altrove" not in result.error.message
+    assert page in browser.closed
+    assert browser.fills == [] and browser.clicks == []

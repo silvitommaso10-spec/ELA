@@ -6,6 +6,7 @@ ADRs it revises say so on their state line, and no other does; the names it writ
 
 from __future__ import annotations
 
+import re
 from pathlib import Path
 from typing import Final
 
@@ -20,6 +21,17 @@ ADRS: Final = ROOT / "docs" / "adr"
 ADR_PATH: Final = ADRS / "0082-the-page-held-on-a-node.md"
 REVISED_MARK: Final = "**Rivista da ADR 0082 (M13.11)**"
 REVISED: Final[frozenset[str]] = frozenset({"0065"})
+TOOLS_TABLE: Final = "I codici che i tool aggiungono a quelli che gli ADR di prima scrivono:"
+ADDED_ROW: Final = re.compile(r"^\| `([a-z_.]+)` \| (.+) \|$", re.M)
+
+
+def added_codes() -> dict[str, frozenset[str]]:
+    """The codes a tool adds to those the ADRs before wrote (§2), by capability."""
+    table = adr_text().split(TOOLS_TABLE, 1)[1].split("\n\n", 2)[1]
+    return {
+        name: frozenset(re.findall(r"`([\w.]+)`", cells))
+        for name, cells in ADDED_ROW.findall(table)
+    }
 
 
 def adr_text() -> str:
@@ -54,3 +66,20 @@ def test_its_first_section_is_the_repair_of_m13_10c() -> None:
 
     assert "`approval_id`" in adr_text() and "one.approval_id == last.id" in source
     assert "M13.10c" in adr_text() and "ADR 0082" in milestone
+
+
+def test_the_codes_it_adds_are_the_tools_that_give_them(tmp_path: Path) -> None:
+    """Every tool of production that gives ``browser.page_moved`` has its row, and no other."""
+    from ela.tools.browser import PAGE_MOVED
+    from tests.tools.test_stop_points import _production
+
+    tools, _, _ = _production(tmp_path)
+    giving = {str(tool.capability_id) for tool in tools.tools() if PAGE_MOVED in tool.error_codes}
+
+    assert added_codes() == {name: frozenset({PAGE_MOVED}) for name in giving}
+    assert giving == {
+        "browser.read",
+        "browser.act",
+        "browser.read_as_you",
+        "browser.act_as_you",
+    }
