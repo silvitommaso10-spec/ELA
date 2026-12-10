@@ -11,7 +11,7 @@ from __future__ import annotations
 import asyncio
 from collections.abc import Iterator
 from dataclasses import dataclass, field
-from datetime import timedelta
+from datetime import datetime, timedelta
 from uuid import UUID
 
 import pytest
@@ -20,9 +20,11 @@ from ela.domain import (
     Approval,
     ApprovalId,
     ApprovalStatus,
+    AssignmentId,
     Authorization,
     AuthorizationId,
     CapabilityId,
+    DeviceId,
     PlanAuthor,
     PlanAuthorKind,
     PlanId,
@@ -34,7 +36,7 @@ from ela.domain import (
     TaskState,
     TaskStep,
 )
-from ela.executive.pages import WATCH_SECONDS, PageRoom
+from ela.executive.pages import TENURE_CAP, WATCH_SECONDS, PageRoom
 from ela.ports import CONTINUES, WaitingPage
 from ela.testing.fakes import (
     FakeApprovalStore,
@@ -524,3 +526,181 @@ async def test_a_grant_that_never_expires_keeps_the_page_until_the_task_ends(wor
     await world.room.leave(task, FIRST, page, world.browser, profile=False)
 
     assert await world.room.waiting() == (WaitingPage(task=task, profile=False, until=None),)
+
+
+# ----------------------------------------------------------------------------------------
+# The pages held on a node (M13.11, S4; ADR 0082)
+# ----------------------------------------------------------------------------------------
+
+PC = DeviceId(UUID(int=7001))
+OTHER = DeviceId(UUID(int=7002))
+LEFT = AssignmentId(UUID(int=8001))
+PLACE = "sito.example/modulo"
+
+
+async def held(world: World, task: TaskId, *, profile: bool = False) -> datetime | None:
+    return await world.room.hold(
+        task, FIRST, machine=PC, assignment=LEFT, place=PLACE, profile=profile
+    )
+
+
+async def test_a_page_held_on_a_node_is_kept_when_the_step_after_continues(world: World) -> None:
+    task = await world.task(1, step(FIRST, READ), step(SECOND, ACT, continues=True))
+
+    end = await held(world, task)
+
+    assert end == world.clock.now() + TENURE_CAP, "no question yet: the cap from the acceptance"
+    assert await world.room.keeps(task) and await world.room.machine_of(task) == PC
+    assert await world.room.place_on(task, PC) == PLACE
+    assert await world.room.place_on(task, OTHER) is None
+    assert await world.room.tenure(LEFT) == end
+    assert await world.room.waiting() == (
+        WaitingPage(task=task, profile=False, until=end, machine=PC),
+    )
+
+
+async def test_a_page_held_on_a_node_is_not_kept_unless_the_step_after_continues(
+    world: World,
+) -> None:
+    task = await world.task(1, step(FIRST, READ), step(SECOND, ACT))
+
+    assert await held(world, task) is None
+    assert not await world.room.keeps(task) and await world.room.tenure(LEFT) is None
+
+
+async def test_the_end_named_is_the_question_s_when_it_comes_first(world: World) -> None:
+    task = await world.task(1, step(FIRST, READ), step(SECOND, ACT, continues=True))
+    asked = await world.asked(task, SECOND, ApprovalStatus.PENDING, seconds=600)
+
+    assert await held(world, task) == asked.expires_at
+
+
+async def test_the_end_named_never_passes_the_cap(world: World) -> None:
+    task = await world.task(1, step(FIRST, READ), step(SECOND, ACT, continues=True))
+    await held(world, task)
+    world.clock.advance(TENURE_CAP - timedelta(seconds=10))
+    await world.asked(task, SECOND, ApprovalStatus.PENDING, seconds=3600)
+
+    assert await world.room.tenure(LEFT) == world.clock.now() + timedelta(seconds=10)
+
+
+async def test_the_take_lets_the_tenure_go_and_hands_the_place(world: World) -> None:
+    """Answer 318, the fifth end: the machine that holds the page takes the assignment of the step
+    that continues, and the room lets it go — with no question, the place it held."""
+    task = await world.task(1, step(FIRST, READ), step(SECOND, READ, continues=True))
+    await held(world, task)
+
+    assert await world.room.taken(task, OTHER, None) is None, "another machine takes nothing"
+    assert await world.room.taken(task, PC, None) == PLACE
+    assert not await world.room.keeps(task) and await world.room.tenure(LEFT) is None
+
+
+async def test_the_take_hands_what_the_question_showed(world: World) -> None:
+    """Answer 320: the place of the order is what the question whose grant the assignment spent
+    showed — ``ASKED``'s address —, read by the room."""
+    task = await world.task(1, step(FIRST, READ), step(SECOND, ACT, continues=True))
+    await held(world, task)
+    approval = Approval(
+        id=ApprovalId(UUID(int=600)),
+        created_at=world.clock.now(),
+        task_id=task,
+        step_id=SECOND,
+        capability_id=ACT,
+        prompt="posso?",
+        status=ApprovalStatus.PENDING,
+        expires_at=world.clock.now() + timedelta(hours=1),
+        metadata={"asked": {"address": "sito.example/mostrato"}},
+    )
+    await world.approvals.add(approval)
+    grant = await world.granted(task, SECOND, seconds=600, approval=approval)
+
+    assert await world.room.taken(task, PC, grant.id) == "sito.example/mostrato"
+
+
+async def test_the_announcement_of_a_node_forgets_its_pages_and_no_other(world: World) -> None:
+    one = await world.task(1, step(FIRST, READ), step(SECOND, ACT, continues=True))
+    two = await world.task(2, step(FIRST, READ), step(SECOND, ACT, continues=True))
+    await held(world, one)
+    await world.room.hold(
+        two,
+        FIRST,
+        machine=OTHER,
+        assignment=AssignmentId(UUID(int=8002)),
+        place=PLACE,
+        profile=False,
+    )
+
+    await world.room.forget(PC)
+
+    assert not await world.room.keeps(one) and await world.room.machine_of(two) == OTHER
+
+
+async def test_a_page_held_on_a_node_is_forgotten_and_never_closed_by_the_core(
+    world: World,
+) -> None:
+    """The Core's browser does not hold the node's page: the end forgets it, a take by the Core's
+    browser finds none, and a release closes nothing."""
+    task = await world.task(1, step(FIRST, READ), step(SECOND, ACT, continues=True))
+    await world.asked(task, SECOND, ApprovalStatus.REJECTED)
+    await held(world, task)
+    await settled()
+
+    assert not await world.room.keeps(task)
+    assert world.browser.closed == []
+    await held(world, task)
+    assert await world.room.take(task, world.browser) is None
+    await held(world, task)
+    await world.room.release(task)
+    assert world.browser.closed == []
+
+
+async def test_a_tenure_whose_end_passed_is_over_at_the_renewal(world: World) -> None:
+    """The renewal reads the end now, and does not wait for the watch's next minute."""
+    task = await world.task(1, step(FIRST, READ), step(SECOND, ACT, continues=True))
+    await world.asked(task, SECOND, ApprovalStatus.PENDING, seconds=60)
+    await held(world, task)
+    world.clock.advance(timedelta(seconds=61))
+
+    assert await world.room.tenure(LEFT) is None
+    assert not await world.room.keeps(task)
+
+
+async def test_leaves_is_the_function_of_the_room(world: World) -> None:
+    task = await world.task(
+        1, step(FIRST, READ), step(SECOND, ACT, continues=True), step(THIRD, READ)
+    )
+
+    assert await world.room.leaves(task, FIRST)
+    assert not await world.room.leaves(task, SECOND)
+
+
+async def test_the_take_falls_back_on_the_place_held_when_no_question_showed_one(
+    world: World,
+) -> None:
+    """A grant the room cannot find, a grant of a policy, a question that is gone: the place the
+    room held — the same value by construction (the adversary after 322, 11)."""
+    task = await world.task(1, step(FIRST, READ), step(SECOND, ACT, continues=True))
+    policy = Authorization(
+        id=AuthorizationId(UUID(int=950)),
+        created_at=world.clock.now(),
+        capability_id=ACT,
+        granted_by="tommaso",
+        expires_at=world.clock.now() + timedelta(hours=1),
+    )
+    await world.authorizations.grant(policy)
+    orphan = Authorization(
+        id=AuthorizationId(UUID(int=951)),
+        created_at=world.clock.now(),
+        capability_id=ACT,
+        granted_by="tommaso",
+        task_id=task,
+        step_id=SECOND,
+        approval_id=ApprovalId(UUID(int=699)),
+        expires_at=world.clock.now() + timedelta(hours=1),
+        max_uses=1,
+    )
+    await world.authorizations.grant(orphan)
+
+    for authorization in (AuthorizationId(UUID(int=949)), policy.id, orphan.id):
+        await held(world, task)
+        assert await world.room.taken(task, PC, authorization) == PLACE

@@ -3772,6 +3772,9 @@ class WaitingPage:
     task: TaskId
     profile: bool
     until: datetime | None
+    machine: DeviceId | None = None
+    """**The machine the page is on** (M13.11, S4; ADR 0082): a node, for a page held there between
+    two steps; ``None`` for a page of the Core's own browsers."""
 
 
 @runtime_checkable
