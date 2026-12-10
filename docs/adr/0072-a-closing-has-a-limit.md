@@ -18,6 +18,7 @@
   **L'origine** è sull'ELA vera: il 2026-11-17, al passo 3 della prova di allora, uno step è rimasto RUNNING per mezz'ora,
   e il «ferma» del task non l'ha liberato; lo ha liberato lo stop di ELA (M13.9d). **Le «Righe riviste» di questo ADR hanno
   il loro marchio** sulle righe «Stato:» di ADR 0052, 0054, 0063, 0066 e 0070.
+  **Rivista da ADR 0075 (M13.11)** il 2026-12-10: §1, §5 — su un nodo Windows l'uccisione al limite è il Job Object, con i membri letti per nome (ADR 0075 §8).
 - **Data:** 2026-11-18
 - **Riferimenti spec:** §19, §33, §65
 - **Milestone:** [M13.9d](../milestones/M13.9d.md)

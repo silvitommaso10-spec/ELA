@@ -204,6 +204,35 @@ Port estesi:
 
 `open` riceve il nome dell'apertura, `opening`; `open_shown` anche.
 
+### 8. L'uccisione al limite su Windows: il Job Object (229 (b), 245 (c), 266 (a))
+
+`_killing` e `_alive` sono POSIX — `os.kill(pid, 0)` su Windows è un `CTRL_C_EVENT` —, e su un nodo Windows non girano. **Un job
+per apertura**, creato dall'adapter che lancia il driver — chi uccide un processo è chi l'ha lanciato —, con
+`JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE` e **senza `BREAKAWAY_OK` né `SILENT_BREAKAWAY_OK`** (`WindowsJob`): il driver ci entra **fra
+`_process_of` e il lancio del browser**, e ogni processo del browser nasce dentro; quando il nodo muore — anche chiuso con la X —
+il kernel chiude la maniglia e il job muore con lui. **Misurato sul PC**: «C4 nel job» 9 su 9, anche annidato nel job di `uv`;
+«C4 appeso, il job chiuso» e «il job muore con chi lo tiene» (D2) non lasciano niente; con il Chrome installato E4 ed «E7 S1 tutto
+insieme» — dove `crashpad-handler` resta nel job, che non concede uscite (E:302).
+
+**Al limite**, per ogni driver: **i membri letti per nome** (`JobObjectBasicProcessIdList`, ciascuno confermato sulla sua maniglia
+— il nome dell'immagine e la nascita —) entro `MEMBERS_SECONDS`, e una lettura che non torna non ferma l'uccisione e dice
+`members not read`; **la cartella temporanea del browser letta dal solo processo principale** — il figlio del driver che si chiama
+`chrome.exe`, membro del job letto un attimo prima —, dentro PowerShell, da cui escono solo il numero e la cartella, mai una riga
+di comando né un log: tenuta solo se è un profilo temporaneo di Playwright, una cartella e non un punto di rianalisi, **con il padre
+nella `TEMP` del driver**; poi `TerminateJobObject`. **Il job vuoto** entro `GONE_SECONDS`, poi la cartella tolta. **Due
+cammini**: un avvio abbandonato prima che il driver sia nel job termina il driver sulla maniglia che asyncio tiene; **la maniglia
+del job si chiude solo dopo la fine del driver**, mai subito dopo `_shut` — ADR 0070 §4 ha misurato il driver vivo 20,5–37,6 ms
+dopo `_shut`, e chiudere prima trasformerebbe una chiusura sana in un'uccisione. **Dopo una chiusura sana** il driver si aspetta
+fino alla sua fine e il job si rilegge: **un membro vivo è un'uccisione**, detta come le altre (ADR 0072 §5). Il `taskkill /T /F`
+di Playwright resta sui cammini che non sono il limite (235; [M13.9f](../milestones/M13.9f.md)): al limite il job lo lascia senza
+niente su cui agire (*inferenza*). **I due numeri di ADR 0070 §4** — `_shut` 30,0 s con uno scaricamento in corso, il driver vivo
+20,5–37,6 ms dopo `_shut` — si ridichiarano qui per nome, sull'adapter come M13.11 lo lascia.
+
+**Lo tengono i test del job di Windows**, con `cmd.exe` e `PING.EXE`: la maniglia chiusa termina tutto, un nipote nato dopo
+l'assegnazione è dentro, un figlio che chiede di uscire resta dentro, i nomi letti dai membri; e con il Chrome del runner: una
+pagina letta nel job, ogni renderer `Untrusted` con il token ristretto (S1.12), una chiusura sana che lascia il job vuoto, e
+un'uccisione che non lascia niente.
+
 ## Conseguenze
 
 **Righe riviste** — gli ADR non si riscrivono: si leggono con questo accanto, e la riga «Stato:» di ciascuno lo dice,
@@ -224,8 +253,11 @@ con la sezione di questo ADR a cui guardare.
   nodo arruolato, nell'ordine di una lettura (§5).
 - **ADR 0068** §4 — «una regola sola lo legge, solo per togliere» diventa due; e `device_id=None` arriva al predicato come
   «non detto», non come un nodo: `ELSEWHERE` lo tratta com'era, `ON_A_NODE` no (§1).
+- **ADR 0070** §4 — i due numeri ridichiarati per nome, sull'adapter come M13.11 lo lascia (§8).
 - **ADR 0071** §2 — la tabella del predicato del suo giorno, senza `ON_A_NODE`; e `POLICY_VERSION`, che da `v0.5` passa a
   `v0.6` (§1).
+- **ADR 0072** §1 e §5 — su Windows l'uccisione al limite è il job: i membri per nome, `TerminateJobObject`, il job vuoto; e
+  dopo una chiusura sana un membro vivo è un'uccisione (§8).
 - **ADR 0074** §10 — un elenco di siti non arrivava a niente fuori dal Core: ora va a un nodo, nell'ordine di una lettura
   (§5).
 

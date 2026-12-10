@@ -79,6 +79,7 @@ import os
 import re
 import shutil
 import signal
+import tempfile
 import weakref
 from collections.abc import Awaitable, Callable, Coroutine, Mapping, Sequence
 from dataclasses import dataclass, field, replace
@@ -101,7 +102,9 @@ from playwright.async_api import (
 from playwright.async_api import Error as PlaywrightError
 from playwright.async_api import TimeoutError as PlaywrightTimeout
 
-from ela.infrastructure.machine.chrome import launchable
+from ela.infrastructure.machine.chrome import REPARSE_POINT, launchable
+from ela.infrastructure.machine.job import WindowsJob
+from ela.infrastructure.machine.windows import POWERSHELL, encoded, spawn_powershell
 from ela.ports import (
     DOWNLOAD_GESTURE,
     NAVIGATION,
@@ -175,6 +178,32 @@ LEFT: Final = "closing left unfinished"
 """What the line of a kill names beside the processes, for a closing that had not ended even once
 what it waited for was killed: left to the loop, and nothing of ELA's close waits for it (M13.9d,
 decision 93)."""
+UNREAD: Final = "members not read"
+"""What the line of a kill on Windows names when the members of the job could not be read in time:
+the kill goes on, and says it does not know whom (M13.11, ADR 0075 §8)."""
+MEMBERS_SECONDS: Final = 2.0
+"""How long the members of a job are read before the kill goes on without their names: inside the
+limit of ADR 0072 §1."""
+FOLDERS_SECONDS: Final = 10.0
+"""How long the reading of the browser's temporary folder may take: a script of PowerShell."""
+TEMPORARY_FOLDER: Final = r"""$ProgressPreference = 'SilentlyContinue'
+$ErrorActionPreference = 'Stop'
+try {
+  Get-CimInstance Win32_Process -Filter "ParentProcessId={driver}" | ForEach-Object {
+    if ($_.Name -eq 'chrome.exe' -and $_.CommandLine -match '--user-data-dir=(?:"([^"]+)"|(\S+))') {
+      $folder = if ($Matches[1]) { $Matches[1] } else { $Matches[2] }
+      [Console]::Out.WriteLine("$($_.ProcessId)`t$folder")
+    }
+  }
+} catch {
+  [Console]::Error.WriteLine($_.Exception.Message)
+  exit 1
+}
+"""
+"""**The browser's temporary folder, read from its main process alone** (M13.11, ADR 0075 §8; the
+adversary of S1 of the third part, 6): the process the driver started — parentage —, named
+``chrome.exe``, and only its folder and its number leave PowerShell: never a command line, never
+in a log. A renderer that rewrote its own line points nowhere: it is not the driver's child."""
 KILLS_KEPT: Final = 64
 """How many openings' kills the adapter keeps for whoever has not read them yet (M13.11, ADR 0075
 §7): a bound, so a kill nobody reads — the verifier's look on the Core — does not stay forever."""
@@ -399,6 +428,10 @@ class PlaywrightBrowser:
         """The waits that give a closing, or a cancelled member, its limit (M13.9d): apart from
         :attr:`_closing`, which holds what closes something — a close of the profile waits for
         that, and a wait for a limit is not a closing."""
+        self._jobs: dict[int, WindowsJob] = {}
+        """**The job of each driver, on Windows** (M13.11, ADR 0075 §8): made when the driver
+        starts and before the browser is launched, so every process of the browser is born
+        inside; closed only once the driver has ended."""
         self._kills: dict[str, list[str]] = {}
         """**What the closings of each opening killed, under its name** (M13.11, ADR 0075 §7):
         the tool that chose the name reads it, and takes it away, with :meth:`killed_under` — the
@@ -535,6 +568,14 @@ class PlaywrightBrowser:
             await asyncio.wait({task})
         if task.done():
             _collected(task)
+            if self._system == "Windows":
+                # The jobs of a healthy closing, closed once their drivers ended (S1, 3); what is
+                # still alive in them is a kill, said with the others below.
+                left = await self._healthy_end(drivers())
+                if left:
+                    self._say_killed(left)
+                    if opening:
+                        self._kills.setdefault(opening, []).extend(left)
             return
         killed = await self._kill_these(drivers())
         if swept is not None:
@@ -597,7 +638,24 @@ class PlaywrightBrowser:
             await _quietly(playwright.stop)
             raise BrowserFailed("the process of the browser's driver cannot be read")
         _used(process)
+        if self._system == "Windows":
+            await self._jobbed(process, playwright)
         return playwright, process
+
+    async def _jobbed(self, process: asyncio.subprocess.Process, playwright: Playwright) -> None:
+        """The driver into a job of its own, before the browser is launched (S1, 3): what the
+        browser starts is born inside, and nothing leaves it. A driver that cannot be put there is
+        ended — ``TerminateProcess`` on the handle asyncio holds — and nothing is launched."""
+        try:
+            job = await asyncio.to_thread(_a_job_for, process.pid)
+        except OSError as refused:
+            with contextlib.suppress(ProcessLookupError):
+                process.kill()
+            await _quietly(playwright.stop)
+            raise BrowserFailed(
+                f"the browser's driver could not be put in a job of its own ({refused})"
+            ) from None
+        self._jobs[process.pid] = job
 
     def _driver_pids(self) -> list[int]:
         """The drivers this adapter started that have not ended, by pid."""
@@ -660,7 +718,9 @@ class PlaywrightBrowser:
 
     async def _killing(self, drivers: Sequence[asyncio.subprocess.Process]) -> tuple[str, ...]:
         """The kill itself: a driver is ELA's child and its end is an event; a browser is its
-        driver's, and is asked of the kernel."""
+        driver's, and is asked of the kernel. **On Windows, the job** (S1, 3)."""
+        if self._system == "Windows":
+            return await self._killing_the_jobs(drivers)
         table = await _processes()
         doomed: list[tuple[int, str]] = []
         for driver in drivers:
@@ -682,6 +742,87 @@ class PlaywrightBrowser:
             if folder.is_dir() and not folder.is_symlink():
                 await asyncio.to_thread(shutil.rmtree, folder, True)
         return tuple(name for _, name in doomed)
+
+    async def _killing_the_jobs(
+        self, drivers: Sequence[asyncio.subprocess.Process]
+    ) -> tuple[str, ...]:
+        """**The kill on Windows** (M13.11, ADR 0075 §8): for each driver, its members read by
+        name — within :data:`MEMBERS_SECONDS`, and a reading that does not come back says
+        :data:`UNREAD` and does not stop the kill —, the browser's temporary folder read from its
+        main process, then ``TerminateJobObject``; a driver that never entered its job — an
+        abandoned start — is ended on the handle asyncio holds. Returns once the jobs are empty, or
+        :data:`GONE_SECONDS` passed; the folders go then, and the handles once each driver ended."""
+        names: list[str] = []
+        folders: list[Path] = []
+        for driver in drivers:
+            job = self._jobs.get(driver.pid)
+            if job is None:
+                with contextlib.suppress(ProcessLookupError):
+                    driver.kill()
+                names.append(DRIVER)
+                continue
+            members: tuple[Any, ...] = ()
+            try:
+                members = await asyncio.wait_for(asyncio.to_thread(job.members), MEMBERS_SECONDS)
+                names.extend(member.name for member in members)
+            except (OSError, TimeoutError):
+                names.append(UNREAD)
+            folders.extend(await _temporary_of(driver.pid, {member.pid for member in members}))
+            with contextlib.suppress(OSError):
+                job.terminate()
+        for driver in drivers:
+            await driver.wait()
+        await self._emptied([self._jobs[one.pid] for one in drivers if one.pid in self._jobs])
+        for driver in drivers:
+            self._release(driver)
+        for folder in folders:
+            await asyncio.to_thread(shutil.rmtree, folder, True)
+        return tuple(names)
+
+    async def _emptied(self, jobs: Sequence[WindowsJob]) -> None:
+        """Wait until no process of ``jobs`` is alive, for no longer than :data:`GONE_SECONDS`."""
+        deadline = asyncio.get_running_loop().time() + GONE_SECONDS
+        while asyncio.get_running_loop().time() < deadline:
+            try:
+                if all(job.active() == 0 for job in jobs):
+                    return
+            except OSError:
+                return
+            await asyncio.sleep(LOOK_SECONDS)
+
+    def _release(self, driver: asyncio.subprocess.Process) -> None:
+        """Close the job of an ended driver: **never before the driver's end** — closing it after
+        ``_shut`` and before the driver left would turn a healthy closing into a kill (ADR 0070
+        §4: the driver alive 20.5–37.6 ms after ``_shut``)."""
+        job = self._jobs.pop(driver.pid, None)
+        if job is not None:
+            job.close()
+
+    async def _healthy_end(self, drivers: Sequence[asyncio.subprocess.Process]) -> tuple[str, ...]:
+        """**After a healthy closing on Windows** (S1, 3): each driver awaited to its end, its job
+        read — a member still alive after a healthy closing **is a kill**, said as the others
+        (ADR 0072 §5) —, then closed."""
+        names: list[str] = []
+        for driver in drivers:
+            job = self._jobs.get(driver.pid)
+            if job is None:
+                continue
+            with contextlib.suppress(TimeoutError):
+                await asyncio.wait_for(driver.wait(), GONE_SECONDS)
+            try:
+                left = await asyncio.wait_for(asyncio.to_thread(job.members), MEMBERS_SECONDS)
+            except (OSError, TimeoutError):
+                left = ()
+            if left or driver.returncode is None:
+                names.extend(member.name for member in left)
+                if driver.returncode is None:
+                    names.append(DRIVER)
+                with contextlib.suppress(OSError):
+                    job.terminate()
+                await driver.wait()
+                await self._emptied([job])
+            self._release(driver)
+        return tuple(names)
 
     async def _dropped(self, token: str, playwright: Playwright) -> None:
         """What an opening started and will not hand over: the page, if it reached the table, and
@@ -1845,6 +1986,49 @@ async def _shut(opened: _Open) -> None:
     if opened.browser is not None:
         await _quietly(opened.browser.close)
     await _quietly(opened.playwright.stop)
+
+
+def _a_job_for(pid: int) -> WindowsJob:
+    """A job of its own for the process ``pid``, which enters it: the driver of an opening."""
+    job = WindowsJob()
+    try:
+        job.assign(pid)
+    except OSError:
+        job.close()
+        raise
+    return job
+
+
+async def _temporary_of(driver: int, members: set[int]) -> list[Path]:
+    """The temporary folder of the browser the driver ``driver`` launched, read from **its main
+    process alone** — the driver's child named ``chrome.exe`` (:data:`TEMPORARY_FOLDER`), and a
+    member of the job read just before —, **kept only if** it is one of Playwright's temporary
+    profiles, a folder and not a reparse point, **whose parent is the driver's** ``TEMP``. Nothing
+    is ever taken away that somebody chose (M13.11, ADR 0075 §8)."""
+    argv = [POWERSHELL, "-NoProfile", "-NonInteractive", "-EncodedCommand"]
+    argv.append(encoded(TEMPORARY_FOLDER.replace("{driver}", str(int(driver)))))
+    try:
+        code, said = await spawn_powershell(argv, FOLDERS_SECONDS)
+    except OSError:
+        return []
+    if code != 0:
+        return []
+    temporary = Path(tempfile.gettempdir()).resolve()
+    found: list[Path] = []
+    for line in said.splitlines():
+        pid, _, folder = line.partition("\t")
+        if not pid.strip().isdigit() or int(pid) not in members or not folder:
+            continue
+        path = Path(folder.strip())
+        try:
+            seen = os.lstat(path)
+        except OSError:
+            continue
+        if getattr(seen, "st_file_attributes", 0) & REPARSE_POINT or not path.is_dir():
+            continue
+        if path.name.startswith(TEMPORARY_PROFILE) and path.parent.resolve() == temporary:
+            found.append(path)
+    return found
 
 
 async def _stopped_once_started(starting: asyncio.Task[Playwright]) -> None:
