@@ -62,7 +62,11 @@ from ela.infrastructure.machine import (
     UnsupportedSpeech,
     sweep_speech_files,
 )
-from ela.infrastructure.machine.account import PROFILE_VARIABLE, AccountChrome
+from ela.infrastructure.machine.account import (
+    PROFILE_VARIABLE,
+    AccountChrome,
+    window_environment,
+)
 from ela.infrastructure.machine.browser import PlaywrightBrowser
 from ela.infrastructure.machine.chrome import (
     InstalledChrome,
@@ -223,6 +227,10 @@ class NodeBrowser:
     """**Where the node remembers the last version a step of the browser succeeded with** — a file
     of its state folder, so the version outlives a restart (answer 274)."""
     version_of: Callable[[Path], str | None] = file_version
+    window_environment: Mapping[str, str] = field(default_factory=dict)
+    """**The environment of the window of the login** (300 (b); ADR 0079 §6): the closed one, with
+    the empty ``PATH``, and the ten variables of Windows with the values of this process — **read
+    once, at the start-up** (:func:`~ela.infrastructure.machine.account.window_environment`)."""
     accounts: AccountChrome | None = None
     """**The browser of ELA's profile on this node** (M13.11, S2, 8; ADR 0079): the installed
     Chrome on the folder of ``ELA_BROWSER_PROFILE_DIR``, built only on Windows, with the line of the
@@ -408,6 +416,7 @@ async def the_node_s_browser(
         removed,
         chrome=the_chrome,
         remembered=config.node.node_state_dir / CHROME_VERSION_FILE,
+        window_environment=window_environment(closed, environment),
         accounts=accounts,
     )
 

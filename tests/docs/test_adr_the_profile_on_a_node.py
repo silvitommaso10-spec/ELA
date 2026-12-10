@@ -20,7 +20,7 @@ ROOT: Final = Path(__file__).resolve().parents[2]
 ADRS: Final = ROOT / "docs" / "adr"
 ADR_PATH: Final = ADRS / "0079-the-profile-on-a-node.md"
 REVISED_MARK: Final = "**Rivista da ADR 0079 (M13.11)**"
-REVISED: Final[frozenset[str]] = frozenset({"0063", "0068", "0074"})
+REVISED: Final[frozenset[str]] = frozenset({"0024", "0063", "0068", "0074"})
 
 
 def adr_text() -> str:
@@ -67,3 +67,30 @@ def test_the_names_it_writes_are_the_code_s() -> None:
     assert {"browser.read_as_you", "browser.act_as_you"} <= {str(c) for c in VERIFIED_ON_THE_NODE}
     assert "`browser.login` resta sul Core" in text
     assert NOT_SAID == "the Restart Manager did not answer"
+
+
+def test_the_conseguenze_count_the_totals_of_today() -> None:
+    """The pin on today's totals, taken over from ADR 0075 (S2 adds the fortieth command): it moves
+    to the ADR that changes them."""
+    import tomllib
+
+    from ela.api.security import Kind
+    from ela.permissions import production_catalogue
+    from tests.architecture.rules import RULES
+    from tests.contracts.protocols import port_protocols
+    from tests.docs.test_adr_cli import coded_commands, commands_after_0063
+    from tests.docs.test_adr_composition import coded_routes
+
+    conseguenze = adr_text().split("## Conseguenze", 1)[1]
+    contracts = tomllib.loads((ROOT / "pyproject.toml").read_text(encoding="utf-8"))["tool"][
+        "importlinter"
+    ]["contracts"]
+
+    assert "**quaranta**" in conseguenze and len(coded_commands()) == 40
+    assert commands_after_0063() == {"node window"}
+    assert "**settantasette**" in conseguenze and len(RULES) == 77
+    assert "**sedici**" in conseguenze and len(contracts) == 16
+    assert "**trentasei**" in conseguenze and len(tuple(port_protocols())) == 36
+    assert "**settantadue**" in conseguenze and len(coded_routes()) == 72
+    assert "**ventidue**" in conseguenze and len(production_catalogue().specs()) == 22
+    assert "**sei**" in conseguenze and len(Kind) == 6

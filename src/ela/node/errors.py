@@ -9,7 +9,14 @@ from __future__ import annotations
 
 from typing import Final
 
-__all__ = ["CoreUnreachable", "NodeError", "NodeRevoked", "NotEnrolled", "TwinNode"]
+__all__ = [
+    "CoreUnreachable",
+    "NodeError",
+    "NodeRevoked",
+    "NotEnrolled",
+    "TwinNode",
+    "WindowRefused",
+]
 
 
 class NodeError(Exception):
@@ -45,6 +52,12 @@ class CoreUnreachable(NodeError):
     A ceiling and not an infinite wait, for the reason ADR 0023 §3 gives about TTLs: a process that
     never gives up on a Core that is never coming back is a process nobody will notice is useless.
     """
+
+
+class WindowRefused(NodeError):
+    """``ela node window`` did not open the window, and says why (M13.11, S2, 7; ADR 0079 §6): no
+    line of the browser or of the profile, no installed Chrome, a folder held or refused, a window
+    that did not open ELA's folder."""
 
 
 TWIN: Final = (

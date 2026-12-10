@@ -50,6 +50,7 @@ SPENDING_ADR_PATH = REPO_ROOT / "docs" / "adr" / "0057-spending-cap.md"
 PLANNER_ADR_PATH = REPO_ROOT / "docs" / "adr" / "0058-planner.md"
 POLICIES_ADR_PATH = REPO_ROOT / "docs" / "adr" / "0062-policies.md"
 ACCOUNTS_ADR_PATH = REPO_ROOT / "docs" / "adr" / "0063-browser-with-your-accounts.md"
+PROFILE_ON_A_NODE_ADR_PATH = REPO_ROOT / "docs" / "adr" / "0079-the-profile-on-a-node.md"
 ENV_EXAMPLE = REPO_ROOT / ".env.example"
 
 COMMAND_ROW = re.compile(
@@ -87,6 +88,7 @@ def adr_text() -> str:
             PLANNER_ADR_PATH,
             POLICIES_ADR_PATH,
             ACCOUNTS_ADR_PATH,
+            PROFILE_ON_A_NODE_ADR_PATH,
         )
     )
 
@@ -117,9 +119,17 @@ def commands_after_0061() -> set[str]:
 
 def commands_after_0062() -> set[str]:
     """The commands the ADRs after ADR 0062 added, read from them: what the test of ADR 0062 takes
-    away to keep counting the thirty-one it saw — ADR 0063's (M13.9)."""
+    away to keep counting the thirty-one it saw — ADR 0063's (M13.9), and the ones after it."""
     found = set(documented_commands_of(ACCOUNTS_ADR_PATH.read_text(encoding="utf-8")))
     assert found, "ADR 0063 documents a command"
+    return found | commands_after_0063()
+
+
+def commands_after_0063() -> set[str]:
+    """The commands the ADRs after ADR 0063 added, read from them: what the tests of ADR 0063 to
+    ADR 0077 take away to keep counting the thirty-nine they saw — ADR 0079's (M13.11, S2)."""
+    found = set(documented_commands_of(PROFILE_ON_A_NODE_ADR_PATH.read_text(encoding="utf-8")))
+    assert found, "ADR 0079 documents a command"
     return found
 
 
@@ -253,7 +263,7 @@ def test_there_are_thirty_nine_of_them() -> None:
     twenty-seven until ADR 0057 added ``ela spend``, the client of its, twenty-eight until ADR
     0062 added the three of ``ela policy``, and thirty-one until ADR 0063 added the three of
     ``ela vault`` and the five of ``ela browser``."""
-    assert len(coded_commands()) == 39
+    assert len(coded_commands() - commands_after_0063()) == 39  # ADR 0079's are later
 
 
 def test_the_commands_after_adr_0024_are_the_ones_the_later_adrs_add() -> None:
@@ -287,17 +297,19 @@ def test_the_commands_after_adr_0024_are_the_ones_the_later_adrs_add() -> None:
         "browser window hide",
         "browser open",
         "browser close",
+        "node window",
     }
 
 
-def test_only_two_commands_are_local_and_they_are_the_two_that_cannot_be_calls() -> None:
+def test_the_local_commands_are_the_ones_that_open_no_client() -> None:
     """``serve`` starts the process, ``init`` runs before there is one (ADR 0024 §2).
 
-    Still two, and that is the point of M12.3 having grown a species instead of widening this. The
-    reason in the line above is a claim about opening a client, and ``ela node run`` opens one —
-    letting it in here would have kept the assertion green and made it stop saying anything.
+    Two until M12.3, and that was the point of M12.3 having grown a species instead of widening
+    this: the reason is a claim about opening a client, and ``ela node run`` opens one. **Rewritten
+    openly in M13.11** (S2, 7; ADR 0079 §6): ``ela node window`` is the third, and for the same
+    reason — it opens no client: the window of the login runs on the PC, in the command's process.
     """
-    assert commands_of_species(LOCAL) == {"init", "serve"}
+    assert commands_of_species(LOCAL) == {"init", "serve", "node window"}
 
 
 def test_one_command_is_resident_and_it_is_the_one_whose_life_is_not_one_request() -> None:
@@ -382,10 +394,16 @@ def test_a_command_that_talks_to_ela_can_end_in_any_of_the_four_ways() -> None:
 
 def test_a_local_command_can_only_work_or_be_misconfigured() -> None:
     """``init`` and ``serve`` open no client, so nothing can refuse them and no port can be
-    closed to them: the two codes that belong to a client are not theirs to produce."""
+    closed to them: the two codes that belong to a client are not theirs to produce. **Rewritten
+    openly in M13.11** (ADR 0079 §6, revising ADR 0024 §2 and §6): ``ela node window`` opens no
+    client either, and **the machine it runs on can refuse it** — a folder of the profile held, or
+    unfit —, with ``1``; ``3`` stays a client's alone."""
     exits = documented_command_exits()
+    locals_ = commands_of_species(LOCAL)
 
-    assert all(exits[name] == {OK, CONFIGURATION} for name in commands_of_species(LOCAL))
+    assert all(exits[name] == {OK, CONFIGURATION} for name in locals_ - {"node window"})
+    assert exits["node window"] == {OK, REFUSED, CONFIGURATION}
+    assert all(UNREACHABLE not in exits[name] for name in locals_)
 
 
 def test_a_resident_command_can_end_in_any_of_the_four_ways() -> None:

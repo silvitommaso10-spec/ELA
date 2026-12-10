@@ -38,9 +38,11 @@ from ela.node.errors import (
     NodeRevoked,
     NotEnrolled,
     TwinNode,
+    WindowRefused,
 )
 from ela.node.runner import Node, declaration, envelope_of, forever
 from ela.node.state import NodeIdentity, read_identity, write_identity
+from ela.ports import BrowserError
 
 __all__ = [
     "CoreUnreachable",
@@ -53,6 +55,7 @@ __all__ = [
     "NotEnrolled",
     "Reply",
     "TwinNode",
+    "WindowRefused",
     "build_node",
     "declaration",
     "envelope_of",
@@ -60,6 +63,7 @@ __all__ = [
     "open_node_client",
     "read_identity",
     "run",
+    "window",
     "write_identity",
 ]
 
@@ -97,6 +101,37 @@ async def join_or_read(
 
 def _to_the_error_stream(line: str) -> None:
     print(line, file=sys.stderr, flush=True)
+
+
+async def window(
+    config: NodeConfig,
+    address: str | None,
+    *,
+    said: Callable[[str], None] = _to_the_error_stream,
+    browser: NodeBrowser | None = None,
+) -> tuple[str, ...]:
+    """**``ela node window``: the window of the login on this PC** (M13.11, S2, 7; ADR 0079 §6), in
+    the process of the command and never in the node's. The start-up of the node's browser, as
+    ``ela node run`` makes it — the line of the browser, the line of the profile, the installed
+    Chrome —, then the window of the profile's adapter (``window_alone``), on ``address`` if there
+    is one, in the environment read at the start-up; its end awaited. Returns what was still alive
+    in the window's job at its end, killed. ``browser`` is a seam of the tests'.
+
+    :raises WindowRefused: no profile here — the sentence of the start-up says why —, or a refusal
+    of the adapter's: a folder held or unfit, no Chrome, a window that did not open ELA's folder.
+    """
+    if browser is None:
+        browser = await the_node_s_browser(config, said=said)
+    accounts = browser.accounts
+    try:
+        if accounts is None:
+            raise WindowRefused(browser.said)
+        try:
+            return await accounts.window_alone(address, browser.window_environment)
+        except BrowserError as refused:
+            raise WindowRefused(str(refused)) from None
+    finally:
+        await browser.closed()
 
 
 async def run(

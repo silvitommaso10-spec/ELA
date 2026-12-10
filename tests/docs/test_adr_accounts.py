@@ -39,7 +39,7 @@ from tests.docs.node_additions import added_members as node_members
 from tests.docs.steps_additions import added_members as steps_members
 from tests.docs.steps_additions import rewritten_rows, rewritten_verifier_rows
 from tests.docs.test_adr_browser import CODE, TOOL_ROW, VERIFIER_ROW, codes
-from tests.docs.test_adr_cli import coded_commands
+from tests.docs.test_adr_cli import coded_commands, commands_after_0063
 from tests.docs.test_adr_composition import coded_routes
 from tests.docs.test_adr_placement import _rules_up_to
 from tests.docs.test_adr_planner import contracts_up_to
@@ -83,7 +83,7 @@ def test_the_conseguenze_count_the_totals_as_this_adr_saw_them() -> None:
     )
     assert "**settantadue**" in text and len(coded_routes()) == 72
     assert "**trentanove**" in text.split("i port diventano", 1)[1].split("le rotte", 1)[1]
-    assert len(coded_commands()) == 39
+    assert len(coded_commands() - commands_after_0063()) == 39
     # Eighteen the day this ADR was written: ADR 0066 (M13.13) added the files from the browser.
     assert "**diciotto**" in text and len(before_the_files()) == 18
     assert "**sei**" in text and len(Kind) == 6

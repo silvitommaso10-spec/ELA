@@ -134,3 +134,23 @@ def test_without_the_line_and_the_local_data_neither_is_among_the_places(
 
     assert THE_PROFILE not in own
     assert "the data folder of the installed Chrome" not in own
+
+
+async def test_the_environment_of_the_window_is_read_once_at_the_start_up(tmp_path: Path) -> None:
+    """300 (b): the closed environment with the empty ``PATH``, and the ten variables of Windows
+    with the values the process had at the start-up."""
+    environment = {"WINDIR": "C:\\Windows", "USERPROFILE": "C:\\Users\\you", "SECRET": "x"}
+    browser = await the_node_s_browser(
+        config(tmp_path, tmp_path / "ela-profile"),
+        said=lambda _: None,
+        system="Windows",
+        environment=environment,
+        chrome=lambda: InstalledChrome(CHROME, "158.0.8127.108"),
+        installed=_there,
+    )
+    environment["WINDIR"] = "changed later"
+
+    given = dict(browser.window_environment)
+
+    assert given["PATH"] == "" and given["WINDIR"] == "C:\\Windows"
+    assert given["USERPROFILE"] == "C:\\Users\\you" and "SECRET" not in given

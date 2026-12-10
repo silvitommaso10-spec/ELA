@@ -23,9 +23,9 @@ import typer
 from ela.cli.errors import REFUSED, UNREACHABLE, fail, handled
 from ela.composition import NodeConfig
 from ela.composition.settings import name_said
-from ela.node import CoreUnreachable, NodeError, run
+from ela.node import CoreUnreachable, NodeError, WindowRefused, run, window
 
-__all__ = ["NO_ROOT", "run_node"]
+__all__ = ["NO_ROOT", "run_node", "window_node"]
 
 NO_ROOT: Final = (
     "No ELA_FS_ROOT here: this node does not declare fs.read and fs.write, and the Core will not "
@@ -82,3 +82,30 @@ def run_node(
         # `Ctrl-C` is how a resident command is *meant* to end, so it is a success: the price of
         # dec. C, and for the Core a window that closed is a node that has gone quiet.
         typer.echo("")
+
+
+@handled
+def window_node(
+    address: Annotated[
+        str | None,
+        typer.Argument(help="The address of a site to open the window on; none for an empty one."),
+    ] = None,
+) -> None:
+    """Open the window of ELA's browser on this PC, to sign in to your sites by hand.
+
+    Run it in a second window of PowerShell, beside ``ela node run``: it reads the node's .env, and
+    opens the installed Chrome on the folder of ELA_BROWSER_PROFILE_DIR — never your own profile —,
+    with the preferences that keep it from saving passwords and from signing in to Google. Sign in
+    to each site once, then close the window: the sessions stay in the folder, and the steps «with
+    your accounts» sent to this PC use them, with no window (M13.11, ADR 0079 §6).
+    """
+    config = NodeConfig.load()
+    try:
+        killed = asyncio.run(window(config, address))
+    except WindowRefused as refused:
+        fail(REFUSED, str(refused))
+    except KeyboardInterrupt:
+        typer.echo("")
+        return
+    if killed:
+        typer.echo(f"Still alive at the end of the window, and closed: {', '.join(killed)}.")

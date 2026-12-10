@@ -119,18 +119,31 @@ lo tiene entro `HOLDS_SECONDS`, è chiusa e detta: **un Chrome che ripiegasse su
 sua fine si aspetta; ciò che resta vivo nel job alla fine è ucciso e nominato. **«E3 la finestra prima» non è misurata** (E:277;
 300 (d)): il lucchetto lo tengono il test con due processi e la prova.
 
-**Il comando `ela node window`**, che la chiama in una seconda finestra di PowerShell sul PC, **non è ancora nel codice**: arriva
-con il suo pezzo.
+**Il comando `ela node window [<indirizzo>]`**, in una seconda finestra di PowerShell sul PC, accanto a `ela node run`: un comando
+**locale** del nodo, che non apre un client e la cui vita è quella della finestra. Legge il `.env` del nodo, fa l'avvio del browser
+del nodo come `ela node run` — la riga del browser, quella del profilo, il Chrome installato — e chiama la finestra; senza il
+profilo, o con un rifiuto dell'adapter, dice perché ed esce con `1` (`WindowRefused`). **L'ambiente della finestra è letto una
+volta all'avvio**, nella composizione (`NodeBrowser.window_environment`). Ciò che alla fine resta vivo nel suo job è chiuso e detto;
+un `Ctrl-C` chiude la finestra ed esce con `0`.
+
+| `ela node window` | *(locale: la finestra del login sul PC)* | `0` `1` `2` |
 
 ## Conseguenze
 
 **Righe riviste** — gli ADR non si riscrivono: si leggono con questo accanto, e la riga «Stato:» di ciascuno lo dice,
 con la sezione di questo ADR a cui guardare.
 
+- **ADR 0024** §2 e §6 — i comandi locali sono tre: `ela node window` non apre un client, come `ela init` ed `ela serve`, ma la
+  macchina su cui gira può rifiutarlo — una cartella del profilo tenuta, o non adatta —, ed esce con `1`; `3` resta di un client
+  soltanto (§6).
 - **ADR 0063** §4 — «Solo sul Mac» e «mai il Chrome installato» cadono per un nodo Windows; «ciò che dura è la cartella» resta
   (§1).
 - **ADR 0068** §4 — i posti del nodo prendono la cartella del profilo e quella dei dati del Chrome installato (§4).
 - **ADR 0074** — lo stesso: nessuna lettura né scrittura di un nodo raggiunge quelle due cartelle (§4).
+
+Con questo ADR i comandi della CLI sono **quaranta**: il quarantesimo, `ela node window`, è di questo. Le regole di architettura
+restano **settantasette**; i contratti di import-linter **sedici**; i port **trentasei**, le rotte dell'API **settantadue**, le
+capability **ventidue**, le identità del middleware **sei**.
 
 ### Ciò che questo ADR dichiara e non risolve
 
