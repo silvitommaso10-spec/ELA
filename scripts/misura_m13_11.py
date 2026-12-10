@@ -171,8 +171,12 @@ is. Nothing in it is opened, read or listed but the program, at its exact path."
 PROTECTED: Final = frozenset({"(A;OICI;FA;;;SY)", "(A;OICI;FA;;;BA)", "(A;OICI;FA;;;OW)"})
 """The DACL ``mkdir(0o700)`` gives from Python 3.12.4 (ADR 0040 §2), read as
 ``tests/infrastructure/machine/test_acl_smoke.py`` reads it."""
-EXPECTED_ADAPTERS: Final = ("BrowserUnsupported", "BrowserUnsupported", "False")
-"""What A3.0 expects the code of today to answer on Windows (difference 7 of the SPEC)."""
+EXPECTED_ADAPTERS: Final = ("False", "BrowserUnsupported", "False")
+"""What A3.0 expects the code of today to answer on Windows (difference 7 of the SPEC).
+***Rewritten on 2026-12-10*** (M13.11, S2, 1; ADR 0079 §1): the adapter of the profile knows
+Windows now, and with no installed Chrome given it answers ``False``; it answered
+``BrowserUnsupported`` when part A was measured on the PC, with the code of then — that row is
+history, and this is what the code of the branch answers (the job of Windows, giro 48599713444)."""
 OPENJS: Final = "OpenJS Foundation"
 M8: Final[Mapping[str, tuple[str, str | None]]] = {
     "node.exe": ("Valid", OPENJS),

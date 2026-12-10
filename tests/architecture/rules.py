@@ -2263,6 +2263,13 @@ LAUNCHES = frozenset(
         ),
         (
             "infrastructure/machine/account.py",
+            "AccountChrome._started_in_a_job",
+            "create_subprocess_exec",
+            "the window of the login on a Windows node: its first argument after the program is "
+            "--user-data-dir=<the profile folder of ELA> (M13.11, S2, 7; ADR 0079 §6)",
+        ),
+        (
+            "infrastructure/machine/account.py",
             "AccountChrome._launched",
             "create_subprocess_exec",
             "the window of the login: its first argument is --user-data-dir=<the profile folder "

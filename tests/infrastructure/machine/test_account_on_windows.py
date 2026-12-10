@@ -22,14 +22,19 @@ from ela.infrastructure.machine.account import (
     MEASURED,
     NOT_SAID,
     PREFERENCES_FILE,
+    WINDOW_VARIABLES,
     AccountChrome,
     _prepared,
     reports_in,
+    window_arguments,
+    window_environment,
 )
 from ela.infrastructure.machine.holders import LOCKFILE, FolderLock
 from ela.ports import (
     PROFILE_PROCESS,
     PROFILE_WINDOW,
+    BrowserFailed,
+    BrowserNotInstalled,
     BrowserUnsupported,
     ProfileBusy,
     ProfileUnsafe,
@@ -259,3 +264,77 @@ async def test_on_windows_who_holds_the_folder_is_asked_of_the_restart_manager(
     tmp_path: Path, held: Holding, said: str | None
 ) -> None:
     assert await holding(tmp_path / "profile", held).occupied() == said
+
+
+# ----------------------------------------------------------------------------------------
+# The window of the login on a Windows node (S2, 7; 300 (b), (c); 298)
+# ----------------------------------------------------------------------------------------
+
+
+def test_the_window_s_line_has_its_folder_first_and_the_two_switches_of_the_pc(
+    tmp_path: Path, installed: Path
+) -> None:
+    profile = tmp_path / "profile"
+
+    argv = window_arguments(installed, profile, "https://example.com/")
+
+    assert argv[:3] == (str(installed), f"--user-data-dir={profile}", reports_in(profile))
+    assert "--disable-breakpad" in argv and "--disable-extensions" in argv
+    assert argv[-1] == "https://example.com/"
+    assert window_arguments(installed, profile, None)[-1] == "--disable-extensions"
+
+
+def test_the_window_s_environment_is_the_closed_one_and_the_ten_of_the_node() -> None:
+    node = {name: f"value of {name}" for name in WINDOW_VARIABLES}
+    node.update({"Path": "C:/Windows", "ELA_API_TOKEN": "x", "NODE_OPTIONS": "--y"})
+
+    given = window_environment({"PATH": "", "LANG": "C.UTF-8"}, node)
+
+    assert given == {
+        "PATH": "",
+        "LANG": "C.UTF-8",
+        **{n: f"value of {n}" for n in WINDOW_VARIABLES},
+    }
+
+
+def test_the_window_s_environment_takes_only_what_the_node_has() -> None:
+    assert window_environment({"PATH": ""}, {"windir": "C:/Windows"}) == {
+        "PATH": "",
+        "WINDIR": "C:/Windows",
+    }
+
+
+async def test_the_window_is_refused_on_a_system_nobody_measured(tmp_path: Path) -> None:
+    with pytest.raises(BrowserUnsupported):
+        await chrome(tmp_path / "profile", system="Darwin").window_alone(None, {})
+
+
+@pytest.mark.parametrize(
+    "address", ["--remote-debugging-port=9222", "file:///C:/", "chrome://settings"]
+)
+async def test_the_window_opens_on_the_address_of_a_site_or_on_none(
+    tmp_path: Path, installed: Path, address: str
+) -> None:
+    made = holding(tmp_path / "profile", Holding())
+    made._chrome = installed
+
+    with pytest.raises(BrowserFailed, match="address of a site"):
+        await made.window_alone(address, {})
+
+
+async def test_the_window_is_not_opened_on_a_folder_somebody_holds(
+    tmp_path: Path, installed: Path
+) -> None:
+    made = holding(tmp_path / "profile", Holding("Google Chrome"))
+    made._chrome = installed
+
+    with pytest.raises(ProfileBusy) as busy:
+        await made.window_alone(None, {})
+
+    assert busy.value.names == ("Google Chrome",)
+    assert FolderLock(tmp_path / "profile").take() is True, "and the lock is let go"
+
+
+async def test_the_window_without_the_installed_chrome_is_said(tmp_path: Path) -> None:
+    with pytest.raises(BrowserNotInstalled):
+        await holding(tmp_path / "profile", Holding()).window_alone(None, {})

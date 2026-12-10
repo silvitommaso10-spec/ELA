@@ -102,6 +102,26 @@ fermata (ADR 0080):
 «con i tuoi account» vede due profili diversi** secondo la macchina che vincono i pesi: sul Mac il profilo del Mac, sul PC quello
 del PC, con login fatti a mano in due finestre diverse. Detto a voce alta; il proprietario è M13.8.
 
+### 6. La finestra del login sul PC (S2, 7; 298; 300 (b), (c))
+
+**La sola finestra di ELA sul PC**, e mai nel processo del nodo: la apre `window_alone` dell'adapter del profilo, **con lo stesso
+sguardo e la stessa preparazione della finestra del prodotto** — la cartella e i suoi controlli (§2), le preferenze che tengono il
+browser dal salvare le password e dal registrare un account Google —, **il lucchetto e il Restart Manager** (§3): su una cartella
+tenuta è rifiutata, con chi la tiene. **Il Chrome installato da solo** (`window_arguments`): il programma, **`--user-data-dir` per
+primo**, la cartella dei rapporti dei crash, gli argomenti della finestra del Mac e **i due del PC** — `--disable-breakpad` (285; il
+PC soltanto, 298) e `--disable-extensions` (300 (c); nella finestra non misurato: lo esercita la prova) —, e l'indirizzo di un sito,
+se c'è, per ultimo. **L'ambiente** (`window_environment`, 300 (b)): quello chiuso, con il `PATH` vuoto, più `HOMEDRIVE`, `HOMEPATH`,
+`LOGONSERVER`, `SYSTEMDRIVE`, `SYSTEMROOT`, `TEMP`, `USERDOMAIN`, `USERNAME`, `USERPROFILE` e `WINDIR` con i valori del processo —
+**misurati tutti insieme**: quale delle dieci serva davvero non è misurato. **Creata sospesa, messa in un job suo e poi fatta
+ripartire**: niente di ciò che avvia nasce fuori. **Il lucchetto si lascia quando un processo del suo job tiene `lockfile`** della
+cartella di ELA; una finestra che finisce subito — Chrome esce con il codice 21 su una cartella che un altro tiene (C3) —, o che non
+lo tiene entro `HOLDS_SECONDS`, è chiusa e detta: **un Chrome che ripiegasse su un altro profilo non apre quella cartella**. Poi la
+sua fine si aspetta; ciò che resta vivo nel job alla fine è ucciso e nominato. **«E3 la finestra prima» non è misurata** (E:277;
+300 (d)): il lucchetto lo tengono il test con due processi e la prova.
+
+**Il comando `ela node window`**, che la chiama in una seconda finestra di PowerShell sul PC, **non è ancora nel codice**: arriva
+con il suo pezzo.
+
 ## Conseguenze
 
 **Righe riviste** — gli ADR non si riscrivono: si leggono con questo accanto, e la riga «Stato:» di ciascuno lo dice,

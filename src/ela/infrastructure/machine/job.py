@@ -21,7 +21,7 @@ import ntpath
 from dataclasses import dataclass
 from typing import Any, Final
 
-__all__ = ["JobMember", "WindowsJob"]
+__all__ = ["CREATE_SUSPENDED", "JobMember", "WindowsJob", "resumed"]
 
 KILL_ON_JOB_CLOSE: Final = 0x2000
 JOB_EXTENDED_LIMITS: Final = 9
@@ -225,6 +225,33 @@ class WindowsJob:
         if self._handle:
             self._k32.CloseHandle(self._handle)
             self._handle = None
+
+
+PROCESS_SUSPEND_RESUME: Final = 0x0800
+CREATE_SUSPENDED: Final = 0x00000004
+"""The flag a process is created with so that it enters its job **before it starts anything**: the
+window of the login (M13.11, S2, 7) is created suspended, put in its job, and resumed."""
+
+
+def resumed(pid: int) -> None:
+    """Let the process ``pid``, created suspended, run.
+
+    :raises OSError: when it cannot be opened or resumed.
+    """
+    import ctypes
+
+    kernel32 = ctypes.WinDLL("kernel32", use_last_error=True)  # type: ignore[attr-defined]
+    ntdll = ctypes.WinDLL("ntdll")  # type: ignore[attr-defined]
+    kernel32.OpenProcess.restype = ctypes.c_void_p
+    process = kernel32.OpenProcess(PROCESS_SUSPEND_RESUME, False, pid)
+    if not process:
+        raise OSError(_last_error(), "OpenProcess")
+    try:
+        status = int(ntdll.NtResumeProcess(ctypes.c_void_p(process)))
+        if status != 0:
+            raise OSError(status, "NtResumeProcess")
+    finally:
+        kernel32.CloseHandle(ctypes.c_void_p(process))
 
 
 def _last_error() -> int:

@@ -116,7 +116,7 @@ class FakePc:
     installed_chrome: bool = False
     signatures: dict[str, tuple[str, str]] = field(default_factory=dict)
     launches: dict[str, str] = field(default_factory=dict)
-    adapters: tuple[str, str, str] = ("BrowserUnsupported", "BrowserUnsupported", "False")
+    adapters: tuple[str, str, str] = ("False", "BrowserUnsupported", "False")
     reads: dict[str, str] = field(default_factory=dict)
     cookie_found: bool = True
     running: tuple[str, ...] = ("Default", "SingletonLock", "lockfile")
@@ -1277,9 +1277,12 @@ def test_a2_compares_the_files_of_m8_and_says_a_browser_that_is_not_there(
 @pytest.mark.parametrize(
     ("answers", "expected"),
     [
-        (("BrowserUnsupported", "BrowserUnsupported", "False"), ("PASSATO", False)),
-        (("BrowserUnsupported", "BrowserUnsupported", "True"), ("RIAPRE", False)),
-        (("False", "BrowserUnsupported", "False"), ("RIAPRE", False)),
+        # Rewritten on 2026-12-10 (M13.11, S2, 1; ADR 0079 §1): the adapter of the profile knows
+        # Windows, and answers ``False`` with no installed Chrome given; what it answered when part
+        # A was measured, ``BrowserUnsupported``, reopens the row now.
+        (("False", "BrowserUnsupported", "False"), ("PASSATO", False)),
+        (("False", "BrowserUnsupported", "True"), ("RIAPRE", False)),
+        (("BrowserUnsupported", "BrowserUnsupported", "False"), ("RIAPRE", False)),
     ],
 )
 def test_a3_0_reads_the_adapters_of_today_against_difference_7(

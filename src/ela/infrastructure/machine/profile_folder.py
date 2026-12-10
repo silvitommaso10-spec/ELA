@@ -224,6 +224,7 @@ class SystemLook:
             ctypes.POINTER(ctypes.c_void_p),
             ctypes.POINTER(ctypes.c_void_p),
         ]
+        _signed(advapi32, kernel32)
         wanted = self.OWNER_INFORMATION | self.DACL_INFORMATION
         owner, dacl, descriptor = ctypes.c_void_p(), ctypes.c_void_p(), ctypes.c_void_p()
         said = advapi32.GetNamedSecurityInfoW(
@@ -257,7 +258,7 @@ class SystemLook:
 
         advapi32 = ctypes.WinDLL("advapi32", use_last_error=True)  # type: ignore[attr-defined]
         kernel32 = ctypes.WinDLL("kernel32", use_last_error=True)  # type: ignore[attr-defined]
-        kernel32.GetCurrentProcess.restype = wintypes.HANDLE
+        _signed(advapi32, kernel32)
         token = wintypes.HANDLE()
         if not advapi32.OpenProcessToken(
             kernel32.GetCurrentProcess(), self.TOKEN_QUERY, ctypes.byref(token)
@@ -273,7 +274,7 @@ class SystemLook:
                 raise OSError(ctypes.get_last_error(), "GetTokenInformation")  # type: ignore[attr-defined]
             sid = ctypes.cast(buffer, ctypes.POINTER(ctypes.c_void_p))[0]
             text = wintypes.LPWSTR()
-            if not advapi32.ConvertSidToStringSidW(ctypes.c_void_p(sid), ctypes.byref(text)):
+            if not advapi32.ConvertSidToStringSidW(sid, ctypes.byref(text)):
                 raise OSError(ctypes.get_last_error(), "ConvertSidToStringSidW")  # type: ignore[attr-defined]
             try:
                 return str(text.value)
@@ -289,3 +290,40 @@ class SystemLook:
 
     def onedrive(self) -> tuple[Path, ...]:
         return onedrive_roots(self._environment)
+
+
+def _signed(advapi32: object, kernel32: object) -> None:
+    """The signatures of the calls :class:`SystemLook` makes, declared whole — **a handle is a
+    pointer**: with no ``argtypes`` ``ctypes`` passes it as an ``int``, and the pseudo-handle of
+    the process, ``-1`` as a pointer, does not fit one (the job of Windows, giro 48599713444)."""
+    import ctypes
+    from ctypes import wintypes
+
+    handle, dword, boolean = wintypes.HANDLE, wintypes.DWORD, wintypes.BOOL
+    for library, name, restype, argtypes in (
+        (kernel32, "GetCurrentProcess", handle, []),
+        (kernel32, "CloseHandle", boolean, [handle]),
+        (kernel32, "LocalFree", ctypes.c_void_p, [ctypes.c_void_p]),
+        (advapi32, "OpenProcessToken", boolean, [handle, dword, ctypes.POINTER(handle)]),
+        (
+            advapi32,
+            "GetTokenInformation",
+            boolean,
+            [handle, ctypes.c_int, ctypes.c_void_p, dword, ctypes.POINTER(dword)],
+        ),
+        (
+            advapi32,
+            "ConvertSidToStringSidW",
+            boolean,
+            [ctypes.c_void_p, ctypes.POINTER(wintypes.LPWSTR)],
+        ),
+        (
+            advapi32,
+            "ConvertSecurityDescriptorToStringSecurityDescriptorW",
+            boolean,
+            [ctypes.c_void_p, dword, dword, ctypes.POINTER(wintypes.LPWSTR), ctypes.c_void_p],
+        ),
+    ):
+        function = getattr(library, name)
+        function.restype = restype
+        function.argtypes = argtypes

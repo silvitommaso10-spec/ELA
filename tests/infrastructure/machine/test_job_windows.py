@@ -14,7 +14,7 @@ import sys
 import time
 from pathlib import Path
 
-from ela.infrastructure.machine.job import WindowsJob
+from ela.infrastructure.machine.job import CREATE_SUSPENDED, WindowsJob, resumed
 from tests import machines
 
 pytestmark = machines.needs(machines.WINDOWS, why="a Job Object is of Windows")
@@ -29,16 +29,10 @@ def a_waiting_tree(job: WindowsJob) -> subprocess.Popen[bytes]:
         [str(CMD), "/c", "ping", "-n", "30", "127.0.0.1"],
         stdout=subprocess.DEVNULL,
         stderr=subprocess.DEVNULL,
-        creationflags=subprocess.CREATE_SUSPENDED,  # type: ignore[attr-defined]
+        creationflags=CREATE_SUSPENDED,
     )
     job.assign(started.pid)
-    import ctypes
-
-    ntdll = ctypes.WinDLL("ntdll")  # type: ignore[attr-defined]
-    kernel32 = ctypes.WinDLL("kernel32")  # type: ignore[attr-defined]
-    handle = kernel32.OpenProcess(0x0800, False, started.pid)
-    ntdll.NtResumeProcess(handle)
-    kernel32.CloseHandle(handle)
+    resumed(started.pid)
     return started
 
 
@@ -139,17 +133,11 @@ def test_a_child_that_asks_to_leave_the_job_stays_inside(tmp_path: Path) -> None
     child = subprocess.Popen(
         [sys.executable, str(asking)],
         stdout=subprocess.PIPE,
-        creationflags=subprocess.CREATE_SUSPENDED,  # type: ignore[attr-defined]
+        creationflags=CREATE_SUSPENDED,
     )
     try:
         job.assign(child.pid)
-        import ctypes
-
-        ntdll = ctypes.WinDLL("ntdll")  # type: ignore[attr-defined]
-        kernel32 = ctypes.WinDLL("kernel32")  # type: ignore[attr-defined]
-        handle = kernel32.OpenProcess(0x0800, False, child.pid)
-        ntdll.NtResumeProcess(handle)
-        kernel32.CloseHandle(handle)
+        resumed(child.pid)
         said, _ = child.communicate(timeout=30)
         assert said.decode().strip() == "refused"
     finally:
