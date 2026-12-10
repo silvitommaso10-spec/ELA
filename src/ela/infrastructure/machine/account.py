@@ -102,6 +102,8 @@ from ela.infrastructure.machine.browser import (
     _Open,
     registry_folder,
 )
+from ela.infrastructure.machine.chrome import launchable
+from ela.infrastructure.machine.profile_folder import FolderLook, SystemLook, refusal
 from ela.ports import (
     HELD,
     HELD_IN_PART,
@@ -161,7 +163,13 @@ EXECUTABLE: Final = (
     "chrome-mac*/Google Chrome for Testing.app/Contents/MacOS/Google Chrome for Testing"
 )
 SUPPORTED: Final = "Darwin"
-"""The one system the browser with the profile runs on today (M13.9, «Out of scope»)."""
+"""The system the browser with the profile ran on alone until M13.11 (M13.9, «Out of scope»): a
+Mac, with Chrome for Testing of the lock."""
+WINDOWS: Final = "Windows"
+MEASURED: Final = frozenset({SUPPORTED, WINDOWS})
+"""**The systems measured** (M13.11, S2, 1; ADR 0079): a Mac with Chrome for Testing, as before;
+a Windows node with **the installed Chrome**, launched by its path and never by a channel, on the
+folder of ELA's profile. A system nobody measured says so at its first use."""
 WINDOW_NAME: Final = "Google Chrome for Testing"
 """What the window is called when ELA says it killed it."""
 
@@ -679,7 +687,10 @@ def _prepared(profile: Path, *, driven: bool) -> str | None:
     # and the file is then made new, by this call and through no link: nothing a link leads to
     # is ever written.
     fresh.unlink(missing_ok=True)
-    flags = os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW
+    # ``O_NOFOLLOW`` where this Python has it: on Windows it has not (M13.11, S2, 4), and the file
+    # is made all the same by ``O_EXCL`` on a name just taken away — a link put back there in
+    # between fails the making, never followed — and below a ``Default`` looked at before.
+    flags = os.O_WRONLY | os.O_CREAT | os.O_EXCL | getattr(os, "O_NOFOLLOW", 0)
     descriptor = os.open(fresh, flags, PREFERENCES_MODE)
     with os.fdopen(descriptor, "w", encoding="utf-8") as handle:
         handle.write(written)
@@ -823,6 +834,8 @@ class AccountChrome(PlaywrightBrowser):
         ended: Callable[[str | None, float], Awaitable[None]] = _nobody_is_told,
         on_a_screen: Callable[[], Awaitable[bool]] = _no_screen_was_said,
         unforgotten: Callable[[str], None] = _nobody_is_told_of_the_history,
+        executable: Path | None = None,
+        look: FolderLook | None = None,
     ) -> None:
         super().__init__(
             stopping,
@@ -831,7 +844,12 @@ class AccountChrome(PlaywrightBrowser):
             system=system,
             closing=closing,
             killed=killed,
+            executable=executable,
         )
+        self._look = look
+        """**What Windows says of the folder** (M13.11, S2, 2–3): its owner and DACL, junctions,
+        the network, Chrome's data folder, OneDrive. ``None`` takes the system's own, at the
+        first look; the tests name a fake."""
         self._profile = profile
         self._shown = shown
         self._ended = ended
@@ -851,9 +869,15 @@ class AccountChrome(PlaywrightBrowser):
     # The binary -----------------------------------------------------------------------------
 
     def _executable(self) -> Path | None:
-        """Chrome for Testing, where Playwright would launch it from: a look at a file."""
-        if self._system != SUPPORTED:
+        """Chrome for Testing, where Playwright would launch it from: a look at a file. **On a
+        Windows node the installed Chrome** the start-up found, if it is still a file to launch
+        (M13.11, S2, 1)."""
+        if self._system not in MEASURED:
             raise BrowserUnsupported(self._system)
+        if self._system == WINDOWS:
+            if self._chrome is None or launchable(self._chrome) is not None:
+                return None
+            return self._chrome
         folder = registry_folder(CHROME, os.environ, self._system)
         assert folder is not None  # noqa: S101 — the registry knows the supported system
         return next((found for found in sorted(folder.glob(EXECUTABLE)) if found.is_file()), None)
@@ -865,8 +889,14 @@ class AccountChrome(PlaywrightBrowser):
     def _launch(self) -> dict[str, Any]:
         profile = self._profile
         assert profile is not None  # noqa: S101 — a launch is on a folder found usable
+        # **Which Chrome** (M13.11, S2, 1): on a Mac Chrome for Testing by Playwright's channel; on
+        # a Windows node the installed one, by its path — never a channel, which on Windows looks
+        # first where the user writes. A statement and not a ternary (architecture rule 37).
+        which: dict[str, Any] = {"channel": CHROME}
+        if self._system == WINDOWS:
+            which = {"executable_path": str(self._chrome)}
         return {
-            "channel": CHROME,
+            **which,
             "headless": not (self._with_a_window or self._shown()),
             "chromium_sandbox": True,
             "args": [*LAUNCH_ARGUMENTS, reports_in(profile)],
@@ -912,6 +942,9 @@ class AccountChrome(PlaywrightBrowser):
                 f"the folder of {PROFILE_VARIABLE} is named as the temporary profiles ELA takes "
                 "away after it kills a browser: give it another name"
             )
+        if self._system == WINDOWS:
+            self._checked_on_windows(profile)
+            return
         try:
             found = profile.lstat()
         except FileNotFoundError:
@@ -944,6 +977,29 @@ class AccountChrome(PlaywrightBrowser):
                 "is not a folder: ELA reads and writes the profile of its own browser, and "
                 "nothing a link leads to"
             )
+
+    def _checked_on_windows(self, profile: Path) -> None:
+        """**The folder on a Windows node** (M13.11, S2, 2–3; ADR 0079): made by the node with
+        ``mkdir(0o700)`` — since Python 3.12.4 a protected DACL for the owner, the system and the
+        administrators — if it is not there; then, at every look, what :func:`refusal` says on its
+        final path: not inside Chrome's data folder nor holding it, not under OneDrive, not a
+        junction nor with a junction for ``Default``, not on the network, its DACL the one made and
+        its owner the user of this process. ``st_mode`` and ``st_uid`` say nothing there."""
+        look = self._look if self._look is not None else SystemLook()
+        self._look = look
+        try:
+            found = profile.lstat()
+        except FileNotFoundError:
+            with contextlib.suppress(FileExistsError):
+                profile.mkdir(mode=PROFILE_MODE, parents=True)
+            found = profile.lstat()
+        if look.reparse(profile) or not stat.S_ISDIR(found.st_mode):
+            raise ProfileUnsafe(
+                f"the folder of {PROFILE_VARIABLE} is a junction or a link, or is not a folder"
+            )
+        refused = refusal(profile, look)
+        if refused is not None:
+            raise ProfileUnsafe(f"the folder of {PROFILE_VARIABLE} is refused: {refused}")
 
     def _mine(self) -> str | None:
         """What this adapter itself has on the folder: a step of ELA's, a page a task keeps
@@ -1070,7 +1126,7 @@ class AccountChrome(PlaywrightBrowser):
     async def _folder(self) -> Path:
         """The folder, fit to be used: asked of the disk at every call, and **only on the system
         this browser runs on** — anywhere else no use of it looks at a folder, or makes one."""
-        if self._system != SUPPORTED:
+        if self._system not in MEASURED:
             raise BrowserUnsupported(self._system)
         return await asyncio.to_thread(self._usable)
 
@@ -1141,7 +1197,7 @@ class AccountChrome(PlaywrightBrowser):
 
     async def can_show(self) -> bool:
         self._refuse_if_stopping()
-        if self._system != SUPPORTED:
+        if self._system not in MEASURED:
             raise BrowserUnsupported(self._system)
         return await self._on_a_screen()
 
