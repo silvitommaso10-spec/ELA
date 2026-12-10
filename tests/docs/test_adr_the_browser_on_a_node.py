@@ -121,3 +121,12 @@ def test_the_question_of_a_gesture_on_a_node_and_the_chain_of_pages_are_the_code
     assert f"«{UNSEEN_PAGE}» (`UNSEEN_PAGE`)" in text
     assert "`NODE_NAME_PATTERN`" in text and "al più 64" in text and "{1,64}" in NODE_NAME_PATTERN
     assert f"`{Refusal.NO_PAGE_TO_CONTINUE.value}`" in text
+
+
+def test_the_remembered_version_is_written_with_its_code_and_its_file() -> None:
+    from ela.composition.node import CHROME_VERSION_FILE
+    from ela.ports import CHROME_CHANGED
+
+    text = ADR_PATH.read_text(encoding="utf-8")
+    assert CHROME_CHANGED == "browser.chrome_changed" and f"`{CHROME_CHANGED}`" in text
+    assert f"`{CHROME_VERSION_FILE}`" in text

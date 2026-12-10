@@ -225,7 +225,9 @@ async def envelope_of(world: NodeWorld, order: Mapping[str, Any]) -> dict[str, A
         looked = await browser.killed_under(str(decision.step_id))
         if looked:
             envelope["output"] = {**envelope["output"], KILLED: _added(envelope["output"], looked)}
-    return envelope
+    # **The version of Chrome** (M13.11, ADR 0075 §4; answer 274): written after a step that
+    # succeeded, and a launch that failed with another one is «Chrome changed».
+    return await asyncio.to_thread(world.browser.judged, capability, envelope)
 
 
 def _added(output: Mapping[str, Any], names: tuple[str, ...]) -> dict[str, int]:

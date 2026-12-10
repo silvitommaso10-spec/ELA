@@ -126,6 +126,7 @@ __all__ = [
     "BrowserNotInstalled",
     "BrowserStopped",
     "BrowserUnsupported",
+    "CHROME_CHANGED",
     "CONTINUES",
     "CallRequest",
     "CapabilityRegistryPort",
@@ -1301,6 +1302,12 @@ class ApprovalStore(Protocol):
         fact, as for ``consume``. The check and the write are one atomic step: of two concurrent
         answers exactly one is recorded."""
 
+
+CHROME_CHANGED: Final = "browser.chrome_changed"
+"""A launch of the installed Chrome, or its protocol, failed on a node **and its version is not
+the one the last step of the browser succeeded with** (M13.11, ADR 0075 §4; answer 274): «Chrome
+changed», with the two versions — not an error like any other. Chrome updates itself; the sandbox
+measured is the version measured, and part E of the measure is run again."""
 
 NO_SITES: Final = "node.no_sites"
 """A node did not run a read of the browser because its order came without the sites of its

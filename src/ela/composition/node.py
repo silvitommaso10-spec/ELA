@@ -26,7 +26,7 @@ from dataclasses import dataclass, field
 from enum import StrEnum
 from pathlib import Path
 from types import MappingProxyType
-from typing import Final
+from typing import Any, Final
 
 from ela.composition.errors import ConfigurationError
 from ela.composition.root import (
@@ -46,7 +46,14 @@ from ela.composition.system import (
     without_node_variables,
 )
 from ela.devices import UnsupportedOperatingSystemError, operating_system
-from ela.domain import OperatingSystem, StepId, TaskId
+from ela.domain import (
+    CapabilityId,
+    ErrorMetadata,
+    ExecutionStatus,
+    OperatingSystem,
+    StepId,
+    TaskId,
+)
 from ela.infrastructure.machine import (
     AFPLAY,
     OnlineSpeechCommand,
@@ -56,8 +63,15 @@ from ela.infrastructure.machine import (
     sweep_speech_files,
 )
 from ela.infrastructure.machine.browser import PlaywrightBrowser
-from ela.infrastructure.machine.chrome import InstalledChrome, NoInstalledChrome, installed_chrome
+from ela.infrastructure.machine.chrome import (
+    InstalledChrome,
+    NoInstalledChrome,
+    file_version,
+    installed_chrome,
+)
+from ela.permissions import BROWSER_ACT, BROWSER_READ
 from ela.ports import (
+    CHROME_CHANGED,
     Browser,
     BrowserUnsupported,
     Clock,
@@ -82,6 +96,8 @@ from ela.tools import (
     node_tools,
     node_verifiers,
 )
+from ela.tools.browser import FAILED as BROWSER_FAILED
+from ela.tools.browser import NOT_INSTALLED as BROWSER_NOT_INSTALLED
 from ela.tools.disk import Disk
 from ela.tools.terminal import CLOSED_PATH, LANGUAGE
 
@@ -199,6 +215,43 @@ class NodeBrowser:
     """The origin of a site, ``https`` in production — **the named seam** a test of the real
     browser on a node replaces with a server of loopback, as ``Browsing.origin`` on the Core
     (M13.11, S1, 8); a test holds that production stays ``https``."""
+    chrome: InstalledChrome | None = None
+    """The installed Chrome the start-up found, on Windows: whose version is read again after a
+    step (answer 274)."""
+    remembered: Path | None = None
+    """**Where the node remembers the last version a step of the browser succeeded with** — a file
+    of its state folder, so the version outlives a restart (answer 274)."""
+    version_of: Callable[[Path], str | None] = file_version
+
+    def judged(self, capability: CapabilityId, envelope: dict[str, Any]) -> dict[str, Any]:
+        """**What a step of the browser says of the Chrome it ran in** (M13.11, ADR 0075 §4;
+        answer 274): a step that succeeded writes its version down; **a launch or a protocol that
+        failed with a version that is not the one written** is «Chrome changed», with the two
+        versions — the code :data:`~ela.ports.CHROME_CHANGED` —, and nothing else of the envelope
+        changes. A version that cannot be read, or nothing written yet, says nothing."""
+        if self.chrome is None or self.remembered is None or capability not in BROWSER_STEPS:
+            return envelope
+        now = self.version_of(self.chrome.path)
+        status = envelope.get("status")
+        if status == ExecutionStatus.SUCCEEDED.value:
+            if now is not None and now != _read(self.remembered):
+                self.remembered.write_text(now, encoding="utf-8")
+            return envelope
+        error = envelope.get("error")
+        code = error.get("code") if isinstance(error, dict) else None
+        before = _read(self.remembered)
+        if code not in CHROME_FAILURES or now is None or before is None or now == before:
+            return envelope
+        changed = ErrorMetadata(
+            code=CHROME_CHANGED,
+            message=(
+                f"Chrome changed: the last step of the browser succeeded with {before}, and this "
+                f"one ran with {now}. The sandbox measured is of the version measured: run part E "
+                "of the measure again (docs/GETTING_STARTED.md)"
+            ),
+            tool_name=str(error.get("tool_name")) if isinstance(error, dict) else None,
+        )
+        return {**envelope, "error": changed.model_dump(mode="json")}
 
     async def closed(self, grace: Callable[[], Awaitable[None]] | None = None) -> tuple[str, ...]:
         """**The node's close of its browser, with the limit of** ``ela serve``'s (M13.4e; S1, 5):
@@ -229,6 +282,22 @@ def killed_at_the_end(names: tuple[str, ...]) -> str:
         f"ela: the browser of this node did not close within {BROWSER_CLOSE_GRACE_SECONDS} s of "
         f"its end: {KILLED} — {counted(names)}"
     )
+
+
+CHROME_FAILURES: Final = frozenset({BROWSER_FAILED, BROWSER_NOT_INSTALLED})
+"""The codes of a launch or of a protocol that failed: the ones a changed Chrome can explain."""
+BROWSER_STEPS: Final = frozenset({BROWSER_READ, BROWSER_ACT})
+"""The steps of the node's browser (S1); S2 adds the two «with your accounts»."""
+CHROME_VERSION_FILE: Final = "chrome-version"
+"""The file of the node's state folder that keeps the last version of Chrome a step succeeded
+with (answer 274)."""
+
+
+def _read(path: Path) -> str | None:
+    try:
+        return path.read_text(encoding="utf-8").strip() or None
+    except OSError:
+        return None
 
 
 async def _the_shell_is_there(browser: PlaywrightBrowser) -> bool:
@@ -267,12 +336,14 @@ async def the_node_s_browser(
     if environment is None:
         environment = os.environ
     executable: Path | None = None
+    the_chrome: InstalledChrome | None = None
     line = "The browser of this node: the Chrome Headless Shell of the lock."
     if system == "Windows":
         found = await asyncio.to_thread(chrome)
         if isinstance(found, NoInstalledChrome):
             return NodeBrowser(f"No browser on this node: {found.reason}.")
         executable = found.path
+        the_chrome = found
         line = f"The browser of this node: Chrome {found.version}, {found.path}."
         if found.thirty_two_bits:
             line += " This Python is a 32-bit one: the system gave it Program Files (x86)."
@@ -309,7 +380,14 @@ async def the_node_s_browser(
                 "here (uv run playwright install --only-shell chromium)."
             )
     removed = without_node_variables(environment)
-    return NodeBrowser(line, adapter, stopping, removed)
+    return NodeBrowser(
+        line,
+        adapter,
+        stopping,
+        removed,
+        chrome=the_chrome,
+        remembered=config.node.node_state_dir / CHROME_VERSION_FILE,
+    )
 
 
 @dataclass(frozen=True, slots=True)

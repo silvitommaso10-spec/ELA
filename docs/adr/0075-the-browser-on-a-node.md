@@ -130,6 +130,13 @@ misurano «E2 senza account» — ogni renderer chiuso per il sistema e per `chr
 `--no-sandbox` (E:162) — ed «E7 S1 tutto insieme». **In sicurezza, a voce alta: il sandbox misurato vale per la versione
 misurata**, 158.0.8127.108 (E:13). Lo shell del Mac resta com'è (M13.4d).
 
+**La versione ricordata** (risposta 274): il nodo scrive nella sua cartella di stato, nel file `chrome-version`, la versione con
+cui un passo del browser è riuscito — riletta dopo il passo, dal file —, e la versione sopravvive a un riavvio. **Un lancio o un
+protocollo falliti** — `browser.failed`, `browser.not_installed` — **con una versione che non è quella scritta** non sono un
+errore come un altro: il codice diventa `browser.chrome_changed`, e il messaggio dice le due versioni e che la parte E della
+misura si rifà; il resto della busta non cambia. Una versione che non si legge, o niente scritto ancora, non dicono niente; il nodo
+con lo shell del lock non ricorda niente. Lo tengono i test della versione, con il runner del nodo che consegna il codice.
+
 ### 5. Il confine di una lettura viaggia nel suo ordine (risposta 273)
 
 **Il nodo non legge `ELA_BROWSER_SITES`**, e i suoi tool del browser nascono senza siti. **L'ordine di `browser.read` porta
