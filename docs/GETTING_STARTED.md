@@ -9542,6 +9542,448 @@ scopes
 
 La riga `scopes` c'è: la frase manda lì, e lì si legge lo scope di ogni capability.
 
+## 37. Il browser sul PC: la prova a mano di M13.11
+
+> **Scritta con l'implementazione il 2026-12-10** (`milestones/M13.11.md`, «La prova a mano — una sola, sul Mac e sul PC», e le
+> risposte 312 e 317–322 del revisore), e `tests/docs/test_prova_m13_11.py` tiene lo script allineato a questa sezione. La si fa
+> **sul Mac e sul PC**, sull'**ultimo commit del branch** `m13.11-il-browser-sul-pc`, con lo script `scripts/prova_m13_11.py` sul Mac.
+> **La prova non la fa un agente.** Gli strati che prova: **S1** — il browser senza account sul PC —, **S2** — il profilo di ELA sul PC e
+> la finestra del login — e **la fermata** — il «ferma» che raggiunge il PC prima del punto. **S4 non c'è ancora**: il suo passo si
+> scrive con il suo codice.
+
+**Che cosa fa lo script, e che cosa fai tu.** Lo script gira sul Mac: lancia i comandi di `ela` del Mac, legge ELA dalla sua API e
+confronta ciò che si deve vedere. **Sul PC fai tutto tu**, in PowerShell, un comando per blocco: lo script te lo stampa e aspetta Invio
+(il tipo `pc`); ciò che si vede sul PC lo chiede al tuo occhio. **Lo script non legge né scrive il `.env`**, né del Mac né del PC, e non
+apre il database. Ogni `ela task run` ha un limite di 120 s; dove uno step deve poter andare sul PC il task nasce con `--privacy
+TRUSTED`. I suoi tipi: `pc`, `mano`, `occhio`, `comando`, `atteso`, e i suoi tre — **`batteria`**: lo script legge `pmset -g batt`, e il
+passo vuole il Mac staccato dalla corrente e la batteria almeno al 50 %; **`aspetta`**: lo script aspetta che lo step del task si chiuda
+sul nodo, entro 120 s; **`ferma`**: lo script lancia `ela task run` in sfondo e, appena lo step è preso dal PC, ferma il task lui. Scrive
+tutto in `~/Downloads/prova-m13.11-<data>.txt`.
+
+```
+uv run python scripts/prova_m13_11.py
+```
+
+### 1. Prima, sul PC e sul Mac
+
+**La 312, prima del pull.** Sul PC, dalla cartella di ELA, conta le righe `ELA_NODE_NAME` del `.env`: il comando stampa un numero e
+niente del file. Da M13.11 il nome del nodo, se non lo scrivi, è il nome della macchina adattato (la riga dell'avvio lo dice); una riga
+che c'è resta tua.
+
+<!-- prova: 1.pc -->
+```
+(Select-String -Path .env -Pattern '^ELA_NODE_NAME=' | Measure-Object).Count
+```
+
+<!-- prova: 1.occhio -->
+```
+Il numero è quello che ti aspetti — 1 se hai scritto il nome del nodo, 0 se no?
+```
+
+<!-- prova: 1.pc -->
+```
+git fetch origin
+```
+
+<!-- prova: 1.pc -->
+```
+git checkout --detach origin/m13.11-il-browser-sul-pc
+```
+
+<!-- prova: 1.pc -->
+```
+uv sync --locked
+```
+
+<!-- prova: 1.mano -->
+```
+Scrivi tu, nel .env del PC, la riga ELA_NODE_BROWSER=1 e la riga ELA_BROWSER_PROFILE_DIR con la cartella del profilo di ELA sul PC, fuori dal repository e da OneDrive. Lo script non le legge.
+```
+
+**La firma del Chrome del PC**, come E0 della misura: prima del primo lancio.
+
+<!-- prova: 1.pc -->
+```
+Get-AuthenticodeSignature 'C:\Program Files\Google\Chrome\Application\chrome.exe' | Format-List Status, SignerCertificate
+```
+
+<!-- prova: 1.occhio -->
+```
+Lo stato è Valid e il firmatario è CN=Google LLC, O=Google LLC? Se no, ferma la prova qui: il Chrome del PC non è quello che ELA lancia.
+```
+
+<!-- prova: 1.pc -->
+```
+uv run python -m ela.cli node run
+```
+
+<!-- prova: 1.occhio -->
+```
+La riga dell'avvio del nodo dice il Chrome trovato con la sua versione, il nome del nodo, e i tool del browser costruiti?
+```
+
+Poi lo script controlla, e stampa **PASSATO** per ciascuno: il Mac è sull'ultimo commit del branch su `origin`, con l'albero pulito;
+ELA risponde; **il PC è un nodo che dichiara `browser-read`** — lo dichiara solo il codice del branch —, letto dal registro dei
+dispositivi; **nessuna policy viva** di una capability del browser, letta dall'API. **Se qualcosa manca, il passo 1 è SALTATO** con ciò
+che manca, e lo script si ferma lì.
+
+### 2. S1 — una lettura sul PC
+
+Stacca il Mac dalla corrente: con il Mac a batteria i pesi mandano lo step sul PC. Lo script lo legge da `pmset -g batt`, e non parte con
+la batteria sotto il 50 %.
+
+<!-- prova: 2.mano -->
+```
+Stacca il Mac dalla corrente, e lascialo staccato fino al passo 5.
+```
+
+<!-- prova: 2.batteria -->
+```
+il Mac a batteria, almeno al 50 %
+```
+
+<!-- prova: 2.comando -->
+```
+uv run ela task create "leggere una pagina sul PC" --privacy TRUSTED --json
+uv run ela task plan <id> --file docs/examples/browser-read.json
+uv run ela task run <id>
+```
+
+<!-- prova: 2.occhio -->
+```
+La riga reason di ela task run dice che lo step è assegnato al PC, con il suo nome?
+```
+
+<!-- prova: 2.aspetta -->
+```
+lo step si chiude sul PC
+```
+
+<!-- prova: 2.comando -->
+```
+uv run ela task run <id>
+```
+
+<!-- prova: 2.atteso -->
+```
+outcome        completed
+reason         —
+state          COMPLETED
+steps handled  —
+stopped step   —
+```
+
+Nessuna domanda: `browser.read` è LOW, e il sito è dichiarato. Il verdetto è preso sul PC, sulla pagina del PC.
+
+### 3. S1 — un sito non dichiarato
+
+<!-- prova: 3.comando -->
+```
+uv run ela task create "un sito che non hai dichiarato" --privacy TRUSTED --json
+uv run ela task plan <id> --file docs/examples/browser-read-outside.json
+uv run ela task run <id>
+```
+
+<!-- prova: 3.atteso -->
+```
+outcome        denied
+reason         deny_by_decision: EXECUTING -> DENIED (targets ['example.org'] of browser.read are not within its scope (ela diagnostics shows it))
+state          DENIED
+steps handled  b4c2d7e1-5a3f-4b69-8d20-000000000002
+stopped step   —
+```
+
+### 4. S1 — un'azione sul PC
+
+<!-- prova: 4.batteria -->
+```
+il Mac a batteria, almeno al 50 %
+```
+
+<!-- prova: 4.comando -->
+```
+uv run ela task create "un modulo sul PC" --privacy TRUSTED --json
+uv run ela task plan <id> --file docs/examples/browser-act.json
+uv run ela task run <id>
+uv run ela approvals
+```
+
+<!-- prova: 4.occhio -->
+```
+La domanda nomina il PC, l'indirizzo per intero — https://httpbin.org/forms/post —, il campo e il click, e dice che ELA non ha aperto quella pagina su quella macchina?
+```
+
+<!-- prova: 4.mano -->
+```
+Dai il sì: uv run ela task approve <id> --approval <approval-id>, con l'id del task che lo script ha stampato e quello della domanda.
+```
+
+<!-- prova: 4.comando -->
+```
+uv run ela task run <id>
+```
+
+<!-- prova: 4.aspetta -->
+```
+lo step si chiude sul PC
+```
+
+<!-- prova: 4.comando -->
+```
+uv run ela task run <id>
+```
+
+<!-- prova: 4.atteso -->
+```
+outcome        completed
+reason         —
+state          COMPLETED
+steps handled  —
+stopped step   —
+```
+
+### 5. S1 — con il tuo Chrome aperto sul PC
+
+Come in un giorno normale: il Chrome di ELA è un altro Chrome, su un'altra cartella, e non si attacca al tuo.
+
+<!-- prova: 5.mano -->
+```
+Apri il tuo Chrome sul PC, come lo usi di solito, e lascialo aperto.
+```
+
+<!-- prova: 5.batteria -->
+```
+il Mac a batteria, almeno al 50 %
+```
+
+<!-- prova: 5.comando -->
+```
+uv run ela task create "leggere con il Chrome di Tommaso aperto" --privacy TRUSTED --json
+uv run ela task plan <id> --file docs/examples/browser-read.json
+uv run ela task run <id>
+```
+
+<!-- prova: 5.aspetta -->
+```
+lo step si chiude sul PC
+```
+
+<!-- prova: 5.comando -->
+```
+uv run ela task run <id>
+```
+
+<!-- prova: 5.atteso -->
+```
+outcome        completed
+reason         —
+state          COMPLETED
+steps handled  —
+stopped step   —
+```
+
+<!-- prova: 5.occhio -->
+```
+Il tuo Chrome sul PC è ancora aperto, con le sue schede, e nessuna finestra di ELA è comparsa?
+```
+
+### 6. S2 — la finestra del login
+
+In una **seconda** finestra di PowerShell, dalla cartella di ELA, con il nodo che gira nella prima.
+
+<!-- prova: 6.pc -->
+```
+uv run python -m ela.cli node window https://news.ycombinator.com/login
+```
+
+<!-- prova: 6.occhio -->
+```
+Si è aperta la finestra del Chrome installato sulla pagina del login, con un profilo vuoto la prima volta, e nella finestra del nodo non è comparso niente?
+```
+
+**Il rifiuto mentre la cartella è tenuta**: con la finestra ancora aperta, in una **terza** finestra di PowerShell.
+
+<!-- prova: 6.pc -->
+```
+uv run python -m ela.cli node window https://news.ycombinator.com/login
+```
+
+<!-- prova: 6.occhio -->
+```
+La seconda finestra è rifiutata, con il codice d'uscita 1 e una frase che dice chi tiene la cartella — Google Chrome, la prima finestra —?
+```
+
+<!-- prova: 6.mano -->
+```
+Nella prima finestra entra nel sito con il tuo account, poi chiudi la finestra del Chrome.
+```
+
+### 7. S2 — una lettura come te, sul PC
+
+<!-- prova: 7.batteria -->
+```
+il Mac a batteria, almeno al 50 %
+```
+
+<!-- prova: 7.comando -->
+```
+uv run ela task create "leggere come me sul PC" --privacy TRUSTED --json
+uv run ela task plan <id> --file docs/examples/read-as-you-news-ycombinator.json
+uv run ela task run <id>
+uv run ela approvals
+```
+
+<!-- prova: 7.occhio -->
+```
+La domanda nomina il PC, e dice che ELA legge come te?
+```
+
+<!-- prova: 7.mano -->
+```
+Dai il sì: uv run ela task approve <id> --approval <approval-id>.
+```
+
+<!-- prova: 7.comando -->
+```
+uv run ela task run <id>
+```
+
+<!-- prova: 7.aspetta -->
+```
+lo step si chiude sul PC
+```
+
+<!-- prova: 7.comando -->
+```
+uv run ela task run <id>
+uv run ela task show <id>
+```
+
+<!-- prova: 7.occhio -->
+```
+Lo step è COMPLETED, e il testo letto è la pagina come la vede il profilo del PC, entrato — il tuo nome utente in alto?
+```
+
+### 8. S2 — un gesto come te, sul PC
+
+<!-- prova: 8.batteria -->
+```
+il Mac a batteria, almeno al 50 %
+```
+
+<!-- prova: 8.comando -->
+```
+uv run ela task create "un modulo come me sul PC" --privacy TRUSTED --json
+uv run ela task plan <id> --file docs/examples/act-as-you.json
+uv run ela task run <id>
+uv run ela approvals
+```
+
+<!-- prova: 8.occhio -->
+```
+La domanda nomina il PC, l'indirizzo per intero, il campo e il click, e dice che il gesto è fatto come te?
+```
+
+<!-- prova: 8.mano -->
+```
+Dai il sì: uv run ela task approve <id> --approval <approval-id>.
+```
+
+<!-- prova: 8.comando -->
+```
+uv run ela task run <id>
+```
+
+<!-- prova: 8.aspetta -->
+```
+lo step si chiude sul PC
+```
+
+<!-- prova: 8.comando -->
+```
+uv run ela task run <id>
+```
+
+<!-- prova: 8.atteso -->
+```
+outcome        completed
+reason         —
+state          COMPLETED
+steps handled  —
+stopped step   —
+```
+
+### 9. S2 — la domanda di uno step «as you» sul Mac nomina il Mac
+
+<!-- prova: 9.mano -->
+```
+Riattacca il Mac alla corrente.
+```
+
+<!-- prova: 9.comando -->
+```
+uv run ela task create "leggere come me sul Mac" --json
+uv run ela task plan <id> --file docs/examples/read-as-you-news-ycombinator.json
+uv run ela task run <id>
+uv run ela approvals
+```
+
+<!-- prova: 9.occhio -->
+```
+La domanda di questo task nomina il Mac, e non il PC?
+```
+
+<!-- prova: 9.mano -->
+```
+Di' di no: uv run ela task deny <id> --approval <approval-id>. Il passo non legge niente.
+```
+
+### 10. La fermata — il «ferma» raggiunge il PC prima del punto
+
+Un `browser.act` sul PC, fermato **dopo che il PC l'ha preso e prima del suo primo gesto**: il PC chiede al Core prima di navigare e
+prima del gesto, e il Core dice che il task è finito. Lo script manda il «ferma» lui, appena lo step è preso.
+
+<!-- prova: 10.mano -->
+```
+Stacca di nuovo il Mac dalla corrente.
+```
+
+<!-- prova: 10.batteria -->
+```
+il Mac a batteria, almeno al 50 %
+```
+
+<!-- prova: 10.comando -->
+```
+uv run ela task create "un modulo fermato sul PC" --privacy TRUSTED --json
+uv run ela task plan <id> --file docs/examples/browser-act.json
+uv run ela task run <id>
+uv run ela approvals
+```
+
+<!-- prova: 10.occhio -->
+```
+La domanda nomina il PC e il modulo di httpbin.org?
+```
+
+<!-- prova: 10.mano -->
+```
+Dai il sì: uv run ela task approve <id> --approval <approval-id>.
+```
+
+<!-- prova: 10.ferma -->
+```
+lo step fermato senza aver agito: CANCELLED, execution.stopped, il punto non raggiunto
+```
+
+<!-- prova: 10.mano -->
+```
+Riattacca il Mac alla corrente. La prova è finita: ferma il nodo sul PC con Ctrl-C.
+```
+
+Lo step è **CANCELLED** con `execution.stopped` e il punto non raggiunto: nessun gesto è partito sul PC. Se il PC ha agito prima del
+«ferma» — lo step COMPLETED —, il passo è **DA RIPETERE**: il «ferma» è arrivato tardi, non è un difetto di ELA.
+
 ## Dove guardare dopo
 
 - [`spec/ELA_spec.md`](spec/ELA_spec.md) — che cos'è ELA, per intero. È la fonte di verità.
