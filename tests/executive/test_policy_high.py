@@ -49,6 +49,15 @@ HIGH_TERMED = TERMED.model_copy(
 )
 """A ``HIGH`` that declares terms, covered only on the Core — the shape of ``fs.write``."""
 
+HIGH_ANYWHERE = HIGH_TERMED.model_copy(
+    update={
+        "id": CapabilityId("test.high_anywhere"),
+        "policy_terms": HIGH_TERMED.policy_terms.model_copy(update={"on_the_core": False}),  # type: ignore[union-attr]
+    }
+)
+"""A ``HIGH`` whose terms do not say ``on_the_core`` — the shape of the gestures of the browser
+(M13.11; answer 281): on a node only :func:`_on_a_node` of the Guardian keeps its policy off."""
+
 REFUSED = ErrorMetadata(
     code="path.symlink",
     message="'ELA/prova/uno/fuori/x.md' passes through a link",
@@ -192,3 +201,54 @@ async def test_a_step_on_a_node_asks_and_the_question_says_the_policy_is_of_the_
         "is not one"
     ]
     assert await w.store.uses(policy.id) == 0
+
+
+async def test_a_node_step_reaches_the_guardian_with_its_machine_and_an_untermed_policy_asks() -> (
+    None
+):
+    """**Rule 2 of the review** (answer 333): a step placed on a node reaches the Guardian with
+    that machine — ``on_the_core`` is ``False``, never ``None`` —, and a policy whose terms do not
+    say ``on_the_core`` is not handed over and does not cover: the step asks, the line says why,
+    no use is spent, no tool runs; the decision is recorded about the node. ``None`` there would
+    let the policy cover — or hand it over to a Guardian that then denies."""
+    w = high_world(HIGH_ANYWHERE)
+    elsewhere = await w.remote()
+    task, step = await w.running(
+        HIGH_ANYWHERE.id, arguments=TERMED_ARGS, max_privacy=PrivacyLevel.TRUSTED
+    )
+    policy = await a_policy(w, HIGH_ANYWHERE)
+    placement = await w.placement(
+        task.id, step.id, device_id=elsewhere.id, max_privacy=PrivacyLevel.TRUSTED
+    )
+
+    execution = await w.execute(task.id, step.id, placement=placement)
+
+    assert execution.decision.outcome is PermissionOutcome.REQUIRES_APPROVAL
+    assert execution.authorization is None
+    assert execution.approval is not None
+    assert list(execution.approval.metadata[ASKED]["why"]) == [
+        f"no policy covers a step on a node, and this step is placed on one: policy "
+        f"{short_id(policy.id)} does not cover it"
+    ]
+    assert await w.store.uses(policy.id) == 0
+    assert w.tool(HIGH_ANYWHERE.id).calls == ()
+    decided = [
+        event
+        for event in await w.events(task.id)
+        if event.event_type is AuditEventType.PERMISSION_DECIDED
+    ]
+    assert [event.device_id for event in decided] == [elsewhere.id]
+
+
+async def test_the_same_policy_covers_the_same_step_on_the_core() -> None:
+    """The other half of rule 2, and rule 3: the policy that a node never sees covered covers the
+    step on the Core — without a question, one use spent."""
+    w = high_world(HIGH_ANYWHERE)
+    task, step = await w.running(HIGH_ANYWHERE.id, arguments=TERMED_ARGS)
+    policy = await a_policy(w, HIGH_ANYWHERE)
+
+    execution = await w.execute(task.id, step.id)
+
+    assert execution.decision.outcome is PermissionOutcome.ALLOWED
+    assert execution.authorization is not None and execution.authorization.id == policy.id
+    assert await w.store.uses(policy.id) == 1

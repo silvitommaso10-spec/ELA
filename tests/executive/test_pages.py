@@ -654,6 +654,42 @@ async def test_a_page_held_on_a_node_is_forgotten_and_never_closed_by_the_core(
     assert world.browser.closed == []
 
 
+async def test_the_end_of_the_task_forgets_a_page_held_on_a_node_and_closes_nothing(
+    world: World,
+) -> None:
+    """**Rule 9 of the review** (answer 333), the end of the task — which is also where a step that
+    continues ends up when it leaves ``PENDING`` for a final state before any take (296): a failed
+    or cancelled step ends its task. The room forgets the tenure on the node, and the Core closes
+    nothing: the node closes its page at the renewal's no."""
+    task = await world.task(1, step(FIRST, READ), step(SECOND, ACT, continues=True))
+    await held(world, task)
+    await settled()
+    assert await world.room.machine_of(task) == PC
+
+    world.ends[task].set()
+    await settled()
+
+    assert not await world.room.keeps(task)
+    assert world.browser.closed == []
+    assert await world.room.waiting() == ()
+
+
+async def test_at_ela_s_stop_a_page_held_on_a_node_is_forgotten(world: World) -> None:
+    """Rule 9, ELA's stop: the room forgets the node's tenure — the sign of the Core that stops
+    tells the node to close its pages (``tests/node/test_held_pages.py``) —, and closes nothing."""
+    task = await world.task(1, step(FIRST, READ), step(SECOND, ACT, continues=True))
+    await held(world, task)
+    await settled()
+
+    world.stopping.set()
+    await settled()
+    await world.room.stopped()
+
+    assert not await world.room.keeps(task)
+    assert world.browser.closed == []
+    assert await world.room.waiting() == ()
+
+
 async def test_a_tenure_whose_end_passed_is_over_at_the_renewal(world: World) -> None:
     """The renewal reads the end now, and does not wait for the watch's next minute."""
     task = await world.task(1, step(FIRST, READ), step(SECOND, ACT, continues=True))

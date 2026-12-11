@@ -36,6 +36,7 @@ from ela.composition.settings import (
     ELA_S_HOME,
     PYTHON_ENVIRONMENT,
     PYTHON_INSTALLATION,
+    NodeProfileSettings,
     _ela_source_tree,
 )
 from ela.domain import OperatingSystem
@@ -70,6 +71,7 @@ from ela.tools import (
     ToolRegistry,
     VerifierRegistry,
 )
+from ela.tools.fs import ELA_S_OWN
 from ela.tools.settings import VoiceSettings
 from tests import machines
 from tests.composition.places_at_every_use import every_use_refuses
@@ -695,6 +697,41 @@ def test_the_node_s_list_has_no_vault_and_is_the_one_its_tool_that_writes_is_han
     }
     assert not any("vault" in what for what in own)
     assert isinstance(writer, FsWriteTool) and dict(writer.protected) == own
+
+
+@pytest.mark.parametrize("which", ["the profile of ELA", "the data folder of Chrome"])
+async def test_the_node_s_own_read_and_write_never_reach_the_two_profiles(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, which: str
+) -> None:
+    """**Rule 6 of the review** (answer 333; M13.11, S2, 2): with a root that holds both, the
+    ``fs.read`` and the ``fs.write`` **the node builds** — not two built by the test — refuse
+    ELA's profile and the data folder of the user's Chrome, naming them, before any question."""
+    root = tmp_path / "files"
+    profile, local = root / "ela-profile", root / "local"
+    monkeypatch.setenv("LOCALAPPDATA", str(local))
+    root.mkdir()
+    configured = config(
+        tmp_path / "state",
+        filesystem=NodeFilesystemSettings(fs_root=root),
+        profile=NodeProfileSettings(browser_profile_dir=profile),
+    )
+    place = {
+        "the profile of ELA": profile,
+        "the data folder of Chrome": local / "Google" / "Chrome",
+    }[which]
+    (place / "Default").mkdir(parents=True)
+    (place / "Default" / "Preferences").write_text("{}", encoding="utf-8")
+    tools = build_node(configured, speech=FakeSpeech()).tools
+    inside = (place / "Default" / "Preferences").resolve().relative_to(root.resolve()).as_posix()
+
+    looked = await tools.get(FS_READ).prospect({"path": inside, "purpose": "la prova"})
+    wrote = await tools.get(FS_WRITE).prospect(
+        {"path": inside, "body": "x", "overwrite": True, "purpose": "la prova"}
+    )
+
+    for seen in (looked, wrote):
+        assert seen.refusal is not None and seen.refusal.code == ELA_S_OWN, seen.refusal
+    assert (place / "Default" / "Preferences").read_text(encoding="utf-8") == "{}"
 
 
 def test_a_root_that_is_a_link_or_is_not_there_stops_it(tmp_path: Path) -> None:

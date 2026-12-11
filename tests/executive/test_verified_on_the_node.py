@@ -427,29 +427,31 @@ async def test_the_order_of_a_read_carries_the_declared_sites_and_no_other_order
     assert plain.sites is None
 
 
-def browsing_world() -> World:
+def browsing_world(*, as_you: bool = False) -> World:
     """A world whose read and act travel — their verifier reads the machine, and a node carries
-    it — under their real ids, as the echo, with a schema that takes what a step says."""
+    it — under their real ids, as the echo, with a schema that takes what a step says. With
+    ``as_you``, the two «with your accounts» too (rule 11 of the review, 333)."""
     from ela.domain import CapabilityId as Id
-    from ela.permissions import BROWSER_ACT, BROWSER_READ
+    from ela.permissions import BROWSER_ACT, BROWSER_ACT_AS_YOU, BROWSER_READ, BROWSER_READ_AS_YOU
     from ela.testing.fakes import FakeClock, FakeIdGenerator, FakeTool, FakeVerifier
     from tests.permissions.support import CATALOGUE
 
     clock, ids = FakeClock(), FakeIdGenerator()
     shaped = {"type": "object"}
-    read_like = ECHO.model_copy(update={"id": Id(BROWSER_READ), "input_schema": shaped})
-    act_like = ECHO.model_copy(update={"id": Id(BROWSER_ACT), "input_schema": shaped})
+    names = {BROWSER_READ: "browser-read", BROWSER_ACT: "browser-act"}
+    if as_you:
+        names |= {
+            BROWSER_READ_AS_YOU: "browser-read-as-you",
+            BROWSER_ACT_AS_YOU: "browser-act-as-you",
+        }
     return world(
-        catalogue=(*CATALOGUE, read_like, act_like),
-        tools=[
-            FakeTool(BROWSER_READ, clock, ids, name="browser-read"),
-            FakeTool(BROWSER_ACT, clock, ids, name="browser-act"),
-        ],
-        verifiers=[
-            FakeVerifier(BROWSER_READ, reads_the_machine=True),
-            FakeVerifier(BROWSER_ACT, reads_the_machine=True),
-        ],
-        carried=frozenset({BROWSER_READ, BROWSER_ACT}),
+        catalogue=(
+            *CATALOGUE,
+            *(ECHO.model_copy(update={"id": Id(one), "input_schema": shaped}) for one in names),
+        ),
+        tools=[FakeTool(one, clock, ids, name=name) for one, name in names.items()],
+        verifiers=[FakeVerifier(one, reads_the_machine=True) for one in names],
+        carried=frozenset(names),
     )
 
 
@@ -494,7 +496,9 @@ async def test_without_a_chain_the_read_goes_where_the_weights_say() -> None:
     assert await selected_on(w, task.id) == [remote.id]
 
 
-@pytest.mark.parametrize("capability", ["browser.read", "browser.act"])
+@pytest.mark.parametrize(
+    "capability", ["browser.read", "browser.act", "browser.read_as_you", "browser.act_as_you"]
+)
 async def test_a_child_of_a_session_stays_on_the_core_by_its_privacy_against_a_winner(
     capability: str,
 ) -> None:
@@ -508,7 +512,7 @@ async def test_a_child_of_a_session_stays_on_the_core_by_its_privacy_against_a_w
     from ela.devices import LOCAL_DEVICE_ID, Refusal
     from tests.devices.nodes import step as a_step
 
-    w = browsing_world()
+    w = browsing_world(as_you=True)
     remote = await w.remote()
     parent, _ = await w.queued(ECHO.id, max_privacy=PrivacyLevel.TRUSTED)
     child = await w.engine.create_child(parent.id, key="gesto", goal="un gesto della sessione")

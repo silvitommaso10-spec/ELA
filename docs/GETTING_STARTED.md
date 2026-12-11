@@ -9620,7 +9620,7 @@ uv run python -m ela.cli node run
 
 <!-- prova: 1.occhio -->
 ```
-La riga dell'avvio del nodo dice il Chrome trovato con la sua versione, il nome del nodo, e i tool del browser costruiti?
+La riga dell'avvio del nodo dice il Chrome trovato con la sua versione, il nome del nodo, i tool del browser costruiti e, del profilo di ELA, se è collegato a un account e quante password tiene — la prima volta «not there yet»?
 ```
 
 Poi lo script controlla, e stampa **PASSATO** per ciascuno: il Mac è sull'ultimo commit del branch su `origin`, con l'albero pulito;

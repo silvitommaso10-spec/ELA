@@ -79,12 +79,13 @@ from ela.infrastructure.machine.chrome import (
     file_version,
     installed_chrome,
 )
-from ela.infrastructure.machine.profile_folder import SystemLook
+from ela.infrastructure.machine.profile_folder import FolderLook, SystemLook
 from ela.permissions import BROWSER_ACT, BROWSER_ACT_AS_YOU, BROWSER_READ, BROWSER_READ_AS_YOU
 from ela.ports import (
     CHROME_CHANGED,
     CONTINUES,
     Browser,
+    BrowserError,
     BrowserUnsupported,
     Clock,
     IdGenerator,
@@ -626,6 +627,7 @@ async def the_node_s_browser(
     chrome: Callable[[], InstalledChrome | NoInstalledChrome] | None = None,
     installed: Callable[[PlaywrightBrowser], Awaitable[bool]] = _the_shell_is_there,
     folders: Callable[[], WindowsFolders] | None = None,
+    look: FolderLook | None = None,
 ) -> NodeBrowser:
     """The browser of this node, asked at its asynchronous start-up and before :func:`build_node`
     (M13.11, ADR 0075 §2–§3; S1, 5 and 7): none without ``ELA_NODE_BROWSER=1``; on Windows the
@@ -642,7 +644,9 @@ async def the_node_s_browser(
 
     ``system``, ``environment``, ``chrome`` and ``installed`` are the seams, and the tests'; and
     ``folders``, **the reader of the folders of Windows** (answer 308 (6)): the system's own unless
-    a caller names another, handed to the finder of Chrome and to the look at the profile's folder.
+    a caller names another, handed to the finder of Chrome and to the look at the profile's folder;
+    and ``look``, **that look itself** — the system's own unless a caller names another: a test on
+    a Mac names its own (rule 13 of the review, answer 333).
     """
     if not config.node.node_browser:
         return NodeBrowser(NO_BROWSER)
@@ -701,8 +705,16 @@ async def the_node_s_browser(
             )
     removed = without_node_variables(environment)
     accounts, profile_said = _the_profile(
-        config, system, the_chrome, closed, stopping, said, SystemLook(folders=folders)
+        config,
+        system,
+        the_chrome,
+        closed,
+        stopping,
+        said,
+        SystemLook(folders=folders) if look is None else look,
     )
+    if accounts is not None and config.profile.browser_profile_dir is not None:
+        profile_said = await _what_it_holds(accounts, config.profile.browser_profile_dir)
     return NodeBrowser(
         f"{line} {profile_said}",
         adapter,
@@ -722,7 +734,7 @@ def _the_profile(
     closed: Mapping[str, str],
     stopping: asyncio.Event,
     said: Callable[[str], None],
-    look: SystemLook,
+    look: FolderLook,
 ) -> tuple[AccountChrome | None, str]:
     """**The browser of ELA's profile on this node** (M13.11, S2, 1 and 8; ADR 0079), and the
     sentence ``ela node run`` says of it: built on Windows only, with the installed Chrome the
@@ -751,6 +763,31 @@ def _the_profile(
         look=look,
     )
     return accounts, f"The profile of ELA: {profile}."
+
+
+NOT_READ: Final = "not read"
+"""What the start-up says of what could not be read — the word of ``ela browser status``."""
+
+
+async def _what_it_holds(accounts: AccountChrome, profile: Path) -> str:
+    """**What the profile of the PC holds, said at the start-up** (M13.11, S2: the duty 6 of the
+    adversary, the 269 (d); rule 13 of the review, answer 333): what ``ela browser status`` says of
+    the Core's — linked to an account, the passwords saved —, read through the adapter and its
+    looks at the folder, each «not read» when it cannot be. **A folder not there yet is not made
+    here**: the first use makes it, and says so if it cannot."""
+    if not await asyncio.to_thread(os.path.lexists, profile):
+        return f"The profile of ELA: {profile}, not there yet: nothing linked, no password saved."
+    try:
+        linked = "yes" if await accounts.linked() else "no"
+    except BrowserError:
+        linked = NOT_READ
+    try:
+        saved = str(await accounts.saved())
+    except BrowserError:
+        saved = NOT_READ
+    return (
+        f"The profile of ELA: {profile}. Linked to an account: {linked}; saved passwords: {saved}."
+    )
 
 
 def _never_shown() -> bool:

@@ -84,6 +84,11 @@ programma del vault resta del Core soltanto**. Senza la riga, o su un nodo che n
 `MISSING_TOOL` sul Core — e la riga di `ela node run` lo dice. L'adapter del profilo divide con il browser vuoto l'ambiente chiuso e
 la fermata: la fine del nodo chiude tutti e due. **Il confine** di un passo «as you» resta il sito della sua domanda, mai un elenco:
 l'ordine non porta `sites` (273).
+***Aggiunta il 2026-12-11*** (risposta 333 della review di M13.11, la regola 13; il dovere 6 dell'avversario di S2): **con il
+profilo, la riga di `ela node run` dice anche che cosa tiene la cartella del PC** — se è collegata a un account e quante password ha
+salvato il browser —, letti dall'adapter attraverso i suoi sguardi alla cartella come `ela browser status` li dice di quella del
+Core; «not read» per ciò che non si legge; e **una cartella che non c'è ancora non si fa all'avvio**: la fa il primo uso. Il dovere
+era scritto e non fatto; lo tengono i test di `tests/composition/test_the_profile_of_a_node.py`, con il rosso prima.
 
 **I posti del nodo** (`NodeConfig.own()`) prendono **la cartella del profilo di ELA**, come sul Core, e — dove il sistema nomina i
 dati locali dell'utente (`LOCALAPPDATA`) — **la cartella dei dati del Chrome installato**, che tiene il profilo di chi usa il PC: una

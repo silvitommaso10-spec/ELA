@@ -9,8 +9,13 @@ and the finder of Chrome are the seams, so a Mac proves the branch of Windows (A
 
 from __future__ import annotations
 
+import contextlib
+import json
+import sqlite3
 from pathlib import Path
 from typing import Any
+
+import pytest
 
 from ela.composition.node import NodeBrowser, build_node, the_node_s_browser
 from ela.composition.settings import (
@@ -21,13 +26,14 @@ from ela.composition.settings import (
     NodeSettings,
 )
 from ela.infrastructure.machine.account import AccountChrome
-from ela.infrastructure.machine.chrome import InstalledChrome
+from ela.infrastructure.machine.chrome import InstalledChrome, NoInstalledChrome
 from ela.permissions import BROWSER_ACT, BROWSER_ACT_AS_YOU, BROWSER_READ, BROWSER_READ_AS_YOU
 from ela.providers.anthropic import AnthropicSettings
 from ela.providers.elevenlabs import ElevenLabsSettings
 from ela.routing import RoutingSettings
 from ela.testing.fakes import FakeSpeech
 from ela.tools.settings import VoiceSettings
+from tests.infrastructure.machine.test_profile_folder import Look
 
 CHROME = Path("C:/Program Files/Google/Chrome/Application/chrome.exe")
 
@@ -48,7 +54,9 @@ async def _there(_: Any) -> bool:
     return True
 
 
-async def found(tmp_path: Path, *, system: str, profile: Path | None) -> NodeBrowser:
+async def found(
+    tmp_path: Path, *, system: str, profile: Path | None, look: Look | None = None
+) -> NodeBrowser:
     return await the_node_s_browser(
         config(tmp_path, profile),
         said=lambda _: None,
@@ -56,6 +64,7 @@ async def found(tmp_path: Path, *, system: str, profile: Path | None) -> NodeBro
         environment={},
         chrome=lambda: InstalledChrome(CHROME, "158.0.8127.108"),
         installed=_there,
+        look=Look() if look is None else look,
     )
 
 
@@ -67,13 +76,84 @@ async def test_on_windows_with_the_line_the_profile_is_built_on_the_installed_ch
     browser = await found(tmp_path, system="Windows", profile=profile)
 
     assert isinstance(browser.accounts, AccountChrome)
-    assert browser.said.endswith(f"The profile of ELA: {profile}.")
+    # ***Rewritten openly on 2026-12-11*** (rule 13 of the review, answer 333): the line says
+    # what the folder holds too — here a folder not there yet (the duty 6 of the adversary of S2).
+    assert browser.said.endswith(
+        f"The profile of ELA: {profile}, not there yet: nothing linked, no password saved."
+    )
     launched = browser.accounts._launch()
     assert launched["executable_path"] == str(CHROME) and "channel" not in launched
     assert launched["env"] == browser.browser._launch()["env"]  # type: ignore[union-attr]
     assert browser.adapter_of(BROWSER_READ_AS_YOU) is browser.accounts
     assert browser.adapter_of(BROWSER_ACT_AS_YOU) is browser.accounts
     assert browser.adapter_of(BROWSER_READ) is browser.browser
+
+
+def linked_with_two_passwords(profile: Path) -> None:
+    """A profile whose preferences name an account and whose manager holds two rows — made by the
+    test, nothing of anybody's."""
+    (profile / "Default").mkdir(parents=True)
+    (profile / "Default" / "Preferences").write_text(
+        json.dumps({"account_info": [{"account_id": "x"}]}), encoding="utf-8"
+    )
+    with contextlib.closing(sqlite3.connect(profile / "Default" / "Login Data")) as database:
+        database.execute("create table logins (id integer)")
+        database.executemany("insert into logins values (?)", [(1,), (2,)])
+        database.commit()
+
+
+async def test_the_start_up_says_what_the_profile_of_the_pc_holds(tmp_path: Path) -> None:
+    """**The duty 6 of the adversary of S2** (the 269 (d), «three safeguards of the profile»;
+    rule 13 of the review, answer 333): ``ela node run`` says of the PC's folder what ``ela browser
+    status`` says of the Core's — linked to an account, the passwords saved —, read through the
+    adapter and its looks at the folder."""
+    profile = tmp_path / "ela-profile"
+    linked_with_two_passwords(profile)
+
+    browser = await found(tmp_path, system="Windows", profile=profile)
+
+    assert browser.said.endswith(
+        f"The profile of ELA: {profile}. Linked to an account: yes; saved passwords: 2."
+    )
+
+
+async def test_a_folder_not_there_yet_is_said_and_not_made_at_the_start_up(tmp_path: Path) -> None:
+    profile = tmp_path / "ela-profile"
+
+    browser = await found(tmp_path, system="Windows", profile=profile)
+
+    assert browser.said.endswith(
+        f"The profile of ELA: {profile}, not there yet: nothing linked, no password saved."
+    )
+    assert not profile.exists()
+
+
+async def test_what_cannot_be_read_is_said_as_not_read(tmp_path: Path) -> None:
+    profile = tmp_path / "ela-profile"
+    (profile / "Default" / "Login Data").mkdir(parents=True)
+
+    browser = await found(tmp_path, system="Windows", profile=profile)
+
+    assert browser.said.endswith(
+        f"The profile of ELA: {profile}. Linked to an account: no; saved passwords: not read."
+    )
+
+
+async def test_a_folder_the_look_refuses_is_read_by_nobody_and_said_as_not_read(
+    tmp_path: Path,
+) -> None:
+    """A folder of another user: the adapter refuses it, and the start-up reads nothing of it —
+    neither the preferences nor the passwords."""
+    profile = tmp_path / "ela-profile"
+    linked_with_two_passwords(profile)
+
+    browser = await found(
+        tmp_path, system="Windows", profile=profile, look=Look(who="S-1-5-21-1-2-3-1001")
+    )
+
+    assert browser.said.endswith(
+        f"The profile of ELA: {profile}. Linked to an account: not read; saved passwords: not read."
+    )
 
 
 async def test_elsewhere_the_line_builds_no_profile_and_says_why(tmp_path: Path) -> None:
@@ -84,6 +164,53 @@ async def test_elsewhere_the_line_builds_no_profile_and_says_why(tmp_path: Path)
         "No tool with your accounts: the profile of ELA on a node is the installed Chrome of a "
         "Windows node."
     )
+
+
+def _without_chrome() -> NoInstalledChrome:
+    return NoInstalledChrome("no Chrome in the folder of the programs")
+
+
+@pytest.mark.parametrize(
+    ("browser_line", "profile_line", "chrome_found"),
+    [(False, True, True), (True, True, False), (True, False, True)],
+    ids=["without-the-line-of-the-browser", "without-chrome", "without-the-line-of-the-profile"],
+)
+async def test_without_one_of_the_three_the_node_declares_no_tool_with_your_accounts(
+    tmp_path: Path, browser_line: bool, profile_line: bool, chrome_found: bool
+) -> None:
+    """**Rule 11 of the review** (answer 333): on Windows, the two «as you» need the line of the
+    browser, the line of the profile and the installed Chrome found — without any one of them the
+    node builds neither, nor their verifiers, and carries no browser of the profile."""
+    configured = config(tmp_path, tmp_path / "ela-profile" if profile_line else None)
+    configured = configured.model_copy(
+        update={"node": configured.node.model_copy(update={"node_browser": browser_line})}
+    )
+    browser = await the_node_s_browser(
+        configured,
+        said=lambda _: None,
+        system="Windows",
+        environment={},
+        chrome=(lambda: InstalledChrome(CHROME, "158.0.8127.108"))
+        if chrome_found
+        else _without_chrome,
+        installed=_there,
+    )
+
+    world = build_node(
+        configured,
+        speech=FakeSpeech(),
+        speech_online=FakeSpeech(),
+        system="Windows",
+        browser=browser,
+    )
+
+    assert browser.accounts is None
+    built = {tool.capability_id for tool in world.tools.tools()}
+    verified = {verifier.capability_id for verifier in world.verifiers.verifiers()}
+    # The browser without accounts is there only with its line and Chrome: the precondition that
+    # tells «no profile» apart from «no browser at all».
+    assert (BROWSER_READ in built) is (browser_line and chrome_found)
+    assert not {BROWSER_READ_AS_YOU, BROWSER_ACT_AS_YOU} & (built | verified)
 
 
 async def test_the_node_builds_the_two_with_their_verifiers_and_carries_them(

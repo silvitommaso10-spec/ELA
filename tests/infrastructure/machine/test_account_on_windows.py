@@ -22,7 +22,9 @@ from ela.infrastructure.machine.account import (
     MEASURED,
     NOT_SAID,
     PREFERENCES_FILE,
+    WINDOW_ARGUMENTS,
     WINDOW_VARIABLES,
+    WINDOWS_WINDOW_ARGUMENTS,
     AccountChrome,
     _prepared,
     reports_in,
@@ -284,6 +286,38 @@ def test_the_window_s_line_has_its_folder_first_and_the_two_switches_of_the_pc(
     assert window_arguments(installed, profile, None)[-1] == "--disable-extensions"
 
 
+def test_the_window_s_line_and_its_ten_variables_are_these_and_no_other(
+    tmp_path: Path, installed: Path
+) -> None:
+    """**Rule 7 of the review** (answer 333): the two switches of the PC, the ten variables and the
+    whole line of the window, written out — the tests above build both sides from the constants,
+    and a name dropped from them, or one added, would pass there."""
+    profile = tmp_path / "profile"
+
+    assert WINDOWS_WINDOW_ARGUMENTS == ("--disable-breakpad", "--disable-extensions")
+    assert WINDOW_VARIABLES == (
+        "HOMEDRIVE",
+        "HOMEPATH",
+        "LOGONSERVER",
+        "SYSTEMDRIVE",
+        "SYSTEMROOT",
+        "TEMP",
+        "USERDOMAIN",
+        "USERNAME",
+        "USERPROFILE",
+        "WINDIR",
+    )
+    assert window_arguments(installed, profile, "https://example.com/") == (
+        str(installed),
+        f"--user-data-dir={profile}",
+        reports_in(profile),
+        *WINDOW_ARGUMENTS,
+        "--disable-breakpad",
+        "--disable-extensions",
+        "https://example.com/",
+    )
+
+
 def test_the_window_s_environment_is_the_closed_one_and_the_ten_of_the_node() -> None:
     node = {name: f"value of {name}" for name in WINDOW_VARIABLES}
     node.update({"Path": "C:/Windows", "ELA_API_TOKEN": "x", "NODE_OPTIONS": "--y"})
@@ -333,6 +367,36 @@ async def test_the_window_is_not_opened_on_a_folder_somebody_holds(
 
     assert busy.value.names == ("Google Chrome",)
     assert FolderLock(tmp_path / "profile").take() is True, "and the lock is let go"
+
+
+async def test_the_window_is_started_with_its_line_and_the_environment_it_is_given(
+    tmp_path: Path, installed: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """**Rule 1 of the review** (answer 333): the window the node opens is started with
+    :func:`window_arguments` — ``--user-data-dir`` of ELA's folder first — and the environment it is
+    handed, nothing else; on any system, with the start replaced at the last step before Windows."""
+    profile = tmp_path / "profile"
+    made = holding(profile, Holding())
+    made._chrome = installed
+    started: list[tuple[tuple[str, ...], dict[str, str]]] = []
+
+    async def start(argv: tuple[str, ...], environment: dict[str, str]) -> object:
+        started.append((argv, dict(environment)))
+        raise BrowserFailed("started here, and no further")
+
+    monkeypatch.setattr(made, "_started_in_a_job", start)
+
+    with pytest.raises(BrowserFailed, match="no further"):
+        await made.window_alone("https://example.com/", {"PATH": "", "WINDIR": "C:/Windows"})
+
+    assert started == [
+        (
+            window_arguments(installed, profile, "https://example.com/"),
+            {"PATH": "", "WINDIR": "C:/Windows"},
+        )
+    ]
+    assert started[0][0][1] == f"--user-data-dir={profile}"
+    assert FolderLock(profile).take() is True, "and the lock is let go"
 
 
 async def test_the_window_without_the_installed_chrome_is_said(tmp_path: Path) -> None:

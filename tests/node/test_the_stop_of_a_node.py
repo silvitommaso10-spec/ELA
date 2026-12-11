@@ -58,6 +58,10 @@ def answering(reply: Reply) -> Any:
         (Reply(401, {}), None),
         (Reply(500, {}), None),
         (Reply(302, {}), None),
+        (Reply(409, {"error": "x"}), None),
+        (Reply(409, ["x"]), None),
+        (Reply(200, ["x"]), None),
+        (Reply(409, {"error": {"code": AT_CAP, "message": "x", "stopped": 1}}), None),
     ],
     ids=[
         "ok-stopped",
@@ -73,6 +77,10 @@ def answering(reply: Reply) -> Any:
         "revoked",
         "server",
         "moved",
+        "conflict-error-not-an-object",
+        "conflict-body-not-an-object",
+        "ok-body-not-an-object",
+        "cap-not-a-boolean",
     ],
 )
 def test_only_a_200_or_the_cap_s_409_with_a_boolean_is_an_answer(reply: Reply, said: Any) -> None:
@@ -251,3 +259,35 @@ async def test_a_listening_that_is_not_the_point_does_not_pass_it() -> None:
     stop.listen("the navigation")
 
     assert stop.passed is False
+
+
+async def test_a_stop_written_on_the_core_between_two_questions_is_heard_only_at_the_next() -> None:
+    """**What the node loses against the Core** (ADR 0080 §7; 301 (g); the duties 1 and 10; rule
+    13 of the review, 333): on a node nothing raises the stop between two questions. A stop the
+    Core writes **after** it answered no does not stop that point — the window of a question —;
+    the wait the tool makes meanwhile, a navigation that hangs or an element awaited, is not
+    interrupted by it, because :meth:`NodeStop.stopped` ends only when a question hears a yes; **the
+    next question hears it**, and the tool stops there, before its next gesture."""
+    written: list[bool] = [False]
+
+    async def ask() -> Reply:
+        return Reply(200, {"stopped": written[0]})
+
+    stop = NodeStop(ask, POINT)
+    await stop.asked(POINT)
+    written[0] = True  # the Core writes the stop after its answer
+
+    stop.listen(POINT)
+    waiting = asyncio.ensure_future(stop.stopped())
+    for _ in range(5):
+        await asyncio.sleep(0)
+
+    assert stop.passed is True, "the point the no answered is passed"
+    assert not waiting.done() and stop.is_set() is False, "nothing between two questions"
+
+    await stop.asked("gesture 2 of 2")
+
+    assert stop.is_set() is True
+    await asyncio.wait_for(waiting, 1)
+    with pytest.raises(ToolStopped):
+        stop.listen("gesture 2 of 2")
