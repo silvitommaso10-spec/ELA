@@ -40,7 +40,7 @@ from ela.composition.settings import (
 )
 from ela.infrastructure.machine import account as the_account
 from ela.infrastructure.machine.account import AccountChrome
-from ela.infrastructure.machine.holders import LOCKFILE, RestartManager
+from ela.infrastructure.machine.holders import LOCKFILE, FolderLock, RestartManager
 from ela.infrastructure.machine.job import CREATE_SUSPENDED, JobMember, WindowsJob, resumed
 from ela.ports import PROFILE_PROCESS, PROFILE_WINDOW, ProfileBusy
 from ela.providers.anthropic import AnthropicSettings
@@ -105,6 +105,22 @@ async def held_by_the_window(profile: Path) -> tuple[tuple[int, str], ...]:
             return held
         await asyncio.sleep(0.25)
     raise AssertionError("the window did not hold the folder")
+
+
+async def let_go_by_the_window(profile: Path) -> None:
+    """Until **the window's own wait has seen it hold** the folder — it lets go of ELA's lock only
+    then (``window_alone``) —, within :data:`HOLDS_WITHIN`. In the giro 48782751318 the test saw the
+    holder first and terminated Chrome while the window was still waiting: the window said «ended at
+    once (code 1)», the code of the test's ``TerminateProcess``. The test acts after the window's
+    wait, never in the middle of it."""
+    deadline = asyncio.get_running_loop().time() + HOLDS_WITHIN
+    while asyncio.get_running_loop().time() < deadline:
+        lock = FolderLock(profile)
+        if await asyncio.to_thread(lock.take):
+            lock.release()
+            return
+        await asyncio.sleep(0.25)
+    raise AssertionError("the window did not let go of ELA's lock")
 
 
 def the_window_s_jobs(monkeypatch: pytest.MonkeyPatch) -> list[WindowsJob]:
@@ -194,6 +210,7 @@ async def test_the_window_holds_ela_s_folder_refuses_the_node_and_ends_when_clos
             f"this worker is {os.getpid()}, its parent {os.getppid()}; the job: {members}"
         )
         assert {name.lower() for _, name in held} & {"google chrome", "chrome.exe"}, held
+        await let_go_by_the_window(profile)
 
         # The node, another adapter on the same folder: refused while the window holds it — by
         # the lock while the window starts, by the Restart Manager once it holds ``lockfile``.

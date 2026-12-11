@@ -20,7 +20,7 @@ from collections.abc import Callable, Iterator
 from contextlib import contextmanager
 from pathlib import Path
 
-from ela.infrastructure.machine.holders import RestartManager, asked
+from ela.infrastructure.machine.holders import ERROR_MORE_DATA, RestartManager, asked
 from tests import machines
 
 pytestmark = machines.needs(machines.WINDOWS, why="the Restart Manager is Windows's")
@@ -140,7 +140,12 @@ def test_two_questions_at_once_name_this_process_and_one_at_a_time_never(tmp_pat
     held = tmp_path / "lockfile"
     with kept_open(held) as child:
         unkept, raised = two_at_once(asked, held, 100_000, until_named=True)
-        assert not raised, raised
+        # **The same race from its other side** (giro 48782751318): without the lock a question can
+        # also find the list grown between its two calls — ``ERROR_MORE_DATA`` — because the other
+        # question's handle came in between. Only that, and only in this half.
+        assert all(
+            isinstance(error, OSError) and error.errno == ERROR_MORE_DATA for error in raised
+        ), raised
         assert any(me in answer for answer in unkept), (
             f"two questions at once were never told that this process holds the file, in "
             f"{len(unkept)} questions: the cause of the giro 48761239757 is not this one"
