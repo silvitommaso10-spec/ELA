@@ -809,6 +809,10 @@ class PlaywrightBrowser:
                 continue
             with contextlib.suppress(TimeoutError):
                 await asyncio.wait_for(driver.wait(), GONE_SECONDS)
+            # **What leaves by itself within the grace is no kill** (M13.11, answer 324 (c); ADR
+            # 0075 §8, revised): Chrome starts programs of its own, and the job waits the grace of
+            # the adapter for them before it reads who is left.
+            await emptied_by_itself(job, self._limit)
             try:
                 left = await asyncio.wait_for(asyncio.to_thread(job.members), MEMBERS_SECONDS)
             except (OSError, TimeoutError):
@@ -2169,3 +2173,21 @@ async def _quietly(close: Callable[[], Awaitable[None]]) -> None:
     (M5), and what cannot be closed any more is closed."""
     with contextlib.suppress(Exception):  # noqa: BLE001 — whatever it raises, it is not running
         await close()
+
+
+async def emptied_by_itself(job: Any, seconds: float) -> None:
+    """**Wait until** ``job`` **is empty by itself**, for no longer than ``seconds`` — the grace of
+    a closing (M13.11, answer 324 (c); ADR 0075 §8, revised on 2026-12-11). Measured on the runner
+    (giro 48697107648): at the first launch of the installed Chrome its main process starts
+    ``os_update_handler.exe --force-install`` on its own, about fifteen seconds after the launch,
+    and it ends by itself 0.39 s later, code 0; a healthy closing that came in between read it
+    alive, and killed it. **What is still there past the grace is a kill**, said with its name. A
+    reading that fails ends the wait: the kill reads the members again."""
+    deadline = asyncio.get_running_loop().time() + seconds
+    while asyncio.get_running_loop().time() < deadline:
+        try:
+            if job.active() == 0:
+                return
+        except OSError:
+            return
+        await asyncio.sleep(LOOK_SECONDS)

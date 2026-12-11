@@ -250,14 +250,23 @@ nella `TEMP` del driver**; poi `TerminateJobObject`. **Il job vuoto** entro `GON
 cammini**: un avvio abbandonato prima che il driver sia nel job termina il driver sulla maniglia che asyncio tiene; **la maniglia
 del job si chiude solo dopo la fine del driver**, mai subito dopo `_shut` — ADR 0070 §4 ha misurato il driver vivo 20,5–37,6 ms
 dopo `_shut`, e chiudere prima trasformerebbe una chiusura sana in un'uccisione. **Dopo una chiusura sana** il driver si aspetta
-fino alla sua fine e il job si rilegge: **un membro vivo è un'uccisione**, detta come le altre (ADR 0072 §5). Il `taskkill /T /F`
+fino alla sua fine e il job si rilegge: **un membro vivo è un'uccisione**, detta come le altre (ADR 0072 §5).
+***Rivisto il 2026-12-11*** (la 324 (c) del revisore): **prima di rileggerlo, il job aspetta che si svuoti da sé, per la grazia di
+chiusura che l'adapter ha già** (`BROWSER_CLOSE_GRACE_SECONDS`, `emptied_by_itself`): **ciò che esce da sé non è un'uccisione**, e ciò
+che resta oltre la grazia lo è, con il suo nome. Misurato sul runner (giro 48697107648): al primo lancio del Chrome installato il suo
+processo principale avvia da sé `os_update_handler.exe --force-install`, circa quindici secondi dopo il lancio, e quello finisce da
+solo 0,39 s dopo, codice 0; nei lanci dopo non nasce. Letto nel sorgente di Chromium, non misurato: il browser lo lancia da un compito
+di fondo finché il Platform Experience Helper non è installato. **In sicurezza, a voce alta**: oltre la grazia ELA può interrompere un
+programma di servizio di Chrome a metà del suo lavoro; che cosa ne segue per Chrome il sorgente pubblico non lo dice — il codice del
+programma è in un sottomodulo che non è pubblico —, e dal lato del browser il suo avvio successivo ci riprova. Il `taskkill /T /F`
 di Playwright resta sui cammini che non sono il limite (235; [M13.9f](../milestones/M13.9f.md)): al limite il job lo lascia senza
 niente su cui agire (*inferenza*). **I due numeri di ADR 0070 §4** — `_shut` 30,0 s con uno scaricamento in corso, il driver vivo
 20,5–37,6 ms dopo `_shut` — si ridichiarano qui per nome, sull'adapter come M13.11 lo lascia.
 
 **Lo tengono i test del job di Windows**, con `cmd.exe` e `PING.EXE`: la maniglia chiusa termina tutto, un nipote nato dopo
 l'assegnazione è dentro, un figlio che chiede di uscire resta dentro, i nomi letti dai membri; e con il Chrome del runner: una
-pagina letta nel job, ogni renderer `Untrusted` con il token ristretto (S1.12), una chiusura sana che lascia il job vuoto, e
+pagina letta nel job, ogni renderer `Untrusted` con il token ristretto (S1.12), una chiusura sana che lascia il job vuoto — ***dal
+2026-12-11***, vuoto da sé entro la grazia —, e
 un'uccisione che non lascia niente.
 
 ### 9. Il debito di ADR 0066 §10, saldato: il conto dei giri del job ubuntu senza un errore del fixture
