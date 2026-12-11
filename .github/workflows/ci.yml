@@ -174,6 +174,16 @@ jobs:
           }
           (Get-Item -LiteralPath $chrome).VersionInfo.FileVersion
 
+      # M13.11, answer 324 of the review — AN INSTRUMENT, NOT A DEFENCE: it never makes the job red
+      # (`continue-on-error`), and it goes when the cause is found. os_update_handler.exe was alive
+      # in the node's job after a healthy closing (giro 48671698434): four launches of the installed
+      # Chrome in a row, before the suite — so the first launch on this runner is one of them —, and
+      # for each handler its birth, its parents, its command line, and whether it ends by itself.
+      - name: os_update_handler.exe around four launches of Chrome (instrument of answer 324)
+        continue-on-error: true
+        timeout-minutes: 12
+        run: uv run python -I tests/os_update_handler.py
+
       # No `-q`: `addopts` has one, and with two pytest drops the line of counts criterion 17 reads.
       # `-ra` names every skip with its reason — the Darwin kit's and the 0o600 bits' among them —
       # because a skip the summary does not name is a defence that does not exist (review of dec. G),
