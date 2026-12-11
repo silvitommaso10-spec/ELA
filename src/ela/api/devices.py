@@ -15,10 +15,26 @@ from fastapi import APIRouter
 
 from ela.api.deps import ElaDep
 from ela.api.schemas import DeviceOut
+from ela.composition import Ela
+from ela.domain import DeviceId
+from ela.ports import NotFoundError
 
-__all__ = ["router"]
+__all__ = ["machine_said", "router"]
 
 router = APIRouter(tags=["devices"])
+
+
+async def machine_said(ela: Ela, machine: DeviceId | None) -> str | None:
+    """A node as a surface says it (M13.11, S4; point 13): its name and the start of its id — the
+    words of the question's ``machine`` —, the start of the id alone for a node the registry no
+    longer knows, and ``None`` for the Core."""
+    if machine is None:
+        return None
+    try:
+        device = await ela.devices.get(machine)
+    except NotFoundError:
+        return str(machine)[:8]
+    return f"{device.name} ({str(machine)[:8]})"
 
 
 @router.get("/devices")

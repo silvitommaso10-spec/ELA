@@ -80,6 +80,7 @@ from ela.api.schemas import (
     StepOut,
     TaskDetail,
     TaskOut,
+    TaskPageOut,
     TermsOut,
     VaultOut,
     WaitingPageOut,
@@ -688,6 +689,11 @@ async def summary(ela: ElaDep, identity: IdentityDep, id: UUID) -> Response:
                     HERE, "pair", key="Lo step in corso", value=halt_phrase(detail.halt)
                 ),
             )
+        ),
+        *(
+            ()
+            if detail.page is None
+            else (pages.fragment(HERE, "pair", key="La pagina", value=_page(detail.page)),)
         ),
         pages.fragment(HERE, "pair", key="Creato", value=when(detail.created_at)),
         pages.fragment(HERE, "pair", key="Dove può andare", value=detail.max_privacy.value),
@@ -1307,9 +1313,21 @@ def _profile_pairs(profile: BrowserOut) -> pages.Markup:
 
 
 def _waiting(page: WaitingPageOut) -> str:
+    """One page a task keeps — and, since S4 (M13.11, ADR 0082), on which node."""
     which = "con i tuoi account" if page.profile else "vuoto"
     until = "la fine del task" if page.until is None else page.until.isoformat(timespec="minutes")
-    return f"il task {page.task}, sul browser {which}, fino a {until} — {page.stop}"
+    where = "" if page.machine is None else f" di {page.machine}"
+    return f"il task {page.task}, sul browser {which}{where}, fino a {until} — {page.stop}"
+
+
+def _page(page: TaskPageOut) -> str:
+    """Where the page of the task is and until when, or that a step uses it (M13.11, S4; point
+    13): the words of ``ela task show``, in the console's language."""
+    where = "il Core" if page.machine is None else page.machine
+    if page.in_use:
+        return f"in uso su {where}"
+    until = "la fine del task" if page.until is None else page.until.isoformat(timespec="minutes")
+    return f"tenuta su {where}, fino a {until}"
 
 
 def _window_form(profile: BrowserOut) -> pages.Markup:

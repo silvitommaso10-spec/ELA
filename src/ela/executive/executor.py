@@ -209,6 +209,7 @@ __all__ = [
     "GRANT_VANISHED",
     "HELD_MOST",
     "Holding",
+    "PageOf",
     "MAX_APPROVAL_TTL",
     "NOT_ACTED_REASON",
     "NOT_REACHED",
@@ -774,6 +775,18 @@ class Holding(NamedTuple):
 
     held: bool
     until: datetime | None = None
+
+
+class PageOf(NamedTuple):
+    """**Where the page of a task is, and until when** (M13.11, S4; ADR 0082; point 13; 293, 318):
+    ``machine`` — a node, or ``None`` for the Core —; ``until``, the end the room names, ``None``
+    while the task waits for nothing that ends; and ``in_use`` once the machine took the
+    assignment of the step that continues — then the page is not held, it is in use by a step that
+    runs, and nothing names its end."""
+
+    machine: DeviceId | None
+    until: datetime | None
+    in_use: bool = False
 
 
 Candidate = tuple[Authorization, int]
@@ -1602,6 +1615,27 @@ class Executor:
         if stand.standing is Standing.LIVE and stand.assignment is not None:
             return Holding(held=True, until=stand.assignment.expires_at)
         return Holding(held=False)
+
+    async def page_of(self, task_id: TaskId) -> PageOf | None:
+        """**Where the page of** ``task_id`` **is, and until when** (M13.11, S4; point 13; 293):
+        held by the room — on the Core or on a node — until the end it names; or, after the take,
+        **in use** by the step that continues, while its assignment lives (318; the adversary after
+        322, 9: «in uso» from the assignment). ``None``: no page, or no room."""
+        if self._pages is None:
+            return None
+        for one in await self._pages.waiting():
+            if one.task == task_id:
+                return PageOf(one.machine, one.until)
+        task = await self._repository.get(task_id)
+        if task.plan_id is None or task.state in TERMINAL_STATES:
+            return None
+        for step in (await self._repository.plan(task_id)).steps:
+            if step.arguments.get(CONTINUES) is not True:
+                continue
+            stand = await self._assignments.standing(task_id, step.id)
+            if stand.standing is Standing.LIVE and stand.assignment is not None:
+                return PageOf(stand.assignment.device_id, None, in_use=True)
+        return None
 
     async def finish(self, task_id: TaskId, step_id: StepId) -> Execution:
         """The second half alone, for a step whose node left something behind (ADR 0038 §2).

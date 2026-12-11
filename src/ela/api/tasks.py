@@ -16,6 +16,7 @@ from uuid import UUID
 from fastapi import APIRouter, Query
 
 from ela.api.deps import ElaDep, IdentityDep, RunningDep
+from ela.api.devices import machine_said
 from ela.api.errors import PlanNotReadyError, TaskAlreadyRunningError
 from ela.api.schemas import (
     AnswererOut,
@@ -31,6 +32,7 @@ from ela.api.schemas import (
     TaskCreate,
     TaskDetail,
     TaskOut,
+    TaskPageOut,
 )
 from ela.composition import Ela
 from ela.devices import LOCAL_USER
@@ -212,6 +214,18 @@ async def detail_of(task_id: TaskId, ela: Ela, planning: Planning | None = None)
         planning_task_id=None if child is None else child.id,
         no_plan=None if planning is None else planning.no_plan,
         policies=await policies_that_covered(task_id, ela),
+        page=await page_of(task_id, ela),
+    )
+
+
+async def page_of(task_id: TaskId, ela: Ela) -> TaskPageOut | None:
+    """Where the page of the task is and until when, or that a step uses it (M13.11, S4; point 13):
+    the executor's reading, with the machine as a surface says it."""
+    page = await ela.executor.page_of(task_id)
+    if page is None:
+        return None
+    return TaskPageOut(
+        machine=await machine_said(ela, page.machine), until=page.until, in_use=page.in_use
     )
 
 

@@ -850,3 +850,77 @@ async def test_the_announcement_of_a_node_makes_the_room_forget_its_pages(
 
     assert announced.status_code == 200, announced.text
     assert [str(one) for one in forgotten] == [device_id]
+
+
+# ----------------------------------------------------------------------------------------
+# Where the page of a task is, on the surfaces (M13.11, S4; ADR 0082; point 13)
+# ----------------------------------------------------------------------------------------
+
+
+async def test_the_task_says_on_which_node_its_page_is_and_until_when(
+    client: AsyncClient, ela: Ela, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """``GET /tasks/{id}``: the node by its name and the start of its id, and the end the room
+    names; then «in use», with no end; and nothing for a task that holds no page."""
+    from datetime import timedelta
+
+    from ela.executive import PageOf
+
+    task_id, _, _, node = await taken(client, ela)
+    device = await ela.devices.get(node)
+    until = ela.clock.now() + timedelta(seconds=300)
+    said: list[PageOf | None] = [PageOf(node, until), PageOf(node, None, in_use=True), None]
+
+    async def page_of(task: Any) -> PageOf | None:
+        return said.pop(0)
+
+    monkeypatch.setattr(ela.executor, "page_of", page_of)
+    held = (await client.get(f"/tasks/{task_id}")).json()["page"]
+    in_use = (await client.get(f"/tasks/{task_id}")).json()["page"]
+    nothing = (await client.get(f"/tasks/{task_id}")).json()["page"]
+
+    machine = f"{device.name} ({str(node)[:8]})"
+    assert held == {
+        "machine": machine,
+        "until": until.isoformat().replace("+00:00", "Z"),
+        "in_use": False,
+    }
+    assert in_use == {"machine": machine, "until": None, "in_use": True}
+    assert nothing is None
+
+
+async def test_a_node_is_said_by_its_name_or_by_the_start_of_its_id(
+    client: AsyncClient, ela: Ela
+) -> None:
+    """The words of the question's ``machine``; the start of the id alone for a node the registry
+    no longer knows; ``None`` for the Core."""
+    from ela.api.devices import machine_said
+
+    _, _, _, node = await taken(client, ela)
+    device = await ela.devices.get(node)
+    stranger = DeviceId(uuid4())
+
+    assert await machine_said(ela, node) == f"{device.name} ({str(node)[:8]})"
+    assert await machine_said(ela, stranger) == str(stranger)[:8]
+    assert await machine_said(ela, None) is None
+
+
+async def test_the_status_of_the_browser_says_on_which_node_a_page_waits(
+    client: AsyncClient, ela: Ela, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """``GET /browser``: a page held on a node names the node; one of the Core names none."""
+    from ela.ports import WaitingPage
+
+    task_id, _, _, node = await taken(client, ela)
+    device = await ela.devices.get(node)
+
+    async def waiting() -> tuple[WaitingPage, ...]:
+        return (
+            WaitingPage(task=TaskId(UUID(task_id)), profile=False, until=None, machine=node),
+            WaitingPage(task=TaskId(UUID(task_id)), profile=True, until=None),
+        )
+
+    monkeypatch.setattr(ela.pages, "waiting", waiting)
+    pages = (await client.get("/browser")).json()["waiting"]
+
+    assert [one["machine"] for one in pages] == [f"{device.name} ({str(node)[:8]})", None]

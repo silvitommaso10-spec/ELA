@@ -267,12 +267,27 @@ def _detail(payload: dict[str, Any]) -> str:
         [
             *_task_pairs(payload),
             ("stopped step", halt_words(payload["halt"])),
+            ("page", page_words(payload.get("page"))),
             ("author", author_words(payload.get("plan_author"))),
             *_planning_pairs(payload),
         ]
     )
     blocks = "".join(f"\n\n{_step_block(one)}" for one in payload["steps"])
     return f"{described}\n\n{steps}{blocks}"
+
+
+def page_words(page: dict[str, Any] | None) -> str | None:
+    """Where the page of the task is and until when, or that a step uses it (M13.11, S4; ADR 0082;
+    point 13): ``held on <machine> until <when>``, ``in use on <machine>`` — the Core where no
+    node is named —, or nothing."""
+    if page is None:
+        return None
+    machine = page.get("machine")
+    where = "the Core" if machine is None else visible(str(machine), lines=False)
+    if page.get("in_use"):
+        return f"in use on {where}"
+    until = page.get("until") or "the end of the task"
+    return f"held on {where} until {until}"
 
 
 def author_words(author: dict[str, Any] | None) -> str | None:

@@ -53,6 +53,10 @@ oltre la fine nominata** (il punto 3). **Il profilo per macchina**: una pagina c
 rifiuta prima della domanda con `browser.profile_busy`; quella del Core si legge per il Core, e una pagina tenuta sul profilo di un nodo
 non occupa il suo.
 
+**Dove e fino a quando, sulle superfici** (il punto 13; 293, 318): l'elenco di chi aspetta (`GET /browser`, la console, `ela browser
+status`) nomina la macchina — il nome del nodo e l'inizio del suo id, le parole del `machine` della domanda —; `GET /tasks/{id}` dice
+`page` — la macchina e la fine nominata, oppure «in uso» dopo la presa, senza una fine —, e così `ela task show` e la console.
+
 Port estesi:
 
 | Port | Spec | Modalità | Membri |

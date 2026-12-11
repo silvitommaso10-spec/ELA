@@ -435,6 +435,8 @@ class TaskDetail(TaskOut):
     no_plan: str | None = None
     """The model's reason for writing no plan, read from the planning task's result — the private
     store, never the audit (ADR 0021 §7)."""
+    page: TaskPageOut | None = None
+    """The page the task keeps between two of its steps, or uses (M13.11, S4); ``None``: none."""
 
     @classmethod
     def of_graph(
@@ -448,6 +450,7 @@ class TaskDetail(TaskOut):
         planning_task_id: UUID | None = None,
         no_plan: str | None = None,
         policies: Mapping[UUID, UUID] | None = None,
+        page: TaskPageOut | None = None,
     ) -> TaskDetail:
         detail = cls(
             **TaskOut.of(task, end).model_dump(),
@@ -455,6 +458,7 @@ class TaskDetail(TaskOut):
             plan_author=None if author is None else PlanAuthorOut.of(author),
             planning_task_id=planning_task_id,
             no_plan=no_plan,
+            page=page,
         )
         if graph is None:
             return detail
@@ -1620,12 +1624,26 @@ class WaitingPageOut(BaseModel):
     """A page a task keeps between two of its steps (M13.10, ADR 0065 §3): **which task**, whether
     it is on the browser with the user's accounts or on the empty one, **until when** — ``None``
     while the task waits for nothing that ends, and then the page lasts until the task ends —, and
-    **the command that ends it**: stopping the task."""
+    **the command that ends it**: stopping the task. ***Since S4*** (M13.11, ADR 0082; point 13):
+    **on which machine** — a node by its name and the start of its id, ``None`` for the Core."""
 
     task: TaskId
     profile: bool
     until: datetime | None
     stop: str
+    machine: str | None = None
+
+
+class TaskPageOut(BaseModel):
+    """**Where the page of a task is, and until when** (M13.11, S4; ADR 0082; point 13; 293, 318):
+    ``machine`` — a node by its name and the start of its id, ``None`` for the Core —; ``until``,
+    the end the room names, ``None`` while the task waits for nothing that ends; and ``in_use``
+    once the machine took the step that continues: then the page is not held, it is in use by a
+    step that runs, and nothing names its end."""
+
+    machine: str | None
+    until: datetime | None
+    in_use: bool = False
 
 
 class BrowserOut(BaseModel):

@@ -503,3 +503,54 @@ async def test_another_step_asking_on_that_machine_while_the_page_is_held_keeps_
 
     assert asked.step_id == other.id
     assert asked.expires_at == w.clock.now() + MAX_APPROVAL_TTL
+
+
+async def test_where_the_page_of_a_task_is_held_and_then_in_use() -> None:
+    """Point 13 (293, 318; the adversary after 322, 9): held on the node until the end the room
+    names; once the node took the step that continues, **in use** there, with no end named; and
+    nothing for a task that holds no page — before its first delivery, and once it is over."""
+    from ela.executive import PageOf
+
+    w = chained_world()
+    task, steps, remote = await chain(w)
+    assert await w.executor.page_of(task.id) is None, "nothing left yet"
+    assert (await w.runner.run(task.id)).outcome is RunOutcome.ASSIGNED
+    assert await w.executor.page_of(task.id) is None, "a step out that continues nothing uses none"
+    stand = await w.assignments.standing(task.id, steps[0].id)
+    assert stand.assignment is not None
+    await w.executor.begin(stand.assignment.id, remote.id)
+    delivered = await w.executor.deliver(stand.assignment.id, remote.id, answered_held())
+
+    assert await w.executor.page_of(task.id) == PageOf(remote.id, delivered.held)
+    from ela.permissions import BROWSER_ACT, BROWSER_READ
+
+    other, _ = await w.queued(
+        BROWSER_READ,
+        BROWSER_ACT,
+        max_privacy=PrivacyLevel.TRUSTED,
+        arguments=({}, {"continues": True}),
+    )
+    assert await w.executor.page_of(other.id) is None, "another task's page is not this one's"
+
+    assert (await w.runner.run(task.id)).outcome is RunOutcome.ASSIGNED
+    stand = await w.assignments.standing(task.id, steps[1].id)
+    assert stand.assignment is not None
+    assert await w.executor.page_of(task.id) == PageOf(remote.id, delivered.held), "offered"
+    await w.executor.begin(stand.assignment.id, remote.id)
+
+    assert await w.executor.page_of(task.id) == PageOf(remote.id, None, in_use=True)
+
+    await w.engine.cancel(task.id, reason="the end of the story")
+    assert await w.executor.page_of(task.id) is None
+
+
+async def test_without_a_room_or_a_plan_no_page_is_said() -> None:
+    from tests.executive.support import world as plain_world
+
+    w = plain_world()
+    task, _ = await w.queued(ECHO.id)
+    chained = chained_world()
+    unplanned = await chained.engine.create(chained.intent())
+
+    assert await w.executor.page_of(task.id) is None, "no room"
+    assert await chained.executor.page_of(unplanned.id) is None, "no plan"

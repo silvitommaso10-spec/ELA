@@ -420,3 +420,26 @@ async def test_status_of_a_window_that_could_not_be_asked_about_says_not_read(
     assert (
         row(result.output, "a login runs") == "with a window — whether one can be opened: not read"
     )
+
+
+async def test_a_page_held_on_a_node_names_the_node_on_its_waiting_row(
+    browsed: Browsed, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """M13.11, S4 (ADR 0082; point 13): which node — here one the registry does not know, said by
+    the start of its id."""
+    from ela.domain import DeviceId
+
+    task = TaskId(UUID(int=7))
+    node = DeviceId(UUID("0b9d2f6e-4c1a-4f3b-9e8d-7a6c5b4d3e21"))
+
+    async def waiting() -> tuple[WaitingPage, ...]:
+        return (WaitingPage(task=task, profile=False, until=None, machine=node),)
+
+    monkeypatch.setattr(browsed.ela.pages, "waiting", waiting)
+
+    result = await browsed("browser", "status")
+
+    assert row(result.output, "waiting") == (
+        f"a page of task {task}, on the empty browser of 0b9d2f6e, until the end of the task — "
+        f"ela task cancel {task}"
+    )

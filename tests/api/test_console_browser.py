@@ -547,3 +547,44 @@ async def test_the_view_says_not_read_where_the_window_could_not_be_asked_about(
         page = await viewed.page(console)
 
     assert said_of_a_login(page) == "con finestra — se una si possa aprire: non letto"
+
+
+async def test_a_page_held_on_a_node_names_the_node_in_the_console(
+    viewed: Viewed, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """M13.11, S4 (ADR 0082; point 13): which node — one the registry does not know is said by the
+    start of its id."""
+    from ela.domain import DeviceId
+
+    task = TaskId(UUID(int=7))
+    node = DeviceId(UUID("0b9d2f6e-4c1a-4f3b-9e8d-7a6c5b4d3e21"))
+
+    async def waiting() -> tuple[WaitingPage, ...]:
+        return (WaitingPage(task=task, profile=False, until=None, machine=node),)
+
+    monkeypatch.setattr(viewed.ela.pages, "waiting", waiting)
+
+    async with viewed.console() as console:
+        page = await viewed.page(console)
+
+    assert f"il task {task}, sul browser vuoto di 0b9d2f6e, fino a la fine del task" in page
+
+
+def test_the_console_says_where_the_page_of_a_task_is() -> None:
+    """The words of ``ela task show``, in the console's language."""
+    from datetime import UTC, datetime
+
+    from ela.api.console import _page
+    from ela.api.schemas import TaskPageOut
+
+    until = datetime(2026, 12, 11, 10, 0, tzinfo=UTC)
+
+    assert _page(TaskPageOut(machine="pc (0b9d2f6e)", until=until)) == (
+        "tenuta su pc (0b9d2f6e), fino a 2026-12-11T10:00+00:00"
+    )
+    assert (
+        _page(TaskPageOut(machine=None, until=None)) == "tenuta su il Core, fino a la fine del task"
+    )
+    assert _page(TaskPageOut(machine="pc (0b9d2f6e)", until=None, in_use=True)) == (
+        "in uso su pc (0b9d2f6e)"
+    )
