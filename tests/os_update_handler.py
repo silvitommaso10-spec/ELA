@@ -18,6 +18,13 @@ browser launches the handler while that helper is not installed (the source of C
 not measured: ``fonti/chromium-os-update-handler/`` in the workshop).
 
 Outside the suite: ``uv run python -I tests/os_update_handler.py``.
+
+***The second version, 2026-12-11*** (the giro 48687338529): in the first, four launches of a few
+seconds each, no handler was born — and in the suite, in the same giro, the test of the installed
+Chrome saw one again. The source says the browser starts it from a task of the background,
+``BEST_EFFORT``, after its start-up (``chrome_browser_main_win.cc``): **each browser now stays
+open** :data:`KEPT_OPEN` **seconds with its page** before it is closed, as the test's does while it
+reads the renderers. That is the hypothesis this version measures — not a fact yet.
 """
 
 from __future__ import annotations
@@ -39,6 +46,8 @@ HANDLER = "os_update_handler.exe"
 EVERY = 0.1
 WAITED = 60.0
 SECONDS = 30.0
+KEPT_OPEN = 30.0
+"""How long each browser stays open with its page before it is closed (the second version)."""
 BORN_AFTER = 5.0
 """How long after a closing a handler not seen yet is still waited for."""
 LAUNCHES: tuple[tuple[str, bool], ...] = (
@@ -389,7 +398,7 @@ async def launched(label: str, jobbed: bool, chrome: Path, watcher: Watcher) -> 
                 job = _a_job_for(driver.pid)
                 said.append(f"the driver, pid {driver.pid}, in a job of its own")
         try:
-            async with asyncio.timeout(SECONDS * 2):
+            async with asyncio.timeout(SECONDS * 2 + KEPT_OPEN):
                 browser = await playwright.chromium.launch(
                     executable_path=str(chrome),
                     headless=True,
@@ -405,6 +414,10 @@ async def launched(label: str, jobbed: bool, chrome: Path, watcher: Watcher) -> 
                 page = await context.new_page()
                 await page.goto("data:text/html,<p>ELA</p>")
                 at(f"a page: {await page.inner_text('p')!r}")
+                if job is not None:
+                    at(f"members of the job: {[m.name for m in job.members()]}")
+                await asyncio.sleep(KEPT_OPEN)
+                at(f"kept open {KEPT_OPEN:g} s; handlers alive: {[o.pid for o in watcher.alive()]}")
                 if job is not None:
                     at(f"members of the job: {[m.name for m in job.members()]}")
                 at("closing")

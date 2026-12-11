@@ -179,9 +179,10 @@ jobs:
       # in the node's job after a healthy closing (giro 48671698434): four launches of the installed
       # Chrome in a row, before the suite — so the first launch on this runner is one of them —, and
       # for each handler its birth, its parents, its command line, and whether it ends by itself.
+      # The second version (giro 48687338529, none born): each browser stays open 30 s.
       - name: os_update_handler.exe around four launches of Chrome (instrument of answer 324)
         continue-on-error: true
-        timeout-minutes: 12
+        timeout-minutes: 15
         run: uv run python -I tests/os_update_handler.py
 
       # No `-q`: `addopts` has one, and with two pytest drops the line of counts criterion 17 reads.
