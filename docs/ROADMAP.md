@@ -105,6 +105,7 @@ per prima: la sua domanda trova chi la usa dove sta, e quando serve lo chiama.
 - `M15.6` — riservata — La domanda trova chi la usa dove sta
 - `M15.7` — riservata — Le chiamate
 - `M15.1` — riservata — La wake word
+- `M15.8` — riservata — Le voci che ELA conosce
 - `M15.3` — Proposta — ELA conosce il nome di chi la usa
 
 ### Tappa 7 — ELA si migliora
@@ -277,7 +278,8 @@ documento. Un numero non sta mai nei due posti.
 | `M13.20` | I programmi che ELA lancia, fra i suoi posti | Ogni programma che ELA lancia — i browser, il trascrittore con il suo modello, e gli altri che il suo censimento trova — derivato a mondo chiuso da chi lo lancia, ed entrato fra i posti che nessuna lettura e nessuna scrittura raggiunge; ADR 0068 e ADR 0074 lo dichiarano e non lo risolvono. | §58, §65 |
 | `M13.18` | L'eseguibile firmato | Solo se il grant TCC di `M13.5` non tiene (la tappa 5). | §11, §20 |
 | `M13.19` | Mouse e tastiera sul PC | Le capacità di `M13.5` e di `M14.4` sul nodo Windows: chi usa ELA vuole le stesse capacità sul Mac e sul PC, come `M13.11` fa per il browser. | §17, §18, §20, §56 |
-| `M15.1` | La wake word | Il quarto stato del microfono, e la riga della 5.6 di `STATO.md` sulla voce: una voce riconosciuta non vale mai come un sì. | §9, §11, §34 |
+| `M15.1` | La wake word | Il quarto stato del microfono, e la riga della 5.6 di `STATO.md` sulla voce: una voce riconosciuta non vale mai come un sì. ***Aggiunta il 2026-12-11*** (risposta 334 della review di `M13.11`): la voce di chi la usa nasce come un elenco di voci con dentro una voce sola, perché `M15.8` lo allunghi. | §9, §11, §34 |
+| `M15.8` | Le voci che ELA conosce | Registrata il 2026-12-11, chiesta da Tommaso («voglio che lei sappia distinguere la mia voce in primis ma anche le voci degli altri e che se le ricordi»): ELA distingue la voce di chi la usa, poi quelle degli altri, e se le ricorda. Le proposte del revisore per la sua SPEC — non decisioni di Tommaso — sono in [`M13.11`](milestones/M13.11.md), «La 334». | §11, §21, §57 |
 | `M15.4` | La memoria | Il Memory Core. | §21, §22 |
 | `M15.5` | La proattività | ELA parte da sola. | §34, §61 |
 | `M15.6` | La domanda trova chi la usa dove sta | Anche sul computer. | §6, §7, §62 |

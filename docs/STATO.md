@@ -356,7 +356,7 @@ una prova. È successo il 2026-09-21, ed è il motivo per cui questa riga esiste
 
 | Fase | Documenti che la nominano |
 |---|---|
-| 15 | 22 |
+| 15 | 23 |
 | 16 | 1 |
 
 <!-- fine del blocco generato: le fasi che un documento nomina -->
@@ -475,6 +475,9 @@ perché «ELA decide da sola di ascoltare» è §34, non §11.
 ***Annotato il 2026-11-12*** (risposta 35 della review della SPEC di M13.14): Tommaso vuole valutare il
 riconoscimento della sua voce. Lo decide la SPEC di M15.1, e **una voce riconosciuta non vale mai come un sì a
 un'azione che chiede**.
+***Annotato il 2026-12-11*** (risposta 334 della review di M13.11, chiesta da Tommaso): **le voci degli altri, e il
+ricordarle, sono di `M15.8`**, riservata nella tappa 6 della [ROADMAP](ROADMAP.md), subito dopo M15.1; la voce di chi la usa
+nasce in M15.1 come un elenco di voci con dentro una voce sola.
 
 ### 5.7 Chi paga il lavoro agentico
 
