@@ -979,6 +979,12 @@ NODE_DIR = "node"
 #: it. Subtracting two instants to learn how long is left is not minting either, and stays legal.
 DEADLINE_BUILDERS = frozenset({"timedelta"})
 DEADLINE_FIELD = "expires_at"
+#: Rule 53, ***widened on 2026-12-11*** (M13.11, S4; ADR 0082; point 15): **the room of the pages
+#: a node holds between two steps** is the node's code, and it lives in the composition of the node
+#: only because ``ela.node`` imports that module and the room cannot import ``ela.node`` back. Its
+#: class is read as if it were under ``ela.node``; the rest of the module is not.
+NODE_ROOM_MODULE = Path("composition") / "node.py"
+NODE_ROOM_CLASS = "NodePages"
 #: Rule 54 (M12.4 dec. A): the questions that name a system — by import (``import platform``,
 #: ``from sys import platform``) or by attribute (``os.name``, ``sys.platform``,
 #: ``sys.version_info``). A dotted name, matched as a prefix of what is imported and exactly against
@@ -4553,6 +4559,13 @@ def check_a_work_order_goes_only_to_its_node(pkg_root: Path) -> list[Violation]:
     The runtime half — the composer refuses an identity that is not the assignment's — is
     criterion 21, a test of ``api/nodes.py``. The composer exists since the commit of the work
     routes, so the exemption is justified by the tree itself rather than by its allowed case.
+
+    ***Since 2026-12-11*** (M13.11, S4; ADR 0082; point 9): **the order carries two keys more**,
+    ``leaves`` and ``place``, both composed here and nowhere else. ``place`` is what a node itself
+    said of a page it holds, and it goes back only to the node that holds it: the composer has it
+    from the take, which gives it only to the machine the room holds the page on — the runtime half
+    is ``test_the_take_lets_the_tenure_go_and_hands_the_place`` (``tests/executive/test_pages.py``),
+    and the closed world of the keys is ``tests/api/test_nodes_work.py``.
     """
     rule = "a-work-order-goes-only-to-its-node"
     found: list[Violation] = []
@@ -4615,12 +4628,28 @@ def check_a_node_mints_no_deadline(pkg_root: Path) -> list[Violation]:
     is deciding. Without this rule "the Core decides the time" stays a sentence in a document; the
     node's cycle does read a deadline, twice, and nothing but this would notice the day one of
     those readings became an arithmetic.
+
+    ***Revised on 2026-12-11*** (M13.11, S4; ADR 0082; point 15): **the node keeps one end, that of
+    a page it holds between two steps — named by the Core as a duration, ``ends_in``; it does not
+    build it.** The check is the same, and it reads **the room of the node** too
+    (:data:`NODE_ROOM_CLASS` of :data:`NODE_ROOM_MODULE`), which is the node's code living in its
+    composition. Where the node compares the time with that end is named, in a closed world, by
+    ``tests/architecture/test_the_node_keeps_one_end.py``.
     """
     rule = "a-node-mints-no-deadline"
     found: list[Violation] = []
-    for path in sorted((pkg_root / NODE_DIR).rglob("*.py")):
+    looked: list[tuple[Path, ast.AST]] = [
+        (path, parsed(path)) for path in sorted((pkg_root / NODE_DIR).rglob("*.py"))
+    ]
+    room = pkg_root / NODE_ROOM_MODULE
+    if room.is_file():
+        looked.extend(
+            (room, node)
+            for node in parsed(room).body
+            if isinstance(node, ast.ClassDef) and node.name == NODE_ROOM_CLASS
+        )
+    for path, tree in looked:
         name = module_name(path, pkg_root)
-        tree = parsed(path)
         for node in walked(tree):
             if isinstance(node, ast.Call):
                 called = node.func
@@ -5601,6 +5630,8 @@ CONSTANTS: tuple[Constant, ...] = (
     Constant("a-node-mints-no-deadline", "DEADLINE_BUILDERS", DETECTOR),
     Constant("a-node-mints-no-deadline", "DEADLINE_FIELD", DETECTOR),
     Constant("a-node-mints-no-deadline", "NODE_DIR", DETECTOR),
+    Constant("a-node-mints-no-deadline", "NODE_ROOM_CLASS", DETECTOR),
+    Constant("a-node-mints-no-deadline", "NODE_ROOM_MODULE", DETECTOR),
     Constant(
         "a-node-mints-no-deadline",
         "ROOT_PACKAGE",

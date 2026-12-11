@@ -5,6 +5,10 @@ and then does one thing forever: asks for work, runs it with its own tools, hand
 out. It holds an id and a secret on disk, an envelope in memory until the Core has it, and a clock
 of its own. It holds no database, no task, no decision and no deadline — **the Core decides the
 time** (M12.1 D6, D14), and this package may not so much as mint an expiry (architecture rule 53).
+***Revised on 2026-12-11*** (M13.11, S4; ADR 0082; point 15): **the node keeps one end, that of a
+page it holds between two steps** — the Core still decides it, and names it as a duration,
+``ends_in``; the node keeps to it on its own monotonic clock and does not build it. The room that
+holds the pages is the node's code in its composition, and rule 53 reads it as this package.
 
 Where the code lives is a decision of its own (dec. A, ADR 0039 §1): inside ``src/ela`` and not in
 the ``nodes/macos/`` of spec §48, because out there it would be outside ``mypy --strict``, outside

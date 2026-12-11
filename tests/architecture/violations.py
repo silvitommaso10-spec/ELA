@@ -1944,6 +1944,17 @@ VIOLATIONS: tuple[Case, ...] = (
         "def hold(a, at):\n    return a.model_copy(expires_at=at)\n",
         "expires_at=",
     ),
+    Case(
+        # M13.11, S4 (ADR 0082; point 15): the room of the node's pages lives in its composition,
+        # and is read as the node's code — a duration made an end there is the node minting one.
+        "a-node-room-minting-the-end-of-a-page",
+        "a-node-mints-no-deadline",
+        "composition/node.py",
+        "from datetime import timedelta\n"
+        "class NodePages:\n"
+        "    def end(self, now):\n        return now + timedelta(seconds=60)\n",
+        "timedelta(",
+    ),
     # --- a-node-does-not-ask-which-machine-it-is (rule 54, M12.4 dec. A; criterion 4) ---
     Case(
         # The shape ADR 0039 §1 wrote in prose: «mai un if platform.system() dentro il ciclo».
@@ -2581,6 +2592,18 @@ VIOLATIONS: tuple[Case, ...] = (
     ),
 )
 ALLOWED: tuple[Case, ...] = (
+    Case(
+        # M13.11, S4 (ADR 0082; point 15): only the room's class is the node's code — the rest of
+        # the composition of the node may build a duration, as a setting does.
+        "a-duration-in-the-composition-of-the-node-outside-its-room",
+        "a-node-mints-no-deadline",
+        "composition/node.py",
+        "from datetime import timedelta\n"
+        "POLL = timedelta(seconds=30)\n"
+        "class NodePages:\n"
+        "    def holding(self, now, end):\n        return end > now\n",
+        "",
+    ),
     Case(
         # The system's name, and a session of a room launched: neither starts a program.
         "a-name-that-is-not-a-launch",

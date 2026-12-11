@@ -69,8 +69,12 @@ in nessun altro caso: un no della consegna o del rinnovo, un `404` o un `410`, l
 dall'ultima `ends_in` —, il segno della fermata, la fine del nodo, un «held» non accettato entro la scadenza del suo lavoro, la morte
 del rinnovatore. **Rinnova a metà di `seconds`, mai oltre la fine.** **All'ordine dello step che continua la pagina esce dalla
 tenuta e il rinnovatore si ferma, senza un `await` in mezzo; la presa dà sempre la pagina**, e lo step verifica dov'è. **Il nodo che
-tiene una pagina non esce** finché la sua fine non passa. **La regola 53** resta com'è: sotto `ela.node` nessun `timedelta` e nessun
-`expires_at=`; la fine di una tenuta il nodo non la costruisce, la riceve come una durata.
+tiene una pagina non esce** finché la sua fine non passa. **La regola 53**: sotto `ela.node` nessun `timedelta` e nessun
+`expires_at=`; la fine di una tenuta il nodo non la costruisce, la riceve come una durata. ***Precisata il 2026-12-11***: il controllo
+è lo stesso e **legge anche la stanza del nodo** (`NodePages`, nella composizione del nodo), che è codice del nodo; **i posti che
+confrontano l'ora con la fine nominata** sono nominati a mondo chiuso da `tests/architecture/test_the_node_keeps_one_end.py` —
+`NodePages.holding`, `NodePages.lapsed`, `NodePages._renewing` —. **La regola 51** prende con la data le due chiavi nuove dell'ordine,
+`leaves` e `place`, composte solo nel compositore dell'ordine; `place` torna solo alla macchina che tiene la pagina.
 
 I codici che i tool aggiungono a quelli che gli ADR di prima scrivono:
 
