@@ -565,3 +565,27 @@ async def test_on_a_node_a_page_that_moved_is_refused_before_the_point_and_says_
     assert "altrove" not in result.error.message
     assert page in browser.closed
     assert browser.fills == [] and browser.clicks == []
+
+
+@EVERY
+async def test_on_a_node_a_page_gone_between_the_take_and_its_look_is_no_page_to_continue(
+    capability: str,
+) -> None:
+    """The page the take gave is gone when the step looks where it is: no page to continue on —
+    nothing done, no gesture, and no ``moved_to``, because nothing says where it went."""
+    browser = browser_for(capability, FakePage(address="https://sito.example/modulo"))
+    pages = FakeTaskPages(expected="sito.example/modulo")
+    await kept(browser, pages)
+
+    async def gone(page: str) -> str | None:
+        return None
+
+    browser.where = gone  # type: ignore[method-assign]
+
+    result = await tool(capability, browser, pages).execute(
+        decision(capability), CALLS[capability], FakeStop()
+    )
+
+    assert result.error is not None and result.error.code == NO_PAGE_TO_CONTINUE
+    assert MOVED_TO not in result.output
+    assert browser.fills == [] and browser.clicks == []
