@@ -49,10 +49,11 @@ def todo() -> dict[int, list[Any]]:
     return found
 
 
-def test_section_37_has_ten_steps_with_the_kinds_of_the_script() -> None:
+def test_section_37_has_thirteen_steps_with_the_kinds_of_the_script() -> None:
+    """Ten until 2026-12-11; the three of S4 since (327.2)."""
     steps = todo()
 
-    assert list(steps) == list(range(1, 11))
+    assert list(steps) == list(range(1, 14))
     kinds = {block.kind for blocks in steps.values() for block in blocks}
     assert kinds == set(script().KINDS)
 
@@ -104,7 +105,7 @@ def test_the_plans_the_steps_give_exist() -> None:
 
 def test_a_step_that_must_go_to_the_pc_is_created_trusted() -> None:
     """The SPEC of the proof: `--privacy TRUSTED` where a step must be able to go to the PC."""
-    for number in (2, 4, 5, 7, 8, 10):
+    for number in (2, 4, 5, 7, 8, 10, 11, 12, 13):
         creates = [
             line
             for block in todo()[number]
@@ -208,3 +209,96 @@ def test_the_outcome_is_not_the_record_of_the_claim() -> None:
     assert module.claimed([started]) and not module.claimed([cancelled])
     assert module.outcome_of([started, cancelled]) == cancelled
     assert module.outcome_of([started]) is None
+
+
+# ----------------------------------------------------------------------------------------
+# S4 (ADR 0082) and the 324 (b)
+# ----------------------------------------------------------------------------------------
+
+
+class Answers:
+    """The API of ELA as the script reads it: one answer per path."""
+
+    def __init__(self, **by_path: Any) -> None:
+        self.by_path = by_path
+
+    def get(self, path: str) -> Any:
+        return self.by_path[path]
+
+
+TASK = "4d3f6e1a-0000-4b00-8a00-000000000001"
+
+
+@pytest.mark.parametrize(
+    ("page", "said"),
+    [
+        ({"machine": "pc (0b9d2f6e)", "until": "2026-12-11T10:00:00Z", "in_use": False}, True),
+        ({"machine": None, "until": None, "in_use": False}, False),
+        ({"machine": "pc (0b9d2f6e)", "until": None, "in_use": True}, False),
+        (None, False),
+    ],
+    ids=["held-on-the-pc", "held-on-the-core", "in-use", "none"],
+)
+def test_a_page_held_on_a_node_is_read_from_the_task(page: Any, said: bool) -> None:
+    module = script()
+    report = module.base.Report(io.StringIO())
+    proof = module.Proof(report, lambda _: "")
+    turn = module.Turn(task_id=TASK)
+    api = Answers(**{f"/tasks/{TASK}": {"page": page}})
+
+    if said:
+        module.a_page(11, turn, proof, api)
+        assert report.failures == 0 and any("pc (0b9d2f6e)" in line for line in report.lines)
+    else:
+        with pytest.raises(module.base.Stop):
+            module.a_page(11, turn, proof, api)
+        assert report.failures == 1
+
+
+@pytest.mark.parametrize(
+    ("results", "failures"),
+    [
+        ([{"status": "STARTED"}, {"status": "SUCCEEDED", "output": {"text": "x"}}], 0),
+        (
+            [{"status": "SUCCEEDED", "output": {"killed": {"os_update_handler.exe": 1}}}],
+            1,
+        ),
+        ([{"status": "STARTED"}], 1),
+    ],
+    ids=["nothing-killed", "a-kill", "no-outcome"],
+)
+def test_what_the_closing_on_the_pc_killed_is_read_from_the_outcome(
+    results: list[dict[str, Any]], failures: int
+) -> None:
+    """The 324 (b): on the PC a healthy closing kills nothing (E2, E7); a kill is said by name."""
+    module = script()
+    report = module.base.Report(io.StringIO())
+    proof = module.Proof(report, lambda _: "")
+    turn = module.Turn(task_id=TASK)
+
+    module.the_killed(2, turn, proof, Answers(**{f"/tasks/{TASK}/results": results}))
+
+    assert report.failures == failures
+    if failures and "killed" in str(results):
+        assert any("os_update_handler.exe" in line for line in report.lines)
+
+
+def test_the_plan_of_s4_is_one_the_catalogue_takes_and_its_second_step_continues() -> None:
+    """``docs/examples/a-page-held-on-the-pc.json``: every step valid for its capability, the
+    first leaving its page — the step right after it continues —, and the second opening none."""
+    import json
+
+    from ela.permissions import production_catalogue, validate_arguments
+
+    plan = json.loads((ROOT / "docs/examples/a-page-held-on-the-pc.json").read_text("utf-8"))
+    from ela.domain import CapabilityId
+
+    catalogue = production_catalogue(sites=("httpbin.org",))
+    first, second = plan["steps"]
+
+    for one in plan["steps"]:
+        (capability,) = one["required_capabilities"]
+        validate_arguments(catalogue.get(CapabilityId(capability)), one["arguments"])
+    assert "continues" not in first["arguments"] and "path" in first["arguments"]
+    assert second["arguments"]["continues"] is True and "path" not in second["arguments"]
+    assert second["dependencies"] == [first["id"]]

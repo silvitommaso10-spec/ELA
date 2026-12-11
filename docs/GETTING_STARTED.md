@@ -9548,8 +9548,9 @@ La riga `scopes` c'è: la frase manda lì, e lì si legge lo scope di ogni capab
 > risposte 312 e 317–322 del revisore), e `tests/docs/test_prova_m13_11.py` tiene lo script allineato a questa sezione. La si fa
 > **sul Mac e sul PC**, sull'**ultimo commit del branch** `m13.11-il-browser-sul-pc`, con lo script `scripts/prova_m13_11.py` sul Mac.
 > **La prova non la fa un agente.** Gli strati che prova: **S1** — il browser senza account sul PC —, **S2** — il profilo di ELA sul PC e
-> la finestra del login — e **la fermata** — il «ferma» che raggiunge il PC prima del punto. **S4 non c'è ancora**: il suo passo si
-> scrive con il suo codice.
+> la finestra del login — e **la fermata** — il «ferma» che raggiunge il PC prima del punto. ***Dal 2026-12-11*** (327.2): **S4** — una
+> pagina tenuta sul PC fra due step —, nei passi 11–13, scritti con il suo codice; e nel passo 2 **lo script legge `killed`** nell'esito
+> della lettura sul PC (la 324 (b)).
 
 **Che cosa fa lo script, e che cosa fai tu.** Lo script gira sul Mac: lancia i comandi di `ela` del Mac, legge ELA dalla sua API e
 confronta ciò che si deve vedere. **Sul PC fai tutto tu**, in PowerShell, un comando per blocco: lo script te lo stampa e aspetta Invio
@@ -9673,7 +9674,14 @@ steps handled  —
 stopped step   —
 ```
 
-Nessuna domanda: `browser.read` è LOW, e il sito è dichiarato. Il verdetto è preso sul PC, sulla pagina del PC.
+Nessuna domanda: `browser.read` è LOW, e il sito è dichiarato. Il verdetto è preso sul PC, sulla pagina del PC. **E la chiusura sul PC
+non uccide niente**: lo script legge `killed` nell'esito dello step (la 324 (b)) — sul PC, in E2 e in E7, l'albero era `node.exe` e
+otto `chrome.exe`, e niente restava dopo la chiusura.
+
+<!-- prova: 2.uccisi -->
+```
+nessun processo ucciso dalla chiusura sul PC
+```
 
 ### 3. S1 — un sito non dichiarato
 
@@ -9976,13 +9984,223 @@ Dai il sì: uv run ela task approve <id> --approval <approval-id>.
 lo step fermato senza aver agito: CANCELLED, execution.stopped, il punto non raggiunto
 ```
 
-<!-- prova: 10.mano -->
+Lo step è **CANCELLED** con `execution.stopped` e il punto non raggiunto: nessun gesto è partito sul PC. Se il PC ha agito prima del
+«ferma» — lo step COMPLETED —, il passo è **DA RIPETERE**: il «ferma» è arrivato tardi, non è un difetto di ELA.
+
+### 11. S4 — una pagina tenuta sul PC fra due step
+
+Il piano ha due step (`docs/examples/a-page-held-on-the-pc.json`): una lettura del modulo di httpbin.org, che **lascia la sua pagina**, e
+un gesto che **continua sulla stessa pagina**. Con il Mac a batteria la lettura va sul PC, e il PC tiene la pagina; il gesto va dove è
+la pagina, e la sua domanda nomina host e percorso che il PC ha detto. Il Mac è ancora staccato dal passo 10.
+
+<!-- prova: 11.batteria -->
+```
+il Mac a batteria, almeno al 50 %
+```
+
+<!-- prova: 11.comando -->
+```
+uv run ela task create "una pagina tenuta sul PC" --privacy TRUSTED --json
+uv run ela task plan <id> --file docs/examples/a-page-held-on-the-pc.json
+uv run ela task run <id>
+```
+
+<!-- prova: 11.aspetta -->
+```
+la lettura si chiude sul PC
+```
+
+<!-- prova: 11.pagina -->
+```
+la pagina tenuta sul PC, con la sua fine
+```
+
+<!-- prova: 11.comando -->
+```
+uv run ela task show <id>
+uv run ela task run <id>
+uv run ela approvals
+```
+
+<!-- prova: 11.occhio -->
+```
+La riga page di ela task show dice held on e il nome del PC, con un'ora; e la domanda del gesto nomina il PC e httpbin.org/forms/post, e dice che dov'è la pagina l'ha detto il nodo, e che il nodo lo verifica prima di agire?
+```
+
+<!-- prova: 11.mano -->
+```
+Dai il sì: uv run ela task approve <id> --approval <approval-id>.
+```
+
+<!-- prova: 11.comando -->
+```
+uv run ela task run <id>
+```
+
+<!-- prova: 11.aspetta -->
+```
+il gesto si chiude sul PC
+```
+
+<!-- prova: 11.comando -->
+```
+uv run ela task run <id>
+```
+
+<!-- prova: 11.atteso -->
+```
+outcome        completed
+reason         —
+state          COMPLETED
+steps handled  —
+stopped step   —
+```
+
+Il gesto ha agito **sulla pagina che la lettura aveva lasciato**: il nome `ELA prova 7432` è nella pagina dopo l'invio, e il verdetto è
+del PC.
+
+### 12. S4 — il nodo fermato fra due step
+
+Il nodo che riparte non ha le pagine del nodo di prima, e il suo annuncio le fa dimenticare al Core: il gesto che continua **fallisce al
+prossimo `ela task run`, prima della domanda**, con `browser.no_page_to_continue` — non aspetta per sempre.
+
+<!-- prova: 12.batteria -->
+```
+il Mac a batteria, almeno al 50 %
+```
+
+<!-- prova: 12.comando -->
+```
+uv run ela task create "una pagina persa fra due step" --privacy TRUSTED --json
+uv run ela task plan <id> --file docs/examples/a-page-held-on-the-pc.json
+uv run ela task run <id>
+```
+
+<!-- prova: 12.aspetta -->
+```
+la lettura si chiude sul PC
+```
+
+<!-- prova: 12.pagina -->
+```
+la pagina tenuta sul PC, con la sua fine
+```
+
+<!-- prova: 12.mano -->
+```
+Nella finestra del nodo sul PC premi Ctrl-C, e aspetta che il nodo sia uscito.
+```
+
+<!-- prova: 12.pc -->
+```
+uv run python -m ela.cli node run
+```
+
+<!-- prova: 12.occhio -->
+```
+Il nodo è ripartito, e la riga dell'avvio dice il Chrome trovato?
+```
+
+<!-- prova: 12.comando -->
+```
+uv run ela task run <id>
+```
+
+<!-- prova: 12.atteso -->
+```
+outcome        failed
+reason         fail: EXECUTING -> FAILED (browser.no_page_to_continue: the step continues on the page its task kept, and no machine holds it any more: browser-act has nothing to continue on, and no question is asked)
+state          FAILED
+steps handled  —
+stopped step   —
+```
+
+### 13. S4 — il Mac giù più di venti minuti con una pagina tenuta
+
+Con il Core irraggiungibile il PC tiene la pagina fino alla fine nominata, e **non esce** finché la tiene. Al ritorno del Mac il gesto
+che continua gira sulla stessa pagina.
+
+<!-- prova: 13.batteria -->
+```
+il Mac a batteria, almeno al 50 %
+```
+
+<!-- prova: 13.comando -->
+```
+uv run ela task create "una pagina tenuta mentre il Mac dorme" --privacy TRUSTED --json
+uv run ela task plan <id> --file docs/examples/a-page-held-on-the-pc.json
+uv run ela task run <id>
+```
+
+<!-- prova: 13.aspetta -->
+```
+la lettura si chiude sul PC
+```
+
+<!-- prova: 13.pagina -->
+```
+la pagina tenuta sul PC, con la sua fine
+```
+
+<!-- prova: 13.mano -->
+```
+Metti il Mac in stop, con il coperchio chiuso o dal menu Apple, e lascialo in stop più di venti minuti. Il PC resta acceso, con il nodo. Poi risveglia il Mac e premi Invio.
+```
+
+<!-- prova: 13.comando -->
+```
+pmset -g log | grep -E " (Sleep|Wake) " | tail -6
+```
+
+<!-- prova: 13.occhio -->
+```
+L'ultima riga Sleep e la Wake che la segue sono a più di venti minuti l'una dall'altra, e sul PC la finestra del nodo è ancora aperta, con il nodo che gira — non è uscito?
+```
+
+<!-- prova: 13.comando -->
+```
+uv run ela task run <id>
+uv run ela approvals
+```
+
+<!-- prova: 13.occhio -->
+```
+La domanda del gesto nomina il PC e httpbin.org/forms/post?
+```
+
+<!-- prova: 13.mano -->
+```
+Dai il sì: uv run ela task approve <id> --approval <approval-id>.
+```
+
+<!-- prova: 13.comando -->
+```
+uv run ela task run <id>
+```
+
+<!-- prova: 13.aspetta -->
+```
+il gesto si chiude sul PC
+```
+
+<!-- prova: 13.comando -->
+```
+uv run ela task run <id>
+```
+
+<!-- prova: 13.atteso -->
+```
+outcome        completed
+reason         —
+state          COMPLETED
+steps handled  —
+stopped step   —
+```
+
+<!-- prova: 13.mano -->
 ```
 Riattacca il Mac alla corrente. La prova è finita: ferma il nodo sul PC con Ctrl-C.
 ```
-
-Lo step è **CANCELLED** con `execution.stopped` e il punto non raggiunto: nessun gesto è partito sul PC. Se il PC ha agito prima del
-«ferma» — lo step COMPLETED —, il passo è **DA RIPETERE**: il «ferma» è arrivato tardi, non è un difetto di ELA.
 
 ## Dove guardare dopo
 

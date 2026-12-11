@@ -1,4 +1,4 @@
-"""La prova a mano di M13.11: il browser sul PC — S1, S2 e la fermata.
+"""La prova a mano di M13.11: il browser sul PC — S1, S2, la fermata e S4.
 
 La sezione 37 di ``GETTING_STARTED.md``.
 
@@ -25,7 +25,12 @@ suoi tipi:
   della presa, nei risultati del task: ``browser.act`` non si ripete da sé —, lo script manda lui il
   «ferma»; poi legge il risultato dello step: ``CANCELLED``, ``execution.stopped``, il punto non
   raggiunto. Uno step che ha agito prima del «ferma» fa il passo DA RIPETERE: il «ferma» è arrivato
-  tardi.
+  tardi;
+* ``pagina`` (S4, ADR 0082): lo script legge da ``GET /tasks/{id}`` la pagina del task — **tenuta
+  su un nodo**, non sul Core e non «in uso», con la sua fine —; altrimenti il passo è FALLITO, e la
+  prova si ferma;
+* ``uccisi`` (la 324 (b)): lo script legge ``killed`` nell'esito dello step: nessuno, PASSATO; dei
+  nomi, FALLITO con i nomi — una chiusura sana sul PC non uccide niente (E2 ed E7, il 10 dicembre).
 
 **Lo script non legge né scrive il** ``.env`` — **del Mac né del PC** — **e non apre il database**:
 parla con ELA solo dalla CLI e dall'API. Tutto va anche nel file, in ``~/Downloads``.
@@ -53,7 +58,18 @@ import prova_m14_2 as planning  # noqa: E402 — the same
 ROOT = base.ROOT
 GUIDE = base.GUIDE
 HEADING = "## 37. "
-KINDS: Final = ("pc", "mano", "occhio", "comando", "atteso", "batteria", "aspetta", "ferma")
+KINDS: Final = (
+    "pc",
+    "mano",
+    "occhio",
+    "comando",
+    "atteso",
+    "batteria",
+    "aspetta",
+    "ferma",
+    "pagina",
+    "uccisi",
+)
 LOOKS: Final[Mapping[str, str]] = {
     "occhio": "una domanda all'occhio di Tommaso, su ciò che ha davanti sul Mac o sul PC",
 }
@@ -75,6 +91,8 @@ NODE_TOOL: Final = "browser-read"
 """The tool a node declares only with the code of the branch (the SPEC of the proof)."""
 STOPPED: Final = "execution.stopped"
 NOT_REACHED: Final = "not_reached"
+KILLED: Final = "killed"
+"""The key of an outcome that names what the closings of its step killed (ADR 0075 §7)."""
 CANCEL_REASON: Final = "la prova a mano di M13.11, la fermata sul PC"
 PAUSE: Final = 0.2
 PERCENT: Final = re.compile(r"(\d+)%")
@@ -284,6 +302,45 @@ def a_stop(number: int, turn: Turn, proof: Proof, api: Any = None) -> None:
         report.failure(number, f"lo step non dice una fermata senza effetto: {outcome}")
 
 
+def held_on_a_node(page: Mapping[str, Any] | None) -> bool:
+    """The page of the task is held on a node — not on the Core, and not in use by a step."""
+    return page is not None and page.get("machine") is not None and not page.get("in_use")
+
+
+def a_page(number: int, turn: Turn, proof: Proof, api: Any = None) -> None:
+    """S4: the page of the task, read from ``GET /tasks/{id}``, held on a node with its end."""
+    api = base.Api() if api is None else api
+    page = api.get(f"/tasks/{turn.task_id}").get("page")
+    proof.report.say(f"    la pagina: {page}")
+    if held_on_a_node(page):
+        until = page.get("until") or "la fine del task"
+        proof.report.passed(number, f"la pagina è tenuta su {page['machine']}, fino a {until}")
+        return
+    why = f"la pagina del task non è tenuta su un nodo: {page}"
+    proof.report.failure(number, why)
+    raise base.Stop(why)
+
+
+def killed_by_the_closing(outcome: Mapping[str, Any] | None) -> Mapping[str, Any] | None:
+    """What the closings of the step killed, as its outcome says it — ``{}`` for nothing, and
+    ``None`` with no outcome to read."""
+    if outcome is None:
+        return None
+    return dict((outcome.get("output") or {}).get(KILLED) or {})
+
+
+def the_killed(number: int, turn: Turn, proof: Proof, api: Any = None) -> None:
+    """The 324 (b): ``killed`` in the outcome of the step that ran on the PC."""
+    api = base.Api() if api is None else api
+    killed = killed_by_the_closing(outcome_of(api.get(f"/tasks/{turn.task_id}/results")))
+    if killed is None:
+        proof.report.failure(number, "lo step non ha un esito da leggere")
+    elif killed:
+        proof.report.failure(number, f"la chiusura sul PC ha ucciso: {killed}")
+    else:
+        proof.report.passed(number, "la chiusura sul PC non ha ucciso niente")
+
+
 def a_step(number: int, todo: Sequence[base.Block], proof: Proof) -> None:
     report = proof.report
     report.say()
@@ -307,6 +364,10 @@ def a_step(number: int, todo: Sequence[base.Block], proof: Proof) -> None:
             a_wait(number, turn, proof)
         elif block.kind == "ferma":
             a_stop(number, turn, proof)
+        elif block.kind == "pagina":
+            a_page(number, turn, proof)
+        elif block.kind == "uccisi":
+            the_killed(number, turn, proof)
 
 
 # ----------------------------------------------------------------------------------------
