@@ -1866,7 +1866,12 @@ class ToolPort(Protocol):
         somebody stopped being able to say what this one is.
         """
 
-    async def asserted(self, arguments: JsonMapping) -> Prospect:
+    async def asserted(
+        self,
+        arguments: JsonMapping,
+        task: TaskId | None = None,
+        machine: DeviceId | None = None,
+    ) -> Prospect:
         """What this call **asserts**, answered without looking at any machine (M13.3, ADR 0048).
 
         Beside :meth:`prospect`, which looks: for a step placed on a node whose verifier reads the
@@ -1875,6 +1880,11 @@ class ToolPort(Protocol):
         the tool's words — and the node's tool, which is this code, compares that with its own disk
         before acting. Only what needs no disk may refuse here: the shape of the arguments and the
         grammar of the path. A tool that works on no path answers an empty :class:`Prospect`.
+
+        ``task`` and ``machine`` (M13.11, S4; ADR 0082; the adversary after 322, 8 and 13): the task
+        of the step and the node it is placed on — what a call that continues on a page held there
+        names, from the room of the Core, and what a page another task holds on that machine's
+        profile refuses. A tool with no page ignores them.
         """
 
     async def prospect_covered(
@@ -3825,6 +3835,12 @@ class TaskPages(Protocol):
     async def waiting(self) -> tuple[WaitingPage, ...]:
         """Every page kept now, with its task and until when: what ``ela browser status`` and the
         console say, and what a step of another task is refused with."""
+
+    async def place_on(self, task: TaskId, machine: DeviceId) -> str | None:
+        """**Where the page of** ``task`` **held on the node** ``machine`` **is** (M13.11, S4; ADR
+        0082; the adversary after 322, 8): host and path as the node said them at the end of the
+        step that left it — what the question of the step that continues there names, read by
+        :meth:`ToolPort.asserted` —; ``None`` when no page of ``task`` is held on ``machine``."""
 
     async def expected(self, task: TaskId) -> str | None:
         """**Where the page a step of** ``task`` **continues on must be** (M13.11, S4; ADR 0082;

@@ -41,6 +41,7 @@ from dataclasses import dataclass, replace
 from typing import ClassVar, Final
 
 from ela.domain import (
+    DeviceId,
     ErrorMetadata,
     ExecutionResult,
     JsonMapping,
@@ -409,9 +410,16 @@ def _kept(waiting: WaitingPage | None) -> str:
     )
 
 
-async def kept_on_the_profile(pages: TaskPages) -> WaitingPage | None:
-    """The page a task keeps on the browser with the profile now, if any."""
-    return next((one for one in await pages.waiting() if one.profile), None)
+async def kept_on_the_profile(
+    pages: TaskPages, machine: DeviceId | None = None
+) -> WaitingPage | None:
+    """The page a task keeps on the browser with the profile now, if any — **of** ``machine``
+    (M13.11, S4; point 13): ``None``, the Core's own browser, for the look of the Core; a node, for
+    a step placed there. A page held on a node's profile does not hold the Core's, nor another
+    node's."""
+    return next(
+        (one for one in await pages.waiting() if one.profile and one.machine == machine), None
+    )
 
 
 @dataclass(frozen=True, slots=True)
@@ -486,6 +494,33 @@ class _OnTheProfile(_BrowserTool):
 
     _browser: AccountBrowser
     profile: ClassVar[bool] = True
+
+    async def asserted(
+        self,
+        arguments: JsonMapping,
+        task: TaskId | None = None,
+        machine: DeviceId | None = None,
+    ) -> Prospect:
+        """What the call asserts on a node — and **the profile of that machine** (M13.11, S4; ADR
+        0082; point 13): a page another task holds there between two of its steps, read from the
+        room of the Core for ``machine``, refuses before the question with ``browser.profile_busy``,
+        as the Core's own look does. A page of the same task is no refusal: the step continues on
+        it."""
+        prospect = await super().asserted(arguments, task, machine)
+        if prospect.refusal is not None or machine is None:
+            return prospect
+        waiting = await kept_on_the_profile(self._pages, machine)
+        if waiting is None or waiting.task == task:
+            return prospect
+        return Prospect(
+            refusal=ErrorMetadata(
+                code=PROFILE_BUSY,
+                message=f"ELA's browser with your accounts on that machine is in use — "
+                f"{_kept(waiting)}: no question is asked",
+                tool_name=self.name,
+                retryable=True,
+            )
+        )
 
     async def _installed(self, task: TaskId | None = None) -> Outcome | None:
         """Before the question: the system, the folder, the binary, and who holds the folder.

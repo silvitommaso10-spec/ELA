@@ -222,6 +222,7 @@ __all__ = [
     "TOOL_EXCEPTION",
     "TOOL_REFUSED",
     "UNSEEN",
+    "UNSEEN_HELD_PAGE",
     "UNSEEN_PAGE",
     "VERDICT",
     "VERIFICATION_EXCEPTION",
@@ -314,6 +315,13 @@ UNSEEN_PAGE: Final = (
 """What the question of a step of the browser placed on a node says (M13.11, ADR 0075 §6; «Ciò
 che vale per tutti», 9): **the words of a browser, not of a disk** — the node opens the page, and
 what the question names of it is the plan's. Beside the machine, as :data:`UNSEEN` is."""
+UNSEEN_HELD_PAGE: Final = (
+    "ELA has not looked at that page on that machine: where it is, is what the node said at the "
+    "end of the step before, and the node checks it before acting"
+)
+"""What the question of **a step that continues on a page held on a node** says (M13.11, S4; ADR
+0082; the adversary after 322, 10): the place is not the plan's — the node said it, and the node
+verifies it at the take, before the point."""
 DEFAULT_APPROVAL_TTL: Final = timedelta(hours=24)
 """How long a request for approval stays answerable (ADR 0013 §5, decision E).
 
@@ -1207,7 +1215,7 @@ class Executor:
             prospect = await (
                 tool.prospect_covered(arguments, task.id)
                 if there is None
-                else tool.asserted(arguments)
+                else tool.asserted(arguments, task.id, there.id)
             )
             if prospect.refusal is not None:
                 return await self._fail(task, graph, decision, authorization, prospect.refusal)
@@ -2384,7 +2392,9 @@ class Executor:
             # §3): only its own task's page can make that question worth asking.
             prospect = await tool.prospect(arguments, task.id)
         else:
-            prospect = await tool.asserted(arguments)
+            # The task and the node (M13.11, S4; point 13): a call that continues names where its
+            # page is held there, and a page another task holds on that machine's profile refuses.
+            prospect = await tool.asserted(arguments, task.id, there.id)
         if prospect.refusal is not None:
             return await self._fail(task, graph, decision, authorization, prospect.refusal)
         spending: Foresight | None = None
@@ -2434,7 +2444,7 @@ class Executor:
             f"{_may_travel(task, stated)}: {reason}",
             status=ApprovalStatus.PENDING,
             decision_id=decision.id,
-            expires_at=decision.created_at + self._approval_ttl,
+            expires_at=await self._expiry(task, arguments, there, decision.created_at),
             metadata={
                 ASKED: self._asked(
                     task,
@@ -2494,6 +2504,18 @@ class Executor:
                 },
             )
         )
+
+    async def _expiry(
+        self, task: Task, arguments: JsonMapping, there: Device | None, now: datetime
+    ) -> datetime:
+        """When a question expires: after the approval TTL — and **for a step that continues on a
+        node, no later than the end the room names** for the page held there (M13.11, S4; point
+        3): a yes the page would not wait for asks nothing of anybody."""
+        expires = now + self._approval_ttl
+        if there is None or self._pages is None or arguments.get(CONTINUES) is not True:
+            return expires
+        end = await self._pages.ends_on(task.id, there.id)
+        return expires if end is None or end > expires else end
 
     def _asked(
         self,
@@ -2606,6 +2628,10 @@ class Executor:
             asked["unseen"] = UNSEEN
             if visit is not None:
                 asked["unseen"] = UNSEEN_PAGE
+                if arguments.get(CONTINUES) is True:
+                    # A step that continues on the page held there (M13.11, S4; the adversary
+                    # after 322, 10): where it is, the node said, and the node checks it.
+                    asked["unseen"] = UNSEEN_HELD_PAGE
         if guided is not None:
             # A guided session of the browser (M14.3, ADR 0060; decision 4): the sentence, the
             # sites, the model, the most it may spend, the looks, the duration, and that the text

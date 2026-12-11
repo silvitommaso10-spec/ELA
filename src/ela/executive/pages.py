@@ -299,6 +299,15 @@ class PageRoom:
             return None
         return kept.page
 
+    async def ends_on(self, task: TaskId, machine: DeviceId) -> datetime | None:
+        """**The end the room names now for the page of** ``task`` **held on** ``machine`` (M13.11,
+        S4; point 3): the question of the step that continues there expires no later. ``None`` when
+        no page of ``task`` is held on ``machine``, or its end is past."""
+        kept = self._kept.get(task)
+        if kept is None or kept.machine != machine:
+            return None
+        return await self._named(kept)
+
     async def forget(self, machine: DeviceId) -> None:
         """**The announcement of a node** (answer 295): a new process has none of the pages of the
         one before; the room forgets every page held on ``machine``."""

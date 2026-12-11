@@ -43,6 +43,7 @@ from urllib.parse import urlsplit
 
 from ela.domain import (
     CapabilityId,
+    DeviceId,
     ErrorMetadata,
     JsonMapping,
     JsonValue,
@@ -486,21 +487,25 @@ class _BrowserTool(Tool):
             )
         return Prospect(visit=looked.visit)
 
-    async def asserted(self, arguments: JsonMapping) -> Prospect:
+    async def asserted(
+        self,
+        arguments: JsonMapping,
+        task: TaskId | None = None,
+        machine: DeviceId | None = None,
+    ) -> Prospect:
         """What a call placed on a node asserts (M13.11, ADR 0075 §6), **without looking at a
         browser**: the browser is the node's, and ELA has not opened anything there. The shape and
-        the grammar — the question names the address in full, the fields and the click —, and
-        **a call that continues is refused here**, before any question: no page is held on a node
-        between two steps until S4 of M13.11, and the placement keeps such a step on the Core —
-        this is the second door, for a story that passes beside the placement."""
+        the grammar — the question names the address in full, the fields and the click.
+
+        ***Since S4*** (ADR 0082; the adversary after 322, 8; point 13): **a call that continues
+        names where the page of its task is held on** ``machine`` — host and path, as the node
+        said them at the end of the step before, read from the room of the Core — and is refused
+        here, before any question, with ``browser.no_page_to_continue`` when the room holds no page
+        of the task on that machine: the second door, beside the placement. Until S4 every call
+        that continues was refused here."""
         looked = self._shaped(arguments)
         if not isinstance(looked, Outcome) and looked.continues:
-            looked = Outcome(
-                {},
-                NO_PAGE_TO_CONTINUE,
-                f"{self._no_page()} on a node: no page is held on a node between two steps, and "
-                "no question is asked",
-            )
+            looked = await self._held_on(looked, task, machine)
         if isinstance(looked, Outcome):
             return Prospect(
                 refusal=ErrorMetadata(
@@ -511,6 +516,22 @@ class _BrowserTool(Tool):
                 )
             )
         return Prospect(visit=looked.visit)
+
+    async def _held_on(
+        self, call: _Call, task: TaskId | None, machine: DeviceId | None
+    ) -> _Call | Outcome:
+        """The call that continues on a node, with where the page of its task is held there — or
+        the refusal."""
+        place = (
+            None if task is None or machine is None else await self._pages.place_on(task, machine)
+        )
+        if place is None:
+            return Outcome(
+                {},
+                NO_PAGE_TO_CONTINUE,
+                f"{self._no_page()} on that machine: no question is asked",
+            )
+        return replace(call, visit=replace(call.visit, address=place))
 
     async def _where(self, call: _Call, task: TaskId | None) -> _Call | Outcome:
         """The call that continues, with where the page of its task is now — or the refusal."""

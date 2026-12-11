@@ -1850,11 +1850,18 @@ class FakeTaskPages:
         *,
         until: datetime | None = None,
         expected: str | None = None,
+        on: Mapping[DeviceId, str] | None = None,
+        on_nodes: Iterable[WaitingPage] = (),
     ) -> None:
         self.continued = set(continued)
         self.until = until
         self.place = expected
         """What :meth:`expected` says of every task — a node's room, said by the test."""
+        self.on: dict[DeviceId, str] = dict(on or {})
+        """What :meth:`place_on` says of every task, machine by machine — the Core's room holding
+        pages on nodes (M13.11, S4), said by the test."""
+        self.on_nodes = tuple(on_nodes)
+        """The pages held on nodes, as :meth:`waiting` says them after the Core's own."""
         self.kept: dict[TaskId, tuple[str, Browser, bool]] = {}
         self.offered: list[tuple[TaskId, StepId, str]] = []
         self.released: list[TaskId] = []
@@ -1893,14 +1900,21 @@ class FakeTaskPages:
             await kept[1].close(kept[0])
 
     async def waiting(self) -> tuple[WaitingPage, ...]:
-        return tuple(
-            WaitingPage(task=task, profile=profile, until=self.until)
-            for task, (_, _, profile) in self.kept.items()
+        return (
+            *(
+                WaitingPage(task=task, profile=profile, until=self.until)
+                for task, (_, _, profile) in self.kept.items()
+            ),
+            *self.on_nodes,
         )
 
     async def expected(self, task: TaskId) -> str | None:
         del task
         return self.place
+
+    async def place_on(self, task: TaskId, machine: DeviceId) -> str | None:
+        del task
+        return self.on.get(machine)
 
 
 class FakeTool:
@@ -1959,6 +1973,8 @@ class FakeTool:
         node, whose order carries the declared sites."""
         self.prospects = Prospect() if prospect is None else prospect
         self.assertions = Prospect()
+        self.asserted_for: list[tuple[TaskId | None, DeviceId | None]] = []
+        """The task and the machine each :meth:`asserted` was asked for (M13.11, S4)."""
         self.places: Prospect = Prospect()
         """What :meth:`prospect_place` answers (M13.14): nothing to refuse, by default — a test
         that wants a place refused sets it."""
@@ -1996,9 +2012,16 @@ class FakeTool:
         """Whatever the test set: nothing to show and nothing to refuse, by default."""
         return self.prospects
 
-    async def asserted(self, arguments: JsonMapping) -> Prospect:
+    async def asserted(
+        self,
+        arguments: JsonMapping,
+        task: TaskId | None = None,
+        machine: DeviceId | None = None,
+    ) -> Prospect:
         """What the call asserts without looking (M13.3): whatever the test set, empty by
-        default — and never what :attr:`prospects` says, so a test sees which one was asked."""
+        default — and never what :attr:`prospects` says, so a test sees which one was asked. The
+        task and the machine it was asked for are kept in :attr:`asserted_for` (M13.11, S4)."""
+        self.asserted_for.append((task, machine))
         return self.assertions
 
     async def prospect_covered(

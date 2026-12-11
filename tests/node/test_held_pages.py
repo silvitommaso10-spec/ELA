@@ -269,5 +269,7 @@ async def test_an_expiry_that_cannot_be_read_is_past(tmp_path: Path) -> None:
 
 async def test_the_room_of_a_node_with_no_browser_says_no_place() -> None:
     from ela.composition.node import KeptNowhere
+    from ela.domain import DeviceId
 
     assert await KeptNowhere().expected(TASK) is None
+    assert await KeptNowhere().place_on(TASK, DeviceId(UUID(int=7))) is None

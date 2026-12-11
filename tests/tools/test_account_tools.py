@@ -15,18 +15,21 @@ import asyncio
 import stat
 from datetime import timedelta
 from pathlib import Path
-from typing import Any
+from typing import Any, Final
+from uuid import UUID
 
 import pytest
 
 from ela.domain import (
     DecisionId,
+    DeviceId,
     ExecutionResult,
     ExecutionStatus,
     JsonMapping,
     PermissionDecision,
     PermissionOutcome,
     RiskLevel,
+    TaskId,
 )
 from ela.permissions import (
     BROWSER_ACT_AS_YOU,
@@ -56,6 +59,7 @@ from ela.ports import (
     TaskStop,
     ToolStopped,
     VaultTimeout,
+    WaitingPage,
 )
 from ela.testing.fakes import (
     FakeAccountBrowser,
@@ -90,6 +94,7 @@ from ela.tools.account import (
     AccountReadVerifier,
     LoginTool,
     LoginVerifier,
+    kept_on_the_profile,
 )
 from ela.tools.base import ARGUMENTS_INVALID, Tool
 from ela.tools.browser import (
@@ -1941,3 +1946,72 @@ async def test_a_field_that_changed_is_not_said_as_a_page_that_keeps_less(tmp_pa
     assert result.error is not None and result.error.code == FIELD_CHANGED
     assert "keeps less" not in result.error.message
     assert "does not know whether a key sent the form" in result.error.message
+
+
+# ----------------------------------------------------------------------------------------
+# The profile of a node, machine by machine (M13.11, S4; ADR 0082; point 13)
+# ----------------------------------------------------------------------------------------
+
+MACHINE: Final = DeviceId(UUID("0b9d2f6e-4c1a-4f3b-9e8d-7a6c5b4d3e21"))
+ANOTHER: Final = DeviceId(UUID("1c8e3a7f-5d2b-4a4c-8f9e-6b5d4c3e2f10"))
+HOLDER: Final = TaskId(UUID("2d7f4b8a-6e3c-4b5d-9a0f-5c4e3d2f1a09"))
+ASKING: Final = TaskId(UUID("3e6a5c9b-7f4d-4c6e-8b1a-4d3f2e1c0b98"))
+
+
+def held_on(machine: DeviceId, *, profile: bool = True) -> FakeTaskPages:
+    return FakeTaskPages(
+        on_nodes=(WaitingPage(task=HOLDER, profile=profile, until=None, machine=machine),)
+    )
+
+
+@pytest.mark.parametrize("capability", [BROWSER_READ_AS_YOU, BROWSER_ACT_AS_YOU])
+async def test_a_page_another_task_holds_on_that_machine_s_profile_refuses_before_the_question(
+    capability: str,
+) -> None:
+    """Point 13: read from the room of the Core for that machine, before the question — with the
+    task that holds it, and the command that ends it."""
+    tool = profile_tool(capability, held_on(MACHINE))
+
+    prospect = await tool.asserted(CALLS[capability], ASKING, MACHINE)
+
+    assert prospect.refusal is not None and prospect.refusal.code == PROFILE_BUSY
+    assert prospect.refusal.retryable is True
+    assert str(HOLDER) in prospect.refusal.message
+    assert "on that machine" in prospect.refusal.message
+    assert prospect.refusal.message.endswith("no question is asked")
+
+
+@pytest.mark.parametrize(
+    ("pages", "task", "machine"),
+    [
+        (held_on(MACHINE), HOLDER, MACHINE),
+        (held_on(ANOTHER), ASKING, MACHINE),
+        (held_on(MACHINE, profile=False), ASKING, MACHINE),
+        (held_on(MACHINE), ASKING, None),
+    ],
+    ids=["the-same-task", "another-machine", "the-empty-browser", "no-machine"],
+)
+async def test_what_a_page_held_on_a_node_s_profile_does_not_refuse(
+    pages: FakeTaskPages, task: TaskId, machine: DeviceId | None
+) -> None:
+    """The page of the same task — the step continues on it —; one on another machine; one on
+    the empty browser; and a call asked with no machine."""
+    tool = profile_tool(BROWSER_READ_AS_YOU, pages)
+
+    assert (await tool.asserted(READ, task, machine)).refusal is None
+
+
+async def test_the_core_s_look_does_not_see_a_page_held_on_a_node_s_profile() -> None:
+    """``local`` for the look of the Core: a page held on a node's profile does not hold the
+    Core's, and the node's look sees only its own machine's."""
+    pages = held_on(MACHINE)
+
+    assert await kept_on_the_profile(pages) is None
+    assert await kept_on_the_profile(pages, ANOTHER) is None
+    found = await kept_on_the_profile(pages, MACHINE)
+    assert found is not None and found.task == HOLDER
+
+
+def profile_tool(capability: str, pages: FakeTaskPages) -> Any:
+    kind = AccountReadTool if capability == BROWSER_READ_AS_YOU else AccountActTool
+    return kind(SITES, FakeAccountBrowser(), CLOCK, FakeIdGenerator(), pages=pages)

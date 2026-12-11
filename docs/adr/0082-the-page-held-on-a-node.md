@@ -45,11 +45,19 @@ long poll. **L'annuncio** del nodo fa dimenticare le pagine tenute su di lui. **
 la presa e prima del suo punto, che la pagina sia al posto dell'ordine: se si è spostata, `browser.page_moved`, e dov'è adesso
 nell'`output`.
 
+**La domanda di uno step che continua su un nodo** (il punto 13, e i doveri 8 e 10 dell'avversario dopo la 322): `asserted` di
+`ToolPort` riceve anche il task e la macchina, senza membri nuovi; nomina host e percorso della pagina tenuta lì, letti dalla stanza del
+Core (`place_on`), e rifiuta con `browser.no_page_to_continue` se la stanza non tiene una pagina del task su quella macchina. La sua
+frase è sua — dov'è la pagina l'ha detto il nodo, e il nodo lo verifica prima di agire (`UNSEEN_HELD_PAGE`) —, e **la domanda scade non
+oltre la fine nominata** (il punto 3). **Il profilo per macchina**: una pagina che un altro task tiene sul profilo di quella macchina
+rifiuta prima della domanda con `browser.profile_busy`; quella del Core si legge per il Core, e una pagina tenuta sul profilo di un nodo
+non occupa il suo.
+
 Port estesi:
 
 | Port | Spec | Modalità | Membri |
 |---|---|---|---|
-| `TaskPages` | §19 | async | `expected` |
+| `TaskPages` | §19 | async | `expected`, `place_on` |
 
 **Le storie della conformità** (dalla diciassettesima alla ventitreesima): `a_page_held_on_the_node_is_continued_on_there`,
 `the_node_lies_about_a_page_held`, `the_node_restarts_between_two_steps`, `a_delivery_after_the_task_ended_holds_no_page`,

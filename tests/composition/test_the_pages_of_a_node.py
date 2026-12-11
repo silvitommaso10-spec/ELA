@@ -18,7 +18,7 @@ from uuid import UUID
 import pytest
 
 from ela.composition.node import NodePages, Ordered
-from ela.domain import StepId, TaskId
+from ela.domain import DeviceId, StepId, TaskId
 from ela.testing.fakes import FakeBrowser, FakePage, FakeStop
 
 TASK = TaskId(UUID(int=1))
@@ -275,6 +275,8 @@ async def test_a_room_with_nothing_held_gives_and_says_nothing() -> None:
     assert await pages.where(TASK, browser) is None
     pages.accepted(TASK, LEFT, seconds=120, ends_in=60, renew=Renewals())
     assert not pages.holding()
+    # The question of a step that continues is the Core's: a node is never asked where a page is.
+    assert await pages.place_on(TASK, DeviceId(UUID(int=7))) is None
 
 
 async def test_a_take_stops_a_renewal_still_running() -> None:

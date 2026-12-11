@@ -704,3 +704,18 @@ async def test_the_take_falls_back_on_the_place_held_when_no_question_showed_one
     for authorization in (AuthorizationId(UUID(int=949)), policy.id, orphan.id):
         await held(world, task)
         assert await world.room.taken(task, PC, authorization) == PLACE
+
+
+async def test_the_end_of_a_page_held_on_a_node_is_read_for_that_machine(world: World) -> None:
+    """Point 3: the question of the step that continues there expires no later than this — and a
+    task holding nothing, or on another machine, or past its end, has none."""
+    task = await world.task(1, step(FIRST, READ), step(SECOND, ACT, continues=True))
+    nothing = await world.task(2, step(FIRST, READ))
+
+    end = await held(world, task)
+
+    assert await world.room.ends_on(task, PC) == end
+    assert await world.room.ends_on(task, OTHER) is None
+    assert await world.room.ends_on(nothing, PC) is None
+    world.clock.advance(TENURE_CAP)
+    assert await world.room.ends_on(task, PC) is None

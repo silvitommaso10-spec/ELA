@@ -23,6 +23,7 @@ from typing import ClassVar
 
 from ela.domain import (
     CapabilityId,
+    DeviceId,
     ErrorMetadata,
     ExecutionId,
     ExecutionResult,
@@ -234,7 +235,12 @@ class Tool(ABC):
         """
         return Prospect()
 
-    async def asserted(self, arguments: JsonMapping) -> Prospect:
+    async def asserted(
+        self,
+        arguments: JsonMapping,
+        task: TaskId | None = None,
+        machine: DeviceId | None = None,
+    ) -> Prospect:
         """What the call asserts, without looking at a machine (M13.3): nothing, unless a tool
         works on a path — the default of :meth:`prospect`, for its reason."""
         return Prospect()

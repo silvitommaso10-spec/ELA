@@ -24,16 +24,24 @@ from tests.permissions.support import CATALOGUE, ECHO
 PLACE = "sito.example/modulo"
 
 
-def chained_world() -> World:
-    """The browsing world of ``test_verified_on_the_node.py``, with the room of the pages."""
+def chained_world(*, asks: bool = False, **options: Any) -> World:
+    """The browsing world of ``test_verified_on_the_node.py``, with the room of the pages — and,
+    with ``asks``, an act that asks, ``HIGH`` as ``browser.act`` is."""
     from ela.domain import CapabilityId as Id
+    from ela.domain import RiskLevel
     from ela.permissions import BROWSER_ACT, BROWSER_READ
     from ela.testing.fakes import FakeClock, FakeIdGenerator, FakeTool, FakeVerifier
 
     clock, ids = FakeClock(), FakeIdGenerator()
     shaped = {"type": "object"}
     read_like = ECHO.model_copy(update={"id": Id(BROWSER_READ), "input_schema": shaped})
-    act_like = ECHO.model_copy(update={"id": Id(BROWSER_ACT), "input_schema": shaped})
+    act_like = ECHO.model_copy(
+        update={
+            "id": Id(BROWSER_ACT),
+            "input_schema": shaped,
+            **({"risk": RiskLevel.HIGH} if asks else {}),
+        }
+    )
     return world(
         catalogue=(*CATALOGUE, read_like, act_like),
         tools=[
@@ -46,6 +54,7 @@ def chained_world() -> World:
         ],
         carried=frozenset({BROWSER_READ, BROWSER_ACT}),
         pages=True,
+        **options,
     )
 
 
@@ -334,3 +343,163 @@ async def test_without_a_room_nothing_is_held_and_a_chain_continues_on_the_core(
 
     assert delivered.held is None and said is not None and not said.held
     assert await selected_on(w, other.id) == [LOCAL_DEVICE_ID]
+
+
+def the_act(w: World) -> Any:
+    from ela.permissions import BROWSER_ACT
+
+    return next(tool for tool in w.tools.tools() if tool.capability_id == BROWSER_ACT)
+
+
+async def test_the_question_of_a_step_that_continues_on_a_node_names_the_node_s_place() -> None:
+    """S4, point 13 and the adversary after 322, 8 and 10: the act that continues is asked about
+    on the node that holds its page — ``asserted`` receives the task and the machine —, and the
+    question says it in its own words: the node said where the page is, and checks it."""
+    from ela.executive import ASKED, UNSEEN_HELD_PAGE
+    from ela.ports import Prospect, Visit
+
+    w = chained_world(asks=True)
+    act = the_act(w)
+    act.assertions = Prospect(
+        visit=Visit(
+            site="sito.example",
+            label="the form",
+            does="fills it",
+            address=PLACE,
+            gestures=(),
+            expect="",
+            timeout_seconds=30,
+        )
+    )
+    task, steps, remote, _ = await first_delivered(w)
+
+    assert (await w.runner.run(task.id)).outcome is RunOutcome.WAITING_APPROVAL
+    (asked,) = [one for one in await w.approvals.for_task(task.id) if one.step_id == steps[1].id]
+
+    assert act.asserted_for == [(task.id, remote.id)]
+    assert asked.metadata[ASKED]["unseen"] == UNSEEN_HELD_PAGE
+    assert asked.metadata[ASKED]["address"] == PLACE
+
+
+async def test_the_question_of_a_step_that_continues_on_a_node_expires_with_the_page() -> None:
+    """S4, point 3: no later than the end the room names — the first acceptance plus the cap,
+    with no question before —, against a TTL that would outlast it."""
+    from datetime import timedelta
+
+    from ela.executive import MAX_APPROVAL_TTL
+    from ela.executive.pages import TENURE_CAP
+
+    w = chained_world(asks=True, approval_ttl=MAX_APPROVAL_TTL)
+    task, steps, remote, _ = await first_delivered(w)
+    accepted = w.clock.now()
+    # Within the heartbeat's TTL: the node is still alive, and the TTL would outlast the end.
+    w.clock.advance(timedelta(seconds=30))
+
+    assert (await w.runner.run(task.id)).outcome is RunOutcome.WAITING_APPROVAL
+    (asked,) = [one for one in await w.approvals.for_task(task.id) if one.step_id == steps[1].id]
+
+    assert asked.expires_at == accepted + TENURE_CAP
+    assert asked.expires_at < w.clock.now() + MAX_APPROVAL_TTL
+
+
+async def test_the_question_of_a_step_on_a_node_that_does_not_continue_keeps_its_ttl() -> None:
+    """Point 3 is for a step that continues: an act on a node that continues nothing expires
+    after the TTL, as every question, and is asked about with the browser's words of S1."""
+    from datetime import timedelta
+
+    from ela.executive import ASKED, MAX_APPROVAL_TTL, UNSEEN_PAGE
+    from ela.ports import Prospect, Visit
+
+    w = chained_world(asks=True, approval_ttl=MAX_APPROVAL_TTL)
+    the_act(w).assertions = Prospect(
+        visit=Visit(
+            site="sito.example",
+            label="the form",
+            does="fills it",
+            address=PLACE,
+            gestures=(),
+            expect="",
+            timeout_seconds=30,
+        )
+    )
+    task, steps, remote = await chain(w, continues=False)
+    assert (await w.runner.run(task.id)).outcome is RunOutcome.ASSIGNED
+    stand = await w.assignments.standing(task.id, steps[0].id)
+    assert stand.assignment is not None
+    await w.executor.begin(stand.assignment.id, remote.id)
+    await w.executor.deliver(stand.assignment.id, remote.id, answered_held(None))
+    # Within the heartbeat's TTL: the node is still alive, and the TTL would outlast the end.
+    w.clock.advance(timedelta(seconds=30))
+
+    assert (await w.runner.run(task.id)).outcome is RunOutcome.WAITING_APPROVAL
+    (asked,) = [one for one in await w.approvals.for_task(task.id) if one.step_id == steps[1].id]
+
+    assert asked.expires_at == w.clock.now() + MAX_APPROVAL_TTL
+    assert asked.metadata[ASKED]["unseen"] == UNSEEN_PAGE
+
+
+async def test_another_step_asking_on_that_machine_while_the_page_is_held_keeps_its_ttl() -> None:
+    """Point 3 is for the step that continues, and for no other: a step of the same task that does
+    not continue, asked about on the machine while the page is held there, expires after the TTL."""
+    from datetime import timedelta
+
+    from ela.domain import (
+        PlanAuthor,
+        PlanAuthorKind,
+        PlanId,
+        RiskLevel,
+        StepId,
+        TaskPlan,
+        TaskStep,
+    )
+    from ela.executive import MAX_APPROVAL_TTL
+    from ela.permissions import BROWSER_ACT, BROWSER_READ
+
+    w = chained_world(asks=True, approval_ttl=MAX_APPROVAL_TTL)
+    remote = await w.remote()
+
+    def made(capability: Any, arguments: dict[str, Any], *after: StepId) -> TaskStep:
+        return TaskStep(
+            id=StepId(w.ids.new_uuid()),
+            created_at=w.now,
+            goal="a step",
+            required_capabilities=(capability,),
+            arguments=arguments,
+            risk=RiskLevel.LOW,
+            expected_result="done",
+            success_conditions=(OK,),
+            dependencies=after,
+            requires_authorization=False,
+        )
+
+    read = made(BROWSER_READ, {})
+    other = made(BROWSER_ACT, {})
+    act = made(BROWSER_ACT, {"continues": True}, read.id, other.id)
+    task = await w.engine.create(w.intent(), max_privacy=PrivacyLevel.TRUSTED)
+    await w.engine.start_planning(task.id)
+    await w.engine.plan(
+        task.id,
+        TaskPlan(
+            id=PlanId(w.ids.new_uuid()),
+            created_at=w.now,
+            task_id=task.id,
+            goal="read, ask elsewhere, continue",
+            steps=(read, act, other),
+            author=PlanAuthor(by=PlanAuthorKind.HAND),
+        ),
+    )
+    await w.engine.queue(task.id)
+    assert (await w.runner.run(task.id)).outcome is RunOutcome.ASSIGNED
+    assert [one for one in await w.approvals.for_task(task.id)] == []
+    stand = await w.assignments.standing(task.id, read.id)
+    assert stand.assignment is not None and stand.assignment.device_id == remote.id
+    await w.executor.begin(stand.assignment.id, remote.id)
+    await w.executor.deliver(stand.assignment.id, remote.id, answered_held())
+    assert w.pages is not None and await w.pages.machine_of(task.id) == remote.id
+    w.clock.advance(timedelta(seconds=30))
+
+    assert (await w.runner.run(task.id)).outcome is RunOutcome.WAITING_APPROVAL
+    (asked,) = await w.approvals.for_task(task.id)
+
+    assert asked.step_id == other.id
+    assert asked.expires_at == w.clock.now() + MAX_APPROVAL_TTL

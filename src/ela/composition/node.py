@@ -51,6 +51,7 @@ from ela.composition.system import (
 from ela.devices import UnsupportedOperatingSystemError, operating_system
 from ela.domain import (
     CapabilityId,
+    DeviceId,
     ErrorMetadata,
     ExecutionStatus,
     OperatingSystem,
@@ -216,6 +217,9 @@ class KeptNowhere:
     async def expected(self, task: TaskId) -> str | None:
         return None
 
+    async def place_on(self, task: TaskId, machine: DeviceId) -> str | None:
+        return None
+
 
 Renewal = Callable[[], Awaitable["tuple[int, Mapping[str, Any]] | None"]]
 """**The renewal of a tenure, as the room of a node asks it** (M13.11, S4): the status and the body
@@ -369,6 +373,11 @@ class NodePages:
 
     async def waiting(self) -> tuple[WaitingPage, ...]:
         return ()
+
+    async def place_on(self, task: TaskId, machine: DeviceId) -> str | None:
+        """Never asked on a node: the question of a step that continues is composed by the Core,
+        from its own room."""
+        return None
 
     async def expected(self, task: TaskId) -> str | None:
         order = self._order

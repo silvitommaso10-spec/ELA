@@ -11,17 +11,20 @@ from __future__ import annotations
 import asyncio
 from collections.abc import Callable
 from datetime import timedelta
-from typing import Any
+from typing import Any, Final
+from uuid import UUID
 
 import pytest
 
 from ela.domain import (
     DecisionId,
+    DeviceId,
     ExecutionStatus,
     JsonMapping,
     PermissionDecision,
     PermissionOutcome,
     RiskLevel,
+    TaskId,
 )
 from ela.permissions import BROWSER_ACT, BROWSER_READ, FILLS_MAX, VALUE_MAX_LENGTH
 from ela.ports import (
@@ -95,6 +98,12 @@ def decision(capability: str) -> PermissionDecision:
         reason="allowed for this test",
         expires_at=CLOCK.now() + timedelta(minutes=5),
     )
+
+
+MACHINE: Final = DeviceId(UUID("0b9d2f6e-4c1a-4f3b-9e8d-7a6c5b4d3e21"))
+OTHER: Final = DeviceId(UUID("1c8e3a7f-5d2b-4a4c-8f9e-6b5d4c3e2f10"))
+PLACE: Final = "sito.example/modulo"
+TASK_ID: Final = TaskId(UUID("2d7f4b8a-6e3c-4b5d-9a0f-5c4e3d2f1a09"))
 
 
 def read(browser: FakeBrowser, browsing: Browsing = SITES) -> BrowserReadTool:
@@ -495,15 +504,36 @@ async def test_what_an_action_on_a_node_asserts_is_its_whole_visit_without_askin
     assert (await act(browser).prospect(ACT)).refusal is not None, "the Core's own does ask"
 
 
-async def test_a_call_that_continues_is_refused_by_what_it_asserts() -> None:
-    """S1, 11: no page is held on a node until S4 — the second door, beside the placement."""
+async def test_a_call_that_continues_where_no_page_is_held_is_refused_by_what_it_asserts() -> None:
+    """S1, 11, ***rewritten openly with S4*** (ADR 0082; point 13): until S4 every call that
+    continued was refused here; now only one whose task holds no page on that machine — the second
+    door, beside the placement. With no task or no machine, nothing can be held."""
     continuing = {key: value for key, value in ACT.items() if key != "path"} | {"continues": True}
+    elsewhere = BrowserActTool(
+        SITES, FakeBrowser(), CLOCK, FakeIdGenerator(), pages=FakeTaskPages(on={OTHER: PLACE})
+    )
 
-    prospect = await act(FakeBrowser()).asserted(continuing)
+    for prospect in (
+        await act(FakeBrowser()).asserted(continuing),
+        await act(FakeBrowser()).asserted(continuing, TASK_ID, MACHINE),
+        await elsewhere.asserted(continuing, TASK_ID, MACHINE),
+    ):
+        assert prospect.refusal is not None
+        assert prospect.refusal.code == "browser.no_page_to_continue"
+        assert "on that machine" in prospect.refusal.message
 
-    assert prospect.refusal is not None
-    assert prospect.refusal.code == "browser.no_page_to_continue"
-    assert "on a node" in prospect.refusal.message
+
+async def test_a_call_that_continues_names_where_its_page_is_held_on_that_machine() -> None:
+    """S4, point 13: host and path as the node said them, read from the room of the Core."""
+    continuing = {key: value for key, value in ACT.items() if key != "path"} | {"continues": True}
+    tool = BrowserActTool(
+        SITES, FakeBrowser(), CLOCK, FakeIdGenerator(), pages=FakeTaskPages(on={MACHINE: PLACE})
+    )
+
+    prospect = await tool.asserted(continuing, TASK_ID, MACHINE)
+
+    assert prospect.refusal is None
+    assert prospect.visit is not None and prospect.visit.address == PLACE
 
 
 async def test_a_call_whose_shape_is_wrong_is_refused_by_what_it_asserts_too() -> None:
