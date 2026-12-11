@@ -13,8 +13,9 @@ It terminated whoever the Restart Manager named, and in the giro 48697107648 the
 ended during it, with no line of the faulthandler. Now a holder outside the window's job is red,
 said, and left alone; a member is terminated only verified on its own handle — the image and the
 birth read again on the handle that terminates it, equal to the job's reading (the 230, for a
-test). Before each act the instrument of ``tests/window_holders.py`` writes who holds, who the
-worker is, and the job.
+test). In the giro 48761239757 the red said who: **the worker itself**, named beside Chrome while
+the test and the window's wait asked at the same time — the cause, repaired in the product with
+one question at a time (``ASKING``, ``holders.py``).
 """
 
 from __future__ import annotations
@@ -47,7 +48,7 @@ from ela.providers.elevenlabs import ElevenLabsSettings
 from ela.routing import RoutingSettings
 from ela.testing.fakes import FakeStop
 from ela.tools.settings import VoiceSettings
-from tests import machines, window_holders
+from tests import machines
 from tests.infrastructure.machine.test_the_browser_of_a_windows_node import (
     UNTRUSTED,
     _running,
@@ -186,9 +187,6 @@ async def test_the_window_holds_ela_s_folder_refuses_the_node_and_ends_when_clos
         held = await held_by_the_window(profile)
         (job,) = jobs
         members = await asyncio.to_thread(job.members)
-        await asyncio.to_thread(
-            window_holders.written, "the first reading", profile / LOCKFILE, members
-        )
         # **Never whoever the Restart Manager names** (answer 328): a holder outside the window's
         # job is red, said, and left alone.
         assert not outside(held, members), (
@@ -210,9 +208,6 @@ async def test_the_window_holds_ela_s_folder_refuses_the_node_and_ends_when_clos
             if window.done():
                 break
             members = await asyncio.to_thread(job.members)
-            await asyncio.to_thread(
-                window_holders.written, f"before terminating {pid}", profile / LOCKFILE, members
-            )
             assert await asyncio.to_thread(terminated_as_a_member, pid, members), (pid, members)
         await asyncio.wait_for(window, HOLDS_WITHIN)
     finally:

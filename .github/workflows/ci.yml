@@ -190,22 +190,5 @@ jobs:
       # green on the image before (giro 48616003386), with no explanation; it is a line of a road
       # withdrawn (243), of a stratum gone out (M13.21), and the product does not use it. The fact is
       # among the open things of M13.21.
-      # M13.11, answer 328 of the review — the variable of an instrument, which goes with it.
       - name: The node's suite
-        env:
-          WINDOW_HOLDERS_LOG: ${{ runner.temp }}/window-holders
         run: uv run pytest -p no:cacheprovider --no-cov -ra --deselect=tests/scripts/test_misura_m13_11_windows.py::test_the_named_pipe_of_the_script_is_read tests/node tests/conformance tests/composition/test_build_node.py tests/infrastructure/machine/test_acl_smoke.py tests/infrastructure/machine/test_power_smoke.py tests/tools/test_paths_windows.py tests/tools/test_fs_windows.py tests/composition/test_own_command.py tests/scripts/test_the_fences_on_windows.py tests/scripts/test_misura_m13_11_windows.py tests/infrastructure/machine/test_chrome.py tests/composition/test_the_node_s_browser.py tests/infrastructure/machine/test_job_windows.py tests/infrastructure/machine/test_the_browser_of_a_windows_node.py tests/infrastructure/machine/test_profile_folder_windows.py tests/infrastructure/machine/test_profile_folder.py tests/infrastructure/machine/test_account_on_windows.py tests/infrastructure/machine/test_holders.py tests/infrastructure/machine/test_restart_manager_windows.py tests/infrastructure/machine/test_the_window_of_a_windows_node.py
-
-      # M13.11, answer 328 of the review — AN INSTRUMENT, NOT A DEFENCE: it always runs and it never
-      # makes the job red (`continue-on-error`), and it goes when the cause is found. In the giro
-      # 48697107648 the worker of pytest ended during the test of the window, which then terminated
-      # whoever the Restart Manager named: before each act the test writes who holds the window's
-      # `lockfile`, who the worker and its parent are, and the window's job (tests/window_holders.py).
-      - name: The holders of the window's folder (instrument of answer 328)
-        if: always()
-        continue-on-error: true
-        uses: actions/upload-artifact@v7
-        with:
-          name: window-holders
-          path: ${{ runner.temp }}/window-holders/
-          if-no-files-found: warn

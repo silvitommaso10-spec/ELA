@@ -65,6 +65,14 @@ di Chrome e la preparazione, che toglie gli scaricamenti della cronologia «perc
 dallo sguardo fino alla fine del lancio** dal nodo e da `ela node window` allo stesso modo, **mai aspettato**: chi lo trova preso è
 rifiutato subito. Lo tengono un test con due processi su ogni sistema e, nel job di Windows, il Restart Manager vero su un file che
 un figlio del test tiene aperto.
+***Aggiunta il 2026-12-11*** (risposta 328 della review di M13.11): **una domanda alla volta al Restart Manager, in un processo**
+(`ASKING`, `holders.py`). Misurato sul runner Windows nel giro 48761239757: mentre l'attesa della finestra chiedeva chi tiene
+`lockfile`, una seconda domanda dello stesso processo si è sentita dire che **il processo stesso** lo teneva, accanto a Chrome; da
+sola una domanda non nomina mai chi la fa (C3, E3, e la lettura subito dopo nello stesso giro). Il nodo chiede prima di un lancio e
+quando gli si chiede se la cartella è libera, e niente teneva separate le due domande: **il nodo non deve mai trovare se stesso fra
+chi tiene la sua cartella**, e con due domande insieme poteva — una cartella «occupata da Python», un rifiuto falso. Il nodo non apre
+mai `lockfile`. Lo tiene un test del job di Windows, che a ogni giro rifà il difetto con due domande insieme senza il lucchetto e lo
+vede sparire con `RestartManager`.
 
 ### 4. I tool del profilo sul nodo (S2, 8)
 
