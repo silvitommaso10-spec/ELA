@@ -4236,3 +4236,101 @@ def test_part_e_dry_says_every_row_it_does_not_run(tmp_path: Path) -> None:
     report = measured(tmp_path, with_chrome(FakePc()), "E", "--a-secco")
 
     assert "E1–E7 — a secco" in report.text
+
+
+# --- part F: the question of the node, measured (answer 341) ------------------------------------
+
+
+def test_the_dry_run_of_part_f_asks_the_script_s_own_core_and_says_every_why(
+    tmp_path: Path,
+) -> None:
+    """341, a secco: the measure as the node — the step taken, the blocks asked against the
+    script's own Core, one question with no answer for each why of the 340, the step closed with
+    the form ``stopped`` — and no browser, no load of the Mac, no ELA."""
+    fake = FakePc()
+    out = tmp_path / "Downloads" / "misura-a-secco-F.txt"
+    temporary = tmp_path / "temporanea"
+    temporary.mkdir()
+    code = script().main(
+        ["F", "--a-secco", "--out", str(out)],
+        ask=Tommaso(),
+        machine=fake,
+        temporary=temporary,
+        echo=lambda _: None,
+        in_process=True,
+    )
+    text = out.read_text(encoding="utf-8")
+
+    assert code == 0, text
+    assert list(temporary.iterdir()) == []
+    assert [one[0] for one in fake.browsers] == []
+    assert "la misura ha preso lo step" in text
+    for block in ("F2.a", "F2.b", "F2.c"):
+        assert f"{block}: 10 domande" in text, block
+    assert "timeout, dopo" in text
+    assert "status 503, dopo" in text
+    assert "transport RemoteProtocolError, dopo" in text or "transport ReadError, dopo" in text
+    assert "a secco: nessun carico sul Mac" in text and "a secco: nessun browser" in text
+    assert "consegnata la forma stopped: status 200, lo step CANCELLED" in text
+    assert "La parte F non decide uno strato" in text
+    for one in script().F_NOT_MEASURED:
+        assert one in text
+    never_in(text, fake)
+
+
+@pytest.mark.parametrize(
+    ("values", "percent", "said"),
+    [
+        (list(range(1, 301)), 50, 150),
+        (list(range(1, 301)), 95, 285),
+        (list(range(1, 301)), 99, 297),
+        ([7], 99, 7),
+        ([5, 1, 3], 50, 3),
+    ],
+)
+def test_a_percentile_is_a_value_that_was_measured_at_its_nearest_rank(
+    values: list[int], percent: float, said: int
+) -> None:
+    assert script().nearest_rank(values, percent) == said
+
+
+def test_a_block_says_its_distribution_its_thresholds_and_each_question_without_an_answer(
+    tmp_path: Path,
+) -> None:
+    from ela.ports import FIRST_GESTURE, Unanswered
+
+    module = script()
+    report = module.Report(
+        tmp_path / "f.txt", lambda _: None, module.Filter(home="", users=(), machines=())
+    )
+    asked = [module.Question(ms, False) for ms in (100, 500, 600, 1200, 2100)]
+    asked.append(
+        module.Question(2003, None, Unanswered("timeout", FIRST_GESTURE, 2003), "durante il lancio")
+    )
+
+    module.questions_said(report, "F9", asked)
+    report.close()
+
+    text = (tmp_path / "f.txt").read_text(encoding="utf-8")
+    assert "F9: 6 domande, 5 con una risposta" in text
+    assert "sopra 500 ms: 4, sopra 1000 ms: 3, sopra 2000 ms: 2" in text, "500 is not above 500"
+    assert "senza risposta, la 6ª durante il lancio: timeout, dopo 2003 ms" in text
+
+
+@pytest.mark.parametrize(("word", "path"), [("legge", "get"), ("corre", "post")])
+def test_the_load_on_the_mac_reads_or_runs_the_task_of_the_measure(word: str, path: str) -> None:
+    """341 (3): ``legge`` reads ``GET /tasks/<id>``, at the cadence of ``aspetta``; ``corre`` asks
+    ``POST /tasks/<id>/run`` — through the client it is given, until its time is over."""
+    done: list[tuple[str, str]] = []
+
+    class Api:
+        def get(self, route: str) -> Any:
+            done.append(("get", route))
+
+        def post(self, route: str, body: Any = None) -> Any:
+            done.append(("post", route))
+
+    assert script().load_on_the_mac(word, "t-1", 0.3, Api()) == 0
+
+    assert done and {one[0] for one in done} == {path}
+    assert all(route.startswith("/tasks/t-1") for _, route in done)
