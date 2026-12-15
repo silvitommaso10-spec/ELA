@@ -192,6 +192,25 @@ async def test_a_question_with_no_answer_is_the_form_unanswered(
     assert "before the point" in line and "status 500" in line and " ms" in line
 
 
+async def test_a_question_nobody_measured_is_the_form_alone_and_no_line(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """340, the other side: a ``CoreUnanswered`` with no ``asked`` — raised where nobody measured
+    the question — travels as the form alone, the shape of a node with the code of before, which
+    the Core takes with empty details; and the node writes no line it could not fill."""
+    built, tool = asking_world(tmp_path)
+
+    async def unmeasured(*args: Any, **kwargs: Any) -> Any:
+        raise CoreUnanswered("the Core did not answer before the point")
+
+    monkeypatch.setattr(tool, "execute", unmeasured)
+
+    envelope = await envelope_of(built, given(), ask=answering(Reply(200, {"stopped": False})))
+
+    assert envelope == {"form": "unanswered"}
+    assert capsys.readouterr().err == ""
+
+
 @pytest.mark.parametrize("why", ["status", "transport", "timeout"])
 async def test_a_question_with_no_answer_says_why_before_what_and_how_long(
     monkeypatch: pytest.MonkeyPatch, why: str
