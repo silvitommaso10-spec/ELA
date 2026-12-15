@@ -58,6 +58,7 @@ from ela.permissions import (
 )
 from ela.ports import (
     BROWSER_LOGIN_FORM_GONE,
+    FIRST_GESTURE,
     HELD,
     HELD_IN_PART,
     LOGIN_FORM,
@@ -99,7 +100,6 @@ from ela.tools.browser import (
     ELEMENT_AMBIGUOUS,
     ELEMENT_MISSING,
     FAILED,
-    FIRST_GESTURE,
     HTTP_STATUS,
     LEFT_SITE,
     NOT_INSTALLED,

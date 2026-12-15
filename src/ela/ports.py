@@ -33,7 +33,7 @@ from dataclasses import dataclass
 from datetime import datetime
 from decimal import Decimal
 from enum import StrEnum
-from typing import Final, Protocol, runtime_checkable
+from typing import Final, NamedTuple, Protocol, runtime_checkable
 from uuid import UUID
 
 from ela.domain import (
@@ -285,6 +285,7 @@ __all__ = [
     "SiteUnreachable",
     "SpeechPort",
     "StopPoint",
+    "THE_CORE",
     "Target",
     "TaskPages",
     "TaskRepository",
@@ -322,6 +323,15 @@ __all__ = [
     "killed_of",
     "named",
     "tried",
+    "FIRST_GESTURE",
+    "TYPE_NAME_MOST",
+    "UNANSWERED_BEFORE",
+    "UNANSWERED_STATUS",
+    "UNANSWERED_TIMEOUT",
+    "UNANSWERED_TRANSPORT",
+    "UNANSWERED_WHYS",
+    "Unanswered",
+    "WAITED_MOST_MS",
 ]
 
 
@@ -395,12 +405,63 @@ class PortError(Exception):
     """Base class of every error a port may raise, so a caller can catch them in one clause."""
 
 
+UNANSWERED_TIMEOUT: Final = "timeout"
+"""Why a question had no answer: none within the time of a question (M13.11, 340; ADR 0080)."""
+UNANSWERED_TRANSPORT: Final = "transport"
+"""Why a question had no answer: the transport failed — with the name of its type."""
+UNANSWERED_STATUS: Final = "status"
+"""Why a question had no answer: an answer that cannot be read as one — with its status."""
+UNANSWERED_WHYS: Final = frozenset({UNANSWERED_TIMEOUT, UNANSWERED_TRANSPORT, UNANSWERED_STATUS})
+"""**The closed vocabulary of why** (M13.11, 340): until 2026-12-15 the node knew it and threw it
+away, and the step of the proof that failed said nothing of its 5,951 s."""
+WAITED_MOST_MS: Final = 600_000
+"""The longest wait of a question the Core takes, in milliseconds: a bound on a number another
+machine writes, far above the time of a question (``QUESTION_SECONDS`` of the node)."""
+TYPE_NAME_MOST: Final = 64
+"""The longest name of a type the Core takes: the name of an exception's type, never its message."""
+
+
+class Unanswered(NamedTuple):
+    """**Why a question of a node had no answer, before what, and how long it waited** (M13.11,
+    340; ADR 0080): a word of :data:`UNANSWERED_WHYS`; the point or the gesture it was asked before,
+    in the tool's words (:data:`UNANSWERED_BEFORE`); the milliseconds from the question to its end;
+    and, for ``transport``, the name of the type of the failure, for ``status``, the status of the
+    answer. **Nothing of the user's**: a word, a name of a type, integers."""
+
+    why: str
+    before: str
+    waited_ms: int
+    transport: str | None = None
+    status: int | None = None
+
+    def as_json(self) -> dict[str, JsonValue]:
+        """The details as the envelope carries them and ``error.details`` keeps them: the two
+        that do not apply are absent, not ``null``."""
+        said: dict[str, JsonValue] = {
+            "why": self.why,
+            "before": self.before,
+            "waited_ms": self.waited_ms,
+        }
+        if self.transport is not None:
+            said["transport"] = self.transport
+        if self.status is not None:
+            said["status"] = self.status
+        return said
+
+
 class CoreUnanswered(PortError):
     """**The question of a node had no answer that can be read as a yes** (M13.11, the stop; 301
     (c), (d); ADR 0080): no answer in time, a failure of the transport, a ``5xx``; or an answer of
     the Core that the work is no longer the node's — ``404``, ``410``, ``401`` —, or of another
     shape. **Not** :class:`ToolStopped`: the tool does not pass its point, and the step says so
-    with its own code, :data:`NODE_UNANSWERED`."""
+    with its own code, :data:`NODE_UNANSWERED`.
+
+    ***Since 2026-12-15*** (340): ``asked`` says why, before what and how long — :class:`Unanswered`
+    —, for the envelope and the node's line; ``None`` where nobody measured it."""
+
+    def __init__(self, message: str, asked: Unanswered | None = None) -> None:
+        super().__init__(message)
+        self.asked = asked
 
 
 def named(key: object) -> str:
@@ -2803,9 +2864,25 @@ class CommandLauncher(Protocol):
 # --------------------------------------------------------------------------------------
 
 
+THE_CORE: Final = "the Core"
+"""**The name of the Core where ELA says on which machine something is** (M13.11): the page of a
+task (S4, ADR 0082 — ``ela task show`` says «held on the Core»), and, since 2026-12-15, the
+machine of a question «with your accounts» placed on the Core (342): with two profiles, «your
+accounts» are a machine's, and the question names it there too. The words the Core's code writes;
+a surface in another language says it in its own («il Core» in the Command Center)."""
+
+
 NAVIGATION: Final = "the navigation"
 """Where :meth:`Browser.open` listens for the stop of its task: the request of the page leaves after
 it (M6.3c, ADR 0054 §3). ``browser.read``'s point, and only a listening for ``browser.act``."""
+FIRST_GESTURE: Final = "the first gesture"
+"""Where ``browser.act`` listens for the stop of its task: a field filled, or the click (M6.3c).
+Here since 2026-12-15 (340), beside :data:`NAVIGATION`, for :data:`UNANSWERED_BEFORE`."""
+UNANSWERED_BEFORE: Final = frozenset({NAVIGATION, FIRST_GESTURE})
+"""**Before what a question with no answer leaves a tool as it was** (M13.11, 340; ADR 0080): the
+two points the tools that ask are asked before — the navigation, and the first gesture. A question
+before a later gesture is not the form ``unanswered``: the tool ends the step itself, with the
+gestures counted."""
 
 
 class Secret:

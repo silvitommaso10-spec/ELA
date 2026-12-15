@@ -348,7 +348,9 @@ read that are not there. Every other row keeps its dash: its absence is somethin
 
 NODE_ROWS: Final[frozenset[str]] = frozenset({"machine", "disk"})
 """The rows only a question about a machine ELA has not looked at has (M13.3, ADR 0048): absent,
-not dashed, for every other — the question about this machine is the one it always was."""
+not dashed, for every other — the question about this machine is the one it always was. **And
+since 2026-12-15 the machine of a question «with your accounts» on the Core** (M13.11, 342): the
+row says «the Core»."""
 
 PAGE_ROWS: Final[frozenset[str]] = frozenset({"address", "gestures", "expects"})
 """The rows only a question about a page has (M13.4, ADR 0052): absent, not dashed, for every other

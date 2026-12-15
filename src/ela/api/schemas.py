@@ -82,6 +82,7 @@ from ela.domain import (
     is_text,
 )
 from ela.executive import ASKED, REPORTABLE, Delivery, Envelope, Verdict, check_envelope
+from ela.ports import Unanswered
 from ela.tasks.graph import GraphState
 
 __all__ = [
@@ -576,7 +577,10 @@ class Asked(BaseModel):
     machine: str = ""
     """The machine the call is placed on, when ELA has not looked at its disk (M13.3, ADR 0048):
     the name the node chose — it may change and is not unique — and the start of the id the Core
-    minted. Empty for a question about this machine, which is the question it always was."""
+    minted. Empty for a question about this machine, which is the question it always was.
+    ***Since 2026-12-15*** (M13.11, 342): **a question «with your accounts» names the Core too** —
+    :data:`~ela.ports.THE_CORE` for ``browser.read_as_you`` and ``browser.act_as_you`` on the Core:
+    with two profiles, «your accounts» are a machine's."""
     unseen: str = ""
     """What ELA did not do, in the executor's sentence (M13.3): it did not look at that disk, and
     the node refuses before acting if the disk says otherwise. Rendered as it stands, like
@@ -1043,6 +1047,20 @@ class VerdictIn(BaseModel):
     exception: str | None = None
 
 
+class UnansweredIn(BaseModel):
+    """**Why a question of a node had no answer** (M13.11, 340; ADR 0080), as the node sends it: the
+    shape here, the vocabulary in :func:`~ela.executive.check_envelope`, where every envelope is
+    held to its form."""
+
+    model_config = NODE_BODY
+
+    why: str
+    before: str
+    waited_ms: int
+    transport: str | None = None
+    status: int | None = None
+
+
 class WorkResultIn(BaseModel):
     """The envelope a node delivers (ADR 0038 §4): what its tool said, and the id of the work.
 
@@ -1068,6 +1086,8 @@ class WorkResultIn(BaseModel):
     """For a capability the node verifies on its own machine (M13.3): what its verifier said."""
     held: Annotated[str, Field(min_length=1, max_length=2048)] | None = None
     """**The page the node held at the end of the step** (M13.11, S4): its place, host and path."""
+    unanswered: UnansweredIn | None = None
+    """**Why the question had no answer, before what, how long** (M13.11, 340; ADR 0080)."""
 
     @field_validator("status")
     @classmethod
@@ -1098,6 +1118,15 @@ class WorkResultIn(BaseModel):
                 exception=self.verdict.exception,
             ),
             held=self.held,
+            unanswered=None
+            if self.unanswered is None
+            else Unanswered(
+                why=self.unanswered.why,
+                before=self.unanswered.before,
+                waited_ms=self.unanswered.waited_ms,
+                transport=self.unanswered.transport,
+                status=self.unanswered.status,
+            ),
         )
         check_envelope(envelope)
         return envelope

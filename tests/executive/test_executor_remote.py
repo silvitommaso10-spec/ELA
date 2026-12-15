@@ -620,6 +620,123 @@ async def test_an_unanswered_envelope_is_minted_as_node_unanswered_that_did_not_
     assert result.error is not None and result.error.code == NODE_UNANSWERED
     assert result.error.retryable is True
     assert result.metadata[POINT] == NOT_REACHED
+    assert result.error.details == {}, "a node with the code of before says no why"
+
+
+async def test_an_unanswered_envelope_keeps_why_before_what_and_how_long_in_the_details() -> None:
+    """340 (ADR 0080): what the node measured reaches ``error.details`` of ``node.unanswered``,
+    which the API serves — a word, the tool's point, the milliseconds, the name of a type."""
+    from ela.ports import NAVIGATION, Unanswered
+
+    w = world()
+    asking(w)
+    step, remote, assignment = await handed(w)
+    await w.executor.begin(assignment.id, remote.id)  # type: ignore[attr-defined]
+    asked = Unanswered("transport", NAVIGATION, 1873, transport="ReadError")
+
+    await w.executor.deliver(  # type: ignore[attr-defined]
+        assignment.id, remote.id, Envelope(form=Delivery.UNANSWERED, unanswered=asked)
+    )
+
+    (result,) = await w.results.for_step(assignment.task_id, step.id)  # type: ignore[attr-defined]
+    assert result.error is not None and result.error.code == NODE_UNANSWERED
+    assert result.error.details == {
+        "why": "transport",
+        "before": "the navigation",
+        "waited_ms": 1873,
+        "transport": "ReadError",
+    }
+
+
+def test_the_details_change_the_digest_and_an_envelope_without_them_keeps_its_own() -> None:
+    """The form alone keeps the digest it had — the details are listed only when there are some
+    (the form of ``held``) —, and two envelopes that differ only in them are two answers."""
+    import hashlib
+    import json
+
+    from ela.ports import FIRST_GESTURE, Unanswered
+
+    alone = Envelope(form=Delivery.UNANSWERED)
+    before = {
+        "form": "unanswered",
+        "status": None,
+        "output": {},
+        "error": None,
+        "usage": None,
+        "duration_ms": None,
+        "exception": None,
+        "node": {},
+    }
+    digest = hashlib.sha256(
+        json.dumps(before, sort_keys=True, separators=(",", ":"), ensure_ascii=False).encode()
+    ).hexdigest()
+
+    assert alone.digest == digest
+    first = alone._replace(unanswered=Unanswered("timeout", FIRST_GESTURE, 2001))
+    second = alone._replace(unanswered=Unanswered("timeout", FIRST_GESTURE, 2002))
+    assert len({alone.digest, first.digest, second.digest}) == 3
+
+
+def _unanswered(**change: object) -> object:
+    from ela.ports import FIRST_GESTURE, Unanswered
+
+    return Unanswered("timeout", FIRST_GESTURE, 2001)._replace(**change)
+
+
+@pytest.mark.parametrize(
+    ("form", "change", "said"),
+    [
+        (Delivery.RESULT, {}, "only with the form unanswered"),
+        (Delivery.STOPPED, {}, "only with the form unanswered"),
+        (Delivery.UNANSWERED, {"why": "slow"}, "why"),
+        (Delivery.UNANSWERED, {"before": "gesture 2 of 2"}, "before"),
+        (Delivery.UNANSWERED, {"waited_ms": -1}, "milliseconds"),
+        (Delivery.UNANSWERED, {"waited_ms": 600_001}, "milliseconds"),
+        (Delivery.UNANSWERED, {"waited_ms": True}, "milliseconds"),
+        (Delivery.UNANSWERED, {"transport": "ReadError"}, "transport"),
+        (Delivery.UNANSWERED, {"why": "transport"}, "transport"),
+        (Delivery.UNANSWERED, {"why": "transport", "transport": "Read Error: x"}, "transport"),
+        (Delivery.UNANSWERED, {"why": "transport", "transport": "E" * 65}, "transport"),
+        (Delivery.UNANSWERED, {"why": "status"}, "status"),
+        (Delivery.UNANSWERED, {"status": 500}, "status"),
+        (Delivery.UNANSWERED, {"why": "status", "status": 99}, "status"),
+        (Delivery.UNANSWERED, {"why": "status", "status": True}, "status"),
+    ],
+    ids=[
+        "on-a-result",
+        "on-a-stop",
+        "a-why-of-no-vocabulary",
+        "before-a-later-gesture",
+        "negative",
+        "too-long",
+        "a-boolean",
+        "a-transport-for-a-timeout",
+        "a-transport-without-its-type",
+        "a-type-that-is-not-a-name",
+        "a-name-too-long",
+        "a-status-without-its-code",
+        "a-code-for-a-timeout",
+        "a-code-that-is-not-one",
+        "a-code-that-is-a-boolean",
+    ],
+)
+def test_the_details_of_an_unanswered_envelope_are_held_to_their_vocabulary(
+    form: Delivery, change: dict[str, object], said: str
+) -> None:
+    """340, the negative cases: a closed vocabulary, checked where every envelope is (a ``422``)."""
+    status = ExecutionStatus.SUCCEEDED if form is Delivery.RESULT else None
+
+    with pytest.raises(ValueError, match=said):
+        check_envelope(Envelope(form=form, status=status, unanswered=_unanswered(**change)))  # type: ignore[arg-type]
+
+
+@pytest.mark.parametrize(
+    "change",
+    [{}, {"why": "transport", "transport": "ConnectTimeout"}, {"why": "status", "status": 410}],
+    ids=["timeout", "transport", "status"],
+)
+def test_the_details_of_each_why_are_taken(change: dict[str, object]) -> None:
+    check_envelope(Envelope(form=Delivery.UNANSWERED, unanswered=_unanswered(**change)))  # type: ignore[arg-type]
 
 
 @pytest.mark.parametrize("form", [Delivery.STOPPED, Delivery.UNANSWERED])

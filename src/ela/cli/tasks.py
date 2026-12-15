@@ -20,6 +20,7 @@ from ela.cli import client
 from ela.cli.errors import CONFIGURATION, fail, handled
 from ela.cli.output import Json, emit, fields, table
 from ela.domain import Halt, listed, visible
+from ela.ports import THE_CORE
 
 __all__ = ["ANSWERED_LABEL", "FINISHED_LIMIT", "RUN_LABELS", "app"]
 
@@ -283,7 +284,7 @@ def page_words(page: dict[str, Any] | None) -> str | None:
     if page is None:
         return None
     machine = page.get("machine")
-    where = "the Core" if machine is None else visible(str(machine), lines=False)
+    where = THE_CORE if machine is None else visible(str(machine), lines=False)
     if page.get("in_use"):
         return f"in use on {where}"
     until = page.get("until") or "the end of the task"

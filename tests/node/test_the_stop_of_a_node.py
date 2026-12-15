@@ -174,13 +174,71 @@ async def test_a_tool_stopped_before_its_point_is_the_form_stopped(tmp_path: Pat
     assert tool.calls == (), "the tool did not act"
 
 
-async def test_a_question_with_no_answer_is_the_form_unanswered(tmp_path: Path) -> None:
+async def test_a_question_with_no_answer_is_the_form_unanswered(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """***Widened openly on 2026-12-15*** (340): the form says why, before what and how long —
+    until then it was ``{"form": "unanswered"}`` alone, and the node threw the reason away."""
     built, tool = asking_world(tmp_path)
 
     envelope = await envelope_of(built, given(), ask=answering(Reply(500, {})))
 
-    assert envelope == {"form": "unanswered"}
+    assert envelope["form"] == "unanswered" and set(envelope) == {"form", "unanswered"}
+    said = dict(envelope["unanswered"])
+    assert type(said.pop("waited_ms")) is int
+    assert said == {"why": "status", "before": POINT, "status": 500}
     assert tool.calls == ()
+    line = capsys.readouterr().err
+    assert "before the point" in line and "status 500" in line and " ms" in line
+
+
+@pytest.mark.parametrize("why", ["status", "transport", "timeout"])
+async def test_a_question_with_no_answer_says_why_before_what_and_how_long(
+    monkeypatch: pytest.MonkeyPatch, why: str
+) -> None:
+    """340: the closed vocabulary of why — ``timeout``; ``transport`` with the name of the type;
+    ``status`` with the status —, the point in the tool's words, the milliseconds waited."""
+    monkeypatch.setattr(node_stop, "QUESTION_SECONDS", 0.05)
+    never = asyncio.Event()
+
+    async def ask() -> Reply:
+        if why == "transport":
+            raise httpx.ReadError("the Core went away")
+        if why == "timeout":
+            await never.wait()
+        return Reply(503, {})
+
+    with pytest.raises(CoreUnanswered) as unanswered:
+        await NodeStop(ask, POINT).asked(POINT)
+
+    asked = unanswered.value.asked
+    assert asked is not None
+    assert (asked.why, asked.before) == (why, POINT)
+    assert asked.transport == ("ReadError" if why == "transport" else None)
+    assert asked.status == (503 if why == "status" else None)
+    assert type(asked.waited_ms) is int and asked.waited_ms >= 0
+    if why == "timeout":
+        assert asked.waited_ms >= 50, "the time of a question, made short"
+
+
+def test_every_tool_that_asks_on_a_node_asks_before_a_point_the_core_knows() -> None:
+    """340, at closed world: the Core takes ``before`` only from :data:`UNANSWERED_BEFORE`, so every
+    tool of ELA whose half on a node is the question has its point there."""
+    import ela.tools  # noqa: F401 — every tool class of ELA, loaded
+    from ela.ports import UNANSWERED_BEFORE
+    from ela.tools.base import Tool
+
+    def every(kind: type) -> list[type]:
+        return [kind, *(one for sub in kind.__subclasses__() for one in every(sub))]
+
+    asking = {
+        one.__name__: one.stop_point.here
+        for one in every(Tool)
+        if getattr(getattr(one, "stop_point", None), "on_a_node", None) == QUESTION
+    }
+
+    assert asking, "no tool asks: the rule would hold of nothing"
+    assert {name: here for name, here in asking.items() if here not in UNANSWERED_BEFORE} == {}
 
 
 async def test_a_no_lets_the_tool_act_and_its_result_travels(tmp_path: Path) -> None:

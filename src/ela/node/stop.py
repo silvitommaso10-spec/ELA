@@ -22,7 +22,15 @@ from typing import Any, Final
 import httpx
 
 from ela.node.client import Reply
-from ela.ports import CoreUnanswered, ToolStopped, WireCode
+from ela.ports import (
+    UNANSWERED_STATUS,
+    UNANSWERED_TIMEOUT,
+    UNANSWERED_TRANSPORT,
+    CoreUnanswered,
+    ToolStopped,
+    Unanswered,
+    WireCode,
+)
 
 __all__ = ["QUESTION_SECONDS", "NodeStop", "stopped_in"]
 
@@ -80,17 +88,34 @@ class NodeStop:
         return self._question(where)
 
     async def _question(self, where: str) -> None:
+        """**And when there is no answer, why, before what and how long** (M13.11, 340; ADR 0080):
+        :class:`~ela.ports.Unanswered`, which the envelope carries and the node's line says. Until
+        2026-12-15 the message knew the type and the status, and the envelope threw them away."""
+        loop = asyncio.get_running_loop()
+        began = loop.time()
+
+        def waited() -> int:
+            return max(0, round((loop.time() - began) * 1000))
+
         try:
             async with asyncio.timeout(QUESTION_SECONDS):
                 reply = await self._ask()
-        except (TimeoutError, httpx.TransportError) as failed:
+        except TimeoutError:
             raise CoreUnanswered(
-                f"the Core did not answer before {where} ({type(failed).__name__})"
+                f"the Core did not answer before {where} (TimeoutError)",
+                Unanswered(UNANSWERED_TIMEOUT, where, waited()),
+            ) from None
+        except httpx.TransportError as failed:
+            kind = type(failed).__name__
+            raise CoreUnanswered(
+                f"the Core did not answer before {where} ({kind})",
+                Unanswered(UNANSWERED_TRANSPORT, where, waited(), transport=kind),
             ) from None
         stopped = stopped_in(reply)
         if stopped is None:
             raise CoreUnanswered(
-                f"the Core gave no answer that can be read before {where} ({reply.status})"
+                f"the Core gave no answer that can be read before {where} ({reply.status})",
+                Unanswered(UNANSWERED_STATUS, where, waited(), status=reply.status),
             )
         if stopped:
             self._event.set()

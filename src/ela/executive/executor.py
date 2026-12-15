@@ -134,7 +134,9 @@ from ela.executive.spending import CURRENCY, Foresight, Refusal, SpendingGate, d
 from ela.executive.stops import StopOfTask
 from ela.permissions import (
     ASKING_RULES,
+    BROWSER_ACT_AS_YOU,
     BROWSER_READ,
+    BROWSER_READ_AS_YOU,
     DEFAULT_AUTHORIZATION_TTL,
     SINGLE_USE,
     UNUSABLE,
@@ -154,6 +156,13 @@ from ela.ports import (
     NODE_UNANSWERED,
     QUESTION,
     STARTED_ID,
+    THE_CORE,
+    TYPE_NAME_MOST,
+    UNANSWERED_BEFORE,
+    UNANSWERED_STATUS,
+    UNANSWERED_TRANSPORT,
+    UNANSWERED_WHYS,
+    WAITED_MOST_MS,
     AlreadyExistsError,
     ApprovalStore,
     AssignmentExpiredError,
@@ -177,6 +186,7 @@ from ela.ports import (
     ToolPort,
     ToolRegistryPort,
     ToolStopped,
+    Unanswered,
     VerifierPort,
     VerifierRegistryPort,
     Visit,
@@ -323,6 +333,13 @@ UNSEEN_HELD_PAGE: Final = (
 """What the question of **a step that continues on a page held on a node** says (M13.11, S4; ADR
 0082; the adversary after 322, 10): the place is not the plan's — the node said it, and the node
 verifies it at the take, before the point."""
+NAMES_THE_CORE: Final = frozenset({BROWSER_READ_AS_YOU, BROWSER_ACT_AS_YOU})
+"""**The capabilities whose question names the machine on the Core too** (M13.11, 342; part three
+of the SPEC, «Ciò che vale per tutti», 9, and S2, 9): the two «with your accounts» that may go to a
+node — with two profiles, «your accounts» are a machine's, and a yes for the Mac's is not a yes for
+the PC's. On a node the question names the node (``there``); on the Core,
+:data:`~ela.ports.THE_CORE`. Until 2026-12-15 the bag named a machine only for a node: at step 9 of
+the proof by hand the question of a ``browser.read_as_you`` on the Mac named none."""
 DEFAULT_APPROVAL_TTL: Final = timedelta(hours=24)
 """How long a request for approval stays answerable (ADR 0013 §5, decision E).
 
@@ -488,6 +505,9 @@ class Envelope(NamedTuple):
     """**The page the node held at the end of the step** (M13.11, S4; ADR 0082): its place, host
     and path as the node's ``place_of`` says it — an opaque text to the Core, of a bounded length.
     Absent when the node held none."""
+    unanswered: Unanswered | None = None
+    """**Why the question had no answer, before what, and how long it waited** (M13.11, 340; ADR
+    0080): only with the form ``unanswered``, and absent from a node with the code of before."""
 
     @property
     def digest(self) -> str:
@@ -516,6 +536,10 @@ class Envelope(NamedTuple):
         # envelope without it has the digest it had.
         if self.held is not None:
             verdict["held"] = self.held
+        # **The why of a question, listed only when there is one** (M13.11, 340): every envelope
+        # without it — a node with the code of before — has the digest it had.
+        if self.unanswered is not None:
+            verdict["unanswered"] = self.unanswered.as_json()
         usage: dict[str, JsonValue] | None = None
         if self.usage is not None:
             unsaid = {"request_bytes"} if self.usage.request_bytes is None else None
@@ -636,6 +660,44 @@ def check_envelope(envelope: Envelope) -> None:
         raise ValueError(
             "a verdict is about a result that succeeded: a failure, a refusal or an exception "
             "carries none, as on this machine"
+        )
+    if envelope.unanswered is not None:
+        if envelope.form is not Delivery.UNANSWERED:
+            raise ValueError(
+                "why a question had no answer is carried only with the form unanswered, not "
+                f"{envelope.form.value}"
+            )
+        _check_unanswered(envelope.unanswered)
+
+
+def _check_unanswered(asked: Unanswered) -> None:
+    """**The closed vocabulary of why a question had no answer** (M13.11, 340; ADR 0080): a word
+    of :data:`~ela.ports.UNANSWERED_WHYS`; a point of :data:`~ela.ports.UNANSWERED_BEFORE`; whole
+    milliseconds up to :data:`~ela.ports.WAITED_MOST_MS`; the name of a type with ``transport`` and
+    only there; a status with ``status`` and only there. Words, a name, integers: a node that
+    wrote anything else is a ``422``."""
+    if asked.why not in UNANSWERED_WHYS:
+        raise ValueError(f"why a question had no answer is one of {sorted(UNANSWERED_WHYS)}")
+    if asked.before not in UNANSWERED_BEFORE:
+        raise ValueError(f"before is one of {sorted(UNANSWERED_BEFORE)}, the tools' points")
+    if type(asked.waited_ms) is not int or not 0 <= asked.waited_ms <= WAITED_MOST_MS:
+        raise ValueError(f"the wait is whole milliseconds, 0 to {WAITED_MOST_MS}")
+    named = asked.transport
+    if (asked.why == UNANSWERED_TRANSPORT) != (named is not None) or (
+        named is not None
+        and (not named.isidentifier() or not named.isascii() or len(named) > TYPE_NAME_MOST)
+    ):
+        raise ValueError(
+            f"a transport that failed carries the name of its type, up to {TYPE_NAME_MOST} "
+            "characters, and no other why carries one"
+        )
+    code = asked.status
+    if (asked.why == UNANSWERED_STATUS) != (code is not None) or (
+        code is not None and (type(code) is not int or not 100 <= code <= 599)
+    ):
+        raise ValueError(
+            "an answer that cannot be read carries its status, 100 to 599, and no other why "
+            "carries one"
         )
 
 
@@ -1939,6 +2001,9 @@ class Executor:
                 tool_name=tool.name,
                 device_id=assignment.device_id,
                 retryable=True,
+                # Why, before what, how long (M13.11, 340; ADR 0080): what the node measured, in
+                # the details the API serves; nothing from a node with the code of before.
+                details={} if envelope.unanswered is None else envelope.unanswered.as_json(),
             )
             metadata_point = {POINT: NOT_REACHED}
         if envelope.form is Delivery.EXCEPTION:
@@ -2412,7 +2477,9 @@ class Executor:
         ``there`` is the node of a step whose verifier reads the machine (M13.3, ADR 0048): then
         the tool is asked what the call **asserts** and not what the Core's disk holds — the
         Core's disk is the wrong one — and the question names the machine and says ELA has not
-        looked at it. ``None`` for every other step, whose question is the one it always was.
+        looked at it. ``None`` for every other step, whose question is the one it always was —
+        **save the machine of a step «with your accounts» on the Core** (M13.11, 342;
+        :data:`NAMES_THE_CORE`), which ``on_the_core`` lets the question name.
         """
         assert decision.task_id is not None and decision.step_id is not None
         # **Before the question exists** (M13.1, ADR 0045 §6-bis): what a call would meet now, read
@@ -2492,6 +2559,7 @@ class Executor:
                     spending,
                     prospect.guided,
                     why,
+                    on_the_core=on_the_core,
                 ),
                 **({} if not prospect.named else {NAMED: dict(prospect.named)}),
             },
@@ -2564,6 +2632,8 @@ class Executor:
         spending: Foresight | None = None,
         guided: Guided | None = None,
         why: tuple[str, ...] | None = None,
+        *,
+        on_the_core: bool = False,
     ) -> dict[str, JsonValue]:
         """The facts of the question, kept beside it: what a surface shows without recomposing it.
 
@@ -2666,6 +2736,10 @@ class Executor:
                     # A step that continues on the page held there (M13.11, S4; the adversary
                     # after 322, 10): where it is, the node said, and the node checks it.
                     asked["unseen"] = UNSEEN_HELD_PAGE
+        elif on_the_core and spec.id in NAMES_THE_CORE:
+            # «With your accounts» on the Core names the Core (M13.11, 342): with two profiles a
+            # yes is for one machine's accounts. The rest is the question of this machine.
+            asked["machine"] = THE_CORE
         if guided is not None:
             # A guided session of the browser (M14.3, ADR 0060; decision 4): the sentence, the
             # sites, the model, the most it may spend, the looks, the duration, and that the text

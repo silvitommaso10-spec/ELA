@@ -61,6 +61,7 @@ from ela.permissions import (
 )
 from ela.ports import (
     DOWNLOAD_GESTURE,
+    FIRST_GESTURE,
     NODE_UNANSWERED,
     AccountBrowser,
     Browser,
@@ -85,7 +86,6 @@ from ela.tools.browser import (
     ELEMENT_AMBIGUOUS,
     FAILED,
     FELL,
-    FIRST_GESTURE,
     LEFT_SITE,
     LEFT_WHILE_WAITING,
     MOVED_TO,

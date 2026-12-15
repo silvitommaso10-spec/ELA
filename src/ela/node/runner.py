@@ -13,6 +13,7 @@ from __future__ import annotations
 import asyncio
 import functools
 import re
+import sys
 from collections.abc import Awaitable, Callable, Mapping
 from datetime import datetime
 from typing import Any, Final
@@ -47,11 +48,15 @@ from ela.ports import (
     NO_SITES,
     QUESTION,
     SPENDING_OVER_RESERVATION,
+    UNANSWERED_STATUS,
+    UNANSWERED_TIMEOUT,
+    UNANSWERED_TRANSPORT,
     CoreUnanswered,
     NotAllowedError,
     TaskStop,
     ToolPort,
     ToolStopped,
+    Unanswered,
     VerifierPort,
     WireCode,
     killed_counted,
@@ -266,8 +271,14 @@ async def _enveloped(
         return {"form": "refused"}
     except ToolStopped:
         return {"form": STOPPED_FORM}
-    except CoreUnanswered:
-        return {"form": UNANSWERED_FORM}
+    except CoreUnanswered as unanswered:
+        # **Why, before what, how long** (M13.11, 340; ADR 0080): in the envelope, and in a line
+        # of the node's — words, a name of a type, integers; nothing of the user's.
+        if unanswered.asked is None:
+            return {"form": UNANSWERED_FORM}
+        said = unanswered_said(str(order.get("capability_id")), unanswered.asked)
+        print(said, file=sys.stderr, flush=True)
+        return {"form": UNANSWERED_FORM, "unanswered": unanswered.asked.as_json()}
     except Exception as raised:  # noqa: BLE001 — a node reports the type, never the message
         return {"form": "exception", "exception": type(raised).__name__}
     envelope: dict[str, Any] = {
@@ -298,6 +309,20 @@ async def _enveloped(
     # **The version of Chrome** (M13.11, ADR 0075 §4; answer 274): written after a step that
     # succeeded, and a launch that failed with another one is «Chrome changed».
     return await asyncio.to_thread(world.browser.judged, capability, envelope)
+
+
+def unanswered_said(capability: str, asked: Unanswered) -> str:
+    """The node's line for a question with no answer (M13.11, 340): of which capability, before
+    what, why, and how long it waited."""
+    why = {
+        UNANSWERED_TIMEOUT: "no answer within the time of a question",
+        UNANSWERED_TRANSPORT: f"the transport failed ({asked.transport})",
+        UNANSWERED_STATUS: f"an answer that cannot be read (status {asked.status})",
+    }[asked.why]
+    return (
+        f"The Core gave no answer before {asked.before} of {capability}: {why}, after "
+        f"{asked.waited_ms} ms. The step did not pass its point."
+    )
 
 
 def _added(output: Mapping[str, Any], names: tuple[str, ...]) -> dict[str, int]:

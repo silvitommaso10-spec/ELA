@@ -64,6 +64,7 @@ from ela.permissions import (
 )
 from ela.ports import (
     CONTINUES,
+    FIRST_GESTURE,
     KILLED,
     NAVIGATION,
     NO_PAGE_TO_CONTINUE,
@@ -238,8 +239,6 @@ its look, does."""
 STOPPED_AT: Final = "stopped_at"
 """The key of a result that says at which gesture a sequence stopped, counted from 1 (M13.10): the
 first gesture that was not made. Absent when every gesture was made."""
-FIRST_GESTURE: Final = "the first gesture"
-"""Where ``browser.act`` listens for the stop of its task: a field filled, or the click (M6.3c)."""
 
 OPENS: Final = (
     "opens this address in ELA's own browser, which is empty — no cookies, no logins: the site "

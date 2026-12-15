@@ -69,6 +69,7 @@ graph TD
     cli --> composition
     cli --> domain
     cli --> node
+    cli --> ports
     composition --> audit
     composition --> context
     composition --> devices

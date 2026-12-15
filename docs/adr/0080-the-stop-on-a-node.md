@@ -61,6 +61,20 @@ l'id deterministico della consegna, l'istante del cancello —, così una replic
 nodo una busta `result` dice sempre «ha agito»** (il dovere 1): soltanto le due forme nuove dicono «non ha agito» — è il lato sicuro: un
 passo scritto «ha agito» senza averlo fatto non si ripete da sé.
 
+***Precisato il 2026-12-15*** (la 340 di M13.11, dopo la prova a mano: un `node.unanswered` al passo 4, 5,951 s da `STARTED` a `FAILED`,
+e nessuno sapeva perché). **Il nodo non butta più il perché.** `CoreUnanswered` porta `Unanswered` (`ela.ports`), e **la forma
+`unanswered` lo porta nella chiave `unanswered`**, con un vocabolario chiuso: **perché** — `timeout` (nessuna risposta entro
+`QUESTION_SECONDS`), `transport` con il **nome del tipo** dell'errore di trasporto, `status` con lo **status** della risposta che non si
+legge —; **prima di che cosa** — `NAVIGATION` o `FIRST_GESTURE`, le parole del tool, `UNANSWERED_BEFORE`: una domanda prima di un gesto
+dopo il primo non è la forma, il tool chiude lo step da sé —; **quanti millisecondi** ha aspettato. Niente dell'utente: una parola, il nome
+di un tipo, interi. **Il Core li convalida dove convalida ogni busta**, `check_envelope` — solo con la forma `unanswered`; il nome di un
+tipo con `transport` e solo lì, uno status fra 100 e 599 con `status` e solo lì, i millisecondi interi fino a `WAITED_MOST_MS` —, un
+`422` altrimenti; **e li scrive in `error.details` di `node.unanswered`**, che l'API serve. **Nell'impronta della busta solo quando ci
+sono**: un nodo con il codice di prima manda la forma sola, il Core la prende con i dettagli vuoti, e il suo digest è quello di prima. **Il
+nodo scrive anche una riga sul suo stderr**: la capability, prima di che cosa, perché, i millisecondi. Ogni tool che chiede su un nodo
+ha il suo punto in `UNANSWERED_BEFORE`, e un test a mondo chiuso lo tiene. **Il comportamento della fermata non cambia**: né
+`QUESTION_SECONDS`, né un secondo tentativo, né le connessioni.
+
 **La storia della conformità** (la sedicesima, `the_stop_reaches_the_node_before_the_point`): il task è fermato dopo che il nodo ha
 preso la lettura e prima del punto del tool; il tool chiede, il Core dice che il task è finito, e il tool non passa; la busta dice
 `stopped`, e il Core scrive una fermata che non ha agito. L'altra metà è la quindicesima: chiesto e non fermato, la lettura gira.

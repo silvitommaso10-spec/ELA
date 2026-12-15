@@ -458,6 +458,11 @@ async def test_a_decision_the_node_made_up_has_nowhere_to_go(client: AsyncClient
         {"form": "nonsense"},
         {"form": "result", "status": "FAILED", "verdict": {"conditions": ["echo.message_matches"]}},
         {**ENVELOPE, "verdict": {"conditions": ["echo.message_matches"]}},
+        {**ENVELOPE, "unanswered": {"why": "timeout", "before": "the navigation", "waited_ms": 2}},
+        {
+            "form": "unanswered",
+            "unanswered": {"why": "timeout", "before": "the navigation", "waited_ms": 2, "x": 1},
+        },
     ],
     ids=[
         "no-status",
@@ -471,6 +476,10 @@ async def test_a_decision_the_node_made_up_has_nowhere_to_go(client: AsyncClient
         # did not succeed, and a verdict about work the Core verifies itself (the echo).
         "a-verdict-about-a-failure",
         "a-verdict-the-core-did-not-ask-for",
+        # M13.11, 340 (ADR 0080): the why of a question is only the form unanswered's, and its
+        # shape is closed.
+        "unanswered-details-on-a-result",
+        "unanswered-details-with-a-key-more",
     ],
 )
 async def test_an_envelope_that_tells_two_stories_is_refused(
