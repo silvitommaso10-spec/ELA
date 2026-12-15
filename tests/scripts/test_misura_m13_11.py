@@ -4265,11 +4265,17 @@ def test_the_dry_run_of_part_f_asks_the_script_s_own_core_and_says_every_why(
     assert list(temporary.iterdir()) == []
     assert [one[0] for one in fake.browsers] == []
     assert "la misura ha preso lo step" in text
-    for block in ("F2.a", "F2.b", "F2.c"):
-        assert f"{block}: 10 domande" in text, block
+    assert "F2: 10 domande, 7 con una risposta" in text
+    assert "(la domanda ha scritto): 7;" in text, (
+        "each answer of the script's Core moves the expiry"
+    )
+    assert "tenuta: 5 domande" in text and "nuova: 5 domande" in text
+    assert "in 0 s nessuno ha battuto con questa identità" in text
     assert "timeout, dopo" in text
     assert "status 503, dopo" in text
-    assert "transport RemoteProtocolError, dopo" in text or "transport ReadError, dopo" in text
+    assert "transport RemoteProtocolError, dopo" in text
+    assert "le 10 più lente, ms:" in text
+    assert "l'orologio delle domande: perf_counter" in text
     assert "a secco: nessun carico sul Mac" in text and "a secco: nessun browser" in text
     assert "consegnata la forma stopped: status 200, lo step CANCELLED" in text
     assert "La parte F non decide uno strato" in text
@@ -4305,7 +4311,14 @@ def test_a_block_says_its_distribution_its_thresholds_and_each_question_without_
     )
     asked = [module.Question(ms, False) for ms in (100, 500, 600, 1200, 2100)]
     asked.append(
-        module.Question(2003, None, Unanswered("timeout", FIRST_GESTURE, 2003), "durante il lancio")
+        module.Question(
+            2003,
+            None,
+            Unanswered("timeout", FIRST_GESTURE, 2003),
+            "durante il lancio",
+            "ReadTimeout ← TimeoutError",
+            wrote=True,
+        )
     )
 
     module.questions_said(report, "F9", asked)
@@ -4314,7 +4327,14 @@ def test_a_block_says_its_distribution_its_thresholds_and_each_question_without_
     text = (tmp_path / "f.txt").read_text(encoding="utf-8")
     assert "F9: 6 domande, 5 con una risposta" in text
     assert "sopra 500 ms: 4, sopra 1000 ms: 3, sopra 2000 ms: 2" in text, "500 is not above 500"
-    assert "senza risposta, la 6ª durante il lancio: timeout, dopo 2003 ms" in text
+    assert (
+        "senza risposta, la 6ª durante il lancio: timeout, dopo 2003 ms; le cause: "
+        "ReadTimeout ← TimeoutError" in text
+    )
+    assert "le 6 più lente, ms: 2100, 2003, 1200, 600, 500, 100" in text
+    assert "è tagliato dal limite della domanda" in text
+    assert "la domanda ha scritto): 1" in text
+    assert "regola del tre" not in text, "one had no answer"
 
 
 @pytest.mark.parametrize(("word", "path"), [("legge", "get"), ("corre", "post")])
@@ -4334,3 +4354,70 @@ def test_the_load_on_the_mac_reads_or_runs_the_task_of_the_measure(word: str, pa
 
     assert done and {one[0] for one in done} == {path}
     assert all(route.startswith("/tasks/t-1") for _, route in done)
+
+
+def dry_f(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, answered: Any) -> str:
+    """Part F a secco, with the script's Core answering through ``answered`` first."""
+    module = script()
+    plain = module.FakeCore.answer
+
+    def answer(core: Any, method: str, path: str, body: Any) -> Any:
+        return answered(core, method, path, body) or plain(core, method, path, body)
+
+    monkeypatch.setattr(module.FakeCore, "answer", answer)
+    out = tmp_path / "Downloads" / "misura-a-secco-F.txt"
+    temporary = tmp_path / "temporanea"
+    temporary.mkdir()
+    module.main(
+        ["F", "--a-secco", "--out", str(out)],
+        ask=Tommaso(),
+        machine=FakePc(),
+        temporary=temporary,
+        echo=lambda _: None,
+        in_process=True,
+    )
+    return out.read_text(encoding="utf-8")
+
+
+def test_an_order_of_another_task_is_neither_run_nor_delivered(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The adversary of the design, 6: ``POST /nodes/work`` takes the oldest offer of the node,
+    whoever's it is — the measure checks the task, and one not its own it leaves to expire."""
+    module = script()
+    later = "2099-01-01T00:00:00+00:00"
+
+    def answered(core: Any, method: str, path: str, body: Any) -> Any:
+        if path == "/nodes/work" and not core.ordered:
+            core.ordered = True
+            return 200, {
+                "assignment_id": module.FAKE_WORK,
+                "expires_at": later,
+                "decision": {"task_id": "11111111-2222-4333-8444-555555555555"},
+            }
+        return None
+
+    text = dry_f(tmp_path, monkeypatch, answered)
+
+    assert "la misura ha preso lo step di un altro task (11111111)" in text
+    assert "consegnata la forma" not in text and "F2:" not in text
+
+
+def test_the_stop_is_delivered_again_while_the_core_is_busy_and_refused_is_never_sent(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The adversary, 8: a ``409 already_running`` is the Core that has not decided — the stop goes
+    again; and the form ``refused`` would write a falsehood in the audit."""
+    sent: list[Any] = []
+
+    def answered(core: Any, method: str, path: str, body: Any) -> Any:
+        if path == "/nodes/work/result":
+            sent.append(dict(body))
+            if len(sent) == 1:
+                return 409, {"error": {"code": "already_running", "message": "busy"}}
+        return None
+
+    text = dry_f(tmp_path, monkeypatch, answered)
+
+    assert [one["form"] for one in sent] == ["stopped", "stopped"]
+    assert "consegnata la forma stopped: status 200, lo step CANCELLED" in text
