@@ -4,6 +4,7 @@ La sezione 37 di ``GETTING_STARTED.md``.
 
     uv run python scripts/prova_m13_11.py               # contro l'ELA che gira, dal Mac
     uv run python scripts/prova_m13_11.py --out FILE
+    uv run python scripts/prova_m13_11.py --dal-passo 7 # di nuovo, da un passo (347)
 
 **La guida è la fonte di verità.** Lo script legge dalla sezione 37 i blocchi con il marcatore
 sopra, ``<!-- prova: N.tipo -->``, con il lettore di ``scripts/prova_m6_3c.py``, e ne usa il
@@ -13,9 +14,19 @@ suoi tipi:
 
 * ``pc``: un comando che Tommaso lancia **sul PC**, in PowerShell — lo script lo stampa e aspetta
   Invio: dal Mac non raggiunge il PC;
-* ``mano``: ciò che Tommaso fa a mano — staccare il Mac, dare un sì —, detto, e poi Invio;
+* ``mano``: ciò che Tommaso fa a mano — staccare il Mac, chiudere il coperchio —, detto, e poi
+  Invio;
 * ``occhio``: una domanda all'occhio di Tommaso, sì o no;
-* ``comando`` e ``atteso``, come nella sezione 22; ``<id>`` è il task del passo;
+* ``sì`` e ``no`` (346, dal 2026-12-15): **il sì e il no restano di Tommaso** — lo script non li
+  dà. Legge da ``GET /approvals`` la domanda del task, una sola; stampa il comando del blocco con i
+  due id veri, da copiare così com'è; aspetta Invio, e rilegge da ELA: **una domanda ancora in
+  attesa lo dice e richiede**, senza lanciare il blocco dopo; poi il task deve essere ``QUEUED``
+  dopo il sì, ``DENIED`` dopo il no;
+* ``comando`` e ``atteso``, come nella sezione 22; ``<id>`` è il task del passo, ``<dalle>`` l'ora
+  in cui il passo è cominciato (350);
+* ``schermo`` (349): i comandi, e la loro uscita **sullo schermo e non nel file** — il testo letto
+  come Tommaso —; un comando finito in errore è FALLITO, con nel file la riga di ELA che dice il
+  codice;
 * ``batteria``: il Mac a batteria — ``pmset -g batt`` — e la batteria almeno al 50 %
   (:data:`LEAST_BATTERY`): con il Mac a batteria i pesi mandano lo step sul PC; altrimenti il passo
   è SALTATO, e la prova si ferma;
@@ -23,14 +34,21 @@ suoi tipi:
   — entro :data:`RUN_LIMIT`;
 * ``ferma``: ``ela task run`` in sfondo; **appena il PC ha preso lo step** — il record ``STARTED``
   della presa, nei risultati del task: ``browser.act`` non si ripete da sé —, lo script manda lui il
-  «ferma»; poi legge il risultato dello step: ``CANCELLED``, ``execution.stopped``, il punto non
-  raggiunto. Uno step che ha agito prima del «ferma» fa il passo DA RIPETERE: il «ferma» è arrivato
-  tardi;
+  «ferma»; poi legge il risultato dello step: ``CANCELLED``, ``execution.stopped``, e il nodo
+  dell'errore quello della presa (344: il punto non raggiunto ELA lo scrive nei metadati del
+  risultato, che l'API non serve). Uno step che ha agito prima del «ferma» fa il passo DA RIPETERE:
+  il «ferma» è arrivato tardi;
 * ``pagina`` (S4, ADR 0082): lo script legge da ``GET /tasks/{id}`` la pagina del task — **tenuta
   su un nodo**, non sul Core e non «in uso», con la sua fine —; altrimenti il passo è FALLITO, e la
   prova si ferma;
 * ``uccisi`` (la 324 (b)): lo script legge ``killed`` nell'esito dello step: nessuno, PASSATO; dei
   nomi, FALLITO con i nomi — una chiusura sana sul PC non uccide niente (E2 ed E7, il 10 dicembre).
+
+**Dopo un FALLITO o un DA RIPETERE** (345, dal 2026-12-15) lo script non comincia il passo dopo:
+chiede a Tommaso se ripetere il passo con un task nuovo — fino al terzo giro, e i PASSATO del
+secondo e del terzo si contano lì — o fermare la prova. Il FALLITO resta contato. **Ogni chiave che
+lo script legge da una risposta dell'API** è in :data:`READS`, con la rotta e il percorso nello
+schema che la rotta serve — la guardia a mondo chiuso è ``tests/docs/test_prova_m13_11.py`` (344).
 
 **Lo script non legge né scrive il** ``.env`` — **del Mac né del PC** — **e non apre il database**:
 parla con ELA solo dalla CLI e dall'API. Tutto va anche nel file, in ``~/Downloads``.
@@ -44,7 +62,7 @@ import subprocess
 import sys
 import time
 from collections.abc import Mapping, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import datetime
 from pathlib import Path
 from typing import Any, Final
@@ -69,6 +87,9 @@ KINDS: Final = (
     "ferma",
     "pagina",
     "uccisi",
+    "sì",
+    "no",
+    "schermo",
 )
 LOOKS: Final[Mapping[str, str]] = {
     "occhio": "una domanda all'occhio di Tommaso, su ciò che ha davanti sul Mac o sul PC",
@@ -78,6 +99,7 @@ LOOKS: Final[Mapping[str, str]] = {
 SHOWS: Final[Mapping[str, str]] = {
     "pc": "ti fa lanciare sul PC il comando la cui uscita la domanda chiede",
     "comando": "stampa sullo schermo l'uscita dei suoi comandi, la domanda compresa",
+    "schermo": "stampa sullo schermo, e non nel file, l'uscita dei suoi comandi: il testo letto",
 }
 RUN_LIMIT: Final = 120
 """The guard of every wait of the proof, in seconds: the run of the guide, the step closed on the
@@ -90,12 +112,48 @@ BROWSER: Final = "browser."
 NODE_TOOL: Final = "browser-read"
 """The tool a node declares only with the code of the branch (the SPEC of the proof)."""
 STOPPED: Final = "execution.stopped"
-NOT_REACHED: Final = "not_reached"
 KILLED: Final = "killed"
 """The key of an outcome that names what the closings of its step killed (ADR 0075 §7)."""
 CANCEL_REASON: Final = "la prova a mano di M13.11, la fermata sul PC"
 PAUSE: Final = 0.2
 PERCENT: Final = re.compile(r"(\d+)%")
+APPROVAL_ID: Final = "<approval-id>"
+"""The question of the task in a ``sì`` or a ``no``: read from ``GET /approvals`` (346)."""
+SINCE: Final = "<dalle>"
+"""The instant the step began, as ``pmset -g log`` writes it (350)."""
+AFTER: Final[Mapping[str, str]] = {"sì": "QUEUED", "no": "DENIED"}
+"""The state of the task once its question had the answer: a yes queues it, a no denies it."""
+REPEAT: Final = "r"
+STOP: Final = "f"
+CHOICES: Final[Mapping[str, bool]] = {REPEAT: True, "ripeti": True, STOP: False, "ferma": False}
+"""The answers after a FALLITO or a DA RIPETERE (345): repeat the step with a new task, or stop the
+proof. Anything else is asked again."""
+READS: Final[Mapping[str, tuple[str, tuple[str, ...]]]] = {
+    "a_node_with_the_browser": ("/devices", ("[].name", "[].available_tools")),
+    "live_browser_policies": (
+        "/policies",
+        ("policies", "policies[].short", "policies[].capability"),
+    ),
+    "running": ("/tasks/{task_id}", ("steps", "steps[].state")),
+    "state_of": ("/tasks/{task_id}", ("state",)),
+    "outcome_of": ("/tasks/{task_id}/results", ("[].status",)),
+    "claim_of": ("/tasks/{task_id}/results", ("[].status",)),
+    "stopped_without_acting": (
+        "/tasks/{task_id}/results",
+        ("[].status", "[].error", "[].error.code", "[].error.device_id", "[].device_id"),
+    ),
+    "a_stop": ("/tasks/{task_id}/results", ("[].status",)),
+    "a_page": ("/tasks/{task_id}", ("page", "page.machine", "page.until")),
+    "held_on_a_node": ("/tasks/{task_id}", ("page.machine", "page.in_use")),
+    "killed_by_the_closing": ("/tasks/{task_id}/results", ("[].output", "[].output.killed")),
+    "questions_of": ("/approvals", ("[].id", "[].task_id")),
+}
+"""**Every key the script reads from an answer of the API** (344, dal 2026-12-15), by the function
+that reads it: the route, and the path of each key in what the route serves — ``[]`` an element of
+a list. ``tests/docs/test_prova_m13_11.py`` holds it at closed world: every key a function of the
+script reads is here, and every path is in the schema of its route. Until 2026-12-15
+``stopped_without_acting`` read ``metadata.point``, which the API never served: on the real ELA it
+could never be true."""
 
 
 # ----------------------------------------------------------------------------------------
@@ -168,14 +226,23 @@ class Proof:
     report: base.Report
     ask: base.Ask
     battery: Any = the_battery
+    round: int = 1
+    """The round of the step being walked (345): a PASSATO is counted at it."""
+
+    def passed(self, number: int, what: str) -> None:
+        self.report.passed(number, what, self.round)
 
 
 @dataclass
 class Turn:
-    """What a step has done so far: its task, and the output of its last command."""
+    """What a step has done so far: its task, the output of its last command, when it began, and why
+    it is to be repeated if it is."""
 
     task_id: str | None = None
     last: str = ""
+    began: datetime = field(default_factory=datetime.now)
+    again: str | None = None
+    """The DA RIPETERE of the round, if it had one: the stop came late (345)."""
 
 
 def on_the_pc(number: int, block: base.Block, proof: Proof) -> None:
@@ -207,7 +274,7 @@ def a_battery(number: int, proof: Proof) -> None:
         why = f"la batteria del Mac è al {percent} %, sotto il {LEAST_BATTERY} %"
         proof.report.skipped(number, why)
         raise base.Stop(why)
-    proof.report.passed(number, f"il Mac a batteria, al {percent} %")
+    proof.passed(number, f"il Mac a batteria, al {percent} %")
 
 
 def a_command(number: int, line: str, turn: Turn, proof: Proof) -> None:
@@ -223,13 +290,74 @@ def a_command(number: int, line: str, turn: Turn, proof: Proof) -> None:
         report.say(f"    il task: {turn.task_id}")
 
 
+def filled(line: str, turn: Turn) -> str:
+    """``<id>``, the task of the step; ``<dalle>``, the instant the step began (350)."""
+    return line.replace(base.ID, turn.task_id or base.ID).replace(
+        SINCE, f"{turn.began:%Y-%m-%d %H:%M:%S}"
+    )
+
+
+def on_the_screen(number: int, block: base.Block, turn: Turn, proof: Proof) -> None:
+    """``schermo`` (349): the commands, their output on the screen alone; the file says which
+    command. One that ended in an error is FAILED, with ELA's line that says the code."""
+    for written in block.lines:
+        line = filled(written, turn)
+        done = base.heard(line, base.run(line, RUN_LIMIT))
+        print(f"    $ {line}", flush=True)
+        for printed in (done.stdout + done.stderr).rstrip("\n").splitlines():
+            print(f"    | {printed}", flush=True)
+        proof.report.say(f"    $ {line} — l'uscita è sullo schermo, non in questo file")
+        base.screen_failed(number, done, proof.report, str)
+
+
+def questions_of(approvals: Sequence[Mapping[str, Any]], task_id: str | None) -> list[str]:
+    """The questions of ``task_id`` still waiting, by their id: ``GET /approvals`` lists only
+    those."""
+    return [str(one.get("id")) for one in approvals if one.get("task_id") == task_id]
+
+
+def state_of(detail: Mapping[str, Any]) -> str:
+    return str(detail.get("state"))
+
+
+def an_answer(number: int, block: base.Block, turn: Turn, proof: Proof, api: Any = None) -> None:
+    """``sì`` and ``no`` (346): **the answer stays Tommaso's** — the script prints the command with
+    the two ids and never runs it —, and it is read back from ELA: a question still waiting is said
+    and asked again, and nothing after it is launched until it has its answer. On 2026-12-15 an
+    Enter before the yes lost the first run of the proof."""
+    api = base.Api() if api is None else api
+    report = proof.report
+    word = "il sì" if block.kind == "sì" else "il no"
+    waiting = questions_of(api.get("/approvals"), turn.task_id)
+    if len(waiting) != 1:
+        why = f"il task {turn.task_id} ha {len(waiting)} domande in attesa, e {word} ne vuole una"
+        report.failure(number, why)
+        raise base.Stop(why)
+    (approval,) = waiting
+    report.say(f"[{number}] A TE: dai {word}, con questo comando — copialo così com'è:")
+    for line in block.lines:
+        report.say(f"    {filled(line, turn).replace(APPROVAL_ID, approval)}")
+    proof.ask(f"[{number}] Premi Invio quando l'hai lanciato. ")
+    while approval in questions_of(api.get("/approvals"), turn.task_id):
+        report.say(
+            f"[{number}] la domanda {approval} è ancora in attesa: {word} non è arrivato. "
+            "Lancia il comando qui sopra; lo script non va avanti senza."
+        )
+        proof.ask(f"[{number}] Premi Invio quando l'hai lanciato. ")
+    state = state_of(api.get(f"/tasks/{turn.task_id}"))
+    if state == AFTER[block.kind]:
+        proof.passed(number, f"la domanda {approval} ha avuto {word}: il task è {state}")
+    else:
+        report.failure(number, f"dopo {word} il task è {state}, non {AFTER[block.kind]}")
+
+
 def an_expectation(number: int, block: base.Block, turn: Turn, proof: Proof) -> None:
     wanted = [line.replace(base.ID, turn.task_id or base.ID) for line in block.lines]
     absent = base.missing(wanted, turn.last)
     if absent:
         proof.report.failure(number, f"mancano {absent}", turn.last)
     else:
-        proof.report.passed(number, "l'uscita è quella attesa")
+        proof.passed(number, "l'uscita è quella attesa")
 
 
 def running(detail: Mapping[str, Any]) -> bool:
@@ -242,7 +370,7 @@ def a_wait(number: int, turn: Turn, proof: Proof, api: Any = None) -> None:
     deadline = time.monotonic() + RUN_LIMIT
     while time.monotonic() < deadline:
         if not running(api.get(f"/tasks/{turn.task_id}")):
-            proof.report.passed(number, "lo step si è chiuso sul nodo")
+            proof.passed(number, "lo step si è chiuso sul nodo")
             return
         time.sleep(PAUSE)
     why = f"lo step è ancora RUNNING dopo {RUN_LIMIT} s"
@@ -256,19 +384,33 @@ def outcome_of(results: Sequence[Mapping[str, Any]]) -> Mapping[str, Any] | None
     return found[-1] if found else None
 
 
+def claim_of(results: Sequence[Mapping[str, Any]]) -> Mapping[str, Any] | None:
+    """The record of the claim — ``STARTED`` —, or ``None`` before it."""
+    found = [one for one in results if one.get("status") == "STARTED"]
+    return found[0] if found else None
+
+
 def claimed(results: Sequence[Mapping[str, Any]]) -> bool:
-    return any(one.get("status") == "STARTED" for one in results)
+    return claim_of(results) is not None
 
 
-def stopped_without_acting(outcome: Mapping[str, Any] | None) -> bool:
-    if outcome is None:
+def stopped_without_acting(
+    outcome: Mapping[str, Any] | None, claim: Mapping[str, Any] | None
+) -> bool:
+    """The step stopped before it acted, on the node that took it — read from what
+    ``GET /tasks/{id}/results`` serves (344): ``CANCELLED``, ``execution.stopped``, and the node of
+    the error the one of the claim. Until 2026-12-15 this read ``metadata.point``, which the API
+    does not serve: the Core writes the point in the metadata of the result, and
+    ``ExecutionResultOut`` has none."""
+    if outcome is None or claim is None:
         return False
     error = outcome.get("error") or {}
-    metadata = outcome.get("metadata") or {}
+    node = claim.get("device_id")
     return (
         outcome.get("status") == "CANCELLED"
         and error.get("code") == STOPPED
-        and metadata.get("point") == NOT_REACHED
+        and node is not None
+        and error.get("device_id") == node
     )
 
 
@@ -292,12 +434,14 @@ def a_stop(number: int, turn: Turn, proof: Proof, api: Any = None) -> None:
         a_wait(number, turn, proof, api)
     finally:
         base.closed(background)
-    outcome = outcome_of(api.get(f"/tasks/{turn.task_id}/results"))
+    results = api.get(f"/tasks/{turn.task_id}/results")
+    outcome = outcome_of(results)
     report.say(f"    il risultato: {outcome}")
-    if stopped_without_acting(outcome):
-        report.passed(number, "lo step è fermato senza aver agito, sul PC")
+    if stopped_without_acting(outcome, claim_of(results)):
+        proof.passed(number, "lo step è fermato senza aver agito, sul nodo che l'ha preso")
     elif outcome is not None and outcome.get("status") == "SUCCEEDED":
-        report.to_repeat(number, "il PC ha agito prima del «ferma»: il «ferma» è arrivato tardi")
+        turn.again = "il PC ha agito prima del «ferma»: il «ferma» è arrivato tardi"
+        report.to_repeat(number, turn.again)
     else:
         report.failure(number, f"lo step non dice una fermata senza effetto: {outcome}")
 
@@ -314,7 +458,7 @@ def a_page(number: int, turn: Turn, proof: Proof, api: Any = None) -> None:
     proof.report.say(f"    la pagina: {page}")
     if held_on_a_node(page):
         until = page.get("until") or "la fine del task"
-        proof.report.passed(number, f"la pagina è tenuta su {page['machine']}, fino a {until}")
+        proof.passed(number, f"la pagina è tenuta su {page['machine']}, fino a {until}")
         return
     why = f"la pagina del task non è tenuta su un nodo: {page}"
     proof.report.failure(number, why)
@@ -338,36 +482,82 @@ def the_killed(number: int, turn: Turn, proof: Proof, api: Any = None) -> None:
     elif killed:
         proof.report.failure(number, f"la chiusura sul PC ha ucciso: {killed}")
     else:
-        proof.report.passed(number, "la chiusura sul PC non ha ucciso niente")
+        proof.passed(number, "la chiusura sul PC non ha ucciso niente")
 
 
 def a_step(number: int, todo: Sequence[base.Block], proof: Proof) -> None:
+    """The step, in rounds (345): **after a FALLITO or a DA RIPETERE the script does not begin the
+    next step in silence** — it asks whether to repeat this one with a new task, up to the third
+    round, or to stop the proof. The FALLITO stays counted; a PASSATO of a round after the first is
+    counted at it. A stop with no failure — a step SKIPPED — stops the proof as before."""
     report = proof.report
     report.say()
     report.say(f"—— passo {number} ——")
-    turn = Turn()
+    for round_ in range(1, base.ROUNDS + 1):
+        proof.round = round_
+        failures = report.failures
+        turn = Turn()
+        try:
+            a_round(number, todo, turn, proof)
+        except base.Stop as stopped:
+            if report.failures == failures:
+                raise
+            why = str(stopped)
+        else:
+            if report.failures == failures and turn.again is None:
+                return
+            why = turn.again or "il passo è FALLITO"
+        if round_ == base.ROUNDS:
+            raise base.Stop(f"{why}, anche al terzo giro")
+        if not repeated(number, why, round_, proof):
+            raise base.Stop(f"{why}; Tommaso ha scelto di fermare la prova")
+        report.say(f"[{number}] lo ripeto con un task nuovo: giro {round_ + 1}")
+
+
+def repeated(number: int, why: str, round_: int, proof: Proof) -> bool:
+    """Tommaso's choice after a FALLITO or a DA RIPETERE (345): ``r`` repeats, ``f`` stops."""
+    question = (
+        f"[{number}] {why} (giro {round_} di {base.ROUNDS}). Lo ripeto con un task nuovo "
+        f"({REPEAT}) o fermo la prova ({STOP})? "
+    )
+    while True:
+        answer = proof.ask(question).strip().lower()
+        if answer in CHOICES:
+            return CHOICES[answer]
+
+
+def a_round(number: int, todo: Sequence[base.Block], turn: Turn, proof: Proof) -> None:
     for block in todo:
-        if block.kind == "pc":
-            on_the_pc(number, block, proof)
-        elif block.kind == "mano":
-            a_hand(number, block, proof)
-        elif block.kind == "occhio":
-            an_eye(number, block, proof)
-        elif block.kind == "batteria":
-            a_battery(number, proof)
-        elif block.kind == "comando":
-            for line in block.lines:
-                a_command(number, line.replace(base.ID, turn.task_id or base.ID), turn, proof)
-        elif block.kind == "atteso":
-            an_expectation(number, block, turn, proof)
-        elif block.kind == "aspetta":
-            a_wait(number, turn, proof)
-        elif block.kind == "ferma":
-            a_stop(number, turn, proof)
-        elif block.kind == "pagina":
-            a_page(number, turn, proof)
-        elif block.kind == "uccisi":
-            the_killed(number, turn, proof)
+        a_block(number, block, turn, proof)
+
+
+def a_block(number: int, block: base.Block, turn: Turn, proof: Proof) -> None:
+    """One block of the step, by its kind."""
+    if block.kind == "pc":
+        on_the_pc(number, block, proof)
+    elif block.kind == "mano":
+        a_hand(number, block, proof)
+    elif block.kind == "occhio":
+        an_eye(number, block, proof)
+    elif block.kind == "batteria":
+        a_battery(number, proof)
+    elif block.kind == "comando":
+        for line in block.lines:
+            a_command(number, filled(line, turn), turn, proof)
+    elif block.kind == "atteso":
+        an_expectation(number, block, turn, proof)
+    elif block.kind == "aspetta":
+        a_wait(number, turn, proof)
+    elif block.kind == "ferma":
+        a_stop(number, turn, proof)
+    elif block.kind == "pagina":
+        a_page(number, turn, proof)
+    elif block.kind == "uccisi":
+        the_killed(number, turn, proof)
+    elif block.kind in AFTER:
+        an_answer(number, block, turn, proof)
+    elif block.kind == "schermo":
+        on_the_screen(number, block, turn, proof)
 
 
 # ----------------------------------------------------------------------------------------
@@ -383,9 +573,20 @@ def default_out() -> Path:
 def main(argv: Sequence[str] | None = None, ask: base.Ask = input) -> int:
     parser = argparse.ArgumentParser(description=(__doc__ or "").splitlines()[0])
     parser.add_argument("--out", type=Path, default=None, help="il file dell'uscita")
+    parser.add_argument(
+        "--dal-passo",
+        type=int,
+        default=1,
+        dest="start",
+        metavar="N",
+        help="riparte dal passo N: del passo 1 girano solo i controlli a macchina (347)",
+    )
     arguments = parser.parse_args(argv)
-    out = arguments.out or default_out()
     todo = base.steps(base.blocks(GUIDE.read_text(encoding="utf-8"), HEADING))
+    start: int = arguments.start
+    if start not in todo:
+        parser.error(f"--dal-passo vuole un passo da 1 a {max(todo)}, non {start}")
+    out = arguments.out or default_out()
     with out.open("w", encoding="utf-8") as written:
         report = base.Report(written)
         report.say(f"La prova a mano di M13.11, {datetime.now():%Y-%m-%d %H:%M:%S}")
@@ -395,13 +596,28 @@ def main(argv: Sequence[str] | None = None, ask: base.Ask = input) -> int:
         def step(number: int, its: list[base.Block]) -> None:
             a_step(number, its, proof)
 
-        base.walk(report, {1: todo[1]}, step)
+        if start > 1:
+            report.say(partial(start))
+            report.say()
+            report.say("—— passo 1, solo i controlli a macchina ——")
+        else:
+            base.walk(report, {1: todo[1]}, step)
         if report.lost_at is None and report.stopped is None and preconditions(report):
-            base.walk(report, {n: its for n, its in todo.items() if n != 1}, step)
+            base.walk(report, {n: its for n, its in todo.items() if n != 1 and n >= start}, step)
         report.say()
         report.verdict()
+        if start > 1:
+            report.say(partial(start))
         report.say(f"Il file: {out}")
     return 0 if report.ok else 1
+
+
+def partial(start: int) -> str:
+    """What a run from a step says, at the top and under the verdict (347)."""
+    return (
+        f"Questa corsa è partita dal passo {start}: i passi da 1 a {start - 1} non ci sono in "
+        "questo file — del passo 1 solo i controlli a macchina."
+    )
 
 
 if __name__ == "__main__":

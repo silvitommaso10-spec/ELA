@@ -41,6 +41,7 @@ parentesi **non si incollano**. `ela task run <id>` si scrive `ela task run 55ed
 | `<id della policy 8>` | l'id breve della policy che la prova della sezione 32 crea al passo 8 | lo scrive `scripts/prova_m13_14.py`, dalla policy che hai creato al passo 8 |
 | `<id della policy 9>` | l'id breve della policy che la prova della sezione 34, o quella della sezione 35, crea al passo 9 | lo scrive `scripts/prova_m13_15.py` nella sezione 34, `scripts/prova_m13_17.py` nella sezione 35, dalla policy che hai creato al passo 9 |
 | `<id della voce>` | l'id della voce del tuo vault per `news.ycombinator.com`, in una policy di login | lo leggi nell'app di Bitwarden; nella sezione 34 te lo chiede `scripts/prova_m13_15.py`, senza mostrarlo, e nel file della prova resta il segnaposto |
+| `<dalle>` | l'ora in cui è cominciato il passo 13 della sezione 37, come la scrive `pmset -g log` | lo scrive `scripts/prova_m13_11.py` al posto del segnaposto |
 | `<id del passo 2>` | l'id del task del passo 2 di §21, nel suo ultimo giro, o della sezione 25, o della sessione della sezione 26 | lo scrive `scripts/prova_m6_3c.py`, o `scripts/prova_m13_1e.py`, o `scripts/prova_m14_3.py`, al posto del segnaposto |
 | `<id del passo 3>` | l'id del task del passo 3 di §21, nel suo ultimo giro, o della sezione 25 | lo scrive `scripts/prova_m6_3c.py`, o `scripts/prova_m13_1e.py`, al posto del segnaposto |
 | `<id del passo 4>` | l'id del task del passo 4 di §21, nel suo ultimo giro, o della sezione 25 | lo scrive `scripts/prova_m6_3c.py`, o `scripts/prova_m13_1e.py`, al posto del segnaposto |
@@ -9561,6 +9562,19 @@ passo vuole il Mac staccato dalla corrente e la batteria almeno al 50 %; **`aspe
 sul nodo, entro 120 s; **`ferma`**: lo script lancia `ela task run` in sfondo e, appena lo step è preso dal PC, ferma il task lui. Scrive
 tutto in `~/Downloads/prova-m13.11-<data>.txt`.
 
+***Dal 2026-12-15*** (le risposte 343–350 del revisore, dopo la prova del 15 dicembre). **Il sì e il no restano tuoi** (346): ai tipi
+**`sì`** e **`no`** lo script legge la domanda del task da ELA, ti stampa il comando con i due id veri — da copiare così com'è, senza
+segnaposto — e aspetta Invio; poi rilegge da ELA se la domanda ha avuto risposta, e **se è ancora in attesa te lo dice e richiede**, senza
+lanciare il comando dopo. Il comando lo lanci tu: lo script non lo dà. **Il tipo `schermo`** (349) stampa l'uscita dei suoi comandi sullo
+schermo e non nel file — il testo letto come te. **Dopo un FALLITO** (345) lo script non comincia il passo dopo: ti chiede se ripetere il
+passo con un task nuovo — fino al terzo giro — o fermare la prova. **E si riparte da un passo** (347):
+
+```
+uv run python scripts/prova_m13_11.py --dal-passo 7
+```
+
+I controlli a macchina del passo 1 girano sempre; il file dice da quale passo è partito, e che i passi prima non ci sono.
+
 ```
 uv run python scripts/prova_m13_11.py
 ```
@@ -9620,8 +9634,11 @@ uv run python -m ela.cli node run
 
 <!-- prova: 1.occhio -->
 ```
-La riga dell'avvio del nodo dice il Chrome trovato con la sua versione, il nome del nodo, i tool del browser costruiti e, del profilo di ELA, se è collegato a un account e quante password tiene — la prima volta «not there yet»?
+La riga dell'avvio del nodo dice il Chrome trovato, con la sua versione e il suo percorso, e la cartella del profilo di ELA con «Linked to an account» e «saved passwords» — la prima volta «not there yet»?
 ```
+
+La riga non dice il nome del nodo — lo dice in una riga sua solo quando l'ha adattato dal nome della macchina (312) — né elenca i tool:
+il nome e `browser-read` lo script li legge dal registro dei dispositivi, qui sotto (348).
 
 Poi lo script controlla, e stampa **PASSATO** per ciascuno: il Mac è sull'ultimo commit del branch su `origin`, con l'albero pulito;
 ELA risponde; **il PC è un nodo che dichiara `browser-read`** — lo dichiara solo il codice del branch —, letto dal registro dei
@@ -9721,9 +9738,9 @@ uv run ela approvals
 La domanda nomina il PC, l'indirizzo per intero — https://httpbin.org/forms/post —, il campo e il click, e dice che ELA non ha aperto quella pagina su quella macchina?
 ```
 
-<!-- prova: 4.mano -->
+<!-- prova: 4.sì -->
 ```
-Dai il sì: uv run ela task approve <id> --approval <approval-id>, con l'id del task che lo script ha stampato e quello della domanda.
+uv run ela task approve <id> --approval <approval-id>
 ```
 
 <!-- prova: 4.comando -->
@@ -9846,9 +9863,9 @@ uv run ela approvals
 La domanda nomina il PC, e dice che ELA legge come te?
 ```
 
-<!-- prova: 7.mano -->
+<!-- prova: 7.sì -->
 ```
-Dai il sì: uv run ela task approve <id> --approval <approval-id>.
+uv run ela task approve <id> --approval <approval-id>
 ```
 
 <!-- prova: 7.comando -->
@@ -9864,12 +9881,27 @@ lo step si chiude sul PC
 <!-- prova: 7.comando -->
 ```
 uv run ela task run <id>
-uv run ela task show <id>
+```
+
+<!-- prova: 7.atteso -->
+```
+outcome        completed
+reason         —
+state          COMPLETED
+steps handled  —
+stopped step   —
+```
+
+Il testo letto va **sullo schermo e non nel file** (349): è la pagina come la vede il tuo account.
+
+<!-- prova: 7.schermo -->
+```
+uv run ela task results <id>
 ```
 
 <!-- prova: 7.occhio -->
 ```
-Lo step è COMPLETED, e il testo letto è la pagina come la vede il profilo del PC, entrato — il tuo nome utente in alto?
+Qui sopra, sullo schermo: il testo letto ha in alto il tuo nome utente e «logout»? Se in alto dice «login», il profilo del PC non è entrato nel sito: rispondi no.
 ```
 
 ### 8. S2 — un gesto come te, sul PC
@@ -9892,9 +9924,9 @@ uv run ela approvals
 La domanda nomina il PC, l'indirizzo per intero, il campo e il click, e dice che il gesto è fatto come te?
 ```
 
-<!-- prova: 8.mano -->
+<!-- prova: 8.sì -->
 ```
-Dai il sì: uv run ela task approve <id> --approval <approval-id>.
+uv run ela task approve <id> --approval <approval-id>
 ```
 
 <!-- prova: 8.comando -->
@@ -9941,10 +9973,12 @@ uv run ela approvals
 La domanda di questo task nomina il Mac, e non il PC?
 ```
 
-<!-- prova: 9.mano -->
+<!-- prova: 9.no -->
 ```
-Di' di no: uv run ela task deny <id> --approval <approval-id>. Il passo non legge niente.
+uv run ela task deny <id> --approval <approval-id>
 ```
+
+Il no: il passo non legge niente.
 
 ### 10. La fermata — il «ferma» raggiunge il PC prima del punto
 
@@ -9974,17 +10008,19 @@ uv run ela approvals
 La domanda nomina il PC e il modulo di httpbin.org?
 ```
 
-<!-- prova: 10.mano -->
+<!-- prova: 10.sì -->
 ```
-Dai il sì: uv run ela task approve <id> --approval <approval-id>.
+uv run ela task approve <id> --approval <approval-id>
 ```
 
 <!-- prova: 10.ferma -->
 ```
-lo step fermato senza aver agito: CANCELLED, execution.stopped, il punto non raggiunto
+lo step fermato senza aver agito: CANCELLED, execution.stopped, sul nodo che l'ha preso
 ```
 
-Lo step è **CANCELLED** con `execution.stopped` e il punto non raggiunto: nessun gesto è partito sul PC. Se il PC ha agito prima del
+Lo step è **CANCELLED** con `execution.stopped` — «the task was stopped before browser-act acted, on the node» —, e il nodo dell'errore
+è quello che l'ha preso: nessun gesto è partito sul PC. ***Dal 2026-12-15*** (344): lo script legge ciò che `GET /tasks/{id}/results`
+serve; il punto non raggiunto ELA lo scrive nei metadati del risultato, che l'API non serve. Se il PC ha agito prima del
 «ferma» — lo step COMPLETED —, il passo è **DA RIPETERE**: il «ferma» è arrivato tardi, non è un difetto di ELA.
 
 ### 11. S4 — una pagina tenuta sul PC fra due step
@@ -10027,9 +10063,9 @@ uv run ela approvals
 La riga page di ela task show dice held on e il nome del PC, con un'ora; e la domanda del gesto nomina il PC e httpbin.org/forms/post, e dice che dov'è la pagina l'ha detto il nodo, e che il nodo lo verifica prima di agire?
 ```
 
-<!-- prova: 11.mano -->
+<!-- prova: 11.sì -->
 ```
-Dai il sì: uv run ela task approve <id> --approval <approval-id>.
+uv run ela task approve <id> --approval <approval-id>
 ```
 
 <!-- prova: 11.comando -->
@@ -10115,10 +10151,16 @@ steps handled  —
 stopped step   —
 ```
 
-### 13. S4 — il Mac giù più di venti minuti con una pagina tenuta
+### 13. S4 — il Mac addormentato più di venti minuti con una pagina tenuta
 
 Con il Core irraggiungibile il PC tiene la pagina fino alla fine nominata, e **non esce** finché la tiene. Al ritorno del Mac il gesto
 che continua gira sulla stessa pagina.
+
+***Riscritto il 2026-12-15*** (350): **a batteria e con il coperchio chiuso questo Mac non dorme di filato**: si sveglia al buio
+(DarkWake) ogni 14–17 minuti, per pochi secondi — il 15 dicembre tre tratti di sonno, 17m04s, 13m59s e 16m55s, in 49 minuti di coperchio
+chiuso. Il comando qui sotto elenca solo le righe Sleep, DarkWake e Wake **da quando il passo è cominciato** (lo script mette l'ora al
+posto di `<dalle>`). **Che cosa il passo non prova**: se in un DarkWake il PC ha raggiunto il Core, non è misurato — e un PC che l'ha
+raggiunto ha ricominciato da capo il conto dei tentativi.
 
 <!-- prova: 13.batteria -->
 ```
@@ -10144,17 +10186,17 @@ la pagina tenuta sul PC, con la sua fine
 
 <!-- prova: 13.mano -->
 ```
-Metti il Mac in stop, con il coperchio chiuso o dal menu Apple, e lascialo in stop più di venti minuti. Il PC resta acceso, con il nodo. Poi risveglia il Mac e premi Invio.
+Chiudi il coperchio del Mac, e lascialo chiuso più di venti minuti in tutto. Il PC resta acceso, con il nodo. Poi riapri il coperchio e premi Invio.
 ```
 
 <!-- prova: 13.comando -->
 ```
-pmset -g log | grep -E " (Sleep|Wake) " | tail -6
+pmset -g log | awk -v da="<dalle>" '($1" "$2) >= da && ($4 == "Sleep" || $4 == "DarkWake" || ($4 == "Wake" && $5 != "Requests"))'
 ```
 
 <!-- prova: 13.occhio -->
 ```
-L'ultima riga Sleep e la Wake che la segue sono a più di venti minuti l'una dall'altra, e sul PC la finestra del nodo è ancora aperta, con il nodo che gira — non è uscito?
+Qui sopra: dalla prima riga Sleep all'ultima riga Wake sono più di venti minuti, e sul PC la finestra del nodo è ancora aperta, con il nodo che gira — non è uscito?
 ```
 
 <!-- prova: 13.comando -->
@@ -10168,9 +10210,9 @@ uv run ela approvals
 La domanda del gesto nomina il PC e httpbin.org/forms/post?
 ```
 
-<!-- prova: 13.mano -->
+<!-- prova: 13.sì -->
 ```
-Dai il sì: uv run ela task approve <id> --approval <approval-id>.
+uv run ela task approve <id> --approval <approval-id>
 ```
 
 <!-- prova: 13.comando -->
