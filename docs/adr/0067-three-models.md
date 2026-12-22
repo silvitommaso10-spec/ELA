@@ -54,8 +54,9 @@ scrive in cache (ADR 0057 §2), quindi le colonne della scrittura restano fuori.
 `tests/docs/test_adr_provider.py` la legge contro il corpo della chiamata — per ogni riga, `build_payload` manda `effort` a
 quel modello. Una riga «no» fa fallire il test: un modello senza `effort` vuole indietro il rifiuto che M14.6b ha tolto.
 
-- **Listino verificato il:** 2026-12-02 (fonte: `platform.claude.com/docs/en/about-claude/pricing` e
-  `platform.claude.com/docs/en/models/overview`)
+- **Listino verificato il:** 2026-12-22 (fonte: `platform.claude.com/docs/en/about-claude/pricing`,
+  `platform.claude.com/docs/en/models/overview`, `platform.claude.com/docs/en/models/opus-5-5/overview` e
+  `platform.claude.com/docs/en/models/sonnet-5-5/overview`)
 
 ***Riletto il 2026-11-11.*** Tommaso ha letto le due pagine nel suo Chrome e ne ha portato il testo al revisore — il
 testo Markdown della pagina, con l'indirizzo nell'intestazione —, che l'ha confrontato riga per riga con la sezione
@@ -93,12 +94,41 @@ sopra, `PRICES`, i casi peggiori di §2 e i profili restano come sono.
 **Le date di ritiro**, come la pagina dei modelli le mostra il 2026-12-02: «Not sooner than» September 22, 2027 per
 Opus 5.5, September 28, 2027 per Sonnet 5.5, October 7, 2027 per Haiku 5.5 — le stesse dell'11 novembre.
 
+***Riletto il 2026-12-22.*** Tommaso ha letto nel suo Chrome la pagina dei prezzi, quella dei modelli e, per la prima volta,
+le pagine di Opus 5.5 e di Sonnet 5.5; ne ha portato il testo copiato al revisore, che l'ha confrontato riga per riga con
+questa sezione, con ADR 0063 §6 e con la sezione «Che cosa rilegge Tommaso» di `docs/milestones/M14.6b.md`, per i tre
+modelli 5.5. La verifica di prima è quella del 2026-12-02, nella nota qui sopra. **La pagina dei prezzi è uguale in ogni
+riga**: i prezzi della tabella, modello per modello e fascia per fascia, con la soglia a «100,000»; la lettura dalla cache a
+0.05x su Opus 5.5 e Sonnet 5.5 e a 0.1x su «All other models», dove sta Haiku 5.5; la frase delle fasce e quella di «Long
+context pricing», uguali a quelle del 2 dicembre. La pagina non mostra una data. **La pagina dei modelli è cambiata di
+forma**: in primo piano ci sono Claude Fable 5.2, Opus 5.6, Sonnet 5.6 e Haiku 5.5. Haiku 5.5 è uguale: l'id, un milione di
+token di contesto, 128K d'uscita, «Adaptive», `effort` di default medium. Opus 5.5 e Sonnet 5.5 stanno solo nella tabella
+«All models», con il contesto, l'uscita e i prezzi, uguali; l'id, l'`effort`, il pensiero e il ritiro lì non ci sono più, e
+per questo sono state lette le pagine dei due modelli. **Le pagine dei due modelli danno gli stessi valori**: per Opus 5.5
+`claude-opus-5-5`, 4 $ e 20 $ per milione, 0,20 $ la lettura dalla cache, un milione di token di contesto, 128K d'uscita,
+«Adaptive (always on)», `effort` di default medium; per Sonnet 5.5 `claude-sonnet-5-5`, 2 $ e 10 $, 0,10 $, lo stesso
+contesto e la stessa uscita, «Adaptive», `effort` di default high. Il pensiero e l'`effort` di default sono quelli del 2
+dicembre: ELA non manda `thinking` (`src/ela/providers/anthropic/payload.py:63-64`), e manda `effort` solo quando la
+richiesta lo porta (`:79-80`). **I due modelli sono segnati «Active (legacy)»**, e le due pagine consigliano di passare ai
+5.6; se «(legacy)» ci fosse già il 2 dicembre non si sa: la nota di allora non lo dice. Fuori dai tre modelli, e fuori dal
+listino: la pagina dei prezzi nomina Claude Opus 5.6 (4 $ e 20 $ per milione, 0,20 $ la lettura dalla cache) e Claude
+Sonnet 5.6 (2 $, 10 $ e 0,10 $), agli stessi prezzi dei 5.5; la nota del 2 dicembre non li nominava, ed ELA non li usa. La
+stessa pagina dà 0.025x alla lettura dalla cache di Fable e Mythos 5.2 e 5.1, che ELA non usa: la nota del 2 dicembre non
+ne parla. Haiku 4.5 c'è ancora, con il suo prezzo. **Nessun prezzo cambia**: la tabella qui sopra, `PRICES`, i casi peggiori
+di §2 e i profili restano come sono.
+
+**Le date di ritiro**, con la data della lettura: «Not sooner than» September 22, 2027 per Opus 5.5 e September 28, 2027 per
+Sonnet 5.5, lette il 2026-12-22 sulle pagine dei due modelli — le stesse del 2 dicembre. **Quella di Haiku 5.5 non è stata
+riletta**: la pagina dei modelli non mostra più le date di ritiro, e la sua resta quella letta il 2026-12-02, October 7,
+2027.
+
 `tests/docs/test_adr_provider.py` legge il listino, i profili e la data da questo ADR, che è il più recente a scriverli; la
 scadenza la deriva `tests/composition/test_policy_wiring.py` dalla data e dai trenta giorni del promemoria, e vuole che
 questa sezione, le Conseguenze e ADR 0063 §6 la nominino.
 
-**Il prezzo non si controlla da sé**: lo rilegge una persona entro il 2027-01-01, e con lui la politica del fornitore
-di ADR 0063 §6. *Fino alla rilettura del 2026-12-02 era il 2026-12-11.*
+**Il prezzo non si controlla da sé**: lo rilegge una persona entro il 2027-01-21, e con lui la politica del fornitore
+di ADR 0063 §6. *Fino alla rilettura del 2026-12-22 era il 2027-01-01.*
+*Fino alla rilettura del 2026-12-02 era il 2026-12-11.*
 
 #### I profili
 
@@ -261,5 +291,6 @@ Ciò che questo ADR dichiara e non risolve:
 - **Il ramo `None` di `worst_cost` e `spending.unpriced` non hanno un produttore in produzione** (risposta 23): li tengono
   vivi un `Model` del test senza prezzo e un listino vuoto del test. Non si toccano qui: li prende
   [M14.1c](../milestones/M14.1c.md), registrata, che decide se il ramo esce o trova il suo produttore (risposta 30).
-- **Il prezzo non si controlla da sé**: lo rilegge una persona entro il 2027-01-01.
+- **Il prezzo non si controlla da sé**: lo rilegge una persona entro il 2027-01-21.
+  *Fino alla rilettura del 2026-12-22 era il 2027-01-01.*
   *Fino alla rilettura del 2026-12-02 era il 2026-12-11.*
