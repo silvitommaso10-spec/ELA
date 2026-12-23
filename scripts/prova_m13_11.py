@@ -41,6 +41,11 @@ suoi tipi:
 * ``pagina`` (S4, ADR 0082): lo script legge da ``GET /tasks/{id}`` la pagina del task — **tenuta
   su un nodo**, non sul Core e non «in uso», con la sua fine —; altrimenti il passo è FALLITO, e la
   prova si ferma;
+* ``sonno`` (358, dal 2026-12-23): quanto ha dormito il Mac, **letto dallo script dalle righe di**
+  ``pmset -g log`` che il comando prima ha stampato, e non dall'occhio: il coperchio chiuso più di
+  :data:`LID_CLOSED` in tutto, e **almeno un tratto di sonno sopra** :data:`NODE_GIVES_UP`, il tempo
+  dopo il quale un nodo che non tiene niente è uscito di sicuro; altrimenti il passo è DA RIPETERE
+  — la condizione che voleva non c'è stata, e del prodotto non dice niente;
 * ``uccisi`` (la 324 (b)): lo script legge ``killed`` nell'esito dello step: nessuno, PASSATO; dei
   nomi, FALLITO con i nomi — una chiusura sana sul PC non uccide niente (E2 ed E7, il 10 dicembre).
 
@@ -90,6 +95,7 @@ KINDS: Final = (
     "sì",
     "no",
     "schermo",
+    "sonno",
 )
 LOOKS: Final[Mapping[str, str]] = {
     "occhio": "una domanda all'occhio di Tommaso, su ciò che ha davanti sul Mac o sul PC",
@@ -121,6 +127,16 @@ APPROVAL_ID: Final = "<approval-id>"
 """The question of the task in a ``sì`` or a ``no``: read from ``GET /approvals`` (346)."""
 SINCE: Final = "<dalle>"
 """The instant the step began, as ``pmset -g log`` writes it (350)."""
+NODE_GIVES_UP: Final = 890
+"""**The longest a node that holds nothing goes on without the Core**, in seconds (358 (a)): the Mac
+fell asleep with the node's long poll in flight. Derived from the node's constants, and proved on
+its cycle, by ``tests/docs/test_prova_m13_11.py``: a constant that moves makes that test red."""
+LID_CLOSED: Final = 20 * 60
+"""How long the lid stays closed in all, more than (358): the twenty minutes of the step."""
+SLEEP_ROW: Final = re.compile(
+    r"^(\d{4}-\d\d-\d\d \d\d:\d\d:\d\d [+-]\d{4}) (Sleep|DarkWake|Wake)\s+(?!Requests)", re.M
+)
+"""A line of ``pmset -g log`` that says the Mac fell asleep or woke, in the dark or not."""
 AFTER: Final[Mapping[str, str]] = {"sì": "QUEUED", "no": "DENIED"}
 """The state of the task once its question had the answer: a yes queues it, a no denies it."""
 REPEAT: Final = "r"
@@ -465,6 +481,67 @@ def a_page(number: int, turn: Turn, proof: Proof, api: Any = None) -> None:
     raise base.Stop(why)
 
 
+@dataclass(frozen=True)
+class Slept:
+    """What the lines of ``pmset -g log`` say of a step, in seconds (358)."""
+
+    closed: int
+    """How long the lid was closed **in all**: from a Sleep to the Wake that ends it — a DarkWake
+    is the Mac awake in the dark, with the lid closed —, summed over the closings."""
+    stretches: tuple[int, ...]
+    """Each stretch asleep: from a Sleep to the DarkWake or the Wake that follows it."""
+
+
+def slept_in(printed: str) -> Slept:
+    """The sleep of the Mac in ``printed``. A Sleep with nothing after it has no length yet, and a
+    lid never opened again is not a closing that ended: neither is counted."""
+    closed = 0
+    stretches: list[int] = []
+    since: datetime | None = None
+    asleep: datetime | None = None
+    for at, kind in SLEEP_ROW.findall(printed):
+        now = datetime.strptime(at, "%Y-%m-%d %H:%M:%S %z")
+        if kind == "Sleep":
+            asleep = now if asleep is None else asleep
+            since = now if since is None else since
+            continue
+        if asleep is not None:
+            stretches.append(round((now - asleep).total_seconds()))
+            asleep = None
+        if kind == "Wake" and since is not None:
+            closed += round((now - since).total_seconds())
+            since = None
+    return Slept(closed, tuple(stretches))
+
+
+def long_enough(slept: Slept) -> bool:
+    """The criterion of step 13 (358): the lid closed more than :data:`LID_CLOSED` in all, and at
+    least one stretch asleep above :data:`NODE_GIVES_UP`."""
+    return slept.closed > LID_CLOSED and max(slept.stretches, default=0) > NODE_GIVES_UP
+
+
+def lasted(seconds: int) -> str:
+    return f"{seconds // 60}m{seconds % 60:02}s"
+
+
+def the_sleep(number: int, turn: Turn, proof: Proof) -> None:
+    """The 358: how long the Mac slept, from the lines the command before it printed."""
+    slept = slept_in(turn.last)
+    longest = max(slept.stretches, default=0)
+    said = (
+        f"il coperchio chiuso {lasted(slept.closed)} in tutto, il tratto di sonno più lungo "
+        f"{lasted(longest)}"
+    )
+    if long_enough(slept):
+        proof.passed(number, said)
+        return
+    turn.again = (
+        f"{said}: il passo vuole più di {lasted(LID_CLOSED)} in tutto e almeno un tratto sopra "
+        f"{lasted(NODE_GIVES_UP)}"
+    )
+    proof.report.to_repeat(number, turn.again)
+
+
 def killed_by_the_closing(outcome: Mapping[str, Any] | None) -> Mapping[str, Any] | None:
     """What the closings of the step killed, as its outcome says it — ``{}`` for nothing, and
     ``None`` with no outcome to read."""
@@ -552,6 +629,8 @@ def a_block(number: int, block: base.Block, turn: Turn, proof: Proof) -> None:
         a_stop(number, turn, proof)
     elif block.kind == "pagina":
         a_page(number, turn, proof)
+    elif block.kind == "sonno":
+        the_sleep(number, turn, proof)
     elif block.kind == "uccisi":
         the_killed(number, turn, proof)
     elif block.kind in AFTER:

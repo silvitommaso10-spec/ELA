@@ -945,3 +945,213 @@ def test_the_command_of_step_13_lists_only_sleep_darkwake_and_wake_since_the_ste
     kinds = [row.split()[3] for row in printed.splitlines()]
     assert kinds == ["Sleep", "DarkWake", "Sleep", "DarkWake", "Wake"]
     assert "02:59:58" not in printed
+
+
+# ----------------------------------------------------------------------------------------
+# Step 13: how long the Mac slept, read by the script and not by the eye (358)
+# ----------------------------------------------------------------------------------------
+
+SLEPT = "".join(
+    f"2026-12-15 {at} +0100 {kind:<20}\t{why}\n"
+    for at, kind, why in (
+        ("03:05:03", "Sleep", "'Clamshell Sleep' 4 secs"),
+        ("03:05:07", "DarkWake", "wifibt 45 secs"),
+        ("03:05:52", "Sleep", "'Maintenance Sleep' 1024 secs"),
+        ("03:22:56", "DarkWake", "rtc/SleepService 2 secs"),
+        ("03:22:58", "Sleep", "'Sleep Service Back to Sleep' 839 secs"),
+        ("03:36:57", "DarkWake", "wifibt 45 secs"),
+        ("03:37:42", "Sleep", "'Maintenance Sleep' 1015 secs"),
+        ("03:54:37", "Wake", "lid"),
+    )
+)
+"""The lines of ``pmset -g log`` of 2026-12-15, as ``docs/milestones/M13.11.md`` keeps them (A6)."""
+
+
+def a_log(*rows: tuple[str, str]) -> str:
+    return "".join(f"2027-01-06 {at} +0100 {kind:<20}\tdue to 'x' 9 secs\n" for at, kind in rows)
+
+
+def test_the_longest_wait_of_a_node_without_the_core_is_derived_from_the_constants() -> None:
+    """358 (a): the longest of the three ways the Core falls — the Mac asleep with the long poll in
+    flight —, from the constants of the node. The script holds the number and the guide writes it:
+    a constant that moves makes this red, and both are written again."""
+    from ela.composition.settings import DEFAULT_NODE_RETRY_CEILING, DEFAULT_NODE_RETRY_SECONDS
+    from ela.node.client import ASK_TIMEOUT_SECONDS, CONNECT_TIMEOUT_SECONDS
+
+    ceiling, wait = DEFAULT_NODE_RETRY_CEILING, DEFAULT_NODE_RETRY_SECONDS
+    asleep_with_the_long_poll = (
+        ASK_TIMEOUT_SECONDS + wait + (ceiling - 1) * CONNECT_TIMEOUT_SECONDS + (ceiling - 2) * wait
+    )
+    asleep = ceiling * (CONNECT_TIMEOUT_SECONDS + wait) - wait
+    refused = ceiling * wait
+
+    module = script()
+    assert module.NODE_GIVES_UP == max(asleep_with_the_long_poll, asleep, refused) == 890
+    said = module.lasted(module.NODE_GIVES_UP)
+    assert said == "14m50s"
+    (block,) = [one for one in todo()[13] if one.kind == "sonno"]
+    assert said in " ".join(block.lines), "the guide writes the number of the script"
+
+
+async def test_the_cycle_of_the_node_gives_up_after_the_time_the_constants_say(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The derivation above, on the cycle itself: ``forever`` with a Core that falls asleep while
+    the node's long poll is in flight, on a clock that only the waits move."""
+    import httpx
+
+    from ela.composition.settings import DEFAULT_NODE_RETRY_CEILING, DEFAULT_NODE_RETRY_SECONDS
+    from ela.node import runner
+    from ela.node.client import ASK_TIMEOUT_SECONDS, CONNECT_TIMEOUT_SECONDS
+
+    clock = {"now": 0.0, "asleep": False}
+
+    async def sleep(seconds: float) -> None:
+        clock["now"] += seconds
+
+    class Sleeping:
+        """The node's half that ``forever`` calls, with nothing in hand and no page."""
+
+        held = None
+
+        async def refresh(self) -> None: ...
+
+        async def announce(self) -> None: ...
+
+        async def report(self) -> None:
+            if clock["asleep"]:
+                clock["now"] += CONNECT_TIMEOUT_SECONDS
+                raise httpx.ConnectTimeout("asleep")
+
+        async def held_pages(self) -> None: ...
+
+        def holds_a_page(self) -> bool:
+            return False
+
+        async def turn(self) -> None:
+            clock["asleep"] = True
+            clock["now"] += ASK_TIMEOUT_SECONDS
+            raise httpx.ReadTimeout("asleep with the long poll in flight")
+
+    monkeypatch.setattr(runner.asyncio, "sleep", sleep)
+    with pytest.raises(runner.CoreUnreachable):
+        await runner.forever(
+            Sleeping(),  # type: ignore[arg-type]
+            wait=DEFAULT_NODE_RETRY_SECONDS,
+            ceiling=DEFAULT_NODE_RETRY_CEILING,
+        )
+
+    assert clock["now"] == script().NODE_GIVES_UP
+
+
+def test_the_night_of_december_the_15th_passes() -> None:
+    """358: 17m04s and 16m55s against 14m50s, and 49m34s of lid closed in all."""
+    module = script()
+
+    slept = module.slept_in(SLEPT)
+
+    assert slept.closed == 49 * 60 + 34
+    assert slept.stretches == (4, 17 * 60 + 4, 13 * 60 + 59, 16 * 60 + 55)
+    assert module.long_enough(slept)
+
+
+@pytest.mark.parametrize(
+    ("rows", "closed"),
+    [
+        (
+            (
+                ("10:00:00", "Sleep"),
+                ("10:14:00", "DarkWake"),
+                ("10:14:05", "Sleep"),
+                ("10:28:55", "DarkWake"),
+                ("10:29:00", "Sleep"),
+                ("10:43:00", "Wake"),
+            ),
+            43 * 60,
+        ),
+        ((("10:00:00", "Sleep"), ("10:19:59", "Wake")), 19 * 60 + 59),
+        ((("10:00:00", "Sleep"), ("10:20:00", "Wake")), 20 * 60),
+        ((("10:00:00", "Sleep"), ("10:30:00", "DarkWake")), 0),
+        ((("10:00:00", "DarkWake"), ("10:30:00", "Wake")), 0),
+        ((), 0),
+    ],
+    ids=[
+        "every-stretch-under-or-at-the-number",
+        "a-long-stretch-and-under-twenty-minutes",
+        "twenty-minutes-and-not-more",
+        "the-lid-never-opened-again",
+        "a-wake-with-no-sleep",
+        "nothing",
+    ],
+)
+def test_a_mac_that_did_not_sleep_enough_does_not_pass(
+    rows: tuple[tuple[str, str], ...], closed: int
+) -> None:
+    """The negative cases, the one of the 358 first: more than twenty minutes in all, and every
+    stretch under — or exactly at — the time after which a node has surely given up."""
+    module = script()
+
+    slept = module.slept_in(a_log(*rows))
+
+    assert slept.closed == closed
+    assert not module.long_enough(slept)
+
+
+def test_a_request_to_wake_is_not_a_wake() -> None:
+    """``Wake Requests`` says when the Mac asked to be woken: the lid is still closed."""
+    module = script()
+
+    slept = module.slept_in(
+        a_log(("10:00:00", "Sleep"), ("10:10:00", "Wake Requests"), ("10:30:00", "Wake"))
+    )
+
+    assert slept == module.Slept(closed=30 * 60, stretches=(30 * 60,))
+
+
+def test_the_lid_opened_and_closed_again_counts_what_it_was_closed_in_all() -> None:
+    """«In tutto»: two closings of the lid, with the Mac open between them, are not one."""
+    module = script()
+
+    slept = module.slept_in(
+        a_log(
+            ("10:00:00", "Sleep"),
+            ("10:16:00", "Wake"),
+            ("11:00:00", "Sleep"),
+            ("11:05:00", "Wake"),
+        )
+    )
+
+    assert slept.closed == 21 * 60 and slept.stretches == (16 * 60, 5 * 60)
+    assert module.long_enough(slept)
+
+
+@pytest.mark.parametrize("enough", [True, False], ids=["the-night-of-the-15th", "too-short"])
+def test_the_step_reads_the_lines_and_says_so(enough: bool) -> None:
+    """The kind ``sonno``: PASSATO with the numbers, or DA RIPETERE — the world of the step was not
+    there, and nothing of the product failed."""
+    module = script()
+    written = io.StringIO()
+    proof = module.Proof(module.base.Report(written), lambda _: "")
+    short = a_log(("10:00:00", "Sleep"), ("10:14:00", "DarkWake"), ("10:15:00", "Sleep"))
+    turn = module.Turn(task_id=TASK, last=SLEPT if enough else short)
+
+    module.a_block(13, block_of(13, "sonno"), turn, proof)
+
+    said = written.getvalue()
+    if enough:
+        assert turn.again is None and "49m34s" in said and "17m04s" in said
+        assert "PASSATO" in said
+    else:
+        assert turn.again is not None and "14m50s" in turn.again
+        assert "PASSATO" not in said and "DA RIPETERE" in said
+    assert proof.report.failures == 0
+
+
+def test_the_eye_is_no_longer_asked_how_long_the_mac_slept() -> None:
+    """358: «lo controlla lo script dalle righe di pmset, non l'occhio di Tommaso»."""
+    kinds = [one.kind for one in todo()[13]]
+    looks = [" ".join(one.lines) for one in todo()[13] if one.kind == "occhio"]
+
+    assert kinds.index("sonno") == kinds.index("mano") + 2, "right after the command of pmset"
+    assert any("la finestra del nodo è ancora aperta" in one for one in looks)
+    assert not any("minuti" in one or "Sleep" in one for one in looks)

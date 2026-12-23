@@ -9559,8 +9559,8 @@ confronta ciò che si deve vedere. **Sul PC fai tutto tu**, in PowerShell, un co
 apre il database. Ogni `ela task run` ha un limite di 120 s; dove uno step deve poter andare sul PC il task nasce con `--privacy
 TRUSTED`. I suoi tipi: `pc`, `mano`, `occhio`, `comando`, `atteso`, e i suoi tre — **`batteria`**: lo script legge `pmset -g batt`, e il
 passo vuole il Mac staccato dalla corrente e la batteria almeno al 50 %; **`aspetta`**: lo script aspetta che lo step del task si chiuda
-sul nodo, entro 120 s; **`ferma`**: lo script lancia `ela task run` in sfondo e, appena lo step è preso dal PC, ferma il task lui. Scrive
-tutto in `~/Downloads/prova-m13.11-<data>.txt`.
+sul nodo, entro 120 s; **`ferma`**: lo script lancia `ela task run` in sfondo e, appena lo step è preso dal PC, ferma il task lui. E,
+dal 2026-12-23, **`sonno`** (358): lo script legge dalle righe di `pmset` quanto ha dormito il Mac. Scrive tutto in `~/Downloads/prova-m13.11-<data>.txt`.
 
 ***Dal 2026-12-15*** (le risposte 343–350 del revisore, dopo la prova del 15 dicembre). **Il sì e il no restano tuoi** (346): ai tipi
 **`sì`** e **`no`** lo script legge la domanda del task da ELA, ti stampa il comando con i due id veri — da copiare così com'è, senza
@@ -10162,6 +10162,11 @@ chiuso. Il comando qui sotto elenca solo le righe Sleep, DarkWake e Wake **da qu
 posto di `<dalle>`). **Che cosa il passo non prova**: se in un DarkWake il PC ha raggiunto il Core, non è misurato — e un PC che l'ha
 raggiunto ha ricominciato da capo il conto dei tentativi.
 
+***Dal 2026-12-23*** (358): **quanto ha dormito il Mac lo controlla lo script** dalle righe di `pmset`, non il tuo occhio. Vuole il
+coperchio chiuso più di venti minuti in tutto e **almeno un tratto di sonno sopra 14m50s**: è il tempo dopo il quale un nodo che non
+tiene nessuna pagina è uscito di sicuro — un nodo ancora acceso dopo un tratto così è rimasto per la pagina. Se il Mac si è svegliato
+troppo spesso il passo è DA RIPETERE, e non è un guasto di ELA. La notte del 15 dicembre bastava: 17m04s e 16m55s.
+
 <!-- prova: 13.batteria -->
 ```
 il Mac a batteria, almeno al 50 %
@@ -10194,9 +10199,14 @@ Chiudi il coperchio del Mac, e lascialo chiuso più di venti minuti in tutto. Il
 pmset -g log | awk -v da="<dalle>" '($1" "$2) >= da && ($4 == "Sleep" || $4 == "DarkWake" || ($4 == "Wake" && $5 != "Requests"))'
 ```
 
+<!-- prova: 13.sonno -->
+```
+il coperchio chiuso più di venti minuti in tutto, e almeno un tratto di sonno sopra 14m50s
+```
+
 <!-- prova: 13.occhio -->
 ```
-Qui sopra: dalla prima riga Sleep all'ultima riga Wake sono più di venti minuti, e sul PC la finestra del nodo è ancora aperta, con il nodo che gira — non è uscito?
+Sul PC la finestra del nodo è ancora aperta, con il nodo che gira — non è uscito?
 ```
 
 <!-- prova: 13.comando -->
