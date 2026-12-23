@@ -62,6 +62,14 @@ loro conto non stanno nel colpo solo di `M13.11`. Il revisore l'ha detto a Tomma
 speso chiudeva la pagina tenuta fra due step — è una riparazione di M13.10 dentro S4 di `M13.11`, sullo stesso branch; il titolo del
 merge porta i due id uniti da «+».
 
+***Annotato il 2026-12-23*** (decisione 363 del branch `m13.11-il-browser-sul-pc`, approvata da Tommaso): **la prossima è `M14.7`**,
+prima della chiusura di `M13.11` e prima di `M13.23`. `M13.11` aspetta la misura della domanda del nodo, rinviata al 6 gennaio (il suo
+documento, «Il rinvio»), e poi la riparazione e la prova intera. **Dopo `M13.11` viene `M14.8`** (fuori dalla fila, con la rilettura del
+listino), **poi `M13.23`**: rivede l'annotazione del 2026-12-10, che metteva `M13.23` subito dopo `M13.11`. Le ragioni: `M13.23` vuole il
+PC, e una sessione guidata moltiplica le domande del nodo al Core, cioè proprio ciò che è da riparare; `M14.7` sta sul Mac e non ne
+dipende. **Il branch di `M14.7` nasce dalla punta finale di `m13.11-il-browser-sul-pc`**, non da `main`, e il suo merge viene dopo quello
+di `M13.11`.
+
 ### Tappa 4 — ELA lavora sul codice
 
 *A che cosa serve:* ELA lavora su un progetto con una sessione di Claude Code, e poi sul proprio codice, quando
@@ -243,6 +251,11 @@ profilo di ELA (decisione 267 (g)) — e **`M13.22`** — Chrome vero sul Mac: `
 **`M13.24`** — uno step su un nodo che sparisce: il task che nessuno sveglia. È il difetto generale di ogni step su un nodo, non della
 pagina tenuta di `M13.11`, e nessuna milestone lo aveva.
 
+***Annotato il 2026-12-23*** (decisione 366 del branch `m13.11-il-browser-sul-pc`): si registra fuori dalla fila **`M14.8`** — ELA passa a
+Opus 5.6 e Sonnet 5.6, perché Tommaso vuole che ELA usi sempre i modelli nuovi. **Si fa insieme alla prossima rilettura del listino, entro
+il 2027-01-21, dopo il merge di `M13.11`, da `main`**; se `M13.11` quel giorno non è in `main`, la rilettura si fa da sola su un branch
+`docs-`, e `M14.8` viene dopo.
+
 - `M7.1b` — Implementata — Un test senza uno script sulla pila può aprire un socket verso il mondo
 - `M9.2` — Proposta — Le liste che restano scritte a mano
 - `M9.7` — Proposta — Ogni blocco della guida che mostra un'uscita della CLI è confrontato con la CLI
@@ -264,6 +277,7 @@ pagina tenuta di `M13.11`, e nessuna milestone lo aveva.
 - `M13.22` — Proposta — Chrome vero sul Mac: il browser del profilo nel Chrome installato
 - `M13.24` — Proposta — Uno step su un nodo che sparisce: il task che nessuno sveglia
 - `M14.1c` — Implementata — Il caso peggiore senza prezzo: un ramo e un rifiuto che nessun produttore raggiunge
+- `M14.8` — Proposta — ELA passa a Opus 5.6 e Sonnet 5.6
 - **WhatsApp Web con il profilo di ELA**, senza un numero: nessuna milestone finché la causa della barra di
   caricamento ferma non è nota ([ADR 0065](adr/0065-browser-steps.md) §5, punto 9).
 
