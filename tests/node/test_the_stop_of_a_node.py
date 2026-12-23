@@ -19,12 +19,21 @@ from typing import Any
 import httpx
 import pytest
 
-from ela.domain import ExecutionStatus
+from ela.domain import ErrorMetadata, ExecutionStatus
 from ela.node import envelope_of
 from ela.node import stop as node_stop
 from ela.node.client import Reply
 from ela.node.stop import NodeStop, stopped_in
-from ela.ports import QUESTION, CoreUnanswered, StopPoint, ToolStopped, WireCode
+from ela.ports import (
+    NODE_UNANSWERED,
+    QUESTION,
+    QUESTIONS,
+    SLOWEST_QUESTION_MS,
+    CoreUnanswered,
+    StopPoint,
+    ToolStopped,
+    WireCode,
+)
 from ela.testing.fakes import FakeTool
 from ela.tools import ToolRegistry
 from tests.node.support import order, world
@@ -170,7 +179,10 @@ async def test_a_tool_stopped_before_its_point_is_the_form_stopped(tmp_path: Pat
 
     envelope = await envelope_of(built, given(), ask=answering(Reply(200, {"stopped": True})))
 
-    assert envelope == {"form": "stopped"}
+    # ***Widened openly on 2026-12-23*** (354): the form carries the two numbers of the node's
+    # questions too — until then it was ``{"form": "stopped"}`` alone.
+    assert set(envelope) == {"form", "output"} and envelope["form"] == "stopped"
+    one_question(envelope["output"])
     assert tool.calls == (), "the tool did not act"
 
 
@@ -178,14 +190,17 @@ async def test_a_question_with_no_answer_is_the_form_unanswered(
     tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
     """***Widened openly on 2026-12-15*** (340): the form says why, before what and how long —
-    until then it was ``{"form": "unanswered"}`` alone, and the node threw the reason away."""
+    until then it was ``{"form": "unanswered"}`` alone, and the node threw the reason away.
+    ***And on 2026-12-23*** (354): with the two numbers of the node's questions, the lost one among
+    them."""
     built, tool = asking_world(tmp_path)
 
     envelope = await envelope_of(built, given(), ask=answering(Reply(500, {})))
 
-    assert envelope["form"] == "unanswered" and set(envelope) == {"form", "unanswered"}
+    assert envelope["form"] == "unanswered" and set(envelope) == {"form", "unanswered", "output"}
+    one_question(envelope["output"])
     said = dict(envelope["unanswered"])
-    assert type(said.pop("waited_ms")) is int
+    assert said.pop("waited_ms") == envelope["output"][SLOWEST_QUESTION_MS], "one measure, not two"
     assert said == {"why": "status", "before": POINT, "status": 500}
     assert tool.calls == ()
     line = capsys.readouterr().err
@@ -207,8 +222,145 @@ async def test_a_question_nobody_measured_is_the_form_alone_and_no_line(
 
     envelope = await envelope_of(built, given(), ask=answering(Reply(200, {"stopped": False})))
 
-    assert envelope == {"form": "unanswered"}
+    assert envelope == {"form": "unanswered", "output": {QUESTIONS: 0}}
     assert capsys.readouterr().err == ""
+
+
+def one_question(output: Any) -> None:
+    """The two numbers of a step that asked once (354)."""
+    assert set(output) == {QUESTIONS, SLOWEST_QUESTION_MS}
+    assert output[QUESTIONS] == 1
+    assert type(output[SLOWEST_QUESTION_MS]) is int and output[SLOWEST_QUESTION_MS] >= 0
+
+
+# ----------------------------------------------------------------------------------------
+# How many questions, and the slowest (354)
+# ----------------------------------------------------------------------------------------
+
+
+async def test_the_stop_counts_every_question_and_keeps_the_slowest() -> None:
+    """354: the count, and the slowest in milliseconds — in the middle of three, so neither the
+    first nor the last. What the sleep gives is a floor, never a ceiling."""
+    waits = iter((0.0, 0.05, 0.0))
+
+    async def ask() -> Reply:
+        await asyncio.sleep(next(waits))
+        return Reply(200, {"stopped": False})
+
+    stop = NodeStop(ask, POINT)
+    assert stop.numbers() == {QUESTIONS: 0}, "no question: there is no slowest to say"
+
+    for where in (POINT, "gesture 2 of 3", "gesture 3 of 3"):
+        await stop.asked(where)
+
+    said = stop.numbers()
+    assert said[QUESTIONS] == 3 and said[SLOWEST_QUESTION_MS] >= 50
+
+
+async def test_a_question_cut_with_the_tool_is_counted_with_the_time_it_took() -> None:
+    """The tool's own time may end while a question is in flight: it was asked, and it waited."""
+    never = asyncio.Event()
+
+    async def ask() -> Reply:
+        await never.wait()
+        raise AssertionError("never answered")
+
+    stop = NodeStop(ask, POINT)
+    with pytest.raises(TimeoutError):
+        async with asyncio.timeout(0.05):
+            await stop.asked(POINT)
+
+    said = stop.numbers()
+    assert said[QUESTIONS] == 1 and said[SLOWEST_QUESTION_MS] >= 50
+
+
+async def test_a_tool_that_fell_says_its_questions_too(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """354, «ogni step sul nodo»: the form ``exception`` among them."""
+    built, tool = asking_world(tmp_path)
+
+    async def falling(decision: Any, arguments: Any, stop: Any, **kwargs: Any) -> Any:
+        await stop.asked(POINT)
+        raise RuntimeError("the user's content")
+
+    monkeypatch.setattr(tool, "execute", falling)
+
+    envelope = await envelope_of(built, given(), ask=answering(Reply(200, {"stopped": False})))
+
+    assert envelope["form"] == "exception" and envelope["exception"] == "RuntimeError"
+    one_question(envelope["output"])
+
+
+@pytest.mark.parametrize("measured", [True, False], ids=["measured", "a-tool-that-says-no-why"])
+async def test_a_question_lost_after_a_gesture_is_a_line_of_the_node_too(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str], measured: bool
+) -> None:
+    """354: the tool ended the step with ``node.unanswered`` after a gesture, and the node writes
+    the line it writes for the form — before which gesture, why, how long — with what is true here:
+    a gesture was made, and no other followed. With no why there is no line it could fill."""
+    built = world(tmp_path)
+    details: dict[str, Any] = {"why": "status", "before": "gesture 2 of 3", "waited_ms": 7}
+    tool = FakeTool(
+        "core.echo",  # type: ignore[arg-type]
+        built.clock,
+        built.ids,
+        stop_point=StopPoint(here=POINT, on_a_node=QUESTION),
+        status=ExecutionStatus.FAILED,
+        error=ErrorMetadata(
+            code=NODE_UNANSWERED,
+            message="no answer before the next gesture",
+            tool_name="browser-act",
+            details={**details, "status": 503} if measured else {},
+        ),
+    )
+
+    envelope = await envelope_of(
+        replace(built, tools=ToolRegistry((tool,))),
+        given(),
+        ask=answering(Reply(200, {"stopped": False})),
+    )
+
+    assert envelope["form"] == "result" and envelope["error"]["code"] == NODE_UNANSWERED
+    line = capsys.readouterr().err
+    if not measured:
+        assert line == ""
+        return
+    assert "before gesture 2 of 3 of core.echo" in line and "status 503" in line
+    assert "after 7 ms" in line and "No other gesture followed." in line
+    assert "did not pass its point" not in line, "it passed it: a gesture was made"
+
+
+async def test_an_order_for_a_tool_that_is_not_here_says_no_question(tmp_path: Path) -> None:
+    """The negative case of the form ``exception``: it fell before there was a stop to ask with."""
+    built, _ = asking_world(tmp_path)
+
+    envelope = await envelope_of(
+        built,
+        {**given(), "capability_id": "core.nobody"},
+        ask=answering(Reply(200, {"stopped": False})),
+    )
+
+    assert envelope["form"] == "exception" and "output" not in envelope
+
+
+async def test_every_tool_that_asks_declares_the_two_numbers_and_no_other_does(
+    tmp_path: Path,
+) -> None:
+    """354, at closed world on the tools of production: a tool whose half on a node is the question
+    declares the two numbers in its result and among those of the audit; every other declares
+    neither."""
+    from ela.ports import NODE_NUMBERS
+    from tests.tools.test_registry import _production
+
+    tools, _, _ = _production(tmp_path)
+    asking = {t.name for t in tools.tools() if t.stop_point.on_a_node == QUESTION}
+
+    assert asking, "no tool asks: the rule would hold of nothing"
+    for declared in ("output_keys", "audit_numbers"):
+        whole = {t.name for t in tools.tools() if getattr(t, declared) >= NODE_NUMBERS}
+        some = {t.name for t in tools.tools() if getattr(t, declared) & NODE_NUMBERS}
+        assert whole == some == asking, declared
 
 
 @pytest.mark.parametrize("why", ["status", "transport", "timeout"])
@@ -266,6 +418,7 @@ async def test_a_no_lets_the_tool_act_and_its_result_travels(tmp_path: Path) -> 
     envelope = await envelope_of(built, given(), ask=answering(Reply(200, {"stopped": False})))
 
     assert envelope["form"] == "result"
+    one_question(envelope["output"])
     assert envelope["status"] == ExecutionStatus.SUCCEEDED.value
     assert len(tool.calls) == 1
 
@@ -278,6 +431,7 @@ async def test_without_a_question_the_tool_hears_the_stop_that_is_never_raised(
     envelope = await envelope_of(built, given())
 
     assert envelope["form"] == "result" and len(tool.calls) == 1
+    assert envelope["output"] == {}, "nobody could ask: no number of a question (354)"
 
 
 async def test_a_tool_of_the_envelope_is_not_asked(tmp_path: Path) -> None:
@@ -299,6 +453,7 @@ async def test_a_tool_of_the_envelope_is_not_asked(tmp_path: Path) -> None:
     envelope = await envelope_of(built, given(), ask=ask)
 
     assert envelope["form"] == "result" and asked == []
+    assert envelope["output"] == {}, "a tool that does not ask says no number of a question (354)"
 
 
 async def test_the_client_asks_with_the_key_of_a_question() -> None:

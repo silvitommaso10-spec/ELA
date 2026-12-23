@@ -45,7 +45,9 @@ from ela.node.stop import NodeStop
 from ela.permissions import BROWSER_READ, SITE_PATTERN
 from ela.ports import (
     KILLED,
+    LATER_GESTURE,
     NO_SITES,
+    NODE_UNANSWERED,
     QUESTION,
     SPENDING_OVER_RESERVATION,
     UNANSWERED_STATUS,
@@ -241,9 +243,15 @@ async def _enveloped(
     tool, and every call with no ``ask``, the stop that is never raised. **Two forms more**: a tool
     stopped before its point is ``stopped``; a question with no answer that can be read before the
     point is ``unanswered`` — each a form alone, with nothing of the tool's.
+
+    **And how many questions, with the slowest** (354): whichever way a tool that asks ends, the
+    node writes :data:`~ela.ports.NODE_NUMBERS` beside what the tool said (:func:`counted_with`) —
+    the node's numbers, never the tool's. ``refused`` carries none: a decision is refused before
+    any question.
     """
     asked = order.get("success_conditions")
     checked: tuple[VerifierPort, tuple[str, ...]] | None = None
+    stop: TaskStop = NEVER_STOPPED
     try:
         decision = PermissionDecision.model_validate(dict(order["decision"]))
         capability = CapabilityId(str(order["capability_id"]))
@@ -263,24 +271,30 @@ async def _enveloped(
             sites = sites_of(order)
             if sites is None:
                 return without_sites(world, tool)
-        stop: TaskStop = NEVER_STOPPED
         if ask is not None and tool.stop_point.on_a_node == QUESTION:
             stop = NodeStop(ask, tool.stop_point.here)
         result = await tool.execute(decision, dict(order["arguments"]), stop, sites=sites)
     except NotAllowedError:
         return {"form": "refused"}
     except ToolStopped:
-        return {"form": STOPPED_FORM}
+        return counted_with({"form": STOPPED_FORM}, stop)
     except CoreUnanswered as unanswered:
         # **Why, before what, how long** (M13.11, 340; ADR 0080): in the envelope, and in a line
         # of the node's — words, a name of a type, integers; nothing of the user's.
         if unanswered.asked is None:
-            return {"form": UNANSWERED_FORM}
+            return counted_with({"form": UNANSWERED_FORM}, stop)
         said = unanswered_said(str(order.get("capability_id")), unanswered.asked)
         print(said, file=sys.stderr, flush=True)
-        return {"form": UNANSWERED_FORM, "unanswered": unanswered.asked.as_json()}
+        return counted_with(
+            {"form": UNANSWERED_FORM, "unanswered": unanswered.asked.as_json()}, stop
+        )
     except Exception as raised:  # noqa: BLE001 — a node reports the type, never the message
-        return {"form": "exception", "exception": type(raised).__name__}
+        return counted_with({"form": "exception", "exception": type(raised).__name__}, stop)
+    if result.error is not None and result.error.code == NODE_UNANSWERED and result.error.details:
+        # A question lost after the first gesture (354): the tool ended the step, and the node
+        # writes the line it writes for the form.
+        lost = Unanswered(**dict(result.error.details))  # type: ignore[arg-type]
+        print(unanswered_said(str(capability), lost), file=sys.stderr, flush=True)
     envelope: dict[str, Any] = {
         "form": "result",
         "status": result.status.value,
@@ -306,14 +320,29 @@ async def _enveloped(
         looked = await browser.killed_under(str(decision.step_id))
         if looked:
             envelope["output"] = {**envelope["output"], KILLED: _added(envelope["output"], looked)}
+    envelope = counted_with(envelope, stop)
     # **The version of Chrome** (M13.11, ADR 0075 §4; answer 274): written after a step that
     # succeeded, and a launch that failed with another one is «Chrome changed».
     return await asyncio.to_thread(world.browser.judged, capability, envelope)
 
 
+def counted_with(envelope: dict[str, Any], stop: TaskStop) -> dict[str, Any]:
+    """``envelope`` with **the numbers of the questions this step asked** (M13.11, 354; ADR 0080
+    §2) in its output — as it is for a tool that does not ask, or was handed nobody to ask."""
+    if not isinstance(stop, NodeStop):
+        return envelope
+    return {**envelope, "output": {**envelope.get("output", {}), **stop.numbers()}}
+
+
 def unanswered_said(capability: str, asked: Unanswered) -> str:
     """The node's line for a question with no answer (M13.11, 340): of which capability, before
-    what, why, and how long it waited."""
+    what, why, and how long it waited — and what followed: before the point nothing was done;
+    after a gesture, no other (354)."""
+    ended = (
+        "The step did not pass its point."
+        if re.fullmatch(LATER_GESTURE, asked.before) is None
+        else "No other gesture followed."
+    )
     why = {
         UNANSWERED_TIMEOUT: "no answer within the time of a question",
         UNANSWERED_TRANSPORT: f"the transport failed ({asked.transport})",
@@ -321,7 +350,7 @@ def unanswered_said(capability: str, asked: Unanswered) -> str:
     }[asked.why]
     return (
         f"The Core gave no answer before {asked.before} of {capability}: {why}, after "
-        f"{asked.waited_ms} ms. The step did not pass its point."
+        f"{asked.waited_ms} ms. {ended}"
     )
 
 

@@ -23,6 +23,7 @@ ADR_PATH: Final = ADRS / "0080-the-stop-on-a-node.md"
 REVISED_MARK: Final = "**Rivista da ADR 0080 (M13.11)**"
 REVISED: Final[frozenset[str]] = frozenset({"0023", "0038", "0054"})
 TOOLS_TABLE: Final = "I codici che i tool aggiungono a quelli che gli ADR di prima scrivono:"
+NUMBERS_TABLE: Final = "I numeri che i tool aggiungono a quelli che gli ADR di prima scrivono:"
 ADDED_ROW: Final = re.compile(r"^\| `([a-z_.]+)` \| (.+) \|$", re.M)
 
 
@@ -30,14 +31,38 @@ def adr_text() -> str:
     return ADR_PATH.read_text(encoding="utf-8")
 
 
-def added_codes() -> dict[str, frozenset[str]]:
-    """The codes a tool adds to those the ADRs before wrote (§4), by capability: read by the tests
-    of those ADRs, whose rows stay as they were."""
-    table = adr_text().split(TOOLS_TABLE, 1)[1].split("\n\n", 2)[1]
+def _added(heading: str) -> dict[str, frozenset[str]]:
+    table = adr_text().split(heading, 1)[1].split("\n\n", 2)[1]
     return {
         name: frozenset(re.findall(r"`([\w.]+)`", cells))
         for name, cells in ADDED_ROW.findall(table)
     }
+
+
+def added_codes() -> dict[str, frozenset[str]]:
+    """The codes a tool adds to those the ADRs before wrote (§4), by capability: read by the tests
+    of those ADRs, whose rows stay as they were."""
+    return _added(TOOLS_TABLE)
+
+
+def added_numbers() -> dict[str, frozenset[str]]:
+    """The numbers a tool adds to those the ADRs before wrote (§4; 354), by capability: read as the
+    codes are."""
+    return _added(NUMBERS_TABLE)
+
+
+def test_the_numbers_it_adds_are_those_of_the_tools_that_ask(tmp_path: Path) -> None:
+    """354: a row for every tool of production whose half on a node is the question, with the two
+    numbers of a node, and no other row."""
+    from ela.ports import NODE_NUMBERS, QUESTION
+    from tests.tools.test_stop_points import _production
+
+    tools, _, _ = _production(tmp_path)
+    asking = {
+        str(tool.capability_id) for tool in tools.tools() if tool.stop_point.on_a_node == QUESTION
+    }
+
+    assert added_numbers() == {name: NODE_NUMBERS for name in asking}
 
 
 def test_the_codes_it_adds_are_the_tools_that_give_them(tmp_path: Path) -> None:

@@ -20,6 +20,7 @@ import pytest
 from ela.domain import (
     AssignmentState,
     AuditEventType,
+    ErrorMetadata,
     ExecutionId,
     ExecutionStatus,
     PrivacyLevel,
@@ -45,8 +46,11 @@ from ela.executive import (
 )
 from ela.infrastructure.persistence.mappers import assignment_values
 from ela.ports import (
+    NODE_NUMBERS,
     NODE_UNANSWERED,
     QUESTION,
+    QUESTIONS,
+    SLOWEST_QUESTION_MS,
     AssignmentExpiredError,
     AssignmentHeldElsewhereError,
     StopPoint,
@@ -621,6 +625,120 @@ async def test_an_unanswered_envelope_is_minted_as_node_unanswered_that_did_not_
     assert result.error.retryable is True
     assert result.metadata[POINT] == NOT_REACHED
     assert result.error.details == {}, "a node with the code of before says no why"
+
+
+@pytest.mark.parametrize("form", [Delivery.STOPPED, Delivery.UNANSWERED])
+async def test_the_two_forms_carry_the_numbers_of_the_questions_into_the_audit(
+    form: Delivery,
+) -> None:
+    """354, «ogni step sul nodo»: a step stopped before its point, and one the Core did not answer,
+    say how many questions the node asked and the slowest — in the result and in
+    ``TOOL_EXECUTED``."""
+    w = world()
+    asking(w)
+    w.fake_tools[ECHO.id].audit_numbers = NODE_NUMBERS
+    step, remote, assignment = await handed(w)
+    await w.executor.begin(assignment.id, remote.id)  # type: ignore[attr-defined]
+    if form is Delivery.STOPPED:
+        await w.engine.cancel(assignment.task_id, reason="the user changed their mind")  # type: ignore[attr-defined]
+    said = {QUESTIONS: 2, SLOWEST_QUESTION_MS: 41}
+
+    await w.executor.deliver(assignment.id, remote.id, Envelope(form=form, output=said))  # type: ignore[attr-defined]
+
+    (result,) = await w.results.for_step(assignment.task_id, step.id)  # type: ignore[attr-defined]
+    assert result.output == said and result.metadata[POINT] == NOT_REACHED
+    executed = [
+        event
+        for event in await w.events(assignment.task_id)  # type: ignore[attr-defined]
+        if event.event_type is AuditEventType.TOOL_EXECUTED
+    ][-1]
+    assert executed.payload["numbers"] == said
+
+
+@pytest.mark.parametrize("form", [Delivery.STOPPED, Delivery.UNANSWERED])
+def test_the_two_forms_carry_nothing_else_of_an_output(form: Delivery) -> None:
+    """The negative case: the tool did not act, and any other key is a tool's."""
+    check_envelope(Envelope(form=form, output={QUESTIONS: 1, SLOWEST_QUESTION_MS: 3}))
+
+    with pytest.raises(ValueError, match="carries its form alone"):
+        check_envelope(Envelope(form=form, output={QUESTIONS: 1, "status": 200}))
+
+
+def _lost(**change: object) -> Envelope:
+    """A result whose tool lost a question after its first gesture, with ``change`` in the why."""
+    details = {"why": "timeout", "before": "gesture 2 of 3", "waited_ms": 2001, **change}
+    return Envelope(
+        form=Delivery.RESULT,
+        status=ExecutionStatus.FAILED,
+        output={"status": 200, "gestures": 1},
+        error=ErrorMetadata(
+            code=NODE_UNANSWERED,
+            message="the Core gave no answer",
+            tool_name="browser-act",
+            details={name: value for name, value in details.items() if value != "absent"},  # type: ignore[misc]
+        ),
+    )
+
+
+@pytest.mark.parametrize(
+    "change",
+    [
+        {},
+        {"before": "gesture 21 of 21"},
+        {"why": "transport", "transport": "ReadError"},
+        {"why": "status", "status": 503},
+    ],
+    ids=["timeout", "the-last-gesture", "transport", "status"],
+)
+def test_the_why_of_a_question_lost_after_a_gesture_is_taken(change: dict[str, object]) -> None:
+    """354: the same closed vocabulary, before a gesture after the first."""
+    check_envelope(_lost(**change))
+
+
+def test_a_question_lost_after_a_gesture_with_no_why_is_taken() -> None:
+    """A node with the code of before says none, and it is not a ``422``."""
+    alone = _lost()
+    assert alone.error is not None
+
+    check_envelope(alone._replace(error=alone.error.model_copy(update={"details": {}})))
+
+
+@pytest.mark.parametrize(
+    ("change", "said"),
+    [
+        ({"why": "slow"}, "why"),
+        ({"before": "the first gesture"}, "before"),
+        ({"before": "gesture 1 of 3"}, "before"),
+        ({"before": "gesture 2 of 3 on posta.example"}, "before"),
+        ({"waited_ms": -1}, "milliseconds"),
+        ({"waited_ms": "absent"}, "shape"),
+        ({"why": 3}, "shape"),
+        ({"before": None}, "shape"),
+        ({"transport": 3}, "shape"),
+        ({"transport": None}, "shape"),
+        ({"selector": "#custname"}, "shape"),
+    ],
+    ids=[
+        "a-why-of-no-vocabulary",
+        "before-the-point",
+        "before-the-first",
+        "a-site-beside-the-gesture",
+        "negative",
+        "without-the-wait",
+        "a-why-that-is-not-a-word",
+        "a-null-before",
+        "a-transport-that-is-not-a-name",
+        "a-null-transport",
+        "a-key-more",
+    ],
+)
+def test_the_why_of_a_question_lost_after_a_gesture_is_held_to_its_vocabulary(
+    change: dict[str, object], said: str
+) -> None:
+    """The negative cases of 354: what a node writes there enters ``error.details``, so it is held
+    where the form's is."""
+    with pytest.raises(ValueError, match=said):
+        check_envelope(_lost(**change))
 
 
 async def test_an_unanswered_envelope_keeps_why_before_what_and_how_long_in_the_details() -> None:

@@ -73,6 +73,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import re
 from collections.abc import Mapping, Sequence
 from datetime import datetime, timedelta
 from enum import StrEnum
@@ -150,7 +151,9 @@ from ela.permissions import (
 from ela.ports import (
     CONTINUES,
     KILLED,
+    LATER_GESTURE,
     NO_PAGE_TO_CONTINUE,
+    NODE_NUMBERS,
     NODE_UNANSWERED,
     QUESTION,
     STARTED_ID,
@@ -638,14 +641,14 @@ def check_envelope(envelope: Envelope) -> None:
             "characters"
         )
     if envelope.form in NOT_ACTED and (
-        envelope.output
+        set(envelope.output) - NODE_NUMBERS
         or envelope.error is not None
         or envelope.usage is not None
         or envelope.verdict is not None
     ):
         raise ValueError(
             f"a tool that did not pass its point produced nothing: an envelope of form "
-            f"{envelope.form.value} carries its form alone"
+            f"{envelope.form.value} carries its form alone, and the numbers of its questions"
         )
     if envelope.verdict is not None and envelope.status is not ExecutionStatus.SUCCEEDED:
         raise ValueError(
@@ -658,19 +661,49 @@ def check_envelope(envelope: Envelope) -> None:
                 "why a question had no answer is carried only with the form unanswered, not "
                 f"{envelope.form.value}"
             )
+        if envelope.unanswered.before not in UNANSWERED_BEFORE:
+            raise ValueError(f"before is one of {sorted(UNANSWERED_BEFORE)}, the tools' points")
         _check_unanswered(envelope.unanswered)
+    if (
+        envelope.error is not None
+        and envelope.error.code == NODE_UNANSWERED
+        and envelope.error.details
+    ):
+        # A question lost after the first gesture (354): the tool ended the step, and its why
+        # enters ``error.details`` — held where the form's is. None from the code of before.
+        lost = _unanswered_in(envelope.error.details)
+        if re.fullmatch(LATER_GESTURE, lost.before) is None:
+            raise ValueError("before, of a tool that made a gesture, is a gesture after the first")
+        _check_unanswered(lost)
+
+
+def _unanswered_in(details: JsonMapping) -> Unanswered:
+    """The why a node wrote in ``error.details`` (M13.11, 354), read whole: its keys and its types
+    are the ones :meth:`~ela.ports.Unanswered.as_json` writes, or it is a ``ValueError``."""
+    why, before, waited_ms = (details.get(name) for name in ("why", "before", "waited_ms"))
+    transport, status = details.get("transport"), details.get("status")
+    if (
+        isinstance(why, str)
+        and isinstance(before, str)
+        and type(waited_ms) is int
+        and (transport is None or isinstance(transport, str))
+        and (status is None or type(status) is int)
+    ):
+        lost = Unanswered(why, before, waited_ms, transport, status)
+        if lost.as_json() == dict(details):
+            return lost
+    raise ValueError("why a question had no answer has not the shape a node gives it")
 
 
 def _check_unanswered(asked: Unanswered) -> None:
     """**The closed vocabulary of why a question had no answer** (M13.11, 340; ADR 0080): a word
-    of :data:`~ela.ports.UNANSWERED_WHYS`; a point of :data:`~ela.ports.UNANSWERED_BEFORE`; whole
-    milliseconds up to :data:`~ela.ports.WAITED_MOST_MS`; the name of a type with ``transport`` and
-    only there; a status with ``status`` and only there. Words, a name, integers: a node that
-    wrote anything else is a ``422``."""
+    of :data:`~ela.ports.UNANSWERED_WHYS`; whole milliseconds up to
+    :data:`~ela.ports.WAITED_MOST_MS`; the name of a type with ``transport`` and only there; a
+    status with ``status`` and only there. Words, a name, integers: a node that wrote anything else
+    is a ``422``. Before what is the caller's: a point of :data:`~ela.ports.UNANSWERED_BEFORE` for
+    the form, a gesture after the first for a tool that ended its step (354)."""
     if asked.why not in UNANSWERED_WHYS:
         raise ValueError(f"why a question had no answer is one of {sorted(UNANSWERED_WHYS)}")
-    if asked.before not in UNANSWERED_BEFORE:
-        raise ValueError(f"before is one of {sorted(UNANSWERED_BEFORE)}, the tools' points")
     if type(asked.waited_ms) is not int or not 0 <= asked.waited_ms <= WAITED_MOST_MS:
         raise ValueError(f"the wait is whole milliseconds, 0 to {WAITED_MOST_MS}")
     named = asked.transport
@@ -696,7 +729,8 @@ HELD_MOST: Final = 2048
 """The longest place of a held page the Core takes (M13.11, S4; the adversary after 322): opaque,
 and bounded."""
 NOT_ACTED: Final = frozenset({Delivery.STOPPED, Delivery.UNANSWERED})
-"""The forms of a tool that did not pass its point (M13.11, ADR 0080): each its form alone."""
+"""The forms of a tool that did not pass its point (M13.11, ADR 0080): each its form alone — and,
+since 2026-12-23 (354), the numbers of the questions the node asked, which are not the tool's."""
 
 
 class Verification(NamedTuple):

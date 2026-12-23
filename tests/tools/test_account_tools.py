@@ -41,6 +41,7 @@ from ela.permissions import (
 from ela.ports import (
     BROWSER_LOGIN_FORM_GONE,
     HELD,
+    NODE_NUMBERS,
     PROFILE_PROCESS,
     PROFILE_STEP,
     PROFILE_WINDOW,
@@ -250,8 +251,10 @@ def test_what_the_three_tools_declare() -> None:
         # stays on the Core (M13.21).
         assert tool.relocatable is False, "a page opened elsewhere is another visit"
         assert tool.error_codes >= ACCOUNT_CODES
-    assert AccountReadTool.audit_numbers == {"status", "shown", "total"}
-    assert AccountActTool.audit_numbers == {"status", "gestures", STOPPED_AT}
+    # The two that travel, with the two only a node writes, since 2026-12-23 (M13.11, 354; ADR 0080
+    # §4); the login stays here, and has none.
+    assert AccountReadTool.audit_numbers == {"status", "shown", "total", *NODE_NUMBERS}
+    assert AccountActTool.audit_numbers == {"status", "gestures", STOPPED_AT, *NODE_NUMBERS}
     assert LoginTool.audit_numbers == {"status", "gestures"}
     assert SECRET_FIELD not in AccountReadTool.error_codes
     assert SECRET_FIELD in AccountActTool.error_codes and SECRET_FIELD in LoginTool.error_codes

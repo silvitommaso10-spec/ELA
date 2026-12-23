@@ -11,6 +11,9 @@ of the ``409``. Everything else is no answer: a ``409`` of another code, a body 
 ``3xx``, another ``4xx`` — ``404``, ``410``, ``401`` among them —, a ``5xx``, a ``200`` without a
 boolean ``stopped``, a failure of the transport, and no answer within :data:`QUESTION_SECONDS`
 for the whole question. A tool does not pass its point then: :class:`~ela.ports.CoreUnanswered`.
+
+**And it counts** (354): how many questions this call asked and how long the slowest took, for the
+envelope of the step, however the step ends.
 """
 
 from __future__ import annotations
@@ -23,6 +26,8 @@ import httpx
 
 from ela.node.client import Reply
 from ela.ports import (
+    QUESTIONS,
+    SLOWEST_QUESTION_MS,
     UNANSWERED_STATUS,
     UNANSWERED_TIMEOUT,
     UNANSWERED_TRANSPORT,
@@ -64,13 +69,22 @@ class NodeStop:
     :meth:`stopped` is done — as on the Core.
     """
 
-    __slots__ = ("_ask", "_event", "_here", "_passed")
+    __slots__ = ("_ask", "_event", "_here", "_passed", "_questions", "_slowest")
 
     def __init__(self, ask: Callable[[], Awaitable[Reply]], here: str | None) -> None:
         self._ask = ask
         self._here = here
         self._event = asyncio.Event()
         self._passed = False
+        self._questions = 0
+        self._slowest = 0
+
+    def numbers(self) -> dict[str, int]:
+        """**How many questions, and the slowest in milliseconds** (M13.11, 354; ADR 0080 §2). A
+        call that asked none says zero, which it counted, and no slowest."""
+        if not self._questions:
+            return {QUESTIONS: 0}
+        return {QUESTIONS: self._questions, SLOWEST_QUESTION_MS: self._slowest}
 
     def listen(self, where: str) -> None:
         if self._event.is_set():
@@ -93,29 +107,35 @@ class NodeStop:
         2026-12-15 the message knew the type and the status, and the envelope threw them away."""
         loop = asyncio.get_running_loop()
         began = loop.time()
-
-        def waited() -> int:
-            return max(0, round((loop.time() - began) * 1000))
-
+        failed: TimeoutError | httpx.TransportError | None = None
+        reply: Reply | None = None
+        self._questions += 1
         try:
             async with asyncio.timeout(QUESTION_SECONDS):
                 reply = await self._ask()
-        except TimeoutError:
-            raise CoreUnanswered(
-                f"the Core did not answer before {where} (TimeoutError)",
-                Unanswered(UNANSWERED_TIMEOUT, where, waited()),
-            ) from None
-        except httpx.TransportError as failed:
+        except (TimeoutError, httpx.TransportError) as raised:
+            failed = raised
+        finally:
+            # One measure per question (354), the one its error says too — and one for a question
+            # cut with the tool, whose own time ended while it was in flight.
+            waited = max(0, round((loop.time() - began) * 1000))
+            self._slowest = max(self._slowest, waited)
+        if isinstance(failed, httpx.TransportError):
             kind = type(failed).__name__
             raise CoreUnanswered(
                 f"the Core did not answer before {where} ({kind})",
-                Unanswered(UNANSWERED_TRANSPORT, where, waited(), transport=kind),
-            ) from None
+                Unanswered(UNANSWERED_TRANSPORT, where, waited, transport=kind),
+            )
+        if reply is None:
+            raise CoreUnanswered(
+                f"the Core did not answer before {where} (TimeoutError)",
+                Unanswered(UNANSWERED_TIMEOUT, where, waited),
+            )
         stopped = stopped_in(reply)
         if stopped is None:
             raise CoreUnanswered(
                 f"the Core gave no answer that can be read before {where} ({reply.status})",
-                Unanswered(UNANSWERED_STATUS, where, waited(), status=reply.status),
+                Unanswered(UNANSWERED_STATUS, where, waited, status=reply.status),
             )
         if stopped:
             self._event.set()

@@ -68,6 +68,7 @@ from ela.ports import (
     KILLED,
     NAVIGATION,
     NO_PAGE_TO_CONTINUE,
+    NODE_NUMBERS,
     NODE_UNANSWERED,
     QUESTION,
     Browser,
@@ -86,6 +87,7 @@ from ela.ports import (
     StopPoint,
     TaskPages,
     TaskStop,
+    Unanswered,
     Visit,
     killed_counted,
 )
@@ -966,10 +968,13 @@ class BrowserReadTool(_BrowserTool):
             LEFT_WHILE_WAITING,
             DOWNLOAD_REFUSED,
             KILLED,
+            *NODE_NUMBERS,
         }
     )
-    audit_numbers: ClassVar[frozenset[str]] = frozenset({"status", "shown", "total"})
-    """Numbers, and only numbers (ADR 0047 §10): never the address, the title or the text."""
+    audit_numbers: ClassVar[frozenset[str]] = frozenset({"status", "shown", "total", *NODE_NUMBERS})
+    """Numbers, and only numbers (ADR 0047 §10): never the address, the title or the text. The two
+    of :data:`~ela.ports.NODE_NUMBERS` a node writes, and on the Core they are absent (M13.11, 354;
+    ADR 0080 §4)."""
     idempotent: ClassVar[bool] = True
     """**Idempotent**: reading again leaves the world as reading once — a declared limit, since a
     page with a token in its query may act on a GET (decision 4). A read killed halfway is repaired
@@ -1074,12 +1079,16 @@ class BrowserActTool(_BrowserTool):
             UNANSWERED,
             DOWNLOAD_REFUSED,
             KILLED,
+            *NODE_NUMBERS,
         }
     )
-    audit_numbers: ClassVar[frozenset[str]] = frozenset({"status", "gestures", STOPPED_AT})
+    audit_numbers: ClassVar[frozenset[str]] = frozenset(
+        {"status", "gestures", STOPPED_AT, *NODE_NUMBERS}
+    )
     """The status of the page of the form, how many gestures were made, and — when the sequence did
     not reach its end — the number of the gesture it stopped at (M13.10): never a selector, a value
-    or the page (ADR 0047 §10)."""
+    or the page (ADR 0047 §10). The two of :data:`~ela.ports.NODE_NUMBERS` a node writes, and on the
+    Core they are absent (M13.11, 354; ADR 0080 §4)."""
     idempotent: ClassVar[bool] = False
     """**Not idempotent**: a submission sent twice is sent twice. The executor writes a STARTED
     record before the first gesture, and a retry that finds it without an outcome closes the step as
@@ -1217,10 +1226,10 @@ class BrowserActTool(_BrowserTool):
             # the tool ends the step itself, with the gestures counted.
             try:
                 await stop.asked(FIRST_GESTURE if not done.made else which)
-            except CoreUnanswered:
+            except CoreUnanswered as lost:
                 if not done.made:
                     raise
-                return self._unanswered(opened, done, site)
+                return self._unanswered(opened, done, site, lost.asked)
             if not done.made:
                 stop.listen(FIRST_GESTURE)
             elif stop.is_set():
@@ -1264,15 +1273,19 @@ class BrowserActTool(_BrowserTool):
             made = {"status": opened.status, **made}
         return Outcome(made, code, message + self._after(done))
 
-    def _unanswered(self, opened: Opened, done: _Done, site: str) -> Outcome:
+    def _unanswered(
+        self, opened: Opened, done: _Done, site: str, asked: Unanswered | None
+    ) -> Outcome:
         """**On a node, the Core gave no answer that can be read before a gesture after the first**
-        (M13.11, the stop; 301 (c); ADR 0080): no other gesture is made, and it is not a stop."""
+        (M13.11, the stop; 301 (c); ADR 0080): no other gesture is made, and it is not a stop. Why,
+        before which gesture and how long, in the words of the form ``unanswered`` (354)."""
         return Outcome(
             {"status": opened.status, **self._partial(done)},
             NODE_UNANSWERED,
             f"the Core gave no answer that can be read before the next gesture on the page of "
             f"{site}{self._after(done)}, and no other gesture followed",
             retryable=True,
+            details={} if asked is None else asked.as_json(),
         )
 
     def _stopped(self, opened: Opened, done: _Done, site: str) -> Outcome:

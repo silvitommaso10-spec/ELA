@@ -56,6 +56,7 @@ from ela.domain import (
     TaskEventType,
     TaskId,
 )
+from ela.ports import NODE_NUMBERS
 from ela.testing.fakes import FakePage
 from ela.tools.verifiers import SPEECH_TEXT_MATCHES, SPEECH_TOOK_REAL_TIME
 from tests import machines
@@ -867,7 +868,12 @@ async def test_story_the_stop_reaches_the_node_before_the_point(
     envelope = await node.run(order)
     delivered = await node.deliver(envelope)
 
-    assert envelope == {"form": "stopped"}
+    # ***Widened openly on 2026-12-23*** (354): the form alone, or with the two numbers of the
+    # questions beside it. The node of the suite, written from the protocol, says none — a node
+    # with the code of before —, and the Core takes both.
+    said = dict(envelope)
+    assert set(said.pop("output", {})) in (set(), NODE_NUMBERS)
+    assert said == {"form": "stopped"}
     assert delivered.status == 200, delivered.body
     results = await browsing.ela.results.for_step(
         TaskId(UUID(task_id)), StepId(UUID(read_plan()["steps"][0]["id"]))

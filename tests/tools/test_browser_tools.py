@@ -11,9 +11,10 @@ from __future__ import annotations
 import asyncio
 from collections.abc import Callable
 from datetime import timedelta
-from typing import Any, Final
+from typing import Any, Final, cast
 from uuid import UUID
 
+import httpx
 import pytest
 
 from ela.domain import (
@@ -26,9 +27,12 @@ from ela.domain import (
     RiskLevel,
     TaskId,
 )
+from ela.node.client import Reply
+from ela.node.stop import NodeStop
 from ela.permissions import BROWSER_ACT, BROWSER_READ, FILLS_MAX, VALUE_MAX_LENGTH
 from ela.ports import (
     NAVIGATION,
+    NODE_NUMBERS,
     NODE_UNANSWERED,
     BrowserFailed,
     BrowserNotInstalled,
@@ -127,8 +131,9 @@ def test_what_the_two_tools_declare() -> None:
     assert BrowserReadTool.idempotent is True
     assert BrowserActTool.idempotent is False
     assert BrowserReadTool.relocatable is False and BrowserActTool.relocatable is False
-    assert BrowserReadTool.audit_numbers == {"status", "shown", "total"}
-    assert BrowserActTool.audit_numbers == {"status", "gestures", STOPPED_AT}
+    # And the two only a node writes, since 2026-12-23 (M13.11, 354; ADR 0080 §4).
+    assert BrowserReadTool.audit_numbers == {"status", "shown", "total", *NODE_NUMBERS}
+    assert BrowserActTool.audit_numbers == {"status", "gestures", STOPPED_AT, *NODE_NUMBERS}
     assert SECRET_FIELD not in BrowserReadTool.error_codes
     assert SECRET_FIELD in BrowserActTool.error_codes
 
@@ -1052,7 +1057,40 @@ async def test_no_answer_after_a_gesture_ends_the_step_with_the_gestures_counted
 
     assert result.error is not None and result.error.code == NODE_UNANSWERED
     assert result.error.retryable is True
+    assert result.error.details == {}, "nobody measured this question: nothing is said of it"
     assert result.output == {"status": 200, "gestures": 1, STOPPED_AT: 2}
+    assert browser.clicks == []
+
+
+@pytest.mark.parametrize(
+    ("last", "said"),
+    [
+        (Reply(503, {}), {"why": "status", "status": 503}),
+        (httpx.ReadError("the Core went away"), {"why": "transport", "transport": "ReadError"}),
+    ],
+    ids=["status", "transport"],
+)
+async def test_no_answer_after_a_gesture_says_why_in_the_same_vocabulary(
+    last: Any, said: dict[str, object]
+) -> None:
+    """354, what the 340 (a) left out: the question lost **after** the first gesture. The tool ends
+    the step itself, and its error keeps why, before which gesture and how long — the words of the
+    form ``unanswered``, with the node's own stop."""
+    answers = iter((Reply(200, {"stopped": False}), Reply(200, {"stopped": False}), last))
+
+    async def ask() -> Reply:
+        found = next(answers)
+        if isinstance(found, Exception):
+            raise found
+        return cast(Reply, found)
+
+    browser = FakeBrowser()
+    result = await act(browser).execute(decision(BROWSER_ACT), ACT, NodeStop(ask, FIRST_GESTURE))
+
+    assert result.error is not None and result.error.code == NODE_UNANSWERED
+    details = dict(result.error.details)
+    assert type(details.pop("waited_ms")) is int
+    assert details == {"before": "gesture 2 of 2", **said}
     assert browser.clicks == []
 
 

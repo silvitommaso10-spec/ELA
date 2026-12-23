@@ -118,6 +118,7 @@ def test_the_tool_rows_are_the_running_tools() -> None:
     # And the codes ADR 0080 §4 adds (M13.11, the stop): the rows stay as they were written.
     from tests.docs.test_adr_the_page_held_on_a_node import added_codes as added_by_0082
     from tests.docs.test_adr_the_stop_on_a_node import added_codes as added_by_0080
+    from tests.docs.test_adr_the_stop_on_a_node import added_numbers
 
     added = {
         name: added_by_0080().get(name, frozenset()) | added_by_0082().get(name, frozenset())
@@ -130,7 +131,8 @@ def test_the_tool_rows_are_the_running_tools() -> None:
         assert name == ("browser-read" if tool is BrowserReadTool else "browser-act")
         assert (idempotent == "sì") is tool.idempotent
         assert codes(errors) | added.get(capability, frozenset()) == tool.error_codes
-        assert codes(numbers) == tool.audit_numbers
+        # And the numbers it adds (354), only for the tools that ask on a node.
+        assert codes(numbers) | added_numbers().get(capability, frozenset()) == tool.audit_numbers
 
 
 def test_the_verifier_rows_are_the_running_verifiers() -> None:

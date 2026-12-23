@@ -62,6 +62,7 @@ from ela.permissions import (
 from ela.ports import (
     DOWNLOAD_GESTURE,
     FIRST_GESTURE,
+    NODE_NUMBERS,
     NODE_UNANSWERED,
     AccountBrowser,
     Browser,
@@ -794,11 +795,13 @@ class BrowserUploadTool(BrowserActTool):
     """``browser.act``'s point — the file is given at the first gesture —, and it never travels:
     the files from the browser stay on the Core (ADR 0066 §4)."""
     output_keys: ClassVar[frozenset[str]] = (
-        BrowserActTool.output_keys - {LEFT_WHILE_WAITING, MOVED_TO}
+        BrowserActTool.output_keys - {LEFT_WHILE_WAITING, MOVED_TO} - NODE_NUMBERS
     ) | {
         NAMED_SIZE,
         NAMED_DIGEST,
     }
+    audit_numbers: ClassVar[frozenset[str]] = BrowserActTool.audit_numbers - NODE_NUMBERS
+    """``browser.act``'s, without the two of a node (M13.11, 354): an upload never asks."""
     does: ClassVar[str] = UPLOADS
     under_the_root: ClassVar[bool] = True
     """Reads a file under ``ELA_FS_ROOT`` (M13.17, ADR 0074): declared here, against the gesture

@@ -182,6 +182,7 @@ __all__ = [
     "Invocation",
     "KILLED",
     "KILLED_NAME",
+    "LATER_GESTURE",
     "LISTEN_DENIED_BY_SYSTEM",
     "LISTEN_DISABLED",
     "LISTEN_ERROR_CODES",
@@ -206,6 +207,7 @@ __all__ = [
     "ModelProvider",
     "ModelRouterPort",
     "NAVIGATION",
+    "NODE_NUMBERS",
     "NODE_UNANSWERED",
     "NOT_HELD",
     "NO_LOGIN_FORM",
@@ -247,12 +249,14 @@ __all__ = [
     "Prospect",
     "ProviderRegistryPort",
     "QUESTION",
+    "QUESTIONS",
     "ROUTING_EMPTY_ROUTES",
     "ROUTING_ERROR_CODES",
     "ROUTING_UNKNOWN_PROVIDER",
     "ROUTING_UNKNOWN_TASK_TYPE",
     "Ran",
     "RoutingError",
+    "SLOWEST_QUESTION_MS",
     "SPEECH_AUTHENTICATION_ERROR",
     "SPEECH_ERROR_CODES",
     "SPEECH_MALFORMED_RESPONSE",
@@ -1734,6 +1738,18 @@ def killed_of(output: JsonMapping) -> dict[str, int]:
     return said
 
 
+QUESTIONS: Final = "questions"
+"""**How many questions a node asked the Core in one step** (M13.11, 354; ADR 0080 §2): a key of the
+result of a tool that asks, written by the node — never by the tool, which does not count."""
+SLOWEST_QUESTION_MS: Final = "slowest_question_ms"
+"""**How long the slowest of them took**, in whole milliseconds, the lost one among them (M13.11,
+354). Not there for a step that asked none: there is no slowest of nothing."""
+NODE_NUMBERS: Final = frozenset({QUESTIONS, SLOWEST_QUESTION_MS})
+"""**The numbers only a node has** (M13.11, 354; ADR 0080 §2). A tool that asks declares them, and
+on the Core — where nobody asks and nobody measures — **they are absent**: not ``None`` and not
+zero, which would say a measure nobody made."""
+
+
 def audited_numbers(declared: frozenset[str], output: JsonMapping) -> dict[str, JsonValue]:
     """The numbers of a result that enter ``TOOL_EXECUTED``: integers, by type, and nothing else.
 
@@ -1743,6 +1759,10 @@ def audited_numbers(declared: frozenset[str], output: JsonMapping) -> dict[str, 
     **never the value**, which may be the user's content (§57). A boolean is refused although Python
     counts it as an integer: ``True`` in an audit is a word, not a count.
 
+    **The numbers of a node** (:data:`NODE_NUMBERS`; M13.11, 354) are the exception to the ``None``:
+    one that is not there is left out, because on the Core nobody measured it; one that is there is
+    a whole count, never a null nor a negative.
+
     **The one definition** (M13.2, ADR 0047): the executor calls it where a result is born — the
     tool of this machine, and a node's delivery, where a ``ValueError`` is a ``422`` — and where
     ``TOOL_EXECUTED`` is written, and ``tests/architecture/test_terminal_rules.py`` refuses a
@@ -1750,6 +1770,13 @@ def audited_numbers(declared: frozenset[str], output: JsonMapping) -> dict[str, 
     """
     numbers: dict[str, JsonValue] = {}
     for key in sorted(declared):
+        if key in NODE_NUMBERS:
+            if key in output:
+                counted = output[key]
+                if type(counted) is not int or counted < 0:
+                    raise ValueError(f"{key!r} is not a whole count: a node wrote it, and counts")
+                numbers[key] = counted
+            continue
         value: object = output
         for part in key.split("."):
             if value is None:
@@ -2886,6 +2913,10 @@ UNANSWERED_BEFORE: Final = frozenset({NAVIGATION, FIRST_GESTURE})
 two points the tools that ask are asked before — the navigation, and the first gesture. A question
 before a later gesture is not the form ``unanswered``: the tool ends the step itself, with the
 gestures counted."""
+LATER_GESTURE: Final = r"gesture (?:[2-9]|[1-9][0-9]) of (?:[2-9]|[1-9][0-9])"
+"""**Before what a question may be lost after the first gesture** (M13.11, 354; ADR 0080): the words
+of the tool, «gesture 2 of 3» — a grammar, since a node writes them into ``error.details`` of a
+result: two counts, and never a selector, a value or a site."""
 
 
 class Secret:

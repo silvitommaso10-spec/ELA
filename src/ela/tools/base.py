@@ -17,7 +17,7 @@ from __future__ import annotations
 
 from abc import ABC, abstractmethod
 from collections.abc import Awaitable, Callable
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import datetime
 from typing import ClassVar
 
@@ -84,6 +84,9 @@ class Outcome:
     message: str = ""
     retryable: bool = False
     usage: ProviderUsage | None = None
+    details: JsonMapping = field(default_factory=dict)
+    """What of the failure a machine reads, for ``error.details`` (M13.11, 354): the closed words of
+    the code, never the user's content. Empty for every code that has none."""
 
     @property
     def succeeded(self) -> bool:
@@ -209,6 +212,7 @@ class Tool(ABC):
                 message=outcome.message,
                 tool_name=self._name,
                 retryable=outcome.retryable,
+                details=outcome.details,
             )
         )
         return ExecutionResult(

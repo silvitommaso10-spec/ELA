@@ -54,7 +54,7 @@ domanda, la connessione e la risposta insieme, un limite di **2 s** (`QUESTION_S
 **La busta prende due forme**, accanto alle tre di ADR 0038 §4: **`stopped`** — il tool è stato fermato prima del suo punto — e
 **`unanswered`** — prima del punto la domanda non ha avuto una risposta che si possa leggere —. Le compone `envelope_of` da
 `ToolStopped` e da `CoreUnanswered`. **Ciascuna porta la sua forma sola**: un `output`, un `error`, un `usage` o un verdetto sono un
-`422`. **Il Core le accetta solo da un tool che chiede**, e `stopped` **solo se il task è finale al cancello della consegna**: un nodo
+`422` (***dal 2026-12-23***, la 354: salvo i due numeri delle domande, sotto). **Il Core le accetta solo da un tool che chiede**, e `stopped` **solo se il task è finale al cancello della consegna**: un nodo
 non dice una fermata che il Core non ha scritto; tutte e due le volte un `422`, prima di scrivere. **Le conia il timbro di `_minted`** —
 l'id deterministico della consegna, l'istante del cancello —, così una replica è lo stesso risultato: da `stopped` un `CANCELLED` con
 `execution.stopped`, da `unanswered` un `FAILED` con `node.unanswered`, `retryable`; **tutte e due con il punto non raggiunto**. **Dal
@@ -74,6 +74,25 @@ sono**: un nodo con il codice di prima manda la forma sola, il Core la prende co
 nodo scrive anche una riga sul suo stderr**: la capability, prima di che cosa, perché, i millisecondi. Ogni tool che chiede su un nodo
 ha il suo punto in `UNANSWERED_BEFORE`, e un test a mondo chiuso lo tiene. **Il comportamento della fermata non cambia**: né
 `QUESTION_SECONDS`, né un secondo tentativo, né le connessioni.
+
+***Precisato il 2026-12-23*** (la 354 di M13.11). **Ogni step di un tool che chiede, su un nodo, dice quante domande ha fatto e la più
+lenta in millisecondi**: `questions` e `slowest_question_ms`, nell'`output` della busta e fra i numeri di `TOOL_EXECUTED`. Le conta il
+nodo — `NodeStop`, una misura per domanda, quella persa compresa, e quella tagliata dal tempo del tool —, mai il tool. **In qualunque
+forma lo step finisca**: `result`, `exception`, e le due di questa sezione, che nell'`output` portano **solo** queste due chiavi e
+nient'altro (un `422` altrimenti); `refused` non le ha, perché una decisione si rifiuta prima di ogni domanda. Uno step che non ha
+domandato dice `questions` 0 e **nessuna** più lenta.
+
+**Sul Core le due chiavi sono assenti**: non `None` e non zero — uno zero direbbe una misura che nessuno ha fatto —, né nel risultato né
+nei numeri dell'audit, dove ogni altra chiave dichiarata e non prodotta resta `None` (ADR 0047). **Che cosa è uguale qui e là e che cosa è
+solo di un nodo lo dice il test della parità**, `tests/executive/test_local_remote_parity.py`: gli eventi, le chiavi di `TOOL_EXECUTED`,
+ciò che il tool ha detto e i suoi numeri sono gli stessi; queste due sono solo di un nodo. Da un nodo il Core le prende intere e mai
+negative; un nodo con il codice di prima non le manda, e restano assenti.
+
+**E il perché di una domanda persa dopo il primo gesto**, che la 340 lasciava fuori: il tool chiude lo step da sé (§3), e
+`error.details` del suo `node.unanswered` porta lo stesso vocabolario chiuso — perché, quanti millisecondi, il tipo o lo status — e
+**prima di quale gesto**, con le parole del tool, «gesture 2 of 3»: due numeri, mai un selettore né un sito (`LATER_GESTURE`). Il Core lo
+convalida in `check_envelope` come quello della forma; il nodo scrive la stessa riga sul suo stderr. **Il comportamento della fermata non
+cambia** nemmeno qui.
 
 **La storia della conformità** (la sedicesima, `the_stop_reaches_the_node_before_the_point`): il task è fermato dopo che il nodo ha
 preso la lettura e prima del punto del tool; il tool chiede, il Core dice che il task è finito, e il tool non passa; la busta dice
@@ -112,6 +131,15 @@ I codici che i tool aggiungono a quelli che gli ADR di prima scrivono:
 | `browser.act_as_you` | `node.unanswered` |
 
 `browser.upload` e `browser.upload_as_you`, che fanno gesti con lo stesso codice di `browser.act`, non lo aggiungono: non viaggiano.
+
+***Aggiunto il 2026-12-23*** (la 354). I numeri che i tool aggiungono a quelli che gli ADR di prima scrivono:
+
+| Tool | Numeri aggiunti, scritti dal nodo e assenti sul Core |
+|---|---|
+| `browser.act` | `questions`, `slowest_question_ms` |
+| `browser.act_as_you` | `questions`, `slowest_question_ms` |
+| `browser.read` | `questions`, `slowest_question_ms` |
+| `browser.read_as_you` | `questions`, `slowest_question_ms` |
 
 ### 5. Il ciclo che non abbandona il suo tool (301 (f))
 

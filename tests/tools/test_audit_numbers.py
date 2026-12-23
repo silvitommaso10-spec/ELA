@@ -13,7 +13,7 @@ from __future__ import annotations
 import pytest
 
 from ela.domain import CapabilityId
-from ela.ports import audited_numbers
+from ela.ports import NODE_NUMBERS, QUESTIONS, SLOWEST_QUESTION_MS, audited_numbers
 from ela.testing.fakes import FakeClock, FakeIdGenerator, FakeTool
 from ela.tools import EchoTool, Tool, ToolRegistry
 from ela.tools.errors import UndeclaredNumbersError
@@ -44,6 +44,31 @@ def test_a_value_that_is_not_an_integer_is_refused_by_its_type(value: object) ->
     assert "count" in str(caught.value)
     assert type(value).__name__ in str(caught.value)
     assert repr(value) not in str(caught.value), "the key and the type, never the value"
+
+
+def test_a_number_of_a_node_that_is_not_there_is_absent_and_not_none() -> None:
+    """354: on the Core nobody measured a question. The two keys are **absent** — not ``None``, and
+    not zero, which would say a measure nobody made —, while another declared key that is not
+    there stays ``None``, as it was."""
+    declared = frozenset({"status", "stopped_at", *NODE_NUMBERS})
+
+    here = audited_numbers(declared, {"status": 200})
+    there = audited_numbers(declared, {"status": 200, QUESTIONS: 3, SLOWEST_QUESTION_MS: 41})
+
+    assert here == {"status": 200, "stopped_at": None}
+    assert there == {"status": 200, "stopped_at": None, QUESTIONS: 3, SLOWEST_QUESTION_MS: 41}
+
+
+def test_a_node_that_asked_nothing_says_zero_questions_and_no_slowest() -> None:
+    assert audited_numbers(NODE_NUMBERS, {QUESTIONS: 0}) == {QUESTIONS: 0}
+
+
+@pytest.mark.parametrize("value", [None, -1, True, "3", 3.0], ids=repr)
+@pytest.mark.parametrize("key", [QUESTIONS, SLOWEST_QUESTION_MS])
+def test_a_number_of_a_node_is_a_whole_count_or_it_is_refused(key: str, value: object) -> None:
+    """The negative case: a node that wrote a null, a negative or another type is a ``422``."""
+    with pytest.raises(ValueError, match=key):
+        audited_numbers(NODE_NUMBERS, {key: value})
 
 
 def test_a_path_through_something_that_is_not_an_object_is_refused() -> None:
