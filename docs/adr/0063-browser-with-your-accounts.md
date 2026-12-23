@@ -792,6 +792,31 @@ pagina dice anche che la regola tocca solo le organizzazioni con zero data reten
 sia nuovo non si sa, e per ELA non cambia niente. **I termini del contratto non sono stati riletti.** La scadenza della
 prossima rilettura passa dal 2026-12-11 al 2027-01-01, con quella del listino.
 
+***Riletta il 2026-12-22*** (con il listino di ADR 0067 §1, sul branch `docs-rilettura-di-fine-dicembre`). Tommaso ha letto
+i tre articoli nel suo Chrome e ne ha portato il testo copiato al revisore, che l'ha confrontato riga per riga con questa
+sezione e con la sezione «Che cosa rilegge Tommaso» di `docs/milestones/M14.6b.md`, per i tre modelli 5.5 delle rotte:
+
+| La pagina | Le frasi della tabella | La data che mostra il 2026-12-22 |
+|---|---|---|
+| `privacy.claude.com/en/articles/7996866` | le tre ci sono, uguali, con le quattro eccezioni | «July 1, 2026» |
+| `privacy.claude.com/en/articles/15425996` | **tre su quattro sono uguali, una è cambiata** | nessuna data assoluta: «Updated today»; la regola, dice la pagina, è in vigore dal June 9, 2026 |
+| `privacy.claude.com/en/articles/7996868` | la frase sull'addestramento è uguale | «August 19, 2026» |
+
+**La frase cambiata è quella che dice quali sono i modelli «covered»**, sull'articolo dei modelli «covered»:
+
+- **la vecchia**, che nella tabella dell'11 ottobre sta dopo «Mythos-class models and»: «future models with similar
+  capabilities that we designate as covered models»;
+- **la nuova**, al suo posto il 2026-12-22: «other models that we designate as covered models, including Claude Opus 5.6».
+
+Le altre tre — la conservazione per 30 giorni, chi può leggere, gli altri modelli — sono uguali. La pagina nomina Claude
+Fable 5.2, 5.1 e 5, Claude Mythos 5.2, 5.1 e 5, e ora Claude Opus 5.6, che ELA non usa. **Per i tre modelli delle rotte non
+cambia niente**: nessuno dei tre modelli 5.5 è «covered», e per tutti e tre vale la frase sugli altri modelli, che è uguale.
+Opus 5.5 è nominato solo come il modello da usare per tenere spenta la conservazione: la nota dell'11 novembre scriveva che
+l'articolo non nominava nessuno dei tre, quella del 2 dicembre parla solo dell'elenco, e da quando il nome ci sia non si sa.
+La pagina dice ancora che la regola tocca solo le organizzazioni con zero data retention, e che per le altre non cambia
+niente. La tabella dell'11 ottobre resta com'è. **I termini del contratto non sono stati riletti.** La scadenza della
+prossima rilettura passa dal 2027-01-01 al 2027-01-21, con quella del listino.
+
 **La frase sull'addestramento non sta più dove ADR 0060 §8 l'aveva letta**: sull'articolo della conservazione,
 oggi, non c'è nessuna frase sull'addestramento — tre letture, due dell'11 ottobre con uno strumento che
 riassume e una terza lo stesso giorno, che ha chiesto le frasi fra virgolette —; sta nelle due pagine delle
@@ -801,7 +826,8 @@ ultime due righe, ed è citata da lì. **ADR 0060 §8 si legge con questa tabell
 una pagina che cambia, e una copia a mano sarebbe sbagliata il giorno dopo. Ciò che ELA tiene è il modello
 della rotta nei termini di una policy, e **il test che lo tiene dice, nel messaggio con cui fallisce, che chi
 cambia il modello della rotta rilegge la policy del fornitore** per quel modello e la ridata qui. **La
-rilettura sta con quella del listino** (ADR 0067): una persona, entro il **2027-01-01**. *Fino alla rilettura del
+rilettura sta con quella del listino** (ADR 0067): una persona, entro il **2027-01-21**. *Fino alla rilettura del
+2026-12-22 era il 2027-01-01.* *Fino alla rilettura del
 2026-12-02 era il 2026-12-11.* *Fino alla rilettura del
 2026-11-11 era il 2026-11-28, e il listino era ADR 0061; fino a quella del 2026-10-29, sotto la tabella, era il
 2026-11-07.*
