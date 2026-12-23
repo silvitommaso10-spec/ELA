@@ -441,7 +441,8 @@ class _BrowserTool(Tool):
     for a tool that never continues (M13.10, ADR 0065 §3)."""
     profile: ClassVar[bool] = False
     """Whether the browser is the one with the user's accounts: what the room of the pages says of
-    a page it keeps."""
+    a page it keeps — and what makes the question of the call name its machine, on the Core too
+    (M13.11, 353)."""
 
     def __init__(
         self,
@@ -633,6 +634,7 @@ class _BrowserTool(Tool):
             gestures=gestures,
             expect=expect,
             timeout_seconds=self._browsing.timeout_seconds,
+            with_your_accounts=self.profile,
         )
 
     async def _run(self, arguments: JsonMapping, stop: TaskStop) -> Outcome:

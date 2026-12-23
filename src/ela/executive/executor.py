@@ -134,9 +134,7 @@ from ela.executive.spending import CURRENCY, Foresight, Refusal, SpendingGate, d
 from ela.executive.stops import StopOfTask
 from ela.permissions import (
     ASKING_RULES,
-    BROWSER_ACT_AS_YOU,
     BROWSER_READ,
-    BROWSER_READ_AS_YOU,
     DEFAULT_AUTHORIZATION_TTL,
     SINGLE_USE,
     UNUSABLE,
@@ -333,13 +331,6 @@ UNSEEN_HELD_PAGE: Final = (
 """What the question of **a step that continues on a page held on a node** says (M13.11, S4; ADR
 0082; the adversary after 322, 10): the place is not the plan's — the node said it, and the node
 verifies it at the take, before the point."""
-NAMES_THE_CORE: Final = frozenset({BROWSER_READ_AS_YOU, BROWSER_ACT_AS_YOU})
-"""**The capabilities whose question names the machine on the Core too** (M13.11, 342; part three
-of the SPEC, «Ciò che vale per tutti», 9, and S2, 9): the two «with your accounts» that may go to a
-node — with two profiles, «your accounts» are a machine's, and a yes for the Mac's is not a yes for
-the PC's. On a node the question names the node (``there``); on the Core,
-:data:`~ela.ports.THE_CORE`. Until 2026-12-15 the bag named a machine only for a node: at step 9 of
-the proof by hand the question of a ``browser.read_as_you`` on the Mac named none."""
 DEFAULT_APPROVAL_TTL: Final = timedelta(hours=24)
 """How long a request for approval stays answerable (ADR 0013 §5, decision E).
 
@@ -1004,6 +995,22 @@ def _stated(spec: CapabilitySpec, arguments: JsonMapping) -> str:
     """
     pairs = _declared(spec, arguments)
     return f" — {'; '.join(pairs)}" if pairs else ""
+
+
+def _with_your_accounts(visit: Visit | None, guided: Guided | None) -> bool:
+    """Whether the question is about the browser **with the user's accounts** (M13.11, 342 and 353;
+    part three of the SPEC, «Ciò che vale per tutti», 9, and S2, 9): then it names its machine, on
+    the Core too — with two profiles, «your accounts» are a machine's, and a yes for the Mac's is
+    not a yes for the PC's.
+
+    **Read from the call, never from a list of ids.** The tool says it from the browser it is
+    handed, so a capability on that browser names its machine from the day it exists. Until
+    2026-12-23 a set of two ids said it here (``NAMES_THE_CORE``), and the login, the guided
+    session, the download and the upload with the profile named none.
+    """
+    return (visit is not None and visit.with_your_accounts) or (
+        guided is not None and guided.with_your_accounts
+    )
 
 
 def _may_travel(task: Task, stated: str) -> str:
@@ -2478,8 +2485,8 @@ class Executor:
         the tool is asked what the call **asserts** and not what the Core's disk holds — the
         Core's disk is the wrong one — and the question names the machine and says ELA has not
         looked at it. ``None`` for every other step, whose question is the one it always was —
-        **save the machine of a step «with your accounts» on the Core** (M13.11, 342;
-        :data:`NAMES_THE_CORE`), which ``on_the_core`` lets the question name.
+        **save the machine of a step «with your accounts» on the Core** (M13.11, 342 and 353;
+        :func:`_with_your_accounts`), which ``on_the_core`` lets the question name.
         """
         assert decision.task_id is not None and decision.step_id is not None
         # **Before the question exists** (M13.1, ADR 0045 §6-bis): what a call would meet now, read
@@ -2736,7 +2743,7 @@ class Executor:
                     # A step that continues on the page held there (M13.11, S4; the adversary
                     # after 322, 10): where it is, the node said, and the node checks it.
                     asked["unseen"] = UNSEEN_HELD_PAGE
-        elif on_the_core and spec.id in NAMES_THE_CORE:
+        elif on_the_core and _with_your_accounts(visit, guided):
             # «With your accounts» on the Core names the Core (M13.11, 342): with two profiles a
             # yes is for one machine's accounts. The rest is the question of this machine.
             asked["machine"] = THE_CORE

@@ -578,9 +578,9 @@ class Asked(BaseModel):
     """The machine the call is placed on, when ELA has not looked at its disk (M13.3, ADR 0048):
     the name the node chose — it may change and is not unique — and the start of the id the Core
     minted. Empty for a question about this machine, which is the question it always was.
-    ***Since 2026-12-15*** (M13.11, 342): **a question «with your accounts» names the Core too** —
-    :data:`~ela.ports.THE_CORE` for ``browser.read_as_you`` and ``browser.act_as_you`` on the Core:
-    with two profiles, «your accounts» are a machine's."""
+    ***Since 2026-12-15*** (M13.11, 342): **a question «with your accounts» names the Core too**,
+    :data:`~ela.ports.THE_CORE`: with two profiles, «your accounts» are a machine's. ***Since
+    2026-12-23*** (353): whatever the capability — the tool says whether its browser is that one."""
     unseen: str = ""
     """What ELA did not do, in the executor's sentence (M13.3): it did not look at that disk, and
     the node refuses before acting if the disk says otherwise. Rendered as it stands, like

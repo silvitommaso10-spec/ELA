@@ -1640,6 +1640,9 @@ class Guided:
     ADR 0077, never ``"no price"``): what the preview of a policy names beside the most a session
     may spend — the limit is on the reservation, and one call reserves this much. The question of
     a session does not show it: it shows the worst case line, which already says «per call»."""
+    with_your_accounts: bool = False
+    """Whether the session's gestures are made in the browser with the user's accounts (M13.11,
+    353): the question then names the machine whose accounts they are, on the Core too."""
 
 
 @dataclass(frozen=True, slots=True)
@@ -3326,6 +3329,10 @@ class Visit:
     username: str = ""
     """The username of that entry, **masked** as the vault's adapter gives it before a yes; empty
     when the entry has none. The whole username does not leave the adapter."""
+    with_your_accounts: bool = False
+    """Whether the page opens in the browser with the user's accounts (M13.11, 353): said by the
+    tool from the browser it is handed (``_BrowserTool.profile``), never by a list of ids. The
+    question then names the machine whose accounts they are — on the Core, :data:`THE_CORE`."""
 
 
 @runtime_checkable
