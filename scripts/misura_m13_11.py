@@ -11,7 +11,9 @@
                                                           # Tommaso aperto
     uv run python scripts/misura_m13_11.py E --a-secco    # nessun browser: E0 soltanto
     uv run python scripts/misura_m13_11.py F --a-secco    # un Core finto dello script
+    uv run python scripts/misura_m13_11.py F --a-secco --con-chrome   # e tre lanci del Chrome
     uv run python scripts/misura_m13_11.py F --core URL   # la domanda del nodo, con ELA sul Mac
+    uv run python scripts/misura_m13_11.py F --core URL --senza-carico   # senza F3.b e F3.c
     uv run python scripts/misura_m13_11.py F --sul-mac legge|corre TASK   # il carico, sul Mac
 
 **La lancia Tommaso sul PC, dal repository, in PowerShell, con l'interprete e mai con ``ela.exe``**
@@ -77,6 +79,7 @@ from __future__ import annotations
 import argparse
 import asyncio
 import base64
+import collections
 import contextlib
 import dataclasses
 import functools
@@ -114,7 +117,7 @@ from urllib.parse import unquote, urlsplit
 
 import httpx
 
-from ela.composition.root import BROWSER_CLOSE_GRACE_SECONDS
+from ela.composition.root import BROWSER_CLOSE_GRACE_SECONDS, _lasting
 from ela.composition.system import power_reading
 from ela.domain import ela_home
 from ela.infrastructure.machine.account import (
@@ -135,7 +138,8 @@ from ela.node.runner import IDLE as NODE_IDLE
 from ela.node.runner import RENEW_AT
 from ela.node.state import NodeIdentity, read_identity
 from ela.node.stop import QUESTION_SECONDS, NodeStop
-from ela.ports import NAVIGATION, CoreUnanswered, ToolStopped, Unanswered
+from ela.ports import FIRST_GESTURE, NAVIGATION, CoreUnanswered, ToolStopped, Unanswered
+from ela.tools.browser import BROWSER_TIMEOUT_SECONDS, boundary, origin_of
 from ela.tools.terminal import CLOSED_PATH, LANGUAGE
 from ela.tools.vault import VAULT_OPEN_SECONDS
 
@@ -2810,6 +2814,8 @@ class Pages:
                     return
                 drawing = self.path == D1_PAGE or self.path.startswith(E1_PAGE)
                 drawn = f'<img src="{self.path}{DRAWN}" alt="">' if drawing else ""
+                if self.path == F_PAGE:
+                    drawn = f'<input id="{F_FIELD.removeprefix("#")}" type="text">'
                 body = f"<!doctype html><title>{TITLE}</title><h1>{TITLE}</h1>{drawn}".encode()
                 self.send_response(200)
                 self.send_header("Content-Type", "text/html; charset=utf-8")
@@ -7127,6 +7133,17 @@ F_LOAD_QUESTIONS: Final = 100
 """The questions of each block with a load of the Mac (F3.b, F3.c)."""
 F_LAUNCHES: Final = 200
 """F4: how many times the node's adapter launches the installed Chrome and asks at its point."""
+F_LAUNCH_LEAST: Final = 0.58
+"""The least a launch takes up to its navigation: what E6 measured on the PC (decision 300). For
+the hour F5 cannot come before, and nothing else."""
+F_DRY_LAUNCHES: Final = 3
+"""F4 a secco with ``--con-chrome``: the code of F4 on the PC, before the run that counts."""
+F_FALLEN: Final = 3
+"""After how many launches fallen in a row F4 stops: a browser that does not start, not a rate."""
+F_PAGE: Final = "/f4"
+F_FIELD: Final = "#campo"
+"""The page of F4, served by the script on 127.0.0.1, and the field its first gesture would fill —
+a field, as in the step that fell (``docs/examples/browser-act.json``)."""
 F_DRY_QUESTIONS: Final = 10
 """How many a block asks a secco, against the script's own Core."""
 F_AFTER_THE_TAKE: Final = 0.6
@@ -7139,29 +7156,37 @@ F_TWIN_SECONDS: Final = 30.0
 """How long the measure stays silent between its two readings of ``last_seen_at``: more than the
 Core's long poll (25 s by default), so a node still running would have beaten in between."""
 F_CAP_GUARD: Final = 50 * 60.0
-"""Past this many seconds from the take no block begins: the cap of a work is an hour
-(``DEFAULT_ASSIGNMENT_CAP``), and an answer at the cap is another path of the Core."""
+"""Past this many seconds from the take no block begins and no question of a block is asked: the
+cap of a work is an hour (``DEFAULT_ASSIGNMENT_CAP``), and an answer at the cap is another path of
+the Core."""
 F_ABOVE_MS: Final = (500, 1000, 2000)
 """The thresholds the file counts, in milliseconds (341 (1))."""
 F_TOP: Final = 10
 """How many of the slowest values the file lists: with 300 questions a p99 is the third largest."""
 F_ORDER_SECONDS: Final = 900.0
 """How long the measure waits for the order of its step, asking as the node asks."""
-F_STOP_SECONDS: Final = 600.0
-"""How long it waits, at the end, for the stop of the task from the Mac."""
+F_STOP_BY: Final = 58 * 60.0
+"""Until how many seconds from the take the measure waits, at the end, for the stop of the task from
+the Mac: two minutes under the cap. Until 2026-12-23 it was ten minutes from an hour that whoever
+had been asked only for the beginning and the end did not know (the adversary of the 362)."""
 F_DELIVERY_TRIES: Final = 10
 """How many times the stop is delivered while the Core says ``409 already_running``."""
 F_POINT: Final = NAVIGATION
-"""The point the questions of the measure are asked before: a ``browser.read``'s own."""
-F_NOWHERE: Final = "http://127.0.0.1:9/f4"
-"""The address F4 opens and never reaches: the stop is heard at the point, before the navigation,
-and the boundary refuses every request anyway."""
+"""The point the questions of the measure are asked before, but F4's second: a ``browser.read``'s
+own."""
 F_PLAN: Final = "docs/examples/browser-read.json"
 F_NOT_MEASURED: Final = (
     "il lavoro è un browser.read preso e mai eseguito: per il Core la domanda è la stessa rotta e "
     "la stessa lettura di quella di un browser.act, ma non è un browser.act",
     "fuori da F4 la domanda non viene dopo un lancio di Chrome: viene dopo una richiesta sulla "
     "stessa connessione e una pausa come quella del lancio (0,6 s, E6)",
+    "in F4 la pagina è dello script, sul loopback, e si carica subito: fra la domanda alla "
+    "navigazione e quella prima del primo gesto la connessione al Core resta ferma poco. Su un "
+    "sito vero resta ferma quanto la pagina ci mette, e httpx e uvicorn chiudono tutti e due una "
+    "connessione ferma da 5 s: se una domanda parte mentre il Core la chiude, non ha risposta. "
+    "Quella corsa qui non si può vedere, e un «nessuna senza risposta» di F4 non la esclude",
+    "in F4 nessun gesto è fatto: le domande prima del secondo gesto e dei seguenti non ci sono; e "
+    "i lanci vengono uno dietro l'altro, dove un passo vero arriva dopo la domanda lunga di lavoro",
     "il ciclo del nodo vero non gira: la misura tiene il lavoro vivo da sé, con un battito e un "
     "rinnovo ogni minuto circa, che un passo vero di un secondo non fa — le domande accanto a uno "
     "sono segnate",
@@ -7179,7 +7204,8 @@ class Question(NamedTuple):
     """One question of the measure: its milliseconds by ``perf_counter``; the answer — ``stopped``
     true or false — or why there was none (the 340) with the chain of its causes; its condition;
     whether the answer moved the expiry — the question wrote —; whether the measure's own beat and
-    renewal were in flight beside it."""
+    renewal were in flight beside it; and how many milliseconds before it the Core had last
+    answered the measure — how long the connection had been still."""
 
     ms: int
     stopped: bool | None
@@ -7188,6 +7214,7 @@ class Question(NamedTuple):
     cause: str = ""
     wrote: bool = False
     beside: bool = False
+    idle: int | None = None
 
 
 def nearest_rank(values: Sequence[int], percent: float) -> int:
@@ -7223,14 +7250,20 @@ def questions_said(report: Report, block: str, asked: Sequence[Question]) -> Non
         )
     if len(answered) == len(asked):
         report.fact(
-            f"    nessuna senza risposta su {len(asked)}: al 95 % il tasso è sotto "
-            f"{3 / len(asked):.1%} (la regola del tre), non zero"
+            f"    nessuna senza risposta su {len(asked)}: in questo regime, al 95 %, il tasso è "
+            f"sotto {min(1.0, 3 / len(asked)):.1%} (la regola del tre), non zero"
         )
     report.fact(
         f"    risposte che hanno spostato la scadenza (la domanda ha scritto): "
         f"{sum(one.wrote for one in asked)}; accanto a un battito e a un rinnovo della misura: "
         f"{sum(one.beside for one in asked)}"
     )
+    still = [one.idle for one in asked if one.idle is not None]
+    if still:
+        report.fact(
+            f"    dall'ultima risposta del Core alla domanda, ms: min {min(still)}, mediana "
+            f"{nearest_rank(still, 50)}, max {max(still)}"
+        )
     for phase in sorted({one.phase for one in asked if one.phase}):
         some = [one.ms for one in asked if one.phase == phase]
         missing = sum(1 for one in asked if one.phase == phase and one.unanswered is not None)
@@ -7262,15 +7295,18 @@ def causes_of(error: BaseException) -> str:
 
 
 async def one_question(
-    ask: Callable[[], Awaitable[Reply]], phase: str = "", beside: bool = False
+    ask: Callable[[], Awaitable[Reply]],
+    phase: str = "",
+    beside: bool = False,
+    where: str = F_POINT,
 ) -> Question:
     """One question as a tool on the node asks it: a :class:`~ela.node.stop.NodeStop` of its own,
     the client's renewal with ``question``, the limit of the node; timed with ``perf_counter``,
     whose resolution the file states."""
-    stop = NodeStop(ask, F_POINT)
+    stop = NodeStop(ask, where)
     began = time.perf_counter()
     try:
-        await stop.asked(F_POINT)
+        await stop.asked(where)
     except CoreUnanswered as none:
         waited = round((time.perf_counter() - began) * 1000)
         return Question(waited, None, none.asked, phase, causes_of(none), beside=beside)
@@ -7293,11 +7329,26 @@ class Taken:
     task: str = ""
     renewals: int = 0
     lost: str | None = None
+    stopped: bool = False
     beating: bool = False
     took: float = field(default_factory=time.perf_counter)
+    heard: float | None = None
+    """When the Core last answered the measure."""
+
+    def over(self) -> str | None:
+        """Why no other question of a block is asked, or ``None``: past its end the work answers a
+        refusal to every question, and the file would call each one a question with no answer."""
+        if self.lost is not None:
+            return self.lost
+        if self.stopped:
+            return "il Core ha detto «fermato»: il task è stato fermato prima della fine"
+        if time.perf_counter() - self.took >= F_CAP_GUARD:
+            return "il tetto di un'ora del lavoro è vicino"
+        return None
 
     def seen(self, reply: Reply) -> bool:
         """Whether an answer moved the expiry — the Core wrote —; the expiry follows it."""
+        self.heard = time.perf_counter()
         said = reply.body.get("expires_at") if isinstance(reply.body, dict) else None
         if not isinstance(said, str):
             return False
@@ -7360,6 +7411,54 @@ def a_new_connection(
             await fresh.aclose()
 
     return ask
+
+
+async def asked_of(
+    taken: Taken, ask: Callable[[], Awaitable[Reply]], phase: str = "", where: str = F_POINT
+) -> Question:
+    """One question on the work of the measure, with what the file says of it: whether it wrote,
+    whether a beat was beside it, how long the Core had been silent. **One function for every
+    block**: until 2026-12-23 F4 asked by itself, and its file would have said «0» of the first
+    two without having looked. A work the Core does not know any more — ``404``, ``410`` — is over;
+    a stop is the stop."""
+    before, beside = taken.expires, taken.beating
+    still = None if taken.heard is None else round((time.perf_counter() - taken.heard) * 1000)
+    one = await one_question(seeing(taken, ask), phase, where=where)
+    if one.stopped:
+        taken.stopped = True
+    status = None if one.unanswered is None else one.unanswered.status
+    if status in (404, 410) and taken.lost is None:
+        taken.lost = f"il Core non riconosce più il lavoro (status {status})"
+    return one._replace(wrote=taken.expires > before, beside=beside or taken.beating, idle=still)
+
+
+async def answered_before(report: Report, taken: Taken, what: str) -> bool:
+    """The request on the kept connection before ``what``, as the long poll of the take is. **With
+    no answer it is a fact, and the block goes on**: until 2026-12-23 it lost every question of the
+    block, and what fell was what the measure looks for."""
+    began = time.perf_counter()
+    try:
+        await taken.client.whoami()
+    except httpx.TransportError as away:
+        waited = round((time.perf_counter() - began) * 1000)
+        report.fact(
+            f"la richiesta prima {what}, senza risposta: {type(away).__name__}, dopo {waited} ms"
+            + (f"; le cause: {causes_of(away)}" if causes_of(away) else "")
+        )
+        return False
+    taken.heard = time.perf_counter()
+    return True
+
+
+@contextlib.contextmanager
+def written(report: Report, block: str) -> Iterator[list[Question]]:
+    """The questions of a block, in the file **whatever ends the block** — its last question, an
+    error, Ctrl-C."""
+    asked: list[Question] = []
+    try:
+        yield asked
+    finally:
+        questions_said(report, block, asked)
 
 
 class FakeCore:
@@ -7498,95 +7597,199 @@ F_LOAD_PAUSE: Final = 0.2
 
 
 async def a_series(
+    report: Report,
     taken: Taken,
+    block: str,
     kinds: Sequence[tuple[str, Callable[[], Awaitable[Reply]]]],
     count: int,
     *,
     after: float,
     between: float,
-) -> list[Question]:
+) -> None:
     """``count`` questions **in the regime of the node**: a request on the kept connection — the
     last one before a question, as the long poll of the take is —, ``after`` seconds, the
     question; the conditions of ``kinds`` taken in turn, so that a network episode falls on all of
-    them; ``between`` seconds before the next."""
-    asked = []
-    for index in range(count):
-        phase, ask = kinds[index % len(kinds)]
-        await taken.client.whoami()
-        await asyncio.sleep(after)
-        before = taken.expires
-        one = await one_question(seeing(taken, ask), phase, beside=taken.beating)
-        asked.append(one._replace(wrote=taken.expires > before))
-        await asyncio.sleep(between)
-    return asked
+    them; ``between`` seconds before the next. It ends when the work does, and says so."""
+    with written(report, block) as asked:
+        for index in range(count):
+            why = taken.over()
+            if why is not None:
+                report.fact(f"{block} fermata dopo {index} domande su {count}: {why}")
+                break
+            phase, ask = kinds[index % len(kinds)]
+            if await answered_before(report, taken, "della domanda"):
+                await asyncio.sleep(after)
+                asked.append(await asked_of(taken, ask, phase))
+            await asyncio.sleep(between)
 
 
 class AskedAtThePoint:
-    """**The stop of F4**: at the navigation it asks the real question of the node — a
-    :class:`~ela.node.stop.NodeStop` on the measure's work — and records it; then it is always
-    stopped, so the adapter never navigates: what the node does up to its point, and nothing
-    after it."""
+    """**The stop of F4**, as the node's own is to the adapter: at the navigation it asks the real
+    question and records it, and :meth:`listen` lets the navigation go only after an answer that
+    says «go on» — with no answer, or a stop, the launch ends there, as on the node."""
 
-    def __init__(self, ask: Callable[[], Awaitable[Reply]], asked: list[Question]) -> None:
+    def __init__(self, ask: Callable[[str], Awaitable[Question]], asked: list[Question]) -> None:
         self._ask = ask
         self._asked = asked
+        self._goes_on = False
+        self._stopped = asyncio.Event()
 
     def listen(self, where: str) -> None:
-        raise ToolStopped(where)
+        if not self._goes_on:
+            raise ToolStopped(where)
 
     def is_set(self) -> bool:
-        return True
+        return self._stopped.is_set()
 
     def stopped(self) -> Awaitable[object]:
-        future: asyncio.Future[object] = asyncio.get_running_loop().create_future()
-        future.set_result(None)
-        return future
+        return self._stopped.wait()
 
     def asked(self, where: str) -> Awaitable[object]:
-        return self._question()
+        return self._question(where)
 
-    async def _question(self) -> None:
-        self._asked.append(await one_question(self._ask, "al punto, dopo il lancio"))
+    async def _question(self, where: str) -> None:
+        one = await self._ask(where)
+        self._asked.append(one)
+        self._goes_on = one.stopped is False
+        if one.stopped:
+            self._stopped.set()
+
+
+class NotThePage(Exception):  # noqa: N818 — what the launch met, counted by its name
+    """A launch of F4 whose page was not the script's page with its field."""
+
+
+def the_browser_of_the_node(
+    stopping: asyncio.Event, chrome: Path, folder: Path, killed: Callable[[tuple[str, ...]], None]
+) -> PlaywrightBrowser:
+    """The empty browser as the node builds it on Windows, with the installed Chrome — and the
+    kills of its closings told to ``killed``. The tests' seam: the suite launches nothing."""
+    return PlaywrightBrowser(
+        stopping,
+        environment={
+            "PATH": "",
+            "HOME": str(Path.home()),
+            "TMPDIR": str(folder),
+            "LANG": LANGUAGE,
+        },
+        kept=_lasting(BROWSER_TIMEOUT_SECONDS),
+        system="Windows",
+        closing=BROWSER_CLOSE_GRACE_SECONDS,
+        killed=killed,
+        executable=chrome,
+    )
+
+
+@dataclass
+class Launches:
+    """What F4 did, launch by launch."""
+
+    first: list[Question]
+    second: list[Question]
+    made: int = 0
+    fallen: collections.Counter[str] = field(default_factory=collections.Counter)
+    killed: list[str] = field(default_factory=list)
+
+    async def one(
+        self, ask: Callable[[str], Awaitable[Question]], chrome: Path, folder: Path, url: str
+    ) -> None:
+        """**One launch, as a** ``browser.act`` **of the node goes up to its first gesture**: the
+        adapter's opening, with the question at the navigation; the page; its field, awaited and
+        read; the question before the gesture, **and no gesture**. In the time of the tool; and
+        every way out closes the page, then the browser."""
+        stopping = asyncio.Event()
+        browser = the_browser_of_the_node(stopping, chrome, folder, self.killed.extend)
+        page: str | None = None
+        try:
+            async with asyncio.timeout(BROWSER_TIMEOUT_SECONDS):
+                try:
+                    opened = await browser.open(
+                        url, boundary(frozenset({origin_of(url)})), AskedAtThePoint(ask, self.first)
+                    )
+                except ToolStopped:
+                    return
+                page = opened.page
+                if opened.left is not None or opened.status != 200:
+                    raise NotThePage
+                if await browser.appeared(page, F_FIELD) != 1:
+                    raise NotThePage
+                await browser.field(page, F_FIELD)
+                self.second.append(await ask(FIRST_GESTURE))
+        finally:
+            try:
+                if page is not None:
+                    await browser.close(page)
+            finally:
+                stopping.set()
+                self.killed.extend(await browser.settle(_lasting(BROWSER_CLOSE_GRACE_SECONDS)))
 
 
 async def f4(
-    report: Report, ask: Callable[[], Awaitable[Reply]], chrome: Path, folder: Path, count: int
-) -> list[Question]:
-    """F4 (341 (4)): **the node's own path to its question** — ``PlaywrightBrowser.open``, the empty
-    browser as the node builds it on Windows, the installed Chrome, Playwright's temporary folder
-    with ``--user-data-dir`` (337 (a)) under ``TEMP`` and ``TMP`` in a folder of the script —; at
-    the navigation the real question, in the same loop as the launch, the gate and the driver;
-    then the stop, so nothing is navigated, and the boundary refuses every request anyway. The
+    report: Report,
+    taken: Taken,
+    ask: Callable[[], Awaitable[Reply]],
+    chrome: Path,
+    folder: Path,
+    count: int,
+    *,
+    between: float,
+) -> None:
+    """F4 (341 (4), 362): **the node's own path to its two questions** — ``PlaywrightBrowser.open``,
+    the installed Chrome, Playwright's temporary folder with ``--user-data-dir`` (337 (a)) under
+    ``TEMP`` and ``TMP`` in a folder of the script —, in the same loop as the launch, the gate and
+    the driver: at the navigation, and before the first gesture with the page of the script loaded.
+    **The two are two blocks of the file.** Before each launch a request, as the long poll of the
+    take is; between the two questions nothing goes to the Core, as on the node. A launch that falls
+    is counted by its type and the next one comes; :data:`F_FALLEN` in a row end the block. The
     adapter's own closing runs, as on the node since S1 — the 355 on decision 44."""
-    from ela.composition.root import _lasting
-    from ela.permissions import BROWSER_TIMEOUT_SECONDS
 
-    asked: list[Question] = []
+    async def asked(where: str) -> Question:
+        return await asked_of(taken, ask, "", where)
+
     folder.mkdir(mode=0o700, exist_ok=True)
-    with temporary_in(folder):
-        for _ in range(count):
-            stopping = asyncio.Event()
-            browser = PlaywrightBrowser(
-                stopping,
-                environment={
-                    "PATH": "",
-                    "HOME": str(Path.home()),
-                    "TMPDIR": str(folder),
-                    "LANG": LANGUAGE,
-                },
-                kept=_lasting(BROWSER_TIMEOUT_SECONDS),
-                system="Windows",
-                closing=BROWSER_CLOSE_GRACE_SECONDS,
-                killed=lambda names: None,
-                executable=chrome,
-            )
-            with contextlib.suppress(ToolStopped):
-                await browser.open(F_NOWHERE, lambda url: False, AskedAtThePoint(ask, asked))
-            stopping.set()
-            killed = await browser.settle(_lasting(BROWSER_CLOSE_GRACE_SECONDS))
-            if killed:
-                report.fact(f"F4, una chiusura ha ucciso: {names_counted(killed)}")
-    return asked
+    pages = Pages()
+    in_a_row = 0
+    try:
+        with (
+            temporary_in(folder),
+            written(report, "F4, prima del primo gesto") as second,
+            written(report, "F4, alla navigazione") as first,
+        ):
+            launches = Launches(first, second)
+            try:
+                for index in range(count):
+                    why = taken.over()
+                    if why is None and in_a_row == F_FALLEN:
+                        why = f"{F_FALLEN} lanci di fila caduti"
+                    if why is not None:
+                        report.fact(f"F4 fermata dopo {index} lanci su {count}: {why}")
+                        break
+                    if not await answered_before(report, taken, "del lancio"):
+                        await asyncio.sleep(between)
+                        continue
+                    launches.made += 1
+                    try:
+                        await launches.one(asked, chrome, folder, pages.url(F_PAGE))
+                        in_a_row = 0
+                    except Exception as error:  # noqa: BLE001 — counted by its type, and the next
+                        launches.fallen[type(error).__name__] += 1
+                        in_a_row += 1
+            finally:
+                launches_said(report, launches, pages.requests.count(F_PAGE))
+    finally:
+        pages.close()
+
+
+def launches_said(report: Report, launches: Launches, served: int) -> None:
+    report.fact(
+        f"F4: {launches.made} lanci; {len(launches.first)} arrivati alla navigazione, "
+        f"{len(launches.second)} al primo gesto; la pagina dello script chiesta {served} volte; "
+        "nessun gesto fatto"
+    )
+    fallen = ", ".join(f"{count} {name}" for name, count in sorted(launches.fallen.items()))
+    report.fact(f"    lanci caduti: {fallen or 'nessuno'}")
+    if launches.killed:
+        report.fact(f"    F4, le chiusure hanno ucciso: {names_counted(launches.killed)}")
 
 
 def part_f(
@@ -7599,6 +7802,8 @@ def part_f(
     core: str | None,
     state: Path,
     in_process: bool = False,
+    load: bool = True,
+    chrome: bool = False,
 ) -> None:
     """**Part F, the question of the node, measured** (answer 341; «La 341», the design after its
     adversary): the measure **is the PC's node for one step** — its identity, read as the node reads
@@ -7655,6 +7860,8 @@ def part_f(
                 identity=identity,
                 fake=fake,
                 transport=transport,
+                load=load,
+                chrome=chrome,
             )
         )
     finally:
@@ -7680,6 +7887,8 @@ async def _part_f(
     identity: NodeIdentity,
     fake: FakeCore | None,
     transport: httpx.AsyncBaseTransport | None = None,
+    load: bool = True,
+    chrome: bool = False,
 ) -> None:
     client = open_node_client(core, identity, transport)
     reading = power_reading("Windows") if real else None
@@ -7742,6 +7951,16 @@ async def _part_f(
             )
             return
         report.passed("la misura ha preso lo step del suo task: il record STARTED è del Core")
+        if real:
+            now = datetime.now()
+            report.say(
+                "Da qui la misura va da sé"
+                + (", salvo gli Invio di F3.b e F3.c" if load else "")
+                + ". F5 non viene prima delle "
+                f"{now + timedelta(seconds=least_seconds(load=load)):%H:%M}, e aspetta fino alle "
+                f"{now + timedelta(seconds=F_STOP_BY):%H:%M}: non fermare il task prima che la "
+                "misura lo chieda."
+            )
         keeper = asyncio.create_task(taken.kept())
         try:
             await blocks(
@@ -7753,6 +7972,8 @@ async def _part_f(
                 real=real,
                 work=work,
                 asked_here=asked_here,
+                load=load,
+                chrome=chrome,
             )
             if taken.lost is not None:
                 report.failed(f"il lavoro della misura è finito prima della fine: {taken.lost}")
@@ -7794,6 +8015,14 @@ async def order_of(
     return None
 
 
+def least_seconds(*, load: bool) -> float:
+    """The least the blocks take, from the constants: the pauses of every series, and E6's shortest
+    launch. The questions, the closings and the Enters are on top."""
+    each = F_AFTER_THE_TAKE + F_BETWEEN
+    loads = len(F_LOADS) * F_LOAD_QUESTIONS * each if load else 0.0
+    return F_QUESTIONS * each + F_LAUNCHES * F_LAUNCH_LEAST + loads
+
+
 async def blocks(
     report: Report,
     taken: Taken,
@@ -7804,29 +8033,56 @@ async def blocks(
     real: bool,
     work: Work,
     asked_here: Callable[[str], Awaitable[str]],
+    load: bool,
+    chrome: bool,
 ) -> None:
-    """F2, F3.b, F3.c and F4, each only while the cap of the work is far (:data:`F_CAP_GUARD`)."""
+    """F2, F4, then F3.b and F3.c (361): **the two blocks that wait for a hand on the Mac come
+    last**, and ``load`` false leaves them out. Each only while the cap of the work is far
+    (:data:`F_CAP_GUARD`), looked at again after every Enter."""
     kept = renewing(taken.client, taken.assignment)
     new = a_new_connection(core, identity, taken.assignment, transport)
     after, between = (F_AFTER_THE_TAKE, F_BETWEEN) if real else (0.01, 0.01)
 
     def late(block: str) -> bool:
-        if time.perf_counter() - taken.took < F_CAP_GUARD or not real:
-            return False
-        report.skipped(f"{block}: il tetto di un'ora del lavoro è vicino")
-        return True
+        why = taken.over()
+        if why is not None:
+            report.skipped(f"{block}: {why}")
+        return why is not None
 
     report.step("F2 — la domanda dopo la presa: la connessione tenuta e una nuova, a turno")
     count = F_QUESTIONS if real else F_DRY_QUESTIONS
-    questions_said(
+    await a_series(
         report,
+        taken,
         "F2",
-        await a_series(
-            taken, (("tenuta", kept), ("nuova", new)), count, after=after, between=between
-        ),
+        (("tenuta", kept), ("nuova", new)),
+        count,
+        after=after,
+        between=between,
     )
+    report.step(
+        "F4 — le due domande del nodo dopo un lancio del Chrome installato: alla navigazione, e "
+        "prima del primo gesto (341 (4), 362)"
+    )
+    if not real and not chrome:
+        report.skipped("a secco: nessun browser")
+    elif not late("F4"):
+        found = installed_chrome()
+        if isinstance(found, InstalledChrome):
+            launches = F_LAUNCHES if real else F_DRY_LAUNCHES
+            await f4(
+                report, taken, kept, found.path, work.root / "f4-tmp", launches, between=between
+            )
+        else:
+            report.skipped(f"nessun Chrome installato: {getattr(found, 'reason', '')}")
     for block, what, word in F_LOADS:
         report.step(f"{block} — con {what} sul Mac (341 (3))")
+        if not load:
+            report.skipped(
+                f"{block} non fatto: lasciato fuori con --senza-carico, perché aspetta la mano di "
+                "Tommaso sul Mac; il Core sotto carico non è misurato in questa corsa"
+            )
+            continue
         if not real:
             report.skipped("a secco: nessun carico sul Mac")
             continue
@@ -7835,50 +8091,56 @@ async def blocks(
         report.say("Sul Mac, in un'altra finestra del Terminale, dalla cartella di ELA:")
         report.say(f"    uv run python scripts/misura_m13_11.py F --sul-mac {word} {taken.task}")
         await asked_here("Premi Invio quando il carico è partito. ")
-        questions_said(
-            report,
-            block,
-            await a_series(taken, ((word, kept),), F_LOAD_QUESTIONS, after=after, between=between),
-        )
+        if not late(block):
+            await a_series(
+                report,
+                taken,
+                block,
+                ((word, kept),),
+                F_LOAD_QUESTIONS,
+                after=after,
+                between=between,
+            )
         await asked_here("Ferma il carico sul Mac con Ctrl-C, poi premi Invio. ")
-    report.step("F4 — al punto del nodo, dopo un lancio del Chrome installato (341 (4))")
-    found = installed_chrome() if real else None
-    if not real:
-        report.skipped("a secco: nessun browser")
-    elif not isinstance(found, InstalledChrome):
-        report.skipped(f"nessun Chrome installato: {getattr(found, 'reason', '')}")
-    elif not late("F4"):
-        questions_said(
-            report, "F4", await f4(report, kept, found.path, work.root / "f4-tmp", F_LAUNCHES)
-        )
 
 
 async def the_stop(report: Report, taken: Taken, *, real: bool) -> None:
-    """F5: a question every second until the Core says the task was stopped; then the form
-    ``stopped``, again while the Core says ``409 already_running``. **Never** ``refused``: on a
+    """F5: a question every second until the Core says the task was stopped — until
+    :data:`F_STOP_BY` from the take —, each of them in the file; then the form ``stopped``, again
+    while the Core says ``409 already_running`` or does not answer. **Never** ``refused``: on a
     task that has not ended it would write that the tool refused the decision, which is false.
     Without the stop nothing is delivered: the work expires, and its STARTED record makes the step
     ``execution.interrupted`` — whose sentence is true."""
     ask = renewing(taken.client, taken.assignment)
-    deadline = time.perf_counter() + (F_STOP_SECONDS if real else 5.0)
-    stopped = False
-    while time.perf_counter() < deadline and not stopped:
-        stopped = bool((await one_question(ask)).stopped)
-        if not stopped:
-            await asyncio.sleep(1.0)
-    if not stopped:
+    deadline = taken.took + F_STOP_BY if real else time.perf_counter() + 5.0
+    with written(report, "F5, fuori dal regime del nodo") as asked:
+        while not (asked and taken.stopped) and taken.lost is None:
+            if time.perf_counter() >= deadline:
+                break
+            asked.append(await asked_of(taken, ask))
+            if not taken.stopped:
+                await asyncio.sleep(1.0)
+    if not taken.stopped:
         report.failed(
             "il task non è stato fermato: niente consegnato; il lavoro scadrà, e lo step sarà "
             "execution.interrupted"
         )
         return
+    delivered: Reply | None = None
     for _ in range(F_DELIVERY_TRIES):
-        delivered = await taken.client.deliver(
-            {"assignment_id": taken.assignment, "form": "stopped"}
-        )
-        if delivered.status != 409 or delivered.code != "already_running":
-            break
+        try:
+            delivered = await taken.client.deliver(
+                {"assignment_id": taken.assignment, "form": "stopped"}
+            )
+        except httpx.TransportError as away:
+            report.fact(f"la consegna senza risposta: {type(away).__name__}; la misura la ripete")
+        else:
+            if delivered.status != 409 or delivered.code != "already_running":
+                break
         await asyncio.sleep(1.0)
+    if delivered is None:
+        report.failed("la consegna della fermata non ha avuto nessuna risposta: lo step scadrà")
+        return
     step = delivered.body.get("step") if isinstance(delivered.body, dict) else None
     report.fact(f"consegnata la forma stopped: status {delivered.status}, lo step {step}")
     if delivered.status == 200 and step == "CANCELLED":
@@ -8048,6 +8310,8 @@ def measure(
     core: str | None = None,
     state: Path | None = None,
     in_process: bool = False,
+    load: bool = True,
+    chrome: bool = False,
 ) -> int:
     real = mode == "vera"
     report.say(
@@ -8088,6 +8352,8 @@ def measure(
                 core=core,
                 state=ela_home() if state is None else state,
                 in_process=in_process,
+                load=load,
+                chrome=chrome,
             )
     except (KeyboardInterrupt, Interrupted) as stop:
         report.interrupted = True
@@ -8178,8 +8444,22 @@ def main(
         help="F, sul Mac: il carico del Core — legge o corre — sul task della misura",
     )
     parser.add_argument("--secondi", type=float, default=600.0)
+    parser.add_argument(
+        "--senza-carico",
+        action="store_true",
+        help="F: senza F3.b e F3.c, che aspettano la mano di Tommaso sul Mac (361)",
+    )
+    parser.add_argument(
+        "--con-chrome",
+        action="store_true",
+        help="F a secco: tre lanci del Chrome installato contro il Core finto dello script",
+    )
     arguments = parser.parse_args(argv)
     part, mode = arguments.parte, arguments.mode or "vera"
+    if arguments.senza_carico and (part != "F" or arguments.sul_mac is not None):
+        parser.error("--senza-carico vuole la parte F, sul PC")
+    if arguments.con_chrome and (part != "F" or mode != "a-secco"):
+        parser.error("--con-chrome vuole la parte F, a secco")
     if arguments.sul_mac is not None:
         word, task = arguments.sul_mac
         if part != "F" or word not in ("legge", "corre"):
@@ -8212,6 +8492,8 @@ def main(
             core=arguments.core,
             state=arguments.stato,
             in_process=in_process,
+            load=not arguments.senza_carico,
+            chrome=arguments.con_chrome,
         )
     finally:
         report.say(f"\nIl file: {report.path}")

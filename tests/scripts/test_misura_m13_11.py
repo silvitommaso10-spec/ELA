@@ -4279,6 +4279,7 @@ def test_the_dry_run_of_part_f_asks_the_script_s_own_core_and_says_every_why(
     assert "a secco: nessun carico sul Mac" in text and "a secco: nessun browser" in text
     assert "consegnata la forma stopped: status 200, lo step CANCELLED" in text
     assert "La parte F non decide uno strato" in text
+    assert "Quella corsa qui non si può vedere" in text, "368: the file says what F4 does not see"
     for one in script().F_NOT_MEASURED:
         assert one in text
     never_in(text, fake)
@@ -4421,3 +4422,559 @@ def test_the_stop_is_delivered_again_while_the_core_is_busy_and_refused_is_never
 
     assert [one["form"] for one in sent] == ["stopped", "stopped"]
     assert "consegnata la forma stopped: status 200, lo step CANCELLED" in text
+
+
+# --- part F with everything in: the order, F4's two questions, what ends a block (361, 362) ------
+
+
+class NodeBrowser:
+    """The adapter as F4 uses it, with no process: ``open`` asks, listens and navigates **in the
+    order of** ``PlaywrightBrowser._opened``, and the page is really asked of the script's server.
+    It has no ``fill`` and no ``click``: a gesture would be an ``AttributeError``."""
+
+    def __init__(self, fate: Callable[[int], Any] = lambda launch: None) -> None:
+        self.fate = fate
+        self.launches = 0
+        self.calls: list[str] = []
+        self.pages: list[str] = []
+        self.left_open = 0
+
+    def built(self, stopping: asyncio.Event, chrome: Path, folder: Path, killed: Any) -> Any:
+        self.launches += 1
+        self.stopping, self.killed = stopping, killed
+        self.today = self.fate(self.launches)
+        self.calls.append("lancio")
+        return self
+
+    async def open(self, address: str, allowed: Any, stop: Any, opening: str = "") -> Any:
+        import urllib.request
+
+        from ela.ports import NAVIGATION, Opened
+
+        if isinstance(self.today, BaseException):
+            raise self.today
+        await stop.asked(NAVIGATION)
+        stop.listen(NAVIGATION)
+        assert allowed(address) and not allowed("http://127.0.0.1:1/") and not stop.is_set()
+
+        def read() -> str:
+            with urllib.request.urlopen(address) as answered:  # noqa: S310 — the script's server
+                return str(answered.read().decode("utf-8"))
+
+        self.pages.append(await asyncio.to_thread(read))
+        self.left_open += 1
+        self.calls.append("pagina")
+        status = 404 if self.today == "404" else 200
+        return Opened(page="p", status=status, address=address, left=None)
+
+    async def appeared(self, page: str, selector: str) -> int:
+        assert f'id="{selector.removeprefix("#")}"' in self.pages[-1]
+        self.calls.append("elemento")
+        return 1
+
+    async def field(self, page: str, selector: str) -> Any:
+        from ela.ports import Field
+
+        self.calls.append("campo")
+        return Field(type="text", autocomplete="")
+
+    async def close(self, page: str) -> None:
+        self.left_open -= 1
+        self.calls.append("chiusa")
+        if self.today == "ucciso":
+            self.killed(("chrome.exe",))
+
+    async def settle(self, grace: Any) -> tuple[str, ...]:
+        assert self.stopping.is_set(), "a browser is settled after the stop"
+        self.calls.append("finita")
+        return ()
+
+
+@dataclass
+class RealF:
+    """Part F as on the PC — ``real`` — with the script's Core in this process, no pauses, the
+    browser of :class:`NodeBrowser` and few of everything."""
+
+    module: ModuleType
+    tmp_path: Path
+    browser: NodeBrowser = field(default_factory=NodeBrowser)
+    answered: Callable[..., Any] = lambda *_: None
+    asked: list[str] = field(default_factory=list)
+    on_ask: Callable[[str], None] = lambda _: None
+    stops_at_f5: bool = True
+    load: bool = True
+    launches: int = 4
+
+    def run(self, monkeypatch: pytest.MonkeyPatch) -> str:
+        module = self.module
+        for name, value in {
+            "F_QUESTIONS": 4,
+            "F_LOAD_QUESTIONS": 2,
+            "F_LAUNCHES": self.launches,
+            "F_AFTER_THE_TAKE": 0.0,
+            "F_BETWEEN": 0.0,
+            "F_TWIN_SECONDS": 0.0,
+        }.items():
+            monkeypatch.setattr(module, name, value)
+        monkeypatch.setattr(module, "the_browser_of_the_node", self.browser.built)
+        monkeypatch.setattr(
+            module, "installed_chrome", lambda: module.InstalledChrome(Path("C:/chrome.exe"), "153")
+        )
+        monkeypatch.setattr(module, "power_reading", lambda system: self._power)
+        monkeypatch.setattr(module.FakeCore, "UNANSWERED", {})
+        plain = module.FakeCore.answer
+
+        def answer(core: Any, method: str, path: str, body: Any) -> Any:
+            return self.answered(core, method, path, body) or plain(core, method, path, body)
+
+        monkeypatch.setattr(module.FakeCore, "answer", answer)
+        core = module.FakeCore(0.05)
+        out = self.tmp_path / "f.txt"
+
+        def screen(line: str) -> None:
+            if "ela task cancel" in line and self.stops_at_f5:
+                core.stopped = True
+
+        report = module.Report(out, screen, module.Filter(home="", users=(), machines=()))
+
+        def ask(question: str) -> str:
+            self.asked.append(question)
+            self.on_ask(question)
+            return module.FAKE_TASK if "id del task" in question else ""
+
+        root = self.tmp_path / "radice"
+        root.mkdir()
+        try:
+            asyncio.run(
+                module._part_f(
+                    report,
+                    ask,
+                    real=True,
+                    work=module.Work(root, {}),
+                    core=core.url,
+                    identity=module.NodeIdentity(module.FAKE_NODE, "s" * 32),
+                    fake=core,
+                    transport=core.transport(),
+                    load=self.load,
+                )
+            )
+        finally:
+            report.close()
+        self.core = core
+        return out.read_text(encoding="utf-8")
+
+    async def _power(self) -> Any:
+        return SimpleNamespace(value="BATTERY")
+
+
+@pytest.fixture
+def real_f(tmp_path: Path) -> RealF:
+    return RealF(script(), tmp_path)
+
+
+def test_f4_comes_right_after_f2_and_the_two_loads_last(
+    real_f: RealF, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """361: F2, F4, then the two blocks that wait for a hand on the Mac, then the end."""
+    text = real_f.run(monkeypatch)
+
+    steps = [line for line in text.splitlines() if line.startswith("—— passo")]
+    order = [re.search(r": (F\d(?:\.\w)?)", line).group(1) for line in steps]  # type: ignore[union-attr]
+    assert order == ["F0", "F1", "F2", "F4", "F3.b", "F3.c", "F5"], text
+    assert "F3.b: 2 domande" in text and "F3.c: 2 domande" in text
+    assert "lo step è CANCELLED, senza aver agito" in text and "FALLITO" not in text
+
+
+def test_f4_asks_both_questions_of_a_launch_and_makes_no_gesture(
+    real_f: RealF, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """362: at the navigation, and before the first gesture with the page loaded and its field
+    looked at — in the node's order —; the two are two blocks of the file."""
+    text = real_f.run(monkeypatch)
+
+    once = ["lancio", "pagina", "elemento", "campo", "chiusa", "finita"]
+    assert real_f.browser.calls == once * 4
+    assert real_f.browser.left_open == 0
+    assert "F4: 4 lanci; 4 arrivati alla navigazione, 4 al primo gesto" in text
+    assert "la pagina dello script chiesta 4 volte; nessun gesto fatto" in text
+    assert "F4, alla navigazione: 4 domande, 4 con una risposta" in text
+    assert "F4, prima del primo gesto: 4 domande, 4 con una risposta" in text
+    assert "in questo regime, al 95 %, il tasso è sotto 75.0%" in text
+    assert "fuori dal regime del nodo: 1 domande" in text and "sotto 100.0%" in text
+    # Each answer of the script's Core moves the expiry: F4 looks at it, as F2 does.
+    second = text.split("F4, prima del primo gesto:")[1].split("——")[0]
+    assert "(la domanda ha scritto): 4;" in second
+    assert "dall'ultima risposta del Core alla domanda, ms: min" in second
+
+
+def test_the_question_before_the_gesture_says_that_place(
+    real_f: RealF, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from ela.ports import FIRST_GESTURE, NAVIGATION
+
+    seen: list[Any] = []
+    said = real_f.module.questions_said
+
+    def kept(report: Any, block: str, asked: Any) -> None:
+        seen.append((block, list(asked)))
+        said(report, block, asked)
+
+    def answered(core: Any, method: str, path: str, body: Any) -> Any:
+        return (503, {}) if body.get("question") and len(seen) == 1 else None
+
+    monkeypatch.setattr(real_f.module, "questions_said", kept)
+    real_f.answered = answered
+    # Every question of F4 at the navigation has a 503: none reaches the page nor the gesture.
+    text = real_f.run(monkeypatch)
+
+    blocks = dict(seen)
+    first = blocks["F4, alla navigazione"]
+    assert [one.unanswered.before for one in first] == [NAVIGATION] * 4
+    assert blocks["F4, prima del primo gesto"] == [] and real_f.browser.pages == []
+    assert "F4: 4 lanci; 4 arrivati alla navigazione, 0 al primo gesto" in text
+    assert "F4, prima del primo gesto: nessuna domanda" in text
+
+    asked = asyncio.run(real_f.module.one_question(_unreachable, where=FIRST_GESTURE))
+    assert asked.unanswered.before == FIRST_GESTURE
+
+
+async def _unreachable() -> Any:
+    import httpx
+
+    raise httpx.ConnectError("away")
+
+
+def test_a_question_lost_before_the_gesture_is_of_the_second_block_and_of_that_place(
+    real_f: RealF, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The fault as it may have been on 2026-12-15: the navigation answered, the gesture not."""
+    from ela.ports import FIRST_GESTURE
+
+    seen: dict[str, list[Any]] = {}
+    said = real_f.module.questions_said
+
+    def kept(report: Any, block: str, asked: Any) -> None:
+        seen[block] = list(asked)
+        said(report, block, asked)
+
+    def answered(core: Any, method: str, path: str, body: Any) -> Any:
+        before_the_gesture = real_f.browser.calls[-1:] == ["campo"]
+        return (503, {}) if body.get("question") and before_the_gesture else None
+
+    monkeypatch.setattr(real_f.module, "questions_said", kept)
+    real_f.answered = answered
+    text = real_f.run(monkeypatch)
+
+    assert [one.unanswered.before for one in seen["F4, prima del primo gesto"]] == [
+        FIRST_GESTURE
+    ] * 4
+    assert "F4, alla navigazione: 4 domande, 4 con una risposta" in text
+    assert "F4, prima del primo gesto: 4 domande, 0 con una risposta" in text
+    assert real_f.browser.left_open == 0
+
+
+def test_a_launch_that_falls_is_counted_by_its_type_and_f5_still_comes(
+    real_f: RealF, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The adversary, 3: a driver that does not start is an ``OSError`` or a bare ``Exception``,
+    not one of the adapter's."""
+    fates = {1: OSError(4551, "blocked"), 2: Exception("driver"), 4: "404"}
+    real_f.browser = NodeBrowser(fates.get)
+
+    text = real_f.run(monkeypatch)
+
+    assert "F4: 4 lanci; 2 arrivati alla navigazione, 1 al primo gesto" in text
+    assert "lanci caduti: 1 Exception, 1 NotThePage, 1 OSError" in text
+    assert "driver" not in text and "blocked" not in text, "a type, never a message"
+    assert real_f.browser.left_open == 0, "the page that was not the script's is closed too"
+    assert "lo step è CANCELLED, senza aver agito" in text
+
+
+def test_three_launches_fallen_in_a_row_end_f4_and_two_do_not(
+    real_f: RealF, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    real_f.browser = NodeBrowser(lambda n: OSError(4551, "blocked") if n in (1, 2, 4) else None)
+    real_f.launches = 5
+
+    text = real_f.run(monkeypatch)
+
+    assert real_f.browser.launches == 5, "three fallen, and never three in a row"
+    assert "F4 fermata" not in text and "lanci caduti: 3 OSError" in text
+
+    monkeypatch.undo()
+    again = RealF(real_f.module, real_f.tmp_path / "di-nuovo")
+    again.tmp_path.mkdir()
+    again.browser = NodeBrowser(lambda n: OSError(4551, "blocked"))
+    text = again.run(monkeypatch)
+
+    assert again.browser.launches == 3
+    assert "F4 fermata dopo 3 lanci su 4: 3 lanci di fila caduti" in text
+    assert "F3.b: 2 domande" in text and "lo step è CANCELLED" in text
+
+
+def test_a_closing_that_killed_is_said(real_f: RealF, monkeypatch: pytest.MonkeyPatch) -> None:
+    """The adversary, 9: the kills of the limit of ``close`` go to ``killed``, not to ``settle``."""
+    real_f.browser = NodeBrowser(lambda n: "ucciso" if n < 3 else None)
+
+    assert "F4, le chiusure hanno ucciso: chrome.exe ×2" in real_f.run(monkeypatch)
+
+
+def test_a_lost_request_before_a_question_is_a_fact_and_the_block_goes_on(
+    real_f: RealF, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The adversary, 2: one ``GET /nodes/me`` with no answer lost the whole of F2."""
+    asked = {"me": 0}
+
+    def answered(core: Any, method: str, path: str, body: Any) -> Any:
+        if method == "GET":
+            asked["me"] += 1
+            return "transport" if asked["me"] in (4, 8) else None
+        return None
+
+    real_f.answered = answered
+    text = real_f.run(monkeypatch)
+
+    assert text.count("senza risposta: RemoteProtocolError, dopo") == 2
+    assert "la richiesta prima della domanda, senza risposta: RemoteProtocolError" in text
+    assert "la richiesta prima del lancio, senza risposta: RemoteProtocolError" in text
+    assert "F2: 3 domande, 3 con una risposta" in text
+    assert "F4: 3 lanci; 3 arrivati" in text and "lo step è CANCELLED" in text
+
+
+@pytest.mark.parametrize(
+    ("what", "said"),
+    [
+        (
+            "lost",
+            "F2 fermata dopo 2 domande su 4: il Core non riconosce più il lavoro",
+        ),
+        ("stopped", "F2 fermata dopo 2 domande su 4: il Core ha detto «fermato»"),
+    ],
+)
+def test_work_that_is_over_ends_the_block_instead_of_asking_into_nothing(
+    real_f: RealF, monkeypatch: pytest.MonkeyPatch, what: str, said: str
+) -> None:
+    """The adversary, 4: past its end the work answers ``410`` to every question, and the file
+    would say hundreds of questions with no answer."""
+    asked = {"n": 0}
+
+    def answered(core: Any, method: str, path: str, body: Any) -> Any:
+        if not body.get("question"):
+            return None
+        asked["n"] += 1
+        if asked["n"] == 2:
+            if what == "lost":
+                return 410, {"error": {"code": "assignment_expired", "message": "over"}}
+            core.stopped = True
+        return None
+
+    real_f.answered = answered
+    text = real_f.run(monkeypatch)
+
+    assert said in text, text
+    assert "F2: 2 domande" in text
+    assert real_f.browser.launches == 0 and "F3.b: " not in text.replace("F3.b: il", "")
+    if what == "lost":
+        assert "il lavoro della misura è finito prima della fine" in text
+        assert real_f.core.delivered == [], "nothing is delivered for work that is not held"
+    else:
+        assert "lo step è CANCELLED, senza aver agito" in text
+
+
+@pytest.mark.parametrize("during", ["F2", "F4"])
+def test_an_interruption_leaves_the_questions_asked_so_far_in_the_file(
+    real_f: RealF, monkeypatch: pytest.MonkeyPatch, during: str
+) -> None:
+    """The adversary, 2: until 2026-12-23 a block was written only once it had ended."""
+    asked = {"n": 0}
+
+    def answered(core: Any, method: str, path: str, body: Any) -> Any:
+        if body.get("question"):
+            asked["n"] += 1
+            if asked["n"] == (3 if during == "F2" else 6):
+                raise KeyboardInterrupt
+        return None
+
+    real_f.answered = answered
+    with pytest.raises(KeyboardInterrupt):
+        real_f.run(monkeypatch)
+
+    text = (real_f.tmp_path / "f.txt").read_text(encoding="utf-8")
+    if during == "F2":
+        assert "F2: 2 domande, 2 con una risposta" in text
+    else:
+        assert "F2: 4 domande" in text and "F4, alla navigazione: 1 domande" in text
+        assert real_f.browser.left_open == 0
+
+
+def test_an_enter_that_comes_too_late_starts_no_block(
+    real_f: RealF, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The adversary, 7 — and 2026-12-15: the measure waited at the Enter of F3.b past the hour."""
+
+    def on_ask(question: str) -> None:
+        if "carico è partito" in question:
+            monkeypatch.setattr(real_f.module, "F_CAP_GUARD", -1.0)
+
+    real_f.on_ask = on_ask
+    text = real_f.run(monkeypatch)
+
+    assert "F4: 4 lanci" in text
+    assert "F3.b: il tetto di un'ora del lavoro è vicino" in text
+    assert "F3.c: il tetto di un'ora del lavoro è vicino" in text
+    assert "F3.b: 2 domande" not in text and "F3.b: nessuna domanda" not in text
+    assert any("Ferma il carico" in one for one in real_f.asked), "the load is running on the Mac"
+
+
+def test_without_the_loads_the_measure_asks_only_the_beginning_and_the_end(
+    real_f: RealF, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """361: the option leaves F3.b and F3.c out, and the file says which were not done and why."""
+    real_f.load = False
+
+    text = real_f.run(monkeypatch)
+
+    for block in ("F3.b", "F3.c"):
+        assert (
+            f"SALTATO: {block} non fatto: lasciato fuori con --senza-carico, perché aspetta la "
+            "mano di Tommaso sul Mac; il Core sotto carico non è misurato in questa corsa" in text
+        )
+    assert [one for one in real_f.asked if "Invio" in one] == [
+        "Scrivi qui l'id del task della misura, poi Invio: "
+    ]
+    assert "F4: 4 lanci" in text and "FALLITO" not in text
+
+
+def test_the_option_reaches_the_file_from_the_command(tmp_path: Path) -> None:
+    out = tmp_path / "Downloads" / "misura-a-secco-F.txt"
+    temporary = tmp_path / "temporanea"
+    temporary.mkdir()
+
+    code = script().main(
+        ["F", "--a-secco", "--senza-carico", "--out", str(out)],
+        ask=Tommaso(),
+        machine=FakePc(),
+        temporary=temporary,
+        echo=lambda _: None,
+        in_process=True,
+    )
+
+    text = out.read_text(encoding="utf-8")
+    assert code == 0, text
+    assert "F3.b non fatto: lasciato fuori con --senza-carico" in text
+    assert "F3.c non fatto: lasciato fuori con --senza-carico" in text
+
+
+def test_the_end_says_when_it_can_come_and_waits_until_the_cap_is_near(
+    real_f: RealF, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The adversary, 6: ten minutes from an hour nobody knew. The least time is the constants':
+    F2 and F4 alone, or with the two loads."""
+    module = real_f.module
+    f2 = module.F_QUESTIONS * (module.F_AFTER_THE_TAKE + module.F_BETWEEN)
+    f4 = module.F_LAUNCHES * module.F_LAUNCH_LEAST
+    loads = 2 * module.F_LOAD_QUESTIONS * (module.F_AFTER_THE_TAKE + module.F_BETWEEN)
+    assert module.least_seconds(load=False) == f2 + f4 == 896.0
+    assert module.least_seconds(load=True) == f2 + f4 + loads == 1416.0
+    assert module.F_CAP_GUARD < module.F_STOP_BY < 3600.0
+
+    text = real_f.run(monkeypatch)
+    assert re.search(r"F5 non viene prima delle \d\d:\d\d, e aspetta fino alle \d\d:\d\d", text)
+    assert "non fermare il task prima" in text
+
+    monkeypatch.undo()
+    late = RealF(module, real_f.tmp_path / "tardi", stops_at_f5=False)
+    late.tmp_path.mkdir()
+    monkeypatch.setattr(module, "F_STOP_BY", 0.0)
+    text = late.run(monkeypatch)
+    assert "il task non è stato fermato: niente consegnato" in text and late.core.delivered == []
+
+
+def test_the_questions_of_the_end_are_in_the_file_too(
+    real_f: RealF, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The adversary, 12: a question of F5 with no answer was «not stopped», and nobody knew."""
+    sent = {"n": 0}
+
+    def answered(core: Any, method: str, path: str, body: Any) -> Any:
+        if body.get("question") and core.stopped:
+            sent["n"] += 1
+            return (503, {}) if sent["n"] == 1 else None
+        if path == "/nodes/work/result" and not core.delivered:
+            core.delivered.append(dict(body))
+            return "transport"
+        return None
+
+    real_f.answered = answered
+    text = real_f.run(monkeypatch)
+
+    assert "F5, fuori dal regime del nodo: 2 domande, 1 con una risposta" in text
+    assert "la consegna senza risposta: RemoteProtocolError" in text
+    assert "lo step è CANCELLED, senza aver agito" in text
+
+
+def test_f4_a_secco_launches_the_installed_chrome_only_when_it_is_asked(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The adversary, 5: with ``--con-chrome`` the code of F4 runs on the PC once, three launches
+    against the script's own Core, before the only run that counts."""
+    module = script()
+    browser = NodeBrowser()
+    monkeypatch.setattr(module, "the_browser_of_the_node", browser.built)
+    monkeypatch.setattr(
+        module, "installed_chrome", lambda: module.InstalledChrome(Path("C:/chrome.exe"), "153")
+    )
+    out = tmp_path / "Downloads" / "misura-a-secco-F.txt"
+    temporary = tmp_path / "temporanea"
+    temporary.mkdir()
+
+    code = module.main(
+        ["F", "--a-secco", "--con-chrome", "--out", str(out)],
+        ask=Tommaso(),
+        machine=FakePc(),
+        temporary=temporary,
+        echo=lambda _: None,
+        in_process=True,
+    )
+
+    text = out.read_text(encoding="utf-8")
+    assert code == 0, text
+    assert browser.launches == module.F_DRY_LAUNCHES == 3
+    assert "F4: 3 lanci; 3 arrivati alla navigazione, 3 al primo gesto" in text
+    assert list(temporary.iterdir()) == []
+
+
+@pytest.mark.parametrize(
+    "argv",
+    [
+        ["A", "--senza-carico"],
+        ["F", "--senza-carico", "--sul-mac", "legge", "t"],
+        ["F", "--con-chrome"],
+        ["E", "--a-secco", "--con-chrome"],
+    ],
+)
+def test_the_options_of_part_f_are_refused_where_they_mean_nothing(
+    argv: list[str], capsys: pytest.CaptureFixture[str]
+) -> None:
+    with pytest.raises(SystemExit) as refused:
+        script().main(argv, ask=Tommaso(), machine=FakePc(), echo=lambda _: None)
+
+    assert refused.value.code == 2
+    assert "vuole la parte F" in capsys.readouterr().err
+
+
+def test_the_browser_of_f4_is_built_as_the_node_builds_its_own_on_windows(tmp_path: Path) -> None:
+    """341 (4): the installed Chrome by its path, the closed environment, the closing of the
+    product — read from the adapter, without a launch."""
+    module = script()
+    killed: list[str] = []
+    chrome = Path("C:/Program Files/Google/Chrome/Application/chrome.exe")
+
+    browser = module.the_browser_of_the_node(asyncio.Event(), chrome, tmp_path, killed.extend)
+
+    launched = browser._launch()
+    assert launched["executable_path"] == str(chrome) and launched["chromium_sandbox"] is True
+    assert launched["env"]["PATH"] == "" and launched["env"]["TMPDIR"] == str(tmp_path)
+    assert browser._system == "Windows"
+    browser._told(("chrome.exe",))
+    assert killed == ["chrome.exe"]
