@@ -266,6 +266,10 @@ Opus 5.6 e Sonnet 5.6, perché Tommaso vuole che ELA usi sempre i modelli nuovi.
 il 2027-01-21, dopo il merge di `M13.11`, da `main`**; se `M13.11` quel giorno non è in `main`, la rilettura si fa da sola su un branch
 `docs-`, e `M14.8` viene dopo.
 
+***Annotato il 2026-12-24*** (decisione 57 del branch `m14.7-il-lavoro-su-un-progetto`): si registra fuori dalla fila **`M14.3b`** — la
+condizione «la sessione è chiusa» di `M14.3` non può fallire in produzione. **Si ripara su quel branch**, nel primo blocco di codice di
+`M14.7`, con il rosso prima; il titolo del merge porta i due id uniti da «+».
+
 - `M7.1b` — Implementata — Un test senza uno script sulla pila può aprire un socket verso il mondo
 - `M9.2` — Proposta — Le liste che restano scritte a mano
 - `M9.7` — Proposta — Ogni blocco della guida che mostra un'uscita della CLI è confrontato con la CLI
@@ -287,6 +291,7 @@ il 2027-01-21, dopo il merge di `M13.11`, da `main`**; se `M13.11` quel giorno n
 - `M13.22` — Proposta — Chrome vero sul Mac: il browser del profilo nel Chrome installato
 - `M13.24` — Proposta — Uno step su un nodo che sparisce: il task che nessuno sveglia
 - `M14.1c` — Implementata — Il caso peggiore senza prezzo: un ramo e un rifiuto che nessun produttore raggiunge
+- `M14.3b` — Proposta — «La sessione è chiusa» non può fallire in produzione
 - `M14.8` — Proposta — ELA passa a Opus 5.6 e Sonnet 5.6
 - **WhatsApp Web con il profilo di ELA**, senza un numero: nessuna milestone finché la causa della barra di
   caricamento ferma non è nota ([ADR 0065](adr/0065-browser-steps.md) §5, punto 9).
