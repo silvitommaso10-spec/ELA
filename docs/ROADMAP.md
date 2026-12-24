@@ -63,7 +63,7 @@ speso chiudeva la pagina tenuta fra due step — è una riparazione di M13.10 de
 merge porta i due id uniti da «+».
 
 ***Annotato il 2026-12-23*** (decisione 363 del branch `m13.11-il-browser-sul-pc`, approvata da Tommaso): **la prossima è `M14.7`**,
-prima della chiusura di `M13.11` e prima di `M13.23`. `M13.11` aspetta la misura della domanda del nodo, rinviata al 6 gennaio (il suo
+prima della chiusura di `M13.11` e prima di `M13.23` — finché vale, questa riga vince sull'ordine dell'elenco qui sopra. `M13.11` aspetta la misura della domanda del nodo, rinviata al 6 gennaio (il suo
 documento, «Il rinvio»), e poi la riparazione e la prova intera. **Dopo `M13.11` viene `M14.8`** (fuori dalla fila, con la rilettura del
 listino), **poi `M13.23`**: rivede l'annotazione del 2026-12-10, che metteva `M13.23` subito dopo `M13.11`. Le ragioni: `M13.23` vuole il
 PC, e una sessione guidata moltiplica le domande del nodo al Core, cioè proprio ciò che è da riparare; `M14.7` sta sul Mac e non ne

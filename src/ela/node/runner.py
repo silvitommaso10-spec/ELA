@@ -247,7 +247,8 @@ async def _enveloped(
     **And how many questions, with the slowest** (354): whichever way a tool that asks ends, the
     node writes :data:`~ela.ports.NODE_NUMBERS` beside what the tool said (:func:`counted_with`) —
     the node's numbers, never the tool's. ``refused`` carries none: a decision is refused before
-    any question.
+    any question; nor does an order that ends here before the tool is given its stop — a read
+    without its sites, a capability this node does not have.
     """
     asked = order.get("success_conditions")
     checked: tuple[VerifierPort, tuple[str, ...]] | None = None

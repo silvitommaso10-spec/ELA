@@ -59,12 +59,17 @@ quali cominciano secondo la regola recepita.
   che dà il periodo del rinnovo veloce (E6). **Ogni lancio del Chrome installato porta
   ``--user-data-dir`` su una cartella dello script, mai senza** (267 (b)): :data:`LAUNCHES` è il
   mondo chiuso dei lanci dello script, e un test lo tiene.
+* **Parte F** (risposta 341, «La parte F» della SPEC): **la domanda del nodo**, con ELA sul Mac — il
+  lavoro preso e mai eseguito (F0, F1); la domanda dopo la presa, sulla connessione tenuta e su una
+  nuova (F2); le due domande di uno step dopo un lancio del Chrome installato (F4); la stessa con
+  il carico del Mac, che si può lasciare fuori (F3.b, F3.c); la fine, dalla fermata del Mac (F5).
 
 **Le recinzioni**: nessun sito vero — le pagine le serve lo script su ``127.0.0.1`` —; ogni cartella
 di profilo sotto una cartella temporanea dello script, cancellata alla fine e verificata; **del
 Chrome installato solo il file del programma, ai percorsi esatti di ``INSTALLED_CHROME``**, e
 niente altro sotto ``%LOCALAPPDATA%\\Google\\Chrome``; **né ``_killing`` né ``_alive`` di ELA
-girano sul PC** (decisione 44): dove una chiusura di ELA passasse il suo limite, l'albero lo toglie
+girano sul PC** (decisione 44), salvo in F4, che fa girare la chiusura dell'adapter com'è sul nodo
+(la 355): dove una chiusura di ELA passasse il suo limite, l'albero lo toglie
 lo script, membro per membro, e lo dice (decisione 230, e per la parte A la risposta 233: nessun
 ``taskkill /T``). Il codice di ELA lo importa, non lo ricopia: gli argomenti e
 le opzioni dei due adapter, le costanti, la lettura di PowerShell di
@@ -8428,7 +8433,8 @@ def main(
         action="store_const",
         const="a-secco",
         dest="mode",
-        help="nessun browser lanciato, nessuna domanda; per B e C un vault finto dello script",
+        help="nessun browser lanciato, salvo con --con-chrome, e nessuna domanda; per B e C un "
+        "vault finto dello script",
     )
     parser.add_argument("--out", type=Path, default=None)
     parser.add_argument(
