@@ -73,7 +73,7 @@ tipo con `transport` e solo lì, uno status fra 100 e 599 con `status` e solo l�
 sono**: un nodo con il codice di prima manda la forma sola, il Core la prende con i dettagli vuoti, e il suo digest è quello di prima. **Il
 nodo scrive anche una riga sul suo stderr**: la capability, prima di che cosa, perché, i millisecondi. Ogni tool che chiede su un nodo
 ha il suo punto in `UNANSWERED_BEFORE`, e un test a mondo chiuso lo tiene. **Il comportamento della fermata non cambia**: né
-`QUESTION_SECONDS`, né un secondo tentativo, né le connessioni.
+`QUESTION_SECONDS`, né un secondo tentativo, né le connessioni (***le connessioni sì, dal 2026-12-24***: sotto).
 
 ***Precisato il 2026-12-23*** (la 354 di M13.11). **Ogni step di un tool che chiede, su un nodo, dice quante domande ha fatto e la più
 lenta in millisecondi**: `questions` e `slowest_question_ms`, nell'`output` della busta e fra i numeri di `TOOL_EXECUTED`. Le conta il
@@ -93,6 +93,18 @@ negative; un nodo con il codice di prima non le manda, e restano assenti.
 **prima di quale gesto**, con le parole del tool, «gesture 2 of 3»: due numeri, mai un selettore né un sito (`LATER_GESTURE`). Il Core lo
 convalida in `check_envelope` come quello della forma; il nodo scrive la stessa riga sul suo stderr. **Il comportamento della fermata non
 cambia** nemmeno qui.
+
+***Rivisto il 2026-12-24*** (la 369 di M13.11): **il nodo lascia una connessione ferma prima che la chiuda il Core.** Il client di httpx
+tiene una connessione ferma 5 s, e uvicorn, che serve il Core, la chiude dopo 5 s: una domanda partita in quell'istante trovava un Core che
+stava chiudendo, e restava senza risposta — `transport RemoteProtocolError`. Misurato con il client del nodo contro un uvicorn vero e una
+rete di 30 ms: 67 domande perse su 80, fra 4,96 e 4,99 s di silenzio, e nessuna altrove. **Il caso è del nodo**: fra la domanda alla
+navigazione e quella prima del primo gesto non parte niente verso il Core, e una pagina che ci mette 5 s ci arriva. **Adesso il client che
+`open_node_client` apre lascia una connessione ferma da più di 2 s** (`IDLE_CONNECTION_SECONDS`), e la richiesta dopo ne apre un'altra.
+**La regola è su tre numeri: quel limite più `QUESTION_SECONDS` sta sotto il tempo dopo cui il Core chiude, 2 + 2 < 5**, e un test li legge
+dove vivono — il client che il nodo apre, la costante, il server che `ela serve` costruisce —, così diventa rosso chiunque dei tre si
+muova. Il secondo che avanza è per il viaggio: l'orologio del nodo parte quando la risposta arriva, quello del Core quando la manda.
+Non cambiano `QUESTION_SECONDS`, il numero dei tentativi, il lato del Core. **Non è la spiegazione del `node.unanswered` del 2026-12-15,
+che resta aperto**: è un difetto che può dare lo stesso codice, trovato cercandola.
 
 **La storia della conformità** (la sedicesima, `the_stop_reaches_the_node_before_the_point`): il task è fermato dopo che il nodo ha
 preso la lettura e prima del punto del tool; il tool chiede, il Core dice che il task è finito, e il tool non passa; la busta dice

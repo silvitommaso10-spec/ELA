@@ -132,7 +132,7 @@ from ela.infrastructure.machine.account import (
 from ela.infrastructure.machine.browser import GONE_SECONDS, PlaywrightBrowser, _process_of
 from ela.infrastructure.machine.chrome import InstalledChrome, installed_chrome
 from ela.infrastructure.machine.windows import POWERSHELL, encoded, without_module_path
-from ela.node.client import NodeClient, Reply, open_node_client
+from ela.node.client import IDLE_CONNECTION_SECONDS, NodeClient, Reply, open_node_client
 from ela.node.runner import BUSY as NODE_BUSY
 from ela.node.runner import IDLE as NODE_IDLE
 from ela.node.runner import RENEW_AT
@@ -7151,7 +7151,9 @@ F_AFTER_THE_TAKE: Final = 0.6
 the driver's start to the navigation, 0,58–0,81 s (decision 300) — **the regime of the node**:
 the question of a step comes about that long after the take, on the connection the take used."""
 F_BETWEEN: Final = 2.0
-"""Between two questions of a series: a cadence, not a threshold."""
+"""Between two questions of a series: a cadence, not a threshold. **Since the 369** the node leaves
+a connection still for two seconds, so the request before each question may open a new one; the
+question of the kept series comes 0.6 s after it, on that one: still a connection taken again."""
 F_TWIN_SECONDS: Final = 30.0
 """How long the measure stays silent between its two readings of ``last_seen_at``: more than the
 Core's long poll (25 s by default), so a node still running would have beaten in between."""
@@ -7182,9 +7184,11 @@ F_NOT_MEASURED: Final = (
     "stessa connessione e una pausa come quella del lancio (0,6 s, E6)",
     "in F4 la pagina è dello script, sul loopback, e si carica subito: fra la domanda alla "
     "navigazione e quella prima del primo gesto la connessione al Core resta ferma poco. Su un "
-    "sito vero resta ferma quanto la pagina ci mette, e httpx e uvicorn chiudono tutti e due una "
-    "connessione ferma da 5 s: se una domanda parte mentre il Core la chiude, non ha risposta. "
-    "Quella corsa qui non si può vedere, e un «nessuna senza risposta» di F4 non la esclude",
+    "sito vero resta ferma quanto la pagina ci mette, e il Core chiude una connessione ferma da "
+    "5 s: una domanda partita mentre la chiudeva non aveva risposta. Quella corsa qui non si può "
+    "vedere, e un «nessuna senza risposta» di F4 non la esclude: dal 24 dicembre 2026 il client "
+    f"del nodo lascia una connessione ferma dopo {IDLE_CONNECTION_SECONDS:g} s, prima del Core, e "
+    "lo tengono i test di ELA, non questa misura (369)",
     "in F4 nessun gesto è fatto: le domande prima del secondo gesto e dei seguenti non ci sono; e "
     "i lanci vengono uno dietro l'altro, dove un passo vero arriva dopo la domanda lunga di lavoro",
     "il ciclo del nodo vero non gira: la misura tiene il lavoro vivo da sé, con un battito e un "

@@ -24,6 +24,7 @@ from ela.ports import STOPPING_HEADER
 __all__ = [
     "ASK_TIMEOUT_SECONDS",
     "CONNECT_TIMEOUT_SECONDS",
+    "IDLE_CONNECTION_SECONDS",
     "NodeClient",
     "Reply",
     "open_node_client",
@@ -40,6 +41,17 @@ default — and answers ``204`` if nothing arrived. A node cannot read the Core'
 this has to be a ceiling over that setting rather than equal to it, and it is deliberately far
 above: a read timeout shorter than the Core's hold would turn the normal case into a dropped
 connection every cycle. To be measured against a real node together with the rest of dec. K.
+"""
+
+IDLE_CONNECTION_SECONDS: Final = 2.0
+"""After how long still a connection is left, and the next request opens another (M13.11, 369).
+
+**The node leaves it before the Core closes it.** httpx keeps a still connection 5 s, and uvicorn,
+which serves the Core, closes it after 5 s: a request that left at that instant met a Core that was
+closing, and had no answer — 67 questions of 80 between 4.96 and 4.99 s of silence, measured with
+this client (ADR 0080 §2). The rule is on three numbers: **this limit plus the time a question may
+take stays under the time after which the Core closes**, 2 + 2 < 5, and
+``tests/api/test_the_connection_a_node_keeps.py`` reads each of them where it lives.
 """
 
 
@@ -218,8 +230,16 @@ def open_node_client(
     the conformance suite passes one that reaches the application in this process, so the stories
     are recited against the real routes without a socket — ``tests/conftest.py`` forbids the suite
     a real one, and §57 is why.
+
+    The limits are httpx's own, written out because ``httpx.Limits`` takes away the ones it is not
+    given, but for how long a still connection is kept: :data:`IDLE_CONNECTION_SECONDS`.
     """
+    limits = httpx.Limits(
+        max_connections=100, max_keepalive_connections=20, keepalive_expiry=IDLE_CONNECTION_SECONDS
+    )
     return NodeClient(
-        httpx.AsyncClient(base_url=core_url, transport=transport, timeout=CONNECT_TIMEOUT_SECONDS),
+        httpx.AsyncClient(
+            base_url=core_url, transport=transport, timeout=CONNECT_TIMEOUT_SECONDS, limits=limits
+        ),
         identity,
     )
