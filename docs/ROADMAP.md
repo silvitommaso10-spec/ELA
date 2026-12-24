@@ -70,6 +70,16 @@ PC, e una sessione guidata moltiplica le domande del nodo al Core, cioè proprio
 dipende. **Il branch di `M14.7` nasce dalla punta finale di `m13.11-il-browser-sul-pc`**, non da `main`, e il suo merge viene dopo quello
 di `M13.11`.
 
+***Annotato il 2026-12-24*** (branch `m14.7-il-lavoro-su-un-progetto`, decisioni 2 e 3 del suo blocco): tre righe, e **l'ordine non cambia**.
+
+- **Il branch di `M14.7` è nato da `66b106a`**, la punta di quel giorno, che non è finale. Ciò che `M13.11` guadagna dal 6 gennaio entra in quel
+  branch con un merge, mai con un rebase; il merge di `M14.7` viene dopo quello di `M13.11`.
+- **Nessun progetto vero, per ora.** Tommaso, il 24 dicembre alle 16:27: «aspetterei a farla lavorare sul mondo vero prima gli diamo gli
+  strumenti e poi l'addatiamo alla vita reale». È una scelta d'uso, non un limite del prodotto: `M14.7` si costruisce e si prova con un
+  progetto finto, e il primo progetto vero aspetta `M15.4`. Se valga anche per `M16.1` lo chiede il revisore a Tommaso.
+- **In conto a `M15.4`**: la vita di Tommaso — chi è, i suoi obiettivi — dentro una sessione che lavora su un progetto. `M14.7` non la porta, e
+  non lascia un campo per lei.
+
 ### Tappa 4 — ELA lavora sul codice
 
 *A che cosa serve:* ELA lavora su un progetto con una sessione di Claude Code, e poi sul proprio codice, quando
