@@ -83,6 +83,11 @@ nient'altro (un `422` altrimenti); `refused` non le ha, perché una decisione si
 domandato dice `questions` 0 e **nessuna** più lenta. ***Precisato il 2026-12-24***: non le ha nemmeno uno step che il nodo chiude **prima
 di dare al tool la sua fermata** — l'ordine di una lettura arrivato senza i siti, una capability che il nodo non ha —: nessun tool è partito.
 
+***Precisato il 2026-12-24*** (la 370 di M13.11). **I millisecondi di una domanda — questi, e quelli di una senza risposta — il nodo li
+misura con `perf_counter`.** Fino ad allora con l'orologio del ciclo di asyncio, che su Windows va a scatti di circa 15,6 ms: sul PC ogni
+numero era un multiplo di quello scatto. **Il limite di una domanda resta del ciclo**, e su Windows può scattare un poco prima dei 2 s:
+una domanda persa per `timeout` può dire 1990 ms, e la parola che decide è `timeout`, mai il numero. Il comportamento della fermata non cambia.
+
 **Sul Core le due chiavi sono assenti**: non `None` e non zero — uno zero direbbe una misura che nessuno ha fatto —, né nel risultato né
 nei numeri dell'audit, dove ogni altra chiave dichiarata e non prodotta resta `None` (ADR 0047). **Che cosa è uguale qui e là e che cosa è
 solo di un nodo lo dice il test della parità**, `tests/executive/test_local_remote_parity.py`: gli eventi, le chiavi di `TOOL_EXECUTED`,

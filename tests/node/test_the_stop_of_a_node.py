@@ -5,12 +5,14 @@ boolean ``stopped`` — everything else is no answer, and a tool does not pass i
 raises the stop's own event on a yes, and from there the stop behaves as on the Core. **The order
 of the events, never a time**: a tool of the test asks, then listens, and what reaches the envelope
 is what happened. The time of the question is a constant made short here, and what it bounds is a
-question that never answers.
+question that never answers. **And how long a question took is read on a clock the test moves**
+(370): no test here asks a real wait to be as long as it was asked to be.
 """
 
 from __future__ import annotations
 
 import asyncio
+import time
 from dataclasses import replace
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
@@ -42,6 +44,29 @@ from tests.tools.support import allowed
 POINT = "the point"
 AT_CAP = WireCode.ASSIGNMENT_AT_CAP.value
 SOON = datetime(2026, 1, 1, 12, 2, tzinfo=UTC)
+
+
+class Clock:
+    """The clock a question is measured with, moved by the test alone (370). ***Since 2026-12-24***:
+    three tests slept 0.05 s and wanted at least 50 ms, and two were red on the Windows runner with
+    47 — there the loop's clock goes by steps of about 15.6 ms, and the loop wakes a sleeper up to
+    one step early, so the wait itself may be shorter than what was asked."""
+
+    def __init__(self) -> None:
+        self.at = 1000.0
+
+    def __call__(self) -> float:
+        return self.at
+
+    def passes(self, milliseconds: int) -> None:
+        self.at += milliseconds / 1000
+
+
+@pytest.fixture
+def clock(monkeypatch: pytest.MonkeyPatch) -> Clock:
+    moved = Clock()
+    monkeypatch.setattr(node_stop, "perf_counter", moved)
+    return moved
 
 
 def answering(reply: Reply) -> Any:
@@ -238,13 +263,20 @@ def one_question(output: Any) -> None:
 # ----------------------------------------------------------------------------------------
 
 
-async def test_the_stop_counts_every_question_and_keeps_the_slowest() -> None:
+def test_a_question_is_measured_with_a_clock_that_resolves_a_millisecond() -> None:
+    """370: the number is in milliseconds, and the loop's clock on Windows goes by steps of about
+    15.6. **What this machine says of its own clock**: the runner of Windows is where it counts."""
+    assert node_stop.perf_counter is time.perf_counter
+    assert time.get_clock_info("perf_counter").resolution < 0.001
+
+
+async def test_the_stop_counts_every_question_and_keeps_the_slowest(clock: Clock) -> None:
     """354: the count, and the slowest in milliseconds — in the middle of three, so neither the
-    first nor the last. What the sleep gives is a floor, never a ceiling."""
-    waits = iter((0.0, 0.05, 0.0))
+    first nor the last. ***Since 2026-12-24*** (370) exactly, on the clock of the test."""
+    waits = iter((3, 47, 5))
 
     async def ask() -> Reply:
-        await asyncio.sleep(next(waits))
+        clock.passes(next(waits))
         return Reply(200, {"stopped": False})
 
     stop = NodeStop(ask, POINT)
@@ -254,24 +286,28 @@ async def test_the_stop_counts_every_question_and_keeps_the_slowest() -> None:
         await stop.asked(where)
 
     said = stop.numbers()
-    assert said[QUESTIONS] == 3 and said[SLOWEST_QUESTION_MS] >= 50
+    assert said == {QUESTIONS: 3, SLOWEST_QUESTION_MS: 47}
 
 
-async def test_a_question_cut_with_the_tool_is_counted_with_the_time_it_took() -> None:
-    """The tool's own time may end while a question is in flight: it was asked, and it waited."""
+async def test_a_question_cut_with_the_tool_is_counted_with_the_time_it_took(clock: Clock) -> None:
+    """The tool's own time may end while a question is in flight: it was asked, and it waited. **The
+    tool's time ends when the question is in flight**, an event and not a duration (370)."""
     never = asyncio.Event()
+    of_the_tool = asyncio.timeout(None)
 
     async def ask() -> Reply:
+        clock.passes(47)
+        of_the_tool.reschedule(0)
         await never.wait()
         raise AssertionError("never answered")
 
     stop = NodeStop(ask, POINT)
     with pytest.raises(TimeoutError):
-        async with asyncio.timeout(0.05):
+        async with of_the_tool:
             await stop.asked(POINT)
 
-    said = stop.numbers()
-    assert said[QUESTIONS] == 1 and said[SLOWEST_QUESTION_MS] >= 50
+    assert of_the_tool.expired(), "it was the tool's time that ended, not the question's"
+    assert stop.numbers() == {QUESTIONS: 1, SLOWEST_QUESTION_MS: 47}
 
 
 async def test_a_tool_that_fell_says_its_questions_too(
@@ -365,14 +401,17 @@ async def test_every_tool_that_asks_declares_the_two_numbers_and_no_other_does(
 
 @pytest.mark.parametrize("why", ["status", "transport", "timeout"])
 async def test_a_question_with_no_answer_says_why_before_what_and_how_long(
-    monkeypatch: pytest.MonkeyPatch, why: str
+    monkeypatch: pytest.MonkeyPatch, clock: Clock, why: str
 ) -> None:
     """340: the closed vocabulary of why — ``timeout``; ``transport`` with the name of the type;
-    ``status`` with the status —, the point in the tool's words, the milliseconds waited."""
+    ``status`` with the status —, the point in the tool's words, the milliseconds waited — exactly,
+    on the clock of the test (370). The constant made short only ends a question that never
+    answers: it is not what is measured."""
     monkeypatch.setattr(node_stop, "QUESTION_SECONDS", 0.05)
     never = asyncio.Event()
 
     async def ask() -> Reply:
+        clock.passes(47)
         if why == "transport":
             raise httpx.ReadError("the Core went away")
         if why == "timeout":
@@ -387,9 +426,7 @@ async def test_a_question_with_no_answer_says_why_before_what_and_how_long(
     assert (asked.why, asked.before) == (why, POINT)
     assert asked.transport == ("ReadError" if why == "transport" else None)
     assert asked.status == (503 if why == "status" else None)
-    assert type(asked.waited_ms) is int and asked.waited_ms >= 0
-    if why == "timeout":
-        assert asked.waited_ms >= 50, "the time of a question, made short"
+    assert type(asked.waited_ms) is int and asked.waited_ms == 47
 
 
 def test_every_tool_that_asks_on_a_node_asks_before_a_point_the_core_knows() -> None:

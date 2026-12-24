@@ -13,13 +13,16 @@ boolean ``stopped``, a failure of the transport, and no answer within :data:`QUE
 for the whole question. A tool does not pass its point then: :class:`~ela.ports.CoreUnanswered`.
 
 **And it counts** (354): how many questions this call asked and how long the slowest took, for the
-envelope of the step, however the step ends.
+envelope of the step, however the step ends. Measured with ``perf_counter`` and not with the loop's
+clock (370), which on Windows goes by steps of about 15.6 ms; the limit of a question stays the
+loop's, and there it may fall a little before its time.
 """
 
 from __future__ import annotations
 
 import asyncio
 from collections.abc import Awaitable, Callable
+from time import perf_counter
 from typing import Any, Final
 
 import httpx
@@ -105,8 +108,7 @@ class NodeStop:
         """**And when there is no answer, why, before what and how long** (M13.11, 340; ADR 0080):
         :class:`~ela.ports.Unanswered`, which the envelope carries and the node's line says. Until
         2026-12-15 the message knew the type and the status, and the envelope threw them away."""
-        loop = asyncio.get_running_loop()
-        began = loop.time()
+        began = perf_counter()
         failed: TimeoutError | httpx.TransportError | None = None
         reply: Reply | None = None
         self._questions += 1
@@ -118,7 +120,7 @@ class NodeStop:
         finally:
             # One measure per question (354), the one its error says too — and one for a question
             # cut with the tool, whose own time ended while it was in flight.
-            waited = max(0, round((loop.time() - began) * 1000))
+            waited = max(0, round((perf_counter() - began) * 1000))
             self._slowest = max(self._slowest, waited)
         if isinstance(failed, httpx.TransportError):
             kind = type(failed).__name__
