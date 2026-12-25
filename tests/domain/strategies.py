@@ -73,6 +73,8 @@ from ela.domain import (
     ProviderRequest,
     ProviderResult,
     ProviderUsage,
+    Question,
+    QuestionCause,
     RawCapture,
     RawHeardSegment,
     RawHeardToken,
@@ -468,6 +470,31 @@ approvals = st.builds(
     responded_by=_optional(texts),
     expires_at=_optional(utc_datetimes),
     metadata=json_mappings,
+)
+
+
+def texts_of(least: int, most: int) -> st.SearchStrategy[str]:
+    return st.text(min_size=least, max_size=most)
+
+
+answers = st.fixed_dictionaries(
+    {"answer": texts_of(1, 40), "answered_at": utc_datetimes, "answered_by": texts},
+    optional={"heard_at": utc_datetimes},
+)
+
+questions = st.one_of(st.just({}), answers).flatmap(
+    lambda answer: st.builds(
+        Question,
+        id=uuids,
+        created_at=utc_datetimes,
+        project_id=uuids,
+        session_id=texts_of(1, 40),
+        model=texts_of(1, 40),
+        cause=st.sampled_from(QuestionCause),
+        text=texts_of(1, 80),
+        choices=st.lists(texts_of(1, 20), max_size=6).map(tuple),
+        **{name: st.just(value) for name, value in answer.items()},
+    )
 )
 
 policy_authorizations = st.builds(
@@ -866,6 +893,7 @@ MODEL_STRATEGIES: Final[dict[type[BaseModel], st.SearchStrategy[BaseModel]]] = {
     domain.CapabilitySpec: capability_specs,
     domain.PermissionDecision: permission_decisions,
     domain.Approval: approvals,
+    domain.Question: questions,
     domain.Authorization: authorizations,
     domain.AuditEvent: audit_events,
     domain.ModelRoute: model_routes,

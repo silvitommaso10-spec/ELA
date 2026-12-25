@@ -1041,6 +1041,9 @@ STOP_TYPES = frozenset({"TaskStop", STOP_OF_A_CALL, "NodeStop"})
 """``NodeStop`` since 2026-12-10 (M13.11, ADR 0080 §2): the node's stop is one per call too."""
 CONSTRUCTOR = "__init__"
 RESPOND_METHOD = "respond"
+# Rule 79 (M14.7, ADR 0083 §9): the answer to a question of a session, recorded in one place.
+ANSWER_METHOD = "record_answer"
+QUESTION_CLOSER = Path("api") / "questions.py"
 # Rule 18 (ADR 0014 §10): the module of the verifiers, and the shared path classification the
 # tool and the verifier both use, have no path that writes — and, from M13.2, the identity of the
 # terminal's programs, which the tool and its verifier share the same way.
@@ -3073,6 +3076,31 @@ def check_approval_responders(pkg_root: Path) -> list[Violation]:
     return found
 
 
+def check_questions_answered_only_by_the_user(pkg_root: Path) -> list[Violation]:
+    """Rule 79: one module of ``src/ela`` records the answer to a question (M14.7, ADR 0083 §9).
+
+    The twin of rule 19. A session that works on a project stops to ask the user, and what it may
+    do next is the answer: neither ELA nor a session may write one. The one caller of
+    :data:`ANSWER_METHOD` is :data:`QUESTION_CLOSER`, by path: the module of the API where the user
+    reaches ELA. The definitions — the port, the SQL store, the fake — are not calls.
+
+    A heuristic on the name, which is why the port's method is called like nothing else: a call
+    through ``getattr`` is not seen.
+    """
+    rule = "question-answered-only-by-the-user"
+    found: list[Violation] = []
+    for path in _source_files(pkg_root):
+        if path.relative_to(pkg_root) == QUESTION_CLOSER:
+            continue
+        name = module_name(path, pkg_root)
+        found.extend(
+            Violation(rule, name, f".{ANSWER_METHOD}", node.lineno)
+            for node in walked(parsed(path))
+            if isinstance(node, ast.Attribute) and node.attr == ANSWER_METHOD
+        )
+    return found
+
+
 def check_verifier_read_only(pkg_root: Path) -> list[Violation]:
     """Rule 18: ``tools/verifiers.py``, ``tools/paths.py`` and ``tools/programs.py`` have no path
     that writes (ADR 0014 §10, decision I; review of M5.2 for the shared classification; M13.2 for
@@ -4924,6 +4952,7 @@ RULES: dict[str, Rule] = {
     "a-model-is-born-in-models": check_a_model_is_born_in_models,
     "every-launch-is-named": check_every_launch_is_named,
     "a-fence-is-written-in-one-place": check_a_fence_is_written_in_one_place,
+    "question-answered-only-by-the-user": check_questions_answered_only_by_the_user,
 }
 
 
@@ -5484,6 +5513,22 @@ CONSTANTS: tuple[Constant, ...] = (
     Constant("a-model-is-born-in-models", "MODELS_MODULE", EXEMPTION, adr="ADR 0077"),
     Constant(
         "a-model-is-born-in-models",
+        "ROOT_PACKAGE",
+        SUBJECT,
+        why=INEVITABLE,
+        reason=_THE_PACKAGE_ITSELF,
+    ),
+    # question-answered-only-by-the-user (rule 79, M14.7)
+    Constant("question-answered-only-by-the-user", "ANSWER_METHOD", DETECTOR),
+    Constant(
+        "question-answered-only-by-the-user",
+        "QUESTION_CLOSER",
+        EXEMPTION,
+        by=WHOLE,
+        adr="ADR 0083 §9",
+    ),
+    Constant(
+        "question-answered-only-by-the-user",
         "ROOT_PACKAGE",
         SUBJECT,
         why=INEVITABLE,

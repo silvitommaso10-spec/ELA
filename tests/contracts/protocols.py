@@ -51,6 +51,7 @@ REQUIRED_PORTS = frozenset(
         "AgentSession",
         "TaskPages",
         "ProjectSession",
+        "QuestionStore",
     }
 )
 """The eleven ports of M1.3, the two of M5.1 (ADR 0013: the audited Guardian, the tools), the
@@ -71,8 +72,9 @@ leaves with the key; ``Gestures``, the room where every gesture becomes a child 
 ``AgentSession``, a session of Claude Code launched as a program), and the two of M13.9 (ADR 0063:
 ``Vault``, the passwords that stay in the vault; ``AccountBrowser``, the browser with the profile
 that lasts), and ``TaskPages`` from M13.10 (ADR 0065 §3: where the page a step leaves waits for
-the step that continues on it), and ``ProjectSession`` from M14.7 (ADR 0083 §7: a session on the
-user's own subscription, in the fences of the kernel), by name."""
+the step that continues on it), and the two of M14.7 (ADR 0083: ``ProjectSession``, a session on the
+user's own subscription, in the fences of the kernel; ``QuestionStore``, what such a session asks
+the user), by name."""
 
 
 def is_protocol(obj: object) -> bool:

@@ -103,6 +103,10 @@ def test_models_without_a_json_payload_are_the_expected_ones() -> None:
     declared would one day be put (§59; ADR 0062). ``PolicyBounds`` carries one — the limits, by
     name — and is checked where the others are.
 
+    ``Question`` joined in M14.7 without a bag: what a session asked and what the user answered are
+    typed fields of the store, and a mapping beside them would be where the words of either would
+    one day go on to the audit (ADR 0083 §9).
+
     ``PolicyWords`` joined in M13.14 without a bag: two sentences a preview shows, and a mapping
     beside them would be where a third, undeclared promise would one day be put (ADR 0068).
     """
@@ -129,6 +133,7 @@ def test_models_without_a_json_payload_are_the_expected_ones() -> None:
         "PolicyTerms",
         "PolicyWords",
         "ProviderUsage",
+        "Question",
         "RawCapture",
         "RawHeardSegment",
         "RawHeardToken",

@@ -70,6 +70,8 @@ INVOCATIONS: dict[str, tuple[str, ...]] = {
     ),
     "policy list": ("policy", "list"),
     "policy revoke": ("policy", "revoke", MISSING),
+    "question list": ("question", "list"),
+    "question answer": ("question", "answer", MISSING, "sì"),
     "vault status": ("vault", "status"),
     "vault open": ("vault", "open"),
     "vault close": ("vault", "close"),

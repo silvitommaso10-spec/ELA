@@ -17,11 +17,11 @@ import pytest
 from claude_agent_sdk import AssistantMessage, RateLimitEvent, ResultMessage, SystemMessage
 from claude_agent_sdk.types import RateLimitInfo
 
-from ela.domain import ProjectId, QuestionCause
+from ela.domain import ErrorMetadata, ProjectId, QuestionCause
 from ela.infrastructure.machine.fences import session as module
 from ela.infrastructure.machine.fences.copies import Taken
 from ela.infrastructure.machine.fences.legs import QUESTIONS_MOST
-from ela.infrastructure.machine.fences.session import RECORDED, FencedProjectSession
+from ela.infrastructure.machine.fences.session import RECORDED, FencedProjectSession, NoProjects
 from ela.infrastructure.machine.fences.workshop import Workshop
 from ela.ports import (
     COPY_NOT_MADE,
@@ -29,8 +29,10 @@ from ela.ports import (
     LIMITS_REACHED,
     LOGIN_EXPIRED,
     MODEL_GONE,
+    NO_FENCE,
     NOT_CLOSED,
     NOT_ON_SUBSCRIPTION,
+    RECORD_GONE,
     SESSION_BROKE,
     SESSION_STOPPED,
     AskedQuestion,
@@ -320,6 +322,42 @@ async def test_a_program_that_goes_away_under_its_reader_broke(session: Session)
     end = await session.work()
     assert code(end) == SESSION_BROKE
     assert end.error is not None and "ConnectionError" in end.error.message
+
+
+async def test_a_record_that_is_gone_is_said_by_name(session: Session) -> None:
+    """The program refuses to start, before any word: the leg can begin again without it."""
+
+    def refuses() -> None:
+        raise RuntimeError("No conversation found with session ID: s-0")
+
+    session.claude.on_connect = refuses
+    end = await session.work(resume="s-0")
+    assert (code(end), end.session_id, end.closed) == (RECORD_GONE, None, True)
+    assert not any(isinstance(one, tuple) for one in session.claude.log)
+
+
+async def test_a_question_outlives_the_program_that_asked_it(session: Session) -> None:
+    """The session's name is in its first message: a question is kept with it, whatever comes
+    after."""
+
+    async def asks() -> None:
+        await session.claude.use("ask", ASKING)
+
+    session.claude.says = [init(session_id="s-7"), asks, RuntimeError("it went away")]
+    end = await session.work()
+    assert (code(end), end.session_id) == (SESSION_BROKE, "s-7")
+    assert [one.text for one in end.questions] == ["Which colour?"]
+
+
+async def test_where_there_is_no_fence_every_gesture_says_why() -> None:
+    port = NoProjects("no kernel to ask")
+    assert isinstance(port, ProjectSession)
+    project = ProjectId(uuid4())
+    end = await port.work(ProjectLeg(project, "begin", "Build it.", "opus"))
+    for error in (await port.open(project, None), await port.take_out(project), end.error):
+        assert error == ErrorMetadata(code=NO_FENCE, message="no kernel to ask")
+    assert (end.session_id, end.questions, end.closed) == (None, (), True)
+    assert await port.stop(project) and await port.sweep() == 0
 
 
 async def test_a_stop_before_the_first_word_leaves_it_unsaid(session: Session) -> None:

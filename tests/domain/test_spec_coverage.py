@@ -78,6 +78,7 @@ LATER_ADDITIONS = frozenset(
         "PolicyWords",
         "Covered",
         "SessionCover",
+        "Question",
     }
 )
 """Models a later milestone added, each argued in its own ADR.
@@ -123,6 +124,10 @@ what keeps a snapshot out of an audit event and out of a provider request.
 — issued, then consumed or expired — and a store of its own, :class:`~ela.ports.EnrollmentStore`.
 It is not a ``Device`` because until it is consumed no node exists, and a row that said otherwise
 would be a node nobody can reach. It keeps the hash of the code and never the code (D3).
+
+``Question`` (M14.7, ADR 0083 §9) is an entity too: what a session that works on a project asks the
+user, open until it is answered, once, and never expired. It is not an ``Approval``, which
+authorises one call of one capability and ends: an answer authorises nothing.
 
 ``Assignment`` (M12.2, ADR 0038) is the second: a call to ``Tool.execute`` handed to a node that
 is not this process, with a life — offered, claimed, delivered or expired — and a store of its own,

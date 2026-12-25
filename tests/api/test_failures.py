@@ -92,6 +92,7 @@ from ela.ports import (
     EnrollmentRoleError,
     IdentityConflictError,
     NotFoundError,
+    QuestionAlreadyAnsweredError,
     WireCode,
 )
 from ela.tasks.errors import GraphError, TaskError
@@ -109,6 +110,7 @@ from tests.api.support import (
 from tests.api.test_console_policies import FIELDS, a_console, posted
 from tests.api.test_nodes import enrolled
 from tests.api.test_nodes_work import ENVELOPE, taken
+from tests.contracts.test_question_store import OPEN as OPEN_QUESTION
 
 
 @dataclass(frozen=True, slots=True)
@@ -199,6 +201,15 @@ async def an_answer_that_contradicts_the_one_already_recorded(live: Live) -> Res
     task_id, approval_id = await waiting(live)
     await live.client.post(f"/tasks/{task_id}/approve", json={"approval_id": approval_id})
     return await live.client.post(f"/tasks/{task_id}/deny", json={"approval_id": approval_id})
+
+
+async def a_second_answer_to_a_question_of_a_session(live: Live) -> Response:
+    """The first is given by hand, in the store: the route would start the session."""
+    question = OPEN_QUESTION
+    await live.ela.questions.add(question)
+    now = live.ela.clock.now()
+    await live.ela.questions.record_answer(question.id, answer="a", answered_by="b", now=now)
+    return await live.client.post(f"/questions/{question.id}/answer", json={"answer": "c"})
 
 
 async def a_trail_somebody_rewrote_under_the_triggers(live: Live) -> Response:
@@ -528,6 +539,15 @@ RAISED: tuple[Raised, ...] = (
         "not_answerable",
         "already GRANTED",
         an_answer_that_contradicts_the_one_already_recorded,
+    ),
+    Raised(
+        QuestionAlreadyAnsweredError,
+        "POST",
+        "/questions/{question_id}/answer",
+        409,
+        "not_answerable",
+        "already has its answer",
+        a_second_answer_to_a_question_of_a_session,
     ),
     Raised(
         AuditChainError,

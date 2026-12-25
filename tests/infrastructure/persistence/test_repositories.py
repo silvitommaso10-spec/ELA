@@ -23,6 +23,7 @@ from ela.infrastructure.persistence import (
     SqlAuditLog,
     SqlAuthorizationStore,
     SqlExecutionResultStore,
+    SqlQuestionStore,
     SqlTaskRepository,
     make_engine,
 )
@@ -32,8 +33,10 @@ from ela.ports import (
     AuthorizationExhaustedError,
     AuthorizationRevokedError,
     NotFoundError,
+    QuestionAlreadyAnsweredError,
 )
 from tests.contracts.test_approval_store import PENDING as PENDING_APPROVAL
+from tests.contracts.test_question_store import OPEN as OPEN_QUESTION
 from tests.contracts.test_task_repository import CHILD, OTHER_TASK
 from tests.domain.examples import (
     APPROVAL,
@@ -359,6 +362,42 @@ async def test_concurrent_answers_to_one_request_let_exactly_one_through(file_ur
         assert await store.get(PENDING_APPROVAL.id) == answered[0]
     finally:
         await engine.dispose()
+
+
+async def test_concurrent_answers_to_one_question_keep_exactly_one(file_url: str) -> None:
+    engine = make_engine(file_url)
+    try:
+        await create_schema(engine)
+        store = SqlQuestionStore(engine)
+        await store.add(OPEN_QUESTION)
+        outcomes = await asyncio.gather(
+            *(
+                store.record_answer(
+                    OPEN_QUESTION.id, answer=f"answer {i}", answered_by=f"user-{i}", now=NOW
+                )
+                for i in range(20)
+            ),
+            return_exceptions=True,
+        )
+        kept = [one for one in outcomes if not isinstance(one, BaseException)]
+        assert len(kept) == 1
+        refused = [one for one in outcomes if isinstance(one, BaseException)]
+        assert all(isinstance(one, QuestionAlreadyAnsweredError) for one in refused)
+        assert await store.get(OPEN_QUESTION.id) == kept[0]
+    finally:
+        await engine.dispose()
+
+
+async def test_an_answer_is_one_conditional_update_in_sql(
+    engine: AsyncEngine, statements: Attach
+) -> None:
+    store = SqlQuestionStore(engine)
+    await store.add(OPEN_QUESTION)
+    recorded = statements(engine)
+    await store.record_answer(OPEN_QUESTION.id, answer="green", answered_by="tommaso", now=NOW)
+    (statement,) = [one for one in recorded() if one.startswith("UPDATE questions")]
+    assert "SET answer=?, answered_at=?, answered_by=?" in statement
+    assert "questions.answer IS NULL" in statement
 
 
 async def test_respond_is_one_conditional_update_in_sql(

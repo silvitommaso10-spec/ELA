@@ -20,6 +20,7 @@ from ela.domain import (
     ExecutionResult,
     PlanAuthor,
     PlanAuthorKind,
+    Question,
     Task,
     TaskEvent,
     TaskPlan,
@@ -39,6 +40,8 @@ from ela.infrastructure.persistence.mappers import (
     event_to_row,
     plan_to_row,
     plan_values,
+    question_to_row,
+    question_values,
     result_to_row,
     result_values,
     row_to_approval,
@@ -49,6 +52,7 @@ from ela.infrastructure.persistence.mappers import (
     row_to_enrollment,
     row_to_event,
     row_to_plan,
+    row_to_question,
     row_to_result,
     row_to_task,
     task_to_row,
@@ -61,12 +65,14 @@ from ela.infrastructure.persistence.orm import (
     AuthorizationRow,
     DeviceRow,
     ExecutionResultRow,
+    QuestionRow,
     TaskEventRow,
     TaskPlanRow,
     TaskRow,
 )
 from tests.contracts.test_approval_store import PENDING
 from tests.contracts.test_execution_result_store import BARE as BARE_RESULT
+from tests.contracts.test_question_store import OPEN as OPEN_QUESTION
 from tests.contracts.test_task_repository import CHILD
 from tests.domain.examples import (
     APPROVAL,
@@ -78,6 +84,7 @@ from tests.domain.examples import (
     EXECUTION_RESULT,
     MODEL_AUTHOR,
     POLICY_AUTHORIZATION,
+    QUESTION,
     SINGLE_USE_AUTHORIZATION,
     TASK,
     TASK_EVENT,
@@ -169,6 +176,11 @@ def test_audit_event_round_trip(event: AuditEvent) -> None:
 @pytest.mark.parametrize("approval", [APPROVAL, PENDING], ids=["answered", "pending"])
 def test_approval_round_trip(approval: Approval) -> None:
     assert row_to_approval(approval_to_row(approval)) == approval
+
+
+@pytest.mark.parametrize("question", [QUESTION, OPEN_QUESTION], ids=["heard", "open"])
+def test_question_round_trip(question: Question) -> None:
+    assert row_to_question(question_to_row(question)) == question
 
 
 @pytest.mark.parametrize("result", [EXECUTION_RESULT, BARE_RESULT], ids=["full", "bare"])
@@ -335,6 +347,10 @@ def test_audit_event_mapper_covers_every_field() -> None:
 
 def test_approval_mapper_covers_every_field() -> None:
     assert unmapped(Approval, approval_values(APPROVAL), ApprovalRow.__table__) == set()
+
+
+def test_question_mapper_covers_every_field() -> None:
+    assert unmapped(Question, question_values(QUESTION), QuestionRow.__table__) == set()
 
 
 def test_result_mapper_covers_every_field() -> None:

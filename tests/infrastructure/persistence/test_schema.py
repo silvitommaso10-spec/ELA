@@ -57,19 +57,20 @@ POLICY: Final = ("authorizations.bounds", "authorizations.revoked_at")
         ("0012", (*POLICY, "execution_results.worst_case", "task_plans.author")),
         ("0013", (*POLICY, "task_plans.author")),
         ("0014", POLICY),
+        ("0015", ()),
     ],
 )
-async def test_a_database_left_behind_lacks_its_columns_and_no_table(
+async def test_a_database_left_behind_lacks_its_columns_and_the_table_of_m14_7(
     tmp_path: Path, revision: str, lacking: tuple[str, ...]
 ) -> None:
     """M17.2b decisione 6: the precondition built as it happens — a database that ``alembic`` took
     to ``0011``, the revision before the hour of an outcome, and not a column taken away by hand.
     And ``0012``, the revision before the reservation's amount (M14.1), ``0013``, the revision
     before the author of a plan (M14.2), and ``0014``, the revision before the policies (M13.12):
-    every database that ran before this branch.
+    every database that ran before this branch. ``0015`` is the one before the questions of the
+    sessions (M14.7), and lacks nothing but their table — as every one before it does.
 
-    The tables are all there, so the check of the tables says nothing; the columns are what is
-    missing, and they are what the start-up has to name.
+    The columns are what the check of the tables cannot see, and what the start-up has to name.
     """
     from alembic import command
 
@@ -80,7 +81,7 @@ async def test_a_database_left_behind_lacks_its_columns_and_no_table(
     command.upgrade(config_for(database), revision)
     engine = make_engine(f"sqlite:///{database.as_posix()}")
     try:
-        assert await missing_tables(engine) == ()
+        assert await missing_tables(engine) == ("questions",)
         assert await missing_columns(engine) == lacking
     finally:
         await engine.dispose()

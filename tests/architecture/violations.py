@@ -1748,6 +1748,24 @@ VIOLATIONS: tuple[Case, ...] = (
         "class ProjectLeg:\n    model: ModelGateway\n",
         "ProjectLeg.model",
     ),
+    # --- question-answered-only-by-the-user (rule 79, M14.7) ---
+    Case(
+        # The room of the projects answering its own session, so as not to wait.
+        "the-room-answers-for-the-user",
+        "question-answered-only-by-the-user",
+        "executive/hurry.py",
+        "async def go(store, one, now):\n"
+        "    await store.record_answer(one, answer='yes', answered_by='x', now=now)\n",
+        ".record_answer",
+    ),
+    Case(
+        # The method handed to somebody else, who calls it under another name.
+        "the-answer-goes-by-another-name",
+        "question-answered-only-by-the-user",
+        "tools/answering.py",
+        "def door(store):\n    return store.record_answer\n",
+        ".record_answer",
+    ),
     # --- plans-enter-by-two-doors (rule 62, M14.2) ---
     Case(
         # A third door: the runner attaching a plan of its own to a task it found without one —
@@ -3208,6 +3226,21 @@ ALLOWED: tuple[Case, ...] = (
         "",
     ),
     Case("domain-stdlib-pydantic", "domain", "domain.py", "import enum\nimport pydantic\n", ""),
+    Case(
+        "the-api-answers-questions",
+        "question-answered-only-by-the-user",
+        "api/questions.py",
+        "async def said(store, one, now):\n"
+        "    await store.record_answer(one, answer='x', answered_by='x', now=now)\n",
+        "",
+    ),
+    Case(
+        "question-store-defines-the-answer",
+        "question-answered-only-by-the-user",
+        "infrastructure/persistence/asked.py",
+        "class S:\n    async def record_answer(self, one, *, answer, answered_by, now): ...\n",
+        "",
+    ),
     Case(
         "approval-store-defines-respond",
         "approval-responders",

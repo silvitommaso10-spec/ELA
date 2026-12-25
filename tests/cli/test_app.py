@@ -56,6 +56,8 @@ def test_every_command_of_the_milestone_is_there() -> None:
         "policy create",
         "policy list",
         "policy revoke",
+        "question list",
+        "question answer",
         "vault status",
         "vault open",
         "vault close",
@@ -75,7 +77,7 @@ async def test_the_help_lists_the_groups_without_reaching_ela(cli: Cli) -> None:
     result = await cli("--help")
 
     assert result.exit_code == 0
-    for group in ("task", "audit", "device", "provider", "policy", "vault", "browser"):
+    for group in ("task", "audit", "device", "provider", "policy", "question", "vault", "browser"):
         assert group in result.stdout
 
 
