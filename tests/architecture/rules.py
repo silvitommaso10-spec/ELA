@@ -2329,6 +2329,13 @@ LAUNCHES = frozenset(
             "the binary of the agent, asked its version; no browser",
         ),
         (
+            "infrastructure/machine/agent.py",
+            "_started_at",
+            "create_subprocess_exec",
+            "ps, the system's own program at its absolute path: when one process started (M14.3b); "
+            "no browser",
+        ),
+        (
             "infrastructure/machine/browser.py",
             "PlaywrightBrowser._begun",
             "launch",

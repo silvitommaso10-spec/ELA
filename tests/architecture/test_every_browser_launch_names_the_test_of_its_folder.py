@@ -65,6 +65,7 @@ NO_BROWSER: Final[frozenset[Launch]] = frozenset(
             "ClaudeAgentSession._is_the_binary",
             "create_subprocess_exec",
         ),
+        ("infrastructure/machine/agent.py", "_started_at", "create_subprocess_exec"),
         ("infrastructure/machine/browser.py", "PlaywrightBrowser._driver", "async_playwright"),
         ("infrastructure/machine/browser.py", "_processes", "create_subprocess_exec"),
         ("infrastructure/machine/browser.py", "_profiles", "create_subprocess_exec"),
