@@ -19,6 +19,7 @@ from ela.infrastructure.machine.fences import login as module
 from ela.infrastructure.machine.fences.login import LoginEnd, Outcome, is_kept, log_in
 from ela.infrastructure.machine.fences.way_out import WayOut
 from tests.infrastructure.machine.fences.support import (
+    WAITED_SECONDS,
     Bench,
     ScriptedKernel,
     bench,
@@ -65,8 +66,10 @@ class Login:
         keyboard: int,
         *,
         listening: module.Listening = nowhere,
-        seconds: float = 20.0,
+        seconds: float = float("inf"),
     ) -> LoginEnd:
+        """Its time is never over, but where a test says so: a Mac with four suites going took
+        more than twenty seconds to start a program it had not seen before (2026-12-25)."""
         return await log_in(
             self.made.shop,
             WayOut(9),
@@ -214,22 +217,48 @@ async def test_a_login_nobody_can_look_at_is_stopped(
     tmp_path: Path, terminal: tuple[int, int], monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """The kernel cannot tell the ports of this Mac apart from the others: it is ELA that looks.
-    When the program that looks does not answer, nobody is looking, and the login does not go on."""
-    looking = tmp_path / "looking"
-    monkeypatch.setattr(
-        module, "LSOF", str(script(tmp_path / "lsof", f"echo $$ > {looking}; exec sleep 60"))
-    )
-    monkeypatch.setattr(module, "LOOKED_SECONDS", 1.0)
-    login = Login(tmp_path, f"{ADDRESS}; exec sleep 5")
+    When the program that looks does not answer, nobody is looking, and the login does not go on.
+    The first look waits for the address, with all the time it wants; only the second is short."""
+    monkeypatch.setattr(module, "LOOKED_SECONDS", WAITED_SECONDS + 10)
+    login = Login(tmp_path, f"{ADDRESS}; exec sleep 60")
+    looked = 0
 
-    async def once_it_began(pid: int) -> tuple[str, ...]:
+    async def nobody_the_second_time(pid: int) -> tuple[str, ...]:
+        nonlocal looked
+        looked += 1
+        if looked > 1:
+            await asyncio.Event().wait()
         await until(lambda: b"https://" in login.shown, "the address")
-        return await module._listening(pid)
+        monkeypatch.setattr(module, "LOOKED_SECONDS", 0.01)
+        return ()
 
-    ended = await login.run(terminal[1], listening=once_it_began)
+    ended = await login.run(terminal[1], listening=nobody_the_second_time)
     assert ended == LoginEnd(Outcome.NOT_FINISHED, "nobody could say where it was listening")
-    with pytest.raises(ProcessLookupError):
-        os.kill(int(looking.read_text(encoding="utf-8")), 0)
+    assert looked == 2
+
+
+async def test_the_program_that_looks_does_not_outlive_the_look(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    looking = tmp_path / "looking"
+    written = f"echo $$ > {looking}.new; mv {looking}.new {looking}"  # whole, when it is there
+    lsof = script(tmp_path / "lsof", f"{written}; exec sleep 60")
+    monkeypatch.setattr(module, "LSOF", str(lsof))
+    going = asyncio.ensure_future(module._listening(7))
+    await until(looking.exists, "the program that looks")
+    going.cancel()
+    with pytest.raises(asyncio.CancelledError):
+        await going
+    pid = int(looking.read_text(encoding="utf-8"))
+
+    def gone() -> bool:
+        try:
+            os.kill(pid, 0)
+        except ProcessLookupError:
+            return True
+        return False
+
+    await until(gone, "its end")
 
 
 async def test_where_a_program_listens_is_read_from_the_system(

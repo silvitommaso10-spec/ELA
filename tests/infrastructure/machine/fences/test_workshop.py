@@ -20,6 +20,7 @@ from tests.infrastructure.machine.fences.support import (
     NEVER,
     Bench,
     ScriptedKernel,
+    a_git,
     bench,
     no_fence,
     script,
@@ -155,7 +156,8 @@ def test_the_certificates_of_a_test_are_a_file_of_the_fence(tmp_path: Path) -> N
 async def test_a_session_may_start_when_every_fence_holds(
     tmp_path: Path, taken_for_whole: None, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    monkeypatch.setattr("ela.infrastructure.machine.fences.workshop.GIT", "/bin/cat")
+    git = a_git(tmp_path / "bin")
+    monkeypatch.setattr("ela.infrastructure.machine.fences.workshop.GIT", git)
     made, kernel = scripted(tmp_path)
     assert made.shop.prepare() is None
     answering(made, "exit 44")

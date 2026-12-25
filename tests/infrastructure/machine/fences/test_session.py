@@ -19,6 +19,7 @@ from claude_agent_sdk.types import RateLimitInfo
 
 from ela.domain import ErrorMetadata, ProjectId, QuestionCause
 from ela.infrastructure.machine.fences import session as module
+from ela.infrastructure.machine.fences import workshop as workshop_module
 from ela.infrastructure.machine.fences.copies import Taken
 from ela.infrastructure.machine.fences.legs import QUESTIONS_MOST
 from ela.infrastructure.machine.fences.session import RECORDED, FencedProjectSession, NoProjects
@@ -45,6 +46,7 @@ from ela.ports import (
 from tests.infrastructure.machine.fences.support import (
     Bench,
     ScriptedKernel,
+    a_git,
     bench,
     no_fence,
     script,
@@ -140,6 +142,7 @@ class Session:
 @pytest.fixture
 def session(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Session:
     kernel, claude = ScriptedKernel(), Claude()
+    monkeypatch.setattr(workshop_module, "GIT", a_git(tmp_path / "bin"))
     made = bench(tmp_path, kernel, sandbox=no_fence(tmp_path / "bin"), held=0.05)
     assert made.shop.prepare() is None
     made.login()

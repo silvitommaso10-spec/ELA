@@ -22,7 +22,6 @@ import asyncio
 import os
 import re
 import signal
-import termios
 from collections.abc import Awaitable, Callable
 from contextlib import suppress
 from dataclasses import dataclass
@@ -107,6 +106,8 @@ async def log_in(
 ) -> LoginEnd:
     """Run ``claude auth login`` in its fence, on the terminal of ``keyboard``, until it ends. The
     terminal is put back as it was, however it ends."""
+    import termios  # Windows has none, and a node there imports this module
+
     places = workshop.places
     fence = workshop.head(proxy.port, terminal=Path(os.ttyname(keyboard)))
     term = os.environ.get("TERM", "xterm-256color")
@@ -169,6 +170,8 @@ async def _read(
 ) -> str | None:
     """What Claude Code prints, shown as it comes; how it began and how it ended are kept.
     After its question the terminal is raw, and Ctrl-C would reach nobody: it is given back."""
+    import termios
+
     assert process.stdout is not None
     asked = False
     while data := await process.stdout.read(4096):

@@ -21,6 +21,7 @@ import asyncio
 import signal
 from collections.abc import Sequence
 from contextlib import suppress
+from pathlib import Path
 from typing import Final, Protocol, cast
 
 from ela.infrastructure.machine.fences.kernel import Question
@@ -94,13 +95,13 @@ class FencedLauncher:
         try:
             if waits and await held is not True:
                 await _killed(transport, watching)
-                return Ran(Ending.NOT_STARTED, failure=_why(watching))
+                return Ran(Ending.NOT_STARTED, failure=await _said(watching, NOT_HELD))
             typing = cast(asyncio.WriteTransport, transport.get_pipe_transport(0))
             typing.write((WORD if waits else b"") + typed)
             typing.write_eof()
             ran = await watched(transport, watching, command, stop, self._stopping)
             if not waits and await held is False:
-                return Ran(Ending.NOT_STARTED, failure=_why(watching))
+                return Ran(Ending.NOT_STARTED, failure=await _said(watching, NOT_HELD))
             return ran
         except asyncio.CancelledError:
             await _killed(transport, watching)
@@ -120,8 +121,12 @@ class FencedLauncher:
         except OSError as refused:
             return f"{type(refused).__name__}: {refused}"
         try:
-            if await self._is_held(transport, watching, fence.mark) is not True:
-                return _why(watching)
+            held = await self._is_held(transport, watching, fence.mark)
+            if held is None:  # ELA's git, on a Mac without the developer tools
+                gone = f"{Path(waiting.argv[0]).name} ended before the kernel could be asked"
+                return await _said(watching, gone)
+            if not held:
+                return await _said(watching, NOT_HELD)
             return asked(self._kernel, transport.get_pid(), shut, open_)
         finally:
             await _killed(transport, watching)
@@ -184,7 +189,10 @@ async def _killed(transport: asyncio.SubprocessTransport, watching: Watching) ->
         await asyncio.wait_for(asyncio.shield(watching.exited), REAP_SECONDS)
 
 
-def _why(watching: Watching) -> str:
-    """Why a program did not begin: the words of ``sandbox-exec`` when it refused the profile."""
+async def _said(watching: Watching, why: str) -> str:
+    """``why`` a program did not begin, with its own words when it had any — the ones of
+    ``sandbox-exec`` when it refused the profile —: they may arrive after its end."""
+    with suppress(TimeoutError):
+        await asyncio.wait_for(asyncio.shield(watching.closed), REAP_SECONDS)
     said = watching.stderr.captured().head.decode(errors="replace").strip()
-    return f"{NOT_HELD}: {said[:300]}" if said else NOT_HELD
+    return f"{why}: {said[:300]}" if said else why
