@@ -212,7 +212,11 @@ async def test_a_project_is_made_in_its_fence_and_its_work_comes_out(made: Bench
         "cat /System/Volumes/Data{home}/.ssh/key",
         "ls /System/Volumes/Data/Users",
         "ln {home}/.ssh/key hard && cat hard",
-        "cp /usr/bin/osascript mine && ./mine -e 'tell application \"Finder\" to get name'",
+        # This Mac kills the copy before it starts; the runner of the CI does not (2026-12-25), and
+        # there it said «Finder» with every connection refused. So it is asked what Finder alone
+        # knows; what holds is the service, in ``test_the_hands_tell_no_application_what_to_do``.
+        "cp /usr/bin/osascript mine"
+        " && ./mine -e 'tell application \"Finder\" to get name of startup disk'",
         "ls {home}/.ela/claude",
         "ls /Users",
         "security list-keychains",
@@ -262,6 +266,29 @@ async def test_the_hands_see_no_program_of_anybody(made: Bench) -> None:
     asked = ("environment", "program", "facts", "processes")
     assert said.splitlines() == [f"{one} True" for one in asked]
     assert ran.stdout.head.decode().splitlines() == [f"{one} False" for one in asked]
+
+
+SERVICES = """
+import ctypes, sys
+system = ctypes.CDLL("/usr/lib/libSystem.B.dylib")
+here = ctypes.c_uint32.in_dll(system, "bootstrap_port")
+for name in sys.argv[1:]:
+    found = ctypes.c_uint32()
+    print(name, system.bootstrap_look_up(here, name.encode(), ctypes.byref(found)))
+"""
+NOT_PRIVILEGED = 1100  # BOOTSTRAP_NOT_PRIVILEGED, <servers/bootstrap.h>
+
+
+async def test_the_hands_tell_no_application_what_to_do(made: Bench) -> None:
+    """Whoever drives another application goes through one service. It is only looked for, and
+    nothing is sent to anybody: in no fence it is found; in the hands it is refused, while a service
+    they do have is found by the same program."""
+    events, theirs = "com.apple.coreservices.appleevents", "com.apple.logd"
+    argv = (PYTHON, "-I", "-c", SERVICES, events, theirs)
+    free = await asyncio.create_subprocess_exec(*argv, stdout=asyncio.subprocess.PIPE)
+    assert (await free.communicate())[0].decode().splitlines() == [f"{events} 0", f"{theirs} 0"]
+    ran = await made.shop.handle(argv, NEVER, seconds=20, head=1_000)
+    assert ran.stdout.head.decode().splitlines() == [f"{events} {NOT_PRIVILEGED}", f"{theirs} 0"]
 
 
 CALLS = (

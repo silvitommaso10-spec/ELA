@@ -174,3 +174,17 @@ def test_what_only_one_trade_has_is_written_for_it() -> None:
     archive = profile(fence(FenceKind.ARCHIVE, proxy=4100, writes=(Path("/h/a"),)))
     assert '(remote tcp "localhost:4100")' in archive
     assert "/dev/ttys004" in profile(fence(FenceKind.LOGIN))
+
+
+@pytest.mark.parametrize("kind", FenceKind)
+@pytest.mark.parametrize("version", [3, 4])
+def test_the_openssl_of_homebrew_is_configured_where_a_project_is_built(
+    version: int, kind: FenceKind
+) -> None:
+    """Homebrew's node does not start without the configuration of the OpenSSL it was built with,
+    and on the runner of the CI that was the fourth (2026-12-25). By name, and nothing beside it:
+    the rest of that folder is the configuration of the user's own servers."""
+    text = profile(fence(kind))
+    built_with = kind in (FenceKind.HANDS, FenceKind.FETCH)
+    assert (f'(subpath "/opt/homebrew/etc/openssl@{version}")' in text) is built_with
+    assert '(subpath "/opt/homebrew/etc")' not in text

@@ -17,7 +17,7 @@ import pytest
 
 from ela.infrastructure.machine.fences import proxy, way_out
 from ela.infrastructure.machine.fences.proxy import Door
-from tests.infrastructure.machine.fences.support import until
+from tests.infrastructure.machine.fences.support import WAITED_SECONDS, until
 from tests.machines import POSIX, needs
 from tests.script_fences import Named
 
@@ -257,6 +257,34 @@ def test_the_program_listens_on_this_mac_alone_and_ends_with_its_input(
     typed = Input(b"x")
     proxy.main([HOST], input_=typed, out=_FirstLine(out))
     assert listening.at == [("127.0.0.1", int(out.getvalue()))]
+
+
+def test_when_its_input_ends_it_lets_nobody_else_in(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Whoever lets the clients in ends too, and is waited for here. A socket that is closed wakes
+    who waits on it on a Mac and not on Linux, where the program ends without it: the door of this
+    test is the Mac's on every system."""
+    closed = threading.Event()
+
+    class Door:
+        def getsockname(self) -> tuple[str, int]:
+            return ("127.0.0.1", 4100)
+
+        def fileno(self) -> int:
+            return -1 if closed.is_set() else 7
+
+        def accept(self) -> Any:
+            assert closed.wait(WAITED_SECONDS)
+            raise OSError(9, "Bad file descriptor")
+
+        def close(self) -> None:
+            closed.set()
+
+    monkeypatch.setattr(socket, "create_server", lambda address, **how: Door())
+    before = set(threading.enumerate())
+    proxy.main([HOST], input_=io.BytesIO(b"x"), out=io.StringIO())
+    for one in set(threading.enumerate()) - before:
+        one.join(WAITED_SECONDS)
+        assert not one.is_alive()
 
 
 class _FirstLine(io.StringIO):
