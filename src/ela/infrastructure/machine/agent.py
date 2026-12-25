@@ -174,6 +174,10 @@ class _Session:
     client: ClaudeSDKClient
     folder: Path
     pid: int | None = None
+    started_at: str | None = None
+    """When the process started, as ``ps`` says it: with the pid, which process it is."""
+    over: bool = False
+    """Whether the session has ended: what is left of it, if anything, is its process."""
     version: str | None = None
     denials: int = 0
     stopping: bool = False
@@ -215,10 +219,18 @@ class ClaudeAgentSession:
         return None
 
     async def running(self, session: StepId) -> bool:
+        """The kernel's answer of now, about a session under way **or one that left a process**:
+        :meth:`_run` lets a session go only when its process has ended, so this never answers from
+        a memory already emptied (M14.3b). What is alive under the pid is the session's if it also
+        started when the session's process did: a pid is a number the kernel gives again."""
         found = self._running.get(session)
         if found is None or found.pid is None:
             return False
-        return _alive(found.pid)
+        if _alive(found.pid) and await _started_at(found.pid) == found.started_at:
+            return True
+        if found.over:
+            self._running.pop(session, None)
+        return False
 
     async def launch(
         self, reservation: Reservation, plan: SessionPlan, host: SessionHost
@@ -258,6 +270,7 @@ class ClaudeAgentSession:
         session.pid = _pid(client)
         if session.pid is not None:
             try:
+                session.started_at = await _started_at(session.pid)
                 (folder / PID).write_text(f"{session.pid}\n", encoding="utf-8")
             except OSError as error:
                 # A process the start-up after a crash could not find is not launched.
@@ -324,8 +337,10 @@ class ClaudeAgentSession:
         finally:
             session.done.set()
         await self._finish(session)
-        self._running.pop(plan.session, None)
+        session.over = True
         closed = session.pid is None or not _alive(session.pid)
+        if closed:
+            self._running.pop(plan.session, None)
         shutil.rmtree(session.folder, ignore_errors=True)
         result = session.result
         return SessionEnd(
@@ -458,6 +473,22 @@ def _pid(client: ClaudeSDKClient) -> int | None:
     process = getattr(getattr(client, "_transport", None), "_process", None)
     pid = getattr(process, "pid", None)
     return pid if isinstance(pid, int) else None
+
+
+async def _started_at(pid: int) -> str | None:
+    """When ``pid`` started, to the second, or ``None`` if there is no such process any more. Two
+    processes with one pid that started in the same second are not told apart: the limit."""
+    reading = await asyncio.create_subprocess_exec(
+        PS,
+        "-o",
+        "lstart=",
+        "-p",
+        str(pid),
+        stdout=asyncio.subprocess.PIPE,
+        stderr=asyncio.subprocess.DEVNULL,
+    )
+    said, _ = await reading.communicate()
+    return said.decode(errors="replace").strip() or None
 
 
 def _alive(pid: int) -> bool:

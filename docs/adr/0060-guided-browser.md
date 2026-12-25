@@ -284,6 +284,9 @@ kernel —; **`guided.reservations_closed`** — la sessione non è più aperta 
 con un costo —; **`guided.gestures_audited`** — ogni gesto che il risultato conta è un figlio con il suo `TASK_CREATED`
 nell'audit. **Mai «la frase è fatta»** (ADR 0047 §9).
 
+*Dal 2026-12-25 ([M14.3b](../milestones/M14.3b.md)) la prima condizione può fallire davvero: fino a quel giorno il lanciatore
+rispondeva da una memoria che aveva già svuotato, e diceva «chiusa» anche con il processo vivo. La promessa è quella di prima.*
+
 ### 12. La regola 65, e come si rileggono la 25 e la 61
 
 **La regola 65, `who-spends-passes-the-gate`**, in tre parti, ciascuna con i suoi casi negativi:

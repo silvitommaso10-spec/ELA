@@ -2791,11 +2791,14 @@ class FakeAgentSession:
             try:
                 await asyncio.wait((work, stop), return_when=asyncio.FIRST_COMPLETED)
                 if work.done():
-                    return work.result()
+                    end = work.result()
+                    return replace(end, closed=end.closed and not self._left_running)
                 work.cancel()
                 with contextlib.suppress(asyncio.CancelledError):
                     await work
-                return finished("", "error_during_execution")
+                return replace(
+                    finished("", "error_during_execution"), closed=not self._left_running
+                )
             finally:
                 stop.cancel()
                 if not self._left_running:
