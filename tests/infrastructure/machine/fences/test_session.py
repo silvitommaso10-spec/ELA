@@ -1,0 +1,405 @@
+"""What ELA decides around a session (M14.7, ADR 0083 §7), with a Claude Code that says what the
+test wrote and a kernel that answers from a table: **what it is told, and only after what**. The
+real binary in its real fence is in ``test_a_session_in_its_fences.py``."""
+
+from __future__ import annotations
+
+import asyncio
+from collections.abc import AsyncIterator, Callable, Mapping
+from contextlib import asynccontextmanager
+from datetime import UTC, datetime
+from pathlib import Path
+from types import SimpleNamespace
+from typing import Any
+from uuid import UUID, uuid4
+
+import pytest
+from claude_agent_sdk import AssistantMessage, RateLimitEvent, ResultMessage, SystemMessage
+from claude_agent_sdk.types import RateLimitInfo
+
+from ela.domain import ProjectId, QuestionCause
+from ela.infrastructure.machine.fences import session as module
+from ela.infrastructure.machine.fences.copies import Taken
+from ela.infrastructure.machine.fences.legs import QUESTIONS_MOST
+from ela.infrastructure.machine.fences.session import RECORDED, FencedProjectSession
+from ela.infrastructure.machine.fences.workshop import Workshop
+from ela.ports import (
+    COPY_NOT_MADE,
+    FENCE_NOT_HELD,
+    LIMITS_REACHED,
+    LOGIN_EXPIRED,
+    MODEL_GONE,
+    NOT_CLOSED,
+    NOT_ON_SUBSCRIPTION,
+    SESSION_BROKE,
+    SESSION_STOPPED,
+    AskedQuestion,
+    LegEnd,
+    ProjectLeg,
+    ProjectSession,
+    TakenWork,
+)
+from tests.infrastructure.machine.fences.support import Bench, ScriptedKernel, bench, no_fence
+from tests.machines import POSIX, needs
+
+pytestmark = needs(POSIX)
+
+PLAN = {"subscriptionType": "Claude Max", "apiProvider": "firstParty"}
+MODELS = ({"value": "opus", "resolvedModel": "claude-opus-5-6", "displayName": "Opus"},)
+ASKING = {"cause": "outside_needed", "question": "Which colour?", "choices": ["red", "green"]}
+
+
+def result(**changed: Any) -> ResultMessage:
+    said: dict[str, Any] = {
+        **{"subtype": "success", "duration_ms": 1, "duration_api_ms": 1, "is_error": False},
+        **{"num_turns": 1, "session_id": "s-1", "result": "done", "total_cost_usd": 0.25},
+    }
+    return ResultMessage(**{**said, **changed})
+
+
+class Claude:
+    """Claude Code as a script: ``says`` are its messages, one after another, or what to do."""
+
+    def __init__(self) -> None:
+        self.pid: int | None = 4_242
+        self.server: dict[str, Any] | None = {"account": PLAN, "models": MODELS}
+        self.says: list[Any] = [result()]
+        self.log: list[object] = []
+        self.options: Any = None
+        self.told: list[str] = []
+        self.on_connect: Callable[[], None] = lambda: None
+
+    def __call__(self, options: Any) -> Claude:
+        self.options = options
+        self._transport = SimpleNamespace(_process=SimpleNamespace(pid=self.pid))
+        return self
+
+    async def connect(self) -> None:
+        self.log.append("started")
+        self.on_connect()
+
+    async def get_server_info(self) -> dict[str, Any] | None:
+        self.log.append("asked who it is")
+        return self.server
+
+    async def query(self, prompt: str) -> None:
+        self.log.append(("told", prompt))
+
+    async def receive_response(self) -> AsyncIterator[Any]:
+        for one in self.says:
+            if isinstance(one, Exception):
+                raise one
+            if callable(one):
+                await one()
+            else:
+                yield one
+
+    async def disconnect(self) -> None:
+        self.log.append("its input closed")
+
+    async def use(self, name: str, arguments: Mapping[str, Any]) -> str:
+        """One call of a tool of ELA's, as the session makes it."""
+        (one,) = (one for one in self.options.mcp_servers["ela"] if one.name == name)
+        answer = await one.handler(dict(arguments))
+        (block,) = answer["content"]
+        return str(block["text"])
+
+    async def goes_on(self) -> bool:
+        """What the hook answers once the question was asked."""
+        ((matcher,),) = self.options.hooks.values()
+        assert matcher.matcher == "mcp__ela__ask"
+        return bool((await matcher.hooks[0]({}, None, None))["continue_"])
+
+
+@asynccontextmanager
+async def no_way_out(hosts: object) -> AsyncIterator[SimpleNamespace]:
+    yield SimpleNamespace(port=9, url="http://127.0.0.1:9")
+
+
+class Session:
+    def __init__(self, made: Bench, kernel: ScriptedKernel, claude: Claude) -> None:
+        self.bench, self.kernel, self.claude = made, kernel, claude
+        self.project = ProjectId(UUID(made.identity))
+        projects = made.places.project.parent
+        self.port = FencedProjectSession(projects, lambda _: made.shop, {}, leave=no_way_out)
+
+    async def work(self, *, resume: str | None = None, model: str = "opus") -> LegEnd:
+        return await self.port.work(ProjectLeg(self.project, "begin", "Build it.", model, resume))
+
+
+@pytest.fixture
+def session(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Session:
+    kernel, claude = ScriptedKernel(), Claude()
+    made = bench(tmp_path, kernel, sandbox=no_fence(tmp_path / "bin"), held=0.05)
+    assert made.shop.prepare() is None
+    made.login()
+
+    async def answers(self: Workshop, fence: object) -> str | None:
+        return None
+
+    monkeypatch.setattr(Workshop, "stand_in_answers", answers)
+    monkeypatch.setattr(module, "ClaudeSDKClient", claude)
+    monkeypatch.setattr(module, "create_sdk_mcp_server", lambda name, version, tools: tools)
+    return Session(made, kernel, claude)
+
+
+def code(end: LegEnd) -> str | None:
+    return None if end.error is None else end.error.code
+
+
+async def test_a_leg_hears_its_first_word_after_the_kernel_and_the_plan(session: Session) -> None:
+    assert isinstance(session.port, ProjectSession)
+    before: list[int] = []
+    session.claude.on_connect = lambda: before.append(len(session.kernel.asked))
+    end = await session.work(resume="s-0")
+    assert end == LegEnd("s-1", "done", (), None, True, "0.25")
+    assert session.claude.log == [
+        *("started", "asked who it is", ("told", "begin"), "its input closed")
+    ]
+    assert len(session.kernel.asked) > before[0]  # and of the very process that was started
+    options = session.claude.options
+    assert (options.resume, options.model, options.tools) == ("s-0", "opus", [])
+    assert options.permission_mode == "dontAsk" and options.setting_sources == []
+    assert options.strict_mcp_config is True
+    assert "env" not in vars(options) or not options.env
+
+
+def the_fence_is_open(session: Session) -> None:
+    session.kernel.wrong.add(str(session.bench.home / ".ssh"))
+
+
+def nobody_knows_the_mark(session: Session) -> None:
+    session.claude.on_connect = lambda: setattr(session.kernel, "lost", True)
+
+
+def no_process(session: Session) -> None:
+    session.claude.pid = None
+
+
+def a_key(session: Session) -> None:
+    session.claude.server = {"account": {**PLAN, "subscriptionType": "Claude API"}}
+
+
+def says_nothing_of_itself(session: Session) -> None:
+    session.claude.server = None
+
+
+def another_model(session: Session) -> None:
+    session.claude.server = {"account": PLAN, "models": ()}
+
+
+def no_login(session: Session) -> None:
+    session.bench.login("{}")
+
+
+def one_is_still_alive(session: Session) -> None:
+    session.kernel.closes = False
+
+
+def a_link_in_the_way(session: Session) -> None:
+    copy = session.bench.places.copy
+    copy.rmdir()
+    copy.symlink_to(session.bench.home)
+
+
+def no_room_for_the_launcher(session: Session) -> None:
+    (session.bench.places.project / "launch.new").mkdir()
+
+
+BEFORE = {
+    "a fence is open": (the_fence_is_open, FENCE_NOT_HELD, 0),
+    "a folder is a link": (a_link_in_the_way, FENCE_NOT_HELD, 0),
+    "there is no login": (no_login, LOGIN_EXPIRED, 0),
+    "a session of before is alive": (one_is_still_alive, NOT_CLOSED, 0),
+    "the program cannot be written": (no_room_for_the_launcher, SESSION_BROKE, 0),
+    "the kernel does not know its process": (nobody_knows_the_mark, FENCE_NOT_HELD, 1),
+    "its process is not there": (no_process, FENCE_NOT_HELD, 1),
+    "it is on a key": (a_key, NOT_ON_SUBSCRIPTION, 1),
+    "it says nothing of itself": (says_nothing_of_itself, NOT_ON_SUBSCRIPTION, 1),
+    "the model is gone": (another_model, MODEL_GONE, 1),
+}
+
+
+@pytest.mark.parametrize("name", BEFORE)
+async def test_what_keeps_the_first_word_from_being_said(session: Session, name: str) -> None:
+    prepare, expected, started = BEFORE[name]
+    prepare(session)
+    end = await session.work()
+    assert code(end) == expected, end
+    assert session.claude.log.count("started") == started
+    assert not [one for one in session.claude.log if isinstance(one, tuple)]
+    if started:
+        assert session.claude.log[-1] == "its input closed"
+    assert session.kernel.closed or name == "a folder is a link"
+
+
+NO_KEY = {"apiKeySource": "none"}  # pragma: allowlist secret
+
+
+def init(**changed: Any) -> SystemMessage:
+    data = {"tools": ["mcp__ela__read", "mcp__ela__ask"], **NO_KEY, **changed}
+    return SystemMessage("init", data)
+
+
+A_KEY = {"apiKeySource": "ANTHROPIC_API_KEY"}  # pragma: allowlist secret
+
+
+@pytest.mark.parametrize("said", [init(**A_KEY), init(tools=["mcp__ela__read", "Bash"])])
+async def test_a_session_that_is_not_the_one_ela_started_is_left(
+    session: Session, said: SystemMessage
+) -> None:
+    heard: list[str] = []
+
+    async def goes_on() -> None:
+        heard.append("it went on")
+
+    session.claude.says = [said, goes_on, result()]
+    end = await session.work()
+    assert (code(end), end.session_id, heard) == (NOT_ON_SUBSCRIPTION, None, [])
+
+
+async def test_what_a_session_says_on_its_way_is_not_an_end(session: Session) -> None:
+    session.claude.says = [
+        SystemMessage("status", A_KEY),
+        init(),
+        init(apiKeySource=None, tools=None),
+        AssistantMessage([], "claude-opus-5-6"),
+        RateLimitEvent(RateLimitInfo("allowed_warning", raw={"resetsAt": 1}), "u", "s-1"),
+        result(total_cost_usd=None, result=None),
+    ]
+    assert await session.work() == LegEnd("s-1", "", (), None, True, None)
+
+
+async def test_a_used_up_window_says_when_it_comes_back(session: Session) -> None:
+    raw = {"resetsAt": 1_800_000_000}
+    session.claude.says = [
+        RateLimitEvent(RateLimitInfo("rejected", raw=raw), "u", "s-1"),
+        AssistantMessage([], "claude-opus-5-6", error="rate_limit"),
+        result(is_error=True, api_error_status=429),
+    ]
+    end = await session.work()
+    assert (code(end), end.session_id) == (LIMITS_REACHED, "s-1")
+    assert end.returns_at == datetime.fromtimestamp(1_800_000_000, UTC)
+
+
+async def test_a_question_ends_the_turn_and_one_that_is_not_one_does_not(session: Session) -> None:
+    heard: list[object] = []
+
+    async def asks() -> None:
+        heard.append(await session.claude.use("ask", {**ASKING, "question": " "}))
+        heard.append(await session.claude.goes_on())
+        for _ in range(QUESTIONS_MOST + 1):
+            heard.append(await session.claude.use("ask", ASKING))
+        heard.append(await session.claude.goes_on())
+
+    session.claude.says = [asks, result()]
+    end = await session.work()
+    one = AskedQuestion(QuestionCause.OUTSIDE_NEEDED, "Which colour?", ("red", "green"))
+    assert end.questions == (one,) * QUESTIONS_MOST
+    assert heard == [
+        *("not asked: the question is empty", True),
+        *[RECORDED] * QUESTIONS_MOST,
+        *(f"not asked: {QUESTIONS_MOST} questions are waiting already", False),
+    ]
+
+
+async def test_the_other_tools_are_the_hands_of_the_project(session: Session) -> None:
+    heard: list[str] = []
+
+    async def writes() -> None:
+        heard.append(await session.claude.use("write", {"path": "a.txt", "text": "one\n"}))
+
+    session.claude.says = [writes, result()]
+    await session.work()
+    assert heard == ["written"]
+    assert (session.bench.places.copy / "a.txt").read_text(encoding="utf-8") == "one\n"
+
+
+async def test_a_program_that_goes_away_under_its_reader_broke(session: Session) -> None:
+    session.claude.says = [ConnectionError("it is gone")]
+    end = await session.work()
+    assert code(end) == SESSION_BROKE
+    assert end.error is not None and "ConnectionError" in end.error.message
+
+
+async def test_a_stop_before_the_first_word_leaves_it_unsaid(session: Session) -> None:
+    def stopped() -> None:
+        session.port._stops[session.project].raise_()
+
+    session.claude.on_connect = stopped
+    end = await session.work()
+    assert code(end) == SESSION_STOPPED
+    assert not [one for one in session.claude.log if isinstance(one, tuple)]
+
+
+async def test_a_stop_while_it_works_reaches_what_it_was_running(session: Session) -> None:
+    heard: list[str] = []
+
+    async def stopped() -> bool:
+        await asyncio.sleep(0.05)
+        return await session.port.stop(session.project)
+
+    async def works() -> None:
+        stopping = asyncio.ensure_future(stopped())
+        heard.append(await session.claude.use("run", {"command": "sleep 60", "seconds": 5}))
+        assert await stopping is True
+
+    session.claude.says = [works, result(is_error=True, subtype="error_during_execution")]
+    end = await session.work()
+    assert code(end) == SESSION_STOPPED
+    assert len(heard) == 1 and "stopped" in heard[0]
+    assert await session.port.stop(session.project) is True  # and nobody is left to be stopped
+
+
+async def test_what_is_still_alive_after_a_leg_is_said(session: Session) -> None:
+    session.claude.on_connect = lambda: setattr(session.kernel, "closes", False)
+    end = await session.work()
+    assert (code(end), end.closed, end.session_id) == (NOT_CLOSED, False, "s-1")
+
+
+class FalseCopies:
+    answer = Taken(None, "the bundle is not one")
+    asked: list[object] = []
+
+    def __init__(self, shop: object) -> None: ...
+
+    async def open(self, source: Path | None, stop: Any) -> Taken:
+        self.asked.append(source)
+        return self.answer
+
+    async def take_out(self, stop: Any) -> Taken:
+        self.asked.append("out")
+        return self.answer
+
+
+async def test_the_copy_is_made_and_the_work_comes_out(
+    session: Session, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(module, "Copies", FalseCopies)
+    monkeypatch.setattr(FalseCopies, "asked", asked := [])
+    opened = await session.port.open(session.project, "/a/source")
+    out = await session.port.take_out(session.project)
+    for wrong in (opened, out):
+        assert not isinstance(wrong, TakenWork) and wrong is not None
+        assert (wrong.code, wrong.message) == (COPY_NOT_MADE, "the bundle is not one")
+    monkeypatch.setattr(FalseCopies, "answer", Taken("c" * 40))
+    assert await session.port.open(session.project, None) is None
+    assert await session.port.take_out(session.project) == TakenWork("c" * 40)
+    assert asked == [Path("/a/source"), "out", None, "out"]
+
+
+async def test_no_copy_is_made_where_the_folders_are_not_ela_s(session: Session) -> None:
+    a_link_in_the_way(session)
+    wrong = await session.port.open(session.project, None)
+    assert wrong is not None and wrong.code == FENCE_NOT_HELD
+
+
+async def test_a_sweep_ends_what_a_crash_left_of_every_project(session: Session) -> None:
+    (session.bench.places.project.parent / "not-a-project").mkdir()
+    (session.bench.places.project.parent / uuid4().hex).mkdir()
+    assert await session.port.sweep() == 0
+    assert len(session.kernel.closed) == 2
+    session.kernel.closes = False
+    assert await session.port.sweep() == 2
+    nowhere = session.bench.home / "nowhere"
+    assert await FencedProjectSession(nowhere, lambda _: session.bench.shop, {}).sweep() == 0

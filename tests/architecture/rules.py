@@ -895,6 +895,18 @@ KEY_FIELD = "anthropic_api_key"
 NETWORK_CALLS = frozenset({"create", "send", "post", "stream", "request"})
 #: Who launches a session, by the receiver's name — the heuristic of rules 61 and 62.
 SESSION_RECEIVERS = frozenset({"sessions", "_sessions"})
+#: The door with no pass (M14.7, ADR 0083 §7): the leg of a session on the user's subscription, and
+#: the whole of what it carries. Closed: a field more is a line here, and somebody who reads it.
+LEG_CLASS = "ProjectLeg"
+LEG_FIELDS = frozenset(
+    {
+        ("project", "ProjectId"),
+        ("prompt", "str"),
+        ("instructions", "str"),
+        ("model", "str"),
+        ("resume", "str | None"),
+    }
+)
 
 #: The in-memory fakes: used by tests only, never by production code (ADR 0005).
 TESTING_PACKAGE = f"{ROOT_PACKAGE}.testing"
@@ -2888,6 +2900,9 @@ def check_who_spends_passes_the_gate(pkg_root: Path) -> list[Violation]:
     3. **Who launches a session declares its worst case**: a class that calls a method receiving a
        ``Reservation`` on a receiver of :data:`SESSION_RECEIVERS` defines ``worst_case``, so that
        the gate reserves before the launch — rule 61's form, extended.
+    4. **The door with no pass has no room for one** (M14.7, ADR 0083 §7): the leg of a session on
+       the user's subscription carries :data:`LEG_FIELDS` and nothing else. ELA pays nothing for
+       it, and a reservation, a key, a token or a gateway in it would be the other door again.
     """
     rule = "who-spends-passes-the-gate"
     found: list[Violation] = []
@@ -2926,7 +2941,21 @@ def check_who_spends_passes_the_gate(pkg_root: Path) -> list[Violation]:
                 found.append(
                     Violation(rule, name, f"{node.name}.{calls[0].func.attr}(", calls[0].lineno)  # type: ignore[attr-defined]
                 )
+    found.extend(_a_leg_with_something_more(pkg_root, rule))
     return found
+
+
+def _a_leg_with_something_more(pkg_root: Path, rule: str) -> list[Violation]:
+    """What :data:`LEG_CLASS` of ``ela.ports`` holds beyond :data:`LEG_FIELDS`. That it is there at
+    all is ``test_layers.py``'s to say."""
+    return [
+        Violation(rule, "ela.ports", f"{LEG_CLASS}.{ast.unparse(member.target)}", member.lineno)
+        for leg in walked(parsed(pkg_root / "ports.py"))
+        if isinstance(leg, ast.ClassDef) and leg.name == LEG_CLASS
+        for member in leg.body
+        if isinstance(member, ast.AnnAssign)
+        and (ast.unparse(member.target), ast.unparse(member.annotation)) not in LEG_FIELDS
+    ]
 
 
 def _methods_receiving_a_pass(pkg_root: Path) -> dict[str, str]:
@@ -5384,6 +5413,8 @@ CONSTANTS: tuple[Constant, ...] = (
     Constant("who-spends-passes-the-gate", "KEY_FIELD", DETECTOR),
     Constant("who-spends-passes-the-gate", "NETWORK_CALLS", DETECTOR),
     Constant("who-spends-passes-the-gate", "SESSION_RECEIVERS", DETECTOR),
+    Constant("who-spends-passes-the-gate", "LEG_CLASS", DETECTOR),
+    Constant("who-spends-passes-the-gate", "LEG_FIELDS", EXEMPTION, adr="ADR 0083 §7"),
     Constant("who-spends-passes-the-gate", "COMPLETE_METHOD", EXEMPTION, by=WHOLE, adr="ADR 0057"),
     Constant(
         "who-spends-passes-the-gate", "WORST_CASE_METHOD", EXEMPTION, by=WHOLE, adr="ADR 0060"

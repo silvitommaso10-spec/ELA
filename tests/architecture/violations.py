@@ -1726,6 +1726,28 @@ VIOLATIONS: tuple[Case, ...] = (
         "        return await self._sessions.launch(reservation, plan, host)\n",
         "Wander.launch(",
     ),
+    Case(
+        # The door on the user's subscription, with room for the money of the other one.
+        "a-leg-with-a-reservation",
+        "who-spends-passes-the-gate",
+        "ports.py",
+        "class Gate:\n"
+        "    async def forward(self, admission: Admission): ...\n"
+        "    async def launch(self, reservation: Reservation): ...\n"
+        "class ProjectLeg:\n    project: ProjectId\n    reservation: Reservation\n",
+        "ProjectLeg.reservation",
+    ),
+    Case(
+        # A name of the closed list, holding something else.
+        "a-leg-whose-model-is-a-gateway",
+        "who-spends-passes-the-gate",
+        "ports.py",
+        "class Gate:\n"
+        "    async def forward(self, admission: Admission): ...\n"
+        "    async def launch(self, reservation: Reservation): ...\n"
+        "class ProjectLeg:\n    model: ModelGateway\n",
+        "ProjectLeg.model",
+    ),
     # --- plans-enter-by-two-doors (rule 62, M14.2) ---
     Case(
         # A third door: the runner attaching a plan of its own to a task it found without one —

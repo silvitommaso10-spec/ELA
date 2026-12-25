@@ -1,11 +1,13 @@
 """The architecture rules hold on the real source tree (CLAUDE.md "Architettura", spec §52)."""
 
 import importlib
+from dataclasses import fields
 from pathlib import Path
 
 import pytest
 from pydantic import BaseModel
 
+from ela import ports
 from ela.domain import TaskEventType
 from ela.infrastructure.persistence.orm import Base
 from ela.tasks.graph import STEP_EVENTS
@@ -27,6 +29,8 @@ from tests.architecture.rules import (
     GRANT_METHOD,
     LAUNCHER_HOLDERS,
     LAUNCHER_PORT,
+    LEG_CLASS,
+    LEG_FIELDS,
     ORM_PACKAGE,
     PATHS_MODULE,
     PERMISSIONS_ALLOWED_EXTERNAL,
@@ -118,6 +122,12 @@ def test_mapped_rows_are_not_domain_models() -> None:
     mapped = [mapper.class_ for mapper in Base.registry.mappers]
     assert len(mapped) == 10
     assert not any(issubclass(cls, BaseModel) for cls in mapped)
+
+
+def test_the_leg_of_a_project_is_the_one_rule_65_reads() -> None:
+    """The fourth part of rule 65 would hold vacuously if the class had another name."""
+    held = {(one.name, one.type) for one in fields(getattr(ports, LEG_CLASS))}
+    assert held == LEG_FIELDS
 
 
 def test_the_audit_adapter_really_talks_to_the_database() -> None:
