@@ -1,0 +1,239 @@
+"""The folders and the fences of one project (M14.7, ADR 0083 §1-§3), with a kernel that answers
+from a table."""
+
+from __future__ import annotations
+
+import os
+import stat
+from pathlib import Path
+
+import pytest
+from ela.infrastructure.machine.fences import standin
+from ela.infrastructure.machine.fences.fetcher import Toolchain
+from ela.infrastructure.machine.fences.profile import FenceKind
+from ela.infrastructure.machine.fences.starter import NOT_HELD
+from ela.infrastructure.machine.fences.way_out import WayOut
+from ela.infrastructure.machine.fences.workshop import GIT
+
+from tests.infrastructure.machine.fences.support import (
+    NEVER,
+    Bench,
+    ScriptedKernel,
+    bench,
+    no_fence,
+    script,
+)
+from tests.machines import POSIX, needs
+
+pytestmark = needs(POSIX)
+
+
+def scripted(tmp_path: Path, **changed: object) -> tuple[Bench, ScriptedKernel]:
+    kernel = ScriptedKernel()
+    made = bench(tmp_path, kernel, sandbox=no_fence(tmp_path / "bin"), **changed)  # type: ignore[arg-type]
+    return made, kernel
+
+
+def answering(made: Bench, text: str) -> None:
+    """A stand-in of the test's that says ``text``: on Linux the real one does not start."""
+    program = made.shop.stand_in
+    program.chmod(0o700)
+    script(program, text)
+
+
+@pytest.fixture
+def taken_for_whole(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(standin, "whole", lambda program: True)
+
+
+def test_the_folders_are_ela_s_and_closed_to_others(tmp_path: Path) -> None:
+    made, _ = scripted(tmp_path)
+    assert made.shop.prepare() is None
+    for folder in made.places.every():
+        assert stat.S_IMODE(folder.stat().st_mode) == 0o700
+    assert standin.whole(made.shop.stand_in)
+    assert made.shop.prepare() is None
+
+
+@pytest.mark.parametrize("name", ["copy", "scratch", "void", "archive", "head"])
+def test_a_link_in_the_place_of_a_folder_stops_everything(tmp_path: Path, name: str) -> None:
+    made, _ = scripted(tmp_path)
+    made.places.project.mkdir(parents=True)
+    (made.places.project / name).symlink_to(made.home / ".ssh")
+    assert made.shop.prepare() == f"{name} is not a folder of yours"
+
+
+def test_and_so_does_a_link_above_it(tmp_path: Path) -> None:
+    made, _ = scripted(tmp_path)
+    (tmp_path / "elsewhere").mkdir()
+    (made.home / ".ela/projects").symlink_to(tmp_path / "elsewhere")
+    assert "is reached through a link" in str(made.shop.prepare())
+
+
+def test_a_folder_that_cannot_be_made_is_said(tmp_path: Path) -> None:
+    made, _ = scripted(tmp_path)
+    (made.home / ".ela/projects").write_text("", encoding="utf-8")
+    assert "cannot be prepared" in str(made.shop.prepare())
+
+
+def test_a_folder_of_somebody_else_is_not_ela_s(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    made, _ = scripted(tmp_path)
+    monkeypatch.setattr(os, "getuid", lambda: 12345)
+    assert "is not a folder of yours" in str(made.shop.prepare())
+
+
+def test_a_stand_in_that_is_not_whole_stops_everything(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    made, _ = scripted(tmp_path)
+    monkeypatch.setattr(standin, "install", lambda folder: None)
+    assert "the stand-in" in str(made.shop.prepare())
+
+
+def test_every_fence_of_a_project_carries_its_id_and_shuts_ela_s_places(tmp_path: Path) -> None:
+    made, _ = scripted(tmp_path)
+    shop, places = made.shop, made.places
+    fences = (shop.hands(), shop.archive(), shop.fetching(9), shop.head(9))
+    login = shop.head(9, terminal=Path("/dev/ttys001"))
+    for fence in (*fences, login):
+        assert fence.mark == f"ela.fence.{fence.kind}.{made.identity}"
+        assert fence.closed == (made.home / ".ela",)
+        assert made.home in fence.homes
+    assert login.kind is FenceKind.LOGIN
+    for fence in fences:
+        sees = {*fence.writes, *fence.reads}
+        assert (places.copy in sees) is (fence.kind is FenceKind.HANDS)
+        assert (places.configuration in sees) is (fence.kind is FenceKind.HEAD)
+
+
+def test_the_world_of_each_fence_is_closed() -> None:
+    """Every name, one by one: a new one is a decision, and turns this red."""
+    from ela.infrastructure.machine.fences.workshop import Places, head_environment
+
+    places = Places(Path("/p"), Path("/c"), Path("/t"))
+    head = head_environment(places, Path("/t/security"), WayOut(9), "dumb")
+    assert set(head) == {
+        *("PATH", "HOME", "TMPDIR", "CLAUDE_CODE_TMPDIR", "LANG", "TERM", "CLAUDE_CONFIG_DIR"),
+        *("HTTPS_PROXY", "HTTP_PROXY", "CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC"),
+        *("CLAUDE_CODE_DISABLE_AUTO_MEMORY", "CLAUDE_CODE_DISABLE_TERMINAL_TITLE"),
+        *("CLAUDE_CODE_MAX_RETRIES", "DISABLE_AUTOUPDATER", "DISABLE_ERROR_REPORTING"),
+        *("DISABLE_TELEMETRY", "ENABLE_CLAUDEAI_MCP_SERVERS"),
+    }
+    assert head["PATH"].split(":")[0] == "/t"
+    assert head["HOME"] == "/p/void"
+
+
+def test_the_world_of_the_hands_and_of_the_archive_is_closed(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    for name in ("ANTHROPIC_API_KEY", "ELA_API_TOKEN", "GH_TOKEN", "SSH_AUTH_SOCK"):
+        monkeypatch.setenv(name, "of whoever runs ELA")
+    made, _ = scripted(tmp_path)
+    assert set(made.shop.environment(FenceKind.HANDS)) == {
+        *("PATH", "HOME", "TMPDIR", "LANG", "SHELL", "GIT_CONFIG_NOSYSTEM", "GIT_TERMINAL_PROMPT"),
+        *("GIT_AUTHOR_NAME", "GIT_AUTHOR_EMAIL", "GIT_COMMITTER_NAME", "GIT_COMMITTER_EMAIL"),
+        *("npm_config_cache", "npm_config_offline", "PIP_NO_INDEX", "PIP_FIND_LINKS"),
+    }
+    assert set(made.shop.environment(FenceKind.ARCHIVE)) == {
+        *("PATH", "HOME", "TMPDIR", "LANG"),
+        *("GIT_CONFIG_NOSYSTEM", "GIT_CONFIG_GLOBAL", "GIT_TERMINAL_PROMPT"),
+    }
+    assert "NODE_EXTRA_CA_CERTS" not in made.shop.head_environment(WayOut(9))
+
+
+def test_the_certificates_of_a_test_are_a_file_of_the_fence(tmp_path: Path) -> None:
+    made, _ = scripted(tmp_path, certificates=Path("/ca.pem"))
+    assert made.shop.head(9).files == (Path("/ca.pem"),)
+    assert made.shop.head_environment(WayOut(9))["NODE_EXTRA_CA_CERTS"] == "/ca.pem"
+
+
+async def test_a_session_may_start_when_every_fence_holds(
+    tmp_path: Path, taken_for_whole: None, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr("ela.infrastructure.machine.fences.workshop.GIT", "/bin/cat")
+    made, kernel = scripted(tmp_path)
+    assert made.shop.prepare() is None
+    script(made.shop.stand_in, "exit 44")
+    assert await made.shop.holds(9) is None
+    kernel.wrong = {"/usr/bin/security"}
+    assert await made.shop.holds(9) == (
+        "hands: process-exec* /usr/bin/security is open in the fence"
+    )
+
+
+@pytest.mark.parametrize(
+    ("does", "says"),
+    [
+        ("exit 0", "answers exited 0"),
+        ("exit 44; :", None),
+        ("echo found; exit 44", "answers exited 44"),
+        ("sleep 1.2; exit 44", "answers exited 44"),
+        ("kill -9 $$", "answers signalled None"),
+    ],
+)
+async def test_the_stand_in_answers_that_it_is_not_there_in_silence_and_at_once(
+    tmp_path: Path, taken_for_whole: None, does: str, says: str | None
+) -> None:
+    made, _ = scripted(tmp_path)
+    for folder in made.places.every():
+        folder.mkdir(parents=True, exist_ok=True)
+    script(made.shop.stand_in, does)
+    why = await made.shop.stand_in_answers(made.shop.head(9))
+    assert why is None if says is None else says in str(why)
+
+
+async def test_a_stand_in_that_changed_is_not_even_started(tmp_path: Path) -> None:
+    made, _ = scripted(tmp_path)
+    assert made.shop.prepare() is None
+    sign = tmp_path / "sign"
+    answering(made, f"touch {sign}; exit 44")
+    why = await made.shop.stand_in_answers(made.shop.head(9))
+    assert why == "the stand-in of security changed"
+    assert not sign.exists()
+
+
+async def test_claude_code_is_asked_about_until_it_is_in_its_fence(tmp_path: Path) -> None:
+    made, kernel = scripted(tmp_path)
+    kernel.after = 2
+    fence = made.shop.head(9)
+    assert await made.shop.is_held(os.getpid(), fence) is None
+    kernel.wrong = {"com.apple.SecurityServer"}
+    assert "com.apple.SecurityServer is open" in str(await made.shop.is_held(os.getpid(), fence))
+
+
+async def test_and_not_for_ever(tmp_path: Path) -> None:
+    made, kernel = scripted(tmp_path, held=0.02)
+    kernel.lost = True
+    assert await made.shop.is_held(os.getpid(), made.shop.head(9)) == NOT_HELD
+
+
+async def test_closing_looks_for_every_fence_of_the_project(tmp_path: Path) -> None:
+    made, kernel = scripted(tmp_path)
+    assert await made.shop.close() is True
+    assert kernel.closed == [tuple(f"ela.fence.{kind}.{made.identity}" for kind in FenceKind)]
+    kernel.closes = False
+    assert await made.shop.close() is False
+
+
+async def test_a_mac_with_no_manager_downloads_nothing(tmp_path: Path) -> None:
+    made, _ = scripted(tmp_path)
+    assert await made.shop.download("npm", ["react"], WayOut(9), NEVER) is None
+
+
+def test_the_git_of_ela_is_not_the_door_that_looks_for_one() -> None:
+    assert GIT.startswith("/Library/Developer/CommandLineTools/")
+
+
+async def test_what_downloads_runs_with_its_own_world_and_its_own_folders(tmp_path: Path) -> None:
+    node = script(tmp_path / "bin/node", 'env | cut -d= -f1 | sort | tr "\\n" " "; pwd')
+    tools = Toolchain(python=None, node=node, npm=tmp_path / "npm-cli.js")
+    made, _ = scripted(tmp_path, toolchain=tools)
+    assert made.shop.prepare() is None
+    assert node in made.shop.fetching(9).programs
+    ran = await made.shop.download("npm", ["react"], WayOut(9), NEVER)
+    assert ran is not None and ran.code == 0
+    said = ran.stdout.head.decode()
+    assert "HTTPS_PROXY" in said and "ELA_" not in said
+    assert said.rstrip().endswith(str(made.places.fetching))

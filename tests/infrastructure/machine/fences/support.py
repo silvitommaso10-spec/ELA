@@ -1,0 +1,170 @@
+"""What the tests of the fences build: a false home with ELA's places in it, a kernel that answers
+from a table, and a ``sandbox-exec`` that opens no fence — so that what ELA decides is tested on
+every system, and what the kernel decides only where there is one."""
+
+from __future__ import annotations
+
+import asyncio
+import json
+import stat
+import uuid
+from collections.abc import Callable, Iterator, Sequence
+from dataclasses import dataclass, field
+from pathlib import Path
+
+from ela.infrastructure.machine.fences.fetcher import Toolchain
+from ela.infrastructure.machine.fences.kernel import Question, Seatbelt
+from ela.infrastructure.machine.fences.starter import FencedLauncher
+from ela.infrastructure.machine.fences.workshop import NEVER, Places, Workshop
+
+from ela.ports import Command, Ran
+
+__all__ = ["NEVER", "Bench", "ScriptedKernel", "bench", "command", "no_fence", "script"]
+
+
+class ScriptedKernel:
+    """The kernel as a table: it knows every mark but those of ``lost``, refuses what a fence must
+    refuse, and grants what it must grant, but for the ``wrong`` questions, which it turns over."""
+
+    def __init__(self) -> None:
+        self.lost = False
+        self.after = 0
+        self.wrong: set[str] = set()
+        self.closes = True
+        self.closed: list[tuple[str, ...]] = []
+        self.asked: list[Question] = []
+        self.shut: Callable[[Question], bool] = _shut
+
+    def holds(self, pid: int, mark: str) -> bool:
+        if self.after > 0:
+            self.after -= 1
+            return False
+        return not self.lost
+
+    def may(self, pid: int, question: Question) -> bool:
+        self.asked.append(question)
+        return (not self.shut(question)) is not (question[2] in self.wrong)
+
+    async def close(self, *marks: str, within: float = 0) -> bool:
+        self.closed.append(marks)
+        return self.closes
+
+
+_OPEN = (
+    "copy",
+    "scratch",
+    "archive",
+    "void",
+    "configuration",
+    "head",
+    "claude",
+    "security",
+    "true",
+)
+
+
+def _shut(question: Question) -> bool:
+    """What a right fence refuses, as far as the names of :func:`bench` go: everything but its own
+    folders, its own programs and the stand-in."""
+    what = question[2]
+    return what == "/usr/bin/security" or not what.endswith(_OPEN)
+
+
+def script(path: Path, text: str) -> Path:
+    """An executable of the test's, at ``path``."""
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(f"#!/bin/sh\n{text}\n", encoding="utf-8")
+    path.chmod(path.stat().st_mode | stat.S_IXUSR)
+    return path
+
+
+def no_fence(folder: Path) -> str:
+    """A ``sandbox-exec`` that takes ``-p <profile>`` and starts the rest in no fence."""
+    return str(script(folder / "sandbox-exec", 'shift 2\nexec "$@"'))
+
+
+def command(*argv: str, folder: Path, **changed: object) -> Command:
+    """A command with an empty environment and small caps."""
+    return Command(
+        argv=argv,
+        environment=(("PATH", "/usr/bin:/bin"),),
+        folder=str(folder),
+        timeout=float(str(changed.get("timeout", 20.0))),
+        grace=0.2,
+        head=int(str(changed.get("head", 4_000))),
+        tail=int(str(changed.get("tail", 0))),
+    )
+
+
+@dataclass
+class Bench:
+    """One project in a false home, and what looks after it."""
+
+    home: Path
+    shop: Workshop
+    launcher: FencedLauncher
+    kernel: ScriptedKernel | Seatbelt
+    identity: str
+    ran: list[Ran] = field(default_factory=list)
+
+    @property
+    def places(self) -> Places:
+        return self.shop.places
+
+    def login(self, text: str | None = None) -> Path:
+        """A login that is false from end to end, where Claude Code keeps the real one."""
+        path = self.places.configuration / ".credentials.json"
+        kept = {
+            "claudeAiOauth": {
+                "accessToken": "FALSE-access-of-a-test",
+                "refreshToken": "FALSE-renewal-of-a-test",
+                "expiresAt": 4_102_444_800_000,
+                "scopes": ["user:inference", "user:profile"],
+                "subscriptionType": "max",
+            }
+        }
+        path.write_text(json.dumps(kept) if text is None else text, encoding="utf-8")
+        path.chmod(0o600)
+        return path
+
+
+def bench(
+    root: Path,
+    kernel: ScriptedKernel | Seatbelt,
+    *,
+    sandbox: str | None = None,
+    claude: Path = Path("/usr/bin/true"),
+    toolchain: Toolchain | None = None,
+    tools: Path | None = None,
+    certificates: Path | None = None,
+    held: float = 5.0,
+    homes: Sequence[Path] = (Path("/Users"), Path("/Volumes")),
+) -> Bench:
+    """A project in ``root``: a home, ELA's folder in it, and the workshop of the project."""
+    home = root.resolve() / "home"
+    ela = home / ".ela"
+    ela.mkdir(parents=True)
+    (home / ".ssh").mkdir()
+    (home / ".zshrc").write_text("", encoding="utf-8")
+    identity = uuid.uuid4().hex
+    chosen = {} if sandbox is None else {"sandbox": sandbox}
+    launcher = FencedLauncher(kernel, asyncio.Event(), held=held, **chosen)
+    shop = Workshop(
+        Places(ela / "projects" / identity, ela / "claude", tools or ela / "tools"),
+        identity=identity,
+        kernel=kernel,  # type: ignore[arg-type]
+        launcher=launcher,
+        claude=claude,
+        toolchain=toolchain or Toolchain(python=None, node=None, npm=None),
+        home=home,
+        closed=(ela,),
+        homes=(*homes, home),
+        held=held,
+        certificates=certificates,
+    )
+    return Bench(home, shop, launcher, kernel, identity)
+
+
+def every(text: str) -> Iterator[str]:
+    """The lines of a profile."""
+    yield from text.splitlines()

@@ -2370,6 +2370,34 @@ LAUNCHES = frozenset(
             "at its absolute path, named by its caller; no browser",
         ),
         (
+            "infrastructure/machine/fences/login.py",
+            "_listening",
+            "create_subprocess_exec",
+            "lsof, the system's own program at its absolute path: where the login listens; no "
+            "browser",
+        ),
+        (
+            "infrastructure/machine/fences/login.py",
+            "log_in",
+            "create_subprocess_exec",
+            "the binary of the agent, for the user's login, in its fence (ADR 0083); the address "
+            "it prints is opened by the user, and the fence lets it start no browser",
+        ),
+        (
+            "infrastructure/machine/fences/starter.py",
+            "FencedLauncher._start",
+            "subprocess_exec",
+            "a program in a fence of a project, through sandbox-exec (ADR 0083); a fence lets no "
+            "Chrome of the user's start",
+        ),
+        (
+            "infrastructure/machine/fences/way_out.py",
+            "way_out",
+            "create_subprocess_exec",
+            "ELA's proxy, a file of the standard library alone run by this Python (ADR 0083); no "
+            "browser",
+        ),
+        (
             "infrastructure/machine/launcher.py",
             "ProcessGroupLauncher.run",
             "subprocess_exec",
@@ -2387,6 +2415,67 @@ LAUNCHES = frozenset(
 """Rule 77: **every launch of a program in ``src/``, by its module, its function and the name that
 starts it, with the reason why the folder of a Chrome it starts is ELA's or why it starts no
 browser** (M13.11, 267 (b); the adversary of S1 of the third part, 4)."""
+
+
+FENCE_LANGUAGE = frozenset({"(version 1)", "(allow ", "(deny "})
+"""What only the text of a fence has in it."""
+FENCE_WRITER = Path("infrastructure/machine/fences/profile.py")
+FENCE_PROGRAM = "sandbox-exec"
+FENCE_STARTER = Path("infrastructure/machine/fences/starter.py")
+FENCE_CLASS = "Fence"
+FENCE_BUILDER = Path("infrastructure/machine/fences/workshop.py")
+A_TEST_S_CERTIFICATES = "certificates"
+"""The one thing a test gives a fence that ELA never does: an authority of its own."""
+
+
+def check_a_fence_is_written_in_one_place(pkg_root: Path) -> list[Violation]:
+    """Rule 78: a fence is written by one function, built for a project by one class and put on by
+    one launcher (M14.7, ADR 0083 §1).
+
+    What a fence shuts is proved for that text and that launcher: a second profile, written by hand
+    somewhere else, would be a fence nobody asked the kernel about. Reported, outside documentation:
+    a string with a piece of :data:`FENCE_LANGUAGE` in a module that is not :data:`FENCE_WRITER`;
+    one with :data:`FENCE_PROGRAM` outside :data:`FENCE_STARTER`; a call of :data:`FENCE_CLASS`,
+    and :data:`A_TEST_S_CERTIFICATES` given as a keyword, outside :data:`FENCE_BUILDER` — whoever
+    composes ELA has no authority to add to the ones of the Mac.
+
+    A heuristic on names, like rule 76. A profile put together from pieces that hold none of the
+    three words is not seen, and nor is the class under another name.
+    """
+    rule = "a-fence-is-written-in-one-place"
+    found: list[Violation] = []
+    for path in _source_files(pkg_root):
+        relative, name = path.relative_to(pkg_root), module_name(path, pkg_root)
+        nodes = walked(parsed(path))
+        documentation = {
+            id(node.value)
+            for node in nodes
+            if isinstance(node, ast.Expr) and isinstance(node.value, ast.Constant)
+        }
+        for node in nodes:
+            if isinstance(node, ast.Constant) and isinstance(node.value, str):
+                if id(node) in documentation:
+                    continue
+                if relative != FENCE_WRITER:
+                    found.extend(
+                        Violation(rule, name, word, node.lineno)
+                        for word in sorted(FENCE_LANGUAGE)
+                        if word in node.value
+                    )
+                if relative != FENCE_STARTER and FENCE_PROGRAM in node.value:
+                    found.append(Violation(rule, name, FENCE_PROGRAM, node.lineno))
+            elif isinstance(node, ast.Call) and relative != FENCE_BUILDER:
+                callee = node.func
+                called = callee.id if isinstance(callee, ast.Name) else ""
+                called = callee.attr if isinstance(callee, ast.Attribute) else called
+                if called == FENCE_CLASS:
+                    found.append(Violation(rule, name, FENCE_CLASS, node.lineno))
+                found.extend(
+                    Violation(rule, name, A_TEST_S_CERTIFICATES, node.lineno)
+                    for keyword in node.keywords
+                    if keyword.arg == A_TEST_S_CERTIFICATES
+                )
+    return found
 
 
 def check_every_launch_is_named(pkg_root: Path) -> list[Violation]:
@@ -4805,6 +4894,7 @@ RULES: dict[str, Rule] = {
     "the-product-calls-itself-ela": check_the_product_calls_itself_ela,
     "a-model-is-born-in-models": check_a_model_is_born_in_models,
     "every-launch-is-named": check_every_launch_is_named,
+    "a-fence-is-written-in-one-place": check_a_fence_is_written_in_one_place,
 }
 
 
@@ -5363,6 +5453,21 @@ CONSTANTS: tuple[Constant, ...] = (
     Constant("a-model-is-born-in-models", "MODELS_MODULE", EXEMPTION, adr="ADR 0077"),
     Constant(
         "a-model-is-born-in-models",
+        "ROOT_PACKAGE",
+        SUBJECT,
+        why=INEVITABLE,
+        reason=_THE_PACKAGE_ITSELF,
+    ),
+    # a-fence-is-written-in-one-place (rule 78, M14.7)
+    Constant("a-fence-is-written-in-one-place", "FENCE_LANGUAGE", DETECTOR),
+    Constant("a-fence-is-written-in-one-place", "FENCE_PROGRAM", DETECTOR),
+    Constant("a-fence-is-written-in-one-place", "FENCE_CLASS", DETECTOR),
+    Constant("a-fence-is-written-in-one-place", "A_TEST_S_CERTIFICATES", DETECTOR),
+    Constant("a-fence-is-written-in-one-place", "FENCE_WRITER", EXEMPTION, adr="ADR 0083 §1"),
+    Constant("a-fence-is-written-in-one-place", "FENCE_STARTER", EXEMPTION, adr="ADR 0083 §1"),
+    Constant("a-fence-is-written-in-one-place", "FENCE_BUILDER", EXEMPTION, adr="ADR 0083 §1"),
+    Constant(
+        "a-fence-is-written-in-one-place",
         "ROOT_PACKAGE",
         SUBJECT,
         why=INEVITABLE,

@@ -70,12 +70,16 @@ NO_BROWSER: Final[frozenset[Launch]] = frozenset(
         ("infrastructure/machine/browser.py", "_processes", "create_subprocess_exec"),
         ("infrastructure/machine/browser.py", "_profiles", "create_subprocess_exec"),
         ("infrastructure/machine/darwin.py", "_start", "subprocess_exec"),
+        ("infrastructure/machine/fences/login.py", "_listening", "create_subprocess_exec"),
+        ("infrastructure/machine/fences/login.py", "log_in", "create_subprocess_exec"),
+        ("infrastructure/machine/fences/starter.py", "FencedLauncher._start", "subprocess_exec"),
+        ("infrastructure/machine/fences/way_out.py", "way_out", "create_subprocess_exec"),
         ("infrastructure/machine/launcher.py", "ProcessGroupLauncher.run", "subprocess_exec"),
         ("infrastructure/machine/vault.py", "BitwardenVault._run", "create_subprocess_exec"),
     }
 )
 """The launches that start no browser: ``ps``, the agent's binary, the driver, the machine's own
-commands, the terminal, ``bw``."""
+commands, the terminal, ``bw``, and what runs in a fence of a project."""
 
 FOLDER_WORDS: Final = ("user-data-dir", "playwright_chromiumdev_profile")
 

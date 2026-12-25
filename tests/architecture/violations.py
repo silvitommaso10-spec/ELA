@@ -2164,6 +2164,50 @@ VIOLATIONS: tuple[Case, ...] = (
         'GPT: Model = dataclasses.replace(MODELS["claude-opus-5-5"], id="gpt-4")\n',
         "dataclasses.replace",
     ),
+    # --- a-fence-is-written-in-one-place (rule 78, M14.7) ---
+    Case(
+        # A second profile, by hand: nobody asked the kernel about it.
+        "a-profile-written-by-hand",
+        "a-fence-is-written-in-one-place",
+        "infrastructure/machine/fences/elsewhere.py",
+        'WIDER = "(version 1)"\n',
+        "(version 1)",
+    ),
+    Case(
+        # A rule added to a profile after the one function wrote it.
+        "a-rule-added-to-a-profile",
+        "a-fence-is-written-in-one-place",
+        "infrastructure/machine/elsewhere.py",
+        "def wider(text, port):\n"
+        "    return text + f'(allow network-outbound (remote tcp \"localhost:{port}\"))'\n",
+        "(allow ",
+    ),
+    Case(
+        # A fence put on by somebody who does not look for its mark.
+        "a-fence-put-on-elsewhere",
+        "a-fence-is-written-in-one-place",
+        "tools/elsewhere.py",
+        'def fenced(profile, *argv):\n    return ("/usr/bin/sandbox-exec", "-p", profile, *argv)\n',
+        "sandbox-exec",
+    ),
+    Case(
+        # A fence built outside the workshop, where its folders are nobody's in particular.
+        "a-fence-built-elsewhere",
+        "a-fence-is-written-in-one-place",
+        "tools/elsewhere.py",
+        "from ela.infrastructure.machine.fences import profile\n"
+        "def mine(mark):\n"
+        "    return profile.Fence(profile.FenceKind.JUDGE, mark)\n",
+        "Fence",
+    ),
+    Case(
+        # The authority of a test in the hands of who composes ELA.
+        "an-authority-added-to-the-ones-of-the-mac",
+        "a-fence-is-written-in-one-place",
+        "composition/elsewhere.py",
+        "def workshop(build, places, bundle):\n    return build(places, certificates=bundle)\n",
+        "certificates",
+    ),
     # --- every-launch-is-named (rule 77, M13.11) ---
     Case(
         # A program started where the table does not name it.

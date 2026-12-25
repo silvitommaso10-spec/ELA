@@ -1,0 +1,232 @@
+"""What a session can do to a project, and what it is told (M14.7, ADR 0083 §7): a command always
+ends, its bytes are counted, and a refusal of the fence is explained."""
+
+from __future__ import annotations
+
+from collections.abc import AsyncIterator, Sequence
+from contextlib import asynccontextmanager
+from pathlib import Path
+from typing import Any
+
+import pytest
+from ela.infrastructure.machine.fences import gestures as module
+from ela.infrastructure.machine.fences.gestures import GESTURES, Hands, forbidden
+from ela.infrastructure.machine.fences.way_out import WayOut
+
+from ela.ports import Captured, Ending, Ran
+from tests.infrastructure.machine.fences.support import (
+    NEVER,
+    Bench,
+    ScriptedKernel,
+    bench,
+    no_fence,
+)
+from tests.machines import POSIX, needs
+
+pytestmark = needs(POSIX)
+
+
+def ran(
+    ending: Ending = Ending.EXITED,
+    code: int | None = 0,
+    out: bytes = b"",
+    err: bytes = b"",
+    **more: Any,
+) -> Ran:
+    return Ran(
+        ending=ending,
+        code=code,
+        stdout=more.pop("stdout", Captured(out, b"", len(out))),
+        stderr=Captured(err, b"", len(err)),
+        **more,
+    )
+
+
+class Shop:
+    """The hands of a project as a list: what they were asked, and what they answer."""
+
+    def __init__(self, places: object, answer: Ran | None) -> None:
+        self.places, self.answer = places, answer
+        self.asked: list[tuple[tuple[str, ...], dict[str, object]]] = []
+
+    async def handle(self, argv: tuple[str, ...], stop: object, **how: object) -> Ran:
+        self.asked.append((argv, how))
+        assert self.answer is not None
+        return self.answer
+
+    async def download(
+        self, manager: str, names: Sequence[str], out: WayOut, stop: object
+    ) -> Ran | None:
+        self.asked.append(((manager, *names), {}))
+        return self.answer
+
+
+@pytest.fixture
+def made(tmp_path: Path) -> Bench:
+    one = bench(tmp_path, ScriptedKernel(), sandbox=no_fence(tmp_path / "bin"))
+    assert one.shop.prepare() is None
+    return one
+
+
+def with_answer(made: Bench, answer: Ran | None, refused: Sequence[str] = ()) -> tuple[Hands, Shop]:
+    shop = Shop(made.places, answer)
+
+    @asynccontextmanager
+    async def leave(hosts: tuple[str, ...]) -> AsyncIterator[WayOut]:
+        assert hosts == ("registry.npmjs.org",)
+        out = WayOut(9)
+        out.refused.extend(refused)
+        yield out
+
+    sites = {"npm": ("registry.npmjs.org",)}
+    return Hands(shop, sites, leave=leave), shop  # type: ignore[arg-type]
+
+
+async def test_a_file_is_written_read_and_changed(made: Bench) -> None:
+    hands = Hands(made.shop, {})
+    path = "src/deep/a.txt"
+    assert await hands.do("write", {"path": path, "text": "one two\n"}, NEVER) == "written"
+    assert await hands.do("read", {"path": path}, NEVER) == "exit 0\none two\n"
+    change = {"path": path, "old": "two", "new": "due"}
+    assert await hands.do("edit", change, NEVER) == "changed"
+    assert (made.places.copy / path).read_text(encoding="utf-8") == "one due\n"
+    whole = {"path": str(made.places.copy / "b.txt"), "text": "b"}
+    assert await hands.do("write", whole, NEVER) == "written"
+    assert await hands.do("search", {"pattern": "d.e"}, NEVER) == (
+        f"exit 0\n./{path}:1:one due\n"
+    )  # fmt: skip
+    assert await hands.do("search", {"pattern": "x{3}", "path": "src"}, NEVER) == "nothing found"
+
+
+@pytest.mark.parametrize(
+    ("old", "why"),
+    [("absent", "is there 0 times"), ("a", "is there 2 times"), ("", "is there 0 times")],
+)
+async def test_a_passage_that_is_not_there_once_is_not_changed(
+    made: Bench, old: str, why: str
+) -> None:
+    (made.places.copy / "a").write_text("a b a", encoding="utf-8")
+    said = await Hands(made.shop, {}).do("edit", {"path": "a", "old": old, "new": "x"}, NEVER)
+    assert why in said
+    assert (made.places.copy / "a").read_text(encoding="utf-8") == "a b a"
+
+
+async def test_what_cannot_be_changed_says_why(
+    made: Bench, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    hands = Hands(made.shop, {})
+    gone = await hands.do("edit", {"path": "gone", "old": "a", "new": "b"}, NEVER)
+    assert gone.startswith("not changed: exit 1") and "No such file" in gone
+    (made.places.copy / "a").write_text("a b", encoding="utf-8")
+    (made.places.copy / "a").chmod(0o400)
+    shut = await hands.do("edit", {"path": "a", "old": "a", "new": "b"}, NEVER)
+    assert shut.startswith("not changed: ") and "ermission denied" in shut
+    monkeypatch.setattr(module, "FILE_MOST", 2)
+    assert "more than 2 bytes" in await hands.do(
+        "edit", {"path": "a", "old": "a", "new": "b"}, NEVER
+    )
+    (made.places.copy / "file").write_text("", encoding="utf-8")
+    below = await hands.do("write", {"path": "file/below", "text": "x"}, NEVER)
+    assert below.startswith("not written: exit 1")
+
+
+@pytest.mark.parametrize(
+    "path", ["HEAD", "a/head/b", ".GIT/config", "x/HEAD.lock", ".mcp.j\u017fon", "\uff28EAD"]
+)
+async def test_a_name_nobody_can_create_is_said_before_the_wall(made: Bench, path: str) -> None:
+    assert forbidden(path) is not None
+    said = await Hands(made.shop, {}).do("write", {"path": path, "text": "x"}, NEVER)
+    assert said.startswith("not written: ") and "is a name nobody can create here" in said
+    assert "this is not a fault to work around" in said
+
+
+@pytest.mark.parametrize("path", ["a/head.js", "HEADER", "git", "a/b.txt"])
+def test_other_names_are_free(path: str) -> None:
+    assert forbidden(path) is None
+
+
+@pytest.mark.parametrize(
+    ("asked", "seconds"), [({}, 600.0), ({"seconds": 5}, 5.0), ({"seconds": 99_999}, 1_800.0)]
+)
+async def test_a_command_has_an_end_and_no_configuration(
+    made: Bench, asked: dict[str, int], seconds: float
+) -> None:
+    hands, shop = with_answer(made, ran(out=b"done\n"))
+    assert await hands.do("run", {"command": "npm test", **asked}, NEVER) == "exit 0\ndone\n"
+    ((argv, how),) = shop.asked
+    assert argv == ("/bin/zsh", "-f", "-c", "npm test")
+    assert how == {"seconds": seconds, "head": 30_000, "tail": 30_000}
+
+
+@pytest.mark.parametrize(
+    ("answer", "says"),
+    [
+        (ran(Ending.NOT_STARTED, None, failure="no mark"), "it did not start (no mark)"),
+        (ran(Ending.SIGNALLED, None, signal=9), "ended by signal 9"),
+        (ran(Ending.TIMED_OUT, None), "it did not end in its time, and was stopped"),
+        (ran(Ending.STOPPED, None), "it was stopped"),
+        (ran(code=3, out=b"a", err=b"b"), "exit 3\na\nstderr: b"),
+        (ran(out=b"\x7fELF\0\0"), "exit 0\n[6 bytes that are not text]"),
+        (
+            ran(stdout=Captured(b"begin", b"end", 108)),
+            "exit 0\nbegin\n[… 100 bytes left out …]\nend",
+        ),
+        (ran(stdout=Captured(b"beg", b"end", 6)), "exit 0\nbegend"),
+    ],
+)
+async def test_the_session_is_told_how_it_ended(made: Bench, answer: Ran, says: str) -> None:
+    hands, _ = with_answer(made, answer)
+    assert await hands.do("run", {"command": "x"}, NEVER) == says
+
+
+@pytest.mark.parametrize("words", [b"touch: x: Operation not permitted", b"Error: EPERM: mkdir"])
+async def test_a_refusal_of_the_fence_is_explained(made: Bench, words: bytes) -> None:
+    hands, _ = with_answer(made, ran(code=1, err=words))
+    said = await hands.do("run", {"command": "x"}, NEVER)
+    assert "ELA's fence refused something here" in said and "If the work needs it, ask." in said
+
+
+async def test_what_is_downloaded_is_handed_over(made: Bench) -> None:
+    hands, shop = with_answer(made, ran())
+    (made.places.fetched / "_cacache").mkdir(parents=True)
+    (made.places.fetched / "_cacache/x").write_text("x", encoding="utf-8")
+    said = await hands.do("fetch", {"manager": "npm", "names": ["react"]}, NEVER)
+    assert said == "fetched: install them now with `run`"
+    assert shop.asked == [(("npm", "react"), {})]
+    assert (made.places.scratch / "fetched/_cacache/x").read_text(encoding="utf-8") == "x"
+
+
+async def test_what_is_not_downloaded_says_why(made: Bench) -> None:
+    hands, shop = with_answer(made, ran(code=1, err=b"no such package"), ["evil.example:443"])
+    said = await hands.do("fetch", {"manager": "npm", "names": ["react"]}, NEVER)
+    assert said == (
+        "not fetched: exit 1\nstderr: no such package The sites that were refused: "
+        "evil.example:443."
+    )
+    shop.asked.clear()
+    said = await hands.do("fetch", {"manager": "npm", "names": ["https://x"]}, NEVER)
+    assert "is not the name of a package" in said
+    said = await hands.do("fetch", {"manager": "pip", "names": ["flask"]}, NEVER)
+    assert "pip is not among what this project may download with" in said
+    assert shop.asked == []
+    hands, _ = with_answer(made, None)
+    said = await hands.do("fetch", {"manager": "npm", "names": ["react"]}, NEVER)
+    assert said == "not fetched: there is no npm on this Mac"
+    hands, _ = with_answer(made, ran(code=1))
+    said = await hands.do("fetch", {"manager": "npm", "names": ["react"]}, NEVER)
+    assert said == "not fetched: exit 1"
+
+
+async def test_what_arrived_and_cannot_be_handed_over_is_said(made: Bench) -> None:
+    hands, _ = with_answer(made, ran())
+    made.places.fetched.mkdir(exist_ok=True)
+    (made.places.scratch / "fetched").write_text("", encoding="utf-8")
+    said = await hands.do("fetch", {"manager": "npm", "names": ["react"]}, NEVER)
+    assert said == "not fetched: what arrived could not be handed over (FileExistsError)"
+
+
+def test_every_tool_says_what_it_takes_and_takes_nothing_else() -> None:
+    for gesture in GESTURES:
+        assert gesture.schema["additionalProperties"] is False
+        assert set(gesture.schema["required"]) <= set(gesture.schema["properties"])
+    assert [one.name for one in GESTURES] == ["read", "write", "edit", "search", "run", "fetch"]
