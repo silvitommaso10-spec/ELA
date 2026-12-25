@@ -14,10 +14,10 @@ from collections.abc import Iterator
 from pathlib import Path
 
 import pytest
+
 from ela.infrastructure.machine.fences import login as module
 from ela.infrastructure.machine.fences.login import LoginEnd, Outcome, is_kept, log_in
 from ela.infrastructure.machine.fences.way_out import WayOut
-
 from tests.infrastructure.machine.fences.support import (
     Bench,
     ScriptedKernel,

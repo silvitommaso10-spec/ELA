@@ -7,7 +7,6 @@ from __future__ import annotations
 from pathlib import Path
 
 from ela.infrastructure.machine.fences.kernel import loaded
-
 from ela.ports import Ran
 from tests.infrastructure.machine.fences.support import NEVER, Bench, bench
 

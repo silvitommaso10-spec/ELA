@@ -39,12 +39,13 @@ from __future__ import annotations
 import asyncio
 import os
 import signal
+from collections.abc import Awaitable
 from contextlib import suppress
-from typing import Any, Final
+from typing import Any, Final, Protocol
 
 from ela.ports import Captured, Command, Ending, Ran, TaskStop
 
-__all__ = ["EMPTY_SECONDS", "ProcessGroupLauncher"]
+__all__ = ["EMPTY_SECONDS", "Halt", "Kept", "ProcessGroupLauncher", "Watching", "watched"]
 
 EMPTY_SECONDS: Final = 5.0
 """How long, after ``SIGKILL``, the launcher waits for the group to be empty, asking every
@@ -56,7 +57,7 @@ REAP_SECONDS: Final = 2.0
 the first process to be reaped once the group is empty."""
 
 
-class _Kept:
+class Kept:
     """One stream, capped while it is read: the first bytes, the last ones, and how many."""
 
     def __init__(self, head: int, tail: int) -> None:
@@ -80,10 +81,11 @@ class _Kept:
         return Captured(head=bytes(self.head), tail=bytes(self.tail), total=self.total)
 
 
-class _Watching(asyncio.SubprocessProtocol):
+class Watching(asyncio.SubprocessProtocol):
     """What the loop tells about a child: its bytes, its pipes closing, its end."""
 
-    def __init__(self, loop: asyncio.AbstractEventLoop, stdout: _Kept, stderr: _Kept) -> None:
+    def __init__(self, loop: asyncio.AbstractEventLoop, stdout: Kept, stderr: Kept) -> None:
+        self.stdout, self.stderr = stdout, stderr
         self._streams = {1: stdout, 2: stderr}
         self._open = {1, 2}
         self.closed: asyncio.Future[None] = loop.create_future()
@@ -119,10 +121,10 @@ class ProcessGroupLauncher:
         if self._stopping.is_set():
             return Ran(Ending.STOPPED)
         loop = asyncio.get_running_loop()
-        stdout, stderr = _Kept(command.head, command.tail), _Kept(command.head, command.tail)
+        stdout, stderr = Kept(command.head, command.tail), Kept(command.head, command.tail)
         try:
             transport, watching = await loop.subprocess_exec(
-                lambda: _Watching(loop, stdout, stderr),
+                lambda: Watching(loop, stdout, stderr),
                 *command.argv,
                 stdin=asyncio.subprocess.DEVNULL,
                 stdout=asyncio.subprocess.PIPE,
@@ -133,49 +135,69 @@ class ProcessGroupLauncher:
             )
         except OSError as refused:
             return Ran(Ending.NOT_STARTED, failure=f"{type(refused).__name__}: {refused}")
-        group = transport.get_pid()
-        stopping = asyncio.ensure_future(self._stopping.wait())
-        halted = asyncio.ensure_future(stop.stopped())
-        ending: Ending | None = None
-        racing: set[asyncio.Future[Any]] = {watching.exited, stopping, halted}
-        try:
-            done, _ = await asyncio.wait(
-                racing, timeout=command.timeout, return_when=asyncio.FIRST_COMPLETED
-            )
-            if watching.exited in done:
-                with suppress(TimeoutError):
-                    await asyncio.wait_for(asyncio.shield(watching.closed), REAP_SECONDS)
-            elif stopping in done:
-                ending = Ending.STOPPED
-            elif halted in done:
-                # The task of the command was stopped after the exec (M6.3c, ADR 0054 §3): the
-                # group is stopped as for the timeout, and the ending says who asked.
-                ending = Ending.HALTED
-            else:
-                ending = Ending.TIMED_OUT
-            await _stop(group, watching, command.grace)
-        except asyncio.CancelledError:
-            await _stop(group, watching, command.grace)
-            raise
-        finally:
-            stopping.cancel()
-            halted.cancel()
-            transport.close()
-        code = transport.get_returncode()
-        exited = code if code is not None and code >= 0 else None
-        killed = -code if code is not None and code < 0 else None
-        if ending is None:
-            ending = Ending.EXITED if exited is not None else Ending.SIGNALLED
-        return Ran(
-            ending,
-            code=exited,
-            signal=killed,
-            stdout=stdout.captured(),
-            stderr=stderr.captured(),
+        return await watched(transport, watching, command, stop, self._stopping)
+
+
+class Halt(Protocol):
+    """What :func:`watched` needs of a stop: a :class:`~ela.ports.TaskStop` is one."""
+
+    def stopped(self) -> Awaitable[object]:
+        """What completes when whoever started the program does not want it any more."""
+
+
+async def watched(
+    transport: asyncio.SubprocessTransport,
+    watching: Watching,
+    command: Command,
+    stop: Halt,
+    stopping_ela: asyncio.Event,
+) -> Ran:
+    """Wait for a program that has started in a group of its own, and say how it ended: what every
+    launcher of a group does once the program is there — this one, and the one of the fences
+    (M14.7), which starts it otherwise."""
+    group = transport.get_pid()
+    stopping = asyncio.ensure_future(stopping_ela.wait())
+    halted = asyncio.ensure_future(stop.stopped())
+    ending: Ending | None = None
+    racing: set[asyncio.Future[Any]] = {watching.exited, stopping, halted}
+    try:
+        done, _ = await asyncio.wait(
+            racing, timeout=command.timeout, return_when=asyncio.FIRST_COMPLETED
         )
+        if watching.exited in done:
+            with suppress(TimeoutError):
+                await asyncio.wait_for(asyncio.shield(watching.closed), REAP_SECONDS)
+        elif stopping in done:
+            ending = Ending.STOPPED
+        elif halted in done:
+            # The task of the command was stopped after the exec (M6.3c, ADR 0054 §3): the
+            # group is stopped as for the timeout, and the ending says who asked.
+            ending = Ending.HALTED
+        else:
+            ending = Ending.TIMED_OUT
+        await _stop(group, watching, command.grace)
+    except asyncio.CancelledError:
+        await _stop(group, watching, command.grace)
+        raise
+    finally:
+        stopping.cancel()
+        halted.cancel()
+        transport.close()
+    code = transport.get_returncode()
+    exited = code if code is not None and code >= 0 else None
+    killed = -code if code is not None and code < 0 else None
+    if ending is None:
+        ending = Ending.EXITED if exited is not None else Ending.SIGNALLED
+    return Ran(
+        ending,
+        code=exited,
+        signal=killed,
+        stdout=watching.stdout.captured(),
+        stderr=watching.stderr.captured(),
+    )
 
 
-async def _stop(group: int, watching: _Watching, grace: float) -> None:
+async def _stop(group: int, watching: Watching, grace: float) -> None:
     """``SIGTERM`` to the group, the breath, ``SIGKILL`` to the group, and the group emptied.
 
     On a group that is already empty — a program that ended and left nothing — every step is one

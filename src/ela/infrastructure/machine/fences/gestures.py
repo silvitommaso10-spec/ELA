@@ -1,0 +1,258 @@
+"""What a session can do to a project: the tools ELA gives it (M14.7, ADR 0083 §7).
+
+Claude Code has no tool of its own. Each gesture is one of these, and each is a program ELA starts
+in the hands' fence: nothing here opens a file of the copy by itself, because a file of the copy
+may be a link, a pipe or a device.
+
+**A command cannot stop ELA**: every one has an end, its bytes are counted while they are read, and
+what is not text is not printed as if it were. **A refusal of the fence is explained** (decision
+56): a name nobody may create is said before the kernel says «Operation not permitted», which would
+send the session round and round a wall it cannot see.
+"""
+
+from __future__ import annotations
+
+import shutil
+import unicodedata
+from collections.abc import Awaitable, Callable, Mapping
+from dataclasses import dataclass
+from pathlib import PurePosixPath
+from typing import Any, Final
+
+from ela.infrastructure.machine.fences import fetcher
+from ela.infrastructure.machine.fences.profile import FORBIDDEN_NAMES
+from ela.infrastructure.machine.fences.way_out import way_out
+from ela.infrastructure.machine.fences.workshop import Workshop
+from ela.infrastructure.machine.launcher import Halt
+from ela.ports import Ending, Ran
+
+__all__ = ["GESTURES", "Gesture", "Hands", "forbidden"]
+
+ANSWER_BYTES: Final = 60_000
+FILE_MOST: Final = 1_000_000
+QUICK_SECONDS: Final = 30.0
+RUN_SECONDS: Final = 600.0
+RUN_MOST: Final = 1_800
+
+_NAMES: Final = ", ".join(FORBIDDEN_NAMES)
+_WALL: Final = (
+    f"ELA's fence refused something here. Nobody can create a file or a folder called {_NAMES} "
+    "(whatever the capitals; HEAD.lock too) in this project, nor write outside it, nor use the "
+    "network: this is not a fault to work around. If the work needs it, ask."
+)
+
+
+@dataclass(frozen=True, slots=True)
+class Gesture:
+    """One tool as the session sees it."""
+
+    name: str
+    description: str
+    schema: Mapping[str, Any]
+
+
+def _object(required: tuple[str, ...], **properties: Mapping[str, Any]) -> dict[str, Any]:
+    return {
+        "type": "object",
+        "properties": dict(properties),
+        "required": list(required),
+        "additionalProperties": False,
+    }
+
+
+_TEXT: Final = {"type": "string"}
+_PATH: Final = {"type": "string", "description": "A path inside the project, relative to it."}
+
+GESTURES: Final = (
+    Gesture("read", "Read a file of the project.", _object(("path",), path=_PATH)),
+    Gesture(
+        "write",
+        "Write a whole file of the project, and the folders it needs.",
+        _object(("path", "text"), path=_PATH, text=_TEXT),
+    ),
+    Gesture(
+        "edit",
+        "Replace a passage of a file: `old` must be there exactly once.",
+        _object(("path", "old", "new"), path=_PATH, old=_TEXT, new=_TEXT),
+    ),
+    Gesture(
+        "search",
+        "Search the files of the project for an extended regular expression.",
+        _object(("pattern",), pattern=_TEXT, path=_PATH),
+    ),
+    Gesture(
+        "run",
+        "Run a line of zsh in the project's folder. There is no network. What it leaves running "
+        f"is ended with it. {RUN_SECONDS:.0f} seconds unless you say otherwise, "
+        f"{RUN_MOST} at most.",
+        _object(
+            ("command",),
+            command=_TEXT,
+            seconds={"type": "integer", "minimum": 1, "maximum": RUN_MOST},
+        ),
+    ),
+    Gesture(
+        "fetch",
+        "Download packages, by name, with at most a version. Then install them with `run`, as "
+        "usual (`npm install <name>`, `pip install <name>`): the installation finds them without "
+        "a network. A package that downloads something else while it installs will not work.",
+        _object(
+            ("manager", "names"),
+            manager={"type": "string", "enum": list(fetcher.MANAGERS)},
+            names={"type": "array", "items": _TEXT},
+        ),
+    ),
+)
+"""The tools of a project, but for the question, which belongs to the session and not to the
+hands."""
+
+
+def forbidden(path: str) -> str | None:
+    """The name of ``path`` nobody may create, or ``None``: compared as the volume compares it."""
+    refused = {name.casefold() for name in FORBIDDEN_NAMES} | {"head.lock"}
+    for name in PurePosixPath(path).parts:
+        if unicodedata.normalize("NFKC", name).casefold() in refused:
+            return name
+    return None
+
+
+Out = Callable[..., Any]
+
+
+class Hands:
+    """The gestures of one session on one project."""
+
+    def __init__(
+        self, workshop: Workshop, sites: Mapping[str, tuple[str, ...]], *, leave: Out = way_out
+    ) -> None:
+        """``sites`` are the managers this project may use and the hosts each needs: the ones that
+        were said yes to."""
+        self._shop = workshop
+        self._sites = sites
+        self._leave = leave
+
+    async def do(self, name: str, arguments: Mapping[str, Any], stop: Halt) -> str:
+        """One gesture, and what the session is told. It always answers: an exception here would
+        be a silence there."""
+        known: dict[str, Callable[[Mapping[str, Any], Halt], Awaitable[str]]] = {
+            "read": self._read,
+            "write": self._write,
+            "edit": self._edit,
+            "search": self._search,
+            "run": self._run,
+            "fetch": self._fetch,
+        }
+        return await known[name](arguments, stop)
+
+    async def _read(self, arguments: Mapping[str, Any], stop: Halt) -> str:
+        ran = await self._quick(("/bin/cat", "--", str(arguments["path"])), stop)
+        return _told(ran)
+
+    async def _write(self, arguments: Mapping[str, Any], stop: Halt) -> str:
+        path = str(arguments["path"])
+        name = forbidden(path)
+        if name is not None:
+            return f"not written: {name!r} is a name nobody can create here. {_WALL}"
+        script = 'mkdir -p -- "$(/usr/bin/dirname -- "$1")" && /bin/cat > "$1"'
+        typed = str(arguments["text"]).encode(errors="replace")
+        ran = await self._quick(
+            ("/bin/sh", "-c", script, "write", f"./{path}" if path[:1] != "/" else path),
+            stop,
+            typed,
+        )
+        return "written" if ran.code == 0 else f"not written: {_told(ran)}"
+
+    async def _edit(self, arguments: Mapping[str, Any], stop: Halt) -> str:
+        path, old = str(arguments["path"]), str(arguments["old"]).encode(errors="replace")
+        ran = await self._quick(("/bin/cat", "--", path), stop, most=FILE_MOST)
+        if ran.code != 0:
+            return f"not changed: {_told(ran)}"
+        if ran.stdout.total > FILE_MOST:
+            return f"not changed: the file is more than {FILE_MOST} bytes"
+        there = ran.stdout.head.count(old) if old else 0
+        if there != 1:
+            return f"not changed: `old` is there {there} times, and it must be there once"
+        new = str(arguments["new"]).encode(errors="replace")
+        whole = ran.stdout.head.replace(old, new)
+        ran = await self._quick(("/bin/sh", "-c", '/bin/cat > "$1"', "edit", path), stop, whole)
+        return "changed" if ran.code == 0 else f"not changed: {_told(ran)}"
+
+    async def _search(self, arguments: Mapping[str, Any], stop: Halt) -> str:
+        where = str(arguments.get("path") or ".")
+        ran = await self._quick(
+            (
+                *("/usr/bin/grep", "-rnIE", "--exclude-dir=.git", "--exclude-dir=node_modules"),
+                *("-e", str(arguments["pattern"]), "--", where),
+            ),
+            stop,
+        )
+        return "nothing found" if ran.code == 1 and not ran.stderr.total else _told(ran)
+
+    async def _run(self, arguments: Mapping[str, Any], stop: Halt) -> str:
+        seconds = min(float(arguments.get("seconds") or RUN_SECONDS), RUN_MOST)
+        ran = await self._shop.handle(
+            ("/bin/zsh", "-f", "-c", str(arguments["command"])),
+            stop,
+            seconds=seconds,
+            head=ANSWER_BYTES // 2,
+            tail=ANSWER_BYTES // 2,
+        )
+        return _told(ran)
+
+    async def _fetch(self, arguments: Mapping[str, Any], stop: Halt) -> str:
+        manager = str(arguments["manager"])
+        names = [str(one) for one in arguments["names"]]
+        why = fetcher.refused(manager, names)
+        if why is not None:
+            return f"not fetched: {why}"
+        if manager not in self._sites:
+            return f"not fetched: {manager} is not among what this project may download with. Ask."
+        places = self._shop.places
+        async with self._leave(self._sites[manager]) as out:
+            ran = await self._shop.download(manager, names, out, stop)
+        if ran is None:
+            return f"not fetched: there is no {manager} on this Mac"
+        if ran.code != 0:
+            refused = (
+                f" The sites that were refused: {', '.join(out.refused)}." if out.refused else ""
+            )
+            return f"not fetched: {_told(ran)}{refused}"
+        try:
+            shutil.copytree(
+                places.fetched, places.scratch / "fetched", symlinks=True, dirs_exist_ok=True
+            )
+        except (OSError, shutil.Error) as error:
+            return f"not fetched: what arrived could not be handed over ({type(error).__name__})"
+        return "fetched: install them now with `run`"
+
+    async def _quick(
+        self, argv: tuple[str, ...], stop: Halt, typed: bytes = b"", *, most: int = ANSWER_BYTES
+    ) -> Ran:
+        return await self._shop.handle(argv, stop, typed=typed, seconds=QUICK_SECONDS, head=most)
+
+
+def _told(ran: Ran) -> str:
+    """What a command did, in words and in its own output, with what was left out counted."""
+    if ran.ending is Ending.NOT_STARTED:
+        return f"it did not start ({ran.failure})"
+    how = {
+        Ending.EXITED: f"exit {ran.code}",
+        Ending.SIGNALLED: f"ended by signal {ran.signal}",
+        Ending.TIMED_OUT: "it did not end in its time, and was stopped",
+    }.get(ran.ending, "it was stopped")
+    said = []
+    for name, stream in (("", ran.stdout), ("stderr: ", ran.stderr)):
+        kept = stream.head + stream.tail
+        if b"\0" in kept:
+            said.append(f"{name}[{stream.total} bytes that are not text]")
+        elif kept:
+            left = stream.total - len(kept)
+            middle = f"\n[… {left} bytes left out …]\n" if left > 0 else ""
+            said.append(
+                name
+                + stream.head.decode(errors="replace")
+                + middle
+                + stream.tail.decode(errors="replace")
+            )
+    text = "\n".join((how, *said))
+    return f"{text}\n{_WALL}" if "Operation not permitted" in text or "EPERM" in text else text

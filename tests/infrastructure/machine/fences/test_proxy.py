@@ -14,9 +14,9 @@ from collections.abc import Sequence
 from pathlib import Path
 
 import pytest
+
 from ela.infrastructure.machine.fences import proxy, way_out
 from ela.infrastructure.machine.fences.proxy import Door
-
 from tests.machines import POSIX, needs
 from tests.script_fences import Named
 

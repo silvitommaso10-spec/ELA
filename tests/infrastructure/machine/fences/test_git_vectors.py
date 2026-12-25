@@ -16,9 +16,9 @@ from contextlib import suppress
 from pathlib import Path
 
 import pytest
+
 from ela.infrastructure.machine.fences.copies import BASE, WORK, Copies
 from ela.infrastructure.machine.fences.workshop import DEVELOPER, GIT
-
 from ela.ports import Ending
 from tests.infrastructure.machine.fences.on_the_kernel import (
     NEVER,

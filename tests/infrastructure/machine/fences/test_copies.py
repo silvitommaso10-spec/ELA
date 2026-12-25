@@ -9,10 +9,10 @@ import subprocess
 from pathlib import Path
 
 import pytest
+
 from ela.infrastructure.machine.fences import copies as module
 from ela.infrastructure.machine.fences import workshop
 from ela.infrastructure.machine.fences.copies import Copies, Taken
-
 from tests.infrastructure.machine.fences.support import (
     NEVER,
     Bench,

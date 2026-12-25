@@ -8,6 +8,7 @@ from dataclasses import replace
 from pathlib import Path
 
 import pytest
+
 from ela.infrastructure.machine.fences import profile as module
 from ela.infrastructure.machine.fences.profile import Fence, FenceKind, profile
 

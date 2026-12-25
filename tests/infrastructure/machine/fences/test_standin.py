@@ -9,6 +9,7 @@ import tomllib
 from pathlib import Path
 
 import pytest
+
 from ela.infrastructure.machine.fences import standin
 
 ROOT = Path(__file__).resolve().parents[4]

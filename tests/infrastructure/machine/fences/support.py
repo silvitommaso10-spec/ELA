@@ -16,7 +16,6 @@ from ela.infrastructure.machine.fences.fetcher import Toolchain
 from ela.infrastructure.machine.fences.kernel import Question, Seatbelt
 from ela.infrastructure.machine.fences.starter import FencedLauncher
 from ela.infrastructure.machine.fences.workshop import NEVER, Places, Workshop
-
 from ela.ports import Command, Ran
 
 __all__ = ["NEVER", "Bench", "ScriptedKernel", "bench", "command", "no_fence", "script"]

@@ -59,7 +59,7 @@ test:
 # renderlo vero invece che promesso.
 CRITICAL_PACKAGES = ela.tasks ela.infrastructure.persistence ela.audit ela.permissions \
 	ela.executive ela.tools ela.devices ela.providers ela.routing ela.api ela.composition \
-	ela.cli ela.perception ela.context ela.node
+	ela.cli ela.perception ela.context ela.node ela.infrastructure.machine.fences
 
 # Gli stessi package come pattern di file, derivati dalla lista qui sopra e non riscritti accanto
 # a essa: una seconda lista si disallinea alla prima milestone distratta. `coverage report` vuole

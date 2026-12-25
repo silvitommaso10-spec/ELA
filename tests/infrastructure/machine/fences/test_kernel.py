@@ -8,6 +8,7 @@ import signal
 from typing import Any
 
 import pytest
+
 from ela.infrastructure.machine.fences import kernel as module
 from ela.infrastructure.machine.fences.kernel import Seatbelt, loaded
 

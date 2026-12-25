@@ -9,10 +9,10 @@ from pathlib import Path
 from typing import Any
 
 import pytest
+
 from ela.infrastructure.machine.fences import gestures as module
 from ela.infrastructure.machine.fences.gestures import GESTURES, Hands, forbidden
 from ela.infrastructure.machine.fences.way_out import WayOut
-
 from ela.ports import Captured, Ending, Ran
 from tests.infrastructure.machine.fences.support import (
     NEVER,

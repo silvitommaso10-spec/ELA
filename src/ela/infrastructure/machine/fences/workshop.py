@@ -1,0 +1,432 @@
+"""One project's folders and fences, and how a program is started in each (M14.7, ADR 0083 §1-§3).
+
+Everything a session does passes from here: ELA never starts a program of a project outside a
+fence, and never starts its own git on the copy. The environment of each fence is a closed world,
+written in :meth:`Workshop.environment` and nowhere else: no key, no token, no variable of ELA's.
+
+**The mark of a fence is the project's id.** It is not a secret — a process with no fence may look
+any name up, and is told apart by that —, and so what a crash of ELA left alive is found again by
+the project alone, with nothing to remember.
+"""
+
+from __future__ import annotations
+
+import asyncio
+import os
+import stat
+from collections.abc import Mapping, Sequence
+from dataclasses import dataclass
+from pathlib import Path
+from typing import Final
+
+from ela.infrastructure.machine.fences import fetcher, standin
+from ela.infrastructure.machine.fences.kernel import Seatbelt
+from ela.infrastructure.machine.fences.profile import HOMES, MARK_PREFIX, Fence, FenceKind
+from ela.infrastructure.machine.fences.starter import (
+    HELD_SECONDS,
+    LOOK_SECONDS,
+    NOT_HELD,
+    FencedLauncher,
+    asked,
+)
+from ela.infrastructure.machine.fences.voices import must_be_open, must_be_shut
+from ela.infrastructure.machine.fences.way_out import WayOut
+from ela.infrastructure.machine.launcher import Halt
+from ela.ports import Command, Ending, Ran
+
+__all__ = ["DEVELOPER", "GIT", "Places", "Workshop", "head_environment"]
+
+DEVELOPER: Final = "/Library/Developer/CommandLineTools/usr/bin"
+GIT: Final = f"{DEVELOPER}/git"
+"""The git of the command line tools, by its real path: ``/usr/bin/git`` is a door that looks for
+it, and that the archive's fence does not open."""
+_HANDS_PATH: Final = f"{DEVELOPER}:/usr/local/bin:/opt/homebrew/bin:/usr/bin:/bin"
+_LANG: Final = "C.UTF-8"
+GRACE: Final = 1.0
+PROOF_SECONDS: Final = 10.0
+
+
+@dataclass(frozen=True, slots=True)
+class Places:
+    """The folders of one project, and the two every project shares."""
+
+    project: Path
+    """``<projects>/<id>``: everything of the project, and nothing of another."""
+    configuration: Path
+    """Where Claude Code keeps the login and the records of the sessions."""
+    tools: Path
+    """Where the stand-in of ``security`` is installed, once for every project."""
+
+    @property
+    def copy(self) -> Path:
+        """The repository the hands work in."""
+        return self.project / "copy"
+
+    @property
+    def scratch(self) -> Path:
+        """The hands' temporary folder, with an empty home inside."""
+        return self.project / "scratch"
+
+    @property
+    def archive(self) -> Path:
+        """ELA's own repository of the project, that no session sees."""
+        return self.project / "archive"
+
+    @property
+    def fetched(self) -> Path:
+        """What the packages are downloaded into."""
+        return self.project / "fetched"
+
+    @property
+    def fetching(self) -> Path:
+        """The temporary folder of who downloads."""
+        return self.project / "fetching"
+
+    @property
+    def void(self) -> Path:
+        """The folder Claude Code runs in: empty, and it cannot write there."""
+        return self.project / "void"
+
+    @property
+    def head(self) -> Path:
+        """The temporary folder of Claude Code."""
+        return self.project / "head"
+
+    def every(self) -> tuple[Path, ...]:
+        """All of them, each after the one it is in."""
+        own = (self.copy, self.scratch, self.archive, self.fetched, self.fetching)
+        return (
+            *(self.configuration, self.tools, self.project),
+            *(*own, self.void, self.head, self.scratch / "home"),
+        )
+
+
+def head_environment(places: Places, stand_in: Path, proxy: WayOut, term: str) -> dict[str, str]:
+    """The closed world of Claude Code, in a session and in a login: the login is in its folder,
+    the proxy is the only way out, and everything it would do by itself is off."""
+    return {
+        "PATH": f"{stand_in.parent}:/usr/bin:/bin",
+        "HOME": str(places.void),
+        "TMPDIR": str(places.head),
+        "CLAUDE_CODE_TMPDIR": str(places.head),
+        "LANG": _LANG,
+        "TERM": term,
+        "CLAUDE_CONFIG_DIR": str(places.configuration),
+        "HTTPS_PROXY": proxy.url,
+        "HTTP_PROXY": proxy.url,
+        "CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC": "1",
+        "CLAUDE_CODE_DISABLE_AUTO_MEMORY": "1",
+        "CLAUDE_CODE_DISABLE_TERMINAL_TITLE": "1",
+        "CLAUDE_CODE_MAX_RETRIES": "3",
+        "DISABLE_AUTOUPDATER": "1",
+        "DISABLE_ERROR_REPORTING": "1",
+        "DISABLE_TELEMETRY": "1",
+        "ENABLE_CLAUDEAI_MCP_SERVERS": "false",
+    }
+
+
+class Workshop:
+    """The fences of one project."""
+
+    def __init__(
+        self,
+        places: Places,
+        *,
+        identity: str,
+        kernel: Seatbelt,
+        launcher: FencedLauncher,
+        claude: Path,
+        toolchain: fetcher.Toolchain,
+        home: Path,
+        closed: Sequence[Path],
+        homes: Sequence[Path] = HOMES,
+        held: float = HELD_SECONDS,
+        certificates: Path | None = None,
+    ) -> None:
+        """``certificates`` are those of a false provider, and only a test has one: no caller in
+        ``src`` names it (architecture rule 78)."""
+        self.places = places
+        self.claude = claude
+        self.toolchain = toolchain
+        self._identity = identity
+        self._kernel = kernel
+        self._launcher = launcher
+        self._home = home
+        self._closed = tuple(closed)
+        self._homes = tuple(homes)
+        self._held = held
+        self._certificates = certificates
+
+    # --- what there is before a fence ---------------------------------------------------
+
+    def prepare(self) -> str | None:
+        """Make the folders, and the stand-in; ``None`` if they are what ELA thinks they are.
+
+        Each is a folder of this user's, closed to others, and **never a link**: the kernel looks
+        at where a path really leads, and a link would open another place under this name."""
+        for folder in self.places.every():
+            try:
+                folder.mkdir(mode=0o700, parents=True, exist_ok=True)
+                found = folder.lstat()
+            except OSError as error:
+                return f"{folder.name} cannot be prepared: {type(error).__name__}"
+            if not stat.S_ISDIR(found.st_mode) or found.st_uid != os.getuid():
+                return f"{folder.name} is not a folder of yours"
+            if folder.resolve() != folder:
+                return f"{folder.name} is reached through a link"
+        if standin.install(self.places.tools) is None:
+            return "the stand-in of security is not the one ELA carries"
+        return None
+
+    @property
+    def stand_in(self) -> Path:
+        return self.places.tools / standin.NAME
+
+    # --- the fences ---------------------------------------------------------------------
+
+    def mark(self, kind: FenceKind) -> str:
+        """The mark of this project's fence of ``kind``."""
+        return f"{MARK_PREFIX}{kind}.{self._identity}"
+
+    def hands(self) -> Fence:
+        """Every command of the session."""
+        places = self.places
+        return self._fence(FenceKind.HANDS, writes=(places.copy, places.scratch), copy=places.copy)
+
+    def archive(self, *, reads: Sequence[Path] = (), writes: Sequence[Path] = ()) -> Fence:
+        """ELA's git: its repository, and for one gesture alone what that gesture names."""
+        return self._fence(
+            FenceKind.ARCHIVE, writes=(self.places.archive, *writes), reads=tuple(reads)
+        )
+
+    def fetching(self, proxy: int) -> Fence:
+        """Who downloads: its two folders, the programs that do it, and no copy."""
+        places = self.places
+        return self._fence(
+            FenceKind.FETCH,
+            writes=(places.fetched, places.fetching),
+            files=self._trusted(),
+            programs=self.toolchain.programs(),
+            proxy=proxy,
+        )
+
+    def head(self, proxy: int, *, terminal: Path | None = None) -> Fence:
+        """Claude Code: in a session, or — with the terminal — while the user logs in."""
+        places = self.places
+        return self._fence(
+            FenceKind.HEAD if terminal is None else FenceKind.LOGIN,
+            writes=(places.configuration, places.head),
+            reads=(places.void,),
+            files=self._trusted(),
+            programs=(self.claude,),
+            configuration=places.configuration,
+            stand_in=self.stand_in,
+            proxy=proxy,
+            terminal=terminal,
+        )
+
+    def _fence(
+        self,
+        kind: FenceKind,
+        *,
+        writes: tuple[Path, ...],
+        reads: tuple[Path, ...] = (),
+        files: tuple[Path, ...] = (),
+        programs: tuple[Path, ...] = (),
+        copy: Path | None = None,
+        configuration: Path | None = None,
+        stand_in: Path | None = None,
+        proxy: int | None = None,
+        terminal: Path | None = None,
+    ) -> Fence:
+        """The one place a fence of a project is described: ELA's own places are shut in it, and
+        so are the folders of every other project."""
+        return Fence(
+            kind,
+            self.mark(kind),
+            writes=writes,
+            reads=reads,
+            files=files,
+            programs=programs,
+            closed=self._closed,
+            homes=self._homes,
+            copy=copy,
+            configuration=configuration,
+            stand_in=stand_in,
+            proxy=proxy,
+            terminal=terminal,
+        )
+
+    # --- whether they hold --------------------------------------------------------------
+
+    async def holds(self, proxy: int) -> str | None:
+        """Before a session: whether every fence it will use holds, asked of the kernel, and the
+        stand-in answers in the fence of Claude Code. ``None`` if so, else the first thing that is
+        not as it must be."""
+        waiting = (
+            (self.hands(), ("/bin/cat",)),
+            (self.archive(), (GIT, "hash-object", "--stdin")),
+        )
+        for fence, argv in waiting:
+            wrong = await self._proved(fence, argv)
+            if wrong is not None:
+                return f"{fence.kind}: {wrong}"
+        return await self.stand_in_answers(self.head(proxy))
+
+    async def _proved(self, fence: Fence, argv: tuple[str, ...]) -> str | None:
+        where = str(fence.writes[0])
+        waiting = Command(
+            argv, tuple(self.environment(fence.kind).items()), where, PROOF_SECONDS, GRACE, 400, 0
+        )
+        return await self._launcher.proved(
+            fence, waiting, must_be_shut(fence, self._home), must_be_open(fence)
+        )
+
+    async def is_held(self, pid: int, fence: Fence) -> str | None:
+        """Whether ``pid`` — Claude Code, started and not trusted with anything yet — is in
+        ``fence``, and what must be shut is shut for it. ``None`` if so."""
+        clock = asyncio.get_running_loop().time
+        deadline = clock() + self._held
+        while not self._kernel.holds(pid, fence.mark):
+            if clock() >= deadline:
+                return NOT_HELD
+            await asyncio.sleep(LOOK_SECONDS)
+        return asked(self._kernel, pid, must_be_shut(fence, self._home), must_be_open(fence))
+
+    async def stand_in_answers(self, fence: Fence) -> str | None:
+        """Whether the stand-in is whole and answers «it is not there» in ``fence``, in silence and
+        soon enough. Twice: the first start of a new program costs more on macOS."""
+        if not standin.whole(self.stand_in):
+            return "the stand-in of security changed"
+        clock = asyncio.get_running_loop().time
+        ran, took = Ran(Ending.NOT_STARTED), 0.0
+        for _ in range(2):
+            begun = clock()
+            ran = await self._launcher.run(
+                fence,
+                Command(
+                    (str(self.stand_in), "-i"),
+                    (),
+                    str(self.places.void),
+                    PROOF_SECONDS,
+                    GRACE,
+                    9,
+                    0,
+                ),
+                NEVER,
+                b"a proof\n",
+            )
+            took = clock() - begun
+        if ran.code != standin.ANSWER or ran.stdout.total or took >= standin.ANSWER_SECONDS:
+            return f"the stand-in of security answers {ran.ending} {ran.code} in {took:.1f} s"
+        return None
+
+    # --- the programs -------------------------------------------------------------------
+
+    def environment(self, kind: FenceKind) -> Mapping[str, str]:
+        """The closed world of the hands and of the archive."""
+        places = self.places
+        if kind is FenceKind.ARCHIVE:
+            return {
+                "PATH": f"{DEVELOPER}:/usr/bin:/bin",
+                "HOME": str(places.archive),
+                "TMPDIR": str(places.archive),
+                "LANG": _LANG,
+                "GIT_CONFIG_NOSYSTEM": "1",
+                "GIT_CONFIG_GLOBAL": "/dev/null",
+                "GIT_TERMINAL_PROMPT": "0",
+            }
+        return {
+            "PATH": _HANDS_PATH,
+            "HOME": str(places.scratch / "home"),
+            "TMPDIR": str(places.scratch),
+            "LANG": _LANG,
+            "SHELL": "/bin/zsh",
+            "GIT_CONFIG_NOSYSTEM": "1",
+            "GIT_TERMINAL_PROMPT": "0",
+            "GIT_AUTHOR_NAME": "ELA",
+            "GIT_AUTHOR_EMAIL": "ela@localhost",
+            "GIT_COMMITTER_NAME": "ELA",
+            "GIT_COMMITTER_EMAIL": "ela@localhost",
+            "npm_config_cache": str(places.scratch / "fetched" / "npm"),
+            "npm_config_offline": "true",
+            "PIP_NO_INDEX": "1",
+            "PIP_FIND_LINKS": str(places.scratch / "fetched" / "pip"),
+        }
+
+    async def handle(
+        self,
+        argv: Sequence[str],
+        stop: Halt,
+        *,
+        typed: bytes = b"",
+        seconds: float,
+        head: int,
+        tail: int = 0,
+    ) -> Ran:
+        """One command of the session, in the copy, with the hands' fence."""
+        environment = tuple(self.environment(FenceKind.HANDS).items())
+        command = Command(
+            tuple(argv), environment, str(self.places.copy), seconds, GRACE, head, tail
+        )
+        return await self._launcher.run(self.hands(), command, stop, typed)
+
+    async def git(
+        self,
+        arguments: Sequence[str],
+        stop: Halt,
+        *,
+        reads: Sequence[Path] = (),
+        writes: Sequence[Path] = (),
+        seconds: float = 300.0,
+    ) -> Ran:
+        """One git of ELA's, in the archive's fence, with no hook and no configuration but its
+        own."""
+        environment = tuple(self.environment(FenceKind.ARCHIVE).items())
+        argv = (GIT, "-c", "core.hooksPath=/dev/null", *arguments)
+        command = Command(
+            argv, environment, str(self.places.archive), seconds, GRACE, 64_000, 4_000
+        )
+        return await self._launcher.run(self.archive(reads=reads, writes=writes), command, stop)
+
+    async def download(
+        self, manager: str, names: Sequence[str], proxy: WayOut, stop: Halt
+    ) -> Ran | None:
+        """The download of ``names``; ``None`` when this Mac has no such manager."""
+        command = fetcher.command(
+            manager,
+            names,
+            self.toolchain,
+            into=self.places.fetched,
+            scratch=self.places.fetching,
+            proxy=proxy.url,
+            certificates=self._certificates,
+        )
+        if command is None:
+            return None
+        return await self._launcher.run(self.fetching(proxy.port), command, stop)
+
+    def head_environment(self, proxy: WayOut, term: str = "dumb") -> dict[str, str]:
+        """The closed world of Claude Code, in a session and in a login."""
+        environment = head_environment(self.places, self.stand_in, proxy, term)
+        if self._certificates is not None:
+            environment["NODE_EXTRA_CA_CERTS"] = str(self._certificates)
+        return environment
+
+    def _trusted(self) -> tuple[Path, ...]:
+        return () if self._certificates is None else (self._certificates,)
+
+    async def close(self) -> bool:
+        """End every process of this project's fences, whoever started it and whatever group it
+        left for; whether the kernel finds nobody any more."""
+        return await self._kernel.close(*(self.mark(kind) for kind in FenceKind))
+
+
+class _Never:
+    """A stop nobody asks for: a proof has no task."""
+
+    async def stopped(self) -> None:
+        await asyncio.Event().wait()
+
+
+NEVER: Final = _Never()

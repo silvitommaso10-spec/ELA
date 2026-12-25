@@ -6,6 +6,7 @@ from __future__ import annotations
 from pathlib import Path
 
 import pytest
+
 from ela.infrastructure.machine.fences.fetcher import (
     NAMES_MOST,
     SITES,

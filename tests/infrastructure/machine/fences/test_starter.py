@@ -9,6 +9,7 @@ import os
 from pathlib import Path
 
 import pytest
+
 from ela.infrastructure.machine.fences.profile import Fence, FenceKind
 from ela.infrastructure.machine.fences.starter import (
     NOT_HELD,
@@ -16,7 +17,6 @@ from ela.infrastructure.machine.fences.starter import (
     asked,
     profile_text,
 )
-
 from ela.ports import Ending
 from tests.infrastructure.machine.fences.support import (
     NEVER,

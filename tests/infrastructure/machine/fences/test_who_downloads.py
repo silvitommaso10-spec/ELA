@@ -14,9 +14,9 @@ from collections.abc import Iterator
 from pathlib import Path
 
 import pytest
+
 from ela.infrastructure.machine.fences.fetcher import SITES, toolchain
 from ela.infrastructure.machine.fences.gestures import Hands
-
 from tests.infrastructure.machine.fences.false_sites import (
     Answer,
     Asked,

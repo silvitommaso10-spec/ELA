@@ -12,6 +12,7 @@ from dataclasses import replace
 from pathlib import Path
 
 import pytest
+
 from ela.infrastructure.machine.fences import starter
 from ela.infrastructure.machine.fences.copies import Copies
 from ela.infrastructure.machine.fences.gestures import Hands
@@ -19,7 +20,6 @@ from ela.infrastructure.machine.fences.profile import Fence, FenceKind, profile
 from ela.infrastructure.machine.fences.standin import ANSWER
 from ela.infrastructure.machine.fences.voices import must_be_open, must_be_shut
 from ela.infrastructure.machine.fences.workshop import DEVELOPER, GIT
-
 from ela.ports import Ending
 from tests.infrastructure.machine.fences.on_the_kernel import (
     NEVER,

@@ -1,0 +1,167 @@
+"""The copy a session works in, and how its work comes out of it (M14.7, ADR 0083 §6).
+
+**ELA never runs its own git on a copy the session has touched**: a repository carries programs in
+its configuration — hooks, a monitor, a transport, a credential helper, filters — and git starts
+them. So the copy is made once, by ELA's git, from nothing; from then on only the hands use it. The
+work comes out as **a bundle the hands write on their output**: objects and one name, no
+configuration. ELA reads it with a cap, and its own repository takes it in with the check of the
+objects on, in a fence that does not see the copy. The way in is a bundle too: git reaches another
+repository through a shell, and the archive's fence has none. Twenty-four
+of these vectors were made to fire inside the hands' fence and left no mark on this way out
+(measured on 2026-12-25).
+"""
+
+from __future__ import annotations
+
+import re
+import secrets
+from dataclasses import dataclass
+from pathlib import Path
+from typing import Final
+
+from ela.infrastructure.machine.fences.workshop import GIT, Workshop
+from ela.infrastructure.machine.launcher import Halt
+from ela.ports import Ending, Ran
+
+__all__ = ["BUNDLE_MOST", "Copies", "Taken"]
+
+BASE: Final = "refs/heads/base"
+WORK: Final = "refs/heads/work"
+"""The two names of ELA's repository: what the project was when it was copied, and the last work
+that was taken out."""
+BRANCH: Final = "work"
+BUNDLE_MOST: Final = 200_000_000
+"""The most bytes one way out carries: past it the work is refused, and ELA's memory is safe."""
+BUNDLE_SECONDS: Final = 300.0
+_COMMIT: Final = re.compile(r"[0-9a-f]{40}([0-9a-f]{24})?")
+
+
+@dataclass(frozen=True, slots=True)
+class Taken:
+    """What a gesture on the repositories gave: the commit, or why there is none."""
+
+    commit: str | None
+    why: str | None = None
+
+
+class Copies:
+    """The two repositories of one project."""
+
+    def __init__(self, workshop: Workshop, *, most: int = BUNDLE_MOST) -> None:
+        self._shop = workshop
+        self._most = most
+
+    async def open(self, source: Path | None, stop: Halt) -> Taken:
+        """Make both: ELA's, from ``source`` — a repository on this Mac, only read — or empty, and
+        the copy from ELA's. The commit is the one the work starts from."""
+        places = self._shop.places
+        born = ("init", "--quiet", "--bare", "--template=", "--initial-branch=base", ".")
+        made = await self._each((born,), stop)
+        if made is None:
+            made = await (self._begun(stop) if source is None else self._brought(source, stop))
+        if made is not None:
+            return made
+        copy, bundle = str(places.copy), str(places.archive / "base.bundle")
+        for arguments in (
+            ("bundle", "create", "--quiet", bundle, BASE),
+            ("init", "--quiet", "--template=", f"--initial-branch={BRANCH}", copy),
+            ("-C", copy, "config", "gc.auto", "0"),
+            ("-C", copy, "fetch", "--quiet", "--no-tags", bundle, f"{BASE}:{BASE}"),
+            ("-C", copy, "checkout", "--quiet", "-B", BRANCH, BASE),
+        ):
+            ran = await self._shop.git(arguments, stop, writes=(places.copy,))
+            if ran.code != 0:
+                return _refused(arguments, ran)
+        # The hands may write the logs and create no folder in ``.git``: these are born with it.
+        (places.copy / ".git/logs/refs/heads").mkdir(parents=True, exist_ok=True)
+        return await self._commit(BASE, stop)
+
+    async def _begun(self, stop: Halt) -> Taken | None:
+        """An empty project: a first commit with nothing in it, so that there is a base."""
+        tree = await self._shop.git(("hash-object", "-w", "-t", "tree", "/dev/null"), stop)
+        who = ("-c", "user.name=ELA", "-c", "user.email=ela@localhost")
+        commit = ("commit-tree", "-m", "The start of the project", _said(tree))
+        first = await self._shop.git((*who, *commit), stop)
+        return await self._each((("update-ref", BASE, _said(first)),), stop)
+
+    async def _brought(self, source: Path, stop: Halt) -> Taken | None:
+        """A repository of this Mac: read, and nothing written there."""
+        bundle = str(self._shop.places.archive / "source.bundle")
+        wrote = ("-C", str(source), "bundle", "create", "--quiet", bundle, "HEAD")
+        made = await self._each((wrote,), stop, reads=(source,))
+        if made is not None:
+            return made
+        return await self._each((("fetch", "--quiet", "--no-tags", bundle, f"HEAD:{BASE}"),), stop)
+
+    async def take_out(self, stop: Halt) -> Taken:
+        """The last commit of the session, taken into ELA's repository: one name, whole objects,
+        and a history that goes on from the base. Anything else is refused, and nothing moves."""
+        base = await self._commit(BASE, stop)
+        if base.commit is None:
+            return base
+        wrote = await self._shop.handle(
+            (GIT, "bundle", "create", "--quiet", "-", "HEAD", f"^{base.commit}"),
+            stop,
+            seconds=BUNDLE_SECONDS,
+            head=self._most,
+        )
+        if wrote.stdout.total > self._most:
+            return Taken(None, f"the work is more than {self._most} bytes")
+        if wrote.ending is not Ending.EXITED or wrote.code != 0:
+            if b"empty bundle" in wrote.stderr.head:
+                return Taken(base.commit)
+            return _refused(("bundle", "create"), wrote)
+        arrived = self._shop.places.archive / f"arrived-{secrets.token_hex(8)}"
+        arrived.write_bytes(wrote.stdout.head)
+        try:
+            return await self._take_in(arrived, base.commit, stop)
+        finally:
+            arrived.unlink(missing_ok=True)
+
+    async def _take_in(self, bundle: Path, base: str, stop: Halt) -> Taken:
+        listed = await self._shop.git(("bundle", "list-heads", str(bundle)), stop)
+        if listed.code != 0:
+            return _refused(("bundle", "list-heads"), listed)
+        names = [line.split(" ", 1) for line in _said(listed).splitlines()]
+        if len(names) != 1 or names[0][1:] != ["HEAD"] or not _COMMIT.fullmatch(names[0][0]):
+            return Taken(None, "the work does not carry one name, and that name HEAD")
+        commit = names[0][0]
+        for arguments in (
+            (
+                *("-c", "transfer.fsckObjects=true"),
+                *("fetch", "--quiet", "--no-tags", "--no-write-fetch-head", str(bundle), "HEAD"),
+            ),
+            ("merge-base", "--is-ancestor", base, commit),
+            ("update-ref", WORK, commit),
+        ):
+            ran = await self._shop.git(arguments, stop)
+            if ran.code != 0:
+                return _refused(arguments, ran)
+        return Taken(commit)
+
+    async def _each(
+        self, gestures: tuple[tuple[str, ...], ...], stop: Halt, *, reads: tuple[Path, ...] = ()
+    ) -> Taken | None:
+        for arguments in gestures:
+            ran = await self._shop.git(arguments, stop, reads=reads)
+            if ran.code != 0:
+                return _refused(arguments, ran)
+        return None
+
+    async def _commit(self, name: str, stop: Halt) -> Taken:
+        ran = await self._shop.git(("rev-parse", "--verify", f"{name}^{{commit}}"), stop)
+        found = _said(ran)
+        if ran.code != 0 or _COMMIT.fullmatch(found) is None:
+            return _refused(("rev-parse", name), ran)
+        return Taken(found)
+
+
+def _said(ran: Ran) -> str:
+    return ran.stdout.head.decode(errors="replace").strip()
+
+
+def _refused(arguments: tuple[str, ...], ran: Ran) -> Taken:
+    """Which gesture did not go, and git's own words: a fact, and no cause guessed."""
+    verb = next((one for one in arguments if one[:1].isalpha() and "=" not in one), "git")
+    words = (ran.failure or ran.stderr.head.decode(errors="replace")).strip()[:300]
+    return Taken(None, f"git {verb} ended {ran.ending} {ran.code}: {words}")

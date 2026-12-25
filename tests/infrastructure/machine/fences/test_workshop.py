@@ -8,13 +8,13 @@ import stat
 from pathlib import Path
 
 import pytest
+
 from ela.infrastructure.machine.fences import standin
 from ela.infrastructure.machine.fences.fetcher import Toolchain
 from ela.infrastructure.machine.fences.profile import FenceKind
 from ela.infrastructure.machine.fences.starter import NOT_HELD
 from ela.infrastructure.machine.fences.way_out import WayOut
 from ela.infrastructure.machine.fences.workshop import GIT
-
 from tests.infrastructure.machine.fences.support import (
     NEVER,
     Bench,
