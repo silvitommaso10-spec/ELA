@@ -111,6 +111,19 @@ async def begun(this: Room, project: ProjectId = PROJECT) -> None:
     assert await this.room.begin(project, "/a/repository", "make the page", "opus") is None
 
 
+async def answered(this: Room, session_id: str, project: ProjectId = PROJECT) -> None:
+    """A session of ``project`` whose question has its answer: a leg that starts. Two sessions of
+    one project are what a record that is gone leaves."""
+    one = _question("A?", "a").model_copy(
+        update={
+            **{"id": QuestionId(this.ids.new_uuid()), "session_id": session_id},
+            **{"project_id": project, "answer": None, "answered_at": None, "answered_by": None},
+        }
+    )
+    await this.questions.add(one)
+    assert await this.answer(one) is True
+
+
 async def test_a_project_begins_with_its_copy_and_then_its_first_leg() -> None:
     this = room(ended())
     await begun(this)
@@ -220,6 +233,91 @@ async def test_two_answers_at_once_start_one_leg() -> None:
     assert len(this.sessions.legs) == 2
 
 
+class _AnswersAtOnce(FakeAuditLog):
+    """A user who answers each question the moment its row is written, while its leg still has its
+    own rows to write."""
+
+    this: Room
+
+    async def append(self, event: AuditEvent) -> None:
+        await super().append(event)
+        if event.event_type is AuditEventType.QUESTION_ASKED:
+            for one in await self.this.questions.open():
+                await self.this.answer(one)
+
+
+async def test_an_answer_given_before_the_leg_that_asked_has_written_its_end_is_told() -> None:
+    """The second leg asks too, and is answered while it still marks what it had been told: that
+    answer is not taken for one it heard, and a third leg carries it."""
+    audit = _AnswersAtOnce()
+    this = Room(FakeProjectSession((ended(COLOUR), ended(TITLE), ended())), audit=audit)
+    audit.this = this
+    await begun(this)
+    await this.legs_done(3)
+
+    told = [leg.prompt for leg in this.sessions.legs]
+    assert len(told) == 3
+    assert COLOUR.text in told[1] and TITLE.text in told[2] and COLOUR.text not in told[2]
+    assert await this.questions.unheard() == ()
+
+
+async def test_a_question_answered_at_once_waits_for_the_one_written_after_it() -> None:
+    """Two questions of one leg are two rows, and for a moment only the first is there. Answered in
+    that moment, it does not go without the other."""
+    this = room(ended(COLOUR, TITLE), ended())
+    started: list[bool] = []
+
+    class _TheFirstAtOnce(FakeAuditLog):
+        async def append(self, event: AuditEvent) -> None:
+            await super().append(event)
+            if event.event_type is AuditEventType.QUESTION_ASKED and not started:
+                (one,) = await this.questions.open()
+                started.append(await this.answer(one))
+
+    this.audit = _TheFirstAtOnce()
+    this.__post_init__()
+    await begun(this)
+    await this.legs_done(1)
+    assert started == [False] and len(this.sessions.legs) == 1
+    (other,) = await this.questions.open()
+    assert await this.answer(other) is True
+    await this.legs_done(2)
+    told = this.sessions.legs[1].prompt
+    assert COLOUR.text in told and TITLE.text in told
+    assert await this.questions.unheard() == ()
+
+
+async def test_a_leg_that_heard_nothing_does_not_start_again_by_itself() -> None:
+    """The plan is used up: the answers are still to be told, and trying at once would be trying
+    for ever."""
+    this = room(ended(COLOUR), ended(code=LIMITS_REACHED), ended())
+    await begun(this)
+    await this.legs_done(1)
+    (one,) = await this.questions.open()
+    assert await this.answer(one) is True
+    await this.legs_done(2)
+    assert len(this.sessions.legs) == 2
+    assert [left.id for left in await this.questions.unheard()] == [one.id]
+
+
+async def test_a_copy_is_not_looked_for_while_a_leg_of_the_project_is_going() -> None:
+    """And there is one already: a second beginning starts nothing."""
+    held = asyncio.Event()
+    this = Room(FakeProjectSession(held=held))
+    await begun(this)
+    await asyncio.sleep(0)
+    again = asyncio.ensure_future(this.room.begin(PROJECT, None, "again", "opus"))
+    for _ in range(10):
+        await asyncio.sleep(0)
+    assert len(this.sessions.opened) == 1 and not again.done()
+    held.set()
+    wrong = await again
+    assert wrong is not None and wrong.code == COPY_NOT_MADE
+    assert len(this.sessions.opened) == 2
+    await this.legs_done(1)
+    assert len(this.sessions.legs) == 1
+
+
 async def test_an_answer_given_while_ela_was_off_is_told_at_the_start() -> None:
     this = room(ended(COLOUR))
     await begun(this)
@@ -314,8 +412,8 @@ async def test_the_questions_of_a_leg_that_ended_badly_are_kept() -> None:
 async def test_the_legs_of_a_project_go_one_at_a_time_and_two_projects_together() -> None:
     held = asyncio.Event()
     this = room(held=held)
-    for one in (PROJECT, PROJECT, OTHER):
-        await begun(this, one)
+    for session_id, one in (("s-1", PROJECT), ("s-2", PROJECT), ("s-3", OTHER)):
+        await answered(this, session_id, one)
     for _ in range(10):
         await asyncio.sleep(0)
     assert [one.project for one in this.sessions.legs] == [PROJECT, OTHER]
@@ -326,9 +424,9 @@ async def test_the_legs_of_a_project_go_one_at_a_time_and_two_projects_together(
 
 async def test_ela_closing_ends_the_legs_and_writes_what_they_left() -> None:
     this = room(held=asyncio.Event())
-    await begun(this)
-    await begun(this)  # waits for its turn, and never has it
-    await begun(this, OTHER)
+    await answered(this, "s-1")
+    await answered(this, "s-2")  # waits for its turn, and never has it
+    await answered(this, "s-3", OTHER)
     for _ in range(10):
         await asyncio.sleep(0)
 

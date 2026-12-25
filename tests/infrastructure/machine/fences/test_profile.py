@@ -116,7 +116,16 @@ def test_no_string_of_a_profile_is_longer_than_the_kernel_s_reader_takes() -> No
 
 @pytest.mark.parametrize(
     "path",
-    ["relative/one", "/h/../etc", '/h/a"b', "/h/a\\b", "/h/a\nb", "/h/a\u200bb", "/h/" + "x" * 500],
+    [
+        "relative/one",
+        "/h/../etc",
+        '/h/a"b',
+        "/h/a\\b",
+        "/h/a\nb",
+        "/h/a\u200bb",
+        "/h/a^b",
+        "/h/" + "x" * 500,
+    ],
 )
 def test_a_path_a_profile_cannot_carry_makes_no_fence(path: str) -> None:
     with pytest.raises(ValueError, match="a path of a fence"):

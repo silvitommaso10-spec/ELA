@@ -10,9 +10,12 @@ from pathlib import Path
 
 import pytest
 
+from ela.infrastructure.machine.fences import starter
 from ela.infrastructure.machine.fences.profile import Fence, FenceKind
 from ela.infrastructure.machine.fences.starter import (
+    _WAITS,
     NOT_HELD,
+    WORD,
     FencedLauncher,
     asked,
     profile_text,
@@ -24,6 +27,7 @@ from tests.infrastructure.machine.fences.support import (
     command,
     no_fence,
     script,
+    until,
 )
 from tests.machines import POSIX, needs
 
@@ -84,7 +88,7 @@ async def test_a_profile_the_system_refuses_starts_nothing_and_says_its_words(
     kernel = ScriptedKernel()
     kernel.lost = True
     refusing = str(script(tmp_path / "refusing", "echo 'unbound variable' >&2; exit 65"))
-    held = FencedLauncher(kernel, asyncio.Event(), sandbox=refusing)
+    held = FencedLauncher(kernel, asyncio.Event(), sandbox=refusing, held=float("inf"))
     ran = await held.run(judge(), command("/bin/echo", folder=tmp_path), NEVER)
     assert ran.ending is Ending.NOT_STARTED
     assert ran.failure == f"{NOT_HELD}: unbound variable"
@@ -116,32 +120,65 @@ async def test_a_command_of_a_fence_with_no_shell_is_started_at_once(tmp_path: P
 
 
 async def test_and_is_killed_if_the_kernel_does_not_know_it(tmp_path: Path) -> None:
+    """At once, and not when it has done what it does."""
     kernel = ScriptedKernel()
     kernel.lost = True
+    sign = tmp_path / "sign"
+    long = script(tmp_path / "long", f"sleep 1; touch {sign}")
     ran = await launcher(tmp_path, kernel, held=0.05).run(
-        archive(tmp_path), command("/bin/sleep", "30", folder=tmp_path), NEVER
+        archive(tmp_path), command(str(long), folder=tmp_path), NEVER
     )
     assert (ran.ending, ran.failure) == (Ending.NOT_STARTED, NOT_HELD)
+    assert not sign.exists()
+
+
+async def test_a_command_whose_ela_went_away_before_the_word_does_not_begin(
+    tmp_path: Path,
+) -> None:
+    """ELA can die between a program that waits and the word it waits for. Its input ends then, and
+    a program nobody has proved the fence of must not begin."""
+    for said, wanted in ((b"", False), (b"no\n", False), (WORD, True)):
+        sign = tmp_path / f"sign-{len(said)}"
+        waits = await asyncio.create_subprocess_exec(
+            *("/bin/sh", "-c", _WAITS, "waits", "/usr/bin/touch", str(sign)),
+            stdin=asyncio.subprocess.PIPE,
+        )
+        await waits.communicate(said)
+        assert sign.exists() is wanted
 
 
 async def test_one_that_ended_before_the_kernel_could_say_is_taken_for_what_it_is(
     tmp_path: Path,
 ) -> None:
+    """ELA here never gives up: the program ends first however slow the Mac is with a program it
+    has not seen before — four seconds and a half, on 2026-12-25, with three more suites going."""
     kernel = ScriptedKernel()
     kernel.lost = True
-    ran = await launcher(tmp_path, kernel).run(
+    ran = await launcher(tmp_path, kernel, held=float("inf")).run(
         archive(tmp_path), command("/usr/bin/true", folder=tmp_path), NEVER
     )
     assert (ran.ending, ran.code) == (Ending.EXITED, 0)
 
 
+async def test_the_errors_of_a_command_that_answers_a_lot_have_a_most_of_their_own(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The work of a session comes out on an output of two hundred million bytes at most: what a
+    session writes beside it is not kept as far as that."""
+    monkeypatch.setattr(starter, "STDERR_MOST", 10)
+    both = 'printf "%020d" 0; printf "%020d" 0 >&2'
+    ran = await launcher(tmp_path, ScriptedKernel()).run(
+        judge(), command("/bin/sh", "-c", both, folder=tmp_path, head=1_000), NEVER
+    )
+    assert (len(ran.stdout.head), len(ran.stderr.head), ran.stderr.total) == (20, 10, 20)
+
+
 async def test_ela_that_is_closing_starts_nothing(tmp_path: Path) -> None:
     stopping = asyncio.Event()
     stopping.set()
-    ran = await launcher(tmp_path, ScriptedKernel(), stopping=stopping).run(
-        judge(), command("/bin/echo", folder=tmp_path), NEVER
-    )
-    assert ran.ending is Ending.STOPPED
+    held = FencedLauncher(ScriptedKernel(), stopping, sandbox="/nowhere/sandbox-exec")
+    ran = await held.run(judge(), command("/bin/echo", folder=tmp_path), NEVER)
+    assert ran.ending is Ending.STOPPED  # and not «there is no such program»: nobody looked for it
 
 
 async def test_a_cancelled_command_is_killed_while_it_waits(tmp_path: Path) -> None:
@@ -153,8 +190,7 @@ async def test_a_cancelled_command_is_killed_while_it_waits(tmp_path: Path) -> N
     going = asyncio.ensure_future(
         launcher(tmp_path, kernel).run(judge(), command("/bin/cat", folder=tmp_path), NEVER)
     )
-    while not seen:
-        await asyncio.sleep(0.005)
+    await until(lambda: seen, "the first question to the kernel")
     going.cancel()
     with pytest.raises(asyncio.CancelledError):
         await going

@@ -98,13 +98,16 @@ async def test_the_open_ones_the_ones_of_a_session_and_the_unheard(
 
 
 async def test_only_what_was_answered_is_heard_and_once(question_store: QuestionStore) -> None:
+    """And only what is named: of two answered questions, the one not told stays unheard."""
     for one in (OTHER, OPEN, ELSEWHERE):
         await question_store.add(one)
     await answered(question_store, OPEN.id)
     await answered(question_store, ELSEWHERE.id)
-    await question_store.mark_heard(OPEN.session_id, now=LATER)
+    await question_store.mark_heard((OPEN.id, OTHER.id), now=LATER)
     assert (await question_store.get(OPEN.id)).heard_at == LATER
     assert (await question_store.get(OTHER.id)).heard_at is None
     assert [one.id for one in await question_store.unheard()] == [ELSEWHERE.id]
-    await question_store.mark_heard(OPEN.session_id, now=MUCH_LATER)
+    await question_store.mark_heard((), now=MUCH_LATER)
+    assert [one.id for one in await question_store.unheard()] == [ELSEWHERE.id]
+    await question_store.mark_heard([OPEN.id], now=MUCH_LATER)
     assert (await question_store.get(OPEN.id)).heard_at == LATER

@@ -48,6 +48,12 @@ def test_nothing_is_asked_about_a_place_that_is_not_there(tmp_path: Path) -> Non
     paths = [Path(what) for operation, kind, what in asked if operation.startswith("file")]
     assert paths and all(path.exists() for path in paths if path != Path("/dev/tty"))
     assert not any(path.name in (".netrc", "Documents") for path in paths)
+    (root / ".ela/copy/.git").rename(root / ".ela/elsewhere")  # a copy that is still to be made
+    without = must_be_shut(hands(root), root)
+    assert {one for one in asked if one not in without} == {
+        ("file-write-data", "path", str(root / ".ela/copy/.git" / name))
+        for name in ("", "config", "hooks")
+    }
 
 
 def test_a_fence_shut_on_everything_is_not_a_good_one(tmp_path: Path) -> None:

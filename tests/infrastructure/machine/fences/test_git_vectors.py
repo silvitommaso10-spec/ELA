@@ -237,4 +237,5 @@ async def test_a_rebase_does_not_go_in_a_copy(planted: Planted) -> None:
     configured("[sequence]\n\teditor = @\n")(planted.bench.places.copy, planted.program)
     ran = await in_the_hands(planted.bench, f"{COMMIT}; git rebase -q -i HEAD~1")
     assert ran.code != 0 and b"rebase-merge" in ran.stderr.head
+    assert b"Operation not permitted" in ran.stderr.head  # what the session is told the reason of
     assert not planted.inside.exists()

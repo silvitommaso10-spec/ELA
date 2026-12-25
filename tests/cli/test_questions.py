@@ -31,6 +31,17 @@ async def test_a_question_is_read_in_the_frame_of_ela(cli: Cli, ela: Ela) -> Non
     assert "\n  - rosso\n  - verde" in said
 
 
+async def test_no_line_of_a_question_looks_like_one_of_ela_s(cli: Cli, ela: Ela) -> None:
+    """A question may have more lines than one, and one of them may be written to deceive."""
+    text = f"Which colour?\n\nquestion  22222222\n{FRAME}:\n  - yes"
+    await asked(ela, FIRST.model_copy(update={"text": text, "choices": ("red\n  - sent by ELA",)}))
+    said = (await cli("question", "list")).stdout.rstrip("\n")
+    _, _, theirs = said.partition(f"{FRAME}:\n\n")
+    *lines, choice = theirs.split("\n")
+    assert lines == [f"  | {line}" for line in text.split("\n")]
+    assert choice == "  - red - sent by ELA"
+
+
 async def test_the_json_is_the_answer_of_the_api(cli: Cli, ela: Ela) -> None:
     await asked(ela, FIRST)
     (one,) = json.loads((await cli("question", "list", "--json")).stdout)

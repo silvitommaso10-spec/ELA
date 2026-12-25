@@ -16,7 +16,8 @@ from uuid import uuid4
 
 import pytest
 
-from ela.domain import ProjectId, QuestionCause
+from ela.domain import ProjectId, Question, QuestionCause, QuestionId
+from ela.executive.projects import answers_told
 from ela.infrastructure.machine.agent import bundled_binary
 from ela.infrastructure.machine.fences import kernel
 from ela.infrastructure.machine.fences import workshop as workshop_module
@@ -28,13 +29,20 @@ from ela.ports import (
     LOGIN_EXPIRED,
     MODEL_GONE,
     NOT_ON_SUBSCRIPTION,
+    RECORD_GONE,
     SESSION_STOPPED,
     AskedQuestion,
     LegEnd,
     ProjectLeg,
     TakenWork,
 )
-from tests.infrastructure.machine.fences.false_claude import FalseClaude, says, used_up, uses
+from tests.infrastructure.machine.fences.false_claude import (
+    FalseClaude,
+    beyond_the_plan,
+    says,
+    used_up,
+    uses,
+)
 from tests.infrastructure.machine.fences.false_sites import (
     Authority,
     FalseSites,
@@ -42,6 +50,7 @@ from tests.infrastructure.machine.fences.false_sites import (
     false_sites,
 )
 from tests.infrastructure.machine.fences.on_the_kernel import Bench, real_bench
+from tests.infrastructure.machine.fences.support import WAITED_SECONDS, until
 from tests.machines import CLAUDE_CODE, DARWIN_KERNEL, needs
 
 pytestmark = [needs(DARWIN_KERNEL), needs(CLAUDE_CODE)]
@@ -71,7 +80,8 @@ class Session:
 
     async def work(self, prompt: str = "begin", *, resume: str | None = None) -> LegEnd:
         leg = ProjectLeg(self.project, prompt, "You build a page.", MODEL, resume)
-        return await self.port.work(leg)
+        async with asyncio.timeout(WAITED_SECONDS):  # the binary is the real one: it may hang
+            return await self.port.work(leg)
 
 
 @pytest.fixture
@@ -99,7 +109,10 @@ def told(session: Session) -> str:
 async def test_a_session_works_asks_goes_away_and_goes_on_from_the_answer(
     session: Session, monkeypatch: pytest.MonkeyPatch
 ) -> None:
+    """On a login that has run out: Claude Code renews it, once, keeps the new one, and the leg
+    after goes with that — the green of decision 66 on the renewal."""
     monkeypatch.setenv("ANTHROPIC_API_KEY", "FALSE-key-of-whoever-runs-ela")
+    kept = session.bench.login(expires=1)
     session.claude.turns = [
         uses(
             ("write", {"path": "page.html", "text": "<p>one</p>\n"}),
@@ -129,7 +142,12 @@ async def test_a_session_works_asks_goes_away_and_goes_on_from_the_answer(
 
     asked = session.claude.messages[0][0]
     assert "x-api-key" not in {name.lower() for name in asked.headers}
-    assert "FALSE-access-of-a-test" in asked.headers["Authorization"]
+    renewed = json.loads(kept.read_text(encoding="utf-8"))["claudeAiOauth"]["accessToken"]
+    assert renewed != "FALSE-access-of-a-test"
+    (asked_again,) = session.claude.renewed
+    assert "FALSE-renewal-of-a-test" in asked_again
+    for one, _ in session.claude.messages:
+        assert one.headers["Authorization"] == f"Bearer {renewed}"
     named = {one["name"].removeprefix("mcp__ela__") for one in last["tools"]}
     # The placeholder is Claude Code's own, does nothing, and is not a tool a session can use.
     assert named - {"DeferredToolPlaceholder"} == {
@@ -145,26 +163,83 @@ async def test_a_session_works_asks_goes_away_and_goes_on_from_the_answer(
         assert private not in told(session), private
 
 
-async def test_what_claude_code_tells_the_model_by_itself(session: Session) -> None:
-    """Two things ELA does not write and cannot take out, measured on 2026-12-25: the address of
-    the account, that the provider has already, and the folder the session starts in — the empty
-    one of ELA, with the id of the project in it. They are in ADR 0083 §7, and if this goes red the
-    page of the yes has to be read again."""
-    assert (await session.work()).error is None
+async def test_what_claude_code_does_with_a_prompt_and_what_it_adds(session: Session) -> None:
+    """**It adds two things** ELA does not write and cannot take out, measured on 2026-12-25: the
+    address of the account, that the provider has already, and the folder the session starts in —
+    the empty one of ELA, with the id of the project in it. They are in ADR 0083 §7, and if that
+    goes red the page of the yes has to be read again.
+
+    **It does nothing with the words.** A question comes back to the session as the first word of
+    the next leg. In a prompt Claude Code opens the file an «@» names, for the model: with the login
+    in it, that was the login, on 2026-12-25. And a «/» at the beginning was one of its commands.
+
+    **The second leg is cut by the plan's window**, and says when it comes back and which session
+    goes on from there: here and not in a leg of its own, which would cost the suite as much."""
+    session.claude.turns = [says("done"), used_up()]
+    places = session.bench.places
+    kept = [places.configuration / ".credentials.json", *_marked(session)]
+    first = await session.work("/cost")
     ((_, body),) = session.claude.messages
-    text = json.dumps(body)
-    assert "The user's email address is false@example.invalid" in text
-    assert text.count(str(session.bench.home)) == text.count(str(session.bench.places.void)) > 0
+    sent = json.dumps(body)
+    assert first.text == "done" and '"/cost"' in sent
+    assert "The user's email address is false@example.invalid" in sent
+    assert sent.count(str(session.bench.home)) == sent.count(str(places.void)) > 0
+    before = len(session.claude.messages)
+    question = " ".join(("Which colour?", *(f"@{one}" for one in kept), "@seen.txt"))
+    asked = Question(
+        id=QuestionId(uuid4()),
+        created_at=datetime.now(UTC),
+        project_id=session.project,
+        session_id=str(first.session_id),
+        model=MODEL,
+        cause=QuestionCause.OUTSIDE_NEEDED,
+        text=question,
+        choices=(),
+        answer="green",
+        answered_at=datetime.now(UTC),
+        answered_by="user",
+    )
+    second = await session.work(answers_told([asked]), resume=first.session_id)
+    assert second.error is not None and second.error.code == LIMITS_REACHED
+    assert second.returns_at is not None and second.session_id == first.session_id
+    assert timedelta(minutes=55) < second.returns_at - datetime.now(UTC) <= timedelta(hours=1)
+    heard = "\n".join(json.dumps(body) for _, body in session.claude.messages[before:])
+    assert question in heard and "The answer: green" in heard
+    assert "FALSE-access-of-a-test" not in heard and "seen-in-" not in heard
 
 
-async def test_a_window_that_is_used_up_says_when_it_comes_back(session: Session) -> None:
-    session.claude.turns = [used_up()]
+def _marked(session: Session) -> list[Path]:
+    """A file with a word of its own in every folder the fence of Claude Code opens."""
+    places = session.bench.places
+    found = []
+    for name, folder in (
+        ("void", places.void),
+        ("head", places.head),
+        ("configuration", places.configuration),
+    ):
+        found.append(folder / "seen.txt")
+        found[-1].write_text(f"seen-in-{name}", encoding="utf-8")
+    return found
+
+
+async def test_a_record_that_is_gone_is_said_and_nothing_is_written_beside(
+    session: Session, capfd: pytest.CaptureFixture[str]
+) -> None:
+    """ELA's own terminal is not where Claude Code writes what went wrong."""
+    gone = await session.work("go on", resume=str(uuid4()))
+    assert gone.error is not None and gone.error.code == RECORD_GONE
+    assert session.claude.messages == []
+    assert capfd.readouterr() == ("", "")
+
+
+async def test_a_plan_that_is_used_up_does_not_go_on_for_money(session: Session) -> None:
+    """The one call that says so has been answered already; the next is not made."""
+    write = uses(("run", {"command": "echo a > a"}))
+    session.claude.turns = [{**write, "headers": beyond_the_plan()}, says("and on")]
     end = await session.work()
     assert end.error is not None and end.error.code == LIMITS_REACHED
-    assert end.returns_at is not None
-    left = end.returns_at - datetime.now(UTC)
-    assert timedelta(minutes=55) < left <= timedelta(hours=1)
-    assert end.session_id is not None  # and the session can go on from there
+    assert end.returns_at is not None and end.closed is True
+    assert len(session.claude.messages) == 1
 
 
 async def test_stopping_ends_the_session_and_what_it_was_running(session: Session) -> None:
@@ -174,9 +249,8 @@ async def test_stopping_ends_the_session_and_what_it_was_running(session: Sessio
     ]
     going = asyncio.ensure_future(session.work())
     begun = session.bench.places.scratch / "begun"
-    while not begun.exists():
-        assert not going.done(), going.result()
-        await asyncio.sleep(0.02)
+    await until(lambda: begun.exists() or going.done(), "the command that waits")
+    assert not going.done(), going.result()
     assert await session.port.stop(session.project) is True
     end = await going
     assert end.error is not None and end.error.code == SESSION_STOPPED
@@ -249,8 +323,10 @@ async def by_hand(session: Session) -> tuple[LoginEnd, bytes]:
                 seconds=20.0,
             )
         )
-        while not (b"Paste code" in shown and ADDRESS.search(shown)) and not going.done():
-            await asyncio.sleep(0.02)
+        await until(
+            lambda: going.done() or (b"Paste code" in shown and ADDRESS.search(shown)),
+            "the address and the question",
+        )
         state = ADDRESS.search(shown)
         if state is not None:
             os.write(theirs, b"FALSE-code#" + state.group(1) + b"\r")
@@ -275,7 +351,8 @@ async def test_and_without_the_stand_in_it_is_lost(
     session: Session, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """The red of decision 66, and what the user saw on 2026-12-25: a login that is done and not
-    kept. If this goes green, Claude Code changed: the stand-in may not be needed any more."""
+    kept; and one that has run out is not even renewed. If this goes green, Claude Code changed: the
+    stand-in may not be needed any more."""
     whole = workshop_module.Workshop.head_environment
 
     def without(self: workshop_module.Workshop, *arguments: object) -> dict[str, str]:
@@ -287,3 +364,8 @@ async def test_and_without_the_stand_in_it_is_lost(
     end, _ = await by_hand(session)
     assert end.outcome is Outcome.NOT_KEPT, end
     assert "Couldn't save your login" in " ".join(end.said)
+    session.bench.login(expires=1)
+    await session.work()
+    assert session.claude.renewed == []  # it goes with the one that ran out
+    ((asked, _),) = session.claude.messages
+    assert asked.headers["Authorization"] == "Bearer FALSE-access-of-a-test"

@@ -4,6 +4,7 @@ instructions, its fingerprint in the code, installed once and looked at before e
 from __future__ import annotations
 
 import hashlib
+import shutil
 import struct
 import tomllib
 from pathlib import Path
@@ -85,7 +86,38 @@ def test_it_is_installed_once_and_left_alone(tmp_path: Path) -> None:
     assert (folder / "security").stat().st_ino == made
 
 
-def test_one_byte_changed_is_another_program_and_is_replaced(tmp_path: Path) -> None:
+def test_two_that_install_it_at_once_both_find_it(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Two projects that begin together, or ELA and a login: the second goes through while the
+    first has only copied."""
+    copyfile, others = shutil.copyfile, []
+
+    def meanwhile(source: Path, into: Path) -> None:
+        copyfile(source, into)
+        if not others:
+            others.append(None)
+            others[0] = standin.install(tmp_path)
+
+    monkeypatch.setattr(standin.shutil, "copyfile", meanwhile)
+    assert standin.install(tmp_path) == tmp_path / "security" == others[0]
+    assert standin.whole(tmp_path / "security")
+    assert [one.name for one in tmp_path.iterdir()] == ["security"]
+
+
+def test_a_disk_that_fills_leaves_nothing_behind(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    def half(source: Path, into: Path) -> None:
+        into.write_bytes(source.read_bytes()[:100])
+        raise OSError(28, "No space left on device")
+
+    monkeypatch.setattr(standin.shutil, "copyfile", half)
+    assert standin.install(tmp_path) is None
+    assert list(tmp_path.iterdir()) == []
+
+
+def test_one_byte_changed_is_another_program_and_nothing_starts(tmp_path: Path) -> None:
     program = standin.install(tmp_path)
     assert program is not None
     changed = bytearray(program.read_bytes())
@@ -93,15 +125,15 @@ def test_one_byte_changed_is_another_program_and_is_replaced(tmp_path: Path) -> 
     program.chmod(0o700)
     program.write_bytes(changed)
     assert not standin.whole(program)
-    assert standin.install(tmp_path) == program
-    assert standin.whole(program)
+    assert standin.install(tmp_path) is None
+    assert program.read_bytes() == changed, "and it is there to be looked at"
 
 
 def test_a_link_in_its_place_is_not_it(tmp_path: Path) -> None:
     (tmp_path / "security").symlink_to(standin.SHIPPED)
     assert not standin.whole(tmp_path / "security")
-    assert standin.install(tmp_path) == tmp_path / "security"
-    assert not (tmp_path / "security").is_symlink()
+    assert standin.install(tmp_path) is None
+    assert (tmp_path / "security").is_symlink()
 
 
 def test_a_folder_or_nothing_in_its_place_is_not_it(tmp_path: Path) -> None:

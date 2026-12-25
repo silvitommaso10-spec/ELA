@@ -3,7 +3,6 @@ that leads into this Mac or its network, and an end to every wait."""
 
 from __future__ import annotations
 
-import asyncio
 import io
 import json
 import socket
@@ -12,11 +11,13 @@ import threading
 import time
 from collections.abc import Sequence
 from pathlib import Path
+from typing import Any
 
 import pytest
 
 from ela.infrastructure.machine.fences import proxy, way_out
 from ela.infrastructure.machine.fences.proxy import Door
+from tests.infrastructure.machine.fences.support import until
 from tests.machines import POSIX, needs
 from tests.script_fences import Named
 
@@ -195,7 +196,55 @@ def test_the_real_reading_of_a_name_and_the_real_connection(
     assert proxy._connected(PUBLIC) == ((PUBLIC, 443), proxy.CONNECT_SECONDS)  # type: ignore[comparison-overlap]
 
 
-def test_the_program_listens_on_this_mac_alone_and_ends_with_its_input() -> None:
+class _Listening:
+    """The socket the proxy opens, looked at: where it is, and what its first ``accept`` does."""
+
+    def __init__(self, falls: int = 0) -> None:
+        self.at: list[tuple[str, int]] = []
+        self._falls, self._open = falls, socket.create_server
+
+    def __call__(self, address: tuple[str, int], **how: Any) -> Any:
+        real = self._open(address, **how)
+        self.at.append(real.getsockname()[:2])
+        outer = self
+
+        class Door:
+            def accept(self) -> Any:
+                if outer._falls:
+                    outer._falls -= 1
+                    raise ConnectionAbortedError
+                return real.accept()
+
+            def __getattr__(self, name: str) -> Any:
+                return getattr(real, name)
+
+        return Door()
+
+
+def test_one_that_goes_away_before_it_is_let_in_does_not_shut_the_door(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """More times than there are places: each one that fell has given its place back."""
+    listening = _Listening(falls=proxy.CLIENTS + 1)
+    monkeypatch.setattr(socket, "create_server", listening)
+    monkeypatch.setattr(proxy, "REST_SECONDS", 0.0)
+    out = io.StringIO()
+
+    class Input(io.BytesIO):
+        def read(self, size: int | None = -1) -> bytes:
+            with socket.create_connection(("127.0.0.1", int(out.getvalue())), 5) as client:
+                client.sendall(b"CONNECT example.com:443 HTTP/1.1\r\n\r\n")
+                assert client.recv(100).startswith(b"HTTP/1.1 403")
+            return b""
+
+    proxy.main([HOST], input_=Input(), out=_FirstLine(out))
+
+
+def test_the_program_listens_on_this_mac_alone_and_ends_with_its_input(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    listening = _Listening()
+    monkeypatch.setattr(socket, "create_server", listening)
     out = io.StringIO()
 
     class Input(io.BytesIO):
@@ -206,17 +255,16 @@ def test_the_program_listens_on_this_mac_alone_and_ends_with_its_input() -> None
             return b"" if self.tell() else super().read(size)
 
     typed = Input(b"x")
-    proxy.main([HOST], input_=typed, out=(first := _FirstLine(out)))
-    assert first.address == "127.0.0.1"
+    proxy.main([HOST], input_=typed, out=_FirstLine(out))
+    assert listening.at == [("127.0.0.1", int(out.getvalue()))]
 
 
 class _FirstLine(io.StringIO):
-    """The proxy's output: its first line goes to ``port``, and where it listens is read there."""
+    """The proxy's output: its first line, the port, goes to ``port``."""
 
     def __init__(self, port: io.StringIO) -> None:
         super().__init__()
         self._port = port
-        self.address = "127.0.0.1"
 
     def write(self, text: str) -> int:
         if text.strip().isdigit():
@@ -231,8 +279,7 @@ async def test_ela_starts_it_alone_and_ends_it(script_may: Named) -> None:
         with socket.create_connection(("127.0.0.1", out.port), 5) as client:
             client.sendall(b"CONNECT example.com:443 HTTP/1.1\r\n\r\n")
             assert client.recv(100).startswith(b"HTTP/1.1 403")
-        while not out.refused:
-            await asyncio.sleep(0.01)
+        await until(lambda: out.refused, "what the proxy refused")
         assert out.refused == ["example.com:443 (not declared)"]
     with pytest.raises(OSError):
         socket.create_connection(("127.0.0.1", out.port), 1)

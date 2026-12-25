@@ -61,7 +61,7 @@ def test_a_folder_that_cannot_be_ela_s_stops_the_start_up(
         Settings.load()
 
 
-@pytest.mark.parametrize("where", [".claude", ".claude/ela", "."])
+@pytest.mark.parametrize("where", [".claude", ".Claude", ".claude/ela", ".CLAUDE/ela", "."])
 def test_the_user_s_own_configuration_is_never_that_of_ela_s_sessions(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path, where: str
 ) -> None:
@@ -80,12 +80,12 @@ def _port(settings: Settings) -> ProjectSession:
 
 
 async def test_without_a_fence_or_a_program_no_session_works_on_a_project(
-    settings: Settings, monkeypatch: pytest.MonkeyPatch
+    settings: Settings, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
     monkeypatch.setattr(root, "loaded", lambda: None)
     no_kernel = _port(settings)
     monkeypatch.setattr(root, "loaded", ScriptedKernel)
-    monkeypatch.setattr(root, "bundled_binary", lambda: None)
+    monkeypatch.setattr(root, "bundled_binary", lambda: tmp_path / "claude")
     no_program = _port(settings)
     for port, why in ((no_kernel, "no fence"), (no_program, "not installed")):
         assert isinstance(port, NoProjects)

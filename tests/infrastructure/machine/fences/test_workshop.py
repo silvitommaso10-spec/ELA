@@ -15,6 +15,7 @@ from ela.infrastructure.machine.fences.profile import FenceKind
 from ela.infrastructure.machine.fences.starter import NOT_HELD
 from ela.infrastructure.machine.fences.way_out import WayOut
 from ela.infrastructure.machine.fences.workshop import GIT
+from ela.ports import Ending
 from tests.infrastructure.machine.fences.support import (
     NEVER,
     Bench,
@@ -52,6 +53,8 @@ def test_the_folders_are_ela_s_and_closed_to_others(tmp_path: Path) -> None:
     for folder in made.places.every():
         assert stat.S_IMODE(folder.stat().st_mode) == 0o700
     assert standin.whole(made.shop.stand_in)
+    # Another version of ELA's is another folder: it is not taken for one that somebody changed.
+    assert made.shop.stand_in.parent.name == standin.FINGERPRINT[:16]
     assert made.shop.prepare() is None
 
 
@@ -155,12 +158,14 @@ async def test_a_session_may_start_when_every_fence_holds(
     monkeypatch.setattr("ela.infrastructure.machine.fences.workshop.GIT", "/bin/cat")
     made, kernel = scripted(tmp_path)
     assert made.shop.prepare() is None
-    script(made.shop.stand_in, "exit 44")
+    answering(made, "exit 44")
     assert await made.shop.holds(9) is None
     kernel.wrong = {"/usr/bin/security"}
     assert await made.shop.holds(9) == (
         "hands: process-exec* /usr/bin/security is open in the fence"
     )
+    kernel.wrong = {str(made.places.archive)}
+    assert str(await made.shop.holds(9)).startswith("archive: ")
 
 
 @pytest.mark.parametrize(
@@ -226,12 +231,33 @@ def test_the_git_of_ela_is_not_the_door_that_looks_for_one() -> None:
     assert GIT.startswith("/Library/Developer/CommandLineTools/")
 
 
+async def test_the_git_of_ela_runs_no_hook(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """Not even one of its own repository, where nobody but ELA writes: the vectors of git are
+    tried in the copy, and this is the lock behind that one."""
+    git = str(script(tmp_path / "bin" / "git", 'echo "$@"'))
+    monkeypatch.setattr("ela.infrastructure.machine.fences.workshop.GIT", git)
+    made, _ = scripted(tmp_path)
+    assert made.shop.prepare() is None
+    ran = await made.shop.git(("fetch", "a.bundle"), NEVER)
+    assert ran.stdout.head == (
+        b"-c core.hooksPath=/dev/null -c gc.auto=0 -c maintenance.auto=0 fetch a.bundle\n"
+    )
+
+
 async def test_what_downloads_runs_with_its_own_world_and_its_own_folders(tmp_path: Path) -> None:
-    node = script(tmp_path / "bin/node", 'env | cut -d= -f1 | sort | tr "\\n" " "; pwd')
+    node = script(
+        tmp_path / "bin/node",
+        '[ "$1" = - ] && exec cat; env | cut -d= -f1 | sort | tr "\\n" " "; pwd',
+    )
     tools = Toolchain(python=None, node=node, npm=tmp_path / "npm-cli.js")
-    made, _ = scripted(tmp_path, toolchain=tools)
+    made, kernel = scripted(tmp_path, toolchain=tools)
     assert made.shop.prepare() is None
     assert node in made.shop.fetching(9).programs
+    kernel.wrong = {"com.apple.SecurityServer"}  # and first its fence is proved, like the others
+    ran = await made.shop.download("npm", ["react"], WayOut(9), NEVER)
+    assert ran is not None and ran.ending is Ending.NOT_STARTED
+    assert ran.failure == "fetch: mach-lookup com.apple.SecurityServer is open in the fence"
+    kernel.wrong = set()
     ran = await made.shop.download("npm", ["react"], WayOut(9), NEVER)
     assert ran is not None and ran.code == 0
     said = ran.stdout.head.decode()

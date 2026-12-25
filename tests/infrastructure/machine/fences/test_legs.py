@@ -100,6 +100,11 @@ def test_four_troubles_four_words(said: Said, code: str) -> None:
 def test_a_window_that_is_used_up_says_when_it_comes_back() -> None:
     _, back = error_of(Said(trouble="rate_limit", limits=BACK))
     assert back == datetime.fromtimestamp(1_798_165_949, UTC)
+    for not_a_moment in (10**18, -(10**18), 1_800_000_000_000_000):
+        error, back = error_of(Said(trouble="rate_limit", limits={"resetsAt": not_a_moment}))
+        assert error is not None and (error.code, back) == (LIMITS_REACHED, None)
+    odd = error_of(Said(status="529"))[0]  # type: ignore[arg-type]
+    assert odd is not None and odd.code == SESSION_BROKE
     _, back = error_of(Said(trouble="rate_limit", limits={"resetsAt": "soon"}))
     assert back is None
 

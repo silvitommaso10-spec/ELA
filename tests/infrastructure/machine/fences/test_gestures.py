@@ -47,12 +47,15 @@ class Shop:
 
     def __init__(self, places: object, answer: Ran | None) -> None:
         self.places, self.answer = places, answer
+        self.then: Ran | None = None
+        """What the hands answer, when it is not what the download did."""
         self.asked: list[tuple[tuple[str, ...], dict[str, object]]] = []
 
     async def handle(self, argv: tuple[str, ...], stop: object, **how: object) -> Ran:
         self.asked.append((argv, how))
-        assert self.answer is not None
-        return self.answer
+        answer = self.then or self.answer
+        assert answer is not None
+        return answer
 
     async def download(
         self, manager: str, names: Sequence[str], out: WayOut, stop: object
@@ -80,6 +83,17 @@ def with_answer(made: Bench, answer: Ran | None, refused: Sequence[str] = ()) ->
 
     sites = {"npm": ("registry.npmjs.org",)}
     return Hands(shop, sites, leave=leave), shop  # type: ignore[arg-type]
+
+
+async def test_a_way_out_that_does_not_open_is_said_to_the_session(made: Bench) -> None:
+    @asynccontextmanager
+    async def shut(hosts: tuple[str, ...]) -> AsyncIterator[WayOut]:
+        raise OSError("the proxy of the fence did not start")
+        yield WayOut(9)
+
+    hands = Hands(made.shop, {"npm": ("registry.npmjs.org",)}, leave=shut)
+    said = await hands.do("fetch", {"manager": "npm", "names": ["react"]}, NEVER)
+    assert said == ("not fetched: the way out did not open (the proxy of the fence did not start)")
 
 
 async def test_a_file_is_written_read_and_changed(made: Bench) -> None:
@@ -188,12 +202,14 @@ async def test_a_refusal_of_the_fence_is_explained(made: Bench, words: bytes) ->
 
 async def test_what_is_downloaded_is_handed_over(made: Bench) -> None:
     hands, shop = with_answer(made, ran())
-    (made.places.fetched / "_cacache").mkdir(parents=True)
-    (made.places.fetched / "_cacache/x").write_text("x", encoding="utf-8")
     said = await hands.do("fetch", {"manager": "npm", "names": ["react"]}, NEVER)
     assert said == "fetched: install them now with `run`"
-    assert shop.asked == [(("npm", "react"), {})]
-    assert (made.places.scratch / "fetched/_cacache/x").read_text(encoding="utf-8") == "x"
+    places = made.places
+    handed = ("/bin/cp", "-R", f"{places.fetched}/.", f"{places.scratch}/fetched")
+    assert shop.asked == [
+        (("npm", "react"), {}),
+        (handed, {"typed": b"", "seconds": 30.0, "head": 60_000}),
+    ]
 
 
 async def test_what_is_not_downloaded_says_why(made: Bench) -> None:
@@ -218,11 +234,13 @@ async def test_what_is_not_downloaded_says_why(made: Bench) -> None:
 
 
 async def test_what_arrived_and_cannot_be_handed_over_is_said(made: Bench) -> None:
-    hands, _ = with_answer(made, ran())
-    made.places.fetched.mkdir(exist_ok=True)
-    (made.places.scratch / "fetched").write_text("", encoding="utf-8")
+    hands, shop = with_answer(made, ran())
+    shop.then = ran(code=1, err=b"cp: fetched: Not a directory")
     said = await hands.do("fetch", {"manager": "npm", "names": ["react"]}, NEVER)
-    assert said == "not fetched: what arrived could not be handed over (FileExistsError)"
+    assert said == (
+        "not fetched: what arrived could not be handed over. exit 1\n"
+        "stderr: cp: fetched: Not a directory"
+    )
 
 
 def test_every_tool_says_what_it_takes_and_takes_nothing_else() -> None:

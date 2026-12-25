@@ -6,7 +6,7 @@ from pathlib import Path
 
 import pytest
 from sqlalchemy import text
-from sqlalchemy.exc import IntegrityError
+from sqlalchemy.exc import IntegrityError, OperationalError
 from sqlalchemy.ext.asyncio import AsyncEngine, create_async_engine
 from sqlalchemy.pool import StaticPool
 
@@ -69,6 +69,24 @@ def test_a_file_url_is_not_memory() -> None:
 # ----------------------------------------------------------------------------------------
 # Directory
 # ----------------------------------------------------------------------------------------
+
+
+@pytest.mark.parametrize("on_disk", [False, True])
+async def test_a_statement_that_fails_does_not_say_what_it_carried(
+    tmp_path: Path, on_disk: bool
+) -> None:
+    """The words of a question, of an answer, of a task: an error goes into a log."""
+    engine = make_engine(f"sqlite:///{tmp_path / 'ela.db'}" if on_disk else MEMORY_URL)
+    try:
+        async with engine.connect() as connection:
+            with pytest.raises(OperationalError) as refused:
+                await connection.execute(
+                    text("INSERT INTO nowhere VALUES (:words)"), {"words": "the user's words"}
+                )
+    finally:
+        await engine.dispose()
+    assert "INSERT INTO nowhere" in str(refused.value)
+    assert "the user's words" not in str(refused.value)
 
 
 def test_ensure_directory_creates_the_parent(tmp_path: Path) -> None:

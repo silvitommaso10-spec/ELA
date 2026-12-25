@@ -60,6 +60,12 @@ def test_the_name_of_a_package_is_fetched(manager: str, name: str) -> None:
         "x y",
         "x\n--pre",
         "a@npm:b",
+        "x.tgz",
+        "x.TGZ",
+        "x@y.tgz",
+        "x.tar.gz",
+        "x-1.0-py3-none-any.whl",
+        "x.zip",
         "x" * 121,
     ],
 )

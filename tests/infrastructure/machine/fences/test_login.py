@@ -24,6 +24,7 @@ from tests.infrastructure.machine.fences.support import (
     bench,
     no_fence,
     script,
+    until,
 )
 from tests.machines import DARWIN_KERNEL, POSIX, needs
 
@@ -82,10 +83,18 @@ class Login:
     ("does", "outcome"),
     [
         (f"{ADDRESS}; {KEEPS}; {DONE}", Outcome.KEPT),
+        (  # a terminal that is drawn again while the user reads: the address is far behind
+            f"{ADDRESS}; head -c 60000 /dev/zero | tr '\\0' .; {KEEPS}; {DONE}",
+            Outcome.KEPT,
+        ),
         (f"{ADDRESS}; {DONE}", Outcome.NO_FILE),
         (
             f'{ADDRESS}; {DONE}; echo "Couldn\'t save your login"',
             Outcome.NOT_KEPT,
+        ),
+        (
+            f'{ADDRESS}; {KEEPS}; {DONE}; echo "Couldn\'t save your login"',
+            Outcome.NOT_KEPT,  # the file is there: it is the one of before
         ),
         ("echo 'listen EPERM: operation not permitted'; exit 1", Outcome.NOT_STARTED),
         (f"{ADDRESS}; echo 'Login failed'; exit 1", Outcome.NOT_FINISHED),
@@ -110,10 +119,9 @@ async def test_what_is_typed_goes_to_the_program_and_not_to_ela(
     )
     before = termios.tcgetattr(terminal[1])
     going = asyncio.ensure_future(login.run(terminal[1]))
-    while b"Paste code" not in login.shown:
-        await asyncio.sleep(0.01)
-    while not termios.tcgetattr(terminal[1])[3] & termios.ISIG:
-        await asyncio.sleep(0.01)  # Ctrl-C is given back, whatever the program did to it
+    await until(lambda: b"Paste code" in login.shown, "the question")
+    # Ctrl-C is given back, whatever the program did to it.
+    await until(lambda: termios.tcgetattr(terminal[1])[3] & termios.ISIG, "the terminal as it was")
     os.write(terminal[0], b"a-code\n")
     ended = await going
     assert ended.outcome is Outcome.KEPT
@@ -127,11 +135,36 @@ async def test_an_interrupted_login_is_not_a_login(
     monkeypatch.setattr(module, "REAP_SECONDS", 0.1)
     login = Login(tmp_path, f"{ADDRESS}; exec sleep 30")
     going = asyncio.ensure_future(login.run(terminal[1]))
-    while not login.shown:
-        await asyncio.sleep(0.01)
+    await until(lambda: login.shown, "the address")
     login.interrupted.set()
     ended = await going
     assert ended == LoginEnd(Outcome.NOT_FINISHED, "you interrupted it")
+
+
+async def test_the_terminal_is_given_back_even_to_who_leaves_twice(
+    tmp_path: Path, terminal: tuple[int, int], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    login = Login(tmp_path, f"{ADDRESS}; stty -echo -isig; echo Ready; exec sleep 30")
+    before = termios.tcgetattr(terminal[1])
+    ended, ending = module._ended, asyncio.Event()
+
+    async def slowly(process: asyncio.subprocess.Process, grace: float) -> None:
+        ending.set()
+        try:
+            await asyncio.Event().wait()
+        finally:
+            await ended(process, 0.0)
+
+    monkeypatch.setattr(module, "_ended", slowly)
+    going = asyncio.ensure_future(login.run(terminal[1]))
+    await until(lambda: b"Ready" in login.shown, "the terminal changed")
+    assert termios.tcgetattr(terminal[1]) != before
+    going.cancel()
+    await until(lambda: ending.is_set() or going.done(), "the end")
+    going.cancel()
+    with pytest.raises(asyncio.CancelledError):
+        await going
+    assert termios.tcgetattr(terminal[1]) == before
 
 
 async def test_a_login_has_an_end(
@@ -141,8 +174,7 @@ async def test_a_login_has_an_end(
     in_time = module._in_time
 
     async def once_it_has_asked(seconds: float) -> str:
-        while not login.shown:
-            await asyncio.sleep(0.01)
+        await until(lambda: login.shown, "the address")
         return await in_time(seconds)
 
     monkeypatch.setattr(module, "_in_time", once_it_has_asked)
@@ -176,6 +208,28 @@ async def test_it_ends_if_the_program_listens_beyond_this_mac(
     ended = await login.run(terminal[1], listening=listening)
     assert ended.stopped == "it was listening beyond this Mac"
     assert asked == 2
+
+
+async def test_a_login_nobody_can_look_at_is_stopped(
+    tmp_path: Path, terminal: tuple[int, int], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The kernel cannot tell the ports of this Mac apart from the others: it is ELA that looks.
+    When the program that looks does not answer, nobody is looking, and the login does not go on."""
+    looking = tmp_path / "looking"
+    monkeypatch.setattr(
+        module, "LSOF", str(script(tmp_path / "lsof", f"echo $$ > {looking}; exec sleep 60"))
+    )
+    monkeypatch.setattr(module, "LOOKED_SECONDS", 1.0)
+    login = Login(tmp_path, f"{ADDRESS}; exec sleep 5")
+
+    async def once_it_began(pid: int) -> tuple[str, ...]:
+        await until(lambda: b"https://" in login.shown, "the address")
+        return await module._listening(pid)
+
+    ended = await login.run(terminal[1], listening=once_it_began)
+    assert ended == LoginEnd(Outcome.NOT_FINISHED, "nobody could say where it was listening")
+    with pytest.raises(ProcessLookupError):
+        os.kill(int(looking.read_text(encoding="utf-8")), 0)
 
 
 async def test_where_a_program_listens_is_read_from_the_system(

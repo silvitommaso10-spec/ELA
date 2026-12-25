@@ -32,6 +32,7 @@ from ela.ports import (
     NO_FENCE,
     NOT_CLOSED,
     NOT_ON_SUBSCRIPTION,
+    PROVIDER_BUSY,
     RECORD_GONE,
     SESSION_BROKE,
     SESSION_STOPPED,
@@ -41,7 +42,14 @@ from ela.ports import (
     ProjectSession,
     TakenWork,
 )
-from tests.infrastructure.machine.fences.support import Bench, ScriptedKernel, bench, no_fence
+from tests.infrastructure.machine.fences.support import (
+    Bench,
+    ScriptedKernel,
+    bench,
+    no_fence,
+    script,
+    until,
+)
 from tests.machines import POSIX, needs
 
 pytestmark = needs(POSIX)
@@ -163,7 +171,27 @@ async def test_a_leg_hears_its_first_word_after_the_kernel_and_the_plan(session:
     assert (options.resume, options.model, options.tools) == ("s-0", "opus", [])
     assert options.permission_mode == "dontAsk" and options.setting_sources == []
     assert options.strict_mcp_config is True
+    assert options.verbatim_prompts is True  # what they are for: the tests on the real program
+    assert options.stderr is not None and options.stderr("words of a session") is None
     assert "env" not in vars(options) or not options.env
+
+
+async def test_claude_code_starts_with_the_world_ela_wrote_and_nothing_of_ela_s(
+    session: Session, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The SDK hands its program the whole environment of ELA. What ELA starts empties it first."""
+    seen = session.bench.home / "seen"
+    session.bench.shop.claude = script(session.bench.home / "claude", f"env > {seen}")
+    monkeypatch.setattr(module, "SANDBOX_EXEC", no_fence(session.bench.home / "bin"))
+    monkeypatch.setenv("ELA_A_SECRET_OF_ELA", "a-secret")
+    started: list[Path] = []
+    session.claude.on_connect = lambda: started.append(Path(session.claude.options.cli_path))
+    await session.work()
+    process = await asyncio.create_subprocess_exec(str(started[0]))
+    assert await process.wait() == 0
+    said = seen.read_text(encoding="utf-8")
+    assert f"CLAUDE_CONFIG_DIR={session.bench.places.configuration}\n" in said
+    assert "a-secret" not in said and "ELA_" not in said
 
 
 def the_fence_is_open(session: Session) -> None:
@@ -230,9 +258,26 @@ async def test_what_keeps_the_first_word_from_being_said(session: Session, name:
     assert code(end) == expected, end
     assert session.claude.log.count("started") == started
     assert not [one for one in session.claude.log if isinstance(one, tuple)]
+    assert end.closed is (expected != NOT_CLOSED)
     if started:
         assert session.claude.log[-1] == "its input closed"
     assert session.kernel.closed or name == "a folder is a link"
+
+
+async def test_the_folders_are_looked_at_when_nobody_is_left_to_change_them(
+    session: Session, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """What was alive changes a folder with a link as the last thing it does."""
+    closing = session.kernel.close
+
+    async def close(*marks: str, within: float = 0) -> bool:
+        if not session.kernel.closed:
+            a_link_in_the_way(session)
+        return await closing(*marks, within=within)
+
+    monkeypatch.setattr(session.kernel, "close", close)
+    assert code(await session.work()) == FENCE_NOT_HELD
+    assert session.claude.log == []
 
 
 NO_KEY = {"apiKeySource": "none"}  # pragma: allowlist secret
@@ -281,6 +326,49 @@ async def test_a_used_up_window_says_when_it_comes_back(session: Session) -> Non
     ]
     end = await session.work()
     assert (code(end), end.session_id) == (LIMITS_REACHED, "s-1")
+    assert end.returns_at == datetime.fromtimestamp(1_800_000_000, UTC)
+
+
+async def test_a_window_that_came_back_is_not_what_went_wrong(session: Session) -> None:
+    session.claude.says = [
+        RateLimitEvent(RateLimitInfo("rejected", raw={"resetsAt": 1_800_000_000}), "u", "s-1"),
+        RateLimitEvent(RateLimitInfo("allowed", raw={}), "u", "s-1"),
+        result(is_error=True, api_error_status=529),
+    ]
+    end = await session.work()
+    assert (code(end), end.returns_at) == (PROVIDER_BUSY, None)
+
+
+@pytest.mark.parametrize("paying", ["isUsingOverage", "overageInUse"])
+async def test_a_plan_that_is_used_up_does_not_go_on_for_money(
+    session: Session, monkeypatch: pytest.MonkeyPatch, paying: str
+) -> None:
+    """With the extra usage of an account switched on, the provider goes on past the window and
+    charges for it, and Claude Code says so in a field and works on. A yes to a subscription is not
+    a yes to that."""
+    heard: list[str] = []
+
+    async def goes_on() -> None:
+        heard.append("it went on")
+
+    log, closing = session.claude.log, session.kernel.close
+
+    async def close(*marks: str, within: float = 0) -> bool:
+        log.append("ended")
+        return await closing(*marks, within=within)
+
+    monkeypatch.setattr(session.kernel, "close", close)
+    raw = {"resetsAt": 1_800_000_000, paying: True}
+    session.claude.says = [
+        init(session_id="s-1"),
+        RateLimitEvent(RateLimitInfo("allowed", raw=raw), "u", "s-1"),
+        goes_on,
+        result(),
+    ]
+    end = await session.work()
+    assert (code(end), end.session_id, heard) == (LIMITS_REACHED, "s-1", [])
+    # Before its input ends: at the end of its input it finishes the turn, one paid call more.
+    assert log[log.index(("told", "begin")) + 1 :][:2] == ["ended", "its input closed"]
     assert end.returns_at == datetime.fromtimestamp(1_800_000_000, UTC)
 
 
@@ -370,23 +458,104 @@ async def test_a_stop_before_the_first_word_leaves_it_unsaid(session: Session) -
     assert not [one for one in session.claude.log if isinstance(one, tuple)]
 
 
+async def test_a_stop_while_the_fences_are_proved_starts_no_session(
+    session: Session, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """«Stopped» would be false, if what was about to start started after it was said."""
+    proving, go_on = asyncio.Event(), asyncio.Event()
+
+    async def slowly(self: Workshop, fence: object) -> str | None:
+        proving.set()
+        await go_on.wait()
+        return None
+
+    monkeypatch.setattr(Workshop, "stand_in_answers", slowly)
+    going = asyncio.ensure_future(session.work())
+    await until(lambda: proving.is_set() or going.done(), "the proof")
+    stopping = asyncio.ensure_future(session.port.stop(session.project))
+    while not session.port._stops[session.project].is_raised():
+        await asyncio.sleep(0)
+    early = stopping.done()
+    go_on.set()
+    end = await going
+    assert await stopping is True
+    assert not early
+    assert code(end) == SESSION_STOPPED
+    assert session.claude.log == []
+
+
+async def test_a_stop_while_it_is_being_asked_who_it_is_is_not_a_fence_that_does_not_hold(
+    session: Session,
+) -> None:
+    """Stopping kills the program ELA is asking about, and the kernel knows it no more: what is
+    said is that ELA stopped it, and not that a fence was open."""
+
+    def stopped() -> None:
+        session.port._stops[session.project].raise_()
+        session.kernel.lost = True
+
+    session.claude.on_connect = stopped
+    assert code(await session.work()) == SESSION_STOPPED
+
+
 async def test_a_stop_while_it_works_reaches_what_it_was_running(session: Session) -> None:
     heard: list[str] = []
-
-    async def stopped() -> bool:
-        await asyncio.sleep(0.05)
-        return await session.port.stop(session.project)
+    working = asyncio.Event()
 
     async def works() -> None:
-        stopping = asyncio.ensure_future(stopped())
-        heard.append(await session.claude.use("run", {"command": "sleep 60", "seconds": 5}))
-        assert await stopping is True
+        working.set()
+        heard.append(await session.claude.use("run", {"command": "sleep 60", "seconds": 30}))
 
     session.claude.says = [works, result(is_error=True, subtype="error_during_execution")]
-    end = await session.work()
+    going = asyncio.ensure_future(session.work())
+    await until(lambda: working.is_set() or going.done(), "the work")
+    assert await session.port.stop(session.project) is True
+    over = len(session.kernel.closed)
+    end = await going
+    assert len(session.kernel.closed) == over  # stopped is said when the leg is over: no sooner
     assert code(end) == SESSION_STOPPED
     assert len(heard) == 1 and "stopped" in heard[0]
     assert await session.port.stop(session.project) is True  # and nobody is left to be stopped
+
+
+async def test_a_stop_closes_again_until_the_leg_is_over(session: Session) -> None:
+    """A program can be born just after one closing, and this one ends only if it is killed."""
+    working, ended = asyncio.Event(), []
+
+    async def ends_when_killed() -> None:
+        already = len(session.kernel.closed)
+        working.set()
+        await until(lambda: len(session.kernel.closed) > already + 1, "a second closing")
+        ended.append("killed")
+
+    session.claude.says = [ends_when_killed, result()]
+    going = asyncio.ensure_future(session.work())
+    await until(lambda: working.is_set() or going.done(), "the work")
+    assert await session.port.stop(session.project) is True
+    assert code(await going) == SESSION_STOPPED
+    assert ended == ["killed"]
+
+
+async def test_a_leg_that_is_cancelled_while_it_closes_is_over(
+    session: Session, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Whoever stops the project meanwhile is not left waiting for it."""
+    closing, close = asyncio.Event(), Workshop.close
+
+    async def never(self: Workshop) -> bool:
+        closing.set()
+        await asyncio.Event().wait()
+        return True
+
+    session.claude.on_connect = lambda: monkeypatch.setattr(Workshop, "close", never)
+    going = asyncio.ensure_future(session.work())
+    await until(lambda: closing.is_set() or going.done(), "the closing")
+    monkeypatch.setattr(Workshop, "close", close)
+    going.cancel()
+    with pytest.raises(asyncio.CancelledError):
+        await going
+    async with asyncio.timeout(5):
+        assert await session.port.stop(session.project) is True
 
 
 async def test_what_is_still_alive_after_a_leg_is_said(session: Session) -> None:
@@ -424,6 +593,41 @@ async def test_the_copy_is_made_and_the_work_comes_out(
     assert await session.port.open(session.project, None) is None
     assert await session.port.take_out(session.project) == TakenWork("c" * 40)
     assert asked == [Path("/a/source"), "out", None, "out"]
+
+
+async def test_after_the_work_comes_out_nobody_is_left(
+    session: Session, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A git of ELA's ran in the hands' fence, over a copy the session has written in: it is closed
+    again, and «closed» in the audit is still true after it."""
+    monkeypatch.setattr(module, "Copies", FalseCopies)
+    monkeypatch.setattr(FalseCopies, "answer", Taken("c" * 40))
+    assert await session.port.take_out(session.project) == TakenWork("c" * 40)
+    assert len(session.kernel.closed) == 1
+    session.kernel.closes = False
+    left = await session.port.take_out(session.project)
+    assert isinstance(left, ErrorMetadata) and left.code == NOT_CLOSED
+
+
+async def test_a_disk_that_is_full_is_an_answer_and_not_a_fall(
+    session: Session, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    async def full(self: FalseCopies, *_: object) -> Taken:
+        raise OSError(28, "No space left on device")
+
+    monkeypatch.setattr(module, "Copies", FalseCopies)
+    monkeypatch.setattr(FalseCopies, "take_out", full)
+    monkeypatch.setattr(FalseCopies, "open", full)
+    out = await session.port.take_out(session.project)
+    made = await session.port.open(session.project, None)
+    for wrong in (out, made):
+        assert isinstance(wrong, ErrorMetadata) and wrong.code == COPY_NOT_MADE
+        assert "No space left on device" in wrong.message
+
+
+async def test_a_repository_whose_name_no_fence_can_carry_is_refused(session: Session) -> None:
+    wrong = await session.port.open(session.project, 'relative/"quoted"')
+    assert wrong is not None and wrong.code == COPY_NOT_MADE
 
 
 async def test_no_copy_is_made_where_the_folders_are_not_ela_s(session: Session) -> None:

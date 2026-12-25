@@ -148,7 +148,10 @@ async def test_a_process_that_ends_later_is_not_said_to_be_running(
     """The answer is the kernel's of now: what outlived the session and then ended has ended."""
     async with real(tmp_path, monkeypatch, survives=True) as (ended, process):
         assert await ended.port.running(ended.step)
-        process.kill()
+        # Not ``process.kill()``: it goes through the ``os.kill`` this test has blunted, and the
+        # test would wait for the program to end by itself — it did, a minute at a time.
+        killing = await asyncio.create_subprocess_exec("/bin/kill", "-9", str(process.pid))
+        assert await killing.wait() == 0
         await process.wait()
         assert not await ended.port.running(ended.step)
         assert await closed(ended) == []
@@ -166,6 +169,28 @@ async def test_a_pid_given_to_another_program_is_not_the_session(
 
         monkeypatch.setattr(agent, "_started_at", later, raising=False)
         assert not await ended.port.running(ended.step)
+
+
+async def test_a_process_nobody_can_date_is_not_said_to_be_over(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """``ps`` that does not answer is not a process that ended: the pid is alive."""
+    async with real(tmp_path, monkeypatch, survives=True) as (ended, _):
+
+        async def nothing(pid: int) -> str | None:
+            return None
+
+        monkeypatch.setattr(agent, "_started_at", nothing)
+        assert await ended.port.running(ended.step)
+
+
+async def test_the_hour_of_a_process_does_not_move_with_the_hour_of_the_mac(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setenv("TZ", "UTC")
+    here = await agent._started_at(os.getpid())
+    monkeypatch.setenv("TZ", "Asia/Tokyo")
+    assert here is not None and await agent._started_at(os.getpid()) == here
 
 
 @pytest.mark.parametrize("survives", [True, False], ids=["left running", "closed"])

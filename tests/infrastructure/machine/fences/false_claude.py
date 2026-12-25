@@ -8,7 +8,7 @@ import json
 import time
 import uuid
 from collections.abc import Mapping, Sequence
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from typing import Any
 
 from tests.infrastructure.machine.fences.false_sites import Answer, Asked, Site
@@ -43,6 +43,8 @@ class FalseClaude:
     turns: Sequence[Turn] = ()
     plan: str | None = "claude_max"
     messages: list[tuple[Asked, dict[str, Any]]] = field(default_factory=list)
+    renewed: list[str] = field(default_factory=list)
+    """The renewal tokens that were given back for a new login."""
 
     def sites(self) -> dict[str, Site]:
         return {
@@ -56,6 +58,8 @@ class FalseClaude:
         if path == "/v1/messages":
             return self._message(asked)
         if path == "/v1/oauth/token":
+            if b"refresh_token" in (body := asked.body):
+                self.renewed.append(body.decode())
             return _token()
         if path == "/api/oauth/profile":
             return self._profile()
@@ -78,7 +82,8 @@ class FalseClaude:
         if "status" in turn:
             headers = {name: _when(value) for name, value in turn.get("headers", {}).items()}
             return _json(turn["body"], turn["status"], headers)
-        return _streamed(body, turn["blocks"])
+        headers = {name: _when(value) for name, value in turn.get("headers", {}).items()}
+        return replace(_streamed(body, turn["blocks"]), headers=headers)
 
 
 def used_up() -> Turn:
@@ -97,6 +102,18 @@ def used_up() -> Turn:
             f"{names}-overage-disabled-reason": "org_level_disabled",
         },
         "body": {"type": "error", "error": {"type": "rate_limit_error", "message": "false"}},
+    }
+
+
+def beyond_the_plan() -> dict[str, object]:
+    """What the provider says beside an answer it gives past the window, for money."""
+    names = "anthropic-ratelimit-unified"
+    return {
+        f"{names}-status": "rejected",
+        f"{names}-reset": 3600,
+        f"{names}-representative-claim": "five_hour",
+        f"{names}-overage-status": "allowed",
+        f"{names}-overage-reset": 9000,
     }
 
 

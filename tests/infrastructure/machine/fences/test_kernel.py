@@ -65,6 +65,13 @@ def test_a_process_in_a_wide_fence_of_somebody_else_is_not_held() -> None:
     assert not kernel.holds(7, MARK)
 
 
+def test_a_process_in_no_fence_is_not_held_whatever_else_is_answered_of_it() -> None:
+    """The first question decides alone: the two on the names are not even asked."""
+    system = System([7], {7}, fenced=set())
+    assert not Seatbelt(system, 501).holds(7, MARK)
+    assert [one[1] for one in system.seen] == [None]
+
+
 def test_a_question_leaves_no_line_in_the_log_of_the_system() -> None:
     system = System([7], {7})
     kernel = Seatbelt(system, 501)
@@ -79,7 +86,7 @@ def test_a_question_leaves_no_line_in_the_log_of_the_system() -> None:
 async def test_closing_kills_whoever_is_marked_and_nobody_else(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    system = System([7, 8, 0], {7})
+    system = System([os.getpid(), 7, 8, 0], {7})
     killed: list[tuple[int, int]] = []
 
     def kill(pid: int, number: int) -> None:
@@ -93,22 +100,22 @@ async def test_closing_kills_whoever_is_marked_and_nobody_else(
 
 async def test_a_quiet_round_is_not_the_end(monkeypatch: pytest.MonkeyPatch) -> None:
     """A process born between two rounds is found by the next: twenty-five quiet ones, not one."""
-    system = System([7], set())
+    system = System([os.getpid(), 7], set())
     rounds = 0
-    pids = Seatbelt.marked
+    listed = system.proc_listpids
 
-    def marked(self: Seatbelt, mark: str) -> tuple[int, ...]:
+    def listing(kind: int, user: int, into: Any, size: int) -> int:
         nonlocal rounds
-        rounds += 1
-        if rounds == module.QUIET_ROUNDS:
+        rounds += into is not None
+        if into is not None and rounds == module.QUIET_ROUNDS:
             system.inside.add(7)
-        return pids(self, mark)
+        return int(listed(kind, user, into, size))
 
     def gone(pid: int, number: int) -> None:
         system.inside.discard(pid)
         raise ProcessLookupError
 
-    monkeypatch.setattr(Seatbelt, "marked", marked)
+    system.proc_listpids = _Call(listing)
     monkeypatch.setattr(os, "kill", gone)
     assert await Seatbelt(system, 501).close(MARK) is True
     assert rounds == 2 * module.QUIET_ROUNDS
@@ -118,7 +125,18 @@ async def test_what_does_not_die_is_said_and_never_called_closed(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     monkeypatch.setattr(os, "kill", lambda pid, number: None)
-    assert await Seatbelt(System([7], {7}), 501).close(MARK, within=0.05) is False
+    system = System([os.getpid(), 7], {7})
+    assert await Seatbelt(system, 501).close(MARK, within=0.05) is False
+
+
+async def test_a_list_without_ela_in_it_is_no_answer(monkeypatch: pytest.MonkeyPatch) -> None:
+    """The call that lists the processes can fail, and it fails with an empty list: «nobody» would
+    be the word of a kernel that said nothing."""
+    monkeypatch.setattr(module, "QUIET_ROUNDS", 2)  # far less than the time it is given
+    for listed in ([], [1, 2]):
+        assert await Seatbelt(System(listed, set()), 501).close(MARK, within=0.2) is False
+    kernel = Seatbelt(System([os.getpid()], set()), 501)
+    assert await kernel.close(MARK) is True
 
 
 def test_where_there_is_no_seatbelt_there_is_no_answer() -> None:

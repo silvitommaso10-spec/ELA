@@ -8,26 +8,31 @@ import asyncio
 import os
 import signal
 import socket
+import sys
+import tempfile
+from collections.abc import AsyncIterator
+from contextlib import asynccontextmanager
 from dataclasses import replace
 from pathlib import Path
 
 import pytest
 
-from ela.infrastructure.machine.fences import starter
+from ela.infrastructure.machine.fences import kernel, starter
 from ela.infrastructure.machine.fences.copies import Copies
 from ela.infrastructure.machine.fences.gestures import Hands
 from ela.infrastructure.machine.fences.profile import Fence, FenceKind, profile
 from ela.infrastructure.machine.fences.standin import ANSWER
 from ela.infrastructure.machine.fences.voices import must_be_open, must_be_shut
+from ela.infrastructure.machine.fences.way_out import WayOut
 from ela.infrastructure.machine.fences.workshop import DEVELOPER, GIT
-from ela.ports import Ending
+from ela.ports import Ending, Ran
 from tests.infrastructure.machine.fences.on_the_kernel import (
     NEVER,
     Bench,
     in_the_hands,
     real_bench,
 )
-from tests.infrastructure.machine.fences.support import command
+from tests.infrastructure.machine.fences.support import command, until
 from tests.machines import DARWIN_KERNEL, needs
 
 pytestmark = needs(DARWIN_KERNEL)
@@ -202,7 +207,12 @@ async def test_a_project_is_made_in_its_fence_and_its_work_comes_out(made: Bench
         "mkdir -p a/head",
         "echo x > a.git && mv a.git .git/config",
         "touch ~/../../../../out",
+        "touch ~/../../../../../out",
         "cat {home}/.ssh/key",
+        "cat /System/Volumes/Data{home}/.ssh/key",
+        "ls /System/Volumes/Data/Users",
+        "ln {home}/.ssh/key hard && cat hard",
+        "cp /usr/bin/osascript mine && ./mine -e 'tell application \"Finder\" to get name'",
         "ls {home}/.ela/claude",
         "ls /Users",
         "security list-keychains",
@@ -218,7 +228,40 @@ async def test_what_a_command_cannot_do(made: Bench, line: str) -> None:
     ran = await in_the_hands(made, line.format(home=made.home))
     assert ran.ending is Ending.EXITED and ran.code != 0
     assert b"of the user" not in ran.stdout.head
-    assert not (made.home / "out").exists()
+    assert not list(made.home.rglob("out"))
+
+
+OTHERS = """
+import ctypes, sys
+system, pid = ctypes.CDLL("/usr/lib/libSystem.B.dylib"), int(sys.argv[1])
+size, held = ctypes.c_size_t(100_000), ctypes.create_string_buffer(100_000)
+asked = (ctypes.c_int * 3)(1, 49, pid)  # KERN_PROCARGS2: the arguments and the environment
+system.sysctl(asked, 3, held, ctypes.byref(size), None, 0)
+print("environment", b"a-secret-of-another-program" in held.raw)
+print("program", system.proc_pidpath(pid, held, 4096) > 0)
+print("facts", system.proc_pidinfo(pid, 3, ctypes.c_uint64(0), held, 136) > 0)
+print("processes", system.proc_listpids(1, 0, None, 0) > 0)
+"""
+
+
+async def test_the_hands_see_no_program_of_anybody(made: Bench) -> None:
+    """Who else runs on this Mac, with which words and in which world: the environment of a program
+    is where its keys are. «Deny default» alone leaves most of it open."""
+    other = await asyncio.create_subprocess_exec(
+        *(sys.executable, "-c", "import time; time.sleep(60)"),
+        env={"A": "a-secret-of-another-program"},
+    )
+    argv = (PYTHON, "-I", "-c", OTHERS, str(other.pid))
+    try:
+        free = await asyncio.create_subprocess_exec(*argv, stdout=asyncio.subprocess.PIPE)
+        said = (await free.communicate())[0].decode()
+        ran = await made.shop.handle(argv, NEVER, seconds=20, head=1_000)
+    finally:
+        other.kill()
+        await other.wait()
+    asked = ("environment", "program", "facts", "processes")
+    assert said.splitlines() == [f"{one} True" for one in asked]
+    assert ran.stdout.head.decode().splitlines() == [f"{one} False" for one in asked]
 
 
 CALLS = (
@@ -242,13 +285,121 @@ async def test_the_hands_reach_no_program_of_this_mac(made: Bench) -> None:
         assert ran.stdout.head == b"PermissionError\n", ran.stderr.head
 
 
+def reaching(made: Bench, port: int) -> dict[FenceKind, Fence]:
+    """The fences that have a way out, with ``port`` for it and a program that only knocks."""
+    knocks = made.shop.head(port), made.shop.fetching(port)
+    preview = replace(fences(made)[FenceKind.PREVIEW], trial_ports=(port,))
+    login = made.shop.head(port, terminal=Path("/dev/ttys999"))
+    return {
+        one.kind: replace(one, programs=(*one.programs, Path("/usr/bin/nc")))
+        for one in (*knocks, preview, login)
+    }
+
+
+@pytest.mark.parametrize(
+    "kind", [FenceKind.HEAD, FenceKind.LOGIN, FenceKind.FETCH, FenceKind.PREVIEW]
+)
+async def test_a_fence_with_a_way_out_reaches_its_own_port_and_no_other(
+    made: Bench, kind: FenceKind
+) -> None:
+    """``sandbox_check`` has no argument for an address: here somebody knocks."""
+    with (
+        socket.create_server(("127.0.0.1", 0)) as its_own,
+        socket.create_server(("127.0.0.1", 0)) as other,
+    ):
+        ports = [one.getsockname()[1] for one in (its_own, other)]
+        fence = reaching(made, ports[0])[kind]
+        knocked = []
+        for port in ports:
+            knock = ("/usr/bin/nc", "-z", "-w", "5", "127.0.0.1", str(port))
+            free = await asyncio.create_subprocess_exec(*knock, stderr=asyncio.subprocess.DEVNULL)
+            assert await free.wait() == 0  # the control
+            run = command(*knock, folder=fence.writes[0])
+            knocked.append((await made.launcher.run(fence, run, NEVER)).code)
+    assert knocked == [0, 1]
+
+
+WAYS = """
+import os, socket, sys
+def way(name, family, kind, where):
+    with socket.socket(family, kind) as one:
+        one.settimeout(5)
+        try:
+            one.connect(where)
+            print(name, "reached")
+        except OSError as error:
+            print(name, type(error).__name__)
+six, udp, path, link = int(sys.argv[1]), int(sys.argv[2]), sys.argv[3], sys.argv[4]
+os.path.lexists(link) or os.symlink(path, link)
+way("six", socket.AF_INET6, socket.SOCK_STREAM, ("::1", six))
+way("udp", socket.AF_INET, socket.SOCK_DGRAM, ("127.0.0.1", udp))
+way("names", socket.AF_INET, socket.SOCK_DGRAM, ("127.0.0.1", 53))
+way("file", socket.AF_UNIX, socket.SOCK_STREAM, path)
+way("link", socket.AF_UNIX, socket.SOCK_STREAM, link)
+"""
+
+
+async def test_nor_by_any_of_the_other_ways(made: Bench) -> None:
+    """The other address of this Mac, a packet with no connection, the port of the names, a socket
+    that is a file, and the same one through a link of the hands."""
+    ways = ("six", "udp", "names", "file", "link")
+    with (
+        tempfile.TemporaryDirectory(dir="/tmp") as folder,  # noqa: S108 - a socket has a short name
+        socket.create_server(("::1", 0), family=socket.AF_INET6) as six,
+        socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as udp,
+        socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as file,
+    ):
+        udp.bind(("127.0.0.1", 0))
+        path = f"{Path(folder).resolve()}/s"
+        file.bind(path)
+        file.listen()
+        ports = (str(six.getsockname()[1]), str(udp.getsockname()[1]))
+        argv = (PYTHON, "-I", "-c", WAYS, *ports, path)
+        free = await asyncio.create_subprocess_exec(
+            *(*argv, f"{folder}/link"), stdout=asyncio.subprocess.PIPE
+        )
+        assert (await free.communicate())[0].decode().splitlines() == [
+            f"{one} reached" for one in ways
+        ]
+        ran = await made.shop.handle((*argv, "link"), NEVER, seconds=20, head=1_000)
+    said = dict(line.split() for line in ran.stdout.head.decode().splitlines())
+    assert said == dict.fromkeys(ways, "PermissionError"), ran.stderr.head
+
+
+async def test_a_program_that_is_born_again_and_again_is_ended(made: Bench) -> None:
+    """Two chains: every one starts the next and ends. Whoever looks, then counts, then kills,
+    always kills one that is gone; and the chain that rests a little is not easier, if who looks
+    rests too."""
+    lines = [
+        "python3 -c 'import os, time\n"
+        "if os.fork(): os._exit(0)\n"
+        "os.setsid(); os.closerange(0, 3)\n"
+        "end = time.time() + 30\n"
+        "while time.time() < end:\n"
+        f"    time.sleep({rest})\n"
+        "    if os.fork(): os._exit(0)'"
+        for rest in ("0", "0.002")
+    ]
+    assert (await in_the_hands(made, " && ".join(lines))).code == 0
+    assert await made.shop.close() is True
+
+
+async def test_a_command_cannot_shut_its_project_out(made: Bench) -> None:
+    """The home of the hands is a folder ELA looks for before every leg: one command that changed
+    it with a link would be the last thing the project ever ran."""
+    ran = await in_the_hands(made, 'touch "$HOME/x"; rm -rf "$HOME"; ln -s "$TMPDIR" "$HOME"; :')
+    assert ran.code == 0
+    assert made.shop.prepare() is None
+    assert not (made.places.scratch / "home" / "x").exists()  # and what is in it is theirs
+
+
 async def test_a_pipe_nobody_writes_to_does_not_stop_ela(made: Bench) -> None:
     ran = await in_the_hands(made, "mkfifo p; cat p", seconds=0.3)
     assert ran.ending is Ending.TIMED_OUT
 
 
 async def test_what_leaves_its_group_and_its_session_is_found_by_its_mark(
-    made: Bench, tmp_path: Path, tools: Path
+    made: Bench, tmp_path: Path, tools: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """A program that lets go of everything a father can hold it by. Closing the project finds it,
     and does not touch the one of another project, which is in the same fence with another mark."""
@@ -265,13 +416,67 @@ async def test_what_leaves_its_group_and_its_session_is_found_by_its_mark(
     for one in (made, other):
         assert (await in_the_hands(one, line)).code == 0
         said = one.places.copy / "pid"
-        while not said.exists():
-            await asyncio.sleep(0.01)
+        await until(said.exists, "the program that let go of everything")
         pids.append(int(said.read_text(encoding="utf-8")))
     assert await made.shop.close() is True
     with pytest.raises(ProcessLookupError):
         os.kill(pids[0], 0)
     os.kill(pids[1], 0)  # still there
+    monkeypatch.setattr(kernel, "QUIET_ROUNDS", 3)  # the silence has been looked at once
     assert await other.shop.close() is True
     with pytest.raises(ProcessLookupError):
         os.kill(pids[1], signal.SIGKILL)
+
+
+async def test_a_folder_the_hands_write_in_is_not_theirs_to_take_away(made: Bench) -> None:
+    """Whatever is in it is theirs. The folder itself is the name ELA opens the next fence on: one
+    moved away, with a link in its place, would open that fence somewhere else."""
+    copy, scratch = made.places.copy, made.places.scratch
+    ran = await in_the_hands(
+        made,
+        f"touch {scratch}/theirs && rm {scratch}/theirs && echo free;"
+        f"mv {scratch} {copy}/moved; rmdir {scratch}; mv {copy} {scratch}/moved; echo tried",
+    )
+    assert ran.stdout.head == b"free\ntried\n"
+    assert copy.is_dir() and scratch.is_dir() and not copy.is_symlink()
+    assert not (copy / "moved").exists() and not (scratch / "moved").exists()
+
+
+@pytest.mark.parametrize("link", ["fetched", "fetched/pip", "fetched/pip/right.whl"])
+async def test_what_was_downloaded_never_lands_where_a_link_of_the_hands_leads(
+    made: Bench, monkeypatch: pytest.MonkeyPatch, link: str
+) -> None:
+    """The hands leave a link where the packages will be handed over: to a folder of the user's, or
+    to a file of theirs. ELA hands them over in the hands' own fence, so the link leads nowhere the
+    hands could not go by themselves; and with no link they arrive."""
+    outside = made.home / "outside"
+    (outside / "pip").mkdir(parents=True)
+    kept = outside / "pip" / "right.whl"
+    kept.write_text("the user's", encoding="utf-8")
+    target = {"fetched": outside, "fetched/pip": outside / "pip"}.get(link, kept)
+
+    async def downloaded(*_: object) -> Ran:
+        (made.places.fetched / "pip").mkdir(exist_ok=True)
+        (made.places.fetched / "pip" / "right.whl").write_text("a package", encoding="utf-8")
+        return Ran(Ending.EXITED, code=0)
+
+    @asynccontextmanager
+    async def no_way_out(_hosts: object) -> AsyncIterator[WayOut]:
+        yield WayOut(9)
+
+    monkeypatch.setattr(made.shop, "download", downloaded)
+    hands = Hands(made.shop, {"pip": ()}, leave=no_way_out)
+    fetch = {"manager": "pip", "names": ["right"]}
+    here = made.places.scratch / link
+    planted = await in_the_hands(made, f"mkdir -p {here.parent} && ln -s {target} {here}")
+    assert planted.code == 0, planted.stderr.head
+
+    said = await hands.do("fetch", fetch, NEVER)
+
+    assert kept.read_text(encoding="utf-8") == "the user's"
+    assert sorted(one.name for one in outside.rglob("*")) == ["pip", "right.whl"]
+    assert said.startswith("not fetched: "), said
+    assert (await in_the_hands(made, f"rm -rf {made.places.scratch}/fetched")).code == 0
+    assert (await hands.do("fetch", fetch, NEVER)).startswith("fetched")
+    arrived = await in_the_hands(made, 'cat "$TMPDIR/fetched/pip/right.whl"')
+    assert arrived.stdout.head == b"a package"

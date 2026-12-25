@@ -18,7 +18,17 @@ from ela.infrastructure.machine.fences.starter import FencedLauncher
 from ela.infrastructure.machine.fences.workshop import NEVER, Places, Workshop
 from ela.ports import Command, Ran
 
-__all__ = ["NEVER", "Bench", "ScriptedKernel", "bench", "command", "no_fence", "script"]
+__all__ = [
+    "NEVER",
+    "WAITED_SECONDS",
+    "Bench",
+    "ScriptedKernel",
+    "bench",
+    "command",
+    "no_fence",
+    "script",
+    "until",
+]
 
 
 class ScriptedKernel:
@@ -52,13 +62,18 @@ class ScriptedKernel:
 _OPEN = (
     "copy",
     "scratch",
+    "scratch/home",
     "archive",
+    "fetched",
+    "fetching",
+    "bin/node",
     "void",
     "configuration",
     "head",
     "claude",
     "security",
     "true",
+    "source",
 )
 
 
@@ -67,6 +82,20 @@ def _shut(question: Question) -> bool:
     folders, its own programs and the stand-in."""
     what = question[2]
     return what == "/usr/bin/security" or not what.endswith(_OPEN)
+
+
+WAITED_SECONDS = 30.0
+"""How long a test waits for what a program it started must do. Not a measure of anything: past it
+the test says what never came, instead of keeping the suite until the runner is cut."""
+
+
+async def until(come: Callable[[], object], what: str) -> None:
+    """Return once ``come`` is true; :class:`AssertionError` with ``what``, if it never is."""
+    clock = asyncio.get_running_loop().time
+    deadline = clock() + WAITED_SECONDS
+    while not come():
+        assert clock() < deadline, f"it never came: {what}"
+        await asyncio.sleep(0.01)
 
 
 def script(path: Path, text: str) -> Path:
@@ -110,14 +139,14 @@ class Bench:
     def places(self) -> Places:
         return self.shop.places
 
-    def login(self, text: str | None = None) -> Path:
+    def login(self, text: str | None = None, *, expires: int = 4_102_444_800_000) -> Path:
         """A login that is false from end to end, where Claude Code keeps the real one."""
         path = self.places.configuration / ".credentials.json"
         kept = {
             "claudeAiOauth": {
                 "accessToken": "FALSE-access-of-a-test",
                 "refreshToken": "FALSE-renewal-of-a-test",
-                "expiresAt": 4_102_444_800_000,
+                "expiresAt": expires,
                 "scopes": ["user:inference", "user:profile"],
                 "subscriptionType": "max",
             }
