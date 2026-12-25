@@ -114,6 +114,27 @@ def test_the_launcher_passes_the_names_and_holds_no_value(tmp_path: Path) -> Non
     assert TOKEN not in text
 
 
+@pytest.mark.parametrize(
+    "label", ["CLAUDE_AGENT_SDK_DERIVED_CLIENT_APP", "CLAUDE_AGENT_SDK_CLIENT_APP"]
+)
+def test_the_label_the_sdk_gives_ela_does_not_pass_the_launcher(tmp_path: Path, label: str) -> None:
+    """From 0.2.205 the SDK names the program that uses it — the package of ``__main__`` and its
+    version — and Claude Code sends that label to the provider when the login is a subscription.
+    The launcher starts from an empty environment: the label stops there. The launcher is run for
+    real, with ``env`` in the place of the binary; what it does pass is the positive control."""
+    launcher = tmp_path / LAUNCHER
+    names = (*closed_environment(plan(), tmp_path), *SDK_NAMES)
+    launcher.write_text(launcher_text(Path("/usr/bin/env"), names), encoding="utf-8")
+    handed = {"CLAUDE_AGENT_SDK_VERSION": "0", label: "ela/1.2.3", "PATH": "/usr/bin:/bin"}
+
+    said = subprocess.run(  # noqa: S603
+        ["/bin/sh", str(launcher)], env=handed, capture_output=True, text=True, check=True
+    ).stdout
+
+    assert "CLAUDE_AGENT_SDK_VERSION=0" in said
+    assert label not in said and "ela/1.2.3" not in said
+
+
 def test_a_folder_that_is_not_what_ela_wrote_is_said(tmp_path: Path) -> None:
     (tmp_path / LAUNCHER).write_text("#!/bin/sh\n", encoding="utf-8")
     fingerprint = hashlib.sha256(b"#!/bin/sh\n").hexdigest()
@@ -425,6 +446,7 @@ async def test_the_real_binary_starts_with_the_two_tools_makes_a_gesture_and_end
     assert end.subtype == "success", end
     assert "Example Domain" in end.text
     assert end.closed and end.version
+    assert end.denials == 0, "Claude Code asked for a permission nobody may give it"
     assert seen and set(seen[0]) == set(TOOLS)
     assert [name for name, _ in gestures] == ["read"]
     assert calls and all(set(call["tools"]) == set(TOOLS) for call in calls)

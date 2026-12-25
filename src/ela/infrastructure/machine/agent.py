@@ -112,8 +112,11 @@ SDK_NAMES: Final = (
     "CLAUDE_AGENT_SDK_VERSION",
     "CLAUDE_CODE_SDK_READS_SESSION_STATE",
 )
-"""The variables the SDK sets for ``claude`` itself (``subprocess_cli.py`` at 0.2.165), which the
-launcher passes on by name."""
+"""The variables the SDK sets for ``claude`` itself (``subprocess_cli.py`` at 0.2.205), which the
+launcher passes on by name. **Two it sets are left out on purpose**: the label of the program that
+uses the SDK, given (``CLAUDE_AGENT_SDK_CLIENT_APP``) or worked out from ``__main__``
+(``CLAUDE_AGENT_SDK_DERIVED_CLIENT_APP``), which Claude Code sends to the provider when the login is
+a subscription (decision 74 of M14.7, 2026-12-25)."""
 
 
 def bundled_binary() -> Path:

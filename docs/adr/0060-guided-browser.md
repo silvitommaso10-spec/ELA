@@ -314,6 +314,12 @@ sistema, il PC compreso.
 d'installazione, due minuti a freddo e trenta secondi con la cache —; sopra, la milestone si ferma. I numeri sono nel
 documento della milestone, «L'implementazione, e dove si scosta».
 
+*Dal 2026-12-25 (decisione 74 del branch `m14.7-il-lavoro-su-un-progetto`) il lock ha **`claude-agent-sdk` 0.2.205**, con Claude
+Code **2.1.358**: la 2.1.294 non conosce i modelli 5.6. La dipendenza è una sola, e tocca anche il browser guidato: gli strumenti
+esatti e nessun permesso chiesto sono riprovati con il binario nuovo. La ruota è di 151–161 MB; l'import costa uguale, 260 e 261
+ms. Dalla 0.2.205 l'SDK ricava da sé un'etichetta con il nome del programma che lo usa, e Claude Code la manda al fornitore se il
+login è un abbonamento: il lanciatore non la passa, e un test lo tiene. Il resto è in `milestones/M14.7.md`, «Il lock nuovo».*
+
 ### 14. La rotta `browsing`
 
 | `task_type` | Provider | Profilo |
