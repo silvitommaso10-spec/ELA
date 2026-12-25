@@ -103,6 +103,7 @@ _TOOLCHAINS: Final = (
     "/Applications/Xcode.app",
     *_BREW,
     "/opt/homebrew/etc/openssl@3",
+    "/opt/homebrew/etc/openssl@4",
     "/opt/homebrew/etc/ca-certificates",
 )
 """What a project is built with, beyond the system: read by the hands and by who downloads."""
