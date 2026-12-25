@@ -16,7 +16,7 @@ from pathlib import Path
 from ela.ports import AccountBrowser, Browser, Glanced, Landed, tried
 from ela.testing.fakes import FakeAccountBrowser, FakeBrowser
 from tests.docs.files_additions import TOOL_ROW, VERIFIER_ROW, added_members
-from tests.docs.guided_ports import FILE_CAPABILITIES
+from tests.docs.guided_ports import FILE_CAPABILITIES, PROJECT_PORTS, ports_without
 
 ROOT = Path(__file__).resolve().parents[2]
 ADR_PATH = ROOT / "docs" / "adr" / "0066-browser-files.md"
@@ -114,9 +114,8 @@ def test_the_conseguenze_count_the_totals_as_this_adr_saw_them() -> None:
     from ela.api.security import Kind
     from ela.permissions import production_catalogue
     from tests.architecture.rules import RULES
-    from tests.contracts.protocols import port_protocols
     from tests.docs.test_adr_cli import coded_commands, commands_after_0063
-    from tests.docs.test_adr_composition import coded_routes
+    from tests.docs.test_adr_composition import coded_routes, routes_after_0063
     from tests.docs.test_adr_placement import _rules_up_to
     from tests.docs.test_adr_planner import contracts_up_to
 
@@ -133,8 +132,8 @@ def test_the_conseguenze_count_the_totals_as_this_adr_saw_them() -> None:
         "a-file-is-given-as-bytes-and-a-download-is-named",
     }
     assert "**quindici**" in text and len(contracts_up_to(15)) == 15 <= len(contracts)
-    assert "**trentasei**" in text and len(tuple(port_protocols())) == 36
-    assert "**settantadue**" in text and len(coded_routes()) == 72
+    assert "**trentasei**" in text and len(ports_without(PROJECT_PORTS)) == 36
+    assert "**settantadue**" in text and len(coded_routes() - routes_after_0063()) == 72
     assert "**trentanove**" in text and len(coded_commands() - commands_after_0063()) == 39
     assert "**ventidue**" in text and len(production_catalogue().specs()) == 22
     assert "**sei**" in text and len(Kind) == 6

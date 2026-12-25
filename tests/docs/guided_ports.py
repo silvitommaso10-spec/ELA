@@ -30,6 +30,23 @@ STEPS_PORTS: Final = frozenset(documented_ports(STEPS_ADR.read_text(encoding="ut
 the ADRs before it take away to keep counting the ports their ADR saw."""
 assert STEPS_PORTS, "ADR 0065 introduces ports"
 
+PROJECTS_ADR: Final = GUIDED_ADR.with_name("0083-a-session-works-on-a-project.md")
+PROJECT_PORTS: Final = frozenset(
+    documented_ports(PROJECTS_ADR.read_text(encoding="utf-8"), INTRODUCING)
+)
+"""The ports ADR 0083 introduced (M14.7), read from its table in the same way: what the tests of
+every ADR before it take away to keep counting the ports theirs saw."""
+assert PROJECT_PORTS, "ADR 0083 introduces ports"
+
+
+def ports_without(later: frozenset[str]) -> frozenset[str]:
+    """Today's ports less the ones that came ``later``: what the total of an older ADR is a claim
+    about."""
+    from tests.contracts.protocols import port_protocols
+
+    return frozenset(port.__name__ for port in port_protocols()) - later
+
+
 _ADDED: Final = re.compile(r"^\| `(browser\.\w+)` \| (?:LOW|MEDIUM|HIGH) \| ", re.MULTILINE)
 ACCOUNT_CAPABILITIES: Final = frozenset(
     _ADDED.findall(ACCOUNTS_ADR.read_text(encoding="utf-8").split("Capability aggiunte:", 1)[1])

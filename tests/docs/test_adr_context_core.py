@@ -144,7 +144,9 @@ def test_the_context_package_joined_the_gate_in_this_milestone() -> None:
     packages = assignment.split("\n\n", 1)[0].replace("\\\n", " ").split()
 
     assert "ela.context" in packages
-    assert len(packages) == 15
+    # Fifteen until M14.7: the package of the fences joined in the commit that gave it its code.
+    assert len(packages) == 16
+    assert "ela.infrastructure.machine.fences" in packages
 
 
 def test_the_port_gained_two_members_and_no_port_was_added() -> None:

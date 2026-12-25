@@ -39,9 +39,9 @@ from ela.tools.browser import (
 from ela.tools.guided import LOOKS_OF_A_LOGIN, SENDS_AS_YOU, SESSION_AS_YOU
 from tests.architecture.rules import NAMED_CONSTANT, RULES
 from tests.contracts.protocols import port_protocols
-from tests.docs.guided_ports import STEPS_PORTS, before_the_files
+from tests.docs.guided_ports import PROJECT_PORTS, STEPS_PORTS, before_the_files, ports_without
 from tests.docs.test_adr_cli import coded_commands, commands_after_0063
-from tests.docs.test_adr_composition import coded_routes
+from tests.docs.test_adr_composition import coded_routes, routes_after_0063
 from tests.docs.test_adr_placement import _rules_up_to
 from tests.docs.test_adr_planner import contracts_up_to
 
@@ -275,9 +275,9 @@ def test_the_conseguenze_count_the_totals_as_this_adr_saw_them() -> None:
     assert len(_rules_up_to(71)) == 71 <= len(RULES)
     assert set(_rules_up_to(71)) - set(_rules_up_to(70)) == {THE_RULE}
     assert "**quindici**" in text and len(contracts_up_to(15)) == 15 <= len(contracts)
-    assert "**trentasei**" in text and len(tuple(port_protocols())) == 36
+    assert "**trentasei**" in text and len(ports_without(PROJECT_PORTS)) == 36
     assert {port.__name__ for port in port_protocols()} >= STEPS_PORTS == {"TaskPages"}
-    assert "**settantadue**" in text and len(coded_routes()) == 72
+    assert "**settantadue**" in text and len(coded_routes() - routes_after_0063()) == 72
     assert "**trentanove**" in text and len(coded_commands() - commands_after_0063()) == 39
     # Eighteen the day this ADR was written: ADR 0066 (M13.13) added the files from the browser.
     assert "**diciotto**" in text and len(before_the_files()) == 18

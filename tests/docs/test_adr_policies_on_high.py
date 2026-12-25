@@ -272,9 +272,9 @@ def test_the_conseguenze_count_the_totals_of_today() -> None:
 
     from ela.api.security import Kind
     from tests.architecture.rules import RULES
-    from tests.contracts.protocols import port_protocols
+    from tests.docs.guided_ports import PROJECT_PORTS, ports_without
     from tests.docs.test_adr_cli import coded_commands, commands_after_0063
-    from tests.docs.test_adr_composition import coded_routes
+    from tests.docs.test_adr_composition import coded_routes, routes_after_0063
     from tests.docs.test_adr_placement import _rules_up_to
 
     text = prose().split("## Conseguenze", 1)[1]
@@ -290,8 +290,8 @@ def test_the_conseguenze_count_the_totals_of_today() -> None:
     assert "**Contratto di import-linter 16**" in text and "**sedici**" in text
     assert len(contracts) == 16
     assert len([one for one in contracts if str(one["name"]).startswith("16. ")]) == 1
-    assert "**trentasei**" in text and len(tuple(port_protocols())) == 36
-    assert "**settantadue**" in text and len(coded_routes()) == 72
+    assert "**trentasei**" in text and len(ports_without(PROJECT_PORTS)) == 36
+    assert "**settantadue**" in text and len(coded_routes() - routes_after_0063()) == 72
     assert "**trentanove**" in text and len(coded_commands() - commands_after_0063()) == 39
     assert "**ventidue**" in text and len(production_catalogue().specs()) == 22
     assert "**sei**" in text and len(Kind) == 6

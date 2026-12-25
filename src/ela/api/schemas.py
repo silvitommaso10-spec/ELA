@@ -31,6 +31,7 @@ from pydantic import (
 
 from ela.audit.chain import ChainSummary
 from ela.domain import (
+    ANSWER_CHARS,
     NODE_NAME_PATTERN,
     Actor,
     Approval,
@@ -68,6 +69,8 @@ from ela.domain import (
     PowerSource,
     PrivacyLevel,
     ProviderUsage,
+    Question,
+    QuestionCause,
     RiskLevel,
     SensorStatus,
     StepId,
@@ -249,6 +252,42 @@ class AnswerIn(BaseModel):
     """
 
     approval_id: UUID
+
+
+class QuestionAnswerIn(BaseModel):
+    """The answer to a question of a session: one of its choices, or the user's own words. *Who*
+    answers is never the body (M14.7, ADR 0083 §9)."""
+
+    model_config = ConfigDict(str_strip_whitespace=True, extra="forbid")
+
+    answer: Annotated[str, Field(min_length=1, max_length=ANSWER_CHARS)]
+
+
+class QuestionOut(BaseModel):
+    """A question of a session that works on a project (M14.7, ADR 0083 §9). ``text`` and
+    ``choices`` are the session's words: content from outside, to be shown inert."""
+
+    id: UUID
+    created_at: datetime
+    project_id: UUID
+    cause: QuestionCause
+    text: str
+    choices: tuple[str, ...]
+    answer: str | None
+    answered_at: datetime | None
+
+    @classmethod
+    def of(cls, question: Question) -> QuestionOut:
+        return cls(
+            id=question.id,
+            created_at=question.created_at,
+            project_id=question.project_id,
+            cause=question.cause,
+            text=question.text,
+            choices=question.choices,
+            answer=question.answer,
+            answered_at=question.answered_at,
+        )
 
 
 class CancelIn(BaseModel):

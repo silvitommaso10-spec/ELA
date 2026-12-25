@@ -67,6 +67,8 @@ from ela.domain import (
     ProviderResultId,
     ProviderStatus,
     ProviderUsage,
+    Question,
+    QuestionId,
     RawCapture,
     RawHeardSegment,
     RawObservation,
@@ -153,6 +155,7 @@ from ela.ports import (
     ProfileBusy,
     ProjectLeg,
     Prospect,
+    QuestionAlreadyAnsweredError,
     Ran,
     RoutingError,
     Secret,
@@ -187,6 +190,7 @@ __all__ = [
     "FAKE_WORST_CASE",
     "FakeAgentSession",
     "FakeProjectSession",
+    "FakeQuestionStore",
     "FakeApprovalStore",
     "FakeAssignmentStore",
     "FakeAuditLog",
@@ -846,6 +850,54 @@ class FakeApprovalStore:
         )
         self._approvals[approval_id] = answered
         return answered
+
+
+class FakeQuestionStore:
+    """Questions of the sessions by id, answered once (port :class:`~ela.ports.QuestionStore`)."""
+
+    def __init__(self) -> None:
+        self._questions: dict[QuestionId, Question] = {}
+
+    async def add(self, question: Question) -> None:
+        if question.answer is not None:
+            raise ValueError("a question is added without an answer")
+        if question.id in self._questions:
+            raise AlreadyExistsError("question", question.id)
+        self._questions[question.id] = question
+
+    async def get(self, question_id: QuestionId) -> Question:
+        try:
+            return self._questions[question_id]
+        except KeyError:
+            raise NotFoundError("question", question_id) from None
+
+    async def open(self) -> tuple[Question, ...]:
+        return tuple(one for one in self._questions.values() if one.answer is None)
+
+    async def of_session(self, session_id: str) -> tuple[Question, ...]:
+        return tuple(one for one in self._questions.values() if one.session_id == session_id)
+
+    async def unheard(self) -> tuple[Question, ...]:
+        return tuple(
+            one for one in self._questions.values() if one.answer is not None and not one.heard_at
+        )
+
+    async def record_answer(
+        self, question_id: QuestionId, *, answer: str, answered_by: str, now: datetime
+    ) -> Question:
+        question = await self.get(question_id)
+        if question.answer is not None:
+            raise QuestionAlreadyAnsweredError(question_id)
+        answered = question.model_copy(
+            update={"answer": answer, "answered_by": answered_by, "answered_at": now}
+        )
+        self._questions[question_id] = answered
+        return answered
+
+    async def mark_heard(self, session_id: str, *, now: datetime) -> None:
+        for one in await self.of_session(session_id):
+            if one.answer is not None and one.heard_at is None:
+                self._questions[one.id] = one.model_copy(update={"heard_at": now})
 
 
 class FakeExecutionResultStore:

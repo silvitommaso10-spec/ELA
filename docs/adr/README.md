@@ -89,6 +89,7 @@ cambia, si scrive un nuovo ADR che sostituisce il precedente.
 | [0079](0079-the-profile-on-a-node.md) | Il profilo di ELA su un nodo Windows: la cartella, il Chrome installato, la finestra del login | Proposta |
 | [0080](0080-the-stop-on-a-node.md) | La fermata fino al nodo: la domanda prima del punto | Proposta |
 | [0082](0082-the-page-held-on-a-node.md) | La pagina tenuta su un nodo fra due step | Proposta |
+| [0083](0083-a-session-works-on-a-project.md) | Una sessione lavora su un progetto, dentro i recinti del kernel | Proposta |
 
 ## Template
 

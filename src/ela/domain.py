@@ -48,6 +48,7 @@ from pydantic import (
 )
 
 __all__ = [
+    "ANSWER_CHARS",
     "Actor",
     "ActorKind",
     "Admission",
@@ -131,7 +132,9 @@ __all__ = [
     "ProviderStatus",
     "ProviderUsage",
     "QUESTION_SOURCES",
+    "Question",
     "QuestionCause",
+    "QuestionId",
     "RawCapture",
     "RawHeardSegment",
     "RawHeardToken",
@@ -191,6 +194,7 @@ ProviderResultId = NewType("ProviderResultId", UUID)
 ExecutionId = NewType("ExecutionId", UUID)
 AssignmentId = NewType("AssignmentId", UUID)
 ProjectId = NewType("ProjectId", UUID)
+QuestionId = NewType("QuestionId", UUID)
 
 CAPABILITY_ID_PATTERN: Final = r"^[a-z][a-z0-9_]*(\.[a-z][a-z0-9_]*)+$"
 """Dotted capability name, at least two segments: ``core.echo``, ``workspace.write_note`` (§29)."""
@@ -560,6 +564,14 @@ class AuditEventType(StrEnum):
     ADR 0035 §5, «rilevati, nominati e rifiutati», made an instruction by ADR 0037 §9. Signed
     ``DEVICE``: whoever wrote holds the secret, and that is precisely the conflict.
     """
+    PROJECT_SESSION_ENDED = "PROJECT_SESSION_ENDED"
+    """A session that worked on a project ended, and how (M14.7, ADR 0083 §9): ids, codes, how long
+    and the cost Claude Code declares — nobody charges it, and it is not in the month's ledger —,
+    and never a word of the project."""
+    QUESTION_ASKED = "QUESTION_ASKED"
+    """A session stopped to ask the user (M14.7, ADR 0083 §9): the ids and the cause."""
+    QUESTION_ANSWERED = "QUESTION_ANSWERED"
+    """The user answered a question of a session (M14.7, ADR 0083 §9): the id, and who."""
     DEVICE_REJECTED = "DEVICE_REJECTED"
     """A request that named a node that exists was refused, and why (ADR 0037 §13).
 
@@ -1504,7 +1516,48 @@ class QuestionCause(StrEnum):
 
 QUESTION_CHARS: Final = 2_000
 CHOICE_CHARS: Final = 200
+ANSWER_CHARS: Final = 4_000
 CHOICES_MOST: Final = 6
+
+
+class Question(_DomainModel):
+    """What a session working on a project asks the user (M14.7, ADR 0083 §9).
+
+    **It never expires**, and it becomes neither a yes nor a no by being left alone: the session's
+    process is gone, nothing waits, and the answer starts a new one that goes on from
+    ``session_id`` with the same ``model``. It is answered once, for ever. ``text`` and ``choices``
+    are the session's words — content from outside, shown inert and never obeyed —; ``answer`` is
+    the user's, one of the choices or their own words. It authorises nothing: an
+    :class:`Approval` does.
+    """
+
+    id: QuestionId
+    created_at: UtcDatetime
+    project_id: ProjectId
+    session_id: Annotated[str, Field(min_length=1, max_length=NAME_MAX_LENGTH)]
+    model: Annotated[str, Field(min_length=1, max_length=NAME_MAX_LENGTH)]
+    cause: QuestionCause
+    text: Annotated[str, Field(min_length=1, max_length=QUESTION_CHARS)]
+    choices: Annotated[
+        tuple[Annotated[str, Field(min_length=1, max_length=CHOICE_CHARS)], ...],
+        Field(max_length=CHOICES_MOST),
+    ] = ()
+    answer: Annotated[str, Field(min_length=1, max_length=ANSWER_CHARS)] | None = None
+    answered_at: UtcDatetime | None = None
+    answered_by: str | None = None
+    heard_at: UtcDatetime | None = None
+    """When the leg that carried the answer to the session ended by itself. Until then the answer
+    is still to be heard, and a start-up of ELA sends it again: an answer is never lost, and may
+    be told twice."""
+
+    @model_validator(mode="after")
+    def _an_answer_is_whole(self) -> Question:
+        given = (self.answer, self.answered_at, self.answered_by)
+        if any(one is None for one in given) and any(one is not None for one in given):
+            raise ValueError("an answer has its words, its time and who gave it, or none of them")
+        if self.heard_at is not None and self.answer is None:
+            raise ValueError("a question without an answer cannot have been heard")
+        return self
 
 
 class Authorization(_DomainModel):

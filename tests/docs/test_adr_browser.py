@@ -25,6 +25,7 @@ from tests.docs.guided_ports import (
     ACCOUNT_PORTS,
     FILE_CAPABILITIES,
     GUIDED_PORTS,
+    PROJECT_PORTS,
     STEPS_PORTS,
 )
 from tests.docs.node_additions import added_members as node_members
@@ -93,6 +94,7 @@ def test_the_conseguenze_count_the_rules_the_ports_and_the_routes_of_today() -> 
         *GUIDED_PORTS,
         *ACCOUNT_PORTS,
         *STEPS_PORTS,
+        *PROJECT_PORTS,
     }  # ADR 0054, ADR 0060 and ADR 0063
     assert len(tuple(p for p in port_protocols() if p.__name__ not in later)) == 29
     assert "**quarantanove**" in text

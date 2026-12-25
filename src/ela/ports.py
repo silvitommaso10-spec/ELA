@@ -72,7 +72,9 @@ from ela.domain import (
     ProviderResult,
     ProviderStatus,
     ProviderUsage,
+    Question,
     QuestionCause,
+    QuestionId,
     RawCapture,
     RawObservation,
     RawRecognition,
@@ -221,6 +223,7 @@ __all__ = [
     "NOT_CLOSED",
     "NOT_HELD",
     "NOT_ON_SUBSCRIPTION",
+    "NO_FENCE",
     "NO_LOGIN_FORM",
     "NO_NETWORK",
     "NO_PAGE_TO_CONTINUE",
@@ -266,6 +269,9 @@ __all__ = [
     "ProviderRegistryPort",
     "QUESTION",
     "QUESTIONS",
+    "QuestionAlreadyAnsweredError",
+    "QuestionStore",
+    "RECORD_GONE",
     "ROUTING_EMPTY_ROUTES",
     "ROUTING_ERROR_CODES",
     "ROUTING_UNKNOWN_PROVIDER",
@@ -4216,6 +4222,11 @@ NO_NETWORK: Final = "project.no_network"
 PROVIDER_BUSY: Final = "project.provider_busy"
 COPY_NOT_MADE: Final = "project.copy_not_made"
 """The copy of the project could not be made, or its work could not be taken out."""
+NO_FENCE: Final = "project.no_fence"
+"""This machine has no fence to put a session in, or no Claude Code to start in it: no project works
+here (M14.7, ADR 0083 §2)."""
+RECORD_GONE: Final = "project.record_gone"
+"""The record of the session to go on from is not there any more: nothing was said to it."""
 SESSION_BROKE: Final = "project.session_broke"
 """The session ended without saying it was done, for none of the reasons above."""
 SESSION_STOPPED: Final = "project.stopped"
@@ -4229,8 +4240,10 @@ PROJECT_CODES: Final = frozenset(
         MODEL_GONE,
         NOT_CLOSED,
         NOT_ON_SUBSCRIPTION,
+        NO_FENCE,
         NO_NETWORK,
         PROVIDER_BUSY,
+        RECORD_GONE,
         SESSION_BROKE,
         SESSION_STOPPED,
     }
@@ -4313,3 +4326,46 @@ class ProjectSession(Protocol):
     async def sweep(self) -> int:
         """At start-up, what a crash left alive: ended. Answers of how many projects something
         could not be ended."""
+
+
+class QuestionAlreadyAnsweredError(PortError):
+    """A question is answered once, for ever (M14.7, ADR 0083 §9)."""
+
+    def __init__(self, question_id: QuestionId) -> None:
+        super().__init__(f"question {question_id} already has its answer")
+        self.question_id = question_id
+
+
+@runtime_checkable
+class QuestionStore(Protocol):
+    """Where the questions of the sessions and their answers are kept (M14.7, ADR 0083 §9).
+
+    A question is born open and is answered **once**, by the user, through
+    :meth:`record_answer`: only the module of the API where the user reaches ELA calls it
+    (architecture rule 79). It never expires.
+    """
+
+    async def add(self, question: Question) -> None:
+        """Store an open question; :class:`AlreadyExistsError` if its id is held, ``ValueError`` if
+        it comes with an answer."""
+
+    async def get(self, question_id: QuestionId) -> Question:
+        """The question with this id; :class:`NotFoundError` if there is none."""
+
+    async def open(self) -> tuple[Question, ...]:
+        """Every question without an answer, oldest first."""
+
+    async def of_session(self, session_id: str) -> tuple[Question, ...]:
+        """Every question a session asked, answered or not, oldest first."""
+
+    async def unheard(self) -> tuple[Question, ...]:
+        """Every question whose answer the session has not heard yet, oldest first."""
+
+    async def record_answer(
+        self, question_id: QuestionId, *, answer: str, answered_by: str, now: datetime
+    ) -> Question:
+        """Record the answer. :class:`NotFoundError` if there is no such question,
+        :class:`QuestionAlreadyAnsweredError` if it has one: two answers at once, one is kept."""
+
+    async def mark_heard(self, session_id: str, *, now: datetime) -> None:
+        """The session heard every answer it had: those that were not marked yet are now."""

@@ -6,8 +6,8 @@ by an explicit mapper; schema owned by alembic (``migrations/``). Configuration 
 and hash-chained; :func:`verify_chain` checks the chain (ADR 0007). Requests for consent and
 what tools produced live in ``approvals`` and ``execution_results`` (M5.3, ADR 0015),
 the nodes of §16 in ``devices`` (M6.1, ADR 0016), the one-shot codes that enroll a node
-in ``enrollments`` (M12.1, ADR 0037), and the work handed to a remote node in ``assignments``
-(M12.2, ADR 0038).
+in ``enrollments`` (M12.1, ADR 0037), the work handed to a remote node in ``assignments``
+(M12.2, ADR 0038), and what a session on a project asks in ``questions`` (M14.7, ADR 0083).
 """
 
 from ela.infrastructure.persistence.approval_store import SqlApprovalStore
@@ -24,6 +24,7 @@ from ela.infrastructure.persistence.engine import (
 )
 from ela.infrastructure.persistence.enrollment_store import SqlEnrollmentStore
 from ela.infrastructure.persistence.execution_result_store import SqlExecutionResultStore
+from ela.infrastructure.persistence.question_store import SqlQuestionStore
 from ela.infrastructure.persistence.schema import missing_columns, missing_tables
 from ela.infrastructure.persistence.settings import PersistenceSettings, default_db_url
 from ela.infrastructure.persistence.task_repository import SqlTaskRepository
@@ -37,6 +38,7 @@ __all__ = [
     "SqlDeviceRegistry",
     "SqlEnrollmentStore",
     "SqlExecutionResultStore",
+    "SqlQuestionStore",
     "SqlTaskRepository",
     "async_url",
     "default_db_url",

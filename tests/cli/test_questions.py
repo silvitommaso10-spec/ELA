@@ -6,9 +6,8 @@ from __future__ import annotations
 import json
 from uuid import UUID
 
-from ela.cli.questions import FRAME, GIVEN, NOTHING
-
 from ela.cli.errors import REFUSED
+from ela.cli.questions import FRAME, GIVEN, NOTHING
 from ela.composition import Ela
 from ela.domain import Question, QuestionId
 from tests.cli.support import Cli

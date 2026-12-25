@@ -48,7 +48,12 @@ from ela.tools import (
 )
 from tests.contracts.protocols import port_protocols
 from tests.devices.nodes import step
-from tests.docs.guided_ports import ACCOUNT_PORTS, GUIDED_PORTS, STEPS_PORTS
+from tests.docs.guided_ports import (
+    ACCOUNT_PORTS,
+    GUIDED_PORTS,
+    PROJECT_PORTS,
+    STEPS_PORTS,
+)
 from tests.docs.test_adr_composition import coded_routes, routes_after_0048
 from tests.docs.test_adr_placement import _rules_up_to
 from tests.tools.test_registry import _production
@@ -95,6 +100,7 @@ def test_the_conseguenze_count_the_rules_the_ports_and_the_routes_of_their_day()
         *GUIDED_PORTS,
         *ACCOUNT_PORTS,
         *STEPS_PORTS,
+        *PROJECT_PORTS,
     }  # ADR 0052, 0054, 0060, 0063
     assert len(tuple(p for p in port_protocols() if p.__name__ not in later)) == 28
     assert "**quarantotto**" in text

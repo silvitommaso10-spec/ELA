@@ -55,12 +55,14 @@ from ela.domain import (
     AuditEvent,
     AuditEventId,
     AuditEventType,
+    ProjectId,
     RawSpeech,
     TaskId,
 )
 from ela.executive import MAX_APPROVAL_TTL, Assignments, Executor, TaskRunner
 from ela.executive.pages import PageRoom
 from ela.executive.planner import Planner
+from ela.executive.projects import ProjectRoom
 from ela.executive.sessions import SessionRoom
 from ela.executive.spending import SpendingGate
 from ela.infrastructure.machine import (
@@ -85,6 +87,12 @@ from ela.infrastructure.machine import (
     VisionTextRecognition,
     sweep_speech_files,
 )
+from ela.infrastructure.machine.agent import bundled_binary
+from ela.infrastructure.machine.fences.fetcher import toolchain
+from ela.infrastructure.machine.fences.kernel import loaded
+from ela.infrastructure.machine.fences.session import FencedProjectSession, NoProjects
+from ela.infrastructure.machine.fences.starter import FencedLauncher
+from ela.infrastructure.machine.fences.workshop import Places, Workshop
 from ela.infrastructure.persistence import (
     SqlApprovalStore,
     SqlAssignmentStore,
@@ -93,6 +101,7 @@ from ela.infrastructure.persistence import (
     SqlDeviceRegistry,
     SqlEnrollmentStore,
     SqlExecutionResultStore,
+    SqlQuestionStore,
     SqlTaskRepository,
     make_engine,
     missing_columns,
@@ -120,6 +129,8 @@ from ela.ports import (
     IdGenerator,
     ListeningPort,
     PerceptionProbe,
+    ProjectSession,
+    QuestionStore,
     RoutingError,
     ScreenCapturePort,
     SpeechPort,
@@ -296,6 +307,12 @@ class Ela:
     sessions: SessionRoom
     """The room of the guided sessions (M14.3, ADR 0060): every gesture a child task, each
     session's budget and token — what the gateway's route reads, and the cancel route stops."""
+    questions: QuestionStore
+    """What the sessions that work on a project ask the user (M14.7, ADR 0083 §9)."""
+    projects: ProjectRoom
+    """The room of the projects (M14.7, ADR 0083 §9): the legs of their sessions, one at a time for
+    each, in the background — on ``Ela`` for the start-up, the route of the answers and the
+    closing."""
     pages: PageRoom
     """The room of the pages a task keeps between two of its steps (M13.10, ADR 0065 §3): what
     the five tools of the two browsers leave and take, and what ``GET /browser`` says waits."""
@@ -508,11 +525,50 @@ class Ela:
                 await self.pages.stopped()
                 await self.vault.stopped()
             finally:
-                names = await _settled((self.browser, self.accounts), grace)
-                if names and killed is not None:
-                    killed(names, hurried)
+                # The sessions on a project (M14.7) and the browsers come to rest together: each
+                # has its own time, and neither is left standing because the other failed. Before
+                # the database, where the end of a leg is still to be written.
+                resting = asyncio.ensure_future(self.projects.stopped())
+                try:
+                    names = await _settled((self.browser, self.accounts), grace)
+                    if names and killed is not None:
+                        killed(names, hurried)
+                finally:
+                    await resting
         finally:
             await self.database.dispose()
+
+
+def _project_sessions(settings: Settings, stopping: asyncio.Event) -> ProjectSession:
+    """The sessions that work on a project: in the fences of this Mac's kernel, or nowhere (M14.7,
+    ADR 0083 §2).
+
+    Every place of ELA's is shut in every fence, and what a fence needs of them is opened by name
+    after. **No site of packages is open yet**: which ones a project may use is part of the yes to
+    the project, and there is no such yes in the first block of M14.7."""
+    kernel, claude = loaded(), bundled_binary()
+    if kernel is None:
+        return NoProjects("this machine has no fence of the kernel to put a session in")
+    if claude is None:
+        return NoProjects("the Claude Code of the lock is not installed here")
+    launcher, programs = FencedLauncher(kernel, stopping), toolchain()
+    own = tuple(settings.ela_s_own().values())
+
+    def workshop(project: ProjectId) -> Workshop:
+        return Workshop(
+            Places(
+                settings.projects_dir / project.hex, settings.claude_config_dir, settings.tools_dir
+            ),
+            identity=project.hex,
+            kernel=kernel,
+            launcher=launcher,
+            claude=claude,
+            toolchain=programs,
+            home=Path.home(),
+            closed=own,
+        )
+
+    return FencedProjectSession(settings.projects_dir, workshop, {})
 
 
 def _audition_speaker(online: ElevenLabsVoice, player: OnlineSpeechCommand) -> Speak:
@@ -806,21 +862,20 @@ async def build(
     ids = UuidGenerator()
     database = make_engine(settings.persistence.db_url)
     try:
-        absent = await missing_tables(database)
-        if absent:
-            raise ConfigurationError(
-                f"the database at {settings.persistence.db_url} is missing the tables "
-                f"{', '.join(absent)}. ELA does not migrate on start-up (ADR 0006): run "
-                "`uv run alembic upgrade head` first."
-            )
         # The columns too (M17.2b decisione 6): a database left before a migration that added a
-        # column has every table, and would start and fail at the first read, far from the cause.
-        lacking = await missing_columns(database)
-        if lacking:
+        # column would start and fail at the first read, far from the cause. Together since M14.7:
+        # a database several migrations behind lacks some of each, and the message says them all.
+        absent = {
+            "tables": await missing_tables(database),
+            "columns": await missing_columns(database),
+        }
+        if any(absent.values()):
+            named = " and ".join(
+                f"the {what} {', '.join(one)}" for what, one in absent.items() if one
+            )
             raise ConfigurationError(
-                f"the database at {settings.persistence.db_url} is missing the columns "
-                f"{', '.join(lacking)}. ELA does not migrate on start-up (ADR 0006): run "
-                "`uv run alembic upgrade head` first."
+                f"the database at {settings.persistence.db_url} is missing {named}. ELA does not "
+                "migrate on start-up (ADR 0006): run `uv run alembic upgrade head` first."
             )
 
         audit = SqlAuditLog(database)
@@ -1078,6 +1133,16 @@ async def build(
             audit=audit,
         )
         agents = ClaudeAgentSession(sessions_dir_beside(settings.captures.capture_dir))
+        # The sessions that work on a project (M14.7, ADR 0083): on the user's subscription, so
+        # with none of what the lines above hand over — no gate, no gateway, no key.
+        questions = SqlQuestionStore(database)
+        projects = ProjectRoom(
+            sessions=_project_sessions(settings, stopping),
+            questions=questions,
+            audit=audit,
+            clock=clock,
+            ids=ids,
+        )
         # The room of the pages a task keeps between two of its steps (M13.10, ADR 0065 §3):
         # before the tools, which are handed it, and receiving nothing after — it hears a task end
         # from the engine's stop of that task, and ELA's own from the stop of ELA.
@@ -1311,6 +1376,8 @@ async def build(
         runner=runner,
         running=running,
         sessions=sessions,
+        questions=questions,
+        projects=projects,
         pages=pages,
         agents=agents,
         planner=planner,

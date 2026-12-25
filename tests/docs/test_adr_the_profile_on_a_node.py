@@ -77,20 +77,21 @@ def test_the_conseguenze_count_the_totals_of_today() -> None:
     from ela.api.security import Kind
     from ela.permissions import production_catalogue
     from tests.architecture.rules import RULES
-    from tests.contracts.protocols import port_protocols
-    from tests.docs.test_adr_cli import coded_commands, commands_after_0063
-    from tests.docs.test_adr_composition import coded_routes
+    from tests.docs.guided_ports import PROJECT_PORTS, ports_without
+    from tests.docs.test_adr_cli import coded_commands, commands_after_0063, commands_after_0079
+    from tests.docs.test_adr_composition import coded_routes, routes_after_0063
+    from tests.docs.test_adr_placement import _rules_up_to
 
     conseguenze = adr_text().split("## Conseguenze", 1)[1]
     contracts = tomllib.loads((ROOT / "pyproject.toml").read_text(encoding="utf-8"))["tool"][
         "importlinter"
     ]["contracts"]
 
-    assert "**quaranta**" in conseguenze and len(coded_commands()) == 40
-    assert commands_after_0063() == {"node window"}
-    assert "**settantasette**" in conseguenze and len(RULES) == 77
+    assert "**quaranta**" in conseguenze and len(coded_commands() - commands_after_0079()) == 40
+    assert commands_after_0063() - commands_after_0079() == {"node window"}
+    assert "**settantasette**" in conseguenze and len(_rules_up_to(77)) == 77 < len(RULES)
     assert "**sedici**" in conseguenze and len(contracts) == 16
-    assert "**trentasei**" in conseguenze and len(tuple(port_protocols())) == 36
-    assert "**settantadue**" in conseguenze and len(coded_routes()) == 72
+    assert "**trentasei**" in conseguenze and len(ports_without(PROJECT_PORTS)) == 36
+    assert "**settantadue**" in conseguenze and len(coded_routes() - routes_after_0063()) == 72
     assert "**ventidue**" in conseguenze and len(production_catalogue().specs()) == 22
     assert "**sei**" in conseguenze and len(Kind) == 6

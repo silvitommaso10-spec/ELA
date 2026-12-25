@@ -98,6 +98,7 @@ __all__ = [
     "ApiSettings",
     "BrowserSettings",
     "CoreSettings",
+    "ProjectSettings",
     "Settings",
     "TAILNET_RANGES",
     "TerminalSettings",
@@ -657,6 +658,51 @@ review of its SPEC): ``SITE_PATTERN`` refuses ``localhost`` and admits ``app.loc
 labels, which Chrome resolves to the loopback. Refused here, in the settings, and not in the
 pattern: the schema of a capability is copied into what a policy was born under, and changing it
 would stop the policies of the user from covering."""
+
+
+class ProjectSettings(BaseSettings):
+    """Where the sessions that work on a project live (M14.7, ADR 0083 §3).
+
+    Both have a default beside the capture store, for the reason of
+    :func:`~ela.tools.settings.sessions_dir_beside`: a test that redirects ``ELA_CAPTURE_DIR``
+    redirects these too. Both are ELA's own, and no tool of ELA reads or writes there. Empty is a
+    line nobody wrote.
+    """
+
+    model_config = SettingsConfigDict(
+        env_prefix="ELA_", env_file=".env", extra="ignore", env_ignore_empty=True
+    )
+
+    projects_dir: Path | None = None
+    """``ELA_PROJECTS_DIR``: a folder a project, with its copy and ELA's own repository of it."""
+    claude_config_dir: Path | None = None
+    """``ELA_CLAUDE_CONFIG_DIR``: where Claude Code keeps the login of the sessions of ELA and
+    their records. Never the user's own ``~/.claude``."""
+
+    @field_validator("projects_dir", "claude_config_dir")
+    @classmethod
+    def _a_folder_of_ela_s(cls, value: Path | None) -> Path | None:
+        """Whole, and not in a repository's ``.git``, where Claude Code writes nothing."""
+        if value is not None and not value.is_absolute():
+            raise ValueError(
+                f"{str(value)!r} is not an absolute path. Write the whole path of the folder, "
+                "from the first slash: ELA does not expand ~"
+            )
+        if value is not None and ".git" in {part.casefold() for part in value.parts}:
+            raise ValueError(f"{str(value)!r} is inside a .git: Claude Code writes nothing there")
+        return value
+
+    @model_validator(mode="after")
+    def _not_the_user_s_own(self) -> ProjectSettings:
+        if self.claude_config_dir is not None:
+            theirs = (Path.home() / ".claude").resolve()
+            chosen = self.claude_config_dir.resolve()
+            if chosen == theirs or theirs in chosen.parents or chosen in theirs.parents:
+                raise ValueError(
+                    "ELA_CLAUDE_CONFIG_DIR cannot be, hold or be inside your own ~/.claude: the "
+                    "sessions of ELA have a login and a configuration of their own"
+                )
+        return self
 
 
 class BrowserSettings(BaseSettings):
@@ -1278,6 +1324,8 @@ class Settings(BaseModel):
     """What ``terminal.run`` may launch and for how long (M13.2): required, and ``[]`` admitted."""
     browser: BrowserSettings
     """Which sites the browser may open (M13.4): required, and ``[]`` admitted."""
+    projects: ProjectSettings
+    """Where the sessions that work on a project live (M14.7): only the Core's."""
     accounts: AccountSettings
     """The profile of the browser with the user's accounts and the vault's program (M13.9): both
     optional, without a default, and only the Core's — a node reads neither."""
@@ -1344,6 +1392,22 @@ class Settings(BaseModel):
             refuse_the_vault_program(program, self.terminal.programs)
         return self
 
+    @property
+    def projects_dir(self) -> Path:
+        """Where each project has its folder: declared, or beside the capture store."""
+        return self.projects.projects_dir or self.captures.capture_dir.parent / "projects"
+
+    @property
+    def claude_config_dir(self) -> Path:
+        """The configuration of the sessions on a project: declared, or beside the capture
+        store."""
+        return self.projects.claude_config_dir or self.captures.capture_dir.parent / "claude"
+
+    @property
+    def tools_dir(self) -> Path:
+        """Where ELA installs the program it carries for those sessions (ADR 0083 §8)."""
+        return self.captures.capture_dir.parent / "tools"
+
     def ela_s_own(self) -> dict[str, Path]:
         """What ELA uses to exist, read off the settings that already name it and off the process:
         the places the root may not be or lie inside, and **the places no read and no write of ELA
@@ -1369,6 +1433,9 @@ class Settings(BaseModel):
             "the capture store": self.captures.capture_dir,
             "the audio ELA sweeps at start-up": speech_dir_beside(self.captures.capture_dir),
             "the folders of the guided sessions": sessions_dir_beside(self.captures.capture_dir),
+            "the folders of the projects": self.projects_dir,
+            "the login of the sessions on a project": self.claude_config_dir,
+            "the programs ELA carries for them": self.tools_dir,
             "the folder a node keeps its secret in": state,
             ELA_S_HOME: ela_home(),
             THE_ENV: env_path(),
@@ -1429,6 +1496,7 @@ class Settings(BaseModel):
             "filesystem": FilesystemSettings,
             "terminal": TerminalSettings,
             "browser": BrowserSettings,
+            "projects": ProjectSettings,
             "accounts": AccountSettings,
             "perception": PerceptionSettings,
             "captures": CaptureSettings,

@@ -13,6 +13,7 @@
   **Rivista da ADR 0065 (M13.10)** il 2026-10-14: §1, ciò che chiamava «`browser.session`» non è una capability (ADR 0065 §3); §2, §4 e §5, gli strumenti di una sessione sono un dato, tre con il profilo, e un login sono due figli e due gesti; §8, ciò che il modello legge di un login è una lista chiusa della stanza (ADR 0065 §4).
   **Rivista da ADR 0068 (M13.14)** il 2026-11-12: §4 — un `browser.act` porta il figlio a `WAITING_APPROVAL`, salvo una policy di `browser.act` sul sito (ADR 0068 §8).
   **Rivista da ADR 0077 (M14.1c)** il 2026-12-02: §2 — la riga di `guided.cost` è «una chiamata che non ci sta»: nessun modello della prenotazione è senza prezzo, e una chiamata senza `max_tokens` con cui fare il conto è `guided.max_tokens` (ADR 0077 §3, §4).
+  **Rivista da ADR 0083 (M14.7)** il 2026-12-25: §12 — la regola 65 ha una quarta parte: la gamba di una sessione su un progetto porta cinque campi, e nessuno è un lasciapassare, una chiave o un gateway (ADR 0083 §7).
 - **Data:** 2026-10-09
 - **Riferimenti spec:** §13, §19, §24, §25, §27, §30, §32, §33, §39, §57, §59, §62, §63
 - **Milestone:** M14.3

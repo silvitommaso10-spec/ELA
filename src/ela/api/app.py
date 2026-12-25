@@ -38,6 +38,7 @@ from ela.api import (
     pages,
     perception,
     policies,
+    questions,
     results,
     sessions,
     spend,
@@ -81,6 +82,7 @@ from ela.ports import (
     EnrollmentRoleError,
     IdentityConflictError,
     NotFoundError,
+    QuestionAlreadyAnsweredError,
     WireCode,
 )
 from ela.tasks.engine import RecoverySummary
@@ -119,6 +121,7 @@ FAILURES: tuple[Failure, ...] = (
     Failure(NotFoundError, 404, WireCode.NOT_FOUND),
     Failure(AlreadyExistsError, 409, WireCode.ALREADY_EXISTS),
     Failure(ApprovalNotAnswerableError, 409, WireCode.NOT_ANSWERABLE),
+    Failure(QuestionAlreadyAnsweredError, 409, WireCode.NOT_ANSWERABLE),
     Failure(AuditChainError, 409, WireCode.TAMPERED),
     Failure(EnrollmentRoleError, 422, WireCode.INVALID),
     Failure(GraphError, 422, WireCode.INVALID),
@@ -274,6 +277,10 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
     # its folder can hold Claude Code's logs with the text of the pages (§57). At start-up no
     # session has a right to live: its gateway was this process. After ``close_orphans`` above.
     app.state.sessions_swept = await ela.sweep_sessions()
+    # And the projects (M14.7, ADR 0083 §9): their copies and records are kept — that is what a
+    # session goes on from —, what a crash left alive of them is ended, and an answer the user gave
+    # and no session heard is told now.
+    app.state.projects_alive = await ela.projects.at_start()
     await ela.perception.tick()
     watching = asyncio.create_task(ela.perception.run())
     # And the heartbeat of ``local`` on its period (M13.3, ADR 0048 §2): what keeps the Device
@@ -337,6 +344,7 @@ def create_app(ela: Ela) -> FastAPI:
         context.router,
         perception.router,
         policies.router,
+        questions.router,
         results.router,
         sessions.router,
         spend.router,

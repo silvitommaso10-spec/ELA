@@ -27,6 +27,7 @@ from ela.ports import (
     NO_NETWORK,
     NOT_ON_SUBSCRIPTION,
     PROVIDER_BUSY,
+    RECORD_GONE,
     SESSION_BROKE,
     AskedQuestion,
 )
@@ -74,6 +75,8 @@ class Said:
     failed: bool = True
     """Whether the result said it failed; true until there is a result."""
     subtype: str = "no result"
+    record_gone: bool = False
+    """Whether Claude Code said that it has no record of the session it was to go on from."""
 
 
 def _inert(text: str, most: int) -> str:
@@ -132,6 +135,8 @@ def error_of(said: Said) -> tuple[ErrorMetadata | None, datetime | None]:
     """How the leg went wrong, if it did, and when a used-up window comes back."""
     if not said.failed:
         return None, None
+    if said.record_gone:
+        return _error(RECORD_GONE, "Claude Code has no record of that session any more"), None
     if said.trouble == "rate_limit" or said.limits is not None:
         back = (said.limits or {}).get("resetsAt")
         returns = datetime.fromtimestamp(back, UTC) if isinstance(back, int) else None

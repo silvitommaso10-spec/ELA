@@ -53,6 +53,7 @@ from ela.ports import (
     COPY_NOT_MADE,
     FENCE_NOT_HELD,
     LOGIN_EXPIRED,
+    NO_FENCE,
     NOT_CLOSED,
     NOT_ON_SUBSCRIPTION,
     SESSION_BROKE,
@@ -63,10 +64,12 @@ from ela.ports import (
     TakenWork,
 )
 
-__all__ = ["FencedProjectSession"]
+__all__ = ["FencedProjectSession", "NoProjects"]
 
 GOODBYE_SECONDS: Final = 15.0
 """How long a session has to write the end of its record once its input is closed."""
+NO_RECORD: Final = "No conversation found with session ID"
+"""What Claude Code leaves with when it is told to go on from a session it has no record of."""
 RECORDED: Final = "The question is recorded. The answer will come as the next message."
 
 
@@ -177,6 +180,9 @@ class FencedProjectSession:
             if refused is None and not stop.is_raised():
                 await client.query(leg.prompt)
                 async for message in client.receive_response():
+                    if isinstance(message, SystemMessage) and message.subtype == "init":
+                        # A question is worth keeping even when the leg ends badly after it.
+                        session = message.data.get("session_id")
                     if isinstance(message, ResultMessage):
                         said.failed, said.subtype = message.is_error, message.subtype
                         said.status, session = message.api_error_status, message.session_id
@@ -189,7 +195,7 @@ class FencedProjectSession:
                         )
                         break
         except Exception as gone:  # the process went away under the reader: the end says it
-            said.subtype = type(gone).__name__
+            said.subtype, said.record_gone = type(gone).__name__, NO_RECORD in str(gone)
         finally:
             # First its input ends, and it writes its record to the last line; what is left of it
             # after that — of it, and of every program it ran — is killed by :meth:`work`.
@@ -323,6 +329,29 @@ def _ask(arguments: Mapping[str, Any], questions: list[AskedQuestion]) -> str:
         return f"not asked: {QUESTIONS_MOST} questions are waiting already"
     questions.append(question)
     return RECORDED
+
+
+class NoProjects:
+    """Implements :class:`~ela.ports.ProjectSession` where there is no fence, or nothing to start
+    in one: every gesture says why, and none does anything."""
+
+    def __init__(self, why: str) -> None:
+        self._error = ErrorMetadata(code=NO_FENCE, message=why)
+
+    async def open(self, project: ProjectId, source: str | None) -> ErrorMetadata | None:
+        return self._error
+
+    async def work(self, leg: ProjectLeg) -> LegEnd:
+        return _nothing_ran(self._error)
+
+    async def take_out(self, project: ProjectId) -> TakenWork | ErrorMetadata:
+        return self._error
+
+    async def stop(self, project: ProjectId) -> bool:
+        return True
+
+    async def sweep(self) -> int:
+        return 0
 
 
 def _nothing_ran(error: ErrorMetadata) -> LegEnd:

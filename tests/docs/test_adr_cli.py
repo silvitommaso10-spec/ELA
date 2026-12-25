@@ -51,6 +51,7 @@ PLANNER_ADR_PATH = REPO_ROOT / "docs" / "adr" / "0058-planner.md"
 POLICIES_ADR_PATH = REPO_ROOT / "docs" / "adr" / "0062-policies.md"
 ACCOUNTS_ADR_PATH = REPO_ROOT / "docs" / "adr" / "0063-browser-with-your-accounts.md"
 PROFILE_ON_A_NODE_ADR_PATH = REPO_ROOT / "docs" / "adr" / "0079-the-profile-on-a-node.md"
+PROJECTS_ADR_PATH = REPO_ROOT / "docs" / "adr" / "0083-a-session-works-on-a-project.md"
 ENV_EXAMPLE = REPO_ROOT / ".env.example"
 
 COMMAND_ROW = re.compile(
@@ -89,6 +90,7 @@ def adr_text() -> str:
             POLICIES_ADR_PATH,
             ACCOUNTS_ADR_PATH,
             PROFILE_ON_A_NODE_ADR_PATH,
+            PROJECTS_ADR_PATH,
         )
     )
 
@@ -127,9 +129,18 @@ def commands_after_0062() -> set[str]:
 
 def commands_after_0063() -> set[str]:
     """The commands the ADRs after ADR 0063 added, read from them: what the tests of ADR 0063 to
-    ADR 0077 take away to keep counting the thirty-nine they saw — ADR 0079's (M13.11, S2)."""
+    ADR 0077 take away to keep counting the thirty-nine they saw — ADR 0079's (M13.11, S2), and
+    the ones after it."""
     found = set(documented_commands_of(PROFILE_ON_A_NODE_ADR_PATH.read_text(encoding="utf-8")))
     assert found, "ADR 0079 documents a command"
+    return found | commands_after_0079()
+
+
+def commands_after_0079() -> set[str]:
+    """The commands the ADRs after ADR 0079 added, read from them: what the test of ADR 0079 takes
+    away to keep counting the forty it saw — ADR 0083's (M14.7)."""
+    found = set(documented_commands_of(PROJECTS_ADR_PATH.read_text(encoding="utf-8")))
+    assert found, "ADR 0083 documents a command"
     return found
 
 
@@ -298,6 +309,8 @@ def test_the_commands_after_adr_0024_are_the_ones_the_later_adrs_add() -> None:
         "browser open",
         "browser close",
         "node window",
+        "question list",
+        "question answer",
     }
 
 

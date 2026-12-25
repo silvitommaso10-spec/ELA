@@ -12,7 +12,6 @@ from typing import Any
 from uuid import UUID
 
 import pytest
-from ela.executive.projects import INSTRUCTIONS, ProjectRoom, answers_told
 
 from ela.domain import (
     AuditEvent,
@@ -23,6 +22,7 @@ from ela.domain import (
     QuestionCause,
     QuestionId,
 )
+from ela.executive.projects import INSTRUCTIONS, ProjectRoom, answers_told
 from ela.ports import (
     COPY_NOT_MADE,
     LIMITS_REACHED,

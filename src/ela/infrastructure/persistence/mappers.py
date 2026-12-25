@@ -54,7 +54,11 @@ from ela.domain import (
     PolicyBounds,
     PowerSource,
     PrivacyLevel,
+    ProjectId,
     ProviderUsage,
+    Question,
+    QuestionCause,
+    QuestionId,
     StepId,
     Task,
     TaskEvent,
@@ -74,6 +78,7 @@ from ela.infrastructure.persistence.orm import (
     DeviceRow,
     EnrollmentRow,
     ExecutionResultRow,
+    QuestionRow,
     TaskEventRow,
     TaskPlanRow,
     TaskRow,
@@ -95,6 +100,8 @@ __all__ = [
     "event_to_row",
     "plan_to_row",
     "plan_values",
+    "question_to_row",
+    "question_values",
     "result_to_row",
     "result_values",
     "row_to_approval",
@@ -105,6 +112,7 @@ __all__ = [
     "row_to_enrollment",
     "row_to_event",
     "row_to_plan",
+    "row_to_question",
     "row_to_result",
     "row_to_task",
     "task_to_row",
@@ -332,6 +340,50 @@ def row_to_approval(row: ApprovalRow) -> Approval:
         responded_by=row.responded_by,
         expires_at=row.expires_at,
         metadata=row.metadata_,
+    )
+
+
+# --------------------------------------------------------------------------------------
+# Question
+# --------------------------------------------------------------------------------------
+
+
+def question_values(question: Question) -> dict[str, Any]:
+    """Column values of a question of a session, answered or not."""
+    return {
+        "id": question.id,
+        "created_at": question.created_at,
+        "project_id": question.project_id,
+        "session_id": question.session_id,
+        "model": question.model,
+        "cause": question.cause.value,
+        "text": question.text,
+        "choices": list(question.choices),
+        "answer": question.answer,
+        "answered_at": question.answered_at,
+        "answered_by": question.answered_by,
+        "heard_at": question.heard_at,
+    }
+
+
+def question_to_row(question: Question) -> QuestionRow:
+    return QuestionRow(**question_values(question))
+
+
+def row_to_question(row: QuestionRow) -> Question:
+    return Question(
+        id=QuestionId(row.id),
+        created_at=row.created_at,
+        project_id=ProjectId(row.project_id),
+        session_id=row.session_id,
+        model=row.model,
+        cause=QuestionCause(row.cause),
+        text=row.text,
+        choices=tuple(row.choices),
+        answer=row.answer,
+        answered_at=row.answered_at,
+        answered_by=row.answered_by,
+        heard_at=row.heard_at,
     )
 
 
