@@ -265,6 +265,8 @@ pagina tenuta di `M13.11`, e nessuna milestone lo aveva.
 Opus 5.6 e Sonnet 5.6, perché Tommaso vuole che ELA usi sempre i modelli nuovi. **Si fa insieme alla prossima rilettura del listino, entro
 il 2027-01-21, dopo il merge di `M13.11`, da `main`**; se `M13.11` quel giorno non è in `main`, la rilettura si fa da sola su un branch
 `docs-`, e `M14.8` viene dopo.
+***Annotato il 2026-12-25*** (decisione 74 del branch `m14.7-il-lavoro-su-un-progetto`): su quel branch il lock passa a un Claude Code che conosce i
+5.6, per le sole sessioni. Il listino e le rotte di ELA restano a `M14.8`, e il suo posto non cambia.
 
 ***Annotato il 2026-12-24*** (decisione 57 del branch `m14.7-il-lavoro-su-un-progetto`): si registra fuori dalla fila **`M14.3b`** — la
 condizione «la sessione è chiusa» di `M14.3` non può fallire in produzione. **Si ripara su quel branch**, nel primo blocco di codice di
