@@ -68,7 +68,7 @@ def test_its_source_says_the_same_and_the_repository_has_no_program_called_secur
 def test_the_lock_names_the_claude_code_the_proof_was_made_with() -> None:
     """Decision 72. That the login is kept rests on how one version of Claude Code is made: if this
     is red the lock moved, and the red and the green of decision 66 are to be run again
-    (``test_the_login_is_kept.py``) before this number is changed."""
+    (``test_a_session_in_its_fences.py``) before this number is changed."""
     lock = tomllib.loads((ROOT / "uv.lock").read_text(encoding="utf-8"))
     (sdk,) = [one for one in lock["package"] if one["name"] == "claude-agent-sdk"]
     assert sdk["version"] == standin.PROVED_WITH

@@ -1,0 +1,341 @@
+"""The session of Claude Code that works on a project, in its fences (M14.7, ADR 0083 §7).
+
+What :mod:`~ela.infrastructure.machine.agent` is for a guided session, and none of its ways: this
+one is on the user's subscription, keeps its records so that it can go on after a question, and runs
+where the kernel holds it. The binary is the one the lock names, unmodified.
+
+**Nothing is said to it before the kernel has answered**: the program is started, ELA asks whether
+its process is in the fence, whether the login is a subscription and whether the model is there,
+and only then sends the first message. **The question ends the leg**: the tool answers, a hook stops
+the turn, the process goes; the next leg resumes the same session with the answer.
+"""
+
+from __future__ import annotations
+
+import asyncio
+import contextlib
+import os
+import shlex
+from collections.abc import Callable, Mapping
+from pathlib import Path
+from typing import Any, Final
+from uuid import UUID
+
+from claude_agent_sdk import (
+    AssistantMessage,
+    ClaudeAgentOptions,
+    ClaudeSDKClient,
+    HookMatcher,
+    RateLimitEvent,
+    ResultMessage,
+    SystemMessage,
+    create_sdk_mcp_server,
+    tool,
+)
+
+from ela.domain import ErrorMetadata, ProjectId
+from ela.infrastructure.machine.agent import SDK_NAMES, SERVER
+from ela.infrastructure.machine.fences.copies import Copies
+from ela.infrastructure.machine.fences.gestures import GESTURES, Gesture, Hands
+from ela.infrastructure.machine.fences.legs import (
+    ASK,
+    QUESTIONS_MOST,
+    Said,
+    asked,
+    error_of,
+    refused_start,
+)
+from ela.infrastructure.machine.fences.login import is_kept
+from ela.infrastructure.machine.fences.starter import SANDBOX_EXEC, profile_text
+from ela.infrastructure.machine.fences.way_out import PROVIDER_HOSTS, WayOut, way_out
+from ela.infrastructure.machine.fences.workshop import Workshop
+from ela.ports import (
+    COPY_NOT_MADE,
+    FENCE_NOT_HELD,
+    LOGIN_EXPIRED,
+    NOT_CLOSED,
+    NOT_ON_SUBSCRIPTION,
+    SESSION_BROKE,
+    SESSION_STOPPED,
+    AskedQuestion,
+    LegEnd,
+    ProjectLeg,
+    TakenWork,
+)
+
+__all__ = ["FencedProjectSession"]
+
+GOODBYE_SECONDS: Final = 15.0
+"""How long a session has to write the end of its record once its input is closed."""
+RECORDED: Final = "The question is recorded. The answer will come as the next message."
+
+
+class _Stop:
+    """The stop of one project's work: raised once, heard by every program that runs for it."""
+
+    def __init__(self) -> None:
+        self._raised = asyncio.Event()
+
+    def raise_(self) -> None:
+        self._raised.set()
+
+    def is_raised(self) -> bool:
+        return self._raised.is_set()
+
+    async def stopped(self) -> None:
+        await self._raised.wait()
+
+
+class FencedProjectSession:
+    """Implements :class:`~ela.ports.ProjectSession`."""
+
+    def __init__(
+        self,
+        projects: Path,
+        workshop: Callable[[ProjectId], Workshop],
+        sites: Mapping[str, tuple[str, ...]],
+        *,
+        leave: Callable[..., Any] = way_out,
+    ) -> None:
+        """``projects`` is the folder of the projects, each in one named with its id."""
+        self._projects = projects
+        self._workshop = workshop
+        self._sites = sites
+        self._leave = leave
+        self._stops: dict[ProjectId, _Stop] = {}
+
+    async def open(self, project: ProjectId, source: str | None) -> ErrorMetadata | None:
+        shop = self._workshop(project)
+        wrong = shop.prepare()
+        if wrong is not None:
+            return ErrorMetadata(code=FENCE_NOT_HELD, message=wrong)
+        made = await Copies(shop).open(None if source is None else Path(source), _Stop())
+        if made.commit is None:
+            return ErrorMetadata(code=COPY_NOT_MADE, message=made.why or "")
+        return None
+
+    async def take_out(self, project: ProjectId) -> TakenWork | ErrorMetadata:
+        taken = await Copies(self._workshop(project)).take_out(_Stop())
+        if taken.commit is None:
+            return ErrorMetadata(code=COPY_NOT_MADE, message=taken.why or "")
+        return TakenWork(taken.commit)
+
+    async def stop(self, project: ProjectId) -> bool:
+        stop = self._stops.get(project)
+        if stop is not None:
+            stop.raise_()
+        return await self._workshop(project).close()
+
+    async def sweep(self) -> int:
+        left = 0
+        for folder in sorted(self._projects.iterdir()) if self._projects.is_dir() else ():
+            with contextlib.suppress(ValueError):
+                left += not await self._workshop(ProjectId(UUID(folder.name))).close()
+        return left
+
+    async def work(self, leg: ProjectLeg) -> LegEnd:
+        shop = self._workshop(leg.project)
+        stop = self._stops[leg.project] = _Stop()
+        try:
+            unready = await self._unready(shop)
+            if unready is not None:
+                return _nothing_ran(unready)
+            async with self._leave(PROVIDER_HOSTS) as out:
+                wrong = await shop.holds(out.port)
+                if wrong is not None:
+                    return _nothing_ran(ErrorMetadata(code=FENCE_NOT_HELD, message=wrong))
+                end = await self._run(shop, leg, out, stop)
+        except OSError as error:
+            end = _nothing_ran(
+                ErrorMetadata(code=SESSION_BROKE, message=f"it did not start: {error}")
+            )
+        finally:
+            self._stops.pop(leg.project, None)
+            closed = await shop.close()
+        return end if closed else _still_alive(end)
+
+    async def _unready(self, shop: Workshop) -> ErrorMetadata | None:
+        """What keeps a leg from starting, before anything starts."""
+        wrong = shop.prepare()
+        if wrong is not None:
+            return ErrorMetadata(code=FENCE_NOT_HELD, message=wrong)
+        if not is_kept(shop.places.configuration):
+            return ErrorMetadata(code=LOGIN_EXPIRED, message="there is no login of Claude yet")
+        if not await shop.close():
+            return ErrorMetadata(code=NOT_CLOSED, message="a session of before is still alive")
+        return None
+
+    async def _run(self, shop: Workshop, leg: ProjectLeg, out: WayOut, stop: _Stop) -> LegEnd:
+        questions: list[AskedQuestion] = []
+        launcher = _launcher(shop, out)
+        client = ClaudeSDKClient(_options(shop, leg, launcher, questions, self._hands(shop), stop))
+        said, text, session, cost = Said(), "", None, None
+        refused: ErrorMetadata | None = None
+        try:
+            await client.connect()
+            refused = await _refused(client, shop, leg, out)
+            if refused is None and not stop.is_raised():
+                await client.query(leg.prompt)
+                async for message in client.receive_response():
+                    if isinstance(message, ResultMessage):
+                        said.failed, said.subtype = message.is_error, message.subtype
+                        said.status, session = message.api_error_status, message.session_id
+                        text = message.result or ""
+                        cost = None if message.total_cost_usd is None else message.total_cost_usd
+                    elif _hear(message, said):
+                        refused = ErrorMetadata(
+                            code=NOT_ON_SUBSCRIPTION,
+                            message="Claude Code named a key, or tools that are not ELA's",
+                        )
+                        break
+        except Exception as gone:  # the process went away under the reader: the end says it
+            said.subtype = type(gone).__name__
+        finally:
+            # First its input ends, and it writes its record to the last line; what is left of it
+            # after that — of it, and of every program it ran — is killed by :meth:`work`.
+            with contextlib.suppress(Exception):
+                await asyncio.wait_for(client.disconnect(), GOODBYE_SECONDS)
+        error, returns = error_of(said)
+        if refused is not None:
+            error, returns = refused, None
+        elif stop.is_raised():
+            error, returns = ErrorMetadata(code=SESSION_STOPPED, message="ELA stopped it"), None
+        return LegEnd(
+            session_id=session,
+            text=text,
+            questions=tuple(questions),
+            error=error,
+            closed=True,
+            declared_cost=None if cost is None else str(cost),
+            returns_at=returns,
+        )
+
+    def _hands(self, shop: Workshop) -> Hands:
+        return Hands(shop, self._sites, leave=self._leave)
+
+
+def _launcher(shop: Workshop, out: WayOut) -> Path:
+    """The program the SDK starts: ``env -i`` with the closed world of the fence, then the fence,
+    then the binary. The SDK's own names pass by name; the label it works out of the program that
+    uses it does not. It holds no secret: the login is a file of another folder."""
+    world = " ".join(
+        f"{name}={shlex.quote(value)}" for name, value in shop.head_environment(out).items()
+    )
+    passed = " ".join(f'{name}="${{{name}}}"' for name in SDK_NAMES)
+    text = profile_text(shop.head(out.port))
+    path = shop.places.project / "launch"
+    fresh = path.with_suffix(".new")
+    fresh.unlink(missing_ok=True)
+    fresh.write_text(
+        "#!/bin/sh\n"
+        f"exec /usr/bin/env -i {world} {passed} {SANDBOX_EXEC} -p {shlex.quote(text)}"
+        f' {shlex.quote(str(shop.claude))} "$@"\n',
+        encoding="utf-8",
+    )
+    fresh.chmod(0o700)
+    os.replace(fresh, path)
+    return path
+
+
+async def _refused(
+    client: ClaudeSDKClient, shop: Workshop, leg: ProjectLeg, out: WayOut
+) -> ErrorMetadata | None:
+    """Why the session does not hear its first word, or ``None``: its fence, its plan, its model."""
+    process = getattr(getattr(client, "_transport", None), "_process", None)
+    pid = getattr(process, "pid", None)
+    wrong = (
+        "the process of the session cannot be found"
+        if not isinstance(pid, int)
+        else await shop.is_held(pid, shop.head(out.port))
+    )
+    if wrong is not None:
+        return ErrorMetadata(code=FENCE_NOT_HELD, message=wrong)
+    start = await client.get_server_info() or {}
+    return refused_start(start.get("account") or {}, start.get("models") or (), leg.model)
+
+
+def _hear(message: object, said: Said) -> bool:
+    """One message of the session; whether it says the session is not what ELA started: with a key
+    in the place of the login, or with tools that are not the ones it was given."""
+    if isinstance(message, SystemMessage) and message.subtype == "init":
+        key = message.data.get("apiKeySource") or "none"
+        listed = set(message.data.get("tools") or ())
+        return key != "none" or not listed <= {_full(one) for one in (*GESTURES, ASK)}
+    if isinstance(message, RateLimitEvent) and message.rate_limit_info.status == "rejected":
+        said.limits = message.rate_limit_info.raw
+    if isinstance(message, AssistantMessage) and message.error is not None:
+        said.trouble = message.error
+    return False
+
+
+def _full(gesture: Gesture) -> str:
+    return f"mcp__{SERVER}__{gesture.name}"
+
+
+def _options(
+    shop: Workshop,
+    leg: ProjectLeg,
+    launcher: Path,
+    questions: list[AskedQuestion],
+    hands: Hands,
+    stop: _Stop,
+) -> ClaudeAgentOptions:
+    def offered(one: Gesture) -> Any:
+        async def gesture(arguments: dict[str, Any]) -> dict[str, Any]:
+            if one is ASK:
+                text = _ask(arguments, questions)
+            else:
+                text = await hands.do(one.name, arguments, stop)
+            return {"content": [{"type": "text", "text": text}]}
+
+        return tool(one.name, one.description, dict(one.schema))(gesture)
+
+    async def after_asking(_input: Any, _use: str | None, _context: Any) -> dict[str, Any]:
+        """The turn ends when there is a question to answer; a refused one lets it go on."""
+        return {"continue_": not questions, "stopReason": "waiting for the answer"}
+
+    gestures = (*GESTURES, ASK)
+    return ClaudeAgentOptions(
+        cwd=str(shop.places.void),
+        cli_path=str(launcher),
+        model=leg.model,
+        system_prompt=leg.instructions,
+        resume=leg.resume,
+        setting_sources=[],
+        strict_mcp_config=True,
+        tools=[],
+        permission_mode="dontAsk",
+        allowed_tools=[_full(one) for one in gestures],
+        mcp_servers={
+            SERVER: create_sdk_mcp_server(
+                name=SERVER, version="1", tools=[offered(one) for one in gestures]
+            )
+        },
+        hooks={"PostToolUse": [HookMatcher(matcher=_full(ASK), hooks=[after_asking])]},  # type: ignore[list-item]
+    )
+
+
+def _ask(arguments: Mapping[str, Any], questions: list[AskedQuestion]) -> str:
+    question = asked(arguments)
+    if isinstance(question, str):
+        return question
+    if len(questions) >= QUESTIONS_MOST:
+        return f"not asked: {QUESTIONS_MOST} questions are waiting already"
+    questions.append(question)
+    return RECORDED
+
+
+def _nothing_ran(error: ErrorMetadata) -> LegEnd:
+    return LegEnd(session_id=None, text="", questions=(), error=error, closed=True)
+
+
+def _still_alive(end: LegEnd) -> LegEnd:
+    error = ErrorMetadata(code=NOT_CLOSED, message="something of the session is still alive")
+    return LegEnd(
+        session_id=end.session_id,
+        text=end.text,
+        questions=end.questions,
+        error=error,
+        closed=False,
+        declared_cost=end.declared_cost,
+    )

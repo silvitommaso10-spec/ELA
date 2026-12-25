@@ -25,7 +25,7 @@ from sqlalchemy.ext.asyncio import AsyncEngine
 from ela.composition import SystemClock, UuidGenerator
 from ela.composition.root import BROWSER_CLOSE_GRACE_SECONDS as CLOSING
 from ela.devices import DeviceRegistry, LocalHeartbeat, period_of
-from ela.domain import Actor, ActorKind, CapabilityId, RiskLevel
+from ela.domain import Actor, ActorKind, CapabilityId, ProjectId, RiskLevel
 from ela.executive import StopOfTask
 from ela.executive.pages import PageRoom
 from ela.executive.sessions import SessionRoom
@@ -47,6 +47,8 @@ from ela.infrastructure.machine import (
     UnsupportedTextRecognition,
     VisionTextRecognition,
 )
+from ela.infrastructure.machine.fences.session import FencedProjectSession
+from ela.infrastructure.machine.fences.workshop import Workshop
 from ela.infrastructure.persistence import (
     SqlApprovalStore,
     SqlAssignmentStore,
@@ -86,6 +88,7 @@ from ela.ports import (
     ModelRouterPort,
     PerceptionProbe,
     PermissionGuardianPort,
+    ProjectSession,
     ProviderRegistryPort,
     ScreenCapturePort,
     SpeechPort,
@@ -133,6 +136,7 @@ from ela.testing.fakes import (
     FakePermissionGuardian,
     FakePower,
     FakeProbe,
+    FakeProjectSession,
     FakeProviderRegistry,
     FakeScreenCapture,
     FakeSpeech,
@@ -621,6 +625,16 @@ def _agent_session() -> ClaudeAgentSession:
     return ClaudeAgentSession(Path(tempfile.gettempdir()) / "ela-contract-sessions")
 
 
+def _project_session() -> FencedProjectSession:
+    """The session on a project, built as the composition builds it: no workshop is made until a
+    project is named, and the contract test names none (M14.7)."""
+
+    def none(project: ProjectId) -> Workshop:
+        raise AssertionError(f"nobody asked for {project}")
+
+    return FencedProjectSession(Path(tempfile.gettempdir()) / "ela-contract-projects", none, {})
+
+
 def nothing_runs() -> bool:
     """A Core with no tool running on ``local``: the heartbeat's question, answered."""
     return False
@@ -762,6 +776,10 @@ IMPLEMENTATIONS: dict[type, tuple[Implementation, ...]] = {
     AgentSession: (
         Implementation("FakeAgentSession", FakeAgentSession),
         Implementation("ClaudeAgentSession", _agent_session),
+    ),
+    ProjectSession: (
+        Implementation("FakeProjectSession", FakeProjectSession),
+        Implementation("FencedProjectSession", _project_session),
     ),
     TaskStop: (
         Implementation("FakeStop", FakeStop),

@@ -1,0 +1,154 @@
+"""What a leg of a session says of itself, read and named (M14.7, ADR 0083 §7).
+
+Pure: what Claude Code wrote comes in as plain values, and an ELA's word goes out. Every field is
+one the measure saw at the version of the lock; a message in a form nobody measured is
+:data:`~ela.ports.SESSION_BROKE` with what it carried, and never a guess.
+"""
+
+from __future__ import annotations
+
+from collections.abc import Mapping, Sequence
+from dataclasses import dataclass
+from datetime import UTC, datetime
+from typing import Any, Final
+
+from ela.domain import (
+    CHOICE_CHARS,
+    CHOICES_MOST,
+    QUESTION_CHARS,
+    ErrorMetadata,
+    QuestionCause,
+)
+from ela.infrastructure.machine.fences.gestures import Gesture
+from ela.ports import (
+    LIMITS_REACHED,
+    LOGIN_EXPIRED,
+    MODEL_GONE,
+    NO_NETWORK,
+    NOT_ON_SUBSCRIPTION,
+    PROVIDER_BUSY,
+    SESSION_BROKE,
+    AskedQuestion,
+)
+
+__all__ = ["ASK", "QUESTIONS_MOST", "Said", "asked", "error_of", "refused_start"]
+
+QUESTIONS_MOST: Final = 4
+"""How many questions one leg may leave: more is a form to fill, not a question."""
+FIRST_PARTY: Final = "firstParty"
+"""``apiProvider`` of an account of Anthropic's own service: no cloud provider in between."""
+PLANS: Final = frozenset({"Claude Pro", "Claude Max"})
+"""The plans of one person, as Claude Code names them. Closed: a key is «Claude API», and an account
+whose plan it does not know — one with no plan among them — is «Claude subscription» (measured on
+2026-12-25 with 2.1.358). A plan of an organization may be paid by use, and is not here."""
+
+ASK: Final = Gesture(
+    "ask",
+    "Stop and ask the person this project is for. Only for two causes: `plan_must_change`, the "
+    "goal or the roadmap cannot be kept as they are; `outside_needed`, it takes money, an account, "
+    "a credential, something outside the fence. Everything else you decide yourself. Your work "
+    "stops here, and goes on when the answer comes, maybe days later. Never ask for a password.",
+    {
+        "type": "object",
+        "properties": {
+            "cause": {"type": "string", "enum": ["plan_must_change", "outside_needed"]},
+            "question": {"type": "string"},
+            "choices": {"type": "array", "items": {"type": "string"}},
+        },
+        "required": ["cause", "question"],
+        "additionalProperties": False,
+    },
+)
+
+
+@dataclass(slots=True)
+class Said:
+    """What the messages of a leg carried, as they came."""
+
+    limits: Mapping[str, Any] | None = None
+    """The last ``rate_limit_event`` that said «rejected»."""
+    trouble: str | None = None
+    """The ``error`` of the last message of an API error."""
+    status: int | None = None
+    """The HTTP status of the call that failed, on the result."""
+    failed: bool = True
+    """Whether the result said it failed; true until there is a result."""
+    subtype: str = "no result"
+
+
+def _inert(text: str, most: int) -> str:
+    """A text of the session's as one can show it: no character that is not seen, and cut."""
+    kept = "".join(one for one in text if one.isprintable() or one == "\n")
+    return kept.strip()[:most].strip()
+
+
+def asked(arguments: Mapping[str, Any]) -> AskedQuestion | str:
+    """The question of one call of :data:`ASK`, or why it is not one, for the session."""
+    causes = {
+        "plan_must_change": QuestionCause.PLAN_MUST_CHANGE,
+        "outside_needed": QuestionCause.OUTSIDE_NEEDED,
+    }
+    cause = causes.get(str(arguments.get("cause")))
+    if cause is None:
+        return f"not asked: the cause is one of {', '.join(causes)}. Anything else is yours."
+    text = _inert(str(arguments.get("question", "")), QUESTION_CHARS)
+    if not text:
+        return "not asked: the question is empty"
+    offered = arguments.get("choices") or ()
+    given = [_inert(str(one), CHOICE_CHARS) for one in offered] if _is_a_list(offered) else []
+    choices = tuple(dict.fromkeys(one for one in given if one))[:CHOICES_MOST]
+    return AskedQuestion(cause=cause, text=text, choices=choices)
+
+
+def _is_a_list(value: object) -> bool:
+    return isinstance(value, Sequence) and not isinstance(value, str)
+
+
+def refused_start(
+    account: Mapping[str, Any], models: Sequence[Mapping[str, Any]], model: str
+) -> ErrorMetadata | None:
+    """Whether the session may hear its first word: on the user's plan, with the model they chose.
+
+    Two fields of the account are read, by name. Beside them there is the user's address, and it is
+    neither read nor written anywhere."""
+    plan, provider = account.get("subscriptionType"), account.get("apiProvider")
+    if not isinstance(plan, str) or plan not in PLANS or provider != FIRST_PARTY:
+        return ErrorMetadata(
+            code=NOT_ON_SUBSCRIPTION,
+            message="Claude Code did not start on a subscription: nothing was asked of it",
+        )
+    # Claude Code adds to its list whatever it was started with, as a model of its own name: a
+    # model of the plan has a name for people that is not its id.
+    of_the_plan = [one for one in models if one.get("displayName") != one.get("value")]
+    if not any(model in (one.get("value"), one.get("resolvedModel")) for one in of_the_plan):
+        return ErrorMetadata(
+            code=MODEL_GONE,
+            message="the model of this project is not among those of the plan any more",
+        )
+    return None
+
+
+def error_of(said: Said) -> tuple[ErrorMetadata | None, datetime | None]:
+    """How the leg went wrong, if it did, and when a used-up window comes back."""
+    if not said.failed:
+        return None, None
+    if said.trouble == "rate_limit" or said.limits is not None:
+        back = (said.limits or {}).get("resetsAt")
+        returns = datetime.fromtimestamp(back, UTC) if isinstance(back, int) else None
+        return _error(LIMITS_REACHED, "the plan's window is used up"), returns
+    if said.trouble == "authentication_failed":
+        return _error(LOGIN_EXPIRED, "the provider does not take the login"), None
+    if said.trouble == "model_not_found":
+        return _error(MODEL_GONE, "the provider does not have the model of this project"), None
+    if said.status == 529 or (said.status is not None and said.status >= 500):
+        return _error(PROVIDER_BUSY, f"the provider answered {said.status}"), None
+    if said.trouble == "server_error" and said.status is None:
+        return _error(NO_NETWORK, "the provider could not be reached"), None
+    return (
+        _error(SESSION_BROKE, f"the session ended {said.subtype}: {said.trouble} {said.status}"),
+        None,
+    )
+
+
+def _error(code: str, message: str) -> ErrorMetadata:
+    return ErrorMetadata(code=code, message=message)

@@ -123,6 +123,7 @@ __all__ = [
     "PowerSource",
     "PrivacyLevel",
     "ProbeFamily",
+    "ProjectId",
     "ProviderRequest",
     "ProviderRequestId",
     "ProviderResult",
@@ -130,6 +131,7 @@ __all__ = [
     "ProviderStatus",
     "ProviderUsage",
     "QUESTION_SOURCES",
+    "QuestionCause",
     "RawCapture",
     "RawHeardSegment",
     "RawHeardToken",
@@ -188,6 +190,7 @@ ProviderRequestId = NewType("ProviderRequestId", UUID)
 ProviderResultId = NewType("ProviderResultId", UUID)
 ExecutionId = NewType("ExecutionId", UUID)
 AssignmentId = NewType("AssignmentId", UUID)
+ProjectId = NewType("ProjectId", UUID)
 
 CAPABILITY_ID_PATTERN: Final = r"^[a-z][a-z0-9_]*(\.[a-z][a-z0-9_]*)+$"
 """Dotted capability name, at least two segments: ``core.echo``, ``workspace.write_note`` (§29)."""
@@ -1487,6 +1490,21 @@ class Approval(_DomainModel):
     responded_by: str | None = None
     expires_at: UtcDatetime | None = None
     metadata: JsonMapping = _json_payload(_METADATA_DESCRIPTION)
+
+
+class QuestionCause(StrEnum):
+    """What a session that works on a project may stop to ask about (M14.7, ADR 0083 §9): two
+    things and no third. Everything else it decides by itself, and says that it did."""
+
+    PLAN_MUST_CHANGE = "PLAN_MUST_CHANGE"
+    """The goal or the roadmap the user said yes to cannot be kept as they are."""
+    OUTSIDE_NEEDED = "OUTSIDE_NEEDED"
+    """It takes money, an account, a credential: something outside the fence."""
+
+
+QUESTION_CHARS: Final = 2_000
+CHOICE_CHARS: Final = 200
+CHOICES_MOST: Final = 6
 
 
 class Authorization(_DomainModel):

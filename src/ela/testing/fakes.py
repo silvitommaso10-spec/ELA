@@ -61,6 +61,7 @@ from ela.domain import (
     PlanId,
     PowerSource,
     ProbeFamily,
+    ProjectId,
     ProviderRequest,
     ProviderResult,
     ProviderResultId,
@@ -96,6 +97,7 @@ from ela.ports import (
     PROFILE_TASK,
     PROFILE_WINDOW,
     PROVIDER_UNAVAILABLE,
+    SESSION_STOPPED,
     SHUT_QUIT,
     SHUT_TOLD,
     STARTED_ID,
@@ -140,6 +142,7 @@ from ela.ports import (
     IdGenerator,
     Landed,
     LeftSite,
+    LegEnd,
     ModelProvider,
     NotAllowedError,
     NotFoundError,
@@ -148,6 +151,7 @@ from ela.ports import (
     PageForm,
     PageGone,
     ProfileBusy,
+    ProjectLeg,
     Prospect,
     Ran,
     RoutingError,
@@ -158,6 +162,7 @@ from ela.ports import (
     SessionPlan,
     SessionTool,
     StopPoint,
+    TakenWork,
     TaskStop,
     ToolPort,
     ToolStopped,
@@ -181,6 +186,7 @@ __all__ = [
     "FAKE_SESSION_TOOLS",
     "FAKE_WORST_CASE",
     "FakeAgentSession",
+    "FakeProjectSession",
     "FakeApprovalStore",
     "FakeAssignmentStore",
     "FakeAuditLog",
@@ -2811,3 +2817,62 @@ class FakeAgentSession:
             interrupted.set()
 
         return SessionHandle(ended=asyncio.ensure_future(run()), interrupt=interrupt)
+
+
+class FakeProjectSession:
+    """Implements :class:`~ela.ports.ProjectSession` with the ends the test wrote, one a leg.
+
+    A leg waits for ``held``, when there is one, unless the project is stopped: then it ends as the
+    real one does, with :data:`~ela.ports.SESSION_STOPPED`."""
+
+    def __init__(
+        self,
+        ends: Sequence[LegEnd] = (),
+        *,
+        unopened: ErrorMetadata | None = None,
+        held: asyncio.Event | None = None,
+    ) -> None:
+        self.legs: list[ProjectLeg] = []
+        self.opened: list[tuple[ProjectId, str | None]] = []
+        self.taken: list[ProjectId] = []
+        self.stopped: list[ProjectId] = []
+        self.swept = 0
+        self.held = held
+        self._ends = list(ends)
+        self._unopened = unopened
+        self._stops: dict[ProjectId, asyncio.Event] = {}
+
+    async def open(self, project: ProjectId, source: str | None) -> ErrorMetadata | None:
+        self.opened.append((project, source))
+        return self._unopened
+
+    async def work(self, leg: ProjectLeg) -> LegEnd:
+        self.legs.append(leg)
+        stop = self._stops[leg.project] = asyncio.Event()
+        if self.held is not None:
+            waits = [asyncio.ensure_future(one.wait()) for one in (self.held, stop)]
+            try:
+                await asyncio.wait(waits, return_when=asyncio.FIRST_COMPLETED)
+            finally:
+                for one in waits:
+                    one.cancel()
+        del self._stops[leg.project]
+        session = leg.resume or "session-1"
+        if stop.is_set():
+            error = ErrorMetadata(code=SESSION_STOPPED, message="stopped")
+            return LegEnd(session, "", (), error, closed=True)
+        return self._ends.pop(0) if self._ends else LegEnd(session, "done", (), None, closed=True)
+
+    async def take_out(self, project: ProjectId) -> TakenWork | ErrorMetadata:
+        self.taken.append(project)
+        return TakenWork("0" * 40)
+
+    async def stop(self, project: ProjectId) -> bool:
+        self.stopped.append(project)
+        if project in self._stops:
+            self._stops[project].set()
+        return True
+
+    async def sweep(self) -> int:
+        self.swept += 1
+        return 0

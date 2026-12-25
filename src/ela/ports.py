@@ -67,10 +67,12 @@ from ela.domain import (
     PlanAuthor,
     PowerSource,
     ProbeFamily,
+    ProjectId,
     ProviderRequest,
     ProviderResult,
     ProviderStatus,
     ProviderUsage,
+    QuestionCause,
     RawCapture,
     RawObservation,
     RawRecognition,
@@ -102,6 +104,7 @@ __all__ = [
     "ApprovalNotAnswerableError",
     "ApprovalOutOfReachError",
     "ApprovalStore",
+    "AskedQuestion",
     "AssignmentExpiredError",
     "AssignmentHeldElsewhereError",
     "AssignmentNodeBusyError",
@@ -128,6 +131,7 @@ __all__ = [
     "BrowserUnsupported",
     "CHROME_CHANGED",
     "CONTINUES",
+    "COPY_NOT_MADE",
     "CallRequest",
     "CapabilityRegistryPort",
     "Captured",
@@ -148,6 +152,7 @@ __all__ = [
     "EnrollmentRoleError",
     "EnrollmentStore",
     "ExecutionResultStore",
+    "FENCE_NOT_HELD",
     "FIRST_GESTURE",
     "Field",
     "FormField",
@@ -183,6 +188,7 @@ __all__ = [
     "KILLED",
     "KILLED_NAME",
     "LATER_GESTURE",
+    "LIMITS_REACHED",
     "LISTEN_DENIED_BY_SYSTEM",
     "LISTEN_DISABLED",
     "LISTEN_ERROR_CODES",
@@ -195,22 +201,28 @@ __all__ = [
     "LISTEN_TRANSCRIPTION_FAILED",
     "LISTEN_TRANSCRIPTION_UNAVAILABLE",
     "LISTEN_UNSUPPORTED",
+    "LOGIN_EXPIRED",
     "LOGIN_FORM",
     "LOGIN_FORM_AMBIGUOUS",
     "LOGIN_FORM_NOT_FOUND",
     "LOGIN_TOOL",
     "Landed",
     "LeftSite",
+    "LegEnd",
     "ListeningPort",
     "LocalBeat",
+    "MODEL_GONE",
     "ModelGateway",
     "ModelProvider",
     "ModelRouterPort",
     "NAVIGATION",
     "NODE_NUMBERS",
     "NODE_UNANSWERED",
+    "NOT_CLOSED",
     "NOT_HELD",
+    "NOT_ON_SUBSCRIPTION",
     "NO_LOGIN_FORM",
+    "NO_NETWORK",
     "NO_PAGE_TO_CONTINUE",
     "NO_SITES",
     "NoWindow",
@@ -222,8 +234,10 @@ __all__ = [
     "PROFILE_STEP",
     "PROFILE_TASK",
     "PROFILE_WINDOW",
+    "PROJECT_CODES",
     "PROVIDER_AUTHENTICATION_ERROR",
     "PROVIDER_BAD_REQUEST",
+    "PROVIDER_BUSY",
     "PROVIDER_ERROR_CODES",
     "PROVIDER_MALFORMED_RESPONSE",
     "PROVIDER_NO_OUTPUT",
@@ -246,6 +260,8 @@ __all__ = [
     "ProfileBusy",
     "ProfileUndeclared",
     "ProfileUnsafe",
+    "ProjectLeg",
+    "ProjectSession",
     "Prospect",
     "ProviderRegistryPort",
     "QUESTION",
@@ -256,6 +272,8 @@ __all__ = [
     "ROUTING_UNKNOWN_TASK_TYPE",
     "Ran",
     "RoutingError",
+    "SESSION_BROKE",
+    "SESSION_STOPPED",
     "SLOWEST_QUESTION_MS",
     "SPEECH_AUTHENTICATION_ERROR",
     "SPEECH_ERROR_CODES",
@@ -292,6 +310,7 @@ __all__ = [
     "StopPoint",
     "THE_CORE",
     "TYPE_NAME_MOST",
+    "TakenWork",
     "Target",
     "TaskPages",
     "TaskRepository",
@@ -4177,3 +4196,120 @@ class AgentSession(Protocol):
         """At start-up, what a crash left: every session's folder deleted, and a session's process
         still running killed first. No session has a right to live then — its gateway went with
         the process that is starting again. Answers how many folders it deleted."""
+
+
+FENCE_NOT_HELD: Final = "project.fence_not_held"
+"""The kernel does not say of a fence what it must, or a folder of the project is not what ELA
+made: no session starts (M14.7, ADR 0083 §2)."""
+NOT_CLOSED: Final = "project.not_closed"
+"""Something of a session is still alive after ELA killed it for as long as it does: said to the
+user, and no other session of that project starts."""
+NOT_ON_SUBSCRIPTION: Final = "project.not_on_subscription"
+"""Claude Code did not start on the user's subscription. ELA never goes on with a key."""
+MODEL_GONE: Final = "project.model_gone"
+"""The model the user chose is not among those of their plan any more: no other is taken."""
+LIMITS_REACHED: Final = "project.limits_reached"
+"""The plan's window is used up: it comes back by itself, at a known time."""
+LOGIN_EXPIRED: Final = "project.login_expired"
+"""There is no login, or the provider does not take it: the user does it again."""
+NO_NETWORK: Final = "project.no_network"
+PROVIDER_BUSY: Final = "project.provider_busy"
+COPY_NOT_MADE: Final = "project.copy_not_made"
+"""The copy of the project could not be made, or its work could not be taken out."""
+SESSION_BROKE: Final = "project.session_broke"
+"""The session ended without saying it was done, for none of the reasons above."""
+SESSION_STOPPED: Final = "project.stopped"
+"""ELA stopped it: because it was asked to, or because it is closing."""
+PROJECT_CODES: Final = frozenset(
+    {
+        COPY_NOT_MADE,
+        FENCE_NOT_HELD,
+        LIMITS_REACHED,
+        LOGIN_EXPIRED,
+        MODEL_GONE,
+        NOT_CLOSED,
+        NOT_ON_SUBSCRIPTION,
+        NO_NETWORK,
+        PROVIDER_BUSY,
+        SESSION_BROKE,
+        SESSION_STOPPED,
+    }
+)
+"""Every way a leg of a project does not end by itself: a closed list, one word each."""
+
+
+@dataclass(frozen=True, slots=True)
+class ProjectLeg:
+    """One leg of a session that works on a project (M14.7, ADR 0083 §7): what it is told, the
+    model the user chose, and the session it goes on from, if any.
+
+    **It has no field for a reservation, a key, a token or a gateway** (architecture rule 65): who
+    comes in by this door cannot have one. The session is on the user's own subscription, ELA pays
+    nothing and holds no money for it."""
+
+    project: ProjectId
+    prompt: str
+    instructions: str
+    model: str
+    resume: str | None = None
+
+
+@dataclass(frozen=True, slots=True)
+class AskedQuestion:
+    """A question as the session asked it, checked and cut to what a :class:`~ela.domain.Question`
+    holds."""
+
+    cause: QuestionCause
+    text: str
+    choices: tuple[str, ...]
+
+
+@dataclass(frozen=True, slots=True)
+class LegEnd:
+    """How a leg ended, and what the kernel says is left of it.
+
+    ``error`` is ``None`` when the session ended its turn: by itself, or because it asked
+    ``questions`` and stopped there. ``text`` is the session's last words — content from outside.
+    ``declared_cost`` is what Claude Code says the whole session cost so far: declared, charged to
+    nobody. ``returns_at`` is when a window that is used up comes back."""
+
+    session_id: str | None
+    text: str
+    questions: tuple[AskedQuestion, ...]
+    error: ErrorMetadata | None
+    closed: bool
+    declared_cost: str | None = None
+    returns_at: datetime | None = None
+
+
+@dataclass(frozen=True, slots=True)
+class TakenWork:
+    """The last commit of a project's copy, taken into ELA's own repository of it."""
+
+    commit: str
+
+
+@runtime_checkable
+class ProjectSession(Protocol):
+    """A session of Claude Code that works on a project, on the user's subscription, in the fences
+    of the kernel (§19, §24, §27; M14.7, ADR 0083).
+
+    The door beside :class:`AgentSession`, and nothing of that one: no reservation, no gateway, no
+    key. One leg at a time for a project: the caller holds that."""
+
+    async def open(self, project: ProjectId, source: str | None) -> ErrorMetadata | None:
+        """Make the copy the session will work in: of ``source``, a repository of this Mac that is
+        only read, or empty."""
+
+    async def work(self, leg: ProjectLeg) -> LegEnd:
+        """Run one leg to its end: no process of it is left, or ``closed`` says so."""
+
+    async def take_out(self, project: ProjectId) -> TakenWork | ErrorMetadata:
+        """The session's last commit, out of the copy and into ELA's own repository."""
+
+    async def stop(self, project: ProjectId) -> bool:
+        """End every process of this project, whoever started it; whether nobody is left."""
+
+    async def sweep(self) -> int:
+        """At start-up, what a crash left alive: ended. Answers of how many projects something
+        could not be ended."""
