@@ -266,13 +266,14 @@ class Fence:
 
 def _refuse_an_unspeakable_path(path: Path) -> None:
     """A path goes into the text of the profile: one that is not absolute, that climbs, or that
-    holds a quote, a backslash or a control character is never written there."""
+    holds a quote, a backslash, a control character or a «^» — which an expression of Seatbelt
+    reads as «anything but» — is never written there."""
     text = str(path)
     if not path.is_absolute() or ".." in path.parts:
         raise ValueError("a path of a fence is absolute and does not climb")
     if len(text) > PATH_MOST:
         raise ValueError("a path of a fence is longer than a profile can carry")
-    if any(character in '"\\' or not character.isprintable() for character in text):
+    if any(character in '"\\^' or not character.isprintable() for character in text):
         raise ValueError("a path of a fence holds a character a profile cannot carry")
 
 

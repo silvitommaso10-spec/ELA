@@ -226,8 +226,11 @@ class ClaudeAgentSession:
         found = self._running.get(session)
         if found is None or found.pid is None:
             return False
-        if _alive(found.pid) and await _started_at(found.pid) == found.started_at:
-            return True
+        if _alive(found.pid):
+            started = await _started_at(found.pid)
+            # Alive, and nobody can say since when: it is not said to be over.
+            if None in (started, found.started_at) or started == found.started_at:
+                return True
         if found.over:
             self._running.pop(session, None)
         return False
@@ -486,6 +489,8 @@ async def _started_at(pid: int) -> str | None:
         str(pid),
         stdout=asyncio.subprocess.PIPE,
         stderr=asyncio.subprocess.DEVNULL,
+        # The same words whenever it is asked: a Mac changes its hour twice a year.
+        env={"TZ": "UTC", "LC_ALL": "C"},
     )
     said, _ = await reading.communicate()
     return said.decode(errors="replace").strip() or None

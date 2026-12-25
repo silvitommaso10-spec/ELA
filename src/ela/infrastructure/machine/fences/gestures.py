@@ -4,15 +4,15 @@ Claude Code has no tool of its own. Each gesture is one of these, and each is a 
 in the hands' fence: nothing here opens a file of the copy by itself, because a file of the copy
 may be a link, a pipe or a device.
 
-**A command cannot stop ELA**: every one has an end, its bytes are counted while they are read, and
-what is not text is not printed as if it were. **A refusal of the fence is explained** (decision
-56): a name nobody may create is said before the kernel says «Operation not permitted», which would
-send the session round and round a wall it cannot see.
+**A command does not hold ELA**: every one has an end, its bytes are counted while they are read,
+and what is not text is not printed as if it were. How much of the disk and of the memory it takes
+is nobody's to say yet (ADR 0083, what is not solved). **A refusal of the fence is explained**
+(decision 56): a name nobody may create is said before the kernel says «Operation not permitted»,
+which would send the session round and round a wall it cannot see.
 """
 
 from __future__ import annotations
 
-import shutil
 import unicodedata
 from collections.abc import Awaitable, Callable, Mapping
 from dataclasses import dataclass
@@ -37,8 +37,9 @@ RUN_MOST: Final = 1_800
 _NAMES: Final = ", ".join(FORBIDDEN_NAMES)
 _WALL: Final = (
     f"ELA's fence refused something here. Nobody can create a file or a folder called {_NAMES} "
-    "(whatever the capitals; HEAD.lock too) in this project, nor write outside it, nor use the "
-    "network: this is not a fault to work around. If the work needs it, ask."
+    "(whatever the capitals; HEAD.lock too) in this project, nor make a folder inside .git — so "
+    "`git rebase` does not go: merge, or commit on top —, nor write outside the project, nor use "
+    "the network: this is not a fault to work around. If the work needs it, ask."
 )
 
 
@@ -83,7 +84,8 @@ GESTURES: Final = (
     Gesture(
         "run",
         "Run a line of zsh in the project's folder. There is no network. What it leaves running "
-        f"is ended with it. {RUN_SECONDS:.0f} seconds unless you say otherwise, "
+        "is ended, with it or, at the latest, when you stop. "
+        f"{RUN_SECONDS:.0f} seconds unless you say otherwise, "
         f"{RUN_MOST} at most.",
         _object(
             ("command",),
@@ -208,8 +210,11 @@ class Hands:
         if manager not in self._sites:
             return f"not fetched: {manager} is not among what this project may download with. Ask."
         places = self._shop.places
-        async with self._leave(self._sites[manager]) as out:
-            ran = await self._shop.download(manager, names, out, stop)
+        try:
+            async with self._leave(self._sites[manager]) as out:
+                ran = await self._shop.download(manager, names, out, stop)
+        except OSError as error:
+            return f"not fetched: the way out did not open ({error})"
         if ran is None:
             return f"not fetched: there is no {manager} on this Mac"
         if ran.code != 0:
@@ -217,12 +222,13 @@ class Hands:
                 f" The sites that were refused: {', '.join(out.refused)}." if out.refused else ""
             )
             return f"not fetched: {_told(ran)}{refused}"
-        try:
-            shutil.copytree(
-                places.fetched, places.scratch / "fetched", symlinks=True, dirs_exist_ok=True
-            )
-        except (OSError, shutil.Error) as error:
-            return f"not fetched: what arrived could not be handed over ({type(error).__name__})"
+        # The hands take it, in their own fence: the folder it goes to is theirs to fill with links,
+        # and whoever copied from outside the fence would write wherever one of them leads.
+        taken = await self._quick(
+            ("/bin/cp", "-R", f"{places.fetched}/.", f"{places.scratch}/fetched"), stop
+        )
+        if taken.code != 0:
+            return f"not fetched: what arrived could not be handed over. {_told(taken)}"
         return "fetched: install them now with `run`"
 
     async def _quick(

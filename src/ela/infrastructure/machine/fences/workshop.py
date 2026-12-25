@@ -1,8 +1,9 @@
 """One project's folders and fences, and how a program is started in each (M14.7, ADR 0083 §1-§3).
 
 Everything a session does passes from here: ELA never starts a program of a project outside a
-fence, and never starts its own git on the copy. The environment of each fence is a closed world,
-written in :meth:`Workshop.environment` and nowhere else: no key, no token, no variable of ELA's.
+fence, and never starts its own git on a copy a session has touched. The environment of each fence
+is a closed world — :func:`head_environment` for Claude Code, ``fetcher.py`` for who downloads,
+:meth:`Workshop.environment` for the others —: no key, no token, no variable of ELA's.
 
 **The mark of a fence is the project's id.** It is not a secret — a process with no fence may look
 any name up, and is told apart by that —, and so what a crash of ELA left alive is found again by
@@ -17,6 +18,7 @@ import stat
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from pathlib import Path
+from types import MappingProxyType
 from typing import Final
 
 from ela.infrastructure.machine.fences import fetcher, standin
@@ -174,13 +176,15 @@ class Workshop:
                 return f"{folder.name} is not a folder of yours"
             if folder.resolve() != folder:
                 return f"{folder.name} is reached through a link"
-        if standin.install(self.places.tools) is None:
-            return "the stand-in of security is not the one ELA carries"
+        if standin.install(self.stand_in.parent) is None:
+            return f"the stand-in of security is not the one ELA carries: {self.stand_in}"
         return None
 
     @property
     def stand_in(self) -> Path:
-        return self.places.tools / standin.NAME
+        """Where the stand-in is: its folder has its fingerprint for a name, so that the one of
+        another version of ELA is another program in another place, and not one that changed."""
+        return self.places.tools / standin.FINGERPRINT[:16] / standin.NAME
 
     # --- the fences ---------------------------------------------------------------------
 
@@ -189,9 +193,16 @@ class Workshop:
         return f"{MARK_PREFIX}{kind}.{self._identity}"
 
     def hands(self) -> Fence:
-        """Every command of the session."""
+        """Every command of the session. It reads what was downloaded for it, and only reads it."""
         places = self.places
-        return self._fence(FenceKind.HANDS, writes=(places.copy, places.scratch), copy=places.copy)
+        return self._fence(
+            FenceKind.HANDS,
+            # The home is in the other already: named, it is not theirs to take away or to change
+            # with a link, and the next leg finds the folder it looks for.
+            writes=(places.copy, places.scratch, places.scratch / "home"),
+            reads=(places.fetched,),
+            copy=places.copy,
+        )
 
     def archive(self, *, reads: Sequence[Path] = (), writes: Sequence[Path] = ()) -> Fence:
         """ELA's git: its repository, and for one gesture alone what that gesture names."""
@@ -260,27 +271,31 @@ class Workshop:
     # --- whether they hold --------------------------------------------------------------
 
     async def holds(self, proxy: int) -> str | None:
-        """Before a session: whether every fence it will use holds, asked of the kernel, and the
-        stand-in answers in the fence of Claude Code. ``None`` if so, else the first thing that is
-        not as it must be."""
-        waiting = (
-            (self.hands(), ("/bin/cat",)),
-            (self.archive(), (GIT, "hash-object", "--stdin")),
-        )
-        for fence, argv in waiting:
-            wrong = await self._proved(fence, argv)
-            if wrong is not None:
-                return f"{fence.kind}: {wrong}"
-        return await self.stand_in_answers(self.head(proxy))
+        """Before a session: whether the fence of its commands and the one of ELA's git hold, asked
+        of the kernel, and the stand-in answers in the fence of Claude Code. ``None`` if so, else
+        the first thing that is not as it must be. Claude Code is asked about when it is there
+        (:meth:`is_held`), and who downloads at every download."""
+        wrong = await self._proved(self.hands(), ("/bin/cat",)) or await self.archive_holds()
+        return wrong or await self.stand_in_answers(self.head(proxy))
+
+    async def archive_holds(
+        self, *, reads: Sequence[Path] = (), writes: Sequence[Path] = ()
+    ) -> str | None:
+        """Whether the fence of ELA's git holds, with the folders it is opened besides: asked
+        before a copy is made, too, when there is no session yet."""
+        fence = self.archive(reads=reads, writes=writes)
+        return await self._proved(fence, (GIT, "hash-object", "--stdin"))
 
     async def _proved(self, fence: Fence, argv: tuple[str, ...]) -> str | None:
+        """What is not as it must be, with the name of the fence, or ``None``."""
         where = str(fence.writes[0])
         waiting = Command(
             argv, tuple(self.environment(fence.kind).items()), where, PROOF_SECONDS, GRACE, 400, 0
         )
-        return await self._launcher.proved(
+        wrong = await self._launcher.proved(
             fence, waiting, must_be_shut(fence, self._home), must_be_open(fence)
         )
+        return None if wrong is None else f"{fence.kind}: {wrong}"
 
     async def is_held(self, pid: int, fence: Fence) -> str | None:
         """Whether ``pid`` — Claude Code, started and not trusted with anything yet — is in
@@ -363,9 +378,11 @@ class Workshop:
         seconds: float,
         head: int,
         tail: int = 0,
+        also: Mapping[str, str] = MappingProxyType({}),
     ) -> Ran:
-        """One command of the session, in the copy, with the hands' fence."""
-        environment = tuple(self.environment(FenceKind.HANDS).items())
+        """One command of the session, in the copy, with the hands' fence; ``also`` is what one of
+        ELA's adds to their world."""
+        environment = tuple({**self.environment(FenceKind.HANDS), **also}.items())
         command = Command(
             tuple(argv), environment, str(self.places.copy), seconds, GRACE, head, tail
         )
@@ -380,10 +397,11 @@ class Workshop:
         writes: Sequence[Path] = (),
         seconds: float = 300.0,
     ) -> Ran:
-        """One git of ELA's, in the archive's fence, with no hook and no configuration but its
-        own."""
+        """One git of ELA's, in the archive's fence, with no hook, no configuration but its own,
+        and nothing left behind it: a repository that grows would start its own housekeeping."""
         environment = tuple(self.environment(FenceKind.ARCHIVE).items())
-        argv = (GIT, "-c", "core.hooksPath=/dev/null", *arguments)
+        quiet = ("-c", "core.hooksPath=/dev/null", "-c", "gc.auto=0", "-c", "maintenance.auto=0")
+        argv = (GIT, *quiet, *arguments)
         command = Command(
             argv, environment, str(self.places.archive), seconds, GRACE, 64_000, 4_000
         )
@@ -392,7 +410,9 @@ class Workshop:
     async def download(
         self, manager: str, names: Sequence[str], proxy: WayOut, stop: Halt
     ) -> Ran | None:
-        """The download of ``names``; ``None`` when this Mac has no such manager."""
+        """The download of ``names``, once the kernel says that its fence holds: of the two that
+        have a way out, the one that no session proves. ``None`` when this Mac has no such
+        manager."""
         command = fetcher.command(
             manager,
             names,
@@ -404,7 +424,11 @@ class Workshop:
         )
         if command is None:
             return None
-        return await self._launcher.run(self.fetching(proxy.port), command, stop)
+        fence = self.fetching(proxy.port)
+        wrong = await self._proved(fence, fetcher.waiting(manager, command))
+        if wrong is not None:
+            return Ran(Ending.NOT_STARTED, failure=wrong)
+        return await self._launcher.run(fence, command, stop)
 
     def head_environment(self, proxy: WayOut, term: str = "dumb") -> dict[str, str]:
         """The closed world of Claude Code, in a session and in a login."""

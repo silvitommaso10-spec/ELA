@@ -2,14 +2,16 @@
 
 The user does it, once, in their own terminal: Claude Code prints an address, they open it, and
 paste a code back. **What they type goes from the terminal to Claude Code**: ELA reads only what
-Claude Code prints, passes it on as it is, and keeps none of it. The login ends in a file of the
-folder of the sessions, that ELA never opens: it looks at whether it is there and how big it is.
+Claude Code prints, passes it on as it is, and looks in it for how the login ended; it writes it
+nowhere, and gives back only lines of trouble, with nothing in them that could be a code. The login
+ends in a file of the folder of the sessions, that ELA never opens: it looks at whether it is there
+and how big it is.
 
 **One of five endings, and only one of them is a login.** The exit code does not say it — Claude
 Code leaves with 0 when it is interrupted —, and its own «Login successful» does not say that it
 was kept: on 2026-12-25 it was not.
 
-This fence may listen, as no other may: the browser's answer comes back to a port of this Mac. The
+This fence may listen on any port: the browser's answer comes back to a port of this Mac. The
 kernel cannot be told «only from this Mac», so for as long as it lasts ELA looks at where the
 program listens, and ends it if that is anywhere else.
 """
@@ -42,6 +44,10 @@ LOGIN_SECONDS: Final = 900.0
 REAP_SECONDS: Final = 3.0
 RAW_SECONDS: Final = 0.7
 """How long after its question Claude Code has made the terminal raw: then Ctrl-C is given back."""
+LOOKED_SECONDS: Final = 10.0
+"""How long ``lsof`` has to say where the program listens: past it, nobody is looking."""
+KEPT_BYTES: Final = 20_000
+"""How much of what the program prints is kept of its beginning, and as much of its end."""
 LSOF: Final = "/usr/sbin/lsof"
 _HERE: Final = ("127.0.0.1:", "[::1]:")
 _ASKED: Final = b"/oauth/authorize"
@@ -131,11 +137,13 @@ async def log_in(
             done, waiting = await asyncio.wait(waiting, return_when=asyncio.FIRST_COMPLETED)
             stopped = next((why for one in done if (why := one.result()) is not None), None)
     finally:
-        for one in (*minding, reading):
-            one.cancel()
-        await _ended(process, REAP_SECONDS if stopped in (None, INTERRUPTED) else 0.0)
-        await asyncio.gather(*minding, reading, return_exceptions=True)
-        termios.tcsetattr(keyboard, termios.TCSANOW, before)
+        try:
+            for one in (*minding, reading):
+                one.cancel()
+            await _ended(process, REAP_SECONDS if stopped in (None, INTERRUPTED) else 0.0)
+            await asyncio.gather(*minding, reading, return_exceptions=True)
+        finally:
+            termios.tcsetattr(keyboard, termios.TCSANOW, before)
     outcome = _outcome(process.returncode, bytes(said), stopped, is_kept(places.configuration))
     return LoginEnd(outcome, stopped, _trouble(bytes(said)))
 
@@ -143,7 +151,7 @@ async def log_in(
 def _outcome(code: int | None, said: bytes, stopped: str | None, kept: bool) -> Outcome:
     if _ASKED not in said and stopped != INTERRUPTED:
         return Outcome.NOT_STARTED
-    if _LOST in said and not kept:
+    if _LOST in said:  # whatever file is there: it is the one of before
         return Outcome.NOT_KEPT
     if code != 0 or _DONE not in said or stopped is not None:
         return Outcome.NOT_FINISHED
@@ -159,13 +167,13 @@ async def _read(
     show: Callable[[bytes], None],
     keyboard: int,
 ) -> str | None:
-    """What Claude Code prints, shown as it comes; its last bytes are kept to say how it ended.
+    """What Claude Code prints, shown as it comes; how it began and how it ended are kept.
     After its question the terminal is raw, and Ctrl-C would reach nobody: it is given back."""
     assert process.stdout is not None
     asked = False
     while data := await process.stdout.read(4096):
         said += data
-        del said[:-20_000]
+        del said[KEPT_BYTES:-KEPT_BYTES]
         show(data)
         if not asked and _PASTE in said:
             asked = True
@@ -183,12 +191,15 @@ async def _of_the_fence(workshop: Workshop, pid: int, fence: Fence) -> str | Non
 
 
 async def _only_here(pid: int, listening: Listening) -> str:
-    """Ends when the program listens anywhere but on this Mac."""
+    """Ends when the program listens anywhere but on this Mac, or when nobody can say."""
     pause = 0.5
     while True:
         await asyncio.sleep(pause)
-        elsewhere = [one for one in await listening(pid) if not one.startswith(_HERE)]
-        if elsewhere:
+        try:
+            where = await asyncio.wait_for(listening(pid), LOOKED_SECONDS)
+        except TimeoutError:
+            return "nobody could say where it was listening"
+        if any(not one.startswith(_HERE) for one in where):
             return "it was listening beyond this Mac"
         pause = min(pause * 1.1, 2.0)
 
@@ -226,7 +237,11 @@ async def _listening(pid: int) -> tuple[str, ...]:
         stdout=asyncio.subprocess.PIPE,
         stderr=asyncio.subprocess.DEVNULL,
     )
-    said, _ = await asking.communicate()
+    try:
+        said, _ = await asking.communicate()
+    finally:
+        with suppress(ProcessLookupError):
+            asking.kill()
     return tuple(line[1:] for line in said.decode().split() if line[:1] == "n")
 
 

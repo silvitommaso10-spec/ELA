@@ -8,6 +8,7 @@ There is no clock in the condition: a question never expires.
 
 from __future__ import annotations
 
+from collections.abc import Collection
 from datetime import datetime
 from typing import Any, cast
 
@@ -81,12 +82,12 @@ class SqlQuestionStore:
                 raise QuestionAlreadyAnsweredError(question_id)
             return row_to_question(row)
 
-    async def mark_heard(self, session_id: str, *, now: datetime) -> None:
+    async def mark_heard(self, heard: Collection[QuestionId], *, now: datetime) -> None:
         async with self._sessions() as session, session.begin():
             await session.execute(
                 update(QuestionRow)
                 .where(
-                    QuestionRow.session_id == session_id,
+                    QuestionRow.id.in_(heard),
                     QuestionRow.answer.is_not(None),
                     QuestionRow.heard_at.is_(None),
                 )

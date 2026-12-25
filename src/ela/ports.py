@@ -28,7 +28,7 @@ from __future__ import annotations
 
 import dataclasses
 import re
-from collections.abc import AsyncIterator, Awaitable, Callable, Mapping, Sequence
+from collections.abc import AsyncIterator, Awaitable, Callable, Collection, Mapping, Sequence
 from dataclasses import dataclass
 from datetime import datetime
 from decimal import Decimal
@@ -4208,8 +4208,8 @@ FENCE_NOT_HELD: Final = "project.fence_not_held"
 """The kernel does not say of a fence what it must, or a folder of the project is not what ELA
 made: no session starts (M14.7, ADR 0083 §2)."""
 NOT_CLOSED: Final = "project.not_closed"
-"""Something of a session is still alive after ELA killed it for as long as it does: said to the
-user, and no other session of that project starts."""
+"""Something of a session is still alive after ELA killed it for as long as it does: no other
+session of that project starts until nothing is."""
 NOT_ON_SUBSCRIPTION: Final = "project.not_on_subscription"
 """Claude Code did not start on the user's subscription. ELA never goes on with a key."""
 MODEL_GONE: Final = "project.model_gone"
@@ -4221,7 +4221,8 @@ LOGIN_EXPIRED: Final = "project.login_expired"
 NO_NETWORK: Final = "project.no_network"
 PROVIDER_BUSY: Final = "project.provider_busy"
 COPY_NOT_MADE: Final = "project.copy_not_made"
-"""The copy of the project could not be made, or its work could not be taken out."""
+"""The copy of the project could not be made, or its work could not be taken out: no leg ends with
+it, it is what :meth:`ProjectSession.open` and :meth:`ProjectSession.take_out` say."""
 NO_FENCE: Final = "project.no_fence"
 """This machine has no fence to put a session in, or no Claude Code to start in it: no project works
 here (M14.7, ADR 0083 §2)."""
@@ -4248,7 +4249,7 @@ PROJECT_CODES: Final = frozenset(
         SESSION_STOPPED,
     }
 )
-"""Every way a leg of a project does not end by itself: a closed list, one word each."""
+"""Every way the work on a project does not go as it must: a closed list, one word each."""
 
 
 @dataclass(frozen=True, slots=True)
@@ -4312,7 +4313,7 @@ class ProjectSession(Protocol):
 
     async def open(self, project: ProjectId, source: str | None) -> ErrorMetadata | None:
         """Make the copy the session will work in: of ``source``, a repository of this Mac that is
-        only read, or empty."""
+        only read, or empty. Once: over a copy that is there it is refused, and nothing changes."""
 
     async def work(self, leg: ProjectLeg) -> LegEnd:
         """Run one leg to its end: no process of it is left, or ``closed`` says so."""
@@ -4321,7 +4322,8 @@ class ProjectSession(Protocol):
         """The session's last commit, out of the copy and into ELA's own repository."""
 
     async def stop(self, project: ProjectId) -> bool:
-        """End every process of this project, whoever started it; whether nobody is left."""
+        """End every process of this project, whoever started it, and return when the leg that was
+        going is over: nothing of it starts after. Whether nobody is left."""
 
     async def sweep(self) -> int:
         """At start-up, what a crash left alive: ended. Answers of how many projects something
@@ -4367,5 +4369,6 @@ class QuestionStore(Protocol):
         """Record the answer. :class:`NotFoundError` if there is no such question,
         :class:`QuestionAlreadyAnsweredError` if it has one: two answers at once, one is kept."""
 
-    async def mark_heard(self, session_id: str, *, now: datetime) -> None:
-        """The session heard every answer it had: those that were not marked yet are now."""
+    async def mark_heard(self, heard: Collection[QuestionId], *, now: datetime) -> None:
+        """The answers to these questions were heard by their session, and to no other: one given
+        since is still to be told. One that has no answer, or was marked before, stays as it is."""

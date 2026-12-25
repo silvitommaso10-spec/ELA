@@ -28,6 +28,8 @@ GIVEN: Final = "the work goes on when every question of its session has an answe
 
 
 def _block(question: Mapping[str, Any]) -> str:
+    """One question. Every line of the session's has a bar before it, and every choice is one line:
+    what a session writes cannot look like what ELA says."""
     asked = fields(
         [
             ("question", str(question["id"])[:SHORT]),
@@ -35,8 +37,9 @@ def _block(question: Mapping[str, Any]) -> str:
             ("asked", question["created_at"]),
         ]
     )
-    choices = "".join(f"\n  - {one}" for one in question["choices"])
-    return f"{asked}\n{FRAME}:\n\n{question['text']}{choices}"
+    text = "\n".join(f"  | {line}" for line in question["text"].split("\n"))
+    choices = "".join(f"\n  - {' '.join(one.split())}" for one in question["choices"])
+    return f"{asked}\n{FRAME}:\n\n{text}{choices}"
 
 
 @app.command("list")

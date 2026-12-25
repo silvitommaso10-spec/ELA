@@ -1,10 +1,11 @@
 """What the kernel of macOS says of a process and its fence (M14.7, ADR 0083 §2).
 
-A profile that was written is not a fence that holds. Before a command begins, and before a session
-hears its first word, ELA asks the kernel — ``sandbox_check``, the call the system's own programs
-use — whether that process is in a fence, whether it is **the** fence (the mark, a name only that
-profile may look up), and whether what must be shut is shut. Nothing here trusts a file or an exit
-code.
+A profile that was written is not a fence that holds. ELA asks the kernel — ``sandbox_check``, the
+call the system's own programs use —: before a command begins, whether that process is in a fence,
+and whether it is **the** fence (the mark, a name only that profile may look up); before a session
+hears its first word, and before a copy is made, whether what must be shut is shut as well — for
+Claude Code of its own process, for the others of a program of the same fence that only waits.
+Nothing here trusts a file or an exit code.
 
 The mark is also how a session is ended. Killing the group of a process left five alive, because a
 child may leave its group; the mark cannot be left, because a fence is inherited and never taken
@@ -19,7 +20,7 @@ import asyncio
 import ctypes
 import os
 import signal
-from collections.abc import Callable
+from collections.abc import Callable, Sequence
 from contextlib import suppress
 from typing import Any, Final, Literal
 
@@ -73,31 +74,38 @@ class Seatbelt:
     def holds(self, pid: int, mark: str) -> bool:
         """Whether ``pid`` is in the fence that carries ``mark``: it may look the mark up, and may
         not look up a name no profile declares — which a process with no fence could."""
-        return (
-            self.fenced(pid)
-            and self.may(pid, ("mach-lookup", "name", mark))
-            and not self.may(pid, ("mach-lookup", "name", _UNDECLARED))
-        )
-
-    def marked(self, mark: str) -> tuple[int, ...]:
-        """Every process of this user in the fence of ``mark``, now."""
-        return tuple(pid for pid in self._pids() if self.holds(pid, mark))
+        return self._in_one_of(pid, (mark,))
 
     async def close(self, *marks: str, within: float = CLOSE_SECONDS) -> bool:
-        """End every process of the fences of ``marks``; whether nobody is left."""
+        """End every process of the fences of ``marks``; whether nobody is left.
+
+        Each is killed as soon as it is found, and while there is somebody no time is let go by: a
+        program that is born again and again runs against this, and every millisecond is its own."""
         clock = asyncio.get_running_loop().time
         deadline = clock() + within
         quiet = 0
         while quiet < QUIET_ROUNDS:
             if clock() >= deadline:
                 return False
-            found = [pid for mark in marks for pid in self.marked(mark)]
-            quiet = 0 if found else quiet + 1
-            for pid in found:
-                with suppress(ProcessLookupError):
-                    os.kill(pid, signal.SIGKILL)
-            await asyncio.sleep(ROUND_SECONDS)
+            pids, found = self._pids(), False
+            for pid in pids:
+                if self._in_one_of(pid, marks):
+                    found = True
+                    with suppress(ProcessLookupError):
+                        os.kill(pid, signal.SIGKILL)
+            # ELA's own process is always there: a list without it is no answer, and «nobody» is not
+            # what it says.
+            quiet = quiet + 1 if not found and os.getpid() in pids else 0
+            await asyncio.sleep(0 if found else ROUND_SECONDS)
         return True
+
+    def _in_one_of(self, pid: int, marks: Sequence[str]) -> bool:
+        """The cheapest question first: nearly every process of a Mac is in no fence of ELA's."""
+        return (
+            self.fenced(pid)
+            and not self.may(pid, ("mach-lookup", "name", _UNDECLARED))
+            and any(self.may(pid, ("mach-lookup", "name", mark)) for mark in marks)
+        )
 
     def _pids(self) -> list[int]:
         size = ctypes.sizeof(ctypes.c_int)

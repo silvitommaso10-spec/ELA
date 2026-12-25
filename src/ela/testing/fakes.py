@@ -19,7 +19,15 @@ from __future__ import annotations
 import asyncio
 import contextlib
 import json
-from collections.abc import AsyncIterator, Awaitable, Callable, Iterable, Mapping, Sequence
+from collections.abc import (
+    AsyncIterator,
+    Awaitable,
+    Callable,
+    Collection,
+    Iterable,
+    Mapping,
+    Sequence,
+)
 from dataclasses import dataclass, field, replace
 from datetime import UTC, datetime, timedelta
 from decimal import Decimal
@@ -90,6 +98,7 @@ from ela.domain import (
 )
 from ela.ports import (
     ANNOUNCED_FIELDS,
+    COPY_NOT_MADE,
     DOWNLOAD_GESTURE,
     HELD,
     HELD_IN_PART,
@@ -894,9 +903,9 @@ class FakeQuestionStore:
         self._questions[question_id] = answered
         return answered
 
-    async def mark_heard(self, session_id: str, *, now: datetime) -> None:
-        for one in await self.of_session(session_id):
-            if one.answer is not None and one.heard_at is None:
+    async def mark_heard(self, heard: Collection[QuestionId], *, now: datetime) -> None:
+        for one in await self.unheard():
+            if one.id in heard:
                 self._questions[one.id] = one.model_copy(update={"heard_at": now})
 
 
@@ -2895,7 +2904,10 @@ class FakeProjectSession:
         self._stops: dict[ProjectId, asyncio.Event] = {}
 
     async def open(self, project: ProjectId, source: str | None) -> ErrorMetadata | None:
+        again = any(project == one for one, _ in self.opened)
         self.opened.append((project, source))
+        if again:
+            return ErrorMetadata(code=COPY_NOT_MADE, message="this project has its copy already")
         return self._unopened
 
     async def work(self, leg: ProjectLeg) -> LegEnd:
@@ -2923,6 +2935,8 @@ class FakeProjectSession:
         self.stopped.append(project)
         if project in self._stops:
             self._stops[project].set()
+        while project in self._stops:  # until the leg is over, as the real one
+            await asyncio.sleep(0)
         return True
 
     async def sweep(self) -> int:

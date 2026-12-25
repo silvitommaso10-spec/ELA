@@ -15,6 +15,7 @@ from __future__ import annotations
 
 import hashlib
 import os
+import secrets
 import shutil
 from pathlib import Path
 from typing import Final
@@ -59,21 +60,25 @@ def whole(program: Path) -> bool:
 
 
 def install(folder: Path, *, shipped: Path = SHIPPED) -> Path | None:
-    """The stand-in in ``folder``, under its name: installed once, and left alone when it is whole
-    — a new copy is a new program for macOS, which looks at it again. ``None`` if it cannot be
-    there whole: then no session starts."""
+    """The stand-in in ``folder``, under its name: installed once, and left alone after — a new copy
+    is a new program for macOS, which looks at it again. ``None`` if it cannot be there whole, and
+    then no session starts. **One that changed is not put right**: no fence writes there, so
+    whoever changed it was not a session, and the user is who has to know (decision 66)."""
     program = folder / NAME
-    if whole(program):
-        return program
+    if os.path.lexists(program):
+        return program if whole(program) else None
     if not whole(shipped):
         return None
     try:
         folder.mkdir(mode=0o700, parents=True, exist_ok=True)
-        fresh = folder / f".{NAME}.new"
-        fresh.unlink(missing_ok=True)
-        shutil.copyfile(shipped, fresh)
-        fresh.chmod(0o500)
-        os.replace(fresh, program)
+        # A name of its own: two that install at once are two copies, and the last one stays.
+        fresh = folder / f".{NAME}.{secrets.token_hex(8)}"
+        try:
+            shutil.copyfile(shipped, fresh)
+            fresh.chmod(0o500)
+            os.replace(fresh, program)
+        finally:
+            fresh.unlink(missing_ok=True)
     except OSError:
         return None
     return program if whole(program) else None

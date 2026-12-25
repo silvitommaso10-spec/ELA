@@ -660,6 +660,12 @@ pattern: the schema of a capability is copied into what a policy was born under,
 would stop the policies of the user from covering."""
 
 
+def _as_the_volume_reads(path: Path) -> Path:
+    """``path`` where it really leads, in the one spelling of its capitals: for the volume of a Mac
+    ``~/.Claude`` is ``~/.claude``."""
+    return Path(str(path.resolve()).casefold())
+
+
 class ProjectSettings(BaseSettings):
     """Where the sessions that work on a project live (M14.7, ADR 0083 §3).
 
@@ -695,8 +701,8 @@ class ProjectSettings(BaseSettings):
     @model_validator(mode="after")
     def _not_the_user_s_own(self) -> ProjectSettings:
         if self.claude_config_dir is not None:
-            theirs = (Path.home() / ".claude").resolve()
-            chosen = self.claude_config_dir.resolve()
+            theirs = _as_the_volume_reads(Path.home() / ".claude")
+            chosen = _as_the_volume_reads(self.claude_config_dir)
             if chosen == theirs or theirs in chosen.parents or chosen in theirs.parents:
                 raise ValueError(
                     "ELA_CLAUDE_CONFIG_DIR cannot be, hold or be inside your own ~/.claude: the "
@@ -1405,7 +1411,7 @@ class Settings(BaseModel):
 
     @property
     def tools_dir(self) -> Path:
-        """Where ELA installs the program it carries for those sessions (ADR 0083 §8)."""
+        """Where ELA installs the program it carries for those sessions (ADR 0083 §3)."""
         return self.captures.capture_dir.parent / "tools"
 
     def ela_s_own(self) -> dict[str, Path]:

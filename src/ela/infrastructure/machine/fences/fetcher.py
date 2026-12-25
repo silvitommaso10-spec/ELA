@@ -2,8 +2,8 @@
 
 The hands have no network, so that no program of the project can send the project out. Somebody has
 to fetch what the project is built with, and it is a fence of its own: it sees the names it is
-asked for and an empty folder, it reaches the declared sites through its proxy, and **it does not
-see the copy**. What it brings back the hands install, with no network.
+asked for and the folder of what it has fetched before, it reaches the declared sites through its
+proxy, and **it does not see the copy**. What it brings back the hands install, with no network.
 
 **And it runs nothing it brings.** An installer runs programs of the packages: npm the scripts of
 an installation, pip the ``setup.py`` of a source. npm is told not to, and they run later, in the
@@ -11,9 +11,8 @@ hands; pip is told to take only what is already built, and refuses a source with
 Measured with two false indexes before this was written: a script that leaves a mark leaves it in
 the hands and never here.
 
-**What is left, and is said on the page of the yes**: the names are the session's words, and a name
-can carry a few of them out. So a name is a name — :func:`refused` — and never an address, a path
-or an option.
+**What is left**: the names are the session's words, and a name can carry a few of them out. So a
+name is a name — :func:`refused` — and never an address, a path, a file or an option.
 """
 
 from __future__ import annotations
@@ -48,6 +47,8 @@ _NPM: Final = re.compile(
     r"(@(\^|~|>=|<=|>|<)?[A-Za-z0-9][A-Za-z0-9.+-]*)?"
 )
 _GRAMMAR: Final = {"pip": _PIP, "npm": _NPM}
+_FILES: Final = (".tgz", ".tar", ".tar.gz", ".tar.bz2", ".zip", ".whl")
+"""How the name of a file ends: both managers would read it as a path."""
 
 
 class Toolchain:
@@ -99,12 +100,19 @@ def refused(manager: str, names: Sequence[str]) -> str | None:
     if not 0 < len(names) <= NAMES_MOST:
         return f"name between one and {NAMES_MOST} packages at a time"
     for name in names:
-        if len(name) > NAME_CHARS or grammar.fullmatch(name) is None:
+        a_file = name.casefold().endswith(_FILES)
+        if len(name) > NAME_CHARS or a_file or grammar.fullmatch(name) is None:
             return (
                 f"{name[:NAME_CHARS]!r} is not the name of a package with, at most, its version: "
                 "an address, a path or an option is not fetched"
             )
     return None
+
+
+def waiting(manager: str, command: Command) -> tuple[str, ...]:
+    """The program of ``command``, that only reads its input: what the fence is proved with."""
+    reads = ("-I", "-c", "import sys; sys.stdin.read()") if manager == "pip" else ("-",)
+    return (command.argv[0], *reads)
 
 
 def command(

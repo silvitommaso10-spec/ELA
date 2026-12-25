@@ -36,6 +36,7 @@ CLIENTS: Final = 64
 REQUEST_SECONDS: Final = 10.0
 CONNECT_SECONDS: Final = 10.0
 IDLE_SECONDS: Final = 600.0
+REST_SECONDS: Final = 0.01
 REQUEST_BYTES: Final = 8192
 NOTES: Final = 200
 """How many different things it says at most: a client that asks for a new name each time does not
@@ -169,11 +170,15 @@ def main(arguments: Sequence[str], *, input_: IO[bytes], out: IO[str]) -> None:
             room.release()
 
     def accept() -> None:
-        with suppress(OSError):
-            while True:
-                room.acquire()
+        while listening.fileno() >= 0:
+            room.acquire()
+            try:
                 client, _ = listening.accept()
-                threading.Thread(target=one, args=(client,), daemon=True).start()
+            except OSError:  # one that went away before it was let in: the next one is
+                room.release()
+                time.sleep(REST_SECONDS)
+                continue
+            threading.Thread(target=one, args=(client,), daemon=True).start()
 
     threading.Thread(target=accept, daemon=True).start()
     while input_.read(1):

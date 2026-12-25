@@ -6,13 +6,14 @@ them. So the copy is made once, by ELA's git, from nothing; from then on only th
 work comes out as **a bundle the hands write on their output**: objects and one name, no
 configuration. ELA reads it with a cap, and its own repository takes it in with the check of the
 objects on, in a fence that does not see the copy. The way in is a bundle too: git reaches another
-repository through a shell, and the archive's fence has none. Twenty-four
-of these vectors were made to fire inside the hands' fence and left no mark on this way out
-(measured on 2026-12-25).
+repository through a shell, and the archive's fence has none. Twenty-four of these vectors were made
+to fire inside the hands' fence and left no mark outside it, and this way out starts none of them
+(``test_git_vectors.py``).
 """
 
 from __future__ import annotations
 
+import os
 import re
 import secrets
 from dataclasses import dataclass
@@ -53,8 +54,16 @@ class Copies:
 
     async def open(self, source: Path | None, stop: Halt) -> Taken:
         """Make both: ELA's, from ``source`` — a repository on this Mac, only read — or empty, and
-        the copy from ELA's. The commit is the one the work starts from."""
+        the copy from ELA's. The commit is the one the work starts from. **Once**: over a copy that
+        is there already ELA's git would put the work back to where it began."""
         places = self._shop.places
+        if os.path.lexists(places.copy / ".git"):
+            return Taken(None, "this project has its copy already")
+        read = () if source is None else (source,)
+        for reads, writes in (((), ()), (read, ()), ((), (places.copy,))):
+            wrong = await self._shop.archive_holds(reads=reads, writes=writes)
+            if wrong is not None:
+                return Taken(None, wrong)
         born = ("init", "--quiet", "--bare", "--template=", "--initial-branch=base", ".")
         made = await self._each((born,), stop)
         if made is None:
@@ -104,12 +113,16 @@ class Copies:
             stop,
             seconds=BUNDLE_SECONDS,
             head=self._most,
+            # The hands have a home, and may have written there what a git obeys. This one is
+            # ELA's: it has no configuration but the copy's, which they cannot write.
+            also={"GIT_CONFIG_GLOBAL": "/dev/null"},
         )
         if wrote.stdout.total > self._most:
             return Taken(None, f"the work is more than {self._most} bytes")
         if wrote.ending is not Ending.EXITED or wrote.code != 0:
             if b"empty bundle" in wrote.stderr.head:
-                return Taken(base.commit)
+                back = await self._each((("update-ref", WORK, base.commit),), stop)
+                return Taken(base.commit) if back is None else back
             return _refused(("bundle", "create"), wrote)
         arrived = self._shop.places.archive / f"arrived-{secrets.token_hex(8)}"
         arrived.write_bytes(wrote.stdout.head)

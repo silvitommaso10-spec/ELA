@@ -67,7 +67,7 @@ class Said:
     """What the messages of a leg carried, as they came."""
 
     limits: Mapping[str, Any] | None = None
-    """The last ``rate_limit_event`` that said «rejected»."""
+    """The last ``rate_limit_event``, when it said that the plan's window is used up."""
     trouble: str | None = None
     """The ``error`` of the last message of an API error."""
     status: int | None = None
@@ -75,6 +75,8 @@ class Said:
     failed: bool = True
     """Whether the result said it failed; true until there is a result."""
     subtype: str = "no result"
+    foreign: bool = False
+    """Whether the session said it has a key, or tools that are not ELA's."""
     record_gone: bool = False
     """Whether Claude Code said that it has no record of the session it was to go on from."""
 
@@ -133,19 +135,21 @@ def refused_start(
 
 def error_of(said: Said) -> tuple[ErrorMetadata | None, datetime | None]:
     """How the leg went wrong, if it did, and when a used-up window comes back."""
+    if said.foreign:
+        words = "Claude Code named a key, or tools that are not ELA's"
+        return _error(NOT_ON_SUBSCRIPTION, words), None
     if not said.failed:
         return None, None
     if said.record_gone:
         return _error(RECORD_GONE, "Claude Code has no record of that session any more"), None
     if said.trouble == "rate_limit" or said.limits is not None:
         back = (said.limits or {}).get("resetsAt")
-        returns = datetime.fromtimestamp(back, UTC) if isinstance(back, int) else None
-        return _error(LIMITS_REACHED, "the plan's window is used up"), returns
+        return _error(LIMITS_REACHED, "the plan's window is used up"), _moment(back)
     if said.trouble == "authentication_failed":
         return _error(LOGIN_EXPIRED, "the provider does not take the login"), None
     if said.trouble == "model_not_found":
         return _error(MODEL_GONE, "the provider does not have the model of this project"), None
-    if said.status == 529 or (said.status is not None and said.status >= 500):
+    if isinstance(said.status, int) and said.status >= 500:
         return _error(PROVIDER_BUSY, f"the provider answered {said.status}"), None
     if said.trouble == "server_error" and said.status is None:
         return _error(NO_NETWORK, "the provider could not be reached"), None
@@ -153,6 +157,15 @@ def error_of(said: Said) -> tuple[ErrorMetadata | None, datetime | None]:
         _error(SESSION_BROKE, f"the session ended {said.subtype}: {said.trouble} {said.status}"),
         None,
     )
+
+
+def _moment(told: object) -> datetime | None:
+    """A moment of the provider's, in seconds. One written in any other way is no moment: a leg
+    has questions to bring back, and does not fall over a number."""
+    try:
+        return datetime.fromtimestamp(told, UTC) if isinstance(told, int) else None
+    except (OverflowError, OSError, ValueError):
+        return None
 
 
 def _error(code: str, message: str) -> ErrorMetadata:

@@ -106,15 +106,16 @@ class ProjectRoom:
         self, project: ProjectId, source: str | None, prompt: str, model: str
     ) -> ErrorMetadata | None:
         """Make the project's copy, and start its first leg; or why there is no copy."""
-        wrong = await self._sessions.open(project, source)
+        async with self._turns.setdefault(project, asyncio.Lock()):
+            wrong = await self._sessions.open(project, source)
         if wrong is None:
             self._start(ProjectLeg(project, prompt, INSTRUCTIONS, model))
         return wrong
 
     async def go_on(self, session_id: str) -> bool:
         """Start the leg that carries a session its answers. ``False``, and nothing starts, while
-        one of its questions is still open, when it has nothing to hear, and when that leg is going
-        already."""
+        one of its questions is still open, when it has nothing to hear, and when a leg of it is
+        going already: that one looks again when it ends."""
         asked = await self._questions.of_session(session_id)
         unheard = [one for one in asked if one.heard_at is None]
         if self._closing or session_id in self._going:
@@ -124,7 +125,10 @@ class ProjectRoom:
         self._going.add(session_id)
         last = unheard[-1]
         self._start(
-            ProjectLeg(last.project_id, answers_told(unheard), INSTRUCTIONS, last.model, session_id)
+            ProjectLeg(
+                last.project_id, answers_told(unheard), INSTRUCTIONS, last.model, session_id
+            ),
+            tuple(one.id for one in unheard),
         )
         return True
 
@@ -147,13 +151,19 @@ class ProjectRoom:
                 await asyncio.wait(waited)
         await asyncio.gather(*stops, *legs)
 
-    def _start(self, leg: ProjectLeg) -> None:
-        going = asyncio.ensure_future(self._leg(leg))
+    def _start(self, leg: ProjectLeg, told: tuple[QuestionId, ...] = ()) -> None:
+        going = asyncio.ensure_future(self._leg(leg, told))
         self._legs[going] = leg.project
         going.add_done_callback(self._legs.pop)
 
-    async def _leg(self, leg: ProjectLeg) -> None:
-        """One leg, from its turn to its row in the audit."""
+    async def _leg(self, leg: ProjectLeg, told: tuple[QuestionId, ...]) -> None:
+        """One leg, from its turn to its row in the audit; ``told`` are the questions whose answers
+        it carries.
+
+        While the leg writes what it asked nobody starts another for its session: a question
+        answered at once would go without the one written after it. It is this leg that looks, when
+        it is over, at what was answered meanwhile."""
+        mine = set() if leg.resume is None else {leg.resume}
         try:
             async with self._turns.setdefault(leg.project, asyncio.Lock()):
                 begun = self._clock.now()
@@ -162,9 +172,12 @@ class ProjectRoom:
                 if gone:
                     prompt = f"{_RECORD_LOST}\n\n{leg.prompt}"
                     end = await self._worked(replace(leg, prompt=prompt, resume=None))
+                if end.session_id is not None:
+                    mine.add(end.session_id)
+                    self._going.add(end.session_id)
                 asked = await self._kept(leg, end)
-                if leg.resume is not None and end.error is None:
-                    await self._questions.mark_heard(leg.resume, now=self._clock.now())
+                if told and end.error is None:
+                    await self._questions.mark_heard(told, now=self._clock.now())
                 seconds = (self._clock.now() - begun).total_seconds()
                 payload: dict[str, JsonValue] = {
                     "project_id": str(leg.project),
@@ -189,7 +202,10 @@ class ProjectRoom:
                     )
                 )
         finally:
-            self._going.discard(leg.resume or "")
+            self._going -= mine
+        if asked or end.error is None:  # one that went wrong would hear the same, and for ever
+            for session_id in sorted(mine):
+                await self.go_on(session_id)
 
     async def _worked(self, leg: ProjectLeg) -> LegEnd:
         """The leg; nothing starts once ELA is closing."""

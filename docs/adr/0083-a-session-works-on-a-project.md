@@ -14,7 +14,8 @@ codice e lancia comandi che ELA non ha scelto: chiedere un sì a ognuno vorrebbe
 sapere che cosa farà non si può. **Ciò che la tiene al suo posto è quindi il kernel**, non la lettura dei comandi: il sì è sul progetto, e il
 recinto dice che cosa quel sì copre. E la sessione è sull'**abbonamento dell'utente**: ELA non paga niente, e niente di lei passa dalla chiave.
 
-Le misure sono nella SPEC (M1–M12): ogni fatto scritto qui è stato visto sul kernel di questo Mac, e un test lo rifà.
+Le misure sono nella SPEC (M1–M12): ogni fatto scritto qui è stato visto su questo Mac. Ciò che ELA promette lo rifà un test; di quattro fatti che la guidano no, e sono solo misure: il
+costo dichiarato dopo una ripresa, il «no» del kernel su un percorso che non c'è, i nomi che un comando indovina sopra la copia, e la storia con dentro un nome vietato.
 
 ## Decisione
 
@@ -27,30 +28,33 @@ parte. Un recinto per mestiere, perché uno solo non tiene: un comando della ses
 | Recinto | Chi ci sta | Che cosa non ha |
 |---|---|---|
 | `head` | Claude Code, senza strumenti suoi | la copia, una shell, l'ascolto, il terminale; esce solo dal suo proxy |
-| `login` | Claude Code mentre l'utente fa il login a mano | la copia, una shell; è il solo con il terminale e l'ascolto |
-| `hands` | ogni comando della sessione | il login, la rete |
+| `login` | Claude Code mentre l'utente fa il login a mano | la copia, una shell; è il solo con il terminale, e può ascoltare su ogni porta |
+| `hands` | ogni comando della sessione | il login, la rete; al più le porte di prova, che oggi nessuno apre |
 | `judge` | chi legge il lavoro e lo giudica | ogni scrittura, la rete |
 | `preview` | il browser delle foto | la copia; vede solo la porta di prova |
-| `archive` | il git di ELA | la copia, la rete, una shell |
+| `archive` | il git di ELA | la rete, una shell; la copia, salvo mentre la fa |
 | `fetch` | chi scarica i pacchetti | la copia; esce solo dal suo proxy |
 
-**Regola di architettura 78**, `a-fence-is-written-in-one-place`: nessun altro modulo scrive il linguaggio di un recinto, lancia `sandbox-exec` o apre la
-strada dei certificati finti, che è dei test. `judge` e `preview` hanno il recinto e i loro test sul kernel, e **nessun chiamante fino al secondo blocco**.
+**Regola di architettura 78**, `a-fence-is-written-in-one-place`: nessun altro modulo scrive il linguaggio di un recinto, nomina `sandbox-exec` — la sessione e il
+login, che li avvia qualcun altro, ne prendono il nome da lì — o apre la strada dei certificati finti, che è dei test. `judge` e `preview` hanno il recinto e i loro test sul kernel, e **nessun chiamante fino al secondo blocco**.
 
 ### 2. Il marchio, e le domande al kernel
 
-**Un profilo scritto non è un recinto che tiene.** Prima che un comando cominci, e prima che una sessione senta la prima parola, ELA chiede al kernel
-(`sandbox_check`) se quel processo è in un recinto, se è **il suo** — il marchio, un nome che solo quel profilo può cercare —, e se ciò che deve essere
-chiuso è chiuso. **Un comando nasce fermo**: è già nel recinto e aspetta una parola, che ELA dice solo dopo la risposta. **Un recinto che non tiene non
+**Un profilo scritto non è un recinto che tiene.** ELA lo chiede al kernel (`sandbox_check`), e le domande sono due. **Di chi è questo processo**: se è in un recinto, e se è **il suo** — il
+marchio, un nome che solo quel profilo può cercare. Si chiede di ogni programma, a ogni avvio. **Che cosa gli è permesso**: se ciò che deve essere chiuso è chiuso. Si chiede prima di ogni gamba: di Claude
+Code sul suo stesso processo, prima che senta una parola; delle mani e del git di ELA su un programma dello stesso recinto che aspetta e non fa altro; di chi scarica prima di ogni scaricamento, e del git di
+ELA anche prima di fare una copia, con le cartelle che gli si aprono. **Un comando della sessione nasce fermo**: è già nel recinto e aspetta una parola, che ELA dice solo dopo aver visto il marchio. Il git di
+ELA e chi scarica non hanno una shell in cui aspettare: partono, e uno che il kernel non riconosce muore. **Un recinto che non tiene non
 fa partire niente** (`project.fence_not_held`), e dove il kernel non ha recinti da dare nessun progetto lavora (`project.no_fence`): niente finge di esserlo.
 
 **Il marchio è l'id del progetto**, `ela.fence.<recinto>.<32 cifre>`: non è un segreto, e così ciò che un crash di ELA lascia vivo si ritrova dal
 progetto, senza niente da ricordare. È anche come si finisce una sessione: un figlio può lasciare il suo gruppo, un recinto no. ELA uccide chi risponde al
-marchio finché non risponde nessuno per venticinque giri di fila; dopo dieci secondi l'esito è «non chiuso», e mai «chiuso» (`project.not_closed`).
+marchio, appena lo trova, finché non risponde nessuno per venticinque giri di fila; dopo dieci secondi l'esito è «non chiuso», e mai «chiuso» (`project.not_closed`). Anche una catena
+di programmi che rinascono finisce così. **Un «ferma» dura finché la gamba è finita**: ciò che stava per partire è finito anche lui. E dopo aver tirato fuori il lavoro si chiude di nuovo.
 
 Tre limiti della domanda, misurati: su un percorso che non c'è il kernel dice «no» a chiunque, quindi si chiede di percorsi che ci sono; una
 stringa del profilo oltre circa mille caratteri non si legge, quindi un percorso ne ha al più cinquecento; e **sulla rete la domanda sa solo se è aperta
-a tutti** — che un recinto raggiunga la sua porta e nessun'altra lo provano i test, che ci provano.
+a tutti** — che un recinto con una strada raggiunga la sua porta e nessun'altra lo provano i test, che bussano a due.
 
 ### 3. Le cartelle, e il sostituto di `security`
 
@@ -61,7 +65,8 @@ scrive niente —, e la seconda non è, non contiene e non sta dentro la `~/.cla
 
 **Il sostituto**: prima di salvare il login Claude Code chiede a `security` se il portachiavi ne ha già uno, e un `security` che non può partire gli fa
 perdere il login. I recinti di Claude Code trovano per primo un programma di ELA con quel nome, che risponde «non c'è» (44) e non fa altro; quello vero
-resta chiuso. Sorgente, binario e impronta sono nel repository, un test lo smonta, e prima di ogni sessione ELA prova che risponde. **Regge su come è fatta una versione di
+resta chiuso. Sorgente, binario e impronta sono nel repository, un test lo smonta, e prima di ogni sessione ELA prova che risponde. Si installa una volta, in una cartella che porta la sua
+impronta nel nome: **uno cambiato non si rimette a posto, ferma tutto** (`project.fence_not_held`), perché nessun recinto può scrivere lì e chi l'ha cambiato non è una sessione. **Regge su come è fatta una versione di
 Claude Code**: la suite è rossa quando il lock ne nomina una con cui la prova non è stata rifatta (decisione 72).
 
 ### 4. La sola uscita: il proxy
@@ -72,21 +77,21 @@ e quanti byte. Ogni attesa ha una fine, e finisce con ELA, in qualunque modo ELA
 
 ### 5. Chi scarica non vede la copia, e non esegue niente
 
-Le mani non hanno rete, così nessun programma del progetto può mandarlo fuori. I pacchetti li prende un recinto suo, che vede i nomi chiesti e una
-cartella vuota; le mani li installano senza rete. **E non esegue niente di ciò che porta**: a npm è detto di non lanciare gli script, a pip di prendere solo il già costruito.
+Le mani non hanno rete, così nessun programma del progetto può mandarlo fuori. I pacchetti li prende un recinto suo, che vede i nomi chiesti e la
+cartella di ciò che ha già scaricato; le mani, che quella cartella la leggono soltanto, se li copiano e li installano senza rete. **E non esegue niente di ciò che porta**: a npm è detto di non lanciare gli script, a pip di prendere solo il già costruito.
 Misurato con due indici finti: uno script che lascia un segno lo lascia nelle mani, e mai qui. **Che cosa resta**: i nomi sono parole della sessione, e un nome
-può portarne fuori qualcuna. Quindi un nome è un nome, mai un indirizzo, un percorso o un'opzione. **Oggi nessun sito è aperto**: quali può usare un progetto è
+può portarne fuori qualcuna. Quindi un nome è un nome, mai un indirizzo, un percorso, un file o un'opzione. **Oggi nessun sito è aperto**: quali può usare un progetto è
 parte del sì al progetto, che è del secondo blocco.
 
 ### 6. La copia, e come ne esce il lavoro
 
 **ELA non lancia mai il suo git su una copia che la sessione ha toccato**: un repository porta programmi nella sua configurazione, e git li avvia. La copia la fa
-una volta il git di ELA, dal niente; da lì la usano solo le mani. Il lavoro esce come **un fascio che le mani scrivono sulla loro uscita** — oggetti e un nome, nessuna
-configurazione —, letto con un tetto, e il repository di ELA lo prende controllando gli oggetti, in un recinto che la copia non la vede. **Ventiquattro vettori di git**, ognuno fatto
+una volta il git di ELA, dal niente, e una seconda volta è rifiutata; da lì la usano solo le mani. Il lavoro esce come **un fascio che le mani scrivono sulla loro uscita** — oggetti e un nome, nessuna
+configurazione, e nessuna di quelle che le mani si sono scritte in casa —, letto con un tetto, e il repository di ELA lo prende controllando gli oggetti, in un recinto che la copia non la vede. **Ventiquattro vettori di git**, ognuno fatto
 scattare dentro il recinto delle mani, non hanno lasciato un segno fuori (`tests/infrastructure/machine/fences/test_git_vectors.py`). Il repository dell'utente è solo letto.
 
-Nelle mani non si creano, con qualunque maiuscola, i nomi `.git`, `.claude`, `.mcp.json` e `HEAD`: `git rebase`, che ne crea uno, nella copia non va. Il rifiuto è
-spiegato alla sessione, che se no ci girerebbe intorno.
+Nelle mani non si creano, con qualunque maiuscola, i nomi `.git`, `.claude`, `.mcp.json` e `HEAD`, né una cartella dentro il `.git` della copia: `git rebase`, che ne vuole una, nella copia non va. Il
+rifiuto è spiegato alla sessione, che se no ci girerebbe intorno.
 
 ### 7. La sessione
 
@@ -96,6 +101,12 @@ progetto, il testo, le istruzioni, il modello, la sessione da riprendere —, e 
 **Prima della prima parola ELA legge tre cose**: dal kernel, che il processo sia nel recinto; da Claude Code, che il conto sia un abbonamento, e che il modello
 sia fra i suoi. **I piani ammessi sono due, `Claude Pro` e `Claude Max`**: una chiave si presenta come «Claude API», un piano di un'organizzazione può essere pagato a consumo, e un piano che Claude
 Code non conosce si chiama «Claude subscription». ELA non prosegue mai con una chiave (`project.not_on_subscription`), e non sceglie un altro modello (`project.model_gone`).
+**E un sì all'abbonamento non è un sì al consumo**: un conto può avere acceso l'uso extra, e allora, finita la finestra, il fornitore va avanti a pagamento e Claude Code lavora senza
+fermarsi. Lo scrive in un campo, ed ELA lì finisce la sessione (`project.limits_reached`), prima della chiamata dopo.
+
+**Le parole di una gamba sono parole**: la domanda di una sessione le torna come primo messaggio della gamba dopo, e Claude Code in un messaggio apre per il modello il file nominato
+dopo una «@» — il login, per primo, che sta nel suo recinto —, ed esegue ciò che comincia con «/». ELA gli dice di non farlo (`verbatim_prompts`), e un test col binario vero lo rifà. Ciò che
+Claude Code scrive accanto ai messaggi non arriva a nessuno: può avere dentro parole della sessione.
 
 **Gli strumenti sono di ELA, e Claude Code non ne ha di suoi**:
 
@@ -109,7 +120,7 @@ Code non conosce si chiama «Claude subscription». ELA non prosegue mai con una
 | `fetch` | `fetch` | chiede un pacchetto a chi scarica (§5) |
 | `ask` | nessun processo | si ferma e chiede all'utente (§9) |
 
-**Come finisce una gamba**: da sé, o con uno di questi codici e nessun altro.
+**Come finisce una gamba**: da sé, o con uno di questi codici e nessun altro. `project.copy_not_made` non è di una gamba: è della copia, quando si fa e quando il lavoro ne esce.
 
 | Codice | Che cosa vuol dire |
 |---|---|
@@ -119,7 +130,7 @@ Code non conosce si chiama «Claude subscription». ELA non prosegue mai con una
 | `project.not_on_subscription` | non è un abbonamento |
 | `project.model_gone` | il modello scelto non c'è più |
 | `project.login_expired` | non c'è un login, o il fornitore non lo prende |
-| `project.limits_reached` | la finestra del piano è finita; torna da sé, all'ora detta |
+| `project.limits_reached` | la finestra del piano è finita; torna da sé, all'ora detta. Anche quando il fornitore andrebbe avanti a pagamento |
 | `project.no_network` | la rete non c'è |
 | `project.provider_busy` | il fornitore è sovraccarico |
 | `project.record_gone` | il registro della sessione da riprendere non c'è più |
@@ -130,11 +141,12 @@ Code non conosce si chiama «Claude subscription». ELA non prosegue mai con una
 Il costo che Claude Code dichiara è di **tutta** la sessione, resta scritto e non è addebitato a nessuno.
 
 **Che cosa Claude Code dice al modello da sé**, visto dal modello finto con il binario vero: **l'indirizzo e-mail del conto**, e la cartella in cui parte — quella vuota di ELA,
-con l'id del progetto nel percorso. Nessuna variabile documentata lo toglie. Lo tiene `test_what_claude_code_tells_the_model_by_itself`: il giorno che cambia, si vede.
+con l'id del progetto nel percorso. Le due variabili documentate che sembravano toglierlo, provate, non lo tolgono. Lo tiene `test_what_claude_code_does_with_a_prompt_and_what_it_adds`: il giorno che cambia, si vede.
 
 ### 8. Il login
 
-Lo fa l'utente, una volta, a mano, in un recinto suo: ciò che scrive va dal terminale a Claude Code, ed ELA non ne tiene niente. Finisce in un file che ELA **non apre mai**: guarda se
+Lo fa l'utente, una volta, a mano, in un recinto suo: ciò che scrive va dal terminale a Claude Code. ELA legge ciò che Claude Code stampa, per capire com'è finita: non lo scrive da nessuna parte, e rende solo le
+righe che parlano di un guasto, senza indirizzi né niente che possa essere un codice. Finisce in un file che ELA **non apre mai**: guarda se
 c'è e quanto è grande. **Cinque esiti, e uno solo è un login**: salvato; non partito; non finito; finito e non salvato; finito senza un file. Quel recinto può ascoltare, e il kernel
 non sa dire «solo da questo Mac»: finché dura, ELA guarda dove ascolta, e lo finisce se è altrove. **Il comando dell'utente arriva nel secondo blocco**, con la pagina del sì.
 
@@ -170,7 +182,8 @@ dove l'utente raggiunge ELA — la gemella della 19. Le due rotte sono del solo 
 
 **La risposta è scritta prima, il lavoro riprende dopo** (l'ordine di ADR 0015 §9). Quando ogni domanda di una sessione ha la sua risposta, **la stanza dei progetti** (`ela.executive.projects`)
 fa partire una gamba nuova sulla stessa sessione, con lo stesso modello. Una gamba per volta per progetto. **Una risposta non si perde, e può essere detta due volte**: è «sentita» solo quando la gamba che la portava
-è finita da sé; una tagliata — ELA che chiude, la finestra finita — la lascia al prossimo avvio. **Un registro che non c'è più** fa ripartire una sessione nuova, una volta sola, con le domande e le
+è finita da sé, ed è sentita proprio quella; una tagliata — ELA che chiude, la finestra finita — la lascia al prossimo avvio. Una risposta data mentre una gamba è ancora in corso
+la dice quella dopo, che parte da sé. **Un registro che non c'è più** fa ripartire una sessione nuova, una volta sola, con le domande e le
 risposte dentro al testo.
 
 **All'avvio** ELA finisce ciò che un crash ha lasciato vivo, tiene copie e registri, e dice le risposte non sentite. **Chiudendo** ferma le gambe insieme ai browser, e ne scrive la fine prima di
@@ -201,6 +214,15 @@ sedicesimo di `CRITICAL_PACKAGES`: cento per cento dei rami, anche dove non c'è
   blocco; la pagina della domanda sulla console e sul telefono pure, e fino ad allora si risponde dal Mac.
 - **Dopo una gamba tagliata** — la finestra finita, la rete assente — le risposte aspettano il prossimo avvio: l'attesa sull'ora del ritorno è del secondo blocco. Una gamba tagliata senza una domanda oggi non riparte.
 - **Un comando sa se certi nomi esistono sopra la copia**: per camminare un percorso un programma ne guarda le cartelle, e il «non c'è» è diverso dal «non puoi». Non ne legge niente.
-- **Il recinto del login può ascoltare su ogni indirizzo del Mac**, per quanto dura; lo tiene ELA che guarda, non il kernel.
+- **Il recinto del login può ascoltare su ogni indirizzo del Mac**, per quanto dura; lo tiene ELA che guarda con `lsof`, non il kernel. Se `lsof` non risponde ELA non vede niente, e il login va avanti.
+- **Un sostituto di `security` cambiato si toglie a mano**: ELA dice qual è il file, si ferma e non lo tocca.
+- **Nessun tetto al disco, alla memoria e ai processi**: un comando ha una fine — trenta minuti al più —, e fin lì può riempire il disco o esaurire i processi dell'utente. Dal recinto non esce, il Mac lo sente. È del secondo blocco.
+- **Il muro sui nomi vale sul disco e non dentro un commit**: con i comandi bassi di git le mani scrivono una storia che porta un `.claude/settings.json` o un `HEAD`. ELA la tiene e non la estrae. Il controllo
+  dell'albero è del diff, nel secondo blocco, **e viene prima di chiunque la usi**.
+- **Una sessione che tace non ha un termine**: se Claude Code resta vivo e muto, il progetto è occupato finché ELA non chiude. Quanto può tacere si decide nel secondo blocco.
+- **Una chiamata a pagamento può esserci stata** quando ELA ferma una sessione oltre la finestra: è quella che glielo dice.
+- **Un registro che non c'è più, e una sessione nuova che finisce male**: al prossimo avvio ne parte un'altra ancora, perché le risposte sono della prima.
+- **Le domande si scrivono alla fine della gamba**: se in quel momento il database non scrive, quelle domande si perdono, e restano nel registro della sessione. Se cade l'audit dopo una risposta, la risposta c'è e il lavoro riparte al prossimo avvio.
+- **Ciò che un crash ha lasciato vivo e non si chiude**, all'avvio, ELA lo conta e non lo dice ancora a nessuno; la gamba dopo di quel progetto si ferma con `project.not_closed`.
 - **L'indirizzo e-mail del conto arriva al modello**, e la cartella con l'id del progetto (§7): lo fa Claude Code.
 - **Tutto regge su Seatbelt**, che Apple dice deprecato e che i programmi del sistema usano, e su ciò che la versione del lock scrive: i test col binario vero lo rifanno a ogni giro sul Mac.

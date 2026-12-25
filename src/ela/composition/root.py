@@ -549,7 +549,7 @@ def _project_sessions(settings: Settings, stopping: asyncio.Event) -> ProjectSes
     kernel, claude = loaded(), bundled_binary()
     if kernel is None:
         return NoProjects("this machine has no fence of the kernel to put a session in")
-    if claude is None:
+    if not claude.is_file():
         return NoProjects("the Claude Code of the lock is not installed here")
     launcher, programs = FencedLauncher(kernel, stopping), toolchain()
     own = tuple(settings.ela_s_own().values())

@@ -10,7 +10,9 @@ could cut short, and none to swap between the writing and the start.
 can run anything its fence lets it, so opening one in the other fences to be able to wait would take
 a barrier down. They are held otherwise: :meth:`FencedLauncher.proved` starts a program of that
 very fence that only waits, with that very text, and asks the kernel before anything real is
-started; and what is started is asked for its mark while it runs, and killed if it has none.
+started; and what is started is asked for its mark while it runs, and killed if it has none. A git
+that needs one folder more — the copy it makes, the repository it reads — is another text, and is
+proved with it.
 """
 
 from __future__ import annotations
@@ -38,6 +40,8 @@ WORD: Final = b"go\n"
 _WAITS: Final = 'IFS= read -r word && [ "$word" = go ] && exec "$@"'
 _WITH_A_SHELL: Final = frozenset({FenceKind.HANDS, FenceKind.JUDGE})
 REAP_SECONDS: Final = 2.0
+STDERR_MOST: Final = 1_000_000
+"""What is kept of the errors of a command whose output is a whole bundle."""
 
 
 def profile_text(fence: Fence) -> str:
@@ -127,7 +131,8 @@ class FencedLauncher:
         self, fence: Fence, argv: Sequence[str], command: Command
     ) -> tuple[asyncio.SubprocessTransport, Watching]:
         loop = asyncio.get_running_loop()
-        stdout, stderr = Kept(command.head, command.tail), Kept(command.head, command.tail)
+        stdout = Kept(command.head, command.tail)
+        stderr = Kept(min(command.head, STDERR_MOST), command.tail)
         return await loop.subprocess_exec(
             lambda: Watching(loop, stdout, stderr),
             self._sandbox,
