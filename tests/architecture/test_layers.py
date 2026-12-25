@@ -1,5 +1,6 @@
 """The architecture rules hold on the real source tree (CLAUDE.md "Architettura", spec §52)."""
 
+import ast
 import importlib
 from dataclasses import fields
 from pathlib import Path
@@ -107,6 +108,59 @@ def test_rule_holds(rule: Rule) -> None:
 )
 def test_module_is_importable(module: str) -> None:
     importlib.import_module(module)
+
+
+POSIX_ONLY = frozenset(
+    {"curses", "fcntl", "grp", "posix", "pty", "pwd", "readline", "resource", "syslog", "termios"}
+    | {"tty"}
+)
+"""The modules of the standard library Windows does not have."""
+
+
+def needed_at_import(text: str) -> set[str]:
+    """The modules of :data:`POSIX_ONLY` that ``text`` imports while it is being imported itself:
+    outside every function. A node on Windows imports the composition, and through it nearly every
+    module of ELA."""
+    found: set[str] = set()
+    waiting: list[ast.AST] = [ast.parse(text)]
+    while waiting:
+        node = waiting.pop()
+        if isinstance(node, ast.FunctionDef | ast.AsyncFunctionDef | ast.Lambda):
+            continue
+        if isinstance(node, ast.Import):
+            found |= {one.name.split(".")[0] for one in node.names}
+        elif isinstance(node, ast.ImportFrom) and node.module is not None and node.level == 0:
+            found.add(node.module.split(".")[0])
+        waiting.extend(ast.iter_child_nodes(node))
+    return found & POSIX_ONLY
+
+
+def test_every_module_of_ela_is_importable_where_there_is_no_posix() -> None:
+    """On 2026-12-25 the login of the projects imported ``termios`` at its top, and on Windows ELA
+    did not start at all: the job of the node said so, and nothing on a Mac did."""
+    found = {
+        str(path.relative_to(PACKAGE_ROOT)): needed
+        for path in sorted(PACKAGE_ROOT.rglob("*.py"))
+        if (needed := needed_at_import(path.read_text(encoding="utf-8")))
+    }
+    assert found == {}
+
+
+@pytest.mark.parametrize(
+    ("text", "needed"),
+    [
+        ("import termios\n", {"termios"}),
+        ("import os, pwd as who\n", {"pwd"}),
+        ("from fcntl import flock\n", {"fcntl"}),
+        ("try:\n    import pty\nexcept ImportError:\n    pty = None\n", {"pty"}),
+        ("class A:\n    import resource\n", {"resource"}),
+        ("def one():\n    import fcntl\n", set()),
+        ("async def one():\n    import termios\n", set()),
+        ("from .tty import one\nimport ttyrec\n", set()),
+    ],
+)
+def test_and_one_that_is_not_is_seen(text: str, needed: set[str]) -> None:
+    assert needed_at_import(text) == needed
 
 
 def test_orm_module_really_imports_sqlalchemy_orm() -> None:

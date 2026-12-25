@@ -14,8 +14,10 @@ from pathlib import Path
 
 from ela.infrastructure.machine.fences.fetcher import Toolchain
 from ela.infrastructure.machine.fences.kernel import Question, Seatbelt
+from ela.infrastructure.machine.fences.profile import Fence
 from ela.infrastructure.machine.fences.starter import FencedLauncher
-from ela.infrastructure.machine.fences.workshop import NEVER, Places, Workshop
+from ela.infrastructure.machine.fences.workshop import DEVELOPER, NEVER, Places, Workshop
+from ela.infrastructure.machine.launcher import Watching
 from ela.ports import Command, Ran
 
 __all__ = [
@@ -156,6 +158,28 @@ class Bench:
         return path
 
 
+def a_git(folder: Path) -> str:
+    """A git that waits for its input, as ELA's does while its fence is asked about. The one of the
+    product is of Apple's developer tools, and is not on every machine that runs this suite."""
+    return str(script(folder / "git", "exec /bin/cat"))
+
+
+class OfNoMac(FencedLauncher):
+    """The launcher where the kernel is a table. **It is red about a program of Apple's developer
+    tools**: where they are not, that program ends at once, and what the test says then depends on
+    who looks first. On 2026-12-25 four tests of the session were green on this Mac and red on
+    ubuntu for this."""
+
+    __slots__ = ()
+
+    async def _start(
+        self, fence: Fence, argv: Sequence[str], command: Command
+    ) -> tuple[asyncio.SubprocessTransport, Watching]:
+        of_the_mac = [one for one in argv if one.startswith(DEVELOPER)]
+        assert not of_the_mac, f"the test would start a program of this Mac's: {of_the_mac}"
+        return await super()._start(fence, argv, command)
+
+
 def bench(
     root: Path,
     kernel: ScriptedKernel | Seatbelt,
@@ -176,7 +200,8 @@ def bench(
     (home / ".zshrc").write_text("", encoding="utf-8")
     identity = uuid.uuid4().hex
     chosen = {} if sandbox is None else {"sandbox": sandbox}
-    launcher = FencedLauncher(kernel, asyncio.Event(), held=held, **chosen)
+    kind = OfNoMac if isinstance(kernel, ScriptedKernel) else FencedLauncher
+    launcher = kind(kernel, asyncio.Event(), held=held, **chosen)
     shop = Workshop(
         Places(ela / "projects" / identity, ela / "claude", tools or ela / "tools"),
         identity=identity,

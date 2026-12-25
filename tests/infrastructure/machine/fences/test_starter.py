@@ -213,6 +213,19 @@ async def test_a_fence_is_proved_by_what_is_shut_and_by_what_is_open(tmp_path: P
     assert why == "file-read-data /h/copy is shut in the fence"
 
 
+async def test_a_program_that_is_gone_before_it_is_asked_about_proves_nothing_and_says_why(
+    tmp_path: Path,
+) -> None:
+    """As ELA's git on a Mac without the developer tools: nothing starts, and what is said is not
+    that a fence does not hold."""
+    kernel = ScriptedKernel()
+    kernel.lost = True
+    gone = script(tmp_path / "gone", "echo 'no developer tools here' >&2; exit 1")
+    held = launcher(tmp_path, kernel, held=float("inf"))
+    why = await held.proved(archive(tmp_path), command(str(gone), folder=tmp_path), (), ())
+    assert why == "gone ended before the kernel could be asked: no developer tools here"
+
+
 async def test_a_fence_the_kernel_does_not_know_is_not_proved(tmp_path: Path) -> None:
     kernel = ScriptedKernel()
     kernel.lost = True
