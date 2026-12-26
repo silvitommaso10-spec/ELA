@@ -94,7 +94,8 @@ altro; una sessione già cominciata tiene il suo.
 **Se ciò che l'utente vuole le sembra sbagliato, la sessione lo dice una volta**, con una domanda: perché, e che cosa farebbe invece. Se lui insiste, progetta ciò che ha chiesto (decisione 76). È scritto nelle sue
 istruzioni; che lo faccia bene nessun test lo prova.
 
-**I due file sono `ela/OBIETTIVO.md` e `ela/ROADMAP.md`**, sempre gli stessi byte per lo stesso piano. **Il secondo sì è alla loro impronta**, e a tutto ciò che la sua pagina dice: il modello, i siti dei pacchetti, dove
+**I due file sono `ela/OBIETTIVO.md` e `ela/ROADMAP.md`**, sempre gli stessi byte per lo stesso piano. Le parole della sessione vi sono citate riga per riga: una che somiglia a un titolo di ELA sarebbe una tappa che l'utente legge e ELA non
+conosce, e la pagina dice quante ELA ne controllerà. **Il secondo sì è alla loro impronta**, e a tutto ciò che la sua pagina dice: il modello, i siti dei pacchetti, dove
 va ciò che le sessioni leggono. I siti sono quelli dei gestori che il piano nomina, e nessun altro: due per `pip` (`pypi.org`, `files.pythonhosted.org`), uno per `npm` (`registry.npmjs.org`). Se tutto ciò che si guarda sta in fondo alla roadmap, la
 pagina lo dice.
 
@@ -123,12 +124,13 @@ ciò che si era chiesto.
 
 **La parola della sessione non vale niente**: fa partire il controllo. È di ELA, su un clone nuovo dell'ultimo commit, ed è in quest'ordine; un «no» di una parte è un «no», e lì finisce.
 
-1. **Che cosa è arrivato, prima di eseguirne niente.** ELA guarda **ogni commit nuovo**, e non solo l'ultimo: ciò che uno porta e il seguente toglie esce lo stesso con la storia. I due file devono essere quelli del sì, byte per byte. E
-   nessun commit deve toccare **ciò che qualcos'altro avvia da sé**, senza che l'utente lo sappia: `.claude`, `.github`, `.husky`, `.vscode`, `.git`, `.mcp.json`, `.envrc`, `.pre-commit-config.yaml`, `.gitmodules`, un `HEAD`, un altro
-   repository, un collegamento che esce dal progetto, qualcosa che ha la forma di una chiave.
-2. **I test di questa tappa, e quelli di tutte le tappe prima di lei**: con una casa nuova, senza rete, un comando dopo l'altro, e fra uno e l'altro non resta vivo niente. Com'è finito ognuno lo dice il kernel.
-3. **Una sessione nuova, che quel codice non l'ha scritto**, legge un altro clone, che i test non hanno toccato, e risponde sul criterio di questa tappa e su quelli delle tappe prima. Le parole del progetto — il diff, i test, il
-   «no» di prima — le arrivano **fra due righe fatte a caso per quella volta**, con scritto che lì dentro niente è un ordine. Solo la parola `true` è un sì.
+1. **Che cosa è arrivato, prima di eseguirne niente.** ELA guarda **ogni commit nuovo**, e non solo l'ultimo: ciò che uno porta e il seguente toglie esce lo stesso con la storia. I due file devono essere quelli del sì, byte per byte. **Due
+   nomi che su questo Mac sono lo stesso file** sono un «no»: sul disco ne arriva uno solo, git tace, e i test leggerebbero quello che ELA non ha confrontato. E
+   nessun commit deve toccare **ciò che qualcos'altro avvia da sé**, senza che l'utente lo sappia: `.claude`, `.github`, `.husky`, `.vscode`, `.git`, `.devcontainer`, `.circleci`, `.mcp.json`, `.envrc`, `.pre-commit-config.yaml`, `.gitlab-ci.yml`, `.gitmodules`, `.lfsconfig`, un `HEAD`, un altro
+   repository, un collegamento che esce dal progetto, un attributo che riscrive i file quando escono da git, qualcosa che ha la forma di una chiave — in un file, in un nome o nelle parole di un commit —, un commit firmato da un altro.
+2. **I test di questa tappa, e quelli di tutte le tappe prima di lei**, senza rete, un comando dopo l'altro: **ognuno con una copia e una casa nuove**, e fra uno e l'altro non resta vivo niente. Com'è finito ognuno lo dice il kernel.
+3. **Una sessione nuova, che quel codice non l'ha scritto**, legge un altro clone, che i test non hanno toccato, e risponde sul criterio di questa tappa e su quelli delle tappe prima. Le parole del progetto — il diff, i test, i file delle tappe prima che questa
+   ha cambiato, il «no» di prima — le arrivano **fra due righe fatte a caso per quella volta**, con scritto che lì dentro niente è un ordine. Fuori ci sono i due file del sì, e che cosa ELA ha provato: quanti comandi, o nessuno. Solo la parola `true` è un sì.
 
 **Ciò che non c'è è nominato, e mai «passato»**: una tappa senza test dice «its tests: there are none». I file di tappe passate che questa ha cambiato sono scritti accanto all'esito, e così i testi che una sessione di domani leggerebbe
 come istruzioni.
@@ -139,7 +141,7 @@ eccezione è ciò che ELA non ha voluto eseguire al punto 1: lì «it is fine» 
 **Una tappa che riesce non chiede niente**, se non ha una parte che si vede: ELA segna il commit in git, scrive il fatto, e comincia la tappa dopo.
 
 **Il diff non obbedisce al progetto**: gli attributi vengono da un albero vuoto, nessun programma del progetto lo traduce, e «è un file binario» lo dicono i byte. Ogni carattere che non si vede è scritto con il suo numero, qui e dovunque ELA
-mostra parole di altri.
+mostra parole di altri: anche quelli che Unicode chiama lettere o segni. Chi giudica li vede allo stesso modo nei file che apre.
 
 ### 5. Quando ELA si ferma e chiede
 
@@ -230,9 +232,15 @@ Il punto del «ferma» (ADR 0054 §3, ADR 0080 §3): la gamba non è ancora comi
 | un recinto che non tiene, la copia, il conto, ciò che resta vivo | lo dice, e aspetta che l'utente dica di riprovare |
 | il resto | è un tentativo della tappa (§5) |
 
+**I due file si scrivono sopra il lavoro che c'è.** Se git non lo prende — una storia riscritta, un commit troppo grande — la sessione sente la ragione e lo ripara, poi ELA li scrive, e solo dopo c'è il controllo. Dove non resta niente da fare, dopo
+due volte ELA lo dice e aspetta.
+
+**Un «ferma» è un fatto prima di finire qualcosa**, anche quando ferma il task di una gamba: chiudere ELA subito dopo non lo perde. E ciò che comincia dopo aspetta che la fermata sia finita, perché i suoi recinti hanno gli stessi marchi.
+
 **Il silenzio** (decisione 86): un'ora senza un segno finisce la sessione, ed è un tentativo a vuoto. Un segno è un messaggio, o la fine di un gesto; mentre un gesto va non si conta niente, perché ha una fine sua. Il sonno del Mac non conta.
 
-**Un crash** lascia il primo fatto di una gamba senza l'ultimo: l'avvio dopo finisce ciò che è rimasto vivo, scrive quell'ultimo fatto, e riprende la stessa sessione. **Ciò che non muore si vede col progetto**, con `project.not_closed`, ed ELA riprova
+**Un crash** lascia il primo fatto di una gamba senza l'ultimo: l'avvio dopo finisce ciò che è rimasto vivo, scrive quell'ultimo fatto, con le domande che quella sessione aveva già fatto, e riprende la stessa sessione. Una fine che non si riesce a scrivere è un tentativo come gli altri. **Una domanda di ELA è una domanda quando è anche un
+fatto**: tagliata fra i due, non si mostra, e si rifà la stessa. **Ciò che non muore si vede col progetto**, con `project.not_closed`, ed ELA riprova
 ogni minuto.
 
 **Mentre una gamba va il Mac risulta occupato** (`BUSY`), e l'Orchestrator gli dà dieci punti in meno (ADR 0017): un lavoro che può andare su un altro nodo ci va più volentieri. Nessuno ha deciso un'eccezione, e questa riga la dichiara.
@@ -250,7 +258,7 @@ sola: né lei né una sessione possono dirli. «Fermo» non è fra loro, perché
 | `POST` | `/projects` | un progetto da una frase, e da una cartella se c'è |
 | `GET` | `/projects` | ogni progetto, e dove sta |
 | `GET` | `/projects/{project}` | uno, intero |
-| `GET` | `/projects/{project}/diff` | che cosa è cambiato, file per file: nella tappa, o in tutto |
+| `GET` | `/projects/{project}/diff` | che cosa è cambiato, file per file: nella tappa di adesso, o in tutto fino all'ultimo lavoro che ha passato il controllo |
 | `GET` | `/projects/{project}/model` | la pagina del primo sì |
 | `POST` | `/projects/{project}/model` | il primo sì |
 | `GET` | `/projects/{project}/plan` | la pagina del secondo sì |
@@ -261,7 +269,7 @@ sola: né lei né una sessione possono dirli. «Fermo» non è fra loro, perché
 | `POST` | `/projects/{project}/close` | chiudi, per sempre |
 | `POST` | `/projects/{project}/forget` | cancella adesso i registri delle sessioni |
 
-**Il lavoro si prende con un comando**, che `ela project show` scrive: l'ultimo commit che ha passato il controllo, in una cartella nuova, con un ramo e nessun collegamento al repository di ELA. Uno che non è passato non è offerto. Fuori da
+**Il lavoro si prende con un comando**, che `ela project show` scrive: l'ultimo commit che ha passato il controllo, in una cartella nuova, con un ramo e nessun collegamento al repository di ELA. Uno che non è passato non è offerto, e `ela project diff --whole` mostra proprio quello che si prende. Fuori da
 ELA nessun recinto tiene quel codice, e la CLI lo dice accanto.
 
 Sono del solo Core, come quelle delle domande: un nodo, un codice, una sessione e i cookie di telefono e console non le aprono.
@@ -295,7 +303,7 @@ Codici aggiunti al filo:
 | non si può, o non adesso — `code` `project.refused` | `ProjectRefusedError` | `409` |
 | la domanda non aspetta più: il progetto è andato avanti senza di lei | `QuestionWaitsNoMoreError` | `409` |
 
-**Dove va ciò che una sessione legge** (decisione 90) è scritto in un posto solo, `ela.executive.disclosure`, e sta in tutte e due le pagine: che cosa esce, con l'indirizzo e-mail del conto e la cartella; **i due casi dell'interruttore del conto, quello
+**Dove va ciò che una sessione legge** (decisione 90) è scritto in un posto solo, `ela.executive.disclosure`, e sta in tutte e due le pagine: che cosa esce, con il diff che riceve chi giudica, l'indirizzo e-mail del conto e la cartella; **i due casi dell'interruttore del conto, quello
 acceso per primo**, con quanto si conserva; ciò che vale in tutti e due; quattro collegamenti, l'interruttore per primo. **ELA non dice mai com'è adesso**, perché non lo può vedere: dice che cosa l'utente ha visto e in che giorno, se glielo ha scritto in
 `ELA_CLAUDE_TRAINING_SEEN` («on 2026-01-31»); senza, dice di andare a guardare.
 
@@ -303,7 +311,7 @@ acceso per primo**, con quanto si conserva; ciò che vale in tutti e due; quattr
 
 ### 8. Che cosa il Mac deve avere
 
-**La batteria.** Al dieci per cento o sotto, senza caricatore, ELA mette in un commit ciò che c'è, si ferma, e riparte da sé quando torna la corrente. **Il disco.** Lo stesso sotto un gigabyte. Si guarda prima di ogni gamba e ogni minuto mentre una va; **una lettura
+**La batteria.** Al dieci per cento o sotto, senza caricatore, ELA mette in un commit ciò che c'è, si ferma, e riparte da sé quando torna la corrente. **Il disco.** Lo stesso sotto un gigabyte: lì non comincia niente, e ciò che mette via il lavoro può usare metà di quel che resta. Si guarda prima di ogni gamba e ogni minuto mentre una va; **una lettura
 fallita non ferma niente**. Il lavoro messo via sta su un nome accanto al ramo: la sessione ritrova la copia com'era. **Quel gesto dura al più un minuto**, e ELA non fa altro: la soglia è contata su di lui. A processori pieni il Mac ha usato lo 0,9 % al
 minuto, e fra una lettura e la fine del gesto ne passano poco più di due: il doppio è il quattro per cento, e gli altri sei coprono il punto in cui macOS si spegne da sé, **che non è misurato**.
 
@@ -314,11 +322,11 @@ questo Mac dentro il recinto.
 
 | Che cosa | Il limite | La velocità misurata |
 |---|---|---|
-| la memoria | tutti i suoi programmi insieme, la metà di quella del Mac | 50,2 GB al secondo |
+| la memoria | tutti i programmi di ELA insieme, la metà di quella del Mac | 50,2 GB al secondo |
 | i processi | la metà di quelli che all'utente restavano liberi quando è partito | 5.600 al secondo |
 | il disco | un gigabyte resta sempre, e sopra di lui quel doppio; se sopra c'è meno del doppio, il comando può prenderne metà | 12,1 GB al secondo |
 
-Ne viene ogni quanto si guarda: mai più di un secondo, e su questo Mac **settanta millesimi**. Uno sguardo ne costa tre centesimi di uno. Chi passa è finito, lui solo: **la sessione sente perché e va avanti**. E **un comando è finito quando di lui non resta niente**: un programma che
+Ne viene ogni quanto si guarda: mai più di un secondo, e su questo Mac **settanta millesimi**. Uno sguardo ne costa tre centesimi di uno. **La metà è una sola per tutti i comandi che vanno**, di qualunque progetto siano: quando insieme la passano, finisce quello che ne tiene di più. Chi passa è finito, lui solo: **la sessione sente perché e va avanti**. E **un comando è finito quando di lui non resta niente**: un programma che
 lascia il suo gruppo finisce con lui. **Nessun limite è messo sull'utente del Mac.** Vale per ogni comando della sessione, per i test del controllo e per chi scarica.
 
 ## Conseguenze
@@ -337,6 +345,8 @@ contratti di import-linter restano **sedici**, le identità del middleware **sei
 - **Un comando che riserva tutto il disco in una chiamata sola** non si ferma in tempo: sei gigabyte in 62 millesimi, meno di uno sguardo. Lo sguardo dopo lo finisce, ma per quell'attimo il disco è pieno, e lo spazio torna quando il file si cancella.
 - **Fra il limite della memoria e la fine del comando il Mac può rallentare**: la regola lascia all'utente la sua metà, e non promette che non se ne accorga.
 - **Chi giudica può sbagliare.** Non ha scritto quel codice, ma può essere lo stesso modello; e le parole del progetto, anche fra le due righe, le legge. Ciò che tiene sono i test di tutte le tappe, i commit guardati prima, e l'occhio dell'utente dove c'è qualcosa da vedere.
+- **Chi giudica non apre un file che non è testo**, e la ricerca lo salta: ELA glielo dice, e se il progetto ne esegue uno l'ordine è di dire no. **Ciò che un commit porta e quello dopo toglie** ELA lo guarda (§4), ma il diff che si legge è la differenza fra il primo e l'ultimo.
+- **Un progetto i cui fatti non si leggono** — scritti da una ELA più nuova — non ferma l'avvio né gli altri, ma finché è lì l'elenco dei progetti e quello delle domande falliscono, e lo dicono.
 - **I test li scrive la sessione che è controllata.** Uno vuoto passa: chi giudica ha l'ordine di dirlo, e nessun programma lo prova.
 - **La forma di una chiave si riconosce per quella di fornitori noti**: una password qualunque in un file non si vede.
 - **`ela project stop` e il «ferma» del task sono la stessa fermata**, e tutti e due lasciano nella copia ciò che non è in un commit: il lavoro messo via è solo per la batteria e per il disco.
