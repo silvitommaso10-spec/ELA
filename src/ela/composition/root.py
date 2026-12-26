@@ -27,6 +27,7 @@ from ela.audit.verifier import AuditVerifier
 from ela.composition.errors import ConfigurationError
 from ela.composition.fences import (
     PACKAGE_SITES,
+    no_projects,
     project_ground,
     project_sessions,
     taking,
@@ -62,6 +63,7 @@ from ela.domain import (
     AuditEvent,
     AuditEventId,
     AuditEventType,
+    ErrorMetadata,
     ProjectId,
     RawSpeech,
     TaskId,
@@ -314,6 +316,8 @@ class Ela:
     """The room of the projects (M14.7, ADR 0083 §9): the legs of their sessions, one at a time for
     each, in the background — on ``Ela`` for the start-up, the route of the answers and the
     closing."""
+    no_projects: ErrorMetadata | None
+    """Why no session can work on a project on this machine, or ``None`` (M14.7, ADR 0083 §2)."""
     package_sites: Mapping[str, tuple[str, ...]]
     """The sites each manager of packages downloads from (M14.7, ADR 0084 §7): the same table the
     sessions are opened with, so that what the page of the yes names is what the yes opens."""
@@ -1111,10 +1115,11 @@ async def build(
         # The sessions that work on a project (M14.7, ADR 0083): on the user's subscription, so
         # with none of what the lines above hand over — no gate, no gateway, no key.
         questions = SqlQuestionStore(database)
+        of_projects = project_sessions(settings, stopping)
         # Every leg is a child task (ADR 0084 §6): the room is bound late, as the one above is, and
         # it shares the lock of ``run``.
         projects = ProjectRoom(
-            sessions=project_sessions(settings, stopping),
+            sessions=of_projects,
             projects=SqlProjectStore(database),
             questions=questions,
             engine=engine,
@@ -1364,6 +1369,7 @@ async def build(
         sessions=sessions,
         questions=questions,
         projects=projects,
+        no_projects=no_projects(of_projects),
         package_sites=PACKAGE_SITES,
         taking=taking(settings),
         pages=pages,

@@ -154,7 +154,7 @@ async def test_a_project_goes_from_the_sentence_to_what_there_is_to_look_at(
         "project.look",
     )
     (asked,) = whole["questions"]
-    assert (await served.client.get("/questions")).json() == [asked]
+    assert (await served.client.get("/questions")).json()["questions"] == [asked]
     # What the question tells to look for is there: the command, for the commit it asks of.
     assert "with the command that the project shows" in asked["text"]
     assert second["checked"]["commit"] in whole["take"]

@@ -87,6 +87,9 @@ async def diagnostics(request: Request, ela: ElaDep) -> DiagnosticsOut:
         providers={name: ela.providers.get(name).status.value for name in ela.providers.names()},
         task_types=tuple(sorted(ela.settings.routing.model_routes)),
         default_profile=ela.settings.routing.model_default_route.profile,
+        no_projects=None
+        if ela.no_projects is None
+        else f"{ela.no_projects.code}: {ela.no_projects.message}",
         capabilities=tuple(spec.id for spec in ela.capabilities.specs()),
         tools=tuple(tool.name for tool in ela.tools.tools()),
         devices=nodes,

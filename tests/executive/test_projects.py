@@ -630,6 +630,22 @@ async def test_a_project_that_cannot_be_read_hides_none_of_the_others(what: str)
         await this.room.standing(broken)
 
 
+async def test_the_oldest_question_comes_first_whichever_project_is_older() -> None:
+    first, second = (AskedQuestion(QuestionCause.TO_BEGIN, one, ()) for one in ("Una?", "Due?"))
+    again = AskedQuestion(QuestionCause.TO_BEGIN, "E poi?", ())
+    this = rig(asks(first, session="one"), asks(second, session="two"), asks(again, session="one"))
+    older, younger = await this.chosen(), await this.chosen()
+    await this.later(seconds=5)
+    (asked,) = await this.questions.of_project(older)
+    await this.questions.record_answer(
+        asked.id, answer="sei", answered_by=TOMMASO.id, now=this.w.clock.now()
+    )
+    this.room.wake(older)
+    await this.quiet()
+    waits = (await this.room.waiting()).questions
+    assert [(one.project_id, one.text) for one in waits] == [(younger, "Due?"), (older, "E poi?")]
+
+
 async def test_the_fact_this_ela_does_not_know_is_named_by_its_kind() -> None:
     this = rig(planned())
     project = await this.born()

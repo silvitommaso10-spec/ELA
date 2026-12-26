@@ -155,6 +155,18 @@ mostra parole di altri: anche quelli che Unicode chiama lettere o segni. Chi giu
 | `STUCK` | ELA | `project.stuck` | la stessa tappa non è arrivata in fondo in tre tentativi |
 | `CHECK_FAILED` | ELA | `project.check_failed` | due «no» di fila, o il lavoro tocca ciò che qualcos'altro avvia |
 
+**Una scelta ha un numero, e il numero basta** (decisione 115): è quello che si vede accanto, anche nelle domande di una sessione. Un numero che non c'è, o che potrebbe essere due cose, è rifiutato e **non consuma la risposta**.
+
+**A chi risponde ELA dice che cosa ha capito.** La risposta della rotta, e il comando, portano una parola sola fra tre e la frase di ELA:
+
+| Che cosa ha capito | Quando | Che cosa dice la frase |
+|---|---|---|
+| `yes` | la prima e sola scelta di una domanda di ELA | a che cosa era il sì: la tappa com'è, i file nominati, i due file da riscrivere |
+| `choice` | una scelta di una domanda di una sessione | il suo numero, e che la sessione la sente |
+| `words` | tutto il resto | che sono parole; dove ELA aspettava un sì, che **non** lo sono state, che il lavoro si rifà e si ricontrolla, e come si dice sì la volta dopo |
+
+**«va bene» sono parole.** Nessun elenco di parole che potrebbero voler dire sì: un sì indovinato manda avanti ciò che l'utente voleva cambiare, uno non capito costa una domanda.
+
 **Tre tentativi**: il secondo riprende la stessa sessione, il terzo ne comincia una nuova, che non porta con sé la strada sbagliata. Non conta come tentativo ciò che non è colpa della tappa: la rete, la finestra del piano, la batteria, un «ferma».
 
 **Finché non c'è la metà B**, una tappa con una parte che si vede si ferma lo stesso, e dice che la foto non c'è ancora.
@@ -250,6 +262,9 @@ ogni minuto.
 **Una parola, e la frase di ELA**: `working`, `waits for you`, `waits`, `stopped`, `done`, `closed`. La leggono gli stessi fatti e la stessa funzione che decidono che cosa viene dopo, così ciò che si vede e ciò che ELA fa non possono dividersi. Le
 parole di Claude Code o del progetto stanno in un campo a parte, e la CLI mette una barra davanti a ogni loro riga.
 
+**Un progetto che non si legge non nasconde gli altri** (decisione 116) — i suoi fatti, o una sua domanda, li ha scritti una ELA più nuova. In `GET /projects` c'è, con la sua frase, `stopped` e il codice `project.unreadable`; in `GET /questions` sta in un
+elenco a parte, perché di lui nessuno sa se chiede qualcosa. Accanto c'è che cosa non si legge: il nome del fatto che ELA non conosce, e mai ciò che c'è dentro. ELA non ne tocca niente. Chi chiede proprio quello riceve la stessa ragione.
+
 **Regola di architettura 80**, `the-user-s-words-are-said-at-one-door`: il modello scelto, il sì, la modifica, «vai avanti» e «chiudi» si costruiscono in un modulo solo, `ela.api.projects`, dove l'utente raggiunge ELA. Da ognuno di quei fatti ELA riparte da
 sola: né lei né una sessione possono dirli. «Fermo» non è fra loro, perché non fa partire niente.
 
@@ -302,9 +317,10 @@ Codici aggiunti al filo:
 |---|---|---|
 | non si può, o non adesso — `code` `project.refused` | `ProjectRefusedError` | `409` |
 | la domanda non aspetta più: il progetto è andato avanti senza di lei | `QuestionWaitsNoMoreError` | `409` |
+| questa ELA non sa leggere ciò che gli è successo — `code` `project.refused`, e la prima parola è `project.unreadable` | `ProjectUnreadableError` | `409` |
 
 **Dove va ciò che una sessione legge** (decisione 90) è scritto in un posto solo, `ela.executive.disclosure`, e sta in tutte e due le pagine: che cosa esce, con il diff che riceve chi giudica, l'indirizzo e-mail del conto e la cartella; **i due casi dell'interruttore del conto, quello
-acceso per primo**, con quanto si conserva; ciò che vale in tutti e due; quattro collegamenti, l'interruttore per primo. **ELA non dice mai com'è adesso**, perché non lo può vedere: dice che cosa l'utente ha visto e in che giorno, se glielo ha scritto in
+acceso per primo**, con quanto si conserva; ciò che vale in tutti e due; quattro collegamenti, l'interruttore per primo. Spento, i dati non servono ad addestrare i modelli nuovi, **e lì accanto c'è l'eccezione che l'interruttore non tocca**: ciò che è segnalato per la sicurezza (decisione 114). **ELA non dice mai com'è adesso**, perché non lo può vedere: dice che cosa l'utente ha visto e in che giorno, se glielo ha scritto in
 `ELA_CLAUDE_TRAINING_SEEN` («on 2026-01-31»); senza, dice di andare a guardare.
 
 **I registri di Claude Code** di un progetto chiuso si cancellano trenta giorni dopo, o subito se l'utente lo chiede: quelli della cartella che ha l'id del progetto nel nome, e nient'altro. La copia e i commit restano.
@@ -346,7 +362,7 @@ contratti di import-linter restano **sedici**, le identità del middleware **sei
 - **Fra il limite della memoria e la fine del comando il Mac può rallentare**: la regola lascia all'utente la sua metà, e non promette che non se ne accorga.
 - **Chi giudica può sbagliare.** Non ha scritto quel codice, ma può essere lo stesso modello; e le parole del progetto, anche fra le due righe, le legge. Ciò che tiene sono i test di tutte le tappe, i commit guardati prima, e l'occhio dell'utente dove c'è qualcosa da vedere.
 - **Chi giudica non apre un file che non è testo**, e la ricerca lo salta: ELA glielo dice, e se il progetto ne esegue uno l'ordine è di dire no. **Ciò che un commit porta e quello dopo toglie** ELA lo guarda (§4), ma il diff che si legge è la differenza fra il primo e l'ultimo.
-- **Un progetto i cui fatti non si leggono** — scritti da una ELA più nuova — non ferma l'avvio né gli altri, ma finché è lì l'elenco dei progetti e quello delle domande falliscono, e lo dicono.
+- **Un progetto che non si legge non si può nemmeno chiudere** da questa ELA: aspetta quella che lo sa leggere (§7).
 - **I test li scrive la sessione che è controllata.** Uno vuoto passa: chi giudica ha l'ordine di dirlo, e nessun programma lo prova.
 - **La forma di una chiave si riconosce per quella di fornitori noti**: una password qualunque in un file non si vede.
 - **`ela project stop` e il «ferma» del task sono la stessa fermata**, e tutti e due lasciano nella copia ciò che non è in un commit: il lavoro messo via è solo per la batteria e per il disco.

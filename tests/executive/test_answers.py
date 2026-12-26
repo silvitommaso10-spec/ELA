@@ -5,9 +5,9 @@ choice, a number that is not there answers nothing, and whoever answers hears wh
 from __future__ import annotations
 
 import pytest
-from ela.executive.answers import As, chosen, taken
 
 from ela.domain import Question, QuestionCause, StageStopped
+from ela.executive.answers import As, chosen, taken
 from ela.executive.moves import ELA_ASKS, FINE, PUT_THEM_BACK, answered_yes
 from tests.contracts.test_question_store import OPEN
 
@@ -55,7 +55,9 @@ def test_a_number_that_is_not_there_answers_nothing(given: str) -> None:
         chosen(asked(FINE), given)
 
 
-@pytest.mark.parametrize("given", ["verde", "10 bicchieri", "il 2", "-1", "1,5", "2 e 3", "²", "٢"])
+@pytest.mark.parametrize(
+    "given", ["verde", "10 bicchieri", "il 2", "-1", "1,5", "2 e 3", "²", "٢", ".", ")"]
+)
 def test_everything_else_is_the_user_s_own_words(given: str) -> None:
     assert chosen(asked(*COLOURS), given) == given
 

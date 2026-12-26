@@ -27,6 +27,8 @@ from datetime import datetime, timedelta
 from typing import Final
 from uuid import UUID, uuid5
 
+from pydantic import ValidationError
+
 from ela.domain import (
     NO_PROJECT,
     Actor,
@@ -51,7 +53,6 @@ from ela.domain import (
     ProjectHalted,
     ProjectId,
     Question,
-    QuestionId,
     RecordsForgotten,
     StepId,
     Task,
@@ -65,7 +66,7 @@ from ela.executive.legs import ROOM, ProjectLegs
 from ela.executive.moves import AskUser, CloseStage, Leg, Move, Over, Rest, Wait, next_move, waiting
 from ela.executive.planner import planning_id
 from ela.executive.runner import TaskRunner
-from ela.executive.standing import ProjectStanding, passed_last
+from ela.executive.standing import ProjectStanding, Unreadable, Waiting, passed_last
 from ela.permissions.capabilities import PROJECT_CHECK, PROJECT_PLAN, PROJECT_WORK
 from ela.ports import (
     NOT_CLOSED,
@@ -83,6 +84,7 @@ from ela.ports import (
     PlanModel,
     ProjectSession,
     ProjectStore,
+    ProjectUnreadableError,
     QuestionStore,
     TaskRepository,
     TaskStop,
@@ -241,7 +243,7 @@ class ProjectRoom:
             await self._projects.get(project_id)
         except NotFoundError:
             return False
-        events = await self._projects.events(project_id)
+        events = await self._facts(project_id)
         return leg is None or leg in _ended(events)
 
     async def running(self, project_id: ProjectId) -> bool:
@@ -312,7 +314,7 @@ class ProjectRoom:
                 return await self._sessions.look(project_id, project.source)
 
     async def _copied(self, project_id: ProjectId) -> bool:
-        events = await self._projects.events(project_id)
+        events = await self._facts(project_id)
         return any(isinstance(one.fact, CopyMade) for one in events)
 
     async def models(self, project_id: ProjectId) -> tuple[PlanModel, ...] | ErrorMetadata:
@@ -333,19 +335,26 @@ class ProjectRoom:
         await self._projects.get(project_id)
         if self._closing:
             return _CLOSING
-        passed = passed_last(await self._projects.events(project_id)) if whole else None
+        passed = passed_last(await self._facts(project_id)) if whole else None
         with self._asked_of(project_id):
             return await self._sessions.diff(project_id, passed, whole=whole)
 
-    async def all(self) -> tuple[ProjectStanding, ...]:
-        """Every project and where it stands, in the order they were born."""
-        return tuple([await self.standing(one.id) for one in await self._projects.all()])
+    async def all(self) -> tuple[ProjectStanding | Unreadable, ...]:
+        """Every project and where it stands, in the order they were born. One that cannot be read
+        hides none of the others."""
+        return tuple([await self._stands(one) for one in await self._projects.all()])
+
+    async def _stands(self, project: Project) -> ProjectStanding | Unreadable:
+        try:
+            return await self.standing(project.id)
+        except ProjectUnreadableError as error:
+            return Unreadable(project, error.why)
 
     async def standing(self, project_id: ProjectId) -> ProjectStanding:
         """Where a project stands now."""
         project = await self._projects.get(project_id)
-        events = await self._projects.events(project_id)
-        questions = await self._questions.of_project(project_id)
+        events = await self._facts(project_id)
+        questions = await self._questions_of(project_id)
         going = [
             one.fact
             for one in events
@@ -360,16 +369,29 @@ class ProjectRoom:
             _ALIVE if project_id in self._alive else self._held.get(project_id),
         )
 
-    async def waiting(self) -> tuple[Question, ...]:
+    async def waiting(self) -> Waiting:
         """The questions that wait for the user, of every project, the oldest first. One that a
-        change of the roadmap answered, or of a project that is closed, does not."""
-        opened = await self._questions.open()
-        still: set[QuestionId] = set()
-        for project in {one.project_id for one in opened}:
-            events = await self._projects.events(project)
-            of_it = await self._questions.of_project(project)
-            still.update(one.id for one in waiting(events, of_it))
-        return tuple(one for one in opened if one.id in still)
+        change of the roadmap answered, or of a project that is closed, does not. Of a project that
+        cannot be read nobody knows, and it is named."""
+        found: list[Question] = []
+        unreadable: list[Unreadable] = []
+        for project in await self._projects.all():
+            try:
+                of_it = await self._questions_of(project.id)
+                if any(one.answer is None for one in of_it):
+                    found.extend(waiting(await self._facts(project.id), of_it))
+            except ProjectUnreadableError as error:
+                unreadable.append(Unreadable(project, error.why))
+        found.sort(key=lambda one: one.created_at)
+        return Waiting(tuple(found), tuple(unreadable))
+
+    async def _facts(self, project_id: ProjectId) -> tuple[ProjectEvent, ...]:
+        with _read(project_id, "what happened to it"):
+            return await self._projects.events(project_id)
+
+    async def _questions_of(self, project_id: ProjectId) -> tuple[Question, ...]:
+        with _read(project_id, "one of its questions"):
+            return await self._questions.of_project(project_id)
 
     async def take(self, project_id: ProjectId, fact: ProjectFact, actor: Actor) -> None:
         """What the user said of a project: it is a fact first, then what goes is ended if the fact
@@ -467,20 +489,20 @@ class ProjectRoom:
 
     async def _next(self, project_id: ProjectId) -> Move:
         return next_move(
-            await self._projects.events(project_id),
-            await self._questions.of_project(project_id),
+            await self._facts(project_id),
+            await self._questions_of(project_id),
             now=self._clock.now(),
             login_at=await self._sessions.login_at(),
         )
 
     async def _model(self, project_id: ProjectId) -> str:
         """The model the user chose last."""
-        events = await self._projects.events(project_id)
+        events = await self._facts(project_id)
         return [one.fact.model for one in events if isinstance(one.fact, ModelChosen)][-1]
 
     async def _closed(self, project_id: ProjectId) -> None:
         """A project that is closed: thirty days after, the records of its sessions go."""
-        events = await self._projects.events(project_id)
+        events = await self._facts(project_id)
         closed = [one.at for one in events if isinstance(one.fact, ProjectClosed)][-1]
         if any(isinstance(one.fact, RecordsForgotten) and one.at >= closed for one in events):
             return
@@ -493,11 +515,11 @@ class ProjectRoom:
 
     async def _as_a_task(self, project: Project, move: Leg) -> bool:
         """Walk the task of this leg to its end. Whether to go on."""
-        before = await self._projects.events(project.id)
+        before = await self._facts(project.id)
         child = await self._child(project, move)
         broke = await self._walked(child.id)
         child = await self._repository.get(child.id)
-        events = await self._projects.events(project.id)
+        events = await self._facts(project.id)
         if child.state is TaskState.CANCELLED:
             if not any(isinstance(one.fact, ProjectHalted) for one in events[len(before) :]):
                 await self._halted(project.id)  # it was stopped before the leg began
@@ -638,6 +660,20 @@ class ProjectRoom:
     def _turn(self, project: ProjectId) -> asyncio.Lock:
         """One thing at a time for a project."""
         return self._turns.setdefault(project, asyncio.Lock())
+
+
+@contextlib.contextmanager
+def _read(project_id: ProjectId, what: str) -> Iterator[None]:
+    """What the store cannot turn into what this ELA knows is one error, whatever it was: it says
+    which kind of fact, where that is what is wrong, and never a word of what is in it."""
+    try:
+        yield
+    except ValueError as error:
+        kinds = [] if not isinstance(error, ValidationError) else error.errors(include_url=False)
+        tags = [one["ctx"]["tag"] for one in kinds if one["type"] == "union_tag_invalid"]
+        named = f" (it knows no {str(tags[0])[:40]!r})" if tags else ""
+        why = f"{what} is not something this ELA can read{named}: a newer ELA may have written it"
+        raise ProjectUnreadableError(project_id, why) from None
 
 
 def _broke(error: Exception) -> ErrorMetadata:

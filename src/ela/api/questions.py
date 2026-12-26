@@ -18,8 +18,10 @@ from uuid import UUID
 from fastapi import APIRouter
 
 from ela.api.deps import ElaDep, IdentityDep
-from ela.api.schemas import QuestionAnswerIn, QuestionOut
-from ela.domain import AuditEvent, AuditEventId, AuditEventType, QuestionId
+from ela.api.schemas import AnsweredOut, QuestionAnswerIn, QuestionsOut
+from ela.domain import AuditEvent, AuditEventId, AuditEventType, QuestionId, StageStopped
+from ela.executive.answers import chosen, taken
+from ela.executive.moves import waiting
 from ela.ports import QuestionWaitsNoMoreError
 
 __all__ = ["router"]
@@ -28,24 +30,30 @@ router = APIRouter(tags=["questions"])
 
 
 @router.get("/questions")
-async def open_questions(ela: ElaDep) -> tuple[QuestionOut, ...]:
+async def open_questions(ela: ElaDep) -> QuestionsOut:
     """What waits for an answer, oldest first. A question never expires: it goes with a change of
-    the roadmap, which answers it, and with its project, when it is closed."""
-    return tuple(QuestionOut.of(one) for one in await ela.projects.waiting())
+    the roadmap, which answers it, and with its project, when it is closed. A project that cannot
+    be read is named beside them."""
+    return QuestionsOut.of(await ela.projects.waiting())
 
 
 @router.post("/questions/{question_id}/answer")
 async def answer(
     question_id: UUID, body: QuestionAnswerIn, ela: ElaDep, identity: IdentityDep
-) -> QuestionOut:
-    """The answer, once and for ever; and the project looks at what comes next, in the background:
-    this returns at once. One that waits no more takes none."""
+) -> AnsweredOut:
+    """The answer, once and for ever, and what ELA took it for; and the project looks at what comes
+    next, in the background: this returns at once. The number of a choice is the choice, and one
+    that is not there answers nothing. A question that waits no more takes no answer."""
     question = await ela.questions.get(QuestionId(question_id))
-    if question.answer is None and question not in await ela.projects.waiting():
-        raise QuestionWaitsNoMoreError(question.id)
+    events = (await ela.projects.standing(question.project_id)).events
+    words = body.answer
+    if question.answer is None:
+        if question not in waiting(events, (question,)):
+            raise QuestionWaitsNoMoreError(question.id)
+        words = chosen(question, words)
     answered = await ela.questions.record_answer(
         QuestionId(question_id),
-        answer=body.answer,
+        answer=words,
         answered_by=identity.actor.id,
         now=ela.clock.now(),
     )
@@ -64,4 +72,6 @@ async def answer(
         )
     )
     ela.projects.wake(answered.project_id)
-    return QuestionOut.of(answered)
+    asked = [one.fact for one in events if isinstance(one.fact, StageStopped)]
+    by_ela = next((one for one in asked if one.question_id == answered.id), None)
+    return AnsweredOut.after(answered, taken(answered, by_ela))

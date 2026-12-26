@@ -258,6 +258,7 @@ __all__ = [
     "PROFILE_WINDOW",
     "PROJECT_CODES",
     "PROJECT_NOT_NOW",
+    "PROJECT_UNREADABLE",
     "PROVIDER_AUTHENTICATION_ERROR",
     "PROVIDER_BAD_REQUEST",
     "PROVIDER_BUSY",
@@ -295,6 +296,7 @@ __all__ = [
     "QUESTION_NOT_KEPT",
     "QuestionAlreadyAnsweredError",
     "QuestionStore",
+    "ProjectUnreadableError",
     "QuestionWaitsNoMoreError",
     "RECORD_GONE",
     "ROUTING_EMPTY_ROUTES",
@@ -4297,6 +4299,9 @@ NAMES_TAKEN: Final = "project.names_taken"
 """The folder has files of its own where ELA would write the goal and the roadmap."""
 FOLDER_CHANGED: Final = "project.folder_changed"
 """What in the folder speaks to Claude Code is not what the user was shown when they said yes."""
+PROJECT_UNREADABLE: Final = "project.unreadable"
+"""What happened to a project, or a question of it, is not something this ELA can read: a newer one
+wrote it. It is no end of a leg, because none begins (M14.7, ADR 0084 §7)."""
 PROJECT_CODES: Final = frozenset(
     {
         BATTERY_LOW,
@@ -4586,6 +4591,16 @@ class QuestionWaitsNoMoreError(PortError):
     def __init__(self, question_id: QuestionId) -> None:
         super().__init__(f"question {question_id} waits no more: its project went on without it")
         self.question_id = question_id
+
+
+class ProjectUnreadableError(PortError):
+    """What happened to a project cannot be read by this ELA (M14.7, ADR 0084 §7). ``why`` is
+    ELA's, and says nothing of what the facts hold."""
+
+    def __init__(self, project_id: ProjectId, why: str) -> None:
+        super().__init__(f"{PROJECT_UNREADABLE}: project {project_id}: {why}")
+        self.project_id = project_id
+        self.why = why
 
 
 @runtime_checkable

@@ -83,6 +83,7 @@ from ela.ports import (
     EnrollmentRoleError,
     IdentityConflictError,
     NotFoundError,
+    ProjectUnreadableError,
     QuestionAlreadyAnsweredError,
     QuestionWaitsNoMoreError,
     WireCode,
@@ -153,6 +154,7 @@ FAILURES: tuple[Failure, ...] = (
     Failure(vault.VaultKeyNotLocalError, 403, WireCode.VAULT_REFUSED),
     Failure(browser.BrowserRefusedError, 409, WireCode.BROWSER_REFUSED),
     Failure(projects.ProjectRefusedError, 409, WireCode.PROJECT_REFUSED),
+    Failure(ProjectUnreadableError, 409, WireCode.PROJECT_REFUSED),
     Failure(RequestValidationError, 422, WireCode.INVALID),
     Failure(ValueError, 422, WireCode.INVALID),
 )

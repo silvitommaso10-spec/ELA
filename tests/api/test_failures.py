@@ -42,6 +42,7 @@ import pytest
 from fastapi import FastAPI
 from fastapi.exceptions import RequestValidationError
 from httpx import ASGITransport, AsyncClient, Response
+from sqlalchemy import text
 
 from ela.api import create_app
 from ela.api.app import FAILURES, NOT_YOUR_WORK
@@ -96,6 +97,7 @@ from ela.ports import (
     EnrollmentRoleError,
     IdentityConflictError,
     NotFoundError,
+    ProjectUnreadableError,
     QuestionAlreadyAnsweredError,
     QuestionWaitsNoMoreError,
     WireCode,
@@ -210,7 +212,9 @@ async def an_answer_that_contradicts_the_one_already_recorded(live: Live) -> Res
 
 async def a_second_answer_to_a_question_of_a_session(live: Live) -> Response:
     """The first is given by hand, in the store: the route would start the session."""
-    question = OPEN_QUESTION
+    project = await live.ela.projects.begin("una pagina", None)
+    assert not isinstance(project, ErrorMetadata), project
+    question = OPEN_QUESTION.model_copy(update={"project_id": project})
     await live.ela.questions.add(question)
     now = live.ela.clock.now()
     await live.ela.questions.record_answer(question.id, answer="a", answered_by="b", now=now)
@@ -536,6 +540,15 @@ async def a_window_on_a_site_nobody_declared(live: Live) -> Response:
     return await live.client.post("/browser/open", json={"site": "altrove.example"})
 
 
+async def a_project_written_by_a_newer_ela(live: Live) -> Response:
+    """One of its facts is of a kind this ELA does not know."""
+    born = (await live.client.post("/projects", json={"phrase": "una pagina"})).json()["id"]
+    assert (await live.client.post(f"/projects/{born}/stop")).status_code == 200
+    async with live.ela.database.begin() as raw:
+        await raw.execute(text('UPDATE project_events SET fact = \'{"kind": "BELL_RANG"}\''))
+    return await live.client.get(f"/projects/{born}")
+
+
 async def a_stop_of_a_project_that_is_stopped(live: Live) -> Response:
     """No model was chosen, so no session of it ever begins on any machine."""
     born = await live.client.post("/projects", json={"phrase": "una pagina"})
@@ -842,6 +855,15 @@ RAISED: tuple[Raised, ...] = (
         "project.not_now",
         a_stop_of_a_project_that_is_stopped,
     ),
+    Raised(
+        ProjectUnreadableError,
+        "GET",
+        "/projects/{project}",
+        409,
+        "project.refused",
+        "project.unreadable",
+        a_project_written_by_a_newer_ela,
+    ),
 )
 
 
@@ -1032,12 +1054,20 @@ def test_every_route_the_two_tables_name_is_a_route_the_application_serves(app: 
     assert named <= served, named - served
 
 
-TOLD_APART = ("conflict", "invalid", "not_answerable", "policy.not_live", "vault.refused")
+TOLD_APART = (
+    "conflict",
+    "invalid",
+    "not_answerable",
+    "policy.not_live",
+    "project.refused",
+    "vault.refused",
+)
 """The shared codes whose rows must be distinguishable by their message. M13.12 adds two: a
 console that cannot see the sites of a policy does not answer its preview, as one that cannot see
 a task does not answer its question; and a policy no longer live is either ended or revoked
 already, the store's own refusal. M13.9 adds one: the vault that refused, and the key that was
-never tried because it did not come from this machine."""
+never tried because it did not come from this machine. M14.7 adds one: what cannot be asked of a
+project now, and a project this ELA cannot read, each with its own code as the first word."""
 SAID_THE_SAME_WAY = ("not_assigned",)
 """And the one whose rows must **not** be (M12.2, ADR 0038 §12).
 

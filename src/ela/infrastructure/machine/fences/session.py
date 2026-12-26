@@ -704,6 +704,11 @@ class NoProjects:
     def __init__(self, why: str) -> None:
         self._error = ErrorMetadata(code=NO_FENCE, message=why)
 
+    @property
+    def why(self) -> ErrorMetadata:
+        """What every gesture answers."""
+        return self._error
+
     async def look(self, project: ProjectId, source: str) -> FoundFolder | ErrorMetadata:
         return self._error
 

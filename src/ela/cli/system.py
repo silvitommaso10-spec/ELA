@@ -63,6 +63,7 @@ def _composition(payload: dict[str, Any]) -> list[tuple[str, Any]]:
         ("default profile", payload["default_profile"]),
         ("capabilities", payload["capabilities"]),
         ("tools", payload["tools"]),
+        ("projects", _projects(payload["no_projects"])),
         ("devices", payload["devices"]),
         ("tools missing from the row", payload["undeclared_tools"]),
         ("tasks", payload["tasks"]),
@@ -77,6 +78,13 @@ def _composition(payload: dict[str, Any]) -> list[tuple[str, Any]]:
             f"{recovered['expired']} expired",
         ),
     ]
+
+
+def _projects(why: str | None) -> str:
+    """Whether a session can work on a project on this machine at all."""
+    if why is None:
+        return "their sessions have a fence here"
+    return f"none can be worked on here, {why}"
 
 
 def _files(files: dict[str, Any]) -> list[tuple[str, Any]]:

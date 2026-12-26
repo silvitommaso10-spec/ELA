@@ -40,6 +40,8 @@ __all__ = [
     "StageState",
     "ProjectStanding",
     "State",
+    "Unreadable",
+    "Waiting",
     "choices_of",
     "model_of",
     "passed_last",
@@ -62,6 +64,15 @@ class ProjectStanding:
     held: ErrorMetadata | None
 
 
+@dataclass(frozen=True, slots=True)
+class Unreadable:
+    """A project this ELA cannot read, and what is wrong in ELA's words. Nothing of it goes on, and
+    nothing of it is touched."""
+
+    project: Project
+    why: str
+
+
 class State(StrEnum):
     """The one word (T6): a closed list."""
 
@@ -71,6 +82,15 @@ class State(StrEnum):
     STOPPED = "stopped"
     DONE = "done"
     CLOSED = "closed"
+
+
+@dataclass(frozen=True, slots=True)
+class Waiting:
+    """The questions that wait for the user, and the projects of which nobody can say whether they
+    ask something."""
+
+    questions: tuple[Question, ...]
+    unreadable: tuple[Unreadable, ...]
 
 
 @dataclass(frozen=True, slots=True)

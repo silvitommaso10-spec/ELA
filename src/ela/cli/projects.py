@@ -27,6 +27,7 @@ from ela.cli.policies import SHORT, YES, Ambiguous, in_a_terminal, resolved
 from ela.composition.fences import LoginEnd, Outcome, claude_login
 from ela.composition.settings import Settings
 from ela.domain import amount, visible
+from ela.ports import PROJECT_UNREADABLE
 
 __all__ = ["app"]
 
@@ -164,9 +165,10 @@ def _shown(project: Mapping[str, Any]) -> str:
     rows = [
         ("project", short),
         ("state", f"{project['state']}{reason}: {project['what']}{until}"),
-        ("stages", f"{project['done']} done of {project['stages']}"),
-        ("model", in_line(project["model"] or "not chosen yet")),
     ]
+    if project["reason"] != PROJECT_UNREADABLE:  # of one of those nobody knows how far it got
+        rows.append(("stages", f"{project['done']} done of {project['stages']}"))
+        rows.append(("model", in_line(project["model"] or "not chosen yet")))
     if needs is not None:
         rows.append(("next", _NEXT[needs].format(short)))
     said = fields(rows)

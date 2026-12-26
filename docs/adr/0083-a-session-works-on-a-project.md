@@ -45,7 +45,7 @@ marchio, un nome che solo quel profilo può cercare. Si chiede di ogni programma
 Code sul suo stesso processo, prima che senta una parola; delle mani e del git di ELA su un programma dello stesso recinto che aspetta e non fa altro; di chi scarica prima di ogni scaricamento, e del git di
 ELA anche prima di fare una copia, con le cartelle che gli si aprono. **Un comando della sessione nasce fermo**: è già nel recinto e aspetta una parola, che ELA dice solo dopo aver visto il marchio. Il git di
 ELA e chi scarica non hanno una shell in cui aspettare: partono, e uno che il kernel non riconosce muore. **Un recinto che non tiene non
-fa partire niente** (`project.fence_not_held`), e dove il kernel non ha recinti da dare nessun progetto lavora (`project.no_fence`): niente finge di esserlo.
+fa partire niente** (`project.fence_not_held`), e dove il kernel non ha recinti da dare nessun progetto lavora (`project.no_fence`): niente finge di esserlo, e `ela diagnostics` lo dice prima che qualcuno provi.
 
 **Il marchio è l'id del progetto**, `ela.fence.<recinto>.<32 cifre>`: non è un segreto, e così ciò che un crash di ELA lascia vivo si ritrova dal
 progetto, senza niente da ricordare. È anche come si finisce una sessione: un figlio può lasciare il suo gruppo, un recinto no. ELA uccide chi risponde al
@@ -186,8 +186,8 @@ dove l'utente raggiunge ELA — la gemella della 19. Le due rotte sono del solo 
 
 | Metodo | Percorso | Che cosa fa |
 |---|---|---|
-| `GET` | `/questions` | le domande che aspettano, dalla più vecchia |
-| `POST` | `/questions/{question_id}/answer` | la risposta: una scelta, o parole dell'utente |
+| `GET` | `/questions` | le domande che aspettano, dalla più vecchia; e, a parte, i progetti di cui questa ELA non sa se chiedono qualcosa (ADR 0084 §7) |
+| `POST` | `/questions/{question_id}/answer` | la risposta: il numero di una scelta, o parole dell'utente. Rende che cosa ELA ha capito (ADR 0084 §5) |
 
 | Fallimento | Eccezione | HTTP |
 |---|---|---|

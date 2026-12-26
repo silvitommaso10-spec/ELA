@@ -199,10 +199,11 @@ async def test_a_second_answer_changes_nothing(served: Served) -> None:
     question = await a_question(served)
     await served.client.post(path_of(question), json={"answer": ANSWER})
     await legs(served, 2)
-    for words in (ANSWER, "rosso"):
+    for words in (ANSWER, "rosso", "9"):  # a number that is not there comes after: it is answered
         again = await served.client.post(path_of(question), json={"answer": words})
         assert again.status_code == 409
         assert again.json()["error"]["code"] == "not_answerable"
+        assert "already has its answer" in again.json()["error"]["message"]
     assert (await served.ela.questions.get(question.id)).answer == ANSWER
     assert len(await rows(served, AuditEventType.QUESTION_ANSWERED)) == 1
     assert len(served.sessions.legs) == 2

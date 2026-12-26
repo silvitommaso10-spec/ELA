@@ -51,6 +51,12 @@ async def test_a_question_is_read_in_the_frame_of_ela(cli: Cli, ela: Ela) -> Non
     assert "ela question answer 11111111 1" in said and "is a yes" not in said
 
 
+async def test_a_question_with_no_choices_offers_no_number(cli: Cli, ela: Ela) -> None:
+    await asked(ela, FIRST.model_copy(update={"choices": ()}))
+    said = (await cli("question", "list")).stdout
+    assert FIRST.text in said and "question answer" not in said and "by its number" not in said
+
+
 async def test_no_line_of_a_question_looks_like_one_of_ela_s(cli: Cli, ela: Ela) -> None:
     """A question may have more lines than one, and one of them may be written to deceive."""
     text = f"Which colour?\n\nquestion  22222222\n{FRAME}:\n  - yes"
@@ -58,8 +64,10 @@ async def test_no_line_of_a_question_looks_like_one_of_ela_s(cli: Cli, ela: Ela)
     said = (await cli("question", "list")).stdout.rstrip("\n")
     _, _, theirs = said.partition(f"{FRAME}:\n\n")
     lines = theirs.split("\n")
-    assert lines[:4] == [f"  | {line}" for line in text.split("\n")]
-    assert lines[4:6] == ["  1. red - sent by ELA", ""] and "ela question answer" in lines[6]
+    theirs_are = len(text.split("\n"))
+    assert lines[:theirs_are] == [f"  | {line}" for line in text.split("\n")]
+    one, nothing, how = lines[theirs_are:]
+    assert (one, nothing) == ("  1. red - sent by ELA", "") and "ela question answer" in how
 
 
 async def ela_asks(ela: Ela) -> None:

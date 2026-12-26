@@ -47,6 +47,7 @@ __all__ = [
     "PACKAGE_SITES",
     "claude_login",
     "project_ground",
+    "no_projects",
     "project_sessions",
     "taking",
 ]
@@ -132,6 +133,12 @@ def project_sessions(settings: Settings, stopping: asyncio.Event) -> ProjectSess
         return made(project.hex, project.hex)
 
     return FencedProjectSession(settings.projects_dir, of, PACKAGE_SITES, names=PLAN_FILES)
+
+
+def no_projects(sessions: ProjectSession) -> ErrorMetadata | None:
+    """Why no session works on a project on this machine, or ``None``: it is known when ELA is
+    composed, and does not change."""
+    return sessions.why if isinstance(sessions, NoProjects) else None
 
 
 async def claude_login(

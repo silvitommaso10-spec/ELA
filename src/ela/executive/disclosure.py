@@ -21,8 +21,8 @@ SWITCH: Final = "https://claude.ai/settings/data-privacy-controls"
 LINKS: Final[tuple[tuple[str, str], ...]] = (
     ("the switch of your account", SWITCH),
     ("how Claude Code uses what it sends", "https://code.claude.com/docs/en/data-usage"),
-    ("how long it is kept", "https://privacy.anthropic.com/en/articles/10023548"),
-    ("whether models are trained on it", "https://privacy.anthropic.com/en/articles/10023580"),
+    ("how long it is kept", "https://privacy.claude.com/en/articles/10023548"),
+    ("whether models are trained on it", "https://privacy.claude.com/en/articles/10023580"),
 )
 _WRITTEN: Final = "The pages below are what counts: ELA wrote this as they were in December 2026."
 
@@ -81,7 +81,11 @@ def where_it_goes(last_seen: SwitchSeen | None) -> tuple[Passage, ...]:
         ),
         Passage(
             "If it is off",
-            ("Nobody trains models on them, and they are kept 30 days.",),
+            (
+                "They are not used to train new models, and are kept 30 days. One thing is apart "
+                "from the switch: what is flagged as a violation may be used all the same, for "
+                "the models that keep Claude safe.",
+            ),
         ),
         Passage(
             "On or off",

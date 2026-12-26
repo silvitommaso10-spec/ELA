@@ -99,6 +99,7 @@ from ela.domain import (
     is_text,
 )
 from ela.executive import ASKED, REPORTABLE, Delivery, Envelope, Verdict, check_envelope
+from ela.executive.answers import As, Taken
 from ela.executive.moves import (
     ELA_ASKS,
     Needed,
@@ -110,6 +111,8 @@ from ela.executive.standing import (
     StageNow,
     StageState,
     State,
+    Unreadable,
+    Waiting,
     choices_of,
     model_of,
     passed_last,
@@ -117,7 +120,7 @@ from ela.executive.standing import (
     stages_of,
     windows_of,
 )
-from ela.ports import Unanswered
+from ela.ports import PROJECT_UNREADABLE, Unanswered
 from ela.tasks.graph import GraphState
 
 __all__ = [
@@ -343,6 +346,43 @@ class QuestionOut(BaseModel):
         )
 
 
+class AnsweredOut(QuestionOut):
+    """A question with its answer, and what ELA took it for (M14.7, ADR 0084 §5): ``what`` is
+    ELA's sentence, and ``taken`` is ``yes`` only where the work goes on by it."""
+
+    taken: As
+    what: str
+
+    @classmethod
+    def after(cls, question: Question, as_what: Taken) -> AnsweredOut:
+        of_it = QuestionOut.of(question).model_dump()
+        return cls(**of_it, taken=as_what.how, what=as_what.what)
+
+
+class UnreadableOut(BaseModel):
+    """A project this ELA cannot read, and what is wrong (M14.7, ADR 0084 §7)."""
+
+    project_id: UUID
+    why: str
+
+
+class QuestionsOut(BaseModel):
+    """The questions that wait for the user, and the projects of which nobody can say whether they
+    ask something."""
+
+    questions: tuple[QuestionOut, ...]
+    unreadable: tuple[UnreadableOut, ...]
+
+    @classmethod
+    def of(cls, found: Waiting) -> QuestionsOut:
+        return cls(
+            questions=tuple(QuestionOut.of(one) for one in found.questions),
+            unreadable=tuple(
+                UnreadableOut(project_id=one.project.id, why=one.why) for one in found.unreadable
+            ),
+        )
+
+
 class ProjectIn(BaseModel):
     """A new project: what the user wants, in their words, and the folder it begins from, if there
     is one, by its whole path (M14.7, ADR 0084 §7)."""
@@ -402,7 +442,9 @@ class ProjectOut(BaseModel):
     done: int
 
     @classmethod
-    def of(cls, standing: ProjectStanding) -> ProjectOut:
+    def of(cls, standing: ProjectStanding | Unreadable) -> ProjectOut:
+        if isinstance(standing, Unreadable):
+            return cls._unread(standing)
         said, stages = said_of(standing), stages_of(standing)
         return cls(
             id=standing.project.id,
@@ -418,6 +460,25 @@ class ProjectOut(BaseModel):
             needs=said.needs,
             stages=len(stages),
             done=sum(one.state is StageState.DONE for one in stages),
+        )
+
+    @classmethod
+    def _unread(cls, lost: Unreadable) -> ProjectOut:
+        """One that cannot be read is stopped, and what is known of it is only how it was born."""
+        return cls(
+            id=lost.project.id,
+            created_at=lost.project.created_at,
+            phrase=lost.project.phrase,
+            folder=lost.project.source,
+            model=None,
+            state=State.STOPPED,
+            what="ELA cannot read it, and touches nothing of it",
+            reason=PROJECT_UNREADABLE,
+            why=lost.why,
+            until=None,
+            needs=None,
+            stages=0,
+            done=0,
         )
 
 
@@ -1895,6 +1956,9 @@ class DiagnosticsOut(BaseModel):
     providers: dict[str, str]
     task_types: tuple[str, ...]
     default_profile: str
+    no_projects: str | None
+    """Why no session can work on a project here, with its code, or ``None``: this machine has no
+    fence to put one in, or no Claude Code to start in it (M14.7, ADR 0083 §2)."""
     capabilities: tuple[CapabilityId, ...]
     tools: tuple[str, ...]
     devices: dict[str, str]
