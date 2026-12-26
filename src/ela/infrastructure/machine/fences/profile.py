@@ -473,9 +473,9 @@ def _network(fence: Fence) -> list[str]:
     if fence.proxy is not None:
         lines.append(f'(allow network-outbound (remote tcp "localhost:{fence.proxy}"))')
     for port in fence.trial_ports:
-        lines.append(f'(allow network-outbound (remote ip "localhost:{port}"))')
+        lines.append(f'(allow network-outbound (remote tcp "localhost:{port}"))')
         if fence.kind is FenceKind.SERVER:
-            lines.append(f'(allow network-bind network-inbound (local ip "localhost:{port}"))')
+            lines.append(f'(allow network-bind network-inbound (local tcp "localhost:{port}"))')
     if fence.kind in _OF_THE_SESSION:
         for folder in fence.writes:
             path = f"(subpath {_quoted(folder)})"

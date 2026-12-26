@@ -274,7 +274,7 @@ class Server:
 
     def __init__(self, wrong: str | None = None) -> None:
         self.wrong, self.line, self.gone = wrong, None, None
-        self.over = False
+        self.over, self.up = False, True
 
     line: str | None
     gone: str | None
@@ -284,7 +284,7 @@ class Server:
         return self.wrong
 
     async def port(self) -> int | None:
-        return 47_600 if self.line else None
+        return 47_600 if self.line and self.up else None
 
     def closed(self) -> str | None:
         gone, self.gone = self.gone, None
@@ -370,9 +370,11 @@ async def test_a_place_out_of_the_project_is_none(made: Bench, at: str) -> None:
 async def test_a_place_on_a_server_wants_a_server_of_this_turn(made: Bench) -> None:
     hands, shop, server = with_server(made)
     assert await hands.shows(("/a",), NEVER) == (
-        "/a is of a server, and you `start`ed none in this turn"
+        "/a is of a server, and none is up: `start` it, and leave it there until `done`"
     )
-    server.line = "npm start"
+    server.line, server.up = "npm start", False
+    assert "none is up" in str(await hands.shows(("/a",), NEVER)), "one that was and is not"
+    server.up = True
     assert await hands.shows(("/a", "/"), NEVER) == Shown(("/a", "/"), "npm start")
     shop.answer = ran(out=f"100644 blob {COMMIT}\tb.html\0".encode())
     assert await hands.shows(("/a", "b.html"), NEVER) == Shown(("/a", "b.html"), "npm start")

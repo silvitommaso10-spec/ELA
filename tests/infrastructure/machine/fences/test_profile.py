@@ -58,7 +58,7 @@ def test_only_the_server_and_the_login_may_listen() -> None:
         text = profile(fence(kind, **({"trial_ports": (4300,)} if kind in tries else {})))
         listens = "network-inbound" in text
         assert listens is (kind in (FenceKind.SERVER, FenceKind.LOGIN)), kind
-        assert ('(remote ip "localhost:4300")' in text) is (kind in tries), kind
+        assert ('(remote tcp "localhost:4300")' in text) is (kind in tries), kind
     for kind in (FenceKind.HANDS, FenceKind.PREVIEW):
         assert "remote ip" not in profile(fence(kind))
 
@@ -68,7 +68,7 @@ def test_the_server_has_what_the_hands_have_and_one_port_to_listen_on() -> None:
     server = profile(fence(FenceKind.SERVER)).splitlines()
     more = [line for line in server if line not in hands]
     assert more == [
-        '(allow network-bind network-inbound (local ip "localhost:4300"))',
+        '(allow network-bind network-inbound (local tcp "localhost:4300"))',
         f'(allow mach-lookup (global-name "ela.fence.server.{HEX}"))',
     ]
     assert [line for line in hands if line not in server] == [

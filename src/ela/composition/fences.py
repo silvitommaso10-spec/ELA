@@ -209,6 +209,9 @@ async def claude_logout(settings: Settings) -> LogoutEnd:
         return LogoutEnd(LogoutOutcome.NOT_DONE, wrong)
     try:
         async with way_out(PROVIDER_HOSTS) as proxy:
+            wrong = await shop.stand_in_answers(shop.head(proxy.port))
+            if wrong is not None:
+                return LogoutEnd(LogoutOutcome.NOT_DONE, wrong)
             return await log_out(shop, proxy)
     except OSError as error:
         return LogoutEnd(LogoutOutcome.NOT_DONE, f"it could not begin: {error}")

@@ -10,7 +10,7 @@ from pathlib import Path
 import pytest
 
 from ela.infrastructure.machine.fences import ears as module
-from ela.infrastructure.machine.fences.ears import listeners
+from ela.infrastructure.machine.fences.ears import End, ends_at, listeners
 from tests.infrastructure.machine.fences.support import script, until
 from tests.machines import DARWIN_KERNEL, POSIX, needs
 
@@ -65,3 +65,33 @@ async def test_and_the_system_says_it_of_a_real_listener() -> None:
         assert (os.getpid(), f"127.0.0.1:{port}") in await listeners(f"-iTCP:{port}")
         assert (os.getpid(), f"127.0.0.1:{port}") in await listeners("-p", str(os.getpid()))
     assert await listeners(f"-iTCP:{port}") == ()
+
+
+async def test_a_connection_has_two_ends_and_only_the_one_on_the_port_is_told(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    said = (
+        "p7\\nf3\\nn127.0.0.1:4100\\nf5\\nn192.0.2.7:4100->192.0.2.9:51000\\n"
+        "p9\\nf3\\nn127.0.0.1:51001->127.0.0.1:4100\\nf4\\nn127.0.0.1:14100->127.0.0.1:4100\\n"
+    )
+    asked = tmp_path / "asked"
+    lsof = script(tmp_path / "lsof", f"echo \"$@\" > {asked}; printf '{said}'")
+    monkeypatch.setattr(module, "LSOF", str(lsof))
+    assert await ends_at(4100) == (
+        End(7, "127.0.0.1:4100", listens=True),
+        End(7, "192.0.2.7:4100", listens=False),
+    )
+    assert asked.read_text(encoding="utf-8") == "-nP -a -iTCP:4100 -Fpn\n"
+
+
+@needs(DARWIN_KERNEL)
+async def test_and_the_system_says_it_of_a_connection_nobody_listens_for_any_more() -> None:
+    """A server that takes a connection and closes the door behind it: who asks only who listens
+    sees nobody, and the connection is there all the same."""
+    ours = os.getpid()
+    server = socket.create_server(("127.0.0.1", 0))
+    port = server.getsockname()[1]
+    with socket.create_connection(("127.0.0.1", port)), server.accept()[0]:
+        server.close()
+        assert await listeners(f"-iTCP:{port}") == ()
+        assert await ends_at(port) == (End(ours, f"127.0.0.1:{port}", listens=False),)

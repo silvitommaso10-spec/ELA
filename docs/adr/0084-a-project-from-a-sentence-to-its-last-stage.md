@@ -202,7 +202,8 @@ ELA legge.
 che ne esce senza seguire collegamenti, con un tetto, e lo prende solo se è un PNG di quella misura. La foto si chiama con la sua impronta, e resta nella cartella del progetto.
 
 **Il server di prova** lo tiene un recinto suo, ed è il solo che ascolta: ELA sceglie la porta, fra cento, e prima che qualcuno ci vada chiede al sistema chi c'è — deve essere un processo di quel recinto, su `127.0.0.1` e da nessun'altra parte. **Il kernel non lo può
-impedire**: misurato il 2026-12-26, una porta aperta su tutti gli indirizzi risponde anche all'indirizzo di rete del Mac. Per questo ELA guarda anche mentre il server è su, almeno ogni due secondi, e lo chiude.
+impedire**: misurato il 2026-12-26, una porta aperta su tutti gli indirizzi risponde anche all'indirizzo di rete del Mac. Per questo ELA guarda anche mentre il server è su, almeno ogni due secondi, e lo chiude. Guarda chi ascolta **e chi è già collegato**: una connessione presa resta anche quando nessuno ascolta più. **I datagrammi il recinto non li lascia entrare**: chi ascolta si chiede a TCP, e nessuno sguardo li vedrebbe. Due `start` insieme
+sono uno dopo l'altro, o il primo resterebbe su senza che nessuno lo guardi.
 
 **Una foto che non viene non è un sì e non è un no**: è scritta con la sua ragione, e la domanda si fa lo stesso. Se a rompersi è la gamba, ELA la rifà una volta, e poi chiede senza foto. **ELA non le guarda e non le fa guardare a nessuno**: né chi giudica né la suoneria le ricevono. Le giudica l'utente.
 
@@ -508,7 +509,7 @@ contratti di import-linter restano **sedici**, le identità del middleware **sei
 - **Chi giudica può sbagliare.** Non ha scritto quel codice, ma può essere lo stesso modello; e le parole del progetto, anche fra le due righe, le legge. Ciò che tiene sono i test di tutte le tappe, i commit guardati prima, e l'occhio dell'utente dove c'è qualcosa da vedere.
 - **Chi giudica non apre un file che non è testo**, e la ricerca lo salta: ELA glielo dice, e se il progetto ne esegue uno l'ordine è di dire no. **Ciò che un commit porta e quello dopo toglie** ELA lo guarda (§4), ma il diff che si legge è la differenza fra il primo e l'ultimo.
 - **Una foto è della prima schermata**, ferma: ciò che sta più in basso, ciò che si muove e ciò che viene dopo un clic non c'è. Per il resto c'è il comando che prende il lavoro (§7).
-- **Un server di prova può essere sentito dalla rete per un paio di secondi**, se il progetto lo apre su tutti gli indirizzi dopo che ELA ha guardato: è il tempo fra uno sguardo e l'altro. Dietro ha solo la copia, e nessun login.
+- **Un server di prova può essere sentito dalla rete per un paio di secondi**, se il progetto lo apre su tutti gli indirizzi dopo che ELA ha guardato: è il tempo fra uno sguardo e l'altro, e vale anche per una connessione che si chiude prima dello sguardo dopo. Dietro ha solo la copia, e nessun login.
 - **Una foto la fa il codice del progetto.** Può mostrare ciò che vuole, anche una pagina che somiglia a una di ELA: per questo sta in una cornice che dice che cos'è, e il sì è un bottone che sta fuori dalla foto.
 - **Un progetto che non si legge non si può nemmeno chiudere** da questa ELA: aspetta quella che lo sa leggere (§7).
 - **I test li scrive la sessione che è controllata.** Uno vuoto passa: chi giudica ha l'ordine di dirlo, e nessun programma lo prova.

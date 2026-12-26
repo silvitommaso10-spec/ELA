@@ -21,6 +21,7 @@ from ela.domain import (
     ModelChosen,
     ProjectId,
 )
+from ela.infrastructure.machine.fences.profile import Fence, FenceKind
 from ela.infrastructure.machine.fences.session import FencedProjectSession, NoProjects
 from ela.infrastructure.machine.fences.starter import profile_text
 from ela.infrastructure.machine.fences.voices import must_be_open, must_be_shut
@@ -320,6 +321,25 @@ async def test_a_logout_is_of_the_login_of_the_sessions(
     [shop] = the_logout.shops
     assert shop.places.configuration == settings.claude_config_dir
     assert shop.places.project == settings.projects_dir / "login"
+
+
+@needs(POSIX)
+async def test_a_logout_asks_the_stand_in_before_claude_code_as_a_login_does(
+    the_logout: Any, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """It holds the login while it runs: in a fence that does not hold, nobody starts it."""
+    asked = []
+
+    async def silent(shop: Workshop, fence: Fence) -> str | None:
+        asked.append(fence.kind)
+        return "the stand-in changed"
+
+    with monkeypatch.context() as patched:
+        patched.setattr(Workshop, "stand_in_answers", silent)
+        ended = await the_logout()
+    assert ended == fences.LogoutEnd(fences.LogoutOutcome.NOT_DONE, "the stand-in changed")
+    assert asked == [FenceKind.HEAD] and the_logout.shops == []
+    assert (await the_logout()).outcome is fences.LogoutOutcome.CONFIRMED  # the control
 
 
 @needs(POSIX)

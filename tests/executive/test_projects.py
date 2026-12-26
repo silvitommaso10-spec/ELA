@@ -52,10 +52,12 @@ from ela.ports import (
     SESSION_BROKE,
     SESSION_STOPPED,
     AskedQuestion,
+    FileDiff,
     FoundFolder,
     ProjectUnreadableError,
+    Verdict,
 )
-from ela.testing.fakes import FakeStop
+from ela.testing.fakes import FakeLeg, FakeStop
 from tests.executive.rig import (
     PHRASE,
     SAID,
@@ -64,6 +66,7 @@ from tests.executive.rig import (
     asks,
     broke,
     done,
+    end,
     judged,
     planned,
     rig,
@@ -815,7 +818,7 @@ async def test_the_folder_the_models_and_the_diff_are_asked_of_the_machine() -> 
     assert await this.room.look(empty) is None
     assert isinstance(await this.room.look(project), FoundFolder)
     assert await this.room.models(project) == this.sessions.offered
-    assert await this.room.diff(project, whole=True) == ()
+    assert await this.room.diff(project, whole=False) == ()
 
 
 async def test_the_whole_diff_is_of_the_work_the_user_can_take() -> None:
@@ -827,6 +830,20 @@ async def test_the_whole_diff_is_of_the_work_the_user_can_take() -> None:
     await this.room.diff(project, whole=True)
     await this.room.diff(project, whole=False)
     assert this.sessions.diffed[-2:] == [(passed, True), (None, False)]
+
+
+async def test_there_is_no_whole_diff_until_something_passed() -> None:
+    """The page calls it «up to the last work that passed its check»: work that passed nothing
+    would be shown under that name."""
+    no = FakeLeg(end("judge", verdict=Verdict(False, "manca il pulsante")))
+    this = rig(planned(), done(), no)
+    this.sessions.changes = (FileDiff(path="app.py", added=1, removed=0, text="+ciao"),)
+    project = await this.agreed()
+    assert not (await this.last(project, StageChecked)).passed
+    before = len(this.sessions.diffed)
+    assert await this.room.diff(project, whole=True) == ()
+    assert len(this.sessions.diffed) == before, "the machine is not asked"
+    assert await this.room.diff(project, whole=False) == this.sessions.changes  # the control
 
 
 async def test_a_picture_is_there_only_for_the_project_it_was_taken_of() -> None:

@@ -11,6 +11,7 @@ from typing import Any
 import pytest
 
 from ela.infrastructure.machine.fences import trial as module
+from ela.infrastructure.machine.fences.ears import End
 from ela.infrastructure.machine.fences.trial import PORTS, Trial, free_port
 from ela.infrastructure.machine.launcher import Halt
 from ela.ports import Captured, Ending, Ran
@@ -41,18 +42,18 @@ class Shop:
 
 
 class Ears:
-    """What the system says, look by look, and the last answer again."""
+    """What the system says, look by look, and the last answer again: who listens, or — with
+    ``False`` — who has a connection there."""
 
-    def __init__(self, *said: tuple[int, str] | None) -> None:
+    def __init__(self, *said: tuple[Any, ...] | None) -> None:
         self.said = list(said)
         self.looks = 0
 
-    async def __call__(self, which: str) -> tuple[tuple[int, str], ...]:
+    async def __call__(self, port: int) -> tuple[End, ...]:
         self.looks += 1
         await asyncio.sleep(0)  # a real look lets the server begin
-        port = which.removeprefix("-iTCP:")
         one = self.said.pop(0) if len(self.said) > 1 else self.said[0]
-        return () if one is None else ((one[0], f"{one[1]}:{port}"),)
+        return () if one is None else (End(one[0], f"{one[1]}:{port}", one[2:] != (False,)),)
 
 
 @pytest.fixture(autouse=True)
@@ -100,6 +101,10 @@ ELSEWHERE = {
     "the other loopback": ((OURS, "[::1]"), "it listens on [::1]:"),
     "a name of the same end": ((OURS, "10.127.0.0.1"), "it listens on 10.127.0.0.1:"),
     "somebody else": ((OURS + 1, HERE), "a program that is not this server listens there"),
+    "a connection nobody listens for any more": (
+        (OURS, "192.0.2.7", False),
+        "somebody reached it at 192.0.2.7:",
+    ),
 }
 
 
@@ -127,7 +132,11 @@ async def test_one_that_goes_there_later_is_ended_and_it_is_said_once(
     assert one.closed() is None
 
 
-@pytest.mark.parametrize("found", [None, (8, HERE)], ids=["nobody", "somebody else"])
+@pytest.mark.parametrize(
+    "found",
+    [None, (8, HERE), (OURS, HERE, False)],
+    ids=["nobody", "somebody else", "its last connection"],
+)
 async def test_a_port_the_server_left_is_not_its_port(
     trial: Makes, monkeypatch: pytest.MonkeyPatch, found: tuple[int, str] | None
 ) -> None:
@@ -146,10 +155,10 @@ async def test_a_port_the_server_left_is_not_its_port(
 async def test_a_look_nobody_can_take_is_a_no(
     trial: Makes, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    async def broken(_: str) -> Any:
+    async def broken(_: int) -> Any:
         raise PermissionError("lsof")
 
-    async def hangs(_: str) -> Any:
+    async def hangs(_: int) -> Any:
         await asyncio.Event().wait()
 
     said = await trial(broken).start("serve", NEVER)
@@ -204,6 +213,17 @@ async def test_a_second_one_takes_the_place_of_the_first(trial: Makes) -> None:
     ears.said = [(OURS, "*")]
     assert "it listens on" in str(await one.start("third", NEVER))
     assert one.line == "second", "the last that listened where it must"
+
+
+async def test_two_that_are_started_together_are_one_after_the_other(trial: Makes) -> None:
+    """A session may ask for two in one turn: the first would stay up on a port nobody looks at."""
+    one = trial(Ears((OURS, HERE)))
+    assert await asyncio.gather(one.start("a", NEVER), one.start("b", NEVER)) == [None, None]
+    shop = shop_of(one)
+    assert [line for line, _ in shop.served] == ["a", "b"]
+    assert shop.ended == [shop.served[0][1]] and await one.port() == shop.served[1][1]
+    await one.end()
+    assert shop.ended == [port for _, port in shop.served]
 
 
 async def test_the_stop_of_who_started_it_ends_it(trial: Makes) -> None:

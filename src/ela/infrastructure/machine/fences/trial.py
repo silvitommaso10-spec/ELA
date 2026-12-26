@@ -8,7 +8,8 @@ project's and nothing reaches it. No other command of a session listens anywhere
 
 **The kernel does not keep a server on this Mac alone**: to a fence, a port on every address is the
 same as the port on ``127.0.0.1``, and another machine of the network would be answered (measured on
-2026-12-26). So ELA goes on looking while the server is up, and ends one that is heard elsewhere.
+2026-12-26). So ELA goes on looking while the server is up, and ends one that is heard elsewhere,
+or that has somebody on a connection it took there, though nobody listens for it any more.
 """
 
 from __future__ import annotations
@@ -20,7 +21,7 @@ from collections.abc import Awaitable, Callable
 from contextlib import suppress
 from typing import Final
 
-from ela.infrastructure.machine.fences.ears import listeners
+from ela.infrastructure.machine.fences.ears import End, ends_at
 from ela.infrastructure.machine.fences.shown import visible
 from ela.infrastructure.machine.fences.workshop import Workshop
 from ela.infrastructure.machine.launcher import Halt
@@ -43,7 +44,7 @@ LOOKED_SECONDS: Final = 5.0
 STAYS_SECONDS: Final = 86_400.0
 TOLD_BYTES: Final = 3_000
 
-Listeners = Callable[..., Awaitable[tuple[tuple[int, str], ...]]]
+Listeners = Callable[[int], Awaitable[tuple[End, ...]]]
 
 
 class _Until:
@@ -69,7 +70,7 @@ class Trial:
         self,
         shop: Workshop,
         *,
-        listening: Listeners = listeners,
+        listening: Listeners = ends_at,
         seconds: float = START_SECONDS,
     ) -> None:
         self._shop = shop
@@ -79,13 +80,19 @@ class Trial:
         self._running: asyncio.Future[Ran] | None = None
         self._watching: asyncio.Future[None] | None = None
         self._port = 0
+        self._one = asyncio.Lock()
         self._closed: str | None = None
         self.line: str | None = None
         """The line of the one that was started last and listened: what ELA runs again."""
 
     async def start(self, line: str, stop: Halt) -> str | None:
         """Start ``line`` in the place of the one before, and return when it listens: ``None``, or
-        why there is no server."""
+        why there is no server. Two that are asked for together are one after the other: nobody
+        would look at the first."""
+        async with self._one:
+            return await self._started(line, stop)
+
+    async def _started(self, line: str, stop: Halt) -> str | None:
         await self.end()
         self._closed = None
         port = free_port()
@@ -141,15 +148,16 @@ class Trial:
         the right place, and otherwise what is wrong."""
         try:
             async with asyncio.timeout(LOOKED_SECONDS):
-                found = await self._listening(f"-iTCP:{self._port}")
+                found = await self._listening(self._port)
         except OSError as error:  # and a look that took too long is one
             return f"nobody could say who listens there ({type(error).__name__})"
-        for pid, where in found:
-            if not self._shop.is_the_server(pid):
+        for one in found:
+            if not self._shop.is_the_server(one.pid):
                 return "a program that is not this server listens there"
-            if where != f"127.0.0.1:{self._port}":
-                return f"it listens on {where}, and it must be on 127.0.0.1 and nowhere else"
-        return "" if found else None
+            if one.at != f"127.0.0.1:{self._port}":
+                how = "it listens on" if one.listens else "somebody reached it at"
+                return f"{how} {one.at}, and it must be on 127.0.0.1 and nowhere else"
+        return "" if any(one.listens for one in found) else None
 
     async def port(self) -> int | None:
         """The port of the server, if it is still there and still the project's: asked of the system

@@ -352,11 +352,13 @@ class ProjectRoom:
         self, project_id: ProjectId, *, whole: bool
     ) -> tuple[FileDiff, ...] | ErrorMetadata:
         """What the work changed: in the stage that goes, or in the ``whole`` project up to the last
-        work that passed its check, which is the one the user can take."""
+        work that passed its check, which is the one the user can take: nothing, until one did."""
         await self._projects.get(project_id)
         if self._closing:
             return _CLOSING
         passed = passed_last(await self._facts(project_id)) if whole else None
+        if whole and passed is None:
+            return ()
         with self._asked_of(project_id):
             return await self._sessions.diff(project_id, passed, whole=whole)
 

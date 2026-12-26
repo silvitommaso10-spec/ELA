@@ -257,6 +257,29 @@ async def test_no_other_command_listens_where_the_server_does(project: Project) 
     await hands.over()
 
 
+SENDS = """
+import os, socket
+for where in ('127.0.0.1', '0.0.0.0'):
+    try:
+        socket.socket(type=socket.SOCK_DGRAM).bind((where, int(os.environ['PORT'])))
+        print('HEARS')
+    except PermissionError:
+        print('refused')
+"""
+
+
+async def test_the_server_has_no_door_that_nobody_looks_at(project: Project) -> None:
+    """Who listens is asked of TCP: on the same port a datagram of the network would come in, and
+    no look would see it."""
+    await project.with_files(sends_py=SENDS, server_py=SERVER)
+    hands = Hands(project.made.shop, {})
+    said = await hands.do("start", {"command": f"{DEVELOPER}/python3 sends.py"}, NEVER)
+    assert said == "not started: it ended: exit 0\nrefused\nrefused\n", said
+    tcp = await hands.do("start", {"command": SERVES}, NEVER)
+    assert tcp.startswith("started: "), tcp  # the control
+    await hands.over()
+
+
 async def test_what_the_server_left_behind_ends_with_it_though_a_command_goes_on(
     project: Project,
 ) -> None:

@@ -203,8 +203,11 @@ class Hands:
         server that was started here. Said now, while who wrote it can put it right."""
         for at in looks:
             if served(at):
-                if self._trial.line is None:
-                    return f"{at} is of a server, and you `start`ed none in this turn"
+                if await self._trial.port() is None:
+                    return (
+                        f"{at} is of a server, and none is up: `start` it, and leave it there "
+                        "until `done`"
+                    )
                 continue
             path, _ = file_of(at) or ("", "")
             ran = await self._quick((GIT, *listed("HEAD", path or ".")), stop)
