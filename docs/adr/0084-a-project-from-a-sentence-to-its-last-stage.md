@@ -198,6 +198,9 @@ ELA legge.
 
 `done` non è preso se un posto non c'è: un file che non è nel commit, un indirizzo che il server non sta servendo in quel momento.
 
+**La riga che avvia il server la dà una sessione, e non è in nessun commit**: potrebbe far vedere una pagina che nel lavoro non c'è. Per questo la vedono in due. **Chi giudica**, fra le due righe del materiale, con l'ordine di dire no se fa vedere altro da ciò che i file sono. **E l'utente**, prima del sì: sta nella domanda, segnata
+come non di ELA, e accanto alle foto. Il fatto delle foto la tiene, e solo se ELA l'ha avviata.
+
 **Il browser è vuoto, nuovo a ogni foto, in un recinto suo** (ADR 0083 §1), con una cartella di ELA per profilo. Chromium lì gira senza il recinto suo, perché due non si annidano su macOS: lo tiene quello di ELA. Ogni posto ha due foto, larghe come un telefono e come uno schermo, **della prima schermata**. ELA apre il file
 che ne esce senza seguire collegamenti, con un tetto, e lo prende solo se è un PNG di quella misura. La foto si chiama con la sua impronta, e resta nella cartella del progetto.
 
@@ -512,6 +515,8 @@ contratti di import-linter restano **sedici**, le identità del middleware **sei
 - **Una foto è della prima schermata**, ferma: ciò che sta più in basso, ciò che si muove e ciò che viene dopo un clic non c'è. Per il resto c'è il comando che prende il lavoro (§7).
 - **Un server di prova può essere sentito dalla rete per un paio di secondi**, se il progetto lo apre su tutti gli indirizzi dopo che ELA ha guardato: è il tempo fra uno sguardo e l'altro, e vale anche per una connessione che si chiude prima dello sguardo dopo. Dietro ha solo la copia, e nessun login.
 - **Una foto la fa il codice del progetto.** Può mostrare ciò che vuole, anche una pagina che somiglia a una di ELA: per questo sta in una cornice che dice che cos'è, e il sì è un bottone che sta fuori dalla foto.
+- **Un browser dell'utente non distingue le porte di un indirizzo**: a chi apre da sé un server di prova, su `127.0.0.1`, il browser manda anche i cookie di quell'indirizzo. ELA non offre mai quell'indirizzo a nessuno, il browser delle foto è vuoto, e il server finisce con la gamba.
+- **Un task che non è di un progetto può nominarne l'id**, e quello il telefono lo vede: non dice altro del progetto, e la gamba parte solo se era già la prossima.
 - **Un progetto che non si legge non si può nemmeno chiudere** da questa ELA: aspetta quella che lo sa leggere (§7).
 - **I test li scrive la sessione che è controllata.** Uno vuoto passa: chi giudica ha l'ordine di dirlo, e nessun programma lo prova.
 - **La forma di una chiave si riconosce per quella di fornitori noti**: una password qualunque in un file non si vede.

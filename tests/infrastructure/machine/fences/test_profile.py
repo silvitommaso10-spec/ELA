@@ -43,6 +43,12 @@ def test_a_fence_is_closed_first_and_carries_its_mark_last(kind: FenceKind) -> N
 
 
 @pytest.mark.parametrize("kind", FenceKind)
+def test_no_fence_writes_who_may_do_what_to_a_file(kind: FenceKind) -> None:
+    """The last word on a file: it comes after every permission to write one."""
+    assert profile(fence(kind)).splitlines()[-2] == "(deny file-write-acl)"
+
+
+@pytest.mark.parametrize("kind", FenceKind)
 def test_no_fence_is_opened_with_a_word_for_everything(kind: FenceKind) -> None:
     text = profile(fence(kind))
     for word in ("allow default", "allow file*", "allow network*", '(subpath "/")', "/var/folders"):

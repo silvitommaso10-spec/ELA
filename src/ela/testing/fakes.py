@@ -3124,7 +3124,7 @@ class FakeProjectSession:
                 digest = hashlib.sha256(content).hexdigest()
                 self.files[digest] = content
                 taken.append(Picture(at=at, size=size, digest=digest))
-        return Pictured(tuple(taken))
+        return Pictured(tuple(taken), serves=serves)
 
     async def picture(self, project: ProjectId, digest: str) -> bytes | None:
         return self.files.get(digest)

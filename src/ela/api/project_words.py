@@ -60,6 +60,7 @@ __all__ = [
     "NO_ROADMAP",
     "NOT_PICTURED",
     "SIZES",
+    "STARTED_WITH",
     "STAGE_WORDS",
     "STATE_WORDS",
     "TAKE_IT_BACK",
@@ -131,6 +132,7 @@ SIZES: Final[Mapping[PictureSize, str]] = MappingProxyType(
 """How wide a page was in its picture."""
 BESIDE_THE_QUESTION: Final = "Le foto sono in cima, accanto alla domanda."
 NOT_PICTURED: Final = "Le foto che ELA non ha potuto fare, e perché"
+STARTED_WITH: Final = "La riga avviata per fare le foto: l'ha data una sessione, e non è nel lavoro"
 _NEEDS: Final[Mapping[Needed, str]] = MappingProxyType(
     {
         Needed.MODEL: "scegli il modello con cui lavorare",

@@ -666,7 +666,7 @@ def _after_the_check(
     if _to_picture(work):
         return Leg(LegTrade.CHECK, model, number, commit=checked.commit, session=False)
     text = _to_look_at(work, plan, number, "It passed every check there is.")
-    text = _quoting(text, _no_pictures(work))
+    text = _quoting(text, _started(work), _no_pictures(work))
     return AskUser(QuestionCause.LOOK, text, (FINE,), number, checked.commit)
 
 
@@ -697,6 +697,16 @@ def _of_the_pictures(work: _Work) -> str:
     )
 
 
+def _started(work: _Work) -> tuple[str, str]:
+    """The line that started what was pictured, for :func:`_quoting`: it is a session's, it is in
+    no commit, and it can show what the files do not."""
+    line = None if work.pictured is None else work.pictured.serves
+    return (
+        "To show it, ELA started this line, which a session gave and is in no commit:",
+        line or "",
+    )
+
+
 def _no_pictures(work: _Work) -> tuple[str, str]:
     """Why a picture is not there, for :func:`_quoting`: what broke it may be the project's."""
     there = work.pictured
@@ -723,6 +733,7 @@ def _the_same_again(commit: str, work: _Work, plan: ProjectPlan, model: str, num
     )
     text = _quoting(
         _to_look_at(work, plan, number, how_it_is),
+        _started(work),
         _no_pictures(work),
         (_LAST_TIME, work.why),
         ("What the session wrote, in its own words:", work.says),

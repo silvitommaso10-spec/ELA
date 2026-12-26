@@ -242,11 +242,13 @@ def to_judge(
     touched: Sequence[str],
     mark: str,
     wishes: Sequence[Question] = (),
+    serves: str | None = None,
 ) -> str:
     """The prompt of the one that judges. ``mark`` is made by chance for this prompt, ``before``
     is the no this stage had already, if it had one, ``touched`` the files of the stages before
     that this one changed, and ``wishes`` what the person wrote on this stage: **outside the two
-    lines**, because it is theirs and not the project's."""
+    lines**, because it is theirs and not the project's. ``serves`` is the line that starts what
+    the person will look at: it is of the one that is checked, and in no commit."""
     one = plan.stages[stage - 1]
     parts = [
         f"The goal of the project: {plan.goal}",
@@ -264,6 +266,9 @@ def to_judge(
         material = (
             f"It changed these files of the stages before:\n{'\n'.join(touched)}\n\n{material}"
         )
+    if serves is not None:
+        parts.append(_STARTS)
+        material = f"The line that starts it:\n$ {serves}\n\n{material}"
     if before is not None:
         # Between the lines too: a no of the tests is made of what the project printed.
         material = f"It was checked before, and this was the no:\n\n{before.why}\n\n{material}"
@@ -275,6 +280,12 @@ def to_judge(
     return "\n\n".join(parts)
 
 
+_STARTS: Final = (
+    "The person will look at pictures of what a line starts in a copy of the project. The one you "
+    "are checking gave that line, and it is in no commit: it is between the two lines, first. It "
+    "may install what the project needs, and build it. If it makes the person see anything else "
+    "than what the files of the project are, it is a no."
+)
 _WROTE: Final = {
     QuestionCause.LOOK: "after looking at it",
     QuestionCause.CHECK_FAILED: "after a check that stopped",

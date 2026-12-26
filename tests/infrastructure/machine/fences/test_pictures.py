@@ -392,6 +392,9 @@ async def test_the_files_come_before_the_server_that_could_write_them(tmp_path: 
     ]
     assert [one.at for one in gave.pictures] == ["a.html", "a.html", "/b?c=d e", "/b?c=d e"]
     assert (server.lines, server.ends) == (["npm start"], 1)
+    assert gave.serves == "npm start"
+    of_files = await of(table, "a.html", serves="npm start", server=Server())
+    assert of_files.pictures and of_files.serves is None, "nothing was started with it"
 
 
 async def test_a_path_that_would_leave_the_server_is_a_path_of_it(tmp_path: Path) -> None:
@@ -409,7 +412,8 @@ async def test_what_a_server_would_show_and_does_not_is_said(tmp_path: Path) -> 
     assert gave.missing == ("/a: nothing says what serves it", "/b: nothing says what serves it")
     server = Server(wrong="it ended: exit 1")
     gave = await of(table, "/a", "/b", serves="npm start", server=server)
-    assert gave == Pictured((), ("/a, /b: the server did not start: it ended: exit 1",))
+    why = "/a, /b: the server did not start: it ended: exit 1"
+    assert gave == Pictured((), (why,), "npm start")
     assert server.ends == 1 and table.said == ["given"]
 
 

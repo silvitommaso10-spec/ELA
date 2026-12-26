@@ -190,8 +190,9 @@ def _picture(here: str, found: ProjectDetail, one: PictureOut) -> pages.Markup:
 
 
 def pictures(here: str, found: ProjectDetail, pictured: PicturedOut) -> pages.Markup:
-    """What ELA took of a stage, each picture with its place, and what she could not, in a frame
-    that says why: the reasons are a program's words, or a session's."""
+    """What ELA took of a stage, each picture with its place; the line ELA started for them; and
+    what it could not take, in a frame that says why: the reasons are a program's words, or a
+    session's."""
     shown = pages.joined(_picture(here, found, one) for one in pictured.pictures)
     said = project_words.pictures_said(pictured)
     return pages.joined(
@@ -199,6 +200,7 @@ def pictures(here: str, found: ProjectDetail, pictured: PicturedOut) -> pages.Ma
             pages.fragment(here, "project-pictures", said=said, pictures=shown)
             if pictured.pictures
             else NOTHING,
+            theirs(here, project_words.STARTED_WITH, pictured.serves or ""),
             theirs(here, project_words.NOT_PICTURED, "\n".join(pictured.missing)),
         ]
     )

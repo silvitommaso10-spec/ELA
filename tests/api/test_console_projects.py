@@ -719,11 +719,23 @@ async def test_a_picture_that_is_not_there_is_said_with_its_reason_and_in_its_fr
     project = await pictured(served, pictures=(), missing=(f"index.html: {BAD}",))
     answer = await mac.get("/console/project", params={"id": project})
     seen = markup.parse(answer.text)
+    assert project_words.STARTED_WITH not in text_of(seen)
     assert (await asked_of(served, project))["cause"] == "LOOK"
     assert images(seen) == [] and found(seen, "script") == []
     (frame,) = [one for one in framed(seen) if project_words.NOT_PICTURED in one]
     assert "alert(1)" in frame
     assert answer.headers["content-security-policy"] == CONTENT_SECURITY_POLICY
+
+
+async def test_the_line_that_started_what_is_pictured_is_beside_the_pictures(
+    served: Served, mac: AsyncClient
+) -> None:
+    one = Picture(at="/", size=PictureSize.PHONE, digest="a" * 64)
+    project = await pictured(served, pictures=(one,), serves=f"npm start # {BAD}")
+    seen = await page(mac, "/console/project", id=project)
+    (frame,) = [one for one in framed(seen) if project_words.STARTED_WITH in one]
+    assert "npm start" in frame and "alert(1)" in frame and found(seen, "script") == []
+    assert (await shown(served, project))["roadmap"][1]["pictured"]["serves"] is not None
 
 
 async def test_the_place_of_a_picture_is_a_session_s_and_stays_text(

@@ -131,7 +131,9 @@ async def taken(
     addresses = [one for one in looks if served(one)]
     if addresses:
         await _of_the_server(camera, addresses, serves, table, stop, give, trial(table))
-    return Pictured(tuple(camera.pictures), tuple(camera.missing))
+    return Pictured(
+        tuple(camera.pictures), tuple(camera.missing), serves=serves if addresses else None
+    )
 
 
 async def _of_the_server(

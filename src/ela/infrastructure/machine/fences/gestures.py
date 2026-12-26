@@ -108,7 +108,8 @@ GESTURES: Final = (
         f"{START_SECONDS:.0f} seconds to listen, and stays up until you `start` another or your "
         "turn ends; `run` reaches it meanwhile, and can listen nowhere itself. If the stage is "
         "looked at on a server, ELA runs this very line again on a new copy of your last commit, "
-        "where nothing is installed or built: put in it what it needs first, like `npm ci`.",
+        "where nothing is installed or built: put in it what it needs first, like `npm ci`. The "
+        "person sees that line, and so does the one that checks the stage.",
         _object(("command",), command=_TEXT),
     ),
     Gesture(

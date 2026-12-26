@@ -190,6 +190,7 @@ WHERE_THE_PICTURES_ARE: Final = (
     "ELA took them on a new copy of that work: they are on the page of the project, in the Command "
     "Center"
 )
+STARTED_WITH: Final = "to take them ELA started this line, which is not in the work: {}"
 _BECAME: Final = {"RANG": "it rang", "KEPT": "it did not ring"}
 _WISHED: Final = {
     "STAGE_FINISHED": "it rings every time a stage is finished",
@@ -327,6 +328,8 @@ def _pictures(pictured: Mapping[str, Any]) -> list[str]:
     ]
     if said:
         said.append(f"      {WHERE_THE_PICTURES_ARE}")
+    if pictured["serves"] is not None:
+        said.append(f"      {STARTED_WITH.format(in_line(pictured['serves']))}")
     said.extend(f"      no picture: {in_line(one)}" for one in pictured["missing"])
     return said
 

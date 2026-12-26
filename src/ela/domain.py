@@ -1919,13 +1919,15 @@ class Picture(_DomainModel):
 class StagePictured(_Fact):
     """What there is to see of ``commit``, which passed its check: the pictures ELA took on a new
     copy of it, and ``missing``, each one it could not take and why. **Neither a yes nor a no**:
-    the user looks, with them or without."""
+    the user looks, with them or without. ``serves`` is the line of a session's that ELA started
+    there, if it did: it is in no commit, and whoever looks at the pictures sees it."""
 
     kind: Literal["STAGE_PICTURED"] = "STAGE_PICTURED"
     stage: Annotated[int, Field(ge=1)]
     commit: _Commit
     pictures: tuple[Picture, ...] = ()
     missing: tuple[_Line, ...] = ()
+    serves: Annotated[str, Field(min_length=1, max_length=STAGE_CHARS)] | None = None
 
     @model_validator(mode="after")
     def _says_something(self) -> StagePictured:

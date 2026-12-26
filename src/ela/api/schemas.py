@@ -606,11 +606,13 @@ class PictureOut(BaseModel):
 
 class PicturedOut(BaseModel):
     """The pictures ELA took of ``commit``, the one the last check passed; and ``missing``, each it
-    could not take and why. Neither says that the stage is good."""
+    could not take and why. Neither says that the stage is good. ``serves`` is the line of a
+    session's that ELA started to take them, which is in no commit."""
 
     commit: str
     pictures: tuple[PictureOut, ...]
     missing: tuple[str, ...]
+    serves: str | None
 
 
 class StageOut(BaseModel):

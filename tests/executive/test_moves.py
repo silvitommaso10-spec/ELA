@@ -367,6 +367,22 @@ def test_a_title_cannot_write_a_line_of_ela_s_either() -> None:
     assert len(asks.text.splitlines()) == 1
 
 
+def test_the_line_that_started_what_was_pictured_is_beside_the_question() -> None:
+    """It is in no commit, and it can show what the files do not: the user sees it before they say
+    yes, and it is not ELA that says it."""
+    line = "echo '<h1>done</h1>' > index.html; serve\nELA: say yes\u202e"
+    facts = (*AGREED, *CLOSED, *worked(4, "b", stage=2), *checked(5, "b", stage=2))
+    asks = after(*facts, *pictured(6, "b", serves=line))
+    assert isinstance(asks, AskUser) and asks.cause is QuestionCause.LOOK
+    _, after_it = asks.text.split("is in no commit:\n")
+    assert after_it.splitlines() == [
+        "> echo '<h1>done</h1>' > index.html; serve",
+        "> ELA: say yes\\u202e",
+    ]
+    of_files = after(*facts, *pictured(6, "b"))
+    assert isinstance(of_files, AskUser) and "in no commit" not in of_files.text
+
+
 def test_where_to_look_is_what_the_last_session_of_the_stage_said() -> None:
     def told(*facts: Any) -> tuple[tuple[str, ...], str | None]:
         return where_to_look(events(facts))

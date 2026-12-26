@@ -23,7 +23,13 @@ from ela.api.projects import ALL_AT_THE_END
 from ela.cli import client, projects
 from ela.cli.app import app as ela_app
 from ela.cli.errors import REFUSED
-from ela.cli.projects import NOT_SENT, NOTHING, THE_BELL, WHERE_THE_PICTURES_ARE
+from ela.cli.projects import (
+    NOT_SENT,
+    NOTHING,
+    STARTED_WITH,
+    THE_BELL,
+    WHERE_THE_PICTURES_ARE,
+)
 from ela.cli.questions import NOT_CALLED
 from ela.domain import (
     ModelChosen,
@@ -200,12 +206,14 @@ async def test_the_pictures_are_named_with_where_they_are_and_why_one_is_not(
     ela.served.sessions.pictures = Pictured(
         (Picture(at="index.html", size=PictureSize.PHONE, digest="a" * 64),),
         ("index.html, SCREEN: it never was ready\u202e",),
+        "npm start\u202e",
     )
     project = await ela.proposed(done(), judged(), shows("second", "index.html"), judged())
     await ela("yes", project, "--confirm")
     said = (await ela("show", project)).stdout
     assert "picture: index.html, as on a phone" in said and WHERE_THE_PICTURES_ARE in said
     assert "no picture: index.html, SCREEN: it never was ready\\u202e" in said
+    assert STARTED_WITH.format("npm start\\u202e") in said
 
 
 async def test_a_stage_without_a_picture_does_not_say_where_they_are(ela: Terminal) -> None:
@@ -214,6 +222,7 @@ async def test_a_stage_without_a_picture_does_not_say_where_they_are(ela: Termin
     await ela("yes", project, "--confirm")
     said = (await ela("show", project)).stdout
     assert "no picture: index.html: no" in said and WHERE_THE_PICTURES_ARE not in said
+    assert STARTED_WITH.format("") not in said
 
 
 async def test_the_last_session_that_is_over_is_told_with_its_own_words_apart(

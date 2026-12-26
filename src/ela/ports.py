@@ -4451,10 +4451,12 @@ class LegEnd:
 
 @dataclass(frozen=True, slots=True)
 class Pictured:
-    """The pictures ELA took of a commit, and each one it could not take, with why."""
+    """The pictures ELA took of a commit, and each one it could not take, with why; ``serves`` is
+    the line it started there to take them, ``None`` when it started nothing."""
 
     pictures: tuple[Picture, ...]
     missing: tuple[str, ...] = ()
+    serves: str | None = None
 
 
 @dataclass(frozen=True, slots=True)

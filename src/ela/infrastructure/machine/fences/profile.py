@@ -460,6 +460,8 @@ def profile(fence: Fence) -> str:
     if fence.copy is not None:
         lines.append(_above_the_copy(fence.copy))
         lines.append(f"(deny process-exec* {_names(_NEVER)})")
+    # A list that denies the deletion of a file denies it to ELA too, that has to throw it away.
+    lines.append("(deny file-write-acl)")
     lines.append(f"(allow mach-lookup (global-name {_quoted(fence.mark)}))")
     return "\n".join(lines) + "\n"
 

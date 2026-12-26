@@ -129,6 +129,15 @@ def test_the_one_that_judges_is_told_what_was_run_and_never_more() -> None:
     assert "no test of its own" not in with_its_own and "nothing was run" not in with_its_own
 
 
+def test_the_one_that_judges_sees_the_line_that_starts_what_the_person_will_look_at() -> None:
+    """The line is of the one that is checked, and is in no commit: between the two lines."""
+    assert "in no commit" not in judge()
+    words = judge(serves="node other.js")
+    before, inside, _ = words.split(f"\n{MARK}\n")
+    assert "in no commit" in before and "node other.js" not in before
+    assert "$ node other.js" in inside
+
+
 def test_the_one_that_judges_hears_what_the_person_wrote_outside_the_lines() -> None:
     """Decision 124: they are the person's words and not the project's, and a change that was asked
     for and is not there is a no."""

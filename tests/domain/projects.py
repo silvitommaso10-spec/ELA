@@ -157,7 +157,13 @@ FACTS: Final[tuple[BaseModel, ...]] = (
     StageStopped(
         cause=QuestionCause.LOOK, question_id=QuestionId(UUID(int=19)), stage=1, commit=COMMIT
     ),
-    StagePictured(stage=1, commit=COMMIT, pictures=(PICTURE,), missing=("/: it did not answer",)),
+    StagePictured(
+        stage=1,
+        commit=COMMIT,
+        pictures=(PICTURE,),
+        missing=("/: it did not answer",),
+        serves="npm start",
+    ),
     StageClosed(stage=1, commit=COMMIT),
     ProjectHalted(by=USER),
     ProjectResumed(by=USER),
@@ -334,6 +340,7 @@ _facts: dict[type[BaseModel], st.SearchStrategy[Any]] = {
         commit=_commits,
         pictures=st.lists(_pictures, max_size=2).map(tuple),
         missing=st.lists(_words(), min_size=1, max_size=2).map(tuple),
+        serves=_maybe(_words()),
     ),
     StageClosed: st.builds(StageClosed, stage=_numbers, commit=_commits),
     ProjectHalted: st.builds(ProjectHalted, by=_words()),

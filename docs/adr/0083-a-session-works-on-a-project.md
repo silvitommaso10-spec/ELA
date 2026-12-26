@@ -40,6 +40,8 @@ parte. Un recinto per mestiere, perché uno solo non tiene: un comando della ses
 login, che li avvia qualcun altro, ne prendono il nome da lì — o apre la strada dei certificati finti, che è dei test. ***Dal 2026-12-26*** `judge` è di chi legge senza scrivere (ADR 0084 §3), e `preview` e `server` sono delle foto (ADR 0084 §5). **Il server ha un recinto e un marchio suoi, e solo lui ascolta**: con il marchio delle mani un comando qualunque avrebbe potuto aprire la stessa porta a
 tutta la rete senza che ELA lo cercasse, e un figlio del server sarebbe vissuto finché ne andava un altro.
 
+**Nessun recinto scrive un elenco di chi può** (`file-write-acl`): uno che nega a tutti la cancellazione la nega anche a ELA, e ogni controllo dopo troverebbe il banco pieno. I programmi con cui si costruisce un progetto non ne hanno bisogno, e le copie riescono lo stesso (misurato con `cp -p`, `ditto`, `tar`, `git`, Python e Node).
+
 ### 2. Il marchio, e le domande al kernel
 
 **Un profilo scritto non è un recinto che tiene.** ELA lo chiede al kernel (`sandbox_check`), e le domande sono due. **Di chi è questo processo**: se è in un recinto, e se è **il suo** — il

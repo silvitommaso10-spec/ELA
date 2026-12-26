@@ -8,6 +8,7 @@ import asyncio
 import os
 import signal
 import socket
+import subprocess
 import sys
 import tempfile
 from collections.abc import AsyncIterator
@@ -18,7 +19,7 @@ from pathlib import Path
 import pytest
 
 from ela.infrastructure.machine.fences import kernel, starter
-from ela.infrastructure.machine.fences.copies import Copies
+from ela.infrastructure.machine.fences.copies import Copies, emptied
 from ela.infrastructure.machine.fences.gestures import Hands, _told
 from ela.infrastructure.machine.fences.measure import Mac, this_mac
 from ela.infrastructure.machine.fences.profile import Fence, FenceKind, profile
@@ -487,6 +488,23 @@ async def test_what_leaves_its_group_and_its_session_is_found_by_its_mark(
     assert await other.shop.close() is True
     with pytest.raises(ProcessLookupError):
         os.kill(pids[1], signal.SIGKILL)
+
+
+async def test_a_command_puts_no_list_of_who_may_on_what_ela_throws_away(
+    made: Bench, request: pytest.FixtureRequest
+) -> None:
+    """A list that denies everybody the deletion stops ELA too, and the check after this one would
+    find its bench still full. Nobody who builds a project needs one: the copies go on."""
+    away = ("/bin/chmod", "-RN", str(made.places.copy))  # were it red, pytest could not clean
+    request.addfinalizer(lambda: subprocess.run(away, check=True))
+    ran = await in_the_hands(
+        made,
+        "mkdir in && touch in/x && /bin/cp -Rp in out && /bin/chmod 700 out && echo copied;"
+        "/bin/chmod +a 'everyone deny delete,delete_child' in; echo $?",
+    )
+    assert ran.stdout.head == b"copied\n1\n" and b"ACL" in ran.stderr.head
+    emptied(made.places.copy)
+    assert list(made.places.copy.iterdir()) == []
 
 
 async def test_a_folder_the_hands_write_in_is_not_theirs_to_take_away(made: Bench) -> None:

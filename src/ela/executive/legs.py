@@ -557,6 +557,7 @@ class ProjectLegs:
             touched=seen.touched,
             mark=secrets.token_hex(16),
             wishes=words_on(going.events, asked, number),
+            serves=where_to_look(going.events)[1],
         )
         leg = ProjectLeg(
             project.id,
@@ -598,6 +599,7 @@ class ProjectLegs:
             commit=move.commit,
             pictures=gave.pictures,
             missing=tuple(_cut(one, LINE_CHARS) for one in gave.missing),
+            serves=gave.serves,
         )
         await self.note(
             project,

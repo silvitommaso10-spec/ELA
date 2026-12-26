@@ -83,13 +83,21 @@ def checked(
 
 
 def pictured(
-    number: int, letter: str, *, stage: int = 2, missing: tuple[str, ...] = (), some: bool = True
+    number: int,
+    letter: str,
+    *,
+    stage: int = 2,
+    missing: tuple[str, ...] = (),
+    some: bool = True,
+    serves: str | None = None,
 ) -> tuple[ProjectFact, ...]:
     """The leg of the pictures, with what it took."""
     began, ended = leg(number, LegTrade.CHECK, done=True, stage=stage, session=False)
     one = Picture(at="index.html", size=PictureSize.PHONE, digest=letter * 64)
     taken = (one,) if some else ()
-    said = StagePictured(stage=stage, commit=commit(letter), pictures=taken, missing=missing)
+    said = StagePictured(
+        stage=stage, commit=commit(letter), pictures=taken, missing=missing, serves=serves
+    )
     return (began, said, ended)
 
 
