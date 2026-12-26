@@ -15,6 +15,7 @@ from __future__ import annotations
 import asyncio
 import os
 import stat
+from collections import Counter
 from collections.abc import Mapping, Sequence
 from copy import copy
 from dataclasses import dataclass, replace
@@ -24,6 +25,7 @@ from typing import Final
 
 from ela.infrastructure.machine.fences import fetcher, standin
 from ela.infrastructure.machine.fences.kernel import Seatbelt
+from ela.infrastructure.machine.fences.measure import Mac, Measure
 from ela.infrastructure.machine.fences.profile import HOMES, MARK_PREFIX, Fence, FenceKind
 from ela.infrastructure.machine.fences.starter import (
     HELD_SECONDS,
@@ -155,11 +157,14 @@ class Workshop:
         toolchain: fetcher.Toolchain,
         home: Path,
         closed: Sequence[Path],
+        mac: Mac,
+        disk_least: int,
         homes: Sequence[Path] = HOMES,
         held: float = HELD_SECONDS,
         certificates: Path | None = None,
     ) -> None:
-        """``certificates`` are those of a false provider, and only a test has one: no caller in
+        """``mac`` is what a command may take a part of, and ``disk_least`` what it never may of the
+        disk. ``certificates`` are those of a false provider, and only a test has one: no caller in
         ``src`` names it (architecture rule 78)."""
         self.places = places
         self.claude = claude
@@ -169,6 +174,9 @@ class Workshop:
         self._launcher = launcher
         self._home = home
         self._closed = tuple(closed)
+        self._mac = mac
+        self._disk_least = disk_least
+        self._going: Counter[str] = Counter()
         self._homes = tuple(homes)
         self._held = held
         self._certificates = certificates
@@ -417,13 +425,13 @@ class Workshop:
         tail: int = 0,
         also: Mapping[str, str] = MappingProxyType({}),
     ) -> Ran:
-        """One command of the session, in the copy, with the hands' fence; ``also`` is what one of
-        ELA's adds to their world."""
+        """One command of the session, in the copy, with the hands' fence, and no more of the Mac
+        than it may take; ``also`` is what one of ELA's adds to their world."""
         environment = tuple({**self.environment(FenceKind.HANDS), **also}.items())
         command = Command(
             tuple(argv), environment, str(self.places.copy), seconds, GRACE, head, tail
         )
-        return await self._launcher.run(self.hands(), command, stop, typed)
+        return await self._measured(self.hands(), command, stop, typed)
 
     async def read(
         self, argv: Sequence[str], stop: Halt, *, seconds: float, head: int, tail: int = 0
@@ -477,7 +485,36 @@ class Workshop:
         wrong = await self._proved(fence, fetcher.waiting(manager, command))
         if wrong is not None:
             return Ran(Ending.NOT_STARTED, failure=wrong)
-        return await self._launcher.run(fence, command, stop)
+        return await self._measured(fence, command, stop)
+
+    async def _measured(
+        self, fence: Fence, command: Command, stop: Halt, typed: bytes = b""
+    ) -> Ran:
+        """``command`` in ``fence``, ended when it takes too much of the Mac: then it is
+        :attr:`Ending.STOPPED`, with why. **It is over when nothing of it is left**: who left its
+        group is looked for by the mark — once, because every gesture ends here, and the end of
+        the leg looks until nobody answers —, unless another command of the same fence is going,
+        whose look counts it, and whose end ends it."""
+        mark = fence.mark
+        measure = Measure(
+            self._kernel, mark, self._mac, self.places.project, disk_least=self._disk_least
+        )
+        running = asyncio.ensure_future(self._launcher.run(fence, command, stop, typed))
+        passing = asyncio.ensure_future(measure.passed())
+        self._going[mark] += 1
+        try:
+            await asyncio.wait({running, passing}, return_when=asyncio.FIRST_COMPLETED)
+            if running.done():
+                return running.result()
+            await self._kernel.close(mark)
+            return replace(await running, ending=Ending.STOPPED, failure=passing.result())
+        finally:
+            for one in (passing, running):
+                one.cancel()
+            await asyncio.wait({passing, running})
+            self._going[mark] -= 1
+            if not self._going[mark] and measure.own():
+                await self._kernel.close(mark)
 
     def head_environment(self, proxy: WayOut, term: str = "dumb") -> dict[str, str]:
         """The closed world of Claude Code, in a session and in a login."""

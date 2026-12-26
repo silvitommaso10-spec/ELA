@@ -21,7 +21,10 @@ from ela.domain import (
     ErrorMetadata,
     ProjectId,
 )
-from ela.executive.ground import wanting
+from ela.executive.ground import (
+    DISK_LEAST,
+    wanting,
+)
 from ela.executive.projects import Ground
 from ela.executive.roadmap import PLAN_FILES
 from ela.infrastructure.machine.agent import bundled_binary
@@ -29,6 +32,7 @@ from ela.infrastructure.machine.fences.fetcher import SITES as PACKAGE_SITES
 from ela.infrastructure.machine.fences.fetcher import toolchain
 from ela.infrastructure.machine.fences.kernel import loaded
 from ela.infrastructure.machine.fences.login import LoginEnd, Outcome, log_in
+from ela.infrastructure.machine.fences.measure import this_mac
 from ela.infrastructure.machine.fences.session import FencedProjectSession, NoProjects
 from ela.infrastructure.machine.fences.starter import FencedLauncher
 from ela.infrastructure.machine.fences.way_out import PROVIDER_HOSTS, way_out
@@ -61,7 +65,7 @@ def _workshops(settings: Settings, stopping: asyncio.Event) -> Workshops | str:
         return "this machine has no fence of the kernel to put a session in"
     if not claude.is_file():
         return "the Claude Code of the lock is not installed here"
-    launcher, programs = FencedLauncher(kernel, stopping), toolchain()
+    launcher, programs, mac = FencedLauncher(kernel, stopping), toolchain(), this_mac()
     own = tuple(settings.ela_s_own().values())
 
     def workshop(folder: str, identity: str) -> Workshop:
@@ -74,6 +78,8 @@ def _workshops(settings: Settings, stopping: asyncio.Event) -> Workshops | str:
             toolchain=programs,
             home=Path.home(),
             closed=own,
+            mac=mac,
+            disk_least=DISK_LEAST,
         )
 
     return workshop

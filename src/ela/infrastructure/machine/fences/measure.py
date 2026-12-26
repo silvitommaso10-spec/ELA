@@ -1,0 +1,142 @@
+"""How much of the Mac a command may take (M14.7, ADR 0084 §8; decision 99).
+
+ELA looks while a command runs, and ends **that command** when it takes too much; the session is
+told why, and goes on. There is no limit of the system's here: every one macOS has would hold for
+all the user's programs.
+
+**One rule, written before its numbers**: what is left to the user is always at least twice what a
+command can take between a look and its end, at the highest speed measured on a Mac inside the
+fence. So the programs of a command together hold at most half of the memory, and are at most half
+of the processes the user still had when it began; the disk keeps the gigabyte ELA works with and
+that double above it — or half of what there was above it, when there was less. How often ELA looks
+follows from the other half: :func:`every`.
+
+**What it does not hold**: a program that reserves the whole disk with one call. It takes a few
+hundredths of a second, and no look falls inside it.
+"""
+
+from __future__ import annotations
+
+import asyncio
+import os
+import shutil
+from collections.abc import Callable
+from dataclasses import dataclass
+from pathlib import Path
+from typing import Final, Protocol
+
+__all__ = ["Mac", "Measure", "every", "this_mac"]
+
+DISK_SPEED: Final = 12.1e9
+"""Bytes a second: four programs that only write (2026-12-26, on an M4 with 16 GB, in the fence)."""
+MEMORY_SPEED: Final = 50.2e9
+"""Bytes a second: ten programs that only fill memory (the same day, the same Mac)."""
+PROCESS_SPEED: Final = 5_600.0
+"""Processes a second: eight shells that only start others (the same day, the same Mac)."""
+END_SECONDS: Final = 0.016
+"""From the look that sees it to the last of three hundred processes dead."""
+MOST_SECONDS: Final = 1.0
+LEAST_SECONDS: Final = 0.03
+"""A look costs less than a hundredth of the wait before it. Where the rule asks for less than this
+— a Mac with little memory, a user with few processes left — ELA looks this often, and what is left
+to the user is less than the double."""
+
+
+class Crowd(Protocol):
+    """What is asked of the kernel: :class:`~ela.infrastructure.machine.fences.kernel.Seatbelt`."""
+
+    def pids(self) -> list[int]:
+        """Every process of this user."""
+
+    def holds(self, pid: int, mark: str) -> bool:
+        """Whether ``pid`` is in the fence of ``mark``."""
+
+    def footprint(self, pid: int) -> int:
+        """The bytes of memory ``pid`` holds."""
+
+
+@dataclass(frozen=True, slots=True)
+class Mac:
+    """What this machine has: its memory, how many processes the user may have, and what is free on
+    the disk of a folder."""
+
+    memory: int
+    processes: int
+    free: Callable[[Path], int]
+
+
+def this_mac() -> Mac:
+    """This machine, as the system says it."""
+    return Mac(
+        memory=os.sysconf("SC_PHYS_PAGES") * os.sysconf("SC_PAGE_SIZE"),
+        processes=os.sysconf("SC_CHILD_MAX"),
+        free=lambda folder: shutil.disk_usage(folder).free,
+    )
+
+
+def every(memory: int, processes: int) -> float:
+    """How long between two looks: the longest wait with which the double of what is taken in it,
+    and in the end that follows, is within the other half of the ``memory`` and of the
+    ``processes`` the user had left."""
+    fits = min(memory / 4 / MEMORY_SPEED, processes / 4 / PROCESS_SPEED) - END_SECONDS
+    return min(MOST_SECONDS, max(LEAST_SECONDS, fits))
+
+
+class Measure:
+    """One command, from before it begins: what its fence holds, looked at again and again."""
+
+    def __init__(self, crowd: Crowd, mark: str, mac: Mac, folder: Path, *, disk_least: int) -> None:
+        """``folder`` is on the disk it writes to, of which ``disk_least`` bytes are ELA's."""
+        self._crowd = crowd
+        self._mark = mark
+        self._mac = mac
+        self._folder = folder
+        there = set(crowd.pids())
+        self._own = {pid for pid in there if crowd.holds(pid, mark)}
+        self._others = there - self._own
+        left = max(0, mac.processes - len(there))
+        self.wait = every(mac.memory, left)
+        self._processes = left // 2
+        self._memory = mac.memory // 2
+        double = 2 * DISK_SPEED * (self.wait + END_SECONDS)
+        self._free = disk_least + int(min(double, (mac.free(folder) - disk_least) / 2))
+
+    def own(self) -> set[int]:
+        """The processes of the fence, now. Who was there before the command and was in no fence is
+        asked about no more, as long as it is there: a fence is born with a process, and the number
+        of one that died comes back only after a hundred thousand others."""
+        there = set(self._crowd.pids())
+        self._others &= there
+        self._own &= there
+        new = there - self._others - self._own
+        self._own |= {pid for pid in new if self._crowd.holds(pid, self._mark)}
+        return self._own
+
+    def too_much(self) -> str | None:
+        """What the command takes that it may not, in ELA's words; ``None`` while it does not."""
+        own = self.own()
+        if len(own) > self._processes:
+            return f"it was {len(own)} programs at once, and may be {self._processes}"
+        held = sum(self._crowd.footprint(pid) for pid in own)
+        if held > self._memory:
+            return f"it held {_giga(held)} of memory, and may hold {_giga(self._memory)}"
+        free = self._mac.free(self._folder)
+        if free < self._free:
+            return (
+                f"it left {_giga(free)} free on the disk, and must leave {_giga(self._free)}: "
+                "what it wrote is still there"
+            )
+        return None
+
+    async def passed(self) -> str:
+        """Look until it takes too much, and say what. What cannot be looked at is too much."""
+        try:
+            while (why := self.too_much()) is None:
+                await asyncio.sleep(self.wait)
+        except OSError as error:
+            return f"ELA could not see how much it takes ({type(error).__name__})"
+        return why
+
+
+def _giga(size: int) -> str:
+    return f"{size / 1e9:.1f} GB"

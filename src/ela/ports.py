@@ -2909,8 +2909,9 @@ class Captured:
 class Ran:
     """What happened to a command: how it ended, its code or its signal, and its two streams.
 
-    ``failure`` is set only for :attr:`Ending.NOT_STARTED`, with the operating system's words —
-    the error's type and message, never an argument.
+    ``failure`` is set for :attr:`Ending.NOT_STARTED`, with the operating system's words — the
+    error's type and message, never an argument — and, in a fence, for a :attr:`Ending.STOPPED`
+    that took too much of the Mac, with ELA's (M14.7, ADR 0084 §8).
     """
 
     ending: Ending

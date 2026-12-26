@@ -5,8 +5,8 @@ in the hands' fence: nothing here opens a file of the copy by itself, because a 
 may be a link, a pipe or a device.
 
 **A command does not hold ELA**: every one has an end, its bytes are counted while they are read,
-and what is not text is not printed as if it were. How much of the disk and of the memory it takes
-is nobody's to say yet (ADR 0083, what is not solved). **A refusal of the fence is explained**
+what is not text is not printed as if it were, and one that takes too much of the Mac is ended, with
+the reason (``measure.py``). **A refusal of the fence is explained**
 (decision 56): a name nobody may create is said before the kernel says «Operation not permitted»,
 which would send the session round and round a wall it cannot see.
 """
@@ -84,7 +84,7 @@ GESTURES: Final = (
     Gesture(
         "run",
         "Run a line of zsh in the project's folder. There is no network. What it leaves running "
-        "is ended, with it or, at the latest, when you stop. "
+        "is ended with it. It may take half of this Mac's memory, and must leave room on its disk. "
         f"{RUN_SECONDS:.0f} seconds unless you say otherwise, "
         f"{RUN_MOST} at most.",
         _object(
@@ -267,6 +267,8 @@ def _told(ran: Ran) -> str:
         Ending.SIGNALLED: f"ended by signal {ran.signal}",
         Ending.TIMED_OUT: "it did not end in its time, and was stopped",
     }.get(ran.ending, "it was stopped")
+    if ran.failure is not None:
+        how = f"ELA stopped it: {ran.failure}"
     said = []
     for name, stream in (("", ran.stdout), ("stderr: ", ran.stderr)):
         kept = stream.head + stream.tail

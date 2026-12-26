@@ -18,6 +18,7 @@ import contextlib
 import os
 import shlex
 from collections.abc import AsyncIterator, Awaitable, Callable, Mapping, Sequence
+from contextlib import AbstractAsyncContextManager
 from datetime import datetime
 from pathlib import Path
 from typing import Any, Final, TypeVar
@@ -37,6 +38,7 @@ from claude_agent_sdk import (
 
 from ela.domain import NO_PROJECT, SAID_CHARS, ErrorMetadata, LegTrade, ProjectId, TestsRan
 from ela.infrastructure.machine.agent import SDK_NAMES, SERVER, nobody_reads
+from ela.infrastructure.machine.fences.awake import awake
 from ela.infrastructure.machine.fences.copies import Copies, Taken
 from ela.infrastructure.machine.fences.desk import HANDED_OVER, Desk
 from ela.infrastructure.machine.fences.diffs import Unread
@@ -128,9 +130,11 @@ class FencedProjectSession:
         *,
         names: Sequence[str] = (),
         leave: Callable[..., Any] = way_out,
+        keeps_awake: Callable[[], AbstractAsyncContextManager[None]] = awake,
     ) -> None:
         """``projects`` is the folder of the projects, each in one named with its id; ``sites`` the
         hosts each manager of packages needs; ``names`` the files ELA writes in a project."""
+        self._keeps_awake = keeps_awake
         self._projects = projects
         self._names = tuple(names)
         self._workshop = workshop
@@ -304,12 +308,14 @@ class FencedProjectSession:
     @contextlib.asynccontextmanager
     async def _stoppable(self, project: ProjectId) -> AsyncIterator[_Stop]:
         """What ELA does for ``project`` inside this, :meth:`stop` reaches, and waits for the end
-        of: one that is cancelled is over too, and nobody waits for it for ever."""
+        of: one that is cancelled is over too, and nobody waits for it for ever. The Mac does not
+        fall asleep meanwhile."""
         stop = _Stop()
         going = self._stops.setdefault(project, [])
         going.append(stop)
         try:
-            yield stop
+            async with self._keeps_awake():
+                yield stop
         finally:
             going.remove(stop)
             if not going:
@@ -519,7 +525,7 @@ async def _tested(bench: Workshop, command: str, stop: _Stop) -> TestsRan:
         Ending.SIGNALLED: f"ended by signal {ran.signal}",
         Ending.TIMED_OUT: f"not over after {TESTS_SECONDS:.0f} seconds",
         Ending.NOT_STARTED: "it did not start",
-    }.get(ran.ending, "stopped")
+    }.get(ran.ending, "stopped" if ran.failure is None else f"stopped: {ran.failure}")
     told = [visible(stream.tail) for stream in (ran.stdout, ran.stderr) if stream.tail]
     passed = ran.ending is Ending.EXITED and ran.code == 0
     return TestsRan(command=command, passed=passed, how=how, said="\n".join(told)[-SAID_CHARS:])

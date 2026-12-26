@@ -43,8 +43,27 @@ operation is asked of with no argument, which a fence that opens it for one thin
 _KINDS: Final = {"any": 0, "path": 1, "name": 2}
 
 
+_USAGE: Final = 0
+"""``RUSAGE_INFO_V0``."""
+
+
+class _Usage(ctypes.Structure):
+    """``struct rusage_info_v0``: of its numbers, the one Activity Monitor calls the memory of a
+    process."""
+
+    _fields_ = (
+        ("uuid", ctypes.c_uint8 * 16),
+        *((name, ctypes.c_uint64) for name in ("user", "system", "idle", "interrupts", "pageins")),
+        ("wired", ctypes.c_uint64),
+        ("resident", ctypes.c_uint64),
+        ("footprint", ctypes.c_uint64),
+        ("started", ctypes.c_uint64),
+        ("ended", ctypes.c_uint64),
+    )
+
+
 class Seatbelt:
-    """The two calls of the system, and what ELA asks with them."""
+    """The calls of the system, and what ELA asks with them."""
 
     __slots__ = ("_system", "_user")
 
@@ -87,7 +106,7 @@ class Seatbelt:
         while quiet < QUIET_ROUNDS:
             if clock() >= deadline:
                 return False
-            pids, found = self._pids(), False
+            pids, found = self.pids(), False
             for pid in pids:
                 if self._in_one_of(pid, marks):
                     found = True
@@ -101,7 +120,7 @@ class Seatbelt:
 
     def lives(self, *marks: str) -> bool:
         """Whether there is a process in the fences of ``marks``: only looked for."""
-        return any(self._in_one_of(pid, marks) for pid in self._pids())
+        return any(self._in_one_of(pid, marks) for pid in self.pids())
 
     def _in_one_of(self, pid: int, marks: Sequence[str]) -> bool:
         """The cheapest question first: nearly every process of a Mac is in no fence of ELA's."""
@@ -111,7 +130,14 @@ class Seatbelt:
             and any(self.may(pid, ("mach-lookup", "name", mark)) for mark in marks)
         )
 
-    def _pids(self) -> list[int]:
+    def footprint(self, pid: int) -> int:
+        """The bytes of memory ``pid`` holds, compressed or not; none of one that is gone."""
+        usage = _Usage()
+        told = self._system.proc_pid_rusage(pid, _USAGE, ctypes.byref(usage))
+        return int(usage.footprint) if told == 0 else 0
+
+    def pids(self) -> list[int]:
+        """Every process of this user."""
         size = ctypes.sizeof(ctypes.c_int)
         room = self._system.proc_listpids(_BY_USER, self._user, None, 0) // size + 64
         found = (ctypes.c_int * room)()
