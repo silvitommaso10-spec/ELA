@@ -8,7 +8,7 @@ one the measure saw at the version of the lock; a message in a form nobody measu
 from __future__ import annotations
 
 from collections.abc import Mapping, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from typing import Any, Final
 
@@ -17,6 +17,7 @@ from ela.domain import (
     CHOICES_MOST,
     QUESTION_CHARS,
     ErrorMetadata,
+    PlanWindow,
     QuestionCause,
 )
 from ela.infrastructure.machine.fences.gestures import Gesture
@@ -30,10 +31,23 @@ from ela.ports import (
     PROVIDER_BUSY,
     RECORD_GONE,
     SESSION_BROKE,
+    SESSION_SILENT,
     AskedQuestion,
+    PlanModel,
 )
 
-__all__ = ["ASK", "QUESTIONS_MOST", "Said", "asked", "error_of", "refused_start"]
+__all__ = [
+    "ASK",
+    "QUESTIONS_MOST",
+    "Said",
+    "asked",
+    "error_of",
+    "inert",
+    "listed",
+    "refused_account",
+    "refused_model",
+    "window_of",
+]
 
 QUESTIONS_MOST: Final = 4
 """How many questions one leg may leave: more is a form to fill, not a question."""
@@ -47,6 +61,9 @@ which there is — the program has «Pro, Max, and Ultra plans» among its words
 account's with it (2026-12-26)."""
 A_KEY: Final = "Claude API"
 """What Claude Code calls an account that is a key, and no plan at all."""
+_DEFAULT: Final = "default"
+NAME_CHARS: Final = 100
+SAYS_CHARS: Final = 300
 PLAN_CHARS: Final = 60
 """How much of the name of a plan ELA does not know is shown."""
 
@@ -73,6 +90,10 @@ ASK: Final = Gesture(
 class Said:
     """What the messages of a leg carried, as they came."""
 
+    windows: dict[str, PlanWindow] = field(default_factory=dict)
+    """Where each window of the plan stood, by its name: the last word on each."""
+    silent: bool = False
+    """Whether ELA ended it because it gave no sign."""
     limits: Mapping[str, Any] | None = None
     """The last ``rate_limit_event``, when it said that the plan's window is used up."""
     trouble: str | None = None
@@ -88,26 +109,27 @@ class Said:
     """Whether Claude Code said that it has no record of the session it was to go on from."""
 
 
-def _inert(text: str, most: int) -> str:
+def inert(text: str, most: int) -> str:
     """A text of the session's as one can show it: no character that is not seen, and cut."""
     kept = "".join(one for one in text if one.isprintable() or one == "\n")
     return kept.strip()[:most].strip()
 
 
-def asked(arguments: Mapping[str, Any]) -> AskedQuestion | str:
-    """The question of one call of :data:`ASK`, or why it is not one, for the session."""
+def asked(arguments: Mapping[str, Any], freely: QuestionCause | None = None) -> AskedQuestion | str:
+    """The question of one call of :data:`ASK`, or why it is not one, for the session. With
+    ``freely`` that is its cause, and it asks what it likes."""
     causes = {
         "plan_must_change": QuestionCause.PLAN_MUST_CHANGE,
         "outside_needed": QuestionCause.OUTSIDE_NEEDED,
     }
-    cause = causes.get(str(arguments.get("cause")))
+    cause = freely or causes.get(str(arguments.get("cause")))
     if cause is None:
         return f"not asked: the cause is one of {', '.join(causes)}. Anything else is yours."
-    text = _inert(str(arguments.get("question", "")), QUESTION_CHARS)
+    text = inert(str(arguments.get("question", "")), QUESTION_CHARS)
     if not text:
         return "not asked: the question is empty"
     offered = arguments.get("choices") or ()
-    given = [_inert(str(one), CHOICE_CHARS) for one in offered] if _is_a_list(offered) else []
+    given = [inert(str(one), CHOICE_CHARS) for one in offered] if _is_a_list(offered) else []
     choices = tuple(dict.fromkeys(one for one in given if one))[:CHOICES_MOST]
     return AskedQuestion(cause=cause, text=text, choices=choices)
 
@@ -116,15 +138,13 @@ def _is_a_list(value: object) -> bool:
     return isinstance(value, Sequence) and not isinstance(value, str)
 
 
-def refused_start(
-    account: Mapping[str, Any], models: Sequence[Mapping[str, Any]], model: str
-) -> ErrorMetadata | None:
-    """Whether the session may hear its first word: on the user's plan, with the model they chose.
+def refused_account(account: Mapping[str, Any]) -> ErrorMetadata | None:
+    """Whether Claude Code started on the user's plan: before any word is said to it.
 
     Two fields of the account are read, by name. Beside them there is the user's address, and it is
     neither read nor written anywhere."""
     plan, provider = account.get("subscriptionType"), account.get("apiProvider")
-    named = " ".join(_inert(plan, PLAN_CHARS).split()) if isinstance(plan, str) else ""
+    named = " ".join(inert(plan, PLAN_CHARS).split()) if isinstance(plan, str) else ""
     if named in ("", A_KEY) or provider != FIRST_PARTY:
         return ErrorMetadata(
             code=NOT_ON_SUBSCRIPTION,
@@ -136,10 +156,19 @@ def refused_start(
             code=PLAN_UNKNOWN,
             message=f"the plan is «{named}», and ELA knows {known}: nothing was asked of it",
         )
-    # Claude Code adds to its list whatever it was started with, as a model of its own name: a
-    # model of the plan has a name for people that is not its id.
-    of_the_plan = [one for one in models if one.get("displayName") != one.get("value")]
-    if not any(model in (one.get("value"), one.get("resolvedModel")) for one in of_the_plan):
+    return None
+
+
+def _of_the_plan(models: Sequence[Mapping[str, Any]]) -> list[Mapping[str, Any]]:
+    """Claude Code adds to its list whatever it was started with, as a model of its own name: a
+    model of the plan has a name for people that is not its id."""
+    return [one for one in models if one.get("displayName") != one.get("value")]
+
+
+def refused_model(models: Sequence[Mapping[str, Any]], model: str) -> ErrorMetadata | None:
+    """Whether the model the user chose is among those of their plan."""
+    there = _of_the_plan(models)
+    if not any(model in (one.get("value"), one.get("resolvedModel")) for one in there):
         return ErrorMetadata(
             code=MODEL_GONE,
             message="the model of this project is not among those of the plan any more",
@@ -147,11 +176,37 @@ def refused_start(
     return None
 
 
+def listed(models: Sequence[Mapping[str, Any]]) -> tuple[PlanModel, ...]:
+    """The models of the plan by their own ids, each once, the one Claude Code would take first:
+    it lists that one twice, as «default» and by its name, and its name is what a person knows."""
+    found: dict[str, PlanModel] = {}
+    there = _of_the_plan(models)
+    for one in sorted(there, key=lambda one: one.get("value") != _DEFAULT):
+        id = inert(str(one.get("resolvedModel") or one.get("value") or ""), NAME_CHARS)
+        name = inert(str(one.get("displayName") or id), NAME_CHARS)
+        says = inert(str(one.get("description") or ""), SAYS_CHARS)
+        twin = found.get(id)
+        if id and id != _DEFAULT and (twin is None or twin.first):
+            found[id] = PlanModel(id, name, says, one.get("value") == _DEFAULT or twin is not None)
+    return tuple(found.values())
+
+
+def window_of(name: object, used: object, back: object) -> PlanWindow | None:
+    """A window of the plan, as the provider says it stands; ``None`` for one with no name."""
+    if not isinstance(name, str) or not name:
+        return None
+    part = float(used) if isinstance(used, int | float) and used >= 0 else None
+    return PlanWindow(name=inert(name, NAME_CHARS) or "?", used=part, returns_at=_moment(back))
+
+
 def error_of(said: Said) -> tuple[ErrorMetadata | None, datetime | None]:
     """How the leg went wrong, if it did, and when a used-up window comes back."""
     if said.foreign:
         words = "Claude Code named a key, or tools that are not ELA's"
         return _error(NOT_ON_SUBSCRIPTION, words), None
+    if said.silent:
+        words = "the session gave no sign for too long, and ELA ended it"
+        return _error(SESSION_SILENT, words), None
     if not said.failed:
         return None, None
     if said.record_gone:

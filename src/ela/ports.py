@@ -62,14 +62,18 @@ from ela.domain import (
     ExecutionStatus,
     JsonMapping,
     JsonValue,
+    LegTrade,
     ModelRoute,
     PermissionDecision,
     PlanAuthor,
+    PlanWindow,
     PowerSource,
     ProbeFamily,
     Project,
     ProjectEvent,
     ProjectId,
+    ProjectPlan,
+    ProjectStage,
     ProviderRequest,
     ProviderResult,
     ProviderStatus,
@@ -84,6 +88,7 @@ from ela.domain import (
     RawTranscript,
     Reservation,
     RiskLevel,
+    SessionChoice,
     SessionCover,
     StepId,
     Task,
@@ -92,6 +97,7 @@ from ela.domain import (
     TaskPlan,
     TaskState,
     TaskStep,
+    TestsRan,
     WorstCase,
     amount,
 )
@@ -164,8 +170,10 @@ __all__ = [
     "FOLDER_CHANGED",
     "FROM_OUTSIDE",
     "Field",
+    "FileDiff",
     "FormField",
     "Forwarded",
+    "FoundFolder",
     "GUIDED_CACHE",
     "GUIDED_CAP_BELOW_ONE_CALL",
     "GUIDED_COST",
@@ -269,6 +277,7 @@ __all__ = [
     "PageGone",
     "PerceptionProbe",
     "PermissionGuardianPort",
+    "PlanModel",
     "PortError",
     "ProfileBusy",
     "ProfileUndeclared",
@@ -359,13 +368,16 @@ __all__ = [
     "VaultNotOpen",
     "VaultTaken",
     "VaultTimeout",
+    "Verdict",
     "VerifierPort",
     "VerifierRegistryPort",
     "Visit",
     "WAITED_MOST_MS",
+    "WORK_REFUSED",
     "WORK_REWRITTEN",
     "WaitingPage",
     "WireCode",
+    "WorkSeen",
     "at_a_site",
     "audited_numbers",
     "check_answer",
@@ -4245,6 +4257,10 @@ QUESTION_NOT_KEPT: Final = "project.question_not_kept"
 WORK_REWRITTEN: Final = "project.work_rewritten"
 """The work does not go on from the last stage that passed its check, or from the start of the
 project when none has: nothing of it is taken (decision 92 of M14.7)."""
+WORK_REFUSED: Final = "project.work_refused"
+"""What the session committed cannot be taken, or cannot be looked at whole: an object git does not
+take, or more than ELA reads. Nothing of it is taken, and the session hears why (M14.7, ADR 0084
+§4)."""
 NO_FENCE: Final = "project.no_fence"
 """This machine has no fence to put a session in, or no Claude Code to start in it: no project works
 here (M14.7, ADR 0083 §2)."""
@@ -4294,6 +4310,7 @@ PROJECT_CODES: Final = frozenset(
         SESSION_BROKE,
         SESSION_SILENT,
         SESSION_STOPPED,
+        WORK_REFUSED,
         WORK_REWRITTEN,
     }
 )
@@ -4303,7 +4320,9 @@ PROJECT_CODES: Final = frozenset(
 @dataclass(frozen=True, slots=True)
 class ProjectLeg:
     """One leg of a session that works on a project (M14.7, ADR 0083 §7): what it is told, the
-    model the user chose, and the session it goes on from, if any.
+    model the user chose, and the session it goes on from, if any. ``trade`` says which tools it
+    has; ``managers`` are who may download packages for it, ``kept`` the stages a new roadmap must
+    begin with, and ``commit`` what a check is of (ADR 0084 §3).
 
     **It has no field for a reservation, a key, a token or a gateway** (architecture rule 65): who
     comes in by this door cannot have one. The session is on the user's own subscription, ELA pays
@@ -4314,6 +4333,10 @@ class ProjectLeg:
     instructions: str
     model: str
     resume: str | None = None
+    trade: LegTrade = LegTrade.WORK
+    managers: tuple[str, ...] = ()
+    kept: tuple[ProjectStage, ...] = ()
+    commit: str | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -4332,13 +4355,27 @@ returns once it is written, and raises if it is not. The session hears nothing b
 
 
 @dataclass(frozen=True, slots=True)
+class Verdict:
+    """What the session that did not write the code says of a stage: yes or no, why, and which of
+    the stages done before it finds broken. A stage it finds broken makes it a no."""
+
+    passed: bool
+    why: str
+    broken: tuple[int, ...] = ()
+
+
+@dataclass(frozen=True, slots=True)
 class LegEnd:
     """How a leg ended, and what the kernel says is left of it.
 
     ``error`` is ``None`` when the session ended its turn: by itself, or because it asked and
     stopped there. ``text`` is the session's last words — content from outside.
     ``declared_cost`` is what Claude Code says the whole session cost so far: declared, charged to
-    nobody. ``returns_at`` is when a window that is used up comes back."""
+    nobody. ``returns_at`` is when a window that is used up comes back.
+
+    What the session handed over with its tools: the ``plan`` it proposed, ``done`` when it says
+    that its stage is finished, the ``choices`` it made by itself, and the ``verdict`` of the one
+    that checks. ``windows`` is where the user's plan stood (M14.7, ADR 0084 §3)."""
 
     session_id: str | None
     text: str
@@ -4346,6 +4383,11 @@ class LegEnd:
     closed: bool
     declared_cost: str | None = None
     returns_at: datetime | None = None
+    plan: ProjectPlan | None = None
+    done: bool = False
+    choices: tuple[SessionChoice, ...] = ()
+    verdict: Verdict | None = None
+    windows: tuple[PlanWindow, ...] = ()
 
 
 @dataclass(frozen=True, slots=True)
@@ -4353,6 +4395,58 @@ class TakenWork:
     """The last commit of a project's copy, taken into ELA's own repository of it."""
 
     commit: str
+
+
+@dataclass(frozen=True, slots=True)
+class FoundFolder:
+    """A folder of the user's a project may begin from (M14.7, ADR 0084 §2): its last ``commit`` —
+    what is not in one is not copied —, the files in it that speak to Claude Code, and ``seen``,
+    the mark of those files as they are now."""
+
+    commit: str
+    speaks: tuple[str, ...]
+    seen: str
+
+
+@dataclass(frozen=True, slots=True)
+class PlanModel:
+    """A model of the user's plan, in the words of Claude Code; ``first`` is the one it would take
+    by itself."""
+
+    id: str
+    name: str
+    says: str
+    first: bool
+
+
+@dataclass(frozen=True, slots=True)
+class WorkSeen:
+    """What came with the commits after the last one that was checked, read from git and not from
+    what a session says (M14.7, ADR 0084 §4).
+
+    ``plan`` are the two files as the commit has them, each absent if it is not a file there.
+    ``starts`` is what **any** of the new commits touches that something else starts by itself, or
+    that leads out of the project; ``shown`` the texts a session of tomorrow would read as
+    instructions; ``touched`` the files of stages done before that this work changed."""
+
+    plan: Mapping[str, bytes]
+    starts: tuple[str, ...]
+    shown: tuple[str, ...]
+    touched: tuple[str, ...]
+
+
+@dataclass(frozen=True, slots=True)
+class FileDiff:
+    """What changed in one file. ``text`` obeys no attribute of the project's, and has no character
+    one cannot see; ``left_out`` counts the lines of it that are not here. ``binary`` is ELA's
+    word, from the bytes."""
+
+    path: str
+    added: int
+    removed: int
+    text: str
+    left_out: int = 0
+    binary: bool = False
 
 
 @runtime_checkable
@@ -4363,17 +4457,56 @@ class ProjectSession(Protocol):
     The door beside :class:`AgentSession`, and nothing of that one: no reservation, no gateway, no
     key. One leg at a time for a project: the caller holds that."""
 
-    async def open(self, project: ProjectId, source: str | None) -> ErrorMetadata | None:
-        """Make the copy the session will work in: of ``source``, a repository of this Mac that is
-        only read, or empty. Once: over a copy that is there it is refused, and nothing changes."""
+    async def look(self, project: ProjectId, source: str) -> FoundFolder | ErrorMetadata:
+        """Look at a folder of the user's before anything is made of it: only read. Refused when it
+        is an address, ELA's own, or has files where ELA would write its two."""
 
-    async def work(self, leg: ProjectLeg, keep: KeepsQuestion) -> LegEnd:
+    async def models(self, project: ProjectId) -> tuple[PlanModel, ...] | ErrorMetadata:
+        """The models of the user's plan, as Claude Code lists them when it starts: no word is said
+        to any of them."""
+
+    async def open(
+        self, project: ProjectId, source: str | None, seen: str | None = None
+    ) -> TakenWork | ErrorMetadata:
+        """Make the copy the session will work in: of ``source``, a repository of this Mac that is
+        only read, or empty. Once: over a copy that is there it is refused, and nothing changes.
+        :data:`FOLDER_CHANGED` when what speaks to Claude Code in it is not ``seen`` any more."""
+
+    async def write(
+        self, project: ProjectId, files: Mapping[str, bytes], message: str
+    ) -> TakenWork | ErrorMetadata:
+        """Write ``files`` in the copy and commit them, and nothing else that is there."""
+
+    async def work(
+        self, leg: ProjectLeg, keep: KeepsQuestion, named: Callable[[str], Awaitable[None]]
+    ) -> LegEnd:
         """Run one leg to its end: no process of it is left, or ``closed`` says so. What it asks is
-        given to ``keep`` first, and only then is the session told that it was recorded."""
+        given to ``keep`` first, and only then is the session told that it was recorded. ``named``
+        hears the name of the session as soon as there is one."""
 
     async def take_out(self, project: ProjectId) -> TakenWork | ErrorMetadata:
         """The session's last commit, out of the copy and into ELA's own repository: it goes on
         from the last one that was marked, or it is refused (:data:`WORK_REWRITTEN`)."""
+
+    async def put_away(self, project: ProjectId) -> ErrorMetadata | None:
+        """What is in the copy and in no commit goes into one, beside the branch: the copy and its
+        branch stay as they are, and the session finds them so."""
+
+    async def inspect(self, project: ProjectId, commit: str) -> WorkSeen | ErrorMetadata:
+        """What came with every commit after the last one that was checked, up to ``commit``: read
+        before anything of it is written on the disk as files."""
+
+    async def try_out(
+        self, project: ProjectId, commit: str, commands: Sequence[str]
+    ) -> tuple[TestsRan, ...] | ErrorMetadata:
+        """Run ``commands``, one after another, on a new copy of ``commit`` with a new home, in the
+        fence of the hands; ELA reads how each ended."""
+
+    async def diff(
+        self, project: ProjectId, commit: str | None = None, *, whole: bool = False
+    ) -> tuple[FileDiff, ...] | ErrorMetadata:
+        """What changed from the last commit that was checked — from the start of the project, with
+        ``whole`` — to ``commit``, or to the last work that was taken out."""
 
     async def mark_checked(self, project: ProjectId, commit: str) -> ErrorMetadata | None:
         """The stage that ends with ``commit``, the last work that was taken out, passed its check:
@@ -4384,9 +4517,13 @@ class ProjectSession(Protocol):
         a leg, a copy, the work coming out — is over: nothing of it starts after. Whether nobody is
         left."""
 
-    async def sweep(self) -> int:
-        """At start-up, what a crash left alive: ended. Answers of how many projects something
+    async def sweep(self) -> tuple[ProjectId, ...]:
+        """At start-up, what a crash left alive: ended. Answers the projects something of which
         could not be ended."""
+
+    async def forget(self, project: ProjectId) -> int:
+        """Delete what Claude Code wrote of the sessions of this project. Answers how many files
+        there were; the work, and ELA's own repository of it, stay."""
 
 
 class QuestionAlreadyAnsweredError(PortError):

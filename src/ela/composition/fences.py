@@ -16,8 +16,9 @@ from uuid import UUID
 
 from ela.composition.settings import Settings
 from ela.domain import ProjectId
+from ela.executive.roadmap import PLAN_FILES
 from ela.infrastructure.machine.agent import bundled_binary
-from ela.infrastructure.machine.fences.fetcher import toolchain
+from ela.infrastructure.machine.fences.fetcher import SITES, toolchain
 from ela.infrastructure.machine.fences.kernel import loaded
 from ela.infrastructure.machine.fences.login import LoginEnd, Outcome, log_in
 from ela.infrastructure.machine.fences.session import FencedProjectSession, NoProjects
@@ -63,10 +64,9 @@ def _workshops(settings: Settings, stopping: asyncio.Event) -> Workshops | str:
 
 
 def project_sessions(settings: Settings, stopping: asyncio.Event) -> ProjectSession:
-    """The sessions that work on a project: in the fences of this Mac's kernel, or nowhere.
-
-    **No site of packages is open yet**: which ones a project may use is part of the yes to the
-    project, and there is no such yes in the first block of M14.7."""
+    """The sessions that work on a project: in the fences of this Mac's kernel, or nowhere. The
+    sites of the packages are known here, and a leg opens those of the managers it names and no
+    other: they are the ones the user said yes to."""
     made = _workshops(settings, stopping)
     if isinstance(made, str):
         return NoProjects(made)
@@ -74,7 +74,7 @@ def project_sessions(settings: Settings, stopping: asyncio.Event) -> ProjectSess
     def of(project: ProjectId) -> Workshop:
         return made(project.hex, project.hex)
 
-    return FencedProjectSession(settings.projects_dir, of, {})
+    return FencedProjectSession(settings.projects_dir, of, SITES, names=PLAN_FILES)
 
 
 async def claude_login(

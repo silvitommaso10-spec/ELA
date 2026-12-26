@@ -22,11 +22,11 @@ from typing import Any, Final
 from ela.infrastructure.machine.fences import fetcher
 from ela.infrastructure.machine.fences.profile import FORBIDDEN_NAMES
 from ela.infrastructure.machine.fences.way_out import way_out
-from ela.infrastructure.machine.fences.workshop import Workshop
+from ela.infrastructure.machine.fences.workshop import GIT, Workshop
 from ela.infrastructure.machine.launcher import Halt
 from ela.ports import Ending, Ran
 
-__all__ = ["GESTURES", "Gesture", "Hands", "forbidden"]
+__all__ = ["GESTURES", "READING", "Gesture", "Hands", "forbidden"]
 
 ANSWER_BYTES: Final = 60_000
 FILE_MOST: Final = 1_000_000
@@ -105,8 +105,10 @@ GESTURES: Final = (
         ),
     ),
 )
-"""The tools of a project, but for the question, which belongs to the session and not to the
-hands."""
+"""The tools of a project, but for those with which a session hands something over (``desk.py``)."""
+READING: Final = tuple(one for one in GESTURES if one.name in ("read", "search"))
+"""The tools of a session that writes nothing."""
+UNCOMMITTED_MOST: Final = 2_000
 
 
 def forbidden(path: str) -> str | None:
@@ -125,11 +127,17 @@ class Hands:
     """The gestures of one session on one project."""
 
     def __init__(
-        self, workshop: Workshop, sites: Mapping[str, tuple[str, ...]], *, leave: Out = way_out
+        self,
+        workshop: Workshop,
+        sites: Mapping[str, tuple[str, ...]],
+        *,
+        leave: Out = way_out,
+        reads_only: bool = False,
     ) -> None:
         """``sites`` are the managers this project may use and the hosts each needs: the ones that
-        were said yes to."""
+        were said yes to. Who ``reads_only`` works in the judge's fence, and not in the hands'."""
         self._shop = workshop
+        self._reads_only = reads_only
         self._sites = sites
         self._leave = leave
 
@@ -145,6 +153,17 @@ class Hands:
             "fetch": self._fetch,
         }
         return await known[name](arguments, stop)
+
+    async def uncommitted(self, stop: Halt) -> str:
+        """What of the copy is in no commit, as git says it; nothing when everything is."""
+        ran = await self._shop.handle(
+            (GIT, "status", "--porcelain"),
+            stop,
+            seconds=QUICK_SECONDS,
+            head=UNCOMMITTED_MOST,
+            also={"GIT_CONFIG_GLOBAL": "/dev/null"},
+        )
+        return "" if ran.code == 0 and not ran.stdout.total else _told(ran)
 
     async def _read(self, arguments: Mapping[str, Any], stop: Halt) -> str:
         ran = await self._quick(("/bin/cat", "--", str(arguments["path"])), stop)
@@ -234,6 +253,8 @@ class Hands:
     async def _quick(
         self, argv: tuple[str, ...], stop: Halt, typed: bytes = b"", *, most: int = ANSWER_BYTES
     ) -> Ran:
+        if self._reads_only:
+            return await self._shop.read(argv, stop, seconds=QUICK_SECONDS, head=most)
         return await self._shop.handle(argv, stop, typed=typed, seconds=QUICK_SECONDS, head=most)
 
 

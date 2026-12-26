@@ -17,14 +17,25 @@ import os
 import re
 import secrets
 import shutil
-from collections.abc import Mapping
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Final
 
+from ela.infrastructure.machine.fences.diffs import Unread, differences
+from ela.infrastructure.machine.fences.looks import Refused, arrived, seen_of
 from ela.infrastructure.machine.fences.workshop import GIT, Workshop
 from ela.infrastructure.machine.launcher import Halt
-from ela.ports import COPY_NOT_MADE, WORK_REWRITTEN, Ending, Ran
+from ela.ports import (
+    COPY_NOT_MADE,
+    FOLDER_CHANGED,
+    WORK_REFUSED,
+    WORK_REWRITTEN,
+    Ending,
+    FileDiff,
+    Ran,
+    WorkSeen,
+)
 
 __all__ = ["BUNDLE_MOST", "Copies", "Taken"]
 
@@ -35,10 +46,46 @@ CHECKED: Final = "refs/heads/checked"
 taken out, and — once there is one — the last that **passed its check**: what comes after goes on
 from there, and a stage is not written again under ELA's feet (decision 92)."""
 BRANCH: Final = "work"
+AWAY: Final = "refs/heads/away"
+"""In the copy, and never taken out: what was in no commit when ELA had to stop at once."""
 BUNDLE_MOST: Final = 200_000_000
 """The most bytes one way out carries: past it the work is refused, and ELA's memory is safe."""
 BUNDLE_SECONDS: Final = 300.0
 _COMMIT: Final = re.compile(r"[0-9a-f]{40}([0-9a-f]{24})?")
+_WRITES: Final = """\
+folder=$(/usr/bin/dirname -- "$1")
+if [ -L "$folder" ] || [ ! -d "$folder" ]; then
+  /bin/rm -f -- "$folder" && /bin/mkdir -p -- "$folder" || exit 1
+fi
+/bin/rm -rf -- "$1" && /bin/cat > "$1" && git hash-object -w --no-filters -- "$1"
+"""
+"""One file of ELA's in the copy, and its object: what is in its way, a link first of all, goes."""
+_COMMITS: Final = """\
+message=$1; shift
+name() {
+  while [ $# -gt 0 ]; do
+    git update-index --add --replace --cacheinfo "100644,$1,$2" || return 1
+    shift 2
+  done
+}
+own="$TMPDIR/ela.index"
+/bin/rm -f "$own"
+tree=$(GIT_INDEX_FILE="$own" git read-tree HEAD && export GIT_INDEX_FILE="$own" \
+  && name "$@" && git write-tree) || exit 1
+if [ "$tree" != "$(git rev-parse 'HEAD^{tree}')" ]; then
+  commit=$(git commit-tree "$tree" -p HEAD -m "$message") && git update-ref HEAD "$commit" || exit 1
+fi
+name "$@" && git rev-parse HEAD
+"""
+"""A commit of those files on top of the last, and of nothing else: made beside what git was told to
+commit next, which learns only of them."""
+_PUTS_AWAY: Final = """\
+export GIT_INDEX_FILE="$TMPDIR/away.index"
+/bin/rm -f "$GIT_INDEX_FILE"
+git read-tree HEAD && git add -A && tree=$(git write-tree) \
+  && commit=$(git commit-tree "$tree" -p HEAD -m "What was here when ELA had to stop") \
+  && git update-ref "$1" "$commit" && echo "$commit"
+"""
 
 
 @dataclass(frozen=True, slots=True)
@@ -54,16 +101,21 @@ class Taken:
 class Copies:
     """The two repositories of one project."""
 
-    def __init__(self, workshop: Workshop, *, most: int = BUNDLE_MOST) -> None:
+    def __init__(
+        self, workshop: Workshop, *, names: Sequence[str] = (), most: int = BUNDLE_MOST
+    ) -> None:
+        """``names`` are the files ELA writes in a project."""
         self._shop = workshop
+        self._names_of_ela = tuple(names)
         self._most = most
 
-    async def open(self, source: Path | None, stop: Halt) -> Taken:
+    async def open(self, source: Path | None, stop: Halt, seen: str | None = None) -> Taken:
         """Make both: ELA's, from ``source`` — a repository on this Mac, only read — or empty, and
         the copy from ELA's. The commit is the one the work starts from. **Once**: over a copy that
         is there already ELA's git would put the work back to where it began. What is left of one
         that was not made to the end is no copy, and no session has ever worked in it: it is
-        thrown away."""
+        thrown away. With ``seen``, what arrived is looked at before there is a copy of it: the
+        folder may have changed since it was shown to the user."""
         places = self._shop.places
         if os.path.lexists(places.copied):
             return Taken(None, "this project has its copy already")
@@ -78,25 +130,121 @@ class Copies:
         made = await self._each((born,), stop)
         if made is None:
             made = await (self._begun(stop) if source is None else self._brought(source, stop))
+        if made is None and seen is not None:
+            made = await self._still(seen, stop)
+        if made is None:
+            made = await self._laid(places.copy, BASE, stop)
         if made is not None:
             return made
-        copy, bundle = str(places.copy), str(places.archive / "base.bundle")
-        for arguments in (
-            ("bundle", "create", "--quiet", bundle, BASE),
-            ("init", "--quiet", "--template=", f"--initial-branch={BRANCH}", copy),
-            ("-C", copy, "config", "gc.auto", "0"),
-            ("-C", copy, "fetch", "--quiet", "--no-tags", bundle, f"{BASE}:{BASE}"),
-            ("-C", copy, "checkout", "--quiet", "-B", BRANCH, BASE),
-        ):
-            ran = await self._shop.git(arguments, stop, writes=(places.copy,))
-            if ran.code != 0:
-                return _refused(arguments, ran)
-        # The hands may write the logs and create no folder in ``.git``: these are born with it.
-        (places.copy / ".git/logs/refs/heads").mkdir(parents=True, exist_ok=True)
         start = await self._commit(BASE, stop)
         if start.commit is not None:
             places.copied.touch()
         return start
+
+    async def _still(self, seen: str, stop: Halt) -> Taken | None:
+        """Whether what arrived is still a folder ELA begins from, and speaks to Claude Code as the
+        user was shown."""
+        try:
+            now = await seen_of(self._shop, BASE, self._names_of_ela, stop)
+        except Refused as no:
+            return Taken(None, no.why, no.code)
+        if now != seen:
+            changed = "what in the folder speaks to Claude Code changed since it was shown"
+            return Taken(None, changed, FOLDER_CHANGED)
+        return None
+
+    async def _laid(self, copy: Path, name: str, stop: Halt) -> Taken | None:
+        """A repository of its own in ``copy``, with the commit of ``name`` checked out."""
+        into, bundle = str(copy), str(self._shop.places.archive / "base.bundle")
+        for arguments in (
+            ("bundle", "create", "--quiet", bundle, name),
+            ("init", "--quiet", "--template=", f"--initial-branch={BRANCH}", into),
+            ("-C", into, "config", "gc.auto", "0"),
+            ("-C", into, "fetch", "--quiet", "--no-tags", bundle, f"{name}:{BASE}"),
+            ("-C", into, "checkout", "--quiet", "-B", BRANCH, BASE),
+        ):
+            ran = await self._shop.git(arguments, stop, writes=(copy,))
+            if ran.code != 0:
+                return _refused(arguments, ran)
+        # The hands may write the logs and create no folder in ``.git``: these are born with it.
+        (copy / ".git/logs/refs/heads").mkdir(parents=True, exist_ok=True)
+        return None
+
+    async def lay(self, bench: Workshop, commit: str, stop: Halt) -> Taken:
+        """``commit``, the last work that was taken out, in the copy of ``bench``: new every time,
+        with a new home, and nothing of what was there before."""
+        names = await self._names(stop)
+        if isinstance(names, Taken):
+            return names
+        if names.get(WORK) != commit:
+            return Taken(None, "the commit is not the work that was taken out last")
+        wrong = bench.prepare()
+        if wrong is None:
+            for folder in (bench.places.copy, bench.places.scratch):
+                _emptied(folder)
+            wrong = bench.prepare()  # the home was in one of them
+        if wrong is None:
+            wrong = await self._shop.archive_holds(writes=(bench.places.copy,))
+        if wrong is not None:
+            return Taken(None, wrong)
+        return await self._laid(bench.places.copy, WORK, stop) or Taken(commit)
+
+    async def write(self, files: Mapping[str, bytes], message: str, stop: Halt) -> Taken:
+        """``files`` in the copy, in a commit with nothing else in it: whatever a session left
+        there, half done or in the way, stays out of it. The hands write it, byte by byte, and no
+        attribute of the project's changes a byte."""
+        named: list[str] = []
+        for path, content in files.items():
+            wrote = ("/bin/sh", "-c", _WRITES, "write", path)
+            ran = await self._shop.handle(
+                wrote, stop, typed=content, seconds=BUNDLE_SECONDS, head=1_000
+            )
+            if ran.code != 0:
+                return _refused(("write",), ran)
+            named += [_said(ran), path]
+        ran = await self._shop.handle(
+            ("/bin/sh", "-c", _COMMITS, "commit", message, *named),
+            stop,
+            seconds=BUNDLE_SECONDS,
+            head=1_000,
+        )
+        return Taken(_said(ran)) if ran.code == 0 else _refused(("commit",), ran)
+
+    async def put_away(self, stop: Halt) -> Taken:
+        """A commit of whatever is in the copy, on a name beside the branch: neither the branch nor
+        what git was told to commit next moves."""
+        ran = await self._shop.handle(
+            ("/bin/sh", "-c", _PUTS_AWAY, "away", AWAY), stop, seconds=BUNDLE_SECONDS, head=1_000
+        )
+        return Taken(_said(ran)) if ran.code == 0 else _refused(("commit",), ran)
+
+    async def inspect(self, commit: str, stop: Halt) -> WorkSeen:
+        """What came with the commits after the last one that was checked; :class:`Refused` when it
+        cannot be looked at whole."""
+        names = await self._read_names(stop)
+        since = _since(names)
+        try:
+            return await arrived(self._shop, names[BASE], since, commit, self._names_of_ela, stop)
+        except Unread as error:
+            raise Refused(WORK_REFUSED, str(error)) from None
+
+    async def changed(
+        self, commit: str | None, stop: Halt, *, whole: bool = False
+    ) -> tuple[FileDiff, ...]:
+        """What changed up to ``commit``, or up to the last work that was taken out;
+        :class:`Refused` when it cannot be told whole."""
+        names = await self._read_names(stop)
+        since = names[BASE] if whole else _since(names)
+        try:
+            return await differences(self._shop, since, commit or names.get(WORK, since), stop)
+        except Unread as error:
+            raise Refused(WORK_REFUSED, str(error)) from None
+
+    async def _read_names(self, stop: Halt) -> dict[str, str]:
+        names = await self._names(stop)
+        if isinstance(names, Taken):
+            raise Refused(names.code, str(names.why))
+        return names
 
     async def _begun(self, stop: Halt) -> Taken | None:
         """An empty project: a first commit with nothing in it, so that there is a base."""
@@ -127,7 +275,8 @@ class Copies:
             ("bundle", "create", "--quiet", "-", "HEAD", f"^{since}"), stop
         )
         if wrote.stdout.total > self._most:
-            return Taken(None, f"the work is more than {self._most} bytes")
+            too_much = f"the work is more than {self._most} bytes: nothing that was downloaded or"
+            return Taken(None, f"{too_much} built belongs in a commit", WORK_REFUSED)
         if wrote.ending is not Ending.EXITED or wrote.code != 0:
             if b"empty bundle" in wrote.stderr.head:
                 # Nothing after it: the copy is there, or somewhere before.
@@ -194,7 +343,8 @@ class Copies:
         fetch = ("fetch", "--quiet", "--no-tags", "--no-write-fetch-head", str(bundle), "HEAD")
         wrong = await self._each((("-c", "transfer.fsckObjects=true", *fetch),), stop)
         if wrong is not None:
-            return wrong
+            unsound = "fsck" in str(wrong.why)
+            return Taken(None, wrong.why, WORK_REFUSED) if unsound else wrong
         goes_on = ("merge-base", "--is-ancestor", _since(names), commit)
         ran = await self._shop.git(goes_on, stop)
         if ran.code != 0:  # 1 is git's «no»; anything else is a git that did not say

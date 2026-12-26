@@ -17,9 +17,9 @@ import asyncio
 import contextlib
 import os
 import shlex
-from collections.abc import AsyncIterator, Callable, Mapping
+from collections.abc import AsyncIterator, Awaitable, Callable, Mapping, Sequence
 from pathlib import Path
-from typing import Any, Final
+from typing import Any, Final, TypeVar
 from uuid import UUID
 
 from claude_agent_sdk import (
@@ -34,19 +34,25 @@ from claude_agent_sdk import (
     tool,
 )
 
-from ela.domain import ErrorMetadata, ProjectId
+from ela.domain import SAID_CHARS, ErrorMetadata, LegTrade, ProjectId, TestsRan
 from ela.infrastructure.machine.agent import SDK_NAMES, SERVER, nobody_reads
 from ela.infrastructure.machine.fences.copies import Copies, Taken
-from ela.infrastructure.machine.fences.gestures import GESTURES, Gesture, Hands
+from ela.infrastructure.machine.fences.desk import HANDED_OVER, Desk
+from ela.infrastructure.machine.fences.diffs import Unread
+from ela.infrastructure.machine.fences.gestures import GESTURES, READING, Gesture, Hands
 from ela.infrastructure.machine.fences.legs import (
-    ASK,
-    QUESTIONS_MOST,
     Said,
-    asked,
     error_of,
-    refused_start,
+    listed,
+    refused_account,
+    refused_model,
+    window_of,
 )
 from ela.infrastructure.machine.fences.login import is_kept
+from ela.infrastructure.machine.fences.looks import Refused, found, from_here
+from ela.infrastructure.machine.fences.records import forgotten
+from ela.infrastructure.machine.fences.shown import visible
+from ela.infrastructure.machine.fences.signs import Signs
 from ela.infrastructure.machine.fences.starter import SANDBOX_EXEC, profile_text
 from ela.infrastructure.machine.fences.way_out import PROVIDER_HOSTS, WayOut, way_out
 from ela.infrastructure.machine.fences.workshop import Workshop
@@ -56,16 +62,22 @@ from ela.ports import (
     LOGIN_EXPIRED,
     NO_FENCE,
     NOT_CLOSED,
-    QUESTION_NOT_KEPT,
     SESSION_BROKE,
     SESSION_STOPPED,
+    Ending,
+    FileDiff,
+    FoundFolder,
     KeepsQuestion,
     LegEnd,
+    PlanModel,
     ProjectLeg,
     TakenWork,
+    WorkSeen,
 )
 
 __all__ = ["FencedProjectSession", "NoProjects"]
+
+_Gave = TypeVar("_Gave")
 
 GOODBYE_SECONDS: Final = 15.0
 """How long a session has to write the end of its record once its input is closed."""
@@ -77,13 +89,13 @@ _NOT_CLOSED: Final = ErrorMetadata(
 )
 NO_RECORD: Final = "No conversation found with session ID"
 """What Claude Code leaves with when it is told to go on from a session it has no record of."""
-RECORDED: Final = "The question is recorded. The answer will come as the next message."
-NOT_RECORDED: Final = (
-    "The question could NOT be recorded: nobody will read it. Your work stops here for now."
-)
-NAMED_SECONDS: Final = 5.0
-"""How long a question waits for the name of its session, which is in the session's first message:
-before every tool, and read by another task. One without a name could not have its answer."""
+JUDGE: Final = "judge"
+CHECK: Final = "check"
+"""The tables of a check: the clone the tests run in, which they may change, and another that who
+judges reads, which nobody touched."""
+TESTS_SECONDS: Final = 1_800.0
+"""How long one command of tests may last: as long as the longest of a session's."""
+TOLD_BYTES: Final = 3_000
 
 
 class _Stop:
@@ -104,44 +116,6 @@ class _Stop:
         await self._raised.wait()
 
 
-class _Questions:
-    """What one leg asks. **A question is written before the session hears that it is** (decision 94
-    of M14.7): one that could not be is said to be lost, to the session and by the leg."""
-
-    def __init__(self, keep: KeepsQuestion) -> None:
-        self._keep = keep
-        self._session: str | None = None
-        self._named = asyncio.Event()
-        self._one_at_a_time = asyncio.Lock()
-        self._kept = 0
-        self.lost: ErrorMetadata | None = None
-
-    def named(self, session: str) -> None:
-        self._session = session
-        self._named.set()
-
-    def asked(self) -> bool:
-        """Whether the turn ends here: there is something to answer, or something that was lost."""
-        return self._kept > 0 or self.lost is not None
-
-    async def ask(self, arguments: Mapping[str, Any]) -> str:
-        question = asked(arguments)
-        if isinstance(question, str):
-            return question
-        async with self._one_at_a_time:
-            if self._kept >= QUESTIONS_MOST:
-                return f"not asked: {QUESTIONS_MOST} questions are waiting already"
-            try:
-                await asyncio.wait_for(self._named.wait(), NAMED_SECONDS)
-                await self._keep(str(self._session), question)
-            except Exception as error:  # whatever it was, nobody will read it
-                why = f"a question of the session could not be written: {type(error).__name__}"
-                self.lost = ErrorMetadata(code=QUESTION_NOT_KEPT, message=why)
-                return NOT_RECORDED
-            self._kept += 1
-        return RECORDED
-
-
 class FencedProjectSession:
     """Implements :class:`~ela.ports.ProjectSession`."""
 
@@ -151,48 +125,180 @@ class FencedProjectSession:
         workshop: Callable[[ProjectId], Workshop],
         sites: Mapping[str, tuple[str, ...]],
         *,
+        names: Sequence[str] = (),
         leave: Callable[..., Any] = way_out,
     ) -> None:
-        """``projects`` is the folder of the projects, each in one named with its id."""
+        """``projects`` is the folder of the projects, each in one named with its id; ``sites`` the
+        hosts each manager of packages needs; ``names`` the files ELA writes in a project."""
         self._projects = projects
+        self._names = tuple(names)
         self._workshop = workshop
         self._sites = sites
         self._leave = leave
         self._stops: dict[ProjectId, _Stop] = {}
 
-    async def open(self, project: ProjectId, source: str | None) -> ErrorMetadata | None:
-        shop = self._workshop(project)
-        wrong = shop.prepare()
-        if wrong is not None:
-            return ErrorMetadata(code=FENCE_NOT_HELD, message=wrong)
-        async with self._stoppable(project) as stop:
-            try:
-                made = await Copies(shop).open(None if source is None else Path(source), stop)
-            except (OSError, ValueError) as error:  # a path no fence can name is a ValueError
-                made = Taken(None, f"{type(error).__name__}: {error}")
-        return _why_not(made, stop)
+    # --- the folder it begins from, and the models ----------------------------------------
 
-    async def take_out(self, project: ProjectId) -> TakenWork | ErrorMetadata:
-        """And closed again: a git of ELA's has just run in the hands' fence, over the copy."""
+    async def look(self, project: ProjectId, source: str) -> FoundFolder | ErrorMetadata:
+        shop = self._workshop(project)
+
+        async def looked(stop: _Stop) -> FoundFolder:
+            return await found(shop, from_here(source), self._names, stop)
+
+        return await self._gesture(project, looked, prepared=True)
+
+    async def models(self, project: ProjectId) -> tuple[PlanModel, ...] | ErrorMetadata:
         shop = self._workshop(project)
         async with self._stoppable(project) as stop:
             try:
-                taken = await Copies(shop).take_out(stop)
-            except OSError as error:  # a disk that is full
-                taken = Taken(None, f"{type(error).__name__}: {error.strerror}")
+                listed_ = await self._ready_and_listed(shop, stop)
+            except OSError as error:
+                listed_ = ErrorMetadata(code=SESSION_BROKE, message=f"it did not start: {error}")
             finally:
                 closed = await shop.close()
-        if not closed:
-            return _NOT_CLOSED
-        return _why_not(taken, stop) or TakenWork(str(taken.commit))
+        return listed_ if closed else _NOT_CLOSED
+
+    async def _ready_and_listed(
+        self, shop: Workshop, stop: _Stop
+    ) -> tuple[PlanModel, ...] | ErrorMetadata:
+        unready = await self._unready(shop)
+        if unready is not None:
+            return unready
+        async with self._leave(PROVIDER_HOSTS) as out:
+            wrong = await shop.holds(out.port, reads_only=True)
+            if wrong is not None and not stop.is_raised():
+                return ErrorMetadata(code=FENCE_NOT_HELD, message=wrong)
+            if stop.is_raised():
+                return _STOPPED
+            client = ClaudeSDKClient(_closed_world(shop, _launcher(shop, out)))
+            try:
+                await client.connect()
+                start = await _started(client, shop, out)
+            except Exception as gone:
+                broke = f"Claude Code did not say its models: {type(gone).__name__}"
+                start = ErrorMetadata(code=SESSION_BROKE, message=broke)
+            finally:
+                with contextlib.suppress(Exception):
+                    await asyncio.wait_for(client.disconnect(), GOODBYE_SECONDS)
+        if stop.is_raised():
+            return _STOPPED
+        return start if isinstance(start, ErrorMetadata) else listed(start)
+
+    # --- the repositories -----------------------------------------------------------------
+
+    async def open(
+        self, project: ProjectId, source: str | None, seen: str | None = None
+    ) -> TakenWork | ErrorMetadata:
+        copies = self._copies(project)
+
+        async def opened(stop: _Stop) -> TakenWork:
+            folder = None if source is None else from_here(source)
+            return await _committed(copies.open(folder, stop, seen))
+
+        return await self._gesture(project, opened, prepared=True)
+
+    async def write(
+        self, project: ProjectId, files: Mapping[str, bytes], message: str
+    ) -> TakenWork | ErrorMetadata:
+        copies = self._copies(project)
+
+        async def written(stop: _Stop) -> TakenWork:
+            await _committed(copies.write(files, message, stop))
+            return await _committed(copies.take_out(stop))
+
+        return await self._gesture(project, written, of_the_hands=True)
+
+    async def take_out(self, project: ProjectId) -> TakenWork | ErrorMetadata:
+        copies = self._copies(project)
+        return await self._gesture(
+            project, lambda stop: _committed(copies.take_out(stop)), of_the_hands=True
+        )
+
+    async def put_away(self, project: ProjectId) -> ErrorMetadata | None:
+        copies = self._copies(project)
+        return _wrong(
+            await self._gesture(
+                project, lambda stop: _committed(copies.put_away(stop)), of_the_hands=True
+            )
+        )
+
+    async def inspect(self, project: ProjectId, commit: str) -> WorkSeen | ErrorMetadata:
+        copies = self._copies(project)
+        return await self._gesture(project, lambda stop: copies.inspect(commit, stop))
+
+    async def diff(
+        self, project: ProjectId, commit: str | None = None, *, whole: bool = False
+    ) -> tuple[FileDiff, ...] | ErrorMetadata:
+        copies = self._copies(project)
+        return await self._gesture(project, lambda stop: copies.changed(commit, stop, whole=whole))
 
     async def mark_checked(self, project: ProjectId, commit: str) -> ErrorMetadata | None:
+        copies = self._copies(project)
+        return _wrong(
+            await self._gesture(project, lambda stop: _committed(copies.mark_checked(commit, stop)))
+        )
+
+    async def try_out(
+        self, project: ProjectId, commit: str, commands: Sequence[str]
+    ) -> tuple[TestsRan, ...] | ErrorMetadata:
+        shop, copies = self._workshop(project), self._copies(project)
+        bench = shop.bench(CHECK)
+
+        async def tried(stop: _Stop) -> tuple[TestsRan, ...]:
+            await _committed(copies.lay(bench, commit, stop))
+            wrong = await bench.hands_hold()
+            if wrong is not None:
+                raise Refused(FENCE_NOT_HELD, wrong)
+            await _given(bench, stop)
+            ran: list[TestsRan] = []
+            for command in commands:
+                ran.append(await _tested(bench, command, stop))
+                if stop.is_raised():
+                    raise Refused(SESSION_STOPPED, "ELA stopped it")
+                if not await shop.close():  # what one leaves running would help the next
+                    raise Refused(NOT_CLOSED, "something of the tests is still alive")
+            return tuple(ran)
+
+        return await self._gesture(project, tried, of_the_hands=True)
+
+    def _copies(self, project: ProjectId) -> Copies:
+        return Copies(self._workshop(project), names=self._names)
+
+    async def _gesture(
+        self,
+        project: ProjectId,
+        gesture: Callable[[_Stop], Awaitable[_Gave]],
+        *,
+        prepared: bool = False,
+        of_the_hands: bool = False,
+    ) -> _Gave | ErrorMetadata:
+        """One gesture of ELA's on the repositories of ``project``, that a stop reaches: that ELA
+        stopped it comes before what a git that was stopped looks like. A disk that is full is an
+        answer, and so is a path no fence can name. After one ``of_the_hands``, over what a session
+        has written, everything is closed again."""
+        shop = self._workshop(project)
+        if prepared:
+            wrong = shop.prepare()
+            if wrong is not None:
+                return ErrorMetadata(code=FENCE_NOT_HELD, message=wrong)
+        closed = True
+        gave: _Gave | ErrorMetadata
         async with self._stoppable(project) as stop:
             try:
-                marked = await Copies(self._workshop(project)).mark_checked(commit, stop)
-            except OSError as error:
-                marked = Taken(None, f"{type(error).__name__}: {error.strerror}")
-        return _why_not(marked, stop)
+                gave = await gesture(stop)
+            except Refused as no:
+                gave = ErrorMetadata(code=no.code, message=no.why)
+            except (Unread, OSError, ValueError) as error:
+                words = (
+                    str(error) if isinstance(error, Unread) else f"{type(error).__name__}: {error}"
+                )
+                gave = ErrorMetadata(code=COPY_NOT_MADE, message=words)
+            finally:
+                if of_the_hands:
+                    closed = await shop.close()
+        if not closed:
+            return _NOT_CLOSED
+        return _STOPPED if isinstance(gave, ErrorMetadata) and stop.is_raised() else gave
 
     @contextlib.asynccontextmanager
     async def _stoppable(self, project: ProjectId) -> AsyncIterator[_Stop]:
@@ -218,18 +324,27 @@ class FencedProjectSession:
                     await asyncio.wait_for(stop.over.wait(), AGAIN_SECONDS)
         return await shop.close()
 
-    async def sweep(self) -> int:
-        left = 0
+    async def sweep(self) -> tuple[ProjectId, ...]:
+        left = []
         for folder in sorted(self._projects.iterdir()) if self._projects.is_dir() else ():
             with contextlib.suppress(ValueError):
-                left += not await self._workshop(ProjectId(UUID(folder.name))).close()
-        return left
+                project = ProjectId(UUID(folder.name))
+                if not await self._workshop(project).close():
+                    left.append(project)
+        return tuple(left)
 
-    async def work(self, leg: ProjectLeg, keep: KeepsQuestion) -> LegEnd:
+    async def forget(self, project: ProjectId) -> int:
+        return forgotten(self._workshop(project).places)
+
+    # --- a leg ----------------------------------------------------------------------------
+
+    async def work(
+        self, leg: ProjectLeg, keep: KeepsQuestion, named: Callable[[str], Awaitable[None]]
+    ) -> LegEnd:
         shop = self._workshop(leg.project)
         async with self._stoppable(leg.project) as stop:
             try:
-                end = await self._ready_and_run(shop, leg, _Questions(keep), stop)
+                end = await self._ready_and_run(shop, leg, keep, named, stop)
             except OSError as error:
                 end = _nothing_ran(
                     ErrorMetadata(code=SESSION_BROKE, message=f"it did not start: {error}")
@@ -239,20 +354,41 @@ class FencedProjectSession:
         return end if closed else _still_alive(end)
 
     async def _ready_and_run(
-        self, shop: Workshop, leg: ProjectLeg, questions: _Questions, stop: _Stop
+        self,
+        shop: Workshop,
+        leg: ProjectLeg,
+        keep: KeepsQuestion,
+        named: Callable[[str], Awaitable[None]],
+        stop: _Stop,
     ) -> LegEnd:
-        unready = await self._unready(shop)
+        unready = await self._unready(shop, copied=True)
         if unready is not None:
             return _nothing_ran(unready)
+        reads_only = leg.trade is not LegTrade.WORK
+        if leg.trade is LegTrade.CHECK:
+            table = shop.bench(JUDGE)
+            laid = await self._copies(leg.project).lay(table, str(leg.commit), stop)
+            if stop.is_raised():
+                return _nothing_ran(_STOPPED)
+            if laid.commit is None:
+                return _nothing_ran(ErrorMetadata(code=laid.code, message=laid.why or ""))
+            shop = table
+        hands = Hands(
+            shop,
+            {one: self._sites[one] for one in leg.managers if one in self._sites},
+            leave=self._leave,
+            reads_only=reads_only,
+        )
+        desk = Desk(leg, keep, lambda: hands.uncommitted(stop))
         async with self._leave(PROVIDER_HOSTS) as out:
-            wrong = await shop.holds(out.port)
+            wrong = await shop.holds(out.port, reads_only=reads_only)
             if stop.is_raised():  # and what a proof found is what the stop did to it
                 return _nothing_ran(_STOPPED)
             if wrong is not None:
                 return _nothing_ran(ErrorMetadata(code=FENCE_NOT_HELD, message=wrong))
-            return await self._run(shop, leg, out, questions, stop)
+            return await self._run(shop, leg, out, hands, desk, named, stop)
 
-    async def _unready(self, shop: Workshop) -> ErrorMetadata | None:
+    async def _unready(self, shop: Workshop, *, copied: bool = False) -> ErrorMetadata | None:
         """What keeps a leg from starting, before anything starts. First nobody is left who could
         change the folders while they are looked at."""
         if not await shop.close():
@@ -260,38 +396,53 @@ class FencedProjectSession:
         wrong = shop.prepare()
         if wrong is not None:
             return ErrorMetadata(code=FENCE_NOT_HELD, message=wrong)
-        if not shop.places.copied.is_file():
+        if copied and not shop.places.copied.is_file():
             return ErrorMetadata(code=COPY_NOT_MADE, message="there is no copy of this project")
         if not is_kept(shop.places.configuration):
             return ErrorMetadata(code=LOGIN_EXPIRED, message="there is no login of Claude yet")
         return None
 
     async def _run(
-        self, shop: Workshop, leg: ProjectLeg, out: WayOut, questions: _Questions, stop: _Stop
+        self,
+        shop: Workshop,
+        leg: ProjectLeg,
+        out: WayOut,
+        hands: Hands,
+        desk: Desk,
+        named: Callable[[str], Awaitable[None]],
+        stop: _Stop,
     ) -> LegEnd:
-        launcher = _launcher(shop, out)
-        client = ClaudeSDKClient(_options(shop, leg, launcher, questions, self._hands(shop), stop))
+        signs = Signs()
+        gestures = GESTURES if leg.trade is LegTrade.WORK else READING
+        options = _options(shop, leg, _launcher(shop, out), gestures, desk, hands, signs, stop)
+        client = ClaudeSDKClient(options)
         said, text, session, cost = Said(), "", None, None
         refused: ErrorMetadata | None = None
+        listens: asyncio.Future[None] | None = None
         try:
             await client.connect()
-            refused = await _refused(client, shop, leg, out)
+            start = await _started(client, shop, out)
+            refused = start if isinstance(start, ErrorMetadata) else refused_model(start, leg.model)
             if stop.is_raised():
                 refused = None  # ELA ended what it was asking about: that is not a fence open
             elif refused is None:
                 await client.query(leg.prompt)
+                signs.heard()
+                listens = asyncio.ensure_future(_ended_in_silence(signs, said, shop))
                 async for message in client.receive_response():
+                    signs.heard()
                     if isinstance(message, SystemMessage) and message.subtype == "init":
                         # The name a question is written with: it holds however the leg ends.
                         session = message.data.get("session_id")
                         if isinstance(session, str):
-                            questions.named(session)
+                            desk.named(session)
+                            await named(session)
                     if isinstance(message, ResultMessage):
                         said.failed, said.subtype = message.is_error, message.subtype
                         said.status, session = message.api_error_status, message.session_id
                         text = message.result or ""
                         cost = None if message.total_cost_usd is None else message.total_cost_usd
-                    elif _hear(message, said):
+                    elif _hear(message, said, (*gestures, *desk.tools)):
                         # Ended now, and not by the end of its input: it would finish the turn it
                         # is in, and every call of that turn is one more.
                         await shop.close()
@@ -299,6 +450,8 @@ class FencedProjectSession:
         except Exception as gone:  # the process went away under the reader: the end says it
             said.subtype, said.record_gone = type(gone).__name__, NO_RECORD in str(gone)
         finally:
+            if listens is not None:
+                listens.cancel()
             # First its input ends, and it writes its record to the last line; what is left of it
             # after that — of it, and of every program it ran — is killed by :meth:`work`.
             with contextlib.suppress(Exception):
@@ -306,21 +459,58 @@ class FencedProjectSession:
         error, returns = error_of(said)
         if refused is not None:
             error, returns = refused, None
-        elif questions.lost is not None:
-            error, returns = questions.lost, None
+        elif desk.lost is not None:
+            error, returns = desk.lost, None
         elif stop.is_raised():
             error, returns = _STOPPED, None
         return LegEnd(
             session_id=session,
-            text=text,
+            text=desk.did or text,
             error=error,
             closed=True,
             declared_cost=None if cost is None else str(cost),
             returns_at=returns,
+            plan=desk.plan,
+            done=desk.did is not None,
+            choices=tuple(desk.choices),
+            verdict=desk.verdict,
+            windows=tuple(said.windows.values()),
         )
 
-    def _hands(self, shop: Workshop) -> Hands:
-        return Hands(shop, self._sites, leave=self._leave)
+
+async def _ended_in_silence(signs: Signs, said: Said, shop: Workshop) -> None:
+    await signs.silence()
+    said.silent = True
+    await shop.close()
+
+
+async def _given(bench: Workshop, stop: _Stop) -> None:
+    """The packages that were downloaded for the project, in the new home of the check: its tests
+    install them as the session did."""
+    places = bench.places
+    if not any(places.fetched.iterdir()):
+        return
+    gives = ("/bin/cp", "-R", f"{places.fetched}/.", f"{places.scratch}/fetched")
+    ran = await bench.handle(gives, stop, seconds=TESTS_SECONDS, head=300)
+    if ran.code != 0:
+        raise Refused(COPY_NOT_MADE, "the packages could not be handed to the check")
+
+
+async def _tested(bench: Workshop, command: str, stop: _Stop) -> TestsRan:
+    """One command of tests, and how it ended: ELA reads it from the kernel, and takes nobody's word
+    for it."""
+    ran = await bench.handle(
+        ("/bin/zsh", "-f", "-c", command), stop, seconds=TESTS_SECONDS, head=0, tail=TOLD_BYTES
+    )
+    how = {
+        Ending.EXITED: f"exit {ran.code}",
+        Ending.SIGNALLED: f"ended by signal {ran.signal}",
+        Ending.TIMED_OUT: f"not over after {TESTS_SECONDS:.0f} seconds",
+        Ending.NOT_STARTED: "it did not start",
+    }.get(ran.ending, "stopped")
+    told = [visible(stream.tail) for stream in (ran.stdout, ran.stderr) if stream.tail]
+    passed = ran.ending is Ending.EXITED and ran.code == 0
+    return TestsRan(command=command, passed=passed, how=how, said="\n".join(told)[-SAID_CHARS:])
 
 
 def _launcher(shop: Workshop, out: WayOut) -> Path:
@@ -346,10 +536,11 @@ def _launcher(shop: Workshop, out: WayOut) -> Path:
     return path
 
 
-async def _refused(
-    client: ClaudeSDKClient, shop: Workshop, leg: ProjectLeg, out: WayOut
-) -> ErrorMetadata | None:
-    """Why the session does not hear its first word, or ``None``: its fence, its plan, its model."""
+async def _started(
+    client: ClaudeSDKClient, shop: Workshop, out: WayOut
+) -> Sequence[Mapping[str, Any]] | ErrorMetadata:
+    """The models of the plan, once the process is in its fence and on the user's subscription; or
+    why nothing may be said to it."""
     process = getattr(getattr(client, "_transport", None), "_process", None)
     pid = getattr(process, "pid", None)
     wrong = (
@@ -360,20 +551,24 @@ async def _refused(
     if wrong is not None:
         return ErrorMetadata(code=FENCE_NOT_HELD, message=wrong)
     start = await client.get_server_info() or {}
-    return refused_start(start.get("account") or {}, start.get("models") or (), leg.model)
+    return refused_account(start.get("account") or {}) or start.get("models") or ()
 
 
-def _hear(message: object, said: Said) -> bool:
+def _hear(message: object, said: Said, given: Sequence[Gesture]) -> bool:
     """One message of the session; whether the session must stop here: it is not what ELA started —
     a key in the place of the login, tools that are not the ones it was given —, or the plan is used
     up and the provider goes on **for money**, which Claude Code would do without a word."""
     if isinstance(message, SystemMessage) and message.subtype == "init":
         key = message.data.get("apiKeySource") or "none"
         listed = set(message.data.get("tools") or ())
-        said.foreign = key != "none" or not listed <= {_full(one) for one in (*GESTURES, ASK)}
+        said.foreign = key != "none" or not listed <= {_full(one) for one in given}
         return said.foreign
     if isinstance(message, RateLimitEvent):
-        raw = message.rate_limit_info.raw
+        info = message.rate_limit_info
+        window = window_of(info.rate_limit_type, info.utilization, info.resets_at)
+        if window is not None:
+            said.windows[window.name] = window
+        raw = info.raw
         paid = bool(raw.get("isUsingOverage") or raw.get("overageInUse"))
         used_up = paid or message.rate_limit_info.status == "rejected"
         said.limits = raw if used_up else None  # a window that came back is not what went wrong
@@ -387,35 +582,12 @@ def _full(gesture: Gesture) -> str:
     return f"mcp__{SERVER}__{gesture.name}"
 
 
-def _options(
-    shop: Workshop,
-    leg: ProjectLeg,
-    launcher: Path,
-    questions: _Questions,
-    hands: Hands,
-    stop: _Stop,
-) -> ClaudeAgentOptions:
-    def offered(one: Gesture) -> Any:
-        async def gesture(arguments: dict[str, Any]) -> dict[str, Any]:
-            if one is ASK:
-                text = await questions.ask(arguments)
-            else:
-                text = await hands.do(one.name, arguments, stop)
-            return {"content": [{"type": "text", "text": text}]}
-
-        return tool(one.name, one.description, dict(one.schema))(gesture)
-
-    async def after_asking(_input: Any, _use: str | None, _context: Any) -> dict[str, Any]:
-        """The turn ends when there is a question to answer; a refused one lets it go on."""
-        return {"continue_": not questions.asked(), "stopReason": "waiting for the answer"}
-
-    gestures = (*GESTURES, ASK)
+def _closed_world(shop: Workshop, launcher: Path, **more: Any) -> ClaudeAgentOptions:
+    """Claude Code with nothing of its own switched on, in a session and when it only says which
+    models there are."""
     return ClaudeAgentOptions(
         cwd=str(shop.places.void),
         cli_path=str(launcher),
-        model=leg.model,
-        system_prompt=leg.instructions,
-        resume=leg.resume,
         setting_sources=[],
         strict_mcp_config=True,
         # The words of a leg carry words of a session: without this an «@» and a path in a question
@@ -424,24 +596,65 @@ def _options(
         stderr=nobody_reads,  # and ELA's own terminal is not where the program writes
         tools=[],
         permission_mode="dontAsk",
-        allowed_tools=[_full(one) for one in gestures],
-        mcp_servers={
-            SERVER: create_sdk_mcp_server(
-                name=SERVER, version="1", tools=[offered(one) for one in gestures]
-            )
-        },
-        hooks={"PostToolUse": [HookMatcher(matcher=_full(ASK), hooks=[after_asking])]},  # type: ignore[list-item]
+        **more,
     )
 
 
-def _why_not(done: Taken, stop: _Stop) -> ErrorMetadata | None:
-    """Why a gesture on the repositories gave nothing, or ``None``: that ELA stopped it comes before
-    what a git that was stopped looks like."""
-    if done.commit is not None:
-        return None
-    if stop.is_raised():
-        return _STOPPED
-    return ErrorMetadata(code=done.code, message=done.why or "")
+def _options(
+    shop: Workshop,
+    leg: ProjectLeg,
+    launcher: Path,
+    gestures: Sequence[Gesture],
+    desk: Desk,
+    hands: Hands,
+    signs: Signs,
+    stop: _Stop,
+) -> ClaudeAgentOptions:
+    def offered(one: Gesture) -> Any:
+        async def gesture(arguments: dict[str, Any]) -> dict[str, Any]:
+            with signs.gesture():
+                if one in desk.tools:
+                    text = await desk.take(one.name, arguments)
+                else:
+                    text = await hands.do(one.name, arguments, stop)
+            return {"content": [{"type": "text", "text": text}]}
+
+        return tool(one.name, one.description, dict(one.schema))(gesture)
+
+    async def after(_input: Any, _use: str | None, _context: Any) -> dict[str, Any]:
+        """The turn ends when something was handed over; a refusal lets it go on."""
+        return {"continue_": not desk.over(), "stopReason": "ELA goes on from here"}
+
+    given = (*gestures, *desk.tools)
+    ends = [_full(one) for one in desk.tools if one.name in HANDED_OVER]
+    return _closed_world(
+        shop,
+        launcher,
+        model=leg.model,
+        system_prompt=leg.instructions,
+        resume=leg.resume,
+        allowed_tools=[_full(one) for one in given],
+        mcp_servers={
+            SERVER: create_sdk_mcp_server(
+                name=SERVER, version="1", tools=[offered(one) for one in given]
+            )
+        },
+        hooks={
+            "PostToolUse": [HookMatcher(matcher=one, hooks=[after]) for one in ends]  # type: ignore[list-item]
+        },
+    )
+
+
+async def _committed(gesture: Awaitable[Taken]) -> TakenWork:
+    """The commit a gesture on the repositories gave, or :class:`Refused` with why there is none."""
+    taken = await gesture
+    if taken.commit is None:
+        raise Refused(taken.code, taken.why or "")
+    return TakenWork(taken.commit)
+
+
+def _wrong(gave: TakenWork | ErrorMetadata) -> ErrorMetadata | None:
+    return gave if isinstance(gave, ErrorMetadata) else None
 
 
 class NoProjects:
@@ -451,13 +664,44 @@ class NoProjects:
     def __init__(self, why: str) -> None:
         self._error = ErrorMetadata(code=NO_FENCE, message=why)
 
-    async def open(self, project: ProjectId, source: str | None) -> ErrorMetadata | None:
+    async def look(self, project: ProjectId, source: str) -> FoundFolder | ErrorMetadata:
         return self._error
 
-    async def work(self, leg: ProjectLeg, keep: KeepsQuestion) -> LegEnd:
+    async def models(self, project: ProjectId) -> tuple[PlanModel, ...] | ErrorMetadata:
+        return self._error
+
+    async def open(
+        self, project: ProjectId, source: str | None, seen: str | None = None
+    ) -> TakenWork | ErrorMetadata:
+        return self._error
+
+    async def write(
+        self, project: ProjectId, files: Mapping[str, bytes], message: str
+    ) -> TakenWork | ErrorMetadata:
+        return self._error
+
+    async def work(
+        self, leg: ProjectLeg, keep: KeepsQuestion, named: Callable[[str], Awaitable[None]]
+    ) -> LegEnd:
         return _nothing_ran(self._error)
 
     async def take_out(self, project: ProjectId) -> TakenWork | ErrorMetadata:
+        return self._error
+
+    async def put_away(self, project: ProjectId) -> ErrorMetadata | None:
+        return self._error
+
+    async def inspect(self, project: ProjectId, commit: str) -> WorkSeen | ErrorMetadata:
+        return self._error
+
+    async def try_out(
+        self, project: ProjectId, commit: str, commands: Sequence[str]
+    ) -> tuple[TestsRan, ...] | ErrorMetadata:
+        return self._error
+
+    async def diff(
+        self, project: ProjectId, commit: str | None = None, *, whole: bool = False
+    ) -> tuple[FileDiff, ...] | ErrorMetadata:
         return self._error
 
     async def mark_checked(self, project: ProjectId, commit: str) -> ErrorMetadata | None:
@@ -466,7 +710,10 @@ class NoProjects:
     async def stop(self, project: ProjectId) -> bool:
         return True
 
-    async def sweep(self) -> int:
+    async def sweep(self) -> tuple[ProjectId, ...]:
+        return ()
+
+    async def forget(self, project: ProjectId) -> int:
         return 0
 
 
@@ -475,10 +722,13 @@ def _nothing_ran(error: ErrorMetadata) -> LegEnd:
 
 
 def _still_alive(end: LegEnd) -> LegEnd:
+    """What it handed over is not taken: whatever is alive may go on changing it."""
     return LegEnd(
         session_id=end.session_id,
         text=end.text,
         error=_NOT_CLOSED,
         closed=False,
         declared_cost=end.declared_cost,
+        choices=end.choices,
+        windows=end.windows,
     )

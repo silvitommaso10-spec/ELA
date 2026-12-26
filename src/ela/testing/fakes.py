@@ -96,12 +96,14 @@ from ela.domain import (
     TaskPlan,
     TaskState,
     TaskStep,
+    TestsRan,
     WorstCase,
 )
 from ela.ports import (
     ANNOUNCED_FIELDS,
     COPY_NOT_MADE,
     DOWNLOAD_GESTURE,
+    FOLDER_CHANGED,
     HELD,
     HELD_IN_PART,
     NAVIGATION,
@@ -150,7 +152,9 @@ from ela.ports import (
     EnrollmentExpiredError,
     EnrollmentRoleError,
     Field,
+    FileDiff,
     Forwarded,
+    FoundFolder,
     GivenFile,
     Glanced,
     IdentityConflictError,
@@ -166,6 +170,7 @@ from ela.ports import (
     Opened,
     PageForm,
     PageGone,
+    PlanModel,
     ProfileBusy,
     ProjectLeg,
     Prospect,
@@ -189,6 +194,7 @@ from ela.ports import (
     VaultTaken,
     VerifierPort,
     WaitingPage,
+    WorkSeen,
     check_answer,
     check_limit,
     check_verifiable,
@@ -2934,7 +2940,10 @@ class FakeProjectSession:
 
     A leg waits for ``held``, when there is one, a copy for ``making``, and a leg that asked for
     ``asked`` — unless the project is stopped: then it ends as the real one does, with
-    :data:`~ela.ports.SESSION_STOPPED`. A question that ``keep`` does not take is in ``unkept``."""
+    :data:`~ela.ports.SESSION_STOPPED`. A question that ``keep`` does not take is in ``unkept``.
+
+    What git would say is in plain fields the test changes: ``folder``, ``seen``, ``commits`` — the
+    work of each taking out, one after another, and the last again —, ``tests`` and ``changes``."""
 
     def __init__(
         self,
@@ -2951,24 +2960,55 @@ class FakeProjectSession:
         self.checked: list[tuple[ProjectId, str]] = []
         self.stopped: list[ProjectId] = []
         self.unkept: list[AskedQuestion] = []
+        self.written: list[Mapping[str, bytes]] = []
+        self.tried: list[tuple[str, ...]] = []
+        self.away: list[ProjectId] = []
+        self.forgotten: list[ProjectId] = []
         self.swept = 0
         self.held = held
         self.making = making
         self.asked = asked
+        self.folder: FoundFolder | ErrorMetadata = FoundFolder("a" * 40, (), "seen")
+        self.offered: tuple[PlanModel, ...] | ErrorMetadata = (
+            PlanModel("claude-opus-5-6", "Opus", "the first", True),
+        )
+        self.commits: list[TakenWork | ErrorMetadata] = [TakenWork("0" * 40)]
+        self.seen: WorkSeen | ErrorMetadata | None = None
+        self.tests: tuple[TestsRan, ...] | ErrorMetadata | None = None
+        self.changes: tuple[FileDiff, ...] | ErrorMetadata = ()
+        self.left: tuple[ProjectId, ...] = ()
         self._ends = list(ends)
         self._unopened = unopened
         self._stops: dict[ProjectId, asyncio.Event] = {}
 
-    async def open(self, project: ProjectId, source: str | None) -> ErrorMetadata | None:
+    async def look(self, project: ProjectId, source: str) -> FoundFolder | ErrorMetadata:
+        return self.folder
+
+    async def models(self, project: ProjectId) -> tuple[PlanModel, ...] | ErrorMetadata:
+        return self.offered
+
+    async def open(
+        self, project: ProjectId, source: str | None, seen: str | None = None
+    ) -> TakenWork | ErrorMetadata:
         again = any(project == one for one, _ in self.opened)
         self.opened.append((project, source))
         if again:
             return ErrorMetadata(code=COPY_NOT_MADE, message="this project has its copy already")
         if await self._stopped(project, self.making):
             return ErrorMetadata(code=SESSION_STOPPED, message="stopped")
-        return self._unopened
+        if seen is not None and isinstance(self.folder, FoundFolder) and seen != self.folder.seen:
+            return ErrorMetadata(code=FOLDER_CHANGED, message="it changed")
+        return self._unopened or TakenWork("a" * 40)
 
-    async def work(self, leg: ProjectLeg, keep: KeepsQuestion) -> LegEnd:
+    async def write(
+        self, project: ProjectId, files: Mapping[str, bytes], message: str
+    ) -> TakenWork | ErrorMetadata:
+        self.written.append(dict(files))
+        return self._commit()
+
+    async def work(
+        self, leg: ProjectLeg, keep: KeepsQuestion, named: Callable[[str], Awaitable[None]]
+    ) -> LegEnd:
         self.legs.append(leg)
         session = leg.resume or "session-1"
         error = ErrorMetadata(code=SESSION_STOPPED, message="stopped")
@@ -2977,6 +3017,8 @@ class FakeProjectSession:
         if not self._ends:
             return LegEnd(session, "done", None, closed=True)
         one = self._ends.pop(0)
+        if one.end.session_id is not None:
+            await named(one.end.session_id)
         for question in one.asks:
             try:
                 await keep(one.end.session_id or session, question)
@@ -3005,7 +3047,33 @@ class FakeProjectSession:
 
     async def take_out(self, project: ProjectId) -> TakenWork | ErrorMetadata:
         self.taken.append(project)
-        return TakenWork("0" * 40)
+        return self._commit()
+
+    def _commit(self) -> TakenWork | ErrorMetadata:
+        return self.commits.pop(0) if len(self.commits) > 1 else self.commits[0]
+
+    async def put_away(self, project: ProjectId) -> ErrorMetadata | None:
+        self.away.append(project)
+        return None
+
+    async def inspect(self, project: ProjectId, commit: str) -> WorkSeen | ErrorMetadata:
+        """What the test wrote, or the two files as they were last written and nothing else."""
+        plan = self.written[-1] if self.written else {}
+        return self.seen or WorkSeen(plan, (), (), ())
+
+    async def try_out(
+        self, project: ProjectId, commit: str, commands: Sequence[str]
+    ) -> tuple[TestsRan, ...] | ErrorMetadata:
+        """What the test wrote, or a yes to every command."""
+        self.tried.append(tuple(commands))
+        if self.tests is not None:
+            return self.tests
+        return tuple(TestsRan(command=one, passed=True, how="exit 0") for one in commands)
+
+    async def diff(
+        self, project: ProjectId, commit: str | None = None, *, whole: bool = False
+    ) -> tuple[FileDiff, ...] | ErrorMetadata:
+        return self.changes
 
     async def mark_checked(self, project: ProjectId, commit: str) -> ErrorMetadata | None:
         self.checked.append((project, commit))
@@ -3019,6 +3087,10 @@ class FakeProjectSession:
             await asyncio.sleep(0)
         return True
 
-    async def sweep(self) -> int:
+    async def sweep(self) -> tuple[ProjectId, ...]:
         self.swept += 1
-        return 0
+        return self.left
+
+    async def forget(self, project: ProjectId) -> int:
+        self.forgotten.append(project)
+        return 1

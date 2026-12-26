@@ -1805,11 +1805,13 @@ class LegEnded(_Fact):
 
 
 class TestsRan(_DomainModel):
-    """One command of tests as ELA ran it on a new copy of the commit, and how it ended."""
+    """One command of tests as ELA ran it on a new copy of the commit, and how it ended; ``said``
+    is the end of what it wrote."""
 
     command: Annotated[str, Field(min_length=1, max_length=STAGE_CHARS)]
     passed: bool
     how: _Line
+    said: _Said = ""
 
 
 class StageChecked(_Fact):

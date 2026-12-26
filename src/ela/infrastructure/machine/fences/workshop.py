@@ -16,7 +16,8 @@ import asyncio
 import os
 import stat
 from collections.abc import Mapping, Sequence
-from dataclasses import dataclass
+from copy import copy
+from dataclasses import dataclass, replace
 from pathlib import Path
 from types import MappingProxyType
 from typing import Final
@@ -58,11 +59,18 @@ class Places:
     """Where Claude Code keeps the login and the records of the sessions."""
     tools: Path
     """Where the stand-in of ``security`` is installed, once for every project."""
+    bench: str | None = None
+    """Where a check works instead of the project's own copy: a folder of this name, thrown away
+    before each use, with a copy, a temporary folder and a home that no session ever saw."""
+
+    @property
+    def _of_the_hands(self) -> Path:
+        return self.project if self.bench is None else self.project / self.bench
 
     @property
     def copy(self) -> Path:
         """The repository the hands work in."""
-        return self.project / "copy"
+        return self._of_the_hands / "copy"
 
     @property
     def copied(self) -> Path:
@@ -73,7 +81,7 @@ class Places:
     @property
     def scratch(self) -> Path:
         """The hands' temporary folder, with an empty home inside."""
-        return self.project / "scratch"
+        return self._of_the_hands / "scratch"
 
     @property
     def archive(self) -> Path:
@@ -104,7 +112,7 @@ class Places:
         """All of them, each after the one it is in."""
         own = (self.copy, self.scratch, self.archive, self.fetched, self.fetching)
         return (
-            *(self.configuration, self.tools, self.project),
+            *(self.configuration, self.tools, self.project, self._of_the_hands),
             *(*own, self.void, self.head, self.scratch / "home"),
         )
 
@@ -192,6 +200,13 @@ class Workshop:
         another version of ELA is another program in another place, and not one that changed."""
         return self.places.tools / standin.FINGERPRINT[:16] / standin.NAME
 
+    def bench(self, name: str) -> Workshop:
+        """The same project at another table: its fences have the same marks, so that one stop ends
+        them all, and its hands another copy and another home."""
+        other = copy(self)
+        other.places = replace(self.places, bench=name)
+        return other
+
     # --- the fences ---------------------------------------------------------------------
 
     def mark(self, kind: FenceKind) -> str:
@@ -209,6 +224,10 @@ class Workshop:
             reads=(places.fetched,),
             copy=places.copy,
         )
+
+    def judge(self) -> Fence:
+        """Who only reads: the copy, and nothing else of the project. It writes nowhere."""
+        return self._fence(FenceKind.JUDGE, reads=(self.places.copy,))
 
     def archive(self, *, reads: Sequence[Path] = (), writes: Sequence[Path] = ()) -> Fence:
         """ELA's git: its repository, and for one gesture alone what that gesture names."""
@@ -246,7 +265,7 @@ class Workshop:
         self,
         kind: FenceKind,
         *,
-        writes: tuple[Path, ...],
+        writes: tuple[Path, ...] = (),
         reads: tuple[Path, ...] = (),
         files: tuple[Path, ...] = (),
         programs: tuple[Path, ...] = (),
@@ -276,13 +295,23 @@ class Workshop:
 
     # --- whether they hold --------------------------------------------------------------
 
-    async def holds(self, proxy: int) -> str | None:
-        """Before a session: whether the fence of its commands and the one of ELA's git hold, asked
-        of the kernel, and the stand-in answers in the fence of Claude Code. ``None`` if so, else
-        the first thing that is not as it must be. Claude Code is asked about when it is there
-        (:meth:`is_held`), and who downloads at every download."""
-        wrong = await self._proved(self.hands(), ("/bin/cat",)) or await self.archive_holds()
+    async def holds(self, proxy: int, *, reads_only: bool = False) -> str | None:
+        """Before a session: whether the fence of its commands — the hands', or the judge's for one
+        that ``reads_only`` — and the one of ELA's git hold, asked of the kernel, and the stand-in
+        answers in the fence of Claude Code. ``None`` if so, else the first thing that is not as it
+        must be. Claude Code is asked about when it is there (:meth:`is_held`), and who downloads
+        at every download."""
+        wrong = await self._commands_hold(self.judge() if reads_only else self.hands())
+        wrong = wrong or await self.archive_holds()
         return wrong or await self.stand_in_answers(self.head(proxy))
+
+    async def hands_hold(self) -> str | None:
+        """Whether the fence of the hands holds, where there is no session: before the tests ELA
+        runs by itself."""
+        return await self._commands_hold(self.hands())
+
+    async def _commands_hold(self, fence: Fence) -> str | None:
+        return await self._proved(fence, ("/bin/cat",))
 
     async def archive_holds(
         self, *, reads: Sequence[Path] = (), writes: Sequence[Path] = ()
@@ -294,7 +323,7 @@ class Workshop:
 
     async def _proved(self, fence: Fence, argv: tuple[str, ...]) -> str | None:
         """What is not as it must be, with the name of the fence, or ``None``."""
-        where = str(fence.writes[0])
+        where = str((*fence.writes, *fence.reads)[0])
         waiting = Command(
             argv, tuple(self.environment(fence.kind).items()), where, PROOF_SECONDS, GRACE, 400, 0
         )
@@ -345,8 +374,10 @@ class Workshop:
     # --- the programs -------------------------------------------------------------------
 
     def environment(self, kind: FenceKind) -> Mapping[str, str]:
-        """The closed world of the hands and of the archive."""
+        """The closed world of the hands, of the judge and of the archive."""
         places = self.places
+        if kind is FenceKind.JUDGE:
+            return {"PATH": "/usr/bin:/bin", "LANG": _LANG}
         if kind is FenceKind.ARCHIVE:
             return {
                 "PATH": f"{DEVELOPER}:/usr/bin:/bin",
@@ -394,6 +425,16 @@ class Workshop:
         )
         return await self._launcher.run(self.hands(), command, stop, typed)
 
+    async def read(
+        self, argv: Sequence[str], stop: Halt, *, seconds: float, head: int, tail: int = 0
+    ) -> Ran:
+        """One command of a session that only reads, in the copy, with the judge's fence."""
+        environment = tuple(self.environment(FenceKind.JUDGE).items())
+        command = Command(
+            tuple(argv), environment, str(self.places.copy), seconds, GRACE, head, tail
+        )
+        return await self._launcher.run(self.judge(), command, stop)
+
     async def git(
         self,
         arguments: Sequence[str],
@@ -402,16 +443,18 @@ class Workshop:
         reads: Sequence[Path] = (),
         writes: Sequence[Path] = (),
         seconds: float = 300.0,
+        typed: bytes = b"",
+        most: int = 64_000,
     ) -> Ran:
         """One git of ELA's, in the archive's fence, with no hook, no configuration but its own,
-        and nothing left behind it: a repository that grows would start its own housekeeping."""
+        and nothing left behind it: a repository that grows would start its own housekeeping. Of
+        what it answers ELA keeps ``most`` bytes, and counts the others."""
         environment = tuple(self.environment(FenceKind.ARCHIVE).items())
         quiet = ("-c", "core.hooksPath=/dev/null", "-c", "gc.auto=0", "-c", "maintenance.auto=0")
         argv = (GIT, *quiet, *arguments)
-        command = Command(
-            argv, environment, str(self.places.archive), seconds, GRACE, 64_000, 4_000
-        )
-        return await self._launcher.run(self.archive(reads=reads, writes=writes), command, stop)
+        command = Command(argv, environment, str(self.places.archive), seconds, GRACE, most, 0)
+        fence = self.archive(reads=reads, writes=writes)
+        return await self._launcher.run(fence, command, stop, typed)
 
     async def download(
         self, manager: str, names: Sequence[str], proxy: WayOut, stop: Halt

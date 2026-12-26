@@ -116,9 +116,10 @@ class ProjectRoom:
                 return _CLOSING
             self._copying.add(project)
             try:
-                wrong = await self._sessions.open(project, source)
+                made = await self._sessions.open(project, source)
             finally:
                 self._copying.discard(project)
+            wrong = made if isinstance(made, ErrorMetadata) else None
         if wrong is None and self._closing:
             return _CLOSING
         if wrong is None:
@@ -151,7 +152,7 @@ class ProjectRoom:
         left = await self._sessions.sweep()
         for session_id in dict.fromkeys(one.session_id for one in await self._questions.unheard()):
             await self.go_on(session_id)
-        return left
+        return len(left)
 
     async def stopped(self) -> None:
         """ELA is closing: no leg and no copy starts any more, those that run are ended, and what
@@ -230,7 +231,7 @@ class ProjectRoom:
         if self._closing:
             return LegEnd(leg.resume, "", _CLOSING, closed=True)
         try:
-            return await self._sessions.work(leg, keep)
+            return await self._sessions.work(leg, keep, _named)
         except Exception as error:  # nobody waits for a leg: what it could not say, the audit does
             broke = ErrorMetadata(code=SESSION_BROKE, message=type(error).__name__)
             return LegEnd(None, "", broke, closed=await self._sessions.stop(leg.project))
@@ -291,6 +292,10 @@ class ProjectRoom:
         if isinstance(taken, TakenWork):
             return {"commit": taken.commit}
         return {"not_taken_out": taken.code}
+
+
+async def _named(session_id: str) -> None:
+    """The name of the session is in the end of its leg."""
 
 
 def _code(end: LegEnd) -> str | None:
