@@ -57,8 +57,13 @@ def must_be_shut(fence: Fence, home: Path) -> tuple[Question, ...]:
 
     Only of what is there: about a path that is not, the kernel says «no» to everybody, and a
     question everybody fails proves nothing. A test asks each of these of a process with no fence,
-    and wants a yes."""
-    places = [home / name for name in _OF_THE_USER] + list(fence.closed)
+    and wants a yes.
+
+    **A place of ELA's that this very fence works in is not asked about**: she shuts hers one by
+    one, the folder of the login too, and Claude Code writes in that one. In every other fence it
+    is asked about."""
+    places = [home / name for name in _OF_THE_USER]
+    places += [place for place in fence.closed if place not in fence.writes]
     questions: list[Question] = [
         (operation, "path", str(place))
         for place in places
