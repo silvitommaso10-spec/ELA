@@ -205,6 +205,7 @@ def read_code_catalogue() -> dict[str, dict[str, Any]]:
         browser_seconds=0,
         gestures=None,  # type: ignore[arg-type]
         sessions=None,  # type: ignore[arg-type]
+        projects=None,  # type: ignore[arg-type]
         audit=None,  # type: ignore[arg-type]
         accounts=None,  # type: ignore[arg-type]
         protected={},  # since M13.17: the places of ELA's, never read to name a vocabulary

@@ -39,6 +39,7 @@ from ela.infrastructure.machine import (
     PMSET,
     POWERSHELL,
     Spawn,
+    pmset_charge,
     pmset_source,
     power_status,
     spawn,
@@ -59,17 +60,21 @@ from ela.tools.base import NotNow
 from ela.tools.terminal import ArgumentLimits
 
 __all__ = [
-    "LINUX_PAGES_IN_ONE_ARGUMENT",
+    "ChargeReading",
     "DRIVER_WRITES",
+    "LINUX_PAGES_IN_ONE_ARGUMENT",
     "NODE_PREFIX",
-    "SIGNING_IN",
-    "WINDOWS_COMMAND_LINE",
     "PowerReading",
+    "SIGNING_IN",
     "SystemClock",
     "UuidGenerator",
+    "WINDOWS_COMMAND_LINE",
     "WindowSwitch",
     "a_session_of_the_screen",
     "argument_limits",
+    "charge_nobody_reads",
+    "charge_of_a_mac",
+    "charge_reading",
     "own_command",
     "power_nobody_reads",
     "power_of_a_mac",
@@ -130,6 +135,30 @@ async def power_nobody_reads() -> PowerSource:
     class: "ELA on Linux does not know what it runs on" is a thing with a test, not a gap.
     """
     return PowerSource.UNKNOWN
+
+
+ChargeReading = Callable[[], Awaitable[tuple[PowerSource, int | None]]]
+"""What this machine runs on, and how much is left of its battery in percent, read together."""
+
+
+async def charge_of_a_mac(
+    run: Spawn = spawn, binary: str = PMSET
+) -> tuple[PowerSource, int | None]:
+    """``pmset``, read once for both (M14.7, ADR 0084 §8)."""
+    source, charge = await pmset_charge(run, binary)
+    return power_drawn_from(source), charge
+
+
+async def charge_nobody_reads() -> tuple[PowerSource, int | None]:
+    """The other systems: no project works there, because no fence of the kernel is there."""
+    return PowerSource.UNKNOWN, None
+
+
+def charge_reading(system: str) -> ChargeReading:
+    """The reader of the battery of the named system, as :func:`power_reading`."""
+    if system == "Darwin":
+        return charge_of_a_mac
+    return charge_nobody_reads
 
 
 def power_reading(system: str) -> PowerReading:

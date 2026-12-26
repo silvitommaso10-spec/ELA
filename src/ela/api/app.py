@@ -83,6 +83,7 @@ from ela.ports import (
     IdentityConflictError,
     NotFoundError,
     QuestionAlreadyAnsweredError,
+    QuestionWaitsNoMoreError,
     WireCode,
 )
 from ela.tasks.engine import RecoverySummary
@@ -122,6 +123,7 @@ FAILURES: tuple[Failure, ...] = (
     Failure(AlreadyExistsError, 409, WireCode.ALREADY_EXISTS),
     Failure(ApprovalNotAnswerableError, 409, WireCode.NOT_ANSWERABLE),
     Failure(QuestionAlreadyAnsweredError, 409, WireCode.NOT_ANSWERABLE),
+    Failure(QuestionWaitsNoMoreError, 409, WireCode.NOT_ANSWERABLE),
     Failure(AuditChainError, 409, WireCode.TAMPERED),
     Failure(EnrollmentRoleError, 422, WireCode.INVALID),
     Failure(GraphError, 422, WireCode.INVALID),
@@ -259,7 +261,11 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
     # The gestures of a guided session whose session's task has ended (M14.3, ADR 0060): a crash, a
     # restart with a question open. Found with a read of the repository and stopped — before the
     # close below, which closes the steps they left open as it closes every ended task's.
-    app.state.orphans = await ela.sessions.close_orphans()
+    # And the legs of the projects (M14.7, ADR 0084 §6): a crash cut them, and their tasks are over.
+    app.state.orphans = (
+        *await ela.sessions.close_orphans(),
+        *await ela.projects.close_orphans(),
+    )
     # The steps a task that has ended left open (M6.3c, decision 2 of the review): what recover()
     # just ended, what a crash left between the end and the close, and the rows of before M6.3c.
     app.state.closed = await ela.executor.close_every_open_step()
@@ -277,9 +283,9 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
     # its folder can hold Claude Code's logs with the text of the pages (§57). At start-up no
     # session has a right to live: its gateway was this process. After ``close_orphans`` above.
     app.state.sessions_swept = await ela.sweep_sessions()
-    # And the projects (M14.7, ADR 0083 §9): their copies and records are kept — that is what a
-    # session goes on from —, what a crash left alive of them is ended, and an answer the user gave
-    # and no session heard is told now.
+    # And the projects (M14.7, ADR 0083 §9, ADR 0084 §6): their copies and records are kept — that
+    # is what a session goes on from —, what a crash left alive of them is ended, the leg it cut has
+    # its last fact, and every project goes on from where its facts say.
     app.state.projects_alive = await ela.projects.at_start()
     await ela.perception.tick()
     watching = asyncio.create_task(ela.perception.run())

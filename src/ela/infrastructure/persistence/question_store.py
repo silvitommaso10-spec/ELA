@@ -62,12 +62,6 @@ class SqlQuestionStore:
     async def of_project(self, project_id: ProjectId) -> tuple[Question, ...]:
         return await self._where(QuestionRow.project_id == project_id)
 
-    async def of_session(self, session_id: str) -> tuple[Question, ...]:
-        return await self._where(QuestionRow.session_id == session_id)
-
-    async def unheard(self) -> tuple[Question, ...]:
-        return await self._where(QuestionRow.answer.is_not(None), QuestionRow.heard_at.is_(None))
-
     async def record_answer(
         self, question_id: QuestionId, *, answer: str, answered_by: str, now: datetime
     ) -> Question:

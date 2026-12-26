@@ -18,6 +18,7 @@ import contextlib
 import os
 import shlex
 from collections.abc import AsyncIterator, Awaitable, Callable, Mapping, Sequence
+from datetime import datetime
 from pathlib import Path
 from typing import Any, Final, TypeVar
 from uuid import UUID
@@ -34,7 +35,7 @@ from claude_agent_sdk import (
     tool,
 )
 
-from ela.domain import SAID_CHARS, ErrorMetadata, LegTrade, ProjectId, TestsRan
+from ela.domain import NO_PROJECT, SAID_CHARS, ErrorMetadata, LegTrade, ProjectId, TestsRan
 from ela.infrastructure.machine.agent import SDK_NAMES, SERVER, nobody_reads
 from ela.infrastructure.machine.fences.copies import Copies, Taken
 from ela.infrastructure.machine.fences.desk import HANDED_OVER, Desk
@@ -48,7 +49,7 @@ from ela.infrastructure.machine.fences.legs import (
     refused_model,
     window_of,
 )
-from ela.infrastructure.machine.fences.login import is_kept
+from ela.infrastructure.machine.fences.login import is_kept, kept_at
 from ela.infrastructure.machine.fences.looks import Refused, found, from_here
 from ela.infrastructure.machine.fences.records import forgotten
 from ela.infrastructure.machine.fences.shown import visible
@@ -135,7 +136,7 @@ class FencedProjectSession:
         self._workshop = workshop
         self._sites = sites
         self._leave = leave
-        self._stops: dict[ProjectId, _Stop] = {}
+        self._stops: dict[ProjectId, list[_Stop]] = {}
 
     # --- the folder it begins from, and the models ----------------------------------------
 
@@ -304,18 +305,23 @@ class FencedProjectSession:
     async def _stoppable(self, project: ProjectId) -> AsyncIterator[_Stop]:
         """What ELA does for ``project`` inside this, :meth:`stop` reaches, and waits for the end
         of: one that is cancelled is over too, and nobody waits for it for ever."""
-        stop = self._stops[project] = _Stop()
+        stop = _Stop()
+        going = self._stops.setdefault(project, [])
+        going.append(stop)
         try:
             yield stop
         finally:
-            self._stops.pop(project, None)
+            going.remove(stop)
+            if not going:
+                self._stops.pop(project, None)
             stop.over.set()
 
     async def stop(self, project: ProjectId) -> bool:
         shop = self._workshop(project)
-        stop = self._stops.get(project)
-        if stop is not None:
+        going = tuple(self._stops.get(project, ()))
+        for stop in going:
             stop.raise_()
+        for stop in going:
             while not stop.over.is_set():
                 # What the leg was about to start may start after one closing: until the leg says
                 # that it is over, whatever it started is ended again.
@@ -323,6 +329,12 @@ class FencedProjectSession:
                 with contextlib.suppress(TimeoutError):
                     await asyncio.wait_for(stop.over.wait(), AGAIN_SECONDS)
         return await shop.close()
+
+    async def running(self, project: ProjectId) -> bool:
+        return self._workshop(project).lives()
+
+    async def login_at(self) -> datetime | None:
+        return kept_at(self._workshop(NO_PROJECT).places.configuration)
 
     async def sweep(self) -> tuple[ProjectId, ...]:
         left = []
@@ -709,6 +721,12 @@ class NoProjects:
 
     async def stop(self, project: ProjectId) -> bool:
         return True
+
+    async def running(self, project: ProjectId) -> bool:
+        return False
+
+    async def login_at(self) -> datetime | None:
+        return None
 
     async def sweep(self) -> tuple[ProjectId, ...]:
         return ()

@@ -99,6 +99,10 @@ class Seatbelt:
             await asyncio.sleep(0 if found else ROUND_SECONDS)
         return True
 
+    def lives(self, *marks: str) -> bool:
+        """Whether there is a process in the fences of ``marks``: only looked for."""
+        return any(self._in_one_of(pid, marks) for pid in self._pids())
+
     def _in_one_of(self, pid: int, marks: Sequence[str]) -> bool:
         """The cheapest question first: nearly every process of a Mac is in no fence of ELA's."""
         return (

@@ -34,6 +34,7 @@ from ela.ports import (
     ListeningPort,
     ModelRouterPort,
     PerceptionProbe,
+    ProjectWork,
     ProviderRegistryPort,
     ScreenCapturePort,
     SpeechPort,
@@ -87,6 +88,7 @@ from ela.tools.listen import ListenTool
 from ela.tools.model import ModelCompleteTool
 from ela.tools.notes import WriteNoteTool
 from ela.tools.programs import Programs
+from ela.tools.projects import PROJECT_TRADES, ProjectTool, ProjectVerifier
 from ela.tools.screen import CaptureScreenTool, CaptureStore
 from ela.tools.screen_text import ReadScreenTextTool
 from ela.tools.terminal import Terminal, TerminalRunTool
@@ -346,6 +348,7 @@ def production_tools(
     browser: Browser,
     gestures: Gestures,
     sessions: AgentSession,
+    projects: ProjectWork,
     gateway: str,
     accounts: AccountBrowser,
     vault: VaultDoor,
@@ -446,6 +449,9 @@ def production_tools(
             AccountUploadTool(
                 fs_root, browsing, accounts, clock, ids, protected=protected, pages=pages, disk=disk
             ),
+            # The work on a project (M14.7, ADR 0084): three trades of one tool, which says which
+            # project and nothing else. The room reads what comes next, and the yes it is under.
+            *(ProjectTool(one, projects, clock, ids) for one in PROJECT_TRADES),
         )
     )
 
@@ -609,6 +615,7 @@ def production_verifiers(
     browser_seconds: float,
     gestures: Gestures,
     sessions: AgentSession,
+    projects: ProjectWork,
     audit: AuditLog,
     accounts: AccountBrowser,
     protected: Mapping[str, Path],
@@ -653,5 +660,6 @@ def production_verifiers(
             AccountFileDownloadedVerifier(fs_root, protected=protected, disk=disk),
             UploadVerifier(browser, browser_seconds),
             AccountUploadVerifier(accounts, browser_seconds),
+            *(ProjectVerifier(one, projects) for one in PROJECT_TRADES),
         )
     )

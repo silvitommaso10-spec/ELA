@@ -25,7 +25,10 @@ from urllib.parse import urlsplit
 
 from ela.audit.verifier import AuditVerifier
 from ela.composition.errors import ConfigurationError
-from ela.composition.fences import project_sessions
+from ela.composition.fences import (
+    project_ground,
+    project_sessions,
+)
 from ela.composition.files import OpenFolders, open_folders, refuse_the_moved_policies
 from ela.composition.routes import default_route_model, every_route_names_a_model
 from ela.composition.settings import Settings, env_file
@@ -36,6 +39,7 @@ from ela.composition.system import (
     WindowSwitch,
     a_session_of_the_screen,
     argument_limits,
+    charge_reading,
     own_command,
     power_reading,
     while_the_user_signs_in,
@@ -95,6 +99,7 @@ from ela.infrastructure.persistence import (
     SqlDeviceRegistry,
     SqlEnrollmentStore,
     SqlExecutionResultStore,
+    SqlProjectStore,
     SqlQuestionStore,
     SqlTaskRepository,
     make_engine,
@@ -1097,12 +1102,20 @@ async def build(
         # The sessions that work on a project (M14.7, ADR 0083): on the user's subscription, so
         # with none of what the lines above hand over — no gate, no gateway, no key.
         questions = SqlQuestionStore(database)
+        # Every leg is a child task (ADR 0084 §6): the room is bound late, as the one above is, and
+        # it shares the lock of ``run``.
         projects = ProjectRoom(
             sessions=project_sessions(settings, stopping),
+            projects=SqlProjectStore(database),
             questions=questions,
+            engine=engine,
+            repository=repository,
+            capabilities=capabilities,
             audit=audit,
             clock=clock,
             ids=ids,
+            running=running,
+            ground=project_ground(settings, charge_reading(platform.system())),
         )
         # The room of the pages a task keeps between two of its steps (M13.10, ADR 0065 §3):
         # before the tools, which are handed it, and receiving nothing after — it hears a task end
@@ -1146,6 +1159,7 @@ async def build(
             browser=browser,
             gestures=sessions,
             sessions=agents,
+            projects=projects,
             gateway=settings.api.base_url,
             accounts=accounts,
             vault=door,
@@ -1166,6 +1180,7 @@ async def build(
             browser_seconds=float(BROWSER_TIMEOUT_SECONDS),
             gestures=sessions,
             sessions=agents,
+            projects=projects,
             audit=audit,
             accounts=accounts,
             # What ELA uses to exist (M13.17, ADR 0074): no verifier reads it either.
@@ -1271,6 +1286,7 @@ async def build(
             pages=pages,
         )
         sessions.bind(runner=runner, verifiers=verifiers)
+        projects.bind(runner=runner, verifiers=verifiers)
 
         # The Planner (M14.2, ADR 0058): the routing table's task types are data the root supplies,
         # like ``live_states`` below — the vocabulary the model may route a step on (ADR 0022 §6).

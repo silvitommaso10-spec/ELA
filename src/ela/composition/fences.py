@@ -9,13 +9,20 @@ left of the projects, each in a folder named with its id, and never a login that
 from __future__ import annotations
 
 import asyncio
+import shutil
 from collections.abc import Callable
 from pathlib import Path
 from typing import Final
 from uuid import UUID
 
 from ela.composition.settings import Settings
-from ela.domain import ProjectId
+from ela.composition.system import ChargeReading
+from ela.domain import (
+    ErrorMetadata,
+    ProjectId,
+)
+from ela.executive.ground import wanting
+from ela.executive.projects import Ground
 from ela.executive.roadmap import PLAN_FILES
 from ela.infrastructure.machine.agent import bundled_binary
 from ela.infrastructure.machine.fences.fetcher import SITES, toolchain
@@ -27,7 +34,14 @@ from ela.infrastructure.machine.fences.way_out import PROVIDER_HOSTS, way_out
 from ela.infrastructure.machine.fences.workshop import Places, Workshop
 from ela.ports import ProjectSession
 
-__all__ = ["LOGIN_FOLDER", "LoginEnd", "Outcome", "claude_login", "project_sessions"]
+__all__ = [
+    "LOGIN_FOLDER",
+    "LoginEnd",
+    "Outcome",
+    "claude_login",
+    "project_ground",
+    "project_sessions",
+]
 
 LOGIN_FOLDER: Final = "login"
 _OF_THE_LOGIN: Final = UUID(int=0).hex
@@ -61,6 +75,26 @@ def _workshops(settings: Settings, stopping: asyncio.Event) -> Workshops | str:
         )
 
     return workshop
+
+
+def project_ground(settings: Settings, charge: ChargeReading) -> Ground:
+    """What this Mac must have for a leg to go: the battery and the disk of the projects, read when
+    it is asked and never remembered."""
+
+    async def ground() -> ErrorMetadata | None:
+        source, left = await charge()
+        return wanting(source, left, _free(settings.projects_dir))
+
+    return ground
+
+
+def _free(folder: Path) -> int | None:
+    """The bytes free where the projects are, or will be; ``None`` when nobody can say it."""
+    try:
+        there = next(one for one in (folder, *folder.parents) if one.is_dir())
+        return shutil.disk_usage(there).free
+    except OSError:
+        return None
 
 
 def project_sessions(settings: Settings, stopping: asyncio.Event) -> ProjectSession:

@@ -23,6 +23,7 @@ from __future__ import annotations
 import asyncio
 import json
 import os
+import re
 import sys
 import tempfile
 from collections.abc import Awaitable, Callable, Mapping, Sequence
@@ -34,20 +35,21 @@ from typing import Final, Protocol
 from ela.domain import ProbeFamily, RawObservation
 
 __all__ = [
+    "DarwinProbe",
+    "HEARD_FILE_PREFIX",
     "MICROPHONE_MODULE",
     "PMSET",
     "POWER_TIMEOUT_SECONDS",
     "PROBE_MODULE",
-    "HEARD_FILE_PREFIX",
     "SPEECH_FILE_PREFIX",
-    "TIMED_OUT",
-    "DarwinProbe",
     "Spawn",
     "SpawnThroughNamelessAudio",
     "SpawnWithAudio",
     "SpawnWithInput",
+    "TIMED_OUT",
     "TranscribeArgv",
     "drawn_from",
+    "pmset_charge",
     "pmset_source",
     "spawn",
     "spawn_through_nameless_audio",
@@ -190,6 +192,10 @@ DRAWING_FROM: Final = "Now drawing from '"
 """How ``pmset -g batt`` begins, before the name of the source (P6, 2026-09-15)."""
 
 
+CHARGE: Final = re.compile(r"\b(\d{1,3})%;")
+"""How ``pmset -g batt`` says what is left: «88%; discharging; …» (2026-12-26)."""
+
+
 async def pmset_source(run: Spawn = spawn, binary: str = PMSET) -> str | None:
     """What this Mac says it draws from — ``AC Power``, ``Battery Power`` — or ``None`` (M12.3c).
 
@@ -206,6 +212,20 @@ async def pmset_source(run: Spawn = spawn, binary: str = PMSET) -> str | None:
     if code != 0:
         return None
     return drawn_from(output)
+
+
+async def pmset_charge(run: Spawn = spawn, binary: str = PMSET) -> tuple[str | None, int | None]:
+    """What this Mac draws from, as :func:`pmset_source` says it, and how much is left in its
+    battery, in percent: one reading for both, so that they are of the same moment (M14.7, ADR 0084
+    §8). ``None`` for what could not be read; a Mac with no battery has no charge."""
+    try:
+        code, output = await run([binary, "-g", "batt"], POWER_TIMEOUT_SECONDS)
+    except OSError:
+        return None, None
+    if code != 0:
+        return None, None
+    charge = CHARGE.search(output)
+    return drawn_from(output), None if charge is None else int(charge.group(1))
 
 
 def drawn_from(output: str) -> str | None:

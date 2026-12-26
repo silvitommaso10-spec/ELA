@@ -62,6 +62,7 @@ from ela.domain import (
     ExecutionStatus,
     JsonMapping,
     JsonValue,
+    LegEnded,
     LegTrade,
     ModelRoute,
     PermissionDecision,
@@ -256,6 +257,7 @@ __all__ = [
     "PROFILE_TASK",
     "PROFILE_WINDOW",
     "PROJECT_CODES",
+    "PROJECT_NOT_NOW",
     "PROVIDER_AUTHENTICATION_ERROR",
     "PROVIDER_BAD_REQUEST",
     "PROVIDER_BUSY",
@@ -285,6 +287,7 @@ __all__ = [
     "ProjectLeg",
     "ProjectSession",
     "ProjectStore",
+    "ProjectWork",
     "Prospect",
     "ProviderRegistryPort",
     "QUESTION",
@@ -292,6 +295,7 @@ __all__ = [
     "QUESTION_NOT_KEPT",
     "QuestionAlreadyAnsweredError",
     "QuestionStore",
+    "QuestionWaitsNoMoreError",
     "RECORD_GONE",
     "ROUTING_EMPTY_ROUTES",
     "ROUTING_ERROR_CODES",
@@ -4261,6 +4265,9 @@ WORK_REFUSED: Final = "project.work_refused"
 """What the session committed cannot be taken, or cannot be looked at whole: an object git does not
 take, or more than ELA reads. Nothing of it is taken, and the session hears why (M14.7, ADR 0084
 §4)."""
+PROJECT_NOT_NOW: Final = "project.not_now"
+"""The leg a plan asks for is not the one that comes next in the project: nothing began (M14.7, ADR
+0084 §6)."""
 NO_FENCE: Final = "project.no_fence"
 """This machine has no fence to put a session in, or no Claude Code to start in it: no project works
 here (M14.7, ADR 0083 §2)."""
@@ -4304,6 +4311,7 @@ PROJECT_CODES: Final = frozenset(
         NO_FENCE,
         NO_NETWORK,
         PLAN_UNKNOWN,
+        PROJECT_NOT_NOW,
         PROVIDER_BUSY,
         QUESTION_NOT_KEPT,
         RECORD_GONE,
@@ -4455,7 +4463,8 @@ class ProjectSession(Protocol):
     of the kernel (§19, §24, §27; M14.7, ADR 0083).
 
     The door beside :class:`AgentSession`, and nothing of that one: no reservation, no gateway, no
-    key. One leg at a time for a project: the caller holds that."""
+    key. One thing at a time for a project: the caller holds that, but for :meth:`diff` and
+    :meth:`running`, which only read and may be asked beside a leg."""
 
     async def look(self, project: ProjectId, source: str) -> FoundFolder | ErrorMetadata:
         """Look at a folder of the user's before anything is made of it: only read. Refused when it
@@ -4517,6 +4526,13 @@ class ProjectSession(Protocol):
         a leg, a copy, the work coming out — is over: nothing of it starts after. Whether nobody is
         left."""
 
+    async def running(self, project: ProjectId) -> bool:
+        """Whether the kernel knows of a process of this project. Only read."""
+
+    async def login_at(self) -> datetime | None:
+        """When the login of these sessions was last written; ``None`` when there is none. The file
+        is never opened."""
+
     async def sweep(self) -> tuple[ProjectId, ...]:
         """At start-up, what a crash left alive: ended. Answers the projects something of which
         could not be ended."""
@@ -4526,11 +4542,44 @@ class ProjectSession(Protocol):
         there were; the work, and ELA's own repository of it, stay."""
 
 
+@runtime_checkable
+class ProjectWork(Protocol):
+    """The room of the projects, as the tools of ``project.*`` see it (M14.7, ADR 0084 §6).
+
+    **What a leg does is not said by who asks for it**: a tool names a project and its own
+    capability, and the room reads from the facts of the project what comes next."""
+
+    async def born(self, task: TaskId, step: StepId, phrase: str, source: str | None) -> ProjectId:
+        """A project from the user's sentence, and from a folder of theirs, if any. Once for a step.
+        Nothing of it goes on before the user chooses the model."""
+
+    async def leg(
+        self, project_id: ProjectId, capability: CapabilityId, stop: TaskStop
+    ) -> LegEnded | ErrorMetadata:
+        """Run the leg that comes next, to its last fact; or why there is none of ``capability``,
+        and then nothing began."""
+
+    async def written(self, project_id: ProjectId, leg: int | None) -> bool:
+        """Whether the project is kept and, of a ``leg``, whether it has its last fact."""
+
+    async def running(self, project_id: ProjectId) -> bool:
+        """Whether something of the project is still alive."""
+
+
 class QuestionAlreadyAnsweredError(PortError):
     """A question is answered once, for ever (M14.7, ADR 0083 §9)."""
 
     def __init__(self, question_id: QuestionId) -> None:
         super().__init__(f"question {question_id} already has its answer")
+        self.question_id = question_id
+
+
+class QuestionWaitsNoMoreError(PortError):
+    """What was asked has been overtaken: the user asked for another roadmap, or closed the project
+    (M14.7, ADR 0084 §4)."""
+
+    def __init__(self, question_id: QuestionId) -> None:
+        super().__init__(f"question {question_id} waits no more: its project went on without it")
         self.question_id = question_id
 
 
@@ -4581,12 +4630,6 @@ class QuestionStore(Protocol):
 
     async def of_project(self, project_id: ProjectId) -> tuple[Question, ...]:
         """Every question of a project, answered or not, oldest first."""
-
-    async def of_session(self, session_id: str) -> tuple[Question, ...]:
-        """Every question a session asked, answered or not, oldest first."""
-
-    async def unheard(self) -> tuple[Question, ...]:
-        """Every question whose answer the session has not heard yet, oldest first."""
 
     async def record_answer(
         self, question_id: QuestionId, *, answer: str, answered_by: str, now: datetime

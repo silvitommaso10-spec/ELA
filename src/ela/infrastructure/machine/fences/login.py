@@ -25,6 +25,7 @@ import signal
 from collections.abc import Awaitable, Callable
 from contextlib import suppress
 from dataclasses import dataclass
+from datetime import UTC, datetime
 from enum import StrEnum
 from pathlib import Path
 from typing import Final
@@ -34,7 +35,7 @@ from ela.infrastructure.machine.fences.starter import SANDBOX_EXEC, profile_text
 from ela.infrastructure.machine.fences.way_out import WayOut
 from ela.infrastructure.machine.fences.workshop import Workshop
 
-__all__ = ["LOGIN_FILE", "LoginEnd", "Outcome", "is_kept", "log_in"]
+__all__ = ["LOGIN_FILE", "LoginEnd", "Outcome", "is_kept", "kept_at", "log_in"]
 
 LOGIN_FILE: Final = ".credentials.json"
 FULL_BYTES: Final = 100
@@ -93,6 +94,13 @@ def is_kept(configuration: Path) -> bool:
         return (configuration / LOGIN_FILE).lstat().st_size >= FULL_BYTES
     except OSError:
         return False
+
+
+def kept_at(configuration: Path) -> datetime | None:
+    """When the login in the file was written; ``None`` when there is none. Never opened."""
+    if not is_kept(configuration):
+        return None
+    return datetime.fromtimestamp((configuration / LOGIN_FILE).lstat().st_mtime, UTC)
 
 
 async def log_in(

@@ -20,6 +20,7 @@ from enum import StrEnum
 from typing import Final, TypeVar
 
 from ela.domain import (
+    QUESTION_CHARS,
     ChangeAsked,
     LegBegan,
     LegEnded,
@@ -60,28 +61,30 @@ from ela.ports import (
     PLAN_UNKNOWN,
     PROVIDER_BUSY,
     SESSION_STOPPED,
+    WORK_REFUSED,
     WORK_REWRITTEN,
 )
 
 __all__ = [
     "AGAIN_AFTER",
-    "FINE",
-    "PUT_THEM_BACK",
-    "TRIES",
     "AskUser",
     "CloseStage",
+    "FINE",
     "Leg",
     "Move",
     "Needed",
     "NeedsUser",
     "Over",
+    "PUT_THEM_BACK",
     "Rest",
+    "TRIES",
     "Wait",
     "agreed",
     "answered_yes",
     "next_move",
     "plan_of",
     "stages_closed",
+    "waiting",
 ]
 
 TRIES: Final = 3
@@ -315,6 +318,28 @@ def _agreed(story: _Story) -> PlanProposed | None:
     return proposed
 
 
+def waiting(events: Sequence[ProjectEvent], questions: Sequence[Question]) -> tuple[Question, ...]:
+    """The questions of a project that wait for the user, in their order. **A change of the goal or
+    of the roadmap is an answer to all that was asked before it**, and a project that is closed asks
+    nothing: those stay without an answer, and hold nothing."""
+    story = _Story(events, questions)
+    return () if story.last(ProjectClosed)[1] is not None else _waiting(story)
+
+
+def _waiting(story: _Story) -> tuple[Question, ...]:
+    changed_at, _ = story.last(ChangeAsked)
+    before = {one.number for one in story.facts[: changed_at + 1] if isinstance(one, LegBegan)}
+    gone: set[QuestionId] = set()
+    for place, fact in enumerate(story.facts):
+        if isinstance(fact, LegEnded) and fact.number in before:
+            gone.update(fact.asked)
+        elif isinstance(fact, StageStopped) and place < changed_at:
+            gone.add(fact.question_id)
+    return tuple(
+        one for one in story.questions.values() if one.answer is None and one.id not in gone
+    )
+
+
 def stages_closed(events: Sequence[ProjectEvent]) -> int:
     """How many stages are done: they are the first ones, whatever became of the roadmap since."""
     return len({one.fact.stage for one in events if isinstance(one.fact, StageClosed)})
@@ -337,7 +362,7 @@ def next_move(
     chosen_at, chosen = story.last(ModelChosen)
     if chosen is None:
         return NeedsUser(Needed.MODEL)
-    if any(one.answer is None for one in questions):
+    if _waiting(story):
         return NeedsUser(Needed.ANSWER)
     ended_at, ended = story.last(LegEnded)
     if ended is not None and ended.code is not None and ended_at > max(resumed_at, chosen_at):
@@ -471,7 +496,7 @@ def _worked(work: _Work, leg: _Seen, ended: LegEnded) -> None:
         work.untold = None
         if not work.ready and not ended.asked:
             _in_vain(work)
-    elif ended.code == WORK_REWRITTEN:
+    elif ended.code in (WORK_REFUSED, WORK_REWRITTEN):
         _no(work, ended.message)
     elif ended.code == MODEL_GONE:
         work.fresh = True
@@ -522,13 +547,25 @@ def _answered(story: _Story, work: _Work, number: int, leg: Leg) -> Move | None:
     return None
 
 
+def _readable(name: str) -> str:
+    """A name as it is, or with what does not show written out: a file whose name breaks the line,
+    or turns it round, does not write a sentence of its own under the user's eyes."""
+    return name if name.isprintable() else ascii(name)
+
+
 def _after_the_check(checked: StageChecked, plan: ProjectPlan, number: int) -> Move | None:
     """What a check that nothing came after says to do; ``None`` when its no goes back."""
     title = plan.stages[number - 1].title
     if checked.stops is not None:
-        choice = PUT_THEM_BACK if checked.stops is QuestionCause.PLAN_TOUCHED else FINE
         text = f"Stage {number}, «{title}»: {checked.why}"
-        return AskUser(checked.stops, text, (choice,), number, checked.commit)
+        if checked.stops is QuestionCause.PLAN_TOUCHED:
+            return AskUser(checked.stops, text, (PUT_THEM_BACK,), number, checked.commit)
+        names = f"{text}. What it touches:\n" + "\n".join(map(_readable, checked.starts))
+        if checked.starts and len(names) <= QUESTION_CHARS:
+            return AskUser(checked.stops, names, (FINE,), number, checked.commit)
+        # Nobody says yes to names they cannot read: these go back to the session.
+        many = f"{text}: {len(checked.starts)} names, too many to show. Write what to do of them"
+        return AskUser(checked.stops, many, (), number, checked.commit)
     if not checked.passed:
         return None
     pages = plan.stages[number - 1].pages
@@ -544,13 +581,18 @@ def _after_the_check(checked: StageChecked, plan: ProjectPlan, number: int) -> M
 
 
 def _two_noes(number: int, noes: Sequence[str]) -> str:
-    told = "\n\n".join(f"{which}: {why}" for which, why in zip(_WHICH, noes, strict=False))
+    told = "\n\n".join(
+        f"{which}: {why if len(why) <= REASON_CHARS else why[:REASON_CHARS] + '…'}"
+        for which, why in zip(_WHICH, noes, strict=False)
+    )
     return (
         f"Stage {number} did not pass its check, twice, and ELA does not go on to the next one.\n\n"
         f"{told}\n\nWrite what the session should do, or ask for a change of the roadmap."
     )
 
 
+REASON_CHARS: Final = 800
+"""How much of each reason is in the question: both have to be in it."""
 _WHICH: Final = ("The first time", "The second time")
 
 

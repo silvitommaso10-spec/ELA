@@ -33,7 +33,15 @@ from decimal import Decimal
 from enum import StrEnum
 from pathlib import Path
 from types import MappingProxyType
-from typing import Annotated, Any, Final, Literal, NewType, cast
+from typing import (
+    Annotated,
+    Any,
+    ClassVar,
+    Final,
+    Literal,
+    NewType,
+    cast,
+)
 from uuid import UUID
 
 from pydantic import (
@@ -116,6 +124,7 @@ __all__ = [
     "ModelRoute",
     "NAME_MAX_LENGTH",
     "NODE_NAME_PATTERN",
+    "NO_PROJECT",
     "NetworkKind",
     "Observation",
     "OperatingSystem",
@@ -170,6 +179,7 @@ __all__ = [
     "Reservation",
     "RiskLevel",
     "SAID_CHARS",
+    "SOURCE_CHARS",
     "SOURCE_FIELDS",
     "STAGES_MOST",
     "STAGE_CHARS",
@@ -597,6 +607,9 @@ class AuditEventType(StrEnum):
     ADR 0035 §5, «rilevati, nominati e rifiutati», made an instruction by ADR 0037 §9. Signed
     ``DEVICE``: whoever wrote holds the secret, and that is precisely the conflict.
     """
+    PROJECT_CHANGED = "PROJECT_CHANGED"
+    """Something happened to a project (M14.7, ADR 0084 §1): which fact, who it is of, and the ids
+    it names. Never a word of the project, of a session or of the user."""
     PROJECT_SESSION_ENDED = "PROJECT_SESSION_ENDED"
     """A session that worked on a project ended, and how (M14.7, ADR 0083 §9): ids, codes, how long
     and the cost Claude Code declares — nobody charges it, and it is not in the month's ledger —,
@@ -1621,6 +1634,7 @@ class Question(_DomainModel):
 
 STAGES_MOST: Final = 40
 PHRASE_CHARS: Final = 4_000
+SOURCE_CHARS: Final = 4_096
 STAGE_CHARS: Final = 2_000
 LINE_CHARS: Final = 300
 SAID_CHARS: Final = 8_000
@@ -1672,9 +1686,15 @@ class Project(_DomainModel):
     id: ProjectId
     created_at: UtcDatetime
     phrase: Annotated[str, Field(min_length=1, max_length=PHRASE_CHARS)]
-    source: Annotated[str, Field(min_length=1, max_length=4_096)] | None = None
+    source: Annotated[str, Field(min_length=1, max_length=SOURCE_CHARS)] | None = None
     task_id: TaskId
     """The task it was born in: every leg of its sessions is a child of it."""
+
+
+NO_PROJECT: Final = ProjectId(UUID(int=1))
+"""What is asked of Claude Code for no project of all — which models there are, whether there is a
+login — is asked in a folder of its own, with this name. **Not the zero**: that is the mark of a
+login that is going, which nothing but its own command ends."""
 
 
 class LegTrade(StrEnum):
@@ -1807,6 +1827,9 @@ class LegEnded(_Fact):
 class TestsRan(_DomainModel):
     """One command of tests as ELA ran it on a new copy of the commit, and how it ended; ``said``
     is the end of what it wrote."""
+
+    __test__: ClassVar[bool] = False
+    """For pytest, which would take its name for that of a test."""
 
     command: Annotated[str, Field(min_length=1, max_length=STAGE_CHARS)]
     passed: bool

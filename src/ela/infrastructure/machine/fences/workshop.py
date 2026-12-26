@@ -494,6 +494,10 @@ class Workshop:
         left for; whether the kernel finds nobody any more."""
         return await self._kernel.close(*(self.mark(kind) for kind in FenceKind))
 
+    def lives(self) -> bool:
+        """Whether there is a process of this project's fences."""
+        return self._kernel.lives(*(self.mark(kind) for kind in FenceKind))
+
 
 class _Never:
     """A stop nobody asks for: a proof has no task."""

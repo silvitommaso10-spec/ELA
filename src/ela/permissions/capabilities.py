@@ -35,6 +35,8 @@ from jsonschema import Draft202012Validator
 from jsonschema.exceptions import SchemaError
 
 from ela.domain import (
+    PHRASE_CHARS,
+    SOURCE_CHARS,
     CapabilityId,
     CapabilitySpec,
     Covered,
@@ -54,7 +56,6 @@ from ela.permissions.rows import no_policy_for, no_session_covers, no_session_of
 from ela.ports import CONTINUES, AlreadyExistsError
 
 __all__ = [
-    "folders",
     "ACCOUNTS_INTRODUCED_AT",
     "BROWSER_ACT",
     "BROWSER_ACT_AS_YOU",
@@ -93,6 +94,10 @@ __all__ = [
     "PERCEPTION_READ_SCREEN_TEXT",
     "PHASE_10_INTRODUCED_AT",
     "PHASE_13_INTRODUCED_AT",
+    "PROJECTS_INTRODUCED_AT",
+    "PROJECT_CHECK",
+    "PROJECT_PLAN",
+    "PROJECT_WORK",
     "SCHEMA_VALIDATOR",
     "SECONDS_MAX",
     "SECONDS_MIN",
@@ -104,6 +109,7 @@ __all__ = [
     "UNDECLARED_MODEL",
     "UNDECLARED_PROGRAMS",
     "UNDECLARED_SITES",
+    "UUID_PATTERN",
     "V01_INTRODUCED_AT",
     "VALUE_MAX_LENGTH",
     "WORKSPACE_WRITE_NOTE",
@@ -121,6 +127,7 @@ __all__ = [
     "catalogue_v01",
     "check_capability",
     "core_echo",
+    "folders",
     "fs_read",
     "fs_write",
     "is_valid_scope_entry",
@@ -129,6 +136,9 @@ __all__ = [
     "perception_capture_screen",
     "perception_read_screen_text",
     "production_catalogue",
+    "project_check",
+    "project_plan",
+    "project_work",
     "terminal_run",
     "validate_arguments",
     "workspace_write_note",
@@ -488,6 +498,9 @@ BROWSER_DOWNLOAD: Final = CapabilityId("browser.download")
 BROWSER_DOWNLOAD_AS_YOU: Final = CapabilityId("browser.download_as_you")
 BROWSER_UPLOAD: Final = CapabilityId("browser.upload")
 BROWSER_UPLOAD_AS_YOU: Final = CapabilityId("browser.upload_as_you")
+PROJECT_PLAN: Final = CapabilityId("project.plan")
+PROJECT_WORK: Final = CapabilityId("project.work")
+PROJECT_CHECK: Final = CapabilityId("project.check")
 
 DECLARES_AN_EMPTY_SCOPE: Final[frozenset[CapabilityId]] = frozenset(
     {
@@ -627,6 +640,10 @@ GUIDED_INTRODUCED_AT: Final = datetime(2026, 10, 8, tzinfo=UTC)
 ACCOUNTS_INTRODUCED_AT: Final = datetime(2026, 10, 11, tzinfo=UTC)
 FILES_INTRODUCED_AT: Final = datetime(2026, 11, 3, tzinfo=UTC)
 """When the files from the browser entered the catalogue (M13.13, ADR 0066)."""
+PROJECTS_INTRODUCED_AT: Final = datetime(2026, 12, 26, tzinfo=UTC)
+"""When the work on a project entered the catalogue (M14.7, ADR 0084)."""
+UUID_PATTERN: Final = "^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$"
+"""The id of a project, as ELA writes it."""
 """``created_at`` of the capabilities of the browser with the user's accounts (M13.9, ADR 0063)."""
 
 GUIDED_ROUTE: Final = "browsing"
@@ -1791,6 +1808,89 @@ def browser_upload_as_you(fs_scope: Sequence[str] = UNDECLARED_FS_SCOPES) -> Cap
     )
 
 
+def _of_a_project(capability: CapabilityId, description: str) -> CapabilitySpec:
+    """A leg of the work on a project: it names the project, and nothing else can be named."""
+    return CapabilitySpec(
+        id=capability,
+        created_at=PROJECTS_INTRODUCED_AT,
+        description=description,
+        risk=RiskLevel.LOW,
+        input_schema={
+            "type": "object",
+            "properties": {"project": {"type": "string", "pattern": UUID_PATTERN}},
+            "required": ["project"],
+            "additionalProperties": False,
+        },
+        requires_authorization=False,
+        metadata={"introduced_in": "0.2"},
+    )
+
+
+def project_plan() -> CapabilitySpec:
+    """``project.plan``, **LOW**: makes a project of the user's sentence; or, for one that is there,
+    has a session of Claude Code write its goal and its roadmap (§24; M14.7, ADR 0084).
+
+    **LOW, and nothing leaves by it alone**: a project that was just made does nothing until a user
+    chooses the model, on the page that says where what the session reads goes. That answer is the
+    yes, and it is read in the facts of the project, never in the plan: a leg nobody said yes to is
+    refused, whoever wrote the plan. The session only reads and asks."""
+    return CapabilitySpec(
+        id=PROJECT_PLAN,
+        created_at=PROJECTS_INTRODUCED_AT,
+        description=(
+            "Begins a project from the user's own sentence, and from a folder of theirs if they "
+            "name one: ELA then asks them which model to use, and a session of Claude Code writes "
+            "a goal and a roadmap they say yes to before any work begins. With `project`, runs the "
+            "next session that writes them."
+        ),
+        risk=RiskLevel.LOW,
+        input_schema={
+            "type": "object",
+            "properties": {
+                "phrase": {"type": "string", "minLength": 1, "maxLength": PHRASE_CHARS},
+                "folder": {"type": "string", "minLength": 1, "maxLength": SOURCE_CHARS},
+                "project": {"type": "string", "pattern": UUID_PATTERN},
+            },
+            "oneOf": [
+                {"required": ["phrase"], "properties": {"project": False}},
+                {
+                    "required": ["project"],
+                    "properties": {"phrase": False, "folder": False},
+                },
+            ],
+            "additionalProperties": False,
+        },
+        requires_authorization=False,
+        metadata={"introduced_in": "0.2"},
+    )
+
+
+def project_work() -> CapabilitySpec:
+    """``project.work``, **LOW**: one leg of the stage that comes next in a project (§24; M14.7, ADR
+    0084).
+
+    **LOW for three things that are all true, or it is not LOW**: the user's yes to those two files
+    and to the model, read in the facts of the project; the fence of the kernel around everything a
+    session starts; nothing goes out but to the provider, and the names of the packages to the sites
+    the user said yes to."""
+    return _of_a_project(
+        PROJECT_WORK,
+        "Has a session of Claude Code work on the next stage of a project whose goal and roadmap "
+        "the user said yes to, on ELA's own copy, inside a fence of the kernel.",
+    )
+
+
+def project_check() -> CapabilitySpec:
+    """``project.check``, **LOW**: ELA runs the tests of a stage, and has a session that did not
+    write the code judge it (§24; M14.7, ADR 0084). Under the same three conditions of
+    :func:`project_work`; who judges can write nothing."""
+    return _of_a_project(
+        PROJECT_CHECK,
+        "Checks the stage a session says is done: its tests and those of every stage before, and "
+        "the judgement of a session that did not write it.",
+    )
+
+
 def production_catalogue(
     *,
     notes_scope: str = DEFAULT_NOTES_SCOPE,
@@ -1831,5 +1931,8 @@ def production_catalogue(
             browser_download_as_you(fs_scope),
             browser_upload(fs_scope),
             browser_upload_as_you(fs_scope),
+            project_plan(),
+            project_work(),
+            project_check(),
         )
     )

@@ -62,6 +62,7 @@ from ela.domain import (
     ExecutionResult,
     ExecutionStatus,
     JsonMapping,
+    LegEnded,
     ModelRoute,
     PermissionDecision,
     PermissionOutcome,
@@ -208,17 +209,13 @@ __all__ = [
     "FAKE_CURRENCY",
     "FAKE_SESSION_TOOLS",
     "FAKE_WORST_CASE",
+    "FakeAccountBrowser",
     "FakeAgentSession",
-    "FakeLeg",
-    "FakeProjectSession",
-    "FakeProjectStore",
-    "FakeQuestionStore",
     "FakeApprovalStore",
     "FakeAssignmentStore",
     "FakeAuditLog",
     "FakeAuthorizationStore",
     "FakeBell",
-    "FakeAccountBrowser",
     "FakeBrowser",
     "FakeCapabilityRegistry",
     "FakeClock",
@@ -227,6 +224,7 @@ __all__ = [
     "FakeExecutionResultStore",
     "FakeIdGenerator",
     "FakeLauncher",
+    "FakeLeg",
     "FakeListening",
     "FakeLocalBeat",
     "FakeModelGateway",
@@ -236,7 +234,11 @@ __all__ = [
     "FakePermissionGuardian",
     "FakePower",
     "FakeProbe",
+    "FakeProjectSession",
+    "FakeProjectStore",
+    "FakeProjectWork",
     "FakeProviderRegistry",
+    "FakeQuestionStore",
     "FakeScreenCapture",
     "FakeSpeech",
     "FakeStop",
@@ -929,14 +931,6 @@ class FakeQuestionStore:
 
     async def of_project(self, project_id: ProjectId) -> tuple[Question, ...]:
         return tuple(one for one in self._questions.values() if one.project_id == project_id)
-
-    async def of_session(self, session_id: str) -> tuple[Question, ...]:
-        return tuple(one for one in self._questions.values() if one.session_id == session_id)
-
-    async def unheard(self) -> tuple[Question, ...]:
-        return tuple(
-            one for one in self._questions.values() if one.answer is not None and not one.heard_at
-        )
 
     async def record_answer(
         self, question_id: QuestionId, *, answer: str, answered_by: str, now: datetime
@@ -2977,7 +2971,9 @@ class FakeProjectSession:
         self.tests: tuple[TestsRan, ...] | ErrorMetadata | None = None
         self.changes: tuple[FileDiff, ...] | ErrorMetadata = ()
         self.left: tuple[ProjectId, ...] = ()
-        self._ends = list(ends)
+        self.alive: set[ProjectId] = set()
+        self.login: datetime | None = None
+        self.ends = list(ends)
         self._unopened = unopened
         self._stops: dict[ProjectId, asyncio.Event] = {}
 
@@ -3014,9 +3010,9 @@ class FakeProjectSession:
         error = ErrorMetadata(code=SESSION_STOPPED, message="stopped")
         if await self._stopped(leg.project, self.held):
             return LegEnd(session, "", error, closed=True)
-        if not self._ends:
+        if not self.ends:
             return LegEnd(session, "done", None, closed=True)
-        one = self._ends.pop(0)
+        one = self.ends.pop(0)
         if one.end.session_id is not None:
             await named(one.end.session_id)
         for question in one.asks:
@@ -3087,6 +3083,12 @@ class FakeProjectSession:
             await asyncio.sleep(0)
         return True
 
+    async def running(self, project: ProjectId) -> bool:
+        return project in self.alive
+
+    async def login_at(self) -> datetime | None:
+        return self.login
+
     async def sweep(self) -> tuple[ProjectId, ...]:
         self.swept += 1
         return self.left
@@ -3094,3 +3096,34 @@ class FakeProjectSession:
     async def forget(self, project: ProjectId) -> int:
         self.forgotten.append(project)
         return 1
+
+
+class FakeProjectWork:
+    """Implements :class:`~ela.ports.ProjectWork` with the end the test wrote for every leg."""
+
+    def __init__(self, ends: LegEnded | ErrorMetadata | None = None) -> None:
+        self.ends = ends or LegEnded(number=1, session_id="session-1", done=True)
+        self.births: list[tuple[TaskId, StepId, str, str | None]] = []
+        self.legs: list[tuple[ProjectId, CapabilityId]] = []
+        self.facts: set[tuple[ProjectId, int | None]] = set()
+        self.alive: set[ProjectId] = set()
+
+    async def born(self, task: TaskId, step: StepId, phrase: str, source: str | None) -> ProjectId:
+        self.births.append((task, step, phrase, source))
+        project = ProjectId(step)
+        self.facts.add((project, None))
+        return project
+
+    async def leg(
+        self, project_id: ProjectId, capability: CapabilityId, stop: TaskStop
+    ) -> LegEnded | ErrorMetadata:
+        self.legs.append((project_id, capability))
+        if isinstance(self.ends, LegEnded):
+            self.facts.add((project_id, self.ends.number))
+        return self.ends
+
+    async def written(self, project_id: ProjectId, leg: int | None) -> bool:
+        return (project_id, leg) in self.facts
+
+    async def running(self, project_id: ProjectId) -> bool:
+        return project_id in self.alive
