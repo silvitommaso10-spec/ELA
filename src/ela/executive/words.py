@@ -43,9 +43,9 @@ instead. If they want it all the same, plan what they asked for.
 A stage is a piece of work that another session, which knows nothing of this one, does in one go. \
 Make few of them, each one useful by itself. Its criterion is a sentence one answers with yes or \
 no by looking at the result. Give it a command of tests whenever something can be run: ELA runs it \
-on a new copy of the last commit, with no network and with nothing installed, so it installs from \
-the packages that were downloaded. Put early the parts one can look at. Write to the person in \
-their language.\
+on a new copy of the last commit, with no network and with nothing installed or built, so it \
+installs from the packages that were downloaded. Put early the parts one can look at. Write to \
+the person in their language.\
 """,
     LegTrade.WORK: f"""\
 {_ALONE}
@@ -60,19 +60,20 @@ under the stages that are done, and do not touch {GOAL_FILE} and {ROADMAP_FILE}:
 changes them.
 
 When the stage does what its criterion says, and everything is in a commit, say so with `done`. \
-ELA then runs the tests of this stage and of the ones before it on a new copy of your last commit, \
-with no network and with nothing installed, and somebody who did not write the code reads it.\
+ELA then runs the tests of this stage and of the ones before it, each on a new copy of your last \
+commit, with no network and with nothing installed or built, and somebody who did not write the \
+code reads it.\
 """,
     LegTrade.CHECK: f"""\
 {_ALONE}
 
 You did not write this code. Say whether one stage of the project does what its criterion says, \
-with `verdict`. Read the files: your folder is a clean copy of the commit. The tests were run \
-already, and passed; they do not prove the criterion. You cannot write or run anything.
+with `verdict`. Read the files: your folder is a clean copy of the commit. ELA tells you \
+below which tests it ran; they do not prove the criterion. You cannot write or run anything.
 
 Say no if the criterion is not met, if something only pretends to meet it, if a test was emptied \
-or made to pass whatever happens, or if the criterion of a stage done before does not hold any \
-more. \
+or made to pass whatever happens, if the project runs a file you cannot read, or if the criterion \
+of a stage done before does not hold any more. \
 If you cannot tell from the files, it is a no, and `why` says what is missing. Say yes only for \
 what you saw.
 
@@ -185,10 +186,12 @@ def to_judge(
     changes: Sequence[FileDiff],
     tests: Sequence[TestsRan],
     before: StageChecked | None,
+    touched: Sequence[str],
     mark: str,
 ) -> str:
-    """The prompt of the one that judges. ``mark`` is made by chance for this prompt, and ``before``
-    is the no this stage had already, if it had one."""
+    """The prompt of the one that judges. ``mark`` is made by chance for this prompt, ``before``
+    is the no this stage had already, if it had one, and ``touched`` the files of the stages before
+    that this one changed."""
     one = plan.stages[stage - 1]
     parts = [
         f"The goal of the project: {plan.goal}",
@@ -197,8 +200,13 @@ def to_judge(
     done = [f"{at}. {stage_.criterion}" for at, stage_ in enumerate(plan.stages[: stage - 1], 1)]
     if done:
         parts.append("The criteria of the stages done before, by number:\n" + "\n".join(done))
+    parts.append(_what_was_run(one, tests))
     ran = "\n\n".join(f"$ {test.command}\n{test.how}\n{test.said}".rstrip() for test in tests)
     material = f"What the tests wrote:\n\n{ran or 'There are none.'}\n\n{_diff(changes)}"
+    if touched:
+        material = (
+            f"It changed these files of the stages before:\n{'\n'.join(touched)}\n\n{material}"
+        )
     if before is not None:
         # Between the lines too: a no of the tests is made of what the project printed.
         material = f"It was checked before, and this was the no:\n\n{before.why}\n\n{material}"
@@ -208,6 +216,15 @@ def to_judge(
     )
     parts.append(f"Read the files, then give your `verdict` on stage {stage}.")
     return "\n\n".join(parts)
+
+
+def _what_was_run(stage: ProjectStage, tests: Sequence[TestsRan]) -> str:
+    """What ELA knows of the tests, in words of its own: who judges is told no more than it."""
+    if not tests:
+        return "No stage so far has a command of tests: nothing was run."
+    alone = "" if stage.tests else " This stage has no test of its own."
+    many = f"{len(tests)} command{'s' if len(tests) > 1 else ''} of tests"
+    return f"ELA ran {many}, on a new copy of the commit, and each ended with zero.{alone}"
 
 
 def _diff(changes: Sequence[FileDiff]) -> str:

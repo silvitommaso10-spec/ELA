@@ -24,7 +24,9 @@ PLAN_FILES: Final = (GOAL_FILE, ROADMAP_FILE)
 def files(plan: ProjectPlan) -> dict[str, bytes]:
     """The two files of ``plan``, by name, byte by byte."""
     managers = ", ".join(plan.managers) or "nessuno"
-    goal = f"# Obiettivo\n\n{plan.goal.strip()}\n\nPacchetti che si possono scaricare: {managers}\n"
+    goal = (
+        f"# Obiettivo\n\n{_quoted(plan.goal)}\n\nPacchetti che si possono scaricare: {managers}\n"
+    )
     stages = "\n".join(_stage(number, one) for number, one in enumerate(plan.stages, 1))
     roadmap = f"# Roadmap\n\n{stages}"
     return {GOAL_FILE: goal.encode(), ROADMAP_FILE: roadmap.encode()}
@@ -33,16 +35,22 @@ def files(plan: ProjectPlan) -> dict[str, bytes]:
 def _stage(number: int, stage: ProjectStage) -> str:
     lines = [
         f"## Tappa {number} — {stage.title}",
-        stage.does.strip(),
-        f"**Come si vede che è riuscita**: {stage.criterion.strip()}",
-        "**I suoi test**: "
-        + ("non ne ha" if stage.tests is None else f"\n\n{_indented(stage.tests)}"),
+        _quoted(stage.does),
+        f"**Come si vede che è riuscita**:\n\n{_quoted(stage.criterion)}",
+        "**I suoi test**:"
+        + (" non ne ha" if stage.tests is None else f"\n\n{_indented(stage.tests)}"),
     ]
     if stage.pages:
         lines.append("**Si vede qui**: " + ", ".join(stage.pages))
     if stage.after:
         lines.append("**Vuole prima**: " + ", ".join(f"tappa {one}" for one in stage.after))
     return "\n\n".join(lines) + "\n"
+
+
+def _quoted(words: str) -> str:
+    """The session's words, every line marked as theirs: one that looks like a heading of ELA's
+    would be a stage the user reads and ELA knows nothing of."""
+    return "\n".join(f"> {line}".rstrip() for line in words.strip().splitlines())
 
 
 def _indented(command: str) -> str:

@@ -550,9 +550,11 @@ class SitesOut(BaseModel):
 
 class PlanPage(ReadFirst):
     """The page of the yes. ``fingerprint`` is of ``files``, byte by byte, and goes back with the
-    yes; ``notes`` are ELA's own words about the roadmap."""
+    yes; ``stages`` is how many ELA will check, and ``notes`` are its own words about the
+    roadmap."""
 
     fingerprint: str
+    stages: int
     model: str | None
     files: dict[str, str]
     packages: tuple[SitesOut, ...]

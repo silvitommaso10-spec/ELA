@@ -21,6 +21,7 @@ from typing import Any, Final
 
 from ela.infrastructure.machine.fences import fetcher
 from ela.infrastructure.machine.fences.profile import FORBIDDEN_NAMES
+from ela.infrastructure.machine.fences.shown import visible
 from ela.infrastructure.machine.fences.way_out import way_out
 from ela.infrastructure.machine.fences.workshop import GIT, Workshop
 from ela.infrastructure.machine.launcher import Halt
@@ -65,7 +66,11 @@ _TEXT: Final = {"type": "string"}
 _PATH: Final = {"type": "string", "description": "A path inside the project, relative to it."}
 
 GESTURES: Final = (
-    Gesture("read", "Read a file of the project.", _object(("path",), path=_PATH)),
+    Gesture(
+        "read",
+        "Read a file of the project. A long one comes cut: `from_line` reads it from there on.",
+        _object(("path",), path=_PATH, from_line={"type": "integer", "minimum": 1}),
+    ),
     Gesture(
         "write",
         "Write a whole file of the project, and the folders it needs.",
@@ -109,6 +114,7 @@ GESTURES: Final = (
 READING: Final = tuple(one for one in GESTURES if one.name in ("read", "search"))
 """The tools of a session that writes nothing."""
 UNCOMMITTED_MOST: Final = 2_000
+NOT_SEARCHED: Final = "`node_modules` and the files that are not text were not searched."
 
 
 def forbidden(path: str) -> str | None:
@@ -166,8 +172,9 @@ class Hands:
         return "" if ran.code == 0 and not ran.stdout.total else _told(ran)
 
     async def _read(self, arguments: Mapping[str, Any], stop: Halt) -> str:
-        ran = await self._quick(("/bin/cat", "--", str(arguments["path"])), stop)
-        return _told(ran)
+        first, path = int(arguments.get("from_line") or 1), str(arguments["path"])
+        reads = ("/bin/cat",) if first <= 1 else ("/usr/bin/tail", "-n", f"+{first}")
+        return self._seen(_told(await self._quick((*reads, "--", path), stop)))
 
     async def _write(self, arguments: Mapping[str, Any], stop: Halt) -> str:
         path = str(arguments["path"])
@@ -207,7 +214,9 @@ class Hands:
             ),
             stop,
         )
-        return "nothing found" if ran.code == 1 and not ran.stderr.total else _told(ran)
+        if ran.code == 1 and not ran.stderr.total:
+            return f"nothing found. {NOT_SEARCHED}"
+        return self._seen(_told(ran))
 
     async def _run(self, arguments: Mapping[str, Any], stop: Halt) -> str:
         seconds = min(float(arguments.get("seconds") or RUN_SECONDS), RUN_MOST)
@@ -249,6 +258,10 @@ class Hands:
         if taken.code != 0:
             return f"not fetched: what arrived could not be handed over. {_told(taken)}"
         return "fetched: install them now with `run`"
+
+    def _seen(self, answer: str) -> str:
+        """Who only reads must see what others would not; who works needs the very bytes."""
+        return visible(answer, most=None) if self._reads_only else answer
 
     async def _quick(
         self, argv: tuple[str, ...], stop: Halt, typed: bytes = b"", *, most: int = ANSWER_BYTES

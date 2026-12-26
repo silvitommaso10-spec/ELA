@@ -390,12 +390,35 @@ class Copies:
 
 
 def _emptied(folder: Path) -> None:
-    """Throw away what is in ``folder``. A link is taken away, and not what it leads to."""
+    """Throw away what is in ``folder``. A link is taken away, and not what it leads to; and what
+    the programs of a project locked is opened first, or every check after it would stop there."""
+    try:
+        _thrown_away(folder)
+    except PermissionError:
+        _opened(folder)
+        _thrown_away(folder)
+
+
+def _thrown_away(folder: Path) -> None:
     for one in folder.iterdir():
         if one.is_dir() and not one.is_symlink():
             shutil.rmtree(one)
         else:
             one.unlink()
+
+
+def _opened(folder: Path) -> None:
+    """``folder`` and all there is in it, for this user to change: only real folders are walked, and
+    nothing of the project is alive to put a link in the place of one."""
+    flags = getattr(os, "lchflags", None)
+    if flags is not None:
+        flags(folder, 0)
+    folder.chmod(0o700)
+    for one in folder.iterdir():
+        if one.is_dir() and not one.is_symlink():
+            _opened(one)
+        elif flags is not None:
+            flags(one, 0)
 
 
 def _said(ran: Ran) -> str:

@@ -34,21 +34,29 @@ SPEAKS: Final = frozenset({".mcp.json", "claude.md", "claude.local.md", "agents.
 """The files a session of Claude Code would read by itself, beside the folder ``.claude``."""
 SHOWN: Final = frozenset({"claude.md", "claude.local.md", "agents.md", ".gitattributes"})
 """Text, that starts nothing and may still lead who reads it: it does not stop ELA, and is shown."""
-FOLDERS_THAT_START: Final = frozenset({".claude", ".github", ".husky", ".vscode", ".git"})
+FOLDERS_THAT_START: Final = frozenset(
+    {".claude", ".github", ".husky", ".vscode", ".git", ".devcontainer", ".circleci"}
+)
 FILES_THAT_START: Final = frozenset(
-    {".mcp.json", ".envrc", ".pre-commit-config.yaml", ".gitmodules", "head"}
+    {
+        *(".mcp.json", ".envrc", ".pre-commit-config.yaml", ".gitlab-ci.yml"),
+        *(".gitmodules", ".lfsconfig", "head"),
+    }
 )
 """What something else starts by itself, one day, on the Mac or on GitHub (decision 55); ``HEAD`` is
 the shape of a repository inside this one."""
 _LINK: Final = "120000"
 _SUBMODULE: Final = "160000"
 _FILES: Final = frozenset({"100644", "100755"})
+_REWRITES: Final = b"working-tree-encoding"
+"""The attribute that makes a file on the disk of other bytes than the ones in its commit."""
+_SIGNED: Final = re.compile(rb"^(?:author|committer) (?!ELA <ela@localhost> )", re.MULTILINE)
 _SECRETS: Final = re.compile(
-    rb"-----BEGIN [A-Z ]*PRIVATE KEY-----"
-    rb"|\bAKIA[0-9A-Z]{16}\b"
+    rb"-----BEGIN [A-Z ]*PRIVATE KEY(?: BLOCK)?-----"
+    rb"|\bA[KS]IA[0-9A-Z]{16}\b"
     rb"|\bgh[pousr]_[A-Za-z0-9]{36}"
     rb"|\bgithub_pat_[A-Za-z0-9_]{50}"
-    rb"|\bsk-ant-[A-Za-z0-9_-]{20}"
+    rb"|\bsk-(?:ant|proj)-[A-Za-z0-9_-]{20}"
     rb"|\bsk_live_[0-9A-Za-z]{20}"
     rb"|\bxox[abprs]-[0-9A-Za-z-]{20}"
     rb"|\bAIza[0-9A-Za-z_-]{35}"
@@ -193,15 +201,31 @@ async def arrived(
     began. :class:`Unread` when it cannot be looked at whole."""
     logged = ("log", "--raw", "-z", "-m", "--no-renames", "--no-abbrev", "--format=")
     entries = _entries(await asked(shop, (*logged, f"{since}..{commit}"), stop))
+    commits = (await asked(shop, ("rev-list", f"{since}..{commit}"), stop)).decode().split()
     tree = await _tree(shop, (), commit, stop)
+    _one_name_each(tree)
     stage = await _changed(shop, since, commit, stop)
     before = await _changed(shop, base, since, stop)
     return WorkSeen(
         plan=await _named(shop, tree, names, stop),
-        starts=await _starts(shop, entries, tree, stop),
+        starts=(*await _starts(shop, entries, tree, stop), *await _words_of(shop, commits, stop)),
         shown=tuple(visible(one) for one in stage if _parts(one)[-1] in SHOWN),
         touched=tuple(visible(one) for one in stage if one in set(before) - set(names)),
     )
+
+
+def _one_name_each(tree: Sequence[_Entry]) -> None:
+    """Two names git holds apart may be one for the volume: only one of the two files would get to
+    the disk, and the tests and who judges would read another one than ELA compared."""
+    there: dict[tuple[str, ...], str] = {}
+    for one in tree:
+        names, plain = one.path.split("/"), _parts(one.path)
+        for at in range(1, len(names) + 1):
+            path = "/".join(names[:at])
+            first = there.setdefault(tuple(plain[:at]), path)
+            if first != path:
+                both = f"«{visible(first)}» and «{visible(path)}»"
+                raise Unread(f"{both} are one name on this Mac, and only one of them can be there")
 
 
 def _entries(raw: bytes) -> list[_Entry]:
@@ -237,7 +261,9 @@ async def _starts(
     heads = {tuple(_parts(one.path)[:-1]) for one in tree if _parts(one.path)[-1] == "head"}
     told: dict[str, None] = {}
     for one in entries:
-        shown, parts = visible(one.path), _parts(one.path)
+        shown, parts = _told(one.path), _parts(one.path)
+        if _has_a_key(os.fsencode(one.path)):
+            told[f"{shown} (its name has the shape of a key)"] = None
         if one.mode == _SUBMODULE:
             told[f"{shown} (another repository)"] = None
         elif not FOLDERS_THAT_START.isdisjoint(parts) or parts[-1] in FILES_THAT_START:
@@ -252,14 +278,39 @@ async def _starts(
         if one.mode in (*_FILES, _LINK):
             where.setdefault(one.blob, []).append(one)
     for blob, content in await _blobs(shop, tuple(where), stop):
-        secret = _SECRETS.search(content) is not None
+        secret, rewrites = _has_a_key(content), _REWRITES in content
         for one in where[blob]:
+            shown = _told(one.path)
             if one.mode == _LINK and _leads_out(one.path, _decoded(content)):
-                target = visible(content[:200])
-                told[f"{visible(one.path)} (a link out of the project: {target})"] = None
+                told[f"{shown} (a link out of the project: {visible(content[:200])})"] = None
             elif secret:
-                told[f"{visible(one.path)} (it has the shape of a key)"] = None
+                told[f"{shown} (it has the shape of a key)"] = None
+            elif rewrites and _parts(one.path)[-1] == ".gitattributes":
+                told[f"{shown} (it changes the files as they are taken out)"] = None
     return tuple(told)
+
+
+async def _words_of(shop: Workshop, commits: Sequence[str], stop: Halt) -> tuple[str, ...]:
+    """What the user must know of the commits themselves: their words and who signed them go out
+    with the history, and no change of a file shows them."""
+    told = []
+    for commit, content in await _blobs(shop, commits, stop):
+        if _has_a_key(content):
+            told.append(f"the commit {commit} (its words have the shape of a key)")
+        if _SIGNED.search(content.partition(b"\n\n")[0]):
+            told.append(f"the commit {commit} (it is signed by somebody else)")
+    return tuple(told)
+
+
+def _told(path: str) -> str:
+    """A path as it is said: a key in it is not."""
+    return visible(_SECRETS.sub(b"[a key]", os.fsencode(path)))
+
+
+def _has_a_key(content: bytes) -> bool:
+    """Its shape, in the text of today and in the one with two bytes for each character."""
+    wide = content.replace(b"\0", b"") if b"\0" in content else b""
+    return any(_SECRETS.search(one) is not None for one in (content, wide))
 
 
 def _leads_out(path: str, target: str) -> bool:

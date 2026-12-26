@@ -1257,10 +1257,10 @@ async def test_what_keeps_the_tests_from_being_run(
     (laid.bench.places.fetched / "x").touch()
     with monkeypatch.context() as patch:
         patch.setattr(Laid, "answer", Taken(None, "no room"))
-        assert await refused() == COPY_NOT_MADE
+        assert await refused("true") == COPY_NOT_MADE
     with monkeypatch.context() as patch:
         patch.setattr(laid.kernel, "wrong", {str(laid.bench.home / ".ssh")})
-        assert await refused() == FENCE_NOT_HELD
+        assert await refused("true") == FENCE_NOT_HELD
 
     async def cannot(self: Workshop, argv: object, stop: Any, **how: object) -> Ran:
         return Ran(Ending.EXITED, code=1)

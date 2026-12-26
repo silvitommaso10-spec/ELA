@@ -250,13 +250,15 @@ class FencedProjectSession:
         bench = shop.bench(CHECK)
 
         async def tried(stop: _Stop) -> tuple[TestsRan, ...]:
-            await _committed(copies.lay(bench, commit, stop))
-            wrong = await bench.hands_hold()
-            if wrong is not None:
-                raise Refused(FENCE_NOT_HELD, wrong)
-            await _given(bench, stop)
             ran: list[TestsRan] = []
             for command in commands:
+                # A copy and a home for each: what one leaves there would help the next, or hide
+                # from it what is in the commit.
+                await _committed(copies.lay(bench, commit, stop))
+                wrong = await bench.hands_hold()
+                if wrong is not None:
+                    raise Refused(FENCE_NOT_HELD, wrong)
+                await _given(bench, stop)
                 ran.append(await _tested(bench, command, stop))
                 if stop.is_raised():
                     raise Refused(SESSION_STOPPED, "ELA stopped it")

@@ -12,6 +12,7 @@ from typing import Any
 import pytest
 
 import ela
+from ela.infrastructure.machine.fences import copies as copies_module
 from ela.infrastructure.machine.fences import diffs, looks, workshop
 from ela.infrastructure.machine.fences.copies import AWAY, AWAY_SECONDS, Copies, Taken
 from ela.infrastructure.machine.fences.shown import LINE_MOST, visible
@@ -298,7 +299,10 @@ async def test_a_key_in_a_name_or_in_the_words_of_a_commit_goes_out_too(made: Be
     one, copy = await begun(made)
     git(copy, "commit", "-q", "--allow-empty", "-m", f"with {KEY}")
     words = git(copy, "rev-parse", "HEAD")
-    committed(copy, f"keys/{KEY}.txt", "x")
+    (copy / "keys").mkdir()
+    (copy / f"keys/{KEY}.txt").touch()
+    git(copy, "add", "-A")
+    git(copy, "commit", "-qm", "a file")
     git(copy, "rm", "-q", f"keys/{KEY}.txt")
     git(copy, "commit", "-qm", "gone")
     assert sorted((await seen(one)).starts) == [
@@ -340,8 +344,8 @@ async def test_two_names_that_are_one_on_this_mac_are_refused(
     """Only one of the two gets to the disk, and the other is the one that is looked at."""
     one, copy = await begun(made)
     blob = git(copy, "hash-object", "-w", "--stdin", typed="x\n")
-    for name in (first, second):
-        git(copy, "update-index", "--add", "--cacheinfo", f"100644,{blob},{name}")
+    both = "".join(f"100644 {blob}\t{name}\n" for name in (first, second))
+    git(copy, "update-index", "--index-info", typed=both)  # as they are: argv is composed
     git(copy, "commit", "-qm", "both")
     with pytest.raises(looks.Refused, match="are one name on this Mac") as no:
         await seen(one)
@@ -616,8 +620,11 @@ async def test_a_check_works_on_a_new_copy_of_the_commit(made: Bench) -> None:
     assert list((bench.places.scratch / "home").iterdir()) == []
 
 
-async def test_what_the_tests_locked_is_thrown_away_all_the_same(made: Bench) -> None:
+async def test_what_the_tests_locked_is_thrown_away_all_the_same(
+    made: Bench, request: pytest.FixtureRequest
+) -> None:
     """Or every check after it would stop, and the user would have to go and mend it by hand."""
+    request.addfinalizer(lambda: copies_module._opened(made.places.project))
     one, copy = await begun(made)
     commit = committed(copy, "a", "x\n")
     await one.take_out(NEVER)

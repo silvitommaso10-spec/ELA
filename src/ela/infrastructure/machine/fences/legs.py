@@ -21,6 +21,7 @@ from ela.domain import (
     QuestionCause,
 )
 from ela.infrastructure.machine.fences.gestures import Gesture
+from ela.infrastructure.machine.fences.shown import is_seen
 from ela.ports import (
     LIMITS_REACHED,
     LOGIN_EXPIRED,
@@ -111,7 +112,7 @@ class Said:
 
 def inert(text: str, most: int) -> str:
     """A text of the session's as one can show it: no character that is not seen, and cut."""
-    kept = "".join(one for one in text if one.isprintable() or one == "\n")
+    kept = "".join(one for one in text if is_seen(one) or one == "\n")
     return kept.strip()[:most].strip()
 
 

@@ -491,12 +491,10 @@ class ProjectLegs:
         assert approved is not None and move.stage is not None and move.commit is not None
         plan, number, commit = approved.plan, move.stage, move.commit
         said: dict[str, object] = {"number": going.number, "stage": number, "commit": commit}
-        try:
-            seen = await self._got(going, lambda: self._sessions.inspect(project.id, commit))
-        except _Failed as failed:
-            if failed.error.code != WORK_REFUSED:
-                raise
-            await self._says(project.id, said, failed.error.message)
+        seen = await self._of_the_work(
+            going, said, lambda: self._sessions.inspect(project.id, commit)
+        )
+        if seen is None:
             return
         said |= {"touched": seen.touched, "shown": seen.shown, "starts": seen.starts}
         if fingerprint(seen.plan) != approved.fingerprint:
@@ -520,13 +518,18 @@ class ProjectLegs:
             noes = (f"$ {one.command}\n{one.how}\n{one.said}" for one in tests if not one.passed)
             await self._says(project.id, said, "These tests did not pass:\n\n" + "\n\n".join(noes))
             return
-        changes = await self._got(going, lambda: self._sessions.diff(project.id, commit))
+        changes = await self._of_the_work(
+            going, said, lambda: self._sessions.diff(project.id, commit)
+        )
+        if changes is None:
+            return
         prompt = to_judge(
             plan,
             number,
             changes=changes,
             tests=tests,
             before=_no_before(going.events, number),
+            touched=seen.touched,
             mark=secrets.token_hex(16),
         )
         leg = ProjectLeg(
@@ -546,6 +549,22 @@ class ProjectLegs:
             return
         broken = "".join(f" Stage {one} does not hold any more." for one in verdict.broken)
         await self._says(project.id, said, f"{verdict.why}{broken}")
+
+    async def _of_the_work(
+        self,
+        going: _Going,
+        said: dict[str, object],
+        gesture: Callable[[], Awaitable[_Got | ErrorMetadata]],
+    ) -> _Got | None:
+        """What a look at the work gave, or ``None`` when the work is such that it cannot be looked
+        at whole: that is a no, with its reason, and the session that did it puts it right."""
+        try:
+            return await self._got(going, gesture)
+        except _Failed as failed:
+            if failed.error.code != WORK_REFUSED:
+                raise
+            await self._says(going.project.id, said, failed.error.message)
+            return None
 
     async def _says(
         self, project: ProjectId, said: dict[str, object], why: str, **answer: object

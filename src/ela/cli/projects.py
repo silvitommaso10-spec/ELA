@@ -372,6 +372,7 @@ def yes(project: Which, confirm: Confirm = False, as_json: Json = False) -> None
         )
         parts = [
             *files,
+            f"stages: {page['stages']}. ELA checks each of them, and nothing else.",
             f"model: {in_line(page['model'])}",
             "\n".join(["packages", *(packages or ["  none: nothing is downloaded"])]),
             *(f"note: {one}" for one in page["notes"]),

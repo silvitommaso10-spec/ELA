@@ -206,6 +206,7 @@ async def the_page_of_the_yes(project: UUID, ela: ElaDep) -> PlanPage:
     return PlanPage.model_validate(
         {
             "fingerprint": proposed.fingerprint,
+            "stages": len(proposed.plan.stages),
             "model": model_of(standing.events),
             "files": {name: text.decode() for name, text in files(proposed.plan).items()},
             "packages": [
