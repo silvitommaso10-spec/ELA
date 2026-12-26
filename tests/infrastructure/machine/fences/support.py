@@ -266,8 +266,8 @@ def git(folder: Path, *arguments: str, typed: str | None = None) -> str:
     """A git of the test's, as the session's hands or the user's: of its own folder alone."""
     environment = {
         **{"PATH": "/usr/bin:/bin", "HOME": str(folder), "GIT_CONFIG_NOSYSTEM": "1"},
-        **{"GIT_AUTHOR_NAME": "t", "GIT_AUTHOR_EMAIL": "t@t"},
-        **{"GIT_COMMITTER_NAME": "t", "GIT_COMMITTER_EMAIL": "t@t"},
+        **{"GIT_AUTHOR_NAME": "ELA", "GIT_AUTHOR_EMAIL": "ela@localhost"},
+        **{"GIT_COMMITTER_NAME": "ELA", "GIT_COMMITTER_EMAIL": "ela@localhost"},
     }
     ran = subprocess.run(
         ["git", *arguments],

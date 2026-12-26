@@ -452,6 +452,16 @@ async def test_work_ela_cannot_look_at_whole_is_a_no_with_its_reason() -> None:
     assert this.sessions.tried == []
 
 
+async def test_a_change_ela_cannot_show_whole_is_a_no_with_its_reason() -> None:
+    """The session that did it can put it right: the same check again could only end the same."""
+    this = rig(planned(), done(), done())
+    this.sessions.changes = refused(WORK_REFUSED, "troppo da mostrare")  # type: ignore[assignment]
+    project = await this.agreed()
+    said = of(await this.facts(project), StageChecked)
+    assert [one.why for one in said] == ["troppo da mostrare"] * 2
+    assert "troppo da mostrare" in this.sessions.legs[2].prompt
+
+
 async def test_a_look_that_could_not_be_done_is_no_no() -> None:
     this = rig(planned(), done(), judged())
     this.sessions.seen = refused(SESSION_BROKE)  # type: ignore[assignment]

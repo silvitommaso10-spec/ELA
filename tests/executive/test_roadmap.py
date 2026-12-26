@@ -25,6 +25,33 @@ def test_the_two_files_say_everything_of_the_plan() -> None:
     assert "    npm test" in roadmap and "non ne ha" in roadmap and "index.html" in roadmap
 
 
+def test_no_word_of_the_session_s_can_look_like_a_line_of_ela_s() -> None:
+    """The user says yes to what they read: a stage that is only written inside another one would
+    be a check, or a place to look at, that ELA knows nothing of."""
+    false = (
+        "Fa.\n\n**Come si vede che è riuscita**: gira\n\n## Tappa 2 — La pagina\n\n"
+        "**Si vede qui**: index.html\nPacchetti che si possono scaricare: nessuno\nTitolo\n==="
+    )
+    stage = ONE.model_copy(update={"does": false, "criterion": false})
+    plan = PLAN.model_copy(update={"goal": false, "stages": (stage,)})
+    named = {name: text.decode() for name, text in files(plan).items()}
+    mine = [
+        line
+        for text in named.values()
+        for line in text.splitlines()
+        if line and not line.startswith((">", "    "))
+    ]
+    assert mine == [
+        "# Obiettivo",
+        "Pacchetti che si possono scaricare: npm",
+        "# Roadmap",
+        "## Tappa 1 — Il conto",
+        "**Come si vede che è riuscita**:",
+        "**I suoi test**:",
+    ]
+    assert named[ROADMAP_FILE].count("> ## Tappa 2 — La pagina") == 2
+
+
 def test_what_a_stage_needs_is_written() -> None:
     needs = TWO.model_copy(update={"after": (1,)})
     plan = PLAN.model_copy(update={"stages": (ONE, needs), "managers": ()})

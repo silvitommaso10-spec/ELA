@@ -262,7 +262,8 @@ async def test_a_roadmap_that_shows_everything_at_the_end_is_said_so(served: Ser
     served.sessions.ends = [planned(late)]
     project = await born(served)
     await says(served, project, "model", model=MODEL)
-    assert (await shown(served, project, "/plan"))["notes"] == [ALL_AT_THE_END]
+    page = await shown(served, project, "/plan")
+    assert (page["notes"], page["stages"]) == ([ALL_AT_THE_END], 4)
 
 
 async def test_a_yes_is_to_the_two_files_its_page_showed(served: Served) -> None:

@@ -109,7 +109,29 @@ async def test_a_file_is_written_read_and_changed(made: Bench) -> None:
     assert await hands.do("search", {"pattern": "d.e"}, NEVER) == (
         f"exit 0\n./{path}:1:one due\n"
     )  # fmt: skip
-    assert await hands.do("search", {"pattern": "x{3}", "path": "src"}, NEVER) == "nothing found"
+    nothing = await hands.do("search", {"pattern": "x{3}", "path": "src"}, NEVER)
+    assert nothing == f"nothing found. {module.NOT_SEARCHED}"
+
+
+async def test_a_long_file_is_read_from_a_line_on(made: Bench) -> None:
+    """What does not fit in one answer would be read by nobody."""
+    text = "".join(f"line {at}\n" for at in range(1, 20_001))
+    (made.places.copy / "long.txt").write_text(text, encoding="utf-8")
+    hands = Hands(made.shop, {})
+    first = await hands.do("read", {"path": "long.txt"}, NEVER)
+    assert "line 20000" not in first and "bytes left out" in first
+    last = await hands.do("read", {"path": "long.txt", "from_line": 19_999}, NEVER)
+    assert last == "exit 0\nline 19999\nline 20000\n"
+
+
+async def test_who_judges_reads_what_is_not_seen_and_who_works_the_very_bytes(made: Bench) -> None:
+    long = "x" * 5_000
+    (made.places.copy / "a.js").write_text(f'k = "\u3164\ufe01"; // {long}\n', encoding="utf-8")
+    reads = await Hands(made.shop, {}, reads_only=True).do("read", {"path": "a.js"}, NEVER)
+    assert reads == f'exit 0\nk = "<U+3164><U+FE01>"; // {long}\n'
+    found = await Hands(made.shop, {}, reads_only=True).do("search", {"pattern": "k"}, NEVER)
+    assert "<U+3164>" in found
+    assert "\u3164" in await Hands(made.shop, {}).do("read", {"path": "a.js"}, NEVER)
 
 
 @pytest.mark.parametrize(

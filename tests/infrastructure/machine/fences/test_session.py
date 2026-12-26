@@ -1208,6 +1208,7 @@ async def test_ela_runs_the_tests_and_reads_how_they_end(laid: Session) -> None:
     ]
     assert ran[0].said.split() == ["left-pad", str(table / "copy")] and ran[1].said == "no\n"
     assert len(laid.kernel.closed) == closed + len(commands) + 1
+    assert Laid.asked == [(table / "copy", "c" * 40)] * len(commands)  # a new one for each
 
 
 @needs(DARWIN_KERNEL)

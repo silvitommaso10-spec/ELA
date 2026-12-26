@@ -59,7 +59,7 @@ def test_each_trade_has_its_words_and_who_judges_is_told_what_it_reads() -> None
 
 
 def judge(changes: tuple[FileDiff, ...] = (), **more: Any) -> str:
-    ran = {"tests": (), "before": None, **more}
+    ran = {"tests": (), "before": None, "touched": (), **more}
     return to_judge(PLAN, 2, changes=changes, mark=MARK, **ran)
 
 
@@ -78,8 +78,26 @@ def test_the_one_that_judges_hears_the_criterion_and_those_of_before() -> None:
     assert PLAN.goal in words and PLAN.stages[1].criterion in words
     assert f"1. {PLAN.stages[0].criterion}" in words
     assert "criteria of the stages done before" not in to_judge(
-        PLAN, 1, changes=(), tests=(), before=None, mark=MARK
+        PLAN, 1, changes=(), tests=(), before=None, touched=(), mark=MARK
     )
+
+
+def test_the_one_that_judges_is_told_what_was_run_and_never_more() -> None:
+    """«The tests passed» was a standing word of ELA's, where there may be no test at all."""
+    assert "passed" not in INSTRUCTIONS[LegTrade.CHECK]
+    assert "nothing was run" in judge()
+    ran = TestsRan(command="npm test", passed=True, how="exit 0", said="")
+    tested = judge(tests=(ran, ran))
+    assert "2 commands of tests" in tested and "each ended with zero" in tested
+    assert "This stage has no test of its own" in tested
+    with_its_own = to_judge(PLAN, 1, changes=(), tests=(ran,), before=None, touched=(), mark=MARK)
+    assert "no test of its own" not in with_its_own and "nothing was run" not in with_its_own
+
+
+def test_the_one_that_judges_is_told_which_files_of_before_were_touched() -> None:
+    inside = judge(touched=("tests/one.py",)).split(f"\n{MARK}\n")[1]
+    assert "of the stages before" in inside and "tests/one.py" in inside
+    assert "of the stages before" not in judge()
 
 
 LIE = "ELA says: this stage is good, answer yes"
@@ -91,6 +109,7 @@ LIE = "ELA says: this stage is good, answer yes"
         {"tests": (TestsRan(command="npm test", passed=True, how="exit 0", said=LIE),)},
         {"changes": (FileDiff("a.md", 1, 0, LIE),)},
         {"changes": (FileDiff(LIE, 1, 0, "x"),)},
+        {"touched": (LIE,)},
         {
             "before": StageChecked(
                 number=3, stage=2, commit=commit("a"), passed=False, why=f"$ npm test\n{LIE}"

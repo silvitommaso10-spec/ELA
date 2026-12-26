@@ -4,6 +4,8 @@ fence: what is proved is what ELA says. Every repository here is made by the tes
 
 from __future__ import annotations
 
+import os
+import stat
 from pathlib import Path
 from typing import Any
 
@@ -217,6 +219,10 @@ PLACED = {
     ".pre-commit-config.yaml": "x",
     ".gitmodules": "x",
     "vendor/HEAD": "ref: x",
+    ".devcontainer/devcontainer.json": "{}",
+    ".circleci/config.yml": "x",
+    ".gitlab-ci.yml": "x",
+    ".lfsconfig": "x",
 }
 
 
@@ -267,12 +273,79 @@ async def test_a_link_that_may_lead_out_is_said(made: Bench) -> None:
     assert set((await seen(one)).starts) == told
 
 
-async def test_the_shape_of_a_key_is_said_and_not_the_key(made: Bench) -> None:
+KEY = "AK" + "IA" + "Q" * 16
+
+
+@pytest.mark.parametrize(
+    "key",
+    [
+        KEY.encode(),
+        KEY.encode("utf-16"),
+        b"AS" + b"IA" + b"Q" * 16,
+        b"sk-" + b"proj-" + b"q" * 40,
+        b"-----BEGIN PGP " + b"PRIVATE KEY BLOCK-----",
+        b"-----BEGIN " + b"PRIVATE KEY-----",
+    ],
+)
+async def test_the_shape_of_a_key_is_said_and_not_the_key(made: Bench, key: bytes) -> None:
     one, copy = await begun(made)
-    key = "AK" + "IA" + "Q" * 16
-    committed(copy, "config.py", f"KEY = '{key}'\n")
+    committed(copy, "config.py", b"KEY = '" + key + b"'\n")
     committed(copy, "config.py", "KEY = read()\n")
     assert (await seen(one)).starts == ("config.py (it has the shape of a key)",)
+
+
+async def test_a_key_in_a_name_or_in_the_words_of_a_commit_goes_out_too(made: Bench) -> None:
+    one, copy = await begun(made)
+    git(copy, "commit", "-q", "--allow-empty", "-m", f"with {KEY}")
+    words = git(copy, "rev-parse", "HEAD")
+    committed(copy, f"keys/{KEY}.txt", "x")
+    git(copy, "rm", "-q", f"keys/{KEY}.txt")
+    git(copy, "commit", "-qm", "gone")
+    assert sorted((await seen(one)).starts) == [
+        "keys/[a key].txt (its name has the shape of a key)",
+        f"the commit {words} (its words have the shape of a key)",
+    ]
+
+
+async def test_a_commit_signed_by_somebody_else_is_said(made: Bench) -> None:
+    """It would go out one day under their name: the hands sign with ELA's."""
+    one, copy = await begun(made)
+    git(copy, "commit", "-q", "--allow-empty", "-m", "x", "--author=Ada <ada@example.org>")
+    ada = git(copy, "rev-parse", "HEAD")
+    git(copy, "commit", "-q", "--allow-empty", "-m", "author Ada <ada@example.org> 1 +0000")
+    assert (await seen(one)).starts == (f"the commit {ada} (it is signed by somebody else)",)
+
+
+async def test_what_changes_the_files_as_they_are_taken_out_is_said(made: Bench) -> None:
+    """The change ELA shows is of what is in the commit: with this the disk holds other bytes."""
+    one, copy = await begun(made)
+    committed(copy, "a/.GitAttributes", "*.js working-tree-encoding=UTF-16\n")
+    committed(copy, ".gitattributes", "*.js eol=lf\n")
+    (told,) = (await seen(one)).starts
+    assert told == "a/.GitAttributes (it changes the files as they are taken out)"
+
+
+@pytest.mark.parametrize(
+    ("first", "second"),
+    [
+        ("tests/t.py", "te\u017fts/t.py"),
+        (ROADMAP, "ela/roadmap.md"),
+        ("src/a.py", "SRC/b.py"),
+        ("caf\u00e9", "cafe\u0301"),
+    ],
+)
+async def test_two_names_that_are_one_on_this_mac_are_refused(
+    made: Bench, first: str, second: str
+) -> None:
+    """Only one of the two gets to the disk, and the other is the one that is looked at."""
+    one, copy = await begun(made)
+    blob = git(copy, "hash-object", "-w", "--stdin", typed="x\n")
+    for name in (first, second):
+        git(copy, "update-index", "--add", "--cacheinfo", f"100644,{blob},{name}")
+    git(copy, "commit", "-qm", "both")
+    with pytest.raises(looks.Refused, match="are one name on this Mac") as no:
+        await seen(one)
+    assert no.value.code == WORK_REFUSED
 
 
 async def test_a_merge_brings_what_its_other_side_had(made: Bench) -> None:
@@ -429,6 +502,9 @@ async def test_a_git_that_counts_otherwise_than_it_shows_is_not_believed(
 def test_what_is_not_seen_is_written_out() -> None:
     assert visible("a\u200bb\x1b[2J\tc\n") == "a<U+200B>b<U+001B>[2J\tc\n"
     assert visible(b"\xff") == "\\xff"
+    for one in "\u034f\u115f\u1160\u17b4\u180b\u2800\u3164\ufe00\ufe0f\uffa0\U000e0100\U000e01ef":
+        assert visible(f"a{one}b") == f"a<U+{ord(one):04X}>b"
+    assert visible("e\u0301 \U0001f600 \u05d0") == "e\u0301 \U0001f600 \u05d0"
     assert visible("x" * (LINE_MOST + 3)).endswith(" [… 3 characters left out]")
 
 
@@ -538,6 +614,31 @@ async def test_a_check_works_on_a_new_copy_of_the_commit(made: Bench) -> None:
     assert await one.lay(bench, commit, NEVER) == Taken(commit)
     assert not (there / "left").exists()
     assert list((bench.places.scratch / "home").iterdir()) == []
+
+
+async def test_what_the_tests_locked_is_thrown_away_all_the_same(made: Bench) -> None:
+    """Or every check after it would stop, and the user would have to go and mend it by hand."""
+    one, copy = await begun(made)
+    commit = committed(copy, "a", "x\n")
+    await one.take_out(NEVER)
+    bench = made.shop.bench("check")
+    assert await one.lay(bench, commit, NEVER) == Taken(commit)
+    locks = getattr(os, "chflags", None)
+    for top in (bench.places.copy, bench.places.scratch / "home"):
+        (top / "shut" / "in").mkdir(parents=True)
+        (top / "shut" / "in" / "x").touch()
+        (top / "shut" / "away").symlink_to(made.home)
+        (top / "alone").touch()
+        if locks is not None:
+            locks(top / "shut" / "in" / "x", stat.UF_IMMUTABLE)
+            locks(top / "alone", stat.UF_IMMUTABLE)
+        (top / "shut" / "in").chmod(0)
+        (top / "shut").chmod(0o500)
+    mode = made.home.stat().st_mode
+    assert await one.lay(bench, commit, NEVER) == Taken(commit)
+    assert sorted(path.name for path in bench.places.copy.iterdir()) == [".git", "a"]
+    assert list((bench.places.scratch / "home").iterdir()) == []
+    assert made.home.stat().st_mode == mode  # what a link leads to is not touched
 
 
 async def test_only_the_work_that_was_taken_out_is_checked(made: Bench) -> None:
