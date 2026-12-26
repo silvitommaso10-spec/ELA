@@ -166,6 +166,14 @@ def test_a_question_that_a_change_answered_waits_no_more() -> None:
     assert (gone.to_choose, gone.answered) == ((), 1)
 
 
+def test_a_question_that_waits_is_of_the_session_that_asked_it_and_of_no_other() -> None:
+    asks = leg(3, session_id="another", asked=(question(9).id,))
+    facts = (*AGREED, WRITTEN, *leg(2, session_id="worker"), *asks)
+    last, before, plan = reports(*facts, asked=[question(9)])
+    assert [len(one.to_choose) for one in (last, before, plan)] == [1, 0, 0]
+    assert [one.answered for one in (last, before, plan)] == [0, 0, 0]
+
+
 def test_what_did_not_ring_is_of_the_session_it_happened_in() -> None:
     """The first stage is told when the second is at work already: it is in the report of the
     first. Of one that was put off only the last word counts, and what rang is in none."""

@@ -229,7 +229,9 @@ async def test_the_browser_starts_on_a_folder_of_the_pictures_and_on_no_other(
     ]
 
 
-async def test_what_is_kept_is_what_was_taken_under_the_name_of_what_it_is(tmp_path: Path) -> None:
+async def test_what_is_kept_is_what_was_taken_under_the_name_of_what_it_is(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
     table = Table(tmp_path, ["a.html"])
     gave = await of(table, "a.html")
     for one in gave.pictures:
@@ -248,7 +250,10 @@ async def test_what_is_kept_is_what_was_taken_under_the_name_of_what_it_is(tmp_p
     assert hashlib.sha256(other.read_bytes()).hexdigest() == digest
     file.symlink_to(other)
     assert kept(table.places, digest) is None
-    assert kept(table.places, "../" + "a" * 61) is None
+    # A name that is not one is not even looked for.
+    monkeypatch.setattr(module, "_bytes_of", lambda path: pytest.fail(f"it opened {path}"))
+    for name in ("../" + "a" * 61, "a" * 63, "a" * 64 + "\n", "A" * 64, ""):
+        assert kept(table.places, name) is None
 
 
 # What does not come -----------------------------------------------------------------------------
@@ -301,6 +306,7 @@ NO_PICTURE: dict[str, tuple[Shot, str]] = {
     "too much": (writes(png(PHONE) + b"x" * 200), "or is too big for one"),
     "a text": (writes(b"some words, and not a picture"), "not a picture of that size"),
     "another picture": (writes(b"\x89PNG\r\n\x1a\n" + b"x" * 40), "not a picture of that size"),
+    "a size and no picture": (writes(b"GIF89a.." + png(PHONE)[8:]), "not a picture of that size"),
     "it never ends": (
         lambda path, argv: ended(ending=Ending.TIMED_OUT),
         "the page was never ready, in 15 seconds",

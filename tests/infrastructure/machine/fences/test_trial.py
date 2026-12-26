@@ -127,6 +127,22 @@ async def test_one_that_goes_there_later_is_ended_and_it_is_said_once(
     assert one.closed() is None
 
 
+@pytest.mark.parametrize("found", [None, (8, HERE)], ids=["nobody", "somebody else"])
+async def test_a_port_the_server_left_is_not_its_port(
+    trial: Makes, monkeypatch: pytest.MonkeyPatch, found: tuple[int, str] | None
+) -> None:
+    """The process is there, and who watches has not looked again: whoever asks for the port looks
+    by itself, because a port that is left is anybody's."""
+    monkeypatch.setattr(module, "LOOK_SECONDS", 60.0)
+    ears = Ears((OURS, HERE))
+    one = trial(ears)
+    assert await one.start("serve", NEVER) is None
+    await until(lambda: ears.looks >= 2, "the first look of who watches")
+    assert await one.port() is not None
+    ears.said = [found]
+    assert await one.port() is None
+
+
 async def test_a_look_nobody_can_take_is_a_no(
     trial: Makes, monkeypatch: pytest.MonkeyPatch
 ) -> None:

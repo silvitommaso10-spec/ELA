@@ -169,8 +169,6 @@ def _of_now(standing: ProjectStanding) -> Notice | None:
             return _that_stopped(
                 events, _OF_A_CAUSE.get(asked[0].cause, NoticeWhat.QUESTION), asked
             )
-        if move.what is Needed.MODEL and move.code is None:
-            return None  # they have just begun it, and nothing goes on before they choose
         return _that_stopped(events, _OF_A_NEED[move.what])
     code = move.code if isinstance(move, Wait) else None
     if standing.held is not None and not isinstance(move, Over):
@@ -184,7 +182,8 @@ def _that_stopped(
     events: Sequence[ProjectEvent], what: NoticeWhat, asked: Sequence[Question] = ()
 ) -> Notice | None:
     """**One notice for one stop**, however many questions it has: it is of the fact that made the
-    work stop, and an answer to one of two is not another stop."""
+    work stop, and an answer to one of two is not another stop. A project the user has just begun,
+    that waits for its first model, has not stopped: there is nothing to tell."""
     stops = [one for one in events if isinstance(one.fact, LegEnded | StageStopped | PlanProposed)]
     if not stops:
         return None

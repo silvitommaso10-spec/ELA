@@ -56,6 +56,11 @@ def test_a_sentence_that_asks_for_quiet_has_its_hour(words: str, until: datetime
     assert wish_in(words, EVENING) == NoticeWish(rings=None, quiet_until=until)
 
 
+def test_an_hour_of_tomorrow_is_of_tomorrow_though_it_comes_today_too() -> None:
+    until = NoticeWish(rings=None, quiet_until=at(27, 9))
+    assert wish_in("non avvisarmi fino alle 9 di domani", at(26, 7)) == until
+
+
 def test_a_night_that_is_asked_for_after_midnight_ends_the_same_morning() -> None:
     assert wish_in("stanotte no", at(27, 1)) == NoticeWish(rings=None, quiet_until=at(27, 8))
 
@@ -85,6 +90,8 @@ def test_every_way_that_is_offered_is_one_wish_and_each_another() -> None:
         "avvisami quando si ferma",
         "avvisami quando vuoi",
         "stanotte sì",
+        "stanotte no, ma se mi aspetti sì",
+        "forse stanotte no",
         "non suonare",
         "non suonare fino alle 25",
         "non suonare fino alle 8:75",

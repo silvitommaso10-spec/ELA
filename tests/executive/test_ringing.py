@@ -116,6 +116,21 @@ async def test_a_stage_that_does_not_ring_is_written_with_why() -> None:
     assert [one.what for one in question.card.before] == [NoticeWhat.ROADMAP]
 
 
+async def test_how_many_other_projects_go_on_does_not_count_its_own_work() -> None:
+    """The first stage is told while the session of the second is at work, and waits."""
+    ela = rig(planned(), done(), judged(), asks(ASKS))
+    ela.sessions.asked = asyncio.Event()
+    project = await ela.agreed()
+    assert (await ela.room.standing(project)).going is not None
+    stage = next(one for one in await told(ela, project) if one.what is NoticeWhat.STAGE)
+    assert stage.card.others == 0
+    ela.sessions.ends = [planned()]
+    another = await ela.chosen()
+    assert (await told(ela, another))[0].card.others == 1
+    ela.sessions.asked.set()
+    await ela.quiet()
+
+
 async def test_a_question_that_is_put_off_is_judged_again_at_its_hour_and_then_rings() -> None:
     ela = rig(planned())
     ela.sessions.answers = [ShortAnswer(at(ela, hours=2))]
@@ -200,6 +215,22 @@ async def test_what_the_user_asked_for_is_done_and_nobody_judges_it() -> None:
     ela.sessions.answers = [ShortAnswer("NOW - è mattina")]
     await ela.later(hours=8)
     assert ela.bell.said == [YOU, STAGE, YOU, YOU]
+
+
+async def test_a_quiet_night_does_not_make_the_work_wait_for_the_morning() -> None:
+    """The limits come back in an hour, and the bell is quiet for eight: the project wakes at the
+    first of the two."""
+    back = timedelta(hours=1)
+    ela = rig(broke(LIMITS_REACHED), planned())
+    ela.sessions.ends[0] = broke(LIMITS_REACHED, returns_at=ela.w.now + back)
+    project = await ela.born()
+    quiet = NoticeWish(rings=None, quiet_until=ela.w.now + timedelta(hours=8))
+    await ela.says(project, NoticeWished(words="stanotte no", wish=quiet, by=TOMMASO.id))
+    await ela.says(project, ModelChosen(model="opus", by=TOMMASO.id, seen=None))
+    (one,) = await told(ela, project)
+    assert (one.what, one.outcome, one.until) == (NoticeWhat.LIMITS, LATER, quiet.quiet_until)
+    await ela.later(hours=1, minutes=1)
+    assert "PLAN_PROPOSED" in await ela.kinds(project)
 
 
 async def test_a_wish_that_comes_while_somebody_judges_wins() -> None:

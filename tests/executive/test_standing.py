@@ -152,6 +152,9 @@ def test_the_pictures_of_a_stage_are_of_the_commit_that_passed_and_of_no_other()
     assert of(*more) == [None, commit("b")], "until there is a check of the new one"
     assert of(*more, *checked(8, "c", stage=2, passed=False, why="no")) == [None, None]
     assert of(*more, *checked(8, "c", stage=2)) == [None, None]
+    # A check that says no of the same commit, whenever it comes, takes its pictures away with it.
+    no = checked(7, "b", stage=2, passed=False, why="no")
+    assert of(*good, *pictured(6, "b"), *no) == [None, None]
     # Taken twice, the last are the ones.
     twice = (*good, *pictured(6, "b"), *pictured(7, "b", missing=("later",)))
     last = stages_of(standing(*AGREED, *CLOSED, *twice))[1].pictured

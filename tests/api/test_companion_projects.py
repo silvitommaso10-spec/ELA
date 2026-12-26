@@ -114,6 +114,10 @@ async def test_the_list_begins_with_the_word_and_the_last_born(
     rows = [one for one in found(seen, "a") if str(one.get("href")).startswith(f"{AT}?id=")]
     assert [one.get("href") for one in rows] == [f"{AT}?id={second}", f"{AT}?id={first}"]
     assert text_of(rows[1]).startswith("aspetta te · rispondi alla domanda")
+    # One under the other: beside it a long sentence leaves the word a column of one word a line.
+    for row in rows:
+        (title,) = (one for one in found(row, "span") if "ela-row__title" in str(one.get("class")))
+        assert PHRASE in text_of(title) and "ela-stack" in str(title.get("class"))
 
 
 async def test_the_page_says_everything_and_offers_the_answer_and_the_stop(
