@@ -87,7 +87,11 @@ ultimo». Finché vale, questa riga vince sull'ordine degli elenchi, di qualunqu
 1. dopo `M14.7`, `M13.11` e `M14.8` viene **`M15.4`**, che ha il suo documento ed esce dalle riservate;
 2. poi `M13.23`, `M16.1`, `M13.20`, `M13.7`, `M13.8`, `M13.16`;
 3. poi il resto della tappa 6, e la tappa 7;
-4. **per ultime, insieme e con un solo acquisto della licenza**: `M13.18`, `M13.5`, `M14.4`, `M13.19`, `M17.3`, `M17.5`, e il design, `M17.4`.
+4. **per ultime, insieme e con un solo acquisto della licenza**: `M13.18`, `M13.5`, `M14.4`, `M13.19`, `M17.3`, `M17.5`, un periodo di uso
+   reale, e il design, `M17.4`.
+
+Due posti li decide ancora la chat principale; il revisore propone (decisioni 24 e 28 dello stesso branch): `M15.9`, la copia della memoria, subito dopo
+`M15.4`; `M15.10`, le parole che restano, prima dell'uso vero, perché ogni giorno ne aggiunge. Il primo progetto vero non aspetta `M15.9`.
 
 **In conto a `M14.4`**: «ELA guarda il mio schermo e aiutami con questo», a voce. Le parole di Tommaso, il 26 dicembre alle 19:49: «per lo schermo
 glielo dico io quando guardarlo a voce [...] ma se non glielo chiedo non serve che guardi schermo e non serve che impari nulla dal mio schermo».
@@ -131,6 +135,8 @@ per prima: la sua domanda trova chi la usa dove sta, e quando serve lo chiama.
 - `M15.2` — Proposta — Le skill: un lavoro già riuscito, salvato con il suo verifier, da cui il Planner riparte
 - `M14.5` — Proposta — Il contesto nel Planner: che cosa ELA sa della giornata, nel prompt che scrive un piano
 - `M15.4` — Proposta — La memoria: ELA ricorda chi la usa, in file che si possono leggere e correggere
+- `M15.9` — Proposta — La copia della memoria e il recupero
+- `M15.10` — riservata — Le parole che restano: l'audit senza parole, e i task che si possono cancellare
 - `M15.5` — riservata — La proattività
 - `M15.6` — riservata — La domanda trova chi la usa dove sta
 - `M15.7` — riservata — Le chiamate
@@ -326,7 +332,8 @@ documento. Un numero non sta mai nei due posti.
 | `M13.19` | Mouse e tastiera sul PC | Le capacità di `M13.5` e di `M14.4` sul nodo Windows: chi usa ELA vuole le stesse capacità sul Mac e sul PC, come `M13.11` fa per il browser. | §17, §18, §20, §56 |
 | `M15.1` | La wake word | Il quarto stato del microfono, e la riga della 5.6 di `STATO.md` sulla voce: una voce riconosciuta non vale mai come un sì. ***Aggiunta il 2026-12-11*** (risposta 334 della review di `M13.11`): la voce di chi la usa nasce come un elenco di voci con dentro una voce sola, perché `M15.8` lo allunghi. | §9, §11, §34 |
 | `M15.8` | Le voci che ELA conosce | Registrata il 2026-12-11, chiesta da Tommaso («voglio che lei sappia distinguere la mia voce in primis ma anche le voci degli altri e che se le ricordi»): ELA distingue la voce di chi la usa, poi quelle degli altri, e se le ricorda. Le proposte del revisore per la sua SPEC — non decisioni di Tommaso — sono in [`M13.11`](milestones/M13.11.md), «La 334». | §11, §21, §57 |
-| `M15.5` | La proattività | ELA parte da sola. | §34, §61 |
+| `M15.10` | Le parole che restano: l'audit senza parole, e i task che si possono cancellare | Registrata il 2026-12-26 (decisione 28 del branch `m15.4-la-memoria`). L'obiettivo di un task, il testo di una domanda di approvazione, i bersagli di uno step e ciò che ELA ha letto restano per sempre, nel database e in parte nell'audit; da `M15.4` anche le parole di un ricordo, quando il modello le scrive in un piano. L'audit smette di portarne, e i task si possono cancellare. Le righe d'audit già scritte sono nella catena e non si riscrivono: che cosa farne lo dice la sua SPEC. | §21, §32, §57 |
+| `M15.5` | La proattività | ELA parte da sola. ***In conto dal 2026-12-26*** (decisione 27 del branch `m15.4-la-memoria`): in `M15.4` ciò che un piano porta fuori con le parole di un ricordo regge su una persona che lo fa partire, e che prima può leggerne i ricordi. Il giorno in cui ELA parte da sola quella difesa si riguarda. | §34, §61 |
 | `M15.6` | La domanda trova chi la usa dove sta | Anche sul computer. | §6, §7, §62 |
 | `M15.7` | Le chiamate | Con Twilio. | §7, §8 |
 | `M16.1` | ELA ripara il proprio codice su richiesta | Il meccanismo di `M14.7` puntato sul suo repository; il diff si approva, e il merge non lo fa mai ELA. | §35, §36 |

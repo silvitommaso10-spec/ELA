@@ -188,6 +188,7 @@ le dà, e una fase senza nome è una fase che non ha ancora consegnato una miles
 | 15 — *senza nome* | `M15.2` | Proposta | Le skill: un lavoro già riuscito, salvato con il suo verifier, da cui il Planner riparte |
 | 15 — *senza nome* | `M15.3` | Proposta | ELA conosce il nome di chi la usa |
 | 15 — *senza nome* | `M15.4` | Proposta | La memoria: ELA ricorda chi la usa, in file che si possono leggere e correggere |
+| 15 — *senza nome* | `M15.9` | Proposta | La copia della memoria e il recupero |
 | 17 — Design | `M17.1` | Implementata | Il Design System: l'identità minima, e le regole che ogni superficie di ELA eredita |
 | 17 — Design | `M17.2` | Implementata | Il Command Center v1: un client dell'API, quattro viste, e la terza identità del registro |
 | 17 — Design | `M17.2b` | Implementata | Un esito finale sparisce dalle superfici che elencano i task |
@@ -208,7 +209,7 @@ dimensione del sistema oggi, non la dimensione che aveva quando qualcuno l'ha an
 | Che cosa | Quanti | Contati leggendo |
 |---|---|---|
 | ADR scritti | **83** | `docs/adr/NNNN-*.md` |
-| Milestone | **127, di cui 96 non più `Proposta`** | la riga `- **Stato:**` di ogni documento |
+| Milestone | **128, di cui 96 non più `Proposta`** | la riga `- **Stato:**` di ogni documento |
 | Regole di architettura | **80** | `RULES` in `tests/architecture/` |
 | Contratti import-linter | **16** | `pyproject.toml` |
 | Port | **40** | i `Protocol` di `src/ela/ports.py` |
