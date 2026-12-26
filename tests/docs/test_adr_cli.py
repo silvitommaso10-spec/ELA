@@ -52,6 +52,7 @@ POLICIES_ADR_PATH = REPO_ROOT / "docs" / "adr" / "0062-policies.md"
 ACCOUNTS_ADR_PATH = REPO_ROOT / "docs" / "adr" / "0063-browser-with-your-accounts.md"
 PROFILE_ON_A_NODE_ADR_PATH = REPO_ROOT / "docs" / "adr" / "0079-the-profile-on-a-node.md"
 PROJECTS_ADR_PATH = REPO_ROOT / "docs" / "adr" / "0083-a-session-works-on-a-project.md"
+STAGES_ADR_PATH = PROJECTS_ADR_PATH.with_name("0084-a-project-from-a-sentence-to-its-last-stage.md")
 ENV_EXAMPLE = REPO_ROOT / ".env.example"
 
 COMMAND_ROW = re.compile(
@@ -91,6 +92,7 @@ def adr_text() -> str:
             ACCOUNTS_ADR_PATH,
             PROFILE_ON_A_NODE_ADR_PATH,
             PROJECTS_ADR_PATH,
+            STAGES_ADR_PATH,
         )
     )
 
@@ -138,9 +140,17 @@ def commands_after_0063() -> set[str]:
 
 def commands_after_0079() -> set[str]:
     """The commands the ADRs after ADR 0079 added, read from them: what the test of ADR 0079 takes
-    away to keep counting the forty it saw — ADR 0083's (M14.7)."""
+    away to keep counting the forty it saw — ADR 0083's (M14.7), and the ones after it."""
     found = set(documented_commands_of(PROJECTS_ADR_PATH.read_text(encoding="utf-8")))
     assert found, "ADR 0083 documents a command"
+    return found | commands_after_0083()
+
+
+def commands_after_0083() -> set[str]:
+    """The commands the ADRs after ADR 0083 added, read from them: what its test takes away to keep
+    counting the forty-three it saw — ADR 0084's (M14.7)."""
+    found = set(documented_commands_of(STAGES_ADR_PATH.read_text(encoding="utf-8")))
+    assert found, "ADR 0084 documents a command"
     return found
 
 
@@ -312,6 +322,17 @@ def test_the_commands_after_adr_0024_are_the_ones_the_later_adrs_add() -> None:
         "question list",
         "question answer",
         "project login",
+        "project new",
+        "project list",
+        "project show",
+        "project diff",
+        "project model",
+        "project yes",
+        "project change",
+        "project stop",
+        "project resume",
+        "project close",
+        "project forget",
     }
 
 

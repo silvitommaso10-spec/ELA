@@ -1,8 +1,8 @@
 """ADR 0083: a session works on a project, in the fences of the kernel (M14.7).
 
-Born «Proposta» with the code it describes. The tables are the code's, both ways; the totals are
-today's, and every ADR before it keeps the ones it saw; what it does not do yet is written, and is
-true of the code.
+Born «Proposta» with the code it describes. The tables are the code's, both ways; the totals are the
+ones it saw, counted without what ADR 0084 added; what it does not do yet is written, and is true of
+the code.
 """
 
 from __future__ import annotations
@@ -128,9 +128,12 @@ def test_the_tools_are_the_ones_a_session_has() -> None:
 
 
 def test_the_codes_are_the_ones_of_the_port() -> None:
+    """And the ones ADR 0084 adds after them, each in one table only."""
     from ela.ports import PROJECT_CODES
+    from tests.docs.test_adr_a_project_from_a_sentence import codes as codes_after
 
-    assert codes() == PROJECT_CODES
+    assert codes() | codes_after() == PROJECT_CODES
+    assert not codes() & codes_after()
 
 
 def test_the_names_of_the_plans_are_the_ones_elа_takes() -> None:
@@ -184,17 +187,16 @@ def test_a_row_that_is_not_the_code_s_is_found(read, old: str, new: str) -> None
 
 
 # ----------------------------------------------------------------------------------------
-# The totals of today
+# The totals
 # ----------------------------------------------------------------------------------------
 
 
-def test_the_totals_are_the_ones_of_the_tree() -> None:
+def test_the_totals_are_the_ones_it_saw() -> None:
+    """The ones it saw: the pin on today's moved on to ADR 0084."""
     from ela.api.security import Kind
-    from ela.permissions import production_catalogue
-    from tests.architecture.rules import RULES
-    from tests.contracts.protocols import port_protocols
-    from tests.docs.test_adr_cli import coded_commands
-    from tests.docs.test_adr_composition import coded_routes
+    from tests.docs.guided_ports import STAGES_PORTS, before_the_projects, ports_without
+    from tests.docs.test_adr_cli import coded_commands, commands_after_0083
+    from tests.docs.test_adr_composition import coded_routes, routes_after_0083
     from tests.docs.test_adr_placement import _rules_up_to
 
     conseguenze = adr_text().split("## Conseguenze", 1)[1]
@@ -204,18 +206,18 @@ def test_the_totals_are_the_ones_of_the_tree() -> None:
     makefile = (ROOT / "Makefile").read_text(encoding="utf-8")
     packages = makefile.split("CRITICAL_PACKAGES = ", 1)[1].split("\n\n", 1)[0]
 
-    assert "**settantanove**" in conseguenze and len(RULES) == 79
+    assert "**settantanove**" in conseguenze and len(_rules_up_to(79)) == 79
     assert set(_rules_up_to(79)) - set(_rules_up_to(77)) == {
         "a-fence-is-written-in-one-place",
         "question-answered-only-by-the-user",
     }
     assert "**Regola di architettura 78**, `a-fence-is-written-in-one-place`" in adr_text()
     assert "**Regola di architettura 79**, `question-answered-only-by-the-user`" in adr_text()
-    assert "**trentotto**" in conseguenze and len(tuple(port_protocols())) == 38
-    assert "**settantaquattro**" in conseguenze and len(coded_routes()) == 74
-    assert "**quarantatré**" in conseguenze and len(coded_commands()) == 43
+    assert "**trentotto**" in conseguenze and len(ports_without(STAGES_PORTS)) == 38
+    assert "**settantaquattro**" in conseguenze and len(coded_routes() - routes_after_0083()) == 74
+    assert "**quarantatré**" in conseguenze and len(coded_commands() - commands_after_0083()) == 43
     assert "**sedici**" in conseguenze and len(contracts) == 16
-    assert "**ventidue**" in conseguenze and len(production_catalogue().specs()) == 22
+    assert "**ventidue**" in conseguenze and len(before_the_projects()) == 22
     assert "**sei**" in conseguenze and len(Kind) == 6
     assert "il sedicesimo di `CRITICAL_PACKAGES`" in prose(conseguenze)
     assert len(packages.replace("\\\n", " ").split()) == 16
@@ -226,39 +228,17 @@ def test_the_totals_are_the_ones_of_the_tree() -> None:
 # ----------------------------------------------------------------------------------------
 
 
-def test_no_sentence_starts_a_session_yet() -> None:
-    """``begin`` has no caller but its own module: the day the second block gives it one, this ADR
-    says so."""
-    began = {
-        str(path.relative_to(SRC))
-        for path in SRC.rglob("*.py")
-        if re.search(r"\bprojects?\.begin\(", path.read_text(encoding="utf-8"))
-    }
-
-    assert "`ProjectRoom.begin` non ha un chiamante in produzione" in prose(adr_text())
-    assert began == set()
-
-
-def test_the_judge_and_the_browser_of_the_pictures_have_a_fence_and_no_caller() -> None:
+def test_the_browser_of_the_pictures_has_a_fence_and_no_caller() -> None:
+    """The day the second half of the block gives it one, this ADR says so."""
     fenced = {
         str(path.relative_to(SRC))
         for path in SRC.rglob("*.py")
-        if re.search(r"FenceKind\.(JUDGE|PREVIEW)\b", path.read_text(encoding="utf-8"))
+        if re.search(r"FenceKind\.PREVIEW\b", path.read_text(encoding="utf-8"))
     }
 
-    assert "**nessun chiamante fino al secondo blocco**" in prose(section(1))
-    # The two that say what a fence is; whoever asks for one of a project asks the workshop.
-    assert fenced == {
-        "infrastructure/machine/fences/profile.py",
-        "infrastructure/machine/fences/starter.py",
-    }
-
-
-def test_no_site_of_packages_is_open_yet() -> None:
-    root = (SRC / "composition" / "fences.py").read_text(encoding="utf-8")
-
-    assert "**Oggi nessun sito è aperto**" in prose(section(5))
-    assert "FencedProjectSession(settings.projects_dir, of, {})" in root
+    assert "**`preview` non ha un chiamante fino alla metà B**" in prose(section(1))
+    # The one that says what a fence is; whoever asks for one of a project asks the workshop.
+    assert fenced == {"infrastructure/machine/fences/profile.py"}
 
 
 def test_the_login_is_done_by_a_command_and_by_no_route() -> None:

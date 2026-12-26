@@ -5,12 +5,13 @@ fence: what is proved is what ELA says. Every repository here is made by the tes
 from __future__ import annotations
 
 from pathlib import Path
+from typing import Any
 
 import pytest
 
 import ela
 from ela.infrastructure.machine.fences import diffs, looks, workshop
-from ela.infrastructure.machine.fences.copies import AWAY, Copies, Taken
+from ela.infrastructure.machine.fences.copies import AWAY, AWAY_SECONDS, Copies, Taken
 from ela.infrastructure.machine.fences.shown import LINE_MOST, visible
 from ela.ports import (
     COPY_NOT_MADE,
@@ -19,8 +20,10 @@ from ela.ports import (
     FROM_OUTSIDE,
     NAMES_TAKEN,
     WORK_REFUSED,
+    Ending,
     FileDiff,
     FoundFolder,
+    Ran,
     WorkSeen,
 )
 from tests.infrastructure.machine.fences.support import (
@@ -485,6 +488,23 @@ async def test_what_ela_could_not_write_is_said(made: Bench) -> None:
     assert (await one.put_away(NEVER)).commit is None
     (copy / ".git").rename(copy / "moved")
     assert (await one.write(FILES, "m", NEVER)).commit is None
+
+
+async def test_what_is_put_away_is_put_away_soon_or_not_at_all(
+    made: Bench, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The battery is ending: what is left of it is counted on this gesture being short, and what
+    is not in a commit is in the copy all the same."""
+    one, _ = await begun(made)
+    asked: list[float] = []
+
+    async def handled(*_: Any, seconds: float, **__: Any) -> Ran:
+        asked.append(seconds)
+        return Ran(Ending.TIMED_OUT)
+
+    monkeypatch.setattr(made.shop, "handle", handled)
+    assert (await one.put_away(NEVER)).commit is None
+    assert asked == [AWAY_SECONDS] and AWAY_SECONDS <= 60
 
 
 async def test_what_is_in_no_commit_is_put_away_and_stays_where_it_is(made: Bench) -> None:

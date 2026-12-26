@@ -324,7 +324,8 @@ async def test_a_battery_that_goes_down_ends_the_leg_with_the_work_put_away() ->
     await this.later(minutes=1)
     facts = await this.facts(project)
     assert ended(facts) == [None, BATTERY_LOW]
-    assert this.sessions.away == [project] and project in this.sessions.taken
+    # One gesture, and a short one: the rest of the charge is the user's. The next leg takes out.
+    assert this.sessions.away == [project] and project not in this.sessions.taken
     this.sessions.held, this.wanting = None, None
     await this.later(minutes=1)
     assert this.sessions.legs[2].resume == "session-1"

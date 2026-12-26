@@ -25,6 +25,7 @@ from tests.docs.guided_ports import (
     ACCOUNT_PORTS,
     FILE_CAPABILITIES,
     GUIDED_PORTS,
+    PROJECT_CAPABILITIES,
     PROJECT_PORTS,
     STEPS_PORTS,
 )
@@ -35,9 +36,11 @@ from tests.docs.test_adr_composition import coded_routes, routes_after_0056
 from tests.docs.test_adr_filesystem import verifiers_today
 from tests.docs.test_adr_placement import _rules_up_to
 
-AFTER_0052 = frozenset({"browser.guided"}) | ACCOUNT_CAPABILITIES | FILE_CAPABILITIES
-"""What ADR 0060 added after this one, ADR 0063 after that, and ADR 0066 after that: each pinned
-by its own test."""
+AFTER_0052 = (
+    frozenset({"browser.guided"}) | ACCOUNT_CAPABILITIES | FILE_CAPABILITIES | PROJECT_CAPABILITIES
+)
+"""What ADR 0060 added after this one, ADR 0063 after that, ADR 0066 after that, and ADR 0084 after
+that: each pinned by its own test."""
 
 ROOT = Path(__file__).resolve().parents[2]
 ADR_PATH = ROOT / "docs" / "adr" / "0052-browser.md"

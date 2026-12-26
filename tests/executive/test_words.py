@@ -63,6 +63,16 @@ def judge(changes: tuple[FileDiff, ...] = (), **more: Any) -> str:
     return to_judge(PLAN, 2, changes=changes, mark=MARK, **ran)
 
 
+def test_the_one_that_plans_may_say_the_wish_looks_wrong_and_does_it_if_the_person_insists() -> (
+    None
+):
+    """Decision 76: ELA can say why, and what it would do instead; it never decides against."""
+    words = INSTRUCTIONS[LegTrade.PLAN]
+
+    assert "If what the person wants looks wrong to you, say so once, with `ask`" in words
+    assert "If they want it all the same, plan what they asked for" in words
+
+
 def test_the_one_that_judges_hears_the_criterion_and_those_of_before() -> None:
     words = judge()
     assert PLAN.goal in words and PLAN.stages[1].criterion in words

@@ -54,6 +54,15 @@ def test_the_folders_are_among_the_places_no_tool_of_ela_touches(
     assert own["the programs ELA carries for them"] == settings.tools_dir
 
 
+def test_the_command_that_takes_the_work_names_the_repository_of_that_project(
+    settings: Settings,
+) -> None:
+    command = fences.taking(settings)(PROJECT, "c0ffee0123456789")
+    assert str(settings.projects_dir / PROJECT.hex / "archive") in command
+    # A folder of its own for each project and each commit: nothing is written over.
+    assert f"ela-{PROJECT.hex[:8]}-c0ffee0" in command and "c0ffee0123456789:" in command
+
+
 @pytest.mark.parametrize("variable", [PROJECTS, CLAUDE])
 @pytest.mark.parametrize(
     ("line", "why"),

@@ -59,6 +59,8 @@ def test_the_table_of_the_two_halves_is_production(tmp_path: Path) -> None:
     profile = ADR_PATH.with_name("0079-the-profile-on-a-node.md").read_text(encoding="utf-8")
     # And the rows of the stop on a node (M13.11, the stop; ADR 0080 §3), read last of all.
     question = ADR_PATH.with_name("0080-the-stop-on-a-node.md").read_text(encoding="utf-8")
+    # And the rows of the three legs of a project (M14.7; ADR 0084 §6).
+    legs = ADR_PATH.with_name("0084-a-project-from-a-sentence-to-its-last-stage.md")
     rows = {
         match.group(1): (match.group(2), match.group(3))
         for line in (
@@ -69,6 +71,7 @@ def test_the_table_of_the_two_halves_is_production(tmp_path: Path) -> None:
             *node.splitlines(),
             *profile.splitlines(),
             *question.splitlines(),
+            *legs.read_text(encoding="utf-8").splitlines(),
         )
         if (match := ROW.match(line))
     }
@@ -136,6 +139,7 @@ def test_the_conseguenze_count_the_rules_the_ports_the_routes_and_the_commands_o
         "0063-browser-with-your-accounts.md",
         "0065-browser-steps.md",
         "0083-a-session-works-on-a-project.md",
+        "0084-a-project-from-a-sentence-to-its-last-stage.md",
     )
     assert len(ports_before(*(ADR_PATH.with_name(name) for name in later))) == 30
     assert "**quarantanove**" in text

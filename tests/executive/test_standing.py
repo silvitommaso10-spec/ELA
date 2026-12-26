@@ -33,6 +33,7 @@ from ela.executive.standing import (
     State,
     choices_of,
     model_of,
+    passed_last,
     said_of,
     stages_of,
     windows_of,
@@ -186,6 +187,14 @@ def test_the_last_check_of_a_stage_is_shown_with_it() -> None:
     assert first.checked is not None and first.checked.passed and first.checked.judged == "sì"
     assert second.checked is None
     assert (first.number, first.stage) == (1, PLAN.stages[0])
+
+
+def test_what_can_be_taken_is_the_last_work_that_passed_and_never_one_that_did_not() -> None:
+    passed = (*AGREED, *worked(2, "a"), *checked(3, "a"))
+    assert passed_last(events(AGREED)) is None
+    assert passed_last(events(passed)) == commit("a")
+    after = (*passed, *worked(4, "b", stage=2), *checked(5, "b", stage=2, passed=False, why="no"))
+    assert passed_last(events(after)) == commit("a")
 
 
 def test_what_the_sessions_chose_and_the_windows_of_the_plan_are_read_from_the_legs() -> None:

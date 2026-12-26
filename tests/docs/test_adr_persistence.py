@@ -28,6 +28,7 @@ ADR_PATHS = {
     "0037": ADR_DIR / "0037-node-identity.md",
     "0038": ADR_DIR / "0038-work-protocol.md",
     "0083": ADR_DIR / "0083-a-session-works-on-a-project.md",
+    "0084": ADR_DIR / "0084-a-project-from-a-sentence-to-its-last-stage.md",
 }
 ADDING_COLUMNS = "Colonne aggiunte:"
 COLUMN_ADRS = {
@@ -130,6 +131,7 @@ def test_each_adr_documents_its_own_tables() -> None:
     assert set(documented_tables(texts["0037"])) == {"enrollments"}
     assert set(documented_tables(texts["0038"])) == {"assignments"}
     assert set(documented_tables(texts["0083"])) == {"questions"}
+    assert set(documented_tables(texts["0084"])) == {"projects", "project_events"}
     assert added_columns()["0021"] == {"execution_results": ("usage",)}
     assert added_columns()["0037"] == {"devices": ("revision", "revoked_at", "secret_hash")}
     assert added_columns()["0062"] == {"authorizations": ("bounds", "revoked_at")}

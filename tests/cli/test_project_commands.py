@@ -160,10 +160,13 @@ async def test_a_project_is_shown_stage_by_stage_with_what_was_and_was_not_check
     assert "it changed what a session reads as instructions: CLAUDE.md" in said
     assert "  | è come dice" in said
     assert "(project.look)" in said and "next     ela question list" in said
+    whole = json.loads((await ela("show", project, "--json")).stdout)
+    assert f"  {whole['take']}\n" in said and "nothing holds that code" in said
 
 
 async def test_the_json_is_the_answer_of_the_api(ela: Terminal) -> None:
     project = await ela.proposed()
+    assert "git" not in (await ela("show", project)).stdout, "there is nothing to take yet"
     whole = json.loads((await ela("show", project, "--json")).stdout)
     assert (whole["goal"], whole["needs"]) == (PLAN.goal, "yes")
     (listed,) = json.loads((await ela("list", "--json")).stdout)

@@ -26,6 +26,7 @@ from tests.docs.guided_ports import (
     ACCOUNT_PORTS,
     FILE_CAPABILITIES,
     GUIDED_PORTS,
+    PROJECT_CAPABILITIES,
     PROJECT_PORTS,
     STEPS_PORTS,
 )
@@ -66,6 +67,7 @@ AFTER_0047 = (
     frozenset({"browser.read", "browser.act", "browser.guided"})
     | ACCOUNT_CAPABILITIES
     | FILE_CAPABILITIES
+    | PROJECT_CAPABILITIES
 )
 """What ADR 0052 added, and the ADRs after it, each pinning itself: this ADR keeps the totals it
 saw."""

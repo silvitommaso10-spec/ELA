@@ -27,7 +27,7 @@ from ela.tools import (
     CaptureStore,
     production_verifiers,
 )
-from tests.docs.guided_ports import ACCOUNT_CAPABILITIES, FILE_CAPABILITIES
+from tests.docs.guided_ports import ACCOUNT_CAPABILITIES, FILE_CAPABILITIES, PROJECT_CAPABILITIES
 from tests.tools.browsers import SECONDS, a_browser, an_account_browser
 from tests.tools.guided import a_room, a_session
 from tests.tools.terminals import no_programs
@@ -46,10 +46,11 @@ AFTER_0045 = (
     frozenset({"terminal.run", "browser.read", "browser.act", "browser.guided"})
     | ACCOUNT_CAPABILITIES
     | FILE_CAPABILITIES
+    | PROJECT_CAPABILITIES
 )
 """What the ADRs after this one added, each pinned by its own: the terminal (ADR 0047), the
-browser (ADR 0052, ADR 0060), the browser with the user's accounts (ADR 0063), and the files from
-the browser (ADR 0066)."""
+browser (ADR 0052, ADR 0060), the browser with the user's accounts (ADR 0063), the files from the
+browser (ADR 0066), and the work on a project (ADR 0084)."""
 
 
 def catalogue_today() -> tuple[str, ...]:

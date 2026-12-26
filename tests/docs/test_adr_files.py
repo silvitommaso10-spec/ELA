@@ -16,7 +16,12 @@ from pathlib import Path
 from ela.ports import AccountBrowser, Browser, Glanced, Landed, tried
 from ela.testing.fakes import FakeAccountBrowser, FakeBrowser
 from tests.docs.files_additions import TOOL_ROW, VERIFIER_ROW, added_members
-from tests.docs.guided_ports import FILE_CAPABILITIES, PROJECT_PORTS, ports_without
+from tests.docs.guided_ports import (
+    FILE_CAPABILITIES,
+    PROJECT_PORTS,
+    before_the_projects,
+    ports_without,
+)
 
 ROOT = Path(__file__).resolve().parents[2]
 ADR_PATH = ROOT / "docs" / "adr" / "0066-browser-files.md"
@@ -112,7 +117,6 @@ def test_the_conseguenze_count_the_totals_as_this_adr_saw_them() -> None:
     import tomllib
 
     from ela.api.security import Kind
-    from ela.permissions import production_catalogue
     from tests.architecture.rules import RULES
     from tests.docs.test_adr_cli import coded_commands, commands_after_0063
     from tests.docs.test_adr_composition import coded_routes, routes_after_0063
@@ -135,7 +139,7 @@ def test_the_conseguenze_count_the_totals_as_this_adr_saw_them() -> None:
     assert "**trentasei**" in text and len(ports_without(PROJECT_PORTS)) == 36
     assert "**settantadue**" in text and len(coded_routes() - routes_after_0063()) == 72
     assert "**trentanove**" in text and len(coded_commands() - commands_after_0063()) == 39
-    assert "**ventidue**" in text and len(production_catalogue().specs()) == 22
+    assert "**ventidue**" in text and len(before_the_projects()) == 22
     assert "**sei**" in text and len(Kind) == 6
 
 
@@ -154,7 +158,9 @@ def test_the_capabilities_it_adds_are_the_last_four_all_high_and_none_travels() 
     from ela.domain import RiskLevel
     from ela.permissions import production_catalogue
 
-    specs = production_catalogue(fs_scope=("ELA",)).specs()
+    # The last four of the catalogue it saw: ADR 0084 (M14.7) added three after them.
+    seen = before_the_projects()
+    specs = [one for one in production_catalogue(fs_scope=("ELA",)).specs() if one.id in seen]
 
     assert {spec.id for spec in specs[-4:]} == FILE_CAPABILITIES
     for spec in specs[-4:]:

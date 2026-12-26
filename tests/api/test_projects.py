@@ -155,6 +155,15 @@ async def test_a_project_goes_from_the_sentence_to_what_there_is_to_look_at(
     )
     (asked,) = whole["questions"]
     assert (await served.client.get("/questions")).json() == [asked]
+    # What the question tells to look for is there: the command, for the commit it asks of.
+    assert "with the command that the project shows" in asked["text"]
+    assert second["checked"]["commit"] in whole["take"]
+    assert UUID(project).hex in whole["take"]
+
+
+async def test_work_that_did_not_pass_is_not_there_to_be_taken(served: Served) -> None:
+    project = await agreed(served, done(), judged(False, why="non lo fa"), broke(NO_FENCE))
+    assert (await shown(served, project))["take"] is None
 
 
 async def test_who_said_it_is_the_user_and_is_in_the_facts(served: Served) -> None:

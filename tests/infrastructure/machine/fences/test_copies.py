@@ -13,7 +13,7 @@ import pytest
 
 from ela.infrastructure.machine.fences import copies as module
 from ela.infrastructure.machine.fences import workshop
-from ela.infrastructure.machine.fences.copies import Copies, Taken
+from ela.infrastructure.machine.fences.copies import Copies, Taken, to_take
 from ela.infrastructure.machine.fences.workshop import Workshop
 from ela.infrastructure.machine.launcher import Halt
 from ela.ports import COPY_NOT_MADE, WORK_REFUSED, WORK_REWRITTEN, Ran
@@ -45,6 +45,26 @@ async def test_an_empty_project_has_a_base_and_its_work_comes_out(made: Bench) -
     assert await copies.take_out(NEVER) == Taken(commit)
     assert git(made.places.archive, "rev-parse", module.WORK) == commit
     assert not list(made.places.archive.glob("arrived-*"))
+
+
+async def test_the_command_that_takes_the_work_gives_a_new_repository_with_no_way_back(
+    made: Bench, tmp_path: Path
+) -> None:
+    """Run by a shell, as the user does: the files of that commit, on a branch; nothing in it leads
+    to ELA's repository, where a ``git push`` would move the names ELA goes by."""
+    copies = Copies(made.shop)
+    await copies.open(None, NEVER)
+    commit = committed(made.places.copy, "a.txt", "a\n")
+    await copies.take_out(NEVER)
+    committed(made.places.copy, "b.txt", "b\n")
+    await copies.take_out(NEVER)
+    command = to_take(made.places.archive, commit, "ELA's work")
+
+    subprocess.run(["/bin/sh", "-c", command], cwd=tmp_path, check=True, timeout=30)
+    folder = tmp_path / "ELA's work"
+    assert {one.name for one in folder.iterdir()} == {".git", "a.txt"}
+    assert git(folder, "rev-parse", "HEAD") == commit
+    assert git(folder, "branch", "--show-current") == "ela" and git(folder, "remote") == ""
 
 
 async def test_a_repository_of_this_mac_is_copied_and_not_touched(
