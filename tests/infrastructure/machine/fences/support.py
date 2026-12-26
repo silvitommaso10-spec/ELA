@@ -51,6 +51,7 @@ class ScriptedKernel:
         self.after = 0
         self.wrong: set[str] = set()
         self.closes = True
+        self.alive: set[str] = set()
         self.closed: list[tuple[str, ...]] = []
         self.asked: list[Question] = []
         self.shut: Callable[[Question], bool] = _shut
@@ -64,6 +65,9 @@ class ScriptedKernel:
     def may(self, pid: int, question: Question) -> bool:
         self.asked.append(question)
         return (not self.shut(question)) is not (question[2] in self.wrong)
+
+    def lives(self, *marks: str) -> bool:
+        return not self.alive.isdisjoint(marks)
 
     async def close(self, *marks: str, within: float = 0) -> bool:
         self.closed.append(marks)

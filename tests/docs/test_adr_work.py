@@ -15,6 +15,7 @@ from pathlib import Path
 from ela.testing.fakes import (
     FakeAuditLog,
     FakeModelRouter,
+    FakeProjectWork,
 )
 from ela.tools import (
     CaptureSettings,
@@ -139,6 +140,7 @@ def test_the_verifier_table_says_what_each_verifier_declared_when_it_was_written
         browser_seconds=SECONDS,
         gestures=a_room(),
         sessions=a_session(),
+        projects=FakeProjectWork(),
         audit=FakeAuditLog(),
         accounts=an_account_browser(),
         protected={},

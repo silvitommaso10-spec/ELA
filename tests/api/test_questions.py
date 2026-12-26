@@ -5,10 +5,12 @@ from __future__ import annotations
 
 import asyncio
 import uuid
-from collections.abc import AsyncIterator
+from collections.abc import (
+    AsyncIterator,
+    Callable,
+)
 from contextlib import asynccontextmanager
 from dataclasses import dataclass
-from datetime import timedelta
 from pathlib import Path
 from typing import Any
 
@@ -19,22 +21,26 @@ from httpx import ASGITransport, AsyncClient
 from ela.api import create_app, security
 from ela.api.security import SESSION_KEY_HEADER, SURFACES
 from ela.composition import Ela, Settings, build, root
+from ela.composition.system import charge_nobody_reads
 from ela.devices import LOCAL_USER
 from ela.domain import (
     ANSWER_CHARS,
     AuditEventType,
+    ChangeAsked,
+    ErrorMetadata,
+    ModelChosen,
     ProjectId,
     Question,
     QuestionCause,
-    QuestionId,
 )
+from ela.ports import AskedQuestion
 from ela.testing.fakes import FakeProjectSession
 from tests.api.support import AUTHORIZED, BASE
 from tests.api.test_enrolment_page import GROUNDS, enrolled
 from tests.api.test_security import a_node
 from tests.composition.support import create_schema, database_url, declare
+from tests.executive.rig import asks, planned
 
-PROJECT = ProjectId(uuid.UUID(int=7))
 TEXT = "Di che colore? <script>alert(1)</script>"
 ANSWER = "verde come il prato"
 
@@ -52,6 +58,7 @@ async def serving(monkeypatch: pytest.MonkeyPatch) -> AsyncIterator[Served]:
     """An ELA over the database already there, its start-up run, its sessions the fake's."""
     sessions = FakeProjectSession()
     monkeypatch.setattr(root, "project_sessions", lambda *_: sessions)
+    monkeypatch.setattr(root, "charge_reading", lambda _: charge_nobody_reads)
     ela = await build(Settings.load())
     app = create_app(ela)
     try:
@@ -74,19 +81,29 @@ async def served(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> AsyncIterat
         yield one
 
 
-async def a_question(served: Served, *, session: str = "s-1", days: int = 0) -> Question:
-    question = Question(
-        id=QuestionId(uuid.uuid4()),
-        created_at=served.ela.clock.now() - timedelta(days=days),
-        project_id=PROJECT,
-        session_id=session,
-        model="opus",
-        cause=QuestionCause.OUTSIDE_NEEDED,
-        text=TEXT,
-        choices=("rosso", "verde"),
-    )
-    await served.ela.questions.add(question)
-    return question
+async def still(served: Served, project: ProjectId, then: Callable[[], bool]) -> None:
+    """Until nothing of the project goes on by itself."""
+    async with asyncio.timeout(5):
+        while project in served.ela.projects._walks or not then():  # noqa: SLF001
+            await asyncio.sleep(0.01)
+
+
+async def questions(served: Served, *, many: int = 1) -> tuple[Question, ...]:
+    """What the session of a project asks before it has a plan; it has one when it is told."""
+    ask = AskedQuestion(QuestionCause.OUTSIDE_NEEDED, TEXT, ("rosso", "verde"))
+    before = {one.id for one in await served.ela.questions.open()}
+    served.sessions.ends = [asks(*[ask] * many, session="s-1"), planned(session="s-1")]
+    project = await served.ela.projects.begin("una pagina", None)
+    assert not isinstance(project, ErrorMetadata), project
+    chosen = ModelChosen(model="opus", by=str(LOCAL_USER.id))
+    await served.ela.projects.take(project, chosen, LOCAL_USER)
+    await still(served, project, lambda: len(served.sessions.ends) == 1)
+    return tuple(one for one in await served.ela.questions.open() if one.id not in before)
+
+
+async def a_question(served: Served) -> Question:
+    (one,) = await questions(served)
+    return one
 
 
 def path_of(question: Question) -> str:
@@ -106,12 +123,12 @@ async def rows(served: Served, kind: AuditEventType) -> list[Any]:
 
 async def test_what_waits_is_listed_as_the_session_wrote_it(served: Served) -> None:
     assert (await served.client.get("/questions")).json() == []
-    question = await a_question(served, days=400)
+    question = await a_question(served)
     (listed,) = (await served.client.get("/questions")).json()
     assert listed == {
         "id": str(question.id),
         "created_at": listed["created_at"],
-        "project_id": str(PROJECT),
+        "project_id": str(question.project_id),
         "cause": "OUTSIDE_NEEDED",
         "text": TEXT,
         "choices": ["rosso", "verde"],
@@ -127,8 +144,8 @@ async def test_an_answer_is_signed_by_the_user_and_the_work_goes_on(served: Serv
     assert answered.status_code == 200
     assert answered.json()["answer"] == ANSWER
     assert (await served.client.get("/questions")).json() == []
-    (leg,) = await legs(served, 1)
-    assert (leg.project, leg.resume, leg.model) == (PROJECT, "s-1", "opus")
+    _, leg = await legs(served, 2)
+    assert (leg.project, leg.resume, leg.model) == (question.project_id, "s-1", "opus")
     assert TEXT in leg.prompt and ANSWER in leg.prompt
     kept = await served.ela.questions.get(question.id)
     assert kept.answered_by == LOCAL_USER.id and kept.heard_at is not None
@@ -136,7 +153,7 @@ async def test_an_answer_is_signed_by_the_user_and_the_work_goes_on(served: Serv
     assert row.actor == LOCAL_USER
     assert dict(row.payload) == {
         "question_id": str(question.id),
-        "project_id": str(PROJECT),
+        "project_id": str(question.project_id),
         "session_id": "s-1",
     }
     assert ANSWER not in repr(await served.ela.audit.read())
@@ -145,14 +162,14 @@ async def test_an_answer_is_signed_by_the_user_and_the_work_goes_on(served: Serv
 async def test_a_second_answer_changes_nothing(served: Served) -> None:
     question = await a_question(served)
     await served.client.post(path_of(question), json={"answer": ANSWER})
-    await legs(served, 1)
+    await legs(served, 2)
     for words in (ANSWER, "rosso"):
         again = await served.client.post(path_of(question), json={"answer": words})
         assert again.status_code == 409
         assert again.json()["error"]["code"] == "not_answerable"
     assert (await served.ela.questions.get(question.id)).answer == ANSWER
     assert len(await rows(served, AuditEventType.QUESTION_ANSWERED)) == 1
-    assert len(served.sessions.legs) == 1
+    assert len(served.sessions.legs) == 2
 
 
 async def test_two_answers_at_once_leave_one_and_start_one_leg(served: Served) -> None:
@@ -164,18 +181,30 @@ async def test_two_answers_at_once_leave_one_and_start_one_leg(served: Served) -
     answers = await asyncio.gather(*sent)
     assert sorted(one.status_code for one in answers) == [200, 409, 409]
     (won,) = (one.json()["answer"] for one in answers if one.status_code == 200)
-    (leg,) = await legs(served, 1)
+    _, leg = await legs(served, 2)
     assert (await served.ela.questions.get(question.id)).answer == won and won in leg.prompt
 
 
-async def test_the_work_waits_for_the_other_answers_of_its_session(served: Served) -> None:
-    first, second = await a_question(served), await a_question(served)
-    await a_question(served, session="another")
+async def test_the_work_waits_for_the_other_answers_of_its_project(served: Served) -> None:
+    first, second = await questions(served, many=2)
     await served.client.post(path_of(first), json={"answer": "rosso"})
-    assert served.sessions.legs == []
+    await still(served, first.project_id, lambda: True)
+    assert len(served.sessions.legs) == 1
     await served.client.post(path_of(second), json={"answer": "verde"})
-    (leg,) = await legs(served, 1)
-    assert leg.resume == "s-1"
+    _, leg = await legs(served, 2)
+    assert leg.resume == "s-1" and "rosso" in leg.prompt and "verde" in leg.prompt
+
+
+async def test_a_question_that_a_change_answered_waits_no_more_and_takes_no_answer(
+    served: Served,
+) -> None:
+    question = await a_question(served)
+    change = ChangeAsked(words="un altro obiettivo", by=str(LOCAL_USER.id))
+    await served.ela.projects.take(question.project_id, change, LOCAL_USER)
+    assert (await served.client.get("/questions")).json() == []
+    late = await served.client.post(path_of(question), json={"answer": ANSWER})
+    assert late.status_code == 409 and late.json()["error"]["code"] == "not_answerable"
+    assert (await served.ela.questions.get(question.id)).answer is None
 
 
 @pytest.mark.parametrize(
@@ -209,10 +238,12 @@ async def test_an_answer_ela_had_no_time_to_tell_is_told_at_the_next_start(
         question = await a_question(before)
         await before.ela.projects.stopped()
         answered = await before.client.post(path_of(question), json={"answer": ANSWER})
-        assert answered.status_code == 200 and before.sessions.legs == []
+        assert answered.status_code == 200 and len(before.sessions.legs) == 1
 
     async with serving(monkeypatch) as after:
-        (leg,) = await legs(after, 1)
+        after.sessions.ends = [planned(session="s-1")]
+        await legs(after, 2)
+        (leg,) = after.sessions.legs
         assert after.sessions.swept == 1
         assert leg.resume == "s-1" and ANSWER in leg.prompt
 
@@ -248,4 +279,4 @@ async def test_only_the_user_answers(served: Served, monkeypatch: pytest.MonkeyP
                 assert answer.status_code == 401, f"{who} on {method} {path}"
                 assert TEXT not in answer.text
     assert (await served.ela.questions.get(question.id)).answer is None
-    assert served.sessions.legs == []
+    assert len(served.sessions.legs) == 1

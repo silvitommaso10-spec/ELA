@@ -20,6 +20,10 @@ from ela.domain import (
     ExecutionResult,
     PlanAuthor,
     PlanAuthorKind,
+    Project,
+    ProjectEvent,
+    ProjectEventId,
+    ProjectFact,
     Question,
     Task,
     TaskEvent,
@@ -40,6 +44,10 @@ from ela.infrastructure.persistence.mappers import (
     event_to_row,
     plan_to_row,
     plan_values,
+    project_event_to_row,
+    project_event_values,
+    project_to_row,
+    project_values,
     question_to_row,
     question_values,
     result_to_row,
@@ -52,6 +60,8 @@ from ela.infrastructure.persistence.mappers import (
     row_to_enrollment,
     row_to_event,
     row_to_plan,
+    row_to_project,
+    row_to_project_event,
     row_to_question,
     row_to_result,
     row_to_task,
@@ -65,6 +75,8 @@ from ela.infrastructure.persistence.orm import (
     AuthorizationRow,
     DeviceRow,
     ExecutionResultRow,
+    ProjectEventRow,
+    ProjectRow,
     QuestionRow,
     TaskEventRow,
     TaskPlanRow,
@@ -91,6 +103,7 @@ from tests.domain.examples import (
     TASK_PLAN,
     WAITING_ENROLLMENT,
 )
+from tests.domain.projects import FACTS, PROJECT
 from tests.domain.strategies import MODEL_STRATEGIES
 
 BARE_TASK = Task(id=TASK.id, created_at=TASK.created_at, goal="bare", state=TASK.state)
@@ -347,6 +360,27 @@ def test_audit_event_mapper_covers_every_field() -> None:
 
 def test_approval_mapper_covers_every_field() -> None:
     assert unmapped(Approval, approval_values(APPROVAL), ApprovalRow.__table__) == set()
+
+
+EVENT = ProjectEventId(UUID(int=77))
+
+
+def test_project_round_trip() -> None:
+    for project in (PROJECT, PROJECT.model_copy(update={"source": None})):
+        assert row_to_project(project_to_row(project)) == project
+
+
+@pytest.mark.parametrize("fact", FACTS, ids=lambda one: str(one.kind))
+def test_project_event_round_trip(fact: ProjectFact) -> None:
+    event = ProjectEvent(id=EVENT, project_id=PROJECT.id, at=PROJECT.created_at, fact=fact)
+    assert row_to_project_event(project_event_to_row(event)) == event
+
+
+def test_project_mappers_cover_every_field() -> None:
+    assert unmapped(Project, project_values(PROJECT), ProjectRow.__table__) == set()
+    event = ProjectEvent(id=EVENT, project_id=PROJECT.id, at=PROJECT.created_at, fact=FACTS[0])
+    kept = project_event_values(event)
+    assert unmapped(ProjectEvent, kept, ProjectEventRow.__table__) == set()
 
 
 def test_question_mapper_covers_every_field() -> None:

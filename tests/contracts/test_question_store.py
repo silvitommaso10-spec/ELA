@@ -79,26 +79,17 @@ async def test_a_question_of_years_ago_is_still_open(question_store: QuestionSto
     assert await question_store.open() == ()
 
 
-async def test_the_open_ones_the_ones_of_a_session_and_the_unheard(
-    question_store: QuestionStore,
-) -> None:
+async def test_the_open_ones_and_the_ones_of_a_project(question_store: QuestionStore) -> None:
     for one in (OTHER, OPEN, ELSEWHERE):
         await question_store.add(one)
     assert await question_store.open() == (OTHER, OPEN, ELSEWHERE)
-    assert await question_store.unheard() == ()
     await answered(question_store, OPEN.id)
     await answered(question_store, ELSEWHERE.id)
     assert await question_store.open() == (OTHER,)
-    assert [one.id for one in await question_store.unheard()] == [OPEN.id, ELSEWHERE.id]
-    assert [one.id for one in await question_store.of_session(OPEN.session_id)] == [
-        OTHER.id,
-        OPEN.id,
-    ]
-    assert await question_store.of_session("nobody") == ()
 
 
 async def test_only_what_was_answered_is_heard_and_once(question_store: QuestionStore) -> None:
-    """And only what is named: of two answered questions, the one not told stays unheard."""
+    """And only what is named: of two answered questions, the one not told is still to be."""
     for one in (OTHER, OPEN, ELSEWHERE):
         await question_store.add(one)
     await answered(question_store, OPEN.id)
@@ -106,8 +97,8 @@ async def test_only_what_was_answered_is_heard_and_once(question_store: Question
     await question_store.mark_heard((OPEN.id, OTHER.id), now=LATER)
     assert (await question_store.get(OPEN.id)).heard_at == LATER
     assert (await question_store.get(OTHER.id)).heard_at is None
-    assert [one.id for one in await question_store.unheard()] == [ELSEWHERE.id]
+    assert (await question_store.get(ELSEWHERE.id)).heard_at is None
     await question_store.mark_heard((), now=MUCH_LATER)
-    assert [one.id for one in await question_store.unheard()] == [ELSEWHERE.id]
+    assert (await question_store.get(ELSEWHERE.id)).heard_at is None
     await question_store.mark_heard([OPEN.id], now=MUCH_LATER)
     assert (await question_store.get(OPEN.id)).heard_at == LATER

@@ -5,9 +5,13 @@ real binary in its real fence is in ``test_a_session_in_its_fences.py``."""
 from __future__ import annotations
 
 import asyncio
+import os
 from collections.abc import AsyncIterator, Callable, Mapping
 from contextlib import asynccontextmanager
-from datetime import UTC, datetime
+from datetime import (
+    UTC,
+    datetime,
+)
 from pathlib import Path
 from types import SimpleNamespace
 from typing import Any
@@ -18,6 +22,7 @@ from claude_agent_sdk import AssistantMessage, RateLimitEvent, ResultMessage, Sy
 from claude_agent_sdk.types import RateLimitInfo
 
 from ela.domain import (
+    NO_PROJECT,
     ErrorMetadata,
     LegTrade,
     PlanWindow,
@@ -35,6 +40,7 @@ from ela.infrastructure.machine.fences.gestures import Hands
 from ela.infrastructure.machine.fences.legs import (
     QUESTIONS_MOST,
 )
+from ela.infrastructure.machine.fences.login import LOGIN_FILE
 from ela.infrastructure.machine.fences.looks import Refused
 from ela.infrastructure.machine.fences.profile import (
     Fence,
@@ -621,7 +627,7 @@ async def test_where_there_is_no_fence_every_gesture_says_why() -> None:
 
 async def test_a_stop_before_the_first_word_leaves_it_unsaid(session: Session) -> None:
     def stopped() -> None:
-        session.port._stops[session.project].raise_()
+        session.port._stops[session.project][-1].raise_()
 
     session.claude.on_connect = stopped
     end = await session.work()
@@ -644,7 +650,7 @@ async def test_a_stop_while_the_fences_are_proved_starts_no_session(
     going = asyncio.ensure_future(session.work())
     await until(lambda: proving.is_set() or going.done(), "the proof")
     stopping = asyncio.ensure_future(session.port.stop(session.project))
-    while not session.port._stops[session.project].is_raised():
+    while not session.port._stops[session.project][-1].is_raised():
         await asyncio.sleep(0)
     early = stopping.done()
     go_on.set()
@@ -662,7 +668,7 @@ async def test_a_stop_while_it_is_being_asked_who_it_is_is_not_a_fence_that_does
     said is that ELA stopped it, and not that a fence was open."""
 
     def stopped() -> None:
-        session.port._stops[session.project].raise_()
+        session.port._stops[session.project][-1].raise_()
         session.kernel.lost = True
 
     session.claude.on_connect = stopped
@@ -1116,7 +1122,7 @@ async def test_a_program_that_goes_away_or_is_stopped_says_no_models(session: Se
         raise ConnectionError("it is gone")
 
     def stopped() -> None:
-        session.port._stops[session.project].raise_()
+        session.port._stops[session.project][-1].raise_()
 
     for on_connect, expected in ((gone, SESSION_BROKE), (stopped, SESSION_STOPPED)):
         session.claude.on_connect = on_connect
@@ -1128,7 +1134,7 @@ async def test_a_stop_while_the_fences_are_proved_asks_no_models(
     session: Session, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     async def stopped(self: Workshop, fence: object) -> str | None:
-        session.port._stops[session.project].raise_()
+        session.port._stops[session.project][-1].raise_()
         return "killed"
 
     monkeypatch.setattr(Workshop, "stand_in_answers", stopped)
@@ -1268,3 +1274,52 @@ async def test_the_records_of_a_project_go(session: Session) -> None:
     (folder / "s-1.jsonl").touch()
     assert await session.port.forget(session.project) == 1
     assert not folder.exists()
+
+
+async def test_a_stop_reaches_everything_ela_does_for_a_project_and_waits_for_all_of_it(
+    session: Session, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Two gestures of one project at once: before, the second hid the first from the stop."""
+    begun: list[str] = []
+    go_on = asyncio.Event()
+
+    async def slowly(self: Workshop, fence: object) -> str | None:
+        begun.append("one")
+        await go_on.wait()
+        return None
+
+    monkeypatch.setattr(Workshop, "stand_in_answers", slowly)
+    both = [asyncio.ensure_future(session.port.models(NO_PROJECT)) for _ in range(2)]
+    await until(lambda: len(begun) == 2, "the two gestures")
+    assert len(session.port._stops[NO_PROJECT]) == 2
+    stopping = asyncio.ensure_future(session.port.stop(NO_PROJECT))
+    await until(
+        lambda: all(one.is_raised() for one in session.port._stops[NO_PROJECT]), "the two stops"
+    )
+    assert not stopping.done()
+    go_on.set()
+    async with asyncio.timeout(5):
+        assert await stopping is True
+        said = await asyncio.gather(*both)
+    assert [isinstance(one, ErrorMetadata) and one.code for one in said] == [SESSION_STOPPED] * 2
+    assert session.port._stops == {}
+
+
+async def test_what_is_alive_of_a_project_and_when_the_login_was_are_read_and_not_remembered(
+    session: Session,
+) -> None:
+    assert await session.port.running(session.project) is False
+    session.kernel.alive = {session.bench.shop.mark(FenceKind.HANDS)}
+    assert await session.port.running(session.project) is True
+    written = datetime(2026, 12, 26, 9, tzinfo=UTC)
+    login = session.bench.places.configuration / LOGIN_FILE
+    os.utime(login, (written.timestamp(), written.timestamp()))
+    assert await session.port.login_at() == written
+    login.unlink()
+    assert await session.port.login_at() is None
+
+
+async def test_where_there_is_no_fence_nothing_is_alive_and_there_is_no_login() -> None:
+    port = NoProjects("no fence")
+    assert await port.running(ProjectId(UUID(int=7))) is False
+    assert await port.login_at() is None

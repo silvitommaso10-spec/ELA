@@ -43,7 +43,19 @@ from ela.permissions import (
     BROWSER_UPLOAD,
     BROWSER_UPLOAD_AS_YOU,
 )
-from ela.testing.fakes import FakeAuditLog, FakeClock, FakeIdGenerator, FakeModelProvider, FakeStop
+from ela.permissions.capabilities import (
+    PROJECT_CHECK,
+    PROJECT_PLAN,
+    PROJECT_WORK,
+)
+from ela.testing.fakes import (
+    FakeAuditLog,
+    FakeClock,
+    FakeIdGenerator,
+    FakeModelProvider,
+    FakeProjectWork,
+    FakeStop,
+)
 from ela.tools import (
     COMMON_FAILURE_CODES,
     CORE_ECHO,
@@ -104,6 +116,9 @@ STAYS = frozenset(
         BROWSER_DOWNLOAD_AS_YOU,
         BROWSER_UPLOAD,
         BROWSER_UPLOAD_AS_YOU,
+        PROJECT_PLAN,
+        PROJECT_WORK,
+        PROJECT_CHECK,
     }
 )
 """ADR 0038 §14, as ADR 0045 extends it: the ones whose verifier reads the disk or the store of
@@ -116,7 +131,8 @@ M13.4 (form A): their verifier looks at a page that lives in a process of this m
 carries it. And ``browser.guided`` in M14.3 (ADR 0060): its verifier reads the processes of the
 session, which runs on the Core. And the files from the browser in M13.13 (ADR 0066): the verifier
 of a download reads the disk it was written to, and the one of an upload looks at the page that
-received the file — both of this machine."""
+received the file — both of this machine. And the three of a project in M14.7 (ADR 0084): their
+verifier reads the facts of the project and asks this kernel what is left alive of it."""
 NOTE = "notes/riunione.md"
 NOTE_ARGUMENTS = {"path": NOTE, "body": "# Riunione\n\nGiovedì alle dieci.\n"}
 
@@ -146,6 +162,7 @@ def production(tmp_path: Path, provider: FakeModelProvider) -> VerifierRegistry:
         browser_seconds=SECONDS,
         gestures=a_room(),
         sessions=a_session(),
+        projects=FakeProjectWork(),
         audit=FakeAuditLog(),
         accounts=an_account_browser(),
         protected={},

@@ -73,6 +73,7 @@ from ela.testing.fakes import (
     FakeModelProvider,
     FakePage,
     FakeProbe,
+    FakeProjectWork,
     FakeScreenCapture,
     FakeSpeech,
     FakeStop,
@@ -125,6 +126,7 @@ from ela.tools.captures import name_for, text_name_for
 from ela.tools.guided import SESSION_AS_YOU
 from ela.tools.model import ModelCompleteTool
 from ela.tools.programs import ProgramProblem, Programs, identity_of
+from ela.tools.projects import BEGINS, PROJECT_TRADES, ProjectTool
 from ela.tools.terminal import STOPPED as TERMINAL_STOPPED
 from ela.tools.terminal import TerminalRunTool
 from ela.tools.vault import VaultDoor
@@ -560,6 +562,21 @@ def _launch(browser: FakeBrowser) -> Held:
     return Held(browser.launch_reached.wait, browser.launch_released.set)
 
 
+def _leg(capability: CapabilityId) -> Callable[[Path], Subject]:
+    """One leg of a project: what the point keeps from beginning is the leg (M14.7)."""
+
+    def build(tmp_path: Path) -> Subject:
+        work = FakeProjectWork()
+        return Subject(
+            tool=ProjectTool(capability, work, FakeClock(), FakeIdGenerator()),
+            decision=allowed(capability),
+            arguments={"project": "0c10e830-1f75-4a97-9d94-405d2c5f1ec5"},
+            acted=lambda: bool(work.legs),
+        )
+
+    return build
+
+
 SUBJECTS: dict[CapabilityId, Callable[[Path], Subject]] = {
     WORKSPACE_WRITE_NOTE: _note,
     MODEL_COMPLETE: _model,
@@ -581,6 +598,7 @@ SUBJECTS: dict[CapabilityId, Callable[[Path], Subject]] = {
     BROWSER_DOWNLOAD_AS_YOU: _download_as_you,
     BROWSER_UPLOAD: _upload,
     BROWSER_UPLOAD_AS_YOU: _upload_as_you,
+    **{one: _leg(one) for one in PROJECT_TRADES},
 }
 WITH_A_WAIT = sorted(
     capability
@@ -690,11 +708,14 @@ PRODUCTION: dict[str, tuple[str | None, str | None]] = {
     "browser.download_as_you": ("the gesture that starts the download", None),
     "browser.upload": ("the first gesture", None),
     "browser.upload_as_you": ("the first gesture", None),
+    "project.plan": (BEGINS, None),
+    "project.work": (BEGINS, None),
+    "project.check": (BEGINS, None),
 }
 """The table of proposal 2 of the SPEC, and of ADR 0054 §3 — since M14.3 the launch of a guided
 session (ADR 0060), and since M13.13 the files from the browser (ADR 0066): a download listens
 right before the gesture that starts it, an upload before its first gesture, which gives the
-file."""
+file. And since M14.7 the legs of a project (ADR 0084): they listen before they begin."""
 
 
 def test_the_two_halves_of_production_are_the_table(tmp_path: Path) -> None:

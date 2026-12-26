@@ -11,12 +11,19 @@ import signal
 import socket
 import termios
 from collections.abc import Iterator
+from datetime import UTC, datetime
 from pathlib import Path
 
 import pytest
 
 from ela.infrastructure.machine.fences import login as module
-from ela.infrastructure.machine.fences.login import LoginEnd, Outcome, is_kept, log_in
+from ela.infrastructure.machine.fences.login import (
+    LoginEnd,
+    Outcome,
+    is_kept,
+    kept_at,
+    log_in,
+)
 from ela.infrastructure.machine.fences.way_out import WayOut
 from tests.infrastructure.machine.fences.support import (
     WAITED_SECONDS,
@@ -300,3 +307,14 @@ def test_a_file_with_no_login_in_it_is_not_a_login(tmp_path: Path) -> None:
     assert not is_kept(tmp_path)
     (tmp_path / ".credentials.json").write_text("x" * 200, encoding="utf-8")
     assert is_kept(tmp_path)
+
+
+def test_when_the_login_was_written_is_the_hour_of_its_file(tmp_path: Path) -> None:
+    written, login = datetime(2026, 12, 26, 9, tzinfo=UTC), tmp_path / ".credentials.json"
+    assert kept_at(tmp_path) is None
+    login.write_text("{}", encoding="utf-8")
+    assert kept_at(tmp_path) is None
+    login.write_text("x" * 200, encoding="utf-8")
+    login.chmod(0)  # the hour is the folder's to say: nobody opens the file
+    os.utime(login, (written.timestamp(), written.timestamp()))
+    assert kept_at(tmp_path) == written

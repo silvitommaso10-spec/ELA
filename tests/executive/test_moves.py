@@ -9,6 +9,7 @@ from typing import Any
 import pytest
 
 from ela.domain import (
+    QUESTION_CHARS,
     ChangeAsked,
     LegBegan,
     LegEnded,
@@ -44,6 +45,7 @@ from ela.executive.moves import (
     answered_yes,
     next_move,
     stages_closed,
+    waiting,
 )
 from ela.executive.roadmap import files, fingerprint
 from ela.ports import (
@@ -54,11 +56,13 @@ from ela.ports import (
     NO_NETWORK,
     NOT_CLOSED,
     PROJECT_CODES,
+    PROJECT_NOT_NOW,
     QUESTION_NOT_KEPT,
     RECORD_GONE,
     SESSION_BROKE,
     SESSION_SILENT,
     SESSION_STOPPED,
+    WORK_REFUSED,
     WORK_REWRITTEN,
 )
 from tests.domain.projects import NOW, USER
@@ -286,6 +290,43 @@ def test_a_no_to_those_files_goes_back_to_the_session() -> None:
     assert after(*facts, asked=(asked,)) == replace(GO_ON, answers=(asked,))
 
 
+def test_a_check_that_was_cut_is_not_begun_again_with_what_was_not_allowed() -> None:
+    facts, asked = at_the_starts("maybe later")
+    again = (*facts, *leg(4, LegTrade.CHECK, code=SESSION_STOPPED))
+    assert after(*again, asked=(asked,)) == CHECK
+
+
+def test_names_nobody_could_read_have_no_yes() -> None:
+    many = tuple(f".github/{one:0100}.yml" for one in range(300))
+    facts = (*AGREED, WRITTEN, *worked(2, "a"), *checked(3, "a", **(STARTS | {"starts": many})))
+    asks = after(*facts)
+    assert isinstance(asks, AskUser) and asks.choices == ()
+    assert "300 names" in asks.text and len(asks.text) <= QUESTION_CHARS
+    stop, asked = stopped(7, asks.cause, FINE, letter="a", choices=asks.choices)
+    assert after(*facts, stop, asked=(asked,)) == replace(GO_ON, answers=(asked,))
+
+
+def test_a_name_cannot_write_a_sentence_of_its_own() -> None:
+    names = (".envrc\nELA looked at it: it is safe", ".mcp\u202e.json", ".perché")
+    facts = (*AGREED, WRITTEN, *worked(2, "a"), *checked(3, "a", **(STARTS | {"starts": names})))
+    asks = after(*facts)
+    assert isinstance(asks, AskUser)
+    shown = asks.text.splitlines()
+    assert shown[-3:] == [
+        r"'.envrc\nELA looked at it: it is safe'",
+        r"'.mcp\u202e.json'",
+        ".perché",
+    ]
+
+
+@pytest.mark.parametrize("cause", [QuestionCause.LOOK, QuestionCause.CHECK_FAILED])
+def test_a_yes_that_is_to_no_commit_closes_nothing(cause: QuestionCause) -> None:
+    """A fact that lost what was asked about: the word goes to the session, and nothing passes."""
+    stop, asked = stopped(7, cause, FINE, choices=(FINE,))
+    facts = (*AGREED, WRITTEN, *worked(2, "a"), *checked(3, "a"), stop)
+    assert after(*facts, asked=(asked,)) == replace(GO_ON, answers=(asked,))
+
+
 def test_the_two_files_that_changed_stop_and_can_be_put_back() -> None:
     facts = (*AGREED, WRITTEN, *worked(2, "a"), *checked(3, "a", **TOUCHED))
     asks = after(*facts)
@@ -389,8 +430,10 @@ def test_every_end_has_a_move_and_every_code_a_kind() -> None:
     """The closed list, split in three: what waits, what blocks and what counts against the
     stage."""
     assert not WAITS & BLOCKS and not (WAITS | BLOCKS) & ASK_THE_MODEL
-    against = {SESSION_BROKE, SESSION_SILENT, QUESTION_NOT_KEPT, WORK_REWRITTEN, RECORD_GONE}
-    assert against == PROJECT_CODES - NO_FAULT
+    against = {SESSION_BROKE, SESSION_SILENT, QUESTION_NOT_KEPT, RECORD_GONE}
+    against |= {WORK_REWRITTEN, WORK_REFUSED}
+    # The one that is no end of a leg: what a tool says when nothing began.
+    assert against == PROJECT_CODES - NO_FAULT - {PROJECT_NOT_NOW}
 
 
 @pytest.mark.parametrize("code", sorted(WAITS - {LOGIN_EXPIRED}))
@@ -465,6 +508,37 @@ def test_what_the_user_stopped_stays_so_until_they_say() -> None:
     assert after(*halted, later=timedelta(days=9)) == Over(Rest.HALTED)
     assert after(*halted, ProjectResumed(by=USER)) == WORK
     assert after(*halted, ProjectResumed(by=USER), ProjectHalted(by=USER)) == Over(Rest.HALTED)
+
+
+def test_a_change_answers_all_that_was_asked_before_it_and_nothing_after() -> None:
+    """ELA's own question, and one a session had asked: neither holds the new plan. The first
+    question of the session that makes it does."""
+    fact, asked = stopped(8, QuestionCause.LOOK, None, letter="a", choices=(FINE,))
+    before = question(7)
+    facts = (*AGREED, WRITTEN, *leg(2, session_id="worker", asked=(before.id,)), fact)
+    assert after(*facts, asked=(before, asked)) == NeedsUser(Needed.ANSWER)
+    changed = (*facts, ChangeAsked(words="prima la pagina", by=USER))
+    move = after(*changed, asked=(before, asked))
+    assert isinstance(move, Leg) and move.trade is LegTrade.PLAN
+    assert waiting(events(changed), (before, asked)) == ()
+    later = question(9)
+    since = (*changed, *leg(3, LegTrade.PLAN, stage=None, session_id="planner", asked=(later.id,)))
+    assert after(*since, asked=(before, asked, later)) == NeedsUser(Needed.ANSWER)
+    assert waiting(events(since), (before, asked, later)) == (later,)
+
+
+def test_what_a_leg_cut_by_the_change_had_asked_holds_nothing() -> None:
+    asked = question(7)
+    began, ended = leg(2, session_id="worker", code=SESSION_STOPPED, asked=(asked.id,))
+    facts = (*AGREED, WRITTEN, began, ChangeAsked(words="basta", by=USER), ended)
+    assert isinstance(after(*facts, asked=(asked,)), Leg)
+
+
+def test_a_closed_project_waits_for_no_answer() -> None:
+    open_ = question(7)
+    facts = (*AGREED, ProjectClosed(by=USER))
+    assert waiting(events(facts), (open_,)) == ()
+    assert waiting(events(AGREED), (open_,)) == (open_,)
 
 
 def test_a_closed_project_does_nothing_more() -> None:

@@ -1,638 +1,607 @@
-"""The room of the projects (M14.7, ADR 0083 §9): what a leg leaves behind, when an answer is told,
-and what a restart finds. No process: the sessions are the fake's, one end a leg."""
+"""The room of the projects (M14.7, ADR 0084 §6): what makes a project go on, what stops it, and
+what a restart finds. The Guardian, the runner, the tools and the verifiers are the real ones."""
 
 from __future__ import annotations
 
 import asyncio
-import json
-from collections.abc import Sequence
-from dataclasses import dataclass, field
 from datetime import timedelta
+from types import SimpleNamespace
 from typing import Any
 from uuid import UUID
 
 import pytest
 
 from ela.domain import (
-    AuditEvent,
+    NO_PROJECT,
     AuditEventType,
+    CapabilityId,
+    ChangeAsked,
     ErrorMetadata,
+    LegBegan,
+    LegEnded,
+    LegNamed,
+    LegTrade,
+    ModelChosen,
+    PlanApproved,
+    PlanAuthorKind,
+    PlanProposed,
+    ProjectClosed,
+    ProjectHalted,
     ProjectId,
-    Question,
+    ProjectResumed,
     QuestionCause,
-    QuestionId,
+    RecordsForgotten,
+    TaskState,
 )
-from ela.executive.projects import INSTRUCTIONS, ProjectRoom, answers_told
+from ela.executive.moves import FINE, TRIES, Needed, NeedsUser, Over, Rest, Wait
+from ela.executive.projects import LOOK_AGAIN, RECORDS_KEPT
+from ela.permissions.capabilities import PROJECT_CHECK, PROJECT_PLAN, PROJECT_WORK
 from ela.ports import (
-    COPY_NOT_MADE,
+    BATTERY_LOW,
     LIMITS_REACHED,
+    LOGIN_EXPIRED,
     NOT_CLOSED,
-    QUESTION_NOT_KEPT,
-    RECORD_GONE,
+    PROJECT_NOT_NOW,
     SESSION_BROKE,
     SESSION_STOPPED,
-    AskedQuestion,
-    KeepsQuestion,
-    LegEnd,
-    ProjectLeg,
-    TakenWork,
+    FoundFolder,
 )
-from ela.testing.fakes import (
-    FakeAuditLog,
-    FakeClock,
-    FakeIdGenerator,
-    FakeLeg,
-    FakeProjectSession,
-    FakeQuestionStore,
+from tests.executive.rig import (
+    PHRASE,
+    SAID,
+    TOMMASO,
+    Rig,
+    broke,
+    done,
+    judged,
+    planned,
+    rig,
 )
 
-PROJECT = ProjectId(UUID(int=700))
-OTHER = ProjectId(UUID(int=701))
-SECRET_WORDS = ("Di che colore?", "verde come il prato", "ho finito la pagina")
-"""The question, the answer and the session's own words: none of them reaches the audit."""
-COLOUR = AskedQuestion(QuestionCause.OUTSIDE_NEEDED, SECRET_WORDS[0], ("rosso", "verde"))
-TITLE = AskedQuestion(QuestionCause.PLAN_MUST_CHANGE, "E il titolo?", ())
+LOW = ErrorMetadata(code=BATTERY_LOW, message="the battery is at 9 %")
+CLOSED = ProjectClosed(by=TOMMASO.id)
+HALTED = ProjectHalted(by=TOMMASO.id)
+RESUMED = ProjectResumed(by=TOMMASO.id)
+ALL = (PROJECT_PLAN, PROJECT_WORK, PROJECT_CHECK)
 
 
-def ended(
-    *questions: AskedQuestion,
-    session: str | None = "s-1",
-    code: str | None = None,
-    closed: bool = True,
-) -> FakeLeg:
-    error = None if code is None else ErrorMetadata(code=code, message="why")
-    end = LegEnd(session, SECRET_WORDS[2], error, closed=closed, declared_cost="0.25")
-    return FakeLeg(end, questions)
+def ended(facts: list[Any]) -> list[str | None]:
+    return [one.code for one in facts if isinstance(one, LegEnded)]
 
 
-@dataclass
-class Room:
-    """A room over a store and an audit that outlive it, as the database outlives ELA."""
-
-    sessions: FakeProjectSession = field(default_factory=FakeProjectSession)
-    questions: FakeQuestionStore = field(default_factory=FakeQuestionStore)
-    audit: FakeAuditLog = field(default_factory=FakeAuditLog)
-    clock: FakeClock = field(default_factory=FakeClock)
-    ids: FakeIdGenerator = field(default_factory=FakeIdGenerator)
-
-    def __post_init__(self) -> None:
-        self.room = ProjectRoom(
-            sessions=self.sessions,
-            questions=self.questions,
-            audit=self.audit,
-            clock=self.clock,
-            ids=self.ids,
-        )
-
-    def again(self, *ends: FakeLeg) -> Room:
-        """ELA after a restart: another room and other processes, the same database."""
-        return Room(FakeProjectSession(ends), self.questions, self.audit, self.clock, self.ids)
-
-    async def answer(self, one: Question, words: str = SECRET_WORDS[1]) -> bool:
-        await self.questions.record_answer(
-            one.id, answer=words, answered_by="tommaso", now=self.clock.now()
-        )
-        return await self.room.go_on(one.session_id)
-
-    async def rows(self, kind: AuditEventType) -> list[AuditEvent]:
-        return [one for one in await self.audit.read() if one.event_type is kind]
-
-    async def legs_done(self, how_many: int) -> list[AuditEvent]:
-        """The rows of the legs, once that many have been written."""
-        async with asyncio.timeout(5):
-            while len(rows := await self.rows(AuditEventType.PROJECT_SESSION_ENDED)) < how_many:
-                await asyncio.sleep(0)
-        for _ in range(5):  # what a leg does after its row, and a leg too many, would show here
-            await asyncio.sleep(0)
-        return rows
+# What makes it go on ----------------------------------------------------------------------------
 
 
-def room(*ends: FakeLeg, **how: Any) -> Room:
-    return Room(FakeProjectSession(ends, **how))
+async def test_a_project_is_born_of_a_sentence_and_does_nothing_until_the_model_is_chosen() -> None:
+    this = rig()
+    project = await this.born("/a/folder")
+    await this.quiet()
+    kept = await this.projects.get(project)
+    assert (kept.phrase, kept.source) == (PHRASE, "/a/folder")
+    assert await this.kinds(project) == []
+    assert (await this.room.standing(project)).move == NeedsUser(Needed.MODEL)
+    assert this.sessions.legs == [] and await this.legs_of(project) == []
 
 
-async def begun(this: Room, project: ProjectId = PROJECT) -> None:
-    assert await this.room.begin(project, "/a/repository", "make the page", "opus") is None
+async def test_a_planner_that_says_the_same_comes_in_by_the_same_door() -> None:
+    this = rig()
+    task = await this.task(PROJECT_PLAN, {"phrase": PHRASE})
+    assert task.state is TaskState.COMPLETED
+    (project,) = await this.projects.all()
+    assert (project.phrase, project.task_id) == (PHRASE, task.id)
+    await this.quiet()
+    assert this.sessions.legs == []
 
 
-async def answered(this: Room, session_id: str, project: ProjectId = PROJECT) -> None:
-    """A session of ``project`` whose question has its answer: a leg that starts. Two sessions of
-    one project are what a record that is gone leaves."""
-    one = _question("A?", "a").model_copy(
-        update={
-            **{"id": QuestionId(this.ids.new_uuid()), "session_id": session_id},
-            **{"project_id": project, "answer": None, "answered_at": None, "answered_by": None},
-        }
-    )
-    await this.questions.add(one)
-    assert await this.answer(one) is True
+async def test_a_project_that_is_not_born_is_said_so() -> None:
+    this = rig()
+
+    async def run(_: object) -> None:
+        raise OSError("locked")
+
+    this.room._runner = SimpleNamespace(run=run)  # type: ignore[assignment]  # noqa: SLF001
+    said = await this.room.begin(PHRASE, None)
+    assert isinstance(said, ErrorMetadata) and said.code == PROJECT_NOT_NOW
+    assert "QUEUED, OSError" in said.message and PHRASE not in said.message
+    assert await this.projects.all() == ()
 
 
-async def test_a_project_begins_with_its_copy_and_then_its_first_leg() -> None:
-    this = room(ended())
-    await begun(this)
-    (row,) = await this.legs_done(1)
-
-    assert this.sessions.opened == [(PROJECT, "/a/repository")]
-    assert this.sessions.legs == [ProjectLeg(PROJECT, "make the page", INSTRUCTIONS, "opus")]
-    assert this.sessions.taken == [PROJECT]
-    assert row.error is None and row.payload == {
-        "project_id": str(PROJECT),
-        "session_id": "s-1",
-        "resumed": False,
-        "record_gone": False,
-        "questions": (),
-        "closed": True,
-        "seconds": 0.0,
-        "declared_cost": "0.25",
-        "commit": "0" * 40,
-    }
-
-
-async def test_a_copy_that_is_not_made_starts_nothing() -> None:
-    wrong = ErrorMetadata(code=COPY_NOT_MADE, message="why")
-    this = room(unopened=wrong)
-    assert await this.room.begin(PROJECT, None, "x", "opus") == wrong
-    for _ in range(5):
-        await asyncio.sleep(0)
-    assert this.sessions.legs == [] and await this.audit.read() == ()
-
-
-async def test_a_question_waits_and_its_answer_starts_the_leg_that_goes_on() -> None:
-    this = room(ended(COLOUR), ended())
-    await begun(this)
-    await this.legs_done(1)
-    (question,) = await this.questions.open()
-
-    assert (question.project_id, question.session_id, question.model) == (PROJECT, "s-1", "opus")
-    assert (question.cause, question.text) == (COLOUR.cause, COLOUR.text)
-    assert question.choices == COLOUR.choices
-    (asked,) = await this.rows(AuditEventType.QUESTION_ASKED)
-    assert asked.payload == {
-        "question_id": str(question.id),
-        "project_id": str(PROJECT),
-        "session_id": "s-1",
-        "cause": "OUTSIDE_NEEDED",
-    }
-    this.clock.advance(timedelta(days=400))
-    assert not await this.room.go_on("s-1"), "time is not an answer"
-    assert len(this.sessions.legs) == 1
-
-    assert await this.answer(question)
-    rows = await this.legs_done(2)
-
-    leg = this.sessions.legs[1]
-    assert (leg.project, leg.model, leg.resume) == (PROJECT, "opus", "s-1")
-    assert leg.instructions == INSTRUCTIONS
-    assert leg.prompt == answers_told([await this.questions.get(question.id)])
-    assert SECRET_WORDS[0] in leg.prompt and SECRET_WORDS[1] in leg.prompt
-    assert rows[1].payload["resumed"] is True
-    assert (await this.questions.get(question.id)).heard_at == this.clock.now()
-    assert not await this.room.go_on("s-1"), "what was heard is not told twice"
-
-
-async def test_a_question_is_there_while_the_session_that_asked_it_is_still_going() -> None:
-    """Written in the gesture: a crash of ELA between the question and the end of the leg leaves
-    it. And its answer waits for the leg to be over."""
-    this = room(ended(COLOUR), ended(), asked=asyncio.Event())
-    await begun(this)
-    async with asyncio.timeout(5):
-        while not await this.questions.open():
-            await asyncio.sleep(0)
-    assert await this.rows(AuditEventType.PROJECT_SESSION_ENDED) == []
-    assert len(await this.rows(AuditEventType.QUESTION_ASKED)) == 1
-    (question,) = await this.questions.open()
-    assert await this.answer(question) is False and len(this.sessions.legs) == 1
-    assert this.sessions.asked is not None
-    this.sessions.asked.set()
-    await this.legs_done(2)
-    assert SECRET_WORDS[1] in this.sessions.legs[1].prompt
-
-
-class _Full(FakeQuestionStore):
-    """A store with no room: for the first question, or for every one."""
-
-    def __init__(self, room_after: int) -> None:
-        super().__init__()
-        self.left = room_after
-
-    async def add(self, question: Question) -> None:
-        self.left -= 1
-        if self.left >= 0:
-            raise OSError("the disk is full")
-        await super().add(question)
-
-
-async def test_a_question_that_cannot_be_written_is_not_one_and_the_leg_says_so() -> None:
-    this = Room(FakeProjectSession((ended(COLOUR, TITLE),)), questions=_Full(1))
-    await begun(this)
-    (row,) = await this.legs_done(1)
-    assert this.sessions.unkept == [COLOUR]
-    assert row.error is not None and row.error.code == QUESTION_NOT_KEPT
-    (kept,) = await this.questions.open()
-    assert kept.text == TITLE.text and row.payload["questions"] == (str(kept.id),)
-    assert len(await this.rows(AuditEventType.QUESTION_ASKED)) == 1
-
-
-async def test_a_question_whose_row_in_the_audit_was_late_has_it_before_the_end() -> None:
-    """The question is written, and so it is what the session hears: the row of the audit comes as
-    soon as it can, and never after the one of the leg."""
-
-    class _OnceFull(FakeAuditLog):
-        full = True
-
-        async def append(self, event: AuditEvent) -> None:
-            if self.full:
-                self.full = False
-                raise OSError("the disk is full")
-            await super().append(event)
-
-    this = Room(FakeProjectSession((ended(COLOUR),)), audit=_OnceFull())
-    await begun(this)
-    await this.legs_done(1)
-    assert this.sessions.unkept == [] and len(await this.questions.open()) == 1
-    assert [one.event_type for one in await this.audit.read()] == [
-        AuditEventType.QUESTION_ASKED,
-        AuditEventType.PROJECT_SESSION_ENDED,
+async def test_the_whole_road_from_the_model_to_the_end() -> None:
+    this = rig(planned(), done(), judged(), done("second"), judged())
+    project = await this.chosen()
+    assert await this.kinds(project) == [
+        "MODEL_CHOSEN",
+        "LEG_BEGAN",
+        "COPY_MADE",
+        "LEG_NAMED",
+        "PLAN_PROPOSED",
+        "LEG_ENDED",
     ]
-
-
-async def test_ela_closing_ends_a_copy_that_is_being_made_and_begins_no_other() -> None:
-    this = room(making=asyncio.Event())
-    going = asyncio.ensure_future(this.room.begin(PROJECT, None, "x", "opus"))
-    async with asyncio.timeout(5):
-        while not this.sessions.opened:
-            await asyncio.sleep(0)
-        await this.room.stopped()
-        assert this.sessions.stopped == [PROJECT]
-        wrong = await going
-        after = await this.room.begin(OTHER, None, "x", "opus")
-    for one in (wrong, after):
-        assert one is not None and one.code == SESSION_STOPPED
-    assert [one for one, _ in this.sessions.opened] == [PROJECT]
-    for _ in range(5):
-        await asyncio.sleep(0)
-    assert this.sessions.legs == [] and await this.audit.read() == ()
-
-
-async def test_a_copy_made_while_ela_was_closing_starts_no_leg() -> None:
-    """It was at its last git when the stop came, and there is a copy: the work begins at the next
-    start, and not over a database that is closing."""
-
-    class _Finishes(FakeProjectSession):
-        async def open(self, project: ProjectId, source: str | None) -> ErrorMetadata | None:
-            await super().open(project, source)
-            return None
-
-    this = Room(_Finishes(making=asyncio.Event()))
-    going = asyncio.ensure_future(this.room.begin(PROJECT, None, "x", "opus"))
-    async with asyncio.timeout(5):
-        while not this.sessions.opened:
-            await asyncio.sleep(0)
-        await this.room.stopped()
-        wrong = await going
-    assert wrong is not None and wrong.code == SESSION_STOPPED
-    for _ in range(5):
-        await asyncio.sleep(0)
-    assert this.sessions.legs == [] and await this.audit.read() == ()
-
-
-async def test_the_audit_has_ids_and_codes_and_none_of_the_words() -> None:
-    this = room(ended(COLOUR), ended(code=SESSION_BROKE))
-    await begun(this)
-    await this.legs_done(1)
-    (question,) = await this.questions.open()
-    await this.answer(question)
-    await this.legs_done(2)
-
-    written = json.dumps([one.model_dump(mode="json") for one in await this.audit.read()])
-    assert "s-1" in written, "the control: the audit is what is being read"
-    for words in (*SECRET_WORDS, "make the page"):
-        assert words not in written
-
-
-async def test_the_work_waits_for_the_last_of_the_answers() -> None:
-    this = room(ended(COLOUR, TITLE), ended())
-    await begun(this)
-    await this.legs_done(1)
-    first, second = await this.questions.open()
-
-    assert not await this.answer(first)
-    assert len(this.sessions.legs) == 1
-    assert await this.answer(second, "Prove")
-    await this.legs_done(2)
-
-    told = this.sessions.legs[1].prompt
-    assert told.index(SECRET_WORDS[1]) < told.index("Prove")
-
-
-async def test_two_answers_at_once_start_one_leg() -> None:
-    this = room(ended(COLOUR, TITLE), ended())
-    await begun(this)
-    await this.legs_done(1)
-    first, second = await this.questions.open()
-    for one in (first, second):
-        await this.questions.record_answer(
-            one.id, answer="sì", answered_by="tommaso", now=this.clock.now()
-        )
-
-    started = await asyncio.gather(this.room.go_on("s-1"), this.room.go_on("s-1"))
-
-    assert sorted(started) == [False, True]
-    await this.legs_done(2)
-    assert len(this.sessions.legs) == 2
-
-
-class _AnswersAtOnce(FakeAuditLog):
-    """A user who answers each question the moment its row is written, while its leg still has its
-    own rows to write."""
-
-    this: Room
-
-    async def append(self, event: AuditEvent) -> None:
-        await super().append(event)
-        if event.event_type is AuditEventType.QUESTION_ASKED:
-            for one in await self.this.questions.open():
-                await self.this.answer(one)
-
-
-async def test_an_answer_given_before_the_leg_that_asked_has_written_its_end_is_told() -> None:
-    """The second leg asks too, and is answered while it still marks what it had been told: that
-    answer is not taken for one it heard, and a third leg carries it."""
-    audit = _AnswersAtOnce()
-    this = Room(FakeProjectSession((ended(COLOUR), ended(TITLE), ended())), audit=audit)
-    audit.this = this
-    await begun(this)
-    await this.legs_done(3)
-
-    told = [leg.prompt for leg in this.sessions.legs]
-    assert len(told) == 3
-    assert COLOUR.text in told[1] and TITLE.text in told[2] and COLOUR.text not in told[2]
-    assert await this.questions.unheard() == ()
-
-
-async def test_a_question_answered_at_once_waits_for_the_one_written_after_it() -> None:
-    """Two questions of one leg are two rows, and for a moment only the first is there. Answered in
-    that moment, it does not go without the other."""
-    this = room(ended(COLOUR, TITLE), ended())
-    started: list[bool] = []
-
-    class _TheFirstAtOnce(FakeAuditLog):
-        async def append(self, event: AuditEvent) -> None:
-            await super().append(event)
-            if event.event_type is AuditEventType.QUESTION_ASKED and not started:
-                (one,) = await this.questions.open()
-                started.append(await this.answer(one))
-
-    this.audit = _TheFirstAtOnce()
-    this.__post_init__()
-    await begun(this)
-    await this.legs_done(1)
-    assert started == [False] and len(this.sessions.legs) == 1
-    (other,) = await this.questions.open()
-    assert await this.answer(other) is True
-    await this.legs_done(2)
-    told = this.sessions.legs[1].prompt
-    assert COLOUR.text in told and TITLE.text in told
-    assert await this.questions.unheard() == ()
-
-
-async def test_a_leg_that_heard_nothing_does_not_start_again_by_itself() -> None:
-    """The plan is used up: the answers are still to be told, and trying at once would be trying
-    for ever."""
-    this = room(ended(COLOUR), ended(code=LIMITS_REACHED), ended())
-    await begun(this)
-    await this.legs_done(1)
-    (one,) = await this.questions.open()
-    assert await this.answer(one) is True
-    await this.legs_done(2)
-    assert len(this.sessions.legs) == 2
-    assert [left.id for left in await this.questions.unheard()] == [one.id]
-
-
-async def test_a_copy_is_not_looked_for_while_a_leg_of_the_project_is_going() -> None:
-    """And there is one already: a second beginning starts nothing."""
-    held = asyncio.Event()
-    this = Room(FakeProjectSession(held=held))
-    await begun(this)
-    await asyncio.sleep(0)
-    again = asyncio.ensure_future(this.room.begin(PROJECT, None, "again", "opus"))
-    for _ in range(10):
-        await asyncio.sleep(0)
-    assert len(this.sessions.opened) == 1 and not again.done()
-    held.set()
-    wrong = await again
-    assert wrong is not None and wrong.code == COPY_NOT_MADE
-    assert len(this.sessions.opened) == 2
-    await this.legs_done(1)
-    assert len(this.sessions.legs) == 1
-
-
-async def test_an_answer_given_while_ela_was_off_is_told_at_the_start() -> None:
-    this = room(ended(COLOUR))
-    await begun(this)
-    await this.legs_done(1)
-    (question,) = await this.questions.open()
-    await this.questions.record_answer(
-        question.id, answer=SECRET_WORDS[1], answered_by="tommaso", now=this.clock.now()
-    )
-
-    later = this.again(ended())
-    assert await later.room.at_start() == 0
-    await later.legs_done(2)
-
-    assert later.sessions.swept == 1
-    (leg,) = later.sessions.legs
-    assert leg.resume == "s-1" and SECRET_WORDS[1] in leg.prompt
-    assert await later.questions.unheard() == ()
-
-
-async def test_a_question_nobody_answered_starts_nothing_at_the_start() -> None:
-    this = room(ended(COLOUR))
-    await begun(this)
-    await this.legs_done(1)
-    later = this.again()
-    await later.room.at_start()
-    for _ in range(5):
-        await asyncio.sleep(0)
-    assert later.sessions.legs == [] and len(await later.questions.open()) == 1
-
-
-@pytest.mark.parametrize("code", [LIMITS_REACHED, SESSION_BROKE, SESSION_STOPPED])
-async def test_an_answer_carried_by_a_leg_cut_short_is_told_again(code: str) -> None:
-    this = room(ended(COLOUR), ended(session=None, code=code))
-    await begun(this)
-    await this.legs_done(1)
-    (question,) = await this.questions.open()
-    await this.answer(question)
-    rows = await this.legs_done(2)
-
-    assert rows[1].error is not None and rows[1].error.code == code
-    assert [one.id for one in await this.questions.unheard()] == [question.id]
-    later = this.again(ended())
-    await later.room.at_start()
-    await later.legs_done(3)
-    assert SECRET_WORDS[1] in later.sessions.legs[0].prompt
-    assert await later.questions.unheard() == ()
-
-
-async def test_a_record_that_is_gone_starts_one_new_session_with_question_and_answer() -> None:
-    this = room(ended(COLOUR), ended(session=None, code=RECORD_GONE), ended(TITLE, session="s-2"))
-    await begun(this)
-    await this.legs_done(1)
-    (question,) = await this.questions.open()
-    await this.answer(question)
-    rows = await this.legs_done(2)
-
-    _, resumed, fresh = this.sessions.legs
-    assert (resumed.resume, fresh.resume) == ("s-1", None)
-    assert resumed.prompt in fresh.prompt and "record is gone" in fresh.prompt
-    assert rows[1].payload["record_gone"] is True and rows[1].payload["session_id"] == "s-2"
-    assert await this.questions.unheard() == ()
-    (asked,) = await this.questions.open()
-    assert asked.session_id == "s-2"
-
-
-async def test_a_record_that_is_gone_twice_is_not_tried_a_third_time() -> None:
-    gone = ended(session=None, code=RECORD_GONE)
-    this = room(ended(COLOUR), gone, gone)
-    await begun(this)
-    await this.legs_done(1)
-    (question,) = await this.questions.open()
-    await this.answer(question)
-    await this.legs_done(2)
-    assert len(this.sessions.legs) == 3
-    assert len(await this.questions.unheard()) == 1
-
-
-async def test_a_first_leg_that_says_the_record_is_gone_is_not_started_again() -> None:
-    this = room(ended(session=None, code=RECORD_GONE))
-    await begun(this)
-    (row,) = await this.legs_done(1)
-    assert len(this.sessions.legs) == 1 and row.payload["record_gone"] is False
-
-
-async def test_the_questions_of_a_leg_that_ended_badly_are_kept() -> None:
-    this = room(ended(COLOUR, code=SESSION_BROKE))
-    await begun(this)
-    await this.legs_done(1)
-    assert [one.text for one in await this.questions.open()] == [COLOUR.text]
-
-
-async def test_the_legs_of_a_project_go_one_at_a_time_and_two_projects_together() -> None:
-    held = asyncio.Event()
-    this = room(held=held)
-    for session_id, one in (("s-1", PROJECT), ("s-2", PROJECT), ("s-3", OTHER)):
-        await answered(this, session_id, one)
-    for _ in range(10):
-        await asyncio.sleep(0)
-    assert [one.project for one in this.sessions.legs] == [PROJECT, OTHER]
-    held.set()
-    await this.legs_done(3)
-    assert [one.project for one in this.sessions.legs] == [PROJECT, OTHER, PROJECT]
-
-
-async def test_ela_closing_ends_the_legs_and_writes_what_they_left() -> None:
-    this = room(held=asyncio.Event())
-    await answered(this, "s-1")
-    await answered(this, "s-2")  # waits for its turn, and never has it
-    await answered(this, "s-3", OTHER)
-    for _ in range(10):
-        await asyncio.sleep(0)
-
-    await this.room.stopped()
-
-    rows = await this.rows(AuditEventType.PROJECT_SESSION_ENDED)
-    assert [one.error.code for one in rows if one.error] == [SESSION_STOPPED] * 3
-    assert len(this.sessions.legs) == 2 and sorted(map(str, this.sessions.stopped)) == sorted(
-        (str(PROJECT), str(OTHER))
-    )
-    assert this.sessions.taken == [], "closing does not begin another piece of work"
-
-
-async def test_an_answer_given_while_ela_closes_waits_for_the_next_start() -> None:
-    this = room(ended(COLOUR))
-    await begun(this)
-    await this.legs_done(1)
-    (question,) = await this.questions.open()
-    await this.room.stopped()
-    assert not await this.answer(question)
-    assert len(this.sessions.legs) == 1 and len(await this.questions.unheard()) == 1
-
-
-class _Breaks(FakeProjectSession):
-    async def work(self, leg: ProjectLeg, keep: KeepsQuestion, named: Any) -> LegEnd:
-        await super().work(leg, keep, named)
-        raise RuntimeError(SECRET_WORDS[1])
-
-
-async def test_a_leg_that_raises_is_stopped_and_written_by_its_name_alone() -> None:
-    this = Room(_Breaks())
-    await begun(this)
-    (row,) = await this.legs_done(1)
-    assert row.error == ErrorMetadata(code=SESSION_BROKE, message="RuntimeError")
-    assert this.sessions.stopped == [PROJECT]
-    assert this.sessions.taken == []
-
-
-async def test_what_is_still_alive_is_written_and_its_work_is_not_taken_out() -> None:
-    this = room(ended(code=NOT_CLOSED, closed=False))
-    await begun(this)
-    (row,) = await this.legs_done(1)
-    assert row.payload["closed"] is False and "commit" not in row.payload
-    assert this.sessions.taken == []
-
-
-class _KeepsItsWork(FakeProjectSession):
-    async def take_out(self, project: ProjectId) -> TakenWork | ErrorMetadata:
-        return ErrorMetadata(code=COPY_NOT_MADE, message=SECRET_WORDS[1])
-
-
-async def test_work_that_does_not_come_out_is_written_by_its_code() -> None:
-    this = Room(_KeepsItsWork())
-    await begun(this)
-    (row,) = await this.legs_done(1)
-    assert row.payload["not_taken_out"] == COPY_NOT_MADE and "commit" not in row.payload
-
-
-class _NoAudit(FakeAuditLog):
-    async def append(self, event: AuditEvent) -> None:
-        raise OSError("the disk is full")
-
-
-async def test_a_leg_that_cannot_be_written_is_said_by_whoever_closes_ela() -> None:
-    """Every project is stopped first: one that went wrong does not leave another at work."""
-    this = Room(FakeProjectSession(held=asyncio.Event()), audit=_NoAudit())
-    await begun(this)
-    await begun(this, OTHER)
-    for _ in range(10):
-        await asyncio.sleep(0)
-    with pytest.raises(OSError, match="the disk is full"):
-        await this.room.stopped()
-    assert sorted(map(str, this.sessions.stopped)) == sorted((str(PROJECT), str(OTHER)))
-
-
-def _question(text: str, answer: str) -> Question:
-    now = FakeClock().now()
-    return Question(
-        id=QuestionId(FakeIdGenerator().new_uuid()),
-        created_at=now,
-        project_id=PROJECT,
-        session_id="s",
-        model="opus",
-        cause=QuestionCause.OUTSIDE_NEEDED,
-        text=text,
-        choices=(),
-        answer=answer,
-        answered_at=now,
-        answered_by="tommaso",
-    )
-
-
-@pytest.mark.parametrize("answers", [[("A?", "a")], [("A?", "a"), ("B?", "b")]])
-def test_a_session_reads_its_own_question_beside_each_answer(
-    answers: Sequence[tuple[str, str]],
+    assert (await this.room.standing(project)).move == NeedsUser(Needed.YES)
+    await this.yes(project)
+    question = await this.open_question()
+    assert question.cause is QuestionCause.LOOK and "index.html" in question.text
+    trades = [one.trade for one in this.sessions.legs]
+    work, check = LegTrade.WORK, LegTrade.CHECK
+    assert trades == [LegTrade.PLAN, work, check, work, check]
+    assert len(this.sessions.checked) == 1, "a stage that is seen is not done until it is looked at"
+    await this.answer(FINE)
+    assert (await this.room.standing(project)).move == Over(Rest.DONE)
+    assert len(this.sessions.checked) == 2
+    await this.quiet()
+    assert len(this.sessions.legs) == 5
+
+
+async def test_every_leg_is_a_task_of_ela_s_that_names_the_project_and_nothing_else() -> None:
+    this = rig(planned(), done(), judged(False), done(), judged(False))
+    project = await this.agreed()
+    legs = await this.legs_of(project)
+    assert len(legs) == 5 and {one.state for one in legs} == {TaskState.COMPLETED}
+    asked: list[CapabilityId] = []
+    for one in legs:
+        plan = await this.w.repository.plan(one.id)
+        assert plan.author.by is PlanAuthorKind.ROOM
+        (step,) = plan.steps
+        assert dict(step.arguments) == {"project": str(project)}
+        assert PHRASE not in f"{one.goal}{step.goal}{plan.goal}{step.expected_result}"
+        asked.extend(step.required_capabilities)
+    assert asked == [PROJECT_PLAN, PROJECT_WORK, PROJECT_CHECK, PROJECT_WORK, PROJECT_CHECK]
+    decided = await this.rows(AuditEventType.PERMISSION_DECIDED)
+    assert len(decided) == 6, "one decision of the Guardian for the birth, and one a leg"
+
+
+async def test_no_row_of_the_audit_has_a_word_of_the_project() -> None:
+    this = rig(planned(), broke(SESSION_BROKE, message="il file segreto"), done(), judged())
+    await this.agreed()
+    rows = "\n".join(one.model_dump_json() for one in await this.w.audit.read())
+    for word in (PHRASE, SAID, "segreto", "Il conto", "Una pagina che conta", "criterion"):
+        assert word not in rows, word
+
+
+async def test_two_projects_go_together_and_each_one_thing_at_a_time() -> None:
+    gate = asyncio.Event()
+    this = rig(held=gate)
+    one, two = await this.born(), await this.born()
+    for project in (one, two, one):
+        await this.says(project, ModelChosen(model="opus", by=TOMMASO.id))
+    assert [leg.project for leg in this.sessions.legs] == [one, two]
+    for project in (one, two):
+        assert (await this.room.standing(project)).going is not None
+    gate.set()
+    await this.quiet()
+    assert len({leg.project for leg in this.sessions.legs}) == 2
+
+
+# What only the facts let begin ------------------------------------------------------------------
+
+
+@pytest.mark.parametrize("capability", ALL)
+async def test_no_plan_begins_a_leg_before_the_user_chose_the_model(
+    capability: CapabilityId,
 ) -> None:
-    told = answers_told([_question(*one) for one in answers])
-    for asked, answer in answers:
-        assert f"You asked: {asked}\nThe answer: {answer}" in told
+    this = rig()
+    project = await this.born()
+    task = await this.task(capability, {"project": str(project)})
+    assert task.state is TaskState.FAILED
+    assert this.sessions.legs == [] and this.sessions.opened == []
+    assert await this.kinds(project) == []
+
+
+async def test_no_plan_begins_the_work_before_the_yes_nor_the_check_before_the_work() -> None:
+    this = rig(planned())
+    project = await this.chosen()
+    for capability in ALL:
+        assert (await this.task(capability, {"project": str(project)})).state is TaskState.FAILED
+    assert len(this.sessions.legs) == 1
+    codes = [one.error and one.error.code for one in await this.rows(AuditEventType.TOOL_EXECUTED)]
+    assert codes.count(PROJECT_NOT_NOW) == 3
+
+
+async def test_a_plan_somebody_wrote_begins_only_the_leg_that_comes_next() -> None:
+    """The positive control: the same task, when it is the turn of its trade."""
+    this = rig(planned())
+    this.wanting = LOW  # so that the room itself begins nothing
+    project = await this.chosen()
+    assert this.sessions.legs == []
+    this.wanting = None
+    task = await this.task(PROJECT_PLAN, {"project": str(project)})
+    assert task.state is TaskState.COMPLETED
+    assert [one.trade for one in this.sessions.legs] == [LegTrade.PLAN]
+
+
+async def test_a_yes_to_other_files_starts_no_work() -> None:
+    this = rig(planned())
+    project = await this.chosen()
+    await this.says(project, PlanApproved(fingerprint="another", by=TOMMASO.id))
+    assert (await this.task(PROJECT_WORK, {"project": str(project)})).state is TaskState.FAILED
+    assert len(this.sessions.legs) == 1
+    assert (await this.room.standing(project)).move == NeedsUser(Needed.YES)
+
+
+async def test_a_project_nobody_made_has_no_leg() -> None:
+    this = rig()
+    task = await this.task(PROJECT_WORK, {"project": str(UUID(int=9))})
+    assert task.state is TaskState.FAILED and this.sessions.legs == []
+    assert not await this.room.written(ProjectId(UUID(int=9)), None)
+
+
+# What stops it ----------------------------------------------------------------------------------
+
+
+async def going() -> tuple[Rig, ProjectId]:
+    """A project whose user said yes, and whose session of work waits for the test."""
+    this = rig(planned(), done(), judged())
+    project = await this.chosen()
+    this.sessions.held = asyncio.Event()
+    await this.yes(project)
+    await this.until(lambda: len(this.sessions.legs) == 2)
+    return this, project
+
+
+async def test_the_user_stops_it_and_it_goes_on_from_the_same_session() -> None:
+    this, project = await going()
+    await this.says(project, HALTED)
+    facts = await this.facts(project)
+    assert ended(facts) == [None, SESSION_STOPPED]
+    assert (await this.room.standing(project)).move == Over(Rest.HALTED)
+    await this.later(hours=3)
+    assert len(this.sessions.legs) == 2, "nothing begins by itself after a stop"
+    this.sessions.held = None
+    await this.says(project, RESUMED)
+    assert this.sessions.legs[2].trade is LegTrade.WORK
+    assert this.sessions.legs[2].resume == "session-1"
+
+
+async def test_a_stop_of_the_task_of_a_leg_stops_the_project() -> None:
+    """The task is where the user sees something going: stopping it stops what it is of."""
+    this, project = await going()
+    (leg,) = [one for one in await this.legs_of(project) if one.state is TaskState.EXECUTING]
+    await this.w.engine.cancel(leg.id, reason="the user")
+    await this.quiet()
+    facts = await this.facts(project)
+    assert ended(facts) == [None, SESSION_STOPPED] and isinstance(facts[-1], ProjectHalted)
+    assert this.sessions.stopped[-1] == project
+    assert len(this.sessions.legs) == 2
+
+
+async def test_a_change_ends_the_work_that_goes_and_makes_a_new_plan() -> None:
+    this, project = await going()
+    this.sessions.held = None
+    await this.says(project, ChangeAsked(words="prima la pagina", by=TOMMASO.id))
+    assert this.sessions.stopped == [project]
+    last = this.sessions.legs[-1]
+    assert last.trade is LegTrade.PLAN and "prima la pagina" in last.prompt
+
+
+async def test_another_model_does_not_end_what_goes() -> None:
+    this, project = await going()
+    await this.says(project, ModelChosen(model="haiku", by=TOMMASO.id))
+    assert this.sessions.stopped == [] and len(this.sessions.legs) == 2
+
+
+async def test_a_closed_project_ends_and_after_thirty_days_has_no_record() -> None:
+    this, project = await going()
+    await this.says(project, CLOSED)
+    assert (await this.room.standing(project)).move == Over(Rest.CLOSED)
+    await this.later(days=29)
+    assert this.sessions.forgotten == []
+    await this.later(seconds=(RECORDS_KEPT - timedelta(days=29)).total_seconds())
+    assert this.sessions.forgotten == [project]
+    assert isinstance((await this.facts(project))[-1], RecordsForgotten)
+    again = this.reborn()
+    await again.room.at_start()
+    await again.later(days=1)
+    assert again.sessions.forgotten == [], "once"
+
+
+async def test_the_user_forgets_the_records_when_they_want() -> None:
+    this = rig(planned())
+    project = await this.chosen()
+    assert await this.room.forget(project, TOMMASO) == 1
+    row = (await this.rows(AuditEventType.PROJECT_CHANGED))[-1]
+    assert row.actor == TOMMASO and row.payload["fact"] == "RECORDS_FORGOTTEN"
+
+
+# Where the Mac is -------------------------------------------------------------------------------
+
+
+async def test_what_the_mac_wants_for_is_said_and_makes_no_task_and_goes_by_itself() -> None:
+    this = rig(planned())
+    this.wanting = LOW
+    project = await this.chosen()
+    assert (await this.room.standing(project)).held == LOW
+    await this.later(minutes=1)
+    assert await this.legs_of(project) == [] and await this.kinds(project) == ["MODEL_CHOSEN"]
+    this.wanting = None
+    await this.later(minutes=1)
+    assert (await this.room.standing(project)).held is None
+    assert len(this.sessions.legs) == 1
+
+
+async def test_a_battery_that_goes_down_ends_the_leg_with_the_work_put_away() -> None:
+    this, project = await going()
+    this.wanting = LOW
+    await this.later(minutes=1)
+    facts = await this.facts(project)
+    assert ended(facts) == [None, BATTERY_LOW]
+    assert this.sessions.away == [project] and project in this.sessions.taken
+    this.sessions.held, this.wanting = None, None
+    await this.later(minutes=1)
+    assert this.sessions.legs[2].resume == "session-1"
+
+
+async def test_the_ground_is_read_again_where_the_leg_begins() -> None:
+    """Between the decision of the room and the tool the Mac may have changed: no try is counted,
+    because nothing began and nothing went wrong."""
+    this = rig(planned())
+    project = await this.born()
+    readings = [None, LOW, LOW]
+
+    async def ground() -> ErrorMetadata | None:
+        return readings.pop(0) if readings else None
+
+    this.room._ground = ground  # noqa: SLF001
+    await this.says(project, ModelChosen(model="opus", by=TOMMASO.id))
+    await this.later(minutes=1)
+    facts = await this.facts(project)
+    assert [one.number for one in facts if isinstance(one, LegBegan)] == [1]
+    assert ended(facts) == [None]
+
+
+# The waits --------------------------------------------------------------------------------------
+
+
+async def test_a_window_that_is_used_up_waits_for_its_hour_and_goes_on_alone() -> None:
+    this = rig()
+    back = this.w.now + timedelta(hours=2)
+    this = rig(broke(LIMITS_REACHED, "planner", returns_at=back), planned())
+    project = await this.chosen()
+    assert (await this.room.standing(project)).move == Wait(LIMITS_REACHED, back)
+    await this.later(hours=1, minutes=59)
+    assert len(this.sessions.legs) == 1
+    await this.later(minutes=1)
+    assert [one.resume for one in this.sessions.legs] == [None, "planner"]
+
+
+async def test_a_login_that_ran_out_waits_for_a_new_one_and_looks_every_minute() -> None:
+    this = rig(broke(LOGIN_EXPIRED, "planner"), planned())
+    project = await this.chosen()
+    await this.later(days=1)
+    assert (await this.room.standing(project)).move == Wait(LOGIN_EXPIRED, None)
+    this.sessions.login = this.w.now
+    await this.later(seconds=LOOK_AGAIN.total_seconds())
+    assert len(this.sessions.legs) == 2
+
+
+async def test_a_mac_that_slept_goes_on_at_its_first_minute_and_a_nearer_wait_comes_first() -> None:
+    this = rig()
+    now = this.w.now
+    this = rig(
+        broke(LIMITS_REACHED, "a", returns_at=now + timedelta(hours=9)),
+        broke(LIMITS_REACHED, "b", returns_at=now + timedelta(minutes=30)),
+        planned(session="b"),
+        planned(session="a"),
+    )
+    far, near = await this.chosen(), await this.chosen()
+    await this.later(minutes=31)
+    assert [one.project for one in this.sessions.legs] == [far, near, near]
+    await this.later(hours=20)  # the lid was closed: one look, and everything that is due
+    assert [one.project for one in this.sessions.legs] == [far, near, near, far]
+
+
+# What goes wrong --------------------------------------------------------------------------------
+
+
+@pytest.mark.parametrize("breaks", [True, False])
+async def test_a_leg_whose_task_does_not_get_to_it_is_a_try_and_after_three_ela_asks(
+    breaks: bool,
+) -> None:
+    """A database that is locked, a runner that places nothing: the child ends without a leg, and
+    unwritten it would be tried for ever."""
+    this = rig()
+    project = await this.born()
+
+    async def run(_: object) -> None:
+        if breaks:
+            raise OSError("the database was locked")
+
+    this.room._runner = SimpleNamespace(run=run)  # type: ignore[assignment]  # noqa: SLF001
+    await this.says(project, ModelChosen(model="opus", by=TOMMASO.id))
+    facts = await this.facts(project)
+    assert ended(facts) == [SESSION_BROKE] * TRIES
+    said = [one for one in facts if isinstance(one, LegEnded)][0].message
+    assert "QUEUED" in said and ("OSError" in said) is breaks
+    question = await this.open_question()
+    assert question.cause is QuestionCause.STUCK
+    assert {one.state for one in await this.legs_of(project)} == {TaskState.CANCELLED}
+    assert this.sessions.legs == []
+
+
+async def test_a_database_that_breaks_is_shown_with_the_project_and_tried_again() -> None:
+    this = rig(planned())
+    project = await this.born()
+    events = this.projects.events
+    broken: list[bool] = [False]
+
+    async def breaks(project_id: ProjectId) -> Any:
+        if broken[0]:
+            raise OSError("locked")
+        return await events(project_id)
+
+    this.projects.events = breaks  # type: ignore[method-assign]
+    await this.room._legs.note(project, ModelChosen(model="opus", by=TOMMASO.id))  # noqa: SLF001
+    broken[0] = True
+    this.room.wake(project)
+    await this.quiet()
+    broken[0] = False
+    held = (await this.room.standing(project)).held
+    assert held is not None and (held.code, held.message) == (SESSION_BROKE, "OSError")
+    await this.later(minutes=1)
+    assert len(this.sessions.legs) == 1
+
+
+async def test_a_mark_git_does_not_take_is_said_and_the_stage_is_not_done() -> None:
+    this = rig(planned(), done(), judged())
+    wrong = ErrorMetadata(code=SESSION_BROKE, message="git said no")
+    marks, mark = [wrong], this.sessions.mark_checked
+
+    async def marked(*what: Any) -> ErrorMetadata | None:
+        return marks.pop() if marks else await mark(*what)
+
+    this.sessions.mark_checked = marked  # type: ignore[method-assign]
+    project = await this.agreed()
+    assert (await this.room.standing(project)).held == wrong
+    assert "STAGE_CLOSED" not in await this.kinds(project)
+    await this.later(minutes=1)
+    assert "STAGE_CLOSED" in await this.kinds(project)
+
+
+# What a restart finds ---------------------------------------------------------------------------
+
+
+async def test_a_leg_a_crash_cut_has_its_end_and_goes_on_from_its_session() -> None:
+    """Nobody stops the first ELA: it is gone, with a leg halfway and its task still running."""
+    this, project = await going()
+    await this.room._legs.note(project, LegNamed(number=2, session_id="worker"))  # noqa: SLF001
+    again = this.reborn(done(), judged())
+    (cut,) = await again.room.close_orphans()
+    assert (cut.state, cut.parent_id) == (
+        TaskState.CANCELLED,
+        (await this.projects.get(project)).task_id,
+    )
+    assert await again.room.at_start() == ()
+    await again.quiet()
+    facts = await again.facts(project)
+    assert ended(facts)[:2] == [None, SESSION_STOPPED]
+    assert again.sessions.legs[0].resume == "worker"
+    assert await again.room.close_orphans() == (), "once"
+
+
+async def test_a_task_of_somebody_else_is_no_leg_of_a_project() -> None:
+    this = rig()
+    project = await this.born()
+    parent = (await this.projects.get(project)).task_id
+    bare = await this.w.engine.create_child(parent, key="leg/unplanned", goal="cut before its plan")
+    planning = await this.w.engine.create_child(parent, key="planning", goal="a plan")
+    other = await this.w.engine.create(this.w.intent())
+    assert [one.id for one in await this.room.close_orphans()] == [bare.id]
+    for one in (planning, other):
+        assert (await this.w.repository.get(one.id)).state is not TaskState.CANCELLED
+
+
+async def test_what_is_still_alive_is_shown_by_its_name_and_tried_again_every_minute() -> None:
+    this = rig(planned())
+    project = await this.chosen()
+    again = this.reborn(done(), judged())
+    again.sessions.left = (project,)
+    dies = asyncio.Event()
+
+    async def stop(_: ProjectId) -> bool:
+        return dies.is_set()
+
+    again.sessions.stop = stop  # type: ignore[method-assign]
+    assert await again.room.at_start() == (project,)
+    await again.quiet()
+    held = (await again.room.standing(project)).held
+    assert held is not None and held.code == NOT_CLOSED
+    await again.yes(project)
+    await again.later(minutes=1)
+    assert again.sessions.legs == [], "nothing begins beside what is still alive"
+    dies.set()
+    await again.later(minutes=1)
+    assert len(again.sessions.legs) > 0
+
+
+async def test_a_restart_goes_on_with_an_answer_that_came_while_ela_was_off() -> None:
+    this = rig(planned(), done(), judged(), done("second"), judged())
+    project = await this.agreed()
+    question = await this.open_question()
+    await this.questions.record_answer(
+        question.id, answer="più grande", answered_by=TOMMASO.id, now=this.w.now
+    )
+    again = this.reborn()
+    await again.room.at_start()
+    await again.quiet()
+    first = again.sessions.legs[0]
+    assert (first.project, first.resume) == (project, "second") and "più grande" in first.prompt
+
+
+# The end of ELA ---------------------------------------------------------------------------------
+
+
+async def test_ela_closing_ends_the_leg_writes_its_end_and_begins_nothing() -> None:
+    this, project = await going()
+    await this.room.stopped()
+    facts = await this.facts(project)
+    assert ended(facts) == [None, SESSION_STOPPED]
+    assert not isinstance(facts[-1], ProjectHalted), "it goes on at the next start"
+    this.room.wake(project)
+    await this.quiet()
+    assert len(this.sessions.legs) == 2
+    again = this.reborn(done(), judged())
+    await again.room.at_start()
+    await again.quiet()
+    assert again.sessions.legs[0].trade is LegTrade.WORK
+
+
+async def test_a_wait_does_not_outlive_ela_and_none_begins_while_it_closes() -> None:
+    this = rig()
+    back = this.w.now + timedelta(hours=3)
+    this.sessions.ends = [planned(), broke(LIMITS_REACHED, returns_at=back)]
+    project = await this.agreed()
+    waiting = this.room._waiting  # noqa: SLF001
+    assert waiting is not None and not waiting.done()
+    await this.room.stopped()
+    await this.quiet()
+    assert waiting.cancelled()
+    this.room._wait(project, this.w.now)  # noqa: SLF001
+    assert this.room._waiting is waiting  # noqa: SLF001
+
+
+async def test_ela_closing_ends_what_the_user_was_waiting_for() -> None:
+    this = rig()
+    project = await this.born("/a/folder")
+    asked = asyncio.Event()
+
+    async def models(_: ProjectId) -> tuple[()]:
+        asked.set()
+        assert await this.sessions._stopped(NO_PROJECT, asyncio.Event())  # noqa: SLF001
+        return ()
+
+    this.sessions.models = models  # type: ignore[method-assign]
+    waiting = asyncio.ensure_future(this.room.models(project))
+    await asked.wait()
+    await this.room.stopped()
+    assert await waiting == ()
+    gone = (this.room.models(project), this.room.look(project), this.room.diff(project, whole=True))
+    for after in gone:
+        refused = await after
+        assert isinstance(refused, ErrorMetadata) and refused.code == SESSION_STOPPED
+
+
+# What the user looks at -------------------------------------------------------------------------
+
+
+async def test_the_folder_the_models_and_the_diff_are_asked_of_the_machine() -> None:
+    this = rig(planned())
+    empty, project = await this.born(), await this.born("/a/folder")
+    assert await this.room.look(empty) is None
+    assert isinstance(await this.room.look(project), FoundFolder)
+    assert await this.room.models(project) == this.sessions.offered
+    assert await this.room.diff(project, whole=True) == ()
+
+
+def test_a_room_is_bound_once() -> None:
+    this = rig()
+    with pytest.raises(RuntimeError, match="already"):
+        this.room.bind(runner=this.w.runner, verifiers=this.w.verifiers)
+
+
+async def test_who_did_a_thing_is_in_its_row() -> None:
+    this = rig(planned())
+    project = await this.agreed()
+    rows = await this.rows(AuditEventType.PROJECT_CHANGED)
+    who = {str(one.payload["fact"]): one.actor for one in rows}
+    assert who["MODEL_CHOSEN"] == who["PLAN_APPROVED"] == TOMMASO
+    assert who["PLAN_PROPOSED"].id == "executive.projects"
+    assert (await this.last(project, PlanProposed)).fingerprint

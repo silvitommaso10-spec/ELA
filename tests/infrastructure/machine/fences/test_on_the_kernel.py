@@ -445,7 +445,9 @@ async def test_what_leaves_its_group_and_its_session_is_found_by_its_mark(
         said = one.places.copy / "pid"
         await until(said.exists, "the program that let go of everything")
         pids.append(int(said.read_text(encoding="utf-8")))
+    assert made.shop.lives() and other.shop.lives()
     assert await made.shop.close() is True
+    assert not made.shop.lives() and other.shop.lives()
     with pytest.raises(ProcessLookupError):
         os.kill(pids[0], 0)
     os.kill(pids[1], 0)  # still there

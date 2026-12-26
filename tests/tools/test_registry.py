@@ -25,6 +25,11 @@ from ela.permissions import (
     TERMINAL_RUN,
     catalogue_v01,
 )
+from ela.permissions.capabilities import (
+    PROJECT_CHECK,
+    PROJECT_PLAN,
+    PROJECT_WORK,
+)
 from ela.permissions.rows import LAUNCHES_A_PROGRAM
 from ela.ports import AlreadyExistsError
 from ela.testing.fakes import (
@@ -36,6 +41,7 @@ from ela.testing.fakes import (
     FakeModelProvider,
     FakeModelRouter,
     FakeProbe,
+    FakeProjectWork,
     FakeProviderRegistry,
     FakeScreenCapture,
     FakeSpeech,
@@ -271,6 +277,7 @@ def _production(
         browser=a_browser(),
         gestures=a_room(),
         sessions=a_session(),
+        projects=FakeProjectWork(),
         gateway=GATEWAY,
         accounts=an_account_browser(),
         vault=a_door(),
@@ -288,6 +295,7 @@ def _production(
         browser_seconds=SECONDS,
         gestures=a_room(),
         sessions=a_session(),
+        projects=FakeProjectWork(),
         audit=FakeAuditLog(),
         accounts=an_account_browser(),
         protected={},
@@ -328,6 +336,9 @@ def test_the_production_registries_are_v01_plus_what_came_after(tmp_path: Path) 
         BROWSER_DOWNLOAD_AS_YOU,
         BROWSER_UPLOAD,
         BROWSER_UPLOAD_AS_YOU,
+        PROJECT_PLAN,
+        PROJECT_WORK,
+        PROJECT_CHECK,
     ]
     assert {v.capability_id for v in verifiers.verifiers()} == {
         t.capability_id for t in tools.tools()

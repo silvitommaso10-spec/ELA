@@ -13,7 +13,14 @@ from uuid import UUID
 import pytest
 
 from ela.composition import ConfigurationError, Ela, Settings, build, fences, root
-from ela.domain import AuditEventType, ProjectId
+from ela.composition.system import charge_nobody_reads
+from ela.devices.local import LOCAL_USER
+from ela.domain import (
+    AuditEventType,
+    ErrorMetadata,
+    ModelChosen,
+    ProjectId,
+)
 from ela.infrastructure.machine.fences.session import FencedProjectSession, NoProjects
 from ela.infrastructure.machine.fences.starter import profile_text
 from ela.infrastructure.machine.fences.workshop import Workshop
@@ -122,13 +129,17 @@ async def test_ela_closing_ends_the_work_while_there_is_a_database_to_write_it_i
     await create_schema(database_url(tmp_path))
     sessions = FakeProjectSession(held=asyncio.Event())
     monkeypatch.setattr(root, "project_sessions", lambda *_: sessions)
+    monkeypatch.setattr(root, "charge_reading", lambda _: charge_nobody_reads)
     ela = await build(Settings.load())
-    await ela.projects.begin(PROJECT, None, "make a page", "opus")
-    async with asyncio.timeout(5):
+    project = await ela.projects.begin("make a page", None)
+    assert not isinstance(project, ErrorMetadata), project
+    chosen = ModelChosen(model="opus", by=str(LOCAL_USER.id))
+    assert await ela.projects.take(project, chosen, LOCAL_USER) is None
+    async with asyncio.timeout(20):
         while not sessions.legs:
             await asyncio.sleep(0)
     await ela.aclose()
-    assert sessions.stopped == [PROJECT]
+    assert sessions.stopped == [project]
 
     after = await build(Settings.load())
     try:
@@ -140,7 +151,7 @@ async def test_ela_closing_ends_the_work_while_there_is_a_database_to_write_it_i
 
 async def test_a_start_up_ends_what_a_crash_left_of_the_projects(ela: Ela) -> None:
     """On the real port: no folder of a project, nothing to end, nothing to go on from."""
-    assert await ela.projects.at_start() == 0
+    assert await ela.projects.at_start() == ()
 
 
 # ----------------------------------------------------------------------------------------

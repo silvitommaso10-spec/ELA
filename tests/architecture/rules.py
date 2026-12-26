@@ -740,11 +740,18 @@ BASE_TOOL_MODULE = Path("tools") / "base.py"
 PLAN_METHOD = "plan"
 PLAN_RECEIVERS = frozenset({"engine", "_engine"})
 PLAN_DOORS = frozenset(
-    {Path("api") / "tasks.py", Path("executive") / "planner.py", Path("executive") / "sessions.py"}
+    {
+        Path("api") / "tasks.py",
+        Path("executive") / "planner.py",
+        Path("executive") / "sessions.py",
+        Path("executive") / "projects.py",
+    }
 )
 #: The third door since M14.3 (ADR 0060): the room of the guided sessions plans the child task of a
 #: gesture — one step, the capability the model asked for, the catalogue's risk, the session's
 #: sites as ``within`` — and the slug stays the one of M14.2, read with ADR 0060 beside it.
+#: The fourth since M14.7 (ADR 0084 §6): the room of the projects plans the child task of a leg —
+#: one step, whose one argument is the project — and the task a project is born in.
 #: Rule 66 (M13.12, ADR 0062): a policy of §59 is born only at the route of its creation. Three
 #: parts: outside :data:`POLICY_ROUTE` nobody calls :data:`POLICY_FACTORY`; nobody saves a grant
 #: (``.grant(``, **on any receiver** since M13.14 — answer 33 of the review of its SPEC, ADR 0068:
@@ -1892,7 +1899,9 @@ def check_plans_enter_by_two_doors(pkg_root: Path) -> list[Violation]:
     hand, which passes the executor's preconditions first; and the Planner, for the plan the model
     wrote, which passes the same and the Guardian's arguments. **Since M14.3 a third** (ADR 0060):
     the room of the guided sessions, for the one step of a gesture, written by ELA from the
-    catalogue and narrowed to the session's sites. A fourth caller would be a fourth way in.
+    catalogue and narrowed to the session's sites. **Since M14.7 a fourth** (ADR 0084 §6): the room
+    of the projects, for the one step of a leg, which names the project and nothing else. A fifth
+    caller would be a fifth way in.
     Reported: a call to ``.plan(`` whose receiver is named in :data:`PLAN_RECEIVERS` —
     ``ela.engine``, ``self._engine``, ``engine``. A heuristic on names, like rules 16 and 17:
     ``repository.plan(…)``, the read, has another receiver.

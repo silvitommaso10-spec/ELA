@@ -15,7 +15,11 @@ import pytest
 
 from ela.domain import RiskLevel
 from ela.permissions import MAX_RISK, RISK_POLICY, Rule, production_catalogue
-from ela.testing.fakes import FakeAuditLog, FakeModelRouter
+from ela.testing.fakes import (
+    FakeAuditLog,
+    FakeModelRouter,
+    FakeProjectWork,
+)
 from ela.tools import (
     FS_READ,
     FS_WRITE,
@@ -64,6 +68,7 @@ def verifiers_today(tmp_path: Path):  # type: ignore[no-untyped-def]
         browser_seconds=SECONDS,
         gestures=a_room(),
         sessions=a_session(),
+        projects=FakeProjectWork(),
         audit=FakeAuditLog(),
         accounts=an_account_browser(),
         protected={},

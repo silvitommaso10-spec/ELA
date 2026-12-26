@@ -53,6 +53,8 @@ _UPLOAD: Final = {
     "purpose": "la prova",
 }
 
+_LEG: Final = {"project": "0c10e830-1f75-4a97-9d94-405d2c5f1ec5"}
+
 CALLS: Final[dict[str, dict[str, Any]]] = {
     "core.echo": {"message": "ciao"},
     "workspace.write_note": {"path": f"{DEFAULT_NOTES_SCOPE}/a.md", "body": "x"},
@@ -91,4 +93,7 @@ CALLS: Final[dict[str, dict[str, Any]]] = {
     "browser.download_as_you": _DOWNLOAD,
     "browser.upload": _UPLOAD,
     "browser.upload_as_you": _UPLOAD,
+    "project.plan": {"phrase": "una pagina con gli orari"},
+    "project.work": _LEG,
+    "project.check": _LEG,
 }

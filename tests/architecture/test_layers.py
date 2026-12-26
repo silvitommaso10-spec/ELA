@@ -309,8 +309,8 @@ def test_the_orchestrator_really_has_no_way_to_reach_the_task_engine() -> None:
     assert not any(name.startswith("ela.executive") for name in imported)
 
 
-def test_the_two_doors_of_a_plan_really_open_it() -> None:
-    """Rule 62 would hold vacuously if neither door called ``engine.plan``: both do (M14.2)."""
+def test_every_door_of_a_plan_really_opens_it() -> None:
+    """Rule 62 would hold vacuously if a door did not call ``engine.plan``: every one does."""
     for door in sorted(PLAN_DOORS):
         text = (PACKAGE_ROOT / door).read_text(encoding="utf-8")
         assert f"engine.{PLAN_METHOD}(" in text, door

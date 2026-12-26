@@ -76,6 +76,11 @@ ROWS = {
     "browser.download_as_you": Rule.APPROVAL_UNLESS_POLICY,
     "browser.upload": Rule.APPROVAL_UNLESS_POLICY,
     "browser.upload_as_you": Rule.APPROVAL_UNLESS_POLICY,
+    # LOW, with the user's yes elsewhere: the fact they wrote at its route, which the room reads
+    # again where a leg begins (ADR 0084 §6).
+    "project.plan": Rule.ALLOW_WITHIN_SCOPE,
+    "project.work": Rule.ALLOW_WITHIN_SCOPE,
+    "project.check": Rule.ALLOW_WITHIN_SCOPE,
 }
 """Criterion 7: the row of every capability of the catalogue, written out — a closed world."""
 

@@ -63,14 +63,17 @@ from ela.audit.chain import AuditChainError
 from ela.composition import Ela, build
 from ela.devices import (
     LOCAL_DEVICE_ID,
+    LOCAL_USER,
     LocalDeviceNotRevocableError,
 )
 from ela.domain import (
     AuthorizationId,
     CapabilityId,
+    ErrorMetadata,
     ExecutionId,
     ExecutionResult,
     ExecutionStatus,
+    ProjectClosed,
     StepId,
     TaskId,
 )
@@ -93,6 +96,7 @@ from ela.ports import (
     IdentityConflictError,
     NotFoundError,
     QuestionAlreadyAnsweredError,
+    QuestionWaitsNoMoreError,
     WireCode,
 )
 from ela.tasks.errors import GraphError, TaskError
@@ -209,6 +213,16 @@ async def a_second_answer_to_a_question_of_a_session(live: Live) -> Response:
     await live.ela.questions.add(question)
     now = live.ela.clock.now()
     await live.ela.questions.record_answer(question.id, answer="a", answered_by="b", now=now)
+    return await live.client.post(f"/questions/{question.id}/answer", json={"answer": "c"})
+
+
+async def an_answer_to_a_question_of_a_project_that_is_closed(live: Live) -> Response:
+    """The user closed the project while the question was open: it waits no more."""
+    question = OPEN_QUESTION
+    project = await live.ela.projects.begin("una pagina", None)
+    assert not isinstance(project, ErrorMetadata), project
+    await live.ela.questions.add(question.model_copy(update={"project_id": project}))
+    await live.ela.projects.take(project, ProjectClosed(by=str(LOCAL_USER.id)), LOCAL_USER)
     return await live.client.post(f"/questions/{question.id}/answer", json={"answer": "c"})
 
 
@@ -548,6 +562,15 @@ RAISED: tuple[Raised, ...] = (
         "not_answerable",
         "already has its answer",
         a_second_answer_to_a_question_of_a_session,
+    ),
+    Raised(
+        QuestionWaitsNoMoreError,
+        "POST",
+        "/questions/{question_id}/answer",
+        409,
+        "not_answerable",
+        "waits no more",
+        an_answer_to_a_question_of_a_project_that_is_closed,
     ),
     Raised(
         AuditChainError,

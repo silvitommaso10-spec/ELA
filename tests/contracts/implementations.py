@@ -28,6 +28,7 @@ from ela.devices import DeviceRegistry, LocalHeartbeat, period_of
 from ela.domain import Actor, ActorKind, CapabilityId, ProjectId, RiskLevel
 from ela.executive import StopOfTask
 from ela.executive.pages import PageRoom
+from ela.executive.projects import ProjectRoom
 from ela.executive.sessions import SessionRoom
 from ela.executive.spending import SpendingGate
 from ela.infrastructure.machine import (
@@ -92,6 +93,7 @@ from ela.ports import (
     PermissionGuardianPort,
     ProjectSession,
     ProjectStore,
+    ProjectWork,
     ProviderRegistryPort,
     QuestionStore,
     ScreenCapturePort,
@@ -142,6 +144,7 @@ from ela.testing.fakes import (
     FakeProbe,
     FakeProjectSession,
     FakeProjectStore,
+    FakeProjectWork,
     FakeProviderRegistry,
     FakeQuestionStore,
     FakeScreenCapture,
@@ -651,6 +654,36 @@ def _project_session() -> FencedProjectSession:
     return FencedProjectSession(Path(tempfile.gettempdir()) / "ela-contract-projects", none, {})
 
 
+def _project_room() -> ProjectRoom:
+    """The room of the projects (M14.7), over the fakes of every store it reads."""
+    repository, audit = FakeTaskRepository(), FakeAuditLog()
+
+    async def solid() -> None:
+        return None
+
+    return ProjectRoom(
+        sessions=FakeProjectSession(),
+        projects=FakeProjectStore(),
+        questions=FakeQuestionStore(),
+        engine=TaskEngine(
+            repository,
+            audit,
+            FakeClock(),
+            FakeIdGenerator(),
+            approvals=FakeApprovalStore(),
+            actor=Actor(kind=ActorKind.ELA, id="ela"),
+            orphan_after=timedelta(minutes=15),
+        ),
+        repository=repository,
+        capabilities=_registry(),
+        audit=audit,
+        clock=FakeClock(),
+        ids=FakeIdGenerator(),
+        running=set(),
+        ground=solid,
+    )
+
+
 def nothing_runs() -> bool:
     """A Core with no tool running on ``local``: the heartbeat's question, answered."""
     return False
@@ -785,6 +818,10 @@ IMPLEMENTATIONS: dict[type, tuple[Implementation, ...]] = {
         Implementation("AnthropicGateway(no key)", lambda: AnthropicGateway(None, timeout=1.0)),
     ),
     Gestures: (Implementation("SessionRoom", _room),),
+    ProjectWork: (
+        Implementation("FakeProjectWork", FakeProjectWork),
+        Implementation("ProjectRoom", _project_room),
+    ),
     TaskPages: (
         Implementation("FakeTaskPages", FakeTaskPages),
         Implementation("PageRoom", _pages),

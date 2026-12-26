@@ -98,6 +98,17 @@ async def test_closing_kills_whoever_is_marked_and_nobody_else(
     assert killed == [(7, signal.SIGKILL)]
 
 
+def test_whether_somebody_is_alive_is_looked_for_and_kills_nobody(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(os, "kill", None)
+    system = System([os.getpid(), 7, 8], {7})
+    kernel, other = Seatbelt(system, 501), MARK.replace("hands", "judge")
+    assert kernel.lives(other, MARK) is True and kernel.lives(other) is False
+    system.inside.clear()
+    assert kernel.lives(MARK) is False
+
+
 async def test_a_quiet_round_is_not_the_end(monkeypatch: pytest.MonkeyPatch) -> None:
     """A process born between two rounds is found by the next: twenty-five quiet ones, not one."""
     system = System([os.getpid(), 7], set())

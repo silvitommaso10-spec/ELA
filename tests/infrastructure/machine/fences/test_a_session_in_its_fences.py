@@ -25,7 +25,8 @@ from ela.domain import (
     QuestionCause,
     QuestionId,
 )
-from ela.executive.projects import answers_told
+from ela.executive import words
+from ela.executive.moves import Leg
 from ela.infrastructure.machine.agent import bundled_binary
 from ela.infrastructure.machine.fences import kernel
 from ela.infrastructure.machine.fences import workshop as workshop_module
@@ -323,13 +324,19 @@ async def test_what_claude_code_does_with_a_prompt_and_what_it_adds(session: Ses
         answered_at=datetime.now(UTC),
         answered_by="user",
     )
-    second = await session.work(answers_told([asked]), resume=first.session_id)
+    second = await session.work(_told(asked), resume=first.session_id)
     assert second.error is not None and second.error.code == LIMITS_REACHED
     assert second.returns_at is not None and second.session_id == first.session_id
     assert timedelta(minutes=55) < second.returns_at - datetime.now(UTC) <= timedelta(hours=1)
     heard = "\n".join(json.dumps(body) for _, body in session.claude.messages[before:])
     assert question in heard and "The answer: green" in heard
     assert "FALSE-access-of-a-test" not in heard and "seen-in-" not in heard
+
+
+def _told(asked: Question) -> str:
+    """The answer as ELA tells it to the session that asked."""
+    leg = Leg(LegTrade.WORK, MODEL, 1, answers=(asked,))
+    return words.told(leg, phrase="a page", begins=False)
 
 
 def _marked(session: Session) -> list[Path]:

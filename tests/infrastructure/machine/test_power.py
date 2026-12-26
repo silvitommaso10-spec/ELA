@@ -19,6 +19,7 @@ from ela.infrastructure.machine.darwin import (
     POWER_TIMEOUT_SECONDS,
     TIMED_OUT,
     drawn_from,
+    pmset_charge,
     pmset_source,
 )
 from ela.infrastructure.machine.windows import (
@@ -103,6 +104,20 @@ async def test_a_machine_without_pmset_says_nothing_and_starts_nothing() -> None
 
     assert await pmset_source(child, binary=NOWHERE) is None
     assert child.asked == []
+
+
+async def test_what_is_left_of_the_battery_is_read_with_the_source_once() -> None:
+    child = Child(output=UNPLUGGED.replace("100%", "7%"))
+    assert await pmset_charge(child, HERE) == ("Battery Power", 7)
+    assert child.asked == [([HERE, "-g", "batt"], POWER_TIMEOUT_SECONDS)]
+    assert await pmset_charge(Child(output=PLUGGED), HERE) == ("AC Power", 100)
+    desktop = "Now drawing from 'AC Power'\n"  # a Mac with no battery
+    assert await pmset_charge(Child(output=desktop), HERE) == ("AC Power", None)
+
+
+async def test_a_battery_nobody_could_read_says_nothing() -> None:
+    for child in (Child(1, UNPLUGGED), Child(TIMED_OUT, UNPLUGGED), Child(raises=OSError("gone"))):
+        assert await pmset_charge(child, HERE) == (None, None)
 
 
 def test_pmset_is_apple_s_at_an_absolute_path() -> None:

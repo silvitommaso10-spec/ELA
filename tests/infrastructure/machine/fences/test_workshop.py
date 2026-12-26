@@ -224,6 +224,17 @@ async def test_closing_looks_for_every_fence_of_the_project(tmp_path: Path) -> N
     assert await made.shop.close() is False
 
 
+@pytest.mark.parametrize("kind", FenceKind)
+def test_a_process_of_any_fence_of_the_project_is_alive_and_of_another_is_not(
+    tmp_path: Path, kind: FenceKind
+) -> None:
+    made, kernel = scripted(tmp_path)
+    kernel.alive = {f"ela.fence.{kind}.{'0' * 32}"}
+    assert made.shop.lives() is False
+    kernel.alive = {f"ela.fence.{kind}.{made.identity}"}
+    assert made.shop.lives() is True
+
+
 async def test_a_mac_with_no_manager_downloads_nothing(tmp_path: Path) -> None:
     made, _ = scripted(tmp_path)
     assert await made.shop.download("npm", ["react"], WayOut(9), NEVER) is None
