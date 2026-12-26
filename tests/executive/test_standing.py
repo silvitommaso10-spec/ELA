@@ -1,0 +1,198 @@
+"""Where a project stands, in one word (M14.7, ADR 0084 §7; T6): six words, read from the facts by
+the function that says what comes next."""
+
+from __future__ import annotations
+
+from collections.abc import Sequence
+from datetime import timedelta
+from typing import Any
+
+import pytest
+
+from ela.domain import (
+    ChangeAsked,
+    ErrorMetadata,
+    LegBegan,
+    LegTrade,
+    PlanProposed,
+    PlanWindow,
+    ProjectClosed,
+    ProjectFact,
+    ProjectHalted,
+    Question,
+    QuestionCause,
+    SessionChoice,
+    StageClosed,
+)
+from ela.executive.moves import AGAIN_AFTER, Needed, next_move
+from ela.executive.standing import (
+    CAUSES,
+    ProjectStanding,
+    Said,
+    StageState,
+    State,
+    choices_of,
+    model_of,
+    said_of,
+    stages_of,
+    windows_of,
+)
+from ela.ports import (
+    BATTERY_LOW,
+    LIMITS_REACHED,
+    LOGIN_EXPIRED,
+    NO_FENCE,
+    NOT_CLOSED,
+    PROJECT_CODES,
+)
+from tests.domain.projects import NOW, PROJECT, USER
+from tests.executive.told import (
+    AGREED,
+    CHOSEN,
+    CLOSED,
+    MARK,
+    PLAN,
+    checked,
+    commit,
+    events,
+    leg,
+    question,
+    stopped,
+    worked,
+)
+
+PROPOSED = PlanProposed(plan=PLAN, fingerprint=MARK)
+HALTED = ProjectHalted(by=USER)
+
+
+def standing(
+    *facts: ProjectFact,
+    asked: Sequence[Question] = (),
+    going: LegBegan | None = None,
+    held: ErrorMetadata | None = None,
+) -> ProjectStanding:
+    told = events(facts)
+    now = told[-1].at if told else NOW
+    move = next_move(told, asked, now=now)
+    return ProjectStanding(PROJECT, told, tuple(asked), move, going, held)
+
+
+def said(*facts: ProjectFact, **more: Any) -> Said:
+    return said_of(standing(*facts, **more))
+
+
+@pytest.mark.parametrize(
+    ("facts", "state", "needs", "code"),
+    [
+        ((), State.WAITS_FOR_YOU, Needed.MODEL, None),
+        ((CHOSEN,), State.WORKING, None, None),
+        ((CHOSEN, PROPOSED), State.WAITS_FOR_YOU, Needed.YES, None),
+        (AGREED, State.WORKING, None, None),
+        ((*AGREED, HALTED), State.STOPPED, Needed.RESUME, None),
+        ((*AGREED, ProjectClosed(by=USER)), State.CLOSED, None, None),
+        ((CHOSEN, *leg(1, code=NO_FENCE)), State.WAITS_FOR_YOU, Needed.RESUME, NO_FENCE),
+        ((CHOSEN, *leg(1, code=LOGIN_EXPIRED)), State.WAITS, None, LOGIN_EXPIRED),
+    ],
+)
+def test_every_word_and_what_only_the_user_can_give(
+    facts: tuple[Any, ...], state: State, needs: Needed | None, code: str | None
+) -> None:
+    one = said(*facts)
+    assert (one.state, one.needs, one.reason) == (state, needs, code)
+    assert one.what
+
+
+def test_every_stage_done_is_done_and_not_before() -> None:
+    second = (*worked(4, "b", stage=2), *checked(5, "b", stage=2))
+    done = (*AGREED, *CLOSED, *second, StageClosed(stage=2, commit=commit("b")))
+    assert said(*done).state is State.DONE
+    assert said(*AGREED, *CLOSED).state is State.WORKING
+
+
+def test_what_goes_now_is_said_with_its_stage() -> None:
+    def doing(trade: LegTrade, stage: int | None) -> str:
+        return said(*AGREED, going=LegBegan(number=9, trade=trade, stage=stage)).what
+
+    assert doing(LegTrade.PLAN, None) == "a session writes the goal and the roadmap"
+    assert doing(LegTrade.WORK, 1) == "a session works on stage 1 of 2"
+    assert doing(LegTrade.CHECK, 2) == "ELA checks stage 2 of 2"
+
+
+@pytest.mark.parametrize("cause", QuestionCause)
+def test_what_waits_for_an_answer_has_the_code_of_its_reason(cause: QuestionCause) -> None:
+    stop, asked = stopped(1, cause, None)
+    one = said(*AGREED, stop, asked=(asked,))
+    assert (one.state, one.needs, one.reason) == (State.WAITS_FOR_YOU, Needed.ANSWER, CAUSES[cause])
+
+
+def test_the_codes_of_the_stops_are_none_of_the_codes_of_a_leg() -> None:
+    assert set(CAUSES) == set(QuestionCause)
+    assert all(one.startswith("project.") for one in CAUSES.values())
+    assert not set(CAUSES.values()) & PROJECT_CODES
+
+
+def test_a_question_a_change_answered_is_not_waited_for() -> None:
+    asked = question(1)
+    facts = (*AGREED, *leg(2, session_id="worker", asked=(asked.id,)))
+    assert said(*facts, asked=(asked,)).needs is Needed.ANSWER
+    assert said(*facts, ChangeAsked(words="x", by=USER), asked=(asked,)).state is State.WORKING
+
+
+def test_a_wait_says_until_when() -> None:
+    back = NOW + timedelta(hours=3)
+    one = said(CHOSEN, *leg(1, code=LIMITS_REACHED, returns_at=back))
+    assert (one.state, one.reason, one.until) == (State.WAITS, LIMITS_REACHED, back)
+    soon = said(CHOSEN, *leg(1, code="project.no_network"))
+    assert soon.until == NOW + timedelta(minutes=2) + AGAIN_AFTER
+
+
+def test_what_holds_the_mac_is_shown_and_does_not_hide_what_waits_for_the_user() -> None:
+    low = ErrorMetadata(code=BATTERY_LOW, message="the battery is at 8 %")
+    one = said(*AGREED, held=low)
+    assert (one.state, one.reason, one.why) == (State.WAITS, BATTERY_LOW, low.message)
+    assert said(CHOSEN, PROPOSED, held=low).needs is Needed.YES
+
+
+@pytest.mark.parametrize("over", [HALTED, ProjectClosed(by=USER)])
+def test_a_stop_that_left_something_alive_says_so(over: ProjectFact) -> None:
+    """Never «you stopped it» alone, while a process of it goes on."""
+    alive = ErrorMetadata(code=NOT_CLOSED, message="a process is still alive")
+    one = said(*AGREED, over, held=alive)
+    assert one.state in (State.STOPPED, State.CLOSED)
+    assert (one.reason, one.why) == (NOT_CLOSED, alive.message)
+
+
+def test_a_stop_is_said_even_while_the_leg_is_ending() -> None:
+    going = LegBegan(number=2, trade=LegTrade.WORK, stage=1)
+    assert said(*AGREED, HALTED, going=going).state is State.STOPPED
+
+
+def test_a_stage_is_done_by_its_fact_and_never_by_the_word_of_a_session() -> None:
+    def states(*facts: ProjectFact) -> list[StageState]:
+        return [one.state for one in stages_of(standing(*facts))]
+
+    todo, now, done = StageState.TO_DO, StageState.NOW, StageState.DONE
+    assert stages_of(standing(CHOSEN)) == ()
+    assert states(CHOSEN, PROPOSED) == states(*AGREED) == [todo, todo]
+    assert states(*AGREED, *worked(2, "a")) == [now, todo]
+    assert states(*AGREED, *CLOSED) == [done, todo]
+    assert states(*AGREED, *CLOSED, *worked(4, "b", stage=2)) == [done, now]
+
+
+def test_the_last_check_of_a_stage_is_shown_with_it() -> None:
+    no = checked(3, "a", passed=False, why="no")
+    facts = (*AGREED, *worked(2, "a"), *no, *worked(4, "b"), *checked(5, "b", judged="sì"))
+    first, second = stages_of(standing(*facts))
+    assert first.checked is not None and first.checked.passed and first.checked.judged == "sì"
+    assert second.checked is None
+    assert (first.number, first.stage) == (1, PLAN.stages[0])
+
+
+def test_what_the_sessions_chose_and_the_windows_of_the_plan_are_read_from_the_legs() -> None:
+    one, two = SessionChoice(what="HTML"), SessionChoice(what="niente librerie")
+    window = PlanWindow(name="five_hour", used=0.4)
+    facts = (*leg(2, choices=(one,), windows=(window,)), *leg(3, choices=(two,)))
+    told = events((*AGREED, *facts))
+    assert choices_of(told) == (one, two)
+    assert windows_of(told) == (window,) and windows_of(told[:2]) == ()
+    assert model_of(told) == "opus" and model_of(()) is None

@@ -7,21 +7,15 @@ import asyncio
 import uuid
 from collections.abc import (
     AsyncIterator,
-    Callable,
 )
-from contextlib import asynccontextmanager
-from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
 import pytest
-from fastapi import FastAPI
 from httpx import ASGITransport, AsyncClient
 
-from ela.api import create_app, security
+from ela.api import security
 from ela.api.security import SESSION_KEY_HEADER, SURFACES
-from ela.composition import Ela, Settings, build, root
-from ela.composition.system import charge_nobody_reads
 from ela.devices import LOCAL_USER
 from ela.domain import (
     ANSWER_CHARS,
@@ -29,13 +23,12 @@ from ela.domain import (
     ChangeAsked,
     ErrorMetadata,
     ModelChosen,
-    ProjectId,
     Question,
     QuestionCause,
 )
 from ela.ports import AskedQuestion
-from ela.testing.fakes import FakeProjectSession
-from tests.api.support import AUTHORIZED, BASE
+from tests.api.projects import Served, serving
+from tests.api.support import BASE
 from tests.api.test_enrolment_page import GROUNDS, enrolled
 from tests.api.test_security import a_node
 from tests.composition.support import create_schema, database_url, declare
@@ -45,47 +38,12 @@ TEXT = "Di che colore? <script>alert(1)</script>"
 ANSWER = "verde come il prato"
 
 
-@dataclass
-class Served:
-    ela: Ela
-    app: FastAPI
-    client: AsyncClient
-    sessions: FakeProjectSession
-
-
-@asynccontextmanager
-async def serving(monkeypatch: pytest.MonkeyPatch) -> AsyncIterator[Served]:
-    """An ELA over the database already there, its start-up run, its sessions the fake's."""
-    sessions = FakeProjectSession()
-    monkeypatch.setattr(root, "project_sessions", lambda *_: sessions)
-    monkeypatch.setattr(root, "charge_reading", lambda _: charge_nobody_reads)
-    ela = await build(Settings.load())
-    app = create_app(ela)
-    try:
-        async with (
-            app.router.lifespan_context(app),
-            AsyncClient(
-                transport=ASGITransport(app=app), base_url=BASE, headers=AUTHORIZED
-            ) as client,
-        ):
-            yield Served(ela, app, client, sessions)
-    finally:
-        await ela.aclose()
-
-
 @pytest.fixture
 async def served(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> AsyncIterator[Served]:
     declare(monkeypatch, tmp_path)
     await create_schema(database_url(tmp_path))
     async with serving(monkeypatch) as one:
         yield one
-
-
-async def still(served: Served, project: ProjectId, then: Callable[[], bool]) -> None:
-    """Until nothing of the project goes on by itself."""
-    async with asyncio.timeout(5):
-        while project in served.ela.projects._walks or not then():  # noqa: SLF001
-            await asyncio.sleep(0.01)
 
 
 async def questions(served: Served, *, many: int = 1) -> tuple[Question, ...]:
@@ -97,7 +55,7 @@ async def questions(served: Served, *, many: int = 1) -> tuple[Question, ...]:
     assert not isinstance(project, ErrorMetadata), project
     chosen = ModelChosen(model="opus", by=str(LOCAL_USER.id))
     await served.ela.projects.take(project, chosen, LOCAL_USER)
-    await still(served, project, lambda: len(served.sessions.ends) == 1)
+    await served.still(project, lambda: len(served.sessions.ends) == 1)
     return tuple(one for one in await served.ela.questions.open() if one.id not in before)
 
 
@@ -188,7 +146,7 @@ async def test_two_answers_at_once_leave_one_and_start_one_leg(served: Served) -
 async def test_the_work_waits_for_the_other_answers_of_its_project(served: Served) -> None:
     first, second = await questions(served, many=2)
     await served.client.post(path_of(first), json={"answer": "rosso"})
-    await still(served, first.project_id, lambda: True)
+    await served.still(first.project_id)
     assert len(served.sessions.legs) == 1
     await served.client.post(path_of(second), json={"answer": "verde"})
     _, leg = await legs(served, 2)

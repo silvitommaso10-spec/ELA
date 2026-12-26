@@ -1766,6 +1766,59 @@ VIOLATIONS: tuple[Case, ...] = (
         "def door(store):\n    return store.record_answer\n",
         ".record_answer",
     ),
+    # --- the-user-s-words-are-said-at-one-door (rule 80, M14.7) ---
+    Case(
+        # ELA approving the roadmap by itself, so as not to wait.
+        "the-room-says-yes-for-the-user",
+        "the-user-s-words-are-said-at-one-door",
+        "executive/hurry.py",
+        "from ela.domain import PlanApproved\n"
+        "def go(mark):\n    return PlanApproved(fingerprint=mark, by='user')\n",
+        "PlanApproved",
+    ),
+    Case(
+        # The class under the name it was imported by.
+        "the-yes-under-another-name",
+        "the-user-s-words-are-said-at-one-door",
+        "executive/hurry.py",
+        "from ela.domain import PlanApproved as Mark\n"
+        "def go(mark):\n    return Mark(fingerprint=mark, by='user')\n",
+        "PlanApproved",
+    ),
+    Case(
+        # Through the module, and not through a name.
+        "a-model-chosen-from-the-domain-module",
+        "the-user-s-words-are-said-at-one-door",
+        "tools/choosing.py",
+        "from ela import domain\n"
+        "def go(one):\n    return domain.ModelChosen(model=one, by='user')\n",
+        "ModelChosen",
+    ),
+    Case(
+        # No call of the class: one of its own ways to be built.
+        "a-yes-read-from-a-mapping",
+        "the-user-s-words-are-said-at-one-door",
+        "executive/hurry.py",
+        "from ela.domain import PlanApproved\n"
+        "def go(raw):\n    return PlanApproved.model_validate(raw)\n",
+        "PlanApproved",
+    ),
+    Case(
+        # Handed to somebody else, who calls it.
+        "the-class-of-a-yes-handed-on",
+        "the-user-s-words-are-said-at-one-door",
+        "executive/hurry.py",
+        "from ela.domain import ProjectResumed\ndef go(make):\n    return make(ProjectResumed)\n",
+        "ProjectResumed",
+    ),
+    Case(
+        # The fact as the database keeps it, with no class at all.
+        "a-yes-by-its-kind",
+        "the-user-s-words-are-said-at-one-door",
+        "infrastructure/persistence/seeds.py",
+        "def go(mark):\n    return {'kind': 'PLAN_APPROVED', 'fingerprint': mark, 'by': 'user'}\n",
+        "PLAN_APPROVED",
+    ),
     # --- plans-enter-by-two-doors (rule 62, M14.2) ---
     Case(
         # A third door: the runner attaching a plan of its own to a task it found without one —
@@ -3232,6 +3285,40 @@ ALLOWED: tuple[Case, ...] = (
         "api/questions.py",
         "async def said(store, one, now):\n"
         "    await store.record_answer(one, answer='x', answered_by='x', now=now)\n",
+        "",
+    ),
+    Case(
+        "the-user-s-door-builds-them",
+        "the-user-s-words-are-said-at-one-door",
+        "api/projects.py",
+        "from ela.domain import PlanApproved\n"
+        "def go(mark):\n    return PlanApproved(fingerprint=mark, by='user')\n",
+        "",
+    ),
+    Case(
+        "a-yes-is-looked-for",
+        "the-user-s-words-are-said-at-one-door",
+        "executive/reading.py",
+        "from ela.domain import ChangeAsked, PlanApproved\n"
+        "def go(story, fact) -> PlanApproved | None:\n"
+        "    found: PlanApproved | None = story.last(PlanApproved)\n"
+        "    return found if isinstance(fact, ChangeAsked | PlanApproved) else None\n",
+        "",
+    ),
+    Case(
+        "ela-stops-a-project",
+        "the-user-s-words-are-said-at-one-door",
+        "executive/stopping.py",
+        "from ela.domain import ProjectHalted\n"
+        "def go():\n    return ProjectHalted(by='the stop of its task')\n",
+        "",
+    ),
+    Case(
+        "the-domain-defines-them",
+        "the-user-s-words-are-said-at-one-door",
+        "domain.py",
+        "class PlanApproved: ...\nclass ModelChosen: ...\n"
+        "ProjectFact = PlanApproved | ModelChosen\n",
         "",
     ),
     Case(

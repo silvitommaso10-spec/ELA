@@ -88,6 +88,15 @@ async def test_a_folder_that_changed_after_the_user_saw_it_is_asked_of_them_agai
     assert isinstance(move, NeedsUser) and (move.what, move.code) == (Needed.MODEL, FOLDER_CHANGED)
 
 
+async def test_a_folder_the_user_was_never_shown_is_not_copied() -> None:
+    """Without the mark of a page there is nothing to compare with: it is not «as they saw it»."""
+    this = rig(planned())
+    project = await this.chosen("/a/folder")
+    assert (this.sessions.opened, this.sessions.legs) == ([], [])
+    move = (await this.room.standing(project)).move
+    assert isinstance(move, NeedsUser) and (move.what, move.code) == (Needed.MODEL, FOLDER_CHANGED)
+
+
 async def test_a_copy_that_is_not_made_starts_nothing_and_waits_for_the_user() -> None:
     this = rig(planned(), unopened=refused(COPY_NOT_MADE))
     project = await this.chosen()

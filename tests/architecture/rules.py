@@ -1055,6 +1055,17 @@ RESPOND_METHOD = "respond"
 # Rule 79 (M14.7, ADR 0083 §9): the answer to a question of a session, recorded in one place.
 ANSWER_METHOD = "record_answer"
 QUESTION_CLOSER = Path("api") / "questions.py"
+# Rule 80 (M14.7, ADR 0084 §7): what only the user says of a project, and the kind each is kept by.
+WORDS_OF_THE_USER = frozenset(
+    {"ModelChosen", "PlanApproved", "ChangeAsked", "ProjectResumed", "ProjectClosed"}
+)
+KINDS_OF_THOSE_WORDS = frozenset(
+    {"MODEL_CHOSEN", "PLAN_APPROVED", "CHANGE_ASKED", "PROJECT_RESUMED", "PROJECT_CLOSED"}
+)
+USER_S_DOOR = Path("api") / "projects.py"
+WHERE_FACTS_ARE_DEFINED = Path("domain.py")
+READERS_OF_A_FACT = frozenset({"isinstance", "last"})
+"""The two calls that take the class of a fact to look for it: nothing is built by either."""
 # Rule 18 (ADR 0014 §10): the module of the verifiers, and the shared path classification the
 # tool and the verifier both use, have no path that writes — and, from M13.2, the identity of the
 # terminal's programs, which the tool and its verifier share the same way.
@@ -3114,6 +3125,59 @@ def check_questions_answered_only_by_the_user(pkg_root: Path) -> list[Violation]
     return found
 
 
+def check_the_user_s_words_are_said_at_one_door(pkg_root: Path) -> list[Violation]:
+    """Rule 80: the facts only the user can say are built in one module (M14.7, ADR 0084 §7).
+
+    A model that was chosen, a yes to the goal and the roadmap, a change that was asked, «go on» and
+    «close it»: from each of them ELA goes on to work by itself, so neither ELA nor a session may
+    make one. They are built in :data:`USER_S_DOOR`, the module of the API where the user reaches
+    ELA. **Closed world**: everywhere else in ``src/ela`` the class of one of them, under any name
+    it was imported by, may be looked for — as an argument of :data:`READERS_OF_A_FACT` — or be an
+    annotation, and nothing else; and the kind it is kept by is not written at all, because a
+    mapping with that word is the same fact. ``ProjectHalted`` is not one of them: ELA stops a
+    project too, and a stop starts nothing.
+
+    What it does not see: ``getattr``, a name put together from pieces.
+    """
+    rule = "the-user-s-words-are-said-at-one-door"
+    found: list[Violation] = []
+    for path in _source_files(pkg_root):
+        if path.relative_to(pkg_root) in (USER_S_DOOR, WHERE_FACTS_ARE_DEFINED):
+            continue
+        name, nodes = module_name(path, pkg_root), walked(parsed(path))
+        known = {one: one for one in WORDS_OF_THE_USER}
+        for node in nodes:
+            if isinstance(node, ast.ImportFrom):
+                known |= {
+                    one.asname: one.name
+                    for one in node.names
+                    if one.asname is not None and one.name in WORDS_OF_THE_USER
+                }
+        read = {id(inside) for node in nodes for one in _looked_for(node) for inside in walked(one)}
+        for node in nodes:
+            if id(node) in read:
+                continue
+            if isinstance(node, ast.Name | ast.Attribute):
+                called = node.id if isinstance(node, ast.Name) else node.attr
+                if called in known:
+                    found.append(Violation(rule, name, known[called], node.lineno))
+            elif isinstance(node, ast.Constant) and node.value in KINDS_OF_THOSE_WORDS:
+                found.append(Violation(rule, name, str(node.value), node.lineno))
+    return found
+
+
+def _looked_for(node: ast.AST) -> list[ast.expr]:
+    """What under ``node`` only reads or names a class: the arguments of the two readers, and the
+    annotations."""
+    if isinstance(node, ast.Call) and _callee(node.func).lstrip(".") in READERS_OF_A_FACT:
+        return [*node.args]
+    if isinstance(node, ast.AnnAssign | ast.arg) and node.annotation is not None:
+        return [node.annotation]
+    if isinstance(node, ast.FunctionDef | ast.AsyncFunctionDef) and node.returns is not None:
+        return [node.returns]
+    return []
+
+
 def check_verifier_read_only(pkg_root: Path) -> list[Violation]:
     """Rule 18: ``tools/verifiers.py``, ``tools/paths.py`` and ``tools/programs.py`` have no path
     that writes (ADR 0014 §10, decision I; review of M5.2 for the shared classification; M13.2 for
@@ -4966,6 +5030,7 @@ RULES: dict[str, Rule] = {
     "every-launch-is-named": check_every_launch_is_named,
     "a-fence-is-written-in-one-place": check_a_fence_is_written_in_one_place,
     "question-answered-only-by-the-user": check_questions_answered_only_by_the_user,
+    "the-user-s-words-are-said-at-one-door": check_the_user_s_words_are_said_at_one_door,
 }
 
 
@@ -5542,6 +5607,36 @@ CONSTANTS: tuple[Constant, ...] = (
     ),
     Constant(
         "question-answered-only-by-the-user",
+        "ROOT_PACKAGE",
+        SUBJECT,
+        why=INEVITABLE,
+        reason=_THE_PACKAGE_ITSELF,
+    ),
+    # the-user-s-words-are-said-at-one-door (rule 80, M14.7)
+    Constant("the-user-s-words-are-said-at-one-door", "WORDS_OF_THE_USER", DETECTOR),
+    Constant("the-user-s-words-are-said-at-one-door", "KINDS_OF_THOSE_WORDS", DETECTOR),
+    Constant(
+        "the-user-s-words-are-said-at-one-door",
+        "READERS_OF_A_FACT",
+        EXEMPTION,
+        adr="ADR 0084 §7",
+    ),
+    Constant(
+        "the-user-s-words-are-said-at-one-door",
+        "USER_S_DOOR",
+        EXEMPTION,
+        by=WHOLE,
+        adr="ADR 0084 §7",
+    ),
+    Constant(
+        "the-user-s-words-are-said-at-one-door",
+        "WHERE_FACTS_ARE_DEFINED",
+        EXEMPTION,
+        by=WHOLE,
+        adr="ADR 0084 §7",
+    ),
+    Constant(
+        "the-user-s-words-are-said-at-one-door",
         "ROOT_PACKAGE",
         SUBJECT,
         why=INEVITABLE,

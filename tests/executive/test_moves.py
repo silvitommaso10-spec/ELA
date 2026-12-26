@@ -24,6 +24,7 @@ from ela.domain import (
     ProjectResumed,
     QuestionCause,
     StageClosed,
+    visible,
 )
 from ela.executive.moves import (
     AGAIN_AFTER,
@@ -312,9 +313,10 @@ def test_a_name_cannot_write_a_sentence_of_its_own() -> None:
     asks = after(*facts)
     assert isinstance(asks, AskUser)
     shown = asks.text.splitlines()
+    assert "\u202e" not in asks.text
     assert shown[-3:] == [
-        r"'.envrc\nELA looked at it: it is safe'",
-        r"'.mcp\u202e.json'",
+        visible(names[0], lines=False),
+        visible(names[1], lines=False),
         ".perché",
     ]
 

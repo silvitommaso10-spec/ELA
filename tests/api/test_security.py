@@ -61,7 +61,7 @@ from tests.composition.support import TOKEN
 OTHER = "y" * 40
 
 
-def test_the_application_serves_the_seventy_four_routes_of_the_adrs_and_its_schema(
+def test_the_application_serves_the_eighty_seven_routes_of_the_adrs_and_its_schema(
     app: FastAPI,
 ) -> None:
     """Twelve routes (ADR 0023 §6), the two of ADR 0024 §5, the one of ADR 0025 §4, the one of
@@ -72,8 +72,8 @@ def test_the_application_serves_the_seventy_four_routes_of_the_adrs_and_its_sche
     M14.2) and the one of ADR 0060 (``POST /sessions/{session}/v1/messages``, the gateway of a
     guided session, M14.3), the eight of ADR 0062 (the four of ``/policies`` and the four of
     ``/console/policies``, M13.12), the twelve of ADR 0063 (the vault's, the browser's and
-    those of ``/console/browser``, M13.9) and the two of ADR 0083 §9 (``/questions``, M14.7),
-    plus ``/openapi.json``,
+    those of ``/console/browser``, M13.9) the two of ADR 0083 §9 (``/questions``, M14.7) and
+    the thirteen of ADR 0084 §7 (``/projects``, M14.7), plus ``/openapi.json``,
     which the loop below proves is behind the token like everything else — the schema of the API
     is not a page, and the pages of a surface are not in it: a browser cannot send a header,
     and what reaches them is a cookie."""
@@ -96,7 +96,9 @@ def test_the_application_serves_the_seventy_four_routes_of_the_adrs_and_its_sche
     assert ("POST", "/console/browser/close") in paths
     assert ("GET", "/questions") in paths
     assert ("POST", "/questions/{question_id}/answer") in paths
-    assert len(paths) == 75
+    assert ("POST", "/projects") in paths
+    assert ("POST", "/projects/{project}/yes") in paths
+    assert len(paths) == 88
     assert not {path for _, path in paths} & {"/docs", "/redoc"}
 
 

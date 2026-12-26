@@ -109,11 +109,16 @@ def test_ctrl_c_ends_the_login_and_not_the_command(monkeypatch: pytest.MonkeyPat
 
     logging_in(monkeypatch, LoginEnd(Outcome.KEPT))
     monkeypatch.setattr(command, "claude_login", waits)
-    before = signal.getsignal(signal.SIGINT)
-    result = runner.invoke(app, ["project", "login"])
+    # Built, and not found: a shell starts what it runs in the background with SIGINT ignored.
+    before = signal.signal(signal.SIGINT, signal.default_int_handler)
+    try:
+        result = runner.invoke(app, ["project", "login"])
+        after = signal.getsignal(signal.SIGINT)
+    finally:
+        signal.signal(signal.SIGINT, before)
 
     assert result.exit_code == REFUSED and "why: you interrupted it" in result.output
-    assert signal.getsignal(signal.SIGINT) is before
+    assert after is signal.default_int_handler
 
 
 def test_where_there_is_no_signal_to_hear_the_login_still_says_why(

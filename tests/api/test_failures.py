@@ -57,6 +57,7 @@ from ela.api.policies import (
     PolicyPreviewChangedError,
     PolicyWouldNotStartError,
 )
+from ela.api.projects import ProjectRefusedError
 from ela.api.security import surface_of
 from ela.api.vault import VaultKeyNotLocalError, VaultRefusedError
 from ela.audit.chain import AuditChainError
@@ -535,6 +536,14 @@ async def a_window_on_a_site_nobody_declared(live: Live) -> Response:
     return await live.client.post("/browser/open", json={"site": "altrove.example"})
 
 
+async def a_stop_of_a_project_that_is_stopped(live: Live) -> Response:
+    """No model was chosen, so no session of it ever begins on any machine."""
+    born = await live.client.post("/projects", json={"phrase": "una pagina"})
+    path = f"/projects/{born.json()['id']}/stop"
+    assert (await live.client.post(path)).status_code == 200
+    return await live.client.post(path)
+
+
 RAISED: tuple[Raised, ...] = (
     Raised(
         NotFoundError,
@@ -823,6 +832,15 @@ RAISED: tuple[Raised, ...] = (
         "browser.refused",
         "browser.site_undeclared",
         a_window_on_a_site_nobody_declared,
+    ),
+    Raised(
+        ProjectRefusedError,
+        "POST",
+        "/projects/{project}/stop",
+        409,
+        "project.refused",
+        "project.not_now",
+        a_stop_of_a_project_that_is_stopped,
     ),
 )
 

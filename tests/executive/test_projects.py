@@ -591,6 +591,42 @@ async def test_the_folder_the_models_and_the_diff_are_asked_of_the_machine() -> 
     assert await this.room.diff(project, whole=True) == ()
 
 
+async def test_the_folder_is_the_user_s_again_once_there_is_a_copy() -> None:
+    """A model chosen later does not ask again about a folder nobody will read any more."""
+    this = rig(planned())
+    this.sessions.making = asyncio.Event()
+    project = await this.born("/a/folder")
+    await this.says(project, ModelChosen(model="opus", by=TOMMASO.id, seen="seen"))
+    meanwhile = asyncio.ensure_future(this.room.look(project))
+    await this.quiet()
+    this.sessions.making.set()
+    assert await meanwhile is None, "asked while the copy was made"
+    assert await this.room.look(project) is None
+
+
+async def test_every_project_is_listed_as_it_was_born() -> None:
+    this = rig()
+    born = [await this.born(), await this.born()]
+    assert [one.project.id for one in await this.room.all()] == born
+
+
+async def test_a_stop_that_leaves_something_alive_is_never_shown_as_done() -> None:
+    this = rig(planned())
+    project = await this.chosen()
+    dies = asyncio.Event()
+
+    async def stop(_: ProjectId) -> bool:
+        return dies.is_set()
+
+    this.sessions.stop = stop  # type: ignore[method-assign]
+    await this.room.take(project, ProjectHalted(by=TOMMASO.id), TOMMASO)
+    held = (await this.room.standing(project)).held
+    assert held is not None and held.code == NOT_CLOSED
+    dies.set()
+    await this.later(minutes=1)
+    assert (await this.room.standing(project)).held is None
+
+
 def test_a_room_is_bound_once() -> None:
     this = rig()
     with pytest.raises(RuntimeError, match="already"):
