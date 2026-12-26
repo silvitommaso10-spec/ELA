@@ -16,7 +16,7 @@ from ela.infrastructure.machine.fences.legs import (
     listed,
     refused_account,
     refused_model,
-    window_of,
+    windows_of,
 )
 from ela.ports import (
     LIMITS_REACHED,
@@ -205,13 +205,22 @@ def test_the_models_are_said_once_each_and_the_first_is_the_one_it_would_take() 
 
 def test_a_window_is_said_as_the_provider_said_it() -> None:
     back = datetime.fromtimestamp(1_800_000_000, UTC)
-    assert window_of("five_hour", 0.02, 1_800_000_000) == PlanWindow(
-        name="five_hour", used=0.02, returns_at=back
+    whole = {"utilization": 0.02, "resetsAt": 1_800_000_000}
+    told: dict[str, object] = {
+        "five_hour": whole,
+        "seven_day": {"resetsAt": "soon"},
+        "seven_day_opus": {"utilization": -1},
+        "\u200b": {},
+        "": whole,
+        "more": 0.5,
+    }
+    assert windows_of({"unifiedWindows": told}) == (
+        PlanWindow(name="five_hour", used=0.02, returns_at=back),
+        PlanWindow(name="seven_day"),
+        PlanWindow(name="seven_day_opus"),
+        PlanWindow(name="?"),
     )
-    assert window_of("seven_day", None, "soon") == PlanWindow(name="seven_day")
-    assert window_of("seven_day", -1, None) == PlanWindow(name="seven_day")
-    assert window_of("\u200b", None, None) == PlanWindow(name="?")
-    assert window_of(None, 0.5, 1) is window_of("", 0.5, 1) is None
+    assert windows_of({}) == windows_of({"unifiedWindows": "x"}) == ()
 
 
 def test_a_session_that_gave_no_sign_is_said_so_whatever_it_left() -> None:

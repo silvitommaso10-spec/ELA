@@ -2430,6 +2430,13 @@ LAUNCHES = frozenset(
             "it prints is opened by the user, and the fence lets it start no browser",
         ),
         (
+            "infrastructure/machine/fences/login.py",
+            "log_out",
+            "create_subprocess_exec",
+            "the binary of the agent, to leave the user's login, in the fence of a session, whose "
+            "input is closed (ADR 0083); it opens nothing",
+        ),
+        (
             "infrastructure/machine/fences/starter.py",
             "FencedLauncher._start",
             "subprocess_exec",

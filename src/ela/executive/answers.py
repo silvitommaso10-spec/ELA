@@ -5,6 +5,10 @@ of a choice is the choice**: it is what a surface shows beside it, and nobody ha
 words. And **whoever answers hears what it was taken for**: a yes of ELA's, and to what, or words
 for a session.
 
+**Where a surface has one place for the yes and another for what to change, it says which was used**
+(:class:`AnswerGesture`; decision 126 of M14.7): a yes written where one says what to change is
+refused, with nothing answered, and a button that says yes sends no words.
+
 **Nothing is guessed.** «va bene» is not a yes, and no list of words that might mean one is kept: a
 yes that is guessed lets the work go on where the user wanted a change, and one that is not
 understood costs a question.
@@ -20,10 +24,19 @@ from typing import Final
 from ela.domain import Question, QuestionCause, StageStopped
 from ela.executive.moves import ELA_ASKS, answered_yes
 
-__all__ = ["As", "Taken", "chosen", "taken"]
+__all__ = ["AnswerGesture", "As", "Taken", "chosen", "given_as", "taken"]
 
 _NUMBER: Final = re.compile(r"(?=[0-9])0*([0-9]*)[.)]?")
 """A number and nothing else, as somebody writes the one of a line in a list."""
+
+
+class AnswerGesture(StrEnum):
+    """What the user did to answer, where the two are two gestures."""
+
+    YES = "yes"
+    """The yes to what ELA asks, by itself: a button, and no word beside it."""
+    WORDS = "words"
+    """They wrote in the place for words: what is there is never a yes."""
 
 
 class As(StrEnum):
@@ -66,6 +79,28 @@ def chosen(question: Question, given: str) -> str:
             "answered: write your answer with a word beside the number"
         )
     return there or word or given
+
+
+def given_as(question: Question, words: str | None, gesture: AnswerGesture | None) -> str:
+    """The words of the answer, from what was written and from the gesture that sent it; with no
+    gesture, as :func:`chosen` reads them. ``ValueError`` where the two do not agree: nothing is
+    answered, because the answer is one."""
+    yes = question.choices[0] if question.session_id == ELA_ASKS and question.choices else None
+    if gesture is AnswerGesture.YES:
+        if yes is None:
+            raise ValueError("this question has no yes to say, and nothing was answered")
+        return yes
+    answer = chosen(question, words or "")
+    if gesture is AnswerGesture.WORDS and yes is not None and _is_yes(question, answer):
+        raise ValueError(
+            "that is how one says yes, and this is where one writes what to change: nothing was "
+            "answered. Say yes with its own button, or write what you want changed"
+        )
+    return answer
+
+
+def _is_yes(question: Question, answer: str) -> bool:
+    return answered_yes(question.model_copy(update={"answer": answer}))
 
 
 def taken(question: Question, asked: StageStopped | None) -> Taken:

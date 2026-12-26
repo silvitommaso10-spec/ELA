@@ -73,6 +73,7 @@ NO_BROWSER: Final[frozenset[Launch]] = frozenset(
         ("infrastructure/machine/fences/awake.py", "awake", "create_subprocess_exec"),
         ("infrastructure/machine/fences/login.py", "_listening", "create_subprocess_exec"),
         ("infrastructure/machine/fences/login.py", "log_in", "create_subprocess_exec"),
+        ("infrastructure/machine/fences/login.py", "log_out", "create_subprocess_exec"),
         ("infrastructure/machine/fences/starter.py", "FencedLauncher._start", "subprocess_exec"),
         ("infrastructure/machine/fences/way_out.py", "way_out", "create_subprocess_exec"),
         ("infrastructure/machine/launcher.py", "ProcessGroupLauncher.run", "subprocess_exec"),

@@ -13,8 +13,16 @@ from __future__ import annotations
 from collections.abc import Sequence
 from typing import Final
 
-from ela.domain import LegTrade, ProjectPlan, ProjectStage, Question, StageChecked, TestsRan
-from ela.executive.moves import Leg
+from ela.domain import (
+    LegTrade,
+    ProjectPlan,
+    ProjectStage,
+    Question,
+    QuestionCause,
+    StageChecked,
+    TestsRan,
+)
+from ela.executive.moves import ELA_ASKS, Leg
 from ela.executive.roadmap import GOAL_FILE, ROADMAP_FILE
 from ela.ports import FileDiff
 
@@ -72,8 +80,8 @@ with `verdict`. Read the files: your folder is a clean copy of the commit. ELA t
 below which tests it ran; they do not prove the criterion. You cannot write or run anything.
 
 Say no if the criterion is not met, if something only pretends to meet it, if a test was emptied \
-or made to pass whatever happens, if the project runs a file you cannot read, or if the criterion \
-of a stage done before does not hold any more. \
+or made to pass whatever happens, if the project runs a file you cannot read, if a change that the \
+person asked for is not there, or if the criterion of a stage done before does not hold any more. \
 If you cannot tell from the files, it is a no, and `why` says what is missing. Say yes only for \
 what you saw.
 
@@ -89,6 +97,11 @@ RECORD_LOST: Final = (
     "to see where the work is, then go on from there."
 )
 _GO_ON: Final = "Go on from where you stopped."
+_ONLY_DONE: Final = (
+    "What you write in your text closes nothing, and nobody reads it. When there is nothing left "
+    "to do, and everything is in a commit, say so with `done`."
+)
+"""For the one that works: a turn that ended in words cost a session, twice (2026-12-26)."""
 
 DIFF_CHARS: Final = 150_000
 """How much of a diff the one that judges is handed: the rest is in the files, and it is told so."""
@@ -120,11 +133,33 @@ def told(
             "The stage was checked, and it did not pass. The reason:\n\n"
             f"{leg.no}\n\nPut it right, commit, and say `done` again: it is all checked again."
         )
-    if leg.answers:
-        parts.append(_answers(leg.answers))
-    if not begins or leg.answers:
+    looks = [one for one in leg.answers if _is_a_look(one)]
+    answers = [one for one in leg.answers if not _is_a_look(one)]
+    if answers:
+        parts.append(_answers(answers))
+    if looks:
+        parts.append(_after_a_look(leg.stage, looks))
+    elif not begins or answers:
         parts.append(_GO_ON)
+        if leg.trade is LegTrade.WORK:
+            parts.append(_ONLY_DONE)
     return "\n\n".join(parts)
+
+
+def _is_a_look(question: Question) -> bool:
+    """Whether what was answered is ELA's «is it as you want it?», which no session asked."""
+    return question.session_id == ELA_ASKS and question.cause is QuestionCause.LOOK
+
+
+def _after_a_look(stage: int | None, looks: Sequence[Question]) -> str:
+    """What the person wrote looking at the stage: not the answer to a question of the session."""
+    wrote = "\n\n".join(str(one.answer) for one in looks)
+    return (
+        f"The person looked at stage {stage}, which had passed its check, and wrote:\n\n{wrote}\n\n"
+        "If they ask for something, do it, commit it, and then say `done`: it is all checked "
+        "again. If there is nothing to change, say so with `done`, at once. What you write in your "
+        "text closes nothing: only `done`."
+    )
 
 
 def _answers(answers: Sequence[Question]) -> str:
@@ -188,10 +223,12 @@ def to_judge(
     before: StageChecked | None,
     touched: Sequence[str],
     mark: str,
+    wishes: Sequence[Question] = (),
 ) -> str:
     """The prompt of the one that judges. ``mark`` is made by chance for this prompt, ``before``
-    is the no this stage had already, if it had one, and ``touched`` the files of the stages before
-    that this one changed."""
+    is the no this stage had already, if it had one, ``touched`` the files of the stages before
+    that this one changed, and ``wishes`` what the person wrote on this stage: **outside the two
+    lines**, because it is theirs and not the project's."""
     one = plan.stages[stage - 1]
     parts = [
         f"The goal of the project: {plan.goal}",
@@ -200,6 +237,8 @@ def to_judge(
     done = [f"{at}. {stage_.criterion}" for at, stage_ in enumerate(plan.stages[: stage - 1], 1)]
     if done:
         parts.append("The criteria of the stages done before, by number:\n" + "\n".join(done))
+    if wishes:
+        parts.append(_wished(wishes))
     parts.append(_what_was_run(one, tests))
     ran = "\n\n".join(f"$ {test.command}\n{test.how}\n{test.said}".rstrip() for test in tests)
     material = f"What the tests wrote:\n\n{ran or 'There are none.'}\n\n{_diff(changes)}"
@@ -216,6 +255,24 @@ def to_judge(
     )
     parts.append(f"Read the files, then give your `verdict` on stage {stage}.")
     return "\n\n".join(parts)
+
+
+_WROTE: Final = {
+    QuestionCause.LOOK: "after looking at it",
+    QuestionCause.CHECK_FAILED: "after a check that stopped",
+    QuestionCause.PLAN_TOUCHED: "after the goal or the roadmap had changed in the project",
+    QuestionCause.STUCK: "after the work had not got to its end",
+}
+"""When the person wrote, by what ELA had asked: the causes ELA asks for."""
+
+
+def _wished(wishes: Sequence[Question]) -> str:
+    wrote = "\n\n".join(f"{_WROTE[one.cause]}:\n{one.answer}" for one in wishes)
+    return (
+        "The person wrote this on the stage, in this order. These words are the person's, and not "
+        "the project's. A change they ask for that is not in the work is a no; what they took back "
+        f"later, and words that ask for no change, are not.\n\n{wrote}"
+    )
 
 
 def _what_was_run(stage: ProjectStage, tests: Sequence[TestsRan]) -> str:

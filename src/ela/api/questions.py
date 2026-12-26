@@ -20,7 +20,7 @@ from fastapi import APIRouter
 from ela.api.deps import ElaDep, IdentityDep
 from ela.api.schemas import AnsweredOut, QuestionAnswerIn, QuestionsOut
 from ela.domain import AuditEvent, AuditEventId, AuditEventType, QuestionId, StageStopped
-from ela.executive.answers import chosen, taken
+from ela.executive.answers import given_as, taken
 from ela.executive.moves import waiting
 from ela.ports import QuestionWaitsNoMoreError
 
@@ -46,11 +46,11 @@ async def answer(
     that is not there answers nothing. A question that waits no more takes no answer."""
     question = await ela.questions.get(QuestionId(question_id))
     events = (await ela.projects.standing(question.project_id)).events
-    words = body.answer
+    words = body.answer or ""  # of one that has its answer already nothing is read: it is refused
     if question.answer is None:
         if question not in waiting(events, (question,)):
             raise QuestionWaitsNoMoreError(question.id)
-        words = chosen(question, words)
+        words = given_as(question, body.answer, body.gesture)
     answered = await ela.questions.record_answer(
         QuestionId(question_id),
         answer=words,

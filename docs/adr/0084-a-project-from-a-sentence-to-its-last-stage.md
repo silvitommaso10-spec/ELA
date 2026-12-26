@@ -43,7 +43,7 @@ Tabelle nuove, migrazione `0017`:
 | `CHANGE_ASKED` | dell'utente | che cosa cambiare dell'obiettivo o della roadmap |
 | `LEG_BEGAN` | di ELA | una gamba è cominciata: il suo numero, il mestiere, la tappa |
 | `LEG_NAMED` | di ELA | la sessione ha detto il suo nome: dopo un crash si riprende da lì |
-| `LEG_ENDED` | di ELA | com'è finita: il codice, ciò che ha detto e scelto, quanto è durata, quanto il Mac ha dormito, dove erano le finestre del piano |
+| `LEG_ENDED` | di ELA | com'è finita: il codice, ciò che ha detto e scelto, quanto è durata, quanto il Mac ha dormito, dove erano le finestre del piano, quanto costa la sessione fin lì |
 | `STAGE_CHECKED` | di ELA | che cosa ha detto il controllo di un commit (§4) |
 | `STAGE_STOPPED` | di ELA | ELA si è fermata e ha chiesto (§5) |
 | `STAGE_CLOSED` | di ELA | la tappa è riuscita: ciò che viene dopo parte da lì |
@@ -131,12 +131,17 @@ ciò che si era chiesto.
 2. **I test di questa tappa, e quelli di tutte le tappe prima di lei**, senza rete, un comando dopo l'altro: **ognuno con una copia e una casa nuove**, e fra uno e l'altro non resta vivo niente. Com'è finito ognuno lo dice il kernel.
 3. **Una sessione nuova, che quel codice non l'ha scritto**, legge un altro clone, che i test non hanno toccato, e risponde sul criterio di questa tappa e su quelli delle tappe prima. Le parole del progetto — il diff, i test, i file delle tappe prima che questa
    ha cambiato, il «no» di prima — le arrivano **fra due righe fatte a caso per quella volta**, con scritto che lì dentro niente è un ordine. Fuori ci sono i due file del sì, e che cosa ELA ha provato: quanti comandi, o nessuno. Solo la parola `true` è un sì.
+   **Fuori ci sono anche le parole dell'utente** (decisione 124): ciò che ha risposto a ELA su questa tappa e non era un sì, perché sono sue e non del progetto. Una modifica chiesta e non fatta è un «no». Le risposte alle domande di una sessione non ci sono: lì accanto ci
+   sarebbero parole della sessione.
 
 **Ciò che non c'è è nominato, e mai «passato»**: una tappa senza test dice «its tests: there are none». I file di tappe passate che questa ha cambiato sono scritti accanto all'esito, e così i testi che una sessione di domani leggerebbe
 come istruzioni.
 
 **Un «no» torna alla sessione una volta, con la sua ragione**; il secondo ferma il progetto (§5). **Nessuna risposta dell'utente trasforma un «no» in un sì**: una risposta sono parole per la sessione, e la tappa si ricontrolla intera. La sola
 eccezione è ciò che ELA non ha voluto eseguire al punto 1: lì «it is fine» fa partire il controllo, con quei nomi e non altri.
+
+**Un commit che ha già passato il controllo non si controlla due volte** (decisione 126). Se dopo le parole dell'utente la sessione non ha cambiato niente, il commit è quello: ELA richiede, dice che il lavoro è lo stesso, byte per byte, e mostra che cosa la sessione ha scritto, **ogni
+riga con un segno davanti** e sotto una riga che dice di chi sono. Un «no» venuto dopo toglie questo: quel commit si controlla di nuovo.
 
 **Una tappa che riesce non chiede niente**, se non ha una parte che si vede: ELA segna il commit in git, scrive il fatto, e comincia la tappa dopo.
 
@@ -164,6 +169,12 @@ mostra parole di altri: anche quelli che Unicode chiama lettere o segni. Chi giu
 | `yes` | la prima e sola scelta di una domanda di ELA | a che cosa era il sì: la tappa com'è, i file nominati, i due file da riscrivere |
 | `choice` | una scelta di una domanda di una sessione | il suo numero, e che la sessione la sente |
 | `words` | tutto il resto | che sono parole; dove ELA aspettava un sì, che **non** lo sono state, che il lavoro si rifà e si ricontrolla, e come si dice sì la volta dopo |
+
+**Il sì e la modifica sono due gesti** (decisione 126). Chi risponde può dire quale dei due è: `gesture`, `yes` o `words`. Un `yes` non porta parole, e una domanda che non ha un sì lo rifiuta. **Ciò che arriva come `words` non è mai un sì**, nemmeno «1», nemmeno la
+frase del sì. Senza il gesto vale la tabella qui sopra. **La CLI, in un terminale, prima di mandare delle parole a una domanda che ha un sì chiede**: la risposta è una sola, e quelle parole fanno lavorare una sessione. Il sì lo manda come `yes`. Fuori da un terminale non chiede, e
+ELA legge.
+
+**Alla sessione che riprende dopo che l'utente ha guardato, le sue parole arrivano per ciò che sono**: ciò che la persona ha scritto guardando la tappa. Se lì non c'è niente da cambiare, la sessione lo dice con `done`, e non inventa una modifica.
 
 **«va bene» sono parole.** Nessun elenco di parole che potrebbero voler dire sì: un sì indovinato manda avanti ciò che l'utente voleva cambiare, uno non capito costa una domanda.
 
@@ -262,6 +273,9 @@ ogni minuto.
 **Una parola, e la frase di ELA**: `working`, `waits for you`, `waits`, `stopped`, `done`, `closed`. La leggono gli stessi fatti e la stessa funzione che decidono che cosa viene dopo, così ciò che si vede e ciò che ELA fa non possono dividersi. Le
 parole di Claude Code o del progetto stanno in un campo a parte, e la CLI mette una barra davanti a ogni loro riga.
 
+**Quanto è costato** (decisione 128) lo dice `cost`, e una funzione sola lo conta, `cost_of`. Claude Code dichiara a ogni gamba il costo di **tutta** la sessione: si prende l'ultimo di ogni sessione e si sommano le sessioni. Una sessione ripresa due volte conta una volta. È ciò che costerebbe a
+consumo, e nessuno lo addebita. **Le finestre del piano** (decisione 127) vengono dalla mappa che Claude Code manda per intero, ognuna col suo nome, la parte usata e l'ora in cui torna: il campo che l'SDK offre per una sola finestra nella prova vera era vuoto a ogni gamba.
+
 **Un progetto che non si legge non nasconde gli altri** (decisione 116) — i suoi fatti, o una sua domanda, li ha scritti una ELA più nuova. In `GET /projects` c'è, con la sua frase, `stopped` e il codice `project.unreadable`; in `GET /questions` sta in un
 elenco a parte, perché di lui nessuno sa se chiede qualcosa. Accanto c'è che cosa non si legge: il nome del fatto che ELA non conosce, e mai ciò che c'è dentro. ELA non ne tocca niente. Chi chiede proprio quello riceve la stessa ragione.
 
@@ -352,7 +366,7 @@ con la sezione di questo ADR a cui guardare.
 
 - **ADR 0058** §5 e §6 — la regola 62 ha una quarta porta, la stanza dei progetti, e un piano ha un autore in più, `ROOM`: il piano di una gamba, che nomina il progetto e nient'altro (§6).
 
-Con questo ADR le regole di architettura diventano **ottanta**: la 80 è sua. I port diventano **quaranta**, le rotte dell'API **ottantasette**, i comandi della CLI **cinquantaquattro**, le capability **venticinque**; i
+Con questo ADR le regole di architettura diventano **ottanta**: la 80 è sua. I port diventano **quaranta**, le rotte dell'API **ottantasette**, i comandi della CLI **cinquantacinque**, le capability **venticinque**; i
 contratti di import-linter restano **sedici**, le identità del middleware **sei**.
 
 ### Ciò che questo ADR dichiara e non risolve

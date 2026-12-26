@@ -264,7 +264,7 @@ def test_the_totals_are_the_ones_of_the_tree() -> None:
     assert "**Regola di architettura 80**, `the-user-s-words-are-said-at-one-door`" in adr_text()
     assert "**quaranta**" in conseguenze and len(tuple(port_protocols())) == 40
     assert "**ottantasette**" in conseguenze and len(coded_routes()) == 87
-    assert "**cinquantaquattro**" in conseguenze and len(coded_commands()) == 54
+    assert "**cinquantacinque**" in conseguenze and len(coded_commands()) == 55
     assert "**sedici**" in conseguenze and len(contracts) == 16
     assert "**venticinque**" in conseguenze and len(production_catalogue().specs()) == 25
     assert "**sei**" in conseguenze and len(Kind) == 6

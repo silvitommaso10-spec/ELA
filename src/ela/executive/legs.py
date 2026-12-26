@@ -61,6 +61,7 @@ from ela.executive.moves import (
     agreed,
     plan_of,
     stages_closed,
+    words_on,
 )
 from ela.executive.roadmap import files, fingerprint
 from ela.executive.words import INSTRUCTIONS, RECORD_LOST, to_judge, told
@@ -538,6 +539,7 @@ class ProjectLegs:
         )
         if changes is None:
             return
+        asked = await self._questions.of_project(project.id)
         prompt = to_judge(
             plan,
             number,
@@ -546,6 +548,7 @@ class ProjectLegs:
             before=_no_before(going.events, number),
             touched=seen.touched,
             mark=secrets.token_hex(16),
+            wishes=words_on(going.events, asked, number),
         )
         leg = ProjectLeg(
             project.id,

@@ -215,7 +215,9 @@ def test_the_totals_are_the_ones_it_saw() -> None:
     assert "**Regola di architettura 79**, `question-answered-only-by-the-user`" in adr_text()
     assert "**trentotto**" in conseguenze and len(ports_without(STAGES_PORTS)) == 38
     assert "**settantaquattro**" in conseguenze and len(coded_routes() - routes_after_0083()) == 74
-    assert "**quarantatré**" in conseguenze and len(coded_commands() - commands_after_0083()) == 43
+    assert (
+        "**quarantaquattro**" in conseguenze and len(coded_commands() - commands_after_0083()) == 44
+    )
     assert "**sedici**" in conseguenze and len(contracts) == 16
     assert "**ventidue**" in conseguenze and len(before_the_projects()) == 22
     assert "**sei**" in conseguenze and len(Kind) == 6
@@ -245,3 +247,18 @@ def test_the_login_is_done_by_a_command_and_by_no_route() -> None:
     """Nobody logs in from a page: what is pasted goes from a terminal to Claude Code."""
     assert "| `ela project login` | *(locale: " in section(8)
     assert callers("claude_login") == {"cli/projects.py", "composition/fences.py"}
+
+
+def test_the_logout_is_a_command_too_and_each_of_its_ends_is_in_the_table() -> None:
+    from ela.cli.errors import OK
+    from ela.cli.projects import _LEFT
+    from ela.infrastructure.machine.fences.login import LogoutOutcome
+
+    rows = re.findall(r"^\| `(\w+)` \| [^|]+ \| `(\d)` \|$", section(8), re.MULTILINE)
+    worked = {LogoutOutcome.CONFIRMED, LogoutOutcome.NOT_CONFIRMED}
+
+    assert "| `ela project logout` | *(locale: " in section(8)
+    assert callers("claude_logout") == {"cli/projects.py", "composition/fences.py"}
+    assert [name for name, _ in rows] == [one.value for one in LogoutOutcome]
+    assert {name for name, code in rows if int(code) == OK} == {one.value for one in worked}
+    assert set(_LEFT) == set(LogoutOutcome)

@@ -3,7 +3,8 @@ answers (M14.7, ADR 0083 §9).
 
 The question is the session's words, and ELA's own words stand around them: who asks, and that a
 password is never what is being asked for here. One of ELA's may carry words of a session too. Any
-answer in your own words is as good as one of the choices. An answer is given once.
+answer in your own words is as good as one of the choices. An answer is given once: so in a
+terminal, words to a question that has a yes are asked about before they go (decision 126 of M14.7).
 """
 
 from __future__ import annotations
@@ -16,7 +17,7 @@ import typer
 from ela.cli import client
 from ela.cli.errors import REFUSED, fail, handled
 from ela.cli.output import Json, emit, fields
-from ela.cli.policies import SHORT, Ambiguous, resolved
+from ela.cli.policies import SHORT, YES, Ambiguous, in_a_terminal, resolved
 from ela.domain import visible
 
 __all__ = ["app"]
@@ -29,6 +30,11 @@ NOTHING: Final = "no question is waiting"
 GIVEN: Final = "the work goes on when every question of its session has an answer"
 ONLY_YES: Final = ". Number 1 is the yes, and nothing else is: any other answer is work to do again"
 """Under what ELA asks: a yes that is not one costs the user a session and the same question."""
+NOT_THE_YES: Final = (
+    "these words are not the yes: they go to a session as something to do, and a question has one "
+    "answer. The yes is `ela question answer {} 1`"
+)
+NOT_SENT: Final = "nothing was sent, and the question still waits"
 
 
 def _block(question: Mapping[str, Any]) -> str:
@@ -55,6 +61,23 @@ def _how(question: Mapping[str, Any]) -> str:
         return ""
     line = f"by its number, `ela question answer {str(question['id'])[:SHORT]} 1`, or in your words"
     return f"\n\n{line}{ONLY_YES if question['by_ela'] else ''}"
+
+
+def _said(question: Mapping[str, Any], words: str) -> dict[str, str]:
+    """What goes to ELA. Where the question has a yes and somebody is there, the two gestures are
+    told apart here: the yes goes as one, and words are asked about first and go as words, so that
+    ELA takes neither for the other."""
+    if not question["by_ela"] or not question["choices"] or not in_a_terminal():
+        return {"answer": words}
+    bare = words.strip()
+    if bare.rstrip(".)") == "1" or bare.strip(".").casefold() == question["choices"][0].casefold():
+        return {"gesture": "yes"}
+    typer.echo(NOT_THE_YES.format(str(question["id"])[:SHORT]))
+    sure = typer.prompt("Send them? (s/N)", default="", show_default=False)
+    if sure.strip().casefold() not in YES:
+        typer.echo(NOT_SENT)
+        raise typer.Exit(REFUSED)
+    return {"answer": words, "gesture": "words"}
 
 
 @app.command("list")
@@ -85,13 +108,15 @@ def answer(
 ) -> None:
     """Answer a question, once and for ever, and read what ELA took the answer for."""
     with client.connect() as api:
+        there = api.get("/questions")["questions"]
         try:
-            found = resolved(question, api.get("/questions")["questions"])
+            found = resolved(question, there)
         except Ambiguous:
             fail(REFUSED, f"{question} names more than one question: give the whole id")
         if found is None:
             fail(REFUSED, f"no question {question} is waiting for an answer")
-        payload = api.post(f"/questions/{found}/answer", {"answer": words})
+        (asked,) = [one for one in there if one["id"] == found]
+        payload = api.post(f"/questions/{found}/answer", _said(asked, words))
     given = "\n".join(f"  | {one}" for one in visible(payload["answer"], lines=True).split("\n"))
     then = "" if payload["by_ela"] else f"\n{GIVEN}"
     said = f"question {found[:SHORT]} was answered:\n{given}\ntaken as {payload['what']}{then}"

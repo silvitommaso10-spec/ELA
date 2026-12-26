@@ -14,11 +14,13 @@ from __future__ import annotations
 
 from collections.abc import Callable, Mapping
 from datetime import datetime
+from decimal import Decimal
 from typing import (
     Annotated,
     Any,
     Final,
     Literal,
+    Self,
     TypedDict,
     cast,
 )
@@ -35,6 +37,7 @@ from pydantic import (
     StringConstraints,
     field_validator,
     model_serializer,
+    model_validator,
 )
 
 from ela.audit.chain import ChainSummary
@@ -99,7 +102,7 @@ from ela.domain import (
     is_text,
 )
 from ela.executive import ASKED, REPORTABLE, Delivery, Envelope, Verdict, check_envelope
-from ela.executive.answers import As, Taken
+from ela.executive.answers import AnswerGesture, As, Taken
 from ela.executive.moves import (
     ELA_ASKS,
     Needed,
@@ -114,6 +117,7 @@ from ela.executive.standing import (
     Unreadable,
     Waiting,
     choices_of,
+    cost_of,
     model_of,
     passed_last,
     said_of,
@@ -309,11 +313,20 @@ class AnswerIn(BaseModel):
 
 class QuestionAnswerIn(BaseModel):
     """The answer to a question of a session: one of its choices, or the user's own words. *Who*
-    answers is never the body (M14.7, ADR 0083 §9)."""
+    answers is never the body (M14.7, ADR 0083 §9). ``gesture`` is what the user did, where a page
+    has a place for the yes and one for the words: a yes has no words with it, and words have some
+    (ADR 0084 §5)."""
 
     model_config = ConfigDict(str_strip_whitespace=True, extra="forbid")
 
-    answer: Annotated[str, Field(min_length=1, max_length=ANSWER_CHARS)]
+    answer: Annotated[str, Field(min_length=1, max_length=ANSWER_CHARS)] | None = None
+    gesture: AnswerGesture | None = None
+
+    @model_validator(mode="after")
+    def _a_yes_has_no_words(self) -> Self:
+        if (self.answer is None) is not (self.gesture is AnswerGesture.YES):
+            raise ValueError("a yes is sent without words, and any other answer with them")
+        return self
 
 
 class QuestionOut(BaseModel):
@@ -529,7 +542,8 @@ def _named(model: type[BaseModel], entity: BaseModel) -> dict[str, Any]:
 
 class ProjectDetail(ProjectOut):
     """A project, whole: its goal and its roadmap as they were proposed last, what the sessions
-    chose by themselves, where the windows of the user's plan were, and what waits for an answer.
+    chose by themselves, where the windows of the user's plan were, what the sessions cost as Claude
+    Code declares it — nobody charges it —, and what waits for an answer.
     ``take`` is the command that takes the last work that passed its check out of ELA, into a new
     folder: outside ELA nothing holds that code."""
 
@@ -537,6 +551,7 @@ class ProjectDetail(ProjectOut):
     roadmap: tuple[StageOut, ...]
     choices: tuple[SessionChoice, ...]
     windows: tuple[PlanWindow, ...]
+    cost: Decimal | None
     questions: tuple[QuestionOut, ...]
     take: str | None
 
@@ -553,6 +568,7 @@ class ProjectDetail(ProjectOut):
             roadmap=tuple(StageOut.of(one) for one in stages_of(standing)),
             choices=choices_of(standing.events),
             windows=windows_of(standing.events),
+            cost=cost_of(standing.events),
             questions=tuple(QuestionOut.of(one) for one in waits),
             take=None if passed is None else taking(standing.project.id, passed),
         )

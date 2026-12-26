@@ -140,6 +140,7 @@ LATER_COMMANDS = (
     "project forget",
     "project list",
     "project login",
+    "project logout",
     "project model",
     "project new",
     "project resume",

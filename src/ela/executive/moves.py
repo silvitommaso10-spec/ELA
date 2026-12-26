@@ -8,7 +8,8 @@ project and never a move.
 
 **A stage is closed only by its check**, and by the user's word where there is something to see. No
 answer of the user turns a no of the tests or of the judge into a yes: an answer goes back to a
-session, and the stage is checked again, whole.
+session, and the stage is checked again, whole — **unless there is nothing new to check**: work that
+is the very commit that passed is shown to the user again, and is not checked twice.
 """
 
 from __future__ import annotations
@@ -87,6 +88,7 @@ __all__ = [
     "plan_of",
     "stages_closed",
     "waiting",
+    "words_on",
 ]
 
 TRIES: Final = 3
@@ -240,8 +242,12 @@ class _Work:
     allowed: tuple[str, ...] = ()
     checked: StageChecked | None = None
     """The check nothing came after."""
+    passed: str | None = None
+    """The commit of the last check, if it passed: it holds for that commit whatever came after."""
     stopped: StageStopped | None = None
     """The question of ELA's nothing came after."""
+    says: str = ""
+    """What the session that worked last wrote when it ended its turn."""
     ready: bool = False
     """The session says that it is done, or ELA wrote what there was to write: to be checked."""
     fresh: bool = False
@@ -356,6 +362,21 @@ def stages_closed(events: Sequence[ProjectEvent]) -> int:
     return len({one.fact.stage for one in events if isinstance(one.fact, StageClosed)})
 
 
+def words_on(
+    events: Sequence[ProjectEvent], questions: Sequence[Question], stage: int
+) -> tuple[Question, ...]:
+    """What the user wrote on a stage, answering ELA, since their yes to the roadmap: in order, and
+    without what was a yes. For the one who judges it: a change they asked for has to be there."""
+    story = _Story(events, questions)
+    since = story.last(PlanApproved)[0] + 1
+    asked = [
+        story.questions.get(one.question_id)
+        for one in story.facts[since:]
+        if isinstance(one, StageStopped) and one.stage == stage
+    ]
+    return tuple(one for one in asked if one and one.answer is not None and not answered_yes(one))
+
+
 def next_move(
     events: Sequence[ProjectEvent],
     questions: Sequence[Question],
@@ -438,6 +459,9 @@ def _stage(story: _Story, plan: ProjectPlan, model: str) -> Move:
         said = _after_the_check(work.checked, plan, number)
         if said is not None:
             return said
+    if work.passed is not None and work.commit == work.passed and _ended(work):
+        # Nothing new to check, and nothing to be stuck at: this very work passed.
+        return _the_same_again(work.passed, work.says, plan, number)
     if len(work.noes) > 1:
         return AskUser(QuestionCause.CHECK_FAILED, _two_noes(number, work.noes), (), number)
     if work.tries >= TRIES:
@@ -447,6 +471,11 @@ def _stage(story: _Story, plan: ProjectPlan, model: str) -> Move:
             return replace(leg, session=False)
         return Leg(LegTrade.CHECK, model, number, commit=work.commit, allowed=work.allowed)
     return _going_on(story, work, leg)
+
+
+def _ended(work: _Work) -> bool:
+    """Whether no session goes on with it: it is said to be done, or the tries are over."""
+    return work.ready or work.tries >= TRIES
 
 
 def _the_files_alone(work: _Work, story: _Story, model: str) -> Move:
@@ -473,6 +502,7 @@ def _read(story: _Story, since: int, trade: LegTrade, work: _Work) -> _Work:
             work.fresh = fact.cause is QuestionCause.STUCK
         elif isinstance(fact, StageChecked):
             work.checked, work.stopped = fact, None
+            work.passed = fact.commit if fact.passed else None
             if not fact.passed and fact.stops is None:
                 _no(work, fact.why)
         elif isinstance(fact, LegBegan):
@@ -518,7 +548,7 @@ def _worked(work: _Work, leg: _Seen, ended: LegEnded) -> None:
     work.checked = work.stopped = None
     if leg.session is not None:
         work.session, work.model, work.fresh = leg.session, leg.model, False
-    work.commit = ended.commit or work.commit
+    work.commit, work.says = ended.commit or work.commit, ended.text
     work.ready = ended.code is None and ended.done and work.commit is not None
     if ended.code is None:
         work.untold = None
@@ -592,16 +622,55 @@ def _after_the_check(checked: StageChecked, plan: ProjectPlan, number: int) -> M
         return AskUser(checked.stops, many, (), number, checked.commit)
     if not checked.passed:
         return None
-    pages = plan.stages[number - 1].pages
-    if not pages:
+    if not plan.stages[number - 1].pages:
         return CloseStage(number, checked.commit)
-    text = (
-        f"Stage {number}, «{title}», has a part to look at: {', '.join(pages)}. It passed every "
-        "check there is. ELA cannot take a picture of it yet: to see it, take the work out of ELA "
+    text = _to_look_at(plan, number, "It passed every check there is.")
+    return AskUser(QuestionCause.LOOK, text, (FINE,), number, checked.commit)
+
+
+def _to_look_at(plan: ProjectPlan, number: int, how_it_is: str) -> str:
+    stage = plan.stages[number - 1]
+    return (
+        f"Stage {number}, «{stage.title}», has a part to look at: {', '.join(stage.pages)}. "
+        f"{how_it_is} ELA cannot take a picture of it yet: to see it, take the work out of ELA "
         "with the command that the project shows. Is it as you want it? If it is not, write what "
         "to change."
     )
-    return AskUser(QuestionCause.LOOK, text, (FINE,), number, checked.commit)
+
+
+def _the_same_again(commit: str, says: str, plan: ProjectPlan, number: int) -> Move:
+    """The work the user looked at, after a session that changed nothing of it: it passed already,
+    and the user hears why it is the same from who left it so, in words that are seen to be its. It
+    has a part to look at: work that passed and has none closed its stage."""
+    how_it_is = (
+        "The session heard you, and the work is the same, byte for byte, as the one you looked at: "
+        "it passed every check there is, and ELA did not check it again."
+    )
+    text = _to_look_at(plan, number, how_it_is)
+    return AskUser(QuestionCause.LOOK, _with_its_words(text, says), (FINE,), number, commit)
+
+
+def _with_its_words(text: str, says: str) -> str:
+    """ELA's ``text`` and under it what a session wrote: every line of it behind a mark, as much of
+    it as there is room for, and said when it is not all."""
+    if not says:
+        return text
+    text = f"{text} What the session wrote, in its own words:"
+    lines = [f"> {visible(line, lines=False)}" for line in says.splitlines()]
+    room = QUESTION_CHARS - len(text)
+    if sum(len(line) + 1 for line in lines) <= room:
+        return "\n".join([text, *lines])
+    room -= len(_MORE) + 1
+    kept = []
+    for line in lines:
+        if room <= len("> \n"):
+            break
+        kept.append(line[: room - 1])
+        room -= len(line) + 1
+    return "\n".join([text, *kept, _MORE])
+
+
+_MORE: Final = "> …"
 
 
 def _two_noes(number: int, noes: Sequence[str]) -> str:

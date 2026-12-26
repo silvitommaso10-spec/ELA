@@ -47,7 +47,7 @@ __all__ = [
     "listed",
     "refused_account",
     "refused_model",
-    "window_of",
+    "windows_of",
 ]
 
 QUESTIONS_MOST: Final = 4
@@ -192,12 +192,25 @@ def listed(models: Sequence[Mapping[str, Any]]) -> tuple[PlanModel, ...]:
     return tuple(found.values())
 
 
-def window_of(name: object, used: object, back: object) -> PlanWindow | None:
-    """A window of the plan, as the provider says it stands; ``None`` for one with no name."""
-    if not isinstance(name, str) or not name:
-        return None
+def windows_of(told: Mapping[str, Any]) -> tuple[PlanWindow, ...]:
+    """The windows of the plan, as the provider says they stand, from the raw words of a
+    ``rate_limit_event``: the SDK has a field for one of them, and Claude Code leaves it empty — it
+    was «not told» of every leg on 2026-12-26 —, while ``unifiedWindows`` names each with the part
+    that is used and when it comes back (decision 127 of M14.7)."""
+    named = told.get("unifiedWindows")
+    if not isinstance(named, Mapping):
+        return ()
+    return tuple(
+        _window(name, one.get("utilization"), one.get("resetsAt"))
+        for name, one in named.items()
+        if name and isinstance(one, Mapping)
+    )
+
+
+def _window(name: object, used: object, back: object) -> PlanWindow:
     part = float(used) if isinstance(used, int | float) and used >= 0 else None
-    return PlanWindow(name=inert(name, NAME_CHARS) or "?", used=part, returns_at=_moment(back))
+    name = inert(str(name), NAME_CHARS) or "?"
+    return PlanWindow(name=name, used=part, returns_at=_moment(back))
 
 
 def error_of(said: Said) -> tuple[ErrorMetadata | None, datetime | None]:

@@ -11,6 +11,10 @@ and how big it is.
 Code leaves with 0 when it is interrupted —, and its own «Login successful» does not say that it
 was kept: on 2026-12-25 it was not.
 
+**Leaving it is another thing** (:func:`log_out`, decision 123): in the fence of a session, with no
+terminal. The login goes from this Mac either way; whether it holds nowhere any more only the
+provider can say, and ELA says whether it did.
+
 This fence may listen on any port: the browser's answer comes back to a port of this Mac. The
 kernel cannot be told «only from this Mac», so for as long as it lasts ELA looks at where the
 program listens, and ends it if that is anywhere else.
@@ -35,12 +39,23 @@ from ela.infrastructure.machine.fences.starter import SANDBOX_EXEC, profile_text
 from ela.infrastructure.machine.fences.way_out import WayOut
 from ela.infrastructure.machine.fences.workshop import Workshop
 
-__all__ = ["LOGIN_FILE", "LoginEnd", "Outcome", "is_kept", "kept_at", "log_in"]
+__all__ = [
+    "LOGIN_FILE",
+    "LoginEnd",
+    "LogoutEnd",
+    "LogoutOutcome",
+    "Outcome",
+    "is_kept",
+    "kept_at",
+    "log_in",
+    "log_out",
+]
 
 LOGIN_FILE: Final = ".credentials.json"
 FULL_BYTES: Final = 100
 """A file with no login in it is two bytes, «{}»; one with a login is some hundreds."""
 LOGIN_SECONDS: Final = 900.0
+LOGOUT_SECONDS: Final = 60.0
 REAP_SECONDS: Final = 3.0
 RAW_SECONDS: Final = 0.7
 """How long after its question Claude Code has made the terminal raw: then Ctrl-C is given back."""
@@ -54,6 +69,9 @@ _ASKED: Final = b"/oauth/authorize"
 _PASTE: Final = b"Paste code"
 _DONE: Final = b"Login successful"
 _LOST: Final = b"Couldn't save your login"
+_CONFIRMED: Final = b"Successfully logged out"
+"""What Claude Code says when the provider answered that the login holds no more. Of any other
+answer it says that it was not confirmed (measured on 2026-12-26 with 2.1.358)."""
 _TROUBLE: Final = re.compile(
     r"fail|error|cancel|denied|expired|invalid|not permitted|couldn't", re.I
 )
@@ -86,6 +104,30 @@ class LoginEnd:
     stopped: str | None = None
     said: tuple[str, ...] = ()
     refused: tuple[str, ...] = ()
+
+
+class LogoutOutcome(StrEnum):
+    """How leaving a login ended."""
+
+    CONFIRMED = "confirmed"
+    """It is gone from this Mac, and the provider said that it holds nowhere any more."""
+    NOT_CONFIRMED = "not_confirmed"
+    """It is gone from this Mac, and nobody said whether it still holds."""
+    NO_LOGIN = "no_login"
+    """There was none to leave."""
+    IN_USE = "in_use"
+    """A session is going, or a login is being done: nothing was touched."""
+    NOT_DONE = "not_done"
+    """The login is still there."""
+
+
+@dataclass(frozen=True, slots=True)
+class LogoutEnd:
+    """How it ended, why where there is a why, and the lines Claude Code wrote about trouble."""
+
+    outcome: LogoutOutcome
+    why: str | None = None
+    said: tuple[str, ...] = ()
 
 
 def is_kept(configuration: Path) -> bool:
@@ -158,6 +200,43 @@ async def log_in(
     outcome = _outcome(process.returncode, bytes(said), stopped, is_kept(places.configuration))
     refused = tuple(dict.fromkeys(proxy.refused))
     return LoginEnd(outcome, stopped, _trouble(bytes(said)), refused)
+
+
+async def log_out(
+    workshop: Workshop,
+    proxy: WayOut,
+    *,
+    sandbox: str = SANDBOX_EXEC,
+    seconds: float = LOGOUT_SECONDS,
+) -> LogoutEnd:
+    """Run ``claude auth logout`` in the fence of a session. **The file says whether it was done**,
+    and the words of Claude Code only whether the provider confirmed: it says «successfully» of a
+    login that was not there too, so where there is none it is not asked."""
+    places = workshop.places
+    if not is_kept(places.configuration):
+        return LogoutEnd(LogoutOutcome.NO_LOGIN)
+    process = await asyncio.create_subprocess_exec(
+        *(sandbox, "-p", profile_text(workshop.head(proxy.port))),
+        *(str(workshop.claude), "auth", "logout"),
+        stdin=asyncio.subprocess.DEVNULL,
+        stdout=asyncio.subprocess.PIPE,
+        stderr=asyncio.subprocess.STDOUT,
+        env=workshop.head_environment(proxy),
+        cwd=places.void,
+    )
+    said, why = b"", None
+    try:
+        said, _ = await asyncio.wait_for(process.communicate(), seconds)
+    except TimeoutError:
+        why = f"it did not answer in {seconds:.0f} seconds"
+    finally:
+        await _ended(process, 0.0)
+    trouble = _trouble(said)
+    if is_kept(places.configuration):
+        return LogoutEnd(LogoutOutcome.NOT_DONE, why, trouble)
+    sure = process.returncode == 0 and _CONFIRMED in said
+    outcome = LogoutOutcome.CONFIRMED if sure else LogoutOutcome.NOT_CONFIRMED
+    return LogoutEnd(outcome, why, () if sure else trouble)
 
 
 def _outcome(code: int | None, said: bytes, stopped: str | None, kept: bool) -> Outcome:

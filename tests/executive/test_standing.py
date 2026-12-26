@@ -227,3 +227,4 @@ def test_what_the_sessions_cost_is_counted_once_for_each_of_them() -> None:
     assert costs((None, "0.01"), (None, "0.01")) == Decimal("0.02")
     assert costs() is None and costs(("worker", None)) is None
     assert costs(("worker", "nan"), ("judge", "0.02")) == Decimal("0.02")
+    assert costs(("worker", "a lot")) is None

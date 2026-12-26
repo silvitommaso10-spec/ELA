@@ -1,7 +1,8 @@
 """``ela project``: the work ELA does on your projects (M14.7, ADR 0084).
 
 ``login`` is not a call to ELA: Claude Code runs in this terminal, in the fence of a login, and
-what you paste goes from the terminal to it. ELA reads only how it ended.
+what you paste goes from the terminal to it. ELA reads only how it ended. ``logout`` leaves that
+login, in the same way.
 
 The two yeses — to the model, and to the goal with its roadmap — show their page first, whole: in a
 terminal the command asks, and out of one it wants ``--confirm``. What goes with the yes is the mark
@@ -24,7 +25,14 @@ from ela.cli import client
 from ela.cli.errors import CONFIGURATION, REFUSED, fail, handled
 from ela.cli.output import Json, emit, fields
 from ela.cli.policies import SHORT, YES, Ambiguous, in_a_terminal, resolved
-from ela.composition.fences import LoginEnd, Outcome, claude_login
+from ela.composition.fences import (
+    LoginEnd,
+    LogoutEnd,
+    LogoutOutcome,
+    Outcome,
+    claude_login,
+    claude_logout,
+)
 from ela.composition.settings import Settings
 from ela.domain import amount, visible
 from ela.ports import PROJECT_UNREADABLE
@@ -106,6 +114,43 @@ def login() -> None:
     typer.echo(_how(ended))
 
 
+REVOKE_AT: Final = "https://claude.ai/settings/claude-code"
+"""Where the user ends a login of Claude Code by themselves: the address Claude Code gives."""
+_LEFT: Final[Mapping[LogoutOutcome, str]] = {
+    LogoutOutcome.CONFIRMED: (
+        "the login of ELA's sessions is gone from this Mac, and Anthropic confirmed that it does "
+        "not work any more"
+    ),
+    LogoutOutcome.NOT_CONFIRMED: (
+        "the login of ELA's sessions is gone from this Mac, and Anthropic did not confirm that it "
+        f"does not work any more: end it yourself, at {REVOKE_AT}"
+    ),
+    LogoutOutcome.NO_LOGIN: "there is no login of ELA's sessions to leave",
+    LogoutOutcome.IN_USE: (
+        "a session of yours is going, or a login is being done: nothing was touched. Stop the "
+        "project first, with `ela project stop`"
+    ),
+    LogoutOutcome.NOT_DONE: "the login is still there",
+}
+"""One sentence for each ending of a logout: only the first says that the login holds nowhere."""
+
+
+def _how_it_left(ended: LogoutEnd) -> str:
+    why = () if ended.why is None else (f"why: {ended.why}",)
+    wrote = (f"Claude Code wrote: {line}" for line in ended.said)
+    return "\n".join([_LEFT[ended.outcome], *why, *wrote])
+
+
+@app.command("logout")
+@handled
+def logout() -> None:
+    """Leave the login of ELA's sessions: nothing works on your projects until you log in again."""
+    ended = asyncio.run(claude_logout(Settings.load()))
+    if ended.outcome not in (LogoutOutcome.CONFIRMED, LogoutOutcome.NOT_CONFIRMED):
+        fail(REFUSED, _how_it_left(ended))
+    typer.echo(_how_it_left(ended))
+
+
 # What ELA works on ------------------------------------------------------------------------------
 
 NOTHING: Final = "ELA works on no project"
@@ -118,6 +163,10 @@ TO_TAKE: Final = (
     "to have the last work that passed its check in a new folder of yours, run this where you want "
     "the folder. Outside ELA nothing holds that code: read it before, with "
     "`ela project diff --whole`, which shows all of it"
+)
+COST: Final = (
+    "its sessions cost about {:.2f} $ if it were paid by use, and nobody charges it: they are on "
+    "your plan. It is Claude Code that says it"
 )
 _STATES: Final = {"done": "x", "now": ">", "to do": " "}
 
@@ -253,6 +302,8 @@ def show(project: Which, as_json: Json = False) -> None:
             for one in payload["windows"]
         )
         parts.append("\n".join(["your plan, the last time a session was told", *used]))
+    if payload["cost"] is not None:
+        parts.append(COST.format(float(payload["cost"])))
     if payload["take"] is not None:
         parts.append(f"{TO_TAKE}\n  {payload['take']}")
     emit(payload, as_json, "\n\n".join([*parts, NO_BELL]))

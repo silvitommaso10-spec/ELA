@@ -213,7 +213,7 @@ dimensione del sistema oggi, non la dimensione che aveva quando qualcuno l'ha an
 | Port | **40** | i `Protocol` di `src/ela/ports.py` |
 | Capability di produzione | **25** | `production_catalogue()` |
 | Rotte dell'API | **87** | i `router` di `ela.api` |
-| Comandi della CLI | **54** | l'albero Typer di `ela.cli` |
+| Comandi della CLI | **55** | l'albero Typer di `ela.cli` |
 | Vincoli dichiarati negli ADR | **200** | le sezioni «Vincoli dichiarati» |
 
 <!-- fine del blocco generato: i numeri -->

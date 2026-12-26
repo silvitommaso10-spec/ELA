@@ -57,6 +57,7 @@ def test_every_command_of_the_milestone_is_there() -> None:
         "policy list",
         "policy revoke",
         "project login",
+        "project logout",
         "project change",
         "project close",
         "project diff",

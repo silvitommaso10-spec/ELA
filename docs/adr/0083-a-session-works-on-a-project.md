@@ -165,11 +165,24 @@ c'è e quanto è grande. **Cinque esiti, e uno solo è un login**: salvato; non 
 non sa dire «solo da questo Mac»: finché dura, ELA guarda dove ascolta, e lo finisce se è altrove. Se in quel momento va un altro login, lo finisce: l'ultimo che chiede è chi è lì.
 
 ***Dal 2026-12-26*** il comando c'è, ed è locale: Claude Code gira nel terminale di chi lo lancia. Il login ha una cartella accanto a quelle dei progetti e un marchio suo: un avvio di ELA
-chiude ciò che un crash ha lasciato dei progetti, e mai un login in corso. **Solo «salvato» esce con `0`.**
+chiude ciò che un crash ha lasciato dei progetti, e mai un login in corso. **Di un login, solo «salvato» esce con `0`.**
 
 | Comando | Rotta | Uscite |
 |---|---|---|
 | `ela project login` | *(locale: Claude Code gira in questo terminale)* | `0` `1` `2` |
+| `ela project logout` | *(locale: Claude Code gira nel recinto di una sessione)* | `0` `1` `2` |
+
+**Uscirne** (decisione 123) è `claude auth logout`, nel recinto della testa e senza terminale. ELA lo rifiuta se una sessione va o se un login è in corso: lo chiede al kernel, non a un'altra ELA. **Che il login se ne sia andato da questo Mac lo dice il
+file; che non valga più da nessuna parte lo può dire solo il fornitore**, ed ELA dice se l'ha detto. Misurato il 2026-12-26 col Claude Code del lock contro il fornitore finto: il file sparisce sempre e il codice è sempre `0`; che il fornitore abbia
+confermato lo dicono solo le parole, e solo quando la sua risposta porta il proprio numero. **Dice «successfully» anche dove un login non c'era**: per questo ELA guarda prima.
+
+| Com'è finita | Che cosa è vero | Esce con |
+|---|---|---|
+| `confirmed` | non è più su questo Mac, e Anthropic ha detto che non vale più | `0` |
+| `not_confirmed` | non è più su questo Mac, e nessuno ha detto se vale ancora: ELA dà l'indirizzo dove finirlo | `0` |
+| `no_login` | non ce n'era uno | `1` |
+| `in_use` | una sessione va, o un login è in corso: non è stato toccato niente | `1` |
+| `not_done` | il login è ancora lì, con la ragione | `1` |
 
 ### 9. La domanda, e la ripresa
 
@@ -223,12 +236,12 @@ Port introdotti:
 **Righe riviste** — gli ADR non si riscrivono: si leggono con questo accanto, e la riga «Stato:» di ciascuno lo dice,
 con la sezione di questo ADR a cui guardare.
 
-- **ADR 0024** §2 e §6 — i comandi locali sono quattro: `ela project login` non apre un client, come `ela node window`, e può finire con `1`; `3` resta di un client soltanto (§8).
+- **ADR 0024** §2 e §6 — i comandi locali sono cinque: `ela project login` e `ela project logout` non aprono un client, come `ela node window`, e possono finire con `1`; `3` resta di un client soltanto (§8).
 - **ADR 0060** §12 — la regola 65 ha una quarta parte: la gamba di una sessione su un progetto porta nove campi, e nessuno è un lasciapassare, una chiave
   o un gateway (§7).
 
 Con questo ADR le regole di architettura diventano **settantanove**: la 78 e la 79 sono sue. I port diventano **trentotto**, le rotte dell'API **settantaquattro**, i
-comandi della CLI **quarantatré**; i contratti di import-linter restano **sedici**, le capability **ventidue**, le identità del middleware **sei**. Il package dei recinti entra nel cancello della copertura, il
+comandi della CLI **quarantaquattro**; i contratti di import-linter restano **sedici**, le capability **ventidue**, le identità del middleware **sei**. Il package dei recinti entra nel cancello della copertura, il
 sedicesimo di `CRITICAL_PACKAGES`: cento per cento dei rami, anche dove non c'è un Mac.
 
 ### Ciò che questo ADR dichiara e non risolve

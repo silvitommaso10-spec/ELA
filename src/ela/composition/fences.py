@@ -1,16 +1,18 @@
 """The fences of this machine, wired from the settings (M14.7, ADR 0083 §2, §8).
 
 Two things are built on them: the sessions that work on a project, for the ELA that serves, and the
-login those sessions are on, which the user does by hand from a command of its own. The login has a
-folder beside those of the projects, and a mark of its own: a start-up of ELA ends what a crash
-left of the projects, each in a folder named with its id, and never a login that is going.
+login those sessions are on, which the user does — and leaves — by hand, with two commands of their
+own. The login has a folder beside those of the projects, and a mark of its own: a start-up of ELA
+ends what a crash left of the projects, each in a folder named with its id, and never a login that
+is going.
 """
 
 from __future__ import annotations
 
 import asyncio
 import shutil
-from collections.abc import Callable
+from collections.abc import Callable, Iterator
+from contextlib import suppress
 from pathlib import Path
 from typing import Final
 from uuid import UUID
@@ -32,7 +34,14 @@ from ela.infrastructure.machine.fences.copies import to_take
 from ela.infrastructure.machine.fences.fetcher import SITES as PACKAGE_SITES
 from ela.infrastructure.machine.fences.fetcher import toolchain
 from ela.infrastructure.machine.fences.kernel import loaded
-from ela.infrastructure.machine.fences.login import LoginEnd, Outcome, log_in
+from ela.infrastructure.machine.fences.login import (
+    LoginEnd,
+    LogoutEnd,
+    LogoutOutcome,
+    Outcome,
+    log_in,
+    log_out,
+)
 from ela.infrastructure.machine.fences.measure import this_mac
 from ela.infrastructure.machine.fences.session import FencedProjectSession, NoProjects
 from ela.infrastructure.machine.fences.starter import FencedLauncher
@@ -43,9 +52,12 @@ from ela.ports import ProjectSession
 __all__ = [
     "LOGIN_FOLDER",
     "LoginEnd",
+    "LogoutEnd",
+    "LogoutOutcome",
     "Outcome",
     "PACKAGE_SITES",
     "claude_login",
+    "claude_logout",
     "project_ground",
     "no_projects",
     "project_sessions",
@@ -169,3 +181,33 @@ async def claude_login(
         return LoginEnd(Outcome.NOT_STARTED, f"it could not begin: {error}")
     finally:
         await shop.close()
+
+
+async def claude_logout(settings: Settings) -> LogoutEnd:
+    """Leave the login of ELA's sessions. **Not while one of them is going, or a login is**: the
+    kernel is asked, and not an ELA, which may be off and may not be the only one."""
+    made = _workshops(settings, asyncio.Event())
+    if isinstance(made, str):
+        return LogoutEnd(LogoutOutcome.NOT_DONE, made)
+    if any(shop.lives() for shop in _every_shop(settings, made)):
+        return LogoutEnd(LogoutOutcome.IN_USE)
+    shop = made(LOGIN_FOLDER, _OF_THE_LOGIN)
+    wrong = shop.prepare()
+    if wrong is not None:
+        return LogoutEnd(LogoutOutcome.NOT_DONE, wrong)
+    try:
+        async with way_out(PROVIDER_HOSTS) as proxy:
+            return await log_out(shop, proxy)
+    except OSError as error:
+        return LogoutEnd(LogoutOutcome.NOT_DONE, f"it could not begin: {error}")
+    finally:
+        await shop.close()
+
+
+def _every_shop(settings: Settings, made: Workshops) -> Iterator[Workshop]:
+    """The one of the login, and the one of each project there is a folder of."""
+    yield made(LOGIN_FOLDER, _OF_THE_LOGIN)
+    folders = settings.projects_dir
+    for folder in sorted(folders.iterdir()) if folders.is_dir() else ():
+        with suppress(ValueError):
+            yield made(folder.name, UUID(folder.name).hex)

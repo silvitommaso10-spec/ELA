@@ -12,6 +12,7 @@ from __future__ import annotations
 from collections.abc import Sequence
 from dataclasses import dataclass
 from datetime import datetime
+from decimal import Decimal, InvalidOperation
 from enum import StrEnum
 from typing import Final
 
@@ -43,6 +44,7 @@ __all__ = [
     "Unreadable",
     "Waiting",
     "choices_of",
+    "cost_of",
     "model_of",
     "passed_last",
     "said_of",
@@ -230,3 +232,25 @@ def windows_of(events: Sequence[ProjectEvent]) -> tuple[PlanWindow, ...]:
     """Where the windows of the user's plan were, the last time a session was told."""
     told = [one.fact.windows for one in events if isinstance(one.fact, LegEnded)]
     return next((one for one in reversed(told) if one), ())
+
+
+def cost_of(events: Sequence[ProjectEvent]) -> Decimal | None:
+    """What the sessions cost, as Claude Code declares it and nobody charges it; ``None`` where no
+    session said it. **The one place where it is summed**: a session that goes on says the cost of
+    the whole of it again, so of each session the last word counts, and once."""
+    last: dict[str, Decimal] = {}
+    for event in events:
+        fact = event.fact
+        if isinstance(fact, LegEnded) and fact.cost is not None:
+            told = _amount(fact.cost)
+            if told is not None:
+                last[fact.session_id or f"leg {fact.number}"] = told
+    return sum(last.values(), Decimal(0)) if last else None
+
+
+def _amount(told: str) -> Decimal | None:
+    try:
+        one = Decimal(told)
+    except InvalidOperation:
+        return None
+    return one if one.is_finite() else None

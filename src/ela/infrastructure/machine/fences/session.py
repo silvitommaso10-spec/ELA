@@ -57,7 +57,7 @@ from ela.infrastructure.machine.fences.legs import (
     listed,
     refused_account,
     refused_model,
-    window_of,
+    windows_of,
 )
 from ela.infrastructure.machine.fences.login import is_kept, kept_at
 from ela.infrastructure.machine.fences.looks import Refused, found, from_here
@@ -605,12 +605,11 @@ def _hear(message: object, said: Said, given: Sequence[Gesture]) -> bool:
         return said.foreign
     if isinstance(message, RateLimitEvent):
         info = message.rate_limit_info
-        window = window_of(info.rate_limit_type, info.utilization, info.resets_at)
-        if window is not None:
-            said.windows[window.name] = window
         raw = info.raw
+        for window in windows_of(raw):
+            said.windows[window.name] = window
         paid = bool(raw.get("isUsingOverage") or raw.get("overageInUse"))
-        used_up = paid or message.rate_limit_info.status == "rejected"
+        used_up = paid or info.status == "rejected"
         said.limits = raw if used_up else None  # a window that came back is not what went wrong
         return paid
     if isinstance(message, AssistantMessage) and message.error is not None:
