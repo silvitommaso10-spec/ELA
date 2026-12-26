@@ -100,6 +100,7 @@ from ela.domain import (
 )
 from ela.executive import ASKED, REPORTABLE, Delivery, Envelope, Verdict, check_envelope
 from ela.executive.moves import (
+    ELA_ASKS,
     Needed,
     plan_of,
     waiting,
@@ -313,12 +314,14 @@ class QuestionAnswerIn(BaseModel):
 
 
 class QuestionOut(BaseModel):
-    """A question of a session that works on a project (M14.7, ADR 0083 §9). ``text`` and
-    ``choices`` are the session's words: content from outside, to be shown inert."""
+    """A question about a project (M14.7, ADR 0083 §9). ``text`` and ``choices`` are the session's
+    words, or carry some: content from outside, to be shown inert. ``by_ela`` is whether ELA asks,
+    and no session."""
 
     id: UUID
     created_at: datetime
     project_id: UUID
+    by_ela: bool
     cause: QuestionCause
     text: str
     choices: tuple[str, ...]
@@ -331,6 +334,7 @@ class QuestionOut(BaseModel):
             id=question.id,
             created_at=question.created_at,
             project_id=question.project_id,
+            by_ela=question.session_id == ELA_ASKS,
             cause=question.cause,
             text=question.text,
             choices=question.choices,

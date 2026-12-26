@@ -11,6 +11,9 @@ of the processes the user still had when it began; the disk keeps the gigabyte E
 that double above it — or half of what there was above it, when there was less. How often ELA looks
 follows from the other half: :func:`every`.
 
+**All of ELA's commands share that half**, whatever project they are of: when together they hold
+more, the one that holds the most is ended.
+
 **What it does not hold**: a program that reserves the whole disk with one call. It takes a few
 hundredths of a second, and no look falls inside it.
 """
@@ -21,7 +24,7 @@ import asyncio
 import os
 import shutil
 from collections.abc import Callable
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Final, Protocol
 
@@ -63,6 +66,9 @@ class Mac:
     memory: int
     processes: int
     free: Callable[[Path], int]
+    taken: dict[str, tuple[int, int]] = field(default_factory=dict, compare=False)
+    """What the commands that go now were last seen to hold, by their mark: how many programs, and
+    how many bytes of memory."""
 
 
 def this_mac() -> Mac:
@@ -94,12 +100,15 @@ class Measure:
         there = set(crowd.pids())
         self._own = {pid for pid in there if crowd.holds(pid, mark)}
         self._others = there - self._own
-        left = max(0, mac.processes - len(there))
+        elsewhere = sum(many for one, (many, _) in mac.taken.items() if one != mark)
+        left = max(0, mac.processes - len(there) + elsewhere)
         self.wait = every(mac.memory, left)
         self._processes = left // 2
         self._memory = mac.memory // 2
-        double = 2 * DISK_SPEED * (self.wait + END_SECONDS)
-        self._free = disk_least + int(min(double, (mac.free(folder) - disk_least) / 2))
+        double, free = 2 * DISK_SPEED * (self.wait + END_SECONDS), mac.free(folder)
+        above = int(min(double, (free - disk_least) / 2))
+        # Under the gigabyte nothing begins, but the work that goes is still to be put away.
+        self._free = disk_least + above if free > disk_least else free // 2
 
     def own(self) -> set[int]:
         """The processes of the fence, now. Who was there before the command and was in no fence is
@@ -114,12 +123,17 @@ class Measure:
 
     def too_much(self) -> str | None:
         """What the command takes that it may not, in ELA's words; ``None`` while it does not."""
-        own = self.own()
-        if len(own) > self._processes:
-            return f"it was {len(own)} programs at once, and may be {self._processes}"
-        held = sum(self._crowd.footprint(pid) for pid in own)
-        if held > self._memory:
-            return f"it held {_giga(held)} of memory, and may hold {_giga(self._memory)}"
+        own, taken = self.own(), self._mac.taken
+        taken[self._mark] = (len(own), sum(self._crowd.footprint(pid) for pid in own))
+        many, held = (sum(one) for one in zip(*taken.values(), strict=True))
+        was, hold, how = "it was", "it held", ","
+        if len(taken) > 1:
+            was, hold = "ELA's commands were", "ELA's commands held"
+            how = " together, this one the most,"
+        if many > self._processes and self._is_the_most(0):
+            return f"{was} {many} programs at once{how} and may be {self._processes}"
+        if held > self._memory and self._is_the_most(1):
+            return f"{hold} {_giga(held)} of memory{how} and may hold {_giga(self._memory)}"
         free = self._mac.free(self._folder)
         if free < self._free:
             return (
@@ -127,6 +141,14 @@ class Measure:
                 "what it wrote is still there"
             )
         return None
+
+    def _is_the_most(self, what: int) -> bool:
+        taken = self._mac.taken
+        return taken[self._mark][what] == max(one[what] for one in taken.values())
+
+    def over(self) -> None:
+        """Nothing goes any more under this mark."""
+        self._mac.taken.pop(self._mark, None)
 
     async def passed(self) -> str:
         """Look until it takes too much, and say what. What cannot be looked at is too much."""

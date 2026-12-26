@@ -132,13 +132,16 @@ class Copies:
     async def open(self, source: Path | None, stop: Halt, seen: str | None = None) -> Taken:
         """Make both: ELA's, from ``source`` — a repository on this Mac, only read — or empty, and
         the copy from ELA's. The commit is the one the work starts from. **Once**: over a copy that
-        is there already ELA's git would put the work back to where it began. What is left of one
+        is there already ELA's git would put the work back to where it began, so of that one it
+        says the commit and touches nothing — ELA may have died before it wrote it down. What is
+        left of one
         that was not made to the end is no copy, and no session has ever worked in it: it is
         thrown away. With ``seen``, what arrived is looked at before there is a copy of it: the
         folder may have changed since it was shown to the user."""
         places = self._shop.places
         if os.path.lexists(places.copied):
-            return Taken(None, "this project has its copy already")
+            changed = None if seen is None else await self._still(seen, stop)
+            return changed or await self._commit(BASE, stop)
         read = () if source is None else (source,)
         for reads, writes in (((), ()), (read, ()), ((), (places.copy,))):
             wrong = await self._shop.archive_holds(reads=reads, writes=writes)

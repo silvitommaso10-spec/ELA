@@ -14,7 +14,7 @@ session, and the stage is checked again, whole.
 from __future__ import annotations
 
 from collections.abc import Sequence
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from datetime import datetime, timedelta
 from enum import StrEnum
 from typing import Final, TypeVar
@@ -70,6 +70,7 @@ __all__ = [
     "AGAIN_AFTER",
     "AskUser",
     "CloseStage",
+    "ELA_ASKS",
     "FINE",
     "Leg",
     "Move",
@@ -95,6 +96,8 @@ road with it."""
 AGAIN_AFTER: Final = timedelta(minutes=5)
 """How long ELA lets go by before it tries the network, or a busy provider, again."""
 
+ELA_ASKS: Final = "ela"
+"""The session of a question that no session asked."""
 FINE: Final = "it is fine"
 """The one answer that lets a stage go on after ELA stopped at what is seen, or at files something
 else starts. Every other answer is words for the session."""
@@ -328,7 +331,10 @@ def waiting(events: Sequence[ProjectEvent], questions: Sequence[Question]) -> tu
 
 
 def _waiting(story: _Story) -> tuple[Question, ...]:
+    """**A question of ELA's is one once it is a fact**: ELA may have died before that, and an
+    answer to it would close nothing. It is asked again, as the same one."""
     changed_at, _ = story.last(ChangeAsked)
+    told = {one.question_id for one in story.facts if isinstance(one, StageStopped)}
     before = {one.number for one in story.facts[: changed_at + 1] if isinstance(one, LegBegan)}
     gone: set[QuestionId] = set()
     for place, fact in enumerate(story.facts):
@@ -337,7 +343,11 @@ def _waiting(story: _Story) -> tuple[Question, ...]:
         elif isinstance(fact, StageStopped) and place < changed_at:
             gone.add(fact.question_id)
     return tuple(
-        one for one in story.questions.values() if one.answer is None and one.id not in gone
+        one
+        for one in story.questions.values()
+        if one.answer is None
+        and one.id not in gone
+        and (one.session_id != ELA_ASKS or one.id in told)
     )
 
 
@@ -414,12 +424,12 @@ def _stage(story: _Story, plan: ProjectPlan, model: str) -> Move:
     approved_at, _ = story.last(PlanApproved)
     number = stages_closed(story.events) + 1
     writes = story.last(PlanWritten)[0] < approved_at
-    if number > len(plan.stages):
-        if writes:
-            return Leg(LegTrade.WORK, model, writes=True, session=False)
-        return Over(Rest.DONE)
     work = _read(story, max(closed_at, approved_at) + 1, LegTrade.WORK, _Work())
-    leg = Leg(LegTrade.WORK, model, number, writes=writes)
+    if number > len(plan.stages):
+        return _the_files_alone(work, story, model) if writes else Over(Rest.DONE)
+    # A history the two files cannot be written on is put right by the session first: it hears why,
+    # and ELA writes them on what it leaves, before the check looks for them.
+    leg = Leg(LegTrade.WORK, model, number, writes=writes and work.untold is None)
     if work.stopped is not None:
         answered = _answered(story, work, number, leg)
         if answered is not None:
@@ -433,8 +443,25 @@ def _stage(story: _Story, plan: ProjectPlan, model: str) -> Move:
     if work.tries >= TRIES:
         return _stuck(number, story)
     if work.ready and work.commit is not None:
+        if writes:
+            return replace(leg, session=False)
         return Leg(LegTrade.CHECK, model, number, commit=work.commit, allowed=work.allowed)
     return _going_on(story, work, leg)
+
+
+def _the_files_alone(work: _Work, story: _Story, model: str) -> Move:
+    """Nothing is left to work on, and the two files are still the ones of before. No session hears
+    a no of theirs: after two ELA says so, and does not try for ever."""
+    if len(work.noes) + work.tries < 2:
+        return Leg(LegTrade.WORK, model, writes=True, session=False)
+    ended = story.last(LegEnded)[1]
+    why = "it stopped by itself" if ended is None else ended.message
+    text = (
+        f"Nothing is left to work on, but the new goal and roadmap could not be written in the "
+        f"project, twice. The last time: {why}. Write anything here and ELA tries again; or ask "
+        "for a change of the roadmap, with a stage that puts it right."
+    )
+    return AskUser(QuestionCause.STUCK, text, ())
 
 
 def _read(story: _Story, since: int, trade: LegTrade, work: _Work) -> _Work:

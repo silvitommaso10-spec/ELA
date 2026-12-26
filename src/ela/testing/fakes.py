@@ -102,7 +102,6 @@ from ela.domain import (
 )
 from ela.ports import (
     ANNOUNCED_FIELDS,
-    COPY_NOT_MADE,
     DOWNLOAD_GESTURE,
     FOLDER_CHANGED,
     HELD,
@@ -2970,6 +2969,7 @@ class FakeProjectSession:
         self.seen: WorkSeen | ErrorMetadata | None = None
         self.tests: tuple[TestsRan, ...] | ErrorMetadata | None = None
         self.changes: tuple[FileDiff, ...] | ErrorMetadata = ()
+        self.diffed: list[tuple[str | None, bool]] = []
         self.left: tuple[ProjectId, ...] = ()
         self.alive: set[ProjectId] = set()
         self.login: datetime | None = None
@@ -2986,10 +2986,7 @@ class FakeProjectSession:
     async def open(
         self, project: ProjectId, source: str | None, seen: str | None = None
     ) -> TakenWork | ErrorMetadata:
-        again = any(project == one for one, _ in self.opened)
         self.opened.append((project, source))
-        if again:
-            return ErrorMetadata(code=COPY_NOT_MADE, message="this project has its copy already")
         if await self._stopped(project, self.making):
             return ErrorMetadata(code=SESSION_STOPPED, message="stopped")
         if seen is not None and isinstance(self.folder, FoundFolder) and seen != self.folder.seen:
@@ -3069,6 +3066,7 @@ class FakeProjectSession:
     async def diff(
         self, project: ProjectId, commit: str | None = None, *, whole: bool = False
     ) -> tuple[FileDiff, ...] | ErrorMetadata:
+        self.diffed.append((commit, whole))
         return self.changes
 
     async def mark_checked(self, project: ProjectId, commit: str) -> ErrorMetadata | None:

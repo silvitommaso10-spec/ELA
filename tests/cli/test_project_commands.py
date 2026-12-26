@@ -224,7 +224,8 @@ async def test_the_page_of_the_yes_is_everything_the_yes_is_to(ela: Terminal) ->
     project = await ela.proposed(plan=late)
     said = plain((await ela("yes", project)).stdout)
     assert "ela/OBIETTIVO.md\n  | # Obiettivo" in said and "ela/ROADMAP.md\n  | " in said
-    assert f"  | {PLAN.goal}" in said and f"model: {MODEL}" in said
+    assert f"  | > {PLAN.goal}" in said and f"model: {MODEL}" in said
+    assert "\nstages: 4. ELA checks each of them, and nothing else.\n" in said
     assert "npm: from registry.npmjs.org, and nowhere else" in said
     assert f"note: {ALL_AT_THE_END}" in said and NO_BELL in said
     assert "without asking" in said and "It stops where" in said

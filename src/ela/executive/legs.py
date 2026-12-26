@@ -12,11 +12,13 @@ closes nothing: :func:`~ela.executive.moves.next_move` does, from the fact writt
 
 from __future__ import annotations
 
+import contextlib
 import secrets
 import time
 from collections.abc import Awaitable, Callable, Sequence
 from dataclasses import dataclass, field, replace
 from typing import Final, TypeVar
+from uuid import uuid5
 
 from pydantic import JsonValue
 
@@ -51,7 +53,15 @@ from ela.domain import (
     StageStopped,
     TestsRan,
 )
-from ela.executive.moves import AskUser, CloseStage, Leg, agreed, plan_of, stages_closed
+from ela.executive.moves import (
+    ELA_ASKS,
+    AskUser,
+    CloseStage,
+    Leg,
+    agreed,
+    plan_of,
+    stages_closed,
+)
 from ela.executive.roadmap import files, fingerprint
 from ela.executive.words import INSTRUCTIONS, RECORD_LOST, to_judge, told
 from ela.ports import (
@@ -63,6 +73,7 @@ from ela.ports import (
     SESSION_BROKE,
     SESSION_STOPPED,
     WORK_REFUSED,
+    AlreadyExistsError,
     AskedQuestion,
     AuditLog,
     Clock,
@@ -75,9 +86,8 @@ from ela.ports import (
     QuestionStore,
 )
 
-__all__ = ["ELA_ASKS", "NO_PICTURE", "NO_TESTS", "ROOM", "ProjectLegs"]
+__all__ = ["NO_PICTURE", "NO_TESTS", "ROOM", "ProjectLegs"]
 
-ELA_ASKS: Final = "ela"
 """The name of who asks, in a question that is ELA's own and of no session."""
 NO_TESTS: Final = "its tests: there are none"
 """What a check says of the tests of a stage that has none: never that they passed."""
@@ -165,10 +175,12 @@ class ProjectLegs:
     # What ELA does by itself ------------------------------------------------------------------
 
     async def ask(self, project: Project, move: AskUser, model: str) -> None:
-        """Write ELA's own question where the user finds it, and then the fact that it was asked:
-        cut between the two, the work waits all the same, because the question is there."""
+        """Write ELA's own question where the user finds it, and then the fact that it was asked.
+        Cut between the two it is no question yet, and the same one is found there the next time:
+        its name is of this moment of the project's."""
+        moment = len(await self._projects.events(project.id))
         question = Question(
-            id=QuestionId(self._ids.new_uuid()),
+            id=QuestionId(uuid5(project.id, f"ask/{moment}")),
             created_at=self._clock.now(),
             project_id=project.id,
             session_id=ELA_ASKS,
@@ -177,7 +189,8 @@ class ProjectLegs:
             text=_cut(move.text, QUESTION_CHARS),
             choices=move.choices,
         )
-        await self._questions.add(question)
+        with contextlib.suppress(AlreadyExistsError):
+            await self._questions.add(question)
         await self.note(
             project.id,
             StageStopped(
@@ -197,9 +210,16 @@ class ProjectLegs:
             await self._questions.mark_heard((move.heard,), now=self._clock.now())
         return None
 
-    async def cut_short(self, project: ProjectId) -> None:
-        """Write the last fact of a leg that has only the first: ELA died while it went."""
+    async def cut_short(
+        self,
+        project: ProjectId,
+        code: str = SESSION_STOPPED,
+        why: str = "ELA was closed while it was going",
+    ) -> None:
+        """Write the last fact of a leg that has only the first: ELA died while it went, or what it
+        ended with could not be written. What its session asked is of it all the same."""
         legs: dict[int, str | None] = {}
+        named: set[QuestionId] = set()
         for event in await self._projects.events(project):
             fact = event.fact
             if isinstance(fact, LegBegan):
@@ -208,19 +228,15 @@ class ProjectLegs:
                 legs[fact.number] = fact.session_id
             elif isinstance(fact, LegEnded):
                 legs.pop(fact.number)
+                named.update(fact.asked)
         for number, session in legs.items():
-            await self.note(
-                project,
-                LegEnded(
-                    number=number,
-                    session_id=session,
-                    code=SESSION_STOPPED,
-                    message="ELA was closed while it was going",
-                ),
-                leg=number,
-                session_id=session,
-                code=SESSION_STOPPED,
+            asked = tuple(
+                one.id
+                for one in await self._questions.of_project(project)
+                if one.session_id == session and one.id not in named
             )
+            ended = LegEnded(number=number, session_id=session, code=code, message=why, asked=asked)
+            await self.note(project, ended, leg=number, session_id=session, code=code)
 
     async def never_began(self, project: Project, move: Leg, how: str) -> None:
         """Write a leg whose task ended before it began — a deadline, a refusal —: it is a try that

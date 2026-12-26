@@ -64,7 +64,9 @@ def where_it_goes(last_seen: SwitchSeen | None) -> tuple[Passage, ...]:
             "What goes out",
             (
                 "The session runs at Anthropic, under your own plan of Claude. It is sent your "
-                "words and your answers, the files the session opens, and what its commands print.",
+                "words and your answers, the files the session opens, and what its commands print. "
+                "The one that checks a stage is sent all that changed in it, and what its tests "
+                "print.",
                 "Claude Code also says by itself the e-mail address of your account and the "
                 "folder it works in. ELA cannot take that away.",
                 "Nothing else that ELA knows of you goes with it.",

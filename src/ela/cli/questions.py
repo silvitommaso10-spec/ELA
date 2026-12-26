@@ -1,9 +1,9 @@
-"""``ela question``: what the sessions that work on a project ask, and your answers (M14.7, ADR
-0083 §9).
+"""``ela question``: what the sessions that work on a project ask, or ELA about their work, and your
+answers (M14.7, ADR 0083 §9).
 
 The question is the session's words, and ELA's own words stand around them: who asks, and that a
-password is never what is being asked for here. Any answer in your own words is as good as one of
-the choices. An answer is given once.
+password is never what is being asked for here. One of ELA's may carry words of a session too. Any
+answer in your own words is as good as one of the choices. An answer is given once.
 """
 
 from __future__ import annotations
@@ -17,19 +17,21 @@ from ela.cli import client
 from ela.cli.errors import REFUSED, fail, handled
 from ela.cli.output import Json, emit, fields
 from ela.cli.policies import SHORT, Ambiguous, resolved
+from ela.domain import visible
 
 __all__ = ["app"]
 
 app = typer.Typer(no_args_is_help=True, help="What a session on a project asks you (ADR 0083).")
 
 FRAME: Final = "the session that works on this project asks. ELA never asks for a password here"
+OF_ELA: Final = "ELA asks, about the work on this project. It never asks for a password here"
 NOTHING: Final = "no question is waiting"
 GIVEN: Final = "the work goes on when every question of its session has an answer"
 
 
 def _block(question: Mapping[str, Any]) -> str:
-    """One question. Every line of the session's has a bar before it, and every choice is one line:
-    what a session writes cannot look like what ELA says."""
+    """One question. Every line of the session's has a bar before it, every choice is one line, and
+    nothing in either moves the terminal: what a session writes cannot look like what ELA says."""
     asked = fields(
         [
             ("question", str(question["id"])[:SHORT]),
@@ -37,9 +39,11 @@ def _block(question: Mapping[str, Any]) -> str:
             ("asked", question["created_at"]),
         ]
     )
-    text = "\n".join(f"  | {line}" for line in question["text"].split("\n"))
-    choices = "".join(f"\n  - {' '.join(one.split())}" for one in question["choices"])
-    return f"{asked}\n{FRAME}:\n\n{text}{choices}"
+    text = "\n".join(f"  | {line}" for line in visible(question["text"], lines=True).split("\n"))
+    choices = "".join(
+        f"\n  - {visible(' '.join(one.split()), lines=False)}" for one in question["choices"]
+    )
+    return f"{asked}\n{OF_ELA if question['by_ela'] else FRAME}:\n\n{text}{choices}"
 
 
 @app.command("list")

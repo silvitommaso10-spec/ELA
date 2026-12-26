@@ -513,8 +513,10 @@ class Workshop:
                 one.cancel()
             await asyncio.wait({passing, running})
             self._going[mark] -= 1
-            if not self._going[mark] and measure.own():
-                await self._kernel.close(mark)
+            if not self._going[mark]:
+                measure.over()
+                if measure.own():
+                    await self._kernel.close(mark)
 
     def head_environment(self, proxy: WayOut, term: str = "dumb") -> dict[str, str]:
         """The closed world of Claude Code, in a session and in a login."""

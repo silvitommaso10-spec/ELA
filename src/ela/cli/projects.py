@@ -116,7 +116,7 @@ NOT_SENT: Final = "nothing was sent: run it again with --confirm, or in a termin
 TO_TAKE: Final = (
     "to have the last work that passed its check in a new folder of yours, run this where you want "
     "the folder. Outside ELA nothing holds that code: read it before, with "
-    "`ela project diff --whole`"
+    "`ela project diff --whole`, which shows all of it"
 )
 _STATES: Final = {"done": "x", "now": ">", "to do": " "}
 
@@ -261,7 +261,11 @@ def show(project: Which, as_json: Json = False) -> None:
 def diff(
     project: Which,
     whole: Annotated[
-        bool, typer.Option("--whole", help="All the work, and not only the stage of now.")
+        bool,
+        typer.Option(
+            "--whole",
+            help="All the work up to the last that passed its check, not only the stage of now.",
+        ),
     ] = False,
     as_json: Json = False,
 ) -> None:

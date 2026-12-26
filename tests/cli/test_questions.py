@@ -9,10 +9,17 @@ from uuid import UUID
 from ela.cli.errors import REFUSED
 from ela.cli.questions import FRAME, GIVEN, NOTHING, OF_ELA
 from ela.composition import Ela
-from ela.domain import Question, QuestionCause, QuestionId
+from ela.domain import (
+    Question,
+    QuestionCause,
+    QuestionId,
+    StageStopped,
+)
 from ela.executive.moves import ELA_ASKS
+from ela.infrastructure.persistence.project_store import SqlProjectStore
 from tests.cli.support import Cli
 from tests.contracts.test_question_store import OPEN
+from tests.domain.projects import EVENT, PROJECT
 
 FIRST = OPEN.model_copy(update={"id": QuestionId(UUID("11111111-0000-4000-8000-000000000001"))})
 TWIN = OPEN.model_copy(update={"id": QuestionId(UUID("11111111-0000-4000-8000-000000000002"))})
@@ -47,6 +54,10 @@ async def test_what_ela_asks_is_not_said_to_be_of_a_session(cli: Cli, ela: Ela) 
     """And a session that writes the same words is still said to be one."""
     mine = {"session_id": ELA_ASKS, "cause": QuestionCause.LOOK, "text": "Is it as you want it?"}
     await asked(ela, FIRST.model_copy(update=mine))
+    projects = SqlProjectStore(ela.database)
+    await projects.add(PROJECT.model_copy(update={"id": FIRST.project_id}))
+    said_so = StageStopped(cause=QuestionCause.LOOK, question_id=FIRST.id, stage=1)
+    await projects.note(EVENT.model_copy(update={"project_id": FIRST.project_id, "fact": said_so}))
     assert f"{OF_ELA}:" in (await cli("question", "list")).stdout
     await asked(ela, TWIN.model_copy(update={"text": mine["text"]}))
     said = (await cli("question", "list")).stdout

@@ -36,7 +36,14 @@ from claude_agent_sdk import (
     tool,
 )
 
-from ela.domain import NO_PROJECT, SAID_CHARS, ErrorMetadata, LegTrade, ProjectId, TestsRan
+from ela.domain import (
+    NO_PROJECT,
+    SAID_CHARS,
+    ErrorMetadata,
+    LegTrade,
+    ProjectId,
+    TestsRan,
+)
 from ela.infrastructure.machine.agent import SDK_NAMES, SERVER, nobody_reads
 from ela.infrastructure.machine.fences.awake import awake
 from ela.infrastructure.machine.fences.copies import Copies, Taken
@@ -46,6 +53,7 @@ from ela.infrastructure.machine.fences.gestures import GESTURES, READING, Gestur
 from ela.infrastructure.machine.fences.legs import (
     Said,
     error_of,
+    inert,
     listed,
     refused_account,
     refused_model,
@@ -141,6 +149,7 @@ class FencedProjectSession:
         self._sites = sites
         self._leave = leave
         self._stops: dict[ProjectId, list[_Stop]] = {}
+        self._ending: dict[ProjectId, list[asyncio.Event]] = {}
 
     # --- the folder it begins from, and the models ----------------------------------------
 
@@ -310,12 +319,15 @@ class FencedProjectSession:
     @contextlib.asynccontextmanager
     async def _stoppable(self, project: ProjectId) -> AsyncIterator[_Stop]:
         """What ELA does for ``project`` inside this, :meth:`stop` reaches, and waits for the end
-        of: one that is cancelled is over too, and nobody waits for it for ever. The Mac does not
-        fall asleep meanwhile."""
-        stop = _Stop()
+        of: one that is cancelled is over too, and nobody waits for it for ever. It begins when the
+        stops of before are over: they are still closing, and its fences have the same marks. The
+        Mac does not fall asleep meanwhile."""
+        stop, ending = _Stop(), tuple(self._ending.get(project, ()))
         going = self._stops.setdefault(project, [])
         going.append(stop)
         try:
+            for one in ending:
+                await one.wait()
             async with self._keeps_awake():
                 yield stop
         finally:
@@ -325,18 +337,26 @@ class FencedProjectSession:
             stop.over.set()
 
     async def stop(self, project: ProjectId) -> bool:
-        shop = self._workshop(project)
+        shop, over = self._workshop(project), asyncio.Event()
+        ending = self._ending.setdefault(project, [])
+        ending.append(over)
         going = tuple(self._stops.get(project, ()))
         for stop in going:
             stop.raise_()
-        for stop in going:
-            while not stop.over.is_set():
-                # What the leg was about to start may start after one closing: until the leg says
-                # that it is over, whatever it started is ended again.
-                await shop.close()
-                with contextlib.suppress(TimeoutError):
-                    await asyncio.wait_for(stop.over.wait(), AGAIN_SECONDS)
-        return await shop.close()
+        try:
+            for stop in going:
+                while not stop.over.is_set():
+                    # What the leg was about to start may start after one closing: until the leg
+                    # says that it is over, whatever it started is ended again.
+                    await shop.close()
+                    with contextlib.suppress(TimeoutError):
+                        await asyncio.wait_for(stop.over.wait(), AGAIN_SECONDS)
+            return await shop.close()
+        finally:
+            ending.remove(over)
+            if not ending:
+                self._ending.pop(project, None)
+            over.set()
 
     async def running(self, project: ProjectId) -> bool:
         return self._workshop(project).lives()
@@ -485,7 +505,7 @@ class FencedProjectSession:
             error, returns = _STOPPED, None
         return LegEnd(
             session_id=session,
-            text=desk.did or text,
+            text=desk.did or inert(text, SAID_CHARS),
             error=error,
             closed=True,
             declared_cost=None if cost is None else str(cost),

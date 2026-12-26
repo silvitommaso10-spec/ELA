@@ -4482,7 +4482,8 @@ class ProjectSession(Protocol):
         self, project: ProjectId, source: str | None, seen: str | None = None
     ) -> TakenWork | ErrorMetadata:
         """Make the copy the session will work in: of ``source``, a repository of this Mac that is
-        only read, or empty. Once: over a copy that is there it is refused, and nothing changes.
+        only read, or empty. Once: of a copy that is there it says where it began, and nothing
+        changes.
         :data:`FOLDER_CHANGED` when what speaks to Claude Code in it is not ``seen`` any more."""
 
     async def write(

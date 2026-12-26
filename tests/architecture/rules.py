@@ -3160,7 +3160,7 @@ def check_the_user_s_words_are_said_at_one_door(pkg_root: Path) -> list[Violatio
                     for one in node.names
                     if one.asname is not None and one.name in WORDS_OF_THE_USER
                 }
-        read = {id(inside) for node in nodes for one in _looked_for(node) for inside in walked(one)}
+        read = {id(one) for node in nodes for one in _only_named(node)}
         for node in nodes:
             if id(node) in read:
                 continue
@@ -3183,6 +3183,17 @@ def _looked_for(node: ast.AST) -> list[ast.expr]:
     if isinstance(node, ast.FunctionDef | ast.AsyncFunctionDef) and node.returns is not None:
         return [node.returns]
     return []
+
+
+def _only_named(node: ast.AST) -> Iterator[ast.AST]:
+    """The nodes of :func:`_looked_for`, but for what a call inside them holds: ``last(One())``
+    builds one, and does not look for it."""
+    left: list[ast.AST] = [*_looked_for(node)]
+    while left:
+        one = left.pop()
+        if not isinstance(one, ast.Call):
+            yield one
+            left.extend(ast.iter_child_nodes(one))
 
 
 def check_verifier_read_only(pkg_root: Path) -> list[Violation]:

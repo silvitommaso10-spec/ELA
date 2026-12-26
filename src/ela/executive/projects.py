@@ -65,7 +65,7 @@ from ela.executive.legs import ROOM, ProjectLegs
 from ela.executive.moves import AskUser, CloseStage, Leg, Move, Over, Rest, Wait, next_move, waiting
 from ela.executive.planner import planning_id
 from ela.executive.runner import TaskRunner
-from ela.executive.standing import ProjectStanding
+from ela.executive.standing import ProjectStanding, passed_last
 from ela.permissions.capabilities import PROJECT_CHECK, PROJECT_PLAN, PROJECT_WORK
 from ela.ports import (
     NOT_CLOSED,
@@ -218,12 +218,22 @@ class ProjectRoom:
                 if not isinstance(move, Leg) or TRADES[move.trade] != capability:
                     return _not_now(capability)
                 wrong = _CLOSING if self._closing else await self._ground()
-                return wrong if wrong is not None else await self._legs.run(project, move)
+                return wrong if wrong is not None else await self._run(project, move)
             finally:
                 for one in watches:
                     one.cancel()
                 self._going.discard(project_id)
                 self._cut.pop(project_id, None)
+
+    async def _run(self, project: Project, move: Leg) -> LegEnded:
+        """The leg, which has its last fact whatever happens: without one it would be no try, and
+        begin again at once and for ever."""
+        try:
+            return await self._legs.run(project, move)
+        except Exception as error:
+            why = f"what it ended with could not be written: {type(error).__name__}"
+            await self._legs.cut_short(project.id, SESSION_BROKE, why)
+            raise
 
     async def written(self, project_id: ProjectId, leg: int | None) -> bool:
         """Whether the project is kept and, of a ``leg``, whether it has its last fact."""
@@ -239,9 +249,16 @@ class ProjectRoom:
         return await self._sessions.running(project_id)
 
     async def _stopped_with(self, project: ProjectId, stop: TaskStop) -> None:
-        """A stop of the leg's task is a stop of its session."""
+        """A stop of the leg's task is a stop of the project, and a fact before anything is ended:
+        ELA may be closed, or die, right after."""
         await stop.stopped()
-        await self._end(project, _CLOSING if self._closing else _STOPPED)
+        try:
+            await self._halted(project)
+        finally:
+            await self._end(project, _CLOSING if self._closing else _STOPPED)
+
+    async def _halted(self, project: ProjectId) -> None:
+        await self._legs.note(project, ProjectHalted(by="the stop of its task"))
 
     async def _watched(self, project: ProjectId) -> None:
         """While a leg goes, the ground under it is looked at every minute."""
@@ -311,12 +328,14 @@ class ProjectRoom:
     async def diff(
         self, project_id: ProjectId, *, whole: bool
     ) -> tuple[FileDiff, ...] | ErrorMetadata:
-        """What the work changed: in the stage that goes, or in the ``whole`` project."""
+        """What the work changed: in the stage that goes, or in the ``whole`` project up to the last
+        work that passed its check, which is the one the user can take."""
         await self._projects.get(project_id)
         if self._closing:
             return _CLOSING
+        passed = passed_last(await self._projects.events(project_id)) if whole else None
         with self._asked_of(project_id):
-            return await self._sessions.diff(project_id, whole=whole)
+            return await self._sessions.diff(project_id, passed, whole=whole)
 
     async def all(self) -> tuple[ProjectStanding, ...]:
         """Every project and where it stands, in the order they were born."""
@@ -406,8 +425,7 @@ class ProjectRoom:
                     while await self._goes(project) and not self._closing:
                         pass
                 except Exception as error:
-                    broke = ErrorMetadata(code=SESSION_BROKE, message=type(error).__name__)
-                    self._holds(project_id, broke)
+                    self._holds(project_id, _broke(error))
         finally:
             self._walks.pop(project_id, None)
 
@@ -479,16 +497,17 @@ class ProjectRoom:
         child = await self._child(project, move)
         broke = await self._walked(child.id)
         child = await self._repository.get(child.id)
-        if self._closing:
-            return False
+        events = await self._projects.events(project.id)
         if child.state is TaskState.CANCELLED:
-            await self._legs.note(project.id, ProjectHalted(by="the stop of its task"))
+            if not any(isinstance(one.fact, ProjectHalted) for one in events[len(before) :]):
+                await self._halted(project.id)  # it was stopped before the leg began
+            return False
+        if self._closing:
             return False
         if child.state not in TERMINAL_STATES:
             await self._engine.cancel(child.id, reason="the leg of the project did not begin")
-        if await self._projects.events(project.id) == before and not await self._cannot(
-            project.id, move
-        ):
+        still = events == before and await self._next(project.id) == move
+        if still and not await self._cannot(project.id, move):
             # A try like the others, or it would be made for ever.
             await self._legs.never_began(project, move, f"{child.state.value}{broke}")
         return True
@@ -572,8 +591,12 @@ class ProjectRoom:
         self._alive = set(await self._sessions.sweep())
         alive = tuple(sorted(self._alive))
         for project in await self._projects.all():
-            await self._legs.cut_short(project.id)
-            self.wake(project.id)
+            try:
+                await self._legs.cut_short(project.id)
+            except Exception as error:  # one that cannot be read keeps none of the others
+                self._holds(project.id, _broke(error))
+            else:
+                self.wake(project.id)
         return alive
 
     async def close_orphans(self) -> tuple[Task, ...]:
@@ -615,6 +638,10 @@ class ProjectRoom:
     def _turn(self, project: ProjectId) -> asyncio.Lock:
         """One thing at a time for a project."""
         return self._turns.setdefault(project, asyncio.Lock())
+
+
+def _broke(error: Exception) -> ErrorMetadata:
+    return ErrorMetadata(code=SESSION_BROKE, message=type(error).__name__)
 
 
 def _step_of(task: TaskId) -> StepId:
