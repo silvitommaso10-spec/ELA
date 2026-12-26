@@ -76,6 +76,7 @@ __all__ = [
     "closed_environment",
     "launcher_text",
     "named_tools",
+    "nobody_reads",
 ]
 
 SERVER: Final = "ela"
@@ -433,6 +434,7 @@ def _options(
         strict_mcp_config=True,
         max_budget_usd=float(reservation.amount),
         cli_path=str(launcher),
+        stderr=nobody_reads,
         extra_args={
             "bare": None,
             "permission-prompts": "none",
@@ -440,6 +442,11 @@ def _options(
             "disable-slash-commands": None,
         },
     )
+
+
+def nobody_reads(line: str) -> None:
+    """What Claude Code writes beside its messages: words of a session's, for nobody. Without this
+    the SDK gives it the errors' output of ELA itself, the user's terminal (M14.3c)."""
 
 
 def named_tools(offered: Sequence[SessionTool]) -> frozenset[str]:

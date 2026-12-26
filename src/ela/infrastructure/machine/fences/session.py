@@ -34,7 +34,7 @@ from claude_agent_sdk import (
 )
 
 from ela.domain import ErrorMetadata, ProjectId
-from ela.infrastructure.machine.agent import SDK_NAMES, SERVER
+from ela.infrastructure.machine.agent import SDK_NAMES, SERVER, nobody_reads
 from ela.infrastructure.machine.fences.copies import Copies, Taken
 from ela.infrastructure.machine.fences.gestures import GESTURES, Gesture, Hands
 from ela.infrastructure.machine.fences.legs import (
@@ -316,10 +316,6 @@ def _hear(message: object, said: Said) -> bool:
     return False
 
 
-def _nobody_reads(line: str) -> None:
-    """What Claude Code writes beside its messages: words of a session's, for nobody."""
-
-
 def _full(gesture: Gesture) -> str:
     return f"mcp__{SERVER}__{gesture.name}"
 
@@ -358,7 +354,7 @@ def _options(
         # The words of a leg carry words of a session: without this an «@» and a path in a question
         # would open the file for the model, the login first of all, and a «/» would be a command.
         verbatim_prompts=True,
-        stderr=_nobody_reads,  # and ELA's own terminal is not where the program writes
+        stderr=nobody_reads,  # and ELA's own terminal is not where the program writes
         tools=[],
         permission_mode="dontAsk",
         allowed_tools=[_full(one) for one in gestures],
