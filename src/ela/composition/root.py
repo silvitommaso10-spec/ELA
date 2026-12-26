@@ -25,6 +25,7 @@ from urllib.parse import urlsplit
 
 from ela.audit.verifier import AuditVerifier
 from ela.composition.errors import ConfigurationError
+from ela.composition.fences import project_sessions
 from ela.composition.files import OpenFolders, open_folders, refuse_the_moved_policies
 from ela.composition.routes import default_route_model, every_route_names_a_model
 from ela.composition.settings import Settings, env_file
@@ -55,7 +56,6 @@ from ela.domain import (
     AuditEvent,
     AuditEventId,
     AuditEventType,
-    ProjectId,
     RawSpeech,
     TaskId,
 )
@@ -87,12 +87,6 @@ from ela.infrastructure.machine import (
     VisionTextRecognition,
     sweep_speech_files,
 )
-from ela.infrastructure.machine.agent import bundled_binary
-from ela.infrastructure.machine.fences.fetcher import toolchain
-from ela.infrastructure.machine.fences.kernel import loaded
-from ela.infrastructure.machine.fences.session import FencedProjectSession, NoProjects
-from ela.infrastructure.machine.fences.starter import FencedLauncher
-from ela.infrastructure.machine.fences.workshop import Places, Workshop
 from ela.infrastructure.persistence import (
     SqlApprovalStore,
     SqlAssignmentStore,
@@ -129,7 +123,6 @@ from ela.ports import (
     IdGenerator,
     ListeningPort,
     PerceptionProbe,
-    ProjectSession,
     QuestionStore,
     RoutingError,
     ScreenCapturePort,
@@ -537,38 +530,6 @@ class Ela:
                     await resting
         finally:
             await self.database.dispose()
-
-
-def _project_sessions(settings: Settings, stopping: asyncio.Event) -> ProjectSession:
-    """The sessions that work on a project: in the fences of this Mac's kernel, or nowhere (M14.7,
-    ADR 0083 §2).
-
-    Every place of ELA's is shut in every fence, and what a fence needs of them is opened by name
-    after. **No site of packages is open yet**: which ones a project may use is part of the yes to
-    the project, and there is no such yes in the first block of M14.7."""
-    kernel, claude = loaded(), bundled_binary()
-    if kernel is None:
-        return NoProjects("this machine has no fence of the kernel to put a session in")
-    if not claude.is_file():
-        return NoProjects("the Claude Code of the lock is not installed here")
-    launcher, programs = FencedLauncher(kernel, stopping), toolchain()
-    own = tuple(settings.ela_s_own().values())
-
-    def workshop(project: ProjectId) -> Workshop:
-        return Workshop(
-            Places(
-                settings.projects_dir / project.hex, settings.claude_config_dir, settings.tools_dir
-            ),
-            identity=project.hex,
-            kernel=kernel,
-            launcher=launcher,
-            claude=claude,
-            toolchain=programs,
-            home=Path.home(),
-            closed=own,
-        )
-
-    return FencedProjectSession(settings.projects_dir, workshop, {})
 
 
 def _audition_speaker(online: ElevenLabsVoice, player: OnlineSpeechCommand) -> Speak:
@@ -1137,7 +1098,7 @@ async def build(
         # with none of what the lines above hand over — no gate, no gateway, no key.
         questions = SqlQuestionStore(database)
         projects = ProjectRoom(
-            sessions=_project_sessions(settings, stopping),
+            sessions=project_sessions(settings, stopping),
             questions=questions,
             audit=audit,
             clock=clock,

@@ -25,7 +25,7 @@ ADRS: Final = ROOT / "docs" / "adr"
 ADR_PATH: Final = ADRS / "0083-a-session-works-on-a-project.md"
 SRC: Final = ROOT / "src" / "ela"
 REVISED_MARK: Final = "**Rivista da ADR 0083 (M14.7)**"
-REVISED: Final[frozenset[str]] = frozenset({"0060"})
+REVISED: Final[frozenset[str]] = frozenset({"0024", "0060"})
 
 FENCE_ROW: Final = re.compile(r"^\| `(\w+)` \| [^|]+ \| [^|]+ \|$", re.M)
 TOOL_ROW: Final = re.compile(r"^\| `(\w+)` \| (`\w+`|nessun processo) \| [^|]+ \|$", re.M)

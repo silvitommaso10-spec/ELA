@@ -1,0 +1,107 @@
+"""The fences of this machine, wired from the settings (M14.7, ADR 0083 §2, §8).
+
+Two things are built on them: the sessions that work on a project, for the ELA that serves, and the
+login those sessions are on, which the user does by hand from a command of its own. The login has a
+folder beside those of the projects, and a mark of its own: a start-up of ELA ends what a crash
+left of the projects, each in a folder named with its id, and never a login that is going.
+"""
+
+from __future__ import annotations
+
+import asyncio
+from collections.abc import Callable
+from pathlib import Path
+from typing import Final
+from uuid import UUID
+
+from ela.composition.settings import Settings
+from ela.domain import ProjectId
+from ela.infrastructure.machine.agent import bundled_binary
+from ela.infrastructure.machine.fences.fetcher import toolchain
+from ela.infrastructure.machine.fences.kernel import loaded
+from ela.infrastructure.machine.fences.login import LoginEnd, Outcome, log_in
+from ela.infrastructure.machine.fences.session import FencedProjectSession, NoProjects
+from ela.infrastructure.machine.fences.starter import FencedLauncher
+from ela.infrastructure.machine.fences.way_out import PROVIDER_HOSTS, way_out
+from ela.infrastructure.machine.fences.workshop import Places, Workshop
+from ela.ports import ProjectSession
+
+__all__ = ["LOGIN_FOLDER", "LoginEnd", "Outcome", "claude_login", "project_sessions"]
+
+LOGIN_FOLDER: Final = "login"
+_OF_THE_LOGIN: Final = UUID(int=0).hex
+"""What the fence of a login is marked with, in the place of a project's id."""
+
+Workshops = Callable[[str, str], Workshop]
+"""The workshop in the folder of this name, marked with this identity."""
+
+
+def _workshops(settings: Settings, stopping: asyncio.Event) -> Workshops | str:
+    """What makes the fences of this machine, or why it has none. Every place of ELA's is shut in
+    every fence, and what a fence needs of them is opened by name after."""
+    kernel, claude = loaded(), bundled_binary()
+    if kernel is None:
+        return "this machine has no fence of the kernel to put a session in"
+    if not claude.is_file():
+        return "the Claude Code of the lock is not installed here"
+    launcher, programs = FencedLauncher(kernel, stopping), toolchain()
+    own = tuple(settings.ela_s_own().values())
+
+    def workshop(folder: str, identity: str) -> Workshop:
+        return Workshop(
+            Places(settings.projects_dir / folder, settings.claude_config_dir, settings.tools_dir),
+            identity=identity,
+            kernel=kernel,
+            launcher=launcher,
+            claude=claude,
+            toolchain=programs,
+            home=Path.home(),
+            closed=own,
+        )
+
+    return workshop
+
+
+def project_sessions(settings: Settings, stopping: asyncio.Event) -> ProjectSession:
+    """The sessions that work on a project: in the fences of this Mac's kernel, or nowhere.
+
+    **No site of packages is open yet**: which ones a project may use is part of the yes to the
+    project, and there is no such yes in the first block of M14.7."""
+    made = _workshops(settings, stopping)
+    if isinstance(made, str):
+        return NoProjects(made)
+
+    def of(project: ProjectId) -> Workshop:
+        return made(project.hex, project.hex)
+
+    return FencedProjectSession(settings.projects_dir, of, {})
+
+
+async def claude_login(
+    settings: Settings,
+    *,
+    keyboard: int,
+    show: Callable[[bytes], None],
+    interrupted: asyncio.Event,
+) -> LoginEnd:
+    """The login of ELA's sessions, on the terminal of ``keyboard``. One that is going already is
+    ended first: the last who asks is the one who is there."""
+    made = _workshops(settings, asyncio.Event())
+    if isinstance(made, str):
+        return LoginEnd(Outcome.NOT_STARTED, made)
+    shop = made(LOGIN_FOLDER, _OF_THE_LOGIN)
+    if not await shop.close():
+        return LoginEnd(Outcome.NOT_STARTED, "a login of before is still alive")
+    wrong = shop.prepare()
+    if wrong is not None:
+        return LoginEnd(Outcome.NOT_STARTED, wrong)
+    try:
+        async with way_out(PROVIDER_HOSTS) as proxy:
+            wrong = await shop.stand_in_answers(shop.head(proxy.port))
+            if wrong is not None:
+                return LoginEnd(Outcome.NOT_STARTED, wrong)
+            return await log_in(shop, proxy, keyboard=keyboard, show=show, interrupted=interrupted)
+    except OSError as error:
+        return LoginEnd(Outcome.NOT_STARTED, f"it could not begin: {error}")
+    finally:
+        await shop.close()

@@ -159,7 +159,14 @@ con l'id del progetto nel percorso. Le due variabili documentate che sembravano 
 Lo fa l'utente, una volta, a mano, in un recinto suo: ciò che scrive va dal terminale a Claude Code. ELA legge ciò che Claude Code stampa, per capire com'è finita: non lo scrive da nessuna parte, e rende solo le
 righe che parlano di un guasto, senza indirizzi né niente che possa essere un codice. Finisce in un file che ELA **non apre mai**: guarda se
 c'è e quanto è grande. **Cinque esiti, e uno solo è un login**: salvato; non partito; non finito; finito e non salvato; finito senza un file. Quel recinto può ascoltare, e il kernel
-non sa dire «solo da questo Mac»: finché dura, ELA guarda dove ascolta, e lo finisce se è altrove. **Il comando dell'utente arriva nel secondo blocco**, con la pagina del sì.
+non sa dire «solo da questo Mac»: finché dura, ELA guarda dove ascolta, e lo finisce se è altrove. Se in quel momento va un altro login, lo finisce: l'ultimo che chiede è chi è lì.
+
+***Dal 2026-12-26*** il comando c'è, ed è locale: Claude Code gira nel terminale di chi lo lancia. Il login ha una cartella accanto a quelle dei progetti e un marchio suo: un avvio di ELA
+chiude ciò che un crash ha lasciato dei progetti, e mai un login in corso. **Solo «salvato» esce con `0`.**
+
+| Comando | Rotta | Uscite |
+|---|---|---|
+| `ela project login` | *(locale: Claude Code gira in questo terminale)* | `0` `1` `2` |
 
 ### 9. La domanda, e la ripresa
 
@@ -213,16 +220,17 @@ Port introdotti:
 **Righe riviste** — gli ADR non si riscrivono: si leggono con questo accanto, e la riga «Stato:» di ciascuno lo dice,
 con la sezione di questo ADR a cui guardare.
 
+- **ADR 0024** §2 e §6 — i comandi locali sono quattro: `ela project login` non apre un client, come `ela node window`, e può finire con `1`; `3` resta di un client soltanto (§8).
 - **ADR 0060** §12 — la regola 65 ha una quarta parte: la gamba di una sessione su un progetto porta cinque campi, e nessuno è un lasciapassare, una chiave
   o un gateway (§7).
 
 Con questo ADR le regole di architettura diventano **settantanove**: la 78 e la 79 sono sue. I port diventano **trentotto**, le rotte dell'API **settantaquattro**, i
-comandi della CLI **quarantadue**; i contratti di import-linter restano **sedici**, le capability **ventidue**, le identità del middleware **sei**. Il package dei recinti entra nel cancello della copertura, il
+comandi della CLI **quarantatré**; i contratti di import-linter restano **sedici**, le capability **ventidue**, le identità del middleware **sei**. Il package dei recinti entra nel cancello della copertura, il
 sedicesimo di `CRITICAL_PACKAGES`: cento per cento dei rami, anche dove non c'è un Mac.
 
 ### Ciò che questo ADR dichiara e non risolve
 
-- **Nessuna frase fa partire una sessione**: `ProjectRoom.begin` non ha un chiamante in produzione. Il progetto, il sì, le tappe, il giudice, le foto, le viste e il comando del login sono del secondo
+- **Nessuna frase fa partire una sessione**: `ProjectRoom.begin` non ha un chiamante in produzione. Il progetto, il sì, le tappe, il giudice, le foto e le viste sono del secondo
   blocco; la pagina della domanda sulla console e sul telefono pure, e fino ad allora si risponde dal Mac.
 - **Dopo una gamba tagliata** — la finestra finita, la rete assente — le risposte aspettano il prossimo avvio: l'attesa sull'ora del ritorno è del secondo blocco. Una gamba tagliata senza una domanda oggi non riparte.
 - **Un comando sa se certi nomi esistono sopra la copia**: per camminare un percorso un programma ne guarda le cartelle, e il «non c'è» è diverso dal «non puoi». Non ne legge niente.

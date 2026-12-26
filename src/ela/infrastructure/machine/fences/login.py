@@ -77,12 +77,14 @@ class Outcome(StrEnum):
 
 @dataclass(frozen=True, slots=True)
 class LoginEnd:
-    """How it ended, why ELA ended it if it did, and the lines Claude Code wrote about trouble —
-    without addresses and without anything long enough to be a code."""
+    """How it ended, why ELA ended it — or never began — if it did, the lines Claude Code wrote
+    about trouble, without addresses and without anything long enough to be a code, and the hosts it
+    asked for and was refused."""
 
     outcome: Outcome
     stopped: str | None = None
     said: tuple[str, ...] = ()
+    refused: tuple[str, ...] = ()
 
 
 def is_kept(configuration: Path) -> bool:
@@ -146,7 +148,8 @@ async def log_in(
         finally:
             termios.tcsetattr(keyboard, termios.TCSANOW, before)
     outcome = _outcome(process.returncode, bytes(said), stopped, is_kept(places.configuration))
-    return LoginEnd(outcome, stopped, _trouble(bytes(said)))
+    refused = tuple(dict.fromkeys(proxy.refused))
+    return LoginEnd(outcome, stopped, _trouble(bytes(said)), refused)
 
 
 def _outcome(code: int | None, said: bytes, stopped: str | None, kept: bool) -> Outcome:
