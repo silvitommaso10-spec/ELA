@@ -28,6 +28,7 @@ from ela.ports import (
     ModelProvider,
     ModelRouterPort,
     PermissionGuardianPort,
+    ProjectStore,
     ProviderRegistryPort,
     QuestionStore,
     TaskRepository,
@@ -110,6 +111,12 @@ async def authorization_store(request: pytest.FixtureRequest) -> AsyncIterator[A
 async def approval_store(request: pytest.FixtureRequest) -> AsyncIterator[ApprovalStore]:
     async for instance in _instance(request.param):
         yield cast(ApprovalStore, instance)
+
+
+@pytest.fixture(params=implementations_of(ProjectStore), ids=str)
+async def project_store(request: pytest.FixtureRequest) -> AsyncIterator[ProjectStore]:
+    async for instance in _instance(request.param):
+        yield cast(ProjectStore, instance)
 
 
 @pytest.fixture(params=implementations_of(QuestionStore), ids=str)

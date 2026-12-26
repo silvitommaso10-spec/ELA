@@ -98,6 +98,7 @@ from ela.domain import (
     UserIntent,
     WorstCase,
 )
+from tests.domain.projects import PROJECT_STRATEGIES
 
 uuids = st.uuids(version=4)
 texts = st.text(max_size=24)
@@ -924,5 +925,6 @@ MODEL_STRATEGIES: Final[dict[type[BaseModel], st.SearchStrategy[BaseModel]]] = {
     domain.ContextRecent: context_recents,
     domain.ContextQuestionStatus: context_question_statuses,
     domain.ContextSnapshot: context_snapshots,
+    **PROJECT_STRATEGIES,
 }
 """One strategy per model, keyed by class."""

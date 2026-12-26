@@ -60,7 +60,7 @@ POLICY: Final = ("authorizations.bounds", "authorizations.revoked_at")
         ("0015", ()),
     ],
 )
-async def test_a_database_left_behind_lacks_its_columns_and_the_table_of_m14_7(
+async def test_a_database_left_behind_lacks_its_columns_and_the_tables_of_m14_7(
     tmp_path: Path, revision: str, lacking: tuple[str, ...]
 ) -> None:
     """M17.2b decisione 6: the precondition built as it happens — a database that ``alembic`` took
@@ -81,7 +81,7 @@ async def test_a_database_left_behind_lacks_its_columns_and_the_table_of_m14_7(
     command.upgrade(config_for(database), revision)
     engine = make_engine(f"sqlite:///{database.as_posix()}")
     try:
-        assert await missing_tables(engine) == ("questions",)
+        assert await missing_tables(engine) == ("project_events", "projects", "questions")
         assert await missing_columns(engine) == lacking
     finally:
         await engine.dispose()

@@ -90,6 +90,7 @@ def test_the_domain_declares_exactly_these_enums() -> None:
         "ExecutionStatus",
         "Halt",
         "IntentChannel",
+        "LegTrade",
         "NetworkKind",
         "OperatingSystem",
         "PerformanceClass",

@@ -118,6 +118,7 @@ from ela.domain import (
     UserIntent,
     WorstCase,
 )
+from tests.domain.projects import PROJECT_EXAMPLES
 
 
 def _uuid(tail: int) -> UUID:
@@ -788,6 +789,7 @@ EXAMPLES: Final[dict[type[BaseModel], BaseModel]] = {
         CONTEXT_RECENT,
         CONTEXT_QUESTION_STATUS,
         CONTEXT_SNAPSHOT,
+        *PROJECT_EXAMPLES,
     )
 }
 """One example per model, keyed by class: the parametrisation used by most tests."""

@@ -1,0 +1,244 @@
+"""The examples and the strategies of a project and of its facts (M14.7, ADR 0084 §1)."""
+
+from __future__ import annotations
+
+from datetime import UTC, datetime
+from typing import Any, Final
+from uuid import UUID
+
+from hypothesis import strategies as st
+from pydantic import BaseModel
+
+from ela import domain
+from ela.domain import (
+    ChangeAsked,
+    CopyMade,
+    LegBegan,
+    LegEnded,
+    LegNamed,
+    LegTrade,
+    ModelChosen,
+    PlanApproved,
+    PlanProposed,
+    PlanWindow,
+    PlanWritten,
+    Project,
+    ProjectClosed,
+    ProjectEvent,
+    ProjectEventId,
+    ProjectHalted,
+    ProjectId,
+    ProjectPlan,
+    ProjectResumed,
+    ProjectStage,
+    QuestionCause,
+    QuestionId,
+    RecordsForgotten,
+    SessionChoice,
+    StageChecked,
+    StageClosed,
+    StageStopped,
+    TaskId,
+    TestsRan,
+)
+
+NOW: Final = datetime(2026, 12, 26, 9, 0, tzinfo=UTC)
+COMMIT: Final = "a" * 40
+SESSION: Final = "0c10e830-1f75-4a97-9d94-405d2c5f1ec5"
+USER: Final = "local-user"
+
+STAGE: Final = ProjectStage(
+    title="La pagina",
+    does="Una pagina con un contatore e un pulsante.",
+    criterion="Premendo il pulsante il numero cresce di uno?",
+    tests="npm test",
+    pages=("index.html",),
+)
+PLAN: Final = ProjectPlan(
+    goal="Una pagina che conta i bicchieri d'acqua.",
+    stages=(
+        STAGE,
+        ProjectStage(title="Il giorno", does="Si azzera.", criterion="Si azzera?", after=(1,)),
+    ),
+    managers=("npm",),
+)
+CHOICE: Final = SessionChoice(what="Nessuna libreria", why="basta HTML", instead_of="React")
+RAN: Final = TestsRan(command="npm test", passed=False, how="exit 1")
+WINDOW: Final = PlanWindow(name="five_hour", used=0.62, returns_at=NOW)
+PROJECT: Final = Project(
+    id=ProjectId(UUID(int=20)),
+    created_at=NOW,
+    phrase="crea con me una pagina che conta i bicchieri d'acqua",
+    source="/Users/you/water",
+    task_id=TaskId(UUID(int=21)),
+)
+FACTS: Final[tuple[BaseModel, ...]] = (
+    ModelChosen(model="opus", by=USER, seen="f" * 64),
+    CopyMade(commit=COMMIT),
+    PlanProposed(plan=PLAN, fingerprint="b" * 64),
+    PlanApproved(fingerprint="b" * 64, by=USER),
+    PlanWritten(fingerprint="b" * 64, commit=COMMIT),
+    ChangeAsked(words="togli la seconda tappa", by=USER),
+    LegBegan(number=2, trade=LegTrade.WORK, stage=1, resumed=SESSION),
+    LegNamed(number=2, session_id=SESSION),
+    LegEnded(
+        number=2,
+        session_id=SESSION,
+        code="project.limits_reached",
+        message="the plan's window is used up",
+        done=False,
+        text="Ho finito la pagina.",
+        choices=(CHOICE,),
+        asked=(QuestionId(UUID(int=19)),),
+        commit=COMMIT,
+        returns_at=NOW,
+        windows=(WINDOW,),
+        cost="0.41",
+        seconds=61.5,
+        slept=3.0,
+    ),
+    StageChecked(
+        number=3,
+        stage=1,
+        commit=COMMIT,
+        passed=False,
+        why="npm test: exit 1",
+        judged="the button does nothing",
+        tests=(RAN,),
+        absent=("la CI: il progetto non è su GitHub",),
+        touched=("index.html",),
+        shown=("AGENTS.md",),
+        starts=(".husky/pre-commit",),
+        stops=QuestionCause.CHECK_FAILED,
+    ),
+    StageStopped(
+        cause=QuestionCause.LOOK, question_id=QuestionId(UUID(int=19)), stage=1, commit=COMMIT
+    ),
+    StageClosed(stage=1, commit=COMMIT),
+    ProjectHalted(by=USER),
+    ProjectResumed(by=USER),
+    ProjectClosed(by=USER),
+    RecordsForgotten(records=3),
+)
+"""One example of each fact, every field of it given."""
+EVENT: Final = ProjectEvent(
+    id=ProjectEventId(UUID(int=22)), project_id=PROJECT.id, at=NOW, fact=FACTS[2]
+)
+PROJECT_EXAMPLES: Final = (STAGE, PLAN, CHOICE, RAN, WINDOW, PROJECT, *FACTS, EVENT)
+
+
+def _words(most: int = 12) -> st.SearchStrategy[str]:
+    return st.text(min_size=1, max_size=most)
+
+
+_moments = st.datetimes(timezones=st.just(UTC))
+_commits = st.text(alphabet="0123456789abcdef", min_size=40, max_size=40)
+_numbers = st.integers(min_value=1, max_value=40)
+_seconds = st.floats(min_value=0, max_value=1e6)
+_maybe = lambda one: st.none() | one  # noqa: E731
+_stages = st.builds(
+    ProjectStage,
+    title=_words(),
+    does=_words(),
+    criterion=_words(),
+    tests=_maybe(_words()),
+    pages=st.lists(_words(), max_size=2).map(tuple),
+)
+_plans = st.builds(
+    ProjectPlan,
+    goal=_words(),
+    stages=st.lists(_stages, min_size=1, max_size=3).map(tuple),
+    managers=st.lists(_words(), max_size=2).map(tuple),
+)
+_choices = st.builds(SessionChoice, what=_words(), why=st.text(), instead_of=st.text())
+_ran = st.builds(TestsRan, command=_words(), passed=st.booleans(), how=_words())
+_windows = st.builds(PlanWindow, name=_words(), used=_maybe(_seconds), returns_at=_maybe(_moments))
+_facts: dict[type[BaseModel], st.SearchStrategy[Any]] = {
+    ModelChosen: st.builds(ModelChosen, model=_words(), by=_words(), seen=_maybe(_words())),
+    CopyMade: st.builds(CopyMade, commit=_commits),
+    PlanProposed: st.builds(PlanProposed, plan=_plans, fingerprint=_words()),
+    PlanApproved: st.builds(PlanApproved, fingerprint=_words(), by=_words()),
+    PlanWritten: st.builds(PlanWritten, fingerprint=_words(), commit=_commits),
+    ChangeAsked: st.builds(ChangeAsked, words=_words(), by=_words()),
+    LegBegan: st.builds(
+        LegBegan,
+        number=_numbers,
+        trade=st.sampled_from(LegTrade),
+        stage=_maybe(_numbers),
+        resumed=_maybe(_words()),
+    ),
+    LegNamed: st.builds(LegNamed, number=_numbers, session_id=_words()),
+    LegEnded: st.builds(
+        LegEnded,
+        number=_numbers,
+        session_id=_maybe(_words()),
+        code=_maybe(_words()),
+        message=st.text(max_size=20),
+        done=st.booleans(),
+        text=st.text(max_size=20),
+        choices=st.lists(_choices, max_size=2).map(tuple),
+        asked=st.lists(st.uuids(), max_size=2).map(tuple),
+        commit=_maybe(_commits),
+        returns_at=_maybe(_moments),
+        windows=st.lists(_windows, max_size=2).map(tuple),
+        cost=_maybe(_words()),
+        seconds=_seconds,
+        slept=_seconds,
+    ),
+    StageChecked: st.builds(
+        StageChecked,
+        number=_numbers,
+        stage=_numbers,
+        commit=_commits,
+        passed=st.just(False),
+        why=_words(),
+        judged=st.text(max_size=20),
+        tests=st.lists(_ran, max_size=2).map(tuple),
+        absent=st.lists(_words(), max_size=2).map(tuple),
+        touched=st.lists(st.text(max_size=9), max_size=2).map(tuple),
+        shown=st.lists(st.text(max_size=9), max_size=2).map(tuple),
+        starts=st.lists(st.text(max_size=9), max_size=2).map(tuple),
+        stops=_maybe(st.sampled_from(QuestionCause)),
+    ),
+    StageStopped: st.builds(
+        StageStopped,
+        cause=st.sampled_from(QuestionCause),
+        question_id=st.uuids(),
+        stage=_maybe(_numbers),
+        commit=_maybe(_commits),
+    ),
+    StageClosed: st.builds(StageClosed, stage=_numbers, commit=_commits),
+    ProjectHalted: st.builds(ProjectHalted, by=_words()),
+    ProjectResumed: st.builds(ProjectResumed, by=_words()),
+    ProjectClosed: st.builds(ProjectClosed, by=_words()),
+    RecordsForgotten: st.builds(RecordsForgotten, records=_numbers),
+}
+PROJECT_STRATEGIES: Final[dict[type[BaseModel], st.SearchStrategy[Any]]] = {
+    ProjectStage: _stages,
+    ProjectPlan: _plans,
+    SessionChoice: _choices,
+    TestsRan: _ran,
+    PlanWindow: _windows,
+    Project: st.builds(
+        Project,
+        id=st.uuids(),
+        created_at=_moments,
+        phrase=_words(),
+        source=_maybe(_words()),
+        task_id=st.uuids(),
+    ),
+    **_facts,
+    ProjectEvent: st.builds(
+        ProjectEvent,
+        id=st.uuids(),
+        project_id=st.uuids(),
+        at=_moments,
+        fact=st.one_of(*_facts.values()),
+    ),
+}
+PROJECT_MODELS: Final = frozenset(one.__name__ for one in PROJECT_STRATEGIES)
+"""The models of a project, by name: what the closed lists of these tests add to theirs."""
+FACT_MODELS: Final = frozenset(one.__name__ for one in _facts)
+
+assert {type(one) for one in PROJECT_EXAMPLES} == set(PROJECT_STRATEGIES)
+assert set(domain.__all__) >= FACT_MODELS

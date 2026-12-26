@@ -10,6 +10,7 @@ from pydantic import BaseModel, ValidationError
 from ela.domain import Task, TaskState
 from tests.domain.examples import EXAMPLES, TASK_ID
 from tests.domain.introspection import domain_models
+from tests.domain.projects import PROJECT_MODELS
 
 MODELS = sorted(EXAMPLES, key=lambda model: model.__name__)
 DATETIME_FIELDS = {"created_at", "deadline", "expires_at", "responded_at", "last_seen_at"}
@@ -143,7 +144,9 @@ VALUE_OBJECTS = frozenset(
         "Covered",
         "SessionCover",
     }
-)
+) | (PROJECT_MODELS - {"Project"})
+"""And of a project (M14.7, ADR 0084 §1) everything but the project itself: a fact has the moment it
+happened, ``at``, which is the value and not a birth date."""
 
 
 def test_every_entity_requires_created_at() -> None:

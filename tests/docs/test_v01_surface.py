@@ -133,6 +133,7 @@ LATER_COMMANDS = (
     "policy create",
     "policy list",
     "policy revoke",
+    "project login",
     "question answer",
     "question list",
     "spend",

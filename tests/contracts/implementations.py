@@ -57,6 +57,7 @@ from ela.infrastructure.persistence import (
     SqlDeviceRegistry,
     SqlEnrollmentStore,
     SqlExecutionResultStore,
+    SqlProjectStore,
     SqlQuestionStore,
     SqlTaskRepository,
     make_engine,
@@ -90,6 +91,7 @@ from ela.ports import (
     PerceptionProbe,
     PermissionGuardianPort,
     ProjectSession,
+    ProjectStore,
     ProviderRegistryPort,
     QuestionStore,
     ScreenCapturePort,
@@ -139,6 +141,7 @@ from ela.testing.fakes import (
     FakePower,
     FakeProbe,
     FakeProjectSession,
+    FakeProjectStore,
     FakeProviderRegistry,
     FakeQuestionStore,
     FakeScreenCapture,
@@ -212,6 +215,10 @@ def _sql_question_store() -> SqlQuestionStore:
     return SqlQuestionStore(make_engine(MEMORY_URL))
 
 
+def _sql_project_store() -> SqlProjectStore:
+    return SqlProjectStore(make_engine(MEMORY_URL))
+
+
 def _sql_assignment_store() -> SqlAssignmentStore:
     return SqlAssignmentStore(make_engine(MEMORY_URL))
 
@@ -224,6 +231,7 @@ SQL_STORES = (
     SqlTaskRepository,
     SqlAuthorizationStore,
     SqlApprovalStore,
+    SqlProjectStore,
     SqlQuestionStore,
     SqlExecutionResultStore,
     SqlDeviceRegistry,
@@ -784,6 +792,10 @@ IMPLEMENTATIONS: dict[type, tuple[Implementation, ...]] = {
     AgentSession: (
         Implementation("FakeAgentSession", FakeAgentSession),
         Implementation("ClaudeAgentSession", _agent_session),
+    ),
+    ProjectStore: (
+        Implementation("FakeProjectStore", FakeProjectStore),
+        Implementation("SqlProjectStore", _sql_project_store, _create_schema, _dispose),
     ),
     QuestionStore: (
         Implementation("FakeQuestionStore", FakeQuestionStore),

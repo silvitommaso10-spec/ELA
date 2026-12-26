@@ -9,6 +9,7 @@ from pydantic import BaseModel, ValidationError
 
 from ela.domain import CapabilitySpec, Device, TaskPlan
 from tests.domain.examples import EXAMPLES
+from tests.domain.projects import PROJECT_MODELS
 
 MODELS = sorted(EXAMPLES, key=lambda model: model.__name__)
 
@@ -109,9 +110,13 @@ def test_models_without_a_json_payload_are_the_expected_ones() -> None:
 
     ``PolicyWords`` joined in M13.14 without a bag: two sentences a preview shows, and a mapping
     beside them would be where a third, undeclared promise would one day be put (ADR 0068).
+
+    A project and its facts joined in M14.7 without a bag, all of them (ADR 0084 §1): what can
+    happen to a project is a closed list of facts, and a mapping in one would be a fact nobody
+    declared.
     """
     without = sorted(model.__name__ for model in MODELS if not _payloads(model))
-    assert without == [
+    assert [name for name in without if name not in PROJECT_MODELS] == [
         "Actor",
         "Admission",
         "Assignment",
@@ -147,6 +152,7 @@ def test_models_without_a_json_payload_are_the_expected_ones() -> None:
         "SessionCover",
         "WorstCase",
     ]
+    assert set(without) >= PROJECT_MODELS
 
 
 def test_nested_mapping_is_frozen_too() -> None:

@@ -1,0 +1,493 @@
+"""What comes next in a project, case by case (M14.7, ADR 0084 §4-§6)."""
+
+from __future__ import annotations
+
+from dataclasses import replace
+from datetime import timedelta
+from typing import Any
+
+import pytest
+
+from ela.domain import (
+    ChangeAsked,
+    LegBegan,
+    LegEnded,
+    LegNamed,
+    LegTrade,
+    ModelChosen,
+    PlanApproved,
+    PlanProposed,
+    PlanWritten,
+    ProjectClosed,
+    ProjectHalted,
+    ProjectResumed,
+    QuestionCause,
+    StageClosed,
+)
+from ela.executive.moves import (
+    AGAIN_AFTER,
+    ASK_THE_MODEL,
+    BLOCKS,
+    FINE,
+    NO_FAULT,
+    PUT_THEM_BACK,
+    WAITS,
+    AskUser,
+    CloseStage,
+    Leg,
+    Needed,
+    NeedsUser,
+    Over,
+    Rest,
+    Wait,
+    agreed,
+    answered_yes,
+    next_move,
+    stages_closed,
+)
+from ela.executive.roadmap import files, fingerprint
+from ela.ports import (
+    BATTERY_LOW,
+    LIMITS_REACHED,
+    LOGIN_EXPIRED,
+    MODEL_GONE,
+    NO_NETWORK,
+    NOT_CLOSED,
+    PROJECT_CODES,
+    QUESTION_NOT_KEPT,
+    RECORD_GONE,
+    SESSION_BROKE,
+    SESSION_SILENT,
+    SESSION_STOPPED,
+    WORK_REWRITTEN,
+)
+from tests.domain.projects import NOW, USER
+from tests.executive.told import (
+    AGREED,
+    CHOSEN,
+    CLOSED,
+    MARK,
+    ONE,
+    PLAN,
+    TWO,
+    WRITTEN,
+    after,
+    checked,
+    commit,
+    events,
+    leg,
+    question,
+    stopped,
+    worked,
+)
+
+WORK = Leg(LegTrade.WORK, "opus", 1)
+GO_ON = replace(WORK, resume="worker")
+CHECK = Leg(LegTrade.CHECK, "opus", 1, commit=commit("a"))
+VAIN = {"session_id": "worker"}
+"""A leg that ended its turn and said nothing: it is not done, and it did not ask."""
+
+
+# --- before there is a yes ------------------------------------------------------------------
+
+
+def test_no_session_begins_before_the_user_chose_the_model() -> None:
+    assert after() == NeedsUser(Needed.MODEL)
+
+
+def test_then_a_session_plans_and_nothing_works_until_the_yes() -> None:
+    assert after(CHOSEN) == Leg(LegTrade.PLAN, "opus")
+    for facts in (AGREED[:3], AGREED[:4]):
+        assert after(*facts) == NeedsUser(Needed.YES)
+
+
+def test_a_yes_to_other_files_is_not_a_yes_to_these() -> None:
+    """The fingerprint is what is agreed: one byte that differs, and there is no yes."""
+    other = PlanApproved(fingerprint="0" * 64, by=USER)
+    assert after(*AGREED[:4], other) == NeedsUser(Needed.YES)
+    assert agreed(events((*AGREED[:4], other))) is None
+
+
+def test_a_plan_proposed_after_the_yes_waits_for_its_own() -> None:
+    again = PlanProposed(plan=PLAN, fingerprint=MARK)
+    assert after(*AGREED, again) == NeedsUser(Needed.YES)
+
+
+def test_the_first_leg_writes_the_two_files_before_it_works() -> None:
+    assert after(*AGREED) == replace(WORK, writes=True)
+    assert after(*AGREED, WRITTEN) == WORK
+
+
+def test_a_change_of_the_roadmap_takes_the_yes_back() -> None:
+    change = ChangeAsked(words="togli la seconda", by=USER)
+    expected = Leg(LegTrade.PLAN, "opus", resume="planner", change="togli la seconda")
+    assert after(*AGREED, change) == expected
+    assert after(*AGREED, *CLOSED, *worked(4, "b", stage=2), change) == expected
+
+
+def test_after_a_change_the_stages_that_are_done_stay_done() -> None:
+    shorter = PLAN.model_copy(update={"stages": (ONE,)})
+    mark = fingerprint(files(shorter))
+    facts = (
+        *(*AGREED, *CLOSED),
+        ChangeAsked(words="basta così", by=USER),
+        PlanProposed(plan=shorter, fingerprint=mark),
+        PlanApproved(fingerprint=mark, by=USER),
+    )
+    assert stages_closed(events(facts)) == 1
+    # Nothing is left to work on, and the two files are still the old ones.
+    assert after(*facts) == Leg(LegTrade.WORK, "opus", writes=True, session=False)
+    assert after(*facts, PlanWritten(fingerprint=mark, commit=commit("c"))) == Over(Rest.DONE)
+
+
+# --- the stage, when it goes well -----------------------------------------------------------
+
+
+def test_done_is_a_word_and_the_check_comes_after_it() -> None:
+    assert after(*AGREED, WRITTEN, *worked(2, "a")) == CHECK
+
+
+def test_a_stage_with_nothing_to_see_is_closed_by_its_check_alone() -> None:
+    facts = (*AGREED, WRITTEN, *worked(2, "a"), *checked(3, "a"))
+    assert after(*facts) == CloseStage(1, commit("a"))
+
+
+def test_the_next_stage_is_a_new_session() -> None:
+    assert after(*AGREED, *CLOSED) == replace(WORK, stage=2)
+
+
+def test_a_stage_with_something_to_see_always_stops() -> None:
+    facts = (*AGREED, *CLOSED, *worked(4, "b", stage=2), *checked(5, "b", stage=2))
+    asked = after(*facts)
+    assert isinstance(asked, AskUser)
+    assert (asked.cause, asked.choices, asked.stage) == (QuestionCause.LOOK, (FINE,), 2)
+    assert asked.commit == commit("b")
+    assert "index.html" in asked.text and "no picture" not in asked.text
+    assert "cannot take a picture" in asked.text
+
+
+def seen(answer: str | None) -> tuple[Any, ...]:
+    facts = (*AGREED, *CLOSED, *worked(4, "b", stage=2), *checked(5, "b", stage=2))
+    stop, asked = stopped(7, QuestionCause.LOOK, answer, letter="b", stage=2, choices=(FINE,))
+    return (*facts, stop), (asked,)
+
+
+def test_the_look_waits_as_long_as_it_takes() -> None:
+    facts, asked = seen(None)
+    assert after(*facts, asked=asked, later=timedelta(days=400)) == NeedsUser(Needed.ANSWER)
+
+
+@pytest.mark.parametrize("yes", [FINE, FINE.upper(), f"  {FINE}. "])
+def test_the_yes_to_what_is_seen_closes_the_stage(yes: str) -> None:
+    facts, asked = seen(yes)
+    move = after(*facts, asked=asked)
+    assert move == CloseStage(2, commit("b"), asked[0].id)
+    assert after(*facts, StageClosed(stage=2, commit=commit("b"))) == Over(Rest.DONE)
+
+
+@pytest.mark.parametrize("words", ["it is fine, but bigger", "ok", "no", "it is not fine"])
+def test_any_other_word_goes_to_the_session(words: str) -> None:
+    facts, asked = seen(words)
+    assert after(*facts, asked=asked) == replace(GO_ON, stage=2, answers=asked)
+
+
+# --- the check that says no -----------------------------------------------------------------
+
+NO = {"passed": False, "why": "npm test: exit 1"}
+
+
+def test_the_first_no_goes_back_to_the_session_with_its_reason() -> None:
+    facts = (*AGREED, WRITTEN, *worked(2, "a"), *checked(3, "a", **NO))
+    assert after(*facts) == replace(GO_ON, no="npm test: exit 1")
+    cut = leg(4, code=LIMITS_REACHED, resumed="worker")
+    # The session was cut before it could hear: it is told again.
+    assert after(*facts, *cut, later=AGAIN_AFTER) == replace(GO_ON, no="npm test: exit 1")
+    assert after(*facts, *worked(4, "b")) == replace(CHECK, commit=commit("b"))
+
+
+def test_the_second_no_stops_with_both_reasons() -> None:
+    facts = (*AGREED, WRITTEN, *worked(2, "a"), *checked(3, "a", **NO), *worked(4, "b"))
+    again = checked(5, "b", passed=False, why="the judge: the button does nothing")
+    move = after(*facts, *again)
+    assert isinstance(move, AskUser)
+    assert move.cause is QuestionCause.CHECK_FAILED and move.choices == ()
+    assert "npm test: exit 1" in move.text and "the button does nothing" in move.text
+
+
+@pytest.mark.parametrize("answer", [FINE, "go on anyway", "yes"])
+def test_no_answer_turns_a_no_into_a_yes(answer: str) -> None:
+    """The user cannot let a stage pass that did not: their words go to the session, and the stage
+    is checked again, whole."""
+    facts = (*AGREED, WRITTEN, *worked(2, "a"), *checked(3, "a", **NO), *worked(4, "b"))
+    stop, asked = stopped(7, QuestionCause.CHECK_FAILED, answer)
+    told = (*facts, *checked(5, "b", **NO), stop)
+    assert after(*told, asked=(asked,)) == replace(GO_ON, answers=(asked,))
+    heard = question(7, answer, cause=QuestionCause.CHECK_FAILED, session="ela", heard=True)
+    assert after(*told, *worked(6, "c"), asked=(heard,)) == replace(CHECK, commit=commit("c"))
+
+
+def test_a_no_after_the_users_words_is_a_first_no_again() -> None:
+    facts = (*AGREED, WRITTEN, *worked(2, "a"), *checked(3, "a", **NO), *worked(4, "b"))
+    stop, asked = stopped(7, QuestionCause.CHECK_FAILED, "use another library")
+    told = (*facts, *checked(5, "b", **NO), stop, *worked(6, "c"), *checked(7, "c", **NO))
+    move = after(*told, asked=(asked.model_copy(update={"heard_at": NOW}),))
+    assert move == replace(GO_ON, no="npm test: exit 1")
+
+
+def test_work_that_is_written_again_over_a_stage_is_a_no_like_the_others() -> None:
+    rewritten = {"session_id": "worker", "code": WORK_REWRITTEN, "message": "it does not go on"}
+    facts = (*AGREED, WRITTEN, *leg(2, **rewritten))
+    assert after(*facts) == replace(GO_ON, no="it does not go on")
+    move = after(*facts, *leg(3, **rewritten))
+    assert isinstance(move, AskUser) and move.cause is QuestionCause.CHECK_FAILED
+
+
+# --- what stops at once ---------------------------------------------------------------------
+
+STARTS = {
+    "passed": False,
+    "why": "it touches what something else starts by itself: .husky/pre-commit",
+    "starts": (".husky/pre-commit",),
+    "stops": QuestionCause.CHECK_FAILED,
+}
+TOUCHED = {
+    "passed": False,
+    "why": "ela/ROADMAP.md is not the one you said yes to",
+    "stops": QuestionCause.PLAN_TOUCHED,
+}
+
+
+def at_the_starts(answer: str) -> tuple[tuple[Any, ...], Any]:
+    facts = (*AGREED, WRITTEN, *worked(2, "a"), *checked(3, "a", **STARTS))
+    asks = after(*facts)
+    assert isinstance(asks, AskUser) and asks.choices == (FINE,)
+    assert asks.cause is QuestionCause.CHECK_FAILED and ".husky/pre-commit" in asks.text
+    stop, asked = stopped(7, asks.cause, answer, letter="a", choices=asks.choices)
+    return (*facts, stop), asked
+
+
+def test_what_something_else_starts_stops_at_once_and_a_yes_runs_the_check() -> None:
+    """The yes is to the files, and to nothing else: the check has still to be done, whole."""
+    facts, asked = at_the_starts(FINE)
+    expected = replace(CHECK, allowed=(".husky/pre-commit",))
+    assert after(*facts, asked=(asked,)) == replace(expected, answers=(asked,))
+    cut = leg(4, LegTrade.CHECK, code=SESSION_STOPPED)
+    assert after(*facts, *cut, asked=(asked,)) == expected
+
+
+def test_the_yes_to_those_files_does_not_hold_for_the_work_that_comes_after() -> None:
+    facts, asked = at_the_starts(FINE)
+    then = (*facts, *checked(4, "a", **NO), *worked(5, "b"))
+    assert after(*then, asked=(asked,)) == replace(CHECK, commit=commit("b"))
+
+
+def test_a_no_to_those_files_goes_back_to_the_session() -> None:
+    facts, asked = at_the_starts("take them away")
+    assert after(*facts, asked=(asked,)) == replace(GO_ON, answers=(asked,))
+
+
+def test_the_two_files_that_changed_stop_and_can_be_put_back() -> None:
+    facts = (*AGREED, WRITTEN, *worked(2, "a"), *checked(3, "a", **TOUCHED))
+    asks = after(*facts)
+    assert isinstance(asks, AskUser)
+    assert (asks.cause, asks.choices) == (QuestionCause.PLAN_TOUCHED, (PUT_THEM_BACK,))
+    stop, asked = stopped(7, asks.cause, PUT_THEM_BACK, letter="a", choices=asks.choices)
+    back = after(*facts, stop, asked=(asked,))
+    assert back == replace(WORK, answers=(asked,), writes=True, session=False)
+    wrote = (LegBegan(number=4, trade=LegTrade.WORK, stage=1), WRITTEN)
+    done = LegEnded(number=4, done=True, commit=commit("b"))
+    assert after(*facts, stop, *wrote, done, asked=(asked,)) == replace(CHECK, commit=commit("b"))
+    stop, asked = stopped(7, asks.cause, "leave them", letter="a", choices=asks.choices)
+    assert after(*facts, stop, asked=(asked,)) == replace(GO_ON, answers=(asked,))
+
+
+# --- tries ----------------------------------------------------------------------------------
+
+
+@pytest.mark.parametrize(
+    "vain",
+    [{}, {"code": SESSION_BROKE}, {"code": SESSION_SILENT}, {"code": QUESTION_NOT_KEPT}],
+    ids=["said nothing", "broke", "silent", "a question lost"],
+)
+def test_three_tries_and_the_last_from_a_new_session(vain: dict[str, Any]) -> None:
+    facts = (*AGREED, WRITTEN, *leg(2, **VAIN, **vain))
+    assert after(*facts) == GO_ON
+    facts = (*facts, *leg(3, **VAIN, **vain))
+    assert after(*facts) == WORK
+    new = {"session_id": "another"}
+    # The last try was cut, and is still the last: it goes on from the new session.
+    cut = leg(4, **new, code=BATTERY_LOW)
+    assert after(*facts, *cut) == replace(WORK, resume="another")
+    move = after(*facts, *cut, *leg(5, **new, **vain))
+    assert isinstance(move, AskUser)
+    assert (move.cause, move.stage, move.choices) == (QuestionCause.STUCK, 1, ())
+
+
+def test_done_without_a_commit_is_a_try_and_not_a_stage() -> None:
+    facts = (*AGREED, WRITTEN, *leg(2, **VAIN, done=True))
+    assert after(*facts) == GO_ON
+    assert after(*facts, *leg(3, **VAIN, done=True)) == WORK
+
+
+def test_after_the_words_of_the_user_there_are_three_tries_again() -> None:
+    vain = [leg(number, **VAIN) for number in (2, 3, 4)]
+    stop, asked = stopped(7, QuestionCause.STUCK, "leave the tests for later")
+    facts = (*AGREED, WRITTEN, *vain[0], *vain[1], *vain[2], stop)
+    assert after(*facts, asked=(asked,)) == replace(WORK, answers=(asked,))
+    heard = asked.model_copy(update={"heard_at": NOW})
+    assert after(*facts, *leg(5, session_id="new"), asked=(heard,)) == replace(WORK, resume="new")
+
+
+def test_a_check_that_says_nothing_is_tried_again_and_is_never_a_yes() -> None:
+    silent = [leg(number, LegTrade.CHECK, session_id="judge") for number in (3, 4, 5)]
+    facts = (*AGREED, WRITTEN, *worked(2, "a"))
+    assert after(*facts, *silent[0]) == CHECK
+    assert after(*facts, *silent[0], *silent[1]) == CHECK
+    move = after(*facts, *silent[0], *silent[1], *silent[2])
+    assert isinstance(move, AskUser) and move.cause is QuestionCause.STUCK
+
+
+def test_a_plan_that_does_not_come_is_stuck_too() -> None:
+    vain = [leg(number, LegTrade.PLAN, session_id="planner", stage=None) for number in (1, 2, 3)]
+    assert after(CHOSEN, *vain[0]) == Leg(LegTrade.PLAN, "opus", resume="planner")
+    assert after(CHOSEN, *vain[0], *vain[1]) == Leg(LegTrade.PLAN, "opus")
+    move = after(CHOSEN, *vain[0], *vain[1], *vain[2])
+    assert isinstance(move, AskUser) and (move.cause, move.stage) == (QuestionCause.STUCK, None)
+    stop, asked = stopped(7, QuestionCause.STUCK, "due tappe bastano", stage=None)
+    again = after(CHOSEN, *vain[0], *vain[1], *vain[2], stop, asked=(asked,))
+    assert again == Leg(LegTrade.PLAN, "opus", answers=(asked,))
+
+
+# --- questions of a session -----------------------------------------------------------------
+
+
+def test_a_session_that_asked_goes_on_with_every_answer_and_no_try_is_counted() -> None:
+    asked = tuple(question(number, "verde") for number in (7, 8))
+    leg_ = leg(2, **VAIN, asked=[one.id for one in asked])
+    facts = (*AGREED, WRITTEN, *leg_)
+    half = (asked[0], question(8))
+    assert after(*facts, asked=half) == NeedsUser(Needed.ANSWER)
+    assert after(*facts, asked=asked) == replace(GO_ON, answers=asked)
+    # Three legs that asked are three legs that asked, and not three tries.
+    heard = tuple(one.model_copy(update={"heard_at": NOW}) for one in asked)
+    assert after(*facts, *leg_, *leg_, asked=heard) == GO_ON
+
+
+def test_an_answer_that_was_heard_is_not_told_again() -> None:
+    heard = question(7, "verde", heard=True)
+    assert after(*AGREED, WRITTEN, *leg(2, **VAIN, asked=[heard.id]), asked=(heard,)) == GO_ON
+
+
+# --- waits, and what does not let anything begin --------------------------------------------
+
+
+def ends(code: str, **more: Any) -> tuple[Any, ...]:
+    return (*AGREED, WRITTEN, *leg(2, session_id="worker", code=code, **more))
+
+
+def test_every_end_has_a_move_and_every_code_a_kind() -> None:
+    """The closed list, split in three: what waits, what blocks and what counts against the
+    stage."""
+    assert not WAITS & BLOCKS and not (WAITS | BLOCKS) & ASK_THE_MODEL
+    against = {SESSION_BROKE, SESSION_SILENT, QUESTION_NOT_KEPT, WORK_REWRITTEN, RECORD_GONE}
+    assert against == PROJECT_CODES - NO_FAULT
+
+
+@pytest.mark.parametrize("code", sorted(WAITS - {LOGIN_EXPIRED}))
+def test_a_wait_ends_by_itself_and_the_same_session_goes_on(code: str) -> None:
+    facts = ends(code)
+    until = events(facts)[-1].at + AGAIN_AFTER
+    assert after(*facts) == Wait(code, until)
+    assert after(*facts, later=AGAIN_AFTER - timedelta(seconds=1)) == Wait(code, until)
+    assert after(*facts, later=AGAIN_AFTER) == GO_ON
+    for _ in range(9):  # and it is never a try
+        facts = (*facts, *leg(3, session_id="worker", code=code))
+    assert after(*facts, later=AGAIN_AFTER) == GO_ON
+
+
+def test_the_window_of_the_plan_comes_back_when_the_provider_said() -> None:
+    back = NOW + timedelta(hours=4)
+    facts = ends(LIMITS_REACHED, returns_at=back)
+    assert after(*facts) == Wait(LIMITS_REACHED, back)
+    assert after(*facts, later=timedelta(hours=4)) == GO_ON
+
+
+def test_a_moment_that_is_gone_is_not_a_leg_after_the_other() -> None:
+    facts = ends(LIMITS_REACHED, returns_at=NOW - timedelta(days=1))
+    assert after(*facts) == Wait(LIMITS_REACHED, events(facts)[-1].at + AGAIN_AFTER)
+
+
+def test_a_login_that_ran_out_waits_for_a_new_one_and_not_for_time() -> None:
+    facts = ends(LOGIN_EXPIRED)
+    at = events(facts)[-1].at
+    assert after(*facts, later=timedelta(days=9)) == Wait(LOGIN_EXPIRED, None)
+    assert after(*facts, login_at=at - timedelta(seconds=1)) == Wait(LOGIN_EXPIRED, None)
+    assert after(*facts, login_at=at + timedelta(seconds=1)) == GO_ON
+
+
+@pytest.mark.parametrize("code", sorted(BLOCKS))
+def test_what_time_does_not_mend_waits_for_the_user(code: str) -> None:
+    facts = ends(code, message="why")
+    assert after(*facts, later=timedelta(days=9)) == NeedsUser(Needed.RESUME, code, "why")
+    assert after(*facts, ProjectResumed(by=USER)) == GO_ON
+
+
+@pytest.mark.parametrize("code", sorted(ASK_THE_MODEL))
+def test_a_model_that_is_gone_is_asked_again(code: str) -> None:
+    facts = ends(code, message="why")
+    assert after(*facts) == NeedsUser(Needed.MODEL, code, "why")
+    assert after(*facts, ProjectResumed(by=USER)) != NeedsUser(Needed.MODEL, code, "why")
+    another = after(*facts, ModelChosen(model="sonnet", by=USER))
+    assert isinstance(another, Leg)
+    fresh = code == MODEL_GONE
+    assert (another.model, another.resume) == (("sonnet", None) if fresh else ("opus", "worker"))
+
+
+def test_another_model_is_for_the_sessions_that_come_after() -> None:
+    another = ModelChosen(model="sonnet", by=USER)
+    facts = (*AGREED, WRITTEN, LegBegan(number=2, trade=LegTrade.WORK, stage=1))
+    named = LegNamed(number=2, session_id="worker")
+    cut = LegEnded(number=2, code=SESSION_STOPPED)
+    assert after(*facts, named, another, cut) == GO_ON  # the session is known by its name alone
+    assert after(*facts, named, cut, another, *worked(3, "a")) == replace(CHECK, model="sonnet")
+
+
+@pytest.mark.parametrize("code", [NO_NETWORK, NOT_CLOSED])
+def test_a_resume_of_the_user_tries_at_once(code: str) -> None:
+    assert after(*ends(code), ProjectResumed(by=USER)) == GO_ON
+
+
+# --- what the user stops --------------------------------------------------------------------
+
+
+def test_what_the_user_stopped_stays_so_until_they_say() -> None:
+    halted = (*AGREED, WRITTEN, ProjectHalted(by=USER))
+    assert after(*halted, later=timedelta(days=9)) == Over(Rest.HALTED)
+    assert after(*halted, ProjectResumed(by=USER)) == WORK
+    assert after(*halted, ProjectResumed(by=USER), ProjectHalted(by=USER)) == Over(Rest.HALTED)
+
+
+def test_a_closed_project_does_nothing_more() -> None:
+    for facts in ((), AGREED, (*AGREED, *CLOSED)):
+        closed = (*facts, ProjectClosed(by=USER), ProjectResumed(by=USER))
+        assert after(*closed) == Over(Rest.CLOSED)
+
+
+@pytest.mark.parametrize(
+    ("given", "yes"),
+    [(FINE, True), ("It is fine.", True), ("it is fine!", False), ("", False), (None, False)],
+)
+def test_a_yes_is_the_first_choice_and_nothing_like_it(given: str | None, yes: bool) -> None:
+    asked = question(1, given or None, choices=(FINE, "no"))
+    assert answered_yes(asked) is yes
+    assert not answered_yes(question(1, given or None))
+
+
+def test_the_same_facts_give_the_same_move_and_none_is_lost_on_the_way() -> None:
+    """Every prefix of a whole life has a move: a crash may leave any of them."""
+    facts, asked = seen(FINE)
+    whole = events((*facts, StageClosed(stage=2, commit=commit("b"))))
+    for size in range(len(whole) + 1):
+        held = next_move(whole[:size], asked, now=NOW)
+        assert held == next_move(whole[:size], asked, now=NOW)
+    assert PLAN.stages == (ONE, TWO)
