@@ -19,6 +19,11 @@ from ela.domain import ProjectId
 from ela.testing.fakes import FakeBell, FakeProjectSession
 from tests.api.support import AUTHORIZED, BASE
 
+PATIENCE = 60.0
+"""How long a test waits for something that has to happen: a deadline for a test that is red, never
+a time a green one takes. With the coverage on and the machine busy, a project of four sessions took
+more than five seconds."""
+
 
 @dataclass
 class Served:
@@ -31,7 +36,7 @@ class Served:
     async def still(self, project: ProjectId, then: Callable[[], bool] = lambda: True) -> None:
         """Until nothing of the project goes on by itself, and nothing is told of it."""
         room = self.ela.projects
-        async with asyncio.timeout(5):
+        async with asyncio.timeout(PATIENCE):
             while project in room._walks or project in room._tells or not then():  # noqa: SLF001
                 await asyncio.sleep(0.01)
 

@@ -21,6 +21,7 @@ from ela.domain import (
     NoticeVoice,
     NoticeWhat,
     NoticeWish,
+    NoticeWishDropped,
     NoticeWished,
     NoticeWord,
     PhoneSet,
@@ -294,6 +295,33 @@ async def test_a_wish_that_comes_while_somebody_judges_wins() -> None:
     await ela.quiet()
     (one,) = await told(ela, project)
     assert (one.outcome, one.reason) == (LATER, NoticeReason.ASKED) and ela.bell.said == []
+
+
+async def test_an_hour_asked_for_again_while_somebody_judges_holds_and_the_cost_is_written() -> (
+    None
+):
+    """«Not tonight», taken back, and asked for again before who judges has answered: the hour is
+    the one that was written already, and what the judge cost is of the project all the same."""
+    ela = rig(planned())
+    quiet = NoticeWish(rings=None, quiet_until=ela.w.now + timedelta(hours=8))
+    tonight = NoticeWished(words="stanotte no", wish=quiet, by=TOMMASO.id)
+    project = await ela.born()
+    await ela.says(project, tonight)
+    await ela.says(project, ModelChosen(model="opus", by=TOMMASO.id))
+    assert [one.reason for one in await told(ela, project)] == [NoticeReason.ASKED]
+    ela.sessions.answering = asyncio.Event()
+    ela.sessions.answers = [ShortAnswer("NOW - subito", "0.01")]
+    wished = next(
+        one.id for one in await ela.projects.events(project) if isinstance(one.fact, NoticeWished)
+    )
+    await ela.says(project, NoticeWishDropped(wished=wished, by=TOMMASO.id))
+    assert len(ela.sessions.questioned) == 1
+    await ela.says(project, tonight)
+    ela.sessions.answering.set()
+    await ela.quiet()
+    last = (await told(ela, project))[-1]
+    assert (last.outcome, last.reason, last.until) == (LATER, NoticeReason.ASKED, quiet.quiet_until)
+    assert last.cost == "0.01" and ela.bell.said == []
 
 
 async def test_the_hour_of_a_stage_comes_while_the_next_one_is_worked_on() -> None:

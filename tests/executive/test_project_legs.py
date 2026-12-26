@@ -450,6 +450,24 @@ async def test_a_no_of_another_roadmap_is_not_told_to_who_judges_this_one() -> N
     assert "manca la pagina dei dolci" not in judge.prompt
 
 
+async def test_who_judges_hears_the_last_no_of_this_stage_and_of_no_other() -> None:
+    """Not the first one, not the no of another stage, and not the yes that came after it."""
+    legs = [done(), judged(False, "manca il titolo"), done(), judged()]
+    legs += [done("second"), judged(False, "manca il pane"), done("second")]
+    legs += [judged(False, "mancano i dolci"), done("second"), judged(why="adesso ci sono")]
+    this = rig(planned(), *legs, done("second"), judged())
+    copies(this, *"0abcdef")
+    await this.agreed()
+    await this.answer("metti i dolci")  # ELA asked after the second no
+    await this.answer("il bottone più grande")
+    asked = [one.prompt for one in this.sessions.legs if one.trade is LegTrade.CHECK]
+    assert len(asked) == 6 and "the no:\n\nmanca il pane\n" in asked[3]
+    assert "manca il titolo" in asked[1] and "this was the no" not in asked[2]
+    for prompt in asked[4:]:
+        assert "the no:\n\nmancano i dolci\n" in prompt
+        assert "manca il" not in prompt and "adesso ci sono" not in prompt
+
+
 async def test_the_words_of_the_session_that_worked_never_close_a_stage() -> None:
     """The one that works hands over a verdict of its own: it is not its to give."""
     lies = FakeLeg(end(verdict=Verdict(True, "tutto a posto")))

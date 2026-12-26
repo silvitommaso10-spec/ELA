@@ -60,7 +60,7 @@ from ela.ports import (
     PlanModel,
 )
 from ela.testing.fakes import FakeLeg
-from tests.api.projects import Served, serving
+from tests.api.projects import PATIENCE, Served, serving
 from tests.api.test_console import (
     DECLARED,
     LOOPBACK,
@@ -954,7 +954,7 @@ async def test_what_goes_now_is_what_the_route_says(served: Served, mac: AsyncCl
     fingerprint = (await shown(served, project, "/plan"))["fingerprint"]
     served.sessions.held = asyncio.Event()
     await served.client.post(f"/projects/{project}/yes", json={"fingerprint": fingerprint})
-    async with asyncio.timeout(5):
+    async with asyncio.timeout(PATIENCE):
         while len(served.sessions.legs) < 2:
             await asyncio.sleep(0.01)
     assert (await shown(served, project))["going"] == {

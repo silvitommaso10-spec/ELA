@@ -30,7 +30,7 @@ from ela.domain import (
 )
 from ela.executive.moves import plan_of
 from ela.ports import AskedQuestion
-from tests.api.projects import Served, serving
+from tests.api.projects import PATIENCE, Served, serving
 from tests.api.support import BASE
 from tests.api.test_enrolment_page import GROUNDS, enrolled
 from tests.api.test_security import a_node
@@ -79,7 +79,7 @@ def path_of(question: Question) -> str:
 
 
 async def legs(served: Served, how_many: int) -> list[Any]:
-    async with asyncio.timeout(5):
+    async with asyncio.timeout(PATIENCE):
         while len(await rows(served, AuditEventType.PROJECT_SESSION_ENDED)) < how_many:
             await asyncio.sleep(0.01)
     return served.sessions.legs

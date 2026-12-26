@@ -205,7 +205,7 @@ class Rig:
             await asyncio.sleep(0)
 
     async def until(self, true: Callable[[], object]) -> None:
-        async with asyncio.timeout(5):
+        async with asyncio.timeout(60):  # for a test that is red, never a time a green one takes
             while not true():
                 await asyncio.sleep(0)
 

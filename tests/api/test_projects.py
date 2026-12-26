@@ -40,7 +40,7 @@ from ela.ports import (
     FoundFolder,
 )
 from ela.testing.fakes import FakeLeg
-from tests.api.projects import Served, serving
+from tests.api.projects import PATIENCE, Served, serving
 from tests.api.support import BASE
 from tests.api.test_questions import every_identity_but_the_core
 from tests.composition.support import create_schema, database_url, declare
@@ -295,7 +295,7 @@ async def test_a_stop_ends_what_goes_and_going_on_begins_again(served: Served) -
     page = await shown(served, project, "/plan")
     served.sessions.held = asyncio.Event()
     await served.client.post(f"/projects/{project}/yes", json={"fingerprint": page["fingerprint"]})
-    async with asyncio.timeout(5):
+    async with asyncio.timeout(PATIENCE):
         while len(served.sessions.legs) < 2:
             await asyncio.sleep(0.01)
     assert (await shown(served, project))["what"].startswith("a session works on stage 1")

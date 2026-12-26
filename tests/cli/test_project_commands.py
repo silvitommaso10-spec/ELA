@@ -406,6 +406,30 @@ async def test_a_wish_is_asked_for_seen_and_taken_back(ela: Terminal) -> None:
     assert gone.exit_code == REFUSED and "no wish 00000000" in gone.stderr
 
 
+async def test_a_question_nobody_rang_for_yet_says_when_ela_comes_back_to_it(
+    ela: Terminal,
+) -> None:
+    """In the list of the questions too, where the answer is given; one that rang says nothing."""
+    at = datetime.now().astimezone() + timedelta(hours=2)
+    late = ShortAnswer(f"AT {at:%Y-%m-%d %H:%M} - dorme", None)
+    listed = {}
+    for answer in (late, ShortAnswer("NOW - subito", None)):
+        ela.served.sessions.ends = [
+            asks(AskedQuestion(QuestionCause.TO_BEGIN, "Di che colore?", ()))
+        ]
+        ela.served.sessions.answers = [answer]
+        project = await ela.born()
+        await ela("model", project, MODEL, "--confirm")
+        hour = json.loads((await ela("show", project, "--json")).stdout)["hour"]
+        said = await asyncio.to_thread(ela.runner.invoke, ela_app, ["question", "list"])
+        listed[project] = (hour, plain(said.stdout))
+    (put_off, first), (rang, both) = listed.values()
+    assert put_off is not None and rang is None
+    line = f"\nbell      {NOT_CALLED.format(put_off)}\n"
+    assert line in first and line in both
+    assert both.count("\nbell ") == 1 and len(re.findall("^question ", both, re.M)) == 2
+
+
 async def test_what_became_of_a_notice_is_shown_and_the_user_says_how_it_was(
     ela: Terminal,
 ) -> None:

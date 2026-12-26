@@ -85,6 +85,7 @@ from ela.ports import (
 )
 from tests.infrastructure.machine.fences.support import (
     NEVER,
+    WAITED_SECONDS,
     Bench,
     OfNoMac,
     ScriptedKernel,
@@ -669,6 +670,7 @@ async def test_where_there_is_no_fence_every_gesture_says_why() -> None:
         await port.models(project),
         await port.open(project, None),
         await port.write(project, {}, "m"),
+        await port.ask("opus", "Say when.", "A card."),
         await port.take_out(project),
         await port.put_away(project),
         await port.inspect(project, "c" * 40),
@@ -782,7 +784,9 @@ async def test_what_comes_after_a_stop_waits_for_the_end_of_it(
     assert order == []
     again = asyncio.ensure_future(session.port.stop(session.project))
     go_on.set()
-    async with asyncio.timeout(5):  # a stop that comes meanwhile waits for it, and not for ever
+    async with asyncio.timeout(
+        WAITED_SECONDS
+    ):  # a stop that comes meanwhile waits for it, and not for ever
         await asyncio.gather(stopping, putting, again)
     assert order[0] == "closed" and order.count("put away") == 1
 
@@ -823,7 +827,7 @@ async def test_a_leg_that_is_cancelled_while_it_closes_is_over(
     going.cancel()
     with pytest.raises(asyncio.CancelledError):
         await going
-    async with asyncio.timeout(5):
+    async with asyncio.timeout(WAITED_SECONDS):
         assert await session.port.stop(session.project) is True
 
 
@@ -916,7 +920,7 @@ async def test_a_stop_is_heard_by_what_ela_does_with_the_repositories(
     given = {"open": (None,), "take_out": (), "mark_checked": ("c" * 40,)}[gesture]
     going = asyncio.ensure_future(getattr(session.port, gesture)(session.project, *given))
     await until(begun.is_set, "the gesture")
-    async with asyncio.timeout(5):
+    async with asyncio.timeout(WAITED_SECONDS):
         assert await session.port.stop(session.project) is True
         assert going.done() and heard == [True]  # it is over before «nobody is left» is said
         said = await going
@@ -1606,7 +1610,7 @@ async def test_a_stop_reaches_everything_ela_does_for_a_project_and_waits_for_al
     )
     assert not stopping.done()
     go_on.set()
-    async with asyncio.timeout(5):
+    async with asyncio.timeout(WAITED_SECONDS):
         assert await stopping is True
         said = await asyncio.gather(*both)
     assert [isinstance(one, ErrorMetadata) and one.code for one in said] == [SESSION_STOPPED] * 2

@@ -157,8 +157,8 @@ class ProjectRinger:
                 asked = before_the_judge(
                     notice, standing, now=self._clock.now(), bell=self._bell.ready, gone=None
                 )
-                if isinstance(asked, datetime):
-                    return asked
+                if isinstance(asked, datetime):  # an hour they took back, and asked for again
+                    asked = Decided(NoticeOutcome.LATER, NoticeReason.ASKED, asked)
                 first = asked or first  # what the user asked for meanwhile wins over what it said
             else:  # they answered meanwhile, or it goes on by itself again
                 first = Decided(NoticeOutcome.KEPT, NoticeReason.OVER)

@@ -92,6 +92,18 @@ async def test_what_a_third_party_sees_is_two_keys_and_the_name() -> None:
     assert "actions" not in given.body, "no action buttons: the yes is given on the page"
 
 
+@pytest.mark.parametrize("voice", ["stage_finished", "project_waits_for_you", "project_on_hold"])
+async def test_a_voice_of_the_projects_is_its_row_and_nothing_else(voice: str) -> None:
+    """No project, no stage and no name: the method takes nothing, and the tap opens the page."""
+    bell, given = await bell_with(httpx.Response(200))
+
+    assert await getattr(bell, voice)() is True
+
+    assert set(given.body) == {"topic", "title", "message", "click", "priority"}
+    assert (given.body["title"], given.body["message"]) == (BELL_TITLE, VOICES[voice])
+    assert given.body["click"] == PAGE
+
+
 @pytest.mark.parametrize(
     "answer",
     [httpx.Response(429), httpx.Response(500), httpx.ConnectError("no route"), OSError("down")],

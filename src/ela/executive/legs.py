@@ -656,13 +656,10 @@ def _begins(number: int, move: Leg) -> LegBegan:
 def _no_before(events: Sequence[ProjectEvent], stage: int) -> StageChecked | None:
     """The last no this stage had, in the roadmap the user said yes to: in another one its number
     was of something else."""
-    for event in reversed(events):
-        fact = event.fact
-        if isinstance(fact, PlanApproved):
-            return None
-        if isinstance(fact, StageChecked) and fact.stage == stage and not fact.passed:
-            return fact
-    return None
+    facts = [one.fact for one in events]
+    began = max(place for place, fact in enumerate(facts) if isinstance(fact, PlanApproved))
+    checks = [one for one in facts[began:] if isinstance(one, StageChecked) and one.stage == stage]
+    return next((one for one in reversed(checks) if not one.passed), None)
 
 
 def _cut(text: str, most: int) -> str:

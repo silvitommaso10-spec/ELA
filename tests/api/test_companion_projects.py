@@ -26,7 +26,7 @@ from ela.api.security import COMPANION_ROUTES
 from ela.domain import ChangeAsked, PhoneSet, ProjectId, QuestionCause
 from ela.executive.moves import Needed
 from ela.ports import AskedQuestion, FileDiff
-from tests.api.projects import Served, serving
+from tests.api.projects import PATIENCE, Served, serving
 from tests.api.test_companion import waiting_question
 from tests.api.test_console import PHONE_PEER, TAILNET, code_for, opened, origin
 from tests.api.test_console_projects import (
@@ -270,7 +270,7 @@ async def test_a_project_closed_to_the_phone_leaves_no_trace_in_any_list(
         project = await born(served)
         chosen = await served.client.post(f"/projects/{project}/model", json={"model": MODEL})
         assert chosen.status_code == 200
-        async with asyncio.timeout(5):
+        async with asyncio.timeout(PATIENCE):
             while (await shown(served, project))["state"] != "working":
                 await asyncio.sleep(0.01)
         there = await everything(browser, at)
