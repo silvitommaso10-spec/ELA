@@ -19,7 +19,8 @@ import pytest
 
 from ela.infrastructure.machine.fences import kernel, starter
 from ela.infrastructure.machine.fences.copies import Copies
-from ela.infrastructure.machine.fences.gestures import Hands
+from ela.infrastructure.machine.fences.gestures import Hands, _told
+from ela.infrastructure.machine.fences.measure import Mac, this_mac
 from ela.infrastructure.machine.fences.profile import Fence, FenceKind, profile
 from ela.infrastructure.machine.fences.standin import ANSWER
 from ela.infrastructure.machine.fences.voices import must_be_open, must_be_shut
@@ -37,6 +38,12 @@ from tests.machines import DARWIN_KERNEL, needs
 
 pytestmark = needs(DARWIN_KERNEL)
 PYTHON = f"{DEVELOPER}/python3"
+
+
+def loaded_pids() -> list[int]:
+    this = kernel.loaded()
+    assert this is not None
+    return this.pids()
 
 
 @pytest.fixture
@@ -411,6 +418,39 @@ async def test_a_program_that_is_born_again_and_again_is_ended(made: Bench) -> N
     assert await made.shop.close() is True
 
 
+async def test_a_command_that_takes_too_much_is_ended_whole_and_the_next_one_runs(
+    tmp_path: Path, tools: Path
+) -> None:
+    """Decision 99, asked of the kernel: programs that left the group and the session of the
+    command are counted by their mark, with the memory they hold, and none is left. The Mac of the
+    test is a small one: this one is not filled."""
+    here = this_mac()
+    small = Mac(memory=here.memory, processes=len(loaded_pids()) + 60, free=here.free)
+    made = real_bench(tmp_path, tools, mac=small)
+    assert made.shop.prepare() is None
+    leaves = "import os, sys, time; os.setsid(); time.sleep(30)"
+    many = f"setopt no_bg_nice; for i in {{1..45}}; do {PYTHON} -I -c '{leaves}' & done; wait"
+    ran = await made.shop.handle(("/bin/zsh", "-f", "-c", many), NEVER, seconds=20, head=1_000)
+    assert ran.ending is Ending.STOPPED, _told(ran)
+    assert "programs at once, and may be" in str(ran.failure)
+    assert not made.shop.lives()
+
+    holds = f"import os; b = bytearray([120]) * {300 * 2**20}; os.setsid(); input()"
+    made.shop._mac = Mac(400 * 2**20, 100_000, here.free)
+    hog = f"setopt no_bg_nice; mkfifo in; {PYTHON} -I -c '{holds}' <> in & wait"
+    ran = await made.shop.handle(("/bin/zsh", "-f", "-c", hog), NEVER, seconds=20, head=1_000)
+    assert "GB of memory, and may hold 0.2 GB" in str(ran.failure), _told(ran)
+    assert not made.shop.lives()
+    assert (await in_the_hands(made, "echo here")).stdout.head == b"here\n"
+
+
+async def test_a_program_a_command_leaves_behind_ends_with_it(made: Bench) -> None:
+    left = f"{PYTHON} -I -c 'import os, time; os.setsid(); print(1, flush=True); time.sleep(30)'"
+    ran = await in_the_hands(made, f"({left} > said 2>&1 &); while [ ! -s said ]; do :; done")
+    assert ran.code == 0, _told(ran)
+    assert not made.shop.lives()
+
+
 async def test_a_command_cannot_shut_its_project_out(made: Bench) -> None:
     """The home of the hands is a folder ELA looks for before every leg: one command that changed
     it with a link would be the last thing the project ever ran."""
@@ -429,7 +469,8 @@ async def test_what_leaves_its_group_and_its_session_is_found_by_its_mark(
     made: Bench, tmp_path: Path, tools: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """A program that lets go of everything a father can hold it by. Closing the project finds it,
-    and does not touch the one of another project, which is in the same fence with another mark."""
+    and does not touch the one of another project, which is in the same fence with another mark.
+    They are started past :meth:`Workshop.handle`, which would end them with their command."""
     other = real_bench(tmp_path / "other", tools)
     assert other.shop.prepare() is None
     line = (
@@ -441,7 +482,10 @@ async def test_what_leaves_its_group_and_its_session_is_found_by_its_mark(
     )
     pids = []
     for one in (made, other):
-        assert (await in_the_hands(one, line)).code == 0
+        starts = command("/bin/sh", "-c", line, folder=one.places.copy)
+        world = tuple(one.shop.environment(FenceKind.HANDS).items())
+        starts = replace(starts, environment=world)
+        assert (await one.launcher.run(one.shop.hands(), starts, NEVER)).code == 0
         said = one.places.copy / "pid"
         await until(said.exists, "the program that let go of everything")
         pids.append(int(said.read_text(encoding="utf-8")))

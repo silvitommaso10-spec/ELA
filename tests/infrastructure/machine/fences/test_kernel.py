@@ -157,3 +157,18 @@ def test_where_there_is_no_seatbelt_there_is_no_answer() -> None:
     assert loaded(missing) is None
     assert loaded(lambda name: object()) is None
     assert isinstance(loaded(lambda name: System([], set())), Seatbelt)
+
+
+def test_the_memory_of_a_process_is_the_one_the_system_says() -> None:
+    system = System([7], {7})
+
+    def usage(pid: int, flavor: int, into: Any) -> int:
+        if pid != 7:
+            return -1
+        assert flavor == 0
+        into._obj.resident, into._obj.footprint = 5, 1_234
+        return 0
+
+    system.proc_pid_rusage = _Call(usage)  # type: ignore[attr-defined]
+    kernel = Seatbelt(system, 501)
+    assert (kernel.footprint(7), kernel.footprint(8)) == (1_234, 0)

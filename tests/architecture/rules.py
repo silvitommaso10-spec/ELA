@@ -2375,6 +2375,13 @@ LAUNCHES = frozenset(
             "no browser",
         ),
         (
+            "infrastructure/machine/fences/awake.py",
+            "awake",
+            "create_subprocess_exec",
+            "caffeinate, the system's own program at its absolute path, with an empty "
+            "environment: the Mac stays awake; no browser",
+        ),
+        (
             "infrastructure/machine/browser.py",
             "PlaywrightBrowser._begun",
             "launch",

@@ -10,15 +10,17 @@ import shutil
 import stat
 import subprocess
 import uuid
-from collections.abc import Callable, Iterator, Sequence
+from collections.abc import Callable, Iterator, Mapping, Sequence
 from dataclasses import dataclass, field
 from pathlib import Path
 
 import pytest
 
+from ela.executive.ground import DISK_LEAST
 from ela.infrastructure.machine.fences import copies, workshop
 from ela.infrastructure.machine.fences.fetcher import Toolchain
 from ela.infrastructure.machine.fences.kernel import Question, Seatbelt
+from ela.infrastructure.machine.fences.measure import Mac
 from ela.infrastructure.machine.fences.profile import Fence
 from ela.infrastructure.machine.fences.starter import FencedLauncher
 from ela.infrastructure.machine.fences.workshop import DEVELOPER, NEVER, Places, Workshop
@@ -28,6 +30,8 @@ from ela.ports import Command, Ran
 __all__ = [
     "NEVER",
     "WAITED_SECONDS",
+    "GIGA",
+    "WIDE",
     "Bench",
     "ScriptedKernel",
     "bench",
@@ -40,6 +44,11 @@ __all__ = [
     "until",
     "with_a_git",
 ]
+
+
+GIGA = 1_000_000_000
+WIDE = Mac(memory=64 * GIGA, processes=100_000, free=lambda _: 1_000 * GIGA)
+"""A Mac no command of a test takes too much of: how much there is here is of who runs the suite."""
 
 
 class ScriptedKernel:
@@ -55,6 +64,8 @@ class ScriptedKernel:
         self.closed: list[tuple[str, ...]] = []
         self.asked: list[Question] = []
         self.shut: Callable[[Question], bool] = _shut
+        self.crowd: Callable[[], Mapping[int, int]] = dict
+        """The processes there are, each with the memory it holds."""
 
     def holds(self, pid: int, mark: str) -> bool:
         if self.after > 0:
@@ -65,6 +76,12 @@ class ScriptedKernel:
     def may(self, pid: int, question: Question) -> bool:
         self.asked.append(question)
         return (not self.shut(question)) is not (question[2] in self.wrong)
+
+    def pids(self) -> list[int]:
+        return list(self.crowd())
+
+    def footprint(self, pid: int) -> int:
+        return self.crowd().get(pid, 0)
 
     def lives(self, *marks: str) -> bool:
         return not self.alive.isdisjoint(marks)
@@ -204,6 +221,7 @@ def bench(
     certificates: Path | None = None,
     held: float = 5.0,
     homes: Sequence[Path] = (Path("/Users"), Path("/Volumes")),
+    mac: Mac = WIDE,
 ) -> Bench:
     """A project in ``root``: a home, ELA's folder in it, and the workshop of the project."""
     home = root.resolve() / "home"
@@ -225,6 +243,8 @@ def bench(
         home=home,
         closed=(ela,),
         homes=(*homes, home),
+        mac=mac,
+        disk_least=DISK_LEAST,
         held=held,
         certificates=certificates,
     )
@@ -279,6 +299,8 @@ def beside(made: Bench) -> Bench:
         home=made.home,
         closed=(places.configuration.parent,),
         homes=shop._homes,
+        mac=shop._mac,
+        disk_least=shop._disk_least,
         held=shop._held,
         certificates=shop._certificates,
     )

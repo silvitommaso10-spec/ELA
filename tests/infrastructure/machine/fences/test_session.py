@@ -178,12 +178,28 @@ class Session:
         self.project = ProjectId(UUID(made.identity))
         projects = made.places.project.parent
         self.port = FencedProjectSession(
-            projects, lambda _: made.shop, SITES, names=NAMES, leave=no_way_out
+            projects,
+            lambda _: made.shop,
+            SITES,
+            names=NAMES,
+            leave=no_way_out,
+            keeps_awake=self._awake,
         )
+        self.awake = 0
+        self.kept_awake = 0
         self.asked: list[tuple[str, AskedQuestion]] = []
         self.names: list[str] = []
         made.places.copied.parent.mkdir(parents=True, exist_ok=True)
         made.places.copied.touch()  # most of these work in a copy nobody made
+
+    @asynccontextmanager
+    async def _awake(self) -> AsyncIterator[None]:
+        self.awake += 1
+        self.kept_awake += 1
+        try:
+            yield
+        finally:
+            self.awake -= 1
 
     async def keep(self, session: str, one: AskedQuestion) -> None:
         self.asked.append((session, one))
@@ -931,6 +947,25 @@ async def test_a_sweep_ends_what_a_crash_left_of_every_project(session: Session)
     assert await FencedProjectSession(nowhere, lambda _: session.bench.shop, {}).sweep() == ()
 
 
+async def test_the_mac_is_kept_awake_while_a_session_works_and_no_longer(session: Session) -> None:
+    during: list[int] = []
+    session.claude.on_connect = lambda: during.append(session.awake)
+    await session.work()
+    assert during == [1] and session.awake == 0
+    before = session.kept_awake
+    assert await session.port.stop(session.project) is True and session.kept_awake == before
+
+
+async def test_it_is_let_go_when_the_work_breaks(session: Session) -> None:
+    async def broken(stop: object) -> None:
+        assert session.awake == 1
+        raise RuntimeError("something of ELA's")
+
+    with pytest.raises(RuntimeError):
+        await session.port._gesture(session.project, broken)
+    assert session.awake == 0
+
+
 # --- the three trades --------------------------------------------------------------------------
 
 
@@ -1196,6 +1231,7 @@ async def test_only_a_command_that_ended_with_zero_passed(
         "not over after 1800 seconds": Ran(Ending.TIMED_OUT),
         "it did not start": Ran(Ending.NOT_STARTED),
         "stopped": Ran(Ending.STOPPED, code=0),
+        "stopped: it held 9 GB": Ran(Ending.STOPPED, code=0, failure="it held 9 GB"),
     }
 
     async def ended(self: Workshop, argv: tuple[str, ...], stop: Any, **how: object) -> Ran:
@@ -1206,7 +1242,7 @@ async def test_only_a_command_that_ended_with_zero_passed(
     ran = await laid.port.try_out(laid.project, "c" * 40, tuple(ends))
     assert not isinstance(ran, ErrorMetadata), ran
     assert [one.how for one in ran] == list(ends)
-    assert [one.passed for one in ran] == [True, *[False] * 5]
+    assert [one.passed for one in ran] == [True, *[False] * 6]
 
 
 async def test_what_keeps_the_tests_from_being_run(

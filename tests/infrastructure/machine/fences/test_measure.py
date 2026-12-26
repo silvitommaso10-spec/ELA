@@ -1,0 +1,275 @@
+"""How much of the Mac a command may take (M14.7, ADR 0084 §8; decision 99): the rule and its
+numbers, a command that is ended with its reason, and that nothing of it is left."""
+
+from __future__ import annotations
+
+import asyncio
+import contextlib
+import os
+import signal
+from collections.abc import Mapping
+from dataclasses import replace
+from pathlib import Path
+
+import pytest
+
+from ela.executive.ground import DISK_LEAST
+from ela.infrastructure.machine.fences import measure as module
+from ela.infrastructure.machine.fences.gestures import _told
+from ela.infrastructure.machine.fences.measure import Mac, Measure, every, this_mac
+from ela.infrastructure.machine.fences.profile import FenceKind
+from ela.ports import Ending, Ran
+from tests.infrastructure.machine.fences.support import (
+    GIGA,
+    NEVER,
+    WIDE,
+    Bench,
+    ScriptedKernel,
+    bench,
+    no_fence,
+    until,
+)
+from tests.machines import POSIX, needs
+
+MARK = "ela.fence.hands." + "0" * 32
+MINE = 1_000
+"""In the tables of these tests, who has this number or a higher one is in the fence."""
+
+
+class Crowd:
+    """The kernel as a table of who there is, each with the memory it holds."""
+
+    def __init__(self, there: Mapping[int, int]) -> None:
+        self.there = dict(there)
+        self.asked: list[int] = []
+
+    def pids(self) -> list[int]:
+        return list(self.there)
+
+    def holds(self, pid: int, mark: str) -> bool:
+        assert mark == MARK
+        self.asked.append(pid)
+        return pid >= MINE
+
+    def footprint(self, pid: int) -> int:
+        return self.there[pid]
+
+
+class Disk:
+    def __init__(self, free: int) -> None:
+        self.now = free
+
+    def __call__(self, _: Path) -> int:
+        return self.now
+
+
+def measured(
+    there: Mapping[int, int] | None = None, *, free: int = 100 * GIGA, processes: int = 2_000
+) -> tuple[Measure, Crowd, Disk]:
+    crowd, disk = Crowd({} if there is None else there), Disk(free)
+    mac = Mac(memory=16 * GIGA, processes=processes, free=disk)
+    return Measure(crowd, MARK, mac, Path("/"), disk_least=DISK_LEAST), crowd, disk
+
+
+# The rule and its numbers -----------------------------------------------------------------------
+
+
+@pytest.mark.parametrize(
+    ("memory", "processes"), [(16 * GIGA, 2_000), (64 * GIGA, 1_500), (12 * GIGA, 4_000)]
+)
+def test_what_is_left_is_the_double_of_what_is_taken_before_the_end(
+    memory: int, processes: int
+) -> None:
+    """The half that is the user's holds twice what the fastest command takes from a look to its
+    end; and a longer wait would not: the interval is the longest there is."""
+    gone = every(memory, processes) + module.END_SECONDS
+    rooms = (
+        (memory / 2) / (2 * module.MEMORY_SPEED),
+        (processes / 2) / (2 * module.PROCESS_SPEED),
+    )
+    assert gone == pytest.approx(min(rooms))
+
+
+def test_the_wait_is_never_more_than_a_second_nor_less_than_a_look_is_worth() -> None:
+    assert every(10_000 * GIGA, 10_000_000) == module.MOST_SECONDS == 1.0
+    assert every(16 * GIGA, 0) == every(GIGA, 2_000) == module.LEAST_SECONDS
+
+
+def test_the_disk_keeps_the_gigabyte_and_the_double_above_it() -> None:
+    this, _, disk = measured()
+    must = DISK_LEAST + 2 * module.DISK_SPEED * (this.wait + module.END_SECONDS)
+    disk.now = int(must) + 1
+    assert this.too_much() is None
+    disk.now = int(must) - 1
+    assert "free on the disk" in str(this.too_much())
+
+
+def test_with_little_above_the_gigabyte_a_command_may_take_half_of_it() -> None:
+    """Nobody is ended for a disk that was nearly full before."""
+    this, _, disk = measured(free=DISK_LEAST + 200_000_000)
+    assert this.too_much() is None
+    disk.now = DISK_LEAST + 100_000_001
+    assert this.too_much() is None
+    disk.now = DISK_LEAST + 99_999_999
+    assert "0.1" not in str(this.too_much()) and "1.1 GB" in str(this.too_much())
+
+
+# Whose it is ------------------------------------------------------------------------------------
+
+
+def test_all_the_programs_of_the_fence_count_together_and_nobody_else() -> None:
+    this, crowd, _ = measured({1: 90 * GIGA})
+    crowd.there |= {2: 90 * GIGA, MINE: 5 * GIGA, MINE + 1: 3 * GIGA}
+    assert this.too_much() is None, "8 of 16 is the half, and not more than it"
+    crowd.there[MINE + 2] = 1
+    assert str(this.too_much()) == "it held 8.0 GB of memory, and may hold 8.0 GB"
+
+
+def test_one_that_was_in_the_fence_before_the_command_counts_too() -> None:
+    this, crowd, _ = measured({MINE: 7 * GIGA})
+    crowd.there[MINE + 1] = 2 * GIGA
+    assert "9.0 GB" in str(this.too_much())
+
+
+def test_the_processes_are_half_of_what_the_user_still_had() -> None:
+    before = {pid: 0 for pid in range(1, 901)}
+    this, crowd, _ = measured(before, processes=1_000)
+    crowd.there |= {MINE + one: 0 for one in range(50)}
+    assert this.too_much() is None
+    crowd.there[MINE + 50] = 0
+    assert this.too_much() == "it was 51 programs at once, and may be 50"
+
+
+def test_who_was_there_before_is_asked_about_once_and_a_number_that_comes_back_again() -> None:
+    this, crowd, _ = measured({1: 0, 2: 0})
+    assert sorted(crowd.asked) == [1, 2]
+    this.own()
+    assert sorted(crowd.asked) == [1, 2]
+    del crowd.there[2]
+    this.own()
+    crowd.there[2] = 0
+    this.own()
+    assert crowd.asked.count(2) == 2
+
+
+def test_one_that_is_gone_is_nobody_s_any_more() -> None:
+    this, crowd, _ = measured()
+    crowd.there[MINE] = GIGA
+    assert this.own() == {MINE}
+    crowd.there.clear()
+    assert this.own() == set()
+
+
+async def test_what_cannot_be_looked_at_is_too_much() -> None:
+    def broken(_: Path) -> int:
+        raise OSError("no such volume")
+
+    this, _, _ = measured()
+    this._mac = Mac(16 * GIGA, 2_000, broken)
+    assert await this.passed() == "ELA could not see how much it takes (OSError)"
+
+
+@needs(POSIX)
+def test_this_mac_is_read_from_the_system(tmp_path: Path) -> None:
+    this = this_mac()
+    assert this.memory > GIGA and this.processes > 100 and this.free(tmp_path) > 0
+
+
+# A command that is ended ------------------------------------------------------------------------
+
+HOG = 'echo $$ > "$1.new"; mv "$1.new" "$1"; exec sleep 30'
+
+
+def a_shop(tmp_path: Path) -> tuple[Bench, ScriptedKernel, Path]:
+    """A project whose kernel knows, as the fence's, the program that wrote its number."""
+    kernel, pid = ScriptedKernel(), tmp_path / "pid"
+    made = bench(tmp_path, kernel, sandbox=no_fence(tmp_path / "bin"), mac=replace(WIDE))
+    assert made.shop.prepare() is None
+
+    def crowd() -> Mapping[int, int]:
+        return {int(pid.read_text()): 40 * GIGA} if pid.is_file() else {}
+
+    async def close(*marks: str, within: float = 0) -> bool:
+        kernel.closed.append(marks)
+        for one in crowd():
+            with contextlib.suppress(ProcessLookupError):
+                os.kill(one, signal.SIGKILL)
+        pid.unlink(missing_ok=True)
+        return True
+
+    kernel.crowd = crowd
+    kernel.close = close  # type: ignore[method-assign]
+    return made, kernel, pid
+
+
+def hands(made: Bench) -> tuple[str, ...]:
+    return (made.shop.mark(FenceKind.HANDS),)
+
+
+@needs(POSIX)
+async def test_a_command_that_takes_too_much_is_ended_and_the_session_is_told_why(
+    tmp_path: Path,
+) -> None:
+    made, kernel, pid = a_shop(tmp_path)
+    ran = await made.shop.handle(
+        ("/bin/sh", "-c", HOG, "hog", str(pid)), NEVER, seconds=30, head=100
+    )
+    assert (ran.ending, ran.failure) == (
+        Ending.STOPPED,
+        "it held 40.0 GB of memory, and may hold 32.0 GB",
+    )
+    assert kernel.closed == [hands(made)], "the fence of the hands, and not the session's"
+    assert _told(ran).startswith("ELA stopped it: it held 40.0 GB")
+    again = await made.shop.handle(("/bin/echo", "here"), NEVER, seconds=20, head=100)
+    assert (again.code, again.stdout.head) == (0, b"here\n")
+
+
+@needs(POSIX)
+async def test_a_command_is_over_when_nothing_of_it_is_left(tmp_path: Path) -> None:
+    """A program that left its group, and goes on when the command has ended."""
+    made, kernel, pid = a_shop(tmp_path)
+    kernel.crowd = lambda: {int(pid.read_text()): 0} if pid.is_file() else {}
+    ran = await made.shop.handle(
+        ("/bin/sh", "-c", 'echo 4000000 > "$1"', "left", str(pid)), NEVER, seconds=20, head=100
+    )
+    assert (ran.ending, ran.code) == (Ending.EXITED, 0)
+    assert kernel.closed == [hands(made)]
+
+
+@needs(POSIX)
+async def test_the_end_of_one_command_does_not_end_the_other_that_is_going(
+    tmp_path: Path,
+) -> None:
+    made, kernel, pid = a_shop(tmp_path)
+    go = tmp_path / "go"
+    waits = 'while [ ! -f "$1" ]; do sleep 0.01; done'
+    long = asyncio.ensure_future(
+        made.shop.handle(("/bin/sh", "-c", waits, "waits", str(go)), NEVER, seconds=30, head=10)
+    )
+    await until(lambda: made.shop._going[hands(made)[0]] == 1, "the first command")
+    kernel.crowd = lambda: {4_000_000: 0}
+    await made.shop.handle(("/usr/bin/true",), NEVER, seconds=20, head=10)
+    assert kernel.closed == [], "what is left may be of the one that goes"
+    go.touch()
+    assert (await long).code == 0
+    assert kernel.closed == [hands(made)]
+
+
+@needs(POSIX)
+async def test_a_command_whose_caller_goes_away_is_ended_too(tmp_path: Path) -> None:
+    made, _, pid = a_shop(tmp_path)
+    made.shop._mac = Mac(1_000 * GIGA, 100_000, WIDE.free)
+    going = asyncio.ensure_future(
+        made.shop.handle(("/bin/sh", "-c", HOG, "hog", str(pid)), NEVER, seconds=30, head=10)
+    )
+    await until(pid.is_file, "the program")
+    one = int(pid.read_text())
+    going.cancel()
+    with pytest.raises(asyncio.CancelledError):
+        await going
+    with pytest.raises(ProcessLookupError):
+        os.kill(one, 0)
+
+
+def test_a_command_ela_stopped_for_another_reason_says_no_measure() -> None:
+    assert _told(Ran(Ending.STOPPED)) == "it was stopped"
