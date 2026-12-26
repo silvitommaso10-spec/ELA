@@ -12,7 +12,7 @@ import re
 from collections.abc import Callable, Iterator
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
-from uuid import uuid4
+from uuid import UUID, uuid4
 
 import pytest
 
@@ -50,7 +50,7 @@ from tests.infrastructure.machine.fences.false_sites import (
     false_sites,
 )
 from tests.infrastructure.machine.fences.on_the_kernel import Bench, real_bench
-from tests.infrastructure.machine.fences.support import WAITED_SECONDS, until
+from tests.infrastructure.machine.fences.support import WAITED_SECONDS, beside, until
 from tests.machines import CLAUDE_CODE, DARWIN_KERNEL, needs
 
 pytestmark = [needs(DARWIN_KERNEL), needs(CLAUDE_CODE)]
@@ -168,6 +168,35 @@ async def test_a_session_works_asks_goes_away_and_goes_on_from_the_answer(
     }
     for private in ("FALSE-key", os.getcwd(), os.path.expanduser("~")):
         assert private not in told(session), private
+
+
+async def test_two_sessions_that_find_the_login_run_out_renew_it_once(session: Session) -> None:
+    """The login is one for every project, and a renewal token is good once: two that gave back the
+    same would leave a login that is dead. The second waits for the first and reads what it wrote —
+    it is Claude Code that does it, and so it is asked again of every version (decision 96: eighty
+    rounds out of eighty, on 2026-12-26)."""
+    other = beside(session.bench)
+    assert other.shop.prepare() is None
+    shops = {session.project: session.bench.shop, ProjectId(UUID(other.identity)): other.shop}
+    session.port = FencedProjectSession(
+        other.places.project.parent, shops.__getitem__, {}, leave=session.sites.leave
+    )
+    session.bench.login(expires=1)
+    session.claude.renewing_seconds = 0.5
+    session.claude.turns = [says("done")]
+    legs = []
+    for project, shop in shops.items():
+        shop.places.copied.touch()
+        leg = ProjectLeg(project, "begin", "You build a page.", MODEL)
+        legs.append(session.port.work(leg, session.keep))
+    async with asyncio.timeout(WAITED_SECONDS):
+        ends = await asyncio.gather(*legs)
+    assert [(one.error, one.text) for one in ends] == [(None, "done")] * 2
+    assert len(session.claude.renewed) == 1
+    kept = json.loads((other.places.configuration / ".credentials.json").read_text("utf-8"))
+    for one, _ in session.claude.messages:
+        bearer = f"Bearer {kept['claudeAiOauth']['accessToken']}"
+        assert one.headers["Authorization"] == bearer
 
 
 async def test_what_claude_code_does_with_a_prompt_and_what_it_adds(session: Session) -> None:

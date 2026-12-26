@@ -26,6 +26,7 @@ __all__ = [
     "Bench",
     "ScriptedKernel",
     "bench",
+    "beside",
     "command",
     "no_fence",
     "script",
@@ -216,6 +217,25 @@ def bench(
         certificates=certificates,
     )
     return Bench(home, shop, launcher, kernel, identity)
+
+
+def beside(made: Bench) -> Bench:
+    """Another project of the same ELA: a folder and marks of its own, and the login of all."""
+    identity, places, shop = uuid.uuid4().hex, made.places, made.shop
+    other = Workshop(
+        Places(places.project.parent / identity, places.configuration, places.tools),
+        identity=identity,
+        kernel=made.kernel,  # type: ignore[arg-type]
+        launcher=made.launcher,
+        claude=shop.claude,
+        toolchain=shop.toolchain,
+        home=made.home,
+        closed=(places.configuration.parent,),
+        homes=shop._homes,
+        held=shop._held,
+        certificates=shop._certificates,
+    )
+    return Bench(made.home, other, made.launcher, made.kernel, identity)
 
 
 def every(text: str) -> Iterator[str]:

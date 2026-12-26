@@ -45,6 +45,8 @@ class FalseClaude:
     messages: list[tuple[Asked, dict[str, Any]]] = field(default_factory=list)
     renewed: list[str] = field(default_factory=list)
     """The renewal tokens that were given back for a new login."""
+    renewing_seconds: float = 0.0
+    """How long a renewal takes: with none, two that ask together never meet."""
 
     def sites(self) -> dict[str, Site]:
         return {
@@ -60,6 +62,7 @@ class FalseClaude:
         if path == "/v1/oauth/token":
             if b"refresh_token" in (body := asked.body):
                 self.renewed.append(body.decode())
+                time.sleep(self.renewing_seconds)
             return _token()
         if path == "/api/oauth/profile":
             return self._profile()
