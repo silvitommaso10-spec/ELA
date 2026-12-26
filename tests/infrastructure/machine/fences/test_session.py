@@ -37,6 +37,7 @@ from ela.ports import (
     RECORD_GONE,
     SESSION_BROKE,
     SESSION_STOPPED,
+    WORK_REWRITTEN,
     AskedQuestion,
     LegEnd,
     ProjectLeg,
@@ -445,7 +446,9 @@ async def test_where_there_is_no_fence_every_gesture_says_why() -> None:
     assert isinstance(port, ProjectSession)
     project = ProjectId(uuid4())
     end = await port.work(ProjectLeg(project, "begin", "Build it.", "opus"))
-    for error in (await port.open(project, None), await port.take_out(project), end.error):
+    marked = await port.mark_checked(project, "c" * 40)
+    opened, out = await port.open(project, None), await port.take_out(project)
+    for error in (opened, out, marked, end.error):
         assert error == ErrorMetadata(code=NO_FENCE, message="no kernel to ask")
     assert (end.session_id, end.questions, end.closed) == (None, (), True)
     assert await port.stop(project) and await port.sweep() == 0
@@ -581,6 +584,10 @@ class FalseCopies:
         self.asked.append("out")
         return self.answer
 
+    async def mark_checked(self, commit: str, stop: Any) -> Taken:
+        self.asked.append(commit)
+        return self.answer
+
 
 async def test_the_copy_is_made_and_the_work_comes_out(
     session: Session, monkeypatch: pytest.MonkeyPatch
@@ -596,6 +603,20 @@ async def test_the_copy_is_made_and_the_work_comes_out(
     assert await session.port.open(session.project, None) is None
     assert await session.port.take_out(session.project) == TakenWork("c" * 40)
     assert asked == [Path("/a/source"), "out", None, "out"]
+
+
+async def test_a_stage_is_marked_and_a_no_keeps_its_own_code(
+    session: Session, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(module, "Copies", FalseCopies)
+    monkeypatch.setattr(FalseCopies, "asked", asked := [])
+    monkeypatch.setattr(FalseCopies, "answer", Taken("c" * 40))
+    assert await session.port.mark_checked(session.project, "c" * 40) is None
+    assert asked == ["c" * 40]
+    monkeypatch.setattr(FalseCopies, "answer", Taken(None, "why", WORK_REWRITTEN))
+    said = ErrorMetadata(code=WORK_REWRITTEN, message="why")
+    assert await session.port.take_out(session.project) == said
+    assert await session.port.mark_checked(session.project, "c" * 40) == said
 
 
 async def test_after_the_work_comes_out_nobody_is_left(
@@ -621,9 +642,11 @@ async def test_a_disk_that_is_full_is_an_answer_and_not_a_fall(
     monkeypatch.setattr(module, "Copies", FalseCopies)
     monkeypatch.setattr(FalseCopies, "take_out", full)
     monkeypatch.setattr(FalseCopies, "open", full)
+    monkeypatch.setattr(FalseCopies, "mark_checked", full)
     out = await session.port.take_out(session.project)
     made = await session.port.open(session.project, None)
-    for wrong in (out, made):
+    marked = await session.port.mark_checked(session.project, "c" * 40)
+    for wrong in (out, made, marked):
         assert isinstance(wrong, ErrorMetadata) and wrong.code == COPY_NOT_MADE
         assert "No space left on device" in wrong.message
 

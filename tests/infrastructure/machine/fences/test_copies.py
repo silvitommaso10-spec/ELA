@@ -6,6 +6,7 @@ from __future__ import annotations
 
 import shutil
 import subprocess
+from collections.abc import Callable
 from pathlib import Path
 
 import pytest
@@ -13,6 +14,7 @@ import pytest
 from ela.infrastructure.machine.fences import copies as module
 from ela.infrastructure.machine.fences import workshop
 from ela.infrastructure.machine.fences.copies import Copies, Taken
+from ela.ports import COPY_NOT_MADE, WORK_REWRITTEN
 from tests.infrastructure.machine.fences.support import (
     NEVER,
     Bench,
@@ -195,10 +197,123 @@ async def test_a_history_that_does_not_go_on_from_the_base_is_refused(made: Benc
     git(made.places.copy, "checkout", "-q", "--orphan", "other")
     committed(made.places.copy, "a.txt", "a\n")
     taken = await copies.take_out(NEVER)
-    assert taken.commit is None and "merge-base" in str(taken.why)
+    assert (taken.commit, taken.code) == (None, WORK_REWRITTEN)
+    assert taken.why == "the work does not go on from the start of the project"
     assert base.commit is not None
     refs = git(made.places.archive, "for-each-ref", "--format=%(refname)")
     assert refs.splitlines() == [module.BASE]
+
+
+async def stage(made: Bench) -> tuple[Copies, str]:
+    """A project with one stage that passed its check, and its commit."""
+    copies = Copies(made.shop)
+    await copies.open(None, NEVER)
+    committed(made.places.copy, "a.txt", "a\n")
+    commit = committed(made.places.copy, "b.txt", "b\n")
+    assert await copies.take_out(NEVER) == Taken(commit)
+    assert await copies.mark_checked(commit, NEVER) == Taken(commit)
+    return copies, commit
+
+
+def names(made: Bench) -> dict[str, str]:
+    said = git(made.places.archive, "for-each-ref", "--format=%(refname) %(objectname)")
+    return dict(line.split(" ", 1) for line in said.splitlines())  # type: ignore[misc]
+
+
+def amended(copy: Path) -> None:
+    (copy / "b.txt").write_text("another\n", encoding="utf-8")
+    git(copy, "commit", "-qa", "--amend", "-m", "again")
+
+
+def put_back(copy: Path) -> None:
+    git(copy, "reset", "-q", "--hard", "HEAD~1")
+
+
+def put_back_and_gone_on(copy: Path) -> None:
+    put_back(copy)
+    committed(copy, "c.txt", "c\n")
+
+
+def an_orphan(copy: Path) -> None:
+    git(copy, "checkout", "-q", "--orphan", "other")
+    committed(copy, "c.txt", "c\n")
+
+
+def amended_and_the_old_one_thrown_away(copy: Path) -> None:
+    amended(copy)
+    git(copy, "reflog", "expire", "--expire=now", "--all")
+    git(copy, "gc", "-q", "--prune=now")
+
+
+@pytest.mark.parametrize(
+    "rewrite",
+    [amended, put_back, put_back_and_gone_on, an_orphan, amended_and_the_old_one_thrown_away],
+    ids=lambda one: one.__name__,
+)
+async def test_a_stage_that_was_checked_is_not_written_again(
+    made: Bench, rewrite: Callable[[Path], None]
+) -> None:
+    """Decision 92: the base alone is before every stage, and all of these go on from it."""
+    copies, checked = await stage(made)
+    before = names(made)
+    rewrite(made.places.copy)
+    taken = await copies.take_out(NEVER)
+    assert (taken.commit, taken.code) == (None, WORK_REWRITTEN)
+    assert taken.why == "the work does not go on from the last stage that passed its check"
+    assert names(made) == before and before[module.CHECKED] == checked
+
+
+async def test_inside_the_stage_that_is_going_the_work_is_written_again_at_will(
+    made: Bench,
+) -> None:
+    copies, checked = await stage(made)
+    copy = made.places.copy
+    committed(copy, "c.txt", "c\n")
+    first = await copies.take_out(NEVER)
+    git(copy, "commit", "-q", "--amend", "-m", "again")
+    second = await copies.take_out(NEVER)
+    assert None not in (first.commit, second.commit) and first != second
+    git(copy, "reset", "-q", "--hard", checked)
+    assert await copies.take_out(NEVER) == Taken(checked)
+    assert names(made)[module.WORK] == checked
+
+
+async def test_only_the_work_that_was_taken_out_is_marked(made: Bench) -> None:
+    copies, checked = await stage(made)
+    unseen = committed(made.places.copy, "c.txt", "c\n")
+    refused = await copies.mark_checked(unseen, NEVER)
+    assert (refused.commit, refused.code) == (None, COPY_NOT_MADE)
+    assert "not the work that was taken out" in str(refused.why)
+    assert names(made)[module.CHECKED] == checked
+    assert await copies.take_out(NEVER) == Taken(unseen)
+    assert await copies.mark_checked(unseen, NEVER) == Taken(unseen)
+    assert names(made)[module.CHECKED] == unseen
+
+
+async def test_the_name_is_ela_s_and_the_copy_has_none(made: Bench) -> None:
+    """Until a stage passes there is no such name; and one the session writes for itself in its
+    copy is a branch of its own, that nobody reads."""
+    copies = Copies(made.shop)
+    base = await copies.open(None, NEVER)
+    assert module.CHECKED not in names(made)
+    commit = committed(made.places.copy, "a.txt", "a\n")
+    git(made.places.copy, "update-ref", module.CHECKED, commit)
+    assert await copies.take_out(NEVER) == Taken(commit)
+    assert names(made) == {module.BASE: base.commit, module.WORK: commit}
+
+
+async def test_a_repository_that_does_not_say_its_names_takes_nothing(
+    made: Bench, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Not to know which stage was the last is not «none was»."""
+    copies, commit = await stage(made)
+    refuses = f'case "$*" in *for-each-ref*) exit 3;; esac\nexec {module.GIT} "$@"'
+    monkeypatch.setattr(workshop, "GIT", str(script(tmp_path / "bin" / "git", refuses)))
+    for one in (await copies.take_out(NEVER), await copies.mark_checked(commit, NEVER)):
+        assert (one.commit, one.why) == (None, "git for-each-ref ended exited 3: ")
+    silent = f'case "$*" in *for-each-ref*) exit 0;; esac\nexec {module.GIT} "$@"'
+    monkeypatch.setattr(workshop, "GIT", str(script(tmp_path / "bin" / "git", silent)))
+    assert (await copies.take_out(NEVER)).why == "the repository of the project has no start"
 
 
 async def test_what_is_not_a_bundle_or_carries_other_names_is_refused(
@@ -207,17 +322,18 @@ async def test_what_is_not_a_bundle_or_carries_other_names_is_refused(
     copies = Copies(made.shop)
     base = await copies.open(None, NEVER)
     assert base.commit is not None
+    start = {module.BASE: base.commit}
     plain = made.places.archive / "plain"
     plain.write_bytes(b"not a bundle")
-    assert "git bundle ended" in str((await copies._take_in(plain, base.commit, NEVER)).why)
+    assert "git bundle ended" in str((await copies._take_in(plain, start, NEVER)).why)
     committed(made.places.copy, "a.txt", "a\n")
     two = made.places.archive / "two"
     git(made.places.copy, "bundle", "create", "-q", str(two), "HEAD", "work")
-    taken = await copies._take_in(two, base.commit, NEVER)
+    taken = await copies._take_in(two, start, NEVER)
     assert "does not carry one name" in str(taken.why)
     other = made.places.archive / "other"
     git(made.places.copy, "bundle", "create", "-q", str(other), "work")
-    assert "does not carry one name" in str((await copies._take_in(other, base.commit, NEVER)).why)
+    assert "does not carry one name" in str((await copies._take_in(other, start, NEVER)).why)
 
 
 async def test_an_object_that_is_not_right_is_refused(made: Bench) -> None:

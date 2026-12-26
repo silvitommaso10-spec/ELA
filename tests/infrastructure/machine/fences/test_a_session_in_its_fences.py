@@ -28,7 +28,7 @@ from ela.ports import (
     LIMITS_REACHED,
     LOGIN_EXPIRED,
     MODEL_GONE,
-    NOT_ON_SUBSCRIPTION,
+    PLAN_UNKNOWN,
     RECORD_GONE,
     SESSION_STOPPED,
     AskedQuestion,
@@ -270,7 +270,7 @@ def no_login(session: Session) -> None:
 
 
 REFUSALS: dict[str, tuple[Callable[[Session], None], str]] = {
-    "an account with no plan": (no_plan, NOT_ON_SUBSCRIPTION),
+    "an account with no plan": (no_plan, PLAN_UNKNOWN),
     "no login": (no_login, LOGIN_EXPIRED),
 }
 

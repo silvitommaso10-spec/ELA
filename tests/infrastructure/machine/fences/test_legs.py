@@ -16,6 +16,7 @@ from ela.ports import (
     MODEL_GONE,
     NO_NETWORK,
     NOT_ON_SUBSCRIPTION,
+    PLAN_UNKNOWN,
     PROVIDER_BUSY,
     SESSION_BROKE,
     AskedQuestion,
@@ -47,10 +48,9 @@ def test_a_subscription_with_the_chosen_model_may_begin() -> None:
         {**PLAN, "subscriptionType": None},
         {**PLAN, "subscriptionType": ""},
         {**PLAN, "subscriptionType": "Claude API"},
-        {**PLAN, "subscriptionType": "Claude subscription"},
-        {**PLAN, "subscriptionType": "Claude Enterprise"},
         {**PLAN, "subscriptionType": ["Claude Max"]},
         {**PLAN, "apiProvider": "bedrock"},
+        {**PLAN, "subscriptionType": "Claude Ultra", "apiProvider": "bedrock"},
         {"subscriptionType": "Claude Max"},
     ],
 )
@@ -60,6 +60,27 @@ def test_anything_that_is_not_a_plan_stops_and_never_goes_on_with_a_key(
     error = refused_start(account, MODELS, "opus")
     assert error is not None and error.code == NOT_ON_SUBSCRIPTION
     assert "nobody@example" not in error.message
+
+
+@pytest.mark.parametrize(
+    "plan", ["Claude Ultra", "Claude Team", "Claude Enterprise", "Claude subscription"]
+)
+def test_a_plan_ela_does_not_know_is_said_with_the_name_it_read(plan: str) -> None:
+    """«It is not a subscription» would be false of the plan that comes after these: what is true is
+    what Claude Code called it, and that ELA does not know it. It stops all the same."""
+    error = refused_start({**PLAN, "subscriptionType": plan}, MODELS, "opus")
+    assert error is not None and error.code == PLAN_UNKNOWN
+    assert f"«{plan}»" in error.message and "nobody@example" not in error.message
+
+
+def test_the_name_of_a_plan_is_shown_in_one_line_and_cut() -> None:
+    odd = "Claude\x1b[2J\nUltra" + "a" * 500
+    error = refused_start({**PLAN, "subscriptionType": odd}, MODELS, "opus")
+    assert error is not None and error.code == PLAN_UNKNOWN
+    assert error.message.isprintable() and "Ultra" in error.message and len(error.message) < 200
+    for nothing in ("\n", "\x1b"):
+        error = refused_start({**PLAN, "subscriptionType": nothing}, MODELS, "opus")
+        assert error is not None and error.code == NOT_ON_SUBSCRIPTION
 
 
 def test_a_model_that_is_gone_is_said_and_no_other_is_taken() -> None:
