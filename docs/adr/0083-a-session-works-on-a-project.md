@@ -52,6 +52,9 @@ progetto, senza niente da ricordare. È anche come si finisce una sessione: un f
 marchio, appena lo trova, finché non risponde nessuno per venticinque giri di fila; dopo dieci secondi l'esito è «non chiuso», e mai «chiuso» (`project.not_closed`). Anche una catena
 di programmi che rinascono finisce così. **Un «ferma» dura finché la gamba è finita**: ciò che stava per partire è finito anche lui. Lo sentono allo stesso modo la copia, mentre si fa, e il lavoro, mentre ne esce. E dopo aver tirato fuori il lavoro si chiude di nuovo.
 
+**Dei posti di ELA si chiede uno per uno**, in ogni recinto, tranne di quello in cui proprio quel recinto scrive: la cartella del login è
+chiusa a tutti e aperta a Claude Code, e pretendere che lo sia anche a lui voleva dire non far partire niente (***2026-12-26***, decisione 121).
+
 Tre limiti della domanda, misurati: su un percorso che non c'è il kernel dice «no» a chiunque, quindi si chiede di percorsi che ci sono; una
 stringa del profilo oltre circa mille caratteri non si legge, quindi un percorso ne ha al più cinquecento; e **sulla rete la domanda sa solo se è aperta
 a tutti** — che un recinto con una strada raggiunga la sua porta e nessun'altra lo provano i test, che bussano a due.
