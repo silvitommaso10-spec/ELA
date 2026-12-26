@@ -673,6 +673,23 @@ async def test_what_the_tests_locked_is_thrown_away_all_the_same(
     assert made.home.stat().st_mode == mode  # what a link leads to is not touched
 
 
+@pytest.mark.parametrize("locks", [True, False], ids=["with locks", "without"])
+def test_a_folder_is_opened_on_a_system_with_locks_and_on_one_without(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, locks: bool
+) -> None:
+    """A Mac may lock a file against its own user, and Linux has no such thing."""
+    told: list[Path] = []
+    if locks:
+        monkeypatch.setattr(os, "lchflags", lambda path, _: told.append(path), raising=False)
+    else:
+        monkeypatch.delattr(os, "lchflags", raising=False)
+    (tmp_path / "in").mkdir(mode=0)
+    (tmp_path / "x").touch()
+    copies_module._opened(tmp_path)
+    assert os.access(tmp_path / "in", os.R_OK | os.W_OK | os.X_OK)
+    assert sorted(told) == ([tmp_path, tmp_path / "in", tmp_path / "x"] if locks else [])
+
+
 async def test_only_the_work_that_was_taken_out_is_checked(made: Bench) -> None:
     one, copy = await begun(made)
     first = committed(copy, "a", "x\n")

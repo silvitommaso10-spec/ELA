@@ -8,6 +8,7 @@ import asyncio
 import os
 import signal
 from collections.abc import Callable
+from pathlib import Path
 from typing import Any
 
 import pytest
@@ -67,6 +68,14 @@ def test_every_other_ending_is_a_refusal_and_never_says_that_it_is_done(
     assert result.exit_code == REFUSED
     assert "it is kept" not in result.output
     assert command._ENDINGS[outcome] in " ".join(result.output.split())
+
+
+def test_the_keyboard_is_the_terminal_the_command_is_on(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    with (tmp_path / "terminal").open("w+", encoding="utf-8") as terminal:
+        monkeypatch.setattr("sys.stdin", terminal)
+        assert command.keyboard() == terminal.fileno()
 
 
 def test_every_ending_has_its_sentence_and_no_two_have_the_same() -> None:

@@ -232,6 +232,9 @@ async def test_the_page_of_the_model_is_shown_and_says_yes_to_nothing(ela: Termi
     assert f"to choose: ela project model {project} <model>" in said
     told_where_it_goes(said)
     assert await ela.kept(ModelChosen) == [] and ela.served.sessions.legs == []
+    ela.served.sessions.folder = FoundFolder("c" * 40, (), "seen")
+    assert "speak to Claude Code" in said
+    assert "speak to Claude Code" not in (await ela("model", project)).stdout
 
 
 async def test_the_page_of_the_yes_is_everything_the_yes_is_to(ela: Terminal) -> None:
