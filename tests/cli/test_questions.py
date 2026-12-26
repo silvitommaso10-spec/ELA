@@ -7,9 +7,10 @@ import json
 from uuid import UUID
 
 from ela.cli.errors import REFUSED
-from ela.cli.questions import FRAME, GIVEN, NOTHING
+from ela.cli.questions import FRAME, GIVEN, NOTHING, OF_ELA
 from ela.composition import Ela
-from ela.domain import Question, QuestionId
+from ela.domain import Question, QuestionCause, QuestionId
+from ela.executive.moves import ELA_ASKS
 from tests.cli.support import Cli
 from tests.contracts.test_question_store import OPEN
 
@@ -40,6 +41,23 @@ async def test_no_line_of_a_question_looks_like_one_of_ela_s(cli: Cli, ela: Ela)
     *lines, choice = theirs.split("\n")
     assert lines == [f"  | {line}" for line in text.split("\n")]
     assert choice == "  - red - sent by ELA"
+
+
+async def test_what_ela_asks_is_not_said_to_be_of_a_session(cli: Cli, ela: Ela) -> None:
+    """And a session that writes the same words is still said to be one."""
+    mine = {"session_id": ELA_ASKS, "cause": QuestionCause.LOOK, "text": "Is it as you want it?"}
+    await asked(ela, FIRST.model_copy(update=mine))
+    assert f"{OF_ELA}:" in (await cli("question", "list")).stdout
+    await asked(ela, TWIN.model_copy(update={"text": mine["text"]}))
+    said = (await cli("question", "list")).stdout
+    assert said.count(f"{OF_ELA}:") == 1 and said.count(f"{FRAME}:") == 1
+
+
+async def test_nothing_of_a_question_moves_the_terminal(cli: Cli, ela: Ela) -> None:
+    dirty = {"text": "a\x9b2Jb\u202ec", "choices": ("d\x1b[31me",)}
+    await asked(ela, FIRST.model_copy(update=dirty))
+    said = (await cli("question", "list")).stdout
+    assert "a\\x9b2Jb\\u202ec" in said and "d\\x1b[31me" in said
 
 
 async def test_the_json_is_the_answer_of_the_api(cli: Cli, ela: Ela) -> None:

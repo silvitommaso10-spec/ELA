@@ -26,11 +26,14 @@ from ela.domain import (
     PlanAuthorKind,
     PlanProposed,
     ProjectClosed,
+    ProjectEvent,
     ProjectHalted,
     ProjectId,
     ProjectResumed,
     QuestionCause,
     RecordsForgotten,
+    StageChecked,
+    StageStopped,
     TaskState,
 )
 from ela.executive.moves import FINE, TRIES, Needed, NeedsUser, Over, Rest, Wait
@@ -57,6 +60,7 @@ from tests.executive.rig import (
     planned,
     rig,
 )
+from tests.executive.told import question
 
 LOW = ErrorMetadata(code=BATTERY_LOW, message="the battery is at 9 %")
 CLOSED = ProjectClosed(by=TOMMASO.id)
@@ -259,9 +263,84 @@ async def test_a_stop_of_the_task_of_a_leg_stops_the_project() -> None:
     await this.w.engine.cancel(leg.id, reason="the user")
     await this.quiet()
     facts = await this.facts(project)
-    assert ended(facts) == [None, SESSION_STOPPED] and isinstance(facts[-1], ProjectHalted)
+    assert ended(facts) == [None, SESSION_STOPPED]
+    assert [type(one) for one in facts].count(ProjectHalted) == 1
     assert this.sessions.stopped[-1] == project
     assert len(this.sessions.legs) == 2
+
+
+async def test_a_stop_of_the_task_of_a_leg_holds_when_ela_closes_right_after() -> None:
+    """The user's word is a fact before anything is ended: a crash there does not lose it."""
+    this, project = await going()
+    (leg,) = [one for one in await this.legs_of(project) if one.state is TaskState.EXECUTING]
+    kinds, stop = [], this.sessions.stop
+
+    async def stopping(one: ProjectId) -> bool:
+        kinds.append(await this.kinds(project))
+        return await stop(one)
+
+    this.sessions.stop = stopping  # type: ignore[method-assign]
+    await this.w.engine.cancel(leg.id, reason="the user")
+    await this.room.stopped()
+    assert all("PROJECT_HALTED" in one for one in kinds[-1:])
+    again = this.reborn(done(), judged())
+    await again.room.at_start()
+    await again.quiet()
+    assert again.sessions.legs == []
+    assert (await again.room.standing(project)).move == Over(Rest.HALTED)
+
+
+async def test_a_stop_that_comes_while_the_ground_is_read_is_no_try_in_vain() -> None:
+    this = rig(planned())
+    project = await this.born()
+
+    async def ground() -> None:
+        if "PROJECT_HALTED" not in await this.kinds(project):
+            await this.room._legs.note(project, HALTED, TOMMASO)  # noqa: SLF001
+
+    this.room._ground = ground  # noqa: SLF001
+    await this.says(project, ModelChosen(model="opus", by=TOMMASO.id))
+    assert await this.kinds(project) == ["MODEL_CHOSEN", "PROJECT_HALTED"]
+
+
+async def test_a_leg_whose_end_cannot_be_written_is_a_try_like_the_others() -> None:
+    """Uncounted, it would begin again at once, and use up the user's plan with nobody told."""
+    this = rig(*(broke(SESSION_BROKE, f"session-{one}") for one in range(TRIES + 3)))
+    note = this.projects.note
+
+    async def notes(event: ProjectEvent) -> None:
+        if isinstance(event.fact, LegEnded) and event.fact.text:
+            if len(this.sessions.legs) > TRIES:
+                pytest.fail("it goes round for ever")
+            raise ValueError("it cannot be kept")
+        await note(event)
+
+    this.projects.note = notes  # type: ignore[method-assign]
+    project = await this.chosen()
+    assert len(this.sessions.legs) == TRIES
+    assert ended(await this.facts(project)) == [SESSION_BROKE] * TRIES
+    assert (await this.open_question()).cause is QuestionCause.STUCK
+
+
+async def test_a_question_of_ela_s_with_no_fact_is_asked_again_as_the_same_one() -> None:
+    this = rig(planned(), done(), judged(), done("second"), judged())
+    note, fails = this.projects.note, [True]
+
+    async def notes(event: ProjectEvent) -> None:
+        if isinstance(event.fact, StageStopped) and fails:
+            fails.clear()
+            raise ValueError("the disk is full")
+        await note(event)
+
+    this.projects.note = notes  # type: ignore[method-assign]
+    project = await this.agreed()
+    (lost,) = await this.questions.open()
+    assert await this.room.waiting() == (), "an answer to it would close nothing"
+    await this.later(minutes=1)
+    (asked,) = await this.room.waiting()
+    assert (asked.id, asked.cause) == (lost.id, QuestionCause.LOOK)
+    await this.answer(FINE)
+    assert (await this.room.standing(project)).move == Over(Rest.DONE)
 
 
 async def test_a_change_ends_the_work_that_goes_and_makes_a_new_plan() -> None:
@@ -478,6 +557,39 @@ async def test_a_leg_a_crash_cut_has_its_end_and_goes_on_from_its_session() -> N
     assert await again.room.close_orphans() == (), "once"
 
 
+async def test_what_a_session_asked_before_a_crash_is_of_its_leg() -> None:
+    """Or a change of the roadmap would not answer it, and the project would wait for it."""
+    this, project = await going()
+    await this.room._legs.note(project, LegNamed(number=2, session_id="worker"))  # noqa: SLF001
+    asked = [
+        question(number, session=session).model_copy(update={"project_id": project})
+        for number, session in ((1, "worker"), (2, "another"))
+    ]
+    for one in asked:
+        await this.questions.add(one)
+    again = this.reborn()
+    await again.room.at_start()
+    (cut,) = [one for one in await again.facts(project) if isinstance(one, LegEnded) and one.code]
+    assert cut.asked == (asked[0].id,)
+
+
+async def test_a_project_that_cannot_be_read_does_not_keep_ela_from_starting() -> None:
+    this = rig(planned())
+    broken, project = await this.born(), await this.born()
+    events = this.projects.events
+
+    async def reads(one: ProjectId) -> tuple[ProjectEvent, ...]:
+        if one == broken:
+            raise ValueError("a fact of a later ELA")
+        return await events(one)
+
+    this.projects.events = reads  # type: ignore[method-assign]
+    again = this.reborn(planned())
+    assert await again.room.at_start() == ()
+    await again.says(project, ModelChosen(model="opus", by=TOMMASO.id))
+    assert len(again.sessions.legs) == 1
+
+
 async def test_a_task_of_somebody_else_is_no_leg_of_a_project() -> None:
     this = rig()
     project = await this.born()
@@ -590,6 +702,17 @@ async def test_the_folder_the_models_and_the_diff_are_asked_of_the_machine() -> 
     assert isinstance(await this.room.look(project), FoundFolder)
     assert await this.room.models(project) == this.sessions.offered
     assert await this.room.diff(project, whole=True) == ()
+
+
+async def test_the_whole_diff_is_of_the_work_the_user_can_take() -> None:
+    """Read before it is taken, it must be of that very commit, and not of what came after."""
+    this = rig(planned(), done(), judged(), done("second"))
+    project = await this.agreed()
+    this.sessions.held = asyncio.Event()
+    passed = (await this.last(project, StageChecked)).commit
+    await this.room.diff(project, whole=True)
+    await this.room.diff(project, whole=False)
+    assert this.sessions.diffed[-2:] == [(passed, True), (None, False)]
 
 
 async def test_the_folder_is_the_user_s_again_once_there_is_a_copy() -> None:

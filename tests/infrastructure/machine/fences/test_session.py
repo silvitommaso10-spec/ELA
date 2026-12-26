@@ -711,6 +711,40 @@ async def test_a_stop_while_it_works_reaches_what_it_was_running(session: Sessio
     assert await session.port.stop(session.project) is True  # and nobody is left to be stopped
 
 
+async def test_what_comes_after_a_stop_waits_for_the_end_of_it(
+    session: Session, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The last closing looks for the marks of the project, and what begins has the same ones: the
+    work ELA puts away when the battery is low would be killed by ELA."""
+    order: list[str] = []
+    closing, go_on, close = asyncio.Event(), asyncio.Event(), Workshop.close
+
+    async def slowly(self: Workshop) -> bool:
+        closing.set()
+        await go_on.wait()
+        order.append("closed")
+        return await close(self)
+
+    class Puts(FalseCopies):
+        async def put_away(self, stop: Any) -> Taken:
+            order.append("put away")
+            return Taken("c" * 40)
+
+    monkeypatch.setattr(module, "Copies", Puts)
+    monkeypatch.setattr(Workshop, "close", slowly)
+    stopping = asyncio.ensure_future(session.port.stop(session.project))
+    await closing.wait()
+    putting = asyncio.ensure_future(session.port.put_away(session.project))
+    for _ in range(50):
+        await asyncio.sleep(0)
+    assert order == []
+    again = asyncio.ensure_future(session.port.stop(session.project))
+    go_on.set()
+    async with asyncio.timeout(5):  # a stop that comes meanwhile waits for it, and not for ever
+        await asyncio.gather(stopping, putting, again)
+    assert order[0] == "closed" and order.count("put away") == 1
+
+
 async def test_a_stop_closes_again_until_the_leg_is_over(session: Session) -> None:
     """A program can be born just after one closing, and this one ends only if it is killed."""
     working, ended = asyncio.Event(), []
@@ -1110,6 +1144,12 @@ async def test_what_was_handed_over_by_a_session_still_alive_is_not_taken(
     session.claude.says = [judges, result()]
     end = await session.work(trade=LegTrade.CHECK, commit="c" * 40)
     assert (code(end), end.verdict) == (NOT_CLOSED, None)
+
+
+async def test_the_last_words_of_a_session_can_be_kept(session: Session) -> None:
+    """A half of a character is a string for the wire, and for nobody after it."""
+    session.claude.says = [result(result="it\ud800 is\u200b done")]
+    assert (await session.work()).text.encode(errors="replace") == b"it is done"
 
 
 async def test_a_session_that_gives_no_sign_is_ended(

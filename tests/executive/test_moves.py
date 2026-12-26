@@ -145,6 +145,60 @@ def test_after_a_change_the_stages_that_are_done_stay_done() -> None:
     assert after(*facts, PlanWritten(fingerprint=mark, commit=commit("c"))) == Over(Rest.DONE)
 
 
+CUT = leg(5, code=WORK_REWRITTEN, message="the history was cut", stage=2)
+
+
+def test_a_history_ela_cannot_write_on_is_put_right_by_the_session_before_ela_writes() -> None:
+    """The two files go on top of the work: refused, they would be refused for ever, and the
+    session that can mend it would never begin."""
+    mark = fingerprint(files(PLAN))
+    facts = (
+        *(*AGREED, *CLOSED, *worked(4, "b", stage=2), ChangeAsked(words="x", by=USER)),
+        PlanProposed(plan=PLAN, fingerprint=mark),
+        PlanApproved(fingerprint=mark, by=USER),
+    )
+    first = Leg(LegTrade.WORK, "opus", 2, writes=True)
+    assert after(*facts) == first
+    assert after(*facts, *CUT) == replace(first, writes=False, no="the history was cut")
+    mended = (*facts, *CUT, *worked(6, "c", session="other", stage=2))
+    writes = Leg(LegTrade.WORK, "opus", 2, writes=True, session=False)
+    assert after(*mended) == writes, "the files, and only then the check"
+    began, over = leg(7, done=True, commit=commit("d"), stage=2)
+    written = (*mended, began, PlanWritten(fingerprint=mark, commit=commit("d")), over)
+    assert after(*written) == replace(CHECK, stage=2, commit=commit("d"))
+
+
+@pytest.mark.parametrize("code", [WORK_REWRITTEN, WORK_REFUSED, SESSION_BROKE])
+def test_two_files_that_cannot_be_written_when_nothing_is_left_are_not_tried_for_ever(
+    code: str,
+) -> None:
+    shorter = PLAN.model_copy(update={"stages": (ONE,)})
+    mark = fingerprint(files(shorter))
+    facts = (
+        *(*AGREED, *CLOSED),
+        ChangeAsked(words="basta così", by=USER),
+        PlanProposed(plan=shorter, fingerprint=mark),
+        PlanApproved(fingerprint=mark, by=USER),
+    )
+    cut = [leg(number, code=code, message="the history was cut", stage=None) for number in (4, 5)]
+    writes = Leg(LegTrade.WORK, "opus", writes=True, session=False)
+    assert after(*facts, *cut[0]) == writes
+    asks = after(*facts, *cut[0], *cut[1])
+    assert isinstance(asks, AskUser) and (asks.cause, asks.choices) == (QuestionCause.STUCK, ())
+    assert "could not be written" in asks.text and "the history was cut" in asks.text
+    fact, heard = stopped(1, QuestionCause.STUCK, "riprova", stage=None)
+    assert after(*facts, *cut[0], *cut[1], fact, asked=[heard]) == writes
+
+
+def test_a_question_of_ela_s_that_is_no_fact_yet_is_asked_again() -> None:
+    """ELA died between the two: an answer to it would close nothing, so nobody is shown it."""
+    facts = (*AGREED, *CLOSED, *worked(4, "b", stage=2), *checked(5, "b", stage=2))
+    lost = question(1, cause=QuestionCause.LOOK, session="ela", choices=(FINE,))
+    assert after(*facts, asked=[lost]) == after(*facts)
+    assert isinstance(after(*facts), AskUser)
+    assert waiting(events(facts), [lost]) == ()
+
+
 # --- the stage, when it goes well -----------------------------------------------------------
 
 

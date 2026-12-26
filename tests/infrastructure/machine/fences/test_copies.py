@@ -12,11 +12,11 @@ from typing import Any
 import pytest
 
 from ela.infrastructure.machine.fences import copies as module
-from ela.infrastructure.machine.fences import workshop
+from ela.infrastructure.machine.fences import looks, workshop
 from ela.infrastructure.machine.fences.copies import Copies, Taken, to_take
 from ela.infrastructure.machine.fences.workshop import Workshop
 from ela.infrastructure.machine.launcher import Halt
-from ela.ports import COPY_NOT_MADE, WORK_REFUSED, WORK_REWRITTEN, Ran
+from ela.ports import COPY_NOT_MADE, FOLDER_CHANGED, WORK_REFUSED, WORK_REWRITTEN, Ran
 from tests.infrastructure.machine.fences.support import (
     NEVER,
     Bench,
@@ -103,10 +103,27 @@ async def test_a_copy_that_is_there_already_is_not_made_again(
     assert base.commit is not None, base.why
     work = committed(made.places.copy, "a.txt", "mine\n")
     again = await copies.open(None if empty else source, NEVER)
-    assert again == Taken(None, "this project has its copy already")
+    assert again == base  # ELA may have died before it could write that there is one
     assert git(made.places.copy, "rev-parse", "HEAD") == work
     assert git(made.places.archive, "rev-parse", module.BASE) == base.commit
     assert await copies.take_out(NEVER) == Taken(work)
+
+
+async def test_a_copy_that_is_there_is_still_the_one_the_user_was_shown(
+    made: Bench, tmp_path: Path
+) -> None:
+    source = tmp_path / "source"
+    source.mkdir()
+    git(source, "init", "-q", "-b", "main")
+    committed(source, "b.txt", "b\n")
+    copies = Copies(made.shop)
+    seen = (await looks.found(made.shop, source, (), NEVER)).seen
+    base = await copies.open(source, NEVER, seen)
+    assert base.commit is not None and await copies.open(source, NEVER, seen) == base
+    committed(source, "CLAUDE.md", "x")
+    now = (await looks.found(made.shop, source, (), NEVER)).seen
+    refused = await copies.open(source, NEVER, now)
+    assert (refused.commit, refused.code) == (None, FOLDER_CHANGED)
 
 
 @pytest.mark.parametrize("empty", [True, False])

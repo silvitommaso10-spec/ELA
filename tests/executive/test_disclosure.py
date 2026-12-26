@@ -36,6 +36,7 @@ def test_what_goes_out_by_itself_is_said() -> None:
     words = said()
     for one in ("your words", "your answers", "files", "commands", "e-mail address", "folder"):
         assert one in words, one
+    assert "checks a stage is sent all that changed in it" in words  # opened by nobody
 
 
 @pytest.mark.parametrize("seen", [ON, SwitchSeen(False, ON.day), None])

@@ -114,7 +114,48 @@ def test_with_little_above_the_gigabyte_a_command_may_take_half_of_it() -> None:
     assert "0.1" not in str(this.too_much()) and "1.1 GB" in str(this.too_much())
 
 
+def test_under_the_gigabyte_what_ela_puts_away_can_still_be_written() -> None:
+    """Nothing begins there, but the last gesture of a leg does, and it is to save the work."""
+    this, _, disk = measured(free=DISK_LEAST - 200_000_000)
+    assert this.too_much() is None
+    disk.now = 400_000_001
+    assert this.too_much() is None
+    disk.now = 399_999_999
+    assert "free on the disk" in str(this.too_much())
+
+
 # Whose it is ------------------------------------------------------------------------------------
+
+
+def test_the_commands_of_every_project_share_one_half() -> None:
+    """Two that hold half each would leave nothing: the one that holds the most is ended."""
+    other = MARK[:-1] + "1"
+
+    class Two(Crowd):
+        def holds(self, pid: int, mark: str) -> bool:
+            return pid >= MINE and (pid >= 2 * MINE) is (mark == other)
+
+    crowd, disk = Two({}), Disk(100 * GIGA)
+    mac = Mac(memory=16 * GIGA, processes=1_000, free=disk)
+    one, two = (
+        Measure(crowd, mark, mac, Path("/"), disk_least=DISK_LEAST) for mark in (MARK, other)
+    )
+    crowd.there |= {MINE: 5 * GIGA, 2 * MINE: 4 * GIGA}
+    assert one.too_much() is None and two.too_much() is None, "seen by nobody together yet"
+    assert str(one.too_much()) == (
+        "ELA's commands held 9.0 GB of memory together, this one the most, and may hold 8.0 GB"
+    )
+    assert two.too_much() is None
+    del crowd.there[MINE]
+    one.over()
+    crowd.there[2 * MINE] = 7 * GIGA
+    assert two.too_much() is None
+    crowd.there |= {2 * MINE + at: 0 for at in range(1, 400)}
+    third = Measure(crowd, MARK, mac, Path("/"), disk_least=DISK_LEAST)
+    assert two.too_much() is None
+    crowd.there |= {MINE + at: 0 for at in range(200)}
+    assert third.too_much() is None
+    assert "600 programs at once together" in str(two.too_much())
 
 
 def test_all_the_programs_of_the_fence_count_together_and_nobody_else() -> None:

@@ -1812,6 +1812,15 @@ VIOLATIONS: tuple[Case, ...] = (
         "ProjectResumed",
     ),
     Case(
+        # Built where a class is looked for: what is read there is its name, and no call of it.
+        "a-yes-built-inside-a-reader",
+        "the-user-s-words-are-said-at-one-door",
+        "executive/hurry.py",
+        "from ela.domain import PlanApproved\n"
+        "def go(story, mark):\n    return story.last(PlanApproved(fingerprint=mark, by='user'))\n",
+        "PlanApproved",
+    ),
+    Case(
         # The fact as the database keeps it, with no class at all.
         "a-yes-by-its-kind",
         "the-user-s-words-are-said-at-one-door",
