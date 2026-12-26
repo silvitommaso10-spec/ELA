@@ -111,6 +111,8 @@ async def test_without_a_fence_or_a_program_no_session_works_on_a_project(
         assert isinstance(port, NoProjects)
         error = await port.open(PROJECT, None)
         assert error is not None and error.code == NO_FENCE and why in error.message
+        assert fences.no_projects(port) == error
+    assert fences.no_projects(FakeProjectSession()) is None
 
 
 @needs(POSIX)

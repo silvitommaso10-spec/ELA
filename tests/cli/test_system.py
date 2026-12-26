@@ -12,7 +12,7 @@ from pydantic import SecretStr
 from ela.cli import client, system
 from ela.cli.errors import REFUSED, UNREACHABLE
 from ela.cli.output import EMPTY
-from ela.cli.system import _questions, _terms
+from ela.cli.system import _projects, _questions, _terms
 from ela.composition import ApiSettings, Ela
 from ela.devices.local import LOCAL_DEVICE_ID
 from ela.executive import UNSEEN
@@ -72,6 +72,17 @@ async def test_diagnostics_names_the_tools_the_row_does_not_declare(cli: Cli, el
 
     assert result.exit_code == 0
     assert "workspace-notes" in plain(result.stdout).split("tools missing from the row")[1]
+
+
+@pytest.mark.parametrize(
+    ("why", "says"),
+    [(None, "their sessions have a fence here"), ("project.no_fence: no kernel", "no kernel")],
+)
+def test_diagnostics_says_whether_there_is_a_fence_for_the_projects(
+    why: str | None, says: str
+) -> None:
+    said = _projects(why)
+    assert says in said and ("none can be worked on" in said) is (why is not None)
 
 
 async def test_diagnostics_never_prints_a_secret(cli: Cli) -> None:

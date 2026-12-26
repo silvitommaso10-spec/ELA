@@ -506,6 +506,7 @@ def test_the_failure_m14_7_adds_is_the_one_adr_0083_documents() -> None:
 def test_the_failures_m14_7_adds_after_it_are_the_ones_adr_0084_documents() -> None:
     assert documented_errors(stages_adr_text()) == {
         "ProjectRefusedError": 409,
+        "ProjectUnreadableError": 409,
         "QuestionWaitsNoMoreError": 409,
     }
 

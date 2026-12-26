@@ -27,7 +27,10 @@ def test_both_cases_are_said_and_the_one_where_it_is_on_comes_first() -> None:
     assert parts == sorted(parts)
     on, off = words[parts[0] : parts[1]], words[parts[1] :]
     assert "train" in on and "five years" in on and "de-identified" in on
-    assert "Nobody trains" in off and "30 days" in off
+    off = off[: off.index("On or off")]
+    assert "not used to train new models" in off and "30 days" in off
+    # The one exception holds with the switch off too, and is said there: never «nobody».
+    assert "flagged" in off and "keep Claude safe" in off and "obody" not in words
     for always in ("two years", "seven", "keep Claude safe", "does not take back"):
         assert always in words[words.index("On or off") :], always
 
@@ -53,10 +56,12 @@ def test_ela_never_says_which_one_it_is_now(seen: SwitchSeen | None) -> None:
 
 
 def test_the_switch_and_the_three_pages_are_linked() -> None:
+    """At the addresses where they were opened (decision 110)."""
     urls = [url for _, url in LINKS]
     assert urls[0] == SWITCH == "https://claude.ai/settings/data-privacy-controls"
     assert "https://code.claude.com/docs/en/data-usage" in urls
-    assert [one for one in urls if one.endswith(("/10023548", "/10023580"))] == urls[2:]
+    page = "https://privacy.claude.com/en/articles/"
+    assert urls[2:] == [f"{page}10023548", f"{page}10023580"]
 
 
 def test_these_words_are_written_in_one_place_only() -> None:

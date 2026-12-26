@@ -13,6 +13,7 @@ from typing import Any
 
 import pytest
 from httpx import ASGITransport, AsyncClient
+from sqlalchemy import text
 
 from ela.api import security
 from ela.api.security import SESSION_KEY_HEADER, SURFACES
@@ -23,16 +24,18 @@ from ela.domain import (
     ChangeAsked,
     ErrorMetadata,
     ModelChosen,
+    PlanApproved,
     Question,
     QuestionCause,
 )
+from ela.executive.moves import plan_of
 from ela.ports import AskedQuestion
 from tests.api.projects import Served, serving
 from tests.api.support import BASE
 from tests.api.test_enrolment_page import GROUNDS, enrolled
 from tests.api.test_security import a_node
 from tests.composition.support import create_schema, database_url, declare
-from tests.executive.rig import asks, planned
+from tests.executive.rig import asks, done, judged, planned
 
 TEXT = "Di che colore? <script>alert(1)</script>"
 ANSWER = "verde come il prato"
@@ -64,6 +67,13 @@ async def a_question(served: Served) -> Question:
     return one
 
 
+async def listed_now(served: Served) -> Any:
+    """The questions that wait; and every project was read."""
+    page = (await served.client.get("/questions")).json()
+    assert page["unreadable"] == []
+    return page["questions"]
+
+
 def path_of(question: Question) -> str:
     return f"/questions/{question.id}/answer"
 
@@ -80,9 +90,9 @@ async def rows(served: Served, kind: AuditEventType) -> list[Any]:
 
 
 async def test_what_waits_is_listed_as_the_session_wrote_it(served: Served) -> None:
-    assert (await served.client.get("/questions")).json() == []
+    assert await listed_now(served) == []
     question = await a_question(served)
-    (listed,) = (await served.client.get("/questions")).json()
+    (listed,) = await listed_now(served)
     assert listed == {
         "id": str(question.id),
         "created_at": listed["created_at"],
@@ -102,7 +112,8 @@ async def test_an_answer_is_signed_by_the_user_and_the_work_goes_on(served: Serv
 
     assert answered.status_code == 200
     assert answered.json()["answer"] == ANSWER
-    assert (await served.client.get("/questions")).json() == []
+    assert answered.json()["taken"] == "words" and "your own words" in answered.json()["what"]
+    assert await listed_now(served) == []
     _, leg = await legs(served, 2)
     assert (leg.project, leg.resume, leg.model) == (question.project_id, "s-1", "opus")
     assert TEXT in leg.prompt and ANSWER in leg.prompt
@@ -116,6 +127,72 @@ async def test_an_answer_is_signed_by_the_user_and_the_work_goes_on(served: Serv
         "session_id": "s-1",
     }
     assert ANSWER not in repr(await served.ela.audit.read())
+
+
+async def test_the_number_of_a_choice_is_the_choice(served: Served) -> None:
+    question = await a_question(served)
+    said = (await served.client.post(path_of(question), json={"answer": "2"})).json()
+    assert (said["answer"], said["taken"]) == ("verde", "choice") and "number 2" in said["what"]
+    _, leg = await legs(served, 2)
+    assert "verde" in leg.prompt
+
+
+async def test_a_number_that_is_not_there_does_not_use_the_answer_up(served: Served) -> None:
+    question = await a_question(served)
+    wrong = await served.client.post(path_of(question), json={"answer": "3"})
+    assert wrong.status_code == 422 and wrong.json()["error"]["code"] == "invalid"
+    assert "nothing was answered" in wrong.json()["error"]["message"]
+    assert (await served.ela.questions.get(question.id)).answer is None
+    assert [one["id"] for one in await listed_now(served)] == [str(question.id)]
+    assert await rows(served, AuditEventType.QUESTION_ANSWERED) == []
+    right = await served.client.post(path_of(question), json={"answer": "1"})
+    assert right.json()["answer"] == "rosso"
+
+
+@pytest.mark.parametrize(
+    ("given", "how", "says"),
+    [("1", "yes", "as you want it"), ("va bene", "words", "not as a yes")],
+)
+async def test_ela_says_whether_it_took_an_answer_for_a_yes(
+    served: Served, given: str, how: str, says: str
+) -> None:
+    served.sessions.ends = [planned(), done(), judged(), done("second"), judged()]
+    project = await served.ela.projects.begin("una pagina", None)
+    assert not isinstance(project, ErrorMetadata), project
+    chosen = ModelChosen(model="opus", by=str(LOCAL_USER.id))
+    await served.ela.projects.take(project, chosen, LOCAL_USER)
+    await served.still(project)
+    proposed = plan_of((await served.ela.projects.standing(project)).events)
+    assert proposed is not None
+    yes = PlanApproved(fingerprint=proposed.fingerprint, by=str(LOCAL_USER.id))
+    await served.ela.projects.take(project, yes, LOCAL_USER)
+    await served.still(project)
+    (look,) = (await served.ela.projects.waiting()).questions
+    said = (await served.client.post(path_of(look), json={"answer": given})).json()
+    assert said["taken"] == how and says in said["what"] and "stage 2" in said["what"]
+
+
+async def test_a_project_that_cannot_be_read_is_named_beside_the_questions_of_the_others(
+    served: Served,
+) -> None:
+    lost, kept = await a_question(served), await a_question(served)
+    async with served.ela.database.begin() as raw:
+        await raw.execute(
+            text("UPDATE project_events SET fact = :fact WHERE project_id = :project"),
+            {"fact": '{"kind": "BELL_RANG"}', "project": lost.project_id.hex},
+        )
+    page = (await served.client.get("/questions")).json()
+    assert [one["id"] for one in page["questions"]] == [str(kept.id)]
+    (named,) = page["unreadable"]
+    assert named["project_id"] == str(lost.project_id) and "BELL_RANG" in named["why"]
+    late = await served.client.post(path_of(lost), json={"answer": "rosso"})
+    assert late.status_code == 409 and late.json()["error"]["code"] == "project.refused"
+    assert late.json()["error"]["message"].startswith("project.unreadable: ")
+    assert (await served.ela.questions.get(lost.id)).answer is None
+    first, second = (await served.client.get("/projects")).json()
+    assert (first["id"], first["reason"]) == (str(lost.project_id), "project.unreadable")
+    assert (first["state"], first["needs"]) == ("stopped", None) and "BELL_RANG" in first["why"]
+    assert second["reason"] == "project.outside_needed"
 
 
 async def test_a_second_answer_changes_nothing(served: Served) -> None:
@@ -160,7 +237,7 @@ async def test_a_question_that_a_change_answered_waits_no_more_and_takes_no_answ
     question = await a_question(served)
     change = ChangeAsked(words="un altro obiettivo", by=str(LOCAL_USER.id))
     await served.ela.projects.take(question.project_id, change, LOCAL_USER)
-    assert (await served.client.get("/questions")).json() == []
+    assert await listed_now(served) == []
     late = await served.client.post(path_of(question), json={"answer": ANSWER})
     assert late.status_code == 409 and late.json()["error"]["code"] == "not_answerable"
     assert (await served.ela.questions.get(question.id)).answer is None

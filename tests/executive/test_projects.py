@@ -39,6 +39,7 @@ from ela.domain import (
 )
 from ela.executive.moves import FINE, TRIES, Needed, NeedsUser, Over, Rest, Wait
 from ela.executive.projects import LOOK_AGAIN, RECORDS_KEPT
+from ela.executive.standing import ProjectStanding, Unreadable
 from ela.permissions.capabilities import PROJECT_CHECK, PROJECT_PLAN, PROJECT_WORK
 from ela.ports import (
     BATTERY_LOW,
@@ -49,7 +50,9 @@ from ela.ports import (
     PROJECT_NOT_NOW,
     SESSION_BROKE,
     SESSION_STOPPED,
+    AskedQuestion,
     FoundFolder,
+    ProjectUnreadableError,
 )
 from ela.testing.fakes import FakeStop
 from tests.executive.rig import (
@@ -57,6 +60,7 @@ from tests.executive.rig import (
     SAID,
     TOMMASO,
     Rig,
+    asks,
     broke,
     done,
     judged,
@@ -342,9 +346,9 @@ async def test_a_question_of_ela_s_with_no_fact_is_asked_again_as_the_same_one()
     this.projects.note = notes  # type: ignore[method-assign]
     project = await this.agreed()
     (lost,) = await this.questions.open()
-    assert await this.room.waiting() == (), "an answer to it would close nothing"
+    assert (await this.room.waiting()).questions == (), "an answer to it would close nothing"
     await this.later(minutes=1)
-    (asked,) = await this.room.waiting()
+    (asked,) = (await this.room.waiting()).questions
     assert (asked.id, asked.cause) == (lost.id, QuestionCause.LOOK)
     await this.answer(FINE)
     assert (await this.room.standing(project)).move == Over(Rest.DONE)
@@ -598,6 +602,47 @@ async def test_a_project_that_cannot_be_read_does_not_keep_ela_from_starting() -
     assert await again.room.at_start() == ()
     await again.says(project, ModelChosen(model="opus", by=TOMMASO.id))
     assert len(again.sessions.legs) == 1
+
+
+@pytest.mark.parametrize("what", ["events", "of_project"])
+async def test_a_project_that_cannot_be_read_hides_none_of_the_others(what: str) -> None:
+    """The lists show the others, and name that one with what is wrong (decision 116)."""
+    ask = AskedQuestion(QuestionCause.TO_BEGIN, "Quanti bicchieri?", ("6", "8"))
+    this = rig(asks(ask, session="planner"), asks(ask, session="planner"))
+    broken, project = await this.chosen(), await this.chosen()
+    store: Any = this.projects if what == "events" else this.questions
+    reads = getattr(store, what)
+
+    async def but_one(one: ProjectId) -> Any:
+        if one == broken:
+            raise ValueError("a word of the project: segreto")
+        return await reads(one)
+
+    setattr(store, what, but_one)
+    lost, stands = await this.room.all()
+    assert isinstance(lost, Unreadable) and lost.project.id == broken
+    assert "a newer ELA" in lost.why and "segreto" not in lost.why
+    assert isinstance(stands, ProjectStanding) and stands.project.id == project
+    waits = await this.room.waiting()
+    assert [one.project_id for one in waits.questions] == [project]
+    assert waits.unreadable == (lost,)
+    with pytest.raises(ProjectUnreadableError, match="project.unreadable"):
+        await this.room.standing(broken)
+
+
+async def test_the_fact_this_ela_does_not_know_is_named_by_its_kind() -> None:
+    this = rig(planned())
+    project = await this.born()
+
+    async def later(one: ProjectId) -> tuple[ProjectEvent, ...]:
+        fact = {"kind": "BELL_RANG", "words": "segreto"}
+        row = {"id": UUID(int=5), "project_id": one, "at": this.w.clock.now(), "fact": fact}
+        return (ProjectEvent.model_validate(row),)
+
+    this.projects.events = later  # type: ignore[method-assign]
+    (lost,) = await this.room.all()
+    assert isinstance(lost, Unreadable) and lost.project.id == project
+    assert "BELL_RANG" in lost.why and "segreto" not in lost.why
 
 
 async def test_a_leg_does_not_begin_where_it_cannot_go_whoever_asks() -> None:

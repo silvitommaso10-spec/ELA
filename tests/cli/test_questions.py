@@ -3,20 +3,26 @@ against the real API."""
 
 from __future__ import annotations
 
+import contextlib
 import json
 from uuid import UUID
 
+import pytest
+from sqlalchemy import text
+
 from ela.cli.errors import REFUSED
-from ela.cli.questions import FRAME, GIVEN, NOTHING, OF_ELA
+from ela.cli.questions import FRAME, GIVEN, NOTHING, OF_ELA, ONLY_YES
 from ela.composition import Ela
 from ela.domain import (
+    ProjectId,
     Question,
     QuestionCause,
     QuestionId,
     StageStopped,
 )
-from ela.executive.moves import ELA_ASKS
+from ela.executive.moves import ELA_ASKS, FINE
 from ela.infrastructure.persistence.project_store import SqlProjectStore
+from ela.ports import AlreadyExistsError
 from tests.cli.support import Cli
 from tests.contracts.test_question_store import OPEN
 from tests.domain.projects import EVENT, PROJECT
@@ -26,7 +32,12 @@ TWIN = OPEN.model_copy(update={"id": QuestionId(UUID("11111111-0000-4000-8000-00
 
 
 async def asked(ela: Ela, *questions: Question) -> None:
+    """These questions, of a project that is there."""
     for one in questions:
+        with contextlib.suppress(AlreadyExistsError):
+            await SqlProjectStore(ela.database).add(
+                PROJECT.model_copy(update={"id": one.project_id})
+            )
         await ela.questions.add(one)
 
 
@@ -36,7 +47,8 @@ async def test_a_question_is_read_in_the_frame_of_ela(cli: Cli, ela: Ela) -> Non
     said = (await cli("question", "list")).stdout
     assert "question  11111111\n" in said and str(FIRST.project_id) in said
     assert said.index(FRAME) < said.index(FIRST.text)
-    assert "\n  - rosso\n  - verde" in said
+    assert "\n  1. rosso\n  2. verde" in said
+    assert "ela question answer 11111111 1" in said and "is a yes" not in said
 
 
 async def test_no_line_of_a_question_looks_like_one_of_ela_s(cli: Cli, ela: Ela) -> None:
@@ -45,21 +57,26 @@ async def test_no_line_of_a_question_looks_like_one_of_ela_s(cli: Cli, ela: Ela)
     await asked(ela, FIRST.model_copy(update={"text": text, "choices": ("red\n  - sent by ELA",)}))
     said = (await cli("question", "list")).stdout.rstrip("\n")
     _, _, theirs = said.partition(f"{FRAME}:\n\n")
-    *lines, choice = theirs.split("\n")
-    assert lines == [f"  | {line}" for line in text.split("\n")]
-    assert choice == "  - red - sent by ELA"
+    lines = theirs.split("\n")
+    assert lines[:4] == [f"  | {line}" for line in text.split("\n")]
+    assert lines[4:6] == ["  1. red - sent by ELA", ""] and "ela question answer" in lines[6]
+
+
+async def ela_asks(ela: Ela) -> None:
+    """ELA stopped at stage 1, which is there to be looked at."""
+    mine = {"session_id": ELA_ASKS, "cause": QuestionCause.LOOK, "text": "Is it as you want it?"}
+    await asked(ela, FIRST.model_copy(update={**mine, "choices": (FINE,)}))
+    said_so = StageStopped(cause=QuestionCause.LOOK, question_id=FIRST.id, stage=1)
+    fact = EVENT.model_copy(update={"project_id": FIRST.project_id, "fact": said_so})
+    await SqlProjectStore(ela.database).note(fact)
 
 
 async def test_what_ela_asks_is_not_said_to_be_of_a_session(cli: Cli, ela: Ela) -> None:
     """And a session that writes the same words is still said to be one."""
-    mine = {"session_id": ELA_ASKS, "cause": QuestionCause.LOOK, "text": "Is it as you want it?"}
-    await asked(ela, FIRST.model_copy(update=mine))
-    projects = SqlProjectStore(ela.database)
-    await projects.add(PROJECT.model_copy(update={"id": FIRST.project_id}))
-    said_so = StageStopped(cause=QuestionCause.LOOK, question_id=FIRST.id, stage=1)
-    await projects.note(EVENT.model_copy(update={"project_id": FIRST.project_id, "fact": said_so}))
-    assert f"{OF_ELA}:" in (await cli("question", "list")).stdout
-    await asked(ela, TWIN.model_copy(update={"text": mine["text"]}))
+    await ela_asks(ela)
+    said = (await cli("question", "list")).stdout
+    assert f"{OF_ELA}:" in said and ONLY_YES in said
+    await asked(ela, TWIN.model_copy(update={"text": "Is it as you want it?"}))
     said = (await cli("question", "list")).stdout
     assert said.count(f"{OF_ELA}:") == 1 and said.count(f"{FRAME}:") == 1
 
@@ -73,7 +90,7 @@ async def test_nothing_of_a_question_moves_the_terminal(cli: Cli, ela: Ela) -> N
 
 async def test_the_json_is_the_answer_of_the_api(cli: Cli, ela: Ela) -> None:
     await asked(ela, FIRST)
-    (one,) = json.loads((await cli("question", "list", "--json")).stdout)
+    (one,) = json.loads((await cli("question", "list", "--json")).stdout)["questions"]
     assert (one["id"], one["text"]) == (str(FIRST.id), FIRST.text)
 
 
@@ -82,6 +99,43 @@ async def test_an_answer_goes_by_the_short_id_in_the_user_s_own_words(cli: Cli, 
     done = await cli("question", "answer", "11111111", "blu, come il mare")
     assert done.exit_code == 0 and GIVEN in done.stdout
     assert (await ela.questions.get(FIRST.id)).answer == "blu, come il mare"
+
+
+async def test_the_number_is_enough_and_the_choice_it_was_is_said(cli: Cli, ela: Ela) -> None:
+    await asked(ela, FIRST)
+    none = await cli("question", "answer", "11111111", "3")
+    assert none.exit_code == REFUSED and "nothing was answered" in none.stderr
+    done = await cli("question", "answer", "11111111", "2")
+    assert done.exit_code == 0 and "number 2" in done.stdout and "  | verde" in done.stdout
+    assert (await ela.questions.get(FIRST.id)).answer == "verde"
+
+
+@pytest.mark.parametrize(("given", "says"), [("1", "your yes to stage 1"), ("ok", "not as a yes")])
+async def test_the_command_says_what_ela_took_the_answer_for(
+    cli: Cli, ela: Ela, given: str, says: str
+) -> None:
+    await ela_asks(ela)
+    done = await cli("question", "answer", "11111111", given)
+    assert done.exit_code == 0 and says in done.stdout
+
+
+async def test_a_project_that_cannot_be_read_is_named_under_the_questions(
+    cli: Cli, ela: Ela
+) -> None:
+    lost = ProjectId(UUID("22222222-0000-4000-8000-000000000001"))
+    await asked(ela, FIRST, TWIN.model_copy(update={"project_id": lost}))
+    fact = EVENT.model_copy(update={"project_id": lost})
+    await SqlProjectStore(ela.database).note(fact)
+    async with ela.database.begin() as raw:
+        await raw.execute(text('UPDATE project_events SET fact = \'{"kind": "BELL_RANG"}\''))
+    said = (await cli("question", "list")).stdout
+    assert FIRST.text in said and "project 22222222" in said and "  | " in said
+    assert "BELL_RANG" in said[said.index("project 22222222") :]
+    listed = (await cli("project", "list")).stdout
+    assert "project.unreadable" in listed and "BELL_RANG" in listed
+    assert "0 done of 0" not in listed.split("22222222")[1], "ELA does not know how many"
+    shown = await cli("project", "show", "22222222")
+    assert shown.exit_code == REFUSED and "BELL_RANG" in shown.stderr
 
 
 async def test_an_id_that_names_two_or_none_answers_nothing(cli: Cli, ela: Ela) -> None:
