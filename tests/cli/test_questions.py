@@ -10,6 +10,7 @@ from uuid import UUID
 import pytest
 from sqlalchemy import text
 
+from ela.cli import questions as command
 from ela.cli.errors import REFUSED
 from ela.cli.questions import FRAME, GIVEN, NOTHING, OF_ELA, ONLY_YES
 from ela.composition import Ela
@@ -125,6 +126,37 @@ async def test_the_command_says_what_ela_took_the_answer_for(
     await ela_asks(ela)
     done = await cli("question", "answer", "11111111", given)
     assert done.exit_code == 0 and says in done.stdout
+
+
+@pytest.mark.parametrize(
+    ("typed", "goes"), [("n\n", False), ("\n", False), ("s\n", True), ("sì\n", True)]
+)
+async def test_in_a_terminal_words_to_ela_are_asked_about_before_they_go(
+    cli: Cli, ela: Ela, monkeypatch: pytest.MonkeyPatch, typed: str, goes: bool
+) -> None:
+    """There is one answer, and «va bene» is not the yes: it starts a session (decision 126)."""
+    await ela_asks(ela)
+    monkeypatch.setattr(command, "in_a_terminal", lambda: True)
+    said = await cli("question", "answer", "11111111", "va bene", input=typed)
+    assert "not the yes" in said.stdout and "answer 11111111 1" in said.stdout
+    kept = (await ela.questions.get(FIRST.id)).answer
+    if goes:
+        assert said.exit_code == 0 and kept == "va bene"
+    else:
+        assert said.exit_code == REFUSED and kept is None and "nothing was sent" in said.stdout
+
+
+async def test_the_yes_and_an_answer_to_a_session_are_not_asked_about(
+    cli: Cli, ela: Ela, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(command, "in_a_terminal", lambda: True)
+    await asked(ela, TWIN)
+    theirs = await cli("question", "answer", str(TWIN.id), "blu", input="")
+    assert theirs.exit_code == 0 and "(s/N)" not in theirs.stdout
+    await ela_asks(ela)
+    yes = await cli("question", "answer", str(FIRST.id), "1.", input="")
+    assert yes.exit_code == 0 and "(s/N)" not in yes.stdout and "your yes to stage 1" in yes.stdout
+    assert (await ela.questions.get(FIRST.id)).answer == FINE
 
 
 async def test_a_project_that_cannot_be_read_is_named_under_the_questions(

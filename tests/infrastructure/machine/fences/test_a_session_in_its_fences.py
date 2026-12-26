@@ -30,7 +30,14 @@ from ela.executive.moves import Leg
 from ela.infrastructure.machine.agent import bundled_binary
 from ela.infrastructure.machine.fences import kernel
 from ela.infrastructure.machine.fences import workshop as workshop_module
-from ela.infrastructure.machine.fences.login import LoginEnd, Outcome, log_in
+from ela.infrastructure.machine.fences.login import (
+    LoginEnd,
+    LogoutOutcome,
+    Outcome,
+    is_kept,
+    log_in,
+    log_out,
+)
 from ela.infrastructure.machine.fences.session import FencedProjectSession
 from ela.ports import (
     FENCE_NOT_HELD,
@@ -49,6 +56,7 @@ from ela.ports import (
 from tests.infrastructure.machine.fences.false_claude import (
     FalseClaude,
     beyond_the_plan,
+    on_the_plan,
     says,
     used_up,
     uses,
@@ -143,7 +151,7 @@ async def test_a_session_works_asks_goes_away_and_goes_on_from_the_answer(
         ),
         uses(("read", {}), ("ask", {**ASKING, "cause": "curiosity"})),
         uses(("ask", ASKING)),
-        says("green it is"),
+        {**says("green it is"), "headers": on_the_plan(five_hour=0.02, seven_day=0.07)},
     ]
     assert isinstance(await session.port.open(session.project, None), TakenWork)
     first = await session.work("make a page")
@@ -159,6 +167,10 @@ async def test_a_session_works_asks_goes_away_and_goes_on_from_the_answer(
     second = await session.work("green", resume=first.session_id)
     assert (second.error, second.text, session.asked) == (None, "green it is", [question])
     assert second.session_id == first.session_id
+    # Where the plan stands, read from the program that will say it (decision 127); and the cost is
+    # of the whole session, that goes on: who sums the legs counts it twice (decision 128).
+    assert {one.name: one.used for one in second.windows} == {"five_hour": 0.02, "seven_day": 0.07}
+    assert float(str(second.declared_cost)) > float(first.declared_cost)
     _, last = session.claude.messages[-1]
     assert "make a page" in json.dumps(last["messages"])
     assert "'curiosity' is not one of" in told(session)  # and it asked again, rightly
@@ -477,6 +489,23 @@ async def test_the_login_is_kept_in_its_file(session: Session) -> None:
     assert written["accessToken"].startswith("FALSE-access-")
     assert written["refreshToken"].startswith("FALSE-renewal-")
     assert kept.stat().st_mode & 0o777 == 0o600
+
+
+@pytest.mark.parametrize("confirmed", [True, False])
+async def test_a_logout_leaves_nothing_here_and_says_whether_the_provider_confirmed(
+    session: Session, confirmed: bool
+) -> None:
+    """Decision 123, in the fence of the head: the login goes from its file either way, and only
+    the provider can say that it holds nowhere any more."""
+    kept = session.bench.login()
+    session.claude.revokes = confirmed
+    async with session.sites.leave(()) as out:
+        ended = await log_out(session.bench.shop, out)
+    expected = LogoutOutcome.CONFIRMED if confirmed else LogoutOutcome.NOT_CONFIRMED
+    assert ended.outcome is expected, ended
+    assert not is_kept(kept.parent)
+    (asked,) = [one for one in session.sites.asked if one.path.endswith("/revoke")]
+    assert b"FALSE-renewal-of-a-test" in asked.body
 
 
 async def test_and_without_the_stand_in_it_is_lost(

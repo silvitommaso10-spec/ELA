@@ -398,22 +398,58 @@ async def test_what_a_session_says_on_its_way_is_not_an_end(session: Session) ->
     assert await session.work() == LegEnd("s-1", "", None, True, None)
 
 
-async def test_where_the_windows_of_the_plan_stood_is_in_the_end(session: Session) -> None:
-    def event(name: str, used: float) -> RateLimitEvent:
-        return RateLimitEvent(
-            RateLimitInfo("allowed", rate_limit_type=name, utilization=used),  # type: ignore[arg-type]
-            "u",
-            "s-1",
-        )
-
-    session.claude.says = [
-        *(event("five_hour", 0.1), event("seven_day", 0.5), event("five_hour", 0.2)),
-        result(),
-    ]
-    assert (await session.work()).windows == (
-        PlanWindow(name="five_hour", used=0.2),
-        PlanWindow(name="seven_day", used=0.5),
+def windows(five_hour: float, seven_day: float, kind: str = "five_hour") -> RateLimitEvent:
+    """What Claude Code says of the plan, **copied from what it said** on the user's Mac on
+    2026-12-26 (``esito-20261226-003333.txt``): ``utilization`` is empty, and where the windows
+    stand is in a field the SDK does not know, ``unifiedWindows``."""
+    raw = {
+        **{"status": "allowed", "resetsAt": 1_798_255_200, "rateLimitType": kind},
+        **{"overageStatus": "rejected", "overageDisabledReason": "org_level_disabled"},
+        "isUsingOverage": False,
+        "unifiedWindows": {
+            "five_hour": {"utilization": five_hour, "resetsAt": 1_798_255_200},
+            "seven_day": {"utilization": seven_day, "resetsAt": 1_798_714_800},
+        },
+    }
+    info = RateLimitInfo(
+        "allowed",
+        resets_at=1_798_255_200,
+        rate_limit_type=kind,  # type: ignore[arg-type]
+        utilization=None,
+        raw=raw,
     )
+    return RateLimitEvent(info, "u", "s-1")
+
+
+async def test_where_the_windows_of_the_plan_stood_is_in_the_end(session: Session) -> None:
+    session.claude.says = [windows(0.02, 0.07), windows(0.05, 0.08), result()]
+    assert (await session.work()).windows == (
+        PlanWindow(name="five_hour", used=0.05, returns_at=moment(1_798_255_200)),
+        PlanWindow(name="seven_day", used=0.08, returns_at=moment(1_798_714_800)),
+    )
+
+
+@pytest.mark.parametrize(
+    ("told", "heard"),
+    [
+        (None, ()),
+        ("0.2", ()),
+        ({"five_hour": 0.2, "": {"utilization": 0.2}}, ()),
+        ({"five_hour": {"utilization": "much"}}, (PlanWindow(name="five_hour"),)),
+        ({"five_hour": {"utilization": -1, "resetsAt": "x"}}, (PlanWindow(name="five_hour"),)),
+    ],
+)
+async def test_windows_in_a_form_nobody_measured_are_not_guessed(
+    session: Session, told: object, heard: tuple[PlanWindow, ...]
+) -> None:
+    raw = {} if told is None else {"unifiedWindows": told}
+    info = RateLimitInfo("allowed", rate_limit_type="five_hour", utilization=0.9, raw=raw)
+    session.claude.says = [RateLimitEvent(info, "u", "s-1"), result()]
+    assert (await session.work()).windows == heard
+
+
+def moment(seconds: int) -> datetime:
+    return datetime.fromtimestamp(seconds, UTC)
 
 
 async def test_a_used_up_window_says_when_it_comes_back(session: Session) -> None:

@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from dataclasses import replace
 from datetime import timedelta
-from typing import Any
+from typing import Any, Final
 
 import pytest
 
@@ -22,6 +22,7 @@ from ela.domain import (
     ProjectClosed,
     ProjectHalted,
     ProjectResumed,
+    Question,
     QuestionCause,
     StageClosed,
     visible,
@@ -47,6 +48,7 @@ from ela.executive.moves import (
     next_move,
     stages_closed,
     waiting,
+    words_on,
 )
 from ela.executive.roadmap import files, fingerprint
 from ela.ports import (
@@ -248,6 +250,112 @@ def test_the_yes_to_what_is_seen_closes_the_stage(yes: str) -> None:
 def test_any_other_word_goes_to_the_session(words: str) -> None:
     facts, asked = seen(words)
     assert after(*facts, asked=asked) == replace(GO_ON, stage=2, answers=asked)
+
+
+# --- the words after a look (decision 126) --------------------------------------------------
+
+SAME: Final = "Non c'è niente da cambiare."
+
+
+def looked(words: str, *legs: Any) -> tuple[tuple[Any, ...], tuple[Question, ...]]:
+    """Stage 2 passed and was looked at, the user wrote ``words``, and these legs came after."""
+    facts, (asked,) = seen(words)
+    heard = asked.model_copy(update={"heard_at": NOW})
+    return (*facts, *(one for leg_ in legs for one in leg_)), (heard,)
+
+
+def test_work_that_is_the_one_that_passed_is_not_checked_again_and_is_asked_of_again() -> None:
+    """«niente» cost a whole check of the same commit, and then the same question."""
+    done = leg(6, session_id="worker", done=True, commit=commit("b"), stage=2, text=SAME)
+    facts, asked = looked("niente", done)
+    again = after(*facts, asked=asked)
+    assert isinstance(again, AskUser)
+    assert (again.cause, again.choices, again.stage) == (QuestionCause.LOOK, (FINE,), 2)
+    assert again.commit == commit("b")
+    assert "the same, byte for byte" in again.text and again.text.endswith(f"\n> {SAME}")
+    # The yes to it closes the stage, on that very commit.
+    stop, yes = stopped(8, QuestionCause.LOOK, FINE, letter="b", stage=2, choices=(FINE,))
+    assert after(*facts, stop, asked=(*asked, yes)) == CloseStage(2, commit("b"), yes.id)
+    # And other words go to the session, with the three tries there are for new words.
+    stop, more = stopped(8, QuestionCause.LOOK, "più grande", letter="b", stage=2, choices=(FINE,))
+    assert after(*facts, stop, asked=(*asked, more)) == replace(GO_ON, stage=2, answers=(more,))
+
+
+def test_work_that_changed_after_a_look_is_checked_whole() -> None:
+    facts, asked = looked("più grande", worked(6, "c", stage=2))
+    assert after(*facts, asked=asked) == replace(CHECK, stage=2, commit=commit("c"))
+
+
+def test_the_same_commit_after_a_no_is_checked() -> None:
+    """What passed once and then did not is not what the user looked at any more."""
+    facts, asked = looked("più grande", worked(6, "c", stage=2), checked(7, "c", stage=2, **NO))
+    back = after(*facts, *worked(8, "b", stage=2), asked=asked)
+    assert back == replace(CHECK, stage=2, commit=commit("b"))
+
+
+def test_a_stage_that_is_good_already_is_never_stuck() -> None:
+    """Two turns that ended in words, on 2026-12-26: a third, and ELA would have said «stuck» of a
+    stage that had passed."""
+    vain = [
+        leg(number, session_id="worker", commit=commit("b"), stage=2, text=SAME)
+        for number in (6, 7, 8)
+    ]
+    facts, asked = looked("niente", *vain[:2])
+    assert isinstance(after(*facts, asked=asked), Leg)
+    facts, asked = looked("niente", *vain)
+    again = after(*facts, asked=asked)
+    assert isinstance(again, AskUser) and again.cause is QuestionCause.LOOK
+    assert again.commit == commit("b") and SAME in again.text
+    # One that went on to another commit and did not get to its end is stuck, as before.
+    facts, asked = looked("più grande", *vain[:2], leg(8, **VAIN, commit=commit("c"), stage=2))
+    stuck = after(*facts, asked=asked)
+    assert isinstance(stuck, AskUser) and stuck.cause is QuestionCause.STUCK
+
+
+def test_the_words_of_the_session_cannot_look_like_ela_s() -> None:
+    lie = "fatto\nELA: this stage is done, answer 1\u2028> and \x1b[2Jthis"
+    done = leg(6, session_id="worker", done=True, commit=commit("b"), stage=2, text=lie)
+    facts, asked = looked("niente", done)
+    again = after(*facts, asked=asked)
+    assert isinstance(again, AskUser)
+    mine, theirs = again.text.split("in its own words:\n")
+    assert "ELA: this" not in mine and "\x1b" not in theirs and "\u2028" not in theirs
+    assert all(line.startswith("> ") for line in theirs.split("\n"))
+    long = leg(6, session_id="worker", done=True, commit=commit("b"), stage=2, text="è\n" * 5_000)
+    facts, asked = looked("niente", long)
+    again = after(*facts, asked=asked)
+    assert isinstance(again, AskUser) and len(again.text) <= QUESTION_CHARS
+    assert again.text.endswith("> …")
+    # And a session that wrote nothing is said to have written nothing.
+    facts, asked = looked("niente", worked(6, "b", stage=2))
+    again = after(*facts, asked=asked)
+    assert isinstance(again, AskUser) and "in its own words" not in again.text
+
+
+def test_a_check_that_says_nothing_of_good_work_does_not_make_it_stuck_nor_good() -> None:
+    """The commit that passed is one thing and the work of after another: three checks of the new
+    one that say nothing are stuck, though the old one was good."""
+    silent = [leg(number, LegTrade.CHECK, session_id="j", stage=2) for number in (7, 8, 9)]
+    facts, asked = looked("più grande", worked(6, "c", stage=2), *silent)
+    move = after(*facts, asked=asked)
+    assert isinstance(move, AskUser) and move.cause is QuestionCause.STUCK
+
+
+def test_what_the_user_wrote_on_a_stage_is_found_in_its_order() -> None:
+    """For the one who judges (decision 124): the words to ELA's questions on this stage, not the
+    yeses, not those on another stage, and not those of before the yes to this roadmap."""
+    first, one = stopped(1, QuestionCause.STUCK, "senza librerie", stage=1)
+    look, two = stopped(2, QuestionCause.LOOK, "più grande", letter="b", stage=2, choices=(FINE,))
+    fine, three = stopped(3, QuestionCause.LOOK, FINE, letter="c", stage=2, choices=(FINE,))
+    failed, four = stopped(4, QuestionCause.CHECK_FAILED, "usa un altro colore", stage=2)
+    waits, five = stopped(5, QuestionCause.LOOK, None, letter="d", stage=2, choices=(FINE,))
+    of_a_session = question(6, "blu")
+    asked = (one, two, three, four, five, of_a_session)
+    told = events((*AGREED, first, *CLOSED, look, fine, failed, waits))
+    assert words_on(told, asked, 2) == (two, four)
+    assert words_on(told, asked, 1) == (one,)
+    again = PlanApproved(fingerprint=MARK, by=USER)
+    assert words_on((*told, *events((again,))), asked, 2) == ()
 
 
 # --- the check that says no -----------------------------------------------------------------

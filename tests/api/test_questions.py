@@ -149,13 +149,8 @@ async def test_a_number_that_is_not_there_does_not_use_the_answer_up(served: Ser
     assert right.json()["answer"] == "rosso"
 
 
-@pytest.mark.parametrize(
-    ("given", "how", "says"),
-    [("1", "yes", "as you want it"), ("va bene", "words", "not as a yes")],
-)
-async def test_ela_says_whether_it_took_an_answer_for_a_yes(
-    served: Served, given: str, how: str, says: str
-) -> None:
+async def a_look(served: Served) -> Question:
+    """ELA's question at the second stage of a roadmap, that has something to look at."""
     served.sessions.ends = [planned(), done(), judged(), done("second"), judged()]
     project = await served.ela.projects.begin("una pagina", None)
     assert not isinstance(project, ErrorMetadata), project
@@ -168,8 +163,49 @@ async def test_ela_says_whether_it_took_an_answer_for_a_yes(
     await served.ela.projects.take(project, yes, LOCAL_USER)
     await served.still(project)
     (look,) = (await served.ela.projects.waiting()).questions
-    said = (await served.client.post(path_of(look), json={"answer": given})).json()
+    return look
+
+
+@pytest.mark.parametrize(
+    ("body", "how", "says"),
+    [
+        ({"answer": "1"}, "yes", "as you want it"),
+        ({"answer": "va bene"}, "words", "not as a yes"),
+        ({"gesture": "yes"}, "yes", "as you want it"),
+        ({"answer": "va bene", "gesture": "words"}, "words", "not as a yes"),
+    ],
+)
+async def test_ela_says_whether_it_took_an_answer_for_a_yes(
+    served: Served, body: dict[str, str], how: str, says: str
+) -> None:
+    look = await a_look(served)
+    said = (await served.client.post(path_of(look), json=body)).json()
     assert said["taken"] == how and says in said["what"] and "stage 2" in said["what"]
+
+
+@pytest.mark.parametrize("words", ["1", " 1. ", "1)", "it is fine", "It is fine."])
+async def test_a_yes_is_not_written_where_one_says_what_to_change(
+    served: Served, words: str
+) -> None:
+    """Two gestures (decision 126): the page has a button for the yes, and what is written in the
+    field of the changes is a change. Nothing is guessed, and the one answer is not used up."""
+    look = await a_look(served)
+    wrong = await served.client.post(path_of(look), json={"answer": words, "gesture": "words"})
+    assert wrong.status_code == 422 and wrong.json()["error"]["code"] == "invalid"
+    assert "nothing was answered" in wrong.json()["error"]["message"]
+    assert (await served.ela.questions.get(look.id)).answer is None
+    done_ = await served.client.post(path_of(look), json={"gesture": "yes"})
+    assert done_.json()["answer"] == "it is fine"
+
+
+async def test_there_is_no_yes_to_say_to_a_session(served: Served) -> None:
+    question = await a_question(served)
+    wrong = await served.client.post(path_of(question), json={"gesture": "yes"})
+    assert wrong.status_code == 422 and "nothing was answered" in wrong.json()["error"]["message"]
+    assert (await served.ela.questions.get(question.id)).answer is None
+    # And the field of the words takes the number of a choice for what it is.
+    said = await served.client.post(path_of(question), json={"answer": "2", "gesture": "words"})
+    assert (said.json()["answer"], said.json()["taken"]) == ("verde", "choice")
 
 
 async def test_a_project_that_cannot_be_read_is_named_beside_the_questions_of_the_others(
@@ -252,6 +288,9 @@ async def test_a_question_that_a_change_answered_waits_no_more_and_takes_no_answ
         {"answer": "   "},
         {"answer": "x" * (ANSWER_CHARS + 1)},
         {"answer": "verde", "answered_by": "somebody"},
+        {"answer": "verde", "gesture": "yes"},
+        {"answer": "verde", "gesture": "maybe"},
+        {"gesture": "words"},
     ],
 )
 async def test_what_is_not_an_answer_is_refused(served: Served, body: dict[str, str]) -> None:

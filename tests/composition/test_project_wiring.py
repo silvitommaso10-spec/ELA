@@ -274,3 +274,70 @@ async def test_a_login_does_not_begin_where_something_is_not_as_it_must_be(
         assert ended.outcome is fences.Outcome.NOT_STARTED and why in str(ended.stopped)
     assert the_login.shops == []
     assert (await the_login()).outcome is fences.Outcome.KEPT  # the control
+
+
+@pytest.fixture
+def the_logout(
+    settings: Settings, monkeypatch: pytest.MonkeyPatch, the_login: Any
+) -> Callable[[], Awaitable[fences.LogoutEnd]]:
+    """The same table, and a logout that is not started: it says in which workshop it was asked."""
+
+    async def instead(shop: Workshop, proxy: AWayOut) -> fences.LogoutEnd:
+        the_login.shops.append(shop)
+        return fences.LogoutEnd(fences.LogoutOutcome.CONFIRMED)
+
+    monkeypatch.setattr(fences, "log_out", instead)
+
+    async def run() -> fences.LogoutEnd:
+        return await fences.claude_logout(settings)
+
+    run.kernel, run.shops = the_login.kernel, the_login.shops  # type: ignore[attr-defined]
+    return run
+
+
+@needs(POSIX)
+async def test_a_logout_is_of_the_login_of_the_sessions(
+    settings: Settings, the_logout: Any
+) -> None:
+    assert (await the_logout()).outcome is fences.LogoutOutcome.CONFIRMED
+    [shop] = the_logout.shops
+    assert shop.places.configuration == settings.claude_config_dir
+    assert shop.places.project == settings.projects_dir / "login"
+
+
+@needs(POSIX)
+@pytest.mark.parametrize("kind", ["head", "hands", "judge", "login"])
+async def test_a_logout_does_not_take_the_login_from_a_session_that_is_going(
+    settings: Settings, the_logout: Any, kind: str
+) -> None:
+    """Whatever ELA it is of: it is asked of the kernel, and not of an ELA that may be off."""
+    (settings.projects_dir / PROJECT.hex).mkdir(parents=True, exist_ok=True)
+    (settings.projects_dir / "not a project").mkdir()
+    whose = UUID(int=0).hex if kind == "login" else PROJECT.hex
+    the_logout.kernel.alive = {f"ela.fence.{kind}.{whose}"}
+    ended = await the_logout()
+    assert ended.outcome is fences.LogoutOutcome.IN_USE and the_logout.shops == []
+    the_logout.kernel.alive = set()
+    assert (await the_logout()).outcome is fences.LogoutOutcome.CONFIRMED  # the control
+
+
+@needs(POSIX)
+async def test_a_logout_that_cannot_begin_says_why(
+    the_logout: Any, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    @asynccontextmanager
+    async def closed(hosts: Sequence[str]) -> AsyncIterator[AWayOut]:
+        raise OSError("no proxy")
+        yield AWayOut()
+
+    wrongs: tuple[tuple[str, object, str, object], ...] = (
+        ("it could not begin: no proxy", fences, "way_out", closed),
+        ("a folder is a link", Workshop, "prepare", lambda _: "a folder is a link"),
+        ("no fence of the kernel", fences, "loaded", lambda: None),
+    )
+    for why, where, name, wrong in wrongs:
+        with monkeypatch.context() as patched:
+            patched.setattr(where, name, wrong)
+            ended = await the_logout()
+        assert ended.outcome is fences.LogoutOutcome.NOT_DONE and why in str(ended.why)
+    assert the_logout.shops == []

@@ -146,13 +146,15 @@ async def test_words_that_are_not_ela_s_never_look_like_ela_s(ela: Terminal) -> 
     plan = PLAN.model_copy(update={"goal": DECEIT, "stages": (stage, TWO)})
     choice = SessionChoice(what=DECEIT, why=DECEIT)
     window = PlanWindow(name=DECEIT, used=0.4)
-    work = FakeLeg(end("worker", done=True, choices=(choice,), windows=(window,)))
+    ends = {"choices": (choice,), "windows": (window,), "declared_cost": "0.254"}
+    work = FakeLeg(end("worker", done=True, **ends))
     ela.served.sessions.ends = [planned(plan), work, judged(why=DECEIT)]
     project = await ela.born(phrase=DECEIT)
     await ela("model", project, MODEL, "--confirm")
     page = await ela("yes", project, "--confirm")
     shown = await ela("show", project)
     listed = await ela("list")
+    assert "about 0.25 $ if it were paid by use, and nobody charges it" in shown.stdout
     for said in (page, shown, listed):
         assert said.exit_code == 0, said.output
         assert "\u202e" not in said.stdout

@@ -5,6 +5,7 @@ from __future__ import annotations
 
 import asyncio
 import re
+from dataclasses import replace
 from typing import Any
 
 import pytest
@@ -383,6 +384,42 @@ async def test_who_judges_hears_which_files_of_before_changed_between_new_lines(
             assert "old.py" in one.prompt.split(f"\n{mark}\n")[1]
             marks.append(mark)
     assert len(set(marks)) == 2
+
+
+def copies(this: Rig, *letters: str) -> None:
+    """The commit each writing or taking out gives, one after another."""
+    this.sessions.commits = [TakenWork(one * 40) for one in letters]
+
+
+async def test_nothing_to_change_costs_a_turn_and_not_a_check() -> None:
+    """The three trials of 2026-12-26 in one: «niente», a session that says it is done, the same
+    commit. No check, no judge: the same question, with the words of the session in it."""
+    nothing = FakeLeg(replace(end("second", done=True), text="Non cambio niente."))
+    this = rig(planned(), done(), judged(), done("second"), judged(), nothing)
+    copies(this, "0", "a", "b")
+    project = await this.agreed()
+    first = await this.open_question()
+    await this.answer("niente")
+    assert len(this.sessions.legs) == 6 and "niente" in this.sessions.legs[-1].prompt
+    assert len(of(await this.facts(project), StageChecked)) == 2
+    again = await this.open_question()
+    assert again.id != first.id and again.cause is QuestionCause.LOOK
+    assert again.text.endswith("> Non cambio niente.")
+    await this.answer(FINE)
+    assert of(await this.facts(project), StageClosed)[-1].commit == "b" * 40
+
+
+async def test_who_judges_hears_what_the_user_asked_to_change_outside_the_lines() -> None:
+    this = rig(planned(), done(), judged(), done("second"), judged(), done("second"), judged())
+    copies(this, "0", "a", "b", "c")
+    project = await this.agreed()
+    await this.answer("il bottone più grande")
+    before, look = (one for one in this.sessions.legs[-3::2])
+    assert "il bottone più grande" not in before.prompt
+    (mark,) = set(re.findall(r"^[0-9a-f]{32}$", look.prompt, re.MULTILINE))
+    mine, theirs, _ = look.prompt.split(f"\n{mark}\n")
+    assert "il bottone più grande" in mine and "il bottone più grande" not in theirs
+    assert len(of(await this.facts(project), StageChecked)) == 3
 
 
 async def test_who_judges_and_says_nothing_has_not_said_yes() -> None:

@@ -7,8 +7,8 @@ from typing import Any
 
 import pytest
 
-from ela.domain import LegTrade, StageChecked, TestsRan
-from ela.executive.moves import Leg
+from ela.domain import LegTrade, Question, QuestionCause, StageChecked, TestsRan
+from ela.executive.moves import ELA_ASKS, FINE, Leg
 from ela.executive.words import DIFF_CHARS, FILE_CHARS, INSTRUCTIONS, to_judge, told
 from ela.ports import FileDiff
 from tests.executive.told import PLAN, commit, question
@@ -27,7 +27,7 @@ def test_one_that_begins_hears_everything_and_one_that_goes_on_only_what_is_new(
     assert PHRASE in say(PLANS, True) and PLAN.goal in say(PLANS, True)
     assert PLAN.stages[1].criterion in say(WORKS, True) and "stage 2" in say(WORKS, True)
     for leg in (PLANS, WORKS):
-        assert say(leg, False) == "Go on from where you stopped."
+        assert say(leg, False).startswith("Go on from where you stopped.")
     first = told(PLANS, phrase=PHRASE, begins=True)
     assert PHRASE in first and "until now" not in first
 
@@ -40,6 +40,30 @@ def test_a_no_and_the_answers_are_told_to_both() -> None:
         words = say(news, begins)
         for one in ("il conto è sbagliato", "question 1", "verde", "question 2", "blu"):
             assert one in words, one
+
+
+def looks(words: str) -> Question:
+    """The answer to ELA's «is it as you want it?»."""
+    asked = question(7, words, cause=QuestionCause.LOOK, session=ELA_ASKS, choices=(FINE,))
+    return asked.model_copy(update={"text": "Is it as you want it? If it is not, what to change?"})
+
+
+@pytest.mark.parametrize("begins", [False, True])
+def test_the_words_after_a_look_are_told_for_what_they_are(begins: bool) -> None:
+    """«niente» was told as the answer to a question the session never asked: twice it said that it
+    was done in its text, where nobody reads, and not with `done` (decision 126)."""
+    words = say(replace(WORKS, answers=(looks("niente"),)), begins)
+    assert "looked at stage 2" in words and "\n\nniente\n\n" in words
+    assert "If there is nothing to change, say so with `done`" in words
+    assert "The question:" not in words and "Is it as you want it?" not in words
+    assert words.endswith("`done`.")
+    both = say(replace(WORKS, answers=(question(1, "verde"), looks("più grande"))), begins)
+    assert "question 1" in both and "verde" in both and "\n\npiù grande\n\n" in both
+
+
+def test_one_that_works_is_told_that_its_text_closes_nothing() -> None:
+    """The second turn of 2026-12-26 had heard «go on from where you stopped», and nothing else."""
+    assert "`done`" in say(WORKS, False) and "`done`" not in say(PLANS, False)
 
 
 def test_a_change_says_what_stays_and_only_to_the_one_that_plans() -> None:
@@ -92,6 +116,18 @@ def test_the_one_that_judges_is_told_what_was_run_and_never_more() -> None:
     assert "This stage has no test of its own" in tested
     with_its_own = to_judge(PLAN, 1, changes=(), tests=(ran,), before=None, touched=(), mark=MARK)
     assert "no test of its own" not in with_its_own and "nothing was run" not in with_its_own
+
+
+def test_the_one_that_judges_hears_what_the_person_wrote_outside_the_lines() -> None:
+    """Decision 124: they are the person's words and not the project's, and a change that was asked
+    for and is not there is a no."""
+    after_a_no = question(8, "usa il blu", cause=QuestionCause.CHECK_FAILED, session=ELA_ASKS)
+    words = judge(wishes=(looks("il bottone più grande"), after_a_no))
+    before, inside, _ = words.split(f"\n{MARK}\n")
+    assert before.index("il bottone più grande") < before.index("usa il blu")
+    assert "il bottone più grande" not in inside and "question 8" not in words
+    assert "is not in the work is a no" in before
+    assert "the person" not in judge().split(f"\n{MARK}\n")[0]
 
 
 def test_the_one_that_judges_is_told_which_files_of_before_were_touched() -> None:

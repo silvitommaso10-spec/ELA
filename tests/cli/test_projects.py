@@ -17,7 +17,7 @@ from typer.testing import CliRunner
 from ela.cli import projects as command
 from ela.cli.app import app
 from ela.cli.errors import CONFIGURATION, OK, REFUSED
-from ela.composition.fences import LoginEnd, Outcome
+from ela.composition.fences import LoginEnd, LogoutEnd, LogoutOutcome, Outcome
 from tests.machines import POSIX, needs
 
 runner = CliRunner()
@@ -141,3 +141,42 @@ def test_where_there_is_no_signal_to_hear_the_login_still_says_why(
     monkeypatch.setattr(asyncio.SelectorEventLoop, "add_signal_handler", no_signal)
     result, _ = _a_keyboard(LoginEnd(Outcome.NOT_STARTED, "this machine has no fence"))
     assert result.exit_code == REFUSED and "why: this machine has no fence" in result.output
+
+
+# --- leaving it ---------------------------------------------------------------------------------
+
+
+def logged_out(monkeypatch: pytest.MonkeyPatch, end: LogoutEnd) -> Any:
+    async def instead(settings: Any) -> LogoutEnd:
+        assert settings == "the settings"
+        return end
+
+    monkeypatch.setattr(command, "claude_logout", instead)
+    monkeypatch.setattr(command.Settings, "load", staticmethod(lambda: "the settings"))
+    return runner.invoke(app, ["project", "logout"])
+
+
+def test_a_logout_says_whether_the_provider_confirmed(monkeypatch: pytest.MonkeyPatch) -> None:
+    sure = logged_out(monkeypatch, LogoutEnd(LogoutOutcome.CONFIRMED))
+    assert sure.exit_code == OK and "Anthropic confirmed" in sure.output
+    unsure = logged_out(monkeypatch, LogoutEnd(LogoutOutcome.NOT_CONFIRMED))
+    said = " ".join(unsure.output.split())
+    assert unsure.exit_code == OK and "Anthropic did not confirm" in said
+    assert "https://claude.ai/settings/claude-code" in said  # where the user ends it
+
+
+@pytest.mark.parametrize(
+    "outcome", [LogoutOutcome.IN_USE, LogoutOutcome.NO_LOGIN, LogoutOutcome.NOT_DONE]
+)
+def test_every_other_ending_of_a_logout_is_a_refusal(
+    monkeypatch: pytest.MonkeyPatch, outcome: LogoutOutcome
+) -> None:
+    ended = logged_out(monkeypatch, LogoutEnd(outcome, "why it was", ("failed: …",)))
+    said = " ".join(ended.output.split())
+    assert ended.exit_code == REFUSED and command._LEFT[outcome] in said
+    assert "why: why it was" in said and "Claude Code wrote: failed: …" in said
+
+
+def test_every_ending_of_a_logout_has_its_sentence() -> None:
+    assert set(command._LEFT) == set(LogoutOutcome)
+    assert len(set(command._LEFT.values())) == len(LogoutOutcome)

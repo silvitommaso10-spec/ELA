@@ -136,7 +136,8 @@ async def test_a_project_goes_from_the_sentence_to_what_there_is_to_look_at(
 ) -> None:
     choice = SessionChoice(what="ho scelto HTML", why="basta")
     window = PlanWindow(name="five_hour", used=0.25)
-    worked = FakeLeg(end("worker", done=True, choices=(choice,), windows=(window,)))
+    ends = {"choices": (choice,), "windows": (window,), "declared_cost": "0.25"}
+    worked = FakeLeg(end("worker", done=True, **ends))
     seen = judged(why="è come dice il criterio")
     project = await agreed(served, worked, seen, done("second"), judged())
 
@@ -148,6 +149,7 @@ async def test_a_project_goes_from_the_sentence_to_what_there_is_to_look_at(
     assert first["checked"]["passed"] and first["checked"]["judged"] == "è come dice il criterio"
     assert whole["choices"] == [choice.model_dump()]
     assert [(one["name"], one["used"]) for one in whole["windows"]] == [("five_hour", 0.25)]
+    assert whole["cost"] == "0.25"
     assert (whole["state"], whole["needs"], whole["reason"]) == (
         "waits for you",
         "answer",

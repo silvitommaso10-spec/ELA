@@ -7,7 +7,7 @@ from __future__ import annotations
 import pytest
 
 from ela.domain import Question, QuestionCause, StageStopped
-from ela.executive.answers import As, chosen, taken
+from ela.executive.answers import AnswerGesture, As, chosen, given_as, taken
 from ela.executive.moves import ELA_ASKS, FINE, PUT_THEM_BACK, answered_yes
 from tests.contracts.test_question_store import OPEN
 
@@ -118,3 +118,19 @@ def test_a_session_hears_a_choice_or_words_and_never_a_yes() -> None:
     assert words.how is As.WORDS and "your own words" in words.what
     fine = taken(answered(asked(FINE), FINE), None)
     assert fine.how is As.CHOICE, "a session that writes ELA's yes gets a choice of its own"
+
+
+def test_a_yes_and_a_change_are_two_gestures() -> None:
+    """Decision 126: nobody writes a yes in the field of the changes, and nobody's change is taken
+    for one."""
+    look, yes, words = of_ela(QuestionCause.LOOK, FINE), AnswerGesture.YES, AnswerGesture.WORDS
+    assert given_as(look, None, yes) == FINE
+    assert given_as(look, "va bene", words) == "va bene"
+    assert given_as(look, "1", None) == FINE, "who says no gesture is understood as before"
+    for one in ("1", "1.", " it is fine", "It is fine."):
+        with pytest.raises(ValueError, match="nothing was answered"):
+            given_as(look, one, words)
+    for one in (asked(*COLOURS), of_ela(QuestionCause.STUCK)):
+        with pytest.raises(ValueError, match="nothing was answered"):
+            given_as(one, None, yes)
+    assert given_as(asked(*COLOURS), "2", words) == "verde"

@@ -5,6 +5,7 @@ from __future__ import annotations
 
 from collections.abc import Sequence
 from datetime import timedelta
+from decimal import Decimal
 from typing import Any
 
 import pytest
@@ -32,6 +33,7 @@ from ela.executive.standing import (
     StageState,
     State,
     choices_of,
+    cost_of,
     model_of,
     passed_last,
     said_of,
@@ -205,3 +207,23 @@ def test_what_the_sessions_chose_and_the_windows_of_the_plan_are_read_from_the_l
     assert choices_of(told) == (one, two)
     assert windows_of(told) == (window,) and windows_of(told[:2]) == ()
     assert model_of(told) == "opus" and model_of(()) is None
+
+
+def test_what_the_sessions_cost_is_counted_once_for_each_of_them() -> None:
+    """Claude Code says the cost of the whole session, and says it again after each time the session
+    goes on: the sum of the legs said 0.86 of what was 0.54 (decision 128)."""
+
+    def costs(*told: tuple[str | None, str | None]) -> Decimal | None:
+        legs = (
+            leg(number, session_id=one, cost=cost) for number, (one, cost) in enumerate(told, 2)
+        )
+        return cost_of(events((*AGREED, *(fact for one in legs for fact in one))))
+
+    twice = (("worker", "0.10"), ("worker", "0.25"), ("judge", "0.02"), ("worker", "0.40"))
+    assert costs(*twice) == Decimal("0.42")
+    # A leg that says nothing of it — stopped, cut — does not take back what was said.
+    assert costs(*twice, ("worker", None)) == Decimal("0.42")
+    # One whose session has no name is counted by itself, each time.
+    assert costs((None, "0.01"), (None, "0.01")) == Decimal("0.02")
+    assert costs() is None and costs(("worker", None)) is None
+    assert costs(("worker", "nan"), ("judge", "0.02")) == Decimal("0.02")

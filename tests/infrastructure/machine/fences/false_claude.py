@@ -45,6 +45,9 @@ class FalseClaude:
     messages: list[tuple[Asked, dict[str, Any]]] = field(default_factory=list)
     renewed: list[str] = field(default_factory=list)
     """The renewal tokens that were given back for a new login."""
+    revokes: bool = True
+    """Whether the answer to a logout is the provider's own: Claude Code takes for a confirmation
+    only one that carries a ``request-id`` (measured on 2026-12-26 with 2.1.358)."""
     renewing_seconds: float = 0.0
     """How long a renewal takes: with none, two that ask together never meet."""
 
@@ -64,6 +67,8 @@ class FalseClaude:
                 self.renewed.append(body.decode())
                 time.sleep(self.renewing_seconds)
             return _token()
+        if path == "/v1/oauth/token/revoke":
+            return _json({}, headers={"request-id": "req_false"} if self.revokes else {})
         if path == "/api/oauth/profile":
             return self._profile()
         if path == "/api/oauth/claude_cli/roles":
@@ -105,6 +110,22 @@ def used_up() -> Turn:
             f"{names}-overage-disabled-reason": "org_level_disabled",
         },
         "body": {"type": "error", "error": {"type": "rate_limit_error", "message": "false"}},
+    }
+
+
+def on_the_plan(*, five_hour: float, seven_day: float) -> dict[str, object]:
+    """What the provider says beside every answer it gives inside the plan."""
+    names = "anthropic-ratelimit-unified"
+    return {
+        f"{names}-status": "allowed",
+        f"{names}-reset": 3600,
+        f"{names}-representative-claim": "five_hour",
+        f"{names}-5h-status": "allowed",
+        f"{names}-5h-reset": 3600,
+        f"{names}-5h-utilization": str(five_hour),
+        f"{names}-7d-status": "allowed",
+        f"{names}-7d-reset": 500_000,
+        f"{names}-7d-utilization": str(seven_day),
     }
 
 

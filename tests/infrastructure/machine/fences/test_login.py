@@ -19,10 +19,13 @@ import pytest
 from ela.infrastructure.machine.fences import login as module
 from ela.infrastructure.machine.fences.login import (
     LoginEnd,
+    LogoutEnd,
+    LogoutOutcome,
     Outcome,
     is_kept,
     kept_at,
     log_in,
+    log_out,
 )
 from ela.infrastructure.machine.fences.way_out import WayOut
 from tests.infrastructure.machine.fences.support import (
@@ -318,3 +321,72 @@ def test_when_the_login_was_written_is_the_hour_of_its_file(tmp_path: Path) -> N
     login.chmod(0)  # the hour is the folder's to say: nobody opens the file
     os.utime(login, (written.timestamp(), written.timestamp()))
     assert kept_at(tmp_path) == written
+
+
+# --- leaving it (decision 123) --------------------------------------------------------------
+
+LEFT = 'echo "Successfully logged out from your Anthropic account."'
+UNSURE = (
+    "echo \"Logged out on this computer, but Anthropic didn't confirm the login was revoked. It may"
+    ' still work until you revoke it at https://claude.ai/settings/claude-code"'
+)
+"""The two sentences of Claude Code, word for word (measured on 2026-12-26 with 2.1.358)."""
+CLEARS = 'rm -f "$CLAUDE_CONFIG_DIR/.credentials.json"'
+
+
+@pytest.mark.parametrize(
+    ("does", "outcome"),
+    [
+        (f"{CLEARS}; {LEFT}", LogoutOutcome.CONFIRMED),
+        (f"{CLEARS}; {UNSURE}", LogoutOutcome.NOT_CONFIRMED),
+        (CLEARS, LogoutOutcome.NOT_CONFIRMED),  # it said nothing: nobody confirmed anything
+        (f"{CLEARS}; {LEFT}; exit 1", LogoutOutcome.NOT_CONFIRMED),
+        (LEFT, LogoutOutcome.NOT_DONE),  # the file is what says it
+        ('echo "Couldn\'t finish logging out."; exit 1', LogoutOutcome.NOT_DONE),
+    ],
+)
+async def test_a_logout_is_what_the_file_and_the_provider_say(
+    tmp_path: Path, does: str, outcome: LogoutOutcome
+) -> None:
+    made = leaving(tmp_path, does)
+    ended = await log_out(made.shop, WayOut(9), sandbox=no_fence(tmp_path / "bin"))
+    assert ended.outcome is outcome
+    assert is_kept(made.places.configuration) is (outcome is LogoutOutcome.NOT_DONE)
+
+
+async def test_where_there_is_no_login_nobody_is_asked_to_leave_one(tmp_path: Path) -> None:
+    """Claude Code says «successfully logged out» of nothing, too: ELA does not repeat it."""
+    made = leaving(tmp_path, f"touch {tmp_path / 'asked'}; {LEFT}")
+    made.login("{}")
+    ended = await log_out(made.shop, WayOut(9), sandbox=no_fence(tmp_path / "bin"))
+    assert ended == LogoutEnd(LogoutOutcome.NO_LOGIN)
+    assert not (tmp_path / "asked").exists()
+
+
+async def test_a_logout_has_an_end_and_leaves_nobody_behind(tmp_path: Path) -> None:
+    made = leaving(tmp_path, f"echo $$ > {tmp_path / 'pid'}; exec sleep 60")
+    going = asyncio.ensure_future(
+        log_out(made.shop, WayOut(9), sandbox=no_fence(tmp_path / "bin"), seconds=0.5)
+    )
+    ended = await going
+    assert ended.outcome is LogoutOutcome.NOT_DONE and "did not answer" in str(ended.why)
+    pid = tmp_path / "pid"
+    if pid.exists():  # it may have been ended before its first line
+        with pytest.raises(ProcessLookupError):
+            os.kill(int(pid.read_text(encoding="utf-8")), 0)
+
+
+async def test_what_a_logout_says_of_trouble_carries_no_code(tmp_path: Path) -> None:
+    made = leaving(tmp_path, "echo 'failed: FALSEFALSEFALSEFALSEFALSEFALSE'; exit 1")
+    ended = await log_out(made.shop, WayOut(9), sandbox=no_fence(tmp_path / "bin"))
+    assert ended.said == ("failed: …",)
+
+
+def leaving(tmp_path: Path, does: str) -> Bench:
+    """A login that is kept, and a program that is asked to leave it."""
+    asked = '[ "$1 $2" = "auth logout" ] || exit 9; [ -t 0 ] && exit 8'
+    claude = script(tmp_path / "bin/claude", f"{asked}\n{does}")
+    made = bench(tmp_path, ScriptedKernel(), sandbox=no_fence(tmp_path / "bin"), claude=claude)
+    assert made.shop.prepare() is None
+    made.login()
+    return made
