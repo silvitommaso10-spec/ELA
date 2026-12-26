@@ -233,6 +233,7 @@ __all__ = [
     "NotFoundError",
     "Opened",
     "OpenedSession",
+    "PLAN_UNKNOWN",
     "PROFILE_PROCESS",
     "PROFILE_STEP",
     "PROFILE_TASK",
@@ -350,6 +351,7 @@ __all__ = [
     "VerifierRegistryPort",
     "Visit",
     "WAITED_MOST_MS",
+    "WORK_REWRITTEN",
     "WaitingPage",
     "WireCode",
     "at_a_site",
@@ -4212,6 +4214,8 @@ NOT_CLOSED: Final = "project.not_closed"
 session of that project starts until nothing is."""
 NOT_ON_SUBSCRIPTION: Final = "project.not_on_subscription"
 """Claude Code did not start on the user's subscription. ELA never goes on with a key."""
+PLAN_UNKNOWN: Final = "project.plan_unknown"
+"""The account has a plan, and it is not one ELA knows: said with the name Claude Code gave it."""
 MODEL_GONE: Final = "project.model_gone"
 """The model the user chose is not among those of their plan any more: no other is taken."""
 LIMITS_REACHED: Final = "project.limits_reached"
@@ -4223,6 +4227,9 @@ PROVIDER_BUSY: Final = "project.provider_busy"
 COPY_NOT_MADE: Final = "project.copy_not_made"
 """The copy of the project could not be made, or its work could not be taken out: no leg ends with
 it, it is what :meth:`ProjectSession.open` and :meth:`ProjectSession.take_out` say."""
+WORK_REWRITTEN: Final = "project.work_rewritten"
+"""The work does not go on from the last stage that passed its check, or from the start of the
+project when none has: nothing of it is taken (decision 92 of M14.7)."""
 NO_FENCE: Final = "project.no_fence"
 """This machine has no fence to put a session in, or no Claude Code to start in it: no project works
 here (M14.7, ADR 0083 §2)."""
@@ -4243,10 +4250,12 @@ PROJECT_CODES: Final = frozenset(
         NOT_ON_SUBSCRIPTION,
         NO_FENCE,
         NO_NETWORK,
+        PLAN_UNKNOWN,
         PROVIDER_BUSY,
         RECORD_GONE,
         SESSION_BROKE,
         SESSION_STOPPED,
+        WORK_REWRITTEN,
     }
 )
 """Every way the work on a project does not go as it must: a closed list, one word each."""
@@ -4319,7 +4328,12 @@ class ProjectSession(Protocol):
         """Run one leg to its end: no process of it is left, or ``closed`` says so."""
 
     async def take_out(self, project: ProjectId) -> TakenWork | ErrorMetadata:
-        """The session's last commit, out of the copy and into ELA's own repository."""
+        """The session's last commit, out of the copy and into ELA's own repository: it goes on
+        from the last one that was marked, or it is refused (:data:`WORK_REWRITTEN`)."""
+
+    async def mark_checked(self, project: ProjectId, commit: str) -> ErrorMetadata | None:
+        """The stage that ends with ``commit``, the last work that was taken out, passed its check:
+        from now on no work that does not go on from it is taken."""
 
     async def stop(self, project: ProjectId) -> bool:
         """End every process of this project, whoever started it, and return when the leg that was

@@ -16,20 +16,23 @@ from __future__ import annotations
 import os
 import re
 import secrets
+from collections.abc import Mapping
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Final
 
 from ela.infrastructure.machine.fences.workshop import GIT, Workshop
 from ela.infrastructure.machine.launcher import Halt
-from ela.ports import Ending, Ran
+from ela.ports import COPY_NOT_MADE, WORK_REWRITTEN, Ending, Ran
 
 __all__ = ["BUNDLE_MOST", "Copies", "Taken"]
 
 BASE: Final = "refs/heads/base"
 WORK: Final = "refs/heads/work"
-"""The two names of ELA's repository: what the project was when it was copied, and the last work
-that was taken out."""
+CHECKED: Final = "refs/heads/checked"
+"""The names of ELA's repository: what the project was when it was copied, the last work that was
+taken out, and — once there is one — the last that **passed its check**: what comes after goes on
+from there, and a stage is not written again under ELA's feet (decision 92)."""
 BRANCH: Final = "work"
 BUNDLE_MOST: Final = 200_000_000
 """The most bytes one way out carries: past it the work is refused, and ELA's memory is safe."""
@@ -43,6 +46,8 @@ class Taken:
 
     commit: str | None
     why: str | None = None
+    code: str = COPY_NOT_MADE
+    """Which of the port's words the ``why`` is of, when there is one."""
 
 
 class Copies:
@@ -104,53 +109,90 @@ class Copies:
 
     async def take_out(self, stop: Halt) -> Taken:
         """The last commit of the session, taken into ELA's repository: one name, whole objects,
-        and a history that goes on from the base. Anything else is refused, and nothing moves."""
-        base = await self._commit(BASE, stop)
-        if base.commit is None:
-            return base
-        wrote = await self._shop.handle(
-            (GIT, "bundle", "create", "--quiet", "-", "HEAD", f"^{base.commit}"),
-            stop,
-            seconds=BUNDLE_SECONDS,
-            head=self._most,
-            # The hands have a home, and may have written there what a git obeys. This one is
-            # ELA's: it has no configuration but the copy's, which they cannot write.
-            also={"GIT_CONFIG_GLOBAL": "/dev/null"},
+        and a history that goes on from the last stage that was checked, or from the base when none
+        was. Anything else is refused, and nothing moves."""
+        names = await self._names(stop)
+        if isinstance(names, Taken):
+            return names
+        since = _since(names)
+        wrote = await self._hands_git(
+            ("bundle", "create", "--quiet", "-", "HEAD", f"^{since}"), stop
         )
         if wrote.stdout.total > self._most:
             return Taken(None, f"the work is more than {self._most} bytes")
         if wrote.ending is not Ending.EXITED or wrote.code != 0:
             if b"empty bundle" in wrote.stderr.head:
-                back = await self._each((("update-ref", WORK, base.commit),), stop)
-                return Taken(base.commit) if back is None else back
+                # Nothing after it: the copy is there, or somewhere before.
+                there = await self._hands_git(("rev-parse", "--verify", "HEAD^{commit}"), stop)
+                if there.code == 0 and _said(there) == since:
+                    back = await self._each((("update-ref", WORK, since),), stop)
+                    return Taken(since) if back is None else back
+                return _rewritten(names) if there.code == 0 else _refused(("rev-parse",), there)
+            known = await self._hands_git(("cat-file", "-e", since), stop)
+            if known.ending is Ending.EXITED and known.code != 0:  # thrown away by its own git
+                return _rewritten(names)
             return _refused(("bundle", "create"), wrote)
         arrived = self._shop.places.archive / f"arrived-{secrets.token_hex(8)}"
         arrived.write_bytes(wrote.stdout.head)
         try:
-            return await self._take_in(arrived, base.commit, stop)
+            return await self._take_in(arrived, names, stop)
         finally:
             arrived.unlink(missing_ok=True)
 
-    async def _take_in(self, bundle: Path, base: str, stop: Halt) -> Taken:
+    async def mark_checked(self, commit: str, stop: Halt) -> Taken:
+        """``commit`` passed its check: the last work that was taken out, and no other."""
+        names = await self._names(stop)
+        if isinstance(names, Taken):
+            return names
+        if names.get(WORK) != commit:
+            return Taken(None, "the commit is not the work that was taken out last")
+        wrong = await self._each((("update-ref", CHECKED, commit),), stop)
+        return Taken(commit) if wrong is None else wrong
+
+    async def _hands_git(self, arguments: tuple[str, ...], stop: Halt) -> Ran:
+        """One git of ELA's over the copy, in the hands' fence. They have a home, and may have
+        written there what a git obeys: this one has no configuration but the copy's, which they
+        cannot write."""
+        return await self._shop.handle(
+            (GIT, *arguments),
+            stop,
+            seconds=BUNDLE_SECONDS,
+            head=self._most,
+            also={"GIT_CONFIG_GLOBAL": "/dev/null"},
+        )
+
+    async def _names(self, stop: Halt) -> dict[str, str] | Taken:
+        """The names of ELA's repository and their commits. Read together, by a git that answers
+        for all of them: that one is not there is not that it could not be read."""
+        asked = ("for-each-ref", "--format=%(refname) %(objectname)", "refs/heads/")
+        ran = await self._shop.git(asked, stop)
+        if ran.code != 0:
+            return _refused(asked, ran)
+        names: dict[str, str] = {}
+        for line in _said(ran).splitlines():
+            name, _, names[name] = line.partition(" ")
+        if BASE not in names:
+            return Taken(None, "the repository of the project has no start")
+        return names
+
+    async def _take_in(self, bundle: Path, names: Mapping[str, str], stop: Halt) -> Taken:
         listed = await self._shop.git(("bundle", "list-heads", str(bundle)), stop)
         if listed.code != 0:
             return _refused(("bundle", "list-heads"), listed)
-        names = [line.split(" ", 1) for line in _said(listed).splitlines()]
-        if len(names) != 1 or names[0][1:] != ["HEAD"] or not _COMMIT.fullmatch(names[0][0]):
+        carried = [line.split(" ", 1) for line in _said(listed).splitlines()]
+        if len(carried) != 1 or carried[0][1:] != ["HEAD"] or not _COMMIT.fullmatch(carried[0][0]):
             return Taken(None, "the work does not carry one name, and that name HEAD")
-        commit = names[0][0]
-        for arguments in (
-            (
-                *("-c", "transfer.fsckObjects=true"),
-                *("fetch", "--quiet", "--no-tags", "--no-write-fetch-head", str(bundle), "HEAD"),
-            ),
-            ("merge-base", "--is-ancestor", base, commit),
-            ("update-ref", WORK, commit),
-        ):
-            ran = await self._shop.git(arguments, stop)
-            if ran.code != 0:
-                return _refused(arguments, ran)
-        return Taken(commit)
+        commit = carried[0][0]
+        fetch = ("fetch", "--quiet", "--no-tags", "--no-write-fetch-head", str(bundle), "HEAD")
+        wrong = await self._each((("-c", "transfer.fsckObjects=true", *fetch),), stop)
+        if wrong is not None:
+            return wrong
+        goes_on = ("merge-base", "--is-ancestor", _since(names), commit)
+        ran = await self._shop.git(goes_on, stop)
+        if ran.code != 0:  # 1 is git's «no»; anything else is a git that did not say
+            return _rewritten(names) if ran.code == 1 else _refused(goes_on, ran)
+        wrong = await self._each((("update-ref", WORK, commit),), stop)
+        return Taken(commit) if wrong is None else wrong
 
     async def _each(
         self, gestures: tuple[tuple[str, ...], ...], stop: Halt, *, reads: tuple[Path, ...] = ()
@@ -171,6 +213,18 @@ class Copies:
 
 def _said(ran: Ran) -> str:
     return ran.stdout.head.decode(errors="replace").strip()
+
+
+def _since(names: Mapping[str, str]) -> str:
+    """Where the work goes on from."""
+    return names.get(CHECKED, names[BASE])
+
+
+def _rewritten(names: Mapping[str, str]) -> Taken:
+    start = (
+        "the last stage that passed its check" if CHECKED in names else "the start of the project"
+    )
+    return Taken(None, f"the work does not go on from {start}", WORK_REWRITTEN)
 
 
 def _refused(arguments: tuple[str, ...], ran: Ran) -> Taken:

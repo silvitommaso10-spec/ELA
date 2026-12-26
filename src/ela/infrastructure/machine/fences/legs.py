@@ -26,6 +26,7 @@ from ela.ports import (
     MODEL_GONE,
     NO_NETWORK,
     NOT_ON_SUBSCRIPTION,
+    PLAN_UNKNOWN,
     PROVIDER_BUSY,
     RECORD_GONE,
     SESSION_BROKE,
@@ -39,9 +40,15 @@ QUESTIONS_MOST: Final = 4
 FIRST_PARTY: Final = "firstParty"
 """``apiProvider`` of an account of Anthropic's own service: no cloud provider in between."""
 PLANS: Final = frozenset({"Claude Pro", "Claude Max"})
-"""The plans of one person, as Claude Code names them. Closed: a key is «Claude API», and an account
-whose plan it does not know — one with no plan among them — is «Claude subscription» (measured on
-2026-12-25 with 2.1.358). A plan of an organization may be paid by use, and is not here."""
+"""The plans of one person, as Claude Code names them. Closed: an account whose plan it does not
+know — one with no plan among them — is «Claude subscription» (measured on 2026-12-25 with 2.1.358).
+A plan of an organization may be paid by use, and is not here. **Not measured**: how it names Ultra,
+which there is — the program has «Pro, Max, and Ultra plans» among its words, and no name of an
+account's with it (2026-12-26)."""
+A_KEY: Final = "Claude API"
+"""What Claude Code calls an account that is a key, and no plan at all."""
+PLAN_CHARS: Final = 60
+"""How much of the name of a plan ELA does not know is shown."""
 
 ASK: Final = Gesture(
     "ask",
@@ -117,10 +124,17 @@ def refused_start(
     Two fields of the account are read, by name. Beside them there is the user's address, and it is
     neither read nor written anywhere."""
     plan, provider = account.get("subscriptionType"), account.get("apiProvider")
-    if not isinstance(plan, str) or plan not in PLANS or provider != FIRST_PARTY:
+    named = " ".join(_inert(plan, PLAN_CHARS).split()) if isinstance(plan, str) else ""
+    if named in ("", A_KEY) or provider != FIRST_PARTY:
         return ErrorMetadata(
             code=NOT_ON_SUBSCRIPTION,
             message="Claude Code did not start on a subscription: nothing was asked of it",
+        )
+    if plan not in PLANS:
+        known = " and ".join(sorted(PLANS))
+        return ErrorMetadata(
+            code=PLAN_UNKNOWN,
+            message=f"the plan is «{named}», and ELA knows {known}: nothing was asked of it",
         )
     # Claude Code adds to its list whatever it was started with, as a model of its own name: a
     # model of the plan has a name for people that is not its id.

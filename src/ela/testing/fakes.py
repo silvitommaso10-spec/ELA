@@ -2896,6 +2896,7 @@ class FakeProjectSession:
         self.legs: list[ProjectLeg] = []
         self.opened: list[tuple[ProjectId, str | None]] = []
         self.taken: list[ProjectId] = []
+        self.checked: list[tuple[ProjectId, str]] = []
         self.stopped: list[ProjectId] = []
         self.swept = 0
         self.held = held
@@ -2930,6 +2931,10 @@ class FakeProjectSession:
     async def take_out(self, project: ProjectId) -> TakenWork | ErrorMetadata:
         self.taken.append(project)
         return TakenWork("0" * 40)
+
+    async def mark_checked(self, project: ProjectId, commit: str) -> ErrorMetadata | None:
+        self.checked.append((project, commit))
+        return None
 
     async def stop(self, project: ProjectId) -> bool:
         self.stopped.append(project)

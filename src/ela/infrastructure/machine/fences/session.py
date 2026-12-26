@@ -139,8 +139,17 @@ class FencedProjectSession:
         if not closed:
             return _NOT_CLOSED
         if taken.commit is None:
-            return ErrorMetadata(code=COPY_NOT_MADE, message=taken.why or "")
+            return ErrorMetadata(code=taken.code, message=taken.why or "")
         return TakenWork(taken.commit)
+
+    async def mark_checked(self, project: ProjectId, commit: str) -> ErrorMetadata | None:
+        try:
+            marked = await Copies(self._workshop(project)).mark_checked(commit, _Stop())
+        except OSError as error:
+            marked = Taken(None, f"{type(error).__name__}: {error.strerror}")
+        if marked.commit is None:
+            return ErrorMetadata(code=marked.code, message=marked.why or "")
+        return None
 
     async def stop(self, project: ProjectId) -> bool:
         shop = self._workshop(project)
@@ -391,6 +400,9 @@ class NoProjects:
         return _nothing_ran(self._error)
 
     async def take_out(self, project: ProjectId) -> TakenWork | ErrorMetadata:
+        return self._error
+
+    async def mark_checked(self, project: ProjectId, commit: str) -> ErrorMetadata | None:
         return self._error
 
     async def stop(self, project: ProjectId) -> bool:

@@ -87,7 +87,13 @@ parte del sì al progetto, che è del secondo blocco.
 
 **ELA non lancia mai il suo git su una copia che la sessione ha toccato**: un repository porta programmi nella sua configurazione, e git li avvia. La copia la fa
 una volta il git di ELA, dal niente, e una seconda volta è rifiutata; da lì la usano solo le mani. Il lavoro esce come **un fascio che le mani scrivono sulla loro uscita** — oggetti e un nome, nessuna
-configurazione, e nessuna di quelle che le mani si sono scritte in casa —, letto con un tetto, e il repository di ELA lo prende controllando gli oggetti, in un recinto che la copia non la vede. **Ventiquattro vettori di git**, ognuno fatto
+configurazione, e nessuna di quelle che le mani si sono scritte in casa —, letto con un tetto, e il repository di ELA lo prende controllando gli oggetti, in un recinto che la copia non la vede.
+
+**Una tappa controllata non si riscrive.** Il repository di ELA ha tre nomi: `base`, da dove il progetto è partito; `work`, l'ultimo lavoro uscito; e `checked`, l'ultimo commit che ha passato il suo controllo, che scrive
+solo ELA e che non c'è finché nessuno è passato. Il lavoro nuovo deve discendere da `checked`, o da `base` se `checked` non c'è; se no non se ne prende niente (`project.work_rewritten`). Un `amend`, un `reset`, un ramo che
+riparte da capo sotto una tappa passata finiscono così. Dentro la tappa in corso la sessione riscrive come vuole. **Se ELA non riesce a leggere quei nomi non prende niente**: non saperlo non è «nessuno è passato».
+
+**Ventiquattro vettori di git**, ognuno fatto
 scattare dentro il recinto delle mani, non hanno lasciato un segno fuori (`tests/infrastructure/machine/fences/test_git_vectors.py`). Il repository dell'utente è solo letto.
 
 Nelle mani non si creano, con qualunque maiuscola, i nomi `.git`, `.claude`, `.mcp.json` e `HEAD`, né una cartella dentro il `.git` della copia: `git rebase`, che ne vuole una, nella copia non va. Il
@@ -100,7 +106,8 @@ progetto, il testo, le istruzioni, il modello, la sessione da riprendere —, e 
 
 **Prima della prima parola ELA legge tre cose**: dal kernel, che il processo sia nel recinto; da Claude Code, che il conto sia un abbonamento, e che il modello
 sia fra i suoi. **I piani ammessi sono due, `Claude Pro` e `Claude Max`**: una chiave si presenta come «Claude API», un piano di un'organizzazione può essere pagato a consumo, e un piano che Claude
-Code non conosce si chiama «Claude subscription». ELA non prosegue mai con una chiave (`project.not_on_subscription`), e non sceglie un altro modello (`project.model_gone`).
+Code non conosce si chiama «Claude subscription». ELA non prosegue mai con una chiave (`project.not_on_subscription`), e non sceglie un altro modello (`project.model_gone`). **Un piano fuori dai due la ferma lo stesso, detto con il nome che
+ELA ha letto** (`project.plan_unknown`): «non è un abbonamento» sarebbe falso. **NON MISURATO: come Claude Code chiama Ultra.** Che ci sia lo dice il binario del lock («Pro, Max, and Ultra plans»); il nome che dà a un conto Ultra lì non si trova.
 **E un sì all'abbonamento non è un sì al consumo**: un conto può avere acceso l'uso extra, e allora, finita la finestra, il fornitore va avanti a pagamento e Claude Code lavora senza
 fermarsi. Lo scrive in un campo, ed ELA lì finisce la sessione (`project.limits_reached`), prima della chiamata dopo.
 
@@ -120,14 +127,16 @@ Claude Code scrive accanto ai messaggi non arriva a nessuno: può avere dentro p
 | `fetch` | `fetch` | chiede un pacchetto a chi scarica (§5) |
 | `ask` | nessun processo | si ferma e chiede all'utente (§9) |
 
-**Come finisce una gamba**: da sé, o con uno di questi codici e nessun altro. `project.copy_not_made` non è di una gamba: è della copia, quando si fa e quando il lavoro ne esce.
+**Come finisce una gamba**: da sé, o con uno di questi codici e nessun altro. `project.copy_not_made` e `project.work_rewritten` non sono di una gamba: sono della copia, quando si fa e quando il lavoro ne esce.
 
 | Codice | Che cosa vuol dire |
 |---|---|
 | `project.no_fence` | questa macchina non ha un recinto, o non ha il Claude Code del lock |
 | `project.fence_not_held` | il recinto non tiene, o una cartella non è quella di ELA: niente è partito |
 | `project.copy_not_made` | la copia non si è fatta, o il lavoro non ne è uscito |
+| `project.work_rewritten` | il lavoro non discende dall'ultima tappa controllata: non se ne prende niente |
 | `project.not_on_subscription` | non è un abbonamento |
+| `project.plan_unknown` | è un piano che ELA non conosce, detto con il suo nome |
 | `project.model_gone` | il modello scelto non c'è più |
 | `project.login_expired` | non c'è un login, o il fornitore non lo prende |
 | `project.limits_reached` | la finestra del piano è finita; torna da sé, all'ora detta. Anche quando il fornitore andrebbe avanti a pagamento |
@@ -193,7 +202,7 @@ Port introdotti:
 
 | Port | Spec | Modalità | Membri |
 |---|---|---|---|
-| `ProjectSession` | §19, §24, §27 | async | `open`, `work`, `take_out`, `stop`, `sweep` |
+| `ProjectSession` | §19, §24, §27 | async | `open`, `work`, `take_out`, `mark_checked`, `stop`, `sweep` |
 | `QuestionStore` | §30, §62 | async | `add`, `get`, `open`, `of_session`, `unheard`, `record_answer`, `mark_heard` |
 
 ## Conseguenze
