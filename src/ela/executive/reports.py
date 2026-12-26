@@ -1,0 +1,147 @@
+"""What the user reads when a session is over (M14.7, ADR 0084 §7; T2, decision 134).
+
+**The facts are ELA's and the prose is the session's**, and a report keeps the two apart: how long
+it took, what the check said, what is done and what is left come from what happened, and ``says`` is
+what the session wrote, whoever reads it.
+
+A report is no fact and is kept nowhere: it is read from the facts of the project, so it cannot say
+something else. **The reports divide the whole story**: each one goes from the beginning of a
+session that plans or works to the beginning of the next, and what ELA did in between — the check,
+the pictures — is of the session it was about. So what they cost adds up to what the project does.
+"""
+
+from __future__ import annotations
+
+from collections.abc import Sequence
+from dataclasses import dataclass
+from datetime import datetime
+from decimal import Decimal
+from itertools import pairwise
+
+from ela.domain import (
+    LegBegan,
+    LegEnded,
+    LegNamed,
+    LegTrade,
+    PlanProposed,
+    PlanWindow,
+    ProjectEvent,
+    Question,
+    SessionChoice,
+    StageChecked,
+    StageStopped,
+)
+from ela.executive.moves import plan_of, stages_closed, waiting
+from ela.executive.standing import ProjectStanding, choices_of, cost_of, windows_of
+
+__all__ = ["Report", "reports_of"]
+
+
+@dataclass(frozen=True, slots=True)
+class Report:
+    """One session, from its beginning to its end, with what ELA did about it.
+
+    ``reason`` is the code of why it did not go as it must; ``proposed`` whether it wrote the goal
+    and the roadmap, and ``finished`` whether it said that its stage is: ``checked`` is what counts
+    of that. ``done`` and ``left`` are the titles of the stages, as they were when the next session
+    began.
+    ``to_choose`` are the questions that were asked meanwhile and still wait, ``answered`` how many
+    do not. ``worked`` and ``slept`` are seconds: the Mac's sleep is not work."""
+
+    trade: LegTrade
+    stage: int | None
+    began: datetime
+    ended: datetime
+    reason: str | None
+    proposed: bool
+    finished: bool
+    commit: str | None
+    checked: StageChecked | None
+    done: tuple[str, ...]
+    left: tuple[str, ...]
+    to_choose: tuple[Question, ...]
+    answered: int
+    choices: tuple[SessionChoice, ...]
+    windows: tuple[PlanWindow, ...]
+    cost: Decimal | None
+    worked: float
+    slept: float
+    says: str
+
+
+def reports_of(standing: ProjectStanding) -> tuple[Report, ...]:
+    """The reports of a project, the last session first. One that is still at work has none."""
+    events = standing.events
+    found = [
+        _report(standing, begin, end) for begin, end in pairwise([*_begins(events), len(events)])
+    ]
+    return tuple(one for one in reversed(found) if one is not None)
+
+
+def _begins(events: Sequence[ProjectEvent]) -> list[int]:
+    """Where in the story each session begins. The legs of the same one that follow each other are
+    one, and a leg that never said its name is one by itself."""
+    names = {
+        one.fact.number: one.fact.session_id
+        for one in events
+        if isinstance(one.fact, LegNamed | LegEnded) and one.fact.session_id is not None
+    }
+    begins: list[int] = []
+    last: tuple[LegTrade, int | None, str] | None = None
+    for place, event in enumerate(events):
+        leg = event.fact
+        if not isinstance(leg, LegBegan) or leg.trade is LegTrade.CHECK:
+            continue
+        name = names.get(leg.number) or leg.resumed or f"leg {leg.number}"
+        if (leg.trade, leg.stage, name) != last:
+            begins.append(place)
+        last = (leg.trade, leg.stage, name)
+    return begins
+
+
+def _report(standing: ProjectStanding, begin: int, end: int) -> Report | None:
+    events, of_it = standing.events[:end], standing.events[begin:end]
+    facts = [one.fact for one in of_it]
+    legs = [one for one in facts if isinstance(one, LegBegan) and one.trade is not LegTrade.CHECK]
+    ends = {one.fact.number: (one.at, one.fact) for one in of_it if isinstance(one.fact, LegEnded)}
+    if legs[-1].number not in ends:
+        return None
+    ended, last = ends[legs[-1].number]
+    checks = [one for one in facts if isinstance(one, StageChecked)]
+    asked = {one for _, leg in ends.values() for one in leg.asked}
+    asked |= {one.question_id for one in facts if isinstance(one, StageStopped)}
+    still = {one.id for one in waiting(standing.events, standing.questions)}
+    proposed = plan_of(events)
+    titles = () if proposed is None else tuple(one.title for one in proposed.plan.stages)
+    closed = stages_closed(events)
+    slept = sum(leg.slept for _, leg in ends.values())
+    return Report(
+        trade=legs[0].trade,
+        stage=legs[0].stage,
+        began=of_it[0].at,
+        ended=ended,
+        reason=last.code,
+        proposed=any(isinstance(one, PlanProposed) for one in facts),
+        finished=last.done,
+        commit=last.commit,
+        checked=checks[-1] if checks else None,
+        done=titles[:closed],
+        left=titles[closed:],
+        to_choose=tuple(one for one in standing.questions if one.id in asked & still),
+        answered=len(asked - still),
+        choices=choices_of(of_it),
+        windows=windows_of(of_it),
+        cost=_added(standing, begin, end),
+        worked=max(0.0, sum(leg.seconds for _, leg in ends.values()) - slept),
+        slept=slept,
+        says=last.text,
+    )
+
+
+def _added(standing: ProjectStanding, begin: int, end: int) -> Decimal | None:
+    """What the project cost more in this part of its story: a session that goes on says the whole
+    of it again, so what it says cannot be summed. ``None`` where nobody said anything."""
+    events, none = standing.events, Decimal(0)
+    if cost_of(events[begin:end]) is None:
+        return None
+    return (cost_of(events[:end]) or none) - (cost_of(events[:begin]) or none)

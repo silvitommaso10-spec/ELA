@@ -8,7 +8,7 @@ the user is in it**: those are shown apart, by who composes the page, and seen t
 
 from __future__ import annotations
 
-from collections.abc import Iterable, Mapping
+from collections.abc import Iterable, Mapping, Sequence
 from datetime import datetime
 from decimal import Decimal
 from types import MappingProxyType
@@ -23,6 +23,7 @@ from ela.api.schemas import (
     PicturedOut,
     ProjectOut,
     QuestionAnswerIn,
+    ReportOut,
 )
 from ela.domain import (
     LegTrade,
@@ -64,6 +65,9 @@ __all__ = [
     "pictures_said",
     "now",
     "plan_used",
+    "report_said",
+    "report_title",
+    "reports_left_out",
     "stages_done",
 ]
 
@@ -235,6 +239,74 @@ def choice_said(one: SessionChoice) -> str:
     """Something a session chose by itself, in its words: what, why, and what it left."""
     parts = [one.what, one.why, f"invece di: {one.instead_of}" if one.instead_of else ""]
     return visible("; ".join(part for part in parts if part), lines=False)
+
+
+def report_title(one: ReportOut) -> str:
+    """What the session was about."""
+    if one.stage is None:
+        return "L'obiettivo e la roadmap"
+    title = (*one.done, *one.left)[one.stage - 1 : one.stage]
+    return visible(f"Tappa {one.stage}: {''.join(title)}", lines=False)
+
+
+def report_said(one: ReportOut) -> tuple[tuple[str, str], ...]:
+    """The facts of a session that is over, one by one (T2): what is done, what is left, what the
+    user has to choose, what it used and how long the Mac slept. They are ELA's; the titles of the
+    stages are a session's."""
+    slept = f"; il Mac ha dormito {_long(one.slept)}" if one.slept >= 60 else ""
+    said = [
+        ("Quando", f"dal {at(one.began)}: {_long(one.worked)} di lavoro{slept}"),
+        ("Com'è finita", _how_it_ended(one)),
+    ]
+    if one.stage is not None:
+        checked = "non passato" if one.checked is False else "non c'è ancora"
+        said.append(("Il suo controllo", "passato" if one.checked else checked))
+    if one.done or one.left:
+        said.append(("Fatto", _titles(one.done, "niente ancora")))
+        said.append(("Manca", _titles(one.left, "niente")))
+    said.append(("Da scegliere", _to_choose(one)))
+    said.extend(plan_used(one.windows))
+    if one.cost is not None:
+        said.append(("Consumo dichiarato", cost_said(one.cost)))
+    return tuple(said)
+
+
+def _how_it_ended(one: ReportOut) -> str:
+    if one.reason is not None:
+        return f"non come doveva: {one.reason}"
+    if one.proposed:
+        return "ha proposto l'obiettivo e la roadmap"
+    if one.finished:
+        return "ha detto che la tappa è finita"
+    return "si è fermata a chiedere" if one.to_choose or one.answered else "senza dire com'è andata"
+
+
+def _titles(titles: Sequence[str], none: str) -> str:
+    return "; ".join(visible(one, lines=False) for one in titles) or none
+
+
+def _to_choose(one: ReportOut) -> str:
+    waits, given = len(one.to_choose), one.answered
+    if waits:
+        return "una domanda ti aspetta" if waits == 1 else f"{waits} domande ti aspettano"
+    if given:
+        return "niente: alla domanda che c'era è già stato risposto"
+    return "niente"
+
+
+def _long(seconds: float) -> str:
+    """A time in the words of a person: hours and minutes."""
+    minutes = round(seconds / 60)
+    if minutes < 1:
+        return "meno di un minuto"
+    hours, minutes = divmod(minutes, 60)
+    parts = [("un'ora" if hours == 1 else f"{hours} ore") if hours else ""]
+    parts.append(("un minuto" if minutes == 1 else f"{minutes} minuti") if minutes else "")
+    return " e ".join(part for part in parts if part)
+
+
+def reports_left_out(shown: int, there: int) -> str:
+    return f"Qui ci sono gli ultimi {shown}, di {there}."
 
 
 def pictures_said(pictured: PicturedOut) -> str:

@@ -277,5 +277,5 @@ def test_the_totals_are_the_ones_of_the_tree() -> None:
 
 def test_what_is_not_there_yet_is_named_and_the_command_line_says_the_bell_is_silent() -> None:
     """The day a piece of the second half is there, this ADR says so."""
-    assert "**La metà B non c'è tutta**: mancano gli avvisi e i resoconti" in adr_text()
+    assert "**La metà B non c'è tutta**: mancano gli avvisi" in adr_text()
     assert "NO_BELL" in (SRC / "cli" / "projects.py").read_text(encoding="utf-8")

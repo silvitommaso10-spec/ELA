@@ -8,7 +8,7 @@ import asyncio
 import json
 import re
 from collections.abc import AsyncIterator, Callable, Coroutine
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from pathlib import Path
 from typing import Any
 from uuid import UUID
@@ -31,12 +31,15 @@ from ela.domain import (
     PlanWindow,
     Project,
     ProjectId,
+    QuestionCause,
     SessionChoice,
 )
 from ela.executive.disclosure import LINKS, where_it_goes
 from ela.executive.roadmap import files
 from ela.ports import (
     FENCE_NOT_HELD,
+    NO_FENCE,
+    AskedQuestion,
     FileDiff,
     FoundFolder,
     Pictured,
@@ -47,7 +50,7 @@ from tests.api.projects import Served, serving
 from tests.cli.support import LoopTransport, plain
 from tests.composition.support import create_schema, database_url, declare
 from tests.domain.projects import PROJECT
-from tests.executive.rig import broke, done, end, judged, planned, shows
+from tests.executive.rig import asks, broke, done, end, judged, planned, shows
 from tests.executive.told import ONE, PLAN, TWO
 
 MODEL = "claude-opus-5-6"
@@ -205,6 +208,39 @@ async def test_a_stage_without_a_picture_does_not_say_where_they_are(ela: Termin
     await ela("yes", project, "--confirm")
     said = (await ela("show", project)).stdout
     assert "no picture: index.html: no" in said and WHERE_THE_PICTURES_ARE not in said
+
+
+async def test_the_last_session_that_is_over_is_told_with_its_own_words_apart(
+    ela: Terminal,
+) -> None:
+    project = await ela.proposed()
+    planned_it = plain((await ela("show", project)).stdout)
+    assert "the last session\n" in planned_it and "proposed the goal and the roadmap" in planned_it
+    looked = shows("second", "index.html")
+    said_it = FakeLeg(replace(looked.end, text=f"ho finito\n{DECEIT}"))
+    ela.served.sessions.ends = [done(), judged(), said_it, judged()]
+    await ela("yes", project, "--confirm")
+    shown = (await ela("show", project)).stdout
+    said = plain(shown)
+    assert "the last session (2 before it, with --json)" in said
+    assert "stage 2" in said and "it says that the stage is done" in said
+    assert "1, in `ela question list`" in said and "\u202e" not in shown
+    assert "  | ho finito" in said and "state    done: every stage" not in "".join(of_ela(shown))
+
+
+async def test_how_the_last_session_ended_is_said_whatever_it_was(ela: Terminal) -> None:
+    ela.served.sessions.ends = [asks(AskedQuestion(QuestionCause.TO_BEGIN, "Di che colore?", ()))]
+    project = await ela.born()
+    await ela("model", project, MODEL, "--confirm")
+    assert "it stopped to ask" in plain((await ela("show", project)).stdout)
+    ela.served.sessions.ends = [broke(NO_FENCE)]
+    broken = await ela.born()
+    await ela("model", broken, MODEL, "--confirm")
+    assert re.search(rf"ended +{NO_FENCE}\n", plain((await ela("show", broken)).stdout))
+    one = json.loads((await ela("show", project, "--json")).stdout)["reports"][0]
+    silent = {**one, "to_choose": [], "slept": 600.0}
+    told = projects._report([silent])  # noqa: SLF001
+    assert "it did not say how it went" in told and "the Mac slept 10" in told
 
 
 async def test_the_json_is_the_answer_of_the_api(ela: Terminal) -> None:

@@ -11,6 +11,7 @@ import asyncio
 import re
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
+from dataclasses import replace
 from decimal import Decimal
 from pathlib import Path
 from typing import Any
@@ -20,13 +21,13 @@ from uuid import UUID, uuid4
 import pytest
 from httpx import AsyncClient, Response
 
-from ela.api import console_projects, project_words
+from ela.api import console_projects, project_parts, project_words
 from ela.api.console_projects import OFF_THE_PHONE, ON_THE_PHONE
 from ela.api.pages import CONTENT_SECURITY_POLICY, WITH_PICTURES
-from ela.api.project_parts import ROWS
+from ela.api.project_parts import REPORTS_MOST, ROWS
 from ela.api.project_words import AT_THE_MAC, NO_PROJECTS, NOTHING_CHANGED
 from ela.api.projects import ALL_AT_THE_END
-from ela.api.schemas import CheckOut, FileDiffOut, GoingOut, ProjectOut
+from ela.api.schemas import CheckOut, FileDiffOut, GoingOut, ProjectDetail, ProjectOut, ReportOut
 from ela.api.security import CONSOLE_ROUTES
 from ela.domain import (
     ChangeAsked,
@@ -750,6 +751,106 @@ async def test_a_picture_nobody_took_of_this_project_is_not_there(
     ):
         got = await mac.get("/console/project/picture", params={"id": of, "picture": named})
         assert got.status_code == 404 and got.headers["content-type"].startswith("text/html")
+
+
+# The reports ------------------------------------------------------------------------------------
+
+
+def reports_in(element: markup.Element) -> list[str]:
+    """The reports of a page, each with all it says."""
+    whole = [
+        text_of(one)
+        for one in element.walk()
+        if "ela-panel--inset" in (one.get("class") or "") and "Com'è finita" in text_of(one)
+    ]
+    return whole
+
+
+async def test_a_session_that_is_over_has_its_report_with_whose_words_are_whose(
+    served: Served, mac: AsyncClient
+) -> None:
+    ends = {
+        "choices": (SessionChoice(what="ho scelto HTML", why="basta"),),
+        "windows": (PlanWindow(name="five_hour", used=0.25),),
+        "declared_cost": "0.25",
+    }
+    first = FakeLeg(replace(end("worker", done=True, **ends), text=f"ho fatto il conto {BAD}"))
+    project = await agreed(served, first, judged(), shows("second", "index.html"), judged())
+    seen = await page(mac, "/console/project", id=project)
+    second, one, plan = reports_in(seen)
+    assert "Tappa 2: La pagina" in second and "Fatto Il conto Manca La pagina" in second
+    assert "una domanda ti aspetta" in second and "Consumo" not in second
+    for said in (
+        *("Tappa 1: Il conto", "ha detto che la tappa è finita", "Il suo controllo passato"),
+        *("Da scegliere niente", "Piano, five_hour usato al 25%", "circa 0.25 $", "di lavoro"),
+        *("Che cosa ha scelto da sola ho scelto HTML; basta", "Con le parole della sessione"),
+    ):
+        assert said in one, said
+    assert "L'obiettivo e la roadmap" in plan and "controllo" not in plan
+    assert "ho fatto il conto" in " ".join(framed(seen)) and found(seen, "script") == []
+
+
+async def test_only_the_last_reports_are_on_the_page_and_it_says_how_many_there_are(
+    served: Served, mac: AsyncClient
+) -> None:
+    whole = await shown(served, await agreed(served, done(), judged(), done("second"), judged()))
+    detail = ProjectDetail.model_validate(whole)
+    many = detail.model_copy(update={"reports": detail.reports[:1] * (REPORTS_MOST + 2)})
+    seen = markup.parse(str(project_parts.reports("command-center", many)))
+    assert len(reports_in(seen)) == REPORTS_MOST
+    assert f"gli ultimi {REPORTS_MOST}, di {REPORTS_MOST + 2}" in text_of(seen)
+    assert "gli ultimi" not in str(project_parts.reports("command-center", detail))
+
+
+def report(**what: Any) -> ReportOut:
+    bare: dict[str, Any] = {
+        **{
+            "trade": LegTrade.WORK,
+            "stage": 1,
+            "reason": None,
+            "proposed": False,
+            "finished": False,
+        },
+        **{"began": "2026-12-26T10:00:00Z", "ended": "2026-12-26T10:05:00Z", "commit": None},
+        **{"checked": None, "done": (), "left": ("a", "b"), "to_choose": (), "answered": 0},
+        **{"choices": (), "windows": (), "cost": None, "worked": 300.0, "slept": 0.0, "says": ""},
+    }
+    return ReportOut(**{**bare, **what})
+
+
+@pytest.mark.parametrize(
+    ("what", "name", "said"),
+    [
+        ({}, "Com'è finita", "senza dire com'è andata"),
+        ({"answered": 1}, "Com'è finita", "si è fermata a chiedere"),
+        ({"reason": "project.silent"}, "Com'è finita", "non come doveva: project.silent"),
+        ({"finished": True}, "Il suo controllo", "non c'è ancora"),
+        ({"checked": False}, "Il suo controllo", "non passato"),
+        ({"answered": 1}, "Da scegliere", "niente: alla domanda che c'era è già stato risposto"),
+        ({"to_choose": (uuid4(), uuid4())}, "Da scegliere", "2 domande ti aspettano"),
+        ({}, "Fatto", "niente ancora"),
+        ({"done": ("a", "b"), "left": ()}, "Manca", "niente"),
+        ({"left": ("a\u202e",)}, "Manca", "a\\u202e"),
+    ],
+)
+def test_the_facts_of_a_report_are_said_in_the_words_of_the_pages(
+    what: dict[str, Any], name: str, said: str
+) -> None:
+    assert dict(project_words.report_said(report(**what)))[name] == said
+
+
+@pytest.mark.parametrize(
+    ("worked", "slept", "said"),
+    [
+        (20, 0, "meno di un minuto di lavoro"),
+        (70, 50, "un minuto di lavoro"),
+        (300, 3_600, "5 minuti di lavoro; il Mac ha dormito un'ora"),
+        (7_500, 90_000, "2 ore e 5 minuti di lavoro; il Mac ha dormito 25 ore"),
+    ],
+)
+def test_how_long_it_took_is_said_and_the_sleep_apart(worked: int, slept: int, said: str) -> None:
+    when = dict(project_words.report_said(report(worked=worked, slept=slept)))["Quando"]
+    assert when.endswith(f": {said}")
 
 
 # The words, one by one --------------------------------------------------------------------------

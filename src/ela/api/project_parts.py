@@ -22,6 +22,7 @@ from ela.api.schemas import (
     ProjectDetail,
     ProjectOut,
     QuestionOut,
+    ReportOut,
     StageOut,
 )
 from ela.domain import PictureSize, QuestionCause, visible
@@ -29,6 +30,7 @@ from ela.executive.standing import StageState
 
 __all__ = [
     "NOTHING",
+    "REPORTS_MOST",
     "ROWS",
     "changed",
     "choices",
@@ -38,6 +40,7 @@ __all__ = [
     "pair",
     "pictures",
     "question",
+    "reports",
     "rows",
     "stage",
     "text_field",
@@ -46,6 +49,8 @@ __all__ = [
     "whole",
 ]
 
+REPORTS_MOST: Final = 10
+"""How many reports a page has: a project of many days has many, and the last ones are read."""
 ROWS: Final = 24
 """How many lines of a text are seen at once, at most: the field scrolls."""
 NOTHING: Final = pages.joined(())
@@ -88,6 +93,7 @@ def whole(here: str, found: ProjectDetail) -> Mapping[str, Any]:
             if found.roadmap
             else pages.fragment(here, "empty", text=project_words.NO_ROADMAP),
             "choices": choices(here, found),
+            "reports": reports(here, found),
         }
     )
 
@@ -257,6 +263,35 @@ def choices(here: str, found: ProjectDetail) -> pages.Markup:
     if not said:
         return NOTHING
     return pages.fragment(here, "project-choices", lines=lines_of(here, said))
+
+
+def reports(here: str, found: ProjectDetail) -> pages.Markup:
+    """The last sessions that are over, the last first; nothing for none. The facts are ELA's; what
+    a session chose and what it wrote are in frames of their own, which say whose they are."""
+    shown = found.reports[:REPORTS_MOST]
+    if not shown:
+        return NOTHING
+    left = len(found.reports) - len(shown)
+    return pages.fragment(
+        here,
+        "project-reports",
+        reports=pages.joined(_report(here, one) for one in shown),
+        left=lines_of(here, [project_words.reports_left_out(len(shown), len(found.reports))])
+        if left
+        else NOTHING,
+    )
+
+
+def _report(here: str, one: ReportOut) -> pages.Markup:
+    chose = "\n".join(project_words.choice_said(choice) for choice in one.choices)
+    return pages.fragment(
+        here,
+        "project-report",
+        title=project_words.report_title(one),
+        pairs=pages.joined(pair(here, name, said) for name, said in project_words.report_said(one)),
+        choices=theirs(here, "Che cosa ha scelto da sola", chose),
+        says=theirs(here, "Con le parole della sessione", one.says),
+    )
 
 
 def file_of(here: str, place: int, one: FileDiffOut) -> pages.Markup:

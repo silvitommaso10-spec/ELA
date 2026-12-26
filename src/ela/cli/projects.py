@@ -15,7 +15,7 @@ import asyncio
 import contextlib
 import signal
 import sys
-from collections.abc import Mapping
+from collections.abc import Mapping, Sequence
 from enum import StrEnum
 from pathlib import Path
 from typing import Annotated, Any, Final
@@ -309,6 +309,37 @@ def _stage(stage: Mapping[str, Any]) -> str:
     return "\n".join(lines)
 
 
+def _how_it_ended(report: Mapping[str, Any]) -> str:
+    if report["proposed"]:
+        return "it proposed the goal and the roadmap"
+    if report["finished"]:
+        return "it says that the stage is done"
+    asked = report["to_choose"] or report["answered"]
+    return "it stopped to ask" if asked else "it did not say how it went"
+
+
+def _report(reports: Sequence[Mapping[str, Any]]) -> str:
+    """The last session that is over: what ELA read, then what the session wrote, behind its
+    mark."""
+    one = reports[0]
+    what = "the goal and the roadmap" if one["stage"] is None else f"stage {one['stage']}"
+    minutes, slept = round(one["worked"] / 60), round(one["slept"] / 60)
+    waits = len(one["to_choose"])
+    rows = [
+        ("about", what),
+        ("worked", f"{minutes} minutes" + (f", and the Mac slept {slept}" if slept else "")),
+        ("ended", one["reason"] or _how_it_ended(one)),
+        ("done", "; ".join(map(in_line, one["done"])) or "nothing yet"),
+        ("left", "; ".join(map(in_line, one["left"])) or "nothing"),
+        ("choose", f"{waits}, in `ela question list`" if waits else "nothing"),
+    ]
+    if one["checked"] is not None:
+        rows.insert(3, ("checked", "yes" if one["checked"] else "no"))
+    earlier = f" ({len(reports) - 1} before it, with --json)" if len(reports) > 1 else ""
+    said = [f"the last session{earlier}", fields(rows)]
+    return "\n".join([*said, theirs(one["says"])] if one["says"] else said)
+
+
 @app.command("show")
 @handled
 def show(project: Which, as_json: Json = False) -> None:
@@ -323,6 +354,8 @@ def show(project: Which, as_json: Json = False) -> None:
         asked = ("what", "why", "instead_of")
         chosen = ["; ".join(in_line(one[s]) for s in asked if one[s]) for one in payload["choices"]]
         parts.append("\n".join(["what the sessions chose by themselves", *map(theirs, chosen)]))
+    if payload["reports"]:
+        parts.append(_report(payload["reports"]))
     if payload["windows"]:
         used = (
             f"  {in_line(one['name'])}: "

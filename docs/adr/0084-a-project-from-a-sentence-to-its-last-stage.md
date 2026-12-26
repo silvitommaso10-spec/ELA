@@ -295,6 +295,10 @@ parole di Claude Code o del progetto stanno in un campo a parte, e la CLI mette 
 **Quanto è costato** (decisione 128) lo dice `cost`, e una funzione sola lo conta, `cost_of`. Claude Code dichiara a ogni gamba il costo di **tutta** la sessione: si prende l'ultimo di ogni sessione e si sommano le sessioni. Una sessione ripresa due volte conta una volta. È ciò che costerebbe a
 consumo, e nessuno lo addebita. **Le finestre del piano** (decisione 127) vengono dalla mappa che Claude Code manda per intero, ognuna col suo nome, la parte usata e l'ora in cui torna: il campo che l'SDK offre per una sola finestra nella prova vera era vuoto a ogni gamba.
 
+**Alla fine di ogni sessione c'è un resoconto** (decisione 134): che cosa è fatto, che cosa manca, che cosa ha da scegliere l'utente, ciò che la sessione ha scelto da sola, che cosa ha detto il suo controllo, quanto ha lavorato, quanto il Mac ha dormito, le finestre e il consumo. **I fatti li scrive ELA, e la prosa è della
+sessione**: sta in una cornice sua, che lo dice. **Non è un fatto e non si salva**: lo legge ogni volta `reports_of` dai fatti del progetto, e non può dire un'altra cosa. **I resoconti dividono tutta la storia**: ognuno va dall'inizio di una sessione che propone o lavora all'inizio di quella dopo, e ciò che ELA fa in mezzo — il
+controllo, le foto — è di quella di cui parla. Così i loro consumi sommati fanno quello del progetto. Una sessione che riprende dopo una domanda è una sola; una ancora al lavoro non ne ha.
+
 **Un progetto che non si legge non nasconde gli altri** (decisione 116) — i suoi fatti, o una sua domanda, li ha scritti una ELA più nuova. In `GET /projects` c'è, con la sua frase, `stopped` e il codice `project.unreadable`; in `GET /questions` sta in un
 elenco a parte, perché di lui nessuno sa se chiede qualcosa. Accanto c'è che cosa non si legge: il nome del fatto che ELA non conosce, e mai ciò che c'è dentro. ELA non ne tocca niente. Chi chiede proprio quello riceve la stessa ragione.
 
@@ -385,7 +389,7 @@ lascia il suo gruppo finisce con lui. **Nessun limite è messo sull'utente del M
 ### 9. Le pagine del progetto
 
 **Il Command Center ha una settima vista**, i progetti (decisione 132). Per ognuno, prima di tutto il resto, **una parola** — *lavora*, *aspetta te*, *aspetta altro*, *ferma*, *finito*, *chiuso* — e che cosa sta facendo adesso. Poi l'obiettivo, le tappe con il loro controllo, la
-domanda con le foto, il diff, ciò che le sessioni hanno scelto da sole, le finestre del piano e il costo dichiarato. La casa ha una tessera, che conta quelli che aspettano l'utente; e un progetto che lo aspetta è una domanda che aspetta anche per la sfera. Il disegno è di [M17.4](../milestones/M17.4.md).
+domanda con le foto, il diff, ciò che le sessioni hanno scelto da sole, i resoconti — gli ultimi dieci, e dice quanti sono —, le finestre del piano e il costo dichiarato. La casa ha una tessera, che conta quelli che aspettano l'utente; e un progetto che lo aspetta è una domanda che aspetta anche per la sfera. Il disegno è di [M17.4](../milestones/M17.4.md).
 
 **È la prima volta che una pagina mostra un contenuto prodotto da un lavoro**, e rivede apertamente ADR 0044 §5. Per questo ogni blocco di parole che non sono di ELA — la frase, l'obiettivo, una tappa, una domanda, ciò che dice chi giudica — sta in una cornice che dice di chi sono, riga per riga, con ogni carattere che inganna
 reso visibile. Un diff e i due file stanno in un campo che si legge soltanto. **Una domanda dice chi la fa**, e quella di una sessione dice anche che lì ELA non chiede mai una password. La tabella di `visible` non aveva i due separatori U+2028 e U+2029, che aprono una riga che nessuno vede aprirsi: ora li ha, per tutte
@@ -449,7 +453,7 @@ contratti di import-linter restano **sedici**, le identità del middleware **sei
 
 ### Ciò che questo ADR dichiara e non risolve
 
-- **La metà B non c'è tutta**: mancano gli avvisi e i resoconti. **Per i progetti la campanella non suona**, e la CLI lo dice ogni volta che ELA comincia a lavorare da sola.
+- **La metà B non c'è tutta**: mancano gli avvisi. **Per i progetti la campanella non suona**, e la CLI lo dice ogni volta che ELA comincia a lavorare da sola.
 - **Un comando che riserva tutto il disco in una chiamata sola** non si ferma in tempo: sei gigabyte in 62 millesimi, meno di uno sguardo. Lo sguardo dopo lo finisce, ma per quell'attimo il disco è pieno, e lo spazio torna quando il file si cancella.
 - **Fra il limite della memoria e la fine del comando il Mac può rallentare**: la regola lascia all'utente la sua metà, e non promette che non se ne accorga.
 - **Chi giudica può sbagliare.** Non ha scritto quel codice, ma può essere lo stesso modello; e le parole del progetto, anche fra le due righe, le legge. Ciò che tiene sono i test di tutte le tappe, i commit guardati prima, e l'occhio dell'utente dove c'è qualcosa da vedere.

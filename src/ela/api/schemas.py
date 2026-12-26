@@ -111,6 +111,7 @@ from ela.executive.moves import (
     plan_of,
     waiting,
 )
+from ela.executive.reports import Report, reports_of
 from ela.executive.standing import (
     ProjectStanding,
     StageNow,
@@ -603,10 +604,46 @@ def _named(model: type[BaseModel], entity: BaseModel) -> dict[str, Any]:
     return {one: getattr(entity, one) for one in model.model_fields if one in fields}
 
 
+class ReportOut(BaseModel):
+    """A session that is over (T2). Everything is ELA's, read from what happened, but ``says``,
+    ``choices`` and the titles in ``done`` and ``left``: those are a session's words, content to be
+    shown inert. ``reason`` is the code of why it did not go as it must, and ``checked`` what the
+    check said of its work, ``None`` while there is none; ``cost`` what the project cost more with
+    it, the ones who checked it included; ``worked`` and ``slept`` are seconds."""
+
+    trade: LegTrade
+    stage: int | None
+    began: datetime
+    ended: datetime
+    reason: str | None
+    proposed: bool
+    finished: bool
+    commit: str | None
+    checked: bool | None
+    done: tuple[str, ...]
+    left: tuple[str, ...]
+    to_choose: tuple[UUID, ...]
+    answered: int
+    choices: tuple[SessionChoice, ...]
+    windows: tuple[PlanWindow, ...]
+    cost: Decimal | None
+    worked: float
+    slept: float
+    says: str
+
+    @classmethod
+    def of(cls, report: Report) -> ReportOut:
+        given = {one: getattr(report, one) for one in cls.model_fields}
+        checked = None if report.checked is None else report.checked.passed
+        waits = tuple(one.id for one in report.to_choose)
+        return cls(**{**given, "checked": checked, "to_choose": waits})
+
+
 class ProjectDetail(ProjectOut):
     """A project, whole: its goal and its roadmap as they were proposed last, what the sessions
     chose by themselves, where the windows of the user's plan were, what the sessions cost as Claude
-    Code declares it — nobody charges it —, and what waits for an answer.
+    Code declares it — nobody charges it —, what waits for an answer, and a report for each session
+    that is over, the last first.
     ``take`` is the command that takes the last work that passed its check out of ELA, into a new
     folder: outside ELA nothing holds that code."""
 
@@ -616,6 +653,7 @@ class ProjectDetail(ProjectOut):
     windows: tuple[PlanWindow, ...]
     cost: Decimal | None
     questions: tuple[QuestionOut, ...]
+    reports: tuple[ReportOut, ...]
     take: str | None
 
     @classmethod
@@ -633,6 +671,7 @@ class ProjectDetail(ProjectOut):
             windows=windows_of(standing.events),
             cost=cost_of(standing.events),
             questions=tuple(QuestionOut.of(one) for one in waits),
+            reports=tuple(ReportOut.of(one) for one in reports_of(standing)),
             take=None if passed is None else taking(standing.project.id, passed),
         )
 
