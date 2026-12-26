@@ -461,13 +461,13 @@ async def test_a_file_that_was_text_is_shown_with_what_hides_it(made: Bench) -> 
 
 async def test_a_name_that_is_an_order_for_git_is_only_a_name(made: Bench) -> None:
     one, copy = await begun(made)
-    before = committed(copy, ":!a", "one\n")
+    before = committed(copy, ":x", "one\n")
     await one.take_out(NEVER)
     await one.mark_checked(before, NEVER)
-    committed(copy, ":!a", "one\0two\n")
+    committed(copy, ":x", "one\0two\n")
     await one.take_out(NEVER)
     (changed,) = await changes(one)
-    assert (changed.path, changed.added, changed.removed) == (":!a", 1, 1)
+    assert (changed.path, changed.added, changed.removed) == (":x", 1, 1)
 
 
 async def test_every_file_has_its_own_change(made: Bench) -> None:
@@ -675,9 +675,17 @@ async def test_what_the_tests_locked_is_thrown_away_all_the_same(
 
 async def test_only_the_work_that_was_taken_out_is_checked(made: Bench) -> None:
     one, copy = await begun(made)
-    commit = committed(copy, "a", "x\n")
-    refused = await one.lay(made.shop.bench("check"), commit, NEVER)
+    first = committed(copy, "a", "x\n")
+    refused = await one.lay(made.shop.bench("check"), first, NEVER)
     assert (refused.commit, refused.code) == (None, COPY_NOT_MADE)
+    await one.take_out(NEVER)
+    second = committed(copy, "a", "y\n")  # nobody took this one out
+    refused = await one.lay(made.shop.bench("check"), second, NEVER)
+    assert (refused.commit, refused.code) == (None, COPY_NOT_MADE)
+    await one.take_out(NEVER)
+    refused = await one.lay(made.shop.bench("check"), first, NEVER)
+    assert (refused.commit, refused.code) == (None, COPY_NOT_MADE)
+    assert (await one.lay(made.shop.bench("check"), second, NEVER)).commit == second
 
 
 async def test_a_repository_that_does_not_say_its_names_checks_nothing(
