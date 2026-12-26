@@ -23,6 +23,7 @@ from uuid import uuid5
 from pydantic import JsonValue
 
 from ela.domain import (
+    LINE_CHARS,
     QUESTION_CHARS,
     SAID_CHARS,
     Actor,
@@ -50,6 +51,7 @@ from ela.domain import (
     QuestionId,
     StageChecked,
     StageClosed,
+    StagePictured,
     StageStopped,
     TestsRan,
 )
@@ -61,6 +63,7 @@ from ela.executive.moves import (
     agreed,
     plan_of,
     stages_closed,
+    where_to_look,
     words_on,
 )
 from ela.executive.roadmap import files, fingerprint
@@ -81,17 +84,19 @@ from ela.ports import (
     IdGenerator,
     KeepsQuestion,
     LegEnd,
+    Pictured,
     ProjectLeg,
     ProjectSession,
     ProjectStore,
     QuestionStore,
 )
 
-__all__ = ["NO_PICTURE", "NO_TESTS", "ROOM", "ProjectLegs"]
+__all__ = ["NOWHERE", "NO_TESTS", "ROOM", "ProjectLegs"]
 
 NO_TESTS: Final = "its tests: there are none"
 """What a check says of the tests of a stage that has none: never that they passed."""
-NO_PICTURE: Final = "a picture of what is seen of it: ELA cannot take one yet"
+NOWHERE: Final = "the session did not say where to look"
+"""Why there is no picture of a stage whose work was done before a session had to say it."""
 
 ROOM: Final = Actor(id="executive.projects", kind=ActorKind.SYSTEM)
 """Who does what ELA does by itself in a project."""
@@ -295,6 +300,8 @@ class ProjectLegs:
             choices=() if end is None else end.choices,
             asked=tuple(going.asked),
             commit=going.commit,
+            looks=() if end is None else end.looks,
+            serves=None if end is None else end.serves,
             returns_at=None if end is None else end.returns_at,
             windows=() if end is None else end.windows,
             cost=None if end is None else end.declared_cost,
@@ -407,8 +414,10 @@ class ProjectLegs:
             await self._plan(going)
         elif going.move.trade is LegTrade.WORK:
             await self._stage(going)
-        else:
+        elif going.move.session:
             await self._check(going)
+        else:
+            await self._pictures(going)
 
     async def _plan(self, going: _Going) -> None:
         project, move, events = going.project, going.move, going.events
@@ -477,6 +486,7 @@ class ProjectLegs:
             move.model,
             move.resume,
             managers=plan.managers,
+            pages=() if move.stage is None else plan.stages[move.stage - 1].pages,
         )
         try:
             await self._session(going, leg, words(True))
@@ -529,7 +539,7 @@ class ProjectLegs:
                 going, lambda: self._sessions.try_out(project.id, commit, commands)
             )
         absent = [] if stage.tests is not None else [NO_TESTS]
-        said |= {"tests": tests, "absent": (*absent, *([NO_PICTURE] if stage.pages else []))}
+        said |= {"tests": tests, "absent": absent}
         if len(tests) < len(commands) or not all(one.passed for one in tests):
             noes = (f"$ {one.command}\n{one.how}\n{one.said}" for one in tests if not one.passed)
             await self._says(project.id, said, "These tests did not pass:\n\n" + "\n\n".join(noes))
@@ -567,6 +577,38 @@ class ProjectLegs:
             return
         broken = "".join(f" Stage {one} does not hold any more." for one in verdict.broken)
         await self._says(project.id, said, f"{verdict.why}{broken}")
+
+    async def _pictures(self, going: _Going) -> None:
+        """What there is to see of the commit that passed its check. A picture that does not come,
+        for whatever reason but a stop, is a fact too: the user is asked all the same."""
+        project, move = going.project.id, going.move
+        assert move.stage is not None and move.commit is not None
+        looks, serves = where_to_look(going.events)
+        gave = Pictured((), (NOWHERE,))
+        if looks:
+            commit = move.commit
+            try:
+                gave = await self._got(
+                    going, lambda: self._sessions.take_pictures(project, commit, looks, serves)
+                )
+            except _Failed as failed:
+                if failed.error.code in (SESSION_STOPPED, NOT_CLOSED) or self._cut(project):
+                    raise
+                gave = Pictured((), (failed.error.message,))
+        fact = StagePictured(
+            stage=move.stage,
+            commit=move.commit,
+            pictures=gave.pictures,
+            missing=tuple(_cut(one, LINE_CHARS) for one in gave.missing),
+        )
+        await self.note(
+            project,
+            fact,
+            stage=fact.stage,
+            commit=fact.commit,
+            pictures=len(fact.pictures),
+            missing=len(fact.missing),
+        )
 
     async def _of_the_work(
         self,

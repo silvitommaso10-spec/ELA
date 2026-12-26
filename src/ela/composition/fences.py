@@ -10,6 +10,8 @@ is going.
 from __future__ import annotations
 
 import asyncio
+import os
+import platform
 import shutil
 from collections.abc import Callable, Iterator
 from contextlib import suppress
@@ -30,6 +32,7 @@ from ela.executive.ground import (
 from ela.executive.projects import Ground
 from ela.executive.roadmap import PLAN_FILES
 from ela.infrastructure.machine.agent import bundled_binary
+from ela.infrastructure.machine.browser import shell_folder, shell_in
 from ela.infrastructure.machine.fences.copies import to_take
 from ela.infrastructure.machine.fences.fetcher import SITES as PACKAGE_SITES
 from ela.infrastructure.machine.fences.fetcher import toolchain
@@ -95,9 +98,18 @@ def _workshops(settings: Settings, stopping: asyncio.Event) -> Workshops | str:
             closed=own,
             mac=mac,
             disk_least=DISK_LEAST,
+            browser=_browser_of_the_pictures,
         )
 
     return workshop
+
+
+def _browser_of_the_pictures() -> Path | None:
+    """The empty browser of the lock, by its real path, if it is installed: looked for when it is
+    needed, because it may be installed after ELA was started."""
+    folder = shell_folder(os.environ, platform.system())
+    found = None if folder is None else shell_in(folder)
+    return None if found is None else found.resolve()
 
 
 def project_ground(settings: Settings, charge: ChargeReading) -> Ground:

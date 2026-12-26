@@ -54,6 +54,7 @@ from ela.domain import (
     ProjectId,
     Question,
     RecordsForgotten,
+    StagePictured,
     StepId,
     Task,
     TaskId,
@@ -338,6 +339,18 @@ class ProjectRoom:
         passed = passed_last(await self._facts(project_id)) if whole else None
         with self._asked_of(project_id):
             return await self._sessions.diff(project_id, passed, whole=whole)
+
+    async def picture(self, project_id: ProjectId, digest: str) -> bytes | None:
+        """A picture ELA took of the work of this project, by its sha256: ``None`` for one that no
+        fact of it names, and for one that is no more what was taken."""
+        facts = await self._facts(project_id)
+        taken = {
+            one.digest
+            for event in facts
+            if isinstance(event.fact, StagePictured)
+            for one in event.fact.pictures
+        }
+        return await self._sessions.picture(project_id, digest) if digest in taken else None
 
     async def all(self) -> tuple[ProjectStanding | Unreadable, ...]:
         """Every project and where it stands, in the order they were born. One that cannot be read

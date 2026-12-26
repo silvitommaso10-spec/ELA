@@ -26,6 +26,7 @@ Le regole di ciò che sta in `apps/` non camminano Python: vivono nei test della
 | Ogni fessura è un nome minuscolo che il compositore sa vedere | `tests/command_center/test_templates.py` |
 | `capabilities.txt` è byte per byte ciò che il generatore produce, e una capability nuova fa fallire | `tests/command_center/test_capabilities.py` |
 | Questo README nomina ogni test della cartella, e nessun altro | `tests/command_center/test_documents.py` |
+| Una foto di un progetto è servita solo se quel progetto la nomina, e solo la pagina che ne ha può mostrare immagini (M14.7, ADR 0084 §9) | `tests/api/test_console_projects.py` |
 | Le parole di un progetto stanno in una cornice che dice di chi sono, e nessun elemento della pagina viene da loro; il sì e la modifica sono due gesti; ciò che comincia un lavoro si dà dal Mac (M14.7, ADR 0084 §9) | `tests/api/test_console_projects.py` |
 | Ogni pagina risponde con la `Content-Security-Policy` che vieta gli script, e i valori dell'utente arrivano con l'escape | `tests/api/test_console.py` |
 | Il modulo d'arruolamento e la pagina «rifiutata» portano i fogli dentro, in ogni modo in cui ci si arriva; la loro politica ammette solo l'hash del blocco che servono, e non nominano niente da caricare | `tests/api/test_enrolment_page.py` |

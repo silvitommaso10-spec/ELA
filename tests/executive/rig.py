@@ -6,7 +6,7 @@ from __future__ import annotations
 
 import asyncio
 from collections.abc import Callable
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from datetime import timedelta
 from typing import Any, TypeVar
 
@@ -78,6 +78,11 @@ def planned(plan: ProjectPlan = PLAN, session: str = "planner") -> FakeLeg:
 
 def done(session: str = "worker") -> FakeLeg:
     return FakeLeg(end(session, done=True))
+
+
+def shows(session: str, *looks: str, serves: str | None = None) -> FakeLeg:
+    """A leg that is done, and says where one looks."""
+    return FakeLeg(replace(end(session, done=True), looks=looks, serves=serves))
 
 
 def judged(

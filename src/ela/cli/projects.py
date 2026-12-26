@@ -177,6 +177,11 @@ COST: Final = (
     "its sessions cost about {:.2f} $ if it were paid by use, and nobody charges it: they are on "
     "your plan. It is Claude Code that says it"
 )
+WHERE_THE_PICTURES_ARE: Final = (
+    "ELA took them on a new copy of that work: they are on the page of the project, in the Command "
+    "Center"
+)
+_WIDE: Final = {"PHONE": "as on a phone", "SCREEN": "as on a screen"}
 _STATES: Final = {"done": "x", "now": ">", "to do": " "}
 
 Which = Annotated[str, typer.Argument(help="The project's id, or its first eight characters.")]
@@ -283,11 +288,24 @@ def _check(checked: Mapping[str, Any]) -> list[str]:
     return said
 
 
+def _pictures(pictured: Mapping[str, Any]) -> list[str]:
+    """The pictures of a stage, which a terminal does not show, and why the others are not there."""
+    said = [
+        f"      picture: {in_line(one['at'])}, {_WIDE[one['size']]}" for one in pictured["pictures"]
+    ]
+    if said:
+        said.append(f"      {WHERE_THE_PICTURES_ARE}")
+    said.extend(f"      no picture: {in_line(one)}" for one in pictured["missing"])
+    return said
+
+
 def _stage(stage: Mapping[str, Any]) -> str:
     lines = [f"  [{_STATES[stage['state']]}] {stage['number']}. {in_line(stage['title'])}"]
     lines.append(f"      done when: {in_line(stage['criterion'])}")
     if stage["checked"] is not None:
         lines.extend(_check(stage["checked"]))
+    if stage["pictured"] is not None:
+        lines.extend(_pictures(stage["pictured"]))
     return "\n".join(lines)
 
 

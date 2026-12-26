@@ -231,6 +231,7 @@ def bench(
     held: float = 5.0,
     homes: Sequence[Path] = (Path("/Users"), Path("/Volumes")),
     mac: Mac = WIDE,
+    browser: Path | None = None,
 ) -> Bench:
     """A project in ``root``: a home, ELA's folder in it, and the workshop of the project."""
     home = root.resolve() / "home"
@@ -256,6 +257,7 @@ def bench(
         mac=mac,
         disk_least=DISK_LEAST,
         held=held,
+        browser=lambda: browser,
         certificates=certificates,
     )
     return Bench(home, shop, launcher, kernel, identity)

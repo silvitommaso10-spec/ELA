@@ -19,6 +19,8 @@ from ela.domain import (
     LegTrade,
     ModelChosen,
     PhoneSet,
+    Picture,
+    PictureSize,
     PlanApproved,
     PlanProposed,
     PlanWindow,
@@ -38,6 +40,7 @@ from ela.domain import (
     SessionChoice,
     StageChecked,
     StageClosed,
+    StagePictured,
     StageStopped,
     TaskId,
     TestsRan,
@@ -65,6 +68,7 @@ PLAN: Final = ProjectPlan(
 )
 CHOICE: Final = SessionChoice(what="Nessuna libreria", why="basta HTML", instead_of="React")
 RAN: Final = TestsRan(command="npm test", passed=False, how="exit 1")
+PICTURE: Final = Picture(at="index.html", size=PictureSize.PHONE, digest="c" * 64)
 WINDOW: Final = PlanWindow(name="five_hour", used=0.62, returns_at=NOW)
 PROJECT: Final = Project(
     id=ProjectId(UUID(int=20)),
@@ -92,6 +96,8 @@ FACTS: Final[tuple[BaseModel, ...]] = (
         choices=(CHOICE,),
         asked=(QuestionId(UUID(int=19)),),
         commit=COMMIT,
+        looks=("index.html", "/"),
+        serves="npm start",
         returns_at=NOW,
         windows=(WINDOW,),
         cost="0.41",
@@ -115,6 +121,7 @@ FACTS: Final[tuple[BaseModel, ...]] = (
     StageStopped(
         cause=QuestionCause.LOOK, question_id=QuestionId(UUID(int=19)), stage=1, commit=COMMIT
     ),
+    StagePictured(stage=1, commit=COMMIT, pictures=(PICTURE,), missing=("/: it did not answer",)),
     StageClosed(stage=1, commit=COMMIT),
     ProjectHalted(by=USER),
     ProjectResumed(by=USER),
@@ -126,7 +133,7 @@ FACTS: Final[tuple[BaseModel, ...]] = (
 EVENT: Final = ProjectEvent(
     id=ProjectEventId(UUID(int=22)), project_id=PROJECT.id, at=NOW, fact=FACTS[2]
 )
-PROJECT_EXAMPLES: Final = (STAGE, PLAN, CHOICE, RAN, WINDOW, PROJECT, *FACTS, EVENT)
+PROJECT_EXAMPLES: Final = (STAGE, PLAN, CHOICE, RAN, PICTURE, WINDOW, PROJECT, *FACTS, EVENT)
 
 
 def _words(most: int = 12) -> st.SearchStrategy[str]:
@@ -154,6 +161,12 @@ _plans = st.builds(
 )
 _choices = st.builds(SessionChoice, what=_words(), why=st.text(), instead_of=st.text())
 _ran = st.builds(TestsRan, command=_words(), passed=st.booleans(), how=_words())
+_pictures = st.builds(
+    Picture,
+    at=_words(),
+    size=st.sampled_from(PictureSize),
+    digest=st.text(alphabet="0123456789abcdef", min_size=64, max_size=64),
+)
 _windows = st.builds(PlanWindow, name=_words(), used=_maybe(_seconds), returns_at=_maybe(_moments))
 _facts: dict[type[BaseModel], st.SearchStrategy[Any]] = {
     ModelChosen: st.builds(ModelChosen, model=_words(), by=_words(), seen=_maybe(_words())),
@@ -181,6 +194,8 @@ _facts: dict[type[BaseModel], st.SearchStrategy[Any]] = {
         choices=st.lists(_choices, max_size=2).map(tuple),
         asked=st.lists(st.uuids(), max_size=2).map(tuple),
         commit=_maybe(_commits),
+        looks=st.lists(_words(), max_size=2).map(tuple),
+        serves=_maybe(_words()),
         returns_at=_maybe(_moments),
         windows=st.lists(_windows, max_size=2).map(tuple),
         cost=_maybe(_words()),
@@ -209,6 +224,13 @@ _facts: dict[type[BaseModel], st.SearchStrategy[Any]] = {
         stage=_maybe(_numbers),
         commit=_maybe(_commits),
     ),
+    StagePictured: st.builds(
+        StagePictured,
+        stage=_numbers,
+        commit=_commits,
+        pictures=st.lists(_pictures, max_size=2).map(tuple),
+        missing=st.lists(_words(), min_size=1, max_size=2).map(tuple),
+    ),
     StageClosed: st.builds(StageClosed, stage=_numbers, commit=_commits),
     ProjectHalted: st.builds(ProjectHalted, by=_words()),
     ProjectResumed: st.builds(ProjectResumed, by=_words()),
@@ -221,6 +243,7 @@ PROJECT_STRATEGIES: Final[dict[type[BaseModel], st.SearchStrategy[Any]]] = {
     ProjectPlan: _plans,
     SessionChoice: _choices,
     TestsRan: _ran,
+    Picture: _pictures,
     PlanWindow: _windows,
     Project: st.builds(
         Project,

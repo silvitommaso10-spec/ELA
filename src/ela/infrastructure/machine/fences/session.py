@@ -61,6 +61,7 @@ from ela.infrastructure.machine.fences.legs import (
 )
 from ela.infrastructure.machine.fences.login import is_kept, kept_at
 from ela.infrastructure.machine.fences.looks import Refused, found, from_here
+from ela.infrastructure.machine.fences.pictures import kept, taken
 from ela.infrastructure.machine.fences.records import forgotten
 from ela.infrastructure.machine.fences.shown import visible
 from ela.infrastructure.machine.fences.signs import Signs
@@ -80,6 +81,7 @@ from ela.ports import (
     FoundFolder,
     KeepsQuestion,
     LegEnd,
+    Pictured,
     PlanModel,
     ProjectLeg,
     TakenWork,
@@ -277,6 +279,26 @@ class FencedProjectSession:
 
         return await self._gesture(project, tried, of_the_hands=True)
 
+    async def take_pictures(
+        self, project: ProjectId, commit: str, looks: Sequence[str], serves: str | None
+    ) -> Pictured | ErrorMetadata:
+        shop, copies = self._workshop(project), self._copies(project)
+
+        async def looked(stop: _Stop) -> Pictured:
+            if not await shop.close():  # what is left running could be on the port, or in the way
+                raise Refused(NOT_CLOSED, "something of before is still alive")
+            gave = await taken(
+                shop, copies, commit, looks, serves, stop, give=lambda table: _given(table, stop)
+            )
+            if stop.is_raised():
+                raise Refused(SESSION_STOPPED, "ELA stopped it")
+            return gave
+
+        return await self._gesture(project, looked, prepared=True, of_the_hands=True)
+
+    async def picture(self, project: ProjectId, digest: str) -> bytes | None:
+        return await asyncio.to_thread(kept, self._workshop(project).places, digest)
+
     def _copies(self, project: ProjectId) -> Copies:
         return Copies(self._workshop(project), names=self._names)
 
@@ -419,14 +441,19 @@ class FencedProjectSession:
             leave=self._leave,
             reads_only=reads_only,
         )
-        desk = Desk(leg, keep, lambda: hands.uncommitted(stop))
+        desk = Desk(
+            leg, keep, lambda: hands.uncommitted(stop), lambda looks: hands.shows(looks, stop)
+        )
         async with self._leave(PROVIDER_HOSTS) as out:
             wrong = await shop.holds(out.port, reads_only=reads_only)
             if stop.is_raised():  # and what a proof found is what the stop did to it
                 return _nothing_ran(_STOPPED)
             if wrong is not None:
                 return _nothing_ran(ErrorMetadata(code=FENCE_NOT_HELD, message=wrong))
-            return await self._run(shop, leg, out, hands, desk, named, stop)
+            try:
+                return await self._run(shop, leg, out, hands, desk, named, stop)
+            finally:
+                await hands.over()
 
     async def _unready(self, shop: Workshop, *, copied: bool = False) -> ErrorMetadata | None:
         """What keeps a leg from starting, before anything starts. First nobody is left who could
@@ -512,6 +539,8 @@ class FencedProjectSession:
             returns_at=returns,
             plan=desk.plan,
             done=desk.did is not None,
+            looks=desk.shown.looks if desk.did is not None else (),
+            serves=desk.shown.serves if desk.did is not None else None,
             choices=tuple(desk.choices),
             verdict=desk.verdict,
             windows=tuple(said.windows.values()),
@@ -742,6 +771,14 @@ class NoProjects:
         self, project: ProjectId, commit: str, commands: Sequence[str]
     ) -> tuple[TestsRan, ...] | ErrorMetadata:
         return self._error
+
+    async def take_pictures(
+        self, project: ProjectId, commit: str, looks: Sequence[str], serves: str | None
+    ) -> Pictured | ErrorMetadata:
+        return self._error
+
+    async def picture(self, project: ProjectId, digest: str) -> bytes | None:
+        return None
 
     async def diff(
         self, project: ProjectId, commit: str | None = None, *, whole: bool = False

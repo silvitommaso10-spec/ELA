@@ -11,11 +11,12 @@ import pytest
 
 from ela.infrastructure.machine.fences import standin
 from ela.infrastructure.machine.fences.fetcher import Toolchain
-from ela.infrastructure.machine.fences.profile import FenceKind
+from ela.infrastructure.machine.fences.profile import Fence, FenceKind
 from ela.infrastructure.machine.fences.starter import NOT_HELD
 from ela.infrastructure.machine.fences.way_out import WayOut
 from ela.infrastructure.machine.fences.workshop import GIT
-from ela.ports import Ending
+from ela.infrastructure.machine.launcher import Halt
+from ela.ports import Command, Ending, Ran
 from tests.infrastructure.machine.fences.support import (
     NEVER,
     Bench,
@@ -100,7 +101,8 @@ def test_a_stand_in_that_is_not_whole_stops_everything(
 def test_every_fence_of_a_project_carries_its_id_and_shuts_ela_s_places(tmp_path: Path) -> None:
     made, _ = scripted(tmp_path)
     shop, places = made.shop, made.places
-    fences = (shop.hands(), shop.archive(), shop.fetching(9), shop.head(9))
+    preview = shop.preview(Path("/b/browser"), 9)
+    fences = (shop.hands(), shop.server(9), shop.archive(), shop.fetching(9), shop.head(9), preview)
     login = shop.head(9, terminal=Path("/dev/ttys001"))
     for fence in (*fences, login):
         assert fence.mark == f"ela.fence.{fence.kind}.{made.identity}"
@@ -109,8 +111,13 @@ def test_every_fence_of_a_project_carries_its_id_and_shuts_ela_s_places(tmp_path
     assert login.kind is FenceKind.LOGIN
     for fence in fences:
         sees = {*fence.writes, *fence.reads}
-        assert (places.copy in sees) is (fence.kind is FenceKind.HANDS)
+        assert (places.copy in sees) is (fence.kind in (FenceKind.HANDS, FenceKind.SERVER))
         assert (places.configuration in sees) is (fence.kind is FenceKind.HEAD)
+        assert places.pictures not in sees
+    # The browser reads the copy where there is no server to reach, and one of the two alone.
+    alone = shop.preview(Path("/b/browser"), None)
+    assert places.copy in alone.reads and alone.trial_ports == ()
+    assert preview.trial_ports == (9,) and preview.writes == alone.writes == (places.preview,)
 
 
 def test_the_world_of_each_fence_is_closed() -> None:
@@ -146,6 +153,12 @@ def test_the_world_of_the_hands_and_of_the_archive_is_closed(
         *("GIT_CONFIG_NOSYSTEM", "GIT_CONFIG_GLOBAL", "GIT_TERMINAL_PROMPT"),
     }
     assert "NODE_EXTRA_CA_CERTS" not in made.shop.head_environment(WayOut(9))
+    # The browser of the pictures has a home of its own, which is emptied, and knows of no other.
+    alone = str(made.places.preview)
+    assert made.shop.environment(FenceKind.PREVIEW) == {
+        **made.shop.environment(FenceKind.JUDGE),
+        **{"HOME": alone, "TMPDIR": alone},
+    }
 
 
 def test_the_certificates_of_a_test_are_a_file_of_the_fence(tmp_path: Path) -> None:
@@ -277,3 +290,53 @@ async def test_what_downloads_runs_with_its_own_world_and_its_own_folders(tmp_pa
     said = ran.stdout.head.decode()
     assert "HTTPS_PROXY" in said and "ELA_" not in said
     assert said.rstrip().endswith(str(made.places.fetching))
+
+
+async def test_a_server_is_started_in_its_fence_and_told_where_to_listen(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Never in the hands, whose mark is of every command; and not at all where its fence does not
+    hold."""
+    made, kernel = scripted(tmp_path)
+    shop = made.shop
+    made.places.copy.mkdir(parents=True, exist_ok=True)
+    ran: list[tuple[Fence, Command]] = []
+
+    async def measured(fence: Fence, command: Command, stop: Halt, typed: bytes = b"") -> Ran:
+        ran.append((fence, command))
+        return Ran(Ending.EXITED, code=0)
+
+    monkeypatch.setattr(shop, "_measured", measured)
+    assert (await shop.serve("npm start", NEVER, 47_600, seconds=9, tail=70)).code == 0
+    ((fence, command),) = ran
+    assert (fence.kind, fence.trial_ports) == (FenceKind.SERVER, (47_600,))
+    assert command.argv[-1] == "npm start" and command.folder == str(made.places.copy)
+    environment = dict(command.environment)
+    assert (environment.pop("PORT"), environment.pop("HOST")) == ("47600", "127.0.0.1")
+    assert environment == shop.environment(FenceKind.SERVER) == shop.environment(FenceKind.HANDS)
+    kernel.lost = True
+    lost = await shop.serve("npm start", NEVER, 47_600, seconds=9, tail=70)
+    assert lost.ending is Ending.NOT_STARTED and str(lost.failure).startswith("server: ")
+    assert len(ran) == 1
+    assert not shop.is_the_server(1)
+    kernel.lost = False
+    assert shop.is_the_server(1) and kernel._marks[1] == shop.mark(FenceKind.SERVER)  # noqa: SLF001
+
+
+async def test_the_browser_of_the_pictures_has_its_fence_its_folder_and_its_world(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    made, _ = scripted(tmp_path)
+    ran: list[tuple[Fence, Command]] = []
+
+    async def measured(fence: Fence, command: Command, stop: Halt, typed: bytes = b"") -> Ran:
+        ran.append((fence, command))
+        return Ran(Ending.EXITED, code=0)
+
+    monkeypatch.setattr(made.shop, "_measured", measured)
+    browser = Path("/b/browser")
+    await made.shop.look(browser, ("/b/browser", "x"), NEVER, 47_600, 3)
+    ((fence, command),) = ran
+    assert fence == made.shop.preview(browser, 47_600)
+    assert (command.argv, command.folder) == (("/b/browser", "x"), str(made.places.preview))
+    assert dict(command.environment) == made.shop.environment(FenceKind.PREVIEW)

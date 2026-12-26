@@ -191,6 +191,7 @@ async def test_a_session_works_asks_goes_away_and_goes_on_from_the_answer(
         "edit",
         "search",
         "run",
+        "start",
         "fetch",
         "ask",
         "chose",
@@ -232,11 +233,12 @@ async def test_a_project_is_proposed_worked_checked_and_forgotten(session: Sessi
             ("run", {"command": "git add -A && git commit -qm one && echo > ../scratch/left"}),
             ("chose", {"what": "A paragraph", "why": "It is enough."}),
         ),
-        uses(("done", {"did": "I wrote the page."})),
+        uses(("done", {"did": "I wrote the page.", "look": ["page.html"]})),
         never,
     ]
-    worked = await session.work("the page")
+    worked = await session.work("the page", pages=("the page",))
     assert (worked.done, worked.text, worked.error) == (True, "I wrote the page.", None)
+    assert (worked.looks, worked.serves) == (("page.html",), None)
     assert [one.what for one in worked.choices] == ["A paragraph"]
     assert len(session.claude.messages) == 1 + 3
     assert "not done yet" in told(session) and "?? page.html" in told(session)

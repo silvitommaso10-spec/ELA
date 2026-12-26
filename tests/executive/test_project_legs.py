@@ -11,6 +11,7 @@ from typing import Any
 import pytest
 
 from ela.domain import (
+    LINE_CHARS,
     AuditEvent,
     AuditEventType,
     ChangeAsked,
@@ -19,14 +20,18 @@ from ela.domain import (
     LegEnded,
     LegTrade,
     ModelChosen,
+    PictureSize,
     PlanWritten,
     ProjectFact,
+    ProjectHalted,
+    ProjectResumed,
     QuestionCause,
     StageChecked,
     StageClosed,
+    StagePictured,
     TestsRan,
 )
-from ela.executive.legs import NO_PICTURE, NO_TESTS
+from ela.executive.legs import NO_TESTS, NOWHERE
 from ela.executive.moves import FINE, PUT_THEM_BACK, Needed, NeedsUser
 from ela.executive.roadmap import files
 from ela.executive.words import RECORD_LOST
@@ -42,12 +47,13 @@ from ela.ports import (
     WORK_REFUSED,
     WORK_REWRITTEN,
     AskedQuestion,
+    Pictured,
     TakenWork,
     Verdict,
     WorkSeen,
 )
 from ela.testing.fakes import FakeLeg, FakeStop
-from tests.executive.rig import TOMMASO, Rig, asks, broke, done, end, judged, planned, rig
+from tests.executive.rig import TOMMASO, Rig, asks, broke, done, end, judged, planned, rig, shows
 from tests.executive.told import PLAN
 
 COLOUR = AskedQuestion(QuestionCause.OUTSIDE_NEEDED, "Di che colore?", ("rosso", "verde"))
@@ -456,7 +462,96 @@ async def test_what_is_not_there_is_never_said_to_have_passed() -> None:
     this = rig(planned(), done(), judged(), done("second"), judged())
     project = await this.agreed()
     _, second = of(await this.facts(project), StageChecked)
-    assert second.absent == (NO_TESTS, NO_PICTURE)
+    assert second.absent == (NO_TESTS,)
+
+
+# The pictures -----------------------------------------------------------------------------------
+
+
+async def test_the_pictures_are_of_the_commit_that_passed_and_where_its_session_said() -> None:
+    this = rig(planned(), done(), judged(), shows("second", "/", serves="npm start"), judged())
+    copies(this, "0", "a", "b")
+    project = await this.agreed()
+    assert this.sessions.pictured == [("b" * 40, ("/",), "npm start")]
+    facts = await this.facts(project)
+    (fact,) = of(facts, StagePictured)
+    assert (fact.stage, fact.commit, fact.missing) == (2, "b" * 40, ())
+    assert [(one.at, one.size) for one in fact.pictures] == [("/", one) for one in PictureSize]
+    assert len(this.sessions.legs) == 5, "no session was asked for them"
+    assert [one.pages for one in this.sessions.legs if one.trade is LegTrade.WORK] == [
+        (),
+        PLAN.stages[1].pages,
+    ]
+    assert "ELA took its pictures" in (await this.open_question()).text
+    rows = [one.payload for one in await this.w.audit.read()]
+    (row,) = [one for one in rows if one.get("fact") == "STAGE_PICTURED"]
+    assert (row["pictures"], row["missing"]) == (2, 0)
+    assert "npm start" not in str(row)
+
+
+async def test_a_stage_with_nothing_to_see_has_no_picture() -> None:
+    this = rig(planned(), done(), judged())
+    await this.agreed()
+    assert this.sessions.pictured == []
+
+
+@pytest.mark.parametrize(
+    ("last", "gave", "why"),
+    [
+        (lambda: done("second"), None, NOWHERE),
+        (
+            lambda: shows("second", "index.html"),
+            refused(SESSION_BROKE, "there is no browser " + "x" * LINE_CHARS),
+            "there is no browser",
+        ),
+        (
+            lambda: shows("second", "a", "b"),
+            Pictured((), ("a: it is not a file of the work",)),
+            "a: it is not",
+        ),
+    ],
+)
+async def test_no_picture_is_no_yes_and_no_no_and_the_user_is_asked(
+    last: Any, gave: Any, why: str
+) -> None:
+    this = rig(planned(), done(), judged(), last(), judged())
+    this.sessions.pictures = gave
+    project = await this.agreed()
+    question = await this.open_question()
+    assert question.cause is QuestionCause.LOOK and question.choices == (FINE,)
+    assert f"could not take a picture of it ({why}" in question.text
+    facts = await this.facts(project)
+    (fact,) = of(facts, StagePictured)
+    assert fact.pictures == () and len(of(facts, StageChecked)) == 2
+    assert of(facts, LegEnded)[-1].code is None
+
+
+@pytest.mark.parametrize("code", [SESSION_STOPPED, SESSION_BROKE])
+async def test_the_pictures_the_user_stopped_are_taken_when_it_goes_on(code: str) -> None:
+    """Whatever the machine makes of a stop, it is a stop: there is no fact of the pictures, and no
+    question, until the user says to go on."""
+    this = rig(planned(), done(), judged(), shows("second", "index.html"), judged())
+    gate, take = asyncio.Event(), this.sessions.take_pictures
+
+    async def waits(*what: Any) -> Any:
+        await gate.wait()
+        await take(*what)
+        return refused(code, "stopped")
+
+    this.sessions.take_pictures = waits  # type: ignore[method-assign]
+    project = await this.agreed()
+    stop = asyncio.ensure_future(this.room.take(project, ProjectHalted(by=TOMMASO.id), TOMMASO))
+    await this.quiet()
+    gate.set()
+    await stop
+    await this.quiet()
+    facts = await this.facts(project)
+    assert of(facts, StagePictured) == [] and of(facts, LegEnded)[-1].code == SESSION_STOPPED
+    assert await this.questions.open() == () and len(this.sessions.pictured) == 1
+    this.sessions.take_pictures = take  # type: ignore[method-assign]
+    await this.says(project, ProjectResumed(by=TOMMASO.id))
+    assert len(of(await this.facts(project), StagePictured)) == 1
+    assert (await this.open_question()).cause is QuestionCause.LOOK
 
 
 async def test_two_files_that_changed_stop_and_ela_puts_them_back() -> None:

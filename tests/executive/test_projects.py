@@ -33,6 +33,7 @@ from ela.domain import (
     QuestionCause,
     RecordsForgotten,
     StageChecked,
+    StagePictured,
     StageStopped,
     TaskId,
     TaskState,
@@ -66,6 +67,7 @@ from tests.executive.rig import (
     judged,
     planned,
     rig,
+    shows,
 )
 from tests.executive.told import question
 
@@ -823,6 +825,21 @@ async def test_the_whole_diff_is_of_the_work_the_user_can_take() -> None:
     await this.room.diff(project, whole=True)
     await this.room.diff(project, whole=False)
     assert this.sessions.diffed[-2:] == [(passed, True), (None, False)]
+
+
+async def test_a_picture_is_there_only_for_the_project_it_was_taken_of() -> None:
+    """Asked for by what it is: another project's, and a file nobody wrote as a picture, are not
+    there, even where the machine has them."""
+    this = rig(planned(), done(), judged(), shows("second", "index.html"), judged())
+    project = await this.agreed()
+    one = (await this.last(project, StagePictured)).pictures[0]
+    assert await this.room.picture(project, one.digest) == this.sessions.files[one.digest]
+    this.sessions.files["f" * 64] = b"in the folder, and in no fact"
+    assert await this.room.picture(project, "f" * 64) is None
+    other = await this.born()
+    assert await this.room.picture(other, one.digest) is None
+    this.sessions.files.clear()
+    assert await this.room.picture(project, one.digest) is None, "the machine has it no more"
 
 
 async def test_the_folder_is_the_user_s_again_once_there_is_a_copy() -> None:

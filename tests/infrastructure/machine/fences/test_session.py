@@ -5,6 +5,7 @@ real binary in its real fence is in ``test_a_session_in_its_fences.py``."""
 from __future__ import annotations
 
 import asyncio
+import hashlib
 import os
 from collections.abc import AsyncIterator, Callable, Mapping
 from contextlib import asynccontextmanager
@@ -36,7 +37,7 @@ from ela.infrastructure.machine.fences import workshop as workshop_module
 from ela.infrastructure.machine.fences.copies import Taken
 from ela.infrastructure.machine.fences.desk import NOT_RECORDED, RECORDED
 from ela.infrastructure.machine.fences.diffs import Unread
-from ela.infrastructure.machine.fences.gestures import Hands
+from ela.infrastructure.machine.fences.gestures import Hands, Shown
 from ela.infrastructure.machine.fences.legs import (
     QUESTIONS_MOST,
 )
@@ -71,6 +72,7 @@ from ela.ports import (
     FileDiff,
     FoundFolder,
     LegEnd,
+    Pictured,
     PlanModel,
     ProjectLeg,
     ProjectSession,
@@ -669,11 +671,13 @@ async def test_where_there_is_no_fence_every_gesture_says_why() -> None:
         await port.put_away(project),
         await port.inspect(project, "c" * 40),
         await port.try_out(project, "c" * 40, ()),
+        await port.take_pictures(project, "c" * 40, ("a.html",), None),
         await port.diff(project),
         await port.mark_checked(project, "c" * 40),
     ):
         assert error == ErrorMetadata(code=NO_FENCE, message="no kernel to ask")
     assert (end.session_id, asked, end.closed) == (None, [], True)
+    assert await port.picture(project, "d" * 64) is None
     assert await port.stop(project) and await port.sweep() == () and not await port.forget(project)
 
 
@@ -1356,6 +1360,121 @@ async def test_what_keeps_the_tests_from_being_run(
     ):
         monkeypatch.setattr(Workshop, "handle", handle)
         assert await refused("true") == expected
+
+
+# --- the pictures of a stage -------------------------------------------------------------------
+
+
+async def test_the_pictures_are_taken_when_nobody_is_left_and_nobody_is_left_after(
+    laid: Session, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """What a session left running could be on the port, or write in the way: it ends first."""
+    gave = Pictured((), ("a.html: it is not a file of the work",))
+    asked: list[object] = []
+
+    async def taken(
+        shop: Workshop,
+        copies: object,
+        commit: str,
+        looks: object,
+        serves: object,
+        stop: Any,
+        **how: Any,
+    ) -> Pictured:
+        asked.append((shop is laid.bench.shop, commit, looks, serves, len(laid.kernel.closed)))
+        (shop.places.fetched / "left-pad").touch()
+        await how["give"](shop)
+        return gave
+
+    handed: list[tuple[str, ...]] = []
+
+    async def handle(self: Workshop, argv: tuple[str, ...], stop: Any, **how: object) -> Ran:
+        handed.append(argv)
+        return Ran(Ending.EXITED, code=0)
+
+    monkeypatch.setattr(module, "taken", taken)
+    monkeypatch.setattr(Workshop, "handle", handle)
+    closed = len(laid.kernel.closed)
+    said = await laid.port.take_pictures(laid.project, "c" * 40, ("a.html",), "npm start")
+    assert said == gave
+    assert asked == [(True, "c" * 40, ("a.html",), "npm start", closed + 1)]
+    assert len(laid.kernel.closed) == closed + 2
+    assert handed[0][:2] == ("/bin/cp", "-R"), "the packages, as the tests of a check have them"
+
+
+async def test_what_keeps_the_pictures_from_being_taken(
+    laid: Session, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    async def refused() -> str:
+        said = await laid.port.take_pictures(laid.project, "c" * 40, ("a.html",), None)
+        assert isinstance(said, ErrorMetadata), said
+        return said.code
+
+    async def none(*what: object, **how: object) -> Pictured:
+        raise AssertionError("somebody was still alive")
+
+    monkeypatch.setattr(module, "taken", none)
+    laid.kernel.closes = False
+    assert await refused() == NOT_CLOSED
+    laid.kernel.closes = True
+
+    async def stops(shop: object, copies: object, *what: Any, **how: object) -> Pictured:
+        what[-1].raise_()
+        return Pictured((), ("a.html: the browser stopped",))
+
+    monkeypatch.setattr(module, "taken", stops)
+    assert await refused() == SESSION_STOPPED, "what a stop leaves is no fact of the work"
+
+    async def no(*what: object, **how: object) -> Pictured:
+        raise Refused(FENCE_NOT_HELD, "the fence did not hold")
+
+    monkeypatch.setattr(module, "taken", no)
+    assert await refused() == FENCE_NOT_HELD
+
+
+async def test_a_picture_is_found_by_what_it_is(session: Session) -> None:
+    content = b"\x89PNG\r\n\x1a\n" + b"x" * 40
+    digest = hashlib.sha256(content).hexdigest()
+    pictures = session.bench.places.pictures
+    pictures.mkdir(exist_ok=True)
+    (pictures / f"{digest}.png").write_bytes(content)
+    assert await session.port.picture(session.project, digest) == content
+    assert await session.port.picture(session.project, "d" * 64) is None
+
+
+async def test_a_stage_that_is_seen_is_done_with_where_one_looks_and_its_server_ends(
+    session: Session, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """And where one looks is only of a leg that is done."""
+    shown, over = Shown(("/",), "npm start"), []
+
+    async def shows(self: Hands, looks: object, stop: object) -> Shown:
+        return shown
+
+    async def none_left(self: Hands, stop: object) -> str:
+        return ""
+
+    async def ended(self: Hands) -> None:
+        over.append(self)
+
+    monkeypatch.setattr(Hands, "shows", shows)
+    monkeypatch.setattr(Hands, "uncommitted", none_left)
+    monkeypatch.setattr(Hands, "over", ended)
+
+    async def says_done() -> None:
+        await session.claude.use("done", {"did": "I wrote it.", "look": ["/"]})
+
+    session.claude.says = [init(), says_done, result()]
+    end = await session.work(pages=("the page",))
+    assert (end.done, end.looks, end.serves) == (True, ("/",), "npm start") and len(over) == 1
+
+    async def and_asks() -> None:
+        await says_done()
+        await session.claude.use("ask", ASKING)
+
+    session.claude.says = [init(), and_asks, result()]
+    end = await session.work(pages=("the page",))
+    assert (end.done, end.looks, end.serves) == (False, (), None) and len(over) == 2
 
 
 async def test_what_came_with_a_work_is_asked_of_git(

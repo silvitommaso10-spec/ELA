@@ -66,6 +66,7 @@ from ela.domain import (
     LegTrade,
     ModelRoute,
     PermissionDecision,
+    Picture,
     PlanAuthor,
     PlanWindow,
     PowerSource,
@@ -280,6 +281,7 @@ __all__ = [
     "PageGone",
     "PerceptionProbe",
     "PermissionGuardianPort",
+    "Pictured",
     "PlanModel",
     "PortError",
     "ProfileBusy",
@@ -4351,7 +4353,8 @@ class ProjectLeg:
     """One leg of a session that works on a project (M14.7, ADR 0083 §7): what it is told, the
     model the user chose, and the session it goes on from, if any. ``trade`` says which tools it
     has; ``managers`` are who may download packages for it, ``kept`` the stages a new roadmap must
-    begin with, and ``commit`` what a check is of (ADR 0084 §3).
+    begin with, ``commit`` what a check is of, and ``pages`` the parts of its stage the user looks
+    at: a session that is done says where they are (ADR 0084 §3, §5).
 
     **It has no field for a reservation, a key, a token or a gateway** (architecture rule 65): who
     comes in by this door cannot have one. The session is on the user's own subscription, ELA pays
@@ -4366,6 +4369,7 @@ class ProjectLeg:
     managers: tuple[str, ...] = ()
     kept: tuple[ProjectStage, ...] = ()
     commit: str | None = None
+    pages: tuple[str, ...] = ()
 
 
 @dataclass(frozen=True, slots=True)
@@ -4403,8 +4407,9 @@ class LegEnd:
     nobody. ``returns_at`` is when a window that is used up comes back.
 
     What the session handed over with its tools: the ``plan`` it proposed, ``done`` when it says
-    that its stage is finished, the ``choices`` it made by itself, and the ``verdict`` of the one
-    that checks. ``windows`` is where the user's plan stood (M14.7, ADR 0084 §3)."""
+    that its stage is finished, with where one ``looks`` and the line that ``serves`` it, the
+    ``choices`` it made by itself, and the ``verdict`` of the one that checks. ``windows`` is where
+    the user's plan stood (M14.7, ADR 0084 §3)."""
 
     session_id: str | None
     text: str
@@ -4414,9 +4419,19 @@ class LegEnd:
     returns_at: datetime | None = None
     plan: ProjectPlan | None = None
     done: bool = False
+    looks: tuple[str, ...] = ()
+    serves: str | None = None
     choices: tuple[SessionChoice, ...] = ()
     verdict: Verdict | None = None
     windows: tuple[PlanWindow, ...] = ()
+
+
+@dataclass(frozen=True, slots=True)
+class Pictured:
+    """The pictures ELA took of a commit, and each one it could not take, with why."""
+
+    pictures: tuple[Picture, ...]
+    missing: tuple[str, ...] = ()
 
 
 @dataclass(frozen=True, slots=True)
@@ -4532,6 +4547,17 @@ class ProjectSession(Protocol):
     ) -> tuple[TestsRan, ...] | ErrorMetadata:
         """Run ``commands``, one after another, on a new copy of ``commit`` with a new home, in the
         fence of the hands; ELA reads how each ended."""
+
+    async def take_pictures(
+        self, project: ProjectId, commit: str, looks: Sequence[str], serves: str | None
+    ) -> Pictured | ErrorMetadata:
+        """Take the pictures of ``looks`` on a new copy of ``commit``, the last work that was taken
+        out: a file of it is opened as a file, with no network at all; what begins with ``/`` is
+        asked of the server that the line ``serves`` starts, in the fence of the hands. The browser
+        is an empty one, in a fence of its own. One that does not come is said, with why."""
+
+    async def picture(self, project: ProjectId, digest: str) -> bytes | None:
+        """The picture with this sha256, or ``None`` when it is not there, or is not itself."""
 
     async def diff(
         self, project: ProjectId, commit: str | None = None, *, whole: bool = False

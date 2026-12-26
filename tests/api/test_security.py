@@ -100,7 +100,7 @@ def test_the_application_serves_the_routes_of_the_adrs_and_its_schema(
     assert ("POST", "/projects") in paths
     assert ("POST", "/projects/{project}/yes") in paths
     assert ("GET", "/console/project") in paths
-    assert len(paths) == 108
+    assert len(paths) == 110
     assert not {path for _, path in paths} & {"/docs", "/redoc"}
 
 

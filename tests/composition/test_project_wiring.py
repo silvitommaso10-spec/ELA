@@ -134,6 +134,23 @@ async def test_each_project_has_a_workshop_of_its_own_and_shares_the_login(
         assert str(place) in text, f"{place} is not named by the fence"
 
 
+def test_the_browser_of_the_pictures_is_the_shell_of_the_lock_looked_for_each_time(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    """By its real path, which is the one a fence names; and it may be installed after ELA was
+    started."""
+    folder = tmp_path / "browsers"
+    monkeypatch.setattr(fences, "shell_folder", lambda environment, system: folder)
+    assert fences._browser_of_the_pictures() is None  # noqa: SLF001
+    real = tmp_path / "real" / "chrome-headless-shell-mac" / "chrome-headless-shell"
+    real.parent.mkdir(parents=True)
+    real.touch()
+    folder.symlink_to(real.parent.parent)
+    assert fences._browser_of_the_pictures() == real.resolve()  # noqa: SLF001
+    monkeypatch.setattr(fences, "shell_folder", lambda environment, system: None)
+    assert fences._browser_of_the_pictures() is None  # noqa: SLF001
+
+
 async def test_ela_closing_ends_the_work_while_there_is_a_database_to_write_it_in(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:

@@ -96,6 +96,7 @@ def test_the_domain_declares_exactly_these_enums() -> None:
         "PerformanceClass",
         "PermissionOutcome",
         "PermissionState",
+        "PictureSize",
         "PlanAuthorKind",
         "PowerSource",
         "PrivacyLevel",

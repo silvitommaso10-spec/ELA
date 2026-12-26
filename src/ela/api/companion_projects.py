@@ -22,7 +22,7 @@ from ela.api import project_parts as parts
 from ela.api.companion import HERE, WHERE, form
 from ela.api.deps import ElaDep, IdentityDep
 from ela.api.project_reach import project_there, projects_there, question_there
-from ela.api.projects import changes, stop
+from ela.api.projects import changes, stop, the_picture
 from ela.api.questions import answer
 from ela.api.schemas import ProjectDetail
 from ela.executive.moves import Needed
@@ -62,6 +62,7 @@ async def project_view(
         HERE,
         "project",
         sheets=WHERE,
+        pictures=parts.has_pictures(found),
         **parts.whole(HERE, found),
         next=from_the_mac if needs_the_mac else parts.NOTHING,
         work=pages.fragment(HERE, "project-work", id=found.id) if found.roadmap else parts.NOTHING,
@@ -89,6 +90,18 @@ async def project_answer(request: Request, ela: ElaDep, identity: IdentityDep) -
         taken=project_words.answered(given),
         id=given.project_id,
     )
+
+
+@router.get("/project/picture")
+async def project_picture(
+    ela: ElaDep,
+    identity: IdentityDep,
+    id: Annotated[UUID, Query()],
+    picture: Annotated[str, Query()] = "",
+) -> Response:
+    """One picture of a project: of one that is not there for who asks, neither is its picture."""
+    project = await project_there(ela, identity, id)
+    return pages.picture(await the_picture(project.id, picture, ela))
 
 
 @router.get("/project/diff")

@@ -16,7 +16,7 @@ import asyncio
 import os
 import stat
 from collections import Counter
-from collections.abc import Mapping, Sequence
+from collections.abc import Callable, Mapping, Sequence
 from copy import copy
 from dataclasses import dataclass, replace
 from pathlib import Path
@@ -101,6 +101,16 @@ class Places:
         return self.project / "fetching"
 
     @property
+    def preview(self) -> Path:
+        """The one folder of the browser that takes the pictures: emptied before each."""
+        return self.project / "preview"
+
+    @property
+    def pictures(self) -> Path:
+        """The pictures of the project, each named with its sha256. No fence opens it."""
+        return self.project / "pictures"
+
+    @property
     def void(self) -> Path:
         """The folder Claude Code runs in: empty, and it cannot write there."""
         return self.project / "void"
@@ -115,7 +125,7 @@ class Places:
         own = (self.copy, self.scratch, self.archive, self.fetched, self.fetching)
         return (
             *(self.configuration, self.tools, self.project, self._of_the_hands),
-            *(*own, self.void, self.head, self.scratch / "home"),
+            *(*own, self.preview, self.pictures, self.void, self.head, self.scratch / "home"),
         )
 
 
@@ -161,11 +171,13 @@ class Workshop:
         disk_least: int,
         homes: Sequence[Path] = HOMES,
         held: float = HELD_SECONDS,
+        browser: Callable[[], Path | None] = lambda: None,
         certificates: Path | None = None,
     ) -> None:
         """``mac`` is what a command may take a part of, and ``disk_least`` what it never may of the
-        disk. ``certificates`` are those of a false provider, and only a test has one: no caller in
-        ``src`` names it (architecture rule 78)."""
+        disk; ``browser`` says where the empty browser is, if it is installed. ``certificates`` are
+        those of a false provider, and only a test has one: no caller in ``src`` names it
+        (architecture rule 78)."""
         self.places = places
         self.claude = claude
         self.toolchain = toolchain
@@ -179,6 +191,7 @@ class Workshop:
         self._going: Counter[str] = Counter()
         self._homes = tuple(homes)
         self._held = held
+        self.browser = browser
         self._certificates = certificates
 
     # --- what there is before a fence ---------------------------------------------------
@@ -221,21 +234,42 @@ class Workshop:
         """The mark of this project's fence of ``kind``."""
         return f"{MARK_PREFIX}{kind}.{self._identity}"
 
-    def hands(self) -> Fence:
-        """Every command of the session. It reads what was downloaded for it, and only reads it."""
+    def hands(self, port: int | None = None) -> Fence:
+        """Every command of the session. It reads what was downloaded for it, and only reads it.
+        ``port`` is of the trial server, which it reaches while there is one."""
+        return self._of_the_session(FenceKind.HANDS, port)
+
+    def server(self, port: int) -> Fence:
+        """The trial server: what the hands have, and ``port`` to listen on."""
+        return self._of_the_session(FenceKind.SERVER, port)
+
+    def _of_the_session(self, kind: FenceKind, port: int | None) -> Fence:
         places = self.places
         return self._fence(
-            FenceKind.HANDS,
+            kind,
             # The home is in the other already: named, it is not theirs to take away or to change
             # with a link, and the next leg finds the folder it looks for.
             writes=(places.copy, places.scratch, places.scratch / "home"),
             reads=(places.fetched,),
             copy=places.copy,
+            trial_ports=() if port is None else (port,),
         )
 
     def judge(self) -> Fence:
         """Who only reads: the copy, and nothing else of the project. It writes nowhere."""
         return self._fence(FenceKind.JUDGE, reads=(self.places.copy,))
+
+    def preview(self, browser: Path, port: int | None) -> Fence:
+        """The browser of the pictures, with a folder to write in. It reads the copy and reaches
+        nothing; or it reaches the trial server on ``port``, and reads no copy."""
+        copy = (self.places.copy,) if port is None else ()
+        return self._fence(
+            FenceKind.PREVIEW,
+            writes=(self.places.preview,),
+            reads=(browser.parent, *copy),
+            programs=(browser,),
+            trial_ports=() if port is None else (port,),
+        )
 
     def archive(self, *, reads: Sequence[Path] = (), writes: Sequence[Path] = ()) -> Fence:
         """ELA's git: its repository, and for one gesture alone what that gesture names."""
@@ -281,6 +315,7 @@ class Workshop:
         configuration: Path | None = None,
         stand_in: Path | None = None,
         proxy: int | None = None,
+        trial_ports: tuple[int, ...] = (),
         terminal: Path | None = None,
     ) -> Fence:
         """The one place a fence of a project is described: ELA's own places are shut in it, and
@@ -298,6 +333,7 @@ class Workshop:
             configuration=configuration,
             stand_in=stand_in,
             proxy=proxy,
+            trial_ports=trial_ports,
             terminal=terminal,
         )
 
@@ -317,6 +353,12 @@ class Workshop:
         """Whether the fence of the hands holds, where there is no session: before the tests ELA
         runs by itself."""
         return await self._commands_hold(self.hands())
+
+    async def preview_holds(self, browser: Path, quiet: Sequence[str]) -> str | None:
+        """Whether the fence of the pictures holds, asked about the browser itself while it waits
+        with no page to open: it is the only program there."""
+        waits = (str(browser), *quiet, f"--user-data-dir={self.places.preview / 'waits'}")
+        return await self._proved(self.preview(browser, None), waits)
 
     async def _commands_hold(self, fence: Fence) -> str | None:
         return await self._proved(fence, ("/bin/cat",))
@@ -386,6 +428,9 @@ class Workshop:
         places = self.places
         if kind is FenceKind.JUDGE:
             return {"PATH": "/usr/bin:/bin", "LANG": _LANG}
+        if kind is FenceKind.PREVIEW:
+            alone = str(places.preview)
+            return {"PATH": "/usr/bin:/bin", "HOME": alone, "TMPDIR": alone, "LANG": _LANG}
         if kind is FenceKind.ARCHIVE:
             return {
                 "PATH": f"{DEVELOPER}:/usr/bin:/bin",
@@ -424,14 +469,43 @@ class Workshop:
         head: int,
         tail: int = 0,
         also: Mapping[str, str] = MappingProxyType({}),
+        port: int | None = None,
     ) -> Ran:
         """One command of the session, in the copy, with the hands' fence, and no more of the Mac
-        than it may take; ``also`` is what one of ELA's adds to their world."""
+        than it may take; ``also`` is what one of ELA's adds to their world, and ``port`` the one of
+        the trial server, while there is one."""
         environment = tuple({**self.environment(FenceKind.HANDS), **also}.items())
         command = Command(
             tuple(argv), environment, str(self.places.copy), seconds, GRACE, head, tail
         )
-        return await self._measured(self.hands(), command, stop, typed)
+        return await self._measured(self.hands(port), command, stop, typed)
+
+    async def serve(self, line: str, stop: Halt, port: int, *, seconds: float, tail: int) -> Ran:
+        """The trial server, from ``line`` to its end, and the end of whatever it started: nobody
+        else has its mark. It is told where to listen."""
+        fence = self.server(port)
+        wrong = await self._commands_hold(fence)
+        if wrong is not None:
+            return Ran(Ending.NOT_STARTED, failure=wrong)
+        where = {"PORT": str(port), "HOST": "127.0.0.1"}
+        environment = tuple({**self.environment(FenceKind.SERVER), **where}.items())
+        argv = ("/bin/zsh", "-f", "-c", line)
+        command = Command(argv, environment, str(self.places.copy), seconds, GRACE, 0, tail)
+        return await self._measured(fence, command, stop)
+
+    def is_the_server(self, pid: int) -> bool:
+        """Whether ``pid`` is a process of this project's trial server, as the kernel says it."""
+        return self._kernel.holds(pid, self.mark(FenceKind.SERVER))
+
+    async def look(
+        self, browser: Path, argv: Sequence[str], stop: Halt, port: int | None, seconds: float
+    ) -> Ran:
+        """One page opened by the browser of the pictures, in its fence, and no more of the Mac than
+        a command may take."""
+        environment = tuple(self.environment(FenceKind.PREVIEW).items())
+        folder = str(self.places.preview)
+        command = Command(tuple(argv), environment, folder, seconds, GRACE, 400, 0)
+        return await self._measured(self.preview(browser, port), command, stop)
 
     async def read(
         self, argv: Sequence[str], stop: Halt, *, seconds: float, head: int, tail: int = 0

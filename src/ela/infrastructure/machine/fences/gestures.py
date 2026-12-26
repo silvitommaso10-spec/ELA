@@ -14,20 +14,23 @@ which would send the session round and round a wall it cannot see.
 from __future__ import annotations
 
 import unicodedata
-from collections.abc import Awaitable, Callable, Mapping
+from collections.abc import Awaitable, Callable, Mapping, Sequence
 from dataclasses import dataclass
 from pathlib import PurePosixPath
 from typing import Any, Final
 
+from ela.domain import STAGE_CHARS
 from ela.infrastructure.machine.fences import fetcher
+from ela.infrastructure.machine.fences.pictures import file_of, is_a_file, listed, served
 from ela.infrastructure.machine.fences.profile import FORBIDDEN_NAMES
-from ela.infrastructure.machine.fences.shown import visible
+from ela.infrastructure.machine.fences.shown import is_seen, visible
+from ela.infrastructure.machine.fences.trial import START_SECONDS, Trial
 from ela.infrastructure.machine.fences.way_out import way_out
 from ela.infrastructure.machine.fences.workshop import GIT, Workshop
 from ela.infrastructure.machine.launcher import Halt
 from ela.ports import Ending, Ran
 
-__all__ = ["GESTURES", "READING", "Gesture", "Hands", "forbidden"]
+__all__ = ["GESTURES", "READING", "Gesture", "Hands", "Shown", "forbidden"]
 
 ANSWER_BYTES: Final = 60_000
 FILE_MOST: Final = 1_000_000
@@ -99,6 +102,16 @@ GESTURES: Final = (
         ),
     ),
     Gesture(
+        "start",
+        "Start a server to try the project, with a line of zsh. It must listen on 127.0.0.1, on "
+        "the port in `$PORT`, and nowhere else: that port is another every time. It has "
+        f"{START_SECONDS:.0f} seconds to listen, and stays up until you `start` another or your "
+        "turn ends; `run` reaches it meanwhile, and can listen nowhere itself. If the stage is "
+        "looked at on a server, ELA runs this very line again on a new copy of your last commit, "
+        "where nothing is installed or built: put in it what it needs first, like `npm ci`.",
+        _object(("command",), command=_TEXT),
+    ),
+    Gesture(
         "fetch",
         "Download packages, by name, with at most a version. Then install them with `run`, as "
         "usual (`npm install <name>`, `pip install <name>`): the installation finds them without "
@@ -129,6 +142,14 @@ def forbidden(path: str) -> str | None:
 Out = Callable[..., Any]
 
 
+@dataclass(frozen=True, slots=True)
+class Shown:
+    """Where one looks at what a session made, and the line that serves it, if a server does."""
+
+    looks: tuple[str, ...]
+    serves: str | None
+
+
 class Hands:
     """The gestures of one session on one project."""
 
@@ -146,6 +167,11 @@ class Hands:
         self._reads_only = reads_only
         self._sites = sites
         self._leave = leave
+        self._trial = Trial(workshop)
+
+    async def over(self) -> None:
+        """The leg is over, and its server with it."""
+        await self._trial.end()
 
     async def do(self, name: str, arguments: Mapping[str, Any], stop: Halt) -> str:
         """One gesture, and what the session is told. It always answers: an exception here would
@@ -156,6 +182,7 @@ class Hands:
             "edit": self._edit,
             "search": self._search,
             "run": self._run,
+            "start": self._start,
             "fetch": self._fetch,
         }
         return await known[name](arguments, stop)
@@ -170,6 +197,24 @@ class Hands:
             also={"GIT_CONFIG_GLOBAL": "/dev/null"},
         )
         return "" if ran.code == 0 and not ran.stdout.total else _told(ran)
+
+    async def shows(self, looks: Sequence[str], stop: Halt) -> Shown | str:
+        """Whether each of ``looks`` leads somewhere: a file of the last commit, or a path of the
+        server that was started here. Said now, while who wrote it can put it right."""
+        for at in looks:
+            if served(at):
+                if self._trial.line is None:
+                    return f"{at} is of a server, and you `start`ed none in this turn"
+                continue
+            path, _ = file_of(at) or ("", "")
+            ran = await self._quick((GIT, *listed("HEAD", path or ".")), stop)
+            if ran.code != 0 or not is_a_file(ran.stdout.head, path):
+                return (
+                    f"{at} is not a file of your last commit. Name a file of the project, or a "
+                    "path that begins with / on the server you `start`ed"
+                )
+        of_a_server = any(served(at) for at in looks)
+        return Shown(tuple(looks), self._trial.line if of_a_server else None)
 
     async def _read(self, arguments: Mapping[str, Any], stop: Halt) -> str:
         first, path = int(arguments.get("from_line") or 1), str(arguments["path"])
@@ -226,8 +271,20 @@ class Hands:
             seconds=seconds,
             head=ANSWER_BYTES // 2,
             tail=ANSWER_BYTES // 2,
+            port=await self._trial.port(),
         )
-        return _told(ran)
+        gone = self._trial.closed()
+        ended = "" if gone is None else f"\nThe server you started is there no more. {gone}"
+        return _told(ran) + ended
+
+    async def _start(self, arguments: Mapping[str, Any], stop: Halt) -> str:
+        line = str(arguments["command"]).strip()
+        if not line or len(line) > STAGE_CHARS or not all(is_seen(one) for one in line):
+            return f"not started: it is one line, of {STAGE_CHARS} characters at most"
+        wrong = await self._trial.start(line, stop)
+        if wrong is not None:
+            return _explained(f"not started: {wrong}")
+        return f"started: it answers at http://127.0.0.1:{await self._trial.port()}"
 
     async def _fetch(self, arguments: Mapping[str, Any], stop: Halt) -> str:
         manager = str(arguments["manager"])
@@ -296,5 +353,9 @@ def _told(ran: Ran) -> str:
                 + middle
                 + stream.tail.decode(errors="replace")
             )
-    text = "\n".join((how, *said))
+    return _explained("\n".join((how, *said)))
+
+
+def _explained(text: str) -> str:
+    """What a program wrote, and the fence explained where it is what stopped it."""
     return f"{text}\n{_WALL}" if "Operation not permitted" in text or "EPERM" in text else text

@@ -31,6 +31,7 @@ from ela.domain import (
     QuestionCause,
     SessionChoice,
     StageChecked,
+    StagePictured,
 )
 from ela.executive.moves import Move, Needed, NeedsUser, Over, Rest, Wait, plan_of, stages_closed
 from ela.executive.moves import waiting as still_waiting
@@ -46,6 +47,7 @@ __all__ = [
     "Waiting",
     "choices_of",
     "cost_of",
+    "for_the_pictures",
     "model_of",
     "on_the_phone",
     "passed_last",
@@ -167,7 +169,18 @@ def _doing(leg: LegBegan, standing: ProjectStanding) -> str:
     of = f"stage {leg.stage} of {len(_stages(standing.events))}"
     if leg.trade is LegTrade.WORK:
         return f"a session works on {of}"
+    if for_the_pictures(leg, standing.events):
+        return f"ELA takes the pictures of {of}"
     return f"ELA checks {of}"
+
+
+def for_the_pictures(leg: LegBegan, events: Sequence[ProjectEvent]) -> bool:
+    """Whether the work had passed its check when this leg of a check began. What this very leg said
+    of it does not count: it is still checking, and has not ended."""
+    facts = [one.fact for one in events]
+    works = [one.commit for one in facts if isinstance(one, LegEnded) and one.commit]
+    before = [one for one in facts if isinstance(one, StageChecked) and one.number != leg.number]
+    return before[-1:] != [] and before[-1].passed and works[-1:] == [before[-1].commit]
 
 
 def model_of(events: Sequence[ProjectEvent]) -> str | None:
@@ -200,12 +213,14 @@ class StageState(StrEnum):
 
 @dataclass(frozen=True, slots=True)
 class StageNow:
-    """A stage of the roadmap that was proposed last, where it stands, and the last check of it."""
+    """A stage of the roadmap that was proposed last, where it stands, the last check of it, and
+    what was taken pictures of: **of the very commit that check passed**, and of no other."""
 
     number: int
     stage: ProjectStage
     state: StageState
     checked: StageChecked | None
+    pictured: StagePictured | None = None
 
 
 def _stages(events: Sequence[ProjectEvent]) -> tuple[ProjectStage, ...]:
@@ -226,8 +241,21 @@ def stages_of(standing: ProjectStanding) -> tuple[StageNow, ...]:
         state = StageState.NOW if now else StageState.TO_DO
         if number <= closed:
             state = StageState.DONE
-        found.append(StageNow(number, stage, state, last.get(number)))
+        checked = last.get(number)
+        found.append(StageNow(number, stage, state, checked, _pictured(events, checked)))
     return tuple(found)
+
+
+def _pictured(events: Sequence[ProjectEvent], checked: StageChecked | None) -> StagePictured | None:
+    if checked is None or not checked.passed:
+        return None
+    of_it = [
+        one.fact
+        for one in events
+        if isinstance(one.fact, StagePictured)
+        and (one.fact.stage, one.fact.commit) == (checked.stage, checked.commit)
+    ]
+    return of_it[-1] if of_it else None
 
 
 def choices_of(events: Sequence[ProjectEvent]) -> tuple[SessionChoice, ...]:

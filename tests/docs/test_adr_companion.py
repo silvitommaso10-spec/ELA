@@ -160,5 +160,5 @@ def test_the_pages_it_documents_are_the_ones_the_middleware_lets_through() -> No
     the iPhone, which is safe and inexplicable."""
     seen, added = documented_pages(adr_text()), documented_pages(LATER_ADR.read_text("utf-8"))
 
-    assert len(seen) == 8 and len(added) == 5 and not seen & added
+    assert len(seen) == 8 and len(added) == 6 and not seen & added
     assert seen | added == COMPANION_ROUTES | COMPANION_CODE_ROUTES

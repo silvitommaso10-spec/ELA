@@ -58,7 +58,7 @@ from ela.executive.disclosure import LINKS, where_it_goes
 from ela.executive.moves import Needed, NeedsUser, Over, Rest, plan_of
 from ela.executive.roadmap import all_seen_at_the_end, files
 from ela.executive.standing import ProjectStanding, model_of
-from ela.ports import FOLDER_CHANGED, MODEL_GONE, PROJECT_NOT_NOW
+from ela.ports import FOLDER_CHANGED, MODEL_GONE, PROJECT_NOT_NOW, NotFoundError
 
 __all__ = ["ALL_AT_THE_END", "ProjectRefusedError", "router"]
 
@@ -134,6 +134,15 @@ async def changes(
     """What changed, file by file: since the last stage that passed, or in the ``whole`` project."""
     found = _got(await ela.projects.diff(ProjectId(project), whole=whole))
     return tuple(FileDiffOut.model_validate(one, from_attributes=True) for one in found)
+
+
+async def the_picture(project: UUID, digest: str, ela: Ela) -> bytes:
+    """A picture of the work of a project, for the pages that show it: one that ELA took of this
+    very project, or nothing is there."""
+    found = await ela.projects.picture(ProjectId(project), digest)
+    if found is None:
+        raise NotFoundError("picture", digest)
+    return found
 
 
 # The two pages the user says yes on -------------------------------------------------------------

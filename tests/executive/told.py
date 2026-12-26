@@ -12,6 +12,8 @@ from ela.domain import (
     LegEnded,
     LegTrade,
     ModelChosen,
+    Picture,
+    PictureSize,
     PlanApproved,
     PlanProposed,
     PlanWritten,
@@ -25,6 +27,7 @@ from ela.domain import (
     QuestionId,
     StageChecked,
     StageClosed,
+    StagePictured,
     StageStopped,
 )
 from ela.executive.moves import Move, next_move
@@ -61,9 +64,12 @@ def leg(number: int, trade: LegTrade = LegTrade.WORK, **ended: Any) -> tuple[Pro
     )
 
 
-def worked(number: int, letter: str, *, session: str = "worker", stage: int = 1) -> tuple[Any, ...]:
+def worked(
+    number: int, letter: str, *, session: str = "worker", stage: int = 1, **more: Any
+) -> tuple[Any, ...]:
     """A leg that says it is done, with its commit."""
-    return leg(number, session_id=session, done=True, commit=commit(letter), stage=stage)
+    done = {"session_id": session, "done": True, "commit": commit(letter)}
+    return leg(number, stage=stage, **done, **more)
 
 
 def checked(
@@ -72,6 +78,17 @@ def checked(
     """The leg of a check, with what it said."""
     began, ended = leg(number, LegTrade.CHECK, session_id="judge", done=True, stage=stage)
     said = StageChecked(number=number, stage=stage, commit=commit(letter), passed=passed, **more)
+    return (began, said, ended)
+
+
+def pictured(
+    number: int, letter: str, *, stage: int = 2, missing: tuple[str, ...] = (), some: bool = True
+) -> tuple[ProjectFact, ...]:
+    """The leg of the pictures, with what it took."""
+    began, ended = leg(number, LegTrade.CHECK, done=True, stage=stage)
+    one = Picture(at="index.html", size=PictureSize.PHONE, digest=letter * 64)
+    taken = (one,) if some else ()
+    said = StagePictured(stage=stage, commit=commit(letter), pictures=taken, missing=missing)
     return (began, said, ended)
 
 

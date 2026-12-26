@@ -59,6 +59,7 @@ from tests.executive.told import (
     commit,
     events,
     leg,
+    pictured,
     question,
     stopped,
     worked,
@@ -119,6 +120,42 @@ def test_what_goes_now_is_said_with_its_stage() -> None:
     assert doing(LegTrade.PLAN, None) == "a session writes the goal and the roadmap"
     assert doing(LegTrade.WORK, 1) == "a session works on stage 1 of 2"
     assert doing(LegTrade.CHECK, 2) == "ELA checks stage 2 of 2"
+
+
+def test_a_leg_for_the_pictures_is_not_said_to_check() -> None:
+    def doing(*facts: Any) -> str:
+        going = LegBegan(number=6, trade=LegTrade.CHECK, stage=2)
+        return said(*AGREED, *CLOSED, *facts, going, going=going).what
+
+    work, passed = worked(4, "b", stage=2), checked(5, "b", stage=2)
+    assert doing(*work) == "ELA checks stage 2 of 2"
+    assert doing(*work, *passed) == "ELA takes the pictures of stage 2 of 2"
+    assert (
+        doing(*work, *checked(5, "b", stage=2, passed=False, why="no")) == "ELA checks stage 2 of 2"
+    )
+    assert doing(*work, *passed, *worked(7, "c", stage=2)) == "ELA checks stage 2 of 2"
+    # One that has just said yes is still checking, until it ends.
+    going, yes, _ = checked(6, "b", stage=2)
+    one = said(*AGREED, *CLOSED, *work, going, yes, going=going)
+    assert one.what == "ELA checks stage 2 of 2"
+
+
+def test_the_pictures_of_a_stage_are_of_the_commit_that_passed_and_of_no_other() -> None:
+    def of(*facts: ProjectFact) -> list[str | None]:
+        stages = stages_of(standing(*AGREED, *CLOSED, *facts))
+        return [None if one.pictured is None else one.pictured.commit for one in stages]
+
+    good = (*worked(4, "b", stage=2), *checked(5, "b", stage=2))
+    assert of(*good) == [None, None]
+    assert of(*good, *pictured(6, "b")) == [None, commit("b")]
+    more = (*good, *pictured(6, "b"), *worked(7, "c", stage=2))
+    assert of(*more) == [None, commit("b")], "until there is a check of the new one"
+    assert of(*more, *checked(8, "c", stage=2, passed=False, why="no")) == [None, None]
+    assert of(*more, *checked(8, "c", stage=2)) == [None, None]
+    # Taken twice, the last are the ones.
+    twice = (*good, *pictured(6, "b"), *pictured(7, "b", missing=("later",)))
+    last = stages_of(standing(*AGREED, *CLOSED, *twice))[1].pictured
+    assert last is not None and last.missing == ("later",)
 
 
 @pytest.mark.parametrize("cause", QuestionCause)

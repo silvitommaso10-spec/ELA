@@ -44,6 +44,7 @@ from ela.api.projects import (
     stop,
     the_page_of_the_model,
     the_page_of_the_yes,
+    the_picture,
 )
 from ela.api.questions import answer
 from ela.api.schemas import (
@@ -136,6 +137,7 @@ async def project_view(
         "project",
         sheets=WHERE,
         nav=the_nav(),
+        pictures=parts.has_pictures(found),
         **parts.whole(HERE, found),
         next=_next(found, at_the_mac(identity)),
         work=_work(found),
@@ -182,6 +184,18 @@ def _work(found: ProjectDetail) -> pages.Markup:
         else pages.fragment(HERE, "project-take", command=found.take)
     )
     return pages.fragment(HERE, "project-work", id=found.id, take=take)
+
+
+@router.get("/project/picture")
+async def project_picture(
+    ela: ElaDep,
+    identity: IdentityDep,
+    id: Annotated[UUID, Query()],
+    picture: Annotated[str, Query()] = "",
+) -> Response:
+    """One picture of a project: of one that is not there for who asks, neither is its picture."""
+    project = await project_there(ela, identity, id)
+    return pages.picture(await the_picture(project.id, picture, ela))
 
 
 @router.get("/project/diff")

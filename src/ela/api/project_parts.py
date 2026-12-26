@@ -17,12 +17,15 @@ from ela.api.project_words import inert
 from ela.api.schemas import (
     CheckOut,
     FileDiffOut,
+    PicturedOut,
+    PictureOut,
     ProjectDetail,
     ProjectOut,
     QuestionOut,
     StageOut,
 )
-from ela.domain import visible
+from ela.domain import PictureSize, QuestionCause, visible
+from ela.executive.standing import StageState
 
 __all__ = [
     "NOTHING",
@@ -30,8 +33,10 @@ __all__ = [
     "changed",
     "choices",
     "file_of",
+    "has_pictures",
     "lines_of",
     "pair",
+    "pictures",
     "question",
     "rows",
     "stage",
@@ -75,9 +80,11 @@ def whole(here: str, found: ProjectDetail) -> Mapping[str, Any]:
             "why": theirs(here, "Che cosa ha detto chi l'ha fermato", found.why),
             "phrase": theirs(here, "Che cosa hai chiesto", found.phrase),
             "pairs": uses(here, found),
-            "questions": pages.joined(question(here, one) for one in found.questions),
+            "questions": pages.joined(
+                question(here, one, _to_look_at(here, found, one)) for one in found.questions
+            ),
             "goal": theirs(here, "L'obiettivo", found.goal or ""),
-            "roadmap": pages.joined(stage(here, one) for one in found.roadmap)
+            "roadmap": pages.joined(stage(here, found, one) for one in found.roadmap)
             if found.roadmap
             else pages.fragment(here, "empty", text=project_words.NO_ROADMAP),
             "choices": choices(here, found),
@@ -131,15 +138,65 @@ def uses(here: str, found: ProjectDetail) -> pages.Markup:
     return pages.joined(pairs)
 
 
-def question(here: str, one: QuestionOut) -> pages.Markup:
-    """What it asks, in a frame of ELA's that says who asks it; the yes, or the choices, each its
-    own button; and apart from them the place for words, which are never a yes."""
+def has_pictures(found: ProjectDetail) -> bool:
+    """Whether the page of this project shows a picture, and its policy has to let it."""
+    return any(one.pictured is not None and one.pictured.pictures for one in found.roadmap)
+
+
+def _asks_to_look(one: QuestionOut) -> bool:
+    return one.by_ela and one.cause is QuestionCause.LOOK
+
+
+def _to_look_at(here: str, found: ProjectDetail, one: QuestionOut) -> pages.Markup:
+    """The pictures of the stage of now beside the question that asks whether it is as the user
+    wants it, and beside no other."""
+    if not _asks_to_look(one):
+        return NOTHING
+    return pages.joined(
+        pictures(here, found, stage.pictured)
+        for stage in found.roadmap
+        if stage.state is StageState.NOW and stage.pictured is not None
+    )
+
+
+def _picture(here: str, found: ProjectDetail, one: PictureOut) -> pages.Markup:
+    words = {
+        "id": found.id,
+        "picture": one.digest,
+        "at": visible(one.at, lines=False),
+        "how": project_words.SIZES[one.size],
+    }
+    if one.size is PictureSize.PHONE:
+        return pages.fragment(here, "project-picture-phone", **words)
+    return pages.fragment(here, "project-picture-screen", **words)
+
+
+def pictures(here: str, found: ProjectDetail, pictured: PicturedOut) -> pages.Markup:
+    """What ELA took of a stage, each picture with its place, and what she could not, in a frame
+    that says why: the reasons are a program's words, or a session's."""
+    shown = pages.joined(_picture(here, found, one) for one in pictured.pictures)
+    said = project_words.pictures_said(pictured)
+    return pages.joined(
+        [
+            pages.fragment(here, "project-pictures", said=said, pictures=shown)
+            if pictured.pictures
+            else NOTHING,
+            theirs(here, project_words.NOT_PICTURED, "\n".join(pictured.missing)),
+        ]
+    )
+
+
+def question(here: str, one: QuestionOut, beside: pages.Markup = NOTHING) -> pages.Markup:
+    """What it asks, in a frame of ELA's that says who asks it, with what is ``beside`` it to look
+    at; the yes, or the choices, each its own button; and apart from them the place for words, which
+    are never a yes."""
     a_yes = one.by_ela and bool(one.choices)
     return pages.fragment(
         here,
         "project-question",
         asks=project_words.ASKS[one.by_ela],
         text=lines_of(here, inert(one.text)),
+        beside=beside,
         buttons=_buttons(here, one),
         id=one.id,
         label="Che cosa cambiare" if a_yes else "Rispondi con parole tue",
@@ -159,7 +216,16 @@ def _buttons(here: str, one: QuestionOut) -> pages.Markup:
     )
 
 
-def stage(here: str, one: StageOut) -> pages.Markup:
+def stage(here: str, found: ProjectDetail, one: StageOut) -> pages.Markup:
+    """A stage with its last check and its pictures: once in the page, and beside the question when
+    there is one about them."""
+    asked = one.state is StageState.NOW and any(map(_asks_to_look, found.questions))
+    if one.pictured is None:
+        looks = NOTHING
+    elif asked:
+        looks = lines_of(here, [project_words.BESIDE_THE_QUESTION])
+    else:
+        looks = pictures(here, found, one.pictured)
     return pages.fragment(
         here,
         "project-stage",
@@ -169,6 +235,7 @@ def stage(here: str, one: StageOut) -> pages.Markup:
         does=lines_of(here, inert(one.does)),
         criterion=visible(one.criterion, lines=False),
         check=NOTHING if one.checked is None else _check(here, one.checked),
+        pictures=looks,
     )
 
 

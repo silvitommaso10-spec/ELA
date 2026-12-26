@@ -20,10 +20,19 @@ from ela.api.schemas import (
     CheckOut,
     FileDiffOut,
     GoingOut,
+    PicturedOut,
     ProjectOut,
     QuestionAnswerIn,
 )
-from ela.domain import LegTrade, PlanWindow, QuestionCause, SessionChoice, amount, visible
+from ela.domain import (
+    LegTrade,
+    PictureSize,
+    PlanWindow,
+    QuestionCause,
+    SessionChoice,
+    amount,
+    visible,
+)
 from ela.executive.answers import AnswerGesture, As
 from ela.executive.moves import Needed
 from ela.executive.standing import StageState, State
@@ -32,10 +41,13 @@ from ela.ports import LOGIN_EXPIRED
 __all__ = [
     "ASKS",
     "AT_THE_MAC",
+    "BESIDE_THE_QUESTION",
     "LIGHTS",
     "NOTHING_CHANGED",
     "NO_PROJECTS",
     "NO_ROADMAP",
+    "NOT_PICTURED",
+    "SIZES",
     "STAGE_WORDS",
     "STATE_WORDS",
     "WHERE_WORDS_GO",
@@ -49,6 +61,7 @@ __all__ = [
     "cost_said",
     "file_said",
     "inert",
+    "pictures_said",
     "now",
     "plan_used",
     "stages_done",
@@ -87,6 +100,12 @@ LIGHTS: Final[Mapping[State, str]] = MappingProxyType(
 STAGE_WORDS: Final[Mapping[StageState, str]] = MappingProxyType(
     {StageState.DONE: "fatta", StageState.NOW: "adesso", StageState.TO_DO: "da fare"}
 )
+SIZES: Final[Mapping[PictureSize, str]] = MappingProxyType(
+    {PictureSize.PHONE: "come su un telefono", PictureSize.SCREEN: "come su uno schermo"}
+)
+"""How wide a page was in its picture."""
+BESIDE_THE_QUESTION: Final = "Le foto sono in cima, accanto alla domanda."
+NOT_PICTURED: Final = "Le foto che ELA non ha potuto fare, e perché"
 _NEEDS: Final[Mapping[Needed, str]] = MappingProxyType(
     {
         Needed.MODEL: "scegli il modello con cui lavorare",
@@ -102,6 +121,7 @@ _DOING: Final[Mapping[LegTrade, str]] = MappingProxyType(
         LegTrade.CHECK: "ELA controlla la tappa {stage} di {stages}",
     }
 )
+_PICTURES: Final = "ELA fa le foto della tappa {stage} di {stages}, che ha passato il controllo"
 _STANDS: Final[Mapping[State, str]] = MappingProxyType(
     {
         State.WORKING: "sta per andare avanti",
@@ -168,7 +188,8 @@ def now(project: ProjectOut) -> str:
 
 
 def _doing(going: GoingOut, stages: int) -> str:
-    return _DOING[going.trade].format(stage=going.stage, stages=stages)
+    said = _PICTURES if going.pictures else _DOING[going.trade]
+    return said.format(stage=going.stage, stages=stages)
 
 
 def stages_done(project: ProjectOut) -> str:
@@ -214,6 +235,15 @@ def choice_said(one: SessionChoice) -> str:
     """Something a session chose by itself, in its words: what, why, and what it left."""
     parts = [one.what, one.why, f"invece di: {one.instead_of}" if one.instead_of else ""]
     return visible("; ".join(part for part in parts if part), lines=False)
+
+
+def pictures_said(pictured: PicturedOut) -> str:
+    """What the pictures are of, and what they are not: ELA did not look at them."""
+    return (
+        f"ELA le ha fatte su una copia nuova del lavoro che ha passato il controllo "
+        f"({pictured.commit[:12]}), con un browser vuoto. Si vede la prima schermata di ogni "
+        "pagina, e nessuno le ha giudicate: lo fai tu."
+    )
 
 
 def check_said(checked: CheckOut) -> tuple[tuple[str, str], ...]:

@@ -263,7 +263,7 @@ def test_the_totals_are_the_ones_of_the_tree() -> None:
     assert set(RULES) - set(_rules_up_to(79)) == {"the-user-s-words-are-said-at-one-door"}
     assert "**Regola di architettura 80**, `the-user-s-words-are-said-at-one-door`" in adr_text()
     assert "**quaranta**" in conseguenze and len(tuple(port_protocols())) == 40
-    assert "**centosette**" in conseguenze and len(coded_routes()) == 107
+    assert "**centonove**" in conseguenze and len(coded_routes()) == 109
     assert "**cinquantasei**" in conseguenze and len(coded_commands()) == 56
     assert "**sedici**" in conseguenze and len(contracts) == 16
     assert "**venticinque**" in conseguenze and len(production_catalogue().specs()) == 25
@@ -277,5 +277,5 @@ def test_the_totals_are_the_ones_of_the_tree() -> None:
 
 def test_what_is_not_there_yet_is_named_and_the_command_line_says_the_bell_is_silent() -> None:
     """The day a piece of the second half is there, this ADR says so."""
-    assert "**La metà B non c'è tutta**: mancano le foto" in adr_text()
+    assert "**La metà B non c'è tutta**: mancano gli avvisi e i resoconti" in adr_text()
     assert "NO_BELL" in (SRC / "cli" / "projects.py").read_text(encoding="utf-8")

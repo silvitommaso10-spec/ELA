@@ -37,8 +37,10 @@ from tests.api.test_console_projects import (
     forms,
     found,
     framed,
+    images,
     out,
     page,
+    pictured,
     text_of,
 )
 from tests.api.test_projects import MODEL, PHRASE, agreed, born, facts, proposed, says, shown
@@ -296,6 +298,28 @@ def like_nothing(answer: Response, nothing: Response, given: str, other: str) ->
     assert {k: v for k, v in answer.headers.items() if k != "content-length"} == {
         k: v for k, v in nothing.headers.items() if k != "content-length"
     }
+
+
+@AWAY
+async def test_the_pictures_are_seen_from_away_and_close_with_their_project(
+    served: Served, who: str
+) -> None:
+    """One that is open shows them beside its question; of one that is closed, a picture whose
+    name somebody kept is what a picture of nothing is."""
+    async with looking(served, who) as (browser, at):
+        project = await pictured(served)
+        seen = await page(browser, f"{at}project", id=project)
+        paths = [source for source, _ in images(seen)]
+        assert len(paths) == 2 and all(one.startswith(f"{at}project/picture?") for one in paths)
+        for path in paths:
+            got = await browser.get(path)
+            assert got.content == served.sessions.files[path[-64:]]
+        await says(served, project, "phone", open=False)
+        nothing = str(uuid4())
+        for path in paths:
+            there = await browser.get(path)
+            none = await browser.get(path.replace(project, nothing))
+            like_nothing(there, none, project, nothing)
 
 
 @AWAY

@@ -916,6 +916,7 @@ LEG_FIELDS = frozenset(
         ("managers", "tuple[str, ...]"),
         ("kept", "tuple[ProjectStage, ...]"),
         ("commit", "str | None"),
+        ("pages", "tuple[str, ...]"),
     }
 )
 
@@ -2423,10 +2424,10 @@ LAUNCHES = frozenset(
             "at its absolute path, named by its caller; no browser",
         ),
         (
-            "infrastructure/machine/fences/login.py",
-            "_listening",
+            "infrastructure/machine/fences/ears.py",
+            "listeners",
             "create_subprocess_exec",
-            "lsof, the system's own program at its absolute path: where the login listens; no "
+            "lsof, the system's own program at its absolute path: who listens, and where; no "
             "browser",
         ),
         (
@@ -2447,8 +2448,10 @@ LAUNCHES = frozenset(
             "infrastructure/machine/fences/starter.py",
             "FencedLauncher._start",
             "subprocess_exec",
-            "a program in a fence of a project, through sandbox-exec (ADR 0083); a fence lets no "
-            "Chrome of the user's start",
+            "a program in a fence of a project, through sandbox-exec (ADR 0083); one of them is "
+            "the browser of the pictures, the shell of the lock, on --user-data-dir=<a folder of "
+            "ELA's for the pictures of that project, emptied before each>; a fence lets no Chrome "
+            "of the user's start",
         ),
         (
             "infrastructure/machine/fences/way_out.py",

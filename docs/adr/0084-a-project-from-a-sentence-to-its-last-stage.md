@@ -1,6 +1,6 @@
 # 0084. Un progetto, dalla frase all'ultima tappa: i fatti, i due sì, il controllo
 
-- **Stato:** **Proposta** il **2026-12-26**, con il codice della metà A del secondo blocco di [M14.7](../milestones/M14.7.md) (le decisioni 85–107), sul branch
+- **Stato:** **Proposta** il **2026-12-26**, con il codice del secondo blocco di [M14.7](../milestones/M14.7.md) (le decisioni 85–136), sul branch
   `m14.7-il-lavoro-su-un-progetto`. **Diventa Accettata con ADR 0083, con lo stesso commit, dopo la prova a mano passata sull'ultimo commit del branch.** Ciò
   che è scritto qui è ciò che il codice del commit fa; ciò che manca è nominato in fondo.
 - **Data:** 2026-12-26
@@ -43,8 +43,9 @@ Tabelle nuove, migrazione `0017`:
 | `CHANGE_ASKED` | dell'utente | che cosa cambiare dell'obiettivo o della roadmap |
 | `LEG_BEGAN` | di ELA | una gamba è cominciata: il suo numero, il mestiere, la tappa |
 | `LEG_NAMED` | di ELA | la sessione ha detto il suo nome: dopo un crash si riprende da lì |
-| `LEG_ENDED` | di ELA | com'è finita: il codice, ciò che ha detto e scelto, quanto è durata, quanto il Mac ha dormito, dove erano le finestre del piano, quanto costa la sessione fin lì |
+| `LEG_ENDED` | di ELA | com'è finita: il codice, ciò che ha detto e scelto, quanto è durata, quanto il Mac ha dormito, dove erano le finestre del piano, quanto costa la sessione fin lì; di una tappa che si guarda, dove, e che cosa la serve |
 | `STAGE_CHECKED` | di ELA | che cosa ha detto il controllo di un commit (§4) |
+| `STAGE_PICTURED` | di ELA | le foto di quel commit, ognuna con la sua impronta; e perché le altre non ci sono (§5) |
 | `STAGE_STOPPED` | di ELA | ELA si è fermata e ha chiesto (§5) |
 | `STAGE_CLOSED` | di ELA | la tappa è riuscita: ciò che viene dopo parte da lì |
 | `PROJECT_HALTED` | dell'utente, o di chi ferma il task | niente va più avanti da solo |
@@ -66,7 +67,7 @@ Port estesi:
 
 | Port | Spec | Modalità | Membri |
 |---|---|---|---|
-| `ProjectSession` | §19, §24, §27 | async | `look`, `models`, `write`, `put_away`, `inspect`, `try_out`, `diff`, `running`, `login_at`, `forget` |
+| `ProjectSession` | §19, §24, §27 | async | `look`, `models`, `write`, `put_away`, `inspect`, `try_out`, `diff`, `running`, `login_at`, `forget`, `take_pictures`, `picture` |
 | `QuestionStore` | §30, §62 | async | `of_project` |
 
 ### 2. Come nasce
@@ -113,7 +114,7 @@ Una gamba (ADR 0083 §7) ha adesso un mestiere, e il mestiere dice che cosa ha i
 | `PLAN` | `propose` | l'obiettivo e la roadmap |
 | `WORK` | `ask` | una domanda, per due ragioni sole (ADR 0083 §9) |
 | `WORK` | `chose` | una scelta che la sessione ha preso da sé: che cosa, perché, e che cosa ha lasciato |
-| `WORK` | `done` | «questa tappa è finita»: vale solo con tutto in un commit |
+| `WORK` | `done` | «questa tappa è finita»: vale solo con tutto in un commit. Se ha una parte che si vede, dice dove la si guarda (§5) |
 | `CHECK` | `verdict` | sì o no, perché, e quali tappe di prima non reggono più |
 
 **Dopo una domanda, una proposta, un «fatto» o un verdetto il turno finisce lì.** Ciò che viene consegnato è contenuto da fuori: tagliato, senza caratteri che non si vedono, e rifiutato con la sua ragione quando non è
@@ -181,7 +182,24 @@ ELA legge.
 
 **Tre tentativi**: il secondo riprende la stessa sessione, il terzo ne comincia una nuova, che non porta con sé la strada sbagliata. Non conta come tentativo ciò che non è colpa della tappa: la rete, la finestra del piano, la batteria, un «ferma».
 
-**Finché non c'è la metà B**, una tappa con una parte che si vede si ferma lo stesso, e dice che la foto non c'è ancora.
+**Accanto alla domanda di una tappa che si guarda ci sono le foto** (decisione 133). Le fa ELA, in una gamba di `project.check` senza nessuna sessione, dopo che il controllo è passato: **del commit che l'ha passato, in un clone nuovo**, mai della copia in cui la sessione può ancora scrivere. Il fatto nomina quel commit.
+
+**Dove si guarda lo dice chi ha lavorato**, con `done`: al più otto posti. Ce ne sono due forme.
+
+| Che cosa dice | Com'è aperto | Che cosa vede il browser |
+|---|---|---|
+| il percorso di un file, `index.html` | come un file, come lo apre chi si prende il lavoro. **Non serve un server** | la copia, in sola lettura; nessuna rete |
+| un indirizzo che comincia per `/` | lo chiede al server del progetto, che ELA riavvia sul clone nuovo con la riga che la sessione ha dato a `start` | quella porta; nessuna copia |
+
+`done` non è preso se un posto non c'è: un file che non è nel commit, un indirizzo che il server non sta servendo in quel momento.
+
+**Il browser è vuoto, nuovo a ogni foto, in un recinto suo** (ADR 0083 §1), con una cartella di ELA per profilo. Chromium lì gira senza il recinto suo, perché due non si annidano su macOS: lo tiene quello di ELA. Ogni posto ha due foto, larghe come un telefono e come uno schermo, **della prima schermata**. ELA apre il file
+che ne esce senza seguire collegamenti, con un tetto, e lo prende solo se è un PNG di quella misura. La foto si chiama con la sua impronta, e resta nella cartella del progetto.
+
+**Il server di prova** lo tiene un recinto suo, ed è il solo che ascolta: ELA sceglie la porta, fra cento, e prima che qualcuno ci vada chiede al sistema chi c'è — deve essere un processo di quel recinto, su `127.0.0.1` e da nessun'altra parte. **Il kernel non lo può
+impedire**: misurato il 2026-12-26, una porta aperta su tutti gli indirizzi risponde anche all'indirizzo di rete del Mac. Per questo ELA guarda anche mentre il server è su, almeno ogni due secondi, e lo chiude.
+
+**Una foto che non viene non è un sì e non è un no**: è scritta con la sua ragione, e la domanda si fa lo stesso. Se a rompersi è la gamba, ELA la rifà una volta, e poi chiede senza foto. **ELA non le guarda e non le fa guardare a nessuno**: né chi giudica né la suoneria le ricevono. Le giudica l'utente.
 
 ### 6. Chi lo fa andare avanti
 
@@ -305,7 +323,7 @@ ELA nessun recinto tiene quel codice, e la CLI lo dice accanto.
 
 Sono del solo Core, come quelle delle domande: un nodo, un codice, una sessione e i cookie di telefono e console non le aprono. Le pagine le chiamano da dentro (§9).
 
-`going` è la gamba che va adesso, in numeri — il mestiere e la tappa —, per chi la dice con altre parole. `phone` è se il telefono lo vede, e `task` il task in cui è nato: le gambe sono i suoi figli.
+`going` è la gamba che va adesso, in numeri — il mestiere, la tappa, e se è lì per le foto —, per chi la dice con altre parole. Ogni tappa porta le sue foto, `pictured`: dove, quanto larga e l'impronta, mai i byte; la CLI le nomina, e dice dove si vedono. `phone` è se il telefono lo vede, e `task` il task in cui è nato: le gambe sono i suoi figli.
 
 | Comando | Rotta | Esce con |
 |---|---|---|
@@ -367,18 +385,22 @@ lascia il suo gruppo finisce con lui. **Nessun limite è messo sull'utente del M
 ### 9. Le pagine del progetto
 
 **Il Command Center ha una settima vista**, i progetti (decisione 132). Per ognuno, prima di tutto il resto, **una parola** — *lavora*, *aspetta te*, *aspetta altro*, *ferma*, *finito*, *chiuso* — e che cosa sta facendo adesso. Poi l'obiettivo, le tappe con il loro controllo, la
-domanda, il diff, ciò che le sessioni hanno scelto da sole, le finestre del piano e il costo dichiarato. La casa ha una tessera, che conta quelli che aspettano l'utente; e un progetto che lo aspetta è una domanda che aspetta anche per la sfera. Il disegno è di [M17.4](../milestones/M17.4.md).
+domanda con le foto, il diff, ciò che le sessioni hanno scelto da sole, le finestre del piano e il costo dichiarato. La casa ha una tessera, che conta quelli che aspettano l'utente; e un progetto che lo aspetta è una domanda che aspetta anche per la sfera. Il disegno è di [M17.4](../milestones/M17.4.md).
 
 **È la prima volta che una pagina mostra un contenuto prodotto da un lavoro**, e rivede apertamente ADR 0044 §5. Per questo ogni blocco di parole che non sono di ELA — la frase, l'obiettivo, una tappa, una domanda, ciò che dice chi giudica — sta in una cornice che dice di chi sono, riga per riga, con ogni carattere che inganna
 reso visibile. Un diff e i due file stanno in un campo che si legge soltanto. **Una domanda dice chi la fa**, e quella di una sessione dice anche che lì ELA non chiede mai una password. La tabella di `visible` non aveva i due separatori U+2028 e U+2029, che aprono una riga che nessuno vede aprirsi: ora li ha, per tutte
 le superfici (ADR 0047 §12).
+
+**Le foto stanno accanto alla domanda che le riguarda**, una volta sola nella pagina; quando l'utente ha risposto, restano sotto la loro tappa. Ognuna dice di quale posto è e quanto è larga, e la cornice dice di quale commit sono e che nessuno le ha giudicate. **La politica delle pagine cambia per una pagina sola**: quella
+di un progetto che ha una foto aggiunge `img-src 'self'`, e nessun'altra può mostrare un'immagine. La rotta di una foto rende un PNG e dice al browser di non indovinare altro; la dà solo se **un fatto di quel progetto** la nomina, così l'impronta di una foto di un altro progetto, o il nome di un file qualunque, non aprono niente. **Una pagina
+del progetto non è mai servita dalla porta di ELA**: ciò che si vede è un'immagine fatta da lei.
 
 **Il sì e la modifica sono due gesti** (decisione 126, §5): un bottone che non manda parole, e un campo le cui parole non sono mai un sì. Le scelte di una sessione sono un bottone l'una. Dopo la risposta la pagina dice per che cosa ELA l'ha presa.
 
 **Dal Mac tutto, da fuori ciò che si fa dal telefono**: si vede, si risponde, si ferma. Cominciare, il modello, il sì ai due file, la modifica, «vai avanti», «chiudi» e ciò che il telefono vede si danno a una console che è sul Mac — tutti e due i capi del suo socket sono loopback (ADR 0044 §2) —, e la pagina lo dice. **Il telefono ha le sue pagine**, con le stesse parole e le stesse
 cornici, e nessuna rotta per il resto: ciò che non si può fare da lì non è un rifiuto, è una cosa che non c'è.
 
-**Un progetto si chiude al telefono, uno per uno, e da allora là non esiste** (decisione 132): né in un elenco, né in una domanda, né nel conto di ciò che aspetta, né nella sfera. Chiesto per id, riceve ciò che riceve un id di niente. **Anche il suo lavoro se ne va**: il progetto è pure un task, e
+**Un progetto si chiude al telefono, uno per uno, e da allora là non esiste** (decisione 132): né in un elenco, né in una domanda, né in una foto, né nel conto di ciò che aspetta, né nella sfera. Chiesto per id, riceve ciò che riceve un id di niente. **Anche il suo lavoro se ne va**: il progetto è pure un task, e
 ogni gamba è un suo figlio; una casa che nascondesse il progetto e ne elencasse le gambe direbbe che c'è, e quando lavora. Perciò `TaskRepository.count` e `TaskRepository.finished` prendono i task da lasciare fuori, `apart`, con i loro figli, prima del taglio: una riga tolta dopo farebbe un elenco più corto di quello che
 dice. Il test confronta le pagine, byte per byte, con quelle di prima che il progetto nascesse. **Finché l'utente non lo chiude, il telefono lo vede**; lo chiude e lo riapre dal Mac, e resta vero di un progetto finito. Uno che non si legge è chiuso: se l'utente l'avesse chiuso nessuno lo sa.
 
@@ -391,6 +413,7 @@ dice. Il test confronta le pagine, byte per byte, con quelle di prima che il pro
 | `GET` | `/console/project` | uno, intero |
 | `POST` | `/console/project/answer` | la risposta alla sua domanda: il sì, una scelta, o delle parole |
 | `GET` | `/console/project/diff` | che cosa è cambiato, file per file |
+| `GET` | `/console/project/picture` | una sua foto, per impronta |
 | `GET` | `/console/project/model` | la pagina del primo sì; solo dal Mac |
 | `POST` | `/console/project/model` | il primo sì; solo dal Mac |
 | `GET` | `/console/project/plan` | la pagina del secondo sì; solo dal Mac |
@@ -404,6 +427,7 @@ dice. Il test confronta le pagine, byte per byte, con quelle di prima che il pro
 | `GET` | `/companion/project` | uno, intero |
 | `POST` | `/companion/project/answer` | la risposta alla sua domanda: il sì, una scelta, o delle parole |
 | `GET` | `/companion/project/diff` | che cosa è cambiato, file per file |
+| `GET` | `/companion/project/picture` | una sua foto, per impronta |
 | `POST` | `/companion/project/stop` | ferma |
 
 | Fallimento | Eccezione | HTTP |
@@ -416,20 +440,23 @@ dice. Il test confronta le pagine, byte per byte, con quelle di prima che il pro
 con la sezione di questo ADR a cui guardare.
 
 - **ADR 0043** §5 — alle pagine del telefono si aggiungono quelle dei progetti; la sua casa e la sua sfera dicono anche che un progetto aspetta; e di uno chiuso al telefono non dicono niente (§9).
-- **ADR 0044** §5 — alle viste della console si aggiunge quella dei progetti, e per la prima volta una pagina mostra ciò che un lavoro ha prodotto: il diff, e le parole di chi l'ha fatto e di chi l'ha giudicato (§9).
+- **ADR 0044** §5 — alle viste della console si aggiunge quella dei progetti, e per la prima volta una pagina mostra ciò che un lavoro ha prodotto: il diff, le foto, e le parole di chi l'ha fatto e di chi l'ha giudicato. La politica delle pagine resta una costante; una seconda, per la pagina che ha delle foto, aggiunge le immagini di ELA (§9).
 - **ADR 0049** §6 — «quanti sono in tutto» è, per chi non è sul Mac, quanti ce ne sono per lui: il lavoro di un progetto chiuso al telefono non è nell'elenco e non è nel conto (§9).
 - **ADR 0058** §5 e §6 — la regola 62 ha una quarta porta, la stanza dei progetti, e un piano ha un autore in più, `ROOM`: il piano di una gamba, che nomina il progetto e nient'altro (§6).
 
-Con questo ADR le regole di architettura diventano **ottanta**: la 80 è sua. I port diventano **quaranta**, le rotte dell'API **centosette**, i comandi della CLI **cinquantasei**, le capability **venticinque**; i
+Con questo ADR le regole di architettura diventano **ottanta**: la 80 è sua. I port diventano **quaranta**, le rotte dell'API **centonove**, i comandi della CLI **cinquantasei**, le capability **venticinque**; i
 contratti di import-linter restano **sedici**, le identità del middleware **sei**.
 
 ### Ciò che questo ADR dichiara e non risolve
 
-- **La metà B non c'è tutta**: mancano le foto di ciò che si vede, gli avvisi, i resoconti. **Per i progetti la campanella non suona**, e la CLI lo dice ogni volta che ELA comincia a lavorare da sola.
+- **La metà B non c'è tutta**: mancano gli avvisi e i resoconti. **Per i progetti la campanella non suona**, e la CLI lo dice ogni volta che ELA comincia a lavorare da sola.
 - **Un comando che riserva tutto il disco in una chiamata sola** non si ferma in tempo: sei gigabyte in 62 millesimi, meno di uno sguardo. Lo sguardo dopo lo finisce, ma per quell'attimo il disco è pieno, e lo spazio torna quando il file si cancella.
 - **Fra il limite della memoria e la fine del comando il Mac può rallentare**: la regola lascia all'utente la sua metà, e non promette che non se ne accorga.
 - **Chi giudica può sbagliare.** Non ha scritto quel codice, ma può essere lo stesso modello; e le parole del progetto, anche fra le due righe, le legge. Ciò che tiene sono i test di tutte le tappe, i commit guardati prima, e l'occhio dell'utente dove c'è qualcosa da vedere.
 - **Chi giudica non apre un file che non è testo**, e la ricerca lo salta: ELA glielo dice, e se il progetto ne esegue uno l'ordine è di dire no. **Ciò che un commit porta e quello dopo toglie** ELA lo guarda (§4), ma il diff che si legge è la differenza fra il primo e l'ultimo.
+- **Una foto è della prima schermata**, ferma: ciò che sta più in basso, ciò che si muove e ciò che viene dopo un clic non c'è. Per il resto c'è il comando che prende il lavoro (§7).
+- **Un server di prova può essere sentito dalla rete per un paio di secondi**, se il progetto lo apre su tutti gli indirizzi dopo che ELA ha guardato: è il tempo fra uno sguardo e l'altro. Dietro ha solo la copia, e nessun login.
+- **Una foto la fa il codice del progetto.** Può mostrare ciò che vuole, anche una pagina che somiglia a una di ELA: per questo sta in una cornice che dice che cos'è, e il sì è un bottone che sta fuori dalla foto.
 - **Un progetto che non si legge non si può nemmeno chiudere** da questa ELA: aspetta quella che lo sa leggere (§7).
 - **I test li scrive la sessione che è controllata.** Uno vuoto passa: chi giudica ha l'ordine di dirlo, e nessun programma lo prova.
 - **La forma di una chiave si riconosce per quella di fornitori noti**: una password qualunque in un file non si vede.

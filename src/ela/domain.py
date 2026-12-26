@@ -115,6 +115,7 @@ __all__ = [
     "JsonMapping",
     "JsonValue",
     "LINE_CHARS",
+    "LOOKS_MOST",
     "Ledger",
     "LegBegan",
     "LegEnded",
@@ -135,6 +136,8 @@ __all__ = [
     "PermissionOutcome",
     "PermissionState",
     "PhoneSet",
+    "Picture",
+    "PictureSize",
     "PlanApproved",
     "PlanAuthor",
     "PlanAuthorKind",
@@ -192,6 +195,7 @@ __all__ = [
     "SessionCover",
     "StageChecked",
     "StageClosed",
+    "StagePictured",
     "StageStopped",
     "StepId",
     "StepState",
@@ -1640,6 +1644,8 @@ STAGE_CHARS: Final = 2_000
 LINE_CHARS: Final = 300
 SAID_CHARS: Final = 8_000
 """The caps of what a project keeps: the user's words, a stage, one line, what a session says."""
+LOOKS_MOST: Final = 8
+"""How many places of a stage ELA takes pictures of."""
 
 _Name = Annotated[str, Field(min_length=1, max_length=NAME_MAX_LENGTH)]
 _Line = Annotated[str, Field(min_length=1, max_length=LINE_CHARS)]
@@ -1806,7 +1812,9 @@ class LegEnded(_Fact):
     """How a leg ended. ``code`` is why it did not go as it must, ``None`` when the session ended
     its turn; ``done`` is the session's own word that the stage is finished, and proves nothing.
     ``text`` and ``choices`` are its words; ``cost`` is what Claude Code declares, charged to
-    nobody; ``slept`` is how long the Mac was asleep meanwhile."""
+    nobody; ``slept`` is how long the Mac was asleep meanwhile. ``looks`` is where it says that one
+    sees what the stage has to be looked at — files of the project, or paths of the server that the
+    line ``serves`` starts —, and ELA takes the pictures there."""
 
     kind: Literal["LEG_ENDED"] = "LEG_ENDED"
     number: Annotated[int, Field(ge=1)]
@@ -1818,6 +1826,8 @@ class LegEnded(_Fact):
     choices: tuple[SessionChoice, ...] = ()
     asked: tuple[QuestionId, ...] = ()
     commit: _Commit | None = None
+    looks: Annotated[tuple[_Line, ...], Field(max_length=LOOKS_MOST)] = ()
+    serves: Annotated[str, Field(min_length=1, max_length=STAGE_CHARS)] | None = None
     returns_at: UtcDatetime | None = None
     windows: tuple[PlanWindow, ...] = ()
     cost: _Name | None = None
@@ -1868,6 +1878,40 @@ class StageChecked(_Fact):
             raise ValueError("a check that says no says why")
         if self.passed and (self.stops is not None or any(not one.passed for one in self.tests)):
             raise ValueError("a check with a no in it did not pass")
+        return self
+
+
+class PictureSize(StrEnum):
+    """How wide a page was when ELA took its picture."""
+
+    PHONE = "PHONE"
+    SCREEN = "SCREEN"
+
+
+class Picture(_DomainModel):
+    """One picture of a page of the project: where the page is, how wide it was, and ``digest``,
+    the sha256 of the picture. It is the name of its file: what is shown is what was taken."""
+
+    at: _Line
+    size: PictureSize
+    digest: Annotated[str, Field(pattern=r"^[0-9a-f]{64}$")]
+
+
+class StagePictured(_Fact):
+    """What there is to see of ``commit``, which passed its check: the pictures ELA took on a new
+    copy of it, and ``missing``, each one it could not take and why. **Neither a yes nor a no**:
+    the user looks, with them or without."""
+
+    kind: Literal["STAGE_PICTURED"] = "STAGE_PICTURED"
+    stage: Annotated[int, Field(ge=1)]
+    commit: _Commit
+    pictures: tuple[Picture, ...] = ()
+    missing: tuple[_Line, ...] = ()
+
+    @model_validator(mode="after")
+    def _says_something(self) -> StagePictured:
+        if not self.pictures and not self.missing:
+            raise ValueError("no picture, and nothing that says why")
         return self
 
 
@@ -1939,6 +1983,7 @@ ProjectFact = Annotated[
     | LegNamed
     | LegEnded
     | StageChecked
+    | StagePictured
     | StageStopped
     | StageClosed
     | ProjectHalted

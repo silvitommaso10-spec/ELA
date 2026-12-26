@@ -18,6 +18,7 @@ from __future__ import annotations
 
 import asyncio
 import contextlib
+import hashlib
 import json
 from collections.abc import (
     AsyncIterator,
@@ -66,6 +67,8 @@ from ela.domain import (
     ModelRoute,
     PermissionDecision,
     PermissionOutcome,
+    Picture,
+    PictureSize,
     PlanAuthor,
     PlanId,
     PowerSource,
@@ -170,6 +173,7 @@ from ela.ports import (
     Opened,
     PageForm,
     PageGone,
+    Pictured,
     PlanModel,
     ProfileBusy,
     ProjectLeg,
@@ -2946,7 +2950,8 @@ class FakeProjectSession:
     :data:`~ela.ports.SESSION_STOPPED`. A question that ``keep`` does not take is in ``unkept``.
 
     What git would say is in plain fields the test changes: ``folder``, ``seen``, ``commits`` — the
-    work of each taking out, one after another, and the last again —, ``tests`` and ``changes``."""
+    work of each taking out, one after another, and the last again —, ``tests``, ``changes`` and
+    ``pictures``, which :meth:`picture` finds by what they are."""
 
     def __init__(
         self,
@@ -2980,6 +2985,9 @@ class FakeProjectSession:
         self.tests: tuple[TestsRan, ...] | ErrorMetadata | None = None
         self.changes: tuple[FileDiff, ...] | ErrorMetadata = ()
         self.diffed: list[tuple[str | None, bool]] = []
+        self.pictures: Pictured | ErrorMetadata | None = None
+        self.pictured: list[tuple[str, tuple[str, ...], str | None]] = []
+        self.files: dict[str, bytes] = {}
         self.left: tuple[ProjectId, ...] = ()
         self.alive: set[ProjectId] = set()
         self.login: datetime | None = None
@@ -3072,6 +3080,25 @@ class FakeProjectSession:
         if self.tests is not None:
             return self.tests
         return tuple(TestsRan(command=one, passed=True, how="exit 0") for one in commands)
+
+    async def take_pictures(
+        self, project: ProjectId, commit: str, looks: Sequence[str], serves: str | None
+    ) -> Pictured | ErrorMetadata:
+        """What the test wrote, or a picture of every place at both widths, whose bytes say it."""
+        self.pictured.append((commit, tuple(looks), serves))
+        if self.pictures is not None:
+            return self.pictures
+        taken = []
+        for at in looks:
+            for size in PictureSize:
+                content = f"{commit} {at} {size}".encode()
+                digest = hashlib.sha256(content).hexdigest()
+                self.files[digest] = content
+                taken.append(Picture(at=at, size=size, digest=digest))
+        return Pictured(tuple(taken))
+
+    async def picture(self, project: ProjectId, digest: str) -> bytes | None:
+        return self.files.get(digest)
 
     async def diff(
         self, project: ProjectId, commit: str | None = None, *, whole: bool = False

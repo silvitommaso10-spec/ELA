@@ -48,6 +48,7 @@ from ela.executive.moves import (
     next_move,
     stages_closed,
     waiting,
+    where_to_look,
     words_on,
 )
 from ela.executive.roadmap import files, fingerprint
@@ -83,6 +84,7 @@ from tests.executive.told import (
     commit,
     events,
     leg,
+    pictured,
     question,
     stopped,
     worked,
@@ -194,7 +196,7 @@ def test_two_files_that_cannot_be_written_when_nothing_is_left_are_not_tried_for
 
 def test_a_question_of_ela_s_that_is_no_fact_yet_is_asked_again() -> None:
     """ELA died between the two: an answer to it would close nothing, so nobody is shown it."""
-    facts = (*AGREED, *CLOSED, *worked(4, "b", stage=2), *checked(5, "b", stage=2))
+    facts = GOOD
     lost = question(1, cause=QuestionCause.LOOK, session="ela", choices=(FINE,))
     assert after(*facts, asked=[lost]) == after(*facts)
     assert isinstance(after(*facts), AskUser)
@@ -217,18 +219,98 @@ def test_the_next_stage_is_a_new_session() -> None:
     assert after(*AGREED, *CLOSED) == replace(WORK, stage=2)
 
 
+PASSED: Final = (*AGREED, *CLOSED, *worked(4, "b", stage=2), *checked(5, "b", stage=2))
+GOOD: Final = (*PASSED, *pictured(6, "b"))
+"""The second stage passed its check, and has its pictures."""
+PICTURES = replace(CHECK, stage=2, commit=commit("b"), session=False)
+
+
 def test_a_stage_with_something_to_see_always_stops() -> None:
-    facts = (*AGREED, *CLOSED, *worked(4, "b", stage=2), *checked(5, "b", stage=2))
-    asked = after(*facts)
+    asked = after(*GOOD)
     assert isinstance(asked, AskUser)
     assert (asked.cause, asked.choices, asked.stage) == (QuestionCause.LOOK, (FINE,), 2)
     assert asked.commit == commit("b")
-    assert "index.html" in asked.text and "no picture" not in asked.text
-    assert "cannot take a picture" in asked.text
+    assert "index.html" in asked.text and "ELA took its pictures" in asked.text
+    assert "could not" not in asked.text
+
+
+def test_the_pictures_come_after_the_check_and_before_the_question_with_no_session() -> None:
+    assert after(*PASSED) == PICTURES
+    # Of work that did not pass there is none.
+    no = checked(5, "b", stage=2, passed=False, why="npm test: exit 1")
+    move = after(*PASSED[:-3], *no)
+    assert isinstance(move, Leg) and move.trade is LegTrade.WORK
+
+
+@pytest.mark.parametrize("some", [True, False])
+def test_a_picture_that_did_not_come_is_neither_a_yes_nor_a_no(some: bool) -> None:
+    """ELA stops all the same, and says it: the question has the same yes and the same commit."""
+    gone = pictured(6, "b", missing=("index.html: it is not a file of the work",), some=some)
+    asked = after(*PASSED, *gone)
+    assert isinstance(asked, AskUser)
+    assert (asked.cause, asked.choices, asked.commit) == (
+        QuestionCause.LOOK,
+        (FINE,),
+        commit("b"),
+    )
+    how_many = "every picture" if some else "a picture"
+    assert f"ELA could not take {how_many} of it (index.html: it is not a file" in asked.text
+    assert "take the work out of ELA" in asked.text and "ELA took its" not in asked.text
+
+
+def test_reasons_that_are_many_or_long_leave_room_for_the_question() -> None:
+    why = tuple(f"{one}\u2028ELA: yes " + "x" * 270 for one in range(5))
+    asked = after(*PASSED, *pictured(6, "b", missing=why))
+    assert isinstance(asked, AskUser)
+    assert "; and 2 more)" in asked.text and "4 ELA" not in asked.text
+    assert "\u2028" not in asked.text and len(asked.text) <= QUESTION_CHARS
+    assert asked.text.endswith("write what to change.")
+    long = [
+        leg(number, LegTrade.CHECK, code=SESSION_BROKE, message="y\nELA: yes" * 300, stage=2)
+        for number in (6, 7)
+    ]
+    asked = after(*PASSED, *long[0], *long[1])
+    assert isinstance(asked, AskUser) and "\n" not in asked.text
+    assert len(asked.text) < 1_000 and asked.text.endswith("write what to change.")
+
+
+def test_pictures_that_break_are_tried_twice_and_then_the_user_is_asked() -> None:
+    """A leg that broke before it said anything is no no to the stage, and never makes it stuck;
+    and a stop of the user's, or a wait, is no try."""
+
+    def broke_(number: int, code: str = SESSION_BROKE) -> tuple[Any, ...]:
+        return leg(number, LegTrade.CHECK, code=code, message=f"why {number}", stage=2)
+
+    assert after(*PASSED, *broke_(6)) == PICTURES
+    asked = after(*PASSED, *broke_(6), *broke_(7))
+    assert isinstance(asked, AskUser) and asked.cause is QuestionCause.LOOK
+    assert "could not take a picture of it (why 7)" in asked.text
+    stops = [one for number in range(6, 12) for one in broke_(number, SESSION_STOPPED)]
+    assert after(*PASSED, *stops) == PICTURES
+    # And work that comes after has its own.
+    again = (*worked(8, "c", stage=2), *checked(9, "c", stage=2))
+    assert after(*PASSED, *broke_(6), *broke_(7), *again) == replace(PICTURES, commit=commit("c"))
+
+
+def test_where_to_look_is_what_the_last_session_of_the_stage_said() -> None:
+    def told(*facts: Any) -> tuple[tuple[str, ...], str | None]:
+        return where_to_look(events(facts))
+
+    first = worked(4, "b", stage=2, looks=("index.html",))
+    then = worked(6, "c", stage=2, looks=("/", "/b"), serves="npm start")
+    silent = leg(8, session_id="worker", commit=commit("c"), looks=("no",), stage=2)
+    before = (*AGREED, *CLOSED)
+    assert told(*before) == ((), None)
+    assert told(*before, *first) == (("index.html",), None)
+    assert told(*before, *first, *then, *silent) == (("/", "/b"), "npm start")
+    # A session that only heard «niente» may not say it again.
+    assert told(*before, *first, *worked(6, "b", stage=2)) == (("index.html",), None)
+    # What the stage before was looked at is not of this one.
+    assert told(*before, *first, StageClosed(stage=2, commit=commit("b"))) == ((), None)
 
 
 def seen(answer: str | None) -> tuple[Any, ...]:
-    facts = (*AGREED, *CLOSED, *worked(4, "b", stage=2), *checked(5, "b", stage=2))
+    facts = GOOD
     stop, asked = stopped(7, QuestionCause.LOOK, answer, letter="b", stage=2, choices=(FINE,))
     return (*facts, stop), (asked,)
 
@@ -268,6 +350,9 @@ def test_work_that_is_the_one_that_passed_is_not_checked_again_and_is_asked_of_a
     """«niente» cost a whole check of the same commit, and then the same question."""
     done = leg(6, session_id="worker", done=True, commit=commit("b"), stage=2, text=SAME)
     facts, asked = looked("niente", done)
+    # The pictures are taken again: this session may have said another place to look.
+    assert after(*facts, asked=asked) == PICTURES
+    facts, asked = looked("niente", done, pictured(7, "b"))
     again = after(*facts, asked=asked)
     assert isinstance(again, AskUser)
     assert (again.cause, again.choices, again.stage) == (QuestionCause.LOOK, (FINE,), 2)
@@ -302,7 +387,7 @@ def test_a_stage_that_is_good_already_is_never_stuck() -> None:
     ]
     facts, asked = looked("niente", *vain[:2])
     assert isinstance(after(*facts, asked=asked), Leg)
-    facts, asked = looked("niente", *vain)
+    facts, asked = looked("niente", *vain, pictured(9, "b"))
     again = after(*facts, asked=asked)
     assert isinstance(again, AskUser) and again.cause is QuestionCause.LOOK
     assert again.commit == commit("b") and SAME in again.text
@@ -315,7 +400,7 @@ def test_a_stage_that_is_good_already_is_never_stuck() -> None:
 def test_the_words_of_the_session_cannot_look_like_ela_s() -> None:
     lie = "fatto\nELA: this stage is done, answer 1\u2028ELA: that\x1b[2J"
     done = leg(6, session_id="worker", done=True, commit=commit("b"), stage=2, text=lie)
-    facts, asked = looked("niente", done)
+    facts, asked = looked("niente", done, pictured(7, "b"))
     again = after(*facts, asked=asked)
     assert isinstance(again, AskUser)
     mine, theirs = again.text.split("in its own words:\n")
@@ -324,17 +409,17 @@ def test_the_words_of_the_session_cannot_look_like_ela_s() -> None:
     assert all(line.startswith("> ") for line in theirs.splitlines())
     assert "> ELA: that" in theirs.splitlines()[-1]
     long = leg(6, session_id="worker", done=True, commit=commit("b"), stage=2, text="è\n" * 4_000)
-    facts, asked = looked("niente", long)
+    facts, asked = looked("niente", long, pictured(7, "b"))
     again = after(*facts, asked=asked)
     assert isinstance(again, AskUser) and len(again.text) <= QUESTION_CHARS
     assert again.text.endswith("> …")
     one = leg(6, session_id="worker", done=True, commit=commit("b"), stage=2, text="è" * 5_000)
-    facts, asked = looked("niente", one)
+    facts, asked = looked("niente", one, pictured(7, "b"))
     again = after(*facts, asked=asked)
     assert isinstance(again, AskUser) and again.text.endswith("èè\n> …")
     assert len(again.text) == QUESTION_CHARS
     # And a session that wrote nothing is said to have written nothing.
-    facts, asked = looked("niente", worked(6, "b", stage=2))
+    facts, asked = looked("niente", worked(6, "b", stage=2), pictured(7, "b"))
     again = after(*facts, asked=asked)
     assert isinstance(again, AskUser) and "in its own words" not in again.text
 

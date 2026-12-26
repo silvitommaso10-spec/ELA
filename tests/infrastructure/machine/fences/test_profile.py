@@ -20,8 +20,10 @@ CONFIGURATION, STAND_IN = Path("/h/claude"), Path("/h/tools/security")
 def fence(kind: FenceKind, **changed: object) -> Fence:
     """A right fence of ``kind``, with what it must have."""
     has: dict[str, object] = {}
-    if kind is FenceKind.HANDS:
+    if kind in (FenceKind.HANDS, FenceKind.SERVER):
         has = {"writes": (COPY, SCRATCH), "copy": COPY, "closed": (Path("/h"),)}
+    if kind is FenceKind.SERVER:
+        has["trial_ports"] = (4300,)
     if kind in (FenceKind.HEAD, FenceKind.LOGIN):
         has = {"configuration": CONFIGURATION, "stand_in": STAND_IN, "proxy": 4100}
         has["writes"] = (CONFIGURATION,)
@@ -49,13 +51,29 @@ def test_no_fence_is_opened_with_a_word_for_everything(kind: FenceKind) -> None:
     assert bare == {"process-fork", "sysctl-read", "ipc-posix-sem", "pseudo-tty"}
 
 
-def test_only_the_hands_and_the_login_may_listen() -> None:
+def test_only_the_server_and_the_login_may_listen() -> None:
+    """And the trial port is reached by who tries it, and by nobody else."""
+    tries = (FenceKind.HANDS, FenceKind.SERVER, FenceKind.PREVIEW)
     for kind in FenceKind:
-        ports = {"trial_ports": (4300,)} if kind in (FenceKind.HANDS, FenceKind.PREVIEW) else {}
-        text = profile(fence(kind, **ports))
-        listens = "(allow network-bind network-inbound" in text
-        assert listens is (kind in (FenceKind.HANDS, FenceKind.LOGIN)), kind
-    assert "network-inbound" not in profile(fence(FenceKind.HANDS))
+        text = profile(fence(kind, **({"trial_ports": (4300,)} if kind in tries else {})))
+        listens = "network-inbound" in text
+        assert listens is (kind in (FenceKind.SERVER, FenceKind.LOGIN)), kind
+        assert ('(remote ip "localhost:4300")' in text) is (kind in tries), kind
+    for kind in (FenceKind.HANDS, FenceKind.PREVIEW):
+        assert "remote ip" not in profile(fence(kind))
+
+
+def test_the_server_has_what_the_hands_have_and_one_port_to_listen_on() -> None:
+    hands = profile(fence(FenceKind.HANDS, trial_ports=(4300,))).splitlines()
+    server = profile(fence(FenceKind.SERVER)).splitlines()
+    more = [line for line in server if line not in hands]
+    assert more == [
+        '(allow network-bind network-inbound (local ip "localhost:4300"))',
+        f'(allow mach-lookup (global-name "ela.fence.server.{HEX}"))',
+    ]
+    assert [line for line in hands if line not in server] == [
+        f'(allow mach-lookup (global-name "ela.fence.hands.{HEX}"))'
+    ]
 
 
 def test_the_proxy_is_the_only_way_out_and_only_where_it_is() -> None:
@@ -154,7 +172,9 @@ def test_a_mark_that_is_not_this_fence_s_makes_no_fence(mark: str) -> None:
         (FenceKind.HEAD, {"terminal": Path("/dev/ttys001")}, "does not have a terminal"),
         (FenceKind.HEAD, {"trial_ports": (4300,)}, "does not have trial ports"),
         (FenceKind.LOGIN, {"terminal": None}, "needs a terminal"),
-        (FenceKind.HANDS, {"graphics": ("AGXDevice",)}, "does not have graphics"),
+        (FenceKind.SERVER, {"trial_ports": ()}, "needs trial ports"),
+        (FenceKind.SERVER, {"copy": None}, "needs a copy"),
+        (FenceKind.SERVER, {"proxy": 4100}, "does not have the proxy"),
     ],
 )
 def test_a_fence_that_mixes_two_trades_is_not_made(
@@ -165,12 +185,11 @@ def test_a_fence_that_mixes_two_trades_is_not_made(
 
 
 def test_what_only_one_trade_has_is_written_for_it() -> None:
-    preview = profile(fence(FenceKind.PREVIEW, graphics=("AGXDevice",), trial_ports=(4300,)))
-    assert '(iokit-user-client-class "AGXDevice")' in preview
-    assert "org[.]chromium" in preview
-    hands = profile(fence(FenceKind.HANDS, trial_ports=(4300,)))
-    assert '(remote ip "localhost:4300")' in hands
-    assert '(local ip "localhost:4300")' in hands
+    for kind in FenceKind:
+        text = profile(fence(kind))
+        browser = ("org[.]chromium", '"IOPMrootDomain"', '"RootDomainUserClient"')
+        assert [one in text for one in browser] == [kind is FenceKind.PREVIEW] * 3
+        assert text.count("(allow iokit") == (2 if kind is FenceKind.PREVIEW else 0)
     archive = profile(fence(FenceKind.ARCHIVE, proxy=4100, writes=(Path("/h/a"),)))
     assert '(remote tcp "localhost:4100")' in archive
     assert "/dev/ttys004" in profile(fence(FenceKind.LOGIN))
@@ -185,6 +204,6 @@ def test_the_openssl_of_homebrew_is_configured_where_a_project_is_built(
     and on the runner of the CI that was the fourth (2026-12-25). By name, and nothing beside it:
     the rest of that folder is the configuration of the user's own servers."""
     text = profile(fence(kind))
-    built_with = kind in (FenceKind.HANDS, FenceKind.FETCH)
+    built_with = kind in (FenceKind.HANDS, FenceKind.SERVER, FenceKind.FETCH)
     assert (f'(subpath "/opt/homebrew/etc/openssl@{version}")' in text) is built_with
     assert '(subpath "/opt/homebrew/etc")' not in text

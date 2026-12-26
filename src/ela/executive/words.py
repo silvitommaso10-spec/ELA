@@ -67,6 +67,11 @@ commits that say what they do: what is not in a commit is not kept. Do not write
 under the stages that are done, and do not touch {GOAL_FILE} and {ROADMAP_FILE}: only the person \
 changes them.
 
+To try a page or a service that wants a server, `start` it: what `run` leaves running is ended \
+with it. When the stage has something one looks at, `done` also says where it is: ELA takes the \
+pictures the person will see, on a new copy of your last commit, with an empty browser that \
+reaches nothing else.
+
 When the stage does what its criterion says, and everything is in a commit, say so with `done`. \
 ELA then runs the tests of this stage and of the ones before it, each on a new copy of your last \
 commit, with no network and with nothing installed or built, and somebody who did not write the \

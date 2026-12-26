@@ -77,6 +77,7 @@ from ela.domain import (
     PerformanceClass,
     PermissionDecision,
     PermissionState,
+    PictureSize,
     PlanAuthor,
     PlanAuthorKind,
     PlanId,
@@ -119,6 +120,7 @@ from ela.executive.standing import (
     Waiting,
     choices_of,
     cost_of,
+    for_the_pictures,
     model_of,
     on_the_phone,
     passed_last,
@@ -446,10 +448,20 @@ class PhoneIn(BaseModel):
 
 
 class GoingOut(BaseModel):
-    """What goes now, in numbers: whose trade the leg is, and of which stage."""
+    """What goes now, in numbers: whose trade the leg is, of which stage, and whether it is there
+    for the ``pictures`` of work that passed."""
 
     trade: LegTrade
     stage: int | None
+    pictures: bool
+
+    @classmethod
+    def of(cls, standing: ProjectStanding) -> GoingOut | None:
+        leg = standing.going
+        if leg is None:
+            return None
+        pictures = leg.trade is LegTrade.CHECK and for_the_pictures(leg, standing.events)
+        return cls(trade=leg.trade, stage=leg.stage, pictures=pictures)
 
 
 class ProjectOut(BaseModel):
@@ -493,9 +505,7 @@ class ProjectOut(BaseModel):
             why=said.why,
             until=said.until,
             needs=said.needs,
-            going=None
-            if said.state is not State.WORKING or standing.going is None
-            else GoingOut(trade=standing.going.trade, stage=standing.going.stage),
+            going=GoingOut.of(standing) if said.state is State.WORKING else None,
             phone=on_the_phone(standing.events),
             task=standing.project.task_id,
             stages=len(stages),
@@ -540,6 +550,24 @@ class CheckOut(BaseModel):
     shown: tuple[str, ...]
 
 
+class PictureOut(BaseModel):
+    """A picture of a page of the project: where the page is, in the session's words, how wide it
+    was, and the sha256 it is asked for by."""
+
+    at: str
+    size: PictureSize
+    digest: str
+
+
+class PicturedOut(BaseModel):
+    """The pictures ELA took of ``commit``, the one the last check passed; and ``missing``, each it
+    could not take and why. Neither says that the stage is good."""
+
+    commit: str
+    pictures: tuple[PictureOut, ...]
+    missing: tuple[str, ...]
+
+
 class StageOut(BaseModel):
     """A stage of the roadmap, in the session's words, and where it stands."""
 
@@ -552,14 +580,18 @@ class StageOut(BaseModel):
     after: tuple[int, ...]
     state: StageState
     checked: CheckOut | None
+    pictured: PicturedOut | None
 
     @classmethod
     def of(cls, now: StageNow) -> StageOut:
-        checked = now.checked
+        checked, pictured = now.checked, now.pictured
         return cls(
             number=now.number,
             state=now.state,
             checked=None if checked is None else CheckOut(**_named(CheckOut, checked)),
+            pictured=None
+            if pictured is None
+            else PicturedOut.model_validate(pictured, from_attributes=True),
             **_named(StageOut, now.stage),
         )
 

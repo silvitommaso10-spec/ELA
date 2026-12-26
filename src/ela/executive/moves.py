@@ -41,6 +41,7 @@ from ela.domain import (
     QuestionId,
     StageChecked,
     StageClosed,
+    StagePictured,
     StageStopped,
     visible,
 )
@@ -88,6 +89,7 @@ __all__ = [
     "plan_of",
     "stages_closed",
     "waiting",
+    "where_to_look",
     "words_on",
 ]
 
@@ -95,6 +97,8 @@ TRIES: Final = 3
 """How many times the same stage may end without getting to its end before ELA stops and says so:
 the second goes on from the same session, the last begins a new one, which does not bring the wrong
 road with it."""
+BLIND: Final = 2
+"""How many times taking the pictures of a stage may break before ELA asks the user without them."""
 AGAIN_AFTER: Final = timedelta(minutes=5)
 """How long ELA lets go by before it tries the network, or a busy provider, again."""
 
@@ -154,7 +158,7 @@ class Leg:
     """A leg to run. ``resume`` is the session it goes on from, ``answers`` and ``no`` are what it
     is told, ``commit`` is what a check is of, and ``allowed`` the files the user let it go on
     with. ``writes`` is whether ELA writes the two files first; without a ``session`` it does that
-    and nothing more."""
+    and nothing more, and one of :attr:`LegTrade.CHECK` takes the pictures of work that passed."""
 
     trade: LegTrade
     model: str
@@ -244,6 +248,11 @@ class _Work:
     """The check nothing came after."""
     passed: str | None = None
     """The commit of the last check, if it passed: it holds for that commit whatever came after."""
+    pictured: StagePictured | None = None
+    """The pictures of the work as it is, or why there are none."""
+    blind: int = 0
+    """How many times taking them broke, and what the last time said."""
+    broke: str = ""
     stopped: StageStopped | None = None
     """The question of ELA's nothing came after."""
     says: str = ""
@@ -362,6 +371,16 @@ def stages_closed(events: Sequence[ProjectEvent]) -> int:
     return len({one.fact.stage for one in events if isinstance(one.fact, StageClosed)})
 
 
+def where_to_look(events: Sequence[ProjectEvent]) -> tuple[tuple[str, ...], str | None]:
+    """Where the session that worked last on the stage of now said that one looks, and the line that
+    serves it: nowhere, when none has said it."""
+    story = _Story(events, ())
+    for fact in reversed(story.facts[story.last(StageClosed)[0] + 1 :]):
+        if isinstance(fact, LegEnded) and fact.done and fact.looks:
+            return fact.looks, fact.serves
+    return (), None
+
+
 def words_on(
     events: Sequence[ProjectEvent], questions: Sequence[Question], stage: int
 ) -> tuple[Question, ...]:
@@ -456,12 +475,12 @@ def _stage(story: _Story, plan: ProjectPlan, model: str) -> Move:
         if answered is not None:
             return answered
     if work.checked is not None:
-        said = _after_the_check(work.checked, plan, number)
+        said = _after_the_check(work.checked, work, plan, model, number)
         if said is not None:
             return said
     if work.passed is not None and work.commit == work.passed and _ended(work):
         # Nothing new to check, and nothing to be stuck at: this very work passed.
-        return _the_same_again(work.passed, work.says, plan, number)
+        return _the_same_again(work.passed, work, plan, model, number)
     if len(work.noes) > 1:
         return AskUser(QuestionCause.CHECK_FAILED, _two_noes(number, work.noes), (), number)
     if work.tries >= TRIES:
@@ -505,6 +524,8 @@ def _read(story: _Story, since: int, trade: LegTrade, work: _Work) -> _Work:
             work.passed = fact.commit if fact.passed else None
             if not fact.passed and fact.stops is None:
                 _no(work, fact.why)
+        elif isinstance(fact, StagePictured):
+            work.pictured = fact
         elif isinstance(fact, LegBegan):
             work.stopped, work.allowed = None, _still_allowed(story, fact, work)
             # One that was cut goes on, though the user's word came between the work and it.
@@ -513,6 +534,9 @@ def _read(story: _Story, since: int, trade: LegTrade, work: _Work) -> _Work:
             leg = story.legs[fact.number]
             if leg.trade is trade:
                 _worked(work, leg, fact)
+            elif leg.trade is LegTrade.CHECK and work.passed and work.passed == work.commit:
+                if fact.code is not None and fact.code not in NO_FAULT:  # it was for the pictures
+                    work.blind, work.broke = work.blind + 1, fact.message
             elif leg.trade is LegTrade.CHECK and work.checked is None:
                 work.tries += fact.code not in NO_FAULT  # it ended, and said nothing of the stage
     return work
@@ -545,7 +569,8 @@ def _no(work: _Work, why: str) -> None:
 
 def _worked(work: _Work, leg: _Seen, ended: LegEnded) -> None:
     """The end of a leg of work, or of the plan."""
-    work.checked = work.stopped = None
+    work.checked = work.stopped = work.pictured = None
+    work.blind = 0
     if leg.session is not None:
         work.session, work.model, work.fresh = leg.session, leg.model, False
     work.commit, work.says = ended.commit or work.commit, ended.text
@@ -605,7 +630,9 @@ def _answered(story: _Story, work: _Work, number: int, leg: Leg) -> Move | None:
     return None
 
 
-def _after_the_check(checked: StageChecked, plan: ProjectPlan, number: int) -> Move | None:
+def _after_the_check(
+    checked: StageChecked, work: _Work, plan: ProjectPlan, model: str, number: int
+) -> Move | None:
     """What a check that nothing came after says to do; ``None`` when its no goes back."""
     title = plan.stages[number - 1].title
     if checked.stops is not None:
@@ -624,30 +651,57 @@ def _after_the_check(checked: StageChecked, plan: ProjectPlan, number: int) -> M
         return None
     if not plan.stages[number - 1].pages:
         return CloseStage(number, checked.commit)
-    text = _to_look_at(plan, number, "It passed every check there is.")
+    if _to_picture(work):
+        return Leg(LegTrade.CHECK, model, number, commit=checked.commit, session=False)
+    text = _to_look_at(work, plan, number, "It passed every check there is.")
     return AskUser(QuestionCause.LOOK, text, (FINE,), number, checked.commit)
 
 
-def _to_look_at(plan: ProjectPlan, number: int, how_it_is: str) -> str:
+def _to_picture(work: _Work) -> bool:
+    """Whether the pictures come before the question: until they were taken, or could not be."""
+    return work.pictured is None and work.blind < BLIND
+
+
+def _to_look_at(work: _Work, plan: ProjectPlan, number: int, how_it_is: str) -> str:
     stage = plan.stages[number - 1]
     return (
-        f"Stage {number}, «{stage.title}», has a part to look at: {', '.join(stage.pages)}. "
-        f"{how_it_is} ELA cannot take a picture of it yet: to see it, take the work out of ELA "
-        "with the command that the project shows. Is it as you want it? If it is not, write what "
-        "to change."
+        f"Stage {number}, «{stage.title}», has a part to look at: "
+        f"{_short(', '.join(stage.pages), PARTS_CHARS)}. {how_it_is} {_of_the_pictures(work)} "
+        "Is it as you want it? If it is not, write what to change."
     )
 
 
-def _the_same_again(commit: str, says: str, plan: ProjectPlan, number: int) -> Move:
+def _of_the_pictures(work: _Work) -> str:
+    """What there is to look at beside the question. A picture that did not come is no yes and no
+    no: it is said, with the other way to see the work."""
+    there = work.pictured
+    if there is not None and not there.missing:
+        return "ELA took its pictures on a new copy of it: they are on the page of the project."
+    missing = (work.broke or "it broke",) if there is None else there.missing
+    said = "; ".join(
+        visible(_short(one, REASON_CHARS // 4), lines=False) for one in missing[:_REASONS]
+    )
+    more = len(missing) - _REASONS
+    others = f"; and {more} more" if more > 0 else ""
+    some = "every picture" if there is not None and there.pictures else "a picture"
+    return (
+        f"ELA could not take {some} of it ({said}{others}): to see it, take the work out of ELA "
+        "with the command that the project shows."
+    )
+
+
+def _the_same_again(commit: str, work: _Work, plan: ProjectPlan, model: str, number: int) -> Move:
     """The work the user looked at, after a session that changed nothing of it: it passed already,
     and the user hears why it is the same from who left it so, in words that are seen to be its. It
     has a part to look at: work that passed and has none closed its stage."""
+    if _to_picture(work):  # it may have said another place to look
+        return Leg(LegTrade.CHECK, model, number, commit=commit, session=False)
     how_it_is = (
         "The session heard you, and the work is the same, byte for byte, as the one you looked at: "
         "it passed every check there is, and ELA did not check it again."
     )
-    text = _to_look_at(plan, number, how_it_is)
-    return AskUser(QuestionCause.LOOK, _with_its_words(text, says), (FINE,), number, commit)
+    text = _to_look_at(work, plan, number, how_it_is)
+    return AskUser(QuestionCause.LOOK, _with_its_words(text, work.says), (FINE,), number, commit)
 
 
 def _with_its_words(text: str, says: str) -> str:
@@ -671,6 +725,14 @@ def _with_its_words(text: str, says: str) -> str:
 
 
 _MORE: Final = "> …"
+_REASONS: Final = 3
+"""How many pictures that did not come are named, with why, in a question."""
+PARTS_CHARS: Final = 500
+"""How much of the names of what one looks at is in a question: what it asks has to be in it."""
+
+
+def _short(text: str, most: int) -> str:
+    return text if len(text) <= most else text[: most - 1] + "…"
 
 
 def _two_noes(number: int, noes: Sequence[str]) -> str:

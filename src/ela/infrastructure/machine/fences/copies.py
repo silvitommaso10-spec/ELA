@@ -147,7 +147,7 @@ class Copies:
             if wrong is not None:
                 return Taken(None, wrong)
         for folder in (places.copy, places.archive):
-            _emptied(folder)
+            emptied(folder)
         born = ("init", "--quiet", "--bare", "--template=", "--initial-branch=base", ".")
         made = await self._each((born,), stop)
         if made is None:
@@ -203,7 +203,7 @@ class Copies:
         wrong = bench.prepare()
         if wrong is None:
             for folder in (bench.places.copy, bench.places.scratch):
-                _emptied(folder)
+                emptied(folder)
             wrong = bench.prepare()  # the home was in one of them
         if wrong is None:
             wrong = await self._shop.archive_holds(writes=(bench.places.copy,))
@@ -391,7 +391,7 @@ class Copies:
         return Taken(found)
 
 
-def _emptied(folder: Path) -> None:
+def emptied(folder: Path) -> None:
     """Throw away what is in ``folder``. A link is taken away, and not what it leads to; and what
     the programs of a project locked is opened first, or every check after it would stop there."""
     try:

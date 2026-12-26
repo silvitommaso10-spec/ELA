@@ -21,10 +21,12 @@ from ela.api.projects import ALL_AT_THE_END
 from ela.cli import client, projects
 from ela.cli.app import app as ela_app
 from ela.cli.errors import REFUSED
-from ela.cli.projects import NO_BELL, NOT_SENT, NOTHING
+from ela.cli.projects import NO_BELL, NOT_SENT, NOTHING, WHERE_THE_PICTURES_ARE
 from ela.domain import (
     ModelChosen,
     PhoneSet,
+    Picture,
+    PictureSize,
     PlanApproved,
     PlanWindow,
     Project,
@@ -37,6 +39,7 @@ from ela.ports import (
     FENCE_NOT_HELD,
     FileDiff,
     FoundFolder,
+    Pictured,
     WorkSeen,
 )
 from ela.testing.fakes import FakeLeg
@@ -44,7 +47,7 @@ from tests.api.projects import Served, serving
 from tests.cli.support import LoopTransport, plain
 from tests.composition.support import create_schema, database_url, declare
 from tests.domain.projects import PROJECT
-from tests.executive.rig import broke, done, end, judged, planned
+from tests.executive.rig import broke, done, end, judged, planned, shows
 from tests.executive.told import ONE, PLAN, TWO
 
 MODEL = "claude-opus-5-6"
@@ -180,6 +183,28 @@ async def test_a_project_is_shown_stage_by_stage_with_what_was_and_was_not_check
     assert "(project.look)" in said and "next     ela question list" in said
     whole = json.loads((await ela("show", project, "--json")).stdout)
     assert f"  {whole['take']}\n" in said and "nothing holds that code" in said
+
+
+async def test_the_pictures_are_named_with_where_they_are_and_why_one_is_not(
+    ela: Terminal,
+) -> None:
+    ela.served.sessions.pictures = Pictured(
+        (Picture(at="index.html", size=PictureSize.PHONE, digest="a" * 64),),
+        ("index.html, SCREEN: it never was ready\u202e",),
+    )
+    project = await ela.proposed(done(), judged(), shows("second", "index.html"), judged())
+    await ela("yes", project, "--confirm")
+    said = (await ela("show", project)).stdout
+    assert "picture: index.html, as on a phone" in said and WHERE_THE_PICTURES_ARE in said
+    assert "no picture: index.html, SCREEN: it never was ready\\u202e" in said
+
+
+async def test_a_stage_without_a_picture_does_not_say_where_they_are(ela: Terminal) -> None:
+    ela.served.sessions.pictures = Pictured((), ("index.html: no",))
+    project = await ela.proposed(done(), judged(), shows("second", "index.html"), judged())
+    await ela("yes", project, "--confirm")
+    said = (await ela("show", project)).stdout
+    assert "no picture: index.html: no" in said and WHERE_THE_PICTURES_ARE not in said
 
 
 async def test_the_json_is_the_answer_of_the_api(ela: Terminal) -> None:
