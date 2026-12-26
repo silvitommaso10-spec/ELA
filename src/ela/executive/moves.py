@@ -1,0 +1,566 @@
+"""What comes next in a project, read from what happened to it (M14.7, ADR 0084 §4-§6).
+
+Pure, and **the only place where it is decided**: the facts of a project and its questions go in,
+one move comes out. Nothing is remembered between two calls, no state is kept in a column, and a
+restart of ELA finds what a leg left as it left it. Who runs a leg asks here again, at the moment
+it begins, and does what this says and nothing else: a plan of a task, whoever wrote it, names a
+project and never a move.
+
+**A stage is closed only by its check**, and by the user's word where there is something to see. No
+answer of the user turns a no of the tests or of the judge into a yes: an answer goes back to a
+session, and the stage is checked again, whole.
+"""
+
+from __future__ import annotations
+
+from collections.abc import Sequence
+from dataclasses import dataclass, field
+from datetime import datetime, timedelta
+from enum import StrEnum
+from typing import Final, TypeVar
+
+from ela.domain import (
+    ChangeAsked,
+    LegBegan,
+    LegEnded,
+    LegNamed,
+    LegTrade,
+    ModelChosen,
+    PlanApproved,
+    PlanProposed,
+    PlanWritten,
+    ProjectClosed,
+    ProjectEvent,
+    ProjectHalted,
+    ProjectPlan,
+    ProjectResumed,
+    Question,
+    QuestionCause,
+    QuestionId,
+    StageChecked,
+    StageClosed,
+    StageStopped,
+)
+from ela.ports import (
+    BATTERY_LOW,
+    COPY_NOT_MADE,
+    DISK_FULL,
+    ELA_ITSELF,
+    FENCE_NOT_HELD,
+    FOLDER_CHANGED,
+    FROM_OUTSIDE,
+    LIMITS_REACHED,
+    LOGIN_EXPIRED,
+    MODEL_GONE,
+    NAMES_TAKEN,
+    NO_FENCE,
+    NO_NETWORK,
+    NOT_CLOSED,
+    NOT_ON_SUBSCRIPTION,
+    PLAN_UNKNOWN,
+    PROVIDER_BUSY,
+    SESSION_STOPPED,
+    WORK_REWRITTEN,
+)
+
+__all__ = [
+    "AGAIN_AFTER",
+    "FINE",
+    "PUT_THEM_BACK",
+    "TRIES",
+    "AskUser",
+    "CloseStage",
+    "Leg",
+    "Move",
+    "Needed",
+    "NeedsUser",
+    "Over",
+    "Rest",
+    "Wait",
+    "agreed",
+    "answered_yes",
+    "next_move",
+    "plan_of",
+    "stages_closed",
+]
+
+TRIES: Final = 3
+"""How many times the same stage may end without getting to its end before ELA stops and says so:
+the second goes on from the same session, the last begins a new one, which does not bring the wrong
+road with it."""
+AGAIN_AFTER: Final = timedelta(minutes=5)
+"""How long ELA lets go by before it tries the network, or a busy provider, again."""
+
+FINE: Final = "it is fine"
+"""The one answer that lets a stage go on after ELA stopped at what is seen, or at files something
+else starts. Every other answer is words for the session."""
+PUT_THEM_BACK: Final = "put them back as they were"
+"""The answer that makes ELA write again the two files the user said yes to."""
+
+ASK_THE_MODEL: Final = frozenset({MODEL_GONE, FOLDER_CHANGED})
+"""What makes ELA show the page of the model again: what the user said yes to there is not so any
+more."""
+BLOCKS: Final = frozenset(
+    {
+        COPY_NOT_MADE,
+        ELA_ITSELF,
+        FENCE_NOT_HELD,
+        FROM_OUTSIDE,
+        NAMES_TAKEN,
+        NOT_CLOSED,
+        NOT_ON_SUBSCRIPTION,
+        NO_FENCE,
+        PLAN_UNKNOWN,
+    }
+)
+"""What does not let a leg begin, and time does not mend: ELA says it, and waits for the user to
+tell it to try again."""
+WAITS: Final = frozenset({LIMITS_REACHED, LOGIN_EXPIRED, NO_NETWORK, PROVIDER_BUSY})
+"""What goes by with time, or with a login: ELA waits, and goes on by itself."""
+NO_FAULT: Final = (
+    BLOCKS | WAITS | ASK_THE_MODEL | frozenset({BATTERY_LOW, DISK_FULL, SESSION_STOPPED})
+)
+"""The ends that say nothing of the stage: the same session goes on after, and no try is counted."""
+
+
+class Needed(StrEnum):
+    """What only the user can give."""
+
+    MODEL = "model"
+    YES = "yes"
+    ANSWER = "answer"
+    RESUME = "resume"
+
+
+class Rest(StrEnum):
+    """Why nothing comes next."""
+
+    DONE = "done"
+    HALTED = "halted"
+    CLOSED = "closed"
+
+
+@dataclass(frozen=True, slots=True)
+class Leg:
+    """A leg to run. ``resume`` is the session it goes on from, ``answers`` and ``no`` are what it
+    is told, ``commit`` is what a check is of, and ``allowed`` the files the user let it go on
+    with. ``writes`` is whether ELA writes the two files first; without a ``session`` it does that
+    and nothing more."""
+
+    trade: LegTrade
+    model: str
+    stage: int | None = None
+    resume: str | None = None
+    answers: tuple[Question, ...] = ()
+    no: str | None = None
+    change: str | None = None
+    commit: str | None = None
+    allowed: tuple[str, ...] = ()
+    writes: bool = False
+    session: bool = True
+
+
+@dataclass(frozen=True, slots=True)
+class AskUser:
+    """ELA stops here and asks: ``text`` is ELA's, and ``choices`` too."""
+
+    cause: QuestionCause
+    text: str
+    choices: tuple[str, ...]
+    stage: int | None = None
+    commit: str | None = None
+
+
+@dataclass(frozen=True, slots=True)
+class CloseStage:
+    """The stage is done: ELA marks ``commit`` as the one what comes after goes on from.
+    ``heard`` is the question whose answer said so, if there was one."""
+
+    stage: int
+    commit: str
+    heard: QuestionId | None = None
+
+
+@dataclass(frozen=True, slots=True)
+class NeedsUser:
+    """Nothing goes on until the user gives ``what``. ``code`` and ``why`` say what happened, when
+    something did."""
+
+    what: Needed
+    code: str | None = None
+    why: str = ""
+
+
+@dataclass(frozen=True, slots=True)
+class Wait:
+    """Nothing goes on until ``until``, or — when it is ``None`` — until there is a new login."""
+
+    code: str
+    until: datetime | None
+
+
+@dataclass(frozen=True, slots=True)
+class Over:
+    """Nothing comes next."""
+
+    why: Rest
+
+
+Move = Leg | AskUser | CloseStage | NeedsUser | Wait | Over
+
+
+@dataclass(slots=True)
+class _Seen:
+    """One leg as the facts tell it."""
+
+    number: int
+    trade: LegTrade
+    model: str
+    session: str | None = None
+
+
+@dataclass(slots=True)
+class _Work:
+    """What happened of one stage — or of the plan — since it began, and what it says to do."""
+
+    tries: int = 0
+    noes: list[str] = field(default_factory=list)
+    untold: str | None = None
+    """The reason of the last no, until a session ended its turn after it."""
+    session: str | None = None
+    model: str = ""
+    commit: str | None = None
+    allowed: tuple[str, ...] = ()
+    checked: StageChecked | None = None
+    """The check nothing came after."""
+    stopped: StageStopped | None = None
+    """The question of ELA's nothing came after."""
+    ready: bool = False
+    """The session says that it is done, or ELA wrote what there was to write: to be checked."""
+    fresh: bool = False
+    """The next leg begins a new session, though there is one to go on from."""
+
+
+_Kind = TypeVar("_Kind")
+
+
+class _Story:
+    """The facts of a project, and the questions they name."""
+
+    def __init__(self, events: Sequence[ProjectEvent], questions: Sequence[Question]) -> None:
+        self.events = tuple(events)
+        self.facts = tuple(one.fact for one in events)
+        self.questions = {one.id: one for one in questions}
+        self.legs = self._legs()
+
+    def last(self, kind: type[_Kind], before: int | None = None) -> tuple[int, _Kind | None]:
+        """The last fact of this kind and its place, or −1 and ``None``."""
+        for place in range(len(self.facts) if before is None else before, 0, -1):
+            fact = self.facts[place - 1]
+            if isinstance(fact, kind):
+                return place - 1, fact
+        return -1, None
+
+    def _legs(self) -> dict[int, _Seen]:
+        """Every leg by its number. A session keeps the model it was born with: a new one is for
+        the sessions that come after."""
+        legs: dict[int, _Seen] = {}
+        models: dict[str, str] = {}
+        chosen = ""
+        for fact in self.facts:
+            if isinstance(fact, ModelChosen):
+                chosen = fact.model
+            elif isinstance(fact, LegBegan):
+                model = models.get(fact.resumed or "", chosen)
+                legs[fact.number] = _Seen(fact.number, fact.trade, model, fact.resumed)
+            elif isinstance(fact, LegNamed | LegEnded) and fact.session_id is not None:
+                seen = legs[fact.number]
+                seen.session = fact.session_id
+                models.setdefault(fact.session_id, seen.model)
+        return legs
+
+    def unheard(self) -> tuple[Question, ...]:
+        """The answers no session has heard yet, in the order of the questions."""
+        return tuple(
+            one for one in self.questions.values() if one.answer is not None and not one.heard_at
+        )
+
+
+def answered_yes(question: Question) -> bool:
+    """Whether the answer is the first of the choices ELA gave, word for word but for the capitals
+    and what is around it. **Anything else is not a yes**: it is words for the session."""
+    given, choices = question.answer or "", question.choices
+    return bool(choices) and given.strip().strip(".").casefold() == choices[0].casefold()
+
+
+def plan_of(events: Sequence[ProjectEvent]) -> PlanProposed | None:
+    """The last goal and roadmap a session proposed."""
+    return _Story(events, ()).last(PlanProposed)[1]
+
+
+def agreed(events: Sequence[ProjectEvent]) -> PlanProposed | None:
+    """The goal and the roadmap that hold: the last ones proposed, **if the user said yes to those
+    very ones** and asked for no change since."""
+    return _agreed(_Story(events, ()))
+
+
+def _agreed(story: _Story) -> PlanProposed | None:
+    proposed_at, proposed = story.last(PlanProposed)
+    approved_at, approved = story.last(PlanApproved)
+    changed_at, _ = story.last(ChangeAsked)
+    if proposed is None or approved is None or min(proposed_at, approved_at) < changed_at:
+        return None
+    if approved_at < proposed_at or approved.fingerprint != proposed.fingerprint:
+        return None
+    return proposed
+
+
+def stages_closed(events: Sequence[ProjectEvent]) -> int:
+    """How many stages are done: they are the first ones, whatever became of the roadmap since."""
+    return len({one.fact.stage for one in events if isinstance(one.fact, StageClosed)})
+
+
+def next_move(
+    events: Sequence[ProjectEvent],
+    questions: Sequence[Question],
+    *,
+    now: datetime,
+    login_at: datetime | None = None,
+) -> Move:
+    """What comes next. ``login_at`` is when the user last did the login of ELA's sessions."""
+    story = _Story(events, questions)
+    if story.last(ProjectClosed)[1] is not None:
+        return Over(Rest.CLOSED)
+    resumed_at, _ = story.last(ProjectResumed)
+    if story.last(ProjectHalted)[0] > resumed_at:
+        return Over(Rest.HALTED)
+    chosen_at, chosen = story.last(ModelChosen)
+    if chosen is None:
+        return NeedsUser(Needed.MODEL)
+    if any(one.answer is None for one in questions):
+        return NeedsUser(Needed.ANSWER)
+    ended_at, ended = story.last(LegEnded)
+    if ended is not None and ended.code is not None and ended_at > max(resumed_at, chosen_at):
+        held = _held(ended, story.events[ended_at].at, now, login_at)
+        if held is not None:
+            return held
+    plan = _agreed(story)
+    if plan is not None:
+        return _stage(story, plan.plan, chosen.model)
+    if story.last(PlanProposed)[0] > story.last(ChangeAsked)[0]:
+        return NeedsUser(Needed.YES)
+    return _planning(story, chosen.model)
+
+
+def _held(ended: LegEnded, at: datetime, now: datetime, login_at: datetime | None) -> Move | None:
+    """What the end of the last leg makes everything wait for, if anything."""
+    code = str(ended.code)
+    if code in ASK_THE_MODEL:
+        return NeedsUser(Needed.MODEL, code, ended.message)
+    if code in BLOCKS:
+        return NeedsUser(Needed.RESUME, code, ended.message)
+    if code == LOGIN_EXPIRED:
+        return None if login_at is not None and login_at > at else Wait(code, None)
+    if code in WAITS:
+        until = max(ended.returns_at or at, at + AGAIN_AFTER)  # a moment that is gone is no wait
+        return Wait(code, until) if now < until else None
+    return None
+
+
+def _planning(story: _Story, model: str) -> Move:
+    """The session that writes the goal and the roadmap, or writes them again."""
+    changed_at, changed = story.last(ChangeAsked)
+    # A change goes on from the session that wrote the plan: it knows why it is as it is.
+    before = [one for one in story.legs.values() if one.trade is LegTrade.PLAN and one.session]
+    work = _read(story, changed_at + 1, LegTrade.PLAN, _Work())
+    if work.session is None and before and not work.fresh:
+        work.session, work.model = before[-1].session, before[-1].model
+    if work.tries >= TRIES:
+        return _stuck(None, story)
+    return _going_on(
+        story, work, Leg(LegTrade.PLAN, model, change=None if changed is None else changed.words)
+    )
+
+
+def _stage(story: _Story, plan: ProjectPlan, model: str) -> Move:
+    """The stage that comes after the ones that are closed."""
+    closed_at, _ = story.last(StageClosed)
+    approved_at, _ = story.last(PlanApproved)
+    number = stages_closed(story.events) + 1
+    writes = story.last(PlanWritten)[0] < approved_at
+    if number > len(plan.stages):
+        if writes:
+            return Leg(LegTrade.WORK, model, writes=True, session=False)
+        return Over(Rest.DONE)
+    work = _read(story, max(closed_at, approved_at) + 1, LegTrade.WORK, _Work())
+    leg = Leg(LegTrade.WORK, model, number, writes=writes)
+    if work.stopped is not None:
+        answered = _answered(story, work, number, leg)
+        if answered is not None:
+            return answered
+    if work.checked is not None:
+        said = _after_the_check(work.checked, plan, number)
+        if said is not None:
+            return said
+    if len(work.noes) > 1:
+        return AskUser(QuestionCause.CHECK_FAILED, _two_noes(number, work.noes), (), number)
+    if work.tries >= TRIES:
+        return _stuck(number, story)
+    if work.ready and work.commit is not None:
+        return Leg(LegTrade.CHECK, model, number, commit=work.commit, allowed=work.allowed)
+    return _going_on(story, work, leg)
+
+
+def _read(story: _Story, since: int, trade: LegTrade, work: _Work) -> _Work:
+    """What happened since ``since``, fact by fact."""
+    for fact in story.facts[since:]:
+        if isinstance(fact, StageStopped):
+            work.checked, work.stopped = None, fact
+            work.tries, work.noes, work.untold, work.ready = 0, [], None, False
+            work.fresh = fact.cause is QuestionCause.STUCK
+        elif isinstance(fact, StageChecked):
+            work.checked, work.stopped = fact, None
+            if not fact.passed and fact.stops is None:
+                _no(work, fact.why)
+        elif isinstance(fact, LegBegan):
+            work.stopped, work.allowed = None, _still_allowed(story, fact, work)
+            # One that was cut goes on, though the user's word came between the work and it.
+            work.ready = work.ready or fact.trade is LegTrade.CHECK
+        elif isinstance(fact, LegEnded):
+            leg = story.legs[fact.number]
+            if leg.trade is trade:
+                _worked(work, leg, fact)
+            elif leg.trade is LegTrade.CHECK and work.checked is None:
+                work.tries += fact.code not in NO_FAULT  # it ended, and said nothing of the stage
+    return work
+
+
+def _still_allowed(story: _Story, began: LegBegan, work: _Work) -> tuple[str, ...]:
+    """What the user let the check go on with holds for the check, and not for work done after."""
+    if began.trade is not LegTrade.CHECK:
+        return ()
+    _, asked = story.last(StageStopped, story.facts.index(began))
+    if asked is None or asked.commit != work.commit or work.commit is None:
+        return work.allowed
+    question = story.questions.get(asked.question_id)
+    if question is None or not answered_yes(question):
+        return work.allowed
+    return _starts_of(story, asked.commit)
+
+
+def _starts_of(story: _Story, commit: str | None) -> tuple[str, ...]:
+    for fact in reversed(story.facts):
+        if isinstance(fact, StageChecked) and fact.commit == commit and fact.starts:
+            return fact.starts
+    return ()
+
+
+def _no(work: _Work, why: str) -> None:
+    work.noes.append(why)
+    work.untold, work.ready = why, False
+
+
+def _worked(work: _Work, leg: _Seen, ended: LegEnded) -> None:
+    """The end of a leg of work, or of the plan."""
+    work.checked = work.stopped = None
+    if leg.session is not None:
+        work.session, work.model, work.fresh = leg.session, leg.model, False
+    work.commit = ended.commit or work.commit
+    work.ready = ended.code is None and ended.done and work.commit is not None
+    if ended.code is None:
+        work.untold = None
+        if not work.ready and not ended.asked:
+            _in_vain(work)
+    elif ended.code == WORK_REWRITTEN:
+        _no(work, ended.message)
+    elif ended.code == MODEL_GONE:
+        work.fresh = True
+    elif ended.code not in NO_FAULT:
+        _in_vain(work)
+
+
+def _in_vain(work: _Work) -> None:
+    """A try that did not get to its end: before the last one, a new session."""
+    work.tries += 1
+    work.fresh = work.tries == TRIES - 1
+
+
+def _going_on(story: _Story, work: _Work, leg: Leg) -> Leg:
+    """The next leg of the same work: from the same session, or from a new one."""
+    fresh = work.fresh or work.session is None
+    return Leg(
+        leg.trade,
+        leg.model if fresh else work.model,
+        leg.stage,
+        None if fresh else work.session,
+        answers=story.unheard(),
+        no=work.untold,
+        change=leg.change,
+        writes=leg.writes,
+    )
+
+
+def _answered(story: _Story, work: _Work, number: int, leg: Leg) -> Move | None:
+    """What the user's answer to ELA's question says to do; ``None`` when it is words."""
+    asked = work.stopped
+    assert asked is not None
+    question = story.questions.get(asked.question_id)
+    if question is None or not answered_yes(question):
+        return None
+    if asked.cause is QuestionCause.PLAN_TOUCHED:
+        return Leg(
+            LegTrade.WORK, leg.model, number, answers=(question,), writes=True, session=False
+        )
+    commit = asked.commit
+    if asked.cause is QuestionCause.LOOK and commit is not None:
+        return CloseStage(number, commit, question.id)
+    if asked.cause is QuestionCause.CHECK_FAILED and commit is not None:
+        allowed = _starts_of(story, commit)
+        return Leg(
+            LegTrade.CHECK, leg.model, number, answers=(question,), commit=commit, allowed=allowed
+        )
+    return None
+
+
+def _after_the_check(checked: StageChecked, plan: ProjectPlan, number: int) -> Move | None:
+    """What a check that nothing came after says to do; ``None`` when its no goes back."""
+    title = plan.stages[number - 1].title
+    if checked.stops is not None:
+        choice = PUT_THEM_BACK if checked.stops is QuestionCause.PLAN_TOUCHED else FINE
+        text = f"Stage {number}, «{title}»: {checked.why}"
+        return AskUser(checked.stops, text, (choice,), number, checked.commit)
+    if not checked.passed:
+        return None
+    pages = plan.stages[number - 1].pages
+    if not pages:
+        return CloseStage(number, checked.commit)
+    text = (
+        f"Stage {number}, «{title}», has a part to look at: {', '.join(pages)}. It passed every "
+        "check there is. ELA cannot take a picture of it yet: to see it, take the work out of ELA "
+        "with the command that the project shows. Is it as you want it? If it is not, write what "
+        "to change."
+    )
+    return AskUser(QuestionCause.LOOK, text, (FINE,), number, checked.commit)
+
+
+def _two_noes(number: int, noes: Sequence[str]) -> str:
+    told = "\n\n".join(f"{which}: {why}" for which, why in zip(_WHICH, noes, strict=False))
+    return (
+        f"Stage {number} did not pass its check, twice, and ELA does not go on to the next one.\n\n"
+        f"{told}\n\nWrite what the session should do, or ask for a change of the roadmap."
+    )
+
+
+_WHICH: Final = ("The first time", "The second time")
+
+
+def _stuck(number: int | None, story: _Story) -> AskUser:
+    """The question of a work that does not get to its end."""
+    ended = story.last(LegEnded)[1]
+    what = "The goal and the roadmap" if number is None else f"Stage {number}"
+    how = "" if ended is None else f" The last time: {ended.message or 'it stopped by itself'}."
+    text = (
+        f"{what} did not get to the end in {TRIES} tries, the last one from a new session.{how} "
+        "Write what to do differently, and ELA tries again from there."
+    )
+    return AskUser(QuestionCause.STUCK, text, (), number)

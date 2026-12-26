@@ -236,8 +236,8 @@ class QuestionRow(Base):
     seq: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
     id: Mapped[UUID] = mapped_column(Uuid, unique=True, nullable=False)
     created_at: Mapped[datetime] = mapped_column(UtcDateTime, nullable=False)
-    project_id: Mapped[UUID] = mapped_column(Uuid, nullable=False)
-    session_id: Mapped[str] = mapped_column(String(255), nullable=False, index=True)
+    project_id: Mapped[UUID] = mapped_column(Uuid, nullable=False, index=True)
+    session_id: Mapped[str] = mapped_column(String(255), nullable=False)
     model: Mapped[str] = mapped_column(String(255), nullable=False)
     cause: Mapped[str] = mapped_column(String(32), nullable=False)
     text: Mapped[str] = mapped_column(Text, nullable=False)
@@ -246,6 +246,40 @@ class QuestionRow(Base):
     answered_at: Mapped[datetime | None] = mapped_column(UtcDateTime, nullable=True)
     answered_by: Mapped[str | None] = mapped_column(String(255), nullable=True)
     heard_at: Mapped[datetime | None] = mapped_column(UtcDateTime, nullable=True)
+
+
+class ProjectRow(Base):
+    """A :class:`~ela.domain.Project`, as stored (M14.7; ADR 0084 §1). Insert-only: ``phrase`` and
+    ``source`` are the user's (§57), and live here and never in ``audit_events``."""
+
+    __tablename__ = "projects"
+    __table_args__ = {"sqlite_autoincrement": True}
+
+    seq: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    id: Mapped[UUID] = mapped_column(Uuid, unique=True, nullable=False)
+    created_at: Mapped[datetime] = mapped_column(UtcDateTime, nullable=False)
+    phrase: Mapped[str] = mapped_column(Text, nullable=False)
+    source: Mapped[str | None] = mapped_column(Text, nullable=True)
+    task_id: Mapped[UUID] = mapped_column(Uuid, nullable=False)
+
+
+class ProjectEventRow(Base):
+    """A :class:`~ela.domain.ProjectEvent`, as stored (M14.7; ADR 0084 §1).
+
+    Insert-only: where a project stands is read from its rows, and a row that changed would be a
+    past that did. ``fact`` is the whole fact as one JSON document, its ``kind`` with it, read back
+    by the domain; it holds the words of the user and of the sessions (§57), and so stays in the
+    private database. No foreign key: a store apart, like ``questions``.
+    """
+
+    __tablename__ = "project_events"
+    __table_args__ = {"sqlite_autoincrement": True}
+
+    seq: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    id: Mapped[UUID] = mapped_column(Uuid, unique=True, nullable=False)
+    project_id: Mapped[UUID] = mapped_column(Uuid, nullable=False, index=True)
+    at: Mapped[datetime] = mapped_column(UtcDateTime, nullable=False)
+    fact: Mapped[dict[str, Any]] = mapped_column(JSON, nullable=False)
 
 
 class ExecutionResultRow(Base):

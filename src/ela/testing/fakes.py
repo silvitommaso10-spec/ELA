@@ -69,6 +69,8 @@ from ela.domain import (
     PlanId,
     PowerSource,
     ProbeFamily,
+    Project,
+    ProjectEvent,
     ProjectId,
     ProviderRequest,
     ProviderResult,
@@ -203,6 +205,7 @@ __all__ = [
     "FakeAgentSession",
     "FakeLeg",
     "FakeProjectSession",
+    "FakeProjectStore",
     "FakeQuestionStore",
     "FakeApprovalStore",
     "FakeAssignmentStore",
@@ -865,6 +868,37 @@ class FakeApprovalStore:
         return answered
 
 
+class FakeProjectStore:
+    """Projects by id, each with its facts in order (port :class:`~ela.ports.ProjectStore`)."""
+
+    def __init__(self) -> None:
+        self._projects: dict[ProjectId, Project] = {}
+        self._events: list[ProjectEvent] = []
+
+    async def add(self, project: Project) -> None:
+        if project.id in self._projects:
+            raise AlreadyExistsError("project", project.id)
+        self._projects[project.id] = project
+
+    async def get(self, project_id: ProjectId) -> Project:
+        try:
+            return self._projects[project_id]
+        except KeyError:
+            raise NotFoundError("project", project_id) from None
+
+    async def all(self) -> tuple[Project, ...]:
+        return tuple(self._projects.values())
+
+    async def note(self, event: ProjectEvent) -> None:
+        await self.get(event.project_id)
+        if any(one.id == event.id for one in self._events):
+            raise AlreadyExistsError("fact of a project", event.id)
+        self._events.append(event)
+
+    async def events(self, project_id: ProjectId) -> tuple[ProjectEvent, ...]:
+        return tuple(one for one in self._events if one.project_id == project_id)
+
+
 class FakeQuestionStore:
     """Questions of the sessions by id, answered once (port :class:`~ela.ports.QuestionStore`)."""
 
@@ -887,6 +921,9 @@ class FakeQuestionStore:
     async def open(self) -> tuple[Question, ...]:
         return tuple(one for one in self._questions.values() if one.answer is None)
 
+    async def of_project(self, project_id: ProjectId) -> tuple[Question, ...]:
+        return tuple(one for one in self._questions.values() if one.project_id == project_id)
+
     async def of_session(self, session_id: str) -> tuple[Question, ...]:
         return tuple(one for one in self._questions.values() if one.session_id == session_id)
 
@@ -908,8 +945,8 @@ class FakeQuestionStore:
         return answered
 
     async def mark_heard(self, heard: Collection[QuestionId], *, now: datetime) -> None:
-        for one in await self.unheard():
-            if one.id in heard:
+        for one in tuple(self._questions.values()):
+            if one.id in heard and one.answer is not None and one.heard_at is None:
                 self._questions[one.id] = one.model_copy(update={"heard_at": now})
 
 

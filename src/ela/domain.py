@@ -33,7 +33,7 @@ from decimal import Decimal
 from enum import StrEnum
 from pathlib import Path
 from types import MappingProxyType
-from typing import Annotated, Any, Final, NewType, cast
+from typing import Annotated, Any, Final, Literal, NewType, cast
 from uuid import UUID
 
 from pydantic import (
@@ -64,8 +64,10 @@ __all__ = [
     "Authorization",
     "AuthorizationId",
     "CAPABILITY_ID_PATTERN",
+    "CAUSES_OF_ELA",
     "CapabilityId",
     "CapabilitySpec",
+    "ChangeAsked",
     "CommandOutput",
     "ContextActivity",
     "ContextApproval",
@@ -80,6 +82,7 @@ __all__ = [
     "ContextSource",
     "ContextTask",
     "ContextWork",
+    "CopyMade",
     "Covered",
     "DEVICE_CAPABILITY_NAME_PATTERN",
     "DecisionId",
@@ -103,28 +106,48 @@ __all__ = [
     "IntentId",
     "JsonMapping",
     "JsonValue",
+    "LINE_CHARS",
     "Ledger",
+    "LegBegan",
+    "LegEnded",
+    "LegNamed",
+    "LegTrade",
+    "ModelChosen",
     "ModelRoute",
     "NAME_MAX_LENGTH",
     "NODE_NAME_PATTERN",
     "NetworkKind",
     "Observation",
     "OperatingSystem",
+    "PHRASE_CHARS",
     "PerceptionChange",
     "PerformanceClass",
     "PermissionDecision",
     "PermissionOutcome",
     "PermissionState",
+    "PlanApproved",
     "PlanAuthor",
     "PlanAuthorKind",
     "PlanId",
+    "PlanProposed",
+    "PlanWindow",
+    "PlanWritten",
     "PolicyBounds",
     "PolicyTerms",
     "PolicyWords",
     "PowerSource",
     "PrivacyLevel",
     "ProbeFamily",
+    "Project",
+    "ProjectClosed",
+    "ProjectEvent",
+    "ProjectEventId",
+    "ProjectFact",
+    "ProjectHalted",
     "ProjectId",
+    "ProjectPlan",
+    "ProjectResumed",
+    "ProjectStage",
     "ProviderRequest",
     "ProviderRequestId",
     "ProviderResult",
@@ -143,14 +166,22 @@ __all__ = [
     "RawSpeech",
     "RawTextLine",
     "RawTranscript",
+    "RecordsForgotten",
     "Reservation",
     "RiskLevel",
+    "SAID_CHARS",
     "SOURCE_FIELDS",
+    "STAGES_MOST",
+    "STAGE_CHARS",
     "SensorCause",
     "SensorName",
     "SensorState",
     "SensorStatus",
+    "SessionChoice",
     "SessionCover",
+    "StageChecked",
+    "StageClosed",
+    "StageStopped",
     "StepId",
     "StepState",
     "SystemPermission",
@@ -162,6 +193,7 @@ __all__ = [
     "TaskPlan",
     "TaskState",
     "TaskStep",
+    "TestsRan",
     "UserIntent",
     "UtcDatetime",
     "WorstCase",
@@ -194,6 +226,7 @@ ProviderResultId = NewType("ProviderResultId", UUID)
 ExecutionId = NewType("ExecutionId", UUID)
 AssignmentId = NewType("AssignmentId", UUID)
 ProjectId = NewType("ProjectId", UUID)
+ProjectEventId = NewType("ProjectEventId", UUID)
 QuestionId = NewType("QuestionId", UUID)
 
 CAPABILITY_ID_PATTERN: Final = r"^[a-z][a-z0-9_]*(\.[a-z][a-z0-9_]*)+$"
@@ -780,13 +813,16 @@ class PlanAuthorKind(StrEnum):
     Planner's own code: the plan of one ``model.complete`` step it gives the task that asks the
     model. ``MODEL`` is the model, through the Planner — the plan that came out of that call.
     ``SESSION`` is the model of a guided session of the browser (M14.3, ADR 0060): the plan of one
-    gesture it asked for, which ELA turned into a child task of the session.
+    gesture it asked for, which ELA turned into a child task of the session. ``ROOM`` is the room of
+    the projects (M14.7, ADR 0084): the plan of one leg, which ELA writes from what the project's
+    facts say comes next.
     """
 
     HAND = "HAND"
     PLANNER = "PLANNER"
     MODEL = "MODEL"
     SESSION = "SESSION"
+    ROOM = "ROOM"
 
 
 class PrivacyLevel(StrEnum):
@@ -1505,13 +1541,36 @@ class Approval(_DomainModel):
 
 
 class QuestionCause(StrEnum):
-    """What a session that works on a project may stop to ask about (M14.7, ADR 0083 §9): two
-    things and no third. Everything else it decides by itself, and says that it did."""
+    """Why the work on a project stops and asks (M14.7, ADR 0083 §9; ADR 0084 §5). A session that
+    works may ask for two things and no third: everything else it decides by itself, and says that
+    it did. The one that brings a project into the world asks freely. The others are ELA's."""
 
     PLAN_MUST_CHANGE = "PLAN_MUST_CHANGE"
     """The goal or the roadmap the user said yes to cannot be kept as they are."""
     OUTSIDE_NEEDED = "OUTSIDE_NEEDED"
     """It takes money, an account, a credential: something outside the fence."""
+    TO_BEGIN = "TO_BEGIN"
+    """What the session that brings a project into the world must know to write its goal and its
+    roadmap."""
+    PLAN_TOUCHED = "PLAN_TOUCHED"
+    """ELA's: the two files are not the ones the user said yes to any more."""
+    LOOK = "LOOK"
+    """ELA's: the stage has a part that is seen, and only the user can say whether it is right."""
+    STUCK = "STUCK"
+    """ELA's: the same stage did not get to its end after its tries."""
+    CHECK_FAILED = "CHECK_FAILED"
+    """ELA's: a check said no twice, or the work touches what something else starts by itself."""
+
+
+CAUSES_OF_ELA: Final = frozenset(
+    {
+        QuestionCause.PLAN_TOUCHED,
+        QuestionCause.LOOK,
+        QuestionCause.STUCK,
+        QuestionCause.CHECK_FAILED,
+    }
+)
+"""The questions ELA asks in its own words. The words of every other are a session's."""
 
 
 QUESTION_CHARS: Final = 2_000
@@ -1558,6 +1617,312 @@ class Question(_DomainModel):
         if self.heard_at is not None and self.answer is None:
             raise ValueError("a question without an answer cannot have been heard")
         return self
+
+
+STAGES_MOST: Final = 40
+PHRASE_CHARS: Final = 4_000
+STAGE_CHARS: Final = 2_000
+LINE_CHARS: Final = 300
+SAID_CHARS: Final = 8_000
+"""The caps of what a project keeps: the user's words, a stage, one line, what a session says."""
+
+_Name = Annotated[str, Field(min_length=1, max_length=NAME_MAX_LENGTH)]
+_Line = Annotated[str, Field(min_length=1, max_length=LINE_CHARS)]
+_Said = Annotated[str, Field(max_length=SAID_CHARS)]
+_Commit = Annotated[str, Field(pattern=r"^[0-9a-f]{40}([0-9a-f]{24})?$")]
+
+
+class ProjectStage(_DomainModel):
+    """One stage of a roadmap (M14.7, ADR 0084 §2). **Without a criterion there is no stage**:
+    ``criterion`` is a sentence one answers with yes or no, and it is what the stage is checked
+    against. ``tests`` is the one command that proves it, or ``None`` when it has none, and then the
+    check says so. ``pages`` are the parts that are seen: with one of them the stage always stops
+    for the user. ``after`` are the stages it needs, by number, and all of them come before."""
+
+    title: _Line
+    does: Annotated[str, Field(min_length=1, max_length=STAGE_CHARS)]
+    criterion: Annotated[str, Field(min_length=1, max_length=STAGE_CHARS)]
+    tests: Annotated[str, Field(min_length=1, max_length=STAGE_CHARS)] | None = None
+    pages: Annotated[tuple[_Line, ...], Field(max_length=20)] = ()
+    after: tuple[Annotated[int, Field(ge=1)], ...] = ()
+
+
+class ProjectPlan(_DomainModel):
+    """What a project is for and how it gets there: the session's words, that the user says yes to
+    (M14.7, ADR 0084 §2). ``managers`` are who may download packages for it, by name: the yes opens
+    their sites and no other."""
+
+    goal: Annotated[str, Field(min_length=1, max_length=SAID_CHARS)]
+    stages: Annotated[tuple[ProjectStage, ...], Field(min_length=1, max_length=STAGES_MOST)]
+    managers: tuple[_Name, ...] = ()
+
+    @model_validator(mode="after")
+    def _a_stage_needs_only_what_comes_before(self) -> ProjectPlan:
+        for number, stage in enumerate(self.stages, 1):
+            if any(one >= number for one in stage.after):
+                raise ValueError(f"stage {number} needs one that does not come before it")
+        return self
+
+
+class Project(_DomainModel):
+    """A project ELA works on (M14.7, ADR 0084 §1): the user's sentence, and the folder of theirs it
+    starts from, if any. What became of it is in its facts (:class:`ProjectEvent`): nothing here
+    ever changes, and no state is kept anywhere."""
+
+    id: ProjectId
+    created_at: UtcDatetime
+    phrase: Annotated[str, Field(min_length=1, max_length=PHRASE_CHARS)]
+    source: Annotated[str, Field(min_length=1, max_length=4_096)] | None = None
+    task_id: TaskId
+    """The task it was born in: every leg of its sessions is a child of it."""
+
+
+class LegTrade(StrEnum):
+    """What a leg of a session is for, and so which tools it has (M14.7, ADR 0084 §3)."""
+
+    PLAN = "PLAN"
+    """It reads, asks, and proposes the goal and the roadmap. It writes nothing."""
+    WORK = "WORK"
+    """It works on one stage, in the copy."""
+    CHECK = "CHECK"
+    """The check of a stage: its tests, and a session that did not write the code, which reads and
+    says yes or no. It writes nothing."""
+
+
+class PlanWindow(_DomainModel):
+    """Where one of the windows of the user's plan stood, as the provider said it: its name, how
+    much of it was used up, from 0 to 1, and when it comes back."""
+
+    name: _Name
+    used: Annotated[float, Field(ge=0)] | None = None
+    returns_at: UtcDatetime | None = None
+
+
+class SessionChoice(_DomainModel):
+    """Something a session decided by itself, and says so (T1): what, why, and what it left."""
+
+    what: _Line
+    why: Annotated[str, Field(max_length=STAGE_CHARS)] = ""
+    instead_of: Annotated[str, Field(max_length=STAGE_CHARS)] = ""
+
+
+class _Fact(_DomainModel):
+    """One thing that happened to a project. Facts are added and never changed."""
+
+
+class ModelChosen(_Fact):
+    """The user chose the model — a yes, with who gave it —, having read where what the session
+    reads goes. ``seen`` is the mark of what in their folder speaks to Claude Code, as ELA showed
+    it: if it changed by the time ELA copies the folder, ELA asks again."""
+
+    kind: Literal["MODEL_CHOSEN"] = "MODEL_CHOSEN"
+    model: _Name
+    by: _Name
+    seen: _Name | None = None
+
+
+class CopyMade(_Fact):
+    """ELA has a copy of the project to work in, from ``commit``."""
+
+    kind: Literal["COPY_MADE"] = "COPY_MADE"
+    commit: _Commit
+
+
+class PlanProposed(_Fact):
+    """A session proposed the goal and the roadmap; ``fingerprint`` is of the two files as ELA
+    would write them, byte by byte."""
+
+    kind: Literal["PLAN_PROPOSED"] = "PLAN_PROPOSED"
+    plan: ProjectPlan
+    fingerprint: _Name
+
+
+class PlanApproved(_Fact):
+    """**The user's yes to the two files**, and to everything the page that showed them says: with
+    it the work begins, and without it none does."""
+
+    kind: Literal["PLAN_APPROVED"] = "PLAN_APPROVED"
+    fingerprint: _Name
+    by: _Name
+
+
+class PlanWritten(_Fact):
+    """ELA wrote the two files into the project, in ``commit``."""
+
+    kind: Literal["PLAN_WRITTEN"] = "PLAN_WRITTEN"
+    fingerprint: _Name
+    commit: _Commit
+
+
+class ChangeAsked(_Fact):
+    """The user wrote what to change of the goal or of the roadmap: a session proposes them again,
+    and they wait for another yes."""
+
+    kind: Literal["CHANGE_ASKED"] = "CHANGE_ASKED"
+    words: Annotated[str, Field(min_length=1, max_length=PHRASE_CHARS)]
+    by: _Name
+
+
+class LegBegan(_Fact):
+    """A leg of a session began: the ``number`` of the project's legs, one after the other."""
+
+    kind: Literal["LEG_BEGAN"] = "LEG_BEGAN"
+    number: Annotated[int, Field(ge=1)]
+    trade: LegTrade
+    stage: Annotated[int, Field(ge=1)] | None = None
+    resumed: _Name | None = None
+
+
+class LegNamed(_Fact):
+    """The session said its name: what comes after a crash goes on from it."""
+
+    kind: Literal["LEG_NAMED"] = "LEG_NAMED"
+    number: Annotated[int, Field(ge=1)]
+    session_id: _Name
+
+
+class LegEnded(_Fact):
+    """How a leg ended. ``code`` is why it did not go as it must, ``None`` when the session ended
+    its turn; ``done`` is the session's own word that the stage is finished, and proves nothing.
+    ``text`` and ``choices`` are its words; ``cost`` is what Claude Code declares, charged to
+    nobody; ``slept`` is how long the Mac was asleep meanwhile."""
+
+    kind: Literal["LEG_ENDED"] = "LEG_ENDED"
+    number: Annotated[int, Field(ge=1)]
+    session_id: _Name | None = None
+    code: _Name | None = None
+    message: _Said = ""
+    done: bool = False
+    text: _Said = ""
+    choices: tuple[SessionChoice, ...] = ()
+    asked: tuple[QuestionId, ...] = ()
+    commit: _Commit | None = None
+    returns_at: UtcDatetime | None = None
+    windows: tuple[PlanWindow, ...] = ()
+    cost: _Name | None = None
+    seconds: Annotated[float, Field(ge=0)] = 0.0
+    slept: Annotated[float, Field(ge=0)] = 0.0
+
+
+class TestsRan(_DomainModel):
+    """One command of tests as ELA ran it on a new copy of the commit, and how it ended."""
+
+    command: Annotated[str, Field(min_length=1, max_length=STAGE_CHARS)]
+    passed: bool
+    how: _Line
+
+
+class StageChecked(_Fact):
+    """What the check of a stage said of ``commit``. ``why`` is the reason of a no; ``judged`` is
+    what the session that did not write the code says of a yes; ``absent`` names each check there
+    was none of; ``touched`` are the files of stages done before that this one changed, and
+    ``shown`` the texts a session of tomorrow would read as instructions, both read from git.
+
+    A no goes back to the session. With ``stops`` it does not, and the work stops at once: the two
+    files are not the ones the user said yes to, or ``starts`` names what this stage changed that
+    something else starts by itself, and nothing was run."""
+
+    kind: Literal["STAGE_CHECKED"] = "STAGE_CHECKED"
+    number: Annotated[int, Field(ge=1)]
+    stage: Annotated[int, Field(ge=1)]
+    commit: _Commit
+    passed: bool
+    why: _Said = ""
+    judged: _Said = ""
+    tests: tuple[TestsRan, ...] = ()
+    absent: tuple[_Line, ...] = ()
+    touched: tuple[str, ...] = ()
+    shown: tuple[str, ...] = ()
+    starts: tuple[str, ...] = ()
+    stops: QuestionCause | None = None
+
+    @model_validator(mode="after")
+    def _a_no_has_its_reason(self) -> StageChecked:
+        if not self.passed and not self.why:
+            raise ValueError("a check that says no says why")
+        if self.passed and (self.stops is not None or any(not one.passed for one in self.tests)):
+            raise ValueError("a check with a no in it did not pass")
+        return self
+
+
+class StageStopped(_Fact):
+    """ELA stopped at a stage and asked the user ``question_id``."""
+
+    kind: Literal["STAGE_STOPPED"] = "STAGE_STOPPED"
+    cause: QuestionCause
+    question_id: QuestionId
+    stage: Annotated[int, Field(ge=1)] | None = None
+    commit: _Commit | None = None
+
+
+class StageClosed(_Fact):
+    """The stage is done: every check that there is passed on ``commit``, and the user said yes to
+    what is seen of it. What comes after goes on from there."""
+
+    kind: Literal["STAGE_CLOSED"] = "STAGE_CLOSED"
+    stage: Annotated[int, Field(ge=1)]
+    commit: _Commit
+
+
+class RecordsForgotten(_Fact):
+    """ELA deleted what Claude Code had written of the project's sessions: the project was closed
+    thirty days before, or the user asked."""
+
+    kind: Literal["RECORDS_FORGOTTEN"] = "RECORDS_FORGOTTEN"
+    records: Annotated[int, Field(ge=0)]
+
+
+class ProjectHalted(_Fact):
+    """The user stopped the work: nothing goes on by itself until they say so."""
+
+    kind: Literal["PROJECT_HALTED"] = "PROJECT_HALTED"
+    by: _Name
+
+
+class ProjectResumed(_Fact):
+    """The user said to go on."""
+
+    kind: Literal["PROJECT_RESUMED"] = "PROJECT_RESUMED"
+    by: _Name
+
+
+class ProjectClosed(_Fact):
+    """The user closed the project: nothing of it goes on any more."""
+
+    kind: Literal["PROJECT_CLOSED"] = "PROJECT_CLOSED"
+    by: _Name
+
+
+ProjectFact = Annotated[
+    ModelChosen
+    | CopyMade
+    | PlanProposed
+    | PlanApproved
+    | PlanWritten
+    | ChangeAsked
+    | LegBegan
+    | LegNamed
+    | LegEnded
+    | StageChecked
+    | StageStopped
+    | StageClosed
+    | ProjectHalted
+    | ProjectResumed
+    | ProjectClosed
+    | RecordsForgotten,
+    Field(discriminator="kind"),
+]
+"""Everything that can happen to a project: a closed list."""
+
+
+class ProjectEvent(_DomainModel):
+    """A fact of a project, with its moment. Where the project stands is read from these, every
+    time, and kept nowhere (M14.7, ADR 0084 §1)."""
+
+    id: ProjectEventId
+    project_id: ProjectId
+    at: UtcDatetime
+    fact: ProjectFact
 
 
 class Authorization(_DomainModel):

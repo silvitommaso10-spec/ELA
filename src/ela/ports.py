@@ -67,6 +67,8 @@ from ela.domain import (
     PlanAuthor,
     PowerSource,
     ProbeFamily,
+    Project,
+    ProjectEvent,
     ProjectId,
     ProviderRequest,
     ProviderResult,
@@ -122,6 +124,7 @@ __all__ = [
     "AuthorizationRevokedError",
     "AuthorizationStore",
     "AuthorizingGuardianPort",
+    "BATTERY_LOW",
     "BROWSER_EXPECT_VISIBLE",
     "BROWSER_LOGIN_FORM_GONE",
     "Bell",
@@ -141,11 +144,13 @@ __all__ = [
     "Command",
     "CommandLauncher",
     "CoreUnanswered",
+    "DISK_FULL",
     "DOWNLOAD_GESTURE",
     "DeviceRegistryPort",
     "DeviceRevokedError",
     "DownloadNotStarted",
     "Downloaded",
+    "ELA_ITSELF",
     "ENVELOPE",
     "Ending",
     "EnrollmentConsumedError",
@@ -156,6 +161,8 @@ __all__ = [
     "ExecutionResultStore",
     "FENCE_NOT_HELD",
     "FIRST_GESTURE",
+    "FOLDER_CHANGED",
+    "FROM_OUTSIDE",
     "Field",
     "FormField",
     "Forwarded",
@@ -218,6 +225,7 @@ __all__ = [
     "ModelGateway",
     "ModelProvider",
     "ModelRouterPort",
+    "NAMES_TAKEN",
     "NAVIGATION",
     "NODE_NUMBERS",
     "NODE_UNANSWERED",
@@ -267,6 +275,7 @@ __all__ = [
     "ProfileUnsafe",
     "ProjectLeg",
     "ProjectSession",
+    "ProjectStore",
     "Prospect",
     "ProviderRegistryPort",
     "QUESTION",
@@ -282,6 +291,7 @@ __all__ = [
     "Ran",
     "RoutingError",
     "SESSION_BROKE",
+    "SESSION_SILENT",
     "SESSION_STOPPED",
     "SLOWEST_QUESTION_MS",
     "SPEECH_AUTHENTICATION_ERROR",
@@ -4244,13 +4254,35 @@ SESSION_BROKE: Final = "project.session_broke"
 """The session ended without saying it was done, for none of the reasons above."""
 SESSION_STOPPED: Final = "project.stopped"
 """ELA stopped it: because it was asked to, or because it is closing."""
+SESSION_SILENT: Final = "project.silent"
+"""For an hour the session gave no sign, with nothing of ELA's going on for it: ELA ended it (M14.7,
+ADR 0084 §6)."""
+BATTERY_LOW: Final = "project.battery_low"
+"""The battery is nearly empty and nothing feeds it: ELA put the work away and stopped."""
+DISK_FULL: Final = "project.disk_full"
+"""There is too little room on the disk to work: ELA put the work away and stopped."""
+FROM_OUTSIDE: Final = "project.from_outside"
+"""What was named is an address, and not a folder of this Mac: a project does not begin from
+outside."""
+ELA_ITSELF: Final = "project.ela_itself"
+"""The folder is ELA's own, or a copy of it: ELA does not work on itself."""
+NAMES_TAKEN: Final = "project.names_taken"
+"""The folder has files of its own where ELA would write the goal and the roadmap."""
+FOLDER_CHANGED: Final = "project.folder_changed"
+"""What in the folder speaks to Claude Code is not what the user was shown when they said yes."""
 PROJECT_CODES: Final = frozenset(
     {
+        BATTERY_LOW,
         COPY_NOT_MADE,
+        DISK_FULL,
+        ELA_ITSELF,
         FENCE_NOT_HELD,
+        FOLDER_CHANGED,
+        FROM_OUTSIDE,
         LIMITS_REACHED,
         LOGIN_EXPIRED,
         MODEL_GONE,
+        NAMES_TAKEN,
         NOT_CLOSED,
         NOT_ON_SUBSCRIPTION,
         NO_FENCE,
@@ -4260,6 +4292,7 @@ PROJECT_CODES: Final = frozenset(
         QUESTION_NOT_KEPT,
         RECORD_GONE,
         SESSION_BROKE,
+        SESSION_SILENT,
         SESSION_STOPPED,
         WORK_REWRITTEN,
     }
@@ -4365,6 +4398,32 @@ class QuestionAlreadyAnsweredError(PortError):
 
 
 @runtime_checkable
+class ProjectStore(Protocol):
+    """The projects and what happened to them (M14.7, ADR 0084 §1).
+
+    A project is added once and never changes; what happens to it is **added after**, a fact at a
+    time, and no fact is ever rewritten or taken away. No method answers with a state: where a
+    project stands is read from its facts, every time, by whoever asks.
+    """
+
+    async def add(self, project: Project) -> None:
+        """Store a project; :class:`AlreadyExistsError` if its id is held."""
+
+    async def get(self, project_id: ProjectId) -> Project:
+        """The project with this id; :class:`NotFoundError` if there is none."""
+
+    async def all(self) -> tuple[Project, ...]:
+        """Every project, oldest first, closed ones too."""
+
+    async def note(self, event: ProjectEvent) -> None:
+        """Add a fact at the end of its project's; :class:`NotFoundError` if there is no such
+        project, :class:`AlreadyExistsError` if the id of the fact is held."""
+
+    async def events(self, project_id: ProjectId) -> tuple[ProjectEvent, ...]:
+        """The facts of this project in the order they were added; none of one that is not there."""
+
+
+@runtime_checkable
 class QuestionStore(Protocol):
     """Where the questions of the sessions and their answers are kept (M14.7, ADR 0083 §9).
 
@@ -4382,6 +4441,9 @@ class QuestionStore(Protocol):
 
     async def open(self) -> tuple[Question, ...]:
         """Every question without an answer, oldest first."""
+
+    async def of_project(self, project_id: ProjectId) -> tuple[Question, ...]:
+        """Every question of a project, answered or not, oldest first."""
 
     async def of_session(self, session_id: str) -> tuple[Question, ...]:
         """Every question a session asked, answered or not, oldest first."""

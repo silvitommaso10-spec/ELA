@@ -24,6 +24,7 @@ from ela.infrastructure.persistence.engine import (
 )
 from ela.infrastructure.persistence.enrollment_store import SqlEnrollmentStore
 from ela.infrastructure.persistence.execution_result_store import SqlExecutionResultStore
+from ela.infrastructure.persistence.project_store import SqlProjectStore
 from ela.infrastructure.persistence.question_store import SqlQuestionStore
 from ela.infrastructure.persistence.schema import missing_columns, missing_tables
 from ela.infrastructure.persistence.settings import PersistenceSettings, default_db_url
@@ -38,6 +39,7 @@ __all__ = [
     "SqlDeviceRegistry",
     "SqlEnrollmentStore",
     "SqlExecutionResultStore",
+    "SqlProjectStore",
     "SqlQuestionStore",
     "SqlTaskRepository",
     "async_url",

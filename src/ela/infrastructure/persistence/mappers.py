@@ -54,6 +54,8 @@ from ela.domain import (
     PolicyBounds,
     PowerSource,
     PrivacyLevel,
+    Project,
+    ProjectEvent,
     ProjectId,
     ProviderUsage,
     Question,
@@ -78,6 +80,8 @@ from ela.infrastructure.persistence.orm import (
     DeviceRow,
     EnrollmentRow,
     ExecutionResultRow,
+    ProjectEventRow,
+    ProjectRow,
     QuestionRow,
     TaskEventRow,
     TaskPlanRow,
@@ -100,6 +104,10 @@ __all__ = [
     "event_to_row",
     "plan_to_row",
     "plan_values",
+    "project_event_to_row",
+    "project_event_values",
+    "project_to_row",
+    "project_values",
     "question_to_row",
     "question_values",
     "result_to_row",
@@ -112,6 +120,8 @@ __all__ = [
     "row_to_enrollment",
     "row_to_event",
     "row_to_plan",
+    "row_to_project",
+    "row_to_project_event",
     "row_to_question",
     "row_to_result",
     "row_to_task",
@@ -340,6 +350,57 @@ def row_to_approval(row: ApprovalRow) -> Approval:
         responded_by=row.responded_by,
         expires_at=row.expires_at,
         metadata=row.metadata_,
+    )
+
+
+# --------------------------------------------------------------------------------------
+# Project
+# --------------------------------------------------------------------------------------
+
+
+def project_values(project: Project) -> dict[str, Any]:
+    """Column values of a project: all of it, because nothing of it ever changes."""
+    return {
+        "id": project.id,
+        "created_at": project.created_at,
+        "phrase": project.phrase,
+        "source": project.source,
+        "task_id": project.task_id,
+    }
+
+
+def project_to_row(project: Project) -> ProjectRow:
+    return ProjectRow(**project_values(project))
+
+
+def row_to_project(row: ProjectRow) -> Project:
+    return Project(
+        id=ProjectId(row.id),
+        created_at=row.created_at,
+        phrase=row.phrase,
+        source=row.source,
+        task_id=TaskId(row.task_id),
+    )
+
+
+def project_event_values(event: ProjectEvent) -> dict[str, Any]:
+    """Column values of a fact: the fact itself is one document."""
+    return {
+        "id": event.id,
+        "project_id": event.project_id,
+        "at": event.at,
+        "fact": event.fact.model_dump(mode="json"),
+    }
+
+
+def project_event_to_row(event: ProjectEvent) -> ProjectEventRow:
+    return ProjectEventRow(**project_event_values(event))
+
+
+def row_to_project_event(row: ProjectEventRow) -> ProjectEvent:
+    """The document is read by the domain, which refuses one that is no fact of a project."""
+    return ProjectEvent.model_validate(
+        {"id": row.id, "project_id": row.project_id, "at": row.at, "fact": row.fact}
     )
 
 

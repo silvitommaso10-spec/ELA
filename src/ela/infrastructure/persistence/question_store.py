@@ -16,7 +16,7 @@ from sqlalchemy import ColumnElement, CursorResult, select, update
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncEngine
 
-from ela.domain import Question, QuestionId
+from ela.domain import ProjectId, Question, QuestionId
 from ela.infrastructure.persistence.engine import make_session_factory
 from ela.infrastructure.persistence.mappers import question_to_row, row_to_question
 from ela.infrastructure.persistence.orm import QuestionRow
@@ -58,6 +58,9 @@ class SqlQuestionStore:
 
     async def open(self) -> tuple[Question, ...]:
         return await self._where(QuestionRow.answer.is_(None))
+
+    async def of_project(self, project_id: ProjectId) -> tuple[Question, ...]:
+        return await self._where(QuestionRow.project_id == project_id)
 
     async def of_session(self, session_id: str) -> tuple[Question, ...]:
         return await self._where(QuestionRow.session_id == session_id)
