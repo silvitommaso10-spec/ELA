@@ -111,6 +111,35 @@ async def test_a_copy_that_is_there_already_is_not_made_again(
     assert await copies.take_out(NEVER) == Taken(work)
 
 
+@pytest.mark.parametrize("empty", [True, False])
+async def test_a_copy_that_was_not_made_to_the_end_is_made_again_from_nothing(
+    made: Bench, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, empty: bool
+) -> None:
+    """A stop, a full disk, a crash: what is there has a ``.git``, and is no copy."""
+    source = tmp_path / "source"
+    source.mkdir()
+    git(source, "init", "-q", "-b", "main")
+    commit = committed(source, "b.txt", "b\n")
+    given = None if empty else source
+    real = workshop.GIT
+    fails = f'case "$*" in *checkout*) exit 1;; esac\nexec {module.GIT} "$@"'
+    monkeypatch.setattr(workshop, "GIT", str(script(tmp_path / "bin" / "git", fails)))
+    copies = Copies(made.shop)
+    assert (await copies.open(given, NEVER)).commit is None
+    assert (made.places.copy / ".git").exists() and not made.places.copied.exists()
+    outside = tmp_path / "outside"
+    outside.mkdir()
+    (outside / "kept.txt").write_text("kept", encoding="utf-8")
+    (made.places.copy / "link").symlink_to(outside)
+    monkeypatch.setattr(workshop, "GIT", real)
+    base = await copies.open(given, NEVER)
+    assert base.commit is not None and (empty or base.commit == commit)
+    assert made.places.copied.is_file()
+    assert not (made.places.copy / "link").is_symlink()
+    assert (outside / "kept.txt").exists()  # a link is taken away, and not what it leads to
+    assert git(made.places.copy, "status", "--porcelain") == ""
+
+
 async def test_work_put_back_to_its_base_is_put_back_in_ela_s_too(made: Bench) -> None:
     copies = Copies(made.shop)
     base = await copies.open(None, NEVER)

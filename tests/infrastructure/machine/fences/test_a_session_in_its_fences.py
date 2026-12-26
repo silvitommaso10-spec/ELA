@@ -77,11 +77,17 @@ class Session:
         self.project = ProjectId(uuid4())
         projects = bench.places.project.parent
         self.port = FencedProjectSession(projects, lambda _: bench.shop, {}, leave=sites.leave)
+        self.asked: list[AskedQuestion] = []
+
+    async def keep(self, session: str, one: AskedQuestion) -> None:
+        assert session and session not in told(self)  # its name, and not a word it said
+        self.asked.append(one)
 
     async def work(self, prompt: str = "begin", *, resume: str | None = None) -> LegEnd:
         leg = ProjectLeg(self.project, prompt, "You build a page.", MODEL, resume)
+        self.bench.places.copied.touch()  # but for one, these work in a copy that is empty
         async with asyncio.timeout(WAITED_SECONDS):  # the binary is the real one: it may hang
-            return await self.port.work(leg)
+            return await self.port.work(leg, self.keep)
 
 
 @pytest.fixture
@@ -127,14 +133,14 @@ async def test_a_session_works_asks_goes_away_and_goes_on_from_the_answer(
     assert first.error is None, first.error
     assert first.closed is True
     question = AskedQuestion(QuestionCause.OUTSIDE_NEEDED, "Which colour?", ("red", "green"))
-    assert first.questions == (question,)
+    assert session.asked == [question]
     assert first.session_id is not None and first.declared_cost is not None
     assert len(session.claude.messages) == 3  # the turn stopped at the question
     taken = await session.port.take_out(session.project)
     assert isinstance(taken, TakenWork)
 
     second = await session.work("green", resume=first.session_id)
-    assert (second.error, second.text, second.questions) == (None, "green it is", ())
+    assert (second.error, second.text, session.asked) == (None, "green it is", [question])
     assert second.session_id == first.session_id
     _, last = session.claude.messages[-1]
     assert "make a page" in json.dumps(last["messages"])
@@ -287,7 +293,8 @@ async def test_nothing_is_said_to_a_session_that_may_not_begin(session: Session,
 
 async def test_a_model_that_is_not_there_any_more_is_not_replaced(session: Session) -> None:
     leg = ProjectLeg(session.project, "begin", "x", "claude-of-yesterday")
-    end = await session.port.work(leg)
+    session.bench.places.copied.touch()
+    end = await session.port.work(leg, session.keep)
     assert end.error is not None and end.error.code == MODEL_GONE
     assert session.claude.messages == []
 

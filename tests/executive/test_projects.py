@@ -27,10 +27,12 @@ from ela.ports import (
     COPY_NOT_MADE,
     LIMITS_REACHED,
     NOT_CLOSED,
+    QUESTION_NOT_KEPT,
     RECORD_GONE,
     SESSION_BROKE,
     SESSION_STOPPED,
     AskedQuestion,
+    KeepsQuestion,
     LegEnd,
     ProjectLeg,
     TakenWork,
@@ -39,6 +41,7 @@ from ela.testing.fakes import (
     FakeAuditLog,
     FakeClock,
     FakeIdGenerator,
+    FakeLeg,
     FakeProjectSession,
     FakeQuestionStore,
 )
@@ -56,9 +59,10 @@ def ended(
     session: str | None = "s-1",
     code: str | None = None,
     closed: bool = True,
-) -> LegEnd:
+) -> FakeLeg:
     error = None if code is None else ErrorMetadata(code=code, message="why")
-    return LegEnd(session, SECRET_WORDS[2], questions, error, closed=closed, declared_cost="0.25")
+    end = LegEnd(session, SECRET_WORDS[2], error, closed=closed, declared_cost="0.25")
+    return FakeLeg(end, questions)
 
 
 @dataclass
@@ -80,7 +84,7 @@ class Room:
             ids=self.ids,
         )
 
-    def again(self, *ends: LegEnd) -> Room:
+    def again(self, *ends: FakeLeg) -> Room:
         """ELA after a restart: another room and other processes, the same database."""
         return Room(FakeProjectSession(ends), self.questions, self.audit, self.clock, self.ids)
 
@@ -103,7 +107,7 @@ class Room:
         return rows
 
 
-def room(*ends: LegEnd, **how: Any) -> Room:
+def room(*ends: FakeLeg, **how: Any) -> Room:
     return Room(FakeProjectSession(ends, **how))
 
 
@@ -185,6 +189,112 @@ async def test_a_question_waits_and_its_answer_starts_the_leg_that_goes_on() -> 
     assert rows[1].payload["resumed"] is True
     assert (await this.questions.get(question.id)).heard_at == this.clock.now()
     assert not await this.room.go_on("s-1"), "what was heard is not told twice"
+
+
+async def test_a_question_is_there_while_the_session_that_asked_it_is_still_going() -> None:
+    """Written in the gesture: a crash of ELA between the question and the end of the leg leaves
+    it. And its answer waits for the leg to be over."""
+    this = room(ended(COLOUR), ended(), asked=asyncio.Event())
+    await begun(this)
+    async with asyncio.timeout(5):
+        while not await this.questions.open():
+            await asyncio.sleep(0)
+    assert await this.rows(AuditEventType.PROJECT_SESSION_ENDED) == []
+    assert len(await this.rows(AuditEventType.QUESTION_ASKED)) == 1
+    (question,) = await this.questions.open()
+    assert await this.answer(question) is False and len(this.sessions.legs) == 1
+    assert this.sessions.asked is not None
+    this.sessions.asked.set()
+    await this.legs_done(2)
+    assert SECRET_WORDS[1] in this.sessions.legs[1].prompt
+
+
+class _Full(FakeQuestionStore):
+    """A store with no room: for the first question, or for every one."""
+
+    def __init__(self, room_after: int) -> None:
+        super().__init__()
+        self.left = room_after
+
+    async def add(self, question: Question) -> None:
+        self.left -= 1
+        if self.left >= 0:
+            raise OSError("the disk is full")
+        await super().add(question)
+
+
+async def test_a_question_that_cannot_be_written_is_not_one_and_the_leg_says_so() -> None:
+    this = Room(FakeProjectSession((ended(COLOUR, TITLE),)), questions=_Full(1))
+    await begun(this)
+    (row,) = await this.legs_done(1)
+    assert this.sessions.unkept == [COLOUR]
+    assert row.error is not None and row.error.code == QUESTION_NOT_KEPT
+    (kept,) = await this.questions.open()
+    assert kept.text == TITLE.text and row.payload["questions"] == (str(kept.id),)
+    assert len(await this.rows(AuditEventType.QUESTION_ASKED)) == 1
+
+
+async def test_a_question_whose_row_in_the_audit_was_late_has_it_before_the_end() -> None:
+    """The question is written, and so it is what the session hears: the row of the audit comes as
+    soon as it can, and never after the one of the leg."""
+
+    class _OnceFull(FakeAuditLog):
+        full = True
+
+        async def append(self, event: AuditEvent) -> None:
+            if self.full:
+                self.full = False
+                raise OSError("the disk is full")
+            await super().append(event)
+
+    this = Room(FakeProjectSession((ended(COLOUR),)), audit=_OnceFull())
+    await begun(this)
+    await this.legs_done(1)
+    assert this.sessions.unkept == [] and len(await this.questions.open()) == 1
+    assert [one.event_type for one in await this.audit.read()] == [
+        AuditEventType.QUESTION_ASKED,
+        AuditEventType.PROJECT_SESSION_ENDED,
+    ]
+
+
+async def test_ela_closing_ends_a_copy_that_is_being_made_and_begins_no_other() -> None:
+    this = room(making=asyncio.Event())
+    going = asyncio.ensure_future(this.room.begin(PROJECT, None, "x", "opus"))
+    async with asyncio.timeout(5):
+        while not this.sessions.opened:
+            await asyncio.sleep(0)
+        await this.room.stopped()
+        assert this.sessions.stopped == [PROJECT]
+        wrong = await going
+        after = await this.room.begin(OTHER, None, "x", "opus")
+    for one in (wrong, after):
+        assert one is not None and one.code == SESSION_STOPPED
+    assert [one for one, _ in this.sessions.opened] == [PROJECT]
+    for _ in range(5):
+        await asyncio.sleep(0)
+    assert this.sessions.legs == [] and await this.audit.read() == ()
+
+
+async def test_a_copy_made_while_ela_was_closing_starts_no_leg() -> None:
+    """It was at its last git when the stop came, and there is a copy: the work begins at the next
+    start, and not over a database that is closing."""
+
+    class _Finishes(FakeProjectSession):
+        async def open(self, project: ProjectId, source: str | None) -> ErrorMetadata | None:
+            await super().open(project, source)
+            return None
+
+    this = Room(_Finishes(making=asyncio.Event()))
+    going = asyncio.ensure_future(this.room.begin(PROJECT, None, "x", "opus"))
+    async with asyncio.timeout(5):
+        while not this.sessions.opened:
+            await asyncio.sleep(0)
+        await this.room.stopped()
+        wrong = await going
+    assert wrong is not None and wrong.code == SESSION_STOPPED
+    for _ in range(5):
+        await asyncio.sleep(0)
+    assert this.sessions.legs == [] and await this.audit.read() == ()
 
 
 async def test_the_audit_has_ids_and_codes_and_none_of_the_words() -> None:
@@ -451,8 +561,8 @@ async def test_an_answer_given_while_ela_closes_waits_for_the_next_start() -> No
 
 
 class _Breaks(FakeProjectSession):
-    async def work(self, leg: ProjectLeg) -> LegEnd:
-        await super().work(leg)
+    async def work(self, leg: ProjectLeg, keep: KeepsQuestion) -> LegEnd:
+        await super().work(leg, keep)
         raise RuntimeError(SECRET_WORDS[1])
 
 
