@@ -54,6 +54,7 @@ from ela.executive import (
     MAX_APPROVAL_TTL,
     MAX_ASSIGNMENT_CAP,
 )
+from ela.executive.disclosure import SwitchSeen
 from ela.infrastructure.persistence import PersistenceSettings
 from ela.perception import PerceptionSettings
 from ela.permissions import (
@@ -684,6 +685,17 @@ class ProjectSettings(BaseSettings):
     claude_config_dir: Path | None = None
     """``ELA_CLAUDE_CONFIG_DIR``: where Claude Code keeps the login of the sessions of ELA and
     their records. Never the user's own ``~/.claude``."""
+    claude_training_seen: str | None = None
+    """``ELA_CLAUDE_TRAINING_SEEN``: what the user saw the last time they looked at the switch of
+    their account that lets Anthropic train on what they send, and the day: ``on 2026-01-31``. ELA
+    cannot see the switch, and shows this as what it is (ADR 0084 §7)."""
+
+    @field_validator("claude_training_seen")
+    @classmethod
+    def _what_was_seen(cls, value: str | None) -> str | None:
+        if value is not None:
+            SwitchSeen.read(value)
+        return value
 
     @field_validator("projects_dir", "claude_config_dir")
     @classmethod
@@ -1408,6 +1420,12 @@ class Settings(BaseModel):
         """The configuration of the sessions on a project: declared, or beside the capture
         store."""
         return self.projects.claude_config_dir or self.captures.capture_dir.parent / "claude"
+
+    @property
+    def training_seen(self) -> SwitchSeen | None:
+        """What the user last saw of the switch of their account, if they told ELA."""
+        written = self.projects.claude_training_seen
+        return None if written is None else SwitchSeen.read(written)
 
     @property
     def tools_dir(self) -> Path:

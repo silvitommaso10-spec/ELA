@@ -35,3 +35,6 @@ browser.download
 browser.download_as_you
 browser.upload
 browser.upload_as_you
+project.plan
+project.work
+project.check

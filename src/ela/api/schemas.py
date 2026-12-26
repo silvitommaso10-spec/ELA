@@ -14,7 +14,14 @@ from __future__ import annotations
 
 from collections.abc import Mapping
 from datetime import datetime
-from typing import Annotated, Final, Literal, TypedDict, cast
+from typing import (
+    Annotated,
+    Any,
+    Final,
+    Literal,
+    TypedDict,
+    cast,
+)
 from uuid import UUID
 
 from pydantic import (
@@ -25,6 +32,7 @@ from pydantic import (
     SerializerFunctionWrapHandler,
     StrictBool,
     StrictInt,
+    StringConstraints,
     field_validator,
     model_serializer,
 )
@@ -33,6 +41,8 @@ from ela.audit.chain import ChainSummary
 from ela.domain import (
     ANSWER_CHARS,
     NODE_NAME_PATTERN,
+    PHRASE_CHARS,
+    SOURCE_CHARS,
     Actor,
     Approval,
     ApprovalStatus,
@@ -66,6 +76,7 @@ from ela.domain import (
     PlanAuthor,
     PlanAuthorKind,
     PlanId,
+    PlanWindow,
     PowerSource,
     PrivacyLevel,
     ProviderUsage,
@@ -73,6 +84,7 @@ from ela.domain import (
     QuestionCause,
     RiskLevel,
     SensorStatus,
+    SessionChoice,
     StepId,
     StepState,
     SystemPermission,
@@ -81,10 +93,27 @@ from ela.domain import (
     TaskPlan,
     TaskState,
     TaskStep,
+    TestsRan,
     WorstCase,
     is_text,
 )
 from ela.executive import ASKED, REPORTABLE, Delivery, Envelope, Verdict, check_envelope
+from ela.executive.moves import (
+    Needed,
+    plan_of,
+    waiting,
+)
+from ela.executive.standing import (
+    ProjectStanding,
+    StageNow,
+    StageState,
+    State,
+    choices_of,
+    model_of,
+    said_of,
+    stages_of,
+    windows_of,
+)
 from ela.ports import Unanswered
 from ela.tasks.graph import GraphState
 
@@ -98,28 +127,46 @@ __all__ = [
     "CancelIn",
     "CaptureStoreOut",
     "ChainOut",
+    "ChangeIn",
+    "CheckOut",
     "ContextOut",
     "DeliveredOut",
     "DeviceOut",
     "DiagnosticsOut",
     "EndOut",
     "ExecutionResultOut",
+    "FileDiffOut",
+    "FinishedOut",
+    "FolderOut",
+    "ForgottenOut",
     "HealthOut",
+    "LinkOut",
+    "ModelIn",
+    "ModelPage",
+    "PassageOut",
     "PerceptionOut",
     "PerceptionSummaryOut",
     "PlanIn",
+    "PlanModelOut",
+    "PlanPage",
+    "ProjectDetail",
+    "ProjectIn",
+    "ProjectOut",
+    "ReadFirst",
     "RenewedOut",
     "RunOut",
+    "SitesOut",
+    "StageOut",
     "StepIn",
     "StepOut",
     "TaskCreate",
     "TaskDetail",
-    "FinishedOut",
     "TaskOut",
     "TraitOut",
     "WorkOrderOut",
     "WorkRenewIn",
     "WorkResultIn",
+    "YesIn",
 ]
 
 
@@ -288,6 +335,237 @@ class QuestionOut(BaseModel):
             answer=question.answer,
             answered_at=question.answered_at,
         )
+
+
+class ProjectIn(BaseModel):
+    """A new project: what the user wants, in their words, and the folder it begins from, if there
+    is one, by its whole path (M14.7, ADR 0084 §7)."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    phrase: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1)] = Field(
+        max_length=PHRASE_CHARS
+    )
+    folder: str | None = Field(default=None, min_length=1, max_length=SOURCE_CHARS)
+
+
+class ModelIn(BaseModel):
+    """The user's choice of the model, with ``seen``, the mark of the folder the page showed."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    model: str = Field(min_length=1, max_length=200)
+    seen: str | None = Field(default=None, min_length=1, max_length=200)
+
+
+class YesIn(BaseModel):
+    """**The user's yes**, to the two files whose fingerprint the page showed and to no others."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    fingerprint: str = Field(min_length=1, max_length=200)
+
+
+class ChangeIn(BaseModel):
+    """What to change of the goal or of the roadmap, in the user's words."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    words: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1)] = Field(
+        max_length=PHRASE_CHARS
+    )
+
+
+class ProjectOut(BaseModel):
+    """Where a project stands (T6). ``what`` is ELA's sentence; ``phrase`` is the user's, and
+    ``why`` may hold words of Claude Code or of the project: content, to be shown inert.
+    ``reason`` is the code of what happened, if something did."""
+
+    id: UUID
+    created_at: datetime
+    phrase: str
+    folder: str | None
+    model: str | None
+    state: State
+    what: str
+    reason: str | None
+    why: str
+    until: datetime | None
+    needs: Needed | None
+    stages: int
+    done: int
+
+    @classmethod
+    def of(cls, standing: ProjectStanding) -> ProjectOut:
+        said, stages = said_of(standing), stages_of(standing)
+        return cls(
+            id=standing.project.id,
+            created_at=standing.project.created_at,
+            phrase=standing.project.phrase,
+            folder=standing.project.source,
+            model=model_of(standing.events),
+            state=said.state,
+            what=said.what,
+            reason=said.reason,
+            why=said.why,
+            until=said.until,
+            needs=said.needs,
+            stages=len(stages),
+            done=sum(one.state is StageState.DONE for one in stages),
+        )
+
+
+class CheckOut(BaseModel):
+    """The last check of a stage. ``absent`` names each check there was none of, never as one that
+    passed; ``touched`` the files of stages done before that this one changed, read from git."""
+
+    commit: str
+    passed: bool
+    why: str
+    judged: str
+    tests: tuple[TestsRan, ...]
+    absent: tuple[str, ...]
+    touched: tuple[str, ...]
+    shown: tuple[str, ...]
+
+
+class StageOut(BaseModel):
+    """A stage of the roadmap, in the session's words, and where it stands."""
+
+    number: int
+    title: str
+    does: str
+    criterion: str
+    tests: str | None
+    pages: tuple[str, ...]
+    after: tuple[int, ...]
+    state: StageState
+    checked: CheckOut | None
+
+    @classmethod
+    def of(cls, now: StageNow) -> StageOut:
+        checked = now.checked
+        return cls(
+            number=now.number,
+            state=now.state,
+            checked=None if checked is None else CheckOut(**_named(CheckOut, checked)),
+            **_named(StageOut, now.stage),
+        )
+
+
+def _named(model: type[BaseModel], entity: BaseModel) -> dict[str, Any]:
+    """The fields of ``entity`` that ``model`` names, and no other: one added to the domain
+    tomorrow does not go out because nobody noticed."""
+    fields = type(entity).model_fields
+    return {one: getattr(entity, one) for one in model.model_fields if one in fields}
+
+
+class ProjectDetail(ProjectOut):
+    """A project, whole: its goal and its roadmap as they were proposed last, what the sessions
+    chose by themselves, where the windows of the user's plan were, and what waits for an answer."""
+
+    goal: str | None
+    roadmap: tuple[StageOut, ...]
+    choices: tuple[SessionChoice, ...]
+    windows: tuple[PlanWindow, ...]
+    questions: tuple[QuestionOut, ...]
+
+    @classmethod
+    def of(cls, standing: ProjectStanding) -> ProjectDetail:
+        proposed = plan_of(standing.events)
+        waits = waiting(standing.events, standing.questions)
+        return cls(
+            **ProjectOut.of(standing).model_dump(),
+            goal=None if proposed is None else proposed.plan.goal,
+            roadmap=tuple(StageOut.of(one) for one in stages_of(standing)),
+            choices=choices_of(standing.events),
+            windows=windows_of(standing.events),
+            questions=tuple(QuestionOut.of(one) for one in waits),
+        )
+
+
+class PassageOut(BaseModel):
+    """A few sentences of ELA's under a title."""
+
+    title: str
+    lines: tuple[str, ...]
+
+
+class LinkOut(BaseModel):
+    """An address of the provider's, and what one reads there."""
+
+    name: str
+    url: str
+
+
+class ReadFirst(BaseModel):
+    """What the user reads before a yes, on both pages: where what the session reads goes."""
+
+    where_it_goes: tuple[PassageOut, ...]
+    links: tuple[LinkOut, ...]
+
+
+class PlanModelOut(BaseModel):
+    """A model of the user's plan, in the words of Claude Code; ``first`` is the one it would take
+    by itself, and what ELA proposes."""
+
+    id: str
+    name: str
+    says: str
+    first: bool
+
+
+class FolderOut(BaseModel):
+    """The folder the project begins from: its last commit — what is not in one is not copied —, and
+    the files in it that speak to Claude Code."""
+
+    path: str
+    commit: str
+    speaks: tuple[str, ...]
+
+
+class ModelPage(ReadFirst):
+    """The page where the user chooses the model. ``seen`` goes back with the choice."""
+
+    models: tuple[PlanModelOut, ...]
+    folder: FolderOut | None
+    seen: str | None
+
+
+class SitesOut(BaseModel):
+    """Who downloads packages for the project, and from which sites and no others."""
+
+    manager: str
+    sites: tuple[str, ...]
+
+
+class PlanPage(ReadFirst):
+    """The page of the yes. ``fingerprint`` is of ``files``, byte by byte, and goes back with the
+    yes; ``notes`` are ELA's own words about the roadmap."""
+
+    fingerprint: str
+    model: str | None
+    files: dict[str, str]
+    packages: tuple[SitesOut, ...]
+    notes: tuple[str, ...]
+
+
+class FileDiffOut(BaseModel):
+    """What changed in one file. ``text`` obeys no attribute of the project's; ``left_out`` counts
+    the lines of it that are not here."""
+
+    path: str
+    added: int
+    removed: int
+    text: str
+    left_out: int
+    binary: bool
+
+
+class ForgottenOut(BaseModel):
+    """How many records of Claude Code were deleted."""
+
+    records: int
 
 
 class CancelIn(BaseModel):

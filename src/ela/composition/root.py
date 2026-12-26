@@ -17,7 +17,7 @@ import os
 import platform
 import tempfile
 from collections import Counter
-from collections.abc import Awaitable, Callable, Sequence
+from collections.abc import Awaitable, Callable, Mapping, Sequence
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Final, Protocol
@@ -26,6 +26,7 @@ from urllib.parse import urlsplit
 from ela.audit.verifier import AuditVerifier
 from ela.composition.errors import ConfigurationError
 from ela.composition.fences import (
+    PACKAGE_SITES,
     project_ground,
     project_sessions,
 )
@@ -311,6 +312,9 @@ class Ela:
     """The room of the projects (M14.7, ADR 0083 §9): the legs of their sessions, one at a time for
     each, in the background — on ``Ela`` for the start-up, the route of the answers and the
     closing."""
+    package_sites: Mapping[str, tuple[str, ...]]
+    """The sites each manager of packages downloads from (M14.7, ADR 0084 §7): the same table the
+    sessions are opened with, so that what the page of the yes names is what the yes opens."""
     pages: PageRoom
     """The room of the pages a task keeps between two of its steps (M13.10, ADR 0065 §3): what
     the five tools of the two browsers leave and take, and what ``GET /browser`` says waits."""
@@ -1355,6 +1359,7 @@ async def build(
         sessions=sessions,
         questions=questions,
         projects=projects,
+        package_sites=PACKAGE_SITES,
         pages=pages,
         agents=agents,
         planner=planner,

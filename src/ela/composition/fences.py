@@ -25,7 +25,8 @@ from ela.executive.ground import wanting
 from ela.executive.projects import Ground
 from ela.executive.roadmap import PLAN_FILES
 from ela.infrastructure.machine.agent import bundled_binary
-from ela.infrastructure.machine.fences.fetcher import SITES, toolchain
+from ela.infrastructure.machine.fences.fetcher import SITES as PACKAGE_SITES
+from ela.infrastructure.machine.fences.fetcher import toolchain
 from ela.infrastructure.machine.fences.kernel import loaded
 from ela.infrastructure.machine.fences.login import LoginEnd, Outcome, log_in
 from ela.infrastructure.machine.fences.session import FencedProjectSession, NoProjects
@@ -38,6 +39,7 @@ __all__ = [
     "LOGIN_FOLDER",
     "LoginEnd",
     "Outcome",
+    "PACKAGE_SITES",
     "claude_login",
     "project_ground",
     "project_sessions",
@@ -108,7 +110,7 @@ def project_sessions(settings: Settings, stopping: asyncio.Event) -> ProjectSess
     def of(project: ProjectId) -> Workshop:
         return made(project.hex, project.hex)
 
-    return FencedProjectSession(settings.projects_dir, of, SITES, names=PLAN_FILES)
+    return FencedProjectSession(settings.projects_dir, of, PACKAGE_SITES, names=PLAN_FILES)
 
 
 async def claude_login(

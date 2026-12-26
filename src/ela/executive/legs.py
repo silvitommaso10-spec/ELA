@@ -57,6 +57,7 @@ from ela.executive.words import INSTRUCTIONS, RECORD_LOST, to_judge, told
 from ela.ports import (
     BATTERY_LOW,
     DISK_FULL,
+    FOLDER_CHANGED,
     NOT_CLOSED,
     RECORD_GONE,
     SESSION_BROKE,
@@ -397,6 +398,9 @@ class ProjectLegs:
         project, move, events = going.project, going.move, going.events
         if not any(isinstance(one.fact, CopyMade) for one in events):
             chosen = [one.fact for one in events if isinstance(one.fact, ModelChosen)][-1]
+            if project.source is not None and chosen.seen is None:
+                message = "you were not shown what is in the folder"
+                raise _Failed(ErrorMetadata(code=FOLDER_CHANGED, message=message))
             made = await self._got(
                 going, lambda: self._sessions.open(project.id, project.source, chosen.seen)
             )

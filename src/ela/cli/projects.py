@@ -2,6 +2,10 @@
 
 ``login`` is not a call to ELA: Claude Code runs in this terminal, in the fence of a login, and
 what you paste goes from the terminal to it. ELA reads only how it ended.
+
+The two yeses — to the model, and to the goal with its roadmap — show their page first, whole: in a
+terminal the command asks, and out of one it wants ``--confirm``. What goes with the yes is the mark
+of the page that was shown, so a yes never covers something else.
 """
 
 from __future__ import annotations
@@ -11,13 +15,18 @@ import contextlib
 import signal
 import sys
 from collections.abc import Mapping
-from typing import Final
+from pathlib import Path
+from typing import Annotated, Any, Final
 
 import typer
 
+from ela.cli import client
 from ela.cli.errors import CONFIGURATION, REFUSED, fail, handled
+from ela.cli.output import Json, emit, fields
+from ela.cli.policies import SHORT, YES, Ambiguous, in_a_terminal, resolved
 from ela.composition.fences import LoginEnd, Outcome, claude_login
 from ela.composition.settings import Settings
+from ela.domain import amount, visible
 
 __all__ = ["app"]
 
@@ -94,3 +103,328 @@ def login() -> None:
     if ended.outcome is not Outcome.KEPT:
         fail(REFUSED, _how(ended))
     typer.echo(_how(ended))
+
+
+# What ELA works on ------------------------------------------------------------------------------
+
+NOTHING: Final = "ELA works on no project"
+NO_BELL: Final = (
+    "ELA does not ring for your projects yet: what waits for you is here, in `ela project list`"
+)
+"""Until the pages of the projects are there (M14.7): said wherever ELA begins to work alone."""
+NOT_SENT: Final = "nothing was sent: run it again with --confirm, or in a terminal, to say yes"
+_STATES: Final = {"done": "x", "now": ">", "to do": " "}
+
+Which = Annotated[str, typer.Argument(help="The project's id, or its first eight characters.")]
+Confirm = Annotated[bool, typer.Option("--confirm", help="Say yes without being asked again.")]
+
+
+def theirs(words: str) -> str:
+    """Words that are not ELA's — the user's, a session's, a file's —, with a bar before every line
+    and nothing in them that a terminal would obey: they cannot look like what ELA says."""
+    return "\n".join(f"  | {line}" for line in visible(words, lines=True).split("\n"))
+
+
+def in_line(words: str) -> str:
+    """The same, on one line."""
+    return visible(" ".join(words.split()), lines=False)
+
+
+def _found(api: client.ElaClient, project: str) -> str:
+    """The whole id ``project`` names, or a refusal that says so."""
+    try:
+        found = resolved(project, api.get("/projects"))
+    except Ambiguous:
+        fail(REFUSED, f"{project} names more than one project: give the whole id")
+    if found is None:
+        fail(REFUSED, f"there is no project {project}")
+    return found
+
+
+_NEXT: Final = {
+    "model": "ela project model {}",
+    "yes": "ela project yes {}",
+    "answer": "ela question list",
+    "resume": "ela project resume {}",
+}
+"""The command that gives what only the user can give."""
+
+
+def _shown(project: Mapping[str, Any]) -> str:
+    """Where it stands: the word, ELA's sentence, the command that comes next, and under them what
+    somebody else said of it."""
+    short, needs = str(project["id"])[:SHORT], project["needs"]
+    reason = f" ({project['reason']})" if project["reason"] else ""
+    until = f", after {project['until']}" if project["until"] else ""
+    rows = [
+        ("project", short),
+        ("state", f"{project['state']}{reason}: {project['what']}{until}"),
+        ("stages", f"{project['done']} done of {project['stages']}"),
+        ("model", in_line(project["model"] or "not chosen yet")),
+    ]
+    if needs is not None:
+        rows.append(("next", _NEXT[needs].format(short)))
+    said = fields(rows)
+    return f"{said}\n{theirs(project['why'])}" if project["why"] else said
+
+
+@app.command("new")
+@handled
+def new(
+    phrase: Annotated[str, typer.Argument(help="What you want, in your own words.")],
+    folder: Annotated[
+        Path | None,
+        typer.Option(help="A repository of yours it begins from. ELA only reads it."),
+    ] = None,
+    as_json: Json = False,
+) -> None:
+    """Begin a project from a sentence. No session starts before you choose its model."""
+    whole = None if folder is None else str(folder.expanduser().absolute())
+    with client.connect() as api:
+        payload = api.post("/projects", {"phrase": phrase, "folder": whole})
+    emit(payload, as_json, f"{_shown(payload)}\n\n{NO_BELL}")
+
+
+@app.command("list")
+@handled
+def projects(as_json: Json = False) -> None:
+    """Every project and where it stands: what ELA works on, and what waits for you."""
+    with client.connect() as api:
+        payload = api.get("/projects")
+    blocks = [f"{_shown(one)}\n{theirs(one['phrase'])}" for one in payload]
+    emit(payload, as_json, "\n\n".join(blocks) or NOTHING)
+
+
+def _check(checked: Mapping[str, Any]) -> list[str]:
+    """The last check of a stage: what was run, what somebody who did not write it says, and what
+    there was no check of — named, and never as something that passed."""
+    said = [f"      checked: {'yes' if checked['passed'] else 'no'}"]
+    said.extend(
+        f"      {'passed' if one['passed'] else 'failed'}: {in_line(one['command'])}"
+        f" ({in_line(one['how'])})"
+        for one in checked["tests"]
+    )
+    said.extend(f"      there was no check of: {in_line(one)}" for one in checked["absent"])
+    said.extend(
+        f"      it changed a file of a stage done before: {in_line(one)}"
+        for one in checked["touched"]
+    )
+    said.extend(
+        f"      it changed what a session reads as instructions: {in_line(one)}"
+        for one in checked["shown"]
+    )
+    said.extend(theirs(one) for one in (checked["why"], checked["judged"]) if one)
+    return said
+
+
+def _stage(stage: Mapping[str, Any]) -> str:
+    lines = [f"  [{_STATES[stage['state']]}] {stage['number']}. {in_line(stage['title'])}"]
+    lines.append(f"      done when: {in_line(stage['criterion'])}")
+    if stage["checked"] is not None:
+        lines.extend(_check(stage["checked"]))
+    return "\n".join(lines)
+
+
+@app.command("show")
+@handled
+def show(project: Which, as_json: Json = False) -> None:
+    """One project: its goal, its roadmap stage by stage, what the sessions chose by themselves."""
+    with client.connect() as api:
+        payload = api.get(f"/projects/{_found(api, project)}")
+    parts = [f"{_shown(payload)}\n{theirs(payload['phrase'])}"]
+    if payload["goal"] is not None:
+        parts.append(f"goal\n{theirs(payload['goal'])}")
+        parts.append("\n".join(["roadmap", *(_stage(one) for one in payload["roadmap"])]))
+    if payload["choices"]:
+        asked = ("what", "why", "instead_of")
+        chosen = ["; ".join(in_line(one[s]) for s in asked if one[s]) for one in payload["choices"]]
+        parts.append("\n".join(["what the sessions chose by themselves", *map(theirs, chosen)]))
+    if payload["windows"]:
+        used = (
+            f"  {in_line(one['name'])}: "
+            + ("not told" if one["used"] is None else f"{one['used']:.0%} used")
+            for one in payload["windows"]
+        )
+        parts.append("\n".join(["your plan, the last time a session was told", *used]))
+    emit(payload, as_json, "\n\n".join([*parts, NO_BELL]))
+
+
+@app.command("diff")
+@handled
+def diff(
+    project: Which,
+    whole: Annotated[
+        bool, typer.Option("--whole", help="All the work, and not only the stage of now.")
+    ] = False,
+    as_json: Json = False,
+) -> None:
+    """What the work changed, file by file."""
+    with client.connect() as api:
+        payload = api.get(f"/projects/{_found(api, project)}/diff", client.query(whole=whole))
+    blocks = []
+    for one in payload:
+        size = "binary" if one["binary"] else f"+{one['added']} -{one['removed']}"
+        lines = [f"{in_line(one['path'])} ({size})"]
+        if one["text"]:
+            lines.append(theirs(one["text"].rstrip("\n")))
+        if one["left_out"]:
+            lines.append(f"  {amount(one['left_out'], 'line', 'lines')} more, not shown here")
+        blocks.append("\n".join(lines))
+    emit(payload, as_json, "\n\n".join(blocks) or "nothing changed")
+
+
+# The two yeses ----------------------------------------------------------------------------------
+
+
+def _read_first(page: Mapping[str, Any]) -> str:
+    """Where what the session reads goes, as ELA says it everywhere."""
+    parts = [
+        "\n".join([one["title"], *(f"  {s}" for s in one["lines"])])
+        for one in page["where_it_goes"]
+    ]
+    links = "\n".join(f"  {one['name']}: {one['url']}" for one in page["links"])
+    return "\n\n".join([*parts, links])
+
+
+def _said_yes(question: str, confirm: bool) -> bool:
+    """Whether the user says yes to what is on the screen now."""
+    if confirm:
+        return True
+    if not in_a_terminal():
+        typer.echo(NOT_SENT)
+        return False
+    return typer.prompt(question, default="", show_default=False).strip().casefold() in YES
+
+
+def _models(page: Mapping[str, Any]) -> str:
+    lines = ["the models of your plan, as Claude Code lists them"]
+    for one in page["models"]:
+        first = " (the one Claude Code takes by itself)" if one["first"] else ""
+        lines.append(
+            f"  {in_line(one['id'])}{first}: {in_line(one['name'])}, {in_line(one['says'])}"
+        )
+    return "\n".join(lines)
+
+
+def _folder(folder: Mapping[str, Any]) -> str:
+    lines = [
+        f"it begins from {in_line(folder['path'])}, at commit {folder['commit'][:12]}",
+        "  ELA only reads it, and works in a copy. What is not in a commit is not in the copy.",
+    ]
+    if folder["speaks"]:
+        lines.append("  these files in it speak to Claude Code, and the sessions will hear them:")
+        lines.extend(f"    {in_line(one)}" for one in folder["speaks"])
+    return "\n".join(lines)
+
+
+@app.command("model")
+@handled
+def model(
+    project: Which,
+    chosen: Annotated[
+        str | None, typer.Argument(help="The model to choose; without it, only the page.")
+    ] = None,
+    confirm: Confirm = False,
+    as_json: Json = False,
+) -> None:
+    """The page of the model: which ones your plan has, what is in the folder, where what a session
+    reads goes. With a model, your yes to it: the session that writes the roadmap begins."""
+    with client.connect() as api:
+        found = _found(api, project)
+        page = api.get(f"/projects/{found}/model")
+        folder = [] if page["folder"] is None else [_folder(page["folder"])]
+        shown = "\n\n".join([_models(page), *folder, _read_first(page)])
+        if chosen is None:
+            how = f"to choose: ela project model {found[:SHORT]} <model>"
+            emit(page, as_json, f"{shown}\n\n{how}")
+            return
+        typer.echo(f"{shown}\n", err=as_json)
+        if not _said_yes(f"Work on this project with {in_line(chosen)}? (s/N)", confirm):
+            raise typer.Exit(REFUSED)
+        said = {"model": chosen, "seen": page["seen"]}
+        payload = api.post(f"/projects/{found}/model", said)
+    emit(payload, as_json, _shown(payload))
+
+
+@app.command("yes")
+@handled
+def yes(project: Which, confirm: Confirm = False, as_json: Json = False) -> None:
+    """The page of the yes: the goal and the roadmap as ELA will write them, the model, the sites of
+    the packages, where what a session reads goes. With your yes the work begins."""
+    with client.connect() as api:
+        found = _found(api, project)
+        page = api.get(f"/projects/{found}/plan")
+        files = [f"{name}\n{theirs(text.rstrip())}" for name, text in page["files"].items()]
+        packages = [
+            f"  {one['manager']}: from {', '.join(one['sites'])}, and nowhere else"
+            for one in page["packages"]
+        ]
+        alone = (
+            "With your yes ELA works from stage to stage without asking. It stops where there is "
+            "something to look at, where a check says no twice, and where it needs you."
+        )
+        parts = [
+            *files,
+            f"model: {in_line(page['model'])}",
+            "\n".join(["packages", *(packages or ["  none: nothing is downloaded"])]),
+            *(f"note: {one}" for one in page["notes"]),
+            _read_first(page),
+            f"{alone}\n{NO_BELL}",
+        ]
+        typer.echo("\n\n".join(parts) + "\n", err=as_json)
+        if not _said_yes("Begin the work on these two files? (s/N)", confirm):
+            raise typer.Exit(REFUSED)
+        payload = api.post(f"/projects/{found}/yes", {"fingerprint": page["fingerprint"]})
+    emit(payload, as_json, _shown(payload))
+
+
+# What you want of the work ----------------------------------------------------------------------
+
+
+def _told(project: str, what: str, as_json: bool, body: dict[str, Any] | None = None) -> None:
+    with client.connect() as api:
+        payload = api.post(f"/projects/{_found(api, project)}/{what}", body)
+    emit(payload, as_json, _shown(payload))
+
+
+@app.command("change")
+@handled
+def change(
+    project: Which,
+    words: Annotated[str, typer.Argument(help="What to change of the goal or of the roadmap.")],
+    as_json: Json = False,
+) -> None:
+    """Ask for another goal or another roadmap: the work stops, and waits for another yes."""
+    _told(project, "change", as_json, {"words": words})
+
+
+@app.command("stop")
+@handled
+def stop(project: Which, as_json: Json = False) -> None:
+    """Stop the work. What is not in a commit yet stays in the copy."""
+    _told(project, "stop", as_json)
+
+
+@app.command("resume")
+@handled
+def resume(project: Which, as_json: Json = False) -> None:
+    """Go on: after a stop, or after you mended what did not let it go on."""
+    _told(project, "resume", as_json)
+
+
+@app.command("close")
+@handled
+def close(project: Which, as_json: Json = False) -> None:
+    """Close a project, for ever. Its copy and its commits stay."""
+    _told(project, "close", as_json)
+
+
+@app.command("forget")
+@handled
+def forget(project: Which, as_json: Json = False) -> None:
+    """Delete now what Claude Code wrote of its sessions: closed projects do it after thirty
+    days."""
+    with client.connect() as api:
+        payload = api.post(f"/projects/{_found(api, project)}/forget")
+    how_many = amount(payload["records"], "record", "records")
+    emit(payload, as_json, f"deleted {how_many} of its sessions")

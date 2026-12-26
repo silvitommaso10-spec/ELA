@@ -41,6 +41,7 @@ from ela.domain import (
     StageChecked,
     StageClosed,
     StageStopped,
+    visible,
 )
 from ela.ports import (
     BATTERY_LOW,
@@ -547,12 +548,6 @@ def _answered(story: _Story, work: _Work, number: int, leg: Leg) -> Move | None:
     return None
 
 
-def _readable(name: str) -> str:
-    """A name as it is, or with what does not show written out: a file whose name breaks the line,
-    or turns it round, does not write a sentence of its own under the user's eyes."""
-    return name if name.isprintable() else ascii(name)
-
-
 def _after_the_check(checked: StageChecked, plan: ProjectPlan, number: int) -> Move | None:
     """What a check that nothing came after says to do; ``None`` when its no goes back."""
     title = plan.stages[number - 1].title
@@ -560,7 +555,9 @@ def _after_the_check(checked: StageChecked, plan: ProjectPlan, number: int) -> M
         text = f"Stage {number}, «{title}»: {checked.why}"
         if checked.stops is QuestionCause.PLAN_TOUCHED:
             return AskUser(checked.stops, text, (PUT_THEM_BACK,), number, checked.commit)
-        names = f"{text}. What it touches:\n" + "\n".join(map(_readable, checked.starts))
+        names = f"{text}. What it touches:\n" + "\n".join(
+            visible(one, lines=False) for one in checked.starts
+        )
         if checked.starts and len(names) <= QUESTION_CHARS:
             return AskUser(checked.stops, names, (FINE,), number, checked.commit)
         # Nobody says yes to names they cannot read: these go back to the session.

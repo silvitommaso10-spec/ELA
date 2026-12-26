@@ -23,7 +23,6 @@ import contextlib
 import time
 from collections import Counter
 from collections.abc import Awaitable, Callable, Iterator, Sequence
-from dataclasses import dataclass
 from datetime import datetime, timedelta
 from typing import Final
 from uuid import UUID, uuid5
@@ -33,6 +32,7 @@ from ela.domain import (
     Actor,
     CapabilityId,
     ChangeAsked,
+    CopyMade,
     ErrorMetadata,
     IntentChannel,
     IntentId,
@@ -65,6 +65,7 @@ from ela.executive.legs import ROOM, ProjectLegs
 from ela.executive.moves import AskUser, CloseStage, Leg, Move, Over, Rest, Wait, next_move, waiting
 from ela.executive.planner import planning_id
 from ela.executive.runner import TaskRunner
+from ela.executive.standing import ProjectStanding
 from ela.permissions.capabilities import PROJECT_CHECK, PROJECT_PLAN, PROJECT_WORK
 from ela.ports import (
     NOT_CLOSED,
@@ -89,7 +90,7 @@ from ela.ports import (
 )
 from ela.tasks.engine import TERMINAL_STATES, TaskEngine
 
-__all__ = ["LOOK_AGAIN", "RECORDS_KEPT", "Ground", "ProjectRoom", "Standing", "TRADES"]
+__all__ = ["LOOK_AGAIN", "RECORDS_KEPT", "Ground", "ProjectRoom", "TRADES"]
 
 TRADES: Final = {
     LegTrade.PLAN: PROJECT_PLAN,
@@ -116,19 +117,6 @@ _ALIVE: Final = ErrorMetadata(
 _NAMESPACE: Final = UUID("7c0e5f5e-1b1a-4d0f-9d0c-4a9f0f7f6e21")
 """The namespace of the ids ELA derives: a project from the step it was born in, a plan from its
 task."""
-
-
-@dataclass(frozen=True, slots=True)
-class Standing:
-    """Where a project stands, read now. ``move`` is what comes next; ``going`` the leg that runs,
-    if one does; ``held`` what keeps the Mac, or this project, from going on."""
-
-    project: Project
-    events: tuple[ProjectEvent, ...]
-    questions: tuple[Question, ...]
-    move: Move
-    going: LegBegan | None
-    held: ErrorMetadata | None
 
 
 class ProjectRoom:
@@ -262,10 +250,12 @@ class ProjectRoom:
         await self._end(project, wrong)
 
     async def _end(self, project: ProjectId, why: ErrorMetadata) -> None:
-        """End what goes of this project, and why: of two reasons the first is the one."""
+        """End what goes of this project, and why: of two reasons the first is the one. What does
+        not die is said with the project, and tried again every minute."""
         if project in self._going:
             self._cut.setdefault(project, why)
-        await self._sessions.stop(project)
+        if not await self._sessions.stop(project):
+            self._alive.add(project)
 
     # The user's side ----------------------------------------------------------------------------
 
@@ -291,15 +281,22 @@ class ProjectRoom:
         return ErrorMetadata(code=PROJECT_NOT_NOW, message=message)
 
     async def look(self, project_id: ProjectId) -> FoundFolder | ErrorMetadata | None:
-        """What is in the folder the project begins from; ``None`` when it begins from nothing."""
+        """What is in the folder the project begins from; ``None`` when it begins from nothing, or
+        ELA has its copy already and the folder is only the user's again."""
         project = await self._projects.get(project_id)
-        if project.source is None:
+        if project.source is None or await self._copied(project_id):
             return None
         async with self._turn(project_id):
+            if await self._copied(project_id):  # by the leg this waited for
+                return None
             if self._closing:
                 return _CLOSING
             with self._asked_of(project_id):
                 return await self._sessions.look(project_id, project.source)
+
+    async def _copied(self, project_id: ProjectId) -> bool:
+        events = await self._projects.events(project_id)
+        return any(isinstance(one.fact, CopyMade) for one in events)
 
     async def models(self, project_id: ProjectId) -> tuple[PlanModel, ...] | ErrorMetadata:
         """The models of the user's plan, asked of Claude Code now: beside whatever goes, because
@@ -321,7 +318,11 @@ class ProjectRoom:
         with self._asked_of(project_id):
             return await self._sessions.diff(project_id, whole=whole)
 
-    async def standing(self, project_id: ProjectId) -> Standing:
+    async def all(self) -> tuple[ProjectStanding, ...]:
+        """Every project and where it stands, in the order they were born."""
+        return tuple([await self.standing(one.id) for one in await self._projects.all()])
+
+    async def standing(self, project_id: ProjectId) -> ProjectStanding:
         """Where a project stands now."""
         project = await self._projects.get(project_id)
         events = await self._projects.events(project_id)
@@ -331,13 +332,13 @@ class ProjectRoom:
             for one in events
             if isinstance(one.fact, LegBegan) and one.fact.number not in _ended(events)
         ]
-        return Standing(
+        return ProjectStanding(
             project,
             events,
             questions,
             await self._next(project_id),
             going[-1] if going and project_id in self._going else None,
-            self._held.get(project_id),
+            _ALIVE if project_id in self._alive else self._held.get(project_id),
         )
 
     async def waiting(self) -> tuple[Question, ...]:

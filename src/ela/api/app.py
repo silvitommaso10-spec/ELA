@@ -38,6 +38,7 @@ from ela.api import (
     pages,
     perception,
     policies,
+    projects,
     questions,
     results,
     sessions,
@@ -151,6 +152,7 @@ FAILURES: tuple[Failure, ...] = (
     Failure(vault.VaultRefusedError, 409, WireCode.VAULT_REFUSED),
     Failure(vault.VaultKeyNotLocalError, 403, WireCode.VAULT_REFUSED),
     Failure(browser.BrowserRefusedError, 409, WireCode.BROWSER_REFUSED),
+    Failure(projects.ProjectRefusedError, 409, WireCode.PROJECT_REFUSED),
     Failure(RequestValidationError, 422, WireCode.INVALID),
     Failure(ValueError, 422, WireCode.INVALID),
 )
@@ -350,6 +352,7 @@ def create_app(ela: Ela) -> FastAPI:
         context.router,
         perception.router,
         policies.router,
+        projects.router,
         questions.router,
         results.router,
         sessions.router,

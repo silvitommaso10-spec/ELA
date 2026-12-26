@@ -136,6 +136,7 @@ VARIABLES: tuple[tuple[str, str | None], ...] = (
     ("ELA_VAULT_PROGRAM", ""),
     ("ELA_PROJECTS_DIR", ""),
     ("ELA_CLAUDE_CONFIG_DIR", ""),
+    ("ELA_CLAUDE_TRAINING_SEEN", ""),
     ("ELA_NODE_CORE_URL", "http://127.0.0.1:8351"),
     ("ELA_NODE_STATE_DIR", None),
     ("ELA_NODE_NAME", None),
