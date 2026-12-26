@@ -36,7 +36,7 @@ parte. Un recinto per mestiere, perché uno solo non tiene: un comando della ses
 | `fetch` | chi scarica i pacchetti | la copia; esce solo dal suo proxy |
 
 **Regola di architettura 78**, `a-fence-is-written-in-one-place`: nessun altro modulo scrive il linguaggio di un recinto, nomina `sandbox-exec` — la sessione e il
-login, che li avvia qualcun altro, ne prendono il nome da lì — o apre la strada dei certificati finti, che è dei test. `judge` e `preview` hanno il recinto e i loro test sul kernel, e **nessun chiamante fino al secondo blocco**.
+login, che li avvia qualcun altro, ne prendono il nome da lì — o apre la strada dei certificati finti, che è dei test. `judge` e `preview` hanno il recinto e i loro test sul kernel, e ***dal 2026-12-26*** `judge` è di chi legge senza scrivere (ADR 0084 §3); **`preview` non ha un chiamante fino alla metà B**.
 
 ### 2. Il marchio, e le domande al kernel
 
@@ -80,8 +80,8 @@ e quanti byte. Ogni attesa ha una fine, e finisce con ELA, in qualunque modo ELA
 Le mani non hanno rete, così nessun programma del progetto può mandarlo fuori. I pacchetti li prende un recinto suo, che vede i nomi chiesti e la
 cartella di ciò che ha già scaricato; le mani, che quella cartella la leggono soltanto, se li copiano e li installano senza rete. **E non esegue niente di ciò che porta**: a npm è detto di non lanciare gli script, a pip di prendere solo il già costruito.
 Misurato con due indici finti: uno script che lascia un segno lo lascia nelle mani, e mai qui. **Che cosa resta**: i nomi sono parole della sessione, e un nome
-può portarne fuori qualcuna. Quindi un nome è un nome, mai un indirizzo, un percorso, un file o un'opzione. **Oggi nessun sito è aperto**: quali può usare un progetto è
-parte del sì al progetto, che è del secondo blocco.
+può portarne fuori qualcuna. Quindi un nome è un nome, mai un indirizzo, un percorso, un file o un'opzione. ***Dal 2026-12-26*** **quali siti può usare un progetto è parte del
+sì al progetto** (ADR 0084 §2): quelli dei gestori che il suo piano nomina, e nessun altro.
 
 ### 6. La copia, e come ne esce il lavoro
 
@@ -102,8 +102,8 @@ rifiuto è spiegato alla sessione, che se no ci girerebbe intorno.
 
 ### 7. La sessione
 
-**`ProjectSession`, la porta accanto a `AgentSession`, e nessuna delle sue strade**: niente prenotazione, niente gateway, niente chiave. Una gamba porta cinque campi — il
-progetto, il testo, le istruzioni, il modello, la sessione da riprendere —, e **chi entra di qui non può avere altro**: è la quarta parte della regola 65.
+**`ProjectSession`, la porta accanto a `AgentSession`, e nessuna delle sue strade**: niente prenotazione, niente gateway, niente chiave. Una gamba porta nove campi — il
+progetto, il testo, le istruzioni, il modello, la sessione da riprendere, e i quattro che ADR 0084 §3 aggiunge: il mestiere, i gestori di pacchetti, le tappe da tenere, il commit da controllare —, e **chi entra di qui non può avere altro**: è la quarta parte della regola 65.
 
 **Prima della prima parola ELA legge tre cose**: dal kernel, che il processo sia nel recinto; da Claude Code, che il conto sia un abbonamento, e che il modello
 sia fra i suoi. **I piani ammessi sono due, `Claude Pro` e `Claude Max`**: una chiave si presenta come «Claude API», un piano di un'organizzazione può essere pagato a consumo, e un piano che Claude
@@ -128,7 +128,7 @@ Claude Code scrive accanto ai messaggi non arriva a nessuno: può avere dentro p
 | `fetch` | `fetch` | chiede un pacchetto a chi scarica (§5) |
 | `ask` | nessun processo | si ferma e chiede all'utente (§9) |
 
-**Come finisce una gamba**: da sé, o con uno di questi codici e nessun altro. `project.work_rewritten` non è di una gamba: è della copia, quando il lavoro ne esce. `project.copy_not_made` è della copia, e di una gamba solo quando una copia fatta fino in fondo non c'è.
+**Come finisce una gamba**: da sé, o con uno di questi codici, o di quelli che aggiunge ADR 0084 §6, e nessun altro. `project.work_rewritten` non è di una gamba: è della copia, quando il lavoro ne esce. `project.copy_not_made` è della copia, e di una gamba solo quando una copia fatta fino in fondo non c'è.
 
 | Codice | Che cosa vuol dire |
 |---|---|
@@ -201,7 +201,7 @@ dove l'utente raggiunge ELA — la gemella della 19. Le due rotte sono del solo 
 
 **La risposta è scritta prima, il lavoro riprende dopo** (l'ordine di ADR 0015 §9). Quando ogni domanda di una sessione ha la sua risposta, **la stanza dei progetti** (`ela.executive.projects`)
 fa partire una gamba nuova sulla stessa sessione, con lo stesso modello. Una gamba per volta per progetto. **Una risposta non si perde, e può essere detta due volte**: è «sentita» solo quando la gamba che la portava
-è finita da sé, ed è sentita proprio quella; una tagliata — ELA che chiude, la finestra finita — la lascia al prossimo avvio. Una risposta data mentre una gamba è ancora in corso
+è finita da sé, ed è sentita proprio quella; una tagliata — ELA che chiude, la finestra finita — la lascia alla gamba dopo. Una risposta data mentre una gamba è ancora in corso
 la dice quella dopo, che parte da sé. **Un registro che non c'è più** fa ripartire una sessione nuova, una volta sola, con le domande e le
 risposte dentro al testo.
 
@@ -213,7 +213,7 @@ Port introdotti:
 | Port | Spec | Modalità | Membri |
 |---|---|---|---|
 | `ProjectSession` | §19, §24, §27 | async | `open`, `work`, `take_out`, `mark_checked`, `stop`, `sweep` |
-| `QuestionStore` | §30, §62 | async | `add`, `get`, `open`, `of_session`, `unheard`, `record_answer`, `mark_heard` |
+| `QuestionStore` | §30, §62 | async | `add`, `get`, `open`, `record_answer`, `mark_heard` |
 
 ## Conseguenze
 
@@ -221,7 +221,7 @@ Port introdotti:
 con la sezione di questo ADR a cui guardare.
 
 - **ADR 0024** §2 e §6 — i comandi locali sono quattro: `ela project login` non apre un client, come `ela node window`, e può finire con `1`; `3` resta di un client soltanto (§8).
-- **ADR 0060** §12 — la regola 65 ha una quarta parte: la gamba di una sessione su un progetto porta cinque campi, e nessuno è un lasciapassare, una chiave
+- **ADR 0060** §12 — la regola 65 ha una quarta parte: la gamba di una sessione su un progetto porta nove campi, e nessuno è un lasciapassare, una chiave
   o un gateway (§7).
 
 Con questo ADR le regole di architettura diventano **settantanove**: la 78 e la 79 sono sue. I port diventano **trentotto**, le rotte dell'API **settantaquattro**, i
@@ -230,19 +230,15 @@ sedicesimo di `CRITICAL_PACKAGES`: cento per cento dei rami, anche dove non c'è
 
 ### Ciò che questo ADR dichiara e non risolve
 
-- **Nessuna frase fa partire una sessione**: `ProjectRoom.begin` non ha un chiamante in produzione. Il progetto, il sì, le tappe, il giudice, le foto e le viste sono del secondo
-  blocco; la pagina della domanda sulla console e sul telefono pure, e fino ad allora si risponde dal Mac.
-- **Dopo una gamba tagliata** — la finestra finita, la rete assente — le risposte aspettano il prossimo avvio: l'attesa sull'ora del ritorno è del secondo blocco. Una gamba tagliata senza una domanda oggi non riparte.
+- ***Dal 2026-12-26*** (la metà A del secondo blocco, [ADR 0084](0084-a-project-from-a-sentence-to-its-last-stage.md)) **non sono più qui**, perché ci sono: una frase che fa partire un progetto, il sì, le tappe, il giudice; la
+  ripresa di una gamba tagliata; quanto un comando può prendersi del Mac; il controllo di ogni commit prima che qualcuno lo usi; un'ora di silenzio; ciò che resta vivo, detto col progetto.
+- **Le foto, e le pagine sulla console e sul telefono**, anche quella della domanda, sono della metà B: fino ad allora si risponde dal Mac.
 - **Un comando sa se certi nomi esistono sopra la copia**: per camminare un percorso un programma ne guarda le cartelle, e il «non c'è» è diverso dal «non puoi». Non ne legge niente.
 - **Il recinto del login può ascoltare su ogni indirizzo del Mac**, per quanto dura; lo tiene ELA che guarda con `lsof`, non il kernel. Se `lsof` non risponde ELA non vede niente, e il login va avanti.
 - **Un sostituto di `security` cambiato si toglie a mano**: ELA dice qual è il file, si ferma e non lo tocca.
-- **Nessun tetto al disco, alla memoria e ai processi**: un comando ha una fine — trenta minuti al più —, e fin lì può riempire il disco o esaurire i processi dell'utente. Dal recinto non esce, il Mac lo sente. È del secondo blocco.
-- **Il muro sui nomi vale sul disco e non dentro un commit**: con i comandi bassi di git le mani scrivono una storia che porta un `.claude/settings.json` o un `HEAD`. ELA la tiene e non la estrae. Il controllo
-  dell'albero è del diff, nel secondo blocco, **e viene prima di chiunque la usi**.
-- **Una sessione che tace non ha un termine**: se Claude Code resta vivo e muto, il progetto è occupato finché ELA non chiude. Quanto può tacere si decide nel secondo blocco.
+- **Il muro sui nomi vale sul disco e non dentro un commit**: con i comandi bassi di git le mani scrivono una storia che porta un `.claude/settings.json` o un `HEAD`. ELA la prende e non la estrae: prima
+  di chiunque la usi guarda ogni commit nuovo (ADR 0084 §4).
 - **Una chiamata a pagamento può esserci stata** quando ELA ferma una sessione oltre la finestra: è quella che glielo dice.
-- **Un registro che non c'è più, e una sessione nuova che finisce male**: al prossimo avvio ne parte un'altra ancora, perché le risposte sono della prima.
 - **Una domanda è scritta prima della sua riga di audit**: se l'audit in quel momento non scrive, la riga arriva alla fine della gamba, prima della sua. Se ELA cade in mezzo, la domanda c'è e la sua riga no. Se cade l'audit dopo una risposta, la risposta c'è e il lavoro riparte al prossimo avvio.
-- **Ciò che un crash ha lasciato vivo e non si chiude**, all'avvio, ELA lo conta e non lo dice ancora a nessuno; la gamba dopo di quel progetto si ferma con `project.not_closed`.
 - **L'indirizzo e-mail del conto arriva al modello**, e la cartella con l'id del progetto (§7): lo fa Claude Code.
 - **Tutto regge su Seatbelt**, che Apple dice deprecato e che i programmi del sistema usano, e su ciò che la versione del lock scrive: i test col binario vero lo rifanno a ogni giro sul Mac.

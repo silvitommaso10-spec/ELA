@@ -72,8 +72,7 @@ PROPOSE: Final = Gesture(
     "without one is refused. `tests` is one line of zsh that proves the stage, run by ELA on a new "
     "copy of your last commit: leave it out only if there is nothing to run. `pages` are the parts "
     "a person must look at. `after` are the numbers of the stages it needs. `managers` are the "
-    "package managers the work will download with. If you think the request is a mistake, say why "
-    "in `goal`, with what you propose instead.",
+    "package managers the work will download with.",
     _object(
         ("goal", "stages"),
         goal=_TEXT,

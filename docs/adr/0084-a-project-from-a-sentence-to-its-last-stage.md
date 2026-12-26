@@ -1,0 +1,346 @@
+# 0084. Un progetto, dalla frase all'ultima tappa: i fatti, i due sì, il controllo
+
+- **Stato:** **Proposta** il **2026-12-26**, con il codice della metà A del secondo blocco di [M14.7](../milestones/M14.7.md) (le decisioni 85–107), sul branch
+  `m14.7-il-lavoro-su-un-progetto`. **Diventa Accettata con ADR 0083, con lo stesso commit, dopo la prova a mano passata sull'ultimo commit del branch.** Ciò
+  che è scritto qui è ciò che il codice del commit fa; ciò che manca è nominato in fondo.
+- **Data:** 2026-12-26
+- **Riferimenti spec:** §19, §20, §24, §27, §30, §32, §33, §41, §57, §62, §63, §65
+- **Milestone:** [M14.7](../milestones/M14.7.md)
+
+## Contesto
+
+ADR 0083 dice come una sessione lavora senza poter uscire dal suo posto. Qui c'è che cosa le si chiede, chi lo decide, e **quando si va avanti senza chiedere**. L'utente vuole dire una frase, leggere
+un obiettivo e una roadmap, dire sì, e poi essere chiamato solo quando serve lui. Così il lavoro dura giorni, passa per molte sessioni, e in mezzo ELA e il Mac si spengono.
+
+Tre cose lo reggono, e sono le decisioni qui sotto. **Ciò che è successo sta scritto, e ciò che viene dopo si legge da lì** (§1, §6). **Il sì è a due file, con dentro scritto come si vede che ogni tappa è
+riuscita** (§2). **Che una tappa sia riuscita non lo dice chi l'ha fatta** (§4).
+
+## Decisione
+
+### 1. Un progetto è una riga che non cambia, e i fatti che gli succedono
+
+**Nessuna colonna è uno stato.** Un progetto si scrive una volta; ciò che gli succede è una riga in più, mai cambiata e mai tolta. Dove sta il progetto lo dice ogni volta una funzione che legge i suoi fatti (§6): uno
+stato scritto a parte, dopo un crash, può dire una cosa diversa da ciò che è successo.
+
+Tabelle nuove, migrazione `0017`:
+
+| Tabella | Colonne |
+|---|---|
+| `projects` | `seq`, `id`, `created_at`, `phrase`, `source`, `task_id` |
+| `project_events` | `seq`, `id`, `project_id`, `at`, `fact` |
+
+`questions` cambia un indice: si legge per progetto, e non più per sessione.
+
+**I fatti sono una lista chiusa**, e ciascuno dice di chi è:
+
+| Fatto | Di chi | Che cosa dice |
+|---|---|---|
+| `MODEL_CHOSEN` | dell'utente | il primo sì: con quale modello, e che cosa nella sua cartella parla a Claude Code (§2) |
+| `COPY_MADE` | di ELA | c'è una copia, e da quale commit |
+| `PLAN_PROPOSED` | di ELA | una sessione ha proposto obiettivo e roadmap, con l'impronta dei due file |
+| `PLAN_APPROVED` | dell'utente | il secondo sì: a quei due file, per impronta |
+| `PLAN_WRITTEN` | di ELA | i due file sono nel progetto, in quel commit |
+| `CHANGE_ASKED` | dell'utente | che cosa cambiare dell'obiettivo o della roadmap |
+| `LEG_BEGAN` | di ELA | una gamba è cominciata: il suo numero, il mestiere, la tappa |
+| `LEG_NAMED` | di ELA | la sessione ha detto il suo nome: dopo un crash si riprende da lì |
+| `LEG_ENDED` | di ELA | com'è finita: il codice, ciò che ha detto e scelto, quanto è durata, quanto il Mac ha dormito, dove erano le finestre del piano |
+| `STAGE_CHECKED` | di ELA | che cosa ha detto il controllo di un commit (§4) |
+| `STAGE_STOPPED` | di ELA | ELA si è fermata e ha chiesto (§5) |
+| `STAGE_CLOSED` | di ELA | la tappa è riuscita: ciò che viene dopo parte da lì |
+| `PROJECT_HALTED` | dell'utente, o di chi ferma il task | niente va più avanti da solo |
+| `PROJECT_RESUMED` | dell'utente | si va avanti |
+| `PROJECT_CLOSED` | dell'utente | è chiuso, per sempre |
+| `RECORDS_FORGOTTEN` | di ELA, o dell'utente | quanti file di Claude Code sono stati cancellati (§7) |
+
+**Nell'audit** ogni fatto è `PROJECT_CHANGED`, e la fine di una gamba resta `PROJECT_SESSION_ENDED`: id, nomi di fatti, codici, secondi, il costo dichiarato. Mai una parola del progetto, dell'utente o di una sessione.
+
+Port introdotti:
+
+| Port | Spec | Modalità | Membri |
+|---|---|---|---|
+| `ProjectStore` | §62 | async | `add`, `get`, `all`, `note`, `events` |
+| `ProjectWork` | §24 | async | `born`, `leg`, `written`, `running` |
+
+Port estesi:
+
+| Port | Spec | Modalità | Membri |
+|---|---|---|---|
+| `ProjectSession` | §19, §24, §27 | async | `look`, `models`, `write`, `put_away`, `inspect`, `try_out`, `diff`, `running`, `login_at`, `forget` |
+| `QuestionStore` | §30, §62 | async | `of_project` |
+
+### 2. Come nasce
+
+**Una frase, e una cartella se c'è già qualcosa.** Il progetto nasce in un task, con uno step di `project.plan` che ha dentro la frase: la stessa porta che userebbe un piano del Planner. Il suo id viene dallo step, così due
+richieste dello stesso step fanno un progetto solo. **Da lì non parte niente**: serve il modello, e lo sceglie l'utente.
+
+**La cartella si guarda prima di toccarla**, e si legge soltanto. È rifiutata quando è un indirizzo o non è una cartella di questo Mac (`project.from_outside`); quando è ELA, o una sua copia: la
+cartella da cui gira, la sua storia, la sua forma (`project.ela_itself`); quando ha già dei file dove ELA scriverebbe i suoi (`project.names_taken`). **Ciò che in lei parla a Claude Code** — `CLAUDE.md`, `AGENTS.md`,
+`.claude`, `.mcp.json` — è nella pagina del modello, per nome, e il sì ne porta l'impronta: se quando ELA fa la copia non è più quello, ELA chiede di nuovo (`project.folder_changed`). **Si parte dall'ultimo commit**: ciò
+che non è in un commit non c'è, e la pagina lo dice.
+
+**Il primo sì è il modello.** ELA chiede a Claude Code quali modelli ha il piano dell'utente, senza dire una parola a nessuno di loro, e mostra la lista com'è. Vale per tutto il lavoro finché l'utente non ne sceglie un
+altro; una sessione già cominciata tiene il suo.
+
+**Poi una sessione legge, chiede, e propone.** Non scrive niente: chi scrive i due file è ELA, da ciò che la sessione consegna. Così **una tappa senza il suo criterio non può esistere**: il modulo non la prende.
+
+| Campo di una tappa | Che cos'è |
+|---|---|
+| titolo, che cosa fa | parole per l'utente |
+| **come si vede che è riuscita** | una frase a cui si risponde sì o no guardando. Obbligatoria |
+| i suoi test | una riga di comando, o «non ne ha» |
+| si vede qui | le parti che si guardano: con una sola di queste la tappa si ferma sempre (§5) |
+| vuole prima | tappe che vengono prima di lei |
+
+**Se ciò che l'utente vuole le sembra sbagliato, la sessione lo dice una volta**, con una domanda: perché, e che cosa farebbe invece. Se lui insiste, progetta ciò che ha chiesto (decisione 76). È scritto nelle sue
+istruzioni; che lo faccia bene nessun test lo prova.
+
+**I due file sono `ela/OBIETTIVO.md` e `ela/ROADMAP.md`**, sempre gli stessi byte per lo stesso piano. **Il secondo sì è alla loro impronta**, e a tutto ciò che la sua pagina dice: il modello, i siti dei pacchetti, dove
+va ciò che le sessioni leggono. I siti sono quelli dei gestori che il piano nomina, e nessun altro: due per `pip` (`pypi.org`, `files.pythonhosted.org`), uno per `npm` (`registry.npmjs.org`). Se tutto ciò che si guarda sta in fondo alla roadmap, la
+pagina lo dice.
+
+**Cambiare idea è una frase**: ciò che va si ferma, una sessione ripropone i due file, e serve un altro sì. Le tappe riuscite restano, e ELA le rimette davanti da sé. Le domande di prima non aspettano più: la modifica è la loro
+risposta.
+
+### 3. I tre mestieri di una gamba
+
+Una gamba (ADR 0083 §7) ha adesso un mestiere, e il mestiere dice che cosa ha in mano. Solo chi lavora scrive; gli altri due hanno `read` e `search`, nel recinto `judge`.
+
+| Mestiere | Strumento | Che cosa consegna |
+|---|---|---|
+| `PLAN` | `ask` | una domanda; chi fa nascere un progetto chiede ciò che vuole |
+| `PLAN` | `propose` | l'obiettivo e la roadmap |
+| `WORK` | `ask` | una domanda, per due ragioni sole (ADR 0083 §9) |
+| `WORK` | `chose` | una scelta che la sessione ha preso da sé: che cosa, perché, e che cosa ha lasciato |
+| `WORK` | `done` | «questa tappa è finita»: vale solo con tutto in un commit |
+| `CHECK` | `verdict` | sì o no, perché, e quali tappe di prima non reggono più |
+
+**Dopo una domanda, una proposta, un «fatto» o un verdetto il turno finisce lì.** Ciò che viene consegnato è contenuto da fuori: tagliato, senza caratteri che non si vedono, e rifiutato con la sua ragione quando non è
+ciò che si era chiesto.
+
+**Una domanda si scrive nel momento in cui è fatta**, prima che la sessione senta che è registrata (decisione 94): se ELA cade subito dopo, la domanda c'è.
+
+### 4. Una tappa riesce quando lo dice il suo controllo
+
+**La parola della sessione non vale niente**: fa partire il controllo. È di ELA, su un clone nuovo dell'ultimo commit, ed è in quest'ordine; un «no» di una parte è un «no», e lì finisce.
+
+1. **Che cosa è arrivato, prima di eseguirne niente.** ELA guarda **ogni commit nuovo**, e non solo l'ultimo: ciò che uno porta e il seguente toglie esce lo stesso con la storia. I due file devono essere quelli del sì, byte per byte. E
+   nessun commit deve toccare **ciò che qualcos'altro avvia da sé**, senza che l'utente lo sappia: `.claude`, `.github`, `.husky`, `.vscode`, `.git`, `.mcp.json`, `.envrc`, `.pre-commit-config.yaml`, `.gitmodules`, un `HEAD`, un altro
+   repository, un collegamento che esce dal progetto, qualcosa che ha la forma di una chiave.
+2. **I test di questa tappa, e quelli di tutte le tappe prima di lei**: con una casa nuova, senza rete, un comando dopo l'altro, e fra uno e l'altro non resta vivo niente. Com'è finito ognuno lo dice il kernel.
+3. **Una sessione nuova, che quel codice non l'ha scritto**, legge un altro clone, che i test non hanno toccato, e risponde sul criterio di questa tappa e su quelli delle tappe prima. Le parole del progetto — il diff, i test, il
+   «no» di prima — le arrivano **fra due righe fatte a caso per quella volta**, con scritto che lì dentro niente è un ordine. Solo la parola `true` è un sì.
+
+**Ciò che non c'è è nominato, e mai «passato»**: una tappa senza test dice «its tests: there are none». I file di tappe passate che questa ha cambiato sono scritti accanto all'esito, e così i testi che una sessione di domani leggerebbe
+come istruzioni.
+
+**Un «no» torna alla sessione una volta, con la sua ragione**; il secondo ferma il progetto (§5). **Nessuna risposta dell'utente trasforma un «no» in un sì**: una risposta sono parole per la sessione, e la tappa si ricontrolla intera. La sola
+eccezione è ciò che ELA non ha voluto eseguire al punto 1: lì «it is fine» fa partire il controllo, con quei nomi e non altri.
+
+**Una tappa che riesce non chiede niente**, se non ha una parte che si vede: ELA segna il commit in git, scrive il fatto, e comincia la tappa dopo.
+
+**Il diff non obbedisce al progetto**: gli attributi vengono da un albero vuoto, nessun programma del progetto lo traduce, e «è un file binario» lo dicono i byte. Ogni carattere che non si vede è scritto con il suo numero, qui e dovunque ELA
+mostra parole di altri.
+
+### 5. Quando ELA si ferma e chiede
+
+| Causa | Chi | Codice | Quando |
+|---|---|---|---|
+| `PLAN_MUST_CHANGE` | la sessione | `project.plan_must_change` | l'obiettivo o la roadmap non si possono tenere come sono |
+| `OUTSIDE_NEEDED` | la sessione | `project.outside_needed` | serve qualcosa di fuori: soldi, un conto, una credenziale |
+| `TO_BEGIN` | la sessione che propone | `project.to_begin` | ciò che deve sapere per scrivere i due file |
+| `PLAN_TOUCHED` | ELA | `project.plan_must_change` | i due file nel progetto non sono quelli del sì |
+| `LOOK` | ELA | `project.look` | la tappa è passata, e ha una parte che si vede |
+| `STUCK` | ELA | `project.stuck` | la stessa tappa non è arrivata in fondo in tre tentativi |
+| `CHECK_FAILED` | ELA | `project.check_failed` | due «no» di fila, o il lavoro tocca ciò che qualcos'altro avvia |
+
+**Tre tentativi**: il secondo riprende la stessa sessione, il terzo ne comincia una nuova, che non porta con sé la strada sbagliata. Non conta come tentativo ciò che non è colpa della tappa: la rete, la finestra del piano, la batteria, un «ferma».
+
+**Finché non c'è la metà B**, una tappa con una parte che si vede si ferma lo stesso, e dice che la foto non c'è ancora.
+
+### 6. Chi lo fa andare avanti
+
+**Una funzione sola decide che cosa viene dopo** (`next_move`): prende i fatti e le domande, e rende una mossa. Non ricorda niente fra due chiamate. **Nessuno aspetta una risposta**: dove non c'è niente da fare il giro finisce, e lo fa
+ripartire l'utente, un avvio di ELA, o **una sola attesa**, che guarda l'orologio del muro almeno ogni minuto, così un Mac che ha dormito non fa tardi.
+
+**Ogni gamba è un task**, figlio di quello in cui il progetto è nato, con un piano di uno step che scrive ELA. È la **quarta porta della regola 62**, e `ROOM` è il quarto autore di un piano. Tre capability, e il loro unico argomento è il progetto:
+
+Capability aggiunte:
+
+| Capability | Rischio | Scope | Argomenti scopati | `requires_authorization` | Argomenti obbligatori | Argomenti facoltativi |
+|---|---|---|---|---|---|---|
+| `project.plan` | LOW | — | — | no | — | `phrase: string`, `folder: string`, `project: string` |
+| `project.work` | LOW | — | — | no | `project: string` | — |
+| `project.check` | LOW | — | — | no | `project: string` | — |
+
+`project.plan` ha due forme, e lo schema ne ammette una per volta: una frase, che fa nascere un progetto; o un progetto che c'è già.
+
+**Un piano non può dire che cosa fare.** Nomina un progetto, e la stanza rilegge i fatti nel momento in cui la gamba comincia: se ciò che viene dopo non è una gamba di quella capability, è rifiutata e non comincia niente (`project.not_now`). Quindi
+un piano che nessuno doveva scrivere — di un modello, di una sessione — non fa partire niente che l'utente non abbia già voluto.
+
+**Sono `LOW` per tre cose vere insieme**; se una cade, non lo sono più:
+
+| Condizione | Chi la tiene |
+|---|---|
+| c'è il sì dell'utente: al modello per proporre, ai due file per lavorare e controllare — letto nei fatti, mai nel piano | `next_move`; la regola 80 |
+| tutto ciò che una sessione avvia sta in un recinto del kernel, provato prima | ADR 0083 §1 e §2 |
+| non esce niente, se non verso il fornitore, e i nomi dei pacchetti verso i siti del sì | ADR 0083 §4 e §5 |
+
+Tool aggiunti:
+
+| Capability | Tool | Nome | Idempotente | Codici d'errore | Numeri nell'audit |
+|---|---|---|---|---|---|
+| `project.plan` | `ProjectTool` | `project-plan` | no | `arguments.invalid`, e i codici di un progetto (qui sotto, e ADR 0083 §7) | `asked`, `leg` |
+| `project.work` | `ProjectTool` | `project-work` | no | gli stessi | `asked`, `leg` |
+| `project.check` | `ProjectTool` | `project-check` | no | gli stessi | `asked`, `leg` |
+
+**Il verifier ha due condizioni, e mai una terza**: `project.written`, ciò che il risultato dice è un fatto del progetto; `project.nothing_left`, il kernel non conosce nessun processo suo. **Non dice mai che il lavoro è buono**: quello è il
+mestiere di `project.check`, e la sua risposta è un fatto.
+
+Il punto del «ferma» (ADR 0054 §3, ADR 0080 §3): la gamba non è ancora cominciata; da lì in poi il «ferma» arriva alla sessione, e finisce tutto ciò che ha avviato. Nessuna delle tre va su un nodo.
+
+| Capability | Qui | Su un nodo |
+|---|---|---|
+| `project.plan` | `the beginning of the leg` | `None` |
+| `project.work` | `the beginning of the leg` | `None` |
+| `project.check` | `the beginning of the leg` | `None` |
+
+**Come finisce una gamba**: i codici di ADR 0083 §7, e questi nove.
+
+| Codice | Che cosa vuol dire |
+|---|---|
+| `project.not_now` | ciò che viene dopo non è questa gamba: non è cominciato niente |
+| `project.from_outside` | un indirizzo, o qualcosa che non è una cartella di questo Mac |
+| `project.ela_itself` | la cartella è ELA, o una sua copia |
+| `project.names_taken` | la cartella ha già dei file dove ELA scriverebbe i suoi |
+| `project.folder_changed` | ciò che lì parla a Claude Code non è più quello mostrato |
+| `project.work_refused` | un commit che git non prende, o che ELA non riesce a guardare intero: vale un «no» |
+| `project.silent` | un'ora senza un segno |
+| `project.battery_low` | la batteria è quasi finita, e niente la carica |
+| `project.disk_full` | c'è troppo poco spazio per lavorare |
+
+**Che cosa fa ELA di ognuno**:
+
+| La fine | Che cosa succede dopo |
+|---|---|
+| la finestra finita | aspetta l'ora che il fornitore ha detto, e poi va avanti da sé |
+| la rete, il fornitore sovraccarico | riprova dopo cinque minuti |
+| il login scaduto | aspetta un login nuovo, e poi va avanti da sé |
+| la batteria, il disco | mette via il lavoro, guarda ogni minuto, e va avanti da sé |
+| il modello che non c'è più, la cartella cambiata | mostra di nuovo la pagina del modello |
+| un recinto che non tiene, la copia, il conto, ciò che resta vivo | lo dice, e aspetta che l'utente dica di riprovare |
+| il resto | è un tentativo della tappa (§5) |
+
+**Il silenzio** (decisione 86): un'ora senza un segno finisce la sessione, ed è un tentativo a vuoto. Un segno è un messaggio, o la fine di un gesto; mentre un gesto va non si conta niente, perché ha una fine sua. Il sonno del Mac non conta.
+
+**Un crash** lascia il primo fatto di una gamba senza l'ultimo: l'avvio dopo finisce ciò che è rimasto vivo, scrive quell'ultimo fatto, e riprende la stessa sessione. **Ciò che non muore si vede col progetto**, con `project.not_closed`, ed ELA riprova
+ogni minuto.
+
+**Mentre una gamba va il Mac risulta occupato** (`BUSY`), e l'Orchestrator gli dà dieci punti in meno (ADR 0017): un lavoro che può andare su un altro nodo ci va più volentieri. Nessuno ha deciso un'eccezione, e questa riga la dichiara.
+
+### 7. Che cosa l'utente vede e dice
+
+**Una parola, e la frase di ELA**: `working`, `waits for you`, `waits`, `stopped`, `done`, `closed`. La leggono gli stessi fatti e la stessa funzione che decidono che cosa viene dopo, così ciò che si vede e ciò che ELA fa non possono dividersi. Le
+parole di Claude Code o del progetto stanno in un campo a parte, e la CLI mette una barra davanti a ogni loro riga.
+
+**Regola di architettura 80**, `the-user-s-words-are-said-at-one-door`: il modello scelto, il sì, la modifica, «vai avanti» e «chiudi» si costruiscono in un modulo solo, `ela.api.projects`, dove l'utente raggiunge ELA. Da ognuno di quei fatti ELA riparte da
+sola: né lei né una sessione possono dirli. «Fermo» non è fra loro, perché non fa partire niente.
+
+| Metodo | Percorso | Che cosa fa |
+|---|---|---|
+| `POST` | `/projects` | un progetto da una frase, e da una cartella se c'è |
+| `GET` | `/projects` | ogni progetto, e dove sta |
+| `GET` | `/projects/{project}` | uno, intero |
+| `GET` | `/projects/{project}/diff` | che cosa è cambiato, file per file: nella tappa, o in tutto |
+| `GET` | `/projects/{project}/model` | la pagina del primo sì |
+| `POST` | `/projects/{project}/model` | il primo sì |
+| `GET` | `/projects/{project}/plan` | la pagina del secondo sì |
+| `POST` | `/projects/{project}/yes` | il secondo sì, con l'impronta della pagina |
+| `POST` | `/projects/{project}/change` | che cosa cambiare |
+| `POST` | `/projects/{project}/stop` | ferma |
+| `POST` | `/projects/{project}/resume` | vai avanti |
+| `POST` | `/projects/{project}/close` | chiudi, per sempre |
+| `POST` | `/projects/{project}/forget` | cancella adesso i registri delle sessioni |
+
+**Il lavoro si prende con un comando**, che `ela project show` scrive: l'ultimo commit che ha passato il controllo, in una cartella nuova, con un ramo e nessun collegamento al repository di ELA. Uno che non è passato non è offerto. Fuori da
+ELA nessun recinto tiene quel codice, e la CLI lo dice accanto.
+
+Sono del solo Core, come quelle delle domande: un nodo, un codice, una sessione e i cookie di telefono e console non le aprono.
+
+| Comando | Rotta | Esce con |
+|---|---|---|
+| `ela project new` | `POST /projects` | `0` `1` `2` `3` |
+| `ela project list` | `GET /projects` | `0` `1` `2` `3` |
+| `ela project show` | `GET /projects/{project}` | `0` `1` `2` `3` |
+| `ela project diff` | `GET /projects/{project}/diff` | `0` `1` `2` `3` |
+| `ela project model` | `GET /projects/{project}/model` | `0` `1` `2` `3` |
+| `ela project model` | `POST /projects/{project}/model` | `0` `1` `2` `3` |
+| `ela project yes` | `GET /projects/{project}/plan` | `0` `1` `2` `3` |
+| `ela project yes` | `POST /projects/{project}/yes` | `0` `1` `2` `3` |
+| `ela project change` | `POST /projects/{project}/change` | `0` `1` `2` `3` |
+| `ela project stop` | `POST /projects/{project}/stop` | `0` `1` `2` `3` |
+| `ela project resume` | `POST /projects/{project}/resume` | `0` `1` `2` `3` |
+| `ela project close` | `POST /projects/{project}/close` | `0` `1` `2` `3` |
+| `ela project forget` | `POST /projects/{project}/forget` | `0` `1` `2` `3` |
+
+Chi nomina un progetto può dirne i primi otto caratteri: l'id intero il comando lo cerca in `GET /projects`. **I due sì mostrano prima la loro pagina, intera**: in un terminale il comando chiede, fuori vuole `--confirm`, e senza non manda niente.
+
+Codici aggiunti al filo:
+
+| Codice | Membro | Quando |
+|---|---|---|
+| `project.refused` | `PROJECT_REFUSED` | ciò che si chiede a un progetto non si può fare, o non adesso: la ragione, con il suo codice, è la prima parola |
+
+| Fallimento | Eccezione | HTTP |
+|---|---|---|
+| non si può, o non adesso — `code` `project.refused` | `ProjectRefusedError` | `409` |
+| la domanda non aspetta più: il progetto è andato avanti senza di lei | `QuestionWaitsNoMoreError` | `409` |
+
+**Dove va ciò che una sessione legge** (decisione 90) è scritto in un posto solo, `ela.executive.disclosure`, e sta in tutte e due le pagine: che cosa esce, con l'indirizzo e-mail del conto e la cartella; **i due casi dell'interruttore del conto, quello
+acceso per primo**, con quanto si conserva; ciò che vale in tutti e due; quattro collegamenti, l'interruttore per primo. **ELA non dice mai com'è adesso**, perché non lo può vedere: dice che cosa l'utente ha visto e in che giorno, se glielo ha scritto in
+`ELA_CLAUDE_TRAINING_SEEN` («on 2026-01-31»); senza, dice di andare a guardare.
+
+**I registri di Claude Code** di un progetto chiuso si cancellano trenta giorni dopo, o subito se l'utente lo chiede: quelli della cartella che ha l'id del progetto nel nome, e nient'altro. La copia e i commit restano.
+
+### 8. Che cosa il Mac deve avere
+
+**La batteria.** Al dieci per cento o sotto, senza caricatore, ELA mette in un commit ciò che c'è, si ferma, e riparte da sé quando torna la corrente. **Il disco.** Lo stesso sotto un gigabyte. Si guarda prima di ogni gamba e ogni minuto mentre una va; **una lettura
+fallita non ferma niente**. Il lavoro messo via sta su un nome accanto al ramo: la sessione ritrova la copia com'era. **Quel gesto dura al più un minuto**, e ELA non fa altro: la soglia è contata su di lui. A processori pieni il Mac ha usato lo 0,9 % al
+minuto, e fra una lettura e la fine del gesto ne passano poco più di due: il doppio è il quattro per cento, e gli altri sei coprono il punto in cui macOS si spegne da sé, **che non è misurato**.
+
+**Il Mac non si addormenta da solo mentre qualcosa di un progetto va** (`caffeinate`), a corrente e a batteria; col coperchio chiuso dorme, e si riprende al risveglio. Finisce con ELA, in qualunque modo ELA finisca. Dove non si può chiedere, il lavoro va avanti.
+
+**Quanto può prendersi un comando** (decisione 99). La regola è venuta prima dei numeri: **ciò che resta all'utente dev'essere almeno il doppio di ciò che un comando può prendere fra uno sguardo e la sua fine**, alla velocità più alta misurata su
+questo Mac dentro il recinto.
+
+| Che cosa | Il limite | La velocità misurata |
+|---|---|---|
+| la memoria | tutti i suoi programmi insieme, la metà di quella del Mac | 50,2 GB al secondo |
+| i processi | la metà di quelli che all'utente restavano liberi quando è partito | 5.600 al secondo |
+| il disco | un gigabyte resta sempre, e sopra di lui quel doppio; se sopra c'è meno del doppio, il comando può prenderne metà | 12,1 GB al secondo |
+
+Ne viene ogni quanto si guarda: mai più di un secondo, e su questo Mac **settanta millesimi**. Uno sguardo ne costa tre centesimi di uno. Chi passa è finito, lui solo: **la sessione sente perché e va avanti**. E **un comando è finito quando di lui non resta niente**: un programma che
+lascia il suo gruppo finisce con lui. **Nessun limite è messo sull'utente del Mac.** Vale per ogni comando della sessione, per i test del controllo e per chi scarica.
+
+## Conseguenze
+
+**Righe riviste** — gli ADR non si riscrivono: si leggono con questo accanto, e la riga «Stato:» di ciascuno lo dice,
+con la sezione di questo ADR a cui guardare.
+
+- **ADR 0058** §5 e §6 — la regola 62 ha una quarta porta, la stanza dei progetti, e un piano ha un autore in più, `ROOM`: il piano di una gamba, che nomina il progetto e nient'altro (§6).
+
+Con questo ADR le regole di architettura diventano **ottanta**: la 80 è sua. I port diventano **quaranta**, le rotte dell'API **ottantasette**, i comandi della CLI **cinquantaquattro**, le capability **venticinque**; i
+contratti di import-linter restano **sedici**, le identità del middleware **sei**.
+
+### Ciò che questo ADR dichiara e non risolve
+
+- **La metà B non c'è**: le pagine del progetto sulla console e sul telefono, le foto di ciò che si vede, gli avvisi, i resoconti. **Per i progetti la campanella non suona**, e la CLI lo dice ogni volta che ELA comincia a lavorare da sola.
+- **Un comando che riserva tutto il disco in una chiamata sola** non si ferma in tempo: sei gigabyte in 62 millesimi, meno di uno sguardo. Lo sguardo dopo lo finisce, ma per quell'attimo il disco è pieno, e lo spazio torna quando il file si cancella.
+- **Fra il limite della memoria e la fine del comando il Mac può rallentare**: la regola lascia all'utente la sua metà, e non promette che non se ne accorga.
+- **Chi giudica può sbagliare.** Non ha scritto quel codice, ma può essere lo stesso modello; e le parole del progetto, anche fra le due righe, le legge. Ciò che tiene sono i test di tutte le tappe, i commit guardati prima, e l'occhio dell'utente dove c'è qualcosa da vedere.
+- **I test li scrive la sessione che è controllata.** Uno vuoto passa: chi giudica ha l'ordine di dirlo, e nessun programma lo prova.
+- **La forma di una chiave si riconosce per quella di fornitori noti**: una password qualunque in un file non si vede.
+- **`ela project stop` e il «ferma» del task sono la stessa fermata**, e tutti e due lasciano nella copia ciò che non è in un commit: il lavoro messo via è solo per la batteria e per il disco.
+- **Il sì al diff non c'è ancora**: viene con le pagine del progetto e con GitHub. Il lavoro resta nel repository di ELA finché l'utente non se lo prende con il suo comando (§7), ed è lui che lo decide.
+- **La copia, i commit e la frase restano** anche dopo la chiusura, e anche dopo aver cancellato i registri: le toglie l'utente, a mano.
+- **Le finestre del piano sono quelle dell'ultima volta** che una sessione le ha sentite: ELA non le chiede.
+- **Ciò che le pagine del fornitore dicono è di fine dicembre 2026.** Se cambiano, il testo di ELA resta indietro, e per questo le nomina e le collega.

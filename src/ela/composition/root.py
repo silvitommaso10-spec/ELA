@@ -29,6 +29,7 @@ from ela.composition.fences import (
     PACKAGE_SITES,
     project_ground,
     project_sessions,
+    taking,
 )
 from ela.composition.files import OpenFolders, open_folders, refuse_the_moved_policies
 from ela.composition.routes import default_route_model, every_route_names_a_model
@@ -61,6 +62,7 @@ from ela.domain import (
     AuditEvent,
     AuditEventId,
     AuditEventType,
+    ProjectId,
     RawSpeech,
     TaskId,
 )
@@ -315,6 +317,9 @@ class Ela:
     package_sites: Mapping[str, tuple[str, ...]]
     """The sites each manager of packages downloads from (M14.7, ADR 0084 §7): the same table the
     sessions are opened with, so that what the page of the yes names is what the yes opens."""
+    taking: Callable[[ProjectId, str], str]
+    """The command with which the user takes a commit of a project out of ELA (M14.7, ADR 0084
+    §7)."""
     pages: PageRoom
     """The room of the pages a task keeps between two of its steps (M13.10, ADR 0065 §3): what
     the five tools of the two browsers leave and take, and what ``GET /browser`` says waits."""
@@ -1360,6 +1365,7 @@ async def build(
         questions=questions,
         projects=projects,
         package_sites=PACKAGE_SITES,
+        taking=taking(settings),
         pages=pages,
         agents=agents,
         planner=planner,

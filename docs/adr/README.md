@@ -90,6 +90,7 @@ cambia, si scrive un nuovo ADR che sostituisce il precedente.
 | [0080](0080-the-stop-on-a-node.md) | La fermata fino al nodo: la domanda prima del punto | Proposta |
 | [0082](0082-the-page-held-on-a-node.md) | La pagina tenuta su un nodo fra due step | Proposta |
 | [0083](0083-a-session-works-on-a-project.md) | Una sessione lavora su un progetto, dentro i recinti del kernel | Proposta |
+| [0084](0084-a-project-from-a-sentence-to-its-last-stage.md) | Un progetto, dalla frase all'ultima tappa: i fatti, i due sì, il controllo | Proposta |
 
 ## Template
 

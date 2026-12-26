@@ -471,14 +471,14 @@ class ProjectLegs:
         going.commit = taken.commit
 
     async def _saved(self, going: _Going, error: ErrorMetadata) -> None:
-        """What a leg that did not end by itself leaves: its commits come out if they can, and when
-        it is the Mac that cannot go on, what is in no commit goes in one too. Neither changes why
-        the leg ended."""
+        """What a leg that did not end by itself leaves: its commits come out if they can. When it
+        is the Mac that cannot go on ELA does one short thing, and the next leg takes them out: what
+        is in no commit goes in one. Neither changes why the leg ended."""
         if going.end is None or not going.end.closed:
             return
         if error.code in (BATTERY_LOW, DISK_FULL):
             await self._sessions.put_away(going.project.id)
-        elif self._cut(going.project.id) is not None:
+        if self._cut(going.project.id) is not None:
             return  # it is stopped or closing: the copy stays, and the next leg takes it out
         taken = await self._sessions.take_out(going.project.id)
         if not isinstance(taken, ErrorMetadata):

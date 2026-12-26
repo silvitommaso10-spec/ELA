@@ -28,6 +28,7 @@ from ela.executive.ground import (
 from ela.executive.projects import Ground
 from ela.executive.roadmap import PLAN_FILES
 from ela.infrastructure.machine.agent import bundled_binary
+from ela.infrastructure.machine.fences.copies import to_take
 from ela.infrastructure.machine.fences.fetcher import SITES as PACKAGE_SITES
 from ela.infrastructure.machine.fences.fetcher import toolchain
 from ela.infrastructure.machine.fences.kernel import loaded
@@ -47,6 +48,7 @@ __all__ = [
     "claude_login",
     "project_ground",
     "project_sessions",
+    "taking",
 ]
 
 LOGIN_FOLDER: Final = "login"
@@ -103,6 +105,19 @@ def _free(folder: Path) -> int | None:
         return shutil.disk_usage(there).free
     except OSError:
         return None
+
+
+def taking(settings: Settings) -> Callable[[ProjectId, str], str]:
+    """The command with which the user takes a commit of a project out of ELA, in a folder that is
+    of that commit alone."""
+
+    def command(project: ProjectId, commit: str) -> str:
+        places = Places(
+            settings.projects_dir / project.hex, settings.claude_config_dir, settings.tools_dir
+        )
+        return to_take(places.archive, commit, f"ela-{project.hex[:8]}-{commit[:7]}")
+
+    return command
 
 
 def project_sessions(settings: Settings, stopping: asyncio.Event) -> ProjectSession:

@@ -122,7 +122,7 @@ async def every_project(ela: ElaDep) -> tuple[ProjectOut, ...]:
 @router.get("/{project}")
 async def one_project(project: UUID, ela: ElaDep) -> ProjectDetail:
     """A project, whole."""
-    return ProjectDetail.of(await ela.projects.standing(ProjectId(project)))
+    return ProjectDetail.whole(await ela.projects.standing(ProjectId(project)), ela.taking)
 
 
 @router.get("/{project}/diff")

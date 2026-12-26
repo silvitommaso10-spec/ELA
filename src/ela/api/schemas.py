@@ -12,7 +12,7 @@ Two leaf values are reused as they are: :class:`~ela.domain.ProviderUsage` and
 
 from __future__ import annotations
 
-from collections.abc import Mapping
+from collections.abc import Callable, Mapping
 from datetime import datetime
 from typing import (
     Annotated,
@@ -79,6 +79,7 @@ from ela.domain import (
     PlanWindow,
     PowerSource,
     PrivacyLevel,
+    ProjectId,
     ProviderUsage,
     Question,
     QuestionCause,
@@ -110,6 +111,7 @@ from ela.executive.standing import (
     State,
     choices_of,
     model_of,
+    passed_last,
     said_of,
     stages_of,
     windows_of,
@@ -462,16 +464,22 @@ def _named(model: type[BaseModel], entity: BaseModel) -> dict[str, Any]:
 
 class ProjectDetail(ProjectOut):
     """A project, whole: its goal and its roadmap as they were proposed last, what the sessions
-    chose by themselves, where the windows of the user's plan were, and what waits for an answer."""
+    chose by themselves, where the windows of the user's plan were, and what waits for an answer.
+    ``take`` is the command that takes the last work that passed its check out of ELA, into a new
+    folder: outside ELA nothing holds that code."""
 
     goal: str | None
     roadmap: tuple[StageOut, ...]
     choices: tuple[SessionChoice, ...]
     windows: tuple[PlanWindow, ...]
     questions: tuple[QuestionOut, ...]
+    take: str | None
 
     @classmethod
-    def of(cls, standing: ProjectStanding) -> ProjectDetail:
+    def whole(
+        cls, standing: ProjectStanding, taking: Callable[[ProjectId, str], str]
+    ) -> ProjectDetail:
+        passed = passed_last(standing.events)
         proposed = plan_of(standing.events)
         waits = waiting(standing.events, standing.questions)
         return cls(
@@ -481,6 +489,7 @@ class ProjectDetail(ProjectOut):
             choices=choices_of(standing.events),
             windows=windows_of(standing.events),
             questions=tuple(QuestionOut.of(one) for one in waits),
+            take=None if passed is None else taking(standing.project.id, passed),
         )
 
 

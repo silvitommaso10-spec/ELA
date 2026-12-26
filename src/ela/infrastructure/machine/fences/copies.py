@@ -16,6 +16,7 @@ from __future__ import annotations
 import os
 import re
 import secrets
+import shlex
 import shutil
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
@@ -37,7 +38,7 @@ from ela.ports import (
     WorkSeen,
 )
 
-__all__ = ["BUNDLE_MOST", "Copies", "Taken"]
+__all__ = ["BUNDLE_MOST", "Copies", "Taken", "to_take"]
 
 BASE: Final = "refs/heads/base"
 WORK: Final = "refs/heads/work"
@@ -51,6 +52,10 @@ AWAY: Final = "refs/heads/away"
 BUNDLE_MOST: Final = 200_000_000
 """The most bytes one way out carries: past it the work is refused, and ELA's memory is safe."""
 BUNDLE_SECONDS: Final = 300.0
+AWAY_SECONDS: Final = 60.0
+"""How long putting the work away may last. It is what ELA does when the battery ends, and the
+charge it keeps for that is counted on it (:mod:`ela.executive.ground`): past it nothing is lost,
+because the copy is as it was."""
 _COMMIT: Final = re.compile(r"[0-9a-f]{40}([0-9a-f]{24})?")
 _WRITES: Final = """\
 folder=$(/usr/bin/dirname -- "$1")
@@ -96,6 +101,21 @@ class Taken:
     why: str | None = None
     code: str = COPY_NOT_MADE
     """Which of the port's words the ``why`` is of, when there is one."""
+
+
+def to_take(archive: Path, commit: str, folder: str) -> str:
+    """What the user runs, where they want ``folder``, to have the project as it is at ``commit``.
+    A new repository with one branch and no remote: nothing in it leads back to ELA's own, where a
+    push would move the names ELA goes by."""
+    inside = ("git", "-C", folder)
+    return " && ".join(
+        shlex.join(one)
+        for one in (
+            ("git", "init", "--quiet", folder),
+            (*inside, "fetch", "--quiet", str(archive), f"{commit}:refs/heads/ela"),
+            (*inside, "checkout", "--quiet", "ela"),
+        )
+    )
 
 
 class Copies:
@@ -214,7 +234,7 @@ class Copies:
         """A commit of whatever is in the copy, on a name beside the branch: neither the branch nor
         what git was told to commit next moves."""
         ran = await self._shop.handle(
-            ("/bin/sh", "-c", _PUTS_AWAY, "away", AWAY), stop, seconds=BUNDLE_SECONDS, head=1_000
+            ("/bin/sh", "-c", _PUTS_AWAY, "away", AWAY), stop, seconds=AWAY_SECONDS, head=1_000
         )
         return Taken(_said(ran)) if ran.code == 0 else _refused(("commit",), ran)
 

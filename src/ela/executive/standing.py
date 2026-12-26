@@ -42,6 +42,7 @@ __all__ = [
     "State",
     "choices_of",
     "model_of",
+    "passed_last",
     "said_of",
     "stages_of",
     "windows_of",
@@ -149,6 +150,13 @@ def model_of(events: Sequence[ProjectEvent]) -> str | None:
     """The model the user chose last."""
     chosen = [one.fact.model for one in events if isinstance(one.fact, ModelChosen)]
     return chosen[-1] if chosen else None
+
+
+def passed_last(events: Sequence[ProjectEvent]) -> str | None:
+    """The last commit that passed its check: what the user may take out of ELA. Work that did not
+    pass is offered to nobody, because nothing looked at all of what it would start."""
+    checks = [one.fact for one in events if isinstance(one.fact, StageChecked)]
+    return next((one.commit for one in reversed(checks) if one.passed), None)
 
 
 class StageState(StrEnum):

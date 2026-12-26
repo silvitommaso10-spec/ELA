@@ -20,7 +20,9 @@ __all__ = ["CHARGE_LEAST", "DISK_LEAST", "wanting"]
 CHARGE_LEAST: Final = 10
 """Percent, on battery: at or under it ELA puts the work away and waits for the mains. The rule is
 in the milestone: twice what the Mac uses between a reading and the end of the commit, plus where
-macOS goes off by itself, up to the next five, and never under ten."""
+macOS goes off by itself, up to the next five, and never under ten. Measured (2026-12-26): with
+every core at work this Mac uses 0.9 % a minute, and from a reading to the end it is a little more
+than two."""
 DISK_LEAST: Final = 1_000_000_000
 """Bytes: under them no leg begins, and one that goes puts the work away and ends."""
 

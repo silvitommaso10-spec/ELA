@@ -7,6 +7,7 @@
   di ELA (`docs/milestones/M14.2.md`, «Il primo giro»).
   **Riletta da ADR 0060 (M14.3)** il 2026-10-09: i fatti di `browser.read` di §9 si riscrivono per il modello che legge
   la pagina, e la regola 62 ha una terza porta, la stanza delle sessioni guidate (ADR 0060 §4, §9).
+  **Rivista da ADR 0084 (M14.7)** il 2026-12-26: §5 e §6 — la regola 62 ha una quarta porta, la stanza dei progetti, e un piano un autore in più, `ROOM` (ADR 0084 §6).
 - **Data:** 2026-10-07
 - **Riferimenti spec:** §12, §13, §14, §25, §27, §33, §44, §57, §63
 - **Milestone:** M14.2

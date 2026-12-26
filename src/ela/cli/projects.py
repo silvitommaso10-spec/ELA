@@ -113,6 +113,11 @@ NO_BELL: Final = (
 )
 """Until the pages of the projects are there (M14.7): said wherever ELA begins to work alone."""
 NOT_SENT: Final = "nothing was sent: run it again with --confirm, or in a terminal, to say yes"
+TO_TAKE: Final = (
+    "to have the last work that passed its check in a new folder of yours, run this where you want "
+    "the folder. Outside ELA nothing holds that code: read it before, with "
+    "`ela project diff --whole`"
+)
 _STATES: Final = {"done": "x", "now": ">", "to do": " "}
 
 Which = Annotated[str, typer.Argument(help="The project's id, or its first eight characters.")]
@@ -246,6 +251,8 @@ def show(project: Which, as_json: Json = False) -> None:
             for one in payload["windows"]
         )
         parts.append("\n".join(["your plan, the last time a session was told", *used]))
+    if payload["take"] is not None:
+        parts.append(f"{TO_TAKE}\n  {payload['take']}")
     emit(payload, as_json, "\n\n".join([*parts, NO_BELL]))
 
 
