@@ -108,6 +108,7 @@ from ela.ports import (
     PROFILE_TASK,
     PROFILE_WINDOW,
     PROVIDER_UNAVAILABLE,
+    QUESTION_NOT_KEPT,
     SESSION_STOPPED,
     SHUT_QUIT,
     SHUT_TOLD,
@@ -123,6 +124,7 @@ from ela.ports import (
     AnotherPage,
     ApprovalAlreadyAnsweredError,
     ApprovalExpiredError,
+    AskedQuestion,
     AssignmentExpiredError,
     AssignmentHeldElsewhereError,
     AssignmentNodeBusyError,
@@ -151,6 +153,7 @@ from ela.ports import (
     Glanced,
     IdentityConflictError,
     IdGenerator,
+    KeepsQuestion,
     Landed,
     LeftSite,
     LegEnd,
@@ -198,6 +201,7 @@ __all__ = [
     "FAKE_SESSION_TOOLS",
     "FAKE_WORST_CASE",
     "FakeAgentSession",
+    "FakeLeg",
     "FakeProjectSession",
     "FakeQuestionStore",
     "FakeApprovalStore",
@@ -2880,26 +2884,40 @@ class FakeAgentSession:
         return SessionHandle(ended=asyncio.ensure_future(run()), interrupt=interrupt)
 
 
+@dataclass(frozen=True)
+class FakeLeg:
+    """How a leg of :class:`FakeProjectSession` ends, and what it asks before."""
+
+    end: LegEnd
+    asks: tuple[AskedQuestion, ...] = ()
+
+
 class FakeProjectSession:
     """Implements :class:`~ela.ports.ProjectSession` with the ends the test wrote, one a leg.
 
-    A leg waits for ``held``, when there is one, unless the project is stopped: then it ends as the
-    real one does, with :data:`~ela.ports.SESSION_STOPPED`."""
+    A leg waits for ``held``, when there is one, a copy for ``making``, and a leg that asked for
+    ``asked`` — unless the project is stopped: then it ends as the real one does, with
+    :data:`~ela.ports.SESSION_STOPPED`. A question that ``keep`` does not take is in ``unkept``."""
 
     def __init__(
         self,
-        ends: Sequence[LegEnd] = (),
+        ends: Sequence[FakeLeg] = (),
         *,
         unopened: ErrorMetadata | None = None,
         held: asyncio.Event | None = None,
+        making: asyncio.Event | None = None,
+        asked: asyncio.Event | None = None,
     ) -> None:
         self.legs: list[ProjectLeg] = []
         self.opened: list[tuple[ProjectId, str | None]] = []
         self.taken: list[ProjectId] = []
         self.checked: list[tuple[ProjectId, str]] = []
         self.stopped: list[ProjectId] = []
+        self.unkept: list[AskedQuestion] = []
         self.swept = 0
         self.held = held
+        self.making = making
+        self.asked = asked
         self._ends = list(ends)
         self._unopened = unopened
         self._stops: dict[ProjectId, asyncio.Event] = {}
@@ -2909,24 +2927,44 @@ class FakeProjectSession:
         self.opened.append((project, source))
         if again:
             return ErrorMetadata(code=COPY_NOT_MADE, message="this project has its copy already")
+        if await self._stopped(project, self.making):
+            return ErrorMetadata(code=SESSION_STOPPED, message="stopped")
         return self._unopened
 
-    async def work(self, leg: ProjectLeg) -> LegEnd:
+    async def work(self, leg: ProjectLeg, keep: KeepsQuestion) -> LegEnd:
         self.legs.append(leg)
-        stop = self._stops[leg.project] = asyncio.Event()
-        if self.held is not None:
-            waits = [asyncio.ensure_future(one.wait()) for one in (self.held, stop)]
-            try:
-                await asyncio.wait(waits, return_when=asyncio.FIRST_COMPLETED)
-            finally:
-                for one in waits:
-                    one.cancel()
-        del self._stops[leg.project]
         session = leg.resume or "session-1"
-        if stop.is_set():
-            error = ErrorMetadata(code=SESSION_STOPPED, message="stopped")
-            return LegEnd(session, "", (), error, closed=True)
-        return self._ends.pop(0) if self._ends else LegEnd(session, "done", (), None, closed=True)
+        error = ErrorMetadata(code=SESSION_STOPPED, message="stopped")
+        if await self._stopped(leg.project, self.held):
+            return LegEnd(session, "", error, closed=True)
+        if not self._ends:
+            return LegEnd(session, "done", None, closed=True)
+        one = self._ends.pop(0)
+        for question in one.asks:
+            try:
+                await keep(one.end.session_id or session, question)
+            except Exception:
+                self.unkept.append(question)
+        if one.asks and await self._stopped(leg.project, self.asked):
+            return replace(one.end, error=error)
+        if self.unkept:
+            lost = ErrorMetadata(code=QUESTION_NOT_KEPT, message="it could not be written")
+            return replace(one.end, error=lost)
+        return one.end
+
+    async def _stopped(self, project: ProjectId, held: asyncio.Event | None) -> bool:
+        """Wait for ``held``, if there is one; whether the project was stopped before it."""
+        if held is None:
+            return False
+        stop = self._stops[project] = asyncio.Event()
+        waits = [asyncio.ensure_future(one.wait()) for one in (held, stop)]
+        try:
+            await asyncio.wait(waits, return_when=asyncio.FIRST_COMPLETED)
+        finally:
+            for one in waits:
+                one.cancel()
+            del self._stops[project]
+        return stop.is_set()
 
     async def take_out(self, project: ProjectId) -> TakenWork | ErrorMetadata:
         self.taken.append(project)

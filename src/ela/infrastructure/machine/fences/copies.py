@@ -16,6 +16,7 @@ from __future__ import annotations
 import os
 import re
 import secrets
+import shutil
 from collections.abc import Mapping
 from dataclasses import dataclass
 from pathlib import Path
@@ -60,15 +61,19 @@ class Copies:
     async def open(self, source: Path | None, stop: Halt) -> Taken:
         """Make both: ELA's, from ``source`` — a repository on this Mac, only read — or empty, and
         the copy from ELA's. The commit is the one the work starts from. **Once**: over a copy that
-        is there already ELA's git would put the work back to where it began."""
+        is there already ELA's git would put the work back to where it began. What is left of one
+        that was not made to the end is no copy, and no session has ever worked in it: it is
+        thrown away."""
         places = self._shop.places
-        if os.path.lexists(places.copy / ".git"):
+        if os.path.lexists(places.copied):
             return Taken(None, "this project has its copy already")
         read = () if source is None else (source,)
         for reads, writes in (((), ()), (read, ()), ((), (places.copy,))):
             wrong = await self._shop.archive_holds(reads=reads, writes=writes)
             if wrong is not None:
                 return Taken(None, wrong)
+        for folder in (places.copy, places.archive):
+            _emptied(folder)
         born = ("init", "--quiet", "--bare", "--template=", "--initial-branch=base", ".")
         made = await self._each((born,), stop)
         if made is None:
@@ -88,7 +93,10 @@ class Copies:
                 return _refused(arguments, ran)
         # The hands may write the logs and create no folder in ``.git``: these are born with it.
         (places.copy / ".git/logs/refs/heads").mkdir(parents=True, exist_ok=True)
-        return await self._commit(BASE, stop)
+        start = await self._commit(BASE, stop)
+        if start.commit is not None:
+            places.copied.touch()
+        return start
 
     async def _begun(self, stop: Halt) -> Taken | None:
         """An empty project: a first commit with nothing in it, so that there is a base."""
@@ -209,6 +217,15 @@ class Copies:
         if ran.code != 0 or _COMMIT.fullmatch(found) is None:
             return _refused(("rev-parse", name), ran)
         return Taken(found)
+
+
+def _emptied(folder: Path) -> None:
+    """Throw away what is in ``folder``. A link is taken away, and not what it leads to."""
+    for one in folder.iterdir():
+        if one.is_dir() and not one.is_symlink():
+            shutil.rmtree(one)
+        else:
+            one.unlink()
 
 
 def _said(ran: Ran) -> str:

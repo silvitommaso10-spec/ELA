@@ -50,7 +50,7 @@ fa partire niente** (`project.fence_not_held`), e dove il kernel non ha recinti 
 **Il marchio è l'id del progetto**, `ela.fence.<recinto>.<32 cifre>`: non è un segreto, e così ciò che un crash di ELA lascia vivo si ritrova dal
 progetto, senza niente da ricordare. È anche come si finisce una sessione: un figlio può lasciare il suo gruppo, un recinto no. ELA uccide chi risponde al
 marchio, appena lo trova, finché non risponde nessuno per venticinque giri di fila; dopo dieci secondi l'esito è «non chiuso», e mai «chiuso» (`project.not_closed`). Anche una catena
-di programmi che rinascono finisce così. **Un «ferma» dura finché la gamba è finita**: ciò che stava per partire è finito anche lui. E dopo aver tirato fuori il lavoro si chiude di nuovo.
+di programmi che rinascono finisce così. **Un «ferma» dura finché la gamba è finita**: ciò che stava per partire è finito anche lui. Lo sentono allo stesso modo la copia, mentre si fa, e il lavoro, mentre ne esce. E dopo aver tirato fuori il lavoro si chiude di nuovo.
 
 Tre limiti della domanda, misurati: su un percorso che non c'è il kernel dice «no» a chiunque, quindi si chiede di percorsi che ci sono; una
 stringa del profilo oltre circa mille caratteri non si legge, quindi un percorso ne ha al più cinquecento; e **sulla rete la domanda sa solo se è aperta
@@ -86,7 +86,8 @@ parte del sì al progetto, che è del secondo blocco.
 ### 6. La copia, e come ne esce il lavoro
 
 **ELA non lancia mai il suo git su una copia che la sessione ha toccato**: un repository porta programmi nella sua configurazione, e git li avvia. La copia la fa
-una volta il git di ELA, dal niente, e una seconda volta è rifiutata; da lì la usano solo le mani. Il lavoro esce come **un fascio che le mani scrivono sulla loro uscita** — oggetti e un nome, nessuna
+una volta il git di ELA, dal niente, e una seconda volta è rifiutata; da lì la usano solo le mani. **Fatta vuol dire fatta fino in fondo**: lo dice un file di ELA, scritto per ultimo e fuori da ogni recinto. Ciò che resta di una copia
+interrotta si butta e si rifà, e senza quel file nessuna gamba parte. Il lavoro esce come **un fascio che le mani scrivono sulla loro uscita** — oggetti e un nome, nessuna
 configurazione, e nessuna di quelle che le mani si sono scritte in casa —, letto con un tetto, e il repository di ELA lo prende controllando gli oggetti, in un recinto che la copia non la vede.
 
 **Una tappa controllata non si riscrive.** Il repository di ELA ha tre nomi: `base`, da dove il progetto è partito; `work`, l'ultimo lavoro uscito; e `checked`, l'ultimo commit che ha passato il suo controllo, che scrive
@@ -127,7 +128,7 @@ Claude Code scrive accanto ai messaggi non arriva a nessuno: può avere dentro p
 | `fetch` | `fetch` | chiede un pacchetto a chi scarica (§5) |
 | `ask` | nessun processo | si ferma e chiede all'utente (§9) |
 
-**Come finisce una gamba**: da sé, o con uno di questi codici e nessun altro. `project.copy_not_made` e `project.work_rewritten` non sono di una gamba: sono della copia, quando si fa e quando il lavoro ne esce.
+**Come finisce una gamba**: da sé, o con uno di questi codici e nessun altro. `project.work_rewritten` non è di una gamba: è della copia, quando il lavoro ne esce. `project.copy_not_made` è della copia, e di una gamba solo quando una copia fatta fino in fondo non c'è.
 
 | Codice | Che cosa vuol dire |
 |---|---|
@@ -146,6 +147,7 @@ Claude Code scrive accanto ai messaggi non arriva a nessuno: può avere dentro p
 | `project.session_broke` | è finita senza dire che aveva finito |
 | `project.stopped` | l'ha fermata ELA |
 | `project.not_closed` | qualcosa di lei è ancora vivo |
+| `project.question_not_kept` | ha chiesto, e la domanda non si è potuta scrivere |
 
 Il costo che Claude Code dichiara è di **tutta** la sessione, resta scritto e non è addebitato a nessuno.
 
@@ -161,7 +163,8 @@ non sa dire «solo da questo Mac»: finché dura, ELA guarda dove ascolta, e lo 
 
 ### 9. La domanda, e la ripresa
 
-**Nessuno aspetta una risposta.** Una sessione che chiede finisce la sua gamba, e il suo processo se ne va; resta una riga. Così una domanda regge un riavvio di ELA, uno del Mac, e
+**Nessuno aspetta una risposta.** Una sessione che chiede finisce la sua gamba, e il suo processo se ne va; resta una riga, **scritta prima che la sessione senta «è registrata»**. Se
+non si può scrivere, la sessione sente che nessuno la leggerà, e la gamba finisce con `project.question_not_kept`. Così una domanda regge un riavvio di ELA, uno del Mac, e
 qualunque numero di giorni, e **lasciata lì non diventa né un sì né un no**: non scade. Le cause sono due, e nessun'altra: il piano non si può tenere com'è, o serve qualcosa che sta
 fuori dal recinto. Al più quattro per gamba, con un testo inerte e tagliato.
 
@@ -231,7 +234,7 @@ sedicesimo di `CRITICAL_PACKAGES`: cento per cento dei rami, anche dove non c'è
 - **Una sessione che tace non ha un termine**: se Claude Code resta vivo e muto, il progetto è occupato finché ELA non chiude. Quanto può tacere si decide nel secondo blocco.
 - **Una chiamata a pagamento può esserci stata** quando ELA ferma una sessione oltre la finestra: è quella che glielo dice.
 - **Un registro che non c'è più, e una sessione nuova che finisce male**: al prossimo avvio ne parte un'altra ancora, perché le risposte sono della prima.
-- **Le domande si scrivono alla fine della gamba**: se in quel momento il database non scrive, quelle domande si perdono, e restano nel registro della sessione. Se cade l'audit dopo una risposta, la risposta c'è e il lavoro riparte al prossimo avvio.
+- **Una domanda è scritta prima della sua riga di audit**: se l'audit in quel momento non scrive, la riga arriva alla fine della gamba, prima della sua. Se ELA cade in mezzo, la domanda c'è e la sua riga no. Se cade l'audit dopo una risposta, la risposta c'è e il lavoro riparte al prossimo avvio.
 - **Ciò che un crash ha lasciato vivo e non si chiude**, all'avvio, ELA lo conta e non lo dice ancora a nessuno; la gamba dopo di quel progetto si ferma con `project.not_closed`.
 - **L'indirizzo e-mail del conto arriva al modello**, e la cartella con l'id del progetto (§7): lo fa Claude Code.
 - **Tutto regge su Seatbelt**, che Apple dice deprecato e che i programmi del sistema usano, e su ciò che la versione del lock scrive: i test col binario vero lo rifanno a ogni giro sul Mac.

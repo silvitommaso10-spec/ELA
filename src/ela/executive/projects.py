@@ -2,9 +2,10 @@
 §9).
 
 **Nobody waits for an answer.** A session that asks ends its leg and its process goes; what is
-left is a row in the store of the questions. It holds through a restart of ELA, one of the Mac,
-and any number of days, and left alone it becomes neither a yes nor a no. When every question of a
-session has its answer, a new leg goes on from the same session, with the same model.
+left is a row in the store of the questions, **written before the session hears that it is**. It
+holds through a restart of ELA, one of the Mac, and any number of days, and left alone it becomes
+neither a yes nor a no. When every question of a session has its answer, a new leg goes on from the
+same session, with the same model.
 
 **An answer is never lost, and may be told twice**: it is marked as heard only when the leg that
 carried it ended by itself. A leg cut short — ELA closed, the plan's window used up — leaves it to
@@ -38,9 +39,11 @@ from ela.ports import (
     RECORD_GONE,
     SESSION_BROKE,
     SESSION_STOPPED,
+    AskedQuestion,
     AuditLog,
     Clock,
     IdGenerator,
+    KeepsQuestion,
     LegEnd,
     ProjectLeg,
     ProjectSession,
@@ -72,6 +75,7 @@ _RECORD_LOST: Final = (
     "git log to see where the work is, then go on from there."
 )
 _ACTOR: Final = Actor(id="executive.projects", kind=ActorKind.SYSTEM)
+_CLOSING: Final = ErrorMetadata(code=SESSION_STOPPED, message="ELA is closing")
 
 
 def answers_told(answers: Sequence[Question]) -> str:
@@ -99,6 +103,7 @@ class ProjectRoom:
         self._ids = ids
         self._turns: dict[ProjectId, asyncio.Lock] = {}
         self._legs: dict[asyncio.Task[None], ProjectId] = {}
+        self._copying: set[ProjectId] = set()
         self._going: set[str] = set()
         self._closing = False
 
@@ -107,7 +112,15 @@ class ProjectRoom:
     ) -> ErrorMetadata | None:
         """Make the project's copy, and start its first leg; or why there is no copy."""
         async with self._turns.setdefault(project, asyncio.Lock()):
-            wrong = await self._sessions.open(project, source)
+            if self._closing:
+                return _CLOSING
+            self._copying.add(project)
+            try:
+                wrong = await self._sessions.open(project, source)
+            finally:
+                self._copying.discard(project)
+        if wrong is None and self._closing:
+            return _CLOSING
         if wrong is None:
             self._start(ProjectLeg(project, prompt, INSTRUCTIONS, model))
         return wrong
@@ -141,11 +154,12 @@ class ProjectRoom:
         return left
 
     async def stopped(self) -> None:
-        """ELA is closing: no leg starts any more, those that run are ended, and what they had to
-        say is written. Returns when nothing of them is left."""
+        """ELA is closing: no leg and no copy starts any more, those that run are ended, and what
+        the legs had to say is written. Returns when nothing of them is left."""
         self._closing = True
         legs = dict(self._legs)
-        stops = [asyncio.ensure_future(self._sessions.stop(one)) for one in set(legs.values())]
+        going = {*legs.values(), *self._copying}
+        stops = [asyncio.ensure_future(self._sessions.stop(one)) for one in going]
         for waited in (stops, legs):  # every one ends, and only then is what went wrong said
             if waited:
                 await asyncio.wait(waited)
@@ -160,22 +174,26 @@ class ProjectRoom:
         """One leg, from its turn to its row in the audit; ``told`` are the questions whose answers
         it carries.
 
-        While the leg writes what it asked nobody starts another for its session: a question
-        answered at once would go without the one written after it. It is this leg that looks, when
-        it is over, at what was answered meanwhile."""
+        While the leg is going nobody starts another for its session: a question answered at once
+        would go without the one written after it. It is this leg that looks, when it is over, at
+        what was answered meanwhile."""
         mine = set() if leg.resume is None else {leg.resume}
+        asked: list[QuestionId] = []
+        late: list[AuditEvent] = []
+        keep = self._keeps(leg, mine, asked, late)
         try:
             async with self._turns.setdefault(leg.project, asyncio.Lock()):
                 begun = self._clock.now()
-                end = await self._worked(leg)
+                end = await self._worked(leg, keep)
                 gone = leg.resume is not None and _code(end) == RECORD_GONE
                 if gone:
                     prompt = f"{_RECORD_LOST}\n\n{leg.prompt}"
-                    end = await self._worked(replace(leg, prompt=prompt, resume=None))
+                    end = await self._worked(replace(leg, prompt=prompt, resume=None), keep)
                 if end.session_id is not None:
                     mine.add(end.session_id)
                     self._going.add(end.session_id)
-                asked = await self._kept(leg, end)
+                for event in late:
+                    await self._audit.append(event)
                 if told and end.error is None:
                     await self._questions.mark_heard(told, now=self._clock.now())
                 seconds = (self._clock.now() - begun).total_seconds()
@@ -207,50 +225,62 @@ class ProjectRoom:
             for session_id in sorted(mine):
                 await self.go_on(session_id)
 
-    async def _worked(self, leg: ProjectLeg) -> LegEnd:
+    async def _worked(self, leg: ProjectLeg, keep: KeepsQuestion) -> LegEnd:
         """The leg; nothing starts once ELA is closing."""
         if self._closing:
-            error = ErrorMetadata(code=SESSION_STOPPED, message="ELA is closing")
-            return LegEnd(leg.resume, "", (), error, closed=True)
+            return LegEnd(leg.resume, "", _CLOSING, closed=True)
         try:
-            return await self._sessions.work(leg)
+            return await self._sessions.work(leg, keep)
         except Exception as error:  # nobody waits for a leg: what it could not say, the audit does
             broke = ErrorMetadata(code=SESSION_BROKE, message=type(error).__name__)
-            return LegEnd(None, "", (), broke, closed=await self._sessions.stop(leg.project))
+            return LegEnd(None, "", broke, closed=await self._sessions.stop(leg.project))
 
-    async def _kept(self, leg: ProjectLeg, end: LegEnd) -> list[QuestionId]:
-        """The questions of the leg, stored, each with its row in the audit."""
-        kept: list[QuestionId] = []
-        for one in end.questions if end.session_id is not None else ():
+    def _keeps(
+        self,
+        leg: ProjectLeg,
+        mine: set[str],
+        asked: list[QuestionId],
+        late: list[AuditEvent],
+    ) -> KeepsQuestion:
+        """What writes the questions of ``leg`` while it goes. Its row in the audit comes with it:
+        a question that is written is one, and a row the audit could not take waits in ``late`` for
+        the end of the leg."""
+
+        async def keep(session_id: str, one: AskedQuestion) -> None:
+            mine.add(session_id)
+            self._going.add(session_id)
             now = self._clock.now()
             question = Question(
                 id=QuestionId(self._ids.new_uuid()),
                 created_at=now,
                 project_id=leg.project,
-                session_id=end.session_id or "",
+                session_id=session_id,
                 model=leg.model,
                 cause=one.cause,
                 text=one.text,
                 choices=one.choices,
             )
             await self._questions.add(question)
-            await self._audit.append(
-                AuditEvent(
-                    id=AuditEventId(self._ids.new_uuid()),
-                    created_at=now,
-                    event_type=AuditEventType.QUESTION_ASKED,
-                    actor=_ACTOR,
-                    summary="project: a session asked the user",
-                    payload={
-                        "question_id": str(question.id),
-                        "project_id": str(leg.project),
-                        "session_id": end.session_id,
-                        "cause": one.cause.value,
-                    },
-                )
+            asked.append(question.id)
+            event = AuditEvent(
+                id=AuditEventId(self._ids.new_uuid()),
+                created_at=now,
+                event_type=AuditEventType.QUESTION_ASKED,
+                actor=_ACTOR,
+                summary="project: a session asked the user",
+                payload={
+                    "question_id": str(question.id),
+                    "project_id": str(leg.project),
+                    "session_id": session_id,
+                    "cause": one.cause.value,
+                },
             )
-            kept.append(question.id)
-        return kept
+            try:
+                await self._audit.append(event)
+            except Exception:
+                late.append(event)
+
+        return keep
 
     async def _taken_out(self, project: ProjectId, end: LegEnd) -> dict[str, str]:
         """The session's last commit, out of its copy: nothing when it did not work, or when ELA is

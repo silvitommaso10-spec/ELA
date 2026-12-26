@@ -453,7 +453,8 @@ async def test_a_question_that_could_not_be_written_is_said_and_ends_the_leg(
     end = await session.work()
     assert heard == [NOT_RECORDED, False] and NOT_RECORDED != RECORDED
     assert (code(end), end.session_id) == (QUESTION_NOT_KEPT, "s-1")
-    assert end.error is not None and "Which colour?" not in end.error.message
+    assert end.error is not None
+    assert end.error.message == "a question of the session could not be written: OSError"
 
 
 async def test_a_question_of_a_session_with_no_name_is_not_one_ela_can_bring_back(

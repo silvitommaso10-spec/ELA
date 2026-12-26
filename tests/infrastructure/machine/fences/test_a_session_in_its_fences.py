@@ -78,9 +78,10 @@ class Session:
         projects = bench.places.project.parent
         self.port = FencedProjectSession(projects, lambda _: bench.shop, {}, leave=sites.leave)
         self.asked: list[AskedQuestion] = []
+        self.named: list[str] = []
 
     async def keep(self, session: str, one: AskedQuestion) -> None:
-        assert session and session not in told(self)  # its name, and not a word it said
+        self.named.append(session)
         self.asked.append(one)
 
     async def work(self, prompt: str = "begin", *, resume: str | None = None) -> LegEnd:
@@ -133,7 +134,7 @@ async def test_a_session_works_asks_goes_away_and_goes_on_from_the_answer(
     assert first.error is None, first.error
     assert first.closed is True
     question = AskedQuestion(QuestionCause.OUTSIDE_NEEDED, "Which colour?", ("red", "green"))
-    assert session.asked == [question]
+    assert session.asked == [question] and session.named == [first.session_id]
     assert first.session_id is not None and first.declared_cost is not None
     assert len(session.claude.messages) == 3  # the turn stopped at the question
     taken = await session.port.take_out(session.project)

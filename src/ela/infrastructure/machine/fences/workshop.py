@@ -65,6 +65,12 @@ class Places:
         return self.project / "copy"
 
     @property
+    def copied(self) -> Path:
+        """The file that is there once the copy was made **to the end**: a folder with a ``.git``
+        may be what a stop, a crash or a full disk left of one. No fence opens it."""
+        return self.project / "copied"
+
+    @property
     def scratch(self) -> Path:
         """The hands' temporary folder, with an empty home inside."""
         return self.project / "scratch"

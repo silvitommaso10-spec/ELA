@@ -189,6 +189,7 @@ __all__ = [
     "Invocation",
     "KILLED",
     "KILLED_NAME",
+    "KeepsQuestion",
     "LATER_GESTURE",
     "LIMITS_REACHED",
     "LISTEN_DENIED_BY_SYSTEM",
@@ -270,6 +271,7 @@ __all__ = [
     "ProviderRegistryPort",
     "QUESTION",
     "QUESTIONS",
+    "QUESTION_NOT_KEPT",
     "QuestionAlreadyAnsweredError",
     "QuestionStore",
     "RECORD_GONE",
@@ -4225,8 +4227,11 @@ LOGIN_EXPIRED: Final = "project.login_expired"
 NO_NETWORK: Final = "project.no_network"
 PROVIDER_BUSY: Final = "project.provider_busy"
 COPY_NOT_MADE: Final = "project.copy_not_made"
-"""The copy of the project could not be made, or its work could not be taken out: no leg ends with
-it, it is what :meth:`ProjectSession.open` and :meth:`ProjectSession.take_out` say."""
+"""The copy of the project could not be made, or its work could not be taken out: it is what
+:meth:`ProjectSession.open` and :meth:`ProjectSession.take_out` say, and a leg where there is no
+copy that was made to the end."""
+QUESTION_NOT_KEPT: Final = "project.question_not_kept"
+"""The session asked, and the question could not be written: the session heard so, and stopped."""
 WORK_REWRITTEN: Final = "project.work_rewritten"
 """The work does not go on from the last stage that passed its check, or from the start of the
 project when none has: nothing of it is taken (decision 92 of M14.7)."""
@@ -4252,6 +4257,7 @@ PROJECT_CODES: Final = frozenset(
         NO_NETWORK,
         PLAN_UNKNOWN,
         PROVIDER_BUSY,
+        QUESTION_NOT_KEPT,
         RECORD_GONE,
         SESSION_BROKE,
         SESSION_STOPPED,
@@ -4287,18 +4293,22 @@ class AskedQuestion:
     choices: tuple[str, ...]
 
 
+KeepsQuestion = Callable[[str, AskedQuestion], Awaitable[None]]
+"""What writes a question where the user will find it, with the name of the session that asked: it
+returns once it is written, and raises if it is not. The session hears nothing before it."""
+
+
 @dataclass(frozen=True, slots=True)
 class LegEnd:
     """How a leg ended, and what the kernel says is left of it.
 
-    ``error`` is ``None`` when the session ended its turn: by itself, or because it asked
-    ``questions`` and stopped there. ``text`` is the session's last words — content from outside.
+    ``error`` is ``None`` when the session ended its turn: by itself, or because it asked and
+    stopped there. ``text`` is the session's last words — content from outside.
     ``declared_cost`` is what Claude Code says the whole session cost so far: declared, charged to
     nobody. ``returns_at`` is when a window that is used up comes back."""
 
     session_id: str | None
     text: str
-    questions: tuple[AskedQuestion, ...]
     error: ErrorMetadata | None
     closed: bool
     declared_cost: str | None = None
@@ -4324,8 +4334,9 @@ class ProjectSession(Protocol):
         """Make the copy the session will work in: of ``source``, a repository of this Mac that is
         only read, or empty. Once: over a copy that is there it is refused, and nothing changes."""
 
-    async def work(self, leg: ProjectLeg) -> LegEnd:
-        """Run one leg to its end: no process of it is left, or ``closed`` says so."""
+    async def work(self, leg: ProjectLeg, keep: KeepsQuestion) -> LegEnd:
+        """Run one leg to its end: no process of it is left, or ``closed`` says so. What it asks is
+        given to ``keep`` first, and only then is the session told that it was recorded."""
 
     async def take_out(self, project: ProjectId) -> TakenWork | ErrorMetadata:
         """The session's last commit, out of the copy and into ELA's own repository: it goes on
@@ -4336,8 +4347,9 @@ class ProjectSession(Protocol):
         from now on no work that does not go on from it is taken."""
 
     async def stop(self, project: ProjectId) -> bool:
-        """End every process of this project, whoever started it, and return when the leg that was
-        going is over: nothing of it starts after. Whether nobody is left."""
+        """End every process of this project, whoever started it, and return when what was going —
+        a leg, a copy, the work coming out — is over: nothing of it starts after. Whether nobody is
+        left."""
 
     async def sweep(self) -> int:
         """At start-up, what a crash left alive: ended. Answers of how many projects something

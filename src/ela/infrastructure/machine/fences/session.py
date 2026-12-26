@@ -6,8 +6,9 @@ where the kernel holds it. The binary is the one the lock names, unmodified.
 
 **Nothing is said to it before the kernel has answered**: the program is started, ELA asks whether
 its process is in the fence, whether the login is a subscription and whether the model is there,
-and only then sends the first message. **The question ends the leg**: the tool answers, a hook stops
-the turn, the process goes; the next leg resumes the same session with the answer.
+and only then sends the first message. **The question ends the leg**: it is written, the tool
+answers, a hook stops the turn, the process goes; the next leg resumes the same session with the
+answer.
 """
 
 from __future__ import annotations
@@ -16,7 +17,7 @@ import asyncio
 import contextlib
 import os
 import shlex
-from collections.abc import Callable, Mapping
+from collections.abc import AsyncIterator, Callable, Mapping
 from pathlib import Path
 from typing import Any, Final
 from uuid import UUID
@@ -55,9 +56,10 @@ from ela.ports import (
     LOGIN_EXPIRED,
     NO_FENCE,
     NOT_CLOSED,
+    QUESTION_NOT_KEPT,
     SESSION_BROKE,
     SESSION_STOPPED,
-    AskedQuestion,
+    KeepsQuestion,
     LegEnd,
     ProjectLeg,
     TakenWork,
@@ -76,11 +78,17 @@ _NOT_CLOSED: Final = ErrorMetadata(
 NO_RECORD: Final = "No conversation found with session ID"
 """What Claude Code leaves with when it is told to go on from a session it has no record of."""
 RECORDED: Final = "The question is recorded. The answer will come as the next message."
+NOT_RECORDED: Final = (
+    "The question could NOT be recorded: nobody will read it. Your work stops here for now."
+)
+NAMED_SECONDS: Final = 5.0
+"""How long a question waits for the name of its session, which is in the session's first message:
+before every tool, and read by another task. One without a name could not have its answer."""
 
 
 class _Stop:
     """The stop of one project's work: raised once, heard by every program that runs for it. It is
-    ``over`` when the leg it stops has closed what it started, and starts nothing more."""
+    ``over`` when what it stops has closed what it started, and starts nothing more."""
 
     def __init__(self) -> None:
         self._raised = asyncio.Event()
@@ -94,6 +102,44 @@ class _Stop:
 
     async def stopped(self) -> None:
         await self._raised.wait()
+
+
+class _Questions:
+    """What one leg asks. **A question is written before the session hears that it is** (decision 94
+    of M14.7): one that could not be is said to be lost, to the session and by the leg."""
+
+    def __init__(self, keep: KeepsQuestion) -> None:
+        self._keep = keep
+        self._session: str | None = None
+        self._named = asyncio.Event()
+        self._one_at_a_time = asyncio.Lock()
+        self._kept = 0
+        self.lost: ErrorMetadata | None = None
+
+    def named(self, session: str) -> None:
+        self._session = session
+        self._named.set()
+
+    def asked(self) -> bool:
+        """Whether the turn ends here: there is something to answer, or something that was lost."""
+        return self._kept > 0 or self.lost is not None
+
+    async def ask(self, arguments: Mapping[str, Any]) -> str:
+        question = asked(arguments)
+        if isinstance(question, str):
+            return question
+        async with self._one_at_a_time:
+            if self._kept >= QUESTIONS_MOST:
+                return f"not asked: {QUESTIONS_MOST} questions are waiting already"
+            try:
+                await asyncio.wait_for(self._named.wait(), NAMED_SECONDS)
+                await self._keep(str(self._session), question)
+            except Exception as error:  # whatever it was, nobody will read it
+                why = f"a question of the session could not be written: {type(error).__name__}"
+                self.lost = ErrorMetadata(code=QUESTION_NOT_KEPT, message=why)
+                return NOT_RECORDED
+            self._kept += 1
+        return RECORDED
 
 
 class FencedProjectSession:
@@ -119,37 +165,45 @@ class FencedProjectSession:
         wrong = shop.prepare()
         if wrong is not None:
             return ErrorMetadata(code=FENCE_NOT_HELD, message=wrong)
-        try:
-            made = await Copies(shop).open(None if source is None else Path(source), _Stop())
-        except (OSError, ValueError) as error:  # a path no fence can name is a ValueError
-            return ErrorMetadata(code=COPY_NOT_MADE, message=f"{type(error).__name__}: {error}")
-        if made.commit is None:
-            return ErrorMetadata(code=COPY_NOT_MADE, message=made.why or "")
-        return None
+        async with self._stoppable(project) as stop:
+            try:
+                made = await Copies(shop).open(None if source is None else Path(source), stop)
+            except (OSError, ValueError) as error:  # a path no fence can name is a ValueError
+                made = Taken(None, f"{type(error).__name__}: {error}")
+        return _why_not(made, stop)
 
     async def take_out(self, project: ProjectId) -> TakenWork | ErrorMetadata:
         """And closed again: a git of ELA's has just run in the hands' fence, over the copy."""
         shop = self._workshop(project)
-        try:
-            taken = await Copies(shop).take_out(_Stop())
-        except OSError as error:  # a disk that is full
-            taken = Taken(None, f"{type(error).__name__}: {error.strerror}")
-        finally:
-            closed = await shop.close()
+        async with self._stoppable(project) as stop:
+            try:
+                taken = await Copies(shop).take_out(stop)
+            except OSError as error:  # a disk that is full
+                taken = Taken(None, f"{type(error).__name__}: {error.strerror}")
+            finally:
+                closed = await shop.close()
         if not closed:
             return _NOT_CLOSED
-        if taken.commit is None:
-            return ErrorMetadata(code=taken.code, message=taken.why or "")
-        return TakenWork(taken.commit)
+        return _why_not(taken, stop) or TakenWork(str(taken.commit))
 
     async def mark_checked(self, project: ProjectId, commit: str) -> ErrorMetadata | None:
+        async with self._stoppable(project) as stop:
+            try:
+                marked = await Copies(self._workshop(project)).mark_checked(commit, stop)
+            except OSError as error:
+                marked = Taken(None, f"{type(error).__name__}: {error.strerror}")
+        return _why_not(marked, stop)
+
+    @contextlib.asynccontextmanager
+    async def _stoppable(self, project: ProjectId) -> AsyncIterator[_Stop]:
+        """What ELA does for ``project`` inside this, :meth:`stop` reaches, and waits for the end
+        of: one that is cancelled is over too, and nobody waits for it for ever."""
+        stop = self._stops[project] = _Stop()
         try:
-            marked = await Copies(self._workshop(project)).mark_checked(commit, _Stop())
-        except OSError as error:
-            marked = Taken(None, f"{type(error).__name__}: {error.strerror}")
-        if marked.commit is None:
-            return ErrorMetadata(code=marked.code, message=marked.why or "")
-        return None
+            yield stop
+        finally:
+            self._stops.pop(project, None)
+            stop.over.set()
 
     async def stop(self, project: ProjectId) -> bool:
         shop = self._workshop(project)
@@ -171,24 +225,22 @@ class FencedProjectSession:
                 left += not await self._workshop(ProjectId(UUID(folder.name))).close()
         return left
 
-    async def work(self, leg: ProjectLeg) -> LegEnd:
+    async def work(self, leg: ProjectLeg, keep: KeepsQuestion) -> LegEnd:
         shop = self._workshop(leg.project)
-        stop = self._stops[leg.project] = _Stop()
-        try:
-            end = await self._ready_and_run(shop, leg, stop)
-        except OSError as error:
-            end = _nothing_ran(
-                ErrorMetadata(code=SESSION_BROKE, message=f"it did not start: {error}")
-            )
-        finally:
+        async with self._stoppable(leg.project) as stop:
             try:
+                end = await self._ready_and_run(shop, leg, _Questions(keep), stop)
+            except OSError as error:
+                end = _nothing_ran(
+                    ErrorMetadata(code=SESSION_BROKE, message=f"it did not start: {error}")
+                )
+            finally:
                 closed = await shop.close()
-            finally:  # a leg that is cancelled is over too: nobody waits for it for ever
-                self._stops.pop(leg.project, None)
-                stop.over.set()
         return end if closed else _still_alive(end)
 
-    async def _ready_and_run(self, shop: Workshop, leg: ProjectLeg, stop: _Stop) -> LegEnd:
+    async def _ready_and_run(
+        self, shop: Workshop, leg: ProjectLeg, questions: _Questions, stop: _Stop
+    ) -> LegEnd:
         unready = await self._unready(shop)
         if unready is not None:
             return _nothing_ran(unready)
@@ -198,7 +250,7 @@ class FencedProjectSession:
                 return _nothing_ran(_STOPPED)
             if wrong is not None:
                 return _nothing_ran(ErrorMetadata(code=FENCE_NOT_HELD, message=wrong))
-            return await self._run(shop, leg, out, stop)
+            return await self._run(shop, leg, out, questions, stop)
 
     async def _unready(self, shop: Workshop) -> ErrorMetadata | None:
         """What keeps a leg from starting, before anything starts. First nobody is left who could
@@ -208,12 +260,15 @@ class FencedProjectSession:
         wrong = shop.prepare()
         if wrong is not None:
             return ErrorMetadata(code=FENCE_NOT_HELD, message=wrong)
+        if not shop.places.copied.is_file():
+            return ErrorMetadata(code=COPY_NOT_MADE, message="there is no copy of this project")
         if not is_kept(shop.places.configuration):
             return ErrorMetadata(code=LOGIN_EXPIRED, message="there is no login of Claude yet")
         return None
 
-    async def _run(self, shop: Workshop, leg: ProjectLeg, out: WayOut, stop: _Stop) -> LegEnd:
-        questions: list[AskedQuestion] = []
+    async def _run(
+        self, shop: Workshop, leg: ProjectLeg, out: WayOut, questions: _Questions, stop: _Stop
+    ) -> LegEnd:
         launcher = _launcher(shop, out)
         client = ClaudeSDKClient(_options(shop, leg, launcher, questions, self._hands(shop), stop))
         said, text, session, cost = Said(), "", None, None
@@ -227,8 +282,10 @@ class FencedProjectSession:
                 await client.query(leg.prompt)
                 async for message in client.receive_response():
                     if isinstance(message, SystemMessage) and message.subtype == "init":
-                        # A question is worth keeping even when the leg ends badly after it.
+                        # The name a question is written with: it holds however the leg ends.
                         session = message.data.get("session_id")
+                        if isinstance(session, str):
+                            questions.named(session)
                     if isinstance(message, ResultMessage):
                         said.failed, said.subtype = message.is_error, message.subtype
                         said.status, session = message.api_error_status, message.session_id
@@ -249,12 +306,13 @@ class FencedProjectSession:
         error, returns = error_of(said)
         if refused is not None:
             error, returns = refused, None
+        elif questions.lost is not None:
+            error, returns = questions.lost, None
         elif stop.is_raised():
             error, returns = _STOPPED, None
         return LegEnd(
             session_id=session,
             text=text,
-            questions=tuple(questions),
             error=error,
             closed=True,
             declared_cost=None if cost is None else str(cost),
@@ -333,14 +391,14 @@ def _options(
     shop: Workshop,
     leg: ProjectLeg,
     launcher: Path,
-    questions: list[AskedQuestion],
+    questions: _Questions,
     hands: Hands,
     stop: _Stop,
 ) -> ClaudeAgentOptions:
     def offered(one: Gesture) -> Any:
         async def gesture(arguments: dict[str, Any]) -> dict[str, Any]:
             if one is ASK:
-                text = _ask(arguments, questions)
+                text = await questions.ask(arguments)
             else:
                 text = await hands.do(one.name, arguments, stop)
             return {"content": [{"type": "text", "text": text}]}
@@ -349,7 +407,7 @@ def _options(
 
     async def after_asking(_input: Any, _use: str | None, _context: Any) -> dict[str, Any]:
         """The turn ends when there is a question to answer; a refused one lets it go on."""
-        return {"continue_": not questions, "stopReason": "waiting for the answer"}
+        return {"continue_": not questions.asked(), "stopReason": "waiting for the answer"}
 
     gestures = (*GESTURES, ASK)
     return ClaudeAgentOptions(
@@ -376,14 +434,14 @@ def _options(
     )
 
 
-def _ask(arguments: Mapping[str, Any], questions: list[AskedQuestion]) -> str:
-    question = asked(arguments)
-    if isinstance(question, str):
-        return question
-    if len(questions) >= QUESTIONS_MOST:
-        return f"not asked: {QUESTIONS_MOST} questions are waiting already"
-    questions.append(question)
-    return RECORDED
+def _why_not(done: Taken, stop: _Stop) -> ErrorMetadata | None:
+    """Why a gesture on the repositories gave nothing, or ``None``: that ELA stopped it comes before
+    what a git that was stopped looks like."""
+    if done.commit is not None:
+        return None
+    if stop.is_raised():
+        return _STOPPED
+    return ErrorMetadata(code=done.code, message=done.why or "")
 
 
 class NoProjects:
@@ -396,7 +454,7 @@ class NoProjects:
     async def open(self, project: ProjectId, source: str | None) -> ErrorMetadata | None:
         return self._error
 
-    async def work(self, leg: ProjectLeg) -> LegEnd:
+    async def work(self, leg: ProjectLeg, keep: KeepsQuestion) -> LegEnd:
         return _nothing_ran(self._error)
 
     async def take_out(self, project: ProjectId) -> TakenWork | ErrorMetadata:
@@ -413,14 +471,13 @@ class NoProjects:
 
 
 def _nothing_ran(error: ErrorMetadata) -> LegEnd:
-    return LegEnd(session_id=None, text="", questions=(), error=error, closed=True)
+    return LegEnd(session_id=None, text="", error=error, closed=True)
 
 
 def _still_alive(end: LegEnd) -> LegEnd:
     return LegEnd(
         session_id=end.session_id,
         text=end.text,
-        questions=end.questions,
         error=_NOT_CLOSED,
         closed=False,
         declared_cost=end.declared_cost,
