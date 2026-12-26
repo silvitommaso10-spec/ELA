@@ -88,7 +88,6 @@ from ela.ports import (
 
 __all__ = ["NO_PICTURE", "NO_TESTS", "ROOM", "ProjectLegs"]
 
-"""The name of who asks, in a question that is ELA's own and of no session."""
 NO_TESTS: Final = "its tests: there are none"
 """What a check says of the tests of a stage that has none: never that they passed."""
 NO_PICTURE: Final = "a picture of what is seen of it: ELA cannot take one yet"
