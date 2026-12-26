@@ -67,6 +67,7 @@ def test_every_command_of_the_milestone_is_there() -> None:
         "project new",
         "project resume",
         "project show",
+        "project phone",
         "project stop",
         "project yes",
         "question list",

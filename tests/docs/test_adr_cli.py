@@ -330,6 +330,7 @@ def test_the_commands_after_adr_0024_are_the_ones_the_later_adrs_add() -> None:
         "project model",
         "project yes",
         "project change",
+        "project phone",
         "project stop",
         "project resume",
         "project close",

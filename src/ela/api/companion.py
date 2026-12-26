@@ -32,10 +32,11 @@ from fastapi import APIRouter, Query, Request, Response
 from fastapi.responses import RedirectResponse
 
 from ela.api import pages
-from ela.api.approvals import answered_and_resumed, pending_approvals
+from ela.api import project_parts as parts
+from ela.api.approvals import answered_and_resumed
 from ela.api.deps import ElaDep, IdentityDep, RunningDep
 from ela.api.nodes import enrolled
-from ela.api.projects import every_project
+from ela.api.project_reach import approvals_there, live_there, the_home
 from ela.api.schemas import (
     AnswererOut,
     ApprovalOut,
@@ -47,7 +48,7 @@ from ela.api.schemas import (
     TaskOut,
 )
 from ela.api.security import COMPANION_SURFACE, Anonymous, Identity, note, welcome
-from ela.api.tasks import cancel_task, finished_tasks, list_tasks
+from ela.api.tasks import cancel_task
 from ela.devices import PRIVACY_ORDER
 from ela.domain import (
     ApprovalId,
@@ -68,7 +69,6 @@ from ela.ports import (
     EnrollmentRoleError,
     NotFoundError,
 )
-from ela.tasks.engine import LIVE_STATES
 
 __all__ = [
     "HOME",
@@ -327,17 +327,15 @@ async def home(ela: ElaDep, identity: IdentityDep) -> Response:
     Never every task: the live ones by their states, the finished ones through the route that
     answers the last N and how many in all — the finished grow for ever (M17.2b, C6).
     """
-    approvals = await pending_approvals(ela)
-    alive = await list_tasks(ela, state=sorted(LIVE_STATES))
-    finished = await finished_tasks(ela, limit=SHOWN)
-    projects = await every_project(ela)
+    here = await the_home(ela, identity, SHOWN)
     return pages.page(
         HERE,
         "home",
         sheets=WHERE,
-        state=presence(approvals, alive, projects),
-        waiting=_waiting(approvals),
-        tasks=_tasks(alive, finished, identity),
+        state=presence(here.approvals, here.alive, here.projects),
+        waiting=_waiting(here.approvals),
+        projects=_projects(here.projects),
+        tasks=_tasks(here.alive, here.finished, identity),
     )
 
 
@@ -358,6 +356,22 @@ def _waiting(approvals: tuple[ApprovalOut, ...]) -> pages.Markup:
             )
             for one in approvals
         ),
+    )
+
+
+def _projects(projects: tuple[ProjectOut, ...]) -> pages.Markup:
+    """The projects that wait for the user, the last born first, and the way to them all; nothing
+    where there is none — which is also what a phone sees when they are all closed to it."""
+    if not projects:
+        return parts.NOTHING
+    waiting = [one for one in reversed(projects) if one.state is State.WAITS_FOR_YOU]
+    return pages.fragment(
+        HERE,
+        "home-projects",
+        rows=parts.rows(HERE, waiting[:SHOWN])
+        if waiting
+        else pages.fragment(HERE, "empty", text="Nessun progetto aspetta te."),
+        count=f"{len(waiting)} aspettano te · {len(projects)} in tutto",
     )
 
 
@@ -518,7 +532,7 @@ async def confirm(ela: ElaDep, identity: IdentityDep, id: Annotated[UUID, Query(
     already acted may finish what it began — the row of the task, among the finished, says whether
     it had acted (M6.3c).
     """
-    found = await _live(ela, id)
+    found = await _live(ela, identity, id)
     return pages.page(
         HERE,
         "cancel",
@@ -539,20 +553,18 @@ async def cancel(
     because what is being asked for is less and not more.
     """
     fields = form(await request.body())
-    found = await _live(ela, UUID(fields.get("id", "")))
+    found = await _live(ela, identity, UUID(fields.get("id", "")))
     await cancel_task(found.id, CancelIn(reason=STOPPED), ela, identity, running)
     return RedirectResponse(HOME, status_code=303)
 
 
-async def _live(ela: ElaDep, id: UUID) -> TaskOut:
+async def _live(ela: ElaDep, identity: Identity, id: UUID) -> TaskOut:
     """The task with this id, among the ones that can still be stopped, or nothing.
 
     Read through the route (rule 55), and among the live ones for the reason the approval page
     reads the answerable ones: a page must not offer what ELA would refuse (§33).
     """
-    found = next(
-        (one for one in await list_tasks(ela, state=sorted(LIVE_STATES)) if one.id == id), None
-    )
+    found = next((one for one in await live_there(ela, identity) if one.id == id), None)
     if found is None:
         raise NotFoundError("task", str(id))
     return found
@@ -568,7 +580,7 @@ async def approval(ela: ElaDep, identity: IdentityDep, id: Annotated[UUID, Query
     (ADR 0038 §16), and the consequences, because the catalogue does not state them and a page
     that wrote them would be inventing them.
     """
-    found = await _answerable(ela, id)
+    found = await _answerable(ela, identity, id)
     seen = may_see(identity, found.max_privacy)
     return pages.page(
         HERE,
@@ -764,7 +776,7 @@ async def answer(
     the live ones if not (M17.2b dec. 4).
     """
     fields = form(await request.body())
-    found = await _answerable(ela, UUID(fields.get("id", "")))
+    found = await _answerable(ela, identity, UUID(fields.get("id", "")))
     if not may_see(identity, found.max_privacy):
         raise ApprovalOutOfReachError(ApprovalId(found.id))
     said_yes = fields.get(ANSWER_FIELD) == YES
@@ -774,7 +786,7 @@ async def answer(
     return RedirectResponse(HOME, status_code=303)
 
 
-async def _answerable(ela: ElaDep, id: UUID) -> ApprovalOut:
+async def _answerable(ela: ElaDep, identity: Identity, id: UUID) -> ApprovalOut:
     """The question with this id, among the ones that can still be answered, or nothing.
 
     Read through the route and not from the store (rule 55), which also settles a question this
@@ -782,7 +794,7 @@ async def _answerable(ela: ElaDep, id: UUID) -> ApprovalOut:
     and what belongs to a task that moved on, and a page must not offer an answer ELA would
     refuse (§33).
     """
-    found = next((one for one in await pending_approvals(ela) if one.id == id), None)
+    found = next((one for one in await approvals_there(ela, identity) if one.id == id), None)
     if found is None:
         raise NotFoundError("approval", str(id))
     return found

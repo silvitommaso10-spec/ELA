@@ -378,7 +378,7 @@ def test_the_two_routes_of_m8_2_are_the_ones_adr_0024_adds() -> None:
     assert not added & documented_routes(adr_text())
 
 
-def test_there_are_a_hundred_of_them() -> None:
+def test_there_are_a_hundred_and_seven_of_them() -> None:
     """Twenty until ADR 0037 §4 added five, twenty-five until ADR 0038 §11 added the three of the
     work, twenty-eight until ADR 0039 §2 added the one a node that restarted reads itself with,
     twenty-nine until ADR 0043 §5 added the eight pages of the companion, thirty-seven until
@@ -388,10 +388,11 @@ def test_there_are_a_hundred_of_them() -> None:
     guided session, fifty-two until ADR 0062 added the four of the policies and the four pages of
     their view, and sixty until ADR 0063 added the three of the vault, the four of the browser
     and the five pages of their view, seventy-two until ADR 0083 added the two of the questions,
-    and seventy-four until ADR 0084 added the thirteen of the projects and the pages of them;
+    and seventy-four until ADR 0084 added the ones of the projects and the pages of them, on the
+    Command Center and on the phone;
     ``tests/api/test_security.py`` proves that every one of them is behind the middleware, and
     which identity reaches which."""
-    assert len(coded_routes()) == 100
+    assert len(coded_routes()) == 107
 
 
 def test_the_route_of_m14_1_is_the_one_adr_0057_adds() -> None:

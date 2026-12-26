@@ -24,6 +24,7 @@ from ela.cli.errors import REFUSED
 from ela.cli.projects import NO_BELL, NOT_SENT, NOTHING
 from ela.domain import (
     ModelChosen,
+    PhoneSet,
     PlanApproved,
     PlanWindow,
     Project,
@@ -304,6 +305,15 @@ async def test_the_work_is_changed_stopped_resumed_closed_and_forgotten(ela: Ter
     closed = (await ela("close", project)).stdout
     assert "closed: you closed it" in closed and "next" not in closed
     assert (await ela("forget", project)).stdout.strip() == "deleted 1 record of its sessions"
+
+
+async def test_a_project_is_closed_to_the_phone_and_opened_from_the_terminal(ela: Terminal) -> None:
+    project = await ela.born()
+    assert "phone    sees it" in (await ela("show", project)).stdout
+    assert "phone    does not see it" in (await ela("phone", project, "closed")).stdout
+    assert "phone    sees it" in (await ela("phone", project, "open")).stdout
+    assert [one.open for one in await ela.kept(PhoneSet)] == [False, True]
+    assert (await ela("phone", project, "perhaps")).exit_code != 0
 
 
 async def test_a_refusal_is_said_with_its_reason(ela: Terminal) -> None:

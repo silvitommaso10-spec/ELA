@@ -22,9 +22,10 @@ Le regole di ciò che sta in `apps/` non camminano Python: vivono nei test della
 | Ogni fessura è un nome minuscolo che il compositore sa vedere | `tests/ios/test_templates.py` |
 | Ogni pagina risponde con la `Content-Security-Policy` che vieta gli script, e i valori dell'utente arrivano con l'escape | `tests/api/test_companion.py` |
 | Il modulo d'arruolamento e la pagina «rifiutata» portano i fogli dentro, in ogni modo in cui ci si arriva; la loro politica ammette solo l'hash del blocco che servono, e non nominano niente da caricare | `tests/api/test_enrolment_page.py` |
+| Un progetto chiuso al telefono non lascia traccia: le pagine sono, byte per byte, quelle di prima che nascesse; e i gesti del telefono su un progetto sono la risposta e il «ferma», e nient'altro (M14.7, ADR 0084 §9) | `tests/api/test_companion_projects.py` |
 | Niente di chi ha scritto ELA in ciò che ELA installa e serve: nessun host delle reti Tailscale di `TAILNET_RANGES` e nessun percorso assoluto dentro la home di un utente, qui e in `src/` (M9.6, ADR 0056). Il resto della regola di `CLAUDE.md` — un nome, una macchina descritta, una preferenza — è della review | `tests/architecture/test_the_author_is_not_in_the_product.py`, `test_no_tailnet_host_and_no_path_inside_a_home_in_src_and_apps` |
 
-La prima e l'ultima riga sono le **due difese di «niente JavaScript»**, e non sono la stessa cosa
+La prima riga e quella della `Content-Security-Policy` sono le **due difese di «niente JavaScript»**, e non sono la stessa cosa
 detta due volte: se un giorno un valore sfuggisse all'escape, il browser si rifiuterebbe comunque
 di eseguirlo.
 

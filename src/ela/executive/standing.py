@@ -22,6 +22,7 @@ from ela.domain import (
     LegEnded,
     LegTrade,
     ModelChosen,
+    PhoneSet,
     PlanWindow,
     Project,
     ProjectEvent,
@@ -46,6 +47,7 @@ __all__ = [
     "choices_of",
     "cost_of",
     "model_of",
+    "on_the_phone",
     "passed_last",
     "said_of",
     "stages_of",
@@ -172,6 +174,13 @@ def model_of(events: Sequence[ProjectEvent]) -> str | None:
     """The model the user chose last."""
     chosen = [one.fact.model for one in events if isinstance(one.fact, ModelChosen)]
     return chosen[-1] if chosen else None
+
+
+def on_the_phone(events: Sequence[ProjectEvent]) -> bool:
+    """Whether the user's phone sees the project: the last word they said of it, and until they say
+    one it does."""
+    said = [one.fact.open for one in events if isinstance(one.fact, PhoneSet)]
+    return said[-1] if said else True
 
 
 def passed_last(events: Sequence[ProjectEvent]) -> str | None:

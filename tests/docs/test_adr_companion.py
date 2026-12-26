@@ -144,12 +144,21 @@ def test_the_event_the_bell_writes_is_the_one_the_domain_has() -> None:
     assert AuditEventType.BELL_RUNG.value in adr_text()
 
 
-def test_the_pages_it_documents_are_the_ones_the_middleware_lets_through() -> None:
-    """The route table of §5 against the two closed lists of ``api/security.py``: a page added to
-    one and not the other answers ``404`` to the iPhone, which is safe and inexplicable."""
-    documented = {
+LATER_ADR = ADR_PATH.with_name("0084-a-project-from-a-sentence-to-its-last-stage.md")
+
+
+def documented_pages(text: str) -> set[tuple[str, str]]:
+    return {
         (match.group(1), match.group(2))
-        for match in re.finditer(r"^\| `(GET|POST)` \| `(/companion/[\w.]*)` \|", adr_text(), re.M)
+        for match in re.finditer(r"^\| `(GET|POST)` \| `(/companion/[\w./]*)` \|", text, re.M)
     }
 
-    assert documented == COMPANION_ROUTES | COMPANION_CODE_ROUTES
+
+def test_the_pages_it_documents_are_the_ones_the_middleware_lets_through() -> None:
+    """The route table of §5, and the one of ADR 0084 §9 with the projects (M14.7), against the two
+    closed lists of ``api/security.py``: a page added to one and not the other answers ``404`` to
+    the iPhone, which is safe and inexplicable."""
+    seen, added = documented_pages(adr_text()), documented_pages(LATER_ADR.read_text("utf-8"))
+
+    assert len(seen) == 8 and len(added) == 5 and not seen & added
+    assert seen | added == COMPANION_ROUTES | COMPANION_CODE_ROUTES

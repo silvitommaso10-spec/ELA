@@ -176,8 +176,16 @@ async def finished_tasks(ela: ElaDep, limit: Annotated[int, Query(ge=1)]) -> Fin
     ``limit`` is required: the route answers «the last N», and an N that is missing is the caller's
     bug. The count is read **after** the tasks, so ``total`` is never smaller than what came back.
     """
-    tasks = await ela.repository.finished(states=TERMINAL_STATES, limit=limit)
-    counted = await ela.repository.count(states=TERMINAL_STATES)
+    return await finished_but(ela, limit=limit, apart=frozenset())
+
+
+async def finished_but(ela: Ela, *, limit: int, apart: frozenset[UUID]) -> FinishedOut:
+    """The same answer without the tasks of ``apart`` and their children, neither in the list nor
+    in how many they are: what a page answers with for the projects closed to who reads it (M14.7,
+    ADR 0084 §9)."""
+    left = frozenset(TaskId(one) for one in apart)
+    tasks = await ela.repository.finished(states=TERMINAL_STATES, limit=limit, apart=left)
+    counted = await ela.repository.count(states=TERMINAL_STATES, apart=left)
     rows: list[FinishedTaskOut] = []
     for task in tasks:
         halt = await ela.executor.halt(task.id)

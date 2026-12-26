@@ -18,6 +18,7 @@ from ela.domain import (
     LegNamed,
     LegTrade,
     ModelChosen,
+    PhoneSet,
     PlanApproved,
     PlanProposed,
     PlanWindow,
@@ -118,6 +119,7 @@ FACTS: Final[tuple[BaseModel, ...]] = (
     ProjectHalted(by=USER),
     ProjectResumed(by=USER),
     ProjectClosed(by=USER),
+    PhoneSet(open=False, by=USER),
     RecordsForgotten(records=3),
 )
 """One example of each fact, every field of it given."""
@@ -211,6 +213,7 @@ _facts: dict[type[BaseModel], st.SearchStrategy[Any]] = {
     ProjectHalted: st.builds(ProjectHalted, by=_words()),
     ProjectResumed: st.builds(ProjectResumed, by=_words()),
     ProjectClosed: st.builds(ProjectClosed, by=_words()),
+    PhoneSet: st.builds(PhoneSet, open=st.booleans(), by=_words()),
     RecordsForgotten: st.builds(RecordsForgotten, records=_numbers),
 }
 PROJECT_STRATEGIES: Final[dict[type[BaseModel], st.SearchStrategy[Any]]] = {

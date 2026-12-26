@@ -21,7 +21,9 @@ import pytest
 from httpx import AsyncClient, Response
 
 from ela.api import console_projects, project_words
-from ela.api.console_projects import AT_THE_MAC, NO_PROJECTS, NOTHING_CHANGED, ROWS
+from ela.api.console_projects import OFF_THE_PHONE, ON_THE_PHONE
+from ela.api.project_parts import ROWS
+from ela.api.project_words import AT_THE_MAC, NO_PROJECTS, NOTHING_CHANGED
 from ela.api.projects import ALL_AT_THE_END
 from ela.api.schemas import CheckOut, FileDiffOut, GoingOut, ProjectOut
 from ela.api.security import CONSOLE_ROUTES
@@ -248,7 +250,11 @@ async def test_a_project_just_born_has_nothing_to_show_and_says_so(
     said = text_of(seen)
     assert "Non c'è ancora una roadmap." in said
     assert "Modello non ancora scelto" in said and "Parte da /a/folder" in said
-    assert set(forms(seen)) == {"/console/project/stop", "/console/project/close"}
+    assert set(forms(seen)) == {
+        "/console/project/stop",
+        "/console/project/phone",
+        "/console/project/close",
+    }
     links = {one.get("href") for one in found(seen, "a")}
     assert f"/console/project/model?id={project}" in links
     assert f"/console/project/diff?id={project}" not in links
@@ -537,7 +543,7 @@ async def test_what_can_be_done_with_it_is_what_its_page_offers(
     project = await proposed(served, planned())
     at = "/console/project"
     seen = await page(mac, at, id=project)
-    assert set(forms(seen)) == {f"{at}/stop", f"{at}/change", f"{at}/close"}
+    assert set(forms(seen)) == {f"{at}/stop", f"{at}/change", f"{at}/phone", f"{at}/close"}
     asked_for = await send(served, mac, f"{at}/change", id=project, words="meno tappe")
     assert asked_for.status_code == 303
     (words,) = [one for one in await facts(served, project) if isinstance(one, ChangeAsked)]
@@ -547,7 +553,7 @@ async def test_what_can_be_done_with_it_is_what_its_page_offers(
     assert any(isinstance(one, ProjectHalted) for one in await facts(served, project))
     halted = await page(mac, at, id=project)
     assert "ferma l'hai fermato tu" in text_of(halted)
-    assert set(forms(halted)) == {f"{at}/resume", f"{at}/change", f"{at}/close"}
+    assert set(forms(halted)) == {f"{at}/resume", f"{at}/change", f"{at}/phone", f"{at}/close"}
     assert (await send(served, mac, f"{at}/resume", id=project)).status_code == 303
     assert (await shown(served, project))["needs"] == "yes"
 
@@ -556,7 +562,7 @@ async def test_what_can_be_done_with_it_is_what_its_page_offers(
     assert not any(isinstance(one, ProjectClosed) for one in await facts(served, project))
     assert (await send(served, mac, f"{at}/close", id=project, sure="yes")).status_code == 303
     closed = await page(mac, at, id=project)
-    assert "chiuso l'hai chiuso" in text_of(closed) and forms(closed) == {}
+    assert "chiuso l'hai chiuso" in text_of(closed) and set(forms(closed)) == {f"{at}/phone"}
 
 
 async def test_what_did_not_let_it_go_on_is_said_and_mended(
@@ -569,6 +575,24 @@ async def test_what_did_not_let_it_go_on_is_said_and_mended(
     assert "ripara ciò che non va" in text_of(seen) and f"Perché {NO_FENCE}" in text_of(seen)
     assert "/console/project/resume" in forms(seen)
     assert any("parole di Claude Code" in one for one in framed(seen))
+
+
+async def test_a_project_is_closed_to_the_phone_and_opened_with_a_button(
+    served: Served, mac: AsyncClient
+) -> None:
+    """The button says what is so now and makes the other thing so — of a closed project too."""
+    project = await born(served)
+    for said, sent, then in ((ON_THE_PHONE, "no", False), (OFF_THE_PHONE, "yes", True)):
+        seen = await page(mac, "/console/project", id=project)
+        (form,) = forms(seen)["/console/project/phone"]
+        assert said in text_of(form)
+        assert fields(form) == {"id": project, "open": sent}
+        answered = await send(served, mac, "/console/project/phone", **fields(form))
+        assert answered.status_code == 303
+        assert (await shown(served, project))["phone"] is then
+    await says(served, project, "close")
+    closed = await page(mac, "/console/project", id=project)
+    assert set(forms(closed)) == {"/console/project/phone"}
 
 
 # From a console that is not at the Mac ----------------------------------------------------------
@@ -607,6 +631,7 @@ async def test_what_begins_work_or_ends_it_is_given_at_the_mac(
         f"{at}/change": {"id": project, "words": "meno"},
         f"{at}/resume": {"id": project},
         f"{at}/close": {"id": project, "sure": "yes"},
+        f"{at}/phone": {"id": project, "open": "yes"},
     }
     given = {path for method, path in CONSOLE_ROUTES if method == "POST" and "project" in path}
     assert given == {*sent, f"{at}/answer", f"{at}/stop"}, "a gesture of tomorrow is asked here too"
@@ -636,6 +661,8 @@ def out(**what: Any) -> ProjectOut:
         "until": None,
         "needs": None,
         "going": None,
+        "phone": True,
+        "task": uuid4(),
         "stages": 3,
         "done": 1,
     }

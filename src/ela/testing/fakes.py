@@ -349,17 +349,27 @@ class FakeTaskRepository:
         selected = (t for t in self._tasks.values() if states is None or t.state in states)
         return tuple(selected)[:limit]
 
-    async def count(self, *, states: frozenset[TaskState] | None = None) -> Mapping[TaskState, int]:
+    async def count(
+        self, *, states: frozenset[TaskState] | None = None, apart: frozenset[TaskId] = frozenset()
+    ) -> Mapping[TaskState, int]:
         counted: dict[TaskState, int] = {}
         for task in self._tasks.values():
-            if states is None or task.state in states:
+            if (states is None or task.state in states) and not apart & {task.id, task.parent_id}:
                 counted[task.state] = counted.get(task.state, 0) + 1
         return counted
 
-    async def finished(self, *, states: frozenset[TaskState], limit: int) -> tuple[Task, ...]:
+    async def finished(
+        self,
+        *,
+        states: frozenset[TaskState],
+        limit: int,
+        apart: frozenset[TaskId] = frozenset(),
+    ) -> tuple[Task, ...]:
         check_limit(limit)
         selected = [
-            (index, task) for index, task in enumerate(self._tasks.values()) if task.state in states
+            (index, task)
+            for index, task in enumerate(self._tasks.values())
+            if task.state in states and not apart & {task.id, task.parent_id}
         ]
         # Newest hour first, the last inserted first on a tie, and no hour at the end: the order
         # the SQL writes as ``finished_at DESC NULLS LAST, seq DESC``.

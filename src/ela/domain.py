@@ -134,6 +134,7 @@ __all__ = [
     "PermissionDecision",
     "PermissionOutcome",
     "PermissionState",
+    "PhoneSet",
     "PlanApproved",
     "PlanAuthor",
     "PlanAuthorKind",
@@ -1918,6 +1919,15 @@ class ProjectClosed(_Fact):
     by: _Name
 
 
+class PhoneSet(_Fact):
+    """The user said whether their phone sees this project: with ``open`` false it is not there, in
+    no list, no question, no picture and no count of what waits. Until they say, it is."""
+
+    kind: Literal["PHONE_SET"] = "PHONE_SET"
+    open: bool
+    by: _Name
+
+
 ProjectFact = Annotated[
     ModelChosen
     | CopyMade
@@ -1934,6 +1944,7 @@ ProjectFact = Annotated[
     | ProjectHalted
     | ProjectResumed
     | ProjectClosed
+    | PhoneSet
     | RecordsForgotten,
     Field(discriminator="kind"),
 ]

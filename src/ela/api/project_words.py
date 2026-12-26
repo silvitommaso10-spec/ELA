@@ -31,7 +31,11 @@ from ela.ports import LOGIN_EXPIRED
 
 __all__ = [
     "ASKS",
+    "AT_THE_MAC",
     "LIGHTS",
+    "NOTHING_CHANGED",
+    "NO_PROJECTS",
+    "NO_ROADMAP",
     "STAGE_WORDS",
     "STATE_WORDS",
     "WHERE_WORDS_GO",
@@ -49,6 +53,14 @@ __all__ = [
     "plan_used",
     "stages_done",
 ]
+
+AT_THE_MAC: Final = (
+    "Da qui vedi, rispondi e fermi. Cominciare un progetto, il modello, il sì all'obiettivo e alla "
+    "roadmap, le modifiche, «vai avanti» e «chiudi» si danno dal Mac."
+)
+NO_PROJECTS: Final = "Nessun progetto."
+NOTHING_CHANGED: Final = "Non è cambiato niente."
+NO_ROADMAP: Final = "Non c'è ancora una roadmap."
 
 STATE_WORDS: Final[Mapping[State, str]] = MappingProxyType(
     {

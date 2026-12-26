@@ -26,7 +26,7 @@ ADRS: Final = ROOT / "docs" / "adr"
 ADR_PATH: Final = ADRS / "0084-a-project-from-a-sentence-to-its-last-stage.md"
 SRC: Final = ROOT / "src" / "ela"
 REVISED_MARK: Final = "**Rivista da ADR 0084 (M14.7)**"
-REVISED: Final[frozenset[str]] = frozenset({"0044", "0058"})
+REVISED: Final[frozenset[str]] = frozenset({"0043", "0044", "0049", "0058"})
 
 FACT_ROW: Final = re.compile(r"^\| `([A-Z_]+)` \| ([^|]+) \| [^|]+ \|$", re.M)
 DESK_ROW: Final = re.compile(r"^\| `(PLAN|WORK|CHECK)` \| `(\w+)` \| [^|]+ \|$", re.M)
@@ -263,8 +263,8 @@ def test_the_totals_are_the_ones_of_the_tree() -> None:
     assert set(RULES) - set(_rules_up_to(79)) == {"the-user-s-words-are-said-at-one-door"}
     assert "**Regola di architettura 80**, `the-user-s-words-are-said-at-one-door`" in adr_text()
     assert "**quaranta**" in conseguenze and len(tuple(port_protocols())) == 40
-    assert "**cento**" in conseguenze and len(coded_routes()) == 100
-    assert "**cinquantacinque**" in conseguenze and len(coded_commands()) == 55
+    assert "**centosette**" in conseguenze and len(coded_routes()) == 107
+    assert "**cinquantasei**" in conseguenze and len(coded_commands()) == 56
     assert "**sedici**" in conseguenze and len(contracts) == 16
     assert "**venticinque**" in conseguenze and len(production_catalogue().specs()) == 25
     assert "**sei**" in conseguenze and len(Kind) == 6
@@ -275,10 +275,7 @@ def test_the_totals_are_the_ones_of_the_tree() -> None:
 # ----------------------------------------------------------------------------------------
 
 
-def test_the_phone_shows_no_project_yet_and_the_command_line_says_the_bell_is_silent() -> None:
+def test_what_is_not_there_yet_is_named_and_the_command_line_says_the_bell_is_silent() -> None:
     """The day a piece of the second half is there, this ADR says so."""
-    from ela.api.security import COMPANION_ROUTES
-
-    assert "**La metà B non c'è tutta**: mancano il progetto sul telefono" in adr_text()
-    assert not any("project" in path for _, path in COMPANION_ROUTES)
+    assert "**La metà B non c'è tutta**: mancano le foto" in adr_text()
     assert "NO_BELL" in (SRC / "cli" / "projects.py").read_text(encoding="utf-8")

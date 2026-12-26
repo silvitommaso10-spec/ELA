@@ -50,6 +50,7 @@ Tabelle nuove, migrazione `0017`:
 | `PROJECT_HALTED` | dell'utente, o di chi ferma il task | niente va più avanti da solo |
 | `PROJECT_RESUMED` | dell'utente | si va avanti |
 | `PROJECT_CLOSED` | dell'utente | è chiuso, per sempre |
+| `PHONE_SET` | dell'utente | se il suo telefono lo vede: l'ultima parola è quella che vale, e finché non ne dice una lo vede (§9) |
 | `RECORDS_FORGOTTEN` | di ELA, o dell'utente | quanti file di Claude Code sono stati cancellati (§7) |
 
 **Nell'audit** ogni fatto è `PROJECT_CHANGED`, e la fine di una gamba resta `PROJECT_SESSION_ENDED`: id, nomi di fatti, codici, secondi, il costo dichiarato. Mai una parola del progetto, dell'utente o di una sessione.
@@ -279,8 +280,8 @@ consumo, e nessuno lo addebita. **Le finestre del piano** (decisione 127) vengon
 **Un progetto che non si legge non nasconde gli altri** (decisione 116) — i suoi fatti, o una sua domanda, li ha scritti una ELA più nuova. In `GET /projects` c'è, con la sua frase, `stopped` e il codice `project.unreadable`; in `GET /questions` sta in un
 elenco a parte, perché di lui nessuno sa se chiede qualcosa. Accanto c'è che cosa non si legge: il nome del fatto che ELA non conosce, e mai ciò che c'è dentro. ELA non ne tocca niente. Chi chiede proprio quello riceve la stessa ragione.
 
-**Regola di architettura 80**, `the-user-s-words-are-said-at-one-door`: il modello scelto, il sì, la modifica, «vai avanti» e «chiudi» si costruiscono in un modulo solo, `ela.api.projects`, dove l'utente raggiunge ELA. Da ognuno di quei fatti ELA riparte da
-sola: né lei né una sessione possono dirli. «Fermo» non è fra loro, perché non fa partire niente.
+**Regola di architettura 80**, `the-user-s-words-are-said-at-one-door`: il modello scelto, il sì, la modifica, «vai avanti», «chiudi» e ciò che il telefono vede si costruiscono in un modulo solo, `ela.api.projects`, dove l'utente raggiunge ELA. Dai primi cinque ELA riparte da
+sola, e il sesto decide che cosa esce dal Mac: né lei né una sessione possono dirli. «Fermo» non è fra loro, perché non fa partire niente.
 
 | Metodo | Percorso | Che cosa fa |
 |---|---|---|
@@ -296,6 +297,7 @@ sola: né lei né una sessione possono dirli. «Fermo» non è fra loro, perché
 | `POST` | `/projects/{project}/stop` | ferma |
 | `POST` | `/projects/{project}/resume` | vai avanti |
 | `POST` | `/projects/{project}/close` | chiudi, per sempre |
+| `POST` | `/projects/{project}/phone` | se il telefono lo vede (§9) |
 | `POST` | `/projects/{project}/forget` | cancella adesso i registri delle sessioni |
 
 **Il lavoro si prende con un comando**, che `ela project show` scrive: l'ultimo commit che ha passato il controllo, in una cartella nuova, con un ramo e nessun collegamento al repository di ELA. Uno che non è passato non è offerto, e `ela project diff --whole` mostra proprio quello che si prende. Fuori da
@@ -303,7 +305,7 @@ ELA nessun recinto tiene quel codice, e la CLI lo dice accanto.
 
 Sono del solo Core, come quelle delle domande: un nodo, un codice, una sessione e i cookie di telefono e console non le aprono. Le pagine le chiamano da dentro (§9).
 
-`going` è la gamba che va adesso, in numeri — il mestiere e la tappa —, per chi la dice con altre parole.
+`going` è la gamba che va adesso, in numeri — il mestiere e la tappa —, per chi la dice con altre parole. `phone` è se il telefono lo vede, e `task` il task in cui è nato: le gambe sono i suoi figli.
 
 | Comando | Rotta | Esce con |
 |---|---|---|
@@ -319,6 +321,7 @@ Sono del solo Core, come quelle delle domande: un nodo, un codice, una sessione 
 | `ela project stop` | `POST /projects/{project}/stop` | `0` `1` `2` `3` |
 | `ela project resume` | `POST /projects/{project}/resume` | `0` `1` `2` `3` |
 | `ela project close` | `POST /projects/{project}/close` | `0` `1` `2` `3` |
+| `ela project phone` | `POST /projects/{project}/phone` | `0` `1` `2` `3` |
 | `ela project forget` | `POST /projects/{project}/forget` | `0` `1` `2` `3` |
 
 Chi nomina un progetto può dirne i primi otto caratteri: l'id intero il comando lo cerca in `GET /projects`. **I due sì mostrano prima la loro pagina, intera**: in un terminale il comando chiede, fuori vuole `--confirm`, e senza non manda niente.
@@ -372,7 +375,14 @@ le superfici (ADR 0047 §12).
 
 **Il sì e la modifica sono due gesti** (decisione 126, §5): un bottone che non manda parole, e un campo le cui parole non sono mai un sì. Le scelte di una sessione sono un bottone l'una. Dopo la risposta la pagina dice per che cosa ELA l'ha presa.
 
-**Dal Mac tutto, da fuori ciò che si fa dal telefono**: si vede, si risponde, si ferma. Cominciare, il modello, il sì ai due file, la modifica, «vai avanti» e «chiudi» si danno a una console che è sul Mac — tutti e due i capi del suo socket sono loopback (ADR 0044 §2) —, e la pagina lo dice.
+**Dal Mac tutto, da fuori ciò che si fa dal telefono**: si vede, si risponde, si ferma. Cominciare, il modello, il sì ai due file, la modifica, «vai avanti», «chiudi» e ciò che il telefono vede si danno a una console che è sul Mac — tutti e due i capi del suo socket sono loopback (ADR 0044 §2) —, e la pagina lo dice. **Il telefono ha le sue pagine**, con le stesse parole e le stesse
+cornici, e nessuna rotta per il resto: ciò che non si può fare da lì non è un rifiuto, è una cosa che non c'è.
+
+**Un progetto si chiude al telefono, uno per uno, e da allora là non esiste** (decisione 132): né in un elenco, né in una domanda, né nel conto di ciò che aspetta, né nella sfera. Chiesto per id, riceve ciò che riceve un id di niente. **Anche il suo lavoro se ne va**: il progetto è pure un task, e
+ogni gamba è un suo figlio; una casa che nascondesse il progetto e ne elencasse le gambe direbbe che c'è, e quando lavora. Perciò `TaskRepository.count` e `TaskRepository.finished` prendono i task da lasciare fuori, `apart`, con i loro figli, prima del taglio: una riga tolta dopo farebbe un elenco più corto di quello che
+dice. Il test confronta le pagine, byte per byte, con quelle di prima che il progetto nascesse. **Finché l'utente non lo chiude, il telefono lo vede**; lo chiude e lo riapre dal Mac, e resta vero di un progetto finito. Uno che non si legge è chiuso: se l'utente l'avesse chiuso nessuno lo sa.
+
+**Una console lontana dal Mac vede ciò che vede il telefono.** Non è un tetto nuovo: è `LOCAL_ONLY`, che il middleware dà a una console sul Mac e che nessuna identità può avere per arruolamento. Chi risponde e chi decide che cosa c'è sono la stessa funzione per tutte le pagine, `ela.api.project_reach`.
 
 | Metodo | Percorso | Che cosa fa |
 |---|---|---|
@@ -389,6 +399,12 @@ le superfici (ADR 0047 §12).
 | `POST` | `/console/project/stop` | ferma |
 | `POST` | `/console/project/resume` | vai avanti; solo dal Mac |
 | `POST` | `/console/project/close` | chiudi, per sempre; solo dal Mac |
+| `POST` | `/console/project/phone` | se il telefono lo vede; solo dal Mac |
+| `GET` | `/companion/projects` | i progetti che il telefono vede, con la loro parola |
+| `GET` | `/companion/project` | uno, intero |
+| `POST` | `/companion/project/answer` | la risposta alla sua domanda: il sì, una scelta, o delle parole |
+| `GET` | `/companion/project/diff` | che cosa è cambiato, file per file |
+| `POST` | `/companion/project/stop` | ferma |
 
 | Fallimento | Eccezione | HTTP |
 |---|---|---|
@@ -399,15 +415,17 @@ le superfici (ADR 0047 §12).
 **Righe riviste** — gli ADR non si riscrivono: si leggono con questo accanto, e la riga «Stato:» di ciascuno lo dice,
 con la sezione di questo ADR a cui guardare.
 
+- **ADR 0043** §5 — alle pagine del telefono si aggiungono quelle dei progetti; la sua casa e la sua sfera dicono anche che un progetto aspetta; e di uno chiuso al telefono non dicono niente (§9).
 - **ADR 0044** §5 — alle viste della console si aggiunge quella dei progetti, e per la prima volta una pagina mostra ciò che un lavoro ha prodotto: il diff, e le parole di chi l'ha fatto e di chi l'ha giudicato (§9).
+- **ADR 0049** §6 — «quanti sono in tutto» è, per chi non è sul Mac, quanti ce ne sono per lui: il lavoro di un progetto chiuso al telefono non è nell'elenco e non è nel conto (§9).
 - **ADR 0058** §5 e §6 — la regola 62 ha una quarta porta, la stanza dei progetti, e un piano ha un autore in più, `ROOM`: il piano di una gamba, che nomina il progetto e nient'altro (§6).
 
-Con questo ADR le regole di architettura diventano **ottanta**: la 80 è sua. I port diventano **quaranta**, le rotte dell'API **cento**, i comandi della CLI **cinquantacinque**, le capability **venticinque**; i
+Con questo ADR le regole di architettura diventano **ottanta**: la 80 è sua. I port diventano **quaranta**, le rotte dell'API **centosette**, i comandi della CLI **cinquantasei**, le capability **venticinque**; i
 contratti di import-linter restano **sedici**, le identità del middleware **sei**.
 
 ### Ciò che questo ADR dichiara e non risolve
 
-- **La metà B non c'è tutta**: mancano il progetto sul telefono, le foto di ciò che si vede, gli avvisi, i resoconti. **Per i progetti la campanella non suona**, e la CLI lo dice ogni volta che ELA comincia a lavorare da sola.
+- **La metà B non c'è tutta**: mancano le foto di ciò che si vede, gli avvisi, i resoconti. **Per i progetti la campanella non suona**, e la CLI lo dice ogni volta che ELA comincia a lavorare da sola.
 - **Un comando che riserva tutto il disco in una chiamata sola** non si ferma in tempo: sei gigabyte in 62 millesimi, meno di uno sguardo. Lo sguardo dopo lo finisce, ma per quell'attimo il disco è pieno, e lo spazio torna quando il file si cancella.
 - **Fra il limite della memoria e la fine del comando il Mac può rallentare**: la regola lascia all'utente la sua metà, e non promette che non se ne accorga.
 - **Chi giudica può sbagliare.** Non ha scritto quel codice, ma può essere lo stesso modello; e le parole del progetto, anche fra le due righe, le legge. Ciò che tiene sono i test di tutte le tappe, i commit guardati prima, e l'occhio dell'utente dove c'è qualcosa da vedere.
@@ -417,6 +435,7 @@ contratti di import-linter restano **sedici**, le identità del middleware **sei
 - **La forma di una chiave si riconosce per quella di fornitori noti**: una password qualunque in un file non si vede.
 - **`ela project stop` e il «ferma» del task sono la stessa fermata**, e tutti e due lasciano nella copia ciò che non è in un commit: il lavoro messo via è solo per la batteria e per il disco.
 - **Il sì al diff non c'è ancora**: viene con le pagine del progetto e con GitHub. Il lavoro resta nel repository di ELA finché l'utente non se lo prende con il suo comando (§7), ed è lui che lo decide.
+- **Chiudere un progetto al telefono non richiama ciò che il telefono ha già visto**: una pagina aperta resta sullo schermo finché non si ricarica, e ciò che è stato letto è stato letto.
 - **La copia, i commit e la frase restano** anche dopo la chiusura, e anche dopo aver cancellato i registri: le toglie l'utente, a mano.
 - **Le finestre del piano sono quelle dell'ultima volta** che una sessione le ha sentite: ELA non le chiede.
 - **Ciò che le pagine del fornitore dicono è di fine dicembre 2026.** Se cambiano, il testo di ELA resta indietro, e per questo le nomina e le collega.

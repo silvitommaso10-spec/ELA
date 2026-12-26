@@ -29,6 +29,7 @@ from __future__ import annotations
 
 import argparse
 import ast
+import dataclasses
 import importlib
 import pkgutil
 import re
@@ -74,8 +75,8 @@ HEADER = """\
 
 
 def carries(annotation: object, seen: frozenset[object] = frozenset()) -> bool:
-    """Whether a type holds a task's state: the model itself, a model with a field that holds
-    one, or a container of either."""
+    """Whether a type holds a task's state: the model itself, a model or a dataclass with a field
+    that holds one — a page may read several answers at once (M14.7) —, or a container of them."""
     from pydantic import BaseModel
 
     if isinstance(annotation, list):  # the parameters of a Callable
@@ -89,6 +90,10 @@ def carries(annotation: object, seen: frozenset[object] = frozenset()) -> bool:
             return True
         inner = seen | {annotation}
         return any(carries(field.annotation, inner) for field in annotation.model_fields.values())
+    if isinstance(annotation, type) and dataclasses.is_dataclass(annotation):
+        hints = typing.get_type_hints(annotation)
+        inner = seen | {annotation}
+        return any(carries(hints[field.name], inner) for field in dataclasses.fields(annotation))
     return any(carries(argument, seen) for argument in typing.get_args(annotation))
 
 

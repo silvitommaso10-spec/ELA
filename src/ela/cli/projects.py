@@ -16,6 +16,7 @@ import contextlib
 import signal
 import sys
 from collections.abc import Mapping
+from enum import StrEnum
 from pathlib import Path
 from typing import Annotated, Any, Final
 
@@ -40,6 +41,14 @@ from ela.ports import PROJECT_UNREADABLE
 __all__ = ["app"]
 
 app = typer.Typer(no_args_is_help=True, help="The work ELA does on your projects (ADR 0084).")
+
+
+class OnThePhone(StrEnum):
+    """Whether the user's phone sees a project."""
+
+    OPEN = "open"
+    CLOSED = "closed"
+
 
 NEEDS_A_TERMINAL: Final = (
     "the login is done by hand: run this command in a terminal, with nothing on a pipe"
@@ -218,6 +227,7 @@ def _shown(project: Mapping[str, Any]) -> str:
     if project["reason"] != PROJECT_UNREADABLE:  # of one of those nobody knows how far it got
         rows.append(("stages", f"{project['done']} done of {project['stages']}"))
         rows.append(("model", in_line(project["model"] or "not chosen yet")))
+        rows.append(("phone", "sees it" if project["phone"] else "does not see it"))
     if needs is not None:
         rows.append(("next", _NEXT[needs].format(short)))
     said = fields(rows)
@@ -475,6 +485,17 @@ def stop(project: Which, as_json: Json = False) -> None:
 def resume(project: Which, as_json: Json = False) -> None:
     """Go on: after a stop, or after you mended what did not let it go on."""
     _told(project, "resume", as_json)
+
+
+@app.command("phone")
+@handled
+def phone(
+    project: Which,
+    sees: Annotated[OnThePhone, typer.Argument(help="Whether your phone sees it.")],
+    as_json: Json = False,
+) -> None:
+    """Close a project to your phone, or open it: closed, it is not there in any way."""
+    _told(project, "phone", as_json, {"open": sees is OnThePhone.OPEN})
 
 
 @app.command("close")

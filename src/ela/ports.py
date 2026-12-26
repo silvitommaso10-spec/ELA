@@ -969,7 +969,9 @@ class TaskRepository(Protocol):
         ``ValueError`` in every implementation (review M2.1), never an empty result.
         """
 
-    async def count(self, *, states: frozenset[TaskState] | None = None) -> Mapping[TaskState, int]:
+    async def count(
+        self, *, states: frozenset[TaskState] | None = None, apart: frozenset[TaskId] = frozenset()
+    ) -> Mapping[TaskState, int]:
         """How many tasks there are in each state, without bringing the tasks back (M8.3).
 
         One entry per state that has **at least one** task, never an entry at zero: the answer
@@ -978,12 +980,21 @@ class TaskRepository(Protocol):
         is a question about no state at all — it answers with an empty mapping, which is the one
         case where ``frozenset()`` and ``None`` do not mean the same thing.
 
+        ``apart`` leaves out those tasks **and their children** (M14.7, ADR 0084 §9): the work of a
+        project the user closed to their phone is not in what the phone counts.
+
         No ``limit``: counting the first N of something is not a count. The reason this exists is
         that ``GET /diagnostics`` used to count ten tasks by loading ten, and would have loaded
         ten thousand (review of M8.1).
         """
 
-    async def finished(self, *, states: frozenset[TaskState], limit: int) -> tuple[Task, ...]:
+    async def finished(
+        self,
+        *,
+        states: frozenset[TaskState],
+        limit: int,
+        apart: frozenset[TaskId] = frozenset(),
+    ) -> tuple[Task, ...]:
         """Stored tasks in ``states``, the last to finish first, ``limit`` of them (M17.2b).
 
         The question the homes ask — «the last N outcomes» — and a member of its own for the reason
@@ -999,7 +1010,8 @@ class TaskRepository(Protocol):
         for ``tasks`` and ``count``. ``limit`` is required and at least 1, else ``ValueError``: its
         only caller always passes one, and ``None`` would be a branch nobody produces. How many
         there are in all is :meth:`count` — the question a list that cuts must be able to answer
-        without loading what it cut.
+        without loading what it cut. ``apart`` is the one of :meth:`count`, applied before
+        ``limit``: a list that left them out after would be shorter than it says.
         """
 
     async def due(

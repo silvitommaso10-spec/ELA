@@ -1,0 +1,210 @@
+"""The parts of the pages of a project that the two surfaces share (M14.7, ADR 0084 §9).
+
+The Command Center and the phone show the same things of a project, and say whose the words are in
+the same way: that lives here, once, and each surface keeps its own templates, with its own
+addresses in them. Every function takes the surface and what a route answered; nothing here is
+given ELA, and nothing here serves a page.
+"""
+
+from __future__ import annotations
+
+from collections.abc import Iterable, Mapping, Sequence
+from types import MappingProxyType
+from typing import Any, Final
+
+from ela.api import pages, project_words
+from ela.api.project_words import inert
+from ela.api.schemas import (
+    CheckOut,
+    FileDiffOut,
+    ProjectDetail,
+    ProjectOut,
+    QuestionOut,
+    StageOut,
+)
+from ela.domain import visible
+
+__all__ = [
+    "NOTHING",
+    "ROWS",
+    "changed",
+    "choices",
+    "file_of",
+    "lines_of",
+    "pair",
+    "question",
+    "rows",
+    "stage",
+    "text_field",
+    "theirs",
+    "uses",
+    "whole",
+]
+
+ROWS: Final = 24
+"""How many lines of a text are seen at once, at most: the field scrolls."""
+NOTHING: Final = pages.joined(())
+
+
+def _row(here: str, one: ProjectOut) -> pages.Markup:
+    """A project in a list: its word first, what it is doing now, and the user's own sentence."""
+    return pages.fragment(
+        here,
+        "row-project",
+        light=project_words.LIGHTS[one.state],
+        id=one.id,
+        what=visible(one.phrase, lines=False),
+        now=project_words.now(one),
+        word=project_words.STATE_WORDS[one.state],
+    )
+
+
+def rows(here: str, projects: Iterable[ProjectOut]) -> pages.Markup:
+    return pages.joined(_row(here, one) for one in projects)
+
+
+def whole(here: str, found: ProjectDetail) -> Mapping[str, Any]:
+    """What the page of a project says on both surfaces: the word and what it does now, before
+    anything else, then what it asks, its goal, its stages with their checks, and what the sessions
+    chose by themselves."""
+    return MappingProxyType(
+        {
+            "light": project_words.LIGHTS[found.state],
+            "word": project_words.STATE_WORDS[found.state],
+            "now": project_words.now(found),
+            "why": theirs(here, "Che cosa ha detto chi l'ha fermato", found.why),
+            "phrase": theirs(here, "Che cosa hai chiesto", found.phrase),
+            "pairs": uses(here, found),
+            "questions": pages.joined(question(here, one) for one in found.questions),
+            "goal": theirs(here, "L'obiettivo", found.goal or ""),
+            "roadmap": pages.joined(stage(here, one) for one in found.roadmap)
+            if found.roadmap
+            else pages.fragment(here, "empty", text=project_words.NO_ROADMAP),
+            "choices": choices(here, found),
+        }
+    )
+
+
+def changed(here: str, found: Sequence[FileDiffOut], whole: bool) -> Mapping[str, Any]:
+    """What the page of a diff says on both surfaces, file by file."""
+    return MappingProxyType(
+        {
+            "title": "Fino all'ultimo lavoro che ha passato il controllo"
+            if whole
+            else "In questa tappa",
+            "files": pages.joined(file_of(here, place, one) for place, one in enumerate(found, 1))
+            if found
+            else pages.fragment(here, "empty", text=project_words.NOTHING_CHANGED),
+        }
+    )
+
+
+def theirs(here: str, whose: str, words: str) -> pages.Markup:
+    """Words that are not ELA's, in the frame that says whose they are; nothing for none."""
+    lines = inert(words)
+    if not lines:
+        return NOTHING
+    return pages.fragment(here, "project-words", whose=whose, lines=lines_of(here, lines))
+
+
+def lines_of(here: str, lines: Iterable[str]) -> pages.Markup:
+    return pages.joined(pages.fragment(here, "project-line", text=one) for one in lines)
+
+
+def pair(here: str, key: str, value: str) -> pages.Markup:
+    return pages.fragment(here, "pair", key=key, value=value)
+
+
+def uses(here: str, found: ProjectDetail) -> pages.Markup:
+    """The facts of a project, one by one: the model, how far it got, the code of what happened,
+    and what its sessions used."""
+    pairs = [pair(here, "Modello", visible(found.model or "non ancora scelto", lines=False))]
+    if found.stages:
+        pairs.append(pair(here, "Tappe", project_words.stages_done(found)))
+    if found.reason:
+        pairs.append(pair(here, "Perché", found.reason))
+    if found.folder:
+        pairs.append(pair(here, "Parte da", visible(found.folder, lines=False)))
+    pairs.extend(pair(here, name, said) for name, said in project_words.plan_used(found.windows))
+    if found.cost is not None:
+        pairs.append(pair(here, "Consumo dichiarato", project_words.cost_said(found.cost)))
+    return pages.joined(pairs)
+
+
+def question(here: str, one: QuestionOut) -> pages.Markup:
+    """What it asks, in a frame of ELA's that says who asks it; the yes, or the choices, each its
+    own button; and apart from them the place for words, which are never a yes."""
+    a_yes = one.by_ela and bool(one.choices)
+    return pages.fragment(
+        here,
+        "project-question",
+        asks=project_words.ASKS[one.by_ela],
+        text=lines_of(here, inert(one.text)),
+        buttons=_buttons(here, one),
+        id=one.id,
+        label="Che cosa cambiare" if a_yes else "Rispondi con parole tue",
+        help=project_words.WORDS_ARE_NO_YES if a_yes else project_words.WHERE_WORDS_GO,
+    )
+
+
+def _buttons(here: str, one: QuestionOut) -> pages.Markup:
+    if one.by_ela and one.choices:
+        yes = project_words.YES_WORDS[one.cause]
+        return pages.fragment(here, "project-yes", id=one.id, label=yes)
+    return pages.joined(
+        pages.fragment(
+            here, "project-choice", id=one.id, number=number, text=visible(choice, lines=False)
+        )
+        for number, choice in enumerate(one.choices, 1)
+    )
+
+
+def stage(here: str, one: StageOut) -> pages.Markup:
+    return pages.fragment(
+        here,
+        "project-stage",
+        number=one.number,
+        title=visible(one.title, lines=False),
+        state=project_words.STAGE_WORDS[one.state],
+        does=lines_of(here, inert(one.does)),
+        criterion=visible(one.criterion, lines=False),
+        check=NOTHING if one.checked is None else _check(here, one.checked),
+    )
+
+
+def _check(here: str, checked: CheckOut) -> pages.Markup:
+    """What the last check of a stage found: what was run, what there was none of — named, and
+    never as something that passed —, and what who did not write it says."""
+    pairs = [pair(here, name, said) for name, said in project_words.check_said(checked)]
+    return pages.joined(
+        [
+            pages.fragment(here, "project-pairs", pairs=pages.joined(pairs)),
+            theirs(here, "Con le parole di chi ha controllato", checked.why or checked.judged),
+        ]
+    )
+
+
+def choices(here: str, found: ProjectDetail) -> pages.Markup:
+    """What the sessions chose by themselves; nothing for none."""
+    said = [project_words.choice_said(one) for one in found.choices]
+    if not said:
+        return NOTHING
+    return pages.fragment(here, "project-choices", lines=lines_of(here, said))
+
+
+def file_of(here: str, place: int, one: FileDiffOut) -> pages.Markup:
+    """What changed in one file. That it is binary, and how many lines are not here, ELA says
+    beside it."""
+    title = visible(one.path, lines=False)
+    shown = (
+        text_field(here, f"diff-{place}", title, one.text) if one.text else lines_of(here, [title])
+    )
+    said = project_words.file_said(one)
+    return pages.joined([shown, pages.fragment(here, "why", text=said)])
+
+
+def text_field(here: str, name: str, title: str, text: str) -> pages.Markup:
+    """A long text of somebody else's, in a field that is only read."""
+    shown = visible(text, lines=True)
+    rows = min(shown.count("\n") + 1, ROWS)
+    return pages.fragment(here, "project-text", name=name, title=title, rows=rows, text=shown)

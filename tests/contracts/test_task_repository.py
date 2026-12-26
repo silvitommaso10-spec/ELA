@@ -467,6 +467,32 @@ async def test_finished_limit_keeps_the_last_to_finish(task_repository: TaskRepo
     assert [task.finished_at.hour for task in found if task.finished_at is not None] == [11, 8]
 
 
+async def test_a_task_set_apart_is_left_out_with_its_children_before_the_cut(
+    task_repository: TaskRepository,
+) -> None:
+    """M14.7, ADR 0084 §9: neither in what is shown nor in how many they are — and what has no
+    parent, or another one, stays."""
+    kept, born = ended(351, TaskState.COMPLETED, 6), ended(352, TaskState.COMPLETED, 7)
+    other = ended(353, TaskState.COMPLETED, 8)
+    leg = ended(354, TaskState.FAILED, 10).model_copy(update={"parent_id": born.id})
+    child = ended(355, TaskState.FAILED, 9).model_copy(update={"parent_id": other.id})
+    for one in (kept, born, other, leg, child):
+        await task_repository.add(one)
+    apart = frozenset({born.id})
+
+    found = await task_repository.finished(states=FINAL, limit=2, apart=apart)
+
+    assert [task.id for task in found] == [child.id, other.id]
+    assert await task_repository.count(states=FINAL, apart=apart) == {
+        TaskState.COMPLETED: 2,
+        TaskState.FAILED: 1,
+    }
+    assert sum((await task_repository.count(states=FINAL)).values()) == 5
+    assert await task_repository.count(apart=apart) == await task_repository.count(
+        states=FINAL, apart=apart
+    )
+
+
 async def test_finished_rejects_a_non_positive_limit(task_repository: TaskRepository) -> None:
     with pytest.raises(ValueError):
         await task_repository.finished(states=FINAL, limit=0)

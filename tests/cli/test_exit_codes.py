@@ -78,6 +78,7 @@ INVOCATIONS: dict[str, tuple[str, ...]] = {
     "project yes": ("project", "yes", MISSING, "--confirm"),
     "project change": ("project", "change", MISSING, "togli la seconda tappa"),
     "project stop": ("project", "stop", MISSING),
+    "project phone": ("project", "phone", MISSING, "closed"),
     "project resume": ("project", "resume", MISSING),
     "project close": ("project", "close", MISSING),
     "project forget": ("project", "forget", MISSING),

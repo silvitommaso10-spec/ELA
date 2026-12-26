@@ -120,6 +120,7 @@ from ela.executive.standing import (
     choices_of,
     cost_of,
     model_of,
+    on_the_phone,
     passed_last,
     said_of,
     stages_of,
@@ -436,6 +437,14 @@ class ChangeIn(BaseModel):
     )
 
 
+class PhoneIn(BaseModel):
+    """Whether the user's phone sees the project."""
+
+    model_config = ConfigDict(extra="forbid", strict=True)
+
+    open: bool
+
+
 class GoingOut(BaseModel):
     """What goes now, in numbers: whose trade the leg is, and of which stage."""
 
@@ -447,7 +456,8 @@ class ProjectOut(BaseModel):
     """Where a project stands (T6). ``what`` is ELA's sentence; ``phrase`` is the user's, and
     ``why`` may hold words of Claude Code or of the project: content, to be shown inert.
     ``reason`` is the code of what happened, if something did, and ``going`` the leg that runs, for
-    who says it in other words than ``what``."""
+    who says it in other words than ``what``. ``phone`` is whether the user's phone sees it, and
+    ``task`` the task it was born in, whose children are its legs."""
 
     id: UUID
     created_at: datetime
@@ -461,6 +471,8 @@ class ProjectOut(BaseModel):
     until: datetime | None
     needs: Needed | None
     going: GoingOut | None
+    phone: bool
+    task: UUID
     stages: int
     done: int
 
@@ -484,13 +496,16 @@ class ProjectOut(BaseModel):
             going=None
             if said.state is not State.WORKING or standing.going is None
             else GoingOut(trade=standing.going.trade, stage=standing.going.stage),
+            phone=on_the_phone(standing.events),
+            task=standing.project.task_id,
             stages=len(stages),
             done=sum(one.state is StageState.DONE for one in stages),
         )
 
     @classmethod
     def _unread(cls, lost: Unreadable) -> ProjectOut:
-        """One that cannot be read is stopped, and what is known of it is only how it was born."""
+        """One that cannot be read is stopped, and what is known of it is only how it was born. If
+        the user closed it to their phone nobody can say, so their phone does not see it."""
         return cls(
             id=lost.project.id,
             created_at=lost.project.created_at,
@@ -504,6 +519,8 @@ class ProjectOut(BaseModel):
             until=None,
             needs=None,
             going=None,
+            phone=False,
+            task=lost.project.task_id,
             stages=0,
             done=0,
         )

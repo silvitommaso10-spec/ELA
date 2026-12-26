@@ -40,7 +40,7 @@ from fastapi import APIRouter, Query, Request, Response
 from fastapi.responses import RedirectResponse
 
 from ela.api import pages
-from ela.api.approvals import answered_and_resumed, pending_approvals
+from ela.api.approvals import answered_and_resumed
 from ela.api.browser import FREE, browser_of, window_opened, window_shut, window_turned
 from ela.api.companion import (
     NO_FINISHED,
@@ -64,7 +64,7 @@ from ela.api.devices import list_devices
 from ela.api.errors import ApiError
 from ela.api.nodes import enrolled
 from ela.api.policies import created, ended_of, policies_of, preview_of, revoked_policy
-from ela.api.projects import every_project
+from ela.api.project_reach import Home, approvals_there, task_there, the_home
 from ela.api.results import read_results
 from ela.api.schemas import (
     ApprovalOut,
@@ -73,13 +73,11 @@ from ela.api.schemas import (
     DeclarationIn,
     DeviceOut,
     ExecutionResultOut,
-    FinishedOut,
     LimitOut,
     PolicyConfirmIn,
     PolicyIn,
     PolicyOut,
     PreviewOut,
-    ProjectOut,
     StepOut,
     TaskDetail,
     TaskOut,
@@ -89,7 +87,7 @@ from ela.api.schemas import (
     WaitingPageOut,
 )
 from ela.api.security import CONSOLE_SURFACE, Anonymous, Identity, note, welcome
-from ela.api.tasks import cancel_task, finished_tasks, list_tasks, read_task
+from ela.api.tasks import cancel_task, read_task
 from ela.api.vault import vault_locked, vault_of
 from ela.domain import (
     ApprovalId,
@@ -215,21 +213,18 @@ async def home(ela: ElaDep, identity: IdentityDep) -> Response:
     ever, and a home that loaded them all to show eight would be what the review of M8.1 took out
     of ``/diagnostics``.
     """
-    approvals = await pending_approvals(ela)
-    alive = await list_tasks(ela, state=sorted(LIVE_STATES))
-    finished = await finished_tasks(ela, limit=SHOWN)
-    working = next((one for one in alive if one.state is TaskState.EXECUTING), None)
+    here = await the_home(ela, identity, SHOWN)
+    working = next((one for one in here.alive if one.state is TaskState.EXECUTING), None)
     detail = None if working is None else await read_task(working.id, ela)
     devices = await list_devices(ela)
-    projects = await every_project(ela)
     return pages.page(
         HERE,
         "home",
         sheets=WHERE,
         nav=the_nav(),
-        state=presence(approvals, alive, projects),
+        state=presence(here.approvals, here.alive, here.projects),
         now=_now(detail, identity),
-        tiles=_tiles(alive, finished, approvals, devices, projects, identity),
+        tiles=_tiles(here, devices, identity),
         ceiling=the_ceiling(identity),
     )
 
@@ -306,14 +301,7 @@ def _halt(halt: Halt | None) -> pages.Markup:
     return pages.fragment(HERE, "halt", text=halt_phrase(halt))
 
 
-def _tiles(
-    alive: tuple[TaskOut, ...],
-    finished: FinishedOut,
-    approvals: tuple[ApprovalOut, ...],
-    devices: tuple[DeviceOut, ...],
-    projects: tuple[ProjectOut, ...],
-    identity: Identity,
-) -> pages.Markup:
+def _tiles(here: Home, devices: tuple[DeviceOut, ...], identity: Identity) -> pages.Markup:
     """Tasks, projects, devices, attention: the three tiles of §7 of the design, and the one of the
     projects (M14.7), whose number is how many wait for the user.
 
@@ -325,6 +313,7 @@ def _tiles(
     the live ones alone, and the outcome the user was waiting for was the one it stopped showing.
     """
     usable = tuple(one for one in devices if one.available)
+    alive, finished = here.alive, here.finished
     recent = tuple(reversed(alive))[:SHOWN]
     return pages.joined(
         [
@@ -351,8 +340,8 @@ def _tiles(
                 HERE,
                 "tile",
                 title="Progetti",
-                number=sum(one.state is State.WAITS_FOR_YOU for one in projects),
-                detail=f"aspettano te · {len(projects)} in tutto",
+                number=sum(one.state is State.WAITS_FOR_YOU for one in here.projects),
+                detail=f"aspettano te · {len(here.projects)} in tutto",
             ),
             pages.fragment(
                 HERE,
@@ -365,8 +354,8 @@ def _tiles(
                 HERE,
                 "tile",
                 title="Attenzione",
-                number=len(approvals),
-                detail=counted(len(approvals), "una domanda", "domande") or NOTHING_WAITS,
+                number=len(here.approvals),
+                detail=counted(len(here.approvals), "una domanda", "domande") or NOTHING_WAITS,
             ),
         ]
     )
@@ -380,7 +369,7 @@ def _tiles(
 @router.get("/approvals")
 async def approvals(ela: ElaDep, identity: IdentityDep) -> Response:
     """Every question that waits, oldest first: the list the phone shows on its home."""
-    waiting = await pending_approvals(ela)
+    waiting = await approvals_there(ela, identity)
     rows = (
         pages.fragment(HERE, "notice", text=NOTHING_WAITS)
         if not waiting
@@ -411,7 +400,7 @@ async def approval(ela: ElaDep, identity: IdentityDep, id: Annotated[UUID, Query
     state them and a page that wrote them would be inventing them. There is no `EDIT`: changing a
     question is not something ELA can do.
     """
-    found = await _answerable(ela, id)
+    found = await _answerable(ela, identity, id)
     seen = may_see(identity, found.max_privacy)
     return pages.page(
         HERE,
@@ -589,7 +578,7 @@ async def answer(
 ) -> Response:
     """The "yes" or the "no", through the one conduct both surfaces share (dec. K.1)."""
     fields = form(await request.body())
-    found = await _answerable(ela, UUID(fields.get("id", "")))
+    found = await _answerable(ela, identity, UUID(fields.get("id", "")))
     if not may_see(identity, found.max_privacy):
         raise ApprovalOutOfReachError(ApprovalId(found.id))
     await answered_and_resumed(
@@ -602,7 +591,7 @@ async def answer(
     return RedirectResponse(f"/console/task?id={found.task_id}", status_code=303)
 
 
-async def _answerable(ela: ElaDep, id: UUID) -> ApprovalOut:
+async def _answerable(ela: ElaDep, identity: Identity, id: UUID) -> ApprovalOut:
     """The question with this id, among the ones that can still be answered.
 
     Read through the route (rule 55), and among the answerable ones for the reason the phone
@@ -611,7 +600,7 @@ async def _answerable(ela: ElaDep, id: UUID) -> ApprovalOut:
     ceiling does not admit is a ``409`` (:class:`ApprovalOutOfReachError`), because it exists and
     the answer is the thing that cannot be given.
     """
-    found = next((one for one in await pending_approvals(ela) if one.id == id), None)
+    found = next((one for one in await approvals_there(ela, identity) if one.id == id), None)
     if found is None:
         raise NotFoundError("approval", str(id))
     return found
@@ -689,7 +678,7 @@ async def task(ela: ElaDep, identity: IdentityDep, id: Annotated[UUID, Query()])
 
 async def summary(ela: ElaDep, identity: IdentityDep, id: UUID) -> Response:
     """The execution summary, composed from ``GET /tasks/{id}`` and ``GET /tasks/{id}/results``."""
-    detail = await read_task(id, ela)
+    detail = await task_there(ela, identity, id)
     results = await read_results(id, ela)
     seen = may_see(identity, detail.max_privacy)
     pairs = [
@@ -785,7 +774,7 @@ def _results(produced: tuple[ExecutionResultOut, ...], seen: bool) -> pages.Mark
 @router.get("/cancel")
 async def confirm(ela: ElaDep, identity: IdentityDep, id: Annotated[UUID, Query()]) -> Response:
     """The second page of stopping a task: without JavaScript, a confirmation is a page."""
-    found = await _live(ela, id)
+    found = await _live(ela, identity, id)
     return pages.page(
         HERE,
         "cancel",
@@ -807,17 +796,17 @@ async def cancel(
     what is being asked for is less and not more.
     """
     fields = form(await request.body())
-    found = await _live(ela, UUID(fields.get("id", "")))
+    found = await _live(ela, identity, UUID(fields.get("id", "")))
     await cancel_task(found.id, CancelIn(reason=STOPPED), ela, identity, running)
     return RedirectResponse(f"/console/task?id={found.id}", status_code=303)
 
 
-async def _live(ela: ElaDep, id: UUID) -> TaskDetail:
+async def _live(ela: ElaDep, identity: Identity, id: UUID) -> TaskDetail:
     """The task with this id, if it can still be stopped; otherwise nothing.
 
     Read through the route (rule 55): a page must not offer what ELA would refuse (§33).
     """
-    found = await read_task(id, ela)
+    found = await task_there(ela, identity, id)
     if found.state not in LIVE_STATES:
         raise NotFoundError("task", str(id))
     return found

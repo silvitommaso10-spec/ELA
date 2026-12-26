@@ -1057,10 +1057,17 @@ ANSWER_METHOD = "record_answer"
 QUESTION_CLOSER = Path("api") / "questions.py"
 # Rule 80 (M14.7, ADR 0084 §7): what only the user says of a project, and the kind each is kept by.
 WORDS_OF_THE_USER = frozenset(
-    {"ModelChosen", "PlanApproved", "ChangeAsked", "ProjectResumed", "ProjectClosed"}
+    {"ModelChosen", "PlanApproved", "ChangeAsked", "ProjectResumed", "ProjectClosed", "PhoneSet"}
 )
 KINDS_OF_THOSE_WORDS = frozenset(
-    {"MODEL_CHOSEN", "PLAN_APPROVED", "CHANGE_ASKED", "PROJECT_RESUMED", "PROJECT_CLOSED"}
+    {
+        "MODEL_CHOSEN",
+        "PLAN_APPROVED",
+        "CHANGE_ASKED",
+        "PROJECT_RESUMED",
+        "PROJECT_CLOSED",
+        "PHONE_SET",
+    }
 )
 USER_S_DOOR = Path("api") / "projects.py"
 WHERE_FACTS_ARE_DEFINED = Path("domain.py")

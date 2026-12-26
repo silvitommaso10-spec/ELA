@@ -30,6 +30,7 @@ from ela.api.schemas import (
     ModelIn,
     ModelPage,
     PassageOut,
+    PhoneIn,
     PlanModelOut,
     PlanPage,
     ProjectDetail,
@@ -44,6 +45,7 @@ from ela.domain import (
     ChangeAsked,
     ErrorMetadata,
     ModelChosen,
+    PhoneSet,
     PlanApproved,
     PlanProposed,
     ProjectClosed,
@@ -271,6 +273,16 @@ async def close(project: UUID, ela: ElaDep, identity: IdentityDep) -> ProjectOut
     copy and its commits stay; the records of its sessions are deleted thirty days after."""
     await _open(ela, project)
     return await _said(ela, project, ProjectClosed(by=str(identity.actor.id)), identity)
+
+
+@router.post("/{project}/phone")
+async def show_on_the_phone(
+    project: UUID, body: PhoneIn, ela: ElaDep, identity: IdentityDep
+) -> ProjectOut:
+    """Whether the user's phone sees it, whatever became of it: one that is closed to the phone is
+    not there. It is said at the Mac, and the phone cannot open for itself what is closed to it."""
+    said = PhoneSet(open=body.open, by=str(identity.actor.id))
+    return await _said(ela, project, said, identity)
 
 
 @router.post("/{project}/forget")

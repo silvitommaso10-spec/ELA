@@ -26,15 +26,15 @@ route POST /tasks/{task_id}/deny deny
 route POST /tasks/{task_id}/plan attach_plan
 route POST /tasks/{task_id}/planning plan_task
 route POST /tasks/{task_id}/run run_task
-page ela.api.companion.home <- finished_tasks, list_tasks
+page ela.api.companion.home <- the_home
 page ela.api.companion.cancel <- cancel_task
-page ela.api.companion._live <- list_tasks
+page ela.api.companion._live <- live_there
 page ela.api.companion.answer <- answered_and_resumed
-page ela.api.console.home <- finished_tasks, list_tasks, read_task
+page ela.api.console.home <- read_task, the_home
 page ela.api.console.answer <- answered_and_resumed
-page ela.api.console.summary <- read_task
+page ela.api.console.summary <- task_there
 page ela.api.console.cancel <- cancel_task
-page ela.api.console._live <- read_task
+page ela.api.console._live <- task_there
 cli ela.cli.tasks.create <- POST /tasks
 cli ela.cli.tasks.list_tasks <- GET /tasks
 cli ela.cli.tasks.finished <- GET /tasks/finished
