@@ -130,6 +130,7 @@ async def test_the_whole_road_from_the_model_to_the_end() -> None:
         "LEG_NAMED",
         "PLAN_PROPOSED",
         "LEG_ENDED",
+        "NOTICED",
     ]
     assert (await this.room.standing(project)).move == NeedsUser(Needed.YES)
     await this.yes(project)
@@ -403,7 +404,8 @@ async def test_what_the_mac_wants_for_is_said_and_makes_no_task_and_goes_by_itse
     project = await this.chosen()
     assert (await this.room.standing(project)).held == LOW
     await this.later(minutes=1)
-    assert await this.legs_of(project) == [] and await this.kinds(project) == ["MODEL_CHOSEN"]
+    assert await this.legs_of(project) == []
+    assert await this.kinds(project) == ["MODEL_CHOSEN", "NOTICED"]  # once, and not every minute
     this.wanting = None
     await this.later(minutes=1)
     assert (await this.room.standing(project)).held is None

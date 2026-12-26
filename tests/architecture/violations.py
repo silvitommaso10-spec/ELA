@@ -1893,6 +1893,23 @@ VIOLATIONS: tuple[Case, ...] = (
         "async def done(bell, risk):\n    return await bell.approval_waiting(risk)\n",
         ".approval_waiting(",
     ),
+    Case(
+        # The room of the projects, ringing by itself when a stage is done: no judge, no card, and
+        # nothing the user asked for would be heard.
+        "the-room-rings-for-a-project",
+        "the-bell-rings-a-method",
+        "executive/projects.py",
+        "async def closed(bell):\n    return await bell.stage_finished()\n",
+        ".stage_finished(",
+    ),
+    Case(
+        # And who may ring for the projects does not ring for a request for consent.
+        "who-rings-for-the-projects-rings-for-an-approval",
+        "the-bell-rings-a-method",
+        "executive/ringing.py",
+        "async def asked(bell, risk):\n    return await bell.approval_waiting(risk)\n",
+        ".approval_waiting(",
+    ),
     # --- one-composer-for-a-page (rule 57, M12.5 dec. D) ---
     Case(
         # The shortest way to answer a browser from a route — and a page with no

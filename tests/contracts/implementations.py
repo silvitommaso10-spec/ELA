@@ -29,6 +29,7 @@ from ela.domain import Actor, ActorKind, CapabilityId, ProjectId, RiskLevel
 from ela.executive import StopOfTask
 from ela.executive.pages import PageRoom
 from ela.executive.projects import ProjectRoom
+from ela.executive.ringing import UserSeen
 from ela.executive.sessions import SessionRoom
 from ela.executive.spending import SpendingGate
 from ela.infrastructure.machine import (
@@ -681,6 +682,8 @@ def _project_room() -> ProjectRoom:
         ids=FakeIdGenerator(),
         running=set(),
         ground=solid,
+        bell=FakeBell(),
+        seen=UserSeen(),
     )
 
 

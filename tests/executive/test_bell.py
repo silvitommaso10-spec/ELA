@@ -125,7 +125,8 @@ def test_every_voice_of_the_port_has_a_row_and_the_rows_are_keys_of_the_design_s
     Three lists walked together: the voices of the port, the rows of the adapter's table, and the
     keys of ``tokens.json``. A voice with no row would be a bell with nothing to say; a row with
     no voice would be a text nobody can emit; a key the design system does not have would be a
-    body that means nothing on the phone (the state it names is the one the sphere shows).
+    body that means nothing on the phone (the state it names is the one the sphere shows). The
+    voices of the projects are the three sentences of ADR 0084 §10, and nothing is added to them.
     """
     voices = {
         name
@@ -134,13 +135,19 @@ def test_every_voice_of_the_port_has_a_row_and_the_rows_are_keys_of_the_design_s
     }
 
     assert set(VOICES) == voices
-    assert set(VOICES.values()) <= set(tokens()["state"])
+    assert VOICES["approval_waiting"] in tokens()["state"]
+    assert {one: text for one, text in VOICES.items() if one != "approval_waiting"} == {
+        "stage_finished": "una tappa è finita",
+        "project_waits_for_you": "un progetto ti aspetta",
+        "project_on_hold": "un progetto è in attesa",
+    }
 
 
 def test_no_voice_of_the_port_can_carry_a_sentence() -> None:
     """«Niente dell'utente nel testo», as a property of the types: architecture rule 56 reports a
     parameter annotated ``str``, and this says the same thing from the other side — every voice
-    takes what the catalogue knows, and nothing a caller could have written."""
+    takes what the catalogue knows, and nothing a caller could have written. The ones of the
+    projects take nothing at all: not even which project it is."""
     for voice in VOICES:
         signature = inspect.signature(getattr(Bell, voice))
         annotations = [
@@ -148,4 +155,5 @@ def test_no_voice_of_the_port_can_carry_a_sentence() -> None:
             for name, parameter in signature.parameters.items()
             if name != "self"
         ]
-        assert annotations == [RiskLevel.__name__], voice
+        takes = [RiskLevel.__name__] if voice == "approval_waiting" else []
+        assert annotations == takes, voice

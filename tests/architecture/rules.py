@@ -587,7 +587,17 @@ COMPOSED_WORLD = "ela"
 #: by this rule the day it is written, and it has to arrive with its caller.
 PORTS_FILE = Path("ports.py")
 BELL_PORT = "Bell"
-BELL_CALLER = Path("executive") / "executor.py"
+#: A voice of the bell and the one module that may ring it: the executor for a request for consent,
+#: and for the projects who tells the user of them (M14.7, ADR 0084 §10), and not even the room.
+_OF_THE_PROJECTS = Path("executive") / "ringing.py"
+BELL_CALLERS = frozenset(
+    {
+        ("approval_waiting", Path("executive") / "executor.py"),
+        ("stage_finished", _OF_THE_PROJECTS),
+        ("project_waits_for_you", _OF_THE_PROJECTS),
+        ("project_on_hold", _OF_THE_PROJECTS),
+    }
+)
 #: And no parameter of a voice is a ``str``: what the user is told is composed by the adapter from
 #: a table of its own, so «niente dell'utente nel testo» is a property of the types and not of
 #: everybody's attention (dec. E).
@@ -1058,7 +1068,17 @@ ANSWER_METHOD = "record_answer"
 QUESTION_CLOSER = Path("api") / "questions.py"
 # Rule 80 (M14.7, ADR 0084 §7): what only the user says of a project, and the kind each is kept by.
 WORDS_OF_THE_USER = frozenset(
-    {"ModelChosen", "PlanApproved", "ChangeAsked", "ProjectResumed", "ProjectClosed", "PhoneSet"}
+    {
+        "ModelChosen",
+        "PlanApproved",
+        "ChangeAsked",
+        "ProjectResumed",
+        "ProjectClosed",
+        "PhoneSet",
+        "NoticeSaid",
+        "NoticeWished",
+        "NoticeWishDropped",
+    }
 )
 KINDS_OF_THOSE_WORDS = frozenset(
     {
@@ -1068,6 +1088,9 @@ KINDS_OF_THOSE_WORDS = frozenset(
         "PROJECT_RESUMED",
         "PROJECT_CLOSED",
         "PHONE_SET",
+        "NOTICE_SAID",
+        "NOTICE_WISHED",
+        "NOTICE_WISH_DROPPED",
     }
 )
 USER_S_DOOR = Path("api") / "projects.py"
@@ -4553,9 +4576,9 @@ def check_the_bell_rings_a_method(pkg_root: Path) -> list[Violation]:
 
     Two things are reported:
 
-    * a call ``<x>.<voice>(...)`` outside :data:`BELL_CALLER` — the executor, where the request for
-      consent is born. A second place that rang would be a second decision about when ELA disturbs
-      the user, taken where nobody decided it. The definitions — in ``ports.py``, in the adapter,
+    * a call ``<x>.<voice>(...)`` outside the module :data:`BELL_CALLERS` names for that voice. A
+      second place that rang would be a second decision about when ELA disturbs the user, taken
+      where nobody decided it. The definitions — in ``ports.py``, in the adapter,
       in the fake — are ``def``s, not calls, and are not reported (the heuristic of rules 16, 17
       and 19);
     * a parameter of a voice annotated :data:`FORBIDDEN_VOICE_PARAMETER`. The one thing a bell
@@ -4587,7 +4610,8 @@ def check_the_bell_rings_a_method(pkg_root: Path) -> list[Violation]:
         and argument.annotation.id == FORBIDDEN_VOICE_PARAMETER
     ]
     for path in _source_files(pkg_root):
-        if path.relative_to(pkg_root) in {BELL_CALLER, PORTS_FILE}:
+        where = path.relative_to(pkg_root)
+        if where == PORTS_FILE:
             continue
         tree = parsed(path)
         found.extend(
@@ -4596,6 +4620,7 @@ def check_the_bell_rings_a_method(pkg_root: Path) -> list[Violation]:
             if isinstance(node, ast.Call)
             and isinstance(node.func, ast.Attribute)
             and node.func.attr in voices
+            and (node.func.attr, where) not in BELL_CALLERS
         )
     return found
 
@@ -5848,7 +5873,7 @@ CONSTANTS: tuple[Constant, ...] = (
         reason=_THE_PACKAGE_ITSELF,
     ),
     # the-bell-rings-a-method (rule 56, M12.5 dec. E)
-    Constant("the-bell-rings-a-method", "BELL_CALLER", EXEMPTION, by=WHOLE, adr="ADR 0043 §8"),
+    Constant("the-bell-rings-a-method", "BELL_CALLERS", EXEMPTION, by=EACH, adr="ADR 0084 §10"),
     Constant("the-bell-rings-a-method", "BELL_PORT", DETECTOR),
     Constant("the-bell-rings-a-method", "FORBIDDEN_VOICE_PARAMETER", DETECTOR),
     Constant("the-bell-rings-a-method", "PORTS_FILE", DETECTOR),

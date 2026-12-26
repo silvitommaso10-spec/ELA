@@ -38,6 +38,7 @@ from claude_agent_sdk import (
 
 from ela.domain import (
     NO_PROJECT,
+    OF_THE_BELL,
     SAID_CHARS,
     ErrorMetadata,
     LegTrade,
@@ -75,6 +76,7 @@ from ela.ports import (
     NO_FENCE,
     NOT_CLOSED,
     SESSION_BROKE,
+    SESSION_SILENT,
     SESSION_STOPPED,
     Ending,
     FileDiff,
@@ -84,6 +86,7 @@ from ela.ports import (
     Pictured,
     PlanModel,
     ProjectLeg,
+    ShortAnswer,
     TakenWork,
     WorkSeen,
 )
@@ -94,6 +97,8 @@ _Gave = TypeVar("_Gave")
 
 GOODBYE_SECONDS: Final = 15.0
 """How long a session has to write the end of its record once its input is closed."""
+ANSWER_SECONDS: Final = 120.0
+"""How long a session with no tools has for its one answer, from before it starts."""
 AGAIN_SECONDS: Final = 0.1
 """How long a stop waits for the leg to be over before it closes again."""
 _STOPPED: Final = ErrorMetadata(code=SESSION_STOPPED, message="ELA stopped it")
@@ -414,6 +419,69 @@ class FencedProjectSession:
             finally:
                 closed = await shop.close()
         return end if closed else _still_alive(end)
+
+    # --- one question, to nobody's session ------------------------------------------------
+
+    async def ask(self, model: str, instructions: str, prompt: str) -> ShortAnswer | ErrorMetadata:
+        shop = self._workshop(OF_THE_BELL)
+        answer: ShortAnswer | ErrorMetadata
+        async with self._stoppable(OF_THE_BELL) as stop:
+            try:
+                async with asyncio.timeout(ANSWER_SECONDS):
+                    answer = await self._ready_and_asked(shop, model, instructions, prompt, stop)
+            except TimeoutError:
+                late = f"it did not answer in {ANSWER_SECONDS:.0f} seconds"
+                answer = ErrorMetadata(code=SESSION_SILENT, message=late)
+            except OSError as error:
+                answer = ErrorMetadata(code=SESSION_BROKE, message=f"it did not start: {error}")
+            finally:
+                closed = await shop.close()
+        if not closed:
+            return _NOT_CLOSED
+        await self.forget(OF_THE_BELL)  # nobody goes on from it, and it is about the user
+        return answer
+
+    async def _ready_and_asked(
+        self, shop: Workshop, model: str, instructions: str, prompt: str, stop: _Stop
+    ) -> ShortAnswer | ErrorMetadata:
+        unready = await self._unready(shop)
+        if unready is not None:
+            return unready
+        said, text, cost = Said(), "", None
+        async with self._leave(PROVIDER_HOSTS) as out:
+            wrong = await shop.holds(out.port, reads_only=True)
+            if stop.is_raised():
+                return _STOPPED
+            if wrong is not None:
+                return ErrorMetadata(code=FENCE_NOT_HELD, message=wrong)
+            options = _closed_world(
+                shop, _launcher(shop, out), model=model, system_prompt=instructions, max_turns=1
+            )
+            client = ClaudeSDKClient(options)
+            try:
+                await client.connect()
+                start = await _started(client, shop, out)
+                refused = start if isinstance(start, ErrorMetadata) else refused_model(start, model)
+                if refused is not None:
+                    return _STOPPED if stop.is_raised() else refused
+                await client.query(prompt)
+                async for message in client.receive_response():
+                    if isinstance(message, ResultMessage):
+                        said.failed, said.subtype = message.is_error, message.subtype
+                        said.status, text = message.api_error_status, message.result or ""
+                        cost = message.total_cost_usd
+                    elif _hear(message, said, ()):
+                        await shop.close()
+                        break
+            except Exception as gone:
+                said.subtype = type(gone).__name__
+            finally:
+                with contextlib.suppress(Exception):
+                    await asyncio.wait_for(client.disconnect(), GOODBYE_SECONDS)
+        error, _ = error_of(said)
+        if stop.is_raised():
+            return _STOPPED
+        return error or ShortAnswer(inert(text, SAID_CHARS), None if cost is None else str(cost))
 
     async def _ready_and_run(
         self,
@@ -757,6 +825,9 @@ class NoProjects:
         self, leg: ProjectLeg, keep: KeepsQuestion, named: Callable[[str], Awaitable[None]]
     ) -> LegEnd:
         return _nothing_ran(self._error)
+
+    async def ask(self, model: str, instructions: str, prompt: str) -> ShortAnswer | ErrorMetadata:
+        return self._error
 
     async def take_out(self, project: ProjectId) -> TakenWork | ErrorMetadata:
         return self._error

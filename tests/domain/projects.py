@@ -18,6 +18,18 @@ from ela.domain import (
     LegNamed,
     LegTrade,
     ModelChosen,
+    NoticeBefore,
+    NoticeCard,
+    Noticed,
+    NoticeOutcome,
+    NoticeReason,
+    NoticeSaid,
+    NoticeVoice,
+    NoticeWhat,
+    NoticeWish,
+    NoticeWishDropped,
+    NoticeWished,
+    NoticeWord,
     PhoneSet,
     Picture,
     PictureSize,
@@ -70,6 +82,30 @@ CHOICE: Final = SessionChoice(what="Nessuna libreria", why="basta HTML", instead
 RAN: Final = TestsRan(command="npm test", passed=False, how="exit 1")
 PICTURE: Final = Picture(at="index.html", size=PictureSize.PHONE, digest="c" * 64)
 WINDOW: Final = PlanWindow(name="five_hour", used=0.62, returns_at=NOW)
+BEFORE: Final = NoticeBefore(
+    at=NOW,
+    what=NoticeWhat.STAGE,
+    outcome=NoticeOutcome.RANG,
+    here=False,
+    said=NoticeWord.COULD_WAIT,
+)
+CARD: Final = NoticeCard(
+    what=NoticeWhat.LOOK,
+    since=NOW,
+    stage=1,
+    stages=2,
+    closed=0,
+    stops=True,
+    others=1,
+    windows=(WINDOW,),
+    now=NOW,
+    offset=60,
+    seen_at=NOW,
+    here=True,
+    put_off=1,
+    before=(BEFORE,),
+)
+WISH: Final = NoticeWish(rings=None, quiet_until=NOW)
 PROJECT: Final = Project(
     id=ProjectId(UUID(int=20)),
     created_at=NOW,
@@ -127,13 +163,39 @@ FACTS: Final[tuple[BaseModel, ...]] = (
     ProjectResumed(by=USER),
     ProjectClosed(by=USER),
     PhoneSet(open=False, by=USER),
+    Noticed(
+        about=ProjectEventId(UUID(int=23)),
+        what=NoticeWhat.LOOK,
+        outcome=NoticeOutcome.LATER,
+        reason=NoticeReason.JUDGED,
+        card=CARD,
+        until=NOW,
+        why="dorme",
+        cost="0.01",
+    ),
+    NoticeSaid(notice=ProjectEventId(UUID(int=24)), word=NoticeWord.COULD_WAIT, by=USER),
+    NoticeWished(words="stanotte no", wish=WISH, by=USER),
+    NoticeWishDropped(wished=ProjectEventId(UUID(int=25)), by=USER),
     RecordsForgotten(records=3),
 )
 """One example of each fact, every field of it given."""
 EVENT: Final = ProjectEvent(
     id=ProjectEventId(UUID(int=22)), project_id=PROJECT.id, at=NOW, fact=FACTS[2]
 )
-PROJECT_EXAMPLES: Final = (STAGE, PLAN, CHOICE, RAN, PICTURE, WINDOW, PROJECT, *FACTS, EVENT)
+PROJECT_EXAMPLES: Final = (
+    STAGE,
+    PLAN,
+    CHOICE,
+    RAN,
+    PICTURE,
+    WINDOW,
+    BEFORE,
+    CARD,
+    WISH,
+    PROJECT,
+    *FACTS,
+    EVENT,
+)
 
 
 def _words(most: int = 12) -> st.SearchStrategy[str]:
@@ -168,6 +230,38 @@ _pictures = st.builds(
     digest=st.text(alphabet="0123456789abcdef", min_size=64, max_size=64),
 )
 _windows = st.builds(PlanWindow, name=_words(), used=_maybe(_seconds), returns_at=_maybe(_moments))
+_before = st.builds(
+    NoticeBefore,
+    at=_moments,
+    what=st.sampled_from(NoticeWhat),
+    outcome=st.sampled_from(NoticeOutcome),
+    here=st.booleans(),
+    said=_maybe(st.sampled_from(NoticeWord)),
+)
+_none = st.integers(min_value=0, max_value=40)
+_cards = st.builds(
+    NoticeCard,
+    what=st.sampled_from(NoticeWhat),
+    since=_moments,
+    stage=_maybe(_numbers),
+    stages=_none,
+    closed=_none,
+    stops=st.booleans(),
+    others=_none,
+    windows=st.lists(_windows, max_size=2).map(tuple),
+    now=_moments,
+    offset=st.integers(min_value=-720, max_value=840),
+    seen_at=_maybe(_moments),
+    here=st.booleans(),
+    put_off=_none,
+    before=st.lists(_before, max_size=2).map(tuple),
+)
+_wishes = st.builds(NoticeWish, rings=st.none(), stage=st.none(), quiet_until=_moments) | st.builds(
+    NoticeWish,
+    rings=st.just(NoticeVoice.STAGE_FINISHED),
+    stage=_maybe(_numbers),
+    quiet_until=st.none(),
+)
 _facts: dict[type[BaseModel], st.SearchStrategy[Any]] = {
     ModelChosen: st.builds(ModelChosen, model=_words(), by=_words(), seen=_maybe(_words())),
     CopyMade: st.builds(CopyMade, commit=_commits),
@@ -236,6 +330,23 @@ _facts: dict[type[BaseModel], st.SearchStrategy[Any]] = {
     ProjectResumed: st.builds(ProjectResumed, by=_words()),
     ProjectClosed: st.builds(ProjectClosed, by=_words()),
     PhoneSet: st.builds(PhoneSet, open=st.booleans(), by=_words()),
+    Noticed: st.builds(
+        Noticed,
+        about=st.uuids(),
+        what=st.sampled_from(NoticeWhat),
+        outcome=st.just(NoticeOutcome.RANG),
+        reason=st.sampled_from(NoticeReason),
+        card=_cards,
+        delivered=st.booleans(),
+        why=st.text(max_size=20),
+        code=_maybe(_words()),
+        cost=_maybe(_words()),
+    ),
+    NoticeSaid: st.builds(
+        NoticeSaid, notice=st.uuids(), word=_maybe(st.sampled_from(NoticeWord)), by=_words()
+    ),
+    NoticeWished: st.builds(NoticeWished, words=_words(), wish=_wishes, by=_words()),
+    NoticeWishDropped: st.builds(NoticeWishDropped, wished=st.uuids(), by=_words()),
     RecordsForgotten: st.builds(RecordsForgotten, records=_numbers),
 }
 PROJECT_STRATEGIES: Final[dict[type[BaseModel], st.SearchStrategy[Any]]] = {
@@ -245,6 +356,9 @@ PROJECT_STRATEGIES: Final[dict[type[BaseModel], st.SearchStrategy[Any]]] = {
     TestsRan: _ran,
     Picture: _pictures,
     PlanWindow: _windows,
+    NoticeBefore: _before,
+    NoticeCard: _cards,
+    NoticeWish: _wishes,
     Project: st.builds(
         Project,
         id=st.uuids(),

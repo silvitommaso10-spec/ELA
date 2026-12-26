@@ -340,6 +340,7 @@ __all__ = [
     "SessionPlan",
     "SessionTally",
     "SessionTool",
+    "ShortAnswer",
     "ShownEntry",
     "SiteUnreachable",
     "SpeechPort",
@@ -1273,6 +1274,16 @@ class Bell(Protocol):
         Never raises: a network that is not there, a provider that says no and a timeout all come
         back as ``False``.
         """
+
+    async def stage_finished(self) -> bool:
+        """Ring because a stage of a project is finished (M14.7, ADR 0084 §10): which project is
+        nowhere in it, and there is no parameter to say it with. As above, it never raises."""
+
+    async def project_waits_for_you(self) -> bool:
+        """Ring because a project does not go on without the user. The same."""
+
+    async def project_on_hold(self) -> bool:
+        """Ring because a project waits for something that is not the user. The same."""
 
 
 @runtime_checkable
@@ -4382,6 +4393,15 @@ class AskedQuestion:
     choices: tuple[str, ...]
 
 
+@dataclass(frozen=True, slots=True)
+class ShortAnswer:
+    """What a session with no tools answered to the one thing it was asked: its words, and what
+    Claude Code declares that it cost."""
+
+    text: str
+    declared_cost: str | None = None
+
+
 KeepsQuestion = Callable[[str, AskedQuestion], Awaitable[None]]
 """What writes a question where the user will find it, with the name of the session that asked: it
 returns once it is written, and raises if it is not. The session hears nothing before it."""
@@ -4529,6 +4549,11 @@ class ProjectSession(Protocol):
         """Run one leg to its end: no process of it is left, or ``closed`` says so. What it asks is
         given to ``keep`` first, and only then is the session told that it was recorded. ``named``
         hears the name of the session as soon as there is one."""
+
+    async def ask(self, model: str, instructions: str, prompt: str) -> ShortAnswer | ErrorMetadata:
+        """Say one thing to a new session that has no tools, no project and no copy, and hear its
+        one answer: in the fence of the others, on the same login, and for a short time. What Claude
+        Code wrote of it is deleted when it is over: nobody goes on from it."""
 
     async def take_out(self, project: ProjectId) -> TakenWork | ErrorMetadata:
         """The session's last commit, out of the copy and into ELA's own repository: it goes on

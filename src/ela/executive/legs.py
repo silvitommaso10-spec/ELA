@@ -23,6 +23,7 @@ from uuid import uuid5
 from pydantic import JsonValue
 
 from ela.domain import (
+    BESIDE_THE_WORK,
     LINE_CHARS,
     QUESTION_CHARS,
     SAID_CHARS,
@@ -183,7 +184,8 @@ class ProjectLegs:
         """Write ELA's own question where the user finds it, and then the fact that it was asked.
         Cut between the two it is no question yet, and the same one is found there the next time:
         its name is of this moment of the project's."""
-        moment = len(await self._projects.events(project.id))
+        events = await self._projects.events(project.id)
+        moment = sum(not isinstance(one.fact, BESIDE_THE_WORK) for one in events)
         question = Question(
             id=QuestionId(uuid5(project.id, f"ask/{moment}")),
             created_at=self._clock.now(),

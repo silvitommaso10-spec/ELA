@@ -35,7 +35,14 @@ __all__ = ["BELL_TITLE", "HOME", "VOICES", "NtfyBell", "tailnet_url"]
 BELL_TITLE: Final = "ELA"
 """The title of every notification: the name, and nothing that says what waits."""
 
-VOICES: Final[Mapping[str, str]] = MappingProxyType({"approval_waiting": "WAITING APPROVAL"})
+VOICES: Final[Mapping[str, str]] = MappingProxyType(
+    {
+        "approval_waiting": "WAITING APPROVAL",
+        "stage_finished": "una tappa è finita",
+        "project_waits_for_you": "un progetto ti aspetta",
+        "project_on_hold": "un progetto è in attesa",
+    }
+)
 """One row per method of the port, and the row is the **key of the state** in ``tokens.json``.
 
 A method per voice, not an enum (dec. E): a second thing ELA can ring has to arrive with its own
@@ -117,6 +124,18 @@ class NtfyBell:
     async def approval_waiting(self, risk: RiskLevel) -> bool:
         """Ring: a question waits. The body is two keys, and the tap opens the page."""
         return await self._ring(f"{VOICES['approval_waiting']} · {risk.value}")
+
+    async def stage_finished(self) -> bool:
+        """Ring: a stage is finished. Which one, and of what, is on the page."""
+        return await self._ring(VOICES["stage_finished"])
+
+    async def project_waits_for_you(self) -> bool:
+        """Ring: a project waits for the user."""
+        return await self._ring(VOICES["project_waits_for_you"])
+
+    async def project_on_hold(self) -> bool:
+        """Ring: a project waits for something else."""
+        return await self._ring(VOICES["project_on_hold"])
 
     async def _ring(self, message: str) -> bool:
         """One ``POST`` of JSON to the root; ``False`` for every way it can not arrive.

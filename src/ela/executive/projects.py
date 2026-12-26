@@ -31,6 +31,7 @@ from pydantic import ValidationError
 
 from ela.domain import (
     NO_PROJECT,
+    OF_THE_BELL,
     Actor,
     CapabilityId,
     ChangeAsked,
@@ -66,6 +67,7 @@ from ela.domain import (
 from ela.executive.legs import ROOM, ProjectLegs
 from ela.executive.moves import AskUser, CloseStage, Leg, Move, Over, Rest, Wait, next_move, waiting
 from ela.executive.planner import planning_id
+from ela.executive.ringing import ProjectRinger, UserSeen
 from ela.executive.runner import TaskRunner
 from ela.executive.standing import ProjectStanding, Unreadable, Waiting, passed_last
 from ela.permissions.capabilities import PROJECT_CHECK, PROJECT_PLAN, PROJECT_WORK
@@ -76,6 +78,7 @@ from ela.ports import (
     SESSION_STOPPED,
     AlreadyExistsError,
     AuditLog,
+    Bell,
     CapabilityRegistryPort,
     Clock,
     FileDiff,
@@ -139,6 +142,8 @@ class ProjectRoom:
         ids: IdGenerator,
         running: set[TaskId],
         ground: Ground,
+        bell: Bell,
+        seen: UserSeen,
         sleep: Callable[[float], Awaitable[None]] = asyncio.sleep,
         ticks: Callable[[], float] = time.monotonic,
     ) -> None:
@@ -165,6 +170,20 @@ class ProjectRoom:
             cut=lambda project: self._cut.get(project),
             ticks=ticks,
         )
+        self._ringer = ProjectRinger(
+            sessions=sessions,
+            legs=self._legs,
+            bell=bell,
+            audit=audit,
+            clock=clock,
+            ids=ids,
+            seen=seen,
+            ground=ground,
+            standing=self.standing,
+            every=self.all,
+        )
+        self._tells: dict[ProjectId, asyncio.Task[None]] = {}
+        self._news: set[ProjectId] = set()
         self._turns: dict[ProjectId, asyncio.Lock] = {}
         self._walks: dict[ProjectId, asyncio.Task[None]] = {}
         self._again: set[ProjectId] = set()
@@ -458,11 +477,36 @@ class ProjectRoom:
                 try:
                     project = await self._projects.get(project_id)
                     while await self._goes(project) and not self._closing:
-                        pass
+                        self._tell(project_id)
                 except Exception as error:
                     self._holds(project_id, _broke(error))
+                self._tell(project_id)
         finally:
             self._walks.pop(project_id, None)
+
+    def _tell(self, project_id: ProjectId) -> None:
+        """Tell the user what there is to tell of this project, in the background: **the work never
+        waits for the bell**, nor for who judges whether it rings."""
+        if self._closing:
+            return
+        self._news.add(project_id)
+        if project_id not in self._tells:
+            self._tells[project_id] = asyncio.ensure_future(self._told(project_id))
+
+    async def _told(self, project_id: ProjectId) -> None:
+        try:
+            while project_id in self._news and not self._closing:
+                self._news.discard(project_id)
+                try:
+                    async with self._turn(OF_THE_BELL):
+                        with self._asked_of(OF_THE_BELL):
+                            hour = await self._ringer.tell(project_id)
+                except Exception:  # it is tried again, and the work knows nothing of it
+                    hour = self._clock.now() + LOOK_AGAIN
+                if hour is not None:
+                    self._wait(project_id, hour)
+        finally:
+            self._tells.pop(project_id, None)
 
     async def _goes(self, project: Project) -> bool:
         """Do the next thing. Whether to look for another at once."""
@@ -600,9 +644,11 @@ class ProjectRoom:
     # The one wait -------------------------------------------------------------------------------
 
     def _wait(self, project_id: ProjectId, until: datetime) -> None:
+        """At ``until`` the project is woken, or before, if something else of it comes first: who
+        is woken looks at everything, and waits again for what is left."""
         if self._closing:
             return
-        self._waits[project_id] = until
+        self._waits[project_id] = min(until, self._waits.get(project_id, until))
         if self._waiting is None or self._waiting.done():
             self._waiting = asyncio.ensure_future(self._waited())
 
@@ -669,6 +715,7 @@ class ProjectRoom:
             async with self._turn(project):
                 pass
         await asyncio.gather(*stops, *walks.values())
+        await asyncio.gather(*self._tells.values())
 
     def _turn(self, project: ProjectId) -> asyncio.Lock:
         """One thing at a time for a project."""

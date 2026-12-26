@@ -36,9 +36,11 @@ from ela.domain import (
     TaskStep,
 )
 from ela.executive.projects import ProjectRoom
+from ela.executive.ringing import UserSeen
 from ela.permissions import project_check, project_plan, project_work
 from ela.ports import AskedQuestion, LegEnd, TaskStop, Verdict
 from ela.testing.fakes import (
+    FakeBell,
     FakeClock,
     FakeIdGenerator,
     FakeLeg,
@@ -127,6 +129,8 @@ class Rig:
     projects: FakeProjectStore = field(default_factory=FakeProjectStore)
     questions: FakeQuestionStore = field(default_factory=FakeQuestionStore)
     before: World | None = None
+    bell: FakeBell = field(default_factory=FakeBell)
+    seen: UserSeen = field(default_factory=UserSeen)
     wanting: ErrorMetadata | None = None
     """What the Mac wants for: the test changes it."""
 
@@ -160,6 +164,8 @@ class Rig:
             ids=ids,
             running=set(),
             ground=self._ground,
+            bell=self.bell,
+            seen=self.seen,
             sleep=self._sleep,
             ticks=lambda: 0.0,
         )
@@ -167,7 +173,9 @@ class Rig:
 
     def reborn(self, *legs: FakeLeg) -> Rig:
         """ELA after a restart: another room and other processes, the same database."""
-        return Rig(FakeProjectSession(legs), self.projects, self.questions, self.w)
+        return Rig(
+            FakeProjectSession(legs), self.projects, self.questions, self.w, self.bell, self.seen
+        )
 
     async def _ground(self) -> ErrorMetadata | None:
         return self.wanting

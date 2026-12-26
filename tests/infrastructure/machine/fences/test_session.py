@@ -24,6 +24,7 @@ from claude_agent_sdk.types import RateLimitInfo
 
 from ela.domain import (
     NO_PROJECT,
+    OF_THE_BELL,
     ErrorMetadata,
     LegTrade,
     PlanWindow,
@@ -77,6 +78,7 @@ from ela.ports import (
     ProjectLeg,
     ProjectSession,
     Ran,
+    ShortAnswer,
     TakenWork,
     Verdict,
     WorkSeen,
@@ -1256,6 +1258,80 @@ async def test_a_stop_while_the_fences_are_proved_asks_no_models(
     said = await session.port.models(session.project)
     assert isinstance(said, ErrorMetadata) and said.code == SESSION_STOPPED
     assert session.claude.log == []
+
+
+# --- one question, without tools ---------------------------------------------------------------
+
+
+async def test_one_question_is_asked_of_a_session_with_no_tool_no_project_and_no_past(
+    session: Session, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    asked: list[ProjectId] = []
+    monkeypatch.setattr(
+        session.port, "_workshop", lambda one: asked.append(one) or session.bench.shop
+    )
+    session.bench.places.copied.unlink()  # there is no copy, and it needs none
+    gone: list[object] = []
+    monkeypatch.setattr(module, "forgotten", lambda places: gone.append(places) or 1)
+    session.claude.says = [init(session_id="s-1", tools=[]), result(result="NOW - perché")]
+    said = await session.port.ask("opus", "You decide.", "the card")
+    assert said == ShortAnswer("NOW - perché", "0.25")
+    assert set(asked) == {OF_THE_BELL}
+    assert gone == [session.bench.places]  # what was written of it is deleted
+    options = session.claude.options
+    assert (options.model, options.system_prompt, options.resume) == ("opus", "You decide.", None)
+    assert (options.tools, options.max_turns, options.mcp_servers) == ([], 1, {})
+    assert ("told", "the card") in session.claude.log and session.kernel.closed
+
+
+@pytest.mark.parametrize("name", [one for one in BEFORE if "copy" not in one])
+async def test_what_keeps_a_question_from_being_asked(session: Session, name: str) -> None:
+    prepare, expected, _ = BEFORE[name]
+    prepare(session)
+    said = await session.port.ask("opus", "You decide.", "the card")
+    assert isinstance(said, ErrorMetadata) and said.code == expected
+    assert not any(isinstance(one, tuple) for one in session.claude.log)  # nothing was said to it
+
+
+async def test_a_question_that_nobody_answers_in_time_or_well_is_an_error(
+    session: Session, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    async def says_nothing() -> None:
+        await asyncio.Event().wait()
+
+    limits = windows(1.0, 0.2)
+    limits.rate_limit_info.status = "rejected"
+    for says, expected in (
+        ([init(tools=["mcp__ela__run"]), result()], NOT_ON_SUBSCRIPTION),
+        ([ConnectionError("it is gone")], SESSION_BROKE),
+        ([limits, result(is_error=True)], LIMITS_REACHED),
+    ):
+        session.claude.says = says
+        said = await session.port.ask("opus", "You decide.", "the card")
+        assert isinstance(said, ErrorMetadata) and said.code == expected, said
+    monkeypatch.setattr(module, "ANSWER_SECONDS", 0.05)
+    session.claude.says = [says_nothing]
+    said = await session.port.ask("opus", "You decide.", "the card")
+    assert isinstance(said, ErrorMetadata) and said.code == SESSION_SILENT
+
+
+async def test_a_question_is_stopped_with_ela(
+    session: Session, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    async def stopped() -> None:
+        session.port._stops[OF_THE_BELL][-1].raise_()
+
+    session.claude.says = [stopped, result()]
+    said = await session.port.ask("opus", "You decide.", "the card")
+    assert isinstance(said, ErrorMetadata) and said.code == SESSION_STOPPED
+
+    async def killed(self: Workshop, fence: object) -> str | None:
+        session.port._stops[OF_THE_BELL][-1].raise_()
+        return "killed"
+
+    monkeypatch.setattr(Workshop, "stand_in_answers", killed)
+    said = await session.port.ask("opus", "You decide.", "the card")
+    assert isinstance(said, ErrorMetadata) and said.code == SESSION_STOPPED
 
 
 # --- the tests of a stage ----------------------------------------------------------------------

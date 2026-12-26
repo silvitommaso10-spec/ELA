@@ -38,6 +38,7 @@ from typing import Any, Final, NamedTuple, cast
 from uuid import UUID
 
 from ela.domain import (
+    OF_THE_BELL,
     Admission,
     Approval,
     ApprovalId,
@@ -114,6 +115,7 @@ from ela.ports import (
     PROFILE_STEP,
     PROFILE_TASK,
     PROFILE_WINDOW,
+    PROVIDER_BUSY,
     PROVIDER_UNAVAILABLE,
     QUESTION_NOT_KEPT,
     SESSION_STOPPED,
@@ -187,6 +189,7 @@ from ela.ports import (
     SessionHost,
     SessionPlan,
     SessionTool,
+    ShortAnswer,
     StopPoint,
     TakenWork,
     TaskStop,
@@ -447,6 +450,8 @@ class FakeBell:
 
     def __init__(self, *, ready: bool = True, delivers: bool = True, name: str = "fake") -> None:
         self.rung: list[RiskLevel] = []
+        self.said: list[str] = []
+        """The voices of the projects that rang, by their names: there is nothing else to keep."""
         self.serving: tuple[str, ...] = ()
         self.delivers = delivers
         self._ready = ready
@@ -467,6 +472,19 @@ class FakeBell:
 
     async def approval_waiting(self, risk: RiskLevel) -> bool:
         self.rung.append(risk)
+        return self.delivers
+
+    async def stage_finished(self) -> bool:
+        return self._said("stage_finished")
+
+    async def project_waits_for_you(self) -> bool:
+        return self._said("project_waits_for_you")
+
+    async def project_on_hold(self) -> bool:
+        return self._said("project_on_hold")
+
+    def _said(self, voice: str) -> bool:
+        self.said.append(voice)
         return self.delivers
 
 
@@ -2988,6 +3006,9 @@ class FakeProjectSession:
         self.pictures: Pictured | ErrorMetadata | None = None
         self.pictured: list[tuple[str, tuple[str, ...], str | None]] = []
         self.files: dict[str, bytes] = {}
+        self.answers: list[ShortAnswer | ErrorMetadata] = []
+        self.questioned: list[tuple[str, str, str]] = []
+        self.answering: asyncio.Event | None = None
         self.left: tuple[ProjectId, ...] = ()
         self.alive: set[ProjectId] = set()
         self.login: datetime | None = None
@@ -3041,6 +3062,14 @@ class FakeProjectSession:
             lost = ErrorMetadata(code=QUESTION_NOT_KEPT, message="it could not be written")
             return replace(one.end, error=lost)
         return one.end
+
+    async def ask(self, model: str, instructions: str, prompt: str) -> ShortAnswer | ErrorMetadata:
+        """What the test wrote, one answer a question; with none left, an error: nobody judged."""
+        self.questioned.append((model, instructions, prompt))
+        if await self._stopped(OF_THE_BELL, self.answering):
+            return ErrorMetadata(code=SESSION_STOPPED, message="stopped")
+        nobody = ErrorMetadata(code=PROVIDER_BUSY, message="nobody answers")
+        return self.answers.pop(0) if self.answers else nobody
 
     async def _stopped(self, project: ProjectId, held: asyncio.Event | None) -> bool:
         """Wait for ``held``, if there is one; whether the project was stopped before it."""

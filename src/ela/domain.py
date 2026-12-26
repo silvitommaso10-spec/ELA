@@ -71,6 +71,7 @@ __all__ = [
     "AuditEventType",
     "Authorization",
     "AuthorizationId",
+    "BESIDE_THE_WORK",
     "CAPABILITY_ID_PATTERN",
     "CAUSES_OF_ELA",
     "CapabilityId",
@@ -127,6 +128,19 @@ __all__ = [
     "NODE_NAME_PATTERN",
     "NO_PROJECT",
     "NetworkKind",
+    "NoticeBefore",
+    "NoticeCard",
+    "NoticeOutcome",
+    "NoticeReason",
+    "NoticeSaid",
+    "NoticeVoice",
+    "NoticeWhat",
+    "NoticeWish",
+    "NoticeWishDropped",
+    "NoticeWished",
+    "NoticeWord",
+    "Noticed",
+    "OF_THE_BELL",
     "Observation",
     "OperatingSystem",
     "PHRASE_CHARS",
@@ -1702,6 +1716,9 @@ NO_PROJECT: Final = ProjectId(UUID(int=1))
 """What is asked of Claude Code for no project of all — which models there are, whether there is a
 login — is asked in a folder of its own, with this name. **Not the zero**: that is the mark of a
 login that is going, which nothing but its own command ends."""
+OF_THE_BELL: Final = ProjectId(UUID(int=2))
+"""And the session that judges whether to ring has a folder of its own as well: it sees no project,
+and nobody who asks for the models waits for it."""
 
 
 class LegTrade(StrEnum):
@@ -1972,6 +1989,185 @@ class PhoneSet(_Fact):
     by: _Name
 
 
+class NoticeVoice(StrEnum):
+    """What the bell can say of a project (M14.7, ADR 0084 §10): each is a method of the bell."""
+
+    STAGE_FINISHED = "STAGE_FINISHED"
+    WAITS_FOR_YOU = "WAITS_FOR_YOU"
+    ON_HOLD = "ON_HOLD"
+
+
+class NoticeWhat(StrEnum):
+    """What happened, of which the user may be told: a closed list, and no word of a project."""
+
+    STAGE = "STAGE"
+    """A stage passed its check, and the user's word where it needed one."""
+    QUESTION = "QUESTION"
+    LOOK = "LOOK"
+    """There is something to look at, and to say yes to."""
+    STUCK = "STUCK"
+    """ELA stopped by itself: the tries or the noes are too many."""
+    ROADMAP = "ROADMAP"
+    """A goal and a roadmap wait for a yes."""
+    MODEL = "MODEL"
+    """The model has to be chosen again."""
+    MEND = "MEND"
+    """Something does not let the work go on, and time does not mend it."""
+    LIMITS = "LIMITS"
+    LOGIN = "LOGIN"
+    NETWORK = "NETWORK"
+    MACHINE = "MACHINE"
+    """The Mac cannot go on now: the battery, the disk, something of before that is still alive."""
+
+    @property
+    def voice(self) -> NoticeVoice:
+        if self is NoticeWhat.STAGE:
+            return NoticeVoice.STAGE_FINISHED
+        held = (NoticeWhat.LIMITS, NoticeWhat.LOGIN, NoticeWhat.NETWORK, NoticeWhat.MACHINE)
+        return NoticeVoice.ON_HOLD if self in held else NoticeVoice.WAITS_FOR_YOU
+
+
+class NoticeOutcome(StrEnum):
+    """What became of it."""
+
+    RANG = "RANG"
+    LATER = "LATER"
+    """It is looked at again at an hour that is written."""
+    KEPT = "KEPT"
+    """It did not ring: it is in the report, with why."""
+
+
+class NoticeReason(StrEnum):
+    """Why, in a word of ELA's. Only :attr:`JUDGED` has a sentence, and it is the judge's."""
+
+    JUDGED = "JUDGED"
+    ASKED = "ASKED"
+    """The user asked for it: nobody judges that."""
+    HOUR = "HOUR"
+    """It was put off twice, and this is the hour."""
+    LOGIN = "LOGIN"
+    """Only the user can do the login, and without one nobody can judge."""
+    NO_JUDGE = "NO_JUDGE"
+    """The one who judges did not answer, or not in the form."""
+    NO_PHONE = "NO_PHONE"
+    """The user's phone does not see this project."""
+    NO_BELL = "NO_BELL"
+    """There is nothing to ring."""
+    ANOTHER = "ANOTHER"
+    """A stage that came after is finished too."""
+
+
+class NoticeWord(StrEnum):
+    """What the user said of a notice."""
+
+    COULD_WAIT = "COULD_WAIT"
+    SHOULD_HAVE_RUNG = "SHOULD_HAVE_RUNG"
+
+
+class NoticeBefore(_DomainModel):
+    """One notice of before, as the card of a later one names it."""
+
+    at: UtcDatetime
+    what: NoticeWhat
+    outcome: NoticeOutcome
+    here: bool
+    said: NoticeWord | None = None
+
+
+class NoticeCard(_DomainModel):
+    """What ELA knows when it decides whether to ring (T8, T9): **the whole of what the session that
+    judges is told**, and what stays written with what the user says of it after. No field of it can
+    hold a sentence, so no word of a project is ever in it: numbers, moments, and words of closed
+    lists. ``others`` is how many other projects can go on meanwhile, ``offset`` the minutes of the
+    Mac's clock from UTC, ``seen_at`` when the user last did something with ELA since it started."""
+
+    what: NoticeWhat
+    since: UtcDatetime
+    stage: Annotated[int, Field(ge=1)] | None
+    stages: Annotated[int, Field(ge=0)]
+    closed: Annotated[int, Field(ge=0)]
+    stops: bool
+    others: Annotated[int, Field(ge=0)]
+    windows: tuple[PlanWindow, ...]
+    now: UtcDatetime
+    offset: int
+    seen_at: UtcDatetime | None
+    here: bool
+    put_off: Annotated[int, Field(ge=0)]
+    before: tuple[NoticeBefore, ...]
+
+
+class Noticed(_Fact):
+    """What ELA did about something the user may want to be told: ``about`` is the fact it is of.
+    ``until`` is the hour of one that was put off, ``delivered`` whether the bell that rang arrived,
+    ``why`` the sentence of the one who judged — a session's words, content from outside —, and
+    ``code`` why nobody did."""
+
+    kind: Literal["NOTICED"] = "NOTICED"
+    about: ProjectEventId
+    what: NoticeWhat
+    outcome: NoticeOutcome
+    reason: NoticeReason
+    card: NoticeCard
+    until: UtcDatetime | None = None
+    delivered: bool | None = None
+    why: Annotated[str, Field(max_length=LINE_CHARS)] = ""
+    code: _Name | None = None
+    cost: _Name | None = None
+
+    @model_validator(mode="after")
+    def _an_hour_is_of_what_was_put_off(self) -> Noticed:
+        if (self.until is not None) != (self.outcome is NoticeOutcome.LATER):
+            raise ValueError("what is put off has its hour, and nothing else has one")
+        if (self.delivered is not None) != (self.outcome is NoticeOutcome.RANG):
+            raise ValueError("only of a bell that rang one says whether it arrived")
+        return self
+
+
+class NoticeSaid(_Fact):
+    """What the user said of a notice — it could wait, it should have rung —, or, with no word, that
+    they take back what they had said."""
+
+    kind: Literal["NOTICE_SAID"] = "NOTICE_SAID"
+    notice: ProjectEventId
+    word: NoticeWord | None
+    by: _Name
+
+
+class NoticeWish(_DomainModel):
+    """What the user wants of the bell, as ELA understood it: that a voice rings — of one ``stage``
+    only, when it is said —, or that nothing rings until an hour."""
+
+    rings: NoticeVoice | None
+    stage: Annotated[int, Field(ge=1)] | None = None
+    quiet_until: UtcDatetime | None = None
+
+    @model_validator(mode="after")
+    def _one_thing(self) -> NoticeWish:
+        if (self.rings is None) == (self.quiet_until is None):
+            raise ValueError("a wish is that something rings, or that nothing does until an hour")
+        if self.stage is not None and self.rings is not NoticeVoice.STAGE_FINISHED:
+            raise ValueError("only the end of a stage is of a stage")
+        return self
+
+
+class NoticeWished(_Fact):
+    """The user asked for it, in ``words``: it is applied as it is, and nobody judges it."""
+
+    kind: Literal["NOTICE_WISHED"] = "NOTICE_WISHED"
+    words: _Line
+    wish: NoticeWish
+    by: _Name
+
+
+class NoticeWishDropped(_Fact):
+    """The user took back what they had asked for."""
+
+    kind: Literal["NOTICE_WISH_DROPPED"] = "NOTICE_WISH_DROPPED"
+    wished: ProjectEventId
+    by: _Name
+
+
 ProjectFact = Annotated[
     ModelChosen
     | CopyMade
@@ -1990,10 +2186,17 @@ ProjectFact = Annotated[
     | ProjectResumed
     | ProjectClosed
     | PhoneSet
+    | Noticed
+    | NoticeSaid
+    | NoticeWished
+    | NoticeWishDropped
     | RecordsForgotten,
     Field(discriminator="kind"),
 ]
 """Everything that can happen to a project: a closed list."""
+BESIDE_THE_WORK: Final = (PhoneSet, Noticed, NoticeSaid, NoticeWished, NoticeWishDropped)
+"""The facts that say nothing of the work: they come while it goes, and what comes next is the same
+with them and without."""
 
 
 class ProjectEvent(_DomainModel):

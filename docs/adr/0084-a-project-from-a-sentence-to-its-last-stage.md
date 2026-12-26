@@ -52,6 +52,10 @@ Tabelle nuove, migrazione `0017`:
 | `PROJECT_RESUMED` | dell'utente | si va avanti |
 | `PROJECT_CLOSED` | dell'utente | è chiuso, per sempre |
 | `PHONE_SET` | dell'utente | se il suo telefono lo vede: l'ultima parola è quella che vale, e finché non ne dice una lo vede (§9) |
+| `NOTICED` | di ELA | che cosa ha fatto di un avviso — ha suonato, ha un'ora, sta nel resoconto —, perché, e la scheda che aveva davanti (§10) |
+| `NOTICE_SAID` | dell'utente | di un avviso: poteva aspettare, o doveva suonare; senza parola, si riprende ciò che aveva detto (§10) |
+| `NOTICE_WISHED` | dell'utente | che cosa vuole dalla campanella, con le sue parole e con ciò che ELA ha capito (§10) |
+| `NOTICE_WISH_DROPPED` | dell'utente | non lo vuole più (§10) |
 | `RECORDS_FORGOTTEN` | di ELA, o dell'utente | quanti file di Claude Code sono stati cancellati (§7) |
 
 **Nell'audit** ogni fatto è `PROJECT_CHANGED`, e la fine di una gamba resta `PROJECT_SESSION_ENDED`: id, nomi di fatti, codici, secondi, il costo dichiarato. Mai una parola del progetto, dell'utente o di una sessione.
@@ -67,7 +71,8 @@ Port estesi:
 
 | Port | Spec | Modalità | Membri |
 |---|---|---|---|
-| `ProjectSession` | §19, §24, §27 | async | `look`, `models`, `write`, `put_away`, `inspect`, `try_out`, `diff`, `running`, `login_at`, `forget`, `take_pictures`, `picture` |
+| `ProjectSession` | §19, §24, §27 | async | `look`, `models`, `write`, `put_away`, `inspect`, `try_out`, `diff`, `running`, `login_at`, `forget`, `take_pictures`, `picture`, `ask` |
+| `Bell` | §7, §8, §57 | async | `stage_finished`, `project_waits_for_you`, `project_on_hold` |
 | `QuestionStore` | §30, §62 | async | `of_project` |
 
 ### 2. Come nasce
@@ -438,12 +443,43 @@ dice. Il test confronta le pagine, byte per byte, con quelle di prima che il pro
 |---|---|---|
 | ciò che si dà dal Mac, chiesto da una console che non è lì | `ProjectOutOfReachError` | `409` |
 
+### 10. La suoneria
+
+**Quando far suonare il telefono lo giudica ELA, non un orario** (T8, T9; decisioni 77, 85, 134). ELA suona per tre cose, e ognuna è un metodo della campanella **senza parametri**: «una tappa è finita», «un progetto ti aspetta», «un progetto è in attesa». Da ntfy non passa niente del progetto, nemmeno il nome: non c'è dove
+metterlo. Le suona un modulo solo, `ela.executive.ringing`, e la regola 56 dice per ogni voce chi la può suonare. Le approvazioni suonano come prima (ADR 0043 §8), dall'executor.
+
+**Che cosa si dice**: ogni tappa finita, e ciò che il progetto aspetta adesso. **Una fermata è un avviso solo**, quante che siano le sue domande, e **un'attesa è un avviso solo**, quante che siano le volte che ELA ci ha riprovato: l'avviso è del fatto che l'ha causato. Di ciò che l'utente ha appena fatto — la frase, un «ferma», una
+chiusura — non si dice niente: lo sa. Mentre una gamba va non si dice che aspetta: chi ha chiesto lavora ancora.
+
+**Chi giudica è una sessione breve sull'abbonamento**, `ProjectSession.ask`: senza strumenti, nel recinto della testa, in una cartella che non è di nessun progetto, col modello che l'utente ha scelto per quello. Ha due minuti. Sente **una scheda, e nient'altro**, e risponde in una riga, in una di tre forme: *suona adesso*, *suona alle …*, *nel
+resoconto*, sempre con una frase di ragione. **Ciò che Claude Code ne scrive si cancella subito**: nessuno la riprende, e parla dell'utente.
+
+**La scheda, `NoticeCard`, non ha un campo che possa tenere una frase**: numeri, momenti, e parole di elenchi chiusi; un test guarda i tipi. Dice che cosa è successo e da quando, se il lavoro è fermo, a che tappa è, quanti altri progetti vanno avanti, le finestre del piano, l'ora del Mac, quando l'utente si è fatto vivo e se usa ELA adesso, e gli avvisi di
+prima, con ciò che ne ha detto. Quando si è fatto vivo ELA lo tiene in memoria e basta: dopo un riavvio dice che non lo sa.
+
+**Ciò che non è un giudizio lo fa il codice, prima e dopo** (`ela.executive.notices`):
+
+1. **Ciò che l'utente chiede vince sempre**, l'ultima cosa sopra le altre, e nessuno lo giudica; se arriva mentre qualcuno giudica, vince lo stesso. ELA legge poche frasi semplici, **intere o per niente** (`ela.executive.wishes`): «avvisami quando la terza tappa è finita», «avvisami quando mi aspetti», «stanotte no», «non suonare fino alle 7:30». Nessun
+   modello le legge. Una notte senza ora finisce alle otto, e l'ora è scritta accanto. Una frase che non si riduce a un avviso preciso non è scritta: ELA chiede quale era.
+2. **Una domanda non resta mai muta.** *Nel resoconto* non è una risposta ammessa: o suona, o ha un'ora, entro dodici ore, che sta scritta accanto alla domanda. A quell'ora si giudica di nuovo, una volta; alla seconda ora suona. Le ore chieste dall'utente non contano fra le due.
+3. **Se nessuno giudica, ciò che aspetta l'utente suona e il resto sta nel resoconto**: il giudice non risponde, risponde fuori dalla forma, o si sa già che non può — i limiti, la rete, la batteria, il disco —, e allora non lo si chiama. **Il login scaduto suona**: solo l'utente lo può rifare.
+4. **Il lavoro si ferma dove si fermava** (T4): si giudica la suoneria e non la fermata. Il lavoro non aspetta mai la campanella, né chi la giudica: vanno per conto loro, e ciò che si rompe là non cambia ciò che viene dopo.
+5. **Ciò che non ha suonato sta nel resoconto** della sessione di cui parla, con la ragione e l'ora.
+6. **L'utente dice com'era**, con un tocco: «questa poteva aspettare», «questa me la dovevi dire». Resta scritto con la scheda di quel momento; le ultime dieci, di tutti i progetti, entrano nelle schede dopo. Nessuna regola nasce da sola, e ognuna si toglie.
+
+**Un progetto chiuso al telefono non suona** (§9), e se non c'è una campanella non suona niente: in tutti e due i casi nessuno giudica, e il resoconto lo dice. **Di due tappe finite prima che si dicesse la prima**, si dice l'ultima.
+
+**La campanella suona prima che il fatto sia scritto**: ELA che muore fra le due suona due volte, e non dice mai di aver suonato quando non l'ha fatto. Nell'audit `BELL_RUNG` porta il progetto, la voce, il fornitore e se è arrivato; il fatto porta codici. La frase di chi giudica sta solo nel progetto, ed è contenuto arrivato da fuori.
+
+**Che cosa costa e che cosa esce**: una chiamata breve sull'abbonamento per avviso, contata nel consumo del progetto; e verso Anthropic quando l'utente si fa vivo, quando ELA l'ha chiamato, e che cosa ne ha detto. Sta scritto nella pagina dei due sì (§7), e non passa dalla chiave.
+
 ## Conseguenze
 
 **Righe riviste** — gli ADR non si riscrivono: si leggono con questo accanto, e la riga «Stato:» di ciascuno lo dice,
 con la sezione di questo ADR a cui guardare.
 
 - **ADR 0043** §5 — alle pagine del telefono si aggiungono quelle dei progetti; la sua casa e la sua sfera dicono anche che un progetto aspetta; e di uno chiuso al telefono non dicono niente (§9).
+- **ADR 0043** §8 — la campanella ha tre voci in più, senza parametri, e non è più l'executor solo a suonarla: per i progetti suona un altro modulo, dopo un giudizio. Il testo delle tre è una frase, e non una chiave del design system (§10).
 - **ADR 0044** §5 — alle viste della console si aggiunge quella dei progetti, e per la prima volta una pagina mostra ciò che un lavoro ha prodotto: il diff, le foto, e le parole di chi l'ha fatto e di chi l'ha giudicato. La politica delle pagine resta una costante; una seconda, per la pagina che ha delle foto, aggiunge le immagini di ELA (§9).
 - **ADR 0049** §6 — «quanti sono in tutto» è, per chi non è sul Mac, quanti ce ne sono per lui: il lavoro di un progetto chiuso al telefono non è nell'elenco e non è nel conto (§9).
 - **ADR 0058** §5 e §6 — la regola 62 ha una quarta porta, la stanza dei progetti, e un piano ha un autore in più, `ROOM`: il piano di una gamba, che nomina il progetto e nient'altro (§6).
@@ -453,7 +489,10 @@ contratti di import-linter restano **sedici**, le identità del middleware **sei
 
 ### Ciò che questo ADR dichiara e non risolve
 
-- **La metà B non c'è tutta**: mancano gli avvisi. **Per i progetti la campanella non suona**, e la CLI lo dice ogni volta che ELA comincia a lavorare da sola.
+- **La metà B non c'è tutta**: mancano gli avvisi sulle pagine e nella CLI.
+- **Che ELA giudichi bene quando suonare nessun test lo prova**: provato è ciò che il codice tiene intorno al giudizio (§10).
+- **Quando l'utente si è fatto vivo è ciò che ha fatto con ELA**, da una pagina o dalla riga di comando, e non se è davanti al Mac.
+- **La carta di ntfy dice che suona ELA, e per quale delle tre voci**: chi legge quel canale sa che c'è un progetto, e non quale (§10).
 - **Un comando che riserva tutto il disco in una chiamata sola** non si ferma in tempo: sei gigabyte in 62 millesimi, meno di uno sguardo. Lo sguardo dopo lo finisce, ma per quell'attimo il disco è pieno, e lo spazio torna quando il file si cancella.
 - **Fra il limite della memoria e la fine del comando il Mac può rallentare**: la regola lascia all'utente la sua metà, e non promette che non se ne accorga.
 - **Chi giudica può sbagliare.** Non ha scritto quel codice, ma può essere lo stesso modello; e le parole del progetto, anche fra le due righe, le legge. Ciò che tiene sono i test di tutte le tappe, i commit guardati prima, e l'occhio dell'utente dove c'è qualcosa da vedere.

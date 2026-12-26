@@ -622,6 +622,7 @@ def identity_middleware(ela: Ela) -> Callable[[Request, Call], Awaitable[Respons
             if route in NODE_ROUTES | CODE_ROUTES:
                 return count(request, Anonymous.CORE_ON_A_NODE_ROUTE)
             request.state.identity = Identity(Kind.CORE)
+            ela.seen.at = ela.clock.now()
             return await call_next(request)
         claimed, separator, secret = credential.partition(SEPARATOR)
         if separator:
@@ -745,6 +746,7 @@ async def _from_the_cookie(
         privacy=_ceiling(surface, device.privacy, request),
     )
     await ela.devices.contacted(device_id)
+    ela.seen.at = ela.clock.now()
     return await call_next(request)
 
 

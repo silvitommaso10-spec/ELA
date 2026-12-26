@@ -43,6 +43,10 @@ class FalseClaude:
     turns: Sequence[Turn] = ()
     plan: str | None = "claude_max"
     messages: list[tuple[Asked, dict[str, Any]]] = field(default_factory=list)
+    aside: str = "ok"
+    asides: list[tuple[Asked, dict[str, Any]]] = field(default_factory=list)
+    """What is asked with no tool, and the one answer to it: a title, a summary, or who judges
+    whether the bell rings."""
     renewed: list[str] = field(default_factory=list)
     """The renewal tokens that were given back for a new login."""
     revokes: bool = True
@@ -82,8 +86,9 @@ class FalseClaude:
 
     def _message(self, asked: Asked) -> Answer:
         body = json.loads(asked.body)
-        if not body.get("tools"):  # a title, a summary: not the session's work
-            return _streamed(body, [{"type": "text", "text": "ok"}])
+        if not body.get("tools"):  # not the session's work
+            self.asides.append((asked, body))
+            return _streamed(body, [{"type": "text", "text": self.aside}])
         self.messages.append((asked, body))
         had = sum(one["role"] == "assistant" for one in body["messages"])
         turn = self.turns[had] if had < len(self.turns) else says("done")

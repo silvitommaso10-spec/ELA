@@ -22,6 +22,7 @@ from ela.domain import (
     LegEnded,
     LegTrade,
     ModelChosen,
+    Noticed,
     PhoneSet,
     PlanWindow,
     Project,
@@ -282,6 +283,10 @@ def cost_of(events: Sequence[ProjectEvent]) -> Decimal | None:
             told = _amount(fact.cost)
             if told is not None:
                 last[fact.session_id or f"leg {fact.number}"] = told
+        elif isinstance(fact, Noticed) and fact.cost is not None:
+            told = _amount(fact.cost)
+            if told is not None:  # who judged whether the bell rang (§10): a session of its own
+                last[f"notice {event.id}"] = told
     return sum(last.values(), Decimal(0)) if last else None
 
 
