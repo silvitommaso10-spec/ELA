@@ -34,6 +34,7 @@ from ela.domain import (
     RecordsForgotten,
     StageChecked,
     StageStopped,
+    TaskId,
     TaskState,
 )
 from ela.executive.moves import FINE, TRIES, Needed, NeedsUser, Over, Rest, Wait
@@ -41,6 +42,7 @@ from ela.executive.projects import LOOK_AGAIN, RECORDS_KEPT
 from ela.permissions.capabilities import PROJECT_CHECK, PROJECT_PLAN, PROJECT_WORK
 from ela.ports import (
     BATTERY_LOW,
+    DISK_FULL,
     LIMITS_REACHED,
     LOGIN_EXPIRED,
     NOT_CLOSED,
@@ -49,6 +51,7 @@ from ela.ports import (
     SESSION_STOPPED,
     FoundFolder,
 )
+from ela.testing.fakes import FakeStop
 from tests.executive.rig import (
     PHRASE,
     SAID,
@@ -63,6 +66,7 @@ from tests.executive.rig import (
 from tests.executive.told import question
 
 LOW = ErrorMetadata(code=BATTERY_LOW, message="the battery is at 9 %")
+FULL = ErrorMetadata(code=DISK_FULL, message="900 MB are free")
 CLOSED = ProjectClosed(by=TOMMASO.id)
 HALTED = ProjectHalted(by=TOMMASO.id)
 RESUMED = ProjectResumed(by=TOMMASO.id)
@@ -208,6 +212,9 @@ async def test_a_plan_somebody_wrote_begins_only_the_leg_that_comes_next() -> No
     project = await this.chosen()
     assert this.sessions.legs == []
     this.wanting = None
+    for other in (PROJECT_WORK, PROJECT_CHECK):
+        task = await this.task(other, {"project": str(project)})
+        assert task.state is TaskState.FAILED and this.sessions.legs == []
     task = await this.task(PROJECT_PLAN, {"project": str(project)})
     assert task.state is TaskState.COMPLETED
     assert [one.trade for one in this.sessions.legs] == [LegTrade.PLAN]
@@ -397,12 +404,15 @@ async def test_what_the_mac_wants_for_is_said_and_makes_no_task_and_goes_by_itse
     assert len(this.sessions.legs) == 1
 
 
-async def test_a_battery_that_goes_down_ends_the_leg_with_the_work_put_away() -> None:
+@pytest.mark.parametrize("wanting", [LOW, FULL], ids=["battery", "disk"])
+async def test_what_goes_down_under_a_leg_ends_it_with_the_work_put_away(
+    wanting: ErrorMetadata,
+) -> None:
     this, project = await going()
-    this.wanting = LOW
+    this.wanting = wanting
     await this.later(minutes=1)
     facts = await this.facts(project)
-    assert ended(facts) == [None, BATTERY_LOW]
+    assert ended(facts) == [None, wanting.code]
     # One gesture, and a short one: the rest of the charge is the user's. The next leg takes out.
     assert this.sessions.away == [project] and project not in this.sessions.taken
     this.sessions.held, this.wanting = None, None
@@ -590,6 +600,43 @@ async def test_a_project_that_cannot_be_read_does_not_keep_ela_from_starting() -
     assert len(again.sessions.legs) == 1
 
 
+async def test_a_leg_does_not_begin_where_it_cannot_go_whoever_asks() -> None:
+    """A plan somebody wrote does not go through the room: the tool asks the same things."""
+    this = rig(planned())
+    this.wanting = LOW
+    project = await this.chosen()
+    task = await this.task(PROJECT_PLAN, {"project": str(project)})
+    assert task.state is TaskState.FAILED and "LEG_BEGAN" not in await this.kinds(project)
+    this.wanting = None
+    await this.room.stopped()
+    ends = await this.room.leg(project, PROJECT_PLAN, FakeStop())
+    assert isinstance(ends, ErrorMetadata) and ends.code == SESSION_STOPPED
+    assert this.sessions.legs == [] and "LEG_BEGAN" not in await this.kinds(project)
+
+
+async def test_a_leg_stopped_before_it_began_stops_the_project() -> None:
+    this = rig(planned())
+    project, run = await this.born(), this.w.runner.run
+
+    async def first_stopped(task: TaskId) -> Any:
+        await this.w.engine.cancel(task, reason="the user")
+        return await run(task)
+
+    this.room._runner = SimpleNamespace(run=first_stopped)  # type: ignore[assignment]  # noqa: SLF001
+    await this.says(project, ModelChosen(model="opus", by=TOMMASO.id))
+    assert await this.kinds(project) == ["MODEL_CHOSEN", "PROJECT_HALTED"]
+    assert (await this.room.standing(project)).move == Over(Rest.HALTED)
+
+
+async def test_of_two_reasons_to_end_a_leg_the_first_is_the_one() -> None:
+    this, project = await going()
+    this.wanting = LOW  # so that nothing begins again meanwhile
+    end = this.room._end  # noqa: SLF001
+    await asyncio.gather(end(project, LOW), end(project, FULL))
+    await this.quiet()
+    assert ended(await this.facts(project))[-1] == BATTERY_LOW
+
+
 async def test_a_task_of_somebody_else_is_no_leg_of_a_project() -> None:
     this = rig()
     project = await this.born()
@@ -597,8 +644,10 @@ async def test_a_task_of_somebody_else_is_no_leg_of_a_project() -> None:
     bare = await this.w.engine.create_child(parent, key="leg/unplanned", goal="cut before its plan")
     planning = await this.w.engine.create_child(parent, key="planning", goal="a plan")
     other = await this.w.engine.create(this.w.intent())
+    by_hand = await this.w.engine.create_child(parent, key="by hand", goal="a plan of the user's")
+    await this.planned(by_hand, PROJECT_PLAN, {"project": str(project)})
     assert [one.id for one in await this.room.close_orphans()] == [bare.id]
-    for one in (planning, other):
+    for one in (planning, other, by_hand):
         assert (await this.w.repository.get(one.id)).state is not TaskState.CANCELLED
 
 

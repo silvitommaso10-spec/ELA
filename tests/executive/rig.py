@@ -197,8 +197,14 @@ class Rig:
 
     async def task(self, capability: CapabilityId, arguments: JsonMapping) -> Task:
         """A task of one step, as a route or a planner makes it, walked to its end."""
+        task = await self.w.engine.create(self.w.intent())
+        await self.planned(task, capability, arguments)
+        await self.w.runner.run(task.id)
+        return await self.w.repository.get(task.id)
+
+    async def planned(self, task: Task, capability: CapabilityId, arguments: JsonMapping) -> None:
+        """``task`` with a plan of one step that is not the room's, in the queue."""
         engine, spec = self.w.engine, self.w.registry.get(capability)
-        task = await engine.create(self.w.intent())
         await engine.start_planning(task.id)
         step = TaskStep(
             id=StepId(self.w.ids.new_uuid()),
@@ -221,8 +227,6 @@ class Rig:
         )
         await engine.plan(task.id, plan)
         await engine.queue(task.id, reason="asked")
-        await self.w.runner.run(task.id)
-        return await self.w.repository.get(task.id)
 
     async def born(self, folder: str | None = None) -> ProjectId:
         """A project from the user's sentence, through the door every project comes in by."""

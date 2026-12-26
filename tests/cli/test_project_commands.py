@@ -32,13 +32,18 @@ from ela.domain import (
 )
 from ela.executive.disclosure import LINKS, where_it_goes
 from ela.executive.roadmap import files
-from ela.ports import FileDiff, FoundFolder, WorkSeen
+from ela.ports import (
+    FENCE_NOT_HELD,
+    FileDiff,
+    FoundFolder,
+    WorkSeen,
+)
 from ela.testing.fakes import FakeLeg
 from tests.api.projects import Served, serving
 from tests.cli.support import LoopTransport, plain
 from tests.composition.support import create_schema, database_url, declare
 from tests.domain.projects import PROJECT
-from tests.executive.rig import done, end, judged, planned
+from tests.executive.rig import broke, done, end, judged, planned
 from tests.executive.told import ONE, PLAN, TWO
 
 MODEL = "claude-opus-5-6"
@@ -114,6 +119,16 @@ async def test_a_new_project_says_what_comes_next_and_that_nothing_rings(ela: Te
     listed = (await ela("list")).stdout
     assert short in listed and f"  | {PHRASE}" in listed
     assert ela.served.sessions.legs == []
+
+
+async def test_why_it_waits_is_under_the_line_of_ela_and_behind_the_bar(ela: Terminal) -> None:
+    ela.served.sessions.ends = [broke(FENCE_NOT_HELD, message=DECEIT)]
+    project = await ela.born()
+    await ela("model", project, MODEL, "--confirm")
+    said = (await ela("show", project)).stdout
+    (row,) = [line for line in of_ela(said) if line.startswith("state")]
+    assert FENCE_NOT_HELD in row and "done: every stage" not in "".join(of_ela(said))
+    assert "  | state    done: every stage is done\\u202e" in said
 
 
 async def test_a_folder_is_sent_whole_wherever_the_command_is_run(

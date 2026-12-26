@@ -4,6 +4,7 @@ after the session, and **what never makes a stage pass**."""
 from __future__ import annotations
 
 import asyncio
+import re
 from typing import Any
 
 import pytest
@@ -368,6 +369,20 @@ async def test_tests_that_did_not_pass_or_did_not_run_are_a_no_and_nobody_judges
 async def test_a_no_of_who_judges_or_a_stage_they_find_broken_is_a_no(verdict: Any) -> None:
     said, closed = await checked(rig(planned(), done(), verdict, done(), judged(False, "ancora")))
     assert not closed and [one.passed for one in said] == [False, False]
+
+
+async def test_who_judges_hears_which_files_of_before_changed_between_new_lines() -> None:
+    """The lines are new every time: words that end the material would have to guess them."""
+    this = rig(planned(), done(), judged(False), done(), judged())
+    this.sessions.seen = WorkSeen(files(PLAN), (), (), ("old.py",))
+    await this.agreed()
+    marks = []
+    for one in this.sessions.legs:
+        if one.trade is LegTrade.CHECK:
+            (mark,) = set(re.findall(r"^[0-9a-f]{32}$", one.prompt, re.MULTILINE))
+            assert "old.py" in one.prompt.split(f"\n{mark}\n")[1]
+            marks.append(mark)
+    assert len(set(marks)) == 2
 
 
 async def test_who_judges_and_says_nothing_has_not_said_yes() -> None:

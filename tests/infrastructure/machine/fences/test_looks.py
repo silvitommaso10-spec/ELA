@@ -364,6 +364,20 @@ async def test_a_merge_brings_what_its_other_side_had(made: Bench) -> None:
     assert (await seen(one)).starts == (".github/workflows/ci.yml",)
 
 
+async def test_what_a_merge_brings_by_itself_is_said(made: Bench) -> None:
+    """Neither side has it: only the merge does, and git shows nothing of one if not asked."""
+    one, copy = await begun(made)
+    git(copy, "checkout", "-qb", "other")
+    committed(copy, "b", "b")
+    git(copy, "checkout", "-q", "work")
+    committed(copy, "c", "c")
+    git(copy, "merge", "-q", "--no-commit", "other")
+    (copy / ".envrc").write_text("x", encoding="utf-8")
+    git(copy, "add", ".envrc")
+    git(copy, "commit", "-qm", "both")
+    assert (await seen(one)).starts == (".envrc",)
+
+
 async def test_the_files_of_the_stages_before_that_this_one_touched(made: Bench) -> None:
     """Read from git (decision 93). The files a project came with are of no stage."""
     one, copy = await begun(made)
@@ -443,6 +457,17 @@ async def test_a_file_that_was_text_is_shown_with_what_hides_it(made: Bench) -> 
     assert (app.added, app.removed, app.binary) == (2, 1, False)
     assert app.text.endswith("-one\n+steal()\n+<U+0000>")
     assert photo.binary and "Binary files" in photo.text and other.binary
+
+
+async def test_a_name_that_is_an_order_for_git_is_only_a_name(made: Bench) -> None:
+    one, copy = await begun(made)
+    before = committed(copy, ":!a", "one\n")
+    await one.take_out(NEVER)
+    await one.mark_checked(before, NEVER)
+    committed(copy, ":!a", "one\0two\n")
+    await one.take_out(NEVER)
+    (changed,) = await changes(one)
+    assert (changed.path, changed.added, changed.removed) == (":!a", 1, 1)
 
 
 async def test_every_file_has_its_own_change(made: Bench) -> None:

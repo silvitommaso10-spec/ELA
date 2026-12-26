@@ -338,6 +338,9 @@ def test_the_yes_to_those_files_does_not_hold_for_the_work_that_comes_after() ->
     facts, asked = at_the_starts(FINE)
     then = (*facts, *checked(4, "a", **NO), *worked(5, "b"))
     assert after(*then, asked=(asked,)) == replace(CHECK, commit=commit("b"))
+    # Nor when the check of that work was cut, and begins again.
+    cut = leg(6, LegTrade.CHECK, code=SESSION_STOPPED)
+    assert after(*then, *cut, asked=(asked,)) == replace(CHECK, commit=commit("b"))
 
 
 def test_a_no_to_those_files_goes_back_to_the_session() -> None:
@@ -424,6 +427,12 @@ def test_done_without_a_commit_is_a_try_and_not_a_stage() -> None:
     facts = (*AGREED, WRITTEN, *leg(2, **VAIN, done=True))
     assert after(*facts) == GO_ON
     assert after(*facts, *leg(3, **VAIN, done=True)) == WORK
+
+
+def test_a_commit_nobody_said_is_done_is_a_try_and_is_not_checked() -> None:
+    facts = (*AGREED, WRITTEN, *leg(2, **VAIN, commit=commit("a")))
+    assert after(*facts) == GO_ON
+    assert after(*facts, *leg(3, **VAIN, commit=commit("b"))) == WORK
 
 
 def test_after_the_words_of_the_user_there_are_three_tries_again() -> None:
@@ -549,6 +558,17 @@ def test_another_model_is_for_the_sessions_that_come_after() -> None:
     cut = LegEnded(number=2, code=SESSION_STOPPED)
     assert after(*facts, named, another, cut) == GO_ON  # the session is known by its name alone
     assert after(*facts, named, cut, another, *worked(3, "a")) == replace(CHECK, model="sonnet")
+    # However many legs it lasts, and each says its name again.
+    more = [
+        one
+        for number in (3, 4)
+        for one in (
+            LegBegan(number=number, trade=LegTrade.WORK, stage=1, resumed="worker"),
+            LegNamed(number=number, session_id="worker"),
+            LegEnded(number=number, session_id="worker", code=SESSION_STOPPED),
+        )
+    ]
+    assert after(*facts, named, cut, another, *more) == GO_ON
 
 
 @pytest.mark.parametrize("code", [NO_NETWORK, NOT_CLOSED])
