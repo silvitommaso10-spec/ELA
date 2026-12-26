@@ -51,7 +51,7 @@ class Served:
 async def serving(monkeypatch: pytest.MonkeyPatch) -> AsyncIterator[Served]:
     """An ELA over the database already there, its start-up run, its sessions the fake's."""
     sessions = FakeProjectSession()
-    monkeypatch.setattr(root, "_project_sessions", lambda *_: sessions)
+    monkeypatch.setattr(root, "project_sessions", lambda *_: sessions)
     ela = await build(Settings.load())
     app = create_app(ela)
     try:

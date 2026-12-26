@@ -311,6 +311,7 @@ def test_the_commands_after_adr_0024_are_the_ones_the_later_adrs_add() -> None:
         "node window",
         "question list",
         "question answer",
+        "project login",
     }
 
 
@@ -321,8 +322,9 @@ def test_the_local_commands_are_the_ones_that_open_no_client() -> None:
     this: the reason is a claim about opening a client, and ``ela node run`` opens one. **Rewritten
     openly in M13.11** (S2, 7; ADR 0079 §6): ``ela node window`` is the third, and for the same
     reason — it opens no client: the window of the login runs on the PC, in the command's process.
+    ``ela project login`` is the fourth (M14.7, ADR 0083 §8): Claude Code runs in this terminal.
     """
-    assert commands_of_species(LOCAL) == {"init", "serve", "node window"}
+    assert commands_of_species(LOCAL) == {"init", "serve", "node window", "project login"}
 
 
 def test_one_command_is_resident_and_it_is_the_one_whose_life_is_not_one_request() -> None:
@@ -410,12 +412,13 @@ def test_a_local_command_can_only_work_or_be_misconfigured() -> None:
     closed to them: the two codes that belong to a client are not theirs to produce. **Rewritten
     openly in M13.11** (ADR 0079 §6, revising ADR 0024 §2 and §6): ``ela node window`` opens no
     client either, and **the machine it runs on can refuse it** — a folder of the profile held, or
-    unfit —, with ``1``; ``3`` stays a client's alone."""
+    unfit —, with ``1``; ``3`` stays a client's alone. So can the login of a session (M14.7)."""
     exits = documented_command_exits()
     locals_ = commands_of_species(LOCAL)
+    by_hand = {"node window", "project login"}
 
-    assert all(exits[name] == {OK, CONFIGURATION} for name in locals_ - {"node window"})
-    assert exits["node window"] == {OK, REFUSED, CONFIGURATION}
+    assert all(exits[name] == {OK, CONFIGURATION} for name in locals_ - by_hand)
+    assert all(exits[name] == {OK, REFUSED, CONFIGURATION} for name in by_hand)
     assert all(UNREACHABLE not in exits[name] for name in locals_)
 
 

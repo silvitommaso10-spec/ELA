@@ -4,15 +4,19 @@ fences or their absence, and the order of the closing."""
 from __future__ import annotations
 
 import asyncio
+from collections.abc import AsyncIterator, Awaitable, Callable, Sequence
+from contextlib import asynccontextmanager
 from pathlib import Path
+from typing import Any, ClassVar
 from uuid import UUID
 
 import pytest
 
-from ela.composition import ConfigurationError, Ela, Settings, build, root
+from ela.composition import ConfigurationError, Ela, Settings, build, fences, root
 from ela.domain import AuditEventType, ProjectId
 from ela.infrastructure.machine.fences.session import FencedProjectSession, NoProjects
 from ela.infrastructure.machine.fences.starter import profile_text
+from ela.infrastructure.machine.fences.workshop import Workshop
 from ela.ports import NO_FENCE, ProjectSession
 from ela.testing.fakes import FakeProjectSession
 from tests.composition.support import create_schema, database_url, declare
@@ -76,16 +80,16 @@ def test_the_user_s_own_configuration_is_never_that_of_ela_s_sessions(
 
 
 def _port(settings: Settings) -> ProjectSession:
-    return root._project_sessions(settings, asyncio.Event())  # noqa: SLF001
+    return fences.project_sessions(settings, asyncio.Event())
 
 
 async def test_without_a_fence_or_a_program_no_session_works_on_a_project(
     settings: Settings, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
-    monkeypatch.setattr(root, "loaded", lambda: None)
+    monkeypatch.setattr(fences, "loaded", lambda: None)
     no_kernel = _port(settings)
-    monkeypatch.setattr(root, "loaded", ScriptedKernel)
-    monkeypatch.setattr(root, "bundled_binary", lambda: tmp_path / "claude")
+    monkeypatch.setattr(fences, "loaded", ScriptedKernel)
+    monkeypatch.setattr(fences, "bundled_binary", lambda: tmp_path / "claude")
     no_program = _port(settings)
     for port, why in ((no_kernel, "no fence"), (no_program, "not installed")):
         assert isinstance(port, NoProjects)
@@ -97,8 +101,8 @@ async def test_without_a_fence_or_a_program_no_session_works_on_a_project(
 async def test_each_project_has_a_workshop_of_its_own_and_shares_the_login(
     settings: Settings, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    monkeypatch.setattr(root, "loaded", ScriptedKernel)
-    monkeypatch.setattr(root, "bundled_binary", lambda: Path("/bin/ls"))
+    monkeypatch.setattr(fences, "loaded", ScriptedKernel)
+    monkeypatch.setattr(fences, "bundled_binary", lambda: Path("/bin/ls"))
     port = _port(settings)
     assert isinstance(port, FencedProjectSession)
     mine, other = (port._workshop(ProjectId(UUID(int=one))) for one in (7, 8))  # noqa: SLF001
@@ -117,7 +121,7 @@ async def test_ela_closing_ends_the_work_while_there_is_a_database_to_write_it_i
     declare(monkeypatch, tmp_path)
     await create_schema(database_url(tmp_path))
     sessions = FakeProjectSession(held=asyncio.Event())
-    monkeypatch.setattr(root, "_project_sessions", lambda *_: sessions)
+    monkeypatch.setattr(root, "project_sessions", lambda *_: sessions)
     ela = await build(Settings.load())
     await ela.projects.begin(PROJECT, None, "make a page", "opus")
     async with asyncio.timeout(5):
@@ -137,3 +141,99 @@ async def test_ela_closing_ends_the_work_while_there_is_a_database_to_write_it_i
 async def test_a_start_up_ends_what_a_crash_left_of_the_projects(ela: Ela) -> None:
     """On the real port: no folder of a project, nothing to end, nothing to go on from."""
     assert await ela.projects.at_start() == 0
+
+
+# ----------------------------------------------------------------------------------------
+# The login the sessions are on (ADR 0083 §8)
+# ----------------------------------------------------------------------------------------
+
+
+class AWayOut:
+    """The proxy of a login, that is not started."""
+
+    port = 9
+    url = "http://127.0.0.1:9"
+    refused: ClassVar[list[str]] = []
+
+
+@pytest.fixture
+def the_login(
+    settings: Settings, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> Callable[..., Awaitable[fences.LoginEnd]]:
+    """A login where the kernel is a table and Claude Code is not started: ``log_in`` is replaced,
+    and says in which workshop it was asked for."""
+    kernel = ScriptedKernel()
+    shops: list[Workshop] = []
+
+    async def instead(shop: Workshop, proxy: AWayOut, **_: object) -> fences.LoginEnd:
+        shops.append(shop)
+        return fences.LoginEnd(fences.Outcome.KEPT)
+
+    @asynccontextmanager
+    async def leave(hosts: Sequence[str]) -> AsyncIterator[AWayOut]:
+        assert hosts == fences.PROVIDER_HOSTS
+        yield AWayOut()
+
+    async def answers(shop: Workshop, fence: object) -> str | None:
+        return None
+
+    monkeypatch.setattr(fences, "loaded", lambda: kernel)
+    monkeypatch.setattr(fences, "bundled_binary", lambda: Path("/bin/ls"))
+    monkeypatch.setattr(fences, "log_in", instead)
+    monkeypatch.setattr(fences, "way_out", leave)
+    monkeypatch.setattr(Workshop, "stand_in_answers", answers)
+
+    async def run() -> fences.LoginEnd:
+        return await fences.claude_login(
+            settings, keyboard=0, show=lambda _: None, interrupted=asyncio.Event()
+        )
+
+    run.kernel, run.shops = kernel, shops  # type: ignore[attr-defined]
+    return run
+
+
+@needs(POSIX)
+async def test_the_login_is_where_the_sessions_look_for_it_and_is_no_project(
+    settings: Settings, the_login: Any, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    assert await the_login() == fences.LoginEnd(fences.Outcome.KEPT)
+    [shop] = the_login.shops
+    assert shop.places.configuration == settings.claude_config_dir
+    assert shop.places.project == settings.projects_dir / "login"
+    marks = set(the_login.kernel.closed[0])
+    assert len(the_login.kernel.closed) == 2  # the one of before, and what this one left
+
+    # A start-up of ELA ends what was left of the projects, and not a login that is going.
+    (settings.projects_dir / PROJECT.hex).mkdir()
+    assert await fences.project_sessions(settings, asyncio.Event()).sweep() == 0
+    [swept] = the_login.kernel.closed[2:]
+    assert not marks & set(swept) and all(PROJECT.hex in one for one in swept)
+
+
+@needs(POSIX)
+async def test_a_login_does_not_begin_where_something_is_not_as_it_must_be(
+    the_login: Any, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    async def silent(shop: Workshop, fence: object) -> str | None:
+        return "the stand-in changed"
+
+    @asynccontextmanager
+    async def closed(hosts: Sequence[str]) -> AsyncIterator[AWayOut]:
+        raise OSError("no proxy")
+        yield AWayOut()
+
+    wrongs: tuple[tuple[str, object, str, object], ...] = (
+        ("the stand-in changed", Workshop, "stand_in_answers", silent),
+        ("it could not begin: no proxy", fences, "way_out", closed),
+        ("a folder is a link", Workshop, "prepare", lambda _: "a folder is a link"),
+        ("a login of before is still alive", the_login.kernel, "closes", False),
+        ("the Claude Code of the lock", fences, "bundled_binary", lambda: tmp_path / "none"),
+        ("no fence of the kernel", fences, "loaded", lambda: None),
+    )
+    for why, where, name, wrong in wrongs:
+        with monkeypatch.context() as patched:
+            patched.setattr(where, name, wrong)
+            ended = await the_login()
+        assert ended.outcome is fences.Outcome.NOT_STARTED and why in str(ended.stopped)
+    assert the_login.shops == []
+    assert (await the_login()).outcome is fences.Outcome.KEPT  # the control

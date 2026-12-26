@@ -213,7 +213,7 @@ def test_the_totals_are_the_ones_of_the_tree() -> None:
     assert "**Regola di architettura 79**, `question-answered-only-by-the-user`" in adr_text()
     assert "**trentotto**" in conseguenze and len(tuple(port_protocols())) == 38
     assert "**settantaquattro**" in conseguenze and len(coded_routes()) == 74
-    assert "**quarantadue**" in conseguenze and len(coded_commands()) == 42
+    assert "**quarantatré**" in conseguenze and len(coded_commands()) == 43
     assert "**sedici**" in conseguenze and len(contracts) == 16
     assert "**ventidue**" in conseguenze and len(production_catalogue().specs()) == 22
     assert "**sei**" in conseguenze and len(Kind) == 6
@@ -255,12 +255,13 @@ def test_the_judge_and_the_browser_of_the_pictures_have_a_fence_and_no_caller() 
 
 
 def test_no_site_of_packages_is_open_yet() -> None:
-    root = (SRC / "composition" / "root.py").read_text(encoding="utf-8")
+    root = (SRC / "composition" / "fences.py").read_text(encoding="utf-8")
 
     assert "**Oggi nessun sito è aperto**" in prose(section(5))
-    assert "FencedProjectSession(settings.projects_dir, workshop, {})" in root
+    assert "FencedProjectSession(settings.projects_dir, of, {})" in root
 
 
-def test_the_login_has_no_command_yet() -> None:
-    assert "**Il comando dell'utente arriva nel secondo blocco**" in prose(section(8))
-    assert not any(path.startswith(("cli/", "api/")) for path in callers("log_in"))
+def test_the_login_is_done_by_a_command_and_by_no_route() -> None:
+    """Nobody logs in from a page: what is pasted goes from a terminal to Claude Code."""
+    assert "| `ela project login` | *(locale: " in section(8)
+    assert callers("claude_login") == {"cli/projects.py", "composition/fences.py"}
