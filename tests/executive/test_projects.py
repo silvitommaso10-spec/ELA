@@ -561,8 +561,8 @@ async def test_an_answer_given_while_ela_closes_waits_for_the_next_start() -> No
 
 
 class _Breaks(FakeProjectSession):
-    async def work(self, leg: ProjectLeg, keep: KeepsQuestion) -> LegEnd:
-        await super().work(leg, keep)
+    async def work(self, leg: ProjectLeg, keep: KeepsQuestion, named: Any) -> LegEnd:
+        await super().work(leg, keep, named)
         raise RuntimeError(SECRET_WORDS[1])
 
 

@@ -17,21 +17,35 @@ import pytest
 from claude_agent_sdk import AssistantMessage, RateLimitEvent, ResultMessage, SystemMessage
 from claude_agent_sdk.types import RateLimitInfo
 
-from ela.domain import ErrorMetadata, ProjectId, QuestionCause
+from ela.domain import (
+    ErrorMetadata,
+    LegTrade,
+    PlanWindow,
+    ProjectId,
+    QuestionCause,
+    SessionChoice,
+)
+from ela.infrastructure.machine.fences import desk, gestures, signs
 from ela.infrastructure.machine.fences import session as module
 from ela.infrastructure.machine.fences import workshop as workshop_module
 from ela.infrastructure.machine.fences.copies import Taken
-from ela.infrastructure.machine.fences.legs import QUESTIONS_MOST
-from ela.infrastructure.machine.fences.session import (
-    NOT_RECORDED,
-    RECORDED,
-    FencedProjectSession,
-    NoProjects,
+from ela.infrastructure.machine.fences.desk import NOT_RECORDED, RECORDED
+from ela.infrastructure.machine.fences.diffs import Unread
+from ela.infrastructure.machine.fences.gestures import Hands
+from ela.infrastructure.machine.fences.legs import (
+    QUESTIONS_MOST,
 )
+from ela.infrastructure.machine.fences.looks import Refused
+from ela.infrastructure.machine.fences.profile import (
+    Fence,
+    FenceKind,
+)
+from ela.infrastructure.machine.fences.session import FencedProjectSession, NoProjects
 from ela.infrastructure.machine.fences.workshop import Workshop
 from ela.ports import (
     COPY_NOT_MADE,
     FENCE_NOT_HELD,
+    FROM_OUTSIDE,
     LIMITS_REACHED,
     LOGIN_EXPIRED,
     MODEL_GONE,
@@ -42,16 +56,27 @@ from ela.ports import (
     QUESTION_NOT_KEPT,
     RECORD_GONE,
     SESSION_BROKE,
+    SESSION_SILENT,
     SESSION_STOPPED,
+    WORK_REFUSED,
     WORK_REWRITTEN,
     AskedQuestion,
+    Ending,
+    FileDiff,
+    FoundFolder,
     LegEnd,
+    PlanModel,
     ProjectLeg,
     ProjectSession,
+    Ran,
     TakenWork,
+    Verdict,
+    WorkSeen,
 )
 from tests.infrastructure.machine.fences.support import (
+    NEVER,
     Bench,
+    OfNoMac,
     ScriptedKernel,
     a_git,
     bench,
@@ -59,10 +84,16 @@ from tests.infrastructure.machine.fences.support import (
     script,
     until,
 )
-from tests.machines import POSIX, needs
+from tests.machines import (
+    DARWIN_KERNEL,
+    POSIX,
+    needs,
+)
 
 pytestmark = needs(POSIX)
 
+NAMES = ("ela/GOAL.md",)
+SITES = {"npm": ("registry.example",), "pip": ("index.example",)}
 PLAN = {"subscriptionType": "Claude Max", "apiProvider": "firstParty"}
 MODELS = ({"value": "opus", "resolvedModel": "claude-opus-5-6", "displayName": "Opus"},)
 ASKING = {"cause": "outside_needed", "question": "Which colour?", "choices": ["red", "green"]}
@@ -123,10 +154,10 @@ class Claude:
         (block,) = answer["content"]
         return str(block["text"])
 
-    async def goes_on(self) -> bool:
-        """What the hook answers once the question was asked."""
-        ((matcher,),) = self.options.hooks.values()
-        assert matcher.matcher == "mcp__ela__ask"
+    async def goes_on(self, after: str = "ask") -> bool:
+        """What the hook answers once this tool was used."""
+        (matchers,) = self.options.hooks.values()
+        (matcher,) = (one for one in matchers if one.matcher == f"mcp__ela__{after}")
         return bool((await matcher.hooks[0]({}, None, None))["continue_"])
 
 
@@ -140,17 +171,23 @@ class Session:
         self.bench, self.kernel, self.claude = made, kernel, claude
         self.project = ProjectId(UUID(made.identity))
         projects = made.places.project.parent
-        self.port = FencedProjectSession(projects, lambda _: made.shop, {}, leave=no_way_out)
+        self.port = FencedProjectSession(
+            projects, lambda _: made.shop, SITES, names=NAMES, leave=no_way_out
+        )
         self.asked: list[tuple[str, AskedQuestion]] = []
+        self.names: list[str] = []
         made.places.copied.parent.mkdir(parents=True, exist_ok=True)
         made.places.copied.touch()  # most of these work in a copy nobody made
 
     async def keep(self, session: str, one: AskedQuestion) -> None:
         self.asked.append((session, one))
 
-    async def work(self, *, resume: str | None = None, model: str = "opus") -> LegEnd:
-        leg = ProjectLeg(self.project, "begin", "Build it.", model, resume)
-        return await self.port.work(leg, self.keep)
+    async def named(self, session: str) -> None:
+        self.names.append(session)
+
+    async def work(self, *, resume: str | None = None, model: str = "opus", **more: Any) -> LegEnd:
+        leg = ProjectLeg(self.project, "begin", "Build it.", model, resume, **more)
+        return await self.port.work(leg, self.keep, self.named)
 
 
 @pytest.fixture
@@ -339,6 +376,24 @@ async def test_what_a_session_says_on_its_way_is_not_an_end(session: Session) ->
     assert await session.work() == LegEnd("s-1", "", None, True, None)
 
 
+async def test_where_the_windows_of_the_plan_stood_is_in_the_end(session: Session) -> None:
+    def event(name: str, used: float) -> RateLimitEvent:
+        return RateLimitEvent(
+            RateLimitInfo("allowed", rate_limit_type=name, utilization=used),  # type: ignore[arg-type]
+            "u",
+            "s-1",
+        )
+
+    session.claude.says = [
+        *(event("five_hour", 0.1), event("seven_day", 0.5), event("five_hour", 0.2)),
+        result(),
+    ]
+    assert (await session.work()).windows == (
+        PlanWindow(name="five_hour", used=0.2),
+        PlanWindow(name="seven_day", used=0.5),
+    )
+
+
 async def test_a_used_up_window_says_when_it_comes_back(session: Session) -> None:
     raw = {"resetsAt": 1_800_000_000}
     session.claude.says = [
@@ -460,7 +515,7 @@ async def test_a_question_that_could_not_be_written_is_said_and_ends_the_leg(
 async def test_a_question_of_a_session_with_no_name_is_not_one_ela_can_bring_back(
     session: Session, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    monkeypatch.setattr(module, "NAMED_SECONDS", 0.01)
+    monkeypatch.setattr(desk, "NAMED_SECONDS", 0.01)
     heard: list[object] = []
 
     async def asks() -> None:
@@ -542,13 +597,26 @@ async def test_where_there_is_no_fence_every_gesture_says_why() -> None:
     async def keep(name: str, one: AskedQuestion) -> None:
         asked.append(one)
 
-    end = await port.work(ProjectLeg(project, "begin", "Build it.", "opus"), keep)
-    marked = await port.mark_checked(project, "c" * 40)
-    opened, out = await port.open(project, None), await port.take_out(project)
-    for error in (opened, out, marked, end.error):
+    async def named(name: str) -> None:
+        asked.append(name)
+
+    end = await port.work(ProjectLeg(project, "begin", "Build it.", "opus"), keep, named)
+    for error in (
+        end.error,
+        await port.look(project, "/a"),
+        await port.models(project),
+        await port.open(project, None),
+        await port.write(project, {}, "m"),
+        await port.take_out(project),
+        await port.put_away(project),
+        await port.inspect(project, "c" * 40),
+        await port.try_out(project, "c" * 40, ()),
+        await port.diff(project),
+        await port.mark_checked(project, "c" * 40),
+    ):
         assert error == ErrorMetadata(code=NO_FENCE, message="no kernel to ask")
     assert (end.session_id, asked, end.closed) == (None, [], True)
-    assert await port.stop(project) and await port.sweep() == 0
+    assert await port.stop(project) and await port.sweep() == () and not await port.forget(project)
 
 
 async def test_a_stop_before_the_first_word_leaves_it_unsaid(session: Session) -> None:
@@ -671,10 +739,18 @@ class FalseCopies:
     answer = Taken(None, "the bundle is not one")
     asked: list[object] = []
 
-    def __init__(self, shop: object) -> None: ...
+    def __init__(self, shop: object, *, names: object) -> None: ...
 
-    async def open(self, source: Path | None, stop: Any) -> Taken:
+    async def open(self, source: Path | None, stop: Any, seen: str | None) -> Taken:
         self.asked.append(source)
+        return self.answer
+
+    async def write(self, files: object, message: str, stop: Any) -> Taken:
+        self.asked.append(message)
+        return self.answer
+
+    async def put_away(self, stop: Any) -> Taken:
+        self.asked.append("away")
         return self.answer
 
     async def take_out(self, stop: Any) -> Taken:
@@ -693,13 +769,19 @@ async def test_the_copy_is_made_and_the_work_comes_out(
     monkeypatch.setattr(FalseCopies, "asked", asked := [])
     opened = await session.port.open(session.project, "/a/source")
     out = await session.port.take_out(session.project)
-    for wrong in (opened, out):
+    wrote = await session.port.write(session.project, {}, "never out")
+    away = await session.port.put_away(session.project)
+    assert asked.pop() == "away" and asked.pop() == "never out"
+    for wrong in (opened, out, wrote, away):
         assert not isinstance(wrong, TakenWork) and wrong is not None
         assert (wrong.code, wrong.message) == (COPY_NOT_MADE, "the bundle is not one")
     monkeypatch.setattr(FalseCopies, "answer", Taken("c" * 40))
-    assert await session.port.open(session.project, None) is None
-    assert await session.port.take_out(session.project) == TakenWork("c" * 40)
-    assert asked == [Path("/a/source"), "out", None, "out"]
+    work = TakenWork("c" * 40)
+    assert await session.port.open(session.project, None) == work
+    assert await session.port.take_out(session.project) == work
+    assert await session.port.write(session.project, {}, "message") == work
+    assert await session.port.put_away(session.project) is None
+    assert asked == [Path("/a/source"), "out", None, "out", "message", "out", "away"]
 
 
 async def test_a_stage_is_marked_and_a_no_keeps_its_own_code(
@@ -726,8 +808,9 @@ async def test_a_stop_is_heard_by_what_ela_does_with_the_repositories(
 
     async def until_stopped(self: FalseCopies, *arguments: Any) -> Taken:
         begun.set()
-        await arguments[-1].stopped()
-        heard.append(arguments[-1].is_raised())
+        (stop,) = (one for one in arguments if hasattr(one, "is_raised"))
+        await stop.stopped()
+        heard.append(stop.is_raised())
         return Taken(None, "git fetch ended stopped None: ")
 
     monkeypatch.setattr(module, "Copies", FalseCopies)
@@ -759,7 +842,7 @@ async def test_no_git_starts_after_a_stop_said_that_nobody_is_left(
     go.touch()
     said = await going
     assert before == ran.read_text(encoding="utf-8") and before.count("\n") == 1
-    assert said is not None and said.code == SESSION_STOPPED
+    assert isinstance(said, ErrorMetadata) and said.code == SESSION_STOPPED
 
 
 async def test_after_the_work_comes_out_nobody_is_left(
@@ -795,22 +878,393 @@ async def test_a_disk_that_is_full_is_an_answer_and_not_a_fall(
 
 
 async def test_a_repository_whose_name_no_fence_can_carry_is_refused(session: Session) -> None:
-    wrong = await session.port.open(session.project, 'relative/"quoted"')
-    assert wrong is not None and wrong.code == COPY_NOT_MADE
+    wrong = await session.port.open(session.project, '/absolute/"quoted"')
+    assert isinstance(wrong, ErrorMetadata) and wrong.code == COPY_NOT_MADE
+
+
+async def test_a_folder_is_looked_at_and_its_no_keeps_its_own_code(
+    session: Session, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    found = FoundFolder("c" * 40, ("CLAUDE.md",), "seen")
+
+    async def looked(shop: object, source: Path, names: object, stop: object) -> FoundFolder:
+        assert (source, names) == (Path("/a/source"), NAMES)
+        return found
+
+    async def unread(*_: object) -> FoundFolder:
+        raise Unread("git ended exited 128")
+
+    monkeypatch.setattr(module, "found", looked)
+    assert await session.port.look(session.project, "/a/source") == found
+    for address in ("https://example.invalid/a", "a/b"):
+        for wrong in (
+            await session.port.look(session.project, address),
+            await session.port.open(session.project, address),
+        ):
+            assert isinstance(wrong, ErrorMetadata) and wrong.code == FROM_OUTSIDE
+    monkeypatch.setattr(module, "found", unread)
+    wrong = await session.port.look(session.project, "/a/source")
+    assert wrong == ErrorMetadata(code=COPY_NOT_MADE, message="git ended exited 128")
 
 
 async def test_no_copy_is_made_where_the_folders_are_not_ela_s(session: Session) -> None:
     a_link_in_the_way(session)
     wrong = await session.port.open(session.project, None)
-    assert wrong is not None and wrong.code == FENCE_NOT_HELD
+    assert isinstance(wrong, ErrorMetadata) and wrong.code == FENCE_NOT_HELD
 
 
 async def test_a_sweep_ends_what_a_crash_left_of_every_project(session: Session) -> None:
     (session.bench.places.project.parent / "not-a-project").mkdir()
     (session.bench.places.project.parent / uuid4().hex).mkdir()
-    assert await session.port.sweep() == 0
+    assert await session.port.sweep() == ()
     assert len(session.kernel.closed) == 2
     session.kernel.closes = False
-    assert await session.port.sweep() == 2
+    left = await session.port.sweep()
+    assert len(left) == 2 and session.project in left  # by name: ELA shows which
     nowhere = session.bench.home / "nowhere"
-    assert await FencedProjectSession(nowhere, lambda _: session.bench.shop, {}).sweep() == 0
+    assert await FencedProjectSession(nowhere, lambda _: session.bench.shop, {}).sweep() == ()
+
+
+# --- the three trades --------------------------------------------------------------------------
+
+
+def tools_of(session: Session) -> list[str]:
+    return [one.removeprefix("mcp__ela__") for one in session.claude.options.allowed_tools]
+
+
+async def test_who_brings_a_project_into_the_world_reads_asks_and_proposes(
+    session: Session, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """And its gestures are in the fence of who judges, that writes nowhere."""
+    (session.bench.places.copy / "a.txt").write_text("one\n", encoding="utf-8")
+    kinds: list[object] = []
+    starts = OfNoMac._start
+
+    async def started(self: OfNoMac, fence: Fence, *rest: Any) -> Any:
+        kinds.append(fence.kind)
+        return await starts(self, fence, *rest)
+
+    monkeypatch.setattr(OfNoMac, "_start", started)
+    heard: list[object] = []
+
+    async def proposes() -> None:
+        kinds.clear()
+        heard.append(await session.claude.use("read", {"path": "a.txt"}))
+        heard.append(await session.claude.use("search", {"pattern": "one"}))
+        heard.append(await session.claude.use("propose", {"goal": "x", "stages": []}))
+        heard.append(await session.claude.goes_on("propose"))
+        stage = {"title": "One", "does": "It writes.", "criterion": "It is there."}
+        await session.claude.use("propose", {"goal": "A page.", "stages": [stage]})
+        heard.append(await session.claude.goes_on("propose"))
+
+    session.claude.says = [init(session_id="s-1", tools=["mcp__ela__propose"]), proposes, result()]
+    end = await session.work(trade=LegTrade.PLAN)
+    assert end.error is None and end.plan is not None and end.plan.goal == "A page."
+    assert session.names == ["s-1"]
+    assert tools_of(session) == ["read", "search", "ask", "propose"]
+    assert heard[0] == "exit 0\none\n" and "a.txt:1:one" in str(heard[1])
+    assert str(heard[2]).startswith("not proposed") and heard[3:] == [True, False]
+    assert kinds == [FenceKind.JUDGE, FenceKind.JUDGE]
+
+
+async def test_a_session_with_a_tool_of_another_trade_is_left(session: Session) -> None:
+    session.claude.says = [init(tools=["mcp__ela__read", "mcp__ela__write"]), result()]
+    assert code(await session.work(trade=LegTrade.PLAN)) == NOT_ON_SUBSCRIPTION
+
+
+async def test_who_works_says_what_it_did_and_ela_asks_git(
+    session: Session, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    left = ["?? a.txt", ""]
+
+    async def uncommitted(self: Hands, stop: object) -> str:
+        return left.pop(0)
+
+    monkeypatch.setattr(Hands, "uncommitted", uncommitted)
+
+    async def works() -> None:
+        await session.claude.use("chose", {"what": "A list", "why": "It is short."})
+        assert "a.txt" in await session.claude.use("done", {"did": "I wrote it."})
+        assert await session.claude.goes_on("done")
+        await session.claude.use("done", {"did": "I wrote it."})
+        assert not await session.claude.goes_on("done")
+
+    session.claude.says = [works, result(result="last words")]
+    end = await session.work(managers=("npm", "cargo"))
+    assert (end.done, end.text, end.error) == (True, "I wrote it.", None)
+    assert end.choices == (SessionChoice(what="A list", why="It is short."),)
+    assert tools_of(session)[-3:] == ["ask", "chose", "done"]
+
+
+async def test_what_is_in_no_commit_is_what_git_says(session: Session, tmp_path: Path) -> None:
+    says = script(tmp_path / "bin" / "says", '[ "$1" = status ] && echo "?? a.txt"; exit 0')
+    fails = script(tmp_path / "bin" / "fails", "exit 3")
+    hands = Hands(session.bench.shop, {})
+    with pytest.MonkeyPatch.context() as patch:
+        patch.setattr(gestures, "GIT", str(says))
+        assert "?? a.txt" in await hands.uncommitted(NEVER)
+        patch.setattr(gestures, "GIT", str(fails))
+        assert "exit 3" in await hands.uncommitted(NEVER)  # not to know is not «nothing»
+        patch.setattr(gestures, "GIT", "/usr/bin/true")
+        assert await hands.uncommitted(NEVER) == ""
+
+
+class Laid(FalseCopies):
+    """The clone of a check, made or not."""
+
+    async def lay(self, bench: Workshop, commit: str, stop: Any) -> Taken:
+        self.asked.append((bench.places.copy, commit))
+        assert bench.prepare() is None
+        return self.answer
+
+
+async def test_who_checks_reads_a_copy_nobody_touched_and_says_yes_or_no(
+    session: Session, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(module, "Copies", Laid)
+    monkeypatch.setattr(Laid, "asked", asked := [])
+    monkeypatch.setattr(Laid, "answer", Taken("c" * 40))
+    table = session.bench.places.project / "judge" / "copy"
+
+    async def judges() -> None:
+        (table / "a.txt").write_text("of the clone\n", encoding="utf-8")
+        assert "of the clone" in await session.claude.use("read", {"path": "a.txt"})
+        await session.claude.use("verdict", {"passed": True, "why": "It is there."})
+        assert not await session.claude.goes_on("verdict")
+
+    session.claude.says = [judges, result()]
+    end = await session.work(trade=LegTrade.CHECK, commit="c" * 40)
+    assert end.verdict == Verdict(True, "It is there.") and end.error is None
+    assert asked == [(table, "c" * 40)] and tools_of(session) == ["read", "search", "verdict"]
+
+
+async def test_with_no_clone_nobody_judges(
+    session: Session, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(module, "Copies", Laid)
+    monkeypatch.setattr(Laid, "asked", [])
+    monkeypatch.setattr(Laid, "answer", Taken(None, "no room"))
+    assert code(await session.work(trade=LegTrade.CHECK, commit="c" * 40)) == COPY_NOT_MADE
+
+    async def stopped(self: Laid, bench: object, commit: str, stop: Any) -> Taken:
+        stop.raise_()
+        return Taken(None, "git fetch ended stopped None: ")
+
+    monkeypatch.setattr(Laid, "lay", stopped)
+    assert code(await session.work(trade=LegTrade.CHECK, commit="c" * 40)) == SESSION_STOPPED
+    assert session.claude.log == []
+
+
+async def test_what_was_handed_over_by_a_session_still_alive_is_not_taken(
+    session: Session, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(module, "Copies", Laid)
+    monkeypatch.setattr(Laid, "asked", [])
+    monkeypatch.setattr(Laid, "answer", Taken("c" * 40))
+
+    async def judges() -> None:
+        await session.claude.use("verdict", {"passed": True, "why": "It is there."})
+        session.kernel.closes = False
+
+    session.claude.says = [judges, result()]
+    end = await session.work(trade=LegTrade.CHECK, commit="c" * 40)
+    assert (code(end), end.verdict) == (NOT_CLOSED, None)
+
+
+async def test_a_session_that_gives_no_sign_is_ended(
+    session: Session, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(signs, "SILENCE_SECONDS", 0.05)
+
+    async def says_nothing() -> None:
+        already = len(session.kernel.closed)
+        await until(lambda: len(session.kernel.closed) > already, "the end of it")
+
+    session.claude.says = [init(session_id="s-1"), says_nothing, result()]
+    end = await session.work()
+    assert (code(end), end.session_id) == (SESSION_SILENT, "s-1")
+
+
+# --- the models --------------------------------------------------------------------------------
+
+
+async def test_the_models_are_asked_of_claude_code_with_not_a_word_said(session: Session) -> None:
+    session.bench.places.copied.unlink()  # there is no copy yet, and no model
+    assert await session.port.models(session.project) == (
+        PlanModel("claude-opus-5-6", "Opus", "", False),
+    )
+    assert session.claude.log == ["started", "asked who it is", "its input closed"]
+    assert session.claude.options.model is None and session.kernel.closed
+
+
+@pytest.mark.parametrize(
+    "name",
+    [
+        *("a fence is open", "there is no login", "the kernel does not know its process"),
+        *("it is on a key", "a session of before is alive", "the program cannot be written"),
+    ],
+)
+async def test_what_keeps_the_models_from_being_said(session: Session, name: str) -> None:
+    prepare, expected, _ = BEFORE[name]
+    prepare(session)
+    said = await session.port.models(session.project)
+    assert isinstance(said, ErrorMetadata) and said.code == expected
+
+
+async def test_a_program_that_goes_away_or_is_stopped_says_no_models(session: Session) -> None:
+    def gone() -> None:
+        raise ConnectionError("it is gone")
+
+    def stopped() -> None:
+        session.port._stops[session.project].raise_()
+
+    for on_connect, expected in ((gone, SESSION_BROKE), (stopped, SESSION_STOPPED)):
+        session.claude.on_connect = on_connect
+        said = await session.port.models(session.project)
+        assert isinstance(said, ErrorMetadata) and said.code == expected
+
+
+async def test_a_stop_while_the_fences_are_proved_asks_no_models(
+    session: Session, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    async def stopped(self: Workshop, fence: object) -> str | None:
+        session.port._stops[session.project].raise_()
+        return "killed"
+
+    monkeypatch.setattr(Workshop, "stand_in_answers", stopped)
+    said = await session.port.models(session.project)
+    assert isinstance(said, ErrorMetadata) and said.code == SESSION_STOPPED
+    assert session.claude.log == []
+
+
+# --- the tests of a stage ----------------------------------------------------------------------
+
+
+@pytest.fixture
+def laid(session: Session, monkeypatch: pytest.MonkeyPatch) -> Session:
+    monkeypatch.setattr(module, "Copies", Laid)
+    monkeypatch.setattr(Laid, "asked", [])
+    monkeypatch.setattr(Laid, "answer", Taken("c" * 40))
+    return session
+
+
+@needs(DARWIN_KERNEL)
+async def test_ela_runs_the_tests_and_reads_how_they_end(laid: Session) -> None:
+    """In a copy, a temporary folder and a home of the check's, with the packages that were
+    downloaded; and what one command leaves running is ended before the next."""
+    fetched = laid.bench.places.fetched
+    (fetched / "npm").mkdir()
+    (fetched / "npm" / "left-pad").write_text("x", encoding="utf-8")
+    commands = ("ls $TMPDIR/fetched/npm; pwd", "echo no >&2; exit 3", "kill -9 $$")
+    closed = len(laid.kernel.closed)
+    ran = await laid.port.try_out(laid.project, "c" * 40, commands)
+    assert not isinstance(ran, ErrorMetadata), ran
+    table = laid.bench.places.project / "check"
+    assert [(one.command, one.passed, one.how) for one in ran] == [
+        (commands[0], True, "exit 0"),
+        (commands[1], False, "exit 3"),
+        (commands[2], False, "ended by signal 9"),
+    ]
+    assert ran[0].said.split() == ["left-pad", str(table / "copy")] and ran[1].said == "no\n"
+    assert len(laid.kernel.closed) == closed + len(commands) + 1
+
+
+@needs(DARWIN_KERNEL)
+async def test_tests_that_do_not_end_did_not_pass(
+    laid: Session, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(module, "TESTS_SECONDS", 0.2)
+    ran = await laid.port.try_out(laid.project, "c" * 40, ("sleep 30",))
+    assert not isinstance(ran, ErrorMetadata)
+    assert (ran[0].passed, ran[0].how) == (False, "not over after 0 seconds")
+
+
+async def test_only_a_command_that_ended_with_zero_passed(
+    laid: Session, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Whatever else happened to it is a no, in words a person reads."""
+    ends = {
+        "exit 0": Ran(Ending.EXITED, code=0),
+        "exit 1": Ran(Ending.EXITED, code=1),
+        "ended by signal 11": Ran(Ending.SIGNALLED, signal=11),
+        "not over after 1800 seconds": Ran(Ending.TIMED_OUT),
+        "it did not start": Ran(Ending.NOT_STARTED),
+        "stopped": Ran(Ending.STOPPED, code=0),
+    }
+
+    async def ended(self: Workshop, argv: tuple[str, ...], stop: Any, **how: object) -> Ran:
+        assert argv[:3] == ("/bin/zsh", "-f", "-c") and self.places.copy.parent.name == "check"
+        return ends[argv[3]]
+
+    monkeypatch.setattr(Workshop, "handle", ended)
+    ran = await laid.port.try_out(laid.project, "c" * 40, tuple(ends))
+    assert not isinstance(ran, ErrorMetadata), ran
+    assert [one.how for one in ran] == list(ends)
+    assert [one.passed for one in ran] == [True, *[False] * 5]
+
+
+async def test_what_keeps_the_tests_from_being_run(
+    laid: Session, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    async def refused(*commands: str) -> str:
+        said = await laid.port.try_out(laid.project, "c" * 40, commands)
+        assert isinstance(said, ErrorMetadata), said
+        return said.code
+
+    (laid.bench.places.fetched / "x").touch()
+    with monkeypatch.context() as patch:
+        patch.setattr(Laid, "answer", Taken(None, "no room"))
+        assert await refused() == COPY_NOT_MADE
+    with monkeypatch.context() as patch:
+        patch.setattr(laid.kernel, "wrong", {str(laid.bench.home / ".ssh")})
+        assert await refused() == FENCE_NOT_HELD
+
+    async def cannot(self: Workshop, argv: object, stop: Any, **how: object) -> Ran:
+        return Ran(Ending.EXITED, code=1)
+
+    async def stops(self: Workshop, argv: object, stop: Any, **how: object) -> Ran:
+        stop.raise_()
+        return Ran(Ending.EXITED, code=0)
+
+    async def leaves(self: Workshop, argv: object, stop: Any, **how: object) -> Ran:
+        laid.kernel.closes = False
+        return Ran(Ending.EXITED, code=0)
+
+    for handle, expected in (
+        (cannot, COPY_NOT_MADE),
+        (stops, SESSION_STOPPED),
+        (leaves, NOT_CLOSED),
+    ):
+        monkeypatch.setattr(Workshop, "handle", handle)
+        assert await refused("true") == expected
+
+
+async def test_what_came_with_a_work_is_asked_of_git(
+    session: Session, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    seen = WorkSeen({"ela/GOAL.md": b"x"}, (), (), ("a.txt",))
+
+    class Reads(FalseCopies):
+        async def inspect(self, commit: str, stop: Any) -> WorkSeen:
+            self.asked.append(commit)
+            return seen
+
+        async def changed(
+            self, commit: str | None, stop: Any, *, whole: bool
+        ) -> tuple[FileDiff, ...]:
+            raise Refused(WORK_REFUSED, f"{commit} {whole}")
+
+    monkeypatch.setattr(module, "Copies", Reads)
+    monkeypatch.setattr(Reads, "asked", asked := [])
+    assert await session.port.inspect(session.project, "c" * 40) == seen
+    assert asked == ["c" * 40]
+    refused = await session.port.diff(session.project, whole=True)
+    assert refused == ErrorMetadata(code=WORK_REFUSED, message="None True")
+
+
+async def test_the_records_of_a_project_go(session: Session) -> None:
+    folder = session.bench.places.configuration / "projects" / f"-x-{session.bench.identity}-void"
+    folder.mkdir(parents=True)
+    (folder / "s-1.jsonl").touch()
+    assert await session.port.forget(session.project) == 1
+    assert not folder.exists()

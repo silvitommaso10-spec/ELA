@@ -205,7 +205,7 @@ async def test_the_login_is_where_the_sessions_look_for_it_and_is_no_project(
 
     # A start-up of ELA ends what was left of the projects, and not a login that is going.
     (settings.projects_dir / PROJECT.hex).mkdir()
-    assert await fences.project_sessions(settings, asyncio.Event()).sweep() == 0
+    assert await fences.project_sessions(settings, asyncio.Event()).sweep() == ()
     [swept] = the_login.kernel.closed[2:]
     assert not marks & set(swept) and all(PROJECT.hex in one for one in swept)
 

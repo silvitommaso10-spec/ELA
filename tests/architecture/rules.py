@@ -905,6 +905,10 @@ LEG_FIELDS = frozenset(
         ("instructions", "str"),
         ("model", "str"),
         ("resume", "str | None"),
+        ("trade", "LegTrade"),
+        ("managers", "tuple[str, ...]"),
+        ("kept", "tuple[ProjectStage, ...]"),
+        ("commit", "str | None"),
     }
 )
 

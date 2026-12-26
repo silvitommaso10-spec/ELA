@@ -12,11 +12,19 @@ import re
 from collections.abc import Callable, Iterator
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
+from typing import Any
 from uuid import UUID, uuid4
 
 import pytest
 
-from ela.domain import ProjectId, Question, QuestionCause, QuestionId
+from ela.domain import (
+    ErrorMetadata,
+    LegTrade,
+    ProjectId,
+    Question,
+    QuestionCause,
+    QuestionId,
+)
 from ela.executive.projects import answers_told
 from ela.infrastructure.machine.agent import bundled_binary
 from ela.infrastructure.machine.fences import kernel
@@ -35,6 +43,7 @@ from ela.ports import (
     LegEnd,
     ProjectLeg,
     TakenWork,
+    Verdict,
 )
 from tests.infrastructure.machine.fences.false_claude import (
     FalseClaude,
@@ -78,17 +87,23 @@ class Session:
         projects = bench.places.project.parent
         self.port = FencedProjectSession(projects, lambda _: bench.shop, {}, leave=sites.leave)
         self.asked: list[AskedQuestion] = []
-        self.named: list[str] = []
+        self.kept: list[str] = []
+        self.names: list[str] = []
 
     async def keep(self, session: str, one: AskedQuestion) -> None:
-        self.named.append(session)
+        self.kept.append(session)
         self.asked.append(one)
 
-    async def work(self, prompt: str = "begin", *, resume: str | None = None) -> LegEnd:
-        leg = ProjectLeg(self.project, prompt, "You build a page.", MODEL, resume)
-        self.bench.places.copied.touch()  # but for one, these work in a copy that is empty
+    async def named(self, session: str) -> None:
+        self.names.append(session)
+
+    async def work(
+        self, prompt: str = "begin", *, resume: str | None = None, **more: Any
+    ) -> LegEnd:
+        leg = ProjectLeg(self.project, prompt, "You build a page.", MODEL, resume, **more)
+        self.bench.places.copied.touch()  # but for two, these work in a copy that is empty
         async with asyncio.timeout(WAITED_SECONDS):  # the binary is the real one: it may hang
-            return await self.port.work(leg, self.keep)
+            return await self.port.work(leg, self.keep, self.named)
 
 
 @pytest.fixture
@@ -129,12 +144,12 @@ async def test_a_session_works_asks_goes_away_and_goes_on_from_the_answer(
         uses(("ask", ASKING)),
         says("green it is"),
     ]
-    assert await session.port.open(session.project, None) is None
+    assert isinstance(await session.port.open(session.project, None), TakenWork)
     first = await session.work("make a page")
     assert first.error is None, first.error
     assert first.closed is True
     question = AskedQuestion(QuestionCause.OUTSIDE_NEEDED, "Which colour?", ("red", "green"))
-    assert session.asked == [question] and session.named == [first.session_id]
+    assert session.asked == [question] and session.kept == [first.session_id]
     assert first.session_id is not None and first.declared_cost is not None
     assert len(session.claude.messages) == 3  # the turn stopped at the question
     taken = await session.port.take_out(session.project)
@@ -165,9 +180,82 @@ async def test_a_session_works_asks_goes_away_and_goes_on_from_the_answer(
         "run",
         "fetch",
         "ask",
+        "chose",
+        "done",
     }
     for private in ("FALSE-key", os.getcwd(), os.path.expanduser("~")):
         assert private not in told(session), private
+
+
+STAGE = {
+    "title": "The page",
+    "does": "It writes the page.",
+    "criterion": "The page says one.",
+    "tests": "grep -q one page.html && test ! -e left",
+}
+
+
+async def test_a_project_is_proposed_worked_checked_and_forgotten(session: Session) -> None:
+    """The three trades one after the other. **Each turn ends with what it hands over**: the
+    provider is asked once more for each, and the word it would have said next is never asked for.
+    And the records Claude Code keeps have the name of the project in theirs."""
+    port, project = session.port, session.project
+    offered = await port.models(project)
+    assert not isinstance(offered, ErrorMetadata), offered
+    assert len(offered) > 1 and len([one for one in offered if one.first]) == 1
+    assert session.claude.messages == []  # and not a word was said
+    assert isinstance(await port.open(project, None), TakenWork)
+    never = says("nobody asked for this")
+    session.claude.turns = [uses(("propose", {"goal": "A page.", "stages": [STAGE]})), never]
+    planned = await session.work("a page", trade=LegTrade.PLAN)
+    assert planned.plan is not None and planned.plan.stages[0].tests == STAGE["tests"], planned
+    assert session.names == [planned.session_id] and len(session.claude.messages) == 1
+    wrote = await port.write(project, {"GOAL.md": b"A page.\n"}, "The goal")
+    assert isinstance(wrote, TakenWork), wrote
+
+    session.claude.turns = [
+        uses(("write", {"path": "page.html", "text": "<p>one</p>\n"}), ("done", {"did": "Early."})),
+        uses(
+            ("run", {"command": "git add -A && git commit -qm one && echo > ../scratch/left"}),
+            ("chose", {"what": "A paragraph", "why": "It is enough."}),
+        ),
+        uses(("done", {"did": "I wrote the page."})),
+        never,
+    ]
+    worked = await session.work("the page")
+    assert (worked.done, worked.text, worked.error) == (True, "I wrote the page.", None)
+    assert [one.what for one in worked.choices] == ["A paragraph"]
+    assert len(session.claude.messages) == 1 + 3
+    assert "not done yet" in told(session) and "?? page.html" in told(session)
+    taken = await port.take_out(project)
+    assert isinstance(taken, TakenWork), taken
+
+    ran = await port.try_out(project, taken.commit, (STAGE["tests"], "grep two page.html"))
+    assert not isinstance(ran, ErrorMetadata), ran
+    assert [(one.passed, one.how) for one in ran] == [(True, "exit 0"), (False, "exit 1")]
+    session.claude.turns = [
+        uses(("search", {"pattern": "one"})),
+        uses(("verdict", {"passed": True, "why": "page.html says one."})),
+        never,
+    ]
+    judged = await session.work("judge", trade=LegTrade.CHECK, commit=taken.commit)
+    assert judged.verdict == Verdict(True, "page.html says one."), judged
+    assert "page.html:1:<p>one</p>" in told(session) and len(session.claude.messages) == 4 + 2
+    assert await port.mark_checked(project, taken.commit) is None
+    said = await port.diff(project, whole=True)
+    assert not isinstance(said, ErrorMetadata)
+    assert [one.path for one in said] == ["GOAL.md", "page.html"]
+
+    records = session.bench.places.configuration
+    of_the_sessions = [one for one in records.rglob("*") if _names_any(one, session.names)]
+    assert len(set(session.names)) == 3 and of_the_sessions
+    assert await port.forget(project) > 0
+    assert not [one for one in records.rglob("*") if _names_any(one, session.names)]
+    assert (records / ".credentials.json").is_file()
+
+
+def _names_any(path: Path, sessions: list[str]) -> bool:
+    return any(session in path.name for session in sessions)
 
 
 async def test_two_sessions_that_find_the_login_run_out_renew_it_once(session: Session) -> None:
@@ -188,7 +276,7 @@ async def test_two_sessions_that_find_the_login_run_out_renew_it_once(session: S
     for project, shop in shops.items():
         shop.places.copied.touch()
         leg = ProjectLeg(project, "begin", "You build a page.", MODEL)
-        legs.append(session.port.work(leg, session.keep))
+        legs.append(session.port.work(leg, session.keep, session.named))
     async with asyncio.timeout(WAITED_SECONDS):
         ends = await asyncio.gather(*legs)
     assert [(one.error, one.text) for one in ends] == [(None, "done")] * 2
@@ -324,7 +412,7 @@ async def test_nothing_is_said_to_a_session_that_may_not_begin(session: Session,
 async def test_a_model_that_is_not_there_any_more_is_not_replaced(session: Session) -> None:
     leg = ProjectLeg(session.project, "begin", "x", "claude-of-yesterday")
     session.bench.places.copied.touch()
-    end = await session.port.work(leg, session.keep)
+    end = await session.port.work(leg, session.keep, session.named)
     assert end.error is not None and end.error.code == MODEL_GONE
     assert session.claude.messages == []
 

@@ -8,8 +8,16 @@ from typing import Any
 
 import pytest
 
-from ela.domain import CHOICE_CHARS, CHOICES_MOST, QUESTION_CHARS, QuestionCause
-from ela.infrastructure.machine.fences.legs import Said, asked, error_of, refused_start
+from ela.domain import CHOICE_CHARS, CHOICES_MOST, QUESTION_CHARS, PlanWindow, QuestionCause
+from ela.infrastructure.machine.fences.legs import (
+    Said,
+    asked,
+    error_of,
+    listed,
+    refused_account,
+    refused_model,
+    window_of,
+)
 from ela.ports import (
     LIMITS_REACHED,
     LOGIN_EXPIRED,
@@ -19,7 +27,9 @@ from ela.ports import (
     PLAN_UNKNOWN,
     PROVIDER_BUSY,
     SESSION_BROKE,
+    SESSION_SILENT,
     AskedQuestion,
+    PlanModel,
 )
 
 MODELS = (
@@ -37,8 +47,8 @@ PLAN = {"subscriptionType": "Claude Max", "apiProvider": "firstParty", "email": 
 
 
 def test_a_subscription_with_the_chosen_model_may_begin() -> None:
-    assert refused_start(PLAN, MODELS, "opus") is None
-    assert refused_start(PLAN, MODELS, "claude-opus-5-6") is None
+    assert refused_account(PLAN) is None
+    assert refused_model(MODELS, "opus") is refused_model(MODELS, "claude-opus-5-6") is None
 
 
 @pytest.mark.parametrize(
@@ -57,7 +67,7 @@ def test_a_subscription_with_the_chosen_model_may_begin() -> None:
 def test_anything_that_is_not_a_plan_stops_and_never_goes_on_with_a_key(
     account: dict[str, Any],
 ) -> None:
-    error = refused_start(account, MODELS, "opus")
+    error = refused_account(account)
     assert error is not None and error.code == NOT_ON_SUBSCRIPTION
     assert "nobody@example" not in error.message
 
@@ -68,26 +78,26 @@ def test_anything_that_is_not_a_plan_stops_and_never_goes_on_with_a_key(
 def test_a_plan_ela_does_not_know_is_said_with_the_name_it_read(plan: str) -> None:
     """«It is not a subscription» would be false of the plan that comes after these: what is true is
     what Claude Code called it, and that ELA does not know it. It stops all the same."""
-    error = refused_start({**PLAN, "subscriptionType": plan}, MODELS, "opus")
+    error = refused_account({**PLAN, "subscriptionType": plan})
     assert error is not None and error.code == PLAN_UNKNOWN
     assert f"«{plan}»" in error.message and "nobody@example" not in error.message
 
 
 def test_the_name_of_a_plan_is_shown_in_one_line_and_cut() -> None:
     odd = "Claude\x1b[2J\nUltra" + "a" * 500
-    error = refused_start({**PLAN, "subscriptionType": odd}, MODELS, "opus")
+    error = refused_account({**PLAN, "subscriptionType": odd})
     assert error is not None and error.code == PLAN_UNKNOWN
     assert error.message.isprintable() and "Ultra" in error.message and len(error.message) < 200
     for nothing in ("\n", "\x1b"):
-        error = refused_start({**PLAN, "subscriptionType": nothing}, MODELS, "opus")
+        error = refused_account({**PLAN, "subscriptionType": nothing})
         assert error is not None and error.code == NOT_ON_SUBSCRIPTION
 
 
 def test_a_model_that_is_gone_is_said_and_no_other_is_taken() -> None:
-    error = refused_start(PLAN, MODELS, "sonnet")
+    error = refused_model(MODELS, "sonnet")
     assert error is not None and error.code == MODEL_GONE
-    assert refused_start(PLAN, (), "opus") is not None
-    echoed = refused_start(PLAN, (*MODELS, OF_YESTERDAY), "claude-of-yesterday")
+    assert refused_model((), "opus") is not None
+    echoed = refused_model((*MODELS, OF_YESTERDAY), "claude-of-yesterday")
     assert echoed is not None and echoed.code == MODEL_GONE
 
 
@@ -176,3 +186,45 @@ def test_a_question_is_cut_to_what_one_holds() -> None:
 def test_choices_that_are_not_a_list_are_none(choices: object) -> None:
     made = question(choices=choices)
     assert isinstance(made, AskedQuestion) and made.choices == ()
+
+
+def test_the_models_are_said_once_each_and_the_first_is_the_one_it_would_take() -> None:
+    """Claude Code lists the one it takes by itself twice: as «default», and by its name."""
+    default = {
+        **{"value": "default", "resolvedModel": "claude-opus-5-6"},
+        **{"displayName": "Default (recommended)", "description": "Opus, for hard work"},
+    }
+    assert listed((*MODELS, default, OF_YESTERDAY)) == (
+        PlanModel("claude-opus-5-6", "Opus", "", True),
+        PlanModel("haiku", "Haiku", "", False),
+    )
+    alone = PlanModel("claude-opus-5-6", "Default (recommended)", "Opus, for hard work", True)
+    assert listed((default,)) == (alone,)
+    assert listed(({"value": "default", "displayName": "Default"}, {})) == ()
+
+
+def test_a_window_is_said_as_the_provider_said_it() -> None:
+    back = datetime.fromtimestamp(1_800_000_000, UTC)
+    assert window_of("five_hour", 0.02, 1_800_000_000) == PlanWindow(
+        name="five_hour", used=0.02, returns_at=back
+    )
+    assert window_of("seven_day", None, "soon") == PlanWindow(name="seven_day")
+    assert window_of("seven_day", -1, None) == PlanWindow(name="seven_day")
+    assert window_of("\u200b", None, None) == PlanWindow(name="?")
+    assert window_of(None, 0.5, 1) is window_of("", 0.5, 1) is None
+
+
+def test_a_session_that_gave_no_sign_is_said_so_whatever_it_left() -> None:
+    for said in (
+        Said(silent=True),
+        Said(silent=True, failed=False),
+        Said(silent=True, limits=BACK),
+    ):
+        error, _ = error_of(said)
+        assert error is not None and error.code == SESSION_SILENT
+
+
+def test_a_session_that_brings_a_project_into_the_world_asks_what_it_likes() -> None:
+    question = asked({"question": "For whom?", "choices": ["me"]}, QuestionCause.TO_BEGIN)
+    assert question == AskedQuestion(QuestionCause.TO_BEGIN, "For whom?", ("me",))
+    assert asked({"question": " "}, QuestionCause.TO_BEGIN) == "not asked: the question is empty"

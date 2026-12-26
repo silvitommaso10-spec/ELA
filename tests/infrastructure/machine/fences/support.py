@@ -6,12 +6,17 @@ from __future__ import annotations
 
 import asyncio
 import json
+import shutil
 import stat
+import subprocess
 import uuid
 from collections.abc import Callable, Iterator, Sequence
 from dataclasses import dataclass, field
 from pathlib import Path
 
+import pytest
+
+from ela.infrastructure.machine.fences import copies, workshop
 from ela.infrastructure.machine.fences.fetcher import Toolchain
 from ela.infrastructure.machine.fences.kernel import Question, Seatbelt
 from ela.infrastructure.machine.fences.profile import Fence
@@ -28,9 +33,12 @@ __all__ = [
     "bench",
     "beside",
     "command",
+    "committed",
+    "git",
     "no_fence",
     "script",
     "until",
+    "with_a_git",
 ]
 
 
@@ -217,6 +225,41 @@ def bench(
         certificates=certificates,
     )
     return Bench(home, shop, launcher, kernel, identity)
+
+
+def with_a_git(root: Path, monkeypatch: pytest.MonkeyPatch) -> Bench:
+    """A project in no fence, with the git of this machine where ELA looks for hers."""
+    here = shutil.which("git")
+    assert here is not None
+    monkeypatch.setattr(workshop, "GIT", here)
+    monkeypatch.setattr(copies, "GIT", here)
+    one = bench(root, ScriptedKernel(), sandbox=no_fence(root / "bin"))
+    assert one.shop.prepare() is None
+    return one
+
+
+def git(folder: Path, *arguments: str, typed: str | None = None) -> str:
+    """A git of the test's, as the session's hands or the user's: of its own folder alone."""
+    environment = {
+        **{"PATH": "/usr/bin:/bin", "HOME": str(folder), "GIT_CONFIG_NOSYSTEM": "1"},
+        **{"GIT_AUTHOR_NAME": "t", "GIT_AUTHOR_EMAIL": "t@t"},
+        **{"GIT_COMMITTER_NAME": "t", "GIT_COMMITTER_EMAIL": "t@t"},
+    }
+    ran = subprocess.run(
+        ["git", *arguments],
+        **{"cwd": folder, "env": environment, "input": typed},
+        **{"capture_output": True, "text": True, "check": True},
+    )
+    return ran.stdout.strip()
+
+
+def committed(folder: Path, name: str, text: str | bytes) -> str:
+    """A commit of everything there is, with this file written first."""
+    (folder / name).parent.mkdir(parents=True, exist_ok=True)
+    (folder / name).write_bytes(text.encode() if isinstance(text, str) else text)
+    git(folder, "add", "-A")
+    git(folder, "commit", "-qm", name)
+    return git(folder, "rev-parse", "HEAD")
 
 
 def beside(made: Bench) -> Bench:

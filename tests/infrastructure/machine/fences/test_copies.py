@@ -4,24 +4,27 @@ of the copy is proved with the fences, in ``test_on_the_kernel.py``."""
 
 from __future__ import annotations
 
-import shutil
 import subprocess
 from collections.abc import Callable
 from pathlib import Path
+from typing import Any
 
 import pytest
 
 from ela.infrastructure.machine.fences import copies as module
 from ela.infrastructure.machine.fences import workshop
 from ela.infrastructure.machine.fences.copies import Copies, Taken
-from ela.ports import COPY_NOT_MADE, WORK_REWRITTEN
+from ela.infrastructure.machine.fences.workshop import Workshop
+from ela.infrastructure.machine.launcher import Halt
+from ela.ports import COPY_NOT_MADE, WORK_REFUSED, WORK_REWRITTEN, Ran
 from tests.infrastructure.machine.fences.support import (
     NEVER,
     Bench,
     ScriptedKernel,
-    bench,
-    no_fence,
+    committed,
+    git,
     script,
+    with_a_git,
 )
 from tests.machines import POSIX, needs
 
@@ -30,32 +33,7 @@ pytestmark = needs(POSIX)
 
 @pytest.fixture
 def made(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Bench:
-    git = shutil.which("git")
-    assert git is not None
-    monkeypatch.setattr(workshop, "GIT", git)
-    monkeypatch.setattr(module, "GIT", git)
-    one = bench(tmp_path, ScriptedKernel(), sandbox=no_fence(tmp_path / "bin"))
-    assert one.shop.prepare() is None
-    return one
-
-
-def git(folder: Path, *arguments: str) -> str:
-    environment = {
-        **{"PATH": "/usr/bin:/bin", "HOME": str(folder), "GIT_CONFIG_NOSYSTEM": "1"},
-        **{"GIT_AUTHOR_NAME": "t", "GIT_AUTHOR_EMAIL": "t@t"},
-        **{"GIT_COMMITTER_NAME": "t", "GIT_COMMITTER_EMAIL": "t@t"},
-    }
-    ran = subprocess.run(
-        ["git", *arguments], cwd=folder, env=environment, capture_output=True, text=True, check=True
-    )
-    return ran.stdout.strip()
-
-
-def committed(folder: Path, name: str, text: str) -> str:
-    (folder / name).write_text(text, encoding="utf-8")
-    git(folder, "add", "-A")
-    git(folder, "commit", "-qm", name)
-    return git(folder, "rev-parse", "HEAD")
+    return with_a_git(tmp_path, monkeypatch)
 
 
 async def test_an_empty_project_has_a_base_and_its_work_comes_out(made: Bench) -> None:
@@ -151,6 +129,21 @@ async def test_work_put_back_to_its_base_is_put_back_in_ela_s_too(made: Bench) -
     assert git(made.places.archive, "rev-parse", module.WORK) == base.commit
 
 
+async def test_a_copy_whose_base_git_does_not_say_is_not_one(
+    made: Bench, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    whole = Workshop.git
+
+    async def mute(self: Workshop, arguments: tuple[str, ...], stop: Halt, **how: Any) -> Ran:
+        asked = arguments if arguments[0] != "rev-parse" else ("rev-parse", "no/such/name")
+        return await whole(self, asked, stop, **how)
+
+    monkeypatch.setattr(Workshop, "git", mute)
+    opened = await Copies(made.shop).open(None, NEVER)
+    assert opened.commit is None and "git rev-parse" in str(opened.why)
+    assert not made.places.copied.exists()
+
+
 async def test_no_copy_is_made_in_a_fence_that_does_not_hold(made: Bench) -> None:
     assert isinstance(made.kernel, ScriptedKernel)
     made.kernel.wrong = {"com.apple.SecurityServer"}
@@ -217,7 +210,9 @@ async def test_work_that_is_too_much_is_refused(made: Bench) -> None:
     copies = Copies(made.shop, most=100)
     await copies.open(None, NEVER)
     committed(made.places.copy, "a.txt", "a\n")
-    assert await copies.take_out(NEVER) == Taken(None, "the work is more than 100 bytes")
+    taken = await copies.take_out(NEVER)
+    assert (taken.commit, taken.code) == (None, WORK_REFUSED)
+    assert str(taken.why).startswith("the work is more than 100 bytes")
 
 
 async def test_a_history_that_does_not_go_on_from_the_base_is_refused(made: Bench) -> None:
@@ -380,6 +375,7 @@ async def test_an_object_that_is_not_right_is_refused(made: Bench) -> None:
     git(copy, "update-ref", "HEAD", commit)
     taken = await copies.take_out(NEVER)
     assert taken.commit is None and "hasDotgit" in str(taken.why)
+    assert taken.code == WORK_REFUSED  # the session hears it, and nobody waits for the user
 
 
 async def test_a_copy_with_no_commit_at_all_is_said(made: Bench) -> None:
