@@ -103,8 +103,9 @@ RECORD_LOST: Final = (
 )
 _GO_ON: Final = "Go on from where you stopped."
 _ONLY_DONE: Final = (
-    "What you write in your text closes nothing, and nobody reads it. When there is nothing left "
-    "to do, and everything is in a commit, say so with `done`."
+    "What you write in your text closes nothing and asks nothing: the person finds it in a report, "
+    "and answers there to nobody. When there is nothing left to do, and everything is in a commit, "
+    "say so with `done`."
 )
 """For the one that works: a turn that ended in words cost a session, twice (2026-12-26)."""
 

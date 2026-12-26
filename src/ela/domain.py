@@ -2010,7 +2010,8 @@ class NoticeWhat(StrEnum):
     LOOK = "LOOK"
     """There is something to look at, and to say yes to."""
     STUCK = "STUCK"
-    """ELA stopped by itself: the tries or the noes are too many."""
+    """ELA stopped by itself, and asks: the tries or the noes are too many, or what a session wrote
+    is not for ELA to let through."""
     ROADMAP = "ROADMAP"
     """A goal and a roadmap wait for a yes."""
     MODEL = "MODEL"
@@ -2089,8 +2090,9 @@ class NoticeCard(_DomainModel):
     """What ELA knows when it decides whether to ring (T8, T9): **the whole of what the session that
     judges is told**, and what stays written with what the user says of it after. No field of it can
     hold a sentence, so no word of a project is ever in it: numbers, moments, and words of closed
-    lists. ``others`` is how many other projects can go on meanwhile, ``offset`` the minutes of the
-    Mac's clock from UTC, ``seen_at`` when the user last did something with ELA since it started."""
+    lists; the names in ``windows`` are the provider's. ``others`` is how many other projects can go
+    on meanwhile, ``offset`` the minutes of the Mac's clock from UTC, ``seen_at`` when the user last
+    did something with ELA since it started."""
 
     what: NoticeWhat
     since: UtcDatetime

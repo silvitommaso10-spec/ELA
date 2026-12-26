@@ -38,7 +38,7 @@ NOT_THE_YES: Final = (
     "answer. The yes is `ela question answer {} 1`"
 )
 NOT_SENT: Final = "nothing was sent, and the question still waits"
-NOT_CALLED: Final = "it did not ring for this: ELA decides again at {}"
+NOT_CALLED: Final = "no ring for this has reached you yet: ELA comes back to it at {}"
 """Beside a question the user was not called for yet: when ELA looks at it again."""
 
 

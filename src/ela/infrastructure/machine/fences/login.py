@@ -12,8 +12,8 @@ Code leaves with 0 when it is interrupted —, and its own «Login successful» 
 was kept: on 2026-12-25 it was not.
 
 **Leaving it is another thing** (:func:`log_out`, decision 123): in the fence of a session, with no
-terminal. The login goes from this Mac either way; whether it holds nowhere any more only the
-provider can say, and ELA says whether it did.
+terminal. If it is done, the login is gone from this Mac; whether it holds nowhere any more only
+the provider can say, and ELA says whether it did.
 
 This fence may listen on any port: the browser's answer comes back to a port of this Mac. The
 kernel cannot be told «only from this Mac», so for as long as it lasts ELA looks at where the

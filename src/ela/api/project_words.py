@@ -300,8 +300,8 @@ def answered(given: AnsweredOut) -> str:
         return "La scelta che hai toccato: la sessione la sente."
     if given.by_ela and given.choices:
         return (
-            "Parole tue per la sessione, e non un sì: ci lavora, e poi la tappa si ricontrolla "
-            "intera."
+            "Parole tue per la sessione, e non un sì: ci lavora, e se cambia qualcosa la tappa si "
+            "ricontrolla intera."
         )
     return "Parole tue: la sessione le sente."
 
@@ -409,8 +409,9 @@ def pictures_said(pictured: PicturedOut) -> str:
 
 
 def hour_said(hour: datetime) -> str:
-    """Beside what waits for the user, when ELA has not called them for it."""
-    return f"Per questo ELA non ti ha chiamato: decide di nuovo se suonare il {at(hour)}."
+    """Beside what waits for the user, when no ring for it has reached them. At that hour ELA may
+    decide again, or just ring."""
+    return f"Per questo il telefono non ti ha ancora chiamato: ELA ci torna il {at(hour)}."
 
 
 def notice_title(one: NoticeOut) -> str:
@@ -433,7 +434,7 @@ def _became(one: NoticeOut) -> str:
     if one.pending and one.reason is NoticeReason.NOT_ARRIVED:
         return f"la suonata non è arrivata: ELA riprova il {at(one.until)}"
     if one.pending:
-        return f"non ha suonato: ELA decide di nuovo il {at(one.until)}"
+        return f"non ha suonato: ELA ci torna il {at(one.until)}"
     return f"non ha suonato: era rimandato al {at(one.until)}"
 
 

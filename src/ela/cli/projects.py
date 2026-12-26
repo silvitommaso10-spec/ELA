@@ -393,7 +393,7 @@ def _notice(one: Mapping[str, Any]) -> str:
     """What ELA did about something there was to tell; the sentence of who judged has the bar."""
     became = _BECAME.get(one["outcome"], f"put off to {one['until']}")
     if one["pending"]:
-        again = "rings again" if one["reason"] == "NOT_ARRIVED" else "decides again"
+        again = "rings again" if one["reason"] == "NOT_ARRIVED" else "comes back to it"
         became += f", when ELA {again}"
     code = f" ({one['unjudged']})" if one["unjudged"] else ""
     said = [

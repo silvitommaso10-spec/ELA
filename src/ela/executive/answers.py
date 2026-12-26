@@ -115,8 +115,8 @@ def taken(question: Question, asked: StageStopped | None) -> Taken:
         return Taken(As.WORDS, f"your words: {at} is tried again with them, and checked again")
     return Taken(
         As.WORDS,
-        f"your words for the session, and not as a yes: it works on {at} with them, which is then "
-        "checked again, whole. If you meant yes, answer 1 when ELA asks again",
+        f"your words for the session, and not as a yes: it works on {at} with them, and what it "
+        "changes is checked again, whole. If you meant yes, answer 1 when ELA asks again",
     )
 
 

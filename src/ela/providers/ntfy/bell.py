@@ -4,9 +4,9 @@ One request, as JSON, **to the root** of the service, with the topic in the body
 path (docs.ntfy.sh/publish): a topic in a URL is a credential in every log between here and there.
 
 What a third party sees is what this module composes, and it is a closed vocabulary: a title that
-is the word ``ELA`` and a body made of two keys of the design system — the state and the risk. No
-sentence of the user's reaches it, and not because somebody remembered: the port takes a
-:class:`~ela.domain.RiskLevel`, so there is no string to pass.
+is the word ``ELA`` and a body made of one row of :data:`VOICES`, with the risk beside it for an
+approval. No sentence of the user's reaches it, and not because somebody remembered: the port takes
+a :class:`~ela.domain.RiskLevel` or nothing at all, so there is no string to pass.
 
 **The tap opens the page**, in one gesture, measured on 2026-09-20 (P4): the notification carries
 the address of the companion's home page, composed from the address this process actually bound —
@@ -43,7 +43,8 @@ VOICES: Final[Mapping[str, str]] = MappingProxyType(
         "project_on_hold": "un progetto è in attesa",
     }
 )
-"""One row per method of the port, and the row is the **key of the state** in ``tokens.json``.
+"""One row per method of the port. The one of an approval is the **key of the state** in
+``tokens.json``; those of the projects are what a person reads (ADR 0084 §10).
 
 A method per voice, not an enum (dec. E): a second thing ELA can ring has to arrive with its own
 method, its own caller and its own row here, and a test walks all three together — a voice with no

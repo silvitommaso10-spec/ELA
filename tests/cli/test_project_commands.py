@@ -418,7 +418,7 @@ async def test_what_became_of_a_notice_is_shown_and_the_user_says_how_it_was(
     whole = json.loads((await ela("show", project, "--json")).stdout)
     (notice,) = whole["notices"]
     assert f"bell     {NOT_CALLED.format(whole['hour'])}" in shown
-    assert "a goal and a roadmap are ready" in shown and "when ELA decides again" in shown
+    assert "a goal and a roadmap are ready" in shown and "when ELA comes back to it" in shown
     assert "ELA judged it" in shown and "  | dorme" in shown and "\u202e" not in said
     assert re.search(r"quiet +a goal and a roadmap are ready", shown)
     for word, then in (("should-have-rung", "you said: should-have-rung"), ("nothing", "")):

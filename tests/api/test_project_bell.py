@@ -140,7 +140,7 @@ async def test_the_hour_of_a_question_is_beside_it_everywhere(
     assert notice["outcome"] == "LATER" and notice["pending"] and whole["hour"] == notice["until"]
     assert served.bell.said == []
     hour = project_words.at(datetime.fromisoformat(whole["hour"]))
-    line = f"decide di nuovo se suonare il {hour}"
+    line = f"ELA ci torna il {hour}"
     seen = text_of(await page(mac, "/console/project", id=project))
     assert line in seen and seen.index(line) < seen.index("Le tappe")
     async with iphone(served) as phone:
@@ -354,13 +354,13 @@ def test_what_became_of_a_notice_is_said(what: dict[str, Any], said: str) -> Non
 
 
 def test_a_ring_that_did_not_arrive_is_said_to_be_tried_again() -> None:
-    """At that hour ELA rings, and decides nothing: the two hours are said in different words."""
+    """At that hour ELA rings; at the other one it looks at it again, and may."""
     hour = {"outcome": NoticeOutcome.LATER, "until": "2026-12-26T10:05:00Z", "pending": True}
     lost = notice(**hour, reason=NoticeReason.NOT_ARRIVED)
     told = dict(project_words.notice_said(lost))["Suoneria"]
     assert told.startswith("la suonata non è arrivata: ELA riprova il ")
     judged = dict(project_words.notice_said(notice(**hour)))["Suoneria"]
-    assert judged.startswith("non ha suonato: ELA decide di nuovo il ")
+    assert judged.startswith("non ha suonato: ELA ci torna il ")
 
 
 @pytest.mark.parametrize(

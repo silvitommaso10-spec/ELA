@@ -1,8 +1,8 @@
 """What a session can do to a project: the tools ELA gives it (M14.7, ADR 0083 §7).
 
 Claude Code has no tool of its own. Each gesture is one of these, and each is a program ELA starts
-in the hands' fence: nothing here opens a file of the copy by itself, because a file of the copy
-may be a link, a pipe or a device.
+in a fence — the hands', the server's or the one that downloads —: nothing here opens a file of the
+copy by itself, because a file of the copy may be a link, a pipe or a device.
 
 **A command does not hold ELA**: every one has an end, its bytes are counted while they are read,
 what is not text is not printed as if it were, and one that takes too much of the Mac is ended, with
@@ -200,8 +200,9 @@ class Hands:
         return "" if ran.code == 0 and not ran.stdout.total else _told(ran)
 
     async def shows(self, looks: Sequence[str], stop: Halt) -> Shown | str:
-        """Whether each of ``looks`` leads somewhere: a file of the last commit, or a path of the
-        server that was started here. Said now, while who wrote it can put it right."""
+        """Whether each of ``looks`` leads somewhere: a file of the last commit, or a server that
+        was started here and is up; what it answers there, the picture shows. Said now, while who
+        wrote it can put it right."""
         for at in looks:
             if served(at):
                 if await self._trial.port() is None:

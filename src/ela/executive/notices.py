@@ -131,6 +131,7 @@ _OF_A_CAUSE: Final = {
     QuestionCause.LOOK: NoticeWhat.LOOK,
     QuestionCause.STUCK: NoticeWhat.STUCK,
     QuestionCause.CHECK_FAILED: NoticeWhat.STUCK,
+    QuestionCause.PLAN_TOUCHED: NoticeWhat.STUCK,
 }
 _OF_A_NEED: Final = {
     Needed.MODEL: NoticeWhat.MODEL,
@@ -484,7 +485,7 @@ HAPPENED: Final = {
     NoticeWhat.STAGE: "a stage is finished: it passed its check",
     NoticeWhat.QUESTION: "the session that works asked the user something",
     NoticeWhat.LOOK: "a stage is ready to be looked at, and waits for the user's yes",
-    NoticeWhat.STUCK: "ELA stopped after too many tries, and asks the user what to do",
+    NoticeWhat.STUCK: "ELA stopped the work, and asks the user what to do",
     NoticeWhat.ROADMAP: "a goal and a roadmap are ready, and wait for the user's yes",
     NoticeWhat.MODEL: "the user has to choose the model again",
     NoticeWhat.MEND: "something does not let the work go on, and only the user can mend it",

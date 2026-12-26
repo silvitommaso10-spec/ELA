@@ -1244,9 +1244,9 @@ class Bell(Protocol):
     The twenty-sixth port, and the only one whose effect is **on a phone**: everything else ELA
     does lands where somebody has to go and look. A bell is not a letter — it says that something
     waits, never what it is — and the vocabulary is closed **by the shape of this port**: one
-    method per thing that can ring, and today one method. An enum with a single member would
-    invite a second voice with no writer; a method obliges every future event to arrive with its
-    own caller and its own decision (the review of 2026-09-19).
+    method per thing that can ring. An enum would invite a voice with no writer; a method obliges
+    every event to arrive with its own caller and its own decision (the review of 2026-09-19), as
+    the three of the projects did (M14.7).
 
     **No parameter is a string**, and that is the guarantee rather than a promise: ``risk`` comes
     from the catalogue, so nothing of the user's content can be passed in, and ``mypy --strict``
@@ -4297,11 +4297,11 @@ WORK_REFUSED: Final = "project.work_refused"
 take, or more than ELA reads. Nothing of it is taken, and the session hears why (M14.7, ADR 0084
 §4)."""
 PROJECT_NOT_NOW: Final = "project.not_now"
+"""The leg a plan asks for is not the one that comes next in the project: nothing began (M14.7, ADR
+0084 §6)."""
 WISH_UNCLEAR: Final = "project.wish_unclear"
 """What the user asked of the bell is not one precise wish: nothing was written, and ELA asks. It is
 no end of a leg (M14.7, ADR 0084 §10)."""
-"""The leg a plan asks for is not the one that comes next in the project: nothing began (M14.7, ADR
-0084 §6)."""
 NO_FENCE: Final = "project.no_fence"
 """This machine has no fence to put a session in, or no Claude Code to start in it: no project works
 here (M14.7, ADR 0083 §2)."""
@@ -4583,8 +4583,8 @@ class ProjectSession(Protocol):
     ) -> Pictured | ErrorMetadata:
         """Take the pictures of ``looks`` on a new copy of ``commit``, the last work that was taken
         out: a file of it is opened as a file, with no network at all; what begins with ``/`` is
-        asked of the server that the line ``serves`` starts, in the fence of the hands. The browser
-        is an empty one, in a fence of its own. One that does not come is said, with why."""
+        asked of the server that the line ``serves`` starts, in a fence of its own. The browser is
+        an empty one, in another. One that does not come is said, with why."""
 
     async def picture(self, project: ProjectId, digest: str) -> bytes | None:
         """The picture with this sha256, or ``None`` when it is not there, or is not itself."""

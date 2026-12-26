@@ -66,7 +66,8 @@ class FenceKind(StrEnum):
     JUDGE = "judge"
     """Who reads the diff and says whether a stage is done: reads the copy and writes nothing."""
     PREVIEW = "preview"
-    """The browser that takes the pictures: reaches the trial ports and nothing else."""
+    """The browser that takes the pictures: it reads the copy and has no network, or reaches the
+    port of the trial server and reads no copy."""
     ARCHIVE = "archive"
     """The git of ELA: its private repository, and never the copy of the session."""
     FETCH = "fetch"

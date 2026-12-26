@@ -178,6 +178,7 @@ def test_what_stops_and_what_is_finished_is_told(
         (QuestionCause.LOOK, NoticeWhat.LOOK),
         (QuestionCause.STUCK, NoticeWhat.STUCK),
         (QuestionCause.CHECK_FAILED, NoticeWhat.STUCK),
+        (QuestionCause.PLAN_TOUCHED, NoticeWhat.STUCK),
     ],
 )
 def test_a_question_is_told_by_its_cause_and_never_by_its_words(

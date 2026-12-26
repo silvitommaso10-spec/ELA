@@ -175,7 +175,7 @@ mostra parole di altri: anche quelli che Unicode chiama lettere o segni. Chi giu
 |---|---|---|
 | `yes` | la prima e sola scelta di una domanda di ELA | a che cosa era il sì: la tappa com'è, i file nominati, i due file da riscrivere |
 | `choice` | una scelta di una domanda di una sessione | il suo numero, e che la sessione la sente |
-| `words` | tutto il resto | che sono parole; dove ELA aspettava un sì, che **non** lo sono state, che il lavoro si rifà e si ricontrolla, e come si dice sì la volta dopo |
+| `words` | tutto il resto | che sono parole; dove ELA aspettava un sì, che **non** lo sono state, che la sessione ci lavora e ciò che cambia si ricontrolla intero, e come si dice sì la volta dopo |
 
 **Il sì e la modifica sono due gesti** (decisione 126). Chi risponde può dire quale dei due è: `gesture`, `yes` o `words`. Un `yes` non porta parole, e una domanda che non ha un sì lo rifiuta. **Ciò che arriva come `words` non è mai un sì**, nemmeno «1», nemmeno la
 frase del sì. Senza il gesto vale la tabella qui sopra. **La CLI, in un terminale, prima di mandare delle parole a una domanda che ha un sì chiede**: la risposta è una sola, e quelle parole fanno lavorare una sessione. Il sì lo manda come `yes`. Fuori da un terminale non chiede, e
@@ -196,7 +196,7 @@ ELA legge.
 | il percorso di un file, `index.html` | come un file, come lo apre chi si prende il lavoro. **Non serve un server** | la copia, in sola lettura; nessuna rete |
 | un indirizzo che comincia per `/` | lo chiede al server del progetto, che ELA riavvia sul clone nuovo con la riga che la sessione ha dato a `start` | quella porta; nessuna copia |
 
-`done` non è preso se un posto non c'è: un file che non è nel commit, un indirizzo che il server non sta servendo in quel momento.
+`done` non è preso se un posto non c'è: un file che non è nel commit, un indirizzo quando in quel momento nessun server è su. Che cosa risponda quell'indirizzo ELA non lo chiede: se è una pagina d'errore, la foto è quella, e l'utente la vede.
 
 **La riga che avvia il server la dà una sessione, e non è in nessun commit**: potrebbe far vedere una pagina che nel lavoro non c'è. Per questo la vedono in due. **Chi giudica**, fra le due righe del materiale, con l'ordine di dire no se fa vedere altro da ciò che i file sono. **E l'utente**, prima del sì: sta nella domanda, segnata
 come non di ELA, e accanto alle foto. Il fatto delle foto la tiene, e solo se ELA l'ha avviata.
@@ -468,7 +468,7 @@ chiusura — non si dice niente: lo sa. Mentre una gamba va non si dice che aspe
 **Chi giudica è una sessione breve sull'abbonamento**, `ProjectSession.ask`: senza strumenti, nel recinto della testa, in una cartella che non è di nessun progetto, col modello che l'utente ha scelto per quello. Ha due minuti. Sente **una scheda, e nient'altro**, e risponde in una riga, in una di tre forme: *suona adesso*, *suona alle …*, *nel
 resoconto*, sempre con una frase di ragione. **Ciò che Claude Code ne scrive si cancella subito**: nessuno la riprende, e parla dell'utente.
 
-**La scheda, `NoticeCard`, non ha un campo che possa tenere una frase**: numeri, momenti, e parole di elenchi chiusi; un test guarda i tipi. Dice che cosa è successo e da quando, se il lavoro è fermo, a che tappa è, quanti altri progetti vanno avanti, le finestre del piano, l'ora del Mac, quando l'utente si è fatto vivo e se usa ELA adesso, e gli avvisi di
+**La scheda, `NoticeCard`, non ha un campo che possa tenere una frase**: numeri, momenti, e parole di elenchi chiusi; un test guarda i tipi. Il solo nome che viene da fuori è quello di una finestra del piano, e lo dà il fornitore. Dice che cosa è successo e da quando, se il lavoro è fermo, a che tappa è, quanti altri progetti vanno avanti, le finestre del piano, l'ora del Mac, quando l'utente si è fatto vivo e se usa ELA adesso, e gli avvisi di
 prima, con ciò che ne ha detto. Quando si è fatto vivo ELA lo tiene in memoria e basta: dopo un riavvio dice che non lo sa.
 
 **Ciò che non è un giudizio lo fa il codice, prima e dopo** (`ela.executive.notices`):
@@ -521,7 +521,7 @@ contratti di import-linter restano **sedici**, le identità del middleware **sei
 - **I test li scrive la sessione che è controllata.** Uno vuoto passa: chi giudica ha l'ordine di dirlo, e nessun programma lo prova.
 - **La forma di una chiave si riconosce per quella di fornitori noti**: una password qualunque in un file non si vede.
 - **`ela project stop` e il «ferma» del task sono la stessa fermata**, e tutti e due lasciano nella copia ciò che non è in un commit: il lavoro messo via è solo per la batteria e per il disco.
-- **Il sì al diff non c'è ancora**: viene con le pagine del progetto e con GitHub. Il lavoro resta nel repository di ELA finché l'utente non se lo prende con il suo comando (§7), ed è lui che lo decide.
+- **Il sì al diff non c'è ancora**: le pagine lo mostrano file per file e non chiedono niente; il sì viene con GitHub, dove il lavoro esce. Il lavoro resta nel repository di ELA finché l'utente non se lo prende con il suo comando (§7), ed è lui che lo decide.
 - **Chiudere un progetto al telefono non richiama ciò che il telefono ha già visto**: una pagina aperta resta sullo schermo finché non si ricarica, e ciò che è stato letto è stato letto.
 - **La copia, i commit e la frase restano** anche dopo la chiusura, e anche dopo aver cancellato i registri: le toglie l'utente, a mano.
 - **Le finestre del piano sono quelle dell'ultima volta** che una sessione le ha sentite: ELA non le chiede.
