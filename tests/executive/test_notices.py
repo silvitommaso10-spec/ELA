@@ -245,10 +245,13 @@ def test_another_window_that_is_over_is_another_wait() -> None:
     later = {**shut, "returns_at": HOUR + timedelta(hours=5)}
     story = standing(*once, told, *leg(3, **later), *leg(4, **later))
     assert the(story).about != told.about and the(story).since == story.events[-3].at
+    down = standing(*once, told, *leg(3, code=NO_NETWORK))
+    assert the(down).since == down.events[-1].at, "since its own beginning"
     # The network, and then the limits of the same window: each is told once.
     other = noticed(the(standing(*once, told, *leg(3, code=NO_NETWORK))), KEPT)
     both = (*once, told, *leg(3, code=NO_NETWORK), other)
     assert to_tell(standing(*both, *leg(4, code=SESSION_STOPPED), *leg(5, code=NO_NETWORK))) == ()
+    assert to_tell(standing(*both, *leg(4, **shut))) == ()
 
 
 # What is not a judgement -------------------------------------------------------------------------
@@ -384,6 +387,11 @@ def test_a_stage_the_user_closed_by_saying_yes_to_it_does_not_ring() -> None:
     assert decided(*AGREED, *CLOSED, *old, *seen, asked=[yes]) == yours
     wants = wished(rings=NoticeVoice.STAGE_FINISHED)
     assert decided(*AGREED, *CLOSED, *old, wants, *seen, asked=[yes]) == Decided(RANG, ASKED)
+    # They looked at other work, and what they wrote made a stage that is not looked at.
+    after = (*worked(6, "c", stage=2), *checked(7, "c", stage=2))
+    closed = StageClosed(stage=2, commit=commit("c"))
+    story = (*AGREED, *CLOSED, *old, stop, *after, closed)
+    assert decided(*story, asked=[yes]) is None
     # One that its check closed is news.
     assert decided(*AGREED, *CLOSED, *old, *CLOSED_TOO) is None
 

@@ -216,12 +216,15 @@ async def test_a_second_one_takes_the_place_of_the_first(trial: Makes) -> None:
 
 
 async def test_two_that_are_started_together_are_one_after_the_other(trial: Makes) -> None:
-    """A session may ask for two in one turn: the first would stay up on a port nobody looks at."""
+    """A session may ask for two in one turn: both would wait for the one that is up to end, and
+    then the first of them would stay up on a port nobody looks at."""
     one = trial(Ears((OURS, HERE)))
+    assert await one.start("up", NEVER) is None
     assert await asyncio.gather(one.start("a", NEVER), one.start("b", NEVER)) == [None, None]
     shop = shop_of(one)
-    assert [line for line, _ in shop.served] == ["a", "b"]
-    assert shop.ended == [shop.served[0][1]] and await one.port() == shop.served[1][1]
+    assert [line for line, _ in shop.served] == ["up", "a", "b"]
+    assert shop.ended == [port for _, port in shop.served[:2]]
+    assert await one.port() == shop.served[2][1] and one.line == "b"
     await one.end()
     assert shop.ended == [port for _, port in shop.served]
 

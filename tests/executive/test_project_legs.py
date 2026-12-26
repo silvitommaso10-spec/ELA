@@ -17,6 +17,7 @@ from ela.domain import (
     ChangeAsked,
     CopyMade,
     ErrorMetadata,
+    LegBegan,
     LegEnded,
     LegTrade,
     ModelChosen,
@@ -496,6 +497,7 @@ async def test_the_pictures_are_of_the_commit_that_passed_and_where_its_session_
         (),
         PLAN.stages[1].pages,
     ]
+    assert [one.session for one in of(facts, LegBegan)][-1:] == [False], "of ELA alone"
     assert fact.serves == "npm start"
     text = (await this.open_question()).text
     assert "ELA took its pictures" in text and "\n> npm start" in text

@@ -217,13 +217,14 @@ def _that_holds(events: Sequence[ProjectEvent], code: str) -> Notice:
 def _first_of(ends: Sequence[tuple[ProjectEvent, LegEnded]]) -> ProjectEvent:
     """The first leg of the wait the last one is in. **After a login ELA tries only when there is a
     new one**, so each time it runs out is another; and so is a window of the plan that comes back
-    at another hour."""
+    at another hour. What else stopped ELA in between does not make it another."""
     first, last = ends[-1]
     if last.code == LOGIN_EXPIRED:
         return first
     for event, one in reversed(ends):
-        hours = {one.returns_at, last.returns_at} - {None}
-        if _OF_A_WAIT[str(one.code)] is not _OF_A_WAIT[str(last.code)] or len(hours) > 1:
+        if _OF_A_WAIT[str(one.code)] is not _OF_A_WAIT[str(last.code)]:
+            continue
+        if len({one.returns_at, last.returns_at} - {None}) > 1:
             break
         first = event
     return first
