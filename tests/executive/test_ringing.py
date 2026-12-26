@@ -153,20 +153,20 @@ async def test_without_an_answer_in_the_form_a_question_rings_and_a_stage_does_n
     ela.sessions.answers = [ShortAnswer("I would ring"), ShortAnswer("I would not")]
     project = await ela.agreed()
     roadmap, stage, question = await told(ela, project)
-    assert (roadmap.outcome, roadmap.reason, roadmap.code) == (
+    assert (roadmap.outcome, roadmap.reason, roadmap.unjudged) == (
         RANG,
         NoticeReason.NO_JUDGE,
         OUT_OF_FORM,
     )
-    assert (stage.outcome, stage.code) == (KEPT, OUT_OF_FORM)
-    assert (question.outcome, question.code) == (RANG, "project.provider_busy")
+    assert (stage.outcome, stage.unjudged) == (KEPT, OUT_OF_FORM)
+    assert (question.outcome, question.unjudged) == (RANG, "project.provider_busy")
 
 
 async def test_nobody_is_asked_while_the_plan_the_login_or_the_mac_cannot_go() -> None:
     limits = rig(broke(LIMITS_REACHED))
     project = await limits.chosen()
     (one,) = await told(limits, project)
-    assert (one.outcome, one.code) == (KEPT, LIMITS_REACHED)
+    assert (one.outcome, one.unjudged) == (KEPT, LIMITS_REACHED)
     login = rig(broke(LOGIN_EXPIRED))
     project = await login.chosen()
     (one,) = await told(login, project)
@@ -176,7 +176,7 @@ async def test_nobody_is_asked_while_the_plan_the_login_or_the_mac_cannot_go() -
     flat.wanting = ErrorMetadata(code=BATTERY_LOW, message="low")
     project = await flat.chosen()
     (one,) = await told(flat, project)
-    assert (one.what, one.outcome, one.code) == (NoticeWhat.MACHINE, KEPT, BATTERY_LOW)
+    assert (one.what, one.outcome, one.unjudged) == (NoticeWhat.MACHINE, KEPT, BATTERY_LOW)
     for ela in (limits, login, flat):
         assert ela.sessions.questioned == []
 

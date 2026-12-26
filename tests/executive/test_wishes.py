@@ -7,7 +7,7 @@ from datetime import datetime, timedelta, timezone
 import pytest
 
 from ela.domain import NoticeVoice, NoticeWish
-from ela.executive.wishes import wish_in
+from ela.executive.wishes import AN_HOUR, ways, wish_in
 
 HERE = timezone(timedelta(hours=1))
 EVENING = datetime(2026, 12, 26, 23, 40, 12, 5, tzinfo=HERE)
@@ -58,6 +58,21 @@ def test_a_sentence_that_asks_for_quiet_has_its_hour(words: str, until: datetime
 
 def test_a_night_that_is_asked_for_after_midnight_ends_the_same_morning() -> None:
     assert wish_in("stanotte no", at(27, 1)) == NoticeWish(rings=None, quiet_until=at(27, 8))
+
+
+@pytest.mark.parametrize("hour", [8, 10, 21])
+def test_a_night_asked_for_by_day_begins_in_the_evening_and_not_now(hour: int) -> None:
+    """«Stanotte no» is not «not today»: a question at noon still rings."""
+    asked = NoticeWish(rings=None, quiet_from=at(26, 22), quiet_until=at(27, 8))
+    assert wish_in("stanotte no", at(26, hour)) == asked
+    assert wish_in("stanotte no", at(26, 22)) == NoticeWish(rings=None, quiet_until=at(27, 8))
+
+
+def test_every_way_that_is_offered_is_one_wish_and_each_another() -> None:
+    offered = (*ways([2, 3]), AN_HOUR)
+    read = [wish_in(one, EVENING) for one in offered]
+    assert None not in read and len(set(read)) == len(offered) == 7
+    assert [one.stage for one in read if one is not None and one.stage] == [2, 3]
 
 
 @pytest.mark.parametrize(

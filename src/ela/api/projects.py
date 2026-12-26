@@ -1,9 +1,10 @@
 """The routes of the projects: what the user says, and where each one stands (M14.7, ADR 0084 §7).
 
 **The one place where the user's words become facts** (architecture rule 80): the model they chose,
-their yes to the goal and the roadmap, what they want changed, and that it may go on are built here
-and nowhere else in ``src/ela``, from a request of somebody the middleware knows as the user. A
-session, a plan of a task and ELA itself have no way to say them.
+their yes to the goal and the roadmap, what they want changed, that it may go on, and what they want
+of the bell and say of it are built here and nowhere else in ``src/ela``, from a request of somebody
+the middleware knows as the user. A session, a plan of a task and ELA itself have no way to say
+them.
 
 A yes names what its page showed: the choice of the model the mark of the folder, the yes the
 fingerprint of the two files. What changed meanwhile is not covered, and is asked again.
@@ -29,6 +30,7 @@ from ela.api.schemas import (
     LinkOut,
     ModelIn,
     ModelPage,
+    NoticeWordIn,
     PassageOut,
     PhoneIn,
     PlanModelOut,
@@ -37,6 +39,8 @@ from ela.api.schemas import (
     ProjectIn,
     ProjectOut,
     SitesOut,
+    UnwishIn,
+    WishIn,
     YesIn,
 )
 from ela.api.security import Identity
@@ -45,10 +49,14 @@ from ela.domain import (
     ChangeAsked,
     ErrorMetadata,
     ModelChosen,
+    NoticeSaid,
+    NoticeWishDropped,
+    NoticeWished,
     PhoneSet,
     PlanApproved,
     PlanProposed,
     ProjectClosed,
+    ProjectEventId,
     ProjectFact,
     ProjectHalted,
     ProjectId,
@@ -56,9 +64,11 @@ from ela.domain import (
 )
 from ela.executive.disclosure import LINKS, where_it_goes
 from ela.executive.moves import Needed, NeedsUser, Over, Rest, plan_of
+from ela.executive.notices import told_of, wishes_of, word_for
 from ela.executive.roadmap import all_seen_at_the_end, files
-from ela.executive.standing import ProjectStanding, model_of
-from ela.ports import FOLDER_CHANGED, MODEL_GONE, PROJECT_NOT_NOW, NotFoundError
+from ela.executive.standing import ProjectStanding, StageState, model_of, stages_of
+from ela.executive.wishes import AN_HOUR, ways, wish_in
+from ela.ports import FOLDER_CHANGED, MODEL_GONE, PROJECT_NOT_NOW, WISH_UNCLEAR, NotFoundError
 
 __all__ = ["ALL_AT_THE_END", "ProjectRefusedError", "router"]
 
@@ -124,7 +134,8 @@ async def every_project(ela: ElaDep) -> tuple[ProjectOut, ...]:
 @router.get("/{project}")
 async def one_project(project: UUID, ela: ElaDep) -> ProjectDetail:
     """A project, whole."""
-    return ProjectDetail.whole(await ela.projects.standing(ProjectId(project)), ela.taking)
+    standing = await ela.projects.standing(ProjectId(project))
+    return ProjectDetail.whole(standing, ela.taking, ela.clock.now())
 
 
 @router.get("/{project}/diff")
@@ -291,6 +302,64 @@ async def show_on_the_phone(
     """Whether the user's phone sees it, whatever became of it: one that is closed to the phone is
     not there. It is said at the Mac, and the phone cannot open for itself what is closed to it."""
     said = PhoneSet(open=body.open, by=str(identity.actor.id))
+    return await _said(ela, project, said, identity)
+
+
+# What the user wants of the bell -----------------------------------------------------------------
+
+
+def stages_left(standing: ProjectStanding) -> tuple[int, ...]:
+    """The stages that are not finished: the ones the user can still ask to be told of."""
+    return tuple(one.number for one in stages_of(standing) if one.state is not StageState.DONE)
+
+
+@router.post("/{project}/wish")
+async def wish(project: UUID, body: WishIn, ela: ElaDep, identity: IdentityDep) -> ProjectOut:
+    """What the user wants of the bell for this project, in a plain sentence. It is applied as it
+    is, over whatever anybody would judge, until they take it back. **One that is not one precise
+    wish is not guessed**: nothing is written, and the ways of saying it are named."""
+    standing = await _open(ela, project)
+    left = stages_left(standing)
+    found = wish_in(body.words, ela.clock.now().astimezone())
+    if found is None:
+        said = "; ".join((*ways(left), AN_HOUR))
+        raise ProjectRefusedError(
+            WISH_UNCLEAR,
+            f"it is not one precise wish, and nothing was written. Say one of: {said}",
+        )
+    if found.stage is not None and found.stage not in left:
+        raise _not_now(f"no stage {found.stage} is still to be finished in this roadmap")
+    wished = NoticeWished(words=body.words, wish=found, by=str(identity.actor.id))
+    return await _said(ela, project, wished, identity)
+
+
+@router.post("/{project}/unwish")
+async def unwish(project: UUID, body: UnwishIn, ela: ElaDep, identity: IdentityDep) -> ProjectOut:
+    """Take back something the user asked of the bell: whoever judges, judges again."""
+    standing = await _open(ela, project)
+    if all(one.id != body.wish for one, _ in wishes_of(standing.events, ela.clock.now())):
+        raise NotFoundError("wish", body.wish)
+    dropped = NoticeWishDropped(wished=ProjectEventId(body.wish), by=str(identity.actor.id))
+    return await _said(ela, project, dropped, identity)
+
+
+@router.post("/{project}/notice")
+async def say_of_a_notice(
+    project: UUID, body: NoticeWordIn, ela: ElaDep, identity: IdentityDep
+) -> ProjectOut:
+    """What the user says of a notice, whatever became of its project: that it could wait, if it
+    rang, or that it should have rung, if it did not; or nothing, to take it back. The next cards
+    say the last of them, and no rule is made of it."""
+    standing = await ela.projects.standing(ProjectId(project))
+    found = [one for one in told_of(standing.events) if one.event.id == body.notice]
+    if not found:
+        raise NotFoundError("notice", body.notice)
+    if body.word not in (None, word_for(found[0].fact.outcome)):
+        raise _not_now(
+            "of a notice that rang one says that it could wait, and of one that did not that it "
+            "should have rung"
+        )
+    said = NoticeSaid(notice=ProjectEventId(body.notice), word=body.word, by=str(identity.actor.id))
     return await _said(ela, project, said, identity)
 
 

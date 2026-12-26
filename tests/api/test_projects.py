@@ -422,6 +422,9 @@ def every_route(project: str) -> list[tuple[str, str, dict[str, Any] | None]]:
         ("POST", f"{at}/stop", None),
         ("POST", f"{at}/phone", {"open": False}),
         ("POST", f"{at}/resume", None),
+        ("POST", f"{at}/wish", {"words": "stanotte no"}),
+        ("POST", f"{at}/unwish", {"wish": str(uuid4())}),
+        ("POST", f"{at}/notice", {"notice": str(uuid4()), "word": None}),
         ("POST", f"{at}/close", None),
         ("POST", f"{at}/forget", None),
     ]

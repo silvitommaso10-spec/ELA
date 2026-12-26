@@ -392,7 +392,7 @@ def test_there_are_a_hundred_and_nine_of_them() -> None:
     Command Center and on the phone;
     ``tests/api/test_security.py`` proves that every one of them is behind the middleware, and
     which identity reaches which."""
-    assert len(coded_routes()) == 109
+    assert len(coded_routes()) == 116
 
 
 def test_the_route_of_m14_1_is_the_one_adr_0057_adds() -> None:

@@ -198,7 +198,7 @@ class ProjectRinger:
             until=decided.until,
             delivered=delivered,
             why=decided.why,
-            code=decided.code,
+            unjudged=decided.code,
             cost=cost,
         )
         await self._legs.note(
@@ -207,7 +207,7 @@ class ProjectRinger:
             what=fact.what.value,
             outcome=fact.outcome.value,
             reason=fact.reason.value,
-            code=fact.code,
+            code=fact.unjudged,
             declared_cost=cost,
         )
 

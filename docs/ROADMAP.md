@@ -80,6 +80,18 @@ di `M13.11`.
 - **In conto a `M15.4`**: la vita di Tommaso — chi è, i suoi obiettivi — dentro una sessione che lavora su un progetto. `M14.7` non la porta, e
   non lascia un campo per lei.
 
+***Annotato il 2026-12-26*** (punto 7 del blocco 1–23 del branch `m15.4-la-memoria`, una scelta d'ordine di Tommaso): **la memoria viene prima.**
+Alle 19:57: «quindi mettiamo la memoria next e tutto slittiamo quello che abbiamo nominato ultimo»; alle 19:59: «va bene ela guarda lo shermo per
+ultimo». Finché vale, questa riga vince sull'ordine degli elenchi, di qualunque tappa, e su ogni annotazione di prima dove dicono altro:
+
+1. dopo `M14.7`, `M13.11` e `M14.8` viene **`M15.4`**, che qui è ancora riservata: il suo documento nasce sul branch `m15.4-la-memoria`;
+2. poi `M13.23`, `M16.1`, `M13.20`, `M13.7`, `M13.8`, `M13.16`;
+3. poi il resto della tappa 6, e la tappa 7;
+4. **per ultime, insieme e con un solo acquisto della licenza**: `M13.18`, `M13.5`, `M14.4`, `M13.19`, `M17.3`, `M17.5`, e il design, `M17.4`.
+
+**In conto a `M14.4`**: «ELA guarda il mio schermo e aiutami con questo», a voce. Le parole di Tommaso, il 26 dicembre alle 19:49: «per lo schermo
+glielo dico io quando guardarlo a voce [...] ma se non glielo chiedo non serve che guardi schermo e non serve che impari nulla dal mio schermo».
+
 ### Tappa 4 — ELA lavora sul codice
 
 *A che cosa serve:* ELA lavora su un progetto con una sessione di Claude Code, e poi sul proprio codice, quando

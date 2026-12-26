@@ -307,8 +307,8 @@ controllo, le foto — è di quella di cui parla. Così i loro consumi sommati f
 **Un progetto che non si legge non nasconde gli altri** (decisione 116) — i suoi fatti, o una sua domanda, li ha scritti una ELA più nuova. In `GET /projects` c'è, con la sua frase, `stopped` e il codice `project.unreadable`; in `GET /questions` sta in un
 elenco a parte, perché di lui nessuno sa se chiede qualcosa. Accanto c'è che cosa non si legge: il nome del fatto che ELA non conosce, e mai ciò che c'è dentro. ELA non ne tocca niente. Chi chiede proprio quello riceve la stessa ragione.
 
-**Regola di architettura 80**, `the-user-s-words-are-said-at-one-door`: il modello scelto, il sì, la modifica, «vai avanti», «chiudi» e ciò che il telefono vede si costruiscono in un modulo solo, `ela.api.projects`, dove l'utente raggiunge ELA. Dai primi cinque ELA riparte da
-sola, e il sesto decide che cosa esce dal Mac: né lei né una sessione possono dirli. «Fermo» non è fra loro, perché non fa partire niente.
+**Regola di architettura 80**, `the-user-s-words-are-said-at-one-door`: il modello scelto, il sì, la modifica, «vai avanti», «chiudi», ciò che il telefono vede, ciò che vuole dalla suoneria e ciò che dice di un avviso si costruiscono in un modulo solo, `ela.api.projects`, dove l'utente raggiunge ELA. Dai primi cinque ELA riparte da
+sola, il sesto decide che cosa esce dal Mac, e gli altri che cosa suona: né lei né una sessione possono dirli. «Fermo» non è fra loro, perché non fa partire niente.
 
 | Metodo | Percorso | Che cosa fa |
 |---|---|---|
@@ -325,6 +325,9 @@ sola, e il sesto decide che cosa esce dal Mac: né lei né una sessione possono 
 | `POST` | `/projects/{project}/resume` | vai avanti |
 | `POST` | `/projects/{project}/close` | chiudi, per sempre |
 | `POST` | `/projects/{project}/phone` | se il telefono lo vede (§9) |
+| `POST` | `/projects/{project}/wish` | che cosa vuole dalla suoneria, in una frase (§10) |
+| `POST` | `/projects/{project}/unwish` | non lo vuole più (§10) |
+| `POST` | `/projects/{project}/notice` | com'era un avviso: poteva aspettare, o doveva suonare; senza parola, si riprende ciò che aveva detto (§10) |
 | `POST` | `/projects/{project}/forget` | cancella adesso i registri delle sessioni |
 
 **Il lavoro si prende con un comando**, che `ela project show` scrive: l'ultimo commit che ha passato il controllo, in una cartella nuova, con un ramo e nessun collegamento al repository di ELA. Uno che non è passato non è offerto, e `ela project diff --whole` mostra proprio quello che si prende. Fuori da
@@ -349,6 +352,9 @@ Sono del solo Core, come quelle delle domande: un nodo, un codice, una sessione 
 | `ela project resume` | `POST /projects/{project}/resume` | `0` `1` `2` `3` |
 | `ela project close` | `POST /projects/{project}/close` | `0` `1` `2` `3` |
 | `ela project phone` | `POST /projects/{project}/phone` | `0` `1` `2` `3` |
+| `ela project wish` | `POST /projects/{project}/wish` | `0` `1` `2` `3` |
+| `ela project unwish` | `POST /projects/{project}/unwish` | `0` `1` `2` `3` |
+| `ela project notice` | `POST /projects/{project}/notice` | `0` `1` `2` `3` |
 | `ela project forget` | `POST /projects/{project}/forget` | `0` `1` `2` `3` |
 
 Chi nomina un progetto può dirne i primi otto caratteri: l'id intero il comando lo cerca in `GET /projects`. **I due sì mostrano prima la loro pagina, intera**: in un terminale il comando chiede, fuori vuole `--confirm`, e senza non manda niente.
@@ -406,7 +412,7 @@ del progetto non è mai servita dalla porta di ELA**: ciò che si vede è un'imm
 
 **Il sì e la modifica sono due gesti** (decisione 126, §5): un bottone che non manda parole, e un campo le cui parole non sono mai un sì. Le scelte di una sessione sono un bottone l'una. Dopo la risposta la pagina dice per che cosa ELA l'ha presa.
 
-**Dal Mac tutto, da fuori ciò che si fa dal telefono**: si vede, si risponde, si ferma. Cominciare, il modello, il sì ai due file, la modifica, «vai avanti», «chiudi» e ciò che il telefono vede si danno a una console che è sul Mac — tutti e due i capi del suo socket sono loopback (ADR 0044 §2) —, e la pagina lo dice. **Il telefono ha le sue pagine**, con le stesse parole e le stesse
+**Dal Mac tutto, da fuori ciò che si fa dal telefono**: si vede, si risponde, si ferma, e di un avviso si dice com'era. Cominciare, il modello, il sì ai due file, la modifica, ciò che si vuole dalla suoneria, «vai avanti», «chiudi» e ciò che il telefono vede si danno a una console che è sul Mac — tutti e due i capi del suo socket sono loopback (ADR 0044 §2) —, e la pagina lo dice. **Il telefono ha le sue pagine**, con le stesse parole e le stesse
 cornici, e nessuna rotta per il resto: ciò che non si può fare da lì non è un rifiuto, è una cosa che non c'è.
 
 **Un progetto si chiude al telefono, uno per uno, e da allora là non esiste** (decisione 132): né in un elenco, né in una domanda, né in una foto, né nel conto di ciò che aspetta, né nella sfera. Chiesto per id, riceve ciò che riceve un id di niente. **Anche il suo lavoro se ne va**: il progetto è pure un task, e
@@ -432,11 +438,15 @@ dice. Il test confronta le pagine, byte per byte, con quelle di prima che il pro
 | `POST` | `/console/project/resume` | vai avanti; solo dal Mac |
 | `POST` | `/console/project/close` | chiudi, per sempre; solo dal Mac |
 | `POST` | `/console/project/phone` | se il telefono lo vede; solo dal Mac |
+| `POST` | `/console/project/wish` | che cosa si vuole dalla suoneria, o la pagina che chiede quale era; solo dal Mac |
+| `POST` | `/console/project/unwish` | non si vuole più; solo dal Mac |
+| `POST` | `/console/project/notice` | com'era un avviso |
 | `GET` | `/companion/projects` | i progetti che il telefono vede, con la loro parola |
 | `GET` | `/companion/project` | uno, intero |
 | `POST` | `/companion/project/answer` | la risposta alla sua domanda: il sì, una scelta, o delle parole |
 | `GET` | `/companion/project/diff` | che cosa è cambiato, file per file |
 | `GET` | `/companion/project/picture` | una sua foto, per impronta |
+| `POST` | `/companion/project/notice` | com'era un avviso |
 | `POST` | `/companion/project/stop` | ferma |
 
 | Fallimento | Eccezione | HTTP |
@@ -460,12 +470,13 @@ prima, con ciò che ne ha detto. Quando si è fatto vivo ELA lo tiene in memoria
 **Ciò che non è un giudizio lo fa il codice, prima e dopo** (`ela.executive.notices`):
 
 1. **Ciò che l'utente chiede vince sempre**, l'ultima cosa sopra le altre, e nessuno lo giudica; se arriva mentre qualcuno giudica, vince lo stesso. ELA legge poche frasi semplici, **intere o per niente** (`ela.executive.wishes`): «avvisami quando la terza tappa è finita», «avvisami quando mi aspetti», «stanotte no», «non suonare fino alle 7:30». Nessun
-   modello le legge. Una notte senza ora finisce alle otto, e l'ora è scritta accanto. Una frase che non si riduce a un avviso preciso non è scritta: ELA chiede quale era.
+   modello le legge. Una notte senza ora comincia alle ventidue — subito, se è già notte — e finisce alle otto, e le ore sono scritte accanto. **Una frase che non si riduce a un avviso preciso non è scritta** (`project.wish_unclear`): ELA dice i modi in cui si chiede, e la pagina ne fa un bottone l'uno. Una tappa già finita, o che nella roadmap non c'è, si rifiuta. Ciò che è scritto si vede
+   e si toglie dalla pagina del progetto.
 2. **Una domanda non resta mai muta.** *Nel resoconto* non è una risposta ammessa: o suona, o ha un'ora, entro dodici ore, che sta scritta accanto alla domanda. A quell'ora si giudica di nuovo, una volta; alla seconda ora suona. Le ore chieste dall'utente non contano fra le due.
 3. **Se nessuno giudica, ciò che aspetta l'utente suona e il resto sta nel resoconto**: il giudice non risponde, risponde fuori dalla forma, o si sa già che non può — i limiti, la rete, la batteria, il disco —, e allora non lo si chiama. **Il login scaduto suona**: solo l'utente lo può rifare.
 4. **Il lavoro si ferma dove si fermava** (T4): si giudica la suoneria e non la fermata. Il lavoro non aspetta mai la campanella, né chi la giudica: vanno per conto loro, e ciò che si rompe là non cambia ciò che viene dopo.
-5. **Ciò che non ha suonato sta nel resoconto** della sessione di cui parla, con la ragione e l'ora.
-6. **L'utente dice com'era**, con un tocco: «questa poteva aspettare», «questa me la dovevi dire». Resta scritto con la scheda di quel momento; le ultime dieci, di tutti i progetti, entrano nelle schede dopo. Nessuna regola nasce da sola, e ognuna si toglie.
+5. **Ciò che non ha suonato sta nel resoconto** della sessione in cui è successo — e non di quella in cui è stato scritto: una tappa si può dire quando la sessione dopo è già al lavoro —, con la ragione e l'ora. Di uno rimandato conta l'ultima parola. La pagina ha anche l'elenco di tutti gli avvisi, gli ultimi dieci.
+6. **L'utente dice com'era**, con un tocco: «questa poteva aspettare», «questa me la dovevi dire». Di uno che ha suonato si può dire la prima, di uno che non ha suonato la seconda. Resta scritto con la scheda di quel momento; le ultime dieci, di tutti i progetti, entrano nelle schede dopo. Nessuna regola nasce da sola, e ognuna si toglie.
 
 **Un progetto chiuso al telefono non suona** (§9), e se non c'è una campanella non suona niente: in tutti e due i casi nessuno giudica, e il resoconto lo dice. **Di due tappe finite prima che si dicesse la prima**, si dice l'ultima.
 
@@ -484,12 +495,11 @@ con la sezione di questo ADR a cui guardare.
 - **ADR 0049** §6 — «quanti sono in tutto» è, per chi non è sul Mac, quanti ce ne sono per lui: il lavoro di un progetto chiuso al telefono non è nell'elenco e non è nel conto (§9).
 - **ADR 0058** §5 e §6 — la regola 62 ha una quarta porta, la stanza dei progetti, e un piano ha un autore in più, `ROOM`: il piano di una gamba, che nomina il progetto e nient'altro (§6).
 
-Con questo ADR le regole di architettura diventano **ottanta**: la 80 è sua. I port diventano **quaranta**, le rotte dell'API **centonove**, i comandi della CLI **cinquantasei**, le capability **venticinque**; i
+Con questo ADR le regole di architettura diventano **ottanta**: la 80 è sua. I port diventano **quaranta**, le rotte dell'API **centosedici**, i comandi della CLI **cinquantanove**, le capability **venticinque**; i
 contratti di import-linter restano **sedici**, le identità del middleware **sei**.
 
 ### Ciò che questo ADR dichiara e non risolve
 
-- **La metà B non c'è tutta**: mancano gli avvisi sulle pagine e nella CLI.
 - **Che ELA giudichi bene quando suonare nessun test lo prova**: provato è ciò che il codice tiene intorno al giudizio (§10).
 - **Quando l'utente si è fatto vivo è ciò che ha fatto con ELA**, da una pagina o dalla riga di comando, e non se è davanti al Mac.
 - **La carta di ntfy dice che suona ELA, e per quale delle tre voci**: chi legge quel canale sa che c'è un progetto, e non quale (§10).

@@ -16,7 +16,7 @@ from ela.api import create_app
 from ela.composition import Ela, Settings, build, root
 from ela.composition.system import charge_nobody_reads
 from ela.domain import ProjectId
-from ela.testing.fakes import FakeProjectSession
+from ela.testing.fakes import FakeBell, FakeProjectSession
 from tests.api.support import AUTHORIZED, BASE
 
 
@@ -26,21 +26,24 @@ class Served:
     app: FastAPI
     client: AsyncClient
     sessions: FakeProjectSession
+    bell: FakeBell
 
     async def still(self, project: ProjectId, then: Callable[[], bool] = lambda: True) -> None:
-        """Until nothing of the project goes on by itself."""
+        """Until nothing of the project goes on by itself, and nothing is told of it."""
+        room = self.ela.projects
         async with asyncio.timeout(5):
-            while project in self.ela.projects._walks or not then():  # noqa: SLF001
+            while project in room._walks or project in room._tells or not then():  # noqa: SLF001
                 await asyncio.sleep(0.01)
 
 
 @asynccontextmanager
 async def serving(monkeypatch: pytest.MonkeyPatch) -> AsyncIterator[Served]:
-    """An ELA over the database already there, its start-up run, its sessions the fake's."""
-    sessions = FakeProjectSession()
+    """An ELA over the database already there, its start-up run, its sessions and its bell the
+    fake's."""
+    sessions, bell = FakeProjectSession(), FakeBell()
     monkeypatch.setattr(root, "project_sessions", lambda *_: sessions)
     monkeypatch.setattr(root, "charge_reading", lambda _: charge_nobody_reads)
-    ela = await build(Settings.load())
+    ela = await build(Settings.load(), bell=bell)
     app = create_app(ela)
     try:
         async with (
@@ -49,6 +52,6 @@ async def serving(monkeypatch: pytest.MonkeyPatch) -> AsyncIterator[Served]:
                 transport=ASGITransport(app=app), base_url=BASE, headers=AUTHORIZED
             ) as client,
         ):
-            yield Served(ela, app, client, sessions)
+            yield Served(ela, app, client, sessions, bell)
     finally:
         await ela.aclose()

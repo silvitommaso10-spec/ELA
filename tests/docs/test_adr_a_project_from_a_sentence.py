@@ -263,8 +263,8 @@ def test_the_totals_are_the_ones_of_the_tree() -> None:
     assert set(RULES) - set(_rules_up_to(79)) == {"the-user-s-words-are-said-at-one-door"}
     assert "**Regola di architettura 80**, `the-user-s-words-are-said-at-one-door`" in adr_text()
     assert "**quaranta**" in conseguenze and len(tuple(port_protocols())) == 40
-    assert "**centonove**" in conseguenze and len(coded_routes()) == 109
-    assert "**cinquantasei**" in conseguenze and len(coded_commands()) == 56
+    assert "**centosedici**" in conseguenze and len(coded_routes()) == 116
+    assert "**cinquantanove**" in conseguenze and len(coded_commands()) == 59
     assert "**sedici**" in conseguenze and len(contracts) == 16
     assert "**venticinque**" in conseguenze and len(production_catalogue().specs()) == 25
     assert "**sei**" in conseguenze and len(Kind) == 6
@@ -275,7 +275,10 @@ def test_the_totals_are_the_ones_of_the_tree() -> None:
 # ----------------------------------------------------------------------------------------
 
 
-def test_what_is_not_there_yet_is_named_and_the_command_line_says_the_bell_is_silent() -> None:
-    """The day a piece of the second half is there, this ADR says so."""
-    assert "**La metà B non c'è tutta**: mancano gli avvisi sulle pagine" in adr_text()
-    assert "NO_BELL" in (SRC / "cli" / "projects.py").read_text(encoding="utf-8")
+def test_nothing_says_any_more_that_the_bell_is_silent() -> None:
+    """While it was, the command line said so wherever ELA began to work alone; now it rings, and
+    the sentence would be false."""
+    assert "La metà B non c'è tutta" not in adr_text()
+    assert "does not ring for your projects" not in (SRC / "cli" / "projects.py").read_text("utf-8")
+    declared = adr_text().split("### Ciò che questo ADR dichiara e non risolve", 1)[1]
+    assert "Che ELA giudichi bene quando suonare nessun test lo prova" in declared

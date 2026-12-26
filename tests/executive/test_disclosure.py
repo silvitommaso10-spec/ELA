@@ -11,6 +11,7 @@ from typing import Final
 import pytest
 
 from ela.composition.settings import ProjectSettings
+from ela.domain import NoticeCard
 from ela.executive.disclosure import LINKS, SWITCH, SwitchSeen, where_it_goes
 
 SRC: Final = Path(__file__).resolve().parents[2] / "src" / "ela"
@@ -40,6 +41,22 @@ def test_what_goes_out_by_itself_is_said() -> None:
     for one in ("your words", "your answers", "files", "commands", "e-mail address", "folder"):
         assert one in words, one
     assert "checks a stage is sent all that changed in it" in words  # opened by nobody
+
+
+def test_everything_on_the_card_of_the_bell_is_said() -> None:
+    """The closed list: a field of tomorrow goes to Anthropic too, and is asked for here."""
+    on_the_card = {
+        "what happened": {"what", "since", "stops"},
+        "how far the work is": {"stage", "stages", "closed"},
+        "how many other projects go on": {"others"},
+        "the day and the hour": {"now", "offset"},
+        "the windows of your plan": {"windows"},
+        "when you last did something with ELA": {"seen_at", "here"},
+        "when ELA rang before, and what you said of it": {"put_off", "before"},
+    }
+    words = " ".join(said().split())
+    assert all(one in words for one in on_the_card)
+    assert set().union(*on_the_card.values()) == set(NoticeCard.model_fields)
 
 
 @pytest.mark.parametrize("seen", [ON, SwitchSeen(False, ON.day), None])

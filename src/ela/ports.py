@@ -4297,6 +4297,9 @@ WORK_REFUSED: Final = "project.work_refused"
 take, or more than ELA reads. Nothing of it is taken, and the session hears why (M14.7, ADR 0084
 §4)."""
 PROJECT_NOT_NOW: Final = "project.not_now"
+WISH_UNCLEAR: Final = "project.wish_unclear"
+"""What the user asked of the bell is not one precise wish: nothing was written, and ELA asks. It is
+no end of a leg (M14.7, ADR 0084 §10)."""
 """The leg a plan asks for is not the one that comes next in the project: nothing began (M14.7, ADR
 0084 §6)."""
 NO_FENCE: Final = "project.no_fence"

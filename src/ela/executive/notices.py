@@ -35,6 +35,7 @@ from ela.domain import (
     NoticeWished,
     NoticeWord,
     PlanProposed,
+    ProjectClosed,
     ProjectEvent,
     ProjectEventId,
     Question,
@@ -62,16 +63,19 @@ __all__ = [
     "Decided",
     "Notice",
     "Told",
+    "HAPPENED",
     "before_the_judge",
     "card_of",
     "card_said",
     "judged",
     "learnt",
     "put_off",
+    "still_waits",
     "told_of",
     "to_tell",
     "wishes_of",
     "without_the_judge",
+    "word_for",
 ]
 
 HOURS_MOST: Final = timedelta(hours=12)
@@ -281,7 +285,9 @@ def wishes_of(
     events: Sequence[ProjectEvent], now: datetime
 ) -> tuple[tuple[ProjectEvent, NoticeWished], ...]:
     """What the user asked of the bell and still holds: not what they took back, nor a night that is
-    over, nor a stage that is finished and was told."""
+    over, nor a stage that is finished and was told; and of a closed project nothing."""
+    if any(isinstance(one.fact, ProjectClosed) for one in events):
+        return ()
     dropped = {one.fact.wished for one in events if isinstance(one.fact, NoticeWishDropped)}
     told = {
         one.fact.about
@@ -308,7 +314,8 @@ def _asked_for(
     for event, fact in reversed(wishes_of(events, now)):
         wish = fact.wish
         of_it = wish.rings is notice.what.voice and wish.stage in (None, notice.stage)
-        if wish.quiet_until is not None or of_it:
+        quiet = wish.quiet_until is not None and (wish.quiet_from is None or wish.quiet_from <= now)
+        if quiet or of_it:
             return events.index(event), wish
     return None
 
@@ -319,6 +326,20 @@ def put_off(standing: ProjectStanding) -> Noticed | None:
     now = _of_now(standing)
     written = [] if now is None else _written(now, standing.events)
     return written[-1][1] if written and written[-1][1].until is not None else None
+
+
+def still_waits(standing: ProjectStanding) -> frozenset[ProjectEventId]:
+    """What was put off and still waits for its hour: not what was told after, nor what the user
+    answered before it came."""
+    written = [_written(one, standing.events) for one in to_tell(standing)]
+    return frozenset(standing.events[one[-1][0]].id for one in written if one)
+
+
+def word_for(outcome: NoticeOutcome) -> NoticeWord:
+    """What can be said of a notice: of one that rang that it could wait, and of one that did not
+    that it should have rung."""
+    rang = outcome is NoticeOutcome.RANG
+    return NoticeWord.COULD_WAIT if rang else NoticeWord.SHOULD_HAVE_RUNG
 
 
 # The card ----------------------------------------------------------------------------------------
@@ -383,7 +404,7 @@ def card_of(
     )
 
 
-_HAPPENED: Final = {
+HAPPENED: Final = {
     NoticeWhat.STAGE: "a stage is finished: it passed its check, and the work goes on by itself",
     NoticeWhat.QUESTION: "the session that works asked the user something",
     NoticeWhat.LOOK: "a stage is ready to be looked at, and waits for the user's yes",
@@ -396,6 +417,7 @@ _HAPPENED: Final = {
     NoticeWhat.NETWORK: "the provider cannot be reached: ELA tries again by itself",
     NoticeWhat.MACHINE: "the Mac cannot go on now: ELA tries again by itself",
 }
+"""What happened, in ELA's words: of a project they say nothing else."""
 _SAID: Final = {
     None: "the user said nothing of it",
     NoticeWord.COULD_WAIT: "the user said that it could have waited",
@@ -439,7 +461,7 @@ def card_said(card: NoticeCard) -> str:
     yours = card.what.voice is NoticeVoice.WAITS_FOR_YOU
     lines = [
         f"now: {at(card.now)}",
-        f"what happened: {_HAPPENED[card.what]}",
+        f"what happened: {HAPPENED[card.what]}",
         f"since: {at(card.since)}",
         f"the work waits for the user: {'yes, REPORT is not allowed' if yours else 'no'}",
         f"this project stands still: {'yes' if card.stops else 'no'}",
@@ -460,7 +482,7 @@ def card_said(card: NoticeCard) -> str:
     for before in card.before:
         here = ", while they were using ELA" if before.here else ""
         lines.append(
-            f"- {at(before.at)}: {_HAPPENED[before.what]}; {_BECAME[before.outcome]}{here}; "
+            f"- {at(before.at)}: {HAPPENED[before.what]}; {_BECAME[before.outcome]}{here}; "
             f"{_SAID[before.said]}"
         )
     return "\n".join(lines)
@@ -471,12 +493,13 @@ _FORM: Final = re.compile(r"(NOW|REPORT|AT (\d{4}-\d\d-\d\d \d\d:\d\d)) - (\S.*)
 
 def judged(text: str, card: NoticeCard) -> Decided | None:
     """What the session said, or ``None`` when it is not in the form: an hour that is gone or too
-    far, a question left for the report, one word more. Its sentence is content from outside."""
+    far, a question left for the report, one word more. Its sentence is content from outside: kept
+    as it was said, and shown inert."""
     said = _FORM.fullmatch(text.strip())
     if said is None:
         return None
     word, hour, sentence = said.groups()
-    why = visible(sentence, lines=False)[:LINE_CHARS]
+    why = sentence[:LINE_CHARS]
     if word == "NOW":
         return Decided(NoticeOutcome.RANG, NoticeReason.JUDGED, why=why)
     if word == "REPORT":

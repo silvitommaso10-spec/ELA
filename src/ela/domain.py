@@ -2101,7 +2101,7 @@ class Noticed(_Fact):
     """What ELA did about something the user may want to be told: ``about`` is the fact it is of.
     ``until`` is the hour of one that was put off, ``delivered`` whether the bell that rang arrived,
     ``why`` the sentence of the one who judged — a session's words, content from outside —, and
-    ``code`` why nobody did."""
+    ``unjudged`` the code of why nobody did."""
 
     kind: Literal["NOTICED"] = "NOTICED"
     about: ProjectEventId
@@ -2112,7 +2112,7 @@ class Noticed(_Fact):
     until: UtcDatetime | None = None
     delivered: bool | None = None
     why: Annotated[str, Field(max_length=LINE_CHARS)] = ""
-    code: _Name | None = None
+    unjudged: _Name | None = None
     cost: _Name | None = None
 
     @model_validator(mode="after")
@@ -2136,10 +2136,11 @@ class NoticeSaid(_Fact):
 
 class NoticeWish(_DomainModel):
     """What the user wants of the bell, as ELA understood it: that a voice rings — of one ``stage``
-    only, when it is said —, or that nothing rings until an hour."""
+    only, when it is said —, or that nothing rings until an hour, from now or from a moment."""
 
     rings: NoticeVoice | None
     stage: Annotated[int, Field(ge=1)] | None = None
+    quiet_from: UtcDatetime | None = None
     quiet_until: UtcDatetime | None = None
 
     @model_validator(mode="after")
@@ -2148,6 +2149,10 @@ class NoticeWish(_DomainModel):
             raise ValueError("a wish is that something rings, or that nothing does until an hour")
         if self.stage is not None and self.rings is not NoticeVoice.STAGE_FINISHED:
             raise ValueError("only the end of a stage is of a stage")
+        if self.quiet_from is not None and (
+            self.quiet_until is None or self.quiet_from >= self.quiet_until
+        ):
+            raise ValueError("a quiet that begins later ends later still")
         return self
 
 

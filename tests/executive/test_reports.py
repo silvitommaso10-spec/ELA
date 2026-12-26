@@ -4,6 +4,7 @@ are read from the story of the project, and the prose is kept apart, as somebody
 from __future__ import annotations
 
 from collections.abc import Sequence
+from datetime import timedelta
 from decimal import Decimal
 from typing import Any
 
@@ -12,6 +13,8 @@ from ela.domain import (
     LegBegan,
     LegNamed,
     LegTrade,
+    NoticeOutcome,
+    NoticeWhat,
     PlanWindow,
     ProjectFact,
     Question,
@@ -21,18 +24,22 @@ from ela.domain import (
     StageClosed,
     StageStopped,
 )
+from ela.executive.notices import Notice, to_tell
 from ela.executive.reports import Report, reports_of
 from ela.executive.standing import cost_of
 from tests.domain.projects import USER
+from tests.executive.test_notices import CARD, noticed
 from tests.executive.test_standing import standing
 from tests.executive.told import (
     AGREED,
     CLOSED,
+    NOW,
     ONE,
     TWO,
     WRITTEN,
     checked,
     commit,
+    events,
     leg,
     pictured,
     question,
@@ -157,3 +164,30 @@ def test_a_question_that_a_change_answered_waits_no_more() -> None:
     gone, _ = reports(*AGREED, WRITTEN, *asks, change, asked=[question(9)])
     assert (len(waits.to_choose), waits.answered) == (1, 0)
     assert (gone.to_choose, gone.answered) == ((), 1)
+
+
+def test_what_did_not_ring_is_of_the_session_it_happened_in() -> None:
+    """The first stage is told when the second is at work already: it is in the report of the
+    first. Of one that was put off only the last word counts, and what rang is in none."""
+    story = (*AGREED, *CLOSED)
+    (notice,) = to_tell(standing(*story))
+    card = CARD.model_copy(update={"since": notice.since})
+    second = worked(4, "b", stage=2)
+    quiet = noticed(notice, NoticeOutcome.KEPT, card=card)
+    last, first, plan = reports(*story, *second, noticed(notice, NoticeOutcome.LATER), quiet)
+    assert [one.fact for one in first.quiet] == [quiet] and last.quiet == plan.quiet == ()
+    later = noticed(notice, NoticeOutcome.LATER, card=card)
+    assert [one.fact for one in reports(*story, *second, later)[1].quiet] == [later]
+    rang = noticed(notice, NoticeOutcome.RANG, card=card)
+    assert not any(one.quiet for one in reports(*story, *second, later, rang))
+
+
+def test_what_did_not_ring_before_any_session_is_of_the_first() -> None:
+    """The battery was low before anything began: the first session that is over says so."""
+    about = events(AGREED[:1])[0].id
+    card = CARD.model_copy(update={"since": NOW - timedelta(hours=1)})
+    held = Notice(NoticeWhat.MACHINE, about, card.since)
+    quiet = noticed(held, NoticeOutcome.KEPT, card=card)
+    assert reports(AGREED[0], quiet) == ()
+    (one,) = reports(AGREED[0], quiet, *AGREED[1:])
+    assert [told.fact for told in one.quiet] == [quiet]

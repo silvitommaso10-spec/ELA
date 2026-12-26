@@ -20,13 +20,20 @@ from ela.api.schemas import (
     CheckOut,
     FileDiffOut,
     GoingOut,
+    NoticeOut,
     PicturedOut,
     ProjectOut,
     QuestionAnswerIn,
     ReportOut,
+    WishOut,
 )
 from ela.domain import (
     LegTrade,
+    NoticeOutcome,
+    NoticeReason,
+    NoticeVoice,
+    NoticeWhat,
+    NoticeWord,
     PictureSize,
     PlanWindow,
     QuestionCause,
@@ -37,13 +44,17 @@ from ela.domain import (
 from ela.executive.answers import AnswerGesture, As
 from ela.executive.moves import Needed
 from ela.executive.standing import StageState, State
+from ela.executive.wishes import AN_HOUR
 from ela.ports import LOGIN_EXPIRED
 
 __all__ = [
     "ASKS",
     "AT_THE_MAC",
     "BESIDE_THE_QUESTION",
+    "DID_NOT_RING",
+    "HAPPENED",
     "LIGHTS",
+    "MAY_SAY",
     "NOTHING_CHANGED",
     "NO_PROJECTS",
     "NO_ROADMAP",
@@ -51,9 +62,13 @@ __all__ = [
     "SIZES",
     "STAGE_WORDS",
     "STATE_WORDS",
+    "TAKE_IT_BACK",
     "WHERE_WORDS_GO",
+    "WHY",
+    "WISHES_ARE_YOURS",
     "WORDS_ARE_NO_YES",
     "YES_WORDS",
+    "YOU_SAID",
     "answer_in",
     "answered",
     "at",
@@ -61,19 +76,25 @@ __all__ = [
     "choice_said",
     "cost_said",
     "file_said",
+    "hour_said",
     "inert",
-    "pictures_said",
+    "notice_said",
+    "notice_title",
+    "notices_left_out",
     "now",
+    "pictures_said",
     "plan_used",
     "report_said",
     "report_title",
     "reports_left_out",
     "stages_done",
+    "wish_said",
 ]
 
 AT_THE_MAC: Final = (
     "Da qui vedi, rispondi e fermi. Cominciare un progetto, il modello, il sì all'obiettivo e alla "
-    "roadmap, le modifiche, «vai avanti» e «chiudi» si danno dal Mac."
+    "roadmap, le modifiche, che cosa vuoi dalla suoneria, «vai avanti» e «chiudi» si danno dal "
+    "Mac."
 )
 NO_PROJECTS: Final = "Nessun progetto."
 NOTHING_CHANGED: Final = "Non è cambiato niente."
@@ -131,6 +152,61 @@ _STANDS: Final[Mapping[State, str]] = MappingProxyType(
         State.WORKING: "sta per andare avanti",
         State.DONE: "ogni tappa è fatta",
         State.CLOSED: "l'hai chiuso, e niente va più avanti",
+    }
+)
+HAPPENED: Final[Mapping[NoticeWhat, str]] = MappingProxyType(
+    {
+        NoticeWhat.STAGE: "la tappa {stage} è finita",
+        NoticeWhat.QUESTION: "la sessione che lavora ti ha chiesto qualcosa",
+        NoticeWhat.LOOK: "la tappa {stage} è pronta da guardare, e aspetta il tuo sì",
+        NoticeWhat.STUCK: "ELA si è fermata, e ti ha chiesto che cosa fare",
+        NoticeWhat.ROADMAP: "l'obiettivo e la roadmap aspettavano il tuo sì",
+        NoticeWhat.MODEL: "c'era da scegliere di nuovo il modello",
+        NoticeWhat.MEND: "qualcosa non lasciava andare avanti il lavoro, e lo ripari solo tu",
+        NoticeWhat.LIMITS: "i limiti del tuo piano erano raggiunti",
+        NoticeWhat.LOGIN: "il login era scaduto, e solo tu puoi rifarlo",
+        NoticeWhat.NETWORK: "il fornitore non si raggiungeva",
+        NoticeWhat.MACHINE: "il Mac non poteva andare avanti",
+    }
+)
+"""What there was to tell, of a stage where there is one."""
+WHY: Final[Mapping[NoticeReason, str]] = MappingProxyType(
+    {
+        NoticeReason.JUDGED: "l'ha giudicato ELA, con una sessione breve",
+        NoticeReason.ASKED: "l'hai chiesto tu",
+        NoticeReason.HOUR: "era già rimandato due volte",
+        NoticeReason.LOGIN: "senza un login nessuno può giudicare, e solo tu lo rifai",
+        NoticeReason.NO_JUDGE: "nessuno ha potuto giudicare",
+        NoticeReason.NO_PHONE: "questo progetto è chiuso al telefono",
+        NoticeReason.NO_BELL: "ELA non ha una campanella: manca nella sua configurazione",
+        NoticeReason.ANOTHER: "era già finita anche una tappa dopo",
+    }
+)
+MAY_SAY: Final[Mapping[NoticeWord, str]] = MappingProxyType(
+    {
+        NoticeWord.COULD_WAIT: "Questa poteva aspettare",
+        NoticeWord.SHOULD_HAVE_RUNG: "Questa me la dovevi dire",
+    }
+)
+"""The one touch beside a notice (decision 77)."""
+YOU_SAID: Final[Mapping[NoticeWord, str]] = MappingProxyType(
+    {
+        NoticeWord.COULD_WAIT: "Hai detto che poteva aspettare.",
+        NoticeWord.SHOULD_HAVE_RUNG: "Hai detto che ELA te la doveva dire.",
+    }
+)
+DID_NOT_RING: Final = "Che cosa non ha suonato, e perché."
+TAKE_IT_BACK: Final = "Togli ciò che hai detto"
+WISHES_ARE_YOURS: Final = (
+    "Ciò che chiedi qui vince sempre, e nessuno lo giudica. ELA capisce solo frasi semplici, come "
+    f"«avvisami quando la terza tappa è finita», «stanotte no» o «{AN_HOUR}»; se non capisce te lo "
+    "chiede."
+)
+_WISHED: Final[Mapping[NoticeVoice, str]] = MappingProxyType(
+    {
+        NoticeVoice.STAGE_FINISHED: "suona ogni volta che una tappa è finita",
+        NoticeVoice.WAITS_FOR_YOU: "suona ogni volta che il progetto ti aspetta",
+        NoticeVoice.ON_HOLD: "suona ogni volta che il progetto è in attesa",
     }
 )
 ASKS: Final[Mapping[bool, str]] = MappingProxyType(
@@ -316,6 +392,48 @@ def pictures_said(pictured: PicturedOut) -> str:
         f"({pictured.commit[:12]}), con un browser vuoto. Si vede la prima schermata di ogni "
         "pagina, e nessuno le ha giudicate: lo fai tu."
     )
+
+
+def hour_said(hour: datetime) -> str:
+    """Beside what waits for the user, when ELA has not called them for it."""
+    return f"Per questo ELA non ti ha chiamato: decide di nuovo se suonare il {at(hour)}."
+
+
+def notice_title(one: NoticeOut) -> str:
+    said = HAPPENED[one.what].format(stage=one.stage)
+    return said[0].upper() + said[1:]
+
+
+def notice_said(one: NoticeOut) -> tuple[tuple[str, str], ...]:
+    """What ELA did about something there was to tell, and why: the facts, and not the sentence of
+    who judged it, which is a session's."""
+    why = WHY[one.reason] + (f": {one.unjudged}" if one.unjudged else "")
+    return (("Quando", at(one.since)), ("Suoneria", _became(one)), ("Perché", why))
+
+
+def _became(one: NoticeOut) -> str:
+    if one.outcome is NoticeOutcome.RANG:
+        return "ha suonato" if one.delivered else "ha suonato, e l'avviso non è arrivato"
+    if one.until is None:
+        return "non ha suonato"
+    if one.pending:
+        return f"non ha suonato: ELA decide di nuovo il {at(one.until)}"
+    return f"non ha suonato: era rimandato al {at(one.until)}"
+
+
+def wish_said(one: WishOut) -> str:
+    """What ELA understood of what the user asked: whole, with every hour it put there itself."""
+    if one.quiet_until is not None:
+        begins = "" if one.quiet_from is None else f"dal {at(one.quiet_from)} "
+        return f"non suona niente {begins}fino al {at(one.quiet_until)}"
+    if one.stage is not None:
+        return f"suona quando la tappa {one.stage} è finita"
+    assert one.rings is not None, "a wish is that something rings, or that nothing does"
+    return _WISHED[one.rings]
+
+
+def notices_left_out(shown: int, there: int) -> str:
+    return f"Qui ci sono gli ultimi {shown} avvisi, di {there}."
 
 
 def check_said(checked: CheckOut) -> tuple[tuple[str, str], ...]:

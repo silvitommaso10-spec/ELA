@@ -35,18 +35,21 @@ NOT_THE_YES: Final = (
     "answer. The yes is `ela question answer {} 1`"
 )
 NOT_SENT: Final = "nothing was sent, and the question still waits"
+NOT_CALLED: Final = "it did not ring for this: ELA decides again at {}"
+"""Beside a question the user was not called for yet: when ELA looks at it again."""
 
 
-def _block(question: Mapping[str, Any]) -> str:
+def _block(question: Mapping[str, Any], hours: Mapping[str, str]) -> str:
     """One question. Every line of the session's has a bar before it, every choice is one line, and
     nothing in either moves the terminal: what a session writes cannot look like what ELA says."""
-    asked = fields(
-        [
-            ("question", str(question["id"])[:SHORT]),
-            ("project", question["project_id"]),
-            ("asked", question["created_at"]),
-        ]
-    )
+    rows = [
+        ("question", str(question["id"])[:SHORT]),
+        ("project", question["project_id"]),
+        ("asked", question["created_at"]),
+    ]
+    if question["project_id"] in hours:
+        rows.append(("bell", NOT_CALLED.format(hours[question["project_id"]])))
+    asked = fields(rows)
     text = "\n".join(f"  | {line}" for line in visible(question["text"], lines=True).split("\n"))
     choices = "".join(
         f"\n  {number}. {visible(' '.join(one.split()), lines=False)}"
@@ -91,7 +94,7 @@ def questions(as_json: Json = False) -> None:
         f"  | {visible(one['why'], lines=False)}"
         for one in payload["unreadable"]
     ]
-    waiting = [_block(one) for one in payload["questions"]] or [NOTHING]
+    waiting = [_block(one, payload["hours"]) for one in payload["questions"]] or [NOTHING]
     emit(payload, as_json, "\n\n".join([*waiting, *lost]))
 
 

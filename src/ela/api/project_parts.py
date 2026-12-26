@@ -8,15 +8,18 @@ given ELA, and nothing here serves a page.
 
 from __future__ import annotations
 
-from collections.abc import Iterable, Mapping, Sequence
+from collections.abc import Callable, Iterable, Mapping, Sequence
 from types import MappingProxyType
 from typing import Any, Final
+from uuid import UUID
 
 from ela.api import pages, project_words
 from ela.api.project_words import inert
 from ela.api.schemas import (
     CheckOut,
     FileDiffOut,
+    NoticeOut,
+    NoticeWordIn,
     PicturedOut,
     PictureOut,
     ProjectDetail,
@@ -24,14 +27,17 @@ from ela.api.schemas import (
     QuestionOut,
     ReportOut,
     StageOut,
+    WishOut,
 )
-from ela.domain import PictureSize, QuestionCause, visible
+from ela.domain import NoticeWord, PictureSize, QuestionCause, visible
 from ela.executive.standing import StageState
 
 __all__ = [
     "NOTHING",
+    "NOTICES_MOST",
     "REPORTS_MOST",
     "ROWS",
+    "bell",
     "changed",
     "choices",
     "file_of",
@@ -47,10 +53,13 @@ __all__ = [
     "theirs",
     "uses",
     "whole",
+    "word_in",
 ]
 
+NOTICES_MOST: Final = 10
 REPORTS_MOST: Final = 10
-"""How many reports a page has: a project of many days has many, and the last ones are read."""
+"""How many notices and how many reports a page has: a project of many days has many, and the last
+ones are read."""
 ROWS: Final = 24
 """How many lines of a text are seen at once, at most: the field scrolls."""
 NOTHING: Final = pages.joined(())
@@ -83,6 +92,9 @@ def whole(here: str, found: ProjectDetail) -> Mapping[str, Any]:
             "word": project_words.STATE_WORDS[found.state],
             "now": project_words.now(found),
             "why": theirs(here, "Che cosa ha detto chi l'ha fermato", found.why),
+            "hour": NOTHING
+            if found.hour is None
+            else pages.fragment(here, "notice", text=project_words.hour_said(found.hour)),
             "phrase": theirs(here, "Che cosa hai chiesto", found.phrase),
             "pairs": uses(here, found),
             "questions": pages.joined(
@@ -291,7 +303,84 @@ def _report(here: str, one: ReportOut) -> pages.Markup:
         pairs=pages.joined(pair(here, name, said) for name, said in project_words.report_said(one)),
         choices=theirs(here, "Che cosa ha scelto da sola", chose),
         says=theirs(here, "Con le parole della sessione", one.says),
+        quiet=_quiet(here, one),
     )
+
+
+def bell(
+    here: str,
+    found: ProjectDetail,
+    *,
+    ask: pages.Markup = NOTHING,
+    drop: Callable[[WishOut], pages.Markup] = lambda _: NOTHING,
+) -> pages.Markup:
+    """What the bell did for this project and what the user wants of it: what they asked for, as
+    ELA understood it, and the last notices, each with the one thing that can be said of it.
+    ``ask`` and ``drop`` are the gestures of the Mac, where the page is there."""
+    shown = found.notices[:NOTICES_MOST]
+    if not shown and not found.wishes and ask == NOTHING:
+        return NOTHING
+    left = project_words.notices_left_out(len(shown), len(found.notices))
+    return pages.fragment(
+        here,
+        "project-bell",
+        wishes=pages.joined(
+            pages.fragment(
+                here,
+                "project-wished",
+                said=project_words.wish_said(one),
+                words=theirs(here, "Come l'hai chiesto", one.words),
+                drop=drop(one),
+            )
+            for one in found.wishes
+        ),
+        ask=ask,
+        notices=pages.joined(_notice(here, one, _word(here, found, one)) for one in shown),
+        left=lines_of(here, [left]) if len(found.notices) > len(shown) else NOTHING,
+    )
+
+
+def _notice(here: str, one: NoticeOut, word: pages.Markup) -> pages.Markup:
+    """What there was to tell, whether it rang and why; the sentence of who judged is in a frame
+    that says whose it is."""
+    return pages.fragment(
+        here,
+        "project-notice",
+        title=project_words.notice_title(one),
+        pairs=pages.joined(pair(here, name, said) for name, said in project_words.notice_said(one)),
+        why=theirs(here, "Con le parole di chi ha giudicato", one.why),
+        word=word,
+    )
+
+
+def _word(here: str, found: ProjectDetail, one: NoticeOut) -> pages.Markup:
+    """What the user said of a notice with the button that takes it back, or the one to say it."""
+    said = one.said is not None
+    return pages.fragment(
+        here,
+        "project-notice-word",
+        id=found.id,
+        notice=one.id,
+        word="" if said else one.may_say.value,
+        said=NOTHING if one.said is None else lines_of(here, [project_words.YOU_SAID[one.said]]),
+        label=project_words.TAKE_IT_BACK if said else project_words.MAY_SAY[one.may_say],
+    )
+
+
+def word_in(fields: Mapping[str, str]) -> NoticeWordIn:
+    """What the form of a notice sent: an empty word takes back what was said."""
+    word = fields.get("word") or None
+    return NoticeWordIn(
+        notice=UUID(fields.get("notice", "")), word=None if word is None else NoticeWord(word)
+    )
+
+
+def _quiet(here: str, one: ReportOut) -> pages.Markup:
+    """What did not ring of what happened in a session: it is in its report (ADR 0084 §10)."""
+    if not one.quiet:
+        return NOTHING
+    said = lines_of(here, [project_words.DID_NOT_RING])
+    return pages.joined([said, *(_notice(here, quiet, NOTHING) for quiet in one.quiet)])
 
 
 def file_of(here: str, place: int, one: FileDiffOut) -> pages.Markup:

@@ -23,6 +23,7 @@ from ela.domain import (
     LegEnded,
     LegNamed,
     LegTrade,
+    NoticeOutcome,
     PlanProposed,
     PlanWindow,
     ProjectEvent,
@@ -32,6 +33,7 @@ from ela.domain import (
     StageStopped,
 )
 from ela.executive.moves import plan_of, stages_closed, waiting
+from ela.executive.notices import Told, told_of
 from ela.executive.standing import ProjectStanding, choices_of, cost_of, windows_of
 
 __all__ = ["Report", "reports_of"]
@@ -46,7 +48,8 @@ class Report:
     of that. ``done`` and ``left`` are the titles of the stages, as they were when the next session
     began.
     ``to_choose`` are the questions that were asked meanwhile and still wait, ``answered`` how many
-    do not. ``worked`` and ``slept`` are seconds: the Mac's sleep is not work."""
+    do not. ``worked`` and ``slept`` are seconds: the Mac's sleep is not work. ``quiet`` is what did
+    not ring of what happened from its beginning to the next one's, with why and since when."""
 
     trade: LegTrade
     stage: int | None
@@ -67,13 +70,17 @@ class Report:
     worked: float
     slept: float
     says: str
+    quiet: tuple[Told, ...]
 
 
 def reports_of(standing: ProjectStanding) -> tuple[Report, ...]:
     """The reports of a project, the last session first. One that is still at work has none."""
     events = standing.events
+    begins = _begins(events)
+    quiet = _quiet(events, begins)
     found = [
-        _report(standing, begin, end) for begin, end in pairwise([*_begins(events), len(events)])
+        _report(standing, begin, end, tuple(quiet[begin]))
+        for begin, end in pairwise([*begins, len(events)])
     ]
     return tuple(one for one in reversed(found) if one is not None)
 
@@ -99,7 +106,22 @@ def _begins(events: Sequence[ProjectEvent]) -> list[int]:
     return begins
 
 
-def _report(standing: ProjectStanding, begin: int, end: int) -> Report | None:
+def _quiet(events: Sequence[ProjectEvent], begins: Sequence[int]) -> dict[int, list[Told]]:
+    """What did not ring, by the session it happened in — **not the one it was written in**: a stage
+    can be told when the next session is at work already. Of one that was put off, the last word."""
+    last = {(one.fact.about, one.fact.what): one for one in told_of(events)}
+    found: dict[int, list[Told]] = {begin: [] for begin in begins}
+    for one in last.values() if begins else ():
+        if one.fact.outcome is NoticeOutcome.RANG:
+            continue
+        before = [begin for begin in begins if events[begin].at <= one.fact.card.since]
+        found[before[-1] if before else begins[0]].append(one)
+    return found
+
+
+def _report(
+    standing: ProjectStanding, begin: int, end: int, quiet: tuple[Told, ...]
+) -> Report | None:
     events, of_it = standing.events[:end], standing.events[begin:end]
     facts = [one.fact for one in of_it]
     legs = [one for one in facts if isinstance(one, LegBegan) and one.trade is not LegTrade.CHECK]
@@ -135,6 +157,7 @@ def _report(standing: ProjectStanding, begin: int, end: int) -> Report | None:
         worked=max(0.0, sum(leg.seconds for _, leg in ends.values()) - slept),
         slept=slept,
         says=last.text,
+        quiet=quiet,
     )
 
 

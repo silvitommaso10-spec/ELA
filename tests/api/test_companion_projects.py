@@ -127,7 +127,7 @@ async def test_the_page_says_everything_and_offers_the_answer_and_the_stop(
         assert one.title in said and one.criterion in said
     assert "Controllo passato" in said and PLAN.goal in said
     assert said.count(AT_THE_MAC) == 1
-    assert set(forms(seen)) == {f"{AT}/answer", f"{AT}/stop"}
+    assert set(forms(seen)) == {f"{AT}/answer", f"{AT}/notice", f"{AT}/stop"}
     assert f"{AT}/diff?id={project}" in [one.get("href") for one in found(seen, "a")]
 
 
@@ -142,13 +142,15 @@ async def test_what_only_the_mac_gives_is_said_first_and_has_no_button(
     seen = await page(phone, AT, id=project)
     said = text_of(seen)
     assert said.count(AT_THE_MAC) == 1 and said.index(AT_THE_MAC) < said.index(PHRASE)
-    assert set(forms(seen)) == (set() if needs is Needed.RESUME else {f"{AT}/stop"})
+    given = set() if needs is Needed.RESUME else {f"{AT}/stop"}
+    told = set() if needs is Needed.MODEL else {f"{AT}/notice"}
+    assert set(forms(seen)) == given | told
 
 
-def test_the_gestures_of_the_phone_are_the_answer_and_the_stop() -> None:
+def test_the_gestures_of_the_phone_are_the_answer_the_word_on_a_notice_and_the_stop() -> None:
     """The closed list: a gesture of tomorrow is decided here, and not by who adds its route."""
     given = {path for method, path in COMPANION_ROUTES if method == "POST" and "project" in path}
-    assert given == {f"{AT}/answer", f"{AT}/stop"}
+    assert given == {f"{AT}/answer", f"{AT}/notice", f"{AT}/stop"}
 
 
 async def test_the_yes_of_the_phone_is_its_button_and_words_are_words(
@@ -328,6 +330,7 @@ async def test_asked_for_by_id_it_is_what_an_id_of_nothing_is(served: Served, wh
     async with looking(served, who) as (browser, at):
         project = await to_look_at(served)
         question = (await asked_of(served, project))["id"]
+        notice = (await shown(served, project))["notices"][0]["id"]
         await says(served, project, "phone", open=False)
         before = await facts(served, project)
         born_in = (await shown(served, project))["task"]
@@ -345,6 +348,7 @@ async def test_asked_for_by_id_it_is_what_an_id_of_nothing_is(served: Served, wh
         gestures: list[tuple[str, dict[str, str]]] = [
             (f"{at}project/answer", {"id": question, "gesture": "yes"}),
             (f"{at}project/answer", {"id": question, "gesture": "words", "answer": "meno"}),
+            (f"{at}project/notice", {"id": project, "notice": notice, "word": ""}),
             (f"{at}project/stop", {"id": project}),
             *((f"{at}cancel", {"id": one}) for one in (born_in, *legs)),
         ]

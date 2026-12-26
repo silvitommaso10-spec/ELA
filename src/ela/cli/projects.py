@@ -26,6 +26,7 @@ from ela.cli import client
 from ela.cli.errors import CONFIGURATION, REFUSED, fail, handled
 from ela.cli.output import Json, emit, fields
 from ela.cli.policies import SHORT, YES, Ambiguous, in_a_terminal, resolved
+from ela.cli.questions import NOT_CALLED
 from ela.composition.fences import (
     LoginEnd,
     LogoutEnd,
@@ -48,6 +49,14 @@ class OnThePhone(StrEnum):
 
     OPEN = "open"
     CLOSED = "closed"
+
+
+class OnANotice(StrEnum):
+    """What can be said of a notice, by the word of the API it is."""
+
+    COULD_WAIT = "could-wait"
+    SHOULD_HAVE_RUNG = "should-have-rung"
+    NOTHING = "nothing"
 
 
 NEEDS_A_TERMINAL: Final = (
@@ -163,10 +172,10 @@ def logout() -> None:
 # What ELA works on ------------------------------------------------------------------------------
 
 NOTHING: Final = "ELA works on no project"
-NO_BELL: Final = (
-    "ELA does not ring for your projects yet: what waits for you is here, in `ela project list`"
+THE_BELL: Final = (
+    "ELA decides each time whether to ring your phone, and what you ask of the bell with "
+    "`ela project wish` wins over it. What did not ring is in `ela project show`, with why."
 )
-"""Until the pages of the projects are there (M14.7): said wherever ELA begins to work alone."""
 NOT_SENT: Final = "nothing was sent: run it again with --confirm, or in a terminal, to say yes"
 TO_TAKE: Final = (
     "to have the last work that passed its check in a new folder of yours, run this where you want "
@@ -181,6 +190,24 @@ WHERE_THE_PICTURES_ARE: Final = (
     "ELA took them on a new copy of that work: they are on the page of the project, in the Command "
     "Center"
 )
+_BECAME: Final = {"RANG": "it rang", "KEPT": "it did not ring"}
+_WISHED: Final = {
+    "STAGE_FINISHED": "it rings every time a stage is finished",
+    "WAITS_FOR_YOU": "it rings every time the project waits for you",
+    "ON_HOLD": "it rings every time the project is on hold",
+}
+_REASONS: Final = {
+    "JUDGED": "ELA judged it, with a short session",
+    "ASKED": "you asked for it",
+    "HOUR": "it had been put off twice",
+    "LOGIN": "without a login nobody can judge, and only you can do it",
+    "NO_JUDGE": "nobody could judge it",
+    "NO_PHONE": "this project is closed to your phone",
+    "NO_BELL": "ELA has no bell: its configuration names none",
+    "ANOTHER": "a stage that comes after was finished too",
+}
+NOTICES_MOST: Final = 10
+"""How many notices are shown: the last ones."""
 _WIDE: Final = {"PHONE": "as on a phone", "SCREEN": "as on a screen"}
 _STATES: Final = {"done": "x", "now": ">", "to do": " "}
 
@@ -235,6 +262,8 @@ def _shown(project: Mapping[str, Any]) -> str:
         rows.append(("phone", "sees it" if project["phone"] else "does not see it"))
     if needs is not None:
         rows.append(("next", _NEXT[needs].format(short)))
+    if project.get("hour"):  # only of one that is shown whole
+        rows.append(("bell", NOT_CALLED.format(project["hour"])))
     said = fields(rows)
     return f"{said}\n{theirs(project['why'])}" if project["why"] else said
 
@@ -253,7 +282,7 @@ def new(
     whole = None if folder is None else str(folder.expanduser().absolute())
     with client.connect() as api:
         payload = api.post("/projects", {"phrase": phrase, "folder": whole})
-    emit(payload, as_json, f"{_shown(payload)}\n\n{NO_BELL}")
+    emit(payload, as_json, _shown(payload))
 
 
 @app.command("list")
@@ -333,11 +362,49 @@ def _report(reports: Sequence[Mapping[str, Any]]) -> str:
         ("left", "; ".join(map(in_line, one["left"])) or "nothing"),
         ("choose", f"{waits}, in `ela question list`" if waits else "nothing"),
     ]
+    if one["quiet"]:
+        quiet = (f"{told['happened']}, {told['since']}" for told in one["quiet"])
+        rows.append(("quiet", f"{'; '.join(quiet)}: why is under the notices"))
     if one["checked"] is not None:
         rows.insert(3, ("checked", "yes" if one["checked"] else "no"))
     earlier = f" ({len(reports) - 1} before it, with --json)" if len(reports) > 1 else ""
     said = [f"the last session{earlier}", fields(rows)]
     return "\n".join([*said, theirs(one["says"])] if one["says"] else said)
+
+
+def _wish(one: Mapping[str, Any]) -> str:
+    """Something the user asked of the bell, as ELA understood it, and their words."""
+    if one["quiet_until"] is not None:
+        begins = f"from {one['quiet_from']} " if one["quiet_from"] else ""
+        said = f"nothing rings {begins}until {one['quiet_until']}"
+    elif one["stage"] is not None:
+        said = f"it rings when stage {one['stage']} is finished"
+    else:
+        said = _WISHED[one["rings"]]
+    return f"  {one['id'][:SHORT]}  {said}\n{theirs(one['words'])}"
+
+
+def _notice(one: Mapping[str, Any]) -> str:
+    """What ELA did about something there was to tell; the sentence of who judged has the bar."""
+    became = _BECAME.get(one["outcome"], f"put off to {one['until']}")
+    if one["delivered"] is False:
+        became += ", and it did not arrive"
+    if one["pending"]:
+        became += ", when ELA decides again"
+    code = f" ({one['unjudged']})" if one["unjudged"] else ""
+    said = [
+        f"  {one['id'][:SHORT]}  {one['since']}  {one['happened']}",
+        f"      {became}: {_REASONS[one['reason']]}{code}",
+    ]
+    if one["said"] is not None:
+        said.append(f"      you said: {OnANotice[one['said']].value}")
+    return "\n".join([*said, theirs(one["why"])] if one["why"] else said)
+
+
+def _notices(notices: Sequence[Mapping[str, Any]]) -> str:
+    earlier = len(notices) - NOTICES_MOST
+    more = f" ({earlier} before them, with --json)" if earlier > 0 else ""
+    return "\n".join([f"what became of each notice{more}", *map(_notice, notices[:NOTICES_MOST])])
 
 
 @app.command("show")
@@ -356,6 +423,10 @@ def show(project: Which, as_json: Json = False) -> None:
         parts.append("\n".join(["what the sessions chose by themselves", *map(theirs, chosen)]))
     if payload["reports"]:
         parts.append(_report(payload["reports"]))
+    if payload["wishes"]:
+        parts.append("\n".join(["what you asked of the bell", *map(_wish, payload["wishes"])]))
+    if payload["notices"]:
+        parts.append(_notices(payload["notices"]))
     if payload["windows"]:
         used = (
             f"  {in_line(one['name'])}: "
@@ -367,7 +438,7 @@ def show(project: Which, as_json: Json = False) -> None:
         parts.append(COST.format(float(payload["cost"])))
     if payload["take"] is not None:
         parts.append(f"{TO_TAKE}\n  {payload['take']}")
-    emit(payload, as_json, "\n\n".join([*parts, NO_BELL]))
+    emit(payload, as_json, "\n\n".join(parts))
 
 
 @app.command("diff")
@@ -495,7 +566,7 @@ def yes(project: Which, confirm: Confirm = False, as_json: Json = False) -> None
             "\n".join(["packages", *(packages or ["  none: nothing is downloaded"])]),
             *(f"note: {one}" for one in page["notes"]),
             _read_first(page),
-            f"{alone}\n{NO_BELL}",
+            f"{alone}\n{THE_BELL}",
         ]
         typer.echo("\n\n".join(parts) + "\n", err=as_json)
         if not _said_yes("Begin the work on these two files? (s/N)", confirm):
@@ -547,6 +618,70 @@ def phone(
 ) -> None:
     """Close a project to your phone, or open it: closed, it is not there in any way."""
     _told(project, "phone", as_json, {"open": sees is OnThePhone.OPEN})
+
+
+@app.command("wish")
+@handled
+def wish(
+    project: Which,
+    words: Annotated[
+        str,
+        typer.Argument(
+            help="A plain sentence, in Italian: «avvisami quando mi aspetti», «stanotte no»."
+        ),
+    ],
+    as_json: Json = False,
+) -> None:
+    """Ask something of the bell: it wins over what ELA would judge, until you take it back. What
+    ELA does not understand is not guessed: the ways of saying it are named."""
+    _told(project, "wish", as_json, {"words": words})
+
+
+def _one_of(there: Sequence[Mapping[str, Any]], given: str, what: str) -> str:
+    """The whole id of a wish or of a notice of a project, or a refusal that says so."""
+    try:
+        found = resolved(given, there)
+    except Ambiguous:
+        fail(REFUSED, f"{given} names more than one {what}: give the whole id")
+    if found is None:
+        fail(REFUSED, f"this project has no {what} {given}")
+    return found
+
+
+@app.command("unwish")
+@handled
+def unwish(
+    project: Which,
+    asked: Annotated[str, typer.Argument(help="What you asked: its id, or its first eight.")],
+    as_json: Json = False,
+) -> None:
+    """Take back something you asked of the bell."""
+    with client.connect() as api:
+        found = _found(api, project)
+        there = api.get(f"/projects/{found}")["wishes"]
+        payload = api.post(f"/projects/{found}/unwish", {"wish": _one_of(there, asked, "wish")})
+    emit(payload, as_json, _shown(payload))
+
+
+@app.command("notice")
+@handled
+def notice(
+    project: Which,
+    told: Annotated[str, typer.Argument(help="The notice: its id, or its first eight.")],
+    word: Annotated[OnANotice, typer.Argument(help="How it was, or nothing to take it back.")],
+    as_json: Json = False,
+) -> None:
+    """Say of a notice that it could wait, or that it should have rung: ELA reads the last ones the
+    next time it judges, and makes no rule of them."""
+    with client.connect() as api:
+        found = _found(api, project)
+        there = api.get(f"/projects/{found}")["notices"]
+        said = {
+            "notice": _one_of(there, told, "notice"),
+            "word": None if word is OnANotice.NOTHING else word.name,
+        }
+        payload = api.post(f"/projects/{found}/notice", said)
+    emit(payload, as_json, _shown(payload))
 
 
 @app.command("close")

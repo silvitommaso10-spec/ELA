@@ -137,6 +137,7 @@ COMPANION_ROUTES: Final = frozenset(
         ("POST", "/companion/project/answer"),
         ("GET", "/companion/project/diff"),
         ("GET", "/companion/project/picture"),
+        ("POST", "/companion/project/notice"),
         ("POST", "/companion/project/stop"),
         ("GET", "/companion/tokens.css"),
         ("GET", "/companion/components.css"),
@@ -208,6 +209,9 @@ CONSOLE_ROUTES: Final = frozenset(
         ("POST", "/console/project/resume"),
         ("POST", "/console/project/close"),
         ("POST", "/console/project/phone"),
+        ("POST", "/console/project/wish"),
+        ("POST", "/console/project/unwish"),
+        ("POST", "/console/project/notice"),
     }
 )
 """What the console's cookie may call: literal pairs, for the reason of :data:`COMPANION_ROUTES`.

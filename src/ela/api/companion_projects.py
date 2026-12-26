@@ -1,4 +1,5 @@
-"""The projects on the phone (M14.7, ADR 0084 §9; decision 132): see, answer, stop.
+"""The projects on the phone (M14.7, ADR 0084 §9; decision 132): see, answer, stop, and say of a
+notice how it was.
 
 A project the user closed to their phone is not there: every page asks :mod:`ela.api.project_reach`
 first, and what is not there gets what an id of nothing gets. What only the Mac can give — to begin
@@ -22,7 +23,7 @@ from ela.api import project_parts as parts
 from ela.api.companion import HERE, WHERE, form
 from ela.api.deps import ElaDep, IdentityDep
 from ela.api.project_reach import project_there, projects_there, question_there
-from ela.api.projects import changes, stop, the_picture
+from ela.api.projects import changes, say_of_a_notice, stop, the_picture
 from ela.api.questions import answer
 from ela.api.schemas import ProjectDetail
 from ela.executive.moves import Needed
@@ -64,6 +65,7 @@ async def project_view(
         sheets=WHERE,
         pictures=parts.has_pictures(found),
         **parts.whole(HERE, found),
+        bell=parts.bell(HERE, found),
         next=from_the_mac if needs_the_mac else parts.NOTHING,
         work=pages.fragment(HERE, "project-work", id=found.id) if found.roadmap else parts.NOTHING,
         stop=_stop(found),
@@ -117,6 +119,16 @@ async def project_diff(
     return pages.page(
         HERE, "project-diff", sheets=WHERE, **parts.changed(HERE, found, whole), id=project.id
     )
+
+
+@router.post("/project/notice")
+async def project_notice(request: Request, ela: ElaDep, identity: IdentityDep) -> Response:
+    """What the user says of a notice, with one touch: that it could wait, or that it should have
+    rung, or nothing any more."""
+    fields = form(await request.body())
+    found = await project_there(ela, identity, UUID(fields.get("id", "")))
+    said = await say_of_a_notice(found.id, parts.word_in(fields), ela, identity)
+    return RedirectResponse(f"/companion/project?id={said.id}", status_code=303)
 
 
 @router.post("/project/stop")

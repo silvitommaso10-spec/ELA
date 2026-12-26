@@ -9,16 +9,21 @@ from the same page.
 from __future__ import annotations
 
 import re
+from collections.abc import Iterable
 from datetime import datetime, time, timedelta
 from typing import Final
 
 from ela.domain import NoticeVoice, NoticeWish
 
-__all__ = ["MORNING", "wish_in"]
+__all__ = ["AN_HOUR", "EVENING", "MORNING", "ways", "wish_in"]
 
+EVENING: Final = time(22)
 MORNING: Final = time(8)
-"""When a night is over, for who asked for a quiet one and named no hour. It is written with the
-wish, where the user sees it."""
+"""When a night begins and when it is over, for who asked for a quiet one and named no hour. Both
+are written with the wish, where the user sees them. Asked for in the night, it begins at once."""
+
+AN_HOUR: Final = "non suonare fino alle 14:30"
+"""How a wish with an hour is said: the hour is the user's to write."""
 
 _ORDINALS: Final = (
     *("prima", "seconda", "terza", "quarta", "quinta"),
@@ -67,7 +72,12 @@ def wish_in(words: str, now: datetime) -> NoticeWish | None:
         if form.fullmatch(said):
             return NoticeWish(rings=voice)
     if _TONIGHT.fullmatch(said):
-        return NoticeWish(rings=None, quiet_until=_next(MORNING, now))
+        by_day = MORNING <= now.time() < EVENING
+        return NoticeWish(
+            rings=None,
+            quiet_from=_on(now, EVENING) if by_day else None,
+            quiet_until=_next(MORNING, now),
+        )
     until = _UNTIL.fullmatch(said)
     if until is None:
         return None
@@ -77,6 +87,19 @@ def wish_in(words: str, now: datetime) -> NoticeWish | None:
     day = now + timedelta(days=1) if until["tomorrow"] else None
     at = time(hour, minute)
     return NoticeWish(rings=None, quiet_until=_next(at, now) if day is None else _on(day, at))
+
+
+def ways(stages: Iterable[int]) -> tuple[str, ...]:
+    """The plain ways of saying each wish that needs no hour, for a project with these ``stages``
+    left: what who asked is offered, when their words are none of them. Each is read by
+    :func:`wish_in` like any other words."""
+    return (
+        "avvisami quando mi aspetti",
+        "avvisami a ogni tappa",
+        *(f"avvisami quando la tappa {number} è finita" for number in stages),
+        "avvisami quando il progetto è in attesa",
+        "stanotte no",
+    )
 
 
 def _on(day: datetime, at: time) -> datetime:

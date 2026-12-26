@@ -43,6 +43,7 @@ from pydantic import (
 from ela.audit.chain import ChainSummary
 from ela.domain import (
     ANSWER_CHARS,
+    LINE_CHARS,
     NODE_NAME_PATTERN,
     PHRASE_CHARS,
     SOURCE_CHARS,
@@ -72,6 +73,12 @@ from ela.domain import (
     JsonMapping,
     LegTrade,
     NetworkKind,
+    NoticeOutcome,
+    NoticeReason,
+    NoticeVoice,
+    NoticeWhat,
+    NoticeWished,
+    NoticeWord,
     OperatingSystem,
     PerceptionChange,
     PerformanceClass,
@@ -84,6 +91,8 @@ from ela.domain import (
     PlanWindow,
     PowerSource,
     PrivacyLevel,
+    ProjectEvent,
+    ProjectEventId,
     ProjectId,
     ProviderUsage,
     Question,
@@ -110,6 +119,15 @@ from ela.executive.moves import (
     Needed,
     plan_of,
     waiting,
+)
+from ela.executive.notices import (
+    HAPPENED,
+    Told,
+    put_off,
+    still_waits,
+    told_of,
+    wishes_of,
+    word_for,
 )
 from ela.executive.reports import Report, reports_of
 from ela.executive.standing import (
@@ -390,6 +408,8 @@ class QuestionsOut(BaseModel):
 
     questions: tuple[QuestionOut, ...]
     unreadable: tuple[UnreadableOut, ...]
+    hours: dict[UUID, datetime]
+    """By project, when ELA looks again at whether to ring for what it asks."""
 
     @classmethod
     def of(cls, found: Waiting) -> QuestionsOut:
@@ -398,6 +418,7 @@ class QuestionsOut(BaseModel):
             unreadable=tuple(
                 UnreadableOut(project_id=one.project.id, why=one.why) for one in found.unreadable
             ),
+            hours={project: hour for project, hour in found.hours.items()},
         )
 
 
@@ -446,6 +467,31 @@ class PhoneIn(BaseModel):
     model_config = ConfigDict(extra="forbid", strict=True)
 
     open: bool
+
+
+class WishIn(BaseModel):
+    """What the user wants of the bell, in their words: ELA reads them whole, or asks."""
+
+    model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
+
+    words: Annotated[str, Field(min_length=1, max_length=LINE_CHARS)]
+
+
+class UnwishIn(BaseModel):
+    """What the user does not want any more: the wish, by its id."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    wish: UUID
+
+
+class NoticeWordIn(BaseModel):
+    """What the user says of a notice; ``None`` takes back what they had said."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    notice: UUID
+    word: NoticeWord | None
 
 
 class GoingOut(BaseModel):
@@ -604,6 +650,67 @@ def _named(model: type[BaseModel], entity: BaseModel) -> dict[str, Any]:
     return {one: getattr(entity, one) for one in model.model_fields if one in fields}
 
 
+class NoticeOut(BaseModel):
+    """What ELA did about something there was to tell (ADR 0084 §10): ``happened`` is ELA's
+    sentence, ``why`` the sentence of the session that judged it — content, to be shown inert —,
+    ``unjudged`` the code of why nobody did. ``until`` is the hour of one that was put off, and
+    ``pending`` whether it still waits for it; ``said`` what the user said of it, and ``may_say``
+    what they can."""
+
+    id: UUID
+    at: datetime
+    what: NoticeWhat
+    happened: str
+    since: datetime
+    stage: int | None
+    outcome: NoticeOutcome
+    reason: NoticeReason
+    until: datetime | None
+    pending: bool
+    delivered: bool | None
+    why: str
+    unjudged: str | None
+    said: NoticeWord | None
+    may_say: NoticeWord
+
+    @classmethod
+    def of(cls, told: Told, pending: frozenset[ProjectEventId]) -> NoticeOut:
+        fact = told.fact
+        return cls(
+            id=told.event.id,
+            at=told.event.at,
+            what=fact.what,
+            happened=HAPPENED[fact.what],
+            since=fact.card.since,
+            stage=fact.card.stage,
+            outcome=fact.outcome,
+            reason=fact.reason,
+            until=fact.until,
+            pending=told.event.id in pending,
+            delivered=fact.delivered,
+            why=fact.why,
+            unjudged=fact.unjudged,
+            said=told.word,
+            may_say=word_for(fact.outcome),
+        )
+
+
+class WishOut(BaseModel):
+    """What the user asked of the bell and still holds: their words, and what ELA understood."""
+
+    id: UUID
+    at: datetime
+    words: str
+    rings: NoticeVoice | None
+    stage: int | None
+    quiet_from: datetime | None
+    quiet_until: datetime | None
+
+    @classmethod
+    def of(cls, event: ProjectEvent, fact: NoticeWished) -> WishOut:
+        return cls(id=event.id, at=event.at, words=fact.words, **fact.wish.model_dump())
+
+
 class ReportOut(BaseModel):
     """A session that is over (T2). Everything is ELA's, read from what happened, but ``says``,
     ``choices`` and the titles in ``done`` and ``left``: those are a session's words, content to be
@@ -630,13 +737,15 @@ class ReportOut(BaseModel):
     worked: float
     slept: float
     says: str
+    quiet: tuple[NoticeOut, ...]
 
     @classmethod
-    def of(cls, report: Report) -> ReportOut:
+    def of(cls, report: Report, pending: frozenset[ProjectEventId]) -> ReportOut:
         given = {one: getattr(report, one) for one in cls.model_fields}
         checked = None if report.checked is None else report.checked.passed
         waits = tuple(one.id for one in report.to_choose)
-        return cls(**{**given, "checked": checked, "to_choose": waits})
+        quiet = tuple(NoticeOut.of(one, pending) for one in report.quiet)
+        return cls(**{**given, "checked": checked, "to_choose": waits, "quiet": quiet})
 
 
 class ProjectDetail(ProjectOut):
@@ -644,6 +753,9 @@ class ProjectDetail(ProjectOut):
     chose by themselves, where the windows of the user's plan were, what the sessions cost as Claude
     Code declares it — nobody charges it —, what waits for an answer, and a report for each session
     that is over, the last first.
+    ``hour`` is when ELA looks again at whether to ring for what it waits for, where it did not yet;
+    ``notices`` what it did about each thing there was to tell, the last first, and ``wishes`` what
+    the user asked of the bell.
     ``take`` is the command that takes the last work that passed its check out of ELA, into a new
     folder: outside ELA nothing holds that code."""
 
@@ -653,13 +765,17 @@ class ProjectDetail(ProjectOut):
     windows: tuple[PlanWindow, ...]
     cost: Decimal | None
     questions: tuple[QuestionOut, ...]
+    hour: datetime | None
+    notices: tuple[NoticeOut, ...]
+    wishes: tuple[WishOut, ...]
     reports: tuple[ReportOut, ...]
     take: str | None
 
     @classmethod
     def whole(
-        cls, standing: ProjectStanding, taking: Callable[[ProjectId, str], str]
+        cls, standing: ProjectStanding, taking: Callable[[ProjectId, str], str], now: datetime
     ) -> ProjectDetail:
+        later, pending = put_off(standing), still_waits(standing)
         passed = passed_last(standing.events)
         proposed = plan_of(standing.events)
         waits = waiting(standing.events, standing.questions)
@@ -671,7 +787,10 @@ class ProjectDetail(ProjectOut):
             windows=windows_of(standing.events),
             cost=cost_of(standing.events),
             questions=tuple(QuestionOut.of(one) for one in waits),
-            reports=tuple(ReportOut.of(one) for one in reports_of(standing)),
+            hour=None if later is None else later.until,
+            notices=tuple(NoticeOut.of(one, pending) for one in reversed(told_of(standing.events))),
+            wishes=tuple(WishOut.of(*one) for one in wishes_of(standing.events, now)),
+            reports=tuple(ReportOut.of(one, pending) for one in reports_of(standing)),
             take=None if passed is None else taking(standing.project.id, passed),
         )
 

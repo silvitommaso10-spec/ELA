@@ -9,7 +9,7 @@ of Claude Code or of the project, and whoever shows it shows it as such.
 
 from __future__ import annotations
 
-from collections.abc import Sequence
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from datetime import datetime
 from decimal import Decimal, InvalidOperation
@@ -27,6 +27,7 @@ from ela.domain import (
     PlanWindow,
     Project,
     ProjectEvent,
+    ProjectId,
     ProjectStage,
     Question,
     QuestionCause,
@@ -98,6 +99,8 @@ class Waiting:
 
     questions: tuple[Question, ...]
     unreadable: tuple[Unreadable, ...]
+    hours: Mapping[ProjectId, datetime]
+    """When ELA looks again at whether to ring for the ones of a project, where it did not yet."""
 
 
 @dataclass(frozen=True, slots=True)

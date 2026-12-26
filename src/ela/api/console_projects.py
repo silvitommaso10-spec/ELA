@@ -33,18 +33,23 @@ from ela.api.deps import ElaDep, IdentityDep
 from ela.api.errors import ApiError
 from ela.api.project_reach import at_the_mac, project_there, projects_there, question_there
 from ela.api.projects import (
+    ProjectRefusedError,
     ask_for_a_change,
     changes,
     choose_the_model,
     close,
     go_on,
     new_project,
+    one_project,
+    say_of_a_notice,
     say_yes,
     show_on_the_phone,
     stop,
     the_page_of_the_model,
     the_page_of_the_yes,
     the_picture,
+    unwish,
+    wish,
 )
 from ela.api.questions import answer
 from ela.api.schemas import (
@@ -55,12 +60,17 @@ from ela.api.schemas import (
     ProjectDetail,
     ProjectIn,
     ReadFirst,
+    StageOut,
+    UnwishIn,
+    WishIn,
     YesIn,
 )
 from ela.api.security import Identity
 from ela.domain import visible
 from ela.executive.moves import Needed
-from ela.executive.standing import State
+from ela.executive.standing import StageState, State
+from ela.executive.wishes import ways
+from ela.ports import WISH_UNCLEAR
 
 __all__ = ["ProjectOutOfReachError", "router"]
 
@@ -139,11 +149,29 @@ async def project_view(
         nav=the_nav(),
         pictures=parts.has_pictures(found),
         **parts.whole(HERE, found),
+        bell=_bell(found, at_the_mac(identity)),
         next=_next(found, at_the_mac(identity)),
         work=_work(found),
         controls=_controls(found, at_the_mac(identity)),
         ceiling=the_ceiling(identity),
     )
+
+
+def _bell(found: ProjectDetail, here: bool) -> pages.Markup:
+    """The bell, with the place where one asks something of it, at the Mac and of a project that is
+    not closed."""
+    if not here or found.state is State.CLOSED:
+        return parts.bell(HERE, found)
+    return parts.bell(
+        HERE,
+        found,
+        ask=_ask(found.id),
+        drop=lambda one: pages.fragment(HERE, "project-unwish", id=found.id, wish=one.id),
+    )
+
+
+def _ask(project: UUID) -> pages.Markup:
+    return pages.fragment(HERE, "project-wish", id=project, help=project_words.WISHES_ARE_YOURS)
 
 
 def _next(found: ProjectDetail, here: bool) -> pages.Markup:
@@ -383,6 +411,55 @@ async def project_phone(request: Request, ela: ElaDep, identity: IdentityDep) ->
     fields = await _fields(request)
     said = PhoneIn(open=fields.get("open") == OPEN)
     return _to((await show_on_the_phone(_id(fields), said, ela, identity)).id)
+
+
+@router.post("/project/wish")
+async def project_wish(request: Request, ela: ElaDep, identity: IdentityDep) -> Response:
+    """What the user wants of the bell. Words that are not one precise wish are not guessed: the
+    page asks which one they are, and nothing was written."""
+    _only_here(identity)
+    fields = await _fields(request)
+    project, asked = _id(fields), WishIn(words=fields.get("words", ""))
+    try:
+        return _to((await wish(project, asked, ela, identity)).id)
+    except ProjectRefusedError as error:
+        if error.code != WISH_UNCLEAR:
+            raise
+    left = [one.number for one in (await one_project(project, ela)).roadmap if _is_left(one)]
+    return pages.page(
+        HERE,
+        "project-which",
+        sheets=WHERE,
+        nav=the_nav(),
+        words=parts.theirs(HERE, "Che cosa hai scritto", asked.words),
+        ways=pages.joined(
+            pages.fragment(HERE, "project-way", id=project, words=one) for one in ways(left)
+        ),
+        ask=_ask(project),
+        id=project,
+        ceiling=the_ceiling(identity),
+    )
+
+
+def _is_left(stage: StageOut) -> bool:
+    return stage.state is not StageState.DONE
+
+
+@router.post("/project/unwish")
+async def project_unwish(request: Request, ela: ElaDep, identity: IdentityDep) -> Response:
+    """Take back something the user asked of the bell."""
+    _only_here(identity)
+    fields = await _fields(request)
+    dropped = UnwishIn(wish=UUID(fields.get("wish", "")))
+    return _to((await unwish(_id(fields), dropped, ela, identity)).id)
+
+
+@router.post("/project/notice")
+async def project_notice(request: Request, ela: ElaDep, identity: IdentityDep) -> Response:
+    """What the user says of a notice, from wherever this console is."""
+    fields = await _fields(request)
+    found = await project_there(ela, identity, _id(fields))
+    return _to((await say_of_a_notice(found.id, parts.word_in(fields), ela, identity)).id)
 
 
 @router.post("/project/stop")

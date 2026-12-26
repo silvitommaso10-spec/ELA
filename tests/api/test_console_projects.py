@@ -255,11 +255,8 @@ async def test_a_project_just_born_has_nothing_to_show_and_says_so(
     said = text_of(seen)
     assert "Non c'è ancora una roadmap." in said
     assert "Modello non ancora scelto" in said and "Parte da /a/folder" in said
-    assert set(forms(seen)) == {
-        "/console/project/stop",
-        "/console/project/phone",
-        "/console/project/close",
-    }
+    given = {f"/console/project/{one}" for one in ("stop", "phone", "close", "wish")}
+    assert set(forms(seen)) == given
     links = {one.get("href") for one in found(seen, "a")}
     assert f"/console/project/model?id={project}" in links
     assert f"/console/project/diff?id={project}" not in links
@@ -548,7 +545,8 @@ async def test_what_can_be_done_with_it_is_what_its_page_offers(
     project = await proposed(served, planned())
     at = "/console/project"
     seen = await page(mac, at, id=project)
-    assert set(forms(seen)) == {f"{at}/stop", f"{at}/change", f"{at}/phone", f"{at}/close"}
+    always = {f"{at}/{one}" for one in ("change", "phone", "close", "wish", "notice")}
+    assert set(forms(seen)) == {f"{at}/stop", *always}
     asked_for = await send(served, mac, f"{at}/change", id=project, words="meno tappe")
     assert asked_for.status_code == 303
     (words,) = [one for one in await facts(served, project) if isinstance(one, ChangeAsked)]
@@ -558,7 +556,7 @@ async def test_what_can_be_done_with_it_is_what_its_page_offers(
     assert any(isinstance(one, ProjectHalted) for one in await facts(served, project))
     halted = await page(mac, at, id=project)
     assert "ferma l'hai fermato tu" in text_of(halted)
-    assert set(forms(halted)) == {f"{at}/resume", f"{at}/change", f"{at}/phone", f"{at}/close"}
+    assert set(forms(halted)) == {f"{at}/resume", *always}
     assert (await send(served, mac, f"{at}/resume", id=project)).status_code == 303
     assert (await shown(served, project))["needs"] == "yes"
 
@@ -567,7 +565,8 @@ async def test_what_can_be_done_with_it_is_what_its_page_offers(
     assert not any(isinstance(one, ProjectClosed) for one in await facts(served, project))
     assert (await send(served, mac, f"{at}/close", id=project, sure="yes")).status_code == 303
     closed = await page(mac, at, id=project)
-    assert "chiuso l'hai chiuso" in text_of(closed) and set(forms(closed)) == {f"{at}/phone"}
+    assert "chiuso l'hai chiuso" in text_of(closed)
+    assert set(forms(closed)) == {f"{at}/phone", f"{at}/notice"}
 
 
 async def test_what_did_not_let_it_go_on_is_said_and_mended(
@@ -608,7 +607,7 @@ async def test_from_away_one_sees_answers_and_stops(served: Served, away: AsyncC
     listed = await page(away, "/console/projects")
     assert forms(listed) == {} and AT_THE_MAC in text_of(listed)
     seen = await page(away, "/console/project", id=project)
-    assert set(forms(seen)) == {"/console/project/answer", "/console/project/stop"}
+    assert set(forms(seen)) == {f"/console/project/{one}" for one in ("answer", "notice", "stop")}
     assert AT_THE_MAC in text_of(seen)
     question = await asked_of(served, project)
     answered = await away.post(
@@ -637,9 +636,12 @@ async def test_what_begins_work_or_ends_it_is_given_at_the_mac(
         f"{at}/resume": {"id": project},
         f"{at}/close": {"id": project, "sure": "yes"},
         f"{at}/phone": {"id": project, "open": "yes"},
+        f"{at}/wish": {"id": project, "words": "stanotte no"},
+        f"{at}/unwish": {"id": project, "wish": str(uuid4())},
     }
     given = {path for method, path in CONSOLE_ROUTES if method == "POST" and "project" in path}
-    assert given == {*sent, f"{at}/answer", f"{at}/stop"}, "a gesture of tomorrow is asked here too"
+    from_away = {f"{at}/{one}" for one in ("answer", "notice", "stop")}
+    assert given == {*sent, *from_away}, "a gesture of tomorrow is asked here too"
     for path, data in sent.items():
         refused = await away.post(path, data=data)
         assert refused.status_code == 409 and AT_THE_MAC in markup.parse(refused.text).text(), path
@@ -814,6 +816,7 @@ def report(**what: Any) -> ReportOut:
         **{"began": "2026-12-26T10:00:00Z", "ended": "2026-12-26T10:05:00Z", "commit": None},
         **{"checked": None, "done": (), "left": ("a", "b"), "to_choose": (), "answered": 0},
         **{"choices": (), "windows": (), "cost": None, "worked": 300.0, "slept": 0.0, "says": ""},
+        **{"quiet": ()},
     }
     return ReportOut(**{**bare, **what})
 

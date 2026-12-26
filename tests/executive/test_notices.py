@@ -243,6 +243,14 @@ def test_what_the_user_asked_for_wins_and_the_last_thing_over_the_others() -> No
     assert decided(*login, quiet, gone=LOGIN_EXPIRED) == Decided(LATER, ASKED, HOUR)
 
 
+def test_a_night_that_has_not_begun_keeps_nothing_quiet() -> None:
+    from_then = NOW + timedelta(minutes=10)
+    night = wished(quiet_from=from_then, quiet_until=HOUR)
+    assert decided(*AGREED, night, *CLOSED) is None
+    assert decided(*AGREED, night, *CLOSED, now=from_then) == Decided(LATER, ASKED, HOUR)
+    assert len(wishes_of(standing(*AGREED, night).events, NOW)) == 1  # and it is seen before it
+
+
 def test_a_wish_that_was_taken_back_or_is_over_is_no_wish() -> None:
     story = standing(*AGREED, wished(quiet_until=HOUR))
     ((event, _),) = wishes_of(story.events, NOW)
@@ -401,7 +409,7 @@ def test_who_was_not_there_for_five_minutes_is_not_using_ela() -> None:
 def test_every_what_and_every_word_has_its_line() -> None:
     for what in NoticeWhat:
         assert card_said(CARD.model_copy(update={"what": what}))
-    assert set(notices._HAPPENED) == set(NoticeWhat)  # noqa: SLF001
+    assert set(notices.HAPPENED) == set(NoticeWhat)
     assert set(notices._SAID) == {None, *NoticeWord}  # noqa: SLF001
 
 
@@ -462,9 +470,9 @@ def test_a_question_is_not_left_for_the_report() -> None:
     assert judged("NOW - aspetta te", asks) is not None
 
 
-def test_the_sentence_of_who_judges_is_made_inert_and_short() -> None:
+def test_the_sentence_of_who_judges_is_kept_as_it_was_said_and_short() -> None:
     said = judged(f"NOW - a\u202eb{'x' * 500}", CARD)
-    assert said is not None and "\u202e" not in said.why and len(said.why) == 300
+    assert said is not None and said.why.startswith("a\u202eb") and len(said.why) == 300
 
 
 def test_a_notice_that_makes_no_sense_is_refused() -> None:
@@ -475,6 +483,11 @@ def test_a_notice_that_makes_no_sense_is_refused() -> None:
         noticed(notice, KEPT, delivered=True)
     with pytest.raises(ValueError, match="only the end of a stage"):
         NoticeWish(rings=NoticeVoice.ON_HOLD, stage=1)
+    for never in ({"quiet_from": HOUR}, {"quiet_from": HOUR, "quiet_until": HOUR}):
+        with pytest.raises(ValueError, match="later still|a wish is"):
+            NoticeWish(rings=None, **never)
+    with pytest.raises(ValueError, match="later still"):
+        NoticeWish(rings=NoticeVoice.ON_HOLD, quiet_from=HOUR)
     for both in ({"rings": None}, {"rings": NoticeVoice.ON_HOLD, "quiet_until": HOUR}):
         with pytest.raises(ValueError, match="a wish is"):
             NoticeWish(**both)  # type: ignore[arg-type]

@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from typing import Any, Final
 from uuid import UUID
 
@@ -256,7 +256,16 @@ _cards = st.builds(
     put_off=_none,
     before=st.lists(_before, max_size=2).map(tuple),
 )
-_wishes = st.builds(NoticeWish, rings=st.none(), stage=st.none(), quiet_until=_moments) | st.builds(
+_quiet = st.builds(
+    lambda until, before: NoticeWish(
+        rings=None,
+        quiet_from=None if before is None else until - timedelta(hours=before),
+        quiet_until=until,
+    ),
+    _moments.filter(lambda one: one.year > 1),
+    _maybe(st.integers(min_value=1, max_value=12)),
+)
+_wishes = _quiet | st.builds(
     NoticeWish,
     rings=st.just(NoticeVoice.STAGE_FINISHED),
     stage=_maybe(_numbers),
@@ -339,7 +348,7 @@ _facts: dict[type[BaseModel], st.SearchStrategy[Any]] = {
         card=_cards,
         delivered=st.booleans(),
         why=st.text(max_size=20),
-        code=_maybe(_words()),
+        unjudged=_maybe(_words()),
         cost=_maybe(_words()),
     ),
     NoticeSaid: st.builds(

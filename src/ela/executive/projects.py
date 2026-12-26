@@ -66,6 +66,7 @@ from ela.domain import (
 )
 from ela.executive.legs import ROOM, ProjectLegs
 from ela.executive.moves import AskUser, CloseStage, Leg, Move, Over, Rest, Wait, next_move, waiting
+from ela.executive.notices import put_off
 from ela.executive.planner import planning_id
 from ela.executive.ringing import ProjectRinger, UserSeen
 from ela.executive.runner import TaskRunner
@@ -402,20 +403,25 @@ class ProjectRoom:
         )
 
     async def waiting(self) -> Waiting:
-        """The questions that wait for the user, of every project, the oldest first. One that a
+        """The questions that wait for the user, of every project, the oldest first, and the hour
+        of the ones ELA did not ring for yet. One that a
         change of the roadmap answered, or of a project that is closed, does not. Of a project that
         cannot be read nobody knows, and it is named."""
         found: list[Question] = []
         unreadable: list[Unreadable] = []
+        hours: dict[ProjectId, datetime] = {}
         for project in await self._projects.all():
             try:
                 of_it = await self._questions_of(project.id)
                 if any(one.answer is None for one in of_it):
                     found.extend(waiting(await self._facts(project.id), of_it))
+                    later = put_off(await self.standing(project.id))
+                    if later is not None and later.until is not None:
+                        hours[project.id] = later.until
             except ProjectUnreadableError as error:
                 unreadable.append(Unreadable(project, error.why))
         found.sort(key=lambda one: one.created_at)
-        return Waiting(tuple(found), tuple(unreadable))
+        return Waiting(tuple(found), tuple(unreadable), hours)
 
     async def _facts(self, project_id: ProjectId) -> tuple[ProjectEvent, ...]:
         with _read(project_id, "what happened to it"):

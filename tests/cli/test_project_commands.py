@@ -9,11 +9,13 @@ import json
 import re
 from collections.abc import AsyncIterator, Callable, Coroutine
 from dataclasses import dataclass, replace
+from datetime import datetime, timedelta
 from pathlib import Path
 from typing import Any
 from uuid import UUID
 
 import pytest
+import typer
 from click.testing import Result
 from typer.testing import CliRunner
 
@@ -21,9 +23,13 @@ from ela.api.projects import ALL_AT_THE_END
 from ela.cli import client, projects
 from ela.cli.app import app as ela_app
 from ela.cli.errors import REFUSED
-from ela.cli.projects import NO_BELL, NOT_SENT, NOTHING, WHERE_THE_PICTURES_ARE
+from ela.cli.projects import NOT_SENT, NOTHING, THE_BELL, WHERE_THE_PICTURES_ARE
+from ela.cli.questions import NOT_CALLED
 from ela.domain import (
     ModelChosen,
+    NoticeReason,
+    NoticeVoice,
+    NoticeWord,
     PhoneSet,
     Picture,
     PictureSize,
@@ -43,6 +49,7 @@ from ela.ports import (
     FileDiff,
     FoundFolder,
     Pictured,
+    ShortAnswer,
     WorkSeen,
 )
 from ela.testing.fakes import FakeLeg
@@ -114,7 +121,7 @@ def of_ela(said: str) -> list[str]:
 # A project and where it stands ------------------------------------------------------------------
 
 
-async def test_a_new_project_says_what_comes_next_and_that_nothing_rings(ela: Terminal) -> None:
+async def test_a_new_project_says_what_comes_next(ela: Terminal) -> None:
     assert (await ela("list")).stdout.strip() == NOTHING
     said = await ela("new", PHRASE)
     (project,) = await ela.served.ela.projects.all()
@@ -122,7 +129,6 @@ async def test_a_new_project_says_what_comes_next_and_that_nothing_rings(ela: Te
     assert said.exit_code == 0
     assert "waits for you: choose its model" in said.stdout
     assert f"next     ela project model {short}" in said.stdout
-    assert NO_BELL in said.stdout
     listed = (await ela("list")).stdout
     assert short in listed and f"  | {PHRASE}" in listed
     assert ela.served.sessions.legs == []
@@ -309,7 +315,7 @@ async def test_the_page_of_the_yes_is_everything_the_yes_is_to(ela: Terminal) ->
     assert f"  | > {PLAN.goal}" in said and f"model: {MODEL}" in said
     assert "\nstages: 4. ELA checks each of them, and nothing else.\n" in said
     assert "npm: from registry.npmjs.org, and nowhere else" in said
-    assert f"note: {ALL_AT_THE_END}" in said and NO_BELL in said
+    assert f"note: {ALL_AT_THE_END}" in said and THE_BELL in said
     assert "without asking" in said and "It stops where" in said
     told_where_it_goes(said)
 
@@ -366,6 +372,71 @@ async def test_the_work_is_changed_stopped_resumed_closed_and_forgotten(ela: Ter
     closed = (await ela("close", project)).stdout
     assert "closed: you closed it" in closed and "next" not in closed
     assert (await ela("forget", project)).stdout.strip() == "deleted 1 record of its sessions"
+
+
+async def test_a_wish_is_asked_for_seen_and_taken_back(ela: Terminal) -> None:
+    project = await ela.proposed()
+    for words, understood in (
+        ("stanotte no", "nothing rings "),
+        ("avvisami quando la tappa 2 è finita", "it rings when stage 2 is finished"),
+        ("avvisami quando mi aspetti", "it rings every time the project waits for you"),
+    ):
+        assert (await ela("wish", project, words)).exit_code == 0
+        shown = plain((await ela("show", project)).stdout)
+        _, _, asked = shown.partition("what you asked of the bell\n")
+        assert understood in asked and f"  | {words}" in asked
+    refused = await ela("wish", project, "fai tu")
+    assert refused.exit_code == REFUSED
+    assert "project.wish_unclear" in refused.stderr and "stanotte no" in refused.stderr
+    whole = json.loads((await ela("show", project, "--json")).stdout)
+    assert len(whole["wishes"]) == 3
+    for one in whole["wishes"]:
+        assert (await ela("unwish", project, one["id"][:8])).exit_code == 0
+    assert "what you asked" not in (await ela("show", project)).stdout
+    gone = await ela("unwish", project, "00000000")
+    assert gone.exit_code == REFUSED and "no wish 00000000" in gone.stderr
+
+
+async def test_what_became_of_a_notice_is_shown_and_the_user_says_how_it_was(
+    ela: Terminal,
+) -> None:
+    at = datetime.now().astimezone() + timedelta(hours=2)
+    put_off = f"AT {at:%Y-%m-%d %H:%M} - dorme\u202e"
+    ela.served.sessions.answers = [ShortAnswer(put_off, None)]
+    project = await ela.proposed()
+    said = (await ela("show", project)).stdout
+    shown = plain(said)
+    whole = json.loads((await ela("show", project, "--json")).stdout)
+    (notice,) = whole["notices"]
+    assert f"bell     {NOT_CALLED.format(whole['hour'])}" in shown
+    assert "a goal and a roadmap are ready" in shown and "when ELA decides again" in shown
+    assert "ELA judged it" in shown and "  | dorme" in shown and "\u202e" not in said
+    assert re.search(r"quiet +a goal and a roadmap are ready", shown)
+    for word, then in (("should-have-rung", "you said: should-have-rung"), ("nothing", "")):
+        assert (await ela("notice", project, notice["id"][:8], word)).exit_code == 0
+        shown = plain((await ela("show", project)).stdout)
+        assert then in shown and ("you said" in shown) is bool(then)
+    wrong = await ela("notice", project, notice["id"][:8], "could-wait")
+    assert wrong.exit_code == REFUSED and "project.not_now" in wrong.stderr
+    twins = [{"id": "12345678-1"}, {"id": "12345678-2"}]
+    with pytest.raises(typer.Exit):
+        projects._one_of(twins, "12345678", "notice")  # noqa: SLF001
+
+
+def test_every_word_of_a_notice_and_of_a_wish_has_its_line() -> None:
+    assert set(projects._REASONS) == set(NoticeReason)  # noqa: SLF001
+    assert set(projects._WISHED) == set(NoticeVoice)  # noqa: SLF001
+    assert {one.name for one in projects.OnANotice} == {*NoticeWord, "NOTHING"}
+    bare: dict[str, Any] = {
+        **{"id": "1" * 36, "since": "x", "happened": "y", "outcome": "RANG", "until": None},
+        **{"pending": False, "reason": "NO_JUDGE", "unjudged": "provider.busy", "why": ""},
+        **{"said": None, "delivered": False},
+    }
+    said = projects._notice(bare)  # noqa: SLF001
+    assert "it rang, and it did not arrive: nobody could judge it (provider.busy)" in said
+    many = projects._notices([bare] * (projects.NOTICES_MOST + 2))  # noqa: SLF001
+    assert "(2 before them, with --json)" in many
+    assert many.count("it rang") == projects.NOTICES_MOST
 
 
 async def test_a_project_is_closed_to_the_phone_and_opened_from_the_terminal(ela: Terminal) -> None:

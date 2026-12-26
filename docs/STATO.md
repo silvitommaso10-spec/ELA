@@ -212,8 +212,8 @@ dimensione del sistema oggi, non la dimensione che aveva quando qualcuno l'ha an
 | Contratti import-linter | **16** | `pyproject.toml` |
 | Port | **40** | i `Protocol` di `src/ela/ports.py` |
 | Capability di produzione | **25** | `production_catalogue()` |
-| Rotte dell'API | **109** | i `router` di `ela.api` |
-| Comandi della CLI | **56** | l'albero Typer di `ela.cli` |
+| Rotte dell'API | **116** | i `router` di `ela.api` |
+| Comandi della CLI | **59** | l'albero Typer di `ela.cli` |
 | Vincoli dichiarati negli ADR | **200** | le sezioni «Vincoli dichiarati» |
 
 <!-- fine del blocco generato: i numeri -->
