@@ -435,6 +435,20 @@ async def test_who_judges_and_says_nothing_has_not_said_yes() -> None:
     assert (await this.open_question()).cause is QuestionCause.STUCK
 
 
+async def test_a_no_of_another_roadmap_is_not_told_to_who_judges_this_one() -> None:
+    """The second stage had a no; then the user asked for another roadmap, and it has another."""
+    no = FakeLeg(end("j", verdict=Verdict(False, "manca la pagina dei dolci")))
+    this = rig(planned(), done(), judged(), done("second"), no, asks(COLOUR))
+    copies(this, "0", "a", "b", "c", "d")
+    project = await this.agreed()
+    this.sessions.ends = [planned(session="planner-2"), done("third"), judged()]
+    await this.says(project, ChangeAsked(words="basta i dolci", by=TOMMASO.id))
+    await this.yes(project)
+    judge = this.sessions.legs[-1]
+    assert judge.trade is LegTrade.CHECK and "number 2" in judge.prompt
+    assert "manca la pagina dei dolci" not in judge.prompt
+
+
 async def test_the_words_of_the_session_that_worked_never_close_a_stage() -> None:
     """The one that works hands over a verdict of its own: it is not its to give."""
     lies = FakeLeg(end(verdict=Verdict(True, "tutto a posto")))
@@ -519,7 +533,7 @@ async def test_no_picture_is_no_yes_and_no_no_and_the_user_is_asked(
     project = await this.agreed()
     question = await this.open_question()
     assert question.cause is QuestionCause.LOOK and question.choices == (FINE,)
-    assert f"could not take a picture of it ({why}" in question.text
+    assert "could not take a picture of it" in question.text and f"\n> {why}" in question.text
     facts = await this.facts(project)
     (fact,) = of(facts, StagePictured)
     assert fact.pictures == () and len(of(facts, StageChecked)) == 2

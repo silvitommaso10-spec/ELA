@@ -24,6 +24,7 @@ from ela.domain import (
     ModelChosen,
     Noticed,
     PhoneSet,
+    PlanProposed,
     PlanWindow,
     Project,
     ProjectEvent,
@@ -49,7 +50,6 @@ __all__ = [
     "Waiting",
     "choices_of",
     "cost_of",
-    "for_the_pictures",
     "model_of",
     "on_the_phone",
     "passed_last",
@@ -170,21 +170,12 @@ def said_of(standing: ProjectStanding) -> Said:
 def _doing(leg: LegBegan, standing: ProjectStanding) -> str:
     if leg.trade is LegTrade.PLAN:
         return "a session writes the goal and the roadmap"
+    if leg.trade is LegTrade.WORK and not leg.session:
+        return "ELA writes the goal and the roadmap down"
     of = f"stage {leg.stage} of {len(_stages(standing.events))}"
     if leg.trade is LegTrade.WORK:
         return f"a session works on {of}"
-    if for_the_pictures(leg, standing.events):
-        return f"ELA takes the pictures of {of}"
-    return f"ELA checks {of}"
-
-
-def for_the_pictures(leg: LegBegan, events: Sequence[ProjectEvent]) -> bool:
-    """Whether the work had passed its check when this leg of a check began. What this very leg said
-    of it does not count: it is still checking, and has not ended."""
-    facts = [one.fact for one in events]
-    works = [one.commit for one in facts if isinstance(one, LegEnded) and one.commit]
-    before = [one for one in facts if isinstance(one, StageChecked) and one.number != leg.number]
-    return before[-1:] != [] and before[-1].passed and works[-1:] == [before[-1].commit]
+    return f"ELA checks {of}" if leg.session else f"ELA takes the pictures of {of}"
 
 
 def model_of(events: Sequence[ProjectEvent]) -> str | None:
@@ -234,19 +225,23 @@ def _stages(events: Sequence[ProjectEvent]) -> tuple[ProjectStage, ...]:
 
 def stages_of(standing: ProjectStanding) -> tuple[StageNow, ...]:
     """The roadmap, stage by stage. The one of now is the first that is not done, and only while
-    there is work on it: before the yes they are all to do."""
+    there is work on it: before the yes they are all to do. **What became of a number belongs to the
+    roadmap it was in**: only a stage that is done keeps what was before the last proposal."""
     events = standing.events
     closed = stages_closed(events)
-    begun = {one.fact.stage for one in events if isinstance(one.fact, LegBegan)}
-    last = {one.fact.stage: one.fact for one in events if isinstance(one.fact, StageChecked)}
+    proposed = [place for place, one in enumerate(events) if isinstance(one.fact, PlanProposed)]
+    ours = events[proposed[-1] :] if proposed else ()
+    begun = {one.fact.stage for one in ours if isinstance(one.fact, LegBegan)}
     found = []
     for number, stage in enumerate(_stages(events), 1):
         now = number == closed + 1 and number in begun
         state = StageState.NOW if now else StageState.TO_DO
         if number <= closed:
             state = StageState.DONE
-        checked = last.get(number)
-        found.append(StageNow(number, stage, state, checked, _pictured(events, checked)))
+        of_it = events if number <= closed else ours
+        checks = [one.fact for one in of_it if isinstance(one.fact, StageChecked)]
+        checked = next((one for one in reversed(checks) if one.stage == number), None)
+        found.append(StageNow(number, stage, state, checked, _pictured(of_it, checked)))
     return tuple(found)
 
 

@@ -25,7 +25,10 @@ __all__ = ["app"]
 app = typer.Typer(no_args_is_help=True, help="What a session on a project asks you (ADR 0083).")
 
 FRAME: Final = "the session that works on this project asks. ELA never asks for a password here"
-OF_ELA: Final = "ELA asks, about the work on this project. It never asks for a password here"
+OF_ELA: Final = (
+    "ELA asks, about the work on this project. A line with > is not its own: it comes from the "
+    "project, or from a session. ELA never asks for a password here"
+)
 NOTHING: Final = "no question is waiting"
 GIVEN: Final = "the work goes on when every question of its session has an answer"
 ONLY_YES: Final = ". Number 1 is the yes, and nothing else is: any other answer is work to do again"

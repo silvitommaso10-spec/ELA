@@ -146,7 +146,14 @@ _DOING: Final[Mapping[LegTrade, str]] = MappingProxyType(
         LegTrade.CHECK: "ELA controlla la tappa {stage} di {stages}",
     }
 )
-_PICTURES: Final = "ELA fa le foto della tappa {stage} di {stages}, che ha passato il controllo"
+_ALONE: Final[Mapping[LegTrade, str]] = MappingProxyType(
+    {
+        LegTrade.WORK: "ELA scrive nel progetto l'obiettivo e la roadmap",
+        LegTrade.CHECK: "ELA fa le foto della tappa {stage} di {stages}, che ha passato il "
+        "controllo",
+    }
+)
+"""What ELA does with no session. The goal and the roadmap are always a session's to propose."""
 _STANDS: Final[Mapping[State, str]] = MappingProxyType(
     {
         State.WORKING: "sta per andare avanti",
@@ -211,12 +218,14 @@ _WISHED: Final[Mapping[NoticeVoice, str]] = MappingProxyType(
 )
 ASKS: Final[Mapping[bool, str]] = MappingProxyType(
     {
-        True: "Lo chiede ELA.",
+        True: "Lo chiede ELA. Una riga che comincia con «>» non è sua: viene dal progetto, o da "
+        "una sessione. Qui ELA non ti chiede mai una password.",
         False: "Lo chiede la sessione che lavora su questo progetto: le parole sono sue. "
         "Qui ELA non ti chiede mai una password.",
     }
 )
-"""The frame of a question, by whether ELA asks it: a session can write anything in its text."""
+"""The frame of a question, by whether ELA asks it: a session can write anything in its text, and
+what ELA asks may quote one."""
 YES_WORDS: Final[Mapping[QuestionCause, str]] = MappingProxyType(
     {
         QuestionCause.LOOK: "Va bene così",
@@ -268,7 +277,7 @@ def now(project: ProjectOut) -> str:
 
 
 def _doing(going: GoingOut, stages: int) -> str:
-    said = _PICTURES if going.pictures else _DOING[going.trade]
+    said = _DOING[going.trade] if going.session else _ALONE[going.trade]
     return said.format(stage=going.stage, stages=stages)
 
 
@@ -354,7 +363,7 @@ def _how_it_ended(one: ReportOut) -> str:
         return "ha proposto l'obiettivo e la roadmap"
     if one.finished:
         return "ha detto che la tappa è finita"
-    return "si è fermata a chiedere" if one.to_choose or one.answered else "senza dire com'è andata"
+    return "si è fermata a chiedere" if one.asked else "senza dire com'è andata"
 
 
 def _titles(titles: Sequence[str], none: str) -> str:

@@ -343,8 +343,7 @@ def _how_it_ended(report: Mapping[str, Any]) -> str:
         return "it proposed the goal and the roadmap"
     if report["finished"]:
         return "it says that the stage is done"
-    asked = report["to_choose"] or report["answered"]
-    return "it stopped to ask" if asked else "it did not say how it went"
+    return "it stopped to ask" if report["asked"] else "it did not say how it went"
 
 
 def _report(reports: Sequence[Mapping[str, Any]]) -> str:

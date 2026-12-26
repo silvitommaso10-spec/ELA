@@ -56,8 +56,9 @@ def commit(letter: str) -> str:
 
 
 def leg(number: int, trade: LegTrade = LegTrade.WORK, **ended: Any) -> tuple[ProjectFact, ...]:
-    """A leg from its beginning to its end; ``stage`` and ``resumed`` are of the beginning."""
-    began = {name: ended.pop(name) for name in ("stage", "resumed") if name in ended}
+    """A leg from its beginning to its end; ``stage``, ``resumed`` and ``session`` are of the
+    beginning."""
+    began = {name: ended.pop(name) for name in ("stage", "resumed", "session") if name in ended}
     return (
         LegBegan(number=number, trade=trade, **{"stage": 1, **began}),
         LegEnded(number=number, **ended),
@@ -85,7 +86,7 @@ def pictured(
     number: int, letter: str, *, stage: int = 2, missing: tuple[str, ...] = (), some: bool = True
 ) -> tuple[ProjectFact, ...]:
     """The leg of the pictures, with what it took."""
-    began, ended = leg(number, LegTrade.CHECK, done=True, stage=stage)
+    began, ended = leg(number, LegTrade.CHECK, done=True, stage=stage, session=False)
     one = Picture(at="index.html", size=PictureSize.PHONE, digest=letter * 64)
     taken = (one,) if some else ()
     said = StagePictured(stage=stage, commit=commit(letter), pictures=taken, missing=missing)

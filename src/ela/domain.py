@@ -1808,13 +1808,15 @@ class ChangeAsked(_Fact):
 
 
 class LegBegan(_Fact):
-    """A leg of a session began: the ``number`` of the project's legs, one after the other."""
+    """A leg began: the ``number`` of the project's legs, one after the other. Without a
+    ``session`` it is ELA alone, and nobody of Claude's is asked anything."""
 
     kind: Literal["LEG_BEGAN"] = "LEG_BEGAN"
     number: Annotated[int, Field(ge=1)]
     trade: LegTrade
     stage: Annotated[int, Field(ge=1)] | None = None
     resumed: _Name | None = None
+    session: bool = True
 
 
 class LegNamed(_Fact):

@@ -142,7 +142,9 @@ def told(
     answers = [one for one in leg.answers if not _is_a_look(one)]
     if answers:
         parts.append(_answers(answers))
-    if looks:
+    if looks and leg.trade is LegTrade.PLAN:
+        parts.append(_before_the_change(closed + 1, looks))
+    elif looks:
         parts.append(_after_a_look(leg.stage, looks))
     elif not begins or answers:
         parts.append(_GO_ON)
@@ -164,6 +166,17 @@ def _after_a_look(stage: int | None, looks: Sequence[Question]) -> str:
         "If they ask for something, do it, commit it, and then say `done`: it is all checked "
         "again. If there is nothing to change, say so with `done`, at once. What you write in your "
         "text closes nothing: only `done`."
+    )
+
+
+def _before_the_change(stage: int, looks: Sequence[Question]) -> str:
+    """The same words, when the user then asked for another roadmap and no session had worked on
+    them: they are in the new one, or they are nowhere."""
+    wrote = "\n\n".join(str(one.answer) for one in looks)
+    return (
+        f"Before that the person had looked at stage {stage} as it is now, and wrote:\n\n{wrote}"
+        "\n\nNobody has worked on this: what they ask for there has to be in what you propose, "
+        "unless they took it back."
     )
 
 

@@ -244,7 +244,7 @@ async def test_how_the_last_session_ended_is_said_whatever_it_was(ela: Terminal)
     await ela("model", broken, MODEL, "--confirm")
     assert re.search(rf"ended +{NO_FENCE}\n", plain((await ela("show", broken)).stdout))
     one = json.loads((await ela("show", project, "--json")).stdout)["reports"][0]
-    silent = {**one, "to_choose": [], "slept": 600.0}
+    silent = {**one, "asked": False, "slept": 600.0}  # what waits is ELA's own question
     told = projects._report([silent])  # noqa: SLF001
     assert "it did not say how it went" in told and "the Mac slept 10" in told
 

@@ -814,8 +814,16 @@ def report(**what: Any) -> ReportOut:
             "finished": False,
         },
         **{"began": "2026-12-26T10:00:00Z", "ended": "2026-12-26T10:05:00Z", "commit": None},
-        **{"checked": None, "done": (), "left": ("a", "b"), "to_choose": (), "answered": 0},
-        **{"choices": (), "windows": (), "cost": None, "worked": 300.0, "slept": 0.0, "says": ""},
+        **{"checked": None, "done": (), "left": ("a", "b"), "asked": False, "to_choose": ()},
+        **{
+            "answered": 0,
+            "choices": (),
+            "windows": (),
+            "cost": None,
+            "worked": 300.0,
+            "slept": 0.0,
+            "says": "",
+        },
         **{"quiet": ()},
     }
     return ReportOut(**{**bare, **what})
@@ -825,7 +833,8 @@ def report(**what: Any) -> ReportOut:
     ("what", "name", "said"),
     [
         ({}, "Com'è finita", "senza dire com'è andata"),
-        ({"answered": 1}, "Com'è finita", "si è fermata a chiedere"),
+        ({"asked": True}, "Com'è finita", "si è fermata a chiedere"),
+        ({"answered": 1}, "Com'è finita", "senza dire com'è andata"),
         ({"reason": "project.silent"}, "Com'è finita", "non come doveva: project.silent"),
         ({"finished": True}, "Il suo controllo", "non c'è ancora"),
         ({"checked": False}, "Il suo controllo", "non passato"),
@@ -886,26 +895,31 @@ def test_every_word_there_can_be_has_its_words() -> None:
     assert set(project_words.STAGE_WORDS) == set(StageState)
     for needs in Needed:
         assert project_words.now(out(state=State.WAITS_FOR_YOU, needs=needs))
-    for trade in LegTrade:
-        assert project_words.now(out(going=GoingOut(trade=trade, stage=2, pictures=False)))
+    legs = [(trade, True) for trade in LegTrade]
+    for trade, session in [*legs, (LegTrade.WORK, False), (LegTrade.CHECK, False)]:
+        assert project_words.now(out(going=GoingOut(trade=trade, stage=2, session=session)))
     assert set(project_words.SIZES) == set(PictureSize)
 
 
 @pytest.mark.parametrize(
     ("what", "said"),
     [
-        ({"going": GoingOut(trade=LegTrade.WORK, stage=2, pictures=False)}, "alla tappa 2 di 3"),
+        ({"going": GoingOut(trade=LegTrade.WORK, stage=2, session=True)}, "alla tappa 2 di 3"),
         (
-            {"going": GoingOut(trade=LegTrade.CHECK, stage=2, pictures=False)},
+            {"going": GoingOut(trade=LegTrade.CHECK, stage=2, session=True)},
             "ELA controlla la tappa 2 di 3",
         ),
         (
-            {"going": GoingOut(trade=LegTrade.CHECK, stage=2, pictures=True)},
+            {"going": GoingOut(trade=LegTrade.CHECK, stage=2, session=False)},
             "ELA fa le foto della tappa 2 di 3",
         ),
         (
-            {"going": GoingOut(trade=LegTrade.PLAN, stage=None, pictures=False)},
+            {"going": GoingOut(trade=LegTrade.PLAN, stage=None, session=True)},
             "scrive l'obiettivo e la roadmap",
+        ),
+        (
+            {"going": GoingOut(trade=LegTrade.WORK, stage=None, session=False)},
+            "ELA scrive nel progetto l'obiettivo e la roadmap",
         ),
         ({}, "sta per andare avanti"),
         ({"state": State.DONE}, "ogni tappa è fatta"),
@@ -934,7 +948,7 @@ async def test_what_goes_now_is_what_the_route_says(served: Served, mac: AsyncCl
     assert (await shown(served, project))["going"] == {
         "trade": "WORK",
         "stage": 1,
-        "pictures": False,
+        "session": True,
     }
     seen = text_of(await page(mac, "/console/project", id=project))
     assert "lavora una sessione lavora alla tappa 1 di 2" in seen

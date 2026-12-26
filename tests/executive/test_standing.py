@@ -114,30 +114,41 @@ def test_every_stage_done_is_done_and_not_before() -> None:
 
 
 def test_what_goes_now_is_said_with_its_stage() -> None:
-    def doing(trade: LegTrade, stage: int | None) -> str:
-        return said(*AGREED, going=LegBegan(number=9, trade=trade, stage=stage)).what
+    def doing(trade: LegTrade, stage: int | None, session: bool = True) -> str:
+        leg = LegBegan(number=9, trade=trade, stage=stage, session=session)
+        return said(*AGREED, going=leg).what
 
     assert doing(LegTrade.PLAN, None) == "a session writes the goal and the roadmap"
     assert doing(LegTrade.WORK, 1) == "a session works on stage 1 of 2"
     assert doing(LegTrade.CHECK, 2) == "ELA checks stage 2 of 2"
+    # ELA alone: the pictures, and the two files — which may be of no stage, when they are all done.
+    assert doing(LegTrade.CHECK, 2, False) == "ELA takes the pictures of stage 2 of 2"
+    for stage in (1, None):
+        assert doing(LegTrade.WORK, stage, False) == "ELA writes the goal and the roadmap down"
 
 
-def test_a_leg_for_the_pictures_is_not_said_to_check() -> None:
-    def doing(*facts: Any) -> str:
-        going = LegBegan(number=6, trade=LegTrade.CHECK, stage=2)
-        return said(*AGREED, *CLOSED, *facts, going, going=going).what
+def test_a_check_is_a_check_whatever_was_checked_before_it() -> None:
+    """The second stage was said to be done with no new commit: what is checked is the very commit
+    the first one passed on, and no picture is taken of it."""
+    going, yes, _ = checked(5, "a", stage=2)
+    for facts in ((), (yes,)):
+        one = said(*AGREED, *CLOSED, *worked(4, "a", stage=2), going, *facts, going=going)
+        assert one.what == "ELA checks stage 2 of 2"
 
-    work, passed = worked(4, "b", stage=2), checked(5, "b", stage=2)
-    assert doing(*work) == "ELA checks stage 2 of 2"
-    assert doing(*work, *passed) == "ELA takes the pictures of stage 2 of 2"
-    assert (
-        doing(*work, *checked(5, "b", stage=2, passed=False, why="no")) == "ELA checks stage 2 of 2"
-    )
-    assert doing(*work, *passed, *worked(7, "c", stage=2)) == "ELA checks stage 2 of 2"
-    # One that has just said yes is still checking, until it ends.
-    going, yes, _ = checked(6, "b", stage=2)
-    one = said(*AGREED, *CLOSED, *work, going, yes, going=going)
-    assert one.what == "ELA checks stage 2 of 2"
+
+def test_a_stage_of_a_new_roadmap_has_nothing_of_the_one_that_had_its_number() -> None:
+    """The second stage passed, and was looked at; then the user asked for another roadmap."""
+    second = (*worked(4, "b", stage=2), *checked(5, "b", stage=2), *pictured(6, "b"))
+    before = (*AGREED, *CLOSED, *second)
+    assert stages_of(standing(*before))[1].pictured is not None
+    again = (ChangeAsked(words="another", by=USER), PROPOSED)
+    one, two = stages_of(standing(*before, *again))
+    assert (one.state, one.checked is not None) == (StageState.DONE, True)
+    assert (two.state, two.checked, two.pictured) == (StageState.TO_DO, None, None)
+    # Until there is another, the one on the page is the old one, with what became of it.
+    assert stages_of(standing(*before, *again[:1]))[1].checked is not None
+    work = LegBegan(number=8, trade=LegTrade.WORK, stage=2)
+    assert stages_of(standing(*before, *again, work))[1].state is StageState.NOW
 
 
 def test_the_pictures_of_a_stage_are_of_the_commit_that_passed_and_of_no_other() -> None:

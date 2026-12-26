@@ -40,6 +40,7 @@ from ela.domain import (
     LegNamed,
     LegTrade,
     ModelChosen,
+    PlanApproved,
     PlanProposed,
     PlanWritten,
     Project,
@@ -250,8 +251,7 @@ class ProjectLegs:
         came to nothing, and unwritten it would be tried for ever."""
         events = await self._projects.events(project.id)
         number = 1 + sum(isinstance(one.fact, LegBegan) for one in events)
-        began = LegBegan(number=number, trade=move.trade, stage=move.stage, resumed=move.resume)
-        await self.note(project.id, began, leg=number)
+        await self.note(project.id, _begins(number, move), leg=number)
         message = f"its task ended {how} before it began"
         ended = LegEnded(number=number, session_id=move.resume, code=SESSION_BROKE, message=message)
         await self.note(project.id, ended, leg=number, code=SESSION_BROKE)
@@ -264,11 +264,7 @@ class ProjectLegs:
         number = 1 + sum(isinstance(one.fact, LegBegan) for one in events)
         going = _Going(project, move, number, events, session=move.resume)
         begun, ticked = self._clock.now(), self._ticks()
-        await self.note(
-            project.id,
-            LegBegan(number=number, trade=move.trade, stage=move.stage, resumed=move.resume),
-            leg=number,
-        )
+        await self.note(project.id, _begins(number, move), leg=number)
         error: ErrorMetadata | None = None
         try:
             await self._trade(going)
@@ -645,10 +641,23 @@ class ProjectLegs:
         )
 
 
+def _begins(number: int, move: Leg) -> LegBegan:
+    return LegBegan(
+        number=number,
+        trade=move.trade,
+        stage=move.stage,
+        resumed=move.resume,
+        session=move.session,
+    )
+
+
 def _no_before(events: Sequence[ProjectEvent], stage: int) -> StageChecked | None:
-    """The last no this stage had."""
+    """The last no this stage had, in the roadmap the user said yes to: in another one its number
+    was of something else."""
     for event in reversed(events):
         fact = event.fact
+        if isinstance(fact, PlanApproved):
+            return None
         if isinstance(fact, StageChecked) and fact.stage == stage and not fact.passed:
             return fact
     return None

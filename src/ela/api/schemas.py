@@ -139,7 +139,6 @@ from ela.executive.standing import (
     Waiting,
     choices_of,
     cost_of,
-    for_the_pictures,
     model_of,
     on_the_phone,
     passed_last,
@@ -495,20 +494,19 @@ class NoticeWordIn(BaseModel):
 
 
 class GoingOut(BaseModel):
-    """What goes now, in numbers: whose trade the leg is, of which stage, and whether it is there
-    for the ``pictures`` of work that passed."""
+    """What goes now: whose trade the leg is, of which stage, and whether it is a ``session`` or ELA
+    alone, who takes the pictures of work that passed, or writes the two files down."""
 
     trade: LegTrade
     stage: int | None
-    pictures: bool
+    session: bool
 
     @classmethod
     def of(cls, standing: ProjectStanding) -> GoingOut | None:
         leg = standing.going
         if leg is None:
             return None
-        pictures = leg.trade is LegTrade.CHECK and for_the_pictures(leg, standing.events)
-        return cls(trade=leg.trade, stage=leg.stage, pictures=pictures)
+        return cls(trade=leg.trade, stage=leg.stage, session=leg.session)
 
 
 class ProjectOut(BaseModel):
@@ -729,6 +727,7 @@ class ReportOut(BaseModel):
     checked: bool | None
     done: tuple[str, ...]
     left: tuple[str, ...]
+    asked: bool
     to_choose: tuple[UUID, ...]
     answered: int
     choices: tuple[SessionChoice, ...]

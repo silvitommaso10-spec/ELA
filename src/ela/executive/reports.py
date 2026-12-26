@@ -7,7 +7,8 @@ what the session wrote, whoever reads it.
 A report is no fact and is kept nowhere: it is read from the facts of the project, so it cannot say
 something else. **The reports divide the whole story**: each one goes from the beginning of a
 session that plans or works to the beginning of the next, and what ELA did in between — the check,
-the pictures — is of the session it was about. So what they cost adds up to what the project does.
+the pictures, the two files — is of the session it was about. So what they cost adds up to what the
+project does.
 """
 
 from __future__ import annotations
@@ -47,8 +48,9 @@ class Report:
     and the roadmap, and ``finished`` whether it said that its stage is: ``checked`` is what counts
     of that. ``done`` and ``left`` are the titles of the stages, as they were when the next session
     began.
-    ``to_choose`` are the questions that were asked meanwhile and still wait, ``answered`` how many
-    do not. ``worked`` and ``slept`` are seconds: the Mac's sleep is not work. ``quiet`` is what did
+    ``asked`` is whether the session itself asked something. ``to_choose`` are the questions that
+    were asked meanwhile, by it or by ELA, and still wait; ``answered`` how many somebody answered.
+    ``worked`` and ``slept`` are seconds: the Mac's sleep is not work. ``quiet`` is what did
     not ring of what happened from its beginning to the next one's, with why and since when."""
 
     trade: LegTrade
@@ -62,6 +64,7 @@ class Report:
     checked: StageChecked | None
     done: tuple[str, ...]
     left: tuple[str, ...]
+    asked: bool
     to_choose: tuple[Question, ...]
     answered: int
     choices: tuple[SessionChoice, ...]
@@ -87,7 +90,7 @@ def reports_of(standing: ProjectStanding) -> tuple[Report, ...]:
 
 def _begins(events: Sequence[ProjectEvent]) -> list[int]:
     """Where in the story each session begins. The legs of the same one that follow each other are
-    one, and a leg that never said its name is one by itself."""
+    one, and a leg that never said its name is one by itself; one of ELA alone is of none."""
     names = {
         one.fact.number: one.fact.session_id
         for one in events
@@ -97,13 +100,18 @@ def _begins(events: Sequence[ProjectEvent]) -> list[int]:
     last: tuple[LegTrade, int | None, str] | None = None
     for place, event in enumerate(events):
         leg = event.fact
-        if not isinstance(leg, LegBegan) or leg.trade is LegTrade.CHECK:
+        if not isinstance(leg, LegBegan) or not _tells(leg):
             continue
         name = names.get(leg.number) or leg.resumed or f"leg {leg.number}"
         if (leg.trade, leg.stage, name) != last:
             begins.append(place)
         last = (leg.trade, leg.stage, name)
     return begins
+
+
+def _tells(leg: LegBegan) -> bool:
+    """Whether there is a report of it: a session that plans or works."""
+    return leg.session and leg.trade is not LegTrade.CHECK
 
 
 def _quiet(events: Sequence[ProjectEvent], begins: Sequence[int]) -> dict[int, list[Told]]:
@@ -124,14 +132,15 @@ def _report(
 ) -> Report | None:
     events, of_it = standing.events[:end], standing.events[begin:end]
     facts = [one.fact for one in of_it]
-    legs = [one for one in facts if isinstance(one, LegBegan) and one.trade is not LegTrade.CHECK]
+    legs = [one for one in facts if isinstance(one, LegBegan) and _tells(one)]
     ends = {one.fact.number: (one.at, one.fact) for one in of_it if isinstance(one.fact, LegEnded)}
     if legs[-1].number not in ends:
         return None
     ended, last = ends[legs[-1].number]
-    checks = [one for one in facts if isinstance(one, StageChecked)]
-    asked = {one for _, leg in ends.values() for one in leg.asked}
-    asked |= {one.question_id for one in facts if isinstance(one, StageStopped)}
+    works = [leg.commit for _, leg in ends.values() if leg.commit is not None]
+    checks = [one for one in facts if isinstance(one, StageChecked) and works[-1:] == [one.commit]]
+    theirs = {one for _, leg in ends.values() for one in leg.asked}
+    asked = theirs | {one.question_id for one in facts if isinstance(one, StageStopped)}
     still = {one.id for one in waiting(standing.events, standing.questions)}
     proposed = plan_of(events)
     titles = () if proposed is None else tuple(one.title for one in proposed.plan.stages)
@@ -149,8 +158,9 @@ def _report(
         checked=checks[-1] if checks else None,
         done=titles[:closed],
         left=titles[closed:],
+        asked=bool(theirs),
         to_choose=tuple(one for one in standing.questions if one.id in asked & still),
-        answered=len(asked - still),
+        answered=sum(one.id in asked and one.answer is not None for one in standing.questions),
         choices=choices_of(of_it),
         windows=windows_of(of_it),
         cost=_added(standing, begin, end),

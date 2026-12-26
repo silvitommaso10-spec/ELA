@@ -61,6 +61,17 @@ def test_the_words_after_a_look_are_told_for_what_they_are(begins: bool) -> None
     assert "question 1" in both and "verde" in both and "\n\npiù grande\n\n" in both
 
 
+@pytest.mark.parametrize("begins", [False, True])
+def test_the_words_after_a_look_go_into_the_roadmap_when_it_is_written_again(begins: bool) -> None:
+    """The user looked at the second stage, wrote what to change, and before a session worked on it
+    asked for another roadmap: the one that plans has no stage, and no `done`."""
+    leg = replace(PLANS, answers=(looks("più grande"),), change="aggiungi i dolci")
+    words = say(leg, begins, closed=1)
+    assert "looked at stage 2" in words and "\n\npiù grande\n\n" in words
+    assert "`done`" not in words and "None" not in words and "aggiungi i dolci" in words
+    assert "has to be in what you propose" in words and "The question:" not in words
+
+
 def test_one_that_works_is_told_that_its_text_closes_nothing() -> None:
     """The second turn of 2026-12-26 had heard «go on from where you stopped», and nothing else."""
     assert "`done`" in say(WORKS, False) and "`done`" not in say(PLANS, False)

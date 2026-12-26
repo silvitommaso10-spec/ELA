@@ -284,6 +284,7 @@ _facts: dict[type[BaseModel], st.SearchStrategy[Any]] = {
         trade=st.sampled_from(LegTrade),
         stage=_maybe(_numbers),
         resumed=_maybe(_words()),
+        session=st.booleans(),
     ),
     LegNamed: st.builds(LegNamed, number=_numbers, session_id=_words()),
     LegEnded: st.builds(

@@ -92,6 +92,42 @@ def test_what_ela_did_after_a_session_is_of_that_session() -> None:
     assert (answered.done, answered.left) == ((ONE.title, TWO.title), ())
 
 
+def test_the_check_in_a_report_is_of_the_last_work_and_of_no_work_before_it() -> None:
+    """It passed, the user asked for something more, and the same session made it: that yes was of
+    what was there before. The other way round it is a no that was put right already."""
+    more = worked(6, "b", session="worker", resumed="worker")
+    for passed in (True, False):
+        first = checked(3, "a", passed=passed, why="" if passed else "no")
+        (one, _) = reports(*AGREED, WRITTEN, *worked(2, "a"), *first, *more)
+        assert (one.commit, one.checked) == (commit("b"), None)
+        (one, _) = reports(*AGREED, WRITTEN, *worked(2, "a"), *first, *more, *checked(7, "b"))
+        assert one.checked is not None and one.checked.commit == commit("b")
+    # A session that was heard and changed nothing has the yes of the very same work.
+    same = worked(6, "a", session="worker", resumed="worker")
+    (one, _) = reports(*AGREED, WRITTEN, *worked(2, "a"), *checked(3, "a"), *same)
+    assert one.checked is not None and one.checked.passed
+
+
+def test_what_ela_writes_by_itself_is_no_session_and_its_check_is_of_the_one_before() -> None:
+    """The two files put back, on a commit of ELA's: no session said anything there."""
+    alone = leg(3, session=False, done=True, commit=commit("b"))
+    (one, _) = reports(*AGREED, *worked(2, "a"), *alone, *checked(4, "b"))
+    assert (one.commit, one.says) == (commit("a"), "")
+    assert one.checked is not None and one.checked.commit == commit("b")
+    assert len(reports(*AGREED, *alone)) == 1
+
+
+def test_a_session_asked_only_if_it_did() -> None:
+    """ELA stopped it after too many tries: the question is ELA's."""
+    stuck = question(9, cause=QuestionCause.STUCK, session="ela")
+    stops = StageStopped(cause=QuestionCause.STUCK, question_id=stuck.id, stage=1)
+    (one, _) = reports(*AGREED, WRITTEN, *leg(2, session_id="worker"), stops, asked=[stuck])
+    assert (one.asked, one.to_choose) == (False, (stuck,))
+    asks = leg(2, session_id="worker", asked=(question(9).id,))
+    (one, _) = reports(*AGREED, WRITTEN, *asks, asked=[question(9)])
+    assert one.asked
+
+
 def test_a_session_that_goes_on_is_one_and_another_is_another() -> None:
     """The same session asked, heard the answer and went on: one report. The third try begins a new
     one, on the same stage: two."""
@@ -157,13 +193,15 @@ def test_what_a_session_chose_and_where_the_plan_was_are_of_its_report() -> None
     assert (new.choices, new.windows) == ((), ())
 
 
-def test_a_question_that_a_change_answered_waits_no_more() -> None:
+def test_a_question_that_waits_no_more_was_answered_only_if_somebody_did() -> None:
     asks = leg(2, session_id="worker", asked=(question(9).id,))
     change = ChangeAsked(words="cambia", by=USER)
     waits, _ = reports(*AGREED, WRITTEN, *asks, asked=[question(9)])
     gone, _ = reports(*AGREED, WRITTEN, *asks, change, asked=[question(9)])
     assert (len(waits.to_choose), waits.answered) == (1, 0)
-    assert (gone.to_choose, gone.answered) == ((), 1)
+    assert (gone.to_choose, gone.answered) == ((), 0)
+    given, _ = reports(*AGREED, WRITTEN, *asks, change, asked=[question(9, "sì")])
+    assert (given.to_choose, given.answered) == ((), 1)
 
 
 def test_a_question_that_waits_is_of_the_session_that_asked_it_and_of_no_other() -> None:
