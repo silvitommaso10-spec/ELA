@@ -133,6 +133,8 @@ class Rig:
     seen: UserSeen = field(default_factory=UserSeen)
     wanting: ErrorMetadata | None = None
     """What the Mac wants for: the test changes it."""
+    stopping: asyncio.Event = field(default_factory=asyncio.Event)
+    """The stop of ELA, which a signal raises before anybody closes the room."""
 
     def __post_init__(self) -> None:
         old, door = self.before, Door()
@@ -168,6 +170,7 @@ class Rig:
             seen=self.seen,
             sleep=self._sleep,
             ticks=lambda: 0.0,
+            stopping=self.stopping,
         )
         self.room.bind(runner=self.w.runner, verifiers=self.w.verifiers)
 

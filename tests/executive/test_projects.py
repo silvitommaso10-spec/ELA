@@ -45,6 +45,7 @@ from ela.permissions.capabilities import PROJECT_CHECK, PROJECT_PLAN, PROJECT_WO
 from ela.ports import (
     BATTERY_LOW,
     DISK_FULL,
+    FENCE_NOT_HELD,
     LIMITS_REACHED,
     LOGIN_EXPIRED,
     NOT_CLOSED,
@@ -768,6 +769,25 @@ async def test_ela_closing_ends_the_leg_writes_its_end_and_begins_nothing() -> N
     this.room.wake(project)
     await this.quiet()
     assert len(this.sessions.legs) == 2
+    again = this.reborn(done(), judged())
+    await again.room.at_start()
+    await again.quiet()
+    assert again.sessions.legs[0].trade is LegTrade.WORK
+
+
+async def test_a_stand_in_that_ends_with_ela_is_not_a_fence_that_does_not_hold() -> None:
+    """The signal comes a while before anybody closes the room, and stops the proof of the fence
+    too: the user would find, at the next start, something to mend that was never broken."""
+    this, project = await going()
+    this.sessions.ends = [broke(FENCE_NOT_HELD, None)]
+    held = this.sessions.held
+    assert held is not None
+    this.stopping.set()
+    held.set()
+    await this.quiet()
+    assert ended(await this.facts(project)) == [None, SESSION_STOPPED]
+    assert len(this.sessions.legs) == 2, "nothing begins from the signal on"
+    await this.room.stopped()
     again = this.reborn(done(), judged())
     await again.room.at_start()
     await again.quiet()

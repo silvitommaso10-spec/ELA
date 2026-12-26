@@ -2040,7 +2040,8 @@ class NoticeOutcome(StrEnum):
 
 
 class NoticeReason(StrEnum):
-    """Why, in a word of ELA's. Only :attr:`JUDGED` has a sentence, and it is the judge's."""
+    """Why, in a word of ELA's. The sentence there may be is of the one who judged, and stays with
+    what became of the judgement."""
 
     JUDGED = "JUDGED"
     ASKED = "ASKED"
@@ -2057,6 +2058,12 @@ class NoticeReason(StrEnum):
     """There is nothing to ring."""
     ANOTHER = "ANOTHER"
     """A stage that came after is finished too."""
+    YOURS = "YOURS"
+    """The user closed the stage, with their own yes to what they saw."""
+    OVER = "OVER"
+    """It was over before who judged it had answered."""
+    NOT_ARRIVED = "NOT_ARRIVED"
+    """It was rung for, and the ring did not arrive: it is rung for again."""
 
 
 class NoticeWord(StrEnum):
@@ -2101,9 +2108,9 @@ class NoticeCard(_DomainModel):
 
 class Noticed(_Fact):
     """What ELA did about something the user may want to be told: ``about`` is the fact it is of.
-    ``until`` is the hour of one that was put off, ``delivered`` whether the bell that rang arrived,
-    ``why`` the sentence of the one who judged — a session's words, content from outside —, and
-    ``unjudged`` the code of why nobody did."""
+    **One that rang arrived**: a ring that did not is put off, and ``until`` is the hour of the next
+    look. ``why`` is the sentence of the one who judged — a session's words, content from outside
+    —, and ``unjudged`` the code of why nobody did."""
 
     kind: Literal["NOTICED"] = "NOTICED"
     about: ProjectEventId
@@ -2112,7 +2119,6 @@ class Noticed(_Fact):
     reason: NoticeReason
     card: NoticeCard
     until: UtcDatetime | None = None
-    delivered: bool | None = None
     why: Annotated[str, Field(max_length=LINE_CHARS)] = ""
     unjudged: _Name | None = None
     cost: _Name | None = None
@@ -2121,8 +2127,6 @@ class Noticed(_Fact):
     def _an_hour_is_of_what_was_put_off(self) -> Noticed:
         if (self.until is not None) != (self.outcome is NoticeOutcome.LATER):
             raise ValueError("what is put off has its hour, and nothing else has one")
-        if (self.delivered is not None) != (self.outcome is NoticeOutcome.RANG):
-            raise ValueError("only of a bell that rang one says whether it arrived")
         return self
 
 

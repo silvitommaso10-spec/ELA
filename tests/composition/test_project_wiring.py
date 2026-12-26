@@ -26,7 +26,7 @@ from ela.infrastructure.machine.fences.session import FencedProjectSession, NoPr
 from ela.infrastructure.machine.fences.starter import profile_text
 from ela.infrastructure.machine.fences.voices import must_be_open, must_be_shut
 from ela.infrastructure.machine.fences.workshop import Workshop
-from ela.ports import NO_FENCE, ProjectSession
+from ela.ports import NO_FENCE, SESSION_STOPPED, ProjectSession
 from ela.testing.fakes import FakeProjectSession
 from tests.composition.support import create_schema, database_url, declare
 from tests.infrastructure.machine.fences.support import ScriptedKernel
@@ -177,6 +177,24 @@ async def test_ela_closing_ends_the_work_while_there_is_a_database_to_write_it_i
     finally:
         await after.aclose()
     assert AuditEventType.PROJECT_SESSION_ENDED in kinds
+
+
+async def test_the_signal_that_stops_ela_stops_the_projects_before_they_are_closed(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    declare(monkeypatch, tmp_path)
+    await create_schema(database_url(tmp_path))
+    monkeypatch.setattr(root, "project_sessions", lambda *_: FakeProjectSession())
+    ela = await build(Settings.load())
+    try:
+        project = await ela.projects.begin("make a page", None)
+        assert not isinstance(project, ErrorMetadata), project
+        assert await ela.projects.diff(project, whole=False) == ()  # the control
+        ela.stopping.set()
+        refused = await ela.projects.diff(project, whole=False)
+        assert isinstance(refused, ErrorMetadata) and refused.code == SESSION_STOPPED
+    finally:
+        await ela.aclose()
 
 
 async def test_a_start_up_ends_what_a_crash_left_of_the_projects(ela: Ela) -> None:

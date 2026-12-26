@@ -430,10 +430,13 @@ def test_every_word_of_a_notice_and_of_a_wish_has_its_line() -> None:
     bare: dict[str, Any] = {
         **{"id": "1" * 36, "since": "x", "happened": "y", "outcome": "RANG", "until": None},
         **{"pending": False, "reason": "NO_JUDGE", "unjudged": "provider.busy", "why": ""},
-        **{"said": None, "delivered": False},
+        **{"said": None},
     }
     said = projects._notice(bare)  # noqa: SLF001
-    assert "it rang, and it did not arrive: nobody could judge it (provider.busy)" in said
+    assert "it rang: nobody could judge it (provider.busy)" in said
+    lost = {"outcome": "LATER", "until": "z", "pending": True, "reason": "NOT_ARRIVED"}
+    again = projects._notice({**bare, **lost, "unjudged": None})  # noqa: SLF001
+    assert "put off to z, when ELA rings again: a ring for it did not arrive" in again
     many = projects._notices([bare] * (projects.NOTICES_MOST + 2))  # noqa: SLF001
     assert "(2 before them, with --json)" in many
     assert many.count("it rang") == projects.NOTICES_MOST
@@ -456,7 +459,8 @@ async def test_a_refusal_is_said_with_its_reason(ela: Terminal) -> None:
 
 
 async def test_the_diff_is_shown_file_by_file(ela: Terminal) -> None:
-    project = await ela.born()
+    project = await ela.proposed(done(), judged(), done("second"), judged())
+    await ela("yes", project, "--confirm")
     assert (await ela("diff", project)).stdout.strip() == "nothing changed"
     asked: list[bool] = []
 

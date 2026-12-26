@@ -414,7 +414,7 @@ async def test_an_answer_that_is_none_answers_nothing(served: Served, mac: Async
 async def test_the_diff_is_text_that_is_only_read_and_says_what_is_left_out(
     served: Served, mac: AsyncClient
 ) -> None:
-    project = await born(served)
+    project = await agreed(served, done(), judged(), done("second"), judged())
     wants: list[bool] = []
 
     async def diff(_: ProjectId, commit: str | None = None, *, whole: bool = False) -> Any:

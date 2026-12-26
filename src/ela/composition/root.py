@@ -1146,6 +1146,7 @@ async def build(
             ground=project_ground(settings, charge_reading(platform.system())),
             bell=rings,
             seen=seen,
+            stopping=stopping,
         )
         # The room of the pages a task keeps between two of its steps (M13.10, ADR 0065 §3):
         # before the tools, which are handed it, and receiving nothing after — it hears a task end

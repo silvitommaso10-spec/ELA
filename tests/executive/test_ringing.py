@@ -6,6 +6,8 @@ from __future__ import annotations
 import asyncio
 from datetime import timedelta
 
+import pytest
+
 from ela.domain import (
     AuditEventType,
     ErrorMetadata,
@@ -22,12 +24,20 @@ from ela.domain import (
     NoticeWished,
     NoticeWord,
     PhoneSet,
+    ProjectEvent,
     ProjectId,
     QuestionCause,
 )
 from ela.executive.notices import OUT_OF_FORM, RING_OR_NOT
 from ela.executive.standing import State, said_of
-from ela.ports import BATTERY_LOW, LIMITS_REACHED, LOGIN_EXPIRED, AskedQuestion, ShortAnswer
+from ela.ports import (
+    BATTERY_LOW,
+    FENCE_NOT_HELD,
+    LIMITS_REACHED,
+    LOGIN_EXPIRED,
+    AskedQuestion,
+    ShortAnswer,
+)
 from ela.testing.fakes import FakeBell
 from tests.executive.rig import SAID, TOMMASO, Rig, asks, broke, done, judged, planned, rig
 
@@ -56,7 +66,7 @@ async def test_the_session_that_judges_hears_the_card_alone_and_the_phone_rings(
         assert word not in card
     (one,) = await told(ela, project)
     assert (one.what, one.outcome, one.reason) == (NoticeWhat.ROADMAP, RANG, NoticeReason.JUDGED)
-    assert (one.why, one.cost, one.delivered) == ("aspetta il suo sì", "0.01", True)
+    assert (one.why, one.cost) == ("aspetta il suo sì", "0.01")
     assert ela.bell.said == [YOU]
 
 
@@ -77,14 +87,54 @@ async def test_the_audit_says_that_it_rang_and_no_word_of_who_judged() -> None:
     assert (noted["fact"], noted["outcome"], noted["reason"]) == ("NOTICED", "RANG", "JUDGED")
 
 
-async def test_a_bell_that_does_not_arrive_is_written_and_is_not_rung_again() -> None:
+async def test_a_ring_that_does_not_arrive_is_rung_again_until_one_does() -> None:
+    """The network was down, or the provider was: a question that rang nowhere has not rung."""
     ela = rig(planned())
+    ela.sessions.answers = [ShortAnswer("NOW - aspetta il suo sì", "0.01")]
     ela.bell.delivers = False
     project = await ela.chosen()
+    (lost,) = await told(ela, project)
+    assert (lost.outcome, lost.reason, lost.why) == (
+        LATER,
+        NoticeReason.NOT_ARRIVED,
+        "aspetta il suo sì",
+    )
+    assert lost.until == ela.w.now + timedelta(minutes=5)
+    await ela.later(minutes=5)
+    ela.bell.delivers = True
+    await ela.later(minutes=10)
+    first, second, last = await told(ela, project)
+    assert (first, second.reason) == (lost, NoticeReason.NOT_ARRIVED)
+    assert (last.outcome, last.reason) == (RANG, NoticeReason.NOT_ARRIVED)
+    assert ela.bell.said == [YOU] * 3 and len(ela.sessions.questioned) == 1, "judged once"
+    rows = await ela.rows(AuditEventType.BELL_RUNG)
+    assert [one.payload["delivered"] for one in rows] == [False, False, True]
+    await ela.later(hours=12)
+    assert len(ela.bell.said) == 3
+
+
+async def test_what_cannot_be_written_is_not_rung_nor_judged_again() -> None:
+    """The disk was full: the bell had rung, and it is the fact that is tried again."""
+    ela = rig(planned())
+    ela.sessions.answers = [ShortAnswer("NOW - subito", "0.01")]
+    kept, full = ela.projects.note, [True]
+
+    async def note(event: ProjectEvent) -> None:
+        if isinstance(event.fact, Noticed) and full:
+            raise OSError("no space left on the device")
+        await kept(event)
+
+    ela.projects.note = note  # type: ignore[method-assign]
+    project = await ela.chosen()
+    for _ in range(3):
+        await ela.later(minutes=1)
+    assert ela.bell.said == [YOU] and await told(ela, project) == []
+    full.clear()
+    await ela.later(minutes=1)
     (one,) = await told(ela, project)
-    assert (one.outcome, one.delivered) == (RANG, False)
-    await ela.later(hours=1)
-    assert ela.bell.said == [YOU]
+    assert (one.outcome, one.why, one.cost) == (RANG, "subito", "0.01")
+    assert ela.bell.said == [YOU] and len(ela.sessions.questioned) == 1
+    assert len(await ela.rows(AuditEventType.BELL_RUNG)) == 1
 
 
 async def test_the_work_does_not_wait_for_who_judges() -> None:
@@ -246,16 +296,49 @@ async def test_a_wish_that_comes_while_somebody_judges_wins() -> None:
     assert (one.outcome, one.reason) == (LATER, NoticeReason.ASKED) and ela.bell.said == []
 
 
+async def test_the_hour_of_a_stage_comes_while_the_next_one_is_worked_on() -> None:
+    """The page says at which hour ELA decides again: a leg that takes the whole night does not
+    keep it from doing it."""
+    ela = rig(planned(), done(), judged(), asks(ASKS))
+    ela.sessions.asked = asyncio.Event()
+    ela.sessions.answers = [ShortAnswer("NOW - il sì"), ShortAnswer(at(ela, hours=2))]
+    project = await ela.agreed()
+    assert (await told(ela, project))[-1].outcome is LATER and ela.bell.said == [YOU]
+    ela.sessions.answers = [ShortAnswer("NOW - è mattina")]
+    await ela.later(hours=2)
+    assert (await ela.room.standing(project)).going is not None
+    last = (await told(ela, project))[-1]
+    assert (last.what, last.outcome, last.why) == (NoticeWhat.STAGE, RANG, "è mattina")
+    assert ela.bell.said == [YOU, STAGE]
+
+
+async def test_what_the_user_asks_of_the_bell_holds_while_a_leg_goes() -> None:
+    ela = rig(planned(), done(), judged(), asks(ASKS))
+    ela.sessions.asked = asyncio.Event()
+    ela.sessions.answers = [ShortAnswer("NOW - il sì"), ShortAnswer(at(ela, hours=2))]
+    project = await ela.agreed()
+    always = NoticeWished(
+        words="avvisami quando una tappa è finita",
+        wish=NoticeWish(rings=NoticeVoice.STAGE_FINISHED),
+        by=TOMMASO.id,
+    )
+    await ela.says(project, always)
+    last = (await told(ela, project))[-1]
+    assert (last.what, last.outcome, last.reason) == (NoticeWhat.STAGE, RANG, NoticeReason.ASKED)
+
+
 async def test_a_question_that_is_answered_while_somebody_judges_does_not_ring() -> None:
     ela = rig(planned())
     ela.sessions.answering = asyncio.Event()
-    ela.sessions.answers = [ShortAnswer("NOW - subito")]
+    ela.sessions.answers = [ShortAnswer("NOW - subito", "0.01")]
     project = await ela.chosen()
     await ela.yes(project)
     ela.sessions.answering.set()
     await ela.quiet()
     assert YOU not in ela.bell.said or ela.sessions.questioned[1:]
-    assert NoticeWhat.ROADMAP not in [one.what for one in await told(ela, project)]
+    (one,) = [one for one in await told(ela, project) if one.what is NoticeWhat.ROADMAP]
+    # What the judgement cost was spent all the same, and it is in what the project costs.
+    assert (one.outcome, one.reason, one.cost) == (KEPT, NoticeReason.OVER, "0.01")
 
 
 async def test_a_project_closed_to_the_phone_does_not_ring_and_nobody_judges() -> None:
@@ -293,6 +376,50 @@ async def test_what_the_user_said_of_a_notice_is_in_the_next_card_of_every_proje
     assert "could have waited" in ela.sessions.questioned[-1][2]
 
 
+async def test_a_project_closed_to_the_phone_is_not_in_the_card_of_another() -> None:
+    """What who judges writes is read on the phone: it must not hear of a project that is not
+    there, nor how many there are."""
+    ela = rig(planned(), done(), judged(), asks(ASKS))
+    ela.sessions.asked = asyncio.Event()
+    hidden = await ela.agreed()
+    events = await ela.projects.events(hidden)
+    notice = next(one.id for one in events if isinstance(one.fact, Noticed))
+    await ela.says(hidden, NoticeSaid(notice=notice, word=NoticeWord.COULD_WAIT, by=TOMMASO.id))
+    assert (await ela.room.standing(hidden)).going is not None
+    ela.sessions.ends = [planned(), planned()]
+    seen = (await told(ela, await ela.chosen()))[0].card
+    assert seen.others == 1 and [one.said for one in seen.before] != []  # the control
+    await ela.says(hidden, PhoneSet(open=False, by=TOMMASO.id))
+    card = (await told(ela, await ela.chosen()))[0].card
+    assert card.others == 0 and NoticeWord.COULD_WAIT not in [one.said for one in card.before]
+    ela.sessions.asked.set()
+    await ela.quiet()
+
+
+@pytest.mark.parametrize("how", ["the room is told", "the signal comes first"])
+async def test_an_ela_that_closes_asks_nobody_of_the_next_project_and_rings_nothing(
+    how: str,
+) -> None:
+    """The one who judges is stopped, and there is another project in the queue: what cannot be
+    asked any more was not decided by anybody, and is told at the next start."""
+    ela = rig(planned(), planned())
+    ela.sessions.answering = asyncio.Event()
+    one, two = await ela.chosen(), await ela.chosen()
+    assert len(ela.sessions.questioned) == 1
+    if how == "the signal comes first":
+        ela.stopping.set()
+        ela.sessions.answers = [ErrorMetadata(code=FENCE_NOT_HELD, message="stopped 137")]
+        ela.sessions.answering.set()
+        await ela.quiet()
+    await ela.room.stopped()
+    assert ela.bell.said == [] and len(ela.sessions.questioned) == 1
+    assert await told(ela, one) == await told(ela, two) == []
+    again = ela.reborn()
+    await again.room.at_start()
+    await again.quiet()
+    assert again.bell.said == [YOU, YOU]
+
+
 async def test_an_ela_that_closes_while_somebody_judges_rings_nothing_and_tells_it_after() -> None:
     ela = rig(planned())
     ela.sessions.answering = asyncio.Event()
@@ -316,7 +443,8 @@ async def test_a_bell_that_breaks_is_tried_again_and_the_work_knows_nothing_of_i
 
     ela.bell.project_waits_for_you = breaks  # type: ignore[method-assign]
     project = await ela.chosen()
-    assert await told(ela, project) == []
+    (one,) = await told(ela, project)
+    assert (one.outcome, one.reason) == (LATER, NoticeReason.NOT_ARRIVED)
     assert said_of(await ela.room.standing(project)).state is State.WAITS_FOR_YOU
-    await ela.later(minutes=1)
-    assert ela.bell.said == [YOU] and len(await told(ela, project)) == 1
+    await ela.later(minutes=5)
+    assert ela.bell.said == [YOU] and (await told(ela, project))[-1].outcome is RANG

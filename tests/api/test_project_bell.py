@@ -323,7 +323,7 @@ def notice(**what: Any) -> NoticeOut:
     bare: dict[str, Any] = {
         **{"id": uuid4(), "at": "2026-12-26T10:00:00Z", "since": "2026-12-26T10:00:00Z"},
         **{"what": NoticeWhat.STAGE, "happened": "x", "stage": 2, "outcome": NoticeOutcome.KEPT},
-        **{"reason": NoticeReason.JUDGED, "until": None, "pending": False, "delivered": None},
+        **{"reason": NoticeReason.JUDGED, "until": None, "pending": False},
         **{"why": "", "unjudged": None, "said": None, "may_say": NoticeWord.SHOULD_HAVE_RUNG},
     }
     return NoticeOut(**{**bare, **what})
@@ -341,11 +341,7 @@ def test_every_word_of_the_lists_has_its_words() -> None:
 @pytest.mark.parametrize(
     ("what", "said"),
     [
-        ({"outcome": NoticeOutcome.RANG, "delivered": True}, "ha suonato"),
-        (
-            {"outcome": NoticeOutcome.RANG, "delivered": False},
-            "ha suonato, e l'avviso non è arrivato",
-        ),
+        ({"outcome": NoticeOutcome.RANG}, "ha suonato"),
         ({}, "non ha suonato"),
         ({"unjudged": PROVIDER_BUSY, "reason": NoticeReason.NO_JUDGE}, "non ha suonato"),
     ],

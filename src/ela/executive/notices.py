@@ -4,8 +4,8 @@ T8, T9). Pure: the facts of a project go in, what to do comes out, and nothing i
 **The hour never decides alone.** Whether to ring is judged, each time, by a short session that
 hears one card of facts and answers in one form. What is not a judgement is here, in code, before it
 and after it: what the user asked for is applied as it is; a question is never silent — it rings, or
-it has its hour, and is put off twice at most —; and when nobody can judge, a question rings and the
-rest is in the report.
+it has its hour, and is put off twice at most —; a ring that did not arrive is no ring, and is rung
+again; and when nobody can judge, a question rings and the rest is in the report.
 """
 
 from __future__ import annotations
@@ -69,6 +69,7 @@ __all__ = [
     "card_said",
     "judged",
     "learnt",
+    "not_arrived",
     "put_off",
     "still_waits",
     "told_of",
@@ -86,6 +87,8 @@ LEARNS_FROM: Final = 10
 """How many of the last things the user said of a notice go in the next cards."""
 RANG_LAST: Final = 5
 """How many of the last rings go in a card, whatever the user said of them."""
+RING_AGAIN: Final = timedelta(minutes=5)
+"""How long after a ring that did not arrive ELA rings again: twice as long each time after."""
 OUT_OF_FORM: Final = "answer.out_of_form"
 """The code of an answer that is not one of the three: nobody judged."""
 HERE_FOR: Final = timedelta(minutes=5)
@@ -142,9 +145,11 @@ _OF_A_WAIT: Final = {
 }
 
 
-def to_tell(standing: ProjectStanding) -> tuple[Notice, ...]:
+def to_tell(standing: ProjectStanding, *, bell: bool = True) -> tuple[Notice, ...]:
     """What the user was not told yet, or was put off: the stages that are finished, and then what
-    the project waits for now. Nothing of a project the user stopped or closed: they know."""
+    the project waits for now — though nobody could be rung for it before, if somebody can now:
+    ``bell`` is whether there is one. Nothing of a project the user stopped or closed: they
+    know."""
     if isinstance(standing.move, Over) and standing.move.why is not Rest.DONE:
         return ()
     found = [
@@ -152,10 +157,11 @@ def to_tell(standing: ProjectStanding) -> tuple[Notice, ...]:
         for one in standing.events
         if isinstance(one.fact, StageClosed)
     ]
+    left = [one for one in found if _is_open(one, standing.events)]
     now = _of_now(standing)
-    if now is not None:
-        found.append(now)
-    return tuple(one for one in found if _is_open(one, standing.events))
+    if now is not None and _waits_to_be_told(now, standing.events, bell):
+        left.append(now)
+    return tuple(left)
 
 
 def _of_now(standing: ProjectStanding) -> Notice | None:
@@ -175,7 +181,7 @@ def _of_now(standing: ProjectStanding) -> Notice | None:
         code = standing.held.code
     if code is None:
         return None
-    return _that_holds(events, _OF_A_WAIT.get(code, NoticeWhat.MACHINE))
+    return _that_holds(events, code)
 
 
 def _that_stopped(
@@ -191,12 +197,36 @@ def _that_stopped(
     return Notice(what, stops[-1].id, since, _stage_of(events))
 
 
-def _that_holds(events: Sequence[ProjectEvent], what: NoticeWhat) -> Notice:
-    """**One notice for one wait**, however many times ELA tried again meanwhile: it is of the last
-    thing that went as it must."""
+def _that_holds(events: Sequence[ProjectEvent], code: str) -> Notice:
+    """**One notice for one wait**, however many times ELA tried again meanwhile: it is of the first
+    leg that found it, or, where no leg did, of the last thing that went as it must."""
+    what = _OF_A_WAIT.get(code, NoticeWhat.MACHINE)
     goes = [one for one in events if not _comes_to_nothing(one)]
-    since = events[events.index(goes[-1]) + 1 :] or goes[-1:]
-    return Notice(what, goes[-1].id, since[0].at, _stage_of(events))
+    after = events[events.index(goes[-1]) + 1 :]
+    ends = [
+        (one, one.fact)
+        for one in after
+        if isinstance(one.fact, LegEnded) and one.fact.code in _OF_A_WAIT
+    ]
+    if ends and ends[-1][1].code == code:
+        first = _first_of(ends)
+        return Notice(what, first.id, first.at, _stage_of(events))
+    return Notice(what, goes[-1].id, (after or goes[-1:])[0].at, _stage_of(events))
+
+
+def _first_of(ends: Sequence[tuple[ProjectEvent, LegEnded]]) -> ProjectEvent:
+    """The first leg of the wait the last one is in. **After a login ELA tries only when there is a
+    new one**, so each time it runs out is another; and so is a window of the plan that comes back
+    at another hour."""
+    first, last = ends[-1]
+    if last.code == LOGIN_EXPIRED:
+        return first
+    for event, one in reversed(ends):
+        hours = {one.returns_at, last.returns_at} - {None}
+        if _OF_A_WAIT[str(one.code)] is not _OF_A_WAIT[str(last.code)] or len(hours) > 1:
+            break
+        first = event
+    return first
 
 
 def _comes_to_nothing(event: ProjectEvent) -> bool:
@@ -226,6 +256,19 @@ def _is_open(notice: Notice, events: Sequence[ProjectEvent]) -> bool:
     return not written or written[-1][1].outcome is NoticeOutcome.LATER
 
 
+def _waits_to_be_told(notice: Notice, events: Sequence[ProjectEvent], bell: bool) -> bool:
+    """Whether what the project waits for is still to be told: also when it was over and is there
+    again, or nobody could be rung for it and now somebody can. **It is waiting still.**"""
+    if _is_open(notice, events):
+        return True
+    why = _written(notice, events)[-1][1].reason
+    return (
+        why is NoticeReason.OVER
+        or (why is NoticeReason.NO_PHONE and on_the_phone(events))
+        or (why is NoticeReason.NO_BELL and bell)
+    )
+
+
 # What is not a judgement -------------------------------------------------------------------------
 
 
@@ -240,9 +283,14 @@ def before_the_judge(
     """What the code decides by itself: what to do, or the hour it was put off to, or ``None`` when
     it has to be judged. ``bell`` is whether there is one to ring, ``gone`` why nobody can judge.
 
-    In this order: a project the phone does not see, and no bell, ring nothing; **what the user
-    asked for wins over all the rest**, and the last thing they asked over the ones before."""
+    In this order: a project the phone does not see, and no bell, ring nothing, and have no hour to
+    ring at; **what the user asked for wins over all the rest**, and the last thing they asked over
+    the ones before; a ring that was decided, and did not arrive, is not decided again."""
     events = standing.events
+    if not on_the_phone(events):
+        return Decided(NoticeOutcome.KEPT, NoticeReason.NO_PHONE)
+    if not bell:
+        return Decided(NoticeOutcome.KEPT, NoticeReason.NO_BELL)
     written = _written(notice, events)
     asked = _asked_for(notice, events, now)
     place, last = written[-1] if written else (-1, None)
@@ -251,21 +299,43 @@ def before_the_judge(
         newer = asked is not None and asked[0] > place
         if same if last.reason is NoticeReason.ASKED else not newer:
             return last.until
-    if not on_the_phone(events):
-        return Decided(NoticeOutcome.KEPT, NoticeReason.NO_PHONE)
-    if not bell:
-        return Decided(NoticeOutcome.KEPT, NoticeReason.NO_BELL)
     if asked is not None:
         if asked[1].quiet_until is not None:
             return Decided(NoticeOutcome.LATER, NoticeReason.ASKED, asked[1].quiet_until)
         return Decided(NoticeOutcome.RANG, NoticeReason.ASKED)
     if notice.what is NoticeWhat.STAGE and notice.stage != stages_closed(events):
         return Decided(NoticeOutcome.KEPT, NoticeReason.ANOTHER)
+    if notice.what is NoticeWhat.STAGE and _by_a_yes(notice, events):
+        return Decided(NoticeOutcome.KEPT, NoticeReason.YOURS)
+    if last is not None and last.reason is NoticeReason.NOT_ARRIVED:
+        return Decided(NoticeOutcome.RANG, NoticeReason.NOT_ARRIVED)
     if notice.what is NoticeWhat.LOGIN:
         return Decided(NoticeOutcome.RANG, NoticeReason.LOGIN)
     if _put_off(written) >= PUT_OFF_MOST:
         return Decided(NoticeOutcome.RANG, NoticeReason.HOUR)
     return None if gone is None else without_the_judge(notice, gone)
+
+
+def _by_a_yes(notice: Notice, events: Sequence[ProjectEvent]) -> bool:
+    """Whether the user closed this stage themselves, saying yes to what they saw of it."""
+    place, closed = next(
+        (place, one.fact)
+        for place, one in enumerate(events)
+        if one.id == notice.about and isinstance(one.fact, StageClosed)
+    )
+    stops = [one.fact for one in events[:place] if isinstance(one.fact, StageStopped)]
+    return stops[-1:] != [] and (stops[-1].cause, stops[-1].commit) == (
+        QuestionCause.LOOK,
+        closed.commit,
+    )
+
+
+def not_arrived(notice: Notice, events: Sequence[ProjectEvent], *, now: datetime) -> datetime:
+    """When to ring again for a ring that did not arrive: the network may be down for a minute or
+    for a night, and each ring has its row in the audit."""
+    times = sum(one.reason is NoticeReason.NOT_ARRIVED for _, one in _written(notice, events))
+    doubled = min(times, 10)  # past it the most there can be is there already
+    return now + min(RING_AGAIN * (1 << doubled), HOURS_MOST)
 
 
 def without_the_judge(notice: Notice, code: str) -> Decided:
@@ -284,7 +354,8 @@ def wishes_of(
     events: Sequence[ProjectEvent], now: datetime
 ) -> tuple[tuple[ProjectEvent, NoticeWished], ...]:
     """What the user asked of the bell and still holds: not what they took back, nor a night that is
-    over, nor a stage that is finished and was told; and of a closed project nothing."""
+    over, nor a stage that is finished and was told, or that the roadmap does not have any more; and
+    of a closed project nothing."""
     if any(isinstance(one.fact, ProjectClosed) for one in events):
         return ()
     dropped = {one.fact.wished for one in events if isinstance(one.fact, NoticeWishDropped)}
@@ -296,11 +367,14 @@ def wishes_of(
     over = {
         one.fact.stage for one in events if isinstance(one.fact, StageClosed) and one.id in told
     }
+    proposed = plan_of(events)
+    stages = None if proposed is None else len(proposed.plan.stages)
     return tuple(
         (one, one.fact)
         for one in events
         if isinstance(one.fact, NoticeWished)
         and one.id not in dropped
+        and (one.fact.wish.stage is None or stages is None or one.fact.wish.stage <= stages)
         and (one.fact.wish.quiet_until is None or now < one.fact.wish.quiet_until)
         and one.fact.wish.stage not in over
     )
@@ -330,8 +404,10 @@ def put_off(standing: ProjectStanding) -> Noticed | None:
 def still_waits(standing: ProjectStanding) -> frozenset[ProjectEventId]:
     """What was put off and still waits for its hour: not what was told after, nor what the user
     answered before it came."""
-    written = [_written(one, standing.events) for one in to_tell(standing)]
-    return frozenset(standing.events[one[-1][0]].id for one in written if one)
+    written = [_written(one, standing.events)[-1:] for one in to_tell(standing)]
+    return frozenset(
+        standing.events[place].id for last in written for place, one in last if one.until
+    )
 
 
 def word_for(outcome: NoticeOutcome) -> NoticeWord:
@@ -391,7 +467,7 @@ def card_of(
         stage=notice.stage,
         stages=0 if proposed is None else len(proposed.plan.stages),
         closed=stages_closed(events),
-        stops=notice.what.voice is not NoticeVoice.STAGE_FINISHED,
+        stops=notice.what.voice is not NoticeVoice.STAGE_FINISHED or _of_now(standing) is not None,
         others=others,
         windows=windows_of(events),
         now=now,
@@ -404,7 +480,7 @@ def card_of(
 
 
 HAPPENED: Final = {
-    NoticeWhat.STAGE: "a stage is finished: it passed its check, and the work goes on by itself",
+    NoticeWhat.STAGE: "a stage is finished: it passed its check",
     NoticeWhat.QUESTION: "the session that works asked the user something",
     NoticeWhat.LOOK: "a stage is ready to be looked at, and waits for the user's yes",
     NoticeWhat.STUCK: "ELA stopped after too many tries, and asks the user what to do",
@@ -458,12 +534,14 @@ def card_said(card: NoticeCard) -> str:
         return moment.astimezone(zone).strftime("%A %Y-%m-%d %H:%M")
 
     yours = card.what.voice is NoticeVoice.WAITS_FOR_YOU
+    last = card.what is NoticeWhat.STAGE and card.closed == card.stages
+    still = f"this project stands still: {'yes' if card.stops else 'no'}"
     lines = [
         f"now: {at(card.now)}",
         f"what happened: {HAPPENED[card.what]}",
         f"since: {at(card.since)}",
         f"the work waits for the user: {'yes, REPORT is not allowed' if yours else 'no'}",
-        f"this project stands still: {'yes' if card.stops else 'no'}",
+        "it was the last: the project is done" if last else still,
         f"stages finished: {card.closed} of {card.stages}",
         f"other projects that can go on meanwhile: {card.others}",
     ]

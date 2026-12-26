@@ -347,7 +347,6 @@ _facts: dict[type[BaseModel], st.SearchStrategy[Any]] = {
         outcome=st.just(NoticeOutcome.RANG),
         reason=st.sampled_from(NoticeReason),
         card=_cards,
-        delivered=st.booleans(),
         why=st.text(max_size=20),
         unjudged=_maybe(_words()),
         cost=_maybe(_words()),

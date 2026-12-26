@@ -25,6 +25,7 @@ from ela.domain import (
     NoticeWished,
     NoticeWord,
     PhoneSet,
+    PlanProposed,
     PlanWindow,
     ProjectClosed,
     ProjectFact,
@@ -33,6 +34,7 @@ from ela.domain import (
     StageClosed,
 )
 from ela.executive import notices
+from ela.executive.moves import FINE
 from ela.executive.notices import (
     HOURS_MOST,
     Decided,
@@ -42,24 +44,34 @@ from ela.executive.notices import (
     card_said,
     judged,
     learnt,
+    not_arrived,
     put_off,
     to_tell,
     told_of,
     wishes_of,
 )
 from ela.executive.standing import ProjectStanding, cost_of
-from ela.ports import BATTERY_LOW, LIMITS_REACHED, LOGIN_EXPIRED, NO_FENCE, NO_NETWORK
+from ela.ports import (
+    BATTERY_LOW,
+    LIMITS_REACHED,
+    LOGIN_EXPIRED,
+    NO_FENCE,
+    NO_NETWORK,
+    SESSION_STOPPED,
+)
 from tests.domain.projects import USER
 from tests.executive.test_standing import PROPOSED, standing
 from tests.executive.told import (
     AGREED,
     CLOSED,
     NOW,
+    PLAN,
     WRITTEN,
     checked,
     commit,
     leg,
     question,
+    stopped,
     worked,
 )
 
@@ -105,7 +117,7 @@ def the(story: ProjectStanding) -> Notice:
 def noticed(
     notice: Notice, outcome: NoticeOutcome, reason: NoticeReason = JUDGED, **more: Any
 ) -> Noticed:
-    given: dict[str, Any] = {LATER: {"until": HOUR}, RANG: {"delivered": True}}.get(outcome, {})
+    given: dict[str, Any] = {"until": HOUR} if outcome is LATER else {}
     known = {"about": notice.about, "what": notice.what, "card": CARD, "reason": reason}
     return Noticed(outcome=outcome, **{**known, **given, **more})
 
@@ -211,6 +223,34 @@ def test_one_wait_is_one_notice_however_many_times_ela_tried_meanwhile() -> None
     assert the(went).about != the(first).about
 
 
+def test_a_login_that_runs_out_again_is_told_again() -> None:
+    """ELA tries again only after a new login, so each end of it is one more the user has to do."""
+    once = (*AGREED, WRITTEN, *leg(2, code=LOGIN_EXPIRED))
+    told = noticed(the(standing(*once)), RANG, NoticeReason.LOGIN)
+    assert to_tell(standing(*once, told)) == ()
+    twice = standing(*once, told, *leg(3, code=LOGIN_EXPIRED))
+    again = the(twice)
+    assert again.what is NoticeWhat.LOGIN and again.about != told.about
+    assert again.since == twice.events[-1].at
+
+
+def test_another_window_that_is_over_is_another_wait() -> None:
+    """The limits came back, a session worked until they were reached again: five hours later it is
+    not the wait the user was told of. A try that found the same window still shut is."""
+    shut = {"code": LIMITS_REACHED, "returns_at": HOUR}
+    once = (*AGREED, WRITTEN, *leg(2, **shut))
+    told = noticed(the(standing(*once)), KEPT)
+    assert to_tell(standing(*once, told, *leg(3, **shut))) == ()
+    assert to_tell(standing(*once, told, *leg(3, code=LIMITS_REACHED))) == ()  # it did not say when
+    later = {**shut, "returns_at": HOUR + timedelta(hours=5)}
+    story = standing(*once, told, *leg(3, **later), *leg(4, **later))
+    assert the(story).about != told.about and the(story).since == story.events[-3].at
+    # The network, and then the limits of the same window: each is told once.
+    other = noticed(the(standing(*once, told, *leg(3, code=NO_NETWORK))), KEPT)
+    both = (*once, told, *leg(3, code=NO_NETWORK), other)
+    assert to_tell(standing(*both, *leg(4, code=SESSION_STOPPED), *leg(5, code=NO_NETWORK))) == ()
+
+
 # What is not a judgement -------------------------------------------------------------------------
 
 
@@ -261,6 +301,91 @@ def test_a_wish_that_was_taken_back_or_is_over_is_no_wish() -> None:
     story = standing(*of_one)
     assert len(wishes_of(story.events, NOW)) == 1  # it is finished, and not told yet
     assert wishes_of(standing(*of_one, noticed(the(story), RANG, ASKED)).events, NOW) == ()
+
+
+def test_a_wish_for_a_stage_the_roadmap_does_not_have_any_more_is_no_wish() -> None:
+    """The third stage was asked for, and the user then asked for a roadmap of two."""
+    three = PLAN.model_copy(update={"stages": (*PLAN.stages, PLAN.stages[1])})
+    longer = PlanProposed(plan=three, fingerprint="3" * 64)
+    third = wished(rings=NoticeVoice.STAGE_FINISHED, stage=3)
+    assert len(wishes_of(standing(CHOSEN, longer, third).events, NOW)) == 1
+    assert wishes_of(standing(CHOSEN, longer, third, PROPOSED).events, NOW) == ()
+    second = wished(rings=NoticeVoice.STAGE_FINISHED, stage=2)
+    assert len(wishes_of(standing(CHOSEN, longer, second, PROPOSED).events, NOW)) == 1
+
+
+def test_a_ring_that_did_not_arrive_is_rung_again_and_not_judged_again() -> None:
+    asked = (CHOSEN, PROPOSED)
+    notice = the(standing(*asked))
+    lost = noticed(notice, LATER, NoticeReason.NOT_ARRIVED, why="aspetta")
+    assert decided(*asked, lost) == HOUR
+    again = Decided(RANG, NoticeReason.NOT_ARRIVED)
+    assert decided(*asked, lost, now=HOUR) == again
+    assert decided(*asked, lost, now=HOUR, gone=NO_NETWORK) == again
+    # What the user asks for wins over it too, and it was no hour of the one who judges.
+    quiet = wished(quiet_until=HOUR + timedelta(hours=8))
+    assert decided(*asked, lost, quiet, now=HOUR) == Decided(
+        LATER, ASKED, HOUR + timedelta(hours=8)
+    )
+
+
+def test_a_ring_is_tried_again_less_and_less_often_and_never_too_late() -> None:
+    notice = the(standing(CHOSEN, PROPOSED))
+    lost = noticed(notice, LATER, NoticeReason.NOT_ARRIVED)
+    waits = [
+        not_arrived(notice, standing(CHOSEN, PROPOSED, *[lost] * many).events, now=NOW) - NOW
+        for many in range(30)
+    ]
+    assert waits[:3] == [timedelta(minutes=5), timedelta(minutes=10), timedelta(minutes=20)]
+    assert waits == sorted(waits) and waits[-1] == HOURS_MOST
+
+
+@pytest.mark.parametrize("why", [NoticeReason.NO_PHONE, NoticeReason.NO_BELL])
+def test_what_nobody_could_be_rung_for_is_told_when_somebody_can(why: NoticeReason) -> None:
+    """A question that opened while the project was closed to the phone, or ELA had no bell, is a
+    question still: silent for ever is what it must never be."""
+    shut = PhoneSet(open=False, by=USER) if why is NoticeReason.NO_PHONE else CHOSEN
+    asked = (CHOSEN, PROPOSED, shut)
+    bell = why is not NoticeReason.NO_BELL
+    notice = the(standing(*asked))
+    kept = (*asked, noticed(notice, KEPT, why))
+    assert to_tell(standing(*kept), bell=bell) == ()
+    story = standing(*kept, PhoneSet(open=True, by=USER))
+    assert to_tell(story, bell=True) == (notice,)
+    assert before_the_judge(notice, story, now=NOW, bell=True, gone=None) is None
+    # A stage that was finished then is old news, and it is in the report.
+    old = standing(*AGREED, *CLOSED, shut)
+    told = noticed(to_tell(old)[0], KEPT, why)
+    assert to_tell(standing(*AGREED, *CLOSED, shut, told, PhoneSet(open=True, by=USER))) == ()
+
+
+def test_what_was_over_and_is_there_again_is_told_again() -> None:
+    notice = the(standing(CHOSEN, PROPOSED))
+    over = noticed(notice, KEPT, NoticeReason.OVER)
+    assert to_tell(standing(CHOSEN, PROPOSED, over)) == (notice,)
+    assert to_tell(standing(CHOSEN, PROPOSED, over, noticed(notice, RANG))) == ()
+
+
+def test_a_project_that_is_closed_to_the_phone_has_no_hour_to_ring_at() -> None:
+    asked = (CHOSEN, PROPOSED)
+    waits = (*asked, noticed(the(standing(*asked)), LATER))
+    assert decided(*waits) == HOUR
+    shut = Decided(KEPT, NoticeReason.NO_PHONE)
+    assert decided(*waits, PhoneSet(open=False, by=USER)) == shut
+    assert decided(*waits, bell=False) == Decided(KEPT, NoticeReason.NO_BELL)
+
+
+def test_a_stage_the_user_closed_by_saying_yes_to_it_does_not_ring() -> None:
+    """They have it in front of them: but what they asked for is done all the same."""
+    stop, yes = stopped(9, QuestionCause.LOOK, FINE, letter="b", stage=2, choices=(FINE,))
+    seen = (*CLOSED_TOO[:-1], stop, CLOSED_TOO[-1])
+    old = [noticed(the(standing(*AGREED, *CLOSED)), KEPT)]
+    yours = Decided(KEPT, NoticeReason.YOURS)
+    assert decided(*AGREED, *CLOSED, *old, *seen, asked=[yes]) == yours
+    wants = wished(rings=NoticeVoice.STAGE_FINISHED)
+    assert decided(*AGREED, *CLOSED, *old, wants, *seen, asked=[yes]) == Decided(RANG, ASKED)
+    # One that its check closed is news.
+    assert decided(*AGREED, *CLOSED, *old, *CLOSED_TOO) is None
 
 
 def test_a_question_is_never_silent_and_the_second_hour_rings() -> None:
@@ -395,6 +520,21 @@ def test_the_card_says_what_ela_does_not_know() -> None:
     assert "it was put off already: 1 time" in said and "this project stands still: no" in said
 
 
+def test_the_card_of_a_stage_says_whether_the_work_goes_on_after_it() -> None:
+    def said(*facts: ProjectFact, **more: Any) -> str:
+        story = standing(*facts, **more)
+        notice = next(one for one in reversed(to_tell(story)) if one.what is NoticeWhat.STAGE)
+        known = {"now": NOW, "offset": timedelta(0), "seen_at": None, "others": 0, "before": ()}
+        return card_said(card_of(notice, story, **known))  # type: ignore[arg-type]
+
+    goes = said(*AGREED, *CLOSED)
+    assert "it was the last" not in goes and "this project stands still: no" in goes
+    asks = (*AGREED, *CLOSED, *leg(4, session_id="w", asked=(question(9).id,), stage=2))
+    assert "this project stands still: yes" in said(*asks, asked=[question(9)])
+    last = said(*AGREED, *CLOSED, *CLOSED_TOO)
+    assert "it was the last: the project is done" in last and "stands still" not in last
+
+
 def test_who_was_not_there_for_five_minutes_is_not_using_ela() -> None:
     story = standing(CHOSEN, PROPOSED)
 
@@ -479,8 +619,6 @@ def test_a_notice_that_makes_no_sense_is_refused() -> None:
     notice = the(standing(CHOSEN, PROPOSED))
     with pytest.raises(ValueError, match="has its hour"):
         noticed(notice, KEPT, until=HOUR)
-    with pytest.raises(ValueError, match="arrived"):
-        noticed(notice, KEPT, delivered=True)
     with pytest.raises(ValueError, match="only the end of a stage"):
         NoticeWish(rings=NoticeVoice.ON_HOLD, stage=1)
     for never in ({"quiet_from": HOUR}, {"quiet_from": HOUR, "quiet_until": HOUR}):

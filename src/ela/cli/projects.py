@@ -205,6 +205,9 @@ _REASONS: Final = {
     "NO_PHONE": "this project is closed to your phone",
     "NO_BELL": "ELA has no bell: its configuration names none",
     "ANOTHER": "a stage that comes after was finished too",
+    "YOURS": "you closed it, with your own yes to what you saw",
+    "OVER": "it was over while ELA had it judged",
+    "NOT_ARRIVED": "a ring for it did not arrive",
 }
 NOTICES_MOST: Final = 10
 """How many notices are shown: the last ones."""
@@ -386,10 +389,9 @@ def _wish(one: Mapping[str, Any]) -> str:
 def _notice(one: Mapping[str, Any]) -> str:
     """What ELA did about something there was to tell; the sentence of who judged has the bar."""
     became = _BECAME.get(one["outcome"], f"put off to {one['until']}")
-    if one["delivered"] is False:
-        became += ", and it did not arrive"
     if one["pending"]:
-        became += ", when ELA decides again"
+        again = "rings again" if one["reason"] == "NOT_ARRIVED" else "decides again"
+        became += f", when ELA {again}"
     code = f" ({one['unjudged']})" if one["unjudged"] else ""
     said = [
         f"  {one['id'][:SHORT]}  {one['since']}  {one['happened']}",

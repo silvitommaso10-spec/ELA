@@ -355,7 +355,7 @@ async def test_a_closed_project_is_closed_for_ever_and_can_be_forgotten(served: 
 
 
 async def test_the_diff_is_the_stage_s_or_the_whole(served: Served) -> None:
-    project = await born(served)
+    project = await agreed(served, done(), judged(), done("second"), judged())
     asked: list[bool] = []
 
     async def diff(_: ProjectId, commit: str | None = None, *, whole: bool = False) -> Any:

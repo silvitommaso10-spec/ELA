@@ -147,7 +147,12 @@ class ProjectRoom:
         seen: UserSeen,
         sleep: Callable[[float], Awaitable[None]] = asyncio.sleep,
         ticks: Callable[[], float] = time.monotonic,
+        stopping: asyncio.Event | None = None,
     ) -> None:
+        """``stopping`` is the stop of the whole ELA: from there nothing begins any more, though
+        :meth:`stopped` comes later."""
+        self._stopping = asyncio.Event() if stopping is None else stopping
+        self._over = False
         self._sessions = sessions
         self._projects = projects
         self._questions = questions
@@ -168,7 +173,7 @@ class ProjectRoom:
             audit=audit,
             clock=clock,
             ids=ids,
-            cut=lambda project: self._cut.get(project),
+            cut=lambda project: _CLOSING if self._closing else self._cut.get(project),
             ticks=ticks,
         )
         self._ringer = ProjectRinger(
@@ -182,6 +187,7 @@ class ProjectRoom:
             ground=ground,
             standing=self.standing,
             every=self.all,
+            closing=lambda: self._closing,
         )
         self._tells: dict[ProjectId, asyncio.Task[None]] = {}
         self._news: set[ProjectId] = set()
@@ -195,7 +201,10 @@ class ProjectRoom:
         self._waiting: asyncio.Task[None] | None = None
         self._asking: Counter[ProjectId] = Counter()
         self._alive: set[ProjectId] = set()
-        self._closing = False
+
+    @property
+    def _closing(self) -> bool:
+        return self._over or self._stopping.is_set()
 
     def bind(self, *, runner: TaskRunner, verifiers: VerifierRegistryPort) -> None:
         """Hand the room the runner and the verifiers, once: they are built after the tools, and the
@@ -441,6 +450,7 @@ class ProjectRoom:
         if isinstance(fact, ChangeAsked | ProjectHalted | ProjectClosed):
             await self._end(project_id, _STOPPED)
         self.wake(project_id)
+        self._tell(project_id)  # what they asked of the bell holds while a leg goes, too
 
     async def forget(self, project_id: ProjectId, actor: Actor) -> int:
         """Delete the records of its sessions, once nothing of it goes. How many there were."""
@@ -661,12 +671,14 @@ class ProjectRoom:
             self._waiting = asyncio.ensure_future(self._waited())
 
     async def _waited(self) -> None:
-        """Wake every project at its moment. It sleeps a minute at most, and reads the clock of the
+        """Wake every project at its moment, and look at what there is to tell of it: a leg that
+        goes is no reason to miss an hour. It sleeps a minute at most, and reads the clock of the
         wall again: a Mac that slept for hours is a minute late, and no more."""
         while self._waits:
             now = self._clock.now()
             for project in [one for one, until in self._waits.items() if until <= now]:
                 self.wake(project)
+                self._tell(project)
             if self._waits:
                 left = min(self._waits.values()) - now
                 await self._sleep(min(left, LOOK_AGAIN).total_seconds())
@@ -709,7 +721,7 @@ class ProjectRoom:
     async def stopped(self) -> None:
         """ELA is closing: nothing begins any more, what goes is ended, and what the legs had to say
         is written. Returns when nothing of them is left."""
-        self._closing = True
+        self._over = True
         if self._waiting is not None:
             self._waiting.cancel()
         walks = dict(self._walks)

@@ -187,6 +187,9 @@ WHY: Final[Mapping[NoticeReason, str]] = MappingProxyType(
         NoticeReason.NO_PHONE: "questo progetto è chiuso al telefono",
         NoticeReason.NO_BELL: "ELA non ha una campanella: manca nella sua configurazione",
         NoticeReason.ANOTHER: "era già finita anche una tappa dopo",
+        NoticeReason.YOURS: "l'hai chiusa tu, con il tuo sì a ciò che hai guardato",
+        NoticeReason.OVER: "è passato mentre ELA lo faceva giudicare",
+        NoticeReason.NOT_ARRIVED: "una suonata non era arrivata al telefono",
     }
 )
 MAY_SAY: Final[Mapping[NoticeWord, str]] = MappingProxyType(
@@ -422,9 +425,11 @@ def notice_said(one: NoticeOut) -> tuple[tuple[str, str], ...]:
 
 def _became(one: NoticeOut) -> str:
     if one.outcome is NoticeOutcome.RANG:
-        return "ha suonato" if one.delivered else "ha suonato, e l'avviso non è arrivato"
+        return "ha suonato"
     if one.until is None:
         return "non ha suonato"
+    if one.pending and one.reason is NoticeReason.NOT_ARRIVED:
+        return f"la suonata non è arrivata: ELA riprova il {at(one.until)}"
     if one.pending:
         return f"non ha suonato: ELA decide di nuovo il {at(one.until)}"
     return f"non ha suonato: era rimandato al {at(one.until)}"

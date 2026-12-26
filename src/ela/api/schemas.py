@@ -665,7 +665,6 @@ class NoticeOut(BaseModel):
     reason: NoticeReason
     until: datetime | None
     pending: bool
-    delivered: bool | None
     why: str
     unjudged: str | None
     said: NoticeWord | None
@@ -685,7 +684,6 @@ class NoticeOut(BaseModel):
             reason=fact.reason,
             until=fact.until,
             pending=told.event.id in pending,
-            delivered=fact.delivered,
             why=fact.why,
             unjudged=fact.unjudged,
             said=told.word,
