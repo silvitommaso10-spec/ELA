@@ -70,6 +70,7 @@ from ela.domain import (
     ExecutionStatus,
     Halt,
     JsonMapping,
+    LegTrade,
     NetworkKind,
     OperatingSystem,
     PerceptionChange,
@@ -435,10 +436,18 @@ class ChangeIn(BaseModel):
     )
 
 
+class GoingOut(BaseModel):
+    """What goes now, in numbers: whose trade the leg is, and of which stage."""
+
+    trade: LegTrade
+    stage: int | None
+
+
 class ProjectOut(BaseModel):
     """Where a project stands (T6). ``what`` is ELA's sentence; ``phrase`` is the user's, and
     ``why`` may hold words of Claude Code or of the project: content, to be shown inert.
-    ``reason`` is the code of what happened, if something did."""
+    ``reason`` is the code of what happened, if something did, and ``going`` the leg that runs, for
+    who says it in other words than ``what``."""
 
     id: UUID
     created_at: datetime
@@ -451,6 +460,7 @@ class ProjectOut(BaseModel):
     why: str
     until: datetime | None
     needs: Needed | None
+    going: GoingOut | None
     stages: int
     done: int
 
@@ -471,6 +481,9 @@ class ProjectOut(BaseModel):
             why=said.why,
             until=said.until,
             needs=said.needs,
+            going=None
+            if said.state is not State.WORKING or standing.going is None
+            else GoingOut(trade=standing.going.trade, stage=standing.going.stage),
             stages=len(stages),
             done=sum(one.state is StageState.DONE for one in stages),
         )
@@ -490,6 +503,7 @@ class ProjectOut(BaseModel):
             why=lost.why,
             until=None,
             needs=None,
+            going=None,
             stages=0,
             done=0,
         )

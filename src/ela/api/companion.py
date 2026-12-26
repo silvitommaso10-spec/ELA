@@ -35,6 +35,7 @@ from ela.api import pages
 from ela.api.approvals import answered_and_resumed, pending_approvals
 from ela.api.deps import ElaDep, IdentityDep, RunningDep
 from ela.api.nodes import enrolled
+from ela.api.projects import every_project
 from ela.api.schemas import (
     AnswererOut,
     ApprovalOut,
@@ -42,6 +43,7 @@ from ela.api.schemas import (
     DeclarationIn,
     EndOut,
     FinishedOut,
+    ProjectOut,
     TaskOut,
 )
 from ela.api.security import COMPANION_SURFACE, Anonymous, Identity, note, welcome
@@ -58,6 +60,7 @@ from ela.domain import (
     noun,
     visible,
 )
+from ela.executive.standing import State
 from ela.ports import (
     ApprovalOutOfReachError,
     EnrollmentConsumedError,
@@ -145,13 +148,17 @@ YES: Final = "yes"
 # ----------------------------------------------------------------------------------------
 
 
-def presence(approvals: tuple[ApprovalOut, ...], tasks: tuple[TaskOut, ...]) -> str:
+def presence(
+    approvals: tuple[ApprovalOut, ...],
+    tasks: tuple[TaskOut, ...],
+    projects: tuple[ProjectOut, ...],
+) -> str:
     """The state the sphere shows, derived at every read and kept nowhere (5.10, dec. D).
 
     In this order of precedence: a question that waits is what ELA needs *from the user*, and it
-    comes first; then work; then rest.
+    comes first — a project that waits for them too (M14.7, ADR 0084 §9) —; then work; then rest.
     """
-    if approvals:
+    if approvals or any(one.state is State.WAITS_FOR_YOU for one in projects):
         return WAITING_APPROVAL
     if any(task.state is TaskState.EXECUTING for task in tasks):
         return WORKING
@@ -323,11 +330,12 @@ async def home(ela: ElaDep, identity: IdentityDep) -> Response:
     approvals = await pending_approvals(ela)
     alive = await list_tasks(ela, state=sorted(LIVE_STATES))
     finished = await finished_tasks(ela, limit=SHOWN)
+    projects = await every_project(ela)
     return pages.page(
         HERE,
         "home",
         sheets=WHERE,
-        state=presence(approvals, alive),
+        state=presence(approvals, alive, projects),
         waiting=_waiting(approvals),
         tasks=_tasks(alive, finished, identity),
     )

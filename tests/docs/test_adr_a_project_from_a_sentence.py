@@ -26,7 +26,7 @@ ADRS: Final = ROOT / "docs" / "adr"
 ADR_PATH: Final = ADRS / "0084-a-project-from-a-sentence-to-its-last-stage.md"
 SRC: Final = ROOT / "src" / "ela"
 REVISED_MARK: Final = "**Rivista da ADR 0084 (M14.7)**"
-REVISED: Final[frozenset[str]] = frozenset({"0058"})
+REVISED: Final[frozenset[str]] = frozenset({"0044", "0058"})
 
 FACT_ROW: Final = re.compile(r"^\| `([A-Z_]+)` \| ([^|]+) \| [^|]+ \|$", re.M)
 DESK_ROW: Final = re.compile(r"^\| `(PLAN|WORK|CHECK)` \| `(\w+)` \| [^|]+ \|$", re.M)
@@ -99,7 +99,7 @@ def test_every_section_the_code_names_is_there() -> None:
         for number in re.findall(r"\d+", said)
     }
 
-    assert named == there == set(range(1, 9))
+    assert named == there == set(range(1, 10))
 
 
 # ----------------------------------------------------------------------------------------
@@ -263,7 +263,7 @@ def test_the_totals_are_the_ones_of_the_tree() -> None:
     assert set(RULES) - set(_rules_up_to(79)) == {"the-user-s-words-are-said-at-one-door"}
     assert "**Regola di architettura 80**, `the-user-s-words-are-said-at-one-door`" in adr_text()
     assert "**quaranta**" in conseguenze and len(tuple(port_protocols())) == 40
-    assert "**ottantasette**" in conseguenze and len(coded_routes()) == 87
+    assert "**cento**" in conseguenze and len(coded_routes()) == 100
     assert "**cinquantacinque**" in conseguenze and len(coded_commands()) == 55
     assert "**sedici**" in conseguenze and len(contracts) == 16
     assert "**venticinque**" in conseguenze and len(production_catalogue().specs()) == 25
@@ -275,14 +275,10 @@ def test_the_totals_are_the_ones_of_the_tree() -> None:
 # ----------------------------------------------------------------------------------------
 
 
-def test_no_page_shows_a_project_yet_and_the_command_line_says_the_bell_is_silent() -> None:
-    """The day the second half brings the pages, this ADR says so."""
-    pages = {
-        str(path.relative_to(SRC))
-        for name in ("console", "companion")
-        for path in (SRC / "api").glob(f"{name}*.py")
-        if re.search(r"\bela\.projects\b", path.read_text(encoding="utf-8"))
-    }
+def test_the_phone_shows_no_project_yet_and_the_command_line_says_the_bell_is_silent() -> None:
+    """The day a piece of the second half is there, this ADR says so."""
+    from ela.api.security import COMPANION_ROUTES
 
-    assert "**La metà B non c'è**" in adr_text() and pages == set()
+    assert "**La metà B non c'è tutta**: mancano il progetto sul telefono" in adr_text()
+    assert not any("project" in path for _, path in COMPANION_ROUTES)
     assert "NO_BELL" in (SRC / "cli" / "projects.py").read_text(encoding="utf-8")

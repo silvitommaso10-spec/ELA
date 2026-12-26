@@ -187,6 +187,19 @@ CONSOLE_ROUTES: Final = frozenset(
         ("POST", "/console/browser/open"),
         ("POST", "/console/browser/close"),
         ("POST", "/console/browser/lock"),
+        ("GET", "/console/projects"),
+        ("POST", "/console/projects"),
+        ("GET", "/console/project"),
+        ("POST", "/console/project/answer"),
+        ("GET", "/console/project/diff"),
+        ("GET", "/console/project/model"),
+        ("POST", "/console/project/model"),
+        ("GET", "/console/project/plan"),
+        ("POST", "/console/project/yes"),
+        ("POST", "/console/project/change"),
+        ("POST", "/console/project/stop"),
+        ("POST", "/console/project/resume"),
+        ("POST", "/console/project/close"),
     }
 )
 """What the console's cookie may call: literal pairs, for the reason of :data:`COMPANION_ROUTES`.
@@ -197,7 +210,8 @@ that every milestone adding a capacity adds its view (STATO 5.10). Those of
 ``/console/browser`` are the sixth (M13.9, ADR 0063 §10): ELA's browser with the user's accounts
 and the vault — what they are, the window turned on and off, the window where the user signs in
 by hand, that browser ended, and the vault closed. Never opened: a key is not pasted into a
-page."""
+page. Those of ``/console/projects`` and ``/console/project`` are the seventh (M14.7, ADR 0084 §9):
+what ELA works on by itself, its question, and what the user says of it."""
 CONSOLE_CODE_ROUTES: Final = frozenset({("POST", "/console/enroll")})
 """The one route a console's code opens, and the one route where a **form** carries it."""
 CONSOLE_COOKIE: Final = "ela_console"

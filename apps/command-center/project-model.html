@@ -1,0 +1,19 @@
+{nav}
+<div class="ela-panel ela-panel--warm">
+  <div class="ela-stack">
+    <p class="ela-eyebrow">Il modello con cui lavorare</p>
+    {folder}
+    {read}
+    <form method="post" action="/console/project/model">
+      <input type="hidden" name="id" value="{id}">
+      <input type="hidden" name="seen" value="{seen}">
+      <div class="ela-stack ela-stack--tight">
+        <p class="ela-eyebrow">I modelli del tuo piano, come li elenca Claude Code</p>
+        {models}
+        <button class="ela-button ela-button--primary" type="submit">Lavora con questo</button>
+      </div>
+    </form>
+    <p class="ela-body"><a href="/console/project?id={id}">Torna al progetto</a></p>
+  </div>
+</div>
+{ceiling}

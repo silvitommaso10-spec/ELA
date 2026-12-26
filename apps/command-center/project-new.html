@@ -1,0 +1,15 @@
+<form method="post" action="/console/projects">
+  <div class="ela-stack ela-stack--tight">
+    <div class="ela-field">
+      <label class="ela-field__label" for="project-phrase">Che cosa vuoi</label>
+      <textarea class="ela-field__input" id="project-phrase" name="phrase" rows="3" required></textarea>
+      <p class="ela-field__help">Con parole tue. Nessuna sessione comincia prima che tu scelga il modello.</p>
+    </div>
+    <div class="ela-field">
+      <label class="ela-field__label" for="project-folder">Da quale cartella parte</label>
+      <input class="ela-field__input" id="project-folder" name="folder">
+      <p class="ela-field__help">Un repository tuo, col percorso intero. ELA lo legge soltanto, e lavora in una copia. Vuoto: parte da zero.</p>
+    </div>
+    <button class="ela-button ela-button--primary" type="submit">Comincia</button>
+  </div>
+</form>

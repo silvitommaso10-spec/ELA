@@ -3127,7 +3127,7 @@ class CommandOutput(_DomainModel):
 
 _ESCAPED: Final[dict[int, str]] = {
     **{code: f"\\x{code:02x}" for code in (*range(0x20), 0x7F, *range(0x80, 0xA0))},
-    **{code: f"\\u{code:04x}" for code in (*range(0x202A, 0x202F), *range(0x2066, 0x206A))},
+    **{code: f"\\u{code:04x}" for code in (*range(0x2028, 0x202F), *range(0x2066, 0x206A))},
     **{code: f"\\u{code:04x}" for code in (0x200B, 0x200C, 0x200D, 0x2060, 0xFEFF)},
     ord("\\"): "\\\\",
     # Three controls by the name a reader already knows them by.
@@ -3138,7 +3138,8 @@ _ESCAPED: Final[dict[int, str]] = {
 """Every character that deceives a reader, and how it is written instead.
 
 The C0 controls, DEL and the C1 controls — an ESC or a CSI is a sequence a terminal obeys; the
-bidirectional controls, which reorder a line in a page; the zero-width characters, which hide a
+bidirectional controls, which reorder a line in a page; the separators of lines and of paragraphs,
+which begin a line where nobody sees one begin (M14.7); the zero-width characters, which hide a
 difference inside a word that looks the same; and the backslash, or ``\\x1b`` written by a program
 and the ESC character would read the same."""
 

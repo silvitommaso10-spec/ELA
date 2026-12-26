@@ -32,6 +32,7 @@ LATER_ROUTERS = (
     "browser",
     "companion",
     "console",
+    "console_projects",
     "context",
     "nodes",
     "perception",

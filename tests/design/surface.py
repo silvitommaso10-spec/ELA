@@ -35,9 +35,9 @@ def templates(surface: str) -> dict[str, str]:
     return found
 
 
-def composers(page_module: str) -> tuple[Path, ...]:
+def composers(*page_modules: str) -> tuple[Path, ...]:
     """Which modules fill this surface's templates: the shared ones, and its own pages."""
-    return (*(API / name for name in SHARED_COMPOSERS), API / page_module)
+    return tuple(API / name for name in (*SHARED_COMPOSERS, *page_modules))
 
 
 def filled(modules: tuple[Path, ...]) -> set[str]:

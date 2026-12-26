@@ -9,9 +9,10 @@ Four views when M17.2 built it (dec. G): the home with the presence, the Approva
 Device Center, and a task as an **execution summary** — never a model's reasoning. **Five since
 M13.12** (ADR 0062, decision 23 of the review): the policies of §59, by the rule that every
 milestone adding a capacity adds its view (STATO 5.10). **Six since M13.9** (ADR 0063 §10,
-decision 38): ELA's browser with the user's accounts, and the vault. What a view shows has to
-exist in a route first; nothing here reads the world a second way, and no route grew to serve
-these pages.
+decision 38): ELA's browser with the user's accounts, and the vault. **Seven since M14.7** (ADR
+0084 §9): the projects, in a module of their own, :mod:`ela.api.console_projects`. What a view
+shows has to exist in a route first; nothing here reads the world a second way, and no route grew
+to serve these pages.
 
 Two things it shares with the phone instead of writing them twice. The **conduct of a "yes"** —
 answer, then run — lives in ``api/approvals.py``, on the routes' side of the boundary (dec. K.1).
@@ -63,6 +64,7 @@ from ela.api.devices import list_devices
 from ela.api.errors import ApiError
 from ela.api.nodes import enrolled
 from ela.api.policies import created, ended_of, policies_of, preview_of, revoked_policy
+from ela.api.projects import every_project
 from ela.api.results import read_results
 from ela.api.schemas import (
     ApprovalOut,
@@ -77,6 +79,7 @@ from ela.api.schemas import (
     PolicyIn,
     PolicyOut,
     PreviewOut,
+    ProjectOut,
     StepOut,
     TaskDetail,
     TaskOut,
@@ -100,6 +103,7 @@ from ela.domain import (
     listed,
     visible,
 )
+from ela.executive.standing import State
 from ela.permissions import PolicyState
 from ela.ports import (
     PROFILE_PROCESS,
@@ -113,7 +117,7 @@ from ela.ports import (
 )
 from ela.tasks.engine import LIVE_STATES
 
-__all__ = ["HOME", "router", "summary"]
+__all__ = ["HERE", "HOME", "WHERE", "router", "summary", "the_ceiling", "the_nav"]
 
 router = APIRouter(prefix="/console", tags=["console"])
 
@@ -176,12 +180,12 @@ YES: Final = "yes"
 # ----------------------------------------------------------------------------------------
 
 
-def _nav() -> pages.Markup:
+def the_nav() -> pages.Markup:
     """The views a page links to. One template, not a copy in every page."""
     return pages.fragment(HERE, "nav")
 
 
-def _ceiling(identity: Identity) -> pages.Markup:
+def the_ceiling(identity: Identity) -> pages.Markup:
     """Which ceiling is in force, said **in both directions** (dec. 17 of the review).
 
     The effective level is the middleware's (dec. J): ``LOCAL_ONLY`` only when both ends of the
@@ -217,15 +221,16 @@ async def home(ela: ElaDep, identity: IdentityDep) -> Response:
     working = next((one for one in alive if one.state is TaskState.EXECUTING), None)
     detail = None if working is None else await read_task(working.id, ela)
     devices = await list_devices(ela)
+    projects = await every_project(ela)
     return pages.page(
         HERE,
         "home",
         sheets=WHERE,
-        nav=_nav(),
-        state=presence(approvals, alive),
+        nav=the_nav(),
+        state=presence(approvals, alive, projects),
         now=_now(detail, identity),
-        tiles=_tiles(alive, finished, approvals, devices, identity),
-        ceiling=_ceiling(identity),
+        tiles=_tiles(alive, finished, approvals, devices, projects, identity),
+        ceiling=the_ceiling(identity),
     )
 
 
@@ -306,9 +311,11 @@ def _tiles(
     finished: FinishedOut,
     approvals: tuple[ApprovalOut, ...],
     devices: tuple[DeviceOut, ...],
+    projects: tuple[ProjectOut, ...],
     identity: Identity,
 ) -> pages.Markup:
-    """Tasks, devices, attention: the three tiles of §7 of the design.
+    """Tasks, projects, devices, attention: the three tiles of §7 of the design, and the one of the
+    projects (M14.7), whose number is how many wait for the user.
 
     The tasks tile is a **list** and not only a number, because it is how a task is reached: its
     rows link to the execution summary. It holds two groups — the TASKS tile of §7 of the design has
@@ -339,6 +346,13 @@ def _tiles(
                         ),
                     ]
                 ),
+            ),
+            pages.fragment(
+                HERE,
+                "tile",
+                title="Progetti",
+                number=sum(one.state is State.WAITS_FOR_YOU for one in projects),
+                detail=f"aspettano te · {len(projects)} in tutto",
             ),
             pages.fragment(
                 HERE,
@@ -383,7 +397,7 @@ async def approvals(ela: ElaDep, identity: IdentityDep) -> Response:
         )
     )
     return pages.page(
-        HERE, "approvals", sheets=WHERE, nav=_nav(), rows=rows, ceiling=_ceiling(identity)
+        HERE, "approvals", sheets=WHERE, nav=the_nav(), rows=rows, ceiling=the_ceiling(identity)
     )
 
 
@@ -403,7 +417,7 @@ async def approval(ela: ElaDep, identity: IdentityDep, id: Annotated[UUID, Query
         HERE,
         "approval",
         sheets=WHERE,
-        nav=_nav(),
+        nav=the_nav(),
         capability=found.capability_id,
         description=found.description if seen else "",
         pairs=_pairs(found, seen),
@@ -413,7 +427,7 @@ async def approval(ela: ElaDep, identity: IdentityDep, id: Annotated[UUID, Query
         else pages.fragment(HERE, "notice", text=STAYS_ON_THE_MAC),
         after=AFTER_YES if seen else "",
         task=pages.fragment(HERE, "open-task", id=found.task_id),
-        ceiling=_ceiling(identity),
+        ceiling=the_ceiling(identity),
     )
 
 
@@ -625,7 +639,7 @@ async def devices(ela: ElaDep, identity: IdentityDep) -> Response:
         HERE,
         "devices",
         sheets=WHERE,
-        nav=_nav(),
+        nav=the_nav(),
         rows=pages.joined(_device(one) for one in rows)
         if rows
         else pages.fragment(HERE, "empty", text=NO_DEVICES),
@@ -718,7 +732,7 @@ async def summary(ela: ElaDep, identity: IdentityDep, id: UUID) -> Response:
         HERE,
         "task",
         sheets=WHERE,
-        nav=_nav(),
+        nav=the_nav(),
         goal=_title(detail.goal, detail.id, identity, detail.max_privacy),
         pairs=pages.joined(pairs),
         steps=_steps(detail.steps, identity, detail.max_privacy),
@@ -726,7 +740,7 @@ async def summary(ela: ElaDep, identity: IdentityDep, id: UUID) -> Response:
         stop=pages.fragment(HERE, "stop", id=detail.id)
         if detail.state in LIVE_STATES
         else pages.Markup(""),
-        ceiling=_ceiling(identity),
+        ceiling=the_ceiling(identity),
     )
 
 
@@ -776,7 +790,7 @@ async def confirm(ela: ElaDep, identity: IdentityDep, id: Annotated[UUID, Query(
         HERE,
         "cancel",
         sheets=WHERE,
-        nav=_nav(),
+        nav=the_nav(),
         what=_title(found.goal, found.id, identity, found.max_privacy),
         state=found.state.value,
         id=found.id,
@@ -867,11 +881,11 @@ async def policies(ela: ElaDep, identity: IdentityDep) -> Response:
         HERE,
         "policies",
         sheets=WHERE,
-        nav=_nav(),
+        nav=the_nav(),
         rows=rows,
         ended=finished,
         forms=forms,
-        ceiling=_ceiling(identity),
+        ceiling=the_ceiling(identity),
     )
 
 
@@ -1090,13 +1104,13 @@ async def policy_preview(request: Request, ela: ElaDep, identity: IdentityDep) -
         HERE,
         "policy-preview",
         sheets=WHERE,
-        nav=_nav(),
+        nav=the_nav(),
         capability=shown.capability,
         description=shown.description,
         pairs=_preview_pairs(shown),
         never=pages.joined(pages.fragment(HERE, "why", text=line) for line in shown.never),
         create=pages.fragment(HERE, "policy-create", hidden=_hidden(body, shown)),
-        ceiling=_ceiling(identity),
+        ceiling=the_ceiling(identity),
     )
 
 
@@ -1242,7 +1256,7 @@ async def browser_view(ela: ElaDep, identity: IdentityDep) -> Response:
         HERE,
         "browser",
         sheets=WHERE,
-        nav=_nav(),
+        nav=the_nav(),
         profile=_profile_pairs(profile),
         said=_said(profile.message, here),
         window=_window_form(profile) if here else pages.fragment(HERE, "notice", text=FROM_THE_MAC),
@@ -1266,7 +1280,7 @@ async def browser_view(ela: ElaDep, identity: IdentityDep) -> Response:
             if vault.state == VAULT_UNLOCKED
             else pages.joined(())
         ),
-        ceiling=_ceiling(identity),
+        ceiling=the_ceiling(identity),
     )
 
 

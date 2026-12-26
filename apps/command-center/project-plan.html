@@ -1,0 +1,21 @@
+{nav}
+<div class="ela-panel ela-panel--warm">
+  <div class="ela-stack">
+    <p class="ela-eyebrow">I due file, come ELA li scriverà</p>
+    {files}
+    <dl class="ela-keyvalue">
+      {pairs}
+    </dl>
+    {notes}
+    {read}
+    <p class="ela-body">Con il tuo sì ELA va da una tappa all'altra senza chiedere. Si ferma dove c'è qualcosa da guardare, dove un controllo dice di no due volte, e dove ha bisogno di te.</p>
+    <form method="post" action="/console/project/yes">
+      <input type="hidden" name="id" value="{id}">
+      <input type="hidden" name="fingerprint" value="{fingerprint}">
+      <button class="ela-button ela-button--primary" type="submit">Comincia il lavoro su questi due file</button>
+    </form>
+    {change}
+    <p class="ela-body"><a href="/console/project?id={id}">Torna al progetto</a></p>
+  </div>
+</div>
+{ceiling}

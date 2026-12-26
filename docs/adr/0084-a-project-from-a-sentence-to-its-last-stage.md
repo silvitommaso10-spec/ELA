@@ -301,7 +301,9 @@ sola: né lei né una sessione possono dirli. «Fermo» non è fra loro, perché
 **Il lavoro si prende con un comando**, che `ela project show` scrive: l'ultimo commit che ha passato il controllo, in una cartella nuova, con un ramo e nessun collegamento al repository di ELA. Uno che non è passato non è offerto, e `ela project diff --whole` mostra proprio quello che si prende. Fuori da
 ELA nessun recinto tiene quel codice, e la CLI lo dice accanto.
 
-Sono del solo Core, come quelle delle domande: un nodo, un codice, una sessione e i cookie di telefono e console non le aprono.
+Sono del solo Core, come quelle delle domande: un nodo, un codice, una sessione e i cookie di telefono e console non le aprono. Le pagine le chiamano da dentro (§9).
+
+`going` è la gamba che va adesso, in numeri — il mestiere e la tappa —, per chi la dice con altre parole.
 
 | Comando | Rotta | Esce con |
 |---|---|---|
@@ -359,19 +361,53 @@ questo Mac dentro il recinto.
 Ne viene ogni quanto si guarda: mai più di un secondo, e su questo Mac **settanta millesimi**. Uno sguardo ne costa tre centesimi di uno. **La metà è una sola per tutti i comandi che vanno**, di qualunque progetto siano: quando insieme la passano, finisce quello che ne tiene di più. Chi passa è finito, lui solo: **la sessione sente perché e va avanti**. E **un comando è finito quando di lui non resta niente**: un programma che
 lascia il suo gruppo finisce con lui. **Nessun limite è messo sull'utente del Mac.** Vale per ogni comando della sessione, per i test del controllo e per chi scarica.
 
+### 9. Le pagine del progetto
+
+**Il Command Center ha una settima vista**, i progetti (decisione 132). Per ognuno, prima di tutto il resto, **una parola** — *lavora*, *aspetta te*, *aspetta altro*, *ferma*, *finito*, *chiuso* — e che cosa sta facendo adesso. Poi l'obiettivo, le tappe con il loro controllo, la
+domanda, il diff, ciò che le sessioni hanno scelto da sole, le finestre del piano e il costo dichiarato. La casa ha una tessera, che conta quelli che aspettano l'utente; e un progetto che lo aspetta è una domanda che aspetta anche per la sfera. Il disegno è di [M17.4](../milestones/M17.4.md).
+
+**È la prima volta che una pagina mostra un contenuto prodotto da un lavoro**, e rivede apertamente ADR 0044 §5. Per questo ogni blocco di parole che non sono di ELA — la frase, l'obiettivo, una tappa, una domanda, ciò che dice chi giudica — sta in una cornice che dice di chi sono, riga per riga, con ogni carattere che inganna
+reso visibile. Un diff e i due file stanno in un campo che si legge soltanto. **Una domanda dice chi la fa**, e quella di una sessione dice anche che lì ELA non chiede mai una password. La tabella di `visible` non aveva i due separatori U+2028 e U+2029, che aprono una riga che nessuno vede aprirsi: ora li ha, per tutte
+le superfici (ADR 0047 §12).
+
+**Il sì e la modifica sono due gesti** (decisione 126, §5): un bottone che non manda parole, e un campo le cui parole non sono mai un sì. Le scelte di una sessione sono un bottone l'una. Dopo la risposta la pagina dice per che cosa ELA l'ha presa.
+
+**Dal Mac tutto, da fuori ciò che si fa dal telefono**: si vede, si risponde, si ferma. Cominciare, il modello, il sì ai due file, la modifica, «vai avanti» e «chiudi» si danno a una console che è sul Mac — tutti e due i capi del suo socket sono loopback (ADR 0044 §2) —, e la pagina lo dice.
+
+| Metodo | Percorso | Che cosa fa |
+|---|---|---|
+| `GET` | `/console/projects` | ogni progetto, con la sua parola, e il modulo di uno nuovo |
+| `POST` | `/console/projects` | un progetto da una frase; solo dal Mac |
+| `GET` | `/console/project` | uno, intero |
+| `POST` | `/console/project/answer` | la risposta alla sua domanda: il sì, una scelta, o delle parole |
+| `GET` | `/console/project/diff` | che cosa è cambiato, file per file |
+| `GET` | `/console/project/model` | la pagina del primo sì; solo dal Mac |
+| `POST` | `/console/project/model` | il primo sì; solo dal Mac |
+| `GET` | `/console/project/plan` | la pagina del secondo sì; solo dal Mac |
+| `POST` | `/console/project/yes` | il secondo sì; solo dal Mac |
+| `POST` | `/console/project/change` | che cosa cambiare dell'obiettivo o della roadmap; solo dal Mac |
+| `POST` | `/console/project/stop` | ferma |
+| `POST` | `/console/project/resume` | vai avanti; solo dal Mac |
+| `POST` | `/console/project/close` | chiudi, per sempre; solo dal Mac |
+
+| Fallimento | Eccezione | HTTP |
+|---|---|---|
+| ciò che si dà dal Mac, chiesto da una console che non è lì | `ProjectOutOfReachError` | `409` |
+
 ## Conseguenze
 
 **Righe riviste** — gli ADR non si riscrivono: si leggono con questo accanto, e la riga «Stato:» di ciascuno lo dice,
 con la sezione di questo ADR a cui guardare.
 
+- **ADR 0044** §5 — alle viste della console si aggiunge quella dei progetti, e per la prima volta una pagina mostra ciò che un lavoro ha prodotto: il diff, e le parole di chi l'ha fatto e di chi l'ha giudicato (§9).
 - **ADR 0058** §5 e §6 — la regola 62 ha una quarta porta, la stanza dei progetti, e un piano ha un autore in più, `ROOM`: il piano di una gamba, che nomina il progetto e nient'altro (§6).
 
-Con questo ADR le regole di architettura diventano **ottanta**: la 80 è sua. I port diventano **quaranta**, le rotte dell'API **ottantasette**, i comandi della CLI **cinquantacinque**, le capability **venticinque**; i
+Con questo ADR le regole di architettura diventano **ottanta**: la 80 è sua. I port diventano **quaranta**, le rotte dell'API **cento**, i comandi della CLI **cinquantacinque**, le capability **venticinque**; i
 contratti di import-linter restano **sedici**, le identità del middleware **sei**.
 
 ### Ciò che questo ADR dichiara e non risolve
 
-- **La metà B non c'è**: le pagine del progetto sulla console e sul telefono, le foto di ciò che si vede, gli avvisi, i resoconti. **Per i progetti la campanella non suona**, e la CLI lo dice ogni volta che ELA comincia a lavorare da sola.
+- **La metà B non c'è tutta**: mancano il progetto sul telefono, le foto di ciò che si vede, gli avvisi, i resoconti. **Per i progetti la campanella non suona**, e la CLI lo dice ogni volta che ELA comincia a lavorare da sola.
 - **Un comando che riserva tutto il disco in una chiamata sola** non si ferma in tempo: sei gigabyte in 62 millesimi, meno di uno sguardo. Lo sguardo dopo lo finisce, ma per quell'attimo il disco è pieno, e lo spazio torna quando il file si cancella.
 - **Fra il limite della memoria e la fine del comando il Mac può rallentare**: la regola lascia all'utente la sua metà, e non promette che non se ne accorga.
 - **Chi giudica può sbagliare.** Non ha scritto quel codice, ma può essere lo stesso modello; e le parole del progetto, anche fra le due righe, le legge. Ciò che tiene sono i test di tutte le tappe, i commit guardati prima, e l'occhio dell'utente dove c'è qualcosa da vedere.

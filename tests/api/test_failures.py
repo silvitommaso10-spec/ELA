@@ -48,6 +48,7 @@ from ela.api import create_app
 from ela.api.app import FAILURES, NOT_YOUR_WORK
 from ela.api.browser import BrowserRefusedError
 from ela.api.console import BrowserOutOfReachError, PolicyOutOfReachError
+from ela.api.console_projects import ProjectOutOfReachError
 from ela.api.errors import (
     DatabaseUnavailableError,
     RevisionRequiredError,
@@ -523,6 +524,12 @@ async def a_window_asked_from_a_console_that_is_not_at_the_mac(live: Live) -> Re
         return await posted(console, "/console/browser/window", [("shown", "1")])
 
 
+async def a_project_begun_from_a_console_that_is_not_at_the_mac(live: Live) -> Response:
+    """M14.7: a work is begun where ELA is — a console on the tailnet sees, answers and stops."""
+    async with a_guided_ela() as g, a_console(g, away=True) as console:
+        return await posted(console, "/console/projects", [("phrase", "una pagina")])
+
+
 async def a_lock_of_a_vault_whose_program_nobody_declared(live: Live) -> Response:
     """The door's own refusal, through the route: nothing to launch, and the route says that the
     key — had there been one — is not held."""
@@ -818,6 +825,15 @@ RAISED: tuple[Raised, ...] = (
         "not_answerable",
         "si usano dal Mac",
         a_window_asked_from_a_console_that_is_not_at_the_mac,
+    ),
+    Raised(
+        ProjectOutOfReachError,
+        "POST",
+        "/console/projects",
+        409,
+        "not_answerable",
+        "si danno dal Mac",
+        a_project_begun_from_a_console_that_is_not_at_the_mac,
     ),
     Raised(
         VaultRefusedError,

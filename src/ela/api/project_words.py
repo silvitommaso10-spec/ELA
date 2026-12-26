@@ -1,0 +1,246 @@
+"""What the pages say of a project, in their words (M14.7, ADR 0084 §9; decision 132).
+
+One vocabulary for the two surfaces, as the pages of the tasks have one: the word of where a project
+stands, what it is doing now, what an answer was taken for. Everything here is composed of what a
+route answers — the closed lists and the numbers —, and **no word of a project, of a session or of
+the user is in it**: those are shown apart, by who composes the page, and seen to be theirs.
+"""
+
+from __future__ import annotations
+
+from collections.abc import Iterable, Mapping
+from datetime import datetime
+from decimal import Decimal
+from types import MappingProxyType
+from typing import Final
+from uuid import UUID
+
+from ela.api.schemas import (
+    AnsweredOut,
+    CheckOut,
+    FileDiffOut,
+    GoingOut,
+    ProjectOut,
+    QuestionAnswerIn,
+)
+from ela.domain import LegTrade, PlanWindow, QuestionCause, SessionChoice, amount, visible
+from ela.executive.answers import AnswerGesture, As
+from ela.executive.moves import Needed
+from ela.executive.standing import StageState, State
+from ela.ports import LOGIN_EXPIRED
+
+__all__ = [
+    "ASKS",
+    "LIGHTS",
+    "STAGE_WORDS",
+    "STATE_WORDS",
+    "WHERE_WORDS_GO",
+    "WORDS_ARE_NO_YES",
+    "YES_WORDS",
+    "answer_in",
+    "answered",
+    "at",
+    "check_said",
+    "choice_said",
+    "cost_said",
+    "file_said",
+    "inert",
+    "now",
+    "plan_used",
+    "stages_done",
+]
+
+STATE_WORDS: Final[Mapping[State, str]] = MappingProxyType(
+    {
+        State.WORKING: "lavora",
+        State.WAITS_FOR_YOU: "aspetta te",
+        State.WAITS: "aspetta altro",
+        State.STOPPED: "ferma",
+        State.DONE: "finito",
+        State.CLOSED: "chiuso",
+    }
+)
+"""The one word, before everything else."""
+LIGHTS: Final[Mapping[State, str]] = MappingProxyType(
+    {
+        State.WORKING: "WORKING",
+        State.WAITS_FOR_YOU: "WAITING APPROVAL",
+        State.WAITS: "WAITING",
+        State.STOPPED: "IDLE",
+        State.DONE: "IDLE",
+        State.CLOSED: "OFFLINE",
+    }
+)
+"""The state of the design system whose light a project has: its row shows the word, not the key."""
+STAGE_WORDS: Final[Mapping[StageState, str]] = MappingProxyType(
+    {StageState.DONE: "fatta", StageState.NOW: "adesso", StageState.TO_DO: "da fare"}
+)
+_NEEDS: Final[Mapping[Needed, str]] = MappingProxyType(
+    {
+        Needed.MODEL: "scegli il modello con cui lavorare",
+        Needed.YES: "leggi l'obiettivo e la roadmap, e di' sì o che cosa cambiare",
+        Needed.ANSWER: "rispondi alla domanda",
+        Needed.RESUME: "ripara ciò che non va, poi di' di andare avanti",
+    }
+)
+_DOING: Final[Mapping[LegTrade, str]] = MappingProxyType(
+    {
+        LegTrade.PLAN: "una sessione scrive l'obiettivo e la roadmap",
+        LegTrade.WORK: "una sessione lavora alla tappa {stage} di {stages}",
+        LegTrade.CHECK: "ELA controlla la tappa {stage} di {stages}",
+    }
+)
+_STANDS: Final[Mapping[State, str]] = MappingProxyType(
+    {
+        State.WORKING: "sta per andare avanti",
+        State.DONE: "ogni tappa è fatta",
+        State.CLOSED: "l'hai chiuso, e niente va più avanti",
+    }
+)
+ASKS: Final[Mapping[bool, str]] = MappingProxyType(
+    {
+        True: "Lo chiede ELA.",
+        False: "Lo chiede la sessione che lavora su questo progetto: le parole sono sue. "
+        "Qui ELA non ti chiede mai una password.",
+    }
+)
+"""The frame of a question, by whether ELA asks it: a session can write anything in its text."""
+YES_WORDS: Final[Mapping[QuestionCause, str]] = MappingProxyType(
+    {
+        QuestionCause.LOOK: "Va bene così",
+        QuestionCause.CHECK_FAILED: "Va bene: controllala con questi file",
+        QuestionCause.PLAN_TOUCHED: "Rimetti i due file com'erano",
+    }
+)
+"""What the button of each yes says: the causes ELA gives a choice for."""
+WORDS_ARE_NO_YES: Final = (
+    "Ciò che scrivi qui va alla sessione, e non è mai un sì: il sì è il suo bottone."
+)
+"""Beside the place for words, where a yes has a button of its own (decision 126)."""
+WHERE_WORDS_GO: Final = "Vanno alla sessione che lavora su questo progetto."
+_TAKEN_YES: Final[Mapping[QuestionCause, str]] = MappingProxyType(
+    {
+        QuestionCause.LOOK: "Il tuo sì: la tappa è come la vuoi, ed è fatta.",
+        QuestionCause.CHECK_FAILED: (
+            "Il tuo sì ai file che ELA ha nominato: la tappa si controlla con quelli."
+        ),
+        QuestionCause.PLAN_TOUCHED: (
+            "Il tuo sì: ELA riscrive l'obiettivo e la roadmap come li avevi accettati."
+        ),
+    }
+)
+
+
+def at(moment: datetime) -> str:
+    """A moment that may be days away: the day and the hour of this Mac."""
+    return moment.astimezone().strftime("%d/%m alle %H:%M")
+
+
+def now(project: ProjectOut) -> str:
+    """What it is doing now, or what it waits for: ELA's sentence, in the language of the pages."""
+    if project.needs is Needed.RESUME and project.state is State.STOPPED:
+        return "l'hai fermato tu, e non va avanti finché non lo dici tu"
+    if project.needs is not None:
+        return _NEEDS[project.needs]
+    if project.state is State.STOPPED:
+        return "ELA non lo sa leggere, e non ne tocca niente"
+    if project.state is State.WAITS:
+        if project.until is not None:
+            return f"va avanti da sé dopo il {at(project.until)}"
+        if project.reason == LOGIN_EXPIRED:
+            return "va avanti da sé dopo un login nuovo: al Mac, `ela project login`"
+        return "va avanti da sé quando è passato"
+    if project.going is not None:
+        return _doing(project.going, project.stages)
+    return _STANDS[project.state]
+
+
+def _doing(going: GoingOut, stages: int) -> str:
+    return _DOING[going.trade].format(stage=going.stage, stages=stages)
+
+
+def stages_done(project: ProjectOut) -> str:
+    """How far it got; nothing before there is a roadmap."""
+    return "" if not project.stages else f"{project.done} di {project.stages} tappe fatte"
+
+
+def answered(given: AnsweredOut) -> str:
+    """What ELA took the answer for (decision 115): a yes and to what, a choice, or words — and
+    where a yes was waited for, that they were not one."""
+    if given.taken is As.YES:
+        return _TAKEN_YES[given.cause]
+    if given.taken is As.CHOICE:
+        return "La scelta che hai toccato: la sessione la sente."
+    if given.by_ela and given.choices:
+        return (
+            "Parole tue per la sessione, e non un sì: ci lavora, e poi la tappa si ricontrolla "
+            "intera."
+        )
+    return "Parole tue: la sessione le sente."
+
+
+def answer_in(fields: Mapping[str, str]) -> tuple[UUID, QuestionAnswerIn]:
+    """The answer a form of a page sent, and to which question: the button of the yes, the number of
+    a choice, or what was written in the place for words — **the page says which it was**, and what
+    is written there is never a yes (decision 126)."""
+    question, gesture = UUID(fields.get("id", "")), fields.get("gesture")
+    said = None if gesture is None else AnswerGesture(gesture)
+    return question, QuestionAnswerIn(answer=fields.get("answer"), gesture=said)
+
+
+# Words that are not ELA's, and what is said of them ----------------------------------------------
+
+
+def inert(words: str) -> tuple[str, ...]:
+    """Words of a project, of a session or of the user, line by line, with every character that
+    deceives a reader made into one they can see. An empty line is not one: with enough of them,
+    what is under would leave the frame that says whose the words are."""
+    return tuple(visible(one, lines=False) for one in words.splitlines() if one.strip())
+
+
+def choice_said(one: SessionChoice) -> str:
+    """Something a session chose by itself, in its words: what, why, and what it left."""
+    parts = [one.what, one.why, f"invece di: {one.instead_of}" if one.instead_of else ""]
+    return visible("; ".join(part for part in parts if part), lines=False)
+
+
+def check_said(checked: CheckOut) -> tuple[tuple[str, str], ...]:
+    """The last check of a stage, fact by fact. What there was no check of is named, and never as
+    something that passed."""
+    said = [("Controllo", "passato" if checked.passed else "non passato")]
+    said += [
+        ("Prova passata" if one.passed else "Prova fallita", one.command) for one in checked.tests
+    ]
+    said += [("Nessun controllo di", one) for one in checked.absent]
+    said += [("Ha cambiato un file di una tappa già fatta", one) for one in checked.touched]
+    said += [
+        ("Ha cambiato ciò che una sessione legge come istruzioni", one) for one in checked.shown
+    ]
+    return tuple((name, visible(one, lines=False)) for name, one in said)
+
+
+def file_said(one: FileDiffOut) -> str:
+    """How much of a file changed, and how much of it is not on the page."""
+    if one.binary:
+        return "Un file che non è testo: qui non si vede."
+    said = f"+{one.added} −{one.removed}"
+    if not one.left_out:
+        return said
+    more = amount(one.left_out, "riga che non è qui", "righe che non sono qui")
+    return f"{said}, e altre {more}" if one.left_out > 1 else f"{said}, e {more}"
+
+
+def plan_used(windows: Iterable[PlanWindow]) -> tuple[tuple[str, str], ...]:
+    """The windows of the user's plan, the last time a session was told."""
+    return tuple(
+        (
+            f"Piano, {visible(one.name, lines=False)}",
+            "non detto" if one.used is None else f"usato al {one.used:.0%}",
+        )
+        for one in windows
+    )
+
+
+def cost_said(cost: Decimal) -> str:
+    """What Claude Code says the sessions cost: a number nobody charges (decision 128)."""
+    return f"circa {cost:.2f} $ se si pagasse a consumo: lo dice Claude Code, e nessuno lo addebita"
