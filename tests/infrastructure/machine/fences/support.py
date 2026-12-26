@@ -66,8 +66,10 @@ class ScriptedKernel:
         self.shut: Callable[[Question], bool] = _shut
         self.crowd: Callable[[], Mapping[int, int]] = dict
         """The processes there are, each with the memory it holds."""
+        self._marks: dict[int, str] = {}
 
     def holds(self, pid: int, mark: str) -> bool:
+        self._marks[pid] = mark
         if self.after > 0:
             self.after -= 1
             return False
@@ -75,7 +77,14 @@ class ScriptedKernel:
 
     def may(self, pid: int, question: Question) -> bool:
         self.asked.append(question)
-        return (not self.shut(question)) is not (question[2] in self.wrong)
+        shut = self.shut(question) or self._the_login_of_others(pid, question)
+        return (not shut) is not (question[2] in self.wrong)
+
+    def _the_login_of_others(self, pid: int, question: Question) -> bool:
+        """The folder of the login, asked about in a fence that is not of Claude Code."""
+        mark = self._marks.get(pid, "")
+        of_claude = mark.startswith(("ela.fence.head.", "ela.fence.login."))
+        return question[2].endswith("/.ela/claude") and not of_claude
 
     def pids(self) -> list[int]:
         return list(self.crowd())
@@ -233,15 +242,16 @@ def bench(
     chosen = {} if sandbox is None else {"sandbox": sandbox}
     kind = OfNoMac if isinstance(kernel, ScriptedKernel) else FencedLauncher
     launcher = kind(kernel, asyncio.Event(), held=held, **chosen)
+    places = Places(ela / "projects" / identity, ela / "claude", tools or ela / "tools")
     shop = Workshop(
-        Places(ela / "projects" / identity, ela / "claude", tools or ela / "tools"),
+        places,
         identity=identity,
         kernel=kernel,  # type: ignore[arg-type]
         launcher=launcher,
         claude=claude,
         toolchain=toolchain or Toolchain(python=None, node=None, npm=None),
         home=home,
-        closed=(ela,),
+        closed=every_place(places),
         homes=(*homes, home),
         mac=mac,
         disk_least=DISK_LEAST,
@@ -249,6 +259,13 @@ def bench(
         certificates=certificates,
     )
     return Bench(home, shop, launcher, kernel, identity)
+
+
+def every_place(places: Places) -> tuple[Path, ...]:
+    """ELA's own places as the composition names them: her folder, and each one in it by its name —
+    the one of the login too, which the fence of Claude Code opens."""
+    configuration = places.configuration
+    return (configuration.parent, places.project.parent, configuration, places.tools)
 
 
 def with_a_git(root: Path, monkeypatch: pytest.MonkeyPatch) -> Bench:
@@ -297,7 +314,7 @@ def beside(made: Bench) -> Bench:
         claude=shop.claude,
         toolchain=shop.toolchain,
         home=made.home,
-        closed=(places.configuration.parent,),
+        closed=every_place(places),
         homes=shop._homes,
         mac=shop._mac,
         disk_least=shop._disk_least,

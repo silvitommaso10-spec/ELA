@@ -23,6 +23,7 @@ from ela.domain import (
 )
 from ela.infrastructure.machine.fences.session import FencedProjectSession, NoProjects
 from ela.infrastructure.machine.fences.starter import profile_text
+from ela.infrastructure.machine.fences.voices import must_be_open, must_be_shut
 from ela.infrastructure.machine.fences.workshop import Workshop
 from ela.ports import NO_FENCE, ProjectSession
 from ela.testing.fakes import FakeProjectSession
@@ -230,6 +231,20 @@ async def test_the_login_is_where_the_sessions_look_for_it_and_is_no_project(
     assert await fences.project_sessions(settings, asyncio.Event()).sweep() == ()
     [swept] = the_login.kernel.closed[2:]
     assert not marks & set(swept) and all(PROJECT.hex in one for one in swept)
+
+
+@needs(POSIX)
+async def test_no_fence_is_asked_to_be_open_and_shut_in_the_same_place(the_login: Any) -> None:
+    """With the settings of a whole ELA, every place of hers is shut by name: a fence that opens
+    one of them is asked about the others, or it would never hold and nothing would start."""
+    await the_login()
+    [shop] = the_login.shops
+    for fence in (
+        *(shop.hands(), shop.judge(), shop.archive(), shop.fetching(9)),
+        *(shop.head(9), shop.head(9, terminal=Path("/dev/null"))),
+    ):
+        opened = set(must_be_open(fence))
+        assert opened and not opened & set(must_be_shut(fence, Path.home())), fence.kind
 
 
 @needs(POSIX)

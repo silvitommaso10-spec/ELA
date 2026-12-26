@@ -22,6 +22,7 @@ from tests.infrastructure.machine.fences.support import (
     ScriptedKernel,
     a_git,
     bench,
+    every_place,
     no_fence,
     script,
 )
@@ -103,7 +104,7 @@ def test_every_fence_of_a_project_carries_its_id_and_shuts_ela_s_places(tmp_path
     login = shop.head(9, terminal=Path("/dev/ttys001"))
     for fence in (*fences, login):
         assert fence.mark == f"ela.fence.{fence.kind}.{made.identity}"
-        assert fence.closed == (made.home / ".ela",)
+        assert fence.closed == every_place(made.places)
         assert made.home in fence.homes
     assert login.kind is FenceKind.LOGIN
     for fence in fences:

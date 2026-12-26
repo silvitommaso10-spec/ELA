@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from dataclasses import replace
 from pathlib import Path
 
 from ela.infrastructure.machine.fences.profile import Fence, FenceKind
@@ -79,3 +80,29 @@ def test_a_fence_shut_on_everything_is_not_a_good_one(tmp_path: Path) -> None:
     asked = must_be_shut(head, root)
     assert ("process-exec*", "path", "/usr/bin/env") in asked
     assert ("file-write-data", "path", "/dev/tty") not in asked
+
+
+def test_a_place_of_ela_s_is_asked_about_in_every_fence_but_the_one_that_opens_it(
+    tmp_path: Path,
+) -> None:
+    """ELA shuts her places by name, and the folder of the login is one of them: Claude Code works
+    in it. The kernel answers «open» there, and it is not a hole."""
+    root = home(tmp_path)
+    login = root / ".ela/claude"
+    login.mkdir()
+    closed = (root / ".ela", login)
+    head = Fence(
+        FenceKind.HEAD,
+        f"ela.fence.head.{HEX}",
+        writes=(login,),
+        configuration=login,
+        stand_in=root / ".ela/tools/security",
+        proxy=4100,
+        closed=closed,
+    )
+    asked = must_be_shut(head, root)
+    assert not set(asked) & set(must_be_open(head))
+    assert ("file-read-data", "path", str(root / ".ela")) in asked
+    of_the_hands = must_be_shut(replace(hands(root), closed=closed), root)
+    for operation in ("file-read-data", "file-write-data"):
+        assert (operation, "path", str(login)) in of_the_hands
