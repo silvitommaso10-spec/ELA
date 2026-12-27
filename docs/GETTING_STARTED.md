@@ -9543,6 +9543,187 @@ scopes
 
 La riga `scopes` c'è: la frase manda lì, e lì si legge lo scope di ogni capability.
 
+## 41. Un sì che scade: la prova a mano di M4.3b
+
+> **Scritta con l'implementazione il 2026-12-27** (`milestones/M4.3b.md`, la bozza della prova nella SPEC, approvata con
+> le risposte 18–21 del revisore), e `tests/docs/test_prova_m4_3b.py` tiene lo script allineato a questa sezione, e ne
+> cammina i passi 3, 4 e 5 con lo script contro un'ELA di prova. La si fa **sul Mac, con il nodo del PC spento e il
+> telefono arruolato** (§13), sull'**ultimo commit del branch** `m4.3b-un-si-che-scade`, con lo script
+> `scripts/prova_m4_3b.py`.
+
+La domanda dice «un uso, entro un'ora»: l'ora si conta **dal tuo sì**. Passata l'ora senza che il lavoro sia ripartito, il
+sì è scaduto; quando riparti il lavoro ELA te lo richiede, e la domanda dice perché. Qui l'ora dura **un minuto**, per
+non aspettare: è la variabile `ELA_AUTHORIZATION_TTL_SECONDS`, data sulla riga che accende ELA, che vince sul `.env`.
+
+**Costo zero**: nessun modello, e il solo file scritto è la nota del primo task (§5), `workspace/notes/first-task.md`. **Lo
+script non apre il `.env` né il database**: parla con ELA dalla CLI e dall'API, e l'indirizzo e il token li legge il
+client di `ela`, come in ogni comando. Stampa **PASSATO**, **FALLITO** o **FERMATO**, e scrive tutto in
+`~/Downloads/prova-m4.3b-<data>.txt`. Un passo FALLITO ferma la prova, perché ogni passo parte da ciò che il passo prima ha
+lasciato. Dei tipi della sezione 36 usa `mano`, `comando`, `atteso`, `assente` e `occhio`; e i suoi: **`richiede`**, ciò che
+la prova vuole dal mondo — la prima cosa che manca è un **FERMATO**, e non un difetto di ELA —; **`sì`**, lo script ti chiede
+se rispondi sì, e con un sì lancia la riga; **`aspetta`**, i secondi. Ogni `ela task run` ha un limite di 120 secondi.
+
+Con ELA **spenta**, nella cartella che ha il tuo `.env`, sul commit del branch staccando la testa, come nella §12:
+
+```
+git fetch && git checkout --detach origin/m4.3b-un-si-che-scade
+uv sync --locked
+uv run python scripts/prova_m4_3b.py
+```
+
+### 1. Il codice e il database
+
+<!-- prova: 1.richiede -->
+```
+il commit è quello di origin/m4.3b-un-si-che-scade
+l'albero è pulito
+uv run alembic current dice (head)
+```
+
+Il commit si confronta per nome, dopo un `git fetch`. **Le migrazioni si guardano qui** perché questo branch non ne ha: un
+database portato più avanti dal codice di un altro branch lascia partire ELA lo stesso, e nessuno lo direbbe.
+
+### 2. ELA, con un sì che vale un minuto
+
+<!-- prova: 2.mano -->
+```
+In un altro terminale, dalla stessa cartella, accendi ELA con questa riga, e lasciala accesa:
+ELA_AUTHORIZATION_TTL_SECONDS=60 uv run ela serve
+```
+
+<!-- prova: 2.richiede -->
+```
+ELA risponde
+nessun nodo è disponibile
+un telefono è arruolato
+nessuna domanda aspetta
+```
+
+**Se una domanda aspetta**, rispondi prima di andare avanti: una domanda di sessione guidata nata prima di M4.3b non porta il
+nome del modello, e al sì fallisce una volta — si rifà il task.
+
+### 3. La prima domanda, e il tuo sì
+
+<!-- prova: 3.comando -->
+```
+uv run ela task create "un sì che scade" --privacy TRUSTED --json
+uv run ela task plan <id> --file docs/examples/first-task.json
+uv run ela task run <id>
+```
+
+<!-- prova: 3.atteso -->
+```
+outcome        waiting_approval
+reason         —
+state          WAITING_APPROVAL
+steps handled  9c5b8f26-1a2b-4c3d-8e4f-000000000001, 9c5b8f26-1a2b-4c3d-8e4f-000000000002
+stopped step   —
+```
+
+L'ELA che risponde deve essere quella del passo 2: lo script legge la durata **dalla domanda**, e se non è di 60 secondi si
+ferma prima del sì.
+
+<!-- prova: 3.richiede -->
+```
+la domanda dice che un sì vale 60 secondi
+```
+
+<!-- prova: 3.comando -->
+```
+uv run ela approvals
+```
+
+La prima domanda è quella di sempre: ha la capability, e non ha la riga `why I ask`.
+
+<!-- prova: 3.atteso -->
+```
+workspace.write_note
+```
+
+<!-- prova: 3.assente -->
+```
+why I ask
+```
+
+<!-- prova: 3.sì -->
+```
+uv run ela task approve <id> --approval <approval-id>
+```
+
+<!-- prova: 3.atteso -->
+```
+state QUEUED
+```
+
+Il task torna in coda, e nessuno lo fa ripartire: è un sì che aspetta.
+
+### 4. Il minuto passa, e il lavoro riparte
+
+<!-- prova: 4.aspetta -->
+```
+70
+```
+
+<!-- prova: 4.comando -->
+```
+uv run ela task run <id>
+```
+
+<!-- prova: 4.atteso -->
+```
+outcome        waiting_approval
+reason         —
+state          WAITING_APPROVAL
+steps handled  9c5b8f26-1a2b-4c3d-8e4f-000000000002
+stopped step   —
+```
+
+**Se qui c'è scritto `completed`**, il sì è stato contato dal `run` e non dalla tua risposta: ELA gira da un codice di prima
+del branch — spegnila, riaccendila con la riga del passo 2 e rilancia la prova — oppure la riparazione non regge.
+
+### 5. Sul telefono: perché te lo richiede
+
+<!-- prova: 5.comando -->
+```
+uv run ela approvals
+```
+
+<!-- prova: 5.atteso -->
+```
+why I ask             you said yes to this step, and that yes has expired: it lasted 1 minute from your answer
+```
+
+<!-- prova: 5.mano -->
+```
+Sul telefono, apri la domanda «scrivere la nota del primo task», e leggila. Non rispondere ancora.
+```
+
+<!-- prova: 5.occhio -->
+```
+Sul telefono, sotto «Perché te lo chiedo» — la stessa frase di why I ask, qui sopra —, si capisce perché ELA te lo richiede?
+```
+
+<!-- prova: 5.mano -->
+```
+Adesso rispondi sì, sul telefono.
+```
+
+Il sì dal telefono fa anche ripartire il lavoro: il minuto non fa in tempo a passare.
+
+<!-- prova: 5.comando -->
+```
+uv run ela task show <id>
+```
+
+<!-- prova: 5.atteso -->
+```
+state COMPLETED
+```
+
+**Alla fine, comunque sia andata**, spegni ELA e riaccendila **senza** la variabile, con `uv run ela serve`: con un minuto
+per ogni sì, ELA ti richiederebbe tutto. Lo script lo dice nelle ultime righe. Per tornare al codice di prima,
+`git checkout main`.
+
 ## Dove guardare dopo
 
 - [`spec/ELA_spec.md`](spec/ELA_spec.md) — che cos'è ELA, per intero. È la fonte di verità.
