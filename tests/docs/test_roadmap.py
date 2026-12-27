@@ -217,9 +217,9 @@ def both(documents: Mapping[str, Document], rows: Iterable[Reservation]) -> set[
 
 
 def unplaced(found: Iterable[Entry], rows: Iterable[Reservation]) -> set[str]:
-    """The reserved numbers that are not an entry of a stage."""
-    in_a_stage = {entry.identifier for entry in found if entry.stage is not None}
-    return {row.identifier for row in rows} - in_a_stage
+    """The reserved numbers that are not an entry, of a stage or of the outside: since 2026-12-27
+    one may be registered out of the queue too (decision 178 of M14.7, with ``M9.10``)."""
+    return {row.identifier for row in rows} - {entry.identifier for entry in found}
 
 
 def order_entry(text: str) -> str | None:
@@ -438,13 +438,14 @@ def test_a_reserved_number_written_with_a_state_is_seen() -> None:
     assert wrong_beside(found, {}, rows) == {"M2.1": (("Proposta", "Uno"), ("riservata", "Uno"))}
 
 
-def test_an_id_without_a_source_one_with_two_and_a_reservation_off_the_stages_are_seen() -> None:
-    """M42.1 is only a sentence; M1.5 is reserved and documented; M1.7 is outside, M1.8 nowhere."""
+def test_an_id_without_a_source_one_with_two_and_a_reservation_with_no_entry_are_seen() -> None:
+    """M42.1 is only a sentence; M1.5 is reserved and documented; M1.8 is nowhere, and M1.7 is
+    outside, which is a place."""
     rows = reservations(BUILT)
 
     assert unaccounted(mentioned(BUILT), BUILT_DOCUMENTS, rows) == {"M42.1"}
     assert both(BUILT_DOCUMENTS, rows) == {"M1.5"}
-    assert unplaced(entries(BUILT), rows) == {"M1.7", "M1.8"}
+    assert unplaced(entries(BUILT), rows) == {"M1.8"}
 
 
 def test_a_stage_skipped_or_a_count_that_does_not_start_at_one_is_seen() -> None:

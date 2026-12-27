@@ -89,6 +89,14 @@ ultimo». Finché vale, questa riga vince sull'ordine degli elenchi, di qualunqu
 3. poi il resto della tappa 6, e la tappa 7;
 4. **per ultime, insieme e con un solo acquisto della licenza**: `M13.18`, `M13.5`, `M14.4`, `M13.19`, `M17.3`, `M17.5`, e il design, `M17.4`.
 
+***Dal 2026-12-27*** (decisione 178 del branch `m14.7-il-lavoro-su-un-progetto`, l'ordine deciso quel giorno): **i punti 1 e 2 si leggono così, e il resto non cambia.**
+
+1. dopo `M15.4` vengono **`M15.9`**, la copia della memoria, e **`M15.10`**, le parole che restano. Nascono sul branch `m15.4-la-memoria`: là `M15.9` ha il suo documento e
+   `M15.10` la sua riga, e qui sono riservate finché quel branch non è in `main`;
+2. poi `M13.20`, `M13.23`, `M16.1`, `M13.7`, `M13.8`, `M13.16`.
+
+**`M13.18` non ha più una condizione**: la licenza si compra comunque, e il permesso si prova una volta sola, sull'eseguibile firmato. Resta fra le ultime, al punto 4.
+
 **In conto a `M14.4`**: «ELA guarda il mio schermo e aiutami con questo», a voce. Le parole di Tommaso, il 26 dicembre alle 19:49: «per lo schermo
 glielo dico io quando guardarlo a voce [...] ma se non glielo chiedo non serve che guardi schermo e non serve che impari nulla dal mio schermo».
 
@@ -118,6 +126,8 @@ nodo, il file che vive su una macchina, e il terminale sotto le policy.
 `M13.5`, e la regola della 5.11 di `STATO.md`, «Chi apre la milestone dell'eseguibile firmato». Se il grant
 tiene, il numero resta riservato, e la regola resta la stessa: la apre la prima milestone che ci sbatte contro.
 `M17.3`, nella tappa 8, la vuole prima di sé (il suo documento, «Ordine»).
+***Dal 2026-12-27*** (decisione 178 del branch `m14.7-il-lavoro-su-un-progetto`): **la condizione cade.** `M13.18` si fa comunque, e il grant di `M13.5` si prova una volta sola,
+sull'eseguibile firmato.
 
 ***Annotato il 2026-11-19*** (risposta 57 della review di M13.17): **`M13.20` è la prima voce della tappa**, riservata.
 La tappa 5 è quella in cui ELA comincia a lanciare e guidare i programmi del computer, e la dichiarazione a mondo chiuso
@@ -131,6 +141,8 @@ per prima: la sua domanda trova chi la usa dove sta, e quando serve lo chiama.
 - `M15.2` — Proposta — Le skill: un lavoro già riuscito, salvato con il suo verifier, da cui il Planner riparte
 - `M14.5` — Proposta — Il contesto nel Planner: che cosa ELA sa della giornata, nel prompt che scrive un piano
 - `M15.4` — riservata — La memoria
+- `M15.9` — riservata — La copia della memoria e il recupero
+- `M15.10` — riservata — Le parole che restano: l'audit senza parole, e i task che si possono cancellare
 - `M15.5` — riservata — La proattività
 - `M15.6` — riservata — La domanda trova chi la usa dove sta
 - `M15.7` — riservata — Le chiamate
@@ -286,11 +298,15 @@ condizione «la sessione è chiusa» di `M14.3` non può fallire in produzione. 
 ***Annotato il 2026-12-26*** (decisione 88 dello stesso branch): si registra fuori dalla fila **`M14.3c`** — gli errori che Claude Code scrive in una sessione guidata
 finiscono sul terminale di ELA. **Si ripara lì**, nei primi commit di codice del secondo blocco; i tre id stanno nel titolo.
 
+***Annotato il 2026-12-27*** (decisione 178 dello stesso branch): si registra fuori dalla fila, riservata, **`M9.10`** — la CI in due pezzi. Su macOS il passo `make check` è arrivato a
+37 minuti su 50, e `M15.4` porta circa ventisettemila righe di test: **si fa prima di quel codice.**
+
 - `M7.1b` — Implementata — Un test senza uno script sulla pila può aprire un socket verso il mondo
 - `M9.2` — Proposta — Le liste che restano scritte a mano
 - `M9.7` — Proposta — Ogni blocco della guida che mostra un'uscita della CLI è confrontato con la CLI
 - `M9.8` — Proposta — Le attese che nessun elenco conosceva
 - `M9.9` — Implementata — Il log dei lanci: un lancio del browser che non arriva dice dove si è fermato
+- `M9.10` — riservata — La CI in due pezzi
 - `M10.3b` — Implementata — Una riga che `ela init` scrive, tolto il `#`, ferma l'avvio
 - `M13.3b` — Implementata — Un merge in main il cui titolo non comincia con Merge: il test non lo vede
 - `M13.4d` — Proposta — Lo shell del browser vuoto gira senza il sandbox di Chromium
@@ -322,11 +338,14 @@ documento. Un numero non sta mai nei due posti.
 | Numero | Titolo | Che cosa porta | Spec |
 |---|---|---|---|
 | `M13.20` | I programmi che ELA lancia, fra i suoi posti | Ogni programma che ELA lancia — i browser, il trascrittore con il suo modello, e gli altri che il suo censimento trova — derivato a mondo chiuso da chi lo lancia, ed entrato fra i posti che nessuna lettura e nessuna scrittura raggiunge; ADR 0068 e ADR 0074 lo dichiarano e non lo risolvono. | §58, §65 |
-| `M13.18` | L'eseguibile firmato | Solo se il grant TCC di `M13.5` non tiene (la tappa 5). | §11, §20 |
+| `M13.18` | L'eseguibile firmato | ~~Solo se il grant TCC di `M13.5` non tiene (la tappa 5).~~ ***Dal 2026-12-27*** si fa comunque, e il permesso si prova una volta sola, sull'eseguibile firmato (decisione 178 di `M14.7`). | §11, §20 |
 | `M13.19` | Mouse e tastiera sul PC | Le capacità di `M13.5` e di `M14.4` sul nodo Windows: chi usa ELA vuole le stesse capacità sul Mac e sul PC, come `M13.11` fa per il browser. | §17, §18, §20, §56 |
 | `M15.1` | La wake word | Il quarto stato del microfono, e la riga della 5.6 di `STATO.md` sulla voce: una voce riconosciuta non vale mai come un sì. ***Aggiunta il 2026-12-11*** (risposta 334 della review di `M13.11`): la voce di chi la usa nasce come un elenco di voci con dentro una voce sola, perché `M15.8` lo allunghi. | §9, §11, §34 |
 | `M15.8` | Le voci che ELA conosce | Registrata il 2026-12-11, chiesta da Tommaso («voglio che lei sappia distinguere la mia voce in primis ma anche le voci degli altri e che se le ricordi»): ELA distingue la voce di chi la usa, poi quelle degli altri, e se le ricorda. Le proposte del revisore per la sua SPEC — non decisioni di Tommaso — sono in [`M13.11`](milestones/M13.11.md), «La 334». | §11, §21, §57 |
 | `M15.4` | La memoria | Il Memory Core. | §21, §22 |
+| `M15.9` | La copia della memoria e il recupero | La copia della memoria, e come si torna indietro. Il suo documento è sul branch `m15.4-la-memoria`. | §21, §22 |
+| `M15.10` | Le parole che restano: l'audit senza parole, e i task che si possono cancellare | Registrata sul branch `m15.4-la-memoria`, dove la sua riga dice che cosa porta. | §21, §32, §57 |
+| `M9.10` | La CI in due pezzi | Su macOS il passo `make check` è arrivato a 37 minuti su un limite di 50, e il codice di `M15.4` porta circa ventisettemila righe di test: si fa prima. | §52, §53 |
 | `M15.5` | La proattività | ELA parte da sola. | §34, §61 |
 | `M15.6` | La domanda trova chi la usa dove sta | Anche sul computer. | §6, §7, §62 |
 | `M15.7` | Le chiamate | Con Twilio. | §7, §8 |
@@ -343,7 +362,7 @@ documento. Un numero non sta mai nei due posti.
 - **lo stato accanto a ogni voce è quello del suo documento**, e il titolo è quello del documento o della riga
   fra le riservate;
 - **ogni id che questo file nomina ha un documento oppure è riservato, mai tutti e due**, e ogni numero
-  riservato sta in una tappa;
+  riservato sta in una tappa ***o, dal 2026-12-27*** (decisione 178 di `M14.7`), fuori dalla fila;
 - le tappe sono numerate da 1 senza buchi, e le sezioni della spec delle riservate esistono.
 - ***dal 2026-11-14*** (decisione 6 di `m9.5-la-pulizia-della-suite`): **ogni documento ancora `Proposta` ha una
   riga «Ordine», e quella riga rimanda qui** — letta intera, con le sue righe di continuazione —, così che una
