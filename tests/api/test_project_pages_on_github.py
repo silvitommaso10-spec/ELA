@@ -7,27 +7,38 @@ import re
 from collections.abc import AsyncIterator
 from pathlib import Path
 from typing import Any
-from uuid import UUID
+from uuid import UUID, uuid4
 
 import pytest
 from httpx import AsyncClient
 
 from ela.api import project_words
-from ela.api.project_words import AT_THE_MAC, NO_WORK_YET, NO_WORKFLOWS, WAYS, WHAT_GOES_THERE
+from ela.api.project_words import (
+    AT_THE_MAC,
+    NO_WORK_YET,
+    NO_WORKFLOWS,
+    WAYS,
+    WHAT_GOES_THERE,
+    WORDS_FOR_NOBODY,
+)
 from ela.api.schemas import GitHubOut, SentOut
 from ela.domain import (
     REPOSITORY_PATTERN,
     ErrorMetadata,
     LegTrade,
     ProjectId,
+    Question,
     QuestionCause,
+    QuestionId,
+    RemoteChecked,
     RemoteSays,
     RepositoryNamed,
     StageStopped,
     WholeApproved,
 )
 from ela.executive.answers import As
-from ela.executive.remote import GO_ON_WITHOUT, WITHOUT_GITHUB
+from ela.executive.moves import ELA_ASKS
+from ela.executive.remote import CHOICES, GO_ON_WITHOUT, WITHOUT_GITHUB
 from ela.ports import GITHUB_KEY, RemoteRun, Starts, TakenWork, ToSend, Workflow
 from tests.api.projects import Served, serving
 from tests.api.test_companion_projects import AWAY, iphone, looking
@@ -99,12 +110,26 @@ async def test_the_page_says_what_would_start_there_and_what_to_put_there_first(
 ) -> None:
     project = await proposed(served)
     asked = {"id": project, "name": REPOSITORY}
-    served.sessions.sends = ToSend(1, common=False, roots=(commit("a"),))
+    first = {"first": commit("a"), "last": commit("a"), "roots": (commit("a"),)}
+    served.sessions.sends = ToSend(1, yours=1, common=False, **first)
     served.host.names.clear()
     served.host.under.clear()
     said = markup.parse(await page(mac, "/console/project/repository", **asked)).text()
     assert NO_WORKFLOWS in said
     assert f"push https://github.com/{REPOSITORY}.git {commit('a')}:refs/heads/main" in said
+    assert "Con quel comando parte un commit tuo: aaaaaaaaaaaa." in said
+    served.sessions.sends = ToSend(
+        3, yours=3, first=commit("7"), last=commit("a"), common=False, roots=(commit("a"),)
+    )
+    said = markup.parse(await page(mac, "/console/project/repository", **asked)).text()
+    assert "Con quel comando partono 3 commit tuoi, dal 777777777777 al aaaaaaaaaaaa." in said
+    served.sessions.sends = ToSend(
+        3, yours=3, common=False, roots=(commit("a"),), keys=(commit("7"),)
+    )
+    said = markup.parse(await page(mac, "/console/project/repository", **asked)).text()
+    assert "Con quel comando" not in said and "refs/heads/main" not in said
+    assert "Lì non può andare" in said and "7" * 12 in said
+    served.sessions.sends = ToSend(1, yours=1, common=False, **first)
     bold = Workflow("<b>.yml", Starts.NO, Starts.YES, ("*",))
     served.sessions.starting = (CI, bold)
     text = await page(mac, "/console/project/repository", **asked)
@@ -209,6 +234,8 @@ async def test_the_yes_to_the_whole_is_under_the_whole_and_to_what_it_shows(
     assert "Sì a tutto questo lavoro" not in await page(mac, path, id=project)
     shown_ = await page(mac, path, id=project, whole="true")
     assert "Sì a tutto questo lavoro" in shown_ and f'value="{waits}"' in shown_
+    said = markup.parse(shown_).text()
+    assert "I controlli di GitHub su questo lavoro: non ci sono" in said
     async with iphone(served) as phone:
         away = await page(phone, "/companion/project/diff", id=project, whole="true")
         assert "Sì a tutto questo lavoro" not in away
@@ -218,6 +245,57 @@ async def test_the_yes_to_the_whole_is_under_the_whole_and_to_what_it_shows(
     assert any(isinstance(one, WholeApproved) for one in await facts(served, project))
     assert "Sì a tutto questo lavoro" not in await page(mac, path, id=project, whole="true")
     assert (await mac.post("/console/project/whole", data=sent)).status_code == 409
+
+
+async def test_what_the_checks_said_is_above_the_yes_to_the_whole(
+    served: Served, mac: AsyncClient
+) -> None:
+    """At the end a no of GitHub stops nothing, and rings for nobody: it is read there, or not."""
+    project, path = await finished(served), "/console/project/diff"
+    waits = (await shown(served, project))["github"]["approve"]
+    names = ("build<b>: test",), ("c.yml: no run",)
+    checked = RemoteChecked(
+        commit=waits, says=RemoteSays.FAILED, why="x", failed=names[0], absent=names[1]
+    )
+    await served.ela.projects._legs.note(ProjectId(UUID(project)), checked)  # noqa: SLF001
+    text = await page(mac, path, id=project, whole="true")
+    said = markup.parse(text).text()
+    assert "I controlli di GitHub su questo lavoro: non passati" in said
+    assert "build<b>: test" in said and "build<b>" not in text and "c.yml: no run" in said
+    assert said.index("non passati") < said.index("Sì a tutto questo lavoro")
+
+
+async def test_words_with_no_session_left_to_read_them_are_refused_and_have_no_place(
+    served: Served, mac: AsyncClient
+) -> None:
+    project = await finished(served)
+    at_the_end = StageStopped(
+        stage=None,
+        cause=QuestionCause.BRANCH_MOVED,
+        question_id=QuestionId(uuid4()),
+        commit=commit("3"),
+    )
+    asked = Question(
+        id=at_the_end.question_id,
+        created_at=served.ela.clock.now(),
+        project_id=ProjectId(UUID(project)),
+        session_id=ELA_ASKS,
+        cause=QuestionCause.BRANCH_MOVED,
+        model="opus",
+        text="it moved",
+        choices=CHOICES[QuestionCause.BRANCH_MOVED],
+    )
+    await served.ela.questions.add(asked)
+    await served.ela.projects._legs.note(asked.project_id, at_the_end)  # noqa: SLF001
+    text = await page(mac, "/console/project", id=project)
+    said = markup.parse(text).text()
+    assert "1. Riprova" in said and "Manda le parole" not in said and WORDS_FOR_NOBODY in said
+    for body in ({"answer": "metti il lint"}, {"answer": "metti il lint", "gesture": "words"}):
+        refused = await served.client.post(f"/questions/{asked.id}/answer", json=body)
+        assert refused.status_code in (409, 422) and "ask for a change" in refused.text
+    assert (await served.ela.questions.get(asked.id)).answer is None
+    chose = await served.client.post(f"/questions/{asked.id}/answer", json={"answer": "2"})
+    assert chose.json()["answer"] == WITHOUT_GITHUB
 
 
 # The two questions where neither is a yes ---------------------------------------------------------
@@ -273,6 +351,8 @@ def github(**what: Any) -> GitHubOut:
         "pull_address": None,
         "pull_open": False,
         "ready": False,
+        "approved": False,
+        "theirs": False,
         "says": None,
         "why": "",
         "failed": (),
@@ -294,13 +374,33 @@ def github(**what: Any) -> GitHubOut:
         ({"pushed": "a" * 40}, "Mandato", "fino al commit aaaaaaaaaaaa"),
         ({"pull_request": 3}, "Pull request", "n. 3, non è più aperta"),
         ({"pull_request": 3, "pull_open": True}, "Pull request", "con «[in lavoro]» nel titolo"),
-        ({"pull_request": 3, "pull_open": True, "ready": True}, "Pull request", "lo fai tu"),
+        (
+            {"pull_request": 3, "pull_open": True, "ready": True, "approved": True},
+            "Pull request",
+            "hai detto di sì, e il merge lo fai tu",
+        ),
+        (
+            {"pull_request": 3, "pull_open": True, "ready": True},
+            "Pull request",
+            "e a questo lavoro il tuo sì non c'è",
+        ),
+        (
+            {"pull_request": 3, "pull_open": True, "theirs": True, "ready": True},
+            "Pull request",
+            "l'ha aperta qualcun altro, e ELA non ci scrive niente",
+        ),
         ({"says": RemoteSays.ABSENT}, "Controlli su GitHub", "non ci sono"),
         ({"key_until": "2027-01-02T10:00:00Z"}, "La tua chiave", "vale fino al 02/01 alle "),
     ],
 )
 def test_where_it_stands_is_said_fact_by_fact(what: dict[str, Any], name: str, said: str) -> None:
     assert said in dict(project_words.github_said(github(**what)))[name]
+
+
+def test_a_yes_to_other_work_is_never_said_to_be_of_this_one() -> None:
+    for what in ({"ready": True}, {"theirs": True, "ready": True, "approved": True}, {}):
+        said = dict(project_words.github_said(github(pull_request=3, pull_open=True, **what)))
+        assert "hai detto di sì" not in said["Pull request"], what
 
 
 def sent(**what: Any) -> SentOut:
@@ -314,8 +414,10 @@ def sent(**what: Any) -> SentOut:
         "before": None,
         "pull_open": True,
         "ready": False,
+        "theirs": False,
         "says": None,
         "why": "",
+        "absent": (),
         "refused": None,
     }
     return SentOut(**{**bare, **what})
@@ -340,6 +442,10 @@ def sent(**what: Any) -> SentOut:
         ),
         ({"pull_request": 2, "pull_open": False}, "la pull request n. 2 non è più aperta"),
         ({"pull_request": 2, "ready": True}, "tolto «[in lavoro]» dal titolo della pull request"),
+        (
+            {"pull_request": 2, "theirs": True},
+            "la pull request n. 2 l'ha aperta qualcun altro, e ELA non ci scrive niente",
+        ),
         ({"refused": LegTrade.PUSH}, "hai detto di no a mandare il lavoro"),
         ({"refused": LegTrade.PULL_REQUEST}, "hai detto di no alla pull request"),
     ],
@@ -353,6 +459,15 @@ def test_the_checks_there_are_a_line_of_their_own_and_only_one_word_is_a_yes() -
         said = dict(project_words.sent_said(sent(says=says)))
         assert (said["Controlli su GitHub"] == "passati") is (says is RemoteSays.PASSED)
         assert "Su GitHub" not in said
+
+
+def test_what_said_nothing_there_stays_beside_a_yes() -> None:
+    absent = ("b\u202e.yml: it ran, and checked nothing", "c.yml: no run")
+    said = dict(project_words.sent_said(sent(says=RemoteSays.PASSED, absent=absent)))
+    assert said["Controlli su GitHub"] == "passati"
+    beside = said["Là non hanno detto niente"]
+    assert "c.yml: no run" in beside and "\u202e" not in beside and "b\\u202e.yml" in beside
+    assert "Là non hanno detto niente" not in dict(project_words.sent_said(sent()))
 
 
 def test_every_way_on_has_its_button_in_italian() -> None:

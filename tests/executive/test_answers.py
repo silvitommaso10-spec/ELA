@@ -138,6 +138,10 @@ def test_two_ways_on_are_two_choices_and_neither_is_a_yes(cause: QuestionCause) 
     assert len(heard) == 2, "two ways on, and one sentence for both"
     with pytest.raises(ValueError, match="no yes to say"):
         given_as(question, None, AnswerGesture.YES)
+    for how in (AnswerGesture.WORDS, None):
+        with pytest.raises(ValueError, match="ask for a change"):
+            given_as(question, "metti il lint", how, to_a_session=False)
+        assert given_as(question, "2", None, to_a_session=False) == CHOICES[cause][1]
     words = given_as(question, "metti il lint", AnswerGesture.WORDS)
     said = taken(answered(question, words), stopped(question, 2))
     assert said.how is As.WORDS and "checked again, whole" in said.what and "stage 2" in said.what

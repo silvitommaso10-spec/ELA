@@ -46,11 +46,14 @@ async def answer(
     that is not there answers nothing. A question that waits no more takes no answer."""
     question = await ela.questions.get(QuestionId(question_id))
     events = (await ela.projects.standing(question.project_id)).events
+    asked = [one.fact for one in events if isinstance(one.fact, StageStopped)]
+    by_ela = next((one for one in asked if one.question_id == question.id), None)
     words = body.answer or ""  # of one that has its answer already nothing is read: it is refused
     if question.answer is None:
         if question not in waiting(events, (question,)):
             raise QuestionWaitsNoMoreError(question.id)
-        words = given_as(question, body.answer, body.gesture)
+        works = by_ela is None or by_ela.stage is not None
+        words = given_as(question, body.answer, body.gesture, to_a_session=works)
     answered = await ela.questions.record_answer(
         QuestionId(question_id),
         answer=words,
@@ -72,6 +75,4 @@ async def answer(
         )
     )
     ela.projects.wake(answered.project_id)
-    asked = [one.fact for one in events if isinstance(one.fact, StageStopped)]
-    by_ela = next((one for one in asked if one.question_id == answered.id), None)
     return AnsweredOut.after(answered, taken(answered, by_ela))

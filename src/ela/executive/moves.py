@@ -799,7 +799,7 @@ def _to_github(
             "stage go on without them, or have ELA look again. Anything else you write goes to the "
             "session as a change to make."
         )
-        text = _quoting(text, ("What did not start:", "\n".join(on.checked.absent)))
+        text = _quoting(text, ("What said nothing there:", "\n".join(on.checked.absent)))
         choices = CHOICES[QuestionCause.CHECKS_SILENT]
         return AskUser(QuestionCause.CHECKS_SILENT, text, choices, stage, commit)
     return None

@@ -198,7 +198,7 @@ STARTED_WITH: Final = "to take them ELA started this line, which is not in the w
 _CHECKS_THERE: Final = {
     "PASSED": "they passed",
     "FAILED": "they did not pass",
-    "ABSENT": "there are none: nothing started there",
+    "ABSENT": "there are none: nothing there said a yes or a no",
     "NOT_STARTED": "they did not appear, which is neither a yes nor a no",
     "NOT_FINISHED": "they were not over in an hour, which is neither a yes nor a no",
     "UNDECIDED": "they ended with neither a yes nor a no",
@@ -457,17 +457,35 @@ def _github(one: Mapping[str, Any]) -> str:
         rows.append(("your key", f"it is good until {one['key_until']}"))
     if one["approve"] is not None:
         rows.append(("whole diff", WAITS_FOR_THE_WHOLE))
-    said = ["on GitHub", fields(rows)]
-    said.extend(theirs(f"did not pass: {name}") for name in one["failed"])
-    said.extend(theirs(f"did not start: {name}") for name in one["absent"])
-    return "\n".join(said)
+    return "\n".join(["on GitHub", fields(rows), *_names_there(one)])
+
+
+def _checks(one: Mapping[str, Any]) -> str:
+    """Above the yes to the whole: at the end a no of GitHub stops nothing."""
+    says = "ELA did not look at them yet" if one["says"] is None else _CHECKS_THERE[one["says"]]
+    return "\n".join([f"the checks of GitHub on this work: {says}", *_names_there(one)])
+
+
+def _names_there(one: Mapping[str, Any]) -> list[str]:
+    """What did not pass, and what said nothing: beside a yes too. The names are the project's."""
+    return [
+        *(theirs(f"did not pass: {name}") for name in one["failed"]),
+        *(theirs(f"said nothing: {name}") for name in one["absent"]),
+    ]
 
 
 def _pull(one: Mapping[str, Any]) -> str:
     if not one["pull_open"]:
         return f"number {one['pull_request']}, not open any more"
-    ready = "you said yes, and the merge is yours" if one["ready"] else "it says that work goes on"
-    return f"number {one['pull_request']}, open: {ready}"
+    if one["theirs"]:
+        how = "somebody else opened it, and ELA writes nothing on it"
+    elif not one["ready"]:
+        how = "it says that work goes on"
+    elif one["approved"]:
+        how = "you said yes, and the merge is yours"
+    else:
+        how = "it does not say that work goes on, and there is no yes of yours to this work"
+    return f"number {one['pull_request']}, open: {how}"
 
 
 def _sent(one: Mapping[str, Any]) -> str:
@@ -481,12 +499,16 @@ def _sent(one: Mapping[str, Any]) -> str:
         did.append(f"opened pull request number {one['pull_request']}{place}")
     elif one["pull_request"] is not None and not one["pull_open"]:
         did.append(f"pull request number {one['pull_request']} is not open any more")
+    elif one["theirs"]:
+        did.append(f"somebody else opened pull request number {one['pull_request']}")
     if one["ready"]:
         did.append("its title does not say any more that work goes on")
     if one["refused"] is not None:
         did.append(f"you said no to {_REFUSED[one['refused']]}")
     if one["says"] is not None:
         did.append(f"its checks: {_CHECKS_THERE[one['says']]}")
+    if one["absent"]:
+        did.append(f"what said nothing there: {', '.join(map(in_line, one['absent']))}")
     return "; ".join(did)
 
 
@@ -713,8 +735,18 @@ def _repository(page: Mapping[str, Any]) -> str:
     if page["repository"] is not None:
         said.append(_workflows(page))
     if page["begin"] is not None:
-        said.append(f"{PUT_IT_THERE}\n  {page['begin']}")
+        said.append(f"{PUT_IT_THERE}\n  {page['begin']}{_with_it(page)}")
     return "\n\n".join(said)
+
+
+def _with_it(page: Mapping[str, Any]) -> str:
+    """The commits of the user's that leave with that command."""
+    if not page["yours"]:
+        return ""
+    ends = " to ".join(dict.fromkeys(page[one][:12] for one in ("first", "last")))
+    many = page["yours"] > 1
+    how = f"go {page['yours']} commits of yours, from" if many else "goes 1 commit of yours:"
+    return f"\nwith it {how} {ends}"
 
 
 @app.command("repository")
@@ -765,8 +797,8 @@ def whole(project: Which, confirm: Confirm = False, as_json: Json = False) -> No
         if commit is None:
             fail(REFUSED, "no whole diff of this project waits for your yes")
         changed = api.get(f"/projects/{found}/diff", client.query(whole=True))
-        said = YES_TO_THE_WHOLE.format(commit[:12])
-        typer.echo(f"{_changed(changed)}\n\n{said}\n  {there['pull_address']}\n", err=as_json)
+        said = f"{YES_TO_THE_WHOLE.format(commit[:12])}\n  {there['pull_address']}"
+        typer.echo(f"{_changed(changed)}\n\n{said}\n{_checks(there)}\n", err=as_json)
         if not _said_yes("Yes to all this work? (s/N)", confirm):
             raise typer.Exit(REFUSED)
         payload = api.post(f"/projects/{found}/whole", {"commit": commit})

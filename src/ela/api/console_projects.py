@@ -272,12 +272,19 @@ async def project_diff(
 
 def _to_the_whole(found: ProjectDetail) -> pages.Markup:
     """The yes to everything above it, up to the commit that was read before it was shown: if the
-    work went on meanwhile, ELA refuses the yes."""
-    commit = None if found.github is None else found.github.approve
-    if commit is None:
+    work went on meanwhile, ELA refuses the yes. What the checks there said is beside it."""
+    there = found.github
+    if there is None or there.approve is None:
         return parts.NOTHING
-    said = project_words.YES_TO_THE_WHOLE.format(commit=commit[:12])
-    return pages.fragment(HERE, "project-whole", id=found.id, commit=commit, said=said)
+    return pages.fragment(
+        HERE,
+        "project-whole",
+        id=found.id,
+        commit=there.approve,
+        said=project_words.YES_TO_THE_WHOLE.format(commit=there.approve[:12]),
+        checks=project_words.checks_said(there),
+        **parts.names_there(HERE, there),
+    )
 
 
 @router.post("/project/whole")
@@ -326,7 +333,9 @@ async def project_repository(
         workflows=_workflows(page),
         begin=parts.NOTHING
         if page.begin is None
-        else pages.fragment(HERE, "project-begin", command=page.begin),
+        else pages.fragment(
+            HERE, "project-begin", command=page.begin, yours=project_words.goes_with_it(page)
+        ),
         choose=parts.NOTHING
         if there is None
         else pages.fragment(HERE, "project-choose-repository", id=id, repository=there),

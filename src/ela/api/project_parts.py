@@ -159,21 +159,28 @@ def uses(here: str, found: ProjectDetail) -> pages.Markup:
 
 
 def on_github(here: str, one: GitHubOut) -> pages.Markup:
-    """What became of the work on GitHub, with the names of what did not pass or did not start in a
+    """What became of the work on GitHub, with the names of what did not pass or said nothing in a
     frame of their own: they are the project's."""
     pairs = [pair(here, name, said) for name, said in project_words.github_said(one)]
     return pages.fragment(
         here,
         "project-github",
         pairs=pages.joined(pairs),
-        failed=theirs(here, "Che cosa non è passato, coi nomi del progetto", "\n".join(one.failed)),
-        absent=theirs(here, "Che cosa non è partito, coi nomi del progetto", "\n".join(one.absent)),
+        **names_there(here, one),
         link=NOTHING
         if one.pull_address is None
         else pages.fragment(
             here, "project-link", name="La pull request su GitHub", url=one.pull_address
         ),
     )
+
+
+def names_there(here: str, one: GitHubOut) -> dict[str, pages.Markup]:
+    """What did not pass there, and what said nothing: beside a yes too."""
+    return {
+        "failed": theirs(here, project_words.DID_NOT_PASS, "\n".join(one.failed)),
+        "absent": theirs(here, project_words.SAID_NOTHING, "\n".join(one.absent)),
+    }
 
 
 def has_pictures(found: ProjectDetail) -> bool:
@@ -232,8 +239,6 @@ def question(here: str, found: ProjectDetail, one: QuestionOut) -> pages.Markup:
     it; the yes, or the choices, each its own button; and apart from them the place for words, which
     are never a yes."""
     a_yes = one.has_a_yes
-    ways = one.by_ela and one.cause in CHOICES
-    helps = project_words.WORDS_ARE_NO_YES if a_yes else project_words.WHERE_WORDS_GO
     return pages.fragment(
         here,
         "project-question",
@@ -242,6 +247,22 @@ def question(here: str, found: ProjectDetail, one: QuestionOut) -> pages.Markup:
         text=lines_of(here, inert(one.text)),
         beside=_to_look_at(here, found, one),
         buttons=_buttons(here, one),
+        words=_place_for_words(here, found, one, a_yes),
+    )
+
+
+def _place_for_words(
+    here: str, found: ProjectDetail, one: QuestionOut, a_yes: bool
+) -> pages.Markup:
+    """Where one writes what a session reads. **With every stage done there is none to read it**:
+    beside two ways on there is no place for words then, and a change is asked for as such."""
+    ways = one.by_ela and one.cause in CHOICES
+    if ways and all(stage.state is StageState.DONE for stage in found.roadmap):
+        return pages.fragment(here, "project-asks", text=project_words.WORDS_FOR_NOBODY)
+    helps = project_words.WORDS_ARE_NO_YES if a_yes else project_words.WHERE_WORDS_GO
+    return pages.fragment(
+        here,
+        "project-question-words",
         id=one.id,
         label="Che cosa cambiare" if a_yes or ways else "Rispondi con parole tue",
         help=project_words.WORDS_ARE_A_CHANGE if ways else helps,

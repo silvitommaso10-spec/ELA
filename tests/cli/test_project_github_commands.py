@@ -30,6 +30,7 @@ CI = Workflow(".github/workflows/ci.yml", Starts.YES, Starts.NO, ("DEPLOY",))
 def ready(ela: Terminal) -> None:
     host = ela.served.host
     host.names, host.known = {"refs/heads/main": commit("a")}, {commit("a")}
+    host.under = {commit("a")}
     ela.served.sessions.commits = [TakenWork(at * 40) for at in "123456789"]
 
 
@@ -80,13 +81,17 @@ async def test_a_repository_is_named_after_its_page_and_a_yes(ela: Terminal) -> 
     ready(ela)
     project = await ela.proposed()
     ela.served.sessions.starting = (CI, Workflow("b\u202e.yml", Starts.PERHAPS, Starts.NO))
-    ela.served.sessions.sends = ToSend(1, common=False, roots=(commit("a"),))
-    ela.served.host.known.clear()
+    ela.served.sessions.sends = ToSend(
+        1, yours=1, first=commit("a"), last=commit("a"), common=False, roots=(commit("a"),)
+    )
+    ela.served.host.names.clear()
+    ela.served.host.under.clear()
     said = await ela("repository", project, "ME/page")
     assert said.exit_code == REFUSED and NOT_SENT in said.stdout
     text = plain(said.stdout)
     assert "it is private" in text and PUT_IT_THERE in said.stdout
     assert f"{commit('a')}:refs/heads/main" in said.stdout
+    assert "with it goes 1 commit of yours: aaaaaaaaaaaa" in text
     assert "  | .github/workflows/ci.yml: at the push it starts" in said.stdout
     assert "its secrets: DEPLOY" in said.stdout and "b\\u202e.yml" in said.stdout
     assert await ela.kept(RepositoryNamed) == []
@@ -164,6 +169,7 @@ async def test_the_whole_diff_is_shown_before_the_yes_to_it(ela: Terminal) -> No
     assert "ela project whole" in plain((await ela("show", project)).stdout)
     seen = await ela("whole", project)
     assert seen.exit_code == REFUSED and NOT_SENT in seen.stdout and waits[:12] in seen.stdout
+    assert "the checks of GitHub on this work: there are none" in plain(seen.stdout)
     assert await ela.kept(WholeApproved) == []
     assert (await ela("whole", project, "--confirm")).exit_code == 0
     assert [one.commit for one in await ela.kept(WholeApproved)] == [waits]
@@ -188,6 +194,8 @@ GITHUB: dict[str, Any] = {
     "pull_address": "https://github.com/me/page/pull/3",
     "pull_open": False,
     "ready": False,
+    "approved": False,
+    "theirs": False,
     "says": None,
     "failed": ["build\u202e: test"],
     "absent": ["ci.yml: no run"],
@@ -205,9 +213,13 @@ def test_every_word_of_github_has_its_line() -> None:
     assert yes == "they passed" and yes not in others
     text = projects._github(GITHUB)  # noqa: SLF001
     assert "PUBLIC" in text and "not open any more" in text and "good until 2027-01-02" in text
-    assert "  | did not pass: build\\u202e: test" in text and "did not start: ci.yml" in text
+    assert "  | did not pass: build\\u202e: test" in text and "said nothing: ci.yml" in text
     ready = {**GITHUB, "pull_open": True, "ready": True}
-    assert "the merge is yours" in projects._github(ready)  # noqa: SLF001
+    assert "no yes of yours to this work" in projects._github(ready)  # noqa: SLF001
+    said = projects._github({**ready, "approved": True})  # noqa: SLF001
+    assert "you said yes, and the merge is yours" in said
+    said = projects._github({**ready, "approved": True, "theirs": True})  # noqa: SLF001
+    assert "somebody else opened it" in said and "you said yes" not in said
 
 
 @pytest.mark.parametrize(
@@ -222,9 +234,15 @@ def test_every_word_of_github_has_its_line() -> None:
         ({"pull_request": 2, "ready": True}, "its title does not say any more that work goes on"),
         ({"refused": "PULL_REQUEST"}, "you said no to the pull request"),
         ({"says": "ABSENT"}, "its checks: there are none"),
+        (
+            {"says": "PASSED", "absent": ["c\u202e.yml: no run"]},
+            "its checks: they passed; what said nothing there: c\\u202e.yml: no run",
+        ),
+        ({"pull_request": 2, "theirs": True}, "somebody else opened pull request number 2"),
     ],
 )
 def test_what_went_there_is_in_the_report(what: dict[str, Any], said: str) -> None:
     bare = dict.fromkeys(("commit", "pull_request", "before", "says", "refused"))
-    held = {**bare, "yours": 0, "opened": False, "pull_open": True, "ready": False, **what}
+    held = {**bare, "yours": 0, "opened": False, "pull_open": True, "ready": False}
+    held = {**held, "theirs": False, "absent": [], **what}
     assert said in projects._sent(held)  # noqa: SLF001

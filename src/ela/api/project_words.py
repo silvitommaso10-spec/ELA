@@ -331,6 +331,11 @@ WORDS_ARE_NO_YES: Final = (
     "Ciò che scrivi qui va alla sessione, e non è mai un sì: il sì è il suo bottone."
 )
 """Beside the place for words, where a yes has a button of its own (decision 126)."""
+WORDS_FOR_NOBODY: Final = (
+    "Ogni tappa è fatta, e non c'è una sessione che legga parole tue: scegli una delle due strade. "
+    "Per cambiare qualcosa chiedi un cambiamento, qui sotto."
+)
+"""In place of the place for words, once every stage is done."""
 WHERE_WORDS_GO: Final = "Vanno alla sessione che lavora su questo progetto."
 _TAKEN_YES: Final[Mapping[QuestionCause, str]] = MappingProxyType(
     {
@@ -479,13 +484,16 @@ REMOTE_SAYS: Final[Mapping[RemoteSays, str]] = MappingProxyType(
     {
         RemoteSays.PASSED: "passati",
         RemoteSays.FAILED: "non passati",
-        RemoteSays.ABSENT: "non ci sono: là non è partito niente",
+        RemoteSays.ABSENT: "non ci sono: là nessuno ha detto un sì o un no",
         RemoteSays.NOT_STARTED: "non sono comparsi, e non è né un sì né un no",
         RemoteSays.NOT_FINISHED: "non sono finiti in un'ora, e non è né un sì né un no",
         RemoteSays.UNDECIDED: "finiti senza un sì e senza un no",
     }
 )
 """What the checks there said: **only the first is a yes**."""
+DID_NOT_PASS: Final = "Che cosa non è passato là, coi nomi del progetto"
+SAID_NOTHING: Final = "Che cosa là non ha detto né sì né no, coi nomi del progetto"
+"""Over the names of a project's jobs and workflows, beside what the checks said."""
 STARTS: Final[Mapping[Starts, str]] = MappingProxyType(
     {Starts.YES: "parte", Starts.PERHAPS: "forse parte", Starts.NO: "non parte"}
 )
@@ -533,11 +541,40 @@ def github_said(one: GitHubOut) -> tuple[tuple[str, str], ...]:
 
 
 def _pull_said(one: GitHubOut) -> str:
+    """**A yes is said only of the work it was to**: a title without the word that work goes on may
+    be of before, or somebody else's."""
     if not one.pull_open:
         return f"n. {one.pull_request}, non è più aperta"
-    if one.ready:
+    if one.theirs:
+        return f"n. {one.pull_request}, aperta: {_NOT_ELA_S}"
+    if not one.ready:
+        return f"n. {one.pull_request}, aperta, con «[in lavoro]» nel titolo"
+    if one.approved:
         return f"n. {one.pull_request}, aperta: hai detto di sì, e il merge lo fai tu"
-    return f"n. {one.pull_request}, aperta, con «[in lavoro]» nel titolo"
+    return (
+        f"n. {one.pull_request}, aperta, senza «[in lavoro]» nel titolo, e a questo lavoro il tuo "
+        "sì non c'è"
+    )
+
+
+_NOT_ELA_S: Final = "l'ha aperta qualcun altro, e ELA non ci scrive niente"
+
+
+def checks_said(one: GitHubOut) -> str:
+    """Above the yes to the whole: at the end a no of GitHub stops nothing."""
+    says = "non li ha ancora guardati" if one.says is None else REMOTE_SAYS[one.says]
+    return f"I controlli di GitHub su questo lavoro: {says}."
+
+
+def goes_with_it(page: RepositoryPage) -> str:
+    """The commits of the user's that leave with the command that puts there where the work began:
+    everything that is under it (decision 155)."""
+    if page.first is None or page.last is None:
+        return ""
+    if page.yours == 1:
+        return f"Con quel comando parte un commit tuo: {_short(page.first)}."
+    ends = f"dal {_short(page.first)} al {_short(page.last)}"
+    return f"Con quel comando partono {page.yours} commit tuoi, {ends}."
 
 
 def sent_said(one: SentOut) -> tuple[tuple[str, str], ...]:
@@ -552,6 +589,8 @@ def sent_said(one: SentOut) -> tuple[tuple[str, str], ...]:
         did.append(f"aperta la pull request n. {one.pull_request}{place}")
     elif one.pull_request is not None and not one.pull_open:
         did.append(f"la pull request n. {one.pull_request} non è più aperta")
+    elif one.theirs:
+        did.append(f"la pull request n. {one.pull_request} {_NOT_ELA_S}")
     if one.ready:
         did.append("tolto «[in lavoro]» dal titolo della pull request")
     if one.refused is not None:
@@ -562,6 +601,8 @@ def sent_said(one: SentOut) -> tuple[tuple[str, str], ...]:
     said = [("Su GitHub", "; ".join(did))] if did else []
     if one.says is not None:
         said.append(("Controlli su GitHub", REMOTE_SAYS[one.says]))
+    if one.absent:
+        said.append(("Là non hanno detto niente", _titles(one.absent, "")))
     return tuple(said)
 
 

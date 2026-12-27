@@ -741,8 +741,10 @@ class WishOut(BaseModel):
 class SentOut(BaseModel):
     """What went to GitHub of the work of a session (ADR 0085 §5): numbers, names of ELA's own
     branch and of the user's repository, and closed lists. ``before`` is the number of the pull
-    request the one that was ``opened`` took the place of; ``says`` is only of ``commit``, and what
-    is not a yes is never told as one."""
+    request the one that was ``opened`` took the place of, and ``theirs`` is that somebody else
+    opened it; ``says`` is only of ``commit``, and what is not a yes is never told as one.
+    ``absent`` names what said nothing there, beside a yes too: names of the project's, to be shown
+    inert."""
 
     repository: str | None
     commit: str | None
@@ -753,8 +755,10 @@ class SentOut(BaseModel):
     before: int | None
     pull_open: bool
     ready: bool
+    theirs: bool
     says: RemoteSays | None
     why: str
+    absent: tuple[str, ...]
     refused: LegTrade | None
 
     @classmethod
@@ -770,9 +774,11 @@ class SentOut(BaseModel):
             opened=sent.opened is not None,
             before=None if sent.opened is None else sent.opened.before,
             pull_open=pull is not None and pull.open,
-            ready=pull is not None and pull.ready,
+            ready=pull is not None and pull.ready and pull.by_ela,
+            theirs=pull is not None and not pull.by_ela,
             says=None if checked is None else checked.says,
             why="" if checked is None else checked.why,
+            absent=() if checked is None else checked.absent,
             refused=sent.refused,
         )
 
@@ -824,7 +830,10 @@ class GitHubOut(BaseModel):
     sentence of it is ELA's, but the names in ``failed`` and ``absent``: those are the project's,
     content to be shown inert.
 
-    ``off`` is that nothing goes there any more, because the user said no. ``private`` is how the
+    ``off`` is that nothing goes there any more, because the user said no. ``ready`` is that the
+    title of the pull request does not say that the work goes on, ``approved`` that the user's yes
+    is to the very commit that is there, and ``theirs`` that somebody else opened it: ELA writes
+    nothing on that one. ``private`` is how the
     repository was when the work was ``pushed``, and ``key_until`` when the key is over. ``says`` is
     what its checks said of that commit: only one of them is a yes. ``asks`` is the task whose
     question waits for the user, and ``approve`` the commit whose whole diff waits for their yes."""
@@ -838,6 +847,8 @@ class GitHubOut(BaseModel):
     pull_address: str | None
     pull_open: bool
     ready: bool
+    approved: bool
+    theirs: bool
     says: RemoteSays | None
     why: str
     failed: tuple[str, ...]
@@ -863,7 +874,9 @@ class GitHubOut(BaseModel):
             pull_request=number,
             pull_address=None if number is None else f"{GITHUB}/{on.repository}/pull/{number}",
             pull_open=on.pull_is_open,
-            ready=pull is not None and pull.ready,
+            ready=on.pull_is_open and on.over,
+            approved=pushed is not None and on.approved == pushed.commit,
+            theirs=on.theirs,
             says=None if checked is None else checked.says,
             why="" if checked is None else checked.why,
             failed=() if checked is None else checked.failed,
@@ -962,7 +975,8 @@ class RepositoryPage(BaseModel):
     the one they said last. The rest is of ``repository``, as GitHub says it now, or ``reason`` and
     ``why`` say why the work cannot go there. ``workflows`` is nothing before there is work to read
     them in; ``begin`` is the command that puts the commit the work began from there, when it is not
-    there yet: the user runs it, with their own key."""
+    there yet: the user runs it, with their own key, and ``yours`` commits of theirs leave with it,
+    from ``first`` to ``last``."""
 
     branch: str
     proposed: str | None
@@ -973,6 +987,9 @@ class RepositoryPage(BaseModel):
     key_until: datetime | None
     workflows: tuple[WorkflowOut, ...] | None
     begin: str | None
+    yours: int
+    first: str | None
+    last: str | None
     reason: str | None
     why: str
 
@@ -991,6 +1008,9 @@ class RepositoryPage(BaseModel):
             if starts is None
             else tuple(WorkflowOut.model_validate(one, from_attributes=True) for one in starts),
             begin=begin,
+            yours=seen.yours,
+            first=seen.first,
+            last=seen.last,
             reason=seen.reason,
             why=seen.why,
         )

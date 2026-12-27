@@ -10,17 +10,6 @@
     </div>
     {beside}
     {buttons}
-    <form method="post" action="/companion/project/answer">
-      <input type="hidden" name="id" value="{id}">
-      <input type="hidden" name="gesture" value="words">
-      <div class="ela-stack ela-stack--tight">
-        <div class="ela-field">
-          <label class="ela-field__label" for="project-answer-{id}">{label}</label>
-          <textarea class="ela-field__input" id="project-answer-{id}" name="answer" rows="3" required></textarea>
-          <p class="ela-field__help">{help}</p>
-        </div>
-        <button class="ela-button" type="submit">Manda le parole</button>
-      </div>
-    </form>
+    {words}
   </div>
 </div>

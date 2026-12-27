@@ -96,10 +96,17 @@ def chosen(question: Question, given: str) -> str:
     return there or word or given
 
 
-def given_as(question: Question, words: str | None, gesture: AnswerGesture | None) -> str:
+def given_as(
+    question: Question,
+    words: str | None,
+    gesture: AnswerGesture | None,
+    *,
+    to_a_session: bool = True,
+) -> str:
     """The words of the answer, from what was written and from the gesture that sent it; with no
     gesture, as :func:`chosen` reads them. ``ValueError`` where the two do not agree: nothing is
-    answered, because the answer is one."""
+    answered, because the answer is one. **Where ELA offers two ways on and there is no session**,
+    because every stage is done, words are refused: nobody would read them."""
     yes = question.choices[0] if has_a_yes(question) else None
     if gesture is AnswerGesture.YES:
         if yes is None:
@@ -115,6 +122,12 @@ def given_as(question: Question, words: str | None, gesture: AnswerGesture | Non
         raise ValueError(
             "that is one of the two ways on ELA offers, and this is where one writes what to "
             "change: nothing was answered. Choose it with its own button, or by its number"
+        )
+    ours = question.session_id == ELA_ASKS and question.cause in CHOICES
+    if ours and not to_a_session and _way_on(question, answer) is None:
+        raise ValueError(
+            "every stage is done, and no session is there to read words of yours: nothing was "
+            "answered. Choose one of the two ways on, or ask for a change of the project"
         )
     return answer
 
