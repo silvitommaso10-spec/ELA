@@ -300,13 +300,15 @@ finiscono sul terminale di ELA. **Si ripara lì**, nei primi commit di codice de
 
 ***Annotato il 2026-12-27*** (decisione 178 dello stesso branch): si registra fuori dalla fila, riservata, **`M9.10`** — la CI in due pezzi. Su macOS il passo `make check` è arrivato a
 37 minuti su 50, e `M15.4` porta circa ventisettemila righe di test: **si fa prima di quel codice.**
+***Annotato il 2026-12-27***, lo stesso giorno (branch `m9.10-la-ci-in-due-pezzi`): **`M9.10` non è più solo riservata**, ha il suo documento,
+[`M9.10`](milestones/M9.10.md), Proposta. Il suo posto non cambia.
 
 - `M7.1b` — Implementata — Un test senza uno script sulla pila può aprire un socket verso il mondo
 - `M9.2` — Proposta — Le liste che restano scritte a mano
 - `M9.7` — Proposta — Ogni blocco della guida che mostra un'uscita della CLI è confrontato con la CLI
 - `M9.8` — Proposta — Le attese che nessun elenco conosceva
 - `M9.9` — Implementata — Il log dei lanci: un lancio del browser che non arriva dice dove si è fermato
-- `M9.10` — riservata — La CI in due pezzi
+- `M9.10` — Proposta — La CI in due pezzi
 - `M10.3b` — Implementata — Una riga che `ela init` scrive, tolto il `#`, ferma l'avvio
 - `M13.3b` — Implementata — Un merge in main il cui titolo non comincia con Merge: il test non lo vede
 - `M13.4d` — Proposta — Lo shell del browser vuoto gira senza il sandbox di Chromium
@@ -345,7 +347,6 @@ documento. Un numero non sta mai nei due posti.
 | `M15.4` | La memoria | Il Memory Core. | §21, §22 |
 | `M15.9` | La copia della memoria e il recupero | La copia della memoria, e come si torna indietro. Il suo documento è sul branch `m15.4-la-memoria`. | §21, §22 |
 | `M15.10` | Le parole che restano: l'audit senza parole, e i task che si possono cancellare | Registrata sul branch `m15.4-la-memoria`, dove la sua riga dice che cosa porta. | §21, §32, §57 |
-| `M9.10` | La CI in due pezzi | Su macOS il passo `make check` è arrivato a 37 minuti su un limite di 50, e il codice di `M15.4` porta circa ventisettemila righe di test: si fa prima. | §52, §53 |
 | `M15.5` | La proattività | ELA parte da sola. | §34, §61 |
 | `M15.6` | La domanda trova chi la usa dove sta | Anche sul computer. | §6, §7, §62 |
 | `M15.7` | Le chiamate | Con Twilio. | §7, §8 |
