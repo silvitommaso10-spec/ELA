@@ -142,8 +142,14 @@ async def test_a_branch_only_goes_on(made: Bench, tmp_path: Path) -> None:
 
 
 async def test_only_the_work_that_was_taken_out_last_leaves(made: Bench, tmp_path: Path) -> None:
-    copies, work = await worked(made, a_folder(tmp_path), "a", "b")
+    source = a_folder(tmp_path)
+    mine = commits(source)
+    copies, work = await worked(made, source, "a", "b")
 
+    # Of where the project began one may ask what is missing there, and nothing of it is packed.
+    assert (await copies.to_send(mine[-1], (mine[0],), None, NEVER)).commits == 2
+    with pytest.raises(Refused):
+        await copies.packed(mine[-1], (), NEVER)
     for commit in (work[0], commits(made.shop.places.copy)[0], "f" * 40, "HEAD"):
         with pytest.raises(Refused) as no:
             await copies.to_send(commit, (), None, NEVER)

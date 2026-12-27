@@ -288,8 +288,12 @@ class Copies:
     async def to_send(
         self, commit: str, there: Sequence[str], at: str | None, stop: Halt
     ) -> ToSend:
-        """What a repository with the commits ``there`` would get with ``commit``."""
-        base = await self._may_leave(commit, stop)
+        """What a repository with the commits ``there`` would get with ``commit``. It may be the
+        one the project began from too: nothing leaves by a count, and the page of a repository
+        says by it whether that commit is there (ADR 0085 §1)."""
+        base = (await self._read_names(stop))[BASE]
+        if commit != base:
+            await self._may_leave(commit, stop)
         return await to_send(self._shop, base, commit, there, at, stop)
 
     async def packed(self, commit: str, there: Sequence[str], stop: Halt) -> bytes:
@@ -300,14 +304,13 @@ class Copies:
             raise Refused(wrong.code, str(wrong.why))
         return await pack_of(self._shop, commit, there, stop, most=self._most)
 
-    async def _may_leave(self, commit: str, stop: Halt) -> str:
-        """Only the last work that was taken out may leave, or the last that was checked: where the
-        project began is told. **That it passed its check is for who asks to know** — here the name
-        of a stage that is closed comes after GitHub has said its own."""
+    async def _may_leave(self, commit: str, stop: Halt) -> None:
+        """Only the last work that was taken out may leave, or the last that was checked. **That it
+        passed its check is for who asks to know** — here the name of a stage that is closed comes
+        after GitHub has said its own."""
         names = await self._read_names(stop)
         if commit not in (names.get(WORK), names.get(CHECKED)):
             raise Refused(COPY_NOT_MADE, "the commit is not the work that was taken out last")
-        return names[BASE]
 
     async def _read_names(self, stop: Halt) -> dict[str, str]:
         names = await self._names(stop)

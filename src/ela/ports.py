@@ -4734,8 +4734,9 @@ class ProjectSession(Protocol):
     async def to_send(
         self, project: ProjectId, commit: str, there: Sequence[str], at: str | None
     ) -> ToSend | ErrorMetadata:
-        """What would leave with ``commit``, the last that was marked or taken out, for a repository
-        that has the commits ``there`` already, and where the branch is ``at``."""
+        """What would leave with ``commit`` — the last that was marked or taken out, or the one the
+        project began from — for a repository that has the commits ``there`` already, and where the
+        branch is ``at``."""
 
     async def packed(
         self, project: ProjectId, commit: str, there: Sequence[str]
