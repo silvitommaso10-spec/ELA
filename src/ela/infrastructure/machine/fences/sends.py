@@ -10,6 +10,7 @@ out again leaves too.
 
 from __future__ import annotations
 
+import asyncio
 import hashlib
 import re
 from collections.abc import AsyncIterator, Iterable, Iterator, Sequence
@@ -61,7 +62,11 @@ async def workflows_of(
         if kind == "blob" and is_one(name):
             found.append((name, blob))
     held = {blob: content async for blob, content in _contents(shop, [it for _, it in found], stop)}
-    every = together([workflow_of(name, held[blob], branch, base) for name, blob in found], there)
+    # In a thread, and one at a time: a long one takes a third of a second, and there may be many.
+    ours = [
+        await asyncio.to_thread(workflow_of, name, held[blob], branch, base) for name, blob in found
+    ]
+    every = together(ours, there)
     if not every:
         return ()
     _, _, words = (await asked(shop, ("cat-file", "commit", commit), stop)).partition(b"\n\n")
@@ -179,6 +184,7 @@ async def _with_a_key(
         if blob is not None:
             carried.setdefault(blob, set()).add(by)
     async for one, content in _contents(shop, tuple(carried), stop):
+        await asyncio.sleep(0)  # a tenth of a second for a megabyte: ELA goes on between two
         if has_a_key(content):
             bad |= carried[one]
     return tuple(one for one in new if one in bad)

@@ -279,6 +279,7 @@ contratti di import-linter restano **sedici**, le identità del middleware **sei
 - **Dopo il sì a tutto il lavoro ci vuole un'altra approvazione** per scrivere il titolo, se nessuna policy la copre: è un gesto su GitHub come gli altri.
 - **Il testo della pull request dice le tappe finite a quell'ora**, e a ogni tappa non si riscrive: costerebbe una domanda in più ogni volta. Lo scrivono le stesse due gambe che scrivono il titolo.
 - **Un controllo che non parte da un workflow di Actions** — di un'altra applicazione collegata al repository — ELA non lo vede: la chiave non ha come leggerlo.
-- **Un workflow che un altro fa partire, a un'ora o a mano**, non è fra quelli che contano.
+- **Un workflow che un altro fa partire, a un'ora o a mano**, non è fra quelli che contano. Nemmeno uno che parte con `pull_request_target`, che gira sul codice del branch principale: di quello ELA dice che non lo sa, anche se è finito male.
+- **Un file grande si guarda in un colpo solo**: misurato, fino a un decimo di secondo per milione di byte, e ne può avere cinquanta milioni. Fra un file e l'altro ELA fa il resto; durante uno così grande sta ferma qualche secondo.
 - **Un sì che scade prima di essere usato** si richiede; che oggi una scadenza non arrivi quando dovrebbe è di M4.3b, su un branch suo.
 - **Il branch porta l'id del progetto**, e chi legge quel repository lo vede. Un id non apre niente.

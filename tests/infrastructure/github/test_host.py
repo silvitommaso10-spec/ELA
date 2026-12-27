@@ -31,6 +31,7 @@ from ela.ports import (
 )
 from tests.infrastructure.github.conftest import BRANCH, There, Work
 from tests.infrastructure.github.false_github import a_key, git, said_by_git
+from tests.infrastructure.github.reading import meanwhile
 
 NAME = "somebody/thing"
 Works = Callable[[int], Work]
@@ -366,6 +367,18 @@ async def test_a_main_branch_with_no_workflow_has_none(there: There, work: Works
     await seeded(there, mine := work(1), mine.commits[0])
     assert await there.host.workflows(NAME, BRANCH, "main") == ()
     assert code_of(await there.host.workflows("me/other", BRANCH, "main")) == GITHUB_REFUSED
+
+
+async def test_ela_goes_on_while_it_reads_one(
+    there: There, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A third of a second for a long one, and there may be many: a stop has to be heard."""
+    ci = httpx.Response(200, json={"encoding": "base64", "content": "b246IHB1c2g="})
+    there.github.answers = [listed("a.yml", "b.yml"), ci, ci]
+
+    found = await meanwhile(monkeypatch, there.host.workflows(NAME, BRANCH, "main"))
+
+    assert isinstance(found, tuple) and [one.push for one in found] == [Starts.YES] * 2
 
 
 def listed(*names: Any, **more: Any) -> httpx.Response:

@@ -87,6 +87,11 @@ def test_a_folder_that_cannot_be_ela_s_stops_the_start_up(
         Settings.load()
 
 
+def pieces() -> tuple[str, str]:
+    """The two ends of the key: of a long value the library repeats those, and not the middle."""
+    return a_key()[:20], a_key()[-20:]
+
+
 def told_of_the_key_s_file(monkeypatch: pytest.MonkeyPatch, tmp_path: Path, line: str) -> str:
     """Everything a start-up that is refused says, with what is behind the error too."""
     declare(monkeypatch, tmp_path, **{KEY_FILE: line})
@@ -102,7 +107,7 @@ def test_a_key_written_where_its_file_goes_is_repeated_nowhere(
     """The easiest mistake there is, and the message is what one copies to ask for help."""
     said = told_of_the_key_s_file(monkeypatch, tmp_path, a_key())
 
-    assert a_key() not in said and KEY_FILE in said
+    assert not any(one in said for one in pieces()) and KEY_FILE in said
     assert "the path of the file with the key, and not the key" in said
 
 
@@ -113,7 +118,7 @@ def test_nor_by_the_section_that_reads_that_line(
     declare(monkeypatch, tmp_path, **{KEY_FILE: a_key()})
     with pytest.raises(ValidationError) as refused:
         ProjectSettings()
-    assert a_key() not in str(refused.value) + repr(refused.value)
+    assert not any(one in str(refused.value) + repr(refused.value) for one in pieces())
 
 
 @pytest.mark.parametrize("line", ["keys/github", "~/github"])

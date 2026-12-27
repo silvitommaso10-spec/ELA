@@ -3,6 +3,7 @@ git of this machine and no fence, as in ``test_looks.py``: every repository is m
 
 from __future__ import annotations
 
+import asyncio
 import hashlib
 from collections.abc import Sequence
 from dataclasses import replace
@@ -17,6 +18,7 @@ from ela.infrastructure.machine.fences.diffs import Unread
 from ela.infrastructure.machine.fences.looks import Refused
 from ela.infrastructure.machine.launcher import Halt
 from ela.ports import COPY_NOT_MADE, WORK_REWRITTEN, Ran, Starts, ToSend, Workflow
+from tests.infrastructure.github.reading import meanwhile
 from tests.infrastructure.machine.fences.support import (
     NEVER,
     Bench,
@@ -369,6 +371,36 @@ async def test_a_folder_with_no_origin_has_none(made: Bench, tmp_path: Path) -> 
         await sends.origin_of(made.shop, tmp_path / "nothing", NEVER)
 
 
+async def test_ela_goes_on_while_it_looks_at_what_would_leave(
+    made: Bench, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A long history takes seconds to look at, and a stop has to be heard between two files."""
+    copies = Copies(made.shop)
+    opened = await copies.open(a_folder(tmp_path, many=4), NEVER)
+    turns: list[int] = []
+    looks = sends.has_a_key
+
+    def looked(content: bytes) -> bool:
+        turns.append(others)
+        return looks(content)
+
+    others = 0
+
+    async def the_rest() -> None:
+        nonlocal others
+        while True:
+            others += 1
+            await asyncio.sleep(0)
+
+    monkeypatch.setattr(sends, "has_a_key", looked)
+    rest = asyncio.ensure_future(the_rest())
+    await copies.to_send(opened.commit, (), None, NEVER)
+    rest.cancel()
+    await asyncio.gather(rest, return_exceptions=True)
+    contents = turns[-8:]  # four files and four commits, one read of git for all of them
+    assert len(set(contents)) == 8, contents
+
+
 # --- the workflows ------------------------------------------------------------------------------
 
 
@@ -419,6 +451,20 @@ async def test_a_commit_that_tells_github_to_start_nothing_hides_no_check(
     assert (never.push, never.pull_request) == (Starts.NO, Starts.NO)
     (before,) = await copies.workflows(commits(source)[1], BRANCH, "main", (), NEVER)
     assert before.push is Starts.PERHAPS
+
+
+async def test_ela_goes_on_while_it_reads_the_workflows(
+    made: Bench, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    source = a_folder(tmp_path, many=1)
+    for name in ("ci.yml", "two.yml"):
+        committed(source, f".github/workflows/{name}", f"on: push\nname: {name}\n")
+    copies = Copies(made.shop)
+    await copies.open(source, NEVER)
+
+    found = await meanwhile(monkeypatch, copies.workflows(None, BRANCH, "main", (), NEVER))
+
+    assert [one.push for one in found] == [Starts.YES] * 2
 
 
 async def test_what_the_main_branch_would_start_is_expected_too(

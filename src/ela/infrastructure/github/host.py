@@ -245,7 +245,10 @@ class GitHubHost:
                     whole = f"{_API}{road}/{quote(called, safe='', errors='replace')}"
                     held = _held(await self._ask("GET", whole, params=at, allowed=(404,)))
                 found.append(
-                    unread(path) if held is None else workflow_of(path, held, branch, base)
+                    unread(path)
+                    if held is None
+                    # A long one takes a third of a second, and ELA goes on with the rest.
+                    else await asyncio.to_thread(workflow_of, path, held, branch, base)
                 )
         except _Failed as failed:
             return failed.error
