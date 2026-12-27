@@ -113,6 +113,9 @@ class GuidedWorld:
     provider: FakeModelProvider
     decision: PermissionDecision = field(default_factory=lambda: allowed(BROWSER_GUIDED))
     arguments: dict[str, Any] = field(default_factory=lambda: dict(ARGUMENTS))
+    named: dict[str, Any] = field(default_factory=lambda: {"model": MODEL})
+    """What the question of the session named, handed back with the yes (ADR 0065 §2): the model,
+    since M4.3b — spelled out, because it is the key of the questions already stored."""
 
 
 def guided_world(
