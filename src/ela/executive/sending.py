@@ -412,13 +412,7 @@ class ProjectSender:
             pack = await self._sessions.packed(project.id, now.commit, seen.there)
             if isinstance(pack, ErrorMetadata):
                 return pack
-            # A long history takes minutes: who reads it there is asked again, and the stop last.
-            still = await self._host.repository(now.repository)
-            if isinstance(still, ErrorMetadata):
-                return still
-            if still.private is not now.private:
-                return _no(SENDING_CHANGED, "who reads the repository changed, and nothing left")
-            wrong = cut() or await self._unless_stopped(
+            wrong = await self._holds(now, cut) or await self._unless_stopped(
                 project.id,
                 self._host.push(now.repository, now.branch, seen.at, now.commit, pack),
             )
@@ -461,7 +455,7 @@ class ProjectSender:
             if not seen.ours:
                 over = says_over(pull.title)
                 return _set(now, pull.number, opened=False, ready=over, by_ela=False)
-            wrong = await self._unless_stopped(
+            wrong = await self._holds(now, cut) or await self._unless_stopped(
                 project, self._host.set_words(now.repository, pull.number, title, body)
             )
             if wrong is not None:
@@ -469,6 +463,9 @@ class ProjectSender:
             return _set(now, pull.number, opened=False, ready=move.ready)
         if not seen.on.wants_a_pull:
             return _set(now, _number(seen), opened=False, ready=False, open=False)
+        wrong = await self._holds(now, cut)
+        if wrong is not None:
+            return wrong
         opened = await self._unless_stopped(
             project, self._host.open_pull(now.repository, now.branch, seen.base, title, body)
         )
@@ -476,6 +473,17 @@ class ProjectSender:
             return opened
         before = None if pull is None else pull.number
         return _set(now, opened.number, opened=True, ready=move.ready, before=before)
+
+    async def _holds(self, now: Sending, cut: Cut) -> ErrorMetadata | None:
+        """Why nothing is written there after all, asked an instant before: who reads the repository
+        is not who read it when the look began — a long history takes minutes to pack, and every
+        look asks more after that —, and then the stop, last."""
+        still = await self._host.repository(now.repository)
+        if isinstance(still, ErrorMetadata):
+            return still
+        if still.private is not now.private:
+            return _no(SENDING_CHANGED, "who reads the repository changed, and nothing left")
+        return cut()
 
     async def _unless_stopped(
         self, project: ProjectId, gesture: Coroutine[Any, Any, _Said]

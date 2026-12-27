@@ -23,10 +23,19 @@ from ela.api.approvals import pending_approvals
 from ela.api.deps import ElaDep
 from ela.api.projects import every_project, one_project
 from ela.api.questions import open_questions
-from ela.api.schemas import ApprovalOut, FinishedOut, ProjectDetail, ProjectOut, TaskDetail, TaskOut
+from ela.api.schemas import (
+    ApprovalOut,
+    FinishedOut,
+    PolicyOut,
+    ProjectDetail,
+    ProjectOut,
+    TaskDetail,
+    TaskOut,
+)
 from ela.api.security import Identity
 from ela.api.tasks import finished_but, list_tasks, read_task
-from ela.domain import PrivacyLevel
+from ela.domain import PrivacyLevel, ProjectId
+from ela.permissions import github_place
 from ela.ports import NotFoundError
 from ela.tasks.engine import LIVE_STATES
 
@@ -34,9 +43,10 @@ __all__ = [
     "Home",
     "approval_there",
     "approvals_there",
-    "asked_by_a_project",
+    "asked_there",
     "at_the_mac",
     "live_there",
+    "policies_there",
     "project_there",
     "projects_there",
     "question_there",
@@ -118,10 +128,31 @@ async def approval_there(ela: ElaDep, identity: Identity, task: UUID | None) -> 
     return next((one.id for one in waits if one.task_id == task), None)
 
 
-async def asked_by_a_project(ela: ElaDep, identity: Identity, asked: ApprovalOut) -> bool:
-    """Whether a permission is asked by the work of a project that is there for who looks."""
-    there = frozenset(one.task for one in await projects_there(ela, identity))
-    return _works_for(await read_task(asked.task_id, ela), there)
+async def asked_there(ela: ElaDep, identity: Identity, approval: UUID) -> tuple[ApprovalOut, bool]:
+    """A permission that can still be answered, and whether the work of a project asks for it. One
+    that is not there for who looks is an id of nothing, and **the projects are read once**: of one
+    that was closed between two readings the answer would say that it had been there."""
+    waiting = await pending_approvals(ela)
+    every = await every_project(ela)
+    alive = await _alive(ela, _apart(every, identity))
+    found = next((one for one in _of_the_alive(waiting, alive) if one.id == approval), None)
+    if found is None:
+        raise NotFoundError("approval", str(approval))
+    asks = next(one for one in alive if one.id == found.task_id)
+    return found, _works_for(asks, frozenset(one.task for one in every))
+
+
+async def policies_there(
+    ela: ElaDep, identity: Identity, policies: tuple[PolicyOut, ...]
+) -> tuple[PolicyOut, ...]:
+    """The policies, without those of a project that is not there: what one did, and when, says that
+    the project is there and when it works (ADR 0084 §9)."""
+    apart = {
+        github_place(ProjectId(one.id), "", "")["project"]
+        for one in await every_project(ela)
+        if not _there(one, identity)
+    }
+    return tuple(one for one in policies if apart.isdisjoint(one.scope))
 
 
 async def the_home(ela: ElaDep, identity: Identity, limit: int) -> Home:

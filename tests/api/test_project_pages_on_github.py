@@ -6,6 +6,7 @@ from __future__ import annotations
 import re
 from collections.abc import AsyncIterator
 from datetime import UTC, datetime
+from html import escape
 from pathlib import Path
 from typing import Any
 from uuid import UUID, uuid4
@@ -14,6 +15,7 @@ import pytest
 from httpx import AsyncClient
 
 from ela.api import companion_projects, console_projects, project_words
+from ela.api.console import FROM_AWAY
 from ela.api.project_words import (
     NO_WORK_YET,
     NO_WORKFLOWS,
@@ -41,6 +43,7 @@ from ela.executive.moves import ELA_ASKS
 from ela.executive.remote import CHOICES, GO_ON_WITHOUT, WITHOUT_GITHUB
 from ela.ports import GITHUB_KEY, RemoteRun, Starts, TakenWork, ToSend, Workflow
 from tests.api.projects import Served, serving
+from tests.api.support import note_plan
 from tests.api.test_companion_projects import AWAY, iphone, looking
 from tests.api.test_console_projects import console
 from tests.api.test_projects import born, facts, proposed, shown
@@ -251,6 +254,40 @@ async def test_the_question_of_a_push_says_where_it_goes_itself_and_the_day_it_e
     ends = datetime.fromisoformat(asked["expires_at"]).astimezone()
     assert "Dove può andare" not in said and "LOCAL_ONLY" not in said
     assert f"Scade il {ends:%d/%m} alle {ends:%H:%M}" in " ".join(said.split())
+
+
+async def test_the_question_of_another_step_still_says_where_it_may_go(
+    served: Served, mac: AsyncClient
+) -> None:
+    """The adversary of 2026-12-27: the task a project was born in may have other steps, and only
+    the question of what goes to GitHub says by itself where the work goes."""
+    asked = {"text": "x", "max_privacy": "TRUSTED"}
+    task = (await served.client.post("/tasks", json=asked)).json()["id"]
+    (note,), begins = note_plan()["steps"], str(uuid4())
+    first = {
+        **{"id": begins, "goal": "begin", "required_capabilities": ["project.plan"]},
+        **{"arguments": {"phrase": "un sito"}, "risk": "LOW", "expected_result": "x"},
+        "success_conditions": list(served.ela.verifiers.get("project.plan").conditions),
+    }
+    steps = [first, {**note, "dependencies": [begins]}]
+    given = await served.client.post(f"/tasks/{task}/plan", json={"goal": "x", "steps": steps})
+    assert given.status_code == 200, given.text
+    assert (await served.client.post(f"/tasks/{task}/run")).status_code == 200
+    (other,) = (await served.client.get("/approvals")).json()
+    async with iphone(served) as phone:
+        for browser, at in ((mac, "/console/"), (phone, "/companion/")):
+            said = markup.parse(await page(browser, f"{at}approval", id=other["id"])).text()
+            assert "Dove può andare un nodo TRUSTED" in " ".join(said.split())
+
+
+async def test_a_whole_question_read_from_away_does_not_say_that_only_its_id_is_seen(
+    served: Served,
+) -> None:
+    _, asked = await asking(served)
+    async with console(served, away=True) as away:
+        assert "me/page" in (text := await page(away, "/console/approval", id=asked["id"]))
+        assert escape(FROM_AWAY) not in text
+        assert escape(FROM_AWAY) in await page(away, "/console/task", id=asked["task_id"])
 
 
 async def test_the_pull_request_and_its_checks_are_on_the_pages(

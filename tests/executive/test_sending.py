@@ -569,6 +569,36 @@ async def test_a_stop_before_the_words_writes_none() -> None:
     assert await desk.agreed(pull()) == STOPPED and desk.host.did == []
 
 
+@pytest.mark.parametrize("already", [False, True])
+async def test_one_that_became_public_while_it_was_read_gets_no_words(
+    monkeypatch: pytest.MonkeyPatch, already: bool
+) -> None:
+    """The adversary of 2026-12-27: who reads the repository is the first thing that is asked, and
+    two more come before the words are written."""
+    desk = Desk(*(OPEN if already else SENT)).there("a")
+    if already:
+        desk.host.pulls = [RemotePull(7, True, "t", commit("a"))]
+    looked = desk.host.pull
+
+    async def meanwhile(*asked: Any) -> RemotePull | ErrorMetadata | None:
+        desk.host.private = False
+        return await looked(*asked)
+
+    seen = await desk.look(pull())
+    assert isinstance(seen, Sending) and seen.beyond is None
+    monkeypatch.setattr(desk.host, "pull", meanwhile)
+    no(await desk.do(pull(), seen.bound()), SENDING_CHANGED)
+    desk.host.private = True
+
+    async def and_then_github_is_gone(*asked: Any) -> RemotePull | ErrorMetadata | None:
+        desk.host.wrong["repository"] = ErrorMetadata(code=NO_NETWORK, message="gone")
+        return await looked(*asked)
+
+    monkeypatch.setattr(desk.host, "pull", and_then_github_is_gone)
+    no(await desk.do(pull(), seen.bound()), NO_NETWORK)
+    assert desk.host.did == []
+
+
 async def test_a_public_one_is_beyond_every_policy_for_its_words_too() -> None:
     desk = Desk(*SENT).there("a")
     desk.host.private = False

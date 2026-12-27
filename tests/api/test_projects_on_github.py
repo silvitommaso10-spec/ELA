@@ -395,7 +395,7 @@ async def test_a_task_of_the_user_s_under_a_project_is_no_push_and_stays_on_the_
     async def nobody_s(*_: Any) -> tuple[Any, ...]:
         return ()
 
-    monkeypatch.setattr(project_reach, "projects_there", nobody_s)
+    monkeypatch.setattr(project_reach, "every_project", nobody_s)
     async with looking(served, who) as (browser, at):
         page = await browser.get(f"{at}approval", params={"id": asked["id"]})
         assert page.status_code == 200 and "me/page" not in page.text
@@ -431,6 +431,50 @@ async def test_the_question_of_a_closed_project_is_not_there_on_the_phone_and_ri
         assert "me/page" in (await mac.get("/console/approval", params=there)).text
     assert (await answers(served, project, asked, "approve")).status_code == 200
     assert [one[0] for one in served.host.did] == ["push"]
+
+
+@AWAY
+async def test_one_closed_while_the_yes_arrives_is_one_that_never_was(
+    served: Served, who: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The adversary of 2026-12-27: whether the question is there and whose it is were two readings
+    of the projects, and one closed between them was answered as one that is there."""
+    project, asked = await asking(served)
+    every, readings = project_reach.every_project, 0
+
+    async def closed_after_one(*of: Any) -> Any:
+        nonlocal readings
+        readings += 1
+        if readings == 2:
+            await says(served, project, "phone", open=False)
+        return await every(*of)
+
+    async with looking(served, who) as (browser, at):
+        monkeypatch.setattr(project_reach, "every_project", closed_after_one)
+        said = await browser.post(f"{at}answer", data={"id": asked["id"], "answer": "yes"})
+    assert said.status_code in (303, 404)
+
+
+async def test_a_console_that_is_away_sees_no_policy_of_a_project_closed_to_the_phone(
+    served: Served,
+) -> None:
+    """What a policy of it did, and when, says that the project is there and when it works
+    (the adversary of 2026-12-27; ADR 0084 §9)."""
+    project, _ = await asking(served)
+    place = [f"projects/{project}", f"github.com/{REPOSITORY}", f"ela/{project}"]
+    body = {"capability": "github.push", "scope": place, "limits": {}, "days": 30, "model": None}
+    made = await served.client.post("/policies", json=body)
+    assert made.status_code == 201, made.text
+    short = made.json()["short"]
+    async with console(served, away=True) as away, console(served) as mac:
+        assert short in (await away.get("/console/policies")).text
+        await says(served, project, "phone", open=False)
+        assert short not in (await away.get("/console/policies")).text
+        assert short in (await mac.get("/console/policies")).text
+        revoked = await served.client.post(f"/policies/{made.json()['id']}/revoke")
+        assert revoked.status_code == 200, revoked.text
+        assert short not in (await away.get("/console/policies")).text
+        assert short in (await mac.get("/console/policies")).text
 
 
 async def test_the_question_of_a_project_the_phone_sees_rings(served: Served) -> None:

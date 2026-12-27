@@ -103,9 +103,9 @@ non suona e là non si vede** (decisione 158): la domanda è sulla console.
 
 **Al telefono, e da una console lontana, quella domanda si legge intera, com'è sul Mac** (decisione 168). Il task di un progetto è `LOCAL_ONLY`, come ogni task che ELA crea per sé, e di quelli da fuori si vedono l'id, il rischio e le ore (ADR 0043 §6): questa è la sola eccezione, e vale per un progetto che chi
 guarda vede già, diff compreso. **La riga fra chi legge e chi risponde è una sola: ciò che una policy può coprire si dice anche da lontano; ciò per cui una policy non basta (§4) si legge lì e si risponde solo dal Mac**, e la pagina dice perché. Non è un divieto della pagina: la rotta rifiuta anche chi la chiama a mano, dalla porta
-dei sì che c'era. **Un sì dato da lontano a ciò che una policy poteva coprire non vale se nel frattempo non lo può più**: il perché fa parte di ciò a cui si è detto di sì (§4). Una domanda che non dice da che parte della riga sta resta sul Mac, e di un progetto chiuso al telefono non c'è niente.
+dei sì che c'era. **Un sì dato da lontano a ciò che una policy poteva coprire non vale se nel frattempo non lo può più**: il perché fa parte di ciò a cui si è detto di sì (§4). Una domanda che non dice da che parte della riga sta resta sul Mac, e di un progetto chiuso al telefono non c'è niente: nemmeno, da una console lontana, le sue policy, che direbbero quando lavora.
 
-**«Dove può andare», accanto a una domanda di un progetto, non c'è** (decisione 177): dice fin dove viaggia un task, e qui dove va il lavoro lo dice la domanda. E una domanda, di qualunque task, dice anche il giorno in cui scade: ne dura fino a ventiquattro ore.
+**«Dove può andare», accanto a una domanda di ciò che andrebbe su GitHub, non c'è** (decisione 177): dice fin dove viaggia un task, e qui dove va il lavoro lo dice la domanda. Accanto a ogni altra c'è, anche se la fa lo stesso task in cui un progetto è nato. E una domanda, di qualunque task, dice anche il giorno in cui scade: ne dura fino a ventiquattro ore.
 
 ### 3. La chiave, e un modulo solo che parla con GitHub
 
@@ -144,7 +144,7 @@ intera e non fra un pezzo e l'altro, e una che porta un pacco dieci minuti. **Un
 ### 4. Che cosa esce, e quando una policy non basta
 
 **La stessa lettura si fa due volte**: per la domanda, e di nuovo dopo il sì. Se non dicono la stessa cosa non esce niente, `project.sending_changed`, e si richiede. Il sì è legato al repository, a se era privato, al branch, al commit, e ai commit dell'utente: quanti, il primo, l'ultimo e **l'impronta di tutta la lista**, perché un'altra lista della
-stessa lunghezza e con gli stessi estremi non è quella. **È legato anche al perché una policy non bastava**, o al fatto che bastava: se uno di quei tre casi nasce fra la domanda e l'invio, si richiede. Fare il pacco di una storia lunga prende minuti: **chi legge il repository si richiede ancora dopo il pacco**, un istante prima di mandarlo.
+stessa lunghezza e con gli stessi estremi non è quella. **È legato anche al perché una policy non bastava**, o al fatto che bastava: se uno di quei tre casi nasce fra la domanda e l'invio, si richiede. Fare il pacco di una storia lunga prende minuti: **chi legge il repository si richiede ancora un istante prima di scrivere là**, dopo il pacco e prima delle parole di una pull request.
 
 La domanda dice in una frase: quanti commit escono, dove, se il repository è privato o pubblico; e **quanti sono dell'utente**, da prima che ELA cominciasse, con il primo e l'ultimo (decisione 155). Quelli passano lo stesso esame dei commit nuovi — il nome di ogni file, il suo contenuto, le parole del commit —,
 e **se uno ha la forma di una chiave non esce niente**: ELA ne dice gli id, e mai la forma trovata. Un commit che ELA non riesce a guardare intero non esce. **Si guarda ogni commit che esce, anche quelli delle sessioni**, uno per uno: il controllo di ELA guarda il lavoro come finisce, e una sessione può aver messo una chiave e averla tolta dopo.
@@ -288,5 +288,7 @@ contratti di import-linter restano **sedici**, le identità del middleware **sei
 - **Un controllo che non parte da un workflow di Actions** — di un'altra applicazione collegata al repository — ELA non lo vede: la chiave non ha come leggerlo.
 - **Un workflow che un altro fa partire, a un'ora o a mano**, non è fra quelli che contano. Nemmeno uno che parte con `pull_request_target`, che gira sul codice del branch principale: di quello ELA dice che non lo sa, anche se è finito male.
 - **Un file grande si guarda in un colpo solo**: misurato, fino a un decimo di secondo per milione di byte, e ne può avere cinquanta milioni. Fra un file e l'altro ELA fa il resto; durante uno così grande sta ferma qualche secondo.
+- **Una domanda dice perché nessuna policy la copre, policy per policy, con i loro id brevi** (ADR 0062). Su un telefono, sotto la domanda di un progetto aperto, può esserci l'id di una policy che è di uno chiuso: dice che una policy c'è, e non di chi.
+- **Un sì dal telefono che arriva mentre al Mac si chiude il progetto al telefono** vale, se era già là: chiudere non riprende ciò che è stato detto.
 - **Un sì che scade prima di essere usato** si richiede; che oggi una scadenza non arrivi quando dovrebbe è di M4.3b, su un branch suo.
 - **Il branch porta l'id del progetto**, e chi legge quel repository lo vede. Un id non apre niente.

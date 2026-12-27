@@ -38,8 +38,7 @@ from ela.api.approvals import answered_and_resumed
 from ela.api.deps import ElaDep, IdentityDep, RunningDep
 from ela.api.nodes import enrolled
 from ela.api.project_reach import (
-    approvals_there,
-    asked_by_a_project,
+    asked_there,
     at_the_mac,
     live_there,
     the_home,
@@ -198,17 +197,18 @@ def may_see(identity: Identity, max_privacy: PrivacyLevel | None) -> bool:
 
 @dataclass(frozen=True, slots=True)
 class Reach:
-    """How far a question goes for who looks at it (M14.7, ADR 0085 §2): whether its content is
-    ``seen``, whether it ``answers`` here, and whether it is ``of_a_project``, whose question says
-    by itself where the work goes."""
+    """A question, and how far it goes for who looks at it (M14.7, ADR 0085 §2): whether its content
+    is ``seen``, and whether it ``answers`` here."""
 
+    found: ApprovalOut
     seen: bool
     answers: bool
-    of_a_project: bool
 
 
-async def reach_of(ela: ElaDep, identity: Identity, found: ApprovalOut) -> Reach:
-    """What who looks may do with a question: the one place where the two surfaces ask it.
+async def reach_of(ela: ElaDep, identity: Identity, approval: UUID) -> Reach:
+    """The question with this id, among the ones that can still be answered, and what who looks may
+    do with it: the one place where the two surfaces ask it. A page must not offer an answer ELA
+    would refuse (§33), so one that expired, or whose task moved on, is an id of nothing.
 
     A task of a project stays on the Mac like every task ELA makes for itself, and the user reads
     their projects from the phone all the same — the diff too. So what would go to GitHub for a
@@ -217,9 +217,9 @@ async def reach_of(ela: ElaDep, identity: Identity, found: ApprovalOut) -> Reach
     rest, a public repository or commits of theirs, is answered at the Mac. A question that does
     not say which of the two it is stays on the Mac (§33).
     """
-    ours = await asked_by_a_project(ela, identity, found)
+    found, ours = await asked_there(ela, identity, approval)
     seen = may_see(identity, found.max_privacy) or (ours and found.beyond is not None)
-    return Reach(seen, seen and (at_the_mac(identity) or not found.beyond), ours)
+    return Reach(found, seen, seen and (at_the_mac(identity) or not found.beyond))
 
 
 def form(body: bytes) -> dict[str, str]:
@@ -622,16 +622,15 @@ async def approval(ela: ElaDep, identity: IdentityDep, id: Annotated[UUID, Query
     (ADR 0038 §16), and the consequences, because the catalogue does not state them and a page
     that wrote them would be inventing them.
     """
-    found = await _answerable(ela, identity, id)
-    reach = await reach_of(ela, identity, found)
-    seen = reach.seen
+    reach = await reach_of(ela, identity, id)
+    found, seen = reach.found, reach.seen
     return pages.page(
         HERE,
         "approval",
         sheets=WHERE,
         capability=found.capability_id,
         description=found.description if seen else "",
-        pairs=_pairs(found, seen, reach.of_a_project),
+        pairs=_pairs(found, seen),
         content=_content(found, seen),
         answer=pages.fragment(HERE, "answer", id=found.id)
         if reach.answers
@@ -640,11 +639,11 @@ async def approval(ela: ElaDep, identity: IdentityDep, id: Annotated[UUID, Query
     )
 
 
-def _pairs(found: ApprovalOut, seen: bool, of_a_project: bool = False) -> pages.Markup:
+def _pairs(found: ApprovalOut, seen: bool) -> pages.Markup:
     """The facts every question shows, whatever the ceiling: none of them is content. Where it may
-    go is said of a task that may travel, and not of a project's: there the question says it."""
+    go is said of what may travel, and not of what would go to GitHub: that question says it."""
     pairs = [pages.fragment(HERE, "pair-risk", risk="" if found.risk is None else found.risk.value)]
-    if found.max_privacy is not None and not of_a_project:
+    if found.max_privacy is not None and found.beyond is None:
         pairs.append(
             pages.fragment(
                 HERE, "pair", key="Dove può andare", value=f"un nodo {found.max_privacy.value}"
@@ -820,26 +819,11 @@ async def answer(
     the live ones if not (M17.2b dec. 4).
     """
     fields = form(await request.body())
-    found = await _answerable(ela, identity, UUID(fields.get("id", "")))
-    reach = await reach_of(ela, identity, found)
+    reach = await reach_of(ela, identity, UUID(fields.get("id", "")))
     if not reach.answers:
-        raise ApprovalOutOfReachError(ApprovalId(found.id), enough=not reach.seen)
+        raise ApprovalOutOfReachError(ApprovalId(reach.found.id), enough=not reach.seen)
     said_yes = fields.get(ANSWER_FIELD) == YES
     await answered_and_resumed(
-        found, said_yes=said_yes, ela=ela, identity=identity, running=running
+        reach.found, said_yes=said_yes, ela=ela, identity=identity, running=running
     )
     return RedirectResponse(HOME, status_code=303)
-
-
-async def _answerable(ela: ElaDep, identity: Identity, id: UUID) -> ApprovalOut:
-    """The question with this id, among the ones that can still be answered, or nothing.
-
-    Read through the route and not from the store (rule 55), which also settles a question this
-    module would otherwise have to ask itself: ``GET /approvals`` already leaves out what expired
-    and what belongs to a task that moved on, and a page must not offer an answer ELA would
-    refuse (§33).
-    """
-    found = next((one for one in await approvals_there(ela, identity) if one.id == id), None)
-    if found is None:
-        raise NotFoundError("approval", str(id))
-    return found

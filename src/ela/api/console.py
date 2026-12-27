@@ -66,7 +66,13 @@ from ela.api.devices import list_devices
 from ela.api.errors import ApiError
 from ela.api.nodes import enrolled
 from ela.api.policies import created, ended_of, policies_of, preview_of, revoked_policy
-from ela.api.project_reach import Home, approvals_there, task_there, the_home
+from ela.api.project_reach import (
+    Home,
+    approvals_there,
+    policies_there,
+    task_there,
+    the_home,
+)
 from ela.api.project_words import at
 from ela.api.results import read_results
 from ela.api.schemas import (
@@ -403,9 +409,10 @@ async def approval(ela: ElaDep, identity: IdentityDep, id: Annotated[UUID, Query
     state them and a page that wrote them would be inventing them. There is no `EDIT`: changing a
     question is not something ELA can do.
     """
-    found = await _answerable(ela, identity, id)
-    reach = await reach_of(ela, identity, found)
-    seen = reach.seen
+    reach = await reach_of(ela, identity, id)
+    found, seen = reach.found, reach.seen
+    # What would go to GitHub is read whole over the ceiling: there the ceiling would say it is not.
+    above = seen and not may_see(identity, found.max_privacy)
     return pages.page(
         HERE,
         "approval",
@@ -413,22 +420,22 @@ async def approval(ela: ElaDep, identity: IdentityDep, id: Annotated[UUID, Query
         nav=the_nav(),
         capability=found.capability_id,
         description=found.description if seen else "",
-        pairs=_pairs(found, seen, reach.of_a_project),
+        pairs=_pairs(found, seen),
         content=_content(found, seen),
         answer=pages.fragment(HERE, "answer", id=found.id)
         if reach.answers
         else pages.fragment(HERE, "notice", text=ONLY_AT_THE_MAC if seen else STAYS_ON_THE_MAC),
         after=AFTER_YES if reach.answers else "",
         task=pages.fragment(HERE, "open-task", id=found.task_id),
-        ceiling=the_ceiling(identity),
+        ceiling=pages.joined([]) if above else the_ceiling(identity),
     )
 
 
-def _pairs(found: ApprovalOut, seen: bool, of_a_project: bool = False) -> pages.Markup:
+def _pairs(found: ApprovalOut, seen: bool) -> pages.Markup:
     """The facts every question shows, whatever the ceiling: none of them is content. Where it may
-    go is said of a task that may travel, and not of a project's: there the question says it."""
+    go is said of what may travel, and not of what would go to GitHub: that question says it."""
     pairs = [pages.fragment(HERE, "pair-risk", risk="" if found.risk is None else found.risk.value)]
-    if found.max_privacy is not None and not of_a_project:
+    if found.max_privacy is not None and found.beyond is None:
         pairs.append(
             pages.fragment(
                 HERE, "pair", key="Dove può andare", value=f"un nodo {found.max_privacy.value}"
@@ -583,8 +590,8 @@ async def answer(
 ) -> Response:
     """The "yes" or the "no", through the one conduct both surfaces share (dec. K.1)."""
     fields = form(await request.body())
-    found = await _answerable(ela, identity, UUID(fields.get("id", "")))
-    reach = await reach_of(ela, identity, found)
+    reach = await reach_of(ela, identity, UUID(fields.get("id", "")))
+    found = reach.found
     if not reach.answers:
         raise ApprovalOutOfReachError(ApprovalId(found.id), enough=not reach.seen)
     await answered_and_resumed(
@@ -595,21 +602,6 @@ async def answer(
         running=running,
     )
     return RedirectResponse(f"/console/task?id={found.task_id}", status_code=303)
-
-
-async def _answerable(ela: ElaDep, identity: Identity, id: UUID) -> ApprovalOut:
-    """The question with this id, among the ones that can still be answered.
-
-    Read through the route (rule 55), and among the answerable ones for the reason the phone
-    does it: a page must not offer an answer ELA would refuse (§33). Not answerable any more —
-    already answered, or expired — is a ``404``, exactly as it is for the phone; a question the
-    ceiling does not admit is a ``409`` (:class:`ApprovalOutOfReachError`), because it exists and
-    the answer is the thing that cannot be given.
-    """
-    found = next((one for one in await approvals_there(ela, identity) if one.id == id), None)
-    if found is None:
-        raise NotFoundError("approval", str(id))
-    return found
 
 
 # ----------------------------------------------------------------------------------------
@@ -854,9 +846,9 @@ async def policies(ela: ElaDep, identity: IdentityDep) -> Response:
     """The live policies, with «Revoca» for each, and the form of a new one — derived from the
     catalogue and the declaration, read through the route (rule 55)."""
     listed = await policies_of(ela, everything=False)
-    ended = await ended_of(ela)
+    ended = await policies_there(ela, identity, await ended_of(ela))
     seen = _sites_seen(identity)
-    live = listed.policies
+    live = await policies_there(ela, identity, listed.policies)
     rows = (
         pages.joined(_policy(one, seen) for one in live)
         if live
