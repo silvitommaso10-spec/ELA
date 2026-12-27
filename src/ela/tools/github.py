@@ -81,7 +81,8 @@ class GitHubTool(Tool):
         if self.capability_id == GITHUB_CHECKS:
             return Prospect()  # it reads, and nobody is asked
         project, repository, branch = place
-        found = await self._work.sending(project, self.capability_id, Agreed(repository, branch))
+        yes = Agreed(repository, branch, task=task)
+        found = await self._work.sending(project, self.capability_id, yes)
         if isinstance(found, ErrorMetadata):
             return Prospect(refusal=self._of(found))
         there = f"github.com/{found.repository}, the branch {found.branch}"
@@ -121,7 +122,7 @@ class GitHubTool(Tool):
         project, repository, branch = place
         asked = not (under_a_policy(decision) or self.capability_id == GITHUB_CHECKS)
         stop.listen(BEGINS)
-        yes = Agreed(repository, branch, named if asked else None)
+        yes = Agreed(repository, branch, named if asked else None, decision.task_id)
         return ended_as(project, await self._work.leg(project, self.capability_id, stop, yes))
 
     def _invalid(self) -> ErrorMetadata:

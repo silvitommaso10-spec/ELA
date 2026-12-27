@@ -4,9 +4,10 @@ tools and the engine are the real ones; GitHub is the fake's."""
 
 from __future__ import annotations
 
+from dataclasses import replace
 from datetime import timedelta
 from typing import Any
-from uuid import UUID
+from uuid import UUID, uuid4
 
 import pytest
 
@@ -25,6 +26,9 @@ from ela.domain import (
     NoticeWish,
     NoticeWished,
     PhoneSet,
+    PlanAuthor,
+    PlanAuthorKind,
+    PlanId,
     ProjectClosed,
     ProjectHalted,
     ProjectId,
@@ -37,13 +41,16 @@ from ela.domain import (
     SendingAsked,
     SendingRefused,
     StageClosed,
+    StepId,
     Task,
+    TaskId,
     TaskState,
     WholeApproved,
     WorkPushed,
 )
 from ela.executive.moves import FINE, Needed, NeedsUser, Over, Rest, Wait
 from ela.executive.remote import IN_PROGRESS, WITHOUT_GITHUB
+from ela.executive.standing import passed_last, whole_to_approve
 from ela.permissions import (
     GITHUB_PULL_REQUEST,
     GITHUB_PUSH,
@@ -73,9 +80,9 @@ from ela.ports import (
     ToSend,
     Workflow,
 )
-from ela.testing.fakes import FakeBell, FakeCodeHost, FakeLeg
+from ela.testing.fakes import FakeBell, FakeCodeHost, FakeLeg, FakeStop
 from tests.executive.rig import TOMMASO, Rig, done, judged, planned, rig
-from tests.executive.told import commit
+from tests.executive.told import PLAN, commit
 
 HALTED = ProjectHalted(by=TOMMASO.id)
 HERE = RepositoryNamed(repository="me/page", by=TOMMASO.id)
@@ -731,19 +738,104 @@ async def test_an_answer_that_finds_nothing_asked_reads_the_project_again() -> N
 
 async def test_what_would_leave_is_read_only_for_the_leg_that_comes_next() -> None:
     this = there()
-    project, _ = await asking(this)
-    yes = Agreed("me/page", f"ela/{project}")
+    project, task = await asking(this)
+    yes = Agreed("me/page", f"ela/{project}", task=task.id)
     seen = await this.room.sending(project, GITHUB_PUSH, yes)
     assert isinstance(seen, Sending) and seen.commit == commit("2")
     for found in (
         await this.room.sending(project, GITHUB_PULL_REQUEST, yes),
-        await this.room.sending(project, GITHUB_PUSH, Agreed("me/other", yes.branch)),
+        await this.room.sending(project, GITHUB_PUSH, replace(yes, repository="me/other")),
         await this.room.sending(ProjectId(UUID(int=5)), GITHUB_PUSH, yes),
     ):
         assert isinstance(found, ErrorMetadata) and found.code == PROJECT_NOT_NOW
     await this.room.stopped()
     closing = await this.room.sending(project, GITHUB_PUSH, yes)
     assert isinstance(closing, ErrorMetadata) and closing.code == SESSION_STOPPED
+
+
+async def test_the_work_leaves_by_the_project_s_own_steps_and_by_no_other_plan() -> None:
+    """A plan written by hand, or by the Planner, with the right place in it: its question would be
+    a second one, told to a phone the project is closed to, and the first would wait for ever."""
+    this = there()
+    project, task = await asking(this)
+    mother = (await this.projects.get(project)).task_id
+    place = github_place(project, "me/page", f"ela/{project}")
+    alone = await this.w.engine.create(this.w.intent())
+    beside = await this.w.engine.create_child(mother, key="by hand", goal="send it")
+    for one in (alone, beside):
+        await this.w.engine.start_planning(one.id)
+        mine = await this.w.repository.plan(task.id)
+        (step,) = mine.steps
+        by_hand = mine.model_copy(
+            update={
+                "id": PlanId(uuid4()),
+                "task_id": one.id,
+                "goal": one.goal,
+                "author": PlanAuthor(by=PlanAuthorKind.HAND),
+                "steps": (step.model_copy(update={"id": StepId(uuid4()), "arguments": place}),),
+            }
+        )
+        await this.w.engine.plan(one.id, by_hand)
+    yes = Agreed("me/page", f"ela/{project}")
+    for whose in (None, TaskId(UUID(int=5)), alone.id, beside.id):
+        found = await this.room.sending(project, GITHUB_PUSH, replace(yes, task=whose))
+        assert isinstance(found, ErrorMetadata) and found.code == PROJECT_NOT_NOW, whose
+        gone = await this.room.leg(project, GITHUB_PUSH, FakeStop(), replace(yes, task=whose))
+        assert isinstance(gone, ErrorMetadata) and gone.code == PROJECT_NOT_NOW, whose
+    assert this.host.did == [] and await move_of(this, project) == ASKS
+    await says_yes(this, task)
+    assert [one[0] for one in this.host.did] == ["push"], "and the one that was asked still goes"
+
+
+@pytest.mark.parametrize("status", [ApprovalStatus.GRANTED, ApprovalStatus.REJECTED])
+async def test_an_answer_that_was_written_and_not_heard_is_no_silence(
+    status: ApprovalStatus,
+) -> None:
+    """ELA died between the store and the engine: nobody lists that question any more."""
+    this = there()
+    project, task = await asking(this)
+    (one,) = await this.w.approvals.for_task(task.id)
+    await this.w.approvals.respond(one.id, status=status, responded_by=TOMMASO.id, now=this.w.now)
+    this.room.wake(project)
+    await this.quiet()
+    assert (await this.w.repository.get(task.id)).state is TaskState.WAITING_APPROVAL
+    assert await move_of(this, project) == ASKS, "it may be on its way at this very moment"
+    again = this.reborn()
+    await again.room.close_orphans()
+    await again.room.at_start()
+    await again.quiet()
+    await again.later(minutes=2)
+    if status is ApprovalStatus.GRANTED:
+        assert [did[0] for did in this.host.did] == ["push"]
+    else:
+        assert this.host.did == []
+        refused = await again.last(project, SendingRefused)
+        assert (refused.trade, refused.by) == (LegTrade.PUSH, str(TOMMASO.id))
+        assert (await again.w.repository.get(task.id)).state is TaskState.DENIED
+    ends = [one.code for one in await again.facts(project) if isinstance(one, LegEnded)]
+    assert NOT_ANSWERED not in ends
+
+
+async def test_the_whole_diff_is_the_one_the_yes_is_to(monkeypatch: pytest.MonkeyPatch) -> None:
+    """The second stage passed ELA's check, and was taken off the roadmap before it was sent."""
+    less = PLAN.model_copy(update={"stages": PLAN.stages[:1]})
+    this = there(planned(), done(), judged(), done("second"), judged(), planned(less))
+    project, task = await asking(this)
+    await says_yes(this, task)
+    await says_yes(this, await waits(this, project))
+    await this.says(project, ChangeAsked(words="togli la seconda", by=TOMMASO.id))
+    await this.yes(project)
+    waiting = whole_to_approve(await this.room.standing(project))
+    assert waiting == commit("2") != passed_last((await this.room.standing(project)).events)
+    seen, diff = [], this.sessions.diff
+
+    async def of_which(one: ProjectId, commit: str | None, *, whole: bool) -> Any:
+        seen.append((commit, whole))
+        return await diff(one, commit, whole=whole)
+
+    monkeypatch.setattr(this.sessions, "diff", of_which)
+    await this.room.diff(project, whole=True)
+    assert seen == [(waiting, True)]
 
 
 async def test_a_policy_is_for_a_private_repository_of_a_project_and_no_other() -> None:

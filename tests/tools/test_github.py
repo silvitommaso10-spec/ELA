@@ -50,6 +50,7 @@ PLACE = github_place(PROJECT, "me/page", BRANCH)
 WOULD = Sending("me/page", True, BRANCH, "a" * 40, "sends 2 commits", 2, 1, "b" * 40, "b" * 40)
 SPECS = {GITHUB_PUSH: github_push, GITHUB_PULL_REQUEST: github_pull_request}
 ASKS = tuple(SPECS)
+TASK = allowed(GITHUB_PUSH).task_id
 
 
 def tool(capability: CapabilityId, work: FakeProjectWork) -> GitHubTool:
@@ -84,7 +85,7 @@ async def test_the_room_is_told_what_the_user_was_asked(capability: CapabilityId
     assert result.status is ExecutionStatus.SUCCEEDED
     assert dict(result.output) == {"project": str(PROJECT), "leg": 3, "asked": 0}
     assert work.legs == [(PROJECT, capability)]
-    assert work.yeses == [Agreed("me/page", BRANCH, WOULD.bound())]
+    assert work.yeses == [Agreed("me/page", BRANCH, WOULD.bound(), TASK)]
     assert stop.asked_at == stop.listened == [BEGINS]
 
 
@@ -92,9 +93,9 @@ async def test_the_room_is_told_what_the_user_was_asked(capability: CapabilityId
 async def test_a_yes_that_names_nothing_is_not_taken_for_a_policy(capability: CapabilityId) -> None:
     work = FakeProjectWork()
     await ran(capability, work, named=None)
-    assert work.yeses == [Agreed("me/page", BRANCH, {})]
+    assert work.yeses == [Agreed("me/page", BRANCH, {}, TASK)]
     await ran(capability, work, policy=True, named=None)
-    assert work.yeses[1] == Agreed("me/page", BRANCH, None)
+    assert work.yeses[1] == Agreed("me/page", BRANCH, None, TASK)
 
 
 async def test_the_checks_ask_nobody() -> None:
@@ -102,14 +103,14 @@ async def test_the_checks_ask_nobody() -> None:
     assert (await tool(GITHUB_CHECKS, work).prospect(PLACE)).refusal is None
     assert work.looked == []
     await ran(GITHUB_CHECKS, work)
-    assert work.yeses == [Agreed("me/page", BRANCH, None)]
+    assert work.yeses == [Agreed("me/page", BRANCH, None, TASK)]
 
 
 async def test_the_question_is_made_of_what_would_leave() -> None:
     work = FakeProjectWork()
     work.would = WOULD
-    seen = await tool(GITHUB_PUSH, work).prospect(PLACE)
-    assert work.looked == [(PROJECT, GITHUB_PUSH, Agreed("me/page", BRANCH))]
+    seen = await tool(GITHUB_PUSH, work).prospect(PLACE, TASK)
+    assert work.looked == [(PROJECT, GITHUB_PUSH, Agreed("me/page", BRANCH, task=TASK))]
     assert seen.target is not None and seen.beyond is None and seen.refusal is None
     assert (seen.target.resolved, seen.target.does, seen.target.label) == (
         f"github.com/me/page, the branch {BRANCH}",

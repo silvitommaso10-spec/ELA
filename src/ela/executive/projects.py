@@ -39,6 +39,7 @@ from ela.domain import (
     OF_THE_BELL,
     TO_GITHUB,
     Actor,
+    Approval,
     ApprovalStatus,
     CapabilityId,
     ChangeAsked,
@@ -99,6 +100,7 @@ from ela.executive.standing import (
     Unreadable,
     Waiting,
     passed_last,
+    whole_to_approve,
 )
 from ela.permissions.capabilities import (
     GITHUB_CHECKS,
@@ -173,6 +175,11 @@ _UNANSWERED: Final = ErrorMetadata(
     code=NOT_ANSWERED,
     message="nobody answered what ELA asked about GitHub in time: tell it to go on, and it asks "
     "again",
+)
+_BY_ITS_OWN: Final = ErrorMetadata(
+    code=PROJECT_NOT_NOW,
+    message="the work of a project goes to GitHub by the steps ELA makes for it, and by no other "
+    "plan",
 )
 _NOT_THAT: Final = ErrorMetadata(
     code=SENDING_CHANGED, message="what comes next is not what ELA had asked about"
@@ -309,6 +316,8 @@ class ProjectRoom:
             project = await self._projects.get(project_id)
         except NotFoundError:
             return ErrorMetadata(code=PROJECT_NOT_NOW, message=f"there is no project {project_id}")
+        if capability in _ON_GITHUB and not await self._of_its_own(project, yes):
+            return _BY_ITS_OWN
         async with self._turn(project_id):
             # Before the facts are read: what the user says from here on cuts this very leg.
             self._going.add(project_id)
@@ -348,27 +357,41 @@ class ProjectRoom:
         self, project_id: ProjectId, capability: CapabilityId, yes: Agreed
     ) -> Sending | ErrorMetadata:
         """What the next leg would do on GitHub now: the archive is read, and GitHub is asked."""
-        said = await self._would_send(project_id, capability, yes)
+        try:
+            project = await self._projects.get(project_id)
+        except NotFoundError:
+            return ErrorMetadata(code=PROJECT_NOT_NOW, message=f"there is no project {project_id}")
+        if not await self._of_its_own(project, yes):
+            return _BY_ITS_OWN
+        said = await self._would_send(project, capability, yes)
         if isinstance(said, ErrorMetadata):
             self._refused[project_id] = said
         return said
 
     async def _would_send(
-        self, project_id: ProjectId, capability: CapabilityId, yes: Agreed
+        self, project: Project, capability: CapabilityId, yes: Agreed
     ) -> Sending | ErrorMetadata:
-        try:
-            project = await self._projects.get(project_id)
-        except NotFoundError:
-            return ErrorMetadata(code=PROJECT_NOT_NOW, message=f"there is no project {project_id}")
-        async with self._turn(project_id):
+        async with self._turn(project.id):
             if self._closing:
                 return _CLOSING
-            with self._asked_of(project_id):
-                move = await self._coming(project_id, capability, yes)
+            with self._asked_of(project.id):
+                move = await self._coming(project.id, capability, yes)
                 if isinstance(move, ErrorMetadata):
                     return move
-                seen = await self._sender.look(project, move, await self._facts(project_id))
+                seen = await self._sender.look(project, move, await self._facts(project.id))
                 return seen if isinstance(seen, ErrorMetadata) else seen.sending
+
+    async def _of_its_own(self, project: Project, yes: Agreed | None) -> bool:
+        """Whether what goes to GitHub is a step this room made for the project. **One of another
+        plan has the same three places, and is not**: its question would be of no project, told to
+        a phone this one is closed to, and the one the room asked would wait for ever (§2)."""
+        if yes is None or yes.task is None:
+            return False
+        try:
+            task, plan = await self._repository.get(yes.task), await self._repository.plan(yes.task)
+        except NotFoundError:
+            return False
+        return task.parent_id == project.task_id and plan.author.by is PlanAuthorKind.ROOM
 
     async def may_go(self, project_id: ProjectId, yes: Agreed) -> ErrorMetadata | None:
         """Why a policy that names this place would let nothing go: read of the facts and of
@@ -493,13 +516,18 @@ class ProjectRoom:
         self, project_id: ProjectId, *, whole: bool
     ) -> tuple[FileDiff, ...] | ErrorMetadata:
         """What the work changed: in the stage that goes, or in the ``whole`` project up to the last
-        work that passed its check, which is the one the user can take: nothing, until one did."""
+        work that passed its check, which is the one the user can take: nothing, until one did.
+        **While a yes to all of it is waited for, up to the commit that yes is to** (ADR 0085 §9):
+        work that passed and was taken off the roadmap before it left is not what they approve."""
         await self._projects.get(project_id)
         if self._closing:
             return _CLOSING
-        passed = passed_last(await self._facts(project_id)) if whole else None
-        if whole and passed is None:
-            return ()
+        passed = None
+        if whole:
+            standing = await self.standing(project_id)
+            passed = whole_to_approve(standing) or passed_last(standing.events)
+            if passed is None:
+                return ()
         with self._asked_of(project_id):
             return await self._sessions.diff(project_id, passed, whole=whole)
 
@@ -842,6 +870,8 @@ class ProjectRoom:
             return True
         self._asked[task.id] = project.id
         answers = await self._approvals.for_task(task.id)
+        if task.state is TaskState.WAITING_APPROVAL and self._unheard(answers[-1]):
+            task = await self._heard(task, answers[-1])
         if task.state is TaskState.WAITING_APPROVAL:
             now, until = self._clock.now(), answers[-1].expires_at
             if until is None or until > now:
@@ -873,6 +903,21 @@ class ProjectRoom:
         else:
             await self._did_not_begin(project, move, task.state.value)
         return True
+
+    def _unheard(self, answer: Approval) -> bool:
+        """Whether the user's answer was written and nobody told the engine: ELA died between the
+        two. Not before a minute, because until then who wrote it may be telling it now."""
+        said = answer.status in (ApprovalStatus.GRANTED, ApprovalStatus.REJECTED)
+        at = answer.responded_at
+        return said and at is not None and at + LOOK_AGAIN <= self._clock.now()
+
+    async def _heard(self, task: Task, answer: Approval) -> Task:
+        """Finish what the answer began, with the answer that is in the store and no other."""
+        if answer.status is ApprovalStatus.GRANTED:
+            return await self._engine.approve(task.id, answer)
+        denied = await self._engine.deny(task.id, approval=answer)
+        await self._walked(task.id)  # its open step is closed at the door
+        return denied
 
     async def _child(self, project: Project, move: Leg) -> Task:
         capability = TRADES[move.trade]

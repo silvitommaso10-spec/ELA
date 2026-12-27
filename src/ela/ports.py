@@ -4608,11 +4608,13 @@ class Sending:
 class Agreed:
     """Where a step on GitHub says the work goes, and what the user was asked about it (M14.7, ADR
     0085 §2, §4): ``said`` is :meth:`Sending.bound` of the question their yes was to, and ``None``
-    when nobody was asked — under a policy of theirs, or for a leg that only reads."""
+    when nobody was asked — under a policy of theirs, or for a leg that only reads. ``task`` is the
+    one whose step it is: nothing goes there by a task that is not of the project."""
 
     repository: str
     branch: str
     said: JsonMapping | None = None
+    task: TaskId | None = None
 
 
 class Starts(StrEnum):
