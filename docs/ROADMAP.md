@@ -143,12 +143,16 @@ per prima: la sua domanda trova chi la usa dove sta, e quando serve lo chiama.
 - `M15.4` — riservata — La memoria
 - `M15.9` — riservata — La copia della memoria e il recupero
 - `M15.10` — riservata — Le parole che restano: l'audit senza parole, e i task che si possono cancellare
+- `M12.7` — riservata — ELA continua dal PC quando il Mac è spento
 - `M15.5` — riservata — La proattività
 - `M15.6` — riservata — La domanda trova chi la usa dove sta
 - `M15.7` — riservata — Le chiamate
 - `M15.1` — riservata — La wake word
 - `M15.8` — riservata — Le voci che ELA conosce
 - `M15.3` — Proposta — ELA conosce il nome di chi la usa
+
+***Annotato il 2026-12-27*** (decisione 194 del branch `m14.7-il-lavoro-su-un-progetto`): si registra, riservata, **`M12.7`**, e viene prima di `M15.5`. Alla domanda se un giorno ELA debba continuare quando
+il Mac è spento Tommaso ha risposto, il 27 dicembre alle 15:50: «si voglio che continui». `M15.9` ne tiene conto e non la costruisce.
 
 ### Tappa 7 — ELA si migliora
 
@@ -301,12 +305,25 @@ finiscono sul terminale di ELA. **Si ripara lì**, nei primi commit di codice de
 ***Annotato il 2026-12-27*** (decisione 178 dello stesso branch): si registra fuori dalla fila, riservata, **`M9.10`** — la CI in due pezzi. Su macOS il passo `make check` è arrivato a
 37 minuti su 50, e `M15.4` porta circa ventisettemila righe di test: **si fa prima di quel codice.**
 
+***Annotato il 2026-12-27*** (decisioni 192 e 194 dello stesso branch): **`M9.8` passa davanti**, per la regola scritta qui sopra: uno dei suoi test è rosso per l'attesa che eredita. È
+`test_a_browser_ela_did_not_start_is_told_once_too`, in `tests/infrastructure/machine/test_account_window.py`, nel giro 52134186879 della CI, a `3e740c6`, sul job macOS: aspetta 0,2 secondi fissi, e se
+`ps` ci mette di più il controllo arriva prima del segnale, com'è riprodotto sul Mac. **Si fa in una sessione e su un branch suoi, dopo il codice del branch `m4.3b-un-si-che-scade` e prima del merge di `M14.7`**, che prende `main` con lei dentro. Sul branch di `M14.7` non si ripara niente.
+
+***Annotato il 2026-12-27*** (decisioni 193 e 194 dello stesso branch): si registra fuori dalla fila, riservata, **`M9.11`** — ELA che si spegne nell'istante in cui lancia un programma può non finire di chiudersi. **Letto nel codice, non provato in ELA.**
+Si è visto nello stesso giro: dopo il rosso il processo della suite è rimasto appeso, e il limite di 50 minuti ha tagliato il passo. È un difetto noto di CPython, gh-103847, che il revisore dà riparato il 2025-11-13 in 3.13 e successive e non in 3.12, che
+ELA usa (`.python-version`). **Misurato il 2026-12-27**, con la sola libreria standard e ventisette casi per versione: 3.12.14 resta appeso ogni volta che si annulla tutto da uno a tre giri del ciclo dopo il lancio, nove casi su nove, e mai negli
+altri; 3.13.15 e 3.14.7 mai. In quelle due c'è anche una riscrittura più recente dello stesso punto, gh-119710: che la prima riparazione basti da sola non è misurato.
+
+***Annotato il 2026-12-27*** (decisione 194 dello stesso branch): si registra fuori dalla fila, riservata, **`M14.3d`** — una frase che comincia con un comando di Claude Code, come «/clear», non fa partire nessuna chiamata, e la sessione guidata finisce
+«riuscita». L'ha trovata la sessione del branch `m14.1d-il-caso-peggiore-vero`, nel suo `riepilogo-2.txt`.
+
 - `M7.1b` — Implementata — Un test senza uno script sulla pila può aprire un socket verso il mondo
 - `M9.2` — Proposta — Le liste che restano scritte a mano
 - `M9.7` — Proposta — Ogni blocco della guida che mostra un'uscita della CLI è confrontato con la CLI
 - `M9.8` — Proposta — Le attese che nessun elenco conosceva
 - `M9.9` — Implementata — Il log dei lanci: un lancio del browser che non arriva dice dove si è fermato
 - `M9.10` — riservata — La CI in due pezzi
+- `M9.11` — riservata — ELA che si spegne mentre lancia un programma può non finire di chiudersi
 - `M10.3b` — Implementata — Una riga che `ela init` scrive, tolto il `#`, ferma l'avvio
 - `M13.3b` — Implementata — Un merge in main il cui titolo non comincia con Merge: il test non lo vede
 - `M13.4d` — Proposta — Lo shell del browser vuoto gira senza il sandbox di Chromium
@@ -325,6 +342,7 @@ finiscono sul terminale di ELA. **Si ripara lì**, nei primi commit di codice de
 - `M14.1c` — Implementata — Il caso peggiore senza prezzo: un ramo e un rifiuto che nessun produttore raggiunge
 - `M14.3b` — Proposta — «La sessione è chiusa» non può fallire in produzione
 - `M14.3c` — Proposta — Gli errori di Claude Code di una sessione guidata finiscono sul terminale di ELA
+- `M14.3d` — riservata — Una frase che comincia con un comando di Claude Code finisce «riuscita» senza nessuna chiamata
 - `M14.8` — Proposta — ELA passa a Opus 5.6 e Sonnet 5.6
 - **WhatsApp Web con il profilo di ELA**, senza un numero: nessuna milestone finché la causa della barra di
   caricamento ferma non è nota ([ADR 0065](adr/0065-browser-steps.md) §5, punto 9).
@@ -346,6 +364,9 @@ documento. Un numero non sta mai nei due posti.
 | `M15.9` | La copia della memoria e il recupero | La copia della memoria, e come si torna indietro. Il suo documento è sul branch `m15.4-la-memoria`. | §21, §22 |
 | `M15.10` | Le parole che restano: l'audit senza parole, e i task che si possono cancellare | Registrata sul branch `m15.4-la-memoria`, dove la sua riga dice che cosa porta. | §21, §32, §57 |
 | `M9.10` | La CI in due pezzi | Su macOS il passo `make check` è arrivato a 37 minuti su un limite di 50, e il codice di `M15.4` porta circa ventisettemila righe di test: si fa prima. | §52, §53 |
+| `M9.11` | ELA che si spegne mentre lancia un programma può non finire di chiudersi | Letto nel codice, non provato in ELA. È un difetto noto di Python 3.12, gh-103847, che 3.13 e successive non hanno: misurato il 2026-12-27 con la sola libreria standard («Fuori dalla fila»). | §33, §51 |
+| `M12.7` | ELA continua dal PC quando il Mac è spento | Chiesta da Tommaso il 2026-12-27: «si voglio che continui». Viene prima di `M15.5`; `M15.9` ne tiene conto e non la costruisce. | §4, §22, §56 |
+| `M14.3d` | Una frase che comincia con un comando di Claude Code finisce «riuscita» senza nessuna chiamata | Con «/clear» la sessione guidata non fa niente, e dice di essere riuscita. Trovata sul branch `m14.1d-il-caso-peggiore-vero`. | §19, §63 |
 | `M15.5` | La proattività | ELA parte da sola. | §34, §61 |
 | `M15.6` | La domanda trova chi la usa dove sta | Anche sul computer. | §6, §7, §62 |
 | `M15.7` | Le chiamate | Con Twilio. | §7, §8 |
