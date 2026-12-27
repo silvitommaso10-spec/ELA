@@ -245,7 +245,7 @@ con la sezione di questo ADR a cui guardare.
 ADR 0083 e ADR 0084, ancora proposte, sono aggiornate in posto.
 
 Con questo ADR le regole di architettura diventano **ottantadue**: la 81 e la 82 sono sue. I port diventano **quarantuno**, le rotte dell'API **centoventidue**, i comandi della CLI **sessantuno**, le capability **ventotto**; i
-contratti di import-linter restano **sedici**, le identità del middleware **sei**. Nessuna migrazione: sono fatti nuovi di una tabella che c'è.
+contratti di import-linter restano **sedici**, le identità del middleware **sei**. Nessuna migrazione: sono fatti nuovi di una tabella che c'è. **`ela.infrastructure.github` è il diciassettesimo di `CRITICAL_PACKAGES`**.
 
 ### Ciò che questo ADR dichiara e non risolve
 

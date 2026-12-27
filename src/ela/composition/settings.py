@@ -55,6 +55,7 @@ from ela.executive import (
     MAX_ASSIGNMENT_CAP,
 )
 from ela.executive.disclosure import SwitchSeen
+from ela.infrastructure.machine.fences.profile import refuse_an_unspeakable_path
 from ela.infrastructure.persistence import PersistenceSettings
 from ela.perception import PerceptionSettings
 from ela.permissions import (
@@ -676,8 +677,13 @@ class ProjectSettings(BaseSettings):
     line nobody wrote.
     """
 
+    # What was written is in no error: in the place of the file of the key there may be the key.
     model_config = SettingsConfigDict(
-        env_prefix="ELA_", env_file=".env", extra="ignore", env_ignore_empty=True
+        env_prefix="ELA_",
+        env_file=".env",
+        extra="ignore",
+        env_ignore_empty=True,
+        hide_input_in_errors=True,
     )
 
     projects_dir: Path | None = None
@@ -705,11 +711,21 @@ class ProjectSettings(BaseSettings):
     @field_validator("github_token_file")
     @classmethod
     def _a_whole_path(cls, value: Path | None) -> Path | None:
-        if value is not None and not value.is_absolute():
+        """**What was written is not repeated**: the easiest mistake here is to write the key."""
+        if value is None:
+            return None
+        if not value.is_absolute():
             raise ValueError(
-                f"{str(value)!r} is not an absolute path. Write the whole path of the file, from "
-                "the first slash: ELA does not expand ~"
+                "write here the path of the file with the key, and not the key: the whole path, "
+                "from the first slash. ELA does not expand ~, and does not repeat what is there"
             )
+        try:
+            refuse_an_unspeakable_path(value)
+        except ValueError as wrong:
+            raise ValueError(
+                "that is a path no fence can name, and every session has one that closes it: "
+                f"{wrong}"
+            ) from None
         return value
 
     @field_validator("projects_dir", "claude_config_dir")

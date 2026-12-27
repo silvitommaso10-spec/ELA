@@ -19,6 +19,7 @@ from tests.cli.support import plain
 from tests.cli.test_project_commands import Terminal, ela
 from tests.executive.rig import done, judged
 from tests.executive.told import commit
+from tests.infrastructure.github.false_github import a_key
 
 __all__ = ["ela"]
 
@@ -49,6 +50,21 @@ async def says(ela: Terminal, how: str) -> None:
     assert said.status_code == 200, said.text
     for each in await ela.served.ela.projects.all():
         await ela.served.still(each.project.id)
+
+
+@pytest.mark.parametrize("how", ["https://{key}@github.com/me/page", "{key}", "me", "me/page/x"])
+async def test_what_is_not_a_name_is_told_here_and_asked_to_nobody(
+    ela: Terminal, monkeypatch: pytest.MonkeyPatch, how: str
+) -> None:
+    """An address may have a key in it, and what is asked is written in more than one place."""
+    ready(ela)
+    project = await ela.proposed()
+    monkeypatch.setattr(projects.client, "connect", lambda: pytest.fail("it was asked"))
+
+    said = await ela("repository", project, how.format(key=a_key()), "--confirm")
+
+    assert said.exit_code == REFUSED and "owner/name, and never an address" in plain(said.output)
+    assert a_key() not in said.output
 
 
 async def test_the_page_says_what_goes_there_and_names_nothing(ela: Terminal) -> None:

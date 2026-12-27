@@ -230,7 +230,7 @@ class Fence:
             *self.homes,
             *(one for one in (self.copy, self.configuration, self.stand_in, self.terminal) if one),
         ):
-            _refuse_an_unspeakable_path(path)
+            refuse_an_unspeakable_path(path)
         if not re.fullmatch(re.escape(f"{MARK_PREFIX}{kind}.") + "[0-9a-f]{32}", self.mark):
             raise ValueError(f"the mark of a {kind} fence is {MARK_PREFIX}{kind}.<32 hex digits>")
         for what, there, wanted, allowed in (
@@ -274,7 +274,7 @@ class Fence:
             raise ValueError("the copy is one of the folders the hands write")
 
 
-def _refuse_an_unspeakable_path(path: Path) -> None:
+def refuse_an_unspeakable_path(path: Path) -> None:
     """A path goes into the text of the profile: one that is not absolute, that climbs, or that
     holds a quote, a backslash, a control character or a «^» — which an expression of Seatbelt
     reads as «anything but» — is never written there."""

@@ -12,9 +12,11 @@ words, and never repeats a sentence of it. The key is in one header, made here, 
 
 from __future__ import annotations
 
+import asyncio
 import base64
 import json
 import re
+import ssl
 from collections.abc import Mapping
 from datetime import datetime
 from pathlib import Path
@@ -97,6 +99,9 @@ class GitHubHost:
         try:
             road = f"/repos/{_named(name)}/commits/{_commit(commit)}"
             answer = await self._ask("GET", f"{_API}{road}", allowed=(404, 409, 422))
+            if answer.status_code == httpx.codes.NOT_FOUND:
+                # It may be of the whole repository: then nobody knows whether the commit is there.
+                await self._read(f"/repos/{_named(name)}")
         except _Failed as failed:
             return failed.error
         return answer.status_code == httpx.codes.OK
@@ -266,8 +271,10 @@ class GitHubHost:
         seconds = _SECONDS if content is None else _PACK_SECONDS
         try:
             async with (
+                asyncio.timeout(seconds),
                 httpx.AsyncClient(
                     transport=self._transport,
+                    verify=_closed(),
                     trust_env=False,
                     follow_redirects=False,
                     timeout=httpx.Timeout(seconds, connect=_SECONDS),
@@ -293,6 +300,14 @@ class GitHubHost:
         if whole.is_success or whole.status_code in allowed:
             return whole
         raise _refusal(whole)
+
+
+def _closed() -> ssl.SSLContext:
+    """Whom a request is told to, checked as ever, and **no file with what would open it**: Python
+    writes one by itself when ``SSLKEYLOGFILE`` names it, and the key is in what it opens."""
+    context = httpx.create_ssl_context(trust_env=False)
+    context.keylog_filename = None  # type: ignore[assignment]
+    return context
 
 
 def _headers(key: SecretStr, *, git: bool, pack: bool) -> dict[str, str]:
@@ -378,7 +393,7 @@ def _until(headers: httpx.Headers) -> datetime | None:
 def _json(answer: httpx.Response) -> Any:
     try:
         return json.loads(answer.content)
-    except ValueError:
+    except (ValueError, RecursionError):
         raise _unread() from None
 
 

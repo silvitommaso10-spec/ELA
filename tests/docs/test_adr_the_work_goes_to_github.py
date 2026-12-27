@@ -217,3 +217,9 @@ def test_the_totals_are_the_ones_of_the_tree() -> None:
     assert "**sedici**" in conseguenze and len(contracts) == 16
     assert "**ventotto**" in conseguenze and len(production_catalogue().specs()) == 28
     assert "**sei**" in conseguenze and len(Kind) == 6
+    makefile = (ROOT / "Makefile").read_text(encoding="utf-8")
+    packages = makefile.split("CRITICAL_PACKAGES = ", 1)[1].split("\n\n", 1)[0]
+    assert "ela.infrastructure.github" in packages.replace("\\\n", " ").split()
+    assert "**`ela.infrastructure.github` è il diciassettesimo di `CRITICAL_PACKAGES`**" in prose(
+        conseguenze
+    )

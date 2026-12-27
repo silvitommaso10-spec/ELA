@@ -223,7 +223,8 @@ def test_the_totals_are_the_ones_it_saw() -> None:
     assert "**ventidue**" in conseguenze and len(before_the_projects()) == 22
     assert "**sei**" in conseguenze and len(Kind) == 6
     assert "il sedicesimo di `CRITICAL_PACKAGES`" in prose(conseguenze)
-    assert len(packages.replace("\\\n", " ").split()) == 16
+    # The sixteenth as it saw them: the adapter of GitHub came after, with ADR 0085.
+    assert packages.replace("\\\n", " ").split()[15] == "ela.infrastructure.machine.fences"
 
 
 # ----------------------------------------------------------------------------------------

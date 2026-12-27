@@ -3,6 +3,7 @@ repository, what becomes of the work there, the yes to the whole of it, and what
 
 from __future__ import annotations
 
+import re
 from collections.abc import AsyncIterator
 from pathlib import Path
 from typing import Any
@@ -15,6 +16,7 @@ from ela.api import project_words
 from ela.api.project_words import AT_THE_MAC, NO_WORK_YET, NO_WORKFLOWS, WAYS, WHAT_GOES_THERE
 from ela.api.schemas import GitHubOut, SentOut
 from ela.domain import (
+    REPOSITORY_PATTERN,
     ErrorMetadata,
     LegTrade,
     ProjectId,
@@ -109,6 +111,19 @@ async def test_the_page_says_what_would_start_there_and_what_to_put_there_first(
     assert f"{CI.path}: al push parte, alla pull request forse parte" in said
     assert "nomina dei segreti: DEPLOY" in said and "nomina dei segreti: tutti" in said
     assert "<b>.yml" not in text and NO_WORKFLOWS not in said
+
+
+async def test_a_browser_does_not_send_what_is_not_a_name(served: Served, mac: AsyncClient) -> None:
+    """An address may have a key in it, and what is sent stays in the history of the browser. Its
+    ``pattern`` is of the whole value, and there a bar and a hyphen are always written escaped."""
+    text = await page(mac, "/console/project/repository", id=await born(served))
+    (field,) = re.findall(r'<input [^>]*id="project-repository"[^>]*>', text)
+    (pattern,) = re.findall(r' pattern="([^"]+)"', field)
+
+    assert f"^{pattern.replace(chr(92) + '-', '-').replace(chr(92) + '/', '/')}$" == (
+        REPOSITORY_PATTERN
+    )
+    assert not re.search(r"(?<!\\)-(?=\])|(?<!\\)/", pattern)
 
 
 async def test_a_public_one_says_it_and_one_that_cannot_be_says_why_and_has_no_button(

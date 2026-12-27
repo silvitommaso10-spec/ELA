@@ -29,11 +29,13 @@ from ela.infrastructure.machine.fences.workshop import Workshop
 from ela.ports import NO_FENCE, SESSION_STOPPED, ProjectSession
 from ela.testing.fakes import FakeProjectSession
 from tests.composition.support import create_schema, database_url, declare
+from tests.infrastructure.github.false_github import a_key
 from tests.infrastructure.machine.fences.support import ScriptedKernel
 from tests.machines import POSIX, needs
 
 PROJECTS = "ELA_PROJECTS_DIR"
 CLAUDE = "ELA_CLAUDE_CONFIG_DIR"
+KEY_FILE = "ELA_GITHUB_TOKEN_FILE"
 PROJECT = ProjectId(UUID(int=7))
 FOLDERS = ("the folders of the projects", "the login of the sessions on a project")
 
@@ -81,6 +83,71 @@ def test_a_folder_that_cannot_be_ela_s_stops_the_start_up(
     declare(monkeypatch, tmp_path, **{variable: line.format(tmp=tmp_path)})
     with pytest.raises(ConfigurationError, match=why):
         Settings.load()
+
+
+def told_of_the_key_s_file(monkeypatch: pytest.MonkeyPatch, tmp_path: Path, line: str) -> str:
+    """Everything a start-up that is refused says, with what is behind the error too."""
+    declare(monkeypatch, tmp_path, **{KEY_FILE: line})
+    with pytest.raises(ConfigurationError) as refused:
+        Settings.load()
+    behind = refused.value.__cause__
+    return "\n".join((str(refused.value), repr(refused.value), str(behind), repr(behind)))
+
+
+def test_a_key_written_where_its_file_goes_is_repeated_nowhere(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    """The easiest mistake there is, and the message is what one copies to ask for help."""
+    said = told_of_the_key_s_file(monkeypatch, tmp_path, a_key())
+
+    assert a_key() not in said and KEY_FILE in said
+    assert "the path of the file with the key, and not the key" in said
+
+
+@pytest.mark.parametrize("line", ["keys/github", "~/github"])
+def test_the_file_of_the_key_is_named_by_its_whole_path(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, line: str
+) -> None:
+    said = told_of_the_key_s_file(monkeypatch, tmp_path, line)
+
+    assert "the whole path" in said and line not in said
+
+
+@pytest.mark.parametrize("letter", ['"', "^", "\\"])
+def test_the_file_of_the_key_has_a_path_a_fence_can_close(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, letter: str
+) -> None:
+    """Every fence names it to close it: with a path no fence can say, no session would begin."""
+    said = told_of_the_key_s_file(monkeypatch, tmp_path, f"{tmp_path}/a{letter}key")
+
+    assert "no fence can name" in said
+
+
+@pytest.mark.parametrize("where", [PROJECTS, CLAUDE, None])
+def test_the_file_of_the_key_is_not_where_the_sessions_work(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, where: str | None
+) -> None:
+    folder = tmp_path / "theirs"
+    if where is not None:
+        monkeypatch.setenv(where, str(folder))
+    else:
+        declare(monkeypatch, tmp_path)
+        folder = Settings.load().tools_dir
+
+    said = told_of_the_key_s_file(monkeypatch, tmp_path, f"{folder}/one/KEY")
+
+    assert "where the sessions of the projects work" in said
+
+
+def test_the_file_of_the_key_may_be_anywhere_else(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    declare(monkeypatch, tmp_path, **{KEY_FILE: f"{tmp_path}/a key"})
+
+    settings = Settings.load()
+
+    assert settings.projects.github_token_file == tmp_path / "a key"
+    assert settings.ela_s_own()["the key for GitHub"] == tmp_path / "a key"
 
 
 @pytest.mark.parametrize("where", [".claude", ".Claude", ".claude/ela", ".CLAUDE/ela", "."])

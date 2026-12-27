@@ -51,17 +51,28 @@ _FILES: Final = frozenset({"100644", "100755"})
 _REWRITES: Final = b"working-tree-encoding"
 """The attribute that makes a file on the disk of other bytes than the ones in its commit."""
 _SIGNED: Final = re.compile(rb"^(?:author|committer) (?!ELA <ela@localhost> )", re.MULTILINE)
+_BEGINS: Final = rb"(?:(?<![A-Za-z0-9])|(?<=%[0-9A-Fa-f][0-9A-Fa-f])|(?<=\\[nrt]))"
+"""Where a key with a short head may begin: not inside a word, and yes after what an address or a
+JSON writes in the place of a character."""
 _SECRETS: Final = re.compile(
     rb"-----BEGIN [A-Z ]*PRIVATE KEY(?: BLOCK)?-----"
-    rb"|\bA[KS]IA[0-9A-Z]{16}\b"
-    rb"|\bgh[pousr]_[A-Za-z0-9]{36}"
-    rb"|\bgithub_pat_[A-Za-z0-9_]{50}"
-    rb"|\bsk-(?:ant|proj)-[A-Za-z0-9_-]{20}"
-    rb"|\bsk_live_[0-9A-Za-z]{20}"
-    rb"|\bxox[abprs]-[0-9A-Za-z-]{20}"
-    rb"|\bAIza[0-9A-Za-z_-]{35}"
+    rb"|" + _BEGINS + rb"A[KS]IA[0-9A-Z]{16}(?![0-9A-Z])"
+    rb"|" + _BEGINS + rb"sk-(?:ant|proj|svcacct|admin)-[A-Za-z0-9_-]{20}"
+    rb"|gh[pousr]_[A-Za-z0-9]{36}"
+    rb"|github_pat_[A-Za-z0-9_]{50}"
+    rb"|gl(?:pat|ptt|dt|rt|cbt|soat)-[A-Za-z0-9_-]{20}"
+    rb"|npm_[A-Za-z0-9]{36}"
+    rb"|pypi-AgEIcHlwaS5vcmc[A-Za-z0-9_-]{50}"
+    rb"|hf_[A-Za-z0-9]{34}"
+    rb"|[sr]k_live_[0-9A-Za-z]{20}"
+    rb"|xox[abeoprs]-[0-9A-Za-z-]{20}"
+    rb"|xapp-[0-9A-Za-z-]{20}"
+    rb"|AIza[0-9A-Za-z_-]{35}"
+    rb"|PuTTY-User-Key-File-[23]:"
+    rb"|AGE-SECRET-KEY-1[0-9A-Z]{50}"
 )
-"""The shapes of keys whose maker gave them one. A password has no shape, and is not found here."""
+"""The shapes of keys whose maker gave them one, **wherever they begin** when their head is of that
+maker alone. A password has no shape, and is not found here."""
 
 
 class Refused(Exception):

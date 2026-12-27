@@ -3,8 +3,9 @@
 from __future__ import annotations
 
 import ast
+import asyncio
 import inspect
-from collections.abc import Callable
+from collections.abc import AsyncIterator, Callable
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
@@ -497,6 +498,53 @@ async def test_the_permission_that_is_missing_is_named(there: There) -> None:
     there.github.answers = [httpx.Response(403, headers=said)]
     found = await there.host.set_words(NAME, 1, "t", "b")
     assert found is not None and "anything" not in found.message
+
+
+async def test_a_404_about_a_commit_is_a_no_only_while_the_repository_is_there(
+    there: There, work: Works
+) -> None:
+    """Of a commit it has not GitHub answers 422. A 404 may be of the whole repository, and then
+    whether it is ELA's own is not known: that is no «it is not»."""
+    there.github.holds(NAME)
+    mine = work(1)
+    await seeded(there, mine, mine.commits[0])
+    there.github.answers = [httpx.Response(404)]
+
+    assert await there.host.has(NAME, "e" * 40) is False
+    there.github.answers = [httpx.Response(404), httpx.Response(404)]
+    assert code_of(await there.host.has(NAME, "e" * 40)) == GITHUB_REFUSED
+
+
+async def test_an_answer_too_deep_to_be_read_is_a_no(there: There) -> None:
+    there.github.answers = [httpx.Response(200, content=b"[" * 200_000)]
+
+    assert code_of(await there.host.repository(NAME)) == GITHUB_REFUSED
+
+
+async def test_an_answer_that_comes_a_drop_at_a_time_ends(
+    there: There, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The seconds are of the whole request, and not of each piece of it."""
+    monkeypatch.setattr(of_the_host, "_SECONDS", 0.05)
+
+    async def drops() -> AsyncIterator[bytes]:
+        while True:
+            await asyncio.sleep(0.005)
+            yield b" "
+
+    there.github.answers = [httpx.Response(200, content=drops())]
+
+    async with asyncio.timeout(30):
+        assert code_of(await there.host.repository(NAME)) == NO_NETWORK
+
+
+def test_no_file_keeps_what_would_open_the_requests(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """``SSLKEYLOGFILE`` makes Python write what reads the traffic: a header with a key is in it."""
+    monkeypatch.setenv("SSLKEYLOGFILE", str(tmp_path / "secrets"))
+
+    assert of_the_host._closed().keylog_filename is None  # noqa: SLF001
 
 
 async def test_without_a_network_it_is_said_and_the_key_is_in_no_word(there: There) -> None:

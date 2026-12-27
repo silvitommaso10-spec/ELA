@@ -79,7 +79,7 @@ from ela.api.schemas import (
     YesIn,
 )
 from ela.api.security import Identity
-from ela.domain import visible
+from ela.domain import REPOSITORY_PATTERN, visible
 from ela.executive.moves import Needed
 from ela.executive.standing import StageState, State
 from ela.executive.wishes import ways
@@ -291,6 +291,10 @@ async def project_whole(request: Request, ela: ElaDep, identity: IdentityDep) ->
 
 # GitHub -----------------------------------------------------------------------------------------
 
+_SHAPE: Final = REPOSITORY_PATTERN[1:-1].replace("-]", r"\-]").replace("/", r"\/")
+"""The same shape in the field of the form, which a browser reads as the whole value and with its
+bars and hyphens escaped: what is not a name — an address may have a key in it — is not sent."""
+
 
 @router.get("/project/repository")
 async def project_repository(
@@ -313,6 +317,7 @@ async def project_repository(
         said=project_words.WHAT_GOES_THERE,
         id=id,
         name=asked or page.named or page.proposed or "",
+        shape=_SHAPE,
         pairs=pages.joined(
             parts.pair(HERE, key, visible(said, lines=False))
             for key, said in project_words.repository_said(page)

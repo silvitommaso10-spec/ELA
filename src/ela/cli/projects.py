@@ -13,6 +13,7 @@ from __future__ import annotations
 
 import asyncio
 import contextlib
+import re
 import signal
 import sys
 from collections.abc import Mapping, Sequence
@@ -36,7 +37,7 @@ from ela.composition.fences import (
     claude_logout,
 )
 from ela.composition.settings import Settings
-from ela.domain import amount, visible
+from ela.domain import REPOSITORY_PATTERN, amount, visible
 from ela.ports import PROJECT_UNREADABLE
 
 __all__ = ["app"]
@@ -732,6 +733,8 @@ def repository(
     word that it goes there. Nothing is sent by it: each push asks."""
     if name is not None and none:
         fail(REFUSED, "a repository, or --none: not both")
+    if name is not None and re.fullmatch(REPOSITORY_PATTERN, name) is None:
+        fail(REFUSED, "a repository is owner/name, and never an address: nothing was asked")
     with client.connect() as api:
         found = _found(api, project)
         if not none:

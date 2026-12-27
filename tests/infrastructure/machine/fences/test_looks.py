@@ -286,6 +286,19 @@ KEY = "AK" + "IA" + "Q" * 16
         b"sk-" + b"proj-" + b"q" * 40,
         b"-----BEGIN PGP " + b"PRIVATE KEY BLOCK-----",
         b"-----BEGIN " + b"PRIVATE KEY-----",
+        b"https://one%3A" + KEY.encode() + b"%40two",
+        b"\\n" + KEY.encode(),
+        b"\\n" + b"sk-" + b"ant-" + b"q" * 40,
+        b"%3Ask-" + b"svcacct-" + b"q" * 40,
+        b"my_sk-" + b"proj-" + b"q" * 40,
+        b"rk" + b"_live_" + b"q" * 24,
+        b"gl" + b"pat-" + b"q" * 20,
+        b"np" + b"m_" + b"q" * 36,
+        b"h" + b"f_" + b"q" * 34,
+        b"xa" + b"pp-1-A0" + b"Q" * 20,
+        b"PuTTY-User-" + b"Key-File-3: ssh-ed25519",
+        b"AGE-SECRET-" + b"KEY-1" + b"Q" * 58,
+        b"py" + b"pi-AgEIcHlwaS5vcmc" + b"q" * 60,
     ],
 )
 async def test_the_shape_of_a_key_is_said_and_not_the_key(made: Bench, key: bytes) -> None:
@@ -293,6 +306,21 @@ async def test_the_shape_of_a_key_is_said_and_not_the_key(made: Bench, key: byte
     committed(copy, "config.py", b"KEY = '" + key + b"'\n")
     committed(copy, "config.py", "KEY = read()\n")
     assert (await seen(one)).starts == ("config.py (it has the shape of a key)",)
+
+
+@pytest.mark.parametrize(
+    "words",
+    [
+        b"a task-project-with-a-very-long-name-of-its-own",
+        b"disk-anthology-of-the-many-things-there-are",
+        b"npm_config_cache = there; self_hf_none = 1",
+        b"NAK" + b"IA" + b"Q" * 16,
+    ],
+)
+async def test_what_only_looks_a_little_like_one_is_not_one(made: Bench, words: bytes) -> None:
+    one, copy = await begun(made)
+    committed(copy, "config.py", words)
+    assert (await seen(one)).starts == ()
 
 
 async def test_a_key_in_a_name_or_in_the_words_of_a_commit_goes_out_too(made: Bench) -> None:
