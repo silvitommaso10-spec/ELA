@@ -1,7 +1,8 @@
 """Where the work of a project stands on GitHub, and what its checks say (M14.7, ADR 0085 §5-§8).
 
 Pure. The state is read from the facts after the last time the user named a repository: naming it
-again is how they say «begin again there», and nothing asked or refused before it counts. **No
+again is how they say «begin again there», and nothing asked or refused before it counts; what is
+on GitHub from before — a pull request, its title — is there all the same. **No
 word of the project or of a session is written on GitHub**: there a name after an at sign calls a
 person, and «fixes» closes what somebody else opened.
 """
@@ -9,7 +10,7 @@ person, and «fixes» closes what somebody else opened.
 from __future__ import annotations
 
 from collections.abc import Iterable, Mapping, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import datetime, timedelta
 from typing import Final
 
@@ -37,6 +38,7 @@ from ela.domain import (
     StageStopped,
     WholeApproved,
     WorkPushed,
+    visible,
 )
 from ela.ports import BRANCH_MOVED, RemoteRun, Starts, Workflow
 
@@ -54,11 +56,14 @@ __all__ = [
     "branch_of",
     "chosen",
     "judged",
+    "of_ela",
     "on_github",
     "over_with",
     "pull_words",
     "pushed_last",
+    "says_over",
     "sending_asked",
+    "together",
 ]
 
 START_IN: Final = timedelta(minutes=10)
@@ -85,6 +90,24 @@ IN_PROGRESS: Final = "[in lavoro] "
 _TITLE: Final = "Il lavoro di ELA su un progetto"
 
 
+def says_over(title: str) -> bool:
+    """Whether the title of a pull request does not say that the work goes on."""
+    return not title.startswith(IN_PROGRESS.strip())
+
+
+def of_ela(events: Sequence[ProjectEvent], repository: str, number: int, title: str) -> bool:
+    """Whether ELA opened that pull request: by its number, or by a title of ELA's — a leg that was
+    cut may have opened one and written no fact. **Any other is somebody's**, with their words."""
+    opened = {
+        one.fact.pull_request
+        for one in events
+        if isinstance(one.fact, PullRequestSet)
+        and one.fact.opened
+        and one.fact.repository.casefold() == repository.casefold()
+    }
+    return number in opened or title.removeprefix(IN_PROGRESS) == _TITLE
+
+
 def branch_of(project: ProjectId) -> str:
     """The one branch ELA writes for ``project``."""
     return f"ela/{project}"
@@ -92,7 +115,7 @@ def branch_of(project: ProjectId) -> str:
 
 @dataclass(slots=True)
 class OnGitHub:
-    """What happened there since the user named ``repository``."""
+    """What happened there since the user named ``repository``, and what is there from before."""
 
     repository: str
     off: bool = False
@@ -101,6 +124,12 @@ class OnGitHub:
     """They said no to the pull request alone."""
     pushed: WorkPushed | None = None
     pull: PullRequestSet | None = None
+    number: int | None = None
+    """The open pull request of the branch, as far as ELA has seen."""
+    over: bool = False
+    """Its title does not say that the work goes on."""
+    theirs: bool = False
+    """Somebody else opened it: ELA writes nothing on it."""
     checked: RemoteChecked | None = None
     """What the checks said of the work as it was checked last."""
     since: datetime | None = None
@@ -109,15 +138,14 @@ class OnGitHub:
     """The commit the user let go on though its checks said nothing."""
     moved: bool = False
     """ELA's branch was found somewhere else, and the user was not asked yet."""
+    again: bool = False
+    """The user said to try again: the work is sent though ELA sent it already."""
     approved: str | None = None
     """The commit whose whole diff the user said yes to."""
 
     @property
     def pull_is_open(self) -> bool:
-        """Whether there is an open pull request of the branch, as far as ELA has seen."""
-        if self.pull is not None:
-            return self.pull.open
-        return self.pushed is not None and self.pushed.pull_request is not None
+        return self.number is not None
 
     @property
     def wants_a_pull(self) -> bool:
@@ -127,9 +155,13 @@ class OnGitHub:
 
     @property
     def says_it_goes_on(self) -> bool:
-        """Whether there is an open one whose title still says that the work goes on."""
-        ready = self.pull is not None and self.pull.ready
-        return self.pull_is_open and not ready and not self.no_pull
+        """Whether there is an open one of ELA's, whose title still says that the work goes on."""
+        return self.pull_is_open and not (self.over or self.theirs or self.no_pull)
+
+    @property
+    def says_it_is_over(self) -> bool:
+        """Whether there is an open one of ELA's, whose title says that nothing more is coming."""
+        return self.pull_is_open and self.over and not self.theirs
 
 
 def chosen(question: Question | None, cause: QuestionCause) -> str | None:
@@ -143,56 +175,92 @@ def chosen(question: Question | None, cause: QuestionCause) -> str | None:
 def on_github(
     events: Sequence[ProjectEvent], questions: Mapping[QuestionId, Question]
 ) -> OnGitHub | None:
-    """Where the work stands there; ``None`` when the user named no repository."""
+    """Where the work stands there; ``None`` when the user named no repository. **A fact that says
+    of which repository it is counts for that one**, whatever was named meanwhile; and what a leg
+    of before the name found or read is of before."""
+    every: dict[str, OnGitHub] = {}
     there: OnGitHub | None = None
-    pushes: set[int] = set()
+    legs: dict[int, LegTrade] = {}
     for event in events:
         fact = event.fact
-        if isinstance(fact, LegBegan) and fact.trade is LegTrade.PUSH:
-            pushes.add(fact.number)
         if isinstance(fact, RepositoryNamed):
-            there = None if fact.repository is None else OnGitHub(fact.repository)
+            there, legs = _named(every, fact.repository), {}
+        elif isinstance(fact, LegBegan):
+            legs[fact.number] = fact.trade
+        elif isinstance(fact, WorkPushed | PullRequestSet):
+            its = every.get(fact.repository.casefold())
+            if its is not None:
+                _there_is(its, fact, event.at)
         elif there is not None:
-            _happened(there, event, questions, pushes)
+            _happened(there, fact, questions, legs)
     return there
+
+
+def _named(every: dict[str, OnGitHub], repository: str | None) -> OnGitHub | None:
+    """What was asked and refused is over; **what is on GitHub stays as it is**, and so does the
+    yes to one commit."""
+    if repository is None:
+        return None
+    was = every.get(repository.casefold())
+    now = OnGitHub(repository)
+    if was is not None:
+        now.pull, now.number, now.approved = was.pull, was.number, was.approved
+        now.over, now.theirs = was.over, was.theirs
+    every[repository.casefold()] = now
+    return now
+
+
+def _there_is(there: OnGitHub, fact: WorkPushed | PullRequestSet, at: datetime) -> None:
+    """What ELA did there, and what it found there while it did."""
+    if isinstance(fact, WorkPushed):
+        there.pushed, there.checked, there.since = fact, None, at
+        there.moved = there.again = False
+        number = fact.pull_request
+        if there.pull is not None and number != there.pull.pull_request:
+            there.pull = None  # it was closed, or merged: what comes next is another one
+    else:
+        number = fact.pull_request if fact.open else None
+        there.pull = fact
+        if number != there.number and number is not None:  # what it starts begins now
+            there.checked, there.since = None, at
+    there.number, there.over, there.theirs = number, fact.ready, not fact.by_ela
 
 
 def _happened(
     there: OnGitHub,
-    event: ProjectEvent,
+    fact: ProjectFact,
     questions: Mapping[QuestionId, Question],
-    pushes: set[int],
+    legs: Mapping[int, LegTrade],
 ) -> None:
-    fact = event.fact
     if isinstance(fact, SendingRefused):
-        if fact.trade is LegTrade.PULL_REQUEST:
+        # With the title as it is, new work would go out under a yes that was to another.
+        if fact.trade is LegTrade.PULL_REQUEST and not there.says_it_is_over:
             there.no_pull = True
         else:
             there.off = True
-    elif isinstance(fact, WorkPushed):
-        there.pushed, there.checked, there.since = fact, None, event.at
-        if there.pull is not None and fact.pull_request != there.pull.pull_request:
-            there.pull = None  # it was closed, or merged: what comes next is another one
-    elif isinstance(fact, PullRequestSet):
-        there.pull = fact
-        if fact.opened:
-            there.checked, there.since = None, event.at
     elif isinstance(fact, StageChecked):
         there.checked = None
     elif isinstance(fact, RemoteChecked):
-        there.checked = fact
+        if LegTrade.CHECKS in legs.values():
+            there.checked = fact
     elif isinstance(fact, WholeApproved):
         there.approved = fact.commit
-    elif isinstance(fact, LegEnded) and fact.number in pushes:
+    elif isinstance(fact, LegEnded) and legs.get(fact.number) in _FIND_IT:
         there.moved = fact.code == BRANCH_MOVED
     elif isinstance(fact, StageStopped) and fact.cause in CHOICES:
         _answered(there, fact, chosen(questions.get(fact.question_id), fact.cause))
+
+
+_FIND_IT: Final = frozenset({LegTrade.PUSH, LegTrade.PULL_REQUEST})
+"""The legs that look at where ELA's branch is."""
 
 
 def _answered(there: OnGitHub, asked: StageStopped, answer: str | None) -> None:
     there.moved = False
     if answer == WITHOUT_GITHUB:
         there.off = True
+    elif answer == TRY_AGAIN:
+        there.again = True
     elif answer == GO_ON_WITHOUT:
         there.let_by = asked.commit
     elif answer == LOOK_AT_THEM_AGAIN:
@@ -245,6 +313,25 @@ def _settles(fact: ProjectFact) -> bool:
 NOES: Final = frozenset({"failure", "timed_out", "startup_failure"})
 """How GitHub says that a run did not pass."""
 _NOTHING: Final = frozenset({"skipped", "neutral"})
+_PATH_CHARS: Final = 100
+"""How much of the name of a workflow is told: with ELA's words it is one line of a fact."""
+
+
+def together(ours: Sequence[Workflow], there: Sequence[Workflow]) -> tuple[Workflow, ...]:
+    """The workflows of the work and the ones of the branch it goes into. **At a pull request
+    GitHub runs the two together**: one that is only ``there`` starts too, and of one that is not
+    the same in both ELA does not say which wins."""
+    known = {one.path: one.pull_request for one in there}
+    mine = {one.path for one in ours}
+    return (
+        *(
+            one
+            if known.get(one.path, one.pull_request) is one.pull_request
+            else replace(one, pull_request=Starts.PERHAPS)
+            for one in ours
+        ),
+        *(replace(one, push=Starts.NO) for one in there if one.path not in mine),
+    )
 
 
 def judged(
@@ -262,7 +349,7 @@ def judged(
     here = {(one.workflow, one.event): one for one in runs}
     sure, maybe = _expected(workflows, pulled=pulled)
     if not here and not sure and not maybe:
-        return RemoteSays.ABSENT, "there are none: no workflow of the work starts there", ()
+        return RemoteSays.ABSENT, "there are none: no workflow starts there", ()
     missing = [one for one in sure if one not in here]
     unsure = [one for one in maybe if one not in here]
     going = [one for one in here.values() if one.status != "completed"]
@@ -270,16 +357,27 @@ def judged(
         return None
     if waited < FINISH_IN and going:
         return None
+    quiet = {one.workflow for one in here.values() if one.conclusion in _NOTHING}
     absent = tuple(
-        f"{path}: {what}"
+        f"{_shown(path)}: {what}"
         for some, what in (
-            (missing, "it starts there, and no run of it appeared"),
-            (unsure, "it did not start: it may depend on which files changed"),
+            ({path for path, _ in missing}, "it starts there, and no run of it appeared"),
+            ({path for path, _ in unsure}, _NOT_KNOWN),
+            (quiet, "it ran, and checked nothing"),
         )
-        for path in sorted({path for path, _ in some})
+        for path in sorted(some)
     )
     says, why = _said([one.conclusion for one in here.values() if one not in going], going, missing)
     return says, why, absent
+
+
+_NOT_KNOWN: Final = "no run of it that ELA counts appeared, and ELA cannot tell whether one had to"
+
+
+def _shown(path: str) -> str:
+    """The name of a file of the project's, in one line that a fact can hold."""
+    said = visible(path.encode(errors="replace").decode(), lines=False)
+    return said if len(said) <= _PATH_CHARS else f"{said[: _PATH_CHARS - 1]}…"
 
 
 def _expected(
@@ -316,7 +414,7 @@ def _said(
         return RemoteSays.UNDECIDED, "the checks on GitHub ended with neither a yes nor a no"
     if "success" in ended:
         return RemoteSays.PASSED, "the checks on GitHub passed"
-    return RemoteSays.ABSENT, "there are none: none of the workflows did anything"
+    return RemoteSays.ABSENT, "there are none: no workflow said a yes or a no"
 
 
 # --- the words of the pull request --------------------------------------------------------------

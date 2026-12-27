@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import re
 from collections.abc import Sequence
+from dataclasses import replace
 from datetime import UTC, datetime, timedelta
 from typing import Any, Final
 from uuid import UUID
@@ -11,12 +12,16 @@ from uuid import UUID
 import pytest
 
 from ela.domain import (
+    LINE_CHARS,
     LegTrade,
+    ProjectFact,
     QuestionCause,
+    RemoteChecked,
     RemoteSays,
     RepositoryNamed,
     SendingAsked,
     TaskId,
+    WholeApproved,
 )
 from ela.executive.remote import (
     CHOICES,
@@ -26,13 +31,16 @@ from ela.executive.remote import (
     branch_of,
     chosen,
     judged,
+    of_ela,
     on_github,
     pull_words,
     pushed_last,
+    says_over,
     sending_asked,
+    together,
 )
 from ela.infrastructure.github.host import OURS
-from ela.ports import RemoteRun, Starts, Workflow
+from ela.ports import BRANCH_MOVED, RemoteRun, Starts, Workflow
 from tests.domain.projects import PROJECT, USER
 from tests.executive.told import (
     AGREED,
@@ -108,6 +116,39 @@ def test_a_run_that_did_nothing_is_no_yes(quiet: str) -> None:
     assert says([starts()], [run(quiet)]) is RemoteSays.ABSENT
 
 
+def test_what_did_nothing_beside_a_yes_is_told_beside_it() -> None:
+    """A workflow that was skipped checked nothing, and a yes that did not say so would be read as
+    its own too."""
+    found = judged([], [run(), run("skipped", path=LINT)], pulled=True, waited=NOW)
+    assert found is not None and found[0] is RemoteSays.PASSED
+    assert found[2] == (f"{LINT}: it ran, and checked nothing",)
+
+
+def test_the_name_of_a_file_is_told_in_one_line_that_a_fact_can_hold() -> None:
+    strange = starts(".github/workflows/" + "è" * 300 + "\n\u202e\udcff.yml", push=Starts.PERHAPS)
+    found = judged([strange], [], pulled=True, waited=START_IN)
+    assert found is not None
+    (line,) = found[2]
+    fact = RemoteChecked(commit=commit("a"), says=found[0], why=found[1], absent=found[2])
+    assert fact.absent == (line,) and len(line) <= LINE_CHARS
+    assert "\n" not in line and "\u202e" not in line and "cannot tell whether" in line
+
+
+def test_a_pull_request_starts_the_workflows_of_the_two_branches_together() -> None:
+    """GitHub runs them on the merge of the two: one that is only on the main branch starts too."""
+    ours = [starts(CI, Starts.YES, Starts.YES), starts(LINT, Starts.NO, Starts.YES)]
+    there = [
+        starts(LINT, Starts.YES, Starts.NO),
+        replace(starts("only.yml", Starts.YES, Starts.YES), secrets=("DEPLOY",)),
+    ]
+    assert together(ours, there) == (
+        ours[0],
+        starts(LINT, Starts.NO, Starts.PERHAPS),
+        replace(starts("only.yml", Starts.NO, Starts.YES), secrets=("DEPLOY",)),
+    )
+    assert together(ours, ours) == tuple(ours) and together((), ()) == ()
+
+
 def test_there_are_none_only_when_nothing_starts_there() -> None:
     assert says([], []) is RemoteSays.ABSENT
     assert says([starts(push=Starts.NO)], []) is RemoteSays.ABSENT
@@ -122,7 +163,10 @@ def test_what_may_start_is_waited_for_and_then_it_is_told_and_is_no_silence() ->
     assert says([perhaps], [], SOON) is None
     found = judged([perhaps], [], pulled=True, waited=START_IN)
     assert found is not None and found[0] is RemoteSays.ABSENT
-    assert found[2] == (f"{CI}: it did not start: it may depend on which files changed",)
+    assert found[1] == "there are none: no workflow said a yes or a no"
+    assert found[2] == (
+        f"{CI}: no run of it that ELA counts appeared, and ELA cannot tell whether one had to",
+    )
     assert says([perhaps, starts(LINT)], [run(path=LINT)], START_IN) is RemoteSays.PASSED
     assert says([perhaps], [run("failure")]) is RemoteSays.FAILED
 
@@ -211,15 +255,82 @@ def told(*facts: Any) -> Any:
     return on_github(events(facts), {})
 
 
+def replace_code(ended: ProjectFact, code: str) -> ProjectFact:
+    return ended.model_copy(update={"code": code})
+
+
 def test_naming_a_repository_again_begins_again_there() -> None:
     first = (NAMED, *pushed(1, "a", pull=3))
     there = told(*first)
     assert there.pushed.commit == commit("a") and there.pull_is_open and not there.wants_a_pull
-    for again in (NAMED, RepositoryNamed(repository="me/other", by=USER)):
-        there = told(*first, again)
-        assert (there.pushed, there.pull_is_open, there.wants_a_pull) == (None, False, True)
+    there = told(*first, RepositoryNamed(repository="me/other", by=USER))
+    assert (there.pushed, there.pull_is_open, there.wants_a_pull) == (None, False, True)
     assert told(*first, RepositoryNamed(repository=None, by=USER)) is None
     assert told(*AGREED) is None
+
+
+@pytest.mark.parametrize("between", [(), (None,), ("me/other",)])
+def test_what_is_there_is_still_there_when_it_is_named_again(between: tuple[str | None]) -> None:
+    """Naming it takes back what was asked and refused, and changes nothing on GitHub: a title that
+    says that the work is over still says it, and the yes was to one commit."""
+    yes = WholeApproved(commit=commit("a"), by=USER)
+    over = (NAMED, *pushed(1, "a"), *pulled(2, pull=3), yes, *pulled(3, pull=3, ready=True))
+    others = [RepositoryNamed(repository=one, by=USER) for one in between]
+    there = told(*over, *others, RepositoryNamed(repository="ME/page", by=USER))
+    assert (there.pushed, there.moved, there.off) == (None, False, False)
+    assert (there.pull_is_open, there.says_it_is_over, there.approved) == (True, True, commit("a"))
+
+
+def test_a_fact_of_another_repository_is_of_that_one() -> None:
+    """The user named another one while the work was leaving for the first: it did leave, for
+    there."""
+    other = RepositoryNamed(repository="me/other", by=USER)
+    began, sent, ended = pushed(1, "a", pull=4)
+    late = (NAMED, began, other, sent, replace_code(ended, BRANCH_MOVED))
+    there = told(*late)
+    assert (there.repository, there.pushed, there.pull_is_open) == ("me/other", None, False)
+    assert not there.moved, "nor how that leg ended"
+    assert told(*late, NAMED).pull_is_open
+    checks = ran(2, "a", RemoteSays.PASSED)
+    assert told(NAMED, *pushed(1, "a"), checks[0], NAMED, *checks[1:]).checked is None
+
+
+@pytest.mark.parametrize("trade", [LegTrade.PUSH, LegTrade.PULL_REQUEST])
+def test_a_branch_that_moved_is_one_whoever_finds_it(trade: LegTrade) -> None:
+    gone = leg(2, trade, code=BRANCH_MOVED, message="x", session=False)
+    assert told(NAMED, *pushed(1, "a"), *gone).moved
+    assert not told(NAMED, *pushed(1, "a"), *gone, *pushed(3, "a")).moved
+    assert not told(NAMED, *pushed(1, "a"), *leg(2, LegTrade.CHECKS, code=BRANCH_MOVED)).moved
+
+
+def test_a_pull_request_of_somebody_else_is_not_ela_s_to_write_on() -> None:
+    for theirs in (pushed(1, "a", pull=3, by_ela=False), pulled(1, opened=False, by_ela=False)):
+        there = told(NAMED, *theirs)
+        assert there.theirs and there.pull_is_open and not there.wants_a_pull
+        assert not there.says_it_goes_on and not there.says_it_is_over
+    there = told(NAMED, *pushed(1, "a", pull=3, by_ela=False), *pushed(2, "b", pull=4))
+    assert not there.theirs and there.says_it_goes_on
+
+
+def test_which_pull_request_is_ela_s() -> None:
+    """By its number, if ELA opened it, whatever its title became; or by a title of ELA's, which a
+    leg that was cut left with no fact."""
+    facts = events((NAMED, *pulled(1, pull=3), *pulled(2, pull=5, opened=False)))
+    found = {
+        (number, title): of_ela(facts, REPOSITORY.upper(), number, title)
+        for number in (3, 5)
+        for title in ("Le ore", "Il lavoro di ELA su un progetto", f"{IN_PROGRESS}Le ore")
+    }
+    assert [one for one, ours in found.items() if ours] == [
+        (3, "Le ore"),
+        (3, "Il lavoro di ELA su un progetto"),
+        (3, f"{IN_PROGRESS}Le ore"),
+        (5, "Il lavoro di ELA su un progetto"),
+    ]
+    assert not of_ela(facts, "me/other", 3, "Le ore")
+    ready = [pull_words(closed=1, stages=2, ready=one, now=AT)[0] for one in (True, False)]
+    assert all(of_ela((), REPOSITORY, 9, one) for one in ready)
+    assert [says_over(one) for one in ready] == [True, False]
 
 
 def test_the_hour_is_counted_from_what_starts_the_checks() -> None:
@@ -227,7 +338,10 @@ def test_the_hour_is_counted_from_what_starts_the_checks() -> None:
     at = events(first)[2].at
     assert told(*first).since == at
     assert told(*first, *pulled(2)).since == at + timedelta(minutes=3)
-    assert told(*first, *pulled(2, opened=False)).since == at, "new words start nothing"
+    again = (*first, *pulled(2), *pulled(3, opened=False))
+    assert told(*again).since == at + timedelta(minutes=3), "new words start nothing"
+    found = told(*first, *pulled(2, opened=False, by_ela=False))
+    assert found.since == at + timedelta(minutes=3), "one that somebody else opened meanwhile does"
     assert told(*first, *ran(2, "a", RemoteSays.PASSED)).since == at
 
 

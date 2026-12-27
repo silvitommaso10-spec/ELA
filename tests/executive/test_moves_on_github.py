@@ -59,6 +59,7 @@ from ela.ports import (
     GITHUB_KEY,
     GITHUB_REFUSED,
     LOGIN_EXPIRED,
+    NO_FENCE,
     NO_NETWORK,
     NOT_ANSWERED,
     SENDING_CHANGED,
@@ -324,6 +325,17 @@ def test_and_the_user_says_what_to_do(answer: str, move: Any) -> None:
     assert after(*facts, asked=asked) == move
 
 
+def test_a_pull_request_that_finds_it_moved_asks_once_and_a_try_sends_it_again() -> None:
+    """The branch was deleted, or somebody wrote on it, after the push: the leg of the pull request
+    finds it, and one that begins again by itself would find it for ever."""
+    gone = leg(5, LegTrade.PULL_REQUEST, code=BRANCH_MOVED, message="x", session=False)
+    facts = (*PASSED, *pushed(4, "a"), *gone)
+    assert isinstance(after(*facts), AskUser)
+    said, asked = answered(facts, QuestionCause.BRANCH_MOVED, TRY_AGAIN)
+    assert after(*said, asked=asked) == PUSH, "it is not where ELA left it: it goes there again"
+    assert after(*said, *pushed(6, "a"), asked=asked) == PULL
+
+
 def test_words_there_are_a_change_too_and_then_it_is_tried_again() -> None:
     facts, asked = answered(MOVED, QuestionCause.BRANCH_MOVED, "cambia il titolo")
     assert after(*facts, asked=asked) == replace(WORK, answers=asked)
@@ -352,6 +364,17 @@ def test_every_other_end_waits_for_the_user_and_nothing_is_tried_three_times(cod
     facts = (*PASSED, *gone_wrong(code))
     assert after(*facts, later=timedelta(days=9)) == NeedsUser(Needed.RESUME, code, "why")
     assert after(*facts, ProjectResumed(by=USER)) == PUSH
+
+
+@pytest.mark.parametrize("name", ["me/other", None])
+def test_another_repository_is_a_reason_to_try_again(name: str | None) -> None:
+    """Why the work could not go to the first says nothing of where it goes now."""
+    facts = (*PASSED, *gone_wrong(GITHUB_REFUSED), RepositoryNamed(repository=name, by=USER))
+    assert after(*facts) == (CLOSE if name is None else PUSH)
+    busy = (*PASSED, *gone_wrong(GITHUB_BUSY), RepositoryNamed(repository="me/other", by=USER))
+    assert after(*busy) == PUSH
+    held = (*PASSED, *leg(4, code=NO_FENCE, message="why"), NAMED)
+    assert after(*held) == NeedsUser(Needed.RESUME, NO_FENCE, "why"), "that was no leg of GitHub's"
 
 
 @pytest.mark.parametrize("code", sorted(TRIED_AGAIN - {BRANCH_MOVED}))
@@ -388,7 +411,7 @@ def test_the_yes_to_the_whole_diff_is_written_in_the_title_and_nothing_merges() 
     assert after(*DONE, YES) == READY
     said = (*DONE, YES, *pulled(9, stage=None, opened=False, ready=True))
     assert after(*said) == Over(Rest.DONE)
-    # One that ELA found open, and whose title it never wrote.
+    # One that ELA found open, after the user named the repository again.
     named = (*DONE, NAMED, *pushed(9, "b", stage=None, pull=7), YES)
     assert after(*named, *ran(10, "b", RemoteSays.PASSED, stage=None)) == READY
 
@@ -422,7 +445,42 @@ def test_more_work_puts_the_word_back_before_it_leaves() -> None:
     assert after(*facts) == replace(third, trade=LegTrade.PULL_REQUEST)
     back = (*facts, *pulled(12, stage=3, opened=False, ready=False))
     assert after(*back) == third
-    assert after(*facts, SendingRefused(trade=LegTrade.PULL_REQUEST, by=USER)) == third
+    # A no leaves the title as it is, and so nothing can leave under it: the project goes on
+    # without GitHub, as after a no to the push.
+    assert after(*facts, SendingRefused(trade=LegTrade.PULL_REQUEST, by=USER)) == CloseStage(
+        3, commit("c")
+    )
+    # Named again, the title is still what it was.
+    assert after(*facts, NAMED) == replace(third, trade=LegTrade.PULL_REQUEST)
+
+
+def test_a_title_somebody_wrote_over_is_put_back_after_the_push_that_found_it() -> None:
+    facts = (*PASSED, *pushed(4, "a", pull=7, ready=True))
+    assert after(*facts) == PULL
+    assert after(*facts, *pulled(5, opened=False)) == CHECKS
+    theirs = (*PASSED, *pushed(4, "a", pull=7, ready=True, by_ela=False))
+    assert after(*theirs) == CHECKS, "one that ELA did not open is left as it is"
+
+
+def test_a_stage_that_was_sent_and_then_taken_off_the_roadmap_is_still_there() -> None:
+    """ELA put it there: the end of the project is that commit, and not the one before it."""
+    less = PLAN.model_copy(update={"stages": PLAN.stages[:1]})
+    mark = fingerprint(files(less))
+    sent = (*(*AGREED, NAMED, *CLOSED, *pushed(4, "a"), *pulled(5)), *worked(6, "b", stage=2))
+    facts = (
+        *(*sent, *checked(7, "b", stage=2), *pushed(8, "b", stage=2, pull=7)),
+        *(ChangeAsked(words="una in meno", by=USER), PlanProposed(plan=less, fingerprint=mark)),
+        *(PlanApproved(fingerprint=mark, by=USER), WRITTEN),
+    )
+    end = replace(CHECKS, stage=None, commit=commit("b"))
+    assert after(*facts) == end
+    assert after(*facts, *ran(9, "b", RemoteSays.PASSED, stage=None)) == Over(Rest.DONE)
+    again = replace(end, trade=LegTrade.PUSH)
+    assert after(*facts, NAMED) == again, "and so it is when the repository is named again"
+    # What passed and was not sent is the work of a stage that is not there any more.
+    unsent = tuple(one for one in facts if one not in pushed(8, "b", stage=2, pull=7))
+    end = replace(CHECKS, stage=None, commit=commit("a"))
+    assert after(*unsent) == end
 
 
 def test_a_repository_that_is_named_at_the_end_has_the_work_all_the_same() -> None:

@@ -43,6 +43,7 @@ from ela.domain import (
     QuestionId,
     RemoteChecked,
     RemoteSays,
+    RepositoryNamed,
     StageChecked,
     StageClosed,
     StagePictured,
@@ -54,6 +55,7 @@ from ela.executive.remote import (
     OnGitHub,
     chosen,
     on_github,
+    pushed_last,
     sending_asked,
 )
 from ela.ports import (
@@ -473,8 +475,10 @@ def next_move(
     if asked and sending_asked(story.events) is not None:
         return NeedsUser(Needed.SENDING)
     ended_at, ended = story.last(LegEnded)
-    if ended is not None and ended.code is not None and ended_at > max(resumed_at, chosen_at):
-        there = story.legs[ended.number].trade in TO_GITHUB
+    there = ended is not None and story.legs[ended.number].trade in TO_GITHUB
+    # Why the work could not go to one repository says nothing of the next they named.
+    told_at = max(resumed_at, chosen_at, story.last(RepositoryNamed)[0] if there else -1)
+    if ended is not None and ended.code is not None and ended_at > told_at:
         held = _held(ended, story.events[ended_at].at, now, login_at, there=there)
         if held is not None:
             return held
@@ -780,9 +784,9 @@ def _to_github(
         )
         choices = CHOICES[QuestionCause.BRANCH_MOVED]
         return AskUser(QuestionCause.BRANCH_MOVED, text, choices, stage, commit)
-    if on.pushed is None or on.pushed.commit != commit:
-        if on.pull_is_open and not on.says_it_goes_on and not on.no_pull:
-            return pulls  # its title says that it is over, and more is coming: that goes first
+    if on.says_it_is_over and on.approved != commit:
+        return pulls  # their yes was not to this: the title says so before anything else leaves
+    if on.pushed is None or on.pushed.commit != commit or on.again:
         return leg
     if on.wants_a_pull:
         return pulls
@@ -805,14 +809,17 @@ def _at_the_end(on: OnGitHub | None, story: _Story, model: str) -> Move:
     """Every stage is done. What the user named a repository for goes there all the same, and their
     yes to the whole diff, **if it is to the very commit that is there**, is written in the title of
     the pull request. What the checks say of it is a fact, and stops nothing any more."""
-    _, last = story.last(StageClosed)
+    closed_at, last = story.last(StageClosed)
     if on is None or on.off or last is None:
         return Over(Rest.DONE)
-    left = _to_github(on, last.commit, model, None)
+    # A stage that was sent, and then taken off the roadmap, is there: ELA takes nothing back.
+    after = pushed_last(story.events[closed_at + 1 :], on.repository)
+    commit = last.commit if after is None else after
+    left = _to_github(on, commit, model, None)
     if left is not None:
         return left
-    if on.approved == last.commit and on.says_it_goes_on:
-        return Leg(LegTrade.PULL_REQUEST, model, commit=last.commit, session=False, ready=True)
+    if on.approved == commit and on.says_it_goes_on:
+        return Leg(LegTrade.PULL_REQUEST, model, commit=commit, session=False, ready=True)
     return Over(Rest.DONE)
 
 

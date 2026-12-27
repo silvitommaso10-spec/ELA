@@ -2029,7 +2029,8 @@ class SendingRefused(_Fact):
 class WorkPushed(_Fact):
     """``commit`` is on GitHub, at the end of ELA's branch. ``private`` is how the repository was
     when it left, ``yours`` how many commits of the user's own went out with it, and
-    ``pull_request`` the number of the open one of that branch, if there was one."""
+    ``pull_request`` the number of the open one of that branch, if there was one: with ``ready``
+    its title does not say that the work goes on, and without ``by_ela`` somebody else opened it."""
 
     kind: Literal["WORK_PUSHED"] = "WORK_PUSHED"
     repository: _Repository
@@ -2038,14 +2039,16 @@ class WorkPushed(_Fact):
     private: bool
     yours: Annotated[int, Field(ge=0)] = 0
     pull_request: Annotated[int, Field(ge=1)] | None = None
+    ready: bool = False
+    by_ela: bool = True
     key_until: UtcDatetime | None = None
 
 
 class PullRequestSet(_Fact):
     """The pull request of ELA's branch: ``opened`` by this leg, or found; with ``ready`` its title
     does not say any more that the work goes on. ``before`` is the number of the one that was closed
-    or merged, when this took its place. **With** ``open`` **false it is not open any more**, and
-    nothing was changed of it."""
+    or merged, when this took its place. **With** ``open`` **false it is not open any more, and
+    with** ``by_ela`` **false somebody else opened it**: then nothing was changed of it."""
 
     kind: Literal["PULL_REQUEST_SET"] = "PULL_REQUEST_SET"
     repository: _Repository
@@ -2054,6 +2057,7 @@ class PullRequestSet(_Fact):
     ready: bool
     before: Annotated[int, Field(ge=1)] | None = None
     open: bool = True
+    by_ela: bool = True
 
 
 class RemoteSays(StrEnum):
