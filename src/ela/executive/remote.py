@@ -241,7 +241,8 @@ def _happened(
     elif isinstance(fact, StageChecked):
         there.checked = None
     elif isinstance(fact, RemoteChecked):
-        if LegTrade.CHECKS in legs.values():
+        # Only what was said of the very commit that is there: of any other it is another's word.
+        if there.pushed is not None and there.pushed.commit == fact.commit:
             there.checked = fact
     elif isinstance(fact, WholeApproved):
         there.approved = fact.commit

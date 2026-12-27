@@ -297,6 +297,13 @@ def test_a_no_goes_back_to_the_session_once_and_the_stage_is_checked_again_whole
     assert "npm test" in asks.text and "The second time:" in asks.text
 
 
+@pytest.mark.parametrize("says", [RemoteSays.FAILED, RemoteSays.PASSED, RemoteSays.ABSENT])
+def test_what_the_checks_said_of_another_commit_is_nothing_of_this_one(says: RemoteSays) -> None:
+    """Decision 162: only the runs of that commit count. ELA looks at the ones of this, and neither
+    closes the stage nor sends the session back."""
+    assert after(*THERE, *ran(6, "0", says)) == CHECKS
+
+
 def test_a_no_to_work_the_session_left_as_it_was_is_read_again_and_not_forgotten() -> None:
     no = ran(6, "a", RemoteSays.FAILED, failed=("lint",))
     same = (*THERE, *no, *worked(7, "a"))

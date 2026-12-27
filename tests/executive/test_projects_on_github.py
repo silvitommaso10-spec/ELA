@@ -4,6 +4,7 @@ tools and the engine are the real ones; GitHub is the fake's."""
 
 from __future__ import annotations
 
+import asyncio
 from dataclasses import replace
 from datetime import timedelta
 from typing import Any
@@ -623,6 +624,36 @@ async def test_the_repository_changes_while_the_question_is_composed(
     assert question.targets[1] == "github.com/me/other"
 
 
+async def test_another_repository_ends_what_goes_to_the_first(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The yes was to that place. A session is no matter of where the work goes, and works on."""
+    this = there()
+    project, _ = await asking(this)
+    this.sessions.waiting = asyncio.Event()  # nothing ends a wait but a stop
+
+    async def without_an_end(*asked: Any) -> None:
+        await asyncio.Event().wait()
+
+    monkeypatch.setattr(this.host, "push", without_an_end)
+    await says_yes(this, await waits(this, project))
+    assert (await this.room.standing(project)).going is not None
+    this.host.name = "me/other"
+    await this.says(project, RepositoryNamed(repository="me/other", by=TOMMASO.id))
+    assert await last_end(this, project) == SESSION_STOPPED
+    assert not any(isinstance(one, WorkPushed) for one in await this.facts(project))
+
+
+async def test_another_repository_lets_a_session_work_on() -> None:
+    this = there()
+    project = await this.chosen()
+    this.sessions.held = asyncio.Event()
+    await this.yes(project)
+    await this.says(project, HERE)
+    going = (await this.room.standing(project)).going
+    assert going is not None and going.trade is LegTrade.WORK and this.sessions.stopped == []
+
+
 async def test_the_user_stops_the_project_while_the_fact_of_the_question_is_written(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
@@ -850,6 +881,9 @@ async def test_a_policy_is_for_a_private_repository_of_a_project_and_no_other() 
     assert await code() == PROJECT_NOT_NOW  # no repository was named
     await this.says(project, HERE)
     assert await code() is None
+    for other in (replace(yes, repository="me/other"), replace(yes, branch="ela/other")):
+        wrong = await this.room.may_go(project, other)
+        assert wrong is not None and wrong.code == PROJECT_NOT_NOW, "the facts name another place"
     this.host.private = False
     assert await code() == GITHUB_REFUSED
     this.host.wrong["repository"] = ErrorMetadata(code=GITHUB_KEY, message="over")

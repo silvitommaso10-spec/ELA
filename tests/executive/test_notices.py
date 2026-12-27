@@ -5,6 +5,7 @@ from __future__ import annotations
 from datetime import datetime, timedelta, timezone
 from decimal import Decimal
 from typing import Any
+from uuid import UUID
 
 import pytest
 
@@ -32,7 +33,9 @@ from ela.domain import (
     ProjectFact,
     ProjectHalted,
     QuestionCause,
+    SendingAsked,
     StageClosed,
+    TaskId,
 )
 from ela.executive import notices
 from ela.executive.moves import FINE, WAITS, Needed
@@ -66,12 +69,14 @@ from tests.executive.test_standing import PROPOSED, standing
 from tests.executive.told import (
     AGREED,
     CLOSED,
+    NAMED,
     NOW,
     PLAN,
     WRITTEN,
     checked,
     commit,
     leg,
+    pushed,
     question,
     stopped,
     worked,
@@ -201,6 +206,21 @@ def test_nothing_a_project_can_wait_for_is_without_its_notice() -> None:
     assert set(notices._OF_A_NEED) | needs == set(Needed)  # noqa: SLF001
     assert set(notices._OF_A_CAUSE) == CAUSES_OF_ELA  # noqa: SLF001
     assert set(notices._OF_A_WAIT) == WAITS  # noqa: SLF001
+
+
+def test_each_thing_that_would_leave_for_github_is_a_notice_of_its_own() -> None:
+    """The yes to a push and the one to its pull request are two: each is about its own fact, and
+    what was told of the first says nothing of the second."""
+    passed = (*AGREED, NAMED, WRITTEN, *worked(2, "a"), *checked(3, "a"))
+    push = SendingAsked(trade=LegTrade.PUSH, task_id=TaskId(UUID(int=5)))
+    story = standing(*passed, push)
+    first = the(story)
+    assert (first.what, first.about) == (NoticeWhat.SENDING, story.events[-1].id)
+    pull = SendingAsked(trade=LegTrade.PULL_REQUEST, task_id=TaskId(UUID(int=6)))
+    story = standing(*passed, push, *pushed(4, "a"), pull)
+    second = the(story)
+    assert (second.about, second.since) == (story.events[-1].id, story.events[-1].at)
+    assert second.about != first.about
 
 
 def test_nothing_is_told_of_what_the_user_knows_or_of_what_goes_on() -> None:

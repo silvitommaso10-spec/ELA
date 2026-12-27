@@ -715,6 +715,26 @@ async def page(desk: Desk, name: str | None = "me/page") -> Any:
 STARTED = (CopyMade(commit=commit("d")), *AGREED)
 
 
+async def test_the_folder_proposes_and_who_named_one_or_asks_about_one_comes_before() -> None:
+    """Decision 153: the page proposes the ``origin`` and does not decide it."""
+
+    async def about(asked: str | None, *facts: ProjectFact) -> tuple[Any, ...]:
+        desk = Desk(*AGREED, *facts)
+        desk.sessions.comes_from = "me/origin"
+        its = PROJECT.model_copy(update={"source": "/a/folder"})
+        seen, looked = None, []
+        for name in ("me/origin", "me/page", "me/asked"):
+            desk.host.name = name
+            seen = await desk.sender.where(its, desk.facts, asked)
+            looked += [name] if seen.repository is not None else []
+        assert seen is not None and seen.proposed == "me/origin"
+        return seen.named, *looked
+
+    assert await about(None) == (None, "me/origin")
+    assert await about(None, NAMED) == ("me/page", "me/page")
+    assert await about("me/asked", NAMED) == ("me/page", "me/asked")
+
+
 async def test_the_page_says_how_many_of_yours_its_command_would_send() -> None:
     desk = Desk(*STARTED)
     ends = {"yours": 3, "first": "b" * 40, "last": commit("d")}

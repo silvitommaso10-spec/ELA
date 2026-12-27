@@ -13,6 +13,7 @@ from uuid import UUID, uuid4
 import pytest
 from httpx import AsyncClient, Response
 
+from ela.api import approvals
 from ela.devices import LOCAL_USER
 from ela.domain import (
     ELA_FIRST_COMMIT,
@@ -236,10 +237,17 @@ async def test_the_stop_of_the_task_that_asks_is_a_stop_of_the_project(served: S
     assert (await shown(served, project))["state"] == "stopped" and served.host.did == []
 
 
-async def test_the_yes_of_a_page_is_walked_once(served: Served) -> None:
+async def test_the_yes_of_a_page_is_walked_once(
+    served: Served, monkeypatch: pytest.MonkeyPatch
+) -> None:
     """The page says yes and goes on with the task, as it does for every other; this one is the
     room's to walk."""
     project, asked = await asking(served)
+
+    async def twice(*asked: Any) -> None:
+        raise AssertionError("the page walked it too")
+
+    monkeypatch.setattr(approvals, "run_task", twice)
     async with console(served) as browser:
         page = await browser.get("/console/approval", params={"id": asked["id"]})
         assert page.status_code == 200 and "me/page" in page.text
@@ -337,6 +345,31 @@ async def test_there_is_no_whole_diff_to_say_yes_to_before_the_end(served: Serve
     answer = await served.client.post(f"/projects/{alone}/whole", json={"commit": commit("2")})
     assert "no whole diff waits" in refused(answer, PROJECT_NOT_NOW)
     assert asked["task_id"]
+
+
+async def test_a_policy_is_born_for_a_private_repository_and_for_the_one_that_was_named(
+    served: Served,
+) -> None:
+    """Decision 156: it would cover nothing. The tool is asked before it is written, at the preview
+    and again at the birth."""
+    project = await born(served)
+    place = [f"projects/{project}", f"github.com/{REPOSITORY}", f"ela/{project}"]
+    body = {"capability": "github.push", "scope": place, "limits": {}, "days": 30}
+
+    async def both() -> list[tuple[int, Any]]:
+        shown_ = await served.client.post("/policies/preview", json=body)
+        made = await served.client.post("/policies", json={**body, "model": None})
+        return [(one.status_code, one.json()) for one in (shown_, made)]
+
+    for code, said in await both():
+        assert code == 422 and PROJECT_NOT_NOW in str(said), said
+    assert (await names(served, project)).status_code == 200
+    served.host.private = False
+    for code, said in await both():
+        assert code == 422 and "public" in str(said), said
+    assert (await served.client.get("/policies")).json()["policies"] == []
+    served.host.private = True
+    assert [code for code, _ in await both()] == [200, 201]
 
 
 async def test_none_of_the_three_is_there_away_from_the_mac(

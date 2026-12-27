@@ -155,6 +155,14 @@ def test_a_session_that_writes_ela_s_ways_on_gets_a_choice_of_its_own() -> None:
         assert given_as(question, ways[0], AnswerGesture.WORDS) == ways[0]
 
 
+def test_a_way_on_is_ela_s_alone_whatever_a_question_of_a_session_says_it_is_for() -> None:
+    """The cause and the words are of whoever asked; whose it is, is what ELA wrote herself."""
+    for cause, ways in CHOICES.items():
+        question = asked(*ways, cause=cause)
+        assert "the session hears it" in taken(answered(question, ways[0]), None).what
+        assert given_as(question, ways[0], AnswerGesture.WORDS) == ways[0]
+
+
 def test_a_yes_and_a_change_are_two_gestures() -> None:
     """Decision 126: nobody writes a yes in the field of the changes, and nobody's change is taken
     for one."""

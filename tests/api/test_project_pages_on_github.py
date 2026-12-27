@@ -247,6 +247,20 @@ async def test_the_yes_to_the_whole_is_under_the_whole_and_to_what_it_shows(
     assert (await mac.post("/console/project/whole", data=sent)).status_code == 409
 
 
+@AWAY
+async def test_the_yes_to_the_whole_is_taken_at_the_mac_alone(served: Served, who: str) -> None:
+    """From away, with the very commit that waits: the page there does not offer it, and who sends
+    it all the same has said nothing."""
+    project = await finished(served)
+    waits = (await shown(served, project))["github"]["approve"]
+    async with looking(served, who) as (browser, at):
+        sent = {"id": project, "commit": waits}
+        answer = await browser.post(f"{at}project/whole", data=sent)
+        assert answer.status_code in (403, 404, 409)
+    assert (await shown(served, project))["github"]["approve"] == waits
+    assert not any(isinstance(one, WholeApproved) for one in await facts(served, project))
+
+
 async def test_what_the_checks_said_is_above_the_yes_to_the_whole(
     served: Served, mac: AsyncClient
 ) -> None:

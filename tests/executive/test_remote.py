@@ -330,6 +330,23 @@ def test_the_hour_is_counted_from_what_starts_the_checks() -> None:
     assert told(*first, *ran(2, "a", RemoteSays.PASSED)).since == at
 
 
+def test_how_long_ela_waits_for_the_checks() -> None:
+    """The measure, and decision 62: a number the tests take from the code is held by nobody."""
+    assert timedelta(minutes=10) == START_IN
+    assert timedelta(hours=1) == FINISH_IN
+
+
+def test_what_the_checks_said_is_of_the_work_that_was_there_and_of_what_had_begun() -> None:
+    """New work, and a pull request that is new there, start others: the word of before is not
+    theirs. New words on the same one start nothing."""
+    said = (NAMED, *pushed(1, "a"), *ran(2, "a", RemoteSays.PASSED))
+    assert told(*said).checked.commit == commit("a")
+    assert told(*said, *pushed(3, "b")).checked is None
+    assert told(*said, *pulled(3)).checked is None
+    again = (*said, *pulled(3), *ran(4, "a", RemoteSays.PASSED), *pulled(5, opened=False))
+    assert told(*again).checked.commit == commit("a")
+
+
 def test_where_ela_left_its_branch_is_known_however_often_it_was_named() -> None:
     facts = events((NAMED, *pushed(1, "a"), RepositoryNamed(repository=None, by=USER), NAMED))
     assert pushed_last(facts, REPOSITORY) == commit("a")

@@ -22,8 +22,10 @@ from ela.domain import (
     ProjectHalted,
     Question,
     QuestionCause,
+    RemoteSays,
     SessionChoice,
     StageClosed,
+    WholeApproved,
 )
 from ela.executive.moves import AGAIN_AFTER, Needed, next_move
 from ela.executive.standing import (
@@ -38,6 +40,7 @@ from ela.executive.standing import (
     passed_last,
     said_of,
     stages_of,
+    whole_to_approve,
     windows_of,
 )
 from ela.ports import (
@@ -54,13 +57,17 @@ from tests.executive.told import (
     CHOSEN,
     CLOSED,
     MARK,
+    NAMED,
     PLAN,
     checked,
     commit,
     events,
     leg,
     pictured,
+    pulled,
+    pushed,
     question,
+    ran,
     stopped,
     worked,
 )
@@ -248,6 +255,20 @@ def test_what_can_be_taken_is_the_last_work_that_passed_and_never_one_that_did_n
     assert passed_last(events(passed)) == commit("a")
     after = (*passed, *worked(4, "b", stage=2), *checked(5, "b", stage=2, passed=False, why="no"))
     assert passed_last(events(after)) == commit("a")
+
+
+def test_the_yes_to_the_whole_waits_at_the_end_and_for_the_very_commit_that_is_there() -> None:
+    """ADR 0085 §9: not while a stage is to be done, though its work and its pull request are
+    there; nor twice; nor of a title that already says it is over."""
+    one = (*AGREED, NAMED, *CLOSED, *pushed(4, "a"), *pulled(5))
+    assert whole_to_approve(standing(*one)) is None
+    two = (*worked(6, "b", stage=2), *checked(7, "b", stage=2), *pushed(8, "b", pull=7))
+    looked = ran(9, "b", RemoteSays.ABSENT)
+    end = (*one, *two, *looked, StageClosed(stage=2, commit=commit("b")))
+    assert whole_to_approve(standing(*end)) == commit("b")
+    assert whole_to_approve(standing(*end, WholeApproved(commit=commit("a"), by=USER))) is not None
+    assert whole_to_approve(standing(*end, WholeApproved(commit=commit("b"), by=USER))) is None
+    assert whole_to_approve(standing(*end, *pulled(10, opened=False, ready=True))) is None
 
 
 def test_what_the_sessions_chose_and_the_windows_of_the_plan_are_read_from_the_legs() -> None:

@@ -212,6 +212,28 @@ async def test_a_key_that_came_in_with_a_merge_is_seen(made: Bench, tmp_path: Pa
     assert side in found.keys
 
 
+async def test_a_key_written_while_two_histories_were_joined_is_seen(
+    made: Bench, tmp_path: Path
+) -> None:
+    """It is in no commit of the two: the joining itself brought it, and git shows nothing of it
+    unless it is asked to."""
+    source = a_folder(tmp_path, many=1)
+    git(source, "checkout", "-q", "-b", "side")
+    committed(source, "side", "x")
+    git(source, "checkout", "-q", "main")
+    committed(source, "main", "x")
+    git(source, "merge", "-q", "--no-commit", "--no-ff", "side")
+    (source / "settings").write_text(a_key(), encoding="utf-8")
+    git(source, "add", "settings")
+    git(source, "commit", "-q", "-m", "joined")
+    joined = git(source, "rev-parse", "HEAD")
+    git(source, "rm", "-q", "settings")
+    git(source, "commit", "-q", "-m", "it is gone")
+    copies, work = await worked(made, source, "a")
+
+    assert (await copies.to_send(work[-1], (), None, NEVER)).keys == (joined,)
+
+
 async def test_a_key_that_is_on_github_already_does_not_leave(made: Bench, tmp_path: Path) -> None:
     source = a_folder(tmp_path, many=0)
     there = committed(source, "settings", a_key())

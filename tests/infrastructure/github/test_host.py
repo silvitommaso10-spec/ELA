@@ -5,6 +5,7 @@ from __future__ import annotations
 import ast
 import asyncio
 import inspect
+import json
 from collections.abc import AsyncIterator, Callable
 from datetime import UTC, datetime
 from pathlib import Path
@@ -98,26 +99,52 @@ async def test_one_with_another_name_is_not_followed(there: There) -> None:
     assert len(there.github.asked) == 1
 
 
-async def test_an_answer_about_another_is_no_answer(there: There) -> None:
-    there.github.answers = [httpx.Response(200, json={"full_name": "another/one"})]
+WHOLE: Any = {
+    **{"full_name": NAME, "private": True, "default_branch": "main"},
+    **{"archived": False, "permissions": {"push": True}},
+}
+"""All that ELA wants to hear of a repository."""
 
+
+async def test_an_answer_about_another_is_no_answer(there: There) -> None:
+    there.github.answers = [
+        httpx.Response(200, json=WHOLE),
+        httpx.Response(200, json={**WHOLE, "full_name": "another/one"}),
+    ]
+
+    assert isinstance(await there.host.repository(NAME), RemoteRepository)
     assert code_of(await there.host.repository(NAME)) == GITHUB_REFUSED
 
 
 @pytest.mark.parametrize(
-    "said",
+    "but",
     [
-        [],
-        {"full_name": NAME},
-        {"full_name": NAME, "private": "yes", "default_branch": "main"},
-        {"full_name": NAME, "private": True, "default_branch": ""},
-        {"full_name": NAME, "private": True, "default_branch": "main"},
-        {"full_name": NAME, "private": True, "default_branch": "main", "archived": False},
+        {"full_name": None},
+        {"private": "yes"},
+        {"private": None},
+        {"default_branch": ""},
+        {"default_branch": None},
+        {"archived": None},
+        {"disabled": True},
+        {"permissions": None},
+        {"permissions": {}},
+        {"permissions": {"push": "yes"}},
     ],
 )
-async def test_whatever_does_not_say_it_all_is_a_no(there: There, said: Any) -> None:
-    """Whether it is private decides whether a policy is enough: ELA does not guess it."""
-    there.github.answers = [httpx.Response(200, json=said)]
+async def test_whatever_does_not_say_it_all_is_a_no(there: There, but: Any) -> None:
+    """Whether it is private decides whether a policy is enough: ELA does not guess it. Each of
+    these says all the rest: one word is missing, and it is that one that is a no."""
+    there.github.answers = [
+        httpx.Response(200, json=WHOLE),
+        httpx.Response(200, json={**WHOLE, **but}),
+    ]
+
+    assert isinstance(await there.host.repository(NAME), RemoteRepository)
+    assert code_of(await there.host.repository(NAME)) == GITHUB_REFUSED
+
+
+async def test_a_list_is_no_repository(there: There) -> None:
+    there.github.answers = [httpx.Response(200, json=[WHOLE])]
 
     assert code_of(await there.host.repository(NAME)) == GITHUB_REFUSED
 
@@ -417,6 +444,8 @@ async def test_a_pull_request_is_opened_found_and_written_again(there: There, wo
 
     assert opened == RemotePull(1, True, "a title", commit)
     assert kept.pulls[0]["draft"] is False
+    asked = json.loads(there.github.asked[-1].content)
+    assert (asked["draft"], asked["maintainer_can_modify"]) == (False, False)
     assert await there.host.pull(NAME, BRANCH, "main") == opened
 
     assert await there.host.set_words(NAME, 1, "another", "text") is None
@@ -449,6 +478,11 @@ async def test_the_open_one_comes_before_one_that_was_closed(there: There, work:
     found = await there.host.pull(NAME, BRANCH, "main")
     assert isinstance(found, RemotePull)
     assert (found.number, found.open) == (2, True)
+
+    kept.pulls[0]["state"], kept.pulls[1]["state"] = "open", "closed"  # the older, opened again
+    found = await there.host.pull(NAME, BRANCH, "main")
+    assert isinstance(found, RemotePull)
+    assert (found.number, found.open) == (1, True)
 
 
 async def test_one_of_a_copy_of_the_repository_is_not_ours(there: There, work: Works) -> None:
@@ -741,9 +775,12 @@ async def test_without_a_network_it_is_said_and_the_key_is_in_no_word(there: The
 async def test_an_answer_without_an_end_is_not_read_to_the_end(
     there: There, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    monkeypatch.setattr(of_the_host, "_READ_MOST", 100)
-    there.github.answers = [httpx.Response(200, content=b"x" * 101)]
+    """It says it all, and then goes on: what is too much is a no and not a cut."""
+    whole = json.dumps(WHOLE).encode()
+    monkeypatch.setattr(of_the_host, "_READ_MOST", len(whole))
+    there.github.answers = [httpx.Response(200, content=one) for one in (whole, whole + b" ")]
 
+    assert isinstance(await there.host.repository(NAME), RemoteRepository)
     assert code_of(await there.host.repository(NAME)) == GITHUB_REFUSED
 
 
