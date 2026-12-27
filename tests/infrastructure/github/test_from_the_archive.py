@@ -105,3 +105,43 @@ async def test_an_empty_repository_from_the_page_to_the_push(
     assert not isinstance(seen, ErrorMetadata), seen
     assert (seen.sending.commits, seen.at) == (1, work[-1])
     git(kept.bare, "fsck", "--strict")
+
+
+async def test_after_a_merge_on_github_nothing_of_yours_is_said_to_leave(
+    made: Bench, there: There, tmp_path: Path
+) -> None:
+    """The life of every project: a merge that somebody made there, the branch deleted, and one
+    more stage. The main branch is at a commit ELA has never seen."""
+    source = a_folder(tmp_path)
+    mine = commits(source)
+    copies, work = await worked(made, source, "a")
+    sessions = FencedProjectSession(tmp_path / "projects", lambda _: made.shop, {})
+    sender = ProjectSender(sessions=sessions, host=there.host, clock=FakeClock(NOW))
+    project = Project(
+        id=PROJECT, created_at=NOW, task_id=TaskId(uuid4()), phrase="a page", source=str(source)
+    )
+    kept, branch = there.github.holds(NAME), branch_of(PROJECT)
+    began, named = CopyMade(commit=mine[-1]), RepositoryNamed(repository=NAME, by="tommaso")
+    git(made.shop.places.archive, "push", "-q", str(kept.bare), f"{mine[-1]}:refs/heads/main")
+    push = Leg(LegTrade.PUSH, 1, commit=work[-1])
+    yes = Agreed(NAME, branch)
+    first = await sender.do(project, push, told(began, named), yes, lambda: None)
+    assert isinstance(first, WorkPushed), first
+
+    tree = git(kept.bare, "rev-parse", f"{work[-1]}^{{tree}}")
+    both = ("-p", mine[-1], "-p", work[-1])
+    merged = git(kept.bare, "commit-tree", tree, *both, "-m", "merged on GitHub")
+    git(kept.bare, "update-ref", "refs/heads/main", merged)
+    git(kept.bare, "update-ref", "-d", f"refs/heads/{branch}")
+    second = committed(made.shop.places.copy, "b", "b")
+    assert (await copies.take_out(NEVER)).commit == second
+
+    push = Leg(LegTrade.PUSH, 2, commit=second)
+    facts = told(began, named, first)
+    seen = await sender.look(project, push, facts)
+    assert not isinstance(seen, ErrorMetadata), seen
+    assert (seen.sending.commits, seen.sending.yours, seen.sending.beyond) == (1, 0, None)
+    fact = await sender.do(project, push, facts, yes, lambda: None)
+    assert isinstance(fact, WorkPushed), fact
+    assert kept.names()[f"refs/heads/{branch}"] == second
+    git(kept.bare, "fsck", "--strict")

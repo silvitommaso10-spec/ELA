@@ -3172,10 +3172,17 @@ class FakeProjectSession:
         return self.comes_from
 
     async def workflows(
-        self, project: ProjectId, commit: str | None, branch: str, base: str
+        self,
+        project: ProjectId,
+        commit: str | None,
+        branch: str,
+        base: str,
+        there: Sequence[Workflow],
     ) -> tuple[Workflow, ...] | ErrorMetadata:
         self.read_for.append((commit, branch, base))
-        return self.starting
+        if isinstance(self.starting, ErrorMetadata):
+            return self.starting
+        return (*self.starting, *there)
 
     async def to_send(
         self, project: ProjectId, commit: str, there: Sequence[str], at: str | None
@@ -3232,6 +3239,9 @@ class FakeCodeHost:
         self.key_until: datetime | None = None
         self.names: dict[str, str] = {} if base is None else {f"refs/heads/{default}": base}
         self.known: set[str] = set(self.names.values())
+        self.under: set[str] = set(self.names.values())
+        """What is in the history of the main branch: ``known`` is of its copies too."""
+        self.starting: tuple[Workflow, ...] = ()
         self.pulls: list[RemotePull] = []
         self.words: dict[int, tuple[str, str]] = {}
         self.running: list[tuple[RemoteRun, ...]] = [()]
@@ -3257,6 +3267,13 @@ class FakeCodeHost:
         wrong = await self._answers("has", name)
         return commit in self.known if wrong is None else wrong
 
+    async def holds(self, name: str, branch: str, commit: str) -> bool | ErrorMetadata:
+        wrong = await self._answers("holds", name)
+        if wrong is not None:
+            return wrong
+        under = self.under if branch == self.default else ()
+        return commit in under or self.names.get(f"refs/heads/{branch}") == commit
+
     async def heads(self, name: str) -> Mapping[str, str] | ErrorMetadata:
         wrong = await self._answers("heads", name)
         return dict(self.names) if wrong is None else wrong
@@ -3274,7 +3291,7 @@ class FakeCodeHost:
         self.known.add(new)
         return None
 
-    async def pull(self, name: str, branch: str) -> RemotePull | ErrorMetadata | None:
+    async def pull(self, name: str, branch: str, base: str) -> RemotePull | ErrorMetadata | None:
         wrong = await self._answers("pull", name)
         if wrong is not None:
             return wrong
@@ -3305,6 +3322,12 @@ class FakeCodeHost:
     def closes(self) -> None:
         """Somebody closes, or merges, the last pull request."""
         self.pulls[-1] = replace(self.pulls[-1], open=False)
+
+    async def workflows(
+        self, name: str, branch: str, base: str
+    ) -> tuple[Workflow, ...] | ErrorMetadata:
+        wrong = await self._answers("workflows", name)
+        return self.starting if wrong is None else wrong
 
     async def runs(
         self, name: str, branch: str, commit: str

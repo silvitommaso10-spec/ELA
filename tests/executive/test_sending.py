@@ -4,6 +4,8 @@ and the leg are both made of, over a git and a GitHub of the test's."""
 from __future__ import annotations
 
 import asyncio
+from collections.abc import Sequence
+from dataclasses import replace
 from datetime import timedelta
 from typing import Any
 
@@ -18,6 +20,7 @@ from ela.domain import (
     PullRequestSet,
     RemoteChecked,
     RemoteSays,
+    RepositoryNamed,
     WorkPushed,
 )
 from ela.executive.moves import Leg
@@ -143,20 +146,21 @@ def test_a_step_that_names_another_place_is_not_the_leg(repository: str, branch:
         (
             ToSend(4, yours=3, first="b" * 40, last="c" * 40),
             True,
-            f"3 of them are yours, from before ELA began, and not on GitHub yet: from {'b' * 40} "
-            f"to {'c' * 40}",
+            "3 of them are yours, from before ELA began, and ELA does not find them there: from "
+            f"{'b' * 40} to {'c' * 40}",
             "3 commits of yours from before ELA began leave with it",
         ),
         (
             ToSend(2, yours=1, first="b" * 40, last="b" * 40),
             True,
-            f"1 of them is yours, from before ELA began, and not on GitHub yet: {'b' * 40}",
+            "1 of them is yours, from before ELA began, and ELA does not find it there: "
+            f"{'b' * 40}",
             "1 commit of yours from before ELA began leaves with it",
         ),
         (
             ToSend(1, yours=1, first="b" * 40, last="b" * 40),
             True,
-            f"it is yours, from before ELA began, and not on GitHub yet: {'b' * 40}",
+            f"it is yours, from before ELA began, and ELA does not find it there: {'b' * 40}",
             "1 commit of yours from before ELA began leaves with it",
         ),
         (ToSend(1), False, "of the public repository me/page", "the repository is public"),
@@ -186,21 +190,90 @@ async def test_the_shape_of_a_key_stops_it_and_the_commits_are_named_by_their_id
     no(await desk.look(push()), GITHUB_REFUSED, "1 commit of yours carries", keys[0])
 
 
-async def test_a_repository_with_nothing_of_the_project_says_what_to_put_there(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
+async def test_a_repository_with_nothing_of_the_project_says_what_to_put_there() -> None:
     desk = Desk(CopyMade(commit=commit("d")), *BEFORE)
     desk.sessions.sends = ToSend(2, common=False, roots=("7" * 40, "8" * 40))
     no(await desk.look(push()), GITHUB_REFUSED, commit("d"), "main branch")
-    desk.host.known.add("8" * 40)  # GitHub knows one of the commits it began from
+    desk.host.known.add("8" * 40)  # some copy of that repository has it, and that is not there
+    no(await desk.look(push()), GITHUB_REFUSED, commit("d"))
+    desk.host.under.add("8" * 40)  # its main branch has one of the commits it began from
     assert isinstance(await desk.look(push()), Sending)
-    has, lost = desk.host.has, ErrorMetadata(code=NO_NETWORK, message="no network")
-
-    async def only_the_first(name: str, one: str) -> bool | ErrorMetadata:
-        return await has(name, one) if one == ELA_FIRST_COMMIT else lost
-
-    monkeypatch.setattr(desk.host, "has", only_the_first)
+    desk.host.wrong["holds"] = lost = ErrorMetadata(code=NO_NETWORK, message="no network")
     assert await desk.look(push()) == lost
+
+
+def counting(desk: Desk, monkeypatch: pytest.MonkeyPatch, *known: str) -> list[tuple[str, ...]]:
+    """An archive that finds two commits of the user's, but where one of ``known`` is there."""
+    packed: list[tuple[str, ...]] = []
+
+    async def to_send(project: Any, one: str, there: Sequence[str], at: str | None) -> ToSend:
+        if set(known) & set(there):
+            return ToSend(1)
+        return ToSend(3, yours=2, first="b" * 40, last="c" * 40, keys=("b" * 40,), common=False)
+
+    async def pack(project: Any, one: str, there: Sequence[str]) -> bytes:
+        packed.append(tuple(there))
+        return b"PACK"
+
+    monkeypatch.setattr(desk.sessions, "to_send", to_send)
+    monkeypatch.setattr(desk.sessions, "packed", pack)
+    return packed
+
+
+@pytest.mark.parametrize("which", ["began", "sent"])
+async def test_what_ela_does_not_know_is_asked_before_it_says_that_yours_leave(
+    monkeypatch: pytest.MonkeyPatch, which: str
+) -> None:
+    """After a merge the main branch is at a commit ELA has not: she cannot tell what is under it,
+    and GitHub can."""
+    facts = (CopyMade(commit=commit("d")), *(BEFORE if which == "began" else SENT))
+    held = commit("d") if which == "began" else commit("a")
+    desk = Desk(*facts)
+    desk.host.names["refs/heads/main"] = commit("e")
+    packed = counting(desk, monkeypatch, held)
+    no(await desk.look(push("b")), GITHUB_REFUSED, "the shape of a key")
+
+    desk.host.under = {held}
+    seen = await desk.look(push("b"))
+    assert isinstance(seen, Sending) and (seen.yours, seen.beyond) == (0, None)
+    assert isinstance(await desk.do(push("b")), WorkPushed), "and a policy is enough"
+    assert set(packed[-1]) == {commit("e"), held}, "what is there is not packed either"
+    desk.host.wrong["holds"] = busy = ErrorMetadata(code=GITHUB_BUSY, message="busy")
+    assert await desk.look(push("b")) == busy
+
+
+async def test_a_key_in_a_commit_of_a_session_is_said_and_no_policy_is_enough() -> None:
+    desk = Desk()
+    keys = tuple(f"{one:040x}" for one in range(7))
+    desk.sessions.sends = ToSend(9, with_keys=keys)
+    seen = await desk.look(push())
+    assert isinstance(seen, Sending)
+    assert f"7 of them, of a session, carry the shape of a key: {keys[0]}" in seen.does
+    assert keys[4] in seen.does and keys[5] not in seen.does and "and more" in seen.does
+    assert seen.beyond == "7 commits of a session with the shape of a key leave with it"
+    no(await desk.do(push()), SENDING_CHANGED)
+    assert isinstance(await desk.agreed(push()), WorkPushed)
+    desk.sessions.sends = ToSend(1, with_keys=keys[:1])
+    seen = await desk.look(push())
+    assert isinstance(seen, Sending) and f"carries the shape of a key: {keys[0]}" in seen.does
+
+
+async def test_the_yes_is_to_those_very_commits_of_the_user() -> None:
+    desk = Desk()
+    ends = {"yours": 3, "first": "b" * 40, "last": "c" * 40}
+    desk.sessions.sends = ToSend(4, **ends, which="one list")  # type: ignore[arg-type]
+    seen = await desk.look(push())
+    assert isinstance(seen, Sending)
+    desk.sessions.sends = ToSend(4, **ends, which="another")  # type: ignore[arg-type]
+    no(await desk.do(push(), seen.bound()), SENDING_CHANGED)
+    assert desk.host.did == []
+
+
+async def test_whether_it_has_one_of_the_first_is_not_said() -> None:
+    desk = Desk()  # ELA does not know where it began: she can only ask about the first commits
+    desk.sessions.sends = ToSend(2, common=False, roots=("7" * 40,))
+    desk.host.wrong["holds"] = busy = ErrorMetadata(code=GITHUB_BUSY, message="busy")
+    assert await desk.look(push()) == busy
 
 
 async def test_a_commit_that_cannot_be_read_does_not_leave() -> None:
@@ -229,6 +302,53 @@ async def test_a_branch_somebody_wrote_on_is_not_touched(facts: tuple[ProjectFac
     assert desk.host.did == []
 
 
+async def test_work_that_went_back_says_so_and_blames_nobody() -> None:
+    """The branch is where ELA left it: nobody moved it, and ELA forces nothing."""
+    desk = Desk(*SENT).there("a")
+    desk.sessions.sends = ToSend(1, goes_on=False)
+    found = await desk.look(push("b"))
+    no(found, GITHUB_REFUSED, "does not go on from what ELA sent there")
+    assert isinstance(found, ErrorMetadata) and "somebody" not in found.message
+
+
+@pytest.mark.parametrize("trade", [LegTrade.PUSH, LegTrade.PULL_REQUEST, LegTrade.CHECKS])
+@pytest.mark.parametrize("name", ["me/other", None])
+async def test_what_the_user_named_meanwhile_is_not_where_the_yes_was(
+    trade: LegTrade, name: str | None
+) -> None:
+    """Between the step and its leg the user named another repository: a policy for the first is no
+    policy for that one."""
+    named = RepositoryNamed(repository=name, by="tommaso")
+    desk = Desk(*OPEN, named).there("a")
+    desk.host.name = "me/other"
+    move = Leg(trade, "opus", 1, commit=commit("b"), session=False)
+    no(await desk.do(move), SENDING_CHANGED)
+    assert (desk.host.asked, desk.host.did) == ([], [])
+
+
+async def test_one_that_became_public_while_the_pack_was_made_gets_nothing(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    desk = Desk()
+    packed = desk.sessions.packed
+
+    async def meanwhile(*asked: Any) -> bytes | ErrorMetadata:
+        desk.host.private = False
+        return await packed(*asked)
+
+    monkeypatch.setattr(desk.sessions, "packed", meanwhile)
+    no(await desk.agreed(push()), SENDING_CHANGED)
+    desk.host.private = True
+
+    async def and_then_github_is_gone(*asked: Any) -> bytes | ErrorMetadata:
+        desk.host.wrong["repository"] = ErrorMetadata(code=NO_NETWORK, message="gone")
+        return await packed(*asked)
+
+    monkeypatch.setattr(desk.sessions, "packed", and_then_github_is_gone)
+    no(await desk.agreed(push()), NO_NETWORK)
+    assert desk.host.did == []
+
+
 async def test_what_is_there_already_is_not_sent_again() -> None:
     """A crash between the push and its fact."""
     desk = Desk().there("a")
@@ -253,6 +373,32 @@ async def test_a_stop_right_before_it_sends_nothing() -> None:
     desk = Desk()
     desk.stopped = STOPPED
     assert await desk.agreed(push()) == STOPPED and desk.host.did == []
+
+
+@pytest.mark.parametrize("call", ["push", "open_pull", "set_words"])
+async def test_a_stop_takes_back_what_is_on_its_way(
+    monkeypatch: pytest.MonkeyPatch, call: str
+) -> None:
+    """What was said to stop does not go on for ten minutes; it may have arrived all the same, and
+    the leg after this one finds it there."""
+    desk = Desk(*(OPEN if call == "set_words" else SENT)).there("a")
+    if call == "set_words":
+        desk.host.pulls = [RemotePull(7, True, "t", commit("a"))]
+    desk.sessions.waiting, taken_back = asyncio.Event(), []
+
+    async def without_an_end(*asked: Any) -> None:
+        try:
+            await asyncio.Event().wait()
+        finally:
+            taken_back.append(call)
+
+    monkeypatch.setattr(desk.host, call, without_an_end)
+    going = asyncio.create_task(desk.agreed(push("b") if call == "push" else pull()))
+    while not desk.sessions.waited:
+        await asyncio.sleep(0)
+    await desk.sessions.stop(PROJECT.id)
+    no(await asyncio.wait_for(going, 5), SESSION_STOPPED)
+    assert taken_back == [call]
 
 
 @pytest.mark.parametrize("private", [True, False])
@@ -294,7 +440,7 @@ async def test_a_pull_request_is_opened_into_the_main_branch_with_ela_s_words() 
     desk = Desk(*SENT).there("a")
     seen = await desk.look(pull())
     assert isinstance(seen, Sending)
-    assert seen.does.startswith(f"opens a pull request of {BRANCH} into main, in the private")
+    assert seen.does.startswith(f"opens a pull request of {BRANCH} into «main», in the private")
     found = await desk.agreed(pull())
     assert found == PullRequestSet(
         repository="me/page", pull_request=1, opened=True, ready=False, before=None
@@ -302,6 +448,39 @@ async def test_a_pull_request_is_opened_into_the_main_branch_with_ela_s_words() 
     title, body = desk.host.words[1]
     assert title.startswith(IN_PROGRESS) and "Tappe finite: 1 di 2" in body
     assert "Una pagina" not in body and "Il conto" not in body
+
+
+async def test_the_name_of_the_main_branch_is_shown_and_does_nothing() -> None:
+    desk = Desk(*SENT).there("a")
+    desk.host.default = "ma\u202ein\n"
+    seen = await desk.look(pull())
+    assert isinstance(seen, Sending)
+    assert "\u202e" not in seen.does and "\n" not in seen.does and "into «ma" in seen.does
+
+
+async def test_one_of_somebody_else_is_told_and_left_as_it_is() -> None:
+    """Its title and its text are somebody's words, and the yes to the whole is not asked of it."""
+    theirs = RemotePull(4, True, "Le ore del negozio", commit("a"))
+    desk = Desk(*SENT).there("a")
+    desk.host.pulls = [theirs]
+    sent = await desk.agreed(push("b"))
+    assert (sent.pull_request, sent.by_ela, sent.ready) == (4, False, True)
+    desk = Desk(*SENT).there("a")
+    desk.host.pulls = [theirs]
+    seen = await desk.look(pull())
+    assert isinstance(seen, Sending) and "somebody else opened" in seen.does
+    found = await desk.agreed(pull())
+    assert (found.pull_request, found.by_ela, found.opened, found.open) == (4, False, False, True)
+    assert desk.host.did == []
+
+
+async def test_the_push_says_what_the_title_of_ela_s_says_there() -> None:
+    desk = Desk(*OPEN).there("a")
+    for title, ready in ((f"{IN_PROGRESS}Le ore", False), ("Le ore", True)):
+        desk.host.pulls = [RemotePull(7, True, title, commit("a"))]
+        sent = await desk.agreed(push("b"))
+        assert (sent.pull_request, sent.by_ela, sent.ready) == (7, True, ready)
+        desk.there("a")
 
 
 async def test_the_one_that_was_closed_is_named_by_the_one_that_follows() -> None:
@@ -322,8 +501,19 @@ async def test_the_mark_goes_with_the_yes_to_the_whole() -> None:
     assert not desk.host.words[7][0].startswith(IN_PROGRESS)
     seen = await desk.look(pull())
     assert isinstance(seen, Sending) and seen.does.startswith("writes «[in lavoro]»")
+    assert "if you say no" not in seen.does
     assert not (await desk.agreed(pull())).ready
     assert desk.host.words[7][0].startswith(IN_PROGRESS)
+
+
+async def test_the_mark_that_comes_back_says_what_a_no_would_do() -> None:
+    """Its title says that the work is over: with a no nothing can leave under it."""
+    over = (*OPEN, *pulled(6, opened=False, ready=True))
+    desk = Desk(*over).there("a")
+    desk.host.pulls = [RemotePull(7, True, "Il lavoro di ELA su un progetto", commit("a"))]
+    seen = await desk.look(pull("b"))
+    assert isinstance(seen, Sending)
+    assert "if you say no nothing more goes to GitHub until you name the repository" in seen.does
 
 
 async def test_one_that_was_closed_is_not_opened_again_nor_written() -> None:
@@ -345,6 +535,22 @@ async def test_the_branch_is_not_at_what_was_pushed_and_no_word_is_written(
     if letter is not None:
         desk.there(letter)
     no(await desk.look(pull()), BRANCH_MOVED)
+
+
+@pytest.mark.parametrize("letter", [None, "e"])
+async def test_where_the_branch_is_matters_only_to_what_speaks_of_its_work(
+    letter: str | None,
+) -> None:
+    """A branch that was deleted after the merge is no reason not to see that the merge was done;
+    and «[in lavoro]» is true whatever is there."""
+    desk = Desk(*OPEN)
+    if letter is not None:
+        desk.there(letter)
+    desk.host.pulls = [RemotePull(7, True, "t", commit("a"))]
+    no(await desk.look(pull(ready=True)), BRANCH_MOVED)
+    assert isinstance(await desk.look(pull()), Sending)
+    desk.host.closes()
+    assert not (await desk.agreed(pull(ready=True))).open
 
 
 @pytest.mark.parametrize("call", ["open_pull", "set_words"])
@@ -398,6 +604,32 @@ async def test_a_check_that_never_comes_is_neither_a_yes_nor_a_no() -> None:
     assert found.absent == (f"{CI.path}: it starts there, and no run of it appeared",)
 
 
+async def test_what_only_the_main_branch_has_is_waited_for_too() -> None:
+    """GitHub starts the workflows of a pull request from the two branches together."""
+    desk = Desk(*OPEN).there("a")
+    desk.host.starting = (Workflow("only.yml", Starts.NO, Starts.YES),)
+    desk.sessions.meanwhile = lambda: desk.clock.advance(timedelta(minutes=30))
+    found = await desk.do(CHECKS)
+    assert found.says is RemoteSays.NOT_STARTED and found.absent[0].startswith("only.yml: ")
+    desk.host.wrong["workflows"] = busy = ErrorMetadata(code=GITHUB_BUSY, message="busy")
+    assert await desk.do(CHECKS) == busy
+
+
+async def test_a_look_is_of_the_moment_it_was_asked(monkeypatch: pytest.MonkeyPatch) -> None:
+    """The Mac slept while GitHub answered: what it said is of before."""
+    desk = Desk(*OPEN).there("a")
+    desk.sessions.starting = (CI,)
+    both = (run("success"), run("success", "pull_request", 2))
+    looks = [(), both]
+
+    async def slowly(*asked: Any) -> tuple[RemoteRun, ...]:
+        desk.clock.advance(timedelta(hours=3))
+        return looks.pop(0)
+
+    monkeypatch.setattr(desk.host, "runs", slowly)
+    assert (await desk.do(CHECKS)).says is RemoteSays.PASSED and looks == []
+
+
 async def test_the_hour_goes_on_from_the_push_through_a_restart() -> None:
     desk = Desk(*OPEN).there("a")
     desk.sessions.starting = (CI,)
@@ -418,6 +650,15 @@ async def test_the_jobs_that_said_no_are_named_and_not_without_end() -> None:
     desk.host.jobs = {1: ("x" * 900,)}
     found = await desk.do(CHECKS)
     assert len(found.failed[0]) == 300 and found.failed[1] == CI.path
+
+
+async def test_the_name_of_a_workflow_that_said_no_is_one_line() -> None:
+    desk = Desk(*OPEN).there("a")
+    strange = replace(run("failure"), workflow="a\u202e\n\udcff" + "è" * 900 + ".yml")
+    desk.host.running, desk.host.jobs = [(strange,)], {1: ("tests: run them",)}
+    (line,) = (await desk.do(CHECKS)).failed
+    assert line.startswith("a") and line.endswith("tests: run them") and line.encode()
+    assert "\u202e" not in line and "\n" not in line
 
 
 @pytest.mark.parametrize("call", ["repository", "runs", "failed"])
@@ -462,3 +703,80 @@ async def test_a_stop_is_heard_while_it_waits_for_the_next_look() -> None:
 def test_the_fixture_of_the_checks_is_of_the_same_commit() -> None:
     on = on_github(events((*OPEN, *ran(6, "a", RemoteSays.PASSED))), {})
     assert on is not None and on.checked is not None and on.checked.commit == CHECKS.commit
+
+
+# What the user reads first ----------------------------------------------------------------------
+
+
+async def page(desk: Desk, name: str | None = "me/page") -> Any:
+    return await desk.sender.where(PROJECT, desk.facts, name)
+
+
+STARTED = (CopyMade(commit=commit("d")), *AGREED)
+
+
+async def test_the_page_says_how_many_of_yours_its_command_would_send() -> None:
+    desk = Desk(*STARTED)
+    ends = {"yours": 3, "first": "b" * 40, "last": commit("d")}
+    desk.sessions.sends = ToSend(3, common=False, **ends)  # type: ignore[arg-type]
+    seen = await page(desk)
+    assert (seen.reason, seen.begins) == (None, commit("d"))
+    assert (seen.yours, seen.first, seen.last) == (3, "b" * 40, commit("d"))
+
+
+async def test_a_command_that_would_send_a_key_is_not_given() -> None:
+    """ELA has just seen it: once it is there, no question would ever speak of it."""
+    desk = Desk(*STARTED)
+    keys = ("b" * 40,)
+    desk.sessions.sends = ToSend(3, yours=3, first=keys[0], last=commit("d"), keys=keys)
+    for common in (False, True):
+        desk.sessions.sends = replace(desk.sessions.sends, common=common)
+        seen = await page(desk)
+        assert (seen.reason, seen.begins) == (GITHUB_REFUSED, None) and keys[0] in seen.why
+
+
+async def test_what_is_there_already_needs_no_command(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Its main branch went on, and what the work began from is under it."""
+    desk = Desk(*STARTED)
+    counting(desk, monkeypatch, commit("d"))
+    desk.host.names["refs/heads/main"] = commit("e")
+    desk.host.under = {commit("d")}
+    seen = await page(desk)
+    assert (seen.reason, seen.begins, seen.yours) == (None, None, 0)
+
+
+async def test_the_page_names_the_workflows_of_the_main_branch_too() -> None:
+    desk = Desk(*STARTED)
+    only = Workflow("only.yml", Starts.NO, Starts.YES, ("DEPLOY",))
+    desk.sessions.starting, desk.host.starting = (CI,), (only,)
+    assert (await page(desk)).workflows == (CI, only)
+
+
+async def test_before_there_is_a_name_or_a_copy_the_page_says_what_it_can() -> None:
+    desk = Desk(*AGREED)
+    seen = await page(desk, None)
+    assert (seen.repository, seen.workflows, seen.reason) == (None, None, None)
+    seen = await page(desk)
+    assert seen.repository is not None and (seen.workflows, seen.begins) == (None, None)
+
+
+async def test_whether_it_has_one_of_the_first_is_not_said_on_the_page(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    desk = Desk(*STARTED)
+    desk.sessions.sends = ToSend(2, common=False, roots=("7" * 40,))
+    holds, busy = desk.host.holds, ErrorMetadata(code=GITHUB_BUSY, message="busy")
+
+    async def only_where_it_began(name: str, branch: str, one: str) -> bool | ErrorMetadata:
+        return await holds(name, branch, one) if one == commit("d") else busy
+
+    monkeypatch.setattr(desk.host, "holds", only_where_it_began)
+    assert (await page(desk)).reason == GITHUB_BUSY
+
+
+@pytest.mark.parametrize("call", ["repository", "workflows", "heads", "holds"])
+async def test_what_github_does_not_say_is_said_on_the_page(call: str) -> None:
+    desk = Desk(*STARTED)
+    desk.sessions.sends = ToSend(1, common=False, roots=("7" * 40,))
+    desk.host.wrong[call] = ErrorMetadata(code=GITHUB_BUSY, message="busy")
+    assert (await page(desk)).reason == GITHUB_BUSY

@@ -278,12 +278,13 @@ class Copies:
             raise Refused(WORK_REFUSED, str(error)) from None
 
     async def workflows(
-        self, commit: str | None, branch: str, base: str, stop: Halt
+        self, commit: str | None, branch: str, base: str, there: Sequence[Workflow], stop: Halt
     ) -> tuple[Workflow, ...]:
-        """The workflows of ``commit``, or of the last work that was taken out."""
+        """The workflows of ``commit``, or of the last work that was taken out, with the ones
+        ``base`` has ``there``."""
         names = await self._read_names(stop)
         at = commit or names.get(WORK, names[BASE])
-        return await workflows_of(self._shop, at, branch, base, stop)
+        return await workflows_of(self._shop, at, branch, base, there, stop)
 
     async def to_send(
         self, commit: str, there: Sequence[str], at: str | None, stop: Halt

@@ -7,7 +7,7 @@ import time
 
 import pytest
 
-from ela.infrastructure.github.workflows import EVERY, workflow_of
+from ela.infrastructure.github.workflows import EVERY, together, workflow_of
 from ela.ports import Starts, Workflow
 from tests.infrastructure.github.conftest import BRANCH
 
@@ -157,3 +157,16 @@ def test_a_file_that_repeats_itself_does_not_keep_ela_busy() -> None:
 )
 def test_the_secrets_it_names(said: str, names: tuple[str, ...]) -> None:
     assert read(f"on: push\nenv:\n  X: '{said}'" if "$" in said else said).secrets == names
+
+
+def test_a_pull_request_starts_the_workflows_of_the_two_branches_together() -> None:
+    """GitHub runs them on the merge of the two: one that is only on the main branch starts too."""
+    ours = [Workflow("ci.yml", YES, YES), Workflow("lint.yml", NO, YES)]
+    there = [Workflow("lint.yml", YES, NO, ("X",)), Workflow("only.yml", YES, YES, ("DEPLOY",))]
+
+    assert together(ours, there) == (
+        ours[0],
+        Workflow("lint.yml", NO, PERHAPS, ("X",)),
+        Workflow("only.yml", NO, YES, ("DEPLOY",)),
+    )
+    assert together(ours, ours) == tuple(ours) and together((), ()) == ()

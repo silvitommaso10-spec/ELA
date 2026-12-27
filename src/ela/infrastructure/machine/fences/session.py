@@ -271,11 +271,16 @@ class FencedProjectSession:
         return await self._gesture(project, looked, prepared=True)
 
     async def workflows(
-        self, project: ProjectId, commit: str | None, branch: str, base: str
+        self,
+        project: ProjectId,
+        commit: str | None,
+        branch: str,
+        base: str,
+        there: Sequence[Workflow],
     ) -> tuple[Workflow, ...] | ErrorMetadata:
         copies = self._copies(project)
         return await self._gesture(
-            project, lambda stop: copies.workflows(commit, branch, base, stop)
+            project, lambda stop: copies.workflows(commit, branch, base, there, stop)
         )
 
     async def to_send(
@@ -904,7 +909,12 @@ class NoProjects:
         return self._error
 
     async def workflows(
-        self, project: ProjectId, commit: str | None, branch: str, base: str
+        self,
+        project: ProjectId,
+        commit: str | None,
+        branch: str,
+        base: str,
+        there: Sequence[Workflow],
     ) -> tuple[Workflow, ...] | ErrorMetadata:
         return self._error
 

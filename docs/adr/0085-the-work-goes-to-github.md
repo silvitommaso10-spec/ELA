@@ -112,7 +112,7 @@ Port introdotti:
 
 | Port | Spec | Modalità | Membri |
 |---|---|---|---|
-| `CodeHost` | §24, §29 | async | `repository`, `has`, `heads`, `push`, `pull`, `open_pull`, `set_words`, `runs`, `failed` |
+| `CodeHost` | §24, §29 | async | `repository`, `has`, `holds`, `heads`, `push`, `pull`, `open_pull`, `set_words`, `workflows`, `runs`, `failed` |
 
 Port estesi:
 
@@ -137,12 +137,13 @@ e **se uno ha la forma di una chiave non esce niente**: ELA ne dice gli id, e ma
 
 **Quanti sono si conta per eccesso.** ELA sa ciò che ha: se là c'è un branch con una testa che lei non conosce, non può dire che cosa ne discende, e conta come mancanti anche commit che forse là ci sono. Dice più di ciò che esce, mai meno.
 
-**Una policy non basta in due casi**, e allora ELA chiede lo stesso e dice perché:
+**Una policy non basta in tre casi**, e allora ELA chiede lo stesso e dice perché:
 
 | Quando | Perché |
 |---|---|
 | il repository è pubblico | ciò che ci va lo legge chiunque (decisione 156) |
 | là mancano ancora commit dell'utente | escono con questo push, e nessuno ne ha chiesto (decisione 155) |
+| un commit di una sessione ha la forma di una chiave | il controllo di ELA ha guardato il lavoro come finisce, e con lui esce anche ciò che una sessione ha messo e poi tolto |
 
 Lo dice **il tool**, in un campo nuovo di `Prospect`, `beyond`; e una capability che lo può dire lo dichiara nei suoi termini, `may_be_beyond`. Per quella l'executor chiede `prospect_covered` prima di spendere un uso, a qualunque livello, e se la risposta è `beyond` va a chiedere all'utente invece di fallire. **La
 seconda difesa è nella gamba**: senza una domanda, rilegge, e se una policy non basta rifiuta. Verso un repository pubblico una policy non nasce nemmeno.

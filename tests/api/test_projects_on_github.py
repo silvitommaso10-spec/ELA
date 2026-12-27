@@ -55,7 +55,7 @@ async def served(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> AsyncIterat
     await create_schema(database_url(tmp_path))
     async with serving(monkeypatch) as one:
         one.host.names = {"refs/heads/main": commit("a")}
-        one.host.known = {commit("a")}
+        one.host.known, one.host.under = {commit("a")}, {commit("a")}
         one.sessions.commits = [TakenWork(at * 40) for at in "123456789"]
         yield one
 
@@ -149,13 +149,14 @@ async def test_where_nothing_of_the_project_is_the_page_has_the_command_that_put
 ) -> None:
     project = await proposed(served)
     served.sessions.sends = ToSend(1, common=False, roots=(commit("a"),))
-    served.host.known.clear()
+    served.host.names.clear()
+    served.host.under.clear()
     began = (await shown(served, project, f"/repository?name={REPOSITORY}"))["begin"]
     words = shlex.split(began)
     assert words[0] == "git" and UUID(project).hex in words[1]
     assert words[-3:-1] == ["push", f"https://github.com/{REPOSITORY}.git"]
     assert words[-1] == f"{commit('a')}:refs/heads/main"
-    served.host.known.add(commit("a"))
+    served.host.under.add(commit("a"))
     assert (await shown(served, project, f"/repository?name={REPOSITORY}"))["begin"] is None
 
 

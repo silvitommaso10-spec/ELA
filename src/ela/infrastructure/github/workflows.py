@@ -16,10 +16,11 @@ import yaml  # type: ignore[import-untyped]
 
 from ela.ports import Starts, Workflow
 
-__all__ = ["FOLDER", "expected", "workflow_of"]
+__all__ = ["FOLDER", "MOST", "expected", "is_one", "together", "unread", "workflow_of"]
 
 FOLDER: Final = ".github/workflows"
-_MOST: Final = 200_000
+MOST: Final = 200_000
+"""How many bytes of a workflow are read."""
 _PATTERN_MOST: Final = 200
 _WILD_MOST: Final = 4
 """How many wildcards a pattern may have to be compared at all."""
@@ -39,11 +40,44 @@ def workflow_of(path: str, content: bytes, branch: str, base: str) -> Workflow:
     names = {one or other for one, other in _SECRET.findall(text)}
     if _EVERY_SECRET.search(text) is not None:
         names.add(EVERY)
-    push, pull = _starts(text, branch, base) if len(content) <= _MOST else _UNREAD
+    push, pull = _starts(text, branch, base) if len(content) <= MOST else _UNREAD
     return Workflow(path, push, pull, tuple(sorted(names)))
 
 
 _UNREAD: Final = (Starts.PERHAPS, Starts.PERHAPS)
+
+
+def is_one(name: str) -> bool:
+    """Whether GitHub takes a file of that name, in that folder, for a workflow."""
+    return name.endswith((".yml", ".yaml"))
+
+
+def unread(path: str) -> Workflow:
+    """A workflow of which ELA knows the name alone: it may start, and with everything."""
+    return Workflow(path, *_UNREAD, (EVERY,))
+
+
+def together(ours: Sequence[Workflow], there: Sequence[Workflow]) -> tuple[Workflow, ...]:
+    """The workflows of the work and the ones of the branch it goes into. **At a pull request
+    GitHub runs the two together**: one that is only ``there`` starts too, and of one that is not
+    the same in both ELA does not say which wins."""
+    known = {one.path: one for one in there}
+    mine = {one.path for one in ours}
+    return (
+        *(one if one.path not in known else _both(one, known[one.path]) for one in ours),
+        *(replace(one, push=Starts.NO) for one in there if one.path not in mine),
+    )
+
+
+def _both(ours: Workflow, there: Workflow) -> Workflow:
+    same = ours.pull_request is there.pull_request
+    return replace(
+        ours,
+        pull_request=ours.pull_request if same else Starts.PERHAPS,
+        secrets=tuple(sorted({*ours.secrets, *there.secrets})),
+    )
+
+
 _STARTS_NOTHING: Final = re.compile(
     rb"\[(?:skip ci|ci skip|no ci|skip actions|actions skip)\]|^skip-checks: ?true\s*$",
     re.IGNORECASE | re.MULTILINE,

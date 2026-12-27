@@ -405,7 +405,7 @@ async def test_a_yes_said_right_before_a_restart_is_walked_after_it() -> None:
     ("what", "code"),
     [
         (ToSend(3, yours=2, first="f" * 40, last="e" * 40, keys=("e" * 40,)), GITHUB_REFUSED),
-        (ToSend(1, goes_on=False), BRANCH_MOVED),
+        (ToSend(1, goes_on=False), GITHUB_REFUSED),
         (ToSend(1, common=False, roots=("d" * 40,)), GITHUB_REFUSED),
     ],
     ids=["a key", "it does not go on", "nothing in common"],
@@ -542,7 +542,8 @@ async def test_the_checks_of_the_commit_say_yes_and_the_stage_is_closed() -> Non
     await through(this, project)
     checked = [one for one in await this.facts(project) if isinstance(one, RemoteChecked)]
     assert [one.says for one in checked[:1]] == [RemoteSays.PASSED]
-    assert this.sessions.waited[:2] == [20.0, 20.0]
+    # Beside the push and the pull request it only waits for a stop: these are the looks.
+    assert [one for one in this.sessions.waited if one < 60] == [20.0, 20.0]
     assert this.sessions.read_for[0] == (commit("2"), f"ela/{project}", "main")
 
 
@@ -600,8 +601,8 @@ async def test_the_repository_changes_while_the_question_is_composed(
     await this.says(project, HERE)
     pull, other = this.host.pull, RepositoryNamed(repository="me/other", by=TOMMASO.id)
 
-    async def meanwhile(name: str, branch: str) -> Any:
-        found = await pull(name, branch)
+    async def meanwhile(name: str, *asked: str) -> Any:
+        found = await pull(name, *asked)
         if name == "me/page":
             await this.room.take(project, other, TOMMASO)
             this.host.name = "me/other"

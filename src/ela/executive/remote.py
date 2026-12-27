@@ -10,7 +10,7 @@ person, and «fixes» closes what somebody else opened.
 from __future__ import annotations
 
 from collections.abc import Iterable, Mapping, Sequence
-from dataclasses import dataclass, replace
+from dataclasses import dataclass
 from datetime import datetime, timedelta
 from typing import Final
 
@@ -56,6 +56,7 @@ __all__ = [
     "branch_of",
     "chosen",
     "judged",
+    "name_of",
     "of_ela",
     "on_github",
     "over_with",
@@ -63,7 +64,6 @@ __all__ = [
     "pushed_last",
     "says_over",
     "sending_asked",
-    "together",
 ]
 
 START_IN: Final = timedelta(minutes=10)
@@ -317,23 +317,6 @@ _PATH_CHARS: Final = 100
 """How much of the name of a workflow is told: with ELA's words it is one line of a fact."""
 
 
-def together(ours: Sequence[Workflow], there: Sequence[Workflow]) -> tuple[Workflow, ...]:
-    """The workflows of the work and the ones of the branch it goes into. **At a pull request
-    GitHub runs the two together**: one that is only ``there`` starts too, and of one that is not
-    the same in both ELA does not say which wins."""
-    known = {one.path: one.pull_request for one in there}
-    mine = {one.path for one in ours}
-    return (
-        *(
-            one
-            if known.get(one.path, one.pull_request) is one.pull_request
-            else replace(one, pull_request=Starts.PERHAPS)
-            for one in ours
-        ),
-        *(replace(one, push=Starts.NO) for one in there if one.path not in mine),
-    )
-
-
 def judged(
     workflows: Sequence[Workflow],
     runs: Iterable[RemoteRun],
@@ -359,7 +342,7 @@ def judged(
         return None
     quiet = {one.workflow for one in here.values() if one.conclusion in _NOTHING}
     absent = tuple(
-        f"{_shown(path)}: {what}"
+        f"{name_of(path)}: {what}"
         for some, what in (
             ({path for path, _ in missing}, "it starts there, and no run of it appeared"),
             ({path for path, _ in unsure}, _NOT_KNOWN),
@@ -374,7 +357,7 @@ def judged(
 _NOT_KNOWN: Final = "no run of it that ELA counts appeared, and ELA cannot tell whether one had to"
 
 
-def _shown(path: str) -> str:
+def name_of(path: str) -> str:
     """The name of a file of the project's, in one line that a fact can hold."""
     said = visible(path.encode(errors="replace").decode(), lines=False)
     return said if len(said) <= _PATH_CHARS else f"{said[: _PATH_CHARS - 1]}…"

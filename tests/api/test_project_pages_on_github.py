@@ -53,7 +53,7 @@ async def served(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> AsyncIterat
     await create_schema(database_url(tmp_path))
     async with serving(monkeypatch) as one:
         one.host.names = {"refs/heads/main": commit("a")}
-        one.host.known = {commit("a")}
+        one.host.known, one.host.under = {commit("a")}, {commit("a")}
         one.sessions.commits = [TakenWork(at * 40) for at in "123456789"]
         yield one
 
@@ -100,7 +100,8 @@ async def test_the_page_says_what_would_start_there_and_what_to_put_there_first(
     project = await proposed(served)
     asked = {"id": project, "name": REPOSITORY}
     served.sessions.sends = ToSend(1, common=False, roots=(commit("a"),))
-    served.host.known.clear()
+    served.host.names.clear()
+    served.host.under.clear()
     said = markup.parse(await page(mac, "/console/project/repository", **asked)).text()
     assert NO_WORKFLOWS in said
     assert f"push https://github.com/{REPOSITORY}.git {commit('a')}:refs/heads/main" in said

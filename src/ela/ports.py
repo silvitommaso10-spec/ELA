@@ -4550,15 +4550,19 @@ class WorkSeen:
 class ToSend:
     """What would leave with a commit, for a repository that has some already (M14.7, ADR 0085 §4),
     read from ELA's own repository. ``commits`` is how many it has not, and ``yours`` how many of
-    those were there **before ELA began**: ``first`` and ``last`` are the ends of them. ``keys``
+    those were there **before ELA began**: ``first`` and ``last`` are the ends of them, and
+    ``which`` stands for every one, so that another list of as many is not taken for this. ``keys``
     names the commits of yours that carry the shape of a key, in a file, in a name or in their
-    words. ``goes_on`` is whether the commit goes on from where the branch is."""
+    words, and ``with_keys`` the others that do. ``goes_on`` is whether the commit goes on from
+    where the branch is."""
 
     commits: int
     yours: int = 0
     first: str | None = None
     last: str | None = None
+    which: str = ""
     keys: tuple[str, ...] = ()
+    with_keys: tuple[str, ...] = ()
     goes_on: bool = True
     common: bool = True
     """Whether one of the commits that are there is of this history too, as far as ELA can see; when
@@ -4570,8 +4574,8 @@ class ToSend:
 class Sending:
     """What a leg would do on GitHub, read now: what the question says, and what the yes is bound
     to (M14.7, ADR 0085 §4). ``does`` is ELA's sentence; ``commits`` how many the repository has
-    not, ``yours`` how many of them were there before ELA began, with the first and the last;
-    ``beyond`` why a policy of the user's is not enough for this one."""
+    not, ``yours`` how many of them were there before ELA began, with the first and the last, and
+    ``which`` for all of them; ``beyond`` why a policy of the user's is not enough for this one."""
 
     repository: str
     private: bool
@@ -4582,6 +4586,7 @@ class Sending:
     yours: int = 0
     first: str | None = None
     last: str | None = None
+    which: str = ""
     beyond: str | None = None
 
     def bound(self) -> dict[str, JsonValue]:
@@ -4595,6 +4600,7 @@ class Sending:
             "yours": self.yours,
             "first": self.first,
             "last": self.last,
+            "which": self.which,
         }
 
 
@@ -4726,10 +4732,16 @@ class ProjectSession(Protocol):
         only read, and only proposed to the user."""
 
     async def workflows(
-        self, project: ProjectId, commit: str | None, branch: str, base: str
+        self,
+        project: ProjectId,
+        commit: str | None,
+        branch: str,
+        base: str,
+        there: Sequence[Workflow],
     ) -> tuple[Workflow, ...] | ErrorMetadata:
         """The workflows of ``commit`` — of the last work there is, with ``None`` — and whether they
-        start for ``branch`` and for its pull request into ``base``."""
+        start for ``branch`` and for its pull request into ``base``, together with the ones
+        ``there``, which ``base`` has."""
 
     async def to_send(
         self, project: ProjectId, commit: str, there: Sequence[str], at: str | None
@@ -4823,14 +4835,18 @@ class CodeHost(Protocol):
     async def heads(self, name: str) -> Mapping[str, str] | ErrorMetadata:
         """Every name of the repository and its commit, as git writes them."""
 
+    async def holds(self, name: str, branch: str, commit: str) -> bool | ErrorMetadata:
+        """Whether ``commit`` is in the history of ``branch``: :meth:`has` says yes also of what
+        only a copy of the repository has."""
+
     async def push(
         self, name: str, branch: str, old: str | None, new: str, pack: bytes
     ) -> ErrorMetadata | None:
         """Move ``branch`` from ``old`` — from nothing, with ``None`` — to ``new``, and touch no
         other name. :data:`BRANCH_MOVED` when it is not at ``old`` any more."""
 
-    async def pull(self, name: str, branch: str) -> RemotePull | ErrorMetadata | None:
-        """The last pull request of ``branch``: the open one, where there is one."""
+    async def pull(self, name: str, branch: str, base: str) -> RemotePull | ErrorMetadata | None:
+        """The last pull request of ``branch`` into ``base``: the open one, where there is one."""
 
     async def open_pull(
         self, name: str, branch: str, base: str, title: str, body: str
@@ -4841,6 +4857,12 @@ class CodeHost(Protocol):
         self, name: str, number: int, title: str, body: str
     ) -> ErrorMetadata | None:
         """Write the title and the text of a pull request again, and change nothing else of it."""
+
+    async def workflows(
+        self, name: str, branch: str, base: str
+    ) -> tuple[Workflow, ...] | ErrorMetadata:
+        """The workflows ``base`` has, and whether they start for ``branch`` and for its pull
+        request into it. One that cannot be read may start, and may be given every secret."""
 
     async def runs(
         self, name: str, branch: str, commit: str

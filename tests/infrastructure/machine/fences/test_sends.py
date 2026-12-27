@@ -3,6 +3,7 @@ git of this machine and no fence, as in ``test_looks.py``: every repository is m
 
 from __future__ import annotations
 
+import hashlib
 from collections.abc import Sequence
 from dataclasses import replace
 from pathlib import Path
@@ -52,6 +53,10 @@ def commits(folder: Path) -> list[str]:
     return git(folder, "rev-list", "--reverse", "HEAD").split()
 
 
+def of_all(these: Sequence[str]) -> str:
+    return hashlib.sha256("\n".join(these).encode()).hexdigest()
+
+
 async def worked(made: Bench, source: Path | None, *names: str) -> tuple[Copies, list[str]]:
     """A project from ``source``, with one commit of a session for each of ``names``, taken out."""
     copies = Copies(made.shop)
@@ -76,7 +81,13 @@ async def test_the_first_time_the_commits_of_the_user_leave_too(
     found = await copies.to_send(work[-1], (), None, NEVER)
 
     assert found == ToSend(
-        commits=5, yours=3, first=mine[0], last=mine[-1], common=False, roots=(mine[0],)
+        commits=5,
+        yours=3,
+        first=mine[0],
+        last=mine[-1],
+        which=of_all(mine),
+        common=False,
+        roots=(mine[0],),
     )
 
 
@@ -86,7 +97,7 @@ async def test_the_ones_that_are_there_do_not(made: Bench, tmp_path: Path) -> No
     copies, work = await worked(made, source, "a")
 
     some = await copies.to_send(work[-1], (mine[0], "f" * 40), None, NEVER)
-    assert some == ToSend(commits=3, yours=2, first=mine[1], last=mine[2])
+    assert some == ToSend(commits=3, yours=2, first=mine[1], last=mine[2], which=of_all(mine[1:]))
     every = await copies.to_send(work[-1], (mine[-1],), None, NEVER)
     assert every == ToSend(commits=1)
     nothing = await copies.to_send(work[-1], (work[-1],), work[-1], NEVER)
@@ -212,6 +223,24 @@ async def test_a_key_that_is_on_github_already_does_not_leave(made: Bench, tmp_p
     assert (found.yours, found.keys) == (1, ())
 
 
+async def test_a_key_in_a_commit_of_a_session_is_told_apart(made: Bench, tmp_path: Path) -> None:
+    """What the check looked at is the work as it ends: a commit in the middle leaves too."""
+    source = a_folder(tmp_path)
+    copies, _ = await worked(made, source, "a")
+    copy = made.shop.places.copy
+    held = committed(copy, "settings", f"key = {a_key()}\n")
+    git(copy, "rm", "-q", "settings")
+    git(copy, "commit", "-q", "-m", "it is gone")
+    end = commits(copy)[-1]
+    assert (await copies.take_out(NEVER)).commit == end
+
+    found = await copies.to_send(end, (), None, NEVER)
+    assert (found.keys, found.with_keys) == ((), (held,))
+    found = await copies.to_send(end, (commits(source)[-1],), None, NEVER)
+    assert (found.yours, found.with_keys) == (0, (held,))
+    assert (await copies.to_send(end, (held,), None, NEVER)).with_keys == ()
+
+
 async def test_a_long_history_is_looked_at_some_at_a_time(
     made: Bench, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -323,15 +352,15 @@ async def test_the_workflows_of_the_work(made: Bench, tmp_path: Path) -> None:
     copies = Copies(made.shop)
     opened = await copies.open(source, NEVER)
 
-    found = await copies.workflows(None, BRANCH, "main", NEVER)
+    found = await copies.workflows(None, BRANCH, "main", (), NEVER)
 
     assert found == tuple(
         Workflow(f".github/workflows/{name}", Starts.YES, Starts.NO, ("A",))
         for name in ("ci.yml", "two.yaml")
     )
-    assert await copies.workflows(opened.commit, BRANCH, "main", NEVER) == found
+    assert await copies.workflows(opened.commit, BRANCH, "main", (), NEVER) == found
     first = commits(source)[0]
-    assert await copies.workflows(first, BRANCH, "main", NEVER) == ()
+    assert await copies.workflows(first, BRANCH, "main", (), NEVER) == ()
 
 
 @pytest.mark.parametrize(
@@ -358,11 +387,43 @@ async def test_a_commit_that_tells_github_to_start_nothing_hides_no_check(
     copies = Copies(made.shop)
     opened = await copies.open(source, NEVER)
 
-    may, never = await copies.workflows(opened.commit, BRANCH, "main", NEVER)
+    may, never = await copies.workflows(opened.commit, BRANCH, "main", (), NEVER)
     assert (may.push, may.pull_request) == (Starts.YES, Starts.NO)
     assert (never.push, never.pull_request) == (Starts.NO, Starts.NO)
-    (before,) = await copies.workflows(commits(source)[1], BRANCH, "main", NEVER)
+    (before,) = await copies.workflows(commits(source)[1], BRANCH, "main", (), NEVER)
     assert before.push is Starts.PERHAPS
+
+
+async def test_what_the_main_branch_would_start_is_expected_too(
+    made: Bench, tmp_path: Path
+) -> None:
+    source = a_folder(tmp_path, many=1)
+    plain = commits(source)[0]
+    git(source, "commit", "--allow-empty", "--quiet", "-m", "fatto [skip ci]")
+    copies = Copies(made.shop)
+    opened = await copies.open(source, NEVER)
+    there = (Workflow("only.yml", Starts.YES, Starts.PERHAPS),)
+
+    (found,) = await copies.workflows(plain, BRANCH, "main", there, NEVER)
+    assert (found.push, found.pull_request) == (Starts.NO, Starts.PERHAPS)
+    (found,) = await copies.workflows(opened.commit, BRANCH, "main", there, NEVER)
+    assert (found.push, found.pull_request) == (Starts.NO, Starts.YES), "its silence is told"
+
+
+async def test_a_workflow_whose_name_is_no_text_has_one_that_is(
+    made: Bench, tmp_path: Path
+) -> None:
+    await worked(made, a_folder(tmp_path, many=1), "a")
+    archive = made.shop.places.archive
+    held = f"100644 blob {git(archive, 'hash-object', '-w', '--stdin', typed='on: push')}"
+    for name in ('"\\377.yml"', "workflows", ".github"):  # as git writes a byte that is no letter
+        held = f"040000 tree {git(archive, 'mktree', typed=f'{held}\t{name}' + chr(10))}"
+    commit = git(archive, "commit-tree", held.split()[-1], "-m", "strange")
+
+    (found,) = await sends.workflows_of(made.shop, commit, BRANCH, "main", (), NEVER)
+
+    assert found.push is Starts.YES
+    assert found.path.encode(), "it can be written, and shown"
 
 
 # --- a git that does not answer -----------------------------------------------------------------
@@ -402,7 +463,7 @@ async def test_a_git_that_does_not_say_is_never_a_nothing(
         await sends.to_send(shop, mine[-1], work[1], (mine[0],), None, NEVER)
         await sends.to_send(shop, mine[-1], work[1], there, work[0], NEVER)
         await sends.pack_of(shop, work[1], there, NEVER, most=10**9)
-        await sends.workflows_of(shop, work[1], BRANCH, "main", NEVER)
+        await sends.workflows_of(shop, work[1], BRANCH, "main", (), NEVER)
 
     every = Fails(made, 0, how)
     await everything(every)

@@ -21,6 +21,7 @@ from collections.abc import Mapping
 from datetime import datetime
 from pathlib import Path
 from typing import Any, Final
+from urllib.parse import quote
 
 import httpx
 from pydantic import SecretStr
@@ -28,6 +29,7 @@ from pydantic import SecretStr
 from ela.domain import GITHUB, LINE_CHARS, REPOSITORY_PATTERN, ErrorMetadata, visible
 from ela.infrastructure.github.key import read_key
 from ela.infrastructure.github.wire import NotGit, answer_of, names_of, to_move
+from ela.infrastructure.github.workflows import FOLDER, MOST, is_one, unread, workflow_of
 from ela.ports import (
     BRANCH_MOVED,
     GITHUB_BUSY,
@@ -37,6 +39,7 @@ from ela.ports import (
     RemotePull,
     RemoteRepository,
     RemoteRun,
+    Workflow,
 )
 
 __all__ = ["OURS", "GitHubHost"]
@@ -51,6 +54,9 @@ _PACK_SECONDS: Final = 600.0
 """How long a request may take, and one that carries a pack."""
 _READ_MOST: Final = 20_000_000
 _PAGE: Final = 100
+_WORKFLOWS_READ: Final = 40
+"""How many workflows of the main branch are read, one request each: of the others ELA says that
+they may start."""
 _PUSHED: Final = "application/x-git-receive-pack-request"
 _EVENTS: Final = frozenset({"push", "pull_request"})
 _WENT_WRONG: Final = frozenset({"failure", "timed_out", "startup_failure"})
@@ -106,6 +112,23 @@ class GitHubHost:
             return failed.error
         return answer.status_code == httpx.codes.OK
 
+    async def holds(self, name: str, branch: str, commit: str) -> bool | ErrorMetadata:
+        # The files that differ are on the first page alone, and nobody reads them.
+        asked = {"per_page": "1", "page": "2"}
+        try:
+            both = f"{_commit(commit)}...{quote(branch, safe='', errors='replace')}"
+            road = f"{_API}/repos/{_named(name)}/compare/{both}"
+            answer = await self._ask("GET", road, params=asked, allowed=(404, 409, 422))
+            if not answer.is_success:
+                await self._read(f"/repos/{_named(name)}")  # as above
+                return False
+            how = _field(_json(answer), "status")
+            if how not in ("ahead", "identical", "behind", "diverged"):
+                raise _unread()
+        except _Failed as failed:
+            return failed.error
+        return how in ("ahead", "identical")
+
     async def heads(self, name: str) -> Mapping[str, str] | ErrorMetadata:
         try:
             return await self._heads(name)
@@ -153,10 +176,10 @@ class GitHubHost:
 
     # --- the pull request -----------------------------------------------------------------------
 
-    async def pull(self, name: str, branch: str) -> RemotePull | ErrorMetadata | None:
+    async def pull(self, name: str, branch: str, base: str) -> RemotePull | ErrorMetadata | None:
         owner = _named(name).partition("/")[0]
         asked = {
-            **{"head": f"{owner}:{branch}", "state": "all", "sort": "created"},
+            **{"head": f"{owner}:{branch}", "base": base, "state": "all", "sort": "created"},
             **{"direction": "desc", "per_page": str(_PAGE)},
         }
         try:
@@ -164,7 +187,8 @@ class GitHubHost:
             found = [
                 _pull(one)
                 for one in _list(_json(answer))
-                if _of(one, "head", "ref") == branch and _is(_of(one, "head", "repo"), name)
+                if (_of(one, "head", "ref"), _of(one, "base", "ref")) == (branch, base)
+                and _is(_of(one, "head", "repo"), name)
             ]
         except _Failed as failed:
             return failed.error
@@ -196,6 +220,36 @@ class GitHubHost:
         return None
 
     # --- the checks -----------------------------------------------------------------------------
+
+    async def workflows(
+        self, name: str, branch: str, base: str
+    ) -> tuple[Workflow, ...] | ErrorMetadata:
+        road = f"/repos/{_named(name)}/contents/{FOLDER}"
+        at = {"ref": base}
+        try:
+            answer = await self._ask("GET", f"{_API}{road}", params=at, allowed=(404,))
+            if not answer.is_success:
+                await self._read(f"/repos/{_named(name)}")  # it may be of the whole repository
+                return ()
+            found: list[Workflow] = []
+            for one in _list(_json(answer)):
+                called, kind, size = (_field(one, it) for it in ("name", "type", "size"))
+                if not isinstance(called, str) or "/" in called:
+                    raise _unread()
+                if kind == "dir" or not is_one(called):
+                    continue
+                path = f"{FOLDER}/{called.encode(errors='replace').decode()}"
+                reads = kind == "file" and type(size) is int and size <= MOST
+                held = None
+                if reads and len(found) < _WORKFLOWS_READ:
+                    whole = f"{_API}{road}/{quote(called, safe='', errors='replace')}"
+                    held = _held(await self._ask("GET", whole, params=at, allowed=(404,)))
+                found.append(
+                    unread(path) if held is None else workflow_of(path, held, branch, base)
+                )
+        except _Failed as failed:
+            return failed.error
+        return tuple(found)
 
     async def runs(
         self, name: str, branch: str, commit: str
@@ -413,6 +467,18 @@ def _list(found: Any) -> list[Any]:
     return found
 
 
+def _held(answer: httpx.Response) -> bytes | None:
+    """The bytes of a file as GitHub tells them, if it does: not of a large one."""
+    found = _json(answer) if answer.is_success else None
+    said = _field(found, "content")
+    if _field(found, "encoding") != "base64" or not isinstance(said, str):
+        return None
+    try:
+        return base64.b64decode(said)
+    except ValueError:
+        return None
+
+
 def _is(repository: Any, name: str) -> bool:
     whole = _field(repository, "full_name")
     return isinstance(whole, str) and whole.casefold() == name.casefold()
@@ -433,4 +499,9 @@ def _run(one: Any) -> RemoteRun:
         raise _unread()
     if not (conclusion is None or isinstance(conclusion, str)):
         raise _unread()
-    return RemoteRun(number, path.partition("@")[0], event, status, conclusion)
+    return RemoteRun(number, _FROM.sub(r"\1", path), event, status, conclusion)
+
+
+_FROM: Final = re.compile(r"^(.*?\.ya?ml)@.*$", re.DOTALL)
+"""A workflow, and the branch or the commit GitHub may say it took it from: a name may have an «@»
+of its own."""

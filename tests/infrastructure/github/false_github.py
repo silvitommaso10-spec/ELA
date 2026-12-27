@@ -190,7 +190,8 @@ class FalseGitHub(httpx.AsyncBaseTransport):
     # --- the rest -------------------------------------------------------------------------------
 
     def _api(self, request: httpx.Request) -> httpx.Response:
-        _, owner, name, *rest = unquote(request.url.path).strip("/").split("/")
+        road = request.url.raw_path.decode().partition("?")[0]  # a branch may have a «/» in it
+        _, owner, name, *rest = (unquote(one) for one in road.strip("/").split("/"))
         kept = self.kept.get(f"{owner}/{name}".casefold())
         if kept is None:
             return httpx.Response(404, json={"message": "Not Found"})
@@ -204,6 +205,10 @@ class FalseGitHub(httpx.AsyncBaseTransport):
                 return httpx.Response(200, headers=headers, json=_repository(kept))
             case ("GET", ["commits", commit]):
                 return self._commit(kept, commit)
+            case ("GET", ["compare", both]):
+                return self._compared(kept, *both.split("..."))
+            case ("GET", ["contents", *folder]):
+                return self._contents(kept, "/".join(folder), asked["ref"])
             case ("GET", ["pulls"]):
                 return httpx.Response(200, json=self._pulls(kept, asked))
             case ("POST", ["pulls"]):
@@ -236,16 +241,58 @@ class FalseGitHub(httpx.AsyncBaseTransport):
             code, json={"sha": commit} if code == 200 else {"message": "No commit"}
         )
 
+    def _compared(self, kept: Kept, base: str, head: str) -> httpx.Response:
+        """How ``head`` is with ``base``; it says «not found» when one of the two is not there, and
+        when they have no commit in common."""
+        both = [_whole(kept, one) for one in (base, head)]
+        if None in both or not _git_says(kept.bare, "merge-base", *map(str, both)):
+            return httpx.Response(404, json={"message": "Not Found"})
+        asks = ("rev-list", "--left-right", "--count", f"{both[0]}...{both[1]}")
+        behind, ahead = map(int, git(kept.bare, *asks).split())
+        how = (
+            ("diverged" if behind else "ahead") if ahead else ("behind" if behind else "identical")
+        )
+        return httpx.Response(200, json={"status": how, "ahead_by": ahead, "behind_by": behind})
+
+    def _contents(self, kept: Kept, path: str, ref: str) -> httpx.Response:
+        at = _whole(kept, ref)
+        if at is None:
+            return httpx.Response(404, json={"message": f"No commit found for the ref {ref}"})
+        kind = _git_says(kept.bare, "cat-file", "-t", f"{at}:{path}").strip()
+        if not kind:
+            return httpx.Response(404, json={"message": "Not Found"})
+        if kind == b"blob":
+            held = said_by_git(kept.bare, "cat-file", "blob", f"{at}:{path}")
+            there = {"type": "file", "encoding": "base64", "size": len(held)}
+            whole = base64.encodebytes(held).decode()
+            return httpx.Response(200, json={**there, "content": whole})
+        listed = []
+        for line in git(kept.bare, "ls-tree", "-l", f"{at}:{path}").splitlines():
+            (mode, what, sha, size), name = line.split("\t")[0].split(), line.split("\t")[1]
+            of_it = "dir" if what == "tree" else "symlink" if mode == "120000" else "file"
+            much = int(size) if size.isdigit() else 0
+            listed.append(
+                {"type": of_it, "size": much, "name": name, "path": f"{path}/{name}", "sha": sha}
+            )
+        return httpx.Response(200, json=listed)
+
     def _pulls(self, kept: Kept, asked: dict[str, str]) -> list[dict[str, Any]]:
         branch = asked["head"].partition(":")[2]
-        there = [one for one in kept.pulls if one["head"]["ref"] == branch]
+        there = [
+            one
+            for one in kept.pulls
+            if one["head"]["ref"] == branch
+            and one["base"]["ref"] == asked.get("base", one["base"]["ref"])
+        ]
         wanted = asked.get("state", "open")
         return [one for one in reversed(there) if wanted == "all" or one["state"] == wanted]
 
     def _opened(self, kept: Kept, body: dict[str, Any]) -> httpx.Response:
         commit = kept.at(body["head"])
         already = any(
-            one["state"] == "open" and one["head"]["ref"] == body["head"] for one in kept.pulls
+            one["state"] == "open"
+            and (one["head"]["ref"], one["base"]["ref"]) == (body["head"], body["base"])
+            for one in kept.pulls
         )
         if commit is None or kept.at(body["base"]) is None or already:
             return httpx.Response(422, json={"message": "Validation Failed"})
@@ -257,6 +304,26 @@ class FalseGitHub(httpx.AsyncBaseTransport):
         }
         kept.pulls.append(one)
         return httpx.Response(201, json=one)
+
+
+def _git_says(bare: Path, *arguments: str) -> bytes:
+    """What it says, and nothing when it says no."""
+    ran = subprocess.run(  # noqa: S603
+        ["git", "-C", str(bare), *arguments],  # noqa: S607
+        capture_output=True,
+        check=False,
+    )
+    return ran.stdout if ran.returncode == 0 else b""
+
+
+def _whole(kept: Kept, name: str) -> str | None:
+    """The commit a branch is at, or the one of that name."""
+    asks = ("rev-parse", "--verify", "--quiet", "--end-of-options")
+    for one in (f"refs/heads/{name}^{{commit}}", f"{name}^{{commit}}"):
+        found = _git_says(kept.bare, *asks, one).decode().strip()
+        if found:
+            return found
+    return None
 
 
 def _repository(kept: Kept) -> dict[str, Any]:

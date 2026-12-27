@@ -3,18 +3,21 @@
 
 **Here git has no network and no key**: it says what a repository with some commits has not, and
 packs it; who sends it is somebody else. A commit that was there before ELA began is the user's, and
-leaves with the history of the branch: it is counted, and looked at as those of a session are.
+leaves with the history of the branch: it is counted. **Every commit that leaves is looked at for
+the shape of a key**: the check of ELA's saw the work as it ends, and what a session put in and took
+out again leaves too.
 """
 
 from __future__ import annotations
 
+import hashlib
 import re
 from collections.abc import AsyncIterator, Iterable, Iterator, Sequence
 from pathlib import Path
 from typing import Final
 
 from ela.infrastructure.github.address import named_in
-from ela.infrastructure.github.workflows import FOLDER, expected, workflow_of
+from ela.infrastructure.github.workflows import FOLDER, expected, is_one, together, workflow_of
 from ela.infrastructure.machine.fences.diffs import EMPTY_TREE, READ_MOST, Unread, asked, why
 from ela.infrastructure.machine.fences.looks import has_a_key, split
 from ela.infrastructure.machine.fences.workshop import Workshop
@@ -45,24 +48,24 @@ async def origin_of(shop: Workshop, source: Path, stop: Halt) -> str | None:
 
 
 async def workflows_of(
-    shop: Workshop, commit: str, branch: str, base: str, stop: Halt
+    shop: Workshop, commit: str, branch: str, base: str, there: Sequence[Workflow], stop: Halt
 ) -> tuple[Workflow, ...]:
-    """The workflows ``commit`` carries: the files GitHub looks for, by the names it looks for."""
+    """The workflows ``commit`` carries — the files GitHub looks for, by the names it looks for —
+    with the ones ``base`` has ``there``."""
     listed = ("ls-tree", "-z", "--full-tree", commit, f"{FOLDER}/")
     found: list[tuple[str, str]] = []
     for line in (await asked(shop, listed, stop)).split(b"\0")[:-1]:
         what, path = line.split(b"\t", 1)
         _, kind, blob = what.decode().split()
-        name = path.decode(errors="surrogateescape")
-        if kind == "blob" and name.endswith((".yml", ".yaml")):
+        name = path.decode(errors="replace")
+        if kind == "blob" and is_one(name):
             found.append((name, blob))
     held = {blob: content async for blob, content in _contents(shop, [it for _, it in found], stop)}
-    if not found:
+    every = together([workflow_of(name, held[blob], branch, base) for name, blob in found], there)
+    if not every:
         return ()
     _, _, words = (await asked(shop, ("cat-file", "commit", commit), stop)).partition(b"\n\n")
-    return tuple(
-        expected(workflow_of(name, held[blob], branch, base), words) for name, blob in found
-    )
+    return tuple(expected(one, words) for one in every)
 
 
 async def to_send(
@@ -77,12 +80,15 @@ async def to_send(
         yours = []
     goes_on = at is None or (at in known and await descends(shop, at, commit, stop))
     roots = [] if known else await _roots(shop, commit, stop)
+    bad = await _with_a_key(shop, commit, known, new, stop) if new else ()
     return ToSend(
         commits=len(new),
         yours=len(yours),
         first=yours[0] if yours else None,
         last=yours[-1] if yours else None,
-        keys=await _with_a_key(shop, base, known, yours, stop) if yours else (),
+        which=hashlib.sha256("\n".join(yours).encode()).hexdigest() if yours else "",
+        keys=tuple(one for one in bad if one in yours),
+        with_keys=tuple(one for one in bad if one not in yours),
         goes_on=goes_on,
         common=bool(known),
         roots=tuple(roots),
@@ -151,31 +157,31 @@ async def descends(shop: Workshop, at: str, commit: str, stop: Halt) -> bool:
     return ran.code == 0
 
 
-# --- the commits of the user's ------------------------------------------------------------------
+# --- the shape of a key -------------------------------------------------------------------------
 
 
 async def _with_a_key(
-    shop: Workshop, base: str, known: Iterable[str], yours: Sequence[str], stop: Halt
+    shop: Workshop, commit: str, known: Iterable[str], new: Sequence[str], stop: Halt
 ) -> tuple[str, ...]:
     """Which of them carry the shape of a key: in a name, in a file or in their own words."""
     logged = ("log", "--raw", "-z", "-m", "--root", "--no-renames", "--no-abbrev", "--format=%H")
-    ran = await shop.git((*logged, "--stdin"), stop, typed=_ranged(base, known), most=READ_MOST)
+    ran = await shop.git((*logged, "--stdin"), stop, typed=_ranged(commit, known), most=READ_MOST)
     if ran.code != 0:
         raise Unread(why(ran))
     if ran.stdout.total > READ_MOST:
-        raise Unread("your commits that are not on GitHub are too many to look at")
-    carried: dict[str, set[str]] = {one: {one} for one in yours}
+        raise Unread("the commits that are not on GitHub yet are too many to look at")
+    carried: dict[str, set[str]] = {one: {one} for one in new}
     """Each object, and the commits that brought it."""
     bad: set[str] = set()
-    for commit, blob, path in _brought(ran.stdout.head):
+    for by, blob, path in _brought(ran.stdout.head):
         if has_a_key(path):
-            bad.add(commit)
+            bad.add(by)
         if blob is not None:
-            carried.setdefault(blob, set()).add(commit)
+            carried.setdefault(blob, set()).add(by)
     async for one, content in _contents(shop, tuple(carried), stop):
         if has_a_key(content):
             bad |= carried[one]
-    return tuple(one for one in yours if one in bad)
+    return tuple(one for one in new if one in bad)
 
 
 def _brought(raw: bytes) -> Iterator[tuple[str, str | None, bytes]]:

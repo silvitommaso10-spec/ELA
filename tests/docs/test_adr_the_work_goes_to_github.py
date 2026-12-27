@@ -156,14 +156,18 @@ def test_the_words_of_the_title_are_the_ones_it_writes() -> None:
 
 def test_when_a_policy_is_not_enough_has_a_row_for_each_reason_of_the_code() -> None:
     from ela.executive.sending import _beyond
-    from ela.ports import RemoteRepository
+    from ela.ports import RemoteRepository, ToSend
 
     private, public = (RemoteRepository("me/page", one, "main") for one in (True, False))
-    rows = [one for one in section(4).splitlines() if one.startswith("| il ") or "| là " in one[:5]]
+    rows = [one for one in section(4).splitlines() if one.startswith(("| il ", "| là ", "| un "))]
 
-    assert _beyond(private, 0) is None
-    assert None not in (_beyond(public, 0), _beyond(private, 1))
-    assert len(rows) == len({_beyond(public, 0), _beyond(private, 1)}) == 2
+    assert _beyond(private, None) is None and _beyond(private, ToSend(1)) is None
+    reasons = {
+        _beyond(public, None),
+        _beyond(private, ToSend(1, yours=1)),
+        _beyond(private, ToSend(1, with_keys=("a" * 40,))),
+    }
+    assert None not in reasons and len(rows) == len(reasons) == 3
 
 
 @pytest.mark.parametrize(

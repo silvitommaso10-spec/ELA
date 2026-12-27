@@ -11,9 +11,10 @@ does, so a commit is named by its id and never by what it says.
 
 from __future__ import annotations
 
-from collections.abc import Callable, Mapping, Sequence
+import asyncio
+from collections.abc import Callable, Coroutine, Mapping, Sequence
 from dataclasses import dataclass, replace
-from typing import Final
+from typing import Any, Final, TypeVar
 
 from ela.domain import (
     ELA_FIRST_COMMIT,
@@ -29,6 +30,7 @@ from ela.domain import (
     RemoteSays,
     WorkPushed,
     amount,
+    visible,
 )
 from ela.executive.moves import Leg, agreed, stages_closed
 from ela.executive.remote import (
@@ -37,9 +39,12 @@ from ela.executive.remote import (
     OnGitHub,
     branch_of,
     judged,
+    name_of,
+    of_ela,
     on_github,
     pull_words,
     pushed_last,
+    says_over,
 )
 from ela.ports import (
     BRANCH_MOVED,
@@ -65,6 +70,10 @@ LOOK_EVERY: Final = 20.0
 _FAILED_MOST: Final = 20
 """How many jobs that did not pass are named."""
 _IDS_MOST: Final = 5
+_NOBODY_ASKS_LONGER: Final = 3_600.0
+"""More than any request to GitHub may take: whoever waits for a stop meanwhile waits this long."""
+
+_Said = TypeVar("_Said")
 
 Cut = Callable[[], ErrorMetadata | None]
 """Why nothing must leave any more, asked right before it does."""
@@ -78,8 +87,10 @@ class WhereItGoes:
     ``named`` is the one they said last, and ``proposed`` the one the folder of the project calls
     its origin, which decides nothing. ``repository`` is what GitHub says of the one that was asked
     about, or ``wrong`` why the work cannot go there. ``workflows`` are the ones of the work, for
-    ELA's ``branch`` of it: ``None`` before there is a copy to read them in. ``begins`` is the
-    commit the work began from, when that repository has nothing of this work."""
+    ELA's ``branch`` of it, with the ones of the main branch there: ``None`` before there is a copy
+    to read them in. ``begins`` is the commit the work began from, when that repository has nothing
+    of this work, and ``yours`` how many commits of the user's would go there with it, from
+    ``first`` to ``last``."""
 
     branch: str
     proposed: str | None = None
@@ -88,6 +99,9 @@ class WhereItGoes:
     wrong: ErrorMetadata | None = None
     workflows: tuple[Workflow, ...] | None = None
     begins: str | None = None
+    yours: int = 0
+    first: str | None = None
+    last: str | None = None
 
     @property
     def reason(self) -> str | None:
@@ -104,9 +118,11 @@ class _Seen:
 
     sending: Sending
     base: str
-    heads: Mapping[str, str]
+    there: tuple[str, ...]
     at: str | None
     pull: RemotePull | None
+    ours: bool
+    """Whether ELA opened ``pull``: of any other the words are somebody's."""
     on: OnGitHub
     repository: RemoteRepository
 
@@ -164,28 +180,71 @@ class ProjectSender:
         began = _began(events)
         if began is None:
             return seen
-        starts = await self._sessions.workflows(project.id, None, seen.branch, found.default_branch)
+        starts = await self._starting(project.id, None, found)
         if isinstance(starts, ErrorMetadata):
             return replace(seen, wrong=starts)
         seen = replace(seen, workflows=starts)
         heads = await self._host.heads(found.name)
         if isinstance(heads, ErrorMetadata):
             return replace(seen, wrong=heads)
-        would = await self._sessions.to_send(project.id, began, _all_of(heads), None)
-        if isinstance(would, ErrorMetadata):
-            return replace(seen, wrong=would)
-        shared = await self._shared(found.name, would)
+        counted = await self._counted(project.id, began, events, found, heads, None)
+        if isinstance(counted, ErrorMetadata):
+            return replace(seen, wrong=counted)
+        would, _ = counted
+        if would.keys:  # and then no command that would put them there
+            return replace(seen, wrong=_no(GITHUB_REFUSED, _of_the_keys(would.keys)))
+        shared = await self._shared(found, would)
         if isinstance(shared, ErrorMetadata):
             return replace(seen, wrong=shared)
-        return replace(seen, begins=None if shared else began)
+        if shared:
+            return seen
+        return replace(seen, begins=began, yours=would.yours, first=would.first, last=would.last)
 
-    async def _shared(self, name: str, would: ToSend) -> bool | ErrorMetadata:
+    async def _starting(
+        self, project: ProjectId, commit: str | None, repository: RemoteRepository
+    ) -> tuple[Workflow, ...] | ErrorMetadata:
+        """The workflows GitHub would start: at a pull request, the ones of its main branch too."""
+        branch, base = branch_of(project), repository.default_branch
+        there = await self._host.workflows(repository.name, branch, base)
+        if isinstance(there, ErrorMetadata):
+            return there
+        return await self._sessions.workflows(project, commit, branch, base, there)
+
+    async def _counted(
+        self,
+        project: ProjectId,
+        commit: str,
+        events: Sequence[ProjectEvent],
+        repository: RemoteRepository,
+        heads: Mapping[str, str],
+        at: str | None,
+    ) -> tuple[ToSend, tuple[str, ...]] | ErrorMetadata:
+        """What would leave with ``commit``, and what is there already. **A commit at the end of a
+        branch may be one ELA has not**, as after every merge that was made there: before she says
+        that commits of the user's would leave, she asks whether the main branch has the last work
+        she sent, or the commit the work began from."""
+        there = tuple(sorted(set(heads.values())))
+        found = await self._sessions.to_send(project, commit, there, at)
+        for one in (pushed_last(events, repository.name), _began(events)):
+            if isinstance(found, ErrorMetadata):
+                return found
+            if one is None or one in there or (found.common and not found.yours):
+                continue
+            held = await self._host.holds(repository.name, repository.default_branch, one)
+            if isinstance(held, ErrorMetadata):
+                return held
+            if held:
+                there = (*there, one)
+                found = await self._sessions.to_send(project, commit, there, at)
+        return found if isinstance(found, ErrorMetadata) else (found, there)
+
+    async def _shared(self, repository: RemoteRepository, would: ToSend) -> bool | ErrorMetadata:
         """Whether the repository has a commit of this work: without one GitHub opens no pull
         request. Where ELA knows none of its branches, it is asked about where the work began."""
         if would.common:
             return True
         for root in would.roots:
-            known = await self._host.has(name, root)
+            known = await self._host.holds(repository.name, repository.default_branch, root)
             if known is not False:
                 return known
         return False
@@ -203,18 +262,23 @@ class ProjectSender:
         heads = await self._host.heads(repository.name)
         if isinstance(heads, ErrorMetadata):
             return heads
-        pull = await self._host.pull(repository.name, branch)
+        pull = await self._host.pull(repository.name, branch, repository.default_branch)
         if isinstance(pull, ErrorMetadata):
             return pull
         at = heads.get(f"refs/heads/{branch}")
+        ours = pull is not None and of_ela(events, repository.name, pull.number, pull.title)
+        there: tuple[str, ...] = ()
         if move.trade is LegTrade.PUSH:
-            left = pushed_last(events, repository.name)
-            sending = await self._a_push(project, move.commit, events, repository, heads, at, left)
+            counted = await self._a_push(project, move.commit, events, repository, heads, at)
+            if isinstance(counted, ErrorMetadata):
+                return counted
+            sending, there = counted
         else:
-            sending = self._a_pull(move, on, repository, branch, at, pull)
-        if isinstance(sending, ErrorMetadata):
-            return sending
-        return _Seen(sending, repository.default_branch, heads, at, pull, on, repository)
+            words = self._a_pull(move, on, repository, branch, at, pull, ours)
+            if isinstance(words, ErrorMetadata):
+                return words
+            sending = words
+        return _Seen(sending, repository.default_branch, there, at, pull, ours, on, repository)
 
     async def _a_push(
         self,
@@ -224,24 +288,23 @@ class ProjectSender:
         repository: RemoteRepository,
         heads: Mapping[str, str],
         at: str | None,
-        left: str | None,
-    ) -> Sending | ErrorMetadata:
-        if at is not None and at not in (left, commit):
+    ) -> tuple[Sending, tuple[str, ...]] | ErrorMetadata:
+        if at is not None and at not in (pushed_last(events, repository.name), commit):
             return _no(BRANCH_MOVED, _SOMEBODY)
-        found = await self._sessions.to_send(project.id, commit, _all_of(heads), at)
-        if isinstance(found, ErrorMetadata):
-            return found
-        if not found.goes_on:
-            why = "the work does not go on from what is on ELA's branch there"
-            return _no(BRANCH_MOVED, why)
+        counted = await self._counted(project.id, commit, events, repository, heads, at)
+        if isinstance(counted, ErrorMetadata):
+            return counted
+        found, there = counted
+        if not found.goes_on:  # the branch is where ELA left it: nobody moved it
+            return _no(GITHUB_REFUSED, _WENT_BACK)
         if found.keys:
             return _no(GITHUB_REFUSED, _of_the_keys(found.keys))
-        shared = await self._shared(repository.name, found)
+        shared = await self._shared(repository, found)
         if isinstance(shared, ErrorMetadata):
             return shared
         if not shared:
             return _no(GITHUB_REFUSED, _nothing_in_common(events))
-        return Sending(
+        sending = Sending(
             repository=repository.name,
             private=repository.private,
             branch=branch_of(project.id),
@@ -251,8 +314,10 @@ class ProjectSender:
             yours=found.yours,
             first=found.first,
             last=found.last,
-            beyond=_beyond(repository, found.yours),
+            which=found.which,
+            beyond=_beyond(repository, found),
         )
+        return sending, there
 
     def _a_pull(
         self,
@@ -262,39 +327,54 @@ class ProjectSender:
         branch: str,
         at: str | None,
         pull: RemotePull | None,
+        ours: bool,
     ) -> Sending | ErrorMetadata:
-        """The commit it is of is the one that is there: before more of it leaves, that is the one
-        that was pushed last."""
-        assert on.pushed is not None and move.commit is not None
-        if at != on.pushed.commit:
-            return _no(BRANCH_MOVED, _SOMEBODY)
+        """**Where the branch is matters to what speaks of its work**: one that is opened, and a
+        title that says that all of it was approved, are of the commit that was pushed last."""
+        assert on.pushed is not None or on.pull_is_open, "there is something there to speak of"
+        assert move.commit is not None
         where = f"the {_how(repository)} repository {repository.name} on GitHub"
-        if pull is None or not pull.open:
+        there, of_the_work = pull is not None and pull.open, False
+        if pull is None or not there:
             if on.wants_a_pull:
+                of_the_work = True
+                into = visible(repository.default_branch, lines=False)
                 does = (
-                    f"opens a pull request of {branch} into {repository.default_branch}, in "
-                    f"{where}: its title begins with «{IN_PROGRESS.strip()}», and its words are "
-                    "ELA's, with how many stages are done and nothing of the project"
+                    f"opens a pull request of {branch} into «{into}», in {where}: its title "
+                    f"begins with «{IN_PROGRESS.strip()}», and its words are ELA's, with how many "
+                    "stages are done and nothing of the project"
                 )
             else:
                 does = f"finds that the pull request of {branch} is not open any more, in {where}"
+        elif not ours:
+            does = (
+                f"finds that somebody else opened the pull request {pull.number} of {branch}, in "
+                f"{where}, and writes nothing on it"
+            )
         elif move.ready:
+            of_the_work = True
             does = (
                 f"takes «{IN_PROGRESS.strip()}» away from the title of the pull request "
                 f"{pull.number} of {where}, as you said yes to all of it: the merge is yours"
             )
         else:
+            no = (
+                "; if you say no nothing more goes to GitHub until you name the repository again: "
+                "its title would say that new work is over"
+            )
             does = (
                 f"writes «{IN_PROGRESS.strip()}» in the title of the pull request {pull.number} "
-                f"of {where}, and how many stages are done"
+                f"of {where}, and how many stages are done{no if on.says_it_is_over else ''}"
             )
+        if of_the_work and (on.pushed is None or at != on.pushed.commit):
+            return _no(BRANCH_MOVED, _SOMEBODY)
         return Sending(
             repository=repository.name,
             private=repository.private,
             branch=branch,
             commit=move.commit,
             does=does,
-            beyond=_beyond(repository, 0),
+            beyond=_beyond(repository, None),
         )
 
     # What a leg does ----------------------------------------------------------------------------
@@ -309,7 +389,10 @@ class ProjectSender:
     ) -> WorkPushed | PullRequestSet | RemoteChecked | ErrorMetadata:
         """The gesture of this leg, and the fact of what became of it. **What it finds now has to be
         what the user said yes to**, or — with no question, under a policy — something a policy is
-        enough for."""
+        enough for. **And where**: they may have named another repository since the step began."""
+        elsewhere = not_there(project.id, on_github(events, {}), yes)
+        if elsewhere is not None:
+            return _no(SENDING_CHANGED, elsewhere.message)
         if move.trade is LegTrade.CHECKS:
             return await self._checks(project, move, events, cut)
         seen = await self.look(project, move, events)
@@ -321,31 +404,46 @@ class ProjectSender:
             return _no(SENDING_CHANGED, why)
         if move.trade is LegTrade.PUSH:
             return await self._push(project, seen, cut)
-        return await self._pull(events, move, seen, cut)
+        return await self._pull(project.id, events, move, seen, cut)
 
     async def _push(self, project: Project, seen: _Seen, cut: Cut) -> WorkPushed | ErrorMetadata:
-        now = seen.sending
+        now, pull = seen.sending, seen.pull
         if seen.at != now.commit:
-            pack = await self._sessions.packed(project.id, now.commit, _all_of(seen.heads))
+            pack = await self._sessions.packed(project.id, now.commit, seen.there)
             if isinstance(pack, ErrorMetadata):
                 return pack
-            wrong = cut() or await self._host.push(
-                now.repository, now.branch, seen.at, now.commit, pack
+            # A long history takes minutes: who reads it there is asked again, and the stop last.
+            still = await self._host.repository(now.repository)
+            if isinstance(still, ErrorMetadata):
+                return still
+            if still.private is not now.private:
+                return _no(SENDING_CHANGED, "who reads the repository changed, and nothing left")
+            wrong = cut() or await self._unless_stopped(
+                project.id,
+                self._host.push(now.repository, now.branch, seen.at, now.commit, pack),
             )
             if wrong is not None:
                 return wrong
+        there = pull if pull is not None and pull.open else None
         return WorkPushed(
             repository=now.repository,
             branch=now.branch,
             commit=now.commit,
             private=now.private,
             yours=now.yours,
-            pull_request=seen.pull.number if seen.pull is not None and seen.pull.open else None,
+            pull_request=None if there is None else there.number,
+            ready=there is not None and says_over(there.title),
+            by_ela=there is None or seen.ours,
             key_until=seen.repository.key_until,
         )
 
     async def _pull(
-        self, events: Sequence[ProjectEvent], move: Leg, seen: _Seen, cut: Cut
+        self,
+        project: ProjectId,
+        events: Sequence[ProjectEvent],
+        move: Leg,
+        seen: _Seen,
+        cut: Cut,
     ) -> PullRequestSet | ErrorMetadata:
         now, pull = seen.sending, seen.pull
         approved = agreed(events)
@@ -360,17 +458,41 @@ class ProjectSender:
         if stopped is not None:
             return stopped
         if pull is not None and pull.open:
-            wrong = await self._host.set_words(now.repository, pull.number, title, body)
+            if not seen.ours:
+                over = says_over(pull.title)
+                return _set(now, pull.number, opened=False, ready=over, by_ela=False)
+            wrong = await self._unless_stopped(
+                project, self._host.set_words(now.repository, pull.number, title, body)
+            )
             if wrong is not None:
                 return wrong
             return _set(now, pull.number, opened=False, ready=move.ready)
         if not seen.on.wants_a_pull:
             return _set(now, _number(seen), opened=False, ready=False, open=False)
-        opened = await self._host.open_pull(now.repository, now.branch, seen.base, title, body)
+        opened = await self._unless_stopped(
+            project, self._host.open_pull(now.repository, now.branch, seen.base, title, body)
+        )
         if isinstance(opened, ErrorMetadata):
             return opened
         before = None if pull is None else pull.number
         return _set(now, opened.number, opened=True, ready=move.ready, before=before)
+
+    async def _unless_stopped(
+        self, project: ProjectId, gesture: Coroutine[Any, Any, _Said]
+    ) -> _Said | ErrorMetadata:
+        """What writes on GitHub, taken back by a stop of the user's and by the end of ELA: one
+        with a pack may go on for ten minutes. **It may have arrived all the same**, and the leg
+        after this one finds it there."""
+        asking = asyncio.ensure_future(gesture)
+        stopping = asyncio.ensure_future(self._sessions.wait(project, _NOBODY_ASKS_LONGER))
+        try:
+            await asyncio.wait((asking, stopping), return_when=asyncio.FIRST_COMPLETED)
+            stopped = stopping.result() if stopping.done() and not asking.done() else None
+            return await asking if stopped is None else stopped
+        finally:
+            for one in (asking, stopping):
+                one.cancel()
+            await asyncio.gather(asking, stopping, return_exceptions=True)
 
     async def _checks(
         self, project: Project, move: Leg, events: Sequence[ProjectEvent], cut: Cut
@@ -384,19 +506,18 @@ class ProjectSender:
         if isinstance(repository, ErrorMetadata):
             return repository
         name, branch, commit = repository.name, branch_of(project.id), move.commit
-        starts = await self._sessions.workflows(
-            project.id, commit, branch, repository.default_branch
-        )
+        starts = await self._starting(project.id, commit, repository)
         if isinstance(starts, ErrorMetadata):
             return starts
         while True:
             stopped = cut()
             if stopped is not None:
                 return stopped
+            # Of when it was asked: if the Mac sleeps meanwhile, what it says is of before.
+            waited = self._clock.now() - on.since
             runs = await self._host.runs(name, branch, commit)
             if isinstance(runs, ErrorMetadata):
                 return runs
-            waited = self._clock.now() - on.since
             said = judged(starts, runs, pulled=on.pull_is_open, waited=waited)
             if said is not None:
                 break
@@ -410,7 +531,8 @@ class ProjectSender:
                 jobs = await self._host.failed(name, run.id)
                 if isinstance(jobs, ErrorMetadata):
                     return jobs
-                failed += [f"{run.workflow}: {one}"[:LINE_CHARS] for one in jobs] or [run.workflow]
+                whose = name_of(run.workflow)
+                failed += [f"{whose}: {one}"[:LINE_CHARS] for one in jobs] or [whose]
         many = len(failed) - _FAILED_MOST
         named = (*failed[:_FAILED_MOST], *([f"and {many} more"] if many > 0 else []))
         return RemoteChecked(commit=commit, says=says, why=why, failed=named, absent=absent)
@@ -438,6 +560,7 @@ def _set(
     ready: bool,
     before: int | None = None,
     open: bool = True,
+    by_ela: bool = True,
 ) -> PullRequestSet:
     return PullRequestSet(
         repository=now.repository,
@@ -446,6 +569,7 @@ def _set(
         ready=ready,
         before=before,
         open=open,
+        by_ela=by_ela,
     )
 
 
@@ -457,6 +581,13 @@ def _number(seen: _Seen) -> int:
 
 
 _SOMEBODY: Final = "ELA's branch on GitHub is not where ELA left it, and nothing left"
+_WENT_BACK: Final = (
+    "the work does not go on from what ELA sent there before, and ELA forces nothing: nothing "
+    "left. Name another repository, or none, and the project goes on"
+)
+
+
+_NOT_THERE: Final = "from before ELA began, and ELA does not find"
 
 
 def _how(repository: RemoteRepository) -> str:
@@ -470,38 +601,49 @@ def _of_the_push(found: ToSend, repository: RemoteRepository, branch: str) -> st
     if not found.commits:
         return f"finds the work on {where} already, and sends nothing"
     said = f"sends {amount(found.commits, 'commit', 'commits')} to {where}, and writes nothing else"
-    if not found.yours:
-        return said
-    many = f"{found.yours} of them {'is' if found.yours == 1 else 'are'} yours"
-    of_you = "it is yours" if found.commits == 1 else many
-    ends = f": {found.first}" if found.yours == 1 else f": from {found.first} to {found.last}"
-    return f"{said}; {of_you}, from before ELA began, and not on GitHub yet{ends}"
+    alone, bad = found.commits == 1, len(found.with_keys)
+    if found.yours == 1:
+        whose = "it is yours" if alone else "1 of them is yours"
+        said += f"; {whose}, {_NOT_THERE} it there: {found.first}"
+    elif found.yours:
+        ends = f"from {found.first} to {found.last}"
+        said += f"; {found.yours} of them are yours, {_NOT_THERE} them there: {ends}"
+    if bad:
+        which = "it" if alone else f"{bad} of them"
+        carry = "carries" if bad == 1 else "carry"
+        said += f"; {which}, of a session, {carry} the shape of a key: {_ids(found.with_keys)}"
+    return said
 
 
-def _beyond(repository: RemoteRepository, yours: int) -> str | None:
+def _beyond(repository: RemoteRepository, found: ToSend | None) -> str | None:
     """Why no policy of the user's is enough, whatever it names."""
     if not repository.private:
         return "the repository is public, and anybody reads what goes there"
-    if yours:
-        leave = "leaves" if yours == 1 else "leave"
-        mine = amount(yours, "commit of yours", "commits of yours")
-        return f"{mine} from before ELA began {leave} with it"
-    return None
+    if found is None or not (found.yours or found.with_keys):
+        return None
+    mine, bad = found.yours, len(found.with_keys)
+    what = [
+        amount(mine, "commit of yours", "commits of yours") + " from before ELA began"
+        if mine
+        else "",
+        amount(bad, "commit of a session", "commits of a session") + " with the shape of a key"
+        if bad
+        else "",
+    ]
+    return f"{' and '.join(filter(None, what))} {'leaves' if mine + bad == 1 else 'leave'} with it"
 
 
 def _of_the_keys(keys: Sequence[str]) -> str:
-    named = ", ".join(keys[:_IDS_MOST]) + (" and more" if len(keys) > _IDS_MOST else "")
     many = amount(len(keys), "commit of yours carries", "commits of yours carry")
     return (
-        f"{many} the shape of a key, and nothing left: {named}. If it is one, it is to be taken "
-        "back where it was given, and out of the history; if it is not, put those commits on "
-        "GitHub yourself"
+        f"{many} the shape of a key, and nothing left: {_ids(keys)}. If it is one, it is to be "
+        "taken back where it was given, and out of the history; if it is not, put those commits "
+        "on GitHub yourself"
     )
 
 
-def _all_of(heads: Mapping[str, str]) -> tuple[str, ...]:
-    """The commits at the end of the branches of a repository, each once."""
-    return tuple(sorted(set(heads.values())))
+def _ids(commits: Sequence[str]) -> str:
+    return ", ".join(commits[:_IDS_MOST]) + (" and more" if len(commits) > _IDS_MOST else "")
 
 
 def _began(events: Sequence[ProjectEvent]) -> str | None:

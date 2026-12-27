@@ -4,7 +4,6 @@ from __future__ import annotations
 
 import re
 from collections.abc import Sequence
-from dataclasses import replace
 from datetime import UTC, datetime, timedelta
 from typing import Any, Final
 from uuid import UUID
@@ -37,7 +36,6 @@ from ela.executive.remote import (
     pushed_last,
     says_over,
     sending_asked,
-    together,
 )
 from ela.infrastructure.github.host import OURS
 from ela.ports import BRANCH_MOVED, RemoteRun, Starts, Workflow
@@ -132,21 +130,6 @@ def test_the_name_of_a_file_is_told_in_one_line_that_a_fact_can_hold() -> None:
     fact = RemoteChecked(commit=commit("a"), says=found[0], why=found[1], absent=found[2])
     assert fact.absent == (line,) and len(line) <= LINE_CHARS
     assert "\n" not in line and "\u202e" not in line and "cannot tell whether" in line
-
-
-def test_a_pull_request_starts_the_workflows_of_the_two_branches_together() -> None:
-    """GitHub runs them on the merge of the two: one that is only on the main branch starts too."""
-    ours = [starts(CI, Starts.YES, Starts.YES), starts(LINT, Starts.NO, Starts.YES)]
-    there = [
-        starts(LINT, Starts.YES, Starts.NO),
-        replace(starts("only.yml", Starts.YES, Starts.YES), secrets=("DEPLOY",)),
-    ]
-    assert together(ours, there) == (
-        ours[0],
-        starts(LINT, Starts.NO, Starts.PERHAPS),
-        replace(starts("only.yml", Starts.NO, Starts.YES), secrets=("DEPLOY",)),
-    )
-    assert together(ours, ours) == tuple(ours) and together((), ()) == ()
 
 
 def test_there_are_none_only_when_nothing_starts_there() -> None:
@@ -291,6 +274,8 @@ def test_a_fact_of_another_repository_is_of_that_one() -> None:
     assert (there.repository, there.pushed, there.pull_is_open) == ("me/other", None, False)
     assert not there.moved, "nor how that leg ended"
     assert told(*late, NAMED).pull_is_open
+    unheard = pushed(1, "a", pull=4, repository="me/never")
+    assert told(NAMED, *unheard).pushed is None
     checks = ran(2, "a", RemoteSays.PASSED)
     assert told(NAMED, *pushed(1, "a"), checks[0], NAMED, *checks[1:]).checked is None
 
