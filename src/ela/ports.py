@@ -4649,8 +4649,9 @@ class ProjectSession(Protocol):
     of the kernel (§19, §24, §27; M14.7, ADR 0083).
 
     The door beside :class:`AgentSession`, and nothing of that one: no reservation, no gateway, no
-    key. One thing at a time for a project: the caller holds that, but for :meth:`diff` and
-    :meth:`running`, which only read and may be asked beside a leg."""
+    key. One thing at a time for a project: the caller holds that, but for :meth:`diff`,
+    :meth:`origin`, :meth:`workflows` and :meth:`running`, which only read and may be asked beside a
+    leg."""
 
     async def look(self, project: ProjectId, source: str) -> FoundFolder | ErrorMetadata:
         """Look at a folder of the user's before anything is made of it: only read. Refused when it

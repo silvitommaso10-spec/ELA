@@ -80,9 +80,11 @@ class Terminal:
 
     async def __call__(self, *arguments: str, input: str | None = None) -> Result:
         """``ela project …``, and everything that goes on by itself after it."""
-        said = await asyncio.to_thread(
-            self.runner.invoke, ela_app, ["project", *arguments], input=input
-        )
+        return await self.other("project", *arguments, input=input)
+
+    async def other(self, *arguments: str, input: str | None = None) -> Result:
+        """``ela …``, whatever the command."""
+        said = await asyncio.to_thread(self.runner.invoke, ela_app, [*arguments], input=input)
         for one in await self.served.ela.projects.all():
             await self.served.still(one.project.id)
         return said

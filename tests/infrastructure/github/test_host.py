@@ -6,6 +6,7 @@ import ast
 import inspect
 from collections.abc import Callable
 from datetime import UTC, datetime
+from pathlib import Path
 from typing import Any
 
 import httpx
@@ -25,7 +26,7 @@ from ela.ports import (
     RemoteRun,
 )
 from tests.infrastructure.github.conftest import BRANCH, There, Work
-from tests.infrastructure.github.false_github import a_key, git
+from tests.infrastructure.github.false_github import a_key, git, said_by_git
 
 NAME = "somebody/thing"
 Works = Callable[[int], Work]
@@ -283,19 +284,13 @@ async def test_a_pull_request_is_opened_found_and_written_again(there: There, wo
     assert kept.pulls[0]["state"] == "open"
 
 
-async def test_a_pack_that_ends_with_a_space_arrives_whole(there: There, work: Works) -> None:
-    """One in twenty does, by the moment of its commit: the tests' own git cut its last byte, and
-    two tests here were red once (2026-12-27)."""
-    there.github.holds(NAME)
-    mine, ends = work(1), b""
-    for second in range(60):
-        mine.commit("file-0.txt", f"{second}\n", at=f"{1798000000 + second} +0000")
-        ends = mine.pack(mine.commits[-1])
-        if ends[-1:].isspace():
-            break
-    assert ends[-1:].isspace()
-
-    assert await there.host.push(NAME, BRANCH, None, mine.commits[-1], ends) is None
+def test_what_the_tests_own_git_says_arrives_whole(tmp_path: Path) -> None:
+    """A pack ends with a sum, and one in forty of them ends with a byte that reads as a space: the
+    tests' own git cut it, and two tests here were red once (2026-12-27)."""
+    said_by_git(tmp_path, "init", "-q")
+    for held in (b"a pack \n", b" \x00\x0b"):
+        name = git(tmp_path, "hash-object", "-w", "--stdin", typed=held)
+        assert said_by_git(tmp_path, "cat-file", "blob", name) == held
 
 
 async def test_the_open_one_comes_before_one_that_was_closed(there: There, work: Works) -> None:

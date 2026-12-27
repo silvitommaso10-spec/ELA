@@ -40,6 +40,7 @@ from ela.domain import (
     ProjectEventId,
     Question,
     QuestionCause,
+    SendingAsked,
     StageClosed,
     StageStopped,
     visible,
@@ -47,6 +48,7 @@ from ela.domain import (
 from ela.executive.moves import Needed, NeedsUser, Over, Rest, Wait, plan_of, stages_closed, waiting
 from ela.executive.standing import ProjectStanding, on_the_phone, windows_of
 from ela.ports import (
+    GITHUB_BUSY,
     LIMITS_REACHED,
     LOGIN_EXPIRED,
     NO_NETWORK,
@@ -132,6 +134,8 @@ _OF_A_CAUSE: Final = {
     QuestionCause.STUCK: NoticeWhat.STUCK,
     QuestionCause.CHECK_FAILED: NoticeWhat.STUCK,
     QuestionCause.PLAN_TOUCHED: NoticeWhat.STUCK,
+    QuestionCause.BRANCH_MOVED: NoticeWhat.STUCK,
+    QuestionCause.CHECKS_SILENT: NoticeWhat.STUCK,
 }
 _OF_A_NEED: Final = {
     Needed.MODEL: NoticeWhat.MODEL,
@@ -143,6 +147,7 @@ _OF_A_WAIT: Final = {
     LOGIN_EXPIRED: NoticeWhat.LOGIN,
     NO_NETWORK: NoticeWhat.NETWORK,
     PROVIDER_BUSY: NoticeWhat.NETWORK,
+    GITHUB_BUSY: NoticeWhat.NETWORK,
 }
 
 
@@ -176,6 +181,8 @@ def _of_now(standing: ProjectStanding) -> Notice | None:
             return _that_stopped(
                 events, _OF_A_CAUSE.get(asked[0].cause, NoticeWhat.QUESTION), asked
             )
+        if move.what is Needed.SENDING:
+            return _that_is_asked(events)
         return _that_stopped(events, _OF_A_NEED[move.what])
     code = move.code if isinstance(move, Wait) else None
     if standing.held is not None and not isinstance(move, Over):
@@ -196,6 +203,13 @@ def _that_stopped(
         return None
     since = min((one.created_at for one in asked), default=stops[-1].at)
     return Notice(what, stops[-1].id, since, _stage_of(events))
+
+
+def _that_is_asked(events: Sequence[ProjectEvent]) -> Notice:
+    """Of each question of what would go to GitHub, one notice: the yes to a push and the one to its
+    pull request are two."""
+    asked = [one for one in events if isinstance(one.fact, SendingAsked)]
+    return Notice(NoticeWhat.SENDING, asked[-1].id, asked[-1].at, _stage_of(events))
 
 
 def _that_holds(events: Sequence[ProjectEvent], code: str) -> Notice:
@@ -487,11 +501,12 @@ HAPPENED: Final = {
     NoticeWhat.LOOK: "a stage is ready to be looked at, and waits for the user's yes",
     NoticeWhat.STUCK: "ELA stopped the work, and asks the user what to do",
     NoticeWhat.ROADMAP: "a goal and a roadmap are ready, and wait for the user's yes",
+    NoticeWhat.SENDING: "finished work would go to GitHub, and waits for the user's yes",
     NoticeWhat.MODEL: "the user has to choose the model again",
     NoticeWhat.MEND: "something does not let the work go on, and only the user can mend it",
     NoticeWhat.LIMITS: "the limits of the user's plan are reached: it goes on when they come back",
     NoticeWhat.LOGIN: "the login is over: only the user can do it again",
-    NoticeWhat.NETWORK: "the provider cannot be reached: ELA tries again by itself",
+    NoticeWhat.NETWORK: "the provider, or GitHub, cannot be reached: ELA tries again by itself",
     NoticeWhat.MACHINE: "the Mac cannot go on now: ELA tries again by itself",
 }
 """What happened, in ELA's words: of a project they say nothing else."""

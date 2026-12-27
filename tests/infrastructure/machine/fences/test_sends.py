@@ -328,6 +328,37 @@ async def test_the_workflows_of_the_work(made: Bench, tmp_path: Path) -> None:
     assert await copies.workflows(first, BRANCH, "main", NEVER) == ()
 
 
+@pytest.mark.parametrize(
+    "words",
+    [
+        "fatto [skip ci]",
+        "fatto\n\nnon serve [CI Skip] qui",
+        "[no ci]",
+        "[skip actions] x",
+        "x [actions skip]",
+        "fatto\n\nskip-checks:true",
+        "fatto\n\n\nSkip-Checks: true\n",
+    ],
+)
+async def test_a_commit_that_tells_github_to_start_nothing_hides_no_check(
+    made: Bench, tmp_path: Path, words: str
+) -> None:
+    """Whoever works writes the words of the commit. With these GitHub starts nothing, and what
+    «may start» would be read as «there is none»: it is expected, and its silence is told."""
+    source = a_folder(tmp_path, many=1)
+    committed(source, ".github/workflows/ci.yml", "on: {push: {paths: [src/**]}}")
+    committed(source, ".github/workflows/no.yml", "on: workflow_dispatch")
+    git(source, "commit", "--allow-empty", "--quiet", "-m", words)
+    copies = Copies(made.shop)
+    opened = await copies.open(source, NEVER)
+
+    may, never = await copies.workflows(opened.commit, BRANCH, "main", NEVER)
+    assert (may.push, may.pull_request) == (Starts.YES, Starts.NO)
+    assert (never.push, never.pull_request) == (Starts.NO, Starts.NO)
+    (before,) = await copies.workflows(commits(source)[1], BRANCH, "main", NEVER)
+    assert before.push is Starts.PERHAPS
+
+
 # --- a git that does not answer -----------------------------------------------------------------
 
 

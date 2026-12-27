@@ -27,6 +27,7 @@ from ela.audit.verifier import AuditVerifier
 from ela.composition.errors import ConfigurationError
 from ela.composition.fences import (
     PACKAGE_SITES,
+    beginning,
     no_projects,
     project_ground,
     project_sessions,
@@ -326,6 +327,9 @@ class Ela:
     taking: Callable[[ProjectId, str], str]
     """The command with which the user takes a commit of a project out of ELA (M14.7, ADR 0084
     §7)."""
+    beginning: Callable[[ProjectId, str, str, str], str]
+    """The command with which they put the commit it began from on a repository of GitHub, and on
+    which branch (M14.7, ADR 0085 §1)."""
     pages: PageRoom
     """The room of the pages a task keeps between two of its steps (M13.10, ADR 0065 §3): what
     the five tools of the two browsers leave and take, and what ``GET /browser`` says waits."""
@@ -1279,9 +1283,9 @@ async def build(
             # the same tuple the Core's own tool is built with.
             browser_sites=settings.browser.sites,
             pages=pages,
-            # What a project the user closed to their phone asks does not ring there (M14.7, ADR
-            # 0085 §2): the room knows whose task it is.
-            hidden=projects.hidden,
+            # What a project asks is told by its own bell, which hears what the user wants of it
+            # (M14.7, ADR 0085 §2): the room knows whose task it is.
+            told_elsewhere=projects.tells,
         )
         # And it is alive: the local node *is* this process, so ELA can say so about itself
         # without claiming anything it does not know (§16). A node registered and never heard
@@ -1389,6 +1393,7 @@ async def build(
         no_projects=no_projects(of_projects),
         package_sites=PACKAGE_SITES,
         taking=taking(settings),
+        beginning=beginning(settings),
         pages=pages,
         agents=agents,
         planner=planner,

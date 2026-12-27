@@ -33,6 +33,8 @@ NOTHING: Final = "no question is waiting"
 GIVEN: Final = "the work goes on when every question of its session has an answer"
 ONLY_YES: Final = ". Number 1 is the yes, and nothing else is: any other answer is work to do again"
 """Under what ELA asks: a yes that is not one costs the user a session and the same question."""
+TWO_WAYS: Final = ". What is not one of the two goes to the session, as a change to make"
+"""Under a question where ELA offers two ways on, and neither is a yes."""
 NOT_THE_YES: Final = (
     "these words are not the yes: they go to a session as something to do, and a question has one "
     "answer. The yes is `ela question answer {} 1`"
@@ -66,14 +68,16 @@ def _how(question: Mapping[str, Any]) -> str:
     if not question["choices"]:
         return ""
     line = f"by its number, `ela question answer {str(question['id'])[:SHORT]} 1`, or in your words"
-    return f"\n\n{line}{ONLY_YES if question['by_ela'] else ''}"
+    if question["has_a_yes"]:
+        return f"\n\n{line}{ONLY_YES}"
+    return f"\n\n{line}{TWO_WAYS if question['by_ela'] else ''}"
 
 
 def _said(question: Mapping[str, Any], words: str) -> dict[str, str]:
     """What goes to ELA. Where the question has a yes and somebody is there, the two gestures are
     told apart here: the yes goes as one, and words are asked about first and go as words, so that
     ELA takes neither for the other."""
-    if not question["by_ela"] or not question["choices"] or not in_a_terminal():
+    if not question["has_a_yes"] or not in_a_terminal():
         return {"answer": words}
     bare = words.strip()
     if bare.rstrip(".)") == "1" or bare.strip(".").casefold() == question["choices"][0].casefold():

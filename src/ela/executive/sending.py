@@ -12,7 +12,7 @@ does, so a commit is named by its id and never by what it says.
 from __future__ import annotations
 
 from collections.abc import Callable, Mapping, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from typing import Final
 
 from ela.domain import (
@@ -55,9 +55,10 @@ from ela.ports import (
     RemoteRepository,
     Sending,
     ToSend,
+    Workflow,
 )
 
-__all__ = ["LOOK_EVERY", "ProjectSender", "not_there"]
+__all__ = ["LOOK_EVERY", "ProjectSender", "WhereItGoes", "not_there"]
 
 LOOK_EVERY: Final = 20.0
 """How many seconds between two looks at the checks: 180 an hour, of the 5000 GitHub answers."""
@@ -67,6 +68,34 @@ _IDS_MOST: Final = 5
 
 Cut = Callable[[], ErrorMetadata | None]
 """Why nothing must leave any more, asked right before it does."""
+
+
+@dataclass(frozen=True, slots=True)
+class WhereItGoes:
+    """What the user reads when they say to which repository the work goes (ADR 0085 §1): reading it
+    writes nothing.
+
+    ``named`` is the one they said last, and ``proposed`` the one the folder of the project calls
+    its origin, which decides nothing. ``repository`` is what GitHub says of the one that was asked
+    about, or ``wrong`` why the work cannot go there. ``workflows`` are the ones of the work, for
+    ELA's ``branch`` of it: ``None`` before there is a copy to read them in. ``begins`` is the
+    commit the work began from, when that repository has nothing of this work."""
+
+    branch: str
+    proposed: str | None = None
+    named: str | None = None
+    repository: RemoteRepository | None = None
+    wrong: ErrorMetadata | None = None
+    workflows: tuple[Workflow, ...] | None = None
+    begins: str | None = None
+
+    @property
+    def reason(self) -> str | None:
+        return None if self.wrong is None else self.wrong.code
+
+    @property
+    def why(self) -> str:
+        return "" if self.wrong is None else self.wrong.message
 
 
 @dataclass(frozen=True, slots=True)
@@ -110,6 +139,57 @@ class ProjectSender:
             return _no(GITHUB_REFUSED, why)
         return found
 
+    async def where(
+        self, project: Project, events: Sequence[ProjectEvent], asked: str | None
+    ) -> WhereItGoes:
+        """What there is to know of the repository ``asked`` about: without one, of the one the user
+        named, or of the one their folder proposes. A folder that is gone proposes nothing."""
+        on = on_github(events, {})
+        named = None if on is None else on.repository
+        origin = (
+            None
+            if project.source is None
+            else await self._sessions.origin(project.id, project.source)
+        )
+        seen = WhereItGoes(
+            branch_of(project.id), origin if isinstance(origin, str) else None, named
+        )
+        name = asked or named or seen.proposed
+        if name is None:
+            return seen
+        found = await self.there(project.id, name)
+        if isinstance(found, ErrorMetadata):
+            return replace(seen, wrong=found)
+        seen = replace(seen, repository=found)
+        began = _began(events)
+        if began is None:
+            return seen
+        starts = await self._sessions.workflows(project.id, None, seen.branch, found.default_branch)
+        if isinstance(starts, ErrorMetadata):
+            return replace(seen, wrong=starts)
+        seen = replace(seen, workflows=starts)
+        heads = await self._host.heads(found.name)
+        if isinstance(heads, ErrorMetadata):
+            return replace(seen, wrong=heads)
+        would = await self._sessions.to_send(project.id, began, _all_of(heads), None)
+        if isinstance(would, ErrorMetadata):
+            return replace(seen, wrong=would)
+        shared = await self._shared(found.name, would)
+        if isinstance(shared, ErrorMetadata):
+            return replace(seen, wrong=shared)
+        return replace(seen, begins=None if shared else began)
+
+    async def _shared(self, name: str, would: ToSend) -> bool | ErrorMetadata:
+        """Whether the repository has a commit of this work: without one GitHub opens no pull
+        request. Where ELA knows none of its branches, it is asked about where the work began."""
+        if would.common:
+            return True
+        for root in would.roots:
+            known = await self._host.has(name, root)
+            if known is not False:
+                return known
+        return False
+
     async def look(
         self, project: Project, move: Leg, events: Sequence[ProjectEvent]
     ) -> _Seen | ErrorMetadata:
@@ -148,8 +228,7 @@ class ProjectSender:
     ) -> Sending | ErrorMetadata:
         if at is not None and at not in (left, commit):
             return _no(BRANCH_MOVED, _SOMEBODY)
-        there = tuple(sorted(set(heads.values())))
-        found = await self._sessions.to_send(project.id, commit, there, at)
+        found = await self._sessions.to_send(project.id, commit, _all_of(heads), at)
         if isinstance(found, ErrorMetadata):
             return found
         if not found.goes_on:
@@ -157,15 +236,11 @@ class ProjectSender:
             return _no(BRANCH_MOVED, why)
         if found.keys:
             return _no(GITHUB_REFUSED, _of_the_keys(found.keys))
-        for root in () if found.common else found.roots:
-            known = await self._host.has(repository.name, root)
-            if isinstance(known, ErrorMetadata):
-                return known
-            if known:
-                break
-        else:
-            if not found.common:
-                return _no(GITHUB_REFUSED, _nothing_in_common(events))
+        shared = await self._shared(repository.name, found)
+        if isinstance(shared, ErrorMetadata):
+            return shared
+        if not shared:
+            return _no(GITHUB_REFUSED, _nothing_in_common(events))
         return Sending(
             repository=repository.name,
             private=repository.private,
@@ -251,8 +326,7 @@ class ProjectSender:
     async def _push(self, project: Project, seen: _Seen, cut: Cut) -> WorkPushed | ErrorMetadata:
         now = seen.sending
         if seen.at != now.commit:
-            there = tuple(sorted(set(seen.heads.values())))
-            pack = await self._sessions.packed(project.id, now.commit, there)
+            pack = await self._sessions.packed(project.id, now.commit, _all_of(seen.heads))
             if isinstance(pack, ErrorMetadata):
                 return pack
             wrong = cut() or await self._host.push(
@@ -425,11 +499,21 @@ def _of_the_keys(keys: Sequence[str]) -> str:
     )
 
 
+def _all_of(heads: Mapping[str, str]) -> tuple[str, ...]:
+    """The commits at the end of the branches of a repository, each once."""
+    return tuple(sorted(set(heads.values())))
+
+
+def _began(events: Sequence[ProjectEvent]) -> str | None:
+    """The commit the work began from, once ELA has its copy."""
+    return next((one.fact.commit for one in events if isinstance(one.fact, CopyMade)), None)
+
+
 def _nothing_in_common(events: Sequence[ProjectEvent]) -> str:
-    began = next((one.fact.commit for one in events if isinstance(one.fact, CopyMade)), None)
+    began = _began(events)
     of_it = "" if began is None else f", {began},"
     return (
         "that repository has no commit of this project, and GitHub opens no pull request between "
         f"two histories: put the commit the work began from{of_it} on its main branch yourself, "
-        "with the command the project shows, and tell ELA to go on"
+        "with the command on the page of the repository, and tell ELA to go on"
     )

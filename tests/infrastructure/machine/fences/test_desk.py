@@ -11,6 +11,7 @@ import pytest
 from ela.domain import (
     LINE_CHARS,
     LOOKS_MOST,
+    TO_GITHUB,
     LegTrade,
     ProjectId,
     ProjectPlan,
@@ -69,7 +70,8 @@ class Table:
 
 
 def test_every_trade_has_its_own_tools_and_no_other() -> None:
-    names = {trade: [one.name for one in Table(trade).desk.tools] for trade in LegTrade}
+    of_a_session = set(LegTrade) - TO_GITHUB
+    names = {trade: [one.name for one in Table(trade).desk.tools] for trade in of_a_session}
     assert names == {
         LegTrade.PLAN: ["ask", "propose"],
         LegTrade.WORK: ["ask", "chose", "done"],

@@ -12,13 +12,18 @@ import pytest
 
 from ela.domain import (
     ApprovalStatus,
-    AuditEventType,
     Authorization,
     AuthorizationId,
     ChangeAsked,
     ErrorMetadata,
     LegEnded,
     LegTrade,
+    Noticed,
+    NoticeOutcome,
+    NoticeReason,
+    NoticeWhat,
+    NoticeWish,
+    NoticeWished,
     PhoneSet,
     ProjectClosed,
     ProjectHalted,
@@ -62,6 +67,7 @@ from ela.ports import (
     Agreed,
     RemoteRun,
     Sending,
+    ShortAnswer,
     Starts,
     TakenWork,
     ToSend,
@@ -453,22 +459,67 @@ async def test_github_is_busy_and_ela_tries_again_by_itself() -> None:
 # The phone ---------------------------------------------------------------------------------------
 
 
-@pytest.mark.parametrize("open_", [True, False])
-async def test_the_question_of_a_project_closed_to_the_phone_does_not_ring_there(
-    open_: bool,
-) -> None:
+async def noticed(this: Rig, project: ProjectId) -> list[Noticed]:
+    facts = [one for one in await this.facts(project) if isinstance(one, Noticed)]
+    return [one for one in facts if one.what is NoticeWhat.SENDING]
+
+
+async def test_the_question_rings_once_and_by_the_bell_of_the_projects() -> None:
+    """The executor's bell rings for a question at once, and hears nothing of what the user asked
+    of a project: this one is told as everything else that waits for them there."""
     this = there()
     project = await this.chosen()
     await this.says(project, HERE)
-    await this.says(project, PhoneSet(open=open_, by=TOMMASO.id))
+    said = len(this.bell.said)
+    this.sessions.answers = [ShortAnswer("NOW - aspetta il suo sì", "0.01")]
+    await this.yes(project)
+    task = await waits(this, project)
+    (one,) = await noticed(this, project)
+    asked = next(
+        row for row in await this.projects.events(project) if isinstance(row.fact, SendingAsked)
+    )
+    assert (one.about, one.outcome) == (asked.id, NoticeOutcome.RANG)
+    assert this.bell.said[said:] == ["project_waits_for_you"]
+    assert this.phone is not None and this.phone.rung == []
+    await says_yes(this, task)
+    await waits(this, project)
+    assert len(await noticed(this, project)) == 2, "the pull request is another question"
+
+
+async def test_what_the_user_asked_of_the_bell_holds_for_this_question_too() -> None:
+    this = there()
+    project = await this.chosen()
+    await this.says(project, HERE)
+    until = this.w.now + timedelta(hours=8)
+    await this.says(
+        project,
+        NoticeWished(
+            words="stanotte no", wish=NoticeWish(rings=None, quiet_until=until), by=TOMMASO.id
+        ),
+    )
+    said = len(this.bell.said)
     await this.yes(project)
     await waits(this, project)
-    assert this.phone is not None
-    assert len(this.phone.rung) == (1 if open_ else 0)
-    # The room's own bell rang for the roadmap, and not a second time for this question.
-    rung = [one.payload for one in await this.rows(AuditEventType.BELL_RUNG)]
-    assert len([one for one in rung if "approval_id" in one]) == (1 if open_ else 0)
-    assert len([one for one in rung if "voice" in one]) == 1
+    (one,) = await noticed(this, project)
+    assert (one.outcome, one.reason, one.until) == (
+        NoticeOutcome.LATER,
+        NoticeReason.ASKED,
+        until,
+    )
+    assert this.bell.said[said:] == [] and this.phone is not None and this.phone.rung == []
+
+
+async def test_the_question_of_a_project_closed_to_the_phone_does_not_ring_there() -> None:
+    this = there()
+    project = await this.chosen()
+    await this.says(project, HERE)
+    await this.says(project, PhoneSet(open=False, by=TOMMASO.id))
+    said = len(this.bell.said)
+    await this.yes(project)
+    await waits(this, project)
+    (one,) = await noticed(this, project)
+    assert (one.outcome, one.reason) == (NoticeOutcome.KEPT, NoticeReason.NO_PHONE)
+    assert this.bell.said[said:] == [] and this.phone is not None and this.phone.rung == []
 
 
 # The checks, and the end -------------------------------------------------------------------------
@@ -714,19 +765,18 @@ async def test_a_policy_is_for_a_private_repository_of_a_project_and_no_other() 
     assert nobody is not None and nobody.code == PROJECT_NOT_NOW
 
 
-async def test_a_project_nobody_can_read_rings_nowhere_and_keeps_no_task(
+async def test_the_tasks_of_a_project_are_its_room_s_to_tell_and_one_nobody_reads_keeps_none(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     this = there()
     project, task = await asking(this)
     other = await this.w.engine.create(this.w.intent())
-    assert not await this.room.hidden(other) and not await this.room.hidden(task)
 
     async def nothing(_: ProjectId) -> Any:
         raise ValueError("a newer ELA wrote it")
 
     monkeypatch.setattr(this.projects, "events", nothing)
-    assert await this.room.hidden(task) and not await this.room.hidden(other)
+    assert await this.room.tells(task) and not await this.room.tells(other)
     assert [one.id for one in await this.reborn().room.close_orphans()] == [task.id]
 
 

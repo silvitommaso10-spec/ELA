@@ -43,9 +43,11 @@ from pydantic import (
 from ela.audit.chain import ChainSummary
 from ela.domain import (
     ANSWER_CHARS,
+    GITHUB,
     LINE_CHARS,
     NODE_NAME_PATTERN,
     PHRASE_CHARS,
+    REPOSITORY_PATTERN,
     SOURCE_CHARS,
     Actor,
     Approval,
@@ -97,6 +99,7 @@ from ela.domain import (
     ProviderUsage,
     Question,
     QuestionCause,
+    RemoteSays,
     RiskLevel,
     SensorStatus,
     SessionChoice,
@@ -113,7 +116,7 @@ from ela.domain import (
     is_text,
 )
 from ela.executive import ASKED, REPORTABLE, Delivery, Envelope, Verdict, check_envelope
-from ela.executive.answers import AnswerGesture, As, Taken
+from ela.executive.answers import AnswerGesture, As, Taken, has_a_yes
 from ela.executive.moves import (
     ELA_ASKS,
     Needed,
@@ -129,7 +132,9 @@ from ela.executive.notices import (
     wishes_of,
     word_for,
 )
-from ela.executive.reports import Report, reports_of
+from ela.executive.remote import branch_of, on_github, sending_asked
+from ela.executive.reports import Report, SentThere, reports_of
+from ela.executive.sending import WhereItGoes
 from ela.executive.standing import (
     ProjectStanding,
     StageNow,
@@ -144,9 +149,14 @@ from ela.executive.standing import (
     passed_last,
     said_of,
     stages_of,
+    whole_to_approve,
     windows_of,
 )
-from ela.ports import PROJECT_UNREADABLE, Unanswered
+from ela.ports import (
+    PROJECT_UNREADABLE,
+    Starts,
+    Unanswered,
+)
 from ela.tasks.graph import GraphState
 
 __all__ = [
@@ -354,12 +364,13 @@ class QuestionAnswerIn(BaseModel):
 class QuestionOut(BaseModel):
     """A question about a project (M14.7, ADR 0083 §9). ``text`` and ``choices`` are the session's
     words, or carry some: content from outside, to be shown inert. ``by_ela`` is whether ELA asks,
-    and no session."""
+    and no session; ``has_a_yes`` whether the first choice is a yes, and not one of two ways on."""
 
     id: UUID
     created_at: datetime
     project_id: UUID
     by_ela: bool
+    has_a_yes: bool
     cause: QuestionCause
     text: str
     choices: tuple[str, ...]
@@ -373,6 +384,7 @@ class QuestionOut(BaseModel):
             created_at=question.created_at,
             project_id=question.project_id,
             by_ela=question.session_id == ELA_ASKS,
+            has_a_yes=has_a_yes(question),
             cause=question.cause,
             text=question.text,
             choices=question.choices,
@@ -448,6 +460,23 @@ class YesIn(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     fingerprint: str = Field(min_length=1, max_length=200)
+
+
+class RepositoryIn(BaseModel):
+    """To which repository of GitHub the work goes, as ``owner/name``; ``None`` for no one. It is
+    never an address: the host is always the same."""
+
+    model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
+
+    repository: Annotated[str, Field(pattern=REPOSITORY_PATTERN)] | None
+
+
+class WholeIn(BaseModel):
+    """**The user's yes to the whole diff**, up to the commit the page showed and to no other."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    commit: str = Field(min_length=1, max_length=64)
 
 
 class ChangeIn(BaseModel):
@@ -709,12 +738,52 @@ class WishOut(BaseModel):
         return cls(id=event.id, at=event.at, words=fact.words, **fact.wish.model_dump())
 
 
+class SentOut(BaseModel):
+    """What went to GitHub of the work of a session (ADR 0085 §5): numbers, names of ELA's own
+    branch and of the user's repository, and closed lists. ``before`` is the number of the pull
+    request the one that was ``opened`` took the place of; ``says`` is only of ``commit``, and what
+    is not a yes is never told as one."""
+
+    repository: str | None
+    commit: str | None
+    private: bool | None
+    yours: int
+    pull_request: int | None
+    opened: bool
+    before: int | None
+    pull_open: bool
+    ready: bool
+    says: RemoteSays | None
+    why: str
+    refused: LegTrade | None
+
+    @classmethod
+    def of(cls, sent: SentThere) -> SentOut:
+        pushed, pull, checked = sent.pushed, sent.pull, sent.checked
+        there = pushed or pull
+        return cls(
+            repository=None if there is None else there.repository,
+            commit=None if pushed is None else pushed.commit,
+            private=None if pushed is None else pushed.private,
+            yours=0 if pushed is None else pushed.yours,
+            pull_request=None if pull is None else pull.pull_request,
+            opened=sent.opened is not None,
+            before=None if sent.opened is None else sent.opened.before,
+            pull_open=pull is not None and pull.open,
+            ready=pull is not None and pull.ready,
+            says=None if checked is None else checked.says,
+            why="" if checked is None else checked.why,
+            refused=sent.refused,
+        )
+
+
 class ReportOut(BaseModel):
     """A session that is over (T2). Everything is ELA's, read from what happened, but ``says``,
     ``choices`` and the titles in ``done`` and ``left``: those are a session's words, content to be
     shown inert. ``reason`` is the code of why it did not go as it must, and ``checked`` what the
     check said of its work, ``None`` while there is none; ``cost`` what the project cost more with
-    it, the ones who checked it included; ``worked`` and ``slept`` are seconds."""
+    it, the ones who checked it included; ``worked`` and ``slept`` are seconds; ``there`` is what
+    went to GitHub, ``None`` when nothing was for it."""
 
     trade: LegTrade
     stage: int | None
@@ -737,6 +806,7 @@ class ReportOut(BaseModel):
     slept: float
     says: str
     quiet: tuple[NoticeOut, ...]
+    there: SentOut | None
 
     @classmethod
     def of(cls, report: Report, pending: frozenset[ProjectEventId]) -> ReportOut:
@@ -744,7 +814,64 @@ class ReportOut(BaseModel):
         checked = None if report.checked is None else report.checked.passed
         waits = tuple(one.id for one in report.to_choose)
         quiet = tuple(NoticeOut.of(one, pending) for one in report.quiet)
-        return cls(**{**given, "checked": checked, "to_choose": waits, "quiet": quiet})
+        there = None if report.there is None else SentOut.of(report.there)
+        told = {"checked": checked, "to_choose": waits, "quiet": quiet, "there": there}
+        return cls(**{**given, **told})
+
+
+class GitHubOut(BaseModel):
+    """Where the work of a project goes on GitHub, and what became of it there (ADR 0085). Every
+    sentence of it is ELA's, but the names in ``failed`` and ``absent``: those are the project's,
+    content to be shown inert.
+
+    ``off`` is that nothing goes there any more, because the user said no. ``private`` is how the
+    repository was when the work was ``pushed``, and ``key_until`` when the key is over. ``says`` is
+    what its checks said of that commit: only one of them is a yes. ``asks`` is the task whose
+    question waits for the user, and ``approve`` the commit whose whole diff waits for their yes."""
+
+    repository: str
+    branch: str
+    off: bool
+    private: bool | None
+    pushed: str | None
+    pull_request: int | None
+    pull_address: str | None
+    pull_open: bool
+    ready: bool
+    says: RemoteSays | None
+    why: str
+    failed: tuple[str, ...]
+    absent: tuple[str, ...]
+    key_until: datetime | None
+    asks: UUID | None
+    approve: str | None
+
+    @classmethod
+    def of(cls, standing: ProjectStanding) -> GitHubOut | None:
+        on = on_github(standing.events, {one.id: one for one in standing.questions})
+        if on is None:
+            return None
+        pushed, pull, checked = on.pushed, on.pull, on.checked
+        asked = sending_asked(standing.events)
+        number = pull.pull_request if pull else pushed.pull_request if pushed else None
+        return cls(
+            repository=on.repository,
+            branch=branch_of(standing.project.id),
+            off=on.off,
+            private=None if pushed is None else pushed.private,
+            pushed=None if pushed is None else pushed.commit,
+            pull_request=number,
+            pull_address=None if number is None else f"{GITHUB}/{on.repository}/pull/{number}",
+            pull_open=on.pull_is_open,
+            ready=pull is not None and pull.ready,
+            says=None if checked is None else checked.says,
+            why="" if checked is None else checked.why,
+            failed=() if checked is None else checked.failed,
+            absent=() if checked is None else checked.absent,
+            key_until=None if pushed is None else pushed.key_until,
+            asks=None if asked is None else asked.task_id,
+            approve=whole_to_approve(standing),
+        )
 
 
 class ProjectDetail(ProjectOut):
@@ -756,7 +883,8 @@ class ProjectDetail(ProjectOut):
     ``notices`` what it did about each thing there was to tell, the last first, and ``wishes`` what
     the user asked of the bell.
     ``take`` is the command that takes the last work that passed its check out of ELA, into a new
-    folder: outside ELA nothing holds that code."""
+    folder: outside ELA nothing holds that code, but what went to ``github``, if the user named a
+    repository there."""
 
     goal: str | None
     roadmap: tuple[StageOut, ...]
@@ -769,6 +897,7 @@ class ProjectDetail(ProjectOut):
     wishes: tuple[WishOut, ...]
     reports: tuple[ReportOut, ...]
     take: str | None
+    github: GitHubOut | None
 
     @classmethod
     def whole(
@@ -791,6 +920,7 @@ class ProjectDetail(ProjectOut):
             wishes=tuple(WishOut.of(*one) for one in wishes_of(standing.events, now)),
             reports=tuple(ReportOut.of(one, pending) for one in reports_of(standing)),
             take=None if passed is None else taking(standing.project.id, passed),
+            github=GitHubOut.of(standing),
         )
 
 
@@ -813,6 +943,57 @@ class ReadFirst(BaseModel):
 
     where_it_goes: tuple[PassageOut, ...]
     links: tuple[LinkOut, ...]
+
+
+class WorkflowOut(BaseModel):
+    """A workflow of the project, whether GitHub starts it when ELA's branch arrives and at its pull
+    request, and the names of the secrets it is given — ``*`` for all of them. Its names are the
+    project's: content, to be shown inert."""
+
+    path: str
+    push: Starts
+    pull_request: Starts
+    secrets: tuple[str, ...]
+
+
+class RepositoryPage(BaseModel):
+    """What the user reads when they say to which repository the work goes (ADR 0085 §1). The host
+    is always GitHub. ``proposed`` is what the folder calls its origin, and no more; ``named``
+    the one they said last. The rest is of ``repository``, as GitHub says it now, or ``reason`` and
+    ``why`` say why the work cannot go there. ``workflows`` is nothing before there is work to read
+    them in; ``begin`` is the command that puts the commit the work began from there, when it is not
+    there yet: the user runs it, with their own key."""
+
+    branch: str
+    proposed: str | None
+    named: str | None
+    repository: str | None
+    private: bool | None
+    into: str | None
+    key_until: datetime | None
+    workflows: tuple[WorkflowOut, ...] | None
+    begin: str | None
+    reason: str | None
+    why: str
+
+    @classmethod
+    def of(cls, seen: WhereItGoes, begin: str | None) -> RepositoryPage:
+        there, starts = seen.repository, seen.workflows
+        return cls(
+            branch=seen.branch,
+            proposed=seen.proposed,
+            named=seen.named,
+            repository=None if there is None else there.name,
+            private=None if there is None else there.private,
+            into=None if there is None else there.default_branch,
+            key_until=None if there is None else there.key_until,
+            workflows=None
+            if starts is None
+            else tuple(WorkflowOut.model_validate(one, from_attributes=True) for one in starts),
+            begin=begin,
+            reason=seen.reason,
+            why=seen.why,
+        )
 
 
 class PlanModelOut(BaseModel):

@@ -1,0 +1,28 @@
+{nav}
+<div class="ela-panel ela-panel--warm">
+  <div class="ela-stack">
+    <p class="ela-eyebrow">Dove va il lavoro su GitHub</p>
+    <p class="ela-body">{said}</p>
+    <form method="get" action="/console/project/repository">
+      <input type="hidden" name="id" value="{id}">
+      <div class="ela-stack ela-stack--tight">
+        <div class="ela-field">
+          <label class="ela-field__label" for="project-repository">Quale repository</label>
+          <input class="ela-field__input" id="project-repository" name="name" type="text" maxlength="140" value="{name}" placeholder="proprietario/nome" required>
+          <p class="ela-field__help">Il proprietario, una barra e il nome, e non un indirizzo. Guardarlo non scrive niente.</p>
+        </div>
+        <button class="ela-button" type="submit">Guardalo</button>
+      </div>
+    </form>
+    <dl class="ela-keyvalue">
+      {pairs}
+    </dl>
+    {why}
+    {workflows}
+    {begin}
+    {choose}
+    {none}
+    <p class="ela-body"><a href="/console/project?id={id}">Torna al progetto</a></p>
+  </div>
+</div>
+{ceiling}

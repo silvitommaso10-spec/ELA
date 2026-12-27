@@ -7,8 +7,9 @@ from __future__ import annotations
 import pytest
 
 from ela.domain import Question, QuestionCause, StageStopped
-from ela.executive.answers import AnswerGesture, As, chosen, given_as, taken
+from ela.executive.answers import AnswerGesture, As, chosen, given_as, has_a_yes, taken
 from ela.executive.moves import ELA_ASKS, FINE, PUT_THEM_BACK, answered_yes
+from ela.executive.remote import CHOICES
 from tests.contracts.test_question_store import OPEN
 
 COLOURS = ("rosso", "verde", "blu")
@@ -118,6 +119,36 @@ def test_a_session_hears_a_choice_or_words_and_never_a_yes() -> None:
     assert words.how is As.WORDS and "your own words" in words.what
     fine = taken(answered(asked(FINE), FINE), None)
     assert fine.how is As.CHOICE, "a session that writes ELA's yes gets a choice of its own"
+
+
+@pytest.mark.parametrize("cause", list(CHOICES))
+def test_two_ways_on_are_two_choices_and_neither_is_a_yes(cause: QuestionCause) -> None:
+    """What ELA asks about GitHub: whoever answers hears which way it took, and what is written in
+    the place for words is never one of them (decision 126)."""
+    question = of_ela(cause, *CHOICES[cause])
+    assert not has_a_yes(question) and has_a_yes(of_ela(QuestionCause.LOOK, FINE))
+    heard = set()
+    for number, way in enumerate(CHOICES[cause], 1):
+        for given in (str(number), way, f" {way.upper()}."):
+            said = taken(answered(question, chosen(question, given)), stopped(question, 2))
+            assert said.how is As.CHOICE and "your choice" in said.what
+            heard.add(said.what)
+            with pytest.raises(ValueError, match="nothing was answered"):
+                given_as(question, given, AnswerGesture.WORDS)
+    assert len(heard) == 2, "two ways on, and one sentence for both"
+    with pytest.raises(ValueError, match="no yes to say"):
+        given_as(question, None, AnswerGesture.YES)
+    words = given_as(question, "metti il lint", AnswerGesture.WORDS)
+    said = taken(answered(question, words), stopped(question, 2))
+    assert said.how is As.WORDS and "checked again, whole" in said.what and "stage 2" in said.what
+
+
+def test_a_session_that_writes_ela_s_ways_on_gets_a_choice_of_its_own() -> None:
+    for ways in CHOICES.values():
+        question = asked(*ways, cause=QuestionCause.OUTSIDE_NEEDED)
+        assert not has_a_yes(question)
+        assert "the session hears it" in taken(answered(question, ways[0]), None).what
+        assert given_as(question, ways[0], AnswerGesture.WORDS) == ways[0]
 
 
 def test_a_yes_and_a_change_are_two_gestures() -> None:

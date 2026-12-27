@@ -1,0 +1,357 @@
+"""A project on GitHub over the API (M14.7, ADR 0085): the repository is a gesture of the user's,
+the yes to a push is given where every yes is, and one of a project that is closed to the phone is
+not there and rings nobody (decisions 153, 157, 158, 163)."""
+
+from __future__ import annotations
+
+import shlex
+from collections.abc import AsyncIterator
+from pathlib import Path
+from typing import Any
+from uuid import UUID, uuid4
+
+import pytest
+from httpx import AsyncClient, Response
+
+from ela.devices import LOCAL_USER
+from ela.domain import (
+    ELA_FIRST_COMMIT,
+    ErrorMetadata,
+    ProjectHalted,
+    ProjectId,
+    PullRequestSet,
+    RepositoryNamed,
+    SendingRefused,
+    WholeApproved,
+    WorkPushed,
+)
+from ela.executive.remote import IN_PROGRESS
+from ela.ports import (
+    ELA_ITSELF,
+    GITHUB_KEY,
+    GITHUB_REFUSED,
+    PROJECT_NOT_NOW,
+    ShortAnswer,
+    Starts,
+    TakenWork,
+    ToSend,
+    Workflow,
+)
+from tests.api.projects import Served, serving
+from tests.api.test_companion_projects import AWAY, iphone, looking
+from tests.api.test_console_projects import console
+from tests.api.test_projects import agreed, born, facts, proposed, refused, says, shown
+from tests.composition.support import create_schema, database_url, declare
+from tests.executive.rig import done, judged
+from tests.executive.told import commit
+
+REPOSITORY = "me/page"
+CI = Workflow(".github/workflows/ci.yml", Starts.YES, Starts.PERHAPS, ("DEPLOY",))
+
+
+@pytest.fixture
+async def served(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> AsyncIterator[Served]:
+    declare(monkeypatch, tmp_path)
+    await create_schema(database_url(tmp_path))
+    async with serving(monkeypatch) as one:
+        one.host.names = {"refs/heads/main": commit("a")}
+        one.host.known = {commit("a")}
+        one.sessions.commits = [TakenWork(at * 40) for at in "123456789"]
+        yield one
+
+
+async def names(served: Served, project: str, repository: str | None = REPOSITORY) -> Response:
+    answer = await served.client.post(
+        f"/projects/{project}/repository", json={"repository": repository}
+    )
+    await served.still(ProjectId(UUID(project)))
+    return answer
+
+
+async def asking(served: Served, *then: Any) -> tuple[str, dict[str, Any]]:
+    """A project whose first stage passed its check, and the question of its push."""
+    project = await proposed(served, *(then or (done(), judged(), done("second"), judged())))
+    assert (await names(served, project)).status_code == 200
+    page = await shown(served, project, "/plan")
+    assert (await says(served, project, "yes", fingerprint=page["fingerprint"])).status_code == 200
+    return project, await question(served)
+
+
+async def question(served: Served) -> dict[str, Any]:
+    (one,) = (await served.client.get("/approvals")).json()
+    return dict(one)
+
+
+async def answers(served: Served, project: str, asked: dict[str, Any], how: str) -> Response:
+    answer = await served.client.post(
+        f"/tasks/{asked['task_id']}/{how}", json={"approval_id": asked["id"]}
+    )
+    await served.still(ProjectId(UUID(project)))
+    return answer
+
+
+async def finished(served: Served) -> str:
+    """A project that is done, with its work and its pull request on GitHub."""
+    project, asked = await asking(served)
+    for _ in range(3):  # the push, the pull request, and the push of the second stage
+        assert (await answers(served, project, asked, "approve")).status_code == 200
+        waiting = (await served.client.get("/approvals")).json()
+        asked = waiting[0] if waiting else asked
+    whole = await shown(served, project)
+    for one in whole["questions"]:
+        await served.client.post(f"/questions/{one['id']}/answer", json={"answer": "it is fine"})
+    await served.still(ProjectId(UUID(project)))
+    return project
+
+
+# The gesture ------------------------------------------------------------------------------------
+
+
+async def test_the_page_proposes_what_the_folder_says_and_writes_nothing(served: Served) -> None:
+    served.sessions.comes_from = REPOSITORY
+    project = await born(served, "/a/folder")
+    page = await shown(served, project, "/repository")
+    assert (page["proposed"], page["named"], page["repository"]) == (REPOSITORY, None, REPOSITORY)
+    assert (page["private"], page["into"]) == (True, "main")
+    assert page["branch"] == f"ela/{project}"
+    assert (page["workflows"], page["begin"]) == (None, None), "there is no work to read yet"
+    assert (await shown(served, project))["github"] is None
+    assert not [one for one in await facts(served, project) if isinstance(one, RepositoryNamed)]
+
+
+async def test_with_no_folder_and_no_name_there_is_only_the_place_to_say_one(
+    served: Served,
+) -> None:
+    page = await shown(served, await born(served), "/repository")
+    assert (page["proposed"], page["repository"], page["reason"]) == (None, None, None)
+    assert served.host.asked == []
+
+
+async def test_the_page_names_the_workflows_that_would_start_and_their_secrets(
+    served: Served,
+) -> None:
+    served.sessions.starting = (CI,)
+    project = await proposed(served)
+    page = await shown(served, project, f"/repository?name={REPOSITORY}")
+    assert page["workflows"] == [
+        {
+            "path": CI.path,
+            "push": "yes",
+            "pull_request": "perhaps",
+            "secrets": ["DEPLOY"],
+        }
+    ]
+    assert served.sessions.read_for[-1] == (None, f"ela/{project}", "main")
+
+
+async def test_where_nothing_of_the_project_is_the_page_has_the_command_that_puts_it(
+    served: Served,
+) -> None:
+    project = await proposed(served)
+    served.sessions.sends = ToSend(1, common=False, roots=(commit("a"),))
+    served.host.known.clear()
+    began = (await shown(served, project, f"/repository?name={REPOSITORY}"))["begin"]
+    words = shlex.split(began)
+    assert words[0] == "git" and UUID(project).hex in words[1]
+    assert words[-3:-1] == ["push", f"https://github.com/{REPOSITORY}.git"]
+    assert words[-1] == f"{commit('a')}:refs/heads/main"
+    served.host.known.add(commit("a"))
+    assert (await shown(served, project, f"/repository?name={REPOSITORY}"))["begin"] is None
+
+
+@pytest.mark.parametrize("call", ["repository", "has", "heads"])
+async def test_why_it_cannot_go_there_is_on_the_page_and_refuses_the_gesture(
+    served: Served, call: str
+) -> None:
+    served.host.wrong[call] = ErrorMetadata(code=GITHUB_KEY, message="there is no key")
+    project = await proposed(served)
+    page = await shown(served, project, f"/repository?name={REPOSITORY}")
+    assert (page["reason"], page["why"]) == (GITHUB_KEY, "there is no key")
+    assert refused(await names(served, project), GITHUB_KEY) == "there is no key"
+    assert (await shown(served, project))["github"] is None
+
+
+async def test_ela_s_own_repository_is_refused(served: Served) -> None:
+    served.host.known.add(ELA_FIRST_COMMIT)
+    project = await born(served)
+    assert "ELA's own" in refused(await names(served, project), ELA_ITSELF)
+
+
+async def test_one_that_is_not_there_is_refused_and_an_address_is_no_name(served: Served) -> None:
+    project = await born(served)
+    refused(await names(served, project, "me/other"), GITHUB_REFUSED)
+    for wrong in ("https://github.com/me/page", "me", "me/page/x", "../x", "me/page\n", ""):
+        answer = await names(served, project, f" {wrong}" if wrong == "me" else wrong)
+        expected = 200 if wrong == "me/page\n" else 422  # what is around a name is not of it
+        assert answer.status_code == expected, wrong
+
+
+async def test_who_named_it_is_the_user_and_its_name_is_as_github_writes_it(served: Served) -> None:
+    project = await born(served)
+    assert (await names(served, project, "ME/Page")).status_code == 200
+    (named,) = [one for one in await facts(served, project) if isinstance(one, RepositoryNamed)]
+    assert (named.repository, named.by) == (REPOSITORY, LOCAL_USER.id)
+    github = (await shown(served, project))["github"]
+    assert (github["repository"], github["pushed"], github["off"]) == (REPOSITORY, None, False)
+    assert (await names(served, project, None)).status_code == 200
+    assert (await shown(served, project))["github"] is None
+
+
+# The yes and the no -----------------------------------------------------------------------------
+
+
+async def test_the_yes_is_given_where_every_yes_is_and_the_work_goes_on_by_itself(
+    served: Served,
+) -> None:
+    project, asked = await asking(served)
+    whole = await shown(served, project)
+    assert (whole["state"], whole["needs"]) == ("waits for you", "sending")
+    assert whole["github"]["asks"] == asked["task_id"]
+    assert served.host.did == []
+    assert (await answers(served, project, asked, "approve")).json()["state"] == "QUEUED"
+    assert [one[0] for one in served.host.did] == ["push"]
+    (pushed,) = [one for one in await facts(served, project) if isinstance(one, WorkPushed)]
+    github = (await shown(served, project))["github"]
+    assert (github["pushed"], github["private"]) == (pushed.commit, True)
+    assert github["asks"] == (await question(served))["task_id"] != asked["task_id"]
+
+
+async def test_a_no_is_the_user_s_and_nothing_goes_there(served: Served) -> None:
+    project, asked = await asking(served)
+    assert (await answers(served, project, asked, "deny")).json()["state"] == "DENIED"
+    (no,) = [one for one in await facts(served, project) if isinstance(one, SendingRefused)]
+    assert no.by == LOCAL_USER.id
+    whole = await shown(served, project)
+    assert whole["github"]["off"] and whole["done"] == 1 and served.host.did == []
+    assert (await served.client.get("/approvals")).json() == []
+
+
+async def test_the_stop_of_the_task_that_asks_is_a_stop_of_the_project(served: Served) -> None:
+    project, asked = await asking(served)
+    answer = await served.client.post(f"/tasks/{asked['task_id']}/cancel", json={"reason": "no"})
+    assert answer.status_code == 200, answer.text
+    await served.still(ProjectId(UUID(project)))
+    assert any(isinstance(one, ProjectHalted) for one in await facts(served, project))
+    assert (await shown(served, project))["state"] == "stopped" and served.host.did == []
+
+
+async def test_the_yes_of_a_page_is_walked_once(served: Served) -> None:
+    """The page says yes and goes on with the task, as it does for every other; this one is the
+    room's to walk."""
+    project, asked = await asking(served)
+    async with console(served) as browser:
+        page = await browser.get("/console/approval", params={"id": asked["id"]})
+        assert page.status_code == 200 and "me/page" in page.text
+        yes = {"id": asked["id"], "answer": "yes"}
+        assert (await browser.post("/console/answer", data=yes)).status_code == 303
+    await served.still(ProjectId(UUID(project)))
+    assert [one[0] for one in served.host.did] == ["push"]
+
+
+@AWAY
+async def test_from_away_the_question_is_an_id_and_no_answer_is_taken(
+    served: Served, who: str
+) -> None:
+    """The task of a project stays on the Mac, as every task ELA makes for itself: from away one
+    sees that a question waits, and it is answered where ELA is."""
+    _, asked = await asking(served)
+    async with looking(served, who) as (browser, at):
+        page = await browser.get(f"{at}approval", params={"id": asked["id"]})
+        assert page.status_code == 200 and "me/page" not in page.text
+        said = await browser.post(f"{at}answer", data={"id": asked["id"], "answer": "yes"})
+        assert said.status_code == 409
+    assert served.host.did == [] and await question(served) == asked
+
+
+# Closed to the phone ----------------------------------------------------------------------------
+
+
+async def test_the_question_of_a_closed_project_is_not_there_on_the_phone_and_rings_nobody(
+    served: Served,
+) -> None:
+    project = await proposed(served, done(), judged(), done("second"), judged())
+    assert (await names(served, project)).status_code == 200
+    assert (await says(served, project, "phone", open=False)).status_code == 200
+    async with iphone(served) as phone:
+        rang = len(served.bell.said)  # for the roadmap, before the user closed it
+        page = await shown(served, project, "/plan")
+        await says(served, project, "yes", fingerprint=page["fingerprint"])
+        asked = await question(served)
+        assert (served.bell.rung, len(served.bell.said)) == ([], rang)
+        home = (await phone.get("/companion/")).text
+        assert asked["id"] not in home and "me/page" not in home
+        there = {"id": asked["id"]}
+        nothing = await phone.get("/companion/approval", params={"id": str(uuid4())})
+        found = await phone.get("/companion/approval", params=there)
+        assert (found.status_code, nothing.status_code) == (404, 404)
+        said = await phone.post("/companion/answer", data={**there, "answer": "yes"})
+        assert said.status_code == 404 and served.host.did == []
+    async with console(served) as mac:
+        assert "me/page" in (await mac.get("/console/approval", params=there)).text
+    assert (await answers(served, project, asked, "approve")).status_code == 200
+    assert [one[0] for one in served.host.did] == ["push"]
+
+
+async def test_the_question_of_a_project_the_phone_sees_rings(served: Served) -> None:
+    served.sessions.answers = [ShortAnswer("NOW - aspetta il suo sì")]
+    await asking(served)
+    # Of the projects' own bell, which hears what the user wants of it, and of no other.
+    assert (served.bell.rung, served.bell.said[-1:]) == ([], ["project_waits_for_you"])
+
+
+# The yes to the whole diff ----------------------------------------------------------------------
+
+
+async def test_the_yes_to_the_whole_is_to_one_commit_and_takes_the_word_away(
+    served: Served,
+) -> None:
+    project = await finished(served)
+    whole = await shown(served, project)
+    assert whole["state"] == "done", whole
+    waits = whole["github"]["approve"]
+    assert waits == whole["github"]["pushed"]
+    path = f"/projects/{project}/whole"
+    wrong = await served.client.post(path, json={"commit": commit("a")})
+    assert "read it again" in refused(wrong, PROJECT_NOT_NOW)
+    assert (await served.client.post(path, json={"commit": waits})).status_code == 200
+    await served.still(ProjectId(UUID(project)))
+    (yes,) = [one for one in await facts(served, project) if isinstance(one, WholeApproved)]
+    assert (yes.commit, yes.by) == (waits, LOCAL_USER.id)
+    # To change the title is a gesture of ELA's there, and it asks as the others do.
+    assert (await answers(served, project, await question(served), "approve")).status_code == 200
+    title, _ = served.host.words[1]
+    assert not title.startswith(IN_PROGRESS)
+    github = (await shown(served, project))["github"]
+    assert (github["ready"], github["approve"], github["pull_open"]) == (True, None, True)
+    assert github["pull_address"] == f"https://github.com/{REPOSITORY}/pull/1"
+    last = [one for one in await facts(served, project) if isinstance(one, PullRequestSet)][-1]
+    assert last.ready
+
+
+async def test_there_is_no_whole_diff_to_say_yes_to_before_the_end(served: Served) -> None:
+    project, asked = await asking(served)
+    answer = await served.client.post(f"/projects/{project}/whole", json={"commit": commit("2")})
+    assert "no whole diff waits" in refused(answer, PROJECT_NOT_NOW)
+    alone = await agreed(served, done(), judged(), done("second"), judged())
+    answer = await served.client.post(f"/projects/{alone}/whole", json={"commit": commit("2")})
+    assert "no whole diff waits" in refused(answer, PROJECT_NOT_NOW)
+    assert asked["task_id"]
+
+
+async def test_none_of_the_three_is_there_away_from_the_mac(
+    served: Served,
+) -> None:
+    project = await born(served)
+
+    async def refused_to(browser: AsyncClient) -> None:
+        for method, path, body in (
+            ("GET", "repository", None),
+            ("POST", "repository", {"repository": REPOSITORY}),
+            ("POST", "whole", {"commit": commit("a")}),
+        ):
+            answer = await browser.request(method, f"/projects/{project}/{path}", json=body)
+            assert answer.status_code in (401, 403, 404), answer.text
+
+    async with iphone(served) as phone:
+        await refused_to(phone)
+    assert (await shown(served, project))["github"] is None

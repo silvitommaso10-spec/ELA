@@ -73,6 +73,8 @@ def test_every_command_of_the_milestone_is_there() -> None:
         "project notice",
         "project stop",
         "project yes",
+        "project repository",
+        "project whole",
         "question list",
         "question answer",
         "vault status",

@@ -38,14 +38,18 @@ from ela.api.schemas import (
     ProjectDetail,
     ProjectIn,
     ProjectOut,
+    RepositoryIn,
+    RepositoryPage,
     SitesOut,
     UnwishIn,
+    WholeIn,
     WishIn,
     YesIn,
 )
 from ela.api.security import Identity
 from ela.composition import Ela
 from ela.domain import (
+    REPOSITORY_PATTERN,
     ChangeAsked,
     ErrorMetadata,
     ModelChosen,
@@ -61,12 +65,20 @@ from ela.domain import (
     ProjectHalted,
     ProjectId,
     ProjectResumed,
+    RepositoryNamed,
+    WholeApproved,
 )
 from ela.executive.disclosure import LINKS, where_it_goes
 from ela.executive.moves import Needed, NeedsUser, Over, Rest, plan_of
 from ela.executive.notices import told_of, wishes_of, word_for
 from ela.executive.roadmap import all_seen_at_the_end, files
-from ela.executive.standing import ProjectStanding, StageState, model_of, stages_of
+from ela.executive.standing import (
+    ProjectStanding,
+    StageState,
+    model_of,
+    stages_of,
+    whole_to_approve,
+)
 from ela.executive.wishes import AN_HOUR, ways, wish_in
 from ela.ports import FOLDER_CHANGED, MODEL_GONE, PROJECT_NOT_NOW, WISH_UNCLEAR, NotFoundError
 
@@ -251,6 +263,60 @@ async def say_yes(project: UUID, body: YesIn, ela: ElaDep, identity: IdentityDep
     if body.fingerprint != _proposed(await _open(ela, project)).fingerprint:
         raise _not_now("the goal and the roadmap are not the ones the page showed: read them again")
     yes = PlanApproved(fingerprint=body.fingerprint, by=str(identity.actor.id))
+    return await _said(ela, project, yes, identity)
+
+
+# Where the work goes on GitHub ------------------------------------------------------------------
+
+
+@router.get("/{project}/repository")
+async def the_page_of_the_repository(
+    project: UUID,
+    ela: ElaDep,
+    name: Annotated[str | None, Query(pattern=REPOSITORY_PATTERN)] = None,
+) -> RepositoryPage:
+    """What there is to know of a repository of GitHub before the work goes there: of ``name``, or
+    of the one the user named, or of the one their folder proposes. Nothing is written."""
+    await _open(ela, project)
+    seen = await ela.projects.where(ProjectId(project), name)
+    begin = None
+    if seen.begins is not None and seen.repository is not None:
+        there = seen.repository
+        begin = ela.beginning(ProjectId(project), seen.begins, there.name, there.default_branch)
+    return RepositoryPage.of(seen, begin)
+
+
+@router.post("/{project}/repository")
+async def name_the_repository(
+    project: UUID, body: RepositoryIn, ela: ElaDep, identity: IdentityDep
+) -> ProjectOut:
+    """To which repository the work goes, or to none. **It is no yes to send anything**: every push
+    still asks, or finds a policy of the user's for this very place. Said again, it takes back a no
+    they gave before."""
+    await _open(ela, project)
+    name = None
+    if body.repository is not None:
+        seen = await ela.projects.where(ProjectId(project), body.repository)
+        if seen.reason is not None:  # also when it is there, and ELA could not read all of it
+            raise ProjectRefusedError(seen.reason, seen.why)
+        assert seen.repository is not None, "of a name that was asked GitHub says something"
+        name = seen.repository.name
+    named = RepositoryNamed(repository=name, by=str(identity.actor.id))
+    return await _said(ela, project, named, identity)
+
+
+@router.post("/{project}/whole")
+async def approve_the_whole(
+    project: UUID, body: WholeIn, ela: ElaDep, identity: IdentityDep
+) -> ProjectOut:
+    """**The user's yes to the whole diff**, up to one commit and to nothing after it: ELA takes the
+    word that the work goes on out of the title of the pull request. The merge is theirs."""
+    waits = whole_to_approve(await _open(ela, project))
+    if waits is None:
+        raise _not_now("no whole diff waits for your yes")
+    if body.commit != waits:
+        raise _not_now("the work is not the one the page showed: read it again")
+    yes = WholeApproved(commit=waits, by=str(identity.actor.id))
     return await _said(ela, project, yes, identity)
 
 

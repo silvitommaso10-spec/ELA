@@ -19,13 +19,17 @@ from ela.api.schemas import (
     AnsweredOut,
     CheckOut,
     FileDiffOut,
+    GitHubOut,
     GoingOut,
     NoticeOut,
     PicturedOut,
     ProjectOut,
     QuestionAnswerIn,
     ReportOut,
+    RepositoryPage,
+    SentOut,
     WishOut,
+    WorkflowOut,
 )
 from ela.domain import (
     LegTrade,
@@ -37,15 +41,23 @@ from ela.domain import (
     PictureSize,
     PlanWindow,
     QuestionCause,
+    RemoteSays,
     SessionChoice,
     amount,
     visible,
 )
 from ela.executive.answers import AnswerGesture, As
 from ela.executive.moves import TRIES, Needed
+from ela.executive.remote import (
+    CHOICES,
+    GO_ON_WITHOUT,
+    LOOK_AT_THEM_AGAIN,
+    TRY_AGAIN,
+    WITHOUT_GITHUB,
+)
 from ela.executive.standing import StageState, State
 from ela.executive.wishes import AN_HOUR
-from ela.ports import LOGIN_EXPIRED
+from ela.ports import LOGIN_EXPIRED, Starts
 
 __all__ = [
     "ASKS",
@@ -67,10 +79,16 @@ __all__ = [
     "STAGE_WORDS",
     "STATE_WORDS",
     "TAKE_IT_BACK",
+    "REMOTE_SAYS",
+    "STARTS",
+    "WAYS",
+    "WHAT_GOES_THERE",
     "WHERE_WORDS_GO",
     "WHY",
     "WISHES_ARE_YOURS",
+    "WORDS_ARE_A_CHANGE",
     "WORDS_ARE_NO_YES",
+    "YES_TO_THE_WHOLE",
     "YES_WORDS",
     "YOU_SAID",
     "answer_in",
@@ -80,6 +98,7 @@ __all__ = [
     "choice_said",
     "cost_said",
     "file_said",
+    "github_said",
     "hour_said",
     "inert",
     "notice_said",
@@ -91,15 +110,18 @@ __all__ = [
     "report_said",
     "report_title",
     "reports_left_out",
+    "repository_said",
+    "sent_said",
     "stages_done",
     "what_it_asks",
     "wish_said",
+    "workflow_said",
 ]
 
 AT_THE_MAC: Final = (
     "Da qui vedi, rispondi e fermi. Cominciare un progetto, il modello, il sì all'obiettivo e alla "
-    "roadmap, le modifiche, che cosa vuoi dalla suoneria, «vai avanti» e «chiudi» si danno dal "
-    "Mac."
+    "roadmap, il repository e il sì a ciò che va su GitHub, le modifiche, che cosa vuoi dalla "
+    "suoneria, «vai avanti» e «chiudi» si danno dal Mac."
 )
 NO_PROJECTS: Final = "Nessun progetto."
 NOTHING_CHANGED: Final = "Non è cambiato niente."
@@ -146,6 +168,7 @@ _NEEDS: Final[Mapping[Needed, str]] = MappingProxyType(
         Needed.MODEL: "scegli il modello con cui lavorare",
         Needed.YES: "leggi l'obiettivo e la roadmap, e di' sì o che cosa cambiare",
         Needed.ANSWER: "rispondi alla domanda",
+        Needed.SENDING: "di' sì o no a ciò che andrebbe su GitHub",
         Needed.RESUME: "ripara ciò che non va, poi di' di andare avanti",
     }
 )
@@ -161,6 +184,9 @@ _ALONE: Final[Mapping[LegTrade, str]] = MappingProxyType(
         LegTrade.WORK: "ELA scrive nel progetto l'obiettivo e la roadmap",
         LegTrade.CHECK: "ELA fa le foto della tappa {stage} di {stages}, che ha passato il "
         "controllo",
+        LegTrade.PUSH: "ELA manda il lavoro su GitHub",
+        LegTrade.PULL_REQUEST: "ELA scrive la pull request su GitHub",
+        LegTrade.CHECKS: "ELA legge che cosa dicono i controlli su GitHub",
     }
 )
 """What ELA does with no session. The goal and the roadmap are always a session's to propose."""
@@ -178,11 +204,12 @@ HAPPENED: Final[Mapping[NoticeWhat, str]] = MappingProxyType(
         NoticeWhat.LOOK: "la tappa {stage} è pronta da guardare, e aspetta il tuo sì",
         NoticeWhat.STUCK: "ELA si è fermata, e ti ha chiesto che cosa fare",
         NoticeWhat.ROADMAP: "l'obiettivo e la roadmap aspettavano il tuo sì",
+        NoticeWhat.SENDING: "c'era qualcosa da mandare su GitHub, e aspettava il tuo sì",
         NoticeWhat.MODEL: "c'era da scegliere di nuovo il modello",
         NoticeWhat.MEND: "qualcosa non lasciava andare avanti il lavoro, e lo ripari solo tu",
         NoticeWhat.LIMITS: "i limiti del tuo piano erano raggiunti",
         NoticeWhat.LOGIN: "il login era scaduto, e solo tu puoi rifarlo",
-        NoticeWhat.NETWORK: "il fornitore non si raggiungeva",
+        NoticeWhat.NETWORK: "il fornitore, o GitHub, non si raggiungeva",
         NoticeWhat.MACHINE: "il Mac non poteva andare avanti",
     }
 )
@@ -257,6 +284,13 @@ ELA_ASKS_FOR: Final[Mapping[QuestionCause, str]] = MappingProxyType(
         QuestionCause.PLAN_TOUCHED: "{stage} ha cambiato i due file dell'obiettivo e della "
         "roadmap: non sono più quelli del tuo sì.",
         QuestionCause.STUCK: f"{{stage}} non è arrivata in fondo dopo {TRIES} tentativi.",
+        QuestionCause.BRANCH_MOVED: "Su GitHub il branch di ELA non è più dove lei l'aveva "
+        "lasciato: ci ha scritto qualcun altro. ELA non prende, non fonde e non forza niente, e "
+        "{work} non parte. Rimettilo a posto, o cancellalo, e tocca «Riprova»; oppure tocca «Vai "
+        "avanti senza GitHub».",
+        QuestionCause.CHECKS_SILENT: "Su GitHub i controlli non hanno detto né sì né no, e {work} "
+        "non va avanti. Guardali là, poi tocca «Vai avanti senza», e varrà per questo lavoro "
+        "soltanto, o «Riguardali».",
     }
 )
 """What ELA asks, for each cause it can ask for (decision 147): the whole question is under it, in
@@ -269,6 +303,30 @@ _ITS_FILES: Final = (
 _STUCK_AT_THE_GOAL: Final = (
     "ELA non è riuscita ad arrivare in fondo con l'obiettivo e la roadmap, in più tentativi."
 )
+WAYS: Final[Mapping[str, str]] = MappingProxyType(
+    {
+        GO_ON_WITHOUT: "Vai avanti senza",
+        LOOK_AT_THEM_AGAIN: "Riguardali",
+        TRY_AGAIN: "Riprova",
+        WITHOUT_GITHUB: "Vai avanti senza GitHub",
+    }
+)
+"""What the button of each way on says, where ELA offers two and neither is a yes."""
+_TAKEN_WAYS: Final[Mapping[str, str]] = MappingProxyType(
+    {
+        GO_ON_WITHOUT: "La tua scelta: si va avanti senza quei controlli, per questo lavoro e per "
+        "nessun altro.",
+        LOOK_AT_THEM_AGAIN: "La tua scelta: ELA riguarda i controlli.",
+        TRY_AGAIN: "La tua scelta: ELA riprova a mandarlo.",
+        WITHOUT_GITHUB: "La tua scelta: su GitHub non va più niente, finché non nomini di nuovo il "
+        "repository.",
+    }
+)
+WORDS_ARE_A_CHANGE: Final = (
+    "Ciò che scrivi qui va alla sessione, come un cambiamento da fare. Per una delle due strade "
+    "tocca il suo bottone."
+)
+"""Beside the place for words, where ELA offers two ways on."""
 WORDS_ARE_NO_YES: Final = (
     "Ciò che scrivi qui va alla sessione, e non è mai un sì: il sì è il suo bottone."
 )
@@ -327,7 +385,12 @@ def what_it_asks(cause: QuestionCause, stage: int | None, a_yes: bool) -> str:
     asked = _ITS_FILES if a_yes and cause is QuestionCause.CHECK_FAILED else ELA_ASKS_FOR[cause]
     if stage is None and cause is QuestionCause.STUCK:
         asked = _STUCK_AT_THE_GOAL
-    asked = asked.format(stage="Una tappa" if stage is None else f"La tappa {stage}")
+    asked = asked.format(
+        stage="Una tappa" if stage is None else f"La tappa {stage}",
+        work="il lavoro" if stage is None else f"la tappa {stage}",
+    )
+    if cause in CHOICES:
+        return f"{asked} Se invece vuoi un cambiamento, scrivilo: va alla sessione."
     if a_yes:
         return (
             f"{asked} Per dire di sì tocca «{YES_WORDS[cause]}»; se vuoi altro, scrivi che cosa "
@@ -341,6 +404,8 @@ def answered(given: AnsweredOut) -> str:
     where a yes was waited for, that they were not one."""
     if given.taken is As.YES:
         return _TAKEN_YES[given.cause]
+    if given.taken is As.CHOICE and given.by_ela:
+        return _TAKEN_WAYS[given.answer or ""]
     if given.taken is As.CHOICE:
         return "La scelta che hai toccato: la sessione la sente."
     if given.by_ela and given.choices:
@@ -399,11 +464,139 @@ def report_said(one: ReportOut) -> tuple[tuple[str, str], ...]:
     if one.done or one.left:
         said.append(("Fatto", _titles(one.done, "niente ancora")))
         said.append(("Manca", _titles(one.left, "niente")))
+    if one.there is not None:
+        said.extend(sent_said(one.there))
     said.append(("Da scegliere", _to_choose(one)))
     said.extend(plan_used(one.windows))
     if one.cost is not None:
         said.append(("Consumo dichiarato", cost_said(one.cost)))
     return tuple(said)
+
+
+# GitHub ------------------------------------------------------------------------------------------
+
+REMOTE_SAYS: Final[Mapping[RemoteSays, str]] = MappingProxyType(
+    {
+        RemoteSays.PASSED: "passati",
+        RemoteSays.FAILED: "non passati",
+        RemoteSays.ABSENT: "non ci sono: là non è partito niente",
+        RemoteSays.NOT_STARTED: "non sono comparsi, e non è né un sì né un no",
+        RemoteSays.NOT_FINISHED: "non sono finiti in un'ora, e non è né un sì né un no",
+        RemoteSays.UNDECIDED: "finiti senza un sì e senza un no",
+    }
+)
+"""What the checks there said: **only the first is a yes**."""
+STARTS: Final[Mapping[Starts, str]] = MappingProxyType(
+    {Starts.YES: "parte", Starts.PERHAPS: "forse parte", Starts.NO: "non parte"}
+)
+WHAT_GOES_THERE: Final = (
+    "ELA manda là un branch suo, e solo il lavoro che ha passato il suo controllo. Prima di ogni "
+    "cosa che scrive te lo chiede, salvo una tua policy per questo progetto, questo repository e "
+    "questo branch, e solo se il repository è privato. Non fonde mai: il merge lo fai tu. I "
+    "controlli di GitHub eseguono là il codice delle sessioni, con ciò che i workflow gli danno."
+)
+"""On the page where the user says to which repository the work goes."""
+YES_TO_THE_WHOLE: Final = (
+    "Il tuo sì è a tutto il lavoro fino al commit {commit}, e a niente che venga dopo. ELA toglie "
+    "«[in lavoro]» dal titolo della pull request: per farlo ti chiede il permesso, come per ogni "
+    "cosa che scrive là. Il merge lo fai tu, su GitHub."
+)
+NO_WORKFLOWS: Final = "nessuno: là non parte niente, e i controlli di GitHub non ci sono"
+NO_WORK_YET: Final = "non c'è ancora un lavoro in cui leggerli: torna qui quando ELA ha cominciato"
+
+
+def _short(commit: str) -> str:
+    return commit[:12]
+
+
+def _open_or_not(private: bool) -> str:
+    return "privato" if private else "PUBBLICO: chiunque lo legge"
+
+
+def github_said(one: GitHubOut) -> tuple[tuple[str, str], ...]:
+    """Where the work stands on GitHub, fact by fact."""
+    said = [("Repository", one.repository), ("Branch di ELA", one.branch)]
+    if one.pushed is not None:
+        how = "" if one.private is None else f"; il repository era {_open_or_not(one.private)}"
+        said.append(("Mandato", f"fino al commit {_short(one.pushed)}{how}"))
+    if one.off:
+        said.append(("Adesso", "non va niente là, finché non nomini di nuovo il repository"))
+    elif one.pushed is None:
+        said.append(("Mandato", "ancora niente"))
+    if one.pull_request is not None:
+        said.append(("Pull request", _pull_said(one)))
+    if one.says is not None:
+        said.append(("Controlli su GitHub", REMOTE_SAYS[one.says]))
+    if one.key_until is not None:
+        said.append(("La tua chiave", f"vale fino al {at(one.key_until)}"))
+    return tuple(said)
+
+
+def _pull_said(one: GitHubOut) -> str:
+    if not one.pull_open:
+        return f"n. {one.pull_request}, non è più aperta"
+    if one.ready:
+        return f"n. {one.pull_request}, aperta: hai detto di sì, e il merge lo fai tu"
+    return f"n. {one.pull_request}, aperta, con «[in lavoro]» nel titolo"
+
+
+def sent_said(one: SentOut) -> tuple[tuple[str, str], ...]:
+    """What went to GitHub of the work of a session, and what became of it (decision 160)."""
+    did = []
+    if one.commit is not None:
+        yours = "un commit tuo" if one.yours == 1 else f"{one.yours} commit tuoi"
+        too = f", con {yours}" if one.yours else ""
+        did.append(f"mandato il lavoro fino al commit {_short(one.commit)}{too}")
+    if one.opened:
+        place = f", al posto della n. {one.before}, che non era più aperta" if one.before else ""
+        did.append(f"aperta la pull request n. {one.pull_request}{place}")
+    elif one.pull_request is not None and not one.pull_open:
+        did.append(f"la pull request n. {one.pull_request} non è più aperta")
+    if one.ready:
+        did.append("tolto «[in lavoro]» dal titolo della pull request")
+    if one.refused is not None:
+        what = (
+            "alla pull request" if one.refused is LegTrade.PULL_REQUEST else "a mandare il lavoro"
+        )
+        did.append(f"hai detto di no {what}")
+    said = [("Su GitHub", "; ".join(did))] if did else []
+    if one.says is not None:
+        said.append(("Controlli su GitHub", REMOTE_SAYS[one.says]))
+    return tuple(said)
+
+
+def repository_said(page: RepositoryPage) -> tuple[tuple[str, str], ...]:
+    """What GitHub says of a repository, before the work goes there."""
+    said = [("Branch di ELA", page.branch)]
+    if page.named is not None:
+        said.append(("Hai nominato", page.named))
+    if page.proposed is not None:
+        said.append(("La tua cartella dice", page.proposed))
+    if page.repository is None:
+        return tuple(said)
+    said.append(("Repository", page.repository))
+    if page.private is not None:
+        said.append(("Chi lo legge", _open_or_not(page.private)))
+    if page.into is not None:
+        said.append(("La pull request va verso", page.into))
+    if page.workflows is None:
+        said.append(("Workflow che partono", NO_WORK_YET))
+    elif not page.workflows:
+        said.append(("Workflow che partono", NO_WORKFLOWS))
+    if page.key_until is not None:
+        said.append(("La tua chiave", f"vale fino al {at(page.key_until)}"))
+    return tuple(said)
+
+
+def workflow_said(one: WorkflowOut) -> str:
+    """A workflow, whether it starts there, and which secrets it is given: its names are the
+    project's."""
+    named = ", ".join("tutti" if name == "*" else name for name in one.secrets)
+    secrets = f"nomina dei segreti: {named}" if named else "non nomina segreti"
+    return (
+        f"{one.path}: al push {STARTS[one.push]}, alla pull request {STARTS[one.pull_request]}; "
+        f"{secrets}"
+    )
 
 
 def _how_it_ended(one: ReportOut) -> str:

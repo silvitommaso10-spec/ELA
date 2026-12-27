@@ -212,6 +212,9 @@ CONSOLE_ROUTES: Final = frozenset(
         ("POST", "/console/project/wish"),
         ("POST", "/console/project/unwish"),
         ("POST", "/console/project/notice"),
+        ("GET", "/console/project/repository"),
+        ("POST", "/console/project/repository"),
+        ("POST", "/console/project/whole"),
     }
 )
 """What the console's cookie may call: literal pairs, for the reason of :data:`COMPANION_ROUTES`.

@@ -39,6 +39,7 @@ from ela.domain import (
 )
 from ela.executive.moves import Move, Needed, NeedsUser, Over, Rest, Wait, plan_of, stages_closed
 from ela.executive.moves import waiting as still_waiting
+from ela.executive.remote import on_github
 
 __all__ = [
     "CAUSES",
@@ -56,6 +57,7 @@ __all__ = [
     "passed_last",
     "said_of",
     "stages_of",
+    "whole_to_approve",
     "windows_of",
 ]
 
@@ -206,6 +208,18 @@ def on_the_phone(events: Sequence[ProjectEvent]) -> bool:
     one it does."""
     said = [one.fact.open for one in events if isinstance(one.fact, PhoneSet)]
     return said[-1] if said else True
+
+
+def whole_to_approve(standing: ProjectStanding) -> str | None:
+    """The commit whose whole diff waits for the user's yes (ADR 0085 §9): the one at the end of
+    ELA's branch on GitHub, once every stage is done, while the title of its pull request still says
+    that the work goes on."""
+    questions = {one.id: one for one in standing.questions}
+    on, move = on_github(standing.events, questions), standing.move
+    if on is None or on.off or on.pushed is None or not on.says_it_goes_on:
+        return None
+    done = isinstance(move, Over) and move.why is Rest.DONE
+    return on.pushed.commit if done and on.approved != on.pushed.commit else None
 
 
 def passed_last(events: Sequence[ProjectEvent]) -> str | None:

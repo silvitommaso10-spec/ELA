@@ -13,8 +13,9 @@ files are in a field that is only read.
 one place for words whose content is never a yes.
 
 **From the Mac everything, from elsewhere what the phone does**: see, answer, stop. What begins
-work or makes it go on — the sentence, the model, the yes to the two files, a change, «go on» —, and
-what ends it for ever, is given where ELA is (decision 132, and the ceiling of M17.2 dec. J).
+work or makes it go on — the sentence, the model, the yes to the two files, a change, «go on» —,
+what lets it out of the Mac — the repository, and the yes to the whole diff — and what ends it for
+ever, is given where ELA is (decisions 132, 153 and 163, and the ceiling of M17.2 dec. J).
 """
 
 from __future__ import annotations
@@ -31,14 +32,22 @@ from ela.api.companion import form
 from ela.api.console import HERE, WHERE, the_ceiling, the_nav
 from ela.api.deps import ElaDep, IdentityDep
 from ela.api.errors import ApiError
-from ela.api.project_reach import at_the_mac, project_there, projects_there, question_there
+from ela.api.project_reach import (
+    approval_there,
+    at_the_mac,
+    project_there,
+    projects_there,
+    question_there,
+)
 from ela.api.projects import (
     ProjectRefusedError,
+    approve_the_whole,
     ask_for_a_change,
     changes,
     choose_the_model,
     close,
     go_on,
+    name_the_repository,
     new_project,
     one_project,
     say_of_a_notice,
@@ -46,6 +55,7 @@ from ela.api.projects import (
     show_on_the_phone,
     stop,
     the_page_of_the_model,
+    the_page_of_the_repository,
     the_page_of_the_yes,
     the_picture,
     unwish,
@@ -60,8 +70,11 @@ from ela.api.schemas import (
     ProjectDetail,
     ProjectIn,
     ReadFirst,
+    RepositoryIn,
+    RepositoryPage,
     StageOut,
     UnwishIn,
+    WholeIn,
     WishIn,
     YesIn,
 )
@@ -142,6 +155,7 @@ async def project_view(
     """One project: the word and what it does now, then what it asks, its goal, its stages with
     their checks, what the sessions chose by themselves, and what the user can do with it."""
     found = await project_there(ela, identity, id)
+    asks = None if found.github is None else found.github.asks
     return pages.page(
         HERE,
         "project",
@@ -150,7 +164,7 @@ async def project_view(
         pictures=parts.has_pictures(found),
         **parts.whole(HERE, found),
         bell=_bell(found, at_the_mac(identity)),
-        next=_next(found, at_the_mac(identity)),
+        next=_next(found, at_the_mac(identity), await approval_there(ela, identity, asks)),
         work=_work(found),
         controls=_controls(found, at_the_mac(identity)),
         ceiling=the_ceiling(identity),
@@ -174,12 +188,20 @@ def _ask(project: UUID) -> pages.Markup:
     return pages.fragment(HERE, "project-wish", id=project, help=project_words.WISHES_ARE_YOURS)
 
 
-def _next(found: ProjectDetail, here: bool) -> pages.Markup:
-    """The page of what only the user can give, where it is a page: the model, or the yes."""
-    if found.needs not in (Needed.MODEL, Needed.YES):
+def _next(found: ProjectDetail, here: bool, asked: UUID | None) -> pages.Markup:
+    """The page of what only the user can give, where it is a page: the model, the yes, what would
+    go to GitHub, or — when everything is done — the whole work, which waits for their yes."""
+    whole = found.github is not None and found.github.approve is not None
+    if found.needs not in (Needed.MODEL, Needed.YES, Needed.SENDING) and not whole:
         return parts.NOTHING
     if not here:
         return _from_the_mac()
+    if whole:
+        return pages.fragment(HERE, "project-to-whole", id=found.id)
+    if found.needs is Needed.SENDING:
+        if asked is None:  # it was over before it was read: the project says so at the next look
+            return parts.NOTHING
+        return pages.fragment(HERE, "project-to-approval", id=asked)
     if found.needs is Needed.MODEL:
         return pages.fragment(HERE, "project-to-model", id=found.id, label="Scegli il modello")
     return pages.fragment(HERE, "project-to-plan", id=found.id)
@@ -234,7 +256,7 @@ async def project_diff(
     whole: Annotated[bool, Query()] = False,
 ) -> Response:
     """What changed, file by file: in the stage of now, or up to the last work that passed."""
-    project = await project_there(ela, identity, id)
+    project = await project_there(ela, identity, id)  # and the commit it says before the diff
     found = await changes(project.id, ela, whole)
     return pages.page(
         HERE,
@@ -242,9 +264,98 @@ async def project_diff(
         sheets=WHERE,
         nav=the_nav(),
         **parts.changed(HERE, found, whole),
+        yes=_to_the_whole(project) if whole and at_the_mac(identity) else parts.NOTHING,
         id=id,
         ceiling=the_ceiling(identity),
     )
+
+
+def _to_the_whole(found: ProjectDetail) -> pages.Markup:
+    """The yes to everything above it, up to the commit that was read before it was shown: if the
+    work went on meanwhile, ELA refuses the yes."""
+    commit = None if found.github is None else found.github.approve
+    if commit is None:
+        return parts.NOTHING
+    said = project_words.YES_TO_THE_WHOLE.format(commit=commit[:12])
+    return pages.fragment(HERE, "project-whole", id=found.id, commit=commit, said=said)
+
+
+@router.post("/project/whole")
+async def project_whole(request: Request, ela: ElaDep, identity: IdentityDep) -> Response:
+    """The yes to the whole diff, up to the commit the page showed."""
+    _only_here(identity)
+    fields = await _fields(request)
+    yes = WholeIn(commit=fields.get("commit", ""))
+    return _to((await approve_the_whole(_id(fields), yes, ela, identity)).id)
+
+
+# GitHub -----------------------------------------------------------------------------------------
+
+
+@router.get("/project/repository")
+async def project_repository(
+    ela: ElaDep,
+    identity: IdentityDep,
+    id: Annotated[UUID, Query()],
+    name: Annotated[str, Query()] = "",
+) -> Response:
+    """To which repository of GitHub the work goes: what GitHub says of the one that was asked
+    about, and the gesture that names it. Looking writes nothing."""
+    _only_here(identity)
+    asked = RepositoryIn(repository=name).repository if name.strip() else None
+    page = await the_page_of_the_repository(id, ela, asked)
+    there = page.repository if page.reason is None else None
+    return pages.page(
+        HERE,
+        "project-repository",
+        sheets=WHERE,
+        nav=the_nav(),
+        said=project_words.WHAT_GOES_THERE,
+        id=id,
+        name=asked or page.named or page.proposed or "",
+        pairs=pages.joined(
+            parts.pair(HERE, key, visible(said, lines=False))
+            for key, said in project_words.repository_said(page)
+        ),
+        why=_why_not(page),
+        workflows=_workflows(page),
+        begin=parts.NOTHING
+        if page.begin is None
+        else pages.fragment(HERE, "project-begin", command=page.begin),
+        choose=parts.NOTHING
+        if there is None
+        else pages.fragment(HERE, "project-choose-repository", id=id, repository=there),
+        none=parts.NOTHING
+        if page.named is None
+        else pages.fragment(HERE, "project-no-repository", id=id),
+        ceiling=the_ceiling(identity),
+    )
+
+
+def _why_not(page: RepositoryPage) -> pages.Markup:
+    if page.reason is None:
+        return parts.NOTHING
+    return parts.theirs(HERE, f"Lì non può andare: {page.reason}", page.why)
+
+
+def _workflows(page: RepositoryPage) -> pages.Markup:
+    """The workflows that would start there, with the names the project gives them."""
+    said = map(project_words.workflow_said, page.workflows or ())
+    return parts.theirs(
+        HERE, "I workflow del progetto, coi nomi che hanno lì dentro", "\n".join(said)
+    )
+
+
+@router.post("/project/repository")
+async def project_repository_named(
+    request: Request, ela: ElaDep, identity: IdentityDep
+) -> Response:
+    """To which repository the work goes from now on; without a name, to none. No push begins by
+    it: each asks."""
+    _only_here(identity)
+    fields = await _fields(request)
+    named = RepositoryIn(repository=fields.get("repository"))
+    return _to((await name_the_repository(_id(fields), named, ela, identity)).id)
 
 
 # The two yeses ----------------------------------------------------------------------------------
@@ -380,6 +491,7 @@ def _controls(found: ProjectDetail, here: bool) -> pages.Markup:
     if found.model is not None:
         label = "Cambia il modello"
         gestures.append(pages.fragment(HERE, "project-to-model", id=found.id, label=label))
+    gestures.append(pages.fragment(HERE, "project-to-repository", id=found.id))
     return pages.joined([*gestures, phone, pages.fragment(HERE, "project-close", id=found.id)])
 
 

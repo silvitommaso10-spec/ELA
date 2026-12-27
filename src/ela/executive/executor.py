@@ -1129,7 +1129,7 @@ class Executor:
         sessions: Attesting | None = None,
         browser_sites: tuple[str, ...] = (),
         pages: PageRoom | None = None,
-        hidden: Callable[[Task], Awaitable[bool]] | None = None,
+        told_elsewhere: Callable[[Task], Awaitable[bool]] | None = None,
     ) -> None:
         if not timedelta(0) < approval_ttl <= MAX_APPROVAL_TTL:
             raise ValueError(
@@ -1170,10 +1170,11 @@ class Executor:
         take at the claim, the tenure at the delivery and at its renewal. Without one — a node, a
         test — no page is held on a node."""
 
-        self._hidden = hidden
-        """Whether a task is one the user closed to their phone (M14.7, ADR 0085 §2; decision 158):
-        its question waits on the Core's own pages, and the bell, which rings on the phone, says
-        nothing of it. Without one every question rings."""
+        self._told_elsewhere = told_elsewhere
+        """Whether somebody else tells the user of what a task asks (M14.7, ADR 0085 §2; decision
+        158): the room of the projects, for a task of a project — it hears what the user asked of
+        that project's bell, and whether they closed it to their phone. Without one, the bell rings
+        here for every question."""
 
     def running_here(self) -> bool:
         """Whether a tool runs on this machine now: the status of ``local`` (M13.3, ADR 0048 §13).
@@ -2632,7 +2633,7 @@ class Executor:
         )
         await self._approvals.add(approval)  # stored before the task waits on it (ADR 0015 §6)
         task = await self._engine.request_approval(decision.task_id, approval)
-        if self._hidden is None or not await self._hidden(task):
+        if self._told_elsewhere is None or not await self._told_elsewhere(task):
             await self._ring(approval, spec.risk)
         return Execution(task, step.id, graph, decision, authorization, None, approval, None)
 

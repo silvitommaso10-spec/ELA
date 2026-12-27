@@ -14,7 +14,7 @@ from pathlib import Path
 from typing import Final
 
 from ela.domain import REPOSITORY_PATTERN
-from ela.infrastructure.github.workflows import FOLDER, workflow_of
+from ela.infrastructure.github.workflows import FOLDER, expected, workflow_of
 from ela.infrastructure.machine.fences.diffs import EMPTY_TREE, READ_MOST, Unread, asked, why
 from ela.infrastructure.machine.fences.looks import has_a_key, split
 from ela.infrastructure.machine.fences.workshop import Workshop
@@ -62,7 +62,12 @@ async def workflows_of(
         if kind == "blob" and name.endswith((".yml", ".yaml")):
             found.append((name, blob))
     held = {blob: content async for blob, content in _contents(shop, [it for _, it in found], stop)}
-    return tuple(workflow_of(name, held[blob], branch, base) for name, blob in found)
+    if not found:
+        return ()
+    _, _, words = (await asked(shop, ("cat-file", "commit", commit), stop)).partition(b"\n\n")
+    return tuple(
+        expected(workflow_of(name, held[blob], branch, base), words) for name, blob in found
+    )
 
 
 async def to_send(

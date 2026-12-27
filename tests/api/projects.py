@@ -1,5 +1,5 @@
 """An ELA served with the projects of a test (M14.7): everything is the real one, and only the
-sessions of Claude Code are the fake's."""
+sessions of Claude Code, its GitHub and its bell are the fakes'."""
 
 from __future__ import annotations
 
@@ -16,7 +16,7 @@ from ela.api import create_app
 from ela.composition import Ela, Settings, build, root
 from ela.composition.system import charge_nobody_reads
 from ela.domain import ProjectId
-from ela.testing.fakes import FakeBell, FakeProjectSession
+from ela.testing.fakes import FakeBell, FakeCodeHost, FakeProjectSession
 from tests.api.support import AUTHORIZED, BASE
 
 PATIENCE = 60.0
@@ -32,6 +32,7 @@ class Served:
     client: AsyncClient
     sessions: FakeProjectSession
     bell: FakeBell
+    host: FakeCodeHost
 
     async def still(self, project: ProjectId, then: Callable[[], bool] = lambda: True) -> None:
         """Until nothing of the project goes on by itself, and nothing is told of it."""
@@ -43,10 +44,11 @@ class Served:
 
 @asynccontextmanager
 async def serving(monkeypatch: pytest.MonkeyPatch) -> AsyncIterator[Served]:
-    """An ELA over the database already there, its start-up run, its sessions and its bell the
-    fake's."""
-    sessions, bell = FakeProjectSession(), FakeBell()
+    """An ELA over the database already there, its start-up run, its sessions, its bell
+    and its GitHub the fakes'."""
+    sessions, bell, host = FakeProjectSession(), FakeBell(), FakeCodeHost()
     monkeypatch.setattr(root, "project_sessions", lambda *_: sessions)
+    monkeypatch.setattr(root, "GitHubHost", lambda _: host)
     monkeypatch.setattr(root, "charge_reading", lambda _: charge_nobody_reads)
     ela = await build(Settings.load(), bell=bell)
     app = create_app(ela)
@@ -57,6 +59,6 @@ async def serving(monkeypatch: pytest.MonkeyPatch) -> AsyncIterator[Served]:
                 transport=ASGITransport(app=app), base_url=BASE, headers=AUTHORIZED
             ) as client,
         ):
-            yield Served(ela, app, client, sessions, bell)
+            yield Served(ela, app, client, sessions, bell, host)
     finally:
         await ela.aclose()

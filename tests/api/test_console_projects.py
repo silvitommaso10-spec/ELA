@@ -33,6 +33,7 @@ from ela.api.schemas import CheckOut, FileDiffOut, GoingOut, ProjectDetail, Proj
 from ela.api.security import CONSOLE_ROUTES
 from ela.domain import (
     CAUSES_OF_ELA,
+    TO_GITHUB,
     ChangeAsked,
     LegTrade,
     ModelChosen,
@@ -44,6 +45,7 @@ from ela.domain import (
     ProjectHalted,
     ProjectId,
     QuestionCause,
+    RemoteSays,
     SessionChoice,
     TestsRan,
 )
@@ -51,6 +53,7 @@ from ela.executive import legs, moves
 from ela.executive.answers import As
 from ela.executive.disclosure import LINKS
 from ela.executive.moves import Needed
+from ela.executive.remote import CHOICES
 from ela.executive.roadmap import files
 from ela.executive.standing import StageState, State
 from ela.ports import (
@@ -63,6 +66,7 @@ from ela.ports import (
     FoundFolder,
     Pictured,
     PlanModel,
+    Starts,
 )
 from ela.testing.fakes import FakeLeg
 from tests.api.projects import PATIENCE, Served, serving
@@ -463,6 +467,9 @@ def test_every_cause_ela_can_ask_for_has_its_sentence() -> None:
     for (cause, stage, a_yes), sentence in said.items():
         assert ("tappa 2" in sentence) is (stage is not None)
         yes = f"tocca «{project_words.YES_WORDS[cause]}»" if a_yes else "Qui non c'è un sì"
+        if cause in CHOICES:  # two ways on, each named as its button says it, and neither is a yes
+            assert all(f"«{project_words.WAYS[one]}»" in sentence for one in CHOICES[cause])
+            yes = "Se invece vuoi un cambiamento"
         assert yes in sentence
 
 
@@ -761,6 +768,8 @@ async def test_what_begins_work_or_ends_it_is_given_at_the_mac(
         f"{at}/phone": {"id": project, "open": "yes"},
         f"{at}/wish": {"id": project, "words": "stanotte no"},
         f"{at}/unwish": {"id": project, "wish": str(uuid4())},
+        f"{at}/repository": {"id": project, "repository": "me/page"},
+        f"{at}/whole": {"id": project, "commit": "a" * 40},
     }
     given = {path for method, path in CONSOLE_ROUTES if method == "POST" and "project" in path}
     from_away = {f"{at}/{one}" for one in ("answer", "notice", "stop")}
@@ -768,7 +777,7 @@ async def test_what_begins_work_or_ends_it_is_given_at_the_mac(
     for path, data in sent.items():
         refused = await away.post(path, data=data)
         assert refused.status_code == 409 and AT_THE_MAC in markup.parse(refused.text).text(), path
-    for path in (f"{at}/model", f"{at}/plan"):
+    for path in (f"{at}/model", f"{at}/plan", f"{at}/repository"):
         assert (await away.get(path, params={"id": project})).status_code == 409, path
     assert await facts(served, project) == before
     assert len((await served.client.get("/projects")).json()) == 1
@@ -959,7 +968,7 @@ def report(**what: Any) -> ReportOut:
             "slept": 0.0,
             "says": "",
         },
-        **{"quiet": ()},
+        **{"quiet": (), "there": None},
     }
     return ReportOut(**{**bare, **what})
 
@@ -1030,10 +1039,16 @@ def test_every_word_there_can_be_has_its_words() -> None:
     assert set(project_words.STAGE_WORDS) == set(StageState)
     for needs in Needed:
         assert project_words.now(out(state=State.WAITS_FOR_YOU, needs=needs))
-    legs = [(trade, True) for trade in LegTrade]
+    legs = [(trade, trade not in TO_GITHUB) for trade in LegTrade]  # no session goes there
     for trade, session in [*legs, (LegTrade.WORK, False), (LegTrade.CHECK, False)]:
         assert project_words.now(out(going=GoingOut(trade=trade, stage=2, session=session)))
     assert set(project_words.SIZES) == set(PictureSize)
+    assert set(project_words.REMOTE_SAYS) == set(RemoteSays)
+    yes, *others = [project_words.REMOTE_SAYS[one] for one in RemoteSays]
+    assert yes == "passati" and yes not in others, "what is not a yes is never told as one"
+    assert set(project_words.STARTS) == set(Starts)
+    ways = {one for choices in CHOICES.values() for one in choices}
+    assert set(project_words.WAYS) == set(project_words._TAKEN_WAYS) == ways  # noqa: SLF001
 
 
 @pytest.mark.parametrize(
@@ -1115,6 +1130,7 @@ def _answered(**what: Any) -> Any:
         "answered_at": None,
         "taken": As.WORDS,
         "what": "",
+        "has_a_yes": False,
     }
     return AnsweredOut(**{**bare, **what})
 

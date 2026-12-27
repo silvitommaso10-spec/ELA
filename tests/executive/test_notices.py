@@ -9,6 +9,7 @@ from typing import Any
 import pytest
 
 from ela.domain import (
+    CAUSES_OF_ELA,
     ErrorMetadata,
     LegBegan,
     LegTrade,
@@ -34,7 +35,7 @@ from ela.domain import (
     StageClosed,
 )
 from ela.executive import notices
-from ela.executive.moves import FINE
+from ela.executive.moves import FINE, WAITS, Needed
 from ela.executive.notices import (
     HOURS_MOST,
     Decided,
@@ -53,6 +54,7 @@ from ela.executive.notices import (
 from ela.executive.standing import ProjectStanding, cost_of
 from ela.ports import (
     BATTERY_LOW,
+    GITHUB_BUSY,
     LIMITS_REACHED,
     LOGIN_EXPIRED,
     NO_FENCE,
@@ -160,6 +162,7 @@ def decided(
             NoticeWhat.MACHINE,
             NoticeVoice.ON_HOLD,
         ),
+        ((CHOSEN, *leg(1, code=GITHUB_BUSY)), {}, NoticeWhat.NETWORK, NoticeVoice.ON_HOLD),
         ((*AGREED, *CLOSED), {}, NoticeWhat.STAGE, NoticeVoice.STAGE_FINISHED),
         ((*AGREED, *CLOSED, *CLOSED_TOO), {}, NoticeWhat.STAGE, NoticeVoice.STAGE_FINISHED),
     ],
@@ -179,6 +182,8 @@ def test_what_stops_and_what_is_finished_is_told(
         (QuestionCause.STUCK, NoticeWhat.STUCK),
         (QuestionCause.CHECK_FAILED, NoticeWhat.STUCK),
         (QuestionCause.PLAN_TOUCHED, NoticeWhat.STUCK),
+        (QuestionCause.BRANCH_MOVED, NoticeWhat.STUCK),
+        (QuestionCause.CHECKS_SILENT, NoticeWhat.STUCK),
     ],
 )
 def test_a_question_is_told_by_its_cause_and_never_by_its_words(
@@ -187,6 +192,15 @@ def test_a_question_is_told_by_its_cause_and_never_by_its_words(
     asked = question(9, cause=cause)
     facts = (*AGREED, WRITTEN, *leg(2, session_id="worker", asked=(asked.id,)))
     assert the(standing(*facts, asked=[asked])).what is what
+
+
+def test_nothing_a_project_can_wait_for_is_without_its_notice() -> None:
+    """The lists of the moves, and not one of ours: a need, a cause of ELA's or a wait that nobody
+    knows how to tell is a phone that never rings, and nobody would hear why."""
+    needs = {Needed.ANSWER, Needed.SENDING}
+    assert set(notices._OF_A_NEED) | needs == set(Needed)  # noqa: SLF001
+    assert set(notices._OF_A_CAUSE) == CAUSES_OF_ELA  # noqa: SLF001
+    assert set(notices._OF_A_WAIT) == WAITS  # noqa: SLF001
 
 
 def test_nothing_is_told_of_what_the_user_knows_or_of_what_goes_on() -> None:

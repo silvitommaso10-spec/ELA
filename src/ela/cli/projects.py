@@ -194,6 +194,33 @@ WHERE_THE_PICTURES_ARE: Final = (
     "Center"
 )
 STARTED_WITH: Final = "to take them ELA started this line, which is not in the work: {}"
+_CHECKS_THERE: Final = {
+    "PASSED": "they passed",
+    "FAILED": "they did not pass",
+    "ABSENT": "there are none: nothing started there",
+    "NOT_STARTED": "they did not appear, which is neither a yes nor a no",
+    "NOT_FINISHED": "they were not over in an hour, which is neither a yes nor a no",
+    "UNDECIDED": "they ended with neither a yes nor a no",
+}
+"""What the checks on GitHub said: only the first is a yes."""
+_REFUSED: Final = {"PUSH": "sending the work", "PULL_REQUEST": "the pull request"}
+_STARTS: Final = {"yes": "starts", "perhaps": "may start", "no": "does not start"}
+WAITS_FOR_THE_WHOLE: Final = "it waits for your yes: `ela project whole`"
+WHAT_GOES_THERE: Final = (
+    "ELA sends a branch of its own, and only work that passed its check. It asks before each thing "
+    "it writes there, but under a policy of yours for this very project, repository and branch, "
+    "and only if the repository is private. It never merges: the merge is yours. The checks of "
+    "GitHub run there the code the sessions wrote, with what the workflows give it"
+)
+PUT_IT_THERE: Final = (
+    "that repository does not have the point the work began from, and without it GitHub opens no "
+    "pull request. Put it there yourself, once:"
+)
+YES_TO_THE_WHOLE: Final = (
+    "your yes is to all the work up to commit {}, and to nothing after it. ELA takes the word that "
+    "work goes on out of the title of the pull request, and asks before it does. The merge is "
+    "yours, on GitHub"
+)
 _BECAME: Final = {"RANG": "it rang", "KEPT": "it did not ring"}
 _WISHED: Final = {
     "STAGE_FINISHED": "it rings every time a stage is finished",
@@ -248,6 +275,7 @@ _NEXT: Final = {
     "model": "ela project model {}",
     "yes": "ela project yes {}",
     "answer": "ela question list",
+    "sending": "ela approvals",
     "resume": "ela project resume {}",
 }
 """The command that gives what only the user can give."""
@@ -370,6 +398,8 @@ def _report(reports: Sequence[Mapping[str, Any]]) -> str:
         ("left", "; ".join(map(in_line, one["left"])) or "nothing"),
         ("choose", f"{waits}, in `ela question list`" if waits else "nothing"),
     ]
+    if one["there"] is not None:
+        rows.append(("on GitHub", _sent(one["there"])))
     if one["quiet"]:
         quiet = (f"{told['happened']}, {told['since']}" for told in one["quiet"])
         rows.append(("quiet", f"{'; '.join(quiet)}: why is under the notices"))
@@ -408,6 +438,57 @@ def _notice(one: Mapping[str, Any]) -> str:
     return "\n".join([*said, theirs(one["why"])] if one["why"] else said)
 
 
+def _github(one: Mapping[str, Any]) -> str:
+    """Where the work stands on GitHub. The names of what did not pass are the project's."""
+    rows = [("repository", one["repository"]), ("branch", one["branch"])]
+    if one["pushed"] is not None:
+        seen = "private" if one["private"] else "PUBLIC"
+        rows.append(("sent", f"up to commit {one['pushed'][:12]}; the repository was {seen}"))
+    if one["off"]:
+        rows.append(("now", "nothing goes there, until you name the repository again"))
+    elif one["pushed"] is None:
+        rows.append(("sent", "nothing yet"))
+    if one["pull_request"] is not None:
+        rows.append(("pull request", f"{_pull(one)}\n{one['pull_address']}"))
+    if one["says"] is not None:
+        rows.append(("checks there", _CHECKS_THERE[one["says"]]))
+    if one["key_until"] is not None:
+        rows.append(("your key", f"it is good until {one['key_until']}"))
+    if one["approve"] is not None:
+        rows.append(("whole diff", WAITS_FOR_THE_WHOLE))
+    said = ["on GitHub", fields(rows)]
+    said.extend(theirs(f"did not pass: {name}") for name in one["failed"])
+    said.extend(theirs(f"did not start: {name}") for name in one["absent"])
+    return "\n".join(said)
+
+
+def _pull(one: Mapping[str, Any]) -> str:
+    if not one["pull_open"]:
+        return f"number {one['pull_request']}, not open any more"
+    ready = "you said yes, and the merge is yours" if one["ready"] else "it says that work goes on"
+    return f"number {one['pull_request']}, open: {ready}"
+
+
+def _sent(one: Mapping[str, Any]) -> str:
+    """What went to GitHub of the work of a session."""
+    did = []
+    if one["commit"] is not None:
+        yours = f", with {amount(one['yours'], 'commit', 'commits')} of yours"
+        did.append(f"sent up to commit {one['commit'][:12]}{yours if one['yours'] else ''}")
+    if one["opened"]:
+        place = f", in the place of number {one['before']}, which was over" if one["before"] else ""
+        did.append(f"opened pull request number {one['pull_request']}{place}")
+    elif one["pull_request"] is not None and not one["pull_open"]:
+        did.append(f"pull request number {one['pull_request']} is not open any more")
+    if one["ready"]:
+        did.append("its title does not say any more that work goes on")
+    if one["refused"] is not None:
+        did.append(f"you said no to {_REFUSED[one['refused']]}")
+    if one["says"] is not None:
+        did.append(f"its checks: {_CHECKS_THERE[one['says']]}")
+    return "; ".join(did)
+
+
 def _notices(notices: Sequence[Mapping[str, Any]]) -> str:
     earlier = len(notices) - NOTICES_MOST
     more = f" ({earlier} before them, with --json)" if earlier > 0 else ""
@@ -428,6 +509,8 @@ def show(project: Which, as_json: Json = False) -> None:
         asked = ("what", "why", "instead_of")
         chosen = ["; ".join(in_line(one[s]) for s in asked if one[s]) for one in payload["choices"]]
         parts.append("\n".join(["what the sessions chose by themselves", *map(theirs, chosen)]))
+    if payload["github"] is not None:
+        parts.append(_github(payload["github"]))
     if payload["reports"]:
         parts.append(_report(payload["reports"]))
     if payload["wishes"]:
@@ -464,6 +547,11 @@ def diff(
     """What the work changed, file by file."""
     with client.connect() as api:
         payload = api.get(f"/projects/{_found(api, project)}/diff", client.query(whole=whole))
+    emit(payload, as_json, _changed(payload))
+
+
+def _changed(payload: Sequence[Mapping[str, Any]]) -> str:
+    """What changed, file by file."""
     blocks = []
     for one in payload:
         size = "binary" if one["binary"] else f"+{one['added']} -{one['removed']}"
@@ -473,7 +561,7 @@ def diff(
         if one["left_out"]:
             lines.append(f"  {amount(one['left_out'], 'line', 'lines')} more, not shown here")
         blocks.append("\n".join(lines))
-    emit(payload, as_json, "\n\n".join(blocks) or "nothing changed")
+    return "\n\n".join(blocks) or "nothing changed"
 
 
 # The two yeses ----------------------------------------------------------------------------------
@@ -581,6 +669,104 @@ def yes(project: Which, confirm: Confirm = False, as_json: Json = False) -> None
         if not _said_yes("Begin the work on these two files? (s/N)", confirm):
             raise typer.Exit(REFUSED)
         payload = api.post(f"/projects/{found}/yes", {"fingerprint": page["fingerprint"]})
+    emit(payload, as_json, _shown(payload))
+
+
+# GitHub -----------------------------------------------------------------------------------------
+
+
+def _workflows(page: Mapping[str, Any]) -> str:
+    """The workflows that would start there. Their names are the project's."""
+    if page["workflows"] is None:
+        return "workflows: there is no work to read them in yet"
+    if not page["workflows"]:
+        return "workflows: none, so nothing starts there and there are no checks on GitHub"
+    lines = [
+        theirs(
+            f"{one['path']}: at the push it {_STARTS[one['push']]}, at the pull request it "
+            f"{_STARTS[one['pull_request']]}; its secrets: {', '.join(one['secrets']) or 'none'}"
+        )
+        for one in page["workflows"]
+    ]
+    return "\n".join(["the workflows of the project", *lines])
+
+
+def _repository(page: Mapping[str, Any]) -> str:
+    """What GitHub says of a repository, before the work goes there."""
+    rows = [("branch", page["branch"])]
+    if page["named"] is not None:
+        rows.append(("you named", page["named"]))
+    if page["proposed"] is not None:
+        rows.append(("your folder says", in_line(page["proposed"])))
+    if page["repository"] is not None:
+        rows.append(("repository", page["repository"]))
+        rows.append(("who reads it", "it is private" if page["private"] else "PUBLIC: everybody"))
+        rows.append(("pull request into", in_line(page["into"])))
+    if page["key_until"] is not None:
+        rows.append(("your key", f"it is good until {page['key_until']}"))
+    if page["reason"] is not None:
+        rows.append(("not there", page["reason"]))
+    said = [WHAT_GOES_THERE, fields(rows)]
+    if page["why"]:
+        said.append(theirs(page["why"]))
+    if page["repository"] is not None:
+        said.append(_workflows(page))
+    if page["begin"] is not None:
+        said.append(f"{PUT_IT_THERE}\n  {page['begin']}")
+    return "\n\n".join(said)
+
+
+@app.command("repository")
+@handled
+def repository(
+    project: Which,
+    name: Annotated[
+        str | None,
+        typer.Argument(help="Which one, as owner/name; without it, what is there now."),
+    ] = None,
+    none: Annotated[bool, typer.Option("--none", help="Send nothing to GitHub any more.")] = False,
+    confirm: Confirm = False,
+    as_json: Json = False,
+) -> None:
+    """To which repository of GitHub the work goes: what GitHub says of it, and, with a name, your
+    word that it goes there. Nothing is sent by it: each push asks."""
+    if name is not None and none:
+        fail(REFUSED, "a repository, or --none: not both")
+    with client.connect() as api:
+        found = _found(api, project)
+        if not none:
+            page = api.get(f"/projects/{found}/repository", client.query(name=name))
+            if name is None:
+                how = f"to choose: ela project repository {found[:SHORT]} <owner/name>"
+                emit(page, as_json, f"{_repository(page)}\n\n{how}")
+                return
+            typer.echo(f"{_repository(page)}\n", err=as_json)
+            if page["reason"] is not None:
+                fail(REFUSED, f"the work cannot go there: {page['reason']}")
+            if not _said_yes(f"Does the work go to {page['repository']}? (s/N)", confirm):
+                raise typer.Exit(REFUSED)
+            name = page["repository"]
+        payload = api.post(f"/projects/{found}/repository", {"repository": name})
+    emit(payload, as_json, _shown(payload))
+
+
+@app.command("whole")
+@handled
+def whole(project: Which, confirm: Confirm = False, as_json: Json = False) -> None:
+    """The whole diff, and your yes to it, once every stage is done: ELA takes the word that work
+    goes on out of the title of the pull request. The merge is yours."""
+    with client.connect() as api:
+        found = _found(api, project)
+        there = api.get(f"/projects/{found}")["github"]  # the commit first, and then what it shows
+        commit = None if there is None else there["approve"]
+        if commit is None:
+            fail(REFUSED, "no whole diff of this project waits for your yes")
+        changed = api.get(f"/projects/{found}/diff", client.query(whole=True))
+        said = YES_TO_THE_WHOLE.format(commit[:12])
+        typer.echo(f"{_changed(changed)}\n\n{said}\n  {there['pull_address']}\n", err=as_json)
+        if not _said_yes("Yes to all this work? (s/N)", confirm):
+            raise typer.Exit(REFUSED)
+        payload = api.post(f"/projects/{found}/whole", {"commit": commit})
     emit(payload, as_json, _shown(payload))
 
 

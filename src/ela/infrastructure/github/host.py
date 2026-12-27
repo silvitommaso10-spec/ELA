@@ -23,7 +23,7 @@ from typing import Any, Final
 import httpx
 from pydantic import SecretStr
 
-from ela.domain import LINE_CHARS, REPOSITORY_PATTERN, ErrorMetadata, visible
+from ela.domain import GITHUB, LINE_CHARS, REPOSITORY_PATTERN, ErrorMetadata, visible
 from ela.infrastructure.github.key import read_key
 from ela.infrastructure.github.wire import NotGit, answer_of, names_of, to_move
 from ela.ports import (
@@ -40,7 +40,6 @@ from ela.ports import (
 __all__ = ["OURS", "GitHubHost"]
 
 _API: Final = "https://api.github.com"
-_GIT: Final = "https://github.com"
 _VERSION: Final = "2022-11-28"
 OURS: Final = re.compile(r"ela/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}")
 """The branches of ELA's: one for each project, named with its id."""
@@ -109,7 +108,7 @@ class GitHubHost:
             return failed.error
 
     async def _heads(self, name: str) -> Mapping[str, str]:
-        road = f"{_GIT}/{_named(name)}.git/info/refs?service=git-receive-pack"
+        road = f"{GITHUB}/{_named(name)}.git/info/refs?service=git-receive-pack"
         answer = await self._ask("GET", road, git=True)
         try:
             return names_of(answer.content)
@@ -127,7 +126,7 @@ class GitHubHost:
                 raise _Failed(GITHUB_REFUSED, "that is not a branch of ELA's: nothing left")
             answer = await self._ask(
                 "POST",
-                f"{_GIT}/{_named(name)}.git/git-receive-pack",
+                f"{GITHUB}/{_named(name)}.git/git-receive-pack",
                 git=True,
                 content=to_move(whole, None if old is None else _commit(old), _commit(new), pack),
             )

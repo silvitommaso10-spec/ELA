@@ -28,16 +28,34 @@ from ela.domain import (
     PlanProposed,
     PlanWindow,
     ProjectEvent,
+    ProjectFact,
+    PullRequestSet,
     Question,
+    RemoteChecked,
+    SendingRefused,
     SessionChoice,
     StageChecked,
     StageStopped,
+    WorkPushed,
 )
 from ela.executive.moves import plan_of, stages_closed, waiting
 from ela.executive.notices import Told, told_of
 from ela.executive.standing import ProjectStanding, choices_of, cost_of, windows_of
 
-__all__ = ["Report", "reports_of"]
+__all__ = ["Report", "SentThere", "reports_of"]
+
+
+@dataclass(frozen=True, slots=True)
+class SentThere:
+    """What went to GitHub of the work of a session, and what became of it there (ADR 0085 §5): the
+    last of each. ``opened`` is the pull request ELA opened, and the one it took the place of is in
+    it; ``checked`` is of what was ``pushed``; ``refused`` what the user said no to."""
+
+    pushed: WorkPushed | None
+    pull: PullRequestSet | None
+    opened: PullRequestSet | None
+    checked: RemoteChecked | None
+    refused: LegTrade | None
 
 
 @dataclass(frozen=True, slots=True)
@@ -51,7 +69,8 @@ class Report:
     ``asked`` is whether the session itself asked something. ``to_choose`` are the questions that
     were asked meanwhile, by it or by ELA, and still wait; ``answered`` how many somebody answered.
     ``worked`` and ``slept`` are seconds: the Mac's sleep is not work. ``quiet`` is what did
-    not ring of what happened from its beginning to the next one's, with why and since when."""
+    not ring of what happened from its beginning to the next one's, with why and since when, and
+    ``there`` what went to GitHub meanwhile."""
 
     trade: LegTrade
     stage: int | None
@@ -74,6 +93,7 @@ class Report:
     slept: float
     says: str
     quiet: tuple[Told, ...]
+    there: SentThere | None
 
 
 def reports_of(standing: ProjectStanding) -> tuple[Report, ...]:
@@ -168,6 +188,28 @@ def _report(
         slept=slept,
         says=last.text,
         quiet=quiet,
+        there=_there(facts),
+    )
+
+
+def _there(facts: Sequence[ProjectFact]) -> SentThere | None:
+    """``None`` when nothing of it was for GitHub: a report that said so of every session would say
+    it of the projects that go nowhere."""
+    pushes = [one for one in facts if isinstance(one, WorkPushed)]
+    pulls = [one for one in facts if isinstance(one, PullRequestSet)]
+    checks = [one for one in facts if isinstance(one, RemoteChecked)]
+    noes = [one for one in facts if isinstance(one, SendingRefused)]
+    if not (pushes or pulls or checks or noes):
+        return None
+    pushed = pushes[-1] if pushes else None
+    of_it = [one for one in checks if pushed is None or one.commit == pushed.commit]
+    opened = [one for one in pulls if one.opened]
+    return SentThere(
+        pushed=pushed,
+        pull=pulls[-1] if pulls else None,
+        opened=opened[-1] if opened else None,
+        checked=of_it[-1] if of_it else None,
+        refused=noes[-1].trade if noes else None,
     )
 
 

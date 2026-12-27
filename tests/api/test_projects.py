@@ -428,6 +428,9 @@ def every_route(project: str) -> list[tuple[str, str, dict[str, Any] | None]]:
         ("POST", f"{at}/notice", {"notice": str(uuid4()), "word": None}),
         ("POST", f"{at}/close", None),
         ("POST", f"{at}/forget", None),
+        ("GET", f"{at}/repository", None),
+        ("POST", f"{at}/repository", {"repository": None}),
+        ("POST", f"{at}/whole", {"commit": "x"}),
     ]
 
 

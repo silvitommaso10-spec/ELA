@@ -1,0 +1,343 @@
+"""The pages of a project that goes to GitHub (M14.7, ADR 0085): where the user says to which
+repository, what becomes of the work there, the yes to the whole of it, and what the phone sees."""
+
+from __future__ import annotations
+
+from collections.abc import AsyncIterator
+from pathlib import Path
+from typing import Any
+from uuid import UUID
+
+import pytest
+from httpx import AsyncClient
+
+from ela.api import project_words
+from ela.api.project_words import AT_THE_MAC, NO_WORK_YET, NO_WORKFLOWS, WAYS, WHAT_GOES_THERE
+from ela.api.schemas import GitHubOut, SentOut
+from ela.domain import (
+    ErrorMetadata,
+    LegTrade,
+    ProjectId,
+    QuestionCause,
+    RemoteSays,
+    RepositoryNamed,
+    StageStopped,
+    WholeApproved,
+)
+from ela.executive.answers import As
+from ela.executive.remote import GO_ON_WITHOUT, WITHOUT_GITHUB
+from ela.ports import GITHUB_KEY, RemoteRun, Starts, TakenWork, ToSend, Workflow
+from tests.api.projects import Served, serving
+from tests.api.test_companion_projects import AWAY, iphone, looking
+from tests.api.test_console_projects import console
+from tests.api.test_projects import born, facts, proposed, shown
+from tests.api.test_projects_on_github import (
+    CI,
+    REPOSITORY,
+    answers,
+    asking,
+    finished,
+    question,
+)
+from tests.composition.support import create_schema, database_url, declare
+from tests.design import markup
+from tests.executive.rig import done, judged
+from tests.executive.told import commit
+
+
+@pytest.fixture
+async def served(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> AsyncIterator[Served]:
+    declare(monkeypatch, tmp_path)
+    await create_schema(database_url(tmp_path))
+    async with serving(monkeypatch) as one:
+        one.host.names = {"refs/heads/main": commit("a")}
+        one.host.known = {commit("a")}
+        one.sessions.commits = [TakenWork(at * 40) for at in "123456789"]
+        yield one
+
+
+@pytest.fixture
+async def mac(served: Served) -> AsyncIterator[AsyncClient]:
+    async with console(served) as one:
+        yield one
+
+
+async def page(browser: AsyncClient, path: str, **asked: str) -> str:
+    answer = await browser.get(path, params=asked)
+    assert answer.status_code == 200, answer.text
+    return str(answer.text)
+
+
+# Where the work goes ----------------------------------------------------------------------------
+
+
+async def test_the_page_proposes_the_origin_of_the_folder_and_the_gesture_names_it(
+    served: Served, mac: AsyncClient
+) -> None:
+    served.sessions.comes_from = REPOSITORY
+    project = await born(served, "/a/folder")
+    assert "/console/project/repository?id=" in await page(mac, "/console/project", id=project)
+    text = await page(mac, "/console/project/repository", id=project)
+    said = markup.parse(text).text()
+    assert WHAT_GOES_THERE in said and "privato" in said and NO_WORK_YET in said
+    assert f'value="{REPOSITORY}"' in text
+    assert (await shown(served, project))["github"] is None
+    sent = {"id": project, "repository": REPOSITORY}
+    assert (await mac.post("/console/project/repository", data=sent)).status_code == 303
+    (named,) = [one for one in await facts(served, project) if isinstance(one, RepositoryNamed)]
+    assert named.repository == REPOSITORY
+    again = await page(mac, "/console/project/repository", id=project)
+    assert "Non mandare più niente su GitHub" in again
+    assert (await mac.post("/console/project/repository", data={"id": project})).status_code == 303
+    assert (await shown(served, project))["github"] is None
+
+
+async def test_the_page_says_what_would_start_there_and_what_to_put_there_first(
+    served: Served, mac: AsyncClient
+) -> None:
+    project = await proposed(served)
+    asked = {"id": project, "name": REPOSITORY}
+    served.sessions.sends = ToSend(1, common=False, roots=(commit("a"),))
+    served.host.known.clear()
+    said = markup.parse(await page(mac, "/console/project/repository", **asked)).text()
+    assert NO_WORKFLOWS in said
+    assert f"push https://github.com/{REPOSITORY}.git {commit('a')}:refs/heads/main" in said
+    bold = Workflow("<b>.yml", Starts.NO, Starts.YES, ("*",))
+    served.sessions.starting = (CI, bold)
+    text = await page(mac, "/console/project/repository", **asked)
+    said = markup.parse(text).text()
+    assert f"{CI.path}: al push parte, alla pull request forse parte" in said
+    assert "nomina dei segreti: DEPLOY" in said and "nomina dei segreti: tutti" in said
+    assert "<b>.yml" not in text and NO_WORKFLOWS not in said
+
+
+async def test_a_public_one_says_it_and_one_that_cannot_be_says_why_and_has_no_button(
+    served: Served, mac: AsyncClient
+) -> None:
+    project = await born(served)
+    asked = {"id": project, "name": REPOSITORY}
+    served.host.private = False
+    text = await page(mac, "/console/project/repository", **asked)
+    assert "PUBBLICO" in text and f"Il lavoro va in {REPOSITORY}" in text
+    served.host.wrong["repository"] = ErrorMetadata(code=GITHUB_KEY, message="there is <i>none")
+    text = await page(mac, "/console/project/repository", **asked)
+    said = markup.parse(text).text()
+    assert GITHUB_KEY in said and "there is <i>none" in said and "<i>none" not in text
+    assert f"Il lavoro va in {REPOSITORY}" not in text
+    wrong = await mac.get("/console/project/repository", params={**asked, "name": "https://x/y"})
+    assert wrong.status_code == 422
+
+
+@AWAY
+async def test_it_is_said_at_the_mac_and_nowhere_else(served: Served, who: str) -> None:
+    project = await born(served)
+    async with looking(served, who) as (browser, at):
+        assert "project/repository" not in await page(browser, f"{at}project", id=project)
+        for method, path in (("GET", "repository"), ("POST", "repository"), ("POST", "whole")):
+            sent = {"id": project, "repository": REPOSITORY, "commit": commit("a")}
+            how = {"params": {"id": project}} if method == "GET" else {"data": sent}
+            answer = await browser.request(method, f"{at}project/{path}", **how)  # type: ignore[arg-type]
+            assert answer.status_code in (403, 404, 409), answer.text
+    assert (await shown(served, project))["github"] is None
+
+
+# What waits, and what became of it ---------------------------------------------------------------
+
+
+async def test_the_page_leads_to_what_would_leave(served: Served, mac: AsyncClient) -> None:
+    project, asked = await asking(served)
+    text = await page(mac, "/console/project", id=project)
+    assert f"/console/approval?id={asked['id']}" in text and "di' sì o no" in (
+        markup.parse(text).text()
+    )
+    assert (await answers(served, project, asked, "deny")).status_code == 200
+    said = markup.parse(await page(mac, "/console/project", id=project)).text()
+    assert "non va niente là" in said and "hai detto di no a mandare il lavoro" in said
+
+
+@AWAY
+async def test_from_away_one_sees_that_it_waits_and_where_to_answer(
+    served: Served, who: str
+) -> None:
+    project, asked = await asking(served)
+    async with looking(served, who) as (browser, at):
+        text = await page(browser, f"{at}project", id=project)
+        assert AT_THE_MAC in markup.parse(text).text() and str(asked["id"]) not in text
+
+
+async def test_the_pull_request_and_its_checks_are_on_the_pages(
+    served: Served, mac: AsyncClient
+) -> None:
+    served.sessions.starting = (Workflow(CI.path, Starts.YES, Starts.NO),)
+    served.host.running = [(RemoteRun(1, CI.path, "push", "completed", "success"),)]
+    project, asked = await asking(served)
+    await answers(served, project, asked, "approve")
+    await answers(served, project, await question(served), "approve")
+    link = f'href="https://github.com/{REPOSITORY}/pull/1"'
+    async with iphone(served) as phone:
+        for browser, at in ((mac, "/console/project"), (phone, "/companion/project")):
+            text = await page(browser, at, id=project)
+            said = markup.parse(text).text()
+            assert link in text and "n. 1, aperta, con «[in lavoro]» nel titolo" in said
+            assert "aperta la pull request n. 1" in said and "passati" in said
+
+
+async def test_the_yes_to_the_whole_is_under_the_whole_and_to_what_it_shows(
+    served: Served, mac: AsyncClient
+) -> None:
+    project = await finished(served)
+    waits = (await shown(served, project))["github"]["approve"]
+    text = await page(mac, "/console/project", id=project)
+    assert "Ogni tappa è fatta" in text
+    path = "/console/project/diff"
+    assert "Sì a tutto questo lavoro" not in await page(mac, path, id=project)
+    shown_ = await page(mac, path, id=project, whole="true")
+    assert "Sì a tutto questo lavoro" in shown_ and f'value="{waits}"' in shown_
+    async with iphone(served) as phone:
+        away = await page(phone, "/companion/project/diff", id=project, whole="true")
+        assert "Sì a tutto questo lavoro" not in away
+    sent = {"id": project, "commit": waits}
+    assert (await mac.post("/console/project/whole", data=sent)).status_code == 303
+    await served.still(ProjectId(UUID(project)))
+    assert any(isinstance(one, WholeApproved) for one in await facts(served, project))
+    assert "Sì a tutto questo lavoro" not in await page(mac, path, id=project, whole="true")
+    assert (await mac.post("/console/project/whole", data=sent)).status_code == 409
+
+
+# The two questions where neither is a yes ---------------------------------------------------------
+
+
+async def test_a_branch_that_moved_has_two_ways_on_and_neither_is_a_yes(
+    served: Served, mac: AsyncClient
+) -> None:
+    ends = (done(), judged(), done("second"), judged())
+    project, asked = await asking(served, *ends)
+    served.host.names[f"refs/heads/ela/{project}"] = commit("f")
+    await answers(served, project, asked, "approve")
+    whole = await shown(served, project)
+    (one,) = whole["questions"]
+    assert (one["cause"], one["by_ela"], one["has_a_yes"]) == ("BRANCH_MOVED", True, False)
+    text = await page(mac, "/console/project", id=project)
+    said = markup.parse(text).text()
+    assert "ci ha scritto qualcun altro" in said and 'name="gesture" value="yes"' not in text
+    assert "1. Riprova" in said and "2. Vai avanti senza GitHub" in said
+    # In the place for words it is not taken for a choice, and nothing is answered.
+    words = {"id": one["id"], "gesture": "words", "answer": "2"}
+    assert (await mac.post("/console/project/answer", data=words)).status_code in (409, 422)
+    chose = await mac.post("/console/project/answer", data={"id": one["id"], "answer": "2"})
+    assert "su GitHub non va più niente" in markup.parse(chose.text).text()
+    await served.still(ProjectId(UUID(project)))
+    after = await shown(served, project)
+    assert after["github"]["off"] and served.host.did == []
+
+
+async def test_what_each_way_was_taken_for_is_said(served: Served) -> None:
+    project, asked = await asking(served)
+    served.host.names[f"refs/heads/ela/{project}"] = commit("f")
+    await answers(served, project, asked, "approve")
+    (one,) = (await shown(served, project))["questions"]
+    said = await served.client.post(f"/questions/{one['id']}/answer", json={"answer": "2"})
+    assert (said.json()["taken"], said.json()["answer"]) == (As.CHOICE, WITHOUT_GITHUB)
+    assert "until you name the repository again" in said.json()["what"]
+    asks = [one for one in await facts(served, project) if isinstance(one, StageStopped)]
+    assert asks[-1].cause is QuestionCause.BRANCH_MOVED
+
+
+# The words, one by one ---------------------------------------------------------------------------
+
+
+def github(**what: Any) -> GitHubOut:
+    bare: dict[str, Any] = {
+        "repository": REPOSITORY,
+        "branch": "ela/x",
+        "off": False,
+        "private": None,
+        "pushed": None,
+        "pull_request": None,
+        "pull_address": None,
+        "pull_open": False,
+        "ready": False,
+        "says": None,
+        "why": "",
+        "failed": (),
+        "absent": (),
+        "key_until": None,
+        "asks": None,
+        "approve": None,
+    }
+    return GitHubOut(**{**bare, **what})
+
+
+@pytest.mark.parametrize(
+    ("what", "name", "said"),
+    [
+        ({}, "Mandato", "ancora niente"),
+        ({"off": True}, "Adesso", "non va niente là, finché non nomini di nuovo il repository"),
+        ({"pushed": "a" * 40, "private": True}, "Mandato", "aaaaaaaaaaaa; il repository era priv"),
+        ({"pushed": "a" * 40, "private": False}, "Mandato", "era PUBBLICO"),
+        ({"pushed": "a" * 40}, "Mandato", "fino al commit aaaaaaaaaaaa"),
+        ({"pull_request": 3}, "Pull request", "n. 3, non è più aperta"),
+        ({"pull_request": 3, "pull_open": True}, "Pull request", "con «[in lavoro]» nel titolo"),
+        ({"pull_request": 3, "pull_open": True, "ready": True}, "Pull request", "lo fai tu"),
+        ({"says": RemoteSays.ABSENT}, "Controlli su GitHub", "non ci sono"),
+        ({"key_until": "2027-01-02T10:00:00Z"}, "La tua chiave", "vale fino al 02/01 alle "),
+    ],
+)
+def test_where_it_stands_is_said_fact_by_fact(what: dict[str, Any], name: str, said: str) -> None:
+    assert said in dict(project_words.github_said(github(**what)))[name]
+
+
+def sent(**what: Any) -> SentOut:
+    bare: dict[str, Any] = {
+        "repository": REPOSITORY,
+        "commit": None,
+        "private": None,
+        "yours": 0,
+        "pull_request": None,
+        "opened": False,
+        "before": None,
+        "pull_open": True,
+        "ready": False,
+        "says": None,
+        "why": "",
+        "refused": None,
+    }
+    return SentOut(**{**bare, **what})
+
+
+@pytest.mark.parametrize(
+    ("what", "said"),
+    [
+        ({"commit": "a" * 40}, "mandato il lavoro fino al commit aaaaaaaaaaaa"),
+        (
+            {"commit": "a" * 40, "yours": 1},
+            "mandato il lavoro fino al commit aaaaaaaaaaaa, con un commit tuo",
+        ),
+        (
+            {"commit": "a" * 40, "yours": 4},
+            "mandato il lavoro fino al commit aaaaaaaaaaaa, con 4 commit tuoi",
+        ),
+        ({"pull_request": 2, "opened": True}, "aperta la pull request n. 2"),
+        (
+            {"pull_request": 2, "opened": True, "before": 1},
+            "aperta la pull request n. 2, al posto della n. 1, che non era più aperta",
+        ),
+        ({"pull_request": 2, "pull_open": False}, "la pull request n. 2 non è più aperta"),
+        ({"pull_request": 2, "ready": True}, "tolto «[in lavoro]» dal titolo della pull request"),
+        ({"refused": LegTrade.PUSH}, "hai detto di no a mandare il lavoro"),
+        ({"refused": LegTrade.PULL_REQUEST}, "hai detto di no alla pull request"),
+    ],
+)
+def test_what_a_session_s_work_did_there_is_in_its_report(what: dict[str, Any], said: str) -> None:
+    assert dict(project_words.sent_said(sent(**what))) == {"Su GitHub": said}
+
+
+def test_the_checks_there_are_a_line_of_their_own_and_only_one_word_is_a_yes() -> None:
+    for says in RemoteSays:
+        said = dict(project_words.sent_said(sent(says=says)))
+        assert (said["Controlli su GitHub"] == "passati") is (says is RemoteSays.PASSED)
+        assert "Su GitHub" not in said
+
+
+def test_every_way_on_has_its_button_in_italian() -> None:
+    assert WAYS[GO_ON_WITHOUT] == "Vai avanti senza"

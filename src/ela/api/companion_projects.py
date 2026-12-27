@@ -33,7 +33,7 @@ __all__ = ["router"]
 
 router = APIRouter(prefix="/companion", tags=["companion"])
 
-ONLY_THE_MAC_GIVES: Final = frozenset({Needed.MODEL, Needed.YES, Needed.RESUME})
+ONLY_THE_MAC_GIVES: Final = frozenset({Needed.MODEL, Needed.YES, Needed.RESUME, Needed.SENDING})
 """What a project may need that is not given from here."""
 
 

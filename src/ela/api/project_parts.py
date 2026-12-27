@@ -18,6 +18,7 @@ from ela.api.project_words import inert
 from ela.api.schemas import (
     CheckOut,
     FileDiffOut,
+    GitHubOut,
     NoticeOut,
     NoticeWordIn,
     PicturedOut,
@@ -30,6 +31,7 @@ from ela.api.schemas import (
     WishOut,
 )
 from ela.domain import NoticeWord, PictureSize, QuestionCause, visible
+from ela.executive.remote import CHOICES
 from ela.executive.standing import StageState
 
 __all__ = [
@@ -43,6 +45,7 @@ __all__ = [
     "file_of",
     "has_pictures",
     "lines_of",
+    "on_github",
     "pair",
     "pictures",
     "question",
@@ -104,6 +107,7 @@ def whole(here: str, found: ProjectDetail) -> Mapping[str, Any]:
             else pages.fragment(here, "empty", text=project_words.NO_ROADMAP),
             "choices": choices(here, found),
             "reports": reports(here, found),
+            "github": NOTHING if found.github is None else on_github(here, found.github),
         }
     )
 
@@ -152,6 +156,24 @@ def uses(here: str, found: ProjectDetail) -> pages.Markup:
     if found.cost is not None:
         pairs.append(pair(here, "Consumo dichiarato", project_words.cost_said(found.cost)))
     return pages.joined(pairs)
+
+
+def on_github(here: str, one: GitHubOut) -> pages.Markup:
+    """What became of the work on GitHub, with the names of what did not pass or did not start in a
+    frame of their own: they are the project's."""
+    pairs = [pair(here, name, said) for name, said in project_words.github_said(one)]
+    return pages.fragment(
+        here,
+        "project-github",
+        pairs=pages.joined(pairs),
+        failed=theirs(here, "Che cosa non è passato, coi nomi del progetto", "\n".join(one.failed)),
+        absent=theirs(here, "Che cosa non è partito, coi nomi del progetto", "\n".join(one.absent)),
+        link=NOTHING
+        if one.pull_address is None
+        else pages.fragment(
+            here, "project-link", name="La pull request su GitHub", url=one.pull_address
+        ),
+    )
 
 
 def has_pictures(found: ProjectDetail) -> bool:
@@ -209,7 +231,9 @@ def question(here: str, found: ProjectDetail, one: QuestionOut) -> pages.Markup:
     of what it is and how one answers, before its own words —, with what there is to look at beside
     it; the yes, or the choices, each its own button; and apart from them the place for words, which
     are never a yes."""
-    a_yes = one.by_ela and bool(one.choices)
+    a_yes = one.has_a_yes
+    ways = one.by_ela and one.cause in CHOICES
+    helps = project_words.WORDS_ARE_NO_YES if a_yes else project_words.WHERE_WORDS_GO
     return pages.fragment(
         here,
         "project-question",
@@ -219,8 +243,8 @@ def question(here: str, found: ProjectDetail, one: QuestionOut) -> pages.Markup:
         beside=_to_look_at(here, found, one),
         buttons=_buttons(here, one),
         id=one.id,
-        label="Che cosa cambiare" if a_yes else "Rispondi con parole tue",
-        help=project_words.WORDS_ARE_NO_YES if a_yes else project_words.WHERE_WORDS_GO,
+        label="Che cosa cambiare" if a_yes or ways else "Rispondi con parole tue",
+        help=project_words.WORDS_ARE_A_CHANGE if ways else helps,
     )
 
 
@@ -235,12 +259,17 @@ def _what_ela_asks(here: str, found: ProjectDetail, one: QuestionOut, a_yes: boo
 
 
 def _buttons(here: str, one: QuestionOut) -> pages.Markup:
-    if one.by_ela and one.choices:
+    if one.has_a_yes:
         yes = project_words.YES_WORDS[one.cause]
         return pages.fragment(here, "project-yes", id=one.id, label=yes)
+    ways = project_words.WAYS if one.by_ela else {}
     return pages.joined(
         pages.fragment(
-            here, "project-choice", id=one.id, number=number, text=visible(choice, lines=False)
+            here,
+            "project-choice",
+            id=one.id,
+            number=number,
+            text=visible(ways.get(choice, choice), lines=False),
         )
         for number, choice in enumerate(one.choices, 1)
     )

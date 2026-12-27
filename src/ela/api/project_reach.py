@@ -32,6 +32,7 @@ from ela.tasks.engine import LIVE_STATES
 
 __all__ = [
     "Home",
+    "approval_there",
     "approvals_there",
     "at_the_mac",
     "live_there",
@@ -106,6 +107,14 @@ def _of_the_alive(
 async def approvals_there(ela: ElaDep, identity: Identity) -> tuple[ApprovalOut, ...]:
     """The permissions that wait for a yes, without those of a project that is not there."""
     return _of_the_alive(await pending_approvals(ela), await live_there(ela, identity))
+
+
+async def approval_there(ela: ElaDep, identity: Identity, task: UUID | None) -> UUID | None:
+    """The permission a task waits for, if it is there for who asks and can still be answered."""
+    if task is None:
+        return None
+    waits = await approvals_there(ela, identity)
+    return next((one.id for one in waits if one.task_id == task), None)
 
 
 async def the_home(ela: ElaDep, identity: Identity, limit: int) -> Home:

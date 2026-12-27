@@ -142,8 +142,8 @@ class Door:
     async def may_go(self, project_id: ProjectId, yes: Agreed) -> ErrorMetadata | None:
         return await self.room.may_go(project_id, yes)
 
-    async def hidden(self, task: Task) -> bool:
-        return await self.room.hidden(task)
+    async def tells(self, task: Task) -> bool:
+        return await self.room.tells(task)
 
     async def written(self, project_id: ProjectId, leg: int | None) -> bool:
         return await self.room.written(project_id, leg)
@@ -195,7 +195,7 @@ class Rig:
             clock=clock,
             ids=ids,
             bell=self.phone,
-            hidden=door.hidden,
+            told_elsewhere=door.tells,
             **kept,
         )
         self._sleepers: list[asyncio.Future[None]] = []

@@ -9,13 +9,14 @@ from __future__ import annotations
 
 import re
 from collections.abc import Sequence
+from dataclasses import replace
 from typing import Any, Final
 
 import yaml  # type: ignore[import-untyped]
 
 from ela.ports import Starts, Workflow
 
-__all__ = ["FOLDER", "workflow_of"]
+__all__ = ["FOLDER", "expected", "workflow_of"]
 
 FOLDER: Final = ".github/workflows"
 _MOST: Final = 200_000
@@ -43,6 +44,23 @@ def workflow_of(path: str, content: bytes, branch: str, base: str) -> Workflow:
 
 
 _UNREAD: Final = (Starts.PERHAPS, Starts.PERHAPS)
+_STARTS_NOTHING: Final = re.compile(
+    rb"\[(?:skip ci|ci skip|no ci|skip actions|actions skip)\]|^skip-checks: ?true\s*$",
+    re.IGNORECASE | re.MULTILINE,
+)
+
+
+def expected(workflow: Workflow, words: bytes) -> Workflow:
+    """``workflow`` for a commit with these ``words``, which are of whoever worked. **Some of them
+    tell GitHub to start nothing**, and then what may start would be taken for something there is
+    not: it is expected as the others are, and that it did not come is told."""
+    if _STARTS_NOTHING.search(words) is None:
+        return workflow
+    push, pull = (
+        Starts.YES if one is Starts.PERHAPS else one
+        for one in (workflow.push, workflow.pull_request)
+    )
+    return replace(workflow, push=push, pull_request=pull)
 
 
 def _starts(text: str, branch: str, base: str) -> tuple[Starts, Starts]:

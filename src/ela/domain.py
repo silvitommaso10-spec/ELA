@@ -110,6 +110,7 @@ __all__ = [
     "ExecutionResult",
     "ExecutionStatus",
     "FAMILY_FIELDS",
+    "GITHUB",
     "Halt",
     "IdentityId",
     "IntentChannel",
@@ -1693,6 +1694,8 @@ on GitHub (M14.7, ADR 0084 §2, ADR 0085 §1)."""
 REPOSITORY_PATTERN: Final = r"^[A-Za-z0-9][A-Za-z0-9-]{0,38}/[.]?[A-Za-z0-9_-][A-Za-z0-9._-]{0,98}$"
 """``owner/name``, as GitHub writes them. Never an address: the host is always the same one, and ELA
 writes it (M14.7, ADR 0085 §1)."""
+GITHUB: Final = "https://github.com"
+"""That host: where a repository is for git and for whoever opens a page of it."""
 _Repository = Annotated[str, Field(pattern=REPOSITORY_PATTERN)]
 
 
@@ -2154,6 +2157,8 @@ class NoticeWhat(StrEnum):
     is not for ELA to let through."""
     ROADMAP = "ROADMAP"
     """A goal and a roadmap wait for a yes."""
+    SENDING = "SENDING"
+    """What would go to GitHub waits for a yes or a no."""
     MODEL = "MODEL"
     """The model has to be chosen again."""
     MEND = "MEND"

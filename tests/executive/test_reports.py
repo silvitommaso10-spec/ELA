@@ -20,6 +20,8 @@ from ela.domain import (
     Question,
     QuestionCause,
     QuestionId,
+    RemoteSays,
+    SendingRefused,
     SessionChoice,
     StageClosed,
     StageStopped,
@@ -33,6 +35,7 @@ from tests.executive.test_standing import standing
 from tests.executive.told import (
     AGREED,
     CLOSED,
+    NAMED,
     NOW,
     ONE,
     TWO,
@@ -42,7 +45,10 @@ from tests.executive.told import (
     events,
     leg,
     pictured,
+    pulled,
+    pushed,
     question,
+    ran,
     worked,
 )
 
@@ -115,6 +121,38 @@ def test_what_ela_writes_by_itself_is_no_session_and_its_check_is_of_the_one_bef
     assert (one.commit, one.says) == (commit("a"), "")
     assert one.checked is not None and one.checked.commit == commit("b")
     assert len(reports(*AGREED, *alone)) == 1
+
+
+def test_what_went_to_github_is_of_the_session_whose_work_it_was() -> None:
+    first = (NAMED, WRITTEN, *worked(2, "a"), *checked(3, "a"), *pushed(4, "a", yours=2))
+    there = (*pulled(5), *ran(6, "a", RemoteSays.PASSED), StageClosed(stage=1, commit=commit("a")))
+    second = (*worked(7, "b", session="second", stage=2), *checked(8, "b", stage=2))
+    again = (*pushed(9, "b", stage=2), *pulled(10, stage=2, pull=8, before=7))
+    two, one, plan = reports(*AGREED, *first, *there, *second, *again)
+    assert plan.there is None
+    assert one.there is not None and one.there.pushed is not None and one.there.pushed.yours == 2
+    assert one.there.checked is not None and one.there.checked.says is RemoteSays.PASSED
+    assert one.there.opened is not None and one.there.opened.before is None
+    assert two.there is not None and two.there.opened is not None and two.there.opened.before == 7
+    assert two.there.checked is None and two.there.refused is None
+
+
+def test_the_checks_in_a_report_are_of_what_was_sent_last() -> None:
+    """The same session pushed twice: the no was of the first, and nobody read the second yet."""
+    first = (NAMED, WRITTEN, *worked(2, "a"), *checked(3, "a"), *pushed(4, "a"))
+    no = ran(5, "a", RemoteSays.FAILED)
+    again = (*worked(6, "b", session="worker", resumed="worker"), *checked(7, "b"))
+    (one, _) = reports(*AGREED, *first, *no)
+    assert one.there is not None and one.there.checked is not None
+    (one, _) = reports(*AGREED, *first, *no, *again, *pushed(8, "b"))
+    assert one.there is not None and one.there.checked is None
+
+
+def test_a_no_to_what_would_leave_is_in_the_report() -> None:
+    first = (NAMED, WRITTEN, *worked(2, "a"), *checked(3, "a"))
+    (one, _) = reports(*AGREED, *first, SendingRefused(trade=LegTrade.PUSH, by=USER))
+    assert one.there is not None
+    assert (one.there.refused, one.there.pushed, one.there.pull) == (LegTrade.PUSH, None, None)
 
 
 def test_a_session_asked_only_if_it_did() -> None:

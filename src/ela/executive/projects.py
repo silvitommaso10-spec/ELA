@@ -93,12 +93,11 @@ from ela.executive.planner import planning_id
 from ela.executive.remote import branch_of, on_github, over_with, sending_asked
 from ela.executive.ringing import ProjectRinger, UserSeen
 from ela.executive.runner import TaskRunner
-from ela.executive.sending import ProjectSender, not_there
+from ela.executive.sending import ProjectSender, WhereItGoes, not_there
 from ela.executive.standing import (
     ProjectStanding,
     Unreadable,
     Waiting,
-    on_the_phone,
     passed_last,
 )
 from ela.permissions.capabilities import (
@@ -504,6 +503,14 @@ class ProjectRoom:
         with self._asked_of(project_id):
             return await self._sessions.diff(project_id, passed, whole=whole)
 
+    async def where(self, project_id: ProjectId, asked: str | None) -> WhereItGoes:
+        """What the user reads when they say to which repository the work goes: beside whatever
+        goes, and nothing is written."""
+        project = await self._projects.get(project_id)
+        events = await self._facts(project_id)
+        with self._asked_of(project_id):
+            return await self._sender.where(project, events, asked)
+
     async def picture(self, project_id: ProjectId, digest: str) -> bytes | None:
         """A picture ELA took of the work of this project, by its sha256: ``None`` for one that no
         fact of it names, and for one that is no more what was taken."""
@@ -619,16 +626,10 @@ class ProjectRoom:
             self.wake(project)
         return project is not None
 
-    async def hidden(self, task: Task) -> bool:
-        """Whether a task is of a project the user closed to their phone: what it asks does not
-        ring there (ADR 0085 §2)."""
-        for project in await self._projects.all():
-            if project.task_id in (task.id, task.parent_id):
-                try:
-                    return not on_the_phone(await self._facts(project.id))
-                except ProjectUnreadableError:
-                    return True  # nobody knows what they said of it
-        return False
+    async def tells(self, task: Task) -> bool:
+        """Whether a task is of a project: what it asks is told as everything else that waits for
+        the user there (ADR 0085 §2), and by nobody else."""
+        return any(one.task_id in (task.id, task.parent_id) for one in await self._projects.all())
 
     async def forget(self, project_id: ProjectId, actor: Actor) -> int:
         """Delete the records of its sessions, once nothing of it goes. How many there were."""

@@ -413,6 +413,8 @@ async def cancel_task(
         await close_if_free(gesture.id, ela, running)
     task = await ela.repository.get(identifier)
     await settle_the_plan_of(task, ela)
+    # A stop of the task a project asked with is a stop of the project (M14.7, ADR 0085 §4).
+    ela.projects.moved(identifier)
     return await task_out(task, ela)
 
 

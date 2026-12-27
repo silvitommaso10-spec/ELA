@@ -41,7 +41,7 @@ from ela.ports import (
     WorkSeen,
 )
 
-__all__ = ["BUNDLE_MOST", "Copies", "Taken", "to_take"]
+__all__ = ["BUNDLE_MOST", "Copies", "Taken", "to_begin", "to_take"]
 
 BASE: Final = "refs/heads/base"
 WORK: Final = "refs/heads/work"
@@ -122,6 +122,15 @@ def to_take(archive: Path, commit: str, folder: str) -> str:
             (*inside, "checkout", "--quiet", "ela"),
         )
     )
+
+
+def to_begin(archive: Path, commit: str, address: str, branch: str) -> str:
+    """What the user runs to put the commit the work began from at ``address``, where there is none
+    of it: with their own git and their own key, and never with ELA's. It names no remote, so that
+    no name in ELA's own repository moves."""
+    hooks = ("-c", f"core.hooksPath={os.devnull}")
+    where = (f"--git-dir={archive}", *hooks)
+    return shlex.join(("git", *where, "push", address, f"{commit}:refs/heads/{branch}"))
 
 
 class Copies:

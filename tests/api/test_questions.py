@@ -98,6 +98,7 @@ async def test_what_waits_is_listed_as_the_session_wrote_it(served: Served) -> N
         "created_at": listed["created_at"],
         "project_id": str(question.project_id),
         "by_ela": False,
+        "has_a_yes": False,
         "cause": "OUTSIDE_NEEDED",
         "text": TEXT,
         "choices": ["rosso", "verde"],
