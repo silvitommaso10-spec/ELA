@@ -27,7 +27,8 @@ letta dall'API quando serve.
 con ``git checkout --detach``, e una testa staccata non ha un ramo a monte da chiedere a git.
 
 Lo script non apre il ``.env`` né il database: l'indirizzo e il token li legge il client di ``ela``,
-come in ogni comando. Nessuna chiamata a un modello. Tutto va anche nel file, in ``~/Downloads``.
+come in ogni comando, e il database lo guarda soltanto ``alembic current``, al passo 1, che legge a
+che migrazione è. Nessuna chiamata a un modello. Tutto va anche nel file, in ``~/Downloads``.
 """
 
 from __future__ import annotations
@@ -74,8 +75,8 @@ AT_THE_HEAD: Final = "(head)"
 COMPANION: Final = "COMPANION"
 SAID_NO: Final = "hai risposto no: il resto della prova non avrebbe niente da misurare"
 AFTER: Final = (
-    "Se hai acceso ELA con ELA_AUTHORIZATION_TTL_SECONDS=60, spegnila e riaccendila senza: "
-    "uv run ela serve"
+    "Se hai acceso ELA con ELA_AUTHORIZATION_TTL_SECONDS=60, spegnila, torna al branch di prima "
+    "con git checkout -, e riaccendila senza: uv run ela serve"
 )
 """The last line, whatever the proof said: the variable must not outlive it."""
 

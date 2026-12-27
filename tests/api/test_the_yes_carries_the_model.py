@@ -75,3 +75,22 @@ async def test_a_second_ela_with_the_same_route_launches_the_model_the_question_
 
     (plan,) = script.plans
     assert plan.model == HAIKU_5_5
+
+
+async def test_a_model_that_does_not_fit_the_session_is_denied_before_the_names_are_compared(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    """ADR 0090 §3: one call of the model the router chooses now costs more than the whole session
+    may — the reservation cannot be made, and the task is denied; no session starts either way."""
+    async with guided(monkeypatch, tmp_path, Script([])) as first:
+        task = await planned(first)
+        await run(first, task)
+
+    async with guided(monkeypatch, tmp_path, Script([]), ELA_MODEL_ROUTES=ANOTHER_ROUTE) as second:
+        await approve(second, task)
+        done = await run(second, task)
+        rows = await results(second, task)
+
+    assert done["outcome"] == "denied", done
+    assert "guided.cap_below_one_call" in done["reason"]
+    assert rows == [] and second.sessions.launched == []

@@ -14,8 +14,13 @@ from datetime import timedelta
 from pathlib import Path
 
 from ela.api.app import FAILURES
-from ela.executive import AssignmentRefusedError
-from ela.permissions import CHECKS, DEFAULT_AUTHORIZATION_TTL, authorization_from_approval
+from ela.executive import DEFAULT_ASSIGNMENT_TTL, AssignmentRefusedError
+from ela.permissions import (
+    CHECKS,
+    DEFAULT_AUTHORIZATION_TTL,
+    DEFAULT_DECISION_TTL,
+    authorization_from_approval,
+)
 from ela.permissions import expired_yes as sentence
 from ela.ports import GUIDED_ROUTE_CHANGED
 from ela.tools.guided import NAMED_MODEL, BrowserGuidedTool
@@ -91,7 +96,9 @@ def test_the_model_is_compared_with_the_question_and_never_with_the_reservation(
 def test_the_edge_of_the_hour_is_declared_and_has_no_row_in_the_table_of_the_answers() -> None:
     said = section(4)
 
-    assert "**Nessun margine**" in said
+    assert "**Nessun margine in più**" in said
+    assert timedelta(seconds=180) == DEFAULT_DECISION_TTL - DEFAULT_ASSIGNMENT_TTL
+    assert "I 180 s che i default lasciano" in said, "ADR 0048 §14, and how it ends with the hour"
     assert "**Nessuna riga in `FAILURES`** per `AssignmentRefusedError`" in said
     assert AssignmentRefusedError not in {row.exception for row in FAILURES}
     assert "**Due cose sono in conto a `M14.1d`**" in said

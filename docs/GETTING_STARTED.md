@@ -2357,7 +2357,8 @@ e lo dice la storia delle correzioni del servizio dell'ora: gli eventi `Kernel-G
 trenta giorni, esclusi i risvegli. Nei trenta giorni prima della prova, il peggio è stato 38,3 s avanti.
 
 La differenza fra lo scarto del PC e quello del Mac è la deriva del nodo rispetto al Core, e si
-confronta con i 180 s che una decisione ha di vita nel caso peggiore. **Il segno non si deduce a
+confronta con i 180 s che una decisione ha di vita nel caso peggiore — finché al sì restano almeno cinque minuti: in
+fondo alla sua ora sono meno, fino a zero (ADR 0090 §4). **Il segno non si deduce a
 memoria**: lo si legge dalla documentazione dei due strumenti e lo si conferma con il numero di ELA —
 `ran_at` meno l'istante in cui il Core ha ricevuto la busta, dalle consegne del blocco B —, che è un
 limite inferiore: un valore positivo dice che il PC è avanti almeno di tanto, uno negativo non dice che
@@ -9556,8 +9557,9 @@ sì è scaduto; quando riparti il lavoro ELA te lo richiede, e la domanda dice p
 non aspettare: è la variabile `ELA_AUTHORIZATION_TTL_SECONDS`, data sulla riga che accende ELA, che vince sul `.env`.
 
 **Costo zero**: nessun modello, e il solo file scritto è la nota del primo task (§5), `workspace/notes/first-task.md`. **Lo
-script non apre il `.env` né il database**: parla con ELA dalla CLI e dall'API, e l'indirizzo e il token li legge il
-client di `ela`, come in ogni comando. Stampa **PASSATO**, **FALLITO** o **FERMATO**, e scrive tutto in
+script non apre il `.env` né il database, e non scrive in nessuno dei due**: parla con ELA dalla CLI e dall'API, e
+l'indirizzo e il token li legge il client di `ela`. Il solo comando che guarda il database è `alembic current`, al passo
+1, con ELA spenta: legge a che migrazione è, e basta. Stampa **PASSATO**, **FALLITO** o **FERMATO**, e scrive tutto in
 `~/Downloads/prova-m4.3b-<data>.txt`. Un passo FALLITO ferma la prova, perché ogni passo parte da ciò che il passo prima ha
 lasciato. Dei tipi della sezione 36 usa `mano`, `comando`, `atteso`, `assente` e `occhio`; e i suoi: **`richiede`**, ciò che
 la prova vuole dal mondo — la prima cosa che manca è un **FERMATO**, e non un difetto di ELA —; **`sì`**, lo script ti chiede
@@ -9581,7 +9583,9 @@ uv run alembic current dice (head)
 ```
 
 Il commit si confronta per nome, dopo un `git fetch`. **Le migrazioni si guardano qui** perché questo branch non ne ha: un
-database portato più avanti dal codice di un altro branch lascia partire ELA lo stesso, e nessuno lo direbbe.
+database portato più avanti dal codice di un altro branch lascia partire ELA lo stesso, e nessuno lo direbbe. **Se la prova
+si ferma qui** perché il database è più avanti, non si torna indietro con `alembic downgrade`, che toglie ciò che quelle
+migrazioni hanno aggiunto: la prova aspetta che questo branch le abbia.
 
 ### 2. ELA, con un sì che vale un minuto
 
@@ -9720,9 +9724,14 @@ uv run ela task show <id>
 state COMPLETED
 ```
 
-**Alla fine, comunque sia andata**, spegni ELA e riaccendila **senza** la variabile, con `uv run ela serve`: con un minuto
-per ogni sì, ELA ti richiederebbe tutto. Lo script lo dice nelle ultime righe. Per tornare al codice di prima,
-`git checkout main`.
+**Alla fine, comunque sia andata**, spegni ELA, torna al branch di prima, e riaccendila **senza** la variabile: con un
+minuto per ogni sì, ELA ti richiederebbe tutto. Lo script lo dice nelle ultime righe.
+
+```
+git checkout -
+uv sync --locked
+uv run ela serve
+```
 
 ## Dove guardare dopo
 

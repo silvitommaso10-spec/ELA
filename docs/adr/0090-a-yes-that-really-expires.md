@@ -58,7 +58,10 @@ chiude a zero, perché non è uscito niente. Il confronto con la prenotazione no
   quale fosse.
 - **Sotto una policy non si confronta** (`under_a_policy`): nessuna domanda ha nominato un modello, e a tenerlo sono i termini della policy
   (ADR 0062).
-- Il nome non entra nell'audit e nessuna rotta lo serve: la regola di architettura 71 vale com'è.
+- **Se una chiamata del modello nuovo costa più del tetto della sessione**, il diniego viene prima del confronto: la chiamata non si può
+  limitare (`guided.cap_below_one_call`), il task è `DENIED`, e la sessione non parte lo stesso.
+- `named` non entra nell'audit e nessuna rotta lo serve: la regola di architettura 71 vale com'è. Il nome del modello invece sta nella
+  ragione del rifiuto, e quindi nell'audit: la domanda lo mostrava già.
 
 ### 4. Il bordo dell'ora si dichiara, e non si ripara
 
@@ -68,12 +71,15 @@ Una decisione non vive oltre il suo grant (ADR 0011 §9). Se l'ora finisce fra l
 |---|---|
 | sul Core | il tool rifiuta: task `FAILED`, sì speso, niente fatto. Il tratto, misurato su 50 sì con SQLite, è di 1–4 ms |
 | su un nodo, prima della presa | l'offerta finisce con l'ora, e il `run` dopo richiede |
-| su un nodo, dopo la presa | rilegge la scadenza il suo orologio, e il task è `FAILED`. Il tratto, non misurato, è il viaggio dell'ordine più lo scarto fra i due orologi |
+| su un nodo, dopo la presa | rilegge la scadenza il suo orologio, e rifiuta: lo step fallisce alla consegna, il task è `FAILED` al `run` dopo. Il tratto, non misurato, è il viaggio dell'ordine più lo scarto fra i due orologi |
 | fra la spesa del sì e l'offerta | `assign` solleva `AssignmentRefusedError`, che l'API non traduce: un 500, e il `run` dopo richiede |
 
-**Nessun margine**: il sì si spende entro l'ora e mai dopo, lo tiene `consume`, e un margine renderebbe falsa la promessa dall'altra parte. Un
-nodo con l'orologio indietro può cominciare appena dopo. **Nessuna riga in `FAILURES`** per `AssignmentRefusedError`: il
-`run` dopo richiede da sé.
+**Il margine di un nodo si accorcia in fondo all'ora.** I 180 s che i default lasciano a un'offerta presa all'ultimo istante (ADR 0048 §14)
+valgono finché al sì restano almeno cinque minuti; sotto i cinque minuti sono meno, e sotto i due sono zero.
+
+**Nessun margine in più**: il sì si spende entro l'ora e mai dopo, lo tiene `consume`, e un margine renderebbe falsa la promessa dall'altra
+parte. Un nodo con l'orologio indietro può cominciare appena dopo. **Nessuna riga in `FAILURES`** per `AssignmentRefusedError`: il `run` dopo
+richiede da sé.
 
 **Due cose sono in conto a `M14.1d`** (la chat principale, 2026-12-27; il suo documento sta sul branch `m14.1d-il-caso-peggiore-vero`, non
 ancora in `main`): la prenotazione che resta aperta fino al mese dopo quando il tool rifiuta — 0,70 $ nella sonda —, anche se l'esito si sa,
@@ -82,8 +88,8 @@ perché non è partito niente; e il rifiuto che non dice il motivo: `refused the
 ## Alternative considerate
 
 - **Cambiare la frase e non il codice**: «entro un'ora da quando il lavoro riparte» è vera, e lascia in coda un permesso senza fine.
-- **Rifiutare in `CHECKS` una risposta più vecchia di `ttl`**: sarebbe un `ApprovalMismatchError`, cioè un'incoerenza, e il task fallirebbe
-  invece di richiedere. Un sì scaduto non è un sì fuori contesto.
+- **Rifiutare in `CHECKS` una risposta più vecchia di `ttl`**: sarebbe un `ApprovalMismatchError`, cioè un'incoerenza, che nessuno traduce: il
+  `run` risponderebbe 500, e nessuno richiederebbe. Un sì scaduto non è un sì fuori contesto.
 - **Un orologio che fa tornare la domanda allo scadere dell'ora**: Tommaso la vuole quando il lavoro riparte.
 - **Un margine in fondo all'ora**, perché il bordo non scatti: §4.
 - **Tenere anche il confronto con la prenotazione**: una difesa che non può scattare è peggio di una che non c'è (ADR 0026 §7).
@@ -101,7 +107,9 @@ ADR a cui guardare.
 Le altre conseguenze:
 
 - **ADR 0060** §1, «Il modello della domanda è quello dell'esecuzione», diventa vero, e la sua frase non cambia.
-- **ADR 0065** §2: `named` porta, oltre alla voce di un login, il modello di una sessione guidata. Continua a non viaggiare verso un nodo.
+- **ADR 0065** §2: `named` porta anche il modello di una sessione guidata, oltre alla voce di un login e alla dimensione e all'impronta di un
+  file da caricare (ADR 0066 §6). Continua a non viaggiare verso un nodo.
+- **ADR 0048** §14: i suoi «180 s con i default» non sono più il caso peggiore; lo è la fine dell'ora (§4).
 - **Una domanda di sessione guidata rimasta aperta da prima di M4.3b**, al sì, fallisce una volta: si rifà il task.
 - **Ogni altro sì** non è legato al modello che la domanda nominava: è in conto a `M16.2`.
 - Nessuna migrazione, nessuna rotta, nessuna variabile e nessuna regola di architettura in più.
