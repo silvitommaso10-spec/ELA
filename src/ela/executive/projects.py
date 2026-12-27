@@ -563,7 +563,9 @@ class ProjectRoom:
             return Unreadable(project, error.why)
 
     async def standing(self, project_id: ProjectId) -> ProjectStanding:
-        """Where a project stands now."""
+        """Where a project stands now: **one moment of it**. What comes next is worked out from the
+        very facts and questions that are handed over, never from a second reading: ELA may stop
+        and ask in between. The facts are read first, because a question is there before its."""
         project = await self._projects.get(project_id)
         events = await self._facts(project_id)
         questions = await self._questions_of(project_id)
@@ -576,7 +578,7 @@ class ProjectRoom:
             project,
             events,
             questions,
-            await self._next(project_id),
+            await self._move(events, questions),
             going[-1] if going and project_id in self._going else None,
             _ALIVE if project_id in self._alive else self._held.get(project_id),
         )
@@ -772,13 +774,14 @@ class ProjectRoom:
         self._wait(project_id, self._clock.now() + LOOK_AGAIN)
 
     async def _next(self, project_id: ProjectId, *, asked: bool = True) -> Move:
-        return next_move(
-            await self._facts(project_id),
-            await self._questions_of(project_id),
-            now=self._clock.now(),
-            login_at=await self._sessions.login_at(),
-            asked=asked,
-        )
+        events = await self._facts(project_id)
+        return await self._move(events, await self._questions_of(project_id), asked=asked)
+
+    async def _move(
+        self, events: Sequence[ProjectEvent], questions: Sequence[Question], *, asked: bool = True
+    ) -> Move:
+        login_at = await self._sessions.login_at()
+        return next_move(events, questions, now=self._clock.now(), login_at=login_at, asked=asked)
 
     async def _model(self, project_id: ProjectId) -> str:
         """The model the user chose last."""
