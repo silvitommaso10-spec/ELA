@@ -355,6 +355,11 @@ def at(moment: datetime) -> str:
     return moment.astimezone().strftime("%d/%m alle %H:%M")
 
 
+def _in_which_year(moment: datetime) -> str:
+    """One that may be a year away, as the end of a key is."""
+    return moment.astimezone().strftime("%d/%m/%Y alle %H:%M")
+
+
 def now(project: ProjectOut) -> str:
     """What it is doing now, or what it waits for: ELA's sentence, in the language of the pages."""
     if project.needs is Needed.RESUME and project.state is State.STOPPED:
@@ -536,7 +541,7 @@ def github_said(one: GitHubOut) -> tuple[tuple[str, str], ...]:
     if one.says is not None:
         said.append(("Controlli su GitHub", REMOTE_SAYS[one.says]))
     if one.key_until is not None:
-        said.append(("La tua chiave", f"vale fino al {at(one.key_until)}"))
+        said.append(("La tua chiave", f"vale fino al {_in_which_year(one.key_until)}"))
     return tuple(said)
 
 
@@ -613,19 +618,17 @@ def repository_said(page: RepositoryPage) -> tuple[tuple[str, str], ...]:
         said.append(("Hai nominato", page.named))
     if page.proposed is not None:
         said.append(("La tua cartella dice", page.proposed))
-    if page.repository is None:
-        return tuple(said)
+    if page.repository is None or page.private is None or page.into is None:
+        return tuple(said)  # GitHub says the three of them together, or none
     said.append(("Repository", page.repository))
-    if page.private is not None:
-        said.append(("Chi lo legge", _open_or_not(page.private)))
-    if page.into is not None:
-        said.append(("La pull request va verso", page.into))
+    said.append(("Chi lo legge", _open_or_not(page.private)))
+    said.append(("La pull request va verso", page.into))
     if page.workflows is None:
         said.append(("Workflow che partono", NO_WORK_YET))
     elif not page.workflows:
         said.append(("Workflow che partono", NO_WORKFLOWS))
     if page.key_until is not None:
-        said.append(("La tua chiave", f"vale fino al {at(page.key_until)}"))
+        said.append(("La tua chiave", f"vale fino al {_in_which_year(page.key_until)}"))
     return tuple(said)
 
 

@@ -5,6 +5,7 @@ from __future__ import annotations
 
 import re
 from collections.abc import AsyncIterator
+from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 from uuid import UUID, uuid4
@@ -12,7 +13,7 @@ from uuid import UUID, uuid4
 import pytest
 from httpx import AsyncClient
 
-from ela.api import project_words
+from ela.api import console_projects, project_words
 from ela.api.project_words import (
     AT_THE_MAC,
     NO_WORK_YET,
@@ -123,6 +124,11 @@ async def test_the_page_says_what_would_start_there_and_what_to_put_there_first(
     )
     said = markup.parse(await page(mac, "/console/project/repository", **asked)).text()
     assert "Con quel comando partono 3 commit tuoi, dal 777777777777 al aaaaaaaaaaaa." in said
+    served.sessions.sends = ToSend(1, common=False, roots=(commit("a"),))  # born from no folder
+    served.host.key_until = datetime(2027, 3, 1, 10, tzinfo=UTC)
+    said = markup.parse(await page(mac, "/console/project/repository", **asked)).text()
+    assert "refs/heads/main" in said and "Con quel comando" not in said
+    assert "La tua chiave" in said and "vale fino al" in said and "2027" in said
     served.sessions.sends = ToSend(
         3, yours=3, common=False, roots=(commit("a"),), keys=(commit("7"),)
     )
@@ -194,6 +200,19 @@ async def test_the_page_leads_to_what_would_leave(served: Served, mac: AsyncClie
     assert (await answers(served, project, asked, "deny")).status_code == 200
     said = markup.parse(await page(mac, "/console/project", id=project)).text()
     assert "non va niente là" in said and "hai detto di no a mandare il lavoro" in said
+
+
+async def test_a_question_that_was_over_before_it_was_read_leads_nowhere(
+    served: Served, mac: AsyncClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    project, asked = await asking(served)
+
+    async def over(*_: Any) -> None:
+        return None
+
+    monkeypatch.setattr(console_projects, "approval_there", over)
+    text = await page(mac, "/console/project", id=project)
+    assert "/console/approval?id=" not in text and str(asked["id"]) not in text
 
 
 @AWAY
@@ -404,7 +423,7 @@ def github(**what: Any) -> GitHubOut:
             "l'ha aperta qualcun altro, e ELA non ci scrive niente",
         ),
         ({"says": RemoteSays.ABSENT}, "Controlli su GitHub", "non ci sono"),
-        ({"key_until": "2027-01-02T10:00:00Z"}, "La tua chiave", "vale fino al 02/01 alle "),
+        ({"key_until": "2027-01-02T10:00:00Z"}, "La tua chiave", "vale fino al 02/01/2027 alle "),
     ],
 )
 def test_where_it_stands_is_said_fact_by_fact(what: dict[str, Any], name: str, said: str) -> None:

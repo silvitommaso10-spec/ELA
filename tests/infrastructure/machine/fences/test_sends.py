@@ -13,7 +13,7 @@ from typing import Any
 import pytest
 
 from ela.infrastructure.machine.fences import sends
-from ela.infrastructure.machine.fences.copies import Copies
+from ela.infrastructure.machine.fences.copies import SENT, Copies
 from ela.infrastructure.machine.fences.diffs import Unread
 from ela.infrastructure.machine.fences.looks import Refused
 from ela.infrastructure.machine.launcher import Halt
@@ -572,6 +572,22 @@ async def test_the_work_goes_on_from_what_was_sent(made: Bench, tmp_path: Path) 
     git(copy, "reset", "-q", "--hard", work[-1])
     onward = committed(copy, "b", "b")
     assert (await copies.take_out(NEVER)).commit == onward
+
+
+async def test_nothing_is_packed_before_it_is_written_that_it_was_sent(
+    made: Bench, tmp_path: Path
+) -> None:
+    copies, work = await worked(made, a_folder(tmp_path), "a")
+    held = made.shop.places.archive / f"{SENT}.lock"  # as another git leaves it
+    held.parent.mkdir(parents=True, exist_ok=True)
+    held.touch()
+
+    with pytest.raises(Refused) as no:
+        await copies.packed(work[-1], (), NEVER)
+    assert no.value.code == COPY_NOT_MADE
+
+    held.unlink()
+    assert (await copies.packed(work[-1], (), NEVER)).startswith(b"PACK")
 
 
 async def test_what_was_only_counted_may_be_written_again(made: Bench, tmp_path: Path) -> None:

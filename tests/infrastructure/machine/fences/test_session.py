@@ -678,6 +678,11 @@ async def test_where_there_is_no_fence_every_gesture_says_why() -> None:
         await port.take_pictures(project, "c" * 40, ("a.html",), None),
         await port.diff(project),
         await port.mark_checked(project, "c" * 40),
+        await port.wait(project, 0.001),
+        await port.origin(project, "/a"),
+        await port.workflows(project, None, "ela/x", "main", ()),
+        await port.to_send(project, "c" * 40, (), None),
+        await port.packed(project, "c" * 40, ()),
     ):
         assert error == ErrorMetadata(code=NO_FENCE, message="no kernel to ask")
     assert (end.session_id, asked, end.closed) == (None, [], True)
@@ -1615,6 +1620,19 @@ async def test_a_stop_reaches_everything_ela_does_for_a_project_and_waits_for_al
         said = await asyncio.gather(*both)
     assert [isinstance(one, ErrorMetadata) and one.code for one in said] == [SESSION_STOPPED] * 2
     assert session.port._stops == {}
+
+
+async def test_a_wait_ends_by_itself_or_at_the_stop_of_its_project(session: Session) -> None:
+    """What a leg of GitHub does between two looks: the user's stop is heard there too."""
+    port, project = session.port, session.project
+    assert await port.wait(project, 0.001) is None and port._stops == {}
+    waiting = asyncio.ensure_future(port.wait(project, 3600))
+    await until(lambda: project in port._stops, "the wait")
+    async with asyncio.timeout(WAITED_SECONDS):
+        assert await port.stop(project) is True
+        said = await waiting
+    assert isinstance(said, ErrorMetadata) and said.code == SESSION_STOPPED
+    assert port._stops == {}
 
 
 async def test_what_is_alive_of_a_project_and_when_the_login_was_are_read_and_not_remembered(

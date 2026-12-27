@@ -4,6 +4,7 @@ of a project that goes to GitHub: against the real API of an ELA whose GitHub is
 from __future__ import annotations
 
 import json
+from datetime import UTC, datetime
 from typing import Any
 
 import pytest
@@ -116,6 +117,20 @@ async def test_where_nothing_starts_and_where_there_is_no_work_yet_it_says_so(
     assert (await ela("repository", project, REPOSITORY, "--confirm")).exit_code == 0
     again = plain((await ela("repository", project)).stdout)
     assert "you named" in again
+
+
+async def test_a_project_born_from_no_folder_puts_there_nothing_of_the_user_s(
+    ela: Terminal,
+) -> None:
+    ready(ela)
+    project = await ela.proposed()
+    ela.served.host.key_until = datetime(2027, 3, 1, 10, tzinfo=UTC)
+    ela.served.sessions.sends = ToSend(1, common=False, roots=(commit("a"),))
+    ela.served.host.names.clear()
+    ela.served.host.under.clear()
+    text = plain((await ela("repository", project, REPOSITORY)).stdout)
+    assert f"{commit('a')}:refs/heads/main" in text and "with it" not in text
+    assert "your key" in text and "it is good until 2027-03-01" in text
 
 
 async def test_one_that_cannot_be_is_refused_before_the_question(ela: Terminal) -> None:

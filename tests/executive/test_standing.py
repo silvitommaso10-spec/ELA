@@ -132,6 +132,10 @@ def test_what_goes_now_is_said_with_its_stage() -> None:
     assert doing(LegTrade.CHECK, 2, False) == "ELA takes the pictures of stage 2 of 2"
     for stage in (1, None):
         assert doing(LegTrade.WORK, stage, False) == "ELA writes the goal and the roadmap down"
+    for stage, of in ((1, "stage 1 of 2"), (None, "the work")):
+        assert doing(LegTrade.PUSH, stage, False) == f"ELA sends to GitHub {of}"
+        assert doing(LegTrade.PULL_REQUEST, stage, False) == f"ELA writes the pull request of {of}"
+        assert doing(LegTrade.CHECKS, stage, False) == f"ELA reads the checks on GitHub of {of}"
 
 
 def test_a_check_is_a_check_whatever_was_checked_before_it() -> None:
