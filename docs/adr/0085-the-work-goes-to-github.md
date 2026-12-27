@@ -1,0 +1,260 @@
+# 0085. Il lavoro di un progetto va su GitHub: una chiave, un branch, e un sì
+
+- **Stato:** **Proposta** il **2026-12-27**, con il codice del terzo blocco di [M14.7](../milestones/M14.7.md) (le decisioni 141–166), sul branch
+  `m14.7-il-lavoro-su-un-progetto`. **Diventa Accettata con ADR 0083 e ADR 0084, con lo stesso commit, dopo la prova a mano passata sull'ultimo commit del branch.** Ciò
+  che è scritto qui è ciò che il codice del commit fa; ciò che manca è nominato in fondo.
+- **Data:** 2026-12-27
+- **Riferimenti spec:** §24, §27, §29, §30, §33, §41, §57, §62
+- **Milestone:** [M14.7](../milestones/M14.7.md)
+
+## Contesto
+
+ADR 0084 porta un progetto dalla frase all'ultima tappa, e il lavoro resta sul Mac: per averlo c'è un comando. L'utente lo vuole anche dove lavorano gli altri e dove girano i controlli del progetto. **È la prima volta che
+qualcosa di un progetto esce verso un posto che altri leggono**, e ciò che esce non si riprende: anche un branch cancellato si raggiunge dal nome del suo commit.
+
+Una sessione non ha una chiave e non ha una strada (ADR 0083 §4): lo fa ELA, dopo il suo controllo. Tre cose reggono il resto. **Dove va il lavoro lo dice l'utente** (§1). **A ogni cosa che esce si dice di sì sapendo che cosa
+esce** (§4). **Fra ciò che GitHub sa fare e ciò che ELA gli può chiedere c'è un modulo solo, che non sa né fondere né forzare** (§3).
+
+## Decisione
+
+### 1. Quale repository
+
+**Lo dice l'utente, ed è un fatto del progetto**, `REPOSITORY_NAMED`: `proprietario/nome`, mai un indirizzo, perché l'host è uno e lo scrive ELA. Si dice dal Mac, dalla porta della regola 80. `null` vuol dire «da nessuna parte».
+**Da quel fatto in poi si ricomincia**: ciò che era stato chiesto o rifiutato prima non conta più. Senza, tutto va come in ADR 0084.
+
+**La pagina del repository si legge prima, e leggerla non scrive niente.** Se la cartella del progetto ha un `origin` su GitHub lo propone, e non lo decide; dell'indirizzo prende solo il nome, perché c'è chi ci scrive dentro una chiave. Poi dice:
+
+- che cos'è là: privato o pubblico, il branch principale, e **fino a quando vale la chiave**, se GitHub lo dice;
+- **i workflow che partirebbero** sul branch di ELA o alla sua pull request, e i segreti che nominano (§7). Prima che ci sia una copia non c'è dove leggerli, e lo dice;
+- se là non c'è niente di questo lavoro, **il comando che ci mette il commit da cui il lavoro è partito**, sul branch principale. Lo lancia l'utente, col suo git e con la sua chiave: ELA non scrive su quel branch.
+
+**Tre repository sono rifiutati subito**: uno che contiene il primo commit di ELA, comunque si chiami (`project.ela_itself`, come una cartella); uno in cui la chiave non può scrivere, o archiviato; uno il cui branch principale è quello di ELA per
+quel progetto. **E uno che non ha nessun commit in comune con il lavoro è rifiutato prima della domanda**, non dopo un sì: là una pull request non si apre. È un fatto trovato costruendo, e vale anche per un repository appena creato e vuoto.
+
+| Metodo | Percorso | Che cosa fa |
+|---|---|---|
+| `GET` | `/projects/{project}/repository` | la pagina di un repository: quello chiesto, quello già detto, o quello proposto |
+| `POST` | `/projects/{project}/repository` | dice quale, o nessuno |
+| `POST` | `/projects/{project}/whole` | il sì a tutto il lavoro fino a un commit (§9) |
+| `GET` | `/console/project/repository` | la stessa pagina; solo dal Mac |
+| `POST` | `/console/project/repository` | dice quale, o nessuno; solo dal Mac |
+| `POST` | `/console/project/whole` | il sì a tutto il lavoro, sotto il diff che lo mostra; solo dal Mac |
+
+| Comando | Rotta | Esce con |
+|---|---|---|
+| `ela project repository` | `GET /projects/{project}/repository` | `0` `1` `2` `3` |
+| `ela project repository` | `POST /projects/{project}/repository` | `0` `1` `2` `3` |
+| `ela project whole` | `GET /projects/{project}/diff` | `0` `1` `2` `3` |
+| `ela project whole` | `POST /projects/{project}/whole` | `0` `1` `2` `3` |
+
+Tutti e due i comandi mostrano prima la pagina intera, e fuori da un terminale vogliono `--confirm`, come i due sì di ADR 0084 §7.
+
+### 2. Tre capability, e tre posti in ognuna
+
+Capability aggiunte:
+
+| Capability | Rischio | Scope | Argomenti scopati | `requires_authorization` | Argomenti obbligatori | Argomenti facoltativi |
+|---|---|---|---|---|---|---|
+| `github.push` | HIGH | `projects`, `github.com`, `ela` | `project`, `repository`, `branch` | sì | `project: string`, `repository: string`, `branch: string` | — |
+| `github.pull_request` | MEDIUM | `projects`, `github.com`, `ela` | `project`, `repository`, `branch` | sì | `project: string`, `repository: string`, `branch: string` | — |
+| `github.checks` | LOW | `projects`, `github.com`, `ela` | `project`, `repository`, `branch` | no | `project: string`, `repository: string`, `branch: string` | — |
+
+**`github.push` è `HIGH` perché ciò che esce non si riprende**, e con il primo push escono anche commit che l'utente non ha mai mandato. **Non c'è una quarta capability che fonde**, e lo dice un test sul catalogo.
+
+**Tutti e tre i posti sono scopati** (decisione 154): una policy che nominasse solo il progetto e il branch varrebbe anche dopo un cambio di repository, e il lavoro andrebbe altrove. Il catalogo nasce prima dei progetti: per questo ogni valore
+porta davanti il nome di ciò che è, `projects/<id>`, `github.com/<proprietario>/<nome>`, `ela/<id>`, e lo scope della capability sono le tre teste.
+
+**Una policy di queste nomina esattamente un posto intero per argomento.** Con due progetti e due repository in un solo scope, il lavoro del primo potrebbe andare dove va il secondo; con una testa sola, dovunque. La nascita lo rifiuta. È la prima
+volta che una policy ha più di un argomento scopato a valore singolo, e la «partirebbe» si chiede dei tre insieme.
+
+| Capability | Limiti | Scoperti | Liberi | Rotta |
+|---|---|---|---|---|
+| `github.push` | — | — | — | — |
+| `github.pull_request` | — | — | — | — |
+
+**I tre valori li scrive ELA dai fatti, e un piano non decide niente.** Il tool li confronta con ciò che i fatti dicono, e se uno non è quello rifiuta, prima della domanda e di nuovo dopo il sì. **Regola di architettura 82**, `what-a-step-says-of-github-is-only-compared`:
+gli argomenti di uno step li legge una funzione sola, e ciò che nominano è un lato di un confronto; mai un indirizzo, un ref, un'opzione o un programma.
+
+| Capability | Tool | Nome | Idempotente | Codici d'errore | Numeri nell'audit |
+|---|---|---|---|---|---|
+| `github.push` | `GitHubTool` | `github-push` | no | `arguments.invalid`, e i codici di un progetto (§5) | `asked`, `leg` |
+| `github.pull_request` | `GitHubTool` | `github-pull-request` | no | gli stessi | `asked`, `leg` |
+| `github.checks` | `GitHubTool` | `github-checks` | no | gli stessi | `asked`, `leg` |
+
+| Capability | Qui | Su un nodo |
+|---|---|---|
+| `github.push` | `the beginning of the leg` | `None` |
+| `github.pull_request` | `the beginning of the leg` | `None` |
+| `github.checks` | `the beginning of the leg` | `None` |
+
+Sono **gambe come le altre** (ADR 0084 §6), senza nessuna sessione: un task figlio, un fatto all'inizio e uno alla fine, lo stesso verifier. Non vanno su un nodo: l'archivio e la chiave sono di questo Mac.
+
+**Senza una policy il push chiede, e il progetto aspetta l'utente**: è una gamba che aspetta un sì, e nessuno aspetta con lei. Il fatto `SENDING_ASKED` nomina il task che ha la domanda. **Un sì** lo percorre. **Un no è un fatto**, `SENDING_REFUSED`: il progetto va avanti
+senza GitHub, e ELA non richiede da sola; lo fa quando l'utente dice di nuovo il repository. **Una domanda a cui nessuno ha risposto in tempo** non è un no, e di notte non si richiede da sé: il progetto aspetta che l'utente dica «vai avanti». **Un «ferma» del suo task è un «ferma» del progetto.** E ciò che l'utente
+cambia nel frattempo — la roadmap, il repository, una chiusura — toglie la domanda con la sua ragione: un sì detto a quella non varrebbe più niente.
+
+**Quella domanda la racconta la suoneria dei progetti, e non quella delle approvazioni** (ADR 0084 §10): è un avviso come gli altri di quel progetto, uno per domanda, e valgono ciò che l'utente ha chiesto, il giudizio e la notte. Prima suonava l'executor per ogni approvazione, senza sapere di chi fosse. **Un progetto chiuso al telefono
+non suona e là non si vede** (decisione 158): la domanda è sulla console.
+
+**Al telefono, e da una console lontana, la domanda di un push si vede col solo id e non si risponde.** Il task di un progetto è `LOCAL_ONLY`, come ogni task che ELA crea per sé, e di quelli da fuori si vedono l'id, il rischio e le ore (ADR 0043 §6). La pagina lo dice, e dice dove si risponde.
+
+### 3. La chiave, e un modulo solo che parla con GitHub
+
+**La chiave sta in un file che dichiara l'utente**, `ELA_GITHUB_TOKEN_FILE`, e ELA lo rilegge a ogni uso: non la tiene. **È una sola specie di chiave**, quella limitata ai repository che l'utente ha scelto; una di quelle vecchie, che aprono tutto ciò che può il
+suo padrone, è rifiutata **dalla sua forma**, prima di chiedere a GitHub se è buona. Il file è `0600` esatto, dell'utente, e non è un collegamento; se no ELA dice perché non lo legge. Non può stare in una cartella dove lavorano le sessioni: la configurazione lo rifiuta all'avvio.
+
+**La chiave non arriva a git.** La SPEC diceva che il gettone sarebbe arrivato al git dell'archivio per quel gesto solo; misurato, non serve (2026-12-27). **Il git di ELA fa il pacco e basta**, senza rete e senza chiave; il resto del protocollo — sapere dove sono i
+nomi, mandare un pacco, leggere la risposta — è una domanda e una risposta HTTP, e le fa lo stesso modulo che parla con l'API. Così la chiave non è mai in un argomento, in un ambiente, in un indirizzo o nella configurazione di git: **sta in un'intestazione, fatta lì per quella richiesta**. La misura contro il server vero di git, su loopback, non l'ha trovata in nessun file.
+
+**Regola di architettura 81**, `github-is-reached-by-one-adapter`: il campo della configurazione lo nominano due moduli; il file lo legge l'adattatore, e solo la composizione lo costruisce; un indirizzo di GitHub è scritto in tre moduli contati; e **ciò che là cambia qualcosa lo chiama un modulo solo**, `ela.executive.sending`, che prima confronta con ciò a cui l'utente ha detto di sì.
+
+Port introdotti:
+
+| Port | Spec | Modalità | Membri |
+|---|---|---|---|
+| `CodeHost` | §24, §29 | async | `repository`, `has`, `heads`, `push`, `pull`, `open_pull`, `set_words`, `runs`, `failed` |
+
+Port estesi:
+
+| Port | Spec | Modalità | Membri |
+|---|---|---|---|
+| `ProjectSession` | §19, §24, §27 | async | `origin`, `workflows`, `to_send`, `packed`, `wait` |
+| `ProjectWork` | §24 | async | `sending`, `may_go` |
+
+Che cosa l'adattatore non fa, e un test legge ogni richiesta che c'è: **non fonde, non chiude, non cancella, non forza, non segue un rimando** — porterebbe la chiave dove dice GitHub —, e niente dell'ambiente cambia dove va una richiesta. Gli host sono due, e li scrive lui.
+
+**Il branch che scrive è uno dei suoi**, `ela/<id del progetto>`, e lo ricontrolla l'adattatore dopo il tool e dopo il Guardian. **Muove un nome solo, da un valore a un altro**: se là il nome non è più al primo, il server rifiuta. **Che il secondo discenda dal primo il server non lo
+chiede**: «niente force» è una difesa di chi manda, e la tiene il git di ELA prima di fare il pacco.
+
+**Ciò che GitHub risponde è contenuto arrivato da fuori.** Un errore dice che cosa vuol dire con le parole di ELA, e non ripete una frase sua; una risposta oltre venti milioni di byte non si legge. Una richiesta ha trenta secondi, e una che porta un pacco dieci minuti.
+
+### 4. Che cosa esce, e quando una policy non basta
+
+**La stessa lettura si fa due volte**: per la domanda, e di nuovo dopo il sì. Se non dicono la stessa cosa non esce niente, `project.sending_changed`, e si richiede. Il sì è legato al repository, a se era privato, al branch, al commit, a quanti sono i commit dell'utente e a quali sono i loro estremi.
+
+La domanda dice in una frase: quanti commit escono, dove, se il repository è privato o pubblico; e **quanti sono dell'utente**, da prima che ELA cominciasse, con il primo e l'ultimo (decisione 155). Quelli passano lo stesso esame dei commit nuovi — il nome di ogni file, il suo contenuto, le parole del commit —,
+e **se uno ha la forma di una chiave non esce niente**: ELA ne dice gli id, e mai la forma trovata. Un commit che ELA non riesce a guardare intero non esce.
+
+**Quanti sono si conta per eccesso.** ELA sa ciò che ha: se là c'è un branch con una testa che lei non conosce, non può dire che cosa ne discende, e conta come mancanti anche commit che forse là ci sono. Dice più di ciò che esce, mai meno.
+
+**Una policy non basta in due casi**, e allora ELA chiede lo stesso e dice perché:
+
+| Quando | Perché |
+|---|---|
+| il repository è pubblico | ciò che ci va lo legge chiunque (decisione 156) |
+| là mancano ancora commit dell'utente | escono con questo push, e nessuno ne ha chiesto (decisione 155) |
+
+Lo dice **il tool**, in un campo nuovo di `Prospect`, `beyond`; e una capability che lo può dire lo dichiara nei suoi termini, `may_be_beyond`. Per quella l'executor chiede `prospect_covered` prima di spendere un uso, a qualunque livello, e se la risposta è `beyond` va a chiedere all'utente invece di fallire. **La
+seconda difesa è nella gamba**: senza una domanda, rilegge, e se una policy non basta rifiuta. Verso un repository pubblico una policy non nasce nemmeno.
+
+### 5. Che cosa succede in una tappa, e come può finire male
+
+**L'ordine**: il controllo di ELA passa; il push; la pull request, se non ce n'è una aperta; i controlli di GitHub; le foto e la domanda, se la tappa si guarda; la tappa è chiusa. **Se il controllo di ELA dice no non esce niente.**
+
+Fatti aggiunti:
+
+| Fatto | Di chi | Che cosa dice |
+|---|---|---|
+| `REPOSITORY_NAMED` | dell'utente | dove va il lavoro, o da nessuna parte (§1) |
+| `SENDING_ASKED` | di ELA | che cosa si è chiesto, e il task che ha la domanda (§2) |
+| `SENDING_REFUSED` | di ELA, dalla risposta dell'utente | a che cosa ha detto di no: al push, e il progetto va avanti senza GitHub; alla sola pull request, e il lavoro continua a uscire senza |
+| `WORK_PUSHED` | di ELA | il commit che è là, se il repository era privato, quanti commit dell'utente sono usciti con lui, la pull request che era aperta, fino a quando vale la chiave |
+| `PULL_REQUEST_SET` | di ELA | il numero, se è nuova e al posto di quale, che cosa dice il titolo, e se non è più aperta (§6) |
+| `REMOTE_CHECKED` | di ELA | che cosa hanno detto i controlli di quel commit (§8) |
+| `WHOLE_APPROVED` | dell'utente | il sì a tutto il lavoro fino a quel commit (§9) |
+
+Codici aggiunti alle fini di una gamba (ADR 0084 §6):
+
+| Codice | Che cosa vuol dire | Che cosa succede dopo |
+|---|---|---|
+| `project.github_key` | non c'è una chiave, ELA non usa quella che c'è, o GitHub non la prende | lo dice, e aspetta che l'utente dica di riprovare |
+| `project.github_refused` | là il lavoro non può andare: la ragione è accanto | lo dice, e aspetta |
+| `project.github_busy` | GitHub adesso non può | riprova dopo cinque minuti, come per la rete |
+| `project.sending_changed` | ciò che uscirebbe non è più quello del sì | chiede di nuovo |
+| `project.not_answered` | nessuno ha risposto in tempo | aspetta che l'utente dica «vai avanti» |
+| `project.branch_moved` | il branch di là non è dove ELA l'ha lasciato (§6) | lo chiede |
+
+**Dove il tempo non ripara niente non ci sono tre tentativi**: una chiave che manca non torna da sola, e tre gambe di fila direbbero la stessa cosa.
+
+**Il resoconto di una sessione dice che cosa è successo del suo lavoro là**: fino a che commit è uscito e con quanti dell'utente, quale pull request e al posto di quale, i controlli di **quel** commit, e un no dell'utente. È di quella sessione anche ciò che ELA fa dopo che ha finito.
+
+### 6. Il branch di là si è mosso, e la pull request chiusa
+
+**ELA non prende, non fonde e non forza** (decisione 160). Se il branch non è dove l'ha lasciato, o ha un commit che non conosce, si ferma e chiede. Se là c'è già il commit da mandare, non manda niente: è un push finito che nessuno aveva fatto in tempo a scrivere.
+
+**Una pull request chiusa o fusa non si riapre.** Al push dopo se ne apre un'altra, e il fatto dice al posto di quale. Fino ad allora ELA scrive che non è più aperta, e non ne apre una per un lavoro che è già là.
+
+**Due domande nuove, e in nessuna delle due c'è un sì**:
+
+| Causa | Chi | Codice | Quando |
+|---|---|---|---|
+| `BRANCH_MOVED` | ELA | `project.branch_elsewhere` | il suo branch su GitHub non è dove l'ha lasciato |
+| `CHECKS_SILENT` | ELA | `project.checks_silent` | i controlli di là non hanno detto né sì né no (§8) |
+
+Ognuna ha due strade, e un bottone per ognuna: riprovare, o andare avanti senza GitHub; andare avanti senza quei controlli, o guardarli ancora. **Sono per ELA, e la sessione non le sente.** Qualunque altra cosa si scriva sono parole per la sessione, e nel posto delle parole una delle due strade è rifiutata: un modo di dire «senza» non si indovina.
+
+**Le parole della pull request sono di ELA** (decisione 161): quante tappe sono finite, a che ora, e che il merge lo fa una persona. Nessuna parola del progetto o di una sessione, nemmeno il nome: su GitHub una chiocciola chiama qualcuno, e «fixes» chiude una cosa di qualcun altro. **Il titolo comincia con «[in lavoro]»** finché non
+c'è il sì di §9; la bozza di GitHub non c'è, sui repository privati del piano gratuito.
+
+### 7. Quali workflow partono
+
+La CI esegue su GitHub il codice della sessione, con ciò che il workflow le dà. Per questo si dice prima quali partono, e serve anche dopo: **«non è partito niente» si può dire solo sapendo che cosa doveva partire**.
+
+ELA legge i file di `.github/workflows` del commit e dice, per il push e per la pull request, una di tre cose: parte, forse, non parte. **«Forse» è tutto ciò che non sa**: dipende dai file che cambiano, è un filtro che non confronta, un file che non si legge. Un file del progetto è letto come testo: nessuna etichetta di YAML costruisce un oggetto, e
+un filtro con troppi jolly non si confronta. **PyYAML diventa per questo una dipendenza del prodotto**: era già nel lock.
+
+**Le parole di un commit possono dire a GitHub di non far partire niente** — «[skip ci]» e le altre della sua documentazione — e quel commit lo scrive una sessione. Allora ciò che «forse» sarebbe partito è atteso come il resto, e che non sia comparso si dice.
+
+**ELA non può cambiare un workflow, apposta**: la chiave non ha quel permesso, e GitHub rifiuta il push che ne porta uno nuovo. Un lavoro che tocca `.github` si ferma già prima (ADR 0084 §4). Quel file lo mette l'utente su GitHub, e il messaggio lo dice.
+
+### 8. I controlli
+
+**Contano solo i giri di quel commit, sul branch di ELA, partiti da un push o da una pull request**; di ogni workflow l'ultimo. Guarda una gamba sola, ogni venti secondi, senza una sessione.
+
+| Che cosa dicono | Quando | Che cosa succede |
+|---|---|---|
+| `PASSED` | ogni workflow che parte ha un giro, ogni giro è finito, nessuno è un no e almeno uno è un sì | avanti |
+| `FAILED` | almeno un giro non è passato | torna alla sessione, una volta, come gli altri «no» (ADR 0084 §4) |
+| `ABSENT` | nessun workflow parte lì, o nessuno ha fatto qualcosa | «non ci sono», mai «passati»; avanti |
+| `NOT_STARTED` | un workflow parte lì, e in **dieci minuti** non si è visto un suo giro | si chiede (§6) |
+| `NOT_FINISHED` | dopo **un'ora** ce n'è ancora uno che va | si chiede, senza un secondo giro (decisione 62) |
+| `UNDECIDED` | sono finiti senza un sì e senza un no: annullati, o in attesa di qualcuno | si chiede |
+
+**Un sì solo, un no solo.** Le tre cose di mezzo non sono né l'uno né l'altro, e nessuna diventa «passato». Che cosa non è partito resta scritto accanto a un sì.
+
+**I dieci minuti sono una misura** (2026-12-27): in quarantotto push di questo repository un giro è comparso al più dopo trentuno secondi. La regola, prima del numero: dieci volte il più lungo, arrotondato in su ai cinque minuti. **L'ora si conta dal push**, o dall'apertura della
+pull request se viene dopo, perché è quella che fa partire una parte dei controlli. Sta nei fatti: un riavvio, un «ferma» o un Mac che ha dormito non la rimettono da capo.
+
+**Di un no la sessione riceve quali lavori non sono passati e a quale passo si sono fermati**, con i nomi del progetto, al più venti. **La coda del registro ELA non la prende**: GitHub la tiene su un host che cambia a ogni giro, e nessuno si può nominare prima (misurato: tre giri, tre host).
+
+### 9. Il sì a tutto il lavoro, e il merge
+
+**È un gesto del Mac, ed è a un commit** (decisione 163): il diff intero, dall'inizio all'ultima tappa, si legge tutto, e il sì sta sotto. Si può dire quando ogni tappa è chiusa e quel commit è là. ELA toglie «[in lavoro]» dal titolo, e nient'altro. **Un lavoro nuovo dopo lo rimette**, prima di uscire: il sì era a quello di prima.
+
+**Il merge lo fa l'utente, su GitHub.** Nessuna capability lo sa fare, l'adattatore non ha una richiesta che lo faccia, e due test lo dicono. Ma **lo tiene solo ELA**: su un repository privato con il piano gratuito GitHub non protegge nessun branch, e il permesso di scrivere è lo stesso che serve per fondere.
+
+## Conseguenze
+
+**Righe riviste** — gli ADR non si riscrivono: si leggono con questo accanto, e la riga «Stato:» di ciascuno lo dice,
+con la sezione di questo ADR a cui guardare.
+
+- **ADR 0043** §8 — la campanella delle approvazioni non suona per il task di un progetto: di ciò che aspetta parla la suoneria dei progetti, che sa se il telefono lo vede e che cosa l'utente ha chiesto (§2).
+- **ADR 0062** §1 e §3 — i termini hanno una dichiarazione in più, `may_be_beyond`, falsa per ogni riga già scritta; e una policy di una capability con più argomenti scopati a valore singolo nomina un posto intero per ognuno (§2, §4).
+- **ADR 0071** §3 e §7 — la «partirebbe» per luogo riceve, per queste capability, il repository e il branch; e lo sguardo prima della spesa si fa a ogni livello per chi dichiara `may_be_beyond`, e può mandare a chiedere invece di fallire (§4).
+
+ADR 0083 e ADR 0084, ancora proposte, sono aggiornate in posto.
+
+Con questo ADR le regole di architettura diventano **ottantadue**: la 81 e la 82 sono sue. I port diventano **quarantuno**, le rotte dell'API **centoventidue**, i comandi della CLI **sessantuno**, le capability **ventotto**; i
+contratti di import-linter restano **sedici**, le identità del middleware **sei**. Nessuna migrazione: sono fatti nuovi di una tabella che c'è.
+
+### Ciò che questo ADR dichiara e non risolve
+
+- **Che GitHub vero risponda come quello finto nessun test lo prova.** Il finto è il server vero di git su questo Mac, con attorno le rotte dell'API scritte dalla documentazione. Lo dice la prova di Tommaso, `prova-github/prova.sh`.
+- **Che la chiave sia limitata lo dice la sua forma.** Quanti repository apre e con quali permessi lo sa GitHub: se l'utente ne ha scelti troppi, ELA scrive comunque solo dove lui ha detto.
+- **Se il push arriva e la risposta si perde**, ELA lo scopre alla gamba dopo, dal valore di là; e se nel frattempo l'utente dice di fermarsi, ciò che è uscito è uscito.
+- **Dopo il sì a tutto il lavoro ci vuole un'altra approvazione** per scrivere il titolo, se nessuna policy la copre: è un gesto su GitHub come gli altri.
+- **Il testo della pull request dice le tappe finite a quell'ora**, e a ogni tappa non si riscrive: costerebbe una domanda in più ogni volta. Lo scrivono le stesse due gambe che scrivono il titolo.
+- **Un controllo che non parte da un workflow di Actions** — di un'altra applicazione collegata al repository — ELA non lo vede: la chiave non ha come leggerlo.
+- **Un workflow che un altro fa partire, a un'ora o a mano**, non è fra quelli che contano.
+- **Un sì che scade prima di essere usato** si richiede; che oggi una scadenza non arrivi quando dovrebbe è di M4.3b, su un branch suo.
+- **Il branch porta l'id del progetto**, e chi legge quel repository lo vede. Un id non apre niente.

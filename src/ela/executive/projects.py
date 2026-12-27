@@ -342,7 +342,7 @@ class ProjectRoom:
         if move.trade not in TO_GITHUB:
             return move
         on = on_github(await self._facts(project_id), {})
-        return not_there(project_id, on, yes or Agreed("", "")) or move
+        return not_there(project_id, on, yes) or move
 
     async def sending(
         self, project_id: ProjectId, capability: CapabilityId, yes: Agreed
@@ -379,9 +379,9 @@ class ProjectRoom:
         except NotFoundError:
             return ErrorMetadata(code=PROJECT_NOT_NOW, message=f"there is no project {project_id}")
         wrong = not_there(project_id, on, yes)
-        if wrong is not None:
+        if on is None or wrong is not None:
             return wrong
-        found = await self._sender.there(project_id, yes.repository)
+        found = await self._sender.there(project_id, on.repository)
         if isinstance(found, ErrorMetadata):
             return found
         if found.private:

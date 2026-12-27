@@ -230,7 +230,8 @@ def test_every_plan_the_section_sends_is_an_example_that_writes_only_in_the_fold
 
 def test_the_three_capabilities_are_the_high_ones_that_declare_terms() -> None:
     """From the catalogue, not from a list of this test: the ``HIGH`` M13.14 opens to policies —
-    and since M13.15 (ADR 0071) the login and the four files from the browser beside them."""
+    and since M13.15 (ADR 0071) the login and the four files from the browser beside them, and
+    since M14.7 (ADR 0085) the push."""
     opened = {
         spec.id
         for spec in production_catalogue().specs()
@@ -244,6 +245,7 @@ def test_the_three_capabilities_are_the_high_ones_that_declare_terms() -> None:
         "browser.download_as_you",
         "browser.upload",
         "browser.upload_as_you",
+        "github.push",
     }
 
 

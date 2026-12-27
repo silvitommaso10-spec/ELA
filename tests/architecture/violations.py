@@ -1845,6 +1845,87 @@ VIOLATIONS: tuple[Case, ...] = (
         "def go(one):\n    return {'kind': 'WHOLE_APPROVED', 'commit': one, 'by': 'user'}\n",
         "WHOLE_APPROVED",
     ),
+    # --- github-is-reached-by-one-adapter (rule 81, M14.7) ---
+    Case(
+        # The key in the hands of whoever starts programs: an argument or an environment away.
+        "the-key-of-github-for-a-program",
+        "github-is-reached-by-one-adapter",
+        "infrastructure/machine/pushing.py",
+        "def go(settings, run):\n    return run(['git', 'push'], settings.github_token_file)\n",
+        "github_token_file",
+    ),
+    Case(
+        "a-second-reader-of-the-key-of-github",
+        "github-is-reached-by-one-adapter",
+        "executive/hurry.py",
+        "def go(find, path):\n    return find('read_key')(path)\n",
+        "read_key",
+    ),
+    Case(
+        "a-second-adapter-of-github",
+        "github-is-reached-by-one-adapter",
+        "tools/hurry.py",
+        "def go(adapters, path):\n    return adapters.GitHubHost(path)\n",
+        "GitHubHost",
+    ),
+    Case(
+        # Another way there, that no rule of the adapter's holds: a redirect, the key, the branch.
+        "an-address-of-github-elsewhere",
+        "github-is-reached-by-one-adapter",
+        "api/hurry.py",
+        "WHERE = 'https://uploads.github.com/repos'\n",
+        r"://[^/\s]*github",
+    ),
+    Case(
+        # A push that nobody compared with what the user said yes to.
+        "a-push-from-somewhere-else",
+        "github-is-reached-by-one-adapter",
+        "executive/hurry.py",
+        "async def go(host, one):\n    await host.push(one.name, one.branch, None, one.new, b'')\n",
+        "push",
+    ),
+    Case(
+        "the-words-of-a-pull-request-from-somewhere-else",
+        "github-is-reached-by-one-adapter",
+        "api/hurry.py",
+        "async def go(host, one):\n    await host.set_words(one, 1, 'fixes #1', '')\n",
+        "set_words",
+    ),
+    # --- what-a-step-says-of-github-is-only-compared (rule 82, M14.7) ---
+    Case(
+        # The repository of the plan, and not the one the user named.
+        "the-repository-of-a-step-is-asked-for",
+        "what-a-step-says-of-github-is-only-compared",
+        "executive/hurry.py",
+        "from ela.ports import Agreed\n"
+        "async def go(host, yes: Agreed | None):\n"
+        "    return await host.repository(yes.repository)\n",
+        "yes.repository",
+    ),
+    Case(
+        # Inside a comparison, and used all the same.
+        "the-branch-of-a-step-used-inside-a-comparison",
+        "what-a-step-says-of-github-is-only-compared",
+        "executive/hurry.py",
+        "from ela import ports\n"
+        "def go(host, *, yes: ports.Agreed):\n    return host.heads(yes.branch) == {}\n",
+        "yes.branch",
+    ),
+    Case(
+        "somebody-else-says-where-a-step-goes",
+        "what-a-step-says-of-github-is-only-compared",
+        "executive/hurry.py",
+        "from ela.ports import Agreed\ndef go(one):\n    return Agreed(one, 'ela/x')\n",
+        "Agreed(",
+    ),
+    Case(
+        # A fourth argument, that no pattern holds.
+        "an-argument-the-tool-reads-by-itself",
+        "what-a-step-says-of-github-is-only-compared",
+        "tools/github.py",
+        "def go(work, arguments):\n    return work.leg(arguments['options'])\n",
+        "arguments",
+    ),
     # --- plans-enter-by-two-doors (rule 62, M14.2) ---
     Case(
         # A third door: the runner attaching a plan of its own to a task it found without one —
@@ -3362,6 +3443,33 @@ ALLOWED: tuple[Case, ...] = (
         "domain.py",
         "class PlanApproved: ...\nclass ModelChosen: ...\n"
         "ProjectFact = PlanApproved | ModelChosen\n",
+        "",
+    ),
+    Case(
+        "the-adapter-reads-the-key-of-github",
+        "github-is-reached-by-one-adapter",
+        "infrastructure/github/again.py",
+        "from ela.infrastructure.github.key import read_key\n"
+        "class GitHubHost:\n    def go(self, path):\n        return read_key(path)\n",
+        "",
+    ),
+    Case(
+        # A name of a place, and a workflow that somebody reads: neither is a road to GitHub.
+        "a-place-that-is-named-like-github",
+        "github-is-reached-by-one-adapter",
+        "tools/naming.py",
+        "from ela.infrastructure.github.workflows import workflow_of\n"
+        "PLACE = 'github.com/me/page'\n"
+        "def go(one):\n    return workflow_of(one)\n",
+        "",
+    ),
+    Case(
+        "what-a-step-says-is-held-against-the-facts",
+        "what-a-step-says-of-github-is-only-compared",
+        "executive/holding.py",
+        "from ela.ports import Agreed\n"
+        "def go(on, yes: Agreed | None):\n"
+        "    return yes is not None and (yes.repository, yes.branch) == (on.name, on.branch)\n",
         "",
     ),
     Case(

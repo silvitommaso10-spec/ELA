@@ -128,12 +128,13 @@ def test_the_tools_are_the_ones_a_session_has() -> None:
 
 
 def test_the_codes_are_the_ones_of_the_port() -> None:
-    """And the ones ADR 0084 adds after them, each in one table only."""
+    """And the ones ADR 0084 and ADR 0085 add after them, each in one table only."""
     from ela.ports import PROJECT_CODES
     from tests.docs.test_adr_a_project_from_a_sentence import codes as codes_after
+    from tests.docs.test_adr_the_work_goes_to_github import codes as codes_of_github
 
-    assert codes() | codes_after() == PROJECT_CODES
-    assert not codes() & codes_after()
+    assert codes() | codes_after() | codes_of_github() == PROJECT_CODES
+    assert len(codes()) + len(codes_after()) + len(codes_of_github()) == len(PROJECT_CODES)
 
 
 def test_the_names_of_the_plans_are_the_ones_elа_takes() -> None:

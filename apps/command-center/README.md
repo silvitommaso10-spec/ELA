@@ -28,6 +28,7 @@ Le regole di ciò che sta in `apps/` non camminano Python: vivono nei test della
 | Questo README nomina ogni test della cartella, e nessun altro | `tests/command_center/test_documents.py` |
 | Una foto di un progetto è servita solo se quel progetto la nomina, e solo la pagina che ne ha può mostrare immagini (M14.7, ADR 0084 §9) | `tests/api/test_console_projects.py` |
 | Le parole di un progetto stanno in una cornice che dice di chi sono, e nessun elemento della pagina viene da loro; il sì e la modifica sono due gesti; ciò che comincia un lavoro si dà dal Mac (M14.7, ADR 0084 §9) | `tests/api/test_console_projects.py` |
+| Verso GitHub la pagina dice prima dove va il lavoro e che cosa partirebbe là; un sì a tutto il lavoro sta sotto il diff che lo mostra, ed è a quel commit; dove ELA offre due strade nessuna delle due è un sì (M14.7, ADR 0085 §1, §6, §9) | `tests/api/test_project_pages_on_github.py` |
 | Una frase che ELA non capisce come un avviso preciso non è scritta, e la pagina chiede quale era; di un avviso si dice com'era con un tocco; che cosa si vuole dalla suoneria si dà dal Mac (M14.7, ADR 0084 §10) | `tests/api/test_project_bell.py` |
 | Ogni pagina risponde con la `Content-Security-Policy` che vieta gli script, e i valori dell'utente arrivano con l'escape | `tests/api/test_console.py` |
 | Il modulo d'arruolamento e la pagina «rifiutata» portano i fogli dentro, in ogni modo in cui ci si arriva; la loro politica ammette solo l'hash del blocco che servono, e non nominano niente da caricare | `tests/api/test_enrolment_page.py` |

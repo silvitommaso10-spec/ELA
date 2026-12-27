@@ -38,3 +38,6 @@ browser.upload_as_you
 project.plan
 project.work
 project.check
+github.push
+github.pull_request
+github.checks

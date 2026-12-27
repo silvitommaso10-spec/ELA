@@ -312,7 +312,7 @@ controllo, le foto — è di quella di cui parla. Così i loro consumi sommati f
 elenco a parte, perché di lui nessuno sa se chiede qualcosa. Accanto c'è che cosa non si legge: il nome del fatto che ELA non conosce, e mai ciò che c'è dentro. ELA non ne tocca niente. Chi chiede proprio quello riceve la stessa ragione.
 
 **Regola di architettura 80**, `the-user-s-words-are-said-at-one-door`: il modello scelto, il sì, la modifica, «vai avanti», «chiudi», ciò che il telefono vede, ciò che vuole dalla suoneria e ciò che dice di un avviso si costruiscono in un modulo solo, `ela.api.projects`, dove l'utente raggiunge ELA. Dai primi cinque ELA riparte da
-sola, il sesto decide che cosa esce dal Mac, e gli altri che cosa suona: né lei né una sessione possono dirli. «Fermo» non è fra loro, perché non fa partire niente.
+sola, il sesto decide che cosa esce dal Mac, e gli altri che cosa suona: né lei né una sessione possono dirli. ***Dal 2026-12-27*** anche il repository e il sì a tutto il lavoro (ADR 0085 §1, §9). «Fermo» non è fra loro, perché non fa partire niente.
 
 | Metodo | Percorso | Che cosa fa |
 |---|---|---|
@@ -461,7 +461,7 @@ dice. Il test confronta le pagine, byte per byte, con quelle di prima che il pro
 ### 10. La suoneria
 
 **Quando far suonare il telefono lo giudica ELA, non un orario** (T8, T9; decisioni 77, 85, 134). ELA suona per tre cose, e ognuna è un metodo della campanella **senza parametri**: «una tappa è finita», «un progetto ti aspetta», «un progetto è in attesa». Da ntfy non passa niente del progetto, nemmeno il nome: non c'è dove
-metterlo. Le suona un modulo solo, `ela.executive.ringing`, e la regola 56 dice per ogni voce chi la può suonare. Le approvazioni suonano come prima (ADR 0043 §8), dall'executor.
+metterlo. Le suona un modulo solo, `ela.executive.ringing`, e la regola 56 dice per ogni voce chi la può suonare. Le approvazioni suonano come prima (ADR 0043 §8), dall'executor; ***dal 2026-12-27*** quelle di un progetto no: la domanda di ciò che va su GitHub è un avviso di quel progetto (ADR 0085 §2).
 
 **Che cosa si dice**: ogni tappa finita, e ciò che il progetto aspetta adesso. **Una fermata è un avviso solo**, quante che siano le sue domande, e **un'attesa è un avviso solo**, quante che siano le volte che ELA ci ha riprovato: l'avviso è del fatto che l'ha causato. Un login che scade di nuovo è un'altra attesa, perché ELA ci riprova solo dopo un login nuovo; e lo è un'altra finestra del piano, che torna a un'altra ora. La batteria e poi il disco sono un'attesa sola: il Mac che non può. Di ciò che l'utente ha appena fatto — la frase, un «ferma», una
 chiusura — non si dice niente: lo sa. Mentre una gamba va non si dice che aspetta: chi ha chiesto lavora ancora.
@@ -523,7 +523,7 @@ contratti di import-linter restano **sedici**, le identità del middleware **sei
 - **I test li scrive la sessione che è controllata.** Uno vuoto passa: chi giudica ha l'ordine di dirlo, e nessun programma lo prova.
 - **La forma di una chiave si riconosce per quella di fornitori noti**: una password qualunque in un file non si vede.
 - **`ela project stop` e il «ferma» del task sono la stessa fermata**, e tutti e due lasciano nella copia ciò che non è in un commit: il lavoro messo via è solo per la batteria e per il disco.
-- **Il sì al diff non c'è ancora**: le pagine lo mostrano file per file e non chiedono niente; il sì viene con GitHub, dove il lavoro esce. Il lavoro resta nel repository di ELA finché l'utente non se lo prende con il suo comando (§7), ed è lui che lo decide.
+- **Il sì al diff intero c'è solo dove il lavoro esce**, cioè con un repository di GitHub (ADR 0085 §9). Senza, il lavoro resta nel repository di ELA finché l'utente non se lo prende con il suo comando (§7), ed è lui che lo decide.
 - **Chiudere un progetto al telefono non richiama ciò che il telefono ha già visto**: una pagina aperta resta sullo schermo finché non si ricarica, e ciò che è stato letto è stato letto.
 - **La copia, i commit e la frase restano** anche dopo la chiusura, e anche dopo aver cancellato i registri: le toglie l'utente, a mano.
 - **Le finestre del piano sono quelle dell'ultima volta** che una sessione le ha sentite: ELA non le chiede.

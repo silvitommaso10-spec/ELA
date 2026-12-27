@@ -149,6 +149,7 @@ def test_the_conseguenze_count_the_rules_the_ports_and_the_capabilities_of_today
                 ADR_DIR / "0065-browser-steps.md",
                 ADR_DIR / "0083-a-session-works-on-a-project.md",
                 ADR_DIR / "0084-a-project-from-a-sentence-to-its-last-stage.md",
+                ADR_DIR / "0085-the-work-goes-to-github.md",
             )
         )
         == 24

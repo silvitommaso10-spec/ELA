@@ -39,8 +39,8 @@ from tests.docs.test_adr_placement import _rules_up_to
 AFTER_0052 = (
     frozenset({"browser.guided"}) | ACCOUNT_CAPABILITIES | FILE_CAPABILITIES | PROJECT_CAPABILITIES
 )
-"""What ADR 0060 added after this one, ADR 0063 after that, ADR 0066 after that, and ADR 0084 after
-that: each pinned by its own test."""
+"""What ADR 0060 added after this one, ADR 0063 after that, ADR 0066 after that, and ADR 0084 and
+ADR 0085 after that: each pinned by its own test."""
 
 ROOT = Path(__file__).resolve().parents[2]
 ADR_PATH = ROOT / "docs" / "adr" / "0052-browser.md"

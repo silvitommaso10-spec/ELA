@@ -1101,6 +1101,31 @@ USER_S_DOOR = Path("api") / "projects.py"
 WHERE_FACTS_ARE_DEFINED = Path("domain.py")
 READERS_OF_A_FACT = frozenset({"isinstance", "last"})
 """The two calls that take the class of a fact to look for it: nothing is built by either."""
+# Rule 81 (M14.7, ADR 0085 §3): who holds the key of GitHub, who speaks with it, and who makes it do
+# something. The setting with the file of the key and the two modules that name it; the adapter, by
+# folder, the names that are its own and the one that composes it; an address of GitHub and the
+# modules that write one; the calls that change something there and the one module that makes them.
+GITHUB_KEY_FIELD = "github_token_file"
+GITHUB_KEY_READERS = frozenset(
+    {Path("composition") / "settings.py", Path("composition") / "root.py"}
+)
+GITHUB_ADAPTER_DIR = Path("infrastructure") / "github"
+GITHUB_ADAPTER_NAMES = frozenset({"GitHubHost", "read_key"})
+GITHUB_COMPOSER = Path("composition") / "root.py"
+GITHUB_ADDRESS = re.compile(r"://[^/\s]*github", re.IGNORECASE)
+GITHUB_ADDRESS_WRITERS = frozenset(
+    {Path("domain.py"), GITHUB_ADAPTER_DIR / "host.py", GITHUB_ADAPTER_DIR / "address.py"}
+)
+GITHUB_GESTURES = frozenset({"push", "open_pull", "set_words"})
+GITHUB_SENDER = Path("executive") / "sending.py"
+# Rule 82 (M14.7, ADR 0085 §2): what a step says of GitHub is compared, and never used. The one
+# module that reads a step, how it reads it, the type that carries the three places on and the two
+# of them that would be an address and a name of git's.
+GITHUB_TOOL = Path("tools") / "github.py"
+STEP_ARGUMENTS = "arguments"
+PLACES_READER = "of_github_place"
+PLACES_OF_A_STEP = "Agreed"
+PLACE_FIELDS = frozenset({"repository", "branch"})
 # Rule 18 (ADR 0014 §10): the module of the verifiers, and the shared path classification the
 # tool and the verifier both use, have no path that writes — and, from M13.2, the identity of the
 # terminal's programs, which the tool and its verifier share the same way.
@@ -3240,6 +3265,132 @@ def _only_named(node: ast.AST) -> Iterator[ast.AST]:
             left.extend(ast.iter_child_nodes(one))
 
 
+def check_github_is_reached_by_one_adapter(pkg_root: Path) -> list[Violation]:
+    """Rule 81: one adapter holds the key of GitHub and speaks with it, and one module makes it
+    change something there (M14.7, ADR 0085 §3).
+
+    Reported: the setting of the key outside :data:`GITHUB_KEY_READERS`; a name of the adapter's
+    outside its folder and :data:`GITHUB_COMPOSER`; a text with an address of GitHub in it — a
+    docstring too — outside :data:`GITHUB_ADDRESS_WRITERS`; a call named like one of
+    :data:`GITHUB_GESTURES` outside :data:`GITHUB_SENDER`. So no other module can hand the key to
+    a program, or send something where nobody compared what the user said yes to.
+
+    A heuristic on names, like rules 14 and 69: ``getattr`` and an address put together from pieces
+    are not seen.
+    """
+    rule = "github-is-reached-by-one-adapter"
+    found: list[Violation] = []
+    for path in _source_files(pkg_root):
+        where, name = path.relative_to(pkg_root), module_name(path, pkg_root)
+        inside = where.parent == GITHUB_ADAPTER_DIR or where == GITHUB_COMPOSER
+        for node in walked(parsed(path)):
+            said = _of_github(node)
+            if (
+                (said == GITHUB_KEY_FIELD and where not in GITHUB_KEY_READERS)
+                or (said in GITHUB_ADAPTER_NAMES and not inside)
+                or (said == GITHUB_ADDRESS.pattern and where not in GITHUB_ADDRESS_WRITERS)
+                or (said in GITHUB_GESTURES and where != GITHUB_SENDER)
+            ):
+                found.append(Violation(rule, name, str(said), getattr(node, "lineno", 0)))
+    return found
+
+
+def _of_github(node: ast.AST) -> str | None:
+    """Which of the things rule 81 looks for ``node`` is, if it is one."""
+    if isinstance(node, ast.Call) and isinstance(node.func, ast.Attribute):
+        return node.func.attr if node.func.attr in GITHUB_GESTURES else None
+    if isinstance(node, ast.Constant) and isinstance(node.value, str):
+        if GITHUB_ADDRESS.search(node.value):
+            return GITHUB_ADDRESS.pattern
+        named = node.value
+    elif isinstance(node, ast.Name | ast.Attribute):
+        named = node.id if isinstance(node, ast.Name) else node.attr
+    elif isinstance(node, ast.arg | ast.keyword):
+        named = node.arg or ""
+    elif isinstance(node, ast.alias):
+        named = node.name.rpartition(".")[2]
+    else:
+        return None
+    return named if named in GITHUB_ADAPTER_NAMES | {GITHUB_KEY_FIELD} else None
+
+
+def check_what_a_step_says_of_github_is_only_compared(pkg_root: Path) -> list[Violation]:
+    """Rule 82: no argument of a plan becomes an address, a name of git's, an option or a program
+    (M14.7, ADR 0085 §2).
+
+    A step on GitHub names three places, and whoever writes a plan writes them. **Where the work
+    goes is read from the facts of the project**; what the step says is only held against it.
+    Reported: in :data:`GITHUB_TOOL`, the arguments of the step handed to anything but
+    :data:`PLACES_READER`; elsewhere, a :data:`PLACES_OF_A_STEP` that is built; and everywhere, a
+    field of one — a parameter with that type — that is read outside a comparison.
+
+    A heuristic on the annotation of a parameter: a second name for the same object is not seen.
+    """
+    rule = "what-a-step-says-of-github-is-only-compared"
+    found: list[Violation] = []
+    for path in _source_files(pkg_root):
+        name, nodes = module_name(path, pkg_root), walked(parsed(path))
+        if path.relative_to(pkg_root) == GITHUB_TOOL:
+            read = {
+                id(one)
+                for node in nodes
+                if isinstance(node, ast.Call) and _callee(node.func) == PLACES_READER
+                for one in node.args
+            }
+            found.extend(
+                Violation(rule, name, STEP_ARGUMENTS, node.lineno)
+                for node in nodes
+                if isinstance(node, ast.Name) and node.id == STEP_ARGUMENTS and id(node) not in read
+            )
+        else:
+            found.extend(
+                Violation(rule, name, f"{PLACES_OF_A_STEP}(", node.lineno)
+                for node in nodes
+                if isinstance(node, ast.Call)
+                and _callee(node.func).rpartition(".")[2] == PLACES_OF_A_STEP
+            )
+        for node in nodes:
+            if isinstance(node, ast.FunctionDef | ast.AsyncFunctionDef):
+                found.extend(_places_used(rule, name, node))
+    return found
+
+
+def _places_used(
+    rule: str, name: str, function: ast.FunctionDef | ast.AsyncFunctionDef
+) -> Iterator[Violation]:
+    """The reads of a place of a step's in ``function`` that are not one side of a comparison."""
+    asked = function.args
+    given = {
+        one.arg
+        for one in (*asked.posonlyargs, *asked.args, *asked.kwonlyargs)
+        if one.annotation is not None
+        and any(
+            isinstance(part, ast.Name | ast.Attribute)
+            and _callee(part).rpartition(".")[2] == PLACES_OF_A_STEP
+            for part in ast.walk(one.annotation)
+        )
+    }
+    compared: set[int] = set()
+    for node in ast.walk(function):
+        left: list[ast.AST] = []
+        if isinstance(node, ast.Compare):
+            left = [node.left, *node.comparators]
+        while left:
+            one = left.pop()
+            if not isinstance(one, ast.Call):
+                compared.add(id(one))
+                left.extend(ast.iter_child_nodes(one))
+    for node in ast.walk(function):
+        if (
+            isinstance(node, ast.Attribute)
+            and node.attr in PLACE_FIELDS
+            and isinstance(node.value, ast.Name)
+            and node.value.id in given
+            and id(node) not in compared
+        ):
+            yield Violation(rule, name, f"{node.value.id}.{node.attr}", node.lineno)
+
+
 def check_verifier_read_only(pkg_root: Path) -> list[Violation]:
     """Rule 18: ``tools/verifiers.py``, ``tools/paths.py`` and ``tools/programs.py`` have no path
     that writes (ADR 0014 §10, decision I; review of M5.2 for the shared classification; M13.2 for
@@ -5095,6 +5246,10 @@ RULES: dict[str, Rule] = {
     "a-fence-is-written-in-one-place": check_a_fence_is_written_in_one_place,
     "question-answered-only-by-the-user": check_questions_answered_only_by_the_user,
     "the-user-s-words-are-said-at-one-door": check_the_user_s_words_are_said_at_one_door,
+    "github-is-reached-by-one-adapter": check_github_is_reached_by_one_adapter,
+    "what-a-step-says-of-github-is-only-compared": (
+        check_what_a_step_says_of_github_is_only_compared
+    ),
 }
 
 
@@ -5701,6 +5856,74 @@ CONSTANTS: tuple[Constant, ...] = (
     ),
     Constant(
         "the-user-s-words-are-said-at-one-door",
+        "ROOT_PACKAGE",
+        SUBJECT,
+        why=INEVITABLE,
+        reason=_THE_PACKAGE_ITSELF,
+    ),
+    # github-is-reached-by-one-adapter (rule 81, M14.7)
+    Constant("github-is-reached-by-one-adapter", "GITHUB_KEY_FIELD", DETECTOR),
+    Constant(
+        "github-is-reached-by-one-adapter",
+        "GITHUB_KEY_READERS",
+        EXEMPTION,
+        by=EACH,
+        adr="ADR 0085 §3",
+    ),
+    Constant(
+        "github-is-reached-by-one-adapter",
+        "GITHUB_ADAPTER_DIR",
+        EXEMPTION,
+        by=WHOLE,
+        adr="ADR 0085 §3",
+    ),
+    Constant("github-is-reached-by-one-adapter", "GITHUB_ADAPTER_NAMES", DETECTOR),
+    Constant(
+        "github-is-reached-by-one-adapter",
+        "GITHUB_COMPOSER",
+        EXEMPTION,
+        by=WHOLE,
+        adr="ADR 0085 §3",
+    ),
+    Constant("github-is-reached-by-one-adapter", "GITHUB_ADDRESS", DETECTOR),
+    Constant(
+        "github-is-reached-by-one-adapter",
+        "GITHUB_ADDRESS_WRITERS",
+        EXEMPTION,
+        by=EACH,
+        adr="ADR 0085 §3",
+    ),
+    Constant("github-is-reached-by-one-adapter", "GITHUB_GESTURES", DETECTOR),
+    Constant(
+        "github-is-reached-by-one-adapter", "GITHUB_SENDER", EXEMPTION, by=WHOLE, adr="ADR 0085 §3"
+    ),
+    Constant(
+        "github-is-reached-by-one-adapter",
+        "ROOT_PACKAGE",
+        SUBJECT,
+        why=INEVITABLE,
+        reason=_THE_PACKAGE_ITSELF,
+    ),
+    # what-a-step-says-of-github-is-only-compared (rule 82, M14.7)
+    Constant(
+        "what-a-step-says-of-github-is-only-compared",
+        "GITHUB_TOOL",
+        EXEMPTION,
+        by=WHOLE,
+        adr="ADR 0085 §2",
+    ),
+    Constant("what-a-step-says-of-github-is-only-compared", "STEP_ARGUMENTS", DETECTOR),
+    Constant(
+        "what-a-step-says-of-github-is-only-compared",
+        "PLACES_READER",
+        EXEMPTION,
+        by=WHOLE,
+        adr="ADR 0085 §2",
+    ),
+    Constant("what-a-step-says-of-github-is-only-compared", "PLACES_OF_A_STEP", DETECTOR),
+    Constant("what-a-step-says-of-github-is-only-compared", "PLACE_FIELDS", DETECTOR),
+    Constant(
+        "what-a-step-says-of-github-is-only-compared",
         "ROOT_PACKAGE",
         SUBJECT,
         why=INEVITABLE,

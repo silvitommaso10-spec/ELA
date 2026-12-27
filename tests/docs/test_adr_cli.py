@@ -53,6 +53,7 @@ ACCOUNTS_ADR_PATH = REPO_ROOT / "docs" / "adr" / "0063-browser-with-your-account
 PROFILE_ON_A_NODE_ADR_PATH = REPO_ROOT / "docs" / "adr" / "0079-the-profile-on-a-node.md"
 PROJECTS_ADR_PATH = REPO_ROOT / "docs" / "adr" / "0083-a-session-works-on-a-project.md"
 STAGES_ADR_PATH = PROJECTS_ADR_PATH.with_name("0084-a-project-from-a-sentence-to-its-last-stage.md")
+GITHUB_ADR_PATH = PROJECTS_ADR_PATH.with_name("0085-the-work-goes-to-github.md")
 ENV_EXAMPLE = REPO_ROOT / ".env.example"
 
 COMMAND_ROW = re.compile(
@@ -93,6 +94,7 @@ def adr_text() -> str:
             PROFILE_ON_A_NODE_ADR_PATH,
             PROJECTS_ADR_PATH,
             STAGES_ADR_PATH,
+            GITHUB_ADR_PATH,
         )
     )
 
@@ -148,9 +150,17 @@ def commands_after_0079() -> set[str]:
 
 def commands_after_0083() -> set[str]:
     """The commands the ADRs after ADR 0083 added, read from them: what its test takes away to keep
-    counting the forty-four it saw — ADR 0084's (M14.7)."""
+    counting the forty-four it saw — ADR 0084's (M14.7), and the ones after it."""
     found = set(documented_commands_of(STAGES_ADR_PATH.read_text(encoding="utf-8")))
     assert found, "ADR 0084 documents a command"
+    return found | commands_after_0084()
+
+
+def commands_after_0084() -> set[str]:
+    """The commands the ADRs after ADR 0084 added, read from them: what its test takes away to keep
+    counting the fifty-nine it saw — ADR 0085's (M14.7)."""
+    found = set(documented_commands_of(GITHUB_ADR_PATH.read_text(encoding="utf-8")))
+    assert found, "ADR 0085 documents a command"
     return found
 
 
@@ -321,6 +331,8 @@ def test_the_commands_after_adr_0024_are_the_ones_the_later_adrs_add() -> None:
         "node window",
         "question list",
         "question answer",
+        "project repository",
+        "project whole",
         "project login",
         "project logout",
         "project new",

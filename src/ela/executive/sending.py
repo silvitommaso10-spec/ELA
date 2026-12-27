@@ -416,13 +416,13 @@ class ProjectSender:
         return RemoteChecked(commit=commit, says=says, why=why, failed=named, absent=absent)
 
 
-def not_there(project: ProjectId, on: OnGitHub | None, yes: Agreed) -> ErrorMetadata | None:
-    """Why what a step names is not where the work of this project goes, if it is not."""
-    if on is not None and (yes.repository, yes.branch) == (
-        on.repository,
-        branch_of(project),
-    ):
-        return None
+def not_there(project: ProjectId, on: OnGitHub | None, yes: Agreed | None) -> ErrorMetadata | None:
+    """Why what a step names is not where the work of this project goes, if it is not. **What it
+    names is compared, and never used**: where the work goes is read from the facts (rule 82)."""
+    if on is not None and yes is not None:
+        there = (on.repository, branch_of(project))
+        if (yes.repository, yes.branch) == there:
+            return None
     return _no(PROJECT_NOT_NOW, "what the step names is not where the work of this project goes")
 
 

@@ -206,14 +206,14 @@ dimensione del sistema oggi, non la dimensione che aveva quando qualcuno l'ha an
 
 | Che cosa | Quanti | Contati leggendo |
 |---|---|---|
-| ADR scritti | **83** | `docs/adr/NNNN-*.md` |
+| ADR scritti | **84** | `docs/adr/NNNN-*.md` |
 | Milestone | **126, di cui 96 non più `Proposta`** | la riga `- **Stato:**` di ogni documento |
-| Regole di architettura | **80** | `RULES` in `tests/architecture/` |
+| Regole di architettura | **82** | `RULES` in `tests/architecture/` |
 | Contratti import-linter | **16** | `pyproject.toml` |
-| Port | **40** | i `Protocol` di `src/ela/ports.py` |
-| Capability di produzione | **25** | `production_catalogue()` |
-| Rotte dell'API | **116** | i `router` di `ela.api` |
-| Comandi della CLI | **59** | l'albero Typer di `ela.cli` |
+| Port | **41** | i `Protocol` di `src/ela/ports.py` |
+| Capability di produzione | **28** | `production_catalogue()` |
+| Rotte dell'API | **122** | i `router` di `ela.api` |
+| Comandi della CLI | **61** | l'albero Typer di `ela.cli` |
 | Vincoli dichiarati negli ADR | **200** | le sezioni «Vincoli dichiarati» |
 
 <!-- fine del blocco generato: i numeri -->

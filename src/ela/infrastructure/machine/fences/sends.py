@@ -13,7 +13,7 @@ from collections.abc import AsyncIterator, Iterable, Iterator, Sequence
 from pathlib import Path
 from typing import Final
 
-from ela.domain import REPOSITORY_PATTERN
+from ela.infrastructure.github.address import named_in
 from ela.infrastructure.github.workflows import FOLDER, expected, workflow_of
 from ela.infrastructure.machine.fences.diffs import EMPTY_TREE, READ_MOST, Unread, asked, why
 from ela.infrastructure.machine.fences.looks import has_a_key, split
@@ -24,10 +24,6 @@ from ela.ports import ToSend, Workflow
 __all__ = ["descends", "origin_of", "pack_of", "to_send", "workflows_of"]
 
 _COMMIT: Final = re.compile(r"[0-9a-f]{40}")
-_ORIGIN: Final = re.compile(
-    r"(?:https://(?:[^/@\s]*@)?github\.com/|(?:ssh://)?git@github\.com[:/])([^\s?#]+?)(?:\.git)?/?",
-    re.IGNORECASE,
-)
 _BEGUN: Final = re.compile(
     rb"tree " + EMPTY_TREE.encode() + rb"\n"
     rb"author ELA <ela@localhost> \d+ [+-]\d{4}\ncommitter ELA <ela@localhost> \d+ [+-]\d{4}\n"
@@ -45,8 +41,7 @@ async def origin_of(shop: Workshop, source: Path, stop: Halt) -> str | None:
         return None
     if ran.code != 0:
         raise Unread("git did not say where the folder comes from")
-    found = _ORIGIN.fullmatch(ran.stdout.head.decode(errors="replace").strip())
-    return found[1] if found and re.fullmatch(REPOSITORY_PATTERN, found[1]) else None
+    return named_in(ran.stdout.head.decode(errors="replace").strip())
 
 
 async def workflows_of(

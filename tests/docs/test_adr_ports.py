@@ -60,6 +60,7 @@ EXTENDING_ADRS: tuple[Source, ...] = (
     (ADR_DIR / "0080-the-stop-on-a-node.md", EXTENDING),
     (ADR_DIR / "0082-the-page-held-on-a-node.md", EXTENDING),
     (ADR_DIR / "0084-a-project-from-a-sentence-to-its-last-stage.md", EXTENDING),
+    (ADR_DIR / "0085-the-work-goes-to-github.md", EXTENDING),
 )
 LATER_EXTENDING_ADRS: tuple[Source, ...] = ((ADR_DIR / "0062-policies.md", EXTENDING),)
 """The extensions of a port **after** a replacement shrank it (M13.12): ADR 0062 adds ``revoke``
@@ -91,6 +92,7 @@ INTRODUCING_ADRS: tuple[Source, ...] = (
     (ADR_DIR / "0065-browser-steps.md", INTRODUCING),
     (ADR_DIR / "0083-a-session-works-on-a-project.md", INTRODUCING),
     (ADR_DIR / "0084-a-project-from-a-sentence-to-its-last-stage.md", INTRODUCING),
+    (ADR_DIR / "0085-the-work-goes-to-github.md", INTRODUCING),
 )
 """ADRs that add whole ports (ADR 0013 §10, ADR 0014 §1, ADR 0015 §1): a port introduced must
 not exist already."""
@@ -127,6 +129,7 @@ INTRODUCED_PORTS = frozenset(
         "QuestionStore",
         "ProjectStore",
         "ProjectWork",
+        "CodeHost",
     }
 )
 ROW = re.compile(r"^\| `(\w+)` \| ([^|]+) \| (sync|async) \| (.+) \|$")
