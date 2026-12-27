@@ -400,13 +400,14 @@ async def test_one_that_cannot_be_read_may_start_and_may_be_given_everything(
 
 async def test_as_many_are_read_as_ela_waits_for(there: There) -> None:
     ci = httpx.Response(200, json={"encoding": "base64", "content": "b246IHB1c2g="})
-    there.github.answers = [listed(*(f"{at:03}.yml" for at in range(41))), *[ci] * 40]
+    there.github.answers = [listed(*(f"{at:03}.yml" for at in range(42))), *[ci] * 42]
     found = await there.host.workflows(NAME, BRANCH, "main")
     assert isinstance(found, tuple)
-    assert [one.push for one in found] == [Starts.YES] * 40 + [Starts.PERHAPS]
+    assert [one.push for one in found] == [Starts.YES] * 40 + [Starts.PERHAPS] * 2
+    assert len(there.github.asked) == 41, "the list, and forty of them"
 
     there.github.asked.clear()
-    there.github.answers = [listed("a.yml", size=300_000)]
+    there.github.answers = [listed("a.yml", size=300_000), ci]
     assert (await there.host.workflows(NAME, BRANCH, "main"))[0].push is Starts.PERHAPS
     assert len(there.github.asked) == 1
 
@@ -760,6 +761,25 @@ def test_no_file_keeps_what_would_open_the_requests(
     monkeypatch.setenv("SSLKEYLOGFILE", str(tmp_path / "secrets"))
 
     assert of_the_host._closed().keylog_filename is None  # noqa: SLF001
+
+
+async def test_nothing_of_the_environment_says_where_a_request_goes_or_whom_it_trusts(
+    there: There, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    """A proxy, or a file of other authorities, would see the key go by."""
+    (tmp_path / "theirs.pem").write_text("nobody's", encoding="utf-8")
+    monkeypatch.setenv("SSL_CERT_FILE", str(tmp_path / "theirs.pem"))
+    assert of_the_host._closed().get_ca_certs()  # noqa: SLF001
+    there.github.holds(NAME)
+    client, made = httpx.AsyncClient, []
+
+    def made_with(**how: Any) -> httpx.AsyncClient:
+        made.append((how["trust_env"], how["follow_redirects"]))
+        return client(**how)
+
+    monkeypatch.setattr(of_the_host.httpx, "AsyncClient", made_with)
+    assert isinstance(await there.host.repository(NAME), RemoteRepository)
+    assert made == [(False, False)]
 
 
 async def test_without_a_network_it_is_said_and_the_key_is_in_no_word(there: There) -> None:

@@ -793,7 +793,9 @@ async def test_the_work_leaves_by_the_project_s_own_steps_and_by_no_other_plan()
     place = github_place(project, "me/page", f"ela/{project}")
     alone = await this.w.engine.create(this.w.intent())
     beside = await this.w.engine.create_child(mother, key="by hand", goal="send it")
-    for one in (alone, beside):
+    another = await this.w.engine.create_child(alone.id, key="a leg", goal="send it")
+    by = {another.id: PlanAuthorKind.ROOM}  # made by the room, and of something else
+    for one in (alone, beside, another):
         await this.w.engine.start_planning(one.id)
         mine = await this.w.repository.plan(task.id)
         (step,) = mine.steps
@@ -802,13 +804,13 @@ async def test_the_work_leaves_by_the_project_s_own_steps_and_by_no_other_plan()
                 "id": PlanId(uuid4()),
                 "task_id": one.id,
                 "goal": one.goal,
-                "author": PlanAuthor(by=PlanAuthorKind.HAND),
+                "author": PlanAuthor(by=by.get(one.id, PlanAuthorKind.HAND)),
                 "steps": (step.model_copy(update={"id": StepId(uuid4()), "arguments": place}),),
             }
         )
         await this.w.engine.plan(one.id, by_hand)
     yes = Agreed("me/page", f"ela/{project}")
-    for whose in (None, TaskId(UUID(int=5)), alone.id, beside.id):
+    for whose in (None, TaskId(UUID(int=5)), alone.id, beside.id, another.id):
         found = await this.room.sending(project, GITHUB_PUSH, replace(yes, task=whose))
         assert isinstance(found, ErrorMetadata) and found.code == PROJECT_NOT_NOW, whose
         gone = await this.room.leg(project, GITHUB_PUSH, FakeStop(), replace(yes, task=whose))

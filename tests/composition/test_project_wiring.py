@@ -11,8 +11,10 @@ from typing import Any, ClassVar
 from uuid import UUID
 
 import pytest
+from pydantic import ValidationError
 
 from ela.composition import ConfigurationError, Ela, Settings, build, fences, root
+from ela.composition.settings import ProjectSettings
 from ela.composition.system import charge_nobody_reads
 from ela.devices.local import LOCAL_USER
 from ela.domain import (
@@ -102,6 +104,16 @@ def test_a_key_written_where_its_file_goes_is_repeated_nowhere(
 
     assert a_key() not in said and KEY_FILE in said
     assert "the path of the file with the key, and not the key" in said
+
+
+def test_nor_by_the_section_that_reads_that_line(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    """Under what the start-up says there is what the library says, which repeats what it read."""
+    declare(monkeypatch, tmp_path, **{KEY_FILE: a_key()})
+    with pytest.raises(ValidationError) as refused:
+        ProjectSettings()
+    assert a_key() not in str(refused.value) + repr(refused.value)
 
 
 @pytest.mark.parametrize("line", ["keys/github", "~/github"])

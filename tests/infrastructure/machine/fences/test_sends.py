@@ -177,7 +177,10 @@ async def test_a_key_in_one_of_them_is_told_by_its_commit(made: Bench, tmp_path:
     in_a_file = committed(source, "settings", f"key = {a_key()}\n")
     git(source, "rm", "-q", "settings")
     git(source, "commit", "-q", "-m", "it is gone")
-    in_a_name = committed(source, f"{a_key()}.txt", "x")
+    (source / f"{a_key()}.txt").write_text("x", encoding="utf-8")
+    git(source, "add", "-A")
+    git(source, "commit", "-q", "-m", "a file whose name says it, and nothing else does")
+    in_a_name = git(source, "rev-parse", "HEAD")
     git(source, "commit", "-q", "--allow-empty", "-m", f"the words {a_key()}")
     in_its_words = git(source, "rev-parse", "HEAD")
     committed(source, "clean", "x")
@@ -195,7 +198,9 @@ async def test_a_key_in_the_very_first_commit_is_seen(made: Bench, tmp_path: Pat
     committed(source, "b", "b")
     copies, work = await worked(made, source, "a")
 
-    assert (await copies.to_send(work[-1], (), None, NEVER)).keys == (first,)
+    for shown in ("true", "false"):  # whatever git does by itself with a commit that has no other
+        git(made.shop.places.archive, "config", "log.showRoot", shown)
+        assert (await copies.to_send(work[-1], (), None, NEVER)).keys == (first,)
 
 
 async def test_a_key_that_came_in_with_a_merge_is_seen(made: Bench, tmp_path: Path) -> None:
