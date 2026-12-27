@@ -214,6 +214,9 @@ nel suo documento. L'ordine resta quello scritto il 2026-12-04.
 sa. **Viene dopo la milestone che porta Opus 5.6 e Sonnet 5.6**, che vive sul branch `m14.8-opus-5.6-e-sonnet-5.6` e il cui documento
 qui non c'è ancora, **e prima del blocco 2 di `M15.4`**.
 
+***Annotato il 2026-12-27*** (decisione 31 dello stesso branch): si registra fuori dalla fila **`M13.12b`** — cinque commenti di `src/`
+che nominano chi ha scritto ELA, trovati dal revisore —. Qui c'è solo il documento: le parole si cambiano con il codice.
+
 - `M7.1b` — Implementata — Un test senza uno script sulla pila può aprire un socket verso il mondo
 - `M9.2` — Proposta — Le liste che restano scritte a mano
 - `M9.7` — Proposta — Ogni blocco della guida che mostra un'uscita della CLI è confrontato con la CLI
@@ -227,6 +230,7 @@ qui non c'è ancora, **e prima del blocco 2 di `M15.4`**.
 - `M13.9d` — Implementata — Un lancio del browser del profilo che a volte non arriva
 - `M13.9e` — Proposta — Un lancio del browser del profilo che in un test, una volta, non è arrivato
 - `M13.9f` — Proposta — Un test che manda un segnale a un pid letto prima, senza guardare di chi è
+- `M13.12b` — Proposta — Cinque commenti del codice nominano chi ha scritto ELA
 - `M13.13c` — Implementata — Il browser del profilo che cade allo scaricamento, dal terzo sullo stesso profilo
 - `M13.14b` — Implementata — Il modello sente dire che il gesto chiede sempre, e da M13.14 non è vero
 - `M14.1c` — Implementata — Il caso peggiore senza prezzo: un ramo e un rifiuto che nessun produttore raggiunge
