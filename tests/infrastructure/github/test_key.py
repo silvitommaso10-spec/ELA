@@ -55,6 +55,17 @@ def test_what_is_not_a_file_is_not_read_and_nobody_waits_on_it(tmp_path: Path) -
     refused(read_key(tmp_path), "not a file")
 
 
+def test_where_nobody_can_say_whose_a_file_is_none_is_read(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """On Windows there is no user of a file as there is on a Mac, and no mode that closes it."""
+    file = kept(tmp_path, a_key())
+    monkeypatch.delattr(os, "getuid")
+
+    refused(read_key(file), "whose a file is")
+    refused(read_key(None), "names no file")
+
+
 def test_a_file_of_somebody_else_is_not_read(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:

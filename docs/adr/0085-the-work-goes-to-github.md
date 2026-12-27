@@ -106,7 +106,7 @@ non suona e là non si vede** (decisione 158): la domanda è sulla console.
 ### 3. La chiave, e un modulo solo che parla con GitHub
 
 **La chiave sta in un file che dichiara l'utente**, `ELA_GITHUB_TOKEN_FILE`, e ELA lo rilegge a ogni uso: non la tiene. **È una sola specie di chiave**, quella limitata ai repository che l'utente ha scelto; una di quelle vecchie, che aprono tutto ciò che può il
-suo padrone, è rifiutata **dalla sua forma**, prima di chiedere a GitHub se è buona. Il file è `0600` esatto, dell'utente, e non è un collegamento; se no ELA dice perché non lo legge. Non può stare in una cartella dove lavorano le sessioni: la configurazione lo rifiuta all'avvio.
+suo padrone, è rifiutata **dalla sua forma**, prima di chiedere a GitHub se è buona. Il file è `0600` esatto, dell'utente, e non è un collegamento; se no ELA dice perché non lo legge; e dove il sistema non sa dire di chi è un file, com'è Windows, non ne legge nessuno. Non può stare in una cartella dove lavorano le sessioni: la configurazione lo rifiuta all'avvio.
 
 **La chiave non arriva a git.** La SPEC diceva che il gettone sarebbe arrivato al git dell'archivio per quel gesto solo; misurato, non serve (2026-12-27). **Il git di ELA fa il pacco e basta**, senza rete e senza chiave; il resto del protocollo — sapere dove sono i
 nomi, mandare un pacco, leggere la risposta — è una domanda e una risposta HTTP, e le fa lo stesso modulo che parla con l'API. Così la chiave non è mai in un argomento, in un ambiente, in un indirizzo o nella configurazione di git: **sta in un'intestazione, fatta lì per quella richiesta**. La misura contro il server vero di git, su loopback, non l'ha trovata in nessun file.
@@ -261,7 +261,7 @@ con la sezione di questo ADR a cui guardare.
 - **ADR 0062** §1 e §3 — i termini hanno una dichiarazione in più, `may_be_beyond`, falsa per ogni riga già scritta; e una policy di una capability con più argomenti scopati a valore singolo nomina un posto intero per ognuno (§2, §4).
 - **ADR 0071** §3 e §7 — la «partirebbe» per luogo riceve, per queste capability, il repository e il branch; e lo sguardo prima della spesa si fa a ogni livello per chi dichiara `may_be_beyond`, e può mandare a chiedere invece di fallire (§4).
 
-ADR 0083 e ADR 0084, ancora proposte, sono aggiornate in posto.
+ADR 0084, ancora proposta, è aggiornata in posto; ADR 0083, proposta anche lei, non aveva niente da cambiare.
 
 Con questo ADR le regole di architettura diventano **ottantadue**: la 81 e la 82 sono sue. I port diventano **quarantuno**, le rotte dell'API **centoventidue**, i comandi della CLI **sessantuno**, le capability **ventotto**; i
 contratti di import-linter restano **sedici**, le identità del middleware **sei**. Nessuna migrazione: sono fatti nuovi di una tabella che c'è. **`ela.infrastructure.github` è il diciassettesimo di `CRITICAL_PACKAGES`**.

@@ -25,13 +25,22 @@ _LIMITED: Final = re.compile(r"github_pat_[A-Za-z0-9_]{50,300}")
 _WIDE: Final = re.compile(r"gh[pousr]_|[0-9a-f]{40}$")
 """The shapes of the others: the old keys, the ones of ``gh`` and of an application."""
 _MOST: Final = 1_000
-_READS: Final = os.O_RDONLY | os.O_NOFOLLOW | os.O_CLOEXEC | os.O_NONBLOCK
+_READS: Final = (
+    os.O_RDONLY
+    | getattr(os, "O_NOFOLLOW", 0)
+    | getattr(os, "O_CLOEXEC", 0)
+    | getattr(os, "O_NONBLOCK", 0)
+)
+"""Windows has none of the three, and there no file is read: ELA starts there all the same."""
 
 
 def read_key(path: Path | None) -> SecretStr | ErrorMetadata:
     """The key in the file ``path``, or why ELA does not use it."""
     if path is None:
         return _no("ELA has no key for GitHub: ELA_GITHUB_TOKEN_FILE names no file")
+    mine = getattr(os, "getuid", None)
+    if mine is None:
+        return _no("ELA cannot tell here whose a file is, and reads no key for GitHub")
     try:
         opened = os.open(path, _READS)
     except OSError as error:
@@ -41,7 +50,7 @@ def read_key(path: Path | None) -> SecretStr | ErrorMetadata:
         found = os.fstat(opened)
         if not stat.S_ISREG(found.st_mode):
             return _no("the file of the key for GitHub is not a file")
-        if found.st_uid != os.getuid():
+        if found.st_uid != mine():
             return _no("the file of the key for GitHub is of somebody else")
         if stat.S_IMODE(found.st_mode) != 0o600:
             return _no(

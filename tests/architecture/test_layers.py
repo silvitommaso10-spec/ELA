@@ -2,9 +2,14 @@
 
 import ast
 import importlib
+import sys
+from collections.abc import Iterable
 from dataclasses import fields
+from functools import cache
 from pathlib import Path
+from types import SimpleNamespace
 
+import mypy
 import pytest
 from pydantic import BaseModel
 
@@ -116,28 +121,77 @@ POSIX_ONLY = frozenset(
 )
 """The modules of the standard library Windows does not have."""
 
+STUBS = Path(mypy.__file__).parent / "typeshed" / "stdlib"
+
+
+@cache
+def not_on_windows(module: str) -> frozenset[str]:
+    """The names of ``module`` that Windows does not have, as the stubs of mypy say it."""
+    there: set[str] = set()
+    elsewhere: set[str] = set()
+
+    def read(body: Iterable[ast.stmt], here: bool) -> None:
+        for node in body:
+            if isinstance(node, ast.If):
+                on = {"sys": SimpleNamespace(platform="win32", version_info=sys.version_info)}
+                asks = ast.unparse(node.test)
+                holds = bool(eval(asks, on)) if "sys." in asks else True  # noqa: S307
+                read(node.body, here and holds)
+                read(node.orelse, here and not holds)
+            elif isinstance(node, ast.FunctionDef | ast.ClassDef):
+                (there if here else elsewhere).add(node.name)
+            elif isinstance(node, ast.AnnAssign | ast.Assign):
+                named = [node.target] if isinstance(node, ast.AnnAssign) else node.targets
+                (there if here else elsewhere).update(
+                    one.id for one in named if isinstance(one, ast.Name)
+                )
+
+    whole = STUBS / module / "__init__.pyi"
+    file = whole if whole.exists() else STUBS / f"{module}.pyi"
+    read(ast.parse(file.read_text(encoding="utf-8")).body, True)
+    return frozenset(elsewhere - there)
+
+
+HALF_THERE = ("os", "select", "signal", "socket", "time")
+"""The modules Windows has, with less in them."""
+
 
 def needed_at_import(text: str) -> set[str]:
-    """The modules of :data:`POSIX_ONLY` that ``text`` imports while it is being imported itself:
-    outside every function. A node on Windows imports the composition, and through it nearly every
-    module of ELA."""
+    """What ``text`` needs while it is being imported itself, and Windows does not have: a module
+    of :data:`POSIX_ONLY`, or a name of one of :data:`HALF_THERE`. Outside every function, but for
+    its defaults and what decorates it. A node on Windows imports the composition, and through it
+    nearly every module of ELA."""
     found: set[str] = set()
+    called: dict[str, str] = {}
+    names: list[tuple[str, str]] = []
     waiting: list[ast.AST] = [ast.parse(text)]
     while waiting:
         node = waiting.pop()
         if isinstance(node, ast.FunctionDef | ast.AsyncFunctionDef | ast.Lambda):
+            waiting += [*node.args.defaults, *(one for one in node.args.kw_defaults if one)]
+            waiting += [] if isinstance(node, ast.Lambda) else node.decorator_list
             continue
         if isinstance(node, ast.Import):
-            found |= {one.name.split(".")[0] for one in node.names}
+            found |= {one.name.split(".")[0] for one in node.names} & POSIX_ONLY
+            called |= {one.asname or one.name: one.name for one in node.names}
         elif isinstance(node, ast.ImportFrom) and node.module is not None and node.level == 0:
-            found.add(node.module.split(".")[0])
+            found |= {node.module.split(".")[0]} & POSIX_ONLY
+            names += [(node.module, one.name) for one in node.names]
+        elif isinstance(node, ast.Attribute) and isinstance(node.value, ast.Name):
+            names.append((node.value.id, node.attr))
         waiting.extend(ast.iter_child_nodes(node))
-    return found & POSIX_ONLY
+    for whose, name in names:
+        module = called.get(whose, whose)
+        if module in HALF_THERE and name in not_on_windows(module):
+            found.add(f"{module}.{name}")
+    return found
 
 
 def test_every_module_of_ela_is_importable_where_there_is_no_posix() -> None:
     """On 2026-12-25 the login of the projects imported ``termios`` at its top, and on Windows ELA
-    did not start at all: the job of the node said so, and nothing on a Mac did."""
+    did not start at all: the job of the node said so, and nothing on a Mac did. On 2026-12-27 it
+    happened again, with ``os.O_NOFOLLOW`` in the key of GitHub, and this looked at modules
+    alone."""
     found = {
         str(path.relative_to(PACKAGE_ROOT)): needed
         for path in sorted(PACKAGE_ROOT.rglob("*.py"))
@@ -157,6 +211,15 @@ def test_every_module_of_ela_is_importable_where_there_is_no_posix() -> None:
         ("def one():\n    import fcntl\n", set()),
         ("async def one():\n    import termios\n", set()),
         ("from .tty import one\nimport ttyrec\n", set()),
+        ("import os\nREADS = os.O_RDONLY | os.O_NOFOLLOW\n", {"os.O_NOFOLLOW"}),
+        ("import os as it\nclass A:\n    who = it.getuid()\n", {"os.getuid"}),
+        ("from signal import SIGINT, SIGKILL\n", {"signal.SIGKILL"}),
+        ("import socket\ndef one(of=socket.AF_UNIX):\n    pass\n", {"socket.AF_UNIX"}),
+        ("import os\ndef one(*, of=os.O_NONBLOCK):\n    pass\n", {"os.O_NONBLOCK"}),
+        ("import os\n@os.register_at_fork\ndef one():\n    pass\n", {"os.register_at_fork"}),
+        ("import os\ndef one():\n    return os.getuid()\n", set()),
+        ("import os\nREADS = getattr(os, 'O_NOFOLLOW', 0)\n", set()),
+        ("import os\nHERE = os.path.join(os.sep, os.getcwd())\n", set()),
     ],
 )
 def test_and_one_that_is_not_is_seen(text: str, needed: set[str]) -> None:
