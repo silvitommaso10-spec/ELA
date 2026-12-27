@@ -54,13 +54,32 @@ def status_of(adr: str) -> str:
     return adr.split("- **Stato:**", 1)[1].split("\n- **", 1)[0]
 
 
-def test_it_is_a_proposal_until_its_proof_and_the_index_says_so() -> None:
+CI_RUN = "52175003315"
+JOBS = ("161338782485", "161338782823", "161348611394", "161338782761")
+"""Ubuntu, Windows, macOS at its second attempt, and the macOS job of the first attempt that never
+started."""
+UNSEEN = (
+    "il modello di una sessione guidata (§3), il nodo spento, il bordo dell'ora (§4) e una policy"
+)
+
+
+def test_it_is_accepted_after_its_proof_and_says_what_the_hand_did_not_see() -> None:
+    """Decisions 42 and 43: a proposal with the code, accepted after the proof passed, in a commit
+    of its own; its state line says what the hand saw, what only the suite holds, in which runs, by
+    id, and what changed after them."""
     said = " ".join(status_of(text()).split())
 
-    assert said.startswith("Proposta, dal 2026-12-27")
+    assert said.startswith("**Accettata** il **2026-12-28**")
     assert "`scripts/prova_m4_3b.py`" in said and "sezione 41" in said
+    assert "`~/Downloads/prova-m4.3b-20261228-002329.txt`" in said
+    assert "15 PASSATI al primo giro, 0 FALLITI, 0 no, 0 SALTATI" in said
+    assert f"**La mano non ha visto** {UNSEEN}: **li tiene la suite**" in said
+    assert f"CI {CI_RUN} a `3c9735e`" in said
+    for job in JOBS:
+        assert job in said, job
+    assert "dopo quei giri cambiano solo `docs/` e `tests/`" in said
     found = INDEX_ROW.search((ADRS / "README.md").read_text(encoding="utf-8"))
-    assert found is not None and found.group(2) == "Proposta"
+    assert found is not None and found.group(2) == "Accettata"
 
 
 def test_the_length_of_a_yes_is_counted_from_its_answer_and_no_check_was_added() -> None:

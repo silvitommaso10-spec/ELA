@@ -1,7 +1,15 @@
 # 0090. Un sì che scade davvero: la durata si conta dalla risposta, la domanda che torna dice perché, e una sessione guidata parte solo con il modello che la domanda nominava
 
-- **Stato:** Proposta, dal 2026-12-27, con il codice di [M4.3b](../milestones/M4.3b.md), sul branch `m4.3b-un-si-che-scade`. Diventa
-  Accettata con un commit suo, dopo la prova a mano della sezione 41 di `docs/GETTING_STARTED.md`, con `scripts/prova_m4_3b.py`.
+- **Stato:** **Accettata** il **2026-12-28**, con un commit suo, sul branch `m4.3b-un-si-che-scade` (decisione 43 del revisore); Proposta dal
+  2026-12-27, con il codice di [M4.3b](../milestones/M4.3b.md), `abdf3ec`. **La prova a mano è passata a `3c9735e`**, l'ultimo commit del
+  branch su origin, con l'albero pulito: la sezione 41 di `docs/GETTING_STARTED.md`, con `scripts/prova_m4_3b.py`
+  (`~/Downloads/prova-m4.3b-20261228-002329.txt`: 15 PASSATI al primo giro, 0 FALLITI, 0 no, 0 SALTATI). **La mano ha visto** §1 e §2, con un
+  sì di 60 secondi: dato dalla CLI e scaduto; il `run`, undici secondi dopo la scadenza, ha richiesto con la frase di §2; Tommaso ha letto sul
+  telefono perché; il secondo sì è venuto dal telefono, e il task è finito. **La mano non ha visto** il modello di una sessione guidata (§3),
+  il nodo spento, il bordo dell'ora (§4) e una policy: **li tiene la suite**, nella CI 52175003315 a `3c9735e`, verde sui tre job — ubuntu
+  161338782485, Windows 161338782823, macOS 161348611394 al tentativo 2, dopo il job 161338782761 mai partito, rifatto partire una volta —, e
+  in `make check` a `3c9735e`, letto intero. **A voce alta**: dopo quei giri cambiano solo `docs/` e `tests/`, nei commit della chiusura del
+  branch, questo compreso.
 - **Data:** 2026-12-27
 - **Riferimenti spec:** §30, §33, §62
 - **Milestone:** [M4.3b](../milestones/M4.3b.md)
