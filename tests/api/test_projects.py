@@ -192,6 +192,7 @@ async def test_the_page_of_the_model_shows_the_folder_the_models_and_where_it_go
         "speaks": ["CLAUDE.md", ".mcp.json"],
     }
     assert page["seen"] == "the-mark"
+    assert page["phrase"] == PHRASE, "the yes sends it: the page has to say so (decision 148)"
     assert page["models"] == [{"id": MODEL, "name": "Opus", "says": "the first", "first": True}]
     goes = where_it_goes(served.ela.settings.training_seen)
     assert [(one["title"], tuple(one["lines"])) for one in page["where_it_goes"]] == [

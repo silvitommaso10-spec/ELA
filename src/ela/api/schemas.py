@@ -835,8 +835,10 @@ class FolderOut(BaseModel):
 
 
 class ModelPage(ReadFirst):
-    """The page where the user chooses the model. ``seen`` goes back with the choice."""
+    """The page where the user chooses the model. ``seen`` goes back with the choice, and
+    ``phrase`` is the user's own sentence, which leaves with it: content, to be shown inert."""
 
+    phrase: str
     models: tuple[PlanModelOut, ...]
     folder: FolderOut | None
     seen: str | None

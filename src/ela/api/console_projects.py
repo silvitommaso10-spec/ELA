@@ -266,8 +266,8 @@ def _read_first(page: ReadFirst) -> pages.Markup:
 async def project_model(
     ela: ElaDep, identity: IdentityDep, id: Annotated[UUID, Query()]
 ) -> Response:
-    """The page of the first yes: the models of the plan, what is in the folder, and where what the
-    sessions read goes."""
+    """The page of the first yes: the user's sentence, which leaves with it, the models of the plan,
+    what is in the folder, and where what the sessions read goes."""
     _only_here(identity)
     page = await the_page_of_the_model(id, ela)
     return pages.page(
@@ -275,6 +275,7 @@ async def project_model(
         "project-model",
         sheets=WHERE,
         nav=the_nav(),
+        phrase=parts.theirs(HERE, project_words.GOES_WITH_THE_YES, page.phrase),
         folder=parts.NOTHING
         if page.folder is None
         else pages.fragment(

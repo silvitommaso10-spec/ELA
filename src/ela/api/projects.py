@@ -170,12 +170,14 @@ def _read_first(ela: Ela) -> dict[str, tuple[PassageOut, ...] | tuple[LinkOut, .
 @router.get("/{project}/model")
 async def the_page_of_the_model(project: UUID, ela: ElaDep) -> ModelPage:
     """The models of the user's plan, asked of Claude Code now, what is in the folder the project
-    begins from, and where what the session reads goes. No word is said to any model."""
+    begins from, the sentence that goes to the one they choose, and where what the session reads
+    goes. No word is said to any model."""
     standing = await _open(ela, project)
     folder = _got(await ela.projects.look(standing.project.id))
     models = _got(await ela.projects.models(standing.project.id))
     return ModelPage.model_validate(
         {
+            "phrase": standing.project.phrase,
             "models": [PlanModelOut.model_validate(one, from_attributes=True) for one in models],
             "folder": None
             if folder is None

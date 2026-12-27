@@ -7,6 +7,7 @@ not at the Mac. The pages are read as a browser reads them, and never by their s
 
 from __future__ import annotations
 
+import ast
 import asyncio
 import re
 from collections.abc import AsyncIterator
@@ -14,6 +15,7 @@ from contextlib import asynccontextmanager
 from dataclasses import replace
 from decimal import Decimal
 from pathlib import Path
+from types import ModuleType
 from typing import Any
 from urllib.parse import parse_qs, urlsplit
 from uuid import UUID, uuid4
@@ -25,11 +27,12 @@ from ela.api import console_projects, project_parts, project_words
 from ela.api.console_projects import OFF_THE_PHONE, ON_THE_PHONE
 from ela.api.pages import CONTENT_SECURITY_POLICY, WITH_PICTURES
 from ela.api.project_parts import REPORTS_MOST, ROWS
-from ela.api.project_words import AT_THE_MAC, NO_PROJECTS, NOTHING_CHANGED
+from ela.api.project_words import AT_THE_MAC, IN_ENGLISH, NO_PROJECTS, NOTHING_CHANGED
 from ela.api.projects import ALL_AT_THE_END
 from ela.api.schemas import CheckOut, FileDiffOut, GoingOut, ProjectDetail, ProjectOut, ReportOut
 from ela.api.security import CONSOLE_ROUTES
 from ela.domain import (
+    CAUSES_OF_ELA,
     ChangeAsked,
     LegTrade,
     ModelChosen,
@@ -44,6 +47,7 @@ from ela.domain import (
     SessionChoice,
     TestsRan,
 )
+from ela.executive import legs, moves
 from ela.executive.answers import As
 from ela.executive.disclosure import LINKS
 from ela.executive.moves import Needed
@@ -53,6 +57,7 @@ from ela.ports import (
     FOLDER_CHANGED,
     LOGIN_EXPIRED,
     NO_FENCE,
+    SESSION_BROKE,
     AskedQuestion,
     FileDiff,
     FoundFolder,
@@ -356,6 +361,111 @@ async def test_the_yes_is_a_button_and_the_change_is_another_form(
     assert (await shown(served, project))["state"] == "done"
 
 
+async def test_over_the_words_of_ela_a_sentence_says_what_it_asks_and_how_one_answers(
+    served: Served, mac: AsyncClient
+) -> None:
+    """Decision 147: the words of ELA are in English, and stay under it, said to be so."""
+    project = await agreed(served, done(), judged(), done("second"), judged())
+    question = await asked_of(served, project)
+    seen = text_of(await page(mac, "/console/project", id=project))
+    asked = project_words.what_it_asks(QuestionCause.LOOK, 2, True)
+    assert "La tappa 2 " in asked and "«Va bene così»" in asked
+    first, where, words = (seen.index(one) for one in (asked, IN_ENGLISH, question["text"][:40]))
+    assert first < where < words
+
+
+async def test_what_a_session_asks_has_no_sentence_of_ela_over_it(
+    served: Served, mac: AsyncClient
+) -> None:
+    """ELA does not know what a session wants to know: it does not say it for it."""
+    colour = AskedQuestion(QuestionCause.OUTSIDE_NEEDED, "Di che colore?", ("rosso", "blu"))
+    project = await agreed(served, asks(colour))
+    seen = text_of(await page(mac, "/console/project", id=project))
+    assert "Di che colore?" in seen and IN_ENGLISH not in seen
+    assert "Per dire di sì" not in seen and "Qui non c'è un sì" not in seen
+
+
+async def test_stuck_at_the_goal_after_a_change_it_does_not_name_a_stage(
+    served: Served, mac: AsyncClient
+) -> None:
+    """The roadmap of before is still on the page, and one of its stages had begun: what did not get
+    to its end is the new one."""
+    project = await agreed(served, asks(AskedQuestion(QuestionCause.OUTSIDE_NEEDED, "?", ())))
+    served.sessions.ends = [FakeLeg(end("planner")) for _ in range(3)]
+    await served.client.post(f"/projects/{project}/change", json={"words": "altro"})
+    await served.still(ProjectId(UUID(project)))
+    assert (await asked_of(served, project))["cause"] == "STUCK"
+    seen = text_of(await page(mac, "/console/project", id=project))
+    assert project_words.what_it_asks(QuestionCause.STUCK, None, False) in seen
+    assert "La tappa 1 non è arrivata" not in seen
+
+
+async def test_stuck_with_sessions_that_never_said_their_name(
+    served: Served, mac: AsyncClient
+) -> None:
+    project = await born(served)
+    served.sessions.ends = [broke(SESSION_BROKE, session=None) for _ in range(3)]
+    await says(served, project, "model", model=MODEL)
+    seen = text_of(await page(mac, "/console/project", id=project))
+    assert project_words.what_it_asks(QuestionCause.STUCK, None, False) in seen
+
+
+async def test_stuck_at_a_stage_it_names_it(served: Served, mac: AsyncClient) -> None:
+    project = await agreed(served, *(FakeLeg(end()) for _ in range(3)))
+    seen = text_of(await page(mac, "/console/project", id=project))
+    assert project_words.what_it_asks(QuestionCause.STUCK, 1, False) in seen
+
+
+def _causes_ela_can_ask() -> set[QuestionCause]:
+    """Read from the code that decides, and from the one that writes what a check stopped at."""
+    named: set[QuestionCause] = set()
+
+    def cause(one: ast.expr) -> QuestionCause | None:
+        there = isinstance(one, ast.Attribute) and isinstance(one.value, ast.Name)
+        if there and one.value.id == "QuestionCause":  # type: ignore[attr-defined]
+            return QuestionCause[one.attr]  # type: ignore[attr-defined]
+        return None
+
+    decides = [one for one in ast.walk(_tree(moves)) if isinstance(one, ast.Call)]
+    asks_with = [one.args[0] for one in decides if getattr(one.func, "id", "") == "AskUser"]
+    assert len(asks_with) > 5, "nobody asks: the way to ask changed, and this reads nothing"
+    for first in asks_with:
+        found = cause(first)
+        if found is None:
+            assert ast.unparse(first) == "checked.stops", ast.unparse(first)
+        else:
+            named.add(found)
+    stopped = [
+        cause(word.value)
+        for one in ast.walk(_tree(legs))
+        if isinstance(one, ast.Call)
+        for word in one.keywords
+        if word.arg == "stops"
+    ]
+    named |= {one for one in stopped if one is not None}
+    return named
+
+
+def _tree(module: ModuleType) -> ast.Module:
+    return ast.parse(Path(str(module.__file__)).read_text(encoding="utf-8"))
+
+
+def test_every_cause_ela_can_ask_for_has_its_sentence() -> None:
+    causes = _causes_ela_can_ask()
+    assert causes == CAUSES_OF_ELA == set(project_words.ELA_ASKS_FOR)
+    said = {
+        (cause, stage, a_yes): project_words.what_it_asks(cause, stage, a_yes)
+        for cause in causes
+        for stage in (None, 2)
+        for a_yes in ({False, True} if cause in project_words.YES_WORDS else {False})
+    }
+    assert len(set(said.values())) == len(said), "two questions with one sentence"
+    for (cause, stage, a_yes), sentence in said.items():
+        assert ("tappa 2" in sentence) is (stage is not None)
+        yes = f"tocca «{project_words.YES_WORDS[cause]}»" if a_yes else "Qui non c'è un sì"
+        assert yes in sentence
+
+
 async def test_what_is_written_goes_to_the_session_and_the_page_says_it_is_no_yes(
     served: Served, mac: AsyncClient
 ) -> None:
@@ -475,6 +585,19 @@ async def test_the_page_of_the_model_shows_all_that_the_yes_is_to(
     )
     (fact,) = [one for one in await facts(served, project) if isinstance(one, ModelChosen)]
     assert (fact.model, fact.seen) == (MODEL, "the-mark")
+
+
+async def test_the_page_of_the_model_shows_the_sentence_that_leaves_with_the_yes(
+    served: Served, mac: AsyncClient
+) -> None:
+    """Decision 148: what one says yes to names what goes out. It is the user's, and stays text."""
+    answered = await served.client.post("/projects", json={"phrase": f"una pagina {BAD}"})
+    seen = await page(mac, "/console/project/model", id=answered.json()["id"])
+    assert found(seen, "script") == []
+    (frame,) = [one for one in framed(seen) if "una pagina" in one]
+    assert frame.startswith(project_words.GOES_WITH_THE_YES)
+    assert "Anthropic" in frame and "<script>alert(1)</script>" in frame
+    assert "\u202e" not in raw(seen) and "\u2028" not in raw(seen)
 
 
 async def test_a_model_that_is_not_the_first_is_not_chosen_for_the_user(

@@ -167,6 +167,9 @@ async def test_the_yes_of_the_phone_is_its_button_and_words_are_words(
     yes, words = forms(await page(phone, AT, id=project))[f"{AT}/answer"]
     (button,) = found(yes, "button")
     assert text_of(button) == project_words.YES_WORDS[QuestionCause.LOOK]
+    seen = text_of(await page(phone, AT, id=project))
+    asked = project_words.what_it_asks(QuestionCause.LOOK, 2, True)
+    assert seen.index(asked) < seen.index(question["text"][:40]), "what it asks, over its words"
     assert fields(words) == {"id": question["id"], "gesture": "words"}
     for word in ("1", question["choices"][0]):
         said = await phone.post(f"{AT}/answer", data={**fields(words), "answer": word})

@@ -176,6 +176,9 @@ THE_BELL: Final = (
     "ELA decides each time whether to ring your phone, and what you ask of the bell with "
     "`ela project wish` wins over it. What did not ring is in `ela project show`, with why."
 )
+GOES_WITH_THE_YES: Final = (
+    "what you asked. With your yes these words go to Anthropic, to the model you choose"
+)
 NOT_SENT: Final = "nothing was sent: run it again with --confirm, or in a terminal, to say yes"
 TO_TAKE: Final = (
     "to have the last work that passed its check in a new folder of yours, run this where you want "
@@ -527,13 +530,15 @@ def model(
     confirm: Confirm = False,
     as_json: Json = False,
 ) -> None:
-    """The page of the model: which ones your plan has, what is in the folder, where what a session
-    reads goes. With a model, your yes to it: the session that writes the roadmap begins."""
+    """The page of the model: your sentence, which goes to it, which ones your plan has, what is in
+    the folder, where what a session reads goes. With a model, your yes to it: the session that
+    writes the roadmap begins."""
     with client.connect() as api:
         found = _found(api, project)
         page = api.get(f"/projects/{found}/model")
         folder = [] if page["folder"] is None else [_folder(page["folder"])]
-        shown = "\n\n".join([_models(page), *folder, _read_first(page)])
+        phrase = f"{GOES_WITH_THE_YES}\n{theirs(page['phrase'])}"
+        shown = "\n\n".join([phrase, _models(page), *folder, _read_first(page)])
         if chosen is None:
             how = f"to choose: ela project model {found[:SHORT]} <model>"
             emit(page, as_json, f"{shown}\n\n{how}")

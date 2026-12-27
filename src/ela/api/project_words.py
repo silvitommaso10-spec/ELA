@@ -42,7 +42,7 @@ from ela.domain import (
     visible,
 )
 from ela.executive.answers import AnswerGesture, As
-from ela.executive.moves import Needed
+from ela.executive.moves import TRIES, Needed
 from ela.executive.standing import StageState, State
 from ela.executive.wishes import AN_HOUR
 from ela.ports import LOGIN_EXPIRED
@@ -52,7 +52,10 @@ __all__ = [
     "AT_THE_MAC",
     "BESIDE_THE_QUESTION",
     "DID_NOT_RING",
+    "ELA_ASKS_FOR",
+    "GOES_WITH_THE_YES",
     "HAPPENED",
+    "IN_ENGLISH",
     "LIGHTS",
     "MAY_SAY",
     "NOTHING_CHANGED",
@@ -89,6 +92,7 @@ __all__ = [
     "report_title",
     "reports_left_out",
     "stages_done",
+    "what_it_asks",
     "wish_said",
 ]
 
@@ -130,6 +134,10 @@ SIZES: Final[Mapping[PictureSize, str]] = MappingProxyType(
     {PictureSize.PHONE: "come su un telefono", PictureSize.SCREEN: "come su uno schermo"}
 )
 """How wide a page was in its picture."""
+GOES_WITH_THE_YES: Final = (
+    "Che cosa hai chiesto. Con il tuo sì queste parole vanno ad Anthropic, al modello che scegli"
+)
+"""Over the user's own sentence, on the page where they choose the model (decision 148)."""
 BESIDE_THE_QUESTION: Final = "Le foto sono in cima, accanto alla domanda."
 NOT_PICTURED: Final = "Le foto che ELA non ha potuto fare, e perché"
 STARTED_WITH: Final = "La riga avviata per fare le foto: l'ha data una sessione, e non è nel lavoro"
@@ -221,10 +229,11 @@ _WISHED: Final[Mapping[NoticeVoice, str]] = MappingProxyType(
         NoticeVoice.ON_HOLD: "suona ogni volta che il progetto è in attesa",
     }
 )
+IN_ENGLISH: Final = "Qui sotto c'è la domanda intera, con le parole di ELA: sono in inglese."
 ASKS: Final[Mapping[bool, str]] = MappingProxyType(
     {
-        True: "Lo chiede ELA. Una riga che comincia con «>» non è sua: viene dal progetto, o da "
-        "una sessione. Qui ELA non ti chiede mai una password.",
+        True: f"Lo chiede ELA. {IN_ENGLISH} Una riga che comincia con «>» non è sua: viene dal "
+        "progetto, o da una sessione. Qui ELA non ti chiede mai una password.",
         False: "Lo chiede la sessione che lavora su questo progetto: le parole sono sue. "
         "Qui ELA non ti chiede mai una password.",
     }
@@ -239,6 +248,27 @@ YES_WORDS: Final[Mapping[QuestionCause, str]] = MappingProxyType(
     }
 )
 """What the button of each yes says: the causes ELA gives a choice for."""
+ELA_ASKS_FOR: Final[Mapping[QuestionCause, str]] = MappingProxyType(
+    {
+        QuestionCause.LOOK: "{stage} ha passato il suo controllo, e ha una parte da guardare: è "
+        "come la vuoi?",
+        QuestionCause.CHECK_FAILED: "{stage} non ha passato il suo controllo, ed ELA non va avanti "
+        "da sola.",
+        QuestionCause.PLAN_TOUCHED: "{stage} ha cambiato i due file dell'obiettivo e della "
+        "roadmap: non sono più quelli del tuo sì.",
+        QuestionCause.STUCK: f"{{stage}} non è arrivata in fondo dopo {TRIES} tentativi.",
+    }
+)
+"""What ELA asks, for each cause it can ask for (decision 147): the whole question is under it, in
+the words of ELA the other surfaces show too, and those are in English until M17.4."""
+_ITS_FILES: Final = (
+    "{stage} tocca dei file che qualcos'altro avvia da sé, ed ELA si è fermata prima di "
+    "controllarla."
+)
+"""What a failed check asks a yes for."""
+_STUCK_AT_THE_GOAL: Final = (
+    "ELA non è riuscita ad arrivare in fondo con l'obiettivo e la roadmap, in più tentativi."
+)
 WORDS_ARE_NO_YES: Final = (
     "Ciò che scrivi qui va alla sessione, e non è mai un sì: il sì è il suo bottone."
 )
@@ -289,6 +319,21 @@ def _doing(going: GoingOut, stages: int) -> str:
 def stages_done(project: ProjectOut) -> str:
     """How far it got; nothing before there is a roadmap."""
     return "" if not project.stages else f"{project.done} di {project.stages} tappe fatte"
+
+
+def what_it_asks(cause: QuestionCause, stage: int | None, a_yes: bool) -> str:
+    """What ELA asks and how one answers, over its own words (decision 147): made of the cause, of
+    the ``stage`` it is about, and of whether there is a yes to give."""
+    asked = _ITS_FILES if a_yes and cause is QuestionCause.CHECK_FAILED else ELA_ASKS_FOR[cause]
+    if stage is None and cause is QuestionCause.STUCK:
+        asked = _STUCK_AT_THE_GOAL
+    asked = asked.format(stage="Una tappa" if stage is None else f"La tappa {stage}")
+    if a_yes:
+        return (
+            f"{asked} Per dire di sì tocca «{YES_WORDS[cause]}»; se vuoi altro, scrivi che cosa "
+            "cambiare."
+        )
+    return f"{asked} Qui non c'è un sì: scrivi che cosa fare, ed ELA riprova da lì."
 
 
 def answered(given: AnsweredOut) -> str:

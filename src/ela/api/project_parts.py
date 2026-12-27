@@ -97,9 +97,7 @@ def whole(here: str, found: ProjectDetail) -> Mapping[str, Any]:
             else pages.fragment(here, "notice", text=project_words.hour_said(found.hour)),
             "phrase": theirs(here, "Che cosa hai chiesto", found.phrase),
             "pairs": uses(here, found),
-            "questions": pages.joined(
-                question(here, one, _to_look_at(here, found, one)) for one in found.questions
-            ),
+            "questions": pages.joined(question(here, found, one) for one in found.questions),
             "goal": theirs(here, "L'obiettivo", found.goal or ""),
             "roadmap": pages.joined(stage(here, found, one) for one in found.roadmap)
             if found.roadmap
@@ -206,22 +204,34 @@ def pictures(here: str, found: ProjectDetail, pictured: PicturedOut) -> pages.Ma
     )
 
 
-def question(here: str, one: QuestionOut, beside: pages.Markup = NOTHING) -> pages.Markup:
-    """What it asks, in a frame of ELA's that says who asks it, with what is ``beside`` it to look
-    at; the yes, or the choices, each its own button; and apart from them the place for words, which
+def question(here: str, found: ProjectDetail, one: QuestionOut) -> pages.Markup:
+    """What it asks, in a frame of ELA's that says who asks it — and, of what ELA asks, a sentence
+    of what it is and how one answers, before its own words —, with what there is to look at beside
+    it; the yes, or the choices, each its own button; and apart from them the place for words, which
     are never a yes."""
     a_yes = one.by_ela and bool(one.choices)
     return pages.fragment(
         here,
         "project-question",
+        what=_what_ela_asks(here, found, one, a_yes) if one.by_ela else NOTHING,
         asks=project_words.ASKS[one.by_ela],
         text=lines_of(here, inert(one.text)),
-        beside=beside,
+        beside=_to_look_at(here, found, one),
         buttons=_buttons(here, one),
         id=one.id,
         label="Che cosa cambiare" if a_yes else "Rispondi con parole tue",
         help=project_words.WORDS_ARE_NO_YES if a_yes else project_words.WHERE_WORDS_GO,
     )
+
+
+def _what_ela_asks(here: str, found: ProjectDetail, one: QuestionOut, a_yes: bool) -> pages.Markup:
+    """The stage it is about is the one of now. ELA may be stuck at the goal and the roadmap while
+    the ones of before are still here: then what the last session wrote was those."""
+    of_now = [stage.number for stage in found.roadmap if stage.state is StageState.NOW]
+    at_the_goal = one.cause is QuestionCause.STUCK and found.reports[0].stage is None
+    stage = None if at_the_goal or not of_now else of_now[0]
+    said = project_words.what_it_asks(one.cause, stage, a_yes)
+    return pages.fragment(here, "project-asks", text=said)
 
 
 def _buttons(here: str, one: QuestionOut) -> pages.Markup:

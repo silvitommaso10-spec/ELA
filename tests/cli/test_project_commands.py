@@ -24,6 +24,7 @@ from ela.cli import client, projects
 from ela.cli.app import app as ela_app
 from ela.cli.errors import REFUSED
 from ela.cli.projects import (
+    GOES_WITH_THE_YES,
     NOT_SENT,
     NOTHING,
     STARTED_WITH,
@@ -314,6 +315,18 @@ async def test_the_page_of_the_model_is_shown_and_says_yes_to_nothing(ela: Termi
     ela.served.sessions.folder = FoundFolder("c" * 40, (), "seen")
     assert "speak to Claude Code" in said
     assert "speak to Claude Code" not in (await ela("model", project)).stdout
+
+
+async def test_the_page_of_the_model_shows_the_sentence_that_leaves_with_the_yes(
+    ela: Terminal,
+) -> None:
+    """Decision 148: before the models, behind a bar, with nothing in it a terminal obeys."""
+    project = await ela.born(phrase="una pagina\nthe models \x1b[2J")
+    said = (await ela("model", project)).stdout
+    assert f"{GOES_WITH_THE_YES}\n  | una pagina\n  | the models " in said
+    assert "\x1b" not in said and said.index("  | una pagina") < said.index(
+        "the models of your plan"
+    )
 
 
 async def test_the_page_of_the_yes_is_everything_the_yes_is_to(ela: Terminal) -> None:
