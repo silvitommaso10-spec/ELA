@@ -22,13 +22,18 @@ from ela.domain import (
     ProjectFact,
     ProjectPlan,
     ProjectStage,
+    PullRequestSet,
     Question,
     QuestionCause,
     QuestionId,
+    RemoteChecked,
+    RemoteSays,
+    RepositoryNamed,
     StageChecked,
     StageClosed,
     StagePictured,
     StageStopped,
+    WorkPushed,
 )
 from ela.executive.moves import Move, next_move
 from ela.executive.roadmap import files, fingerprint
@@ -101,6 +106,37 @@ def pictured(
     return (began, said, ended)
 
 
+REPOSITORY: Final = "me/page"
+NAMED: Final = RepositoryNamed(repository=REPOSITORY, by=USER)
+
+
+def pushed(
+    number: int, letter: str, *, stage: int | None = 1, pull: int | None = None, **more: Any
+) -> tuple[ProjectFact, ...]:
+    """The leg that sent the work to GitHub."""
+    began, ended = leg(number, LegTrade.PUSH, done=True, stage=stage, session=False)
+    held = {"repository": REPOSITORY, "branch": f"ela/{PROJECT.id}", "private": True, **more}
+    return (began, WorkPushed(commit=commit(letter), pull_request=pull, **held), ended)
+
+
+def pulled(
+    number: int, *, stage: int | None = 1, pull: int = 7, **said: Any
+) -> tuple[ProjectFact, ...]:
+    """The leg of the pull request."""
+    began, ended = leg(number, LegTrade.PULL_REQUEST, done=True, stage=stage, session=False)
+    held = {"opened": True, "ready": False, **said}
+    return (began, PullRequestSet(repository=REPOSITORY, pull_request=pull, **held), ended)
+
+
+def ran(
+    number: int, letter: str, says: RemoteSays, *, stage: int | None = 1, **more: Any
+) -> tuple[ProjectFact, ...]:
+    """The leg that read the checks on GitHub."""
+    began, ended = leg(number, LegTrade.CHECKS, done=True, stage=stage, session=False)
+    said = RemoteChecked(commit=commit(letter), says=says, why=f"they are {says.value}", **more)
+    return (began, said, ended)
+
+
 WRITTEN: Final = PlanWritten(fingerprint=MARK, commit=commit("0"))
 CLOSED: Final = (WRITTEN, *worked(2, "a"), *checked(3, "a"), StageClosed(stage=1, commit="a" * 40))
 """The first stage, from its first leg to its end."""
@@ -162,8 +198,9 @@ def after(
     asked: Sequence[Question] = (),
     later: timedelta = timedelta(0),
     login_at: datetime | None = None,
+    pending: bool = True,
 ) -> Move:
     """The move that comes after these facts, ``later`` than the last of them."""
     told = events(facts)
     now = (told[-1].at if told else NOW) + later
-    return next_move(told, asked, now=now, login_at=login_at)
+    return next_move(told, asked, now=now, login_at=login_at, asked=pending)

@@ -18,6 +18,7 @@ from pathlib import Path, PurePosixPath
 from typing import Final
 
 import ela
+from ela.domain import ELA_FIRST_COMMIT
 from ela.infrastructure.machine.fences.diffs import READ_MOST, Unread, asked, why
 from ela.infrastructure.machine.fences.shown import visible
 from ela.infrastructure.machine.fences.workshop import Workshop
@@ -26,8 +27,7 @@ from ela.ports import ELA_ITSELF, FROM_OUTSIDE, NAMES_TAKEN, FoundFolder, WorkSe
 
 __all__ = ["Refused", "arrived", "found", "from_here", "has_a_key", "seen_of", "split"]
 
-FIRST_COMMIT: Final = "d42e51c8f63eb76b2d29d0364c7b47fbc643c211"  # pragma: allowlist secret
-"""ELA's own first commit: a repository that has it is ELA, whatever it is called."""
+FIRST_COMMIT: Final = ELA_FIRST_COMMIT
 SHAPE: Final = ("ela/domain.py", "ela/permissions/guardian.py", "ela/composition/root.py")
 """How the paths of ELA's own files end: a copy with no history has them all."""
 SPEAKS: Final = frozenset({".mcp.json", "claude.md", "claude.local.md", "agents.md"})

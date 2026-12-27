@@ -290,6 +290,13 @@ class FencedProjectSession:
         copies = self._copies(project)
         return await self._gesture(project, lambda stop: copies.packed(commit, there, stop))
 
+    async def wait(self, project: ProjectId, seconds: float) -> ErrorMetadata | None:
+        async with self._stoppable(project) as stop:
+            with contextlib.suppress(TimeoutError):
+                await asyncio.wait_for(stop.stopped(), seconds)
+                return _STOPPED
+        return None
+
     async def try_out(
         self, project: ProjectId, commit: str, commands: Sequence[str]
     ) -> tuple[TestsRan, ...] | ErrorMetadata:
@@ -888,6 +895,9 @@ class NoProjects:
         return self._error
 
     async def mark_checked(self, project: ProjectId, commit: str) -> ErrorMetadata | None:
+        return self._error
+
+    async def wait(self, project: ProjectId, seconds: float) -> ErrorMetadata | None:
         return self._error
 
     async def origin(self, project: ProjectId, source: str) -> str | ErrorMetadata | None:

@@ -15,7 +15,7 @@ from ela.infrastructure.machine.fences.copies import Copies
 from ela.infrastructure.machine.fences.diffs import Unread
 from ela.infrastructure.machine.fences.looks import Refused
 from ela.infrastructure.machine.launcher import Halt
-from ela.ports import COPY_NOT_MADE, Ran, Starts, ToSend, Workflow
+from ela.ports import COPY_NOT_MADE, WORK_REWRITTEN, Ran, Starts, ToSend, Workflow
 from tests.infrastructure.machine.fences.support import (
     NEVER,
     Bench,
@@ -75,7 +75,9 @@ async def test_the_first_time_the_commits_of_the_user_leave_too(
 
     found = await copies.to_send(work[-1], (), None, NEVER)
 
-    assert found == ToSend(commits=5, yours=3, first=mine[0], last=mine[-1])
+    assert found == ToSend(
+        commits=5, yours=3, first=mine[0], last=mine[-1], common=False, roots=(mine[0],)
+    )
 
 
 async def test_the_ones_that_are_there_do_not(made: Bench, tmp_path: Path) -> None:
@@ -106,7 +108,9 @@ async def test_a_commit_ela_does_not_know_is_no_reason_to_say_less(
 async def test_a_project_from_nothing_has_no_commit_of_the_user_s(made: Bench) -> None:
     copies, work = await worked(made, None, "a")
 
-    assert await copies.to_send(work[-1], (), None, NEVER) == ToSend(commits=2)
+    found = await copies.to_send(work[-1], (), None, NEVER)
+
+    assert (found.commits, found.yours, found.first, found.last) == (2, 0, None, None)
 
 
 async def test_a_folder_that_only_looks_like_a_start_is_the_user_s(
@@ -377,3 +381,54 @@ async def test_a_git_that_does_not_say_is_never_a_nothing(
 
 
 DESCENDS = 10
+
+
+# --- what was sent is not written again ---------------------------------------------------------
+
+
+async def test_the_work_goes_on_from_what_was_sent(made: Bench, tmp_path: Path) -> None:
+    """ELA never forces a branch: a session that wrote its last commit again hears it here, and not
+    as a branch of GitHub that will not move."""
+    copies, work = await worked(made, a_folder(tmp_path), "a")
+    copy = made.shop.places.copy
+    await copies.packed(work[-1], (), NEVER)
+
+    git(copy, "commit", "-q", "--amend", "-m", "other words")
+    again = await copies.take_out(NEVER)
+    assert again.commit is None and again.code == WORK_REWRITTEN
+    assert work[-1] in str(again.why)
+
+    git(copy, "reset", "-q", "--hard", work[-1])
+    onward = committed(copy, "b", "b")
+    assert (await copies.take_out(NEVER)).commit == onward
+
+
+async def test_what_was_only_counted_may_be_written_again(made: Bench, tmp_path: Path) -> None:
+    copies, work = await worked(made, a_folder(tmp_path), "a")
+    await copies.to_send(work[-1], (), None, NEVER)
+
+    git(made.shop.places.copy, "commit", "-q", "--amend", "-m", "other words")
+
+    assert (await copies.take_out(NEVER)).commit is not None
+
+
+async def test_going_back_before_what_was_sent_is_writing_it_again(
+    made: Bench, tmp_path: Path
+) -> None:
+    copies, work = await worked(made, a_folder(tmp_path), "a")
+    await copies.packed(work[-1], (), NEVER)
+    git(made.shop.places.copy, "reset", "-q", "--hard", "HEAD~1")
+
+    assert (await copies.take_out(NEVER)).code == WORK_REWRITTEN
+
+
+async def test_the_roots_are_told_when_nothing_is_seen_in_common(
+    made: Bench, tmp_path: Path
+) -> None:
+    source = a_folder(tmp_path)
+    copies, work = await worked(made, source, "a")
+
+    apart = await copies.to_send(work[-1], ("f" * 40,), None, NEVER)
+    assert (apart.common, apart.roots) == (False, (commits(source)[0],))
+    together = await copies.to_send(work[-1], (commits(source)[1],), None, NEVER)
+    assert (together.common, together.roots) == (True, ())

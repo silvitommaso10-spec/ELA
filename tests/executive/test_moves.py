@@ -54,15 +54,20 @@ from ela.executive.moves import (
 from ela.executive.roadmap import files, fingerprint
 from ela.ports import (
     BATTERY_LOW,
+    BRANCH_MOVED,
+    GITHUB_KEY,
+    GITHUB_REFUSED,
     LIMITS_REACHED,
     LOGIN_EXPIRED,
     MODEL_GONE,
     NO_NETWORK,
+    NOT_ANSWERED,
     NOT_CLOSED,
     PROJECT_CODES,
     PROJECT_NOT_NOW,
     QUESTION_NOT_KEPT,
     RECORD_GONE,
+    SENDING_CHANGED,
     SESSION_BROKE,
     SESSION_SILENT,
     SESSION_STOPPED,
@@ -822,8 +827,10 @@ def test_every_end_has_a_move_and_every_code_a_kind() -> None:
     assert not WAITS & BLOCKS and not (WAITS | BLOCKS) & ASK_THE_MODEL
     against = {SESSION_BROKE, SESSION_SILENT, QUESTION_NOT_KEPT, RECORD_GONE}
     against |= {WORK_REWRITTEN, WORK_REFUSED}
+    # What only a leg on GitHub ends with, and it is never against the stage.
+    there = {BRANCH_MOVED, GITHUB_KEY, GITHUB_REFUSED, NOT_ANSWERED, SENDING_CHANGED}
     # The one that is no end of a leg: what a tool says when nothing began.
-    assert against == PROJECT_CODES - NO_FAULT - {PROJECT_NOT_NOW}
+    assert against | there == PROJECT_CODES - NO_FAULT - {PROJECT_NOT_NOW}
 
 
 @pytest.mark.parametrize("code", sorted(WAITS - {LOGIN_EXPIRED}))

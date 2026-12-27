@@ -186,6 +186,7 @@ __all__ = [
     "Question",
     "QuestionCause",
     "QuestionId",
+    "ELA_FIRST_COMMIT",
     "REPOSITORY_PATTERN",
     "RawCapture",
     "RawHeardSegment",
@@ -1682,6 +1683,9 @@ _Name = Annotated[str, Field(min_length=1, max_length=NAME_MAX_LENGTH)]
 _Line = Annotated[str, Field(min_length=1, max_length=LINE_CHARS)]
 _Said = Annotated[str, Field(max_length=SAID_CHARS)]
 _Commit = Annotated[str, Field(pattern=r"^[0-9a-f]{40}([0-9a-f]{24})?$")]
+ELA_FIRST_COMMIT: Final = "d42e51c8f63eb76b2d29d0364c7b47fbc643c211"  # pragma: allowlist secret
+"""ELA's own first commit: a repository that has it is ELA, whatever it is called, on this Mac and
+on GitHub (M14.7, ADR 0084 §2, ADR 0085 §1)."""
 REPOSITORY_PATTERN: Final = r"^[A-Za-z0-9][A-Za-z0-9-]{0,38}/[.]?[A-Za-z0-9_-][A-Za-z0-9._-]{0,98}$"
 """``owner/name``, as GitHub writes them. Never an address: the host is always the same one, and ELA
 writes it (M14.7, ADR 0085 §1)."""

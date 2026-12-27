@@ -22,6 +22,8 @@ from typing import Final, TypeVar
 
 from ela.domain import (
     QUESTION_CHARS,
+    SILENT,
+    TO_GITHUB,
     ChangeAsked,
     LegBegan,
     LegEnded,
@@ -39,20 +41,31 @@ from ela.domain import (
     Question,
     QuestionCause,
     QuestionId,
+    RemoteChecked,
+    RemoteSays,
     StageChecked,
     StageClosed,
     StagePictured,
     StageStopped,
     visible,
 )
+from ela.executive.remote import (
+    CHOICES,
+    OnGitHub,
+    chosen,
+    on_github,
+    sending_asked,
+)
 from ela.ports import (
     BATTERY_LOW,
+    BRANCH_MOVED,
     COPY_NOT_MADE,
     DISK_FULL,
     ELA_ITSELF,
     FENCE_NOT_HELD,
     FOLDER_CHANGED,
     FROM_OUTSIDE,
+    GITHUB_BUSY,
     LIMITS_REACHED,
     LOGIN_EXPIRED,
     MODEL_GONE,
@@ -63,6 +76,7 @@ from ela.ports import (
     NOT_ON_SUBSCRIPTION,
     PLAN_UNKNOWN,
     PROVIDER_BUSY,
+    SENDING_CHANGED,
     SESSION_STOPPED,
     WORK_REFUSED,
     WORK_REWRITTEN,
@@ -128,12 +142,18 @@ BLOCKS: Final = frozenset(
 )
 """What does not let a leg begin, and time does not mend: ELA says it, and waits for the user to
 tell it to try again."""
-WAITS: Final = frozenset({LIMITS_REACHED, LOGIN_EXPIRED, NO_NETWORK, PROVIDER_BUSY})
+WAITS: Final = frozenset({GITHUB_BUSY, LIMITS_REACHED, LOGIN_EXPIRED, NO_NETWORK, PROVIDER_BUSY})
 """What goes by with time, or with a login: ELA waits, and goes on by itself."""
 NO_FAULT: Final = (
     BLOCKS | WAITS | ASK_THE_MODEL | frozenset({BATTERY_LOW, DISK_FULL, SESSION_STOPPED})
 )
 """The ends that say nothing of the stage: the same session goes on after, and no try is counted."""
+TRIED_AGAIN: Final = frozenset(
+    {BATTERY_LOW, BRANCH_MOVED, DISK_FULL, SENDING_CHANGED, SESSION_STOPPED}
+)
+"""The ends of a leg on GitHub after which what comes next is read again at once. **After any other
+that time does not mend ELA waits for the user**: there nothing is tried three times (ADR 0085
+§5)."""
 
 
 class Needed(StrEnum):
@@ -142,6 +162,8 @@ class Needed(StrEnum):
     MODEL = "model"
     YES = "yes"
     ANSWER = "answer"
+    SENDING = "sending"
+    """Their yes, or their no, to what would go to GitHub: an approval like the others."""
     RESUME = "resume"
 
 
@@ -158,7 +180,8 @@ class Leg:
     """A leg to run. ``resume`` is the session it goes on from, ``answers`` and ``no`` are what it
     is told, ``commit`` is what a check is of, and ``allowed`` the files the user let it go on
     with. ``writes`` is whether ELA writes the two files first; without a ``session`` it does that
-    and nothing more, and one of :attr:`LegTrade.CHECK` takes the pictures of work that passed."""
+    and nothing more, and one of :attr:`LegTrade.CHECK` takes the pictures of work that passed.
+    ``ready`` is, for the pull request, whether its title says that the work is over."""
 
     trade: LegTrade
     model: str
@@ -171,6 +194,7 @@ class Leg:
     allowed: tuple[str, ...] = ()
     writes: bool = False
     session: bool = True
+    ready: bool = False
 
 
 @dataclass(frozen=True, slots=True)
@@ -287,6 +311,9 @@ class _Story:
                 return place - 1, fact
         return -1, None
 
+    def on_github(self) -> OnGitHub | None:
+        return on_github(self.events, self.questions)
+
     def _legs(self) -> dict[int, _Seen]:
         """Every leg by its number. A session keeps the model it was born with: a new one is for
         the sessions that come after."""
@@ -313,6 +340,8 @@ class _Story:
         for fact in self.facts:
             if isinstance(fact, StageStopped):
                 asked.setdefault(fact.stage, []).append(fact.question_id)
+                if chosen(self.questions.get(fact.question_id), fact.cause) is not None:
+                    over.add(fact.question_id)  # it was for ELA alone
             elif isinstance(fact, StageClosed):
                 over.update(asked.get(fact.stage, ()))
         return tuple(
@@ -417,8 +446,11 @@ def next_move(
     *,
     now: datetime,
     login_at: datetime | None = None,
+    asked: bool = True,
 ) -> Move:
-    """What comes next. ``login_at`` is when the user last did the login of ELA's sessions."""
+    """What comes next. ``login_at`` is when the user last did the login of ELA's sessions. Without
+    ``asked``, what comes next once the user has said yes to what waits for it: for the leg that
+    was asked, when it begins."""
     story = _Story(events, questions)
     if story.last(ProjectClosed)[1] is not None:
         return Over(Rest.CLOSED)
@@ -430,9 +462,12 @@ def next_move(
         return NeedsUser(Needed.MODEL)
     if _waiting(story):
         return NeedsUser(Needed.ANSWER)
+    if asked and sending_asked(story.events) is not None:
+        return NeedsUser(Needed.SENDING)
     ended_at, ended = story.last(LegEnded)
     if ended is not None and ended.code is not None and ended_at > max(resumed_at, chosen_at):
-        held = _held(ended, story.events[ended_at].at, now, login_at)
+        there = story.legs[ended.number].trade in TO_GITHUB
+        held = _held(ended, story.events[ended_at].at, now, login_at, there=there)
         if held is not None:
             return held
     plan = _agreed(story)
@@ -443,7 +478,9 @@ def next_move(
     return _planning(story, chosen.model)
 
 
-def _held(ended: LegEnded, at: datetime, now: datetime, login_at: datetime | None) -> Move | None:
+def _held(
+    ended: LegEnded, at: datetime, now: datetime, login_at: datetime | None, *, there: bool
+) -> Move | None:
     """What the end of the last leg makes everything wait for, if anything."""
     code = str(ended.code)
     if code in ASK_THE_MODEL:
@@ -455,6 +492,8 @@ def _held(ended: LegEnded, at: datetime, now: datetime, login_at: datetime | Non
     if code in WAITS:
         until = max(ended.returns_at or at, at + AGAIN_AFTER)  # a moment that is gone is no wait
         return Wait(code, until) if now < until else None
+    if there and code not in TRIED_AGAIN:
+        return NeedsUser(Needed.RESUME, code, ended.message)
     return None
 
 
@@ -480,8 +519,9 @@ def _stage(story: _Story, plan: ProjectPlan, model: str) -> Move:
     number = stages_closed(story.events) + 1
     writes = story.last(PlanWritten)[0] < approved_at
     work = _read(story, max(closed_at, approved_at) + 1, LegTrade.WORK, _Work())
+    on = story.on_github()
     if number > len(plan.stages):
-        return _the_files_alone(work, story, model) if writes else Over(Rest.DONE)
+        return _the_files_alone(work, story, model) if writes else _at_the_end(on, story, model)
     # A history the two files cannot be written on is put right by the session first: it hears why,
     # and ELA writes them on what it leaves, before the check looks for them.
     leg = Leg(LegTrade.WORK, model, number, writes=writes and work.untold is None)
@@ -490,12 +530,16 @@ def _stage(story: _Story, plan: ProjectPlan, model: str) -> Move:
         if answered is not None:
             return answered
     if work.checked is not None:
-        said = _after_the_check(work.checked, work, plan, model, number)
+        said = _after_the_check(work.checked, work, plan, model, number, on=on)
         if said is not None:
             return said
     if work.passed is not None and work.commit == work.passed and _ended(work):
         # Nothing new to check, and nothing to be stuck at: this very work passed.
-        return _the_same_again(work.passed, work, plan, model, number)
+        there = _to_github(on, work.passed, model, number)
+        if isinstance(there, AskUser):  # they wrote something at this question, and here it is
+            text = _quoting(there.text, (_LAST_TIME, work.why), (_ITS_WORDS, work.says))
+            return replace(there, text=text)
+        return there or _the_same_again(work.passed, work, plan, model, number)
     if len(work.noes) > 1:
         return AskUser(QuestionCause.CHECK_FAILED, _two_noes(number, work.noes), (), number)
     if work.tries >= TRIES:
@@ -529,6 +573,8 @@ def _read(story: _Story, since: int, trade: LegTrade, work: _Work) -> _Work:
     """What happened since ``since``, fact by fact."""
     for fact in story.facts[since:]:
         if isinstance(fact, StageStopped):
+            if fact.cause in CHOICES and _for_ela_alone(story, fact):
+                continue  # it is about GitHub, and the stage is as it was
             work.checked, work.stopped = None, fact
             work.tries, work.noes, work.untold, work.ready = 0, [], None, False
             work.fresh = fact.cause is QuestionCause.STUCK
@@ -537,8 +583,15 @@ def _read(story: _Story, since: int, trade: LegTrade, work: _Work) -> _Work:
             work.passed = fact.commit if fact.passed else None
             if not fact.passed and fact.stops is None:
                 _no(work, fact.why)
+        elif isinstance(fact, RemoteChecked):
+            if fact.says is RemoteSays.FAILED and work.passed == fact.commit:
+                # A no like the others: the session hears it, and the stage is checked again, whole.
+                work.checked, work.passed = None, None
+                _no(work, _remote_no(fact))
         elif isinstance(fact, StagePictured):
             work.pictured = fact
+        elif isinstance(fact, LegBegan | LegEnded) and story.legs[fact.number].trade in TO_GITHUB:
+            continue  # what became of it is in the facts of its own
         elif isinstance(fact, LegBegan):
             work.stopped, work.allowed = None, _still_allowed(story, fact, work)
             # One that was cut goes on, though the user's word came between the work and it.
@@ -553,6 +606,26 @@ def _read(story: _Story, since: int, trade: LegTrade, work: _Work) -> _Work:
             elif leg.trade is LegTrade.CHECK and work.checked is None:
                 work.tries += fact.code not in NO_FAULT  # it ended, and said nothing of the stage
     return work
+
+
+def _for_ela_alone(story: _Story, asked: StageStopped) -> bool:
+    """Whether the answer to a question about GitHub is one of ELA's choices, or is not there yet:
+    any other is words for the session."""
+    question = story.questions.get(asked.question_id)
+    if question is None or question.answer is None:
+        return True
+    return chosen(question, asked.cause) is not None
+
+
+def _remote_no(checked: RemoteChecked) -> str:
+    """The no of GitHub as the session hears it: which job and which step, in the project's names.
+    ELA did not take what they printed: GitHub keeps it somewhere ELA does not reach."""
+    names = "\n".join(map(_marked, checked.failed))
+    return (
+        f"On GitHub, where the project's own workflows ran on the commit {checked.commit}, these "
+        "did not pass — each is a job and the step where it stopped, by the names the project "
+        f"gave them:\n{names}"
+    )
 
 
 def _still_allowed(story: _Story, began: LegBegan, work: _Work) -> tuple[str, ...]:
@@ -646,9 +719,17 @@ def _answered(story: _Story, work: _Work, number: int, leg: Leg) -> Move | None:
 
 
 def _after_the_check(
-    checked: StageChecked, work: _Work, plan: ProjectPlan, model: str, number: int
+    checked: StageChecked,
+    work: _Work,
+    plan: ProjectPlan,
+    model: str,
+    number: int,
+    *,
+    on: OnGitHub | None,
 ) -> Move | None:
-    """What a check that nothing came after says to do; ``None`` when its no goes back."""
+    """What a check that nothing came after says to do; ``None`` when its no goes back. **Nothing
+    leaves for GitHub before a yes of ELA's own check**, and the user looks at a stage once what is
+    there has said its own."""
     if checked.stops is not None:
         text = f"Stage {number}, {_named(plan.stages[number - 1].title)}: {checked.why}"
         if checked.stops is QuestionCause.PLAN_TOUCHED:
@@ -661,6 +742,9 @@ def _after_the_check(
         return AskUser(checked.stops, many, (), number, checked.commit)
     if not checked.passed:
         return None
+    there = _to_github(on, checked.commit, model, number)
+    if there is not None:
+        return there
     if not plan.stages[number - 1].pages:
         return CloseStage(number, checked.commit)
     if _to_picture(work):
@@ -668,6 +752,60 @@ def _after_the_check(
     text = _to_look_at(work, plan, number, "It passed every check there is.")
     text = _quoting(text, _started(work), _no_pictures(work))
     return AskUser(QuestionCause.LOOK, text, (FINE,), number, checked.commit)
+
+
+def _to_github(
+    on: OnGitHub | None, commit: str, model: str, stage: int | None
+) -> Leg | AskUser | None:
+    """What there is still to do on GitHub with ``commit``, which passed ELA's check: the branch,
+    its pull request, what the checks say. ``None`` when there is nothing."""
+    if on is None or on.off:
+        return None
+    leg = Leg(LegTrade.PUSH, model, stage, commit=commit, session=False)
+    pulls = replace(leg, trade=LegTrade.PULL_REQUEST)
+    if on.moved:
+        text = (
+            "ELA's branch on GitHub is not where ELA left it: somebody else wrote there. ELA takes "
+            "nothing from it, merges nothing and forces nothing. Put it back, or delete it, and "
+            f"answer «{CHOICES[QuestionCause.BRANCH_MOVED][0]}»; or let the project go on without "
+            "GitHub, until you name its repository again."
+        )
+        choices = CHOICES[QuestionCause.BRANCH_MOVED]
+        return AskUser(QuestionCause.BRANCH_MOVED, text, choices, stage, commit)
+    if on.pushed is None or on.pushed.commit != commit:
+        if on.pull_is_open and not on.says_it_goes_on and not on.no_pull:
+            return pulls  # its title says that it is over, and more is coming: that goes first
+        return leg
+    if on.wants_a_pull:
+        return pulls
+    if on.checked is None:
+        return replace(leg, trade=LegTrade.CHECKS)
+    if on.checked.says in SILENT and on.let_by != commit and stage is not None:
+        text = (
+            f"Stage {stage} passed ELA's own check, and GitHub has not said its own: "
+            f"{on.checked.why}. That is neither a yes nor a no. Look at them there; then let the "
+            "stage go on without them, or have ELA look again. Anything else you write goes to the "
+            "session as a change to make."
+        )
+        text = _quoting(text, ("What did not start:", "\n".join(on.checked.absent)))
+        choices = CHOICES[QuestionCause.CHECKS_SILENT]
+        return AskUser(QuestionCause.CHECKS_SILENT, text, choices, stage, commit)
+    return None
+
+
+def _at_the_end(on: OnGitHub | None, story: _Story, model: str) -> Move:
+    """Every stage is done. What the user named a repository for goes there all the same, and their
+    yes to the whole diff, **if it is to the very commit that is there**, is written in the title of
+    the pull request. What the checks say of it is a fact, and stops nothing any more."""
+    _, last = story.last(StageClosed)
+    if on is None or on.off or last is None:
+        return Over(Rest.DONE)
+    left = _to_github(on, last.commit, model, None)
+    if left is not None:
+        return left
+    if on.approved == last.commit and on.says_it_goes_on:
+        return Leg(LegTrade.PULL_REQUEST, model, commit=last.commit, session=False, ready=True)
+    return Over(Rest.DONE)
 
 
 def _to_picture(work: _Work) -> bool:
@@ -719,8 +857,10 @@ def _no_pictures(work: _Work) -> tuple[str, str]:
 def _the_same_again(commit: str, work: _Work, plan: ProjectPlan, model: str, number: int) -> Move:
     """The work the user looked at, after what they wrote changed nothing of it: it passed already,
     and the user hears why it is the same from who left it so, in words that are seen to be its. **A
-    session that broke did not hear them**, and it is not said to have. It has a part to look at:
-    work that passed and has none closed its stage."""
+    session that broke did not hear them**, and it is not said to have. Without a part to look at
+    there is nothing to ask: what they wrote was about GitHub, and there it is as it must be."""
+    if not plan.stages[number - 1].pages:
+        return CloseStage(number, commit)
     if _to_picture(work):  # it may have said another place to look
         return Leg(LegTrade.CHECK, model, number, commit=commit, session=False)
     how_it_is = (
@@ -736,7 +876,7 @@ def _the_same_again(commit: str, work: _Work, plan: ProjectPlan, model: str, num
         _started(work),
         _no_pictures(work),
         (_LAST_TIME, work.why),
-        ("What the session wrote, in its own words:", work.says),
+        (_ITS_WORDS, work.says),
     )
     return AskUser(QuestionCause.LOOK, text, (FINE,), number, commit)
 
@@ -781,6 +921,7 @@ def _named(what: str) -> str:
 _MARK: Final = "> "
 _MORE: Final = f"{_MARK}…"
 _LAST_TIME: Final = "What stopped it the last time:"
+_ITS_WORDS: Final = "What the session wrote, in its own words:"
 _REASONS: Final = 3
 """How many pictures that did not come are named, with why, in a question."""
 PARTS_CHARS: Final = 500

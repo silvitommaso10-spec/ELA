@@ -21,7 +21,7 @@ from ela.infrastructure.machine.fences.workshop import Workshop
 from ela.infrastructure.machine.launcher import Halt
 from ela.ports import ToSend, Workflow
 
-__all__ = ["origin_of", "pack_of", "to_send", "workflows_of"]
+__all__ = ["descends", "origin_of", "pack_of", "to_send", "workflows_of"]
 
 _COMMIT: Final = re.compile(r"[0-9a-f]{40}")
 _ORIGIN: Final = re.compile(
@@ -75,7 +75,8 @@ async def to_send(
     yours = await _listed(shop, base, known, stop)
     if yours == [base] and await _is_the_start(shop, base, stop):
         yours = []
-    goes_on = at is None or (at in known and await _descends(shop, at, commit, stop))
+    goes_on = at is None or (at in known and await descends(shop, at, commit, stop))
+    roots = [] if known else await _roots(shop, commit, stop)
     return ToSend(
         commits=len(new),
         yours=len(yours),
@@ -83,6 +84,8 @@ async def to_send(
         last=yours[-1] if yours else None,
         keys=await _with_a_key(shop, base, known, yours, stop) if yours else (),
         goes_on=goes_on,
+        common=bool(known),
+        roots=tuple(roots),
     )
 
 
@@ -130,11 +133,17 @@ async def _listed(shop: Workshop, commit: str, known: Iterable[str], stop: Halt)
     return ran.stdout.head.decode().split()
 
 
+async def _roots(shop: Workshop, commit: str, stop: Halt) -> list[str]:
+    """The commits its history began from: two histories with a commit in common have one of these
+    in common."""
+    return (await asked(shop, ("rev-list", "--max-parents=0", commit), stop)).decode().split()
+
+
 async def _is_the_start(shop: Workshop, base: str, stop: Halt) -> bool:
     return _BEGUN.fullmatch(await asked(shop, ("cat-file", "commit", base), stop)) is not None
 
 
-async def _descends(shop: Workshop, at: str, commit: str, stop: Halt) -> bool:
+async def descends(shop: Workshop, at: str, commit: str, stop: Halt) -> bool:
     """**A git server does not ask this**: that a branch only goes on is checked by who sends."""
     ran = await shop.git(("merge-base", "--is-ancestor", at, commit), stop)
     if ran.code not in (0, 1):

@@ -244,6 +244,7 @@ __all__ = [
     "NAVIGATION",
     "NODE_NUMBERS",
     "NODE_UNANSWERED",
+    "NOT_ANSWERED",
     "NOT_CLOSED",
     "NOT_HELD",
     "NOT_ON_SUBSCRIPTION",
@@ -316,6 +317,7 @@ __all__ = [
     "RemoteRun",
     "RoutingError",
     "SESSION_BROKE",
+    "SENDING_CHANGED",
     "SESSION_SILENT",
     "SESSION_STOPPED",
     "SLOWEST_QUESTION_MS",
@@ -349,6 +351,7 @@ __all__ = [
     "SessionTally",
     "SessionTool",
     "ShortAnswer",
+    "Sending",
     "ShownEntry",
     "SiteUnreachable",
     "SpeechPort",
@@ -4347,6 +4350,11 @@ GITHUB_REFUSED: Final = "project.github_refused"
 (ADR 0085 §5)."""
 GITHUB_BUSY: Final = "project.github_busy"
 """GitHub answers that it cannot now: ELA tries again by itself."""
+SENDING_CHANGED: Final = "project.sending_changed"
+"""What would leave is not what the user said yes to: nothing left, and ELA asks again (ADR 0085
+§4)."""
+NOT_ANSWERED: Final = "project.not_answered"
+"""Nobody answered in time what ELA asked about GitHub: it asks again when the user says so."""
 BRANCH_MOVED: Final = "project.branch_moved"
 """ELA's branch on GitHub is not where ELA left it: nothing is taken from there, nothing is merged
 and nothing is forced (ADR 0085 §6)."""
@@ -4366,6 +4374,8 @@ PROJECT_CODES: Final = frozenset(
         GITHUB_BUSY,
         GITHUB_KEY,
         GITHUB_REFUSED,
+        NOT_ANSWERED,
+        SENDING_CHANGED,
         LIMITS_REACHED,
         LOGIN_EXPIRED,
         MODEL_GONE,
@@ -4545,6 +4555,42 @@ class ToSend:
     last: str | None = None
     keys: tuple[str, ...] = ()
     goes_on: bool = True
+    common: bool = True
+    """Whether one of the commits that are there is of this history too, as far as ELA can see; when
+    none is, ``roots`` are the commits it began from, to ask GitHub about."""
+    roots: tuple[str, ...] = ()
+
+
+@dataclass(frozen=True, slots=True)
+class Sending:
+    """What a leg would do on GitHub, read now: what the question says, and what the yes is bound
+    to (M14.7, ADR 0085 §4). ``does`` is ELA's sentence; ``commits`` how many the repository has
+    not, ``yours`` how many of them were there before ELA began, with the first and the last;
+    ``beyond`` why a policy of the user's is not enough for this one."""
+
+    repository: str
+    private: bool
+    branch: str
+    commit: str
+    does: str
+    commits: int = 0
+    yours: int = 0
+    first: str | None = None
+    last: str | None = None
+    beyond: str | None = None
+
+    def bound(self) -> dict[str, JsonValue]:
+        """What the tool finds again after the yes, or it does nothing."""
+        return {
+            "repository": self.repository,
+            "private": self.private,
+            "branch": self.branch,
+            "commit": self.commit,
+            "does": self.does,
+            "yours": self.yours,
+            "first": self.first,
+            "last": self.last,
+        }
 
 
 class Starts(StrEnum):
@@ -4678,7 +4724,12 @@ class ProjectSession(Protocol):
         self, project: ProjectId, commit: str, there: Sequence[str]
     ) -> bytes | ErrorMetadata:
         """``commit`` and all it needs that a repository with the commits ``there`` has not, as git
-        packs it. **ELA's git makes it, with no network and no key** (ADR 0085 §3)."""
+        packs it. **ELA's git makes it, with no network and no key** (ADR 0085 §3). From here on
+        the work goes on from ``commit``: what may have been sent is not written again."""
+
+    async def wait(self, project: ProjectId, seconds: float) -> ErrorMetadata | None:
+        """Let ``seconds`` go by with the Mac awake; :data:`SESSION_STOPPED` when :meth:`stop` came
+        first."""
 
     async def mark_checked(self, project: ProjectId, commit: str) -> ErrorMetadata | None:
         """The stage that ends with ``commit``, the last work that was taken out, passed its check:

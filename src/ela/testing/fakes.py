@@ -3011,6 +3011,9 @@ class FakeProjectSession:
         self.answers: list[ShortAnswer | ErrorMetadata] = []
         self.questioned: list[tuple[str, str, str]] = []
         self.answering: asyncio.Event | None = None
+        self.waited: list[float] = []
+        self.waiting: asyncio.Event | None = None
+        self.meanwhile: Callable[[], object] | None = None
         self.comes_from: str | ErrorMetadata | None = None
         self.starting: tuple[Workflow, ...] | ErrorMetadata = ()
         self.read_for: list[tuple[str | None, str, str]] = []
@@ -3145,6 +3148,15 @@ class FakeProjectSession:
 
     async def mark_checked(self, project: ProjectId, commit: str) -> ErrorMetadata | None:
         self.checked.append((project, commit))
+        return None
+
+    async def wait(self, project: ProjectId, seconds: float) -> ErrorMetadata | None:
+        """No time goes by here: ``meanwhile`` is what the test makes happen."""
+        self.waited.append(seconds)
+        if self.meanwhile is not None:
+            self.meanwhile()
+        if await self._stopped(project, self.waiting):
+            return ErrorMetadata(code=SESSION_STOPPED, message="stopped")
         return None
 
     async def origin(self, project: ProjectId, source: str) -> str | ErrorMetadata | None:

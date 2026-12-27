@@ -25,7 +25,7 @@ from typing import Final
 
 from ela.infrastructure.machine.fences.diffs import Unread, differences
 from ela.infrastructure.machine.fences.looks import Refused, arrived, seen_of
-from ela.infrastructure.machine.fences.sends import pack_of, to_send, workflows_of
+from ela.infrastructure.machine.fences.sends import descends, pack_of, to_send, workflows_of
 from ela.infrastructure.machine.fences.workshop import GIT, Workshop
 from ela.infrastructure.machine.launcher import Halt
 from ela.ports import (
@@ -49,6 +49,9 @@ CHECKED: Final = "refs/heads/checked"
 """The names of ELA's repository: what the project was when it was copied, the last work that was
 taken out, and — once there is one — the last that **passed its check**: what comes after goes on
 from there, and a stage is not written again under ELA's feet (decision 92)."""
+SENT: Final = "refs/heads/sent"
+"""The last commit that was packed for GitHub (ADR 0085 §6): what comes after goes on from it too.
+ELA never forces a branch, so what may be there already is not written again."""
 BRANCH: Final = "work"
 AWAY: Final = "refs/heads/away"
 """In the copy, and never taken out: what was in no commit when ELA had to stop at once."""
@@ -281,7 +284,11 @@ class Copies:
         return await to_send(self._shop, base, commit, there, at, stop)
 
     async def packed(self, commit: str, there: Sequence[str], stop: Halt) -> bytes:
+        """The pack of it. The name is written first: once a byte may have left, it is late."""
         await self._may_leave(commit, stop)
+        wrong = await self._each((("update-ref", SENT, commit),), stop)
+        if wrong is not None:
+            raise Refused(wrong.code, str(wrong.why))
         return await pack_of(self._shop, commit, there, stop, most=self._most)
 
     async def _may_leave(self, commit: str, stop: Halt) -> str:
@@ -335,6 +342,8 @@ class Copies:
                 # Nothing after it: the copy is there, or somewhere before.
                 there = await self._hands_git(("rev-parse", "--verify", "HEAD^{commit}"), stop)
                 if there.code == 0 and _said(there) == since:
+                    if not await self._after_what_was_sent(names, since, stop):
+                        return _sent_already(names)
                     back = await self._each((("update-ref", WORK, since),), stop)
                     return Taken(since) if back is None else back
                 return _rewritten(names) if there.code == 0 else _refused(("rev-parse",), there)
@@ -402,8 +411,14 @@ class Copies:
         ran = await self._shop.git(goes_on, stop)
         if ran.code != 0:  # 1 is git's «no»; anything else is a git that did not say
             return _rewritten(names) if ran.code == 1 else _refused(goes_on, ran)
+        if not await self._after_what_was_sent(names, commit, stop):
+            return _sent_already(names)
         wrong = await self._each((("update-ref", WORK, commit),), stop)
         return Taken(commit) if wrong is None else wrong
+
+    async def _after_what_was_sent(self, names: Mapping[str, str], commit: str, stop: Halt) -> bool:
+        sent = names.get(SENT)
+        return sent is None or await descends(self._shop, sent, commit, stop)
 
     async def _each(
         self, gestures: tuple[tuple[str, ...], ...], stop: Halt, *, reads: tuple[Path, ...] = ()
@@ -468,6 +483,14 @@ def _rewritten(names: Mapping[str, str]) -> Taken:
         "the last stage that passed its check" if CHECKED in names else "the start of the project"
     )
     return Taken(None, f"the work does not go on from {start}", WORK_REWRITTEN)
+
+
+def _sent_already(names: Mapping[str, str]) -> Taken:
+    why = (
+        f"the commit {names[SENT]} was sent to GitHub, and it cannot be written again: go on from "
+        "it, with new commits on top of it"
+    )
+    return Taken(None, why, WORK_REWRITTEN)
 
 
 def _refused(arguments: tuple[str, ...], ran: Ran) -> Taken:
