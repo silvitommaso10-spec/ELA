@@ -37,7 +37,7 @@ from ela.executive import (
     RunOutcome,
 )
 from ela.permissions import authorization_from_approval, short_id
-from ela.ports import NotAllowedError
+from ela.ports import AuthorizationExhaustedError, NotAllowedError
 from ela.testing.fakes import FakeBell
 from ela.tools.base import check_decision
 from tests.executive.support import World, world
@@ -136,6 +136,19 @@ async def test_after_the_hour_the_question_comes_back_rings_and_the_second_yes_e
     assert done.outcome is RunOutcome.COMPLETED
     assert len(w.tool(NOTE.id).calls) == 1
     assert (await w.engine.graph(task.id)).states[step.id].value == "COMPLETED"
+
+
+async def test_a_second_yes_that_expires_too_says_its_own_length_and_not_the_first_one_s() -> None:
+    """Two yeses to one step, an hour each: the third question is about the second."""
+    w = world()
+    task, _, approval = await asked_on_the_core(w)
+    for _ in range(2):
+        await yes(w, task, approval)
+        w.clock.advance(HOUR)
+        run = await w.runner.run(task.id)
+        assert run.outcome is RunOutcome.WAITING_APPROVAL
+        approval = last(run).approval
+        assert why(approval) == [EXPIRED]
 
 
 async def test_a_grant_already_in_the_store_keeps_its_own_end_and_the_line_says_its_length() -> (
@@ -237,6 +250,29 @@ async def test_a_yes_that_was_only_spent_is_asked_again_without_the_line() -> No
     run = await w.runner.run(task.id)
 
     assert run.outcome is RunOutcome.WAITING_APPROVAL
+    assert why(last(run).approval) is None
+
+
+async def test_a_yes_another_call_spends_at_its_last_instant_is_asked_again_without_the_line(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The other road to a question: the Guardian found the yes good, and ``consume`` did not. The
+    two read one instant, so a yes refused there is spent and never expired: no line, up to the
+    last instant of the hour."""
+    w = world()
+    task, _, approval = await asked_on_the_core(w)
+    await yes(w, task, approval)
+    w.clock.advance(HOUR - INSTANT)
+
+    async def spent_by_another(authorization_id: AuthorizationId, *, now: datetime) -> int:
+        assert now == w.now
+        raise AuthorizationExhaustedError(authorization_id, 1, 1)
+
+    monkeypatch.setattr(w.store, "consume", spent_by_another)
+    run = await w.runner.run(task.id)
+
+    assert run.outcome is RunOutcome.WAITING_APPROVAL
+    assert last(run).decision.outcome is PermissionOutcome.ALLOWED
     assert why(last(run).approval) is None
 
 
