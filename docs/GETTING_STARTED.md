@@ -9724,8 +9724,8 @@ uv run ela task show <id>
 state COMPLETED
 ```
 
-**Alla fine, comunque sia andata**, spegni ELA, torna al branch di prima, e riaccendila **senza** la variabile: con un
-minuto per ogni sì, ELA ti richiederebbe tutto. Lo script lo dice nelle ultime righe.
+**Alla fine, comunque sia andata**, spegni ELA, torna al branch di prima, e riaccendila, se prima era accesa, **senza** la
+variabile: con un minuto per ogni sì, ELA ti richiederebbe tutto. Lo script lo dice nelle ultime righe.
 
 ```
 git checkout -

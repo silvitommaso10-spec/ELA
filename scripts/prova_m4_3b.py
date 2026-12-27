@@ -75,8 +75,9 @@ AT_THE_HEAD: Final = "(head)"
 COMPANION: Final = "COMPANION"
 SAID_NO: Final = "hai risposto no: il resto della prova non avrebbe niente da misurare"
 AFTER: Final = (
-    "Se hai acceso ELA con ELA_AUTHORIZATION_TTL_SECONDS=60, spegnila, torna al branch di prima "
-    "con git checkout -, e riaccendila senza: uv run ela serve"
+    "Alla fine, comunque sia andata: spegni ELA, se l'hai accesa con "
+    "ELA_AUTHORIZATION_TTL_SECONDS=60; torna al branch di prima, con git checkout - e "
+    "uv sync --locked; e riaccendila, se prima era accesa, senza la variabile: uv run ela serve"
 )
 """The last line, whatever the proof said: the variable must not outlive it."""
 

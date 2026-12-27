@@ -17,6 +17,7 @@ import asyncio
 import importlib.util
 import io
 import os
+import re
 import subprocess
 import sys
 from collections.abc import AsyncIterator, Callable
@@ -130,6 +131,18 @@ def test_the_wait_outlasts_the_minute_that_section_41_gives_a_yes() -> None:
 # ----------------------------------------------------------------------------------------
 # The guard of every ``ela task run``
 # ----------------------------------------------------------------------------------------
+
+
+def test_the_last_line_says_what_the_guide_says_at_the_end_in_the_same_order() -> None:
+    module = script()
+    section = module.GUIDE.read_text(encoding="utf-8").split(module.HEADING, 1)[1]
+    end = section.split("**Alla fine, comunque sia andata**", 1)[1].split("\n## ", 1)[0]
+    commands = end.split("```\n")[1].splitlines()
+
+    assert commands == ["git checkout -", "uv sync --locked", "uv run ela serve"]
+    assert commands == re.findall("|".join(map(re.escape, commands)), module.AFTER)
+    for said in (" ".join(end.split()).replace("**", ""), module.AFTER):
+        assert "riaccendila, se prima era accesa, senza la variabile" in said
 
 
 def test_every_task_run_has_its_guard_and_nothing_else_has(monkeypatch: pytest.MonkeyPatch) -> None:

@@ -35,6 +35,7 @@ INDEX_ROW = re.compile(
 REVISED = {
     "0012-authorizations.md": "§2 — il grant scade a `responded_at + ttl`",
     "0038-work-protocol.md": "§11 — un `run` può produrre `AssignmentRefusedError`",
+    "0048-travelling-action.md": "§14 — «180 s con i default» vale finché al sì restano almeno",
     "0062-policies.md": "«e ogni domanda che torna perché il sì è scaduto»",
 }
 """What each revised ADR says on its «Stato:» line, beside the name of this one."""
@@ -105,7 +106,11 @@ def test_the_edge_of_the_hour_is_declared_and_has_no_row_in_the_table_of_the_ans
     assert "](../milestones/M14.1d" not in text(), "its document is not in main: named, not linked"
 
 
-def test_the_adrs_it_revises_carry_the_mark() -> None:
+def test_the_adrs_it_revises_carry_the_mark_and_are_the_ones_it_lists() -> None:
+    listed = text().split("**Righe riviste**", 1)[1].split("\nLe altre conseguenze:", 1)[0]
+
+    found = re.findall(r"^- \*\*ADR (\d{4})\*\*", listed, re.MULTILINE)
+    assert found == [name[:4] for name in REVISED]
     for name, revised in REVISED.items():
         status = " ".join(status_of((ADRS / name).read_text(encoding="utf-8")).split())
         assert "**Rivista da ADR 0090 (M4.3b)** il 2026-12-27" in status, name

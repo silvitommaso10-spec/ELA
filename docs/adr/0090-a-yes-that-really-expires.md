@@ -102,6 +102,8 @@ ADR a cui guardare.
 - **ADR 0012** §2 — «`expires_at = now + ttl`»: `expires_at = responded_at + ttl` (§1).
 - **ADR 0038** §11 — «nessuna richiesta che un chiamante possa fare lo produce», di `AssignmentRefusedError`: una sì, un `run` la cui ora
   finisce fra la spesa del sì e l'offerta. Resta fuori dalla tabella (§4).
+- **ADR 0048** §14 — «180 s con i default», la vita che resta a un'offerta presa all'ultimo istante: non è più il caso peggiore; lo è la fine
+  dell'ora, che ne lascia meno, fino a zero (§4).
 - **ADR 0062** §8 — «La domanda di una capability con `policy_terms`»: si legge «e ogni domanda che torna perché il sì è scaduto» (§2).
 
 Le altre conseguenze:
@@ -109,7 +111,6 @@ Le altre conseguenze:
 - **ADR 0060** §1, «Il modello della domanda è quello dell'esecuzione», diventa vero, e la sua frase non cambia.
 - **ADR 0065** §2: `named` porta anche il modello di una sessione guidata, oltre alla voce di un login e alla dimensione e all'impronta di un
   file da caricare (ADR 0066 §6). Continua a non viaggiare verso un nodo.
-- **ADR 0048** §14: i suoi «180 s con i default» non sono più il caso peggiore; lo è la fine dell'ora (§4).
 - **Una domanda di sessione guidata rimasta aperta da prima di M4.3b**, al sì, fallisce una volta: si rifà il task.
 - **Ogni altro sì** non è legato al modello che la domanda nominava: è in conto a `M16.2`.
 - Nessuna migrazione, nessuna rotta, nessuna variabile e nessuna regola di architettura in più.
