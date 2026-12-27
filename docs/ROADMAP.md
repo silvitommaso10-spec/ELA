@@ -209,6 +209,11 @@ diagnosi, 47894955355, non ha incontrato il caso in 12 317 lanci del browser del
 lo strumento resta acceso nei giri normali della CI, ad aspettarlo. **`M13.4g` ha occorrenze nuove** in quel giro, scritte
 nel suo documento. L'ordine resta quello scritto il 2026-12-04.
 
+***Annotato il 2026-12-27*** (branch `m14.1d-il-caso-peggiore-vero`, blocco 1–21 del revisore): si registra fuori dalla fila
+**`M14.1d`** — il caso peggiore di una chiamata, prenotato sulla finestra intera e tenuto fermo fino a fine mese se l'esito non si
+sa. **Viene dopo la milestone che porta Opus 5.6 e Sonnet 5.6**, che vive sul branch `m14.8-opus-5.6-e-sonnet-5.6` e il cui documento
+qui non c'è ancora, **e prima del blocco 2 di `M15.4`**.
+
 - `M7.1b` — Implementata — Un test senza uno script sulla pila può aprire un socket verso il mondo
 - `M9.2` — Proposta — Le liste che restano scritte a mano
 - `M9.7` — Proposta — Ogni blocco della guida che mostra un'uscita della CLI è confrontato con la CLI
@@ -225,6 +230,7 @@ nel suo documento. L'ordine resta quello scritto il 2026-12-04.
 - `M13.13c` — Implementata — Il browser del profilo che cade allo scaricamento, dal terzo sullo stesso profilo
 - `M13.14b` — Implementata — Il modello sente dire che il gesto chiede sempre, e da M13.14 non è vero
 - `M14.1c` — Implementata — Il caso peggiore senza prezzo: un ramo e un rifiuto che nessun produttore raggiunge
+- `M14.1d` — Proposta — Il caso peggiore vero: una chiamata persa tiene fermi due dollari fino a fine mese
 - **WhatsApp Web con il profilo di ELA**, senza un numero: nessuna milestone finché la causa della barra di
   caricamento ferma non è nota ([ADR 0065](adr/0065-browser-steps.md) §5, punto 9).
 
