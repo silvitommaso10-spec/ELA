@@ -2009,12 +2009,14 @@ class RepositoryNamed(_Fact):
 
 
 class SendingAsked(_Fact):
-    """What goes to GitHub waits for the user's yes, in the task ``task_id``: the approval is of
-    that task's, and the work of the project waits with it."""
+    """What goes to GitHub waits for the user's yes: the question is ``approval_id``, of the task
+    ``task_id``, and the work of the project waits with it. **A task can ask twice**: a yes that was
+    over before it was used is asked again, and that is another question."""
 
     kind: Literal["SENDING_ASKED"] = "SENDING_ASKED"
     trade: LegTrade
     task_id: TaskId
+    approval_id: ApprovalId
 
 
 class SendingRefused(_Fact):

@@ -11,6 +11,7 @@ import pytest
 
 from ela.domain import (
     CAUSES_OF_ELA,
+    ApprovalId,
     ErrorMetadata,
     LegBegan,
     LegTrade,
@@ -212,11 +213,17 @@ def test_each_thing_that_would_leave_for_github_is_a_notice_of_its_own() -> None
     """The yes to a push and the one to its pull request are two: each is about its own fact, and
     what was told of the first says nothing of the second."""
     passed = (*AGREED, NAMED, WRITTEN, *worked(2, "a"), *checked(3, "a"))
-    push = SendingAsked(trade=LegTrade.PUSH, task_id=TaskId(UUID(int=5)))
+    push = SendingAsked(
+        trade=LegTrade.PUSH, task_id=TaskId(UUID(int=5)), approval_id=ApprovalId(UUID(int=7))
+    )
     story = standing(*passed, push)
     first = the(story)
     assert (first.what, first.about) == (NoticeWhat.SENDING, story.events[-1].id)
-    pull = SendingAsked(trade=LegTrade.PULL_REQUEST, task_id=TaskId(UUID(int=6)))
+    pull = SendingAsked(
+        trade=LegTrade.PULL_REQUEST,
+        task_id=TaskId(UUID(int=6)),
+        approval_id=ApprovalId(UUID(int=8)),
+    )
     story = standing(*passed, push, *pushed(4, "a"), pull)
     second = the(story)
     assert (second.about, second.since) == (story.events[-1].id, story.events[-1].at)

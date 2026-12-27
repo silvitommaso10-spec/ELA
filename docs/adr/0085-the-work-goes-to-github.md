@@ -92,13 +92,13 @@ gli argomenti di uno step li legge una funzione sola, e ciò che nominano è un 
 
 Sono **gambe come le altre** (ADR 0084 §6), senza nessuna sessione: un task figlio, un fatto all'inizio e uno alla fine, lo stesso verifier. Non vanno su un nodo: l'archivio e la chiave sono di questo Mac.
 
-**Senza una policy il push chiede, e il progetto aspetta l'utente**: è una gamba che aspetta un sì, e nessuno aspetta con lei. Il fatto `SENDING_ASKED` nomina il task che ha la domanda. **Un sì** lo percorre. **Un no è un fatto**, `SENDING_REFUSED`: il progetto va avanti
+**Senza una policy il push chiede, e il progetto aspetta l'utente**: è una gamba che aspetta un sì, e nessuno aspetta con lei. Il fatto `SENDING_ASKED` nomina la domanda, e il task che la fa. **Un sì** lo percorre. **Un no è un fatto**, `SENDING_REFUSED`: il progetto va avanti
 senza GitHub, e ELA non richiede da sola; lo fa quando l'utente dice di nuovo il repository. **Una domanda a cui nessuno ha risposto in tempo** non è un no, e di notte non si richiede da sé: il progetto aspetta che l'utente dica «vai avanti». **Un «ferma» del suo task è un «ferma» del progetto.** E ciò che l'utente
 cambia nel frattempo — la roadmap, il repository, una chiusura — toglie la domanda con la sua ragione: un sì detto a quella non varrebbe più niente. **Una risposta scritta che nessuno ha sentito**, perché ELA è morta in mezzo, la finisce la stanza dopo un minuto, con le parole che sono nell'archivio: non è un silenzio.
 
 **Un no a rimettere «[in lavoro]» nel titolo (§9) è un no al push**, e la domanda lo dice: senza quella parola il lavoro nuovo uscirebbe sotto un sì che era a un altro. È una scelta di chi ha costruito, 2026-12-27.
 
-**Quella domanda la racconta la suoneria dei progetti, e non quella delle approvazioni** (ADR 0084 §10): è un avviso come gli altri di quel progetto, uno per domanda, e valgono ciò che l'utente ha chiesto, il giudizio e la notte. Prima suonava l'executor per ogni approvazione, senza sapere di chi fosse. **Un progetto chiuso al telefono
+**Quella domanda la racconta la suoneria dei progetti, e non quella delle approvazioni** (ADR 0084 §10): è un avviso come gli altri di quel progetto, uno per domanda, e valgono ciò che l'utente ha chiesto, il giudizio e la notte. **Una domanda che torna è un'altra domanda** (decisione 187): se un sì è scaduto prima di essere usato, lo stesso task richiede, con un'altra approvazione, e la suoneria lo dice di nuovo; la stessa, guardata dieci volte, resta un fatto e un avviso. Prima suonava l'executor per ogni approvazione, senza sapere di chi fosse. **Un progetto chiuso al telefono
 non suona e là non si vede** (decisione 158): la domanda è sulla console.
 
 **Al telefono, e da una console lontana, quella domanda si legge intera, com'è sul Mac** (decisione 168). Il task di un progetto è `LOCAL_ONLY`, come ogni task che ELA crea per sé, e di quelli da fuori si vedono l'id, il rischio e le ore (ADR 0043 §6): questa è la sola eccezione, e vale per un progetto che chi
@@ -175,7 +175,7 @@ Fatti aggiunti:
 | Fatto | Di chi | Che cosa dice |
 |---|---|---|
 | `REPOSITORY_NAMED` | dell'utente | dove va il lavoro, o da nessuna parte (§1) |
-| `SENDING_ASKED` | di ELA | che cosa si è chiesto, e il task che ha la domanda (§2) |
+| `SENDING_ASKED` | di ELA | che cosa si è chiesto, la domanda, e il task che la fa: uno per domanda, anche quando lo stesso task richiede (§2) |
 | `SENDING_REFUSED` | di ELA, dalla risposta dell'utente | a che cosa ha detto di no: al push, e il progetto va avanti senza GitHub; alla sola pull request, e il lavoro continua a uscire senza |
 | `WORK_PUSHED` | di ELA | il commit che è là, se il repository era privato, quanti commit dell'utente sono usciti con lui, la pull request che era aperta, che cosa diceva il suo titolo e se era di ELA, fino a quando vale la chiave |
 | `PULL_REQUEST_SET` | di ELA | il numero, se è nuova e al posto di quale, che cosa dice il titolo, se è di ELA, e se non è più aperta (§6) |
@@ -290,5 +290,5 @@ contratti di import-linter restano **sedici**, le identità del middleware **sei
 - **Un file grande si guarda in un colpo solo**: misurato, fino a un decimo di secondo per milione di byte, e ne può avere cinquanta milioni. Fra un file e l'altro ELA fa il resto; durante uno così grande sta ferma qualche secondo.
 - **Una domanda dice perché nessuna policy la copre, policy per policy, con i loro id brevi** (ADR 0062). Su un telefono, sotto la domanda di un progetto aperto, può esserci l'id di una policy che è di uno chiuso: dice che una policy c'è, e non di chi.
 - **Un sì dal telefono che arriva mentre al Mac si chiude il progetto al telefono** vale, se era già là: chiudere non riprende ciò che è stato detto.
-- **Un sì che scade prima di essere usato** si richiede; che oggi una scadenza non arrivi quando dovrebbe è di M4.3b, su un branch suo.
+- **Un sì che scade prima di essere usato** si richiede, e la domanda dice perché torna, su tutte le superfici (decisione 188); che oggi una scadenza non arrivi quando dovrebbe è di M4.3b, su un branch suo. **Con l'ora vera non è provato**: qui l'ora di un sì parte da quando lo si usa, e i test costruiscono a mano le due approvazioni. Si prova quando i due branch si incontrano.
 - **Il branch porta l'id del progetto**, e chi legge quel repository lo vede. Un id non apre niente.

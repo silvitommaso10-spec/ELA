@@ -840,22 +840,36 @@ class ProjectRoom:
     async def _asks(
         self, project: Project, move: Leg, task: TaskId, before: tuple[ProjectEvent, ...]
     ) -> bool:
-        """The leg waits for the user's yes: a fact names its task, once. **What they said while it
-        was being asked may have taken its reason away**: then the question goes with it."""
+        """The leg waits for the user's yes, and a fact says so. **What they said while it was being
+        asked may have taken its reason away**: then the question goes with it."""
         self._asked[task] = project.id
         events = await self._facts(project.id)
         if over_with(events[len(before) :]):
             await self._taken_back(task, _TAKEN_AWAY)
             return True
-        waits = sending_asked(events)
-        if waits is None or waits.task_id != task:
-            fact = SendingAsked(trade=move.trade, task_id=task)
-            await self._legs.note(project.id, fact, task_id=str(task), trade=move.trade.value)
+        question = (await self._approvals.for_task(task))[-1]
+        await self._says_it_asks(project.id, move.trade, question, sending_asked(events))
         if await self._next(project.id) != NeedsUser(Needed.SENDING):
             await self._taken_back(task, _TAKEN_AWAY)
             return True
         self._wait(project.id, self._clock.now() + LOOK_AGAIN)
         return False
+
+    async def _says_it_asks(
+        self, project_id: ProjectId, trade: LegTrade, question: Approval, said: SendingAsked | None
+    ) -> None:
+        """**One question, one fact, one notice**, however many times it is looked at (decision
+        187): the fact names the question, because the same task may ask again."""
+        if said is not None and said.approval_id == question.id:
+            return
+        fact = SendingAsked(trade=trade, task_id=question.task_id, approval_id=question.id)
+        await self._legs.note(
+            project_id,
+            fact,
+            task_id=str(question.task_id),
+            approval_id=str(question.id),
+            trade=trade.value,
+        )
 
     async def _answered(self, project: Project) -> bool:
         """What became of the question about GitHub: a yes is walked, a no is a fact, and one that
@@ -878,6 +892,7 @@ class ProjectRoom:
         if task.state is TaskState.WAITING_APPROVAL:
             now, until = self._clock.now(), answers[-1].expires_at
             if until is None or until > now:
+                await self._says_it_asks(project.id, move.trade, answers[-1], asked)
                 self._wait(project.id, now + LOOK_AGAIN)
                 return False
             await self._legs.never_began(project, move, _UNANSWERED)

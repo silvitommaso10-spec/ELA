@@ -12,6 +12,7 @@ import pytest
 
 from ela.domain import (
     LINE_CHARS,
+    ApprovalId,
     LegTrade,
     ProjectFact,
     QuestionCause,
@@ -355,7 +356,9 @@ def test_where_ela_left_its_branch_is_known_however_often_it_was_named() -> None
 
 
 def test_the_last_that_was_asked_waits_until_something_answers_it() -> None:
-    asked = SendingAsked(trade=LegTrade.PUSH, task_id=TaskId(UUID(int=5)))
+    asked = SendingAsked(
+        trade=LegTrade.PUSH, task_id=TaskId(UUID(int=5)), approval_id=ApprovalId(UUID(int=6))
+    )
     assert sending_asked(events((NAMED, asked))) == asked
     assert sending_asked(events((NAMED, asked, *leg(1, LegTrade.PUSH)))) is None
     assert sending_asked(events((NAMED,))) is None

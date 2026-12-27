@@ -13,6 +13,7 @@ from uuid import UUID, uuid4
 import pytest
 
 from ela.domain import (
+    ApprovalId,
     ApprovalStatus,
     Authorization,
     AuthorizationId,
@@ -169,8 +170,8 @@ async def test_nothing_leaves_before_the_yes_and_the_question_says_what_would() 
     project, task = await asking(this)
     assert this.host.did == [] and await move_of(this, project) == ASKS
     asked = await this.last(project, SendingAsked)
-    assert asked.task_id == task.id
     (question,) = await this.w.approvals.for_task(task.id)
+    assert (asked.task_id, asked.approval_id) == (task.id, question.id)
     branch = f"ela/{project}"
     assert question.targets == (f"projects/{project}", "github.com/me/page", branch)
     said: Any = question.metadata["asked"]
@@ -530,6 +531,106 @@ async def test_the_question_of_a_project_closed_to_the_phone_does_not_ring_there
     assert this.bell.said[said:] == [] and this.phone is not None and this.phone.rung == []
 
 
+async def comes_back(this: Rig, project: ProjectId, task: Task) -> list[Any]:
+    """**A precondition built by hand, and not one that happens today** (decision 187): the user
+    said yes, that yes was over before it was used, and the same task asks again. Here the hour of a
+    yes begins with the run that uses it, so none is over in the queue: the grant is written as the
+    run would, and the clock goes past it. What is real is what follows, two approvals of one task
+    in the store. With the hour of the answer it is proved when M4.3b and this branch meet."""
+    (one,) = await this.w.approvals.for_task(task.id)
+    said = await this.w.approvals.respond(
+        one.id, status=ApprovalStatus.GRANTED, responded_by=TOMMASO.id, now=this.w.now
+    )
+    now = await this.w.engine.approve(task.id, said)
+    (step,) = (await this.w.engine.graph(task.id)).graph.steps.values()
+    held = this.w.executor
+    await held._grant(said, now, step, github_push(), this.w.now)  # noqa: SLF001
+    this.w.clock.advance(held._authorization_ttl * 2)  # noqa: SLF001
+    this.room.wake(project)
+    await this.quiet()
+    assert (await waits(this, project)).id == task.id, "the task is the same"
+    both = list(await this.w.approvals.for_task(task.id))
+    assert [one.status for one in both] == [ApprovalStatus.GRANTED, ApprovalStatus.PENDING]
+    return both
+
+
+async def asked_of(this: Rig, project: ProjectId) -> list[Any]:
+    facts = await this.facts(project)
+    return [one.approval_id for one in facts if isinstance(one, SendingAsked)]
+
+
+async def test_a_question_that_comes_back_is_another_question_and_rings_again() -> None:
+    """Decision 187: it came back in silence, because its fact named the task and not the
+    approval, and the notice of that fact had been given."""
+    this = there()
+    project = await this.chosen()
+    await this.says(project, HERE)
+    rung = len(this.bell.said)
+    this.sessions.answers = [ShortAnswer("NOW - aspetta il suo sì", "0.01")] * 2
+    await this.yes(project)
+    before, now = await comes_back(this, project, await waits(this, project))
+    assert await asked_of(this, project) == [before.id, now.id]
+    first, second = await noticed(this, project)
+    assert (first.outcome, second.outcome) == (NoticeOutcome.RANG, NoticeOutcome.RANG)
+    assert first.about != second.about
+    assert this.bell.said[rung:] == ["project_waits_for_you"] * 2
+    assert this.phone is not None and this.phone.rung == []
+    for _ in range(10):
+        await this.later(minutes=1)
+    assert await asked_of(this, project) == [before.id, now.id], "one question, one fact"
+    assert len(await noticed(this, project)) == 2, "and one notice"
+    assert this.bell.said[rung:] == ["project_waits_for_you"] * 2
+
+
+async def test_a_question_that_comes_back_while_somebody_else_walks_its_task_is_told_too() -> None:
+    """Who runs the task by hand makes it ask again out of the walks of the room, which finds it."""
+    this = there()
+    project, task = await asking(this)
+    (before,) = await this.w.approvals.for_task(task.id)
+    again = before.model_copy(update={"id": ApprovalId(uuid4())})
+    await this.w.approvals.respond(
+        before.id, status=ApprovalStatus.GRANTED, responded_by=TOMMASO.id, now=this.w.now
+    )
+    await this.w.approvals.add(again)  # built by hand, as above
+    for _ in range(3):
+        await this.later(minutes=1)
+    assert await asked_of(this, project) == [before.id, again.id]
+    assert len(await noticed(this, project)) == 2
+
+
+@pytest.mark.parametrize(
+    ("said", "outcome", "reason"),
+    [
+        ("tonight", NoticeOutcome.LATER, NoticeReason.ASKED),
+        ("closed", NoticeOutcome.KEPT, NoticeReason.NO_PHONE),
+    ],
+)
+async def test_what_holds_for_a_notice_holds_for_a_question_that_comes_back(
+    said: str, outcome: NoticeOutcome, reason: NoticeReason
+) -> None:
+    this = there()
+    project, task = await asking(this)
+    rung = len(this.bell.said)
+    wish = NoticeWish(rings=None, quiet_until=this.w.now + timedelta(hours=8))
+    quiet = NoticeWished(words="stanotte no", wish=wish, by=TOMMASO.id)
+    await this.says(project, PhoneSet(open=False, by=TOMMASO.id) if said == "closed" else quiet)
+    await comes_back(this, project, task)
+    _, again = await noticed(this, project)
+    assert (again.outcome, again.reason) == (outcome, reason)
+    assert this.bell.said[rung:] == [] and this.phone is not None and this.phone.rung == []
+
+
+@pytest.mark.parametrize("fact", [HALTED, RepositoryNamed(repository=None, by=TOMMASO.id)])
+async def test_what_takes_the_question_away_takes_the_one_that_is_there_now(fact: Any) -> None:
+    this = there()
+    project, task = await asking(this)
+    _, now = await comes_back(this, project, task)
+    await this.says(project, fact)
+    assert (await this.w.repository.get(task.id)).state is TaskState.CANCELLED
+    assert this.host.did == [] and await move_of(this, project) != ASKS
+    assert (await asked_of(this, project))[-1] == now.id
+
+
 # The checks, and the end -------------------------------------------------------------------------
 
 
@@ -748,7 +849,8 @@ async def test_what_was_asked_is_not_what_comes_next_any_more(
     project, task = await asking(this)
     this.sessions.commits = [TakenWork(commit("2"))]
     again = this.reborn()
-    asked = SendingAsked(trade=LegTrade.PULL_REQUEST, task_id=task.id)
+    (one,) = await this.w.approvals.for_task(task.id)
+    asked = SendingAsked(trade=LegTrade.PULL_REQUEST, task_id=task.id, approval_id=one.id)
     await again.room._legs.note(project, asked)  # noqa: SLF001
     await again.room.at_start()
     await again.quiet()
