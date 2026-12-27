@@ -209,11 +209,19 @@ diagnosi, 47894955355, non ha incontrato il caso in 12 317 lanci del browser del
 lo strumento resta acceso nei giri normali della CI, ad aspettarlo. **`M13.4g` ha occorrenze nuove** in quel giro, scritte
 nel suo documento. L'ordine resta quello scritto il 2026-12-04.
 
+***Annotato il 2026-12-27*** (decisione 1 del branch `m9.8-le-attese`): **`M9.8` passa davanti**, perché due dei
+suoi test sono stati rossi per l'attesa che eredita — la regola del 2026-11-17, qui sopra —, tutti e due su macOS: nel giro
+48687338529, a `026ab69`, e nel giro 52134186879, a `3e740c6`, dove il test è rimasto appeso fino al limite del job. Quando si
+scrive il codice lo dice il suo documento.
+**Si registra fuori dalla fila `M9.12`**: la regola per le attese nuove, le letture dell'uscita prima dello stato e il costo dei
+test di M13.9. Si apre quando `M13.11` e `M14.7` sono in `main`.
+
 - `M7.1b` — Implementata — Un test senza uno script sulla pila può aprire un socket verso il mondo
 - `M9.2` — Proposta — Le liste che restano scritte a mano
 - `M9.7` — Proposta — Ogni blocco della guida che mostra un'uscita della CLI è confrontato con la CLI
 - `M9.8` — Proposta — Le attese che nessun elenco conosceva
 - `M9.9` — Implementata — Il log dei lanci: un lancio del browser che non arriva dice dove si è fermato
+- `M9.12` — Proposta — La regola delle attese nuove, le letture dell'uscita, e il costo dei test di M13.9
 - `M10.3b` — Implementata — Una riga che `ela init` scrive, tolto il `#`, ferma l'avvio
 - `M13.3b` — Implementata — Un merge in main il cui titolo non comincia con Merge: il test non lo vede
 - `M13.4d` — Proposta — Lo shell del browser vuoto gira senza il sandbox di Chromium
