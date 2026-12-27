@@ -317,7 +317,7 @@ async def test_on_the_core_the_tool_refuses_the_yes_is_spent_and_nothing_is_done
 async def test_an_hour_that_ends_before_the_offer_raises_and_the_next_run_asks(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """The one request that raises :class:`AssignmentRefusedError` (it revises ADR 0038 §12): the
+    """The one request that raises :class:`AssignmentRefusedError` (it revises ADR 0038 §11): the
     API does not translate it, and it is a 500."""
     w = world()
     remote = await w.remote()

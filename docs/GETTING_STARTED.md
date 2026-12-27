@@ -1348,8 +1348,9 @@ asks                  fs.write on ELA/prova.md for step …: fs.write requires a
 ```
 
 Due scadenze, e ciascuna dice di chi è: `question expires` è fin quando la domanda si può ancora
-rispondere, `grant if you say yes` è quanto vive il permesso che il sì farà nascere — un uso, per
-un'ora col default di `ELA_AUTHORIZATION_TTL_SECONDS`.
+rispondere, `grant if you say yes` è quanto vive il permesso che il sì farà nascere — un uso, entro
+un'ora **dal tuo sì**, col default di `ELA_AUTHORIZATION_TTL_SECONDS`. Passata l'ora senza che lo step
+sia ripartito, il `run` dopo te lo richiede, e la domanda lo dice nella riga `why I ask` (la sezione 41).
 
 Le due righe da guardare sono `file` e `does`: il **percorso risolto per esteso** —
 `/Users/tu/Documenti/ELA/prova.md`, non `ELA/prova.md` — e che cosa il sì farà. Quei due fatti li
