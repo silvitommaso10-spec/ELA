@@ -181,10 +181,12 @@ __all__ = [
     "ProviderResultId",
     "ProviderStatus",
     "ProviderUsage",
+    "PullRequestSet",
     "QUESTION_SOURCES",
     "Question",
     "QuestionCause",
     "QuestionId",
+    "REPOSITORY_PATTERN",
     "RawCapture",
     "RawHeardSegment",
     "RawHeardToken",
@@ -194,13 +196,19 @@ __all__ = [
     "RawTextLine",
     "RawTranscript",
     "RecordsForgotten",
+    "RemoteChecked",
+    "RemoteSays",
+    "RepositoryNamed",
     "Reservation",
     "RiskLevel",
     "SAID_CHARS",
+    "SILENT",
     "SOURCE_CHARS",
     "SOURCE_FIELDS",
     "STAGES_MOST",
     "STAGE_CHARS",
+    "SendingAsked",
+    "SendingRefused",
     "SensorCause",
     "SensorName",
     "SensorState",
@@ -214,6 +222,7 @@ __all__ = [
     "StepId",
     "StepState",
     "SystemPermission",
+    "TO_GITHUB",
     "Task",
     "TaskEvent",
     "TaskEventId",
@@ -225,6 +234,8 @@ __all__ = [
     "TestsRan",
     "UserIntent",
     "UtcDatetime",
+    "WholeApproved",
+    "WorkPushed",
     "WorstCase",
     "amount",
     "ela_home",
@@ -1592,6 +1603,10 @@ class QuestionCause(StrEnum):
     """ELA's: the same stage did not get to its end after its tries."""
     CHECK_FAILED = "CHECK_FAILED"
     """ELA's: a check said no twice, or the work touches what something else starts by itself."""
+    BRANCH_MOVED = "BRANCH_MOVED"
+    """ELA's: its branch on GitHub is not where it left it (ADR 0085 §6)."""
+    CHECKS_SILENT = "CHECKS_SILENT"
+    """ELA's: the checks on GitHub said neither yes nor no (ADR 0085 §8)."""
 
 
 CAUSES_OF_ELA: Final = frozenset(
@@ -1600,6 +1615,8 @@ CAUSES_OF_ELA: Final = frozenset(
         QuestionCause.LOOK,
         QuestionCause.STUCK,
         QuestionCause.CHECK_FAILED,
+        QuestionCause.BRANCH_MOVED,
+        QuestionCause.CHECKS_SILENT,
     }
 )
 """The questions ELA asks in its own words. The words of every other are a session's."""
@@ -1665,6 +1682,10 @@ _Name = Annotated[str, Field(min_length=1, max_length=NAME_MAX_LENGTH)]
 _Line = Annotated[str, Field(min_length=1, max_length=LINE_CHARS)]
 _Said = Annotated[str, Field(max_length=SAID_CHARS)]
 _Commit = Annotated[str, Field(pattern=r"^[0-9a-f]{40}([0-9a-f]{24})?$")]
+REPOSITORY_PATTERN: Final = r"^[A-Za-z0-9][A-Za-z0-9-]{0,38}/[.]?[A-Za-z0-9_-][A-Za-z0-9._-]{0,98}$"
+"""``owner/name``, as GitHub writes them. Never an address: the host is always the same one, and ELA
+writes it (M14.7, ADR 0085 §1)."""
+_Repository = Annotated[str, Field(pattern=REPOSITORY_PATTERN)]
 
 
 class ProjectStage(_DomainModel):
@@ -1731,6 +1752,17 @@ class LegTrade(StrEnum):
     CHECK = "CHECK"
     """The check of a stage: its tests, and a session that did not write the code, which reads and
     says yes or no. It writes nothing."""
+    PUSH = "PUSH"
+    """ELA sends its branch to the repository the user named (ADR 0085). No session is in this one,
+    nor in the two after."""
+    PULL_REQUEST = "PULL_REQUEST"
+    """ELA opens the pull request of that branch, or changes the words of its own on it."""
+    CHECKS = "CHECKS"
+    """ELA waits for what the checks on GitHub say of a commit, and reads it."""
+
+
+TO_GITHUB: Final = frozenset({LegTrade.PUSH, LegTrade.PULL_REQUEST, LegTrade.CHECKS})
+"""The trades of what is done on GitHub, by ELA alone."""
 
 
 class PlanWindow(_DomainModel):
@@ -1953,6 +1985,106 @@ class StageClosed(_Fact):
     kind: Literal["STAGE_CLOSED"] = "STAGE_CLOSED"
     stage: Annotated[int, Field(ge=1)]
     commit: _Commit
+
+
+class RepositoryNamed(_Fact):
+    """The user said which repository of GitHub the work goes to, or — with ``None`` — that it goes
+    to none (M14.7, ADR 0085 §1). From one of these on, what was asked and refused before is
+    over."""
+
+    kind: Literal["REPOSITORY_NAMED"] = "REPOSITORY_NAMED"
+    repository: _Repository | None
+    by: _Name
+
+
+class SendingAsked(_Fact):
+    """What goes to GitHub waits for the user's yes, in the task ``task_id``: the approval is of
+    that task's, and the work of the project waits with it."""
+
+    kind: Literal["SENDING_ASKED"] = "SENDING_ASKED"
+    trade: LegTrade
+    task_id: TaskId
+
+
+class SendingRefused(_Fact):
+    """The user said no to it. ELA does not ask again by itself: it does when they name the
+    repository again."""
+
+    kind: Literal["SENDING_REFUSED"] = "SENDING_REFUSED"
+    trade: LegTrade
+    by: _Name
+
+
+class WorkPushed(_Fact):
+    """``commit`` is on GitHub, at the end of ELA's branch. ``private`` is how the repository was
+    when it left, ``yours`` how many commits of the user's own went out with it, and
+    ``pull_request`` the number of the open one of that branch, if there was one."""
+
+    kind: Literal["WORK_PUSHED"] = "WORK_PUSHED"
+    repository: _Repository
+    branch: _Name
+    commit: _Commit
+    private: bool
+    yours: Annotated[int, Field(ge=0)] = 0
+    pull_request: Annotated[int, Field(ge=1)] | None = None
+    key_until: UtcDatetime | None = None
+
+
+class PullRequestSet(_Fact):
+    """The pull request of ELA's branch: ``opened`` by this leg, or found; with ``ready`` its title
+    does not say any more that the work goes on. ``before`` is the number of the one that was closed
+    or merged, when this took its place. **With** ``open`` **false it is not open any more**, and
+    nothing was changed of it."""
+
+    kind: Literal["PULL_REQUEST_SET"] = "PULL_REQUEST_SET"
+    repository: _Repository
+    pull_request: Annotated[int, Field(ge=1)]
+    opened: bool
+    ready: bool
+    before: Annotated[int, Field(ge=1)] | None = None
+    open: bool = True
+
+
+class RemoteSays(StrEnum):
+    """What the checks on GitHub said of a commit (ADR 0085 §8). **The first is the only yes, and
+    the second the only no.**"""
+
+    PASSED = "PASSED"
+    FAILED = "FAILED"
+    ABSENT = "ABSENT"
+    """There are none: no workflow of the commit starts there, or none of them did anything."""
+    NOT_STARTED = "NOT_STARTED"
+    """There is a workflow that starts there, and no run of it appeared in the time ELA waits."""
+    NOT_FINISHED = "NOT_FINISHED"
+    """They were still going when the hour was over."""
+    UNDECIDED = "UNDECIDED"
+    """They ended without a yes and without a no: cancelled, or waiting for somebody."""
+
+
+SILENT: Final = frozenset({RemoteSays.NOT_STARTED, RemoteSays.NOT_FINISHED, RemoteSays.UNDECIDED})
+"""Neither a yes nor a no: ELA stops, and the user says."""
+
+
+class RemoteChecked(_Fact):
+    """What the checks on GitHub said of ``commit``, read from the runs of that very commit. ``why``
+    is ELA's sentence; ``failed`` names, for a no, each job and step that did not pass: words of the
+    project's. ``absent`` says what did not start, and why."""
+
+    kind: Literal["REMOTE_CHECKED"] = "REMOTE_CHECKED"
+    commit: _Commit
+    says: RemoteSays
+    why: Annotated[str, Field(min_length=1, max_length=STAGE_CHARS)]
+    failed: tuple[_Line, ...] = ()
+    absent: tuple[_Line, ...] = ()
+
+
+class WholeApproved(_Fact):
+    """The user read the whole diff of the project up to ``commit``, and said yes to it: **to that
+    commit, and to nothing after it**. The merge is theirs, on GitHub."""
+
+    kind: Literal["WHOLE_APPROVED"] = "WHOLE_APPROVED"
+    commit: _Commit
+    by: _Name
 
 
 class RecordsForgotten(_Fact):
@@ -2205,6 +2337,13 @@ ProjectFact = Annotated[
     | NoticeSaid
     | NoticeWished
     | NoticeWishDropped
+    | RepositoryNamed
+    | SendingAsked
+    | SendingRefused
+    | WorkPushed
+    | PullRequestSet
+    | RemoteChecked
+    | WholeApproved
     | RecordsForgotten,
     Field(discriminator="kind"),
 ]

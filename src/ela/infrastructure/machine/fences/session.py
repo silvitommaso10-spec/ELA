@@ -64,6 +64,7 @@ from ela.infrastructure.machine.fences.login import is_kept, kept_at
 from ela.infrastructure.machine.fences.looks import Refused, found, from_here
 from ela.infrastructure.machine.fences.pictures import kept, taken
 from ela.infrastructure.machine.fences.records import forgotten
+from ela.infrastructure.machine.fences.sends import origin_of
 from ela.infrastructure.machine.fences.shown import visible
 from ela.infrastructure.machine.fences.signs import Signs
 from ela.infrastructure.machine.fences.starter import SANDBOX_EXEC, profile_text
@@ -88,6 +89,8 @@ from ela.ports import (
     ProjectLeg,
     ShortAnswer,
     TakenWork,
+    ToSend,
+    Workflow,
     WorkSeen,
 )
 
@@ -258,6 +261,34 @@ class FencedProjectSession:
         return _wrong(
             await self._gesture(project, lambda stop: _committed(copies.mark_checked(commit, stop)))
         )
+
+    async def origin(self, project: ProjectId, source: str) -> str | ErrorMetadata | None:
+        shop = self._workshop(project)
+
+        async def looked(stop: _Stop) -> str | None:
+            return await origin_of(shop, from_here(source), stop)
+
+        return await self._gesture(project, looked, prepared=True)
+
+    async def workflows(
+        self, project: ProjectId, commit: str | None, branch: str, base: str
+    ) -> tuple[Workflow, ...] | ErrorMetadata:
+        copies = self._copies(project)
+        return await self._gesture(
+            project, lambda stop: copies.workflows(commit, branch, base, stop)
+        )
+
+    async def to_send(
+        self, project: ProjectId, commit: str, there: Sequence[str], at: str | None
+    ) -> ToSend | ErrorMetadata:
+        copies = self._copies(project)
+        return await self._gesture(project, lambda stop: copies.to_send(commit, there, at, stop))
+
+    async def packed(
+        self, project: ProjectId, commit: str, there: Sequence[str]
+    ) -> bytes | ErrorMetadata:
+        copies = self._copies(project)
+        return await self._gesture(project, lambda stop: copies.packed(commit, there, stop))
 
     async def try_out(
         self, project: ProjectId, commit: str, commands: Sequence[str]
@@ -857,6 +888,24 @@ class NoProjects:
         return self._error
 
     async def mark_checked(self, project: ProjectId, commit: str) -> ErrorMetadata | None:
+        return self._error
+
+    async def origin(self, project: ProjectId, source: str) -> str | ErrorMetadata | None:
+        return self._error
+
+    async def workflows(
+        self, project: ProjectId, commit: str | None, branch: str, base: str
+    ) -> tuple[Workflow, ...] | ErrorMetadata:
+        return self._error
+
+    async def to_send(
+        self, project: ProjectId, commit: str, there: Sequence[str], at: str | None
+    ) -> ToSend | ErrorMetadata:
+        return self._error
+
+    async def packed(
+        self, project: ProjectId, commit: str, there: Sequence[str]
+    ) -> bytes | ErrorMetadata:
         return self._error
 
     async def stop(self, project: ProjectId) -> bool:

@@ -133,6 +133,7 @@ __all__ = [
     "AuthorizationStore",
     "AuthorizingGuardianPort",
     "BATTERY_LOW",
+    "BRANCH_MOVED",
     "BROWSER_EXPECT_VISIBLE",
     "BROWSER_LOGIN_FORM_GONE",
     "Bell",
@@ -149,6 +150,7 @@ __all__ = [
     "CapabilityRegistryPort",
     "Captured",
     "Clock",
+    "CodeHost",
     "Command",
     "CommandLauncher",
     "CoreUnanswered",
@@ -176,6 +178,9 @@ __all__ = [
     "FormField",
     "Forwarded",
     "FoundFolder",
+    "GITHUB_BUSY",
+    "GITHUB_KEY",
+    "GITHUB_REFUSED",
     "GUIDED_CACHE",
     "GUIDED_CAP_BELOW_ONE_CALL",
     "GUIDED_COST",
@@ -306,6 +311,9 @@ __all__ = [
     "ROUTING_UNKNOWN_PROVIDER",
     "ROUTING_UNKNOWN_TASK_TYPE",
     "Ran",
+    "RemotePull",
+    "RemoteRepository",
+    "RemoteRun",
     "RoutingError",
     "SESSION_BROKE",
     "SESSION_SILENT",
@@ -344,6 +352,7 @@ __all__ = [
     "ShownEntry",
     "SiteUnreachable",
     "SpeechPort",
+    "Starts",
     "StopPoint",
     "THE_CORE",
     "TYPE_NAME_MOST",
@@ -356,6 +365,7 @@ __all__ = [
     "ToolPort",
     "ToolRegistryPort",
     "ToolStopped",
+    "ToSend",
     "UNANSWERED_BEFORE",
     "UNANSWERED_STATUS",
     "UNANSWERED_TIMEOUT",
@@ -387,6 +397,7 @@ __all__ = [
     "WaitingPage",
     "WireCode",
     "WorkSeen",
+    "Workflow",
     "at_a_site",
     "audited_numbers",
     "check_answer",
@@ -4327,18 +4338,34 @@ NAMES_TAKEN: Final = "project.names_taken"
 """The folder has files of its own where ELA would write the goal and the roadmap."""
 FOLDER_CHANGED: Final = "project.folder_changed"
 """What in the folder speaks to Claude Code is not what the user was shown when they said yes."""
+GITHUB_KEY: Final = "project.github_key"
+"""There is no key for GitHub, or ELA does not use the one there is — its file is open to others,
+its shape is of the old ones that open everything —, or GitHub does not take it (M14.7, ADR 0085
+§3)."""
+GITHUB_REFUSED: Final = "project.github_refused"
+"""GitHub, or a rule of ELA's before it, does not let the work go there: ``message`` says which
+(ADR 0085 §5)."""
+GITHUB_BUSY: Final = "project.github_busy"
+"""GitHub answers that it cannot now: ELA tries again by itself."""
+BRANCH_MOVED: Final = "project.branch_moved"
+"""ELA's branch on GitHub is not where ELA left it: nothing is taken from there, nothing is merged
+and nothing is forced (ADR 0085 §6)."""
 PROJECT_UNREADABLE: Final = "project.unreadable"
 """What happened to a project, or a question of it, is not something this ELA can read: a newer one
 wrote it. It is no end of a leg, because none begins (M14.7, ADR 0084 §7)."""
 PROJECT_CODES: Final = frozenset(
     {
         BATTERY_LOW,
+        BRANCH_MOVED,
         COPY_NOT_MADE,
         DISK_FULL,
         ELA_ITSELF,
         FENCE_NOT_HELD,
         FOLDER_CHANGED,
         FROM_OUTSIDE,
+        GITHUB_BUSY,
+        GITHUB_KEY,
+        GITHUB_REFUSED,
         LIMITS_REACHED,
         LOGIN_EXPIRED,
         MODEL_GONE,
@@ -4505,6 +4532,42 @@ class WorkSeen:
 
 
 @dataclass(frozen=True, slots=True)
+class ToSend:
+    """What would leave with a commit, for a repository that has some already (M14.7, ADR 0085 §4),
+    read from ELA's own repository. ``commits`` is how many it has not, and ``yours`` how many of
+    those were there **before ELA began**: ``first`` and ``last`` are the ends of them. ``keys``
+    names the commits of yours that carry the shape of a key, in a file, in a name or in their
+    words. ``goes_on`` is whether the commit goes on from where the branch is."""
+
+    commits: int
+    yours: int = 0
+    first: str | None = None
+    last: str | None = None
+    keys: tuple[str, ...] = ()
+    goes_on: bool = True
+
+
+class Starts(StrEnum):
+    """Whether something starts by itself, as far as one can say by reading."""
+
+    YES = "yes"
+    PERHAPS = "perhaps"
+    """It depends on which files a commit touches, or ELA cannot read it."""
+    NO = "no"
+
+
+@dataclass(frozen=True, slots=True)
+class Workflow:
+    """A workflow of a commit, and whether GitHub starts it for ELA's branch: at a push of it, and
+    at its pull request. ``secrets`` are the names of the ones it is given."""
+
+    path: str
+    push: Starts
+    pull_request: Starts
+    secrets: tuple[str, ...] = ()
+
+
+@dataclass(frozen=True, slots=True)
 class FileDiff:
     """What changed in one file. ``text`` obeys no attribute of the project's, and has no character
     one cannot see; ``left_out`` counts the lines of it that are not here. ``binary`` is ELA's
@@ -4595,6 +4658,28 @@ class ProjectSession(Protocol):
         """What changed from the last commit that was checked — from the start of the project, with
         ``whole`` — to ``commit``, or to the last work that was taken out."""
 
+    async def origin(self, project: ProjectId, source: str) -> str | ErrorMetadata | None:
+        """The ``owner/name`` on GitHub that the folder ``source`` calls its origin, or ``None``:
+        only read, and only proposed to the user."""
+
+    async def workflows(
+        self, project: ProjectId, commit: str | None, branch: str, base: str
+    ) -> tuple[Workflow, ...] | ErrorMetadata:
+        """The workflows of ``commit`` — of the last work there is, with ``None`` — and whether they
+        start for ``branch`` and for its pull request into ``base``."""
+
+    async def to_send(
+        self, project: ProjectId, commit: str, there: Sequence[str], at: str | None
+    ) -> ToSend | ErrorMetadata:
+        """What would leave with ``commit``, the last that was marked or taken out, for a repository
+        that has the commits ``there`` already, and where the branch is ``at``."""
+
+    async def packed(
+        self, project: ProjectId, commit: str, there: Sequence[str]
+    ) -> bytes | ErrorMetadata:
+        """``commit`` and all it needs that a repository with the commits ``there`` has not, as git
+        packs it. **ELA's git makes it, with no network and no key** (ADR 0085 §3)."""
+
     async def mark_checked(self, project: ProjectId, commit: str) -> ErrorMetadata | None:
         """The stage that ends with ``commit``, the last work that was taken out, passed its check:
         from now on no work that does not go on from it is taken."""
@@ -4618,6 +4703,84 @@ class ProjectSession(Protocol):
     async def forget(self, project: ProjectId) -> int:
         """Delete what Claude Code wrote of the sessions of this project. Answers how many files
         there were; the work, and ELA's own repository of it, stay."""
+
+
+@dataclass(frozen=True, slots=True)
+class RemoteRepository:
+    """A repository of GitHub as it is now. ``name`` is as GitHub writes it, and ``key_until`` when
+    the key ELA used is over, where GitHub says it."""
+
+    name: str
+    private: bool
+    default_branch: str
+    key_until: datetime | None = None
+
+
+@dataclass(frozen=True, slots=True)
+class RemotePull:
+    """A pull request: its number, whether it is ``open``, its title and the commit at the end of
+    its branch."""
+
+    number: int
+    open: bool
+    title: str
+    commit: str
+
+
+@dataclass(frozen=True, slots=True)
+class RemoteRun:
+    """One run of a workflow, as GitHub tells it: ``conclusion`` is ``None`` until it is over."""
+
+    id: int
+    workflow: str
+    event: str
+    status: str
+    conclusion: str | None
+
+
+@runtime_checkable
+class CodeHost(Protocol):
+    """GitHub, as ELA uses it (M14.7, ADR 0085): one host, one key, and **nothing here merges,
+    deletes or forces**. A repository is ``owner/name``; a branch is written without what git puts
+    before it. What an error says never holds the key, nor what GitHub answered word for word."""
+
+    async def repository(self, name: str) -> RemoteRepository | ErrorMetadata:
+        """The repository, if the key opens it for writing and it is not archived."""
+
+    async def has(self, name: str, commit: str) -> bool | ErrorMetadata:
+        """Whether the repository knows of ``commit``."""
+
+    async def heads(self, name: str) -> Mapping[str, str] | ErrorMetadata:
+        """Every name of the repository and its commit, as git writes them."""
+
+    async def push(
+        self, name: str, branch: str, old: str | None, new: str, pack: bytes
+    ) -> ErrorMetadata | None:
+        """Move ``branch`` from ``old`` — from nothing, with ``None`` — to ``new``, and touch no
+        other name. :data:`BRANCH_MOVED` when it is not at ``old`` any more."""
+
+    async def pull(self, name: str, branch: str) -> RemotePull | ErrorMetadata | None:
+        """The last pull request of ``branch``: the open one, where there is one."""
+
+    async def open_pull(
+        self, name: str, branch: str, base: str, title: str, body: str
+    ) -> RemotePull | ErrorMetadata:
+        """Open the pull request of ``branch`` into ``base``."""
+
+    async def set_words(
+        self, name: str, number: int, title: str, body: str
+    ) -> ErrorMetadata | None:
+        """Write the title and the text of a pull request again, and change nothing else of it."""
+
+    async def runs(
+        self, name: str, branch: str, commit: str
+    ) -> tuple[RemoteRun, ...] | ErrorMetadata:
+        """The runs of ``commit`` on ``branch``, by a push or by a pull request: of each workflow
+        and event the last one, and none of another commit or of another repository."""
+
+    async def failed(self, name: str, run: int) -> tuple[str, ...] | ErrorMetadata:
+        """The jobs of a run that did not pass, each with the step where it stopped: the names the
+        project gave them."""
 
 
 @runtime_checkable

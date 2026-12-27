@@ -1,0 +1,578 @@
+"""ELA's adapter of GitHub, against a git server that is git's (M14.7, ADR 0085; decision 164)."""
+
+from __future__ import annotations
+
+import ast
+import inspect
+from collections.abc import Callable
+from datetime import UTC, datetime
+from typing import Any
+
+import httpx
+import pytest
+
+from ela.domain import ErrorMetadata
+from ela.infrastructure.github import host as of_the_host
+from ela.ports import (
+    BRANCH_MOVED,
+    GITHUB_BUSY,
+    GITHUB_KEY,
+    GITHUB_REFUSED,
+    NO_NETWORK,
+    CodeHost,
+    RemotePull,
+    RemoteRepository,
+    RemoteRun,
+)
+from tests.infrastructure.github.conftest import BRANCH, There, Work
+from tests.infrastructure.github.false_github import a_key, git
+
+NAME = "somebody/thing"
+Works = Callable[[int], Work]
+
+
+def code_of(found: object) -> str:
+    assert isinstance(found, ErrorMetadata), found
+    return found.code
+
+
+async def seeded(there: There, work: Work, commit: str) -> None:
+    """The repository of GitHub with ``commit`` on its first branch, put there by its owner."""
+    bare = there.github.kept[NAME].bare
+    git(work.folder, "push", "--quiet", str(bare), f"{commit}:refs/heads/main")
+
+
+def test_it_is_the_port(there: There) -> None:
+    assert isinstance(there.host, CodeHost)
+
+
+# --- the repository -----------------------------------------------------------------------------
+
+
+async def test_a_repository_as_it_is(there: There) -> None:
+    there.github.holds(NAME, private=False, default="trunk")
+
+    found = await there.host.repository("Somebody/Thing")
+
+    assert found == RemoteRepository(NAME, False, "trunk", datetime(2027, 3, 1, 10, tzinfo=UTC))
+
+
+async def test_a_key_with_no_end_has_none(there: There) -> None:
+    there.github.holds(NAME)
+    there.github.until = None
+
+    found = await there.host.repository(NAME)
+
+    assert isinstance(found, RemoteRepository)
+    assert found.key_until is None
+
+
+async def test_who_cannot_write_there_is_told(there: There) -> None:
+    there.github.holds(NAME, writes=False)
+
+    assert code_of(await there.host.repository(NAME)) == GITHUB_REFUSED
+
+
+async def test_an_archived_one_takes_nothing(there: There) -> None:
+    there.github.holds(NAME, archived=True)
+
+    assert code_of(await there.host.repository(NAME)) == GITHUB_REFUSED
+
+
+async def test_one_that_is_not_there_is_told(there: There) -> None:
+    assert code_of(await there.host.repository(NAME)) == GITHUB_REFUSED
+
+
+async def test_one_with_another_name_is_not_followed(there: There) -> None:
+    """A redirect would carry the key where the answer says."""
+    there.github.answers = [
+        httpx.Response(301, headers={"location": "https://api.github.com/repositories/1"})
+    ]
+    found = await there.host.repository(NAME)
+
+    assert code_of(found) == GITHUB_REFUSED
+    assert len(there.github.asked) == 1
+
+
+async def test_an_answer_about_another_is_no_answer(there: There) -> None:
+    there.github.answers = [httpx.Response(200, json={"full_name": "another/one"})]
+
+    assert code_of(await there.host.repository(NAME)) == GITHUB_REFUSED
+
+
+@pytest.mark.parametrize(
+    "said",
+    [
+        [],
+        {"full_name": NAME},
+        {"full_name": NAME, "private": "yes", "default_branch": "main"},
+        {"full_name": NAME, "private": True, "default_branch": ""},
+        {"full_name": NAME, "private": True, "default_branch": "main"},
+        {"full_name": NAME, "private": True, "default_branch": "main", "archived": False},
+    ],
+)
+async def test_whatever_does_not_say_it_all_is_a_no(there: There, said: Any) -> None:
+    """Whether it is private decides whether a policy is enough: ELA does not guess it."""
+    there.github.answers = [httpx.Response(200, json=said)]
+
+    assert code_of(await there.host.repository(NAME)) == GITHUB_REFUSED
+
+
+async def test_what_is_not_json_is_a_no(there: There) -> None:
+    there.github.answers = [httpx.Response(200, text="<html>")]
+
+    assert code_of(await there.host.repository(NAME)) == GITHUB_REFUSED
+
+
+@pytest.mark.parametrize(
+    "name", ["", "thing", "a/b/c", "../x", "a/..", "a b/c", "https://x/y", "a/b?c", "a/b#c"]
+)
+async def test_what_is_not_a_name_is_asked_to_nobody(there: There, name: str) -> None:
+    assert code_of(await there.host.repository(name)) == GITHUB_REFUSED
+    assert code_of(await there.host.heads(name)) == GITHUB_REFUSED
+    assert there.github.asked == []
+
+
+async def test_whether_a_commit_is_there(there: There, work: Works) -> None:
+    there.github.holds(NAME)
+    mine = work(2)
+    assert await there.host.has(NAME, mine.commits[0]) is False  # it is empty
+
+    await seeded(there, mine, mine.commits[0])
+
+    assert await there.host.has(NAME, mine.commits[0]) is True
+    assert await there.host.has(NAME, mine.commits[1]) is False
+
+
+# --- the push -----------------------------------------------------------------------------------
+
+
+async def test_the_first_push_and_the_next(there: There, work: Works) -> None:
+    kept, mine = there.github.holds(NAME), work(3)
+    first, second = mine.commits[1:]
+    assert await there.host.heads(NAME) == {}
+
+    assert await there.host.push(NAME, BRANCH, None, first, mine.pack(first)) is None
+    assert await there.host.heads(NAME) == {f"refs/heads/{BRANCH}": first}
+
+    assert await there.host.push(NAME, BRANCH, first, second, mine.pack(second, first)) is None
+    assert kept.names() == {f"refs/heads/{BRANCH}": second}
+    git(kept.bare, "fsck", "--full", "--strict")
+
+
+async def test_a_branch_that_moved_is_not_touched(there: There, work: Works) -> None:
+    kept, mine = there.github.holds(NAME), work(3)
+    first, theirs, second = mine.commits
+    await there.host.push(NAME, BRANCH, None, theirs, mine.pack(theirs))
+
+    found = await there.host.push(NAME, BRANCH, first, second, mine.pack(second))
+
+    assert code_of(found) == BRANCH_MOVED
+    assert kept.at(BRANCH) == theirs
+
+
+async def test_one_that_moves_while_ela_sends_is_not_touched_either(
+    there: There, work: Works
+) -> None:
+    kept, mine = there.github.holds(NAME), work(3)
+    first, theirs, second = mine.commits
+    await there.host.push(NAME, BRANCH, None, first, mine.pack(first))
+
+    def meanwhile(there: Any) -> None:
+        git(mine.folder, "push", "--quiet", str(there.bare), f"{theirs}:refs/heads/{BRANCH}")
+
+    there.github.between = meanwhile
+    found = await there.host.push(NAME, BRANCH, first, second, mine.pack(second))
+
+    assert code_of(found) == BRANCH_MOVED
+    assert kept.at(BRANCH) == theirs
+
+
+async def test_a_push_that_had_arrived_already_went_well(there: There, work: Works) -> None:
+    """The answer was lost, and the branch is where it had to go."""
+    there.github.holds(NAME)
+    mine = work(2)
+    first, second = mine.commits
+    await there.host.push(NAME, BRANCH, None, second, mine.pack(second))
+
+    assert await there.host.push(NAME, BRANCH, first, second, mine.pack(second)) is None
+
+
+@pytest.mark.parametrize(
+    "branch",
+    ["main", "ela", "ela/x", "work", "", f"{BRANCH}/x", f"x/{BRANCH}", BRANCH.upper(), "../main"],
+)
+async def test_no_other_branch_is_written(there: There, work: Works, branch: str) -> None:
+    kept, mine = there.github.holds(NAME), work(1)
+
+    found = await there.host.push(NAME, branch, None, mine.commits[0], mine.pack(mine.commits[0]))
+    opened = await there.host.open_pull(NAME, branch, "main", "t", "b")
+
+    assert code_of(found) == code_of(opened) == GITHUB_REFUSED
+    assert there.github.asked == []
+    assert kept.names() == {}
+
+
+async def test_nothing_goes_with_a_commit_that_is_none(there: There) -> None:
+    there.github.holds(NAME)
+
+    with pytest.raises(ValueError):
+        await there.host.push(NAME, BRANCH, "main", "1" * 40, b"")
+    with pytest.raises(ValueError):
+        await there.host.push(NAME, BRANCH, None, "0" * 40, b"")
+    assert there.github.asked == []
+
+
+@pytest.mark.parametrize(
+    ("said", "words"),
+    [
+        ("refusing to allow a token to create or update workflow `x`", "workflow"),
+        ("push declined due to repository rule violations", "a rule of the repository"),
+        ("protected branch hook declined", "a rule of the repository"),
+        ("something new", "did not take the branch"),
+    ],
+)
+async def test_why_github_did_not_take_it_is_said_in_ela_s_words(
+    there: There, work: Works, said: str, words: str
+) -> None:
+    there.github.holds(NAME)
+    mine = work(1)
+
+    def line(text: str) -> str:
+        return f"{len(text) + 4:04x}{text}"
+
+    told = line("unpack ok\n") + line(f"ng refs/heads/{BRANCH} {said}\n") + "0000"
+    there.github.answers = [httpx.Response(200, text=told)]
+    found = await there.host.push(NAME, BRANCH, None, mine.commits[0], mine.pack(mine.commits[0]))
+
+    assert code_of(found) == GITHUB_REFUSED
+    assert words in found.message  # type: ignore[union-attr]
+    assert said not in found.message  # type: ignore[union-attr]
+
+
+async def test_an_answer_that_is_not_git_s_is_no_yes(there: There, work: Works) -> None:
+    there.github.holds(NAME)
+    mine = work(1)
+    there.github.answers = [httpx.Response(200, text="welcome to the hotel")]
+
+    found = await there.host.push(NAME, BRANCH, None, mine.commits[0], b"")
+
+    assert code_of(found) == GITHUB_REFUSED
+    there.github.answers = [httpx.Response(200, text="welcome to the hotel")]
+    assert code_of(await there.host.heads(NAME)) == GITHUB_REFUSED
+
+
+# --- the pull request ---------------------------------------------------------------------------
+
+
+async def test_a_pull_request_is_opened_found_and_written_again(there: There, work: Works) -> None:
+    kept, mine = there.github.holds(NAME), work(2)
+    await seeded(there, mine, mine.commits[0])
+    commit = mine.commits[1]
+    await there.host.push(NAME, BRANCH, None, commit, mine.pack(commit))
+    assert await there.host.pull(NAME, BRANCH) is None
+
+    opened = await there.host.open_pull(NAME, BRANCH, "main", "a title", "a text")
+
+    assert opened == RemotePull(1, True, "a title", commit)
+    assert kept.pulls[0]["draft"] is False
+    assert await there.host.pull(NAME, BRANCH) == opened
+
+    assert await there.host.set_words(NAME, 1, "another", "text") is None
+    assert (kept.pulls[0]["title"], kept.pulls[0]["body"]) == ("another", "text")
+    assert kept.pulls[0]["state"] == "open"
+
+
+async def test_the_open_one_comes_before_one_that_was_closed(there: There, work: Works) -> None:
+    kept, mine = there.github.holds(NAME), work(2)
+    await seeded(there, mine, mine.commits[0])
+    commit = mine.commits[1]
+    await there.host.push(NAME, BRANCH, None, commit, mine.pack(commit))
+    await there.host.open_pull(NAME, BRANCH, "main", "one", "")
+    kept.pulls[0]["state"] = "closed"
+
+    closed = await there.host.pull(NAME, BRANCH)
+    assert isinstance(closed, RemotePull)
+    assert (closed.number, closed.open) == (1, False)
+
+    await there.host.open_pull(NAME, BRANCH, "main", "two", "")
+    found = await there.host.pull(NAME, BRANCH)
+    assert isinstance(found, RemotePull)
+    assert (found.number, found.open) == (2, True)
+
+
+async def test_one_of_a_copy_of_the_repository_is_not_ours(there: There, work: Works) -> None:
+    kept, mine = there.github.holds(NAME), work(2)
+    await seeded(there, mine, mine.commits[0])
+    await there.host.push(NAME, BRANCH, None, mine.commits[1], mine.pack(mine.commits[1]))
+    await there.host.open_pull(NAME, BRANCH, "main", "one", "")
+    kept.pulls[0]["head"]["repo"] = {"full_name": "other/thing"}
+
+    assert await there.host.pull(NAME, BRANCH) is None
+
+
+async def test_one_that_cannot_be_opened_is_told(there: There) -> None:
+    there.github.holds(NAME)
+
+    assert code_of(await there.host.open_pull(NAME, BRANCH, "main", "t", "b")) == GITHUB_REFUSED
+    there.github.answers = [httpx.Response(201, json={"number": "one"})]
+    assert code_of(await there.host.open_pull(NAME, BRANCH, "main", "t", "b")) == GITHUB_REFUSED
+
+
+# --- the checks ---------------------------------------------------------------------------------
+
+HERE, OTHER = "a" * 40, "b" * 40
+
+
+async def test_only_the_runs_of_that_very_commit_count(there: There) -> None:
+    kept = there.github.holds(NAME)
+    kept.run(1, HERE, BRANCH, conclusion="failure")
+    kept.run(3, HERE, BRANCH, status="in_progress", conclusion=None)
+    kept.run(2, HERE, BRANCH, event="pull_request")
+    kept.run(4, OTHER, BRANCH)
+
+    found = await there.host.runs(NAME, BRANCH, HERE)
+
+    assert isinstance(found, tuple)
+    assert sorted(found, key=lambda one: one.id) == [
+        RemoteRun(2, ".github/workflows/ci.yml", "pull_request", "completed", "success"),
+        RemoteRun(3, ".github/workflows/ci.yml", "push", "in_progress", None),
+    ]
+
+
+@pytest.mark.parametrize(
+    "of_another",
+    [
+        {"head_sha": OTHER},
+        {"head_branch": "main"},
+        {"head_branch": None},
+        {"repository": {"full_name": "other/thing"}},
+        {"head_repository": {"full_name": "other/thing"}},
+        {"head_repository": None},
+        {"event": "workflow_dispatch"},
+    ],
+)
+async def test_a_green_run_of_something_else_is_nobody_s_yes(
+    there: There, of_another: dict[str, Any]
+) -> None:
+    """Whatever GitHub answers when it is asked for a commit, each run is looked at again."""
+    kept = there.github.holds(NAME)
+    run = kept.run(1, HERE, BRANCH) | of_another
+    there.github.answers = [httpx.Response(200, json={"workflow_runs": [run]})]
+
+    assert await there.host.runs(NAME, BRANCH, HERE) == ()
+
+
+@pytest.mark.parametrize(
+    "said",
+    [
+        {},
+        {"workflow_runs": {}},
+        {"workflow_runs": [{}] * 100},
+    ],
+)
+async def test_runs_that_cannot_be_read_are_no_runs(there: There, said: Any) -> None:
+    there.github.answers = [httpx.Response(200, json=said)]
+
+    assert code_of(await there.host.runs(NAME, BRANCH, HERE)) == GITHUB_REFUSED
+
+
+@pytest.mark.parametrize(
+    "wrong", [{"id": "1"}, {"path": None}, {"status": None}, {"conclusion": 1}]
+)
+async def test_a_run_that_does_not_say_it_all_is_no_run(
+    there: There, wrong: dict[str, Any]
+) -> None:
+    kept = there.github.holds(NAME)
+    there.github.answers = [
+        httpx.Response(200, json={"workflow_runs": [kept.run(1, HERE, BRANCH) | wrong]})
+    ]
+
+    assert code_of(await there.host.runs(NAME, BRANCH, HERE)) == GITHUB_REFUSED
+
+
+async def test_the_jobs_that_did_not_pass_and_where(there: There) -> None:
+    kept = there.github.holds(NAME)
+    kept.jobs[7] = [
+        {
+            "name": "tests",
+            "conclusion": "failure",
+            "steps": [
+                {"name": "get it", "conclusion": "success"},
+                {"name": "run‮ them\n", "conclusion": "failure"},
+                {"name": "say it", "conclusion": "skipped"},
+            ],
+        },
+        {"name": "lint", "conclusion": "success", "steps": []},
+        {"name": "long", "conclusion": "timed_out", "steps": None},
+    ]
+
+    found = await there.host.failed(NAME, 7)
+
+    assert isinstance(found, tuple)
+    assert found[0].startswith("tests: run")
+    assert "‮" not in found[0] and "\n" not in found[0]
+    assert found[1:] == ("long",)
+    there.github.answers = [httpx.Response(200, json={})]
+    assert code_of(await there.host.failed(NAME, 7)) == GITHUB_REFUSED
+
+
+# --- the key, and the ways it goes wrong --------------------------------------------------------
+
+
+async def every_question(there: There) -> list[object]:
+    host = there.host
+    return [
+        await host.repository(NAME),
+        await host.has(NAME, HERE),
+        await host.heads(NAME),
+        await host.push(NAME, BRANCH, None, HERE, b"PACK"),
+        await host.pull(NAME, BRANCH),
+        await host.open_pull(NAME, BRANCH, "main", "t", "b"),
+        await host.set_words(NAME, 1, "t", "b"),
+        await host.runs(NAME, BRANCH, HERE),
+        await host.failed(NAME, 1),
+    ]
+
+
+async def test_without_a_key_nothing_is_asked(there: There) -> None:
+    there.file.chmod(0o644)
+
+    assert {code_of(one) for one in await every_question(there)} == {GITHUB_KEY}
+    assert there.github.asked == []
+
+
+async def test_a_key_github_does_not_take_is_told(there: There) -> None:
+    there.github.holds(NAME)
+    there.file.write_text(a_key("Zz99"))
+
+    assert {code_of(one) for one in await every_question(there)} == {GITHUB_KEY}
+
+
+@pytest.mark.parametrize(
+    ("code", "headers", "expected"),
+    [
+        (500, {}, GITHUB_BUSY),
+        (429, {}, GITHUB_BUSY),
+        (403, {"x-ratelimit-remaining": "0"}, GITHUB_BUSY),
+        (403, {"retry-after": "60"}, GITHUB_BUSY),
+        (403, {}, GITHUB_REFUSED),
+        (302, {"location": "https://example.org"}, GITHUB_REFUSED),
+        (418, {}, GITHUB_REFUSED),
+    ],
+)
+async def test_every_answer_that_is_not_a_yes_has_its_word(
+    there: There, code: int, headers: dict[str, str], expected: str
+) -> None:
+    written = "what GitHub wrote"
+    there.github.answers = [httpx.Response(code, headers=headers, text=written) for _ in range(9)]
+
+    found = await every_question(there)
+
+    assert {code_of(one) for one in found} == {expected}
+    assert not any(written in str(one) for one in found)
+    assert len(there.github.asked) == 9  # nobody was asked twice, and nothing was followed
+
+
+async def test_the_permission_that_is_missing_is_named(there: There) -> None:
+    said = {"x-accepted-github-permissions": "pull_requests=write"}
+    there.github.answers = [httpx.Response(403, headers=said)]
+    found = await there.host.set_words(NAME, 1, "t", "b")
+    assert found is not None and "pull_requests=write" in found.message
+
+    said = {"x-accepted-github-permissions": "<b>anything</b>"}
+    there.github.answers = [httpx.Response(403, headers=said)]
+    found = await there.host.set_words(NAME, 1, "t", "b")
+    assert found is not None and "anything" not in found.message
+
+
+async def test_without_a_network_it_is_said_and_the_key_is_in_no_word(there: There) -> None:
+    broke = [httpx.ConnectError(f"no road, with {a_key()}") for _ in range(9)]
+    there.github.answers = list(broke)
+
+    found = await every_question(there)
+
+    assert {code_of(one) for one in found} == {NO_NETWORK}
+    assert not any(a_key() in repr(one) for one in found)
+
+
+async def test_an_answer_without_an_end_is_not_read_to_the_end(
+    there: There, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(of_the_host, "_READ_MOST", 100)
+    there.github.answers = [httpx.Response(200, content=b"x" * 101)]
+
+    assert code_of(await there.host.repository(NAME)) == GITHUB_REFUSED
+
+
+async def test_the_key_goes_in_one_header_and_to_the_two_hosts_alone(
+    there: There, work: Works, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("HTTPS_PROXY", "http://somewhere.example.org:3128")
+    kept, mine = there.github.holds(NAME), work(2)
+    await seeded(there, mine, mine.commits[0])
+    commit = mine.commits[1]
+    await there.host.push(NAME, BRANCH, None, commit, mine.pack(commit))
+    await there.host.open_pull(NAME, BRANCH, "main", "t", "b")
+    await every_question(there)
+
+    for one in there.github.asked:
+        assert (one.url.scheme, one.url.host) in (
+            ("https", "github.com"),
+            ("https", "api.github.com"),
+        )
+        assert a_key() not in str(one.url)
+        assert a_key().encode() not in one.content
+        others = {name: said for name, said in one.headers.items() if name != "authorization"}
+        assert a_key() not in str(others)
+    for file in kept.bare.rglob("*"):
+        assert not file.is_file() or a_key().encode() not in file.read_bytes()
+
+
+def test_no_request_merges_closes_or_deletes() -> None:
+    """**ELA never merges** (decision 28): GitHub protects nothing of a private repository on the
+    free plan, and the permission to merge is the one to push. So what holds it is that no line of
+    the adapter asks for it."""
+    tree = ast.parse(inspect.getsource(of_the_host))
+    written = [
+        one.value
+        for one in ast.walk(tree)
+        if isinstance(one, ast.Constant) and type(one.value) is str
+    ]
+    docs = {ast.get_docstring(one, clean=False) for one in ast.walk(tree) if _has_a_docstring(one)}
+    methods = {
+        call.args[0].value
+        for call in ast.walk(tree)
+        if isinstance(call, ast.Call)
+        and isinstance(call.func, ast.Attribute)
+        and call.func.attr == "_ask"
+        and isinstance(call.args[0], ast.Constant)
+    }
+    calls = [
+        call
+        for call in ast.walk(tree)
+        if isinstance(call, ast.Call)
+        and isinstance(call.func, ast.Attribute)
+        and call.func.attr == "_ask"
+    ]
+
+    assert all(isinstance(one.args[0], ast.Constant) for one in calls)
+    assert methods == {"GET", "POST", "PATCH"}
+    roads = [one for one in written if one not in docs and one.startswith(("/", ".git/"))]
+    assert not any("merge" in one or "refs" in one.replace("info/refs", "") for one in roads)
+    changed = {
+        key.value
+        for one in ast.walk(tree)
+        if isinstance(one, ast.Dict)
+        for key in one.keys
+        if isinstance(key, ast.Constant)
+    }
+    assert "merge_method" not in changed and "auto_merge" not in changed
+    patches = [one for one in calls if one.args[0].value == "PATCH"]  # type: ignore[attr-defined]
+    assert len(patches) == 1
+    bodies = [it.value for it in patches[0].keywords if it.arg == "body"]
+    assert [ast.unparse(one) for one in bodies] == ["{'title': title, 'body': body}"]
+
+
+def _has_a_docstring(one: ast.AST) -> bool:
+    return isinstance(one, ast.Module | ast.ClassDef | ast.FunctionDef | ast.AsyncFunctionDef)

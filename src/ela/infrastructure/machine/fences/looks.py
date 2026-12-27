@@ -24,7 +24,7 @@ from ela.infrastructure.machine.fences.workshop import Workshop
 from ela.infrastructure.machine.launcher import Halt
 from ela.ports import ELA_ITSELF, FROM_OUTSIDE, NAMES_TAKEN, FoundFolder, WorkSeen
 
-__all__ = ["Refused", "arrived", "found", "from_here", "seen_of"]
+__all__ = ["Refused", "arrived", "found", "from_here", "has_a_key", "seen_of", "split"]
 
 FIRST_COMMIT: Final = "d42e51c8f63eb76b2d29d0364c7b47fbc643c211"  # pragma: allowlist secret
 """ELA's own first commit: a repository that has it is ELA, whatever it is called."""
@@ -262,7 +262,7 @@ async def _starts(
     told: dict[str, None] = {}
     for one in entries:
         shown, parts = _told(one.path), _parts(one.path)
-        if _has_a_key(os.fsencode(one.path)):
+        if has_a_key(os.fsencode(one.path)):
             told[f"{shown} (its name has the shape of a key)"] = None
         if one.mode == _SUBMODULE:
             told[f"{shown} (another repository)"] = None
@@ -278,7 +278,7 @@ async def _starts(
         if one.mode in (*_FILES, _LINK):
             where.setdefault(one.blob, []).append(one)
     for blob, content in await _blobs(shop, tuple(where), stop):
-        secret, rewrites = _has_a_key(content), _REWRITES in content
+        secret, rewrites = has_a_key(content), _REWRITES in content
         for one in where[blob]:
             shown = _told(one.path)
             if one.mode == _LINK and _leads_out(one.path, _decoded(content)):
@@ -295,7 +295,7 @@ async def _words_of(shop: Workshop, commits: Sequence[str], stop: Halt) -> tuple
     with the history, and no change of a file shows them."""
     told = []
     for commit, content in await _blobs(shop, commits, stop):
-        if _has_a_key(content):
+        if has_a_key(content):
             told.append(f"the commit {commit} (its words have the shape of a key)")
         if _SIGNED.search(content.partition(b"\n\n")[0]):
             told.append(f"the commit {commit} (it is signed by somebody else)")
@@ -307,7 +307,7 @@ def _told(path: str) -> str:
     return visible(_SECRETS.sub(b"[a key]", os.fsencode(path)))
 
 
-def _has_a_key(content: bytes) -> bool:
+def has_a_key(content: bytes) -> bool:
     """Its shape, in the text of today and in the one with two bytes for each character."""
     wide = content.replace(b"\0", b"") if b"\0" in content else b""
     return any(_SECRETS.search(one) is not None for one in (content, wide))
@@ -334,10 +334,11 @@ async def _blobs(shop: Workshop, blobs: Sequence[str], stop: Halt) -> Iterator[t
             f"the new commits carry more than {READ_MOST} bytes of files: ELA cannot look at them "
             "all. Nothing that was downloaded or built belongs in a commit"
         )
-    return _split(ran.stdout.head)
+    return split(ran.stdout.head)
 
 
-def _split(said: bytes) -> Iterator[tuple[str, bytes]]:
+def split(said: bytes) -> Iterator[tuple[str, bytes]]:
+    """What ``cat-file --batch`` answers: each object, and its bytes."""
     at = 0
     while at < len(said):
         line = said.index(b"\n", at)

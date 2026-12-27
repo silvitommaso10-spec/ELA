@@ -25,6 +25,7 @@ from typing import Final
 
 from ela.infrastructure.machine.fences.diffs import Unread, differences
 from ela.infrastructure.machine.fences.looks import Refused, arrived, seen_of
+from ela.infrastructure.machine.fences.sends import pack_of, to_send, workflows_of
 from ela.infrastructure.machine.fences.workshop import GIT, Workshop
 from ela.infrastructure.machine.launcher import Halt
 from ela.ports import (
@@ -35,6 +36,8 @@ from ela.ports import (
     Ending,
     FileDiff,
     Ran,
+    ToSend,
+    Workflow,
     WorkSeen,
 )
 
@@ -261,6 +264,34 @@ class Copies:
             return await differences(self._shop, since, commit or names.get(WORK, since), stop)
         except Unread as error:
             raise Refused(WORK_REFUSED, str(error)) from None
+
+    async def workflows(
+        self, commit: str | None, branch: str, base: str, stop: Halt
+    ) -> tuple[Workflow, ...]:
+        """The workflows of ``commit``, or of the last work that was taken out."""
+        names = await self._read_names(stop)
+        at = commit or names.get(WORK, names[BASE])
+        return await workflows_of(self._shop, at, branch, base, stop)
+
+    async def to_send(
+        self, commit: str, there: Sequence[str], at: str | None, stop: Halt
+    ) -> ToSend:
+        """What a repository with the commits ``there`` would get with ``commit``."""
+        base = await self._may_leave(commit, stop)
+        return await to_send(self._shop, base, commit, there, at, stop)
+
+    async def packed(self, commit: str, there: Sequence[str], stop: Halt) -> bytes:
+        await self._may_leave(commit, stop)
+        return await pack_of(self._shop, commit, there, stop, most=self._most)
+
+    async def _may_leave(self, commit: str, stop: Halt) -> str:
+        """Only the last work that was taken out may leave, or the last that was checked: where the
+        project began is told. **That it passed its check is for who asks to know** — here the name
+        of a stage that is closed comes after GitHub has said its own."""
+        names = await self._read_names(stop)
+        if commit not in (names.get(WORK), names.get(CHECKED)):
+            raise Refused(COPY_NOT_MADE, "the commit is not the work that was taken out last")
+        return names[BASE]
 
     async def _read_names(self, stop: Halt) -> dict[str, str]:
         names = await self._names(stop)

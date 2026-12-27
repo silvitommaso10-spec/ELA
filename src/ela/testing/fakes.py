@@ -195,12 +195,14 @@ from ela.ports import (
     TaskStop,
     ToolPort,
     ToolStopped,
+    ToSend,
     VaultEntry,
     VaultFailed,
     VaultNotOpen,
     VaultTaken,
     VerifierPort,
     WaitingPage,
+    Workflow,
     WorkSeen,
     check_answer,
     check_limit,
@@ -3009,6 +3011,12 @@ class FakeProjectSession:
         self.answers: list[ShortAnswer | ErrorMetadata] = []
         self.questioned: list[tuple[str, str, str]] = []
         self.answering: asyncio.Event | None = None
+        self.comes_from: str | ErrorMetadata | None = None
+        self.starting: tuple[Workflow, ...] | ErrorMetadata = ()
+        self.read_for: list[tuple[str | None, str, str]] = []
+        self.sends: ToSend | ErrorMetadata = ToSend(1)
+        self.counted: list[tuple[str, tuple[str, ...], str | None]] = []
+        self.unpacked: ErrorMetadata | None = None
         self.left: tuple[ProjectId, ...] = ()
         self.alive: set[ProjectId] = set()
         self.login: datetime | None = None
@@ -3138,6 +3146,28 @@ class FakeProjectSession:
     async def mark_checked(self, project: ProjectId, commit: str) -> ErrorMetadata | None:
         self.checked.append((project, commit))
         return None
+
+    async def origin(self, project: ProjectId, source: str) -> str | ErrorMetadata | None:
+        return self.comes_from
+
+    async def workflows(
+        self, project: ProjectId, commit: str | None, branch: str, base: str
+    ) -> tuple[Workflow, ...] | ErrorMetadata:
+        self.read_for.append((commit, branch, base))
+        return self.starting
+
+    async def to_send(
+        self, project: ProjectId, commit: str, there: Sequence[str], at: str | None
+    ) -> ToSend | ErrorMetadata:
+        """What the test wrote, or one commit of a session's."""
+        self.counted.append((commit, tuple(there), at))
+        return self.sends
+
+    async def packed(
+        self, project: ProjectId, commit: str, there: Sequence[str]
+    ) -> bytes | ErrorMetadata:
+        """Bytes that say of what they are."""
+        return f"PACK {commit}".encode() if self.unpacked is None else self.unpacked
 
     async def stop(self, project: ProjectId) -> bool:
         self.stopped.append(project)
