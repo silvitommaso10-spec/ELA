@@ -21,7 +21,7 @@ from urllib.parse import parse_qs, unquote
 
 import httpx
 
-__all__ = ["FalseGitHub", "Kept", "a_key", "git"]
+__all__ = ["FalseGitHub", "Kept", "a_key", "git", "said_by_git"]
 
 HOSTS = ("api.github.com", "github.com")
 _MAY_CHANGE = ("title", "body", "state")
@@ -33,8 +33,16 @@ def a_key(fill: str = "A1b2") -> str:
     return "github" + "_pat_" + (fill * 20)[:59]
 
 
-def git(folder: Path, *arguments: str, typed: bytes | None = None) -> str:
-    """One git of the test's, with a world of its own."""
+def git(folder: Path, *arguments: str, typed: bytes | None = None, at: str | None = None) -> str:
+    """What one git of the test's says, as a line of words."""
+    return said_by_git(folder, *arguments, typed=typed, at=at).decode().strip()
+
+
+def said_by_git(
+    folder: Path, *arguments: str, typed: bytes | None = None, at: str | None = None
+) -> bytes:
+    """One git of the test's, with a world of its own, and all it says: **a pack is no words**, and
+    one in twenty ends with a byte that reads as a space. ``at`` is the moment of a commit."""
     who = {
         f"GIT_{role}_{what}": value
         for role in ("AUTHOR", "COMMITTER")
@@ -46,6 +54,7 @@ def git(folder: Path, *arguments: str, typed: bytes | None = None) -> str:
         "GIT_CONFIG_NOSYSTEM": "1",
         "GIT_CONFIG_GLOBAL": os.devnull,
         **who,
+        **({} if at is None else {"GIT_AUTHOR_DATE": at, "GIT_COMMITTER_DATE": at}),
     }
     ran = subprocess.run(  # noqa: S603
         ["git", *arguments],  # noqa: S607
@@ -56,7 +65,7 @@ def git(folder: Path, *arguments: str, typed: bytes | None = None) -> str:
         check=False,
     )
     assert ran.returncode == 0, ran.stderr.decode()
-    return ran.stdout.decode(errors="surrogateescape").strip()
+    return ran.stdout
 
 
 @dataclass

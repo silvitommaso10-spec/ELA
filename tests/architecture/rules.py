@@ -1078,6 +1078,8 @@ WORDS_OF_THE_USER = frozenset(
         "NoticeSaid",
         "NoticeWished",
         "NoticeWishDropped",
+        "RepositoryNamed",
+        "WholeApproved",
     }
 )
 KINDS_OF_THOSE_WORDS = frozenset(
@@ -1091,6 +1093,8 @@ KINDS_OF_THOSE_WORDS = frozenset(
         "NOTICE_SAID",
         "NOTICE_WISHED",
         "NOTICE_WISH_DROPPED",
+        "REPOSITORY_NAMED",
+        "WHOLE_APPROVED",
     }
 )
 USER_S_DOOR = Path("api") / "projects.py"

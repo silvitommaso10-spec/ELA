@@ -108,6 +108,7 @@ def test_the_domain_declares_exactly_these_enums() -> None:
         "ProbeFamily",
         "ProviderStatus",
         "QuestionCause",
+        "RemoteSays",
         "RiskLevel",
         "SensorCause",
         "SensorName",

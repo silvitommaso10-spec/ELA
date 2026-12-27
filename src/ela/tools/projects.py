@@ -36,10 +36,10 @@ __all__ = [
     "PROJECT_NOTHING_LEFT",
     "PROJECT_WRITTEN",
     "TOOL_NAMES",
-    "VERIFIER_NAMES",
     "ProjectTool",
     "ProjectVerifier",
     "PROJECT_TRADES",
+    "ended_as",
 ]
 
 BEGINS: Final = "the beginning of the leg"
@@ -59,7 +59,6 @@ TOOL_NAMES: Final = {
     PROJECT_WORK: "project-work",
     PROJECT_CHECK: "project-check",
 }
-VERIFIER_NAMES: Final = {one: f"{name}-verifier" for one, name in TOOL_NAMES.items()}
 
 
 class ProjectTool(Tool):
@@ -98,16 +97,7 @@ class ProjectTool(Tool):
         if project is None:
             return await self._born(decision, arguments, stop)
         stop.listen(BEGINS)
-        ended = await self._work.leg(project, self.capability_id, stop)
-        if isinstance(ended, ErrorMetadata):
-            return Outcome({}, ended.code, ended.message)
-        output = _output(project, ended)
-        if ended.code is not None:
-            # Why is a fact of the project, and may name what is in it: it does not go where the
-            # audit does.
-            said = f"leg {ended.number} ended with {ended.code}: the project says why"
-            return Outcome(output, ended.code, said)
-        return Outcome(output)
+        return ended_as(project, await self._work.leg(project, self.capability_id, stop))
 
     async def _born(
         self, decision: PermissionDecision, arguments: JsonMapping, stop: TaskStop
@@ -147,7 +137,7 @@ class ProjectVerifier(Verifier):
     }
 
     def __init__(self, capability: CapabilityId, work: ProjectWork) -> None:
-        super().__init__(capability, name=VERIFIER_NAMES[capability])
+        super().__init__(capability, name=f"{capability.replace('.', '-')}-verifier")
         self._work = work
 
     async def _check(
@@ -179,5 +169,17 @@ def _project(named: object) -> ProjectId | None:
         return None
 
 
-def _output(project: ProjectId, ended: LegEnded) -> JsonMapping:
-    return {"project": str(project), "leg": ended.number, "asked": len(ended.asked)}
+def ended_as(project: ProjectId, ended: LegEnded | ErrorMetadata) -> Outcome:
+    """What a tool answers of a leg: that it ended, or why it did not begin."""
+    if isinstance(ended, ErrorMetadata):
+        return Outcome({}, ended.code, ended.message)
+    output: JsonMapping = {
+        "project": str(project),
+        "leg": ended.number,
+        "asked": len(ended.asked),
+    }
+    if ended.code is None:
+        return Outcome(output)
+    # Why is a fact of the project, and may name what is in it: it does not go where the audit does.
+    said = f"leg {ended.number} ended with {ended.code}: the project says why"
+    return Outcome(output, ended.code, said)

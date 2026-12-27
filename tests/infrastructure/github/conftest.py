@@ -9,7 +9,7 @@ from pathlib import Path
 import pytest
 
 from ela.infrastructure.github import GitHubHost
-from tests.infrastructure.github.false_github import FalseGitHub, a_key, git
+from tests.infrastructure.github.false_github import FalseGitHub, a_key, git, said_by_git
 
 BRANCH = "ela/0f0e0d0c-1111-4222-8333-444455556666"
 
@@ -42,20 +42,19 @@ class Work:
     folder: Path
     commits: list[str]
 
-    def commit(self, name: str, content: str = "x\n") -> str:
+    def commit(self, name: str, content: str = "x\n", at: str | None = None) -> str:
         file = self.folder / name
         file.parent.mkdir(parents=True, exist_ok=True)
         file.write_text(content)
         git(self.folder, "add", "-A")
-        git(self.folder, "commit", "--quiet", "-m", name)
+        git(self.folder, "commit", "--quiet", "-m", name, at=at)
         self.commits.append(git(self.folder, "rev-parse", "HEAD"))
         return self.commits[-1]
 
     def pack(self, commit: str, *there: str) -> bytes:
         asked = "".join(f"{one}\n" for one in (commit, *(f"^{it}" for it in there)))
         words = ("pack-objects", "--revs", "--stdout", "--delta-base-offset", "-q")
-        made = git(self.folder, *words, typed=asked.encode())
-        return made.encode(errors="surrogateescape")
+        return said_by_git(self.folder, *words, typed=asked.encode())
 
 
 @pytest.fixture

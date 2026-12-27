@@ -27,6 +27,8 @@ from ela.permissions import (
     BROWSER_UPLOAD,
     BROWSER_UPLOAD_AS_YOU,
     FS_WRITE,
+    GITHUB_PULL_REQUEST,
+    GITHUB_PUSH,
     GUIDED_ROUTE,
     RISK_POLICY,
     UNDECLARED_MODEL,
@@ -136,6 +138,24 @@ FIVE_WORDS = {
     ),
 }
 """The words of proposal 13 of the SPEC of M13.15, byte for byte: «you», never a name."""
+ON_GITHUB = {
+    GITHUB_PUSH: PolicyWords(
+        does=(
+            "sends the work of this project to its own branch of this repository, after every "
+            "check of ELA's; ELA asks all the same when the repository is public, and while "
+            "commits of yours from before it began are not there"
+        ),
+        goes="what it sends goes to GitHub, and is not taken back",
+    ),
+    GITHUB_PULL_REQUEST: PolicyWords(
+        does=(
+            "opens the pull request of this project's branch, and writes in its title and its "
+            "text where the stages are; ELA asks all the same when the repository is public"
+        ),
+        goes="the title and the text go to GitHub, which tells who follows the repository",
+    ),
+}
+"""What a policy of the two that write on GitHub says it opens (M14.7, ADR 0085 §2)."""
 
 
 def test_the_capabilities_that_declare_terms_are_these_and_no_other() -> None:
@@ -156,8 +176,14 @@ def test_the_capabilities_that_declare_terms_are_these_and_no_other() -> None:
         BROWSER_ACT,
         BROWSER_ACT_AS_YOU,
         *FIVE,
+        *ON_GITHUB,
     }
-    assert set(words) == {FS_WRITE, BROWSER_ACT, BROWSER_ACT_AS_YOU, *FIVE}
+    assert set(words) == {FS_WRITE, BROWSER_ACT, BROWSER_ACT_AS_YOU, *FIVE, *ON_GITHUB}
+    assert {name: words[name] for name in ON_GITHUB} == ON_GITHUB
+    # The one pair whose tool may say of a call that no policy is enough for it (ADR 0085 §4).
+    of_github = PolicyTerms(limits=(), on_the_core=True, may_be_beyond=True)
+    assert {name for name, one in declared.items() if one.may_be_beyond} == set(ON_GITHUB)
+    assert [declared[name] for name in ON_GITHUB] == [of_github, of_github]
     assert {name: declared[name] for name in FIVE} == FIVE_TERMS
     assert {name: words[name] for name in FIVE} == FIVE_WORDS
     assert declared[FS_WRITE] == PolicyTerms(

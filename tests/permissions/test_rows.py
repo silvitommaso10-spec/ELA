@@ -81,6 +81,11 @@ ROWS = {
     "project.plan": Rule.ALLOW_WITHIN_SCOPE,
     "project.work": Rule.ALLOW_WITHIN_SCOPE,
     "project.check": Rule.ALLOW_WITHIN_SCOPE,
+    # What leaves for GitHub asks until a policy of the user's covers it, and for some calls even
+    # then (ADR 0085 §2); to read what its checks say asks nobody.
+    "github.push": Rule.APPROVAL_UNLESS_POLICY,
+    "github.pull_request": Rule.APPROVAL_UNLESS_AUTHORIZED,
+    "github.checks": Rule.ALLOW_WITHIN_SCOPE,
 }
 """Criterion 7: the row of every capability of the catalogue, written out — a closed world."""
 

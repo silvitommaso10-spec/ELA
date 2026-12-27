@@ -75,6 +75,7 @@ from ela.executive.projects import ProjectRoom
 from ela.executive.ringing import UserSeen
 from ela.executive.sessions import SessionRoom
 from ela.executive.spending import SpendingGate
+from ela.infrastructure.github import GitHubHost
 from ela.infrastructure.machine import (
     AccountChrome,
     Audition,
@@ -1130,12 +1131,16 @@ async def build(
             timeout=settings.ntfy.ntfy_timeout_seconds,
         )
         seen = UserSeen()
+        github = GitHubHost(settings.projects.github_token_file)
         # Every leg is a child task (ADR 0084 §6): the room is bound late, as the one above is, and
         # it shares the lock of ``run``.
         projects = ProjectRoom(
             sessions=of_projects,
             projects=SqlProjectStore(database),
             questions=questions,
+            approvals=approvals,
+            # GitHub (ADR 0085): the one object that reads the key, and only the room has it.
+            host=github,
             engine=engine,
             repository=repository,
             capabilities=capabilities,
@@ -1274,6 +1279,9 @@ async def build(
             # the same tuple the Core's own tool is built with.
             browser_sites=settings.browser.sites,
             pages=pages,
+            # What a project the user closed to their phone asks does not ring there (M14.7, ADR
+            # 0085 §2): the room knows whose task it is.
+            hidden=projects.hidden,
         )
         # And it is alive: the local node *is* this process, so ELA can say so about itself
         # without claiming anything it does not know (§16). A node registered and never heard

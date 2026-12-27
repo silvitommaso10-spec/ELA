@@ -62,6 +62,7 @@ from ela.permissions import (
     authorization_from_policy,
     never_covered,
     no_policy_for,
+    one_of_each,
     prospect_arguments,
     scope_is_a_list,
     short_id,
@@ -320,6 +321,16 @@ async def _born(
     )
     spec = ela.capabilities.get(grant.capability_id)
     tool = ela.tools.get(spec.id)
+    places = one_of_each(spec, grant.scope) if len(spec.scoped_arguments) > 1 else None
+    if places is not None:
+        # One whole value for each of several arguments (M14.7, ADR 0085 §2): the tool is asked of
+        # the first, with the others beside it — they are one place, and none is without the rest.
+        first, *others = (str(one) for one in places.values())
+        looked = await tool.prospect_place(first, tuple(others))
+        if looked.refusal is not None:
+            raise PolicyWouldNotStartError(looked.refusal.code, looked.refusal.message)
+        nowhere = tuple(None for _ in grant.scope)
+        return shown_at_birth(grant, resolved=nowhere, values=()), spec, None, nowhere
     if not scope_is_a_list(spec):
         # One value per call (M13.14, ADR 0068): the tool is asked about each place, in order —
         # with every value of the second dimension (M13.15, ADR 0071): the product is covered.
@@ -434,6 +445,7 @@ async def created(body: PolicyConfirmIn, ela: Ela, identity: Identity) -> Policy
             "model": terms.model,
             "on_the_core": terms.on_the_core,
             "by_value": terms.by_value,
+            "may_be_beyond": terms.may_be_beyond,
         },
         "expires_at": grant.expires_at.isoformat(),
         "days": body.days,

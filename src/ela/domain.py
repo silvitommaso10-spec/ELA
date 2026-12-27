@@ -103,6 +103,7 @@ __all__ = [
     "DeviceRole",
     "DeviceStatus",
     "ELAIdentity",
+    "ELA_FIRST_COMMIT",
     "Enrollment",
     "ErrorMetadata",
     "ExecutionId",
@@ -186,7 +187,6 @@ __all__ = [
     "Question",
     "QuestionCause",
     "QuestionId",
-    "ELA_FIRST_COMMIT",
     "REPOSITORY_PATTERN",
     "RawCapture",
     "RawHeardSegment",
@@ -1383,6 +1383,10 @@ class PolicyTerms(_DomainModel):
     world, and a term — it changes what a policy covers: a call is covered only if its value is one
     of those the policy names (:attr:`PolicyBounds.values`). ``None`` for every row saved before
     M13.15, and for every capability whose policies name their scope only."""
+    may_be_beyond: bool = False
+    """Whether the tool may say of a call that a policy is not enough for it, as it is now (M14.7,
+    ADR 0085 §4): the executor asks the tool before it spends a use, whatever the level, and then
+    asks the user. ``False`` for every row saved before M14.7."""
 
 
 class PolicyWords(_DomainModel):

@@ -1828,6 +1828,23 @@ VIOLATIONS: tuple[Case, ...] = (
         "def go(mark):\n    return {'kind': 'PLAN_APPROVED', 'fingerprint': mark, 'by': 'user'}\n",
         "PLAN_APPROVED",
     ),
+    Case(
+        # The work goes where ELA says, and not where the user did (ADR 0085 §1).
+        "a-repository-the-user-did-not-name",
+        "the-user-s-words-are-said-at-one-door",
+        "executive/hurry.py",
+        "from ela.domain import RepositoryNamed\n"
+        "def go(one):\n    return RepositoryNamed(repository=one, by='user')\n",
+        "RepositoryNamed",
+    ),
+    Case(
+        # The yes to the whole diff, by its kind (ADR 0085 §9).
+        "a-yes-to-the-whole-by-its-kind",
+        "the-user-s-words-are-said-at-one-door",
+        "executive/hurry.py",
+        "def go(one):\n    return {'kind': 'WHOLE_APPROVED', 'commit': one, 'by': 'user'}\n",
+        "WHOLE_APPROVED",
+    ),
     # --- plans-enter-by-two-doors (rule 62, M14.2) ---
     Case(
         # A third door: the runner attaching a plan of its own to a task it found without one —

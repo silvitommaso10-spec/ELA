@@ -109,6 +109,7 @@ __all__ = [
     "ANSWERS",
     "AccountBrowser",
     "AgentSession",
+    "Agreed",
     "AlreadyExistsError",
     "AnotherPage",
     "ApprovalAlreadyAnsweredError",
@@ -316,8 +317,8 @@ __all__ = [
     "RemoteRepository",
     "RemoteRun",
     "RoutingError",
-    "SESSION_BROKE",
     "SENDING_CHANGED",
+    "SESSION_BROKE",
     "SESSION_SILENT",
     "SESSION_STOPPED",
     "SLOWEST_QUESTION_MS",
@@ -343,6 +344,7 @@ __all__ = [
     "STOPPING_HEADER",
     "ScreenCapturePort",
     "Secret",
+    "Sending",
     "SessionEnd",
     "SessionGestures",
     "SessionHandle",
@@ -351,7 +353,6 @@ __all__ = [
     "SessionTally",
     "SessionTool",
     "ShortAnswer",
-    "Sending",
     "ShownEntry",
     "SiteUnreachable",
     "SpeechPort",
@@ -365,10 +366,10 @@ __all__ = [
     "TaskRepository",
     "TaskStop",
     "TextRecognitionPort",
+    "ToSend",
     "ToolPort",
     "ToolRegistryPort",
     "ToolStopped",
-    "ToSend",
     "UNANSWERED_BEFORE",
     "UNANSWERED_STATUS",
     "UNANSWERED_TIMEOUT",
@@ -1787,6 +1788,10 @@ class Prospect:
     10): by its name and its username masked, in the order of the values asked — the way the
     question of a login shows one. **Never the id**, which is the plan's (ADR 0063 §9). Filled only
     by the «partirebbe» of a login's birth."""
+    beyond: str | None = None
+    """**Why a policy is not enough for this very call** (M14.7, ADR 0085 §4), or ``None``. Read
+    only for a capability whose terms say :attr:`~ela.domain.PolicyTerms.may_be_beyond`: under a
+    policy that covers the call the executor asks all the same, and says this."""
     named: JsonMapping | None = None
     """**What the tool found composing the question, and must use after the yes** (M13.10,
     ADR 0065): for a login, the id of the entry of the vault the question named. The executor
@@ -4593,6 +4598,17 @@ class Sending:
         }
 
 
+@dataclass(frozen=True, slots=True)
+class Agreed:
+    """Where a step on GitHub says the work goes, and what the user was asked about it (M14.7, ADR
+    0085 §2, §4): ``said`` is :meth:`Sending.bound` of the question their yes was to, and ``None``
+    when nobody was asked — under a policy of theirs, or for a leg that only reads."""
+
+    repository: str
+    branch: str
+    said: JsonMapping | None = None
+
+
 class Starts(StrEnum):
     """Whether something starts by itself, as far as one can say by reading."""
 
@@ -4791,9 +4807,10 @@ class RemoteRun:
 
 @runtime_checkable
 class CodeHost(Protocol):
-    """GitHub, as ELA uses it (M14.7, ADR 0085): one host, one key, and **nothing here merges,
-    deletes or forces**. A repository is ``owner/name``; a branch is written without what git puts
-    before it. What an error says never holds the key, nor what GitHub answered word for word."""
+    """GitHub, as ELA uses it (§24, §29; M14.7, ADR 0085): one host, one key, and **nothing here
+    merges, deletes or forces**. A repository is ``owner/name``; a branch is written without what
+    git puts before it. What an error says never holds the key, nor what GitHub answered word for
+    word."""
 
     async def repository(self, name: str) -> RemoteRepository | ErrorMetadata:
         """The repository, if the key opens it for writing and it is not archived."""
@@ -4846,10 +4863,25 @@ class ProjectWork(Protocol):
         Nothing of it goes on before the user chooses the model."""
 
     async def leg(
-        self, project_id: ProjectId, capability: CapabilityId, stop: TaskStop
+        self,
+        project_id: ProjectId,
+        capability: CapabilityId,
+        stop: TaskStop,
+        yes: Agreed | None = None,
     ) -> LegEnded | ErrorMetadata:
         """Run the leg that comes next, to its last fact; or why there is none of ``capability``,
-        and then nothing began."""
+        and then nothing began. A leg on GitHub has a ``yes``: where the step says it goes, and
+        what the user was asked."""
+
+    async def sending(
+        self, project_id: ProjectId, capability: CapabilityId, yes: Agreed
+    ) -> Sending | ErrorMetadata:
+        """What the leg of ``capability`` that comes next would do on GitHub now, or why it would
+        do nothing: what a question is made of. Nothing leaves by it."""
+
+    async def may_go(self, project_id: ProjectId, yes: Agreed) -> ErrorMetadata | None:
+        """Why no policy of the user's can let the work of a project go where ``yes`` says, if
+        none can: whatever comes next in it."""
 
     async def written(self, project_id: ProjectId, leg: int | None) -> bool:
         """Whether the project is kept and, of a ``leg``, whether it has its last fact."""

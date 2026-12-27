@@ -11,6 +11,11 @@ ELA's, and names the project and nothing else. The tool of that step comes back 
 :meth:`ProjectRoom.leg`, and **the move is read again there**: a plan, whoever wrote it, starts only
 what the facts say comes next, and nothing before the user's yes.
 
+**A leg on GitHub waits for the user's yes, and nobody waits with it** (ADR 0085 §2): its task stays
+where the executor left it, a fact names it, and the project goes on when they answer — from
+wherever they do: this room, and nobody else, walks that task to its end. A question that nobody
+answered in time is not asked again by itself, in the night.
+
 A leg that is cut leaves its first fact without a last one. The next start-up writes it, and the
 work goes on from the same session. An answer is marked as heard only when the leg that carried it
 ended by itself: it is never lost, and may be told twice.
@@ -32,7 +37,9 @@ from pydantic import ValidationError
 from ela.domain import (
     NO_PROJECT,
     OF_THE_BELL,
+    TO_GITHUB,
     Actor,
+    ApprovalStatus,
     CapabilityId,
     ChangeAsked,
     CopyMade,
@@ -55,6 +62,9 @@ from ela.domain import (
     ProjectId,
     Question,
     RecordsForgotten,
+    RepositoryNamed,
+    SendingAsked,
+    SendingRefused,
     StagePictured,
     StepId,
     Task,
@@ -65,23 +75,57 @@ from ela.domain import (
     UserIntent,
 )
 from ela.executive.legs import ROOM, ProjectLegs
-from ela.executive.moves import AskUser, CloseStage, Leg, Move, Over, Rest, Wait, next_move, waiting
+from ela.executive.moves import (
+    AskUser,
+    CloseStage,
+    Leg,
+    Move,
+    Needed,
+    NeedsUser,
+    Over,
+    Rest,
+    Wait,
+    next_move,
+    waiting,
+)
 from ela.executive.notices import put_off
 from ela.executive.planner import planning_id
+from ela.executive.remote import branch_of, on_github, over_with, sending_asked
 from ela.executive.ringing import ProjectRinger, UserSeen
 from ela.executive.runner import TaskRunner
-from ela.executive.standing import ProjectStanding, Unreadable, Waiting, passed_last
-from ela.permissions.capabilities import PROJECT_CHECK, PROJECT_PLAN, PROJECT_WORK
+from ela.executive.sending import ProjectSender, not_there
+from ela.executive.standing import (
+    ProjectStanding,
+    Unreadable,
+    Waiting,
+    on_the_phone,
+    passed_last,
+)
+from ela.permissions.capabilities import (
+    GITHUB_CHECKS,
+    GITHUB_PULL_REQUEST,
+    GITHUB_PUSH,
+    PROJECT_CHECK,
+    PROJECT_PLAN,
+    PROJECT_WORK,
+    github_place,
+)
 from ela.ports import (
+    GITHUB_REFUSED,
+    NOT_ANSWERED,
     NOT_CLOSED,
     PROJECT_NOT_NOW,
+    SENDING_CHANGED,
     SESSION_BROKE,
     SESSION_STOPPED,
+    Agreed,
     AlreadyExistsError,
+    ApprovalStore,
     AuditLog,
     Bell,
     CapabilityRegistryPort,
     Clock,
+    CodeHost,
     FileDiff,
     FoundFolder,
     IdGenerator,
@@ -91,11 +135,13 @@ from ela.ports import (
     ProjectStore,
     ProjectUnreadableError,
     QuestionStore,
+    Sending,
     TaskRepository,
     TaskStop,
     VerifierRegistryPort,
 )
 from ela.tasks.engine import TERMINAL_STATES, TaskEngine
+from ela.tasks.errors import TaskError
 
 __all__ = ["LOOK_AGAIN", "RECORDS_KEPT", "Ground", "ProjectRoom", "TRADES"]
 
@@ -103,6 +149,9 @@ TRADES: Final = {
     LegTrade.PLAN: PROJECT_PLAN,
     LegTrade.WORK: PROJECT_WORK,
     LegTrade.CHECK: PROJECT_CHECK,
+    LegTrade.PUSH: GITHUB_PUSH,
+    LegTrade.PULL_REQUEST: GITHUB_PULL_REQUEST,
+    LegTrade.CHECKS: GITHUB_CHECKS,
 }
 """The capability of each trade."""
 
@@ -121,6 +170,16 @@ _ALIVE: Final = ErrorMetadata(
     code=NOT_CLOSED,
     message="a process of its last session is still alive, and ELA tries again to end it",
 )
+_UNANSWERED: Final = ErrorMetadata(
+    code=NOT_ANSWERED,
+    message="nobody answered what ELA asked about GitHub in time: tell it to go on, and it asks "
+    "again",
+)
+_NOT_THAT: Final = ErrorMetadata(
+    code=SENDING_CHANGED, message="what comes next is not what ELA had asked about"
+)
+_TAKEN_AWAY: Final = "what the user said since takes its reason away"
+_ON_GITHUB: Final = frozenset(TRADES[one] for one in TO_GITHUB)
 _NAMESPACE: Final = UUID("7c0e5f5e-1b1a-4d0f-9d0c-4a9f0f7f6e21")
 """The namespace of the ids ELA derives: a project from the step it was born in, a plan from its
 task."""
@@ -135,6 +194,8 @@ class ProjectRoom:
         sessions: ProjectSession,
         projects: ProjectStore,
         questions: QuestionStore,
+        approvals: ApprovalStore,
+        host: CodeHost,
         engine: TaskEngine,
         repository: TaskRepository,
         capabilities: CapabilityRegistryPort,
@@ -156,6 +217,7 @@ class ProjectRoom:
         self._sessions = sessions
         self._projects = projects
         self._questions = questions
+        self._approvals = approvals
         self._engine = engine
         self._repository = repository
         self._capabilities = capabilities
@@ -166,6 +228,7 @@ class ProjectRoom:
         self._sleep = sleep
         self._runner: TaskRunner | None = None
         self._verifiers: VerifierRegistryPort | None = None
+        self._sender = ProjectSender(sessions=sessions, host=host, clock=clock)
         self._legs = ProjectLegs(
             sessions=sessions,
             projects=projects,
@@ -174,6 +237,7 @@ class ProjectRoom:
             clock=clock,
             ids=ids,
             cut=lambda project: _CLOSING if self._closing else self._cut.get(project),
+            sender=self._sender,
             ticks=ticks,
         )
         self._ringer = ProjectRinger(
@@ -201,6 +265,10 @@ class ProjectRoom:
         self._waiting: asyncio.Task[None] | None = None
         self._asking: Counter[ProjectId] = Counter()
         self._alive: set[ProjectId] = set()
+        self._refused: dict[ProjectId, ErrorMetadata] = {}
+        """Why the last leg that was asked for did not begin: for its last fact."""
+        self._asked: dict[TaskId, ProjectId] = {}
+        """The tasks that wait for the user's yes, and of which project."""
 
     @property
     def _closing(self) -> bool:
@@ -230,7 +298,11 @@ class ProjectRoom:
         return project.id
 
     async def leg(
-        self, project_id: ProjectId, capability: CapabilityId, stop: TaskStop
+        self,
+        project_id: ProjectId,
+        capability: CapabilityId,
+        stop: TaskStop,
+        yes: Agreed | None = None,
     ) -> LegEnded | ErrorMetadata:
         """The leg that comes next, if it is one of this ``capability``; refused with its reason,
         and with nothing begun, if anything else does. It is over when nothing of it is left."""
@@ -246,22 +318,83 @@ class ProjectRoom:
                 asyncio.ensure_future(self._watched(project_id)),
             ]
             try:
-                move = await self._next(project_id)
-                if not isinstance(move, Leg) or TRADES[move.trade] != capability:
-                    return _not_now(capability)
-                wrong = _CLOSING if self._closing else await self._ground()
-                return wrong if wrong is not None else await self._run(project, move)
+                move = await self._coming(project_id, capability, yes)
+                if isinstance(move, Leg):
+                    wrong = _CLOSING if self._closing else await self._ground()
+                    if wrong is None:
+                        return await self._run(project, move, yes)
+                    move = wrong
+                self._refused[project_id] = move
+                return move
             finally:
                 for one in watches:
                     one.cancel()
                 self._going.discard(project_id)
                 self._cut.pop(project_id, None)
 
-    async def _run(self, project: Project, move: Leg) -> LegEnded:
+    async def _coming(
+        self, project_id: ProjectId, capability: CapabilityId, yes: Agreed | None
+    ) -> Leg | ErrorMetadata:
+        """The leg that comes next, if it is one of this ``capability`` and goes where the step
+        says. What waits for the user's yes is what comes next for the step that has it."""
+        move = await self._next(project_id, asked=capability not in _ON_GITHUB)
+        if not isinstance(move, Leg) or TRADES[move.trade] != capability:
+            return _not_now(capability)
+        if move.trade not in TO_GITHUB:
+            return move
+        on = on_github(await self._facts(project_id), {})
+        return not_there(project_id, on, yes or Agreed("", "")) or move
+
+    async def sending(
+        self, project_id: ProjectId, capability: CapabilityId, yes: Agreed
+    ) -> Sending | ErrorMetadata:
+        """What the next leg would do on GitHub now: the archive is read, and GitHub is asked."""
+        said = await self._would_send(project_id, capability, yes)
+        if isinstance(said, ErrorMetadata):
+            self._refused[project_id] = said
+        return said
+
+    async def _would_send(
+        self, project_id: ProjectId, capability: CapabilityId, yes: Agreed
+    ) -> Sending | ErrorMetadata:
+        try:
+            project = await self._projects.get(project_id)
+        except NotFoundError:
+            return ErrorMetadata(code=PROJECT_NOT_NOW, message=f"there is no project {project_id}")
+        async with self._turn(project_id):
+            if self._closing:
+                return _CLOSING
+            with self._asked_of(project_id):
+                move = await self._coming(project_id, capability, yes)
+                if isinstance(move, ErrorMetadata):
+                    return move
+                seen = await self._sender.look(project, move, await self._facts(project_id))
+                return seen if isinstance(seen, ErrorMetadata) else seen.sending
+
+    async def may_go(self, project_id: ProjectId, yes: Agreed) -> ErrorMetadata | None:
+        """Why a policy that names this place would let nothing go: read of the facts and of
+        GitHub, whatever comes next in the project."""
+        try:
+            on = on_github(await self._facts(project_id), {})
+            await self._projects.get(project_id)
+        except NotFoundError:
+            return ErrorMetadata(code=PROJECT_NOT_NOW, message=f"there is no project {project_id}")
+        wrong = not_there(project_id, on, yes)
+        if wrong is not None:
+            return wrong
+        found = await self._sender.there(project_id, yes.repository)
+        if isinstance(found, ErrorMetadata):
+            return found
+        if found.private:
+            return None
+        why = "the repository is public: ELA asks every time, whatever a policy says"
+        return ErrorMetadata(code=GITHUB_REFUSED, message=why)
+
+    async def _run(self, project: Project, move: Leg, yes: Agreed | None) -> LegEnded:
         """The leg, which has its last fact whatever happens: without one it would be no try, and
         begin again at once and for ever."""
         try:
-            return await self._legs.run(project, move)
+            return await self._legs.run(project, move, yes)
         except Exception as error:
             why = f"what it ended with could not be written: {type(error).__name__}"
             await self._legs.cut_short(project.id, SESSION_BROKE, why)
@@ -447,10 +580,55 @@ class ProjectRoom:
         is against it, and then what comes next begins."""
         await self._projects.get(project_id)
         await self._legs.note(project_id, fact, actor)
-        if isinstance(fact, ChangeAsked | ProjectHalted | ProjectClosed):
+        over = isinstance(fact, ChangeAsked | ProjectHalted | ProjectClosed)
+        named = isinstance(fact, RepositoryNamed)
+        if over or (named and await self._goes_there(project_id)):
             await self._end(project_id, _STOPPED)
+        if over or named:
+            await self._withdrawn(project_id)
         self.wake(project_id)
         self._tell(project_id)  # what they asked of the bell holds while a leg goes, too
+
+    async def _goes_there(self, project_id: ProjectId) -> bool:
+        """Whether the leg that goes is one on GitHub: a session is no matter of where."""
+        going = (await self.standing(project_id)).going
+        return going is not None and going.trade in TO_GITHUB
+
+    async def _withdrawn(self, project_id: ProjectId) -> None:
+        """What was asked of GitHub is over with what the user said: its question goes with its
+        task, or a yes to it would be to nothing."""
+        facts = [one.fact for one in await self._facts(project_id)]
+        asked = [one.task_id for one in facts if isinstance(one, SendingAsked)]
+        for task in asked[-1:]:
+            await self._taken_back(task, _TAKEN_AWAY)
+
+    async def _taken_back(self, task: TaskId, reason: str) -> None:
+        """End a task that waits for a yes, and close the step it left open."""
+        self._asked.pop(task, None)
+        if task in self._running or (await self._repository.get(task)).state in TERMINAL_STATES:
+            return
+        with contextlib.suppress(TaskError):  # it was answered, or ended, at this very moment
+            await self._engine.cancel(task, reason=reason)
+            await self._walked(task)
+
+    def moved(self, task: TaskId) -> bool:
+        """The user answered the question of this task, or stopped it. Whether it is one this room
+        walks: then nobody else has to, and it is going on already."""
+        project = self._asked.get(task)
+        if project is not None:
+            self.wake(project)
+        return project is not None
+
+    async def hidden(self, task: Task) -> bool:
+        """Whether a task is of a project the user closed to their phone: what it asks does not
+        ring there (ADR 0085 §2)."""
+        for project in await self._projects.all():
+            if project.task_id in (task.id, task.parent_id):
+                try:
+                    return not on_the_phone(await self._facts(project.id))
+                except ProjectUnreadableError:
+                    return True  # nobody knows what they said of it
+        return False
 
     async def forget(self, project_id: ProjectId, actor: Actor) -> int:
         """Delete the records of its sessions, once nothing of it goes. How many there were."""
@@ -544,9 +722,11 @@ class ProjectRoom:
                 self._wait(project.id, again if move.until is None else move.until)
             elif isinstance(move, Over) and move.why is Rest.CLOSED:
                 await self._closed(project.id)
-            if not isinstance(move, Leg):
+            if move != NeedsUser(Needed.SENDING) and not isinstance(move, Leg):
                 return isinstance(move, CloseStage)
-        return await self._as_a_task(project, move)
+        if isinstance(move, Leg):
+            return await self._as_a_task(project, move)
+        return await self._answered(project)
 
     async def _cannot(self, project_id: ProjectId, move: Move) -> ErrorMetadata | None:
         """What keeps ELA from doing this move now: something of before that is still alive, or the
@@ -562,12 +742,13 @@ class ProjectRoom:
         self._held[project_id] = why
         self._wait(project_id, self._clock.now() + LOOK_AGAIN)
 
-    async def _next(self, project_id: ProjectId) -> Move:
+    async def _next(self, project_id: ProjectId, *, asked: bool = True) -> Move:
         return next_move(
             await self._facts(project_id),
             await self._questions_of(project_id),
             now=self._clock.now(),
             login_at=await self._sessions.login_at(),
+            asked=asked,
         )
 
     async def _model(self, project_id: ProjectId) -> str:
@@ -589,11 +770,20 @@ class ProjectRoom:
     # A leg, as a child task ---------------------------------------------------------------------
 
     async def _as_a_task(self, project: Project, move: Leg) -> bool:
-        """Walk the task of this leg to its end. Whether to go on."""
+        """Walk the task of this leg to its end, or to the question it asks. Whether to go on."""
         before = await self._facts(project.id)
         child = await self._child(project, move)
-        broke = await self._walked(child.id)
-        child = await self._repository.get(child.id)
+        return await self._through(project, move, child.id, before)
+
+    async def _through(
+        self, project: Project, move: Leg, task: TaskId, before: tuple[ProjectEvent, ...]
+    ) -> bool:
+        self._refused.pop(project.id, None)
+        broke = await self._walked(task)
+        child = await self._repository.get(task)
+        if child.state is TaskState.WAITING_APPROVAL and move.trade in TO_GITHUB:
+            return await self._asks(project, move, task, before)
+        self._asked.pop(task, None)
         events = await self._facts(project.id)
         if child.state is TaskState.CANCELLED:
             if not any(isinstance(one.fact, ProjectHalted) for one in events[len(before) :]):
@@ -603,10 +793,84 @@ class ProjectRoom:
             return False
         if child.state not in TERMINAL_STATES:
             await self._engine.cancel(child.id, reason="the leg of the project did not begin")
-        still = events == before and await self._next(project.id) == move
+        still = events == before and await self._next(project.id, asked=False) == move
         if still and not await self._cannot(project.id, move):
             # A try like the others, or it would be made for ever.
-            await self._legs.never_began(project, move, f"{child.state.value}{broke}")
+            await self._did_not_begin(project, move, f"{child.state.value}{broke}")
+        return True
+
+    async def _did_not_begin(self, project: Project, move: Leg, how: str) -> None:
+        """Write that the leg did not begin, and why: for one on GitHub, what kept it from it."""
+        why = ErrorMetadata(code=SESSION_BROKE, message=f"its task ended {how} before it began")
+        refused = self._refused.pop(project.id, None) if move.trade in TO_GITHUB else None
+        await self._legs.never_began(project, move, refused or why)
+
+    async def _asks(
+        self, project: Project, move: Leg, task: TaskId, before: tuple[ProjectEvent, ...]
+    ) -> bool:
+        """The leg waits for the user's yes: a fact names its task, once. **What they said while it
+        was being asked may have taken its reason away**: then the question goes with it."""
+        self._asked[task] = project.id
+        events = await self._facts(project.id)
+        if over_with(events[len(before) :]):
+            await self._taken_back(task, _TAKEN_AWAY)
+            return True
+        waits = sending_asked(events)
+        if waits is None or waits.task_id != task:
+            fact = SendingAsked(trade=move.trade, task_id=task)
+            await self._legs.note(project.id, fact, task_id=str(task), trade=move.trade.value)
+        if await self._next(project.id) != NeedsUser(Needed.SENDING):
+            await self._taken_back(task, _TAKEN_AWAY)
+            return True
+        self._wait(project.id, self._clock.now() + LOOK_AGAIN)
+        return False
+
+    async def _answered(self, project: Project) -> bool:
+        """What became of the question about GitHub: a yes is walked, a no is a fact, and one that
+        nobody can answer any more is over. Whether to go on."""
+        move = await self._next(project.id, asked=False)
+        events = await self._facts(project.id)
+        asked = sending_asked(events)
+        if asked is None:
+            return True  # something was said at this very moment
+        task = await self._repository.get(asked.task_id)
+        if not isinstance(move, Leg) or move.trade is not asked.trade:
+            gone = Leg(asked.trade, "", session=False)  # another ELA asked it, and saw it otherwise
+            await self._legs.never_began(project, gone, _NOT_THAT)
+            await self._taken_back(task.id, _TAKEN_AWAY)
+            return True
+        self._asked[task.id] = project.id
+        answers = await self._approvals.for_task(task.id)
+        if task.state is TaskState.WAITING_APPROVAL:
+            now, until = self._clock.now(), answers[-1].expires_at
+            if until is None or until > now:
+                self._wait(project.id, now + LOOK_AGAIN)
+                return False
+            await self._legs.never_began(project, move, _UNANSWERED)
+            await self._taken_back(task.id, "nobody answered in time")
+            return True
+        if task.state is TaskState.EXPIRED:
+            self._refused[project.id] = _UNANSWERED
+        elif task.state is TaskState.CANCELLED:
+            self._asked.pop(task.id, None)
+            await self._halted(project.id)  # they stopped it, and that is a stop of the project
+            return False
+        elif task.state not in TERMINAL_STATES:
+            if task.id in self._running:  # somebody walks it from another place
+                self._wait(project.id, self._clock.now() + LOOK_AGAIN)
+                return False
+            wrong = await self._cannot(project.id, move)
+            if wrong is not None:
+                self._holds(project.id, wrong)
+                return False
+            return await self._through(project, move, task.id, events)
+        self._asked.pop(task.id, None)
+        said_no = [one for one in answers if one.status is ApprovalStatus.REJECTED]
+        if said_no:
+            by = str(said_no[-1].responded_by)
+            await self._legs.note(project.id, SendingRefused(trade=move.trade, by=by))
+        else:
+            await self._did_not_begin(project, move, task.state.value)
         return True
 
     async def _child(self, project: Project, move: Leg) -> Task:
@@ -615,7 +879,12 @@ class ProjectRoom:
         child = await self._engine.create_child(
             project.task_id, key=f"leg/{self._ids.new_uuid()}", goal=goal
         )
-        return await self._planned(child, capability, {"project": str(project.id)})
+        arguments: JsonMapping = {"project": str(project.id)}
+        if move.trade in TO_GITHUB:
+            on = on_github(await self._facts(project.id), {})
+            assert on is not None, "a leg on GitHub has where it goes"
+            arguments = github_place(project.id, on.repository, branch_of(project.id))
+        return await self._planned(child, capability, arguments)
 
     async def _planned(self, task: Task, capability: CapabilityId, arguments: JsonMapping) -> Task:
         """The plan of ELA's for ``task``: one step, under every condition its verifier has."""
@@ -702,14 +971,26 @@ class ProjectRoom:
 
     async def close_orphans(self) -> tuple[Task, ...]:
         """At start-up, before :meth:`at_start`: the tasks of the legs a crash cut are ended. The
-        caller closes the steps they left open."""
-        parents = {one.task_id for one in await self._projects.all()}
+        caller closes the steps they left open. **One that waits for the user's yes was cut by
+        nothing**: its question is still there, and so is its task."""
+        every = await self._projects.all()
+        parents = {one.task_id for one in every}
+        waits = {await self._waits_for_a_yes(one.id) for one in every}
         ended: list[Task] = []
         for task in await self._repository.tasks(states=frozenset(TaskState) - TERMINAL_STATES):
+            if task.id in waits:
+                continue
             if task.parent_id in parents and await self._is_a_leg(task, TaskId(task.parent_id)):
                 reason = "ELA was closed while this leg was going"
                 ended.append(await self._engine.cancel(task.id, reason=reason))
         return tuple(ended)
+
+    async def _waits_for_a_yes(self, project_id: ProjectId) -> TaskId | None:
+        try:
+            asked = sending_asked(await self._facts(project_id))
+        except ProjectUnreadableError:
+            return None
+        return None if asked is None else asked.task_id
 
     async def _is_a_leg(self, task: Task, parent: TaskId) -> bool:
         try:

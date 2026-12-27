@@ -44,6 +44,9 @@ from ela.permissions import (
     BROWSER_UPLOAD_AS_YOU,
 )
 from ela.permissions.capabilities import (
+    GITHUB_CHECKS,
+    GITHUB_PULL_REQUEST,
+    GITHUB_PUSH,
     PROJECT_CHECK,
     PROJECT_PLAN,
     PROJECT_WORK,
@@ -119,6 +122,9 @@ STAYS = frozenset(
         PROJECT_PLAN,
         PROJECT_WORK,
         PROJECT_CHECK,
+        GITHUB_PUSH,
+        GITHUB_PULL_REQUEST,
+        GITHUB_CHECKS,
     }
 )
 """ADR 0038 §14, as ADR 0045 extends it: the ones whose verifier reads the disk or the store of

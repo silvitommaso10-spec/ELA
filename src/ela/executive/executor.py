@@ -74,7 +74,7 @@ from __future__ import annotations
 import hashlib
 import json
 import re
-from collections.abc import Mapping, Sequence
+from collections.abc import Awaitable, Callable, Mapping, Sequence
 from datetime import datetime, timedelta
 from enum import StrEnum
 from types import MappingProxyType
@@ -1129,6 +1129,7 @@ class Executor:
         sessions: Attesting | None = None,
         browser_sites: tuple[str, ...] = (),
         pages: PageRoom | None = None,
+        hidden: Callable[[Task], Awaitable[bool]] | None = None,
     ) -> None:
         if not timedelta(0) < approval_ttl <= MAX_APPROVAL_TTL:
             raise ValueError(
@@ -1168,6 +1169,11 @@ class Executor:
         """**The room of the pages** (M13.11, S4; ADR 0082): for the pages held on a node — the
         take at the claim, the tenure at the delivery and at its renewal. Without one — a node, a
         test — no page is held on a node."""
+
+        self._hidden = hidden
+        """Whether a task is one the user closed to their phone (M14.7, ADR 0085 §2; decision 158):
+        its question waits on the Core's own pages, and the bell, which rings on the phone, says
+        nothing of it. Without one every question rings."""
 
     def running_here(self) -> bool:
         """Whether a tool runs on this machine now: the status of ``local`` (M13.3, ADR 0048 §13).
@@ -1319,7 +1325,10 @@ class Executor:
         if (
             authorization is not None
             and authorization.approval_id is None
-            and decision.metadata.get("rule") == Rule.APPROVAL_UNLESS_POLICY.value
+            and (
+                decision.metadata.get("rule") == Rule.APPROVAL_UNLESS_POLICY.value
+                or (spec.policy_terms is not None and spec.policy_terms.may_be_beyond)
+            )
         ):
             # **A policy is spent only on what would succeed now** (M13.14, ADR 0068; decision 24
             # of the review): no question was composed, so the tool's prospect — the one ADR 0045
@@ -1328,6 +1337,8 @@ class Executor:
             # a ``HIGH`` under a policy; a guided session covered by one stays as M13.12 made it.
             # **The prospect of a covered call** (M13.15, ADR 0071; answer 39): the same refusals,
             # and nothing only a question needs — an upload reads no byte of its file here.
+            # **Or it says that no policy is enough for the call as it is now** (M14.7, ADR 0085
+            # §4), for a capability whose terms let it, at any level: then the user is asked.
             prospect = await (
                 tool.prospect_covered(arguments, task.id)
                 if there is None
@@ -1335,6 +1346,19 @@ class Executor:
             )
             if prospect.refusal is not None:
                 return await self._fail(task, graph, decision, authorization, prospect.refusal)
+            if prospect.beyond is not None:
+                return await self._ask(
+                    task,
+                    graph,
+                    step,
+                    spec,
+                    arguments,
+                    decision,
+                    authorization,
+                    prospect.beyond,
+                    there=there,
+                    on_the_core=on_the_core,
+                )
         consumed: int | None = None
         if authorization is not None and decision.metadata.get("rule") in _CONSUMING_RULE_VALUES:
             try:
@@ -2571,6 +2595,7 @@ class Executor:
                 handed=None
                 if authorization is None or authorization.approval_id is not None
                 else authorization.id,
+                beyond=prospect.beyond,
             )
         targets = approved_targets(decision)
         where = f" on {', '.join(targets)}" if targets else ""
@@ -2607,7 +2632,8 @@ class Executor:
         )
         await self._approvals.add(approval)  # stored before the task waits on it (ADR 0015 §6)
         task = await self._engine.request_approval(decision.task_id, approval)
-        await self._ring(approval, spec.risk)
+        if self._hidden is None or not await self._hidden(task):
+            await self._ring(approval, spec.risk)
         return Execution(task, step.id, graph, decision, authorization, None, approval, None)
 
     async def _ring(self, approval: Approval, risk: RiskLevel) -> None:

@@ -690,11 +690,26 @@ class ProjectSettings(BaseSettings):
     their account that lets Anthropic train on what they send, and the day: ``on 2026-01-31``. ELA
     cannot see the switch, and shows this as what it is (ADR 0084 §7)."""
 
+    github_token_file: Path | None = None
+    """``ELA_GITHUB_TOKEN_FILE``: the file, ``0600``, with the user's key for GitHub: one limited
+    to the repositories they chose (M14.7, ADR 0085 §3). ELA reads it at every use and keeps it
+    nowhere. Without one no work of ELA goes to GitHub."""
+
     @field_validator("claude_training_seen")
     @classmethod
     def _what_was_seen(cls, value: str | None) -> str | None:
         if value is not None:
             SwitchSeen.read(value)
+        return value
+
+    @field_validator("github_token_file")
+    @classmethod
+    def _a_whole_path(cls, value: Path | None) -> Path | None:
+        if value is not None and not value.is_absolute():
+            raise ValueError(
+                f"{str(value)!r} is not an absolute path. Write the whole path of the file, from "
+                "the first slash: ELA does not expand ~"
+            )
         return value
 
     @field_validator("projects_dir", "claude_config_dir")
@@ -1410,6 +1425,21 @@ class Settings(BaseModel):
             refuse_the_vault_program(program, self.terminal.programs)
         return self
 
+    @model_validator(mode="after")
+    def _a_key_no_session_can_reach(self) -> Settings:
+        """The key for GitHub is not where a session of a project reads or writes (M14.7, ADR 0085
+        §3): the fences open those folders, and close the rest."""
+        key = self.projects.github_token_file
+        if key is not None:
+            wanted = _as_the_volume_reads(key)
+            for folder in (self.projects_dir, self.claude_config_dir, self.tools_dir):
+                if _as_the_volume_reads(folder) in wanted.parents:
+                    raise ValueError(
+                        f"ELA_GITHUB_TOKEN_FILE is inside {str(folder)!r}, where the sessions of "
+                        "the projects work: put the key somewhere else"
+                    )
+        return self
+
     @property
     def projects_dir(self) -> Path:
         """Where each project has its folder: declared, or beside the capture store."""
@@ -1471,6 +1501,7 @@ class Settings(BaseModel):
         profile = THE_PROFILE
         database = _sqlite_file(self.persistence.db_url)
         for what, place in (
+            ("the key for GitHub", self.projects.github_token_file),
             ("the database", database),
             ("ELA's own source tree", _ela_source_tree()),
             (profile, self.accounts.browser_profile_dir),

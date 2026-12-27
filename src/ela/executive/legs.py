@@ -27,6 +27,7 @@ from ela.domain import (
     LINE_CHARS,
     QUESTION_CHARS,
     SAID_CHARS,
+    TO_GITHUB,
     Actor,
     ActorKind,
     AuditEvent,
@@ -48,14 +49,17 @@ from ela.domain import (
     ProjectEventId,
     ProjectFact,
     ProjectId,
+    PullRequestSet,
     Question,
     QuestionCause,
     QuestionId,
+    RemoteChecked,
     StageChecked,
     StageClosed,
     StagePictured,
     StageStopped,
     TestsRan,
+    WorkPushed,
 )
 from ela.executive.moves import (
     ELA_ASKS,
@@ -69,6 +73,7 @@ from ela.executive.moves import (
     words_on,
 )
 from ela.executive.roadmap import files, fingerprint
+from ela.executive.sending import ProjectSender
 from ela.executive.words import INSTRUCTIONS, RECORD_LOST, to_judge, told
 from ela.ports import (
     BATTERY_LOW,
@@ -79,6 +84,7 @@ from ela.ports import (
     SESSION_BROKE,
     SESSION_STOPPED,
     WORK_REFUSED,
+    Agreed,
     AlreadyExistsError,
     AskedQuestion,
     AuditLog,
@@ -127,6 +133,8 @@ class _Going:
     commit: str | None = None
     end: LegEnd | None = None
     record_gone: bool = False
+    yes: Agreed | None = None
+    """What was agreed of a leg on GitHub."""
 
 
 class ProjectLegs:
@@ -142,6 +150,7 @@ class ProjectLegs:
         clock: Clock,
         ids: IdGenerator,
         cut: Callable[[ProjectId], ErrorMetadata | None],
+        sender: ProjectSender,
         ticks: Callable[[], float] = time.monotonic,
     ) -> None:
         """``cut`` is why the leg of a project must not go on, asked before each of its gestures;
@@ -153,6 +162,7 @@ class ProjectLegs:
         self._clock = clock
         self._ids = ids
         self._cut = cut
+        self._sender = sender
         self._ticks = ticks
 
     async def note(
@@ -246,23 +256,27 @@ class ProjectLegs:
             ended = LegEnded(number=number, session_id=session, code=code, message=why, asked=asked)
             await self.note(project, ended, leg=number, session_id=session, code=code)
 
-    async def never_began(self, project: Project, move: Leg, how: str) -> None:
-        """Write a leg whose task ended before it began — a deadline, a refusal —: it is a try that
-        came to nothing, and unwritten it would be tried for ever."""
+    async def never_began(self, project: Project, move: Leg, why: ErrorMetadata) -> None:
+        """Write a leg whose task ended before it began — a deadline, a refusal, a question nobody
+        answered —: it is a try that came to nothing, and unwritten it would be tried for ever."""
         events = await self._projects.events(project.id)
         number = 1 + sum(isinstance(one.fact, LegBegan) for one in events)
         await self.note(project.id, _begins(number, move), leg=number)
-        message = f"its task ended {how} before it began"
-        ended = LegEnded(number=number, session_id=move.resume, code=SESSION_BROKE, message=message)
-        await self.note(project.id, ended, leg=number, code=SESSION_BROKE)
+        ended = LegEnded(
+            number=number,
+            session_id=move.resume,
+            code=why.code,
+            message=_cut(why.message, SAID_CHARS),
+        )
+        await self.note(project.id, ended, leg=number, code=why.code)
 
     # A leg --------------------------------------------------------------------------------------
 
-    async def run(self, project: Project, move: Leg) -> LegEnded:
+    async def run(self, project: Project, move: Leg, yes: Agreed | None = None) -> LegEnded:
         """One leg, from its first fact to its last."""
         events = await self._projects.events(project.id)
         number = 1 + sum(isinstance(one.fact, LegBegan) for one in events)
-        going = _Going(project, move, number, events, session=move.resume)
+        going = _Going(project, move, number, events, session=move.resume, yes=yes)
         begun, ticked = self._clock.now(), self._ticks()
         await self.note(project.id, _begins(number, move), leg=number)
         error: ErrorMetadata | None = None
@@ -405,10 +419,12 @@ class ProjectLegs:
 
         return keep
 
-    # The three trades ---------------------------------------------------------------------------
+    # The trades ---------------------------------------------------------------------------------
 
     async def _trade(self, going: _Going) -> None:
-        if going.move.trade is LegTrade.PLAN:
+        if going.move.trade in TO_GITHUB:
+            await self._on_github(going)
+        elif going.move.trade is LegTrade.PLAN:
             await self._plan(going)
         elif going.move.trade is LegTrade.WORK:
             await self._stage(going)
@@ -610,6 +626,19 @@ class ProjectLegs:
             missing=len(fact.missing),
         )
 
+    async def _on_github(self, going: _Going) -> None:
+        """One gesture of ELA's on GitHub. What was done there is a fact whatever was said after:
+        only before it does a stop of the user's keep it from being done."""
+        project, yes = going.project, going.yes
+        assert yes is not None, "a leg on GitHub has where it goes"
+        fact: WorkPushed | PullRequestSet | RemoteChecked = await self._got(
+            going,
+            lambda: self._sender.do(
+                project, going.move, going.events, yes, lambda: self._cut(project.id)
+            ),
+        )
+        await self.note(project.id, fact, ROOM, **_of_github(fact))
+
     async def _of_the_work(
         self,
         going: _Going,
@@ -641,6 +670,27 @@ class ProjectLegs:
             passed=fact.passed,
             stops=None if fact.stops is None else fact.stops.value,
         )
+
+
+def _of_github(fact: WorkPushed | PullRequestSet | RemoteChecked) -> dict[str, JsonValue]:
+    """What the audit says of it: where, what and how it ended, and no name the project gave."""
+    if isinstance(fact, WorkPushed):
+        return {
+            "repository": fact.repository,
+            "branch": fact.branch,
+            "commit": fact.commit,
+            "private": fact.private,
+            "yours": fact.yours,
+        }
+    if isinstance(fact, PullRequestSet):
+        return {
+            "repository": fact.repository,
+            "pull_request": fact.pull_request,
+            "opened": fact.opened,
+            "ready": fact.ready,
+            "open": fact.open,
+        }
+    return {"commit": fact.commit, "says": fact.says.value, "failed": len(fact.failed)}
 
 
 def _begins(number: int, move: Leg) -> LegBegan:

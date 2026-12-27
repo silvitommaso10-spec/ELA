@@ -83,6 +83,7 @@ from ela.tools.errors import (
     VerifierNotFound,
 )
 from ela.tools.fs import FS_READ, FS_WRITE, FsReadTool, FsWriteTool
+from ela.tools.github import GITHUB_TRADES, GitHubTool
 from ela.tools.guided import SESSION_AS_YOU, BrowserGuidedTool, BrowserGuidedVerifier
 from ela.tools.listen import ListenTool
 from ela.tools.model import ModelCompleteTool
@@ -452,6 +453,9 @@ def production_tools(
             # The work on a project (M14.7, ADR 0084): three trades of one tool, which says which
             # project and nothing else. The room reads what comes next, and the yes it is under.
             *(ProjectTool(one, projects, clock, ids) for one in PROJECT_TRADES),
+            # And what of it goes to GitHub (ADR 0085): three trades that name three places. None
+            # of them merges.
+            *(GitHubTool(one, projects, clock, ids) for one in GITHUB_TRADES),
         )
     )
 
@@ -660,6 +664,6 @@ def production_verifiers(
             AccountFileDownloadedVerifier(fs_root, protected=protected, disk=disk),
             UploadVerifier(browser, browser_seconds),
             AccountUploadVerifier(accounts, browser_seconds),
-            *(ProjectVerifier(one, projects) for one in PROJECT_TRADES),
+            *(ProjectVerifier(one, projects) for one in (*PROJECT_TRADES, *GITHUB_TRADES)),
         )
     )

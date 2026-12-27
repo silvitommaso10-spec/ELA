@@ -37,17 +37,26 @@ from ela.domain import (
 )
 from ela.executive.projects import ProjectRoom
 from ela.executive.ringing import UserSeen
-from ela.permissions import project_check, project_plan, project_work
-from ela.ports import AskedQuestion, LegEnd, TaskStop, Verdict
+from ela.permissions import (
+    github_checks,
+    github_pull_request,
+    github_push,
+    project_check,
+    project_plan,
+    project_work,
+)
+from ela.ports import Agreed, AskedQuestion, LegEnd, Sending, TaskStop, Verdict
 from ela.testing.fakes import (
     FakeBell,
     FakeClock,
+    FakeCodeHost,
     FakeIdGenerator,
     FakeLeg,
     FakeProjectSession,
     FakeProjectStore,
     FakeQuestionStore,
 )
+from ela.tools.github import GITHUB_TRADES, GitHubTool
 from ela.tools.projects import (
     PROJECT_NOTHING_LEFT,
     PROJECT_TRADES,
@@ -60,7 +69,14 @@ from tests.executive.told import PLAN
 
 PHRASE = "una pagina con le ore di apertura del negozio"
 TOMMASO = Actor(id="tommaso", kind=ActorKind.USER)
-SPECS = (project_plan(), project_work(), project_check())
+SPECS = (
+    project_plan(),
+    project_work(),
+    project_check(),
+    github_push(),
+    github_pull_request(),
+    github_checks(),
+)
 _Kind = TypeVar("_Kind")
 CONDITIONS = tuple(sorted((PROJECT_WRITTEN, PROJECT_NOTHING_LEFT)))
 SAID = "ho finito la pagina"
@@ -110,9 +126,24 @@ class Door:
         return await self.room.born(task, step, phrase, source)
 
     async def leg(
-        self, project_id: ProjectId, capability: CapabilityId, stop: TaskStop
+        self,
+        project_id: ProjectId,
+        capability: CapabilityId,
+        stop: TaskStop,
+        yes: Agreed | None = None,
     ) -> LegEnded | ErrorMetadata:
-        return await self.room.leg(project_id, capability, stop)
+        return await self.room.leg(project_id, capability, stop, yes)
+
+    async def sending(
+        self, project_id: ProjectId, capability: CapabilityId, yes: Agreed
+    ) -> Sending | ErrorMetadata:
+        return await self.room.sending(project_id, capability, yes)
+
+    async def may_go(self, project_id: ProjectId, yes: Agreed) -> ErrorMetadata | None:
+        return await self.room.may_go(project_id, yes)
+
+    async def hidden(self, task: Task) -> bool:
+        return await self.room.hidden(task)
 
     async def written(self, project_id: ProjectId, leg: int | None) -> bool:
         return await self.room.written(project_id, leg)
@@ -135,6 +166,9 @@ class Rig:
     """What the Mac wants for: the test changes it."""
     stopping: asyncio.Event = field(default_factory=asyncio.Event)
     """The stop of ELA, which a signal raises before anybody closes the room."""
+    host: FakeCodeHost = field(default_factory=FakeCodeHost)
+    phone: FakeBell | None = None
+    """The bell of the executor, which rings for a question of the Guardian's."""
 
     def __post_init__(self) -> None:
         old, door = self.before, Door()
@@ -143,14 +177,25 @@ class Rig:
         kept: dict[str, Any] = (
             {}
             if old is None
-            else {"repository": old.repository, "audit": old.audit, "results": old.results}
+            else {
+                "repository": old.repository,
+                "audit": old.audit,
+                "results": old.results,
+                "approvals": old.approvals,
+                "store": old.store,
+            }
         )
         self.w = world(
             catalogue=SPECS,
-            tools=[ProjectTool(one, door, clock, ids) for one in PROJECT_TRADES],
-            verifiers=[ProjectVerifier(one, door) for one in PROJECT_TRADES],
+            tools=[
+                *(ProjectTool(one, door, clock, ids) for one in PROJECT_TRADES),
+                *(GitHubTool(one, door, clock, ids) for one in GITHUB_TRADES),
+            ],
+            verifiers=[ProjectVerifier(one, door) for one in (*PROJECT_TRADES, *GITHUB_TRADES)],
             clock=clock,
             ids=ids,
+            bell=self.phone,
+            hidden=door.hidden,
             **kept,
         )
         self._sleepers: list[asyncio.Future[None]] = []
@@ -158,6 +203,8 @@ class Rig:
             sessions=self.sessions,
             projects=self.projects,
             questions=self.questions,
+            approvals=self.w.approvals,
+            host=self.host,
             engine=self.w.engine,
             repository=self.w.repository,
             capabilities=self.w.registry,
@@ -177,7 +224,14 @@ class Rig:
     def reborn(self, *legs: FakeLeg) -> Rig:
         """ELA after a restart: another room and other processes, the same database."""
         return Rig(
-            FakeProjectSession(legs), self.projects, self.questions, self.w, self.bell, self.seen
+            FakeProjectSession(legs),
+            self.projects,
+            self.questions,
+            self.w,
+            self.bell,
+            self.seen,
+            host=self.host,
+            phone=self.phone,
         )
 
     async def _ground(self) -> ErrorMetadata | None:

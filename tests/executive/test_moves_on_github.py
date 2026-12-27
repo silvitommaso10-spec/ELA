@@ -44,6 +44,7 @@ from ela.executive.moves import (
     Over,
     Rest,
     Wait,
+    words_on,
 )
 from ela.executive.remote import (
     GO_ON_WITHOUT,
@@ -453,3 +454,11 @@ def test_a_question_that_cannot_be_read_any_more_changes_nothing_of_the_stage() 
     facts, _ = answered(silent(), QuestionCause.CHECKS_SILENT, GO_ON_WITHOUT)
     asks = after(*facts)
     assert isinstance(asks, AskUser) and asks.cause is QuestionCause.CHECKS_SILENT
+
+
+def test_a_choice_that_is_for_ela_alone_is_no_wish_for_who_judges() -> None:
+    """The one who judges is told the words of the user, and «go on without them» is none."""
+    for answer, there in ((GO_ON_WITHOUT, 0), (LOOK_AT_THEM_AGAIN, 0), ("togli il conto", 1)):
+        stop, asked = stopped(1, QuestionCause.CHECKS_SILENT, answer, letter="b")
+        found = words_on(events((*AGREED, WRITTEN, stop)), (asked,), 1)
+        assert len(found) == there, answer

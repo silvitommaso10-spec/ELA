@@ -21,6 +21,7 @@ from ela.domain import (
     PlanApproved,
     ProjectClosed,
     ProjectEvent,
+    ProjectFact,
     ProjectHalted,
     ProjectId,
     PullRequestSet,
@@ -45,6 +46,7 @@ __all__ = [
     "GO_ON_WITHOUT",
     "IN_PROGRESS",
     "LOOK_AT_THEM_AGAIN",
+    "NOES",
     "OnGitHub",
     "START_IN",
     "TRY_AGAIN",
@@ -53,6 +55,7 @@ __all__ = [
     "chosen",
     "judged",
     "on_github",
+    "over_with",
     "pull_words",
     "pushed_last",
     "sending_asked",
@@ -214,25 +217,33 @@ def sending_asked(events: Sequence[ProjectEvent]) -> SendingAsked | None:
         fact = event.fact
         if isinstance(fact, SendingAsked):
             return fact
-        if isinstance(fact, _ANSWERS):
+        if _settles(fact):
             return None
     return None
 
 
-_ANSWERS: Final = (
-    ChangeAsked,
-    LegBegan,
-    PlanApproved,
-    ProjectClosed,
-    ProjectHalted,
-    RepositoryNamed,
-    SendingRefused,
-)
+def over_with(events: Sequence[ProjectEvent]) -> bool:
+    """Whether one of ``events`` takes away the reason of what was being asked before them."""
+    return any(_settles(one.fact) for one in events)
+
+
+def _settles(fact: ProjectFact) -> bool:
+    return isinstance(
+        fact,
+        ChangeAsked
+        | LegBegan
+        | PlanApproved
+        | ProjectClosed
+        | ProjectHalted
+        | RepositoryNamed
+        | SendingRefused,
+    )
 
 
 # --- the checks ---------------------------------------------------------------------------------
 
-_NOES: Final = frozenset({"failure", "timed_out", "startup_failure"})
+NOES: Final = frozenset({"failure", "timed_out", "startup_failure"})
+"""How GitHub says that a run did not pass."""
 _NOTHING: Final = frozenset({"skipped", "neutral"})
 
 
@@ -291,7 +302,7 @@ def _expected(
 def _said(
     ended: Sequence[str | None], going: Sequence[RemoteRun], missing: Sequence[tuple[str, str]]
 ) -> tuple[RemoteSays, str]:
-    if not _NOES.isdisjoint(ended):
+    if not NOES.isdisjoint(ended):
         return RemoteSays.FAILED, "the checks on GitHub did not pass"
     if going:
         return RemoteSays.NOT_FINISHED, "the checks on GitHub were not over in an hour"

@@ -163,7 +163,7 @@ async def test_the_first_push_and_the_next(there: There, work: Works) -> None:
 async def test_a_branch_that_moved_is_not_touched(there: There, work: Works) -> None:
     kept, mine = there.github.holds(NAME), work(3)
     first, theirs, second = mine.commits
-    await there.host.push(NAME, BRANCH, None, theirs, mine.pack(theirs))
+    assert await there.host.push(NAME, BRANCH, None, theirs, mine.pack(theirs)) is None
 
     found = await there.host.push(NAME, BRANCH, first, second, mine.pack(second))
 
@@ -176,7 +176,7 @@ async def test_one_that_moves_while_ela_sends_is_not_touched_either(
 ) -> None:
     kept, mine = there.github.holds(NAME), work(3)
     first, theirs, second = mine.commits
-    await there.host.push(NAME, BRANCH, None, first, mine.pack(first))
+    assert await there.host.push(NAME, BRANCH, None, first, mine.pack(first)) is None
 
     def meanwhile(there: Any) -> None:
         git(mine.folder, "push", "--quiet", str(there.bare), f"{theirs}:refs/heads/{BRANCH}")
@@ -193,7 +193,7 @@ async def test_a_push_that_had_arrived_already_went_well(there: There, work: Wor
     there.github.holds(NAME)
     mine = work(2)
     first, second = mine.commits
-    await there.host.push(NAME, BRANCH, None, second, mine.pack(second))
+    assert await there.host.push(NAME, BRANCH, None, second, mine.pack(second)) is None
 
     assert await there.host.push(NAME, BRANCH, first, second, mine.pack(second)) is None
 
@@ -269,7 +269,7 @@ async def test_a_pull_request_is_opened_found_and_written_again(there: There, wo
     kept, mine = there.github.holds(NAME), work(2)
     await seeded(there, mine, mine.commits[0])
     commit = mine.commits[1]
-    await there.host.push(NAME, BRANCH, None, commit, mine.pack(commit))
+    assert await there.host.push(NAME, BRANCH, None, commit, mine.pack(commit)) is None
     assert await there.host.pull(NAME, BRANCH) is None
 
     opened = await there.host.open_pull(NAME, BRANCH, "main", "a title", "a text")
@@ -283,19 +283,34 @@ async def test_a_pull_request_is_opened_found_and_written_again(there: There, wo
     assert kept.pulls[0]["state"] == "open"
 
 
+async def test_a_pack_that_ends_with_a_space_arrives_whole(there: There, work: Works) -> None:
+    """One in twenty does, by the moment of its commit: the tests' own git cut its last byte, and
+    two tests here were red once (2026-12-27)."""
+    there.github.holds(NAME)
+    mine, ends = work(1), b""
+    for second in range(60):
+        mine.commit("file-0.txt", f"{second}\n", at=f"{1798000000 + second} +0000")
+        ends = mine.pack(mine.commits[-1])
+        if ends[-1:].isspace():
+            break
+    assert ends[-1:].isspace()
+
+    assert await there.host.push(NAME, BRANCH, None, mine.commits[-1], ends) is None
+
+
 async def test_the_open_one_comes_before_one_that_was_closed(there: There, work: Works) -> None:
     kept, mine = there.github.holds(NAME), work(2)
     await seeded(there, mine, mine.commits[0])
     commit = mine.commits[1]
-    await there.host.push(NAME, BRANCH, None, commit, mine.pack(commit))
-    await there.host.open_pull(NAME, BRANCH, "main", "one", "")
+    assert await there.host.push(NAME, BRANCH, None, commit, mine.pack(commit)) is None
+    assert isinstance(await there.host.open_pull(NAME, BRANCH, "main", "one", ""), RemotePull)
     kept.pulls[0]["state"] = "closed"
 
     closed = await there.host.pull(NAME, BRANCH)
     assert isinstance(closed, RemotePull)
     assert (closed.number, closed.open) == (1, False)
 
-    await there.host.open_pull(NAME, BRANCH, "main", "two", "")
+    assert isinstance(await there.host.open_pull(NAME, BRANCH, "main", "two", ""), RemotePull)
     found = await there.host.pull(NAME, BRANCH)
     assert isinstance(found, RemotePull)
     assert (found.number, found.open) == (2, True)
@@ -304,8 +319,11 @@ async def test_the_open_one_comes_before_one_that_was_closed(there: There, work:
 async def test_one_of_a_copy_of_the_repository_is_not_ours(there: There, work: Works) -> None:
     kept, mine = there.github.holds(NAME), work(2)
     await seeded(there, mine, mine.commits[0])
-    await there.host.push(NAME, BRANCH, None, mine.commits[1], mine.pack(mine.commits[1]))
-    await there.host.open_pull(NAME, BRANCH, "main", "one", "")
+    assert (
+        await there.host.push(NAME, BRANCH, None, mine.commits[1], mine.pack(mine.commits[1]))
+        is None
+    )
+    assert isinstance(await there.host.open_pull(NAME, BRANCH, "main", "one", ""), RemotePull)
     kept.pulls[0]["head"]["repo"] = {"full_name": "other/thing"}
 
     assert await there.host.pull(NAME, BRANCH) is None
@@ -512,8 +530,8 @@ async def test_the_key_goes_in_one_header_and_to_the_two_hosts_alone(
     kept, mine = there.github.holds(NAME), work(2)
     await seeded(there, mine, mine.commits[0])
     commit = mine.commits[1]
-    await there.host.push(NAME, BRANCH, None, commit, mine.pack(commit))
-    await there.host.open_pull(NAME, BRANCH, "main", "t", "b")
+    assert await there.host.push(NAME, BRANCH, None, commit, mine.pack(commit)) is None
+    assert isinstance(await there.host.open_pull(NAME, BRANCH, "main", "t", "b"), RemotePull)
     await every_question(there)
 
     for one in there.github.asked:

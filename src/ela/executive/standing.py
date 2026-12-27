@@ -17,6 +17,7 @@ from enum import StrEnum
 from typing import Final
 
 from ela.domain import (
+    TO_GITHUB,
     ErrorMetadata,
     LegBegan,
     LegEnded,
@@ -124,6 +125,8 @@ CAUSES: Final = {
     QuestionCause.LOOK: "project.look",
     QuestionCause.STUCK: "project.stuck",
     QuestionCause.CHECK_FAILED: "project.check_failed",
+    QuestionCause.BRANCH_MOVED: "project.branch_elsewhere",
+    QuestionCause.CHECKS_SILENT: "project.checks_silent",
 }
 """The code of each reason the work stops for the user."""
 
@@ -131,6 +134,7 @@ _NEEDS: Final = {
     Needed.MODEL: "choose its model",
     Needed.YES: "read its goal and its roadmap, and say yes or what to change",
     Needed.ANSWER: "answer its question",
+    Needed.SENDING: "say yes or no to what would go to GitHub",
     Needed.RESUME: "mend what is wrong, then tell it to go on",
 }
 _OVER: Final = {
@@ -167,12 +171,25 @@ def said_of(standing: ProjectStanding) -> Said:
     return Said(State.WORKING, "it is about to go on")
 
 
+_ON_GITHUB: Final = {
+    LegTrade.PUSH: "ELA sends to GitHub",
+    LegTrade.PULL_REQUEST: "ELA writes the pull request of",
+    LegTrade.CHECKS: "ELA reads the checks on GitHub of",
+}
+
+
+def _many(standing: ProjectStanding) -> int:
+    return len(_stages(standing.events))
+
+
 def _doing(leg: LegBegan, standing: ProjectStanding) -> str:
     if leg.trade is LegTrade.PLAN:
         return "a session writes the goal and the roadmap"
     if leg.trade is LegTrade.WORK and not leg.session:
         return "ELA writes the goal and the roadmap down"
-    of = f"stage {leg.stage} of {len(_stages(standing.events))}"
+    of = "the work" if leg.stage is None else f"stage {leg.stage} of {_many(standing)}"
+    if leg.trade in TO_GITHUB:
+        return f"{_ON_GITHUB[leg.trade]} {of}"
     if leg.trade is LegTrade.WORK:
         return f"a session works on {of}"
     return f"ELA checks {of}" if leg.session else f"ELA takes the pictures of {of}"

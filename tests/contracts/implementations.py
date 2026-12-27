@@ -32,6 +32,7 @@ from ela.executive.projects import ProjectRoom
 from ela.executive.ringing import UserSeen
 from ela.executive.sessions import SessionRoom
 from ela.executive.spending import SpendingGate
+from ela.infrastructure.github import GitHubHost
 from ela.infrastructure.machine import (
     AccountChrome,
     BitwardenVault,
@@ -79,6 +80,7 @@ from ela.ports import (
     Browser,
     CapabilityRegistryPort,
     Clock,
+    CodeHost,
     CommandLauncher,
     DeviceRegistryPort,
     EnrollmentStore,
@@ -130,6 +132,7 @@ from ela.testing.fakes import (
     FakeBrowser,
     FakeCapabilityRegistry,
     FakeClock,
+    FakeCodeHost,
     FakeDeviceRegistry,
     FakeEnrollmentStore,
     FakeExecutionResultStore,
@@ -675,6 +678,8 @@ def _project_room() -> ProjectRoom:
             actor=Actor(kind=ActorKind.ELA, id="ela"),
             orphan_after=timedelta(minutes=15),
         ),
+        approvals=FakeApprovalStore(),
+        host=FakeCodeHost(),
         repository=repository,
         capabilities=_registry(),
         audit=audit,
@@ -821,6 +826,10 @@ IMPLEMENTATIONS: dict[type, tuple[Implementation, ...]] = {
         Implementation("AnthropicGateway(no key)", lambda: AnthropicGateway(None, timeout=1.0)),
     ),
     Gestures: (Implementation("SessionRoom", _room),),
+    CodeHost: (
+        Implementation("FakeCodeHost", FakeCodeHost),
+        Implementation("GitHubHost(no key)", lambda: GitHubHost(None)),
+    ),
     ProjectWork: (
         Implementation("FakeProjectWork", FakeProjectWork),
         Implementation("ProjectRoom", _project_room),

@@ -292,6 +292,8 @@ _WROTE: Final = {
     QuestionCause.CHECK_FAILED: "after a check that stopped",
     QuestionCause.PLAN_TOUCHED: "after the goal or the roadmap had changed in the project",
     QuestionCause.STUCK: "after the work had not got to its end",
+    QuestionCause.BRANCH_MOVED: "after ELA's branch on GitHub had been moved by somebody",
+    QuestionCause.CHECKS_SILENT: "after the checks on GitHub had said neither yes nor no",
 }
 """When the person wrote, by what ELA had asked: the causes ELA asks for."""
 

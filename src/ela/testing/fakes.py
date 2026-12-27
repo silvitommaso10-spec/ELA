@@ -106,8 +106,10 @@ from ela.domain import (
 )
 from ela.ports import (
     ANNOUNCED_FIELDS,
+    BRANCH_MOVED,
     DOWNLOAD_GESTURE,
     FOLDER_CHANGED,
+    GITHUB_REFUSED,
     HELD,
     HELD_IN_PART,
     NAVIGATION,
@@ -115,6 +117,7 @@ from ela.ports import (
     PROFILE_STEP,
     PROFILE_TASK,
     PROFILE_WINDOW,
+    PROJECT_NOT_NOW,
     PROVIDER_BUSY,
     PROVIDER_UNAVAILABLE,
     QUESTION_NOT_KEPT,
@@ -129,6 +132,7 @@ from ela.ports import (
     VERIFICATION_NOT_SUCCEEDED,
     VERIFICATION_UNKNOWN_CONDITION,
     VERIFICATION_WRONG_CAPABILITY,
+    Agreed,
     AlreadyExistsError,
     AnotherPage,
     ApprovalAlreadyAnsweredError,
@@ -182,8 +186,12 @@ from ela.ports import (
     Prospect,
     QuestionAlreadyAnsweredError,
     Ran,
+    RemotePull,
+    RemoteRepository,
+    RemoteRun,
     RoutingError,
     Secret,
+    Sending,
     SessionEnd,
     SessionHandle,
     SessionHost,
@@ -227,6 +235,7 @@ __all__ = [
     "FakeBrowser",
     "FakeCapabilityRegistry",
     "FakeClock",
+    "FakeCodeHost",
     "FakeDeviceRegistry",
     "FakeEnrollmentStore",
     "FakeExecutionResultStore",
@@ -3204,11 +3213,124 @@ class FakeProjectSession:
         return 1
 
 
+class FakeCodeHost:
+    """Implements :class:`~ela.ports.CodeHost`: one repository in memory, which moves as GitHub's
+    does. ``wrong`` is what the calls named in it answer; ``did`` is what changed something there,
+    in its order, and ``asked`` every call by its name."""
+
+    def __init__(
+        self,
+        name: str = "me/page",
+        *,
+        private: bool = True,
+        default: str = "main",
+        base: str | None = None,
+    ) -> None:
+        self.name = name
+        self.private = private
+        self.default = default
+        self.key_until: datetime | None = None
+        self.names: dict[str, str] = {} if base is None else {f"refs/heads/{default}": base}
+        self.known: set[str] = set(self.names.values())
+        self.pulls: list[RemotePull] = []
+        self.words: dict[int, tuple[str, str]] = {}
+        self.running: list[tuple[RemoteRun, ...]] = [()]
+        """What the runs are, one look after another, and the last again."""
+        self.jobs: dict[int, tuple[str, ...]] = {}
+        self.wrong: dict[str, ErrorMetadata] = {}
+        self.asked: list[str] = []
+        self.did: list[tuple[str, ...]] = []
+
+    async def _answers(self, call: str, name: str) -> ErrorMetadata | None:
+        await asyncio.sleep(0)
+        self.asked.append(call)
+        if name.casefold() != self.name.casefold():
+            return ErrorMetadata(code=GITHUB_REFUSED, message="no such repository")
+        return self.wrong.get(call)
+
+    async def repository(self, name: str) -> RemoteRepository | ErrorMetadata:
+        wrong = await self._answers("repository", name)
+        found = RemoteRepository(self.name, self.private, self.default, self.key_until)
+        return wrong or found
+
+    async def has(self, name: str, commit: str) -> bool | ErrorMetadata:
+        wrong = await self._answers("has", name)
+        return commit in self.known if wrong is None else wrong
+
+    async def heads(self, name: str) -> Mapping[str, str] | ErrorMetadata:
+        wrong = await self._answers("heads", name)
+        return dict(self.names) if wrong is None else wrong
+
+    async def push(
+        self, name: str, branch: str, old: str | None, new: str, pack: bytes
+    ) -> ErrorMetadata | None:
+        wrong = await self._answers("push", name)
+        if wrong is not None:
+            return wrong
+        if self.names.get(f"refs/heads/{branch}") != old:
+            return ErrorMetadata(code=BRANCH_MOVED, message="it moved")
+        self.did.append(("push", name, branch, str(old), new, pack.decode()))
+        self.names[f"refs/heads/{branch}"] = new
+        self.known.add(new)
+        return None
+
+    async def pull(self, name: str, branch: str) -> RemotePull | ErrorMetadata | None:
+        wrong = await self._answers("pull", name)
+        if wrong is not None:
+            return wrong
+        return next((one for one in reversed(self.pulls)), None)
+
+    async def open_pull(
+        self, name: str, branch: str, base: str, title: str, body: str
+    ) -> RemotePull | ErrorMetadata:
+        wrong = await self._answers("open_pull", name)
+        if wrong is not None:
+            return wrong
+        number = len(self.pulls) + 1
+        opened = RemotePull(number, True, title, self.names[f"refs/heads/{branch}"])
+        self.pulls.append(opened)
+        self.words[number] = (title, body)
+        self.did.append(("open_pull", name, branch, base, title))
+        return opened
+
+    async def set_words(
+        self, name: str, number: int, title: str, body: str
+    ) -> ErrorMetadata | None:
+        wrong = await self._answers("set_words", name)
+        if wrong is None:
+            self.words[number] = (title, body)
+            self.did.append(("set_words", name, str(number), title))
+        return wrong
+
+    def closes(self) -> None:
+        """Somebody closes, or merges, the last pull request."""
+        self.pulls[-1] = replace(self.pulls[-1], open=False)
+
+    async def runs(
+        self, name: str, branch: str, commit: str
+    ) -> tuple[RemoteRun, ...] | ErrorMetadata:
+        wrong = await self._answers("runs", name)
+        if wrong is not None:
+            return wrong
+        return self.running.pop(0) if len(self.running) > 1 else self.running[0]
+
+    async def failed(self, name: str, run: int) -> tuple[str, ...] | ErrorMetadata:
+        wrong = await self._answers("failed", name)
+        return self.jobs.get(run, ()) if wrong is None else wrong
+
+
 class FakeProjectWork:
-    """Implements :class:`~ela.ports.ProjectWork` with the end the test wrote for every leg."""
+    """Implements :class:`~ela.ports.ProjectWork` with the end the test wrote for every leg, and
+    what it wrote for what would go to GitHub."""
 
     def __init__(self, ends: LegEnded | ErrorMetadata | None = None) -> None:
         self.ends = ends or LegEnded(number=1, session_id="session-1", done=True)
+        self.would: Sending | ErrorMetadata = ErrorMetadata(
+            code=PROJECT_NOT_NOW, message="nothing to send"
+        )
+        self.may: ErrorMetadata | None = None
+        self.yeses: list[Agreed | None] = []
+        self.looked: list[tuple[ProjectId, CapabilityId | None, Agreed]] = []
         self.births: list[tuple[TaskId, StepId, str, str | None]] = []
         self.legs: list[tuple[ProjectId, CapabilityId]] = []
         self.facts: set[tuple[ProjectId, int | None]] = set()
@@ -3220,10 +3342,25 @@ class FakeProjectWork:
         self.facts.add((project, None))
         return project
 
+    async def sending(
+        self, project_id: ProjectId, capability: CapabilityId, yes: Agreed
+    ) -> Sending | ErrorMetadata:
+        self.looked.append((project_id, capability, yes))
+        return self.would
+
+    async def may_go(self, project_id: ProjectId, yes: Agreed) -> ErrorMetadata | None:
+        self.looked.append((project_id, None, yes))
+        return self.may
+
     async def leg(
-        self, project_id: ProjectId, capability: CapabilityId, stop: TaskStop
+        self,
+        project_id: ProjectId,
+        capability: CapabilityId,
+        stop: TaskStop,
+        yes: Agreed | None = None,
     ) -> LegEnded | ErrorMetadata:
         self.legs.append((project_id, capability))
+        self.yeses.append(yes)
         if isinstance(self.ends, LegEnded):
             self.facts.add((project_id, self.ends.number))
         return self.ends

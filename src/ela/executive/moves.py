@@ -429,7 +429,8 @@ def words_on(
     events: Sequence[ProjectEvent], questions: Sequence[Question], stage: int
 ) -> tuple[Question, ...]:
     """What the user wrote on a stage, answering ELA, since their yes to the roadmap: in order, and
-    without what was a yes. For the one who judges it: a change they asked for has to be there."""
+    without what was a yes, or a choice that is for ELA alone. For the one who judges it: a change
+    they asked for has to be there."""
     story = _Story(events, questions)
     since = story.last(PlanApproved)[0] + 1
     asked = [
@@ -437,7 +438,14 @@ def words_on(
         for one in story.facts[since:]
         if isinstance(one, StageStopped) and one.stage == stage
     ]
-    return tuple(one for one in asked if one and one.answer is not None and not answered_yes(one))
+    return tuple(
+        one
+        for one in asked
+        if one
+        and one.answer is not None
+        and not answered_yes(one)
+        and chosen(one, one.cause) is None
+    )
 
 
 def next_move(

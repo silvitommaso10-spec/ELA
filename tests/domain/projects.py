@@ -11,6 +11,8 @@ from pydantic import BaseModel
 
 from ela import domain
 from ela.domain import (
+    REPOSITORY_PATTERN,
+    TO_GITHUB,
     ChangeAsked,
     CopyMade,
     LegBegan,
@@ -46,9 +48,15 @@ from ela.domain import (
     ProjectPlan,
     ProjectResumed,
     ProjectStage,
+    PullRequestSet,
     QuestionCause,
     QuestionId,
     RecordsForgotten,
+    RemoteChecked,
+    RemoteSays,
+    RepositoryNamed,
+    SendingAsked,
+    SendingRefused,
     SessionChoice,
     StageChecked,
     StageClosed,
@@ -56,6 +64,8 @@ from ela.domain import (
     StageStopped,
     TaskId,
     TestsRan,
+    WholeApproved,
+    WorkPushed,
 )
 
 NOW: Final = datetime(2026, 12, 26, 9, 0, tzinfo=UTC)
@@ -169,6 +179,29 @@ FACTS: Final[tuple[BaseModel, ...]] = (
     ProjectResumed(by=USER),
     ProjectClosed(by=USER),
     PhoneSet(open=False, by=USER),
+    RepositoryNamed(repository="me/page", by=USER),
+    SendingAsked(trade=LegTrade.PUSH, task_id=TaskId(UUID(int=26))),
+    SendingRefused(trade=LegTrade.PULL_REQUEST, by=USER),
+    WorkPushed(
+        repository="me/page",
+        branch="ela/00000000-0000-0000-0000-000000000014",
+        commit="a" * 40,
+        private=True,
+        yours=2,
+        pull_request=7,
+        key_until=NOW + timedelta(days=30),
+    ),
+    PullRequestSet(
+        repository="me/page", pull_request=8, opened=True, ready=False, before=7, open=True
+    ),
+    RemoteChecked(
+        commit="a" * 40,
+        says=RemoteSays.FAILED,
+        why="the checks on GitHub did not pass",
+        failed=("ci.yml: build",),
+        absent=("late.yml: it did not start",),
+    ),
+    WholeApproved(commit="a" * 40, by=USER),
     Noticed(
         about=ProjectEventId(UUID(int=23)),
         what=NoticeWhat.LOOK,
@@ -211,6 +244,9 @@ def _words(most: int = 12) -> st.SearchStrategy[str]:
 _moments = st.datetimes(timezones=st.just(UTC))
 _commits = st.text(alphabet="0123456789abcdef", min_size=40, max_size=40)
 _numbers = st.integers(min_value=1, max_value=40)
+_repositories = st.from_regex(REPOSITORY_PATTERN, fullmatch=True).filter(
+    lambda one: not one.endswith("\n")
+)
 _seconds = st.floats(min_value=0, max_value=1e6)
 _maybe = lambda one: st.none() | one  # noqa: E731
 _stages = st.builds(
@@ -347,6 +383,41 @@ _facts: dict[type[BaseModel], st.SearchStrategy[Any]] = {
     ProjectResumed: st.builds(ProjectResumed, by=_words()),
     ProjectClosed: st.builds(ProjectClosed, by=_words()),
     PhoneSet: st.builds(PhoneSet, open=st.booleans(), by=_words()),
+    RepositoryNamed: st.builds(RepositoryNamed, repository=_maybe(_repositories), by=_words()),
+    SendingAsked: st.builds(
+        SendingAsked, trade=st.sampled_from(sorted(TO_GITHUB)), task_id=st.uuids()
+    ),
+    SendingRefused: st.builds(
+        SendingRefused, trade=st.sampled_from(sorted(TO_GITHUB)), by=_words()
+    ),
+    WorkPushed: st.builds(
+        WorkPushed,
+        repository=_repositories,
+        branch=_words(),
+        commit=_commits,
+        private=st.booleans(),
+        yours=_none,
+        pull_request=_maybe(_numbers),
+        key_until=_maybe(_moments),
+    ),
+    PullRequestSet: st.builds(
+        PullRequestSet,
+        repository=_repositories,
+        pull_request=_numbers,
+        opened=st.booleans(),
+        ready=st.booleans(),
+        before=_maybe(_numbers),
+        open=st.booleans(),
+    ),
+    RemoteChecked: st.builds(
+        RemoteChecked,
+        commit=_commits,
+        says=st.sampled_from(RemoteSays),
+        why=_words(),
+        failed=st.lists(_words(), max_size=2).map(tuple),
+        absent=st.lists(_words(), max_size=2).map(tuple),
+    ),
+    WholeApproved: st.builds(WholeApproved, commit=_commits, by=_words()),
     Noticed: st.builds(
         Noticed,
         about=st.uuids(),
