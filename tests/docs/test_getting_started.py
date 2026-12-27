@@ -466,6 +466,7 @@ QUESTION = {
     "expires_at": None,
     "responded_at": None,
     "responded_by": None,
+    "beyond": None,
 }
 FULL = {
     **QUESTION,
@@ -578,7 +579,13 @@ class Shape:
 
 
 def shape() -> Shape:
+    """Of what would go to GitHub the question says why no policy is enough, and not how far it may
+    go (M14.7, ADR 0085 §2): the one row the other questions have not, in its place."""
     full, empty = labels_of(printed(FULL)), labels_of(printed(EMPTY_QUESTION))
+    push = labels_of(printed({**FULL, "beyond": "the repository is public"}))
+    for before, label in zip(push, push[1:], strict=False):
+        if label not in full:
+            full.insert(full.index(before) + 1, label)
     target = full.index(TARGET_WORD)
     (empty_target,) = [label for label in empty if label not in full]
     always = frozenset(target if label == empty_target else full.index(label) for label in empty)

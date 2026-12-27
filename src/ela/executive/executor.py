@@ -2626,6 +2626,7 @@ class Executor:
                     spending,
                     prospect.guided,
                     why,
+                    beyond=prospect.beyond,
                     on_the_core=on_the_core,
                 ),
                 **({} if not prospect.named else {NAMED: dict(prospect.named)}),
@@ -2701,6 +2702,7 @@ class Executor:
         guided: Guided | None = None,
         why: tuple[str, ...] | None = None,
         *,
+        beyond: str | None = None,
         on_the_core: bool = False,
     ) -> dict[str, JsonValue]:
         """The facts of the question, kept beside it: what a surface shows without recomposing it.
@@ -2823,6 +2825,10 @@ class Executor:
             # Why it asks (M13.12, decision 8): short ids and numbers, never a site — above the
             # ceiling of every page.
             asked["why"] = list(why)
+        if spec.policy_terms is not None and spec.policy_terms.may_be_beyond:
+            # Said either way (M14.7, ADR 0085 §2): who may answer from away hangs on it, and a
+            # question that says nothing of it is for the Mac.
+            asked["beyond"] = beyond or ""
         if spending is not None:
             asked["worst_case"] = worst_said(spending.worst)
             asked["left"] = (

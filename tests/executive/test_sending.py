@@ -177,6 +177,7 @@ async def test_the_question_says_how_much_leaves_and_whose_it_is(
     assert desk.sessions.counted == [(commit("a"), (commit("0"),), None)]
     bound = found.bound()
     assert (bound["yours"], bound["first"], bound["private"]) == (what.yours, what.first, private)
+    assert bound["beyond"] == found.beyond  # a yes is to the reason too: who may say it hangs on it
 
 
 async def test_the_shape_of_a_key_stops_it_and_the_commits_are_named_by_their_ids() -> None:

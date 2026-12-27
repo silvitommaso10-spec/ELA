@@ -120,8 +120,8 @@ __all__ = [
 
 AT_THE_MAC: Final = (
     "Da qui vedi, rispondi e fermi. Cominciare un progetto, il modello, il sì all'obiettivo e alla "
-    "roadmap, il repository e il sì a ciò che va su GitHub, le modifiche, che cosa vuoi dalla "
-    "suoneria, «vai avanti» e «chiudi» si danno dal Mac."
+    "roadmap, il repository, il sì a tutto il lavoro, le modifiche, che cosa vuoi dalla suoneria, "
+    "«vai avanti» e «chiudi» si danno dal Mac."
 )
 NO_PROJECTS: Final = "Nessun progetto."
 NOTHING_CHANGED: Final = "Non è cambiato niente."

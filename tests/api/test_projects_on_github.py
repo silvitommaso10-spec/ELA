@@ -13,10 +13,13 @@ from uuid import UUID, uuid4
 import pytest
 from httpx import AsyncClient, Response
 
-from ela.api import approvals
+from ela.api import approvals, project_reach
+from ela.api.companion import ONLY_AT_THE_MAC
 from ela.devices import LOCAL_USER
 from ela.domain import (
     ELA_FIRST_COMMIT,
+    Approval,
+    ApprovalId,
     ErrorMetadata,
     ProjectHalted,
     ProjectId,
@@ -26,6 +29,7 @@ from ela.domain import (
     WholeApproved,
     WorkPushed,
 )
+from ela.executive.executor import ASKED
 from ela.executive.remote import IN_PROGRESS
 from ela.ports import (
     ELA_ITSELF,
@@ -43,6 +47,7 @@ from tests.api.test_companion_projects import AWAY, iphone, looking
 from tests.api.test_console_projects import console
 from tests.api.test_projects import agreed, born, facts, proposed, refused, says, shown
 from tests.composition.support import create_schema, database_url, declare
+from tests.design import markup
 from tests.executive.rig import done, judged
 from tests.executive.told import commit
 
@@ -258,18 +263,145 @@ async def test_the_yes_of_a_page_is_walked_once(
 
 
 @AWAY
-async def test_from_away_the_question_is_an_id_and_no_answer_is_taken(
+async def test_from_away_the_whole_question_is_read_and_the_yes_is_given(
     served: Served, who: str
 ) -> None:
-    """The task of a project stays on the Mac, as every task ELA makes for itself: from away one
-    sees that a question waits, and it is answered where ELA is."""
+    """What a policy of the user's could cover is said from the phone too (decision 168), with the
+    question as it is at the Mac above the two buttons."""
+    project, asked = await asking(served)
+    async with looking(served, who) as (browser, at):
+        page = await browser.get(f"{at}approval", params={"id": asked["id"]})
+        said = markup.parse(page.text).text()
+        for part in (asked["target"], asked["does"], asked["goal"], *asked["stated"]):
+            assert part in said
+        assert f'action="{at}answer"' in page.text and ONLY_AT_THE_MAC not in said
+        yes = await browser.post(f"{at}answer", data={"id": asked["id"], "answer": "yes"})
+        assert yes.status_code == 303, yes.text
+    await served.still(ProjectId(UUID(project)))
+    assert [one[0] for one in served.host.did] == ["push"]
+    answered = await served.ela.approvals.get(ApprovalId(UUID(asked["id"])))
+    assert answered.responded_by not in (None, LOCAL_USER.id), "the yes is of who gave it"
+
+
+@AWAY
+async def test_from_away_the_no_is_the_user_s_too(served: Served, who: str) -> None:
+    project, asked = await asking(served)
+    async with looking(served, who) as (browser, at):
+        said = await browser.post(f"{at}answer", data={"id": asked["id"], "answer": "no"})
+        assert said.status_code == 303
+    await served.still(ProjectId(UUID(project)))
+    (no,) = [one for one in await facts(served, project) if isinstance(one, SendingRefused)]
+    assert no.by != LOCAL_USER.id and served.host.did == []
+
+
+NOT_ENOUGH = pytest.mark.parametrize(
+    ("private", "sends", "why"),
+    [
+        (False, None, "the repository is public"),
+        (True, {"yours": 1, "first": commit("a"), "last": commit("a")}, "1 commit of yours"),
+        (True, {"with_keys": (commit("2"),)}, "the shape of a key"),
+    ],
+    ids=["public", "a commit of the user's", "the shape of a key"],
+)
+
+
+@AWAY
+@NOT_ENOUGH
+async def test_what_no_policy_is_enough_for_is_read_from_away_and_answered_at_the_mac(
+    served: Served, who: str, private: bool, sends: dict[str, Any] | None, why: str
+) -> None:
+    """The page has the whole question, no button, and the reason; and who calls the route by hand
+    has answered nothing, neither with a yes nor with a no."""
+    served.host.private = private
+    if sends is not None:
+        served.sessions.sends = ToSend(2, **sends)
+    project, asked = await asking(served)
+    async with looking(served, who) as (browser, at):
+        page = await browser.get(f"{at}approval", params={"id": asked["id"]})
+        said = markup.parse(page.text).text()
+        assert asked["does"] in said and why in said and ONLY_AT_THE_MAC in said
+        assert f'action="{at}answer"' not in page.text
+        for word in ("yes", "no"):
+            by_hand = await browser.post(f"{at}answer", data={"id": asked["id"], "answer": word})
+            assert by_hand.status_code == 409, by_hand.text
+    assert served.host.did == [] and await question(served) == asked
+    assert (await answers(served, project, asked, "approve")).status_code == 200
+    assert [one[0] for one in served.host.did] == ["push"]
+
+
+@AWAY
+@NOT_ENOUGH
+async def test_what_became_too_much_between_the_page_and_the_yes_does_not_leave(
+    served: Served, who: str, private: bool, sends: dict[str, Any] | None, why: str
+) -> None:
+    """The question said that a policy was enough, and the user said yes to it from their phone: if
+    meanwhile it is not any more nothing leaves, and the question that comes is for the Mac."""
+    project, asked = await asking(served)
+    async with looking(served, who) as (browser, at):
+        page = await browser.get(f"{at}approval", params={"id": asked["id"]})
+        assert f'action="{at}answer"' in page.text
+        served.host.private = private
+        if sends is not None:
+            served.sessions.sends = ToSend(2, **sends)
+        yes = {"id": asked["id"], "answer": "yes"}
+        assert (await browser.post(f"{at}answer", data=yes)).status_code == 303
+        await served.still(ProjectId(UUID(project)))
+        again = await question(served)
+        assert served.host.did == [] and again["id"] != asked["id"] and why in again["beyond"]
+        assert (await browser.post(f"{at}answer", data=yes)).status_code == 404
+        yes = {"id": again["id"], "answer": "yes"}
+        assert (await browser.post(f"{at}answer", data=yes)).status_code == 409
+    assert served.host.did == [] and await question(served) == again
+
+
+@AWAY
+async def test_a_question_that_does_not_say_whether_a_policy_is_enough_is_for_the_mac(
+    served: Served, who: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """One that was asked before ELA wrote it: what is not known is a no."""
     _, asked = await asking(served)
+    waiting = served.ela.approvals.pending
+
+    async def before(*args: Any, **named: Any) -> tuple[Approval, ...]:
+        return tuple(
+            one.model_copy(
+                update={
+                    "metadata": {
+                        **one.metadata,
+                        ASKED: {k: v for k, v in one.metadata[ASKED].items() if k != "beyond"},
+                    }
+                }
+            )
+            for one in await waiting(*args, **named)
+        )
+
+    monkeypatch.setattr(served.ela.approvals, "pending", before)
     async with looking(served, who) as (browser, at):
         page = await browser.get(f"{at}approval", params={"id": asked["id"]})
         assert page.status_code == 200 and "me/page" not in page.text
         said = await browser.post(f"{at}answer", data={"id": asked["id"], "answer": "yes"})
         assert said.status_code == 409
-    assert served.host.did == [] and await question(served) == asked
+    assert served.host.did == []
+
+
+@AWAY
+async def test_a_task_of_the_user_s_under_a_project_is_no_push_and_stays_on_the_mac(
+    served: Served, who: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """What is said from away is a push of ELA's for a project that is there: the same question of
+    a task that is no project's says its id alone, as it always did."""
+    _, asked = await asking(served)
+
+    async def nobody_s(*_: Any) -> tuple[Any, ...]:
+        return ()
+
+    monkeypatch.setattr(project_reach, "projects_there", nobody_s)
+    async with looking(served, who) as (browser, at):
+        page = await browser.get(f"{at}approval", params={"id": asked["id"]})
+        assert page.status_code == 200 and "me/page" not in page.text
+        said = await browser.post(f"{at}answer", data={"id": asked["id"], "answer": "yes"})
+        assert said.status_code == 409
+    assert served.host.did == []
 
 
 # Closed to the phone ----------------------------------------------------------------------------

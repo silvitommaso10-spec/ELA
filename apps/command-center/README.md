@@ -83,6 +83,7 @@ di eseguirlo.
 - **Il Command Center v1 osserva e risponde**: approva, rifiuta e ferma un task. Non ne avvia, non
   mette in pausa, non cambia dispositivo né priorità: quelle rotte non esistono.
 - **Un progetto si comincia, si legge e si ferma da qui** (M14.7, ADR 0084 §9): la pagina `Progetti`. Da una
-  console che non è sul Mac si vede, si risponde e si ferma, e il resto la pagina dice dove si dà.
+  console che non è sul Mac si vede, si risponde e si ferma, e il resto la pagina dice dove si dà. A ciò che
+  andrebbe su GitHub si risponde da lì solo se una policy lo potrebbe coprire (ADR 0085 §2).
 - **Revocare una console** è `ela node revoke <id>`: la pagina successiva è il modulo di
   arruolamento.

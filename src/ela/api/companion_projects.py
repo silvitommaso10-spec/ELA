@@ -22,10 +22,11 @@ from ela.api import pages, project_words
 from ela.api import project_parts as parts
 from ela.api.companion import HERE, WHERE, form
 from ela.api.deps import ElaDep, IdentityDep
-from ela.api.project_reach import project_there, projects_there, question_there
+from ela.api.project_reach import approval_there, project_there, projects_there, question_there
 from ela.api.projects import changes, say_of_a_notice, stop, the_picture
 from ela.api.questions import answer
 from ela.api.schemas import ProjectDetail
+from ela.api.security import Identity
 from ela.executive.moves import Needed
 from ela.executive.standing import State
 
@@ -33,7 +34,7 @@ __all__ = ["router"]
 
 router = APIRouter(prefix="/companion", tags=["companion"])
 
-ONLY_THE_MAC_GIVES: Final = frozenset({Needed.MODEL, Needed.YES, Needed.RESUME, Needed.SENDING})
+ONLY_THE_MAC_GIVES: Final = frozenset({Needed.MODEL, Needed.YES, Needed.RESUME})
 """What a project may need that is not given from here."""
 
 
@@ -66,11 +67,21 @@ async def project_view(
         pictures=parts.has_pictures(found),
         **parts.whole(HERE, found),
         bell=parts.bell(HERE, found),
-        next=from_the_mac if needs_the_mac else parts.NOTHING,
+        next=from_the_mac if needs_the_mac else await _to_the_question(ela, identity, found),
         work=pages.fragment(HERE, "project-work", id=found.id) if found.roadmap else parts.NOTHING,
         stop=_stop(found),
         after=parts.NOTHING if needs_the_mac else from_the_mac,
     )
+
+
+async def _to_the_question(ela: ElaDep, identity: Identity, found: ProjectDetail) -> pages.Markup:
+    """The way to what would go to GitHub, if it still waits: that page says whether it is answered
+    from here."""
+    asked = None if found.github is None else found.github.asks
+    waits = await approval_there(ela, identity, asked)
+    if waits is None:
+        return parts.NOTHING
+    return pages.fragment(HERE, "project-to-approval", id=waits)
 
 
 def _stop(found: ProjectDetail) -> pages.Markup:

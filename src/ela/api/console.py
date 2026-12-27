@@ -45,6 +45,7 @@ from ela.api.browser import FREE, browser_of, window_opened, window_shut, window
 from ela.api.companion import (
     NO_FINISHED,
     NO_LIVE,
+    ONLY_AT_THE_MAC,
     TARGET,
     answered_said,
     counted,
@@ -56,6 +57,7 @@ from ela.api.companion import (
     live_title,
     may_see,
     presence,
+    reach_of,
     terms,
     when,
 )
@@ -65,6 +67,7 @@ from ela.api.errors import ApiError
 from ela.api.nodes import enrolled
 from ela.api.policies import created, ended_of, policies_of, preview_of, revoked_policy
 from ela.api.project_reach import Home, approvals_there, task_there, the_home
+from ela.api.project_words import at
 from ela.api.results import read_results
 from ela.api.schemas import (
     ApprovalOut,
@@ -401,7 +404,8 @@ async def approval(ela: ElaDep, identity: IdentityDep, id: Annotated[UUID, Query
     question is not something ELA can do.
     """
     found = await _answerable(ela, identity, id)
-    seen = may_see(identity, found.max_privacy)
+    reach = await reach_of(ela, identity, found)
+    seen = reach.seen
     return pages.page(
         HERE,
         "approval",
@@ -409,21 +413,22 @@ async def approval(ela: ElaDep, identity: IdentityDep, id: Annotated[UUID, Query
         nav=the_nav(),
         capability=found.capability_id,
         description=found.description if seen else "",
-        pairs=_pairs(found, seen),
+        pairs=_pairs(found, seen, reach.of_a_project),
         content=_content(found, seen),
         answer=pages.fragment(HERE, "answer", id=found.id)
-        if seen
-        else pages.fragment(HERE, "notice", text=STAYS_ON_THE_MAC),
-        after=AFTER_YES if seen else "",
+        if reach.answers
+        else pages.fragment(HERE, "notice", text=ONLY_AT_THE_MAC if seen else STAYS_ON_THE_MAC),
+        after=AFTER_YES if reach.answers else "",
         task=pages.fragment(HERE, "open-task", id=found.task_id),
         ceiling=the_ceiling(identity),
     )
 
 
-def _pairs(found: ApprovalOut, seen: bool) -> pages.Markup:
-    """The facts every question shows, whatever the ceiling: none of them is content."""
+def _pairs(found: ApprovalOut, seen: bool, of_a_project: bool = False) -> pages.Markup:
+    """The facts every question shows, whatever the ceiling: none of them is content. Where it may
+    go is said of a task that may travel, and not of a project's: there the question says it."""
     pairs = [pages.fragment(HERE, "pair-risk", risk="" if found.risk is None else found.risk.value)]
-    if found.max_privacy is not None:
+    if found.max_privacy is not None and not of_a_project:
         pairs.append(
             pages.fragment(
                 HERE, "pair", key="Dove può andare", value=f"un nodo {found.max_privacy.value}"
@@ -436,9 +441,7 @@ def _pairs(found: ApprovalOut, seen: bool) -> pages.Markup:
             )
         )
     if found.expires_at is not None:
-        pairs.append(
-            pages.fragment(HERE, "pair", key="Scade", value=f"alle {when(found.expires_at)}")
-        )
+        pairs.append(pages.fragment(HERE, "pair", key="Scade", value=f"il {at(found.expires_at)}"))
     # What saying yes costs in money, for a call that spends (M14.1, ADR 0057; decision H): the
     # executor's lines, rendered as they stand. Not content, so whatever the ceiling.
     if found.worst_case:
@@ -462,6 +465,8 @@ def _pairs(found: ApprovalOut, seen: bool) -> pages.Markup:
         pairs.append(
             pages.fragment(HERE, "pair", key="Perché te lo chiedo", value="; ".join(found.why))
         )
+    if found.beyond:
+        pairs.append(pages.fragment(HERE, "pair", key="Una policy non basta", value=found.beyond))
     if seen and found.phrase:
         pairs.append(
             pages.fragment(HERE, "pair", key="La frase", value=visible(found.phrase, lines=False))
@@ -579,8 +584,9 @@ async def answer(
     """The "yes" or the "no", through the one conduct both surfaces share (dec. K.1)."""
     fields = form(await request.body())
     found = await _answerable(ela, identity, UUID(fields.get("id", "")))
-    if not may_see(identity, found.max_privacy):
-        raise ApprovalOutOfReachError(ApprovalId(found.id))
+    reach = await reach_of(ela, identity, found)
+    if not reach.answers:
+        raise ApprovalOutOfReachError(ApprovalId(found.id), enough=not reach.seen)
     await answered_and_resumed(
         found,
         said_yes=fields.get(ANSWER_FIELD) == YES,

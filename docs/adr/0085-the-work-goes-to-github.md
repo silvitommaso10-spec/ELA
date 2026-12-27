@@ -101,7 +101,11 @@ cambia nel frattempo — la roadmap, il repository, una chiusura — toglie la d
 **Quella domanda la racconta la suoneria dei progetti, e non quella delle approvazioni** (ADR 0084 §10): è un avviso come gli altri di quel progetto, uno per domanda, e valgono ciò che l'utente ha chiesto, il giudizio e la notte. Prima suonava l'executor per ogni approvazione, senza sapere di chi fosse. **Un progetto chiuso al telefono
 non suona e là non si vede** (decisione 158): la domanda è sulla console.
 
-**Al telefono, e da una console lontana, la domanda di un push si vede col solo id e non si risponde.** Il task di un progetto è `LOCAL_ONLY`, come ogni task che ELA crea per sé, e di quelli da fuori si vedono l'id, il rischio e le ore (ADR 0043 §6). La pagina lo dice, e dice dove si risponde.
+**Al telefono, e da una console lontana, quella domanda si legge intera, com'è sul Mac** (decisione 168). Il task di un progetto è `LOCAL_ONLY`, come ogni task che ELA crea per sé, e di quelli da fuori si vedono l'id, il rischio e le ore (ADR 0043 §6): questa è la sola eccezione, e vale per un progetto che chi
+guarda vede già, diff compreso. **La riga fra chi legge e chi risponde è una sola: ciò che una policy può coprire si dice anche da lontano; ciò per cui una policy non basta (§4) si legge lì e si risponde solo dal Mac**, e la pagina dice perché. Non è un divieto della pagina: la rotta rifiuta anche chi la chiama a mano, dalla porta
+dei sì che c'era. **Un sì dato da lontano a ciò che una policy poteva coprire non vale se nel frattempo non lo può più**: il perché fa parte di ciò a cui si è detto di sì (§4). Una domanda che non dice da che parte della riga sta resta sul Mac, e di un progetto chiuso al telefono non c'è niente.
+
+**«Dove può andare», accanto a una domanda di un progetto, non c'è** (decisione 177): dice fin dove viaggia un task, e qui dove va il lavoro lo dice la domanda. E una domanda, di qualunque task, dice anche il giorno in cui scade: ne dura fino a ventiquattro ore.
 
 ### 3. La chiave, e un modulo solo che parla con GitHub
 
@@ -140,7 +144,7 @@ intera e non fra un pezzo e l'altro, e una che porta un pacco dieci minuti. **Un
 ### 4. Che cosa esce, e quando una policy non basta
 
 **La stessa lettura si fa due volte**: per la domanda, e di nuovo dopo il sì. Se non dicono la stessa cosa non esce niente, `project.sending_changed`, e si richiede. Il sì è legato al repository, a se era privato, al branch, al commit, e ai commit dell'utente: quanti, il primo, l'ultimo e **l'impronta di tutta la lista**, perché un'altra lista della
-stessa lunghezza e con gli stessi estremi non è quella. Fare il pacco di una storia lunga prende minuti: **chi legge il repository si richiede ancora dopo il pacco**, un istante prima di mandarlo.
+stessa lunghezza e con gli stessi estremi non è quella. **È legato anche al perché una policy non bastava**, o al fatto che bastava: se uno di quei tre casi nasce fra la domanda e l'invio, si richiede. Fare il pacco di una storia lunga prende minuti: **chi legge il repository si richiede ancora dopo il pacco**, un istante prima di mandarlo.
 
 La domanda dice in una frase: quanti commit escono, dove, se il repository è privato o pubblico; e **quanti sono dell'utente**, da prima che ELA cominciasse, con il primo e l'ultimo (decisione 155). Quelli passano lo stesso esame dei commit nuovi — il nome di ogni file, il suo contenuto, le parole del commit —,
 e **se uno ha la forma di una chiave non esce niente**: ELA ne dice gli id, e mai la forma trovata. Un commit che ELA non riesce a guardare intero non esce. **Si guarda ogni commit che esce, anche quelli delle sessioni**, uno per uno: il controllo di ELA guarda il lavoro come finisce, e una sessione può aver messo una chiave e averla tolta dopo.
@@ -155,6 +159,9 @@ parole: «ELA là non lo trova». Dice più di ciò che esce, mai meno.
 | il repository è pubblico | ciò che ci va lo legge chiunque (decisione 156) |
 | là mancano ancora commit dell'utente | escono con questo push, e nessuno ne ha chiesto (decisione 155) |
 | un commit di una sessione ha la forma di una chiave | il controllo di ELA ha guardato il lavoro come finisce, e con lui esce anche ciò che una sessione ha messo e poi tolto |
+
+**Un commit dell'utente con la forma di una chiave ferma tutto, e uno di una sessione chiede.** La differenza è voluta (decisione 174): un commit suo l'utente lo può mettere là da sé, con il comando di §1, e uno di una sessione no; e una forma di chiave può essere un falso allarme, che senza una domanda fermerebbe il progetto
+per sempre.
 
 Lo dice **il tool**, in un campo nuovo di `Prospect`, `beyond`; e una capability che lo può dire lo dichiara nei suoi termini, `may_be_beyond`. Per quella l'executor chiede `prospect_covered` prima di spendere un uso, a qualunque livello, e se la risposta è `beyond` va a chiedere all'utente invece di fallire. **La
 seconda difesa è nella gamba**: senza una domanda, rilegge, e se una policy non basta rifiuta. Verso un repository pubblico una policy non nasce nemmeno.
@@ -257,7 +264,7 @@ pull request se viene dopo, perché è quella che fa partire una parte dei contr
 **Righe riviste** — gli ADR non si riscrivono: si leggono con questo accanto, e la riga «Stato:» di ciascuno lo dice,
 con la sezione di questo ADR a cui guardare.
 
-- **ADR 0043** §8 — la campanella delle approvazioni non suona per il task di un progetto: di ciò che aspetta parla la suoneria dei progetti, che sa se il telefono lo vede e che cosa l'utente ha chiesto (§2).
+- **ADR 0043** §6 — di un task `LOCAL_ONLY` il telefono vede l'id e le ore, tranne la domanda di ciò che andrebbe su GitHub per un progetto aperto lì: quella si legge intera, e si risponde se una policy la potrebbe coprire (§2). E §8 — la campanella delle approvazioni non suona per il task di un progetto: di ciò che aspetta parla la suoneria dei progetti, che sa se il telefono lo vede e che cosa l'utente ha chiesto (§2).
 - **ADR 0062** §1 e §3 — i termini hanno una dichiarazione in più, `may_be_beyond`, falsa per ogni riga già scritta; e una policy di una capability con più argomenti scopati a valore singolo nomina un posto intero per ognuno (§2, §4).
 - **ADR 0071** §3 e §7 — la «partirebbe» per luogo riceve, per queste capability, il repository e il branch; e lo sguardo prima della spesa si fa a ogni livello per chi dichiara `may_be_beyond`, e può mandare a chiedere invece di fallire (§4).
 

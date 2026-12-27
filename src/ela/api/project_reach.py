@@ -34,6 +34,7 @@ __all__ = [
     "Home",
     "approval_there",
     "approvals_there",
+    "asked_by_a_project",
     "at_the_mac",
     "live_there",
     "project_there",
@@ -115,6 +116,12 @@ async def approval_there(ela: ElaDep, identity: Identity, task: UUID | None) -> 
         return None
     waits = await approvals_there(ela, identity)
     return next((one.id for one in waits if one.task_id == task), None)
+
+
+async def asked_by_a_project(ela: ElaDep, identity: Identity, asked: ApprovalOut) -> bool:
+    """Whether a permission is asked by the work of a project that is there for who looks."""
+    there = frozenset(one.task for one in await projects_there(ela, identity))
+    return _works_for(await read_task(asked.task_id, ela), there)
 
 
 async def the_home(ela: ElaDep, identity: Identity, limit: int) -> Home:

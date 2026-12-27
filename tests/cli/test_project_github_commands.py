@@ -155,6 +155,19 @@ async def test_a_project_that_asks_to_send_says_where_to_answer(ela: Terminal) -
     assert projects._sent(first["there"]) == "you said no to sending the work"  # noqa: SLF001
 
 
+@pytest.mark.parametrize("private", [True, False])
+async def test_the_question_says_why_no_policy_is_enough_and_not_how_far_it_may_go(
+    ela: Terminal, private: bool
+) -> None:
+    """Decisions 168 and 177: where the work goes is in the question, and «may go» is not said."""
+    ela.served.host.private = private
+    await asking(ela)
+    said = await ela.other("approvals")
+    text = plain(said.stdout)
+    assert "may go" not in text and "github.com/me/page" in text
+    assert ("no policy is enough" in text) == (not private)
+
+
 async def test_what_became_of_it_there_is_said_with_its_checks(ela: Terminal) -> None:
     ela.served.sessions.starting = (CI,)
     ela.served.host.running = [(RemoteRun(1, CI.path, "push", "completed", "success"),)]

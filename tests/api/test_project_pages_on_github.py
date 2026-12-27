@@ -13,9 +13,8 @@ from uuid import UUID, uuid4
 import pytest
 from httpx import AsyncClient
 
-from ela.api import console_projects, project_words
+from ela.api import companion_projects, console_projects, project_words
 from ela.api.project_words import (
-    AT_THE_MAC,
     NO_WORK_YET,
     NO_WORKFLOWS,
     WAYS,
@@ -216,13 +215,42 @@ async def test_a_question_that_was_over_before_it_was_read_leads_nowhere(
 
 
 @AWAY
-async def test_from_away_one_sees_that_it_waits_and_where_to_answer(
-    served: Served, who: str
-) -> None:
+async def test_from_away_too_the_page_leads_to_what_would_leave(served: Served, who: str) -> None:
+    """And that page says how much of it the phone may answer (decision 168)."""
     project, asked = await asking(served)
     async with looking(served, who) as (browser, at):
         text = await page(browser, f"{at}project", id=project)
-        assert AT_THE_MAC in markup.parse(text).text() and str(asked["id"]) not in text
+        assert f'href="{at}approval?id={asked["id"]}"' in text
+        assert "di' sì o no" in markup.parse(text).text()
+
+
+async def test_what_was_over_before_it_was_read_leads_nowhere_on_the_phone_either(
+    served: Served, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    project, asked = await asking(served)
+
+    async def over(*_: Any) -> None:
+        return None
+
+    monkeypatch.setattr(companion_projects, "approval_there", over)
+    async with iphone(served) as phone:
+        text = await page(phone, "/companion/project", id=project)
+        assert "/companion/approval?id=" not in text and str(asked["id"]) not in text
+
+
+@pytest.mark.parametrize("who", ["the Mac", "a phone"])
+async def test_the_question_of_a_push_says_where_it_goes_itself_and_the_day_it_ends(
+    served: Served, mac: AsyncClient, who: str
+) -> None:
+    """«Un nodo LOCAL_ONLY» beside a push is false: where it goes is the question itself. And one
+    may wait a whole day, so the hour alone says too little (decision 177)."""
+    _, asked = await asking(served)
+    async with iphone(served) as phone:
+        browser, at = (mac, "/console/") if who == "the Mac" else (phone, "/companion/")
+        said = markup.parse(await page(browser, f"{at}approval", id=asked["id"])).text()
+    ends = datetime.fromisoformat(asked["expires_at"]).astimezone()
+    assert "Dove può andare" not in said and "LOCAL_ONLY" not in said
+    assert f"Scade il {ends:%d/%m} alle {ends:%H:%M}" in " ".join(said.split())
 
 
 async def test_the_pull_request_and_its_checks_are_on_the_pages(

@@ -1475,6 +1475,11 @@ class Asked(BaseModel):
     0062; decision 8): the first reason of the one predicate, or «no policy of yours for …». Short
     ids and numbers, never a site: above the ceiling of every surface. ``None`` for a capability no
     policy can cover."""
+    beyond: str | None = None
+    """Why no policy of the user's is enough for this call, in the tool's sentence, or nothing if
+    one would be (M14.7, ADR 0085 §2, §4). **It decides who may answer**: what a policy could cover
+    is said from the phone too, and the rest at the Mac alone. ``None`` for every call that is not
+    of a project on GitHub, and for one asked before ELA wrote it: that one is for the Mac."""
 
 
 class ApprovalOut(BaseModel):
@@ -1531,6 +1536,7 @@ class ApprovalOut(BaseModel):
     looks: int | None
     sends: str
     why: tuple[str, ...] | None
+    beyond: str | None
 
     @classmethod
     def of(cls, approval: Approval) -> ApprovalOut:

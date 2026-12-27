@@ -749,10 +749,14 @@ class ApprovalOutOfReachError(ApprovalNotAnswerableError):
     "too late": the content of the task is above what the user allowed this identity to receive,
     so the page did not show it — and one does not approve what one cannot see (§30). The answer
     is not refused to the **user**, who has it at the Mac: it is refused to this bearer.
+
+    Or the page showed it, and it is for the Mac all the same: no policy of theirs would be
+    ``enough`` for what it sends (M14.7, ADR 0085 §2).
     """
 
-    def __init__(self, approval_id: ApprovalId) -> None:
-        super().__init__(approval_id, "its content stays on the Mac: answer it from there")
+    def __init__(self, approval_id: ApprovalId, *, enough: bool = True) -> None:
+        why = "its content stays on the Mac" if enough else "no policy is enough for what it sends"
+        super().__init__(approval_id, f"{why}: answer it from there")
 
 
 class IdentityConflictError(PortError):
@@ -4601,6 +4605,7 @@ class Sending:
             "first": self.first,
             "last": self.last,
             "which": self.which,
+            "beyond": self.beyond,
         }
 
 

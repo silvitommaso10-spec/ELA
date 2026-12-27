@@ -192,16 +192,16 @@ def _next(found: ProjectDetail, here: bool, asked: UUID | None) -> pages.Markup:
     """The page of what only the user can give, where it is a page: the model, the yes, what would
     go to GitHub, or — when everything is done — the whole work, which waits for their yes."""
     whole = found.github is not None and found.github.approve is not None
-    if found.needs not in (Needed.MODEL, Needed.YES, Needed.SENDING) and not whole:
+    if found.needs is Needed.SENDING:  # its page says whether it is answered from here
+        if asked is None:  # it was over before it was read: the project says so at the next look
+            return parts.NOTHING
+        return pages.fragment(HERE, "project-to-approval", id=asked)
+    if found.needs not in (Needed.MODEL, Needed.YES) and not whole:
         return parts.NOTHING
     if not here:
         return _from_the_mac()
     if whole:
         return pages.fragment(HERE, "project-to-whole", id=found.id)
-    if found.needs is Needed.SENDING:
-        if asked is None:  # it was over before it was read: the project says so at the next look
-            return parts.NOTHING
-        return pages.fragment(HERE, "project-to-approval", id=asked)
     if found.needs is Needed.MODEL:
         return pages.fragment(HERE, "project-to-model", id=found.id, label="Scegli il modello")
     return pages.fragment(HERE, "project-to-plan", id=found.id)
