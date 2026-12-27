@@ -1107,17 +1107,38 @@ READERS_OF_A_FACT = frozenset({"isinstance", "last"})
 # modules that write one; the calls that change something there and the one module that makes them.
 GITHUB_KEY_FIELD = "github_token_file"
 GITHUB_KEY_READERS = frozenset(
-    {Path("composition") / "settings.py", Path("composition") / "root.py"}
+    {
+        Path("composition") / "settings.py",
+        Path("composition") / "root.py",
+        Path("cli") / "setup.py",  # the empty line of a new configuration
+    }
 )
 GITHUB_ADAPTER_DIR = Path("infrastructure") / "github"
 GITHUB_ADAPTER_NAMES = frozenset({"GitHubHost", "read_key"})
 GITHUB_COMPOSER = Path("composition") / "root.py"
-GITHUB_ADDRESS = re.compile(r"://[^/\s]*github", re.IGNORECASE)
+GITHUB_ADDRESS = "GITHUB"
+GITHUB_NAME = re.compile(r"github\\?\.com", re.IGNORECASE)
 GITHUB_ADDRESS_WRITERS = frozenset(
-    {Path("domain.py"), GITHUB_ADAPTER_DIR / "host.py", GITHUB_ADAPTER_DIR / "address.py"}
+    {
+        Path("domain.py"),
+        GITHUB_ADAPTER_DIR / "host.py",
+        GITHUB_ADAPTER_DIR / "address.py",
+        Path("permissions") / "capabilities.py",  # the head of the places a policy names
+        Path("tools") / "github.py",  # where the work goes, in the question
+        Path("api") / "schemas.py",  # the link to the pull request
+        Path("composition") / "fences.py",  # the command the user runs with their own git
+    }
 )
 GITHUB_GESTURES = frozenset({"push", "open_pull", "set_words"})
 GITHUB_SENDER = Path("executive") / "sending.py"
+WORKFLOWS_START_AT = "push"
+WORKFLOW_READERS = frozenset(
+    {
+        Path("executive") / "remote.py",
+        Path("api") / "project_words.py",
+        GITHUB_ADAPTER_DIR / "workflows.py",
+    }
+)
 # Rule 82 (M14.7, ADR 0085 §2): what a step says of GitHub is compared, and never used. The one
 # module that reads a step, how it reads it, the type that carries the three places on and the two
 # of them that would be an address and a name of git's.
@@ -1125,7 +1146,9 @@ GITHUB_TOOL = Path("tools") / "github.py"
 STEP_ARGUMENTS = "arguments"
 PLACES_READER = "of_github_place"
 PLACES_OF_A_STEP = "Agreed"
+WHERE_THE_PLACES_GO = PLACES_OF_A_STEP  # in the tool, the one thing they are handed to
 PLACE_FIELDS = frozenset({"repository", "branch"})
+NAME_OF_THE_PLACES = "yes"
 # Rule 18 (ADR 0014 §10): the module of the verifiers, and the shared path classification the
 # tool and the verifier both use, have no path that writes — and, from M13.2, the identity of the
 # terminal's programs, which the tool and its verifier share the same way.
@@ -3270,26 +3293,38 @@ def check_github_is_reached_by_one_adapter(pkg_root: Path) -> list[Violation]:
     change something there (M14.7, ADR 0085 §3).
 
     Reported: the setting of the key outside :data:`GITHUB_KEY_READERS`; a name of the adapter's
-    outside its folder and :data:`GITHUB_COMPOSER`; a text with an address of GitHub in it — a
-    docstring too — outside :data:`GITHUB_ADDRESS_WRITERS`; a call named like one of
-    :data:`GITHUB_GESTURES` outside :data:`GITHUB_SENDER`. So no other module can hand the key to
-    a program, or send something where nobody compared what the user said yes to.
+    outside its folder and :data:`GITHUB_COMPOSER`; a text with the name of GitHub's host in it — a
+    docstring too — or the address the domain has, outside :data:`GITHUB_ADDRESS_WRITERS`; one of
+    :data:`GITHUB_GESTURES`, called or only taken, outside :data:`GITHUB_SENDER`. So no other module
+    can hand the key to a program, or send something where nobody compared what the user said yes
+    to. ``push`` is also what a workflow says of itself: :data:`WORKFLOW_READERS` read it, and may
+    not call it.
 
-    A heuristic on names, like rules 14 and 69: ``getattr`` and an address put together from pieces
-    are not seen.
+    A heuristic on names, like rules 14 and 69: ``getattr`` and the name of the host in pieces are
+    not seen.
     """
     rule = "github-is-reached-by-one-adapter"
     found: list[Violation] = []
     for path in _source_files(pkg_root):
         where, name = path.relative_to(pkg_root), module_name(path, pkg_root)
         inside = where.parent == GITHUB_ADAPTER_DIR or where == GITHUB_COMPOSER
-        for node in walked(parsed(path)):
+        nodes = walked(parsed(path))
+        called = {id(node.func) for node in nodes if isinstance(node, ast.Call)}
+        for node in nodes:
             said = _of_github(node)
+            reads = said == WORKFLOWS_START_AT and where in WORKFLOW_READERS
             if (
                 (said == GITHUB_KEY_FIELD and where not in GITHUB_KEY_READERS)
                 or (said in GITHUB_ADAPTER_NAMES and not inside)
-                or (said == GITHUB_ADDRESS.pattern and where not in GITHUB_ADDRESS_WRITERS)
-                or (said in GITHUB_GESTURES and where != GITHUB_SENDER)
+                or (
+                    said in (GITHUB_ADDRESS, GITHUB_NAME.pattern)
+                    and where not in GITHUB_ADDRESS_WRITERS
+                )
+                or (
+                    said in GITHUB_GESTURES
+                    and where != GITHUB_SENDER
+                    and not (reads and id(node) not in called)
+                )
             ):
                 found.append(Violation(rule, name, str(said), getattr(node, "lineno", 0)))
     return found
@@ -3297,13 +3332,14 @@ def check_github_is_reached_by_one_adapter(pkg_root: Path) -> list[Violation]:
 
 def _of_github(node: ast.AST) -> str | None:
     """Which of the things rule 81 looks for ``node`` is, if it is one."""
-    if isinstance(node, ast.Call) and isinstance(node.func, ast.Attribute):
-        return node.func.attr if node.func.attr in GITHUB_GESTURES else None
+    if isinstance(node, ast.Attribute) and node.attr in GITHUB_GESTURES:
+        return node.attr
     if isinstance(node, ast.Constant) and isinstance(node.value, str):
-        if GITHUB_ADDRESS.search(node.value):
-            return GITHUB_ADDRESS.pattern
-        named = node.value
-    elif isinstance(node, ast.Name | ast.Attribute):
+        if GITHUB_NAME.search(node.value):
+            return GITHUB_NAME.pattern
+        named = node.value.casefold().removeprefix("ela_")
+        return GITHUB_KEY_FIELD if named == GITHUB_KEY_FIELD else _adapter_s(node.value)
+    if isinstance(node, ast.Name | ast.Attribute):
         named = node.id if isinstance(node, ast.Name) else node.attr
     elif isinstance(node, ast.arg | ast.keyword):
         named = node.arg or ""
@@ -3311,7 +3347,13 @@ def _of_github(node: ast.AST) -> str | None:
         named = node.name.rpartition(".")[2]
     else:
         return None
-    return named if named in GITHUB_ADAPTER_NAMES | {GITHUB_KEY_FIELD} else None
+    if named in {GITHUB_KEY_FIELD, GITHUB_ADDRESS}:
+        return named
+    return _adapter_s(named)
+
+
+def _adapter_s(named: str) -> str | None:
+    return named if named in GITHUB_ADAPTER_NAMES else None
 
 
 def check_what_a_step_says_of_github_is_only_compared(pkg_root: Path) -> list[Violation]:
@@ -3321,10 +3363,13 @@ def check_what_a_step_says_of_github_is_only_compared(pkg_root: Path) -> list[Vi
     A step on GitHub names three places, and whoever writes a plan writes them. **Where the work
     goes is read from the facts of the project**; what the step says is only held against it.
     Reported: in :data:`GITHUB_TOOL`, the arguments of the step handed to anything but
-    :data:`PLACES_READER`; elsewhere, a :data:`PLACES_OF_A_STEP` that is built; and everywhere, a
-    field of one — a parameter with that type — that is read outside a comparison.
+    :data:`PLACES_READER`, and the repository or the branch that comes out of it handed to anything
+    but a :data:`PLACES_OF_A_STEP`; elsewhere, one of those that is built; and everywhere, a field
+    of one — a parameter with that type, or whatever is called :data:`NAME_OF_THE_PLACES` — that is
+    read outside a comparison, and one that is copied with something else in it.
 
-    A heuristic on the annotation of a parameter: a second name for the same object is not seen.
+    A heuristic on the annotation of a parameter and on that name: another name for the same object
+    is not seen.
     """
     rule = "what-a-step-says-of-github-is-only-compared"
     found: list[Violation] = []
@@ -3342,6 +3387,9 @@ def check_what_a_step_says_of_github_is_only_compared(pkg_root: Path) -> list[Vi
                 for node in nodes
                 if isinstance(node, ast.Name) and node.id == STEP_ARGUMENTS and id(node) not in read
             )
+            for node in nodes:
+                if isinstance(node, ast.FunctionDef | ast.AsyncFunctionDef):
+                    found.extend(_places_spilled(rule, name, node))
         else:
             found.extend(
                 Violation(rule, name, f"{PLACES_OF_A_STEP}(", node.lineno)
@@ -3353,6 +3401,43 @@ def check_what_a_step_says_of_github_is_only_compared(pkg_root: Path) -> list[Vi
             if isinstance(node, ast.FunctionDef | ast.AsyncFunctionDef):
                 found.extend(_places_used(rule, name, node))
     return found
+
+
+def _places_spilled(
+    rule: str, name: str, function: ast.FunctionDef | ast.AsyncFunctionDef
+) -> Iterator[Violation]:
+    """In the tool: what :data:`PLACES_READER` read, but for the project, used as anything else than
+    one side of a comparison or a part of a :data:`PLACES_OF_A_STEP`."""
+    whole: set[str] = set()
+    parts: set[str] = set()
+    fine: set[int] = set()
+    nodes = list(ast.walk(function))
+    assigned = [node for node in nodes if isinstance(node, ast.Assign)]
+    for node in assigned:
+        reads = (_callee(one.func) for one in ast.walk(node.value) if isinstance(one, ast.Call))
+        if PLACES_READER in reads:
+            whole.update(one.id for one in node.targets if isinstance(one, ast.Name))
+            parts.update(_all_but_the_first(node.targets))
+    for node in assigned:
+        if isinstance(node.value, ast.Name) and node.value.id in whole:
+            fine.add(id(node.value))
+            parts.update(_all_but_the_first(node.targets))
+    for node in nodes:
+        if isinstance(node, ast.Compare):
+            fine.update(id(one) for one in (node.left, *node.comparators))
+        elif isinstance(node, ast.Call) and _callee(node.func) == WHERE_THE_PLACES_GO:
+            fine.update(id(one) for one in node.args)
+    for node in nodes:
+        read = isinstance(node, ast.Name) and isinstance(node.ctx, ast.Load)
+        if read and node.id in whole | parts and id(node) not in fine:
+            yield Violation(rule, name, node.id, node.lineno)
+
+
+def _all_but_the_first(targets: list[ast.expr]) -> Iterator[str]:
+    """The names a tuple is taken apart into, but for the first: of the three, the project."""
+    for target in targets:
+        if isinstance(target, ast.Tuple):
+            yield from (one.id for one in target.elts[1:] if isinstance(one, ast.Name))
 
 
 def _places_used(
@@ -3369,7 +3454,7 @@ def _places_used(
             and _callee(part).rpartition(".")[2] == PLACES_OF_A_STEP
             for part in ast.walk(one.annotation)
         )
-    }
+    } | {NAME_OF_THE_PLACES}
     compared: set[int] = set()
     for node in ast.walk(function):
         left: list[ast.AST] = []
@@ -3381,14 +3466,20 @@ def _places_used(
                 compared.add(id(one))
                 left.extend(ast.iter_child_nodes(one))
     for node in ast.walk(function):
-        if (
-            isinstance(node, ast.Attribute)
-            and node.attr in PLACE_FIELDS
-            and isinstance(node.value, ast.Name)
-            and node.value.id in given
-            and id(node) not in compared
-        ):
-            yield Violation(rule, name, f"{node.value.id}.{node.attr}", node.lineno)
+        if isinstance(node, ast.Attribute) and node.attr in PLACE_FIELDS:
+            of = _last_name(node.value)
+            if of in given and id(node) not in compared:
+                yield Violation(rule, name, f"{of}.{node.attr}", node.lineno)
+        elif isinstance(node, ast.Call) and node.args:
+            of = _last_name(node.args[0])
+            if _callee(node.func).rpartition(".")[2] == "replace" and of in given:
+                yield Violation(rule, name, f"replace({of}", node.lineno)
+
+
+def _last_name(node: ast.expr) -> str | None:
+    if isinstance(node, ast.Name):
+        return node.id
+    return node.attr if isinstance(node, ast.Attribute) else None
 
 
 def check_verifier_read_only(pkg_root: Path) -> list[Violation]:
@@ -5893,7 +5984,22 @@ CONSTANTS: tuple[Constant, ...] = (
         by=EACH,
         adr="ADR 0085 §3",
     ),
+    Constant("github-is-reached-by-one-adapter", "GITHUB_NAME", DETECTOR),
     Constant("github-is-reached-by-one-adapter", "GITHUB_GESTURES", DETECTOR),
+    Constant(
+        "github-is-reached-by-one-adapter",
+        "WORKFLOWS_START_AT",
+        EXEMPTION,
+        by=WHOLE,
+        adr="ADR 0085 §3",
+    ),
+    Constant(
+        "github-is-reached-by-one-adapter",
+        "WORKFLOW_READERS",
+        EXEMPTION,
+        by=EACH,
+        adr="ADR 0085 §3",
+    ),
     Constant(
         "github-is-reached-by-one-adapter", "GITHUB_SENDER", EXEMPTION, by=WHOLE, adr="ADR 0085 §3"
     ),
@@ -5921,7 +6027,15 @@ CONSTANTS: tuple[Constant, ...] = (
         adr="ADR 0085 §2",
     ),
     Constant("what-a-step-says-of-github-is-only-compared", "PLACES_OF_A_STEP", DETECTOR),
+    Constant(
+        "what-a-step-says-of-github-is-only-compared",
+        "WHERE_THE_PLACES_GO",
+        EXEMPTION,
+        by=WHOLE,
+        adr="ADR 0085 §2",
+    ),
     Constant("what-a-step-says-of-github-is-only-compared", "PLACE_FIELDS", DETECTOR),
+    Constant("what-a-step-says-of-github-is-only-compared", "NAME_OF_THE_PLACES", DETECTOR),
     Constant(
         "what-a-step-says-of-github-is-only-compared",
         "ROOT_PACKAGE",

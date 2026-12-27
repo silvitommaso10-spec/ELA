@@ -1874,7 +1874,30 @@ VIOLATIONS: tuple[Case, ...] = (
         "github-is-reached-by-one-adapter",
         "api/hurry.py",
         "WHERE = 'https://uploads.github.com/repos'\n",
-        r"://[^/\s]*github",
+        r"github\\?\.com",
+    ),
+    Case(
+        # The same in two pieces, neither of which is an address.
+        "an-address-of-github-in-pieces",
+        "github-is-reached-by-one-adapter",
+        "api/hurry.py",
+        "def go(name):\n    return 'https://' + f'API.GitHub.com/repos/{name}'\n",
+        r"github\\?\.com",
+    ),
+    Case(
+        "the-address-of-the-domain-in-other-hands",
+        "github-is-reached-by-one-adapter",
+        "tools/hurry.py",
+        "from ela import domain\ndef go(get, name):\n    return get(domain.GITHUB + name)\n",
+        "GITHUB",
+    ),
+    Case(
+        # The file of the key from the environment, whatever the settings said of it.
+        "the-key-of-github-from-the-environment",
+        "github-is-reached-by-one-adapter",
+        "tools/hurry.py",
+        "import os\ndef go():\n    return open(os.environ['ELA_GITHUB_TOKEN_FILE']).read()\n",
+        "github_token_file",
     ),
     Case(
         # A push that nobody compared with what the user said yes to.
@@ -1882,6 +1905,22 @@ VIOLATIONS: tuple[Case, ...] = (
         "github-is-reached-by-one-adapter",
         "executive/hurry.py",
         "async def go(host, one):\n    await host.push(one.name, one.branch, None, one.new, b'')\n",
+        "push",
+    ),
+    Case(
+        # The same push, by another name.
+        "a-push-that-is-only-taken",
+        "github-is-reached-by-one-adapter",
+        "executive/hurry.py",
+        "async def go(host, one):\n    send = host.push\n    await send(one)\n",
+        "push",
+    ),
+    Case(
+        # Who reads whether a workflow starts at a push may not push.
+        "a-push-from-who-reads-the-workflows",
+        "github-is-reached-by-one-adapter",
+        "executive/remote.py",
+        "async def go(host, one):\n    await host.push(one)\n",
         "push",
     ),
     Case(
@@ -1917,6 +1956,41 @@ VIOLATIONS: tuple[Case, ...] = (
         "executive/hurry.py",
         "from ela.ports import Agreed\ndef go(one):\n    return Agreed(one, 'ela/x')\n",
         "Agreed(",
+    ),
+    Case(
+        # The parameter lost its annotation, and the place is used all the same.
+        "the-repository-of-a-yes-with-no-type",
+        "what-a-step-says-of-github-is-only-compared",
+        "executive/hurry.py",
+        "async def go(self, one):\n    return await self.host.repository(one.yes.repository)\n",
+        "yes.repository",
+    ),
+    Case(
+        # Another place, in the name of the same step.
+        "a-yes-that-is-moved-elsewhere",
+        "what-a-step-says-of-github-is-only-compared",
+        "executive/hurry.py",
+        "from dataclasses import replace\n"
+        "def go(yes, other):\n    return replace(yes, repository=other)\n",
+        "replace(yes",
+    ),
+    Case(
+        # Read as it must be, and then an address of the tool's own.
+        "the-tool-uses-the-repository-it-read",
+        "what-a-step-says-of-github-is-only-compared",
+        "tools/github.py",
+        "def go(run, arguments):\n"
+        "    place = of_github_place(arguments)\n"
+        "    project, repository, branch = place\n"
+        "    return run(repository)\n",
+        "repository",
+    ),
+    Case(
+        "the-tool-hands-on-the-places-whole",
+        "what-a-step-says-of-github-is-only-compared",
+        "tools/github.py",
+        "def go(run, arguments):\n    place = of_github_place(arguments)\n    return run(*place)\n",
+        "place",
     ),
     Case(
         # A fourth argument, that no pattern holds.
@@ -3454,13 +3528,32 @@ ALLOWED: tuple[Case, ...] = (
         "",
     ),
     Case(
-        # A name of a place, and a workflow that somebody reads: neither is a road to GitHub.
+        # The name of a place in the tool that asks, and a workflow that somebody reads: neither is
+        # a road to GitHub.
         "a-place-that-is-named-like-github",
         "github-is-reached-by-one-adapter",
-        "tools/naming.py",
+        "tools/github.py",
         "from ela.infrastructure.github.workflows import workflow_of\n"
         "PLACE = 'github.com/me/page'\n"
         "def go(one):\n    return workflow_of(one)\n",
+        "",
+    ),
+    Case(
+        "whether-a-workflow-starts-at-a-push",
+        "github-is-reached-by-one-adapter",
+        "executive/remote.py",
+        "def go(one):\n    return one.push\n",
+        "",
+    ),
+    Case(
+        "the-tool-hands-on-what-a-step-says-as-it-is",
+        "what-a-step-says-of-github-is-only-compared",
+        "tools/github.py",
+        "def go(self, arguments):\n"
+        "    place = of_github_place(arguments)\n"
+        "    if place is None:\n        return None\n"
+        "    project, repository, branch = place\n"
+        "    return self._work.may_go(project, Agreed(repository, branch))\n",
         "",
     ),
     Case(
