@@ -324,8 +324,28 @@ async def test_what_no_policy_is_enough_for_is_read_from_away_and_answered_at_th
         for word in ("yes", "no"):
             by_hand = await browser.post(f"{at}answer", data={"id": asked["id"], "answer": word})
             assert by_hand.status_code == 409, by_hand.text
+            assert "no policy is enough" in markup.parse(by_hand.text).text()
     assert served.host.did == [] and await question(served) == asked
     assert (await answers(served, project, asked, "approve")).status_code == 200
+    assert [one[0] for one in served.host.did] == ["push"]
+
+
+@NOT_ENOUGH
+async def test_what_no_policy_is_enough_for_has_its_two_buttons_in_the_browser_of_the_mac(
+    served: Served, private: bool, sends: dict[str, Any] | None, why: str
+) -> None:
+    served.host.private = private
+    if sends is not None:
+        served.sessions.sends = ToSend(2, **sends)
+    project, asked = await asking(served)
+    async with console(served) as browser:
+        page = await browser.get("/console/approval", params={"id": asked["id"]})
+        said = markup.parse(page.text).text()
+        assert why in said and ONLY_AT_THE_MAC not in said
+        assert 'action="/console/answer"' in page.text
+        yes = await browser.post("/console/answer", data={"id": asked["id"], "answer": "yes"})
+        assert yes.status_code == 303, yes.text
+    await served.still(ProjectId(UUID(project)))
     assert [one[0] for one in served.host.did] == ["push"]
 
 
@@ -401,6 +421,7 @@ async def test_a_task_of_the_user_s_under_a_project_is_no_push_and_stays_on_the_
         assert page.status_code == 200 and "me/page" not in page.text
         said = await browser.post(f"{at}answer", data={"id": asked["id"], "answer": "yes"})
         assert said.status_code == 409
+        assert "stays on the Mac" in markup.parse(said.text).text()
     assert served.host.did == []
 
 

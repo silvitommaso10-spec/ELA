@@ -54,6 +54,7 @@ import sys
 import textwrap
 import threading
 import time
+import traceback
 from collections.abc import Callable, Iterable, Mapping, Sequence
 from datetime import datetime
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -97,6 +98,7 @@ BASE = Path.home() / "ela-prova-m14-7"
 """The folder of the proof: the one of 2026-12-26, whose login is used again (decision 182)."""
 GITHUB = Path.home() / "ela-prova-github"
 """What the proof of GitHub left: its key, the name of its repository, the folder it began from."""
+GITHUB_PROOF: Final = "sh ~/ELA/.git/m14.7-il-lavoro-su-un-progetto-reference/prova-github/prova.sh"
 OUT = Path.home() / "Downloads"
 FROM = ROOT
 """Where ELA is launched from: its ``.env`` is read there, by ELA and by nobody else."""
@@ -132,12 +134,31 @@ SIZES: Final[Mapping[str, str]] = {"telefono": "PHONE", "schermo": "SCREEN"}
 ANSWERERS: Final[Mapping[str, str]] = {"telefono": "COMPANION", "Command Center": "CONSOLE"}
 CODES: Final[Mapping[str, str]] = {"il telefono": "companion", "il Command Center": "console"}
 ANSWERED: Final = frozenset({"APPROVAL_RESOLVED", "QUESTION_ANSWERED"})
+NO_GITHUB: Final = (
+    "hai detto no, e ELA non lo chiede più: ciò che resta di questo pezzo non può succedere. Se lo "
+    "rilanci comincia da capo"
+)
+CONFIRMED: Final = "Anthropic confirmed"
+"""What ``ela project logout`` says when the login holds nowhere any more, and only then."""
+NOTICES: Final = ("what became of each notice", "what you asked of the bell")
+"""How the two parts of ``ela project show`` about the bell begin."""
+GOES_ON: Final = frozenset({"working", "waits"})
+"""The states a project leaves by itself, with a session of Tommaso's plan."""
+SIGNS: Final = (signal.SIGINT, signal.SIGTERM, signal.SIGHUP)
+"""What asks the script to end: a Ctrl-C, and a window that is closed, which may say it twice."""
+SILENCE: Final = 90.0
+"""Seconds ELA has to write what it did of a stage to look at."""
 PASSED, FAILED, LACKING, BEGUN = "passato", "fallito", "incompleto", "cominciato"
 NEVER: Final = "mai fatto"
 
 
 class Halted(Exception):
     """The piece stops here, and why: what follows would measure something else."""
+
+
+class Over(Halted):
+    """It stops here for good: Tommaso said no to GitHub, and ELA goes on without it. Taken up again
+    it would wait for what never comes, so it begins again from nothing."""
 
 
 class Missing(Exception):
@@ -260,12 +281,16 @@ class Diary(base.Report):  # type: ignore[misc]
         self.private: set[str] = set()
 
     def say(self, text: str = "") -> None:
-        print(wrapped(text), flush=True)
+        self.show(text)
         self.write(text)
 
     def show(self, text: str = "") -> None:
-        """On the screen alone."""
-        print(wrapped(text), flush=True)
+        """On the screen alone. **A Terminal that was closed takes nothing any more**, and what is
+        done after — ELA put away, first of all — is done all the same."""
+        try:
+            print(wrapped(text), flush=True)
+        except OSError:
+            sys.stdout = open(os.devnull, "w", encoding="utf-8")  # noqa: SIM115 — to the end
 
     def write(self, text: str) -> None:
         """In the file alone."""
@@ -281,8 +306,8 @@ class Diary(base.Report):  # type: ignore[misc]
 
 
 class Memory:
-    """``stato.json``: the port, and for each piece how it stands, where it was, and the commit it
-    passed at."""
+    """``stato-intera.json``: the port, and for each piece how it stands, where it was, and the
+    commit it began at."""
 
     def __init__(self, file: Path) -> None:
         self.file = file
@@ -756,7 +781,7 @@ class Walk:
     def ask(self, question: str) -> str:
         try:
             said = input(f"\n{wrapped(question)}\n> ").strip()
-        except EOFError:
+        except (EOFError, OSError):
             raise KeyboardInterrupt from None
         self.diary.write(f"{question}\n> {said}")
         return said
@@ -828,6 +853,10 @@ class Walk:
             if one.startswith(("accendi ELA", "porta la soglia")):
                 gesture, words = heard("fai", one)
                 gesture(self, *words)
+        if turned and self.kept.get("fermato"):
+            the_go_on(self)
+            del self.kept["fermato"]
+            self.memory.save()
 
     def one(self, at: int, block: base.Block, line_at: int) -> None:
         if block.kind in SENTENCES:
@@ -879,8 +908,7 @@ class Walk:
         needs = now["needs"]
         if now["reason"] == "project.login_expired":
             self.diary.say("Il login di Claude è scaduto: si rifà adesso.")
-            the_login(self)
-            self.ela.do("project", "resume", self.project)
+            the_login(self)  # and nothing else: ELA goes on by itself after it
         elif needs == "model":
             the_model(self)
         elif needs == "yes":
@@ -930,9 +958,14 @@ class Walk:
         choices = (
             ": il numero di una scelta, o parole tue." if asked["choices"] else ", a parole tue."
         )
+        if asked.get("has_a_yes"):
+            choices = ": 1 è il sì, e ogni altra parola è lavoro da rifare."
         while True:
             words = self.ask(prompt + choices)
             if not words:
+                continue
+            if asked.get("has_a_yes") and words.casefold() in ACCEPTED:
+                self.diary.say("Per ELA il sì è il numero: «sì» sarebbe una modifica. Scrivi 1.")
                 continue
             said = self.ela.command("question", "answer", "--json", "--", asked["id"], words)
             if said.returncode == 0:
@@ -940,6 +973,20 @@ class Walk:
                 self.diary.say(f"ELA l'ha presa come «{taken['taken']}»: {taken['what']}")
                 return str(taken["taken"])
             self.diary.say(f"ELA non l'ha presa: {said.stderr.strip()[-400:]}")
+
+    def alone(self) -> None:
+        """A project another piece left in the middle goes on as soon as ELA is on, and would take
+        of Tommaso's plan in here: it is stopped, and its piece asks before it goes on. One that
+        waits for Tommaso takes nothing, and stays as it is."""
+        for one in self.ela.get("/projects"):
+            if one["id"] == self.kept.get("progetto") or one["state"] not in GOES_ON:
+                continue
+            self.ela.do("project", "stop", one["id"])
+            for piece in self.memory.all["pezzi"].values():
+                if piece.get("dati", {}).get("progetto") == one["id"]:
+                    piece["dati"]["fermato"] = True
+            self.memory.save()
+            self.diary.say(f"[{self.number}] ho fermato {one['id'][:8]}, che è di un altro pezzo")
 
     def waiting(self, task: str | None) -> dict[str, Any] | None:
         """The approval a task waits for."""
@@ -949,8 +996,8 @@ class Walk:
     def sending(self, now: dict[str, Any]) -> None:
         """What would go to GitHub, and Tommaso's yes or no, here."""
         asked = self.waiting(now["github"]["asks"])
-        if asked is not None:
-            self.consent(asked)
+        if asked is not None and not self.consent(asked):
+            raise Over(NO_GITHUB)
 
     def consent(self, asked: dict[str, Any]) -> bool:
         self.diary.say("\n" + self.ela.command("approvals").stdout.rstrip())
@@ -978,8 +1025,10 @@ def fences_hold(walk: Walk) -> None:
 @says("vuole", "il telefono: l'indirizzo sulla tailnet e la campanella dell'ELA vera")
 def phone_there(walk: Walk) -> None:
     host = tailnet_host()
-    if host is None or not bell_is_there():
-        raise Missing("il .env non dice ELA_API_TAILNET_HOST e ELA_NTFY_TOPIC (sezione 15)")
+    if host is None:
+        raise Missing("il .env non dice ELA_API_TAILNET_HOST: sezione 12 della guida")
+    if not bell_is_there():
+        raise Missing("il .env non dice ELA_NTFY_TOPIC: sezione 13 della guida")
     walk.diary.private.add(host)
     walk.passed("l'indirizzo sulla tailnet e la campanella ci sono")
 
@@ -991,8 +1040,8 @@ def github_there(walk: Walk) -> None:
     ]
     if lacking:
         raise Missing(
-            f"in {GITHUB} non c'è {', '.join(lacking)}: prima lancia prova-github/prova.sh fino in "
-            "fondo, senza --togli"
+            f"in {GITHUB} non c'è {', '.join(lacking)}: prima lancia {GITHUB_PROOF} fino in fondo, "
+            "senza --togli"
         )
     walk.keep(repository=(GITHUB / "repository.txt").read_text(encoding="utf-8").strip())
     walk.passed(
@@ -1047,6 +1096,7 @@ def turn_on(walk: Walk, *extras: str) -> None:
         walk.ela.off()
     took = walk.ela.on(extras)
     walk.diary.say(f"[{walk.number}] l'ELA della prova è accesa in {took:.1f} s")
+    walk.alone()
 
 
 says("fai", "accendi ELA")(turn_on)
@@ -1259,7 +1309,11 @@ def logged_out(walk: Walk) -> None:
         return
     done = walk.ela.command("project", "logout")
     walk.diary.say((done.stdout + done.stderr).strip())
-    walk.claim(done.returncode == 0, "ELA è uscita dal login, e Anthropic lo ha confermato")
+    walk.claim(
+        done.returncode == 0 and CONFIRMED in done.stdout,
+        "ELA è uscita dal login, e Anthropic lo ha confermato",
+        "se qui sopra c'è un indirizzo, apri quello e chiudi il login a mano",
+    )
     walk.claim(not credentials().exists(), "sul Mac il file del login non c'è più")
 
 
@@ -1357,6 +1411,8 @@ def waits_an_answer(walk: Walk, where: str) -> None:
     walk.keep(risposta=found[0]["id"], detta=found[0]["id"])
     who = walk.answered_by(found[0])
     walk.claim(who == ANSWERERS[where], f"la risposta è venuta dal {where}", f"da {who}")
+    if found[0]["payload"].get("status") == "REJECTED":
+        raise Over(NO_GITHUB)
 
 
 @says("aspetta", "il tuo «poteva aspettare»")
@@ -1417,7 +1473,7 @@ def the_question(walk: Walk) -> None:
 @says("mostra", "gli avvisi")
 def the_notices(walk: Walk) -> None:
     printed = walk.ela.command("project", "show", walk.project).stdout
-    parts = [one for one in printed.split("\n\n") if one.startswith(("notices", "what you asked"))]
+    parts = [one for one in printed.split("\n\n") if one.startswith(NOTICES)]
     walk.diary.say("\n" + "\n\n".join(parts))
 
 
@@ -1549,9 +1605,11 @@ def the_roadmap(walk: Walk, stages: str | None, looks: str | None, test: str | N
             if lacks is not None:
                 walk.unproven(lacks)
             return
-        if len(said) > 3:
-            walk.ela.do("project", "change", "--", walk.project, said)
-            walk.until(lambda now: now["needs"] == "yes")
+        if len(said) <= 3:
+            walk.diary.say("Non ho mandato niente: scrivi che cosa cambiare, o Ctrl-C per finire.")
+            continue
+        walk.ela.do("project", "change", "--", walk.project, said)
+        walk.until(lambda now: now["needs"] == "yes")
 
 
 @says("tocca", "il «vai avanti»")
@@ -1677,8 +1735,16 @@ def rings(walk: Walk) -> list[int]:
 
 @says("atteso", "nessuna policy")
 def no_policy(walk: Walk) -> None:
+    """None that could hold for this project, born or not: the one of piece 5 lasts a day, and names
+    the project it was made for."""
+    mine = f"projects/{walk.kept.get('progetto')}"
+    there = [
+        one["scope"]
+        for one in walk.ela.get("/policies")["policies"]
+        if not any(place.startswith("projects/") and place != mine for place in one["scope"])
+    ]
     walk.claim(
-        walk.ela.get("/policies")["policies"] == [], "nell'ELA della prova non c'è una policy"
+        there == [], "nell'ELA della prova nessuna policy vale per questo progetto", str(there)
     )
 
 
@@ -1788,11 +1854,14 @@ def rang(walk: Walk, number: str) -> None:
 @says("atteso", "da chiuso il telefono non ha suonato")
 def silent(walk: Walk) -> None:
     """What ELA did about the question that waits, written; and that nothing left meanwhile."""
-    end, told = time.monotonic() + 90, []
+    end, told = time.monotonic() + SILENCE, []
     while time.monotonic() < end and not told:
         told = [one for one in walk.now()["notices"] if one["what"] == LOOK]
         time.sleep(0 if told else 1)
     count = len(rings(walk)) - int(walk.kept["squilli"])
+    if not told and count <= 0:
+        walk.unproven("ELA non ha scritto che cosa ha fatto della tappa da guardare: non lo so")
+        return
     walk.claim(
         count <= 0 and all(one["outcome"] != "RANG" for one in told),
         "la tappa da guardare non ha suonato, perché il progetto è chiuso al telefono",
@@ -1964,11 +2033,12 @@ def commit() -> str:
 def done(number: int, blocks: Sequence[base.Block], memory: Memory, diary: Diary) -> int:
     """One piece, from where it was to its end; how it stands is written whatever happens."""
     piece = memory.piece(number)
-    piece.update(stato=BEGUN, a=commit(), quando=f"{datetime.now():%F %H:%M}")
+    piece.update(stato=BEGUN, quando=f"{datetime.now():%F %H:%M}")
+    piece.setdefault("a", commit())  # taken up again, its first half was done on that code
     memory.save()
     ela = Ela(BASE, memory)
     walk = Walk(number, blocks, memory, diary, ela)
-    before, code = true_database(), 1
+    before, code, over = true_database(), 1, False
     try:
         walk.through()
         if "progetto" in walk.kept and ela.process is not None:
@@ -1981,7 +2051,12 @@ def done(number: int, blocks: Sequence[base.Block], memory: Memory, diary: Diary
         diary.skipped(number, str(why))
     except Halted as why:
         diary.stop(number, str(why))
-    signal.signal(signal.SIGINT, signal.SIG_IGN)  # from here on everything is put away
+        over = isinstance(why, Over)
+    except Exception as broken:  # whatever it is, ELA is put away
+        diary.stop(number, f"lo script si è rotto, e non è un risultato di ELA ({broken!r})")
+        diary.write(traceback.format_exc())
+    for sign in SIGNS:  # from here on everything is put away, whoever asks again to end
+        signal.signal(sign, signal.SIG_IGN)
     if ela.process is not None:
         diary.say(f"[{number}] l'ELA della prova: {ela.off()}")
     if ela.bell is not None:
@@ -1990,14 +2065,15 @@ def done(number: int, blocks: Sequence[base.Block], memory: Memory, diary: Diary
     walk.claim(left == 0, "alla fine nessun processo della prova è vivo", str(left))
     if before and true_database() != before:
         diary.say(f"[{number}] il database dell'ELA vera è cambiato mentre provavo: era accesa?")
-    if code == 0 and BASE.exists():
-        bad = diary.failures or diary.refused
-        piece["stato"] = FAILED if bad else LACKING if diary.skipped_steps else PASSED
+    if (code == 0 or over) and BASE.exists():
+        bad, lacks = diary.failures or diary.refused, diary.skipped_steps or over
+        piece["stato"] = FAILED if bad else LACKING if lacks else PASSED
         piece.pop("riga", None)
     if BASE.exists():
         memory.save()
     diary.verdict()
-    signal.signal(signal.SIGINT, signal.default_int_handler)
+    for sign in SIGNS:
+        signal.signal(sign, signal.default_int_handler)
     return code or (0 if diary.ok else 1)
 
 
@@ -2017,12 +2093,15 @@ def overview(text: str, memory: Memory) -> int:
 
 def again(text: str, memory: Memory, since: str | None) -> int:
     """Which pieces a change of the code asks for again, and which stay good (decision 183): each
-    against the commit it passed at, or all of them against ``since``."""
+    against the commit it began at, if it passed, or all of them against ``since``."""
     for number, blocks in pieces(text).items():
         piece = memory.piece(number)
         origin = since or piece.get("a")
         if origin is None or (since is None and piece["stato"] == NEVER):
             print(f"{number}. {named(text, number)} — mai fatto")
+            continue
+        if since is None and piece["stato"] != PASSED:
+            print(f"{number}. {named(text, number)} — DA RIFARE: non è passato, è {piece['stato']}")
             continue
         changed = git("diff", "--name-only", f"{origin}..HEAD", cwd=ROOT).splitlines()
         files = to_redo(blocks, changed)
@@ -2079,7 +2158,7 @@ def main(argv: Sequence[str] | None = None) -> int:
     if number not in found:
         raise SystemExit(f"il pezzo {number} non c'è")
     memory.begin(number, anew=asked.da_capo)
-    for sign in (signal.SIGTERM, signal.SIGHUP):  # a window closed is a Ctrl-C
+    for sign in SIGNS:  # a window closed is a Ctrl-C
         signal.signal(sign, signal.default_int_handler)
     out = OUT / f"prova-m14.7-pezzo-{number}-{datetime.now():%Y%m%d-%H%M%S}.txt"
     with out.open("w", encoding="utf-8") as file:

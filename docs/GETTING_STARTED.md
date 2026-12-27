@@ -10262,15 +10262,16 @@ Riattacca il Mac alla corrente. La prova è finita: ferma il nodo sul PC con Ctr
 
 **È a pezzi.** Ogni passo qui sotto è un pezzo: ha un nome, un inizio e una fine suoi, e in cima dice quanto dura, quante sessioni di Claude
 consuma e che cosa guardi con i tuoi occhi. Si fanno in giorni diversi, nell'ordine che vuoi — il **9** per ultimo, perché toglie il login —, e
-uno fallito non obbliga a rifare gli altri. Le durate e le sessioni sono **una stima**: alla fine di ogni pezzo lo script scrive quante sono
-state davvero. Senza argomenti dice a che punto sei, e quale viene adesso:
+uno fallito non obbliga a rifare gli altri. Le durate e le sessioni sono **una stima**: quando un pezzo con un progetto arriva in fondo lo script scrive quante
+sono state davvero. Senza argomenti dice a che punto sei, e quale viene adesso:
 
 ```
 uv run python scripts/prova_m14_7.py
 ```
 
 Un pezzo interrotto — con Ctrl-C, chiudendo la finestra, o perché qualcosa si è fermato — riparte **dalla riga a cui era**, con il progetto di prima;
-`--da-capo` lo ricomincia con un progetto nuovo. Uno che è **finito**, passato o no, ricomincia sempre così:
+`--da-capo` lo ricomincia con un progetto nuovo. Uno che è **finito**, passato o no, ricomincia sempre così. **Se ne lasci uno a metà e ne fai un altro**, lo script
+ferma il progetto del primo, che se no lavorerebbe intanto e consumerebbe il tuo piano: quando lo riprendi ti chiede se andare avanti.
 
 ```
 uv run python scripts/prova_m14_7.py --pezzo 3
@@ -10285,21 +10286,23 @@ va solo nel repository e con la chiave della prova di GitHub.**
 
 **Che cosa fa lo script, e che cosa fai tu.** Lo script accende e spegne ELA, dà le frasi, aspetta, e confronta ciò che ELA dice con ciò che deve essere.
 **Ogni sì lo scrivi tu**: lo script ti mostra ciò che ELA mostra, e manda la parola che hai scritto. Se mentre aspetta ELA ti chiede qualcosa che il pezzo
-non prevedeva, te la fa vedere e aspetta la tua risposta. Un «no» è una risposta buona. Se qualcosa va male non aggiustarlo: resta scritto così.
-L'esito di ogni pezzo è un file, `~/Downloads/prova-m14.7-pezzo-<numero>-<data>.txt`, senza posta, chiavi, codici e indirizzi.
+non prevedeva, te la fa vedere e aspetta la tua risposta. Un «no» è una risposta buona; **un «no» a GitHub, nel pezzo 5, finisce lì il pezzo**, perché ELA da quel
+momento non manda più niente, e se lo rilanci comincia da capo. Se qualcosa va male non aggiustarlo: resta scritto così.
+L'esito di ogni pezzo è un file, `~/Downloads/prova-m14.7-pezzo-<numero>-<data>.txt`, senza posta, chiavi, codici, indirizzi
+di login e quello del tuo Mac sulla tailnet. Restano il nome del repository della prova e l'indirizzo della pull request.
 
 I tipi dei blocchi: **`pezzo`** dice i tre fatti in cima; **`vuole`** è ciò che serve prima, e se manca il pezzo è SALTATO con che cosa fare; **`fai`** è un gesto
 dello script; **`aspetta`** è ELA che lavora, senza un limite di tempo; **`mostra`** stampa ciò che ELA dice; **`tocca`** è una parola tua, qui; **`mano`** è ciò che fai
 con le mani, sul telefono o nel browser; **`atteso`** è ciò che lo script controlla; **`occhio`** è una domanda ai tuoi occhi; **`rifare`** sono i file che, se cambiano,
 obbligano a rifare quel pezzo.
 
-**Che cosa rifare, dopo che `main` è entrato in questo branch** (decisione 183). Non si va a memoria: ogni pezzo si ricorda il commit a cui è passato, e
+**Che cosa rifare, dopo che `main` è entrato in questo branch** (decisione 183). Non si va a memoria: ogni pezzo si ricorda il commit a cui l'hai cominciato, e
 
 ```
 uv run python scripts/prova_m14_7.py --rifare
 ```
 
-dice, per ognuno, **DA RIFARE** e per quali file, oppure **resta buono**. La regola è questa: un pezzo resta buono se nessuno dei file del suo blocco `rifare` è
+dice, per ognuno, **DA RIFARE** e per quali file, oppure **resta buono**. La regola è questa: un pezzo resta buono se è passato e nessuno dei file del suo blocco `rifare` è
 cambiato. Il **pezzo 1** nomina tutto `src/` e le dipendenze: se una riga del prodotto cambia si rifà almeno lui, perché prova che i pezzi stanno ancora insieme; se
 non ne cambia nessuna non si rifà niente. ADR 0083, 0084 e 0085 diventano Accettati solo dopo.
 
@@ -10428,7 +10431,7 @@ modifica a parole**, e la guardi nel diff.
 <!-- prova: 2.pezzo -->
 ```
 dura: da dieci a quindici minuti
-sessioni: da quattro a sei
+sessioni: da cinque a sette
 guardi: le foto nel Command Center, il diff prima e dopo la tua modifica, e la pagina nel tuo browser
 ```
 
@@ -10828,7 +10831,7 @@ da chiuso il telefono non ha suonato
 
 <!-- prova: 4.mano -->
 ```
-Sul telefono, nella scheda privata, ricarica la pagina iniziale: guarda sotto «Aspettano il tuo sì» e sotto «I progetti».
+Sul telefono, nella scheda privata, ricarica la pagina iniziale: guarda sotto «Aspettano il tuo sì» e sotto «I progetti». Se là non c'è altro quei due titoli non ci sono, ed è giusto così; il progetto da cercare è quello dei giri di corsa.
 ```
 
 <!-- prova: 4.occhio -->
@@ -10905,14 +10908,14 @@ src/ela/providers/ntfy/*
 
 ### 5. GitHub
 
-Prima serve **la prova di GitHub** (`prova-github/prova.sh`, fino in fondo e senza `--togli`): da lì vengono la chiave, il repository e la cartella. Con il primo push escono anche commit **tuoi**
-che su GitHub non ci sono: di quello il telefono ti fa leggere la domanda, e **il sì vale solo da qui**. Agli altri rispondi dal telefono. Poi crei una policy, e il push dopo non chiede. Il merge non lo fa
+Prima serve **la prova di GitHub** (`sh ~/ELA/.git/m14.7-il-lavoro-su-un-progetto-reference/prova-github/prova.sh`, fino in fondo e senza `--togli`): da lì vengono la chiave, il repository e la cartella. Con il primo push escono anche commit **tuoi**
+che su GitHub non ci sono: di quello il telefono ti fa leggere la domanda, e **il sì vale solo da qui**. Agli altri rispondi dal telefono, che può anche suonare: lo decide ELA. Poi crei una policy, e il push dopo non chiede. Il merge non lo fa
 nessuno.
 
 <!-- prova: 5.pezzo -->
 ```
 dura: venti minuti
-sessioni: da sette a dieci
+sessioni: da sette a dieci, e una piccola per ogni avviso che ELA giudica
 guardi: la domanda di un push sul telefono, il diff intero nel Command Center, e la pull request su GitHub
 ```
 
@@ -11425,7 +11428,7 @@ src/ela/tools/guided.py
 
 ### 9. Si chiude
 
-Per ultimo: ELA esce dal login di Claude, e Anthropic lo conferma; poi, se dici sì, la cartella della prova sparisce. Gli esiti restano in `~/Downloads`. **Se vuoi poter rifare un pezzo dopo che
+Per ultimo: ELA esce dal login di Claude, e Anthropic lo conferma — se non lo fa, è scritto dove chiuderlo a mano —; poi, se dici sì, la cartella della prova sparisce. Gli esiti restano in `~/Downloads`. **Se vuoi poter rifare un pezzo dopo che
 `main` è entrato, aspetta a fare questo.**
 
 <!-- prova: 9.pezzo -->
@@ -11442,7 +11445,7 @@ esci dal login di Claude
 
 <!-- prova: 9.mano -->
 ```
-Su GitHub cancella la chiave della prova (Settings, Developer settings, Fine-grained tokens, Delete) e il repository (Settings, Danger Zone). Poi togli la cartella della prova di GitHub con prova-github/prova.sh --togli.
+Su GitHub cancella la chiave della prova (Settings, Developer settings, Fine-grained tokens, Delete) e il repository (Settings, Danger Zone). Poi togli la cartella della prova di GitHub: sh ~/ELA/.git/m14.7-il-lavoro-su-un-progetto-reference/prova-github/prova.sh --togli
 ```
 
 <!-- prova: 9.occhio -->
