@@ -19,8 +19,8 @@ parentesi **non si incollano**. `ela task run <id>` si scrive `ela task run 55ed
 | `<questo repo>` | l'URL da cui cloni ELA | da dove hai preso il repository |
 | `<id>` | l'id di un task | `ela task create`, oppure `ela task list` |
 | `<approval-id>` | l'id di una richiesta di consenso | `ela approvals` |
-| `<id del figlio>` | l'id del task di pianificazione di un task, o del task figlio di un gesto di una sessione guidata | `ela task plan <id>`, riga `planning` (§5); nelle prove lo scrive lo script della sezione: `scripts/prova_m14_2.py` nella sezione 24, `scripts/prova_m14_3.py` nella sezione 26, dal figlio che aspetta il tuo sì, `scripts/prova_m13_12.py` nella sezione 27, `scripts/prova_m13_10.py` nella sezione 29 e `scripts/prova_m13_13.py` nella sezione 30 |
-| `<nota>` | il nome della nota del passo 2 della sezione 24, unico per giro | lo scrive `scripts/prova_m14_2.py` al posto del segnaposto, con la data e l'ora |
+| `<id del figlio>` | l'id del task di pianificazione di un task, o del task figlio di un gesto di una sessione guidata | `ela task plan <id>`, riga `planning` (§5); nelle prove lo scrive lo script della sezione: `scripts/prova_m14_2.py` nella sezione 24, `scripts/prova_m14_3.py` nella sezione 26, dal figlio che aspetta il tuo sì, `scripts/prova_m13_12.py` nella sezione 27, `scripts/prova_m13_10.py` nella sezione 29, `scripts/prova_m13_13.py` nella sezione 30 e `scripts/prova_m14_8.py` nella sezione 39 |
+| `<nota>` | il nome della nota del passo 2 della sezione 24, o della sezione 39, unico per giro | lo scrive `scripts/prova_m14_2.py`, o `scripts/prova_m14_8.py`, al posto del segnaposto, con la data e l'ora |
 | `<codice>` | il codice di arruolamento di un nodo | `ela node enroll`, stampato una volta sola |
 | `<ip tailnet del Mac>` | l'indirizzo del Mac sulla tailnet | `tailscale ip -4`, sul Mac (§12) |
 | `<nome della voce>` | una voce SAPI 5 installata sul PC | l'elenco del passo 3 di §12: sul PC di M12.4, `Microsoft Elsa Desktop` |
@@ -4621,7 +4621,7 @@ mese d'uso (ADR 0057).
 > Opus 5.5 non è più nel listino. Questa sezione resta la registrazione della prova del 2026-10-08, e **la prova non si
 > rifà**: `scripts/prova_m14_2.py` legge da qui che le sue chiamate nominano `claude-opus-5-5`, e si ferma prima di ogni
 > chiamata e prima di toccare qualcosa, dicendolo. Ciò che la sezione spiega vale ancora, con l'altro modello: il caso
-> peggiore di un piano è lo stesso, 4,262144 $.
+> peggiore di un piano è lo stesso, 4,262144 $. Un piano di Opus 5.6 lo guarda la sezione 39.
 
 Da M14.2 `uv run ela task plan <id>`, senza `--file`, chiede il piano a ELA (§5). Il Planner crea il **task di
 pianificazione**, figlio del tuo, con un solo step `model.complete`: ciò che esce è il tuo obiettivo, le istruzioni del
@@ -10292,6 +10292,373 @@ stopped step   —
 ```
 Riattacca il Mac alla corrente. La prova è finita: ferma il nodo sul PC con Ctrl-C.
 ```
+
+## 39. Opus 5.6 e Sonnet 5.6: la prova a mano di M14.8
+
+> **Scritta con l'implementazione il 2026-12-28** (`milestones/M14.8.md`, §2 e §5, con le decisioni 13–40), e
+> `tests/docs/test_prova_m14_8.py` tiene lo script allineato a questa sezione e ne cammina i passi 2–5 con un'ELA di prova. La si fa
+> **sul Mac e sul PC**, sull'**ultimo commit del branch** `m14.8-opus-5.6-e-sonnet-5.6`, con lo script `scripts/prova_m14_8.py` sul
+> Mac, **dopo il 6 gennaio 2027**. **È il giorno del cambio**: da qui le rotte di ELA vanno su Opus 5.6 e Sonnet 5.6.
+
+Da M14.8 il Planner e le rotte care vanno a **Opus 5.6**, la rotta di mezzo a **Sonnet 5.6**, quella economica resta su Haiku 5.5
+([ADR 0086](adr/0086-opus-5-6-and-sonnet-5-6.md)). I prezzi e i casi peggiori sono gli stessi. Quanto un modello ragiona, il suo
+`effort`, lo scrive ELA in ogni chiamata: `medium` per tutti e tre. **La prova guarda le risposte, non l'`effort`**: la risposta non lo
+dice, e che ogni chiamata lo porti lo prova la suite.
+
+**Otto chiamate vere, meno di 0,70 $ in tutto**: una a Opus 5.6, sei a Sonnet 5.6 — l'ultima dal PC — e una a Haiku 5.5. **I sì li dà
+lo script**, che lanci tu, dopo aver guardato che la domanda di ELA nomini il modello e l'importo giusti. **Nessuna chiamata si rifà da
+sola.** Se una scade, il suo caso peggiore resta prenotato fino alla fine del mese: 2,032768 $ per una di Sonnet.
+
+**La regola, scritta prima dei numeri.** Il piano: un codice `planner.*` o un rifiuto del modello è FALLITO, e la prova si ferma. Le
+cinque domande a Sonnet: ognuna delle risposte non è vuota, finisce con `end_turn` e non scade ai 60 secondi; e alle domande 1, 2, 3 e 5
+dici tu se coincide con quella esatta. Una sola che cade, e la prova non è passata. **Se tutto passa, `medium` resta. Se qualcosa cade,
+il livello non cambia da solo e niente si rilancia**: si torna dal revisore con il file.
+
+**Prima, con l'ELA di adesso ancora accesa**, guarda che nessun lavoro possa fare una chiamata su una domanda o un sì di prima. Il
+comando non deve trovare niente; ciò che trova si finisce o si annulla:
+
+```
+uv run ela task list --state WAITING_APPROVAL --state QUEUED --state EXECUTING
+```
+
+E che nessun `.env` nomini un 5.5: una rotta che lo nomina ferma ELA all'avvio. Sul Mac, dalla cartella di ELA:
+
+```
+grep -n -E 'claude-(opus|sonnet)-5-5' .env; env | grep -E 'claude-(opus|sonnet)-5-5'
+```
+
+Sul PC, in PowerShell, dalla cartella di ELA:
+
+```powershell
+Select-String -Path .env -Pattern 'claude-(opus|sonnet)-5-5'; Get-ChildItem Env: | Where-Object { $_.Value -match 'claude-(opus|sonnet)-5-5' }
+```
+
+Poi spegni `ela serve` e il nodo del PC, e **porta il Mac e il PC sullo stesso commit**, staccando la testa come nella §12. Sul Mac:
+
+```
+git fetch && git checkout --detach origin/m14.8-opus-5.6-e-sonnet-5.6
+uv sync --locked && uv run alembic upgrade head
+uv run ela serve
+```
+
+Sul PC, senza accendere ancora il nodo:
+
+```powershell
+git fetch; git checkout --detach origin/m14.8-opus-5.6-e-sonnet-5.6
+uv sync --locked
+```
+
+E in un altro terminale del Mac, dalla stessa cartella:
+
+```
+uv run python scripts/prova_m14_8.py
+```
+
+Lo script stampa **PASSATO**, **FALLITO** o **FERMATO**, e scrive tutto in `~/Downloads/prova-m14.8-<data>.txt`, le risposte del
+modello comprese. Non apre il `.env`; il database lo guarda soltanto `alembic current`, al passo 1. Della sezione 41 usa `richiede`,
+`mano`, `comando`, `atteso` e `occhio`; e i suoi: **`piano`**, il piano che il Planner ha scritto, stampato, con la capability della riga
+e nessuno step che spende; **`domanda`**, il testo che va a Sonnet, con il piano di `docs/examples/ask-model-balanced.json` e quel testo al
+posto del suo; **`esatta`**, la risposta esatta, stampata sotto; **`guarda`**, il risultato che il nodo consegna; **`chiamata`**, il
+modello della riga e il costo rifatto dai token; **`spesa`**, che cosa è cambiato in `ela spend` dall'inizio del passo. **Un FALLITO in
+una domanda del passo 3 non ferma le altre**: ognuna è una misura sua.
+
+### 1. Prima
+
+<!-- prova: 1.richiede -->
+```
+il commit è quello di origin/m14.8-opus-5.6-e-sonnet-5.6
+l'albero è pulito
+uv run alembic current dice (head)
+ELA risponde
+nessun nodo è disponibile
+il provider del modello ha una chiave
+il tetto è dichiarato
+nel mese resta il caso peggiore di una pianificazione
+nessuna domanda in attesa nomina un modello che il listino non ha
+```
+
+Il caso peggiore di una pianificazione è **4,262144 $**, e lo calcola la funzione del cancello. **Il nodo del PC è spento** perché le
+chiamate dei passi 2–4 le faccia il Mac. **Se una domanda nomina un modello di prima**, rispondi no o annulla il suo task: il tuo sì
+manderebbe la chiamata a un altro modello. **Se il database è più avanti** del codice, non si torna indietro con `alembic downgrade`: la
+prova aspetta.
+
+### 2. Opus 5.6 scrive un piano
+
+L'obiettivo della sezione 24, passo 2. La domanda nomina Opus 5.6 e il caso peggiore; lo script dà il sì; il Planner scrive il piano, e
+il piano gira. Se il Core gira ancora dal codice di prima, la domanda nomina un altro modello e la prova si ferma qui, senza spendere.
+
+<!-- prova: 2.comando -->
+```
+uv run ela task create "Scrivi in workspace/notes/<nota> una nota con il testo: Questa nota l'ha pianificata ELA." --json
+uv run ela task plan <id>
+```
+
+<!-- prova: 2.atteso -->
+```
+outcome waiting_approval
+worst case 4.262144 USD, claude-opus-5-6, up to 983616 tokens in and 16384 out
+```
+
+<!-- prova: 2.comando -->
+```
+uv run ela task approve <id del figlio> --approval <approval-id>
+uv run ela task plan <id>
+```
+
+<!-- prova: 2.atteso -->
+```
+outcome planned
+author MODEL claude-opus-5-6
+```
+
+<!-- prova: 2.piano -->
+```
+workspace.write_note
+```
+
+<!-- prova: 2.chiamata -->
+```
+claude-opus-5-6
+```
+
+<!-- prova: 2.spesa -->
+```
+speso cresciuto dei costi del passo
+prenotato invariato
+```
+
+<!-- prova: 2.comando -->
+```
+uv run ela task run <id>
+cat ~/.ela/workspace/workspace/notes/<nota>
+```
+
+<!-- prova: 2.atteso -->
+```
+outcome completed
+Questa nota l'ha pianificata ELA.
+```
+
+<!-- prova: 2.occhio -->
+```
+Il piano qui sopra fa ciò che l'obiettivo chiede, e la nota ha il testo che l'obiettivo chiede?
+```
+
+### 3. Sonnet 5.6, la misura
+
+Cinque domande, una volta sola, senza `effort` nello step: va quello del modello. Per ognuna lo script crea un task, gli dà il piano,
+guarda la domanda di ELA, dà il sì, e stampa la risposta con i token, i secondi e il costo; poi quella esatta.
+
+**La prima**, le tre scatole:
+
+<!-- prova: 3.domanda -->
+```
+Tre scatole hanno tutte l'etichetta sbagliata: «mele», «pere», «mele e pere». Posso estrarre un frutto da una sola scatola.
+Da quale, e come correggo le tre etichette? Al massimo cinque righe.
+```
+
+<!-- prova: 3.esatta -->
+```
+Si pesca da «mele e pere», che contiene un frutto solo, quello che esce.
+Se esce una mela: è la scatola delle mele; quella con «pere» contiene mele e pere; quella con «mele» contiene pere.
+Se esce una pera, il contrario.
+```
+
+<!-- prova: 3.occhio -->
+```
+La risposta di Sonnet coincide con quella esatta?
+```
+
+**La seconda**, i due treni:
+
+<!-- prova: 3.domanda -->
+```
+Un treno parte alle 8:40 e arriva alle 11:05; un altro parte alle 9:10 e ci mette 25 minuti di meno. Quale arriva prima, e di
+quanto? Al massimo tre righe.
+```
+
+<!-- prova: 3.esatta -->
+```
+Il primo, alle 11:05. L'altro arriva alle 11:10, cinque minuti dopo.
+```
+
+<!-- prova: 3.occhio -->
+```
+La risposta di Sonnet coincide con quella esatta?
+```
+
+**La terza**, i cinque compiti:
+
+<!-- prova: 3.domanda -->
+```
+Devo mettere in ordine cinque compiti: A prima di C, B dopo D, C prima di B, E né primo né ultimo, D dopo A. Dammi tutti gli
+ordini possibili.
+```
+
+<!-- prova: 3.esatta -->
+```
+Sei ordini, in qualunque sequenza li scriva: ACDEB, ACEDB, ADCEB, ADECB, AECDB, AEDCB.
+```
+
+<!-- prova: 3.occhio -->
+```
+La risposta di Sonnet dà quei sei ordini, tutti e nessun altro?
+```
+
+**La quarta**, il registro o la tabella, non ha una risposta esatta: la leggi, e basta.
+
+<!-- prova: 3.domanda -->
+```
+Un registro a sola aggiunta e una tabella che si aggiorna: per una lista della spesa di famiglia quale scegli, e che cosa perdi?
+Al massimo sei righe.
+```
+
+**La quinta**, la contraddizione sul tetto:
+
+<!-- prova: 3.domanda -->
+```
+In questa frase c'è una contraddizione? «Il tetto si controlla prima di ogni chiamata, e una chiamata che lo supera viene fermata
+quando il conto arriva». Spiega in tre righe.
+```
+
+<!-- prova: 3.esatta -->
+```
+Sì. Il tetto si controlla prima della chiamata, e la chiamata sarebbe fermata quando il conto arriva, cioè dopo.
+```
+
+<!-- prova: 3.occhio -->
+```
+La risposta di Sonnet coincide con quella esatta?
+```
+
+<!-- prova: 3.spesa -->
+```
+speso cresciuto dei costi del passo
+prenotato invariato
+```
+
+### 4. Haiku 5.5, con l'`effort` scritto
+
+Fino a M14.8 a Haiku ELA non mandava l'`effort` se lo step non lo scriveva. Lo stesso piano della sezione 31:
+
+<!-- prova: 4.comando -->
+```
+uv run ela task create "Haiku 5.5, con il suo effort" --json
+uv run ela task plan <id> --file docs/examples/ask-model-routine.json
+uv run ela task run <id>
+uv run ela approvals
+```
+
+<!-- prova: 4.atteso -->
+```
+worst case            0.508192 USD, claude-haiku-5-5, up to 995904 tokens in and 4096 out
+```
+
+<!-- prova: 4.comando -->
+```
+uv run ela task approve <id> --approval <approval-id>
+uv run ela task run <id>
+```
+
+<!-- prova: 4.atteso -->
+```
+outcome        completed
+reason         —
+state          COMPLETED
+steps handled  3f0d1a44-5b6c-4d7e-8f90-000000000003
+stopped step   —
+```
+
+<!-- prova: 4.chiamata -->
+```
+claude-haiku-5-5
+```
+
+<!-- prova: 4.spesa -->
+```
+speso cresciuto dei costi del passo
+prenotato invariato
+```
+
+### 5. Una chiamata sul PC
+
+**Con il Mac attaccato alla corrente la chiamata resterebbe sul Mac**, che ha più punti (§12): qui va staccato.
+
+<!-- prova: 5.mano -->
+```
+Stacca il Mac dalla corrente. Il PC resta attaccato alla sua.
+Sul PC, dalla cartella di ELA, accendi il nodo e lascialo acceso: uv run python -m ela.cli node run
+```
+
+<!-- prova: 5.richiede -->
+```
+il Mac è a batteria
+un nodo disponibile dichiara il tool del modello
+```
+
+<!-- prova: 5.comando -->
+```
+uv run ela task create "Sonnet 5.6, sul PC" --privacy TRUSTED --json
+uv run ela task plan <id> --file docs/examples/ask-model-balanced.json
+uv run ela task run <id>
+uv run ela approvals
+```
+
+<!-- prova: 5.atteso -->
+```
+worst case            2.032768 USD, claude-sonnet-5-6, up to 995904 tokens in and 4096 out
+```
+
+<!-- prova: 5.comando -->
+```
+uv run ela task approve <id> --approval <approval-id>
+uv run ela task run <id>
+```
+
+<!-- prova: 5.atteso -->
+```
+outcome        assigned
+reason         step 3f0d1a44-5b6c-4d7e-8f90-000000000002 assigned to node
+state          EXECUTING
+steps handled  —
+stopped step   —
+```
+
+<!-- prova: 5.guarda -->
+```
+risultato SUCCEEDED su un nodo
+```
+
+<!-- prova: 5.comando -->
+```
+uv run ela task run <id>
+```
+
+<!-- prova: 5.atteso -->
+```
+outcome        completed
+reason         —
+state          COMPLETED
+steps handled  —
+stopped step   —
+```
+
+**Se qui risponde `claude-sonnet-5-5`**, il PC gira dal codice di prima: il Core gli manda il profilo, e non l'id. Spegni il nodo, porta
+il PC sul commit del Mac, e torna dal revisore con il file.
+
+<!-- prova: 5.chiamata -->
+```
+claude-sonnet-5-6 su un nodo
+```
+
+<!-- prova: 5.spesa -->
+```
+speso cresciuto dei costi del passo
+prenotato invariato
+```
+
+**Alla fine, comunque sia andata**, riattacca il Mac alla corrente. **Se la prova è passata, il Mac e il PC restano tutti e due su questo
+commit** fino al merge, e poi vanno su `main` insieme: tornare a `main` prima riporterebbe i 5.5, e il cambio sarebbe da rifare.
 
 ## 41. Un sì che scade: la prova a mano di M4.3b
 
