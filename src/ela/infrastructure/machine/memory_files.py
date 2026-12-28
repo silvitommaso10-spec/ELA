@@ -112,7 +112,7 @@ class DiskMemoryFiles:
         pair: list[Path] = []
         try:
             for data in (b"1", b"2"):
-                pair.append(self._written(self._folder / "prova", GOING_IN, data))
+                pair.append(self._written(self._folder / "prova", data))
             exchanged(*pair)
             return pair[0].read_bytes() == b"2"
         except OSError:
@@ -130,7 +130,7 @@ class DiskMemoryFiles:
         path = self._folder / name
         if path.parent != self._folder:
             path.parent.mkdir(mode=0o700, exist_ok=True)
-        new = self._written(path, GOING_IN, data)
+        new = self._written(path, data)
         try:
             renamed(new, path)
         except OSError as wrong:
@@ -140,12 +140,13 @@ class DiskMemoryFiles:
             return False
         return True
 
-    def exchange(self, name: str, data: bytes) -> str | None:
+    def exchange(self, name: str, data: bytes, mark: str) -> str | None:
         path = self._folder / name
         if not path.parent.is_dir():
             return None
-        new = self._written(path, CAME_OUT, data)
+        new = self._written(path, data)
         try:
+            new = self._as_what_comes_out(new, path, mark)
             exchanged(new, path)
         except OSError as wrong:
             new.unlink()
@@ -153,6 +154,13 @@ class DiskMemoryFiles:
                 raise
             return None
         return new.relative_to(self._folder).as_posix()
+
+    def swap(self, name: str, other: str) -> bool:
+        try:
+            exchanged(self._folder / name, self._folder / other)
+        except FileNotFoundError:
+            return False
+        return True
 
     def rename(self, name: str, new: str) -> bool:
         try:
@@ -165,18 +173,35 @@ class DiskMemoryFiles:
         (self._folder / name).unlink(missing_ok=True)
 
     @staticmethod
-    def _written(beside: Path, how: str, data: bytes) -> Path:
-        """A new file next to ``beside``, on the disk whole, with a name nobody has."""
-        number = 1
-        while True:
-            path = beside.with_name(f"{how}{number}.{beside.name}")
-            try:
+    def _written(beside: Path, data: bytes) -> Path:
+        """A new file next to ``beside``, on the disk whole or not at all, with a name nobody
+        has."""
+        number, opened = 0, None
+        while opened is None:
+            number += 1
+            path = beside.with_name(f"{GOING_IN}{number}.{beside.name}")
+            with contextlib.suppress(FileExistsError):
                 opened = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
-            except FileExistsError:
-                number += 1
-                continue
+        try:
             with os.fdopen(opened, "wb") as file:
                 file.write(data)
                 file.flush()
                 os.fsync(opened)
-            return path
+        except OSError:
+            path.unlink()
+            raise
+        return path
+
+    @staticmethod
+    def _as_what_comes_out(new: Path, path: Path, mark: str) -> Path:
+        """The name what is in the place of ``path`` will have: taken only once ``new`` is whole, so
+        that no file cut by a fall has it."""
+        number = 1
+        while True:
+            name = path.with_name(f"{CAME_OUT}{mark}.{number}.{path.name}")
+            try:
+                renamed(new, name)
+            except FileExistsError:
+                number += 1
+            else:
+                return name

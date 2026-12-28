@@ -13,6 +13,7 @@ first time: what was decided is known only when the state is written, and that c
 from __future__ import annotations
 
 import re
+import unicodedata
 from collections import Counter, defaultdict
 from collections.abc import Callable, Collection, Iterable, Iterator, Mapping
 from dataclasses import dataclass, field, replace
@@ -33,6 +34,7 @@ from ela.memory.state import (
     new_id,
     print_of,
     print_of_told,
+    print_of_words,
     seal_of,
 )
 from ela.memory.written import Entry, Gap, Head, Strange, block, first_line, read
@@ -42,6 +44,7 @@ __all__ = [
     "ARCHIVE",
     "FIXED",
     "Absent",
+    "Correction",
     "Item",
     "Page",
     "Place",
@@ -75,12 +78,13 @@ _NEUTRAL: Final = "argomento-"
 _IDS: Final = re.compile(
     rb"(?<![A-Za-z0-9])(?=[a-z]*[0-9])(?=[0-9]*[a-z])[a-z0-9]{8}(?![A-Za-z0-9])"
 )
-_ALMOST_A_HEAD: Final = re.compile(r"(.+?) · [A-Za-z0-9]{4}(?: · \S*)?")
+_ALMOST_A_HEAD: Final = re.compile(r"(.+?) · ([A-Za-z0-9]{4})(?: · \S*)?")
 _NOWHERE: Final = "una fonte che ELA non sa più dire"
 
 _NOT_TEXT: Final = "non è un testo che ELA sa leggere, o è troppo lungo"
 _LOST: Final = "c'è una correzione più recente, e ELA non ne ha più le parole: dimmi qual è giusto"
 _CANNOT: Final = "ELA non può scrivere in questa cartella, e questa riga non è ancora un ricordo"
+_NO_PLACE: Final = "è scaduto, e ELA non può scrivere il file dell'archivio dove andrebbe"
 
 
 @dataclass(frozen=True, slots=True)
@@ -116,6 +120,15 @@ class Write:
     file: str
     data: bytes
     over: str | None
+
+
+@dataclass(frozen=True, slots=True)
+class Correction:
+    """What the person said over what they had before their eyes; ``was`` is ``None`` where ELA had
+    not the words of it."""
+
+    was: Memory | None
+    now: Memory
 
 
 @dataclass(frozen=True, slots=True)
@@ -281,18 +294,30 @@ def settle(
     now: datetime,
     today: date,
     ids: IdGenerator,
-    writes: bool = True,
-    change: Mapping[str, Memory] | None = None,
-    back: Collection[str] = (),
+    writes: bool,
+    change: Mapping[str, Correction],
+    back: Collection[str],
+    occupied: Collection[str],
 ) -> Settled:
     """What to write, given what ELA knew and what there is.
 
     ``others`` are the files ELA does not read, with the ids found in each; ``last`` the words ELA
     still has in its process, and ``leaves`` the files, by topic, as it last read them. ``change``
     and ``back`` are what the person asked for now: these phrases, and these blocks back.
+    ``occupied`` are names a new file cannot have, taken by something that is not a file.
     """
     return _Settling(
-        state, others, last, leaves, now, today, ids, writes, change or {}, frozenset(back)
+        state,
+        others,
+        last,
+        leaves,
+        now,
+        today,
+        ids,
+        writes,
+        change,
+        frozenset(back),
+        frozenset(map(_place, occupied)),
     ).run(pages)
 
 
@@ -334,15 +359,17 @@ class _Sheet:
     """The version ELA gave it last."""
     had: int
     """The version its save started from."""
-    ending: str = "\n"
+    ending: str
     touched: bool = False
     dirty: bool = False
     blind: bool = False
+    undated: bool = False
+    """Without the first line ELA had given it: how old what it says is, nobody can tell."""
 
     @property
     def stale(self) -> bool:
-        """Saved by an editor opened before ELA's last writing."""
-        return self.had < self.base
+        """Saved by an editor opened before ELA's last writing, or by one that may have been."""
+        return self.had < self.base or self.undated
 
     @property
     def next(self) -> int:
@@ -372,18 +399,26 @@ class _Sheet:
         return slot
 
     def text(self, version: int) -> str:
-        kept: list[str] = []
-        skip = False
+        """An empty line goes with a block that goes, **when there is another**: where the block was
+        the last of a list written close, it is the only one between the list and what follows."""
+        kept: list[_Part] = []
+        after_one = False
         for part in self.parts:
             if isinstance(part, _Slot) and part.gone:
-                skip = True
-                continue
-            if skip and isinstance(part, Gap):  # the empty line after a block goes with it
-                skip = False
-                continue
-            skip = False
-            kept.append(part.text(self.ending) if isinstance(part, _Slot) else part.raw)
-        return first_line(self.name, self.topic, version, self.ending) + "".join(kept)
+                after_one = True
+            elif not (after_one and isinstance(part, Gap) and _ends_empty(kept)):
+                after_one = False
+                kept.append(part)
+        if after_one and kept and _ends_empty(kept):
+            kept.pop()
+        return first_line(self.name, self.topic, version, self.ending) + "".join(
+            one.text(self.ending) if isinstance(one, _Slot) else one.raw for one in kept
+        )
+
+
+def _ends_empty(parts: list[_Part]) -> bool:
+    """Whether the next part would have nothing to be joined to."""
+    return not parts or isinstance(parts[-1], Gap)
 
 
 @dataclass(slots=True)
@@ -396,10 +431,14 @@ class _Settling:
     today: date
     ids: IdGenerator
     writes: bool
-    change: Mapping[str, Memory]
+    change: Mapping[str, Correction]
     back: frozenset[str]
+    occupied: frozenset[str]
     sheets: dict[str, _Sheet] = field(default_factory=dict)
     """By topic."""
+    unread: dict[str, frozenset[str] | None] = field(default_factory=dict)
+    """The ids in each file whose words ELA does not read, a page's too; ``None`` where nobody could
+    look."""
     known: dict[str, Known] = field(default_factory=dict)
     owned: dict[str, _Slot] = field(default_factory=dict)
     held: set[str] = field(default_factory=set)
@@ -415,7 +454,7 @@ class _Settling:
         if renames := self._renames():
             return Settled(renames, (), self.state)
         self.taken = {*self.state.known, *self.state.forgotten}
-        self.taken.update(*(ids or () for ids in self.others.values()))
+        self.taken.update(*(ids or () for ids in self.unread.values()))
         self.taken.update(one.entry.id for one in self._slots() if one.entry and one.entry.id)
         newborn = self._owners()
         newborn += self._without_an_id()
@@ -430,6 +469,10 @@ class _Settling:
 
     def _open(self, pages: Collection[Page]) -> None:
         found = {one.file: one for one in sorted(pages, key=_archive_last)}
+        self.unread = {
+            **self.others,
+            **{file: page.ids for file, page in found.items() if page.parts is None},
+        }
         given = self._topics(found)
         for file, page in found.items():
             topic = given.get(file)
@@ -486,6 +529,7 @@ class _Settling:
             touched=known is None or known.seal != page.seal,
             dirty=head is None or head.name != name or head.id != topic,
             blind=page.parts is None,
+            undated=known is not None and mine is None and page.parts is not None,
         )
         sheet.parts = [
             _Slot(sheet, one) if isinstance(one, Entry) else one
@@ -510,7 +554,9 @@ class _Settling:
         if isinstance(first, Strange) and first.raw.startswith("# ") and first.raw.count("\n") < 2:
             title = first.raw[2:].strip()
             almost = _ALMOST_A_HEAD.fullmatch(title)
-            if title := (almost[1] if almost else title).strip():
+            if almost and almost[2].lower() in {topic, *self.state.topics}:
+                title = almost[1].strip()
+            if title:
                 return title, parts[1:]
         before = self.leaves.get(topic)
         if before is not None and before.head is not None:
@@ -530,11 +576,14 @@ class _Settling:
             neutral = f"{_NEUTRAL}{topic}"
             if base.name in FIXED or base.name.startswith(neutral):
                 continue
-            taken = {*self.others, *(one.file for one in self.sheets.values())}
+            taken = {_place(one) for one in (*self.others, *self._files())} | self.occupied
             names = (f"{neutral}{more}.md" for more in ("", *(f"-{n}" for n in range(2, 1000))))
             free = (str(base.with_name(one)) for one in names)
-            renames.append((sheet.file, next(one for one in free if one not in taken)))
+            renames.append((sheet.file, next(one for one in free if _place(one) not in taken)))
         return tuple(renames)
+
+    def _files(self) -> Iterator[str]:
+        return (one.file for one in self.sheets.values())
 
     # Whose each block is -------------------------------------------------------------------------
 
@@ -620,16 +669,23 @@ class _Settling:
         return newborn
 
     def _is_known(self, slot: _Slot, identifier: str, known: Known) -> None:
-        """This block is that memory: what it says now."""
+        """This block is that memory: what it says now. **What it says of before, in a save of an
+        editor opened before, is not said now**: neither a phrase nor a line under it."""
         entry = slot.entry
         assert entry is not None  # only what is read has an id to be known by
         self.owned[identifier] = slot
         printed = print_of(known.key, entry.phrase)
         before = self.last.get(identifier)
-        words = entry.words if entry.words is not None else before.words if before else ()
+        told, words = entry.told, entry.words
+        if before is not None:
+            old = known.under if slot.sheet.stale else ()
+            if told is None or print_of_told(known.key, told) in old:
+                told = before.told
+            if words is None or print_of_words(known.key, words) in old:
+                words = before.words
+        words = words or ()
         if printed == known.phrase:
-            told = entry.told or (before.told if before else self._untold(known))
-            slot.memory = Memory.of(identifier, entry.phrase, told, words)
+            slot.memory = Memory.of(identifier, entry.phrase, told or self._untold(known), words)
         elif printed in known.before and (slot.sheet.stale or printed == known.lost):
             if before is not None and print_of(known.key, before.phrase) == known.phrase:
                 slot.memory = before
@@ -640,10 +696,9 @@ class _Settling:
                 self.held.add(identifier)
         else:
             was = before.told if before else None
-            if was is None and entry.told is not None:
-                untouched = print_of_told(known.key, entry.told) == known.told
-                was = entry.told if untouched else None
-            told = self._rephrased(entry.told or was or self._untold(known), was)
+            if was is None and told is not None and print_of_told(known.key, told) == known.told:
+                was = told
+            told = self._rephrased(told or self._untold(known), was)
             slot.memory = Memory.of(identifier, entry.phrase, told, words)
 
     def _untold(self, known: Known) -> Told:
@@ -696,10 +751,12 @@ class _Settling:
     # What the person asks, and what the day brings -----------------------------------------------
 
     def _corrections(self) -> None:
-        for identifier, memory in self.change.items():
+        """A phrase said over another is written only over that one: whoever wrote a third in the
+        meantime has not been read by who said it."""
+        for identifier, said in self.change.items():
             slot = self.owned.get(identifier) or self._lost(identifier)
-            if slot is not None:
-                slot.memory, slot.why, slot.lost, slot.by_gesture = memory, None, None, True
+            if slot is not None and slot.memory == said.was:
+                slot.memory, slot.why, slot.lost, slot.by_gesture = said.now, None, None, True
                 self.owned[identifier] = slot
                 self.held.discard(identifier)
 
@@ -716,16 +773,19 @@ class _Settling:
             if memory is None or sheet.archived or not memory.is_over(self.today):
                 continue
             archive = self._archive_of(sheet)
-            if archive.blind:
+            if archive is None or archive.blind:
+                slot.why = _NO_PLACE
                 continue
             slot.gone = sheet.dirty = True
             self.owned[identifier] = archive.add(memory)
 
-    def _archive_of(self, sheet: _Sheet) -> _Sheet:
+    def _archive_of(self, sheet: _Sheet) -> _Sheet | None:
         file = ARCHIVE + sheet.file
         for one in self.sheets.values():
-            if one.file == file:
+            if _place(one.file) == _place(file):
                 return one
+        if _place(file) in self.occupied:
+            return None
         taken = {*self.sheets, *self.state.topics}
         topic = new_id(self.ids, taken.__contains__, TOPIC_ID)
         self.sheets[topic] = _Sheet(file, topic, sheet.name, [], None, 0, 0, sheet.ending)
@@ -766,7 +826,7 @@ class _Settling:
                 for identifier in unseen:
                     if self.state.known[identifier].topic == sheet.topic:
                         self.elsewhere[identifier] = sheet.file
-        for file, ids in self.others.items():
+        for file, ids in self.unread.items():
             for identifier in unseen & (ids or frozenset()):
                 self.elsewhere.setdefault(identifier, file)
 
@@ -798,7 +858,7 @@ class _Settling:
         known = self.state.topics[topic]
         page = self.leaves.get(topic, Page(known.file, "", (), frozenset()))
         sheet = self._sheet(page, topic)
-        if any(one.file == known.file for one in self.sheets.values()):
+        if _place(known.file) in {_place(one) for one in self._files()} | self.occupied:
             sheet.file = str(PurePosixPath(known.file).with_name(f"{_NEUTRAL}{topic}.md"))
         else:
             sheet.file = known.file
@@ -810,7 +870,7 @@ class _Settling:
 
     def _are_missing(self, newly: list[str]) -> None:
         """What a save took away: a gesture of the person's, or a mistake to ask about."""
-        blind = any(ids is None for ids in self.others.values()) or not self.writes
+        blind = any(ids is None for ids in self.unread.values()) or not self.writes
         by_topic = Counter(self.state.known[one].topic for one in newly)
         sizes = Counter(
             known.topic
@@ -824,6 +884,7 @@ class _Settling:
             asks = (
                 blind
                 or sheet is None
+                or sheet.undated
                 or known.since > sheet.had  # taken away by nobody, and ELA has not its words
                 or len(newly) > MOST_AT_ONCE
                 or by_topic[known.topic] * 2 >= sizes[known.topic]
@@ -892,13 +953,16 @@ class _Settling:
         old = (*known.before, known.phrase) if changed and known.phrase else known.before
         moved = known.topic != slot.sheet.topic
         since = slot.since if slot.since is not None else slot.sheet.had if moved else known.since
+        told = print_of_told(known.key, memory.told)
+        under = (*known.under, told, print_of_words(known.key, memory.words))
         self.known[identifier] = replace(
             known,
             topic=slot.sheet.topic,
             since=since,
             phrase=phrase,
-            told=print_of_told(known.key, memory.told),
+            told=told,
             before=tuple(one for one in old if one != phrase),
+            under=tuple(dict.fromkeys(under)),
             by_file=not slot.by_gesture if changed else known.by_file,
             read=memory.source is Source.READ,
             lost=None,
@@ -943,14 +1007,21 @@ class _Settling:
                     yield Shown(sheet.file, part.entry.line, part.why, part.lost)
 
     def _absent(self) -> Iterator[Absent]:
+        """Where ELA cannot write it cannot forget either, and the ten minutes have no end."""
         for identifier, missing in sorted(self.missing.items()):
             words = self.last.get(identifier)
+            asks = missing.asks or not self.writes
             yield Absent(
                 id=identifier,
                 phrase=words.phrase if words else None,
-                asks=missing.asks,
-                forgets_at=None if missing.asks else missing.since + WAIT,
+                asks=asks,
+                forgets_at=None if asks else missing.since + WAIT,
             )
+
+
+def _place(file: str) -> str:
+    """A name as a disk that does not tell ``Gusti.md`` from ``gusti.md`` takes it."""
+    return unicodedata.normalize("NFC", file).casefold()
 
 
 def _archive_last(page: Page) -> tuple[bool, str]:

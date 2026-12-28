@@ -102,6 +102,58 @@ def test_an_editor_left_open_does_not_bring_it_back(tmp_path: Path) -> None:
     assert set(world.used()) == {STAYS}
 
 
+@pytest.mark.parametrize(
+    ("file", "first"),
+    [(f"{WORD}.md", "# Ricette"), ("ricette.md", f"# Lo {WORD}"), ("gusti.md", f"# Lo {WORD}")],
+    ids=["the file", "the first line", "the first line of one of ELA's"],
+)
+def test_the_word_goes_from_wherever_a_name_has_it(tmp_path: Path, file: str, first: str) -> None:
+    """The two names of a topic are two places: the one of the file, and its first line."""
+    world = World(tmp_path)
+    world.save(f"{first}\n\n- {STAYS}\n", file)
+    world.save(f"{A_BLOCK}\n", "note.md")
+    world.look()
+    world.book.forget([ID], world.clock.now())
+    _is_gone(world)
+    names = {one.file: one.name for one in world.book.overview(NOON).topics}
+    if file == "gusti.md":
+        assert names[file] == "Gusti e ciò che non sopporti"
+
+
+@pytest.mark.parametrize("taken", ["a folder", "a file"])
+def test_a_neutral_name_that_is_taken_is_not_covered(tmp_path: Path, taken: str) -> None:
+    world = World(tmp_path)
+    world.save(f"{A_BLOCK}\n", f"{WORD}.md")
+    world.look()
+    (topic,) = [one.id for one in world.book.overview(NOON).topics if one.file == f"{WORD}.md"]
+    place = world.folder / f"Argomento-{topic}.md"
+    if taken == "a folder":
+        place.mkdir()
+    else:
+        place.write_text(f"- {STAYS}\n", encoding="utf-8")
+    world.book.forget([ID], world.clock.now())
+    world.later(seconds=OUT_FOR.total_seconds())
+    assert world.holding([WORD, WORD.capitalize()]) == []
+    assert (world.folder / f"argomento-{topic}-2.md").is_file()
+    assert set(world.used()) == (set() if taken == "a folder" else {STAYS})
+
+
+@pytest.mark.parametrize("at", [0, 1, 2])
+def test_what_is_around_a_forgotten_block_is_as_it_was(tmp_path: Path, at: int) -> None:
+    """Its empty line goes with it: a hundred memories forgotten do not leave a hundred lines."""
+    phrases = ["Gli piace il mare.", "Vive a Milano.", "Ama il silenzio."]
+    world = World(tmp_path)
+    kept = world.remember(*(one for one in phrases if one != phrases[at]))
+    before = world.text().split("\n", 1)[1]
+    whole = f"{world.text()}".split("\n\n- ")
+    whole.insert(at + 1, phrases[at])
+    world.save("\n\n- ".join(whole).rstrip("\n") + "\n")
+    identifier = world.used()[phrases[at]].id
+    world.book.forget([identifier], world.clock.now())
+    assert world.text().split("\n", 1)[1] == before
+    assert world.used() == kept
+
+
 def test_the_topics_every_memory_has_keep_their_names(tmp_path: Path) -> None:
     """«Gusti e ciò che non sopporti» has a word of «Non sopporta lo …», and is a name of ELA's."""
     world = _taught(tmp_path)
@@ -149,8 +201,11 @@ class FallsAt:
     def put(self, name: str, data: bytes) -> bool:
         return self._change(lambda: self._files.put(name, data))
 
-    def exchange(self, name: str, data: bytes) -> str | None:
-        return self._change(lambda: self._files.exchange(name, data))
+    def exchange(self, name: str, data: bytes, mark: str) -> str | None:
+        return self._change(lambda: self._files.exchange(name, data, mark))
+
+    def swap(self, name: str, other: str) -> bool:
+        return self._change(lambda: self._files.swap(name, other))
 
     def rename(self, name: str, new: str) -> bool:
         return self._change(lambda: self._files.rename(name, new))
@@ -199,6 +254,22 @@ def test_a_new_id_is_never_one_that_was_forgotten(tmp_path: Path) -> None:
     again = world.remember("Odia il coriandolo.")["Odia il coriandolo."]
     assert again.id != memory.id
     assert world.book.forgotten(memory.id)
+
+
+@pytest.mark.parametrize("where", ["a file ELA does not read", "a block of another day"])
+def test_a_new_id_is_never_one_that_is_written_somewhere(tmp_path: Path, where: str) -> None:
+    """A copy the person made has ids ELA does not know any more: a new memory does not take one."""
+    first = World(tmp_path / "first")
+    taken = first.remember("Odia il coriandolo.")["Odia il coriandolo."].id
+    world = World(tmp_path / "second")  # whose generator would give the same
+    if where == "a file ELA does not read":
+        (world.folder / "copia.txt").write_text(f"trovalo con: cena · {taken}\n", encoding="utf-8")
+    else:
+        world.save(f"- Vive a Milano.\n  {taken}\n", "copia.md")
+    memory = world.remember("Odia il coriandolo.")["Odia il coriandolo."]
+    assert memory.id != taken
+    if where != "a file ELA does not read":
+        assert world.used()["Vive a Milano."].id == taken
 
 
 def test_the_forgotten_are_never_thinned_out(tmp_path: Path) -> None:

@@ -6,7 +6,7 @@ from pathlib import Path
 
 import pytest
 
-from ela.memory import OUT_FOR, MemoryRefused, Refusal
+from ela.memory import OUT_FOR
 from tests.memory.support import GUSTI, World
 
 FLIGHT = "Il volo per Lisbona parte alle 9:40."
@@ -31,7 +31,9 @@ def test_it_is_used_until_its_day_and_not_from_the_day_after(world: World) -> No
     assert world.used() == {}
     assert set(world.archived()) == {FLIGHT}
     assert FLIGHT not in world.text()
-    assert FLIGHT in world.text(f"archivio/{GUSTI}")
+    head, block = world.text(f"archivio/{GUSTI}").split("\n\n")
+    assert head.startswith("# Gusti e ciò che non sopporti · ")
+    assert block.startswith(f"- {FLIGHT}\n")
 
 
 def test_the_day_is_enough_nobody_has_to_touch_the_file(world: World) -> None:
@@ -114,15 +116,27 @@ def test_an_archive_ela_cannot_read_takes_nothing_in(world: World) -> None:
     assert set(world.archived()) == {FLIGHT}
 
 
-def test_an_archive_whose_place_is_taken_is_said_and_nothing_is_lost(world: World) -> None:
+@pytest.mark.parametrize("taken", ["a folder", "not a text"])
+def test_an_archive_that_cannot_be_written_is_said_and_nothing_is_lost(
+    world: World, taken: str
+) -> None:
+    """What is over is not used and stays where it is, the view says it, and the rest works."""
     place = world.folder / "archivio" / GUSTI
-    place.mkdir()
+    if taken == "a folder":
+        place.mkdir()
+    else:
+        place.write_bytes(b"\xff")
     world.clock.advance(_days(2))
-    with pytest.raises(MemoryRefused) as refused:
-        world.look()
-    assert refused.value.code is Refusal.BUSY
+    assert FLIGHT not in world.used()
     assert FLIGHT in world.text()
-    place.rmdir()
+    assert "Un'altra." in world.remember("Un'altra.")
+    strange = world.book.overview(world.clock.now()).strange
+    assert (GUSTI, True) in [(one.file, "archivio" in one.why) for one in strange]
+    if taken == "a folder":
+        place.rmdir()
+    else:
+        place.unlink()
+    world.add("- E un'altra.")
     assert set(world.archived()) == {FLIGHT}
 
 

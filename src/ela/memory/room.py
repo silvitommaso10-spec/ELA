@@ -81,6 +81,8 @@ class MemoryRoom:
         self._standing = Standing.NOT_YET
         self._lock = asyncio.Lock()
         self._keeper: asyncio.Task[None] | None = None
+        self._sooner = asyncio.Event()
+        """Something was done: what the keeper sleeps for may not be the first thing any more."""
         self._closed = False
 
     @property
@@ -156,7 +158,7 @@ class MemoryRoom:
     async def forget_absent(self, ids: Collection[str]) -> Forgotten:
         """Yes, these were taken away on purpose. **Only what was shown as missing**: one that went
         away since then nobody has seen, and one that came back is not missing."""
-        return await self._gesture(lambda book, now: book.forget([*_absent(book, now, ids)], now))
+        return await self._gesture(lambda book, now: book.forget(ids, now, missing=True))
 
     async def put_back_absent(self, ids: Collection[str]) -> None:
         """No, it was a mistake: every block of these ELA still has the words of."""
@@ -293,18 +295,24 @@ class MemoryRoom:
 
     def _keep(self) -> None:
         """Have the keeper awake only while there is something to wait for."""
+        self._sooner.set()
         waits = self._book is not None and self._book.next_due() is not None
         if waits and not self._closed and (self._keeper is None or self._keeper.done()):
             self._keeper = asyncio.create_task(self._keeps(), name="the keeper of the memory")
 
     async def _keeps(self) -> None:
+        done = True
         while (due := self._due()) is not None:
+            self._sooner.clear()
             left = (due - self._clock.now()) / timedelta(seconds=1)
-            await asyncio.sleep(min(max(left, _SHORTEST), _LONGEST))
+            await self._asleep(max(left, _SHORTEST) if done else _LONGEST)
             async with self._lock:
                 done = self._clock.now() < due or await self._tended()
-            if not done:
-                await asyncio.sleep(_LONGEST)
+
+    async def _asleep(self, seconds: float) -> None:
+        with contextlib.suppress(TimeoutError):
+            async with asyncio.timeout(min(seconds, _LONGEST)):
+                await self._sooner.wait()
 
     def _due(self) -> datetime | None:
         return self._book.next_due() if self._book is not None else None

@@ -62,8 +62,11 @@ class Watched:
     def put(self, name: str, data: bytes) -> bool:
         return self._do("put", lambda: self._files.put(name, data))
 
-    def exchange(self, name: str, data: bytes) -> str | None:
-        return self._do("exchange", lambda: self._files.exchange(name, data))
+    def exchange(self, name: str, data: bytes, mark: str) -> str | None:
+        return self._do("exchange", lambda: self._files.exchange(name, data, mark))
+
+    def swap(self, name: str, other: str) -> bool:
+        return self._do("swap", lambda: self._files.swap(name, other))
 
     def rename(self, name: str, new: str) -> bool:
         return self._do("rename", lambda: self._files.rename(name, new))
@@ -180,15 +183,55 @@ async def test_a_disk_that_says_no_to_the_keeper_is_tried_again(tmp_path: Path) 
         house.clock.advance(OUT_FOR)
         await much_later()
         await first(tried.wait(), "the keeper tries", keeper)
+        await first(house.room._lock.acquire(), "the end of the try", keeper)
+        house.room._lock.release()  # it is asleep: from the lock to there it waits for nothing
         del house.files.before["remove"]
         tried.clear()
         assert house.out()
-        for _ in range(3):  # the answer of the thread, and then the minute
-            await much_later()
+        await much_later()
         await first(tried.wait(), "the keeper tries again", keeper)
         await ended("the keeper", keeper)
         assert house.out() == []
         assert house.room.standing is Standing.OPEN
+
+
+async def test_the_keeper_wakes_for_what_comes_before_what_it_was_asleep_for(
+    tmp_path: Path,
+) -> None:
+    """It sleeps for a memory that is missing, whose ten minutes are long; in the meantime a file
+    comes out, and that is looked at again a second after."""
+    async with _house(tmp_path) as house:
+        house.write(PHRASE, *(f"Gli piace la cosa numero {one}." for one in range(6)))
+        await house.total()
+        house.clock.advance(OUT_FOR)
+        await house.total()
+        await first(_nothing_out(house), "the second look")
+        text = (house.folder / GUSTI).read_text(encoding="utf-8")
+        blocks = text.split("\n\n")
+        (house.folder / GUSTI).write_text("\n\n".join((blocks[0], *blocks[2:])), encoding="utf-8")
+        await house.total()
+        house.clock.advance(OUT_FOR)
+        await first(_nothing_out(house), "the second look")
+        removed = house.files.event("remove")
+        removed.clear()
+        assert house.room._book is not None
+        assert house.room._book.last_look_due() is None
+        assert house.room._book.next_due() is not None  # and the keeper sleeps for a minute
+        house.write("Un'altra.")
+        await house.total()
+        house.clock.advance(OUT_FOR)
+        keeper = _keeper(house.room)
+        while house.out():
+            removed.clear()
+            await first(removed.wait(), "the second look at what came out since", keeper)
+
+
+async def _nothing_out(house: House) -> None:
+    removed = house.files.event("remove")
+    while house.out():
+        removed.clear()
+        if house.out():
+            await removed.wait()
 
 
 async def test_a_keeper_that_finds_the_folder_of_another_closes_the_memory(tmp_path: Path) -> None:

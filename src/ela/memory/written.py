@@ -46,7 +46,9 @@ _END: Final = (
 )
 _MARK: Final = codecs.BOM_UTF8.decode()
 """What some editors put before the first line of a file."""
-_HEAD: Final = re.compile(rf"{_MARK}?# (.+) · ([a-z0-9]{{4}}) · ([0-9]{{1,9}})")
+_HEAD: Final = re.compile(
+    rf"{_MARK}?# (.+) · ((?=[a-z]*[0-9])(?=[0-9]*[a-z])[a-z0-9]{{4}}) · ([0-9]{{1,9}})"
+)
 _SAID: Final = re.compile(rf"detto da te il (?P<day>{_DATE})(?:: «(?P<quote>.+)»)?{_END}")
 _READ: Final = re.compile(rf"letto il (?P<day>{_DATE}) su (?P<where>.+){_END}")
 _FIND: Final = re.compile(rf"trovalo con: (?P<words>[^·]+?)(?: · (?P<id>{_ID}))?")
@@ -209,8 +211,9 @@ def _paragraph(lines: list[str], line: int) -> Iterator[Entry | Strange]:
 
 
 def _alone(raw: str, line: int) -> Entry | Strange:
-    """One line by itself, without the dash of a list."""
-    if raw[0].isspace() or raw.startswith(_MARKS):
+    """One line by itself, without the dash of a list. One that ends with a colon is the title of
+    what is under it, or of what was."""
+    if raw[0].isspace() or raw.startswith(_MARKS) or raw.rstrip().endswith(":"):
         return Strange(raw, line, _NOT_A_SENTENCE)
     return _entry(raw, line, raw.strip())
 

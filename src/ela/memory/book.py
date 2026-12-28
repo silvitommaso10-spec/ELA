@@ -10,8 +10,9 @@ It is synchronous, and of one thread at a time: :class:`~ela.memory.room.MemoryR
 
 from __future__ import annotations
 
+import re
 from collections import Counter
-from collections.abc import Callable, Collection, Mapping, Sequence
+from collections.abc import Callable, Collection, Iterator, Mapping, Sequence
 from dataclasses import dataclass, field, replace
 from datetime import date, datetime, timedelta
 from hashlib import sha256
@@ -22,13 +23,13 @@ from ela.memory.forms import form_of_a_secret
 from ela.memory.hand import (
     FIXED,
     Absent,
+    Correction,
     Item,
     Page,
     Place,
     Settled,
     Shown,
     TopicSeen,
-    Write,
     ids_in,
     is_a_page,
     neutral,
@@ -50,7 +51,7 @@ from ela.memory.state import (
     seal_of,
 )
 from ela.memory.written import Entry, Head, block, first_line, is_a_phrase
-from ela.ports import FileStamp, IdGenerator, MemoryFiles
+from ela.ports import MOST_READ, FileStamp, IdGenerator, MemoryFiles
 
 __all__ = ["Book", "Forgotten", "Held", "One", "Overview", "born", "seen_of"]
 
@@ -61,7 +62,14 @@ _TRIES: Final = 50
 """How many times a look starts again because somebody was writing: more, and it is not a race."""
 _CAME_OUT: Final = ".uscito."
 _GOING_IN: Final = ".nuovo."
-_LEFT: Final = ".non-letto"
+_OUTSIDE: Final = re.compile(
+    r"\.uscito\.(?P<read>[0-9a-f]*)-(?P<wrote>[0-9a-f]*)\.(?P<rest>[0-9]+\.(?P<file>.+))"
+)
+"""The name of what came out: what ELA had read in that file, and what it wrote there."""
+_ASIDE: Final = ".non-letto"
+_WHY_ASIDE: Final = (
+    "è un salvataggio che ELA ha messo da parte: riprendi ciò che ti serve, e poi togli il file"
+)
 
 
 @dataclass(frozen=True, slots=True)
@@ -226,6 +234,7 @@ class Book:
         return identifier in self._held.state.forgotten
 
     def overview(self, now: datetime) -> Overview:
+        self._ask_the_disk()
         self.look(now)
         settled, used = self._settled, self.in_use()
         return Overview(
@@ -234,7 +243,7 @@ class Book:
             total=len(used),
             fresh=sum(_day_of(now) - one.born < FRESH_FOR for one in used),
             by_file=sum(one.by_file for one in used),
-            strange=settled.strange,
+            strange=(*settled.strange, *self._put_aside()),
             stopped=settled.stopped,
             absent=settled.absent,
             elsewhere=settled.elsewhere,
@@ -270,7 +279,9 @@ class Book:
     def correct(
         self, identifier: str, phrase: str, now: datetime, *, seen: str | None = None
     ) -> None:
-        """The person says it now, in these words: whatever it was, it is theirs."""
+        """The person says it now, in these words: whatever it was, it is theirs. **Over the phrase
+        they had before their eyes, and no other**: one that changed since is shown to them."""
+        self._ask_the_disk()
         self.look(now)
         self._can_write()
         phrase = phrase.strip()
@@ -280,20 +291,31 @@ class Book:
             raise MemoryRefused(Refusal.KEPT_OUT)
         known = self._held.state.known.get(identifier)
         if known is None or known.lost is None:
-            before = self._item(identifier).memory
+            was = before = self._item(identifier).memory
             self._is_the_one(before, seen)
         else:
-            before = self._lost_one(identifier, known)
+            was, before = None, self._lost_one(identifier, known)
         said = before.said_now(phrase, _day_of(now))
-        self._settle(now, change={identifier: said})
+        self._settle(now, change={identifier: Correction(was, said)})
         if self._item(identifier).memory != said:
             raise MemoryRefused(Refusal.CHANGED)
 
-    def forget(self, ids: Collection[str], now: datetime, *, seen: str | None = None) -> Forgotten:
+    def forget(
+        self,
+        ids: Collection[str],
+        now: datetime,
+        *,
+        seen: str | None = None,
+        missing: bool = False,
+    ) -> Forgotten:
         """**The id first, and on the disk**: from there no reading gives it back, and whatever
-        happens next, every look takes away a block that has it."""
+        happens next, every look takes away a block that has it. ``missing``: only the ones whose
+        block is not there, because one that came back is not missing."""
+        self._ask_the_disk()
         self.look(now)
         self._can_write()
+        if missing:
+            ids = {one.id for one in self._settled.absent} & {*ids}
         unknown = [one for one in ids if one not in self._held.state.known]
         if unknown:
             raise MemoryRefused(Refusal.UNKNOWN)
@@ -302,11 +324,13 @@ class Book:
                 self._is_the_one(self._item(one).memory, seen)
         self._forget(ids)
         self.look(now)
-        others = self._held.others.items()
-        return Forgotten(tuple(sorted(file for file, there in others if there and there & {*ids})))
+        held = self._held
+        there = {**held.others, **{file: page.ids for file, page in held.pages.items()}}
+        return Forgotten(tuple(sorted(file for file, of in there.items() if of and of & {*ids})))
 
     def put_back(self, ids: Collection[str], now: datetime) -> None:
         """The blocks that are missing, where they were."""
+        self._ask_the_disk()
         self.look(now)
         absent = {one.id: one for one in self._settled.absent}
         for one in ids:
@@ -319,6 +343,12 @@ class Book:
             self._writes, self._gone = self._files.can_exchange(), False
         self._can_write()
         self._settle(now, back=ids)
+
+    def _ask_the_disk(self) -> None:
+        """A disk that could not exchange two files may only have been full: who looks at the memory
+        or does something is told how it is now."""
+        if not (self._writes or self._gone) and self._files.can_exchange():
+            self._writes, self._held.stamps = True, {}
 
     def _can_write(self) -> None:
         if self._gone:
@@ -354,19 +384,23 @@ class Book:
     def look(self, now: datetime) -> None:
         """Bring everything up to the files: the one road (see the module). What a fall had left
         half done is taken up when the folder is opened, and when it is back."""
+        after_a_fall = self._writes and not self._taken_up
+        if after_a_fall:
+            self._take_up(now)
         self._settle(now)
-        if self._writes and not (self._gone or self._taken_up):
-            self._leftovers(now)
-            self._taken_up = True
+        if after_a_fall:
+            self._look_again(now)
+            self._settle(now)
 
     def _settle(
         self,
         now: datetime,
         *,
-        change: Mapping[str, Memory] | None = None,
+        change: Mapping[str, Correction] | None = None,
         back: Collection[str] = (),
     ) -> None:
         today = _day_of(now)
+        occupied: set[str] = set()
         for _ in range(_TRIES):
             if not self._read():
                 self._without_a_folder()
@@ -385,12 +419,13 @@ class Book:
                 today=today,
                 ids=self._ids,
                 writes=self._writes,
-                change=change,
+                change=change or {},
                 back=back,
+                occupied=occupied,
             )
             self._still = False
             if plan.renames or plan.writes or plan.state != held.state:
-                if self._written(plan, now):
+                if self._written(plan, now, occupied):
                     self._remember(plan)  # what it says next may be an old save, over this one
                     change, back = None, ()
                 continue
@@ -415,26 +450,27 @@ class Book:
             if stamps == held.stamps and STATE in stamps:
                 return True
             self._still = False
-            vanished = False
+            closed: set[str] = set()
             for name, stamp in stamps.items():
                 if held.stamps.get(name) == stamp or (_is_ela_s(name) and name != STATE):
                     continue
-                data = self._files.read(name)
+                data = None
+                if stamp.size <= MOST_READ and (data := self._files.read(name)) is None:
+                    closed.add(name)  # now: a permission that is given back changes no stamp
                 if name == STATE:
                     self._is_ours(data)
                 elif is_a_page(name):
                     held.pages[name] = page_of(name, data, self._has_a_key)
                 else:
                     held.others[name] = None if data is None else ids_in(data)
-                vanished |= data is None
-            held.stamps = dict(stamps)
+            held.stamps = {name: stamp for name, stamp in stamps.items() if name not in closed}
             for gone in [one for one in (*held.pages, *held.others) if one not in stamps]:
                 held.pages.pop(gone, None)
                 held.others.pop(gone, None)
             if STATE not in stamps and self._writes:
                 self._files.put(STATE, held.state.data)
                 continue
-            if not vanished or self._files.look() == stamps:
+            if not closed or self._files.look() == stamps:
                 return True
         raise MemoryRefused(Refusal.BUSY)
 
@@ -488,62 +524,66 @@ class Book:
 
     # Writing -------------------------------------------------------------------------------------
 
-    def _written(self, plan: Settled, now: datetime) -> bool:
+    def _written(self, plan: Settled, now: datetime, occupied: set[str]) -> bool:
         """Do what the plan says, the state last; ``False`` when somebody was writing too, and it
-        starts again from what there is."""
+        starts again from what there is. A name that was taken goes in ``occupied``: if what has it
+        is not a file ELA sees there, the next plan does without."""
+        for old, new in plan.renames:
+            if not self._files.rename(old, new):
+                occupied.add(new)
         if plan.renames:
-            for old, new in plan.renames:
-                self._files.rename(old, new)
             return False
         for one in plan.writes:
-            if not self._write(one, now):
+            if one.over is not None:
+                if not self._put_in_place(one.file, one.data, one.over, now):
+                    return False
+            elif not self._files.put(one.file, one.data):
+                occupied.add(one.file)
                 return False
         self._write_state(plan.state)
         return True
 
-    def _write(self, one: Write, now: datetime) -> bool:
-        if one.over is None:
-            return self._files.put(one.file, one.data)
-        return self._put_in_place(one.file, one.data, one.over, now)
-
     def _put_in_place(self, file: str, data: bytes, over: str, now: datetime) -> bool:
-        """Exchange, and look at what came out. **If it is not what was read, it is a correction of
-        the person's: it goes back to its place**, and what was decided without it is decided
+        """Exchange, and look at what came out. **If it is not what was read, it is a save of the
+        person's: the very file goes back to its place**, and what was decided without it is decided
         again."""
-        out = self._files.exchange(file, data)
+        in_place = seal_of(data)
+        out = self._files.exchange(file, data, _mark(over, in_place))
         if out is None:
             return False
         came = self._came_out(out, file, over, now)
-        if came is None or seal_of(came) == over:
+        if came is None or came == over:
             return came is not None
-        outs, mine = self._held.outs, data
+        outs = self._held.outs
         for _ in range(_TRIES):
             outs[out] = replace(outs[out], seal=None)
-            there = self._files.exchange(file, came)
-            if there is None and not self._files.put(file, came):
+            if not self._files.swap(out, file):
+                if self._files.rename(out, file):
+                    del outs[out]
+                    return False
                 continue  # the file was taken away, and there is another since
-            outs[out] = replace(outs[out], seal=seal_of(came))
-            again = None if there is None else self._came_out(there, file, seal_of(mine), now)
-            if there is None or again is None or again == mine:
+            outs[out] = replace(outs[out], seal=in_place)
+            again = self._came_out(out, file, in_place, now)
+            if again is None or again == in_place:
                 return False
-            out, mine, came = there, came, again  # saved once more in between: that is the last
+            in_place, came = came, again  # saved once more in between: that is the last
+        outs[out] = replace(outs[out], seal=None)
         raise MemoryRefused(Refusal.BUSY)
 
-    def _came_out(self, out: str, file: str, seal: str, now: datetime) -> bytes | None:
-        """What was in the place of ELA's file, which is looked at again before it is removed; until
-        it is read, ``seal`` is what it should be."""
+    def _came_out(self, out: str, file: str, seal: str, now: datetime) -> str | None:
+        """The seal of what was in the place of ELA's file, which is looked at again before it is
+        removed; until it is read, ``seal`` is what it should be."""
         self._held.outs[out] = Out(file, seal, now + OUT_FOR)
         data = self._files.read(out)
         if data is None:
-            self._files.rename(out, _seen_name(file))
-            del self._held.outs[out]
-        else:
-            self._held.outs[out] = Out(file, seal_of(data), now + OUT_FOR)
-        return data
+            self._aside(out, file)
+            return None
+        self._held.outs[out] = Out(file, seal_of(data), now + OUT_FOR)
+        return seal_of(data)
 
     def _write_state(self, state: State) -> None:
         """No editor has this one open: what comes out goes at once, or at the next look."""
-        out = self._files.exchange(STATE, state.data)
+        out = self._files.exchange(STATE, state.data, _mark("", ""))
         if out is None:
             self._files.put(STATE, state.data)
         self._held.state = state
@@ -597,104 +637,91 @@ class Book:
     def _look_again(self, now: datetime) -> None:
         """A second after: a file nobody wrote on since is removed; one somebody did is their last
         save, and goes back as the save of an editor opened before."""
-        held = self._held
-        for name, out in list(held.outs.items()):
+        outs = self._held.outs
+        for name, out in list(outs.items()):
             if out.due > now:
                 continue
             data = self._files.read(name)
             if data is None:
-                self._files.rename(name, _seen_name(out.file))
-                held.outs.pop(name, None)
+                self._aside(name, out.file)
             elif seal_of(data) == out.seal:
                 self._files.remove(name)
-                del held.outs[name]
-            elif self._saved_late(out.file, data, now):
-                held.outs[name] = Out(out.file, seal_of(data), now + OUT_FOR)
+                outs.pop(name, None)
+            else:
+                outs[name] = Out(out.file, None, now + OUT_FOR)
+                self._saved_late(name, out.file, data, now)
 
-    def _saved_late(self, file: str, data: bytes, now: datetime) -> bool:
-        """Put it in the place of its file; ``False`` when the folder is not there any more, and it
-        is with it."""
-        for _ in range(_TRIES):
+    def _saved_late(self, name: str, file: str, data: bytes, now: datetime) -> None:
+        """Put it in the place of its file; aside, where that cannot be done and nothing lost. With
+        no folder it is with the folder."""
+        page = page_of(file, data, self._has_a_key)
+        for _ in range(_TRIES if page.parts is not None else 0):
             self.look(now)
             if self._gone:
-                return False
-            head = page_of(file, data, self._has_a_key).head
-            topic = self._held.state.topics.get(head.id) if head else None
+                return
+            topic = self._held.state.topics.get(page.head.id) if page.head else None
             there = topic.file if topic else file
-            page = self._held.pages.get(there)
-            if page is None:
-                if self._files.put(there, data):
-                    return True
-            elif self._put_in_place(there, data, page.seal, now):
-                return True
-        raise MemoryRefused(Refusal.BUSY)
+            before = self._held.pages.get(there)
+            if (
+                self._files.put(there, data)
+                if before is None
+                else self._put_in_place(there, data, before.seal, now)
+            ):
+                self._is_read(name, file, page.seal, now)
+                return
+        self._aside(name, file)
 
-    def _leftovers(self, now: datetime) -> None:
-        """What a fall left beside the files. From a file that had come out only new lines and
-        corrections are taken: **it is old, and what it lacks was not taken away**."""
-        for name in [one for one in self._held.stamps if one not in self._held.outs]:
+    def _is_read(self, name: str, file: str, seal: str, now: datetime) -> None:
+        """Say in its name that there is nothing more in what came out, for after a fall."""
+        said = _OUTSIDE.sub(rf".uscito.{_mark(seal, seal)}.\g<rest>", name)
+        self._held.outs.pop(name, None)
+        self._held.outs[said if self._files.rename(name, said) else name] = Out(
+            file, seal, now + OUT_FOR
+        )
+
+    def _aside(self, name: str, file: str) -> None:
+        """Give a file ELA can do nothing with a name the person sees, next to its own."""
+        for number in range(1, _TRIES):
+            if self._files.rename(name, f"{file}{_ASIDE}{f'-{number}' if number > 1 else ''}"):
+                break
+        self._held.outs.pop(name, None)
+
+    def _take_up(self, now: datetime) -> None:
+        """What a fall left beside the files. **The name of what came out says whose bytes it should
+        have**: the ones ELA had read, or its own that never had their place, and there is nothing
+        more in them. Anything else is a save nobody has looked at: it goes back to its place, or
+        aside where the person has written there since."""
+        names = self._files.look()
+        if names is None:
+            return
+        outs = self._held.outs
+        for name in names:
             folder, _, base = name.rpartition("/")
             if base.startswith(_GOING_IN):
                 self._files.remove(name)
-            elif base.startswith(_CAME_OUT):
-                file = f"{folder}/{base.split('.', 3)[-1]}".removeprefix("/")
-                data = self._files.read(name)
-                if file == STATE:
-                    self._files.remove(name)
-                    continue
-                if data is None:
-                    self._files.rename(name, _seen_name(file))
-                    continue
-                self._taken_from(page_of(file, data, self._has_a_key), now)
-                self._held.outs[name] = Out(file, seal_of(data), now + OUT_FOR)
-
-    def _taken_from(self, old: Page, now: datetime) -> None:
-        state = self._held.state
-        there = next(
-            (one for topic, one in state.topics.items() if old.head and old.head.id == topic),
-            next((one for one in state.topics.values() if one.file == old.file), None),
-        )
-        if there is None or (old.head is not None and old.head.version > there.version):
-            return  # nobody's place, or ELA's own writing, that never had its place
-        new: list[str] = []
-        corrected: dict[str, Memory] = {}
-        for entry in (one for one in old.parts or () if isinstance(one, Entry)):
-            if entry.id in state.forgotten or self._is_there(entry, state):
+            came = _OUTSIDE.fullmatch(base)
+            if came is None or name in outs:
                 continue
-            if entry.id is not None and (last := self._held.last.get(entry.id)) is not None:
-                corrected[entry.id] = last.said_now(entry.phrase, _day_of(now))
+            file = f"{folder}/{came['file']}".removeprefix("/")
+            if file == STATE:
+                self._files.remove(name)
+            elif (data := self._files.read(name)) is None:
+                self._aside(name, file)
             else:
-                new.append(f"\n{entry.raw.rstrip()}\n")
-        if corrected:
-            self._settle(now, change=corrected)
-        if new:
-            self._at_the_end(there.file, "".join(new).encode(errors="surrogatepass"), now)
-
-    def _at_the_end(self, file: str, more: bytes, now: datetime) -> None:
-        """Lines added to a file, or a file of them where it is not there any more."""
-        for _ in range(_TRIES):
-            data = self._files.read(file)
-            if data is None:
-                done = self._files.put(file, more)
-            else:
-                done = self._put_in_place(
-                    file, data.rstrip(b"\n") + b"\n" + more, seal_of(data), now
-                )
-            if done:
-                self._settle(now)
-                return
-        raise MemoryRefused(Refusal.BUSY)
-
-    @staticmethod
-    def _is_there(entry: Entry, state: State) -> bool:
-        """Whether a phrase is one ELA knows, now or from before."""
-        known = state.known.get(entry.id) if entry.id else None
-        return any(
-            print_of(one.key, entry.phrase) in (one.phrase, *one.before)
-            for one in ((known,) if known else state.known.values())
-        )
+                seal, there = seal_of(data), seal_of(self._files.read(file) or b"")
+                if _short(seal) in (came["read"], came["wrote"]) or seal == there:
+                    outs[name] = Out(file, seal, now + OUT_FOR)
+                elif _short(there) == came["wrote"]:
+                    outs[name] = Out(file, None, now)  # its turn is at the end of this very look
+                else:
+                    self._aside(name, file)
+        self._taken_up = True
 
     # Finding -------------------------------------------------------------------------------------
+
+    def _put_aside(self) -> Iterator[Shown]:
+        """What waits for the person beside their files."""
+        return (Shown(one, 1, _WHY_ASIDE) for one in sorted(self._held.others) if _ASIDE in one)
 
     @property
     def _settled(self) -> Settled:
@@ -735,7 +762,10 @@ def _is_ela_s(name: str) -> bool:
     return name == STATE or base.startswith((_CAME_OUT, _GOING_IN))
 
 
-def _seen_name(file: str) -> str:
-    """Where a file ELA cannot read goes when it was about to be covered: beside the others, with a
-    name the person sees."""
-    return f"{file}{_LEFT}"
+def _short(seal: str) -> str:
+    return seal[:8]
+
+
+def _mark(read: str, wrote: str) -> str:
+    """What the name of a file that comes out says of it: see :data:`_OUTSIDE`."""
+    return f"{_short(read)}-{_short(wrote)}"

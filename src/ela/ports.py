@@ -5066,10 +5066,14 @@ class MemoryFiles(Protocol):
     def put(self, name: str, data: bytes) -> bool:
         """A new file, whole at once; ``False``, and nothing written, when the name is taken."""
 
-    def exchange(self, name: str, data: bytes) -> str | None:
+    def exchange(self, name: str, data: bytes, mark: str) -> str | None:
         """Put ``data`` in the place of the file ``name`` and return the name under which what was
-        there is now: the very file, so that who had it open writes on it still. ``None``, and
-        nothing written, when there is no such file."""
+        there is now: the very file, so that who had it open writes on it still. The name has
+        ``mark`` in it, for whoever finds the file after a fall. ``None``, and nothing written, when
+        there is no such file."""
+
+    def swap(self, name: str, other: str) -> bool:
+        """Have two files change places at once; ``False`` when one of them is not there."""
 
     def rename(self, name: str, new: str) -> bool:
         """Give a file a free name; ``False`` when it is not there or the name is taken."""

@@ -55,8 +55,11 @@ class Interrupted:
     def put(self, name: str, data: bytes) -> bool:
         return self._do(lambda: self._files.put(name, data))
 
-    def exchange(self, name: str, data: bytes) -> str | None:
-        return self._do(lambda: self._files.exchange(name, data))
+    def exchange(self, name: str, data: bytes, mark: str) -> str | None:
+        return self._do(lambda: self._files.exchange(name, data, mark))
+
+    def swap(self, name: str, other: str) -> bool:
+        return self._do(lambda: self._files.swap(name, other))
 
     def rename(self, name: str, new: str) -> bool:
         return self._do(lambda: self._files.rename(name, new))

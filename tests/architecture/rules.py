@@ -1214,12 +1214,13 @@ MEMORY_PORTS = frozenset(
         "FileStamp",
         "IdGenerator",
         "KnownMemory",
+        "MOST_READ",
         "MemoryFiles",
         "MemoryIdentity",
     )
 )
 MEMORY_WRITER = Path(MEMORY_DIR) / "book.py"
-MEMORY_WRITES = frozenset({"make", "put", "exchange", "rename", "remove"})
+MEMORY_WRITES = frozenset({"make", "put", "exchange", "swap", "rename", "remove"})
 MEMORY_MADE_ONCE = frozenset({"DiskMemoryFiles", "MemoryRoom"})
 MEMORY_MAKERS = frozenset(
     {

@@ -17,8 +17,8 @@ from pathlib import Path
 
 import pytest
 
-from ela.memory import OUT_FOR, MemoryRefused, Refusal
-from ela.memory.state import STATE, State
+from ela.memory import OUT_FOR, MemoryRefused, Refusal, seen_of
+from ela.memory.state import STATE, State, seal_of
 from ela.ports import MOST_READ, FileStamp, MemoryFiles
 from tests.machines import POSIX, needs
 from tests.memory.support import ELA, GUSTI, NOON, World
@@ -120,7 +120,8 @@ def test_a_correction_from_the_view_and_a_save_together(tmp_path: Path, theirs: 
     refused = 0
     for at in range(hand.moment + 1):
         world, hand = _world(tmp_path / str(at))
-        identifier = world.remember(HERS, LAST)[HERS].id
+        memory = world.remember(HERS, LAST)[HERS]
+        identifier = memory.id
 
         def save(world: World = world, before: str = world.text()) -> None:
             text = before if theirs == "a line in an old editor" else world.text()
@@ -131,7 +132,7 @@ def test_a_correction_from_the_view_and_a_save_together(tmp_path: Path, theirs: 
 
         hand.arm(at, save)
         try:
-            world.book.correct(identifier, "Adora il coriandolo.", NOON)
+            world.book.correct(identifier, "Adora il coriandolo.", NOON, seen=seen_of(memory))
             done = True
         except MemoryRefused as wrong:
             assert wrong.code is Refusal.CHANGED
@@ -142,8 +143,7 @@ def test_a_correction_from_the_view_and_a_save_together(tmp_path: Path, theirs: 
             assert done, at
             assert set(used) == {"Adora il coriandolo.", LAST, THEN}, at
         else:
-            assert set(used) in ({"Adora il coriandolo.", LAST}, {"Mangia il coriandolo.", LAST})
-            assert done or "Mangia il coriandolo." in used, at
+            assert set(used) == {"Mangia il coriandolo.", LAST}, at  # before ELA's, or after it
         assert identifier in {one.id for one in used.values()}, at
     assert bool(refused) is (theirs == "another phrase")
 
@@ -170,12 +170,19 @@ class Meanwhile(Interrupted):
 
     steps: tuple[Callable[[], object], ...] = ()
 
-    def exchange(self, name: str, data: bytes) -> str | None:
+    def _step(self, name: str) -> None:
         if name == GUSTI and self.steps:
             now, *rest = self.steps
             self.steps = tuple(rest)
             now()
-        return super().exchange(name, data)
+
+    def exchange(self, name: str, data: bytes, mark: str) -> str | None:
+        self._step(name)
+        return super().exchange(name, data, mark)
+
+    def swap(self, name: str, other: str) -> bool:
+        self._step(other)
+        return super().swap(name, other)
 
 
 @pytest.mark.parametrize("again", [False, True], ids=["and nothing else", "and written again"])
@@ -206,11 +213,11 @@ def test_another_file_in_the_place_of_the_one_taken_away_is_the_last_save(tmp_pa
     """The same, and the other file arrives when ELA has just seen that there was none."""
 
     class Takes(Meanwhile):
-        def exchange(self, name: str, data: bytes) -> str | None:
-            out = super().exchange(name, data)
-            if out is None and name == GUSTI:
+        def swap(self, name: str, other: str) -> bool:
+            done = super().swap(name, other)
+            if not done:
                 (world.folder / GUSTI).write_text(f"- {LAST}\n", encoding="utf-8")
-            return out
+            return done
 
     world, hand = _world(tmp_path)
     world.add(f"- {HERS}")
@@ -226,16 +233,16 @@ def test_another_file_in_the_place_of_the_one_taken_away_is_the_last_save(tmp_pa
 
 
 def test_a_person_who_never_stops_saving_is_waited_for_and_then_said(tmp_path: Path) -> None:
-    """Fifty times is not a race any more: nothing is written, nothing is lost, and the next gesture
-    finds everything."""
+    """Fifty times is not a race any more: it is said, and the next gesture finds everything. What
+    each save had in it: ``test_the_last_save_of_who_never_stops_is_not_lost``."""
 
     class Restless(Interrupted):
         on: str | None = None
 
-        def exchange(self, name: str, data: bytes) -> str | None:
+        def exchange(self, name: str, data: bytes, mark: str) -> str | None:
             if self.on == "exchange" and name == GUSTI:
                 world.save(world.text() + "\n")
-            return super().exchange(name, data)
+            return super().exchange(name, data, mark)
 
         def look(self) -> Mapping[str, FileStamp] | None:
             if self.on == "look":
@@ -272,10 +279,10 @@ def test_a_late_save_that_never_finds_its_place_is_kept_for_the_next_look(tmp_pa
     class Crowded(Interrupted):
         crowded = False
 
-        def exchange(self, name: str, data: bytes) -> str | None:
+        def exchange(self, name: str, data: bytes, mark: str) -> str | None:
             if self.crowded and name == GUSTI:
                 world.save(world.text() + "\n")
-            return super().exchange(name, data)
+            return super().exchange(name, data, mark)
 
     world, hand = _world(tmp_path)
     world._through = lambda files: Crowded(files, hand)
@@ -331,20 +338,21 @@ def test_a_late_save_and_another_one_are_both_kept(tmp_path: Path) -> None:
     assert _left(world) == []
 
 
-def test_a_late_save_whose_place_is_taken_by_something_else_waits(world: World) -> None:
+def test_a_late_save_whose_place_is_taken_by_something_else_is_put_aside(world: World) -> None:
+    """There is something there that is not a file: the rest of the memory works, and the save has a
+    name the person sees."""
     world.remember(HERS)
     _saved_in_what_came_out(world, THEN)
     (world.folder / GUSTI).unlink()
     (world.folder / GUSTI).mkdir()
-    for _ in range(2):
-        with pytest.raises(MemoryRefused) as refused:
-            world.later(seconds=OUT_FOR.total_seconds())
-        assert refused.value.code is Refusal.BUSY
-        assert len(_left(world)) == 1
-    (world.folder / GUSTI).rmdir()
-    for _ in range(2):
-        world.later(seconds=OUT_FOR.total_seconds())
-    assert set(world.used()) == {HERS, THEN}
+    world.later(seconds=OUT_FOR.total_seconds())
+    assert _left(world) == []
+    aside = f"{GUSTI}.non-letto"
+    assert THEN in world.text(aside)
+    seen = world.book.overview(world.clock.now())
+    assert [(one.file, one.line) for one in seen.strange] == [(aside, 1)]
+    assert [(one.phrase, one.asks) for one in seen.absent] == [(HERS, True)]
+    assert set(world.remember(LAST, name="chi-sei.md")) == {LAST}
 
 
 def test_the_folder_goes_away_while_a_late_save_is_going_back(tmp_path: Path) -> None:
@@ -415,12 +423,12 @@ def test_a_file_too_long_that_arrives_in_the_middle_is_not_covered(tmp_path: Pat
     class Long(Interrupted):
         done = False
 
-        def exchange(self, name: str, data: bytes) -> str | None:
+        def exchange(self, name: str, data: bytes, mark: str) -> str | None:
             if name == GUSTI and not self.done:
                 self.done = True
                 with (world.folder / GUSTI).open("ab") as opened:
                     opened.truncate(MOST_READ + 1)
-            return super().exchange(name, data)
+            return super().exchange(name, data, mark)
 
     world, hand = _world(tmp_path)
     world.add(f"- {HERS}")
@@ -433,97 +441,88 @@ def test_a_file_too_long_that_arrives_in_the_middle_is_not_covered(tmp_path: Pat
 # A fall, and what it leaves ----------------------------------------------------------------------
 
 
-def _left_by_a_fall(world: World, text: str, name: str = GUSTI, how: str = ".uscito.9.") -> None:
-    (world.folder / f"{how}{name}").write_text(text, encoding="utf-8")
+def _left_by_a_fall(
+    world: World, data: str, name: str = GUSTI, *, read: str = "", wrote: str = ""
+) -> Path:
+    """A file that had come out when ELA fell, and what its name says of it."""
+    left = world.folder / f".uscito.{read[:8]}-{wrote[:8]}.9.{name}"
+    left.write_text(data, encoding="utf-8")
+    return left
+
+
+def _seal(world: World, name: str = GUSTI) -> str:
+    return seal_of((world.folder / name).read_bytes())
 
 
 def test_a_correction_in_a_file_that_had_come_out_is_kept(world: World) -> None:
     identifier = world.remember(HERS, LAST)[HERS].id
-    _left_by_a_fall(world, world.text().replace(HERS, "Adora il coriandolo.") + f"\n- {THEN}\n")
+    save = world.text().replace(HERS, "Adora il coriandolo.") + f"\n- {THEN}\n"
+    _left_by_a_fall(world, save, wrote=_seal(world))
     world.restart()
     used = world.used()
     assert set(used) == {"Adora il coriandolo.", LAST, THEN}
     assert used["Adora il coriandolo."].id == identifier
 
 
-def test_a_correction_of_one_that_is_nowhere_else_is_kept(world: World) -> None:
-    """Its block is in no file and ELA has not its words: the one that had come out has them."""
-    identifier = world.remember(HERS, THEN, LAST)[HERS].id
-    corrected = world.text().replace(HERS, "Adora il coriandolo.")
-    world.take_away(HERS)
-    world.look()
-    world.later(seconds=OUT_FOR.total_seconds())
-    _left_by_a_fall(world, corrected)
+@pytest.mark.parametrize("there", ["nothing", "a folder", "what the person wrote since"])
+def test_a_save_that_had_come_out_and_has_no_place_is_put_aside(world: World, there: str) -> None:
+    """Nobody looked at it, and it is not put over what the person did after it: it has a name they
+    see, and the memory opens."""
+    identifier = world.remember(HERS)[HERS].id
+    _left_by_a_fall(world, f"{world.text()}\n- {THEN}\n", wrote=_seal(world))
+    path = world.folder / GUSTI
+    if there == "what the person wrote since":
+        world.add(f"- {LAST}")
+    else:
+        path.unlink()
+        if there == "a folder":
+            path.mkdir()
     world.restart()
-    used = world.used()
-    assert set(used) == {"Adora il coriandolo.", LAST, THEN}
-    assert used["Adora il coriandolo."].id == identifier
-
-
-def test_the_new_lines_of_a_file_that_is_gone_since_make_it_again(world: World) -> None:
-    world.remember(HERS)
-    old = world.text() + f"\n- {THEN}\n"
-    (world.folder / GUSTI).unlink()
-    world.look()
-    _left_by_a_fall(world, old)
-    world.restart()
-    assert set(world.used()) == {THEN}
-    assert [one.asks for one in world.book.overview(NOON).absent] == [True]  # and hers is asked
-
-
-def test_new_lines_that_do_not_find_their_place_stop_the_opening(world: World) -> None:
-    """In the place of the file there is something ELA neither reads nor covers: the lines stay
-    where they are, and the memory says why it does not open."""
-    world.remember(HERS)
-    old = world.text() + f"\n- {THEN}\n"
-    (world.folder / GUSTI).unlink()
-    world.look()
-    _left_by_a_fall(world, old)
-    (world.folder / GUSTI).mkdir()
-    with pytest.raises(MemoryRefused) as refused:
-        world.restart()
-    assert refused.value.code is Refusal.BUSY
-    assert THEN in (world.folder / f".uscito.9.{GUSTI}").read_text(encoding="utf-8")
-    (world.folder / GUSTI).rmdir()
-    world.restart()
-    assert set(world.used()) == {THEN}
+    aside = f"{GUSTI}.non-letto"
+    assert THEN in world.text(aside)
+    assert _left(world) in ([], [one for one in _left(world) if THEN not in world.text(one)])
+    seen = world.book.overview(NOON)
+    assert aside in [one.file for one in seen.strange]
+    if there == "what the person wrote since":
+        assert set(world.used()) == {HERS, LAST}
+    else:
+        assert world.used() == {}
+        assert [(one.id, one.file) for one in seen.elsewhere] == [(identifier, aside)]
 
 
 def test_what_a_fall_leaves_beside_the_files_goes_away(world: World) -> None:
+    """What ELA had read, what is in its place already, what it was still writing, its own."""
     world.remember(HERS)
-    _left_by_a_fall(world, "a metà", how=".nuovo.3.")
+    _left_by_a_fall(world, "- Di prima.\n", read=seal_of(b"- Di prima.\n"), wrote=_seal(world))
+    _left_by_a_fall(world, world.text("chi-sei.md"), "chi-sei.md")
     _left_by_a_fall(world, "{}", STATE)
-    _left_by_a_fall(world, "- Di nessuno.\n", "sparito.md")
-    archive = world.folder / "archivio" / ".nuovo.1.gusti.md"
-    archive.write_text("a metà", encoding="utf-8")
+    for beside in (world.folder, world.folder / "archivio"):
+        (beside / ".nuovo.3.gusti.md").write_text("a metà", encoding="utf-8")
     world.restart()
     world.later(seconds=OUT_FOR.total_seconds())
     assert [one for one in world.folder.rglob(".*") if one.name != STATE] == []
+    assert [one for one in world.folder.rglob("*non-letto*")] == []
     assert set(world.used()) == {HERS}
 
 
 def test_a_writing_of_ela_s_that_never_had_its_place_is_not_the_person_s(world: World) -> None:
     """ELA falls before the exchange: beside the file there is what it was going to put there."""
     identifier = world.remember(HERS)[HERS].id
-    version = world.version()
-    _left_by_a_fall(
-        world,
-        world.text()
-        .replace(HERS, "Adora il coriandolo.")
-        .replace(f" · {version}\n", f" · {version + 1}\n", 1),
-    )
+    never = world.text().replace(HERS, "Adora il coriandolo.")
+    _left_by_a_fall(world, never, read=_seal(world), wrote=seal_of(never.encode()))
     world.restart()
+    world.later(seconds=OUT_FOR.total_seconds())
     assert {phrase: one.id for phrase, one in world.used().items()} == {HERS: identifier}
+    assert world.holding(["Adora"]) == []
 
 
-def test_a_file_that_had_come_out_and_cannot_be_read_gets_a_name_the_person_sees(
-    world: World,
-) -> None:
-    with (world.folder / ".uscito.1.gusti.md").open("wb") as opened:
-        opened.truncate(MOST_READ + 1)
+def test_a_file_with_a_name_like_ela_s_is_not_touched(world: World) -> None:
+    left = world.folder / ".uscito.dal.gruppo.md"
+    left.write_text("- Non è di ELA.\n", encoding="utf-8")
     world.restart()
-    assert _left(world) == []
-    assert (world.folder / f"{GUSTI}.non-letto").exists()
+    world.later(seconds=OUT_FOR.total_seconds())
+    assert left.exists()
+    assert world.used() == {}
 
 
 # The state ---------------------------------------------------------------------------------------

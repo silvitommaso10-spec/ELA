@@ -33,6 +33,7 @@ __all__ = [
     "new_id",
     "print_of",
     "print_of_told",
+    "print_of_words",
     "seal_of",
 ]
 
@@ -61,6 +62,10 @@ def print_of(key: str, phrase: str) -> str:
 
 def print_of_told(key: str, told: Told) -> str:
     return print_of(key, told_line(told))
+
+
+def print_of_words(key: str, words: Iterable[str]) -> str:
+    return print_of(key, f"trovalo con: {', '.join(words)}")
 
 
 def new_id(ids: IdGenerator, taken: Callable[[str], bool], length: int) -> str:
@@ -101,6 +106,8 @@ class Known:
     born: date
     before: tuple[str, ...] = ()
     """The prints of the phrases it had before."""
+    under: tuple[str, ...] = ()
+    """The prints of every line it has or had under its phrase."""
     by_file: bool = False
     read: bool = False
     lost: str | None = None
@@ -145,6 +152,7 @@ class State:
                     "told": known.told,
                     "born": known.born.isoformat(),
                     "before": known.before,
+                    "under": known.under,
                     "by_file": known.by_file,
                     "read": known.read,
                     "lost": known.lost,
@@ -203,6 +211,7 @@ def _known(read: _Fields) -> Known:
         told=read.text("told"),
         born=date.fromisoformat(read.text("born")),
         before=read.texts("before"),
+        under=read.texts("under"),
         by_file=read.flag("by_file"),
         read=read.flag("read"),
         lost=None if read["lost"] is None else read.text("lost"),

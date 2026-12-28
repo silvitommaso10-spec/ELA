@@ -160,3 +160,12 @@ def test_the_totals_are_the_ones_of_the_tree() -> None:
     critical = packages.replace("\\\n", " ").split()
     assert critical[-1] == "ela.memory" and len(critical) == 18
     assert "**`ela.memory` è il diciottesimo di `CRITICAL_PACKAGES`**" in conseguenze
+
+
+def test_the_rule_of_the_one_hand_knows_every_call_that_writes() -> None:
+    """A call added to the port and not to the rule would be one anybody may make."""
+    from ela.ports import MemoryFiles
+    from tests.architecture.rules import MEMORY_WRITES
+
+    calls = {one for one in vars(MemoryFiles) if not one.startswith("_")}
+    assert calls - {"look", "read", "can_exchange"} == MEMORY_WRITES

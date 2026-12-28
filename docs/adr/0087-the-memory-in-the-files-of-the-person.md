@@ -42,7 +42,7 @@ riprova.
 
 La forma è quella di M15.4 §1. Un file è una fila di parti, e il testo intero è le parti in fila: **ciò che ELA non capisce resta com'è, byte per byte**, si
 mostra con la ragione, e non si usa. Una riga da sola, con o senza «- », è un ricordo detto dalla persona; due righe attaccate senza trattino no,
-perché non si sa se sono una o due.
+perché non si sa se sono una o due. Una riga che finisce con «:» è il titolo di ciò che ha sotto, o che aveva.
 
 ### 3. La mano della persona
 
@@ -51,27 +51,35 @@ tre — il file, la versione nella sua prima riga, l'ultima che ELA conosce — 
 l'editor lo aveva davanti, ed è nato dopo se non lo aveva. Lo dice la versione da cui quel ricordo è nel file. **La versione sale a ogni scrittura di ELA,
 anche quando rimette a posto un salvataggio vecchio.**
 
-- **Una frase di prima si riconosce senza tenerla**: un'impronta con una chiave propria di ogni ricordo. Dimenticare cancella la chiave.
+- **Ciò che un blocco diceva prima si riconosce senza tenerlo**, la frase e le righe sotto: impronte con una chiave propria di ogni ricordo. In un
+  salvataggio da un editor vecchio non è una correzione. Dimenticare cancella la chiave.
+- **Un file a cui manca la prima riga non dice quanto è vecchio**: vale come vecchio per ciò che ridice, e ciò che gli manca ELA lo chiede.
 - **Un blocco tolto è un «dimentica» dopo dieci minuti**, contati da quando ELA se ne accorge, e scritti: un riavvio non li ricomincia. Più di tre insieme,
   o metà di un file, o un file intero, possono essere un errore: ELA non li usa e chiede. Sono due scelte, non due misure.
-- **Prima l'id si cerca in ogni file della cartella**, anche in quelli che ELA non legge.
+- **Prima l'id si cerca in ogni file della cartella**, anche in quelli che ELA non legge. Se uno non si può aprire affatto, ELA chiede.
+- **Un gesto vale per ciò che la persona aveva davanti**: una correzione si scrive solo sopra la frase che correggeva, anche se ne arriva un'altra mentre
+  ELA scrive.
 - **Ciò che è letto resta letto**, anche se la persona ne cambia la frase o ne toglie le righe sotto; lo fa suo scrivendo «detto da te».
 
 ### 4. Lo scambio
 
 Una porta sola scrive i file, `MemoryFiles`, e un oggetto solo la chiama, `Book`, sotto un lock. Un file si scrive con lo scambio dei due nomi in un colpo:
 `renamex_np` con `RENAME_SWAP` su macOS, `renameat2` con `RENAME_EXCHANGE` su Linux. Ciò che è uscito si confronta con ciò che ELA aveva letto: **se è altro,
-torna al suo posto e il giro ricomincia da capo**. Resta un secondo, si riguarda e si cancella: chi lo aveva aperto ci scrive ancora. All'avvio, da un
-file uscito rimasto dopo una caduta si riprendono le righe nuove e le correzioni, mai le assenze.
+quello stesso file torna al suo posto e il giro ricomincia da capo**. Resta un secondo, si riguarda e si cancella: chi lo aveva aperto ci scrive ancora.
+
+**Il nome di un file uscito dice di che cosa è la copia**: ciò che ELA aveva letto lì, e ciò che ci ha scritto. All'avvio, e quando una cartella torna al suo
+posto, un file uscito con uno di quei due contenuti non ha altro da dire, e va via. Qualunque altra cosa è un salvataggio che nessuno ha guardato: **torna
+al suo posto intero**, come quello di un editor vecchio; se la persona ha scritto lì dopo, vince ciò che ha scritto dopo. Ciò che non trova posto, o che ELA
+non sa leggere, **non si cancella**: prende un nome che la persona vede, `gusti.md.non-letto`, e la vista lo dice.
 
 **Dove lo scambio non c'è — un altro sistema, un disco che non lo sa fare — ELA non scrive nei file, e lo dice.** Nessun ripiego: quello conosciuto perde
-le correzioni.
+le correzioni. Lì niente è dimenticato, nemmeno dopo i dieci minuti. Chi guarda la memoria o le chiede qualcosa fa riprovare: il disco poteva essere pieno.
 
 Port introdotti:
 
 | Port | Spec | Modo | Membri |
 |---|---|---|---|
-| `MemoryFiles` | §21 | sync | `look`, `read`, `can_exchange`, `make`, `put`, `exchange`, `rename`, `remove` |
+| `MemoryFiles` | §21 | sync | `look`, `read`, `can_exchange`, `make`, `put`, `exchange`, `swap`, `rename`, `remove` |
 | `MemoryIdentity` | §21, §57 | async | `get`, `begin`, `made` |
 
 `MemoryFiles` è sincrono: un giro è una fila di letture e scritture che non si divide, e lo fa un filo solo, a parte, che chi smette di aspettare non
@@ -103,7 +111,8 @@ timbri dei file e **rilegge solo quello cambiato**: lo prova un test che conta l
 
 Console, telefono e Terminale vedono e fanno le stesse cose. Solo «Apri la cartella» e «Ricomincia» sono di chi è sul Mac, e **lo dice il socket**
 (`from_this_machine`): il gettone del Core, che usa il Terminale, non ha un livello. Chi corregge o dimentica nomina ciò che ha letto: se è cambiato nel
-frattempo, ELA lo mostra di nuovo. Così per ciò che manca: la risposta vale per i ricordi mostrati, e non per uno sparito dopo. La ricerca e una correzione viaggiano nel corpo della richiesta, e in un indirizzo c'è al più un id.
+frattempo, ELA lo mostra di nuovo. Così per ciò che manca: la risposta vale per i ricordi mostrati che mancano ancora, e non per uno sparito dopo. La
+ricerca e una correzione viaggiano nel corpo della richiesta, e in un indirizzo c'è al più un id.
 
 | Metodo | Percorso | Che cosa fa |
 |---|---|---|

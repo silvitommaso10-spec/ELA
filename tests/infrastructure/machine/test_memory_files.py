@@ -29,16 +29,36 @@ def test_the_two_files_change_places_and_what_came_out_is_whole(
     folder = tmp_path / "ela" / "memoria"
     assert files.put("gusti.md", b"prima")
     before = (folder / "gusti.md").stat().st_ino
-    out = files.exchange("gusti.md", b"dopo")
-    assert out is not None
+    out = files.exchange("gusti.md", b"dopo", "12-ab")
+    assert out == ".uscito.12-ab.1.gusti.md"  # whoever finds it after a fall reads the mark there
     assert files.read("gusti.md") == b"dopo"
     assert files.read(out) == b"prima"
     assert (folder / out).stat().st_ino == before  # the very file: who had it open writes there
     assert (folder / "gusti.md").stat().st_mode & 0o777 == 0o600
 
 
+def test_two_that_come_out_have_two_names(files: DiskMemoryFiles) -> None:
+    files.put("gusti.md", b"a")
+    outs = [files.exchange("gusti.md", data, "12-ab") for data in (b"b", b"c")]
+    assert outs == [".uscito.12-ab.1.gusti.md", ".uscito.12-ab.2.gusti.md"]
+    assert [files.read(one or "") for one in outs] == [b"a", b"b"]
+
+
+def test_what_came_out_goes_back_as_the_very_file(files: DiskMemoryFiles, tmp_path: Path) -> None:
+    folder = tmp_path / "ela" / "memoria"
+    files.put("gusti.md", b"prima")
+    before = (folder / "gusti.md").stat().st_ino
+    out = files.exchange("gusti.md", b"dopo", "12-ab") or ""
+    assert files.swap(out, "gusti.md")
+    assert (files.read("gusti.md"), files.read(out)) == (b"prima", b"dopo")
+    assert (folder / "gusti.md").stat().st_ino == before
+    files.remove("gusti.md")
+    assert not files.swap(out, "gusti.md")
+    assert files.read(out) == b"dopo"
+
+
 def test_an_exchange_with_a_file_that_is_not_there_writes_nothing(files: DiskMemoryFiles) -> None:
-    assert files.exchange("gusti.md", b"dopo") is None
+    assert files.exchange("gusti.md", b"dopo", "12-ab") is None
     assert files.look() == {}
 
 
@@ -111,18 +131,26 @@ def test_a_folder_with_the_name_of_a_file_is_not_read(
     assert files.look() == {}
 
 
-@pytest.mark.parametrize("call", ["put", "exchange"])
+@pytest.mark.parametrize(
+    ("call", "refused"),
+    [
+        ("put", "renamed"),
+        ("put", "fsync"),
+        ("exchange", "renamed"),
+        ("exchange", "exchanged"),
+        ("exchange", "fsync"),
+    ],
+)
 def test_what_a_disk_refuses_leaves_nothing_behind(
-    files: DiskMemoryFiles, monkeypatch: pytest.MonkeyPatch, call: str
+    files: DiskMemoryFiles, monkeypatch: pytest.MonkeyPatch, call: str, refused: str
 ) -> None:
     def refuses(*_: object) -> None:
         raise OSError(errno.EIO, os.strerror(errno.EIO))
 
     files.put("gusti.md", b"prima")
-    monkeypatch.setattr(memory_files, "renamed", refuses)
-    monkeypatch.setattr(memory_files, "exchanged", refuses)
+    monkeypatch.setattr(memory_files.os if refused == "fsync" else memory_files, refused, refuses)
     with pytest.raises(OSError, match=os.strerror(errno.EIO)):
-        files.put("altro.md", b"a") if call == "put" else files.exchange("gusti.md", b"a")
+        files.put("altro.md", b"a") if call == "put" else files.exchange("gusti.md", b"a", "12-ab")
     assert list(files.look() or ()) == ["gusti.md"]
     assert files.read("gusti.md") == b"prima"
 
@@ -130,7 +158,7 @@ def test_what_a_disk_refuses_leaves_nothing_behind(
 def test_the_exchange_makes_no_folder(files: DiskMemoryFiles, tmp_path: Path) -> None:
     """In an archive somebody took away there is no file to exchange with."""
     (tmp_path / "ela" / "memoria" / "archivio").rmdir()
-    assert files.exchange("archivio/gusti.md", b"a") is None
+    assert files.exchange("archivio/gusti.md", b"a", "12-ab") is None
     assert files.put("archivio/gusti.md", b"a")
 
 

@@ -279,6 +279,7 @@ def test_after_a_restart_what_is_gone_cannot_be_put_back_and_ela_says_so(world: 
         "- Un volo.\n  detto da te\u200b il 2026-12-01 · per sempre · lo so",
         "due righe\nuna sotto l'altra",
         "```\ncodice\n```",
+        "Cose che odio:",
         "- Un volo.\n  detto da te il 2026-12-01 · per sempre · lo so\n  trovalo con: "
         "a1, b2, c3, d4, e5, f6, g7, h8, i9 · b3x8q1zd",
     ],
@@ -410,6 +411,17 @@ def test_a_phrase_changed_while_ela_was_off_is_a_correction(world: World) -> Non
     )
 
 
+def test_a_phrase_left_alone_while_ela_was_off_is_the_same_memory(world: World) -> None:
+    """ELA has not the lines that were under it: it is said, today, and delicate."""
+    memory = world.remember(FIVE[0])[FIVE[0]]
+    world.save(f"{world.text().split(f'- {FIVE[0]}')[0]}- {FIVE[0]}\n")
+    world.clock.advance(timedelta(days=1))
+    world.restart()
+    (now,) = world.used().values()
+    assert (now.id, now.phrase, now.day) == (memory.id, FIVE[0], NOON.date() + timedelta(days=1))
+    assert (now.source, now.delicate) == (Source.SAID, True)
+
+
 # The version ------------------------------------------------------------------------------------
 
 
@@ -491,12 +503,27 @@ def test_a_file_saved_over_another_is_the_topic_it_says(world: World) -> None:
 def test_a_copy_over_a_file_that_was_there_keeps_whose_it_is(world: World) -> None:
     """``cp chi-sei.md gusti.md``: two files with the same first line, and two topics."""
     world.remember(FIVE[0], name="chi-sei.md")
+    before = {one.file: one.id for one in world.book.overview(NOON).topics}
     world.save(world.text("chi-sei.md"))
     world.look()
     topics = {one.file: one.id for one in world.book.overview(NOON).topics}
-    assert topics["chi-sei.md"] != topics[GUSTI]
+    assert topics == before
     assert topics[GUSTI] in world.text().split("\n", 1)[0]
     assert set(world.used()) == {FIVE[0]}
+
+
+def test_a_new_file_does_not_take_the_place_of_one_that_goes_away(world: World) -> None:
+    """In the same moment: one is a file ELA asks about, and the other is another topic."""
+    world.remember(FIVE[0])
+    before = {one.id for one in world.book.overview(NOON).topics}
+    (world.folder / GUSTI).unlink()
+    world.save(f"- {FIVE[1]}\n", "viaggi.md")
+    assert set(world.used()) == {FIVE[1]}
+    seen = world.book.overview(NOON)
+    assert [one.phrase for one in seen.absent] == [FIVE[0]]
+    assert {one.file: one.id for one in seen.topics}["viaggi.md"] not in before
+    world.book.put_back([seen.absent[0].id], NOON)
+    assert FIVE[0] in world.text()
 
 
 def test_a_first_line_of_nobody_is_kept(world: World) -> None:
@@ -510,7 +537,9 @@ def test_a_first_line_of_nobody_is_kept(world: World) -> None:
 def test_a_file_without_a_name_has_the_one_of_its_file(world: World, first: str) -> None:
     world.save(f"{first}- {FIVE[0]}\n", "viaggi.md")
     world.look()
-    assert world.text("viaggi.md").startswith("# viaggi · ")
+    head = world.text("viaggi.md").split("\n", 1)[0]
+    assert head.startswith("# viaggi · ")
+    assert head.endswith(" · 1")
 
 
 def test_one_taken_away_by_mistake_goes_back_in_its_file(world: World) -> None:
