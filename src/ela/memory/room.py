@@ -84,6 +84,8 @@ class MemoryRoom:
         self._standing = Standing.NOT_YET
         self._kind: str | None = None
         """What a mistake of ELA's is called, while the memory stands :attr:`Standing.BROKEN`."""
+        self._stuck = Refusal.DISK
+        """What did not let it be opened, while it stands :attr:`Standing.STUCK`."""
         self._lock = asyncio.Lock()
         self._keeper: asyncio.Task[None] | None = None
         self._sooner = asyncio.Event()
@@ -102,6 +104,8 @@ class MemoryRoom:
 
     def _refused(self) -> MemoryRefused:
         """What who asks something of a memory that is not open is told."""
+        if self.standing is Standing.STUCK:
+            return MemoryRefused(self._stuck)
         kind = self._kind if self.standing is Standing.BROKEN else None
         return MemoryRefused(_REFUSED.get(self.standing, Refusal.STILL_THERE), kind)
 
@@ -221,6 +225,7 @@ class MemoryRoom:
             else:
                 self._stands(await self._apart(lambda: self._read(known.id)), Standing.OPEN)
         except MemoryRefused as refused:
+            self._stuck = refused.code
             self._stands(None, _CLOSED.get(refused.code, Standing.STUCK))
         except (
             Exception

@@ -92,23 +92,27 @@ def whole(here: str, found: MemoryOut) -> Mapping[str, Any]:
 
 def _absent(here: str, found: MemoryOut) -> pages.Markup:
     """What is missing from the files: **what ELA forgets by itself and what it asks about are two
-    things**, each with its two answers. Where ELA cannot write there is no answer to give."""
+    things**, each with its two answers. Where ELA cannot write there is no answer to give; with no
+    folder there is one, which makes it again."""
+    if found.standing is memory_words.NO_FOLDER:
+        return _missing(here, memory_words.MAY_BE_AN_ERROR, found.absent, "memory-answer-back")
     if not found.writes:
-        return _missing(here, memory_words.WAITS, found.absent, answers=False)
+        return _missing(here, memory_words.WAITS, found.absent, None)
     going = [one for one in found.absent if one.forgets_at is not None]
     asking = [one for one in found.absent if one.forgets_at is None]
     return pages.joined(
         (
-            _missing(here, memory_words.TAKEN_AWAY, going, answers=True),
-            _missing(here, memory_words.MAY_BE_AN_ERROR, asking, answers=True),
+            _missing(here, memory_words.TAKEN_AWAY, going, "memory-answers"),
+            _missing(here, memory_words.MAY_BE_AN_ERROR, asking, "memory-answers"),
         )
     )
 
 
 def _missing(
-    here: str, until: str, absent: Collection[MemoryAbsentOut], *, answers: bool
+    here: str, until: str, absent: Collection[MemoryAbsentOut], answers: str | None
 ) -> pages.Markup:
-    """Some of what is missing, and what happens if nobody answers. Nothing for none."""
+    """Some of what is missing, what happens if nobody answers, and the buttons that do. Nothing for
+    none."""
     if not absent:
         return NOTHING
     ids = " ".join(one.id for one in absent)
@@ -117,7 +121,7 @@ def _missing(
         "memory-absent",
         until=until,
         gone=pages.joined(_gone(here, one) for one in absent),
-        answers=pages.fragment(here, "memory-answers", ids=ids) if answers else NOTHING,
+        answers=pages.fragment(here, answers, ids=ids) if answers else NOTHING,
     )
 
 

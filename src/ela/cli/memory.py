@@ -43,6 +43,7 @@ ANEW: Final = (
 UNTOUCHED: Final = "nothing was begun: run it again with --confirm, or in a terminal, to say yes"
 NOTHING_MISSING: Final = "nothing is missing"
 NO_WORDS: Final = "a memory ELA has not the words of any more"
+STILL: Final = "still not in the files"
 READS_ONLY: Final = "ELA reads and searches, and does not write now"
 
 
@@ -304,4 +305,5 @@ def missing(
             typer.echo(_left(api.post(_at("absent"), {"do": "forget", "ids": shown})["left_in"]))
             return
         api.post(_at("absent"), {"do": "put back", "ids": shown})
-    typer.echo("they are back in the files")
+        still = [one["id"] for one in api.get(_at())["absent"] if one["id"] in shown]
+    typer.echo(f"{STILL}: {', '.join(still)}" if still else "they are back in the files")

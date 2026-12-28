@@ -30,7 +30,7 @@ All'avvio, e a ogni uso, ELA confronta le due cose:
 |---|---|---|
 | nessun id | non c'è, o è vuota | non c'è ancora una memoria: la fa nascere «Apri la cartella» |
 | id, cartella non ancora nata | qualunque cosa a metà | la nascita si finisce al gesto dopo |
-| id | non c'è | **non si ricrea vuota**: ELA lo dice. Rimetterla al suo posto basta; ricominciare è un gesto suo, con un id nuovo |
+| id | non c'è | **non si ricrea vuota**: ELA lo dice. Rimetterla al suo posto basta; ricominciare è un gesto suo, con un id nuovo. Lì non si dimentica niente: di ciò che ELA ha ancora nel processo si può solo dire che era uno sbaglio, e la cartella torna |
 | id | con lo stesso id | è la memoria |
 | id diverso, o nessun id | con un id, o con qualcosa dentro | non si apre, e non ci si scrive |
 | id | senza uno stato che si legga | non si apre: senza, nessuno sa che cosa era dimenticato |
@@ -60,7 +60,8 @@ anche quando rimette a posto un salvataggio vecchio.**
   o metà di un file, o un file intero, possono essere un errore: ELA non li usa e chiede. Sono due scelte, non due misure. **La metà conta da due blocchi
   in su**: uno solo è un gesto anche dove era l'unico, perché all'inizio ogni argomento è piccolo, e la domanda arriverebbe quasi sempre.
 - **Un blocco che sta in due file si usa una volta e si mostra**: quale dei due vada via lo dice la persona, perché chi incolla e poi taglia passa di lì. ELA
-  toglie da sola solo quello che un editor riporta nel file da cui il blocco era uscito, se l'aveva aperto prima: di ogni spostamento tiene la versione.
+  toglie da sola solo quello che un editor riporta nel file da cui il blocco era uscito, se l'aveva aperto prima: di ogni spostamento tiene la versione. Se
+  sotto la frase c'è qualcosa che ELA non ha mai letto, l'ha scritto la persona: anche quello si mostra.
 - **Una frase di prima in un file che nessuno ha toccato non è una correzione**, nemmeno se quella giusta per un momento non si legge.
 - **Un gesto di ELA non fa nascere un ricordo**: a un titolo rimasto senza il suo elenco resta un trattino, perché da solo sarebbe una frase.
 - **Prima l'id si cerca in ogni file della cartella**, anche in quelli che ELA non legge. Se uno non si può aprire affatto, ELA chiede.
@@ -74,14 +75,17 @@ Una porta sola scrive i file, `MemoryFiles`, e un oggetto solo la chiama, `Book`
 `renamex_np` con `RENAME_SWAP` su macOS, `renameat2` con `RENAME_EXCHANGE` su Linux. Ciò che è uscito si confronta con ciò che ELA aveva letto: **se è altro,
 quello stesso file torna al suo posto e il giro ricomincia da capo**. Resta un secondo, si riguarda e si cancella: chi lo aveva aperto ci scrive ancora.
 
-**Il nome di un file uscito dice di che cosa è la copia**: ciò che ELA aveva letto lì, e ciò che ci ha scritto. All'avvio, quando una cartella torna al suo
-posto, e quando ricompare un file uscito che ELA aveva già tolto — un editor che segue il suo file salva lì, e la persona non lo vede —, un file uscito con uno di quei due contenuti non ha altro da dire, e va via. Qualunque altra cosa è un salvataggio che nessuno ha guardato: **ELA lo
-legge come quello di un editor vecchio, lo unisce a ciò che c'è, e scrive i due già uniti con uno scambio solo**, così una caduta trova l'uno o l'altro.
+**Il nome di un file uscito dice di che cosa è la copia**: ciò che ELA aveva letto lì, e ciò che ci ha scritto. ELA li guarda all'avvio, quando una cartella
+torna al suo posto, e quando ne ricompare uno che aveva già tolto: un editor che segue il suo file salva lì, e la persona non lo vede. Dopo una caduta un
+file uscito con uno di quei due contenuti non ha altro da dire, e va via; uno che ricompare mentre ELA è accesa l'ha salvato qualcuno adesso, qualunque cosa
+dica. Tutto il resto è un salvataggio che nessuno ha guardato: **ELA lo legge come quello di un editor vecchio, lo unisce a ciò che c'è, e scrive i due già
+uniti con uno scambio solo**, così una caduta trova l'uno o l'altro.
 Se lì si è scritto dopo, vince ciò che è stato scritto dopo. Ciò che non trova posto, o che ELA non sa leggere, **non si cancella**: prende un nome che la
 persona vede, `gusti.md.non-letto`, e la vista lo dice. **Di chi è la cartella si guarda prima di toccare qualcosa.**
 
 **Dove lo scambio non c'è — un altro sistema, un disco che non lo sa fare — ELA non scrive nei file, e lo dice.** Nessun ripiego: quello conosciuto perde
-le correzioni. Lì niente è dimenticato, nemmeno dopo i dieci minuti. Chi guarda la memoria o le chiede qualcosa fa riprovare: il disco poteva essere pieno.
+le correzioni. Lì niente è dimenticato, nemmeno dopo i dieci minuti, e di una correzione fatta a mano ELA usa la frase nuova anche se non l'ha scritta. La vista,
+la pagina di un argomento o di un ricordo e ogni gesto fanno riprovare: il disco poteva essere pieno.
 
 Port introdotti:
 
@@ -230,7 +234,7 @@ middleware **sei**. **`ela.memory` è il diciottesimo di `CRITICAL_PACKAGES`**.
 - **Un programma che gira con il nome della persona può scrivere nei file**, e ELA non lo distingue da lei. La vista dice quali ricordi vengono dai file.
 - **Un editor rimasto aperto può riportare ciò che non ha un id.** Una riga scritta a mano e dimenticata prima di avere il suo id è, per ELA, una riga nuova.
 - **Il nome che la persona ha dato a un file resta dopo un «dimentica»**, anche nel nome dell'argomento e in `.stato.json`. ELA lo dice prima; di un blocco
-  tolto dal file mentre era spenta non ha più le parole, e non lo sa dire.
+  tolto dal file prima che ripartisse non ha più le parole, e non lo sa dire.
 - **Un salvataggio vecchio arrivato mentre ELA era spenta** riporta le righe sotto una frase com'erano. ELA riconosce che sono di prima, ma non ha più quelle
   giuste: nel dubbio il ricordo è delicato, e il resto vale com'è scritto. Per la frase, invece, lo dice e chiede.
 - **Un file con un nome più lungo di 200 byte ELA non lo legge**: i nomi che dà mentre scrive sono più lunghi, e il disco li rifiuterebbe. La vista chiede di
@@ -246,7 +250,8 @@ middleware **sei**. **`ela.memory` è il diciottesimo di `CRITICAL_PACKAGES`**.
   torna.
 - **Un salvataggio tagliato a metà e mai finito**, in un file con uno o due ricordi, dopo dieci minuti ne perde uno: per ELA è un blocco solo, tolto. La
   vista lo dice in quel tempo.
-- **Un «dimentica» e un salvataggio nello stesso istante**: una frase cambiata fra lo sguardo di ELA e la sua scrittura va via con il suo blocco.
+- **Una frase nuova scritta sul blocco di un ricordo dimenticato va via con lui**, finché l'editor che l'aveva davanti resta aperto: il blocco porta un id
+  dimenticato. La vista non lo dice.
 - **«Dimentica» dice dove il blocco è rimasto solo per i file che ha potuto aprire.**
 - **Una copia che un editor lascia accanto** (`gusti.md~`) tiene gli id: finché c'è, un blocco tolto da `gusti.md` non manca, e la vista dice dov'è.
 - **Una frase con un carattere invisibile non è capita**, e alcune faccine ne hanno uno: la vista dice la riga e la ragione.
@@ -256,5 +261,6 @@ middleware **sei**. **`ela.memory` è il diciottesimo di `CRITICAL_PACKAGES`**.
 - **Su un disco che non sa scambiare due file ELA non scrive**: legge, e la vista lo dice.
 - **Un file solo che il disco nega chiude la memoria** finché c'è qualcosa da scrivere lì: misurato su questo Mac il 2026-12-28 con un file bloccato dal
   Finder. La vista, la ricerca e i gesti sono rifiutati, e un avvio in quel tempo trova la memoria che non si apre. La ragione dice di guardare se un file è
-  bloccato o se il disco è pieno; niente si perde, e dopo lo sblocco tutto torna in uso da sé. **Un «dimentica» rifiutato così è già scritto**: il ricordo
+  bloccato o se il disco è pieno; niente si perde, e dopo lo sblocco tutto torna in uso da sé. Se ciò che aspetta è un salvataggio arrivato nel file uscito,
+  fra un tentativo e l'altro la vista si apre, e lo dice. **Un «dimentica» rifiutato così è già scritto**: il ricordo
   non è più in uso, e il suo blocco va via dal file appena si può.

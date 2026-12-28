@@ -92,6 +92,7 @@ _NOWHERE: Final = "una fonte che ELA non sa più dire"
 
 _NOT_TEXT: Final = "non è un testo che ELA sa leggere, o è troppo lungo"
 _LOST: Final = "c'è una correzione più recente, e ELA non ne ha più le parole: dimmi qual è giusto"
+_ONE_OF_TWO: Final = "è già in {file}: se ne usa uno solo"
 _CANNOT: Final = "ELA non può scrivere in questa cartella, e questa riga non è ancora un ricordo"
 _NO_PLACE: Final = "è scaduto, e ELA non può scrivere il file dell'archivio dove andrebbe"
 
@@ -310,7 +311,7 @@ def _names_of_the_person(topic: TopicSeen) -> Iterator[str]:
     of_ela = base.stem.startswith(f"{_NEUTRAL}{topic.id}")
     if base.name not in FIXED and not of_ela:
         yield base.stem
-    if topic.name not in (FIXED.get(base.name), _unnamed(topic.id), base.stem):
+    if topic.name not in (*FIXED.values(), _unnamed(topic.id), base.stem):
         yield topic.name
 
 
@@ -327,6 +328,7 @@ def settle(
     others: Mapping[str, frozenset[str] | None],
     *,
     last: Mapping[str, Memory],
+    seen: Mapping[str, Memory],
     leaves: Mapping[str, Page],
     now: datetime,
     today: date,
@@ -339,14 +341,16 @@ def settle(
     """What to write, given what ELA knew and what there is.
 
     ``others`` are the files ELA does not read, with the ids found in each; ``last`` the words ELA
-    still has in its process, and ``leaves`` the files, by topic, as it last read them. ``change``
-    and ``back`` are what the person asked for now: these phrases, and these blocks back.
+    still has in its process of what its state says, ``seen`` the ones it has read since, which it
+    may not have been able to write, and ``leaves`` the files, by topic, as it last read them.
+    ``change`` and ``back`` are what the person asked for now: these phrases, and these blocks back.
     ``occupied`` are names a new file cannot have, taken by something that is not a file.
     """
     return _Settling(
         state,
         others,
         last,
+        seen,
         leaves,
         now,
         today,
@@ -476,6 +480,7 @@ class _Settling:
     state: State
     others: Mapping[str, frozenset[str] | None]
     last: Mapping[str, Memory]
+    seen: Mapping[str, Memory]
     leaves: Mapping[str, Page]
     now: datetime
     today: date
@@ -648,10 +653,12 @@ class _Settling:
                     continue
                 if same(slot) not in prints:
                     newborn.append((slot, self._told_before(identifier, own)))
+                elif self._says_more(slot, own, known):
+                    slot.why = _ONE_OF_TWO.format(file=own.sheet.file)
                 elif self._is_moving(slot, own) or slot.sheet.had < left.get(slot.sheet.topic, 0):
                     slot.gone = slot.sheet.dirty = True
                 else:
-                    slot.why = f"è già in {own.sheet.file}: se ne usa uno solo"
+                    slot.why = _ONE_OF_TWO.format(file=own.sheet.file)
         return newborn
 
     def _distance(self, slot: _Slot, known: Known) -> tuple[bool, ...]:
@@ -663,6 +670,20 @@ class _Settling:
             slot.sheet.archived is not over,
             slot.sheet.topic != known.topic,
         )
+
+    @staticmethod
+    def _says_more(slot: _Slot, own: _Slot, known: Known | None) -> bool:
+        """Whether a line under its phrase is neither what the one that is used says nor what ELA
+        has known the memory by: somebody has written it, and it does not go away unread."""
+        mine, used = slot.entry, own.entry
+        assert mine is not None and used is not None  # they have an id
+        key, under = (known.key, known.under) if known else ("", ())
+        lines = set()
+        if mine.told not in (None, used.told):
+            lines.add(print_of_told(key, mine.told))
+        if mine.words not in (None, used.words):
+            lines.add(print_of_words(key, mine.words))
+        return not lines <= {*under}
 
     def _is_moving(self, slot: _Slot, own: _Slot) -> bool:
         """ELA fell between writing the archive and taking the block out of its file."""
@@ -867,7 +888,7 @@ class _Settling:
     def _comes_back(self, identifier: str, sheet: _Sheet | None) -> bool:
         """Whether its block goes back: the person asks for it, or the editor that saved the file
         without it was opened before it was there."""
-        if identifier not in self.last:
+        if identifier not in self.seen:
             return False
         if identifier in self.back:
             return True
@@ -881,8 +902,8 @@ class _Settling:
             sheet = self.sheets.get(known.topic) or self._file_again(known.topic)
         slot = next((one for one in sheet.slots if one.entry and one.entry.id == identifier), None)
         if slot is None:
-            slot = sheet.add(self.last[identifier])
-        slot.memory = self.last[identifier]
+            slot = sheet.add(self.seen[identifier])
+        slot.memory = self.seen[identifier]
         slot.since = sheet.next if asked else known.since
         self.owned[identifier] = slot
 
@@ -1037,7 +1058,7 @@ class _Settling:
         """Where ELA cannot write it cannot forget either, and the ten minutes have no end."""
         topics = [*self._topics_seen(), *self._topics_away()]
         for identifier, missing in sorted(self.missing.items()):
-            words = self.last.get(identifier)
+            words = self.seen.get(identifier)
             asks = missing.asks or not self.writes
             yield Absent(
                 id=identifier,

@@ -66,14 +66,19 @@ _TRIES: Final = 50
 """How many times a look starts again because somebody was writing: more, and it is not a race."""
 _CAME_OUT: Final = ".uscito."
 _GOING_IN: Final = ".nuovo."
-_INSIDE: Final = re.compile(r"\.nuovo\.[0-9]+\..+")
+_INSIDE: Final = re.compile(r"\.nuovo\.[0-9]+\..+", re.DOTALL)
 _OUTSIDE: Final = re.compile(
-    r"\.uscito\.(?P<read>[0-9a-f]*)-(?P<wrote>[0-9a-f]*)\.(?P<rest>[0-9]+\.(?P<file>.+))"
+    r"\.uscito\.(?P<read>[0-9a-f]*)-(?P<wrote>[0-9a-f]*)\.(?P<rest>[0-9]+\.(?P<file>.+))",
+    re.DOTALL,
 )
 """The name of what came out: what ELA had read in that file, and what it wrote there."""
 _ASIDE: Final = ".non-letto"
 _WHY_ASIDE: Final = (
     "è un salvataggio che ELA ha messo da parte: riprendi ciò che ti serve, e poi togli il file"
+)
+_WHY_LATE: Final = (
+    "ha un salvataggio che ELA non ha ancora potuto unire: guarda se il file è bloccato, o se il "
+    "disco è pieno"
 )
 _WHY_LONG: Final = "ha un nome troppo lungo perché ELA possa scriverci: accorcialo"
 _WHY_ODD: Final = "ha un nome che non è un testo, e ELA non può scriverlo: cambialo"
@@ -159,6 +164,11 @@ class Held:
     others: dict[str, frozenset[str] | None] = field(default_factory=dict)
     stamps: dict[str, FileStamp] = field(default_factory=dict)
     last: dict[str, Memory] = field(default_factory=dict)
+    """The words of each memory, as the state has their print: what a file says now is judged over
+    them."""
+    seen: dict[str, Memory] = field(default_factory=dict)
+    """The ones that were read last: what is missing when its block goes away, and what goes back.
+    They are others only where ELA could not write."""
     leaves: dict[str, Page] = field(default_factory=dict)
     settled: Settled | None = None
     used: Index = field(default_factory=Index)
@@ -279,11 +289,12 @@ class Book:
             stopped=settled.stopped,
             absent=settled.absent,
             elsewhere=settled.elsewhere,
-            refuses=self._refuses,
+            refuses=Refusal.FOLDER_GONE if self._gone else self._refuses,
         )
 
     def topic(self, identifier: str, now: datetime) -> tuple[TopicSeen, tuple[Item, ...]]:
         """What is in one file, the archive's too."""
+        self._ask_the_disk()
         self.look(now)
         for topic in self._settled.topics:
             if topic.id == identifier:
@@ -293,6 +304,7 @@ class Book:
     def one(self, identifier: str, now: datetime) -> One:
         """A memory, with the others that have its words: what a person looks at before they
         forget."""
+        self._ask_the_disk()
         self.look(now)
         item = self._item(identifier)
         others = self._found(item.memory.phrase, MOST_ALIKE, archive=True, but=identifier)
@@ -431,7 +443,7 @@ class Book:
             self._take_up(now)
         self._settle(now)
         if self._writes and self._taken_up and not after_a_fall and self._is_out_again():
-            self._take_up(now)
+            self._take_up(now, saved=True)
             after_a_fall = True
         if after_a_fall:
             self._look_again(now)
@@ -472,6 +484,7 @@ class Book:
                 list(pages.values()),
                 held.others,
                 last=held.last,
+                seen=held.seen,
                 leaves=held.leaves,
                 now=now,
                 today=today,
@@ -558,7 +571,7 @@ class Book:
         self._gone, self._still, self._taken_up = True, False, False
         held.pages, held.others, held.stamps, held.outs = {}, {}, {}, {}
         absent = tuple(
-            Absent(one, held.last[one].phrase if one in held.last else None, True, None)
+            Absent(one, held.seen[one].phrase if one in held.seen else None, True, None)
             for one in sorted(held.state.known)
         )
         held.settled = Settled((), held.state, absent=absent)
@@ -581,6 +594,7 @@ class Book:
         the print of: a correction is judged again, over what it corrected, until it is written."""
         known, writes = self._held.state.known, self._writes
         for memory in (one.memory for one in plan.items):
+            self._held.seen[memory.id] = memory
             mine = known.get(memory.id)
             if writes or (mine and print_of(mine.key, memory.phrase) == mine.phrase):
                 self._held.last[memory.id] = memory
@@ -669,6 +683,7 @@ class Book:
         )
         for one in ids:
             held.last.pop(one, None)
+            held.seen.pop(one, None)
         for topic, page in held.leaves.items():
             kept = tuple(
                 Entry("", one.line, "", id=one.id)  # its place, for what is around it
@@ -737,11 +752,14 @@ class Book:
                 break
         self._held.outs.pop(name, None)
 
-    def _take_up(self, now: datetime) -> None:
+    def _take_up(self, now: datetime, *, saved: bool = False) -> None:
         """What a fall left beside the files. **The name of what came out says whose bytes it should
         have**: the ones ELA had read, or its own that never had their place, and there is nothing
         more in them. Anything else is a save nobody has looked at: it goes back to its place, or
-        aside where the person has written there since."""
+        aside where somebody has written there since, and which of the two is the last nobody knows.
+
+        ``saved``: ELA had removed it, and it is there again. Somebody has saved it now, whatever it
+        says: it is the last."""
         if not self._read():  # and whose folder it is, before anything of it is touched
             return
         outs = self._held.outs
@@ -759,9 +777,10 @@ class Book:
                 self._aside(name, file)
             else:
                 seal, there = seal_of(data), seal_of(self._files.read(file) or b"")
-                if _short(seal) in (came["read"], came["wrote"]) or seal == there:
+                nothing = not saved and _short(seal) in (came["read"], came["wrote"])
+                if nothing or seal == there:
                     outs[name] = Out(file, seal, now + OUT_FOR)
-                elif _short(there) == came["wrote"]:
+                elif saved or _short(there) == came["wrote"]:
                     outs[name] = Out(file, None, now)  # its turn is at the end of this very look
                 else:
                     self._aside(name, file)
@@ -770,7 +789,10 @@ class Book:
     # Finding -------------------------------------------------------------------------------------
 
     def _beside(self) -> Iterator[Shown]:
-        """What waits for the person beside the files ELA reads."""
+        """What waits beside the files ELA reads: for the person, or for a disk that denies."""
+        for out in self._held.outs.values():
+            if out.seal is None:
+                yield Shown(said_of(out.file), 1, _WHY_LATE)
         for one in sorted(self._held.others):
             if _ASIDE in one:
                 yield Shown(said_of(one), 1, _WHY_ASIDE)

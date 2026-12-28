@@ -28,6 +28,7 @@ __all__ = [
     "NOTHING_FOUND",
     "NOTHING_HERE",
     "NOT_NOW",
+    "NO_FOLDER",
     "NO_WORDS",
     "ONE_PLACE",
     "OUT_OF_REACH",
@@ -82,6 +83,8 @@ MAY_BE_AN_ERROR: Final = (
 WAITS: Final = "Mancano dai file: finché ELA non può scrivere non li usa, e non li dimentica."
 """What is said of what is missing: of the ones that have an hour, of the ones ELA asks about, and
 of all of them where it can do neither."""
+NO_FOLDER: Final = Standing.GONE
+"""Where forgetting has nowhere to be written, and the only answer is that it was a mistake."""
 PUT_BACK: Final = "put back"
 FORGET: Final = "forget"
 """The two answers to what is missing, as a page and the wire write them."""
