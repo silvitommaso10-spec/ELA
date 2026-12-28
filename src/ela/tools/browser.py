@@ -43,6 +43,7 @@ from urllib.parse import urlsplit
 
 from ela.domain import (
     CapabilityId,
+    DeviceId,
     ErrorMetadata,
     JsonMapping,
     JsonValue,
@@ -63,13 +64,20 @@ from ela.permissions import (
 )
 from ela.ports import (
     CONTINUES,
+    FIRST_GESTURE,
+    KILLED,
     NAVIGATION,
+    NO_PAGE_TO_CONTINUE,
+    NODE_NUMBERS,
+    NODE_UNANSWERED,
+    QUESTION,
     Browser,
     BrowserFailed,
     BrowserNotInstalled,
     BrowserStopped,
     BrowserUnsupported,
     Clock,
+    CoreUnanswered,
     IdGenerator,
     LeftSite,
     Opened,
@@ -79,7 +87,9 @@ from ela.ports import (
     StopPoint,
     TaskPages,
     TaskStop,
+    Unanswered,
     Visit,
+    killed_counted,
 )
 from ela.tools.base import ARGUMENTS_INVALID, Outcome, Tool
 
@@ -172,11 +182,12 @@ STOPPED: Final = "browser.stopped"
 """ELA was stopping, and closed the browser. Not :data:`TIMEOUT`: the time had not run out."""
 FAILED: Final = "browser.failed"
 """Anything else the engine raised, by its type's name: poor, and said (form J)."""
-NO_PAGE_TO_CONTINUE: Final = "browser.no_page_to_continue"
-"""A step continues, and its task keeps no page on its browser (M13.10, ADR 0065 §3): before the
-question, where nobody is asked a yes that cannot help; and after it — ELA restarted meanwhile,
-or what the task waited for ran out — with the yes spent and nothing done. Not retryable: the
-page is not coming back, and the plan asks again by opening one."""
+PAGE_MOVED: Final = "browser.page_moved"
+"""**The page a step continues on moved since the question showed it** (M13.11, S4; ADR 0082; answer
+297): on a node, before the point; nothing was done on it. Not retryable: the plan asks again."""
+MOVED_TO: Final = "moved_to"
+"""The key of the output of :data:`PAGE_MOVED`: where the page is now, host and path — in the
+output, because a path is never in the sentence of an error (ADR 0052 §12)."""
 NO_PAGE: Final = (
     "the task of this step keeps no page on {browser} — a step continues only on the page the "
     "step right before it in the same task left, on the same browser, and that page is closed "
@@ -230,8 +241,6 @@ its look, does."""
 STOPPED_AT: Final = "stopped_at"
 """The key of a result that says at which gesture a sequence stopped, counted from 1 (M13.10): the
 first gesture that was not made. Absent when every gesture was made."""
-FIRST_GESTURE: Final = "the first gesture"
-"""Where ``browser.act`` listens for the stop of its task: a field filled, or the click (M6.3c)."""
 
 OPENS: Final = (
     "opens this address in ELA's own browser, which is empty — no cookies, no logins: the site "
@@ -424,8 +433,9 @@ class _BrowserTool(Tool):
     """What the two browser tools share: the checks before the question, and the page's life."""
 
     relocatable: ClassVar[bool] = False
-    """**Not relocatable** (form A): the browser does not travel, and a page opened from another
-    machine is another visit — another address, another hour."""
+    """**Not relocatable** (form A): a page opened from another machine is another visit — another
+    address, another hour. Since M13.11 ``browser.read`` and ``browser.act`` travel to a node with
+    a browser (ADR 0075 §2), and a step placed there runs there: placed, never moved."""
     does: ClassVar[str]
     acts: ClassVar[bool]
     continuing: ClassVar[str] = ""
@@ -433,7 +443,8 @@ class _BrowserTool(Tool):
     for a tool that never continues (M13.10, ADR 0065 §3)."""
     profile: ClassVar[bool] = False
     """Whether the browser is the one with the user's accounts: what the room of the pages says of
-    a page it keeps."""
+    a page it keeps — and what makes the question of the call name its machine, on the Core too
+    (M13.11, 353)."""
 
     def __init__(
         self,
@@ -477,6 +488,52 @@ class _BrowserTool(Tool):
                 )
             )
         return Prospect(visit=looked.visit)
+
+    async def asserted(
+        self,
+        arguments: JsonMapping,
+        task: TaskId | None = None,
+        machine: DeviceId | None = None,
+    ) -> Prospect:
+        """What a call placed on a node asserts (M13.11, ADR 0075 §6), **without looking at a
+        browser**: the browser is the node's, and ELA has not opened anything there. The shape and
+        the grammar — the question names the address in full, the fields and the click.
+
+        ***Since S4*** (ADR 0082; the adversary after 322, 8; point 13): **a call that continues
+        names where the page of its task is held on** ``machine`` — host and path, as the node
+        said them at the end of the step before, read from the room of the Core — and is refused
+        here, before any question, with ``browser.no_page_to_continue`` when the room holds no page
+        of the task on that machine: the second door, beside the placement. Until S4 every call
+        that continues was refused here."""
+        looked = self._shaped(arguments)
+        if not isinstance(looked, Outcome) and looked.continues:
+            looked = await self._held_on(looked, task, machine)
+        if isinstance(looked, Outcome):
+            return Prospect(
+                refusal=ErrorMetadata(
+                    code=looked.code or ARGUMENTS_INVALID,
+                    message=looked.message,
+                    tool_name=self.name,
+                    retryable=looked.retryable,
+                )
+            )
+        return Prospect(visit=looked.visit)
+
+    async def _held_on(
+        self, call: _Call, task: TaskId | None, machine: DeviceId | None
+    ) -> _Call | Outcome:
+        """The call that continues on a node, with where the page of its task is held there — or
+        the refusal."""
+        place = (
+            None if task is None or machine is None else await self._pages.place_on(task, machine)
+        )
+        if place is None:
+            return Outcome(
+                {},
+                NO_PAGE_TO_CONTINUE,
+                f"{self._no_page()} on that machine: no question is asked",
+            )
+        return replace(call, visit=replace(call.visit, address=place))
 
     async def _where(self, call: _Call, task: TaskId | None) -> _Call | Outcome:
         """The call that continues, with where the page of its task is now — or the refusal."""
@@ -579,6 +636,7 @@ class _BrowserTool(Tool):
             gestures=gestures,
             expect=expect,
             timeout_seconds=self._browsing.timeout_seconds,
+            with_your_accounts=self.profile,
         )
 
     async def _run(self, arguments: JsonMapping, stop: TaskStop) -> Outcome:
@@ -593,19 +651,45 @@ class _BrowserTool(Tool):
         arguments: JsonMapping,
         stop: TaskStop,
         named: JsonMapping,
+        sites: tuple[str, ...] | None = None,
     ) -> Outcome:
-        """The call, with the task and the step its decision is for (M13.10, ADR 0065 §3)."""
+        """The call, with the task and the step its decision is for (M13.10, ADR 0065 §3) — and,
+        on a node, with the boundary its order carried (M13.11, ADR 0075 §5; answer 273)."""
         looked = self._shaped(arguments)
         if isinstance(looked, Outcome):
             return looked
+        if sites is not None:
+            looked = self._bounded(looked, sites)
         return await self._ran(self._of(looked, decision), stop)
+
+    def _bounded(self, call: _Call, sites: tuple[str, ...]) -> _Call:
+        """The call within the boundary a node's order carried: unchanged for a tool whose boundary
+        is the one site of its question — ``browser.act``, ADR 0052 §6 —; ``browser.read``'s is the
+        whole list of the declared sites, and it overrides this."""
+        return call
 
     def _of(self, call: _Call, decision: PermissionDecision) -> _Call:
         return replace(call, task=decision.task_id, step=decision.step_id)
 
     async def _ran(self, looked: _Call, stop: TaskStop) -> Outcome:
-        """The run of a call already shaped: the page opened — or taken back from the room, for
-        a call that continues —, the work, every way out."""
+        """The run of a call already shaped, **and what its closings killed** (M13.11, ADR 0075
+        §7): the opening is named before the browser is asked — the step's id —, and what the
+        closings of that opening killed is read, and taken away, in a ``finally``: cancelled or
+        not, two steps never share it. A kill at the tool's time is in its ``browser.timeout``."""
+        opening = "" if looked.step is None else str(looked.step)
+        try:
+            outcome = await self._ran_on(looked, stop, opening)
+        finally:
+            # Awaited, and it never suspends: a cancelled caller still reads its own names.
+            killed = await self._browser.killed_under(opening) if opening else ()
+        if killed:
+            said: dict[str, JsonValue] = dict(killed_counted(killed).items())
+            outcome = replace(outcome, output={**outcome.output, KILLED: said})
+        return outcome
+
+    async def _ran_on(self, looked: _Call, stop: TaskStop, opening: str) -> Outcome:
+        """The run itself: the page opened — or taken back from the room, for a call that
+        continues —, the work, every way out."""
         site = looked.visit.site
         done = _Done()
         opened: Opened | None = None
@@ -618,16 +702,21 @@ class _BrowserTool(Tool):
                         taken = await self._taken(looked)
                         if taken is None:
                             return self._without_a_page()
+                        moved = await self._moved(looked, taken)
+                        if moved is not None:
+                            return moved
                         if not self.acts:
                             # The point of a read, right before the first use of the page (M6.3c):
-                            # a stopped task leaves the page unread.
+                            # a stopped task leaves the page unread — asked first, on a node the
+                            # question (M13.11, ADR 0080).
+                            await stop.asked(NAVIGATION)
                             stop.listen(NAVIGATION)
                         opened = await self._browser.resume(taken, looked.allowed)
                     else:
                         if looked.task is not None:
                             # The same task opens another page: the one it keeps is closed first.
                             await self._pages.release(looked.task)
-                        opened = await self._opened(looked, stop)
+                        opened = await self._opened(looked, stop, opening)
                     outcome = await self._on_the_page(looked, opened, done, stop)
             except FELL as fell:
                 outcome = self._fell(fell, site, done, opened)
@@ -686,6 +775,30 @@ class _BrowserTool(Tool):
             return None
         return await self._pages.take(call.task, self._browser)
 
+    async def _moved(self, call: _Call, page: str) -> Outcome | None:
+        """**The page moved since the question showed it** (M13.11, S4; answer 297; the adversary
+        after 322, 2): on a node the order says where the page must be, and the step verifies it
+        right after the take, before its point — host and path only. Where it is now goes in the
+        output, never in the sentence, which reaches the audit (ADR 0052 §12). The page is this
+        step's: it is closed on the way out. ``None`` where nobody says (the Core), or where the
+        page is."""
+        expected = None if call.task is None else await self._pages.expected(call.task)
+        if expected is None:
+            return None
+        where = await self._browser.where(page)
+        if where is None:
+            # Gone between the take and this look: no page to continue on.
+            return self._without_a_page()
+        now = place_of(where)
+        if now == expected:
+            return None
+        return Outcome(
+            {**self._partial(_Done()), MOVED_TO: now},
+            PAGE_MOVED,
+            "the page this step continues on is no longer where the question showed it: nothing "
+            "was done on it",
+        )
+
     def _without_a_page(self) -> Outcome:
         """The task keeps no page on this browser after the yes: ELA restarted meanwhile, or what
         the task waited for ran out. Nothing was done."""
@@ -704,9 +817,9 @@ class _BrowserTool(Tool):
                 return
         await self._browser.keep(page)
 
-    async def _opened(self, call: _Call, stop: TaskStop) -> Opened:
-        """The page of the call, opened: as the browser opens any page."""
-        return await self._browser.open(call.visit.address, call.allowed, stop)
+    async def _opened(self, call: _Call, stop: TaskStop, opening: str = "") -> Opened:
+        """The page of the call, opened: as the browser opens any page, under ``opening``."""
+        return await self._browser.open(call.visit.address, call.allowed, stop, opening)
 
     async def _awaited(
         self, page: str, selector: str, stop: TaskStop, done: _Done, words: str
@@ -839,10 +952,11 @@ class BrowserReadTool(_BrowserTool):
     """Opens one page of a declared site and reads its text (§19, **LOW**)."""
 
     error_codes: ClassVar[frozenset[str]] = frozenset(
-        {ARGUMENTS_INVALID, NO_PAGE_TO_CONTINUE, *BROWSER_CODES}
+        {ARGUMENTS_INVALID, NO_PAGE_TO_CONTINUE, PAGE_MOVED, *BROWSER_CODES}
     ) - {SECRET_FIELD}
     output_keys: ClassVar[frozenset[str]] = frozenset(
         {
+            MOVED_TO,
             "address",
             "status",
             "title",
@@ -853,10 +967,14 @@ class BrowserReadTool(_BrowserTool):
             ANOTHER_PAGE,
             LEFT_WHILE_WAITING,
             DOWNLOAD_REFUSED,
+            KILLED,
+            *NODE_NUMBERS,
         }
     )
-    audit_numbers: ClassVar[frozenset[str]] = frozenset({"status", "shown", "total"})
-    """Numbers, and only numbers (ADR 0047 §10): never the address, the title or the text."""
+    audit_numbers: ClassVar[frozenset[str]] = frozenset({"status", "shown", "total", *NODE_NUMBERS})
+    """Numbers, and only numbers (ADR 0047 §10): never the address, the title or the text. The two
+    of :data:`~ela.ports.NODE_NUMBERS` a node writes, and on the Core they are absent (M13.11, 354;
+    ADR 0080 §4)."""
     idempotent: ClassVar[bool] = True
     """**Idempotent**: reading again leaves the world as reading once — a declared limit, since a
     page with a token in its query may act on a GET (decision 4). A read killed halfway is repaired
@@ -865,8 +983,12 @@ class BrowserReadTool(_BrowserTool):
     continuing: ClassVar[str] = READS_ON
     acts: ClassVar[bool] = False
     under_the_root: ClassVar[bool] = False
-    stop_point: ClassVar[StopPoint] = StopPoint(here=NAVIGATION, on_a_node=None)
-    """The visit is the effect: the adapter listens right before the navigation (M6.3c)."""
+    # The question on a node since 2026-12-10 (M13.11, the stop; ADR 0080).
+    stop_point: ClassVar[StopPoint] = StopPoint(here=NAVIGATION, on_a_node=QUESTION)
+    """The visit is the effect: the adapter listens right before the navigation (M6.3c). **On a
+    node, since M13.11** (ADR 0075 §3), the point is the order sent — :data:`ENVELOPE` —: the stop
+    of the task reaches the node with the stratum of the stop (ADR 0080), and until then it does
+    not."""
 
     def __init__(
         self,
@@ -886,14 +1008,24 @@ class BrowserReadTool(_BrowserTool):
             refused = _selector(selector, "selector")
             if refused is not None:
                 return refused
-        origins = frozenset(self._browsing.origin(one) for one in self._browsing.sites)
         return _Call(
             visit=self._visit(site, address, (), ""),
             fills=(),
             click=None,
             selector=selector if isinstance(selector, str) else None,
-            allowed=boundary(origins),
+            allowed=self._within(self._browsing.sites),
         )
+
+    def _within(self, sites: tuple[str, ...]) -> Callable[[str], bool]:
+        """The boundary of a read: the ``https`` origin of every declared site, derived here from
+        the host names — a redirect between two of them is followed, as on the Core."""
+        return boundary(frozenset(self._browsing.origin(one) for one in sites))
+
+    def _bounded(self, call: _Call, sites: tuple[str, ...]) -> _Call:
+        """**The sites the order of a node carried** (M13.11, ADR 0075 §5; answer 273): the node
+        does not read ``ELA_BROWSER_SITES``, and its tool was built with none; the boundary of this
+        call is theirs."""
+        return replace(call, allowed=self._within(sites))
 
     async def _work(self, call: _Call, opened: Opened, done: _Done, stop: TaskStop) -> Outcome:
         """The text of the page, or of the one element the selector names — **awaited** when it
@@ -933,10 +1065,11 @@ class BrowserActTool(_BrowserTool):
     """Fills fields on one page of a declared site and clicks (§19, **HIGH**)."""
 
     error_codes: ClassVar[frozenset[str]] = frozenset(
-        {ARGUMENTS_INVALID, NO_PAGE_TO_CONTINUE, *BROWSER_CODES}
+        {ARGUMENTS_INVALID, NO_PAGE_TO_CONTINUE, NODE_UNANSWERED, PAGE_MOVED, *BROWSER_CODES}
     )
     output_keys: ClassVar[frozenset[str]] = frozenset(
         {
+            MOVED_TO,
             "status",
             "gestures",
             STOPPED_AT,
@@ -945,12 +1078,17 @@ class BrowserActTool(_BrowserTool):
             LEFT_WHILE_WAITING,
             UNANSWERED,
             DOWNLOAD_REFUSED,
+            KILLED,
+            *NODE_NUMBERS,
         }
     )
-    audit_numbers: ClassVar[frozenset[str]] = frozenset({"status", "gestures", STOPPED_AT})
+    audit_numbers: ClassVar[frozenset[str]] = frozenset(
+        {"status", "gestures", STOPPED_AT, *NODE_NUMBERS}
+    )
     """The status of the page of the form, how many gestures were made, and — when the sequence did
     not reach its end — the number of the gesture it stopped at (M13.10): never a selector, a value
-    or the page (ADR 0047 §10)."""
+    or the page (ADR 0047 §10). The two of :data:`~ela.ports.NODE_NUMBERS` a node writes, and on the
+    Core they are absent (M13.11, 354; ADR 0080 §4)."""
     idempotent: ClassVar[bool] = False
     """**Not idempotent**: a submission sent twice is sent twice. The executor writes a STARTED
     record before the first gesture, and a retry that finds it without an outcome closes the step as
@@ -959,13 +1097,15 @@ class BrowserActTool(_BrowserTool):
     continuing: ClassVar[str] = ACTS_ON
     acts: ClassVar[bool] = True
     under_the_root: ClassVar[bool] = False
-    stop_point: ClassVar[StopPoint] = StopPoint(here=FIRST_GESTURE, on_a_node=None)
+    # The question on a node since 2026-12-10 (M13.11, the stop; ADR 0080).
+    stop_point: ClassVar[StopPoint] = StopPoint(here=FIRST_GESTURE, on_a_node=QUESTION)
     """Before the first gesture (decision 2 of M6.3c); the navigation before it is listened to
     without being this tool's point, and after it no gesture follows a stop (decision 5). **One
     point declared, and the stop heard before every gesture and inside every wait** (M13.10,
     decision 41 of its review): once a gesture is made the tool ends the step itself, with
     ``browser.stopped`` and the gestures counted — never the executor's «stopped before it
-    acted», which would be false."""
+    acted», which would be false. **On a node** (M13.11, ADR 0075 §3) the point is the order sent,
+    :data:`ENVELOPE`, until the stratum of the stop (ADR 0080)."""
 
     async def prospect_place(self, place: str, values: tuple[str, ...] = ()) -> Prospect:
         """Whether a gesture on the site ``place`` could start now — asked by the birth of a policy,
@@ -1079,6 +1219,17 @@ class BrowserActTool(_BrowserTool):
                         f"{which} names a field that declares itself a password, a one-time code "
                         f"or a card, on the page of {site}: ELA does not fill it",
                     )
+            # **Asked right before every gesture** (M13.11, the stop; 301 (a); ADR 0080): on the
+            # Core the wait is already done; on a node it is the question, and the stop it raises
+            # is heard by the look right after, with no await of ELA's between the two. No answer
+            # before the first gesture leaves the tool as it is — nothing was done —; after one,
+            # the tool ends the step itself, with the gestures counted.
+            try:
+                await stop.asked(FIRST_GESTURE if not done.made else which)
+            except CoreUnanswered as lost:
+                if not done.made:
+                    raise
+                return self._unanswered(opened, done, site, lost.asked)
             if not done.made:
                 stop.listen(FIRST_GESTURE)
             elif stop.is_set():
@@ -1121,6 +1272,21 @@ class BrowserActTool(_BrowserTool):
         if done.made:
             made = {"status": opened.status, **made}
         return Outcome(made, code, message + self._after(done))
+
+    def _unanswered(
+        self, opened: Opened, done: _Done, site: str, asked: Unanswered | None
+    ) -> Outcome:
+        """**On a node, the Core gave no answer that can be read before a gesture after the first**
+        (M13.11, the stop; 301 (c); ADR 0080): no other gesture is made, and it is not a stop. Why,
+        before which gesture and how long, in the words of the form ``unanswered`` (354)."""
+        return Outcome(
+            {"status": opened.status, **self._partial(done)},
+            NODE_UNANSWERED,
+            f"the Core gave no answer that can be read before the next gesture on the page of "
+            f"{site}{self._after(done)}, and no other gesture followed",
+            retryable=True,
+            details={} if asked is None else asked.as_json(),
+        )
 
     def _stopped(self, opened: Opened, done: _Done, site: str) -> Outcome:
         """The task was stopped after the first gesture: no other one is made (M6.3c)."""

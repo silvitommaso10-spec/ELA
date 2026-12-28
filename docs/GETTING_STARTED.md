@@ -41,6 +41,7 @@ parentesi **non si incollano**. `ela task run <id>` si scrive `ela task run 55ed
 | `<id della policy 8>` | l'id breve della policy che la prova della sezione 32 crea al passo 8 | lo scrive `scripts/prova_m13_14.py`, dalla policy che hai creato al passo 8 |
 | `<id della policy 9>` | l'id breve della policy che la prova della sezione 34, o quella della sezione 35, crea al passo 9 | lo scrive `scripts/prova_m13_15.py` nella sezione 34, `scripts/prova_m13_17.py` nella sezione 35, dalla policy che hai creato al passo 9 |
 | `<id della voce>` | l'id della voce del tuo vault per `news.ycombinator.com`, in una policy di login | lo leggi nell'app di Bitwarden; nella sezione 34 te lo chiede `scripts/prova_m13_15.py`, senza mostrarlo, e nel file della prova resta il segnaposto |
+| `<dalle>` | l'ora in cui è cominciato il passo 13 della sezione 37, come la scrive `pmset -g log` | lo scrive `scripts/prova_m13_11.py` al posto del segnaposto |
 | `<id del passo 2>` | l'id del task del passo 2 di §21, nel suo ultimo giro, o della sezione 25, o della sessione della sezione 26 | lo scrive `scripts/prova_m6_3c.py`, o `scripts/prova_m13_1e.py`, o `scripts/prova_m14_3.py`, al posto del segnaposto |
 | `<id del passo 3>` | l'id del task del passo 3 di §21, nel suo ultimo giro, o della sezione 25 | lo scrive `scripts/prova_m6_3c.py`, o `scripts/prova_m13_1e.py`, al posto del segnaposto |
 | `<id del passo 4>` | l'id del task del passo 4 di §21, nel suo ultimo giro, o della sezione 25 | lo scrive `scripts/prova_m6_3c.py`, o `scripts/prova_m13_1e.py`, al posto del segnaposto |
@@ -3203,7 +3204,7 @@ e il telefono **non** suona. Poi riaccendi ELA com'era.
 
 ### 9. Il PC sul branch: la ruota che niente lancia
 
-Il browser non va sul PC, ma **la ruota di Playwright sì** — con un `node.exe` dentro — a ogni
+Il browser non va sul PC — fino a M13.11, che ce lo porta —, ma **la ruota di Playwright sì** — con un `node.exe` dentro — a ogni
 `uv sync`, e il processo del nodo importa l'adapter del browser senza costruirlo. Che lo Smart App
 Control lasci stare il nodo è un fatto del PC, e si prova qui, **prima del merge**. Il `.env` del PC
 **resta com'è**: il nodo non legge né chiede `ELA_BROWSER_SITES`.
@@ -9543,6 +9544,735 @@ scopes
 ```
 
 La riga `scopes` c'è: la frase manda lì, e lì si legge lo scope di ogni capability.
+
+## 37. Il browser sul PC: la prova a mano di M13.11
+
+> **Scritta con l'implementazione il 2026-12-10** (`milestones/M13.11.md`, «La prova a mano — una sola, sul Mac e sul PC», e le
+> risposte 312 e 317–322 del revisore), e `tests/docs/test_prova_m13_11.py` tiene lo script allineato a questa sezione. La si fa
+> **sul Mac e sul PC**, sull'**ultimo commit del branch** `m13.11-il-browser-sul-pc`, con lo script `scripts/prova_m13_11.py` sul Mac.
+> **La prova non la fa un agente.** Gli strati che prova: **S1** — il browser senza account sul PC —, **S2** — il profilo di ELA sul PC e
+> la finestra del login — e **la fermata** — il «ferma» che raggiunge il PC prima del punto. ***Dal 2026-12-11*** (327.2): **S4** — una
+> pagina tenuta sul PC fra due step —, nei passi 11–13, scritti con il suo codice; e nel passo 2 **lo script legge `killed`** nell'esito
+> della lettura sul PC (la 324 (b)). ***Dal 2026-12-28*** (373): **questa prova non è ancora passata, e si fa dopo il merge, da `main`** —
+> sul Mac e sul PC, sull'ultimo commit di `main` e non più del branch —, il 6 gennaio 2027 o il primo giorno con il PC.
+
+**Che cosa fa lo script, e che cosa fai tu.** Lo script gira sul Mac: lancia i comandi di `ela` del Mac, legge ELA dalla sua API e
+confronta ciò che si deve vedere. **Sul PC fai tutto tu**, in PowerShell, un comando per blocco: lo script te lo stampa e aspetta Invio
+(il tipo `pc`); ciò che si vede sul PC lo chiede al tuo occhio. **Lo script non legge né scrive il `.env`**, né del Mac né del PC, e non
+apre il database. Ogni `ela task run` ha un limite di 120 s; dove uno step deve poter andare sul PC il task nasce con `--privacy
+TRUSTED`. I suoi tipi: `pc`, `mano`, `occhio`, `comando`, `atteso`, e i suoi tre — **`batteria`**: lo script legge `pmset -g batt`, e il
+passo vuole il Mac staccato dalla corrente e la batteria almeno al 50 %; **`aspetta`**: lo script aspetta che lo step del task si chiuda
+sul nodo, entro 120 s; **`ferma`**: lo script lancia `ela task run` in sfondo e, appena lo step è preso dal PC, ferma il task lui. E,
+dal 2026-12-23, **`sonno`** (358): lo script legge dalle righe di `pmset` quanto ha dormito il Mac. Scrive tutto in `~/Downloads/prova-m13.11-<data>.txt`.
+
+***Dal 2026-12-15*** (le risposte 343–350 del revisore, dopo la prova del 15 dicembre). **Il sì e il no restano tuoi** (346): ai tipi
+**`sì`** e **`no`** lo script legge la domanda del task da ELA, ti stampa il comando con i due id veri — da copiare così com'è, senza
+segnaposto — e aspetta Invio; poi rilegge da ELA se la domanda ha avuto risposta, e **se è ancora in attesa te lo dice e richiede**, senza
+lanciare il comando dopo. Il comando lo lanci tu: lo script non lo dà. **Il tipo `schermo`** (349) stampa l'uscita dei suoi comandi sullo
+schermo e non nel file — il testo letto come te. **Dopo un FALLITO** (345) lo script non comincia il passo dopo: ti chiede se ripetere il
+passo con un task nuovo — fino al terzo giro — o fermare la prova. **E si riparte da un passo** (347):
+
+```
+uv run python scripts/prova_m13_11.py --dal-passo 7
+```
+
+I controlli a macchina del passo 1 girano sempre; il file dice da quale passo è partito, e che i passi prima non ci sono.
+
+***Dal 2026-12-28***, **prima di lanciare lo script porta il Mac su `main`**, un comando per volta, e poi riavvia `ela serve`: lo script
+guarda che il Mac sia uguale al suo branch su `origin`, e non quale branch sia. Il Mac e il PC vanno sullo stesso commit.
+
+```
+git switch main
+```
+
+```
+git pull --ff-only
+```
+
+```
+uv sync --locked
+```
+
+Poi la prova:
+
+```
+uv run python scripts/prova_m13_11.py
+```
+
+### 1. Prima, sul PC e sul Mac
+
+**La 312, prima del pull.** Sul PC, dalla cartella di ELA, conta le righe `ELA_NODE_NAME` del `.env`: il comando stampa un numero e
+niente del file. Da M13.11 il nome del nodo, se non lo scrivi, è il nome della macchina adattato (la riga dell'avvio lo dice); una riga
+che c'è resta tua.
+
+<!-- prova: 1.pc -->
+```
+(Select-String -Path .env -Pattern '^ELA_NODE_NAME=' | Measure-Object).Count
+```
+
+<!-- prova: 1.occhio -->
+```
+Il numero è quello che ti aspetti — 1 se hai scritto il nome del nodo, 0 se no?
+```
+
+<!-- prova: 1.pc -->
+```
+git fetch origin
+```
+
+<!-- prova: 1.pc -->
+```
+git checkout --detach origin/main
+```
+
+<!-- prova: 1.pc -->
+```
+uv sync --locked
+```
+
+<!-- prova: 1.mano -->
+```
+Scrivi tu, nel .env del PC, la riga ELA_NODE_BROWSER=1 e la riga ELA_BROWSER_PROFILE_DIR con la cartella del profilo di ELA sul PC, fuori dal repository e da OneDrive. Lo script non le legge.
+```
+
+**La firma del Chrome del PC**, come E0 della misura: prima del primo lancio.
+
+<!-- prova: 1.pc -->
+```
+Get-AuthenticodeSignature 'C:\Program Files\Google\Chrome\Application\chrome.exe' | Format-List Status, SignerCertificate
+```
+
+<!-- prova: 1.occhio -->
+```
+Lo stato è Valid e il firmatario è CN=Google LLC, O=Google LLC? Se no, ferma la prova qui: il Chrome del PC non è quello che ELA lancia.
+```
+
+<!-- prova: 1.pc -->
+```
+uv run python -m ela.cli node run
+```
+
+<!-- prova: 1.occhio -->
+```
+La riga dell'avvio del nodo dice il Chrome trovato, con la sua versione e il suo percorso, e la cartella del profilo di ELA con «Linked to an account» e «saved passwords» — la prima volta «not there yet»?
+```
+
+La riga non dice il nome del nodo — lo dice in una riga sua solo quando l'ha adattato dal nome della macchina (312) — né elenca i tool:
+il nome e `browser-read` lo script li legge dal registro dei dispositivi, qui sotto (348).
+
+Poi lo script controlla, e stampa **PASSATO** per ciascuno: il Mac è sull'ultimo commit del suo branch su `origin`,
+con l'albero pulito — che quel branch sia `main` lo guardi tu —; ELA risponde; **il PC è un nodo che dichiara `browser-read`** — lo dichiara solo il codice di M13.11 —, letto dal
+registro dei dispositivi; **nessuna policy viva** di una capability del browser, letta dall'API. **Se qualcosa manca, il passo 1 è SALTATO** con ciò
+che manca, e lo script si ferma lì.
+
+### 2. S1 — una lettura sul PC
+
+Stacca il Mac dalla corrente: con il Mac a batteria i pesi mandano lo step sul PC. Lo script lo legge da `pmset -g batt`, e non parte con
+la batteria sotto il 50 %.
+
+<!-- prova: 2.mano -->
+```
+Stacca il Mac dalla corrente, e lascialo staccato fino al passo 5.
+```
+
+<!-- prova: 2.batteria -->
+```
+il Mac a batteria, almeno al 50 %
+```
+
+<!-- prova: 2.comando -->
+```
+uv run ela task create "leggere una pagina sul PC" --privacy TRUSTED --json
+uv run ela task plan <id> --file docs/examples/browser-read.json
+uv run ela task run <id>
+```
+
+<!-- prova: 2.occhio -->
+```
+La riga reason di ela task run dice che lo step è assegnato al PC, con il suo nome?
+```
+
+<!-- prova: 2.aspetta -->
+```
+lo step si chiude sul PC
+```
+
+<!-- prova: 2.comando -->
+```
+uv run ela task run <id>
+```
+
+<!-- prova: 2.atteso -->
+```
+outcome        completed
+reason         —
+state          COMPLETED
+steps handled  —
+stopped step   —
+```
+
+Nessuna domanda: `browser.read` è LOW, e il sito è dichiarato. Il verdetto è preso sul PC, sulla pagina del PC. **E la chiusura sul PC
+non uccide niente**: lo script legge `killed` nell'esito dello step (la 324 (b)) — sul PC, in E2 e in E7, l'albero era `node.exe` e
+otto `chrome.exe`, e niente restava dopo la chiusura.
+
+<!-- prova: 2.uccisi -->
+```
+nessun processo ucciso dalla chiusura sul PC
+```
+
+### 3. S1 — un sito non dichiarato
+
+<!-- prova: 3.comando -->
+```
+uv run ela task create "un sito che non hai dichiarato" --privacy TRUSTED --json
+uv run ela task plan <id> --file docs/examples/browser-read-outside.json
+uv run ela task run <id>
+```
+
+<!-- prova: 3.atteso -->
+```
+outcome        denied
+reason         deny_by_decision: EXECUTING -> DENIED (targets ['example.org'] of browser.read are not within its scope (ela diagnostics shows it))
+state          DENIED
+steps handled  b4c2d7e1-5a3f-4b69-8d20-000000000002
+stopped step   —
+```
+
+### 4. S1 — un'azione sul PC
+
+<!-- prova: 4.batteria -->
+```
+il Mac a batteria, almeno al 50 %
+```
+
+<!-- prova: 4.comando -->
+```
+uv run ela task create "un modulo sul PC" --privacy TRUSTED --json
+uv run ela task plan <id> --file docs/examples/browser-act.json
+uv run ela task run <id>
+uv run ela approvals
+```
+
+<!-- prova: 4.occhio -->
+```
+La domanda nomina il PC, l'indirizzo per intero — https://httpbin.org/forms/post —, il campo e il click, e dice che ELA non ha aperto quella pagina su quella macchina?
+```
+
+<!-- prova: 4.sì -->
+```
+uv run ela task approve <id> --approval <approval-id>
+```
+
+<!-- prova: 4.comando -->
+```
+uv run ela task run <id>
+```
+
+<!-- prova: 4.aspetta -->
+```
+lo step si chiude sul PC
+```
+
+<!-- prova: 4.comando -->
+```
+uv run ela task run <id>
+```
+
+<!-- prova: 4.atteso -->
+```
+outcome        completed
+reason         —
+state          COMPLETED
+steps handled  —
+stopped step   —
+```
+
+### 5. S1 — con il tuo Chrome aperto sul PC
+
+Come in un giorno normale: il Chrome di ELA è un altro Chrome, su un'altra cartella, e non si attacca al tuo.
+
+<!-- prova: 5.mano -->
+```
+Apri il tuo Chrome sul PC, come lo usi di solito, e lascialo aperto.
+```
+
+<!-- prova: 5.batteria -->
+```
+il Mac a batteria, almeno al 50 %
+```
+
+<!-- prova: 5.comando -->
+```
+uv run ela task create "leggere con il Chrome di Tommaso aperto" --privacy TRUSTED --json
+uv run ela task plan <id> --file docs/examples/browser-read.json
+uv run ela task run <id>
+```
+
+<!-- prova: 5.aspetta -->
+```
+lo step si chiude sul PC
+```
+
+<!-- prova: 5.comando -->
+```
+uv run ela task run <id>
+```
+
+<!-- prova: 5.atteso -->
+```
+outcome        completed
+reason         —
+state          COMPLETED
+steps handled  —
+stopped step   —
+```
+
+<!-- prova: 5.occhio -->
+```
+Il tuo Chrome sul PC è ancora aperto, con le sue schede, e nessuna finestra di ELA è comparsa?
+```
+
+### 6. S2 — la finestra del login
+
+In una **seconda** finestra di PowerShell, dalla cartella di ELA, con il nodo che gira nella prima.
+
+<!-- prova: 6.pc -->
+```
+uv run python -m ela.cli node window https://news.ycombinator.com/login
+```
+
+<!-- prova: 6.occhio -->
+```
+Si è aperta la finestra del Chrome installato sulla pagina del login, con un profilo vuoto la prima volta, e nella finestra del nodo non è comparso niente?
+```
+
+**Il rifiuto mentre la cartella è tenuta**: con la finestra ancora aperta, in una **terza** finestra di PowerShell.
+
+<!-- prova: 6.pc -->
+```
+uv run python -m ela.cli node window https://news.ycombinator.com/login
+```
+
+<!-- prova: 6.occhio -->
+```
+La seconda finestra è rifiutata, con il codice d'uscita 1 e una frase che dice chi tiene la cartella — Google Chrome, la prima finestra —?
+```
+
+<!-- prova: 6.mano -->
+```
+Nella prima finestra entra nel sito con il tuo account, poi chiudi la finestra del Chrome.
+```
+
+### 7. S2 — una lettura come te, sul PC
+
+<!-- prova: 7.batteria -->
+```
+il Mac a batteria, almeno al 50 %
+```
+
+<!-- prova: 7.comando -->
+```
+uv run ela task create "leggere come me sul PC" --privacy TRUSTED --json
+uv run ela task plan <id> --file docs/examples/read-as-you-news-ycombinator.json
+uv run ela task run <id>
+uv run ela approvals
+```
+
+<!-- prova: 7.occhio -->
+```
+La domanda nomina il PC, e dice che ELA legge come te?
+```
+
+<!-- prova: 7.sì -->
+```
+uv run ela task approve <id> --approval <approval-id>
+```
+
+<!-- prova: 7.comando -->
+```
+uv run ela task run <id>
+```
+
+<!-- prova: 7.aspetta -->
+```
+lo step si chiude sul PC
+```
+
+<!-- prova: 7.comando -->
+```
+uv run ela task run <id>
+```
+
+<!-- prova: 7.atteso -->
+```
+outcome        completed
+reason         —
+state          COMPLETED
+steps handled  —
+stopped step   —
+```
+
+Il testo letto va **sullo schermo e non nel file** (349): è la pagina come la vede il tuo account.
+
+<!-- prova: 7.schermo -->
+```
+uv run ela task results <id>
+```
+
+<!-- prova: 7.occhio -->
+```
+Qui sopra, sullo schermo: il testo letto ha in alto il tuo nome utente e «logout»? Se in alto dice «login», il profilo del PC non è entrato nel sito: rispondi no.
+```
+
+### 8. S2 — un gesto come te, sul PC
+
+<!-- prova: 8.batteria -->
+```
+il Mac a batteria, almeno al 50 %
+```
+
+<!-- prova: 8.comando -->
+```
+uv run ela task create "un modulo come me sul PC" --privacy TRUSTED --json
+uv run ela task plan <id> --file docs/examples/act-as-you.json
+uv run ela task run <id>
+uv run ela approvals
+```
+
+<!-- prova: 8.occhio -->
+```
+La domanda nomina il PC, l'indirizzo per intero, il campo e il click, e dice che il gesto è fatto come te?
+```
+
+<!-- prova: 8.sì -->
+```
+uv run ela task approve <id> --approval <approval-id>
+```
+
+<!-- prova: 8.comando -->
+```
+uv run ela task run <id>
+```
+
+<!-- prova: 8.aspetta -->
+```
+lo step si chiude sul PC
+```
+
+<!-- prova: 8.comando -->
+```
+uv run ela task run <id>
+```
+
+<!-- prova: 8.atteso -->
+```
+outcome        completed
+reason         —
+state          COMPLETED
+steps handled  —
+stopped step   —
+```
+
+### 9. S2 — la domanda di uno step «as you» sul Mac nomina il Mac
+
+<!-- prova: 9.mano -->
+```
+Riattacca il Mac alla corrente.
+```
+
+<!-- prova: 9.comando -->
+```
+uv run ela task create "leggere come me sul Mac" --json
+uv run ela task plan <id> --file docs/examples/read-as-you-news-ycombinator.json
+uv run ela task run <id>
+uv run ela approvals
+```
+
+<!-- prova: 9.occhio -->
+```
+La domanda di questo task nomina il Mac, e non il PC?
+```
+
+<!-- prova: 9.no -->
+```
+uv run ela task deny <id> --approval <approval-id>
+```
+
+Il no: il passo non legge niente.
+
+### 10. La fermata — il «ferma» raggiunge il PC prima del punto
+
+Un `browser.act` sul PC, fermato **dopo che il PC l'ha preso e prima del suo primo gesto**: il PC chiede al Core prima di navigare e
+prima del gesto, e il Core dice che il task è finito. Lo script manda il «ferma» lui, appena lo step è preso.
+
+<!-- prova: 10.mano -->
+```
+Stacca di nuovo il Mac dalla corrente.
+```
+
+<!-- prova: 10.batteria -->
+```
+il Mac a batteria, almeno al 50 %
+```
+
+<!-- prova: 10.comando -->
+```
+uv run ela task create "un modulo fermato sul PC" --privacy TRUSTED --json
+uv run ela task plan <id> --file docs/examples/browser-act.json
+uv run ela task run <id>
+uv run ela approvals
+```
+
+<!-- prova: 10.occhio -->
+```
+La domanda nomina il PC e il modulo di httpbin.org?
+```
+
+<!-- prova: 10.sì -->
+```
+uv run ela task approve <id> --approval <approval-id>
+```
+
+<!-- prova: 10.ferma -->
+```
+lo step fermato senza aver agito: CANCELLED, execution.stopped, sul nodo che l'ha preso
+```
+
+Lo step è **CANCELLED** con `execution.stopped` — «the task was stopped before browser-act acted, on the node» —, e il nodo dell'errore
+è quello che l'ha preso: nessun gesto è partito sul PC. ***Dal 2026-12-15*** (344): lo script legge ciò che `GET /tasks/{id}/results`
+serve; il punto non raggiunto ELA lo scrive nei metadati del risultato, che l'API non serve. Se il PC ha agito prima del
+«ferma» — lo step COMPLETED —, il passo è **DA RIPETERE**: il «ferma» è arrivato tardi, non è un difetto di ELA.
+
+### 11. S4 — una pagina tenuta sul PC fra due step
+
+Il piano ha due step (`docs/examples/a-page-held-on-the-pc.json`): una lettura del modulo di httpbin.org, che **lascia la sua pagina**, e
+un gesto che **continua sulla stessa pagina**. Con il Mac a batteria la lettura va sul PC, e il PC tiene la pagina; il gesto va dove è
+la pagina, e la sua domanda nomina host e percorso che il PC ha detto. Il Mac è ancora staccato dal passo 10.
+
+<!-- prova: 11.batteria -->
+```
+il Mac a batteria, almeno al 50 %
+```
+
+<!-- prova: 11.comando -->
+```
+uv run ela task create "una pagina tenuta sul PC" --privacy TRUSTED --json
+uv run ela task plan <id> --file docs/examples/a-page-held-on-the-pc.json
+uv run ela task run <id>
+```
+
+<!-- prova: 11.aspetta -->
+```
+la lettura si chiude sul PC
+```
+
+<!-- prova: 11.pagina -->
+```
+la pagina tenuta sul PC, con la sua fine
+```
+
+<!-- prova: 11.comando -->
+```
+uv run ela task show <id>
+uv run ela task run <id>
+uv run ela approvals
+```
+
+<!-- prova: 11.occhio -->
+```
+La riga page di ela task show dice held on e il nome del PC, con un'ora; e la domanda del gesto nomina il PC e httpbin.org/forms/post, e dice che dov'è la pagina l'ha detto il nodo, e che il nodo lo verifica prima di agire?
+```
+
+<!-- prova: 11.sì -->
+```
+uv run ela task approve <id> --approval <approval-id>
+```
+
+<!-- prova: 11.comando -->
+```
+uv run ela task run <id>
+```
+
+<!-- prova: 11.aspetta -->
+```
+il gesto si chiude sul PC
+```
+
+<!-- prova: 11.comando -->
+```
+uv run ela task run <id>
+```
+
+<!-- prova: 11.atteso -->
+```
+outcome        completed
+reason         —
+state          COMPLETED
+steps handled  —
+stopped step   —
+```
+
+Il gesto ha agito **sulla pagina che la lettura aveva lasciato**: il nome `ELA prova 7432` è nella pagina dopo l'invio, e il verdetto è
+del PC.
+
+### 12. S4 — il nodo fermato fra due step
+
+Il nodo che riparte non ha le pagine del nodo di prima, e il suo annuncio le fa dimenticare al Core: il gesto che continua **fallisce al
+prossimo `ela task run`, prima della domanda**, con `browser.no_page_to_continue` — non aspetta per sempre.
+
+<!-- prova: 12.batteria -->
+```
+il Mac a batteria, almeno al 50 %
+```
+
+<!-- prova: 12.comando -->
+```
+uv run ela task create "una pagina persa fra due step" --privacy TRUSTED --json
+uv run ela task plan <id> --file docs/examples/a-page-held-on-the-pc.json
+uv run ela task run <id>
+```
+
+<!-- prova: 12.aspetta -->
+```
+la lettura si chiude sul PC
+```
+
+<!-- prova: 12.pagina -->
+```
+la pagina tenuta sul PC, con la sua fine
+```
+
+<!-- prova: 12.mano -->
+```
+Nella finestra del nodo sul PC premi Ctrl-C, e aspetta che il nodo sia uscito.
+```
+
+<!-- prova: 12.pc -->
+```
+uv run python -m ela.cli node run
+```
+
+<!-- prova: 12.occhio -->
+```
+Il nodo è ripartito, e la riga dell'avvio dice il Chrome trovato?
+```
+
+<!-- prova: 12.comando -->
+```
+uv run ela task run <id>
+```
+
+<!-- prova: 12.atteso -->
+```
+outcome        failed
+reason         fail: EXECUTING -> FAILED (browser.no_page_to_continue: the step continues on the page its task kept, and no machine holds it any more: browser-act has nothing to continue on, and no question is asked)
+state          FAILED
+steps handled  —
+stopped step   —
+```
+
+### 13. S4 — il Mac addormentato più di venti minuti con una pagina tenuta
+
+Con il Core irraggiungibile il PC tiene la pagina fino alla fine nominata, e **non esce** finché la tiene. Al ritorno del Mac il gesto
+che continua gira sulla stessa pagina.
+
+***Riscritto il 2026-12-15*** (350): **a batteria e con il coperchio chiuso questo Mac non dorme di filato**: si sveglia al buio
+(DarkWake) ogni 14–17 minuti, per pochi secondi — il 15 dicembre tre tratti di sonno, 17m04s, 13m59s e 16m55s, in 49 minuti di coperchio
+chiuso. Il comando qui sotto elenca solo le righe Sleep, DarkWake e Wake **da quando il passo è cominciato** (lo script mette l'ora al
+posto di `<dalle>`). **Che cosa il passo non prova**: se in un DarkWake il PC ha raggiunto il Core, non è misurato — e un PC che l'ha
+raggiunto ha ricominciato da capo il conto dei tentativi.
+
+***Dal 2026-12-23*** (358): **quanto ha dormito il Mac lo controlla lo script** dalle righe di `pmset`, non il tuo occhio. Vuole il
+coperchio chiuso più di venti minuti in tutto e **almeno un tratto di sonno sopra 14m50s**: è il tempo dopo il quale un nodo che non
+tiene nessuna pagina è uscito di sicuro — un nodo ancora acceso dopo un tratto così è rimasto per la pagina. Se il Mac si è svegliato
+troppo spesso il passo è DA RIPETERE, e non è un guasto di ELA. La notte del 15 dicembre bastava: 17m04s e 16m55s.
+
+<!-- prova: 13.batteria -->
+```
+il Mac a batteria, almeno al 50 %
+```
+
+<!-- prova: 13.comando -->
+```
+uv run ela task create "una pagina tenuta mentre il Mac dorme" --privacy TRUSTED --json
+uv run ela task plan <id> --file docs/examples/a-page-held-on-the-pc.json
+uv run ela task run <id>
+```
+
+<!-- prova: 13.aspetta -->
+```
+la lettura si chiude sul PC
+```
+
+<!-- prova: 13.pagina -->
+```
+la pagina tenuta sul PC, con la sua fine
+```
+
+<!-- prova: 13.mano -->
+```
+Chiudi il coperchio del Mac, e lascialo chiuso più di venti minuti in tutto. Il PC resta acceso, con il nodo. Poi riapri il coperchio e premi Invio.
+```
+
+<!-- prova: 13.comando -->
+```
+pmset -g log | awk -v da="<dalle>" '($1" "$2) >= da && ($4 == "Sleep" || $4 == "DarkWake" || ($4 == "Wake" && $5 != "Requests"))'
+```
+
+<!-- prova: 13.sonno -->
+```
+il coperchio chiuso più di venti minuti in tutto, e almeno un tratto di sonno sopra 14m50s
+```
+
+<!-- prova: 13.occhio -->
+```
+Sul PC la finestra del nodo è ancora aperta, con il nodo che gira — non è uscito?
+```
+
+<!-- prova: 13.comando -->
+```
+uv run ela task run <id>
+uv run ela approvals
+```
+
+<!-- prova: 13.occhio -->
+```
+La domanda del gesto nomina il PC e httpbin.org/forms/post?
+```
+
+<!-- prova: 13.sì -->
+```
+uv run ela task approve <id> --approval <approval-id>
+```
+
+<!-- prova: 13.comando -->
+```
+uv run ela task run <id>
+```
+
+<!-- prova: 13.aspetta -->
+```
+il gesto si chiude sul PC
+```
+
+<!-- prova: 13.comando -->
+```
+uv run ela task run <id>
+```
+
+<!-- prova: 13.atteso -->
+```
+outcome        completed
+reason         —
+state          COMPLETED
+steps handled  —
+stopped step   —
+```
+
+<!-- prova: 13.mano -->
+```
+Riattacca il Mac alla corrente. La prova è finita: ferma il nodo sul PC con Ctrl-C.
+```
 
 ## 41. Un sì che scade: la prova a mano di M4.3b
 

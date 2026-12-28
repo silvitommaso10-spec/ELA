@@ -9,6 +9,9 @@
   terminale, che al segnale svuota il gruppo di un comando.
   **ADR 0048** (M13.3): §8 si legge con il secondo predicato di ADR 0048 §6 — reclamata e scaduta, un tool non ripiazzabile si chiude `interrupted` e uno ripiazzabile si ripiazza; §11, «e nient'altro», con la settima chiave `success_conditions` di ADR 0048 §7; §14 con la terza risposta di ADR 0048 §7 e la tabella di ADR 0048 §12; §16 con le quattro risposte di ADR 0048 §11 per un file su un nodo; §18, «tredici storie», con la quattordicesima di ADR 0048 §7.
   **Riletta da ADR 0063 (M13.9)** il 2026-10-11: §11, il timeout di spegnimento rifiutato: non è la grazia entro cui la chiusura porta a riposo i browser — quello interromperebbe un handler che può essere avvisato, questa chiude un figlio che è stato avvisato e non è uscito —; e il gestore del segnale è di ELA, non quello che uvicorn installa (`docs/milestones/M13.4e.md`; ADR 0063, «Conseguenze»).
+  **Rivista da ADR 0075 (M13.11)** il 2026-12-10: §11, §16 — l'ordine di `browser.read` porta una chiave in più, `sites`, i nomi di host dei siti dichiarati, assente per ogni altra capability (ADR 0075 §5).
+  **Rivista da ADR 0080 (M13.11)** il 2026-12-10: §4 — la busta ha cinque forme: `stopped` e `unanswered`, da un tool che chiede prima del punto (ADR 0080 §2).
+  **Rivista da ADR 0082 (M13.11)** il 2026-12-10: §4, §9, §11, §12 — la busta dice `held`; il rinnovo di un'assegnazione consegnata è una lettura della stanza, senza scrittura; l'ordine dice `leaves` e `place`, e il `204` della fermata porta `ELA-Stopping`; una replica non registra una tenuta (ADR 0082 §2).
   **Rivista da ADR 0090 (M4.3b)** il 2026-12-27: §11 — un `run` può produrre `AssignmentRefusedError`, se l'ora del sì finisce fra la sua spesa e l'offerta; resta fuori dalla tabella (ADR 0090 §4).
 - **Data:** 2026-09-11
 - **Riferimenti spec:** §11, §14, §15, §16, §17, §20, §27, §32, §33, §56, §57, §63

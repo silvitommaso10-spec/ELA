@@ -27,6 +27,7 @@ from tests.docs.guided_ports import (
     GUIDED_PORTS,
     STEPS_PORTS,
 )
+from tests.docs.node_additions import added_members as node_members
 from tests.docs.steps_additions import added_members as steps_members
 from tests.docs.steps_additions import rewritten_rows
 from tests.docs.test_adr_composition import coded_routes, routes_after_0056
@@ -114,14 +115,24 @@ def test_the_tool_rows_are_the_running_tools() -> None:
 
     assert set(rows) == {BROWSER_READ, BROWSER_ACT}
     rows |= {capability: row for capability, row in rewritten_rows().items() if capability in rows}
+    # And the codes ADR 0080 §4 adds (M13.11, the stop): the rows stay as they were written.
+    from tests.docs.test_adr_the_page_held_on_a_node import added_codes as added_by_0082
+    from tests.docs.test_adr_the_stop_on_a_node import added_codes as added_by_0080
+    from tests.docs.test_adr_the_stop_on_a_node import added_numbers
+
+    added = {
+        name: added_by_0080().get(name, frozenset()) | added_by_0082().get(name, frozenset())
+        for name in {*added_by_0080(), *added_by_0082()}
+    }
     for tool in (BrowserReadTool, BrowserActTool):
         capability = BROWSER_READ if tool is BrowserReadTool else BROWSER_ACT
         _, class_name, name, idempotent, errors, numbers = rows[capability]
         assert class_name == tool.__name__
         assert name == ("browser-read" if tool is BrowserReadTool else "browser-act")
         assert (idempotent == "sì") is tool.idempotent
-        assert codes(errors) == tool.error_codes
-        assert codes(numbers) == tool.audit_numbers
+        assert codes(errors) | added.get(capability, frozenset()) == tool.error_codes
+        # And the numbers it adds (354), only for the tools that ask on a node.
+        assert codes(numbers) | added_numbers().get(capability, frozenset()) == tool.audit_numbers
 
 
 def test_the_verifier_rows_are_the_running_verifiers() -> None:
@@ -154,7 +165,8 @@ def test_the_port_row_is_the_running_port() -> None:
     0065 (M13.10) and ADR 0066 (M13.13) added after that."""
     line = next(line for line in adr_text().splitlines() if line.startswith("| `Browser` |"))
     here, later = frozenset(CODE.findall(line.split("|")[4])), added_members()["Browser"]
-    latest = steps_members()["Browser"] | files_members()["Browser"]
+    # And since M13.11, ADR 0075's (rewritten openly on 2026-12-10).
+    latest = steps_members()["Browser"] | files_members()["Browser"] | node_members()["Browser"]
 
     assert not here & later and not (here | later) & latest
     assert here | later | latest == frozenset(members(Browser))

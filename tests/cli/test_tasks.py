@@ -479,3 +479,20 @@ def test_an_error_with_no_message_shows_its_code_and_says_nothing_else() -> None
 
     assert "tool.refused" in shown
     assert "message" not in shown
+
+
+def test_the_page_of_a_task_is_said_where_it_is_and_until_when() -> None:
+    """M13.11, S4 (ADR 0082; point 13): held on a node until the end the room names, held on the
+    Core until the task ends, in use on a node — and nothing for a task that holds none."""
+    from ela.cli.tasks import page_words
+
+    node = "pc (0b9d2f6e)"
+
+    assert page_words({"machine": node, "until": "2026-12-11T10:00:00Z", "in_use": False}) == (
+        f"held on {node} until 2026-12-11T10:00:00Z"
+    )
+    assert page_words({"machine": None, "until": None, "in_use": False}) == (
+        "held on the Core until the end of the task"
+    )
+    assert page_words({"machine": node, "until": None, "in_use": True}) == f"in use on {node}"
+    assert page_words(None) is None

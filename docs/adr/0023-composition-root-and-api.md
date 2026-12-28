@@ -14,6 +14,7 @@
   **ADR 0049 §5 e §8** (M17.2b): la tabella delle rotte di §6 guadagna `GET /tasks/finished`, scritta nella tabella di ADR 0049; §5, il controllo dello schema all'avvio, guarda anche le colonne.
   **ADR 0058 §8 e §10** (M14.2): §6, `PLAN_IS_TEMPORARY` dice il vero di oggi — la rotta del piano a mano resta, e il Planner scrive i suoi da `POST /tasks/{task_id}/planning`, scritta nella tabella di ADR 0058.
   **Rivista da ADR 0078 (M7.1b)** il 2026-12-02: «Conseguenze», «nessun test apre un socket»: un test apre un socket verso i suoi ascolti, e non raggiunge nient'altro, nei limiti di ADR 0078 §5 (ADR 0078 §1).
+  **Rivista da ADR 0080 (M13.11)** il 2026-12-10: §10, il `409` di un rinnovo al tetto porta una terza chiave, `stopped`, dentro l'oggetto `error`: l'unico errore che ne ha una (ADR 0080 §1).
 - **Data:** 2026-09-07
 - **Riferimenti spec:** §12, §27, §30, §32, §33, §46, §47, §48, §54, §57, §58, §62, §65
 - **Milestone:** M8.1 (decisioni dell'utente del 2026-09-07: divisione approvata con la CLI

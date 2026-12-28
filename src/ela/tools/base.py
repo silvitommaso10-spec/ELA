@@ -17,12 +17,13 @@ from __future__ import annotations
 
 from abc import ABC, abstractmethod
 from collections.abc import Awaitable, Callable
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import datetime
 from typing import ClassVar
 
 from ela.domain import (
     CapabilityId,
+    DeviceId,
     ErrorMetadata,
     ExecutionId,
     ExecutionResult,
@@ -83,6 +84,9 @@ class Outcome:
     message: str = ""
     retryable: bool = False
     usage: ProviderUsage | None = None
+    details: JsonMapping = field(default_factory=dict)
+    """What of the failure a machine reads, for ``error.details`` (M13.11, 354): the closed words of
+    the code, never the user's content. Empty for every code that has none."""
 
     @property
     def succeeded(self) -> bool:
@@ -187,6 +191,7 @@ class Tool(ABC):
         arguments: JsonMapping,
         stop: TaskStop,
         named: JsonMapping | None = None,
+        sites: tuple[str, ...] | None = None,
     ) -> ExecutionResult:
         """Check the decision, act, and answer with a result whose status says how it went.
 
@@ -195,7 +200,9 @@ class Tool(ABC):
         :meth:`_decided` (M13.10, ADR 0065): what the question of this call named, with the yes."""
         started = self._clock.now()
         check_decision(decision, self._capability_id, started)
-        outcome = await self._decided(decision, arguments, stop, {} if named is None else named)
+        outcome = await self._decided(
+            decision, arguments, stop, {} if named is None else named, sites
+        )
         finished = self._clock.now()
         error = (
             None
@@ -205,6 +212,7 @@ class Tool(ABC):
                 message=outcome.message,
                 tool_name=self._name,
                 retryable=outcome.retryable,
+                details=outcome.details,
             )
         )
         return ExecutionResult(
@@ -231,7 +239,12 @@ class Tool(ABC):
         """
         return Prospect()
 
-    async def asserted(self, arguments: JsonMapping) -> Prospect:
+    async def asserted(
+        self,
+        arguments: JsonMapping,
+        task: TaskId | None = None,
+        machine: DeviceId | None = None,
+    ) -> Prospect:
         """What the call asserts, without looking at a machine (M13.3): nothing, unless a tool
         works on a path — the default of :meth:`prospect`, for its reason."""
         return Prospect()
@@ -272,6 +285,7 @@ class Tool(ABC):
         arguments: JsonMapping,
         stop: TaskStop,
         named: JsonMapping,
+        sites: tuple[str, ...] | None = None,
     ) -> Outcome:
         """The hook with the decision (M14.3, ADR 0060): the task and the step the call is for —
         and, since M13.10, what the question of the call named (ADR 0065).

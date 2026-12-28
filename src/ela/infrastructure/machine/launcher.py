@@ -26,6 +26,13 @@ Three ways of stopping to wait before that, and one way of stopping the group:
   would otherwise wait for the request until the timeout («La ripresa» of M13.2);
 * **a cancellation** of the caller: the same, and then the cancellation goes on.
 
+**A cancellation that comes while the program is starting waits for the launch to be over**, and
+then stops the group like any other (M13.2b). The program may be there already, with children of
+its own, and only the launch knows its number: the event loop, cancelled in its launch, kills the
+first process alone, and then waits for the pipes the others hold. Two limits, declared: a second
+cancellation meanwhile is not made to wait, so the group is emptied **after** the run has gone, if
+the loop goes on; and a loop that is torn down cancels the launch too, which is the case above.
+
 The breath ends as soon as the kernel knows no process of the group — asked with
 ``killpg(group, 0)`` —; otherwise ``SIGKILL`` follows, and the launcher waits for the group to be
 empty within :data:`EMPTY_SECONDS`. Past that bound a member is inside the kernel with ``SIGKILL``
@@ -120,8 +127,11 @@ class ProcessGroupLauncher:
             return Ran(Ending.STOPPED)
         loop = asyncio.get_running_loop()
         stdout, stderr = _Kept(command.head, command.tail), _Kept(command.head, command.tail)
-        try:
-            transport, watching = await loop.subprocess_exec(
+        # A task of its own, so that a cancellation of this run does not reach it; and one that
+        # starts here and not a turn of the loop later, because the tool has listened for the stop
+        # of its task just now, and between that and the ``fork`` nothing may come (ADR 0054 §3).
+        launching = asyncio.Task(
+            loop.subprocess_exec(
                 lambda: _Watching(loop, stdout, stderr),
                 *command.argv,
                 stdin=asyncio.subprocess.DEVNULL,
@@ -130,9 +140,18 @@ class ProcessGroupLauncher:
                 env=dict(command.environment),
                 cwd=command.folder,
                 start_new_session=True,
-            )
+            ),
+            loop=loop,
+            eager_start=True,
+        )
+        try:
+            transport, watching = await asyncio.shield(launching)
         except OSError as refused:
             return Ran(Ending.NOT_STARTED, failure=f"{type(refused).__name__}: {refused}")
+        except asyncio.CancelledError:
+            # Shielded too: who cancels again goes away at once, and the group is emptied anyway.
+            await asyncio.shield(_undo(launching, command.grace))
+            raise
         group = transport.get_pid()
         stopping = asyncio.ensure_future(self._stopping.wait())
         halted = asyncio.ensure_future(stop.stopped())
@@ -173,6 +192,22 @@ class ProcessGroupLauncher:
             stdout=stdout.captured(),
             stderr=stderr.captured(),
         )
+
+
+async def _undo(
+    launching: asyncio.Task[tuple[asyncio.SubprocessTransport, _Watching]], grace: float
+) -> None:
+    """The launch of a run that was cancelled meanwhile: once it is over, its group is emptied and
+    its pipes are closed. One the kernel refused left nothing to empty, and its refusal is read
+    here because nobody else will."""
+    await asyncio.wait({launching})
+    if launching.exception() is not None:
+        return
+    transport, watching = launching.result()
+    try:
+        await _stop(transport.get_pid(), watching, grace)
+    finally:
+        transport.close()
 
 
 async def _stop(group: int, watching: _Watching, grace: float) -> None:

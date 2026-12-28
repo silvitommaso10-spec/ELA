@@ -40,6 +40,8 @@ from typing import Final
 
 import pytest
 
+from tests.docs import test_changelog
+
 ROOT = Path(__file__).resolve().parents[2]
 ROADMAP = ROOT / "docs" / "ROADMAP.md"
 SPEC = ROOT / "docs" / "spec" / "ELA_spec.md"
@@ -54,7 +56,8 @@ PARTS_WITH_ENTRIES: Final = (STAGES, OUTSIDE)
 
 MILESTONE_ID = re.compile(r"\bM\d+\.\d+[a-z]?\b")
 ENTRY_START: Final = "- `M"
-ENTRY = re.compile(r"^- `(M\d+\.\d+[a-z]?)` — (\S+) — (.+)$")
+ENTRY = re.compile(r"^- `(M\d+\.\d+[a-z]?)` — (In corso|\S+) — (.+)$")
+"""The state between the two dashes is whole: «In corso» is the one of two words (decision 374)."""
 STAGE = re.compile(r"^### Tappa (\d+) — .+$")
 ROW = re.compile(r"^\| `(M\d+\.\d+[a-z]?)` \| (.+?) \| .+? \| (.+?) \|$")
 SECTION = re.compile(r"§(\d+)")
@@ -454,6 +457,38 @@ def test_a_stage_skipped_or_a_count_that_does_not_start_at_one_is_seen() -> None
     assert not numbered_without_gaps([2, 1])
     assert not numbered_without_gaps([])
     assert numbered_without_gaps([1, 2, 3])
+
+
+def test_a_state_of_two_words_is_read_whole_and_a_piece_of_it_is_wrong() -> None:
+    """«In corso», which the template offers and M13.11 is the first to bring into ``main``
+    (decision 374): the line is an entry, and «In» beside it is not the state of its document."""
+    whole = "## Le tappe\n\n### Tappa 1 — Una\n\n- `M1.1` — In corso — Il primo\n"
+    document = {"M1.1": Document("In corso", "Il primo")}
+
+    assert malformed(whole) == []
+    assert entries(whole) == [Entry("M1.1", "In corso", "Il primo", 1)]
+    assert wrong_beside(entries(whole), document, []) == {}
+    assert wrong_beside(entries(whole.replace("In corso", "In")), document, []) == {
+        "M1.1": (("In", "Il primo"), ("In corso", "Il primo"))
+    }
+
+
+def test_every_state_the_template_offers_is_read_whole_by_the_three_who_read_it(
+    generator: ModuleType, tmp_path: Path
+) -> None:
+    """The generator of STATO, the changelog and this file: a state of two words the template gained
+    tomorrow would be cut by one of them, and this is where it is seen."""
+    offered = test_changelog.template_states()
+    assert "In corso" in offered
+    path = tmp_path / "docs" / "milestones" / "M1.1.md"
+    path.parent.mkdir(parents=True)
+    for state in offered:
+        path.write_text(f"# M1.1 — Uno\n\n- **Stato:** **{state}** il 2026\n", encoding="utf-8")
+        (read,) = generator.milestones(tmp_path)
+        written = ENTRY.match(f"- `M1.1` — {state} — Uno")
+
+        assert read.state == test_changelog.state_of(path) == state
+        assert written is not None and written.group(2) == state
 
 
 def test_a_section_the_spec_does_not_have_or_no_section_at_all_is_seen() -> None:

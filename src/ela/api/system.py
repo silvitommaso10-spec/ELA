@@ -114,6 +114,8 @@ async def diagnostics(request: Request, ela: ElaDep) -> DiagnosticsOut:
             for spec in ela.capabilities.specs()
             if spec.scoped_arguments or spec.scope
         },
+        # The boundary a read on a node carries in its order (M13.11, ADR 0075 §5).
+        node_reads_within=tuple(ela.settings.browser.sites),
         perception=PerceptionSummaryOut(
             enabled=ela.settings.perception.perception_enabled,
             watching=ela.settings.perception.loop_enabled,

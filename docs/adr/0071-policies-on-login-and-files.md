@@ -26,6 +26,7 @@
   ELA ha rifiutato la nascita con `vault.no_entry`, senza creare niente e senza mostrare l'id. **Le «Righe riviste» di
   questo ADR hanno il loro marchio** sulle righe «Stato:» di ADR 0062, 0063, 0066 e 0068.
   **Rivista da ADR 0074 (M13.17)** il 2026-11-19: §4, §7 — i posti protetti anche ai verifier; la riga `fs.no_answer` della spesa (ADR 0074 §5, §7).
+  **Rivista da ADR 0075 (M13.11)** il 2026-12-10: §2 — la tabella del predicato del suo giorno, senza il gap `ON_A_NODE`; e `POLICY_VERSION`, che passa a `v0.6` (ADR 0075 §1).
 - **Data:** 2026-11-17
 - **Riferimenti spec:** §19, §29, §30, §33, §57, §59, §65
 - **Milestone:** [M13.15](../milestones/M13.15.md)

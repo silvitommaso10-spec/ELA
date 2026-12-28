@@ -79,6 +79,7 @@ import os
 import re
 import shutil
 import signal
+import tempfile
 import weakref
 from collections.abc import Awaitable, Callable, Coroutine, Mapping, Sequence
 from dataclasses import dataclass, field, replace
@@ -101,6 +102,9 @@ from playwright.async_api import (
 from playwright.async_api import Error as PlaywrightError
 from playwright.async_api import TimeoutError as PlaywrightTimeout
 
+from ela.infrastructure.machine.chrome import REPARSE_POINT, launchable
+from ela.infrastructure.machine.job import WindowsJob
+from ela.infrastructure.machine.windows import POWERSHELL, encoded, spawn_powershell
 from ela.ports import (
     DOWNLOAD_GESTURE,
     NAVIGATION,
@@ -174,6 +178,35 @@ LEFT: Final = "closing left unfinished"
 """What the line of a kill names beside the processes, for a closing that had not ended even once
 what it waited for was killed: left to the loop, and nothing of ELA's close waits for it (M13.9d,
 decision 93)."""
+UNREAD: Final = "members not read"
+"""What the line of a kill on Windows names when the members of the job could not be read in time:
+the kill goes on, and says it does not know whom (M13.11, ADR 0075 §8)."""
+MEMBERS_SECONDS: Final = 2.0
+"""How long the members of a job are read before the kill goes on without their names: inside the
+limit of ADR 0072 §1."""
+FOLDERS_SECONDS: Final = 10.0
+"""How long the reading of the browser's temporary folder may take: a script of PowerShell."""
+TEMPORARY_FOLDER: Final = r"""$ProgressPreference = 'SilentlyContinue'
+$ErrorActionPreference = 'Stop'
+try {
+  Get-CimInstance Win32_Process -Filter "ParentProcessId={driver}" | ForEach-Object {
+    if ($_.Name -eq 'chrome.exe' -and $_.CommandLine -match '--user-data-dir=(?:"([^"]+)"|(\S+))') {
+      $folder = if ($Matches[1]) { $Matches[1] } else { $Matches[2] }
+      [Console]::Out.WriteLine("$($_.ProcessId)`t$folder")
+    }
+  }
+} catch {
+  [Console]::Error.WriteLine($_.Exception.Message)
+  exit 1
+}
+"""
+"""**The browser's temporary folder, read from its main process alone** (M13.11, ADR 0075 §8; the
+adversary of S1 of the third part, 6): the process the driver started — parentage —, named
+``chrome.exe``, and only its folder and its number leave PowerShell: never a command line, never
+in a log. A renderer that rewrote its own line points nowhere: it is not the driver's child."""
+KILLS_KEPT: Final = 64
+"""How many openings' kills the adapter keeps for whoever has not read them yet (M13.11, ADR 0075
+§7): a bound, so a kill nobody reads — the verifier's look on the Core — does not stay forever."""
 DRIVER: Final = "node"
 """What a driver is called when ELA says it killed one: the binary Playwright starts it with. Said
 by the adapter, which started it, and **not read from** ``ps``: a Linux kernel calls that process
@@ -232,6 +265,9 @@ class _Run:
     ended within the limit."""
 
     drivers: list[asyncio.subprocess.Process] = field(default_factory=list)
+    opening: str = ""
+    """The name of the opening this member is part of, when it is one (M13.11, ADR 0075 §7): what
+    its limit kills is written under it."""
 
 
 _RUN: contextvars.ContextVar[_Run | None] = contextvars.ContextVar("ela_browser_run", default=None)
@@ -322,6 +358,9 @@ class _Open:
     """Held by a task between two of its steps (M13.10, ADR 0065 §3): the look does not close it,
     and no deadline of this adapter's does — whoever holds it closes it."""
     tasks: set[asyncio.Task[None]] = field(default_factory=set)
+    opening: str = ""
+    """The name the tool chose for this opening (M13.11, ADR 0075 §7): what its closings kill is
+    written under it."""
     navigation: asyncio.Event | None = None
     """The last navigation the main frame asked for (``Page.frameRequestedNavigation``), set when
     the main frame stops loading (``Page.frameStoppedLoading``): measured on 2026-11-03 on the two
@@ -349,6 +388,13 @@ class PlaywrightBrowser:
     ``BROWSER_CLOSE_GRACE_SECONDS``, and no number of its own lives here. ``killed`` is told the
     names of what a closing that passed it killed — the composition says them where ELA's close
     says its own.
+
+    ``executable`` is **the installed Chrome of a Windows node** (M13.11, ADR 0075 §2): launched by
+    ``executable_path`` — exactly the file the node looked at, never a ``channel`` —, with
+    ``chromium_sandbox`` (answer 272: measured by «E2 senza account» and «E7 S1 tutto insieme»), and
+    :meth:`installed` is the look at that file. ``None`` — the Core, and a node that is not
+    Windows — is the Chrome Headless Shell of the lock, as before. ``ignore_default_args`` is never
+    passed: it would take away the ``--user-data-dir`` Playwright gives every launch.
     """
 
     def __init__(
@@ -360,9 +406,11 @@ class PlaywrightBrowser:
         system: str,
         closing: float,
         killed: Callable[[tuple[str, ...]], None] = _nobody_is_told_of_a_kill,
+        executable: Path | None = None,
     ) -> None:
         self._stopping = stopping
         self._system = system
+        self._chrome = executable
         self._environment: dict[str, str | float | bool] = dict(environment)
         self._kept = kept
         self._limit = closing
@@ -380,18 +428,30 @@ class PlaywrightBrowser:
         """The waits that give a closing, or a cancelled member, its limit (M13.9d): apart from
         :attr:`_closing`, which holds what closes something — a close of the profile waits for
         that, and a wait for a limit is not a closing."""
+        self._jobs: dict[int, WindowsJob] = {}
+        """**The job of each driver, on Windows** (M13.11, ADR 0075 §8): made when the driver
+        starts and before the browser is launched, so every process of the browser is born
+        inside; closed only once the driver has ended."""
+        self._kills: dict[str, list[str]] = {}
+        """**What the closings of each opening killed, under its name** (M13.11, ADR 0075 §7):
+        the tool that chose the name reads it, and takes it away, with :meth:`killed_under` — the
+        names of the processes, never a command line nor a path."""
         self._doomed: dict[int, asyncio.Future[None]] = {}
         """The drivers a kill of this adapter is ending now, by pid: a second kill waits for the
         first, and never kills or names them twice."""
 
     def _launch(self) -> dict[str, Any]:
-        return {
+        launched: dict[str, Any] = {
             "headless": True,
             "env": self._environment,
             "handle_sigint": False,
             "handle_sigterm": False,
             "handle_sighup": False,
         }
+        if self._chrome is not None:
+            launched["executable_path"] = str(self._chrome)
+            launched["chromium_sandbox"] = True
+        return launched
 
     def _refuse_if_stopping(self) -> None:
         if self._stopping.is_set():
@@ -437,21 +497,27 @@ class PlaywrightBrowser:
         work: Coroutine[Any, Any, None],
         drivers: Callable[[], Sequence[asyncio.subprocess.Process]],
         swept: Callable[[], None] | None = None,
+        opening: str | None = None,
     ) -> asyncio.Task[None]:
         """**A closing with its limit** (M13.9d, ADR 0072): ``work`` carried (:meth:`_carried`),
         and the wait that gives it its limit **from its start** — a closing nobody cancels has one
         too. Past the limit ``drivers`` are killed with what they started, and ``swept`` takes away
         from the disk what the closing would have. Returns that wait: it ends when the closing
-        does, or when the limit has done its part."""
-        return self._limited_by(self._carried(work), drivers, swept)
+        does, or when the limit has done its part. ``opening`` is the name its kills are written
+        under — by default the opening of the member running now, if it is one (M13.11)."""
+        if opening is None:
+            run = _RUN.get()
+            opening = "" if run is None else run.opening
+        return self._limited_by(self._carried(work), drivers, swept, opening)
 
     def _limited_by(
         self,
         task: asyncio.Task[Any],
         drivers: Callable[[], Sequence[asyncio.subprocess.Process]],
         swept: Callable[[], None] | None = None,
+        opening: str = "",
     ) -> asyncio.Task[None]:
-        waiting = _outside_any_run(self._limited(task, drivers, swept))
+        waiting = _outside_any_run(self._limited(task, drivers, swept, opening))
         self._limits.add(waiting)
         waiting.add_done_callback(self._limits.discard)
         return waiting
@@ -475,7 +541,7 @@ class PlaywrightBrowser:
             if task.done() and not task.cancelled():
                 return task.result()
             task.cancel()
-            await asyncio.shield(self._limited_by(task, lambda: run.drivers))
+            await asyncio.shield(self._limited_by(task, lambda: run.drivers, opening=run.opening))
             raise
 
     async def _limited(
@@ -483,6 +549,7 @@ class PlaywrightBrowser:
         task: asyncio.Future[Any],
         drivers: Callable[[], Sequence[asyncio.subprocess.Process]],
         swept: Callable[[], None] | None,
+        opening: str = "",
     ) -> None:
         """**The limit** (M13.9d, ADR 0072). ``task`` is waited for at most the limit; past it:
 
@@ -492,7 +559,8 @@ class PlaywrightBrowser:
         3. ``task`` is waited for at most the limit again — and past that it is **left**:
            cancelled, out of :attr:`_closing`, and named beside what was killed (:data:`LEFT`).
 
-        What was killed, and what was left, is told — once."""
+        What was killed, and what was left, is told — once; and **written under** ``opening``,
+        when the closing is of one (M13.11, ADR 0075 §7), for the tool that chose the name."""
         await asyncio.wait({task}, timeout=self._limit)
         if not task.done() and self._stopping.is_set():
             # ELA is stopping: its own close kills what is left, past its grace, and says it as its
@@ -500,6 +568,14 @@ class PlaywrightBrowser:
             await asyncio.wait({task})
         if task.done():
             _collected(task)
+            if self._system == "Windows":
+                # The jobs of a healthy closing, closed once their drivers ended (S1, 3); what is
+                # still alive in them is a kill, said with the others below.
+                left = await self._healthy_end(drivers())
+                if left:
+                    self._say_killed(left)
+                    if opening:
+                        self._kills.setdefault(opening, []).extend(left)
             return
         killed = await self._kill_these(drivers())
         if swept is not None:
@@ -515,6 +591,19 @@ class PlaywrightBrowser:
             killed = (*killed, LEFT)
         if killed:
             self._say_killed(killed)
+            if opening:
+                self._kills.setdefault(opening, []).extend(killed)
+                # Bounded (M13.11): the kill of the verifier's look comes after the tool has read
+                # its own, and on the Core nobody reads that one again — it is said on the error
+                # stream as every kill of a closing. The oldest names go first.
+                while len(self._kills) > KILLS_KEPT:
+                    del self._kills[next(iter(self._kills))]
+
+    async def killed_under(self, opening: str) -> tuple[str, ...]:
+        """What the closings of the opening named ``opening`` killed — and taken away: the tool
+        reads it once, in a ``finally``, cancelled or not (M13.11, ADR 0075 §7). Two openings never
+        share it: each reads its own name."""
+        return tuple(self._kills.pop(opening, ()))
 
     def _say_killed(self, names: tuple[str, ...]) -> None:
         """Tell who the composition said what a closing that passed its limit killed. **A
@@ -549,7 +638,24 @@ class PlaywrightBrowser:
             await _quietly(playwright.stop)
             raise BrowserFailed("the process of the browser's driver cannot be read")
         _used(process)
+        if self._system == "Windows":
+            await self._jobbed(process, playwright)
         return playwright, process
+
+    async def _jobbed(self, process: asyncio.subprocess.Process, playwright: Playwright) -> None:
+        """The driver into a job of its own, before the browser is launched (S1, 3): what the
+        browser starts is born inside, and nothing leaves it. A driver that cannot be put there is
+        ended — ``TerminateProcess`` on the handle asyncio holds — and nothing is launched."""
+        try:
+            job = await asyncio.to_thread(_a_job_for, process.pid)
+        except OSError as refused:
+            with contextlib.suppress(ProcessLookupError):
+                process.kill()
+            await _quietly(playwright.stop)
+            raise BrowserFailed(
+                f"the browser's driver could not be put in a job of its own ({refused})"
+            ) from None
+        self._jobs[process.pid] = job
 
     def _driver_pids(self) -> list[int]:
         """The drivers this adapter started that have not ended, by pid."""
@@ -612,7 +718,9 @@ class PlaywrightBrowser:
 
     async def _killing(self, drivers: Sequence[asyncio.subprocess.Process]) -> tuple[str, ...]:
         """The kill itself: a driver is ELA's child and its end is an event; a browser is its
-        driver's, and is asked of the kernel."""
+        driver's, and is asked of the kernel. **On Windows, the job** (S1, 3)."""
+        if self._system == "Windows":
+            return await self._killing_the_jobs(drivers)
         table = await _processes()
         doomed: list[tuple[int, str]] = []
         for driver in drivers:
@@ -635,6 +743,91 @@ class PlaywrightBrowser:
                 await asyncio.to_thread(shutil.rmtree, folder, True)
         return tuple(name for _, name in doomed)
 
+    async def _killing_the_jobs(
+        self, drivers: Sequence[asyncio.subprocess.Process]
+    ) -> tuple[str, ...]:
+        """**The kill on Windows** (M13.11, ADR 0075 §8): for each driver, its members read by
+        name — within :data:`MEMBERS_SECONDS`, and a reading that does not come back says
+        :data:`UNREAD` and does not stop the kill —, the browser's temporary folder read from its
+        main process, then ``TerminateJobObject``; a driver that never entered its job — an
+        abandoned start — is ended on the handle asyncio holds. Returns once the jobs are empty, or
+        :data:`GONE_SECONDS` passed; the folders go then, and the handles once each driver ended."""
+        names: list[str] = []
+        folders: list[Path] = []
+        for driver in drivers:
+            job = self._jobs.get(driver.pid)
+            if job is None:
+                with contextlib.suppress(ProcessLookupError):
+                    driver.kill()
+                names.append(DRIVER)
+                continue
+            members: tuple[Any, ...] = ()
+            try:
+                members = await asyncio.wait_for(asyncio.to_thread(job.members), MEMBERS_SECONDS)
+                names.extend(member.name for member in members)
+            except (OSError, TimeoutError):
+                names.append(UNREAD)
+            folders.extend(await _temporary_of(driver.pid, {member.pid for member in members}))
+            with contextlib.suppress(OSError):
+                job.terminate()
+        for driver in drivers:
+            await driver.wait()
+        await self._emptied([self._jobs[one.pid] for one in drivers if one.pid in self._jobs])
+        for driver in drivers:
+            self._release(driver)
+        for folder in folders:
+            await asyncio.to_thread(shutil.rmtree, folder, True)
+        return tuple(names)
+
+    async def _emptied(self, jobs: Sequence[WindowsJob]) -> None:
+        """Wait until no process of ``jobs`` is alive, for no longer than :data:`GONE_SECONDS`."""
+        deadline = asyncio.get_running_loop().time() + GONE_SECONDS
+        while asyncio.get_running_loop().time() < deadline:
+            try:
+                if all(job.active() == 0 for job in jobs):
+                    return
+            except OSError:
+                return
+            await asyncio.sleep(LOOK_SECONDS)
+
+    def _release(self, driver: asyncio.subprocess.Process) -> None:
+        """Close the job of an ended driver: **never before the driver's end** — closing it after
+        ``_shut`` and before the driver left would turn a healthy closing into a kill (ADR 0070
+        §4: the driver alive 20.5–37.6 ms after ``_shut``)."""
+        job = self._jobs.pop(driver.pid, None)
+        if job is not None:
+            job.close()
+
+    async def _healthy_end(self, drivers: Sequence[asyncio.subprocess.Process]) -> tuple[str, ...]:
+        """**After a healthy closing on Windows** (S1, 3): each driver awaited to its end, its job
+        read — a member still alive after a healthy closing **is a kill**, said as the others
+        (ADR 0072 §5) —, then closed."""
+        names: list[str] = []
+        for driver in drivers:
+            job = self._jobs.get(driver.pid)
+            if job is None:
+                continue
+            with contextlib.suppress(TimeoutError):
+                await asyncio.wait_for(driver.wait(), GONE_SECONDS)
+            # **What leaves by itself within the grace is no kill** (M13.11, answer 324 (c); ADR
+            # 0075 §8, revised): Chrome starts programs of its own, and the job waits the grace of
+            # the adapter for them before it reads who is left.
+            await emptied_by_itself(job, self._limit)
+            try:
+                left = await asyncio.wait_for(asyncio.to_thread(job.members), MEMBERS_SECONDS)
+            except (OSError, TimeoutError):
+                left = ()
+            if left or driver.returncode is None:
+                names.extend(member.name for member in left)
+                if driver.returncode is None:
+                    names.append(DRIVER)
+                with contextlib.suppress(OSError):
+                    job.terminate()
+                await driver.wait()
+                await self._emptied([job])
+            self._release(driver)
+        return tuple(names)
+
     async def _dropped(self, token: str, playwright: Playwright) -> None:
         """What an opening started and will not hand over: the page, if it reached the table, and
         the driver in any case."""
@@ -652,8 +845,12 @@ class PlaywrightBrowser:
 
     async def installed(self) -> bool:
         """Whether the shell's executable is where Playwright would launch it from: a look at a
-        file, and nothing started — the launch that does the work says the rest."""
+        file, and nothing started — the launch that does the work says the rest. **With an
+        installed Chrome** (M13.11), the look at that file: there, a file, neither a link nor a
+        reparse point (:func:`~ela.infrastructure.machine.chrome.launchable`)."""
         self._refuse_if_stopping()
+        if self._chrome is not None:
+            return await asyncio.to_thread(launchable, self._chrome) is None
         folder = shell_folder(os.environ, self._system)
         if folder is None:
             raise BrowserUnsupported(self._system)
@@ -663,7 +860,16 @@ class PlaywrightBrowser:
         )
 
     @_guarded
-    async def open(self, address: str, allowed: Callable[[str], bool], stop: TaskStop) -> Opened:
+    async def open(
+        self,
+        address: str,
+        allowed: Callable[[str], bool],
+        stop: TaskStop,
+        opening: str = "",
+    ) -> Opened:
+        run = _RUN.get()
+        if run is not None:
+            run.opening = opening
         self._refuse_if_stopping()
         self._watch()
         # In flight from here to its end, whatever the end: the stop does not call itself done
@@ -671,7 +877,7 @@ class PlaywrightBrowser:
         self._opening += 1
         self._settled.clear()
         try:
-            return await self._opened(address, allowed, stop)
+            return await self._opened(address, allowed, stop, opening)
         finally:
             self._opening -= 1
             if not self._opening:
@@ -683,6 +889,7 @@ class PlaywrightBrowser:
         driver: asyncio.subprocess.Process,
         token: str,
         allowed: Callable[[str], bool],
+        opening: str = "",
     ) -> _Open:
         """A page of a browser just started, in the table under ``token``, **and nothing asked of
         any site yet**: its gate on and proved, the door of its downloads closed and telling, the
@@ -733,21 +940,27 @@ class PlaywrightBrowser:
             driver,
             ended,
             documents,
+            opening=opening,
         )
         self._pages[token] = made
         await self._navigations_of(made)
         return made
 
-    async def _opened(self, address: str, allowed: Callable[[str], bool], stop: TaskStop) -> Opened:
+    async def _opened(
+        self, address: str, allowed: Callable[[str], bool], stop: TaskStop, opening: str = ""
+    ) -> Opened:
         playwright, driver = await self._driver()
         token = uuid4().hex
         try:
-            made = await self._made(playwright, driver, token, allowed)
+            made = await self._made(playwright, driver, token, allowed, opening)
             page, gate, refused = made.page, made.gate, made.refused
             # The last instant before the site sees anything (M6.3c, ADR 0054 §3): a stopped task
             # leaves here with ToolStopped, and the page and its browser are closed below. **No
             # use of the page stands between the check of the gate and this navigation**
-            # (ADR 0064 §3).
+            # (ADR 0064 §3). **Asked right before it** (M13.11, the stop; ADR 0080): on the Core
+            # the wait is already done, on a node it is the question to the Core — here and not in
+            # the tool, so that no await of ELA's stands between the answer and the listening.
+            await stop.asked(NAVIGATION)
             stop.listen(NAVIGATION)
             # And ELA's own stop, looked at again now that the page is in the table (M13.4c): a
             # stop raised while the browser was starting woke the task that closes every page
@@ -1298,7 +1511,9 @@ class PlaywrightBrowser:
         if opened.kept is not None and opened.kept is not asyncio.current_task():
             opened.kept.cancel()
         _used(opened.driver)
-        await asyncio.shield(self._closed(_shut(opened), lambda: [opened.driver]))
+        await asyncio.shield(
+            self._closed(_shut(opened), lambda: [opened.driver], opening=opened.opening)
+        )
 
 
 UNJUDGED: Final = "the boundary could not be asked about a request of the page: nothing was sent"
@@ -1780,6 +1995,49 @@ async def _shut(opened: _Open) -> None:
     await _quietly(opened.playwright.stop)
 
 
+def _a_job_for(pid: int) -> WindowsJob:
+    """A job of its own for the process ``pid``, which enters it: the driver of an opening."""
+    job = WindowsJob()
+    try:
+        job.assign(pid)
+    except OSError:
+        job.close()
+        raise
+    return job
+
+
+async def _temporary_of(driver: int, members: set[int]) -> list[Path]:
+    """The temporary folder of the browser the driver ``driver`` launched, read from **its main
+    process alone** — the driver's child named ``chrome.exe`` (:data:`TEMPORARY_FOLDER`), and a
+    member of the job read just before —, **kept only if** it is one of Playwright's temporary
+    profiles, a folder and not a reparse point, **whose parent is the driver's** ``TEMP``. Nothing
+    is ever taken away that somebody chose (M13.11, ADR 0075 §8)."""
+    argv = [POWERSHELL, "-NoProfile", "-NonInteractive", "-EncodedCommand"]
+    argv.append(encoded(TEMPORARY_FOLDER.replace("{driver}", str(int(driver)))))
+    try:
+        code, said = await spawn_powershell(argv, FOLDERS_SECONDS)
+    except OSError:
+        return []
+    if code != 0:
+        return []
+    temporary = Path(tempfile.gettempdir()).resolve()
+    found: list[Path] = []
+    for line in said.splitlines():
+        pid, _, folder = line.partition("\t")
+        if not pid.strip().isdigit() or int(pid) not in members or not folder:
+            continue
+        path = Path(folder.strip())
+        try:
+            seen = os.lstat(path)
+        except OSError:
+            continue
+        if getattr(seen, "st_file_attributes", 0) & REPARSE_POINT or not path.is_dir():
+            continue
+        if path.name.startswith(TEMPORARY_PROFILE) and path.parent.resolve() == temporary:
+            found.append(path)
+    return found
+
+
 async def _stopped_once_started(starting: asyncio.Task[Playwright]) -> None:
     """Stop the driver an abandoned opening was starting, once its start has ended."""
     try:
@@ -1915,3 +2173,21 @@ async def _quietly(close: Callable[[], Awaitable[None]]) -> None:
     (M5), and what cannot be closed any more is closed."""
     with contextlib.suppress(Exception):  # noqa: BLE001 — whatever it raises, it is not running
         await close()
+
+
+async def emptied_by_itself(job: Any, seconds: float) -> None:
+    """**Wait until** ``job`` **is empty by itself**, for no longer than ``seconds`` — the grace of
+    a closing (M13.11, answer 324 (c); ADR 0075 §8, revised on 2026-12-11). Measured on the runner
+    (giro 48697107648): at the first launch of the installed Chrome its main process starts
+    ``os_update_handler.exe --force-install`` on its own, about fifteen seconds after the launch,
+    and it ends by itself 0.39 s later, code 0; a healthy closing that came in between read it
+    alive, and killed it. **What is still there past the grace is a kill**, said with its name. A
+    reading that fails ends the wait: the kill reads the members again."""
+    deadline = asyncio.get_running_loop().time() + seconds
+    while asyncio.get_running_loop().time() < deadline:
+        try:
+            if job.active() == 0:
+                return
+        except OSError:
+            return
+        await asyncio.sleep(LOOK_SECONDS)

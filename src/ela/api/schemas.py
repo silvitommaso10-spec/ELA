@@ -31,6 +31,7 @@ from pydantic import (
 
 from ela.audit.chain import ChainSummary
 from ela.domain import (
+    NODE_NAME_PATTERN,
     Actor,
     Approval,
     ApprovalStatus,
@@ -81,6 +82,7 @@ from ela.domain import (
     is_text,
 )
 from ela.executive import ASKED, REPORTABLE, Delivery, Envelope, Verdict, check_envelope
+from ela.ports import Unanswered
 from ela.tasks.graph import GraphState
 
 __all__ = [
@@ -434,6 +436,8 @@ class TaskDetail(TaskOut):
     no_plan: str | None = None
     """The model's reason for writing no plan, read from the planning task's result — the private
     store, never the audit (ADR 0021 §7)."""
+    page: TaskPageOut | None = None
+    """The page the task keeps between two of its steps, or uses (M13.11, S4); ``None``: none."""
 
     @classmethod
     def of_graph(
@@ -447,6 +451,7 @@ class TaskDetail(TaskOut):
         planning_task_id: UUID | None = None,
         no_plan: str | None = None,
         policies: Mapping[UUID, UUID] | None = None,
+        page: TaskPageOut | None = None,
     ) -> TaskDetail:
         detail = cls(
             **TaskOut.of(task, end).model_dump(),
@@ -454,6 +459,7 @@ class TaskDetail(TaskOut):
             plan_author=None if author is None else PlanAuthorOut.of(author),
             planning_task_id=planning_task_id,
             no_plan=no_plan,
+            page=page,
         )
         if graph is None:
             return detail
@@ -571,7 +577,10 @@ class Asked(BaseModel):
     machine: str = ""
     """The machine the call is placed on, when ELA has not looked at its disk (M13.3, ADR 0048):
     the name the node chose — it may change and is not unique — and the start of the id the Core
-    minted. Empty for a question about this machine, which is the question it always was."""
+    minted. Empty for a question about this machine, which is the question it always was.
+    ***Since 2026-12-15*** (M13.11, 342): **a question «with your accounts» names the Core too**,
+    :data:`~ela.ports.THE_CORE`: with two profiles, «your accounts» are a machine's. ***Since
+    2026-12-23*** (353): whatever the capability — the tool says whether its browser is that one."""
     unseen: str = ""
     """What ELA did not do, in the executor's sentence (M13.3): it did not look at that disk, and
     the node refuses before acting if the disk says otherwise. Rendered as it stands, like
@@ -920,7 +929,9 @@ class DeclarationIn(BaseModel):
 
     model_config = NODE_BODY
 
-    name: Annotated[str, Field(min_length=1)]
+    name: Annotated[str, Field(pattern=NODE_NAME_PATTERN)]
+    """The only «where» of the question of a step placed on this node (M13.11, ADR 0075 §6):
+    limited in its characters and in its length, and a name outside them is a ``422``."""
     os: OperatingSystem
     capabilities: tuple[DeviceCapability, ...] = ()
     available_tools: tuple[str, ...] = ()
@@ -989,18 +1000,39 @@ class WorkOrderOut(BaseModel):
     expires_at: datetime
     success_conditions: tuple[str, ...] | None = None
     worst_case: WorstCase | None = None
+    sites: tuple[str, ...] | None = None
+    """**And one more since M13.11** (ADR 0075 §5; answer 273): the order of ``browser.read``
+    carries ``sites``, the host names of ``ELA_BROWSER_SITES`` — never a path, never a query —, the
+    boundary of that read; the node does not read the line, revalidates each name, derives the
+    ``https`` origins itself, and refuses an order of a read that comes without. Absent for every
+    other capability: the boundary of ``browser.act`` is the one site of its question, and
+    ``browser.read_as_you`` is not mixed. **Content of** ``LOCAL_ONLY`` **that goes to an enrolled
+    node**, one order of a read at a time (ADR 0062, ADR 0074 §10, revised openly)."""
+
+    leaves: bool = False
+    """**And two more since M13.11, S4** (ADR 0082): the step leaves its page to the step right
+    after it, which continues — the node keeps it and says so in its envelope. Absent when false."""
+    place: str | None = None
+    """For a step that continues: **where its page is**, what the question showed (320) — the node
+    verifies it at the take, and refuses an order that continues without it. Absent otherwise."""
 
     @model_serializer(mode="wrap")
     def _six_keys_unless_verified_there(
         self, handler: SerializerFunctionWrapHandler
     ) -> dict[str, object]:
-        """The seventh and eighth keys only when there is something in them: absent, not ``null``,
-        otherwise."""
+        """The seventh, eighth and ninth keys only when there is something in them: absent, not
+        ``null``, otherwise."""
         dumped = cast(dict[str, object], handler(self))
         if self.success_conditions is None:
             dumped.pop("success_conditions", None)
         if self.worst_case is None:
             dumped.pop("worst_case", None)
+        if self.sites is None:
+            dumped.pop("sites", None)
+        if not self.leaves:
+            dumped.pop("leaves", None)
+        if self.place is None:
+            dumped.pop("place", None)
         return dumped
 
 
@@ -1014,6 +1046,20 @@ class VerdictIn(BaseModel):
     """One pair per condition that did not hold: the condition, and what the verifier reported —
     a pair and not an object, the shape of :attr:`~ela.executive.Verdict.failed`."""
     exception: str | None = None
+
+
+class UnansweredIn(BaseModel):
+    """**Why a question of a node had no answer** (M13.11, 340; ADR 0080), as the node sends it: the
+    shape here, the vocabulary in :func:`~ela.executive.check_envelope`, where every envelope is
+    held to its form."""
+
+    model_config = NODE_BODY
+
+    why: str
+    before: str
+    waited_ms: int
+    transport: str | None = None
+    status: int | None = None
 
 
 class WorkResultIn(BaseModel):
@@ -1039,6 +1085,10 @@ class WorkResultIn(BaseModel):
     """The node's own instants, by its own clock: reported data, never an instant of the chain."""
     verdict: VerdictIn | None = None
     """For a capability the node verifies on its own machine (M13.3): what its verifier said."""
+    held: Annotated[str, Field(min_length=1, max_length=2048)] | None = None
+    """**The page the node held at the end of the step** (M13.11, S4): its place, host and path."""
+    unanswered: UnansweredIn | None = None
+    """**Why the question had no answer, before what, how long** (M13.11, 340; ADR 0080)."""
 
     @field_validator("status")
     @classmethod
@@ -1068,17 +1118,32 @@ class WorkResultIn(BaseModel):
                 failed=self.verdict.failed,
                 exception=self.verdict.exception,
             ),
+            held=self.held,
+            unanswered=None
+            if self.unanswered is None
+            else Unanswered(
+                why=self.unanswered.why,
+                before=self.unanswered.before,
+                waited_ms=self.unanswered.waited_ms,
+                transport=self.unanswered.transport,
+                status=self.unanswered.status,
+            ),
         )
         check_envelope(envelope)
         return envelope
 
 
 class WorkRenewIn(BaseModel):
-    """A node asking for more time on the work it holds (ADR 0038 §13)."""
+    """A node asking for more time on the work it holds (ADR 0038 §13) — **or a question**
+    (M13.11, the stop; ADR 0080): right before the point of a tool, whether to pass it."""
 
     model_config = NODE_BODY
 
     assignment_id: UUID
+    question: bool = False
+    """**Who asks** (305): a question writes nothing while more than half of the TTL is left; the
+    cycle's renewal — and a node with the code of before, which sends no such key — writes as
+    always."""
 
 
 class DeliveredOut(BaseModel):
@@ -1087,13 +1152,50 @@ class DeliveredOut(BaseModel):
     assignment_id: UUID
     state: str
     step: str
+    held: bool = False
+    """**Whether the room holds the page this delivery left on the node** (M13.11, S4; ADR 0082):
+    false, and the node closes it. A node with the code of before reads none of these keys."""
+    seconds: int | None = None
+    """With ``held``: the time the answer names, the TTL of an assignment — the node renews the
+    tenure at half of it, as the work in hand (292)."""
+    ends_in: int | None = None
+    """With ``held``: **the end the room names, as a duration from now**, in seconds — never an
+    instant of the Core's wall clock: the node does not compare two wall clocks (292)."""
+
+    @model_serializer(mode="wrap")
+    def _three_keys_unless_held(self, handler: SerializerFunctionWrapHandler) -> dict[str, object]:
+        """The three keys of a tenure only when the room holds the page: absent otherwise — the
+        answer of every delivery that held nothing is the one it was, and an absent ``held`` is,
+        for the node, a page to close."""
+        dumped = cast(dict[str, object], handler(self))
+        if not self.held:
+            for key in ("held", "seconds", "ends_in"):
+                dumped.pop(key, None)
+        return dumped
+
+
+class TenureOut(BaseModel):
+    """**The answer to the renewal of a delivered assignment** (M13.11, S4; ADR 0082): a reading of
+    the room — ``held`` and, while it is, ``seconds`` and ``ends_in`` as in :class:`DeliveredOut`. A
+    ``200`` either way: a no is not a refusal written in the audit. It has no ``stopped``, and the
+    question of a tool reads it as no answer."""
+
+    assignment_id: UUID
+    held: bool
+    seconds: int | None = None
+    ends_in: int | None = None
 
 
 class RenewedOut(BaseModel):
-    """The new deadline of work in hand. At its cap the answer is ``409``, not a later date."""
+    """The new deadline of work in hand. At its cap the answer is ``409``, not a later date — with
+    ``stopped`` inside its ``error`` (ADR 0080)."""
 
     assignment_id: UUID
     expires_at: datetime
+    stopped: bool
+    """**Whether the task has ended, read from the audit** (M13.11, the stop; 257, ADR 0080): a node
+    asking before the point of its tool does not pass it when this is true. A node with the code of
+    before reads ``expires_at`` alone, and is not told anything it does not read."""
 
 
 class ChainOut(BaseModel):
@@ -1492,6 +1594,10 @@ class DiagnosticsOut(BaseModel):
     scopes: dict[str, tuple[str, ...]]
     """The scope every capability declares, derived from the catalogue (answer 37): the one place
     where the scope a denial no longer prints is read."""
+    node_reads_within: tuple[str, ...]
+    """**The boundary of a read on a node is the Core's** (M13.11, ADR 0075 §5; answer 273): the
+    sites of ``ELA_BROWSER_SITES``, which the order of every ``browser.read`` sent to a node
+    carries — said once, here, because the node itself does not read the line."""
     perception: PerceptionSummaryOut
     voice: VoiceOut
     listening: ListeningOut
@@ -1548,12 +1654,26 @@ class WaitingPageOut(BaseModel):
     """A page a task keeps between two of its steps (M13.10, ADR 0065 §3): **which task**, whether
     it is on the browser with the user's accounts or on the empty one, **until when** — ``None``
     while the task waits for nothing that ends, and then the page lasts until the task ends —, and
-    **the command that ends it**: stopping the task."""
+    **the command that ends it**: stopping the task. ***Since S4*** (M13.11, ADR 0082; point 13):
+    **on which machine** — a node by its name and the start of its id, ``None`` for the Core."""
 
     task: TaskId
     profile: bool
     until: datetime | None
     stop: str
+    machine: str | None = None
+
+
+class TaskPageOut(BaseModel):
+    """**Where the page of a task is, and until when** (M13.11, S4; ADR 0082; point 13; 293, 318):
+    ``machine`` — a node by its name and the start of its id, ``None`` for the Core —; ``until``,
+    the end the room names, ``None`` while the task waits for nothing that ends; and ``in_use``
+    once the machine took the step that continues: then the page is not held, it is in use by a
+    step that runs, and nothing names its end."""
+
+    machine: str | None
+    until: datetime | None
+    in_use: bool = False
 
 
 class BrowserOut(BaseModel):

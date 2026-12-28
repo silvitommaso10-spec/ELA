@@ -129,6 +129,11 @@ class Gap(StrEnum):
     ELSEWHERE = "ELSEWHERE"
     """The terms say ``on_the_core`` and the step is not placed on the Core — on a node, or where
     the caller did not say (M13.14, ADR 0068; decision 10): the policy's folder is the Core's."""
+    ON_A_NODE = "ON_A_NODE"
+    """**No policy covers a step on a node**, whatever its terms say (M13.11, ADR 0075; answer
+    281): a policy is written on the Core, for the Core, and a gesture on a node always asks. A
+    rule of the Guardian's and not a term — the terms of a saved policy stay as they were born,
+    and it still covers a step on the Core."""
     SITE = "SITE"
     VALUE = "VALUE"
     """The terms name an argument by value (M13.15, ADR 0071; decision 6), and the call does not
@@ -145,6 +150,7 @@ UNUSABLE: Final[tuple[Gap, ...]] = (Gap.REVOKED, Gap.EXPIRED, Gap.EXHAUSTED)
 UNCOVERED: Final[tuple[Gap, ...]] = (
     Gap.TERMS,
     Gap.ELSEWHERE,
+    Gap.ON_A_NODE,
     Gap.SITE,
     Gap.VALUE,
     Gap.LIMIT,
@@ -232,6 +238,21 @@ def _elsewhere(policy: Authorization, capability: CapabilitySpec, call: _Call) -
     )
 
 
+def _on_a_node(policy: Authorization, capability: CapabilitySpec, call: _Call) -> str | None:
+    """**A step placed on a node is never covered** (M13.11, ADR 0075; answer 281), for every
+    capability — beside :func:`_elsewhere`, which reads the terms, and without them: a policy is
+    written on the Core, for the Core, and a gesture on a node always asks. ``None`` is a caller
+    that did not say where the step is placed, not a node: the executor always says, from the
+    placement, and a policy whose terms say ``on_the_core`` is not covered there
+    (:func:`_elsewhere`)."""
+    if call.on_the_core is not False:
+        return None
+    return (
+        f"no policy covers a step on a node, and this step is placed on one: policy "
+        f"{short_id(policy.id)} does not cover it"
+    )
+
+
 def _site(policy: Authorization, capability: CapabilitySpec, call: _Call) -> str | None:
     if scope_covers(policy.scope, targets_of(capability, call.arguments)):
         return None
@@ -307,6 +328,7 @@ _CHECKS: Final[dict[Gap, Check]] = {
     Gap.EXHAUSTED: _exhausted,
     Gap.TERMS: _terms,
     Gap.ELSEWHERE: _elsewhere,
+    Gap.ON_A_NODE: _on_a_node,
     Gap.SITE: _site,
     Gap.VALUE: _value,
     Gap.LIMIT: _limit,

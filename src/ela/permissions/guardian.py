@@ -90,8 +90,12 @@ __all__ = [
     "Rule",
 ]
 
-POLICY_VERSION: Final = "v0.5"
+POLICY_VERSION: Final = "v0.6"
 """Which policy produced a decision; recorded in every decision and every audit event.
+
+**``v0.6`` since M13.11** (ADR 0075; answer 281): **no policy covers a step placed on a node**,
+for every capability — a gap of its own, ``ON_A_NODE``, beside ``ELSEWHERE`` —, and the terms of a
+saved policy are not touched: it covers a step on the Core as it did. A Guardian that covers less.
 
 **``v0.5`` since M13.15** (ADR 0071; decision 2): the login and the four files from the browser
 declare policy terms, and a policy of yours covers them — a Guardian that allows what it could
@@ -202,10 +206,12 @@ class PermissionGuardian:
         open guided session (M13.9, ADR 0063; decision 29): together they are what covers a
         ``MEDIUM`` read that session's model wrote, with no grant. Nothing else reads them.
 
-        ``device_id`` is where the step is placed (M13.14, ADR 0068; decision 10), and **one rule
-        reads it, only to take away**: a policy whose terms say ``on_the_core`` does not cover a
-        step that is not on the Core — on a node, or where nobody said. It never allows anything
-        the Core would not (ADR 0019 §4, revised openly).
+        ``device_id`` is where the step is placed (M13.14, ADR 0068; decision 10), and **two rules
+        read it, only to take away**: a policy whose terms say ``on_the_core`` does not cover a
+        step that is not on the Core — on a node, or where nobody said —; and since M13.11 (ADR
+        0075; answer 281) **no policy covers a step on a node**, whatever its terms. ``None`` is
+        «nobody said», and reaches the predicate as such. It never allows anything the Core would
+        not (ADR 0019 §4, revised openly).
         """
         now = self._clock.now()
         decision_id = DecisionId(self._ids.new_uuid())
@@ -220,7 +226,7 @@ class PermissionGuardian:
                 now,
                 author,
                 session,
-                device_id is not None and device_id == self._core,
+                None if device_id is None else device_id == self._core,
             )
         except Exception as error:  # the fail-safe of §33: doubt is DENIED, never an exception
             verdict = _Verdict(
@@ -278,7 +284,7 @@ class PermissionGuardian:
         now: datetime,
         author: PlanAuthor | None,
         session: SessionCover | None,
-        on_the_core: bool,
+        on_the_core: bool | None,
     ) -> _Verdict:
         # 1. Catalogue: the specification must be the registered one (ADR 0011 §2).
         try:
@@ -593,7 +599,7 @@ def _mismatch(
     uses: int,
     arguments: JsonMapping,
     now: datetime,
-    on_the_core: bool,
+    on_the_core: bool | None,
 ) -> str | None:
     """Why ``authorization`` does not *cover* this call, or ``None`` if it does (ADR 0011 §6).
 
@@ -637,7 +643,7 @@ def _unusable(
     now: datetime,
     spec: CapabilitySpec,
     arguments: JsonMapping,
-    on_the_core: bool,
+    on_the_core: bool | None,
 ) -> str | None:
     """Why a covering ``authorization`` cannot be used now — revoked, expired (closed bound, ADR
     0005 §2-bis) or exhausted — or ``None`` if it can. Not an incoherence: the normal "ask" of §62.

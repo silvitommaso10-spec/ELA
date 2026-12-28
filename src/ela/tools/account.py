@@ -41,6 +41,7 @@ from dataclasses import dataclass, replace
 from typing import ClassVar, Final
 
 from ela.domain import (
+    DeviceId,
     ErrorMetadata,
     ExecutionResult,
     JsonMapping,
@@ -57,16 +58,19 @@ from ela.permissions import (
 )
 from ela.ports import (
     BROWSER_LOGIN_FORM_GONE,
+    FIRST_GESTURE,
     HELD,
     HELD_IN_PART,
     LOGIN_FORM,
     LOGIN_FORM_AMBIGUOUS,
     LOGIN_FORM_NOT_FOUND,
+    NAVIGATION,
     NO_LOGIN_FORM,
     PROFILE_PROCESS,
     PROFILE_STEP,
     PROFILE_TASK,
     PROFILE_WINDOW,
+    QUESTION,
     AccountBrowser,
     BrowserError,
     BrowserFailed,
@@ -96,7 +100,6 @@ from ela.tools.browser import (
     ELEMENT_AMBIGUOUS,
     ELEMENT_MISSING,
     FAILED,
-    FIRST_GESTURE,
     HTTP_STATUS,
     LEFT_SITE,
     NOT_INSTALLED,
@@ -375,6 +378,22 @@ def _held(holder: str, waiting: WaitingPage | None = None) -> str:
     return f"ELA's browser with your accounts is in use — {HELD_BY.get(holder, holder)}"
 
 
+NAMES_SAID: Final = 4
+"""How many holders a sentence names, at most: the rest are counted."""
+NAME_SAID: Final = 64
+"""How long one name a sentence says, at most: a name is the system's word, not ELA's."""
+
+
+def _named_by(names: tuple[str, ...]) -> str:
+    """Who holds the folder, by name, where the system said so (M13.11, S2, 4): a few names, each
+    cut, never the whole of what the system said."""
+    if not names:
+        return ""
+    said = ", ".join(name[:NAME_SAID] for name in names[:NAMES_SAID])
+    more = len(names) - NAMES_SAID
+    return f" (held by {said}{f' and {more} more' if more > 0 else ''})"
+
+
 def _kept(waiting: WaitingPage | None) -> str:
     """Who keeps the profile between two steps, until when, and how it ends (M13.10, ADR 0065 §3;
     decision 26 of the review of its SPEC)."""
@@ -391,9 +410,16 @@ def _kept(waiting: WaitingPage | None) -> str:
     )
 
 
-async def kept_on_the_profile(pages: TaskPages) -> WaitingPage | None:
-    """The page a task keeps on the browser with the profile now, if any."""
-    return next((one for one in await pages.waiting() if one.profile), None)
+async def kept_on_the_profile(
+    pages: TaskPages, machine: DeviceId | None = None
+) -> WaitingPage | None:
+    """The page a task keeps on the browser with the profile now, if any — **of** ``machine``
+    (M13.11, S4; point 13): ``None``, the Core's own browser, for the look of the Core; a node, for
+    a step placed there. A page held on a node's profile does not hold the Core's, nor another
+    node's."""
+    return next(
+        (one for one in await pages.waiting() if one.profile and one.machine == machine), None
+    )
 
 
 @dataclass(frozen=True, slots=True)
@@ -469,6 +495,33 @@ class _OnTheProfile(_BrowserTool):
     _browser: AccountBrowser
     profile: ClassVar[bool] = True
 
+    async def asserted(
+        self,
+        arguments: JsonMapping,
+        task: TaskId | None = None,
+        machine: DeviceId | None = None,
+    ) -> Prospect:
+        """What the call asserts on a node — and **the profile of that machine** (M13.11, S4; ADR
+        0082; point 13): a page another task holds there between two of its steps, read from the
+        room of the Core for ``machine``, refuses before the question with ``browser.profile_busy``,
+        as the Core's own look does. A page of the same task is no refusal: the step continues on
+        it."""
+        prospect = await super().asserted(arguments, task, machine)
+        if prospect.refusal is not None or machine is None:
+            return prospect
+        waiting = await kept_on_the_profile(self._pages, machine)
+        if waiting is None or waiting.task == task:
+            return prospect
+        return Prospect(
+            refusal=ErrorMetadata(
+                code=PROFILE_BUSY,
+                message=f"ELA's browser with your accounts on that machine is in use — "
+                f"{_kept(waiting)}: no question is asked",
+                tool_name=self.name,
+                retryable=True,
+            )
+        )
+
     async def _installed(self, task: TaskId | None = None) -> Outcome | None:
         """Before the question: the system, the folder, the binary, and who holds the folder.
         Nothing is started. **A page the same task keeps there is no refusal** (M13.10): the step
@@ -493,7 +546,8 @@ class _OnTheProfile(_BrowserTool):
             return Outcome(
                 nothing,
                 PROFILE_BUSY,
-                f"{_held(busy.by, waiting)}: the yes was spent, and no browser was started",
+                f"{_held(busy.by, waiting)}{_named_by(busy.names)}: the yes was spent, and no "
+                "browser was started",
                 retryable=True,
             )
         except ProfileUndeclared as undeclared:
@@ -522,6 +576,15 @@ class AccountReadTool(_OnTheProfile, BrowserReadTool):
     }
     does: ClassVar[str] = READS_AS_YOU
     continuing: ClassVar[str] = READS_ON_AS_YOU
+    # The question on a node since 2026-12-10 (M13.11, the stop; ADR 0080).
+    stop_point: ClassVar[StopPoint] = StopPoint(here=NAVIGATION, on_a_node=QUESTION)
+    """``browser.read``'s point; **it travels since S2 of M13.11** (ADR 0079), and on a node the
+    stop reaches it with the envelope until the layer of the stop (ADR 0080)."""
+
+    def _bounded(self, call: _Call, sites: tuple[str, ...]) -> _Call:
+        """**Not mixed** (M13.11, answer 273): the boundary of a read with your accounts is the one
+        site of its question, whatever list a call is handed — and its order carries none."""
+        return call
 
     def __init__(
         self,
@@ -571,6 +634,10 @@ class AccountActTool(_OnTheProfile, BrowserActTool):
     error_codes: ClassVar[frozenset[str]] = BrowserActTool.error_codes | ACCOUNT_CODES
     does: ClassVar[str] = ACTS_AS_YOU
     continuing: ClassVar[str] = ACTS_ON_AS_YOU
+    # The question on a node since 2026-12-10 (M13.11, the stop; ADR 0080).
+    stop_point: ClassVar[StopPoint] = StopPoint(here=FIRST_GESTURE, on_a_node=QUESTION)
+    """``browser.act``'s point; **it travels since S2 of M13.11** (ADR 0079), and on a node the
+    stop reaches it with the envelope until the layer of the stop (ADR 0080)."""
 
     def __init__(
         self,
@@ -707,9 +774,9 @@ class LoginTool(_OnTheProfile, _BrowserTool):
             return None
         return Outcome({}, NO_WINDOW, f"{NO_WINDOW_MESSAGE}: no question is asked")
 
-    async def _opened(self, call: _Call, stop: TaskStop) -> Opened:
+    async def _opened(self, call: _Call, stop: TaskStop, opening: str = "") -> Opened:
         """The page of a login, opened **with a window whatever the switch says**."""
-        return await self._browser.open_shown(call.visit.address, call.allowed, stop)
+        return await self._browser.open_shown(call.visit.address, call.allowed, stop, opening)
 
     async def _decided(
         self,
@@ -717,6 +784,7 @@ class LoginTool(_OnTheProfile, _BrowserTool):
         arguments: JsonMapping,
         stop: TaskStop,
         named: JsonMapping,
+        sites: tuple[str, ...] | None = None,
     ) -> Outcome:
         """The login of **the entry the question named** (M13.10, ADR 0065): the plan's, when it
         named one, or the one the executor hands back with the yes — never one found again after

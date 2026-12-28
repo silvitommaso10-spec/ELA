@@ -145,6 +145,29 @@ def test_a_question_about_a_node_s_disk_names_the_machine_and_what_ela_did_not_d
     assert not {"machine", "disk"} & set(names)
 
 
+def test_a_question_about_a_page_on_a_node_names_the_page_and_not_a_disk() -> None:
+    """M13.11 (ADR 0075 §6): a call of the browser — it has an address — labels the sentence of
+    the executor as a page."""
+    from ela.executive import UNSEEN_PAGE
+
+    asked = {
+        "id": "a",
+        "task_id": "t",
+        "capability_id": "browser.act",
+        "targets": ["httpbin.org"],
+        "address": "https://httpbin.org/forms/post",
+        "prompt": "browser.act on httpbin.org",
+        "machine": "pc-casa (3f2b1a00)",
+        "unseen": UNSEEN_PAGE,
+    }
+
+    shown = _questions([asked])
+    names = [line.split("  ")[0] for line in shown.splitlines()]
+
+    assert "page" in names and "disk" not in names
+    assert UNSEEN_PAGE in " ".join(shown.split())
+
+
 def test_the_command_line_holds_no_sentence_about_files() -> None:
     """dec. G, blocker 2: the phrase belongs to the capability, and travels with the question.
 

@@ -124,6 +124,7 @@ from ela.ports import (
     CallRequest,
     Clock,
     Command,
+    CoreUnanswered,
     DeviceRevokedError,
     Downloaded,
     DownloadNotStarted,
@@ -1034,12 +1035,27 @@ class FakeStop:
     listened at, in order: what a test reads to know the tool listened where it declared.
     """
 
-    def __init__(self, *, stopped: bool = False, after: str | None = None) -> None:
+    def __init__(
+        self,
+        *,
+        stopped: bool = False,
+        after: str | None = None,
+        unanswered: str | None = None,
+        yes_at: str | None = None,
+    ) -> None:
         self.event = asyncio.Event()
         if stopped:
             self.event.set()
         self.after = after
         self.listened: list[str] = []
+        self.asked_at: list[str] = []
+        """Every place the tool asked at, in order (M13.11, the stop; ADR 0080)."""
+        self.unanswered = unanswered
+        """The place where the question gets no answer: awaited there, :meth:`asked` raises
+        :class:`~ela.ports.CoreUnanswered` — the node's Core that did not answer."""
+        self.yes_at = yes_at
+        """The place where the question answers yes: the stop the Core wrote by then, raised by
+        the asking — as a node's stop raises it on a yes (M13.11, ADR 0080 §2)."""
 
     def listen(self, where: str) -> None:
         self.listened.append(where)
@@ -1053,6 +1069,16 @@ class FakeStop:
 
     def stopped(self) -> Awaitable[object]:
         return self.event.wait()
+
+    def asked(self, where: str) -> Awaitable[object]:
+        self.asked_at.append(where)
+        return self._answer(where)
+
+    async def _answer(self, where: str) -> None:
+        if where == self.unanswered:
+            raise CoreUnanswered(f"the Core did not answer before {where}")
+        if where == self.yes_at:
+            self.event.set()
 
 
 class ToolCall(NamedTuple):
@@ -1256,6 +1282,11 @@ class FakeBrowser:
         self.raising: dict[str, Exception] = {}
         self.opened: list[str] = []
         self.allowed: list[Callable[[str], bool]] = []
+        self.openings: list[str] = []
+        """The name each :meth:`open` was given (M13.11, ADR 0075 §7)."""
+        self.kills: dict[str, tuple[str, ...]] = {}
+        """What a test says the closings of an opening killed: :meth:`killed_under` hands it over
+        once, and takes it away."""
         self.fills: list[tuple[str, str]] = []
         self.clicks: list[str] = []
         self.kept: list[str] = []
@@ -1368,9 +1399,18 @@ class FakeBrowser:
             self.launch_reached.set()
             await self.launch_released.wait()
 
-    async def open(self, address: str, allowed: Callable[[str], bool], stop: TaskStop) -> Opened:
+    async def open(
+        self,
+        address: str,
+        allowed: Callable[[str], bool],
+        stop: TaskStop,
+        opening: str = "",
+    ) -> Opened:
         self._raise("open")
+        self.openings.append(opening)
         await self._launched()
+        # Asked right before the listening, as the adapter does (M13.11, ADR 0080 §3).
+        await stop.asked(NAVIGATION)
         stop.listen(NAVIGATION)
         self.opened.append(address)
         self.allowed.append(allowed)
@@ -1394,6 +1434,9 @@ class FakeBrowser:
             address=address if self.page.address is None else self.page.address,
             left=self.page.left,
         )
+
+    async def killed_under(self, opening: str) -> tuple[str, ...]:
+        return self.kills.pop(opening, ())
 
     async def count(self, page: str, selector: str) -> int:
         self._on(page, "count")
@@ -1675,12 +1718,18 @@ class FakeAccountBrowser(FakeBrowser):
         self._raise("occupied")
         return self._held_by()
 
-    async def open(self, address: str, allowed: Callable[[str], bool], stop: TaskStop) -> Opened:
+    async def open(
+        self,
+        address: str,
+        allowed: Callable[[str], bool],
+        stop: TaskStop,
+        opening: str = "",
+    ) -> Opened:
         self._raise("open")
         holder = self._held_by()
         if holder is not None:
             raise ProfileBusy(holder)
-        return await super().open(address, allowed, stop)
+        return await super().open(address, allowed, stop, opening)
 
     async def downloaded_from(
         self, address: str, allowed: Callable[[str], bool], stop: TaskStop, into: str
@@ -1697,14 +1746,14 @@ class FakeAccountBrowser(FakeBrowser):
         return self.screen
 
     async def open_shown(
-        self, address: str, allowed: Callable[[str], bool], stop: TaskStop
+        self, address: str, allowed: Callable[[str], bool], stop: TaskStop, opening: str = ""
     ) -> Opened:
         """What the adapter does: with no window to be had nothing is opened; with one, the
         page is opened as every other, and written down as one that has a window."""
         self._raise("open_shown")
         if not self.screen:
             raise NoWindow("no window can be had")
-        opened = await self.open(address, allowed, stop)
+        opened = await self.open(address, allowed, stop, opening)
         self.shown_opens.append(address)
         return opened
 
@@ -1795,9 +1844,24 @@ class FakeTaskPages:
     opened another page; ``until`` is what :meth:`waiting` says of every page.
     """
 
-    def __init__(self, continued: Iterable[StepId] = (), *, until: datetime | None = None) -> None:
+    def __init__(
+        self,
+        continued: Iterable[StepId] = (),
+        *,
+        until: datetime | None = None,
+        expected: str | None = None,
+        on: Mapping[DeviceId, str] | None = None,
+        on_nodes: Iterable[WaitingPage] = (),
+    ) -> None:
         self.continued = set(continued)
         self.until = until
+        self.place = expected
+        """What :meth:`expected` says of every task — a node's room, said by the test."""
+        self.on: dict[DeviceId, str] = dict(on or {})
+        """What :meth:`place_on` says of every task, machine by machine — the Core's room holding
+        pages on nodes (M13.11, S4), said by the test."""
+        self.on_nodes = tuple(on_nodes)
+        """The pages held on nodes, as :meth:`waiting` says them after the Core's own."""
         self.kept: dict[TaskId, tuple[str, Browser, bool]] = {}
         self.offered: list[tuple[TaskId, StepId, str]] = []
         self.released: list[TaskId] = []
@@ -1836,10 +1900,21 @@ class FakeTaskPages:
             await kept[1].close(kept[0])
 
     async def waiting(self) -> tuple[WaitingPage, ...]:
-        return tuple(
-            WaitingPage(task=task, profile=profile, until=self.until)
-            for task, (_, _, profile) in self.kept.items()
+        return (
+            *(
+                WaitingPage(task=task, profile=profile, until=self.until)
+                for task, (_, _, profile) in self.kept.items()
+            ),
+            *self.on_nodes,
         )
+
+    async def expected(self, task: TaskId) -> str | None:
+        del task
+        return self.place
+
+    async def place_on(self, task: TaskId, machine: DeviceId) -> str | None:
+        del task
+        return self.on.get(machine)
 
 
 class FakeTool:
@@ -1893,8 +1968,13 @@ class FakeTool:
         self.named: tuple[JsonMapping | None, ...] = ()
         """What every :meth:`execute` was handed as ``named``, in order (M13.10): what the
         executor gave back of the question, with the yes."""
+        self.sites: tuple[tuple[str, ...] | None, ...] = ()
+        """The boundary each call was handed (M13.11, ADR 0075 §5): ``None`` but for a read on a
+        node, whose order carries the declared sites."""
         self.prospects = Prospect() if prospect is None else prospect
         self.assertions = Prospect()
+        self.asserted_for: list[tuple[TaskId | None, DeviceId | None]] = []
+        """The task and the machine each :meth:`asserted` was asked for (M13.11, S4)."""
         self.places: Prospect = Prospect()
         """What :meth:`prospect_place` answers (M13.14): nothing to refuse, by default — a test
         that wants a place refused sets it."""
@@ -1932,9 +2012,16 @@ class FakeTool:
         """Whatever the test set: nothing to show and nothing to refuse, by default."""
         return self.prospects
 
-    async def asserted(self, arguments: JsonMapping) -> Prospect:
+    async def asserted(
+        self,
+        arguments: JsonMapping,
+        task: TaskId | None = None,
+        machine: DeviceId | None = None,
+    ) -> Prospect:
         """What the call asserts without looking (M13.3): whatever the test set, empty by
-        default — and never what :attr:`prospects` says, so a test sees which one was asked."""
+        default — and never what :attr:`prospects` says, so a test sees which one was asked. The
+        task and the machine it was asked for are kept in :attr:`asserted_for` (M13.11, S4)."""
+        self.asserted_for.append((task, machine))
         return self.assertions
 
     async def prospect_covered(
@@ -1965,8 +2052,10 @@ class FakeTool:
         arguments: JsonMapping,
         stop: TaskStop,
         named: JsonMapping | None = None,
+        sites: tuple[str, ...] | None = None,
     ) -> ExecutionResult:
         self.named = (*self.named, named)
+        self.sites = (*self.sites, sites)
         if decision.capability_id != self._capability_id:
             raise NotAllowedError(
                 self._capability_id, f"the decision is about {decision.capability_id}"
@@ -1976,6 +2065,9 @@ class FakeTool:
         if decision.expires_at is not None and decision.expires_at <= self._clock.now():
             raise NotAllowedError(self._capability_id, f"decision expired at {decision.expires_at}")
         if self.stop_point.here is not None:
+            # Asked right before the listening, with nothing between (M13.11, ADR 0080): on the Core
+            # the wait is already done; on a node it is the question.
+            await stop.asked(self.stop_point.here)
             stop.listen(self.stop_point.here)
         self.calls = (*self.calls, ToolCall(decision, arguments))
         return ExecutionResult(

@@ -97,8 +97,10 @@ def test_the_rule_has_a_name_of_its_own_and_the_policy_changed_its_version() -> 
     assert Rule.SESSION is not Rule.APPROVAL_UNLESS_AUTHORIZED
     # ``v0.3`` since M13.9, for this rule; ``v0.4`` since M13.14, for the row of a ``HIGH`` that
     # declares terms (ADR 0068); ``v0.5`` since M13.15, for the login and the files from the
-    # browser under a policy (ADR 0071): the version moves with every way to allow it learns.
-    assert POLICY_VERSION == "v0.5"
+    # browser under a policy (ADR 0071): the version moves with every way to allow it learns —
+    # and with every way it learns to take away: ``v0.6`` since M13.11, no policy covers a step on
+    # a node (ADR 0075; answer 281).
+    assert POLICY_VERSION == "v0.6"
 
 
 def test_without_the_room_s_word_the_same_read_asks(h: Harness) -> None:
@@ -285,7 +287,7 @@ async def test_the_audit_names_the_session_that_covered(h: Harness) -> None:
     (event,) = await h.audit.read()
     assert event.payload["rule"] == "SESSION"
     assert event.payload["session"] == str(SESSION_STEP)
-    assert event.payload["policy"] == "v0.5"
+    assert event.payload["policy"] == "v0.6"
     assert event.decision_id == decision.id and event.authorization_id is None
 
 

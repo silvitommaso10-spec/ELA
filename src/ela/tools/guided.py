@@ -306,6 +306,9 @@ class SessionKind:
 
     capability: CapabilityId
     gestures: SessionGestures
+    profile: bool
+    """Whether its gestures are the browser's with the user's accounts, as ``_BrowserTool.profile``
+    says of a tool (M13.11, 353): a new kind says it, one way or the other."""
     sends: str
     instructions: str
     one_site: bool
@@ -318,6 +321,7 @@ class SessionKind:
 EMPTY_SESSION: Final = SessionKind(
     capability=BROWSER_GUIDED,
     gestures=SessionGestures(read=BROWSER_READ, act=BROWSER_ACT),
+    profile=False,
     sends=SENDS,
     instructions=INSTRUCTIONS,
     one_site=False,
@@ -329,6 +333,7 @@ EMPTY_SESSION: Final = SessionKind(
 SESSION_AS_YOU: Final = SessionKind(
     capability=BROWSER_GUIDED_AS_YOU,
     gestures=SessionGestures(read=BROWSER_READ_AS_YOU, act=BROWSER_ACT_AS_YOU, login=BROWSER_LOGIN),
+    profile=True,
     sends=SENDS_AS_YOU,
     instructions=INSTRUCTIONS_AS_YOU,
     one_site=True,
@@ -458,6 +463,7 @@ class BrowserGuidedTool(Tool):
                 timeout_seconds=prepared.seconds,
                 sends=self._kind.sends.format(prepared.route.provider),
                 one_call=f"{_said(prepared.worst.amount)} USD",
+                with_your_accounts=self._kind.profile,
             ),
             named={NAMED_MODEL: prepared.worst.model},
         )
@@ -563,6 +569,7 @@ class BrowserGuidedTool(Tool):
         arguments: JsonMapping,
         stop: TaskStop,
         named: JsonMapping,
+        sites: tuple[str, ...] | None = None,
     ) -> Outcome:
         """The session, with **the model the question named** (ADR 0060 §1): compared before the
         room is opened, and never with the reservation, which the router of this same call wrote

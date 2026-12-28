@@ -5,6 +5,7 @@
   stesura: la revisione **non** si persiste sul nodo — nasce invece `GET /nodes/me` — e
   `ela node run` diventa una **terza specie** di comando invece di allargare un `==`.
   **Rivista da ADR 0078 (M7.1b)** il 2026-12-02: «Alternative considerate», «`tests/conftest.py` vieta il TCP a tutta la suite»: il TCP verso un ascolto del processo resta, il resto è vietato da M7.1b (ADR 0078 §1).
+  **Rivista da ADR 0082 (M13.11)** il 2026-12-10: §5 — il nodo tiene una fine sola, quella di una pagina tenuta, che il Core nomina come una durata: non la costruisce (ADR 0082 §2).
 - **Data:** 2026-09-12
 - **Riferimenti spec:** §4, §5, §9, §16, §17, §25, §29, §48, §56, §57, §63
 - **Continua:** ADR 0002 §3 (la regola 3); ADR 0013 §9 (la regola 16); ADR 0016 §3, §6; ADR 0017

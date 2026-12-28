@@ -602,8 +602,10 @@ async def test_the_worst_case_after_the_stop_ends_within_the_written_formula(
     loop = asyncio.get_running_loop()
     opening = browser.open
 
-    async def opened_then_frozen(address: str, allowed: Any, step_stop: Any) -> Any:
-        opened = await opening(address, allowed, step_stop)
+    async def opened_then_frozen(
+        address: str, allowed: Any, step_stop: Any, named: str = ""
+    ) -> Any:
+        opened = await opening(address, allowed, step_stop, named)
         frozen.extend(tree(browser._driver_pids()))
         signalled(frozen, signal.SIGSTOP)
         stop.event.set()

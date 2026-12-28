@@ -13,11 +13,13 @@ from __future__ import annotations
 import os
 import subprocess
 import sys
-from collections.abc import Callable
+from collections.abc import Callable, Sequence
 from pathlib import Path
+from typing import Any
 
 import pytest
 
+from ela.infrastructure.machine import TIMED_OUT
 from tests import machines
 
 REPO = Path(__file__).resolve().parent.parent
@@ -301,6 +303,53 @@ def test_the_hook_of_the_suite_is_the_guard() -> None:
     assert f"ERROR {CASES}::test_is_red_because_no_job_runs_it" in said, said
     assert "this test runs on no job of the CI" in said, said
     assert "1 passed, 2 skipped, 2 errors" in said, said
+
+
+# ----------------------------------------------------------------------------------------
+# The permission of Screen Recording: not granted, and not answered
+# ----------------------------------------------------------------------------------------
+
+
+def the_probe_says(code: int, output: str, waited: list[float]) -> Callable[..., Any]:
+    """The helper process of ELA's probe, by its answer: what is asked of it is how long it has."""
+
+    async def spawned(argv: Sequence[str], timeout: float) -> tuple[int, str]:
+        waited.append(timeout)
+        return code, output
+
+    return spawned
+
+
+@pytest.mark.parametrize(
+    ("code", "output", "reason"),
+    [
+        (0, '{"screen_recording_permission": false}', "Screen Recording is not granted here"),
+        (TIMED_OUT, "", "ELA's probe gave no answer about Screen Recording"),
+    ],
+    ids=["not granted", "no answer"],
+)
+def test_a_screen_not_granted_and_one_that_does_not_answer_are_two_reasons(
+    code: int, output: str, reason: str
+) -> None:
+    """On the runner of macOS both are red, each with its own; on a Mac of somebody both skip."""
+    waited: list[float] = []
+
+    said = machines._screen_recording(the_probe_says(code, output, waited))  # noqa: SLF001
+
+    assert said is not None and said.startswith(reason)
+    assert waited == [30.0], "the time is the test's, and not the product's"
+    needed = [(machines.SCREEN_RECORDING, "nothing can be timed")]
+    on_the_runner = machines.decision(needed, MAC, lambda _: said)
+    assert on_the_runner.kind == "red" and said in on_the_runner.said
+    assert machines.decision(needed, A_MAC_OF_SOMEBODY, lambda _: said) == machines.Decision(
+        "skipped", f"nothing can be timed — {said}"
+    )
+
+
+def test_a_screen_granted_is_no_reason() -> None:
+    granted = the_probe_says(0, '{"screen_recording_permission": true}', [])
+
+    assert machines._screen_recording(granted) is None  # noqa: SLF001
 
 
 # ----------------------------------------------------------------------------------------

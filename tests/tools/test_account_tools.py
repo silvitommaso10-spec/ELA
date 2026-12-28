@@ -15,18 +15,21 @@ import asyncio
 import stat
 from datetime import timedelta
 from pathlib import Path
-from typing import Any
+from typing import Any, Final
+from uuid import UUID
 
 import pytest
 
 from ela.domain import (
     DecisionId,
+    DeviceId,
     ExecutionResult,
     ExecutionStatus,
     JsonMapping,
     PermissionDecision,
     PermissionOutcome,
     RiskLevel,
+    TaskId,
 )
 from ela.permissions import (
     BROWSER_ACT_AS_YOU,
@@ -38,6 +41,7 @@ from ela.permissions import (
 from ela.ports import (
     BROWSER_LOGIN_FORM_GONE,
     HELD,
+    NODE_NUMBERS,
     PROFILE_PROCESS,
     PROFILE_STEP,
     PROFILE_WINDOW,
@@ -56,6 +60,7 @@ from ela.ports import (
     TaskStop,
     ToolStopped,
     VaultTimeout,
+    WaitingPage,
 )
 from ela.testing.fakes import (
     FakeAccountBrowser,
@@ -90,6 +95,7 @@ from ela.tools.account import (
     AccountReadVerifier,
     LoginTool,
     LoginVerifier,
+    kept_on_the_profile,
 )
 from ela.tools.base import ARGUMENTS_INVALID, Tool
 from ela.tools.browser import (
@@ -240,10 +246,15 @@ def test_what_the_three_tools_declare() -> None:
     assert AccountReadTool.idempotent is True
     assert AccountActTool.idempotent is False and LoginTool.idempotent is False
     for tool in (AccountReadTool, AccountActTool, LoginTool):
-        assert tool.relocatable is False, "the browser does not travel, and neither does a login"
+        # Rewritten openly in M13.11 (S2; ADR 0079 §4): it said «the browser does not travel»; the
+        # two «with your accounts» travel to a node now, placed and never moved, and the login
+        # stays on the Core (M13.21).
+        assert tool.relocatable is False, "a page opened elsewhere is another visit"
         assert tool.error_codes >= ACCOUNT_CODES
-    assert AccountReadTool.audit_numbers == {"status", "shown", "total"}
-    assert AccountActTool.audit_numbers == {"status", "gestures", STOPPED_AT}
+    # The two that travel, with the two only a node writes, since 2026-12-23 (M13.11, 354; ADR 0080
+    # §4); the login stays here, and has none.
+    assert AccountReadTool.audit_numbers == {"status", "shown", "total", *NODE_NUMBERS}
+    assert AccountActTool.audit_numbers == {"status", "gestures", STOPPED_AT, *NODE_NUMBERS}
     assert LoginTool.audit_numbers == {"status", "gestures"}
     assert SECRET_FIELD not in AccountReadTool.error_codes
     assert SECRET_FIELD in AccountActTool.error_codes and SECRET_FIELD in LoginTool.error_codes
@@ -432,6 +443,37 @@ async def test_what_the_opening_itself_refuses_is_named_and_nothing_was_started(
     assert not [call for call in vault.calls if call.startswith("take")]
 
 
+@pytest.mark.parametrize(
+    ("names", "said"),
+    [
+        ((), ": the yes was spent"),
+        (("Google Chrome",), " (held by Google Chrome): the yes was spent"),
+        (
+            ("a", "b", "c", "d", "e", "f"),
+            " (held by a, b, c, d and 2 more): the yes was spent",
+        ),
+        (("x" * 100,), f" (held by {'x' * 64}): the yes was spent"),
+    ],
+    ids=["nobody-named", "one", "more-than-four", "a-long-name"],
+)
+async def test_who_holds_the_folder_is_said_by_name_where_the_system_named_it(
+    tmp_path: Path, names: tuple[str, ...], said: str
+) -> None:
+    """M13.11, S2, 4: on a Windows node the Restart Manager names who holds the folder, and the
+    sentence says it — a few names, each cut: the system's word, not ELA's."""
+    browser = FakeAccountBrowser(page())
+    tool = tools(browser, await door(FakeVault([MARIO]), tmp_path))[BROWSER_READ_AS_YOU]
+    await questioned(tool, CALLS[BROWSER_READ_AS_YOU])
+    browser.raising["open"] = ProfileBusy(PROFILE_PROCESS, names)
+
+    result = await tool.execute(
+        decision(BROWSER_READ_AS_YOU), CALLS[BROWSER_READ_AS_YOU], FakeStop()
+    )
+
+    assert result.error is not None and result.error.code == PROFILE_BUSY
+    assert said in result.error.message
+
+
 # ----------------------------------------------------------------------------------------
 # A read: the site it names, and no other
 # ----------------------------------------------------------------------------------------
@@ -455,6 +497,20 @@ async def test_a_read_with_the_profile_does_not_leave_the_site_it_names() -> Non
     assert not with_the_profile("https://altro.example/"), "declared, and still another site"
     assert not with_the_profile("http://posta.example/"), "another origin"
     assert without("https://altro.example/")
+
+
+async def test_a_read_with_the_profile_is_not_mixed_with_the_sites_of_a_call() -> None:
+    """M13.11, answer 273: ``browser.read_as_you`` is not mixed — its boundary is the one site of
+    its question whatever list a call is handed, and its order carries none."""
+    accounts = FakeAccountBrowser()
+
+    await AccountReadTool(SITES, accounts, CLOCK, FakeIdGenerator(), pages=FakeTaskPages()).execute(
+        decision(BROWSER_READ_AS_YOU), READ, FakeStop(), sites=("posta.example", "altro.example")
+    )
+
+    (allowed,) = accounts.allowed
+    assert allowed("https://posta.example/an/other/page")
+    assert not allowed("https://altro.example/")
 
 
 async def test_a_redirect_to_another_declared_site_is_left_site_and_reads_nothing() -> None:
@@ -1893,3 +1949,72 @@ async def test_a_field_that_changed_is_not_said_as_a_page_that_keeps_less(tmp_pa
     assert result.error is not None and result.error.code == FIELD_CHANGED
     assert "keeps less" not in result.error.message
     assert "does not know whether a key sent the form" in result.error.message
+
+
+# ----------------------------------------------------------------------------------------
+# The profile of a node, machine by machine (M13.11, S4; ADR 0082; point 13)
+# ----------------------------------------------------------------------------------------
+
+MACHINE: Final = DeviceId(UUID("0b9d2f6e-4c1a-4f3b-9e8d-7a6c5b4d3e21"))
+ANOTHER: Final = DeviceId(UUID("1c8e3a7f-5d2b-4a4c-8f9e-6b5d4c3e2f10"))
+HOLDER: Final = TaskId(UUID("2d7f4b8a-6e3c-4b5d-9a0f-5c4e3d2f1a09"))
+ASKING: Final = TaskId(UUID("3e6a5c9b-7f4d-4c6e-8b1a-4d3f2e1c0b98"))
+
+
+def held_on(machine: DeviceId, *, profile: bool = True) -> FakeTaskPages:
+    return FakeTaskPages(
+        on_nodes=(WaitingPage(task=HOLDER, profile=profile, until=None, machine=machine),)
+    )
+
+
+@pytest.mark.parametrize("capability", [BROWSER_READ_AS_YOU, BROWSER_ACT_AS_YOU])
+async def test_a_page_another_task_holds_on_that_machine_s_profile_refuses_before_the_question(
+    capability: str,
+) -> None:
+    """Point 13: read from the room of the Core for that machine, before the question — with the
+    task that holds it, and the command that ends it."""
+    tool = profile_tool(capability, held_on(MACHINE))
+
+    prospect = await tool.asserted(CALLS[capability], ASKING, MACHINE)
+
+    assert prospect.refusal is not None and prospect.refusal.code == PROFILE_BUSY
+    assert prospect.refusal.retryable is True
+    assert str(HOLDER) in prospect.refusal.message
+    assert "on that machine" in prospect.refusal.message
+    assert prospect.refusal.message.endswith("no question is asked")
+
+
+@pytest.mark.parametrize(
+    ("pages", "task", "machine"),
+    [
+        (held_on(MACHINE), HOLDER, MACHINE),
+        (held_on(ANOTHER), ASKING, MACHINE),
+        (held_on(MACHINE, profile=False), ASKING, MACHINE),
+        (held_on(MACHINE), ASKING, None),
+    ],
+    ids=["the-same-task", "another-machine", "the-empty-browser", "no-machine"],
+)
+async def test_what_a_page_held_on_a_node_s_profile_does_not_refuse(
+    pages: FakeTaskPages, task: TaskId, machine: DeviceId | None
+) -> None:
+    """The page of the same task — the step continues on it —; one on another machine; one on
+    the empty browser; and a call asked with no machine."""
+    tool = profile_tool(BROWSER_READ_AS_YOU, pages)
+
+    assert (await tool.asserted(READ, task, machine)).refusal is None
+
+
+async def test_the_core_s_look_does_not_see_a_page_held_on_a_node_s_profile() -> None:
+    """``local`` for the look of the Core: a page held on a node's profile does not hold the
+    Core's, and the node's look sees only its own machine's."""
+    pages = held_on(MACHINE)
+
+    assert await kept_on_the_profile(pages) is None
+    assert await kept_on_the_profile(pages, ANOTHER) is None
+    found = await kept_on_the_profile(pages, MACHINE)
+    assert found is not None and found.task == HOLDER
+
+
+def profile_tool(capability: str, pages: FakeTaskPages) -> Any:
+    kind = AccountReadTool if capability == BROWSER_READ_AS_YOU else AccountActTool
+    return kind(SITES, FakeAccountBrowser(), CLOCK, FakeIdGenerator(), pages=pages)

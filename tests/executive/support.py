@@ -12,7 +12,8 @@ through the engine, never by writing the repository.
 
 from __future__ import annotations
 
-from collections.abc import Callable, Iterable
+import asyncio
+from collections.abc import Callable, Iterable, Sequence
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta
 from typing import Any
@@ -62,7 +63,8 @@ from ela.domain import (
     TaskStep,
 )
 from ela.executive import Assignments, Execution, Executor, TaskRunner
-from ela.permissions import PermissionGuardian
+from ela.executive.pages import PageRoom
+from ela.permissions import DEFAULT_AUTHORIZATION_TTL, PermissionGuardian
 from ela.ports import (
     ApprovalStore,
     AssignmentStore,
@@ -205,6 +207,9 @@ class World:
     """
     fake_tools: dict[CapabilityId, FakeTool] = field(default_factory=dict)
     fake_verifiers: dict[CapabilityId, FakeVerifier] = field(default_factory=dict)
+    pages: PageRoom | None = None
+    """**The room of the pages**, for a world asked with ``pages=True`` (M13.11, S4): handed to the
+    executor and to the runner, as the composition does."""
 
     @property
     def now(self) -> datetime:
@@ -315,8 +320,12 @@ class World:
         goal: str = "walk the plan",
         deadline: datetime | None = None,
         max_privacy: PrivacyLevel = PrivacyLevel.LOCAL_ONLY,
+        arguments: Sequence[JsonMapping] | None = None,
     ) -> tuple[Task, tuple[TaskStep, ...]]:
         """A QUEUED task with one PENDING step per capability: what a runner is handed.
+
+        ``arguments``, one per step, replace this world's for a test that needs its own — a step
+        that continues on the page its task keeps (M13.11).
 
         ``chain`` makes each step depend on the one before it, so the topological order is the
         order given; without it the steps are independent and any of them may go first.
@@ -333,7 +342,9 @@ class World:
                     created_at=self.now,
                     goal=f"step {index}",
                     required_capabilities=(capability_id,),
-                    arguments=ARGUMENTS.get(capability_id, {}),
+                    arguments=ARGUMENTS.get(capability_id, {})
+                    if arguments is None
+                    else arguments[index],
                     risk=RiskLevel.LOW,
                     expected_result="done",
                     success_conditions=conditions,
@@ -604,6 +615,7 @@ def world(
     catalogue: Iterable[CapabilitySpec] | None = None,
     beat: LocalBeat | None = None,
     carried: frozenset[CapabilityId] = frozenset(),
+    pages: bool = False,
     **executor_options: Any,
 ) -> World:
     clock, ids = FakeClock(), FakeIdGenerator()
@@ -663,6 +675,22 @@ def world(
     # machine is until somebody does, and it is the baseline every audit sequence here was
     # written against (M12.5 dec. E).
     bell = FakeBell(ready=False) if bell is None else bell
+    # The room of the pages (M13.11, S4), only for a world that asks for it: every other world is
+    # the one it was, where a chain of pages stays on the Core.
+    room = (
+        PageRoom(
+            repository=repository,
+            approvals=approval_store,
+            authorizations=authorizations,
+            ends=engine.stop_signal,
+            stopping=asyncio.Event(),
+            clock=clock,
+            # The executor's own, as the composition hands it to the two (M4.3b, ADR 0090).
+            authorization_ttl=executor_options.get("authorization_ttl", DEFAULT_AUTHORIZATION_TTL),
+        )
+        if pages
+        else None
+    )
     executor = Executor(
         registry=registry,
         tools=tool_registry,
@@ -679,6 +707,7 @@ def world(
         actor=ELA_ACTOR,
         assignments=assignments,
         bell=bell,
+        pages=room,
         **executor_options,
     )
     # The heartbeat of ``local`` as the composition builds it (M13.3): the runner asks for a beat
@@ -699,6 +728,7 @@ def world(
         audit=audit,
         assignments=assignments,
         beat=heartbeat if beat is None else beat,
+        pages=room,
     )
     return World(
         repository,
@@ -725,6 +755,7 @@ def world(
         device,
         fakes,
         checkers,
+        room,
     )
 
 

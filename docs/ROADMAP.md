@@ -46,11 +46,34 @@ browser arriva sul PC.
 - `M13.17` — Implementata — I file di tutto il computer
 - `M9.5b` — Implementata — La suite in una sessione sua: un processo che la suite ferma non fa cadere il runner
 - `M13.17b` — Implementata — Un test di uno script non lancia un processo vero e non chiama un fornitore vero
-- `M13.11` — Proposta — Il browser sul PC: le capacità di M13.9 e M13.10 sul nodo Windows, e il verdetto che torna in busta
+- `M13.11` — In corso — Il browser sul PC: le capacità di M13.9 e M13.10 sul nodo Windows, e il verdetto che torna in busta
+- `M13.10c` — Implementata — Un sì non ancora speso chiudeva la pagina tenuta fra due step
+- `M13.23` — Proposta — Le sessioni guidate su un nodo: `browser.guided` e `browser.guided_as_you`, e i loro figli, sul PC
 
 ***Annotato il 2026-11-27*** (decisione 146 del branch `m13.11-il-browser-sul-pc`): **`M9.5b` viene prima della chiusura
 di `M13.17b`**, sullo stesso branch. È la riparazione del runner macOS che perde la comunicazione, trovata nei giri di
 diagnosi di M13.17b. Con la riparazione verde riprende la chiusura di M13.17b, e poi viene M13.11 (decisione 153).
+
+***Annotato il 2026-12-10*** (risposta 278 della fermata C della parte terza di `M13.11`, branch `m13.11-il-browser-sul-pc`):
+**`M13.23` viene subito dopo `M13.11`**: le sessioni guidate su un nodo sono la milestone dopo, perché i cinquantaquattro posti del
+loro conto non stanno nel colpo solo di `M13.11`. Il revisore l'ha detto a Tommaso; se Tommaso dice di no, la riga esce con la sua data.
+
+***Annotato il 2026-12-10*** (risposta 319 del branch `m13.11-il-browser-sul-pc`): **`M13.10c`** — un sì non ancora
+speso chiudeva la pagina tenuta fra due step — è una riparazione di M13.10 dentro S4 di `M13.11`, sullo stesso branch; il titolo del
+merge porta i due id uniti da «+».
+
+***Annotato il 2026-12-23*** (decisione 363 del branch `m13.11-il-browser-sul-pc`, approvata da Tommaso): **la prossima è `M14.7`**,
+prima della chiusura di `M13.11` e prima di `M13.23` — finché vale, questa riga vince sull'ordine dell'elenco qui sopra. `M13.11` aspetta la misura della domanda del nodo, rinviata al 6 gennaio (il suo
+documento, «Il rinvio»), e poi la riparazione e la prova intera. **Dopo `M13.11` viene `M14.8`** (fuori dalla fila, con la rilettura del
+listino), **poi `M13.23`**: rivede l'annotazione del 2026-12-10, che metteva `M13.23` subito dopo `M13.11`. Le ragioni: `M13.23` vuole il
+PC, e una sessione guidata moltiplica le domande del nodo al Core, cioè proprio ciò che è da riparare; `M14.7` sta sul Mac e non ne
+dipende. **Il branch di `M14.7` nasce dalla punta finale di `m13.11-il-browser-sul-pc`**, non da `main`, e il suo merge viene dopo quello
+di `M13.11`.
+
+***Annotato il 2026-12-28*** (decisioni 373–375 dello stesso branch): **`M13.11` entra in `main` In corso** — il codice sì, la misura della
+domanda del nodo e la prova a mano sul PC no —, per decisione di Tommaso: la prova si fa dopo, da `main`, il 6 gennaio 2027 o il primo giorno
+con il PC, e non ferma il lavoro. Rivede l'annotazione del 2026-12-23, che voleva prima la misura, la riparazione e la prova.
+**`M13.10c` è fatta.** L'ordine non cambia; se `M13.23`, che moltiplica le domande del PC al Mac, debba aspettare la prova è da decidere.
 
 ### Tappa 4 — ELA lavora sul codice
 
@@ -95,6 +118,7 @@ per prima: la sua domanda trova chi la usa dove sta, e quando serve lo chiama.
 - `M15.6` — riservata — La domanda trova chi la usa dove sta
 - `M15.7` — riservata — Le chiamate
 - `M15.1` — riservata — La wake word
+- `M15.8` — riservata — Le voci che ELA conosce
 - `M15.3` — Proposta — ELA conosce il nome di chi la usa
 
 ### Tappa 7 — ELA si migliora
@@ -209,6 +233,34 @@ diagnosi, 47894955355, non ha incontrato il caso in 12 317 lanci del browser del
 lo strumento resta acceso nei giri normali della CI, ad aspettarlo. **`M13.4g` ha occorrenze nuove** in quel giro, scritte
 nel suo documento. L'ordine resta quello scritto il 2026-12-04.
 
+***Annotato il 2026-12-08*** (risposta 225 della fermata A della parte seconda di `M13.11`, branch
+`m13.11-il-browser-sul-pc`): si registra fuori dalla fila **`M13.13d`** — il test del criterio 15 di `M13.13` confronta id di
+capability con nomi di tool, e non può diventare rosso. **Si ripara su quel branch**, nel primo commit di codice dello strato S1
+di `M13.11`, prima del codice che cambia ciò che viaggia.
+
+***Annotato il 2026-12-09*** (risposta 244 della fermata B della parte seconda di `M13.11`, branch
+`m13.11-il-browser-sul-pc`): si registra fuori dalla fila **`M13.13e`** — il file del browser lasciato quando la posa di uno
+scaricamento trova il tetto delle attese del disco (ADR 0074 §7). Era in conto a `M13.11` dall'annotazione del 2026-11-19, e
+`M13.11` non tocca la posa. **Non si ripara su quel branch**: ha un branch suo, quando viene. E dalla risposta 242, decisione del
+revisore in attesa del sì di Tommaso: **una pagina tenuta su un nodo fra due step esce da `M13.11`** e va in conto a `M13.8`, che
+ha la stessa domanda — una cosa che vive su una macchina —; nessun numero nuovo.
+
+***Annotato il 2026-12-09*** (decisioni 267–271 della parte terza di `M13.11`, branch `m13.11-il-browser-sul-pc`, dalle decisioni
+di Tommaso del 9 dicembre): **alla 242 Tommaso ha detto no**, e la pagina tenuta su un nodo fra due step **torna in `M13.11`**, ultimo
+strato; non è più in conto a `M13.8`. **`M13.11` si fa in un colpo solo**: la SPEC intera, poi il codice di tutti gli strati in una
+sessione, una prova a mano, il merge.
+Si registrano fuori dalla fila **`M13.21`** — il vault sul PC: lo strato S3 di `M13.11` esce, perché sul PC le sessioni stanno nel
+profilo di ELA (decisione 267 (g)) — e **`M13.22`** — Chrome vero sul Mac: `M13.11` lo porta sul PC, e il Mac non cambia (267 (j)).
+
+***Annotato il 2026-12-10*** (risposta 282 (d) della fermata C della parte terza di `M13.11`): si registra fuori dalla fila
+**`M13.24`** — uno step su un nodo che sparisce: il task che nessuno sveglia. È il difetto generale di ogni step su un nodo, non della
+pagina tenuta di `M13.11`, e nessuna milestone lo aveva.
+
+***Annotato il 2026-12-23*** (decisione 366 del branch `m13.11-il-browser-sul-pc`): si registra fuori dalla fila **`M14.8`** — ELA passa a
+Opus 5.6 e Sonnet 5.6, perché Tommaso vuole che ELA usi sempre i modelli nuovi. **Si fa insieme alla prossima rilettura del listino, entro
+il 2027-01-21, dopo il merge di `M13.11`, da `main`**; se `M13.11` quel giorno non è in `main`, la rilettura si fa da sola su un branch
+`docs-`, e `M14.8` viene dopo.
+
 ***Annotato il 2026-12-27*** (decisione 1 del branch `m9.8-le-attese`): **`M9.8` passa davanti**, perché due dei
 suoi test sono stati rossi per l'attesa che eredita — la regola del 2026-11-17, qui sopra —, tutti e due su macOS: nel giro
 48687338529, a `026ab69`, e nel giro 52134186879, a `3e740c6`, dove il test è rimasto appeso fino al limite del job. Quando si
@@ -229,6 +281,12 @@ L'ordine non cambia.
 aspettano un evento, e un test della finestra che cade finisce e dice perché. **Ciò che non paga dei due debiti che aveva a carico è di
 `M9.12`**, che si apre quando `M13.11` e `M14.7` sono in `main`. L'ordine non cambia.
 
+***Annotato il 2026-12-28*** (decisioni 398 e 400 del branch `m13.11-il-browser-sul-pc`): si registra fuori dalla fila **`M13.2b`**, ed è fatta su quel branch, con
+commit suoi: il job macOS di `M13.11` è caduto su un difetto del lanciatore del terminale, che c'è anche in `main`. **`M13.11` aspettava lei.** Il titolo del merge porta i tre id.
+**Una parte del difetto dei lanci annullati, che il branch `m14.7-il-lavoro-su-un-progetto` ha riservato con la sua decisione 193, è pagata qui**: il
+lanciatore del terminale, annullato mentre il comando parte. **Non sono pagati** un ciclo di asyncio chiuso a forza, e gli altri lanci di `src/`, che hanno la stessa
+forma con un figlio solo. La riga di quella riserva non è ancora in questo file: lo dirà quando il suo branch prende `main`.
+
 - `M4.3b` — Implementata — Un sì che scade davvero
 - `M7.1b` — Implementata — Un test senza uno script sulla pila può aprire un socket verso il mondo
 - `M9.2` — Proposta — Le liste che restano scritte a mano
@@ -237,6 +295,7 @@ aspettano un evento, e un test della finestra che cade finisce e dice perché. *
 - `M9.9` — Implementata — Il log dei lanci: un lancio del browser che non arriva dice dove si è fermato
 - `M9.12` — Proposta — La regola delle attese nuove, le letture dell'uscita, e il costo dei test di M13.9
 - `M10.3b` — Implementata — Una riga che `ela init` scrive, tolto il `#`, ferma l'avvio
+- `M13.2b` — Implementata — Un comando annullato mentre parte non lascia vivo niente
 - `M13.3b` — Implementata — Un merge in main il cui titolo non comincia con Merge: il test non lo vede
 - `M13.4d` — Proposta — Lo shell del browser vuoto gira senza il sandbox di Chromium
 - `M13.4g` — Proposta — Il click che apre un'altra pagina, con il browser del profilo: un'azione che a volte non dice la sua pagina
@@ -245,8 +304,14 @@ aspettano un evento, e un test della finestra che cade finisce e dice perché. *
 - `M13.9e` — Proposta — Un lancio del browser del profilo che in un test, una volta, non è arrivato
 - `M13.9f` — Proposta — Un test che manda un segnale a un pid letto prima, senza guardare di chi è
 - `M13.13c` — Implementata — Il browser del profilo che cade allo scaricamento, dal terzo sullo stesso profilo
+- `M13.13d` — Implementata — Un test che non può diventare rosso: gli id delle capability dei file contro i nomi dei tool
+- `M13.13e` — Proposta — Il file del browser lasciato quando la posa di uno scaricamento trova il tetto delle attese del disco
 - `M13.14b` — Implementata — Il modello sente dire che il gesto chiede sempre, e da M13.14 non è vero
+- `M13.21` — Proposta — Il vault sul PC: un login con la password presa dal vault del PC
+- `M13.22` — Proposta — Chrome vero sul Mac: il browser del profilo nel Chrome installato
+- `M13.24` — Proposta — Uno step su un nodo che sparisce: il task che nessuno sveglia
 - `M14.1c` — Implementata — Il caso peggiore senza prezzo: un ramo e un rifiuto che nessun produttore raggiunge
+- `M14.8` — Proposta — ELA passa a Opus 5.6 e Sonnet 5.6
 - **WhatsApp Web con il profilo di ELA**, senza un numero: nessuna milestone finché la causa della barra di
   caricamento ferma non è nota ([ADR 0065](adr/0065-browser-steps.md) §5, punto 9).
 
@@ -261,7 +326,8 @@ documento. Un numero non sta mai nei due posti.
 | `M13.20` | I programmi che ELA lancia, fra i suoi posti | Ogni programma che ELA lancia — i browser, il trascrittore con il suo modello, e gli altri che il suo censimento trova — derivato a mondo chiuso da chi lo lancia, ed entrato fra i posti che nessuna lettura e nessuna scrittura raggiunge; ADR 0068 e ADR 0074 lo dichiarano e non lo risolvono. | §58, §65 |
 | `M13.18` | L'eseguibile firmato | Solo se il grant TCC di `M13.5` non tiene (la tappa 5). | §11, §20 |
 | `M13.19` | Mouse e tastiera sul PC | Le capacità di `M13.5` e di `M14.4` sul nodo Windows: chi usa ELA vuole le stesse capacità sul Mac e sul PC, come `M13.11` fa per il browser. | §17, §18, §20, §56 |
-| `M15.1` | La wake word | Il quarto stato del microfono, e la riga della 5.6 di `STATO.md` sulla voce: una voce riconosciuta non vale mai come un sì. | §9, §11, §34 |
+| `M15.1` | La wake word | Il quarto stato del microfono, e la riga della 5.6 di `STATO.md` sulla voce: una voce riconosciuta non vale mai come un sì. ***Aggiunta il 2026-12-11*** (risposta 334 della review di `M13.11`): la voce di chi la usa nasce come un elenco di voci con dentro una voce sola, perché `M15.8` lo allunghi. | §9, §11, §34 |
+| `M15.8` | Le voci che ELA conosce | Registrata il 2026-12-11, chiesta da Tommaso («voglio che lei sappia distinguere la mia voce in primis ma anche le voci degli altri e che se le ricordi»): ELA distingue la voce di chi la usa, poi quelle degli altri, e se le ricorda. Le proposte del revisore per la sua SPEC — non decisioni di Tommaso — sono in [`M13.11`](milestones/M13.11.md), «La 334». | §11, §21, §57 |
 | `M15.4` | La memoria | Il Memory Core. | §21, §22 |
 | `M15.5` | La proattività | ELA parte da sola. | §34, §61 |
 | `M15.6` | La domanda trova chi la usa dove sta | Anche sul computer. | §6, §7, §62 |

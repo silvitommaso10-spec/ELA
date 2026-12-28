@@ -71,7 +71,9 @@ def test_the_player_of_the_online_voice_is_chosen_in_one_place() -> None:
 
 def test_build_node_declares_the_six_parameters_the_adr_counts() -> None:
     """«**sei** parametri dichiarati»: the clock, the two voices, the system, the power, and the
-    version of Python."""
+    version of Python. **Rewritten openly on 2026-12-10** (M13.11, ADR 0075 §2): a seventh, the
+    browser the asynchronous start-up found — ADR 0040's count is of its day, and ADR 0075 says
+    the seventh."""
     parameters = inspect.signature(build_node).parameters
     declared = {
         name
@@ -79,7 +81,20 @@ def test_build_node_declares_the_six_parameters_the_adr_counts() -> None:
         if parameter.kind is inspect.Parameter.KEYWORD_ONLY
     }
 
-    assert declared == {"clock", "speech", "speech_online", "system", "power", "python_version"}
+    assert declared == {
+        "clock",
+        "speech",
+        "speech_online",
+        "system",
+        "power",
+        "python_version",
+        "browser",
+    }
+    assert "`build_node` ha **sei** parametri dichiarati" in adr_text()
+    node = " ".join(
+        ADR_PATH.with_name("0075-the-browser-on-a-node.md").read_text(encoding="utf-8").split()
+    )
+    assert "**`build_node` prende un settimo parametro dichiarato, `browser`**" in node
     assert all(parameters[name].default is None for name in declared)
 
 

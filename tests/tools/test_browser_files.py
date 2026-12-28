@@ -27,7 +27,7 @@ import os
 import stat
 from datetime import timedelta
 from pathlib import Path
-from typing import Any
+from typing import Any, Final
 from uuid import UUID
 
 import pytest
@@ -68,7 +68,7 @@ from ela.testing.fakes import (
     FakeStop,
     FakeTaskPages,
 )
-from ela.tools import browser_files
+from ela.tools import VERIFIED_ON_THE_NODE, browser_files
 from ela.tools.base import ARGUMENTS_INVALID
 from ela.tools.browser import (
     DOWNLOAD_REFUSED,
@@ -1240,18 +1240,45 @@ def test_the_two_with_the_profile_are_capabilities_of_their_own(tmp_path: Path) 
     assert upload(FakeAccountBrowser(), folder, profile=True).profile
 
 
-def test_none_of_the_four_travels_and_none_continues(tmp_path: Path) -> None:
-    """Criterion 15: no node receives or verifies one of them, and none has ``continues``."""
+FOUR: Final = frozenset(
+    {BROWSER_DOWNLOAD, BROWSER_DOWNLOAD_AS_YOU, BROWSER_UPLOAD, BROWSER_UPLOAD_AS_YOU}
+)
+"""The four capabilities of files from the browser (M13.13): none of them travels."""
+
+
+def four_that_travel(
+    tools: Any, verifiers: Any, carried: frozenset[Any] = VERIFIED_ON_THE_NODE
+) -> set[str]:
+    """Which of the four the orchestrator would let go to a node (M13.13d): what ``travelling``
+    renders, compared with **what it renders** — the names of the tools. Until M13.13d the line
+    compared it with the ids of the capabilities, and the intersection was empty whatever
+    travelled: a guard that could not fire."""
     from tests.docs.test_adr_travel import travelling
+
+    going = travelling(tools, verifiers, carried)
+    return {tool.name for tool in tools.tools() if tool.capability_id in FOUR} & going
+
+
+def test_the_guard_of_the_four_fires_when_one_of_them_travels(tmp_path: Path) -> None:
+    """M13.13d, criterion 2: the negative case that stays in the suite — ``browser.download`` let
+    go to a node by a fake ``carried``, and the guard of criterion 15 of M13.13 says it."""
     from tests.tools.test_registry import _production
 
     tools, verifiers, _ = _production(tmp_path)
-    four = {BROWSER_DOWNLOAD, BROWSER_DOWNLOAD_AS_YOU, BROWSER_UPLOAD, BROWSER_UPLOAD_AS_YOU}
 
-    assert four <= {tool.capability_id for tool in tools.tools()}
-    assert not four & set(travelling(tools, verifiers))
+    assert four_that_travel(tools, verifiers, VERIFIED_ON_THE_NODE | {BROWSER_DOWNLOAD})
+
+
+def test_none_of_the_four_travels_and_none_continues(tmp_path: Path) -> None:
+    """Criterion 15: no node receives or verifies one of them, and none has ``continues``."""
+    from tests.tools.test_registry import _production
+
+    tools, verifiers, _ = _production(tmp_path)
+
+    assert {tool.capability_id for tool in tools.tools()} >= FOUR
+    assert not four_that_travel(tools, verifiers)
     for tool in tools.tools():
-        if tool.capability_id in four:
+        if tool.capability_id in FOUR:
             assert not tool.relocatable and not tool.idempotent
             assert tool.continuing == ""  # type: ignore[attr-defined]
 

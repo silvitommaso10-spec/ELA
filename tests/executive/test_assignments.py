@@ -40,6 +40,7 @@ from ela.domain import (
     StepState,
     TaskEventType,
     TaskId,
+    TaskState,
 )
 from ela.executive import (
     MAX_ASSIGNMENT_CAP,
@@ -549,3 +550,80 @@ def test_the_service_refuses_durations_that_do_not_fit(ttl: timedelta, cap: time
             ttl=ttl,
             cap=cap,
         )
+
+
+# ----------------------------------------------------------------------------------------
+# The question of a node before the point of its tool (M13.11, the stop; 301, 305; ADR 0080)
+# ----------------------------------------------------------------------------------------
+
+
+async def test_a_question_with_more_than_half_of_the_ttl_left_writes_nothing(w: World) -> None:
+    """305: no ``HEARTBEAT``, no ``UPDATE`` — the work as it is, counted."""
+    assignment = await offered(w)
+    taken = await w.service.claim(assignment.id, NODE.id)
+    w.h.clock.advance(TTL / 2 - timedelta(seconds=1))
+    before = await w.written()
+
+    answered = await w.service.renew(assignment.id, NODE.id, question=True)
+
+    assert answered.expires_at == taken.expires_at
+    assert await w.written() == before
+
+
+async def test_a_question_at_half_of_the_ttl_exactly_renews_as_the_cycle_does(w: World) -> None:
+    assignment = await offered(w)
+    await w.service.claim(assignment.id, NODE.id)
+    w.h.clock.advance(TTL / 2)
+
+    answered = await w.service.renew(assignment.id, NODE.id, question=True)
+
+    assert answered.expires_at == w.h.clock.now() + TTL
+    assert await w.last_trail_event() is TaskEventType.HEARTBEAT
+
+
+async def test_the_renewal_of_the_cycle_writes_as_always_with_any_time_left(w: World) -> None:
+    """305: the cycle's renewal — and a node with the code of before, which asks no question — is
+    not the question: it writes even with the whole TTL left."""
+    assignment = await offered(w)
+    await w.service.claim(assignment.id, NODE.id)
+    w.h.clock.advance(timedelta(seconds=1))
+
+    renewed = await w.service.renew(assignment.id, NODE.id)
+
+    assert renewed.expires_at == w.h.clock.now() + TTL
+    assert await w.last_trail_event() is TaskEventType.HEARTBEAT
+
+
+async def test_stopped_is_the_audit_s_and_not_the_row_s(w: World) -> None:
+    """257: a task ended in the audit is stopped; a live task is not; and a final state in the row
+    that the audit has not written yet is not — the audit is the source."""
+    assert await w.service.stopped(w.task_id) is False
+
+    await w.h.engine.cancel(w.task_id)
+
+    assert await w.service.stopped(w.task_id) is True
+
+
+async def test_a_final_state_written_only_in_the_row_does_not_stop(w: World) -> None:
+    task = await w.h.repository.get(w.task_id)
+    await w.h.repository.save(task.model_copy(update={"state": TaskState.CANCELLED}))
+
+    assert await w.service.stopped(w.task_id) is False
+
+
+async def test_at_the_cap_the_refusal_says_whether_the_task_ended(w: World) -> None:
+    """301 (d), ADR 0080: the question at the cap is answered as from a ``200``."""
+    assignment = await offered(w)
+    taken = await w.service.claim(assignment.id, NODE.id)
+    assert taken.claimed_at is not None
+    renewed = taken
+    while renewed.expires_at < taken.claimed_at + CAP:
+        w.h.clock.advance(timedelta(seconds=100))
+        renewed = await w.service.renew(assignment.id, NODE.id)
+    await w.h.engine.cancel(w.task_id)
+    w.h.clock.advance(TTL / 2)
+
+    with pytest.raises(AssignmentAtCapError) as caught:
+        await w.service.renew(assignment.id, NODE.id, question=True)
+
+    assert caught.value.stopped is True

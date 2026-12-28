@@ -45,7 +45,7 @@ from pathlib import Path
 from types import MappingProxyType
 from typing import ClassVar, Final
 
-from ela.domain import CapabilityId, ErrorMetadata, JsonMapping, TaskId
+from ela.domain import CapabilityId, DeviceId, ErrorMetadata, JsonMapping, TaskId
 from ela.ports import ENVELOPE, Clock, IdGenerator, Prospect, StopPoint, Target, TaskStop
 from ela.tools.base import ARGUMENTS_INVALID, FIRST_WRITE, Outcome, Tool
 from ela.tools.disk import MAKING_THE_FOLDER, NO_ANSWER, WRITING, Disk, DiskSilent, Gone
@@ -305,7 +305,12 @@ class FsReadTool(Tool):
             return _refused(NO_ANSWER, str(silent), self.name)
         return _prospect(looked, self.name)
 
-    async def asserted(self, arguments: JsonMapping) -> Prospect:
+    async def asserted(
+        self,
+        arguments: JsonMapping,
+        task: TaskId | None = None,
+        machine: DeviceId | None = None,
+    ) -> Prospect:
         """What a read asserts, on a machine ELA has not looked at (M13.3): that the file the plan
         names is there, to be read."""
         path = arguments.get("path")
@@ -455,7 +460,12 @@ class FsWriteTool(Tool):
             return _refused(NO_ANSWER, str(silent), self.name)
         return _prospect(looked, self.name)
 
-    async def asserted(self, arguments: JsonMapping) -> Prospect:
+    async def asserted(
+        self,
+        arguments: JsonMapping,
+        task: TaskId | None = None,
+        machine: DeviceId | None = None,
+    ) -> Prospect:
         """What a write asserts, on a machine ELA has not looked at (M13.3): the ``overwrite`` of
         the plan, in the tool's words — the fact the node's ``_look`` compares with its disk."""
         path = arguments.get("path")

@@ -782,9 +782,16 @@ OPENING_METHOD = "reveal"
 #: name — :data:`PROFILE_READERS` — and by no other module: not a route, not a tool, not the
 #: audit. Whoever else needs to know something of the profile asks the port, which answers with
 #: facts.
+#: **And since M13.11 the composition root of a node** (S2, 8; ADR 0079): a Windows node has a
+#: profile of its own, and ``composition/node.py`` hands its folder to the adapter as ``root.py``
+#: does on the Core.
 PROFILE_FIELD = "browser_profile_dir"
 PROFILE_READERS = frozenset(
-    {Path(COMPOSITION_DIR) / "settings.py", Path(COMPOSITION_DIR) / "root.py"}
+    {
+        Path(COMPOSITION_DIR) / "settings.py",
+        Path(COMPOSITION_DIR) / "root.py",
+        Path(COMPOSITION_DIR) / "node.py",
+    }
 )
 #: Rule 72 (M13.9c, ADR 0066 §3): the vault's program is launched by the vault's adapter alone,
 #: with its closed list of commands (ADR 0063 §2) — a program of the terminal is launched with the
@@ -972,6 +979,12 @@ NODE_DIR = "node"
 #: it. Subtracting two instants to learn how long is left is not minting either, and stays legal.
 DEADLINE_BUILDERS = frozenset({"timedelta"})
 DEADLINE_FIELD = "expires_at"
+#: Rule 53, ***widened on 2026-12-11*** (M13.11, S4; ADR 0082; point 15): **the room of the pages
+#: a node holds between two steps** is the node's code, and it lives in the composition of the node
+#: only because ``ela.node`` imports that module and the room cannot import ``ela.node`` back. Its
+#: class is read as if it were under ``ela.node``; the rest of the module is not.
+NODE_ROOM_MODULE = Path("composition") / "node.py"
+NODE_ROOM_CLASS = "NodePages"
 #: Rule 54 (M12.4 dec. A): the questions that name a system — by import (``import platform``,
 #: ``from sys import platform``) or by attribute (``os.name``, ``sys.platform``,
 #: ``sys.version_info``). A dotted name, matched as a prefix of what is imported and exactly against
@@ -1000,9 +1013,20 @@ STOP_RAISER = Path(TASKS_DIR) / "engine.py"
 STOP_OF_A_CALL = "StopOfTask"
 STOPS_MODULE = Path("executive") / "stops.py"
 RAISE_METHOD = "set"
+# Rule 58, widened by M13.11 (the stop; ADR 0080 §1–§2; the adversary of the stop of the third part,
+# 10): **on a node** the stop of a tool's call is raised only where the question is answered — the
+# module of the node's stop, the one method of the answer —; and **for a node** the end of a task is
+# read only by the one module that composes ``stopped``: under the two packages that answer a node,
+# nobody else calls the reader of the end.
+NODE_STOP_MODULE = Path(NODE_DIR) / "stop.py"
+THE_ANSWER = "_question"
+END_READER = "ended"
+READING_FOR_A_NODE = ("api", "executive")
+STOP_COMPOSER = Path("executive") / "assignments.py"
 # Rule 59 (M6.3c, ADR 0054 §3): the stop of a task arrives per call, never at construction. The
 # names of its types, and the method that builds an object.
-STOP_TYPES = frozenset({"TaskStop", STOP_OF_A_CALL})
+STOP_TYPES = frozenset({"TaskStop", STOP_OF_A_CALL, "NodeStop"})
+"""``NodeStop`` since 2026-12-10 (M13.11, ADR 0080 §2): the node's stop is one per call too."""
 CONSTRUCTOR = "__init__"
 RESPOND_METHOD = "respond"
 # Rule 18 (ADR 0014 §10): the module of the verifiers, and the shared path classification the
@@ -1672,6 +1696,14 @@ def check_only_the_engine_raises_a_stop(pkg_root: Path) -> list[Violation]:
       raise it;
     * in the module of that stop, :data:`STOPS_MODULE`, any ``.set(...)``.
 
+    **Widened by M13.11** (the stop; ADR 0080): on a node the stop is raised by the answer to the
+    question, and the end of a task is read for a node in one place:
+
+    * in the module of the node's stop, :data:`NODE_STOP_MODULE`, a ``.set(...)`` outside the method
+      of the answer, :data:`THE_ANSWER`;
+    * under :data:`READING_FOR_A_NODE`, a call of the reader of the end, :data:`END_READER`, outside
+      :data:`STOP_COMPOSER` — the one module that composes ``stopped`` from the audit.
+
     **Its limit, written**: an event held under another name and raised elsewhere is not seen —
     the event can only be had from ``stop_signal``, and that is what the first half watches.
     """
@@ -1695,6 +1727,28 @@ def check_only_the_engine_raises_a_stop(pkg_root: Path) -> list[Violation]:
                 found.append(Violation(rule, name, f".{STOP_SIGNAL_METHOD}(", node.lineno))
             elif node.func.attr == RAISE_METHOD and relative == STOPS_MODULE:
                 found.append(Violation(rule, name, f".{RAISE_METHOD}(", node.lineno))
+        if relative == NODE_STOP_MODULE:
+            answered = {
+                id(inner)
+                for function in walked(tree)
+                if isinstance(function, ast.AsyncFunctionDef | ast.FunctionDef)
+                and function.name == THE_ANSWER
+                for inner in ast.walk(function)
+            }
+            found.extend(
+                Violation(rule, name, f".{RAISE_METHOD}(", node.lineno)
+                for node in walked(tree)
+                if isinstance(node, ast.Call)
+                and isinstance(node.func, ast.Attribute)
+                and node.func.attr == RAISE_METHOD
+                and id(node) not in answered
+            )
+        if relative.parts[0] in READING_FOR_A_NODE and relative != STOP_COMPOSER:
+            found.extend(
+                Violation(rule, name, f"{END_READER}(", node.lineno)
+                for node in walked(tree)
+                if isinstance(node, ast.Call) and _call_name(node.func) == END_READER
+            )
     return found
 
 
@@ -2177,6 +2231,256 @@ def check_a_model_is_born_in_models(pkg_root: Path) -> list[Violation]:
             ):
                 found.append(Violation(rule, name, f"{DATACLASSES}.{MODEL_COPY}", node.lineno))
     return found
+
+
+LAUNCHING_NAMES = frozenset(
+    {
+        "launch_persistent_context",
+        "create_subprocess_exec",
+        "create_subprocess_shell",
+        "subprocess_exec",
+        "subprocess_shell",
+        "Popen",
+        "CreateProcessW",
+        "CreateProcessA",
+        "CreateProcessAsUserW",
+        "CreateProcessWithLogonW",
+        "ShellExecuteW",
+        "ShellExecuteExW",
+        "WinExec",
+        "startfile",
+        "posix_spawn",
+        "posix_spawnp",
+        "fork",
+        "forkpty",
+        "execl",
+        "execle",
+        "execlp",
+        "execlpe",
+        "execv",
+        "execve",
+        "execvp",
+        "execvpe",
+        "spawnl",
+        "spawnle",
+        "spawnlp",
+        "spawnlpe",
+        "spawnv",
+        "spawnve",
+        "spawnvp",
+        "spawnvpe",
+        "async_playwright",
+        "sync_playwright",
+    }
+)
+"""Rule 77: the names that start a program whatever they are called on — the driver of Playwright
+too, which is a program."""
+LAUNCHING_MODULES = frozenset({"subprocess"})
+"""Rule 77: a module whose every use starts a program: importing it is reported."""
+OS_LAUNCHES = frozenset({"system", "popen"})
+"""Rule 77: the names of ``os`` that start a program and are the names of other things elsewhere
+(``platform.system``): reported on ``os`` and when imported from it."""
+ENGINES = frozenset({"chromium", "firefox", "webkit"})
+"""Rule 77: ``launch`` starts a browser when it is called on one of Playwright's engines."""
+IGNORED_DEFAULTS = "ignore_default_args"
+"""Rule 77: the option of Playwright that would take ``--user-data-dir`` away from a launch (267
+(b)): never passed, as a keyword or as the key of the options."""
+LAUNCHES = frozenset(
+    {
+        (
+            "infrastructure/machine/account.py",
+            "command_line",
+            "create_subprocess_exec",
+            "ps, the system's own program at its absolute path: the arguments of one process; "
+            "no browser",
+        ),
+        (
+            "infrastructure/machine/account.py",
+            "process_table",
+            "create_subprocess_exec",
+            "ps, the system's own program at its absolute path: the processes of this user; "
+            "no browser",
+        ),
+        (
+            "infrastructure/machine/account.py",
+            "AccountChrome._begun",
+            "launch_persistent_context",
+            "Chrome on the profile folder of ELA, its user_data_dir (ADR 0062); never "
+            "ignore_default_args",
+        ),
+        (
+            "infrastructure/machine/account.py",
+            "AccountChrome._started_in_a_job",
+            "create_subprocess_exec",
+            "the window of the login on a Windows node: its first argument after the program is "
+            "--user-data-dir=<the profile folder of ELA> (M13.11, S2, 7; ADR 0079 §6)",
+        ),
+        (
+            "infrastructure/machine/account.py",
+            "AccountChrome._launched",
+            "create_subprocess_exec",
+            "the window of the login: its first argument is --user-data-dir=<the profile folder "
+            "of ELA>",
+        ),
+        (
+            "infrastructure/machine/agent.py",
+            "ClaudeAgentSession._is_the_binary",
+            "create_subprocess_exec",
+            "the binary of the agent, asked its version; no browser",
+        ),
+        (
+            "infrastructure/machine/browser.py",
+            "PlaywrightBrowser._begun",
+            "launch",
+            "Chrome — the shell of the lock, or the installed one on a Windows node — on "
+            "Playwright's temporary profile, a folder of its own in TEMP; never "
+            "ignore_default_args nor a channel (ADR 0075 §4)",
+        ),
+        (
+            "infrastructure/machine/browser.py",
+            "PlaywrightBrowser._driver",
+            "async_playwright",
+            "the driver of Playwright: launches no browser by itself",
+        ),
+        (
+            "infrastructure/machine/browser.py",
+            "_processes",
+            "create_subprocess_exec",
+            "ps, the system's own program at its absolute path: the process table; no browser",
+        ),
+        (
+            "infrastructure/machine/browser.py",
+            "_profiles",
+            "create_subprocess_exec",
+            "ps, the system's own program at its absolute path: the arguments of the browsers "
+            "the adapter started; no browser",
+        ),
+        (
+            "infrastructure/machine/darwin.py",
+            "_start",
+            "subprocess_exec",
+            "the launcher of the machine's own commands — say, afplay, pmset, PowerShell —, each "
+            "at its absolute path, named by its caller; no browser",
+        ),
+        (
+            "infrastructure/machine/launcher.py",
+            "ProcessGroupLauncher.run",
+            "subprocess_exec",
+            "the commands of the terminal, each decided by the Guardian (ADR 0068); never a "
+            "browser of ELA",
+        ),
+        (
+            "infrastructure/machine/vault.py",
+            "BitwardenVault._run",
+            "create_subprocess_exec",
+            "bw, at the path the configuration names (ADR 0063); no browser",
+        ),
+    }
+)
+"""Rule 77: **every launch of a program in ``src/``, by its module, its function and the name that
+starts it, with the reason why the folder of a Chrome it starts is ELA's or why it starts no
+browser** (M13.11, 267 (b); the adversary of S1 of the third part, 4)."""
+
+
+def check_every_launch_is_named(pkg_root: Path) -> list[Violation]:
+    """Rule 77: every launch of a program in the product is one of :data:`LAUNCHES` (M13.11, ADR
+    0075 §4; 267 (b)).
+
+    A Chrome launched without ``--user-data-dir`` would open the profile of whoever uses the
+    machine. Reported: a call of one of :data:`LAUNCHING_NAMES` — by its name or as an attribute —;
+    ``launch`` called on one of :data:`ENGINES`; ``os.system`` and ``os.popen``
+    (:data:`OS_LAUNCHES`), and either imported from ``os``; an import of a module of
+    :data:`LAUNCHING_MODULES`; **unless** the module, the function it stands in — its classes and
+    functions joined by dots — and the name are a row of :data:`LAUNCHES`. And
+    :data:`IGNORED_DEFAULTS` as a keyword or a string that is not documentation, everywhere.
+
+    **What it does not see, by name**: a launch through ``getattr`` or a string, ``ctypes`` reaching
+    a function under another name, a C extension, and what a library starts by itself beyond the
+    driver of Playwright.
+    """
+    rule = "every-launch-is-named"
+    named = {(path, function, primitive) for path, function, primitive, _ in LAUNCHES}
+    found: list[Violation] = []
+    for path in _source_files(pkg_root):
+        relative = path.relative_to(pkg_root).as_posix()
+        name = module_name(path, pkg_root)
+        tree = parsed(path)
+        documentation = {
+            id(node.value)
+            for node in walked(tree)
+            if isinstance(node, ast.Expr) and isinstance(node.value, ast.Constant)
+        }
+        for node in walked(tree):
+            if isinstance(node, ast.keyword) and node.arg == IGNORED_DEFAULTS:
+                found.append(Violation(rule, name, IGNORED_DEFAULTS, node.value.lineno))
+            elif (
+                isinstance(node, ast.Constant)
+                and node.value == IGNORED_DEFAULTS
+                and id(node) not in documentation
+            ):
+                found.append(Violation(rule, name, IGNORED_DEFAULTS, node.lineno))
+            elif isinstance(node, ast.Import):
+                found.extend(
+                    Violation(rule, name, alias.name, node.lineno)
+                    for alias in node.names
+                    if alias.name.split(".")[0] in LAUNCHING_MODULES
+                )
+            elif isinstance(node, ast.ImportFrom):
+                module = node.module or ""
+                if module.split(".")[0] in LAUNCHING_MODULES:
+                    found.append(Violation(rule, name, module, node.lineno))
+                elif module == "os":
+                    found.extend(
+                        Violation(rule, name, f"os.{alias.name}", node.lineno)
+                        for alias in node.names
+                        if alias.name in OS_LAUNCHES
+                    )
+        for function, call, primitive in _launches_in(tree):
+            if (relative, function, primitive) not in named:
+                found.append(Violation(rule, name, f"{function}:{primitive}", call.lineno))
+    return found
+
+
+def _launches_in(tree: ast.Module) -> list[tuple[str, ast.Call, str]]:
+    """``(function, call, name)`` of every call of ``tree`` that starts a program, with the
+    classes and functions it stands in joined by dots (empty at the module's top)."""
+    found: list[tuple[str, ast.Call, str]] = []
+
+    def visit(node: ast.AST, inside: tuple[str, ...]) -> None:
+        if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)):
+            inside = (*inside, node.name)
+        if isinstance(node, ast.Call):
+            primitive = _launching(node.func)
+            if primitive is not None:
+                found.append((".".join(inside), node, primitive))
+        for child in ast.iter_child_nodes(node):
+            visit(child, inside)
+
+    visit(tree, ())
+    return found
+
+
+def _launching(callee: ast.expr) -> str | None:
+    """The name that starts a program, when ``callee`` is one."""
+    if isinstance(callee, ast.Name):
+        return callee.id if callee.id in LAUNCHING_NAMES else None
+    if not isinstance(callee, ast.Attribute):
+        return None
+    if callee.attr in LAUNCHING_NAMES:
+        return callee.attr
+    receiver = callee.value
+    last = (
+        receiver.attr
+        if isinstance(receiver, ast.Attribute)
+        else receiver.id
+        if isinstance(receiver, ast.Name)
+        else None
+    )
+    if callee.attr == "launch" and last in ENGINES:
+        return "launch"
+    if callee.attr in OS_LAUNCHES and isinstance(receiver, ast.Name) and receiver.id == "os":
+        return f"os.{callee.attr}"
+    return None
 
 
 def _aliases_of(nodes: list[ast.AST], wanted: str) -> list[tuple[str, str]]:
@@ -4255,6 +4559,13 @@ def check_a_work_order_goes_only_to_its_node(pkg_root: Path) -> list[Violation]:
     The runtime half — the composer refuses an identity that is not the assignment's — is
     criterion 21, a test of ``api/nodes.py``. The composer exists since the commit of the work
     routes, so the exemption is justified by the tree itself rather than by its allowed case.
+
+    ***Since 2026-12-11*** (M13.11, S4; ADR 0082; point 9): **the order carries two keys more**,
+    ``leaves`` and ``place``, both composed here and nowhere else. ``place`` is what a node itself
+    said of a page it holds, and it goes back only to the node that holds it: the composer has it
+    from the take, which gives it only to the machine the room holds the page on — the runtime half
+    is ``test_the_take_lets_the_tenure_go_and_hands_the_place`` (``tests/executive/test_pages.py``),
+    and the closed world of the keys is ``tests/api/test_nodes_work.py``.
     """
     rule = "a-work-order-goes-only-to-its-node"
     found: list[Violation] = []
@@ -4317,12 +4628,28 @@ def check_a_node_mints_no_deadline(pkg_root: Path) -> list[Violation]:
     is deciding. Without this rule "the Core decides the time" stays a sentence in a document; the
     node's cycle does read a deadline, twice, and nothing but this would notice the day one of
     those readings became an arithmetic.
+
+    ***Revised on 2026-12-11*** (M13.11, S4; ADR 0082; point 15): **the node keeps one end, that of
+    a page it holds between two steps — named by the Core as a duration, ``ends_in``; it does not
+    build it.** The check is the same, and it reads **the room of the node** too
+    (:data:`NODE_ROOM_CLASS` of :data:`NODE_ROOM_MODULE`), which is the node's code living in its
+    composition. Where the node compares the time with that end is named, in a closed world, by
+    ``tests/architecture/test_the_node_keeps_one_end.py``.
     """
     rule = "a-node-mints-no-deadline"
     found: list[Violation] = []
-    for path in sorted((pkg_root / NODE_DIR).rglob("*.py")):
+    looked: list[tuple[Path, ast.AST]] = [
+        (path, parsed(path)) for path in sorted((pkg_root / NODE_DIR).rglob("*.py"))
+    ]
+    room = pkg_root / NODE_ROOM_MODULE
+    if room.is_file():
+        looked.extend(
+            (room, node)
+            for node in parsed(room).body
+            if isinstance(node, ast.ClassDef) and node.name == NODE_ROOM_CLASS
+        )
+    for path, tree in looked:
         name = module_name(path, pkg_root)
-        tree = parsed(path)
         for node in walked(tree):
             if isinstance(node, ast.Call):
                 called = node.func
@@ -4470,6 +4797,7 @@ RULES: dict[str, Rule] = {
     "a-program-is-launched-by-the-terminal": check_a_program_is_launched_by_the_terminal,
     "the-product-calls-itself-ela": check_the_product_calls_itself_ela,
     "a-model-is-born-in-models": check_a_model_is_born_in_models,
+    "every-launch-is-named": check_every_launch_is_named,
 }
 
 
@@ -4882,6 +5210,13 @@ CONSTANTS: tuple[Constant, ...] = (
         "only-the-engine-raises-a-stop", "STOP_RAISER", EXEMPTION, by=WHOLE, adr="ADR 0054 §2"
     ),
     Constant("only-the-engine-raises-a-stop", "STOP_SIGNAL_METHOD", DETECTOR),
+    Constant("only-the-engine-raises-a-stop", "NODE_STOP_MODULE", DETECTOR),
+    Constant("only-the-engine-raises-a-stop", "END_READER", DETECTOR),
+    Constant("only-the-engine-raises-a-stop", "READING_FOR_A_NODE", DETECTOR),
+    Constant("only-the-engine-raises-a-stop", "THE_ANSWER", EXEMPTION, by=WHOLE, adr="ADR 0080 §2"),
+    Constant(
+        "only-the-engine-raises-a-stop", "STOP_COMPOSER", EXEMPTION, by=WHOLE, adr="ADR 0080 §1"
+    ),
     Constant(
         "only-the-engine-raises-a-stop",
         "ROOT_PACKAGE",
@@ -5021,6 +5356,20 @@ CONSTANTS: tuple[Constant, ...] = (
     Constant("a-model-is-born-in-models", "MODELS_MODULE", EXEMPTION, adr="ADR 0077"),
     Constant(
         "a-model-is-born-in-models",
+        "ROOT_PACKAGE",
+        SUBJECT,
+        why=INEVITABLE,
+        reason=_THE_PACKAGE_ITSELF,
+    ),
+    # every-launch-is-named (rule 77, M13.11)
+    Constant("every-launch-is-named", "LAUNCHING_NAMES", DETECTOR),
+    Constant("every-launch-is-named", "LAUNCHING_MODULES", DETECTOR),
+    Constant("every-launch-is-named", "OS_LAUNCHES", DETECTOR),
+    Constant("every-launch-is-named", "ENGINES", DETECTOR),
+    Constant("every-launch-is-named", "IGNORED_DEFAULTS", DETECTOR),
+    Constant("every-launch-is-named", "LAUNCHES", EXEMPTION, by=EACH, adr="ADR 0075 §4"),
+    Constant(
+        "every-launch-is-named",
         "ROOT_PACKAGE",
         SUBJECT,
         why=INEVITABLE,
@@ -5281,6 +5630,8 @@ CONSTANTS: tuple[Constant, ...] = (
     Constant("a-node-mints-no-deadline", "DEADLINE_BUILDERS", DETECTOR),
     Constant("a-node-mints-no-deadline", "DEADLINE_FIELD", DETECTOR),
     Constant("a-node-mints-no-deadline", "NODE_DIR", DETECTOR),
+    Constant("a-node-mints-no-deadline", "NODE_ROOM_CLASS", DETECTOR),
+    Constant("a-node-mints-no-deadline", "NODE_ROOM_MODULE", DETECTOR),
     Constant(
         "a-node-mints-no-deadline",
         "ROOT_PACKAGE",

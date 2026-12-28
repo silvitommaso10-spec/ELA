@@ -128,6 +128,7 @@ LATER_COMMANDS = (
     "node enroll",
     "node revoke",
     "node run",
+    "node window",
     "policy create",
     "policy list",
     "policy revoke",

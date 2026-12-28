@@ -27,12 +27,13 @@ comparison in ``tests/contracts/test_protocols.py`` covers what ``isinstance`` c
 from __future__ import annotations
 
 import dataclasses
+import re
 from collections.abc import AsyncIterator, Awaitable, Callable, Mapping, Sequence
 from dataclasses import dataclass
 from datetime import datetime
 from decimal import Decimal
 from enum import StrEnum
-from typing import Final, Protocol, runtime_checkable
+from typing import Final, NamedTuple, Protocol, runtime_checkable
 from uuid import UUID
 
 from ela.domain import (
@@ -125,6 +126,7 @@ __all__ = [
     "BrowserNotInstalled",
     "BrowserStopped",
     "BrowserUnsupported",
+    "CHROME_CHANGED",
     "CONTINUES",
     "CallRequest",
     "CapabilityRegistryPort",
@@ -132,6 +134,7 @@ __all__ = [
     "Clock",
     "Command",
     "CommandLauncher",
+    "CoreUnanswered",
     "DOWNLOAD_GESTURE",
     "DeviceRegistryPort",
     "DeviceRevokedError",
@@ -145,6 +148,7 @@ __all__ = [
     "EnrollmentRoleError",
     "EnrollmentStore",
     "ExecutionResultStore",
+    "FIRST_GESTURE",
     "Field",
     "FormField",
     "Forwarded",
@@ -176,6 +180,9 @@ __all__ = [
     "IdGenerator",
     "IdentityConflictError",
     "Invocation",
+    "KILLED",
+    "KILLED_NAME",
+    "LATER_GESTURE",
     "LISTEN_DENIED_BY_SYSTEM",
     "LISTEN_DISABLED",
     "LISTEN_ERROR_CODES",
@@ -200,8 +207,12 @@ __all__ = [
     "ModelProvider",
     "ModelRouterPort",
     "NAVIGATION",
+    "NODE_NUMBERS",
+    "NODE_UNANSWERED",
     "NOT_HELD",
     "NO_LOGIN_FORM",
+    "NO_PAGE_TO_CONTINUE",
+    "NO_SITES",
     "NoWindow",
     "NotAllowedError",
     "NotFoundError",
@@ -237,12 +248,15 @@ __all__ = [
     "ProfileUnsafe",
     "Prospect",
     "ProviderRegistryPort",
+    "QUESTION",
+    "QUESTIONS",
     "ROUTING_EMPTY_ROUTES",
     "ROUTING_ERROR_CODES",
     "ROUTING_UNKNOWN_PROVIDER",
     "ROUTING_UNKNOWN_TASK_TYPE",
     "Ran",
     "RoutingError",
+    "SLOWEST_QUESTION_MS",
     "SPEECH_AUTHENTICATION_ERROR",
     "SPEECH_ERROR_CODES",
     "SPEECH_MALFORMED_RESPONSE",
@@ -262,6 +276,7 @@ __all__ = [
     "SPEECH_UNREACHABLE",
     "SPENDING_OVER_RESERVATION",
     "STARTED_ID",
+    "STOPPING_HEADER",
     "ScreenCapturePort",
     "Secret",
     "SessionEnd",
@@ -275,6 +290,8 @@ __all__ = [
     "SiteUnreachable",
     "SpeechPort",
     "StopPoint",
+    "THE_CORE",
+    "TYPE_NAME_MOST",
     "Target",
     "TaskPages",
     "TaskRepository",
@@ -283,6 +300,13 @@ __all__ = [
     "ToolPort",
     "ToolRegistryPort",
     "ToolStopped",
+    "UNANSWERED_BEFORE",
+    "UNANSWERED_STATUS",
+    "UNANSWERED_TIMEOUT",
+    "UNANSWERED_TRANSPORT",
+    "UNANSWERED_WHYS",
+    "UNNAMED",
+    "Unanswered",
     "VAULT_LOCKED",
     "VAULT_UNAUTHENTICATED",
     "VAULT_UNLOCKED",
@@ -300,6 +324,7 @@ __all__ = [
     "VerifierPort",
     "VerifierRegistryPort",
     "Visit",
+    "WAITED_MOST_MS",
     "WaitingPage",
     "WireCode",
     "at_a_site",
@@ -307,6 +332,8 @@ __all__ = [
     "check_answer",
     "check_limit",
     "check_verifiable",
+    "killed_counted",
+    "killed_of",
     "named",
     "tried",
 ]
@@ -380,6 +407,65 @@ class WireCode(StrEnum):
 
 class PortError(Exception):
     """Base class of every error a port may raise, so a caller can catch them in one clause."""
+
+
+UNANSWERED_TIMEOUT: Final = "timeout"
+"""Why a question had no answer: none within the time of a question (M13.11, 340; ADR 0080)."""
+UNANSWERED_TRANSPORT: Final = "transport"
+"""Why a question had no answer: the transport failed — with the name of its type."""
+UNANSWERED_STATUS: Final = "status"
+"""Why a question had no answer: an answer that cannot be read as one — with its status."""
+UNANSWERED_WHYS: Final = frozenset({UNANSWERED_TIMEOUT, UNANSWERED_TRANSPORT, UNANSWERED_STATUS})
+"""**The closed vocabulary of why** (M13.11, 340): until 2026-12-15 the node knew it and threw it
+away, and the step of the proof that failed said nothing of its 5,951 s."""
+WAITED_MOST_MS: Final = 600_000
+"""The longest wait of a question the Core takes, in milliseconds: a bound on a number another
+machine writes, far above the time of a question (``QUESTION_SECONDS`` of the node)."""
+TYPE_NAME_MOST: Final = 64
+"""The longest name of a type the Core takes: the name of an exception's type, never its message."""
+
+
+class Unanswered(NamedTuple):
+    """**Why a question of a node had no answer, before what, and how long it waited** (M13.11,
+    340; ADR 0080): a word of :data:`UNANSWERED_WHYS`; the point or the gesture it was asked before,
+    in the tool's words (:data:`UNANSWERED_BEFORE`); the milliseconds from the question to its end;
+    and, for ``transport``, the name of the type of the failure, for ``status``, the status of the
+    answer. **Nothing of the user's**: a word, a name of a type, integers."""
+
+    why: str
+    before: str
+    waited_ms: int
+    transport: str | None = None
+    status: int | None = None
+
+    def as_json(self) -> dict[str, JsonValue]:
+        """The details as the envelope carries them and ``error.details`` keeps them: the two
+        that do not apply are absent, not ``null``."""
+        said: dict[str, JsonValue] = {
+            "why": self.why,
+            "before": self.before,
+            "waited_ms": self.waited_ms,
+        }
+        if self.transport is not None:
+            said["transport"] = self.transport
+        if self.status is not None:
+            said["status"] = self.status
+        return said
+
+
+class CoreUnanswered(PortError):
+    """**The question of a node had no answer that can be read as a yes** (M13.11, the stop; 301
+    (c), (d); ADR 0080): no answer in time, a failure of the transport, a ``5xx``; or an answer of
+    the Core that the work is no longer the node's — ``404``, ``410``, ``401`` —, or of another
+    shape. **Not** :class:`ToolStopped`: the tool does not pass its point, and the step says so
+    with its own code, :data:`NODE_UNANSWERED`.
+
+    ***Since 2026-12-15*** (340): ``asked`` says why, before what and how long — :class:`Unanswered`
+    —, for the envelope and the node's line; ``None`` where nobody measured it."""
+
+    def __init__(self, message: str, asked: Unanswered | None = None) -> None:
+        super().__init__(message)
+        self.asked = asked
 
 
 def named(key: object) -> str:
@@ -1295,6 +1381,18 @@ class ApprovalStore(Protocol):
         answers exactly one is recorded."""
 
 
+CHROME_CHANGED: Final = "browser.chrome_changed"
+"""A launch of the installed Chrome, or its protocol, failed on a node **and its version is not
+the one the last step of the browser succeeded with** (M13.11, ADR 0075 §4; answer 274): «Chrome
+changed», with the two versions — not an error like any other. Chrome updates itself; the sandbox
+measured is the version measured, and part E of the measure is run again."""
+
+NO_SITES: Final = "node.no_sites"
+"""A node did not run a read of the browser because its order came without the sites of its
+boundary, or with one that is not a host name (M13.11, ADR 0075 §5; answer 273): the node does not
+read ``ELA_BROWSER_SITES``, and a read with no boundary is a read it does not make. Nothing was
+opened."""
+
 SPENDING_OVER_RESERVATION: Final = "spending.over_reservation"
 """A node did not make a call that spends because its own worst case was more than the Core
 reserved (M14.1, ADR 0057): another output budget, another route, another price list — another
@@ -1546,6 +1644,9 @@ class Guided:
     ADR 0077, never ``"no price"``): what the preview of a policy names beside the most a session
     may spend — the limit is on the reservation, and one call reserves this much. The question of
     a session does not show it: it shows the worst case line, which already says «per call»."""
+    with_your_accounts: bool = False
+    """Whether the session's gestures are made in the browser with the user's accounts (M13.11,
+    353): the question then names the machine whose accounts they are, on the Core too."""
 
 
 @dataclass(frozen=True, slots=True)
@@ -1597,6 +1698,60 @@ class Prospect:
     anything between the question and the yes."""
 
 
+KILLED: Final = "killed"
+"""The key of a result's output that says **what the closings of the step's opening killed**
+(M13.11, ADR 0075 §7): the names of the processes, each with how many — never a command line nor a
+path. Present only when something was killed."""
+KILLED_NAME: Final = r"[\w .()+-]{1,64}"
+"""**The grammar of a name that may be said killed**: letters, digits, the space, the dot, the
+parentheses, the plus and the hyphen, at most 64 — the names of a browser's processes on the three
+systems. A name outside it is said ``unnamed``."""
+UNNAMED: Final = "unnamed"
+
+
+def killed_counted(names: Sequence[str]) -> dict[str, int]:
+    """The names of what was killed, each once with how many, in the grammar of
+    :data:`KILLED_NAME` — a name outside it counted as :data:`UNNAMED`: what a tool writes under
+    :data:`KILLED` (M13.11, ADR 0075 §7)."""
+    counts: dict[str, int] = {}
+    for name in names:
+        shown = name if re.fullmatch(KILLED_NAME, name) else UNNAMED
+        counts[shown] = counts.get(shown, 0) + 1
+    return dict(sorted(counts.items()))
+
+
+def killed_of(output: JsonMapping) -> dict[str, int]:
+    """**What a result says was killed**, read with its grammar (M13.11, ADR 0075 §7): a mapping of
+    at most 64 names of :data:`KILLED_NAME`, each with a whole count of at least one — ``{}`` when
+    the key is not there. Anything else is a :class:`ValueError` that names what is wrong and never
+    a value: at a node's delivery it is a ``422``, as for :func:`audited_numbers`."""
+    found = output.get(KILLED)
+    if found is None:
+        return {}
+    if not isinstance(found, Mapping) or not 0 < len(found) <= 64:
+        raise ValueError(f"{KILLED!r} is not a mapping of one to 64 names of processes")
+    said: dict[str, int] = {}
+    for name, count in found.items():
+        if not isinstance(name, str) or re.fullmatch(KILLED_NAME, name) is None:
+            raise ValueError(f"a name under {KILLED!r} is not the name of a process")
+        if type(count) is not int or count < 1:
+            raise ValueError(f"a count under {KILLED!r} is not a whole number of at least one")
+        said[name] = count
+    return said
+
+
+QUESTIONS: Final = "questions"
+"""**How many questions a node asked the Core in one step** (M13.11, 354; ADR 0080 §2): a key of the
+result of a tool that asks, written by the node — never by the tool, which does not count."""
+SLOWEST_QUESTION_MS: Final = "slowest_question_ms"
+"""**How long the slowest of them took**, in whole milliseconds, the lost one among them (M13.11,
+354). Not there for a step that asked none: there is no slowest of nothing."""
+NODE_NUMBERS: Final = frozenset({QUESTIONS, SLOWEST_QUESTION_MS})
+"""**The numbers only a node has** (M13.11, 354; ADR 0080 §2). A tool that asks declares them, and
+on the Core — where nobody asks and nobody measures — **they are absent**: not ``None`` and not
+zero, which would say a measure nobody made."""
+
+
 def audited_numbers(declared: frozenset[str], output: JsonMapping) -> dict[str, JsonValue]:
     """The numbers of a result that enter ``TOOL_EXECUTED``: integers, by type, and nothing else.
 
@@ -1606,6 +1761,10 @@ def audited_numbers(declared: frozenset[str], output: JsonMapping) -> dict[str, 
     **never the value**, which may be the user's content (§57). A boolean is refused although Python
     counts it as an integer: ``True`` in an audit is a word, not a count.
 
+    **The numbers of a node** (:data:`NODE_NUMBERS`; M13.11, 354) are the exception to the ``None``:
+    one that is not there is left out, because on the Core nobody measured it; one that is there is
+    a whole count, never a null nor a negative.
+
     **The one definition** (M13.2, ADR 0047): the executor calls it where a result is born — the
     tool of this machine, and a node's delivery, where a ``ValueError`` is a ``422`` — and where
     ``TOOL_EXECUTED`` is written, and ``tests/architecture/test_terminal_rules.py`` refuses a
@@ -1613,6 +1772,13 @@ def audited_numbers(declared: frozenset[str], output: JsonMapping) -> dict[str, 
     """
     numbers: dict[str, JsonValue] = {}
     for key in sorted(declared):
+        if key in NODE_NUMBERS:
+            if key in output:
+                counted = output[key]
+                if type(counted) is not int or counted < 0:
+                    raise ValueError(f"{key!r} is not a whole count: a node wrote it, and counts")
+                numbers[key] = counted
+            continue
         value: object = output
         for part in key.split("."):
             if value is None:
@@ -1634,7 +1800,30 @@ def audited_numbers(declared: frozenset[str], output: JsonMapping) -> dict[str, 
 
 ENVELOPE: Final = "the envelope"
 """The point of no return of a step placed on a node (M6.3c, ADR 0054 §3): the order goes out as the
-answer to the node's own request, and the stop of a task does not reach the node."""
+answer to the node's own request, and the stop of a task does not reach the node.
+***Since 2026-12-10*** (M13.11, the stop; ADR 0080): for a tool whose half on a node is not
+:data:`QUESTION` — ``fs.write``, ``model.complete``, ``voice.*``: they listen on the node to a stop
+that is never raised."""
+QUESTION: Final = "the question"
+"""**The second half a tool that travels may have** (M13.11, the stop; 301; ADR 0080): on a node the
+tool asks the Core, right before its point, whether its task has ended — :meth:`TaskStop.asked` —,
+and does not pass the point on a yes, on a no answer, or on an answer it cannot read. The tools of
+the browser that travel and have a point: ``browser.read``, ``browser.act`` and the two «with your
+accounts»."""
+NO_PAGE_TO_CONTINUE: Final = "browser.no_page_to_continue"
+"""A step continues, and its task keeps no page on its browser (M13.10, ADR 0065 §3; here since
+M13.11, S4, which the executor fails with it): before the question, where nobody is asked a yes that
+cannot help; and after it — ELA restarted meanwhile, or what the task waited for ran out — with the
+yes spent and nothing done. Not retryable: the page is not coming back, and the plan asks again by
+opening one."""
+STOPPING_HEADER: Final = "ELA-Stopping"
+"""**The sign of a Core that stops** (M13.11, S4; answer 294; ADR 0082): the header of the ``204``
+the long poll gives at ELA's stop — no route of its own. At it a node closes the pages it holds
+between two steps. A Core killed sends none."""
+NODE_UNANSWERED: Final = "node.unanswered"
+"""The code of a step on a node whose question had no answer that can be read as a yes before a
+point (M13.11, the stop; ADR 0080): not a stop — the answer was missing, or the work was no longer
+the node's —, and ``retryable``."""
 
 
 @dataclass(frozen=True, slots=True)
@@ -1647,6 +1836,9 @@ class StopPoint:
     one listening is the executor's, before the grant. ``on_a_node`` is :data:`ENVELOPE` for a tool
     that travels and ``None`` for one that does not: never a promise to listen on a node, because
     the stop does not reach one — for a step on a node, the point is the order sent.
+    ***Since 2026-12-10*** (M13.11, the stop; ADR 0080): **or** :data:`QUESTION`, **for a tool of
+    the browser that travels and has a point**: on a node it asks the Core right before the point,
+    and the stop reaches it there. Derived, never promised: a test holds the predicate.
     """
 
     here: str | None
@@ -1676,6 +1868,16 @@ class TaskStop(Protocol):
         """What completes when the task is stopped: what a launcher races a running program
         against. A sync member that hands out the awaitable, so the port has one mode — a sync
         one, because :meth:`listen` must not yield the loop (ADR 0005 §1)."""
+
+    def asked(self, where: str) -> Awaitable[object]:
+        """**What a tool awaits right before** :meth:`listen` **at** ``where``, **or before**
+        :meth:`is_set` (M13.11, the stop; 301; ADR 0080). A sync member that hands out the wait, as
+        :meth:`stopped`. **On the Core the wait is already done** — the stop is the event the engine
+        raises after the audit — and awaiting it yields nothing. **On a node it is the question**:
+        the stop asks the Core, and on a yes it raises its own event, so :meth:`listen` raises
+        :class:`ToolStopped` as on the Core. Awaited, it raises :class:`CoreUnanswered` when the
+        Core gave no answer that can be read as a yes — a tool does not pass its point then.
+        **No ``await`` of ELA stands between its end and the listening**."""
 
 
 @runtime_checkable
@@ -1757,7 +1959,12 @@ class ToolPort(Protocol):
         somebody stopped being able to say what this one is.
         """
 
-    async def asserted(self, arguments: JsonMapping) -> Prospect:
+    async def asserted(
+        self,
+        arguments: JsonMapping,
+        task: TaskId | None = None,
+        machine: DeviceId | None = None,
+    ) -> Prospect:
         """What this call **asserts**, answered without looking at any machine (M13.3, ADR 0048).
 
         Beside :meth:`prospect`, which looks: for a step placed on a node whose verifier reads the
@@ -1766,6 +1973,11 @@ class ToolPort(Protocol):
         the tool's words — and the node's tool, which is this code, compares that with its own disk
         before acting. Only what needs no disk may refuse here: the shape of the arguments and the
         grammar of the path. A tool that works on no path answers an empty :class:`Prospect`.
+
+        ``task`` and ``machine`` (M13.11, S4; ADR 0082; the adversary after 322, 8 and 13): the task
+        of the step and the node it is placed on — what a call that continues on a page held there
+        names, from the room of the Core, and what a page another task holds on that machine's
+        profile refuses. A tool with no page ignores them.
         """
 
     async def prospect_covered(
@@ -1824,6 +2036,7 @@ class ToolPort(Protocol):
         arguments: JsonMapping,
         stop: TaskStop,
         named: JsonMapping | None = None,
+        sites: tuple[str, ...] | None = None,
     ) -> ExecutionResult:
         """Run the capability under ``decision``; :class:`NotAllowedError` if it does not allow.
 
@@ -1831,7 +2044,12 @@ class ToolPort(Protocol):
         point, and :class:`ToolStopped` leaves the call there, before any effect. ``named`` is
         what :attr:`Prospect.named` said when the question of this call was composed, handed back
         by the executor from the approval that gave the grant (M13.10, ADR 0065) — ``None`` when
-        no question was asked, and on a node, where it never travels."""
+        no question was asked, and on a node, where it never travels.
+
+        ``sites`` is **the boundary of a read, per call, beside the stop** (M13.11, ADR 0075 §5;
+        answer 273): the host names of ``ELA_BROWSER_SITES``, which a node does not read — they
+        arrive in the order of ``browser.read``, and the node hands them here. ``None`` on the Core,
+        where the tool holds the same names from the composition; every other tool ignores it."""
 
 
 @runtime_checkable
@@ -2678,9 +2896,29 @@ class CommandLauncher(Protocol):
 # --------------------------------------------------------------------------------------
 
 
+THE_CORE: Final = "the Core"
+"""**The name of the Core where ELA says on which machine something is** (M13.11): the page of a
+task (S4, ADR 0082 — ``ela task show`` says «held on the Core»), and, since 2026-12-15, the
+machine of a question «with your accounts» placed on the Core (342): with two profiles, «your
+accounts» are a machine's, and the question names it there too. The words the Core's code writes;
+a surface in another language says it in its own («il Core» in the Command Center)."""
+
+
 NAVIGATION: Final = "the navigation"
 """Where :meth:`Browser.open` listens for the stop of its task: the request of the page leaves after
 it (M6.3c, ADR 0054 §3). ``browser.read``'s point, and only a listening for ``browser.act``."""
+FIRST_GESTURE: Final = "the first gesture"
+"""Where ``browser.act`` listens for the stop of its task: a field filled, or the click (M6.3c).
+Here since 2026-12-15 (340), beside :data:`NAVIGATION`, for :data:`UNANSWERED_BEFORE`."""
+UNANSWERED_BEFORE: Final = frozenset({NAVIGATION, FIRST_GESTURE})
+"""**Before what a question with no answer leaves a tool as it was** (M13.11, 340; ADR 0080): the
+two points the tools that ask are asked before — the navigation, and the first gesture. A question
+before a later gesture is not the form ``unanswered``: the tool ends the step itself, with the
+gestures counted."""
+LATER_GESTURE: Final = r"gesture (?:[2-9]|[1-9][0-9]) of (?:[2-9]|[1-9][0-9])"
+"""**Before what a question may be lost after the first gesture** (M13.11, 354; ADR 0080): the words
+of the tool, «gesture 2 of 3» — a grammar, since a node writes them into ``error.details`` of a
+result: two counts, and never a selector, a value or a site."""
 
 
 class Secret:
@@ -2982,11 +3220,17 @@ class ProfileUnsafe(BrowserError):
 class ProfileBusy(BrowserError):
     """A process already holds the profile, and ELA does not launch a second one on a folder it
     found held: ``by`` is one of :data:`PROFILE_STEP`, :data:`PROFILE_TASK`,
-    :data:`PROFILE_WINDOW` and :data:`PROFILE_PROCESS`. Retryable: what holds it ends."""
+    :data:`PROFILE_WINDOW` and :data:`PROFILE_PROCESS`. Retryable: what holds it ends.
 
-    def __init__(self, by: str) -> None:
-        super().__init__(f"the profile of ELA's browser is held ({by})")
+    ``names`` is **who holds it, by name**, where the system says so (M13.11, S2, 4; ADR 0079): on
+    a Windows node the applications the Restart Manager names on the folder's ``lockfile``; empty
+    where nobody was named."""
+
+    def __init__(self, by: str, names: tuple[str, ...] = ()) -> None:
+        held = f"{by}: {', '.join(names)}" if names else by
+        super().__init__(f"the profile of ELA's browser is held ({held})")
         self.by = by
+        self.names = names
 
 
 @dataclass(frozen=True, slots=True)
@@ -3118,6 +3362,10 @@ class Visit:
     username: str = ""
     """The username of that entry, **masked** as the vault's adapter gives it before a yes; empty
     when the entry has none. The whole username does not leave the adapter."""
+    with_your_accounts: bool = False
+    """Whether the page opens in the browser with the user's accounts (M13.11, 353): said by the
+    tool from the browser it is handed (``_BrowserTool.profile``), never by a list of ids. The
+    question then names the machine whose accounts they are — on the Core, :data:`THE_CORE`."""
 
 
 @runtime_checkable
@@ -3170,7 +3418,13 @@ class Browser(Protocol):
     async def installed(self) -> bool:
         """Whether the browser the lock names is on this machine. No page, no network."""
 
-    async def open(self, address: str, allowed: Callable[[str], bool], stop: TaskStop) -> Opened:
+    async def open(
+        self,
+        address: str,
+        allowed: Callable[[str], bool],
+        stop: TaskStop,
+        opening: str = "",
+    ) -> Opened:
         """Open ``address`` in a new, empty browser; a navigation ``allowed`` refuses is not sent.
 
         **What it returns is said of a page inside its boundary** (M13.4f): the page that was
@@ -3180,9 +3434,20 @@ class Browser(Protocol):
         ``stop`` is listened to **right before the navigation**, as :data:`NAVIGATION` (M6.3c): a
         stopped task leaves the page unopened and the site unvisited.
 
+        ``opening`` is **the name the tool chose for this opening** before calling (M13.11, ADR 0075
+        §7): what the closings of this opening kill — the page closed, looked at by the verifier,
+        an opening that fails or is cancelled — is written under it, and :meth:`killed_under` reads
+        it. Empty: written under nobody's.
+
         :raises BrowserNotInstalled, SiteUnreachable, LeftSite, BrowserStopped, BrowserFailed:
             and :class:`ToolStopped`; nothing stays open behind the exception.
         """
+
+    async def killed_under(self, opening: str) -> tuple[str, ...]:
+        """**What the closings of the opening** ``opening`` **killed**, by the names of the
+        processes — never a command line nor a path —, **and taken away** (M13.11, ADR 0075 §7):
+        the tool that chose the name reads it once, in a ``finally``, cancelled or not; two
+        openings never share it. Empty when nothing was killed."""
 
     async def count(self, page: str, selector: str) -> int:
         """How many elements ``selector`` finds on the page."""
@@ -3402,7 +3667,7 @@ class AccountBrowser(Browser, Protocol):
         """
 
     async def open_shown(
-        self, address: str, allowed: Callable[[str], bool], stop: TaskStop
+        self, address: str, allowed: Callable[[str], bool], stop: TaskStop, opening: str = ""
     ) -> Opened:
         """:meth:`open`, in a browser that **has a window whatever the user's switch says**.
         Everything else is :meth:`open`'s: the boundary, the stop, what it returns and raises.
@@ -3646,6 +3911,9 @@ class WaitingPage:
     task: TaskId
     profile: bool
     until: datetime | None
+    machine: DeviceId | None = None
+    """**The machine the page is on** (M13.11, S4; ADR 0082): a node, for a page held there between
+    two steps; ``None`` for a page of the Core's own browsers."""
 
 
 @runtime_checkable
@@ -3684,6 +3952,18 @@ class TaskPages(Protocol):
     async def waiting(self) -> tuple[WaitingPage, ...]:
         """Every page kept now, with its task and until when: what ``ela browser status`` and the
         console say, and what a step of another task is refused with."""
+
+    async def place_on(self, task: TaskId, machine: DeviceId) -> str | None:
+        """**Where the page of** ``task`` **held on the node** ``machine`` **is** (M13.11, S4; ADR
+        0082; the adversary after 322, 8): host and path as the node said them at the end of the
+        step that left it — what the question of the step that continues there names, read by
+        :meth:`ToolPort.asserted` —; ``None`` when no page of ``task`` is held on ``machine``."""
+
+    async def expected(self, task: TaskId) -> str | None:
+        """**Where the page a step of** ``task`` **continues on must be** (M13.11, S4; ADR 0082;
+        answer 297): on a node, the place its order carries — what the question showed —, which
+        the step verifies right after the take and before its point; ``None`` where nobody says it,
+        and nothing is verified: on the Core the question names where the page is now."""
 
 
 @dataclass(frozen=True, slots=True)

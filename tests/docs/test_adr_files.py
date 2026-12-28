@@ -115,7 +115,7 @@ def test_the_conseguenze_count_the_totals_as_this_adr_saw_them() -> None:
     from ela.permissions import production_catalogue
     from tests.architecture.rules import RULES
     from tests.contracts.protocols import port_protocols
-    from tests.docs.test_adr_cli import coded_commands
+    from tests.docs.test_adr_cli import coded_commands, commands_after_0063
     from tests.docs.test_adr_composition import coded_routes
     from tests.docs.test_adr_placement import _rules_up_to
     from tests.docs.test_adr_planner import contracts_up_to
@@ -135,7 +135,7 @@ def test_the_conseguenze_count_the_totals_as_this_adr_saw_them() -> None:
     assert "**quindici**" in text and len(contracts_up_to(15)) == 15 <= len(contracts)
     assert "**trentasei**" in text and len(tuple(port_protocols())) == 36
     assert "**settantadue**" in text and len(coded_routes()) == 72
-    assert "**trentanove**" in text and len(coded_commands()) == 39
+    assert "**trentanove**" in text and len(coded_commands() - commands_after_0063()) == 39
     assert "**ventidue**" in text and len(production_catalogue().specs()) == 22
     assert "**sei**" in text and len(Kind) == 6
 
@@ -325,8 +325,10 @@ OLD_ROW = (
 NEW_ROW = (
     "| ADR 0066 §10 — il debito di ADR 0065 §6, ridichiarato — un processo del browser lasciato "
     "su ubuntu da un test non identificato | 2026-11-11 | di M13.11, la milestone del browser sul "
-    "PC | **aperto** |"
+    "PC | saldato da ADR 0075 §9 |"
 )
+"""The new row, **open until M13.11 paid it** in ADR 0075 §9 (2026-12-10): the count reached eight
+at ``da241f8`` and went on without a case. Rewritten openly from ``**aperto**``."""
 RUN = re.compile(r"^\| (\d+) \| `([0-9a-f]{7})` \| (\d+) \| .+ \| (\d+) \|$", re.MULTILINE)
 """A row of the count: its number, the commit, the run of the CI, and the errors of the fixture."""
 
@@ -340,7 +342,7 @@ def test_the_debt_of_adr_0065_changes_hands_with_its_count_and_who_inherits_it_s
     and the number it says is the number of its rows, none with an error of the fixture and fewer
     than eight; it carries the rule the count goes on with; the milestone it is charged to names it
     among what it inherits, with that rule; and STATO says it of both rows — the old one no longer
-    open, the new one open."""
+    open, the new one paid by ADR 0075 §9 since M13.11 (it was open until then)."""
     text = adr_text()
 
     assert THE_DEBT in text

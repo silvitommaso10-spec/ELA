@@ -70,6 +70,7 @@ def _composition(payload: dict[str, Any]) -> list[tuple[str, Any]]:
         ("perception", _perception(payload["perception"])),
         *_files(payload["files"]),
         ("scopes", _scopes(payload["scopes"])),
+        _node_reads(payload["node_reads_within"]),
         (
             "recovered at start-up",
             f"{recovered['failed']} failed, {recovered['skipped']} skipped, "
@@ -239,6 +240,12 @@ NO_SCOPE: Final = "none: every call is refused"
 rule ``SCOPE`` points here."""
 
 
+def _node_reads(sites: Sequence[str]) -> tuple[str, str]:
+    """The row that says once that a read on a node is bounded by the Core's sites, which its order
+    carries (M13.11, ADR 0075 §5) — an empty list said, not left blank."""
+    return ("a read on a node stays within", ", ".join(sites) or NO_SCOPE)
+
+
 def _scopes(scopes: Mapping[str, Sequence[str]]) -> dict[str, str]:
     """The declared scope of each capability, on one line — an empty one said, not left blank."""
     return {name: ", ".join(scope) or NO_SCOPE for name, scope in scopes.items()}
@@ -312,7 +319,8 @@ def _rows(one: Mapping[str, Any]) -> list[tuple[str, Any]]:
         ("size", None if size is None else f"{size} bytes"),
         ("sha256", one.get("digest") or None),
         ("does", one.get("does") or None),
-        ("disk", one.get("unseen") or None),
+        # A page for a call of the browser, a disk for a file (M13.11, ADR 0075 §6).
+        ("page" if one.get("address") else "disk", one.get("unseen") or None),
         ("asks", _seen(one["prompt"])),
     ]
     return [
@@ -340,7 +348,9 @@ read that are not there. Every other row keeps its dash: its absence is somethin
 
 NODE_ROWS: Final[frozenset[str]] = frozenset({"machine", "disk"})
 """The rows only a question about a machine ELA has not looked at has (M13.3, ADR 0048): absent,
-not dashed, for every other — the question about this machine is the one it always was."""
+not dashed, for every other — the question about this machine is the one it always was. **And
+since 2026-12-15 the machine of a question «with your accounts» on the Core** (M13.11, 342): the
+row says «the Core»."""
 
 PAGE_ROWS: Final[frozenset[str]] = frozenset({"address", "gestures", "expects"})
 """The rows only a question about a page has (M13.4, ADR 0052): absent, not dashed, for every other

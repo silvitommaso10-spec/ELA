@@ -10,6 +10,7 @@
   161338782485, Windows 161338782823, macOS 161348611394 al tentativo 2, dopo il job 161338782761 mai partito, rifatto partire una volta —, e
   in `make check` a `3c9735e`, letto intero. **A voce alta**: dopo quei giri cambiano solo `docs/` e `tests/`, nei commit della chiusura del
   branch, questo compreso.
+  **Rivista da ADR 0082 (M13.11)** il 2026-12-28: §1 — la domanda non torna per uno step che continua una pagina: la pagina finisce con il sì, e lo step fallisce (ADR 0082 §1).
 - **Data:** 2026-12-27
 - **Riferimenti spec:** §30, §33, §62
 - **Milestone:** [M4.3b](../milestones/M4.3b.md)

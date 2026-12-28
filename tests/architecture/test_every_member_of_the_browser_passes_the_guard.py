@@ -33,6 +33,10 @@ EXEMPT: Mapping[str, str] = {
         "is a member of its own, and is guarded"
     ),
     "hold": "marks the page as a task's: no driver is asked",
+    "killed_under": (
+        "hands over what the closings of an opening killed, from the adapter's own memory: no "
+        "driver is asked (M13.11, ADR 0075 §7)"
+    ),
     "can_show": "asks the system whether a window can be had: no driver is started or asked",
     "occupied": "looks at the folder and at the table of the processes: no driver is asked",
     "linked": "reads a file of the folder: no driver is asked",

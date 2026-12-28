@@ -51,6 +51,7 @@ def test_every_command_of_the_milestone_is_there() -> None:
         "node enroll",
         "node revoke",
         "node run",
+        "node window",
         "provider list",
         "policy create",
         "policy list",

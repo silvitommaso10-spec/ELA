@@ -135,6 +135,7 @@ le dà, e una fase senza nome è una fase che non ha ancora consegnato una miles
 | 13 — Il permesso prima dell'azione | `M13.1e` | Implementata | La console, il telefono e la riga di comando mostrano un diniego o un fallimento senza il suo perché |
 | 13 — Il permesso prima dell'azione | `M13.1f` | Implementata | Un test della prova di M13.1e lanciava davvero `uv run ela task show`, e passava per caso |
 | 13 — Il permesso prima dell'azione | `M13.2` | Implementata | Il terminale: un comando è `argv`, e i programmi ammessi stanno nello scope |
+| 13 — Il permesso prima dell'azione | `M13.2b` | Implementata | Un comando annullato mentre parte non lascia vivo niente |
 | 13 — Il permesso prima dell'azione | `M13.3` | Implementata | L'azione che viaggia: il verifier dove avviene l'effetto, e i tre debiti che la fase paga qui |
 | 13 — Il permesso prima dell'azione | `M13.3b` | Implementata | Un merge in main il cui titolo non comincia con Merge: il test non lo vede |
 | 13 — Il permesso prima dell'azione | `M13.4` | Implementata | Il browser: Playwright, e il costo che la SPEC misura prima di decidere |
@@ -156,17 +157,24 @@ le dà, e una fase senza nome è una fase che non ha ancora consegnato una miles
 | 13 — Il permesso prima dell'azione | `M13.9f` | Proposta | Un test che manda un segnale a un pid letto prima, senza guardare di chi è |
 | 13 — Il permesso prima dell'azione | `M13.10` | Implementata | Più passi e i file: una sessione del browser fra gli step, una sequenza di gesti, e i file che entrano ed escono |
 | 13 — Il permesso prima dell'azione | `M13.10b` | Implementata | La domanda a occhio del login, nella prova di M13.10, chiede ciò che non mostra |
-| 13 — Il permesso prima dell'azione | `M13.11` | Proposta | Il browser sul PC: le capacità di M13.9 e M13.10 sul nodo Windows, e il verdetto che torna in busta |
+| 13 — Il permesso prima dell'azione | `M13.10c` | Implementata | Un sì non ancora speso chiudeva la pagina tenuta fra due step |
+| 13 — Il permesso prima dell'azione | `M13.11` | In corso | Il browser sul PC: le capacità di M13.9 e M13.10 sul nodo Windows, e il verdetto che torna in busta |
 | 13 — Il permesso prima dell'azione | `M13.12` | Implementata | Le policy di §59: una policy che Tommaso si crea rende autonoma un'azione `MEDIUM`, a partire da `browser.guided` |
 | 13 — Il permesso prima dell'azione | `M13.13` | Implementata | I file dal browser: uno scaricamento è un `fs.write`, un caricamento un `fs.read` |
 | 13 — Il permesso prima dell'azione | `M13.13b` | Implementata | Uno scaricamento interrotto che a volte lascia il suo file a metà |
 | 13 — Il permesso prima dell'azione | `M13.13c` | Implementata | Il browser del profilo che cade allo scaricamento, dal terzo sullo stesso profilo |
+| 13 — Il permesso prima dell'azione | `M13.13d` | Implementata | Un test che non può diventare rosso: gli id delle capability dei file contro i nomi dei tool |
+| 13 — Il permesso prima dell'azione | `M13.13e` | Proposta | Il file del browser lasciato quando la posa di uno scaricamento trova il tetto delle attese del disco |
 | 13 — Il permesso prima dell'azione | `M13.14` | Implementata | Le policy di Tommaso arrivano alle azioni HIGH |
 | 13 — Il permesso prima dell'azione | `M13.14b` | Implementata | Il modello sente dire che il gesto chiede sempre, e da M13.14 non è vero |
 | 13 — Il permesso prima dell'azione | `M13.15` | Implementata | Le policy di Tommaso arrivano al login e ai file dal browser |
 | 13 — Il permesso prima dell'azione | `M13.16` | Proposta | Il terminale sotto le policy di Tommaso, con un confine dimostrato |
 | 13 — Il permesso prima dell'azione | `M13.17` | Implementata | I file di tutto il computer |
 | 13 — Il permesso prima dell'azione | `M13.17b` | Implementata | Un test di uno script non lancia un processo vero e non chiama un fornitore vero |
+| 13 — Il permesso prima dell'azione | `M13.21` | Proposta | Il vault sul PC: un login con la password presa dal vault del PC |
+| 13 — Il permesso prima dell'azione | `M13.22` | Proposta | Chrome vero sul Mac: il browser del profilo nel Chrome installato |
+| 13 — Il permesso prima dell'azione | `M13.23` | Proposta | Le sessioni guidate su un nodo: `browser.guided` e `browser.guided_as_you`, e i loro figli, sul PC |
+| 13 — Il permesso prima dell'azione | `M13.24` | Proposta | Uno step su un nodo che sparisce: il task che nessuno sveglia |
 | 14 — Il tetto, il Planner, e il modello che guarda e decide | `M14.1` | Implementata | Il tetto di spesa: la chiave di ELA, e un limite che ELA fa rispettare |
 | 14 — Il tetto, il Planner, e il modello che guarda e decide | `M14.1b` | Implementata | La docstring del tetto dice il secondo tetto giusto: il limite dell'organizzazione |
 | 14 — Il tetto, il Planner, e il modello che guarda e decide | `M14.1c` | Implementata | Il caso peggiore senza prezzo: un ramo e un rifiuto che nessun produttore raggiunge |
@@ -177,6 +185,7 @@ le dà, e una fase senza nome è una fase che non ha ancora consegnato una miles
 | 14 — Il tetto, il Planner, e il modello che guarda e decide | `M14.6` | Implementata | Haiku 5.5 nel listino: due fasce di prezzo, il caso peggiore che le conosce, e il profilo economico al modello nuovo |
 | 14 — Il tetto, il Planner, e il modello che guarda e decide | `M14.6b` | Implementata | Haiku 4.5 esce dal listino: il modello che nessun profilo nomina, e le due prove che poggiano solo su di lui |
 | 14 — Il tetto, il Planner, e il modello che guarda e decide | `M14.7` | Proposta | Il lavoro su un progetto: una sessione di Claude Code in un worktree, e il diff che si approva prima del branch |
+| 14 — Il tetto, il Planner, e il modello che guarda e decide | `M14.8` | Proposta | ELA passa a Opus 5.6 e Sonnet 5.6 |
 | 15 — *senza nome* | `M15.2` | Proposta | Le skill: un lavoro già riuscito, salvato con il suo verifier, da cui il Planner riparte |
 | 15 — *senza nome* | `M15.3` | Proposta | ELA conosce il nome di chi la usa |
 | 17 — Design | `M17.1` | Implementata | Il Design System: l'identità minima, e le regole che ogni superficie di ELA eredita |
@@ -198,14 +207,14 @@ dimensione del sistema oggi, non la dimensione che aveva quando qualcuno l'ha an
 
 | Che cosa | Quanti | Contati leggendo |
 |---|---|---|
-| ADR scritti | **79** | `docs/adr/NNNN-*.md` |
-| Milestone | **118, di cui 97 non più `Proposta`** | la riga `- **Stato:**` di ogni documento |
-| Regole di architettura | **76** | `RULES` in `tests/architecture/` |
+| ADR scritti | **83** | `docs/adr/NNNN-*.md` |
+| Milestone | **127, di cui 101 non più `Proposta`** | la riga `- **Stato:**` di ogni documento |
+| Regole di architettura | **77** | `RULES` in `tests/architecture/` |
 | Contratti import-linter | **16** | `pyproject.toml` |
 | Port | **36** | i `Protocol` di `src/ela/ports.py` |
 | Capability di produzione | **22** | `production_catalogue()` |
 | Rotte dell'API | **72** | i `router` di `ela.api` |
-| Comandi della CLI | **39** | l'albero Typer di `ela.cli` |
+| Comandi della CLI | **40** | l'albero Typer di `ela.cli` |
 | Vincoli dichiarati negli ADR | **200** | le sezioni «Vincoli dichiarati» |
 
 <!-- fine del blocco generato: i numeri -->
@@ -254,7 +263,8 @@ una prova. È successo il 2026-09-21, ed è il motivo per cui questa riga esiste
   toccavano. Con **M13.4** (2026-09-30, ADR 0052) usa un browser — il Chrome Headless Shell della
   versione del lock, con un profilo vuoto per ogni step —: `browser.read` legge una pagina dei siti che
   l'utente dichiara, `ELA_BROWSER_SITES`, e `browser.act` riempie campi e clicca sul sito della
-  domanda, con un sì a ogni uso; il verifier guarda la pagina, e il browser non viaggia. Restano
+  domanda, con un sì a ogni uso; il verifier guarda la pagina, e il browser non viaggia (***annotato il 2026-12-28***: da M13.11 quattro
+  azioni del browser possono girare su un nodo Windows; la prova sul PC resta da fare). Restano
   aperte **M13.5** (il computer control), **M13.6** (il
   ripiazzamento, fuori dalla fila), **M13.7** (il terminale su un nodo) e **M13.8** (un file che vive
   su una macchina), più una riparazione, **M13.1c** (un diniego o un fallimento senza il suo perché in
@@ -351,7 +361,7 @@ una prova. È successo il 2026-09-21, ed è il motivo per cui questa riga esiste
 
 | Fase | Documenti che la nominano |
 |---|---|
-| 15 | 22 |
+| 15 | 23 |
 | 16 | 1 |
 
 <!-- fine del blocco generato: le fasi che un documento nomina -->
@@ -470,6 +480,9 @@ perché «ELA decide da sola di ascoltare» è §34, non §11.
 ***Annotato il 2026-11-12*** (risposta 35 della review della SPEC di M13.14): Tommaso vuole valutare il
 riconoscimento della sua voce. Lo decide la SPEC di M15.1, e **una voce riconosciuta non vale mai come un sì a
 un'azione che chiede**.
+***Annotato il 2026-12-11*** (risposta 334 della review di M13.11, chiesta da Tommaso): **le voci degli altri, e il
+ricordarle, sono di `M15.8`**, riservata nella tappa 6 della [ROADMAP](ROADMAP.md), subito dopo M15.1; la voce di chi la usa
+nasce in M15.1 come un elenco di voci con dentro una voce sola.
 
 ### 5.7 Chi paga il lavoro agentico
 
@@ -1147,7 +1160,9 @@ decide**. La voce della Fase 14, la 5.12, lo dice dall'altra parte.
   sul nodo Windows, con il verifier sul nodo e il verdetto in busta (ADR 0048 §7); rivede la decisione 1
   di M13.4. **Condizione d'ingresso: una misura sul PC** di che cosa lo Smart App Control lascia partire
   e della CLI di Bitwarden. **Dopo M13.10.** ***Annotato il 2026-10-14***: dopo M13.13. ***Annotato il 2026-11-02***:
-  dopo M13.14, e prima di M14.7.
+  dopo M13.14, e prima di M14.7. ***Annotato il 2026-12-28***: **In corso** — il codice è in `main`, e la misura sul PC e la prova a mano
+  restano da fare, il 6 gennaio 2027 o il primo giorno con il PC, per decisione di Tommaso ([`milestones/M13.11.md`](milestones/M13.11.md),
+  «La chiusura senza la prova sul PC»).
 - **M13.14 — le policy di Tommaso arrivano alle azioni `HIGH`** (§59, §29, §30, §65). **Registrata il 2026-11-02**,
   dalla decisione di Tommaso di quel giorno (5.14): una policy che Tommaso crea può coprire un'azione `HIGH`, e dentro i
   suoi confini ELA la fa senza chiedere; `CRITICAL` resta fuori, e nessuna policy copre un'azione che tocca il sistema di
@@ -1469,7 +1484,6 @@ nuova. Un pagamento resta l'ultima parola. Il primo è il debito di ADR 0065 §6
 |---|---|---|---|
 | ADR 0048 §9 — il terminale su un nodo, ridichiarato | 2026-09-25 | di M13.7 | **aperto** |
 | ADR 0048 §10 — il residuo di Linux del terminale, ridichiarato | 2026-09-25 | di M13.7 | **aperto** |
-| ADR 0066 §10 — il debito di ADR 0065 §6, ridichiarato — un processo del browser lasciato su ubuntu da un test non identificato | 2026-11-11 | di M13.11, la milestone del browser sul PC | **aperto** |
 | ADR 0094 §3 — il debito di ADR 0069 §4, ridichiarato — il costo dei test di M13.9 | 2026-12-28 | di M9.12 | **aperto** |
 | ADR 0094 §4 — il debito di ADR 0069 §5, ridichiarato — la regola, le letture dell'uscita e il criterio per tutta la suite | 2026-12-28 | di M9.12 | **aperto** |
 | ADR 0035 §7 — i numeri in coda a `CONSTANTS` non contano più niente | 2026-09-09 | della milestone sulla disciplina della suite | saldato da ADR 0036 §10 |
@@ -1484,6 +1498,7 @@ nuova. Un pagamento resta l'ultima parola. Il primo è il debito di ADR 0065 §6
 | ADR 0054 §16 — il passo 8 della prova a mano, entro domenica 2026-10-04 | 2026-10-02 | del giro di domenica della prova di M6.3c, su `main` | saldato da ADR 0055 §7 |
 | ADR 0063 §12 — il costo dei test di M13.9, sopra la soglia di ADR 0052 §16 | 2026-10-13 | di M9.5, la milestone sulla disciplina della suite | ridichiarato in ADR 0069 §4 |
 | ADR 0065 §6 — un processo del browser lasciato su ubuntu da un test non identificato | 2026-10-14 | di M13.13, la milestone dei file dal browser | ridichiarato in ADR 0066 §10 |
+| ADR 0066 §10 — il debito di ADR 0065 §6, ridichiarato — un processo del browser lasciato su ubuntu da un test non identificato | 2026-11-11 | di M13.11, la milestone del browser sul PC | saldato da ADR 0075 §9 |
 | ADR 0069 §4 — il debito di ADR 0063 §12, ridichiarato — la parte di M13.9 senza binario, sopra la soglia | 2026-11-17 | di M9.8 | ridichiarato in ADR 0094 §3 |
 | ADR 0069 §5 — le attese che nessun elenco conosceva | 2026-11-17 | di M9.8 | ridichiarato in ADR 0094 §4 |
 

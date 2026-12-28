@@ -174,11 +174,14 @@ async def test_the_status_of_the_browser_says_which_task_keeps_a_page_until_when
         assert f"task {task}" in said["message"]
         assert f"ela task cancel {task}" in said["message"]
         (waiting,) = said["waiting"]
+        # ***Widened openly on 2026-12-11*** (M13.11, S4; ADR 0082; point 13): which machine —
+        # ``None``, the Core.
         assert waiting == {
             "task": task,
             "profile": True,
             "until": asked["expires_at"],
             "stop": f"ela task cancel {task}",
+            "machine": None,
         }
 
 

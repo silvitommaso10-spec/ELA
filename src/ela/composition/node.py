@@ -16,21 +16,48 @@ composing **less**.
 
 from __future__ import annotations
 
+import asyncio
+import functools
+import os
 import platform
 import sys
-from collections.abc import Mapping
-from dataclasses import dataclass
+import tempfile
+import time
+from collections.abc import Awaitable, Callable, Mapping, MutableMapping
+from dataclasses import dataclass, field
 from enum import StrEnum
 from pathlib import Path
 from types import MappingProxyType
-from typing import Final
+from typing import Any, Final
+from uuid import UUID
 
 from ela.composition.errors import ConfigurationError
+from ela.composition.root import (
+    BROWSER_CLOSE_GRACE_SECONDS,
+    KILLED,
+    _lasting,
+    counted,
+    killed_at_a_closing,
+)
 from ela.composition.routes import every_route_names_a_model
 from ela.composition.settings import NodeConfig
-from ela.composition.system import PowerReading, SystemClock, UuidGenerator, power_reading
+from ela.composition.system import (
+    PowerReading,
+    SystemClock,
+    UuidGenerator,
+    power_reading,
+    without_node_variables,
+)
 from ela.devices import UnsupportedOperatingSystemError, operating_system
-from ela.domain import OperatingSystem
+from ela.domain import (
+    CapabilityId,
+    DeviceId,
+    ErrorMetadata,
+    ExecutionStatus,
+    OperatingSystem,
+    StepId,
+    TaskId,
+)
 from ela.infrastructure.machine import (
     AFPLAY,
     OnlineSpeechCommand,
@@ -39,32 +66,80 @@ from ela.infrastructure.machine import (
     UnsupportedSpeech,
     sweep_speech_files,
 )
-from ela.ports import Clock, IdGenerator, RoutingError, SpeechPort
+from ela.infrastructure.machine.account import (
+    PROFILE_VARIABLE,
+    AccountChrome,
+    window_environment,
+)
+from ela.infrastructure.machine.browser import PlaywrightBrowser
+from ela.infrastructure.machine.chrome import (
+    InstalledChrome,
+    NoInstalledChrome,
+    WindowsFolders,
+    file_version,
+    installed_chrome,
+)
+from ela.infrastructure.machine.profile_folder import FolderLook, SystemLook
+from ela.permissions import BROWSER_ACT, BROWSER_ACT_AS_YOU, BROWSER_READ, BROWSER_READ_AS_YOU
+from ela.ports import (
+    CHROME_CHANGED,
+    CONTINUES,
+    Browser,
+    BrowserError,
+    BrowserUnsupported,
+    Clock,
+    IdGenerator,
+    RoutingError,
+    SpeechPort,
+    WaitingPage,
+)
 from ela.providers.anthropic import anthropic_provider
 from ela.providers.elevenlabs import ElevenLabsVoice
 from ela.providers.registry import ProviderRegistry
 from ela.routing import ModelRouter
 from ela.tools import (
+    BROWSER_TIMEOUT_SECONDS,
     DIRECTORY_MODE,
     VERIFIED_ON_THE_NODE,
     VOICE_ONLINE_TOOL_NAME,
     VOICE_TOOL_NAME,
     ToolRegistry,
     VerifierRegistry,
+    https_origin,
     node_tools,
     node_verifiers,
 )
+from ela.tools.browser import FAILED as BROWSER_FAILED
+from ela.tools.browser import NOT_INSTALLED as BROWSER_NOT_INSTALLED
+from ela.tools.browser import place_of
 from ela.tools.disk import Disk
+from ela.tools.terminal import CLOSED_PATH, LANGUAGE
 
 __all__ = [
     "ACL_SINCE",
+    "NO_BROWSER",
+    "KeptNowhere",
+    "NodePages",
+    "Ordered",
+    "NodeBrowser",
     "NodeWorld",
     "PermissionMode",
     "build_node",
     "carried",
     "mkdir_applies_the_acl",
+    "killed_at_the_end",
     "online_player",
+    "removed_said",
+    "the_node_s_browser",
 ]
+
+NO_BROWSER: Final = (
+    "No ELA_NODE_BROWSER=1 here: this node does not declare browser.read and browser.act, and the "
+    "Core will not send it that work. Write ELA_NODE_BROWSER=1 in this machine's .env to have them."
+)
+"""The line a node without the line of the browser says at start-up (M13.11, ADR 0075 §3; answer
+275): the browser on a machine is turned on there, once, by whoever uses it — and silence would
+leave them wondering why a page is never read on this machine."""
 
 
 class PermissionMode(StrEnum):
@@ -112,6 +187,612 @@ def online_player(system: str) -> str | None:
     if system == "Darwin":
         return AFPLAY
     return None
+
+
+class KeptNowhere:
+    """The room of a node's pages (M13.11, ADR 0075 §3; S1, 11): **it keeps nothing**.
+
+    A step that leaves its page, and the step that continues on it, do not go to a node until a
+    page is held on a node between two steps (S4): every page a step of the node opens goes to its
+    verifier, which closes it with its look. The other members answer «no page» — a step that
+    continues never reaches a node, refused before by the placement and by its question
+    (``browser.no_page_to_continue``)."""
+
+    async def leave(
+        self, task: TaskId, step: StepId, page: str, browser: Browser, *, profile: bool
+    ) -> bool:
+        return False
+
+    async def take(self, task: TaskId, browser: Browser) -> str | None:
+        return None
+
+    async def where(self, task: TaskId, browser: Browser) -> str | None:
+        return None
+
+    async def release(self, task: TaskId) -> None:
+        return None
+
+    async def waiting(self) -> tuple[WaitingPage, ...]:
+        return ()
+
+    async def expected(self, task: TaskId) -> str | None:
+        return None
+
+    async def place_on(self, task: TaskId, machine: DeviceId) -> str | None:
+        return None
+
+
+Renewal = Callable[[], Awaitable["tuple[int, Mapping[str, Any]] | None"]]
+"""**The renewal of a tenure, as the room of a node asks it** (M13.11, S4): the status and the body
+of the Core's answer, or ``None`` — no answer, the transport failed —. Written by the node's runner,
+which holds the client: this module names no network library (contract 3)."""
+TENURE_RENEW_AT: Final = 0.5
+"""**The cadence of a tenure** (answer 292): half of the time the answer names, as the renewal of
+the work in hand (``RENEW_AT`` of the node's runner) — not a cadence of its own."""
+
+
+@dataclass(frozen=True, slots=True)
+class Ordered:
+    """**What an order says of the page of its step** (M13.11, S4; ADR 0082): its task and its
+    assignment, whether the step leaves its page, whether it continues on one, and where that page
+    must be (``place``) — read once from the order."""
+
+    task: TaskId
+    assignment: str
+    leaves: bool
+    continues: bool
+    place: str | None
+
+    @classmethod
+    def of(cls, order: Mapping[str, Any]) -> Ordered | None:
+        """The order read, or ``None`` for one with no task in its decision — nothing to keep."""
+        decision = order.get("decision")
+        task = decision.get("task_id") if isinstance(decision, Mapping) else None
+        if not isinstance(task, str):
+            return None
+        arguments = order.get("arguments")
+        place = order.get("place")
+        return cls(
+            task=TaskId(UUID(task)),
+            assignment=str(order.get("assignment_id")),
+            leaves=order.get("leaves") is True,
+            continues=isinstance(arguments, Mapping) and arguments.get(CONTINUES) is True,
+            place=place if isinstance(place, str) else None,
+        )
+
+
+@dataclass
+class _Held:
+    """A page this node holds between two steps: on which browser, which assignment left it,
+    whether the Core accepted it, the end it named — on this node's monotonic clock — and the
+    renewal that keeps asking."""
+
+    page: str
+    browser: Browser
+    assignment: str
+    accepted: bool = False
+    end: float | None = None
+    renewer: asyncio.Task[None] | None = None
+
+
+class NodePages:
+    """**The room of the pages of a node** (M13.11, S4; ADR 0082): implements
+    :class:`~ela.ports.TaskPages` for the node's tools, one page per task, under the order of the
+    moment. **Here and not in** ``ela.node``: the node's package imports this module, and the tools
+    this module builds are handed the room.
+
+    **The node executes, and closes from the safe side only**: when the answer of the delivery
+    says the room of the Core holds nothing, or the delivery is refused with a decision; when a
+    renewal of the tenure says no, ``404`` or ``410``; when the end the Core named passes — on this
+    node's monotonic clock, counted from the last ``ends_in`` —; at the sign of a Core that stops;
+    when the node stops — and its job with it —; when a «held» is not accepted within the expiry of
+    its work; when the renewal dies unexpectedly. **No answer** — the network, a ``5xx`` — keeps the
+    page until the end. **At the order of the step that continues** the page leaves the tenure and
+    its renewal is stopped, with no ``await`` between the two (the adversary after 322, 3), and
+    **the take gives it always**: the step verifies where it is.
+    """
+
+    def __init__(
+        self,
+        *,
+        now: Callable[[], float] = time.monotonic,
+        sleep: Callable[[float], Awaitable[None]] = asyncio.sleep,
+        renew_at: float = TENURE_RENEW_AT,
+    ) -> None:
+        self._now = now
+        self._sleep = sleep
+        self._renew_at = renew_at
+        self._held: dict[TaskId, _Held] = {}
+        self._order: Ordered | None = None
+        self.revoked = False
+        """A renewal of a tenure answered ``401``: the node is revoked, and its loop stops."""
+
+    # ----------------------------------------------------------------------------------
+    # The order of the moment
+    # ----------------------------------------------------------------------------------
+
+    def ordered(self, order: Ordered | None) -> None:
+        """The order the node runs now. **For a step that continues, the take**: the page of its
+        task is no longer a tenure — its renewal stopped, in this same synchronous call."""
+        self._order = order
+        if order is None or not order.continues:
+            return
+        held = self._held.get(order.task)
+        if held is not None:
+            held.accepted = False
+            if held.renewer is not None:
+                held.renewer.cancel()
+                held.renewer = None
+
+    def done(self) -> None:
+        """The order has its envelope."""
+        self._order = None
+
+    # ----------------------------------------------------------------------------------
+    # TaskPages, for the node's tools
+    # ----------------------------------------------------------------------------------
+
+    async def leave(
+        self, task: TaskId, step: StepId, page: str, browser: Browser, *, profile: bool
+    ) -> bool:
+        order = self._order
+        if order is None or order.task != task or not order.leaves:
+            return False
+        await self.release(task)
+        await browser.hold(page)
+        self._held[task] = _Held(page=page, browser=browser, assignment=order.assignment)
+        return True
+
+    async def take(self, task: TaskId, browser: Browser) -> str | None:
+        held = self._held.pop(task, None)
+        if held is None:
+            return None
+        if held.renewer is not None:
+            held.renewer.cancel()
+        order = self._order
+        if (
+            order is None
+            or order.task != task
+            or not order.continues
+            or order.place is None
+            or held.browser is not browser
+        ):
+            # An order that continues with no place — the Core forgot it —, or a page of the
+            # other browser: closed, and the step has none (the adversary after 322, 1).
+            await held.browser.close(held.page)
+            return None
+        return held.page
+
+    async def where(self, task: TaskId, browser: Browser) -> str | None:
+        held = self._held.get(task)
+        if held is None or held.browser is not browser:
+            return None
+        return await browser.where(held.page)
+
+    async def release(self, task: TaskId) -> None:
+        await self.close(task)
+
+    async def waiting(self) -> tuple[WaitingPage, ...]:
+        return ()
+
+    async def place_on(self, task: TaskId, machine: DeviceId) -> str | None:
+        """Never asked on a node: the question of a step that continues is composed by the Core,
+        from its own room."""
+        return None
+
+    async def expected(self, task: TaskId) -> str | None:
+        order = self._order
+        if order is None or order.task != task or not order.continues:
+            return None
+        return order.place
+
+    # ----------------------------------------------------------------------------------
+    # The tenure
+    # ----------------------------------------------------------------------------------
+
+    async def held_place(self, task: TaskId) -> str | None:
+        """Where the page this order left held is — host and path —, for the envelope; ``None``
+        when the order held none."""
+        order = self._order
+        held = self._held.get(task)
+        if order is None or held is None or held.assignment != order.assignment:
+            return None
+        where = await held.browser.where(held.page)
+        return None if where is None else place_of(where)
+
+    def pending(self, task: TaskId) -> bool:
+        """Whether a page of ``task`` waits for the Core to accept it."""
+        held = self._held.get(task)
+        return held is not None and not held.accepted
+
+    def accepted(
+        self, task: TaskId, assignment: str, *, seconds: int, ends_in: int, renew: Renewal
+    ) -> None:
+        """The Core holds the page: the end it named, and the renewal that keeps asking."""
+        held = self._held.get(task)
+        if held is None or held.assignment != assignment:
+            return
+        held.accepted = True
+        held.end = self._now() + ends_in
+        held.renewer = asyncio.create_task(self._renewing(task, held, seconds, renew))
+
+    async def close(self, task: TaskId, assignment: str | None = None) -> None:
+        """Close the page held for ``task`` — only the one ``assignment`` left, when named: a late
+        closing finds the room empty, or another tenure, and closes nothing."""
+        held = self._held.get(task)
+        if held is None or (assignment is not None and held.assignment != assignment):
+            return
+        del self._held[task]
+        if held.renewer is not None and held.renewer is not asyncio.current_task():
+            held.renewer.cancel()
+        await held.browser.close(held.page)
+
+    async def close_all(self) -> None:
+        """The sign of a Core that stops, or the node's own end: every page held is closed."""
+        for task in list(self._held):
+            await self.close(task)
+
+    def holding(self) -> bool:
+        """Whether a page is held, accepted, and its end not passed: the node does not leave."""
+        now = self._now()
+        return any(
+            held.accepted and held.end is not None and held.end > now
+            for held in self._held.values()
+        )
+
+    async def lapsed(self) -> None:
+        """Close every accepted page whose end passed (the (c))."""
+        now = self._now()
+        for task, held in list(self._held.items()):
+            if held.accepted and held.end is not None and held.end <= now:
+                await self.close(task, held.assignment)
+
+    async def _renewing(self, task: TaskId, held: _Held, seconds: int, renew: Renewal) -> None:
+        """Renew the tenure at half of the time the answer names — never past the end it named
+        (the adversary after 322, 11) — until the Core says no, or the end passes."""
+        try:
+            while True:
+                left = (held.end or 0.0) - self._now()
+                if left <= 0:
+                    await self.close(task, held.assignment)
+                    return
+                await self._sleep(min(seconds * self._renew_at, left))
+                if (held.end or 0.0) - self._now() <= 0:
+                    await self.close(task, held.assignment)
+                    return
+                answered = await renew()
+                if answered is None:
+                    continue
+                status, body = answered
+                if status == UNAUTHORIZED:
+                    self.revoked = True
+                    return
+                said_end, said_seconds = body.get("ends_in"), body.get("seconds")
+                if (
+                    status == OK
+                    and body.get("held") is True
+                    and isinstance(said_end, int)
+                    and isinstance(said_seconds, int)
+                ):
+                    held.end = self._now() + said_end
+                    seconds = said_seconds
+                    continue
+                if status == OK or status in DECIDED_GONE:
+                    await self.close(task, held.assignment)
+                    return
+        except asyncio.CancelledError:
+            raise
+        except Exception:  # noqa: BLE001 — a renewal that dies unexpectedly closes (the (g))
+            await self.close(task, held.assignment)
+
+
+OK: Final = 200
+UNAUTHORIZED: Final = 401
+DECIDED_GONE: Final = frozenset({404, 410})
+"""The answers of a renewal that say the work is no longer this node's: the page is closed."""
+
+
+@dataclass(frozen=True, slots=True)
+class NodeBrowser:
+    """The browser a node found at start-up (M13.11, ADR 0075 §2–§3): the line ``ela node run``
+    says; the adapter, or ``None``; the stop the node raises when it ends, which closes every page;
+    and the ``NODE_`` variables taken out of the node's environment before the driver could
+    inherit them (ADR 0052 §14), by name."""
+
+    said: str
+    browser: PlaywrightBrowser | None = None
+    stopping: asyncio.Event = field(default_factory=asyncio.Event)
+    removed: tuple[str, ...] = ()
+    origin: Callable[[str], str] = https_origin
+    """The origin of a site, ``https`` in production — **the named seam** a test of the real
+    browser on a node replaces with a server of loopback, as ``Browsing.origin`` on the Core
+    (M13.11, S1, 8); a test holds that production stays ``https``."""
+    chrome: InstalledChrome | None = None
+    """The installed Chrome the start-up found, on Windows: whose version is read again after a
+    step (answer 274)."""
+    remembered: Path | None = None
+    """**Where the node remembers the last version a step of the browser succeeded with** — a file
+    of its state folder, so the version outlives a restart (answer 274)."""
+    version_of: Callable[[Path], str | None] = file_version
+    window_environment: Mapping[str, str] = field(default_factory=dict)
+    """**The environment of the window of the login** (300 (b); ADR 0079 §6): the closed one, with
+    the empty ``PATH``, and the ten variables of Windows with the values of this process — **read
+    once, at the start-up** (:func:`~ela.infrastructure.machine.account.window_environment`)."""
+    accounts: AccountChrome | None = None
+    """**The browser of ELA's profile on this node** (M13.11, S2, 8; ADR 0079): the installed
+    Chrome on the folder of ``ELA_BROWSER_PROFILE_DIR``, built only on Windows, with the line of the
+    browser and the Chrome found — or ``None``. It shares the stop of the browser without accounts:
+    the node's end closes both."""
+
+    def adapter_of(self, capability: CapabilityId) -> PlaywrightBrowser | None:
+        """The adapter a step of ``capability`` ran on: the profile's for the two «with your
+        accounts», the empty browser's for the others."""
+        if capability in ACCOUNT_STEPS:
+            return self.accounts
+        return self.browser
+
+    def judged(self, capability: CapabilityId, envelope: dict[str, Any]) -> dict[str, Any]:
+        """**What a step of the browser says of the Chrome it ran in** (M13.11, ADR 0075 §4;
+        answer 274): a step that succeeded writes its version down; **a launch or a protocol that
+        failed with a version that is not the one written** is «Chrome changed», with the two
+        versions — the code :data:`~ela.ports.CHROME_CHANGED` —, and nothing else of the envelope
+        changes. A version that cannot be read, or nothing written yet, says nothing."""
+        if self.chrome is None or self.remembered is None or capability not in BROWSER_STEPS:
+            return envelope
+        now = self.version_of(self.chrome.path)
+        status = envelope.get("status")
+        if status == ExecutionStatus.SUCCEEDED.value:
+            if now is not None and now != _read(self.remembered):
+                self.remembered.write_text(now, encoding="utf-8")
+            return envelope
+        error = envelope.get("error")
+        code = error.get("code") if isinstance(error, dict) else None
+        before = _read(self.remembered)
+        if code not in CHROME_FAILURES or now is None or before is None or now == before:
+            return envelope
+        changed = ErrorMetadata(
+            code=CHROME_CHANGED,
+            message=(
+                f"Chrome changed: the last step of the browser succeeded with {before}, and this "
+                f"one ran with {now}. The sandbox measured is of the version measured: run part E "
+                "of the measure again (docs/GETTING_STARTED.md)"
+            ),
+            tool_name=str(error.get("tool_name")) if isinstance(error, dict) else None,
+        )
+        return {**envelope, "error": changed.model_dump(mode="json")}
+
+    async def closed(self, grace: Callable[[], Awaitable[None]] | None = None) -> tuple[str, ...]:
+        """**The node's close of its browser, with the limit of** ``ela serve``'s (M13.4e; S1, 5):
+        the stop raised — every page closes —, and past :data:`BROWSER_CLOSE_GRACE_SECONDS` what
+        the adapter started is killed, and named. Called by the node as it ends, a ``Ctrl-C``
+        included, before its loop is gone: a driver that already left on the ``Ctrl-C`` of the
+        console is a closing that fails at once, and the job closes the rest."""
+        adapters = [one for one in (self.browser, self.accounts) if one is not None]
+        if not adapters:
+            return ()
+        self.stopping.set()
+        named: list[str] = []
+        for adapter in adapters:
+            named.extend(await adapter.settle(grace or _lasting(BROWSER_CLOSE_GRACE_SECONDS)))
+        return tuple(named)
+
+
+def removed_said(names: tuple[str, ...]) -> str:
+    """What a node says of the ``NODE_`` variables it took out of its environment before its
+    browser's driver could inherit them: the names, never the values (ADR 0052 §14) — the
+    sentence of ``ela serve``'s, for a node."""
+    return (
+        f"ela: removed {', '.join(names)} from this node's environment: the browser's driver must "
+        "not inherit what turns its checks off (ADR 0052 §14)"
+    )
+
+
+def killed_at_the_end(names: tuple[str, ...]) -> str:
+    """What a node says when, as it ended, its browser did not close within the limit of ELA's
+    close and the adapter killed what it had started — in the form of ``ela serve``'s line."""
+    return (
+        f"ela: the browser of this node did not close within {BROWSER_CLOSE_GRACE_SECONDS} s of "
+        f"its end: {KILLED} — {counted(names)}"
+    )
+
+
+CHROME_FAILURES: Final = frozenset({BROWSER_FAILED, BROWSER_NOT_INSTALLED})
+"""The codes of a launch or of a protocol that failed: the ones a changed Chrome can explain."""
+ACCOUNT_STEPS: Final = frozenset({BROWSER_READ_AS_YOU, BROWSER_ACT_AS_YOU})
+"""The steps of the node's profile (S2): the two «with your accounts»; the login is the Core's."""
+BROWSER_STEPS: Final = frozenset({BROWSER_READ, BROWSER_ACT}) | ACCOUNT_STEPS
+"""The steps of the node's browsers: the empty one's (S1) and the profile's (S2)."""
+CHROME_VERSION_FILE: Final = "chrome-version"
+"""The file of the node's state folder that keeps the last version of Chrome a step succeeded
+with (answer 274)."""
+
+
+def _read(path: Path) -> str | None:
+    try:
+        return path.read_text(encoding="utf-8").strip() or None
+    except OSError:
+        return None
+
+
+async def _the_shell_is_there(browser: PlaywrightBrowser) -> bool:
+    return await browser.installed()
+
+
+async def the_node_s_browser(
+    config: NodeConfig,
+    *,
+    said: Callable[[str], None],
+    system: str | None = None,
+    environment: MutableMapping[str, str] | None = None,
+    chrome: Callable[[], InstalledChrome | NoInstalledChrome] | None = None,
+    installed: Callable[[PlaywrightBrowser], Awaitable[bool]] = _the_shell_is_there,
+    folders: Callable[[], WindowsFolders] | None = None,
+    look: FolderLook | None = None,
+) -> NodeBrowser:
+    """The browser of this node, asked at its asynchronous start-up and before :func:`build_node`
+    (M13.11, ADR 0075 §2–§3; S1, 5 and 7): none without ``ELA_NODE_BROWSER=1``; on Windows the
+    installed Chrome of the folder of the programs (:func:`installed_chrome`), launched by its
+    path, with the sandbox; elsewhere the Chrome Headless Shell of the lock, if it is installed.
+
+    **The closed environment of ADR 0052 §10**, with the Core's four keys and, on Windows, **the
+    empty** ``PATH`` (238): through the driver, libuv adds to the browser the variables of Windows
+    it lacks, from the driver's environment — the node's (the 266 (c), E:19) —, and that is the
+    closed environment of a browser on Windows. **And no** ``NODE_``: taken out of the node's own
+    environment, by the prefix, before the driver could inherit them (ADR 0052 §14), and said by
+    name. ``killed`` writes, through ``said``, what a closing that passed its limit killed — the
+    line of the Core's.
+
+    ``system``, ``environment``, ``chrome`` and ``installed`` are the seams, and the tests'; and
+    ``folders``, **the reader of the folders of Windows** (answer 308 (6)): the system's own unless
+    a caller names another, handed to the finder of Chrome and to the look at the profile's folder;
+    and ``look``, **that look itself** — the system's own unless a caller names another: a test on
+    a Mac names its own (rule 13 of the review, answer 333).
+    """
+    if not config.node.node_browser:
+        return NodeBrowser(NO_BROWSER)
+    # A statement and not a ternary (architecture rule 37).
+    if system is None:
+        system = platform.system()
+    if environment is None:
+        environment = os.environ
+    executable: Path | None = None
+    the_chrome: InstalledChrome | None = None
+    line = "The browser of this node: the Chrome Headless Shell of the lock."
+    if system == "Windows":
+        finder = chrome
+        if finder is None:
+            finder = functools.partial(installed_chrome, folders)
+        found = await asyncio.to_thread(finder)
+        if isinstance(found, NoInstalledChrome):
+            return NodeBrowser(f"No browser on this node: {found.reason}.")
+        executable = found.path
+        the_chrome = found
+        line = f"The browser of this node: Chrome {found.version}, {found.path}."
+        if found.thirty_two_bits:
+            line += " This Python is a 32-bit one: the system gave it Program Files (x86)."
+    # The empty ``PATH`` on Windows (238), a statement and not a ternary (architecture rule 37).
+    path = CLOSED_PATH
+    if system == "Windows":
+        path = ""
+    stopping = asyncio.Event()
+    closed = {
+        "PATH": path,
+        "HOME": str(Path.home()),
+        "TMPDIR": tempfile.gettempdir(),
+        "LANG": LANGUAGE,
+    }
+    adapter = PlaywrightBrowser(
+        stopping,
+        environment=closed,
+        kept=_lasting(BROWSER_TIMEOUT_SECONDS),
+        system=system,
+        closing=BROWSER_CLOSE_GRACE_SECONDS,
+        killed=lambda names: said(killed_at_a_closing(names)),
+        executable=executable,
+    )
+    if executable is None:
+        try:
+            there = await installed(adapter)
+        except BrowserUnsupported:
+            return NodeBrowser(
+                f"No browser on this node: ELA does not know where Playwright keeps its browsers "
+                f"on {system}."
+            )
+        if not there:
+            return NodeBrowser(
+                "No browser on this node: the Chrome Headless Shell of the lock is not installed "
+                "here (uv run playwright install --only-shell chromium)."
+            )
+    removed = without_node_variables(environment)
+    accounts, profile_said = _the_profile(
+        config,
+        system,
+        the_chrome,
+        closed,
+        stopping,
+        said,
+        SystemLook(folders=folders) if look is None else look,
+    )
+    if accounts is not None and config.profile.browser_profile_dir is not None:
+        profile_said = await _what_it_holds(accounts, config.profile.browser_profile_dir)
+    return NodeBrowser(
+        f"{line} {profile_said}",
+        adapter,
+        stopping,
+        removed,
+        chrome=the_chrome,
+        remembered=config.node.node_state_dir / CHROME_VERSION_FILE,
+        window_environment=window_environment(closed, environment),
+        accounts=accounts,
+    )
+
+
+def _the_profile(
+    config: NodeConfig,
+    system: str,
+    chrome: InstalledChrome | None,
+    closed: Mapping[str, str],
+    stopping: asyncio.Event,
+    said: Callable[[str], None],
+    look: FolderLook,
+) -> tuple[AccountChrome | None, str]:
+    """**The browser of ELA's profile on this node** (M13.11, S2, 1 and 8; ADR 0079), and the
+    sentence ``ela node run`` says of it: built on Windows only, with the installed Chrome the
+    start-up found, on the folder of the node's ``ELA_BROWSER_PROFILE_DIR`` — never a channel,
+    never the Mac's folder —, in the same closed environment and with the same stop as the empty
+    browser. Without the line, or elsewhere, no tool «with your accounts»: ``MISSING_TOOL`` on the
+    Core, and the sentence says why."""
+    profile = config.profile.browser_profile_dir
+    if profile is None:
+        return None, f"No tool with your accounts: {PROFILE_VARIABLE} is not set on this node."
+    if system != "Windows" or chrome is None:
+        return None, (
+            "No tool with your accounts: the profile of ELA on a node is the installed Chrome "
+            "of a Windows node."
+        )
+    accounts = AccountChrome(
+        stopping,
+        environment=dict(closed),
+        kept=_lasting(BROWSER_TIMEOUT_SECONDS),
+        system=system,
+        profile=profile,
+        shown=_never_shown,
+        closing=BROWSER_CLOSE_GRACE_SECONDS,
+        killed=lambda names: said(killed_at_a_closing(names)),
+        executable=chrome.path,
+        look=look,
+    )
+    return accounts, f"The profile of ELA: {profile}."
+
+
+NOT_READ: Final = "not read"
+"""What the start-up says of what could not be read — the word of ``ela browser status``."""
+
+
+async def _what_it_holds(accounts: AccountChrome, profile: Path) -> str:
+    """**What the profile of the PC holds, said at the start-up** (M13.11, S2: the duty 6 of the
+    adversary, the 269 (d); rule 13 of the review, answer 333): what ``ela browser status`` says of
+    the Core's — linked to an account, the passwords saved —, read through the adapter and its
+    looks at the folder, each «not read» when it cannot be. **A folder not there yet is not made
+    here**: the first use makes it, and says so if it cannot."""
+    if not await asyncio.to_thread(os.path.lexists, profile):
+        return f"The profile of ELA: {profile}, not there yet: nothing linked, no password saved."
+    try:
+        linked = "yes" if await accounts.linked() else "no"
+    except BrowserError:
+        linked = NOT_READ
+    try:
+        saved = str(await accounts.saved())
+    except BrowserError:
+        saved = NOT_READ
+    return (
+        f"The profile of ELA: {profile}. Linked to an account: {linked}; saved passwords: {saved}."
+    )
+
+
+def _never_shown() -> bool:
+    """A step of a node never shows a window: the window of the login is ``ela node window``."""
+    return False
 
 
 @dataclass(frozen=True, slots=True)
@@ -169,6 +850,12 @@ class NodeWorld:
     on that line after ``O_EXCL`` had made the file and before its first byte (M12.4, P1).
     """
     speech_dir: Path
+    browser: NodeBrowser = field(default_factory=lambda: NodeBrowser(NO_BROWSER))
+    """The browser the start-up found, or none (M13.11, ADR 0075 §3): what the node closes as it
+    ends."""
+    pages: NodePages = field(default_factory=NodePages)
+    """**The room of the pages the node holds between two steps** (M13.11, S4; ADR 0082): the one
+    its tools were built with, which its runner drives."""
 
     def sweep_speech(self) -> int:
         """Delete what a crash between making the audio's file and unlinking it would leave.
@@ -212,8 +899,9 @@ def build_node(
     system: str | None = None,
     power: PowerReading | None = None,
     python_version: tuple[int, int, int] | None = None,
+    browser: NodeBrowser | None = None,
 ) -> NodeWorld:
-    """Build a node from ``config``, in one function and with six seams that are declared.
+    """Build a node from ``config``, in one function and with seven seams that are declared.
 
     ``system`` is what ``platform.system()`` answers, and it defaults to this machine's answer. It
     is a parameter so that a platform choice is proved by **naming** the system and never by being
@@ -242,6 +930,12 @@ def build_node(
     ``python_version`` is the sixth, and it defaults to this interpreter's (M12.4 dec. B): on
     Windows a Python older than 3.12.4 is refused, and the refusal is proved by **naming** a
     version, never by patching the interpreter — the argument ``system`` already makes.
+
+    ``browser`` is the seventh (M13.11, ADR 0075 §3): what :func:`the_node_s_browser` found at the
+    asynchronous start-up — this function is synchronous, and asking whether a browser is there is
+    not. With an adapter the node builds ``browser.read`` and ``browser.act`` and their verifiers
+    on it, with the room of the pages held between two steps (:class:`NodePages`, ADR 0082);
+    without, neither.
 
     :raises ConfigurationError: for a system no node of ELA knows (``operating_system``), before
         anything is built: a node declares what it runs on, and there it would have nothing true to
@@ -359,6 +1053,8 @@ def build_node(
     # every use. The tools of the filesystem and their verifiers are
     # built on it together, and ``carried`` checks that they were.
     disk = Disk()
+    # The room of the pages the node holds between two steps (M13.11, S4; ADR 0082).
+    pages = NodePages()
     tools = node_tools(
         clock=the_clock,
         ids=ids,
@@ -376,8 +1072,22 @@ def build_node(
         protected=config.own(),
         # One guard of the disk for the node (M13.17, ADR 0074), shared by its tools and verifiers.
         disk=disk,
+        # The browser the start-up found (M13.11, ADR 0075 §3), and the room of the pages the node
+        # holds between two steps (S4, ADR 0082).
+        browser=None if browser is None else browser.browser,
+        pages=pages,
+        origin=https_origin if browser is None else browser.origin,
+        # The profile of ELA on this node (M13.11, S2, 8): the two «with your accounts».
+        accounts=None if browser is None else browser.accounts,
     )
-    verifiers = node_verifiers(config.filesystem.root, config.own(), disk)
+    verifiers = node_verifiers(
+        config.filesystem.root,
+        config.own(),
+        disk,
+        browser=None if browser is None else browser.browser,
+        browser_seconds=float(BROWSER_TIMEOUT_SECONDS),
+        accounts=None if browser is None else browser.accounts,
+    )
     carried(tools, verifiers)
 
     return NodeWorld(
@@ -391,4 +1101,6 @@ def build_node(
         power=power,
         permissions=permissions,
         speech_dir=scratch,
+        browser=NodeBrowser(NO_BROWSER) if browser is None else browser,
+        pages=pages,
     )

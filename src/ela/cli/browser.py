@@ -22,6 +22,7 @@ import typer
 from ela.cli import client
 from ela.cli.errors import handled
 from ela.cli.output import Json, emit, fields
+from ela.domain import visible
 
 __all__ = ["app", "window"]
 
@@ -80,9 +81,15 @@ def _status(payload: dict[str, Any]) -> str:
 
 
 def _waiting(page: dict[str, Any]) -> str:
+    """One page a task keeps — and, since S4 (M13.11, ADR 0082), on which node."""
     which = "with your accounts" if page["profile"] else "empty"
     until = page["until"] or "the end of the task"
-    return f"a page of task {page['task']}, on the {which} browser, until {until} — {page['stop']}"
+    machine = page.get("machine")
+    where = "" if machine is None else f" of {visible(str(machine), lines=False)}"
+    return (
+        f"a page of task {page['task']}, on the {which} browser{where}, until {until} — "
+        f"{page['stop']}"
+    )
 
 
 @app.command("status")

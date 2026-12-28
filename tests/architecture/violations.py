@@ -1579,6 +1579,32 @@ VIOLATIONS: tuple[Case, ...] = (
         "class StopOfTask:\n    def halt(self):\n        self._event.set()\n",
         ".set(",
     ),
+    Case(
+        # M13.11 (ADR 0080 §2): the node's stop raised by a listening, not by the answer to the
+        # question — a stop the Core did not say.
+        "the-node-s-stop-raised-outside-the-answer",
+        "only-the-engine-raises-a-stop",
+        "node/stop.py",
+        "class NodeStop:\n    def listen(self, where):\n        self._event.set()\n",
+        ".set(",
+    ),
+    Case(
+        # M13.11 (ADR 0080 §1): a route composing the stop for a node from the end, beside the one
+        # module that does.
+        "a-route-reads-the-end-for-a-node",
+        "only-the-engine-raises-a-stop",
+        "api/nodes.py",
+        "def renewed(audit):\n    return ended(audit)\n",
+        "ended(",
+    ),
+    Case(
+        # The executive too: only the module of the assignments composes ``stopped``.
+        "the-runner-reads-the-end-for-a-node",
+        "only-the-engine-raises-a-stop",
+        "executive/runner.py",
+        "from ela.tasks.ending import ended\ndef over(events):\n    return ended(events)\n",
+        "ended(",
+    ),
     # --- a-stop-arrives-per-call (rule 59, M6.3c) ---
     Case(
         # A launcher built with the stop of the first task it served.
@@ -1595,6 +1621,14 @@ VIOLATIONS: tuple[Case, ...] = (
         "tools/held.py",
         "class T:\n    stop: StopOfTask\n",
         "StopOfTask",
+    ),
+    Case(
+        # M13.11 (ADR 0080 §2): a tool built with the node's stop of the first call it served.
+        "a-tool-built-with-a-node-s-stop",
+        "a-stop-arrives-per-call",
+        "tools/asking.py",
+        "class T:\n    def __init__(self, stop: NodeStop) -> None:\n        self._stop = stop\n",
+        "NodeStop",
     ),
     Case(
         # The composition handing a stop out: it builds once, for every task.
@@ -1910,6 +1944,17 @@ VIOLATIONS: tuple[Case, ...] = (
         "def hold(a, at):\n    return a.model_copy(expires_at=at)\n",
         "expires_at=",
     ),
+    Case(
+        # M13.11, S4 (ADR 0082; point 15): the room of the node's pages lives in its composition,
+        # and is read as the node's code — a duration made an end there is the node minting one.
+        "a-node-room-minting-the-end-of-a-page",
+        "a-node-mints-no-deadline",
+        "composition/node.py",
+        "from datetime import timedelta\n"
+        "class NodePages:\n"
+        "    def end(self, now):\n        return now + timedelta(seconds=60)\n",
+        "timedelta(",
+    ),
     # --- a-node-does-not-ask-which-machine-it-is (rule 54, M12.4 dec. A; criterion 4) ---
     Case(
         # The shape ADR 0039 §1 wrote in prose: «mai un if platform.system() dentro il ciclo».
@@ -2118,6 +2163,110 @@ VIOLATIONS: tuple[Case, ...] = (
         "from ela.providers.anthropic.models import MODELS, Model\n"
         'GPT: Model = dataclasses.replace(MODELS["claude-opus-5-5"], id="gpt-4")\n',
         "dataclasses.replace",
+    ),
+    # --- every-launch-is-named (rule 77, M13.11) ---
+    Case(
+        # A program started where the table does not name it.
+        "a-launch-nobody-named",
+        "every-launch-is-named",
+        "tools/elsewhere.py",
+        "import asyncio\n"
+        "async def opened(chrome):\n"
+        "    return await asyncio.create_subprocess_exec(chrome)\n",
+        "opened:create_subprocess_exec",
+    ),
+    Case(
+        # The same name, in a module the table names but in another function.
+        "a-launch-in-another-function-of-a-named-module",
+        "every-launch-is-named",
+        "infrastructure/machine/elsewhere.py",
+        "class AccountChrome:\n"
+        "    async def _begun_again(self, playwright, folder):\n"
+        "        return await playwright.chromium.launch_persistent_context(folder)\n",
+        "AccountChrome._begun_again:launch_persistent_context",
+    ),
+    Case(
+        # A browser launched by an engine of Playwright.
+        "a-browser-launched-by-its-engine",
+        "every-launch-is-named",
+        "infrastructure/machine/elsewhere.py",
+        "async def shown(playwright):\n    return await playwright.chromium.launch()\n",
+        "shown:launch",
+    ),
+    Case(
+        # The driver of Playwright started elsewhere.
+        "a-driver-started-elsewhere",
+        "every-launch-is-named",
+        "infrastructure/machine/elsewhere.py",
+        "from playwright.async_api import async_playwright\n"
+        "async def driver():\n"
+        "    return await async_playwright().start()\n",
+        "driver:async_playwright",
+    ),
+    Case(
+        # The module whose every use starts a program.
+        "subprocess-imported",
+        "every-launch-is-named",
+        "tools/elsewhere.py",
+        "import subprocess as quiet\n",
+        "subprocess",
+    ),
+    Case(
+        # The same, through a name of its own.
+        "subprocess-imported-by-name",
+        "every-launch-is-named",
+        "tools/elsewhere.py",
+        "from subprocess import run as quiet\n",
+        "subprocess",
+    ),
+    Case(
+        # A shell asked by os.
+        "a-shell-asked-by-os",
+        "every-launch-is-named",
+        "tools/elsewhere.py",
+        "import os\ndef started(line):\n    return os.system(line)\n",
+        "started:os.system",
+    ),
+    Case(
+        # The same, imported from os under another name.
+        "a-shell-imported-from-os",
+        "every-launch-is-named",
+        "tools/elsewhere.py",
+        "from os import popen as read\n",
+        "os.popen",
+    ),
+    Case(
+        # A file opened by the shell of Windows.
+        "a-file-opened-by-the-shell-of-windows",
+        "every-launch-is-named",
+        "tools/elsewhere.py",
+        "import os\ndef shown(path):\n    os.startfile(path)\n",
+        "shown:startfile",
+    ),
+    Case(
+        # A process created through ctypes.
+        "a-process-created-through-ctypes",
+        "every-launch-is-named",
+        "infrastructure/machine/elsewhere.py",
+        "def started(kernel32, line):\n"
+        "    return kernel32.CreateProcessW(None, line, None, None, False, 0, None, None, 0, 0)\n",
+        "started:CreateProcessW",
+    ),
+    Case(
+        # The option that takes --user-data-dir away from a launch, as a keyword.
+        "ignore-default-args-as-a-keyword",
+        "every-launch-is-named",
+        "infrastructure/machine/elsewhere.py",
+        "def options(make):\n    return make(ignore_default_args=True)\n",
+        "ignore_default_args",
+    ),
+    Case(
+        # The same, as the key of the options a launch is given.
+        "ignore-default-args-as-a-key",
+        "every-launch-is-named",
+        "infrastructure/machine/elsewhere.py",
+        'def options():\n    return {"ignore_default_args": ["--user-data-dir"]}\n',
+        "ignore_default_args",
     ),
     # --- the-product-calls-itself-ela (rule 75, M13.14b) ---
     Case(
@@ -2443,6 +2592,53 @@ VIOLATIONS: tuple[Case, ...] = (
     ),
 )
 ALLOWED: tuple[Case, ...] = (
+    Case(
+        # M13.11, S4 (ADR 0082; point 15): only the room's class is the node's code — the rest of
+        # the composition of the node may build a duration, as a setting does.
+        "a-duration-in-the-composition-of-the-node-outside-its-room",
+        "a-node-mints-no-deadline",
+        "composition/node.py",
+        "from datetime import timedelta\n"
+        "POLL = timedelta(seconds=30)\n"
+        "class NodePages:\n"
+        "    def holding(self, now, end):\n        return end > now\n",
+        "",
+    ),
+    Case(
+        # The system's name, and a session of a room launched: neither starts a program.
+        "a-name-that-is-not-a-launch",
+        "every-launch-is-named",
+        "tools/elsewhere.py",
+        "import platform\n"
+        "async def where(sessions):\n"
+        "    await sessions.launch()\n"
+        "    return platform.system()\n",
+        "",
+    ),
+    Case(
+        # Documentation that names the option a launch never takes.
+        "ignore-default-args-in-documentation",
+        "every-launch-is-named",
+        "infrastructure/machine/elsewhere.py",
+        'def options():\n    """``ignore_default_args`` is never passed."""\n    return {}\n',
+        "",
+    ),
+    Case(
+        # M13.11 (ADR 0080 §2): the node's stop raised in the answer to the question.
+        "the-node-s-stop-raised-by-the-answer",
+        "only-the-engine-raises-a-stop",
+        "node/stop.py",
+        "class NodeStop:\n    async def _question(self, where):\n        self._event.set()\n",
+        "",
+    ),
+    Case(
+        # M13.11 (ADR 0080 §1): the module of the assignments composes ``stopped`` from the end.
+        "the-assignments-read-the-end",
+        "only-the-engine-raises-a-stop",
+        "executive/assignments.py",
+        "from ela.tasks.ending import ended\ndef stopped(events):\n    return ended(events)\n",
+        "",
+    ),
     Case(
         # The executor hands the event straight to the stop of one call, which cannot raise it.
         "the-executor-hands-the-stop-to-a-call",

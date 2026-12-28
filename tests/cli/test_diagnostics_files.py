@@ -45,3 +45,11 @@ def test_an_empty_scope_is_said_and_not_left_blank() -> None:
         "fs.write": "Documents, Desktop",
         "terminal.run": NO_SCOPE,
     }
+
+
+def test_the_boundary_of_a_read_on_a_node_is_said_and_an_empty_one_too() -> None:
+    """M13.11 (ADR 0075 §5): one row, the sites a read on a node carries in its order."""
+    from ela.cli.system import NO_SCOPE, _node_reads
+
+    assert _node_reads(["a.it", "b.it"]) == ("a read on a node stays within", "a.it, b.it")
+    assert _node_reads([]) == ("a read on a node stays within", NO_SCOPE)

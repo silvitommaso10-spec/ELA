@@ -1,0 +1,60 @@
+{
+  "_nota": [
+    "La sezione 37 della guida, passi 11–13 (M13.11, S4; ADR 0082): una pagina tenuta su un nodo fra due step.",
+    "Il primo step legge il bottone del modulo di httpbin.org e LASCIA la sua pagina, perché lo step subito dopo continua; con il Mac a batteria i pesi lo mandano sul PC, e il PC tiene la pagina.",
+    "Il secondo non apre niente — ha `continues` e non ha `path` —: va dove è la pagina, sul PC, e la sua domanda nomina host e percorso che il PC ha detto, con la frase sua: dov'è l'ha detto il nodo, e il nodo lo verifica prima di agire.",
+    "`browser.act` è HIGH e chiede; `browser.read` è LOW e non chiede. Il valore `ELA prova 7432` è un MARCATORE: sta nella domanda e nel risultato, e non deve comparire nell'audit.",
+    "Questa chiave è ignorata dall'API (ADR 0025 §8)."
+  ],
+  "goal": "leggere il modulo di httpbin.org sul PC e inviarlo dalla stessa pagina",
+  "steps": [
+    {
+      "id": "c0de1a28-0000-4b00-8a00-000000001101",
+      "goal": "leggere il bottone del modulo, e lasciare la pagina allo step dopo",
+      "required_capabilities": [
+        "browser.read"
+      ],
+      "arguments": {
+        "site": "httpbin.org",
+        "path": "/forms/post",
+        "selector": "form button",
+        "purpose": "la prova a mano di S4 (M13.11)"
+      },
+      "risk": "LOW",
+      "expected_result": "il testo del bottone del modulo",
+      "success_conditions": [
+        "browser.text_matches"
+      ],
+      "requires_authorization": false
+    },
+    {
+      "id": "c0de1a28-0000-4b00-8a00-000000001102",
+      "goal": "riempire il nome sulla stessa pagina e inviare il modulo",
+      "required_capabilities": [
+        "browser.act"
+      ],
+      "arguments": {
+        "site": "httpbin.org",
+        "continues": true,
+        "fill": [
+          [
+            "input[name=custname]",
+            "ELA prova 7432"
+          ]
+        ],
+        "click": "form button",
+        "expect_text": "ELA prova 7432",
+        "purpose": "la prova a mano di S4 (M13.11)"
+      },
+      "risk": "HIGH",
+      "expected_result": "la pagina dopo l'invio mostra il nome scritto",
+      "success_conditions": [
+        "browser.expect_visible"
+      ],
+      "requires_authorization": true,
+      "dependencies": [
+        "c0de1a28-0000-4b00-8a00-000000001101"
+      ]
+    }
+  ]
+}
