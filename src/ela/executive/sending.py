@@ -255,10 +255,10 @@ class ProjectSender:
     ) -> _Seen | ErrorMetadata:
         """What this leg would do, read now: nothing leaves, and nothing is written. **The leg was
         chosen a moment before these facts were read**, and the user may have spoken in between:
-        with no repository any more, or a change they asked for, there is nothing to say."""
+        with no repository any more there is nothing to say."""
         on = on_github(events, {})
         assert move.commit is not None, "a leg on GitHub has what"
-        if on is None or agreed(events) is None:
+        if on is None:
             return _no(SENDING_CHANGED, _SAID_MEANWHILE)
         repository = await self.there(project.id, on.repository)
         if isinstance(repository, ErrorMetadata):
@@ -338,9 +338,12 @@ class ProjectSender:
         """**Where the branch is matters to what speaks of its work**: one that is opened, and a
         title that says that all of it was approved, are of the commit that was pushed last. And
         **what is written there is said whole**, title and text: it is what the user says yes to,
-        and an hour that is told and not said is all that may change before it is written."""
+        and an hour that is told and not said is all that may change before it is written. A change
+        they asked for since the leg was chosen leaves no roadmap to write of."""
         assert on.pushed is not None or on.pull_is_open, "there is something there to speak of"
         assert move.commit is not None
+        if agreed(events) is None:
+            return _no(SENDING_CHANGED, _SAID_MEANWHILE)
         where = f"the {_how(repository)} repository {repository.name} on GitHub"
         there, of_the_work = pull is not None and pull.open, False
         title, text = words_of(events, _the_yes(move))

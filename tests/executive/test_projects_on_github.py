@@ -941,6 +941,28 @@ async def test_the_repository_changes_while_the_question_is_composed(
     assert question.targets[1] == "github.com/me/other"
 
 
+async def test_a_change_said_while_the_question_of_a_push_is_composed_takes_it_back(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    this = there(*ROAD, planned())
+    project = await this.chosen()
+    await this.says(project, HERE)
+    pull, change = this.host.pull, ChangeAsked(by=TOMMASO.id, words="tre pagine")
+    said: list[ChangeAsked] = []
+
+    async def meanwhile(name: str, *asked: str) -> Any:
+        if not said:
+            said.append(change)
+            await this.room.take(project, change, TOMMASO)
+        return await pull(name, *asked)
+
+    monkeypatch.setattr(this.host, "pull", meanwhile)
+    await this.yes(project)
+    assert said == [change], "it was said while the question was composed"
+    (leg,) = [one for one in await this.legs_of(project) if "github" in one.goal]
+    assert leg.state is TaskState.CANCELLED and this.host.did == []
+
+
 async def test_another_repository_ends_what_goes_to_the_first(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
@@ -1106,21 +1128,22 @@ READS = 3
 """How many times the facts are read before a question is composed: the test counts them."""
 
 
-@pytest.mark.parametrize("trade", [GITHUB_PUSH, GITHUB_PULL_REQUEST], ids=["push", "pull request"])
 @pytest.mark.parametrize("read", range(READS))
 @pytest.mark.parametrize(
-    "fact",
+    ("trade", "fact"),
     [
-        ChangeAsked(by=TOMMASO.id, words="tre pagine"),
-        RepositoryNamed(repository=None, by=TOMMASO.id),
+        (GITHUB_PULL_REQUEST, ChangeAsked(by=TOMMASO.id, words="tre pagine")),
+        (GITHUB_PULL_REQUEST, RepositoryNamed(repository=None, by=TOMMASO.id)),
+        (GITHUB_PUSH, RepositoryNamed(repository=None, by=TOMMASO.id)),
     ],
-    ids=["a change", "no repository"],
+    ids=["a change, and the words", "no repository, and the words", "no repository, and a push"],
 )
 async def test_what_the_user_says_while_the_question_is_read_is_a_refusal_and_no_error(
     fact: Any, read: int, trade: CapabilityId, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """The facts are read more than once, and the user may speak between two of them: whichever it
-    is, the question is not composed, and says so."""
+    is, the question is not composed, and says so. One of a push that a change overtakes is
+    composed, and taken back with what they said."""
     this = there()
     project, task = await asking(this)
     if trade == GITHUB_PULL_REQUEST:
