@@ -1,0 +1,121 @@
+"""``ela memory``: the memory from the Terminal (M15.4 §11; ADR 0087 §8)."""
+
+from __future__ import annotations
+
+import asyncio
+import json
+from collections.abc import AsyncIterator
+from dataclasses import dataclass
+from pathlib import Path
+
+import pytest
+
+from ela.api import create_app
+from ela.cli import client
+from ela.cli.errors import REFUSED
+from ela.composition import Settings, build
+from ela.testing.fakes import FakeClock, FakePower
+from tests.cli.support import Cli, LoopTransport
+from tests.composition.support import create_schema, database_url, declare
+from tests.memory.support import GUSTI, NOON
+
+PHRASE = "Odia il coriandolo."
+
+
+@dataclass
+class Remembering:
+    """The command line, the folder it opens, and what was shown."""
+
+    cli: Cli
+    folder: Path
+    shown: list[Path]
+
+    def write(self, *lines: str) -> None:
+        with (self.folder / GUSTI).open("a", encoding="utf-8") as opened:
+            opened.writelines(f"\n- {line}\n" for line in lines)
+
+    async def id_of(self, words: str) -> str:
+        found = await self.cli("memory", "search", words, "--json")
+        identifier: str = json.loads(found.output)[0]["id"]
+        return identifier
+
+
+@pytest.fixture
+async def memory(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> AsyncIterator[Remembering]:
+    declare(monkeypatch, tmp_path)
+    await create_schema(database_url(tmp_path))
+    shown: list[Path] = []
+
+    async def show(folder: Path) -> bool:
+        shown.append(folder)
+        return True
+
+    settings = Settings.load()
+    ela = await build(settings, clock=FakeClock(NOON), power=FakePower(), show_folder=show)
+    application = create_app(ela)
+    transport = LoopTransport(application, asyncio.get_running_loop())
+    monkeypatch.setattr(
+        client, "connect", lambda: client.open_client(settings.api, transport=transport)
+    )
+    try:
+        async with application.router.lifespan_context(application):
+            yield Remembering(Cli(transport), settings.memory_dir, shown)
+    finally:
+        await ela.aclose()
+
+
+async def test_it_opens_the_folder_and_then_there_is_a_memory(memory: Remembering) -> None:
+    before = await memory.cli("memory", "list")
+    assert before.exit_code == 0
+    assert "ela memory open" in before.output
+    opened = await memory.cli("memory", "open")
+    assert opened.exit_code == 0
+    assert str(memory.folder) in opened.output
+    assert memory.shown == [memory.folder]
+    memory.write(PHRASE)
+    after = await memory.cli("memory", "list")
+    assert "Gusti e ciò che non sopporti" in after.output
+    assert "one place" in after.output
+
+
+async def test_it_finds_shows_corrects_and_forgets(memory: Remembering) -> None:
+    await memory.cli("memory", "open")
+    memory.write(PHRASE, "Il coriandolo cresce sul balcone.")
+    identifier = await memory.id_of("odia")
+    shown = await memory.cli("memory", "show", identifier)
+    assert PHRASE in shown.output
+    assert "Il coriandolo cresce sul balcone." in shown.output  # the others with the same words
+    corrected = await memory.cli("memory", "correct", identifier, "Ama il coriandolo.")
+    assert corrected.exit_code == 0
+    assert "Ama il coriandolo." in (memory.folder / GUSTI).read_text(encoding="utf-8")
+    kept = await memory.cli("memory", "forget", identifier, input="n\n")
+    assert kept.exit_code == REFUSED
+    assert identifier in (memory.folder / GUSTI).read_text(encoding="utf-8")
+    gone = await memory.cli("memory", "forget", identifier, "--yes")
+    assert gone.exit_code == 0
+    assert "Ama il coriandolo." not in (memory.folder / GUSTI).read_text(encoding="utf-8")
+    assert (await memory.cli("memory", "show", identifier)).exit_code == REFUSED
+
+
+async def test_the_words_searched_are_in_the_body_and_never_in_the_address(
+    memory: Remembering,
+) -> None:
+    await memory.cli("memory", "open")
+    await memory.cli("memory", "search", "zafferanone", "--archive")
+    transport = memory.cli.transport
+    assert isinstance(transport, LoopTransport)
+    assert not [one for one in transport.requests if "zafferanone" in str(one.url)]
+
+
+async def test_what_is_missing_is_shown_and_answered(memory: Remembering) -> None:
+    await memory.cli("memory", "open")
+    memory.write(PHRASE)
+    await memory.id_of("odia")
+    (memory.folder / GUSTI).unlink()
+    asked = await memory.cli("memory", "missing")
+    assert PHRASE in asked.output
+    assert (await memory.cli("memory", "missing", "--put-back")).exit_code == 0
+    assert PHRASE in (memory.folder / GUSTI).read_text(encoding="utf-8")
+    (memory.folder / GUSTI).unlink()
+    assert (await memory.cli("memory", "missing", "--forget", "--yes")).exit_code == 0
+    assert "nothing is missing" in (await memory.cli("memory", "missing")).output

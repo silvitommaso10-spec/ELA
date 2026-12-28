@@ -1,0 +1,442 @@
+"""The hand of the person: every row of the table of M15.4 §1 (criterion 7; ADR 0087 §3).
+
+A file is changed as an editor changes it, and what is read afterwards is the memory and the file.
+"""
+
+from __future__ import annotations
+
+import pytest
+
+from ela.memory import WAIT, Lasts, Source, Sure
+from tests.memory.support import GUSTI, NOON, World, line_of
+
+FIVE = tuple(f"Gli piace la cosa numero {one}." for one in ("uno", "due", "tre", "quattro", "sei"))
+TODAY = NOON.date().isoformat()
+
+
+@pytest.fixture
+def world(tmp_path) -> World:  # type: ignore[no-untyped-def]
+    return World(tmp_path)
+
+
+# A line and nothing else ---------------------------------------------------------------------
+
+
+@pytest.mark.parametrize("line", ["- Odia il coriandolo.", "Odia il coriandolo."])
+def test_one_line_is_a_memory_the_person_said(world: World, line: str) -> None:
+    before = world.version()
+    world.add(line)
+    memory = world.used()["Odia il coriandolo."]
+
+    assert (memory.source, memory.sure, memory.lasts) == (
+        Source.SAID,
+        Sure.KNOWN,
+        Lasts.UNTIL_IT_CHANGES,
+    )
+    assert memory.day == NOON.date()
+    assert memory.delicate  # nobody has looked at it yet
+    assert memory.quote is None
+    written = world.text()
+    assert line_of(written, "Odia il coriandolo.") == (
+        f"detto da te il {TODAY} · finché non cambia · lo so · delicato"
+    )
+    assert f"\n  {memory.id}\n" in written
+    assert world.version() == before + 1
+
+
+def test_what_the_person_wrote_around_it_stays_byte_for_byte(world: World) -> None:
+    world.add("## una nota mia\n\n> che cosa volevo dire qui\n\n- Odia il coriandolo.")
+    world.look()
+    assert "\n## una nota mia\n\n> che cosa volevo dire qui\n\n- Odia il coriandolo.\n  detto" in (
+        world.text()
+    )
+
+
+def test_the_view_says_which_ones_came_from_the_files(world: World) -> None:
+    world.remember("Odia il coriandolo.")
+    assert [one.by_file for one in world.book.in_use()] == [True]
+
+
+# A phrase that changes -----------------------------------------------------------------------
+
+
+def test_a_changed_phrase_is_said_today_and_delicate(world: World) -> None:
+    first = world.remember("Va in palestra il martedì.")["Va in palestra il martedì."]
+    world.change(
+        f"detto da te il {TODAY} · finché non cambia · lo so · delicato",
+        "detto da te il 2026-01-05: «vado in palestra» · finché non cambia · credo che sia così",
+    )
+    world.look()
+    world.change("Va in palestra il martedì.", "Va in dialisi il martedì.")
+    memory = world.used()["Va in dialisi il martedì."]
+
+    assert memory.id == first.id
+    assert (memory.source, memory.day, memory.sure) == (Source.SAID, NOON.date(), Sure.KNOWN)
+    assert memory.delicate
+    assert memory.quote is None  # those words were said of another phrase
+    assert "palestra" not in world.text()
+    assert world.archived() == {}
+
+
+READ_LINE = (
+    "letto il 2026-12-01 su mail.example.com · finché non cambia · da una fonte poco affidabile"
+)
+A_READ_ONE = f"- Il volo parte alle 9:40.\n  {READ_LINE}\n  trovalo con: aereo · b3x8q1zd"
+
+
+def test_a_read_one_whose_phrase_changes_stays_read(world: World) -> None:
+    world.add(A_READ_ONE)
+    world.look()
+    world.change("alle 9:40", "alle 10:40")
+    memory = world.used()["Il volo parte alle 10:40."]
+    assert (memory.source, memory.where, memory.sure) == (
+        Source.READ,
+        "mail.example.com",
+        Sure.UNRELIABLE,
+    )
+    assert memory.delicate
+
+
+def test_a_read_one_becomes_the_person_s_when_they_write_so(world: World) -> None:
+    world.add(A_READ_ONE)
+    world.look()
+    world.change(READ_LINE, "detto da te il 2026-12-28 · finché non cambia · lo so")
+    memory = world.used()["Il volo parte alle 9:40."]
+    assert (memory.source, memory.where, memory.sure) == (Source.SAID, None, Sure.KNOWN)
+
+
+def test_a_read_one_left_as_a_line_is_not_said(world: World) -> None:
+    """Taking the lines under a phrase away makes nothing the person's: it is the one it was."""
+    world.add(A_READ_ONE)
+    world.look()
+    whole = world.text()
+    world.save(
+        whole.replace(f"  {READ_LINE}\n", "").replace("  trovalo con: aereo · b3x8q1zd\n", "")
+    )
+    memory = world.used()["Il volo parte alle 9:40."]
+    assert (memory.id, memory.source, memory.words) == ("b3x8q1zd", Source.READ, ("aereo",))
+
+
+# The second and the third line ----------------------------------------------------------------
+
+
+def test_the_second_and_third_line_are_worth_what_the_person_wrote(world: World) -> None:
+    memory = world.remember("Odia il coriandolo.")["Odia il coriandolo."]
+    world.change(
+        f"detto da te il {TODAY} · finché non cambia · lo so · delicato\n  {memory.id}",
+        "detto da te il 2025-03-02: «mai coriandolo» · per sempre · credo che sia così\n"
+        f"  trovalo con: cena, ristorante · {memory.id}",
+    )
+    now = world.used()["Odia il coriandolo."]
+    assert now.id == memory.id
+    assert (now.day.isoformat(), now.quote) == ("2025-03-02", "mai coriandolo")
+    assert (now.lasts, now.sure, now.delicate) == (Lasts.FOREVER, Sure.THINK, False)
+    assert now.words == ("cena", "ristorante")
+
+
+# A block taken away ---------------------------------------------------------------------------
+
+
+def test_a_block_taken_away_is_not_used_and_forgotten_after_ten_minutes(world: World) -> None:
+    memories = world.remember(*FIVE)
+    gone = memories[FIVE[1]]
+    world.take_away(FIVE[1])
+
+    assert FIVE[1] not in world.used()
+    (absent,) = world.book.overview(world.clock.now()).absent
+    assert (absent.id, absent.phrase, absent.asks) == (gone.id, FIVE[1], False)
+    assert absent.forgets_at == NOON + WAIT
+    assert WAIT.total_seconds() == 600
+
+    world.later(minutes=9, seconds=59)
+    assert not world.book.forgotten(gone.id)
+    world.later(seconds=1)
+    assert world.book.forgotten(gone.id)
+    assert world.book.overview(world.clock.now()).absent == ()
+
+
+def test_a_block_that_comes_back_elsewhere_was_moved(world: World) -> None:
+    memories = world.remember(*FIVE)
+    block = next(one for one in world.text().split("\n\n") if FIVE[1] in one)
+    world.take_away(FIVE[1])
+    world.look()
+    world.later(minutes=5)
+    world.add(block, "obiettivi.md")
+    assert world.used()[FIVE[1]] == memories[FIVE[1]]
+    world.later(minutes=20)
+    assert not world.book.forgotten(memories[FIVE[1]].id)
+    assert world.used()[FIVE[1]].id == memories[FIVE[1]].id
+
+
+def test_a_block_that_is_in_two_places_is_used_once_and_shown(world: World) -> None:
+    memories = world.remember(*FIVE)
+    block = next(one for one in world.text().split("\n\n") if FIVE[1] in one)
+    world.add(block, "obiettivi.md")
+    assert len(world.used()) == 5
+    assert [one.file for one in world.book.overview(NOON).strange] == ["obiettivi.md"]
+    # and the one that stays is the same memory, not a second one
+    world.take_away(FIVE[1])
+    assert world.used()[FIVE[1]] == memories[FIVE[1]]
+    assert world.book.overview(NOON).absent == ()
+
+
+def test_a_copied_block_with_another_phrase_is_another_memory(world: World) -> None:
+    memories = world.remember(*FIVE)
+    block = next(one for one in world.text().split("\n\n") if FIVE[1] in one)
+    world.add(block.replace(FIVE[1], "Gli piace il mare."), "obiettivi.md")
+    now = world.used()
+    assert now[FIVE[1]].id == memories[FIVE[1]].id
+    assert now["Gli piace il mare."].id not in {one.id for one in memories.values()}
+
+
+def test_an_id_in_a_file_ela_does_not_read_is_not_missing(world: World) -> None:
+    """The rename of a file is not a «forget»: the id is looked for in every file first."""
+    memories = world.remember(*FIVE)
+    (world.folder / GUSTI).rename(world.folder / "gusti.txt")
+    assert world.used() == {}
+    seen = world.book.overview(NOON)
+    assert seen.absent == ()
+    assert {one.id for one in seen.elsewhere} == {one.id for one in memories.values()}
+    assert {one.file for one in seen.elsewhere} == {"gusti.txt"}
+    world.later(minutes=30)
+    assert not any(world.book.forgotten(one.id) for one in memories.values())
+    (world.folder / "gusti.txt").rename(world.folder / GUSTI)
+    assert world.used() == memories
+
+
+# What may be a mistake ------------------------------------------------------------------------
+
+
+def test_more_than_three_blocks_together_ask(world: World) -> None:
+    ten = tuple(f"Una cosa che sa, la numero {one}." for one in range(10, 20))
+    world.remember(*ten)
+    world.take_away(*ten[:4])
+    assert len(world.used()) == 6
+    absent = world.book.overview(NOON).absent
+    assert [one.asks for one in absent] == [True] * 4
+    assert {one.forgets_at for one in absent} == {None}
+    world.later(hours=5)
+    assert not any(world.book.forgotten(one.id) for one in absent)
+
+
+def test_three_blocks_of_ten_do_not_ask(world: World) -> None:
+    ten = tuple(f"Una cosa che sa, la numero {one}." for one in range(10, 20))
+    world.remember(*ten)
+    world.take_away(*ten[:3])
+    world.look()
+    assert [one.asks for one in world.book.overview(NOON).absent] == [False] * 3
+
+
+def test_half_a_file_asks(world: World) -> None:
+    world.remember(*FIVE[:4])
+    world.take_away(*FIVE[:2])
+    world.look()
+    assert [one.asks for one in world.book.overview(NOON).absent] == [True, True]
+
+
+@pytest.mark.parametrize("what", ["a file", "the folder"])
+def test_a_whole_file_or_the_folder_ask_and_are_put_back(world: World, what: str) -> None:
+    memories = world.remember(*FIVE)
+    if what == "a file":
+        (world.folder / GUSTI).unlink()
+    else:
+        world.folder.rename(world.folder.with_name("altrove"))
+    assert world.used() == {}
+    absent = world.book.overview(NOON).absent
+    assert {one.phrase for one in absent} == set(FIVE)
+    assert all(one.asks and one.kept for one in absent)
+    world.later(days=2)
+    world.book.put_back([one.id for one in absent], world.clock.now())
+    assert world.used() == memories
+
+
+def test_after_a_restart_what_is_gone_cannot_be_put_back_and_ela_says_so(world: World) -> None:
+    memories = world.remember(*FIVE)
+    (world.folder / GUSTI).unlink()
+    world.look()
+    world.restart()
+    absent = world.book.overview(NOON).absent
+    assert {one.id for one in absent} == {one.id for one in memories.values()}
+    assert not any(one.kept or one.phrase for one in absent)
+    with pytest.raises(Exception, match="non ho più le sue parole"):
+        world.book.put_back([absent[0].id], NOON)
+
+
+# What ELA does not understand ------------------------------------------------------------------
+
+
+@pytest.mark.parametrize(
+    "strange",
+    [
+        "- Un volo.\n  detto da te il 2026-13-45 · per sempre · lo so",
+        "- Un volo.\n  letto il 2026-12-01 su example.com · per sempre · lo so",
+        "- Un volo.\n  qualcosa che non è una riga di ELA",
+        f"- {'lunga ' * 41}",
+        "- Un volo\u200b nascosto.",
+        "due righe\nuna sotto l'altra",
+        "```\ncodice\n```",
+        "- Un volo.\n  detto da te il 2026-12-01 · per sempre · lo so\n  trovalo con: "
+        "a1, b2, c3, d4, e5, f6, g7, h8, i9 · b3x8q1zd",
+    ],
+)
+def test_what_ela_does_not_understand_stays_and_is_shown(world: World, strange: str) -> None:
+    world.add(strange)
+    assert world.used() == {}
+    assert f"\n{strange}\n" in world.text()
+    shown = world.book.overview(NOON).strange
+    assert shown
+    assert all(one.why for one in shown)
+    assert {one.file for one in shown} == {GUSTI}
+
+
+def test_a_line_with_the_form_of_a_secret_stays_and_is_not_used(world: World) -> None:
+    said = "- La password del wifi è Girasole_77."  # pragma: allowlist secret
+    world.add(said)
+    assert world.used() == {}
+    assert said in world.text()
+    seen = world.book.overview(NOON)
+    assert [(one.file, one.line) for one in seen.stopped] == [(GUSTI, 3)]
+    assert "Girasole" not in repr(seen)
+
+
+@pytest.mark.parametrize("field", ["phrase", "quote", "words", "where"])
+def test_a_secret_is_stopped_in_every_field(world: World, field: str) -> None:
+    card = "4111 1111 1111 1111"
+    said = {
+        "phrase": f"- Paga con {card}.",
+        "quote": f"- Paga così.\n  detto da te il 2026-12-28: «{card}» · per sempre · lo so",
+        "words": "- Paga così.\n  detto da te il 2026-12-28 · per sempre · lo so\n"
+        f"  trovalo con: {card} · b3x8q1zd",
+        "where": f"- Paga così.\n  letto il 2026-12-28 su {card} · per sempre · "
+        "da una fonte poco affidabile",
+    }[field]
+    world.add(said)
+    assert world.used() == {}
+    assert len(world.book.overview(NOON).stopped) == 1
+
+
+# An editor opened before -----------------------------------------------------------------------
+
+
+def test_a_save_from_an_editor_opened_before_brings_nothing_back_and_loses_nothing(
+    world: World,
+) -> None:
+    """The row of the table, whole: a memory born since comes back, one forgotten since goes again,
+    and the phrase ELA knows as the one of before does not take the place of the correction."""
+    ids = {phrase: one.id for phrase, one in world.remember(*FIVE).items()}
+    editor = world.text()
+    world.change(FIVE[0], "Gli piace il mare.")
+    world.look()
+    world.book.forget([ids[FIVE[1]]], world.clock.now())
+    world.book.correct(ids[FIVE[2]], "Gli piace la montagna.", world.clock.now())
+    known = world.version()
+
+    world.save(editor + "\n- Questa l'ha scritta adesso.\n")
+    now = world.used()
+
+    assert set(now) == {
+        "Gli piace il mare.",
+        "Gli piace la montagna.",
+        FIVE[3],
+        FIVE[4],
+        "Questa l'ha scritta adesso.",
+    }
+    assert now["Gli piace il mare."].id == ids[FIVE[0]]
+    assert world.version() > known  # the version goes up when ELA puts an old save right, too
+    world.later(seconds=1)
+    assert world.holding([FIVE[1]]) == []
+
+
+def test_the_same_editor_that_saves_again_makes_no_double(world: World) -> None:
+    """It never saw the id ELA gave to its line: the line is the same memory, not another."""
+    editor = world.text() + "\n- Odia il coriandolo.\n"
+    world.save(editor)
+    first = world.used()["Odia il coriandolo."]
+    world.save(editor + "\n- Ama il mare.\n")
+    now = world.used()
+    assert set(now) == {"Odia il coriandolo.", "Ama il mare."}
+    assert now["Odia il coriandolo."].id == first.id
+
+
+def test_the_same_editor_takes_back_a_line_it_had_written(world: World) -> None:
+    before = world.text()
+    world.save(before + "".join(f"\n- {one}\n" for one in FIVE))
+    world.look()
+    world.save(before + "".join(f"\n- {one}\n" for one in FIVE[1:]))
+    assert set(world.used()) == set(FIVE[1:])
+    assert [one.asks for one in world.book.overview(NOON).absent] == [False]
+
+
+def test_a_correction_lost_while_ela_was_off_is_said_and_not_used(world: World) -> None:
+    memories = world.remember(*FIVE)
+    editor = world.text()
+    world.book.correct(memories[FIVE[0]].id, "Gli piace il mare.", world.clock.now())
+    world.save(editor)  # and ELA was not there to see it
+    world.restart()
+    assert set(world.used()) == set(FIVE[1:])
+    (shown,) = world.book.overview(NOON).strange
+    assert "una correzione più recente" in shown.why
+    world.book.correct(memories[FIVE[0]].id, "Gli piace il mare.", world.clock.now())
+    assert "Gli piace il mare." in world.used()
+    assert world.book.overview(NOON).strange == ()
+
+
+# The version ------------------------------------------------------------------------------------
+
+
+def test_the_version_goes_up_at_every_hand_and_at_every_writing_of_ela(world: World) -> None:
+    seen = [world.version()]
+
+    def goes_up() -> None:
+        world.look()
+        seen.append(world.version())
+        assert seen[-1] > seen[-2]
+
+    world.add("- Odia il coriandolo.")
+    goes_up()
+    world.add("una riga\nche non capisce")  # nothing of ELA's to add, and still the hand
+    goes_up()
+    world.book.correct(world.used()["Odia il coriandolo."].id, "Ama il mare.", NOON)
+    goes_up()
+    world.save(world.text().replace(f" · {seen[-1]}\n", " · 1\n", 1))  # an older number
+    goes_up()
+    world.save(world.text().replace(f" · {seen[-1]}\n", f" · {seen[-1] + 40}\n", 1))  # a newer one
+    goes_up()
+
+
+def test_what_nobody_changed_is_not_written(world: World) -> None:
+    world.remember(*FIVE)
+    before = (world.text(), (world.folder / GUSTI).stat().st_ino)
+    world.look()
+    (world.folder / GUSTI).touch()
+    world.look()
+    world.restart()
+    assert (world.text(), (world.folder / GUSTI).stat().st_ino) == before
+
+
+# The first line ----------------------------------------------------------------------------------
+
+
+def test_a_file_without_its_first_line_gets_it_back(world: World) -> None:
+    memories = world.remember(*FIVE)
+    first, rest = world.text().split("\n", 1)
+    world.save(rest)
+    assert world.used() == memories
+    name, topic, version = world.text().split("\n", 1)[0].rsplit(" · ", 2)
+    assert first.startswith(f"{name} · {topic} · ")
+    assert int(version) > int(first.rsplit(" · ", 1)[1])
+
+
+def test_a_file_the_person_makes_is_a_topic(world: World) -> None:
+    (world.folder / "Il giardino.md").write_text("Le rose si potano a marzo.\n", encoding="utf-8")
+    assert "Le rose si potano a marzo." in world.used()
+    assert world.text("Il giardino.md").startswith("# Il giardino · ")
+    assert "Il giardino" in {one.name for one in world.book.overview(NOON).topics}
+
+
+def test_a_copy_of_a_file_adds_nothing(world: World) -> None:
+    memories = world.remember(*FIVE)
+    (world.folder / "gusti copia.md").write_text(world.text(), encoding="utf-8")
+    assert world.used() == memories
+    topics = [one.id for one in world.book.overview(NOON).topics]
+    assert len(topics) == len(set(topics))

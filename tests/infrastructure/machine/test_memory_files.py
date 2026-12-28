@@ -1,0 +1,130 @@
+"""The folder of the memory on a real disk (M15.4 §1; ADR 0087 §4): the exchange of two files, the
+new file that never covers another, and what is looked at without being read."""
+
+from __future__ import annotations
+
+import errno
+import os
+from pathlib import Path
+
+import pytest
+
+from ela.infrastructure.machine import DiskMemoryFiles, memory_files
+from ela.ports import MOST_READ
+from tests.machines import DARWIN_KERNEL, LINUX_KERNEL, POSIX, needs
+
+pytestmark = needs(POSIX)
+
+
+@pytest.fixture
+def files(tmp_path: Path) -> DiskMemoryFiles:
+    made = DiskMemoryFiles(tmp_path / "ela" / "memoria")
+    made.make()
+    return made
+
+
+def test_the_two_files_change_places_and_what_came_out_is_whole(
+    files: DiskMemoryFiles, tmp_path: Path
+) -> None:
+    folder = tmp_path / "ela" / "memoria"
+    assert files.put("gusti.md", b"prima")
+    before = (folder / "gusti.md").stat().st_ino
+    out = files.exchange("gusti.md", b"dopo")
+    assert out is not None
+    assert files.read("gusti.md") == b"dopo"
+    assert files.read(out) == b"prima"
+    assert (folder / out).stat().st_ino == before  # the very file: who had it open writes there
+    assert (folder / "gusti.md").stat().st_mode & 0o777 == 0o600
+
+
+def test_an_exchange_with_a_file_that_is_not_there_writes_nothing(files: DiskMemoryFiles) -> None:
+    assert files.exchange("gusti.md", b"dopo") is None
+    assert files.look() == {}
+
+
+def test_a_new_file_never_covers_another(files: DiskMemoryFiles) -> None:
+    assert files.put("gusti.md", b"prima")
+    assert not files.put("gusti.md", b"dopo")
+    assert files.read("gusti.md") == b"prima"
+    assert list(files.look() or ()) == ["gusti.md"]
+
+
+def test_a_name_never_covers_another(files: DiskMemoryFiles) -> None:
+    files.put("a.md", b"a")
+    files.put("b.md", b"b")
+    assert not files.rename("a.md", "b.md")
+    assert not files.rename("c.md", "d.md")
+    assert files.rename("a.md", "c.md")
+    assert {name: files.read(name) for name in files.look() or ()} == {"b.md": b"b", "c.md": b"a"}
+
+
+def test_the_look_is_of_every_file_and_opens_none(
+    files: DiskMemoryFiles, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    folder = tmp_path / "ela" / "memoria"
+    files.put("gusti.md", b"a")
+    files.put("archivio/gusti.md", b"b")
+    (folder / "mia" / "cartella").mkdir(parents=True)
+    (folder / "mia" / "cartella" / "nota.txt").write_bytes(b"c")
+    (folder / "via.md").symlink_to("/etc/hosts")
+    monkeypatch.setattr(os, "open", lambda *_: pytest.fail("a look opens no file"))
+    seen = files.look()
+    assert seen is not None
+    assert set(seen) == {"gusti.md", "archivio/gusti.md", "mia/cartella/nota.txt"}
+
+
+def test_a_link_is_not_followed(files: DiskMemoryFiles, tmp_path: Path) -> None:
+    outside = tmp_path / "fuori.txt"
+    outside.write_bytes(b"fuori")
+    (tmp_path / "ela" / "memoria" / "via.md").symlink_to(outside)
+    assert files.read("via.md") is None
+
+
+def test_a_file_too_long_is_not_read(files: DiskMemoryFiles, tmp_path: Path) -> None:
+    with (tmp_path / "ela" / "memoria" / "film.mov").open("wb") as opened:
+        opened.truncate(MOST_READ + 1)
+    assert files.read("film.mov") is None
+    assert files.read("gusti.md") is None
+
+
+def test_a_folder_that_is_not_there(tmp_path: Path) -> None:
+    files = DiskMemoryFiles(tmp_path / "niente")
+    assert files.look() is None
+    assert not files.can_exchange()
+
+
+def test_what_is_removed_twice_is_removed(files: DiskMemoryFiles) -> None:
+    files.put("gusti.md", b"a")
+    files.remove("gusti.md")
+    files.remove("gusti.md")
+    assert files.look() == {}
+
+
+@needs(DARWIN_KERNEL)
+def test_macos_has_the_exchange(files: DiskMemoryFiles) -> None:
+    assert files.can_exchange()
+    assert files.look() == {}
+
+
+@needs(LINUX_KERNEL)
+def test_linux_has_the_exchange(files: DiskMemoryFiles) -> None:
+    assert files.can_exchange()
+    assert files.look() == {}
+
+
+@pytest.mark.parametrize("said", [errno.ENOTSUP, errno.EINVAL, errno.ENOSYS])
+def test_a_disk_that_has_none_says_so(
+    files: DiskMemoryFiles, monkeypatch: pytest.MonkeyPatch, said: int
+) -> None:
+    def refuses(*_: object) -> None:
+        raise OSError(said, os.strerror(said))
+
+    monkeypatch.setattr(memory_files, "exchanged", refuses)
+    assert not files.can_exchange()
+    assert files.look() == {}  # and the two files it tried with are not left there
+
+
+def test_a_system_without_the_call_says_so(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+    monkeypatch.setattr(memory_files.sys, "platform", "sunos5")
+    with pytest.raises(OSError, match="exchange"):
+        memory_files.exchanged(tmp_path / "a", tmp_path / "b")

@@ -1,0 +1,330 @@
+"""The memory on its three surfaces: the routes, the Command Center and the phone (M15.4 §11;
+criteria 4 and 13; ADR 0087 §8).
+
+What is proved: a memory is seen, found, corrected and forgotten from everywhere; the folder is
+opened and begun **only from this machine**, by the socket; what the person says reaches no log, no
+row of the database and no event; and the words of a memory are inert in a page.
+"""
+
+from __future__ import annotations
+
+import json
+import logging
+import sqlite3
+from collections.abc import AsyncIterator
+from contextlib import asynccontextmanager
+from dataclasses import dataclass, field
+from pathlib import Path
+
+import pytest
+from fastapi import FastAPI
+from httpx import ASGITransport, AsyncClient, Response
+
+from ela.api import create_app, memory_words
+from ela.composition import Ela, Settings, build
+from ela.testing.fakes import FakeClock, FakePower
+from tests.api.support import AUTHORIZED
+from tests.api.test_console import (
+    DECLARED,
+    FORGED_PEER,
+    LOOPBACK,
+    PHONE_PEER,
+    TAILNET,
+    code_for,
+    opened,
+    origin,
+)
+from tests.composition.support import create_schema, database_url, declare
+from tests.design import markup
+from tests.memory.support import GUSTI, NOON
+
+HERE = ("127.0.0.1", 50123)
+WORD = "zafferanone"
+PHRASE = f"Non sopporta lo {WORD}."
+
+
+@dataclass
+class Kept:
+    """An ELA with a memory in a folder of the test's, and who reaches it from where."""
+
+    ela: Ela
+    app: FastAPI
+    clock: FakeClock
+    folder: Path
+    database: Path
+    shown: list[Path] = field(default_factory=list)
+
+    def core(self, base: str = LOOPBACK, peer: tuple[str, int] = HERE) -> AsyncClient:
+        """The Core's token — the one the Terminal has — from a socket of the test's."""
+        return AsyncClient(
+            transport=ASGITransport(app=self.app, client=peer), base_url=base, headers=AUTHORIZED
+        )
+
+    @asynccontextmanager
+    async def browser(
+        self, role: str = "CONSOLE", *, away: bool = False
+    ) -> AsyncIterator[AsyncClient]:
+        base, peer = (TAILNET, PHONE_PEER) if away or role == "COMPANION" else (LOOPBACK, HERE)
+        surface = "companion" if role == "COMPANION" else "console"
+        async with opened(self.app, base, peer) as one, self.core() as core:
+            said = {"code": await code_for(core, role), **DECLARED}
+            answered = await one.post(f"/{surface}/enroll", data=said, headers=origin(base))
+            assert answered.status_code == 303, answered.text
+            one.headers.update(origin(base))
+            yield one
+
+    async def begun(self, *lines: str, file: str = GUSTI) -> None:
+        """The first gesture, and what the person writes in a file."""
+        async with self.core() as core:
+            answered = await core.post("/memory/open")
+            assert answered.status_code == 200, answered.text
+        with (self.folder / file).open("a", encoding="utf-8") as opened_file:
+            opened_file.writelines(f"\n- {line}\n" for line in lines)
+
+    async def id_of(self, phrase: str) -> str:
+        async with self.core() as core:
+            found = await core.post("/memory/search", json={"words": phrase, "archive": True})
+        return next(one["id"] for one in found.json() if one["phrase"] == phrase)
+
+
+@pytest.fixture
+async def kept(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> AsyncIterator[Kept]:
+    declare(monkeypatch, tmp_path)
+    await create_schema(database_url(tmp_path))
+    shown: list[Path] = []
+
+    async def show(folder: Path) -> bool:
+        shown.append(folder)
+        return True
+
+    settings, clock = Settings.load(), FakeClock(NOON)
+    ela = await build(settings, clock=clock, power=FakePower(), show_folder=show)
+    app = create_app(ela)
+    try:
+        async with app.router.lifespan_context(app):
+            yield Kept(ela, app, clock, settings.memory_dir, tmp_path / "ela.db", shown)
+    finally:
+        await ela.aclose()
+
+
+def _field(page: Response, name: str) -> str:
+    """What the page gives back of what it showed: the value of a field nobody sees."""
+    return next(
+        one.get("value") or ""
+        for one in markup.parse(page.text).walk()
+        if one.tag == "input" and one.get("name") == name
+    )
+
+
+# Before the first gesture ----------------------------------------------------------------------
+
+
+async def test_before_the_first_gesture_there_is_nothing_and_it_is_said(kept: Kept) -> None:
+    async with kept.core() as core:
+        seen = (await core.get("/memory")).json()
+    assert (seen["standing"], seen["topics"], seen["total"]) == ("NOT_YET", [], 0)
+    assert not kept.folder.exists()
+    async with kept.browser() as console:
+        page = await console.get("/console/memory")
+    assert page.status_code == 200
+    assert "Apri la cartella" in page.text
+
+
+# Where ELA is, and elsewhere --------------------------------------------------------------------
+
+
+@pytest.mark.parametrize(
+    ("base", "peer"), [(TAILNET, PHONE_PEER), (TAILNET, FORGED_PEER), (LOOPBACK, PHONE_PEER)]
+)
+@pytest.mark.parametrize("route", ["/memory/open", "/memory/start-over"])
+async def test_the_folder_is_opened_only_from_this_machine(
+    kept: Kept, base: str, peer: tuple[str, int], route: str
+) -> None:
+    """**The socket says it**, and not the level of who asks: the Core's token has none."""
+    async with kept.core(base, peer) as core:
+        answered = await core.post(route)
+    assert answered.status_code == 403
+    assert answered.json()["error"]["code"] == "memory_refused"
+    assert kept.shown == []
+    assert not kept.folder.exists()
+
+
+async def test_the_terminal_of_this_machine_opens_it(kept: Kept) -> None:
+    async with kept.core() as core:
+        answered = await core.post("/memory/open", json={"folder": "/etc"})
+    assert answered.status_code == 200
+    assert answered.json() == {"folder": str(kept.folder)}
+    assert kept.shown == [kept.folder]  # nothing of the request says which one
+
+
+async def test_the_button_is_only_for_who_is_at_the_mac(kept: Kept) -> None:
+    async with kept.browser() as console:
+        assert "/console/memory/open" in (await console.get("/console/memory")).text
+        opened_ = await console.post("/console/memory/open")
+        assert opened_.status_code == 303
+    assert kept.shown == [kept.folder]
+    for role in ("CONSOLE", "COMPANION"):
+        surface = "/console" if role == "CONSOLE" else "/companion"
+        async with kept.browser(role, away=True) as away:
+            assert "memory/open" not in (await away.get(f"{surface}/memory")).text
+            refused = await away.post(f"{surface}/memory/open")
+            assert refused.status_code in (403, 404)
+    assert kept.shown == [kept.folder]
+
+
+# See, find, correct, forget ----------------------------------------------------------------------
+
+
+async def test_the_view_says_what_the_spec_asks_of_a_memory(kept: Kept) -> None:
+    await kept.begun(PHRASE)
+    identifier = await kept.id_of(PHRASE)
+    async with kept.core() as core:
+        seen = (await core.get("/memory")).json()
+        one = (await core.get(f"/memory/items/{identifier}")).json()
+    assert (seen["standing"], seen["total"], seen["fresh"], seen["by_file"]) == ("OPEN", 1, 1, 1)
+    assert seen["one_place"] == memory_words.ONE_PLACE
+    assert (one["phrase"], one["source"], one["sure"]) == (PHRASE, "detto da te", "lo so")
+    assert (one["day"], one["lasts"], one["delicate"], one["by_file"]) == (
+        "2026-12-28",
+        "finché non cambia",
+        True,
+        True,
+    )
+    assert one["topic"]["file"] == GUSTI
+
+
+@pytest.mark.parametrize("role", ["CONSOLE", "COMPANION"])
+async def test_every_gesture_from_both_surfaces(kept: Kept, role: str) -> None:
+    """The phone sees and does the same: only the folder is the Mac's (T7)."""
+    surface = "/console" if role == "CONSOLE" else "/companion"
+    await kept.begun(PHRASE, "Ama il mare.")
+    identifier = await kept.id_of(PHRASE)
+    async with kept.browser(role) as browser:
+        home = await browser.get(f"{surface}/memory")
+        assert home.headers["cache-control"] == "no-store"
+        found = await browser.post(f"{surface}/memory/search", data={"words": WORD})
+        assert found.status_code == 200
+        assert PHRASE in markup.parse(found.text).text()
+        assert identifier in found.text
+        page = await browser.get(f"{surface}/memory/one", params={"id": identifier})
+        assert PHRASE in markup.parse(page.text).text()
+        seen = _field(page, "seen")
+        corrected = await browser.post(
+            f"{surface}/memory/correct",
+            data={"id": identifier, "phrase": "Adora il prezzemolo.", "seen": seen},
+        )
+        assert corrected.status_code == 303
+        page = await browser.get(f"{surface}/memory/one", params={"id": identifier})
+        seen = _field(page, "seen")
+        forgotten = await browser.post(
+            f"{surface}/memory/forget", data={"id": identifier, "seen": seen}
+        )
+        assert forgotten.status_code == 303
+        assert (
+            await browser.get(f"{surface}/memory/one", params={"id": identifier})
+        ).status_code == 404
+    async with kept.core() as core:
+        assert (await core.get("/memory")).json()["total"] == 1
+
+
+async def test_a_page_read_before_a_change_changes_nothing(kept: Kept) -> None:
+    """Who corrects or forgets names what they read: a memory that changed in between is shown
+    again."""
+    await kept.begun(PHRASE)
+    identifier = await kept.id_of(PHRASE)
+    async with kept.core() as core:
+        old = (await core.get(f"/memory/items/{identifier}")).json()["seen"]
+        said = {"phrase": "Adora il prezzemolo.", "seen": old}
+        assert (
+            await core.post(f"/memory/items/{identifier}/correct", json=said)
+        ).status_code == 200
+        for route, body in (
+            ("correct", {"phrase": "Un'altra.", "seen": old}),
+            ("forget", {"seen": old}),
+        ):
+            refused = await core.post(f"/memory/items/{identifier}/{route}", json=body)
+            assert refused.status_code == 409
+            assert refused.json()["error"]["code"] == "memory_refused"
+        now = (await core.get(f"/memory/items/{identifier}")).json()
+    assert now["phrase"] == "Adora il prezzemolo."
+
+
+async def test_a_correction_with_the_form_of_a_secret_is_refused(kept: Kept) -> None:
+    await kept.begun(PHRASE)
+    identifier = await kept.id_of(PHRASE)
+    async with kept.core() as core:
+        seen = (await core.get(f"/memory/items/{identifier}")).json()["seen"]
+        refused = await core.post(
+            f"/memory/items/{identifier}/correct",
+            json={"phrase": "La carta è 4111 1111 1111 1111.", "seen": seen},
+        )
+    assert refused.status_code == 409
+    assert "4111" not in refused.text
+    assert "vault" in refused.text
+
+
+async def test_what_is_missing_is_asked_and_answered(kept: Kept) -> None:
+    await kept.begun(PHRASE, "Ama il mare.")
+    identifier = await kept.id_of(PHRASE)
+    whole = (kept.folder / GUSTI).read_text(encoding="utf-8")
+    (kept.folder / GUSTI).unlink()
+    async with kept.browser() as console:
+        page = markup.parse((await console.get("/console/memory")).text).text()
+        assert "Ama il mare." in page
+        back = await console.post("/console/memory/back", data={"what": "put back"})
+        assert back.status_code == 303
+    assert "Ama il mare." in (kept.folder / GUSTI).read_text(encoding="utf-8")
+    (kept.folder / GUSTI).unlink()
+    async with kept.core() as core:
+        assert len((await core.get("/memory")).json()["absent"]) == 2
+        done = await core.post("/memory/absent", json={"do": "forget"})
+        assert done.status_code == 200
+        assert (await core.get("/memory")).json()["absent"] == []
+    (kept.folder / GUSTI).write_text(whole, encoding="utf-8")
+    async with kept.core() as core:
+        assert (await core.get(f"/memory/items/{identifier}")).status_code == 404
+
+
+# Nothing said here is written elsewhere -----------------------------------------------------------
+
+
+async def test_no_gesture_writes_a_word_in_the_database_the_audit_or_a_log(
+    kept: Kept, caplog: pytest.LogCaptureFixture
+) -> None:
+    caplog.set_level(logging.DEBUG)
+    await kept.begun(PHRASE)
+    identifier = await kept.id_of(PHRASE)
+    for role in ("CONSOLE", "COMPANION"):
+        surface = "/console" if role == "CONSOLE" else "/companion"
+        async with kept.browser(role) as browser:
+            await browser.get(f"{surface}/memory")
+            await browser.post(f"{surface}/memory/search", data={"words": WORD, "archive": "yes"})
+            page = await browser.get(f"{surface}/memory/one", params={"id": identifier})
+            seen = _field(page, "seen")
+            await browser.post(
+                f"{surface}/memory/correct",
+                data={"id": identifier, "phrase": f"Adora lo {WORD}, {role}.", "seen": seen},
+            )
+    async with kept.core() as core:
+        seen = (await core.get(f"/memory/items/{identifier}")).json()["seen"]
+        await core.post(f"/memory/items/{identifier}/forget", json={"seen": seen})
+        trail = (await core.get("/audit", params={"limit": 500})).text
+    assert WORD not in trail
+    assert WORD not in caplog.text
+    with sqlite3.connect(kept.database) as database:
+        dump = "\n".join(database.iterdump())
+    assert WORD not in dump
+    assert "Gusti" not in dump
+    assert identifier not in json.dumps(dump)
+
+
+async def test_the_words_of_a_memory_are_inert(kept: Kept) -> None:
+    bad = "<script>alert(1)</script> & «altro»"
+    await kept.begun(bad)
+    identifier = await kept.id_of(bad)
+    async with kept.browser() as console:
+        page = await console.get("/console/memory/one", params={"id": identifier})
+        found = await console.post("/console/memory/search", data={"words": "script alert"})
+    for one in (page, found):
+        assert "<script" not in one.text
+        assert "&lt;script&gt;" in one.text
