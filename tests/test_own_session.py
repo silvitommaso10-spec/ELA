@@ -36,6 +36,8 @@ from pathlib import Path
 import pytest
 
 from tests import machines, own_session
+from tests.a_signal_already_there import told_before_it_waits
+from tests.awaited import first
 from tests.conftest import pytest_configure, the_session_of_the_suite
 
 LAUNCHER = machines.ROOT / "tests" / "own_session.py"
@@ -211,6 +213,26 @@ def child_of(launches: Launches, leave_on: str, *more: str) -> Launched:
 # ----------------------------------------------------------------------------------------
 
 posix = machines.needs(machines.POSIX, why="sessions, process groups and signals are POSIX's")
+
+
+@posix
+@pytest.mark.parametrize("name", own_session.PASSED_ON)
+async def test_the_command_of_these_tests_told_before_its_wait_begins_says_it_and_leaves(
+    tmp_path: Path, name: str
+) -> None:
+    """Of :data:`CHILD`, and not of the launcher (M9.8b): a signal that is already there when its
+    wait begins is received like any other. What is built, and what is not, is in
+    ``tests/a_signal_already_there.py``."""
+    script, record = tmp_path / "child.py", tmp_path / "record.txt"
+    script.write_text(CHILD, encoding="utf-8")
+    number = getattr(signal, name)
+
+    async with told_before_it_waits(script, number, str(record), "child", name) as process:
+        code = await first(process.wait(), f"the end of a command told {name} before its wait")
+
+    assert code == 0
+    ready, *received = record.read_text(encoding="utf-8").splitlines()
+    assert ready.startswith("ready child ") and received == [f"child {name}"]
 
 
 @posix
