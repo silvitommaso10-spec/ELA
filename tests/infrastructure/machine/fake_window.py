@@ -20,6 +20,12 @@ line, and may write beside it ``behaviour.json``:
 Beside it, it writes ``launched.jsonl`` — **once it is ready to be told anything**: its arguments,
 the whole environment it received, its pid and its session, whether each of its three streams
 goes nowhere, and the pid of the process it started, if it started one.
+
+**It takes the signal, and has no function on it** (M9.8b): ``SIGTERM`` is blocked before the line
+that says it is ready, and ``signal.sigwait`` takes it whether it came before the wait or after. A
+Python function would run between two instructions of Python: a signal that came after the last one
+and before a sleep was seen when the sleep was over, two minutes later. The process it starts
+inherits the blocked signal, and ignored it already.
 """
 
 from __future__ import annotations
@@ -30,7 +36,6 @@ import signal
 import stat
 import subprocess
 import sys
-import time
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
@@ -75,7 +80,9 @@ def main(arguments: list[str]) -> int:
     if behaviour.get("deaf"):
         signal.signal(signal.SIGTERM, signal.SIG_IGN)
     else:
-        signal.signal(signal.SIGTERM, lambda *_: sys.exit(0))
+        # The default, for one born ignoring it: an ignored signal does not stay there to be taken.
+        signal.pthread_sigmask(signal.SIG_BLOCK, {signal.SIGTERM})
+        signal.signal(signal.SIGTERM, signal.SIG_DFL)
     child = _started(arguments) if behaviour.get("child") else None
     with (HERE / "launched.jsonl").open("a", encoding="utf-8") as launched:
         launched.write(
@@ -93,7 +100,10 @@ def main(arguments: list[str]) -> int:
         )
     if behaviour.get("exits"):
         return 0
-    time.sleep(STAYS)
+    signal.pthread_sigmask(signal.SIG_BLOCK, {signal.SIGALRM})
+    signal.alarm(STAYS)
+    ends = {signal.SIGALRM} if behaviour.get("deaf") else {signal.SIGALRM, signal.SIGTERM}
+    signal.sigwait(ends)
     return 0
 
 

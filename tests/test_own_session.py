@@ -36,7 +36,7 @@ from pathlib import Path
 import pytest
 
 from tests import machines, own_session
-from tests.a_signal_already_there import told_before_it_waits
+from tests.a_signal_already_there import born_ignoring, told_before_it_waits, written
 from tests.awaited import first
 from tests.conftest import pytest_configure, the_session_of_the_suite
 
@@ -55,15 +55,17 @@ def write(line):
         out.write(line + "\\n")
 
 
-def got(number, frame):
+def got(number):
     name = signal.Signals(number).name
     write(f"{role} {name}")
     if name == leave_on:
         sys.exit(0)
 
 
-for name in ("SIGINT", "SIGTERM", "SIGHUP"):
-    signal.signal(getattr(signal, name), got)
+told = {signal.SIGINT, signal.SIGTERM, signal.SIGHUP}
+signal.pthread_sigmask(signal.SIG_BLOCK, told)
+for number in told:
+    signal.signal(number, signal.SIG_DFL)
 write(f"ready {role} {os.getpid()} {os.getpgid(0)} {os.getsid(0)}")
 if role == "child" and "with-a-grandchild" in sys.argv:
     stays = "never" if leave_on == "now" else leave_on
@@ -71,11 +73,15 @@ if role == "child" and "with-a-grandchild" in sys.argv:
 if leave_on == "now":
     sys.exit(0)
 while True:
-    signal.pause()
+    got(signal.sigwait(told))
 """
 """A command that says what it is and every signal it receives, and leaves on the one it is told
 to — or at once, ``now``, or ``never``. With ``with-a-grandchild`` it starts one in its own group,
-which leaves on the same signal, and stays when the command leaves ``now``."""
+which leaves on the same signal, and stays when the command leaves ``now``.
+
+The three signals are blocked and taken with ``sigwait``, with no function on them (M9.8b): one that
+came before the wait began was seen by nobody until the next. The grandchild is the same program:
+it is born with them blocked, and takes them the same way."""
 
 
 def until(check: Callable[[], bool], what: str, seconds: float = 20.0) -> None:
@@ -233,6 +239,26 @@ async def test_the_command_of_these_tests_told_before_its_wait_begins_says_it_an
     assert code == 0
     ready, *received = record.read_text(encoding="utf-8").splitlines()
     assert ready.startswith("ready child ") and received == [f"child {name}"]
+
+
+@posix
+@pytest.mark.parametrize("name", own_session.PASSED_ON)
+async def test_the_command_of_these_tests_born_ignoring_a_signal_says_it_and_leaves(
+    tmp_path: Path, name: str
+) -> None:
+    """What is ignored is inherited, and is thrown away even where it is blocked: the command takes
+    it back. Told once it is ready, and not before."""
+    script, record = tmp_path / "child.py", tmp_path / "record.txt"
+    script.write_text(CHILD, encoding="utf-8")
+    number = getattr(signal, name)
+
+    async with born_ignoring(script, number, str(record), "child", name) as process:
+        await first(written(record), "a command that says it is ready")
+        process.send_signal(number)
+        code = await first(process.wait(), f"the end of a command told {name}")
+
+    assert code == 0
+    assert record.read_text(encoding="utf-8").splitlines()[1:] == [f"child {name}"]
 
 
 @posix

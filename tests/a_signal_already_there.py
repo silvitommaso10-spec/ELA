@@ -23,9 +23,10 @@ import contextlib
 import signal
 import sys
 from collections.abc import AsyncIterator
+from contextlib import AbstractAsyncContextManager
 from pathlib import Path
 
-__all__ = ["told_before_it_waits"]
+__all__ = ["born_ignoring", "told_before_it_waits", "written"]
 
 HARNESS = """
 import os, runpy, signal, sys, time
@@ -41,18 +42,45 @@ finally:
 """
 """``SIG_DFL`` first: a worker of the suite may ignore a signal, a child inherits that, and an
 ignored signal does not stay there. The line it prints is when the program ended."""
+IGNORING = """
+import runpy, signal, sys
+signal.signal(int(sys.argv[1]), signal.SIG_IGN)
+sys.argv = sys.argv[2:]
+runpy.run_path(sys.argv[0], run_name="__main__")
+"""
+"""The other half of the form: here nothing is blocked for the program, and the signal it waits for
+is one its parent ignored."""
+
+
+def told_before_it_waits(
+    program: Path, number: signal.Signals, *arguments: str
+) -> AbstractAsyncContextManager[asyncio.subprocess.Process]:
+    """``program``, with ``number`` already there."""
+    return _started(HARNESS, program, number, *arguments)
+
+
+def born_ignoring(
+    program: Path, number: signal.Signals, *arguments: str
+) -> AbstractAsyncContextManager[asyncio.subprocess.Process]:
+    """``program``, born of somebody that ignored ``number``: the test tells it when it is ready."""
+    return _started(IGNORING, program, number, *arguments)
+
+
+async def written(file: Path) -> None:
+    """Until ``file`` has something in it: the line with which a program says it is ready."""
+    while not file.exists() or not file.stat().st_size:
+        await asyncio.sleep(0.01)
 
 
 @contextlib.asynccontextmanager
-async def told_before_it_waits(
-    program: Path, number: signal.Signals, *arguments: str
+async def _started(
+    harness: str, program: Path, number: signal.Signals, *arguments: str
 ) -> AsyncIterator[asyncio.subprocess.Process]:
-    """``program``, with ``number`` already there. It is killed, and waited for, if it is still here
-    when the test is over."""
+    """It is killed, and waited for, if it is still here when the test is over."""
     process = await asyncio.create_subprocess_exec(
         sys.executable,
         "-c",
-        HARNESS,
+        harness,
         str(int(number)),
         str(program),
         *arguments,

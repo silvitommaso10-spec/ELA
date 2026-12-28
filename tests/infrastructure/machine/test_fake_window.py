@@ -14,7 +14,7 @@ import signal
 from pathlib import Path
 
 from tests import machines
-from tests.a_signal_already_there import told_before_it_waits
+from tests.a_signal_already_there import born_ignoring, told_before_it_waits, written
 from tests.awaited import first
 
 pytestmark = machines.needs(machines.POSIX, why="a signal that is blocked and taken is POSIX's")
@@ -41,6 +41,17 @@ async def test_told_to_end_before_its_wait_begins_it_ends(tmp_path: Path) -> Non
 
     assert code == 0
     assert (tmp_path / "launched.jsonl").exists(), "it had said it was ready"
+
+
+async def test_born_ignoring_the_signal_and_told_once_it_is_ready_it_ends(tmp_path: Path) -> None:
+    """What is ignored is inherited, and is thrown away even where it is blocked: the program takes
+    it back, unless it is told to be deaf."""
+    async with born_ignoring(copied(tmp_path), signal.SIGTERM) as process:
+        await first(written(tmp_path / "launched.jsonl"), "a window that says it is ready")
+        process.send_signal(signal.SIGTERM)
+        code = await first(process.wait(), "the end of a window told once it was ready")
+
+    assert code == 0
 
 
 async def test_a_deaf_one_told_before_its_wait_begins_stays(tmp_path: Path) -> None:
