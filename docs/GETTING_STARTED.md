@@ -10308,8 +10308,8 @@ dice, e che ogni chiamata lo porti lo prova la suite.
 **Otto chiamate vere, meno di 0,70 $ in tutto**: una a Opus 5.6, sei a Sonnet 5.6 — l'ultima dal PC — e una a Haiku 5.5. **I sì li dà
 lo script**, che lanci tu, dopo aver guardato che la domanda di ELA nomini il modello e l'importo giusti. **Nessuna chiamata si rifà da
 sola.** Se una scade, il suo caso peggiore resta prenotato fino alla fine del mese: 2,032768 $ per una di Sonnet, e con un mese quasi
-finito ELA può negare la domanda dopo, e la prova si ferma. Prima guarda nella Console che il credito prepagato sia sopra 0,70 $: ELA non
-lo legge.
+finito ELA può negare la domanda dopo, e la prova si ferma. Prima guarda nella Console che il credito a disposizione, mensile o
+prepagato, sia sopra 0,70 $: ELA non lo legge.
 
 **La regola, scritta prima dei numeri.** Il piano: un codice `planner.*` o un rifiuto del modello è FALLITO, e la prova si ferma. Le
 cinque domande a Sonnet: ognuna delle risposte non è vuota, finisce con `end_turn` e non scade ai 60 secondi; e alle domande 1, 2, 3 e 5
@@ -10671,7 +10671,9 @@ prenotato invariato
 
 **Alla fine, comunque sia andata**, riattacca il Mac alla corrente, e **lascia il Mac e il PC tutti e due su questo commit**. **Se la
 prova è passata**, ci restano fino al merge, e poi vanno su `main` insieme: tornare a `main` prima riporterebbe i 5.5, e il cambio
-sarebbe da rifare. **Se non è passata**, niente si rilancia: si torna dal revisore con il file, e se si torna ai 5.5 ci tornano insieme.
+sarebbe da rifare. **Se non è passata**, niente si rilancia: si torna dal revisore con il file, e le due macchine restano qui finché non
+decide. **Tornare ai 5.5 è un altro giorno del cambio**: ci tornano insieme, e con la stessa procedura di qui sopra, perché una domanda che
+nomina un 5.6 avrebbe la sua chiamata su un 5.5.
 
 ## 41. Un sì che scade: la prova a mano di M4.3b
 

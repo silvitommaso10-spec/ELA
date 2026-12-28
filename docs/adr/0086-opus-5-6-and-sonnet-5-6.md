@@ -107,8 +107,9 @@ E una pianificazione, con i suoi 16384 token d'uscita (ADR 0058 §2), prenota an
   lascia 2,032768 $ prenotati nel mese. Chi vuole più ragionamento ha due strade che ci sono già: l'`effort` nello step, e le
   rotte di Opus.
 
-**La spesa vera può muoversi solo nell'uscita di Sonnet**, e per una chiamata con 4096 token d'uscita al massimo di 0,04096 $,
-a qualunque livello.
+**L'`effort` scritto può muovere la spesa vera solo nell'uscita di Sonnet**, e per una chiamata con 4096 token d'uscita al massimo di
+0,04096 $, a qualunque livello: per Opus e Haiku la parola è quella di prima. **Quanto la muovano i due modelli nuovi, Opus
+compreso, non l'ha misurato nessuno**: i livelli dei 5.6 non sono quelli dei 5.5. Il tetto resta il caso peggiore di §2.
 
 ### 4. Il giorno del cambio, nel mezzo del mese
 
@@ -181,8 +182,8 @@ giorno, datati, e si fermano in `main()` prima di ogni chiamata: sono storia, e 
 
 Ciò che questo ADR dichiara e non risolve:
 
-- **Quanto meno ragioni Sonnet 5.6 a `medium` di Sonnet 5.5 a high non l'ha misurato nessuno.** La prova guarda cinque
-  risposte, non la differenza.
+- **Quanto meno ragioni Sonnet 5.6 a `medium` di Sonnet 5.5 a high non l'ha misurato nessuno**, e nemmeno quanto i due modelli
+  nuovi, Opus compreso, muovano la spesa vera (§3). La prova guarda le risposte, non la differenza.
 - **Due profili sullo stesso modello non possono avere `effort` diversi.** Oggi nessuno lo chiede.
 - **L'`effort` di una sessione guidata lo scrive Claude Code**, ed ELA inoltra il corpo com'è. Per Haiku 5.5 è medium, misurato
   in M14.3 con `claude-agent-sdk` 0.2.165; M14.7 porta la 0.2.205, e lì nessuno l'ha rimisurato.
