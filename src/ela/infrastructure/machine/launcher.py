@@ -29,9 +29,9 @@ Three ways of stopping to wait before that, and one way of stopping the group:
 **A cancellation that comes while the program is starting waits for the launch to be over**, and
 then stops the group like any other (M13.2b). The program may be there already, with children of
 its own, and only the launch knows its number: the event loop, cancelled in its launch, kills the
-first process alone, and then waits for the pipes the others hold. Two cancellations are not
-covered, and are declared: a second one, while the launch is being waited for; and the one of a
-loop that is torn down, which cancels the launch too.
+first process alone, and then waits for the pipes the others hold. Two limits, declared: a second
+cancellation meanwhile is not made to wait, so the group is emptied **after** the run has gone, if
+the loop goes on; and a loop that is torn down cancels the launch too, which is the case above.
 
 The breath ends as soon as the kernel knows no process of the group — asked with
 ``killpg(group, 0)`` —; otherwise ``SIGKILL`` follows, and the launcher waits for the group to be
@@ -149,7 +149,8 @@ class ProcessGroupLauncher:
         except OSError as refused:
             return Ran(Ending.NOT_STARTED, failure=f"{type(refused).__name__}: {refused}")
         except asyncio.CancelledError:
-            await _undo(launching, command.grace)
+            # Shielded too: who cancels again goes away at once, and the group is emptied anyway.
+            await asyncio.shield(_undo(launching, command.grace))
             raise
         group = transport.get_pid()
         stopping = asyncio.ensure_future(self._stopping.wait())

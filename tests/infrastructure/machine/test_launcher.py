@@ -82,10 +82,14 @@ def leftovers() -> Iterator[list[int]]:
 
 
 def gone(group: int) -> bool:
+    """Whether the kernel knows no process of ``group``. macOS answers «not permitted» of a group
+    whose processes have all ended and nobody has collected yet: it is still there."""
     try:
         os.killpg(group, 0)
     except ProcessLookupError:
         return True
+    except PermissionError:
+        return False
     return False
 
 
@@ -507,6 +511,39 @@ async def test_a_run_cancelled_while_its_program_starts_leaves_nothing_alive(
         assert gone(child), "the group outlived the cancelled run"
         assert gone_pid(grand), "the grandchild outlived the cancelled run"
         assert running.cancelled(), "the cancellation goes out as it came"
+    finally:
+        await over(running, leftovers)
+
+
+@pytest.mark.parametrize("between", [2, 5, 8])
+async def test_a_run_cancelled_twice_while_its_program_starts_is_emptied_after_it_is_gone(
+    launcher: ProcessGroupLauncher,
+    tmp_path: Path,
+    leftovers: list[int],
+    monkeypatch: pytest.MonkeyPatch,
+    between: int,
+) -> None:
+    """Who cancels again, some turns later, is not made to wait: the run goes away at once. What the
+    first cancellation began goes on without it, and the group is emptied all the same."""
+    pids = tmp_path / "pids"
+
+    def there() -> None:
+        leftovers.extend(said_by(pids))
+        cancel_after(0, lambda: running)
+        cancel_after(between, lambda: running)
+
+    async def nobody_left() -> None:
+        while not (gone(leftovers[0]) and gone_pid(leftovers[1])):
+            await asyncio.sleep(0.02)
+
+    at_the_launch(monkeypatch, there)
+    running = asyncio.create_task(
+        launcher.run(command(*python(grandchild(pids)), folder=tmp_path), FakeStop())
+    )
+    try:
+        await asyncio.wait({running}, timeout=HELD)
+        assert running.cancelled(), "the cancellation goes out as it came"
+        await first(nobody_left(), "the end of the group of a run cancelled twice")
     finally:
         await over(running, leftovers)
 
