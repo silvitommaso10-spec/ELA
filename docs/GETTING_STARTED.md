@@ -10619,6 +10619,7 @@ la chiave del modello non ha speso niente
 <!-- prova: 2.rifare -->
 ```
 src/ela/infrastructure/machine/fences/*
+src/ela/infrastructure/machine/launcher.py
 src/ela/executive/answers.py
 src/ela/executive/legs.py
 src/ela/executive/moves.py
@@ -10629,6 +10630,7 @@ src/ela/api/pages.py
 src/ela/api/project*.py
 src/ela/api/questions.py
 src/ela/api/security.py
+apps/command-center/project*.html
 ```
 
 ### 3. ELA si ferma
@@ -10752,6 +10754,7 @@ la chiave del modello non ha speso niente
 <!-- prova: 3.rifare -->
 ```
 src/ela/infrastructure/machine/fences/*
+src/ela/infrastructure/machine/launcher.py
 src/ela/executive/answers.py
 src/ela/executive/legs.py
 src/ela/executive/moves.py
@@ -10943,6 +10946,7 @@ src/ela/executive/ringing.py
 src/ela/executive/wishes.py
 src/ela/executive/words.py
 src/ela/providers/ntfy/*
+apps/ios/project*.html
 ```
 
 ### 5. GitHub
@@ -11230,7 +11234,9 @@ src/ela/api/companion*.py
 src/ela/api/console*.py
 src/ela/api/policies.py
 src/ela/api/project*.py
+src/ela/api/schemas.py
 src/ela/api/security.py
+apps/command-center/project*.html
 ```
 
 ### 6. La carica
@@ -11442,6 +11448,7 @@ src/ela/infrastructure/machine/fences/session.py
 src/ela/infrastructure/machine/fences/starter.py
 src/ela/infrastructure/machine/fences/way_out.py
 src/ela/infrastructure/machine/fences/workshop.py
+src/ela/infrastructure/machine/launcher.py
 ```
 
 ### 8. La sessione guidata

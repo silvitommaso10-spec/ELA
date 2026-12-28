@@ -253,9 +253,13 @@ class ProjectSender:
     async def look(
         self, project: Project, move: Leg, events: Sequence[ProjectEvent]
     ) -> _Seen | ErrorMetadata:
-        """What this leg would do, read now: nothing leaves, and nothing is written."""
+        """What this leg would do, read now: nothing leaves, and nothing is written. **The leg was
+        chosen a moment before these facts were read**, and the user may have spoken in between:
+        with no repository any more, or a change they asked for, there is nothing to say."""
         on = on_github(events, {})
-        assert on is not None and move.commit is not None, "a leg on GitHub has where and what"
+        assert move.commit is not None, "a leg on GitHub has what"
+        if on is None or agreed(events) is None:
+            return _no(SENDING_CHANGED, _SAID_MEANWHILE)
         repository = await self.there(project.id, on.repository)
         if isinstance(repository, ErrorMetadata):
             return repository
@@ -602,6 +606,7 @@ def _number(seen: _Seen) -> int:
     return next((one for one in known if one), (on.pushed and on.pushed.pull_request) or 1)
 
 
+_SAID_MEANWHILE: Final = "what you said of the project meanwhile changed it, and nothing left"
 _SOMEBODY: Final = "ELA's branch on GitHub is not where ELA left it, and nothing left"
 _WENT_BACK: Final = (
     "the work does not go on from what ELA sent there before, and ELA forces nothing: nothing "

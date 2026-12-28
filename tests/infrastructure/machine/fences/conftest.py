@@ -43,11 +43,12 @@ def a_port_of_its_own(monkeypatch: pytest.MonkeyPatch) -> Iterator[None]:
             if port not in PORTS:  # none is free, or the test has its own ones
                 return port
             taken = socket.socket()
-            held.append(taken)
             try:
                 taken.bind(("127.0.0.1", port + BESIDE))
             except OSError:
+                taken.close()
                 continue
+            held.append(taken)
             return port
         return None
 

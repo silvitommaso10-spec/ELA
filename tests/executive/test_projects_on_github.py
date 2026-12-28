@@ -17,6 +17,7 @@ from ela.domain import (
     ApprovalStatus,
     Authorization,
     AuthorizationId,
+    CapabilityId,
     ChangeAsked,
     ErrorMetadata,
     LegEnded,
@@ -32,6 +33,8 @@ from ela.domain import (
     PlanAuthorKind,
     PlanId,
     ProjectClosed,
+    ProjectEvent,
+    ProjectEventId,
     ProjectHalted,
     ProjectId,
     ProjectResumed,
@@ -1097,6 +1100,50 @@ async def test_what_would_leave_is_read_only_for_the_leg_that_comes_next() -> No
     await this.room.stopped()
     closing = await this.room.sending(project, GITHUB_PUSH, yes)
     assert isinstance(closing, ErrorMetadata) and closing.code == SESSION_STOPPED
+
+
+READS = 3
+"""How many times the facts are read before a question is composed: the test counts them."""
+
+
+@pytest.mark.parametrize("trade", [GITHUB_PUSH, GITHUB_PULL_REQUEST], ids=["push", "pull request"])
+@pytest.mark.parametrize("read", range(READS))
+@pytest.mark.parametrize(
+    "fact",
+    [
+        ChangeAsked(by=TOMMASO.id, words="tre pagine"),
+        RepositoryNamed(repository=None, by=TOMMASO.id),
+    ],
+    ids=["a change", "no repository"],
+)
+async def test_what_the_user_says_while_the_question_is_read_is_a_refusal_and_no_error(
+    fact: Any, read: int, trade: CapabilityId, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The facts are read more than once, and the user may speak between two of them: whichever it
+    is, the question is not composed, and says so."""
+    this = there()
+    project, task = await asking(this)
+    if trade == GITHUB_PULL_REQUEST:
+        await says_yes(this, task)
+        task = await waits(this, project)
+    yes = Agreed("me/page", f"ela/{project}", task=task.id)
+    events, reads, says = this.projects.events, 0, False
+
+    async def meanwhile(asked: ProjectId) -> Any:
+        nonlocal reads
+        if says and reads == read:
+            now = this.w.clock.now()
+            one = ProjectEvent(id=ProjectEventId(uuid4()), project_id=project, at=now, fact=fact)
+            await this.projects.note(one)
+        reads += 1
+        return await events(asked)
+
+    monkeypatch.setattr(this.projects, "events", meanwhile)
+    assert isinstance(await this.room.sending(project, trade, yes), Sending) and reads == READS
+    reads, says = 0, True
+    found = await this.room.sending(project, trade, yes)
+    assert reads > read, "it was said"
+    assert isinstance(found, ErrorMetadata) and found.code in (PROJECT_NOT_NOW, SENDING_CHANGED)
 
 
 async def test_the_work_leaves_by_the_project_s_own_steps_and_by_no_other_plan() -> None:

@@ -153,7 +153,8 @@ def test_every_piece_says_how_long_it_lasts_and_none_is_over_twenty_minutes() ->
 
 
 def test_what_redoes_a_piece_are_files_that_are_there() -> None:
-    names = [one.relative_to(ROOT).as_posix() for one in (ROOT / "src").rglob("*") if one.is_file()]
+    product = [one for at in ("src", "apps") for one in (ROOT / at).rglob("*") if one.is_file()]
+    names = [one.relative_to(ROOT).as_posix() for one in product]
     names += ["pyproject.toml", "uv.lock"]
     module, lost = script(), []
     for number, blocks in pieces().items():
@@ -174,6 +175,12 @@ def test_a_change_of_the_product_redoes_the_first_piece_and_one_of_the_guide_non
     assert redone("src/ela/voice/x.py") == [1]
     assert redone("src/ela/executive/sending.py") == [1, 5]
     assert redone("src/ela/infrastructure/machine/fences/login.py") == [1, 2, 3, 9]
+    # Every command of a fence is started there, since answer 225.
+    assert redone("src/ela/infrastructure/machine/launcher.py") == [1, 2, 3, 7, 8]
+    # What Tommaso looks at: the pages, and the words of the pull request they are given.
+    assert redone("src/ela/api/schemas.py") == [1, 5]
+    assert redone("apps/command-center/project-whole.html") == [2, 5]
+    assert redone("apps/ios/project-diff.html") == [4]
 
 
 # What the script reads of ELA --------------------------------------------------------------------
