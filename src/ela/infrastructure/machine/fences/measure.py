@@ -8,8 +8,8 @@ all the user's programs.
 command can take between a look and its end, at the highest speed measured on a Mac inside the
 fence. So the programs of a command together hold at most half of the memory, and are at most half
 of the processes the user still had when it began; the disk keeps the gigabyte ELA works with and
-that double above it — or half of what there was above it, when there was less. How often ELA looks
-follows from the other half: :func:`every`.
+that double above it — or half of what there was above it, when there was less than twice that. How
+often ELA looks follows from the other half: :func:`every`.
 
 **All of ELA's commands share that half**, whatever project they are of: when together they hold
 more, the one that holds the most is ended.

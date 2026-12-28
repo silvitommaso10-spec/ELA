@@ -1,7 +1,7 @@
 # 0083. Una sessione lavora su un progetto, dentro i recinti del kernel
 
-- **Stato:** **Proposta** il **2026-12-25**, con il codice del primo blocco di [M14.7](../milestones/M14.7.md) (le decisioni 1–84), sul branch
-  `m14.7-il-lavoro-su-un-progetto`. **Diventa Accettata con un commit suo, dopo la prova a mano passata sull'ultimo commit del branch.** Ciò
+- **Stato:** **Proposta** il **2026-12-25**, con il codice del primo blocco di [M14.7](../milestones/M14.7.md) (le decisioni 1–84, e dopo la 121 e la 123), sul branch
+  `m14.7-il-lavoro-su-un-progetto`. **Diventa Accettata con ADR 0084 e ADR 0085, con lo stesso commit, dopo la prova a mano passata sull'ultimo commit del branch.** Ciò
   che è scritto qui è ciò che il codice del commit fa; ciò che manca è nominato in fondo, con il blocco che lo porta.
 - **Data:** 2026-12-25
 - **Riferimenti spec:** §19, §20, §24, §27, §30, §32, §33, §39, §57, §62, §63

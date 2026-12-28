@@ -1,7 +1,7 @@
 # 0084. Un progetto, dalla frase all'ultima tappa: i fatti, i due sì, il controllo
 
-- **Stato:** **Proposta** il **2026-12-26**, con il codice del secondo blocco di [M14.7](../milestones/M14.7.md) (le decisioni 85–136), sul branch
-  `m14.7-il-lavoro-su-un-progetto`. **Diventa Accettata con ADR 0083, con lo stesso commit, dopo la prova a mano passata sull'ultimo commit del branch.** Ciò
+- **Stato:** **Proposta** il **2026-12-26**, con il codice del secondo blocco di [M14.7](../milestones/M14.7.md) (le decisioni 85–136, e dopo la 146, la 147, la 148 e la 215), sul branch
+  `m14.7-il-lavoro-su-un-progetto`. **Diventa Accettata con ADR 0083 e ADR 0085, con lo stesso commit, dopo la prova a mano passata sull'ultimo commit del branch.** Ciò
   che è scritto qui è ciò che il codice del commit fa; ciò che manca è nominato in fondo.
 - **Data:** 2026-12-26
 - **Riferimenti spec:** §19, §20, §24, §27, §30, §32, §33, §41, §57, §62, §63, §65
@@ -298,7 +298,7 @@ ogni minuto.
 
 ### 7. Che cosa l'utente vede e dice
 
-**Una parola, e la frase di ELA**: `working`, `waits for you`, `waits`, `stopped`, `done`, `closed`. La leggono gli stessi fatti e la stessa funzione che decidono che cosa viene dopo, così ciò che si vede e ciò che ELA fa non possono dividersi. Le
+**Una parola, e la frase di ELA**: `working`, `waits for you`, `waits`, `stopped`, `done`, `closed`. La leggono gli stessi fatti e la stessa funzione che decidono che cosa viene dopo, così ciò che si vede e ciò che ELA fa non possono dividersi: tranne in un posto solo, la domanda di GitHub, qui sotto. Le
 parole di Claude Code o del progetto stanno in un campo a parte, e la CLI mette una barra davanti a ogni loro riga.
 
 **Una superficie chiede un sì solo finché c'è una domanda a cui rispondere** (decisione 215). «Di' sì o no a ciò che andrebbe su GitHub» sta sulla console, sul telefono, in `ela project`, in `GET /projects` e nel resoconto se e solo se quella domanda è aperta: appena il sì è dato nessuna lo chiede più, nemmeno nei secondi fra il sì e la partenza,
@@ -400,7 +400,7 @@ questo Mac dentro il recinto.
 |---|---|---|
 | la memoria | tutti i programmi di ELA insieme, la metà di quella del Mac | 50,2 GB al secondo |
 | i processi | la metà di quelli che all'utente restavano liberi quando è partito | 5.600 al secondo |
-| il disco | un gigabyte resta sempre, e sopra di lui quel doppio; se sopra c'è meno del doppio, il comando può prenderne metà | 12,1 GB al secondo |
+| il disco | un gigabyte resta sempre, e sopra di lui quel doppio; se sopra c'è meno di due volte tanto, il comando può prenderne metà | 12,1 GB al secondo |
 
 Ne viene ogni quanto si guarda: mai più di un secondo, e su questo Mac **settanta millesimi**. Uno sguardo ne costa tre centesimi di uno. **La metà è una sola per tutti i comandi che vanno**, di qualunque progetto siano: quando insieme la passano, finisce quello che ne tiene di più. Chi passa è finito, lui solo: **la sessione sente perché e va avanti**. E **un comando è finito quando di lui non resta niente**: un programma che
 lascia il suo gruppo finisce con lui. **Nessun limite è messo sull'utente del Mac.** Vale per ogni comando della sessione, per i test del controllo e per chi scarica.
@@ -482,7 +482,7 @@ prima, con ciò che ne ha detto. Quando si è fatto vivo ELA lo tiene in memoria
    modello le legge. Una notte senza ora comincia alle ventidue — subito, se è già notte — e finisce alle otto, e le ore sono scritte accanto. **Una frase che non si riduce a un avviso preciso non è scritta** (`project.wish_unclear`): ELA dice i modi in cui si chiede, e la pagina ne fa un bottone l'uno. Una tappa già finita, o che nella roadmap non c'è, si rifiuta. Ciò che è scritto si vede
    e si toglie dalla pagina del progetto.
 2. **Una domanda non resta mai muta.** *Nel resoconto* non è una risposta ammessa: o suona, o ha un'ora, entro dodici ore, che sta scritta accanto alla domanda. A quell'ora si giudica di nuovo, una volta; alla seconda ora suona. Le ore chieste dall'utente non contano fra le due. **Una suonata che non è arrivata non è una suonata**: ELA la rifà dopo cinque minuti, poi dopo il doppio ogni volta, entro dodici ore, senza rigiudicarla, e l'ora sta scritta come le altre.
-3. **Se nessuno giudica, ciò che aspetta l'utente suona e il resto sta nel resoconto**: il giudice non risponde, risponde fuori dalla forma, o si sa già che non può — i limiti, la rete, la batteria, il disco —, e allora non lo si chiama. **Il login scaduto suona**: solo l'utente lo può rifare.
+3. **Se nessuno giudica, ciò che aspetta l'utente suona e il resto sta nel resoconto**: il giudice non risponde, risponde fuori dalla forma, o si sa già che non può — i limiti, il login, la rete, la batteria, il disco, il fornitore o GitHub occupati —, e allora non lo si chiama. **Il login scaduto suona**: solo l'utente lo può rifare.
 4. **Il lavoro si ferma dove si fermava** (T4): si giudica la suoneria e non la fermata. Il lavoro non aspetta mai la campanella, né chi la giudica: vanno per conto loro, e ciò che si rompe là non cambia ciò che viene dopo.
 5. **Ciò che non ha suonato sta nel resoconto** della sessione in cui è successo — e non di quella in cui è stato scritto: una tappa si può dire quando la sessione dopo è già al lavoro —, con la ragione e l'ora. Di uno rimandato conta l'ultima parola. La pagina ha anche l'elenco di tutti gli avvisi, gli ultimi dieci.
 6. **L'utente dice com'era**, con un tocco: «questa poteva aspettare», «questa me la dovevi dire». Di uno che ha suonato si può dire la prima, di uno che non ha suonato la seconda. Resta scritto con la scheda di quel momento; le ultime dieci, di tutti i progetti che il telefono vede, entrano nelle schede dopo. Nessuna regola nasce da sola, e ognuna si toglie.

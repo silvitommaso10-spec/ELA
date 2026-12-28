@@ -1800,9 +1800,10 @@ class Prospect:
     """**What the tool found composing the question, and must use after the yes** (M13.10,
     ADR 0065): for a login, the id of the entry of the vault the question named; for an upload,
     the size and the digest of the file (M13.13, ADR 0066 §6); for a guided session, its model
-    (M4.3b, ADR 0090 §3). The executor keeps it beside the approval, never shows
-    it, never writes it in the audit, and hands it back to :meth:`ToolPort.execute` with the yes —
-    so the yes stays bound to what the user read, across a restart too, and no tool remembers
+    (M4.3b, ADR 0090 §3); for what goes to GitHub, everything the question said of it
+    (:meth:`Sending.bound`; M14.7, ADR 0085 §4). The executor keeps it beside the approval, never
+    shows it, never writes it in the audit, and hands it back to :meth:`ToolPort.execute` with the
+    yes — so the yes stays bound to what the user read, across a restart too, and no tool remembers
     anything between the question and the yes."""
 
 
