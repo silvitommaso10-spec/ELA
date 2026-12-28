@@ -294,6 +294,27 @@ def test_what_ela_does_not_understand_stays_and_is_shown(world: World, strange: 
     assert {one.file for one in shown} == {GUSTI}
 
 
+@pytest.mark.parametrize(
+    "strange",
+    ["* Ama il mare.", "Cose che odio:", "  Ama il mare.", "Ama il mare.\n- Vive a Roma."],
+)
+def test_what_is_not_written_as_a_memory_is_told_how_one_is(world: World, strange: str) -> None:
+    """A person who writes ``*`` for a point has written a point: what they are told is what a
+    memory begins with."""
+    world.add(strange)
+    world.look()
+    (shown,) = world.book.overview(NOON).strange
+    assert "«- »" in shown.why
+    assert "né un punto" not in shown.why
+
+
+def test_a_line_that_is_stopped_is_told_where_a_secret_goes(world: World) -> None:
+    world.add("- La password del wifi è Girasole_77.")  # pragma: allowlist secret
+    world.look()
+    (stopped,) = world.book.overview(NOON).stopped
+    assert "vault" in stopped.why and "Girasole" not in stopped.why
+
+
 def test_a_line_with_the_form_of_a_secret_stays_and_is_not_used(world: World) -> None:
     said = "- La password del wifi è Girasole_77."  # pragma: allowlist secret
     world.add(said)
@@ -498,6 +519,9 @@ def test_a_file_saved_over_another_is_the_topic_it_says(world: World) -> None:
     assert set(world.used()) == {FIVE[0], FIVE[1]}
     (where,) = [one.file for one in world.book.in_use() if one.memory.phrase == FIVE[1]]
     assert where.startswith("argomento-")
+    known = world.remember("Un argomento da evitare è la politica.")
+    said = world.book.one(known["Un argomento da evitare è la politica."].id, NOON)
+    assert said.named == ()  # a name of ELA's, and it says nothing of anybody
 
 
 def test_a_copy_over_a_file_that_was_there_keeps_whose_it_is(world: World) -> None:

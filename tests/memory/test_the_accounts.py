@@ -351,6 +351,25 @@ def test_three_of_seven_are_less_than_half(world: World) -> None:
     assert [one.asks for one in world.book.overview(NOON).absent] == [False] * 3
 
 
+@pytest.mark.parametrize(
+    ("of", "gone", "asks"),
+    [(1, 1, False), (2, 1, False), (2, 2, True), (4, 2, True), (5, 2, False)],
+)
+def test_half_a_file_counts_from_two_blocks_taken_together(
+    world: World, of: int, gone: int, asks: bool
+) -> None:
+    """One block is a gesture, also where it was the only one of its file: at the beginning every
+    topic is small, and the question would come nearly every time."""
+    memories = world.remember(*SIX[:of])
+    world.take_away(*SIX[:gone])
+    world.look()
+    absent = world.book.overview(NOON).absent
+    assert [(one.asks, one.forgets_at is None) for one in absent] == [(asks, asks)] * gone
+    world.later(seconds=WAIT.total_seconds())
+    done = [world.book.forgotten(memories[one].id) for one in SIX[:gone]]
+    assert done == [not asks] * gone
+
+
 # Names -------------------------------------------------------------------------------------------
 
 
@@ -375,21 +394,6 @@ def test_a_title_becomes_the_first_line_and_the_rest_stays(world: World) -> None
     world.look()
     first, empty, phrase, *_ = world.text("estate.md").split("\n")
     assert (first.rsplit(" · ", 2)[0], empty, phrase) == ("# Viaggi", "", f"- {HERS}")
-
-
-def test_a_name_given_after_a_forgetting_is_the_person_s(world: World) -> None:
-    """The neutral one is ELA's, until they write another."""
-    world.save(f"# Il coriandolo\n\n- {HERS}\n\n- {SIX[0]}\n", "coriandolo.md")
-    world.book.forget([world.used()[HERS].id], NOON)
-    (file,) = [one.file for one in world.book.in_use()]
-    neutral = world.text(file).split(" · ")[0]
-    assert "oriandolo" not in neutral
-    world.change(neutral, "# Le cose che mi piacciono", file)
-    world.look()
-    assert world.text(file).startswith("# Le cose che mi piacciono · ")
-    world.restart()
-    world.look()
-    assert world.text(file).startswith("# Le cose che mi piacciono · ")
 
 
 # The book ----------------------------------------------------------------------------------------
@@ -479,22 +483,36 @@ def test_a_week_is_what_new_means(world: World) -> None:
         assert world.book.overview(world.clock.now()).fresh == fresh
 
 
-def test_what_is_shown_of_a_search_has_an_end(world: World) -> None:
+def test_what_is_shown_of_a_search_has_an_end_and_says_how_many_are_left_out(world: World) -> None:
+    """The archive that was asked for has a place of its own: what is in use does not take it."""
     many = [f"Il giardino numero {one}." for one in range(25)]
+    before = "detto da te il 2026-12-20 · fino al 2026-12-21 · lo so"
     world.save("".join(f"- {one}\n\n" for one in many))
-    world.add("- Il giardino di prima.\n  detto da te il 2026-12-20 · fino al 2026-12-21 · lo so")
+    world.add("\n".join(f"- Il giardino di prima {one}.\n  {before}\n" for one in range(23)))
     used = world.used()
-    assert len(used) == 25
-    assert len(world.book.search("giardino", archive=False)) == 20
+    assert (len(used), len(world.archived())) == (25, 23)
+    for archive, shown, more in ((False, [20, 0], (5, 0)), (True, [20, 20], (5, 3))):
+        found = world.book.search("giardino", archive=archive)
+        there = [one.archived for one in found.items]
+        assert ([there.count(False), there.count(True)], there) == (shown, sorted(there))
+        assert (found.more, found.more_archived) == more
     one = world.book.one(used[many[0]].id, NOON)
-    assert len(one.others) == 8
-    assert one.item not in one.others
+    there = [one.archived for one in one.others.items]
+    assert [there.count(False), there.count(True)] == [8, 8]
+    assert (one.others.more, one.others.more_archived) == (25 - 1 - 8, 23 - 8)
+    assert one.item not in one.others.items
+
+
+def test_a_search_that_shows_everything_leaves_nothing_out(world: World) -> None:
+    world.remember(HERS)
+    found = world.book.search("coriandolo", archive=True)
+    assert (len(found.items), found.more, found.more_archived) == (1, 0, 0)
 
 
 def test_the_others_with_its_words_are_the_archive_s_too(world: World) -> None:
     world.add("- Il giardino di prima.\n  detto da te il 2026-12-20 · fino al 2026-12-21 · lo so")
     identifier = world.remember("Il giardino di adesso.")["Il giardino di adesso."].id
-    others = world.book.one(identifier, NOON).others
+    others = world.book.one(identifier, NOON).others.items
     assert [one.memory.phrase for one in others] == ["Il giardino di prima."]
 
 

@@ -73,7 +73,7 @@ from ela.domain import (
     TaskState,
 )
 from ela.executive import UNSEEN
-from ela.ports import EnrollmentExpiredError
+from ela.ports import EnrollmentExpiredError, WireCode
 from ela.tasks.ending import REASONED
 from ela.tasks.state_machine import TERMINAL_STATES
 from ela.testing.fakes import FakeClock
@@ -254,9 +254,15 @@ async def test_the_cookie_opens_the_console_routes_and_nothing_else(
     console: AsyncClient, app: FastAPI
 ) -> None:
     """A credential that works on a path that does not exist gets a ``404`` and keeps its cookie:
-    whoever presents one already knows they have it, so there is nothing to hide."""
+    whoever presents one already knows they have it, so there is nothing to hide. **The one
+    conflict is the memory's own** (M15.4): a new one is begun only where the folder of the old one
+    is gone, and it is not shown on a machine that shows nothing — which every machine is, here
+    (``script_fences.judge_a_window``)."""
     for method, path in sorted(CONSOLE_ROUTES):
         answered = await console.request(method, path, headers=origin(LOOPBACK))
+        if answered.status_code == 409:
+            assert f">{WireCode.MEMORY_REFUSED.value}<" in answered.text, f"{method} {path}"
+            continue
         assert answered.status_code in {200, 303, 404, 422}, f"{method} {path}"
         assert answered.status_code != 401, f"{method} {path}"
 

@@ -14,6 +14,7 @@ from ela.api import create_app
 from ela.cli import client
 from ela.cli.errors import CONFIGURATION, REFUSED
 from ela.composition import Ela, Settings, build
+from ela.infrastructure.machine import DiskMemoryFiles
 from ela.testing.fakes import FakeClock, FakePower
 from tests.cli.support import Cli, LoopTransport
 from tests.composition.support import create_schema, database_url, declare
@@ -43,7 +44,7 @@ class Remembering:
 
     async def id_of(self, words: str) -> str:
         found = await self.cli("memory", "search", words, "--json")
-        identifier: str = json.loads(found.output)[0]["id"]
+        identifier: str = json.loads(found.output)["items"][0]["id"]
         return identifier
 
 
@@ -218,6 +219,56 @@ async def test_in_a_terminal_the_question_is_asked_and_only_a_yes_forgets(
     assert "Forget it? (s/N): " in asked.output
     still = PHRASE in (memory.folder / GUSTI).read_text(encoding="utf-8")
     assert still is (code == REFUSED)
+
+
+async def test_a_list_says_when_ela_reads_and_does_not_write(
+    memory: Remembering, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from ela.cli import memory as commands
+
+    await memory.cli("memory", "open")
+    memory.write(PHRASE)
+    assert commands.READS_ONLY not in (await memory.cli("memory", "list")).output
+    monkeypatch.setattr(DiskMemoryFiles, "can_exchange", lambda _: False)
+    await memory.ela.memory.close()
+    await memory.ela.memory.begin()
+    said = (await memory.cli("memory", "list")).output
+    assert commands.READS_ONLY in said and "scambiare due file" in said
+    assert "Gusti e ciò che non sopporti" in said
+
+
+async def test_a_search_says_how_many_it_does_not_show(memory: Remembering) -> None:
+    await memory.cli("memory", "open")
+    until = "detto da te il 2026-12-01 · fino al 2026-12-20 · lo so"
+    memory.write(*(f"Il coriandolo numero {one}." for one in range(22)))
+    memory.write(*(f"Il coriandolo di prima {one}.\n  {until}" for one in range(21)))
+    said = (await memory.cli("memory", "search", "coriandolo")).output
+    assert "not shown: 2 more in use" in said and "in the archive" not in said
+    said = (await memory.cli("memory", "search", "coriandolo", "--archive")).output
+    assert "not shown: 2 more in use, 1 more in the archive" in said
+    identifier = await memory.id_of("coriandolo")
+    said = (await memory.cli("memory", "show", identifier)).output
+    assert "not shown: 13 more in use, 13 more in the archive" in said
+    assert "not shown" not in (await memory.cli("memory", "search", "niente")).output
+
+
+async def test_a_name_that_has_a_word_of_it_is_said_before_the_question(
+    memory: Remembering,
+) -> None:
+    await memory.cli("memory", "open")
+    memory.write(PHRASE, "Ama il mare.", "Vive a Milano.")
+    (memory.folder / "coriandolo.md").write_text("- Cena alle otto.\n", encoding="utf-8")
+    identifier = await memory.id_of("odia")
+    asked = await memory.cli("memory", "forget", identifier)
+    assert asked.exit_code == REFUSED
+    assert "coriandolo.md" in asked.output and "you gave it, and it stays" in asked.output
+    whole = (memory.folder / GUSTI).read_text(encoding="utf-8")
+    (memory.folder / GUSTI).write_text(
+        whole.replace(whole[whole.index(f"- {PHRASE}") : whole.index("- Ama il mare.")], ""),
+        encoding="utf-8",
+    )
+    said = (await memory.cli("memory", "missing")).output
+    assert "coriandolo.md" in said and "you gave it, and it stays" in said
 
 
 async def test_two_answers_together_are_none(memory: Remembering) -> None:

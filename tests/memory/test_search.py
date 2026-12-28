@@ -38,27 +38,28 @@ def world(tmp_path: Path) -> World:
 
 @pytest.mark.parametrize("at", range(len(PLANTED)))
 def test_it_is_found_by_other_words(world: World, at: int) -> None:
-    found = world.book.search(PLANTED[at][2], archive=False)
+    found = world.book.search(PLANTED[at][2], archive=False).items
     assert found[0].memory.phrase == PLANTED[at][0]
 
 
 @pytest.mark.parametrize("asked", ["CORIANDOLO", "coriandoli", "  coriandolo?  "])
 def test_a_word_is_found_in_another_form(world: World, asked: str) -> None:
-    assert [one.memory.phrase for one in world.book.search(asked, archive=False)] == [PLANTED[0][0]]
+    found = world.book.search(asked, archive=False).items
+    assert [one.memory.phrase for one in found] == [PLANTED[0][0]]
 
 
 @pytest.mark.parametrize("asked", ["", "   ", "il la di", "automobile"])
 def test_nothing_is_found_for_nothing(world: World, asked: str) -> None:
-    assert world.book.search(asked, archive=True) == ()
+    assert world.book.search(asked, archive=True).items == ()
 
 
 def test_the_search_follows_the_files(world: World) -> None:
     world.change("Non sopporta il coriandolo nei piatti.", "Adora il prezzemolo.")
     world.look()
-    assert [one.memory.phrase for one in world.book.search("prezzemolo", archive=False)] == [
+    assert [one.memory.phrase for one in world.book.search("prezzemolo", archive=False).items] == [
         "Adora il prezzemolo."
     ]
-    assert world.book.search("coriandolo", archive=False) == ()
+    assert world.book.search("coriandolo", archive=False).items == ()
 
 
 def test_the_words_that_count(world: World) -> None:
@@ -71,7 +72,7 @@ def test_one_that_goes_leaves_the_others_with_its_words(world: World) -> None:
     world.remember("Il coriandolo cresce sul balcone.")
     world.change("Non sopporta il coriandolo nei piatti.", "Adora il prezzemolo.")
     world.look()
-    assert [one.memory.phrase for one in world.book.search("coriandolo", archive=False)] == [
+    assert [one.memory.phrase for one in world.book.search("coriandolo", archive=False).items] == [
         "Il coriandolo cresce sul balcone."
     ]
 
@@ -79,7 +80,7 @@ def test_one_that_goes_leaves_the_others_with_its_words(world: World) -> None:
 def test_with_no_folder_nothing_is_found(world: World) -> None:
     world.folder.rename(world.folder.with_name("altrove"))
     world.look()
-    assert world.book.search("coriandolo", archive=True) == ()
+    assert world.book.search("coriandolo", archive=True).items == ()
 
 
 class Counted:

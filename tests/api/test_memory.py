@@ -8,10 +8,11 @@ row of the database and no event; and the words of a memory are inert in a page.
 
 from __future__ import annotations
 
+import errno
 import json
 import logging
 import sqlite3
-from collections.abc import AsyncIterator
+from collections.abc import AsyncIterator, Callable
 from contextlib import asynccontextmanager
 from dataclasses import dataclass, field
 from datetime import timedelta
@@ -22,8 +23,8 @@ from fastapi import FastAPI
 from httpx import ASGITransport, AsyncClient, Response
 
 from ela.api import create_app, memory_words
-from ela.api.schemas import MemoryAbsentOut
 from ela.composition import Ela, Settings, build
+from ela.infrastructure.machine import DiskMemoryFiles
 from ela.memory import WAIT, Standing
 from ela.testing.fakes import FakeClock, FakePower
 from tests.api.support import AUTHORIZED
@@ -89,7 +90,7 @@ class Kept:
     async def id_of(self, phrase: str) -> str:
         async with self.core() as core:
             found = await core.post("/memory/search", json={"words": phrase, "archive": True})
-        return next(one["id"] for one in found.json() if one["phrase"] == phrase)
+        return next(one["id"] for one in found.json()["items"] if one["phrase"] == phrase)
 
 
 @pytest.fixture
@@ -112,13 +113,25 @@ async def kept(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> AsyncIterator
         await ela.aclose()
 
 
-def _field(page: Response, name: str) -> str:
-    """What the page gives back of what it showed: the value of a field nobody sees."""
-    return next(
+def _fields(page: Response, name: str) -> list[str]:
+    """What the page gives back of what it showed: the value of a field nobody sees, in each of its
+    forms."""
+    return [
         one.get("value") or ""
         for one in markup.parse(page.text).walk()
         if one.tag == "input" and one.get("name") == name
-    )
+    ]
+
+
+def _field(page: Response, name: str) -> str:
+    return _fields(page, name)[0]
+
+
+def _said(page: Response) -> str:
+    return " ".join(markup.parse(page.text).text().split())
+
+
+SURFACES = {"CONSOLE": "/console", "COMPANION": "/companion"}
 
 
 # Before the first gesture ----------------------------------------------------------------------
@@ -463,14 +476,43 @@ async def test_what_breaks_a_line_is_seen_in_a_page(kept: Kept, role: str) -> No
         assert "e\tm" not in page and "o\t" not in page
 
 
-def test_an_hour_is_said_only_where_there_is_one() -> None:
-    """ELA cannot write now: what was taken away waits, and no hour is the one it is forgotten."""
-    waits = MemoryAbsentOut(id="a1b2c3d4", phrase=PHRASE, asks=False, forgets_at=None)
-    ends = waits.model_copy(update={"forgets_at": NOON})
-    asks = waits.model_copy(update={"asks": True})
-    for absent in ((waits,), (ends, waits), (ends, asks), (asks,)):
-        assert "finché non lo dici" in memory_words.waits_until(absent)
-    assert NOON.astimezone().strftime("%H:%M") in memory_words.waits_until((ends,))
+@pytest.mark.parametrize("role", SURFACES)
+async def test_each_wait_is_said_by_itself_and_answered_by_itself(kept: Kept, role: str) -> None:
+    """Two that ELA forgets, each at its hour, and one it asks about: what is true of one is not
+    said of another, and the answer to one is not the answer to another."""
+    surface = SURFACES[role]
+    supper = "Cena alle otto."
+    await kept.begun("Ama il mare.", "Vive a Milano.", "Va in bici.", supper, PHRASE)
+    await kept.begun("La sorella si chiama Marta.", file="persone-importanti.md")
+    ids = {one: await kept.id_of(one) for one in (PHRASE, supper, "La sorella si chiama Marta.")}
+    whole = (kept.folder / GUSTI).read_text(encoding="utf-8")
+    async with kept.browser(role) as browser:
+        (kept.folder / GUSTI).write_text(whole[: whole.index(f"- {PHRASE}")], encoding="utf-8")
+        await browser.get(f"{surface}/memory")
+        kept.clock.advance(timedelta(minutes=3))
+        (kept.folder / GUSTI).write_text(whole[: whole.index(f"- {supper}")], encoding="utf-8")
+        (kept.folder / "persone-importanti.md").unlink()
+        page = await browser.get(f"{surface}/memory")
+        said = _said(page)
+        first, second = _fields(page, "ids")
+        assert set(first.split()) == {ids[PHRASE], ids[supper]}
+        assert second == ids["La sorella si chiama Marta."]
+        for phrase, after in ((PHRASE, WAIT), (supper, WAIT + timedelta(minutes=3))):
+            hour = (NOON + after).astimezone().strftime("%H:%M")
+            assert f"{phrase} ELA lo dimentica alle {hour}." in said
+        assert said.count("ELA lo dimentica alle") == 2
+        going, asking = (
+            said.index(memory_words.TAKEN_AWAY),
+            said.index(memory_words.MAY_BE_AN_ERROR),
+        )
+        assert going < said.index(PHRASE) < asking < said.index("La sorella si chiama Marta.")
+        done = await browser.post(
+            f"{surface}/memory/back", data={"what": "put back", "ids": second}
+        )
+        assert done.status_code == 303
+        page = await browser.get(f"{surface}/memory")
+        assert _fields(page, "ids") == [first]
+        assert memory_words.MAY_BE_AN_ERROR not in _said(page)
 
 
 async def test_what_was_taken_away_on_purpose_is_said_with_its_hour(kept: Kept) -> None:
@@ -482,7 +524,7 @@ async def test_what_was_taken_away_on_purpose_is_said_with_its_hour(kept: Kept) 
     async with kept.browser("COMPANION") as phone:
         page = await phone.get("/companion/memory")
         ends = (NOON + WAIT).astimezone().strftime("%H:%M")
-        assert f"alle {ends} ELA li dimentica" in markup.parse(page.text).text()
+        assert f"ELA lo dimentica alle {ends}." in _said(page)
         back = await phone.post(
             "/companion/memory/back", data={"what": "put back", "ids": _field(page, "ids")}
         )
@@ -524,6 +566,121 @@ async def test_a_correction_that_was_lost_is_given_again_from_the_page(
         assert done.status_code == 303, done.text
         page = await browser.get(f"{surface}/memory/one", params={"id": identifier})
         assert "Adora il prezzemolo." in markup.parse(page.text).text()
+
+
+def _presses(page: Response, surface: str) -> set[str]:
+    """What the page lets who reads it do."""
+    return {
+        (one.get("action") or "").removeprefix(f"{surface}/memory/")
+        for one in markup.parse(page.text).walk()
+        if one.tag == "form"
+    }
+
+
+@pytest.mark.parametrize("why", ["no exchange", "a file is locked"])
+@pytest.mark.parametrize("role", SURFACES)
+async def test_where_ela_cannot_write_it_is_said_and_nothing_that_would_be_refused_is_there(
+    kept: Kept, monkeypatch: pytest.MonkeyPatch, role: str, why: str
+) -> None:
+    surface = SURFACES[role]
+    folder = {"open"} if role == "CONSOLE" else set()
+    await kept.begun(PHRASE, "Ama il mare.", "Vive a Milano.")
+    identifier = await kept.id_of(PHRASE)
+    old = (kept.folder / GUSTI).read_text(encoding="utf-8")
+    async with kept.core() as core:
+        seen = (await core.get(f"/memory/items/{identifier}")).json()["seen"]
+        said = {"phrase": "Adora il prezzemolo.", "seen": seen}
+        await core.post(f"/memory/items/{identifier}/correct", json=said)
+    await kept.ela.memory.close()
+    sea = old[old.index("- Ama il mare.") : old.index("- Vive a Milano.")]
+    (kept.folder / GUSTI).write_text(old.replace(sea, ""), encoding="utf-8")
+    await kept.ela.memory.begin()  # one that is missing, and one ELA has lost the words of
+    await kept.begun("Una riga nuova.")
+    with monkeypatch.context() as patched:
+        if why == "no exchange":
+            patched.setattr(DiskMemoryFiles, "can_exchange", lambda _: False)
+        else:
+            patched.setattr(DiskMemoryFiles, "exchange", _denied)
+        await kept.ela.memory.close()
+        await kept.ela.memory.begin()
+        async with kept.core() as core:
+            whole = (await core.get("/memory")).json()
+            milan = next(iter(await _found(core, "Milano")))
+            one = (await core.get(f"/memory/items/{milan}")).json()
+        reason = "scambiare due file" if why == "no exchange" else "bloccato"
+        assert (whole["standing"], whole["writes"], one["writes"]) == ("OPEN", False, False)
+        assert reason in whole["why"]
+        async with kept.browser(role) as browser:
+            home = await browser.get(f"{surface}/memory")
+            assert reason in _said(home) and memory_words.READS_ONLY in _said(home)
+            assert _presses(home, surface) == {"search", *folder}
+            assert memory_words.MAY_BE_AN_ERROR in _said(home)
+            page = await browser.get(f"{surface}/memory/one", params={"id": milan})
+            assert _presses(page, surface) == set()
+            assert memory_words.NOT_NOW in _said(page)
+    async with kept.browser(role) as browser:
+        home = await browser.get(f"{surface}/memory")
+        assert _presses(home, surface) == {"search", "back", "correct", *folder}
+        assert memory_words.READS_ONLY not in _said(home)
+        page = await browser.get(f"{surface}/memory/one", params={"id": milan})
+        assert _presses(page, surface) == {"correct", "forget"}
+        assert memory_words.NOT_NOW not in _said(page)
+
+
+def _denied(_: DiskMemoryFiles, name: str, data: bytes, mark: str) -> str | None:
+    raise PermissionError(errno.EPERM, "Operation not permitted", name)
+
+
+async def _found(core: AsyncClient, words: str) -> list[str]:
+    found = (await core.post("/memory/search", json={"words": words})).json()
+    return [one["id"] for one in found["items"]]
+
+
+@pytest.mark.parametrize("role", SURFACES)
+async def test_a_name_that_has_a_word_of_it_is_said_before_the_gesture(
+    kept: Kept, role: str
+) -> None:
+    """Who gave it is the person, and it stays: on the page of the memory, and beside it when its
+    block was taken away from the file."""
+    surface = SURFACES[role]
+    name = f"lo {WORD}.md"
+    await kept.begun(PHRASE)
+    others = "".join(f"\n- {one}\n" for one in ("Ama il mare.", "Vive a Milano."))
+    (kept.folder / name).write_text(others, encoding="utf-8")
+    identifier, sea = await kept.id_of(PHRASE), await kept.id_of("Ama il mare.")
+    async with kept.browser(role) as browser:
+        page = await browser.get(f"{surface}/memory/one", params={"id": identifier})
+        assert memory_words.named_said((name,)) in _said(page)
+        page = await browser.get(f"{surface}/memory/one", params={"id": sea})
+        assert name not in _said(page).replace(f"lo {WORD} · {name}", "")
+        whole = (kept.folder / GUSTI).read_text(encoding="utf-8")
+        (kept.folder / GUSTI).write_text(whole[: whole.index(f"- {PHRASE}")], encoding="utf-8")
+        page = await browser.get(f"{surface}/memory")
+        assert memory_words.named_said((name,)) in _said(page)
+    async with kept.core() as core:
+        (absent,) = (await core.get("/memory")).json()["absent"]
+        assert absent["named"] == [name]
+        await core.post("/memory/absent", json={"do": "forget", "ids": [identifier]})
+    assert (kept.folder / name).exists()
+
+
+@pytest.mark.parametrize("role", SURFACES)
+async def test_a_search_says_how_many_it_does_not_show(kept: Kept, role: str) -> None:
+    surface = SURFACES[role]
+    until = "detto da te il 2026-12-01 · fino al 2026-12-20 · lo so"
+    await kept.begun(*(f"Lo {WORD} numero {one}." for one in range(23)))
+    await kept.begun(*(f"Lo {WORD} di prima {one}.\n  {until}" for one in range(21)))
+    async with kept.browser(role) as browser:
+        for archive, more in (({}, (3, 0)), ({"archive": "yes"}, (3, 1))):
+            found = await browser.post(f"{surface}/memory/search", data={"words": WORD, **archive})
+            assert memory_words.more_said(*more) in _said(found)
+            assert _said(found).count("nell'archivio") == (20 + 1 if archive else 0)
+        few = await browser.post(f"{surface}/memory/search", data={"words": "niente"})
+        assert "Ancora con queste parole" not in _said(few)
+        async with kept.core() as core:
+            identifier = (await _found(core, WORD))[0]
+        page = await browser.get(f"{surface}/memory/one", params={"id": identifier})
+        assert memory_words.more_said(23 - 1 - 8, 21 - 8) in _said(page)
 
 
 async def test_the_memory_of_another_ela_has_nothing_to_press(kept: Kept) -> None:
@@ -588,6 +745,70 @@ async def test_no_gesture_writes_a_word_in_the_database_the_audit_or_a_log(
     assert WORD not in dump
     assert "Gusti" not in dump
     assert identifier not in json.dumps(dump)
+
+
+@pytest.mark.parametrize("how", ["the disk denies a file", "a mistake of ELA's"])
+async def test_a_word_that_is_in_an_error_goes_nowhere(
+    kept: Kept, caplog: pytest.LogCaptureFixture, monkeypatch: pytest.MonkeyPatch, how: str
+) -> None:
+    """The name of a file is a word of the person's, and an error of the system has it in its text;
+    one of ELA's could have a phrase. Neither is in what is answered, in a log, in the audit."""
+    caplog.set_level(logging.DEBUG)
+    name = f"{WORD}.md"
+    await kept.begun("Ama il mare.")
+    (kept.folder / name).write_text("- Vive a Milano.\n", encoding="utf-8")
+    milan = await kept.id_of("Vive a Milano.")
+    async with kept.core() as core:
+        seen = (await core.get(f"/memory/items/{milan}")).json()["seen"]
+
+    def breaks(files: DiskMemoryFiles, one: str, *_: object) -> None:
+        if one != name:
+            raise AssertionError(one)
+        if how == "the disk denies a file":
+            raise PermissionError(errno.EPERM, "Operation not permitted", str(kept.folder / one))
+        raise UnicodeEncodeError("utf-8", f"{WORD}\udcff", 0, 1, WORD)
+
+    refused: list[Response] = []
+    said = {"phrase": "Vive a Roma.", "seen": seen}
+    with monkeypatch.context() as patched:
+        if how == "the disk denies a file":
+            patched.setattr(DiskMemoryFiles, "exchange", breaks)
+            async with kept.core() as core:
+                for _ in range(2):
+                    refused.append(await core.post(f"/memory/items/{milan}/correct", json=said))
+        else:
+            await kept.ela.memory.close()
+            patched.setattr(DiskMemoryFiles, "read", _only(name, breaks))
+            await kept.ela.memory.begin()
+            async with kept.core() as core:
+                refused.append(await core.post(f"/memory/items/{milan}/correct", json=said))
+                refused.append(await core.get("/memory"))
+        async with kept.browser() as console:
+            refused.append(
+                await console.post("/console/memory/correct", data={"id": milan, **said})
+            )
+    async with kept.core() as core:
+        trail = (await core.get("/audit", params={"limit": 500})).text
+    assert {one.status_code for one in refused} <= {200, 409}
+    assert [one.status_code for one in refused].count(409) >= 2
+    for one in refused:
+        assert WORD not in one.text
+    assert WORD not in caplog.text
+    assert WORD not in trail
+    with sqlite3.connect(kept.database) as database:
+        assert WORD not in "\n".join(database.iterdump())
+
+
+def _only(name: str, breaks: Callable[..., None]) -> Callable[..., bytes | None]:
+    """The disk as it is, but for one file."""
+    read = DiskMemoryFiles.read
+
+    def reads(files: DiskMemoryFiles, one: str) -> bytes | None:
+        if one == name:
+            breaks(files, one)
+        return read(files, one)
+
+    return reads
 
 
 async def test_the_words_of_a_memory_are_inert(kept: Kept) -> None:

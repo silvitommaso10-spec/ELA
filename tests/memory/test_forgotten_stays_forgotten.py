@@ -1,8 +1,9 @@
 """What is forgotten does not come back (M15.4 §3, criteria 3 and 4; ADR 0087 §5).
 
-One word that nothing else has is in the phrase, in the quote, in the words to find it and in the
-name of a topic. After a «dimentica» it is looked for **in every byte of the folder**, names of
-files included, and in what ELA holds in its process — and after a fall at every step of the way.
+One word that nothing else has is in the phrase, in the quote and in the words to find it. After a
+«dimentica» it is looked for **in every byte of the folder**, names of files included, and in what
+ELA holds in its process — and after a fall at every step of the way. **The name of a file is of who
+gave it**: one that has the word is said before the gesture, and stays.
 """
 
 from __future__ import annotations
@@ -18,7 +19,7 @@ from tests.memory.support import NOON, World
 
 WORD = "zafferanone"
 STAYS = "Gli piace il mare."
-TOPIC = f"Il {WORD}.md"
+TOPIC = "Le ricette.md"
 A_BLOCK = (
     f"- Non sopporta lo {WORD}.\n"
     f"  detto da te il 2026-12-28: «mai {WORD}» · per sempre · lo so\n"
@@ -50,7 +51,7 @@ def _is_gone(world: World) -> None:
     assert WORD not in _all_of(world)
     assert set(world.used()) == {STAYS}
     assert world.archived() == {}
-    assert world.book.search(WORD, archive=True) == ()
+    assert world.book.search(WORD, archive=True).items == ()
     assert world.book.forgotten(ID)
 
 
@@ -75,15 +76,16 @@ def test_a_block_taken_away_by_hand_leaves_no_word_either(tmp_path: Path) -> Non
 
 
 def test_a_restart_in_the_ten_minutes_does_not_forget_what_to_do(tmp_path: Path) -> None:
-    """The words are gone with the process, and the topic that has one in its name still changes
-    it: which topics is written with the wait, the word is not."""
+    """The words are gone with the process, and the wait goes on: it is written, they are not."""
     world = _taught(tmp_path)
     for one in ("uno", "due", "tre"):
         world.remember(f"Una cosa, la {one}.")
     world.take_away(f"Non sopporta lo {WORD}.")
     world.look()
-    assert WORD not in (world.folder / ".stato.json").read_text(encoding="utf-8").replace(TOPIC, "")
+    assert WORD not in (world.folder / ".stato.json").read_text(encoding="utf-8")
     world.restart()
+    (absent,) = world.book.overview(world.clock.now()).absent
+    assert (absent.id, absent.asks, absent.phrase) == (ID, False, None)
     world.later(seconds=WAIT.total_seconds())
     world.later(seconds=OUT_FOR.total_seconds())
     assert world.holding([WORD]) == []
@@ -102,40 +104,80 @@ def test_an_editor_left_open_does_not_bring_it_back(tmp_path: Path) -> None:
     assert set(world.used()) == {STAYS}
 
 
+# The names -------------------------------------------------------------------------------------
+
+
 @pytest.mark.parametrize(
-    ("file", "first"),
-    [(f"{WORD}.md", "# Ricette"), ("ricette.md", f"# Lo {WORD}"), ("gusti.md", f"# Lo {WORD}")],
+    ("file", "first", "holds"),
+    [
+        (f"{WORD}.md", "# Ricette", [".stato.json", f"{WORD}.md"]),
+        ("ricette.md", f"# Lo {WORD}", ["ricette.md"]),
+        ("gusti.md", f"# Lo {WORD}", ["gusti.md"]),
+    ],
     ids=["the file", "the first line", "the first line of one of ELA's"],
 )
-def test_the_word_goes_from_wherever_a_name_has_it(tmp_path: Path, file: str, first: str) -> None:
-    """The two names of a topic are two places: the one of the file, and its first line."""
+def test_a_name_the_person_gave_stays_and_is_said_before(
+    tmp_path: Path, file: str, first: str, holds: list[str]
+) -> None:
+    """The word can be a common one, and an editor may have the file open under that name: ELA says
+    where it is, and changes neither of the two names of a topic."""
     world = World(tmp_path)
     world.save(f"{first}\n\n- {STAYS}\n", file)
     world.save(f"{A_BLOCK}\n", "note.md")
     world.look()
-    world.book.forget([ID], world.clock.now())
-    _is_gone(world)
-    names = {one.file: one.name for one in world.book.overview(NOON).topics}
-    if file == "gusti.md":
-        assert names[file] == "Gusti e ciò che non sopporti"
-
-
-@pytest.mark.parametrize("taken", ["a folder", "a file"])
-def test_a_neutral_name_that_is_taken_is_not_covered(tmp_path: Path, taken: str) -> None:
-    world = World(tmp_path)
-    world.save(f"{A_BLOCK}\n", f"{WORD}.md")
-    world.look()
-    (topic,) = [one.id for one in world.book.overview(NOON).topics if one.file == f"{WORD}.md"]
-    place = world.folder / f"Argomento-{topic}.md"
-    if taken == "a folder":
-        place.mkdir()
-    else:
-        place.write_text(f"- {STAYS}\n", encoding="utf-8")
+    assert world.book.one(ID, NOON).named == (file,)
+    before = world.text(file)
     world.book.forget([ID], world.clock.now())
     world.later(seconds=OUT_FOR.total_seconds())
-    assert world.holding([WORD, WORD.capitalize()]) == []
-    assert (world.folder / f"argomento-{topic}-2.md").is_file()
-    assert set(world.used()) == (set() if taken == "a folder" else {STAYS})
+    assert world.text(file) == before
+    assert world.holding([WORD]) == holds
+    assert set(world.used()) == {STAYS}
+    world.restart()
+    world.look()
+    assert world.text(file) == before
+
+
+def test_the_name_of_a_file_that_is_not_there_now_is_said_too(tmp_path: Path) -> None:
+    """ELA waits for it with that name."""
+    world = World(tmp_path)
+    world.save(f"- {STAYS}\n", f"{WORD}.md")
+    world.save(f"{A_BLOCK}\n", "note.md")
+    world.look()
+    (world.folder / f"{WORD}.md").rename(tmp_path / "altrove.md")
+    assert world.book.one(ID, NOON).named == (f"{WORD}.md",)
+
+
+def test_beside_what_is_missing_there_is_the_name_that_has_a_word_of_it(tmp_path: Path) -> None:
+    """After a restart ELA has not its words, and cannot say it."""
+    world = World(tmp_path)
+    others = ("Una cosa, la uno.", "Una cosa, la due.")
+    world.save("".join(f"- {one}\n\n" for one in (*others, STAYS)) + A_BLOCK, f"{WORD}.md")
+    world.look()
+    world.take_away(f"Non sopporta lo {WORD}.", name=f"{WORD}.md")
+    world.look()
+    (absent,) = world.book.overview(NOON).absent
+    assert (absent.id, absent.named) == (ID, (f"{WORD}.md",))
+    world.restart()
+    (absent,) = world.book.overview(NOON).absent
+    assert (absent.id, absent.named) == (ID, ())
+
+
+def test_a_forgetting_does_not_split_the_file_of_who_has_it_open(tmp_path: Path) -> None:
+    """The name of the file has a common word of a memory that goes; the person has the file open
+    under that name, corrects another and saves: one file, one phrase."""
+    world = World(tmp_path)
+    red, fish, *rest = ("La casa ha il tetto rosso.", "Odia il pesce.", STAYS, "Vive a Milano.")
+    world.save("".join(f"- {one}\n\n" for one in (red, fish, *rest)), "casa.md")
+    forgotten = world.used()[red].id
+    world.take_away(red, name="casa.md")
+    world.look()
+    editor = world.text("casa.md")
+    world.later(seconds=WAIT.total_seconds())
+    assert world.book.forgotten(forgotten)
+    world.save(editor.replace(fish, "Odia il pesce crudo."), "casa.md")
+    assert set(world.used()) == {"Odia il pesce crudo.", *rest}
+    assert {one.file for one in world.book.in_use()} == {"casa.md"}
+    assert not list(world.folder.glob("argomento-*"))
 
 
 @pytest.mark.parametrize("at", [0, 1, 2])
@@ -158,6 +200,7 @@ def test_the_topics_every_memory_has_keep_their_names(tmp_path: Path) -> None:
     """«Gusti e ciò che non sopporti» has a word of «Non sopporta lo …», and is a name of ELA's."""
     world = _taught(tmp_path)
     before = {one.name for one in world.book.overview(NOON).topics if one.fixed}
+    assert world.book.one(ID, NOON).named == ()
     world.book.forget([ID], world.clock.now())
     after = world.book.overview(NOON).topics
     assert {one.name for one in after if one.fixed} == before
@@ -291,7 +334,9 @@ def test_the_others_with_the_same_words_are_shown_and_stay(tmp_path: Path) -> No
     world = World(tmp_path)
     ids = world.remember("Non sopporta il coriandolo.", "Il coriandolo cresce sul balcone.", STAYS)
     shown = world.book.one(ids["Non sopporta il coriandolo."].id, NOON)
-    assert [one.memory.phrase for one in shown.others] == ["Il coriandolo cresce sul balcone."]
+    assert [one.memory.phrase for one in shown.others.items] == [
+        "Il coriandolo cresce sul balcone."
+    ]
     world.book.forget([shown.memory.id], NOON)
     assert set(world.used()) == {"Il coriandolo cresce sul balcone.", STAYS}
 

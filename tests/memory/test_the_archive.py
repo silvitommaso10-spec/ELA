@@ -47,10 +47,12 @@ def test_the_day_is_enough_nobody_has_to_touch_the_file(world: World) -> None:
 def test_it_is_found_only_when_the_archive_is_asked(world: World) -> None:
     world.clock.advance(_days(5))
     world.look()
-    assert world.book.search("aereo", archive=False) == ()
-    assert [one.memory.phrase for one in world.book.search("aereo", archive=True)] == [FLIGHT]
+    assert world.book.search("aereo", archive=False).items == ()
+    found = world.book.search("aereo", archive=True).items
+    assert [one.memory.phrase for one in found] == [FLIGHT]
     world.restart()
-    assert [one.memory.phrase for one in world.book.search("aereo", archive=True)] == [FLIGHT]
+    found = world.book.search("aereo", archive=True).items
+    assert [one.memory.phrase for one in found] == [FLIGHT]
 
 
 def test_a_new_day_by_hand_brings_it_back(world: World) -> None:

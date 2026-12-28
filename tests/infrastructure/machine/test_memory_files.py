@@ -6,6 +6,7 @@ from __future__ import annotations
 import ctypes
 import errno
 import os
+import stat
 from pathlib import Path
 from typing import Any
 
@@ -209,6 +210,27 @@ def test_the_exchange_makes_no_folder(files: DiskMemoryFiles, tmp_path: Path) ->
     (tmp_path / "ela" / "memoria" / "archivio").rmdir()
     assert files.exchange("archivio/gusti.md", b"a", "12-ab") is None
     assert files.put("archivio/gusti.md", b"a")
+
+
+@needs(DARWIN_KERNEL)
+def test_a_file_locked_in_the_finder_is_denied_and_the_others_are_not(
+    files: DiskMemoryFiles, tmp_path: Path
+) -> None:
+    """«Bloccato», in the window of its information: the kernel refuses the exchange, and nothing
+    is left beside it."""
+    files.put("casa.md", b"prima")
+    files.put("gusti.md", b"prima")
+    path = tmp_path / "ela" / "memoria" / "casa.md"
+    os.chflags(path, stat.UF_IMMUTABLE)
+    try:
+        with pytest.raises(PermissionError):
+            files.exchange("casa.md", b"dopo", "12-ab")
+        assert files.can_exchange()
+        assert sorted(files.look() or ()) == ["casa.md", "gusti.md"]
+        assert files.read("casa.md") == b"prima"
+        assert files.exchange("gusti.md", b"dopo", "12-ab") is not None
+    finally:
+        os.chflags(path, 0)
 
 
 @needs(DARWIN_KERNEL)

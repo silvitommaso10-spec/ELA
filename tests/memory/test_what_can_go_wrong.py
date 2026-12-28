@@ -71,6 +71,7 @@ def test_a_disk_that_says_no_at_any_moment_loses_no_save(tmp_path: Path, how: st
         disk.left = -1  # and from here it answers
         if how == "another start":
             world.restart()
+        world.book.overview(world.clock.now())  # and somebody looks at the memory
         for _ in range(3):
             world.later(seconds=OUT_FOR.total_seconds())
         assert set(world.used()) == {HERS, THEN}, name
@@ -455,6 +456,126 @@ def test_a_file_too_long_that_arrives_in_the_middle_is_not_covered(tmp_path: Pat
     assert HERS in world.text()
 
 
+# What came out, and is there again ---------------------------------------------------------------
+
+
+@pytest.mark.parametrize("saved", ["a line more", "a correction"])
+def test_a_file_that_came_out_and_is_there_again_is_looked_at_at_once(
+    world: World, saved: str
+) -> None:
+    """An editor that follows its file by its name of now, after ELA has removed it. The person does
+    not see it, because it is hidden: it does not wait for the next start."""
+    phrases = world.remember(HERS, LAST)
+    (*_, out) = _left(world)
+    there = world.text(out)
+    world.later(seconds=OUT_FOR.total_seconds())
+    assert _left(world) == []
+    text = f"{there}\n- {THEN}\n" if saved == "a line more" else there.replace(LAST, THEN)
+    (world.folder / out).write_text(text, encoding="utf-8")
+    used = world.used()
+    assert set(used) == {HERS, THEN, *([LAST] if saved == "a line more" else [])}
+    assert used[HERS].id == phrases[HERS].id
+    for _ in range(3):
+        world.later(seconds=OUT_FOR.total_seconds())
+    assert _left(world) == []
+
+
+class Follower:
+    """An editor that writes on the very file it opened, by the name that file has now — hidden,
+    once ELA has put another in its place —, and by the last name it had, once there is none."""
+
+    def __init__(self, world: World) -> None:
+        self.world, self.path = world, world.folder / GUSTI
+        self.file = self.path.stat().st_ino
+        self.text = world.text()
+
+    def follow(self) -> None:
+        for one in self.world.folder.iterdir():
+            if one.is_file() and one.stat().st_ino == self.file:
+                self.path = one
+
+    def save(self) -> None:
+        self.path.write_text(self.text, encoding="utf-8")
+        self.file = self.path.stat().st_ino
+
+
+@pytest.mark.parametrize("seconds", [0.5, 1.0, 5.0])
+def test_an_editor_that_follows_its_file_saves_as_many_times_as_it_wants(
+    world: World, seconds: float
+) -> None:
+    """Never closed and never read again: each save has what the editor had, and one thing more."""
+    memories = world.remember(HERS, LAST)
+    world.later(seconds=OUT_FOR.total_seconds())
+    editor, hidden = Follower(world), set()
+    for change in (
+        lambda text: f"{text}\n- {THEN}\n",
+        lambda text: text.replace("Odia il", "Adora il"),
+        lambda text: text.replace("Adora il", "Mangia il"),
+        lambda text: f"{text}\n- Cena alle otto.\n",
+    ):
+        editor.text = change(editor.text)
+        editor.save()
+        world.later(seconds=0.5)
+        editor.follow()
+        hidden.add(editor.path.name.startswith(".uscito."))
+        world.later(seconds=seconds)
+    for _ in range(3):
+        world.later(seconds=OUT_FOR.total_seconds())
+    assert hidden == {True}  # or this says nothing
+    used = world.used()
+    assert set(used) == {"Mangia il coriandolo.", LAST, THEN, "Cena alle otto."}
+    assert used["Mangia il coriandolo."].id == memories[HERS].id
+    assert [one.name for one in world.folder.iterdir() if "uscito" in one.name] == []
+    assert not list(world.folder.glob("*.non-letto*"))
+
+
+# A name that is not a text ----------------------------------------------------------------------
+
+
+class Odd(Interrupted):
+    """A folder with a file whose name is bytes that are no text: a disk of Linux lets it be, one of
+    a Mac does not, and here it is on both."""
+
+    names: Mapping[str, bytes] = {}
+
+    def look(self) -> Mapping[str, FileStamp] | None:
+        seen = super().look()
+        if seen is None:
+            return None
+        return {**seen, **{one: FileStamp(1, len(data), 1) for one, data in self.names.items()}}
+
+    def read(self, name: str) -> bytes | None:
+        return self.names[name] if name in self.names else super().read(name)
+
+
+def test_a_name_that_is_not_a_text_closes_nothing_and_is_shown(tmp_path: Path) -> None:
+    """ELA could not write it in its state, nor say it on a page."""
+    world, hand = _world(tmp_path)
+    identifier = world.remember(HERS)[HERS].id
+    files: list[Odd] = []
+
+    def through(inner: MemoryFiles) -> MemoryFiles:
+        files.append(Odd(inner, hand))
+        files[-1].names = {
+            "caff\udce8.md": "- Un caffè.\n".encode(),
+            "copia\udcff.txt": identifier.encode(),
+        }
+        return files[-1]
+
+    world._through = through
+    world.restart()
+    world.add(f"- {THEN}")
+    assert set(world.used()) == {HERS, THEN}
+    (shown,) = world.book.overview(NOON).strange
+    assert (shown.file, "nome" in shown.why) == ("caff\ufffd.md", True)
+    left = world.book.forget([identifier], NOON).left_in
+    assert left == ("copia\ufffd.txt",)
+    world.save("", GUSTI)
+    seen = world.book.overview(NOON)
+    said = [one.file for one in (*seen.strange, *seen.stopped, *seen.elsewhere)]
+    assert "".join(said).encode()
+
+
 # A fall, and what it leaves ----------------------------------------------------------------------
 
 
@@ -576,7 +697,6 @@ WRONG = {
     "known": [],
     "topics": None,
     "missing": "",
-    "rename": {},
 }
 WRONG_OF_ONE = {
     "topic": None,
@@ -824,28 +944,6 @@ def test_a_file_that_goes_away_during_a_correction_refuses_it(tmp_path: Path) ->
         world.book.correct(identifier, "Adora il coriandolo.", NOON)
     assert refused.value.code is Refusal.UNKNOWN
     assert [one.phrase for one in world.book.overview(NOON).absent] == [HERS]
-
-
-def test_a_name_with_a_forgotten_word_whose_file_is_away_changes_when_it_is_back(
-    world: World,
-) -> None:
-    """«Dimentica» renames a topic; its file is not there now, and comes back with its old name."""
-    world.save("- Una cosa del viaggio.\n\n- Un'altra.\n\n- E una terza.\n", "dialisi.md")
-    world.look()
-    identifier = world.remember("Va in dialisi il martedì.", LAST, THEN)[
-        "Va in dialisi il martedì."
-    ].id
-    away = (world.folder / "dialisi.md").rename(world.folder.with_name("dialisi.md"))
-    world.look()
-    world.book.forget([identifier], NOON)
-    world.later(seconds=OUT_FOR.total_seconds())
-    assert world.holding(["dialisi"]) == []  # the name was in the state, too
-    assert "dialisi" not in repr(world.book.held())
-    away.rename(world.folder / "dialisi.md")
-    world.later(seconds=OUT_FOR.total_seconds())
-    world.later(seconds=OUT_FOR.total_seconds())
-    assert world.holding(["dialisi"]) == []
-    assert "Un'altra." in world.used()
 
 
 def test_what_is_over_is_not_used_where_ela_cannot_write(tmp_path: Path) -> None:

@@ -416,20 +416,27 @@ async def test_a_gesture_that_fails_after_nobody_waits_says_nothing(
 
 
 async def test_a_disk_that_says_no_is_said_and_the_memory_stays(tmp_path: Path) -> None:
+    """What there was is there to read and to find; what is new waits, and a gesture is refused."""
     async with _house(tmp_path) as house:
         house.write(PHRASE)
+        assert await house.total() == 1
+        house.write("Ama il mare.")
 
         def full() -> None:
             raise OSError(errno.ENOSPC, "no room")
 
         house.files.before["exchange"] = full
         for _ in range(2):
+            seen = await house.room.overview()
+            assert seen is not None
+            assert (seen.total, seen.refuses) == (1, Refusal.DISK)
+            (found,) = (await house.room.search("coriandolo", archive=True)).items
             with pytest.raises(MemoryRefused) as refused:
-                await house.room.overview()
+                await house.room.correct(found.memory.id, "Adora il coriandolo.")
             assert refused.value.code is Refusal.DISK
             assert house.room.standing is Standing.OPEN
         house.files.before.clear()
-        assert await house.total() == 1
+        assert await house.total() == 2
 
 
 async def test_a_disk_that_does_not_answer_at_a_start_is_asked_again(tmp_path: Path) -> None:
@@ -459,6 +466,43 @@ async def test_a_disk_that_does_not_answer_at_a_start_is_asked_again(tmp_path: P
     assert again.standing is Standing.OPEN
     await again.close()
     await house.room.close()
+
+
+@pytest.mark.parametrize("born", [False, True], ids=["nothing in the database", "a memory"])
+async def test_a_mistake_of_ela_s_does_not_stop_a_start(tmp_path: Path, born: bool) -> None:
+    """Not the disk's, and not one of the reasons ELA knows: the memory says that it is a mistake of
+    ELA's and of what kind — never its words, which may be the person's —, and the rest works. When
+    it is not there any more the memory opens by itself."""
+    house = House(tmp_path)
+    if born:
+        await house.room.begin()
+        await house.room.open()
+        house.write(PHRASE)
+        await house.total()
+        await house.room.close()
+
+    def breaks() -> None:
+        raise UnicodeEncodeError("utf-8", PHRASE, 0, 1, "zafferanone")
+
+    house.files.before["read"] = breaks
+    room = _again(house)
+    await room.begin()
+    assert room.standing is Standing.BROKEN
+    assert await room.overview() is None
+    said = [room.why or ""]
+    for asked in (room.search("mare", archive=False), room.open()):
+        with pytest.raises(MemoryRefused) as refused:
+            await asked
+        assert refused.value.code is Refusal.BROKEN
+        said.append(str(refused.value))
+    assert set(said) == {said[0]}
+    assert "UnicodeEncodeError" in said[0] and "disco" not in said[0]
+    assert "zafferanone" not in said[0] and "coriandolo" not in said[0]
+    house.files.before.clear()
+    seen = await room.overview()
+    assert room.standing is (Standing.OPEN if born else Standing.NOT_YET)
+    assert (seen.total if seen is not None else 0) == int(born)
+    await room.close()
 
 
 async def test_a_disk_that_says_no_does_not_hold_a_stop(tmp_path: Path) -> None:
