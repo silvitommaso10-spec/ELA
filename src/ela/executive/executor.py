@@ -139,6 +139,7 @@ from ela.permissions import (
     Rule,
     asks_at_every_use,
     authorization_from_approval,
+    expired_yes,
     scope_covers,
     shortfall,
     targets_of,
@@ -1046,6 +1047,7 @@ class Executor:
         author: PlanAuthor | None = None
         session: SessionCover | None = None
         named: JsonMapping | None = None
+        answered = granted[-1].responded_at if granted else None
         if granted:
             authorization, uses = await self._grant(granted[-1], task, step, spec, now)
             # What the question named, handed to the tool with the yes it was asked for (M13.10,
@@ -1092,6 +1094,7 @@ class Executor:
                 decision,
                 authorization,
                 decision.reason,
+                answered=answered,
                 there=there,
                 on_the_core=on_the_core,
             )
@@ -1135,6 +1138,7 @@ class Executor:
                     decision,
                     authorization,
                     unusable.reason,
+                    answered=answered,
                     there=there,
                     on_the_core=on_the_core,
                 )
@@ -2110,6 +2114,7 @@ class Executor:
         authorization: Authorization | None,
         reason: str,
         *,
+        answered: datetime | None,
         there: Device | None,
         on_the_core: bool,
     ) -> Execution:
@@ -2130,6 +2135,10 @@ class Executor:
         the tool is asked what the call **asserts** and not what the Core's disk holds — the
         Core's disk is the wrong one — and the question names the machine and says ELA has not
         looked at it. ``None`` for every other step, whose question is the one it always was.
+
+        ``answered`` is when the yes ``authorization`` was born of was given, read from its
+        approval (M4.3b, ADR 0090); ``None`` when the step had no yes. When that yes has expired,
+        the question says so before anything else, whatever the capability.
         """
         assert decision.task_id is not None and decision.step_id is not None
         # **Before the question exists** (M13.1, ADR 0045 §6-bis): what a call would meet now, read
@@ -2179,6 +2188,12 @@ class Executor:
                 if authorization is None or authorization.approval_id is not None
                 else authorization.id,
             )
+        if authorization is not None and answered is not None:
+            # At the instant of the decision, by the bound the Guardian reads: the line is there
+            # when the yes was over for it too, and not for a yes that was only spent.
+            expired = expired_yes(authorization, answered, now=decision.created_at)
+            if expired is not None:
+                why = (expired, *(why or ()))
         targets = approved_targets(decision)
         where = f" on {', '.join(targets)}" if targets else ""
         stated = _stated(spec, arguments)
@@ -2373,8 +2388,8 @@ class Executor:
             asked["timeout_seconds"] = guided.timeout_seconds
             asked["sends"] = guided.sends
         if why is not None:
-            # Why it asks (M13.12, decision 8): short ids and numbers, never a site — above the
-            # ceiling of every page.
+            # Why it asks (M13.12, decision 8; M4.3b, a yes that expired, first and for every
+            # capability): short ids and numbers, never a site — above the ceiling of every page.
             asked["why"] = list(why)
         if spending is not None:
             asked["worst_case"] = worst_said(spending.worst)

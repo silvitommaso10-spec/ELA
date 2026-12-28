@@ -1589,10 +1589,12 @@ class Prospect:
     by the «partirebbe» of a login's birth."""
     named: JsonMapping | None = None
     """**What the tool found composing the question, and must use after the yes** (M13.10,
-    ADR 0065): for a login, the id of the entry of the vault the question named. The executor
-    keeps it beside the approval, never shows it, never writes it in the audit, and hands it back
-    to :meth:`ToolPort.execute` with the yes — so the yes stays bound to what the user read, across
-    a restart too, and no tool remembers anything between the question and the yes."""
+    ADR 0065): for a login, the id of the entry of the vault the question named; for an upload,
+    the size and the digest of the file (M13.13, ADR 0066 §6); for a guided session, its model
+    (M4.3b, ADR 0090 §3). The executor keeps it beside the approval, never shows
+    it, never writes it in the audit, and hands it back to :meth:`ToolPort.execute` with the yes —
+    so the yes stays bound to what the user read, across a restart too, and no tool remembers
+    anything between the question and the yes."""
 
 
 def audited_numbers(declared: frozenset[str], output: JsonMapping) -> dict[str, JsonValue]:
@@ -3519,8 +3521,8 @@ GUIDED_CAP_BELOW_ONE_CALL: Final = "guided.cap_below_one_call"
 GUIDED_FOLDER_CHANGED: Final = "guided.folder_changed"
 """The session's folder does not hold exactly what ELA wrote, or cannot be prepared."""
 GUIDED_ROUTE_CHANGED: Final = "guided.route_changed"
-"""At the yes the router chose another model than the one the question named: never an effect
-other than the one approved."""
+"""At the yes the router chose another model than the one the question named, or the question handed
+over none (M4.3b, ADR 0090 §3): never an effect other than the one approved."""
 GUIDED_STOPPED: Final = "guided.stopped"
 """The task was stopped while the session ran, and ELA interrupted it: its calls are counted."""
 GUIDED_FAILED: Final = "guided.failed"

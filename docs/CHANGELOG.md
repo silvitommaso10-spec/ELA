@@ -49,6 +49,7 @@ semplificato» — sessantasei voci, ognuna con il suo rimando. Il disegno di co
 - **M4.1** — Il catalogo delle capability: registro immutabile, schema degli argomenti, scope come confine. (ADR 0010)
 - **M4.2** — Il Permission Guardian: decide su capability e contesto, non possiede tool, e nel dubbio nega. (ADR 0011)
 - **M4.3** — Autorizzazioni e Approval: un grant nasce da un "sì" dell'utente, si consuma una volta sola, e scade. (ADR 0012)
+- **M4.3b** — Un sì che scade davvero, riparato il 2026-12-28. Le pagine promettevano «un uso, entro un'ora dal tuo sì», ma l'ora cominciava quando lo step ripartiva: un sì lasciato in coda — il nodo spento, il `run` dimenticato — valeva ancora dopo giorni. Ora la durata si conta dalla risposta, e un sì scaduto prima di essere usato non vale più: ELA lo richiede quando il lavoro riparte, e la domanda dice perché, sul telefono, sulla console e nella CLI. E una sessione guidata del browser parte solo con il modello che la sua domanda nominava: il confronto di prima guardava la prenotazione, che lo stesso router aveva appena scritto, e non poteva scattare. In fondo all'ora non c'è nessun margine in più: il sì si spende entro l'ora o non si spende. (ADR 0090)
 
 ### Fase 5 — L'azione
 

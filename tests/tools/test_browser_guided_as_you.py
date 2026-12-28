@@ -107,7 +107,7 @@ async def test_a_session_with_the_profile_that_names_two_sites_is_refused_before
     two = {**ARGUMENTS, "sites": ["www.youtube.com", "example.com"]}
 
     prospect = await world.tool.prospect(two)
-    result = await world.tool.execute(world.decision, two, FakeStop())
+    result = await world.tool.execute(world.decision, two, FakeStop(), world.named)
 
     assert prospect.guided is None and prospect.refusal is not None
     assert prospect.refusal.code == ARGUMENTS_INVALID
@@ -148,7 +148,7 @@ async def test_the_model_of_a_session_with_the_profile_is_told_one_line_more() -
     confirms, cancels, unsubscribes or signs out unless the goal asks for exactly that."""
     world = guided_world(kind=SESSION_AS_YOU)
 
-    result = await world.tool.execute(world.decision, world.arguments, FakeStop())
+    result = await world.tool.execute(world.decision, world.arguments, FakeStop(), world.named)
 
     assert result.status is ExecutionStatus.SUCCEEDED, result.error
     ((_, plan),) = world.session.launched
@@ -174,7 +174,7 @@ async def test_the_gestures_of_a_session_with_the_profile_are_the_profile_s() ->
     world = guided_world(session=FakeAgentSession(reads_and_acts), kind=SESSION_AS_YOU)
     seen = Recorded(world)
 
-    await world.tool.execute(world.decision, world.arguments, FakeStop())
+    await world.tool.execute(world.decision, world.arguments, FakeStop(), world.named)
 
     (opened,) = seen.opened
     assert opened["capability"] == BROWSER_GUIDED_AS_YOU
@@ -249,7 +249,9 @@ async def test_a_login_counts_two_of_the_session_s_gestures(looks: int, stopped:
     world = guided_world(session=FakeAgentSession(reads_then_logs_in), kind=SESSION_AS_YOU)
     seen = Recorded(world)
 
-    await world.tool.execute(world.decision, {**world.arguments, "looks": looks}, FakeStop())
+    await world.tool.execute(
+        world.decision, {**world.arguments, "looks": looks}, FakeStop(), world.named
+    )
 
     if stopped:
         assert seen.gestures == [BROWSER_READ_AS_YOU]
