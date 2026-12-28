@@ -13,6 +13,7 @@ from uuid import UUID
 import pytest
 
 from ela.memory import OUT_FOR, WAIT, MemoryRefused, Refusal, Source, seen_of
+from ela.memory.state import new_id
 from ela.testing.fakes import FakeIdGenerator
 from tests.memory.support import GUSTI, NOON, World
 
@@ -102,7 +103,9 @@ def test_a_phrase_and_its_line_changed_while_ela_was_off_are_delicate(world: Wor
 # Which block is the memory -----------------------------------------------------------------------
 
 
-def test_an_old_editor_does_not_bring_back_a_block_that_was_moved(world: World) -> None:
+def test_an_old_editor_with_a_block_that_was_moved_does_not_make_two(world: World) -> None:
+    """It is used once, where it was moved, and the other is said: which of the two goes away is the
+    person's to say."""
     memories = world.remember(*SIX)
     editor, block = world.text(), _block(world, HERS)
     world.take_away(HERS)
@@ -111,9 +114,14 @@ def test_an_old_editor_does_not_bring_back_a_block_that_was_moved(world: World) 
     world.save(f"{editor}\n- Una riga in più.\n")
     assert world.used()[HERS] == memories[HERS]
     assert "Una riga in più." in world.used()
-    assert HERS not in world.text()
-    assert HERS in world.text("obiettivi.md")
-    assert world.book.overview(NOON).strange == ()
+    assert {one.file for one in world.book.in_use() if one.memory.phrase == HERS} == {
+        "obiettivi.md"
+    }
+    (shown,) = world.book.overview(NOON).strange
+    assert (shown.file, "obiettivi.md" in shown.why) == (GUSTI, True)
+    world.book.forget([memories[HERS].id], NOON)  # and forgetting takes both
+    world.look()
+    assert not any(HERS in world.text(one) for one in (GUSTI, "obiettivi.md"))
 
 
 def test_a_fall_between_the_archive_and_the_file_leaves_one_block(world: World) -> None:
@@ -167,23 +175,44 @@ def test_the_same_phrase_in_two_files_is_the_memory_of_each(world: World) -> Non
     assert {one.file: one.memory.id for one in world.book.in_use()} == where
 
 
+class Repeats(FakeIdGenerator):
+    """The same one ten times, and then the others."""
+
+    ten: tuple[UUID, ...] = (UUID(int=7),) * 10
+
+    def new_uuid(self) -> UUID:
+        if not self.ten:
+            return super().new_uuid()
+        given, *rest = self.ten
+        self.ten = tuple(rest)
+        return given
+
+
 def test_two_lines_never_have_the_same_id(tmp_path: Path) -> None:
-    """Whatever the generator gives."""
-
-    class Twice(FakeIdGenerator):
-        again: UUID | None = None
-
-        def new_uuid(self) -> UUID:
-            if self.again is None:
-                self.again = super().new_uuid()
-                return self.again
-            given, self.again = self.again, None
-            return given
-
+    """Whatever the generator gives: two that are born together, and one that comes with its own."""
     world = World(tmp_path)
-    world.book._ids = Twice()
-    world.add(f"- {HERS}\n\n- {SIX[0]}\n\n- {SIX[1]}")
-    assert len({one.id for one in world.used().values()}) == 3
+    world.book._ids = Repeats()
+    world.add(f"- {HERS}\n\n- {SIX[0]}")
+    ids = {one.id for one in world.used().values()}
+    assert len(ids) == 2
+    other = World(tmp_path / "other")
+    other.book._ids = Repeats()
+    first = new_id(Repeats(), lambda _: False, 8)
+    assert first in ids
+    other.add(f"- {HERS}\n\n- {SIX[0]}\n  {first}")
+    used = other.used()
+    assert used[SIX[0]].id == first != used[HERS].id
+
+
+def test_a_block_with_only_its_id_beside_the_one_in_the_archive_is_said(world: World) -> None:
+    world.add(A_FLIGHT)
+    world.look()
+    world.clock.advance(timedelta(days=1))
+    world.look()
+    world.add(f"- {FLIGHT}\n  b3x8q1zd")
+    assert set(world.archived()) == {FLIGHT}
+    assert world.used() == {}
+    assert [one.file for one in world.book.overview(world.clock.now()).strange] == [GUSTI]
 
 
 # What is not there -------------------------------------------------------------------------------

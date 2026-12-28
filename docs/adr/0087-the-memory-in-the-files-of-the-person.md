@@ -56,6 +56,8 @@ anche quando rimette a posto un salvataggio vecchio.**
 - **Un file a cui manca la prima riga non dice quanto è vecchio**: vale come vecchio per ciò che ridice, e ciò che gli manca ELA lo chiede.
 - **Un blocco tolto è un «dimentica» dopo dieci minuti**, contati da quando ELA se ne accorge, e scritti: un riavvio non li ricomincia. Più di tre insieme,
   o metà di un file, o un file intero, possono essere un errore: ELA non li usa e chiede. Sono due scelte, non due misure.
+- **Un blocco che sta in due file si usa una volta e si mostra**: quale dei due vada via lo dice la persona, perché chi incolla e poi taglia passa di lì.
+- **Un gesto di ELA non fa nascere un ricordo**: a un titolo rimasto senza il suo elenco resta un trattino, perché da solo sarebbe una frase.
 - **Prima l'id si cerca in ogni file della cartella**, anche in quelli che ELA non legge. Se uno non si può aprire affatto, ELA chiede.
 - **Un gesto vale per ciò che la persona aveva davanti**: una correzione si scrive solo sopra la frase che correggeva, anche se ne arriva un'altra mentre
   ELA scrive.
@@ -68,9 +70,10 @@ Una porta sola scrive i file, `MemoryFiles`, e un oggetto solo la chiama, `Book`
 quello stesso file torna al suo posto e il giro ricomincia da capo**. Resta un secondo, si riguarda e si cancella: chi lo aveva aperto ci scrive ancora.
 
 **Il nome di un file uscito dice di che cosa è la copia**: ciò che ELA aveva letto lì, e ciò che ci ha scritto. All'avvio, e quando una cartella torna al suo
-posto, un file uscito con uno di quei due contenuti non ha altro da dire, e va via. Qualunque altra cosa è un salvataggio che nessuno ha guardato: **torna
-al suo posto intero**, come quello di un editor vecchio; se la persona ha scritto lì dopo, vince ciò che ha scritto dopo. Ciò che non trova posto, o che ELA
-non sa leggere, **non si cancella**: prende un nome che la persona vede, `gusti.md.non-letto`, e la vista lo dice.
+posto, un file uscito con uno di quei due contenuti non ha altro da dire, e va via. Qualunque altra cosa è un salvataggio che nessuno ha guardato: **ELA lo
+legge come quello di un editor vecchio, lo unisce a ciò che c'è, e scrive i due già uniti con uno scambio solo**, così una caduta trova l'uno o l'altro.
+Se lì si è scritto dopo, vince ciò che è stato scritto dopo. Ciò che non trova posto, o che ELA non sa leggere, **non si cancella**: prende un nome che la
+persona vede, `gusti.md.non-letto`, e la vista lo dice. **Di chi è la cartella si guarda prima di toccare qualcosa.**
 
 **Dove lo scambio non c'è — un altro sistema, un disco che non lo sa fare — ELA non scrive nei file, e lo dice.** Nessun ripiego: quello conosciuto perde
 le correzioni. Lì niente è dimenticato, nemmeno dopo i dieci minuti. Chi guarda la memoria o le chiede qualcosa fa riprovare: il disco poteva essere pieno.
@@ -213,6 +216,13 @@ middleware **sei**. **`ela.memory` è il diciottesimo di `CRITICAL_PACKAGES`**.
 - **Un programma che gira con il nome della persona può scrivere nei file**, e ELA non lo distingue da lei. La vista dice quali ricordi vengono dai file.
 - **Un editor rimasto aperto può riportare ciò che non ha un id.** Una riga scritta a mano e dimenticata prima di avere il suo id è, per ELA, una riga nuova. Un
   argomento che ha cambiato nome torna con il nome di prima se l'editor lo salva lì.
+- **Un salvataggio vecchio arrivato mentre ELA era spenta** riporta le righe sotto una frase com'erano. ELA riconosce che sono di prima, ma non ha più quelle
+  giuste: nel dubbio il ricordo è delicato, e il resto vale com'è scritto. Per la frase, invece, lo dice e chiede.
+- **Un file con un nome più lungo di 200 byte ELA non lo legge**: i nomi che dà mentre scrive sono più lunghi, e il disco li rifiuterebbe. La vista chiede di
+  accorciarlo.
+- **In un file compresso un id non si trova**: un blocco spostato in un documento di un altro programma è, per ELA, tolto. La vista lo dice per dieci minuti.
+- **Un salvataggio messo da parte** (`gusti.md.non-letto`) è della persona: «dimentica» non lo tocca, dice che è lì se porta l'id, e la vista lo mostra
+  finché non lo toglie lei.
 - **Due editor aperti sulla stessa versione si coprono fra loro**: la riga che uno aggiunge manca dal salvataggio dell'altro, e per ELA è tolta. Si vede nella
   vista per dieci minuti, prima di sparire. Ciò che ELA non capiva, e che un salvataggio vecchio ha coperto, non torna.
 - **Una copia che un editor lascia accanto** (`gusti.md~`) tiene gli id: finché c'è, un blocco tolto da `gusti.md` non manca, e la vista dice dov'è.

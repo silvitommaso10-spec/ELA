@@ -71,19 +71,29 @@ def test_a_block_that_goes_does_not_join_the_ones_around_it(
     )
 
 
-def test_a_title_left_alone_is_not_a_memory(world: World) -> None:
-    """«Cose che odio:» with nothing under it any more is still the title it was."""
-    world.save(f"{world.text()}\nCose che odio:\n- {HERS}\n\n- {MILAN}\n")
-    world.book.forget([world.used()[HERS].id], NOON)
-    assert set(world.used()) == {MILAN}
-    assert "\nCose che odio:\n" in world.text()
+@pytest.mark.parametrize("title", ["Cose che odio:", "Cibo"])
+@pytest.mark.parametrize("after", [f"\n- {MILAN}\n", "```\ncodice\n```\n", ""])
+def test_a_title_left_alone_is_not_a_memory(world: World, title: str, after: str) -> None:
+    """With nothing under it any more it is still the title it was: a gesture of ELA's does not make
+    a memory of a line that was none. Its words stay as they were."""
+    world.save(f"{world.text()}\n{title}\n- {HERS}\n- {SEA}\n{after}")
+    memories = world.used()
+    world.book.forget([memories[HERS].id], NOON)
+    world.book.forget([memories[SEA].id], NOON)
+    for _ in range(2):
+        assert set(world.used()) == ({MILAN} if MILAN in after else set())
+        assert f"\n{title}\n" in world.text()
+        world.restart()
 
 
 # An id is looked for everywhere ------------------------------------------------------------------
 
 
-@pytest.mark.parametrize("where", ["obiettivi.md", "spostati.md"])
-def test_an_id_in_a_page_ela_cannot_read_is_not_missing(world: World, where: str) -> None:
+@pytest.mark.parametrize("encoding", ["latin-1", "utf-16", "utf-16-be", "utf-32"])
+@pytest.mark.parametrize("where", ["obiettivi.md", "spostati.md", "spostati.txt"])
+def test_an_id_in_a_page_ela_cannot_read_is_not_missing(
+    world: World, where: str, encoding: str
+) -> None:
     """The block was moved in a file saved in another encoding: it is there, and the view says so.
     Saved again in a way ELA reads, it is used again."""
     memories = world.remember(*ROWS)
@@ -91,7 +101,7 @@ def test_an_id_in_a_page_ela_cannot_read_is_not_missing(world: World, where: str
     at = text.index(f"- {ROWS[0]}")
     block = text[at : text.index(f"- {ROWS[1]}")]
     page = "# È altrove\n\n" + block
-    (world.folder / where).write_bytes(page.encode("latin-1"))
+    (world.folder / where).write_bytes(page.encode(encoding))
     world.save(text.replace(block, ""))
     assert set(world.used()) == set(ROWS[1:])
     seen = world.book.overview(NOON)
@@ -99,7 +109,31 @@ def test_an_id_in_a_page_ela_cannot_read_is_not_missing(world: World, where: str
     assert [(one.id, one.file) for one in seen.elsewhere] == [(memories[ROWS[0]].id, where)]
     world.later(seconds=2 * WAIT.total_seconds())
     (world.folder / where).write_text(page, encoding="utf-8")
-    assert set(world.used()) == set(ROWS)
+    assert set(world.used()) == set(ROWS[1:] if where.endswith(".txt") else ROWS)
+
+
+@pytest.mark.parametrize("target", ["an old editor", "without its first line", "a copy over it"])
+def test_what_is_pasted_first_and_cut_after_is_moved(world: World, target: str) -> None:
+    """Pasted in a file whose editor had not seen ELA's last writing: the same block is in two
+    files, one is used and the other is said. ELA takes neither away, so the cut leaves one."""
+    memories = world.remember(*ROWS)
+    world.remember(SEA, name="obiettivi.md")
+    text, there = world.text(), world.text("obiettivi.md")
+    block = text[text.index(f"- {ROWS[0]}") : text.index(f"- {ROWS[1]}")]
+    world.add(f"- {MILAN}", "obiettivi.md")
+    world.look()
+    if target == "an old editor":
+        world.save(f"{there}\n{block}", "obiettivi.md")
+    elif target == "without its first line":
+        world.save(f"{world.text('obiettivi.md').split(chr(10), 1)[1]}\n{block}", "obiettivi.md")
+    else:
+        world.save(text, "obiettivi.md")
+    world.look()
+    assert "obiettivi.md" in [one.file for one in world.book.overview(NOON).strange]
+    world.take_away(ROWS[0])
+    assert world.used()[ROWS[0]] == memories[ROWS[0]]
+    world.later(seconds=2 * WAIT.total_seconds())
+    assert ROWS[0] in world.used()
 
 
 def test_what_is_taken_away_while_a_page_cannot_be_read_at_all_is_asked(world: World) -> None:
@@ -217,6 +251,30 @@ def test_a_save_ela_cannot_read_that_came_out_just_before_a_fall_is_there(tmp_pa
     _settles(world)
     held = [one.read_bytes() for one in world.folder.iterdir() if one.is_file()]
     assert said in held
+
+
+def test_a_fall_while_a_late_save_goes_back_loses_neither(tmp_path: Path) -> None:
+    """The late save has just taken the place of ELA's file, with a correction and a line born after
+    it; ELA falls before it has worked out the two together."""
+    world, hand = _world(tmp_path)
+    identifier = world.remember(HERS, SEA)[HERS].id
+    (out, *_) = sorted(_left(world), reverse=True)
+    late = (world.folder / GUSTI).read_text(encoding="utf-8")
+    world.book.correct(identifier, "Adora il coriandolo.", NOON)
+    world.remember(MILAN)
+    (world.folder / out).write_text(f"{late}\n- {ROWS[0]}\n", encoding="utf-8")
+    files = FallsAfter(world.book._files, hand)
+    files.saves = lambda: None
+    world.book._files = files
+    with pytest.raises(Falls):
+        world.later(seconds=OUT_FOR.total_seconds())
+    assert ROWS[0] in world.text()
+    world.restart()
+    _settles(world)
+    used = world.used()
+    assert set(used) == {"Adora il coriandolo.", SEA, MILAN, ROWS[0]}
+    assert used["Adora il coriandolo."].id == identifier
+    assert _left(world) == []
 
 
 def test_what_the_person_wrote_after_a_fall_wins_over_what_had_come_out(tmp_path: Path) -> None:
@@ -341,6 +399,22 @@ def test_an_old_editor_does_not_undo_the_second_line(world: World, before: str, 
     assert set(world.used()) == {HERS, SEA}
 
 
+def test_an_old_second_line_that_comes_back_with_ela_off_is_delicate(world: World) -> None:
+    """ELA knows that it is old and has not the words of the last: what it can say for sure is that
+    it does not know whether the person had said it was delicate."""
+    line = "detto da te il 2026-12-28 · finché non cambia · lo so"
+    world.add(f"- {HERS}\n  {line}\n  b3x8q1zd")
+    world.look()
+    editor = world.text()
+    world.change(line, f"{line} · delicato")
+    world.look()
+    world.save(editor)
+    world.restart()
+    assert world.used()[HERS].delicate
+    world.change(" · delicato", "")
+    assert not world.used()[HERS].delicate  # and now the person says it
+
+
 def test_a_correction_from_the_view_does_not_cover_a_newer_one(tmp_path: Path) -> None:
     """The person saves another phrase after ELA looked and before it writes: they are shown it, and
     say again."""
@@ -391,8 +465,23 @@ def test_a_first_line_that_was_broken_is_mended(world: World, broken: str) -> No
     assert world.text().startswith(f"{name} · {topic} · ")
 
 
+@pytest.mark.parametrize(("length", "read"), [(200, True), (201, False), (255, False)])
+def test_a_name_too_long_to_write_beside_is_said(world: World, length: int, read: bool) -> None:
+    """The names ELA gives a file while it writes are longer: the disk would refuse them, and with
+    them every use of the memory."""
+    name = "è" * 98 + "e" * (length - 199) + ".md"
+    assert len(name.encode()) == length
+    world.save(f"- {SEA}\n", "breve.md")
+    (world.folder / "breve.md").rename(world.folder / name)
+    world.remember(HERS)
+    assert set(world.used()) == ({HERS, SEA} if read else {HERS})
+    shown = [one for one in world.book.overview(NOON).strange if one.file == name]
+    assert ["accorcialo" in one.why for one in shown] == ([] if read else [True])
+
+
 def test_a_name_with_another_capital_is_the_same_place(world: World) -> None:
-    """On a disk where ``gusti.md`` and ``Gusti.md`` are one name, its archive is one too."""
+    """On a disk where ``gusti.md`` and ``Gusti.md`` are one name, as the one of a Mac, its archive
+    is one too; where they are two, it is the one that is there."""
     world.add(f"- {HERS}\n  detto da te il 2026-12-28 · fino al 2026-12-28 · lo so")
     world.look()
     world.clock.advance(timedelta(days=1))
@@ -476,6 +565,14 @@ def test_the_ten_minutes_do_not_end_where_ela_cannot_write(tmp_path: Path) -> No
 
 
 # What is put aside --------------------------------------------------------------------------------
+
+
+def test_the_empty_lines_of_the_person_stay(world: World) -> None:
+    world.save(f"{world.text()}\n- {HERS}\n\n\n\n- {SEA}\n\n\n")
+    world.look()
+    first, _, rest = world.text().partition(f"- {SEA}")
+    assert "\n\n\n\n" in first
+    assert rest.endswith("\n\n\n")
 
 
 def test_every_file_put_aside_has_a_name_the_person_sees(world: World) -> None:

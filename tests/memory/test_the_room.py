@@ -232,6 +232,8 @@ async def _nothing_out(house: House) -> None:
         removed.clear()
         if house.out():
             await removed.wait()
+    async with house.room._lock:  # the end of the look that removed it
+        pass
 
 
 async def test_a_keeper_that_finds_the_folder_of_another_closes_the_memory(tmp_path: Path) -> None:

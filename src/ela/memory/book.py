@@ -30,6 +30,7 @@ from ela.memory.hand import (
     Settled,
     Shown,
     TopicSeen,
+    has_a_long_name,
     ids_in,
     is_a_page,
     neutral,
@@ -62,6 +63,7 @@ _TRIES: Final = 50
 """How many times a look starts again because somebody was writing: more, and it is not a race."""
 _CAME_OUT: Final = ".uscito."
 _GOING_IN: Final = ".nuovo."
+_INSIDE: Final = re.compile(r"\.nuovo\.[0-9]+\..+")
 _OUTSIDE: Final = re.compile(
     r"\.uscito\.(?P<read>[0-9a-f]*)-(?P<wrote>[0-9a-f]*)\.(?P<rest>[0-9]+\.(?P<file>.+))"
 )
@@ -70,6 +72,7 @@ _ASIDE: Final = ".non-letto"
 _WHY_ASIDE: Final = (
     "è un salvataggio che ELA ha messo da parte: riprendi ciò che ti serve, e poi togli il file"
 )
+_WHY_LONG: Final = "ha un nome troppo lungo perché ELA possa scriverci: accorcialo"
 
 
 @dataclass(frozen=True, slots=True)
@@ -243,7 +246,7 @@ class Book:
             total=len(used),
             fresh=sum(_day_of(now) - one.born < FRESH_FOR for one in used),
             by_file=sum(one.by_file for one in used),
-            strange=(*settled.strange, *self._put_aside()),
+            strange=(*settled.strange, *self._beside()),
             stopped=settled.stopped,
             absent=settled.absent,
             elsewhere=settled.elsewhere,
@@ -398,20 +401,25 @@ class Book:
         *,
         change: Mapping[str, Correction] | None = None,
         back: Collection[str] = (),
-    ) -> None:
+        late: Page | None = None,
+    ) -> bool:
+        """``late`` is a save that came after ELA had written, read in the place of the file that is
+        there: the two become one in the bytes that are written, and a fall finds the one or the
+        other. ``False`` when it could not be: what is there now has to be read first."""
         today = _day_of(now)
         occupied: set[str] = set()
         for _ in range(_TRIES):
             if not self._read():
                 self._without_a_folder()
-                return
-            nothing = not (change or back or _due(self._settled, now))
+                return False
+            nothing = not (change or back or late or _due(self._settled, now))
             if self._still and self._day == today and nothing:
-                return
+                return True
             held = self._held
+            pages = held.pages if late is None else {**held.pages, late.file: late}
             plan = settle(
                 held.state,
-                list(held.pages.values()),
+                list(pages.values()),
                 held.others,
                 last=held.last,
                 leaves=held.leaves,
@@ -427,14 +435,16 @@ class Book:
             if plan.renames or plan.writes or plan.state != held.state:
                 if self._written(plan, now, occupied):
                     self._remember(plan)  # what it says next may be an old save, over this one
-                    change, back = None, ()
+                    change, back, late = None, (), None
+                elif late is not None:
+                    return False
                 continue
             self._is(plan)
             if due := _due(plan, now):
                 self._forget(due)
                 continue
             self._still, self._day = True, today
-            return
+            return True
         raise MemoryRefused(Refusal.BUSY)
 
     def _read(self) -> bool:
@@ -665,7 +675,7 @@ class Book:
             if (
                 self._files.put(there, data)
                 if before is None
-                else self._put_in_place(there, data, before.seal, now)
+                else self._settle(now, late=replace(page, file=there, seal=before.seal, late=True))
             ):
                 self._is_read(name, file, page.seal, now)
                 return
@@ -691,13 +701,12 @@ class Book:
         have**: the ones ELA had read, or its own that never had their place, and there is nothing
         more in them. Anything else is a save nobody has looked at: it goes back to its place, or
         aside where the person has written there since."""
-        names = self._files.look()
-        if names is None:
+        if not self._read():  # and whose folder it is, before anything of it is touched
             return
         outs = self._held.outs
-        for name in names:
+        for name in self._files.look() or ():
             folder, _, base = name.rpartition("/")
-            if base.startswith(_GOING_IN):
+            if _INSIDE.fullmatch(base):
                 self._files.remove(name)
             came = _OUTSIDE.fullmatch(base)
             if came is None or name in outs:
@@ -719,9 +728,13 @@ class Book:
 
     # Finding -------------------------------------------------------------------------------------
 
-    def _put_aside(self) -> Iterator[Shown]:
-        """What waits for the person beside their files."""
-        return (Shown(one, 1, _WHY_ASIDE) for one in sorted(self._held.others) if _ASIDE in one)
+    def _beside(self) -> Iterator[Shown]:
+        """What waits for the person beside the files ELA reads."""
+        for one in sorted(self._held.others):
+            if _ASIDE in one:
+                yield Shown(one, 1, _WHY_ASIDE)
+            elif has_a_long_name(one):
+                yield Shown(one, 1, _WHY_LONG)
 
     @property
     def _settled(self) -> Settled:

@@ -74,6 +74,8 @@ FIXED: Final[Mapping[str, str]] = {
 MOST_AT_ONCE: Final = 3
 """More blocks than these taken away together may be a mistake: ELA asks. A choice, not a measure,
 and so is half of a file."""
+MOST_NAME: Final = 200
+"""Bytes. On the disks ELA knows a name has at most 255."""
 _NEUTRAL: Final = "argomento-"
 _IDS: Final = re.compile(
     rb"(?<![A-Za-z0-9])(?=[a-z]*[0-9])(?=[0-9]*[a-z])[a-z0-9]{8}(?![A-Za-z0-9])"
@@ -106,6 +108,8 @@ class Page:
     """``None`` when ELA cannot read it."""
     ids: frozenset[str] | None
     """Every id that is in its bytes, whatever is around it; ``None`` when nobody could look."""
+    late: bool = False
+    """Whether it is a save to write over the bytes of ``seal``, the ones that are there."""
 
     @property
     def head(self) -> Head | None:
@@ -220,12 +224,26 @@ class Settled:
 
 def is_a_page(file: str) -> bool:
     """Whether memories are read there: a ``.md`` of the folder, or of the archive."""
+    return _would_be_a_page(file) and not has_a_long_name(file)
+
+
+def has_a_long_name(file: str) -> bool:
+    """A ``.md`` ELA could not write: the names it gives a file while it writes are longer than its
+    own, and a disk has a limit."""
+    long = len(PurePosixPath(file).name.encode(errors="surrogateescape")) > MOST_NAME
+    return long and _would_be_a_page(file)
+
+
+def _would_be_a_page(file: str) -> bool:
     name = file.removeprefix(ARCHIVE)
     return "/" not in name and name.lower().endswith(".md") and not name.startswith(".")
 
 
 def ids_in(data: bytes) -> frozenset[str]:
-    return frozenset(one.decode() for one in _IDS.findall(data))
+    """Every id in there, also where a sign takes two bytes or four."""
+    return frozenset(
+        one.decode() for text in (data, data.replace(b"\0", b"")) for one in _IDS.findall(text)
+    )
 
 
 def page_of(file: str, data: bytes | None, has_a_key: Callable[[bytes], bool]) -> Page:
@@ -399,20 +417,34 @@ class _Sheet:
 
     def text(self, version: int) -> str:
         """An empty line goes with a block that goes, **when there is another**: where the block was
-        the last of a list written close, it is the only one between the list and what follows."""
+        the last of a list written close, it is the only one between the list and what follows. And
+        a title keeps the dash of its list: alone, it would be a phrase."""
         kept: list[_Part] = []
         after_one = False
         for part in self.parts:
             if isinstance(part, _Slot) and part.gone:
                 after_one = True
-            elif not (after_one and isinstance(part, Gap) and _ends_empty(kept)):
-                after_one = False
-                kept.append(part)
-        if after_one and kept and _ends_empty(kept):
-            kept.pop()
+                continue
+            if after_one:
+                if isinstance(part, Gap) and _ends_empty(kept):
+                    continue
+                kept += self._dash_under(kept, part)
+            after_one = False
+            kept.append(part)
+        if after_one:
+            if kept and _ends_empty(kept):
+                kept.pop()
+            kept += self._dash_under(kept, None)
         return first_line(self.name, self.topic, version, self.ending) + "".join(
             one.text(self.ending) if isinstance(one, _Slot) else one.raw for one in kept
         )
+
+    def _dash_under(self, kept: list[_Part], then: _Part | None) -> Iterator[Strange]:
+        title = kept[-1] if kept else None
+        if isinstance(then, _Slot) or (then is not None and then.raw.startswith("-")):
+            return  # another of its list
+        if isinstance(title, Strange) and isinstance(read(title.raw).parts[0], Entry):
+            yield Strange(f"-{self.ending}", 0, "")
 
 
 def _ends_empty(parts: list[_Part]) -> bool:
@@ -526,7 +558,7 @@ class _Settling:
             had=mine.version if mine else base,
             ending="\r\n" if parts and _raw(parts[0]).endswith("\r\n") else "\n",
             touched=known is None or known.seal != page.seal,
-            dirty=head is None or head.name != name or head.id != topic,
+            dirty=page.late or head is None or head.name != name or head.id != topic,
             blind=page.parts is None,
             undated=known is not None and mine is None and page.parts is not None,
         )
@@ -617,7 +649,7 @@ class _Settling:
                     continue
                 if same(slot) not in prints:
                     newborn.append((slot, self._told_before(identifier, own)))
-                elif known is not None and (slot.sheet.stale or self._is_moving(slot, own)):
+                elif self._is_moving(slot, own):
                     slot.gone = slot.sheet.dirty = True
                 else:
                     slot.why = f"è già in {own.sheet.file}: se ne usa uno solo"
@@ -676,12 +708,14 @@ class _Settling:
         printed = print_of(known.key, entry.phrase)
         before = self.last.get(identifier)
         told, words = entry.told, entry.words
+        old = known.under if slot.sheet.stale else ()
         if before is not None:
-            old = known.under if slot.sheet.stale else ()
             if told is None or print_of_told(known.key, told) in old:
                 told = before.told
             if words is None or print_of_words(known.key, words) in old:
                 words = before.words
+        elif told is not None and print_of_told(known.key, told) in old:
+            told = self._not_the_last(told, known)
         words = words or ()
         if printed == known.phrase:
             slot.memory = Memory.of(identifier, entry.phrase, told or self._untold(known), words)
@@ -699,6 +733,12 @@ class _Settling:
                 was = told
             told = self._rephrased(told or self._untold(known), was)
             slot.memory = Memory.of(identifier, entry.phrase, told, words)
+
+    def _not_the_last(self, told: Told, known: Known) -> Told:
+        """A second line of before, when ELA has not the words of the last one: what the person had
+        changed nobody can say, and in the doubt it is delicate."""
+        last = print_of_told(known.key, told) == known.told
+        return told if last else replace(told, delicate=True)
 
     def _untold(self, known: Known) -> Told:
         """What a line alone is worth, when it is of a memory ELA has only the prints of."""
@@ -811,12 +851,8 @@ class _Settling:
     def _look_everywhere(self) -> None:
         for sheet in self.sheets.values():
             for part in sheet.parts:
-                raw = part.entry.raw if isinstance(part, _Slot) and part.entry else ""
                 if isinstance(part, Strange | Stopped):
-                    raw = part.raw
-                elif isinstance(part, _Slot) and (part.gone or part.why is None):
-                    continue
-                self.held.update(ids_in(raw.encode(errors="surrogatepass")))
+                    self.held.update(ids_in(part.raw.encode(errors="surrogatepass")))
         unseen = {one for one in self.state.known if one not in self.owned} - self.held
         for sheet in self.sheets.values():
             if sheet.blind:
@@ -859,7 +895,7 @@ class _Settling:
             sheet.file = str(PurePosixPath(known.file).with_name(f"{_NEUTRAL}{topic}.md"))
         else:
             sheet.file = known.file
-        sheet.seal, sheet.had, sheet.dirty = None, sheet.base, True
+        sheet.seal, sheet.had = None, sheet.base
         for slot in sheet.slots:
             slot.gone = not (slot.entry and slot.entry.id in self.back)
         self.sheets[topic] = sheet
@@ -945,7 +981,7 @@ class _Settling:
         assert memory is not None  # who has no words is not among the owned
         phrase = print_of(known.key, memory.phrase)
         changed = phrase != known.phrase
-        old = (*known.before, known.phrase) if changed and known.phrase else known.before
+        old = dict.fromkeys((*known.before, known.phrase))
         moved = known.topic != slot.sheet.topic
         since = slot.since if slot.since is not None else slot.sheet.had if moved else known.since
         told = print_of_told(known.key, memory.told)
@@ -956,7 +992,7 @@ class _Settling:
             since=since,
             phrase=phrase,
             told=told,
-            before=tuple(one for one in old if one != phrase),
+            before=tuple(one for one in old if one not in {"", phrase}),
             under=tuple(dict.fromkeys(under)),
             by_file=not slot.by_gesture if changed else known.by_file,
             read=memory.source is Source.READ,

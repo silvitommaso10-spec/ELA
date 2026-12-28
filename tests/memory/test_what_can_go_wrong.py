@@ -516,8 +516,9 @@ def test_a_writing_of_ela_s_that_never_had_its_place_is_not_the_person_s(world: 
     assert world.holding(["Adora"]) == []
 
 
-def test_a_file_with_a_name_like_ela_s_is_not_touched(world: World) -> None:
-    left = world.folder / ".uscito.dal.gruppo.md"
+@pytest.mark.parametrize("name", [".uscito.dal.gruppo.md", ".nuovo.gruppo.md"])
+def test_a_file_with_a_name_like_ela_s_is_not_touched(world: World, name: str) -> None:
+    left = world.folder / name
     left.write_text("- Non è di ELA.\n", encoding="utf-8")
     world.restart()
     world.later(seconds=OUT_FOR.total_seconds())
@@ -561,6 +562,29 @@ def test_a_state_taken_away_at_any_moment_is_written_again(tmp_path: Path) -> No
         hand.arm(-1, lambda: None)
         assert set(world.used()) == {HERS}, at
         assert State.of((world.folder / STATE).read_bytes()) == world.book.held().state, at
+
+
+def test_the_folder_of_another_ela_is_not_touched(world: World, tmp_path: Path) -> None:
+    """The folder goes away while ELA runs, and in its place there is another's, with what a fall
+    had left there: nothing of it is this ELA's to tidy."""
+    world.remember(HERS)
+    other = World(tmp_path / "other")
+    other.remember(THEN)
+    other.save(other.text() + "\n- Una riga.\n")
+    _left_by_a_fall(other, "- Mai guardato.\n", wrote=_seal(other))
+    _left_by_a_fall(other, "{}", STATE)
+    (other.folder / ".nuovo.3.gusti.md").write_text("a metà", encoding="utf-8")
+    state = (other.folder / STATE).read_text(encoding="utf-8")
+    (other.folder / STATE).write_text(state.replace(ELA, "un'altra"), encoding="utf-8")
+    world.folder.rename(tmp_path / "altrove")
+    world.look()
+    assert world.book.gone
+    other.folder.rename(world.folder)
+    before = {one: one.read_bytes() for one in world.folder.rglob("*") if one.is_file()}
+    with pytest.raises(MemoryRefused) as refused:
+        world.look()
+    assert refused.value.code is Refusal.ANOTHER_S_FOLDER
+    assert {one: one.read_bytes() for one in world.folder.rglob("*") if one.is_file()} == before
 
 
 def test_the_state_of_another_ela_closes_the_memory(world: World) -> None:
