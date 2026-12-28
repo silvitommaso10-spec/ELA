@@ -7,7 +7,7 @@ takes the surface and what a route answered; nothing here is given ELA, and noth
 
 from __future__ import annotations
 
-from collections.abc import Collection, Iterable, Mapping
+from collections.abc import Callable, Collection, Iterable, Mapping
 from types import MappingProxyType
 from typing import Any, Final
 
@@ -95,21 +95,32 @@ def _absent(here: str, found: MemoryOut) -> pages.Markup:
     things**, each with its two answers. Where ELA cannot write there is no answer to give; with no
     folder there is one, which makes it again."""
     if found.standing is memory_words.NO_FOLDER:
-        return _missing(here, memory_words.MAY_BE_AN_ERROR, found.absent, "memory-answer-back")
+        return _missing(here, memory_words.MAY_BE_AN_ERROR, found.absent, _only_back)
     if not found.writes:
         return _missing(here, memory_words.WAITS, found.absent, None)
     going = [one for one in found.absent if one.forgets_at is not None]
     asking = [one for one in found.absent if one.forgets_at is None]
     return pages.joined(
         (
-            _missing(here, memory_words.TAKEN_AWAY, going, "memory-answers"),
-            _missing(here, memory_words.MAY_BE_AN_ERROR, asking, "memory-answers"),
+            _missing(here, memory_words.TAKEN_AWAY, going, _back_or_forgotten),
+            _missing(here, memory_words.MAY_BE_AN_ERROR, asking, _back_or_forgotten),
         )
     )
 
 
+def _back_or_forgotten(here: str, ids: str) -> pages.Markup:
+    return pages.fragment(here, "memory-answers", ids=ids)
+
+
+def _only_back(here: str, ids: str) -> pages.Markup:
+    return pages.fragment(here, "memory-answer-back", ids=ids)
+
+
 def _missing(
-    here: str, until: str, absent: Collection[MemoryAbsentOut], answers: str | None
+    here: str,
+    until: str,
+    absent: Collection[MemoryAbsentOut],
+    answers: Callable[[str, str], pages.Markup] | None,
 ) -> pages.Markup:
     """Some of what is missing, what happens if nobody answers, and the buttons that do. Nothing for
     none."""
@@ -121,7 +132,7 @@ def _missing(
         "memory-absent",
         until=until,
         gone=pages.joined(_gone(here, one) for one in absent),
-        answers=pages.fragment(here, answers, ids=ids) if answers else NOTHING,
+        answers=answers(here, ids) if answers else NOTHING,
     )
 
 

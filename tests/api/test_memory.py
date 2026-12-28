@@ -497,6 +497,8 @@ async def test_each_wait_is_said_by_itself_and_answered_by_itself(kept: Kept, ro
         first, second = _fields(page, "ids")
         assert set(first.split()) == {ids[PHRASE], ids[supper]}
         assert second == ids["La sorella si chiama Marta."]
+        pressed = [one for one in markup.parse(page.text).walk() if one.get("name") == "what"]
+        assert [one.get("value") for one in pressed] == ["put back", "forget"] * 2
         for phrase, after in ((PHRASE, WAIT), (supper, WAIT + timedelta(minutes=3))):
             hour = (NOON + after).astimezone().strftime("%H:%M")
             assert f"{phrase} ELA lo dimentica alle {hour}." in said
