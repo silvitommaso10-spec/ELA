@@ -1,8 +1,13 @@
 """La prova a mano di M14.8: Opus 5.6 e Sonnet 5.6 (la sezione 39 di ``docs/GETTING_STARTED.md``).
 
-    uv run python scripts/prova_m14_8.py               # contro l'ELA che gira, sul branch
+    uv run python scripts/prova_m14_8.py --solo-il-mac  # i passi 1-4, sul branch, prima del merge
+    uv run python scripts/prova_m14_8.py --solo-il-pc   # il passo 5, dal 6 gennaio 2027, da main
+    uv run python scripts/prova_m14_8.py                # tutto insieme, sul branch
     uv run python scripts/prova_m14_8.py --out FILE
-    uv run python scripts/prova_m14_8.py --solo-il-pc   # il passo 5 da solo, un altro giorno
+
+**La prova è divisa in due giorni** (Tommaso, 2026-12-28): la parte del Mac decide il merge, e la
+chiamata dal PC viene dopo. Ognuna delle due corse dice che cosa le manca, e la prova è fatta dei
+due file insieme.
 
 **La guida è la fonte di verità.** Lo script legge dalla sezione 39 i blocchi con il marcatore
 sopra, ``<!-- prova: N.tipo -->``, con il lettore di ``scripts/prova_m6_3c.py``;
@@ -106,6 +111,9 @@ SHOWS: Final[Mapping[str, str]] = {
 """The kinds of block that put in front of Tommaso what a question to his eye then asks, each with
 its reason (M13.10b)."""
 BRANCH: Final = "origin/m14.8-opus-5.6-e-sonnet-5.6"
+MAIN: Final = "origin/main"
+COMMIT: Final = "il commit è quello della prova"
+"""The line of ``richiede`` whose right answer depends on the run: :func:`the_branch_of`."""
 ID: Final = base.ID
 CHILD: Final = "<id del figlio>"
 NOTE: Final = "<nota>"
@@ -143,14 +151,43 @@ AFTER: Final = (
     "e due su questo commit. Se la prova non è passata niente si rilancia: si torna dal revisore "
     "con questo file, e se si torna ai modelli di prima ci tornano insieme"
 )
-"""The last line, whatever the proof said."""
+"""The last line of a run that has the PC in it, whatever the proof said."""
+AFTER_THE_MAC: Final = (
+    "Alla fine, comunque sia andata: il Mac resta su questo commit fino al merge, e sul PC ELA "
+    "resta spenta finché non è su main. Se questa parte non è passata niente si rilancia: si torna "
+    "dal revisore con questo file"
+)
+"""The last line of ``--solo-il-mac``: the Mac was not unplugged, and the PC has not changed."""
 ON_THE_PC: Final = 5
-"""The step ``--solo-il-pc`` walks, after step 1: the proof closed another day (§2 of the SPEC)."""
+"""The step of the call from the PC, which is made after the merge (§2 of the SPEC)."""
+ONLY_THE_MAC: Final = (
+    f"Questa corsa fa i passi 1, 2, 3 e 4: manca la chiamata dal PC, il passo {ON_THE_PC}, che si "
+    "fa un altro giorno con --solo-il-pc. La prova è fatta dei due file insieme."
+)
+"""What a run with ``--solo-il-mac`` says, at the top and under the verdict."""
 ONLY_THE_PC: Final = (
     f"Questa corsa fa solo il passo {ON_THE_PC}, dopo i controlli del passo 1: i passi 2, 3 e 4 "
     "stanno nel file della corsa di prima, e senza quel file la prova non è intera."
 )
 """What a run with ``--solo-il-pc`` says, at the top and under the verdict."""
+
+
+@dataclass(frozen=True)
+class Run:
+    """What one launch of the script walks, and what it says of itself."""
+
+    steps: tuple[int, ...]
+    after: str
+    """The last line, whatever the proof said."""
+    lacks: str | None = None
+    """What is not in this file, said at the top and under the verdict."""
+    after_the_merge: bool = False
+    """Whether its commit may be the one of ``main``: :func:`the_branch_of`."""
+
+
+THE_WHOLE: Final = Run((1, 2, 3, 4, ON_THE_PC), AFTER)
+THE_MAC: Final = Run((1, 2, 3, 4), AFTER_THE_MAC, ONLY_THE_MAC)
+THE_PC: Final = Run((1, ON_THE_PC), AFTER, ONLY_THE_PC, after_the_merge=True)
 
 
 # ----------------------------------------------------------------------------------------
@@ -331,17 +368,34 @@ class Proof:
     report: base.Report
     ask: base.Ask
     note: str
+    run: Run = THE_WHOLE
     calls: list[Call] = field(default_factory=list)
     """Every call the proof read, in order: the table at the end."""
+    compared: str = ""
+    """The branch the commit was compared with, and where it is: what :data:`COMMIT` passed on."""
 
 
-def off_the_branch() -> str | None:
-    """The commit checked out against the branch on ``origin``, by its name: a detached head has no
+def the_branch_of(run: Run) -> str:
+    """The branch this run must stand on (decision 47). The branch of the milestone, always, for the
+    proof that comes before the merge. For the call from the PC ``main``, once it has in it the
+    last commit of the branch — git says it: their merge base is that commit —, and until then the
+    branch: a ``main`` without M14.8 would send the PC to the models of before."""
+    if not run.after_the_merge:
+        return BRANCH
+    main, branch = (f"refs/remotes/{one}" for one in (MAIN, BRANCH))
+    inside = before.git("merge-base", main, branch) == before.git("rev-parse", branch)
+    return MAIN if inside else BRANCH
+
+
+def off_the_branch(proof: Proof) -> str | None:
+    """The commit checked out against its branch on ``origin``, by name: a detached head has no
     upstream to ask git for (M4.3b)."""
     before.git("fetch", "--quiet", "origin")
+    branch = the_branch_of(proof.run)
     head = before.git("rev-parse", "HEAD")
-    wanted = before.git("rev-parse", f"refs/remotes/{BRANCH}")
-    return None if head == wanted else f"qui c'è {head[:7]}, e {BRANCH} è a {wanted[:7]}"
+    wanted = before.git("rev-parse", f"refs/remotes/{branch}")
+    proof.compared = f"{branch} a {wanted[:7]}"
+    return None if head == wanted else f"qui c'è {head[:7]}, e {branch} è a {wanted[:7]}"
 
 
 def dirty() -> str | None:
@@ -429,18 +483,20 @@ def plugged_in() -> str | None:
     return "è attaccato alla corrente, e con la corrente i pesi tengono la chiamata sul Mac (§12)"
 
 
-REQUIRED: Final[Mapping[str, Callable[[], str | None]]] = {
-    f"il commit è quello di {BRANCH}": off_the_branch,
-    "l'albero è pulito": dirty,
-    "uv run alembic current dice (head)": off_the_head,
-    "ELA risponde": silent,
-    "nessun nodo è disponibile": a_node,
-    "il provider del modello ha una chiave": without_a_key,
-    "il tetto è dichiarato": without_a_cap,
-    "nel mese resta il caso peggiore di una pianificazione": too_little_left,
-    "nessuna domanda in attesa nomina un modello che il listino non ha": a_model_that_left,
-    "un nodo disponibile dichiara il tool del modello": no_node_with_the_model,
-    "il Mac è a batteria": plugged_in,
+REQUIRED: Final[Mapping[str, Callable[[Proof], str | None]]] = {
+    COMMIT: off_the_branch,
+    "l'albero è pulito": lambda _: dirty(),
+    "uv run alembic current dice (head)": lambda _: off_the_head(),
+    "ELA risponde": lambda _: silent(),
+    "nessun nodo è disponibile": lambda _: a_node(),
+    "il provider del modello ha una chiave": lambda _: without_a_key(),
+    "il tetto è dichiarato": lambda _: without_a_cap(),
+    "nel mese resta il caso peggiore di una pianificazione": lambda _: too_little_left(),
+    "nessuna domanda in attesa nomina un modello che il listino non ha": (
+        lambda _: a_model_that_left()
+    ),
+    "un nodo disponibile dichiara il tool del modello": lambda _: no_node_with_the_model(),
+    "il Mac è a batteria": lambda _: plugged_in(),
 }
 """The vocabulary of ``richiede``: the line of the guide, and the check that says what is wrong."""
 WAITED: Final = frozenset(
@@ -450,10 +506,10 @@ WAITED: Final = frozenset(
 stop here would come after seven calls already paid."""
 
 
-def wrong_with(what: str) -> str | None:
+def wrong_with(what: str, proof: Proof) -> str | None:
     """What the check of ``what`` says; a check that raises is missing too, with what it said."""
     try:
-        return REQUIRED[what]()
+        return REQUIRED[what](proof)
     except Exception as error:  # noqa: BLE001 — every miss is reported with what it said
         return f"{type(error).__name__}: {error}"
 
@@ -464,16 +520,16 @@ def requirements(number: int, block: base.Block, proof: Proof) -> None:
     for what in block.lines:
         if what not in REQUIRED:
             raise ValueError(f"step {number}: {what!r} is not in the vocabulary of richiede")
-        wrong = wrong_with(what)
+        wrong = wrong_with(what, proof)
         if wrong is not None and what in WAITED:
             proof.report.say(f"    aspetto «{what}», fino a {NODE_LIMIT} secondi: {wrong}")
             ends = time.monotonic() + NODE_LIMIT
             while wrong is not None and time.monotonic() < ends:
                 time.sleep(LOOK_EVERY)
-                wrong = wrong_with(what)
+                wrong = wrong_with(what, proof)
         if wrong is not None:
             raise base.Stop(f"la prova richiede «{what}», e non è così — {wrong}")
-        proof.report.passed(number, what)
+        proof.report.passed(number, f"{what}: {proof.compared}" if what == COMMIT else what)
 
 
 # ----------------------------------------------------------------------------------------
@@ -763,30 +819,40 @@ def default_out() -> Path:
 def main(argv: Sequence[str] | None = None, ask: base.Ask = input) -> int:
     parser = argparse.ArgumentParser(description=(__doc__ or "").splitlines()[0])
     parser.add_argument("--out", type=Path, default=None, help="il file dell'uscita")
-    parser.add_argument(
+    parts = parser.add_mutually_exclusive_group()
+    parts.add_argument(
+        "--solo-il-mac",
+        action="store_const",
+        dest="run",
+        const=THE_MAC,
+        help="i passi 1-4, sul branch, prima del merge",
+    )
+    parts.add_argument(
         "--solo-il-pc",
-        action="store_true",
-        help=f"solo il passo {ON_THE_PC}, dopo il passo 1: se la corsa di prima si è fermata lì",
+        action="store_const",
+        dest="run",
+        const=THE_PC,
+        help=f"solo il passo {ON_THE_PC}, dopo il passo 1: da main, dopo il merge",
     )
     arguments = parser.parse_args(argv)
+    run: Run = arguments.run or THE_WHOLE
     out = arguments.out or default_out()
     todo = base.steps(base.blocks(GUIDE.read_text(encoding="utf-8"), HEADING))
-    if arguments.solo_il_pc:
-        todo = {number: its for number, its in todo.items() if number in (1, ON_THE_PC)}
+    todo = {number: its for number, its in todo.items() if number in run.steps}
     with out.open("w", encoding="utf-8") as written:
         report = base.Report(written)
         report.say(f"La prova a mano di M14.8, {datetime.now():%Y-%m-%d %H:%M:%S}")
         report.say(f"il file: {out}")
-        if arguments.solo_il_pc:
-            report.say(ONLY_THE_PC)
-        proof = Proof(report, ask, note_name(datetime.now()))
+        if run.lacks is not None:
+            report.say(run.lacks)
+        proof = Proof(report, ask, note_name(datetime.now()), run)
         base.walk(report, todo, lambda number, its: a_step(number, its, proof))
         report.say()
         the_measure(proof)
         report.verdict()
-        if arguments.solo_il_pc:
-            report.say(ONLY_THE_PC)
-        report.say(AFTER)
+        if run.lacks is not None:
+            report.say(run.lacks)
+        report.say(run.after)
         report.say(f"Il file: {out}")
     return 0 if report.ok else 1
 

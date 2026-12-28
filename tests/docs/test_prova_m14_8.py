@@ -20,6 +20,7 @@ import asyncio
 import importlib.util
 import io
 import json
+import os
 import re
 import subprocess
 import sys
@@ -51,6 +52,7 @@ from tests.composition.support import _only_the_declared_environment  # noqa: F4
 from tests.domain.examples import OPUS_5_5_ID, SONNET_5_5_ID
 from tests.executive.planning import ASK_STEP, NOTE_BODY, NOTE_PATH, plan_of
 from tests.providers.support import answer, timeout_error
+from tests.script_fences import Named
 
 ROOT = Path(__file__).resolve().parents[2]
 SCRIPT = ROOT / "scripts" / "prova_m14_8.py"
@@ -250,9 +252,17 @@ def test_the_amounts_the_section_writes_are_the_function_s() -> None:
     assert timed_out == Decimal("2.032768") and "2,032768 $ per una di Sonnet" in section()
 
 
-def test_the_branch_of_the_section_is_the_one_the_script_compares() -> None:
+def test_the_branches_of_the_section_are_the_ones_the_script_compares() -> None:
+    """The Mac takes the branch before the merge; on the day of the PC both take ``main``."""
     module = script()
-    assert section().count(f"git checkout --detach {module.BRANCH}") == 2, "the Mac and the PC"
+    before, day_of_the_pc = section().split("### 5. ")
+
+    assert before.count(f"git checkout --detach {module.BRANCH}") == 1
+    assert before.count("git checkout --detach") == 1, "the PC takes nothing yet"
+    assert day_of_the_pc.count(f"git checkout --detach {module.MAIN}") == 2, "the Mac and the PC"
+    assert day_of_the_pc.count("git checkout --detach") == 2
+    assert "uv run python scripts/prova_m14_8.py --solo-il-mac\n" in before
+    assert "uv run python scripts/prova_m14_8.py --solo-il-pc\n" in day_of_the_pc
 
 
 def test_the_plan_of_a_question_is_the_example_s_with_its_text_and_writes_no_effort() -> None:
@@ -514,24 +524,90 @@ def test_a_ledger_that_moved_otherwise_is_said() -> None:
 # ----------------------------------------------------------------------------------------
 
 
-@pytest.mark.parametrize(
-    ("head", "status", "wrong"),
-    [("aaaaaaa1", "", None), ("bbbbbbb2", "", "origin/m14.8"), ("aaaaaaa1", " M x", "dice")],
-)
-def test_the_commit_is_compared_with_the_branch_by_name_and_the_tree_is_clean(
-    monkeypatch: pytest.MonkeyPatch, head: str, status: str, wrong: str | None
-) -> None:
-    """A detached head has no ``@{u}``: the branch is named (M4.3b, where git answers for real)."""
-    module = script()
-    said_ = {
-        ("fetch", "--quiet", "origin"): "",
-        ("rev-parse", "HEAD"): head,
-        ("rev-parse", f"refs/remotes/{module.BRANCH}"): "aaaaaaa1",
-        ("status", "--porcelain"): status,
-    }
-    monkeypatch.setattr(module.before, "git", lambda *arguments: said_[arguments])
+ONLY_HERE = "git, in the repository of this test: the script's own questions, for real"
 
-    found = module.off_the_branch() or module.dirty()
+
+def git(folder: Path, *arguments: str) -> str:
+    """Git for the test, without the identity or the configuration of whoever runs the suite."""
+    named = ("-c", "user.name=prova", "-c", "user.email=prova@example.com")
+    done = subprocess.run(
+        ["git", *named, *arguments],
+        cwd=folder,
+        capture_output=True,
+        text=True,
+        check=True,
+        env={**os.environ, "LC_ALL": "C"},
+    )
+    return done.stdout.strip()
+
+
+def a_clone(folder: Path, branch: str, *, merged: bool) -> Path:
+    """A clone of an ``origin`` whose ``main`` has gone on since ``branch`` left it, and then took
+    it with a ``merge --no-ff`` or not."""
+    origin = folder / "origin"
+    origin.mkdir()
+    git(origin, "init", "--quiet", "--initial-branch", "main")
+    git(origin, "commit", "--quiet", "--allow-empty", "--message", "main, before")
+    git(origin, "checkout", "--quiet", "-b", branch)
+    git(origin, "commit", "--quiet", "--allow-empty", "--message", "the branch")
+    git(origin, "checkout", "--quiet", "main")
+    git(origin, "commit", "--quiet", "--allow-empty", "--message", "main, meanwhile")
+    if merged:
+        git(origin, "merge", "--quiet", "--no-ff", "--message", "Merge M14.8: …", branch)
+        git(origin, "commit", "--quiet", "--allow-empty", "--message", "main, after")
+    git(folder, "clone", "--quiet", str(origin), "clone")
+    return folder / "clone"
+
+
+@pytest.mark.parametrize("merged", [True, False])
+@pytest.mark.parametrize("stands_on", ["MAIN", "BRANCH"])
+@pytest.mark.parametrize("run", ["THE_WHOLE", "THE_MAC", "THE_PC"])
+def test_the_right_commit_depends_on_the_run(
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+    script_may: Named,
+    run: str,
+    stands_on: str,
+    merged: bool,
+) -> None:
+    """Decision 47: the call from the PC is made from ``main`` once ``main`` has the branch in it,
+    and from the branch until then; the proof before the merge, from the branch, always. Git answers
+    for real, and what the script prints names the branch it compared, passing or stopping."""
+    module = script()
+    folder = a_clone(tmp_path, module.BRANCH.removeprefix("origin/"), merged=merged)
+    git(folder, "checkout", "--quiet", "--detach", getattr(module, stands_on))
+    monkeypatch.setattr(module.before, "ROOT", folder)
+    right = module.MAIN if run == "THE_PC" and merged else module.BRANCH
+    main, branch = f"refs/remotes/{module.MAIN}", f"refs/remotes/{module.BRANCH}"
+    asked = {("fetch", "--quiet", "origin"), ("rev-parse", "HEAD")}
+    asked.add(("rev-parse", f"refs/remotes/{right}"))
+    if run == "THE_PC":
+        asked |= {("merge-base", main, branch), ("rev-parse", branch)}
+    for arguments in sorted(asked):
+        script_may.launch("git", *arguments, why=ONLY_HERE)
+    one = proof()
+    one.run = getattr(module, run)
+    (line,) = [body for body in bodies("richiede", 1) if module.COMMIT in body.splitlines()]
+    assert line.splitlines()[0] == module.COMMIT, "before anything else"
+    at = git(folder, "rev-parse", right)[:7]
+
+    if getattr(module, stands_on) == right:
+        module.requirements(1, module.base.Block(1, "richiede", module.COMMIT), one)
+        assert one.report.lines == [f"[1] PASSATO: {module.COMMIT}: {right} a {at}"]
+    else:
+        with pytest.raises(module.base.Stop) as stopped:
+            module.requirements(1, module.base.Block(1, "richiede", module.COMMIT), one)
+        assert f"{right} è a {at}" in str(stopped.value) and one.report.lines == []
+
+
+@pytest.mark.parametrize(("status", "wrong"), [("", None), (" M x", "dice:  M x")])
+def test_a_tree_with_something_in_it_is_said(
+    monkeypatch: pytest.MonkeyPatch, status: str, wrong: str | None
+) -> None:
+    module = script()
+    monkeypatch.setattr(module.before, "git", lambda *arguments: status)
+
+    found = module.dirty()
 
     assert found is None if wrong is None else wrong in str(found)
 
@@ -991,25 +1067,80 @@ def test_the_proof_that_stops_at_step_1_says_it_in_the_file_and_asks_nothing(
     assert module.main(["--out", str(out)], ask=never_asked) == 1
 
     written = out.read_text(encoding="utf-8")
-    assert "[1] FERMATO: la prova richiede «il commit è quello di" in written
+    assert f"[1] FERMATO: la prova richiede «{module.COMMIT}»" in written
     assert "could not read from remote repository" in written
     assert "passo 2" not in written and module.AFTER in written
 
 
-def test_the_pc_alone_walks_step_1_and_step_5_and_says_what_is_missing(
-    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+@pytest.mark.parametrize(
+    ("option", "run", "walked_", "lacks", "after"),
+    [
+        ([], "THE_WHOLE", list(STEPS), None, "AFTER"),
+        (["--solo-il-mac"], "THE_MAC", [1, 2, 3, 4], "ONLY_THE_MAC", "AFTER_THE_MAC"),
+        (["--solo-il-pc"], "THE_PC", [1, 5], "ONLY_THE_PC", "AFTER"),
+    ],
+)
+@pytest.mark.parametrize("passes", [True, False])
+def test_each_run_walks_its_steps_and_says_what_it_lacks_and_what_comes_after(
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+    option: list[str],
+    run: str,
+    walked_: list[int],
+    lacks: str | None,
+    after: str,
+    passes: bool,
 ) -> None:
-    """§2 of the SPEC: without the PC the proof is closed another day, and not paid twice."""
+    """Decision 48: the proof is made in two days, and neither file passes for the whole of it. What
+    a run lacks is at the top and right under the verdict, whether it passed or not; the last words
+    are its own."""
     module = script()
     steps: list[int] = []
-    monkeypatch.setattr(module, "a_step", lambda number, its, one: steps.append(number))
+
+    def a_step(number: int, its: Any, one: Any) -> None:
+        assert one.run is getattr(module, run)
+        steps.append(number)
+        if not passes:
+            raise module.base.Stop("così vuole il test")
+
+    monkeypatch.setattr(module, "a_step", a_step)
     out = tmp_path / "prova.txt"
 
-    assert module.main(["--out", str(out), "--solo-il-pc"], ask=never_asked) == 0
-    assert steps == [1, 5]
-    assert out.read_text(encoding="utf-8").count(module.ONLY_THE_PC) == 2
+    assert module.main(["--out", str(out), *option], ask=never_asked) == (0 if passes else 1)
 
-    steps.clear()
-    module.main(["--out", str(out)], ask=never_asked)
-    assert steps == [1, 2, 3, 4, 5]
-    assert module.ONLY_THE_PC not in out.read_text(encoding="utf-8")
+    assert steps == (walked_ if passes else walked_[:1])
+    lines = out.read_text(encoding="utf-8").splitlines()
+    others = {module.ONLY_THE_MAC, module.ONLY_THE_PC}
+    said_ = [] if lacks is None else [getattr(module, lacks)]
+    assert [line for line in lines if line in others] == said_ * 2
+    assert lines[2 : 2 + len(said_)] == said_, "at the top, under the name of the file"
+    verdict = next(i for i, line in enumerate(lines) if line.startswith("La prova ") and i > 0)
+    assert lines[verdict].startswith("La prova è passata" if passes else "La prova non è passata")
+    assert lines[verdict + 1 :] == [*said_, getattr(module, after), f"Il file: {out}"]
+
+
+def test_the_mac_alone_ends_without_the_pc_beside_it() -> None:
+    """Decision 48: it was not unplugged, and the PC stays off until it is on ``main``."""
+    module = script()
+
+    assert "riattacca" in module.AFTER and "il Mac e il PC tutti e due" in module.AFTER
+    assert "riattacca" not in module.AFTER_THE_MAC
+    assert "il Mac resta su questo commit fino al merge" in module.AFTER_THE_MAC
+    assert "sul PC ELA resta spenta finché non è su main" in module.AFTER_THE_MAC
+    for after in (module.AFTER, module.AFTER_THE_MAC):
+        assert "niente si rilancia: si torna dal revisore" in after
+
+
+def test_the_two_parts_make_the_whole_and_are_not_taken_together(
+    capsys: pytest.CaptureFixture[str], tmp_path: Path
+) -> None:
+    module = script()
+    out = tmp_path / "prova.txt"
+
+    assert (
+        {*module.THE_MAC.steps, *module.THE_PC.steps} == set(module.THE_WHOLE.steps) == set(STEPS)
+    )
+    with pytest.raises(SystemExit) as refused:
+        module.main(["--out", str(out), "--solo-il-mac", "--solo-il-pc"], ask=never_asked)
+    assert refused.value.code == 2 and "not allowed with" in capsys.readouterr().err
+    assert not out.exists()

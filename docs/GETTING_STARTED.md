@@ -10295,19 +10295,21 @@ Riattacca il Mac alla corrente. La prova è finita: ferma il nodo sul PC con Ctr
 
 ## 39. Opus 5.6 e Sonnet 5.6: la prova a mano di M14.8
 
-> **Scritta con l'implementazione il 2026-12-28** (`milestones/M14.8.md`, §2 e §5, con le decisioni 13–40), e
-> `tests/docs/test_prova_m14_8.py` tiene lo script allineato a questa sezione e ne cammina i passi 2–5 con un'ELA di prova. La si fa
-> **sul Mac e sul PC**, sull'**ultimo commit del branch** `m14.8-opus-5.6-e-sonnet-5.6`, con lo script `scripts/prova_m14_8.py` sul
-> Mac, **dopo il 6 gennaio 2027**. **È il giorno del cambio**: da qui le rotte di ELA vanno su Opus 5.6 e Sonnet 5.6.
+> **Scritta con l'implementazione il 2026-12-28** (`milestones/M14.8.md`, §2 e §5, con le decisioni 13–50), e
+> `tests/docs/test_prova_m14_8.py` tiene lo script allineato a questa sezione e ne cammina i passi 2–5 con un'ELA di prova. **Si fa in due
+> giorni**, per decisione di Tommaso dello stesso 2026-12-28: **la parte del Mac**, i passi 1–4, sull'**ultimo commit del branch**
+> `m14.8-opus-5.6-e-sonnet-5.6`, appena la CI è verde e prima del merge; **la chiamata dal PC**, il passo 5, **dal 6 gennaio 2027**, da
+> `main`. **Fino ad allora sul PC ELA resta spenta.** Lo script, `scripts/prova_m14_8.py`, gira sempre sul Mac. **Il giorno del cambio è
+> quello della parte del Mac**: da lì le rotte di ELA vanno su Opus 5.6 e Sonnet 5.6.
 
 Da M14.8 il Planner e le rotte care vanno a **Opus 5.6**, la rotta di mezzo a **Sonnet 5.6**, quella economica resta su Haiku 5.5
 ([ADR 0086](adr/0086-opus-5-6-and-sonnet-5-6.md)). I prezzi e i casi peggiori sono gli stessi. Quanto un modello ragiona, il suo
 `effort`, lo scrive ELA in ogni chiamata: `medium` per tutti e tre. **La prova guarda le risposte, non l'`effort`**: la risposta non lo
 dice, e che ogni chiamata lo porti lo prova la suite.
 
-**Otto chiamate vere, meno di 0,70 $ in tutto**: una a Opus 5.6, sei a Sonnet 5.6 — l'ultima dal PC — e una a Haiku 5.5. **I sì li dà
-lo script**, che lanci tu, dopo aver guardato che la domanda di ELA nomini il modello e l'importo giusti. **Nessuna chiamata si rifà da
-sola.** Se una scade, il suo caso peggiore resta prenotato fino alla fine del mese: 2,032768 $ per una di Sonnet, e con un mese quasi
+**Otto chiamate vere, meno di 0,70 $ in tutto**: sette nella parte del Mac — una a Opus 5.6, cinque a Sonnet 5.6 e una a Haiku 5.5 —, e
+l'ottava, a Sonnet 5.6, dal PC. **I sì li dà lo script**, che lanci tu, dopo aver guardato che la domanda di ELA nomini il modello e
+l'importo giusti. **Nessuna chiamata si rifà da sola.** Se una scade, il suo caso peggiore resta prenotato fino alla fine del mese: 2,032768 $ per una di Sonnet, e con un mese quasi
 finito ELA può negare la domanda dopo, e la prova si ferma. Prima guarda nella Console che il credito a disposizione, mensile o
 prepagato, sia sopra 0,70 $: ELA non lo legge.
 
@@ -10323,19 +10325,14 @@ comando non deve trovare niente; ciò che trova si finisce o si annulla:
 uv run ela task list --state WAITING_APPROVAL --state QUEUED --state EXECUTING
 ```
 
-E che nessun `.env` nomini un 5.5: una rotta che lo nomina ferma ELA all'avvio. Sul Mac, dalla cartella di ELA:
+E che il `.env` del Mac non nomini un 5.5: una rotta che lo nomina ferma ELA all'avvio. Dalla cartella di ELA:
 
 ```
 grep -n -E 'claude-(opus|sonnet)-5-5' .env; env | grep -E 'claude-(opus|sonnet)-5-5'
 ```
 
-Sul PC, in PowerShell, dalla cartella di ELA:
-
-```powershell
-Select-String -Path .env -Pattern 'claude-(opus|sonnet)-5-5'; Get-ChildItem Env: | Where-Object { $_.Value -match 'claude-(opus|sonnet)-5-5' }
-```
-
-Poi spegni `ela serve` e il nodo del PC, e **porta il Mac e il PC sullo stesso commit**, staccando la testa come nella §12. Sul Mac:
+Poi spegni `ela serve`, e il nodo del PC se è acceso: **sul PC ELA resta spenta fino al suo giorno**, perché dal codice di prima
+chiamerebbe un 5.5. Porta **il Mac** sull'ultimo commit del branch, staccando la testa come nella §12:
 
 ```
 git fetch && git checkout --detach origin/m14.8-opus-5.6-e-sonnet-5.6
@@ -10343,17 +10340,10 @@ uv sync --locked && uv run alembic upgrade head
 uv run ela serve
 ```
 
-Sul PC, senza accendere ancora il nodo:
-
-```powershell
-git fetch; git checkout --detach origin/m14.8-opus-5.6-e-sonnet-5.6
-uv sync --locked
-```
-
-E in un altro terminale del Mac, dalla stessa cartella:
+E in un altro terminale del Mac, dalla stessa cartella, **la parte del Mac**:
 
 ```
-uv run python scripts/prova_m14_8.py
+uv run python scripts/prova_m14_8.py --solo-il-mac
 ```
 
 Lo script stampa **PASSATO**, **FALLITO** o **FERMATO**, **GUARDATO** con la tua risposta dove guardi tu, e **INTERROTTO** se ELA smette
@@ -10366,19 +10356,16 @@ modello della riga e il costo rifatto dai token; **`spesa`**, che cosa è cambia
 che cade al passo 3 è FALLITO, e non ferma le altre domande**: ognuna è una misura sua. Ferma la prova, invece, ciò che viene prima della
 chiamata: un comando che non riesce, o una domanda di ELA che nomina un altro modello, e allora il sì non parte.
 
-**Se il PC non c'è**, alla domanda del passo 5 premi Invio lo stesso: lo script aspetta il nodo due minuti e si ferma, prima di chiamare.
-Un altro giorno, con il PC portato sullo stesso commit, il passo 5 si fa da solo, dopo i controlli del passo 1, e **la prova è fatta dei due
-file insieme**. Non serve ad altro: una chiamata del passo 5 andata male non si rifà.
-
-```
-uv run python scripts/prova_m14_8.py --solo-il-pc
-```
+**La prova è fatta dei due file insieme**: quello della parte del Mac, e quello del giorno del PC, con `--solo-il-pc`, che rifà i controlli
+del passo 1 e poi il passo 5 (le istruzioni sono lì). Ognuno dice, in cima e sotto il verdetto, che cosa gli manca. Senza opzioni lo script
+fa i cinque passi di seguito, con il Mac e il PC tutti e due sul branch: oggi non serve. **Una chiamata andata male non si rifà**, in
+nessuna delle tre corse.
 
 ### 1. Prima
 
 <!-- prova: 1.richiede -->
 ```
-il commit è quello di origin/m14.8-opus-5.6-e-sonnet-5.6
+il commit è quello della prova
 l'albero è pulito
 uv run alembic current dice (head)
 ELA risponde
@@ -10388,6 +10375,9 @@ il tetto è dichiarato
 nel mese resta il caso peggiore di una pianificazione
 nessuna domanda in attesa nomina un modello che il listino non ha
 ```
+
+Il commit della prova è l'ultimo di `origin/m14.8-opus-5.6-e-sonnet-5.6`; il giorno del PC è l'ultimo di `origin/main`, se contiene il
+branch. Lo script scrive con quale ramo ha confrontato.
 
 Il caso peggiore di una pianificazione è **4,262144 $**, e lo calcola la funzione del cancello. **Il nodo del PC è spento** perché le
 chiamate dei passi 2–4 le faccia il Mac. **Se una domanda nomina un modello di prima**, rispondi no o annulla il suo task: il tuo sì
@@ -10592,7 +10582,37 @@ speso cresciuto dei costi del passo
 prenotato invariato
 ```
 
-### 5. Una chiamata sul PC
+**Qui finisce la parte del Mac.** Comunque sia andata, **il Mac resta su questo commit fino al merge**, e poi va su `main`: tornarci prima
+riporterebbe i 5.5, e il cambio sarebbe da rifare. **Sul PC ELA resta spenta finché non è su `main`.** **Se questa parte non è passata**,
+niente si rilancia: si torna dal revisore con il file, e il Mac resta qui finché non decide.
+
+### 5. Una chiamata sul PC, dal 6 gennaio 2027
+
+**Un altro giorno, con M14.8 già in `main`.** Il Mac e il PC prendono tutti e due l'ultimo commit di `origin/main`. Sul Mac, dopo aver
+spento `ela serve`:
+
+```
+git fetch && git checkout --detach origin/main
+uv sync --locked && uv run alembic upgrade head
+uv run ela serve
+```
+
+Sul PC, in PowerShell, dalla cartella di ELA. Prima il `.env`, che non deve nominare un 5.5: il primo comando non deve trovare niente. Poi il
+codice. **Il nodo resta spento** finché lo script non lo chiede:
+
+```powershell
+Select-String -Path .env -Pattern 'claude-(opus|sonnet)-5-5'; Get-ChildItem Env: | Where-Object { $_.Value -match 'claude-(opus|sonnet)-5-5' }
+git fetch; git checkout --detach origin/main
+uv sync --locked
+```
+
+E in un altro terminale del Mac, dalla stessa cartella: lo script rifà i controlli del passo 1, e poi fa questo.
+
+```
+uv run python scripts/prova_m14_8.py --solo-il-pc
+```
+
+Se `main` non contiene ancora l'ultimo commit del branch, lo script vuole il branch, e lo dice.
 
 **Con il Mac attaccato alla corrente la chiamata resterebbe sul Mac**, che ha più punti (§12): qui va staccato.
 
@@ -10669,11 +10689,10 @@ speso cresciuto dei costi del passo
 prenotato invariato
 ```
 
-**Alla fine, comunque sia andata**, riattacca il Mac alla corrente, e **lascia il Mac e il PC tutti e due su questo commit**. **Se la
-prova è passata**, ci restano fino al merge, e poi vanno su `main` insieme: tornare a `main` prima riporterebbe i 5.5, e il cambio
-sarebbe da rifare. **Se non è passata**, niente si rilancia: si torna dal revisore con il file, e le due macchine restano qui finché non
-decide. **Tornare ai 5.5 è un altro giorno del cambio**: ci tornano insieme, e con la stessa procedura di qui sopra, perché una domanda che
-nomina un 5.6 avrebbe la sua chiamata su un 5.5.
+**Alla fine, comunque sia andata**, riattacca il Mac alla corrente, e **lascia il Mac e il PC tutti e due su questo commit**. **Se non è
+passata**, niente si rilancia: si torna dal revisore con il file, e le due macchine restano qui finché non decide. **Tornare ai 5.5 è un
+altro giorno del cambio**: ci tornano insieme, e con la stessa procedura del giorno del Mac, perché una domanda che nomina un 5.6 avrebbe la
+sua chiamata su un 5.5.
 
 ## 41. Un sì che scade: la prova a mano di M4.3b
 
