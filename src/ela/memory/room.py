@@ -10,7 +10,7 @@ from __future__ import annotations
 
 import asyncio
 import contextlib
-from collections.abc import Awaitable, Callable, Collection
+from collections.abc import Awaitable, Callable, Collection, Mapping
 from datetime import datetime, timedelta
 from enum import StrEnum
 from pathlib import Path
@@ -146,16 +146,18 @@ class MemoryRoom:
     async def forget(self, identifier: str, *, seen: str | None = None) -> Forgotten:
         return await self._gesture(lambda book, now: book.forget([identifier], now, seen=seen))
 
-    async def forget_absent(self) -> Forgotten:
-        """Yes, what is missing was taken away on purpose."""
-        return await self._gesture(lambda book, now: book.forget(_absent(book, now), now))
+    async def forget_absent(self, ids: Collection[str]) -> Forgotten:
+        """Yes, these were taken away on purpose. **Only what was shown as missing**: one that went
+        away since then nobody has seen, and one that came back is not missing."""
+        return await self._gesture(lambda book, now: book.forget([*_absent(book, now, ids)], now))
 
-    async def put_back_absent(self) -> None:
-        """No, it was a mistake: every block ELA still has the words of."""
+    async def put_back_absent(self, ids: Collection[str]) -> None:
+        """No, it was a mistake: every block of these ELA still has the words of."""
 
         def put_back(book: Book, now: datetime) -> None:
-            kept = _absent(book, now, kept=True)
-            if not kept and _absent(book, now):
+            absent = _absent(book, now, ids)
+            kept = [one for one, words in absent.items() if words]
+            if absent and not kept:
                 raise MemoryRefused(Refusal.WORDS_GONE)
             book.put_back(kept, now)
 
@@ -314,5 +316,6 @@ class MemoryRoom:
         return True
 
 
-def _absent(book: Book, now: datetime, *, kept: bool = False) -> Collection[str]:
-    return [one.id for one in book.overview(now).absent if one.kept or not kept]
+def _absent(book: Book, now: datetime, ids: Collection[str]) -> Mapping[str, bool]:
+    """Which of these are missing now, and whether ELA still has the words of each."""
+    return {one.id: one.kept for one in book.overview(now).absent if one.id in ids}

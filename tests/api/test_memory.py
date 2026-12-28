@@ -22,6 +22,7 @@ from httpx import ASGITransport, AsyncClient, Response
 
 from ela.api import create_app, memory_words
 from ela.composition import Ela, Settings, build
+from ela.memory import Standing
 from ela.testing.fakes import FakeClock, FakePower
 from tests.api.support import AUTHORIZED
 from tests.api.test_companion import DECLARED as ON_THE_PHONE
@@ -138,7 +139,7 @@ async def test_before_the_first_gesture_there_is_nothing_and_it_is_said(kept: Ke
 @pytest.mark.parametrize(
     ("base", "peer"), [(TAILNET, PHONE_PEER), (TAILNET, FORGED_PEER), (LOOPBACK, PHONE_PEER)]
 )
-@pytest.mark.parametrize("route", ["/memory/open", "/memory/start-over"])
+@pytest.mark.parametrize("route", ["/memory/open", "/memory/anew"])
 async def test_the_folder_is_opened_only_from_this_machine(
     kept: Kept, base: str, peer: tuple[str, int], route: str
 ) -> None:
@@ -273,18 +274,121 @@ async def test_what_is_missing_is_asked_and_answered(kept: Kept) -> None:
     async with kept.browser() as console:
         page = markup.parse((await console.get("/console/memory")).text).text()
         assert "Ama il mare." in page
-        back = await console.post("/console/memory/back", data={"what": "put back"})
+        shown = _field(await console.get("/console/memory"), "ids")
+        back = await console.post("/console/memory/back", data={"what": "put back", "ids": shown})
         assert back.status_code == 303
     assert "Ama il mare." in (kept.folder / GUSTI).read_text(encoding="utf-8")
     (kept.folder / GUSTI).unlink()
     async with kept.core() as core:
-        assert len((await core.get("/memory")).json()["absent"]) == 2
-        done = await core.post("/memory/absent", json={"do": "forget"})
+        absent = [one["id"] for one in (await core.get("/memory")).json()["absent"]]
+        assert len(absent) == 2
+        done = await core.post("/memory/absent", json={"do": "forget", "ids": absent})
         assert done.status_code == 200
         assert (await core.get("/memory")).json()["absent"] == []
     (kept.folder / GUSTI).write_text(whole, encoding="utf-8")
     async with kept.core() as core:
         assert (await core.get(f"/memory/items/{identifier}")).status_code == 404
+
+
+@pytest.mark.parametrize("do", ["forget", "put back"])
+async def test_only_what_was_shown_as_missing_is_answered(kept: Kept, do: str) -> None:
+    """A second file that goes away after the page was read is not in the answer: nobody has seen
+    it. And one that came back in the meantime is not missing."""
+    await kept.begun(PHRASE)
+    await kept.begun("Fa la spesa il sabato.", "Cena alle otto.", file="giornate.md")
+    seen, other = await kept.id_of(PHRASE), await kept.id_of("Cena alle otto.")
+    gusti = (kept.folder / GUSTI).read_text(encoding="utf-8")
+    (kept.folder / GUSTI).unlink()
+    async with kept.browser() as console:
+        shown = _field(await console.get("/console/memory"), "ids")
+        assert shown == seen
+        (kept.folder / "giornate.md").unlink()
+        answered = await console.post("/console/memory/back", data={"what": do, "ids": shown})
+        assert answered.status_code == 303
+    async with kept.core() as core:
+        absent = {one["id"] for one in (await core.get("/memory")).json()["absent"]}
+        assert other in absent and seen not in absent
+        assert (await core.get(f"/memory/items/{seen}")).status_code == (
+            404 if do == "forget" else 200
+        )
+        if do == "put back":
+            assert (kept.folder / GUSTI).read_text(encoding="utf-8").count(PHRASE) == 1
+            back = await core.post("/memory/absent", json={"do": "forget", "ids": [seen]})
+            assert back.status_code == 200
+            assert (await core.get(f"/memory/items/{seen}")).status_code == 200
+        else:
+            (kept.folder / GUSTI).write_text(gusti, encoding="utf-8")
+            assert (await core.get(f"/memory/items/{seen}")).status_code == 404
+
+
+async def test_an_answer_that_names_nothing_is_not_one(kept: Kept) -> None:
+    await kept.begun(PHRASE)
+    async with kept.core() as core:
+        for body in ({"do": "forget"}, {"do": "forget", "ids": []}, {"do": "all", "ids": ["x"]}):
+            assert (await core.post("/memory/absent", json=body)).status_code == 422
+
+
+# What the other pages say -------------------------------------------------------------------------
+
+
+@pytest.mark.parametrize("role", ["CONSOLE", "COMPANION"])
+async def test_the_page_of_a_topic_says_its_file_and_what_is_in_it(kept: Kept, role: str) -> None:
+    surface = "/console" if role == "CONSOLE" else "/companion"
+    await kept.begun(PHRASE)
+    async with kept.core() as core:
+        topics = {one["file"]: one for one in (await core.get("/memory")).json()["topics"]}
+        gusti = (await core.get(f"/memory/topics/{topics[GUSTI]['id']}")).json()
+        assert [one["phrase"] for one in gusti["items"]] == [PHRASE]
+        assert (await core.get("/memory/topics/zzzz")).status_code == 404
+    async with kept.browser(role) as browser:
+        page = await browser.get(f"{surface}/memory/topic", params={"id": topics[GUSTI]["id"]})
+        said = markup.parse(page.text).text()
+        assert PHRASE in said and GUSTI in said
+        empty = topics["giornate.md"]["id"]
+        page = await browser.get(f"{surface}/memory/topic", params={"id": empty})
+        assert memory_words.NOTHING_HERE in markup.parse(page.text).text()
+
+
+@pytest.mark.parametrize("role", ["CONSOLE", "COMPANION"])
+async def test_what_ela_does_not_use_is_said_by_file_and_by_line(kept: Kept, role: str) -> None:
+    """The words stay in the file: a line with the form of a secret is on no page."""
+    surface = "/console" if role == "CONSOLE" else "/companion"
+    await kept.begun("La carta è 4111 1111 1111 1111.", PHRASE)
+    identifier = await kept.id_of(PHRASE)
+    (kept.folder / "copia.txt").write_text(
+        (kept.folder / GUSTI).read_text(encoding="utf-8"), encoding="utf-8"
+    )
+    async with kept.browser(role) as browser:
+        page = await browser.get(f"{surface}/memory")
+        said = markup.parse(page.text).text()
+        assert "4111" not in page.text
+        assert f"{GUSTI}, riga 3" in said
+        # and «dimentica» says where the same block still is
+        page = await browser.get(f"{surface}/memory/one", params={"id": identifier})
+        left = await browser.post(
+            f"{surface}/memory/forget", data={"id": identifier, "seen": _field(page, "seen")}
+        )
+        assert left.status_code == 200
+        assert "copia.txt" in markup.parse(left.text).text()
+
+
+async def test_a_memory_whose_folder_is_gone_is_said_and_begun_again_from_the_mac(
+    kept: Kept,
+) -> None:
+    await kept.begun(PHRASE)
+    kept.folder.rename(kept.folder.with_name("altrove"))
+    async with kept.browser("COMPANION") as phone:
+        page = (await phone.get("/companion/memory")).text
+        assert memory_words.STANDS[Standing.GONE] in markup.parse(page).text()
+        assert "/memory/anew" not in page
+    async with kept.browser() as console:
+        assert "/console/memory/anew" in (await console.get("/console/memory")).text
+        assert not kept.folder.exists()  # looking makes nothing
+        assert (await console.post("/console/memory/anew")).status_code == 303
+        assert "/console/memory/open" in (await console.get("/console/memory")).text
+    async with kept.core() as core:
+        assert (await core.get("/memory")).json()["total"] == 0
+        assert (await core.post("/memory/anew")).status_code == 409  # there is one
 
 
 # Nothing said here is written elsewhere -----------------------------------------------------------

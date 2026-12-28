@@ -97,6 +97,7 @@ def _absent(here: str, found: MemoryOut) -> pages.Markup:
     return pages.fragment(
         here,
         "memory-absent",
+        ids=" ".join(one.id for one in found.absent),
         until=memory_words.waits_until(found.absent),
         phrases=theirs(
             here,
@@ -113,9 +114,7 @@ def _unused(here: str, found: MemoryOut) -> pages.Markup:
         pages.fragment(
             here,
             "project-line",
-            text=visible(
-                f"{one.file}: c'è il blocco di un ricordo, e ELA non lo legge.", lines=False
-            ),
+            text=visible(memory_words.elsewhere_said(one), lines=False),
         )
         for one in found.elsewhere
     ]
@@ -193,4 +192,6 @@ def forgetting(fields: Mapping[str, str]) -> MemoryForgetIn:
 
 
 def answering(fields: Mapping[str, str]) -> MemoryAbsentIn:
-    return MemoryAbsentIn.model_validate({"do": fields.get("what")})
+    return MemoryAbsentIn.model_validate(
+        {"do": fields.get("what"), "ids": fields.get("ids", "").split()}
+    )

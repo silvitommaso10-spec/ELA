@@ -1,0 +1,214 @@
+# 0087. La memoria sta in file della persona: chi li scrive è uno solo, la sua mano vince, e ciò che dimentica non torna
+
+- **Stato:** **Proposta** dal 2026-12-28, con il codice del blocco 1 di [M15.4](../milestones/M15.4.md). Si accetta con la prova a mano della milestone,
+  la sezione 40 di `docs/GETTING_STARTED.md`, che nasce con l'ultimo blocco.
+- **Data:** 2026-12-28
+- **Riferimenti spec:** §9, §21, §22, §57
+- **Milestone:** [M15.4](../milestones/M15.4.md)
+
+## Contesto
+
+ELA non ricorda niente della persona che la usa. Tommaso vuole che ricordi, e che ciò che ricorda si possa leggere, correggere e cancellare aprendo dei
+file. Quindi su quei file scrivono in due, ELA e la persona, ognuno quando vuole e con programmi che non si conoscono: un editor lasciato aperto salva
+la versione di ieri sopra quella di oggi. In 2000 corse «guardo e poi rinomino» ha perso circa 310 correzioni della persona; lo scambio dei due file
+nessuna.
+
+## Decisione
+
+### 1. Una cartella, un'ELA
+
+`~/.ela/memoria`, o `ELA_MEMORY_DIR`: `0700`, file `0600`, fra i posti di ELA (`ela_s_own`). L'id di questa ELA sta in `.stato.json` e nel database, in una
+riga sola, che dice anche se la cartella è nata. **Nasce al primo gesto della persona e mai all'avvio.** Tabella nuova, migrazione `0018`:
+
+| Tabella | Colonne |
+|---|---|
+| `memory_identity` | `seq`, `memory_id`, `folder_made` |
+
+All'avvio, e a ogni uso, ELA confronta le due cose:
+
+| Database | Cartella | ELA |
+|---|---|---|
+| nessun id | non c'è, o è vuota | non c'è ancora una memoria: la fa nascere «Apri la cartella» |
+| id, cartella non ancora nata | qualunque cosa a metà | la nascita si finisce al gesto dopo |
+| id | non c'è | **non si ricrea vuota**: ELA lo dice. Rimetterla al suo posto basta; ricominciare è un gesto suo, con un id nuovo |
+| id | con lo stesso id | è la memoria |
+| id diverso, o nessun id | con un id, o con qualcosa dentro | non si apre, e non ci si scrive |
+| id | senza uno stato che si legga | non si apre: senza, nessuno sa che cosa era dimenticato |
+
+**Una memoria che non si apre non ferma ELA**: la vista dice perché, e il resto lavora. Così anche per un disco che non risponde, dove il gesto dopo
+riprova.
+
+### 2. La forma, e ciò che ELA non capisce
+
+La forma è quella di M15.4 §1. Un file è una fila di parti, e il testo intero è le parti in fila: **ciò che ELA non capisce resta com'è, byte per byte**, si
+mostra con la ragione, e non si usa. Una riga da sola, con o senza «- », è un ricordo detto dalla persona; due righe attaccate senza trattino no,
+perché non si sa se sono una o due.
+
+### 3. La mano della persona
+
+I conti li fa una funzione sola e pura, `ela.memory.hand.settle`: riceve ciò che c'era, ciò che c'è e l'ora, e dice che cosa scrivere. Il confronto è a
+tre — il file, la versione nella sua prima riga, l'ultima che ELA conosce — perché due non bastano: un ricordo che manca da un salvataggio è tolto se
+l'editor lo aveva davanti, ed è nato dopo se non lo aveva. Lo dice la versione da cui quel ricordo è nel file. **La versione sale a ogni scrittura di ELA,
+anche quando rimette a posto un salvataggio vecchio.**
+
+- **Una frase di prima si riconosce senza tenerla**: un'impronta con una chiave propria di ogni ricordo. Dimenticare cancella la chiave.
+- **Un blocco tolto è un «dimentica» dopo dieci minuti**, contati da quando ELA se ne accorge, e scritti: un riavvio non li ricomincia. Più di tre insieme,
+  o metà di un file, o un file intero, possono essere un errore: ELA non li usa e chiede. Sono due scelte, non due misure.
+- **Prima l'id si cerca in ogni file della cartella**, anche in quelli che ELA non legge.
+- **Ciò che è letto resta letto**, anche se la persona ne cambia la frase o ne toglie le righe sotto; lo fa suo scrivendo «detto da te».
+
+### 4. Lo scambio
+
+Una porta sola scrive i file, `MemoryFiles`, e un oggetto solo la chiama, `Book`, sotto un lock. Un file si scrive con lo scambio dei due nomi in un colpo:
+`renamex_np` con `RENAME_SWAP` su macOS, `renameat2` con `RENAME_EXCHANGE` su Linux. Ciò che è uscito si confronta con ciò che ELA aveva letto: **se è altro,
+torna al suo posto e il giro ricomincia da capo**. Resta un secondo, si riguarda e si cancella: chi lo aveva aperto ci scrive ancora. All'avvio, da un
+file uscito rimasto dopo una caduta si riprendono le righe nuove e le correzioni, mai le assenze.
+
+**Dove lo scambio non c'è — un altro sistema, un disco che non lo sa fare — ELA non scrive nei file, e lo dice.** Nessun ripiego: quello conosciuto perde
+le correzioni.
+
+Port introdotti:
+
+| Port | Spec | Modo | Membri |
+|---|---|---|---|
+| `MemoryFiles` | §21 | sync | `look`, `read`, `can_exchange`, `make`, `put`, `exchange`, `rename`, `remove` |
+| `MemoryIdentity` | §21, §57 | async | `get`, `begin`, `made` |
+
+`MemoryFiles` è sincrono: un giro è una fila di letture e scritture che non si divide, e lo fa un filo solo, a parte, che chi smette di aspettare non
+interrompe a metà. **Regola di architettura 85**, `one-hand-writes-the-memory`: nel package scrive solo `book.py`, e la stanza e l'adattatore si fanno in
+un posto solo.
+
+**Lo stato si scrive per ultimo**, e finché non è scritto niente è deciso: una caduta a metà, una correzione arrivata in mezzo e un primo giro sono lo
+stesso caso, e il giro si rifà.
+
+### 5. «Dimentica»
+
+È l'eccezione all'ordine di sopra: l'id dimenticato si scrive **per primo**, e a ogni giro ELA toglie ogni blocco che ne porta uno. Non c'è un elenco di
+lavori a metà: una caduta in qualunque passo lascia un blocco con un id dimenticato, e il giro dopo lo toglie. Vanno via anche la chiave, le impronte, il
+posto nell'indice, il file uscito; un argomento che ha una sua parola nel nome cambia nome, tranne i sette che ELA fa nascere. **I dimenticati non si
+potano mai**, e un id nuovo si confronta anche con loro. Restano fuori dalla portata le copie fatte a mano e ciò che è già uscito: la vista lo scrive.
+
+### 6. I segreti
+
+Il codice ferma ciò che ha una forma: un numero di carta, le chiavi che ELA cerca già nei commit (`fences/looks.py`, dato alla regola e non copiato), una
+parola che annuncia con il suo valore. In un file la riga resta della persona, non si usa e si conta; una correzione dalla vista è rifiutata. Due corpi
+di 160 frasi, scritti da chi non vedeva la regola, stanno fra i test con i loro conti, che non possono peggiorare.
+
+### 7. L'indice sta nella memoria del processo
+
+Si rifà dai file all'avvio e segue i file dopo: non c'è un indice su disco, quindi non c'è un posto in più da cui dimenticare. A ogni uso ELA guarda i
+timbri dei file e **rilegge solo quello cambiato**: lo prova un test che conta le letture, non un tempo.
+
+### 8. Le superfici, e chi può chiedere
+
+Console, telefono e Terminale vedono e fanno le stesse cose. Solo «Apri la cartella» e «Ricomincia» sono di chi è sul Mac, e **lo dice il socket**
+(`from_this_machine`): il gettone del Core, che usa il Terminale, non ha un livello. Chi corregge o dimentica nomina ciò che ha letto: se è cambiato nel
+frattempo, ELA lo mostra di nuovo. Così per ciò che manca: la risposta vale per i ricordi mostrati, e non per uno sparito dopo. La ricerca e una correzione viaggiano nel corpo della richiesta, e in un indirizzo c'è al più un id.
+
+| Metodo | Percorso | Che cosa fa |
+|---|---|---|
+| `GET` | `/memory` | la memoria dall'alto: se c'è, gli argomenti, quanti ricordi, che cosa manca, che cosa ELA non usa |
+| `GET` | `/memory/topics/{topic}` | i ricordi di un argomento |
+| `GET` | `/memory/items/{memory}` | un ricordo, e gli altri con le stesse parole |
+| `POST` | `/memory/search` | cerca, anche nell'archivio se chiesto |
+| `POST` | `/memory/items/{memory}/correct` | la frase nuova al posto di quella letta |
+| `POST` | `/memory/items/{memory}/forget` | dimentica; rende i file dove il blocco è rimasto |
+| `POST` | `/memory/absent` | che cosa fare di ciò che manca: dimenticarlo, o rimetterlo |
+| `POST` | `/memory/open` | mostra la cartella, e la prima volta la fa nascere: solo dal Mac |
+| `POST` | `/memory/anew` | una memoria nuova al posto di una cartella che non c'è più: solo dal Mac |
+
+Le pagine, sulla console:
+
+| Metodo | Percorso | Che cosa fa |
+|---|---|---|
+| `GET` | `/console/memory` | la vista |
+| `GET` | `/console/memory/topic` | un argomento |
+| `POST` | `/console/memory/search` | cerca |
+| `GET` | `/console/memory/one` | un ricordo, con i due gesti |
+| `POST` | `/console/memory/correct` | corregge |
+| `POST` | `/console/memory/forget` | dimentica un ricordo, o tutto ciò che manca |
+| `POST` | `/console/memory/back` | rimette ciò che manca |
+| `POST` | `/console/memory/open` | apre la cartella |
+| `POST` | `/console/memory/anew` | ricomincia |
+
+e sul telefono, senza gli ultimi due:
+
+| Metodo | Percorso | Che cosa fa |
+|---|---|---|
+| `GET` | `/companion/memory` | la vista |
+| `GET` | `/companion/memory/topic` | un argomento |
+| `POST` | `/companion/memory/search` | cerca |
+| `GET` | `/companion/memory/one` | un ricordo, con i due gesti |
+| `POST` | `/companion/memory/correct` | corregge |
+| `POST` | `/companion/memory/forget` | dimentica un ricordo, o tutto ciò che manca |
+| `POST` | `/companion/memory/back` | rimette ciò che manca |
+
+Nel Terminale:
+
+| Comando | Rotta | Esce con |
+|---|---|---|
+| `ela memory list` | `GET /memory` | `0` `1` `2` `3` |
+| `ela memory list` | `GET /memory/topics/{topic}` | `0` `1` `2` `3` |
+| `ela memory search` | `POST /memory/search` | `0` `1` `2` `3` |
+| `ela memory show` | `GET /memory/items/{memory}` | `0` `1` `2` `3` |
+| `ela memory correct` | `POST /memory/items/{memory}/correct` | `0` `1` `2` `3` |
+| `ela memory forget` | `POST /memory/items/{memory}/forget` | `0` `1` `2` `3` |
+| `ela memory open` | `POST /memory/open` | `0` `1` `2` `3` |
+| `ela memory missing` | `GET /memory` | `0` `1` `2` `3` |
+| `ela memory missing` | `POST /memory/absent` | `0` `1` `2` `3` |
+| `ela memory anew` | `POST /memory/anew` | `0` `1` `2` `3` |
+
+**«Dimentica» mostra prima il ricordo e chiede**, e «Ricomincia» dice prima che cosa vuol dire; fuori da un terminale vogliono `--confirm`, e senza non
+fanno niente ed escono con `1`.
+
+| Codice | Membro | Quando |
+|---|---|---|
+| `memory.refused` | `MEMORY_REFUSED` | un gesto non si può fare, o non adesso: la ragione è la frase |
+
+| Fallimento | Eccezione | HTTP |
+|---|---|---|
+| non si può, o non adesso — `code` `memory.refused` | `MemoryRefused` | `409` |
+| un gesto solo di chi è sul Mac, chiesto da altrove — `code` `memory.refused` | `MemoryNotLocalError` | `403` |
+
+**Nessun gesto lascia una parola nel database, nell'audit o in un log.** Lo prova un segnaposto cercato in ogni byte dopo ogni gesto, e lo tengono due
+regole di architettura, che guardano anche i rami che nessun test percorre:
+
+- **Regola di architettura 84**, `the-memory-asks-nobody`: `ela.memory` importa la libreria standard, sé stesso e i port che gli si danno. Non il contesto,
+  non un fornitore, non l'audit né un deposito.
+- **Regola di architettura 86**, `the-memory-leaves-no-word-elsewhere`: il package e i moduli dell'API che la mostrano non nominano un log, l'audit né il
+  database.
+
+**E chi decide un permesso non la legge**: regola di architettura 83, `the-memory-has-named-readers`. È un elenco chiuso di chi la può chiedere, e il
+Guardian, le domande e le policy non ci sono: una frase scritta nella memoria non può rendere più larga nessuna risposta. Chi si aggiunge entra in
+quell'elenco apertamente.
+
+## Conseguenze
+
+**Righe riviste** — gli ADR non si riscrivono: si leggono con questo accanto, e la riga «Stato:» di ciascuno lo dice, con la sezione di questo ADR a cui
+guardare.
+
+- **ADR 0043** §5 — alle pagine del telefono si aggiungono quelle della memoria (§8).
+- **ADR 0044** §5 — alle viste della console si aggiunge quella della memoria (§8).
+
+Con questo ADR le regole di architettura diventano **ottantasei**: dalla 83 alla 86 sono sue. I port diventano **quarantatré**, le rotte dell'API
+**centoquarantasette**, i comandi della CLI **sessantanove**; le capability restano **ventotto**, i contratti di import-linter **sedici**, le identità del
+middleware **sei**. **`ela.memory` è il diciottesimo di `CRITICAL_PACKAGES`**.
+
+- `ela.memory` è puro: non apre file, non conosce un modello, non sa che cosa ELA stia facendo.
+- **La memoria sta in un posto solo** fino a [M15.9](../milestones/M15.9.md), e la vista lo scrive. `Book` è il posto dove quella milestone chiederà i nomi e i
+  byte di un istante, dopo i conti con la mano della persona; qui non c'è, perché nessuno lo chiamerebbe.
+- **L'audit non registra i gesti sulla memoria**: nessuna riga dice che qualcosa è stato corretto o dimenticato, nemmeno senza parole.
+
+### Ciò che questo ADR dichiara e non risolve
+
+- **Un programma che gira con il nome della persona può scrivere nei file**, e ELA non lo distingue da lei. La vista dice quali ricordi vengono dai file.
+- **Un editor rimasto aperto può riportare ciò che non ha un id.** Una riga scritta a mano e dimenticata prima di avere il suo id è, per ELA, una riga nuova. Un
+  argomento che ha cambiato nome torna con il nome di prima se l'editor lo salva lì.
+- **Due editor aperti sulla stessa versione si coprono fra loro**: la riga che uno aggiunge manca dal salvataggio dell'altro, e per ELA è tolta. Si vede nella
+  vista per dieci minuti, prima di sparire. Ciò che ELA non capiva, e che un salvataggio vecchio ha coperto, non torna.
+- **Una copia che un editor lascia accanto** (`gusti.md~`) tiene gli id: finché c'è, un blocco tolto da `gusti.md` non manca, e la vista dice dov'è.
+- **Una frase con un carattere invisibile non è capita**, e alcune faccine ne hanno uno: la vista dice la riga e la ragione.
+- **Di un ricordo letto, la fonte sta nella sua riga**: se la persona la toglie, dopo un riavvio ELA dice solo che è letto, e non sa più dove.
+- **Se `.stato.json` sparisce mentre ELA gira**, ELA lo riscrive da ciò che sa; se manca a un avvio, la memoria non si apre.
+- **Fuori dal Mac non c'è una finestra da aprire**: la cartella nasce, e il gesto dice solo che non si è potuta mostrare.
+- **Su un disco che non sa scambiare due file ELA non scrive**: legge, e la vista lo dice.

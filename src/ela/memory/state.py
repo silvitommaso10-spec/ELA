@@ -128,7 +128,7 @@ class State:
     known: Mapping[str, Known] = field(default_factory=dict)
     topics: Mapping[str, Topic] = field(default_factory=dict)
     missing: Mapping[str, Missing] = field(default_factory=dict)
-    rename: tuple[str, ...] = ()
+    to_rename: tuple[str, ...] = ()
     """The topics whose name has a word of something forgotten, until they have another."""
 
     @property
@@ -163,7 +163,7 @@ class State:
                 }
                 for one, missing in sorted(self.missing.items())
             },
-            "rename": self.rename,
+            "rename": self.to_rename,
         }
         return (json.dumps(written, ensure_ascii=False, indent=1) + "\n").encode()
 
@@ -188,7 +188,7 @@ class State:
                     )
                     for one, missing in read.fields("missing")
                 },
-                rename=read.texts("rename"),
+                to_rename=read.texts("rename"),
             )
         except (ValueError, KeyError, TypeError, RecursionError) as wrong:
             raise StateUnreadable from wrong

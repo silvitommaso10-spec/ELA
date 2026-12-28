@@ -156,10 +156,10 @@ async def forget(memory: MemoryId, body: MemoryForgetIn, ela: ElaDep) -> MemoryF
 
 @router.post("/memory/absent")
 async def answer_the_absent(body: MemoryAbsentIn, ela: ElaDep) -> MemoryForgottenOut:
-    """What is missing from the files: taken away on purpose, or by mistake."""
+    """What was shown as missing from the files: taken away on purpose, or by mistake."""
     if body.do == memory_words.FORGET:
-        return _forgotten(await ela.memory.forget_absent())
-    await ela.memory.put_back_absent()
+        return _forgotten(await ela.memory.forget_absent(body.ids))
+    await ela.memory.put_back_absent(body.ids)
     return MemoryForgottenOut(left_in=())
 
 
@@ -170,7 +170,7 @@ async def open_the_folder(request: Request, ela: ElaDep) -> MemoryFolderOut:
     return MemoryFolderOut(folder=str(await ela.memory.open()))
 
 
-@router.post("/memory/start-over")
+@router.post("/memory/anew")
 async def start_over(request: Request, ela: ElaDep) -> MemoryFolderOut:
     """A new memory, where the folder of the old one is not there any more."""
     _only_here(request)

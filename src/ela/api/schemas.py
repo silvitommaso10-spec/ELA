@@ -2628,11 +2628,13 @@ class MemoryCorrectIn(MemoryForgetIn):
 
 
 class MemoryAbsentIn(BaseModel):
-    """What to do of everything that is missing."""
+    """What to do of what is missing: ``ids`` is what was shown to who answers, and nothing else is
+    touched."""
 
     model_config = ConfigDict(extra="forbid")
 
     do: Literal["forget", "put back"]
+    ids: Annotated[tuple[str, ...], Field(min_length=1)]
 
 
 class MemoryForgottenOut(BaseModel):

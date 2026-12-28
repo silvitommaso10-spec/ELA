@@ -12,8 +12,8 @@ import pytest
 
 from ela.api import create_app
 from ela.cli import client
-from ela.cli.errors import REFUSED
-from ela.composition import Settings, build
+from ela.cli.errors import CONFIGURATION, REFUSED
+from ela.composition import Ela, Settings, build
 from ela.testing.fakes import FakeClock, FakePower
 from tests.cli.support import Cli, LoopTransport
 from tests.composition.support import create_schema, database_url, declare
@@ -27,12 +27,19 @@ class Remembering:
     """The command line, the folder it opens, and what was shown."""
 
     cli: Cli
+    ela: Ela
     folder: Path
     shown: list[Path]
 
     def write(self, *lines: str) -> None:
         with (self.folder / GUSTI).open("a", encoding="utf-8") as opened:
             opened.writelines(f"\n- {line}\n" for line in lines)
+
+    async def lose(self, saved: str) -> None:
+        """While ELA is off an editor left open saves what it had, and then ELA starts."""
+        await self.ela.memory.close()
+        (self.folder / GUSTI).write_text(saved, encoding="utf-8")
+        await self.ela.memory.begin()
 
     async def id_of(self, words: str) -> str:
         found = await self.cli("memory", "search", words, "--json")
@@ -59,7 +66,7 @@ async def memory(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> AsyncIterat
     )
     try:
         async with application.router.lifespan_context(application):
-            yield Remembering(Cli(transport), settings.memory_dir, shown)
+            yield Remembering(Cli(transport), ela, settings.memory_dir, shown)
     finally:
         await ela.aclose()
 
@@ -119,3 +126,76 @@ async def test_what_is_missing_is_shown_and_answered(memory: Remembering) -> Non
     (memory.folder / GUSTI).unlink()
     assert (await memory.cli("memory", "missing", "--forget", "--confirm")).exit_code == 0
     assert "nothing is missing" in (await memory.cli("memory", "missing")).output
+
+
+async def test_a_new_one_is_begun_only_with_a_yes_and_only_where_the_old_one_is_gone(
+    memory: Remembering,
+) -> None:
+    await memory.cli("memory", "open")
+    assert (await memory.cli("memory", "anew", "--confirm")).exit_code == REFUSED  # it is there
+    memory.folder.rename(memory.folder.with_name("altrove"))
+    asked = await memory.cli("memory", "anew")
+    assert asked.exit_code == REFUSED
+    assert "put it back where it was" in asked.output
+    assert not memory.folder.exists()
+    assert (await memory.cli("memory", "anew", "--confirm")).exit_code == 0
+    assert (memory.folder / GUSTI).exists()
+
+
+async def test_one_topic_is_listed_by_its_id(memory: Remembering) -> None:
+    await memory.cli("memory", "open")
+    memory.write(PHRASE)
+    whole = json.loads((await memory.cli("memory", "list", "--json")).output)
+    ((gusti,),) = [[one["id"] for one in whole["topics"] if one["file"] == GUSTI]]
+    inside = await memory.cli("memory", "list", gusti)
+    assert PHRASE in inside.output
+    assert "Gusti" not in inside.output.split("\n", 1)[0]
+    assert (await memory.cli("memory", "list", "zzzz")).exit_code == REFUSED
+
+
+async def test_what_is_in_the_files_and_not_used_is_said_with_its_line(memory: Remembering) -> None:
+    await memory.cli("memory", "open")
+    memory.write("La carta è 4111 1111 1111 1111.", PHRASE)
+    identifier = await memory.id_of("odia")
+    (memory.folder / "copia.txt").write_bytes((memory.folder / GUSTI).read_bytes())
+    said = (await memory.cli("memory", "list")).output
+    assert f"{GUSTI}:3:" in said and "4111" not in said
+    gone = await memory.cli("memory", "forget", identifier, "--confirm")
+    assert "copia.txt" in gone.output
+
+
+@pytest.mark.parametrize(("answer", "code"), [("s", 0), ("", REFUSED), ("n", REFUSED)])
+async def test_in_a_terminal_the_question_is_asked_and_only_a_yes_forgets(
+    memory: Remembering, monkeypatch: pytest.MonkeyPatch, answer: str, code: int
+) -> None:
+    from ela.cli import memory as commands
+
+    await memory.cli("memory", "open")
+    memory.write(PHRASE)
+    identifier = await memory.id_of("odia")
+    monkeypatch.setattr(commands, "in_a_terminal", lambda: True)
+    asked = await memory.cli("memory", "forget", identifier, input=f"{answer}\n")
+    assert asked.exit_code == code
+    assert PHRASE in asked.output and commands.OUT_OF_REACH in asked.output
+    still = PHRASE in (memory.folder / GUSTI).read_text(encoding="utf-8")
+    assert still is (code == REFUSED)
+
+
+async def test_two_answers_together_are_none(memory: Remembering) -> None:
+    refused = await memory.cli("memory", "missing", "--forget", "--put-back")
+    assert refused.exit_code == CONFIGURATION
+
+
+async def test_a_correction_ela_lost_the_words_of_is_said_again(memory: Remembering) -> None:
+    """The Terminal finds by itself that there is nothing to give back of what was read."""
+    await memory.cli("memory", "open")
+    memory.write(PHRASE)
+    identifier = await memory.id_of("odia")
+    old = (memory.folder / GUSTI).read_text(encoding="utf-8")
+    await memory.cli("memory", "correct", identifier, "Ama il coriandolo.")
+    await memory.lose(old)
+    said = json.loads((await memory.cli("memory", "list", "--json")).output)["strange"]
+    assert [one["id"] for one in said] == [identifier]
+    again = await memory.cli("memory", "correct", identifier, "Ama il coriandolo.")
+    assert again.exit_code == 0, again.output
+    assert "Ama il coriandolo." in (memory.folder / GUSTI).read_text(encoding="utf-8")

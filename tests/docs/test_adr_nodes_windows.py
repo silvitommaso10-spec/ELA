@@ -202,8 +202,9 @@ LATER_WIRE_ADRS = (
     ROOT / "docs" / "adr" / "0062-policies.md",
     ROOT / "docs" / "adr" / "0063-browser-with-your-accounts.md",
     ROOT / "docs" / "adr" / "0084-a-project-from-a-sentence-to-its-last-stage.md",
+    ROOT / "docs" / "adr" / "0087-the-memory-in-the-files-of-the-person.md",
 )
-"""The ADRs after this one that add codes to ``WireCode`` (M13.12, M13.9, M14.7): an ADR is
+"""The ADRs after this one that add codes to ``WireCode`` (M13.12, M13.9, M14.7, M15.4): an ADR is
 immutable, so the seventeen stay counted here, and a code added later lives in the ADR that added
 it."""
 
@@ -329,6 +330,7 @@ def test_the_conseguenze_count_what_the_tree_has_today() -> None:
                 ADR_PATH.with_name("0083-a-session-works-on-a-project.md"),
                 ADR_PATH.with_name("0084-a-project-from-a-sentence-to-its-last-stage.md"),
                 ADR_PATH.with_name("0085-the-work-goes-to-github.md"),
+                ADR_PATH.with_name("0087-the-memory-in-the-files-of-the-person.md"),
             )
         )
         == 25

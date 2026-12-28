@@ -494,7 +494,7 @@ class _Settling:
     ) -> tuple[str, list[Head | Gap | Strange | Entry | Stopped]]:
         """The name of a topic, and its page without the line it was read from."""
         base = PurePosixPath(page.file)
-        if topic in self.state.rename:
+        if topic in self.state.to_rename:
             return FIXED.get(base.name, f"Argomento {topic}"), parts
         if page.head is not None:
             return page.head.name, parts
@@ -514,7 +514,7 @@ class _Settling:
         """The files whose name has a word of something forgotten: before anything else, because
         what is written next goes by name."""
         renames = []
-        for topic in self.state.rename:
+        for topic in self.state.to_rename:
             sheet = self.sheets.get(topic)
             if sheet is None or not self.writes:
                 continue
@@ -852,7 +852,7 @@ class _Settling:
             known=self.known,
             topics=topics,
             missing=self.missing,
-            rename=() if self.writes else self.state.rename,
+            to_rename=() if self.writes else self.state.to_rename,
         )
         return Settled(
             renames=(),

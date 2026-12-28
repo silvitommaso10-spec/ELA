@@ -92,6 +92,7 @@ cambia, si scrive un nuovo ADR che sostituisce il precedente.
 | [0083](0083-a-session-works-on-a-project.md) | Una sessione lavora su un progetto, dentro i recinti del kernel | Proposta |
 | [0084](0084-a-project-from-a-sentence-to-its-last-stage.md) | Un progetto, dalla frase all'ultima tappa: i fatti, i due sì, il controllo | Proposta |
 | [0085](0085-the-work-goes-to-github.md) | Il lavoro di un progetto va su GitHub: una chiave, un branch, e un sì | Proposta |
+| [0087](0087-the-memory-in-the-files-of-the-person.md) | La memoria sta in file della persona: chi li scrive è uno solo, la sua mano vince, e ciò che dimentica non torna | Proposta |
 | [0090](0090-a-yes-that-really-expires.md) | Un sì che scade davvero: la durata dalla risposta, la domanda che torna dice perché, il modello di una sessione guidata | Accettata |
 | [0094](0094-the-tests-wait-for-an-event.md) | Le ventidue attese aspettano un evento, e un test della finestra che cade finisce e dice perché | Accettata |
 

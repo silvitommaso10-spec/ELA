@@ -1190,6 +1190,59 @@ WRITING_CALLS = frozenset(
 )
 SHUTIL = "shutil"
 
+# Rules 83, 84, 85 and 86 (M15.4, ADR 0087): what ELA remembers of the person who uses it. Who may
+# ask for it, by path; how the composed ELA calls it; the package, and the one module of it that
+# writes the files; the ports it is given; who makes the one room and its one adapter; and what
+# would keep a word of it somewhere else.
+MEMORY_PACKAGE = f"{ROOT_PACKAGE}.memory"
+MEMORY_DIR = "memory"
+MEMORY_OF_ELA = "memory"
+MEMORY_READERS = frozenset(
+    {
+        Path("composition") / "root.py",
+        Path("api") / "app.py",
+        Path("api") / "schemas.py",
+        Path("api") / "memory.py",
+        Path("api") / "memory_words.py",
+        Path("api") / "console_memory.py",
+    }
+)
+MEMORY_PORTS = frozenset(
+    f"{ROOT_PACKAGE}.ports.{name}"
+    for name in (
+        "Clock",
+        "FileStamp",
+        "IdGenerator",
+        "KnownMemory",
+        "MemoryFiles",
+        "MemoryIdentity",
+    )
+)
+MEMORY_WRITER = Path(MEMORY_DIR) / "book.py"
+MEMORY_WRITES = frozenset({"make", "put", "exchange", "rename", "remove"})
+MEMORY_MADE_ONCE = frozenset({"DiskMemoryFiles", "MemoryRoom"})
+MEMORY_MAKERS = frozenset(
+    {
+        Path("composition") / "root.py",
+        Path("infrastructure") / "machine" / "__init__.py",
+        Path(MEMORY_DIR) / "__init__.py",
+    }
+)
+KEEPERS_OF_WORDS = frozenset(
+    {
+        "AuditEvent",
+        "AuditLog",
+        "audit",
+        "engine",
+        "getLogger",
+        "logger",
+        "logging",
+        "print",
+        "repository",
+        "warnings",
+    }
+)
+
 
 @dataclass(frozen=True)
 class Violation:
@@ -3404,6 +3457,109 @@ def check_what_a_step_says_of_github_is_only_compared(pkg_root: Path) -> list[Vi
     return found
 
 
+def check_the_memory_has_named_readers(pkg_root: Path) -> list[Violation]:
+    """Rule 83: what ELA remembers of the person is asked for by the modules that are named, and by
+    no other (M15.4, ADR 0087 §8).
+
+    **Closed world**, so it holds what the rule is for: who decides a permission — the Guardian, the
+    questions, the policies — does not read the memory, and a sentence somebody wrote in it can make
+    no answer wider. Reported outside :data:`MEMORY_READERS` and the package itself: an import of
+    :data:`MEMORY_PACKAGE`, and the memory of the composed ELA, ``ela.memory``. A new reader enters
+    that list in the open, with its reason in an ADR.
+
+    What it does not see: ``getattr``, a memory handed on under another name.
+    """
+    rule = "the-memory-has-named-readers"
+    found: list[Violation] = []
+    for path in _source_files(pkg_root):
+        where, name = path.relative_to(pkg_root), module_name(path, pkg_root)
+        if where in MEMORY_READERS or where.parts[0] == MEMORY_DIR:
+            continue
+        found.extend(
+            Violation(rule, name, imported, line)
+            for imported, line in imported_modules(path, pkg_root)
+            if _is_within(imported, MEMORY_PACKAGE)
+        )
+        found.extend(
+            Violation(rule, name, MEMORY_PACKAGE, node.lineno)
+            for node in walked(parsed(path))
+            if isinstance(node, ast.Attribute)
+            and node.attr == MEMORY_OF_ELA
+            and _last_name(node.value) == ROOT_PACKAGE
+        )
+    return found
+
+
+def check_the_memory_asks_nobody(pkg_root: Path) -> list[Violation]:
+    """Rule 84: ``ela.memory`` imports the standard library, itself and the ports it is given
+    (M15.4, ADR 0087 §8).
+
+    Not ``ela.context``, whose rules are its own; not a provider, not the room of the tasks, and of
+    ``ela.ports`` only :data:`MEMORY_PORTS`: with no audit log and no repository in its hands, it
+    has nowhere to leave a word but the files.
+    """
+    return _violations(
+        "the-memory-asks-nobody",
+        _source_files(pkg_root / MEMORY_DIR),
+        pkg_root,
+        lambda imported: (
+            imported.split(".")[0] not in STDLIB
+            and not _is_within(imported, MEMORY_PACKAGE)
+            and imported not in MEMORY_PORTS
+        ),
+    )
+
+
+def check_one_hand_writes_the_memory(pkg_root: Path) -> list[Violation]:
+    """Rule 85: one module writes the files of the memory, and one object of ELA's holds them
+    (M15.4, ADR 0087 §4).
+
+    Two hands of ELA's on the same file would each take what the other wrote for a correction of the
+    person's. Reported: one of :data:`MEMORY_WRITES`, called or only taken, in the package outside
+    :data:`MEMORY_WRITER`; and one of :data:`MEMORY_MADE_ONCE` — the adapter of the folder and the
+    room with its lock — named outside :data:`MEMORY_MAKERS`.
+    """
+    rule = "one-hand-writes-the-memory"
+    found: list[Violation] = []
+    for path in _source_files(pkg_root):
+        where, name = path.relative_to(pkg_root), module_name(path, pkg_root)
+        if where.parts[0] == MEMORY_DIR and where != MEMORY_WRITER:
+            found.extend(
+                Violation(rule, name, f".{node.attr}", node.lineno)
+                for node in walked(parsed(path))
+                if isinstance(node, ast.Attribute) and node.attr in MEMORY_WRITES
+            )
+        if where not in MEMORY_MAKERS:
+            found.extend(
+                Violation(rule, name, made, 0) for made in sorted(_named(path) & MEMORY_MADE_ONCE)
+            )
+    return found
+
+
+def check_the_memory_leaves_no_word_elsewhere(pkg_root: Path) -> list[Violation]:
+    """Rule 86: nothing that handles the words of a memory names a log, the audit or the database
+    (M15.4, ADR 0087 §8).
+
+    The package, and the modules of the API that carry :data:`MEMORY_OF_ELA` in their name: the
+    routes, the two surfaces, their words. ``tests/api/test_memory.py`` does every gesture and looks
+    for the words in every byte of the database and of the log; this is the line somebody writes one
+    day in a branch that test does not walk.
+    """
+    rule = "the-memory-leaves-no-word-elsewhere"
+    found: list[Violation] = []
+    for path in _source_files(pkg_root):
+        where = path.relative_to(pkg_root)
+        if where.parts[0] != MEMORY_DIR and MEMORY_OF_ELA not in where.stem:
+            continue
+        if where.parts[0] not in (MEMORY_DIR, API_DIR):
+            continue
+        name = module_name(path, pkg_root)
+        found.extend(
+            Violation(rule, name, keeper, 0) for keeper in sorted(_named(path) & KEEPERS_OF_WORDS)
+        )
+    return found
+
+
 def _places_spilled(
     rule: str, name: str, function: ast.FunctionDef | ast.AsyncFunctionDef
 ) -> Iterator[Violation]:
@@ -5342,6 +5498,10 @@ RULES: dict[str, Rule] = {
     "what-a-step-says-of-github-is-only-compared": (
         check_what_a_step_says_of_github_is_only_compared
     ),
+    "the-memory-has-named-readers": check_the_memory_has_named_readers,
+    "the-memory-asks-nobody": check_the_memory_asks_nobody,
+    "one-hand-writes-the-memory": check_one_hand_writes_the_memory,
+    "the-memory-leaves-no-word-elsewhere": check_the_memory_leaves_no_word_elsewhere,
 }
 
 
@@ -6039,6 +6199,57 @@ CONSTANTS: tuple[Constant, ...] = (
     Constant("what-a-step-says-of-github-is-only-compared", "NAME_OF_THE_PLACES", DETECTOR),
     Constant(
         "what-a-step-says-of-github-is-only-compared",
+        "ROOT_PACKAGE",
+        SUBJECT,
+        why=INEVITABLE,
+        reason=_THE_PACKAGE_ITSELF,
+    ),
+    # the-memory-has-named-readers (rule 83, M15.4)
+    Constant("the-memory-has-named-readers", "MEMORY_PACKAGE", DETECTOR),
+    Constant("the-memory-has-named-readers", "MEMORY_OF_ELA", DETECTOR),
+    Constant(
+        "the-memory-has-named-readers", "MEMORY_READERS", EXEMPTION, by=EACH, adr="ADR 0087 §8"
+    ),
+    Constant("the-memory-has-named-readers", "MEMORY_DIR", EXEMPTION, by=WHOLE, adr="ADR 0087 §8"),
+    Constant(
+        "the-memory-has-named-readers",
+        "ROOT_PACKAGE",
+        SUBJECT,
+        why=INEVITABLE,
+        reason=_THE_PACKAGE_ITSELF,
+    ),
+    # the-memory-asks-nobody (rule 84, M15.4)
+    Constant("the-memory-asks-nobody", "MEMORY_DIR", DETECTOR),
+    Constant("the-memory-asks-nobody", "MEMORY_PACKAGE", EXEMPTION, by=WHOLE, adr="ADR 0087 §8"),
+    Constant("the-memory-asks-nobody", "MEMORY_PORTS", EXEMPTION, by=EACH, adr="ADR 0087 §8"),
+    Constant("the-memory-asks-nobody", "STDLIB", EXEMPTION, by=WHOLE, adr="ADR 0087 §8"),
+    Constant(
+        "the-memory-asks-nobody",
+        "ROOT_PACKAGE",
+        SUBJECT,
+        why=INEVITABLE,
+        reason=_THE_PACKAGE_ITSELF,
+    ),
+    # one-hand-writes-the-memory (rule 85, M15.4)
+    Constant("one-hand-writes-the-memory", "MEMORY_DIR", DETECTOR),
+    Constant("one-hand-writes-the-memory", "MEMORY_WRITER", EXEMPTION, by=WHOLE, adr="ADR 0087 §4"),
+    Constant("one-hand-writes-the-memory", "MEMORY_WRITES", DETECTOR),
+    Constant("one-hand-writes-the-memory", "MEMORY_MADE_ONCE", DETECTOR),
+    Constant("one-hand-writes-the-memory", "MEMORY_MAKERS", EXEMPTION, by=EACH, adr="ADR 0087 §4"),
+    Constant(
+        "one-hand-writes-the-memory",
+        "ROOT_PACKAGE",
+        SUBJECT,
+        why=INEVITABLE,
+        reason=_THE_PACKAGE_ITSELF,
+    ),
+    # the-memory-leaves-no-word-elsewhere (rule 86, M15.4)
+    Constant("the-memory-leaves-no-word-elsewhere", "MEMORY_DIR", DETECTOR),
+    Constant("the-memory-leaves-no-word-elsewhere", "MEMORY_OF_ELA", DETECTOR),
+    Constant("the-memory-leaves-no-word-elsewhere", "API_DIR", DETECTOR),
+    Constant("the-memory-leaves-no-word-elsewhere", "KEEPERS_OF_WORDS", DETECTOR),
+    Constant(
+        "the-memory-leaves-no-word-elsewhere",
         "ROOT_PACKAGE",
         SUBJECT,
         why=INEVITABLE,

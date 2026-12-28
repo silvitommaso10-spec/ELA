@@ -542,7 +542,7 @@ class Book:
     def _forget(self, ids: Collection[str]) -> None:
         held = self._held
         gone = set(ids)
-        names: dict[str, None] = dict.fromkeys(held.state.rename)
+        names: dict[str, None] = dict.fromkeys(held.state.to_rename)
         for one in ids:
             if one in held.last:
                 names |= dict.fromkeys(topics_named_by(held.last[one], self._settled.topics))
@@ -555,7 +555,7 @@ class Book:
                 forgotten=state.forgotten | gone,
                 known={one: known for one, known in state.known.items() if one not in gone},
                 missing={one: left for one, left in state.missing.items() if one not in gone},
-                rename=tuple(names),
+                to_rename=tuple(names),
             )
         )
         for one in ids:

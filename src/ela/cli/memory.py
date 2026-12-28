@@ -36,6 +36,11 @@ OUT_OF_REACH: Final = (
     "What it does not reach: what already left ELA, the copies of the folder somebody made, and "
     "the same thing written again."
 )
+ANEW: Final = (
+    "If the folder was only moved, put it back where it was: ELA opens it again. A new memory "
+    "knows nothing of the old one, and if that folder comes back later ELA does not open it."
+)
+UNTOUCHED: Final = "nothing was begun: run it again with --confirm, or in a terminal, to say yes"
 NOTHING_MISSING: Final = "nothing is missing"
 NO_WORDS: Final = "a memory ELA has not the words of any more"
 
@@ -160,14 +165,14 @@ def show(memory: Identifier, as_json: Json = False) -> None:
 # The gestures -----------------------------------------------------------------------------------
 
 
-def _said_yes(question: str, confirm: bool) -> None:
+def _said_yes(question: str, confirm: bool, otherwise: str = KEPT) -> None:
     """Go on only with a yes: whoever wrote a script is told that nothing was done."""
     if confirm:
         return
     if not in_a_terminal():
-        fail(REFUSED, KEPT)
+        fail(REFUSED, otherwise)
     if typer.prompt(question, default="", show_default=False).strip().casefold() not in YES:
-        fail(REFUSED, KEPT)
+        fail(REFUSED, otherwise)
 
 
 def _seen(api: client.ElaClient, memory: str) -> str:
@@ -220,6 +225,17 @@ def open_() -> None:
     typer.echo(f"the memory is in {payload['folder']}\n{ONE_PLACE}")
 
 
+@app.command("anew")
+@handled
+def anew(confirm: Confirm = False) -> None:
+    """A new memory, empty, in the place of one whose folder is not there any more."""
+    typer.echo(ANEW)
+    _said_yes("Begin a new one? (s/N)", confirm, UNTOUCHED)
+    with client.connect() as api:
+        payload = api.post(_at("anew"))
+    typer.echo(f"a new memory is in {payload['folder']}\n{ONE_PLACE}")
+
+
 def _missing(absent: Sequence[Mapping[str, Any]]) -> str:
     if not absent:
         return NOTHING_MISSING
@@ -252,9 +268,10 @@ def missing(
         emit(absent, as_json, _missing(absent))
         if not absent or not (forget or put_back):
             return
+        shown = [one["id"] for one in absent]
         if forget:
             _said_yes("Forget them all? (s/N)", confirm)
-            typer.echo(_left(api.post(_at("absent"), {"do": "forget"})["left_in"]))
+            typer.echo(_left(api.post(_at("absent"), {"do": "forget", "ids": shown})["left_in"]))
             return
-        api.post(_at("absent"), {"do": "put back"})
+        api.post(_at("absent"), {"do": "put back", "ids": shown})
     typer.echo("they are back in the files")

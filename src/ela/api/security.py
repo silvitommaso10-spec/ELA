@@ -230,7 +230,7 @@ CONSOLE_ROUTES: Final = frozenset(
         ("POST", "/console/memory/forget"),
         ("POST", "/console/memory/back"),
         ("POST", "/console/memory/open"),
-        ("POST", "/console/memory/start-over"),
+        ("POST", "/console/memory/anew"),
     }
 )
 """What the console's cookie may call: literal pairs, for the reason of :data:`COMPANION_ROUTES`.

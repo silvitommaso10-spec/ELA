@@ -138,7 +138,7 @@ async def memory_open(request: Request, ela: ElaDep) -> Response:
     return _to("/console/memory")
 
 
-@router.post("/memory/start-over")
+@router.post("/memory/anew")
 async def memory_start_over(request: Request, ela: ElaDep) -> Response:
     await start_over(request, ela)
     return _to("/console/memory")
