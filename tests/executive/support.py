@@ -64,7 +64,7 @@ from ela.domain import (
 )
 from ela.executive import Assignments, Execution, Executor, TaskRunner
 from ela.executive.pages import PageRoom
-from ela.permissions import PermissionGuardian
+from ela.permissions import DEFAULT_AUTHORIZATION_TTL, PermissionGuardian
 from ela.ports import (
     ApprovalStore,
     AssignmentStore,
@@ -685,6 +685,8 @@ def world(
             ends=engine.stop_signal,
             stopping=asyncio.Event(),
             clock=clock,
+            # The executor's own, as the composition hands it to the two (M4.3b, ADR 0090).
+            authorization_ttl=executor_options.get("authorization_ttl", DEFAULT_AUTHORIZATION_TTL),
         )
         if pages
         else None

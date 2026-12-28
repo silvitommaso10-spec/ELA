@@ -312,6 +312,7 @@ async def room_over(
         ends=lambda task: ends.setdefault(task, asyncio.Event()),
         stopping=stopping,
         clock=CLOCK,
+        authorization_ttl=timedelta(hours=1),
         wait=never,
     )
     return room, ends, stopping
