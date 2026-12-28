@@ -166,8 +166,8 @@ def test_a_dash_by_itself_is_not_a_phrase(line: str) -> None:
     ("text", "why", "line"),
     [
         ("\nUna riga.\nE un'altra.\n", "sono più righe attaccate", 2),
-        ("\n> Una citazione.\n", "non è una riga da sola", 2),
-        ("\nUn titolo\n- Una frase.\n", "non è una riga da sola", 2),
+        ("\n> Una citazione.\n", "non è scritto come un ricordo", 2),
+        ("\nUn titolo\n- Una frase.\n", "non è scritto come un ricordo", 2),
         ("\n- Una frase.\ndetto da te il 2026-12-20 · per sempre · lo so\n", "le righe sotto", 2),
         ("\n\n```\ncodice\n```\n", "è un riquadro di codice", 3),
         ("\n```\ncodice mai chiuso\n", "è un riquadro di codice", 2),

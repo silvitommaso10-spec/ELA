@@ -70,11 +70,11 @@ class MemoryNotLocalError(ApiError):
 
 @contextmanager
 def _asked(identifier: str) -> Iterator[None]:
-    """An id of nothing is what it is on every other route."""
+    """An id of nothing is what it is on every other route, also where there is no memory yet."""
     try:
         yield
     except MemoryRefused as refused:
-        if refused.code is Refusal.UNKNOWN:
+        if refused.code in (Refusal.UNKNOWN, Refusal.NOT_YET):
             raise NotFoundError("memory", identifier) from refused
         raise
 

@@ -73,7 +73,8 @@ FIXED: Final[Mapping[str, str]] = {
 """The topics every memory is born with. Their names are ELA's: no «dimentica» changes them."""
 MOST_AT_ONCE: Final = 3
 """More blocks than these taken away together may be a mistake: ELA asks. A choice, not a measure,
-and so is half of a file."""
+and so is half of a file — **from two blocks**: one alone is a gesture, also where it was the only
+one of its file, because at the beginning every topic is small."""
 MOST_NAME: Final = 200
 """Bytes. On the disks ELA knows a name has at most 255."""
 _NEUTRAL: Final = "argomento-"
@@ -271,7 +272,8 @@ def _looked_at(
     )
     for one in fields:
         if form := form_of_a_secret(one, has_a_key):
-            return Stopped(part.raw, part.line, f"ha la forma di un segreto: {form}")
+            why = f"ha la forma di un segreto ({form}): la memoria non ne tiene, mettilo nel vault"
+            return Stopped(part.raw, part.line, why)
     return part
 
 
@@ -924,7 +926,7 @@ class _Settling:
                 or sheet.undated
                 or known.since > sheet.had  # taken away by nobody, and ELA has not its words
                 or len(newly) > MOST_AT_ONCE
-                or by_topic[known.topic] * 2 >= sizes[known.topic]
+                or (by_topic[known.topic] > 1 and by_topic[known.topic] * 2 >= sizes[known.topic])
             )
             words = self.last.get(identifier)
             names = topics_named_by(words, topics) if words else ()

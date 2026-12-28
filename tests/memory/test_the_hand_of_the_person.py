@@ -519,7 +519,7 @@ def test_a_file_saved_over_another_is_the_topic_it_says(world: World) -> None:
     assert set(world.used()) == {FIVE[0], FIVE[1]}
     (where,) = [one.file for one in world.book.in_use() if one.memory.phrase == FIVE[1]]
     assert where.startswith("argomento-")
-    known = world.remember("Un argomento da evitare è la politica.")
+    known = world.remember("Un argomento da evitare è la politica.", name=where)
     said = world.book.one(known["Un argomento da evitare è la politica."].id, NOON)
     assert said.named == ()  # a name of ELA's, and it says nothing of anybody
 

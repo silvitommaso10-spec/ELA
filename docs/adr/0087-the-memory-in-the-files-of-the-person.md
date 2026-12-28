@@ -56,7 +56,8 @@ anche quando rimette a posto un salvataggio vecchio.**
   salvataggio da un editor vecchio non è una correzione. Dimenticare cancella la chiave.
 - **Un file a cui manca la prima riga non dice quanto è vecchio**: vale come vecchio per ciò che ridice, e ciò che gli manca ELA lo chiede.
 - **Un blocco tolto è un «dimentica» dopo dieci minuti**, contati da quando ELA se ne accorge, e scritti: un riavvio non li ricomincia. Più di tre insieme,
-  o metà di un file, o un file intero, possono essere un errore: ELA non li usa e chiede. Sono due scelte, non due misure.
+  o metà di un file, o un file intero, possono essere un errore: ELA non li usa e chiede. Sono due scelte, non due misure. **La metà conta da due blocchi
+  in su**: uno solo è un gesto anche dove era l'unico, perché all'inizio ogni argomento è piccolo, e la domanda arriverebbe quasi sempre.
 - **Un blocco che sta in due file si usa una volta e si mostra**: quale dei due vada via lo dice la persona, perché chi incolla e poi taglia passa di lì. ELA
   toglie da sola solo quello che un editor riporta nel file da cui il blocco era uscito, se l'aveva aperto prima: di ogni spostamento tiene la versione.
 - **Una frase di prima in un file che nessuno ha toccato non è una correzione**, nemmeno se quella giusta per un momento non si legge.
@@ -229,6 +230,8 @@ middleware **sei**. **`ela.memory` è il diciottesimo di `CRITICAL_PACKAGES`**.
 - **Due editor aperti insieme si coprono fra loro**: la riga che uno aggiunge manca dal salvataggio dell'altro, e per ELA è tolta, a meno che l'altro non fosse
   aperto da prima del primo. Si vede nella vista per dieci minuti, prima di sparire. Ciò che ELA non capiva, e che un salvataggio vecchio ha coperto, non
   torna.
+- **Un salvataggio tagliato a metà e mai finito**, in un file con uno o due ricordi, dopo dieci minuti ne perde uno: per ELA è un blocco solo, tolto. La
+  vista lo dice in quel tempo.
 - **Un «dimentica» e un salvataggio nello stesso istante**: una frase cambiata fra lo sguardo di ELA e la sua scrittura va via con il suo blocco.
 - **«Dimentica» dice dove il blocco è rimasto solo per i file che ha potuto aprire.**
 - **Una copia che un editor lascia accanto** (`gusti.md~`) tiene gli id: finché c'è, un blocco tolto da `gusti.md` non manca, e la vista dice dov'è.

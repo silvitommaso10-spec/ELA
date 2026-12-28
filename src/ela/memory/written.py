@@ -71,7 +71,10 @@ _BLANK: Final = frozenset(
 
 _NOT_ONE_LINE: Final = "le righe sotto la frase non sono quelle che ELA conosce"
 _TOGETHER: Final = "sono più righe attaccate: ELA non sa se è una cosa o più d'una"
-_NOT_A_SENTENCE: Final = "non è una riga da sola né un punto di un elenco"
+_NOT_A_SENTENCE: Final = (
+    "non è scritto come un ricordo, che comincia con «- » oppure è una riga da sola, con una "
+    "parola all'inizio e senza «:» in fondo"
+)
 _CODE: Final = "è un riquadro di codice"
 _EMPTY: Final = "è un punto senza niente dentro"
 _LONG: Final = f"è più lunga di {PHRASE_MOST} caratteri"
