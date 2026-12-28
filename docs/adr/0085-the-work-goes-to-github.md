@@ -217,8 +217,10 @@ aveva già mandato, perché là può non esserci più. Se là c'è già il commi
 
 Ognuna ha due strade, e un bottone per ognuna: riprovare, o andare avanti senza GitHub; andare avanti senza quei controlli, o guardarli ancora. **Sono per ELA, e la sessione non le sente.** Qualunque altra cosa si scriva sono parole per la sessione, e nel posto delle parole una delle due strade è rifiutata: un modo di dire «senza» non si indovina. **Quando ogni tappa è fatta una sessione che legga non c'è**: allora le parole sono rifiutate, il loro posto sulla pagina non c'è, e ELA dice di chiedere un cambiamento.
 
-**Le parole della pull request sono di ELA** (decisione 161): quante tappe sono finite, a che ora, e che il merge lo fa una persona. Nessuna parola del progetto o di una sessione, nemmeno il nome: su GitHub una chiocciola chiama qualcuno, e «fixes» chiude una cosa di qualcun altro. **Il titolo comincia con «[in lavoro]»** finché non
+**Le parole della pull request sono di ELA** (decisione 161): quante tappe sono finite, a che ora, se il lavoro va avanti o a quale commit c'è il sì, e che il merge lo fa una persona. Nessuna parola del progetto o di una sessione, nemmeno il nome: su GitHub una chiocciola chiama qualcuno, e «fixes» chiude una cosa di qualcun altro. **Il titolo comincia con «[in lavoro]»** finché non
 c'è il sì di §9; la bozza di GitHub non c'è, sui repository privati del piano gratuito.
+
+**Chi dice sì legge prima il titolo e il testo che escono, per intero** (222): nella domanda, per tutti e tre i gesti che li scrivono — quando ELA apre la pull request, quando toglie «[in lavoro]» e quando lo rimette —, e sulla pagina del sì di §9. Vengono dalla stessa funzione che li scrive, e sono fra ciò a cui il sì è legato: se cambiano, quel sì non vale. **Dell'ora la domanda dice che è quella in cui ELA scrive**, perché un minuto che passa non faccia cadere un sì. Una policy non ha una domanda: quelle parole si leggono poi su GitHub.
 
 ### 7. Quali workflow partono
 
@@ -255,7 +257,7 @@ pull request se viene dopo, perché è quella che fa partire una parte dei contr
 ### 9. Il sì a tutto il lavoro, e il merge
 
 **È un gesto del Mac, ed è a un commit** (decisione 163): il diff intero, dall'inizio **a quel commit e non all'ultimo che ha passato il controllo**, si legge tutto, e il sì sta sotto, con accanto che cosa hanno detto i controlli di là: alla fine un loro no non ferma più niente, e chi dice sì lo legge. Si può dire quando ogni tappa è chiusa e quel commit
-è là. ELA toglie «[in lavoro]» dal titolo, e nient'altro. **Un lavoro nuovo dopo lo rimette, prima di uscire**: il sì era a quello di prima. **«Hai detto di sì» ELA lo dice solo del commit a cui era**, mai perché il titolo sembra finito.
+è là. ELA toglie «[in lavoro]» dal titolo e **riscrive il testo**, che dice: «La persona che l'ha chiesto ha detto di sì a tutto il lavoro, fino al commit …». **Dice ciò che ELA sa**: che il sì c'è, e a quale commit. Che il diff sia stato letto tutto non lo sa, e di un file lungo o binario il diff non mostra tutto. La pagina del sì e la domanda mostrano quelle parole prima (§6). **Un lavoro nuovo dopo lo rimette, prima di uscire**: il sì era a quello di prima. **«Hai detto di sì» ELA lo dice solo del commit a cui era**, mai perché il titolo sembra finito.
 
 **Il merge lo fa l'utente, su GitHub.** Nessuna capability lo sa fare, l'adattatore non ha una richiesta che lo faccia, e due test lo dicono. Ma **lo tiene solo ELA**: su un repository privato con il piano gratuito GitHub non protegge nessun branch, e il permesso di scrivere è lo stesso che serve per fondere.
 

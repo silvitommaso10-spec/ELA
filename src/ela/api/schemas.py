@@ -134,7 +134,7 @@ from ela.executive.notices import (
 )
 from ela.executive.remote import branch_of, on_github, sending_asked
 from ela.executive.reports import Report, SentThere, reports_of
-from ela.executive.sending import WhereItGoes
+from ela.executive.sending import WhereItGoes, words_of
 from ela.executive.standing import (
     ProjectStanding,
     StageNow,
@@ -860,7 +860,8 @@ class GitHubOut(BaseModel):
     repository was when the work was ``pushed``, and ``key_until`` when the key is over. ``says`` is
     what its checks said of that commit: only one of them is a yes. ``asks`` is the task whose
     question waits for the user, only while they can answer it, and ``approve`` the commit whose
-    whole diff waits for their yes."""
+    whole diff waits for their yes: ``approve_title`` and ``approve_text`` are what ELA would write
+    on the pull request with that yes, word for word but for the hour."""
 
     repository: str
     branch: str
@@ -880,6 +881,8 @@ class GitHubOut(BaseModel):
     key_until: datetime | None
     asks: UUID | None
     approve: str | None
+    approve_title: str | None
+    approve_text: str | None
 
     @classmethod
     def of(cls, standing: ProjectStanding) -> GitHubOut | None:
@@ -890,6 +893,8 @@ class GitHubOut(BaseModel):
         asks = needed_of(standing) is Needed.SENDING
         asked = sending_asked(standing.events) if asks else None
         number = pull.pull_request if pull else pushed.pull_request if pushed else None
+        approve = whole_to_approve(standing)
+        words = (None, None) if approve is None else words_of(standing.events, approve)
         return cls(
             repository=on.repository,
             branch=branch_of(standing.project.id),
@@ -908,7 +913,9 @@ class GitHubOut(BaseModel):
             absent=() if checked is None else checked.absent,
             key_until=None if pushed is None else pushed.key_until,
             asks=None if asked is None else asked.task_id,
-            approve=whole_to_approve(standing),
+            approve=approve,
+            approve_title=words[0],
+            approve_text=words[1],
         )
 
 

@@ -343,6 +343,12 @@ async def test_the_yes_to_the_whole_is_under_the_whole_and_to_what_it_shows(
     assert "Sì a tutto questo lavoro" in shown_ and f'value="{waits}"' in shown_
     said = markup.parse(shown_).text()
     assert "I controlli di GitHub su questo lavoro: non ci sono" in said
+    # And what ELA writes there with that yes, all of it: before the button, and not in its place.
+    github = (await shown(served, project))["github"]
+    words = [github["approve_title"], *github["approve_text"].split("\n\n")]
+    above = said[: said.index("Sì a tutto questo lavoro")]
+    assert len(words) == 4 and all(one in above for one in words)
+    assert "e ne riscrive il testo" in above
     async with iphone(served) as phone:
         away = await page(phone, "/companion/project/diff", id=project, whole="true")
         assert "Sì a tutto questo lavoro" not in away
@@ -481,6 +487,8 @@ def github(**what: Any) -> GitHubOut:
         "key_until": None,
         "asks": None,
         "approve": None,
+        "approve_title": None,
+        "approve_text": None,
     }
     return GitHubOut(**{**bare, **what})
 

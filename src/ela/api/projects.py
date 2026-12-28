@@ -309,8 +309,9 @@ async def name_the_repository(
 async def approve_the_whole(
     project: UUID, body: WholeIn, ela: ElaDep, identity: IdentityDep
 ) -> ProjectOut:
-    """**The user's yes to the whole diff**, up to one commit and to nothing after it: ELA takes the
-    word that the work goes on out of the title of the pull request. The merge is theirs."""
+    """**The user's yes to all the work**, up to one commit and to nothing after it: ELA takes the
+    word that the work goes on out of the title of the pull request, and writes its text again. The
+    merge is theirs."""
     waits = whole_to_approve(await _open(ela, project))
     if waits is None:
         raise _not_now("no whole diff waits for your yes")

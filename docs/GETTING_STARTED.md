@@ -11077,7 +11077,7 @@ una policy basterebbe
 
 <!-- prova: 5.mano -->
 ```
-Sul telefono, nella pagina iniziale, sotto «Aspettano il tuo sì», apri la domanda della pull request e tocca Sì. Lo script aspetta la tua risposta.
+Sul telefono, nella pagina iniziale, sotto «Aspettano il tuo sì», apri la domanda della pull request: dice il titolo e il testo che ELA scriverebbe là, per intero. Leggili e tocca Sì. Lo script aspetta la tua risposta.
 ```
 
 <!-- prova: 5.aspetta -->
@@ -11138,7 +11138,7 @@ il codice per «il Command Center»
 
 <!-- prova: 5.mano -->
 ```
-Nella finestra privata del Mac iscrivi il Command Center, apri Progetti, poi questo progetto, poi «leggi tutto il lavoro»: leggilo fino in fondo e premi «Sì a tutto questo lavoro».
+Nella finestra privata del Mac iscrivi il Command Center, apri Progetti, poi questo progetto, poi «leggi tutto il lavoro»: leggilo fino in fondo, con il titolo e il testo che ELA scriverebbe su GitHub, e premi «Sì a tutto questo lavoro».
 ```
 
 <!-- prova: 5.atteso -->
@@ -11175,7 +11175,7 @@ Guarda la pull request su GitHub: il titolo, le parole, e che nessuno l'ha fusa.
 
 <!-- prova: 5.occhio -->
 ```
-Il titolo non comincia più con «[in lavoro]», le parole sono di ELA e non della sessione, e la pull request è ancora aperta?
+Il titolo non comincia più con «[in lavoro]», il titolo e il testo sono quelli che hai letto prima di dire sì, con l'ora al suo posto, e la pull request è ancora aperta?
 ```
 
 <!-- prova: 5.atteso -->

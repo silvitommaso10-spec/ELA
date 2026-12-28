@@ -533,8 +533,9 @@ WHAT_GOES_THERE: Final = (
 """On the page where the user says to which repository the work goes."""
 YES_TO_THE_WHOLE: Final = (
     "Il tuo sì è a tutto il lavoro fino al commit {commit}, e a niente che venga dopo. ELA toglie "
-    "«[in lavoro]» dal titolo della pull request: per farlo ti chiede il permesso, come per ogni "
-    "cosa che scrive là. Il merge lo fai tu, su GitHub."
+    "«[in lavoro]» dal titolo della pull request e ne riscrive il testo, con le parole qui sotto: "
+    "per farlo ti chiede il permesso, come per ogni cosa che scrive là. Il merge lo fai tu, su "
+    "GitHub."
 )
 NO_WORKFLOWS: Final = "nessuno: là non parte niente, e i controlli di GitHub non ci sono"
 NO_WORK_YET: Final = "non c'è ancora un lavoro in cui leggerli: torna qui quando ELA ha cominciato"
@@ -585,6 +586,12 @@ def _pull_said(one: GitHubOut) -> str:
 
 
 _NOT_ELA_S: Final = "l'ha aperta qualcun altro, e ELA non ci scrive niente"
+
+
+def to_be_written(one: GitHubOut) -> tuple[str, ...]:
+    """What ELA writes on the pull request with a yes to all the work, whole, line by line."""
+    text = (one.approve_text or "").split("\n\n")
+    return (f"Il titolo: «{one.approve_title}»", "Il testo:", *text)
 
 
 def checks_said(one: GitHubOut) -> str:

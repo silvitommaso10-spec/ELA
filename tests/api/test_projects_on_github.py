@@ -4,6 +4,7 @@ not there and rings nobody (decisions 153, 157, 158, 163)."""
 
 from __future__ import annotations
 
+import re
 import shlex
 from collections.abc import AsyncIterator
 from datetime import UTC, datetime, timedelta
@@ -589,6 +590,8 @@ async def test_the_yes_to_the_whole_is_to_one_commit_and_takes_the_word_away(
     assert whole["state"] == "done", whole
     waits = whole["github"]["approve"]
     assert waits == whole["github"]["pushed"]
+    says = whole["github"]["approve_title"], whole["github"]["approve_text"]
+    assert f"ha detto di sì a tutto il lavoro, fino al commit {waits[:12]}." in says[1]
     path = f"/projects/{project}/whole"
     wrong = await served.client.post(path, json={"commit": commit("a")})
     assert "read it again" in refused(wrong, PROJECT_NOT_NOW)
@@ -597,10 +600,16 @@ async def test_the_yes_to_the_whole_is_to_one_commit_and_takes_the_word_away(
     (yes,) = [one for one in await facts(served, project) if isinstance(one, WholeApproved)]
     assert (yes.commit, yes.by) == (waits, LOCAL_USER.id)
     # To change the title is a gesture of ELA's there, and it asks as the others do.
-    assert (await answers(served, project, await question(served), "approve")).status_code == 200
-    title, _ = served.host.words[1]
+    asked = await question(served)
+    flat = " ".join(says[1].split())
+    assert f"The title will be «{says[0]}», and the text: {flat}" in asked["does"]
+    assert (await answers(served, project, asked, "approve")).status_code == 200
+    title, body = served.host.words[1]
     assert not title.startswith(IN_PROGRESS)
+    hour = r"\d\d:\d\d UTC del \d\d/\d\d/\d{4}"  # the one thing the two pages could not say
+    assert (title, re.sub(hour, "[ora e giorno in cui ELA lo scrive]", body)) == says
     github = (await shown(served, project))["github"]
+    assert (github["approve_title"], github["approve_text"]) == (None, None)
     assert (github["ready"], github["approve"], github["pull_open"]) == (True, None, True)
     assert github["pull_address"] == f"https://github.com/{REPOSITORY}/pull/1"
     last = [one for one in await facts(served, project) if isinstance(one, PullRequestSet)][-1]
