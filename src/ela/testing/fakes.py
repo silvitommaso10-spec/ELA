@@ -169,6 +169,7 @@ from ela.ports import (
     IdentityConflictError,
     IdGenerator,
     KeepsQuestion,
+    KnownMemory,
     Landed,
     LeftSite,
     LegEnd,
@@ -244,6 +245,7 @@ __all__ = [
     "FakeLeg",
     "FakeListening",
     "FakeLocalBeat",
+    "FakeMemoryIdentity",
     "FakeModelGateway",
     "FakeModelProvider",
     "FakeModelRouter",
@@ -3393,3 +3395,21 @@ class FakeProjectWork:
 
     async def running(self, project_id: ProjectId) -> bool:
         return project_id in self.alive
+
+
+class FakeMemoryIdentity:
+    """Implements :class:`~ela.ports.MemoryIdentity` in a variable."""
+
+    def __init__(self) -> None:
+        self._known: KnownMemory | None = None
+
+    async def get(self) -> KnownMemory | None:
+        return self._known
+
+    async def begin(self, memory_id: str) -> None:
+        self._known = KnownMemory(memory_id, folder_made=False)
+
+    async def made(self) -> None:
+        if self._known is None:
+            raise NotFoundError("memory", "begun")
+        self._known = replace(self._known, folder_made=True)

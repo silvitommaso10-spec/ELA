@@ -5,11 +5,11 @@ from __future__ import annotations
 from datetime import date
 
 import pytest
-from ela.memory.written import MOST_WORDS, PHRASE_MOST, Entry, Strange, block, read
 from hypothesis import given
 from hypothesis import strategies as st
 
 from ela.memory import Lasts, Memory, Source, Sure
+from ela.memory.written import MOST_WORDS, PHRASE_MOST, Entry, Strange, block, read
 
 GUSTI = """# Gusti e ciò che non sopporta · g4f1 · 41
 
@@ -63,7 +63,12 @@ def test_whatever_is_in_a_file_is_kept_byte_for_byte(text: str) -> None:
     assert read(text).text == text
 
 
-_words = st.text(st.characters(categories=("L", "N", "P")), min_size=1, max_size=20)
+_words = st.text(
+    st.characters(categories=("L", "N", "P"), exclude_characters="\u115f\u1160\u3164\uffa0"),
+    min_size=1,
+    max_size=20,
+)
+"""Letters, digits and signs, but for the four letters nobody sees."""
 
 
 @given(

@@ -1,0 +1,238 @@
+"""What ELA keeps beside the files, in ``.stato.json`` (M15.4 §1, ADR 0087 §1, §3).
+
+Ids, dates, numbers and prints: **no phrase**. A print answers one question — is this the phrase of
+before? — and only to who has the key of that memory, which is a memory's own and goes with it when
+it is forgotten. The names of the files are here, and a name is a word: who forgets renames.
+"""
+
+from __future__ import annotations
+
+import hmac
+import json
+import unicodedata
+from collections.abc import Callable, Iterable, Mapping
+from dataclasses import dataclass, field
+from datetime import date, datetime
+from hashlib import sha256
+from string import ascii_lowercase, digits
+from typing import Any, Final
+
+from ela.memory.model import Told
+from ela.memory.written import told_line
+from ela.ports import IdGenerator
+
+__all__ = [
+    "MEMORY_ID",
+    "STATE",
+    "TOPIC_ID",
+    "Known",
+    "Missing",
+    "State",
+    "StateUnreadable",
+    "Topic",
+    "new_id",
+    "print_of",
+    "print_of_told",
+    "seal_of",
+]
+
+STATE: Final = ".stato.json"
+MEMORY_ID: Final = 8
+TOPIC_ID: Final = 4
+_PRINT: Final = 16
+_SIGNS: Final = digits + ascii_lowercase
+
+
+class StateUnreadable(Exception):
+    """``.stato.json`` is not one ELA wrote: whose the folder is, nobody can say."""
+
+
+def seal_of(data: bytes) -> str:
+    """What tells that a file is not as ELA left it."""
+    return sha256(data).hexdigest()
+
+
+def print_of(key: str, phrase: str) -> str:
+    """The print of a phrase under the key of its memory: spaces and accents written in another way
+    are the same phrase."""
+    same = " ".join(unicodedata.normalize("NFC", phrase).split())
+    return hmac.new(key.encode(), same.encode(errors="surrogatepass"), sha256).hexdigest()[:_PRINT]
+
+
+def print_of_told(key: str, told: Told) -> str:
+    return print_of(key, told_line(told))
+
+
+def new_id(ids: IdGenerator, taken: Callable[[str], bool], length: int) -> str:
+    """An id nobody has and nobody had: letters and digits, at least one of each, so that no word is
+    one."""
+    while True:
+        number = int.from_bytes(sha256(ids.new_uuid().bytes).digest())
+        signs = []
+        for _ in range(length):
+            number, sign = divmod(number, len(_SIGNS))
+            signs.append(_SIGNS[sign])
+        made = "".join(signs)
+        if not made.isdigit() and not made.isalpha() and not taken(made):
+            return made
+
+
+@dataclass(frozen=True, slots=True)
+class Topic:
+    """A file: its name, the version ELA gave it last, and the seal of its bytes then."""
+
+    file: str
+    version: int
+    seal: str
+
+
+@dataclass(frozen=True, slots=True)
+class Known:
+    """A memory ELA knows of, without its words."""
+
+    topic: str
+    since: int
+    """The version of its file from which an editor has it before its eyes: a save of an older one
+    that lacks it did not take it away."""
+    key: str
+    phrase: str
+    told: str
+    """The prints of its phrase and of its second line."""
+    born: date
+    before: tuple[str, ...] = ()
+    """The prints of the phrases it had before."""
+    by_file: bool = False
+    read: bool = False
+    lost: str | None = None
+    """The print of an old phrase that came back over the correction while ELA did not have the
+    correction any more: it is not used until somebody says which one is right."""
+
+
+@dataclass(frozen=True, slots=True)
+class Missing:
+    """A memory whose block is nowhere: since when, whether to ask, and which topics have one of its
+    words in their name."""
+
+    since: datetime
+    asks: bool
+    names: tuple[str, ...] = ()
+
+
+@dataclass(frozen=True, slots=True)
+class State:
+    """Everything of ``.stato.json``."""
+
+    ela: str
+    forgotten: frozenset[str] = frozenset()
+    """Never thinned out: an id in here is what keeps a block from coming back."""
+    known: Mapping[str, Known] = field(default_factory=dict)
+    topics: Mapping[str, Topic] = field(default_factory=dict)
+    missing: Mapping[str, Missing] = field(default_factory=dict)
+    rename: tuple[str, ...] = ()
+    """The topics whose name has a word of something forgotten, until they have another."""
+
+    @property
+    def data(self) -> bytes:
+        written = {
+            "ela": self.ela,
+            "forgotten": sorted(self.forgotten),
+            "known": {
+                one: {
+                    "topic": known.topic,
+                    "since": known.since,
+                    "key": known.key,
+                    "phrase": known.phrase,
+                    "told": known.told,
+                    "born": known.born.isoformat(),
+                    "before": known.before,
+                    "by_file": known.by_file,
+                    "read": known.read,
+                    "lost": known.lost,
+                }
+                for one, known in sorted(self.known.items())
+            },
+            "topics": {
+                one: {"file": topic.file, "version": topic.version, "seal": topic.seal}
+                for one, topic in sorted(self.topics.items())
+            },
+            "missing": {
+                one: {
+                    "since": missing.since.isoformat(),
+                    "asks": missing.asks,
+                    "names": missing.names,
+                }
+                for one, missing in sorted(self.missing.items())
+            },
+            "rename": self.rename,
+        }
+        return (json.dumps(written, ensure_ascii=False, indent=1) + "\n").encode()
+
+    @classmethod
+    def of(cls, data: bytes) -> State:
+        """What ELA wrote, and nothing that only looks like it."""
+        try:
+            read = _Fields(json.loads(data))
+            return cls(
+                ela=read.text("ela"),
+                forgotten=frozenset(read.texts("forgotten")),
+                known={one: _known(known) for one, known in read.fields("known")},
+                topics={
+                    one: Topic(topic.text("file"), topic.number("version"), topic.text("seal"))
+                    for one, topic in read.fields("topics")
+                },
+                missing={
+                    one: Missing(
+                        datetime.fromisoformat(missing.text("since")),
+                        missing.flag("asks"),
+                        missing.texts("names"),
+                    )
+                    for one, missing in read.fields("missing")
+                },
+                rename=read.texts("rename"),
+            )
+        except (ValueError, KeyError, TypeError, RecursionError) as wrong:
+            raise StateUnreadable from wrong
+
+
+def _known(read: _Fields) -> Known:
+    return Known(
+        topic=read.text("topic"),
+        since=read.number("since"),
+        key=read.text("key"),
+        phrase=read.text("phrase"),
+        told=read.text("told"),
+        born=date.fromisoformat(read.text("born")),
+        before=read.texts("before"),
+        by_file=read.flag("by_file"),
+        read=read.flag("read"),
+        lost=None if read["lost"] is None else read.text("lost"),
+    )
+
+
+class _Fields(dict[str, Any]):
+    """An object of the JSON, whose every field is what it says or a :class:`TypeError`."""
+
+    def __init__(self, value: object) -> None:
+        super().__init__(_is(dict, value))
+
+    def text(self, name: str) -> str:
+        return _is(str, self[name])
+
+    def number(self, name: str) -> int:
+        return _is(int, self[name])
+
+    def flag(self, name: str) -> bool:
+        return _is(bool, self[name])
+
+    def texts(self, name: str) -> tuple[str, ...]:
+        found: Iterable[object] = _is(list, self[name])
+        return tuple(_is(str, one) for one in found)
+
+    def fields(self, name: str) -> list[tuple[str, _Fields]]:
+        return [(one, _Fields(value)) for one, value in _is(dict, self[name]).items()]
+
+
+def _is[T](kind: type[T], value: object) -> T:
+    if type(value) is not kind:
+        raise TypeError(kind.__name__)
+    return value

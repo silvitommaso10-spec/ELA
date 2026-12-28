@@ -1,0 +1,300 @@
+"""The memory among everything else ELA does (M15.4, ADR 0087 §1).
+
+:class:`~ela.memory.book.Book` is synchronous and of one thread at a time; the rest of ELA is not.
+Here is the lock, the thread, the clock that brings back to the files what waits — the second look
+at a file that came out, the end of the ten minutes —, and the birth: **at the first gesture of the
+person and never at a start**.
+"""
+
+from __future__ import annotations
+
+import asyncio
+import contextlib
+from collections.abc import Awaitable, Callable, Collection
+from datetime import datetime, timedelta
+from enum import StrEnum
+from pathlib import Path
+from typing import Final
+
+from ela.memory.book import Book, Forgotten, One, Overview, born
+from ela.memory.hand import Item
+from ela.memory.model import MemoryRefused, Refusal
+from ela.memory.state import STATE
+from ela.ports import Clock, IdGenerator, KnownMemory, MemoryFiles, MemoryIdentity
+
+__all__ = ["MemoryRoom", "Standing"]
+
+_LONGEST: Final = 60.0
+"""How long the keeper sleeps at most: a Mac that slept wakes up with its clock elsewhere."""
+_SHORTEST: Final = 0.05
+
+
+class Standing(StrEnum):
+    """What there is of a memory."""
+
+    NOT_YET = "NOT_YET"
+    OPEN = "OPEN"
+    GONE = "GONE"
+    ANOTHER_S = "ANOTHER_S"
+    UNREADABLE = "UNREADABLE"
+    STUCK = "STUCK"
+    """There is one, and the disk or somebody who writes there does not let it be opened now."""
+
+
+_CLOSED: Final = {
+    Refusal.FOLDER_GONE: Standing.GONE,
+    Refusal.ANOTHER_S_FOLDER: Standing.ANOTHER_S,
+    Refusal.UNREADABLE_STATE: Standing.UNREADABLE,
+}
+"""What closes a memory that was open. Anything else is refused to who asked, and it stays open."""
+_REFUSED: Final = {standing: refusal for refusal, standing in _CLOSED.items()} | {
+    Standing.NOT_YET: Refusal.NOT_YET,
+    Standing.STUCK: Refusal.DISK,
+}
+
+
+class MemoryRoom:
+    """The memory of this ELA, open or not."""
+
+    def __init__(
+        self,
+        folder: Path,
+        files: MemoryFiles,
+        identity: MemoryIdentity,
+        *,
+        clock: Clock,
+        ids: IdGenerator,
+        has_a_key: Callable[[bytes], bool],
+        show: Callable[[Path], Awaitable[bool]],
+    ) -> None:
+        self._folder = folder
+        self._files = files
+        self._identity = identity
+        self._clock = clock
+        self._ids = ids
+        self._has_a_key = has_a_key
+        self._show = show
+        self._book: Book | None = None
+        self._standing = Standing.NOT_YET
+        self._lock = asyncio.Lock()
+        self._keeper: asyncio.Task[None] | None = None
+        self._closed = False
+
+    @property
+    def folder(self) -> Path:
+        return self._folder
+
+    @property
+    def standing(self) -> Standing:
+        """What there was at the last look."""
+        return Standing.GONE if self._book is not None and self._book.gone else self._standing
+
+    async def begin(self) -> None:
+        """Open what there is. A folder that cannot be opened does not stop a start: the memory says
+        why, and the rest of ELA works."""
+        async with self._lock:
+            await self._opened()
+
+    async def close(self) -> None:
+        """Wait for the second look at what came out — a second at most —, so that no word that was
+        forgotten waits on the disk for the next start."""
+        async with self._lock:
+            self._closed = True
+            keeper, self._keeper = self._keeper, None
+            if keeper is not None:
+                keeper.cancel()
+                await asyncio.wait([keeper])
+            book, self._book = self._book, None
+            if book is not None and (due := book.last_look_due()) is not None:
+                now = self._clock.now()
+                await asyncio.sleep(max((due - now).total_seconds(), 0))
+                await self._apart(lambda: book.tend(max(due, self._clock.now())))
+
+    # What there is -------------------------------------------------------------------------------
+
+    async def overview(self) -> Overview | None:
+        """The memory from above; ``None`` when it is not open."""
+        async with self._lock:
+            if await self._opened() is None:
+                return None
+            return await self._with(Book.overview)
+
+    async def one(self, identifier: str) -> One:
+        return await self._gesture(lambda book, now: book.one(identifier, now))
+
+    async def search(self, words: str, *, archive: bool = False) -> tuple[Item, ...]:
+        def found(book: Book, now: datetime) -> tuple[Item, ...]:
+            book.look(now)
+            return book.search(words, archive=archive)
+
+        return await self._gesture(found)
+
+    # The gestures --------------------------------------------------------------------------------
+
+    async def correct(self, identifier: str, phrase: str, *, seen: str | None = None) -> None:
+        await self._gesture(lambda book, now: book.correct(identifier, phrase, now, seen=seen))
+
+    async def forget(self, identifier: str, *, seen: str | None = None) -> Forgotten:
+        return await self._gesture(lambda book, now: book.forget([identifier], now, seen=seen))
+
+    async def forget_absent(self) -> Forgotten:
+        """Yes, what is missing was taken away on purpose."""
+        return await self._gesture(lambda book, now: book.forget(_absent(book, now), now))
+
+    async def put_back_absent(self) -> None:
+        """No, it was a mistake: every block ELA still has the words of."""
+
+        def put_back(book: Book, now: datetime) -> None:
+            kept = _absent(book, now, kept=True)
+            if not kept and _absent(book, now):
+                raise MemoryRefused(Refusal.WORDS_GONE)
+            book.put_back(kept, now)
+
+        await self._gesture(put_back)
+
+    async def open(self) -> Path:
+        """Show the folder to the person who is at this machine; the first time, make it."""
+        async with self._lock:
+            book = await self._opened()
+            if book is None:
+                await self._begun()
+            elif book.gone:
+                raise MemoryRefused(Refusal.FOLDER_GONE)
+        if not await self._show(self._folder):
+            raise MemoryRefused(Refusal.NOT_SHOWN)
+        return self._folder
+
+    async def start_over(self) -> Path:
+        """A new memory in the place of one whose folder is not there any more. With a new id: if
+        the old folder comes back it is another's, and is not opened."""
+        async with self._lock:
+            book = await self._opened()
+            if book is not None and book.gone:
+                self._stands(None, Standing.GONE)
+            if self._standing is not Standing.GONE:
+                refusal = _REFUSED.get(self._standing, Refusal.STILL_THERE)
+                raise MemoryRefused(refusal)
+            await self._birth(None)
+        return self._folder
+
+    # Opening -------------------------------------------------------------------------------------
+
+    async def _opened(self) -> Book | None:
+        """The book, opened now if it was not and it can be: a folder that is back in its place is a
+        memory again, without a restart."""
+        if self._book is not None:
+            try:
+                await self._with(Book.look)
+            except MemoryRefused as refused:
+                if refused.code not in _CLOSED:
+                    raise
+                self._stands(None, _CLOSED[refused.code])
+            return self._book
+        known = await self._identity.get()
+        if known is None or not known.folder_made:
+            state = await self._apart(lambda: self._files.read(STATE)) if known is None else None
+            self._stands(None, Standing.NOT_YET if state is None else Standing.ANOTHER_S)
+            return None
+        try:
+            self._stands(await self._apart(lambda: self._read(known.id)), Standing.OPEN)
+        except MemoryRefused as refused:
+            self._stands(None, _CLOSED.get(refused.code, Standing.STUCK))
+        return self._book
+
+    def _read(self, identifier: str) -> Book:
+        return Book.opened(
+            self._files,
+            identifier,
+            ids=self._ids,
+            has_a_key=self._has_a_key,
+            now=self._clock.now(),
+        )
+
+    def _stands(self, book: Book | None, standing: Standing) -> None:
+        self._book, self._standing = book, standing
+        self._keep()
+
+    async def _begun(self) -> None:
+        """The first gesture: the birth, or the end of one that was cut."""
+        if self._standing is not Standing.NOT_YET:
+            raise MemoryRefused(_REFUSED[self._standing])
+        known = await self._identity.get()
+        if known is None and await self._apart(lambda: bool(self._files.look())):
+            raise MemoryRefused(Refusal.NOT_EMPTY)
+        await self._birth(known)
+
+    async def _birth(self, known: KnownMemory | None) -> None:
+        """**The id is in the database before anything is on the disk**: a fall in the middle leaves
+        a memory to finish, and not a folder nobody knows."""
+        identifier = known.id if known is not None else str(self._ids.new_uuid())
+        if known is None:
+            await self._identity.begin(identifier)
+        await self._apart(lambda: born(self._files, identifier, ids=self._ids))
+        await self._identity.made()
+        self._stands(await self._apart(lambda: self._read(identifier)), Standing.OPEN)
+
+    # The thread, and the clock -------------------------------------------------------------------
+
+    async def _gesture[T](self, does: Callable[[Book, datetime], T]) -> T:
+        async with self._lock:
+            if await self._opened() is None:
+                raise MemoryRefused(_REFUSED[self._standing])
+            return await self._with(does)
+
+    async def _with[T](self, does: Callable[[Book, datetime], T]) -> T:
+        book = self._book
+        assert book is not None  # the lock is held, and who calls has opened it
+        try:
+            return await self._apart(lambda: does(book, self._clock.now()))
+        finally:
+            self._keep()
+
+    async def _apart[T](self, does: Callable[[], T]) -> T:
+        """On a thread, and to the end: who stops waiting does not leave a writing half done with
+        the lock free."""
+        work = asyncio.ensure_future(asyncio.to_thread(does))
+        try:
+            return await asyncio.shield(work)
+        except asyncio.CancelledError:
+            while not work.done():
+                with contextlib.suppress(asyncio.CancelledError):
+                    await asyncio.wait([work])
+            work.exception()  # nobody else will ask
+            raise
+        except OSError as wrong:
+            raise MemoryRefused(Refusal.DISK) from wrong
+
+    def _keep(self) -> None:
+        """Have the keeper awake only while there is something to wait for."""
+        waits = self._book is not None and self._book.next_due() is not None
+        if waits and not self._closed and (self._keeper is None or self._keeper.done()):
+            self._keeper = asyncio.create_task(self._keeps(), name="the keeper of the memory")
+
+    async def _keeps(self) -> None:
+        while (due := self._due()) is not None:
+            left = (due - self._clock.now()) / timedelta(seconds=1)
+            await asyncio.sleep(min(max(left, _SHORTEST), _LONGEST))
+            async with self._lock:
+                done = self._clock.now() < due or await self._tended()
+            if not done:
+                await asyncio.sleep(_LONGEST)
+
+    def _due(self) -> datetime | None:
+        return self._book.next_due() if self._book is not None else None
+
+    async def _tended(self) -> bool:
+        """What was due, done; ``False`` when it could not be, and it is tried again later."""
+        book = self._book
+        if book is None:
+            return True
+        try:
+            await self._apart(lambda: book.tend(self._clock.now()))
+        except MemoryRefused as refused:
+            if refused.code not in _CLOSED:
+                return False
+            self._stands(None, _CLOSED[refused.code])
+        return True
+
+
+def _absent(book: Book, now: datetime, *, kept: bool = False) -> Collection[str]:
+    return [one.id for one in book.overview(now).absent if one.kept or not kept]

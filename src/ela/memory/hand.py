@@ -1,0 +1,950 @@
+"""Settling with the hand of the person (M15.4 §1, ADR 0087 §3).
+
+One pure function, :func:`settle`. It is given what ELA knew, what the files say now and the time,
+and says what to write; it writes nothing. **Two things are not enough to understand a save** — a
+memory that is not in it was taken away by the person, or was born after they opened the editor —,
+so there are three: the file, the version on its first line, and the version from which each memory
+is in that file.
+
+Doing it twice gives nothing to do the second time, and doing it again after a fall is doing it the
+first time: what was decided is known only when the state is written, and that comes last.
+"""
+
+from __future__ import annotations
+
+import re
+from collections import Counter, defaultdict
+from collections.abc import Callable, Collection, Iterable, Iterator, Mapping
+from dataclasses import dataclass, field, replace
+from datetime import date, datetime
+from pathlib import PurePosixPath
+from typing import Final
+
+from ela.memory.forms import form_of_a_secret
+from ela.memory.index import terms
+from ela.memory.model import WAIT, Lasts, Memory, Source, Sure, Told
+from ela.memory.state import (
+    MEMORY_ID,
+    TOPIC_ID,
+    Known,
+    Missing,
+    State,
+    Topic,
+    new_id,
+    print_of,
+    print_of_told,
+    seal_of,
+)
+from ela.memory.written import Entry, Gap, Head, Strange, block, first_line, read
+from ela.ports import IdGenerator
+
+__all__ = [
+    "ARCHIVE",
+    "FIXED",
+    "Absent",
+    "Item",
+    "Page",
+    "Place",
+    "Settled",
+    "Shown",
+    "Stopped",
+    "TopicSeen",
+    "Write",
+    "ids_in",
+    "is_a_page",
+    "page_of",
+    "settle",
+    "topics_named_by",
+]
+
+ARCHIVE: Final = "archivio/"
+FIXED: Final[Mapping[str, str]] = {
+    "chi-sei.md": "Chi sei",
+    "giornate.md": "Le giornate",
+    "lavoro-e-studio.md": "Lavoro e studio",
+    "obiettivi.md": "Obiettivi",
+    "persone-importanti.md": "Persone importanti",
+    "gusti.md": "Gusti e ciò che non sopporti",
+    "come-deve-comportarsi-ela.md": "Come deve comportarsi ELA",
+}
+"""The topics every memory is born with. Their names are ELA's: no «dimentica» changes them."""
+MOST_AT_ONCE: Final = 3
+"""More blocks than these taken away together may be a mistake: ELA asks. A choice, not a measure,
+and so is half of a file."""
+_NEUTRAL: Final = "argomento-"
+_IDS: Final = re.compile(
+    rb"(?<![A-Za-z0-9])(?=[a-z]*[0-9])(?=[0-9]*[a-z])[a-z0-9]{8}(?![A-Za-z0-9])"
+)
+_ALMOST_A_HEAD: Final = re.compile(r"(.+?) · [A-Za-z0-9]{4}(?: · \S*)?")
+_NOWHERE: Final = "una fonte che ELA non sa più dire"
+
+_NOT_TEXT: Final = "non è un testo che ELA sa leggere, o è troppo lungo"
+_LOST: Final = "c'è una correzione più recente, e ELA non ne ha più le parole: dimmi qual è giusto"
+_CANNOT: Final = "ELA non può scrivere in questa cartella, e questa riga non è ancora un ricordo"
+
+
+@dataclass(frozen=True, slots=True)
+class Stopped:
+    """A block that has the form of a secret: it stays the person's, and ELA does not use it."""
+
+    raw: str
+    line: int
+    why: str
+
+
+@dataclass(frozen=True, slots=True)
+class Page:
+    """A file of memories as it is now."""
+
+    file: str
+    seal: str
+    parts: tuple[Head | Gap | Strange | Entry | Stopped, ...] | None
+    """``None`` when ELA cannot read it."""
+    ids: frozenset[str] | None
+    """Every id that is in its bytes, whatever is around it; ``None`` when nobody could look."""
+
+    @property
+    def head(self) -> Head | None:
+        first = self.parts[0] if self.parts else None
+        return first if isinstance(first, Head) else None
+
+
+@dataclass(frozen=True, slots=True)
+class Write:
+    """A file to write: over the bytes that have this seal, or a new one."""
+
+    file: str
+    data: bytes
+    over: str | None
+
+
+@dataclass(frozen=True, slots=True)
+class Item:
+    """A memory where it is."""
+
+    memory: Memory
+    topic: str
+    file: str
+    by_file: bool
+    born: date
+
+    @property
+    def archived(self) -> bool:
+        return self.file.startswith(ARCHIVE)
+
+
+@dataclass(frozen=True, slots=True)
+class Shown:
+    """A place in a file, and why ELA does not use what is there. The words are not here."""
+
+    file: str
+    line: int
+    why: str
+
+
+@dataclass(frozen=True, slots=True)
+class Absent:
+    """A memory whose block is nowhere."""
+
+    id: str
+    phrase: str | None
+    asks: bool
+    forgets_at: datetime | None
+
+    @property
+    def kept(self) -> bool:
+        """Whether ELA still has its words, and can put it back."""
+        return self.phrase is not None
+
+
+@dataclass(frozen=True, slots=True)
+class Place:
+    """A memory that is in a file ELA does not read."""
+
+    id: str
+    file: str
+
+
+@dataclass(frozen=True, slots=True)
+class TopicSeen:
+    id: str
+    name: str
+    file: str
+
+    @property
+    def fixed(self) -> bool:
+        return self.file in FIXED
+
+    @property
+    def archived(self) -> bool:
+        return self.file.startswith(ARCHIVE)
+
+
+@dataclass(frozen=True, slots=True)
+class Settled:
+    """What there is to do, and what there is once it is done."""
+
+    renames: tuple[tuple[str, str], ...]
+    writes: tuple[Write, ...]
+    state: State
+    items: tuple[Item, ...] = ()
+    topics: tuple[TopicSeen, ...] = ()
+    strange: tuple[Shown, ...] = ()
+    stopped: tuple[Shown, ...] = ()
+    absent: tuple[Absent, ...] = ()
+    elsewhere: tuple[Place, ...] = ()
+
+
+# Reading ----------------------------------------------------------------------------------------
+
+
+def is_a_page(file: str) -> bool:
+    """Whether memories are read there: a ``.md`` of the folder, or of the archive."""
+    name = file.removeprefix(ARCHIVE)
+    return "/" not in name and name.lower().endswith(".md") and not name.startswith(".")
+
+
+def ids_in(data: bytes) -> frozenset[str]:
+    return frozenset(one.decode() for one in _IDS.findall(data))
+
+
+def page_of(file: str, data: bytes | None, has_a_key: Callable[[bytes], bool]) -> Page:
+    """What a file says, with what has the form of a secret set apart before anybody uses it."""
+    if data is None:
+        return Page(file, "", None, None)
+    try:
+        leaf = read(data.decode("utf-8-sig"))
+    except UnicodeDecodeError:
+        return Page(file, seal_of(data), None, ids_in(data))
+    parts = tuple(_looked_at(one, has_a_key) for one in leaf.parts)
+    return Page(file, seal_of(data), parts, ids_in(data))
+
+
+def _looked_at(
+    part: Head | Gap | Strange | Entry, has_a_key: Callable[[bytes], bool]
+) -> Head | Gap | Strange | Entry | Stopped:
+    if not isinstance(part, Entry):
+        return part
+    told = part.told
+    fields = (
+        part.phrase,
+        ", ".join(part.words or ()),
+        (told.quote or told.where or "") if told else "",
+    )
+    for one in fields:
+        if form := form_of_a_secret(one, has_a_key):
+            return Stopped(part.raw, part.line, f"ha la forma di un segreto: {form}")
+    return part
+
+
+def topics_named_by(memory: Memory, topics: Iterable[TopicSeen]) -> tuple[str, ...]:
+    """The topics that have a word of ``memory`` in their name or in the name of their file."""
+    words = set(terms(" ".join((memory.phrase, memory.quote or "", *memory.words))))
+    return tuple(
+        one.id
+        for one in topics
+        if words & set(terms(" ".join(_names_of_the_person(one.name, one.file))))
+    )
+
+
+def _names_of_the_person(name: str, file: str) -> Iterator[str]:
+    base = PurePosixPath(file)
+    if base.name not in FIXED:
+        yield base.stem
+    if FIXED.get(base.name) != name:
+        yield name
+
+
+# Settling ---------------------------------------------------------------------------------------
+
+
+def settle(
+    state: State,
+    pages: Collection[Page],
+    others: Mapping[str, frozenset[str] | None],
+    *,
+    last: Mapping[str, Memory],
+    leaves: Mapping[str, Page],
+    now: datetime,
+    today: date,
+    ids: IdGenerator,
+    writes: bool = True,
+    change: Mapping[str, Memory] | None = None,
+    back: Collection[str] = (),
+) -> Settled:
+    """What to write, given what ELA knew and what there is.
+
+    ``others`` are the files ELA does not read, with the ids found in each; ``last`` the words ELA
+    still has in its process, and ``leaves`` the files, by topic, as it last read them. ``change``
+    and ``back`` are what the person asked for now: these phrases, and these blocks back.
+    """
+    return _Settling(
+        state, others, last, leaves, now, today, ids, writes, change or {}, frozenset(back)
+    ).run(pages)
+
+
+@dataclass(slots=True, eq=False)
+class _Slot:
+    """An entry on its sheet, and what becomes of it."""
+
+    sheet: _Sheet
+    entry: Entry | None
+    memory: Memory | None = None
+    why: str | None = None
+    gone: bool = False
+    since: int | None = None
+    by_gesture: bool = False
+
+    def text(self, ending: str) -> str:
+        entry, memory = self.entry, self.memory
+        if entry is not None and (memory is None or memory == entry.memory):
+            return entry.raw
+        assert memory is not None  # a slot without an entry is made for a memory
+        return block(memory, ending)
+
+
+type _Part = Gap | Strange | Stopped | _Slot
+
+
+@dataclass(slots=True, eq=False)
+class _Sheet:
+    """A file while it is being settled."""
+
+    file: str
+    topic: str
+    name: str
+    parts: list[_Part]
+    seal: str | None
+    base: int
+    """The version ELA gave it last."""
+    had: int
+    """The version its save started from."""
+    ending: str = "\n"
+    touched: bool = False
+    dirty: bool = False
+    blind: bool = False
+
+    @property
+    def stale(self) -> bool:
+        """Saved by an editor opened before ELA's last writing."""
+        return self.had < self.base
+
+    @property
+    def next(self) -> int:
+        return max(self.base, self.had) + 1
+
+    @property
+    def archived(self) -> bool:
+        return self.file.startswith(ARCHIVE)
+
+    @property
+    def slots(self) -> Iterator[_Slot]:
+        return (one for one in self.parts if isinstance(one, _Slot) and not one.gone)
+
+    def add(self, memory: Memory) -> _Slot:
+        """A block at the end, with an empty line before it."""
+        if self.parts:
+            last = self.parts[-1]
+            raw = last.text(self.ending) if isinstance(last, _Slot) else last.raw
+            missing = "" if raw.endswith("\n") else self.ending
+            if not isinstance(last, Gap) or missing:
+                self.parts.append(Gap(missing + self.ending))
+        else:
+            self.parts.append(Gap(self.ending))
+        slot = _Slot(self, None, memory, since=self.next)
+        self.parts.append(slot)
+        self.dirty = True
+        return slot
+
+    def text(self, version: int) -> str:
+        kept: list[str] = []
+        skip = False
+        for part in self.parts:
+            if isinstance(part, _Slot) and part.gone:
+                skip = True
+                continue
+            if skip and isinstance(part, Gap):  # the empty line after a block goes with it
+                skip = False
+                continue
+            skip = False
+            kept.append(part.text(self.ending) if isinstance(part, _Slot) else part.raw)
+        return first_line(self.name, self.topic, version, self.ending) + "".join(kept)
+
+
+@dataclass(slots=True)
+class _Settling:
+    state: State
+    others: Mapping[str, frozenset[str] | None]
+    last: Mapping[str, Memory]
+    leaves: Mapping[str, Page]
+    now: datetime
+    today: date
+    ids: IdGenerator
+    writes: bool
+    change: Mapping[str, Memory]
+    back: frozenset[str]
+    sheets: dict[str, _Sheet] = field(default_factory=dict)
+    """By topic."""
+    known: dict[str, Known] = field(default_factory=dict)
+    owned: dict[str, _Slot] = field(default_factory=dict)
+    held: set[str] = field(default_factory=set)
+    """Known ids that are on a page, in a block ELA does not use."""
+    missing: dict[str, Missing] = field(default_factory=dict)
+    elsewhere: dict[str, str] = field(default_factory=dict)
+    taken: set[str] = field(default_factory=set)
+    """Every id there is and there was."""
+
+    def run(self, pages: Collection[Page]) -> Settled:
+        self.known = dict(self.state.known)
+        self._open(pages)
+        if renames := self._renames():
+            return Settled(renames, (), self.state)
+        self.taken = {*self.state.known, *self.state.forgotten}
+        self.taken.update(*(ids or () for ids in self.others.values()))
+        self.taken.update(one.entry.id for one in self._slots() if one.entry and one.entry.id)
+        newborn = self._owners()
+        newborn += self._without_an_id()
+        for slot, before in newborn:
+            self._is_born(slot, before)
+        self._corrections()
+        self._over()
+        self._unseen()
+        return self._settled()
+
+    # The files, and which topic each is ----------------------------------------------------------
+
+    def _open(self, pages: Collection[Page]) -> None:
+        found = {one.file: one for one in sorted(pages, key=_archive_last)}
+        given = self._topics(found)
+        for file, page in found.items():
+            topic = given.get(file)
+            if topic is None:
+                topic = self._new_topic(page, set(given.values()))
+                given[file] = topic
+            self.sheets[topic] = self._sheet(page, topic)
+
+    def _topics(self, found: Mapping[str, Page]) -> dict[str, str]:
+        """Which file is which topic: the one it was, unless it says that it is another whose file
+        is not there any more — which is how a file is renamed, also over another."""
+        given: dict[str, str] = {}
+        away: list[str] = []
+        for topic, known in self.state.topics.items():
+            page = found.get(known.file)
+            if page is not None and (page.head is None or page.head.id == topic):
+                given[known.file] = topic
+            else:
+                away.append(topic)
+        for topic in away:
+            for file, page in found.items():
+                if file not in given and page.head is not None and page.head.id == topic:
+                    given[file] = topic
+                    break
+        for topic in away:
+            file = self.state.topics[topic].file
+            if topic not in given.values() and file in found and file not in given:
+                given[file] = topic
+        return given
+
+    def _new_topic(self, page: Page, taken: set[str]) -> str:
+        """The id its first line has, when it is of nobody: a copy of a file is another topic."""
+        taken = taken | set(self.state.topics)
+        if page.head is not None and page.head.id not in taken:
+            return page.head.id
+        return new_id(self.ids, taken.__contains__, TOPIC_ID)
+
+    def _sheet(self, page: Page, topic: str) -> _Sheet:
+        known = self.state.topics.get(topic)
+        base = known.version if known else 0
+        head = page.head
+        mine = head if head is not None and (head.id == topic or known is None) else None
+        parts = list(page.parts or ())
+        name, parts = self._name(page, topic, parts)
+        sheet = _Sheet(
+            file=page.file,
+            topic=topic,
+            name=name,
+            parts=[],
+            seal=page.seal,
+            base=base,
+            had=mine.version if mine else base,
+            ending="\r\n" if parts and _raw(parts[0]).endswith("\r\n") else "\n",
+            touched=known is None or known.seal != page.seal,
+            dirty=head is None or head.name != name or head.id != topic,
+            blind=page.parts is None,
+        )
+        sheet.parts = [
+            _Slot(sheet, one) if isinstance(one, Entry) else one
+            for one in parts
+            if not isinstance(one, Head)
+        ]
+        for slot in sheet.slots:
+            slot.gone = slot.entry is not None and slot.entry.id in self.state.forgotten
+            sheet.dirty |= slot.gone
+        return sheet
+
+    def _name(
+        self, page: Page, topic: str, parts: list[Head | Gap | Strange | Entry | Stopped]
+    ) -> tuple[str, list[Head | Gap | Strange | Entry | Stopped]]:
+        """The name of a topic, and its page without the line it was read from."""
+        base = PurePosixPath(page.file)
+        if topic in self.state.rename:
+            return FIXED.get(base.name, f"Argomento {topic}"), parts
+        if page.head is not None:
+            return page.head.name, parts
+        first = parts[0] if parts else None
+        if isinstance(first, Strange) and first.raw.startswith("# ") and first.raw.count("\n") < 2:
+            title = first.raw[2:].strip()
+            almost = _ALMOST_A_HEAD.fullmatch(title)
+            if title := (almost[1] if almost else title).strip():
+                return title, parts[1:]
+        before = self.leaves.get(topic)
+        if before is not None and before.head is not None:
+            return before.head.name, parts
+        stem = "".join(one if one.isprintable() else " " for one in base.stem).strip()
+        return FIXED.get(base.name, stem or f"Argomento {topic}"), parts
+
+    def _renames(self) -> tuple[tuple[str, str], ...]:
+        """The files whose name has a word of something forgotten: before anything else, because
+        what is written next goes by name."""
+        renames = []
+        for topic in self.state.rename:
+            sheet = self.sheets.get(topic)
+            if sheet is None or not self.writes:
+                continue
+            base = PurePosixPath(sheet.file)
+            neutral = f"{_NEUTRAL}{topic}"
+            if base.name in FIXED or base.name.startswith(neutral):
+                continue
+            taken = {*self.others, *(one.file for one in self.sheets.values())}
+            names = (f"{neutral}{more}.md" for more in ("", *(f"-{n}" for n in range(2, 1000))))
+            free = (str(base.with_name(one)) for one in names)
+            renames.append((sheet.file, next(one for one in free if one not in taken)))
+        return tuple(renames)
+
+    # Whose each block is -------------------------------------------------------------------------
+
+    def _slots(self) -> Iterator[_Slot]:
+        for sheet in self.sheets.values():
+            yield from sheet.slots
+
+    def _owners(self) -> list[tuple[_Slot, Told | None]]:
+        """One block for each id; what the others are. Returns the ones that are new memories, each
+        with what its second line said before somebody copied it and changed the phrase."""
+        newborn: list[tuple[_Slot, Told | None]] = []
+        having: defaultdict[str, list[_Slot]] = defaultdict(list)
+        for slot in self._slots():
+            if slot.entry is not None and slot.entry.id is not None:
+                having[slot.entry.id].append(slot)
+        for identifier, slots in having.items():
+            known = self.state.known.get(identifier)
+            if known is None:
+                own, prints = slots[0], frozenset({_plain(slots[0])})
+                newborn.append((own, None))
+                same = _plain
+            else:
+                own = min(slots, key=lambda one: self._distance(one, known))
+                prints = frozenset({known.phrase, *known.before})
+                self._is_known(own, identifier, known)
+
+                def same(slot: _Slot, key: str = known.key) -> str:
+                    return print_of(key, _phrase(slot))
+
+            for slot in slots:
+                if slot is own:
+                    continue
+                if same(slot) not in prints:
+                    newborn.append((slot, self._told_before(identifier, own)))
+                elif known is not None and (slot.sheet.stale or self._is_moving(slot, own)):
+                    slot.gone = slot.sheet.dirty = True
+                else:
+                    slot.why = f"è già in {own.sheet.file}: se ne usa uno solo"
+        return newborn
+
+    def _distance(self, slot: _Slot, known: Known) -> tuple[bool, ...]:
+        """How far a block is from being the one of a memory: the first of the smallest is."""
+        over = self._is_over(slot.entry.told.lasts if slot.entry and slot.entry.told else None)
+        return (
+            print_of(known.key, _phrase(slot)) != known.phrase,
+            slot.sheet.stale,
+            slot.sheet.archived is not over,
+            slot.sheet.topic != known.topic,
+        )
+
+    def _is_moving(self, slot: _Slot, own: _Slot) -> bool:
+        """ELA fell between writing the archive and taking the block out of its file."""
+        told = slot.entry.told if slot.entry else None
+        over = told is not None and self._is_over(told.lasts)
+        return over and own.sheet.archived and not slot.sheet.archived
+
+    def _is_over(self, lasts: Lasts | date | None) -> bool:
+        return isinstance(lasts, date) and lasts < self.today
+
+    def _told_before(self, identifier: str, own: _Slot) -> Told | None:
+        before = self.last.get(identifier)
+        return before.told if before else own.entry.told if own.entry else None
+
+    def _without_an_id(self) -> list[tuple[_Slot, Told | None]]:
+        """Lines that have no id: one ELA had given it to, and the editor never saw it, or a new
+        one."""
+        newborn: list[tuple[_Slot, Told | None]] = []
+        free = {one: known for one, known in self.state.known.items() if one not in self.owned}
+        for slot in self._slots():
+            if slot.entry is None or slot.entry.id is not None:
+                continue
+            for identifier, known in sorted(
+                free.items(), key=lambda one: one[1].topic != slot.sheet.topic
+            ):
+                told = print_of(known.key, slot.entry.phrase)
+                old = told in known.before and (slot.sheet.stale or told == known.lost)
+                if told == known.phrase or old:
+                    self._is_known(slot, identifier, known)
+                    del free[identifier]
+                    break
+            else:
+                newborn.append((slot, None))
+        return newborn
+
+    def _is_known(self, slot: _Slot, identifier: str, known: Known) -> None:
+        """This block is that memory: what it says now."""
+        entry = slot.entry
+        assert entry is not None  # only what is read has an id to be known by
+        self.owned[identifier] = slot
+        printed = print_of(known.key, entry.phrase)
+        before = self.last.get(identifier)
+        words = entry.words if entry.words is not None else before.words if before else ()
+        if printed == known.phrase:
+            told = entry.told or (before.told if before else self._untold(known))
+            slot.memory = Memory.of(identifier, entry.phrase, told, words)
+        elif printed in known.before and (slot.sheet.stale or printed == known.lost):
+            if before is not None and print_of(known.key, before.phrase) == known.phrase:
+                slot.memory = before
+            else:
+                slot.why = _LOST
+                self.known[identifier] = replace(known, topic=slot.sheet.topic, lost=printed)
+                del self.owned[identifier]
+                self.held.add(identifier)
+        else:
+            was = before.told if before else None
+            if was is None and entry.told is not None:
+                untouched = print_of_told(known.key, entry.told) == known.told
+                was = entry.told if untouched else None
+            told = self._rephrased(entry.told or was or self._untold(known), was)
+            slot.memory = Memory.of(identifier, entry.phrase, told, words)
+
+    def _untold(self, known: Known) -> Told:
+        """What a line alone is worth, when it is of a memory ELA has only the prints of."""
+        told = Told.today(self.today)
+        if not known.read:
+            return told
+        return replace(told, source=Source.READ, sure=Sure.UNRELIABLE, where=_NOWHERE)
+
+    def _rephrased(self, told: Told, was: Told | None) -> Told:
+        """The second line of a phrase that is not the one it was written for: what the person
+        changed of it is what they wrote, and the rest is today's (ADR 0087 §3)."""
+        delicate = told.delicate or was is None or not was.delicate
+        if told.source is Source.READ or was is None:
+            return replace(told, delicate=delicate)
+        return Told(
+            source=Source.SAID,
+            day=told.day if told.day != was.day else self.today,
+            lasts=told.lasts,
+            sure=told.sure if told.sure is not was.sure else Sure.KNOWN,
+            delicate=delicate,
+            quote=told.quote if told.quote != was.quote else None,
+        )
+
+    def _is_born(self, slot: _Slot, before: Told | None) -> None:
+        entry = slot.entry
+        assert entry is not None  # only what is read is born here
+        if not self.writes:
+            slot.why = _CANNOT
+            return
+        identifier = entry.id
+        if identifier is None or before is not None or identifier in self.known:
+            identifier = new_id(self.ids, self.taken.__contains__, MEMORY_ID)
+            self.taken.add(identifier)
+        told = entry.told or before or Told.today(self.today)
+        if before is not None:
+            told = self._rephrased(told, before)
+        slot.memory = Memory.of(identifier, entry.phrase, told, entry.words or ())
+        self.owned[identifier] = slot
+        self.known[identifier] = Known(
+            topic=slot.sheet.topic,
+            since=slot.sheet.had,
+            key=self.ids.new_uuid().hex,
+            phrase="",
+            told="",
+            born=self.today,
+            by_file=True,
+        )
+
+    # What the person asks, and what the day brings -----------------------------------------------
+
+    def _corrections(self) -> None:
+        for identifier, memory in self.change.items():
+            slot = self.owned.get(identifier) or self._lost(identifier)
+            if slot is not None:
+                slot.memory, slot.why, slot.by_gesture = memory, None, True
+                self.owned[identifier] = slot
+                self.held.discard(identifier)
+
+    def _lost(self, identifier: str) -> _Slot | None:
+        """The block of a memory whose correction ELA has no words of."""
+        known = self.known.get(identifier)
+        if known is None or known.lost is None:
+            return None
+        for slot in self._slots():
+            if slot.why == _LOST and print_of(known.key, _phrase(slot)) == known.lost:
+                return slot
+        return None
+
+    def _over(self) -> None:
+        """From the day after its last a memory is in the archive: written there first."""
+        if not self.writes:
+            return
+        for identifier, slot in list(self.owned.items()):
+            memory, sheet = slot.memory, slot.sheet
+            if memory is None or sheet.archived or not memory.is_over(self.today):
+                continue
+            archive = self._archive_of(sheet)
+            if archive.blind:
+                continue
+            slot.gone = sheet.dirty = True
+            self.owned[identifier] = archive.add(memory)
+
+    def _archive_of(self, sheet: _Sheet) -> _Sheet:
+        file = ARCHIVE + sheet.file
+        for one in self.sheets.values():
+            if one.file == file:
+                return one
+        taken = {*self.sheets, *self.state.topics}
+        topic = new_id(self.ids, taken.__contains__, TOPIC_ID)
+        self.sheets[topic] = _Sheet(file, topic, sheet.name, [], None, 0, 0, sheet.ending)
+        return self.sheets[topic]
+
+    # What is not there ---------------------------------------------------------------------------
+
+    def _unseen(self) -> None:
+        """The memories that are on no page. **Before one is said to be missing its id is looked
+        for in every file**, the ones ELA does not read too."""
+        self._look_everywhere()
+        newly: list[str] = []
+        for identifier in sorted(self.state.known):
+            if identifier in self.owned or identifier in self.held or identifier in self.elsewhere:
+                continue
+            sheet = self.sheets.get(self.state.known[identifier].topic)
+            if self.writes and self._comes_back(identifier, sheet):
+                self._put_back(identifier, sheet)
+            elif identifier in self.state.missing:
+                self.missing[identifier] = self.state.missing[identifier]
+            else:
+                newly.append(identifier)
+        if newly:
+            self._are_missing(newly)
+
+    def _look_everywhere(self) -> None:
+        for sheet in self.sheets.values():
+            for part in sheet.parts:
+                raw = part.entry.raw if isinstance(part, _Slot) and part.entry else ""
+                if isinstance(part, Strange | Stopped):
+                    raw = part.raw
+                elif isinstance(part, _Slot) and (part.gone or part.why is None):
+                    continue
+                self.held.update(ids_in(raw.encode(errors="surrogatepass")))
+        unseen = {one for one in self.state.known if one not in self.owned} - self.held
+        for sheet in self.sheets.values():
+            if sheet.blind:
+                for identifier in unseen:
+                    if self.state.known[identifier].topic == sheet.topic:
+                        self.elsewhere[identifier] = sheet.file
+        for file, ids in self.others.items():
+            for identifier in unseen & (ids or frozenset()):
+                self.elsewhere.setdefault(identifier, file)
+
+    def _comes_back(self, identifier: str, sheet: _Sheet | None) -> bool:
+        """Whether its block goes back: the person asks for it, or the editor that saved the file
+        without it was opened before it was there."""
+        if identifier not in self.last:
+            return False
+        if identifier in self.back:
+            return True
+        later = sheet is not None and self.state.known[identifier].since > sheet.had
+        return later and identifier not in self.state.missing
+
+    def _put_back(self, identifier: str, sheet: _Sheet | None) -> None:
+        asked = identifier in self.back
+        known = self.state.known[identifier]
+        if sheet is None:
+            sheet = self.sheets.get(known.topic) or self._file_again(known.topic)
+        slot = next((one for one in sheet.slots if one.entry and one.entry.id == identifier), None)
+        if slot is None:
+            slot = sheet.add(self.last[identifier])
+        slot.memory = self.last[identifier]
+        slot.since = sheet.next if asked else known.since
+        self.owned[identifier] = slot
+
+    def _file_again(self, topic: str) -> _Sheet:
+        """A file that is not there any more, as ELA last read it, with only the blocks that go
+        back."""
+        known = self.state.topics[topic]
+        page = self.leaves.get(topic, Page(known.file, "", (), frozenset()))
+        sheet = self._sheet(page, topic)
+        if any(one.file == known.file for one in self.sheets.values()):
+            folder = ARCHIVE if known.file.startswith(ARCHIVE) else ""
+            sheet.file = f"{folder}{_NEUTRAL}{topic}.md"
+        else:
+            sheet.file = known.file
+        sheet.seal, sheet.had, sheet.dirty = None, sheet.base, True
+        for slot in sheet.slots:
+            slot.gone = slot.entry is None or slot.entry.id not in self.back
+        self.sheets[topic] = sheet
+        return sheet
+
+    def _are_missing(self, newly: list[str]) -> None:
+        """What a save took away: a gesture of the person's, or a mistake to ask about."""
+        blind = any(ids is None for ids in self.others.values()) or not self.writes
+        by_topic = Counter(self.state.known[one].topic for one in newly)
+        sizes = Counter(
+            known.topic
+            for one, known in self.state.known.items()
+            if one not in self.state.missing and one not in self.elsewhere
+        )
+        topics = [*self._topics_seen()]
+        for identifier in newly:
+            known = self.state.known[identifier]
+            sheet = self.sheets.get(known.topic)
+            asks = (
+                blind
+                or sheet is None
+                or known.since > sheet.had  # taken away by nobody, and ELA has not its words
+                or len(newly) > MOST_AT_ONCE
+                or by_topic[known.topic] * 2 >= sizes[known.topic]
+            )
+            words = self.last.get(identifier)
+            names = topics_named_by(words, topics) if words else ()
+            self.missing[identifier] = Missing(self.now, asks, names)
+
+    # What to write -------------------------------------------------------------------------------
+
+    def _settled(self) -> Settled:
+        writes = []
+        topics: dict[str, Topic] = {}
+        for sheet in sorted(self.sheets.values(), key=lambda one: not one.archived):
+            known = self.state.topics.get(sheet.topic)
+            if sheet.blind:
+                if known is not None:
+                    topics[sheet.topic] = replace(known, file=sheet.file)
+                continue
+            changed = any(one.entry is None or one.text("") != one.entry.raw for one in sheet.slots)
+            if self.writes and (sheet.touched or sheet.dirty or changed or sheet.seal is None):
+                data = sheet.text(sheet.next).encode(errors="surrogatepass")
+                writes.append(Write(sheet.file, data, sheet.seal))
+                topics[sheet.topic] = Topic(sheet.file, sheet.next, seal_of(data))
+            elif known is not None:
+                topics[sheet.topic] = replace(known, file=sheet.file)
+        for identifier, slot in self.owned.items():
+            self._record(identifier, slot)
+        gone = {one.topic for one in self.known.values()} - set(topics)
+        topics |= {one: self.state.topics[one] for one in gone if one in self.state.topics}
+        state = replace(
+            self.state,
+            known=self.known,
+            topics=topics,
+            missing=self.missing,
+            rename=() if self.writes else self.state.rename,
+        )
+        return Settled(
+            renames=(),
+            writes=tuple(writes),
+            state=state if self.writes else self.state,
+            items=tuple(self._items()),
+            topics=tuple(self._topics_seen()),
+            strange=tuple(self._strange()),
+            stopped=tuple(
+                Shown(sheet.file, one.line, one.why)
+                for sheet in self.sheets.values()
+                for one in sheet.parts
+                if isinstance(one, Stopped)
+            ),
+            absent=tuple(self._absent()),
+            elsewhere=tuple(Place(*one) for one in sorted(self.elsewhere.items())),
+        )
+
+    def _record(self, identifier: str, slot: _Slot) -> None:
+        """What the state keeps of a memory: where it is, since when, and the prints."""
+        known, memory = self.known[identifier], slot.memory
+        if memory is None:
+            return
+        phrase = print_of(known.key, memory.phrase)
+        changed = phrase != known.phrase
+        old = (*known.before, known.phrase) if changed and known.phrase else known.before
+        moved = known.topic != slot.sheet.topic
+        since = slot.since if slot.since is not None else slot.sheet.had if moved else known.since
+        self.known[identifier] = replace(
+            known,
+            topic=slot.sheet.topic,
+            since=since,
+            phrase=phrase,
+            told=print_of_told(known.key, memory.told),
+            before=tuple(one for one in old if one != phrase),
+            by_file=not slot.by_gesture if changed else known.by_file,
+            read=memory.source is Source.READ,
+            lost=None,
+        )
+
+    # What there is to see ------------------------------------------------------------------------
+
+    def _items(self) -> Iterator[Item]:
+        for identifier, slot in self.owned.items():
+            if slot.memory is None or (slot.memory.is_over(self.today) and not slot.sheet.archived):
+                continue
+            known = self.known[identifier]
+            yield Item(slot.memory, slot.sheet.topic, slot.sheet.file, known.by_file, known.born)
+
+    def _topics_seen(self) -> Iterator[TopicSeen]:
+        order = list(FIXED)
+        for sheet in sorted(
+            self.sheets.values(),
+            key=lambda one: (
+                order.index(one.file) if one.file in FIXED else len(order),
+                one.name.casefold(),
+                one.file,
+            ),
+        ):
+            yield TopicSeen(sheet.topic, sheet.name, sheet.file)
+
+    def _strange(self) -> Iterator[Shown]:
+        for sheet in self.sheets.values():
+            if sheet.blind:
+                yield Shown(sheet.file, 1, _NOT_TEXT)
+            for part in sheet.parts:
+                if isinstance(part, Strange):
+                    yield Shown(sheet.file, part.line, part.why)
+                elif isinstance(part, _Slot) and part.why and part.entry and not part.gone:
+                    yield Shown(sheet.file, part.entry.line, part.why)
+
+    def _absent(self) -> Iterator[Absent]:
+        for identifier, missing in sorted(self.missing.items()):
+            words = self.last.get(identifier)
+            yield Absent(
+                id=identifier,
+                phrase=words.phrase if words else None,
+                asks=missing.asks,
+                forgets_at=None if missing.asks else missing.since + WAIT,
+            )
+
+
+def _archive_last(page: Page) -> tuple[bool, str]:
+    return page.file.startswith(ARCHIVE), page.file
+
+
+def _raw(part: Head | Gap | Strange | Entry | Stopped) -> str:
+    return part.raw
+
+
+def _phrase(slot: _Slot) -> str:
+    return slot.entry.phrase if slot.entry else ""
+
+
+def _plain(slot: _Slot) -> str:
+    return " ".join(_phrase(slot).split())

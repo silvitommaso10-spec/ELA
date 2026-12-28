@@ -38,6 +38,9 @@ the folder the user declared, and the window with nothing attached —, and the 
 as a child, in ``vault.py``. The folder of the profile is read by ``account.py`` and by no other
 module of ELA (architecture rule 69).
 
+M15.4 adds the folder of the memory, in ``memory_files.py``: two files that change places in one
+call of the kernel, ``renamex_np`` or ``renameat2``, which Python has no name for (ADR 0087 §4).
+
 M11.1 adds a fourth, and it is Apple's again (``say(1)``) — and the first that **acts outside
 the screen** rather than reading the machine. It lives here because rule 32's content is *ELA
 touches the operating system in one place*: the door, not the word "perception". That makes
@@ -78,6 +81,7 @@ from ela.infrastructure.machine.listening import (
     UnsupportedListening,
     digest_of,
 )
+from ela.infrastructure.machine.memory_files import DiskMemoryFiles
 from ela.infrastructure.machine.ports import (
     LOOKUP_TIMEOUT_SECONDS,
     port_holder,
@@ -118,6 +122,7 @@ __all__ = [
     "ClaudeAgentSession",
     "DarwinListening",
     "DarwinProbe",
+    "DiskMemoryFiles",
     "Heard",
     "LOOKUP_TIMEOUT_SECONDS",
     "MISSING_EXECUTABLE",
