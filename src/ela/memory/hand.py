@@ -635,10 +635,12 @@ class _Settling:
             if known is None:
                 own, prints = slots[0], frozenset({_plain(slots[0])})
                 newborn.append((own, None))
+                left: Mapping[str, int] = {}
                 same = _plain
             else:
                 own = min(slots, key=lambda one: self._distance(one, known))
                 prints = frozenset({known.phrase, *known.before})
+                left = known.left
                 self._is_known(own, identifier, known)
 
                 def same(slot: _Slot, key: str = known.key) -> str:
@@ -649,7 +651,7 @@ class _Settling:
                     continue
                 if same(slot) not in prints:
                     newborn.append((slot, self._told_before(identifier, own)))
-                elif self._is_moving(slot, own):
+                elif self._is_moving(slot, own) or slot.sheet.had < left.get(slot.sheet.topic, 0):
                     slot.gone = slot.sheet.dirty = True
                 else:
                     slot.why = f"è già in {own.sheet.file}: se ne usa uno solo"
@@ -701,14 +703,16 @@ class _Settling:
 
     def _is_known(self, slot: _Slot, identifier: str, known: Known) -> None:
         """This block is that memory: what it says now. **What it says of before, in a save of an
-        editor opened before, is not said now**: neither a phrase nor a line under it."""
+        editor opened before or in a file nobody has touched since, is not said now**: neither a
+        phrase nor a line under it."""
         entry = slot.entry
         assert entry is not None  # only what is read has an id to be known by
         self.owned[identifier] = slot
         printed = print_of(known.key, entry.phrase)
         before = self.last.get(identifier)
         told, words = entry.told, entry.words
-        old = known.under if slot.sheet.stale else ()
+        not_now = slot.sheet.stale or not slot.sheet.touched
+        old = known.under if not_now else ()
         if before is not None:
             if told is None or print_of_told(known.key, told) in old:
                 told = before.told
@@ -719,7 +723,7 @@ class _Settling:
         words = words or ()
         if printed == known.phrase:
             slot.memory = Memory.of(identifier, entry.phrase, told or self._untold(known), words)
-        elif printed in known.before and (slot.sheet.stale or printed == known.lost):
+        elif printed in known.before and (not_now or printed == known.lost):
             if before is not None and print_of(known.key, before.phrase) == known.phrase:
                 slot.memory = before
             else:
@@ -945,7 +949,7 @@ class _Settling:
             elif known is not None:
                 topics[sheet.topic] = replace(known, file=sheet.file)
         for identifier, slot in self.owned.items():
-            self._record(identifier, slot)
+            self._record(identifier, slot, topics)
         gone = {one.topic for one in self.known.values()} - set(topics)
         topics |= {one: self.state.topics[one] for one in gone if one in self.state.topics}
         state = replace(
@@ -975,20 +979,25 @@ class _Settling:
             elsewhere=tuple(Place(*one) for one in sorted(self.elsewhere.items())),
         )
 
-    def _record(self, identifier: str, slot: _Slot) -> None:
+    def _record(self, identifier: str, slot: _Slot, topics: Mapping[str, Topic]) -> None:
         """What the state keeps of a memory: where it is, since when, and the prints."""
         known, memory = self.known[identifier], slot.memory
         assert memory is not None  # who has no words is not among the owned
         phrase = print_of(known.key, memory.phrase)
         changed = phrase != known.phrase
         old = dict.fromkeys((*known.before, known.phrase))
-        moved = known.topic != slot.sheet.topic
+        topic = slot.sheet.topic
+        moved = known.topic != topic
+        left = dict(known.left)
+        if moved and known.topic in topics:
+            left[known.topic] = topics[known.topic].version
         since = slot.since if slot.since is not None else slot.sheet.had if moved else known.since
         told = print_of_told(known.key, memory.told)
         under = (*known.under, told, print_of_words(known.key, memory.words))
         self.known[identifier] = replace(
             known,
-            topic=slot.sheet.topic,
+            topic=topic,
+            left={one: version for one, version in left.items() if one != topic},
             since=since,
             phrase=phrase,
             told=told,

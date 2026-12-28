@@ -633,10 +633,11 @@ class Book:
             held.last.pop(one, None)
         for topic, page in held.leaves.items():
             kept = tuple(
-                one
+                Entry("", one.line, "", id=one.id)  # its place, for what is around it
+                if isinstance(one, Entry) and one.id in gone
+                else one
                 for one in page.parts or ()
-                if not (isinstance(one, Entry) and one.id in gone)
-                and not (isinstance(one, Head) and topic in names)
+                if not (isinstance(one, Head) and topic in names)
             )
             file = neutral(topic, page.file) if topic in names else page.file
             held.leaves[topic] = replace(page, file=file, parts=kept)
@@ -672,6 +673,8 @@ class Book:
             topic = self._held.state.topics.get(page.head.id) if page.head else None
             there = topic.file if topic else file
             before = self._held.pages.get(there)
+            if before is not None and before.parts is None:
+                break  # of two that cannot be one, both stay
             if (
                 self._files.put(there, data)
                 if before is None

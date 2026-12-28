@@ -567,6 +567,21 @@ def test_the_ten_minutes_do_not_end_where_ela_cannot_write(tmp_path: Path) -> No
 # What is put aside --------------------------------------------------------------------------------
 
 
+def test_a_title_left_alone_in_a_file_that_goes_back_is_not_a_memory(world: World) -> None:
+    """The file is taken away, one of its memories is forgotten, and the rest goes back."""
+    world.save(f"{world.text()}\nCibo\n- {HERS}\n\n- {SEA}\n")
+    memories = world.used()
+    (world.folder / GUSTI).unlink()
+    world.look()
+    world.book.forget([memories[HERS].id], NOON)
+    world.book.put_back([memories[SEA].id], NOON)
+    for _ in range(2):
+        assert set(world.used()) == {SEA}
+        assert "\nCibo\n" in world.text()
+        assert HERS not in world.text()
+        world.restart()
+
+
 def test_the_empty_lines_of_the_person_stay(world: World) -> None:
     world.save(f"{world.text()}\n- {HERS}\n\n\n\n- {SEA}\n\n\n")
     world.look()

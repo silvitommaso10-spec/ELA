@@ -20,6 +20,7 @@ from tests.memory.support import GUSTI, NOON, World
 SIX = tuple(f"Gli piace la cosa numero {one}." for one in ("uno", "due", "tre", "sette", "otto"))
 SIX = (*SIX, "Odia il coriandolo.")
 HERS = SIX[-1]
+NOW = "Adora il coriandolo."
 FLIGHT = "Il volo parte alle 9:40."
 A_FLIGHT = f"- {FLIGHT}\n  detto da te il 2026-12-20 · fino al 2026-12-28 · lo so\n  b3x8q1zd"
 READ = (
@@ -103,25 +104,91 @@ def test_a_phrase_and_its_line_changed_while_ela_was_off_are_delicate(world: Wor
 # Which block is the memory -----------------------------------------------------------------------
 
 
-def test_an_old_editor_with_a_block_that_was_moved_does_not_make_two(world: World) -> None:
-    """It is used once, where it was moved, and the other is said: which of the two goes away is the
-    person's to say."""
-    memories = world.remember(*SIX)
+@pytest.mark.parametrize("restarts", [False, True])
+@pytest.mark.parametrize("where", ["obiettivi.md", "archivio/gusti.md"])
+def test_an_old_editor_does_not_bring_back_a_block_that_was_moved(
+    world: World, where: str, restarts: bool
+) -> None:
+    """Also when what was moved was corrected since: the block it has is of before the move, in the
+    file it was moved out of, and nobody pasted it there."""
+    identifier = world.remember(*SIX)[HERS].id
     editor, block = world.text(), _block(world, HERS)
+    world.take_away(HERS)
+    if where.startswith("archivio"):
+        world.save(block, where)
+    else:
+        world.add(block.rstrip(), where)
+    world.look()
+    world.change(HERS, NOW, where)
+    world.look()
+    world.save(f"{editor}\n- Una riga in più.\n")
+    if restarts:
+        world.restart()
+    for _ in range(2):
+        assert set(world.used()) == {
+            *SIX[:-1],
+            "Una riga in più.",
+            *(() if where.startswith("archivio") else (NOW,)),
+        }
+        assert HERS not in world.text()
+        assert NOW in world.text(where)
+        assert world.book.overview(NOON).strange == ()
+    there = world.folder / where
+    there.rename(world.folder.parent / "via")
+    world.look()
+    assert not {HERS, NOW} & set(world.used())
+    (world.folder.parent / "via").rename(there)
+    kept = world.archived() if where.startswith("archivio") else world.used()
+    assert kept[NOW].id == identifier
+    assert kept[NOW].delicate
+
+
+@pytest.mark.parametrize("editor", ["opened after", "without its first line"])
+def test_a_block_that_goes_back_where_it_was_is_not_an_old_one(world: World, editor: str) -> None:
+    """Moved, and moved back from an editor that had the file open since: the block it has was
+    pasted there now. Pasted first and cut after, it is where the person put it."""
+    memories = world.remember(*SIX)
+    block = _block(world, HERS)
     world.take_away(HERS)
     world.add(block.rstrip(), "obiettivi.md")
     world.look()
-    world.save(f"{editor}\n- Una riga in più.\n")
-    assert world.used()[HERS] == memories[HERS]
-    assert "Una riga in più." in world.used()
-    assert {one.file for one in world.book.in_use() if one.memory.phrase == HERS} == {
-        "obiettivi.md"
-    }
-    (shown,) = world.book.overview(NOON).strange
-    assert (shown.file, "obiettivi.md" in shown.why) == (GUSTI, True)
-    world.book.forget([memories[HERS].id], NOON)  # and forgetting takes both
+    text = world.text()
+    world.remember("Una riga in più.")
+    if editor == "without its first line":
+        text = text.split("\n", 1)[1]
+    world.save(f"{text}\n{block}")
     world.look()
-    assert not any(HERS in world.text(one) for one in (GUSTI, "obiettivi.md"))
+    assert HERS in world.text()
+    world.take_away(HERS, name="obiettivi.md")
+    assert world.used()[HERS] == memories[HERS]
+    world.later(seconds=2 * WAIT.total_seconds())
+    assert HERS in world.used()
+
+
+@pytest.mark.parametrize("restarts", [False, True])
+def test_a_copy_with_the_phrase_of_before_does_not_become_the_memory(
+    world: World, restarts: bool
+) -> None:
+    """The person pasted an old copy in another file, and ELA showed it. When the file of the right
+    one cannot be read for a moment nobody has written that phrase again."""
+    identifier = world.remember(HERS, *SIX[:-1])[HERS].id
+    block = _block(world, HERS)
+    world.change(HERS, NOW)
+    world.look()
+    world.add(block.rstrip(), "obiettivi.md")
+    assert set(world.used()) == {NOW, *SIX[:-1]}
+    (world.folder / GUSTI).rename(world.folder.parent / "via")
+    if restarts:
+        world.restart()
+    assert set(world.used()) == (set() if restarts else {NOW})
+    if restarts:
+        (shown,) = world.book.overview(NOON).strange
+        assert shown.file == "obiettivi.md"
+    (world.folder.parent / "via").rename(world.folder / GUSTI)
+    used = world.used()
+    assert set(used) == {NOW, *SIX[:-1]}
+    assert used[NOW].id == identifier
+    assert used[NOW].delicate
 
 
 def test_a_fall_between_the_archive_and_the_file_leaves_one_block(world: World) -> None:

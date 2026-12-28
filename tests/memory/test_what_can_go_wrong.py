@@ -338,6 +338,22 @@ def test_a_late_save_and_another_one_are_both_kept(tmp_path: Path) -> None:
     assert _left(world) == []
 
 
+def test_a_late_save_does_not_go_over_a_file_ela_cannot_read(world: World) -> None:
+    """The person saves the file in another encoding, and an editor writes in what had come out: of
+    two that cannot be one, both stay."""
+    world.remember(HERS)
+    _saved_in_what_came_out(world, THEN)
+    theirs = "- Perché no: così è.\n".encode("latin-1")
+    (world.folder / GUSTI).write_bytes(theirs)
+    for _ in range(3):
+        world.later(seconds=OUT_FOR.total_seconds())
+    assert (world.folder / GUSTI).read_bytes() == theirs
+    aside = f"{GUSTI}.non-letto"
+    assert THEN in world.text(aside)
+    assert {GUSTI, aside} <= {one.file for one in world.book.overview(world.clock.now()).strange}
+    assert _left(world) == []
+
+
 def test_a_late_save_whose_place_is_taken_by_something_else_is_put_aside(world: World) -> None:
     """There is something there that is not a file: the rest of the memory works, and the save has a
     name the person sees."""

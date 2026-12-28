@@ -113,6 +113,9 @@ class Known:
     lost: str | None = None
     """The print of an old phrase that came back over the correction while ELA did not have the
     correction any more: it is not used until somebody says which one is right."""
+    left: Mapping[str, int] = field(default_factory=dict)
+    """The topics it was moved out of, and the version from which each is without it: an editor of
+    before has a block nobody has put there now."""
 
 
 @dataclass(frozen=True, slots=True)
@@ -156,6 +159,7 @@ class State:
                     "by_file": known.by_file,
                     "read": known.read,
                     "lost": known.lost,
+                    "left": dict(sorted(known.left.items())),
                 }
                 for one, known in sorted(self.known.items())
             },
@@ -215,6 +219,7 @@ def _known(read: _Fields) -> Known:
         by_file=read.flag("by_file"),
         read=read.flag("read"),
         lost=None if read["lost"] is None else read.text("lost"),
+        left={one: _is(int, version) for one, version in _is(dict, read["left"]).items()},
     )
 
 
