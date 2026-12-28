@@ -18,16 +18,16 @@ from pathlib import Path, PurePosixPath
 from typing import Final
 
 import ela
+from ela.domain import ELA_FIRST_COMMIT
 from ela.infrastructure.machine.fences.diffs import READ_MOST, Unread, asked, why
 from ela.infrastructure.machine.fences.shown import visible
 from ela.infrastructure.machine.fences.workshop import Workshop
 from ela.infrastructure.machine.launcher import Halt
 from ela.ports import ELA_ITSELF, FROM_OUTSIDE, NAMES_TAKEN, FoundFolder, WorkSeen
 
-__all__ = ["Refused", "arrived", "found", "from_here", "seen_of"]
+__all__ = ["Refused", "arrived", "found", "from_here", "has_a_key", "seen_of", "split"]
 
-FIRST_COMMIT: Final = "d42e51c8f63eb76b2d29d0364c7b47fbc643c211"  # pragma: allowlist secret
-"""ELA's own first commit: a repository that has it is ELA, whatever it is called."""
+FIRST_COMMIT: Final = ELA_FIRST_COMMIT
 SHAPE: Final = ("ela/domain.py", "ela/permissions/guardian.py", "ela/composition/root.py")
 """How the paths of ELA's own files end: a copy with no history has them all."""
 SPEAKS: Final = frozenset({".mcp.json", "claude.md", "claude.local.md", "agents.md"})
@@ -51,17 +51,28 @@ _FILES: Final = frozenset({"100644", "100755"})
 _REWRITES: Final = b"working-tree-encoding"
 """The attribute that makes a file on the disk of other bytes than the ones in its commit."""
 _SIGNED: Final = re.compile(rb"^(?:author|committer) (?!ELA <ela@localhost> )", re.MULTILINE)
+_BEGINS: Final = rb"(?:(?<![A-Za-z0-9])|(?<=%[0-9A-Fa-f][0-9A-Fa-f])|(?<=\\[nrt]))"
+"""Where a key with a short head may begin: not inside a word, and yes after what an address or a
+JSON writes in the place of a character."""
 _SECRETS: Final = re.compile(
     rb"-----BEGIN [A-Z ]*PRIVATE KEY(?: BLOCK)?-----"
-    rb"|\bA[KS]IA[0-9A-Z]{16}\b"
-    rb"|\bgh[pousr]_[A-Za-z0-9]{36}"
-    rb"|\bgithub_pat_[A-Za-z0-9_]{50}"
-    rb"|\bsk-(?:ant|proj)-[A-Za-z0-9_-]{20}"
-    rb"|\bsk_live_[0-9A-Za-z]{20}"
-    rb"|\bxox[abprs]-[0-9A-Za-z-]{20}"
-    rb"|\bAIza[0-9A-Za-z_-]{35}"
+    rb"|" + _BEGINS + rb"A[KS]IA[0-9A-Z]{16}(?![0-9A-Z])"
+    rb"|" + _BEGINS + rb"sk-(?:ant|proj|svcacct|admin)-[A-Za-z0-9_-]{20}"
+    rb"|gh[pousr]_[A-Za-z0-9]{36}"
+    rb"|github_pat_[A-Za-z0-9_]{50}"
+    rb"|gl(?:pat|ptt|dt|rt|cbt|soat)-[A-Za-z0-9_-]{20}"
+    rb"|npm_[A-Za-z0-9]{36}"
+    rb"|pypi-AgEIcHlwaS5vcmc[A-Za-z0-9_-]{50}"
+    rb"|hf_[A-Za-z0-9]{34}"
+    rb"|[sr]k_live_[0-9A-Za-z]{20}"
+    rb"|xox[abeoprs]-[0-9A-Za-z-]{20}"
+    rb"|xapp-[0-9A-Za-z-]{20}"
+    rb"|AIza[0-9A-Za-z_-]{35}"
+    rb"|PuTTY-User-Key-File-[23]:"
+    rb"|AGE-SECRET-KEY-1[0-9A-Z]{50}"
 )
-"""The shapes of keys whose maker gave them one. A password has no shape, and is not found here."""
+"""The shapes of keys whose maker gave them one, **wherever they begin** when their head is of that
+maker alone. A password has no shape, and is not found here."""
 
 
 class Refused(Exception):
@@ -262,7 +273,7 @@ async def _starts(
     told: dict[str, None] = {}
     for one in entries:
         shown, parts = _told(one.path), _parts(one.path)
-        if _has_a_key(os.fsencode(one.path)):
+        if has_a_key(os.fsencode(one.path)):
             told[f"{shown} (its name has the shape of a key)"] = None
         if one.mode == _SUBMODULE:
             told[f"{shown} (another repository)"] = None
@@ -278,7 +289,7 @@ async def _starts(
         if one.mode in (*_FILES, _LINK):
             where.setdefault(one.blob, []).append(one)
     for blob, content in await _blobs(shop, tuple(where), stop):
-        secret, rewrites = _has_a_key(content), _REWRITES in content
+        secret, rewrites = has_a_key(content), _REWRITES in content
         for one in where[blob]:
             shown = _told(one.path)
             if one.mode == _LINK and _leads_out(one.path, _decoded(content)):
@@ -295,7 +306,7 @@ async def _words_of(shop: Workshop, commits: Sequence[str], stop: Halt) -> tuple
     with the history, and no change of a file shows them."""
     told = []
     for commit, content in await _blobs(shop, commits, stop):
-        if _has_a_key(content):
+        if has_a_key(content):
             told.append(f"the commit {commit} (its words have the shape of a key)")
         if _SIGNED.search(content.partition(b"\n\n")[0]):
             told.append(f"the commit {commit} (it is signed by somebody else)")
@@ -307,7 +318,7 @@ def _told(path: str) -> str:
     return visible(_SECRETS.sub(b"[a key]", os.fsencode(path)))
 
 
-def _has_a_key(content: bytes) -> bool:
+def has_a_key(content: bytes) -> bool:
     """Its shape, in the text of today and in the one with two bytes for each character."""
     wide = content.replace(b"\0", b"") if b"\0" in content else b""
     return any(_SECRETS.search(one) is not None for one in (content, wide))
@@ -334,10 +345,11 @@ async def _blobs(shop: Workshop, blobs: Sequence[str], stop: Halt) -> Iterator[t
             f"the new commits carry more than {READ_MOST} bytes of files: ELA cannot look at them "
             "all. Nothing that was downloaded or built belongs in a commit"
         )
-    return _split(ran.stdout.head)
+    return split(ran.stdout.head)
 
 
-def _split(said: bytes) -> Iterator[tuple[str, bytes]]:
+def split(said: bytes) -> Iterator[tuple[str, bytes]]:
+    """What ``cat-file --batch`` answers: each object, and its bytes."""
     at = 0
     while at < len(said):
         line = said.index(b"\n", at)

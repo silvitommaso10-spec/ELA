@@ -1828,6 +1828,178 @@ VIOLATIONS: tuple[Case, ...] = (
         "def go(mark):\n    return {'kind': 'PLAN_APPROVED', 'fingerprint': mark, 'by': 'user'}\n",
         "PLAN_APPROVED",
     ),
+    Case(
+        # The work goes where ELA says, and not where the user did (ADR 0085 §1).
+        "a-repository-the-user-did-not-name",
+        "the-user-s-words-are-said-at-one-door",
+        "executive/hurry.py",
+        "from ela.domain import RepositoryNamed\n"
+        "def go(one):\n    return RepositoryNamed(repository=one, by='user')\n",
+        "RepositoryNamed",
+    ),
+    Case(
+        # The yes to the whole diff, by its kind (ADR 0085 §9).
+        "a-yes-to-the-whole-by-its-kind",
+        "the-user-s-words-are-said-at-one-door",
+        "executive/hurry.py",
+        "def go(one):\n    return {'kind': 'WHOLE_APPROVED', 'commit': one, 'by': 'user'}\n",
+        "WHOLE_APPROVED",
+    ),
+    # --- github-is-reached-by-one-adapter (rule 81, M14.7) ---
+    Case(
+        # The key in the hands of whoever starts programs: an argument or an environment away.
+        "the-key-of-github-for-a-program",
+        "github-is-reached-by-one-adapter",
+        "infrastructure/machine/pushing.py",
+        "def go(settings, run):\n    return run(['git', 'push'], settings.github_token_file)\n",
+        "github_token_file",
+    ),
+    Case(
+        "a-second-reader-of-the-key-of-github",
+        "github-is-reached-by-one-adapter",
+        "executive/hurry.py",
+        "def go(find, path):\n    return find('read_key')(path)\n",
+        "read_key",
+    ),
+    Case(
+        "a-second-adapter-of-github",
+        "github-is-reached-by-one-adapter",
+        "tools/hurry.py",
+        "def go(adapters, path):\n    return adapters.GitHubHost(path)\n",
+        "GitHubHost",
+    ),
+    Case(
+        # Another way there, that no rule of the adapter's holds: a redirect, the key, the branch.
+        "an-address-of-github-elsewhere",
+        "github-is-reached-by-one-adapter",
+        "api/hurry.py",
+        "WHERE = 'https://uploads.github.com/repos'\n",
+        r"github\\?\.com",
+    ),
+    Case(
+        # The same in two pieces, neither of which is an address.
+        "an-address-of-github-in-pieces",
+        "github-is-reached-by-one-adapter",
+        "api/hurry.py",
+        "def go(name):\n    return 'https://' + f'API.GitHub.com/repos/{name}'\n",
+        r"github\\?\.com",
+    ),
+    Case(
+        "the-address-of-the-domain-in-other-hands",
+        "github-is-reached-by-one-adapter",
+        "tools/hurry.py",
+        "from ela import domain\ndef go(get, name):\n    return get(domain.GITHUB + name)\n",
+        "GITHUB",
+    ),
+    Case(
+        # The file of the key from the environment, whatever the settings said of it.
+        "the-key-of-github-from-the-environment",
+        "github-is-reached-by-one-adapter",
+        "tools/hurry.py",
+        "import os\ndef go():\n    return open(os.environ['ELA_GITHUB_TOKEN_FILE']).read()\n",
+        "github_token_file",
+    ),
+    Case(
+        # A push that nobody compared with what the user said yes to.
+        "a-push-from-somewhere-else",
+        "github-is-reached-by-one-adapter",
+        "executive/hurry.py",
+        "async def go(host, one):\n    await host.push(one.name, one.branch, None, one.new, b'')\n",
+        "push",
+    ),
+    Case(
+        # The same push, by another name.
+        "a-push-that-is-only-taken",
+        "github-is-reached-by-one-adapter",
+        "executive/hurry.py",
+        "async def go(host, one):\n    send = host.push\n    await send(one)\n",
+        "push",
+    ),
+    Case(
+        # Who reads whether a workflow starts at a push may not push.
+        "a-push-from-who-reads-the-workflows",
+        "github-is-reached-by-one-adapter",
+        "executive/remote.py",
+        "async def go(host, one):\n    await host.push(one)\n",
+        "push",
+    ),
+    Case(
+        "the-words-of-a-pull-request-from-somewhere-else",
+        "github-is-reached-by-one-adapter",
+        "api/hurry.py",
+        "async def go(host, one):\n    await host.set_words(one, 1, 'fixes #1', '')\n",
+        "set_words",
+    ),
+    # --- what-a-step-says-of-github-is-only-compared (rule 82, M14.7) ---
+    Case(
+        # The repository of the plan, and not the one the user named.
+        "the-repository-of-a-step-is-asked-for",
+        "what-a-step-says-of-github-is-only-compared",
+        "executive/hurry.py",
+        "from ela.ports import Agreed\n"
+        "async def go(host, yes: Agreed | None):\n"
+        "    return await host.repository(yes.repository)\n",
+        "yes.repository",
+    ),
+    Case(
+        # Inside a comparison, and used all the same.
+        "the-branch-of-a-step-used-inside-a-comparison",
+        "what-a-step-says-of-github-is-only-compared",
+        "executive/hurry.py",
+        "from ela import ports\n"
+        "def go(host, *, yes: ports.Agreed):\n    return host.heads(yes.branch) == {}\n",
+        "yes.branch",
+    ),
+    Case(
+        "somebody-else-says-where-a-step-goes",
+        "what-a-step-says-of-github-is-only-compared",
+        "executive/hurry.py",
+        "from ela.ports import Agreed\ndef go(one):\n    return Agreed(one, 'ela/x')\n",
+        "Agreed(",
+    ),
+    Case(
+        # The parameter lost its annotation, and the place is used all the same.
+        "the-repository-of-a-yes-with-no-type",
+        "what-a-step-says-of-github-is-only-compared",
+        "executive/hurry.py",
+        "async def go(self, one):\n    return await self.host.repository(one.yes.repository)\n",
+        "yes.repository",
+    ),
+    Case(
+        # Another place, in the name of the same step.
+        "a-yes-that-is-moved-elsewhere",
+        "what-a-step-says-of-github-is-only-compared",
+        "executive/hurry.py",
+        "from dataclasses import replace\n"
+        "def go(yes, other):\n    return replace(yes, repository=other)\n",
+        "replace(yes",
+    ),
+    Case(
+        # Read as it must be, and then an address of the tool's own.
+        "the-tool-uses-the-repository-it-read",
+        "what-a-step-says-of-github-is-only-compared",
+        "tools/github.py",
+        "def go(run, arguments):\n"
+        "    place = of_github_place(arguments)\n"
+        "    project, repository, branch = place\n"
+        "    return run(repository)\n",
+        "repository",
+    ),
+    Case(
+        "the-tool-hands-on-the-places-whole",
+        "what-a-step-says-of-github-is-only-compared",
+        "tools/github.py",
+        "def go(run, arguments):\n    place = of_github_place(arguments)\n    return run(*place)\n",
+        "place",
+    ),
+    Case(
+        # A fourth argument, that no pattern holds.
+        "an-argument-the-tool-reads-by-itself",
+        "what-a-step-says-of-github-is-only-compared",
+        "tools/github.py",
+        "def go(work, arguments):\n    return work.leg(arguments['options'])\n",
+        "arguments",
+    ),
     # --- plans-enter-by-two-doors (rule 62, M14.2) ---
     Case(
         # A third door: the runner attaching a plan of its own to a task it found without one —
@@ -1891,6 +2063,23 @@ VIOLATIONS: tuple[Case, ...] = (
         "the-bell-rings-a-method",
         "executive/runner.py",
         "async def done(bell, risk):\n    return await bell.approval_waiting(risk)\n",
+        ".approval_waiting(",
+    ),
+    Case(
+        # The room of the projects, ringing by itself when a stage is done: no judge, no card, and
+        # nothing the user asked for would be heard.
+        "the-room-rings-for-a-project",
+        "the-bell-rings-a-method",
+        "executive/projects.py",
+        "async def closed(bell):\n    return await bell.stage_finished()\n",
+        ".stage_finished(",
+    ),
+    Case(
+        # And who may ring for the projects does not ring for a request for consent.
+        "who-rings-for-the-projects-rings-for-an-approval",
+        "the-bell-rings-a-method",
+        "executive/ringing.py",
+        "async def asked(bell, risk):\n    return await bell.approval_waiting(risk)\n",
         ".approval_waiting(",
     ),
     # --- one-composer-for-a-page (rule 57, M12.5 dec. D) ---
@@ -3328,6 +3517,52 @@ ALLOWED: tuple[Case, ...] = (
         "domain.py",
         "class PlanApproved: ...\nclass ModelChosen: ...\n"
         "ProjectFact = PlanApproved | ModelChosen\n",
+        "",
+    ),
+    Case(
+        "the-adapter-reads-the-key-of-github",
+        "github-is-reached-by-one-adapter",
+        "infrastructure/github/again.py",
+        "from ela.infrastructure.github.key import read_key\n"
+        "class GitHubHost:\n    def go(self, path):\n        return read_key(path)\n",
+        "",
+    ),
+    Case(
+        # The name of a place in the tool that asks, and a workflow that somebody reads: neither is
+        # a road to GitHub.
+        "a-place-that-is-named-like-github",
+        "github-is-reached-by-one-adapter",
+        "tools/github.py",
+        "from ela.infrastructure.github.workflows import workflow_of\n"
+        "PLACE = 'github.com/me/page'\n"
+        "def go(one):\n    return workflow_of(one)\n",
+        "",
+    ),
+    Case(
+        "whether-a-workflow-starts-at-a-push",
+        "github-is-reached-by-one-adapter",
+        "executive/remote.py",
+        "def go(one):\n    return one.push\n",
+        "",
+    ),
+    Case(
+        "the-tool-hands-on-what-a-step-says-as-it-is",
+        "what-a-step-says-of-github-is-only-compared",
+        "tools/github.py",
+        "def go(self, arguments):\n"
+        "    place = of_github_place(arguments)\n"
+        "    if place is None:\n        return None\n"
+        "    project, repository, branch = place\n"
+        "    return self._work.may_go(project, Agreed(repository, branch))\n",
+        "",
+    ),
+    Case(
+        "what-a-step-says-is-held-against-the-facts",
+        "what-a-step-says-of-github-is-only-compared",
+        "executive/holding.py",
+        "from ela.ports import Agreed\n"
+        "def go(on, yes: Agreed | None):\n"
+        "    return yes is not None and (yes.repository, yes.branch) == (on.name, on.branch)\n",
         "",
     ),
     Case(

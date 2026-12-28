@@ -28,6 +28,7 @@ import pytest
 from ela.infrastructure.machine import ProcessGroupLauncher
 from ela.ports import Command, Ending
 from ela.testing.fakes import FakeStop
+from tests.awaited import first
 
 GUARD = 30.0
 """A deadlock guard, and nothing else: no verdict here depends on it."""
@@ -393,23 +394,23 @@ async def test_a_task_stopped_after_the_exec_stops_the_group_and_says_who_asked(
 async def test_a_cancelled_run_kills_the_group_and_goes_away(
     launcher: ProcessGroupLauncher, tmp_path: Path, leftovers: list[int]
 ) -> None:
-    marker = tmp_path / "ancora-vivo"
-    source = f"""
-        import pathlib, time
-        time.sleep(1.0)
-        pathlib.Path({str(marker)!r}).write_text("x")
-    """
+    """Cancelled once the child and its own child are there — they say so —, the run comes back
+    with its group **already** empty: a fact of the process table at that instant, not of a while
+    after it."""
+    pids = tmp_path / "pids"
     running = asyncio.create_task(
-        launcher.run(command(*python(source), folder=tmp_path), FakeStop())
+        launcher.run(command(*python(grandchild(pids)), folder=tmp_path), FakeStop())
     )
-    await asyncio.sleep(0.3)
-    running.cancel()
+    try:
+        child, grand = await first(written(pids), "the pids of the child and of its own", running)
+        leftovers.extend((child, grand))
+    finally:
+        running.cancel()
+        await asyncio.wait({running}, timeout=GUARD)
 
-    with pytest.raises(asyncio.CancelledError):
-        await running
-    await asyncio.sleep(1.5)
-
-    assert not marker.exists(), "the child outlived the cancelled run"
+    assert running.cancelled(), "the cancellation goes out as it came"
+    assert gone(child), "the group outlived the cancelled run"
+    assert gone_pid(grand), "the grandchild outlived the cancelled run"
 
 
 async def test_what_the_kernel_refuses_is_a_run_that_never_started(

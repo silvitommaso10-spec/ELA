@@ -50,7 +50,7 @@ AFTER_0045 = (
 )
 """What the ADRs after this one added, each pinned by its own: the terminal (ADR 0047), the
 browser (ADR 0052, ADR 0060), the browser with the user's accounts (ADR 0063), the files from the
-browser (ADR 0066), and the work on a project (ADR 0084)."""
+browser (ADR 0066), the work on a project (ADR 0084) and where it goes on GitHub (ADR 0085)."""
 
 
 def catalogue_today() -> tuple[str, ...]:

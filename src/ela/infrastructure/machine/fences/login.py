@@ -12,8 +12,8 @@ Code leaves with 0 when it is interrupted —, and its own «Login successful» 
 was kept: on 2026-12-25 it was not.
 
 **Leaving it is another thing** (:func:`log_out`, decision 123): in the fence of a session, with no
-terminal. The login goes from this Mac either way; whether it holds nowhere any more only the
-provider can say, and ELA says whether it did.
+terminal. If it is done, the login is gone from this Mac; whether it holds nowhere any more only
+the provider can say, and ELA says whether it did.
 
 This fence may listen on any port: the browser's answer comes back to a port of this Mac. The
 kernel cannot be told «only from this Mac», so for as long as it lasts ELA looks at where the
@@ -34,6 +34,7 @@ from enum import StrEnum
 from pathlib import Path
 from typing import Final
 
+from ela.infrastructure.machine.fences.ears import listeners
 from ela.infrastructure.machine.fences.profile import Fence
 from ela.infrastructure.machine.fences.starter import SANDBOX_EXEC, profile_text
 from ela.infrastructure.machine.fences.way_out import WayOut
@@ -63,7 +64,6 @@ LOOKED_SECONDS: Final = 10.0
 """How long ``lsof`` has to say where the program listens: past it, nobody is looking."""
 KEPT_BYTES: Final = 20_000
 """How much of what the program prints is kept of its beginning, and as much of its end."""
-LSOF: Final = "/usr/sbin/lsof"
 _HERE: Final = ("127.0.0.1:", "[::1]:")
 _ASKED: Final = b"/oauth/authorize"
 _PASTE: Final = b"Paste code"
@@ -323,19 +323,8 @@ async def _ended(process: asyncio.subprocess.Process, grace: float) -> None:
 
 
 async def _listening(pid: int) -> tuple[str, ...]:
-    """Where ``pid`` listens, as ``lsof`` writes it."""
-    asking = await asyncio.create_subprocess_exec(
-        *(LSOF, "-nP", "-a", "-p", str(pid), "-iTCP", "-sTCP:LISTEN", "-Fn"),
-        stdin=asyncio.subprocess.DEVNULL,
-        stdout=asyncio.subprocess.PIPE,
-        stderr=asyncio.subprocess.DEVNULL,
-    )
-    try:
-        said, _ = await asking.communicate()
-    finally:
-        with suppress(ProcessLookupError):
-            asking.kill()
-    return tuple(line[1:] for line in said.decode().split() if line[:1] == "n")
+    """Where ``pid`` listens."""
+    return tuple(where for _, where in await listeners("-p", str(pid), "-iTCP"))
 
 
 def _trouble(said: bytes) -> tuple[str, ...]:

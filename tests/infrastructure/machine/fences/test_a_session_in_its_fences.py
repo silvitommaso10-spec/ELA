@@ -50,6 +50,7 @@ from ela.ports import (
     AskedQuestion,
     LegEnd,
     ProjectLeg,
+    ShortAnswer,
     TakenWork,
     Verdict,
 )
@@ -191,6 +192,7 @@ async def test_a_session_works_asks_goes_away_and_goes_on_from_the_answer(
         "edit",
         "search",
         "run",
+        "start",
         "fetch",
         "ask",
         "chose",
@@ -206,6 +208,24 @@ STAGE = {
     "criterion": "The page says one.",
     "tests": "grep -q one page.html && test ! -e left",
 }
+
+
+async def test_one_question_is_answered_with_no_tool_and_nothing_of_it_stays(
+    session: Session,
+) -> None:
+    """Who judges whether the bell rings: the provider hears the card, Claude Code offers it no tool
+    of its own, and what it wrote of it is deleted when it is over."""
+    session.claude.aside = "NOW - it stands still"
+    async with asyncio.timeout(WAITED_SECONDS):
+        said = await session.port.ask(MODEL, "You decide.", "the card of the bell")
+    assert isinstance(said, ShortAnswer), said
+    assert said.text == "NOW - it stands still" and said.declared_cost is not None
+    ((_, heard),) = session.claude.asides  # one call, and it has no tool
+    assert "the card of the bell" in json.dumps(heard) and session.claude.messages == []
+    # Before it was deleted there was something to delete: a leg leaves its record.
+    await session.work()
+    records = session.bench.places.configuration / "projects"
+    assert len(list(records.rglob("*.jsonl"))) == 1
 
 
 async def test_a_project_is_proposed_worked_checked_and_forgotten(session: Session) -> None:
@@ -232,11 +252,12 @@ async def test_a_project_is_proposed_worked_checked_and_forgotten(session: Sessi
             ("run", {"command": "git add -A && git commit -qm one && echo > ../scratch/left"}),
             ("chose", {"what": "A paragraph", "why": "It is enough."}),
         ),
-        uses(("done", {"did": "I wrote the page."})),
+        uses(("done", {"did": "I wrote the page.", "look": ["page.html"]})),
         never,
     ]
-    worked = await session.work("the page")
+    worked = await session.work("the page", pages=("the page",))
     assert (worked.done, worked.text, worked.error) == (True, "I wrote the page.", None)
+    assert (worked.looks, worked.serves) == (("page.html",), None)
     assert [one.what for one in worked.choices] == ["A paragraph"]
     assert len(session.claude.messages) == 1 + 3
     assert "not done yet" in told(session) and "?? page.html" in told(session)

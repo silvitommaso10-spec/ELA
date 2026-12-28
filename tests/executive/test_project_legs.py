@@ -11,22 +11,28 @@ from typing import Any
 import pytest
 
 from ela.domain import (
+    LINE_CHARS,
     AuditEvent,
     AuditEventType,
     ChangeAsked,
     CopyMade,
     ErrorMetadata,
+    LegBegan,
     LegEnded,
     LegTrade,
     ModelChosen,
+    PictureSize,
     PlanWritten,
     ProjectFact,
+    ProjectHalted,
+    ProjectResumed,
     QuestionCause,
     StageChecked,
     StageClosed,
+    StagePictured,
     TestsRan,
 )
-from ela.executive.legs import NO_PICTURE, NO_TESTS
+from ela.executive.legs import NO_TESTS, NOWHERE
 from ela.executive.moves import FINE, PUT_THEM_BACK, Needed, NeedsUser
 from ela.executive.roadmap import files
 from ela.executive.words import RECORD_LOST
@@ -42,12 +48,13 @@ from ela.ports import (
     WORK_REFUSED,
     WORK_REWRITTEN,
     AskedQuestion,
+    Pictured,
     TakenWork,
     Verdict,
     WorkSeen,
 )
 from ela.testing.fakes import FakeLeg, FakeStop
-from tests.executive.rig import TOMMASO, Rig, asks, broke, done, end, judged, planned, rig
+from tests.executive.rig import TOMMASO, Rig, asks, broke, done, end, judged, planned, rig, shows
 from tests.executive.told import PLAN
 
 COLOUR = AskedQuestion(QuestionCause.OUTSIDE_NEEDED, "Di che colore?", ("rosso", "verde"))
@@ -429,6 +436,38 @@ async def test_who_judges_and_says_nothing_has_not_said_yes() -> None:
     assert (await this.open_question()).cause is QuestionCause.STUCK
 
 
+async def test_a_no_of_another_roadmap_is_not_told_to_who_judges_this_one() -> None:
+    """The second stage had a no; then the user asked for another roadmap, and it has another."""
+    no = FakeLeg(end("j", verdict=Verdict(False, "manca la pagina dei dolci")))
+    this = rig(planned(), done(), judged(), done("second"), no, asks(COLOUR))
+    copies(this, "0", "a", "b", "c", "d")
+    project = await this.agreed()
+    this.sessions.ends = [planned(session="planner-2"), done("third"), judged()]
+    await this.says(project, ChangeAsked(words="basta i dolci", by=TOMMASO.id))
+    await this.yes(project)
+    judge = this.sessions.legs[-1]
+    assert judge.trade is LegTrade.CHECK and "number 2" in judge.prompt
+    assert "manca la pagina dei dolci" not in judge.prompt
+
+
+async def test_who_judges_hears_the_last_no_of_this_stage_and_of_no_other() -> None:
+    """Not the first one, not the no of another stage, and not the yes that came after it."""
+    legs = [done(), judged(False, "manca il titolo"), done(), judged()]
+    legs += [done("second"), judged(False, "manca il pane"), done("second")]
+    legs += [judged(False, "mancano i dolci"), done("second"), judged(why="adesso ci sono")]
+    this = rig(planned(), *legs, done("second"), judged())
+    copies(this, *"0abcdef")
+    await this.agreed()
+    await this.answer("metti i dolci")  # ELA asked after the second no
+    await this.answer("il bottone più grande")
+    asked = [one.prompt for one in this.sessions.legs if one.trade is LegTrade.CHECK]
+    assert len(asked) == 6 and "the no:\n\nmanca il pane\n" in asked[3]
+    assert "manca il titolo" in asked[1] and "this was the no" not in asked[2]
+    for prompt in asked[4:]:
+        assert "the no:\n\nmancano i dolci\n" in prompt
+        assert "manca il" not in prompt and "adesso ci sono" not in prompt
+
+
 async def test_the_words_of_the_session_that_worked_never_close_a_stage() -> None:
     """The one that works hands over a verdict of its own: it is not its to give."""
     lies = FakeLeg(end(verdict=Verdict(True, "tutto a posto")))
@@ -456,7 +495,101 @@ async def test_what_is_not_there_is_never_said_to_have_passed() -> None:
     this = rig(planned(), done(), judged(), done("second"), judged())
     project = await this.agreed()
     _, second = of(await this.facts(project), StageChecked)
-    assert second.absent == (NO_TESTS, NO_PICTURE)
+    assert second.absent == (NO_TESTS,)
+
+
+# The pictures -----------------------------------------------------------------------------------
+
+
+async def test_the_pictures_are_of_the_commit_that_passed_and_where_its_session_said() -> None:
+    this = rig(planned(), done(), judged(), shows("second", "/", serves="npm start"), judged())
+    copies(this, "0", "a", "b")
+    project = await this.agreed()
+    assert this.sessions.pictured == [("b" * 40, ("/",), "npm start")]
+    facts = await this.facts(project)
+    (fact,) = of(facts, StagePictured)
+    assert (fact.stage, fact.commit, fact.missing) == (2, "b" * 40, ())
+    assert [(one.at, one.size) for one in fact.pictures] == [("/", one) for one in PictureSize]
+    assert len(this.sessions.legs) == 5, "no session was asked for them"
+    assert [one.pages for one in this.sessions.legs if one.trade is LegTrade.WORK] == [
+        (),
+        PLAN.stages[1].pages,
+    ]
+    assert [one.session for one in of(facts, LegBegan)][-1:] == [False], "of ELA alone"
+    assert fact.serves == "npm start"
+    text = (await this.open_question()).text
+    assert "ELA took its pictures" in text and "\n> npm start" in text
+    judges = [one.prompt for one in this.sessions.legs if one.trade is LegTrade.CHECK]
+    assert ["npm start" in one for one in judges] == [False, True]
+    rows = [one.payload for one in await this.w.audit.read()]
+    (row,) = [one for one in rows if one.get("fact") == "STAGE_PICTURED"]
+    assert (row["pictures"], row["missing"]) == (2, 0)
+    assert "npm start" not in str(row)
+
+
+async def test_a_stage_with_nothing_to_see_has_no_picture() -> None:
+    this = rig(planned(), done(), judged())
+    await this.agreed()
+    assert this.sessions.pictured == []
+
+
+@pytest.mark.parametrize(
+    ("last", "gave", "why"),
+    [
+        (lambda: done("second"), None, NOWHERE),
+        (
+            lambda: shows("second", "index.html"),
+            refused(SESSION_BROKE, "there is no browser " + "x" * LINE_CHARS),
+            "there is no browser",
+        ),
+        (
+            lambda: shows("second", "a", "b"),
+            Pictured((), ("a: it is not a file of the work",)),
+            "a: it is not",
+        ),
+    ],
+)
+async def test_no_picture_is_no_yes_and_no_no_and_the_user_is_asked(
+    last: Any, gave: Any, why: str
+) -> None:
+    this = rig(planned(), done(), judged(), last(), judged())
+    this.sessions.pictures = gave
+    project = await this.agreed()
+    question = await this.open_question()
+    assert question.cause is QuestionCause.LOOK and question.choices == (FINE,)
+    assert "could not take a picture of it" in question.text and f"\n> {why}" in question.text
+    facts = await this.facts(project)
+    (fact,) = of(facts, StagePictured)
+    assert fact.pictures == () and len(of(facts, StageChecked)) == 2
+    assert of(facts, LegEnded)[-1].code is None
+
+
+@pytest.mark.parametrize("code", [SESSION_STOPPED, SESSION_BROKE])
+async def test_the_pictures_the_user_stopped_are_taken_when_it_goes_on(code: str) -> None:
+    """Whatever the machine makes of a stop, it is a stop: there is no fact of the pictures, and no
+    question, until the user says to go on."""
+    this = rig(planned(), done(), judged(), shows("second", "index.html"), judged())
+    gate, take = asyncio.Event(), this.sessions.take_pictures
+
+    async def waits(*what: Any) -> Any:
+        await gate.wait()
+        await take(*what)
+        return refused(code, "stopped")
+
+    this.sessions.take_pictures = waits  # type: ignore[method-assign]
+    project = await this.agreed()
+    stop = asyncio.ensure_future(this.room.take(project, ProjectHalted(by=TOMMASO.id), TOMMASO))
+    await this.quiet()
+    gate.set()
+    await stop
+    await this.quiet()
+    facts = await this.facts(project)
+    assert of(facts, StagePictured) == [] and of(facts, LegEnded)[-1].code == SESSION_STOPPED
+    assert await this.questions.open() == () and len(this.sessions.pictured) == 1
+    this.sessions.take_pictures = take  # type: ignore[method-assign]
+    await this.says(project, ProjectResumed(by=TOMMASO.id))
+    assert len(of(await this.facts(project), StagePictured)) == 1
+    assert (await this.open_question()).cause is QuestionCause.LOOK
 
 
 async def test_two_files_that_changed_stop_and_ela_puts_them_back() -> None:

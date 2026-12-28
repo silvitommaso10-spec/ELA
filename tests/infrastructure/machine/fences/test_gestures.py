@@ -10,8 +10,9 @@ from typing import Any
 
 import pytest
 
+from ela.domain import STAGE_CHARS
 from ela.infrastructure.machine.fences import gestures as module
-from ela.infrastructure.machine.fences.gestures import GESTURES, Hands, forbidden
+from ela.infrastructure.machine.fences.gestures import GESTURES, Hands, Shown, forbidden
 from ela.infrastructure.machine.fences.way_out import WayOut
 from ela.ports import Captured, Ending, Ran
 from tests.infrastructure.machine.fences.support import (
@@ -191,7 +192,7 @@ async def test_a_command_has_an_end_and_no_configuration(
     assert await hands.do("run", {"command": "npm test", **asked}, NEVER) == "exit 0\ndone\n"
     ((argv, how),) = shop.asked
     assert argv == ("/bin/zsh", "-f", "-c", "npm test")
-    assert how == {"seconds": seconds, "head": 30_000, "tail": 30_000}
+    assert how == {"seconds": seconds, "head": 30_000, "tail": 30_000, "port": None}
 
 
 @pytest.mark.parametrize(
@@ -265,8 +266,125 @@ async def test_what_arrived_and_cannot_be_handed_over_is_said(made: Bench) -> No
     )
 
 
+# The server, and where one looks ----------------------------------------------------------------
+
+
+class Server:
+    """The trial server as the test wants it."""
+
+    def __init__(self, wrong: str | None = None) -> None:
+        self.wrong, self.line, self.gone = wrong, None, None
+        self.over, self.up = False, True
+
+    line: str | None
+    gone: str | None
+
+    async def start(self, line: str, stop: object) -> str | None:
+        self.line = line if self.wrong is None else self.line
+        return self.wrong
+
+    async def port(self) -> int | None:
+        return 47_600 if self.line and self.up else None
+
+    def closed(self) -> str | None:
+        gone, self.gone = self.gone, None
+        return gone
+
+    async def end(self) -> None:
+        self.over = True
+
+
+def with_server(made: Bench, wrong: str | None = None) -> tuple[Hands, Shop, Server]:
+    hands, shop = with_answer(made, ran(out=b"done\n"))
+    server = Server(wrong)
+    hands._trial = server  # type: ignore[assignment]
+    return hands, shop, server
+
+
+async def test_a_server_is_started_and_the_next_command_has_its_port(made: Bench) -> None:
+    hands, shop, server = with_server(made)
+    said = await hands.do("start", {"command": " npm start\n"}, NEVER)
+    assert said == "started: it answers at http://127.0.0.1:47600" and server.line == "npm start"
+    assert await hands.do("run", {"command": "curl $x"}, NEVER) == "exit 0\ndone\n"
+    assert shop.asked[-1][1]["port"] == 47_600
+    server.gone = "ELA ended it: it listens on *:47600"
+    said = await hands.do("run", {"command": "true"}, NEVER)
+    assert said.endswith(
+        "done\n\nThe server you started is there no more. " + "ELA ended it: it listens on *:47600"
+    )
+    assert await hands.do("run", {"command": "true"}, NEVER) == "exit 0\ndone\n"
+    await hands.over()
+    assert server.over
+
+
+@pytest.mark.parametrize("line", ["", "  ", "a\nb", "a\u200bb", "x" * (STAGE_CHARS + 1)])
+async def test_a_line_that_is_not_one_starts_nothing(made: Bench, line: str) -> None:
+    """The user reads it in the facts, and ELA runs it again: it is one line, and all of it is
+    seen."""
+    hands, _, server = with_server(made)
+    said = await hands.do("start", {"command": line}, NEVER)
+    assert said.startswith("not started: it is one line") and server.line is None
+
+
+async def test_a_server_that_does_not_start_says_why_and_the_wall_is_explained(made: Bench) -> None:
+    why = "it ended: exit 1\nlisten EPERM: operation not permitted"
+    hands, _, _ = with_server(made, why)
+    said = await hands.do("start", {"command": "npm start"}, NEVER)
+    assert said.startswith(f"not started: {why}") and "ELA's fence refused something here" in said
+
+
+COMMIT = "4b" * 20
+
+
+@pytest.mark.parametrize(
+    ("said", "there"),
+    [
+        (f"100644 blob {COMMIT}\tsite/a.html\0".encode(), True),
+        (f"100755 blob {COMMIT}\tsite/a.html\0".encode(), True),
+        (b"", False),
+        (f"120000 blob {COMMIT}\tsite/a.html\0".encode(), False),
+        (f"040000 tree {COMMIT}\tsite/a.html\0".encode(), False),
+        (f"160000 commit {COMMIT}\tsite/a.html\0".encode(), False),
+        (f"100644 blob {COMMIT}\tsite/A.html\0".encode(), False),
+    ],
+)
+async def test_a_place_to_look_at_is_a_file_of_the_last_commit(
+    made: Bench, said: bytes, there: bool
+) -> None:
+    hands, shop = with_answer(made, ran(out=said))
+    shows = await hands.shows(("site//a.html#two",), NEVER)
+    asked = shop.asked[-1][0]
+    assert asked[1:] == ("--literal-pathspecs", "ls-tree", "-z", "HEAD", "--", "site/a.html")
+    if there:
+        assert shows == Shown(("site//a.html#two",), None)
+    else:
+        assert str(shows).startswith("site//a.html#two is not a file of your last commit")
+
+
+@pytest.mark.parametrize("at", ["../a.html", "a/../../b", "#x", "?a", ".", "https://x/../.."])
+async def test_a_place_out_of_the_project_is_none(made: Bench, at: str) -> None:
+    hands, _ = with_answer(made, ran())
+    assert "is not a file of your last commit" in str(await hands.shows((at,), NEVER))
+
+
+async def test_a_place_on_a_server_wants_a_server_of_this_turn(made: Bench) -> None:
+    hands, shop, server = with_server(made)
+    assert await hands.shows(("/a",), NEVER) == (
+        "/a is of a server, and none is up: `start` it, and leave it there until `done`"
+    )
+    server.line, server.up = "npm start", False
+    assert "none is up" in str(await hands.shows(("/a",), NEVER)), "one that was and is not"
+    server.up = True
+    assert await hands.shows(("/a", "/"), NEVER) == Shown(("/a", "/"), "npm start")
+    shop.answer = ran(out=f"100644 blob {COMMIT}\tb.html\0".encode())
+    assert await hands.shows(("/a", "b.html"), NEVER) == Shown(("/a", "b.html"), "npm start")
+    assert await hands.shows(("b.html",), NEVER) == Shown(("b.html",), None)
+
+
 def test_every_tool_says_what_it_takes_and_takes_nothing_else() -> None:
     for gesture in GESTURES:
         assert gesture.schema["additionalProperties"] is False
         assert set(gesture.schema["required"]) <= set(gesture.schema["properties"])
-    assert [one.name for one in GESTURES] == ["read", "write", "edit", "search", "run", "fetch"]
+    assert [one.name for one in GESTURES] == [
+        *("read", "write", "edit", "search", "run", "start", "fetch"),
+    ]

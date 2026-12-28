@@ -33,17 +33,20 @@ from ela.domain import (
     QuestionCause,
     RecordsForgotten,
     StageChecked,
+    StagePictured,
     StageStopped,
     TaskId,
     TaskState,
 )
 from ela.executive.moves import FINE, TRIES, Needed, NeedsUser, Over, Rest, Wait
+from ela.executive.notices import put_off
 from ela.executive.projects import LOOK_AGAIN, RECORDS_KEPT
 from ela.executive.standing import ProjectStanding, Unreadable
 from ela.permissions.capabilities import PROJECT_CHECK, PROJECT_PLAN, PROJECT_WORK
 from ela.ports import (
     BATTERY_LOW,
     DISK_FULL,
+    FENCE_NOT_HELD,
     LIMITS_REACHED,
     LOGIN_EXPIRED,
     NOT_CLOSED,
@@ -51,10 +54,12 @@ from ela.ports import (
     SESSION_BROKE,
     SESSION_STOPPED,
     AskedQuestion,
+    FileDiff,
     FoundFolder,
     ProjectUnreadableError,
+    Verdict,
 )
-from ela.testing.fakes import FakeStop
+from ela.testing.fakes import FakeLeg, FakeStop
 from tests.executive.rig import (
     PHRASE,
     SAID,
@@ -63,9 +68,11 @@ from tests.executive.rig import (
     asks,
     broke,
     done,
+    end,
     judged,
     planned,
     rig,
+    shows,
 )
 from tests.executive.told import question
 
@@ -128,6 +135,7 @@ async def test_the_whole_road_from_the_model_to_the_end() -> None:
         "LEG_NAMED",
         "PLAN_PROPOSED",
         "LEG_ENDED",
+        "NOTICED",
     ]
     assert (await this.room.standing(project)).move == NeedsUser(Needed.YES)
     await this.yes(project)
@@ -354,6 +362,26 @@ async def test_a_question_of_ela_s_with_no_fact_is_asked_again_as_the_same_one()
     assert (await this.room.standing(project)).move == Over(Rest.DONE)
 
 
+async def test_where_a_project_stands_is_one_moment_of_it_though_a_fact_comes_meanwhile() -> None:
+    """What it waits for and what happened to it were two reads, and between them ELA could stop
+    and ask: the page of the project was then an error (the dry run of 2026-12-27)."""
+    this = rig(planned(), done(), judged(), done("second"), judged())
+    project = await this.agreed()
+    now = await this.projects.events(project)
+    (stopped,) = [at for at, one in enumerate(now) if isinstance(one.fact, StageStopped)]
+    late = [now[:stopped]]
+
+    async def events(one: ProjectId) -> tuple[ProjectEvent, ...]:
+        return late.pop() if late else now
+
+    this.projects.events = events  # type: ignore[method-assign]
+    before = await this.room.standing(project)
+    assert before.events == now[:stopped] and before.move != NeedsUser(Needed.ANSWER)
+    assert put_off(before) is None
+    after = await this.room.standing(project)
+    assert after.events == now and after.move == NeedsUser(Needed.ANSWER)
+
+
 async def test_a_change_ends_the_work_that_goes_and_makes_a_new_plan() -> None:
     this, project = await going()
     this.sessions.held = None
@@ -401,7 +429,8 @@ async def test_what_the_mac_wants_for_is_said_and_makes_no_task_and_goes_by_itse
     project = await this.chosen()
     assert (await this.room.standing(project)).held == LOW
     await this.later(minutes=1)
-    assert await this.legs_of(project) == [] and await this.kinds(project) == ["MODEL_CHOSEN"]
+    assert await this.legs_of(project) == []
+    assert await this.kinds(project) == ["MODEL_CHOSEN", "NOTICED"]  # once, and not every minute
     this.wanting = None
     await this.later(minutes=1)
     assert (await this.room.standing(project)).held is None
@@ -767,6 +796,25 @@ async def test_ela_closing_ends_the_leg_writes_its_end_and_begins_nothing() -> N
     assert again.sessions.legs[0].trade is LegTrade.WORK
 
 
+async def test_a_stand_in_that_ends_with_ela_is_not_a_fence_that_does_not_hold() -> None:
+    """The signal comes a while before anybody closes the room, and stops the proof of the fence
+    too: the user would find, at the next start, something to mend that was never broken."""
+    this, project = await going()
+    this.sessions.ends = [broke(FENCE_NOT_HELD, None)]
+    held = this.sessions.held
+    assert held is not None
+    this.stopping.set()
+    held.set()
+    await this.quiet()
+    assert ended(await this.facts(project)) == [None, SESSION_STOPPED]
+    assert len(this.sessions.legs) == 2, "nothing begins from the signal on"
+    await this.room.stopped()
+    again = this.reborn(done(), judged())
+    await again.room.at_start()
+    await again.quiet()
+    assert again.sessions.legs[0].trade is LegTrade.WORK
+
+
 async def test_a_wait_does_not_outlive_ela_and_none_begins_while_it_closes() -> None:
     this = rig()
     back = this.w.now + timedelta(hours=3)
@@ -811,7 +859,7 @@ async def test_the_folder_the_models_and_the_diff_are_asked_of_the_machine() -> 
     assert await this.room.look(empty) is None
     assert isinstance(await this.room.look(project), FoundFolder)
     assert await this.room.models(project) == this.sessions.offered
-    assert await this.room.diff(project, whole=True) == ()
+    assert await this.room.diff(project, whole=False) == ()
 
 
 async def test_the_whole_diff_is_of_the_work_the_user_can_take() -> None:
@@ -823,6 +871,35 @@ async def test_the_whole_diff_is_of_the_work_the_user_can_take() -> None:
     await this.room.diff(project, whole=True)
     await this.room.diff(project, whole=False)
     assert this.sessions.diffed[-2:] == [(passed, True), (None, False)]
+
+
+async def test_there_is_no_whole_diff_until_something_passed() -> None:
+    """The page calls it «up to the last work that passed its check»: work that passed nothing
+    would be shown under that name."""
+    no = FakeLeg(end("judge", verdict=Verdict(False, "manca il pulsante")))
+    this = rig(planned(), done(), no)
+    this.sessions.changes = (FileDiff(path="app.py", added=1, removed=0, text="+ciao"),)
+    project = await this.agreed()
+    assert not (await this.last(project, StageChecked)).passed
+    before = len(this.sessions.diffed)
+    assert await this.room.diff(project, whole=True) == ()
+    assert len(this.sessions.diffed) == before, "the machine is not asked"
+    assert await this.room.diff(project, whole=False) == this.sessions.changes  # the control
+
+
+async def test_a_picture_is_there_only_for_the_project_it_was_taken_of() -> None:
+    """Asked for by what it is: another project's, and a file nobody wrote as a picture, are not
+    there, even where the machine has them."""
+    this = rig(planned(), done(), judged(), shows("second", "index.html"), judged())
+    project = await this.agreed()
+    one = (await this.last(project, StagePictured)).pictures[0]
+    assert await this.room.picture(project, one.digest) == this.sessions.files[one.digest]
+    this.sessions.files["f" * 64] = b"in the folder, and in no fact"
+    assert await this.room.picture(project, "f" * 64) is None
+    other = await this.born()
+    assert await this.room.picture(other, one.digest) is None
+    this.sessions.files.clear()
+    assert await this.room.picture(project, one.digest) is None, "the machine has it no more"
 
 
 async def test_the_folder_is_the_user_s_again_once_there_is_a_copy() -> None:

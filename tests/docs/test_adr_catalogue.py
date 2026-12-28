@@ -39,6 +39,7 @@ ADDING_ADRS = (
     (ADR_DIR / "0063-browser-with-your-accounts.md", ADDING),
     (ADR_DIR / "0066-browser-files.md", ADDING),
     (ADR_DIR / "0084-a-project-from-a-sentence-to-its-last-stage.md", ADDING),
+    (ADR_DIR / "0085-the-work-goes-to-github.md", ADDING),
 )
 """ADRs that add a capability the catalogue did not have (ADR 0029 §6: ``perception.capture_
 screen``), under a label of their own. An addition must be new, the way an extension must not be:

@@ -4,7 +4,8 @@ For random approvals, tasks, steps and specifications — coherent by constructi
 one or more fields — a grant comes back *if and only if* the approval is GRANTED, signed, in time,
 cites this task, step and capability, the step declares the capability or nothing, and the
 targets are inside the registered scope on a capability that has targets. When it comes back it
-is single use, bound, scoped to the targets, expires after ``ttl``; nothing else is ever raised.
+is single use, bound, scoped to the targets, expires ``ttl`` after the answer whatever the instant
+it is born at (M4.3b, ADR 0090); nothing else is ever raised.
 """
 
 from __future__ import annotations
@@ -112,7 +113,8 @@ def test_a_grant_comes_back_iff_the_approval_is_this_call(
         assert grant.approval_id == approval.id
         assert (grant.task_id, grant.step_id, grant.capability_id) == (task.id, step.id, spec.id)
         assert grant.scope == (approval.targets or spec.scope)
-        assert grant.expires_at is not None and grant.expires_at - grant.created_at == ttl
+        assert approval.responded_at is not None
+        assert grant.expires_at == approval.responded_at + ttl
         assert Authorization.model_validate(grant.model_dump()) == grant
 
 

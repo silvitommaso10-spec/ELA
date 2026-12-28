@@ -45,12 +45,17 @@ from ela.tools.guided import (
     GUIDED_MAX_TOKENS,
     GUIDED_RESERVATIONS_CLOSED,
     GUIDED_ROUTE,
+    NOTHING_SENT,
     READ_DESCRIPTION,
+    SESSION_AS_YOU,
     BrowserGuidedVerifier,
+    SessionKind,
 )
-from tests.domain.examples import HAIKU_4_5_ID, STEP_ID, TASK_ID
+from tests.domain.examples import AUTHORIZATION_ID, HAIKU_4_5_ID, STEP_ID, TASK_ID
 from tests.providers.support import make_provider
 from tests.tools.guided import ARGUMENTS, MODEL, GuidedWorld, guided_world
+from tests.tools.support import allowed
+from tests.tools.test_browser_guided_as_you import Recorded
 
 
 async def at_once(seconds: float) -> None:
@@ -199,7 +204,7 @@ async def test_a_session_runs_only_with_its_decision() -> None:
 async def test_a_step_with_no_reservation_launches_nothing() -> None:
     world = guided_world(reserved=None)
 
-    result = await world.tool.execute(world.decision, world.arguments, FakeStop())
+    result = await world.tool.execute(world.decision, world.arguments, FakeStop(), world.named)
 
     assert result.error is not None and result.error.code == GUIDED_UNRESERVED
     assert world.session.launched == []
@@ -220,7 +225,7 @@ async def test_a_step_whose_session_is_open_already_launches_nothing_and_spends_
     )
     assert not isinstance(opened, ErrorMetadata)
 
-    result = await world.tool.execute(world.decision, world.arguments, FakeStop())
+    result = await world.tool.execute(world.decision, world.arguments, FakeStop(), world.named)
 
     assert result.error is not None and result.error.code == GUIDED_FOLDER_CHANGED
     assert world.session.launched == []
@@ -228,30 +233,88 @@ async def test_a_step_whose_session_is_open_already_launches_nothing_and_spends_
     assert world.room.token(STEP_ID) == opened.token
 
 
-async def test_another_model_at_the_yes_fails_the_step_and_launches_nothing() -> None:
-    """The model of the question is the model of the execution: never an effect other than the one
-    approved."""
-    other = WorstCase(
+BOTH = pytest.mark.parametrize(
+    "kind", [EMPTY_SESSION, SESSION_AS_YOU], ids=lambda kind: str(kind.capability)
+)
+
+
+def another_model() -> WorstCase:
+    """What the router chooses by the time of the yes: a model the question did not name."""
+    return WorstCase(
         amount=Decimal("0.01"),
         currency="USD",
         model="another-model",
         input_tokens=1,
         output_tokens=1,
     )
-    world = guided_world(worst=other)
 
-    result = await world.tool.execute(world.decision, world.arguments, FakeStop())
+
+async def test_the_question_hands_the_model_to_the_tool_that_runs_after_the_yes() -> None:
+    world = guided_world()
+
+    prospect = await world.tool.prospect(ARGUMENTS)
+
+    assert prospect.guided is not None
+    assert dict(prospect.named) == {"model": prospect.guided.model} == {"model": MODEL}
+
+
+@BOTH
+async def test_another_model_at_the_yes_launches_nothing_and_closes_the_reservation_at_zero(
+    kind: SessionKind,
+) -> None:
+    """The model of the question is the model of the execution (ADR 0060 §1, true since M4.3b):
+    never an effect other than the one approved. No room is opened for it."""
+    world = guided_world(worst=another_model(), kind=kind)
+    seen = Recorded(world)
+
+    result = await world.tool.execute(world.decision, world.arguments, FakeStop(), world.named)
 
     assert result.error is not None and result.error.code == GUIDED_ROUTE_CHANGED
+    assert result.error.message == (
+        "the question named fake-model, and the router now chooses another-model: the session is "
+        "not launched"
+    )
+    assert seen.opened == [] and world.session.launched == []
+    assert result.usage == NOTHING_SENT
+
+
+@pytest.mark.parametrize("named", [None, {}, {"model": 7}], ids=str)
+async def test_a_yes_to_a_question_that_named_no_model_launches_nothing(
+    named: dict[str, Any] | None,
+) -> None:
+    """A question of before M4.3b, which showed the model and did not hand it over: refused with
+    words of its own, though the router still chooses the same model — ELA cannot tell."""
+    world = guided_world()
+
+    result = await world.tool.execute(world.decision, world.arguments, FakeStop(), named)
+
+    assert result.error is not None and result.error.code == GUIDED_ROUTE_CHANGED
+    assert result.error.message == (
+        "the question this yes answered carried no model for the session, and the router now "
+        "chooses fake-model: the session is not launched — ask again"
+    )
     assert world.session.launched == []
-    assert result.usage is not None and result.usage.sent is False
+    assert result.usage == NOTHING_SENT
+
+
+async def test_under_a_policy_there_is_no_question_to_compare_with() -> None:
+    """A policy names its model in its terms, and the Guardian holds the call to them (ADR 0062):
+    here no question named one, and the session starts with the router's."""
+    world = guided_world(worst=another_model())
+    covered = allowed(BROWSER_GUIDED, approval_id=None, authorization_id=AUTHORIZATION_ID)
+
+    result = await world.tool.execute(covered, world.arguments, FakeStop())
+
+    assert result.status is ExecutionStatus.SUCCEEDED, result.error
+    ((_, plan),) = world.session.launched
+    assert plan.model == "another-model"
 
 
 async def test_a_launch_that_does_not_start_fails_with_its_reason_and_spends_nothing() -> None:
     refused = ErrorMetadata(code=GUIDED_FOLDER_CHANGED, message="the folder changed")
     world = guided_world(session=FakeAgentSession(refused=refused))
 
-    result = await world.tool.execute(world.decision, world.arguments, FakeStop())
+    result = await world.tool.execute(world.decision, world.arguments, FakeStop(), world.named)
 
     assert result.error is not None and result.error.code == GUIDED_FOLDER_CHANGED
     assert result.usage is not None and result.usage.sent is False
@@ -261,7 +324,7 @@ async def test_a_launch_that_does_not_start_fails_with_its_reason_and_spends_not
 async def test_the_duration_stops_the_session() -> None:
     world = guided_world(session=FakeAgentSession(forever), sleep=at_once)
 
-    result = await world.tool.execute(world.decision, world.arguments, FakeStop())
+    result = await world.tool.execute(world.decision, world.arguments, FakeStop(), world.named)
 
     assert result.error is not None and result.error.code == GUIDED_DURATION
     assert world.session.interrupted == [STEP_ID]
@@ -287,7 +350,7 @@ async def test_when_ela_ends_a_session_the_room_hears_it_before_the_session_is_i
 
     world = guided_world(session=FakeAgentSession(asks_on_its_way_out), sleep=at_once)
 
-    result = await world.tool.execute(world.decision, world.arguments, FakeStop())
+    result = await world.tool.execute(world.decision, world.arguments, FakeStop(), world.named)
 
     assert result.error is not None and result.error.code == GUIDED_DURATION
     assert len(answers) == 1 and "is over" in answers[0]
@@ -300,7 +363,7 @@ async def test_a_session_that_ends_with_an_error_of_its_own_fails() -> None:
 
     world = guided_world(session=FakeAgentSession(failing))
 
-    result = await world.tool.execute(world.decision, world.arguments, FakeStop())
+    result = await world.tool.execute(world.decision, world.arguments, FakeStop(), world.named)
 
     assert result.error is not None and result.error.code == GUIDED_FAILED
     assert result.output["reported_cost"] == "0"
@@ -309,7 +372,7 @@ async def test_a_session_that_ends_with_an_error_of_its_own_fails() -> None:
 async def test_a_session_launched_with_the_plan_ela_wrote() -> None:
     world = guided_world()
 
-    result = await world.tool.execute(world.decision, world.arguments, FakeStop())
+    result = await world.tool.execute(world.decision, world.arguments, FakeStop(), world.named)
 
     assert result.status is ExecutionStatus.SUCCEEDED
     ((reservation, plan),) = world.session.launched
@@ -340,7 +403,7 @@ async def verified(world: GuidedWorld, audit: FakeAuditLog, result: Any) -> list
 
 
 async def a_result(world: GuidedWorld) -> Any:
-    result = await world.tool.execute(world.decision, world.arguments, FakeStop())
+    result = await world.tool.execute(world.decision, world.arguments, FakeStop(), world.named)
     return result.model_copy(update={"metadata": {"started_id": "x"}})
 
 
@@ -400,7 +463,9 @@ def test_the_ids_of_the_example_are_the_session_s() -> None:
 async def test_arguments_refused_after_the_yes_launch_nothing() -> None:
     world = guided_world()
 
-    result = await world.tool.execute(world.decision, {**ARGUMENTS, "looks": 0}, FakeStop())
+    result = await world.tool.execute(
+        world.decision, {**ARGUMENTS, "looks": 0}, FakeStop(), world.named
+    )
 
     assert result.error is not None and result.error.code == ARGUMENTS_INVALID
     assert world.session.launched == []

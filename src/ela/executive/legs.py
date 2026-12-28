@@ -23,8 +23,11 @@ from uuid import uuid5
 from pydantic import JsonValue
 
 from ela.domain import (
+    BESIDE_THE_WORK,
+    LINE_CHARS,
     QUESTION_CHARS,
     SAID_CHARS,
+    TO_GITHUB,
     Actor,
     ActorKind,
     AuditEvent,
@@ -38,6 +41,7 @@ from ela.domain import (
     LegNamed,
     LegTrade,
     ModelChosen,
+    PlanApproved,
     PlanProposed,
     PlanWritten,
     Project,
@@ -45,13 +49,17 @@ from ela.domain import (
     ProjectEventId,
     ProjectFact,
     ProjectId,
+    PullRequestSet,
     Question,
     QuestionCause,
     QuestionId,
+    RemoteChecked,
     StageChecked,
     StageClosed,
+    StagePictured,
     StageStopped,
     TestsRan,
+    WorkPushed,
 )
 from ela.executive.moves import (
     ELA_ASKS,
@@ -61,9 +69,11 @@ from ela.executive.moves import (
     agreed,
     plan_of,
     stages_closed,
+    where_to_look,
     words_on,
 )
 from ela.executive.roadmap import files, fingerprint
+from ela.executive.sending import ProjectSender
 from ela.executive.words import INSTRUCTIONS, RECORD_LOST, to_judge, told
 from ela.ports import (
     BATTERY_LOW,
@@ -74,6 +84,7 @@ from ela.ports import (
     SESSION_BROKE,
     SESSION_STOPPED,
     WORK_REFUSED,
+    Agreed,
     AlreadyExistsError,
     AskedQuestion,
     AuditLog,
@@ -81,17 +92,19 @@ from ela.ports import (
     IdGenerator,
     KeepsQuestion,
     LegEnd,
+    Pictured,
     ProjectLeg,
     ProjectSession,
     ProjectStore,
     QuestionStore,
 )
 
-__all__ = ["NO_PICTURE", "NO_TESTS", "ROOM", "ProjectLegs"]
+__all__ = ["NOWHERE", "NO_TESTS", "ROOM", "ProjectLegs"]
 
 NO_TESTS: Final = "its tests: there are none"
 """What a check says of the tests of a stage that has none: never that they passed."""
-NO_PICTURE: Final = "a picture of what is seen of it: ELA cannot take one yet"
+NOWHERE: Final = "the session did not say where to look"
+"""Why there is no picture of a stage whose work was done before a session had to say it."""
 
 ROOM: Final = Actor(id="executive.projects", kind=ActorKind.SYSTEM)
 """Who does what ELA does by itself in a project."""
@@ -120,6 +133,8 @@ class _Going:
     commit: str | None = None
     end: LegEnd | None = None
     record_gone: bool = False
+    yes: Agreed | None = None
+    """What was agreed of a leg on GitHub."""
 
 
 class ProjectLegs:
@@ -135,6 +150,7 @@ class ProjectLegs:
         clock: Clock,
         ids: IdGenerator,
         cut: Callable[[ProjectId], ErrorMetadata | None],
+        sender: ProjectSender,
         ticks: Callable[[], float] = time.monotonic,
     ) -> None:
         """``cut`` is why the leg of a project must not go on, asked before each of its gestures;
@@ -146,6 +162,7 @@ class ProjectLegs:
         self._clock = clock
         self._ids = ids
         self._cut = cut
+        self._sender = sender
         self._ticks = ticks
 
     async def note(
@@ -178,7 +195,8 @@ class ProjectLegs:
         """Write ELA's own question where the user finds it, and then the fact that it was asked.
         Cut between the two it is no question yet, and the same one is found there the next time:
         its name is of this moment of the project's."""
-        moment = len(await self._projects.events(project.id))
+        events = await self._projects.events(project.id)
+        moment = sum(not isinstance(one.fact, BESIDE_THE_WORK) for one in events)
         question = Question(
             id=QuestionId(uuid5(project.id, f"ask/{moment}")),
             created_at=self._clock.now(),
@@ -238,30 +256,29 @@ class ProjectLegs:
             ended = LegEnded(number=number, session_id=session, code=code, message=why, asked=asked)
             await self.note(project, ended, leg=number, session_id=session, code=code)
 
-    async def never_began(self, project: Project, move: Leg, how: str) -> None:
-        """Write a leg whose task ended before it began — a deadline, a refusal —: it is a try that
-        came to nothing, and unwritten it would be tried for ever."""
+    async def never_began(self, project: Project, move: Leg, why: ErrorMetadata) -> None:
+        """Write a leg whose task ended before it began — a deadline, a refusal, a question nobody
+        answered —: it is a try that came to nothing, and unwritten it would be tried for ever."""
         events = await self._projects.events(project.id)
         number = 1 + sum(isinstance(one.fact, LegBegan) for one in events)
-        began = LegBegan(number=number, trade=move.trade, stage=move.stage, resumed=move.resume)
-        await self.note(project.id, began, leg=number)
-        message = f"its task ended {how} before it began"
-        ended = LegEnded(number=number, session_id=move.resume, code=SESSION_BROKE, message=message)
-        await self.note(project.id, ended, leg=number, code=SESSION_BROKE)
+        await self.note(project.id, _begins(number, move), leg=number)
+        ended = LegEnded(
+            number=number,
+            session_id=move.resume,
+            code=why.code,
+            message=_cut(why.message, SAID_CHARS),
+        )
+        await self.note(project.id, ended, leg=number, code=why.code)
 
     # A leg --------------------------------------------------------------------------------------
 
-    async def run(self, project: Project, move: Leg) -> LegEnded:
+    async def run(self, project: Project, move: Leg, yes: Agreed | None = None) -> LegEnded:
         """One leg, from its first fact to its last."""
         events = await self._projects.events(project.id)
         number = 1 + sum(isinstance(one.fact, LegBegan) for one in events)
-        going = _Going(project, move, number, events, session=move.resume)
+        going = _Going(project, move, number, events, session=move.resume, yes=yes)
         begun, ticked = self._clock.now(), self._ticks()
-        await self.note(
-            project.id,
-            LegBegan(number=number, trade=move.trade, stage=move.stage, resumed=move.resume),
-            leg=number,
-        )
+        await self.note(project.id, _begins(number, move), leg=number)
         error: ErrorMetadata | None = None
         try:
             await self._trade(going)
@@ -295,6 +312,8 @@ class ProjectLegs:
             choices=() if end is None else end.choices,
             asked=tuple(going.asked),
             commit=going.commit,
+            looks=() if end is None else end.looks,
+            serves=None if end is None else end.serves,
             returns_at=None if end is None else end.returns_at,
             windows=() if end is None else end.windows,
             cost=None if end is None else end.declared_cost,
@@ -400,15 +419,19 @@ class ProjectLegs:
 
         return keep
 
-    # The three trades ---------------------------------------------------------------------------
+    # The trades ---------------------------------------------------------------------------------
 
     async def _trade(self, going: _Going) -> None:
-        if going.move.trade is LegTrade.PLAN:
+        if going.move.trade in TO_GITHUB:
+            await self._on_github(going)
+        elif going.move.trade is LegTrade.PLAN:
             await self._plan(going)
         elif going.move.trade is LegTrade.WORK:
             await self._stage(going)
-        else:
+        elif going.move.session:
             await self._check(going)
+        else:
+            await self._pictures(going)
 
     async def _plan(self, going: _Going) -> None:
         project, move, events = going.project, going.move, going.events
@@ -477,6 +500,7 @@ class ProjectLegs:
             move.model,
             move.resume,
             managers=plan.managers,
+            pages=() if move.stage is None else plan.stages[move.stage - 1].pages,
         )
         try:
             await self._session(going, leg, words(True))
@@ -529,7 +553,7 @@ class ProjectLegs:
                 going, lambda: self._sessions.try_out(project.id, commit, commands)
             )
         absent = [] if stage.tests is not None else [NO_TESTS]
-        said |= {"tests": tests, "absent": (*absent, *([NO_PICTURE] if stage.pages else []))}
+        said |= {"tests": tests, "absent": absent}
         if len(tests) < len(commands) or not all(one.passed for one in tests):
             noes = (f"$ {one.command}\n{one.how}\n{one.said}" for one in tests if not one.passed)
             await self._says(project.id, said, "These tests did not pass:\n\n" + "\n\n".join(noes))
@@ -549,6 +573,7 @@ class ProjectLegs:
             touched=seen.touched,
             mark=secrets.token_hex(16),
             wishes=words_on(going.events, asked, number),
+            serves=where_to_look(going.events)[1],
         )
         leg = ProjectLeg(
             project.id,
@@ -567,6 +592,52 @@ class ProjectLegs:
             return
         broken = "".join(f" Stage {one} does not hold any more." for one in verdict.broken)
         await self._says(project.id, said, f"{verdict.why}{broken}")
+
+    async def _pictures(self, going: _Going) -> None:
+        """What there is to see of the commit that passed its check. A picture that does not come,
+        for whatever reason but a stop, is a fact too: the user is asked all the same."""
+        project, move = going.project.id, going.move
+        assert move.stage is not None and move.commit is not None
+        looks, serves = where_to_look(going.events)
+        gave = Pictured((), (NOWHERE,))
+        if looks:
+            commit = move.commit
+            try:
+                gave = await self._got(
+                    going, lambda: self._sessions.take_pictures(project, commit, looks, serves)
+                )
+            except _Failed as failed:
+                if failed.error.code in (SESSION_STOPPED, NOT_CLOSED) or self._cut(project):
+                    raise
+                gave = Pictured((), (failed.error.message,))
+        fact = StagePictured(
+            stage=move.stage,
+            commit=move.commit,
+            pictures=gave.pictures,
+            missing=tuple(_cut(one, LINE_CHARS) for one in gave.missing),
+            serves=gave.serves,
+        )
+        await self.note(
+            project,
+            fact,
+            stage=fact.stage,
+            commit=fact.commit,
+            pictures=len(fact.pictures),
+            missing=len(fact.missing),
+        )
+
+    async def _on_github(self, going: _Going) -> None:
+        """One gesture of ELA's on GitHub. What was done there is a fact whatever was said after:
+        only before it does a stop of the user's keep it from being done."""
+        project, yes = going.project, going.yes
+        assert yes is not None, "a leg on GitHub has where it goes"
+        fact: WorkPushed | PullRequestSet | RemoteChecked = await self._got(
+            going,
+            lambda: self._sender.do(
+                project, going.move, going.events, yes, lambda: self._cut(project.id)
+            ),
+        )
+        await self.note(project.id, fact, ROOM, **_of_github(fact))
 
     async def _of_the_work(
         self,
@@ -601,13 +672,44 @@ class ProjectLegs:
         )
 
 
+def _of_github(fact: WorkPushed | PullRequestSet | RemoteChecked) -> dict[str, JsonValue]:
+    """What the audit says of it: where, what and how it ended, and no name the project gave."""
+    if isinstance(fact, WorkPushed):
+        return {
+            "repository": fact.repository,
+            "branch": fact.branch,
+            "commit": fact.commit,
+            "private": fact.private,
+            "yours": fact.yours,
+        }
+    if isinstance(fact, PullRequestSet):
+        return {
+            "repository": fact.repository,
+            "pull_request": fact.pull_request,
+            "opened": fact.opened,
+            "ready": fact.ready,
+            "open": fact.open,
+        }
+    return {"commit": fact.commit, "says": fact.says.value, "failed": len(fact.failed)}
+
+
+def _begins(number: int, move: Leg) -> LegBegan:
+    return LegBegan(
+        number=number,
+        trade=move.trade,
+        stage=move.stage,
+        resumed=move.resume,
+        session=move.session,
+    )
+
+
 def _no_before(events: Sequence[ProjectEvent], stage: int) -> StageChecked | None:
-    """The last no this stage had."""
-    for event in reversed(events):
-        fact = event.fact
-        if isinstance(fact, StageChecked) and fact.stage == stage and not fact.passed:
-            return fact
-    return None
+    """The last no this stage had, in the roadmap the user said yes to: in another one its number
+    was of something else."""
+    facts = [one.fact for one in events]
+    began = max(place for place, fact in enumerate(facts) if isinstance(fact, PlanApproved))
+    checks = [one for one in facts[began:] if isinstance(one, StageChecked) and one.stage == stage]
+    return next((one for one in reversed(checks) if not one.passed), None)
 
 
 def _cut(text: str, most: int) -> str:

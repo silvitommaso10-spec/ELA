@@ -18,6 +18,8 @@ from typing import Any, Final
 from pydantic import ValidationError
 
 from ela.domain import (
+    LINE_CHARS,
+    LOOKS_MOST,
     ErrorMetadata,
     LegTrade,
     ProjectPlan,
@@ -26,7 +28,7 @@ from ela.domain import (
     SessionChoice,
 )
 from ela.infrastructure.machine.fences import fetcher
-from ela.infrastructure.machine.fences.gestures import Gesture
+from ela.infrastructure.machine.fences.gestures import Gesture, Shown
 from ela.infrastructure.machine.fences.legs import ASK, QUESTIONS_MOST, asked, inert
 from ela.ports import QUESTION_NOT_KEPT, KeepsQuestion, ProjectLeg, Verdict
 
@@ -100,8 +102,12 @@ CHOSE: Final = Gesture(
 DONE: Final = Gesture(
     "done",
     "Say that this stage is finished, with everything in a commit. `did` tells the person what you "
-    "did, in two or three plain sentences. ELA then checks the stage by itself, on a new copy.",
-    _object(("did",), did=_TEXT),
+    "did, in two or three plain sentences. ELA then checks the stage by itself, on a new copy. If "
+    "the stage has something one looks at, `look` says where each part is, and ELA takes its "
+    "pictures there: a file of the project, like `index.html` or `site/page.html#section`, opened "
+    "as a file and with no network; or a path that begins with `/`, on the server you started last "
+    "in this turn with `start`.",
+    _object(("did",), did=_TEXT, look=_TEXTS),
 )
 VERDICT: Final = Gesture(
     "verdict",
@@ -129,13 +135,20 @@ class Desk:
     """What one leg can hand over, and what it has."""
 
     def __init__(
-        self, leg: ProjectLeg, keep: KeepsQuestion, uncommitted: Callable[[], Awaitable[str]]
+        self,
+        leg: ProjectLeg,
+        keep: KeepsQuestion,
+        uncommitted: Callable[[], Awaitable[str]],
+        shows: Callable[[Sequence[str]], Awaitable[Shown | str]],
     ) -> None:
-        """``uncommitted`` says what of the copy is in no commit."""
+        """``uncommitted`` says what of the copy is in no commit, and ``shows`` whether the places
+        the session names are there to be looked at."""
         self.tools = _OF_THE_TRADE[leg.trade]
         self._leg = leg
         self._keep = keep
         self._uncommitted = uncommitted
+        self._shows = shows
+        self.shown = Shown((), None)
         self._session: str | None = None
         self._named = asyncio.Event()
         self._one_at_a_time = asyncio.Lock()
@@ -221,8 +234,26 @@ class Desk:
         left = await self._uncommitted()
         if left:
             return f"not done yet: this is in no commit, and ELA checks only commits.\n{left}"
+        if self._leg.pages:
+            looks = places(arguments.get("look"))
+            shown = await self._shows(looks) if not isinstance(looks, str) else looks
+            if isinstance(shown, str):
+                parts = ", ".join(self._leg.pages)
+                return f"not done yet: {shown}. What one looks at in this stage: {parts}"
+            self.shown = shown
         self._did = did
         return "Heard. ELA checks it now."
+
+
+def places(given: Any) -> tuple[str, ...] | str:
+    """Where the session says that one looks, or what is wrong with how it says it."""
+    named = [" ".join(_words(one).split()) for one in _list(given)]
+    looks = tuple(dict.fromkeys(one for one in named if one))
+    if not looks:
+        return "this stage has something one looks at, and `look` does not say where it is"
+    if len(looks) > LOOKS_MOST or any(len(one) > LINE_CHARS for one in looks):
+        return f"`look` has {LOOKS_MOST} places at most, each of {LINE_CHARS} characters at most"
+    return looks
 
 
 def proposed(arguments: Mapping[str, Any], kept: Sequence[ProjectStage]) -> ProjectPlan | str:

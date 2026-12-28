@@ -26,6 +26,9 @@ from ela.permissions import (
     catalogue_v01,
 )
 from ela.permissions.capabilities import (
+    GITHUB_CHECKS,
+    GITHUB_PULL_REQUEST,
+    GITHUB_PUSH,
     PROJECT_CHECK,
     PROJECT_PLAN,
     PROJECT_WORK,
@@ -339,6 +342,9 @@ def test_the_production_registries_are_v01_plus_what_came_after(tmp_path: Path) 
         PROJECT_PLAN,
         PROJECT_WORK,
         PROJECT_CHECK,
+        GITHUB_PUSH,
+        GITHUB_PULL_REQUEST,
+        GITHUB_CHECKS,
     ]
     assert {v.capability_id for v in verifiers.verifiers()} == {
         t.capability_id for t in tools.tools()

@@ -6,10 +6,10 @@ only then says the word; without the mark it is killed, and no instruction of th
 The profile is handed to ``sandbox-exec`` **as text**, from memory: there is no file a full disk
 could cut short, and none to swap between the writing and the start.
 
-**Only the hands and the judge have a shell to wait in.** A git or an installer that can reach one
-can run anything its fence lets it, so opening one in the other fences to be able to wait would take
-a barrier down. They are held otherwise: :meth:`FencedLauncher.proved` starts a program of that
-very fence that only waits, with that very text, and asks the kernel before anything real is
+**Only the hands, the server and the judge have a shell to wait in.** A git or an installer that can
+reach one can run anything its fence lets it, so opening one in the other fences to be able to wait
+would take a barrier down. They are held otherwise: :meth:`FencedLauncher.proved` starts a program
+of that very fence that only waits, with that very text, and asks the kernel before anything real is
 started; and what is started is asked for its mark while it runs, and killed if it has none. A git
 that needs one folder more — the copy it makes, the repository it reads — is another text, and is
 proved with it.
@@ -39,7 +39,7 @@ LOOK_SECONDS: Final = 0.001
 NOT_HELD: Final = "the fence did not hold: the kernel does not know its mark"
 WORD: Final = b"go\n"
 _WAITS: Final = 'IFS= read -r word && [ "$word" = go ] && exec "$@"'
-_WITH_A_SHELL: Final = frozenset({FenceKind.HANDS, FenceKind.JUDGE})
+_WITH_A_SHELL: Final = frozenset({FenceKind.HANDS, FenceKind.SERVER, FenceKind.JUDGE})
 REAP_SECONDS: Final = 2.0
 STDERR_MOST: Final = 1_000_000
 """What is kept of the errors of a command whose output is a whole bundle."""

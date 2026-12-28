@@ -30,12 +30,14 @@ from collections.abc import Iterable, Mapping, Sequence
 from datetime import UTC, datetime
 from types import MappingProxyType
 from typing import Any, Final
+from uuid import UUID
 
 from jsonschema import Draft202012Validator
 from jsonschema.exceptions import SchemaError
 
 from ela.domain import (
     PHRASE_CHARS,
+    REPOSITORY_PATTERN,
     SOURCE_CHARS,
     CapabilityId,
     CapabilitySpec,
@@ -43,6 +45,7 @@ from ela.domain import (
     JsonValue,
     PolicyTerms,
     PolicyWords,
+    ProjectId,
     RiskLevel,
     SensorName,
 )
@@ -80,6 +83,10 @@ __all__ = [
     "FILLS_MAX",
     "FS_READ",
     "FS_WRITE",
+    "GITHUB_CHECKS",
+    "GITHUB_INTRODUCED_AT",
+    "GITHUB_PULL_REQUEST",
+    "GITHUB_PUSH",
     "GUIDED_INTRODUCED_AT",
     "GUIDED_ROUTE",
     "LOOKS_MAX",
@@ -130,9 +137,14 @@ __all__ = [
     "folders",
     "fs_read",
     "fs_write",
+    "github_checks",
+    "github_place",
+    "github_pull_request",
+    "github_push",
     "is_valid_scope_entry",
     "is_valid_value",
     "model_complete",
+    "of_github_place",
     "perception_capture_screen",
     "perception_read_screen_text",
     "production_catalogue",
@@ -310,6 +322,14 @@ def _check_policy_terms(
             spec.id,
             "the scoped arguments of a capability with policy terms are all lists or all one value",
         )
+    if len(spec.scoped_arguments) > 1 and lists == {False}:
+        # A policy of such a one names a value for each (M14.7, ADR 0085 §2), and it is the shape
+        # that says which is whose.
+        shapeless = [one for one in spec.scoped_arguments if "pattern" not in dict(properties[one])]
+        if shapeless:
+            raise InvalidCapabilityError(
+                spec.id, f"scoped arguments with no pattern cannot be told apart: {shapeless}"
+            )
     by_value = () if terms.by_value is None else (terms.by_value,)
     classes = (*terms.limits, *terms.uncovered, *terms.free, *spec.scoped_arguments, *by_value)
     unclassified = sorted(set(properties) - set(classes))
@@ -501,6 +521,9 @@ BROWSER_UPLOAD_AS_YOU: Final = CapabilityId("browser.upload_as_you")
 PROJECT_PLAN: Final = CapabilityId("project.plan")
 PROJECT_WORK: Final = CapabilityId("project.work")
 PROJECT_CHECK: Final = CapabilityId("project.check")
+GITHUB_PUSH: Final = CapabilityId("github.push")
+GITHUB_PULL_REQUEST: Final = CapabilityId("github.pull_request")
+GITHUB_CHECKS: Final = CapabilityId("github.checks")
 
 DECLARES_AN_EMPTY_SCOPE: Final[frozenset[CapabilityId]] = frozenset(
     {
@@ -642,6 +665,8 @@ FILES_INTRODUCED_AT: Final = datetime(2026, 11, 3, tzinfo=UTC)
 """When the files from the browser entered the catalogue (M13.13, ADR 0066)."""
 PROJECTS_INTRODUCED_AT: Final = datetime(2026, 12, 26, tzinfo=UTC)
 """When the work on a project entered the catalogue (M14.7, ADR 0084)."""
+GITHUB_INTRODUCED_AT: Final = datetime(2026, 12, 27, tzinfo=UTC)
+
 UUID_PATTERN: Final = "^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$"
 """The id of a project, as ELA writes it."""
 """``created_at`` of the capabilities of the browser with the user's accounts (M13.9, ADR 0063)."""
@@ -1891,6 +1916,137 @@ def project_check() -> CapabilitySpec:
     )
 
 
+_WORKS: Final = "projects"
+_HOSTS: Final = "github.com"
+_WRITES: Final = "ela"
+"""What a project, a repository and a branch of ELA's begin with, where one is named as a place: the
+catalogue is made before any of them is, and its scope is the three (M14.7, ADR 0085 §2)."""
+
+
+def github_place(project: ProjectId, repository: str, branch: str) -> dict[str, JsonValue]:
+    """The arguments of a step on GitHub: **three places, each a target of its own**. A yes, or a
+    policy, that named two would hold for the third whatever it is."""
+    return {
+        "project": f"{_WORKS}/{project}",
+        "repository": f"{_HOSTS}/{repository}",
+        "branch": branch,
+    }
+
+
+def of_github_place(arguments: Mapping[str, object]) -> tuple[ProjectId, str, str] | None:
+    """The project, the repository and the branch that :func:`github_place` wrote, or ``None``."""
+    project, repository, branch = (arguments.get(name) for name in _PLACES)
+    for name, value in zip(_PLACES, (project, repository, branch), strict=True):
+        if not isinstance(value, str) or not is_valid_value(_PLACES[name], value):
+            return None
+    return (
+        ProjectId(UUID(str(project).removeprefix(f"{_WORKS}/"))),
+        str(repository).removeprefix(f"{_HOSTS}/"),
+        str(branch),
+    )
+
+
+def _shaped(head: str, pattern: str) -> dict[str, JsonValue]:
+    """A value of ``pattern`` after its head. **Whole**: for the ``$`` of Python an end of line at
+    the end is nothing, and here it would be another name."""
+    return {"type": "string", "pattern": f"^(?!.*\\n){head}/{pattern[1:]}"}
+
+
+_PLACES: Final[Mapping[str, dict[str, JsonValue]]] = {
+    "project": _shaped(_WORKS, UUID_PATTERN),
+    "repository": _shaped(_HOSTS, REPOSITORY_PATTERN),
+    "branch": _shaped(_WRITES, UUID_PATTERN),
+}
+_ASKS_ALL_THE_SAME: Final = (
+    "ELA asks all the same when the repository is public, and while commits of yours from before "
+    "it began are not there"
+)
+
+
+def _on_github(
+    capability: CapabilityId,
+    risk: RiskLevel,
+    description: str,
+    terms: PolicyTerms | None = None,
+    words: PolicyWords | None = None,
+) -> CapabilitySpec:
+    return CapabilitySpec(
+        id=capability,
+        created_at=GITHUB_INTRODUCED_AT,
+        description=description,
+        risk=risk,
+        input_schema={
+            "type": "object",
+            "properties": {name: dict(schema) for name, schema in _PLACES.items()},
+            "required": list(_PLACES),
+            "additionalProperties": False,
+        },
+        scope=(_WORKS, _HOSTS, _WRITES),
+        scoped_arguments=tuple(_PLACES),
+        policy_terms=terms,
+        policy_words=words,
+        requires_authorization=terms is not None,
+        metadata={"introduced_in": "0.2"},
+    )
+
+
+_GITHUB_TERMS: Final = PolicyTerms(limits=(), on_the_core=True, may_be_beyond=True)
+
+
+def github_push() -> CapabilitySpec:
+    """``github.push``, **HIGH**: sends the work of a project to ELA's own branch of a repository
+    (§24, §29; M14.7, ADR 0085).
+
+    **What leaves is not taken back**, and with the first of them may leave commits the user never
+    sent: that is the ``HIGH``. The three places are ELA's, from the facts of the project; a branch
+    that is not the project's own is refused by the tool, and by the adapter after it. Of the merge
+    there is no capability."""
+    return _on_github(
+        GITHUB_PUSH,
+        RiskLevel.HIGH,
+        "Sends the work of a project that passed ELA's check to ELA's own branch of the "
+        "repository of GitHub the user named for it, and to no other name there.",
+        _GITHUB_TERMS,
+        PolicyWords(
+            does=(
+                "sends the work of this project to its own branch of this repository, after every "
+                f"check of ELA's; {_ASKS_ALL_THE_SAME}"
+            ),
+            goes="what it sends goes to GitHub, and is not taken back",
+        ),
+    )
+
+
+def github_pull_request() -> CapabilitySpec:
+    """``github.pull_request``, **MEDIUM**: opens the pull request of ELA's branch, or writes its
+    title and its text again (§24, §29; M14.7, ADR 0085). The words are ELA's, and it is closed or
+    merged by a person."""
+    return _on_github(
+        GITHUB_PULL_REQUEST,
+        RiskLevel.MEDIUM,
+        "Opens the pull request of ELA's branch of a project, or writes its title and its text "
+        "again, in ELA's words alone. It merges and closes nothing.",
+        _GITHUB_TERMS,
+        PolicyWords(
+            does=(
+                "opens the pull request of this project's branch, and writes in its title and its "
+                f"text where the stages are; {_ASKS_ALL_THE_SAME.partition(', and')[0]}"
+            ),
+            goes="the title and the text go to GitHub, which tells who follows the repository",
+        ),
+    )
+
+
+def github_checks() -> CapabilitySpec:
+    """``github.checks``, **LOW**: reads what the workflows of the project's own said of the work
+    ELA pushed (§24; M14.7, ADR 0085). It starts nothing and changes nothing."""
+    return _on_github(
+        GITHUB_CHECKS,
+        RiskLevel.LOW,
+        "Reads how the workflows of a project ended on GitHub, for the commit ELA pushed.",
+    )
+
+
 def production_catalogue(
     *,
     notes_scope: str = DEFAULT_NOTES_SCOPE,
@@ -1934,5 +2090,8 @@ def production_catalogue(
             project_plan(),
             project_work(),
             project_check(),
+            github_push(),
+            github_pull_request(),
+            github_checks(),
         )
     )

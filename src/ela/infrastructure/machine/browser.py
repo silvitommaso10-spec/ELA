@@ -128,7 +128,13 @@ from ela.ports import (
     tried,
 )
 
-__all__ = ["MISSING_EXECUTABLE", "PlaywrightBrowser", "registry_folder", "shell_folder"]
+__all__ = [
+    "MISSING_EXECUTABLE",
+    "PlaywrightBrowser",
+    "registry_folder",
+    "shell_folder",
+    "shell_in",
+]
 
 MISSING_EXECUTABLE = "Executable doesn't exist"
 """What Playwright says when the browser the lock names was never installed (M2): the one message
@@ -218,6 +224,13 @@ def shell_folder(environment: Mapping[str, str], system: str) -> Path | None:
     """The folder Playwright installs the shell of the lock's version into: :func:`registry_folder`
     for the shell."""
     return registry_folder(SHELL, environment, system)
+
+
+def shell_in(folder: Path) -> Path | None:
+    """The shell's executable in the folder :func:`shell_folder` found, if it is installed there: a
+    look at a file, and nothing started."""
+    found = folder.glob("chrome-headless-shell-*/chrome-headless-shell")
+    return next((one for one in found if one.is_file()), None)
 
 
 def registry_folder(name: str, environment: Mapping[str, str], system: str) -> Path | None:
@@ -854,10 +867,7 @@ class PlaywrightBrowser:
         folder = shell_folder(os.environ, self._system)
         if folder is None:
             raise BrowserUnsupported(self._system)
-        return any(
-            found.is_file()
-            for found in folder.glob("chrome-headless-shell-*/chrome-headless-shell")
-        )
+        return shell_in(folder) is not None
 
     @_guarded
     async def open(

@@ -136,6 +136,8 @@ COMPANION_ROUTES: Final = frozenset(
         ("GET", "/companion/project"),
         ("POST", "/companion/project/answer"),
         ("GET", "/companion/project/diff"),
+        ("GET", "/companion/project/picture"),
+        ("POST", "/companion/project/notice"),
         ("POST", "/companion/project/stop"),
         ("GET", "/companion/tokens.css"),
         ("GET", "/companion/components.css"),
@@ -197,6 +199,7 @@ CONSOLE_ROUTES: Final = frozenset(
         ("GET", "/console/project"),
         ("POST", "/console/project/answer"),
         ("GET", "/console/project/diff"),
+        ("GET", "/console/project/picture"),
         ("GET", "/console/project/model"),
         ("POST", "/console/project/model"),
         ("GET", "/console/project/plan"),
@@ -206,6 +209,12 @@ CONSOLE_ROUTES: Final = frozenset(
         ("POST", "/console/project/resume"),
         ("POST", "/console/project/close"),
         ("POST", "/console/project/phone"),
+        ("POST", "/console/project/wish"),
+        ("POST", "/console/project/unwish"),
+        ("POST", "/console/project/notice"),
+        ("GET", "/console/project/repository"),
+        ("POST", "/console/project/repository"),
+        ("POST", "/console/project/whole"),
     }
 )
 """What the console's cookie may call: literal pairs, for the reason of :data:`COMPANION_ROUTES`.
@@ -620,6 +629,7 @@ def identity_middleware(ela: Ela) -> Callable[[Request, Call], Awaitable[Respons
             if route in NODE_ROUTES | CODE_ROUTES:
                 return count(request, Anonymous.CORE_ON_A_NODE_ROUTE)
             request.state.identity = Identity(Kind.CORE)
+            ela.seen.at = ela.clock.now()
             return await call_next(request)
         claimed, separator, secret = credential.partition(SEPARATOR)
         if separator:
@@ -743,6 +753,7 @@ async def _from_the_cookie(
         privacy=_ceiling(surface, device.privacy, request),
     )
     await ela.devices.contacted(device_id)
+    ela.seen.at = ela.clock.now()
     return await call_next(request)
 
 

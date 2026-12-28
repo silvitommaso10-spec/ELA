@@ -22,6 +22,7 @@ Three things this module holds that have nowhere else to be, and each has its re
 from __future__ import annotations
 
 from collections.abc import Mapping
+from dataclasses import dataclass
 from datetime import datetime
 from types import MappingProxyType
 from typing import Annotated, Final
@@ -36,7 +37,13 @@ from ela.api import project_parts as parts
 from ela.api.approvals import answered_and_resumed
 from ela.api.deps import ElaDep, IdentityDep, RunningDep
 from ela.api.nodes import enrolled
-from ela.api.project_reach import approvals_there, live_there, the_home
+from ela.api.project_reach import (
+    asked_there,
+    at_the_mac,
+    live_there,
+    the_home,
+)
+from ela.api.project_words import at
 from ela.api.schemas import (
     AnswererOut,
     ApprovalOut,
@@ -74,7 +81,9 @@ __all__ = [
     "HOME",
     "NO_FINISHED",
     "NO_LIVE",
+    "ONLY_AT_THE_MAC",
     "SPOKEN_ALOUD",
+    "Reach",
     "answered_said",
     "counted",
     "end_said",
@@ -84,6 +93,7 @@ __all__ = [
     "live_title",
     "may_see",
     "presence",
+    "reach_of",
     "router",
     "terms",
     "when",
@@ -116,6 +126,11 @@ of reopening that decision.
 """
 SPEAKS: Final = "ELA parlerà ad alta voce su una macchina tua: le parole non sono nella domanda."
 STAYS_ON_THE_MAC: Final = "Il contenuto resta sul Mac: rispondi da lì."
+ONLY_AT_THE_MAC: Final = (
+    "A questa domanda si risponde solo dal Mac: per ciò che manda non basterebbe nemmeno una tua "
+    "policy. Il perché è qui sopra."
+)
+"""Under a push that is read here and answered at the Mac (M14.7, ADR 0085 §2; decision 168)."""
 
 TARGET: Final = "Bersaglio"
 """The key of a target whose question does not say what its tool calls it — one asked before
@@ -178,6 +193,33 @@ def may_see(identity: Identity, max_privacy: PrivacyLevel | None) -> bool:
     if identity.privacy is None or max_privacy is None:
         return False
     return PRIVACY_ORDER[identity.privacy] <= PRIVACY_ORDER[max_privacy]
+
+
+@dataclass(frozen=True, slots=True)
+class Reach:
+    """A question, and how far it goes for who looks at it (M14.7, ADR 0085 §2): whether its content
+    is ``seen``, and whether it ``answers`` here."""
+
+    found: ApprovalOut
+    seen: bool
+    answers: bool
+
+
+async def reach_of(ela: ElaDep, identity: Identity, approval: UUID) -> Reach:
+    """The question with this id, among the ones that can still be answered, and what who looks may
+    do with it: the one place where the two surfaces ask it. A page must not offer an answer ELA
+    would refuse (§33), so one that expired, or whose task moved on, is an id of nothing.
+
+    A task of a project stays on the Mac like every task ELA makes for itself, and the user reads
+    their projects from the phone all the same — the diff too. So what would go to GitHub for a
+    project that is there is read from away (decision 168), and **answered from away when a policy
+    of theirs could cover it**: what they may say once for all they may say once from there. The
+    rest, a public repository or commits of theirs, is answered at the Mac. A question that does
+    not say which of the two it is stays on the Mac (§33).
+    """
+    found, ours = await asked_there(ela, identity, approval)
+    seen = may_see(identity, found.max_privacy) or (ours and found.beyond is not None)
+    return Reach(found, seen, seen and (at_the_mac(identity) or not found.beyond))
 
 
 def form(body: bytes) -> dict[str, str]:
@@ -580,8 +622,8 @@ async def approval(ela: ElaDep, identity: IdentityDep, id: Annotated[UUID, Query
     (ADR 0038 §16), and the consequences, because the catalogue does not state them and a page
     that wrote them would be inventing them.
     """
-    found = await _answerable(ela, identity, id)
-    seen = may_see(identity, found.max_privacy)
+    reach = await reach_of(ela, identity, id)
+    found, seen = reach.found, reach.seen
     return pages.page(
         HERE,
         "approval",
@@ -591,16 +633,17 @@ async def approval(ela: ElaDep, identity: IdentityDep, id: Annotated[UUID, Query
         pairs=_pairs(found, seen),
         content=_content(found, seen),
         answer=pages.fragment(HERE, "answer", id=found.id)
-        if seen
-        else pages.fragment(HERE, "notice", text=STAYS_ON_THE_MAC),
-        after=AFTER_YES if seen else "",
+        if reach.answers
+        else pages.fragment(HERE, "notice", text=ONLY_AT_THE_MAC if seen else STAYS_ON_THE_MAC),
+        after=AFTER_YES if reach.answers else "",
     )
 
 
 def _pairs(found: ApprovalOut, seen: bool) -> pages.Markup:
-    """The facts every question shows, whatever the ceiling: none of them is content."""
+    """The facts every question shows, whatever the ceiling: none of them is content. Where it may
+    go is said of what may travel, and not of what would go to GitHub: that question says it."""
     pairs = [pages.fragment(HERE, "pair-risk", risk="" if found.risk is None else found.risk.value)]
-    if found.max_privacy is not None:
+    if found.max_privacy is not None and found.beyond is None:
         pairs.append(
             pages.fragment(
                 HERE, "pair", key="Dove può andare", value=f"un nodo {found.max_privacy.value}"
@@ -613,9 +656,7 @@ def _pairs(found: ApprovalOut, seen: bool) -> pages.Markup:
             )
         )
     if found.expires_at is not None:
-        pairs.append(
-            pages.fragment(HERE, "pair", key="Scade", value=f"alle {when(found.expires_at)}")
-        )
+        pairs.append(pages.fragment(HERE, "pair", key="Scade", value=f"il {at(found.expires_at)}"))
     # What saying yes costs in money, for a call that spends (M14.1, ADR 0057; decision H): the
     # executor's lines, rendered as they stand. Not content, so whatever the ceiling.
     if found.worst_case:
@@ -639,6 +680,8 @@ def _pairs(found: ApprovalOut, seen: bool) -> pages.Markup:
         pairs.append(
             pages.fragment(HERE, "pair", key="Perché te lo chiedo", value="; ".join(found.why))
         )
+    if found.beyond:
+        pairs.append(pages.fragment(HERE, "pair", key="Una policy non basta", value=found.beyond))
     if seen and found.phrase:
         pairs.append(
             pages.fragment(HERE, "pair", key="La frase", value=visible(found.phrase, lines=False))
@@ -776,25 +819,11 @@ async def answer(
     the live ones if not (M17.2b dec. 4).
     """
     fields = form(await request.body())
-    found = await _answerable(ela, identity, UUID(fields.get("id", "")))
-    if not may_see(identity, found.max_privacy):
-        raise ApprovalOutOfReachError(ApprovalId(found.id))
+    reach = await reach_of(ela, identity, UUID(fields.get("id", "")))
+    if not reach.answers:
+        raise ApprovalOutOfReachError(ApprovalId(reach.found.id), enough=not reach.seen)
     said_yes = fields.get(ANSWER_FIELD) == YES
     await answered_and_resumed(
-        found, said_yes=said_yes, ela=ela, identity=identity, running=running
+        reach.found, said_yes=said_yes, ela=ela, identity=identity, running=running
     )
     return RedirectResponse(HOME, status_code=303)
-
-
-async def _answerable(ela: ElaDep, identity: Identity, id: UUID) -> ApprovalOut:
-    """The question with this id, among the ones that can still be answered, or nothing.
-
-    Read through the route and not from the store (rule 55), which also settles a question this
-    module would otherwise have to ask itself: ``GET /approvals`` already leaves out what expired
-    and what belongs to a task that moved on, and a page must not offer an answer ELA would
-    refuse (§33).
-    """
-    found = next((one for one in await approvals_there(ela, identity) if one.id == id), None)
-    if found is None:
-        raise NotFoundError("approval", str(id))
-    return found

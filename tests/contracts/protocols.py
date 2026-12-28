@@ -51,6 +51,7 @@ REQUIRED_PORTS = frozenset(
         "AgentSession",
         "TaskPages",
         "ProjectSession",
+        "CodeHost",
         "ProjectStore",
         "ProjectWork",
         "QuestionStore",

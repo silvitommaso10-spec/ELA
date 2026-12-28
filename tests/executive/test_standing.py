@@ -22,8 +22,10 @@ from ela.domain import (
     ProjectHalted,
     Question,
     QuestionCause,
+    RemoteSays,
     SessionChoice,
     StageClosed,
+    WholeApproved,
 )
 from ela.executive.moves import AGAIN_AFTER, Needed, next_move
 from ela.executive.standing import (
@@ -38,6 +40,7 @@ from ela.executive.standing import (
     passed_last,
     said_of,
     stages_of,
+    whole_to_approve,
     windows_of,
 )
 from ela.ports import (
@@ -54,12 +57,17 @@ from tests.executive.told import (
     CHOSEN,
     CLOSED,
     MARK,
+    NAMED,
     PLAN,
     checked,
     commit,
     events,
     leg,
+    pictured,
+    pulled,
+    pushed,
     question,
+    ran,
     stopped,
     worked,
 )
@@ -113,12 +121,66 @@ def test_every_stage_done_is_done_and_not_before() -> None:
 
 
 def test_what_goes_now_is_said_with_its_stage() -> None:
-    def doing(trade: LegTrade, stage: int | None) -> str:
-        return said(*AGREED, going=LegBegan(number=9, trade=trade, stage=stage)).what
+    def doing(trade: LegTrade, stage: int | None, session: bool = True) -> str:
+        leg = LegBegan(number=9, trade=trade, stage=stage, session=session)
+        return said(*AGREED, going=leg).what
 
     assert doing(LegTrade.PLAN, None) == "a session writes the goal and the roadmap"
     assert doing(LegTrade.WORK, 1) == "a session works on stage 1 of 2"
     assert doing(LegTrade.CHECK, 2) == "ELA checks stage 2 of 2"
+    # ELA alone: the pictures, and the two files — which may be of no stage, when they are all done.
+    assert doing(LegTrade.CHECK, 2, False) == "ELA takes the pictures of stage 2 of 2"
+    for stage in (1, None):
+        assert doing(LegTrade.WORK, stage, False) == "ELA writes the goal and the roadmap down"
+    for stage, of in ((1, "stage 1 of 2"), (None, "the work")):
+        assert doing(LegTrade.PUSH, stage, False) == f"ELA sends to GitHub {of}"
+        assert doing(LegTrade.PULL_REQUEST, stage, False) == f"ELA writes the pull request of {of}"
+        assert doing(LegTrade.CHECKS, stage, False) == f"ELA reads the checks on GitHub of {of}"
+
+
+def test_a_check_is_a_check_whatever_was_checked_before_it() -> None:
+    """The second stage was said to be done with no new commit: what is checked is the very commit
+    the first one passed on, and no picture is taken of it."""
+    going, yes, _ = checked(5, "a", stage=2)
+    for facts in ((), (yes,)):
+        one = said(*AGREED, *CLOSED, *worked(4, "a", stage=2), going, *facts, going=going)
+        assert one.what == "ELA checks stage 2 of 2"
+
+
+def test_a_stage_of_a_new_roadmap_has_nothing_of_the_one_that_had_its_number() -> None:
+    """The second stage passed, and was looked at; then the user asked for another roadmap."""
+    second = (*worked(4, "b", stage=2), *checked(5, "b", stage=2), *pictured(6, "b"))
+    before = (*AGREED, *CLOSED, *second)
+    assert stages_of(standing(*before))[1].pictured is not None
+    again = (ChangeAsked(words="another", by=USER), PROPOSED)
+    one, two = stages_of(standing(*before, *again))
+    assert (one.state, one.checked is not None) == (StageState.DONE, True)
+    assert (two.state, two.checked, two.pictured) == (StageState.TO_DO, None, None)
+    # Until there is another, the one on the page is the old one, with what became of it.
+    assert stages_of(standing(*before, *again[:1]))[1].checked is not None
+    work = LegBegan(number=8, trade=LegTrade.WORK, stage=2)
+    assert stages_of(standing(*before, *again, work))[1].state is StageState.NOW
+
+
+def test_the_pictures_of_a_stage_are_of_the_commit_that_passed_and_of_no_other() -> None:
+    def of(*facts: ProjectFact) -> list[str | None]:
+        stages = stages_of(standing(*AGREED, *CLOSED, *facts))
+        return [None if one.pictured is None else one.pictured.commit for one in stages]
+
+    good = (*worked(4, "b", stage=2), *checked(5, "b", stage=2))
+    assert of(*good) == [None, None]
+    assert of(*good, *pictured(6, "b")) == [None, commit("b")]
+    more = (*good, *pictured(6, "b"), *worked(7, "c", stage=2))
+    assert of(*more) == [None, commit("b")], "until there is a check of the new one"
+    assert of(*more, *checked(8, "c", stage=2, passed=False, why="no")) == [None, None]
+    assert of(*more, *checked(8, "c", stage=2)) == [None, None]
+    # A check that says no of the same commit, whenever it comes, takes its pictures away with it.
+    no = checked(7, "b", stage=2, passed=False, why="no")
+    assert of(*good, *pictured(6, "b"), *no) == [None, None]
+    # Taken twice, the last are the ones.
+    twice = (*good, *pictured(6, "b"), *pictured(7, "b", missing=("later",)))
+    last = stages_of(standing(*AGREED, *CLOSED, *twice))[1].pictured
+    assert last is not None and last.missing == ("later",)
 
 
 @pytest.mark.parametrize("cause", QuestionCause)
@@ -197,6 +259,20 @@ def test_what_can_be_taken_is_the_last_work_that_passed_and_never_one_that_did_n
     assert passed_last(events(passed)) == commit("a")
     after = (*passed, *worked(4, "b", stage=2), *checked(5, "b", stage=2, passed=False, why="no"))
     assert passed_last(events(after)) == commit("a")
+
+
+def test_the_yes_to_the_whole_waits_at_the_end_and_for_the_very_commit_that_is_there() -> None:
+    """ADR 0085 §9: not while a stage is to be done, though its work and its pull request are
+    there; nor twice; nor of a title that already says it is over."""
+    one = (*AGREED, NAMED, *CLOSED, *pushed(4, "a"), *pulled(5))
+    assert whole_to_approve(standing(*one)) is None
+    two = (*worked(6, "b", stage=2), *checked(7, "b", stage=2), *pushed(8, "b", pull=7))
+    looked = ran(9, "b", RemoteSays.ABSENT)
+    end = (*one, *two, *looked, StageClosed(stage=2, commit=commit("b")))
+    assert whole_to_approve(standing(*end)) == commit("b")
+    assert whole_to_approve(standing(*end, WholeApproved(commit=commit("a"), by=USER))) is not None
+    assert whole_to_approve(standing(*end, WholeApproved(commit=commit("b"), by=USER))) is None
+    assert whole_to_approve(standing(*end, *pulled(10, opened=False, ready=True))) is None
 
 
 def test_what_the_sessions_chose_and_the_windows_of_the_plan_are_read_from_the_legs() -> None:

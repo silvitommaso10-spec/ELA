@@ -15,6 +15,7 @@ from ela.domain import (
     ProjectStage,
     QuestionCause,
     StageChecked,
+    StagePictured,
 )
 from tests.domain.projects import (
     COMMIT,
@@ -61,6 +62,12 @@ def test_a_roadmap_has_a_stage_at_least_and_not_too_many() -> None:
             ProjectPlan(goal="x", stages=stages)
     with pytest.raises(ValidationError):
         ProjectPlan(goal="", stages=PLAN.stages)
+
+
+def test_pictures_that_are_not_there_say_why() -> None:
+    assert StagePictured(stage=1, commit=COMMIT, missing=("index.html: it is gone",)).pictures == ()
+    with pytest.raises(ValidationError, match="nothing that says why"):
+        StagePictured(stage=1, commit=COMMIT)
 
 
 def test_a_check_that_says_no_says_why() -> None:

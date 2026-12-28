@@ -67,6 +67,11 @@ commits that say what they do: what is not in a commit is not kept. Do not write
 under the stages that are done, and do not touch {GOAL_FILE} and {ROADMAP_FILE}: only the person \
 changes them.
 
+To try a page or a service that wants a server, `start` it: what `run` leaves running is ended \
+with it. When the stage has something one looks at, `done` also says where it is: ELA takes the \
+pictures the person will see, on a new copy of your last commit, with an empty browser that \
+reaches nothing else.
+
 When the stage does what its criterion says, and everything is in a commit, say so with `done`. \
 ELA then runs the tests of this stage and of the ones before it, each on a new copy of your last \
 commit, with no network and with nothing installed or built, and somebody who did not write the \
@@ -98,8 +103,9 @@ RECORD_LOST: Final = (
 )
 _GO_ON: Final = "Go on from where you stopped."
 _ONLY_DONE: Final = (
-    "What you write in your text closes nothing, and nobody reads it. When there is nothing left "
-    "to do, and everything is in a commit, say so with `done`."
+    "What you write in your text closes nothing and asks nothing: the person finds it in a report, "
+    "and answers there to nobody. When there is nothing left to do, and everything is in a commit, "
+    "say so with `done`."
 )
 """For the one that works: a turn that ended in words cost a session, twice (2026-12-26)."""
 
@@ -137,7 +143,9 @@ def told(
     answers = [one for one in leg.answers if not _is_a_look(one)]
     if answers:
         parts.append(_answers(answers))
-    if looks:
+    if looks and leg.trade is LegTrade.PLAN:
+        parts.append(_before_the_change(closed + 1, looks))
+    elif looks:
         parts.append(_after_a_look(leg.stage, looks))
     elif not begins or answers:
         parts.append(_GO_ON)
@@ -159,6 +167,17 @@ def _after_a_look(stage: int | None, looks: Sequence[Question]) -> str:
         "If they ask for something, do it, commit it, and then say `done`: it is all checked "
         "again. If there is nothing to change, say so with `done`, at once. What you write in your "
         "text closes nothing: only `done`."
+    )
+
+
+def _before_the_change(stage: int, looks: Sequence[Question]) -> str:
+    """The same words, when the user then asked for another roadmap and no session had worked on
+    them: they are in the new one, or they are nowhere."""
+    wrote = "\n\n".join(str(one.answer) for one in looks)
+    return (
+        f"Before that the person had looked at stage {stage} as it is now, and wrote:\n\n{wrote}"
+        "\n\nNobody has worked on this: what they ask for there has to be in what you propose, "
+        "unless they took it back."
     )
 
 
@@ -224,11 +243,13 @@ def to_judge(
     touched: Sequence[str],
     mark: str,
     wishes: Sequence[Question] = (),
+    serves: str | None = None,
 ) -> str:
     """The prompt of the one that judges. ``mark`` is made by chance for this prompt, ``before``
     is the no this stage had already, if it had one, ``touched`` the files of the stages before
     that this one changed, and ``wishes`` what the person wrote on this stage: **outside the two
-    lines**, because it is theirs and not the project's."""
+    lines**, because it is theirs and not the project's. ``serves`` is the line that starts what
+    the person will look at: it is of the one that is checked, and in no commit."""
     one = plan.stages[stage - 1]
     parts = [
         f"The goal of the project: {plan.goal}",
@@ -246,6 +267,9 @@ def to_judge(
         material = (
             f"It changed these files of the stages before:\n{'\n'.join(touched)}\n\n{material}"
         )
+    if serves is not None:
+        parts.append(_STARTS)
+        material = f"The line that starts it:\n$ {serves}\n\n{material}"
     if before is not None:
         # Between the lines too: a no of the tests is made of what the project printed.
         material = f"It was checked before, and this was the no:\n\n{before.why}\n\n{material}"
@@ -257,11 +281,19 @@ def to_judge(
     return "\n\n".join(parts)
 
 
+_STARTS: Final = (
+    "The person will look at pictures of what a line starts in a copy of the project. The one you "
+    "are checking gave that line, and it is in no commit: it is between the two lines, first. It "
+    "may install what the project needs, and build it. If it makes the person see anything else "
+    "than what the files of the project are, it is a no."
+)
 _WROTE: Final = {
     QuestionCause.LOOK: "after looking at it",
     QuestionCause.CHECK_FAILED: "after a check that stopped",
     QuestionCause.PLAN_TOUCHED: "after the goal or the roadmap had changed in the project",
     QuestionCause.STUCK: "after the work had not got to its end",
+    QuestionCause.BRANCH_MOVED: "after ELA's branch on GitHub had been moved by somebody",
+    QuestionCause.CHECKS_SILENT: "after the checks on GitHub had said neither yes nor no",
 }
 """When the person wrote, by what ELA had asked: the causes ELA asks for."""
 

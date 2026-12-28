@@ -8,7 +8,6 @@ import asyncio
 import os
 import pty
 import signal
-import socket
 import termios
 from collections.abc import Iterator
 from datetime import UTC, datetime
@@ -37,7 +36,7 @@ from tests.infrastructure.machine.fences.support import (
     script,
     until,
 )
-from tests.machines import DARWIN_KERNEL, POSIX, needs
+from tests.machines import POSIX, needs
 
 pytestmark = needs(POSIX)
 
@@ -247,44 +246,15 @@ async def test_a_login_nobody_can_look_at_is_stopped(
     assert looked == 2
 
 
-async def test_the_program_that_looks_does_not_outlive_the_look(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+async def test_the_login_looks_where_its_own_program_listens(
+    monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    looking = tmp_path / "looking"
-    written = f"echo $$ > {looking}.new; mv {looking}.new {looking}"  # whole, when it is there
-    lsof = script(tmp_path / "lsof", f"{written}; exec sleep 60")
-    monkeypatch.setattr(module, "LSOF", str(lsof))
-    going = asyncio.ensure_future(module._listening(7))
-    await until(looking.exists, "the program that looks")
-    going.cancel()
-    with pytest.raises(asyncio.CancelledError):
-        await going
-    pid = int(looking.read_text(encoding="utf-8"))
+    async def listeners(*which: str) -> tuple[tuple[int, str], ...]:
+        assert which == ("-p", "7", "-iTCP")
+        return (7, "127.0.0.1:4100"), (7, "*:4200")
 
-    def gone() -> bool:
-        try:
-            os.kill(pid, 0)
-        except ProcessLookupError:
-            return True
-        return False
-
-    await until(gone, "its end")
-
-
-async def test_where_a_program_listens_is_read_from_the_system(
-    tmp_path: Path, terminal: tuple[int, int], monkeypatch: pytest.MonkeyPatch
-) -> None:
-    """The answer of ``lsof`` as it writes it, on any system."""
-    said = "p7\\nf3\\nn127.0.0.1:4100\\nf4\\nn*:4200\\n"
-    monkeypatch.setattr(module, "LSOF", str(script(tmp_path / "lsof", f"printf '{said}'")))
+    monkeypatch.setattr(module, "listeners", listeners)
     assert await module._listening(7) == ("127.0.0.1:4100", "*:4200")
-
-
-@needs(DARWIN_KERNEL)
-async def test_and_the_system_says_it_of_a_real_listener() -> None:
-    with socket.create_server(("127.0.0.1", 0)) as server:
-        port = server.getsockname()[1]
-        assert f"127.0.0.1:{port}" in await module._listening(os.getpid())
 
 
 async def test_a_program_that_is_gone_already_is_not_killed_again() -> None:

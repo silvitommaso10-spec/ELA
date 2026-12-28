@@ -6,7 +6,7 @@ from __future__ import annotations
 
 import asyncio
 from collections.abc import Callable
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from datetime import timedelta
 from typing import Any, TypeVar
 
@@ -36,16 +36,27 @@ from ela.domain import (
     TaskStep,
 )
 from ela.executive.projects import ProjectRoom
-from ela.permissions import project_check, project_plan, project_work
-from ela.ports import AskedQuestion, LegEnd, TaskStop, Verdict
+from ela.executive.ringing import UserSeen
+from ela.permissions import (
+    github_checks,
+    github_pull_request,
+    github_push,
+    project_check,
+    project_plan,
+    project_work,
+)
+from ela.ports import Agreed, AskedQuestion, LegEnd, Sending, TaskStop, Verdict
 from ela.testing.fakes import (
+    FakeBell,
     FakeClock,
+    FakeCodeHost,
     FakeIdGenerator,
     FakeLeg,
     FakeProjectSession,
     FakeProjectStore,
     FakeQuestionStore,
 )
+from ela.tools.github import GITHUB_TRADES, GitHubTool
 from ela.tools.projects import (
     PROJECT_NOTHING_LEFT,
     PROJECT_TRADES,
@@ -58,7 +69,14 @@ from tests.executive.told import PLAN
 
 PHRASE = "una pagina con le ore di apertura del negozio"
 TOMMASO = Actor(id="tommaso", kind=ActorKind.USER)
-SPECS = (project_plan(), project_work(), project_check())
+SPECS = (
+    project_plan(),
+    project_work(),
+    project_check(),
+    github_push(),
+    github_pull_request(),
+    github_checks(),
+)
 _Kind = TypeVar("_Kind")
 CONDITIONS = tuple(sorted((PROJECT_WRITTEN, PROJECT_NOTHING_LEFT)))
 SAID = "ho finito la pagina"
@@ -78,6 +96,11 @@ def planned(plan: ProjectPlan = PLAN, session: str = "planner") -> FakeLeg:
 
 def done(session: str = "worker") -> FakeLeg:
     return FakeLeg(end(session, done=True))
+
+
+def shows(session: str, *looks: str, serves: str | None = None) -> FakeLeg:
+    """A leg that is done, and says where one looks."""
+    return FakeLeg(replace(end(session, done=True), looks=looks, serves=serves))
 
 
 def judged(
@@ -103,9 +126,24 @@ class Door:
         return await self.room.born(task, step, phrase, source)
 
     async def leg(
-        self, project_id: ProjectId, capability: CapabilityId, stop: TaskStop
+        self,
+        project_id: ProjectId,
+        capability: CapabilityId,
+        stop: TaskStop,
+        yes: Agreed | None = None,
     ) -> LegEnded | ErrorMetadata:
-        return await self.room.leg(project_id, capability, stop)
+        return await self.room.leg(project_id, capability, stop, yes)
+
+    async def sending(
+        self, project_id: ProjectId, capability: CapabilityId, yes: Agreed
+    ) -> Sending | ErrorMetadata:
+        return await self.room.sending(project_id, capability, yes)
+
+    async def may_go(self, project_id: ProjectId, yes: Agreed) -> ErrorMetadata | None:
+        return await self.room.may_go(project_id, yes)
+
+    async def tells(self, task: Task) -> bool:
+        return await self.room.tells(task)
 
     async def written(self, project_id: ProjectId, leg: int | None) -> bool:
         return await self.room.written(project_id, leg)
@@ -122,8 +160,15 @@ class Rig:
     projects: FakeProjectStore = field(default_factory=FakeProjectStore)
     questions: FakeQuestionStore = field(default_factory=FakeQuestionStore)
     before: World | None = None
+    bell: FakeBell = field(default_factory=FakeBell)
+    seen: UserSeen = field(default_factory=UserSeen)
     wanting: ErrorMetadata | None = None
     """What the Mac wants for: the test changes it."""
+    stopping: asyncio.Event = field(default_factory=asyncio.Event)
+    """The stop of ELA, which a signal raises before anybody closes the room."""
+    host: FakeCodeHost = field(default_factory=FakeCodeHost)
+    phone: FakeBell | None = None
+    """The bell of the executor, which rings for a question of the Guardian's."""
 
     def __post_init__(self) -> None:
         old, door = self.before, Door()
@@ -132,14 +177,25 @@ class Rig:
         kept: dict[str, Any] = (
             {}
             if old is None
-            else {"repository": old.repository, "audit": old.audit, "results": old.results}
+            else {
+                "repository": old.repository,
+                "audit": old.audit,
+                "results": old.results,
+                "approvals": old.approvals,
+                "store": old.store,
+            }
         )
         self.w = world(
             catalogue=SPECS,
-            tools=[ProjectTool(one, door, clock, ids) for one in PROJECT_TRADES],
-            verifiers=[ProjectVerifier(one, door) for one in PROJECT_TRADES],
+            tools=[
+                *(ProjectTool(one, door, clock, ids) for one in PROJECT_TRADES),
+                *(GitHubTool(one, door, clock, ids) for one in GITHUB_TRADES),
+            ],
+            verifiers=[ProjectVerifier(one, door) for one in (*PROJECT_TRADES, *GITHUB_TRADES)],
             clock=clock,
             ids=ids,
+            bell=self.phone,
+            told_elsewhere=door.tells,
             **kept,
         )
         self._sleepers: list[asyncio.Future[None]] = []
@@ -147,6 +203,8 @@ class Rig:
             sessions=self.sessions,
             projects=self.projects,
             questions=self.questions,
+            approvals=self.w.approvals,
+            host=self.host,
             engine=self.w.engine,
             repository=self.w.repository,
             capabilities=self.w.registry,
@@ -155,14 +213,26 @@ class Rig:
             ids=ids,
             running=set(),
             ground=self._ground,
+            bell=self.bell,
+            seen=self.seen,
             sleep=self._sleep,
             ticks=lambda: 0.0,
+            stopping=self.stopping,
         )
         self.room.bind(runner=self.w.runner, verifiers=self.w.verifiers)
 
     def reborn(self, *legs: FakeLeg) -> Rig:
         """ELA after a restart: another room and other processes, the same database."""
-        return Rig(FakeProjectSession(legs), self.projects, self.questions, self.w)
+        return Rig(
+            FakeProjectSession(legs),
+            self.projects,
+            self.questions,
+            self.w,
+            self.bell,
+            self.seen,
+            host=self.host,
+            phone=self.phone,
+        )
 
     async def _ground(self) -> ErrorMetadata | None:
         return self.wanting
@@ -189,7 +259,7 @@ class Rig:
             await asyncio.sleep(0)
 
     async def until(self, true: Callable[[], object]) -> None:
-        async with asyncio.timeout(5):
+        async with asyncio.timeout(60):  # for a test that is red, never a time a green one takes
             while not true():
                 await asyncio.sleep(0)
 

@@ -2,14 +2,32 @@
 
 from __future__ import annotations
 
+from collections.abc import Sequence
 from typing import Any
 from uuid import uuid4
 
 import pytest
 
-from ela.domain import LegTrade, ProjectId, ProjectPlan, ProjectStage, QuestionCause, SessionChoice
+from ela.domain import (
+    LINE_CHARS,
+    LOOKS_MOST,
+    TO_GITHUB,
+    LegTrade,
+    ProjectId,
+    ProjectPlan,
+    ProjectStage,
+    QuestionCause,
+    SessionChoice,
+)
 from ela.infrastructure.machine.fences import desk as module
-from ela.infrastructure.machine.fences.desk import NOT_RECORDED, RECORDED, Desk, chosen, judged
+from ela.infrastructure.machine.fences.desk import (
+    NOT_RECORDED,
+    RECORDED,
+    Desk,
+    chosen,
+    judged,
+)
+from ela.infrastructure.machine.fences.gestures import Shown
 from ela.ports import AskedQuestion, ProjectLeg, Verdict
 
 STAGE = {"title": "The page", "does": "It writes the page.", "criterion": "The page opens."}
@@ -18,11 +36,21 @@ FIRST = ProjectStage(title="Before", does="It began.", criterion="There is a rep
 
 
 class Table:
-    def __init__(self, trade: LegTrade, *kept: ProjectStage, left: str = "") -> None:
+    def __init__(
+        self,
+        trade: LegTrade,
+        *kept: ProjectStage,
+        left: str = "",
+        pages: tuple[str, ...] = (),
+    ) -> None:
         self.asked: list[AskedQuestion] = []
         self.left = left
-        leg = ProjectLeg(ProjectId(uuid4()), "begin", "", "opus", trade=trade, kept=kept)
-        self.desk = Desk(leg, self.keep, self.uncommitted)
+        leg = ProjectLeg(
+            ProjectId(uuid4()), "begin", "", "opus", trade=trade, kept=kept, pages=pages
+        )
+        self.asked_to_see: list[tuple[str, ...]] = []
+        self.sees: Shown | str = Shown(("index.html",), None)
+        self.desk = Desk(leg, self.keep, self.uncommitted, self.shows)
         self.desk.named("s-1")
 
     async def keep(self, session: str, one: AskedQuestion) -> None:
@@ -33,12 +61,17 @@ class Table:
     async def uncommitted(self) -> str:
         return self.left
 
+    async def shows(self, looks: Sequence[str]) -> Shown | str:
+        self.asked_to_see.append(tuple(looks))
+        return self.sees
+
     async def take(self, name: str, **arguments: Any) -> str:
         return await self.desk.take(name, arguments)
 
 
 def test_every_trade_has_its_own_tools_and_no_other() -> None:
-    names = {trade: [one.name for one in Table(trade).desk.tools] for trade in LegTrade}
+    of_a_session = set(LegTrade) - TO_GITHUB
+    names = {trade: [one.name for one in Table(trade).desk.tools] for trade in of_a_session}
     assert names == {
         LegTrade.PLAN: ["ask", "propose"],
         LegTrade.WORK: ["ask", "chose", "done"],
@@ -131,6 +164,36 @@ async def test_a_stage_is_done_when_everything_is_in_a_commit() -> None:
     table.left = ""
     assert await table.take("done", did="I wrote it.") == "Heard. ELA checks it now."
     assert table.desk.did == "I wrote it." and table.desk.over()
+
+
+async def test_a_stage_with_something_to_look_at_is_done_when_it_says_where() -> None:
+    """ELA takes the pictures there: what does not lead anywhere is said now, to who wrote it."""
+    table = Table(LegTrade.WORK, pages=("the\u200b home", "the list"))
+    for nothing in ({}, {"look": []}, {"look": " "}, {"look": ["", "\n"]}):
+        said = await table.take("done", did="I wrote it.", **nothing)
+        assert said.startswith("not done yet: this stage has something one looks at, and `look` ")
+        assert said.endswith("What one looks at in this stage: the\u200b home, the list")
+    many = {"look": [f"{one}.html" for one in range(LOOKS_MOST + 1)]}
+    for too_much in (many, {"look": ["x" * (LINE_CHARS + 1)]}):
+        assert "places at most" in await table.take("done", did="I wrote it.", **too_much)
+    assert table.asked_to_see == [] and not table.desk.over()
+    table.sees = "gone.html is not a file of your last commit"
+    said = await table.take("done", did="I wrote it.", look=["gone.html"])
+    assert said.startswith("not done yet: gone.html is not a file of your last commit. What one")
+    assert table.desk.did is None and table.desk.shown == Shown((), None)
+    table.sees = Shown(("/", "a.html"), "npm start")
+    said = await table.take("done", did="I wrote it.", look=[" / ", "a.html\n", "/"])
+    assert said == "Heard. ELA checks it now."
+    assert table.asked_to_see[-1] == ("/", "a.html")
+    assert table.desk.shown == table.sees and table.desk.over()
+
+
+async def test_a_stage_with_nothing_to_look_at_is_not_asked_where() -> None:
+    table = Table(LegTrade.WORK)
+    assert (
+        await table.take("done", did="It counts.", look=["a.html"]) == "Heard. ELA checks it now."
+    )
+    assert table.asked_to_see == [] and table.desk.shown == Shown((), None)
 
 
 @pytest.mark.parametrize(("question", "said"), [("A key?", RECORDED), ("lose it", NOT_RECORDED)])

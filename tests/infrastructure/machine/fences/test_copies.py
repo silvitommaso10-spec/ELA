@@ -13,7 +13,7 @@ import pytest
 
 from ela.infrastructure.machine.fences import copies as module
 from ela.infrastructure.machine.fences import looks, workshop
-from ela.infrastructure.machine.fences.copies import Copies, Taken, to_take
+from ela.infrastructure.machine.fences.copies import Copies, Taken, to_begin, to_take
 from ela.infrastructure.machine.fences.workshop import Workshop
 from ela.infrastructure.machine.launcher import Halt
 from ela.ports import COPY_NOT_MADE, FOLDER_CHANGED, WORK_REFUSED, WORK_REWRITTEN, Ran
@@ -65,6 +65,30 @@ async def test_the_command_that_takes_the_work_gives_a_new_repository_with_no_wa
     assert {one.name for one in folder.iterdir()} == {".git", "a.txt"}
     assert git(folder, "rev-parse", "HEAD") == commit
     assert git(folder, "branch", "--show-current") == "ela" and git(folder, "remote") == ""
+
+
+async def test_the_command_that_begins_a_repository_puts_the_first_commit_there_and_no_more(
+    made: Bench, tmp_path: Path
+) -> None:
+    """Run by a shell, as the user does, towards a repository that is empty (ADR 0085 §5): one
+    branch, at the commit the work began from; and no name of ELA's own moved, nor any hook ran."""
+    copies = Copies(made.shop)
+    base = await copies.open(None, NEVER)
+    assert isinstance(base, Taken)
+    committed(made.places.copy, "a.txt", "a\n")
+    await copies.take_out(NEVER)
+    archive, there = made.places.archive, tmp_path / "their repository"
+    there.mkdir()
+    git(there, "init", "-q", "--bare", "-b", "main")
+    before, ran = git(archive, "for-each-ref"), tmp_path / "ran"
+    script(archive / "hooks" / "pre-push", f"#!/bin/sh\ntouch '{ran}'\n")
+    command = to_begin(archive, base.commit, str(there), "main")
+
+    subprocess.run(["/bin/sh", "-c", command], cwd=tmp_path, check=True, timeout=30)
+    assert git(there, "for-each-ref", "--format=%(refname) %(objectname)") == (
+        f"refs/heads/main {base.commit}"
+    )
+    assert git(archive, "for-each-ref") == before and not ran.exists()
 
 
 async def test_a_repository_of_this_mac_is_copied_and_not_touched(

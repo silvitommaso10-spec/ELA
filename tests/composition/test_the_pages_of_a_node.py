@@ -201,6 +201,29 @@ async def test_no_answer_keeps_the_page_until_the_end_then_closes_it() -> None:
     assert browser.closed == [page] and renewals.asked == 0
 
 
+async def test_at_the_end_it_knows_the_node_closes_without_asking_for_a_later_one() -> None:
+    """**The half of the node of a yes given in the last minute of its question** (ADR 0082 §1; the
+    reading of 2026-12-28): the last renewal said fifty seconds, the yes came after it, and the
+    Core would now say twenty-five minutes. The node does not ask: the page is closed."""
+    clock, renewals = Clock(), Renewals()
+    pages, browser = NodePages(now=clock, sleep=clock.sleep), FakeBrowser()
+    page = await held(pages, browser)
+    pages.accepted(TASK, LEFT, seconds=120, ends_in=110, renew=renewals)
+    await settled()
+    clock.now += 60
+    clock.wake.set()
+    await renewals.answers.put((200, {"held": True, "seconds": 120, "ends_in": 50}))
+    await settled()
+    assert renewals.asked == 1 and clock.slept == [60.0, 50.0]
+
+    await renewals.answers.put((200, {"held": True, "seconds": 120, "ends_in": 1500}))
+    clock.now += 50
+    clock.wake.set()
+    await settled()
+
+    assert renewals.asked == 1 and browser.closed == [page]
+
+
 async def test_an_end_passed_is_closed_at_the_look_of_the_loop() -> None:
     clock = Clock()
     pages, browser = NodePages(now=clock, sleep=clock.sleep), FakeBrowser()

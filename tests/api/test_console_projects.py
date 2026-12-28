@@ -7,12 +7,15 @@ not at the Mac. The pages are read as a browser reads them, and never by their s
 
 from __future__ import annotations
 
+import ast
 import asyncio
 import re
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
+from dataclasses import replace
 from decimal import Decimal
 from pathlib import Path
+from types import ModuleType
 from typing import Any
 from urllib.parse import parse_qs, urlsplit
 from uuid import UUID, uuid4
@@ -20,42 +23,53 @@ from uuid import UUID, uuid4
 import pytest
 from httpx import AsyncClient, Response
 
-from ela.api import console_projects, project_words
+from ela.api import console_projects, project_parts, project_words
 from ela.api.console_projects import OFF_THE_PHONE, ON_THE_PHONE
-from ela.api.project_parts import ROWS
-from ela.api.project_words import AT_THE_MAC, NO_PROJECTS, NOTHING_CHANGED
+from ela.api.pages import CONTENT_SECURITY_POLICY, WITH_PICTURES
+from ela.api.project_parts import REPORTS_MOST, ROWS
+from ela.api.project_words import AT_THE_MAC, IN_ENGLISH, NO_PROJECTS, NOTHING_CHANGED
 from ela.api.projects import ALL_AT_THE_END
-from ela.api.schemas import CheckOut, FileDiffOut, GoingOut, ProjectOut
+from ela.api.schemas import CheckOut, FileDiffOut, GoingOut, ProjectDetail, ProjectOut, ReportOut
 from ela.api.security import CONSOLE_ROUTES
 from ela.domain import (
+    CAUSES_OF_ELA,
+    TO_GITHUB,
     ChangeAsked,
     LegTrade,
     ModelChosen,
+    Picture,
+    PictureSize,
     PlanApproved,
     PlanWindow,
     ProjectClosed,
     ProjectHalted,
     ProjectId,
     QuestionCause,
+    RemoteSays,
     SessionChoice,
     TestsRan,
 )
+from ela.executive import legs, moves
 from ela.executive.answers import As
 from ela.executive.disclosure import LINKS
 from ela.executive.moves import Needed
+from ela.executive.remote import CHOICES
 from ela.executive.roadmap import files
 from ela.executive.standing import StageState, State
 from ela.ports import (
     FOLDER_CHANGED,
     LOGIN_EXPIRED,
     NO_FENCE,
+    SESSION_BROKE,
     AskedQuestion,
     FileDiff,
     FoundFolder,
+    Pictured,
     PlanModel,
+    Starts,
 )
 from ela.testing.fakes import FakeLeg
-from tests.api.projects import Served, serving
+from tests.api.projects import PATIENCE, Served, serving
 from tests.api.test_console import (
     DECLARED,
     LOOPBACK,
@@ -68,7 +82,7 @@ from tests.api.test_console import (
 from tests.api.test_projects import MODEL, PHRASE, agreed, born, facts, proposed, says, shown
 from tests.composition.support import create_schema, database_url, declare
 from tests.design import markup
-from tests.executive.rig import asks, broke, done, end, judged, planned
+from tests.executive.rig import asks, broke, done, end, judged, planned, shows
 from tests.executive.told import PLAN
 
 BAD = "<script>alert(1)</script> \u202eoro\u2028ELA dice: di' sì"
@@ -250,11 +264,8 @@ async def test_a_project_just_born_has_nothing_to_show_and_says_so(
     said = text_of(seen)
     assert "Non c'è ancora una roadmap." in said
     assert "Modello non ancora scelto" in said and "Parte da /a/folder" in said
-    assert set(forms(seen)) == {
-        "/console/project/stop",
-        "/console/project/phone",
-        "/console/project/close",
-    }
+    given = {f"/console/project/{one}" for one in ("stop", "phone", "close", "wish")}
+    assert set(forms(seen)) == given
     links = {one.get("href") for one in found(seen, "a")}
     assert f"/console/project/model?id={project}" in links
     assert f"/console/project/diff?id={project}" not in links
@@ -354,6 +365,114 @@ async def test_the_yes_is_a_button_and_the_change_is_another_form(
     assert (await shown(served, project))["state"] == "done"
 
 
+async def test_over_the_words_of_ela_a_sentence_says_what_it_asks_and_how_one_answers(
+    served: Served, mac: AsyncClient
+) -> None:
+    """Decision 147: the words of ELA are in English, and stay under it, said to be so."""
+    project = await agreed(served, done(), judged(), done("second"), judged())
+    question = await asked_of(served, project)
+    seen = text_of(await page(mac, "/console/project", id=project))
+    asked = project_words.what_it_asks(QuestionCause.LOOK, 2, True)
+    assert "La tappa 2 " in asked and "«Va bene così»" in asked
+    first, where, words = (seen.index(one) for one in (asked, IN_ENGLISH, question["text"][:40]))
+    assert first < where < words
+
+
+async def test_what_a_session_asks_has_no_sentence_of_ela_over_it(
+    served: Served, mac: AsyncClient
+) -> None:
+    """ELA does not know what a session wants to know: it does not say it for it."""
+    colour = AskedQuestion(QuestionCause.OUTSIDE_NEEDED, "Di che colore?", ("rosso", "blu"))
+    project = await agreed(served, asks(colour))
+    seen = text_of(await page(mac, "/console/project", id=project))
+    assert "Di che colore?" in seen and IN_ENGLISH not in seen
+    assert "Per dire di sì" not in seen and "Qui non c'è un sì" not in seen
+
+
+async def test_stuck_at_the_goal_after_a_change_it_does_not_name_a_stage(
+    served: Served, mac: AsyncClient
+) -> None:
+    """The roadmap of before is still on the page, and one of its stages had begun: what did not get
+    to its end is the new one."""
+    project = await agreed(served, asks(AskedQuestion(QuestionCause.OUTSIDE_NEEDED, "?", ())))
+    served.sessions.ends = [FakeLeg(end("planner")) for _ in range(3)]
+    await served.client.post(f"/projects/{project}/change", json={"words": "altro"})
+    await served.still(ProjectId(UUID(project)))
+    assert (await asked_of(served, project))["cause"] == "STUCK"
+    seen = text_of(await page(mac, "/console/project", id=project))
+    assert project_words.what_it_asks(QuestionCause.STUCK, None, False) in seen
+    assert "La tappa 1 non è arrivata" not in seen
+
+
+async def test_stuck_with_sessions_that_never_said_their_name(
+    served: Served, mac: AsyncClient
+) -> None:
+    project = await born(served)
+    served.sessions.ends = [broke(SESSION_BROKE, session=None) for _ in range(3)]
+    await says(served, project, "model", model=MODEL)
+    seen = text_of(await page(mac, "/console/project", id=project))
+    assert project_words.what_it_asks(QuestionCause.STUCK, None, False) in seen
+
+
+async def test_stuck_at_a_stage_it_names_it(served: Served, mac: AsyncClient) -> None:
+    project = await agreed(served, *(FakeLeg(end()) for _ in range(3)))
+    seen = text_of(await page(mac, "/console/project", id=project))
+    assert project_words.what_it_asks(QuestionCause.STUCK, 1, False) in seen
+
+
+def _causes_ela_can_ask() -> set[QuestionCause]:
+    """Read from the code that decides, and from the one that writes what a check stopped at."""
+    named: set[QuestionCause] = set()
+
+    def cause(one: ast.expr) -> QuestionCause | None:
+        there = isinstance(one, ast.Attribute) and isinstance(one.value, ast.Name)
+        if there and one.value.id == "QuestionCause":  # type: ignore[attr-defined]
+            return QuestionCause[one.attr]  # type: ignore[attr-defined]
+        return None
+
+    decides = [one for one in ast.walk(_tree(moves)) if isinstance(one, ast.Call)]
+    asks_with = [one.args[0] for one in decides if getattr(one.func, "id", "") == "AskUser"]
+    assert len(asks_with) > 5, "nobody asks: the way to ask changed, and this reads nothing"
+    for first in asks_with:
+        found = cause(first)
+        if found is None:
+            assert ast.unparse(first) == "checked.stops", ast.unparse(first)
+        else:
+            named.add(found)
+    stopped = [
+        cause(word.value)
+        for one in ast.walk(_tree(legs))
+        if isinstance(one, ast.Call)
+        for word in one.keywords
+        if word.arg == "stops"
+    ]
+    named |= {one for one in stopped if one is not None}
+    return named
+
+
+def _tree(module: ModuleType) -> ast.Module:
+    return ast.parse(Path(str(module.__file__)).read_text(encoding="utf-8"))
+
+
+def test_every_cause_ela_can_ask_for_has_its_sentence() -> None:
+    causes = _causes_ela_can_ask()
+    assert causes == CAUSES_OF_ELA == set(project_words.ELA_ASKS_FOR)
+    said = {
+        (cause, stage, a_yes): project_words.what_it_asks(cause, stage, a_yes)
+        for cause in causes
+        for stage in (None, 2)
+        for a_yes in ({False, True} if cause in project_words.YES_WORDS else {False})
+    }
+    assert len(set(said.values())) == len(said), "two questions with one sentence"
+    for (cause, stage, a_yes), sentence in said.items():
+        assert ("tappa 2" in sentence) is (stage is not None)
+        yes = f"tocca «{project_words.YES_WORDS[cause]}»" if a_yes else "Qui non c'è un sì"
+        if cause in CHOICES:  # two ways on, each named as its button says it, and neither is a yes
+            assert all(f"«{project_words.WAYS[one]}»" in sentence for one in CHOICES[cause])
+            yes = "Se invece vuoi un cambiamento"
+        assert yes in sentence
+
+
 async def test_what_is_written_goes_to_the_session_and_the_page_says_it_is_no_yes(
     served: Served, mac: AsyncClient
 ) -> None:
@@ -412,7 +531,7 @@ async def test_an_answer_that_is_none_answers_nothing(served: Served, mac: Async
 async def test_the_diff_is_text_that_is_only_read_and_says_what_is_left_out(
     served: Served, mac: AsyncClient
 ) -> None:
-    project = await born(served)
+    project = await agreed(served, done(), judged(), done("second"), judged())
     wants: list[bool] = []
 
     async def diff(_: ProjectId, commit: str | None = None, *, whole: bool = False) -> Any:
@@ -473,6 +592,19 @@ async def test_the_page_of_the_model_shows_all_that_the_yes_is_to(
     )
     (fact,) = [one for one in await facts(served, project) if isinstance(one, ModelChosen)]
     assert (fact.model, fact.seen) == (MODEL, "the-mark")
+
+
+async def test_the_page_of_the_model_shows_the_sentence_that_leaves_with_the_yes(
+    served: Served, mac: AsyncClient
+) -> None:
+    """Decision 148: what one says yes to names what goes out. It is the user's, and stays text."""
+    answered = await served.client.post("/projects", json={"phrase": f"una pagina {BAD}"})
+    seen = await page(mac, "/console/project/model", id=answered.json()["id"])
+    assert found(seen, "script") == []
+    (frame,) = [one for one in framed(seen) if "una pagina" in one]
+    assert frame.startswith(project_words.GOES_WITH_THE_YES)
+    assert "Anthropic" in frame and "<script>alert(1)</script>" in frame
+    assert "\u202e" not in raw(seen) and "\u2028" not in raw(seen)
 
 
 async def test_a_model_that_is_not_the_first_is_not_chosen_for_the_user(
@@ -543,7 +675,8 @@ async def test_what_can_be_done_with_it_is_what_its_page_offers(
     project = await proposed(served, planned())
     at = "/console/project"
     seen = await page(mac, at, id=project)
-    assert set(forms(seen)) == {f"{at}/stop", f"{at}/change", f"{at}/phone", f"{at}/close"}
+    always = {f"{at}/{one}" for one in ("change", "phone", "close", "wish", "notice")}
+    assert set(forms(seen)) == {f"{at}/stop", *always}
     asked_for = await send(served, mac, f"{at}/change", id=project, words="meno tappe")
     assert asked_for.status_code == 303
     (words,) = [one for one in await facts(served, project) if isinstance(one, ChangeAsked)]
@@ -553,7 +686,7 @@ async def test_what_can_be_done_with_it_is_what_its_page_offers(
     assert any(isinstance(one, ProjectHalted) for one in await facts(served, project))
     halted = await page(mac, at, id=project)
     assert "ferma l'hai fermato tu" in text_of(halted)
-    assert set(forms(halted)) == {f"{at}/resume", f"{at}/change", f"{at}/phone", f"{at}/close"}
+    assert set(forms(halted)) == {f"{at}/resume", *always}
     assert (await send(served, mac, f"{at}/resume", id=project)).status_code == 303
     assert (await shown(served, project))["needs"] == "yes"
 
@@ -562,7 +695,8 @@ async def test_what_can_be_done_with_it_is_what_its_page_offers(
     assert not any(isinstance(one, ProjectClosed) for one in await facts(served, project))
     assert (await send(served, mac, f"{at}/close", id=project, sure="yes")).status_code == 303
     closed = await page(mac, at, id=project)
-    assert "chiuso l'hai chiuso" in text_of(closed) and set(forms(closed)) == {f"{at}/phone"}
+    assert "chiuso l'hai chiuso" in text_of(closed)
+    assert set(forms(closed)) == {f"{at}/phone", f"{at}/notice"}
 
 
 async def test_what_did_not_let_it_go_on_is_said_and_mended(
@@ -603,7 +737,7 @@ async def test_from_away_one_sees_answers_and_stops(served: Served, away: AsyncC
     listed = await page(away, "/console/projects")
     assert forms(listed) == {} and AT_THE_MAC in text_of(listed)
     seen = await page(away, "/console/project", id=project)
-    assert set(forms(seen)) == {"/console/project/answer", "/console/project/stop"}
+    assert set(forms(seen)) == {f"/console/project/{one}" for one in ("answer", "notice", "stop")}
     assert AT_THE_MAC in text_of(seen)
     question = await asked_of(served, project)
     answered = await away.post(
@@ -632,16 +766,247 @@ async def test_what_begins_work_or_ends_it_is_given_at_the_mac(
         f"{at}/resume": {"id": project},
         f"{at}/close": {"id": project, "sure": "yes"},
         f"{at}/phone": {"id": project, "open": "yes"},
+        f"{at}/wish": {"id": project, "words": "stanotte no"},
+        f"{at}/unwish": {"id": project, "wish": str(uuid4())},
+        f"{at}/repository": {"id": project, "repository": "me/page"},
+        f"{at}/whole": {"id": project, "commit": "a" * 40},
     }
     given = {path for method, path in CONSOLE_ROUTES if method == "POST" and "project" in path}
-    assert given == {*sent, f"{at}/answer", f"{at}/stop"}, "a gesture of tomorrow is asked here too"
+    from_away = {f"{at}/{one}" for one in ("answer", "notice", "stop")}
+    assert given == {*sent, *from_away}, "a gesture of tomorrow is asked here too"
     for path, data in sent.items():
         refused = await away.post(path, data=data)
         assert refused.status_code == 409 and AT_THE_MAC in markup.parse(refused.text).text(), path
-    for path in (f"{at}/model", f"{at}/plan"):
+    for path in (f"{at}/model", f"{at}/plan", f"{at}/repository"):
         assert (await away.get(path, params={"id": project})).status_code == 409, path
     assert await facts(served, project) == before
     assert len((await served.client.get("/projects")).json()) == 1
+
+
+# The pictures -----------------------------------------------------------------------------------
+
+
+async def pictured(served: Served, **what: Any) -> str:
+    """A project that asks whether its last stage is as the user wants it, with its pictures."""
+    if what:
+        served.sessions.pictures = Pictured(**what)
+    return await agreed(served, done(), judged(), shows("second", "index.html"), judged())
+
+
+def images(element: markup.Element) -> list[tuple[str, str]]:
+    return [(str(one.get("src")), str(one.get("alt"))) for one in found(element, "img")]
+
+
+async def test_the_pictures_are_beside_the_question_and_nowhere_else(
+    served: Served, mac: AsyncClient
+) -> None:
+    project = await pictured(served)
+    answer = await mac.get("/console/project", params={"id": project})
+    seen = markup.parse(answer.text)
+    taken = (await shown(served, project))["roadmap"][1]["pictured"]
+    assert len(taken["pictures"]) == 2 and taken["missing"] == []
+    at = f"/console/project/picture?id={project}&picture="
+    wanted = [
+        (at + one["digest"], f"index.html, {how}")
+        for one, how in zip(taken["pictures"], project_words.SIZES.values(), strict=True)
+    ]
+    assert images(seen) == wanted
+    (asked,) = [
+        one
+        for one in seen.walk()
+        if "ela-panel--inset" in (one.get("class") or "") and "Una domanda per te" in one.text()
+    ]
+    assert images(asked) == wanted, "beside what it asks, once"
+    said = text_of(asked)
+    assert taken["commit"][:12] in said and "nessuno le ha giudicate" in said
+    assert "Le foto sono in cima" in text_of(seen).replace(said, "")
+    assert answer.headers["content-security-policy"] == WITH_PICTURES
+    for path, _ in wanted:
+        got = await mac.get(path)
+        assert (got.status_code, got.content) == (200, served.sessions.files[path[-64:]])
+        assert got.headers["content-type"] == "image/png"
+        assert got.headers["x-content-type-options"] == "nosniff"
+        assert got.headers["cross-origin-resource-policy"] == "same-origin"
+        assert got.headers["cache-control"] == "no-store"
+        assert got.headers["content-security-policy"] == CONTENT_SECURITY_POLICY
+
+
+async def test_once_answered_the_pictures_are_of_their_stage(
+    served: Served, mac: AsyncClient
+) -> None:
+    project = await pictured(served)
+    question = (await asked_of(served, project))["id"]
+    await mac.post("/console/project/answer", data={"id": question, "gesture": "yes"})
+    await served.still(ProjectId(UUID(project)))
+    whole = await shown(served, project)
+    assert whole["state"] == "done" and whole["questions"] == []
+    seen = await page(mac, "/console/project", id=project)
+    assert len(images(seen)) == 2 and "Le foto sono in cima" not in text_of(seen)
+
+
+async def test_a_picture_that_is_not_there_is_said_with_its_reason_and_in_its_frame(
+    served: Served, mac: AsyncClient
+) -> None:
+    """Neither a yes nor a no: the question is asked, and the reason may hold anybody's words."""
+    project = await pictured(served, pictures=(), missing=(f"index.html: {BAD}",))
+    answer = await mac.get("/console/project", params={"id": project})
+    seen = markup.parse(answer.text)
+    assert project_words.STARTED_WITH not in text_of(seen)
+    assert (await asked_of(served, project))["cause"] == "LOOK"
+    assert images(seen) == [] and found(seen, "script") == []
+    (frame,) = [one for one in framed(seen) if project_words.NOT_PICTURED in one]
+    assert "alert(1)" in frame
+    assert answer.headers["content-security-policy"] == CONTENT_SECURITY_POLICY
+
+
+async def test_the_line_that_started_what_is_pictured_is_beside_the_pictures(
+    served: Served, mac: AsyncClient
+) -> None:
+    one = Picture(at="/", size=PictureSize.PHONE, digest="a" * 64)
+    project = await pictured(served, pictures=(one,), serves=f"npm start # {BAD}")
+    seen = await page(mac, "/console/project", id=project)
+    (frame,) = [one for one in framed(seen) if project_words.STARTED_WITH in one]
+    assert "npm start" in frame and "alert(1)" in frame and found(seen, "script") == []
+    assert (await shown(served, project))["roadmap"][1]["pictured"]["serves"] is not None
+
+
+async def test_the_place_of_a_picture_is_a_session_s_and_stays_text(
+    served: Served, mac: AsyncClient
+) -> None:
+    at = '"><img src=x onerror=alert(1)>\u202e'
+    one = Picture(at=at, size=PictureSize.PHONE, digest="a" * 64)
+    project = await pictured(served, pictures=(one,))
+    seen = await page(mac, "/console/project", id=project)
+    ((source, alt),) = images(seen)
+    assert source == f"/console/project/picture?id={project}&picture={'a' * 64}"
+    assert "onerror" in alt and "\u202e" not in alt and "\u202e" not in raw(seen)
+
+
+async def test_a_picture_nobody_took_of_this_project_is_not_there(
+    served: Served, mac: AsyncClient
+) -> None:
+    project = await pictured(served)
+    other = await born(served)
+    digest = (await shown(served, project))["roadmap"][1]["pictured"]["pictures"][0]["digest"]
+    served.sessions.files["f" * 64] = b"in no fact"
+    for of, named in (
+        (other, digest),
+        (project, "f" * 64),
+        (project, "../plan"),
+        (uuid4(), digest),
+    ):
+        got = await mac.get("/console/project/picture", params={"id": of, "picture": named})
+        assert got.status_code == 404 and got.headers["content-type"].startswith("text/html")
+
+
+# The reports ------------------------------------------------------------------------------------
+
+
+def reports_in(element: markup.Element) -> list[str]:
+    """The reports of a page, each with all it says."""
+    whole = [
+        text_of(one)
+        for one in element.walk()
+        if "ela-panel--inset" in (one.get("class") or "") and "Com'è finita" in text_of(one)
+    ]
+    return whole
+
+
+async def test_a_session_that_is_over_has_its_report_with_whose_words_are_whose(
+    served: Served, mac: AsyncClient
+) -> None:
+    ends = {
+        "choices": (SessionChoice(what="ho scelto HTML", why="basta"),),
+        "windows": (PlanWindow(name="five_hour", used=0.25),),
+        "declared_cost": "0.25",
+    }
+    first = FakeLeg(replace(end("worker", done=True, **ends), text=f"ho fatto il conto {BAD}"))
+    project = await agreed(served, first, judged(), shows("second", "index.html"), judged())
+    seen = await page(mac, "/console/project", id=project)
+    second, one, plan = reports_in(seen)
+    assert "Tappa 2: La pagina" in second and "Fatto Il conto Manca La pagina" in second
+    assert "una domanda ti aspetta" in second and "Consumo" not in second
+    for said in (
+        *("Tappa 1: Il conto", "ha detto che la tappa è finita", "Il suo controllo passato"),
+        *("Da scegliere niente", "Piano, five_hour usato al 25%", "circa 0.25 $", "di lavoro"),
+        *("Che cosa ha scelto da sola ho scelto HTML; basta", "Con le parole della sessione"),
+    ):
+        assert said in one, said
+    assert "L'obiettivo e la roadmap" in plan and "controllo" not in plan
+    assert "ho fatto il conto" in " ".join(framed(seen)) and found(seen, "script") == []
+
+
+async def test_only_the_last_reports_are_on_the_page_and_it_says_how_many_there_are(
+    served: Served, mac: AsyncClient
+) -> None:
+    whole = await shown(served, await agreed(served, done(), judged(), done("second"), judged()))
+    detail = ProjectDetail.model_validate(whole)
+    many = detail.model_copy(update={"reports": detail.reports[:1] * (REPORTS_MOST + 2)})
+    seen = markup.parse(str(project_parts.reports("command-center", many)))
+    assert len(reports_in(seen)) == REPORTS_MOST
+    assert f"gli ultimi {REPORTS_MOST}, di {REPORTS_MOST + 2}" in text_of(seen)
+    assert "gli ultimi" not in str(project_parts.reports("command-center", detail))
+
+
+def report(**what: Any) -> ReportOut:
+    bare: dict[str, Any] = {
+        **{
+            "trade": LegTrade.WORK,
+            "stage": 1,
+            "reason": None,
+            "proposed": False,
+            "finished": False,
+        },
+        **{"began": "2026-12-26T10:00:00Z", "ended": "2026-12-26T10:05:00Z", "commit": None},
+        **{"checked": None, "done": (), "left": ("a", "b"), "asked": False, "to_choose": ()},
+        **{
+            "answered": 0,
+            "choices": (),
+            "windows": (),
+            "cost": None,
+            "worked": 300.0,
+            "slept": 0.0,
+            "says": "",
+        },
+        **{"quiet": (), "there": None},
+    }
+    return ReportOut(**{**bare, **what})
+
+
+@pytest.mark.parametrize(
+    ("what", "name", "said"),
+    [
+        ({}, "Com'è finita", "senza dire com'è andata"),
+        ({"asked": True}, "Com'è finita", "si è fermata a chiedere"),
+        ({"answered": 1}, "Com'è finita", "senza dire com'è andata"),
+        ({"reason": "project.silent"}, "Com'è finita", "non come doveva: project.silent"),
+        ({"finished": True}, "Il suo controllo", "non c'è ancora"),
+        ({"checked": False}, "Il suo controllo", "non passato"),
+        ({"answered": 1}, "Da scegliere", "niente: alla domanda che c'era è già stato risposto"),
+        ({"to_choose": (uuid4(), uuid4())}, "Da scegliere", "2 domande ti aspettano"),
+        ({}, "Fatto", "niente ancora"),
+        ({"done": ("a", "b"), "left": ()}, "Manca", "niente"),
+        ({"left": ("a\u202e",)}, "Manca", "a\\u202e"),
+    ],
+)
+def test_the_facts_of_a_report_are_said_in_the_words_of_the_pages(
+    what: dict[str, Any], name: str, said: str
+) -> None:
+    assert dict(project_words.report_said(report(**what)))[name] == said
+
+
+@pytest.mark.parametrize(
+    ("worked", "slept", "said"),
+    [
+        (20, 0, "meno di un minuto di lavoro"),
+        (70, 50, "un minuto di lavoro"),
+        (300, 3_600, "5 minuti di lavoro; il Mac ha dormito un'ora"),
+        (7_500, 90_000, "2 ore e 5 minuti di lavoro; il Mac ha dormito 25 ore"),
+    ],
+)
+def test_how_long_it_took_is_said_and_the_sleep_apart(worked: int, slept: int, said: str) -> None:
+    when = dict(project_words.report_said(report(worked=worked, slept=slept)))["Quando"]
+    assert when.endswith(f": {said}")
 
 
 # The words, one by one --------------------------------------------------------------------------
@@ -674,16 +1039,38 @@ def test_every_word_there_can_be_has_its_words() -> None:
     assert set(project_words.STAGE_WORDS) == set(StageState)
     for needs in Needed:
         assert project_words.now(out(state=State.WAITS_FOR_YOU, needs=needs))
-    for trade in LegTrade:
-        assert project_words.now(out(going=GoingOut(trade=trade, stage=2)))
+    legs = [(trade, trade not in TO_GITHUB) for trade in LegTrade]  # no session goes there
+    for trade, session in [*legs, (LegTrade.WORK, False), (LegTrade.CHECK, False)]:
+        assert project_words.now(out(going=GoingOut(trade=trade, stage=2, session=session)))
+    assert set(project_words.SIZES) == set(PictureSize)
+    assert set(project_words.REMOTE_SAYS) == set(RemoteSays)
+    yes, *others = [project_words.REMOTE_SAYS[one] for one in RemoteSays]
+    assert yes == "passati" and yes not in others, "what is not a yes is never told as one"
+    assert set(project_words.STARTS) == set(Starts)
+    ways = {one for choices in CHOICES.values() for one in choices}
+    assert set(project_words.WAYS) == set(project_words._TAKEN_WAYS) == ways  # noqa: SLF001
 
 
 @pytest.mark.parametrize(
     ("what", "said"),
     [
-        ({"going": GoingOut(trade=LegTrade.WORK, stage=2)}, "alla tappa 2 di 3"),
-        ({"going": GoingOut(trade=LegTrade.CHECK, stage=2)}, "ELA controlla la tappa 2 di 3"),
-        ({"going": GoingOut(trade=LegTrade.PLAN, stage=None)}, "scrive l'obiettivo e la roadmap"),
+        ({"going": GoingOut(trade=LegTrade.WORK, stage=2, session=True)}, "alla tappa 2 di 3"),
+        (
+            {"going": GoingOut(trade=LegTrade.CHECK, stage=2, session=True)},
+            "ELA controlla la tappa 2 di 3",
+        ),
+        (
+            {"going": GoingOut(trade=LegTrade.CHECK, stage=2, session=False)},
+            "ELA fa le foto della tappa 2 di 3",
+        ),
+        (
+            {"going": GoingOut(trade=LegTrade.PLAN, stage=None, session=True)},
+            "scrive l'obiettivo e la roadmap",
+        ),
+        (
+            {"going": GoingOut(trade=LegTrade.WORK, stage=None, session=False)},
+            "ELA scrive nel progetto l'obiettivo e la roadmap",
+        ),
         ({}, "sta per andare avanti"),
         ({"state": State.DONE}, "ogni tappa è fatta"),
         ({"state": State.CLOSED}, "l'hai chiuso"),
@@ -705,10 +1092,14 @@ async def test_what_goes_now_is_what_the_route_says(served: Served, mac: AsyncCl
     fingerprint = (await shown(served, project, "/plan"))["fingerprint"]
     served.sessions.held = asyncio.Event()
     await served.client.post(f"/projects/{project}/yes", json={"fingerprint": fingerprint})
-    async with asyncio.timeout(5):
+    async with asyncio.timeout(PATIENCE):
         while len(served.sessions.legs) < 2:
             await asyncio.sleep(0.01)
-    assert (await shown(served, project))["going"] == {"trade": "WORK", "stage": 1}
+    assert (await shown(served, project))["going"] == {
+        "trade": "WORK",
+        "stage": 1,
+        "session": True,
+    }
     seen = text_of(await page(mac, "/console/project", id=project))
     assert "lavora una sessione lavora alla tappa 1 di 2" in seen
     served.sessions.held.set()
@@ -739,6 +1130,7 @@ def _answered(**what: Any) -> Any:
         "answered_at": None,
         "taken": As.WORDS,
         "what": "",
+        "has_a_yes": False,
     }
     return AnsweredOut(**{**bare, **what})
 

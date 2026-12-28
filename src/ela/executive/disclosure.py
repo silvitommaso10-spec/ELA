@@ -69,7 +69,12 @@ def where_it_goes(last_seen: SwitchSeen | None) -> tuple[Passage, ...]:
                 "print.",
                 "Claude Code also says by itself the e-mail address of your account and the "
                 "folder it works in. ELA cannot take that away.",
-                "Nothing else that ELA knows of you goes with it.",
+                "To decide whether to ring your phone, ELA asks a short session that sees no "
+                "project. It is sent what happened — a stage is finished, something waits for "
+                "you —, how far the work is and how many other projects go on, the day and the "
+                "hour, the windows of your plan, when you last did something with ELA, when ELA "
+                "rang before, and what you said of it: no word of the project, and none of yours.",
+                "Nothing else that ELA knows of you goes out with this work.",
             ),
         ),
         Passage(

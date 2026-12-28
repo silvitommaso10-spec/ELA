@@ -1,4 +1,5 @@
-"""The projects on the phone (M14.7, ADR 0084 §9; decision 132): see, answer, stop.
+"""The projects on the phone (M14.7, ADR 0084 §9; decision 132): see, answer, stop, and say of a
+notice how it was.
 
 A project the user closed to their phone is not there: every page asks :mod:`ela.api.project_reach`
 first, and what is not there gets what an id of nothing gets. What only the Mac can give — to begin
@@ -21,10 +22,11 @@ from ela.api import pages, project_words
 from ela.api import project_parts as parts
 from ela.api.companion import HERE, WHERE, form
 from ela.api.deps import ElaDep, IdentityDep
-from ela.api.project_reach import project_there, projects_there, question_there
-from ela.api.projects import changes, stop
+from ela.api.project_reach import approval_there, project_there, projects_there, question_there
+from ela.api.projects import changes, say_of_a_notice, stop, the_picture
 from ela.api.questions import answer
 from ela.api.schemas import ProjectDetail
+from ela.api.security import Identity
 from ela.executive.moves import Needed
 from ela.executive.standing import State
 
@@ -62,12 +64,24 @@ async def project_view(
         HERE,
         "project",
         sheets=WHERE,
+        pictures=parts.has_pictures(found),
         **parts.whole(HERE, found),
-        next=from_the_mac if needs_the_mac else parts.NOTHING,
+        bell=parts.bell(HERE, found),
+        next=from_the_mac if needs_the_mac else await _to_the_question(ela, identity, found),
         work=pages.fragment(HERE, "project-work", id=found.id) if found.roadmap else parts.NOTHING,
         stop=_stop(found),
         after=parts.NOTHING if needs_the_mac else from_the_mac,
     )
+
+
+async def _to_the_question(ela: ElaDep, identity: Identity, found: ProjectDetail) -> pages.Markup:
+    """The way to what would go to GitHub, if it still waits: that page says whether it is answered
+    from here."""
+    asked = None if found.github is None else found.github.asks
+    waits = await approval_there(ela, identity, asked)
+    if waits is None:
+        return parts.NOTHING
+    return pages.fragment(HERE, "project-to-approval", id=waits)
 
 
 def _stop(found: ProjectDetail) -> pages.Markup:
@@ -91,6 +105,18 @@ async def project_answer(request: Request, ela: ElaDep, identity: IdentityDep) -
     )
 
 
+@router.get("/project/picture")
+async def project_picture(
+    ela: ElaDep,
+    identity: IdentityDep,
+    id: Annotated[UUID, Query()],
+    picture: Annotated[str, Query()] = "",
+) -> Response:
+    """One picture of a project: of one that is not there for who asks, neither is its picture."""
+    project = await project_there(ela, identity, id)
+    return pages.picture(await the_picture(project.id, picture, ela))
+
+
 @router.get("/project/diff")
 async def project_diff(
     ela: ElaDep,
@@ -104,6 +130,16 @@ async def project_diff(
     return pages.page(
         HERE, "project-diff", sheets=WHERE, **parts.changed(HERE, found, whole), id=project.id
     )
+
+
+@router.post("/project/notice")
+async def project_notice(request: Request, ela: ElaDep, identity: IdentityDep) -> Response:
+    """What the user says of a notice, with one touch: that it could wait, or that it should have
+    rung, or nothing any more."""
+    fields = form(await request.body())
+    found = await project_there(ela, identity, UUID(fields.get("id", "")))
+    said = await say_of_a_notice(found.id, parts.word_in(fields), ela, identity)
+    return RedirectResponse(f"/companion/project?id={said.id}", status_code=303)
 
 
 @router.post("/project/stop")

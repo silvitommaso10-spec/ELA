@@ -32,6 +32,7 @@ from __future__ import annotations
 
 import asyncio
 import errno
+import logging
 import signal
 import socket
 import sys
@@ -42,6 +43,7 @@ from types import FrameType
 from typing import Final
 
 import uvicorn
+from fastapi import FastAPI
 
 from ela.api.app import create_app
 from ela.composition import ConfigurationError, Settings, build, port_holder
@@ -54,6 +56,7 @@ __all__ = [
     "Signalled",
     "Stopping",
     "bound",
+    "configured",
     "killed",
     "listening_sockets",
     "main",
@@ -298,6 +301,27 @@ def killed(names: Sequence[str], hurried: bool = False) -> str:
     return f"ela: the browser {why}: {KILLED} — {counted(names)}"
 
 
+class _Unasked(logging.Filter):
+    """What was asked of a page is not in the log of the accesses, which says only which page: in
+    an address somebody pasted in a field there may be a key (M14.7, ADR 0085 §3)."""
+
+    def filter(self, record: logging.LogRecord) -> bool:
+        said = record.args if isinstance(record.args, tuple) else ()
+        record.args = tuple(one.partition("?")[0] if isinstance(one, str) else one for one in said)
+        return True
+
+
+def configured(app: FastAPI) -> uvicorn.Config:
+    """How ELA is served, and what its log says of who asks."""
+    config = uvicorn.Config(app, log_level="info")
+    logging.getLogger("uvicorn.access").addFilter(_UNASKED)
+    return config
+
+
+_UNASKED: Final = _Unasked()
+"""One, however many times ELA is configured in a process: a logger takes the same one once."""
+
+
 def _say(line: str) -> None:
     """A line on stderr, **which may not be there**: after a ``SIGHUP`` the terminal is gone, and
     ELA may have been started with no stderr at all. A line that cannot be written is lost, and
@@ -338,7 +362,7 @@ async def _serve(settings: Settings, received: list[int]) -> None:
             # is on loopback only and the bell is not ready — which ``/diagnostics`` says (M12.5
             # dec. E).
             ela.serving_at(app.state.addresses)
-            server = Stopping(uvicorn.Config(app, log_level="info"))
+            server = Stopping(configured(app))
             told.serving = server
             if not received:  # a signal that came before the server serves: it never does
                 await server.serve(sockets=sockets)

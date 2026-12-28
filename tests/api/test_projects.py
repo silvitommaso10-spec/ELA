@@ -40,7 +40,7 @@ from ela.ports import (
     FoundFolder,
 )
 from ela.testing.fakes import FakeLeg
-from tests.api.projects import Served, serving
+from tests.api.projects import PATIENCE, Served, serving
 from tests.api.support import BASE
 from tests.api.test_questions import every_identity_but_the_core
 from tests.composition.support import create_schema, database_url, declare
@@ -192,6 +192,7 @@ async def test_the_page_of_the_model_shows_the_folder_the_models_and_where_it_go
         "speaks": ["CLAUDE.md", ".mcp.json"],
     }
     assert page["seen"] == "the-mark"
+    assert page["phrase"] == PHRASE, "the yes sends it: the page has to say so (decision 148)"
     assert page["models"] == [{"id": MODEL, "name": "Opus", "says": "the first", "first": True}]
     goes = where_it_goes(served.ela.settings.training_seen)
     assert [(one["title"], tuple(one["lines"])) for one in page["where_it_goes"]] == [
@@ -295,7 +296,7 @@ async def test_a_stop_ends_what_goes_and_going_on_begins_again(served: Served) -
     page = await shown(served, project, "/plan")
     served.sessions.held = asyncio.Event()
     await served.client.post(f"/projects/{project}/yes", json={"fingerprint": page["fingerprint"]})
-    async with asyncio.timeout(5):
+    async with asyncio.timeout(PATIENCE):
         while len(served.sessions.legs) < 2:
             await asyncio.sleep(0.01)
     assert (await shown(served, project))["what"].startswith("a session works on stage 1")
@@ -355,7 +356,7 @@ async def test_a_closed_project_is_closed_for_ever_and_can_be_forgotten(served: 
 
 
 async def test_the_diff_is_the_stage_s_or_the_whole(served: Served) -> None:
-    project = await born(served)
+    project = await agreed(served, done(), judged(), done("second"), judged())
     asked: list[bool] = []
 
     async def diff(_: ProjectId, commit: str | None = None, *, whole: bool = False) -> Any:
@@ -422,8 +423,14 @@ def every_route(project: str) -> list[tuple[str, str, dict[str, Any] | None]]:
         ("POST", f"{at}/stop", None),
         ("POST", f"{at}/phone", {"open": False}),
         ("POST", f"{at}/resume", None),
+        ("POST", f"{at}/wish", {"words": "stanotte no"}),
+        ("POST", f"{at}/unwish", {"wish": str(uuid4())}),
+        ("POST", f"{at}/notice", {"notice": str(uuid4()), "word": None}),
         ("POST", f"{at}/close", None),
         ("POST", f"{at}/forget", None),
+        ("GET", f"{at}/repository", None),
+        ("POST", f"{at}/repository", {"repository": None}),
+        ("POST", f"{at}/whole", {"commit": "x"}),
     ]
 
 

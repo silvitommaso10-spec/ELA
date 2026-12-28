@@ -8,6 +8,7 @@ import asyncio
 import os
 import signal
 import socket
+import subprocess
 import sys
 import tempfile
 from collections.abc import AsyncIterator
@@ -18,7 +19,7 @@ from pathlib import Path
 import pytest
 
 from ela.infrastructure.machine.fences import kernel, starter
-from ela.infrastructure.machine.fences.copies import Copies
+from ela.infrastructure.machine.fences.copies import Copies, emptied
 from ela.infrastructure.machine.fences.gestures import Hands, _told
 from ela.infrastructure.machine.fences.measure import Mac, this_mac
 from ela.infrastructure.machine.fences.profile import Fence, FenceKind, profile
@@ -55,28 +56,16 @@ def made(tmp_path: Path, tools: Path) -> Bench:
 
 def fences(made: Bench) -> dict[FenceKind, Fence]:
     """One fence of every trade, on the folders of one project."""
-    shop, places = made.shop, made.places
-
-    def mark(kind: FenceKind) -> str:
-        return f"ela.fence.{kind}.{made.identity}"
-
-    common = {"closed": (made.home / ".ela",), "homes": (Path("/Users"), made.home)}
+    shop = made.shop
     return {
         FenceKind.HANDS: shop.hands(),
+        FenceKind.SERVER: shop.server(9),
         FenceKind.ARCHIVE: shop.archive(),
         FenceKind.FETCH: shop.fetching(9),
         FenceKind.HEAD: shop.head(9),
         FenceKind.LOGIN: shop.head(9, terminal=Path("/dev/ttys999")),
-        FenceKind.JUDGE: Fence(
-            FenceKind.JUDGE, mark(FenceKind.JUDGE), reads=(places.copy,), **common
-        ),
-        FenceKind.PREVIEW: Fence(
-            FenceKind.PREVIEW,
-            mark(FenceKind.PREVIEW),
-            writes=(places.scratch,),
-            trial_ports=(9,),
-            **common,
-        ),
+        FenceKind.JUDGE: shop.judge(),
+        FenceKind.PREVIEW: shop.preview(Path("/bin/cat"), 9),
     }
 
 
@@ -85,7 +74,7 @@ def waiting(made: Bench, fence: Fence) -> tuple[Fence, tuple[str, ...]]:
     ``cat``, which the fences that name their programs are given for the test."""
     if fence.kind is FenceKind.ARCHIVE:
         return fence, (GIT, "hash-object", "--stdin")
-    if fence.kind in (FenceKind.HANDS, FenceKind.JUDGE):
+    if fence.kind in (FenceKind.HANDS, FenceKind.SERVER, FenceKind.JUDGE):
         return fence, ("/bin/cat",)
     return replace(fence, programs=(*fence.programs, Path("/bin/cat"))), ("/bin/cat",)
 
@@ -322,16 +311,16 @@ async def test_the_hands_reach_no_program_of_this_mac(made: Bench) -> None:
 def reaching(made: Bench, port: int) -> dict[FenceKind, Fence]:
     """The fences that have a way out, with ``port`` for it and a program that only knocks."""
     knocks = made.shop.head(port), made.shop.fetching(port)
-    preview = replace(fences(made)[FenceKind.PREVIEW], trial_ports=(port,))
+    tries = made.shop.preview(Path("/bin/cat"), port), made.shop.hands(port), made.shop.server(port)
     login = made.shop.head(port, terminal=Path("/dev/ttys999"))
     return {
         one.kind: replace(one, programs=(*one.programs, Path("/usr/bin/nc")))
-        for one in (*knocks, preview, login)
+        for one in (*knocks, *tries, login)
     }
 
 
 @pytest.mark.parametrize(
-    "kind", [FenceKind.HEAD, FenceKind.LOGIN, FenceKind.FETCH, FenceKind.PREVIEW]
+    "kind", [one for one in FenceKind if one not in (FenceKind.JUDGE, FenceKind.ARCHIVE)]
 )
 async def test_a_fence_with_a_way_out_reaches_its_own_port_and_no_other(
     made: Bench, kind: FenceKind
@@ -499,6 +488,23 @@ async def test_what_leaves_its_group_and_its_session_is_found_by_its_mark(
     assert await other.shop.close() is True
     with pytest.raises(ProcessLookupError):
         os.kill(pids[1], signal.SIGKILL)
+
+
+async def test_a_command_puts_no_list_of_who_may_on_what_ela_throws_away(
+    made: Bench, request: pytest.FixtureRequest
+) -> None:
+    """A list that denies everybody the deletion stops ELA too, and the check after this one would
+    find its bench still full. Nobody who builds a project needs one: the copies go on."""
+    away = ("/bin/chmod", "-RN", str(made.places.copy))  # were it red, pytest could not clean
+    request.addfinalizer(lambda: subprocess.run(away, check=True))
+    ran = await in_the_hands(
+        made,
+        "mkdir in && touch in/x && /bin/cp -Rp in out && /bin/chmod 700 out && echo copied;"
+        "/bin/chmod +a 'everyone deny delete,delete_child' in; echo $?",
+    )
+    assert ran.stdout.head == b"copied\n1\n" and b"ACL" in ran.stderr.head
+    emptied(made.places.copy)
+    assert list(made.places.copy.iterdir()) == []
 
 
 async def test_a_folder_the_hands_write_in_is_not_theirs_to_take_away(made: Bench) -> None:

@@ -1,8 +1,8 @@
 """ADR 0084: a project, from the sentence to its last stage (M14.7).
 
-Born «Proposta» with the code it describes. The tables are the code's, both ways; the totals are
-today's, and every ADR before it keeps the ones it saw; what it does not do yet is written, and is
-true of the code.
+Born «Proposta» with the code it describes. The tables are the code's, both ways, with what ADR 0085
+added after them; the totals are the ones it saw; what it does not do yet is written, and is true
+of the code.
 """
 
 from __future__ import annotations
@@ -99,7 +99,7 @@ def test_every_section_the_code_names_is_there() -> None:
         for number in re.findall(r"\d+", said)
     }
 
-    assert named == there == set(range(1, 10))
+    assert named == there == set(range(1, 11))
 
 
 # ----------------------------------------------------------------------------------------
@@ -110,30 +110,38 @@ def test_every_section_the_code_names_is_there() -> None:
 def test_the_facts_are_the_closed_list_of_the_domain() -> None:
     from ela.domain import ProjectFact
     from tests.architecture.rules import KINDS_OF_THOSE_WORDS
+    from tests.docs.test_adr_the_work_goes_to_github import facts as facts_after
 
     kinds = {one.model_fields["kind"].default for one in get_args(get_args(ProjectFact)[0])}
+    all_of_them = facts() | facts_after()
 
-    assert set(facts()) == kinds
-    assert {kind for kind, who in facts().items() if who == "dell'utente"} == KINDS_OF_THOSE_WORDS
+    assert set(all_of_them) == kinds and not set(facts()) & set(facts_after())
+    said = {kind for kind, who in all_of_them.items() if who == "dell'utente"}
+    assert said == KINDS_OF_THOSE_WORDS
 
 
 def test_what_each_trade_hands_over_is_what_its_desk_has() -> None:
-    from ela.domain import LegTrade
+    from ela.domain import TO_GITHUB, LegTrade
     from ela.infrastructure.machine.fences.desk import _OF_THE_TRADE
 
+    assert set(_OF_THE_TRADE) == set(LegTrade) - TO_GITHUB, "no session goes to GitHub"
     assert desk() == {
-        (trade.value, tool.name) for trade in LegTrade for tool in _OF_THE_TRADE[trade]
+        (trade.value, tool.name) for trade, tools in _OF_THE_TRADE.items() for tool in tools
     }
 
 
 def test_the_causes_are_the_ones_of_the_code_with_who_asks_and_the_code_the_user_reads() -> None:
     from ela.domain import CAUSES_OF_ELA, QuestionCause
     from ela.executive.standing import CAUSES
+    from tests.docs.test_adr_the_work_goes_to_github import causes as causes_after
 
-    assert {cause: code for cause, (_, code) in causes().items()} == {
+    all_of_them = causes() | causes_after()
+
+    assert not set(causes()) & set(causes_after())
+    assert {cause: code for cause, (_, code) in all_of_them.items()} == {
         cause.value: CAUSES[cause] for cause in QuestionCause
     }
-    assert {cause for cause, (who, _) in causes().items() if who == "ELA"} == {
+    assert {cause for cause, (who, _) in all_of_them.items() if who == "ELA"} == {
         cause.value for cause in CAUSES_OF_ELA
     }
 
@@ -239,19 +247,16 @@ def test_a_row_that_is_not_the_code_s_is_found(
 
 
 # ----------------------------------------------------------------------------------------
-# The totals of today
+# The totals
 # ----------------------------------------------------------------------------------------
 
 
-def test_the_totals_are_the_ones_of_the_tree() -> None:
-    """The pin on today's totals, taken over from ADR 0083: it moves to the ADR that changes
-    them."""
+def test_the_totals_are_the_ones_it_saw() -> None:
+    """The ones it saw: the pin on today's moved on to ADR 0085."""
     from ela.api.security import Kind
-    from ela.permissions import production_catalogue
-    from tests.architecture.rules import RULES
-    from tests.contracts.protocols import port_protocols
-    from tests.docs.test_adr_cli import coded_commands
-    from tests.docs.test_adr_composition import coded_routes
+    from tests.docs.guided_ports import GITHUB_PORTS, before_github, ports_without
+    from tests.docs.test_adr_cli import coded_commands, commands_after_0084
+    from tests.docs.test_adr_composition import coded_routes, routes_after_0084
     from tests.docs.test_adr_placement import _rules_up_to
 
     conseguenze = adr_text().split("## Conseguenze", 1)[1]
@@ -259,14 +264,18 @@ def test_the_totals_are_the_ones_of_the_tree() -> None:
         "importlinter"
     ]["contracts"]
 
-    assert "**ottanta**" in conseguenze and len(RULES) == 80
-    assert set(RULES) - set(_rules_up_to(79)) == {"the-user-s-words-are-said-at-one-door"}
+    assert "**ottanta**" in conseguenze and len(_rules_up_to(80)) == 80
+    assert set(_rules_up_to(80)) - set(_rules_up_to(79)) == {
+        "the-user-s-words-are-said-at-one-door"
+    }
     assert "**Regola di architettura 80**, `the-user-s-words-are-said-at-one-door`" in adr_text()
-    assert "**quaranta**" in conseguenze and len(tuple(port_protocols())) == 40
-    assert "**centosette**" in conseguenze and len(coded_routes()) == 107
-    assert "**cinquantasei**" in conseguenze and len(coded_commands()) == 56
+    assert "**quaranta**" in conseguenze and len(ports_without(GITHUB_PORTS)) == 40
+    assert "**centosedici**" in conseguenze and len(coded_routes() - routes_after_0084()) == 116
+    assert (
+        "**cinquantanove**" in conseguenze and len(coded_commands() - commands_after_0084()) == 59
+    )
     assert "**sedici**" in conseguenze and len(contracts) == 16
-    assert "**venticinque**" in conseguenze and len(production_catalogue().specs()) == 25
+    assert "**venticinque**" in conseguenze and len(before_github()) == 25
     assert "**sei**" in conseguenze and len(Kind) == 6
 
 
@@ -275,7 +284,10 @@ def test_the_totals_are_the_ones_of_the_tree() -> None:
 # ----------------------------------------------------------------------------------------
 
 
-def test_what_is_not_there_yet_is_named_and_the_command_line_says_the_bell_is_silent() -> None:
-    """The day a piece of the second half is there, this ADR says so."""
-    assert "**La metà B non c'è tutta**: mancano le foto" in adr_text()
-    assert "NO_BELL" in (SRC / "cli" / "projects.py").read_text(encoding="utf-8")
+def test_nothing_says_any_more_that_the_bell_is_silent() -> None:
+    """While it was, the command line said so wherever ELA began to work alone; now it rings, and
+    the sentence would be false."""
+    assert "La metà B non c'è tutta" not in adr_text()
+    assert "does not ring for your projects" not in (SRC / "cli" / "projects.py").read_text("utf-8")
+    declared = adr_text().split("### Ciò che questo ADR dichiara e non risolve", 1)[1]
+    assert "Che ELA giudichi bene quando suonare nessun test lo prova" in declared

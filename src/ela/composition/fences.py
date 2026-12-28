@@ -10,6 +10,8 @@ is going.
 from __future__ import annotations
 
 import asyncio
+import os
+import platform
 import shutil
 from collections.abc import Callable, Iterator
 from contextlib import suppress
@@ -20,6 +22,7 @@ from uuid import UUID
 from ela.composition.settings import Settings
 from ela.composition.system import ChargeReading
 from ela.domain import (
+    GITHUB,
     ErrorMetadata,
     ProjectId,
 )
@@ -30,7 +33,8 @@ from ela.executive.ground import (
 from ela.executive.projects import Ground
 from ela.executive.roadmap import PLAN_FILES
 from ela.infrastructure.machine.agent import bundled_binary
-from ela.infrastructure.machine.fences.copies import to_take
+from ela.infrastructure.machine.browser import shell_folder, shell_in
+from ela.infrastructure.machine.fences.copies import to_begin, to_take
 from ela.infrastructure.machine.fences.fetcher import SITES as PACKAGE_SITES
 from ela.infrastructure.machine.fences.fetcher import toolchain
 from ela.infrastructure.machine.fences.kernel import loaded
@@ -61,6 +65,7 @@ __all__ = [
     "project_ground",
     "no_projects",
     "project_sessions",
+    "beginning",
     "taking",
 ]
 
@@ -95,9 +100,18 @@ def _workshops(settings: Settings, stopping: asyncio.Event) -> Workshops | str:
             closed=own,
             mac=mac,
             disk_least=DISK_LEAST,
+            browser=_browser_of_the_pictures,
         )
 
     return workshop
+
+
+def _browser_of_the_pictures() -> Path | None:
+    """The empty browser of the lock, by its real path, if it is installed: looked for when it is
+    needed, because it may be installed after ELA was started."""
+    folder = shell_folder(os.environ, platform.system())
+    found = None if folder is None else shell_in(folder)
+    return None if found is None else found.resolve()
 
 
 def project_ground(settings: Settings, charge: ChargeReading) -> Ground:
@@ -125,12 +139,26 @@ def taking(settings: Settings) -> Callable[[ProjectId, str], str]:
     of that commit alone."""
 
     def command(project: ProjectId, commit: str) -> str:
-        places = Places(
-            settings.projects_dir / project.hex, settings.claude_config_dir, settings.tools_dir
-        )
-        return to_take(places.archive, commit, f"ela-{project.hex[:8]}-{commit[:7]}")
+        folder = f"ela-{project.hex[:8]}-{commit[:7]}"
+        return to_take(_archive(settings, project), commit, folder)
 
     return command
+
+
+def beginning(settings: Settings) -> Callable[[ProjectId, str, str, str], str]:
+    """The command with which the user puts the commit a project began from on a branch of a
+    repository of GitHub that has none of it (ADR 0085 §1)."""
+
+    def command(project: ProjectId, commit: str, repository: str, branch: str) -> str:
+        address = f"{GITHUB}/{repository}.git"
+        return to_begin(_archive(settings, project), commit, address, branch)
+
+    return command
+
+
+def _archive(settings: Settings, project: ProjectId) -> Path:
+    whole = settings.projects_dir / project.hex
+    return Places(whole, settings.claude_config_dir, settings.tools_dir).archive
 
 
 def project_sessions(settings: Settings, stopping: asyncio.Event) -> ProjectSession:
@@ -197,6 +225,9 @@ async def claude_logout(settings: Settings) -> LogoutEnd:
         return LogoutEnd(LogoutOutcome.NOT_DONE, wrong)
     try:
         async with way_out(PROVIDER_HOSTS) as proxy:
+            wrong = await shop.stand_in_answers(shop.head(proxy.port))
+            if wrong is not None:
+                return LogoutEnd(LogoutOutcome.NOT_DONE, wrong)
             return await log_out(shop, proxy)
     except OSError as error:
         return LogoutEnd(LogoutOutcome.NOT_DONE, f"it could not begin: {error}")

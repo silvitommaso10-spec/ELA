@@ -5,6 +5,7 @@ real binary in its real fence is in ``test_a_session_in_its_fences.py``."""
 from __future__ import annotations
 
 import asyncio
+import hashlib
 import os
 from collections.abc import AsyncIterator, Callable, Mapping
 from contextlib import asynccontextmanager
@@ -23,6 +24,7 @@ from claude_agent_sdk.types import RateLimitInfo
 
 from ela.domain import (
     NO_PROJECT,
+    OF_THE_BELL,
     ErrorMetadata,
     LegTrade,
     PlanWindow,
@@ -36,7 +38,7 @@ from ela.infrastructure.machine.fences import workshop as workshop_module
 from ela.infrastructure.machine.fences.copies import Taken
 from ela.infrastructure.machine.fences.desk import NOT_RECORDED, RECORDED
 from ela.infrastructure.machine.fences.diffs import Unread
-from ela.infrastructure.machine.fences.gestures import Hands
+from ela.infrastructure.machine.fences.gestures import Hands, Shown
 from ela.infrastructure.machine.fences.legs import (
     QUESTIONS_MOST,
 )
@@ -71,16 +73,19 @@ from ela.ports import (
     FileDiff,
     FoundFolder,
     LegEnd,
+    Pictured,
     PlanModel,
     ProjectLeg,
     ProjectSession,
     Ran,
+    ShortAnswer,
     TakenWork,
     Verdict,
     WorkSeen,
 )
 from tests.infrastructure.machine.fences.support import (
     NEVER,
+    WAITED_SECONDS,
     Bench,
     OfNoMac,
     ScriptedKernel,
@@ -665,15 +670,23 @@ async def test_where_there_is_no_fence_every_gesture_says_why() -> None:
         await port.models(project),
         await port.open(project, None),
         await port.write(project, {}, "m"),
+        await port.ask("opus", "Say when.", "A card."),
         await port.take_out(project),
         await port.put_away(project),
         await port.inspect(project, "c" * 40),
         await port.try_out(project, "c" * 40, ()),
+        await port.take_pictures(project, "c" * 40, ("a.html",), None),
         await port.diff(project),
         await port.mark_checked(project, "c" * 40),
+        await port.wait(project, 0.001),
+        await port.origin(project, "/a"),
+        await port.workflows(project, None, "ela/x", "main", ()),
+        await port.to_send(project, "c" * 40, (), None),
+        await port.packed(project, "c" * 40, ()),
     ):
         assert error == ErrorMetadata(code=NO_FENCE, message="no kernel to ask")
     assert (end.session_id, asked, end.closed) == (None, [], True)
+    assert await port.picture(project, "d" * 64) is None
     assert await port.stop(project) and await port.sweep() == () and not await port.forget(project)
 
 
@@ -776,7 +789,9 @@ async def test_what_comes_after_a_stop_waits_for_the_end_of_it(
     assert order == []
     again = asyncio.ensure_future(session.port.stop(session.project))
     go_on.set()
-    async with asyncio.timeout(5):  # a stop that comes meanwhile waits for it, and not for ever
+    async with asyncio.timeout(
+        WAITED_SECONDS
+    ):  # a stop that comes meanwhile waits for it, and not for ever
         await asyncio.gather(stopping, putting, again)
     assert order[0] == "closed" and order.count("put away") == 1
 
@@ -817,7 +832,7 @@ async def test_a_leg_that_is_cancelled_while_it_closes_is_over(
     going.cancel()
     with pytest.raises(asyncio.CancelledError):
         await going
-    async with asyncio.timeout(5):
+    async with asyncio.timeout(WAITED_SECONDS):
         assert await session.port.stop(session.project) is True
 
 
@@ -910,7 +925,7 @@ async def test_a_stop_is_heard_by_what_ela_does_with_the_repositories(
     given = {"open": (None,), "take_out": (), "mark_checked": ("c" * 40,)}[gesture]
     going = asyncio.ensure_future(getattr(session.port, gesture)(session.project, *given))
     await until(begun.is_set, "the gesture")
-    async with asyncio.timeout(5):
+    async with asyncio.timeout(WAITED_SECONDS):
         assert await session.port.stop(session.project) is True
         assert going.done() and heard == [True]  # it is over before «nobody is left» is said
         said = await going
@@ -1254,6 +1269,80 @@ async def test_a_stop_while_the_fences_are_proved_asks_no_models(
     assert session.claude.log == []
 
 
+# --- one question, without tools ---------------------------------------------------------------
+
+
+async def test_one_question_is_asked_of_a_session_with_no_tool_no_project_and_no_past(
+    session: Session, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    asked: list[ProjectId] = []
+    monkeypatch.setattr(
+        session.port, "_workshop", lambda one: asked.append(one) or session.bench.shop
+    )
+    session.bench.places.copied.unlink()  # there is no copy, and it needs none
+    gone: list[object] = []
+    monkeypatch.setattr(module, "forgotten", lambda places: gone.append(places) or 1)
+    session.claude.says = [init(session_id="s-1", tools=[]), result(result="NOW - perché")]
+    said = await session.port.ask("opus", "You decide.", "the card")
+    assert said == ShortAnswer("NOW - perché", "0.25")
+    assert set(asked) == {OF_THE_BELL}
+    assert gone == [session.bench.places]  # what was written of it is deleted
+    options = session.claude.options
+    assert (options.model, options.system_prompt, options.resume) == ("opus", "You decide.", None)
+    assert (options.tools, options.max_turns, options.mcp_servers) == ([], 1, {})
+    assert ("told", "the card") in session.claude.log and session.kernel.closed
+
+
+@pytest.mark.parametrize("name", [one for one in BEFORE if "copy" not in one])
+async def test_what_keeps_a_question_from_being_asked(session: Session, name: str) -> None:
+    prepare, expected, _ = BEFORE[name]
+    prepare(session)
+    said = await session.port.ask("opus", "You decide.", "the card")
+    assert isinstance(said, ErrorMetadata) and said.code == expected
+    assert not any(isinstance(one, tuple) for one in session.claude.log)  # nothing was said to it
+
+
+async def test_a_question_that_nobody_answers_in_time_or_well_is_an_error(
+    session: Session, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    async def says_nothing() -> None:
+        await asyncio.Event().wait()
+
+    limits = windows(1.0, 0.2)
+    limits.rate_limit_info.status = "rejected"
+    for says, expected in (
+        ([init(tools=["mcp__ela__run"]), result()], NOT_ON_SUBSCRIPTION),
+        ([ConnectionError("it is gone")], SESSION_BROKE),
+        ([limits, result(is_error=True)], LIMITS_REACHED),
+    ):
+        session.claude.says = says
+        said = await session.port.ask("opus", "You decide.", "the card")
+        assert isinstance(said, ErrorMetadata) and said.code == expected, said
+    monkeypatch.setattr(module, "ANSWER_SECONDS", 0.05)
+    session.claude.says = [says_nothing]
+    said = await session.port.ask("opus", "You decide.", "the card")
+    assert isinstance(said, ErrorMetadata) and said.code == SESSION_SILENT
+
+
+async def test_a_question_is_stopped_with_ela(
+    session: Session, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    async def stopped() -> None:
+        session.port._stops[OF_THE_BELL][-1].raise_()
+
+    session.claude.says = [stopped, result()]
+    said = await session.port.ask("opus", "You decide.", "the card")
+    assert isinstance(said, ErrorMetadata) and said.code == SESSION_STOPPED
+
+    async def killed(self: Workshop, fence: object) -> str | None:
+        session.port._stops[OF_THE_BELL][-1].raise_()
+        return "killed"
+
+    monkeypatch.setattr(Workshop, "stand_in_answers", killed)
+    said = await session.port.ask("opus", "You decide.", "the card")
+    assert isinstance(said, ErrorMetadata) and said.code == SESSION_STOPPED
+
+
 # --- the tests of a stage ----------------------------------------------------------------------
 
 
@@ -1358,6 +1447,121 @@ async def test_what_keeps_the_tests_from_being_run(
         assert await refused("true") == expected
 
 
+# --- the pictures of a stage -------------------------------------------------------------------
+
+
+async def test_the_pictures_are_taken_when_nobody_is_left_and_nobody_is_left_after(
+    laid: Session, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """What a session left running could be on the port, or write in the way: it ends first."""
+    gave = Pictured((), ("a.html: it is not a file of the work",))
+    asked: list[object] = []
+
+    async def taken(
+        shop: Workshop,
+        copies: object,
+        commit: str,
+        looks: object,
+        serves: object,
+        stop: Any,
+        **how: Any,
+    ) -> Pictured:
+        asked.append((shop is laid.bench.shop, commit, looks, serves, len(laid.kernel.closed)))
+        (shop.places.fetched / "left-pad").touch()
+        await how["give"](shop)
+        return gave
+
+    handed: list[tuple[str, ...]] = []
+
+    async def handle(self: Workshop, argv: tuple[str, ...], stop: Any, **how: object) -> Ran:
+        handed.append(argv)
+        return Ran(Ending.EXITED, code=0)
+
+    monkeypatch.setattr(module, "taken", taken)
+    monkeypatch.setattr(Workshop, "handle", handle)
+    closed = len(laid.kernel.closed)
+    said = await laid.port.take_pictures(laid.project, "c" * 40, ("a.html",), "npm start")
+    assert said == gave
+    assert asked == [(True, "c" * 40, ("a.html",), "npm start", closed + 1)]
+    assert len(laid.kernel.closed) == closed + 2
+    assert handed[0][:2] == ("/bin/cp", "-R"), "the packages, as the tests of a check have them"
+
+
+async def test_what_keeps_the_pictures_from_being_taken(
+    laid: Session, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    async def refused() -> str:
+        said = await laid.port.take_pictures(laid.project, "c" * 40, ("a.html",), None)
+        assert isinstance(said, ErrorMetadata), said
+        return said.code
+
+    async def none(*what: object, **how: object) -> Pictured:
+        raise AssertionError("somebody was still alive")
+
+    monkeypatch.setattr(module, "taken", none)
+    laid.kernel.closes = False
+    assert await refused() == NOT_CLOSED
+    laid.kernel.closes = True
+
+    async def stops(shop: object, copies: object, *what: Any, **how: object) -> Pictured:
+        what[-1].raise_()
+        return Pictured((), ("a.html: the browser stopped",))
+
+    monkeypatch.setattr(module, "taken", stops)
+    assert await refused() == SESSION_STOPPED, "what a stop leaves is no fact of the work"
+
+    async def no(*what: object, **how: object) -> Pictured:
+        raise Refused(FENCE_NOT_HELD, "the fence did not hold")
+
+    monkeypatch.setattr(module, "taken", no)
+    assert await refused() == FENCE_NOT_HELD
+
+
+async def test_a_picture_is_found_by_what_it_is(session: Session) -> None:
+    content = b"\x89PNG\r\n\x1a\n" + b"x" * 40
+    digest = hashlib.sha256(content).hexdigest()
+    pictures = session.bench.places.pictures
+    pictures.mkdir(exist_ok=True)
+    (pictures / f"{digest}.png").write_bytes(content)
+    assert await session.port.picture(session.project, digest) == content
+    assert await session.port.picture(session.project, "d" * 64) is None
+
+
+async def test_a_stage_that_is_seen_is_done_with_where_one_looks_and_its_server_ends(
+    session: Session, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """And where one looks is only of a leg that is done."""
+    shown, over = Shown(("/",), "npm start"), []
+
+    async def shows(self: Hands, looks: object, stop: object) -> Shown:
+        return shown
+
+    async def none_left(self: Hands, stop: object) -> str:
+        return ""
+
+    async def ended(self: Hands) -> None:
+        over.append(self)
+
+    monkeypatch.setattr(Hands, "shows", shows)
+    monkeypatch.setattr(Hands, "uncommitted", none_left)
+    monkeypatch.setattr(Hands, "over", ended)
+
+    async def says_done() -> None:
+        await session.claude.use("done", {"did": "I wrote it.", "look": ["/"]})
+
+    session.claude.says = [init(), says_done, result()]
+    end = await session.work(pages=("the page",))
+    assert (end.done, end.looks, end.serves) == (True, ("/",), "npm start") and len(over) == 1
+
+    async def and_asks() -> None:
+        await says_done()
+        await session.claude.use("ask", ASKING)
+
+    session.claude.says = [init(), and_asks, result()]
+    end = await session.work(pages=("the page",))
+    assert (end.done, end.looks, end.serves) == (False, (), None) and len(over) == 2
+
+
 async def test_what_came_with_a_work_is_asked_of_git(
     session: Session, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -1411,11 +1615,24 @@ async def test_a_stop_reaches_everything_ela_does_for_a_project_and_waits_for_al
     )
     assert not stopping.done()
     go_on.set()
-    async with asyncio.timeout(5):
+    async with asyncio.timeout(WAITED_SECONDS):
         assert await stopping is True
         said = await asyncio.gather(*both)
     assert [isinstance(one, ErrorMetadata) and one.code for one in said] == [SESSION_STOPPED] * 2
     assert session.port._stops == {}
+
+
+async def test_a_wait_ends_by_itself_or_at_the_stop_of_its_project(session: Session) -> None:
+    """What a leg of GitHub does between two looks: the user's stop is heard there too."""
+    port, project = session.port, session.project
+    assert await port.wait(project, 0.001) is None and port._stops == {}
+    waiting = asyncio.ensure_future(port.wait(project, 3600))
+    await until(lambda: project in port._stops, "the wait")
+    async with asyncio.timeout(WAITED_SECONDS):
+        assert await port.stop(project) is True
+        said = await waiting
+    assert isinstance(said, ErrorMetadata) and said.code == SESSION_STOPPED
+    assert port._stops == {}
 
 
 async def test_what_is_alive_of_a_project_and_when_the_login_was_are_read_and_not_remembered(

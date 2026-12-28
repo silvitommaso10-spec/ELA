@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import asyncio
 import errno
+import logging
 import os
 import runpy
 import signal
@@ -23,10 +24,12 @@ from collections.abc import (
 )
 from datetime import timedelta
 from typing import Any, cast
+from unittest.mock import Mock
 
 import pytest
 import uvicorn
 from httpx import AsyncClient
+from uvicorn.server import ServerState
 
 from ela.api import server
 from ela.composition import Ela, Settings, build
@@ -658,41 +661,77 @@ def test_a_sigint_and_a_sigterm_found_ignored_are_taken_all_the_same(
     assert signal.getsignal(signal.SIGTERM) is signal.SIG_IGN
 
 
+async def heard_asleep(
+    monkeypatch: pytest.MonkeyPatch,
+    thread: int,
+    stopping: asyncio.Event,
+    heard: list[int] | None = None,
+) -> tuple[bool, bool]:
+    """``SIGTERM`` sent to ``thread`` **when the loop is going to sleep with nothing scheduled** —
+    its selector is asked to wait with no deadline, which is the event, and no time stands for it
+    (M9.8) —, and then whatever wakes the loop: whether it slept, and whether it was the guard, the
+    test's, that woke it. The guard is the only other thing that can.
+
+    **Between the event and the sleep of the system there is an instant**: a signal sent to the
+    thread of the loop right then waits for Python to run, and nothing says so to the system, which
+    sleeps (12 times in 20 000 with twenty processes beside, 2026-12-28; never with none). It is the
+    test that was early, not ELA that was deaf: with ``heard``, what the handler wrote down, the
+    signal is sent again until it is there. A signal heard twice wakes nothing more than one."""
+    loop = asyncio.get_running_loop()
+    selector = cast(Any, loop)._selector  # noqa: SLF001 — where a loop of the system sleeps
+    guard, asleep, over = asyncio.Event(), threading.Event(), threading.Event()
+    select, slept = selector.select, list[bool]()
+
+    def announced(timeout: float | None = None) -> Any:
+        if timeout is None:
+            asleep.set()
+        return select(timeout)
+
+    def send() -> None:
+        slept.append(asleep.wait(CEILING / 2))
+        signal.pthread_kill(thread, signal.SIGTERM)
+        while heard is not None and not heard and not over.wait(0.05):
+            signal.pthread_kill(thread, signal.SIGTERM)
+
+    sender = threading.Thread(target=send)
+    watchdog = threading.Timer(CEILING, loop.call_soon_threadsafe, [guard.set])
+    waits = [asyncio.ensure_future(stopping.wait()), asyncio.ensure_future(guard.wait())]
+    monkeypatch.setattr(selector, "select", announced)
+    sender.start()
+    watchdog.start()
+    try:
+        await asyncio.wait(waits, return_when=asyncio.FIRST_COMPLETED)
+    finally:
+        for wait in waits:
+            wait.cancel()
+        watchdog.cancel()
+        over.set()
+        sender.join()
+    return slept == [True], guard.is_set()
+
+
 @POSIX
-async def test_a_signal_that_arrives_while_the_loop_sleeps_wakes_it() -> None:
+async def test_a_signal_that_arrives_while_the_loop_sleeps_wakes_it(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
     """«At once» is this: a signal handler runs in the main thread while the loop sleeps in its
     selector, and what it hands to the loop must **wake** it — ``call_soon_threadsafe``. Handed
     over with ``call_soon`` the stop would be raised when something else woke the loop: for the
     hurry, at the end of the grace it was meant to end (the review of the repair). Built with a
-    real signal, sent to this thread from another while nothing is scheduled; the guard is the
-    test's, and is the only other thing that can wake the loop."""
-    loop = asyncio.get_running_loop()
+    real signal, sent to this thread from another once the loop sleeps (:func:`heard_asleep`)."""
     stopping = asyncio.Event()
-    guard = asyncio.Event()
-    told = server.Signalled(loop, stopping, [])
-    before = signal.signal(signal.SIGTERM, told)
+    told = server.Signalled(asyncio.get_running_loop(), stopping, [])
     main = threading.main_thread().ident
     assert main is not None
-
-    def send() -> None:
-        signal.pthread_kill(main, signal.SIGTERM)
-
-    sender = threading.Timer(0.05, send)
-    watchdog = threading.Timer(5.0, loop.call_soon_threadsafe, [guard.set])
+    before = signal.signal(signal.SIGTERM, told)
     try:
-        sender.start()
-        watchdog.start()
-        waits = [asyncio.ensure_future(stopping.wait()), asyncio.ensure_future(guard.wait())]
-        await asyncio.wait(waits, return_when=asyncio.FIRST_COMPLETED)
-        for wait in waits:
-            wait.cancel()
+        slept, guarded = await heard_asleep(monkeypatch, main, stopping, told.received)
     finally:
-        watchdog.cancel()
-        sender.join()
         signal.signal(signal.SIGTERM, before)
 
+    assert slept, "the precondition: the loop went to sleep with nothing scheduled"
     assert stopping.is_set(), "the signal reached the handler"
-    assert not guard.is_set(), "and it woke the loop itself: nothing else had to"
+    assert not guarded, "and it woke the loop itself: nothing else had to"
 
 
 @POSIX
@@ -705,15 +744,12 @@ async def test_a_signal_the_system_hands_to_another_thread_wakes_the_loop_too(
     on 2026-10-13 with ELA's own handler: handed to another thread while the close waited, a
     second signal was heard only when something else woke the loop. Built here with a real
     signal sent **to a thread that is not the main one**, inside the block that holds ELA's
-    handlers, while nothing is scheduled; the guard is the test's, and is the only other thing
-    that can wake the loop.
+    handlers, once the loop sleeps (:func:`heard_asleep`).
 
     **And the loop goes back to sleep**: what the signal wrote is taken away the first time the
     loop reads it. Left there, the loop would be woken at every turn until the close ended."""
-    loop = asyncio.get_running_loop()
     stopping = asyncio.Event()
-    guard = asyncio.Event()
-    told = server.Signalled(loop, stopping, [])
+    told = server.Signalled(asyncio.get_running_loop(), stopping, [])
     drained: list[None] = []
     draining = server._drained  # noqa: SLF001 — counted, and still the one that drains
 
@@ -727,31 +763,19 @@ async def test_a_signal_the_system_hands_to_another_thread_wakes_the_loop_too(
     elsewhere.start()
     other = elsewhere.ident
     assert other is not None and other != threading.main_thread().ident
-
-    def send() -> None:
-        signal.pthread_kill(other, signal.SIGTERM)
-
-    sender = threading.Timer(0.05, send)
-    watchdog = threading.Timer(5.0, loop.call_soon_threadsafe, [guard.set])
     before = dispositions()
     try:
         with server._held(told):  # noqa: SLF001 — what holds the handlers, and wakes the loop
-            sender.start()
-            watchdog.start()
-            waits = [asyncio.ensure_future(stopping.wait()), asyncio.ensure_future(guard.wait())]
-            await asyncio.wait(waits, return_when=asyncio.FIRST_COMPLETED)
-            for wait in waits:
-                wait.cancel()
+            slept, guarded = await heard_asleep(monkeypatch, other, stopping)
             for _ in range(TURNS_OF_THE_LOOP):
                 await asyncio.sleep(0)
     finally:
-        watchdog.cancel()
-        sender.join()
         released.set()
         elsewhere.join()
 
+    assert slept, "the precondition: the loop went to sleep with nothing scheduled"
     assert stopping.is_set(), "the signal reached the handler"
-    assert not guard.is_set(), "and it woke the loop itself: nothing else had to"
+    assert not guarded, "and it woke the loop itself: nothing else had to"
     assert dispositions() == before, "and the handlers are the ones this test's loop had"
     assert len(drained) == 1, "one signal, read once: the loop was not woken again by it"
 
@@ -1273,6 +1297,34 @@ async def test_the_server_does_not_capture_the_signals_and_raises_none_again(
 
     assert dispositions() == before
     assert raised == []
+
+
+async def test_the_log_of_the_accesses_does_not_say_what_was_asked(
+    app: Any, caplog: pytest.LogCaptureFixture
+) -> None:
+    """Somebody pastes an address in a field, and some addresses have a key written in them: the
+    page answers no, and nothing keeps the words. The line is uvicorn's own, from its protocol."""
+    config, state = server.configured(app), ServerState()
+    config.load()
+    access = logging.getLogger("uvicorn.access")
+    access.addHandler(caplog.handler)
+    wire = Mock(spec=asyncio.Transport)
+    wire.get_extra_info.return_value = None
+    wire.is_closing.return_value = False
+    try:
+        protocol = config.http_protocol_class(config=config, server_state=state, app_state={})
+        protocol.connection_made(wire)
+        protocol.data_received(
+            b"GET /projects/one/repository?name=a%20secret HTTP/1.1\r\nHost: 127.0.0.1\r\n\r\n"
+        )
+        await asyncio.gather(*state.tasks)
+        protocol.connection_lost(None)
+    finally:
+        access.removeHandler(caplog.handler)
+
+    (said,) = [one.getMessage() for one in caplog.records if one.name == "uvicorn.access"]
+    assert '"GET /projects/one/repository HTTP/1.1"' in said
+    assert "secret" not in said and "name" not in said
 
 
 def test_main_returns_zero_when_the_server_stops(

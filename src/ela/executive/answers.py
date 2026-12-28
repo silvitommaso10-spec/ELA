@@ -23,8 +23,16 @@ from typing import Final
 
 from ela.domain import Question, QuestionCause, StageStopped
 from ela.executive.moves import ELA_ASKS, answered_yes
+from ela.executive.remote import (
+    CHOICES,
+    GO_ON_WITHOUT,
+    LOOK_AT_THEM_AGAIN,
+    TRY_AGAIN,
+    WITHOUT_GITHUB,
+)
+from ela.executive.remote import chosen as chosen_of_ela
 
-__all__ = ["AnswerGesture", "As", "Taken", "chosen", "given_as", "taken"]
+__all__ = ["AnswerGesture", "As", "Taken", "chosen", "given_as", "has_a_yes", "taken"]
 
 _NUMBER: Final = re.compile(r"(?=[0-9])0*([0-9]*)[.)]?")
 """A number and nothing else, as somebody writes the one of a line in a list."""
@@ -45,7 +53,7 @@ class As(StrEnum):
     YES = "yes"
     """The one answer of ELA's own that lets something go on."""
     CHOICE = "choice"
-    """One of the choices of a session."""
+    """One of the choices of a session, or of the ones ELA gives where neither is a yes."""
     WORDS = "words"
 
 
@@ -55,6 +63,13 @@ class Taken:
 
     how: As
     what: str
+
+
+def has_a_yes(question: Question) -> bool:
+    """Whether the first choice of ``question`` is a yes: only ELA asks for one, and **not where it
+    offers two ways on** (:data:`~ela.executive.remote.CHOICES`)."""
+    ours = question.session_id == ELA_ASKS and bool(question.choices)
+    return ours and question.cause not in CHOICES
 
 
 def chosen(question: Question, given: str) -> str:
@@ -81,11 +96,18 @@ def chosen(question: Question, given: str) -> str:
     return there or word or given
 
 
-def given_as(question: Question, words: str | None, gesture: AnswerGesture | None) -> str:
+def given_as(
+    question: Question,
+    words: str | None,
+    gesture: AnswerGesture | None,
+    *,
+    to_a_session: bool = True,
+) -> str:
     """The words of the answer, from what was written and from the gesture that sent it; with no
     gesture, as :func:`chosen` reads them. ``ValueError`` where the two do not agree: nothing is
-    answered, because the answer is one."""
-    yes = question.choices[0] if question.session_id == ELA_ASKS and question.choices else None
+    answered, because the answer is one. **Where ELA offers two ways on and there is no session**,
+    because every stage is done, words are refused: nobody would read them."""
+    yes = question.choices[0] if has_a_yes(question) else None
     if gesture is AnswerGesture.YES:
         if yes is None:
             raise ValueError("this question has no yes to say, and nothing was answered")
@@ -96,7 +118,25 @@ def given_as(question: Question, words: str | None, gesture: AnswerGesture | Non
             "that is how one says yes, and this is where one writes what to change: nothing was "
             "answered. Say yes with its own button, or write what you want changed"
         )
+    if gesture is AnswerGesture.WORDS and _way_on(question, answer) is not None:
+        raise ValueError(
+            "that is one of the two ways on ELA offers, and this is where one writes what to "
+            "change: nothing was answered. Choose it with its own button, or by its number"
+        )
+    ours = question.session_id == ELA_ASKS and question.cause in CHOICES
+    if ours and not to_a_session and _way_on(question, answer) is None:
+        raise ValueError(
+            "every stage is done, and no session is there to read words of yours: nothing was "
+            "answered. Choose one of the two ways on, or ask for a change of the project"
+        )
     return answer
+
+
+def _way_on(question: Question, answer: str) -> str | None:
+    """Which of the ways on ELA offers ``answer`` is; ``None`` for words, and of a session's."""
+    if question.session_id != ELA_ASKS:
+        return None
+    return chosen_of_ela(question.model_copy(update={"answer": answer}), question.cause)
 
 
 def _is_yes(question: Question, answer: str) -> bool:
@@ -109,14 +149,24 @@ def taken(question: Question, asked: StageStopped | None) -> Taken:
     if question.session_id != ELA_ASKS:
         return _by_a_session(question)
     at = "the work" if asked is None or asked.stage is None else f"stage {asked.stage}"
+    way = _way_on(question, question.answer or "")
+    if way is not None:
+        return Taken(As.CHOICE, _WAYS[way].format(at=at))
+    if question.cause in CHOICES:
+        return Taken(
+            As.WORDS,
+            f"your words for the session: it works on {at} with them, and what it changes is "
+            "checked again, whole. If you meant one of the two choices, answer its number when "
+            "ELA asks again",
+        )
     if answered_yes(question):
         return Taken(As.YES, _YES[question.cause].format(at=at))
     if not question.choices:
         return Taken(As.WORDS, f"your words: {at} is tried again with them, and checked again")
     return Taken(
         As.WORDS,
-        f"your words for the session, and not as a yes: it works on {at} with them, which is then "
-        "checked again, whole. If you meant yes, answer 1 when ELA asks again",
+        f"your words for the session, and not as a yes: it works on {at} with them, and what it "
+        "changes is checked again, whole. If you meant yes, answer 1 when ELA asks again",
     )
 
 
@@ -127,7 +177,16 @@ _YES: Final = {
         "your yes to have the goal and the roadmap written again, as you agreed to them"
     ),
 }
-"""What each yes of ELA's lets go on: the causes ELA gives a choice for."""
+"""What each yes of ELA's lets go on: the causes ELA asks a yes for."""
+_WAYS: Final = {
+    GO_ON_WITHOUT: "your choice, for this work and no other: {at} goes on without those checks",
+    LOOK_AT_THEM_AGAIN: "your choice: ELA looks at the checks again",
+    TRY_AGAIN: "your choice: ELA tries again to send {at}",
+    WITHOUT_GITHUB: (
+        "your choice: nothing goes to GitHub any more, until you name the repository again"
+    ),
+}
+"""What each way on that ELA offers does."""
 
 
 def _by_a_session(question: Question) -> Taken:

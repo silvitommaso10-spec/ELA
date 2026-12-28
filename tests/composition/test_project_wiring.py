@@ -11,8 +11,10 @@ from typing import Any, ClassVar
 from uuid import UUID
 
 import pytest
+from pydantic import ValidationError
 
 from ela.composition import ConfigurationError, Ela, Settings, build, fences, root
+from ela.composition.settings import ProjectSettings
 from ela.composition.system import charge_nobody_reads
 from ela.devices.local import LOCAL_USER
 from ela.domain import (
@@ -21,18 +23,21 @@ from ela.domain import (
     ModelChosen,
     ProjectId,
 )
+from ela.infrastructure.machine.fences.profile import Fence, FenceKind
 from ela.infrastructure.machine.fences.session import FencedProjectSession, NoProjects
 from ela.infrastructure.machine.fences.starter import profile_text
 from ela.infrastructure.machine.fences.voices import must_be_open, must_be_shut
 from ela.infrastructure.machine.fences.workshop import Workshop
-from ela.ports import NO_FENCE, ProjectSession
+from ela.ports import NO_FENCE, SESSION_STOPPED, ProjectSession
 from ela.testing.fakes import FakeProjectSession
 from tests.composition.support import create_schema, database_url, declare
+from tests.infrastructure.github.false_github import a_key
 from tests.infrastructure.machine.fences.support import ScriptedKernel
 from tests.machines import POSIX, needs
 
 PROJECTS = "ELA_PROJECTS_DIR"
 CLAUDE = "ELA_CLAUDE_CONFIG_DIR"
+KEY_FILE = "ELA_GITHUB_TOKEN_FILE"
 PROJECT = ProjectId(UUID(int=7))
 FOLDERS = ("the folders of the projects", "the login of the sessions on a project")
 
@@ -80,6 +85,86 @@ def test_a_folder_that_cannot_be_ela_s_stops_the_start_up(
     declare(monkeypatch, tmp_path, **{variable: line.format(tmp=tmp_path)})
     with pytest.raises(ConfigurationError, match=why):
         Settings.load()
+
+
+def pieces() -> tuple[str, str]:
+    """The two ends of the key: of a long value the library repeats those, and not the middle."""
+    return a_key()[:20], a_key()[-20:]
+
+
+def told_of_the_key_s_file(monkeypatch: pytest.MonkeyPatch, tmp_path: Path, line: str) -> str:
+    """Everything a start-up that is refused says, with what is behind the error too."""
+    declare(monkeypatch, tmp_path, **{KEY_FILE: line})
+    with pytest.raises(ConfigurationError) as refused:
+        Settings.load()
+    behind = refused.value.__cause__
+    return "\n".join((str(refused.value), repr(refused.value), str(behind), repr(behind)))
+
+
+def test_a_key_written_where_its_file_goes_is_repeated_nowhere(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    """The easiest mistake there is, and the message is what one copies to ask for help."""
+    said = told_of_the_key_s_file(monkeypatch, tmp_path, a_key())
+
+    assert not any(one in said for one in pieces()) and KEY_FILE in said
+    assert "the path of the file with the key, and not the key" in said
+
+
+def test_nor_by_the_section_that_reads_that_line(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    """Under what the start-up says there is what the library says, which repeats what it read."""
+    declare(monkeypatch, tmp_path, **{KEY_FILE: a_key()})
+    with pytest.raises(ValidationError) as refused:
+        ProjectSettings()
+    assert not any(one in str(refused.value) + repr(refused.value) for one in pieces())
+
+
+@pytest.mark.parametrize("line", ["keys/github", "~/github"])
+def test_the_file_of_the_key_is_named_by_its_whole_path(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, line: str
+) -> None:
+    said = told_of_the_key_s_file(monkeypatch, tmp_path, line)
+
+    assert "the whole path" in said and line not in said
+
+
+@pytest.mark.parametrize("letter", ['"', "^", "\\"])
+def test_the_file_of_the_key_has_a_path_a_fence_can_close(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, letter: str
+) -> None:
+    """Every fence names it to close it: with a path no fence can say, no session would begin."""
+    said = told_of_the_key_s_file(monkeypatch, tmp_path, f"{tmp_path}/a{letter}key")
+
+    assert "no fence can name" in said
+
+
+@pytest.mark.parametrize("where", [PROJECTS, CLAUDE, None])
+def test_the_file_of_the_key_is_not_where_the_sessions_work(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, where: str | None
+) -> None:
+    folder = tmp_path / "theirs"
+    if where is not None:
+        monkeypatch.setenv(where, str(folder))
+    else:
+        declare(monkeypatch, tmp_path)
+        folder = Settings.load().tools_dir
+
+    said = told_of_the_key_s_file(monkeypatch, tmp_path, f"{folder}/one/KEY")
+
+    assert "where the sessions of the projects work" in said
+
+
+def test_the_file_of_the_key_may_be_anywhere_else(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    declare(monkeypatch, tmp_path, **{KEY_FILE: f"{tmp_path}/a key"})
+
+    settings = Settings.load()
+
+    assert settings.projects.github_token_file == tmp_path / "a key"
+    assert settings.ela_s_own()["the key for GitHub"] == tmp_path / "a key"
 
 
 @pytest.mark.parametrize("where", [".claude", ".Claude", ".claude/ela", ".CLAUDE/ela", "."])
@@ -134,6 +219,23 @@ async def test_each_project_has_a_workshop_of_its_own_and_shares_the_login(
         assert str(place) in text, f"{place} is not named by the fence"
 
 
+def test_the_browser_of_the_pictures_is_the_shell_of_the_lock_looked_for_each_time(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    """By its real path, which is the one a fence names; and it may be installed after ELA was
+    started."""
+    folder = tmp_path / "browsers"
+    monkeypatch.setattr(fences, "shell_folder", lambda environment, system: folder)
+    assert fences._browser_of_the_pictures() is None  # noqa: SLF001
+    real = tmp_path / "real" / "chrome-headless-shell-mac" / "chrome-headless-shell"
+    real.parent.mkdir(parents=True)
+    real.touch()
+    folder.symlink_to(real.parent.parent)
+    assert fences._browser_of_the_pictures() == real.resolve()  # noqa: SLF001
+    monkeypatch.setattr(fences, "shell_folder", lambda environment, system: None)
+    assert fences._browser_of_the_pictures() is None  # noqa: SLF001
+
+
 async def test_ela_closing_ends_the_work_while_there_is_a_database_to_write_it_in(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
@@ -159,6 +261,24 @@ async def test_ela_closing_ends_the_work_while_there_is_a_database_to_write_it_i
     finally:
         await after.aclose()
     assert AuditEventType.PROJECT_SESSION_ENDED in kinds
+
+
+async def test_the_signal_that_stops_ela_stops_the_projects_before_they_are_closed(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    declare(monkeypatch, tmp_path)
+    await create_schema(database_url(tmp_path))
+    monkeypatch.setattr(root, "project_sessions", lambda *_: FakeProjectSession())
+    ela = await build(Settings.load())
+    try:
+        project = await ela.projects.begin("make a page", None)
+        assert not isinstance(project, ErrorMetadata), project
+        assert await ela.projects.diff(project, whole=False) == ()  # the control
+        ela.stopping.set()
+        refused = await ela.projects.diff(project, whole=False)
+        assert isinstance(refused, ErrorMetadata) and refused.code == SESSION_STOPPED
+    finally:
+        await ela.aclose()
 
 
 async def test_a_start_up_ends_what_a_crash_left_of_the_projects(ela: Ela) -> None:
@@ -303,6 +423,25 @@ async def test_a_logout_is_of_the_login_of_the_sessions(
     [shop] = the_logout.shops
     assert shop.places.configuration == settings.claude_config_dir
     assert shop.places.project == settings.projects_dir / "login"
+
+
+@needs(POSIX)
+async def test_a_logout_asks_the_stand_in_before_claude_code_as_a_login_does(
+    the_logout: Any, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """It holds the login while it runs: in a fence that does not hold, nobody starts it."""
+    asked = []
+
+    async def silent(shop: Workshop, fence: Fence) -> str | None:
+        asked.append(fence.kind)
+        return "the stand-in changed"
+
+    with monkeypatch.context() as patched:
+        patched.setattr(Workshop, "stand_in_answers", silent)
+        ended = await the_logout()
+    assert ended == fences.LogoutEnd(fences.LogoutOutcome.NOT_DONE, "the stand-in changed")
+    assert asked == [FenceKind.HEAD] and the_logout.shops == []
+    assert (await the_logout()).outcome is fences.LogoutOutcome.CONFIRMED  # the control
 
 
 @needs(POSIX)

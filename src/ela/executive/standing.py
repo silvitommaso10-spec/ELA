@@ -9,7 +9,7 @@ of Claude Code or of the project, and whoever shows it shows it as such.
 
 from __future__ import annotations
 
-from collections.abc import Sequence
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from datetime import datetime
 from decimal import Decimal, InvalidOperation
@@ -17,23 +17,29 @@ from enum import StrEnum
 from typing import Final
 
 from ela.domain import (
+    TO_GITHUB,
     ErrorMetadata,
     LegBegan,
     LegEnded,
     LegTrade,
     ModelChosen,
+    Noticed,
     PhoneSet,
+    PlanProposed,
     PlanWindow,
     Project,
     ProjectEvent,
+    ProjectId,
     ProjectStage,
     Question,
     QuestionCause,
     SessionChoice,
     StageChecked,
+    StagePictured,
 )
 from ela.executive.moves import Move, Needed, NeedsUser, Over, Rest, Wait, plan_of, stages_closed
 from ela.executive.moves import waiting as still_waiting
+from ela.executive.remote import on_github
 
 __all__ = [
     "CAUSES",
@@ -51,6 +57,7 @@ __all__ = [
     "passed_last",
     "said_of",
     "stages_of",
+    "whole_to_approve",
     "windows_of",
 ]
 
@@ -95,6 +102,8 @@ class Waiting:
 
     questions: tuple[Question, ...]
     unreadable: tuple[Unreadable, ...]
+    hours: Mapping[ProjectId, datetime]
+    """When ELA looks again at whether to ring for the ones of a project, where it did not yet."""
 
 
 @dataclass(frozen=True, slots=True)
@@ -118,6 +127,8 @@ CAUSES: Final = {
     QuestionCause.LOOK: "project.look",
     QuestionCause.STUCK: "project.stuck",
     QuestionCause.CHECK_FAILED: "project.check_failed",
+    QuestionCause.BRANCH_MOVED: "project.branch_elsewhere",
+    QuestionCause.CHECKS_SILENT: "project.checks_silent",
 }
 """The code of each reason the work stops for the user."""
 
@@ -125,6 +136,7 @@ _NEEDS: Final = {
     Needed.MODEL: "choose its model",
     Needed.YES: "read its goal and its roadmap, and say yes or what to change",
     Needed.ANSWER: "answer its question",
+    Needed.SENDING: "say yes or no to what would go to GitHub",
     Needed.RESUME: "mend what is wrong, then tell it to go on",
 }
 _OVER: Final = {
@@ -161,13 +173,28 @@ def said_of(standing: ProjectStanding) -> Said:
     return Said(State.WORKING, "it is about to go on")
 
 
+_ON_GITHUB: Final = {
+    LegTrade.PUSH: "ELA sends to GitHub",
+    LegTrade.PULL_REQUEST: "ELA writes the pull request of",
+    LegTrade.CHECKS: "ELA reads the checks on GitHub of",
+}
+
+
+def _many(standing: ProjectStanding) -> int:
+    return len(_stages(standing.events))
+
+
 def _doing(leg: LegBegan, standing: ProjectStanding) -> str:
     if leg.trade is LegTrade.PLAN:
         return "a session writes the goal and the roadmap"
-    of = f"stage {leg.stage} of {len(_stages(standing.events))}"
+    if leg.trade is LegTrade.WORK and not leg.session:
+        return "ELA writes the goal and the roadmap down"
+    of = "the work" if leg.stage is None else f"stage {leg.stage} of {_many(standing)}"
+    if leg.trade in TO_GITHUB:
+        return f"{_ON_GITHUB[leg.trade]} {of}"
     if leg.trade is LegTrade.WORK:
         return f"a session works on {of}"
-    return f"ELA checks {of}"
+    return f"ELA checks {of}" if leg.session else f"ELA takes the pictures of {of}"
 
 
 def model_of(events: Sequence[ProjectEvent]) -> str | None:
@@ -181,6 +208,18 @@ def on_the_phone(events: Sequence[ProjectEvent]) -> bool:
     one it does."""
     said = [one.fact.open for one in events if isinstance(one.fact, PhoneSet)]
     return said[-1] if said else True
+
+
+def whole_to_approve(standing: ProjectStanding) -> str | None:
+    """The commit whose whole diff waits for the user's yes (ADR 0085 §9): the one at the end of
+    ELA's branch on GitHub, once every stage is done, while the title of its pull request still says
+    that the work goes on."""
+    questions = {one.id: one for one in standing.questions}
+    on, move = on_github(standing.events, questions), standing.move
+    if on is None or on.off or on.pushed is None or not on.says_it_goes_on:
+        return None
+    done = isinstance(move, Over) and move.why is Rest.DONE
+    return on.pushed.commit if done and on.approved != on.pushed.commit else None
 
 
 def passed_last(events: Sequence[ProjectEvent]) -> str | None:
@@ -200,12 +239,14 @@ class StageState(StrEnum):
 
 @dataclass(frozen=True, slots=True)
 class StageNow:
-    """A stage of the roadmap that was proposed last, where it stands, and the last check of it."""
+    """A stage of the roadmap that was proposed last, where it stands, the last check of it, and
+    what was taken pictures of: **of the very commit that check passed**, and of no other."""
 
     number: int
     stage: ProjectStage
     state: StageState
     checked: StageChecked | None
+    pictured: StagePictured | None = None
 
 
 def _stages(events: Sequence[ProjectEvent]) -> tuple[ProjectStage, ...]:
@@ -215,19 +256,36 @@ def _stages(events: Sequence[ProjectEvent]) -> tuple[ProjectStage, ...]:
 
 def stages_of(standing: ProjectStanding) -> tuple[StageNow, ...]:
     """The roadmap, stage by stage. The one of now is the first that is not done, and only while
-    there is work on it: before the yes they are all to do."""
+    there is work on it: before the yes they are all to do. **What became of a number belongs to the
+    roadmap it was in**: only a stage that is done keeps what was before the last proposal."""
     events = standing.events
     closed = stages_closed(events)
-    begun = {one.fact.stage for one in events if isinstance(one.fact, LegBegan)}
-    last = {one.fact.stage: one.fact for one in events if isinstance(one.fact, StageChecked)}
+    proposed = [place for place, one in enumerate(events) if isinstance(one.fact, PlanProposed)]
+    ours = events[proposed[-1] :] if proposed else ()
+    begun = {one.fact.stage for one in ours if isinstance(one.fact, LegBegan)}
     found = []
     for number, stage in enumerate(_stages(events), 1):
         now = number == closed + 1 and number in begun
         state = StageState.NOW if now else StageState.TO_DO
         if number <= closed:
             state = StageState.DONE
-        found.append(StageNow(number, stage, state, last.get(number)))
+        of_it = events if number <= closed else ours
+        checks = [one.fact for one in of_it if isinstance(one.fact, StageChecked)]
+        checked = next((one for one in reversed(checks) if one.stage == number), None)
+        found.append(StageNow(number, stage, state, checked, _pictured(of_it, checked)))
     return tuple(found)
+
+
+def _pictured(events: Sequence[ProjectEvent], checked: StageChecked | None) -> StagePictured | None:
+    if checked is None or not checked.passed:
+        return None
+    of_it = [
+        one.fact
+        for one in events
+        if isinstance(one.fact, StagePictured)
+        and (one.fact.stage, one.fact.commit) == (checked.stage, checked.commit)
+    ]
+    return of_it[-1] if of_it else None
 
 
 def choices_of(events: Sequence[ProjectEvent]) -> tuple[SessionChoice, ...]:
@@ -254,6 +312,10 @@ def cost_of(events: Sequence[ProjectEvent]) -> Decimal | None:
             told = _amount(fact.cost)
             if told is not None:
                 last[fact.session_id or f"leg {fact.number}"] = told
+        elif isinstance(fact, Noticed) and fact.cost is not None:
+            told = _amount(fact.cost)
+            if told is not None:  # who judged whether the bell rang (§10): a session of its own
+                last[f"notice {event.id}"] = told
     return sum(last.values(), Decimal(0)) if last else None
 
 

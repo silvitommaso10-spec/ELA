@@ -18,6 +18,7 @@ from __future__ import annotations
 
 import asyncio
 import contextlib
+import hashlib
 import json
 from collections.abc import (
     AsyncIterator,
@@ -37,6 +38,7 @@ from typing import Any, Final, NamedTuple, cast
 from uuid import UUID
 
 from ela.domain import (
+    OF_THE_BELL,
     Admission,
     Approval,
     ApprovalId,
@@ -66,6 +68,8 @@ from ela.domain import (
     ModelRoute,
     PermissionDecision,
     PermissionOutcome,
+    Picture,
+    PictureSize,
     PlanAuthor,
     PlanId,
     PowerSource,
@@ -102,8 +106,10 @@ from ela.domain import (
 )
 from ela.ports import (
     ANNOUNCED_FIELDS,
+    BRANCH_MOVED,
     DOWNLOAD_GESTURE,
     FOLDER_CHANGED,
+    GITHUB_REFUSED,
     HELD,
     HELD_IN_PART,
     NAVIGATION,
@@ -111,6 +117,8 @@ from ela.ports import (
     PROFILE_STEP,
     PROFILE_TASK,
     PROFILE_WINDOW,
+    PROJECT_NOT_NOW,
+    PROVIDER_BUSY,
     PROVIDER_UNAVAILABLE,
     QUESTION_NOT_KEPT,
     SESSION_STOPPED,
@@ -124,6 +132,7 @@ from ela.ports import (
     VERIFICATION_NOT_SUCCEEDED,
     VERIFICATION_UNKNOWN_CONDITION,
     VERIFICATION_WRONG_CAPABILITY,
+    Agreed,
     AlreadyExistsError,
     AnotherPage,
     ApprovalAlreadyAnsweredError,
@@ -170,30 +179,38 @@ from ela.ports import (
     Opened,
     PageForm,
     PageGone,
+    Pictured,
     PlanModel,
     ProfileBusy,
     ProjectLeg,
     Prospect,
     QuestionAlreadyAnsweredError,
     Ran,
+    RemotePull,
+    RemoteRepository,
+    RemoteRun,
     RoutingError,
     Secret,
+    Sending,
     SessionEnd,
     SessionHandle,
     SessionHost,
     SessionPlan,
     SessionTool,
+    ShortAnswer,
     StopPoint,
     TakenWork,
     TaskStop,
     ToolPort,
     ToolStopped,
+    ToSend,
     VaultEntry,
     VaultFailed,
     VaultNotOpen,
     VaultTaken,
     VerifierPort,
     WaitingPage,
+    Workflow,
     WorkSeen,
     check_answer,
     check_limit,
@@ -218,6 +235,7 @@ __all__ = [
     "FakeBrowser",
     "FakeCapabilityRegistry",
     "FakeClock",
+    "FakeCodeHost",
     "FakeDeviceRegistry",
     "FakeEnrollmentStore",
     "FakeExecutionResultStore",
@@ -443,6 +461,8 @@ class FakeBell:
 
     def __init__(self, *, ready: bool = True, delivers: bool = True, name: str = "fake") -> None:
         self.rung: list[RiskLevel] = []
+        self.said: list[str] = []
+        """The voices of the projects that rang, by their names: there is nothing else to keep."""
         self.serving: tuple[str, ...] = ()
         self.delivers = delivers
         self._ready = ready
@@ -463,6 +483,19 @@ class FakeBell:
 
     async def approval_waiting(self, risk: RiskLevel) -> bool:
         self.rung.append(risk)
+        return self.delivers
+
+    async def stage_finished(self) -> bool:
+        return self._said("stage_finished")
+
+    async def project_waits_for_you(self) -> bool:
+        return self._said("project_waits_for_you")
+
+    async def project_on_hold(self) -> bool:
+        return self._said("project_on_hold")
+
+    def _said(self, voice: str) -> bool:
+        self.said.append(voice)
         return self.delivers
 
 
@@ -2946,7 +2979,8 @@ class FakeProjectSession:
     :data:`~ela.ports.SESSION_STOPPED`. A question that ``keep`` does not take is in ``unkept``.
 
     What git would say is in plain fields the test changes: ``folder``, ``seen``, ``commits`` — the
-    work of each taking out, one after another, and the last again —, ``tests`` and ``changes``."""
+    work of each taking out, one after another, and the last again —, ``tests``, ``changes`` and
+    ``pictures``, which :meth:`picture` finds by what they are."""
 
     def __init__(
         self,
@@ -2980,6 +3014,21 @@ class FakeProjectSession:
         self.tests: tuple[TestsRan, ...] | ErrorMetadata | None = None
         self.changes: tuple[FileDiff, ...] | ErrorMetadata = ()
         self.diffed: list[tuple[str | None, bool]] = []
+        self.pictures: Pictured | ErrorMetadata | None = None
+        self.pictured: list[tuple[str, tuple[str, ...], str | None]] = []
+        self.files: dict[str, bytes] = {}
+        self.answers: list[ShortAnswer | ErrorMetadata] = []
+        self.questioned: list[tuple[str, str, str]] = []
+        self.answering: asyncio.Event | None = None
+        self.waited: list[float] = []
+        self.waiting: asyncio.Event | None = None
+        self.meanwhile: Callable[[], object] | None = None
+        self.comes_from: str | ErrorMetadata | None = None
+        self.starting: tuple[Workflow, ...] | ErrorMetadata = ()
+        self.read_for: list[tuple[str | None, str, str]] = []
+        self.sends: ToSend | ErrorMetadata = ToSend(1)
+        self.counted: list[tuple[str, tuple[str, ...], str | None]] = []
+        self.unpacked: ErrorMetadata | None = None
         self.left: tuple[ProjectId, ...] = ()
         self.alive: set[ProjectId] = set()
         self.login: datetime | None = None
@@ -3034,6 +3083,14 @@ class FakeProjectSession:
             return replace(one.end, error=lost)
         return one.end
 
+    async def ask(self, model: str, instructions: str, prompt: str) -> ShortAnswer | ErrorMetadata:
+        """What the test wrote, one answer a question; with none left, an error: nobody judged."""
+        self.questioned.append((model, instructions, prompt))
+        if await self._stopped(OF_THE_BELL, self.answering):
+            return ErrorMetadata(code=SESSION_STOPPED, message="stopped")
+        nobody = ErrorMetadata(code=PROVIDER_BUSY, message="nobody answers")
+        return self.answers.pop(0) if self.answers else nobody
+
     async def _stopped(self, project: ProjectId, held: asyncio.Event | None) -> bool:
         """Wait for ``held``, if there is one; whether the project was stopped before it."""
         if held is None:
@@ -3073,6 +3130,25 @@ class FakeProjectSession:
             return self.tests
         return tuple(TestsRan(command=one, passed=True, how="exit 0") for one in commands)
 
+    async def take_pictures(
+        self, project: ProjectId, commit: str, looks: Sequence[str], serves: str | None
+    ) -> Pictured | ErrorMetadata:
+        """What the test wrote, or a picture of every place at both widths, whose bytes say it."""
+        self.pictured.append((commit, tuple(looks), serves))
+        if self.pictures is not None:
+            return self.pictures
+        taken = []
+        for at in looks:
+            for size in PictureSize:
+                content = f"{commit} {at} {size}".encode()
+                digest = hashlib.sha256(content).hexdigest()
+                self.files[digest] = content
+                taken.append(Picture(at=at, size=size, digest=digest))
+        return Pictured(tuple(taken), serves=serves)
+
+    async def picture(self, project: ProjectId, digest: str) -> bytes | None:
+        return self.files.get(digest)
+
     async def diff(
         self, project: ProjectId, commit: str | None = None, *, whole: bool = False
     ) -> tuple[FileDiff, ...] | ErrorMetadata:
@@ -3082,6 +3158,44 @@ class FakeProjectSession:
     async def mark_checked(self, project: ProjectId, commit: str) -> ErrorMetadata | None:
         self.checked.append((project, commit))
         return None
+
+    async def wait(self, project: ProjectId, seconds: float) -> ErrorMetadata | None:
+        """No time goes by here: ``meanwhile`` is what the test makes happen."""
+        self.waited.append(seconds)
+        if self.meanwhile is not None:
+            self.meanwhile()
+        if await self._stopped(project, self.waiting):
+            return ErrorMetadata(code=SESSION_STOPPED, message="stopped")
+        return None
+
+    async def origin(self, project: ProjectId, source: str) -> str | ErrorMetadata | None:
+        return self.comes_from
+
+    async def workflows(
+        self,
+        project: ProjectId,
+        commit: str | None,
+        branch: str,
+        base: str,
+        there: Sequence[Workflow],
+    ) -> tuple[Workflow, ...] | ErrorMetadata:
+        self.read_for.append((commit, branch, base))
+        if isinstance(self.starting, ErrorMetadata):
+            return self.starting
+        return (*self.starting, *there)
+
+    async def to_send(
+        self, project: ProjectId, commit: str, there: Sequence[str], at: str | None
+    ) -> ToSend | ErrorMetadata:
+        """What the test wrote, or one commit of a session's."""
+        self.counted.append((commit, tuple(there), at))
+        return self.sends
+
+    async def packed(
+        self, project: ProjectId, commit: str, there: Sequence[str]
+    ) -> bytes | ErrorMetadata:
+        """Bytes that say of what they are."""
+        return f"PACK {commit}".encode() if self.unpacked is None else self.unpacked
 
     async def stop(self, project: ProjectId) -> bool:
         self.stopped.append(project)
@@ -3106,11 +3220,140 @@ class FakeProjectSession:
         return 1
 
 
+class FakeCodeHost:
+    """Implements :class:`~ela.ports.CodeHost`: one repository in memory, which moves as GitHub's
+    does. ``wrong`` is what the calls named in it answer; ``did`` is what changed something there,
+    in its order, and ``asked`` every call by its name."""
+
+    def __init__(
+        self,
+        name: str = "me/page",
+        *,
+        private: bool = True,
+        default: str = "main",
+        base: str | None = None,
+    ) -> None:
+        self.name = name
+        self.private = private
+        self.default = default
+        self.key_until: datetime | None = None
+        self.names: dict[str, str] = {} if base is None else {f"refs/heads/{default}": base}
+        self.known: set[str] = set(self.names.values())
+        self.under: set[str] = set(self.names.values())
+        """What is in the history of the main branch: ``known`` is of its copies too."""
+        self.starting: tuple[Workflow, ...] = ()
+        self.pulls: list[RemotePull] = []
+        self.words: dict[int, tuple[str, str]] = {}
+        self.running: list[tuple[RemoteRun, ...]] = [()]
+        """What the runs are, one look after another, and the last again."""
+        self.jobs: dict[int, tuple[str, ...]] = {}
+        self.wrong: dict[str, ErrorMetadata] = {}
+        self.asked: list[str] = []
+        self.did: list[tuple[str, ...]] = []
+
+    async def _answers(self, call: str, name: str) -> ErrorMetadata | None:
+        await asyncio.sleep(0)
+        self.asked.append(call)
+        if name.casefold() != self.name.casefold():
+            return ErrorMetadata(code=GITHUB_REFUSED, message="no such repository")
+        return self.wrong.get(call)
+
+    async def repository(self, name: str) -> RemoteRepository | ErrorMetadata:
+        wrong = await self._answers("repository", name)
+        found = RemoteRepository(self.name, self.private, self.default, self.key_until)
+        return wrong or found
+
+    async def has(self, name: str, commit: str) -> bool | ErrorMetadata:
+        wrong = await self._answers("has", name)
+        return commit in self.known if wrong is None else wrong
+
+    async def holds(self, name: str, branch: str, commit: str) -> bool | ErrorMetadata:
+        wrong = await self._answers("holds", name)
+        if wrong is not None:
+            return wrong
+        under = self.under if branch == self.default else ()
+        return commit in under or self.names.get(f"refs/heads/{branch}") == commit
+
+    async def heads(self, name: str) -> Mapping[str, str] | ErrorMetadata:
+        wrong = await self._answers("heads", name)
+        return dict(self.names) if wrong is None else wrong
+
+    async def push(
+        self, name: str, branch: str, old: str | None, new: str, pack: bytes
+    ) -> ErrorMetadata | None:
+        wrong = await self._answers("push", name)
+        if wrong is not None:
+            return wrong
+        if self.names.get(f"refs/heads/{branch}") != old:
+            return ErrorMetadata(code=BRANCH_MOVED, message="it moved")
+        self.did.append(("push", name, branch, str(old), new, pack.decode()))
+        self.names[f"refs/heads/{branch}"] = new
+        self.known.add(new)
+        return None
+
+    async def pull(self, name: str, branch: str, base: str) -> RemotePull | ErrorMetadata | None:
+        wrong = await self._answers("pull", name)
+        if wrong is not None:
+            return wrong
+        return next((one for one in reversed(self.pulls)), None)
+
+    async def open_pull(
+        self, name: str, branch: str, base: str, title: str, body: str
+    ) -> RemotePull | ErrorMetadata:
+        wrong = await self._answers("open_pull", name)
+        if wrong is not None:
+            return wrong
+        number = len(self.pulls) + 1
+        opened = RemotePull(number, True, title, self.names[f"refs/heads/{branch}"])
+        self.pulls.append(opened)
+        self.words[number] = (title, body)
+        self.did.append(("open_pull", name, branch, base, title))
+        return opened
+
+    async def set_words(
+        self, name: str, number: int, title: str, body: str
+    ) -> ErrorMetadata | None:
+        wrong = await self._answers("set_words", name)
+        if wrong is None:
+            self.words[number] = (title, body)
+            self.did.append(("set_words", name, str(number), title))
+        return wrong
+
+    def closes(self) -> None:
+        """Somebody closes, or merges, the last pull request."""
+        self.pulls[-1] = replace(self.pulls[-1], open=False)
+
+    async def workflows(
+        self, name: str, branch: str, base: str
+    ) -> tuple[Workflow, ...] | ErrorMetadata:
+        wrong = await self._answers("workflows", name)
+        return self.starting if wrong is None else wrong
+
+    async def runs(
+        self, name: str, branch: str, commit: str
+    ) -> tuple[RemoteRun, ...] | ErrorMetadata:
+        wrong = await self._answers("runs", name)
+        if wrong is not None:
+            return wrong
+        return self.running.pop(0) if len(self.running) > 1 else self.running[0]
+
+    async def failed(self, name: str, run: int) -> tuple[str, ...] | ErrorMetadata:
+        wrong = await self._answers("failed", name)
+        return self.jobs.get(run, ()) if wrong is None else wrong
+
+
 class FakeProjectWork:
-    """Implements :class:`~ela.ports.ProjectWork` with the end the test wrote for every leg."""
+    """Implements :class:`~ela.ports.ProjectWork` with the end the test wrote for every leg, and
+    what it wrote for what would go to GitHub."""
 
     def __init__(self, ends: LegEnded | ErrorMetadata | None = None) -> None:
         self.ends = ends or LegEnded(number=1, session_id="session-1", done=True)
+        self.would: Sending | ErrorMetadata = ErrorMetadata(
+            code=PROJECT_NOT_NOW, message="nothing to send"
+        )
+        self.may: ErrorMetadata | None = None
+        self.yeses: list[Agreed | None] = []
+        self.looked: list[tuple[ProjectId, CapabilityId | None, Agreed]] = []
         self.births: list[tuple[TaskId, StepId, str, str | None]] = []
         self.legs: list[tuple[ProjectId, CapabilityId]] = []
         self.facts: set[tuple[ProjectId, int | None]] = set()
@@ -3122,10 +3365,25 @@ class FakeProjectWork:
         self.facts.add((project, None))
         return project
 
+    async def sending(
+        self, project_id: ProjectId, capability: CapabilityId, yes: Agreed
+    ) -> Sending | ErrorMetadata:
+        self.looked.append((project_id, capability, yes))
+        return self.would
+
+    async def may_go(self, project_id: ProjectId, yes: Agreed) -> ErrorMetadata | None:
+        self.looked.append((project_id, None, yes))
+        return self.may
+
     async def leg(
-        self, project_id: ProjectId, capability: CapabilityId, stop: TaskStop
+        self,
+        project_id: ProjectId,
+        capability: CapabilityId,
+        stop: TaskStop,
+        yes: Agreed | None = None,
     ) -> LegEnded | ErrorMetadata:
         self.legs.append((project_id, capability))
+        self.yeses.append(yes)
         if isinstance(self.ends, LegEnded):
             self.facts.add((project_id, self.ends.number))
         return self.ends

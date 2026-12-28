@@ -29,14 +29,18 @@ parte. Un recinto per mestiere, perché uno solo non tiene: un comando della ses
 |---|---|---|
 | `head` | Claude Code, senza strumenti suoi | la copia, una shell, l'ascolto, il terminale; esce solo dal suo proxy |
 | `login` | Claude Code mentre l'utente fa il login a mano | la copia, una shell; è il solo con il terminale, e può ascoltare su ogni porta |
-| `hands` | ogni comando della sessione | il login, la rete; al più le porte di prova, che oggi nessuno apre |
+| `hands` | ogni comando della sessione | il login, la rete, l'ascolto; raggiunge al più la porta del server di prova |
+| `server` | il server di prova del progetto: le mani, e la sola porta su cui ascolta | il login, la rete; ogni altra porta |
 | `judge` | chi legge il lavoro e lo giudica | ogni scrittura, la rete |
-| `preview` | il browser delle foto | la copia; vede solo la porta di prova |
+| `preview` | il browser delle foto | la rete, e la scrittura della copia. O legge la copia, o raggiunge la porta di prova: mai tutte e due |
 | `archive` | il git di ELA | la rete, una shell; la copia, salvo mentre la fa |
 | `fetch` | chi scarica i pacchetti | la copia; esce solo dal suo proxy |
 
 **Regola di architettura 78**, `a-fence-is-written-in-one-place`: nessun altro modulo scrive il linguaggio di un recinto, nomina `sandbox-exec` — la sessione e il
-login, che li avvia qualcun altro, ne prendono il nome da lì — o apre la strada dei certificati finti, che è dei test. `judge` e `preview` hanno il recinto e i loro test sul kernel, e ***dal 2026-12-26*** `judge` è di chi legge senza scrivere (ADR 0084 §3); **`preview` non ha un chiamante fino alla metà B**.
+login, che li avvia qualcun altro, ne prendono il nome da lì — o apre la strada dei certificati finti, che è dei test. ***Dal 2026-12-26*** `judge` è di chi legge senza scrivere (ADR 0084 §3), e `preview` e `server` sono delle foto (ADR 0084 §5). **Il server ha un recinto e un marchio suoi, e solo lui ascolta**: con il marchio delle mani un comando qualunque avrebbe potuto aprire la stessa porta a
+tutta la rete senza che ELA lo cercasse, e un figlio del server sarebbe vissuto finché ne andava un altro.
+
+**Nessun recinto scrive un elenco di chi può** (`file-write-acl`): uno che nega a tutti la cancellazione la nega anche a ELA, e ogni controllo dopo troverebbe il banco pieno. I programmi con cui si costruisce un progetto non ne hanno bisogno, e le copie riescono lo stesso (misurato con `cp -p`, `ditto`, `tar`, `git`, Python e Node).
 
 ### 2. Il marchio, e le domande al kernel
 
@@ -105,8 +109,8 @@ rifiuto è spiegato alla sessione, che se no ci girerebbe intorno.
 
 ### 7. La sessione
 
-**`ProjectSession`, la porta accanto a `AgentSession`, e nessuna delle sue strade**: niente prenotazione, niente gateway, niente chiave. Una gamba porta nove campi — il
-progetto, il testo, le istruzioni, il modello, la sessione da riprendere, e i quattro che ADR 0084 §3 aggiunge: il mestiere, i gestori di pacchetti, le tappe da tenere, il commit da controllare —, e **chi entra di qui non può avere altro**: è la quarta parte della regola 65.
+**`ProjectSession`, la porta accanto a `AgentSession`, e nessuna delle sue strade**: niente prenotazione, niente gateway, niente chiave. Una gamba porta dieci campi — il
+progetto, il testo, le istruzioni, il modello, la sessione da riprendere, e i cinque che ADR 0084 §3 aggiunge: il mestiere, i gestori di pacchetti, le tappe da tenere, il commit da controllare, le parti che si guardano —, e **chi entra di qui non può avere altro**: è la quarta parte della regola 65.
 
 **Prima della prima parola ELA legge tre cose**: dal kernel, che il processo sia nel recinto; da Claude Code, che il conto sia un abbonamento, e che il modello
 sia fra i suoi. **I piani ammessi sono due, `Claude Pro` e `Claude Max`**: una chiave si presenta come «Claude API», un piano di un'organizzazione può essere pagato a consumo, e un piano che Claude
@@ -128,6 +132,7 @@ Claude Code scrive accanto ai messaggi non arriva a nessuno: può avere dentro p
 | `edit` | `hands` | cambia un passaggio, che deve esserci una volta sola |
 | `search` | `hands` | cerca un'espressione nei file |
 | `run` | `hands` | una riga di shell, con una fine |
+| `start` | `server` | avvia il server del progetto, sulla porta che ELA ha scelto, o lo riavvia (ADR 0084 §5) |
 | `fetch` | `fetch` | chiede un pacchetto a chi scarica (§5) |
 | `ask` | nessun processo | si ferma e chiede all'utente (§9) |
 
@@ -237,7 +242,7 @@ Port introdotti:
 con la sezione di questo ADR a cui guardare.
 
 - **ADR 0024** §2 e §6 — i comandi locali sono cinque: `ela project login` e `ela project logout` non aprono un client, come `ela node window`, e possono finire con `1`; `3` resta di un client soltanto (§8).
-- **ADR 0060** §12 — la regola 65 ha una quarta parte: la gamba di una sessione su un progetto porta nove campi, e nessuno è un lasciapassare, una chiave
+- **ADR 0060** §12 — la regola 65 ha una quarta parte: la gamba di una sessione su un progetto porta dieci campi, e nessuno è un lasciapassare, una chiave
   o un gateway (§7).
 
 Con questo ADR le regole di architettura diventano **settantanove**: la 78 e la 79 sono sue. I port diventano **trentotto**, le rotte dell'API **settantaquattro**, i
@@ -248,7 +253,7 @@ sedicesimo di `CRITICAL_PACKAGES`: cento per cento dei rami, anche dove non c'è
 
 - ***Dal 2026-12-26*** (la metà A del secondo blocco, [ADR 0084](0084-a-project-from-a-sentence-to-its-last-stage.md)) **non sono più qui**, perché ci sono: una frase che fa partire un progetto, il sì, le tappe, il giudice; la
   ripresa di una gamba tagliata; quanto un comando può prendersi del Mac; il controllo di ogni commit prima che qualcuno lo usi; un'ora di silenzio; ciò che resta vivo, detto col progetto.
-- **Le foto, e le pagine sulla console e sul telefono**, anche quella della domanda, sono della metà B: fino ad allora si risponde dal Mac.
+- ***Dal 2026-12-26*** (la metà B) **non sono più qui le pagine sulla console e sul telefono**, anche quella della domanda, **né le foto**: ci sono (ADR 0084 §5 e §9).
 - **Un comando sa se certi nomi esistono sopra la copia**: per camminare un percorso un programma ne guarda le cartelle, e il «non c'è» è diverso dal «non puoi». Non ne legge niente.
 - **Il recinto del login può ascoltare su ogni indirizzo del Mac**, per quanto dura; lo tiene ELA che guarda con `lsof`, non il kernel. Se `lsof` non risponde ELA non vede niente, e il login va avanti.
 - **Un sostituto di `security` cambiato si toglie a mano**: ELA dice qual è il file, si ferma e non lo tocca.

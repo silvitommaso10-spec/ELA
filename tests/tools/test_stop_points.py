@@ -123,6 +123,7 @@ from ela.tools.browser_files import (
     BrowserUploadTool,
 )
 from ela.tools.captures import name_for, text_name_for
+from ela.tools.github import GITHUB_TRADES, GitHubTool
 from ela.tools.guided import SESSION_AS_YOU
 from ela.tools.model import ModelCompleteTool
 from ela.tools.programs import ProgramProblem, Programs, identity_of
@@ -131,6 +132,7 @@ from ela.tools.terminal import STOPPED as TERMINAL_STOPPED
 from ela.tools.terminal import TerminalRunTool
 from ela.tools.vault import VaultDoor
 from tests.docs.test_adr_travel import travelling
+from tests.permissions.catalogue_calls import CALLS
 from tests.routing.support import routing_for
 from tests.tools.guided import guided_world
 from tests.tools.support import allowed
@@ -546,14 +548,22 @@ def _upload_as_you(tmp_path: Path) -> Subject:
 def _guided(tmp_path: Path) -> Subject:
     world = guided_world()
     return Subject(
-        world.tool, world.decision, world.arguments, lambda: bool(world.session.launched)
+        world.tool,
+        world.decision,
+        world.arguments,
+        lambda: bool(world.session.launched),
+        named=world.named,
     )
 
 
 def _guided_as_you(tmp_path: Path) -> Subject:
     world = guided_world(kind=SESSION_AS_YOU)
     return Subject(
-        world.tool, world.decision, world.arguments, lambda: bool(world.session.launched)
+        world.tool,
+        world.decision,
+        world.arguments,
+        lambda: bool(world.session.launched),
+        named=world.named,
     )
 
 
@@ -571,6 +581,21 @@ def _leg(capability: CapabilityId) -> Callable[[Path], Subject]:
             tool=ProjectTool(capability, work, FakeClock(), FakeIdGenerator()),
             decision=allowed(capability),
             arguments={"project": "0c10e830-1f75-4a97-9d94-405d2c5f1ec5"},
+            acted=lambda: bool(work.legs),
+        )
+
+    return build
+
+
+def _on_github(capability: CapabilityId) -> Callable[[Path], Subject]:
+    """One leg of a project on GitHub: what must not begin is the same thing."""
+
+    def build(tmp_path: Path) -> Subject:
+        work = FakeProjectWork()
+        return Subject(
+            tool=GitHubTool(capability, work, FakeClock(), FakeIdGenerator()),
+            decision=allowed(capability),
+            arguments=CALLS[capability],
             acted=lambda: bool(work.legs),
         )
 
@@ -599,6 +624,7 @@ SUBJECTS: dict[CapabilityId, Callable[[Path], Subject]] = {
     BROWSER_UPLOAD: _upload,
     BROWSER_UPLOAD_AS_YOU: _upload_as_you,
     **{one: _leg(one) for one in PROJECT_TRADES},
+    **{one: _on_github(one) for one in GITHUB_TRADES},
 }
 WITH_A_WAIT = sorted(
     capability
@@ -711,11 +737,15 @@ PRODUCTION: dict[str, tuple[str | None, str | None]] = {
     "project.plan": (BEGINS, None),
     "project.work": (BEGINS, None),
     "project.check": (BEGINS, None),
+    "github.push": (BEGINS, None),
+    "github.pull_request": (BEGINS, None),
+    "github.checks": (BEGINS, None),
 }
 """The table of proposal 2 of the SPEC, and of ADR 0054 §3 — since M14.3 the launch of a guided
 session (ADR 0060), and since M13.13 the files from the browser (ADR 0066): a download listens
 right before the gesture that starts it, an upload before its first gesture, which gives the
-file. And since M14.7 the legs of a project (ADR 0084): they listen before they begin."""
+file. And since M14.7 the legs of a project (ADR 0084): they listen before they begin,
+and so do those on GitHub (ADR 0085)."""
 
 
 def test_the_two_halves_of_production_are_the_table(tmp_path: Path) -> None:

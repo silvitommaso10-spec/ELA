@@ -9,6 +9,8 @@
   **Rivista da ADR 0068 (M13.14)** il 2026-11-12: §1, §2, §3, §4, §5, §7, §12 — le righe della dichiarazione, gli usi e `USES`, le ragioni di `ADMITS`, i gap `EXHAUSTED` ed `ELSEWHERE`, il diniego di una `HIGH` e `POLICY_VERSION` `v0.4`, la «partirebbe» per luogo, e il gesto coperto solo da una policy della sua capability (ADR 0068 §3, §5, §6, §8).
   **Rivista da ADR 0071 (M13.15)** il 2026-11-17: §1, §3, §4, §7 — la quinta classe del mondo chiuso, `by_value`; `PolicyRequest` con i valori e il controllo `VALUES`; il gap `VALUE`; la «partirebbe» con i valori (ADR 0071 §2, §3).
   **Rivista da ADR 0075 (M13.11)** il 2026-12-10: il tetto di una policy — i siti, contenuto `LOCAL_ONLY` —: l'elenco dei siti dichiarati va a un nodo arruolato, nell'ordine di una lettura (ADR 0075 §5).
+  **Rivista da ADR 0085 (M14.7)** il 2026-12-27: §1, §3 — `may_be_beyond` nei termini; e una policy di una capability con più argomenti scopati a valore singolo nomina un posto intero per ognuno (ADR 0085 §2, §4).
+  **Rivista da ADR 0090 (M4.3b)** il 2026-12-27: §8 — «La domanda di una capability con `policy_terms`» si legge «e ogni domanda che torna perché il sì è scaduto» (ADR 0090 §2).
 - **Data:** 2026-10-09
 - **Riferimenti spec:** §19, §27, §29, §30, §32, §33, §57, §59, §62
 - **Milestone:** M13.12

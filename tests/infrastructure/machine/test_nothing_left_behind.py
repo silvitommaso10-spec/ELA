@@ -25,12 +25,16 @@ import os
 import shutil
 import subprocess
 import sys
+import threading
+import time
 from collections.abc import Iterator
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 
-from tests import machines
+from tests import browser_leftovers, machines
+from tests.awaited import CEILING
 from tests.browser_leftovers import collected, running, scratch
 from tests.infrastructure.machine import test_browser as shell
 
@@ -161,17 +165,49 @@ def test_a_child_of_the_worker_that_ended_is_named_once_and_then_collected(
         os.waitpid(ended.pid, os.WNOHANG)
 
 
-def test_a_child_that_ends_a_moment_later_is_collected_once_it_has_ended() -> None:
+def test_a_child_that_ends_a_moment_later_is_collected_once_it_has_ended(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
     """A child just killed may take a moment to end: it is looked at again, within a bound, and
-    collected when it has ended — not given up at the first look."""
-    child = subprocess.Popen(["/bin/sleep", "0.3"])
+    collected when it has ended — not given up at the first look.
+
+    **The clock of who collects is the test's** (M9.8): the child ends at its ninth second, which is
+    written here and not read from the bound, and from there on that clock stands still — the child
+    ends when it ends. A collector that never sleeps, or that blocks, is let out by the ceiling,
+    which says so."""
+    child = subprocess.Popen(["/bin/cat"], stdin=subprocess.PIPE)  # ends when its stdin does
+    held = child.stdin
+    assert held is not None
+    now, ninth, late = 0.0, 9.0, list[str]()
+
+    def slept(seconds: float) -> None:
+        nonlocal now
+        if now < ninth:
+            now += seconds
+            return
+        held.close()
+        time.sleep(0.01)
+
+    def let_out() -> None:
+        late.append("it did not come back by itself")
+        held.close()
+
+    ceiling = threading.Timer(CEILING, let_out)
+    monkeypatch.setattr(
+        browser_leftovers, "time", SimpleNamespace(monotonic=lambda: now, sleep=slept)
+    )
+    ceiling.start()
     try:
         collected([child.pid])
+        assert late == []
         with pytest.raises(ChildProcessError):
             os.waitpid(child.pid, os.WNOHANG)
+        assert now >= ninth, "the precondition: it was looked at while it was alive"
     finally:
+        ceiling.cancel()
         child.kill()  # a no-op once it is collected
         child.wait()
+        held.close()
 
 
 def test_a_process_that_is_not_a_child_of_the_worker_is_left_alone(

@@ -27,6 +27,7 @@ from ela.audit.verifier import AuditVerifier
 from ela.composition.errors import ConfigurationError
 from ela.composition.fences import (
     PACKAGE_SITES,
+    beginning,
     no_projects,
     project_ground,
     project_sessions,
@@ -72,8 +73,10 @@ from ela.executive import MAX_APPROVAL_TTL, Assignments, Executor, TaskRunner
 from ela.executive.pages import PageRoom
 from ela.executive.planner import Planner
 from ela.executive.projects import ProjectRoom
+from ela.executive.ringing import UserSeen
 from ela.executive.sessions import SessionRoom
 from ela.executive.spending import SpendingGate
+from ela.infrastructure.github import GitHubHost
 from ela.infrastructure.machine import (
     AccountChrome,
     Audition,
@@ -324,6 +327,9 @@ class Ela:
     taking: Callable[[ProjectId, str], str]
     """The command with which the user takes a commit of a project out of ELA (M14.7, ADR 0084
     §7)."""
+    beginning: Callable[[ProjectId, str, str, str], str]
+    """The command with which they put the commit it began from on a repository of GitHub, and on
+    which branch (M14.7, ADR 0085 §1)."""
     pages: PageRoom
     """The room of the pages a task keeps between two of its steps (M13.10, ADR 0065 §3): what
     the five tools of the two browsers leave and take, and what ``GET /browser`` says waits."""
@@ -349,6 +355,9 @@ class Ela:
     because the address a notification opens cannot be known before the sockets exist — and an ELA
     that never serves never rings (M12.5 dec. E).
     """
+    seen: UserSeen
+    """When the user last did something with ELA: the security of the API writes it, and who judges
+    whether the bell rings for a project reads it (M14.7, ADR 0084 §10)."""
     bell: Bell
     """How ELA reaches the user when they are not at the Mac (M12.5 dec. E; ADR 0043 §8).
 
@@ -1116,12 +1125,26 @@ async def build(
         # with none of what the lines above hand over — no gate, no gateway, no key.
         questions = SqlQuestionStore(database)
         of_projects = project_sessions(settings, stopping)
+        # The bell of the companion: built always, ready only when a topic is configured **and**
+        # the process has bound an address a phone can open (dec. E). Not behind a branch, so that
+        # ``/diagnostics`` can say which of the two is missing. Before the
+        # room of the projects, which rings it too (ADR 0084 §10).
+        rings: Ringing = bell or NtfyBell(
+            topic=settings.ntfy.ntfy_topic,
+            url=settings.ntfy.ntfy_url,
+            timeout=settings.ntfy.ntfy_timeout_seconds,
+        )
+        seen = UserSeen()
+        github = GitHubHost(settings.projects.github_token_file)
         # Every leg is a child task (ADR 0084 §6): the room is bound late, as the one above is, and
         # it shares the lock of ``run``.
         projects = ProjectRoom(
             sessions=of_projects,
             projects=SqlProjectStore(database),
             questions=questions,
+            approvals=approvals,
+            # GitHub (ADR 0085): the one object that reads the key, and only the room has it.
+            host=github,
             engine=engine,
             repository=repository,
             capabilities=capabilities,
@@ -1130,6 +1153,9 @@ async def build(
             ids=ids,
             running=running,
             ground=project_ground(settings, charge_reading(platform.system())),
+            bell=rings,
+            seen=seen,
+            stopping=stopping,
         )
         # The room of the pages a task keeps between two of its steps (M13.10, ADR 0065 §3):
         # before the tools, which are handed it, and receiving nothing after — it hears a task end
@@ -1141,6 +1167,8 @@ async def build(
             ends=engine.stop_signal,
             stopping=stopping,
             clock=clock,
+            # How long a yes lasts from its answer (M4.3b, ADR 0090): the executor's own, below.
+            authorization_ttl=settings.core.authorization_ttl,
             # The cap of a tenure held on a node (M13.11, S4; answer 292): the cap of a question.
             cap=MAX_APPROVAL_TTL,
         )
@@ -1231,14 +1259,6 @@ async def build(
             ttl=settings.core.assignment_ttl,
             cap=settings.core.assignment_cap,
         )
-        # The bell of the companion: built always, ready only when a topic is configured **and**
-        # the process has bound an address a phone can open (dec. E). Not behind a branch, so that
-        # ``/diagnostics`` can say which of the two is missing.
-        rings: Ringing = bell or NtfyBell(
-            topic=settings.ntfy.ntfy_topic,
-            url=settings.ntfy.ntfy_url,
-            timeout=settings.ntfy.ntfy_timeout_seconds,
-        )
         executor = Executor(
             registry=capabilities,
             tools=tools,
@@ -1265,6 +1285,9 @@ async def build(
             # the same tuple the Core's own tool is built with.
             browser_sites=settings.browser.sites,
             pages=pages,
+            # What a project asks is told by its own bell, which hears what the user wants of it
+            # (M14.7, ADR 0085 §2): the room knows whose task it is.
+            told_elsewhere=projects.tells,
         )
         # And it is alive: the local node *is* this process, so ELA can say so about itself
         # without claiming anything it does not know (§16). A node registered and never heard
@@ -1372,11 +1395,13 @@ async def build(
         no_projects=no_projects(of_projects),
         package_sites=PACKAGE_SITES,
         taking=taking(settings),
+        beginning=beginning(settings),
         pages=pages,
         agents=agents,
         planner=planner,
         assignments=assignments,
         bell=rings,
+        seen=seen,
         serving_at=rings.serving_at,
         captures=captures,
         context=context,

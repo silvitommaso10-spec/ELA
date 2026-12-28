@@ -25,28 +25,36 @@ __all__ = ["app"]
 app = typer.Typer(no_args_is_help=True, help="What a session on a project asks you (ADR 0083).")
 
 FRAME: Final = "the session that works on this project asks. ELA never asks for a password here"
-OF_ELA: Final = "ELA asks, about the work on this project. It never asks for a password here"
+OF_ELA: Final = (
+    "ELA asks, about the work on this project. A line with > is not its own: it comes from the "
+    "project, or from a session. ELA never asks for a password here"
+)
 NOTHING: Final = "no question is waiting"
 GIVEN: Final = "the work goes on when every question of its session has an answer"
 ONLY_YES: Final = ". Number 1 is the yes, and nothing else is: any other answer is work to do again"
 """Under what ELA asks: a yes that is not one costs the user a session and the same question."""
+TWO_WAYS: Final = ". What is not one of the two goes to the session, as a change to make"
+"""Under a question where ELA offers two ways on, and neither is a yes."""
 NOT_THE_YES: Final = (
     "these words are not the yes: they go to a session as something to do, and a question has one "
     "answer. The yes is `ela question answer {} 1`"
 )
 NOT_SENT: Final = "nothing was sent, and the question still waits"
+NOT_CALLED: Final = "no ring for this has reached you yet: ELA comes back to it at {}"
+"""Beside a question the user was not called for yet: when ELA looks at it again."""
 
 
-def _block(question: Mapping[str, Any]) -> str:
+def _block(question: Mapping[str, Any], hours: Mapping[str, str]) -> str:
     """One question. Every line of the session's has a bar before it, every choice is one line, and
     nothing in either moves the terminal: what a session writes cannot look like what ELA says."""
-    asked = fields(
-        [
-            ("question", str(question["id"])[:SHORT]),
-            ("project", question["project_id"]),
-            ("asked", question["created_at"]),
-        ]
-    )
+    rows = [
+        ("question", str(question["id"])[:SHORT]),
+        ("project", question["project_id"]),
+        ("asked", question["created_at"]),
+    ]
+    if question["project_id"] in hours:
+        rows.append(("bell", NOT_CALLED.format(hours[question["project_id"]])))
+    asked = fields(rows)
     text = "\n".join(f"  | {line}" for line in visible(question["text"], lines=True).split("\n"))
     choices = "".join(
         f"\n  {number}. {visible(' '.join(one.split()), lines=False)}"
@@ -60,14 +68,16 @@ def _how(question: Mapping[str, Any]) -> str:
     if not question["choices"]:
         return ""
     line = f"by its number, `ela question answer {str(question['id'])[:SHORT]} 1`, or in your words"
-    return f"\n\n{line}{ONLY_YES if question['by_ela'] else ''}"
+    if question["has_a_yes"]:
+        return f"\n\n{line}{ONLY_YES}"
+    return f"\n\n{line}{TWO_WAYS if question['by_ela'] else ''}"
 
 
 def _said(question: Mapping[str, Any], words: str) -> dict[str, str]:
     """What goes to ELA. Where the question has a yes and somebody is there, the two gestures are
     told apart here: the yes goes as one, and words are asked about first and go as words, so that
     ELA takes neither for the other."""
-    if not question["by_ela"] or not question["choices"] or not in_a_terminal():
+    if not question["has_a_yes"] or not in_a_terminal():
         return {"answer": words}
     bare = words.strip()
     if bare.rstrip(".)") == "1" or bare.strip(".").casefold() == question["choices"][0].casefold():
@@ -91,7 +101,7 @@ def questions(as_json: Json = False) -> None:
         f"  | {visible(one['why'], lines=False)}"
         for one in payload["unreadable"]
     ]
-    waiting = [_block(one) for one in payload["questions"]] or [NOTHING]
+    waiting = [_block(one, payload["hours"]) for one in payload["questions"]] or [NOTHING]
     emit(payload, as_json, "\n\n".join([*waiting, *lost]))
 
 

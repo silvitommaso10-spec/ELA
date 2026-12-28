@@ -23,7 +23,7 @@ from __future__ import annotations
 import json
 import re
 from collections.abc import Iterable
-from dataclasses import dataclass, field
+from dataclasses import dataclass
 from enum import StrEnum
 from pathlib import Path
 from typing import Final
@@ -58,12 +58,16 @@ class FenceKind(StrEnum):
     """Claude Code while the user logs in by hand: the head, plus the terminal and a listening
     socket on this Mac. No session ever has it."""
     HANDS = "hands"
-    """Every command of the session: the copy and a temporary folder, and no network but the trial
-    ports."""
+    """Every command of the session: the copy and a temporary folder, and no network. It reaches the
+    trial server while there is one, and listens nowhere."""
+    SERVER = "server"
+    """The trial server of the project: the hands, and the one port it listens on. A fence of its
+    own, so that ELA tells its processes from every other command, and ends them alone."""
     JUDGE = "judge"
     """Who reads the diff and says whether a stage is done: reads the copy and writes nothing."""
     PREVIEW = "preview"
-    """The browser that takes the pictures: reaches the trial ports and nothing else."""
+    """The browser that takes the pictures: it reads the copy and has no network, or reaches the
+    port of the trial server and reads no copy."""
     ARCHIVE = "archive"
     """The git of ELA: its private repository, and never the copy of the session."""
     FETCH = "fetch"
@@ -177,8 +181,10 @@ one would start with it."""
 _WITH_THE_PROXY: Final = frozenset({FenceKind.HEAD, FenceKind.LOGIN, FenceKind.FETCH})
 _MAY_HAVE_THE_PROXY: Final = _WITH_THE_PROXY | {FenceKind.ARCHIVE}
 _WITH_THE_STAND_IN: Final = frozenset({FenceKind.HEAD, FenceKind.LOGIN})
-_WITH_TRIAL_PORTS: Final = frozenset({FenceKind.HANDS, FenceKind.PREVIEW})
-_WITH_THE_TOOLCHAINS: Final = frozenset({FenceKind.HANDS, FenceKind.FETCH})
+_OF_THE_SESSION: Final = frozenset({FenceKind.HANDS, FenceKind.SERVER})
+"""Who runs what the session wrote, in the copy."""
+_WITH_TRIAL_PORTS: Final = _OF_THE_SESSION | {FenceKind.PREVIEW}
+_WITH_THE_TOOLCHAINS: Final = _OF_THE_SESSION | {FenceKind.FETCH}
 
 
 @dataclass(frozen=True, slots=True)
@@ -200,7 +206,8 @@ class Fence:
     """ELA's own places: shut whatever the rest says, but for what is named above."""
     homes: tuple[Path, ...] = HOMES
     copy: Path | None = None
-    """The hands': the repository they work in, whose ``.git`` they use and do not reconfigure."""
+    """The hands' and the server's: the repository they work in, whose ``.git`` they use and do not
+    reconfigure."""
     configuration: Path | None = None
     """The head's and the login's: the folder of Claude Code, whose settings no session writes."""
     stand_in: Path | None = None
@@ -208,11 +215,9 @@ class Fence:
     proxy: int | None = None
     """The port, on this Mac, of the proxy that is this fence's only way out."""
     trial_ports: tuple[int, ...] = ()
-    """The ports of a trial server: the hands listen there, the preview reaches them."""
+    """The port of a trial server: the server listens there, the hands and the preview reach it."""
     terminal: Path | None = None
     """The login's: the terminal the user types in."""
-    graphics: tuple[str, ...] = field(default=())
-    """The preview's: the classes of the graphics driver its browser may open."""
 
     def __post_init__(self) -> None:
         kind = self.kind
@@ -225,11 +230,11 @@ class Fence:
             *self.homes,
             *(one for one in (self.copy, self.configuration, self.stand_in, self.terminal) if one),
         ):
-            _refuse_an_unspeakable_path(path)
+            refuse_an_unspeakable_path(path)
         if not re.fullmatch(re.escape(f"{MARK_PREFIX}{kind}.") + "[0-9a-f]{32}", self.mark):
             raise ValueError(f"the mark of a {kind} fence is {MARK_PREFIX}{kind}.<32 hex digits>")
         for what, there, wanted, allowed in (
-            ("a copy", self.copy is not None, kind is FenceKind.HANDS, kind is FenceKind.HANDS),
+            ("a copy", self.copy is not None, kind in _OF_THE_SESSION, kind in _OF_THE_SESSION),
             (
                 "a configuration",
                 self.configuration is not None,
@@ -254,8 +259,12 @@ class Fence:
                 kind in _WITH_THE_PROXY,
                 kind in _MAY_HAVE_THE_PROXY,
             ),
-            ("trial ports", bool(self.trial_ports), False, kind in _WITH_TRIAL_PORTS),
-            ("graphics", bool(self.graphics), False, kind is FenceKind.PREVIEW),
+            (
+                "trial ports",
+                bool(self.trial_ports),
+                kind is FenceKind.SERVER,
+                kind in _WITH_TRIAL_PORTS,
+            ),
         ):
             if there and not allowed:
                 raise ValueError(f"a {kind} fence does not have {what}")
@@ -265,7 +274,7 @@ class Fence:
             raise ValueError("the copy is one of the folders the hands write")
 
 
-def _refuse_an_unspeakable_path(path: Path) -> None:
+def refuse_an_unspeakable_path(path: Path) -> None:
     """A path goes into the text of the profile: one that is not absolute, that climbs, or that
     holds a quote, a backslash, a control character or a «^» — which an expression of Seatbelt
     reads as «anything but» — is never written there."""
@@ -362,13 +371,23 @@ def _above_the_copy(copy: Path) -> str:
     return f"(allow file-test-existence {_expressions(*patterns)})"
 
 
+_BROWSER: Final = (
+    '(allow mach-register mach-lookup (global-name-regex #"^org[.]chromium[.]"))',
+    '(allow iokit-open-service (iokit-registry-entry-class "IOPMrootDomain"))',
+    '(allow iokit-open-user-client (iokit-user-client-class "RootDomainUserClient"))',
+)
+"""What Chromium needs to start, and no more: the names its own processes meet by, and the one
+service of the power of the Mac. Without either of the last two it dies before it opens a page, and
+with them it draws with no graphics driver at all (measured on 2026-12-26)."""
+
+
 def profile(fence: Fence) -> str:
     """The text of ``fence``, whole. The order is the meaning: what is allowed, then what is
     refused whatever was allowed, then the mark."""
     kind = fence.kind
     system = (*_SYSTEM, *_TOOLCHAINS) if kind in _WITH_THE_TOOLCHAINS else _SYSTEM
     own = _ARCHIVE_PROGRAMS if kind is FenceKind.ARCHIVE else ()
-    folders = _PROGRAMS if kind is FenceKind.HANDS else own
+    folders = _PROGRAMS if kind in _OF_THE_SESSION else own
     programs: tuple[object, ...] = fence.programs
     if kind is FenceKind.JUDGE:
         programs = (*programs, *_JUDGE_PROGRAMS)
@@ -415,18 +434,14 @@ def profile(fence: Fence) -> str:
         lines.append(
             f"(allow file-read* file-write-data file-ioctl {_names(('/dev/tty', fence.terminal))})"
         )
-    written = fence.writes if kind is FenceKind.HANDS else ()
+    written = fence.writes if kind in _OF_THE_SESSION else ()
     if folders or programs:
         lines.append(f"(allow process-exec* {_folders((*folders, *written))} {_names(programs)})")
     if stand_in:
         lines.append(f"(allow process-exec* {_names(stand_in)})")
     lines += _network(fence)
-    if fence.graphics:
-        lines.append(
-            "(allow iokit-open-user-client "
-            + " ".join(f"(iokit-user-client-class {_quoted(name)})" for name in fence.graphics)
-            + ")"
-        )
+    if kind is FenceKind.PREVIEW:
+        lines += _BROWSER
     if fence.writes:
         lines.append(f"(deny file-write* {_names(fence.writes)})")
     if fence.copy is not None:
@@ -446,6 +461,8 @@ def profile(fence: Fence) -> str:
     if fence.copy is not None:
         lines.append(_above_the_copy(fence.copy))
         lines.append(f"(deny process-exec* {_names(_NEVER)})")
+    # A list that denies the deletion of a file denies it to ELA too, that has to throw it away.
+    lines.append("(deny file-write-acl)")
     lines.append(f"(allow mach-lookup (global-name {_quoted(fence.mark)}))")
     return "\n".join(lines) + "\n"
 
@@ -459,16 +476,14 @@ def _network(fence: Fence) -> list[str]:
     if fence.proxy is not None:
         lines.append(f'(allow network-outbound (remote tcp "localhost:{fence.proxy}"))')
     for port in fence.trial_ports:
-        lines.append(f'(allow network-outbound (remote ip "localhost:{port}"))')
-        if fence.kind is FenceKind.HANDS:
-            lines.append(f'(allow network-bind network-inbound (local ip "localhost:{port}"))')
-    if fence.kind is FenceKind.HANDS:
+        lines.append(f'(allow network-outbound (remote tcp "localhost:{port}"))')
+        if fence.kind is FenceKind.SERVER:
+            lines.append(f'(allow network-bind network-inbound (local tcp "localhost:{port}"))')
+    if fence.kind in _OF_THE_SESSION:
         for folder in fence.writes:
             path = f"(subpath {_quoted(folder)})"
             lines.append(f"(allow network-bind (local unix-socket {path}))")
             lines.append(f"(allow network-outbound (remote unix-socket {path}))")
-    if fence.kind is FenceKind.PREVIEW:
-        lines.append('(allow mach-register mach-lookup (global-name-regex #"^org[.]chromium[.]"))')
     return lines
 
 

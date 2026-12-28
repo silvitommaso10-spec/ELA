@@ -123,17 +123,18 @@ def test_the_tools_are_the_ones_a_session_has() -> None:
     written = tools()
 
     assert set(written) == {gesture.name for gesture in (*GESTURES, ASK)}
-    assert {name for name, where in written.items() if where != "`hands`"} == {"fetch", "ask"}
-    assert written["fetch"] == "`fetch`"
+    elsewhere = {name: where for name, where in written.items() if where != "`hands`"}
+    assert elsewhere == {"start": "`server`", "fetch": "`fetch`", "ask": "nessun processo"}
 
 
 def test_the_codes_are_the_ones_of_the_port() -> None:
-    """And the ones ADR 0084 adds after them, each in one table only."""
+    """And the ones ADR 0084 and ADR 0085 add after them, each in one table only."""
     from ela.ports import PROJECT_CODES
     from tests.docs.test_adr_a_project_from_a_sentence import codes as codes_after
+    from tests.docs.test_adr_the_work_goes_to_github import codes as codes_of_github
 
-    assert codes() | codes_after() == PROJECT_CODES
-    assert not codes() & codes_after()
+    assert codes() | codes_after() | codes_of_github() == PROJECT_CODES
+    assert len(codes()) + len(codes_after()) + len(codes_of_github()) == len(PROJECT_CODES)
 
 
 def test_the_names_of_the_plans_are_the_ones_elа_takes() -> None:
@@ -222,7 +223,8 @@ def test_the_totals_are_the_ones_it_saw() -> None:
     assert "**ventidue**" in conseguenze and len(before_the_projects()) == 22
     assert "**sei**" in conseguenze and len(Kind) == 6
     assert "il sedicesimo di `CRITICAL_PACKAGES`" in prose(conseguenze)
-    assert len(packages.replace("\\\n", " ").split()) == 16
+    # The sixteenth as it saw them: the adapter of GitHub came after, with ADR 0085.
+    assert packages.replace("\\\n", " ").split()[15] == "ela.infrastructure.machine.fences"
 
 
 # ----------------------------------------------------------------------------------------
@@ -230,17 +232,16 @@ def test_the_totals_are_the_ones_it_saw() -> None:
 # ----------------------------------------------------------------------------------------
 
 
-def test_the_browser_of_the_pictures_has_a_fence_and_no_caller() -> None:
-    """The day the second half of the block gives it one, this ADR says so."""
-    fenced = {
-        str(path.relative_to(SRC))
-        for path in SRC.rglob("*.py")
-        if re.search(r"FenceKind\.PREVIEW\b", path.read_text(encoding="utf-8"))
-    }
+def test_only_the_server_and_the_login_listen_as_it_says() -> None:
+    """Read in the profiles themselves: a fence that may listen has the rule, and no other has."""
+    from ela.infrastructure.machine.fences.profile import FenceKind, profile
+    from tests.infrastructure.machine.fences.test_profile import fence
 
-    assert "**`preview` non ha un chiamante fino alla metà B**" in prose(section(1))
-    # The one that says what a fence is; whoever asks for one of a project asks the workshop.
-    assert fenced == {"infrastructure/machine/fences/profile.py"}
+    allowed = "(allow network-bind network-inbound (local "
+    listens = {kind.value for kind in FenceKind if allowed in profile(fence(kind))}
+
+    assert listens == {"login", "server"}
+    assert "**Il server ha un recinto e un marchio suoi, e solo lui ascolta**" in prose(section(1))
 
 
 def test_the_login_is_done_by_a_command_and_by_no_route() -> None:

@@ -6,6 +6,8 @@
   quella review. **La CI verde sui tre job** a `fa3377a` (giro 44077076515: `make check` su ubuntu e su macOS, la suite
   del nodo su Windows), e le liste dei saltati quelle dette in anticipo. **Le «Righe riviste» che questo ADR porta sono
   scritte**, con il marchio sulla riga «Stato:» degli ADR che rivede — ADR 0052 e ADR 0063.
+  **Rivista da ADR 0094 (M9.8)** il 2026-12-28: §2 e §5 — le ventidue attese sono pagate, `SlowEcho` fra loro, e il test
+  che le difendeva è girato (ADR 0094 §1, §4); §4 e §5 — ciò che M9.8 non paga è di M9.12 (ADR 0094 §3, §4).
 - **Data:** 2026-11-17
 - **Riferimenti spec:** §48, §51, §53
 - **Milestone:** [M9.5](../milestones/M9.5.md)
