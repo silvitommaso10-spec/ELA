@@ -544,14 +544,22 @@ def _upload_as_you(tmp_path: Path) -> Subject:
 def _guided(tmp_path: Path) -> Subject:
     world = guided_world()
     return Subject(
-        world.tool, world.decision, world.arguments, lambda: bool(world.session.launched)
+        world.tool,
+        world.decision,
+        world.arguments,
+        lambda: bool(world.session.launched),
+        named=world.named,
     )
 
 
 def _guided_as_you(tmp_path: Path) -> Subject:
     world = guided_world(kind=SESSION_AS_YOU)
     return Subject(
-        world.tool, world.decision, world.arguments, lambda: bool(world.session.launched)
+        world.tool,
+        world.decision,
+        world.arguments,
+        lambda: bool(world.session.launched),
+        named=world.named,
     )
 
 

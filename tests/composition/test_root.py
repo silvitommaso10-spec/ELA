@@ -142,6 +142,20 @@ async def test_the_durations_of_the_settings_reach_the_engine_and_the_executor(
         await ela.aclose()
 
 
+async def test_a_page_kept_for_a_yes_and_the_grant_of_that_yes_end_with_the_same_setting(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    """``ELA_AUTHORIZATION_TTL_SECONDS`` reaches the room of the pages and the executor (M4.3b,
+    ADR 0090; decision 377): the page a yes keeps ends when the grant of that yes will."""
+    ela = await built(monkeypatch, tmp_path, ELA_AUTHORIZATION_TTL_SECONDS="90")
+    try:
+        assert ela.settings.core.authorization_ttl == timedelta(seconds=90)
+        assert ela.pages._authorization_ttl == timedelta(seconds=90)  # noqa: SLF001
+        assert ela.executor._authorization_ttl == timedelta(seconds=90)  # noqa: SLF001
+    finally:
+        await ela.aclose()
+
+
 async def test_the_notes_scope_of_the_settings_reaches_the_catalogue(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:

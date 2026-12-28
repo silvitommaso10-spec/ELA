@@ -639,10 +639,11 @@ class Asked(BaseModel):
     """What leaves the machine, in the tool's sentence: the text of the pages goes to the model's
     provider (§57). Empty when the question is not about a session."""
     why: tuple[str, ...] | None = None
-    """Why ELA asks, policy by policy, for a capability a policy of §59 can cover (M13.12, ADR
-    0062; decision 8): the first reason of the one predicate, or «no policy of yours for …». Short
-    ids and numbers, never a site: above the ceiling of every surface. ``None`` for a capability no
-    policy can cover."""
+    """Why ELA asks. First, for any capability, that the yes this step was given has expired, and
+    how long it lasted (M4.3b, ADR 0090 §2); then policy by policy, for a capability a policy of
+    §59 can cover (M13.12, ADR 0062; decision 8): the first reason of the one predicate, or «no
+    policy of yours for …». Short ids and numbers, never a site: above the ceiling of every surface.
+    ``None`` when neither is there to say."""
 
 
 class ApprovalOut(BaseModel):

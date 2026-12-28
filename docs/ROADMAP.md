@@ -46,8 +46,8 @@ browser arriva sul PC.
 - `M13.17` — Implementata — I file di tutto il computer
 - `M9.5b` — Implementata — La suite in una sessione sua: un processo che la suite ferma non fa cadere il runner
 - `M13.17b` — Implementata — Un test di uno script non lancia un processo vero e non chiama un fornitore vero
-- `M13.11` — Proposta — Il browser sul PC: le capacità di M13.9 e M13.10 sul nodo Windows, e il verdetto che torna in busta
-- `M13.10c` — Proposta — Un sì non ancora speso chiudeva la pagina tenuta fra due step
+- `M13.11` — In corso — Il browser sul PC: le capacità di M13.9 e M13.10 sul nodo Windows, e il verdetto che torna in busta
+- `M13.10c` — Implementata — Un sì non ancora speso chiudeva la pagina tenuta fra due step
 - `M13.23` — Proposta — Le sessioni guidate su un nodo: `browser.guided` e `browser.guided_as_you`, e i loro figli, sul PC
 
 ***Annotato il 2026-11-27*** (decisione 146 del branch `m13.11-il-browser-sul-pc`): **`M9.5b` viene prima della chiusura
@@ -69,6 +69,11 @@ listino), **poi `M13.23`**: rivede l'annotazione del 2026-12-10, che metteva `M1
 PC, e una sessione guidata moltiplica le domande del nodo al Core, cioè proprio ciò che è da riparare; `M14.7` sta sul Mac e non ne
 dipende. **Il branch di `M14.7` nasce dalla punta finale di `m13.11-il-browser-sul-pc`**, non da `main`, e il suo merge viene dopo quello
 di `M13.11`.
+
+***Annotato il 2026-12-28*** (decisioni 373–375 dello stesso branch): **`M13.11` entra in `main` In corso** — il codice sì, la misura della
+domanda del nodo e la prova a mano sul PC no —, per decisione di Tommaso: la prova si fa dopo, da `main`, il 6 gennaio 2027 o il primo giorno
+con il PC, e non ferma il lavoro. Rivede l'annotazione del 2026-12-23, che voleva prima la misura, la riparazione e la prova.
+**`M13.10c` è fatta.** L'ordine non cambia; se `M13.23`, che moltiplica le domande del PC al Mac, debba aspettare la prova è da decidere.
 
 ### Tappa 4 — ELA lavora sul codice
 
@@ -256,11 +261,33 @@ Opus 5.6 e Sonnet 5.6, perché Tommaso vuole che ELA usi sempre i modelli nuovi.
 il 2027-01-21, dopo il merge di `M13.11`, da `main`**; se `M13.11` quel giorno non è in `main`, la rilettura si fa da sola su un branch
 `docs-`, e `M14.8` viene dopo.
 
+***Annotato il 2026-12-27*** (decisione 1 del branch `m9.8-le-attese`): **`M9.8` passa davanti**, perché due dei
+suoi test sono stati rossi per l'attesa che eredita — la regola del 2026-11-17, qui sopra —, tutti e due su macOS: nel giro
+48687338529, a `026ab69`, e nel giro 52134186879, a `3e740c6`, dove il test è rimasto appeso fino al limite del job. Quando si
+scrive il codice lo dice il suo documento.
+**Si registra fuori dalla fila `M9.12`**: la regola per le attese nuove, le letture dell'uscita prima dello stato e il costo dei
+test di M13.9. Si apre quando `M13.11` e `M14.7` sono in `main`.
+
+***Annotato il 2026-12-27*** (decisioni 7 e 16 del branch `m4.3b-un-si-che-scade`): si registra fuori dalla fila **`M4.3b`** — l'ora di
+un sì comincia quando lo step riparte e non dalla risposta, e un sì lasciato in coda vale anche dopo giorni. Tommaso, quel giorno: quando
+un sì è scaduto prima di essere usato, ELA glielo richiede. **In conto a `M16.2` e all'ELA per amici e parenti**: un sì non è legato al
+modello che la sua domanda nominava. `M4.3b` lo lega solo per le sessioni guidate del browser.
+
+***Annotato il 2026-12-28*** (decisione 43 dello stesso branch): **`M4.3b` è fatta**, con la prova a mano passata a `3c9735e`, e ADR 0090
+Accettata. **Resta in conto a `M16.2` e all'ELA per amici e parenti** ogni altro sì, che non è legato al modello che la sua domanda nominava.
+L'ordine non cambia.
+
+***Annotato il 2026-12-28*** (risposta 52 del branch `m9.8-le-attese`): **`M9.8` è fatta**, con ADR 0094 Accettata: le ventidue attese
+aspettano un evento, e un test della finestra che cade finisce e dice perché. **Ciò che non paga dei due debiti che aveva a carico è di
+`M9.12`**, che si apre quando `M13.11` e `M14.7` sono in `main`. L'ordine non cambia.
+
+- `M4.3b` — Implementata — Un sì che scade davvero
 - `M7.1b` — Implementata — Un test senza uno script sulla pila può aprire un socket verso il mondo
 - `M9.2` — Proposta — Le liste che restano scritte a mano
 - `M9.7` — Proposta — Ogni blocco della guida che mostra un'uscita della CLI è confrontato con la CLI
-- `M9.8` — Proposta — Le attese che nessun elenco conosceva
+- `M9.8` — Implementata — Le attese che nessun elenco conosceva
 - `M9.9` — Implementata — Il log dei lanci: un lancio del browser che non arriva dice dove si è fermato
+- `M9.12` — Proposta — La regola delle attese nuove, le letture dell'uscita, e il costo dei test di M13.9
 - `M10.3b` — Implementata — Una riga che `ela init` scrive, tolto il `#`, ferma l'avvio
 - `M13.3b` — Implementata — Un merge in main il cui titolo non comincia con Merge: il test non lo vede
 - `M13.4d` — Proposta — Lo shell del browser vuoto gira senza il sandbox di Chromium

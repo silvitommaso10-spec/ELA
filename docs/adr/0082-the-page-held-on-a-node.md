@@ -4,6 +4,8 @@
   318–322 del revisore), sul branch `m13.11-il-browser-sul-pc`. **Diventa Accettata con un commit suo, dopo la prova a mano passata
   sull'ultimo commit del branch** (217). Le sezioni arrivano con il codice che descrivono, una alla volta: ciò che è scritto qui è ciò che
   il codice del commit fa. La prima è la riparazione di [M13.10c](../milestones/M13.10c.md), che S4 vuole (319).
+  **Entra in `main` Proposta** (la 374, 2026-12-28): Tommaso ha rinviato la misura F e la prova a mano sul PC, e senza la prova passata non
+  diventa Accettata. La prova si fa da `main`, il 6 gennaio 2027 o il primo giorno con il PC ([M13.11](../milestones/M13.11.md), la 373).
 - **Data:** 2026-12-10
 - **Riferimenti spec:** §19, §29, §33, §65
 - **Milestone:** [M13.11](../milestones/M13.11.md), [M13.10c](../milestones/M13.10c.md)
@@ -23,8 +25,26 @@ domanda dello step che continua, poi il sì, poi il grant fino a che lo step gir
 Fino a M13.11 la stanza leggeva quella finestra come «il grant non c'è più» e chiudeva la pagina — sul Core oggi, e su un nodo avrebbe
 fatto fallire a caso lo step che continua —, contro ciò che ADR 0065 §3 dice («dopo il sì il grant finché lo step non gira»). **Ora la
 stanza legge il grant della domanda, e nessun altro**: il grant il cui `approval_id` è quello dell'ultima domanda dello step che continua.
-**Nessun grant: un sì non ancora speso**, che dura fino alla scadenza della sua domanda; **un grant revocato, o oltre la sua fine: una
-fine**. «Finito» vuol dire revocato o scaduto, **mai speso**: gli usi non si leggono. Il grant di una domanda di prima non conta.
+**Nessun grant: un sì non ancora speso**, che dura quanto durerà il suo grant, dalla risposta; **un grant revocato, o oltre la sua fine:
+una fine**. «Finito» vuol dire revocato o scaduto, **mai speso**: gli usi non si leggono. Il grant di una domanda di prima non conta.
+
+***Rivista il 2026-12-28*** (377): un sì non ancora speso durava «fino alla scadenza della sua domanda», un giorno. Da
+[ADR 0090](0090-a-yes-that-really-expires.md) §1 il grant scade a `responded_at + ttl` anche se nasce dopo, e oltre quell'istante la
+pagina aspettava un sì che non valeva più. **Ora la pagina si chiude lì.** La durata è `ELA_AUTHORIZATION_TTL_SECONDS`: la composizione dà
+lo stesso valore, `settings.core.authorization_ttl`, alla stanza e all'executor che farà il grant, e la stanza non ne ha uno suo — senza,
+non si costruisce —. **Vale nei due versi**: un sì dato poco prima della fine della sua domanda tiene la pagina oltre la domanda. Su un nodo il
+tetto della fine nominata (§2) resta.
+
+- **Uno step che continua una pagina, e il cui sì è scaduto, non viene richiesto: fallisce**, con `browser.no_page_to_continue`. La pagina
+  è finita con il sì, e su una pagina che non c'è non si chiede (§2). È l'eccezione alla domanda che torna di ADR 0090 §1.
+- **Se il `run` arriva dopo la fine del sì e prima che la stanza guardi l'orologio**, la stanza tiene ancora la pagina e il grant nasce già
+  scaduto: la domanda torna, e dice perché. Succede dopo un sonno del Mac, per un minuto al più, o con una durata sotto il minuto. **Una fine
+  passata non è una fine** (`ends_on`: nessuna), e la domanda nuova ha la sua durata intera (`_expiry`); la stanza ricomincia a tenere la
+  pagina con lei.
+- **Il nodo sa solo ciò che il suo ultimo rinnovo gli ha detto**: rinnova ogni metà di `seconds`, un minuto con i default, e alla fine che
+  conosce chiude senza richiedere (§2). Due casi, rari, in cui la stanza del Core tiene una pagina che il nodo ha già chiuso: un sì dato dopo
+  l'ultimo rinnovo prima della fine della domanda, e la domanda che torna dopo un sonno del Mac, quando il nodo sapeva già la fine del primo
+  sì. **Lo step parte, il sì si spende, e lo step fallisce** con `browser.no_page_to_continue`, senza aver agito. Non è riparato.
 
 ### 2. La pagina tenuta su un nodo (S4; 291–299, 318–320)
 
@@ -101,12 +121,16 @@ con la sezione di questo ADR a cui guardare.
 - **ADR 0039** §5 — il nodo tiene una fine sola, nominata dal Core come una durata (§2).
 - **ADR 0065** §3 — un sì non ancora speso non è una fine, e il grant che conta è quello della domanda (§1); la stanza tiene le pagine
   di un nodo, e «dov'è adesso», per un nodo, è «verificato dal nodo alla presa» (§2).
-- **ADR 0075** §6 — il rifiuto della catena di pagine cade; resta quello dei figli di una sessione (§2).
+- **ADR 0075** §2, §6 — la stanza di un nodo tiene le pagine, e il rifiuto della catena di pagine cade; resta quello dei figli di una
+  sessione (§2).
+- **ADR 0090** §1 — la domanda non torna per uno step che continua una pagina: la pagina finisce con il sì, e lo step fallisce (§1).
 
 ### Ciò che questo ADR dichiara e non risolve
 
-- **Un sì dato e mai speso** tiene la pagina fino alla scadenza della sua domanda — fino a un giorno, `DEFAULT_APPROVAL_TTL` —, come la
-  domanda stessa la teneva prima del sì.
+- **Un sì dato e mai speso** tiene la pagina finché vale — un'ora dalla risposta, con i default —. ***Rivista il 2026-12-28*** (377):
+  diceva fino alla scadenza della sua domanda, un giorno.
+- **La domanda che torna nella finestra di §1** può scadere dopo il tetto della pagina, se la prima accettazione è di quasi sette giorni
+  prima: un sì dato dopo il tetto trova la pagina finita, e lo step fallisce.
 - **Con il Core irraggiungibile la pagina resta aperta sul PC fino alla fine nominata**; con un Core ucciso, fino al suo ritorno o alla
   fine — sette giorni al più dalla prima accettazione, senza una domanda —. **Una chiusura decisa dal Core arriva alla pagina entro metà
   del TTL.** **Il segno del `204` arriva solo a un nodo che è nel long poll.**

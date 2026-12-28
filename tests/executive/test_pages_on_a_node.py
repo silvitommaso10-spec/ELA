@@ -11,6 +11,7 @@ and a step that continues on a page held nowhere fails before any question.
 
 from __future__ import annotations
 
+from datetime import datetime, timedelta
 from typing import Any
 
 from ela.devices import LOCAL_DEVICE_ID
@@ -554,3 +555,99 @@ async def test_without_a_room_or_a_plan_no_page_is_said() -> None:
 
     assert await w.executor.page_of(task.id) is None, "no room"
     assert await chained.executor.page_of(unplanned.id) is None, "no plan"
+
+
+# ----------------------------------------------------------------------------------------
+# A yes that lasts from its answer, and the page it keeps (M4.3b, ADR 0090; decision 377)
+# ----------------------------------------------------------------------------------------
+
+LASTS = timedelta(minutes=10)
+"""How long a yes lasts here: not the default, so that two durations that differ are seen."""
+
+
+async def asked_there(w: World) -> tuple[Any, Any, Any, Any, Any]:
+    """The act that continues on the node has asked, and waits: the task, its steps, the node, the
+    assignment that left the page, and the question."""
+    task, steps, remote, _ = await first_delivered(w)
+    left = (await w.assignments.standing(task.id, steps[0].id)).assignment
+    assert left is not None
+    run = await w.runner.run(task.id)
+    assert run.outcome is RunOutcome.WAITING_APPROVAL
+    return task, steps, remote, left, run.executions[-1].approval
+
+
+async def yes(w: World, task: Any, approval: Any) -> datetime:
+    await w.engine.approve(task.id, await w.answered(approval))
+    return w.now
+
+
+async def test_the_page_a_yes_keeps_ends_when_the_grant_the_run_writes_does() -> None:
+    """One duration for the two: before the ``run`` the room counts it from the answer, after the
+    ``run`` it reads the grant, and the two ends are one — by the executor that writes it."""
+    w = chained_world(asks=True, authorization_ttl=LASTS)
+    task, _, remote, _, approval = await asked_there(w)
+    w.clock.advance(timedelta(seconds=20))
+    answered = await yes(w, task, approval)
+    assert w.pages is not None
+    before = await w.pages.ends_on(task.id, remote.id)
+    w.clock.advance(timedelta(seconds=20))
+
+    run = await w.runner.run(task.id)
+
+    assert run.outcome is RunOutcome.ASSIGNED
+    (grant,) = [
+        one
+        for one in await w.store.for_capability(approval.capability_id)
+        if one.approval_id == approval.id
+    ]
+    assert before == grant.expires_at == answered + LASTS
+    assert await w.pages.ends_on(task.id, remote.id) == before
+
+
+async def test_a_yes_over_when_the_run_comes_finds_no_page_and_the_step_fails() -> None:
+    """The end of the yes let the page go — here the renewal of the node reads it —: the step that
+    continues has nothing to continue on, and **no question comes back**, as for any page that is
+    gone (291). For every other step an expired yes is asked again (ADR 0090 §1)."""
+    w = chained_world(asks=True, authorization_ttl=LASTS)
+    task, steps, remote, left, approval = await asked_there(w)
+    await yes(w, task, approval)
+    w.clock.advance(LASTS)
+    assert w.pages is not None and await w.pages.tenure(left.id) is None
+    await w.devices.heartbeat(remote.id)
+
+    run = await w.runner.run(task.id)
+
+    assert run.outcome is RunOutcome.FAILED
+    assert NO_PAGE_TO_CONTINUE in (run.reason or "")
+    assert await w.step_state(task.id, steps[1].id) is StepState.FAILED
+    assert [one.id for one in await w.approvals.for_task(task.id)] == [approval.id]
+
+
+async def test_a_grant_born_over_names_no_end_and_the_question_that_comes_back_keeps_its_ttl() -> (
+    None
+):
+    """**What** ``_expiry`` **answers with a grant that is born already over** (decision 377): the
+    ``run`` comes at the end of the yes, before the room looks at the clock. The room has the page
+    still, the grant it reads is past its end, and a past end is no end (``ends_on``: ``None``): the
+    question comes back, says why, and expires after its own TTL."""
+    from ela.executive import ASKED
+    from ela.executive.executor import DEFAULT_APPROVAL_TTL
+
+    w = chained_world(asks=True, authorization_ttl=LASTS)
+    task, _, remote, left, approval = await asked_there(w)
+    answered = await yes(w, task, approval)
+    w.clock.advance(LASTS)
+    await w.devices.heartbeat(remote.id)
+    assert w.pages is not None and await w.pages.keeps(task.id), "the room did not look yet"
+
+    run = await w.runner.run(task.id)
+
+    assert run.outcome is RunOutcome.WAITING_APPROVAL
+    again = run.executions[-1].approval
+    grant = run.executions[-1].authorization
+    assert grant is not None and grant.expires_at == answered + LASTS == w.now
+    assert again is not None and again.id != approval.id
+    assert list(again.metadata[ASKED]["why"])[0].startswith("you said yes to this step")
+    assert again.expires_at == w.now + DEFAULT_APPROVAL_TTL
+    # The room of the Core, and only it: the node may have closed the page already (ADR 0082 §1).
+    assert await w.pages.tenure(left.id) == again.expires_at

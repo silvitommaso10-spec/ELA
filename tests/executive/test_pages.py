@@ -12,6 +12,7 @@ import asyncio
 from collections.abc import Iterator
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta
+from typing import Final
 from uuid import UUID
 
 import pytest
@@ -50,6 +51,10 @@ from ela.testing.fakes import (
 ACT = CapabilityId("browser.act")
 READ = CapabilityId("browser.read")
 FIRST, SECOND, THIRD = (StepId(UUID(int=n)) for n in (101, 102, 103))
+YES: Final = timedelta(minutes=25)
+"""How long a yes lasts from its answer here: not the default hour, so that a room that read a
+duration of its own is seen."""
+INSTANT: Final = timedelta(microseconds=1)
 
 
 def step(number: StepId, capability: CapabilityId, *, continues: bool = False) -> TaskStep:
@@ -96,6 +101,7 @@ class World:
             ends=lambda task: self.ends.setdefault(task, asyncio.Event()),
             stopping=self.stopping,
             clock=self.clock,
+            authorization_ttl=YES,
             wait=self.wait,
         )
 
@@ -151,12 +157,20 @@ class World:
             approval.id, status=status, responded_by="tommaso", now=self.clock.now()
         )
 
+    async def yes(self, approval: Approval) -> datetime:
+        """Tommaso's yes to ``approval``, now: the instant of the answer."""
+        now = self.clock.now()
+        await self.approvals.respond(
+            approval.id, status=ApprovalStatus.GRANTED, responded_by="tommaso", now=now
+        )
+        return now
+
     async def granted(
         self, task: TaskId, number: StepId, *, seconds: int, approval: Approval | None = None
     ) -> Authorization:
         """The grant of a yes — of ``approval``, or of the last question of the step —, as the
         executor writes it at the run after the yes: its ``approval_id`` is the question's
-        (M13.10b: the room reads the grant of the question, and no other)."""
+        (M13.10c: the room reads the grant of the question, and no other)."""
         if approval is None:
             asked = [one for one in await self.approvals.for_task(task) if one.step_id == number]
             approval = max(asked, key=lambda one: one.created_at)
@@ -411,15 +425,19 @@ async def test_a_no_closes_the_page_at_once(world: World) -> None:
     assert world.waited == [], "nothing is waited for"
 
 
-async def test_a_yes_not_spent_yet_keeps_the_page_until_its_question_expires(world: World) -> None:
-    """**M13.10b** (answer 319; the adversary of S4 rewritten, 2): the grant of a yes is born at
+async def test_a_yes_not_spent_yet_keeps_the_page_until_the_yes_ends(world: World) -> None:
+    """**M13.10c** (answer 319; the adversary of S4 rewritten, 2): the grant of a yes is born at
     the run after the yes, and between ``ela task approve`` and ``ela task run`` there is none.
-    Until M13.10b the room read that as «the grant is gone» and closed the page — the test of this
+    Until M13.10c the room read that as «the grant is gone» and closed the page — the test of this
     name said ``test_a_yes_whose_grant_is_gone_closes_the_page`` and asserted it as wanted, against
-    ADR 0065 §3 («after the yes, the grant until the step runs»). **A yes not spent yet lasts until
-    its question expires.**"""
+    ADR 0065 §3 («after the yes, the grant until the step runs»).
+
+    **Rewritten on 2026-12-28** (decision 377): it said «until its question expires», a day, and
+    since M4.3b (ADR 0090) the yes lasts :data:`YES` from the answer, whenever the run comes."""
     task = await world.task(1, step(FIRST, READ), step(SECOND, ACT, continues=True))
-    asked = await world.asked(task, SECOND, ApprovalStatus.GRANTED, seconds=600)
+    asked = await world.asked(task, SECOND, ApprovalStatus.PENDING, seconds=86_400)
+    world.clock.advance(timedelta(minutes=10))  # it is the answer that starts it, not the question
+    answered = await world.yes(asked)
     page = await world.page()
 
     await world.room.leave(task, FIRST, page, world.browser, profile=False)
@@ -427,21 +445,53 @@ async def test_a_yes_not_spent_yet_keeps_the_page_until_its_question_expires(wor
 
     assert world.browser.closed == []
     assert await world.room.waiting() == (
-        WaitingPage(task=task, profile=False, until=asked.expires_at),
+        WaitingPage(task=task, profile=False, until=answered + YES),
     )
 
 
-async def test_a_yes_not_spent_closes_the_page_when_its_question_expires(world: World) -> None:
+async def test_a_yes_not_spent_closes_the_page_at_its_last_instant_and_not_before(
+    world: World,
+) -> None:
+    """The bound is the Guardian's, closed: an instant before the end the yes is good and the page
+    is there, at the end the yes is over and the page is closed — a day before its question would
+    have expired (rewritten on 2026-12-28, decision 377)."""
     task = await world.task(1, step(FIRST, READ), step(SECOND, ACT, continues=True))
-    asked = await world.asked(task, SECOND, ApprovalStatus.GRANTED, seconds=90)
+    await world.yes(await world.asked(task, SECOND, ApprovalStatus.PENDING, seconds=86_400))
     page = await world.page()
-    world.ticking = True
+    await world.room.leave(task, FIRST, page, world.browser, profile=False)
+    await settled()
+
+    world.clock.advance(YES - INSTANT)
+    world.minute.set()
+    await settled()
+    before = list(world.browser.closed)
+    world.clock.advance(INSTANT)
+    world.minute.set()
+    await settled()
+
+    assert before == []
+    assert world.waited == [WATCH_SECONDS, INSTANT.total_seconds()]
+    assert world.browser.closed == [page]
+
+
+async def test_a_yes_in_the_last_minute_of_its_question_keeps_the_page_past_the_question(
+    world: World,
+) -> None:
+    """The other way round: the yes lasts from its answer, and a question about to expire does not
+    shorten it — the step may still run, on the page it was asked about."""
+    task = await world.task(1, step(FIRST, READ), step(SECOND, ACT, continues=True))
+    asked = await world.asked(task, SECOND, ApprovalStatus.PENDING, seconds=600)
+    world.clock.advance(timedelta(seconds=599))
+    answered = await world.yes(asked)
+    page = await world.page()
 
     await world.room.leave(task, FIRST, page, world.browser, profile=False)
     await settled()
 
-    assert world.browser.closed == [page]
-    assert asked.expires_at is not None and world.clock.now() >= asked.expires_at
+    assert asked.expires_at is not None and answered + YES > asked.expires_at
+    assert await world.room.waiting() == (
+        WaitingPage(task=task, profile=False, until=answered + YES),
+    )
 
 
 async def test_a_yes_whose_grant_is_revoked_closes_the_page(world: World) -> None:
@@ -474,8 +524,9 @@ async def test_a_second_question_counts_its_own_grant_and_not_the_first_one_s(
     await world.room.leave(task, FIRST, page, world.browser, profile=False)
     await settled()
 
+    assert second.responded_at is not None
     assert await world.room.waiting() == (
-        WaitingPage(task=task, profile=False, until=second.expires_at),
+        WaitingPage(task=task, profile=False, until=second.responded_at + YES),
     )
 
 
@@ -697,6 +748,24 @@ async def test_a_tenure_whose_end_passed_is_over_at_the_renewal(world: World) ->
     await held(world, task)
     world.clock.advance(timedelta(seconds=61))
 
+    assert await world.room.tenure(LEFT) is None
+    assert not await world.room.keeps(task)
+
+
+async def test_after_the_yes_the_end_named_to_a_node_is_the_end_of_the_yes(world: World) -> None:
+    """The same end on a node (M4.3b; decision 377): the renewal names it up to the last instant,
+    and at the last instant the tenure is over."""
+    task = await world.task(1, step(FIRST, READ), step(SECOND, ACT, continues=True))
+    asked = await world.asked(task, SECOND, ApprovalStatus.PENDING, seconds=86_400)
+    assert await held(world, task) == asked.expires_at
+    answered = await world.yes(asked)
+
+    world.clock.advance(YES - INSTANT)
+    before = await world.room.tenure(LEFT), await world.room.ends_on(task, PC)
+    world.clock.advance(INSTANT)
+
+    assert before == (answered + YES, answered + YES)
+    assert await world.room.ends_on(task, PC) is None
     assert await world.room.tenure(LEFT) is None
     assert not await world.room.keeps(task)
 

@@ -12,10 +12,11 @@ The room is the one place that holds such a page, and the one that closes it:
   the plan, which the step does not write —, and hands it to that step, on the same browser;
 * it closes it when the task ends (the engine's stop of the task, which it raises for every end,
   heard here without anybody calling), when the same task opens another page, and when what the
-  task waits for is over: the question of the next step until it is answered, then the grant of
-  the yes until the step runs (decision 26 of the review of its SPEC). The clock is the one of the
-  vault's keeper: a wait a minute at a time that asks the clock, never the time of the loop, which
-  stands still while the machine sleeps;
+  task waits for is over: the question of the next step until it is answered, then the yes for as
+  long as it lasts from its answer (M4.3b, ADR 0090) — before the step is run again, when there is
+  no grant yet, and after, by the grant (decision 26 of the review of its SPEC). The clock is the
+  one of the vault's keeper: a wait a minute at a time that asks the clock, never the time of the
+  loop, which stands still while the machine sleeps;
 * at ELA's stop the browsers close every page themselves (ADR 0038 §11): the room forgets.
 
 **Since M13.11, the pages held on a node** (S4; ADR 0082): a node delivers a step with the page
@@ -129,8 +130,11 @@ class PageRoom:
     """Implements :class:`~ela.ports.TaskPages`.
 
     ``ends`` is the engine's stop of a task (``TaskEngine.stop_signal``), raised when the task
-    reaches a final state; ``stopping`` is ELA's. ``wait`` is how a minute is waited for — a
-    sleep, and an event in a test.
+    reaches a final state; ``stopping`` is ELA's. ``authorization_ttl`` is how long a yes lasts
+    from its answer, **the executor's own** (``ELA_AUTHORIZATION_TTL_SECONDS``): the grant of a yes
+    is born at the ``run`` after it, and until then the room counts what that grant will say. It has
+    no default: one that forgot to hand it over would close a page by an hour of its own. ``wait``
+    is how a minute is waited for — a sleep, and an event in a test.
     """
 
     def __init__(
@@ -142,9 +146,11 @@ class PageRoom:
         ends: Callable[[TaskId], asyncio.Event],
         stopping: asyncio.Event,
         clock: Clock,
+        authorization_ttl: timedelta,
         wait: Wait = asyncio.sleep,
         cap: timedelta = TENURE_CAP,
     ) -> None:
+        self._authorization_ttl = authorization_ttl
         self._cap = cap
         self._repository = repository
         self._approvals = approvals
@@ -374,9 +380,9 @@ class PageRoom:
 
     async def _until(self, kept: _Kept) -> datetime | _Now | None:
         """The end of what the task waits for, read now: the question of the step that continues
-        until it is answered, then the grant of the yes; :data:`NOW` once it is over — a no, a
-        question that expired, a grant revoked or gone —; ``None`` while nothing that ends is
-        awaited: no question asked yet, or a step that asks none."""
+        until it is answered, then the yes, for as long as it lasts from the answer; :data:`NOW`
+        once it is over — a no, a question that expired, a grant revoked —; ``None`` while nothing
+        that ends is awaited: no question asked yet, or a step that asks none."""
         asked = [
             one for one in await self._approvals.for_task(kept.task) if one.step_id == kept.step
         ]
@@ -387,18 +393,21 @@ class PageRoom:
             return last.expires_at
         if last.status is not ApprovalStatus.GRANTED:
             return NOW
-        # **The grant of this question, and no other** (M13.10b; answer 319; the adversary of S4
+        # **The grant of this question, and no other** (M13.10c; answer 319; the adversary of S4
         # after 322, 5): the grant of a yes is born at the run after the yes, so a question
-        # GRANTED with no grant is **a yes not spent yet** — it lasts until the question expires —;
-        # a grant that is there and revoked, or past its end, is over. «Over» is never «spent»:
-        # the uses are not read. Until M13.10b a yes not spent yet closed the page.
+        # GRANTED with no grant is **a yes not spent yet**; a grant that is there and revoked, or
+        # past its end, is over. «Over» is never «spent»: the uses are not read. Until M13.10c a
+        # yes not spent yet closed the page.
         grants = [
             one
             for one in await self._authorizations.for_capability(last.capability_id)
             if one.approval_id == last.id
         ]
         if not grants:
-            return NOW if last.expires_at is None else last.expires_at
+            # **It lasts what its grant will** (M4.3b, ADR 0090 §1; decision 377): from the answer,
+            # and never to the end of the question, which it may come before or after.
+            assert last.responded_at is not None  # a store writes it with the answer
+            return last.responded_at + self._authorization_ttl
         if any(one.revoked_at is not None for one in grants):
             return NOW
         if any(one.expires_at is None for one in grants):

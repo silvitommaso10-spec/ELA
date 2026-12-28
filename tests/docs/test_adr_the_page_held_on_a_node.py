@@ -20,7 +20,7 @@ ROOT: Final = Path(__file__).resolve().parents[2]
 ADRS: Final = ROOT / "docs" / "adr"
 ADR_PATH: Final = ADRS / "0082-the-page-held-on-a-node.md"
 REVISED_MARK: Final = "**Rivista da ADR 0082 (M13.11)**"
-REVISED: Final[frozenset[str]] = frozenset({"0017", "0019", "0038", "0039", "0065", "0075"})
+REVISED: Final[frozenset[str]] = frozenset({"0017", "0019", "0038", "0039", "0065", "0075", "0090"})
 TOOLS_TABLE: Final = "I codici che i tool aggiungono a quelli che gli ADR di prima scrivono:"
 ADDED_ROW: Final = re.compile(r"^\| `([a-z_.]+)` \| (.+) \|$", re.M)
 
@@ -59,12 +59,18 @@ def test_the_adrs_it_revises_say_so_on_their_state_line_and_no_other_does() -> N
 
 
 def test_its_first_section_is_the_repair_of_m13_10c() -> None:
-    """§1: the grant of the question, by its ``approval_id``; a yes not spent yet lasts until the
-    question expires — the room's own code says the same words."""
+    """§1: the grant of the question, by its ``approval_id``; a yes not spent yet lasts what its
+    grant will, from the answer (377; ADR 0090), by the duration the composition gives the two —
+    the room's own code says the same words."""
     source = (ROOT / "src" / "ela" / "executive" / "pages.py").read_text(encoding="utf-8")
+    root = (ROOT / "src" / "ela" / "composition" / "root.py").read_text(encoding="utf-8")
     milestone = (ROOT / "docs" / "milestones" / "M13.10c.md").read_text(encoding="utf-8")
 
     assert "`approval_id`" in adr_text() and "one.approval_id == last.id" in source
+    assert "`responded_at + ttl`" in adr_text()
+    assert "return last.responded_at + self._authorization_ttl" in source
+    assert "`settings.core.authorization_ttl`" in adr_text()
+    assert root.count("authorization_ttl=settings.core.authorization_ttl,") == 2
     assert "M13.10c" in adr_text() and "ADR 0082" in milestone
 
 
