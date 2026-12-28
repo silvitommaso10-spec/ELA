@@ -421,6 +421,11 @@ async def test_a_cancelled_run_kills_the_group_and_goes_away(
 # ----------------------------------------------------------------------------------------
 
 
+HELD = GUARD + CEILING
+"""How long a run is waited for whose launch the test holds: the hold has its own guard, and it is
+inside this wait. A deadlock guard too: a green test is over in a fraction of a second."""
+
+
 def at_the_launch(
     monkeypatch: pytest.MonkeyPatch, then: Callable[[], None]
 ) -> list[subprocess.Popen[bytes]]:
@@ -473,7 +478,7 @@ async def over(running: asyncio.Task[Any], leftovers: list[int]) -> None:
     await ended("the run", running)
 
 
-@pytest.mark.parametrize("turns", range(8))
+@pytest.mark.parametrize("turns", range(10))
 async def test_a_run_cancelled_while_its_program_starts_leaves_nothing_alive(
     launcher: ProcessGroupLauncher,
     tmp_path: Path,
@@ -496,7 +501,7 @@ async def test_a_run_cancelled_while_its_program_starts_leaves_nothing_alive(
         launcher.run(command(*python(grandchild(pids)), folder=tmp_path), FakeStop())
     )
     try:
-        await asyncio.wait({running}, timeout=CEILING)
+        await asyncio.wait({running}, timeout=HELD)
         assert running.done(), "the cancelled run never came back"
         child, grand = leftovers
         assert gone(child), "the group outlived the cancelled run"
@@ -533,7 +538,7 @@ async def test_a_run_cancelled_while_it_starts_closes_the_pipes_an_escaped_grand
         launcher.run(command(*python(escaping), folder=tmp_path), FakeStop())
     )
     try:
-        await asyncio.wait({running}, timeout=CEILING)
+        await asyncio.wait({running}, timeout=HELD)
         assert running.done(), "the cancelled run never came back"
         child, escaped = leftovers
         assert running.cancelled()
@@ -544,6 +549,40 @@ async def test_a_run_cancelled_while_it_starts_closes_the_pipes_an_escaped_grand
         async with asyncio.timeout(CEILING):
             while not (program.stdout.closed and program.stderr.closed):
                 await asyncio.sleep(0)
+    finally:
+        await over(running, leftovers)
+
+
+async def test_a_run_cancelled_while_it_starts_gives_its_program_the_breath(
+    launcher: ProcessGroupLauncher,
+    tmp_path: Path,
+    leftovers: list[int],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Stopped like any other: ``SIGTERM`` first, and then the time its command gives it to put
+    away what it was doing. The program holds the signal until it waits for it: none is lost."""
+    pids, put_away = tmp_path / "pids", tmp_path / "riposto"
+    tidy = f"""
+        import os, pathlib, signal, time
+        signal.pthread_sigmask(signal.SIG_BLOCK, {{signal.SIGTERM}})
+        pathlib.Path({str(pids)!r}).write_text(f"{{os.getpid()}} {{os.getpid()}}")
+        signal.sigwait({{signal.SIGTERM}})
+        time.sleep(0.2)
+        pathlib.Path({str(put_away)!r}).write_text("x")
+    """
+
+    def there() -> None:
+        leftovers.extend(said_by(pids))
+        cancel_after(0, lambda: running)
+
+    at_the_launch(monkeypatch, there)
+    running = asyncio.create_task(
+        launcher.run(command(*python(tidy), folder=tmp_path, grace=GUARD), FakeStop())
+    )
+    try:
+        await asyncio.wait({running}, timeout=HELD)
+        assert running.cancelled()
+        assert put_away.exists(), "the program was killed before its breath was over"
     finally:
         await over(running, leftovers)
 
