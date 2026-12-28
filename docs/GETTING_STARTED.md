@@ -3204,7 +3204,7 @@ e il telefono **non** suona. Poi riaccendi ELA com'era.
 
 ### 9. Il PC sul branch: la ruota che niente lancia
 
-Il browser non va sul PC, ma **la ruota di Playwright sì** — con un `node.exe` dentro — a ogni
+Il browser non va sul PC — fino a M13.11, che ce lo porta —, ma **la ruota di Playwright sì** — con un `node.exe` dentro — a ogni
 `uv sync`, e il processo del nodo importa l'adapter del browser senza costruirlo. Che lo Smart App
 Control lasci stare il nodo è un fatto del PC, e si prova qui, **prima del merge**. Il `.env` del PC
 **resta com'è**: il nodo non legge né chiede `ELA_BROWSER_SITES`.
@@ -9578,6 +9578,23 @@ uv run python scripts/prova_m13_11.py --dal-passo 7
 
 I controlli a macchina del passo 1 girano sempre; il file dice da quale passo è partito, e che i passi prima non ci sono.
 
+***Dal 2026-12-28***, **prima di lanciare lo script porta il Mac su `main`**, un comando per volta, e poi riavvia `ela serve`: lo script
+guarda che il Mac sia uguale al suo branch su `origin`, e non quale branch sia. Il Mac e il PC vanno sullo stesso commit.
+
+```
+git switch main
+```
+
+```
+git pull --ff-only
+```
+
+```
+uv sync --locked
+```
+
+Poi la prova:
+
 ```
 uv run python scripts/prova_m13_11.py
 ```
@@ -9643,8 +9660,8 @@ La riga dell'avvio del nodo dice il Chrome trovato, con la sua versione e il suo
 La riga non dice il nome del nodo — lo dice in una riga sua solo quando l'ha adattato dal nome della macchina (312) — né elenca i tool:
 il nome e `browser-read` lo script li legge dal registro dei dispositivi, qui sotto (348).
 
-Poi lo script controlla, e stampa **PASSATO** per ciascuno: il Mac è sull'ultimo commit del branch su `origin` — dal 2026-12-28 `main` —,
-con l'albero pulito; ELA risponde; **il PC è un nodo che dichiara `browser-read`** — lo dichiara solo il codice di M13.11 —, letto dal
+Poi lo script controlla, e stampa **PASSATO** per ciascuno: il Mac è sull'ultimo commit del suo branch su `origin`,
+con l'albero pulito — che quel branch sia `main` lo guardi tu —; ELA risponde; **il PC è un nodo che dichiara `browser-read`** — lo dichiara solo il codice di M13.11 —, letto dal
 registro dei dispositivi; **nessuna policy viva** di una capability del browser, letta dall'API. **Se qualcosa manca, il passo 1 è SALTATO** con ciò
 che manca, e lo script si ferma lì.
 

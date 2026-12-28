@@ -32,14 +32,19 @@ una fine**. «Finito» vuol dire revocato o scaduto, **mai speso**: gli usi non 
 [ADR 0090](0090-a-yes-that-really-expires.md) §1 il grant scade a `responded_at + ttl` anche se nasce dopo, e oltre quell'istante la
 pagina aspettava un sì che non valeva più. **Ora la pagina si chiude lì.** La durata è `ELA_AUTHORIZATION_TTL_SECONDS`: la composizione dà
 lo stesso valore, `settings.core.authorization_ttl`, alla stanza e all'executor che farà il grant, e la stanza non ne ha uno suo — senza,
-non si costruisce —. **Vale nei due versi**: un sì dato nell'ultimo minuto della sua domanda tiene la pagina oltre la domanda. Su un nodo il
+non si costruisce —. **Vale nei due versi**: un sì dato poco prima della fine della sua domanda tiene la pagina oltre la domanda. Su un nodo il
 tetto della fine nominata (§2) resta.
 
 - **Uno step che continua una pagina, e il cui sì è scaduto, non viene richiesto: fallisce**, con `browser.no_page_to_continue`. La pagina
   è finita con il sì, e su una pagina che non c'è non si chiede (§2). È l'eccezione alla domanda che torna di ADR 0090 §1.
 - **Se il `run` arriva dopo la fine del sì e prima che la stanza guardi l'orologio**, la stanza tiene ancora la pagina e il grant nasce già
   scaduto: la domanda torna, e dice perché. Succede dopo un sonno del Mac, per un minuto al più, o con una durata sotto il minuto. **Una fine
-  passata non è una fine** (`ends_on`: nessuna), e la domanda nuova ha la sua durata intera (`_expiry`); la pagina ricomincia a durare con lei.
+  passata non è una fine** (`ends_on`: nessuna), e la domanda nuova ha la sua durata intera (`_expiry`); la stanza ricomincia a tenere la
+  pagina con lei.
+- **Il nodo sa solo ciò che il suo ultimo rinnovo gli ha detto**: rinnova ogni metà di `seconds`, un minuto con i default, e alla fine che
+  conosce chiude senza richiedere (§2). Due casi, rari, in cui la stanza del Core tiene una pagina che il nodo ha già chiuso: un sì dato dopo
+  l'ultimo rinnovo prima della fine della domanda, e la domanda che torna dopo un sonno del Mac, quando il nodo sapeva già la fine del primo
+  sì. **Lo step parte, il sì si spende, e lo step fallisce** con `browser.no_page_to_continue`, senza aver agito. Non è riparato.
 
 ### 2. La pagina tenuta su un nodo (S4; 291–299, 318–320)
 
@@ -116,7 +121,8 @@ con la sezione di questo ADR a cui guardare.
 - **ADR 0039** §5 — il nodo tiene una fine sola, nominata dal Core come una durata (§2).
 - **ADR 0065** §3 — un sì non ancora speso non è una fine, e il grant che conta è quello della domanda (§1); la stanza tiene le pagine
   di un nodo, e «dov'è adesso», per un nodo, è «verificato dal nodo alla presa» (§2).
-- **ADR 0075** §6 — il rifiuto della catena di pagine cade; resta quello dei figli di una sessione (§2).
+- **ADR 0075** §2, §6 — la stanza di un nodo tiene le pagine, e il rifiuto della catena di pagine cade; resta quello dei figli di una
+  sessione (§2).
 - **ADR 0090** §1 — la domanda non torna per uno step che continua una pagina: la pagina finisce con il sì, e lo step fallisce (§1).
 
 ### Ciò che questo ADR dichiara e non risolve

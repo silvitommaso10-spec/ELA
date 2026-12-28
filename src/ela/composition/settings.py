@@ -970,7 +970,8 @@ class NodeSettings(BaseSettings):
     the user writes once, on that machine** — the browser on a machine is turned on there, by
     whoever uses it. Without it the node builds none, and ``ela node run`` says so in one line;
     with it, the node builds ``browser.read`` and ``browser.act`` if the browser is there at
-    start-up — on Windows the installed Chrome, elsewhere the browser of the lock. And before it,
+    start-up — on Windows the installed Chrome, elsewhere the browser of the lock —, and on Windows,
+    with ``ELA_BROWSER_PROFILE_DIR``, the two with your accounts (ADR 0079). And before it,
     the privacy of the task: a step goes to a node only from a task that declares it may
     travel."""
 

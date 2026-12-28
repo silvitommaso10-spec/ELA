@@ -262,7 +262,8 @@ una prova. È successo il 2026-09-21, ed è il motivo per cui questa riga esiste
   toccavano. Con **M13.4** (2026-09-30, ADR 0052) usa un browser — il Chrome Headless Shell della
   versione del lock, con un profilo vuoto per ogni step —: `browser.read` legge una pagina dei siti che
   l'utente dichiara, `ELA_BROWSER_SITES`, e `browser.act` riempie campi e clicca sul sito della
-  domanda, con un sì a ogni uso; il verifier guarda la pagina, e il browser non viaggia. Restano
+  domanda, con un sì a ogni uso; il verifier guarda la pagina, e il browser non viaggia (***annotato il 2026-12-28***: da M13.11 quattro
+  azioni del browser possono girare su un nodo Windows; la prova sul PC resta da fare). Restano
   aperte **M13.5** (il computer control), **M13.6** (il
   ripiazzamento, fuori dalla fila), **M13.7** (il terminale su un nodo) e **M13.8** (un file che vive
   su una macchina), più una riparazione, **M13.1c** (un diniego o un fallimento senza il suo perché in

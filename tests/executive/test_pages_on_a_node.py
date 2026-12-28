@@ -649,4 +649,5 @@ async def test_a_grant_born_over_names_no_end_and_the_question_that_comes_back_k
     assert again is not None and again.id != approval.id
     assert list(again.metadata[ASKED]["why"])[0].startswith("you said yes to this step")
     assert again.expires_at == w.now + DEFAULT_APPROVAL_TTL
-    assert await w.pages.tenure(left.id) == again.expires_at, "the page waits for the new question"
+    # The room of the Core, and only it: the node may have closed the page already (ADR 0082 §1).
+    assert await w.pages.tenure(left.id) == again.expires_at

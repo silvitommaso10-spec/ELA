@@ -72,8 +72,8 @@ di `M13.11`.
 
 ***Annotato il 2026-12-28*** (decisioni 373–375 dello stesso branch): **`M13.11` entra in `main` In corso** — il codice sì, la misura della
 domanda del nodo e la prova a mano sul PC no —, per decisione di Tommaso: la prova si fa dopo, da `main`, il 6 gennaio 2027 o il primo giorno
-con il PC, e non ferma le milestone dopo. Rivede l'annotazione del 2026-12-23, che voleva prima la misura, la riparazione e la prova.
-**`M13.10c` è fatta.** L'ordine non cambia.
+con il PC, e non ferma il lavoro. Rivede l'annotazione del 2026-12-23, che voleva prima la misura, la riparazione e la prova.
+**`M13.10c` è fatta.** L'ordine non cambia; se `M13.23`, che moltiplica le domande del PC al Mac, debba aspettare la prova è da decidere.
 
 ### Tappa 4 — ELA lavora sul codice
 
