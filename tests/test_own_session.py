@@ -36,7 +36,7 @@ from pathlib import Path
 import pytest
 
 from tests import machines, own_session
-from tests.a_signal_already_there import born_ignoring, told_before_it_waits, written
+from tests.a_signal_already_there import told_at_the_door, told_before_it_waits
 from tests.awaited import first
 from tests.conftest import pytest_configure, the_session_of_the_suite
 
@@ -243,19 +243,16 @@ async def test_the_command_of_these_tests_told_before_its_wait_begins_says_it_an
 
 @posix
 @pytest.mark.parametrize("name", own_session.PASSED_ON)
-async def test_the_command_of_these_tests_born_ignoring_a_signal_says_it_and_leaves(
+async def test_the_command_of_these_tests_told_at_the_door_of_its_wait_says_it_and_leaves(
     tmp_path: Path, name: str
 ) -> None:
-    """What is ignored is inherited, and is thrown away even where it is blocked: the command takes
-    it back. Told once it is ready, and not before."""
+    """It blocks its signals by itself, and takes back one its parent ignored."""
     script, record = tmp_path / "child.py", tmp_path / "record.txt"
     script.write_text(CHILD, encoding="utf-8")
     number = getattr(signal, name)
 
-    async with born_ignoring(script, number, str(record), "child", name) as process:
-        await first(written(record), "a command that says it is ready")
-        process.send_signal(number)
-        code = await first(process.wait(), f"the end of a command told {name}")
+    async with told_at_the_door(script, number, str(record), "child", name) as process:
+        code = await first(process.wait(), f"the end of a command told {name} at its door")
 
     assert code == 0
     assert record.read_text(encoding="utf-8").splitlines()[1:] == [f"child {name}"]

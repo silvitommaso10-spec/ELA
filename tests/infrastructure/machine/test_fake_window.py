@@ -13,8 +13,10 @@ import json
 import signal
 from pathlib import Path
 
+import pytest
+
 from tests import machines
-from tests.a_signal_already_there import born_ignoring, told_before_it_waits, written
+from tests.a_signal_already_there import told_at_the_door, told_before_it_waits
 from tests.awaited import first
 
 pytestmark = machines.needs(machines.POSIX, why="a signal that is blocked and taken is POSIX's")
@@ -43,13 +45,22 @@ async def test_told_to_end_before_its_wait_begins_it_ends(tmp_path: Path) -> Non
     assert (tmp_path / "launched.jsonl").exists(), "it had said it was ready"
 
 
-async def test_born_ignoring_the_signal_and_told_once_it_is_ready_it_ends(tmp_path: Path) -> None:
-    """What is ignored is inherited, and is thrown away even where it is blocked: the program takes
-    it back, unless it is told to be deaf."""
-    async with born_ignoring(copied(tmp_path), signal.SIGTERM) as process:
-        await first(written(tmp_path / "launched.jsonl"), "a window that says it is ready")
-        process.send_signal(signal.SIGTERM)
-        code = await first(process.wait(), "the end of a window told once it was ready")
+@pytest.mark.parametrize("born", ["ignoring", "with the default"])
+async def test_told_at_the_door_of_its_wait_it_ends_whatever_its_parent_ignored(
+    tmp_path: Path, born: str
+) -> None:
+    """It blocks the signal by itself, and takes back one its parent ignored."""
+    async with told_at_the_door(copied(tmp_path), signal.SIGTERM, born=born) as process:
+        code = await first(process.wait(), "the end of a window told at the door of its wait")
+
+    assert code == 0
+
+
+async def test_the_end_by_itself_is_taken_at_the_door_too(tmp_path: Path) -> None:
+    """The alarm is a signal like the other: one that has not blocked it dies of it."""
+    program = copied(tmp_path, deaf=True)
+    async with told_at_the_door(program, signal.SIGALRM, born="with the default") as process:
+        code = await first(process.wait(), "the end of a deaf window at its alarm")
 
     assert code == 0
 
