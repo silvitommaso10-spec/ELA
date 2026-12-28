@@ -10307,7 +10307,9 @@ dice, e che ogni chiamata lo porti lo prova la suite.
 
 **Otto chiamate vere, meno di 0,70 $ in tutto**: una a Opus 5.6, sei a Sonnet 5.6 — l'ultima dal PC — e una a Haiku 5.5. **I sì li dà
 lo script**, che lanci tu, dopo aver guardato che la domanda di ELA nomini il modello e l'importo giusti. **Nessuna chiamata si rifà da
-sola.** Se una scade, il suo caso peggiore resta prenotato fino alla fine del mese: 2,032768 $ per una di Sonnet.
+sola.** Se una scade, il suo caso peggiore resta prenotato fino alla fine del mese: 2,032768 $ per una di Sonnet, e con un mese quasi
+finito ELA può negare la domanda dopo, e la prova si ferma. Prima guarda nella Console che il credito prepagato sia sopra 0,70 $: ELA non
+lo legge.
 
 **La regola, scritta prima dei numeri.** Il piano: un codice `planner.*` o un rifiuto del modello è FALLITO, e la prova si ferma. Le
 cinque domande a Sonnet: ognuna delle risposte non è vuota, finisce con `end_turn` e non scade ai 60 secondi; e alle domande 1, 2, 3 e 5
@@ -10354,13 +10356,23 @@ E in un altro terminale del Mac, dalla stessa cartella:
 uv run python scripts/prova_m14_8.py
 ```
 
-Lo script stampa **PASSATO**, **FALLITO** o **FERMATO**, e scrive tutto in `~/Downloads/prova-m14.8-<data>.txt`, le risposte del
+Lo script stampa **PASSATO**, **FALLITO** o **FERMATO**, **GUARDATO** con la tua risposta dove guardi tu, e **INTERROTTO** se ELA smette
+di rispondere; e scrive tutto in `~/Downloads/prova-m14.8-<data>.txt`, le risposte del
 modello comprese. Non apre il `.env`; il database lo guarda soltanto `alembic current`, al passo 1. Della sezione 41 usa `richiede`,
 `mano`, `comando`, `atteso` e `occhio`; e i suoi: **`piano`**, il piano che il Planner ha scritto, stampato, con la capability della riga
 e nessuno step che spende; **`domanda`**, il testo che va a Sonnet, con il piano di `docs/examples/ask-model-balanced.json` e quel testo al
 posto del suo; **`esatta`**, la risposta esatta, stampata sotto; **`guarda`**, il risultato che il nodo consegna; **`chiamata`**, il
-modello della riga e il costo rifatto dai token; **`spesa`**, che cosa è cambiato in `ela spend` dall'inizio del passo. **Un FALLITO in
-una domanda del passo 3 non ferma le altre**: ognuna è una misura sua.
+modello della riga e il costo rifatto dai token; **`spesa`**, che cosa è cambiato in `ela spend` dall'inizio del passo. **Una risposta
+che cade al passo 3 è FALLITO, e non ferma le altre domande**: ognuna è una misura sua. Ferma la prova, invece, ciò che viene prima della
+chiamata: un comando che non riesce, o una domanda di ELA che nomina un altro modello, e allora il sì non parte.
+
+**Se il PC non c'è**, alla domanda del passo 5 premi Invio lo stesso: lo script aspetta il nodo due minuti e si ferma, prima di chiamare.
+Un altro giorno, con il PC portato sullo stesso commit, il passo 5 si fa da solo, dopo i controlli del passo 1, e **la prova è fatta dei due
+file insieme**. Non serve ad altro: una chiamata del passo 5 andata male non si rifà.
+
+```
+uv run python scripts/prova_m14_8.py --solo-il-pc
+```
 
 ### 1. Prima
 
@@ -10405,6 +10417,11 @@ uv run ela task approve <id del figlio> --approval <approval-id>
 uv run ela task plan <id>
 ```
 
+<!-- prova: 2.chiamata -->
+```
+claude-opus-5-6
+```
+
 <!-- prova: 2.atteso -->
 ```
 outcome planned
@@ -10414,11 +10431,6 @@ author MODEL claude-opus-5-6
 <!-- prova: 2.piano -->
 ```
 workspace.write_note
-```
-
-<!-- prova: 2.chiamata -->
-```
-claude-opus-5-6
 ```
 
 <!-- prova: 2.spesa -->
@@ -10560,6 +10572,11 @@ uv run ela task approve <id> --approval <approval-id>
 uv run ela task run <id>
 ```
 
+<!-- prova: 4.chiamata -->
+```
+claude-haiku-5-5
+```
+
 <!-- prova: 4.atteso -->
 ```
 outcome        completed
@@ -10567,11 +10584,6 @@ reason         —
 state          COMPLETED
 steps handled  3f0d1a44-5b6c-4d7e-8f90-000000000003
 stopped step   —
-```
-
-<!-- prova: 4.chiamata -->
-```
-claude-haiku-5-5
 ```
 
 <!-- prova: 4.spesa -->
@@ -10657,8 +10669,9 @@ speso cresciuto dei costi del passo
 prenotato invariato
 ```
 
-**Alla fine, comunque sia andata**, riattacca il Mac alla corrente. **Se la prova è passata, il Mac e il PC restano tutti e due su questo
-commit** fino al merge, e poi vanno su `main` insieme: tornare a `main` prima riporterebbe i 5.5, e il cambio sarebbe da rifare.
+**Alla fine, comunque sia andata**, riattacca il Mac alla corrente, e **lascia il Mac e il PC tutti e due su questo commit**. **Se la
+prova è passata**, ci restano fino al merge, e poi vanno su `main` insieme: tornare a `main` prima riporterebbe i 5.5, e il cambio
+sarebbe da rifare. **Se non è passata**, niente si rilancia: si torna dal revisore con il file, e se si torna ai 5.5 ci tornano insieme.
 
 ## 41. Un sì che scade: la prova a mano di M4.3b
 

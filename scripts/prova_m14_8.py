@@ -2,6 +2,7 @@
 
     uv run python scripts/prova_m14_8.py               # contro l'ELA che gira, sul branch
     uv run python scripts/prova_m14_8.py --out FILE
+    uv run python scripts/prova_m14_8.py --solo-il-pc   # il passo 5 da solo, un altro giorno
 
 **La guida è la fonte di verità.** Lo script legge dalla sezione 39 i blocchi con il marcatore
 sopra, ``<!-- prova: N.tipo -->``, con il lettore di ``scripts/prova_m6_3c.py``;
@@ -9,7 +10,9 @@ sopra, ``<!-- prova: N.tipo -->``, con il lettore di ``scripts/prova_m6_3c.py``;
 un'ELA di prova. I tipi:
 
 * ``richiede``: ciò che il passo vuole dal mondo, una riga per cosa, nel vocabolario di
-  :data:`REQUIRED`. La prima che manca **ferma la prova** — FERMATO —: non è un difetto di ELA;
+  :data:`REQUIRED`. La prima che manca **ferma la prova** — FERMATO —: non è un difetto di ELA. Ciò
+  che dipende dalla mano di Tommaso, :data:`WAITED`, lo script lo aspetta fino a
+  :data:`NODE_LIMIT` secondi: il nodo del PC si annuncia da sé, senza stampare niente;
 * ``mano``: ciò che Tommaso fa a mano, detto, e poi Invio;
 * ``comando`` e ``atteso``, come nella sezione 41: ciò che manca è FALLITO, **e la prova si ferma**,
   perché il comando dopo partirebbe da un altro punto, o darebbe un sì a un'altra domanda;
@@ -18,14 +21,18 @@ un'ELA di prova. I tipi:
 * ``domanda``: il testo del blocco va al modello di mezzo **una volta sola**, con il piano di
   :data:`BALANCED` e quel testo al posto del suo. Lo script guarda il caso peggiore e il modello
   della domanda di ELA prima di dare il sì; poi stampa la risposta, e vuole che non sia vuota, che
-  finisca con ``end_turn`` e che la chiamata non sia scaduta. Una che cade è FALLITO, **e le altre
-  si fanno lo stesso**: ognuna è una misura sua. Nessuna si rilancia;
+  finisca con ``end_turn`` e che la chiamata non sia scaduta. Una risposta che cade è FALLITO, **e
+  le altre domande si fanno lo stesso**: ognuna è una misura sua, e i suoi token e il suo costo
+  vanno nel file anche quando la chiamata è fallita. Nessuna si rilancia. Se invece ELA non arriva
+  alla chiamata — un comando che non riesce, la domanda di un altro modello, il mese finito — la
+  prova si ferma;
 * ``esatta``: la risposta esatta, stampata sotto quella del modello;
-* ``guarda``: il risultato della riga, scritto da un nodo, entro :data:`NODE_LIMIT` secondi;
+* ``guarda``: il risultato della riga, scritto da un nodo e non da questo Mac, entro
+  :data:`NODE_LIMIT` secondi;
 * ``chiamata``: la chiamata del passo, sul modello della riga, con il costo rifatto dai token e dal
   listino;
 * ``spesa``: che cosa è cambiato in ``GET /spend`` dall'inizio del passo;
-* ``occhio``: una domanda all'occhio di Tommaso, sì o no.
+* ``occhio``: una domanda all'occhio di Tommaso, sì o no; non si fa se il modello non ha risposto.
 
 **I sì li dà lo script**, che lancia Tommaso: sono le chiamate della sezione, e nessun'altra. Lo
 script non apre il ``.env`` né ``ela serve``: legge ELA dalla CLI e dall'API, e il database lo
@@ -128,14 +135,22 @@ RUN_LIMIT: Final = 300
 """The guard of every command that may make a call, in seconds: a guard, and not a measure — the
 call itself has the 60 seconds of the adapter."""
 NODE_LIMIT: Final = 120
+"""How long the script waits for the PC, in seconds: for its node to be there, and to deliver."""
 LOOK_EVERY: Final = 1
 STARTED: Final = spending.STARTED
 AFTER: Final = (
-    "Alla fine, comunque sia andata: riattacca il Mac alla corrente. Se la prova è passata, il Mac "
-    "e il PC restano tutti e due su questo commit; se non è passata niente si rilancia, e si torna "
-    "dal revisore con questo file"
+    "Alla fine, comunque sia andata: riattacca il Mac alla corrente, e lascia il Mac e il PC tutti "
+    "e due su questo commit. Se la prova non è passata niente si rilancia: si torna dal revisore "
+    "con questo file, e se si torna ai modelli di prima ci tornano insieme"
 )
 """The last line, whatever the proof said."""
+ON_THE_PC: Final = 5
+"""The step ``--solo-il-pc`` walks, after step 1: the proof closed another day (§2 of the SPEC)."""
+ONLY_THE_PC: Final = (
+    f"Questa corsa fa solo il passo {ON_THE_PC}, dopo i controlli del passo 1: i passi 2, 3 e 4 "
+    "stanno nel file della corsa di prima, e senza quel file la prova non è intera."
+)
+"""What a run with ``--solo-il-pc`` says, at the top and under the verdict."""
 
 
 # ----------------------------------------------------------------------------------------
@@ -155,6 +170,9 @@ class Call:
     seconds: Decimal | None
     cost: Decimal | None
     device: str | None
+    error: str | None = None
+    """The code and the words of a call that failed. It may have spent all the same: thinking that
+    ate the whole output is ``provider.no_output``, with its tokens and its cost."""
 
     def said(self) -> str:
         """One line of the measure, for the file."""
@@ -166,23 +184,20 @@ class Call:
         )
 
 
-def call_of(results: Sequence[Mapping[str, Any]]) -> Call | str:
-    """The call among a task's results, or why there is none: the code and the words of the one
-    that failed — a call that ran out of its time among them."""
-    answered = [one for one in results if one.get("status") == SUCCEEDED]
-    if not answered:
-        said = [
-            f"{error.get('code')}: {error.get('message')}"
-            for one in results
-            if (error := one.get("error"))
-        ]
-        return f"la chiamata non è riuscita: {'; '.join(said) or 'nessun risultato'}"
-    found = answered[-1]
+def call_of(results: Sequence[Mapping[str, Any]]) -> Call | None:
+    """The call among a task's results: the last that ended, whatever its end — a call that failed
+    has its tokens and its cost, and the measure wants them —, or ``None`` if none ended."""
+    ended = [one for one in results if one.get("status") != STARTED]
+    if not ended:
+        return None
+    found = ended[-1]
     output: Mapping[str, Any] = found.get("output") or {}
     usage: Mapping[str, Any] = found.get("usage") or {}
+    error: Mapping[str, Any] = found.get("error") or {}
     latency, cost = usage.get("latency_ms"), usage.get("cost")
+    failed_ = found.get("status") != SUCCEEDED
     return Call(
-        model=str(output.get("model")),
+        model=str(output.get("model") or error.get("model")),
         text=str(output.get("output") or ""),
         finish=output.get("finish_reason"),
         tokens_in=int(usage.get("input_tokens") or 0) + int(usage.get("cached_input_tokens") or 0),
@@ -190,6 +205,7 @@ def call_of(results: Sequence[Mapping[str, Any]]) -> Call | str:
         seconds=None if latency is None else Decimal(latency) / 1000,
         cost=None if cost is None else Decimal(str(cost)),
         device=found.get("device_id"),
+        error=f"{error.get('code')}: {error.get('message')}" if failed_ else None,
     )
 
 
@@ -214,8 +230,10 @@ def recomputed(call: Call, usage: Mapping[str, Any]) -> Decimal | str:
 
 
 def call_failures(call: Call, model: str, usage: Mapping[str, Any]) -> list[str]:
-    """What is wrong with a call that answered: another model, no cost, a cost that is not the one
-    of its tokens."""
+    """What is wrong with a call: it failed, or it answered with another model, without a cost, or
+    with a cost that is not the one of its tokens."""
+    if call.error is not None:
+        return [f"la chiamata non è riuscita — {call.error}"]
     failures: list[str] = []
     if call.model != model:
         failures.append(f"ha risposto {call.model!r}, non {model!r}")
@@ -232,7 +250,10 @@ def call_failures(call: Call, model: str, usage: Mapping[str, Any]) -> list[str]
 
 def answer_failures(call: Call) -> list[str]:
     """The rule of the measure, written before the numbers (decision 20): not empty, and ended by
-    the model — an answer cut at ``max_tokens`` says that ``medium`` ate the answer's room."""
+    the model — an answer cut at ``max_tokens`` says that ``medium`` ate the answer's room. Of a
+    call that failed :func:`call_failures` says it all."""
+    if call.error is not None:
+        return []
     failures: list[str] = []
     if not call.text.strip():
         failures.append("la risposta è vuota")
@@ -301,6 +322,8 @@ class Turn:
     last: str = ""
     """What the commands of the last block printed, every one in order."""
     calls: list[Call] = field(default_factory=list)
+    answered: bool = True
+    """Whether the last ``domanda`` had an answer to look at."""
 
 
 @dataclass
@@ -355,9 +378,7 @@ def without_a_cap() -> str | None:
 def needed() -> Decimal:
     """The worst case of the first call, a planning: the largest of the proof. From the function the
     gate reserves with, never a number written here."""
-    worst = worst_cost(MODELS[OPUS_5_6], output_tokens=PLANNING_OUTPUT_TOKENS)
-    assert worst is not None, f"{OPUS_5_6} has no price"
-    return worst
+    return worst_cost(MODELS[OPUS_5_6], output_tokens=PLANNING_OUTPUT_TOKENS)
 
 
 def too_little_left() -> str | None:
@@ -422,18 +443,34 @@ REQUIRED: Final[Mapping[str, Callable[[], str | None]]] = {
     "il Mac è a batteria": plugged_in,
 }
 """The vocabulary of ``richiede``: the line of the guide, and the check that says what is wrong."""
+WAITED: Final = frozenset(
+    {"un nodo disponibile dichiara il tool del modello", "il Mac è a batteria"}
+)
+"""What Tommaso has just done by hand, and the world may take a while to say: waited for, because a
+stop here would come after seven calls already paid."""
+
+
+def wrong_with(what: str) -> str | None:
+    """What the check of ``what`` says; a check that raises is missing too, with what it said."""
+    try:
+        return REQUIRED[what]()
+    except Exception as error:  # noqa: BLE001 — every miss is reported with what it said
+        return f"{type(error).__name__}: {error}"
 
 
 def requirements(number: int, block: base.Block, proof: Proof) -> None:
-    """Each line of the block, in order. The first one missing stops the proof; a check that raises
-    is missing too, with what it said."""
+    """Each line of the block, in order. The first one missing stops the proof — one of
+    :data:`WAITED`, after :data:`NODE_LIMIT` seconds."""
     for what in block.lines:
         if what not in REQUIRED:
             raise ValueError(f"step {number}: {what!r} is not in the vocabulary of richiede")
-        try:
-            wrong = REQUIRED[what]()
-        except Exception as error:  # noqa: BLE001 — every miss is reported with what it said
-            wrong = f"{type(error).__name__}: {error}"
+        wrong = wrong_with(what)
+        if wrong is not None and what in WAITED:
+            proof.report.say(f"    aspetto «{what}», fino a {NODE_LIMIT} secondi: {wrong}")
+            ends = time.monotonic() + NODE_LIMIT
+            while wrong is not None and time.monotonic() < ends:
+                time.sleep(LOOK_EVERY)
+                wrong = wrong_with(what)
         if wrong is not None:
             raise base.Stop(f"la prova richiede «{what}», e non è così — {wrong}")
         proof.report.passed(number, what)
@@ -532,7 +569,7 @@ def counted(call: Call, turn: Turn, proof: Proof) -> None:
 
 def usage_of(results: Sequence[Mapping[str, Any]]) -> Mapping[str, Any]:
     """The usage of the result :func:`call_of` read."""
-    return [one for one in results if one.get("status") == SUCCEEDED][-1].get("usage") or {}
+    return [one for one in results if one.get("status") != STARTED][-1].get("usage") or {}
 
 
 def a_call(number: int, block: base.Block, turn: Turn, proof: Proof) -> None:
@@ -542,8 +579,8 @@ def a_call(number: int, block: base.Block, turn: Turn, proof: Proof) -> None:
     model = line.removesuffix(ON_A_NODE)
     results = asked(f"/tasks/{its_child(turn) or turn.task_id}/results")
     call = call_of(results)
-    if isinstance(call, str):
-        failed(number, call, proof)
+    if call is None:
+        failed(number, "nessuna chiamata è finita", proof)
         return
     counted(call, turn, proof)
     proof.report.say(f"    {call.said()}")
@@ -585,7 +622,6 @@ def a_question(number: int, block: base.Block, turn: Turn, proof: Proof) -> None
             proof,
         )
     worst = worst_cost(MODELS[MIDDLE], output_tokens=DEFAULT_MAX_OUTPUT_TOKENS)
-    assert worst is not None, f"{MIDDLE} has no price"
     said, wanted = str(the_question(turn)["worst_case"]), f"{dollars(worst)} {CURRENCY}, {MIDDLE}, "
     if not said.startswith(wanted):
         failed(number, f"la domanda di ELA dice «{said}», e lo script non dà il sì", proof)
@@ -600,13 +636,15 @@ def a_question(number: int, block: base.Block, turn: Turn, proof: Proof) -> None
     )
     results = asked(f"/tasks/{turn.task_id}/results")
     call = call_of(results)
-    if isinstance(call, str):
-        report.failure(number, call)
+    if call is None:
+        failed(number, "nessuna chiamata è finita", proof)
         return
     counted(call, turn, proof)
-    report.say(f"[{number}] LA RISPOSTA DI {call.model}:")
-    for line in call.text.splitlines():
-        report.say(f"    {line}")
+    turn.answered = bool(call.text.strip())
+    if turn.answered:
+        report.say(f"[{number}] LA RISPOSTA DI {call.model}:")
+        for line in call.text.splitlines():
+            report.say(f"    {line}")
     report.say(f"    {call.said()}")
     failures = [*answer_failures(call), *call_failures(call, MIDDLE, usage_of(results))]
     if failures:
@@ -634,8 +672,14 @@ def a_look(number: int, block: base.Block, turn: Turn, proof: Proof) -> None:
         if time.monotonic() > ends:
             failed(number, f"il nodo non ha risposto in {NODE_LIMIT} secondi", proof)
         time.sleep(LOOK_EVERY)
-    if ended[-1]["status"] != SUCCEEDED:
-        failed(number, str(call_of(ended)), proof)
+    call = call_of(ended)
+    assert call is not None, "a result ended"
+    if call.device == base.this_machine():
+        counted(call, turn, proof)
+        failed(number, "lo step è girato sul Mac, non sul PC", proof)
+    if call.error is not None:
+        counted(call, turn, proof)
+        failed(number, f"la chiamata non è riuscita — {call.error}", proof)
     proof.report.passed(number, f"visto: {SEEN}")
 
 
@@ -651,6 +695,9 @@ def a_ledger(number: int, block: base.Block, turn: Turn, proof: Proof) -> None:
 
 def an_eye(number: int, block: base.Block, turn: Turn, proof: Proof) -> None:
     question = " ".join(block.lines)
+    if not turn.answered:
+        proof.report.say(f"[{number}] niente da guardare: il modello non ha dato una risposta")
+        return
     proof.report.looked(
         number, question, base.yes_or_no(proof.ask, f"[{number}] {question} (s/n) ")
     )
@@ -697,8 +744,11 @@ def the_measure(proof: Proof) -> None:
     proof.report.say("Le chiamate:")
     for index, call in enumerate(proof.calls, start=1):
         proof.report.say(f"    {index}. {call.said()}")
-    known = sum((call.cost for call in proof.calls if call.cost is not None), Decimal(0))
-    proof.report.say(f"    in tutto: {dollars(known)} {CURRENCY}")
+    known = [call.cost for call in proof.calls if call.cost is not None]
+    unknown = len(proof.calls) - len(known)
+    more = f", e {unknown} di costo sconosciuto: il caso peggiore resta prenotato"
+    total = f"{dollars(sum(known, Decimal(0)))} {CURRENCY}"
+    proof.report.say(f"    in tutto: {total}{more if unknown else ''}")
 
 
 def note_name(now: datetime) -> str:
@@ -713,18 +763,29 @@ def default_out() -> Path:
 def main(argv: Sequence[str] | None = None, ask: base.Ask = input) -> int:
     parser = argparse.ArgumentParser(description=(__doc__ or "").splitlines()[0])
     parser.add_argument("--out", type=Path, default=None, help="il file dell'uscita")
+    parser.add_argument(
+        "--solo-il-pc",
+        action="store_true",
+        help=f"solo il passo {ON_THE_PC}, dopo il passo 1: se la corsa di prima si è fermata lì",
+    )
     arguments = parser.parse_args(argv)
     out = arguments.out or default_out()
     todo = base.steps(base.blocks(GUIDE.read_text(encoding="utf-8"), HEADING))
+    if arguments.solo_il_pc:
+        todo = {number: its for number, its in todo.items() if number in (1, ON_THE_PC)}
     with out.open("w", encoding="utf-8") as written:
         report = base.Report(written)
         report.say(f"La prova a mano di M14.8, {datetime.now():%Y-%m-%d %H:%M:%S}")
         report.say(f"il file: {out}")
+        if arguments.solo_il_pc:
+            report.say(ONLY_THE_PC)
         proof = Proof(report, ask, note_name(datetime.now()))
         base.walk(report, todo, lambda number, its: a_step(number, its, proof))
         report.say()
         the_measure(proof)
         report.verdict()
+        if arguments.solo_il_pc:
+            report.say(ONLY_THE_PC)
         report.say(AFTER)
         report.say(f"Il file: {out}")
     return 0 if report.ok else 1

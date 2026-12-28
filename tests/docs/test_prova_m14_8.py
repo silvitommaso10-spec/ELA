@@ -65,9 +65,9 @@ STEPS = {
         "comando",
         "atteso",
         "comando",
+        "chiamata",
         "atteso",
         "piano",
-        "chiamata",
         "spesa",
         "comando",
         "atteso",
@@ -81,7 +81,7 @@ STEPS = {
         *("domanda", "esatta", "occhio"),
         "spesa",
     ],
-    4: ["comando", "atteso", "comando", "atteso", "chiamata", "spesa"],
+    4: ["comando", "atteso", "comando", "chiamata", "atteso", "spesa"],
     5: [
         "mano",
         "richiede",
@@ -349,12 +349,21 @@ def test_a_call_is_read_with_its_tokens_its_seconds_and_its_cost() -> None:
     assert module.answer_failures(call) == []
 
 
-def test_a_call_that_failed_says_its_code() -> None:
-    error = ErrorMetadata(code="provider.timeout", message="60 seconds").model_dump(mode="json")
-    said_ = script().call_of([{"status": "STARTED"}, {"status": "FAILED", "error": error}])
+def test_a_call_that_failed_keeps_its_tokens_and_its_cost_and_says_its_code() -> None:
+    """Thinking that eats the whole output is a FAILED result with a usage: the measure is there."""
+    module = script()
+    error = ErrorMetadata(code="provider.no_output", message="no text").model_dump(mode="json")
+    empty = {**a_result(finish_reason="max_tokens"), "status": "FAILED", "error": error}
+    del empty["output"]["output"]
+    call = module.call_of([{"status": "STARTED"}, empty])
 
-    assert said_ == "la chiamata non è riuscita: provider.timeout: 60 seconds"
-    assert "nessun risultato" in script().call_of([])
+    assert (call.model, call.finish, call.tokens_out) == (SONNET_5_6, "max_tokens", 200)
+    assert (call.text, call.cost) == ("", Decimal("0.004"))
+    assert module.call_failures(call, SONNET_5_6, empty["usage"]) == [
+        "la chiamata non è riuscita — provider.no_output: no text"
+    ]
+    assert module.answer_failures(call) == [], "said once"
+    assert module.call_of([]) is None and module.call_of([{"status": "STARTED"}]) is None
 
 
 @pytest.mark.parametrize(
@@ -406,6 +415,44 @@ def test_a_call_expected_on_a_node_and_made_by_this_mac_is_said(
 
     said_ = any("l'ha fatta questo Mac, non un nodo" in line for line in one.report.lines)
     assert (said_, one.report.failures) == (here, int(here))
+
+
+def test_a_result_of_this_mac_is_not_what_guarda_waits_for(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    module = script()
+    result = {**a_result(), "device_id": module.base.this_machine()}
+    monkeypatch.setattr(module, "asked", lambda path: [result])
+    one = proof()
+
+    with pytest.raises(module.base.Stop, match="sul Mac, non sul PC"):
+        module.a_look(
+            5,
+            module.base.Block(5, "guarda", module.SEEN),
+            module.Turn(module.NOTHING_YET, "a task"),
+            one,
+        )
+    assert one.report.failures == 1 and len(one.calls) == 1, "it was paid"
+
+
+@pytest.mark.parametrize(
+    ("changed", "counts"),
+    [
+        ({}, True),
+        ({"available": False}, False),
+        ({"revoked_at": "2026-12-28T00:00:00Z"}, False),
+        ({"role": "COMPANION"}, False),
+    ],
+)
+def test_a_node_counts_when_it_is_a_worker_available_and_not_revoked(
+    monkeypatch: pytest.MonkeyPatch, changed: dict[str, Any], counts: bool
+) -> None:
+    module = script()
+    pc = {"id": "pc", "role": "WORKER", "available": True, "revoked_at": None, **changed}
+    here = {**pc, "id": module.base.this_machine(), "available": True, "revoked_at": None}
+    monkeypatch.setattr(module, "asked", lambda path: [here, pc])
+
+    assert module.nodes() == ([pc] if counts else [])
 
 
 def test_a_plan_of_another_author_or_not_queued_or_empty_is_said() -> None:
@@ -534,8 +581,17 @@ class Tommaso:
     """What answers the script in a walk: yes to every eye, and at step 5 the hand that starts the
     node on the PC."""
 
-    def __init__(self, world: World, *, says: str = "s", model: str = SONNET_5_6) -> None:
+    def __init__(
+        self,
+        world: World,
+        *,
+        says: str = "s",
+        model: str = SONNET_5_6,
+        fails: bool = False,
+        late: bool = False,
+    ) -> None:
         self.world, self.says, self.model = world, says, model
+        self.fails, self.late = fails, late
         self.loop = asyncio.get_running_loop()
         self.asked: list[str] = []
         self.headers: dict[str, str] = {}
@@ -547,7 +603,8 @@ class Tommaso:
         self.asked.append(question)
         if "Premi Invio" not in question:
             return self.says
-        self.on_the_loop(self.starts_the_node())
+        if not self.late:
+            self.on_the_loop(self.starts_the_node())
         return ""
 
     async def starts_the_node(self) -> None:
@@ -574,6 +631,11 @@ class Tommaso:
         }
         usage = {"input_tokens": 30, "output_tokens": 40, "cost": "0.00046", "currency": "USD"}
         body = delivered(order, status="SUCCEEDED", output=output, usage=usage)
+        if self.fails:
+            error = {"code": "provider.timeout", "message": "60 seconds"}
+            usage = {"input_tokens": 0, "output_tokens": 0, "cost": None, "currency": None}
+            del output["output"]
+            body = delivered(order, status="FAILED", output=output, usage=usage, error=error)
         done = await client.post("/nodes/work/result", json=body, headers=self.headers)
         assert done.status_code == 200, done.text
 
@@ -649,28 +711,38 @@ async def test_steps_2_to_5_pass_with_eight_calls_each_with_its_effort(
 async def test_an_answer_that_breaks_the_rule_fails_and_the_others_are_still_asked(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
-    """The second is cut at ``max_tokens``, the fourth runs out of its time: two FALLITO, the fifth
-    is asked all the same, and nothing is asked twice. The month holds the worst case of the one
-    nobody knows the cost of, and ``spesa`` says it."""
+    """The second is cut at ``max_tokens``, the third is empty — the thinking ate the output: ELA
+    says ``provider.no_output``, and it was paid —, the fourth runs out of its time: three FALLITO,
+    the fifth is asked all the same, and nothing is asked twice. What the empty one cost is in the
+    count, and its eye has nothing to look at. The month holds the worst case of the one nobody
+    knows the cost of, and ``spesa`` says that and nothing else."""
     answers = (
         answer(ANSWERS[0]),
         answer(ANSWERS[1], stop_reason="max_tokens"),
-        answer(ANSWERS[2]),
+        answer(stop_reason="max_tokens", output_tokens=4096, blocks=[]),
         timeout_error(),
         answer(ANSWERS[4]),
     )
     async with served(monkeypatch, tmp_path, *answers) as (world, client):
-        one = proof(Tommaso(world))
+        tommaso = Tommaso(world)
+        one = proof(tommaso)
         lines = await walked(one, (3,))
+        await asyncio.to_thread(script().the_measure, one)
 
     assert len(client.messages.calls) == 5, "each once"
     failures = [line for line in lines if "FALLITO" in line]
-    assert len(failures) == 3, "\n".join(lines)
+    assert len(failures) == 4, "\n".join(lines)
     assert "finisce con 'max_tokens'" in failures[0]
-    assert "provider.timeout" in failures[1]
-    assert "il prenotato è passato da 0 a 2.032768" in failures[2]
+    assert "provider.no_output" in failures[1]
+    assert "provider.timeout" in failures[2]
+    assert "il prenotato è passato da 0 a 2.032768" in failures[3]
+    assert "lo speso" not in failures[3], "the empty one is counted"
     assert any(ANSWERS[4] in line for line in lines) and one.report.stopped is None
-    assert len(one.calls) == 4
+    assert [call.tokens_out for call in one.calls] == [340, 340, 4096, 0, 340]
+    assert len(tommaso.asked) == 3, "the first, the second and the fifth: the third has no text"
+    assert sum("niente da guardare" in line for line in lines) == 1
+    total = one.report.lines[-1]
+    assert total.startswith("    in tutto: 0.0") and "1 di costo sconosciuto" in total
 
 
 async def test_an_eye_that_says_no_is_not_a_proof_that_passed(
@@ -692,6 +764,7 @@ async def test_a_refusal_of_the_planner_stops_the_proof_at_step_2(
 
     assert one.report.stopped is not None and one.report.stopped[0] == 2
     assert any("planner.no_plan" in line for line in lines), "\n".join(lines)
+    assert [call.model for call in one.calls] == [OPUS_5_6], "paid, and in the count"
     assert len(client.messages.calls) == 1, "no question to Sonnet after it"
 
 
@@ -737,6 +810,48 @@ async def test_a_pc_left_behind_is_found_by_the_model_that_answers(
 
     (failure,) = [line for line in lines if "FALLITO" in line]
     assert f"ha risposto {SONNET_5_5_ID!r}, non {SONNET_5_6!r}" in failure
+
+
+async def test_a_call_that_fails_on_the_node_stops_step_5_with_its_code(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    module = script()
+    async with served(monkeypatch, tmp_path) as (world, _):
+        tommaso = Tommaso(world, fails=True)
+        monkeypatch.setattr(module.base, "on_battery", lambda: True)
+        monkeypatch.setattr(module.time, "sleep", tommaso.the_node_works)
+        one = proof(tommaso)
+        await walked(one, (5,))
+
+    assert one.report.stopped is not None and one.report.stopped[0] == 5
+    assert "provider.timeout" in one.report.stopped[1]
+    assert len(one.calls) == 1
+
+
+@pytest.mark.parametrize("comes", [True, False])
+async def test_the_node_is_waited_for_and_then_the_proof_stops_before_the_call(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, comes: bool
+) -> None:
+    """Seven calls are paid when step 5 begins: an Enter pressed too early must not end it. And a
+    PC that is not there stops it before anything is created: the proof is closed another day."""
+    module = script()
+    async with served(monkeypatch, tmp_path) as (world, client):
+        tommaso = Tommaso(world, late=True)
+        clock = Clock(iter(range(0, 10_000, 50)))
+        if comes:
+            clock.sleep = lambda seconds: tommaso.on_the_loop(tommaso.starts_the_node())
+        monkeypatch.setattr(module, "time", clock)
+        monkeypatch.setattr(module.base, "on_battery", lambda: True)
+        one = proof(tommaso)
+        steps = todo()[5][:2]
+        await asyncio.to_thread(
+            module.base.walk, one.report, {5: steps}, lambda n, its: module.a_step(n, its, one)
+        )
+        tasks = (await world.client.get("/tasks")).json()
+
+    assert any("aspetto «un nodo disponibile" in line for line in one.report.lines)
+    assert (one.report.stopped is None) == comes
+    assert tasks == [] and client.messages.calls == []
 
 
 async def test_a_node_that_never_delivers_stops_step_5(
@@ -804,13 +919,51 @@ def asked_and_left(one: Any) -> Any:
     return one
 
 
-async def test_a_month_with_too_little_left_or_without_a_cap_stops_step_1(
+async def test_a_month_with_too_little_left_is_said(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
     module = script()
     async with served(monkeypatch, tmp_path, ELA_SPENDING_CAP_USD="4.26"):
         little = await asyncio.to_thread(module.too_little_left)
     assert little == "restano 4.26 USD, e una pianificazione ne prenota 4.262144"
+
+
+@pytest.mark.parametrize(
+    ("check", "path", "said_", "wrong"),
+    [
+        ("silent", "/health", None, "non risponde"),
+        (
+            "without_a_key",
+            "/diagnostics",
+            {"providers": {"anthropic": "UNAVAILABLE"}},
+            "è UNAVAILABLE",
+        ),
+        ("without_a_key", "/diagnostics", {"providers": {}}, "è None"),
+        ("without_a_cap", "/spend", {"cap": None, "left": None}, "GET /spend dice cap null"),
+        ("too_little_left", "/spend", {"cap": None, "left": None}, "restano None USD"),
+        ("no_node_with_the_model", "/devices", [], "nessuno dei nodi disponibili (0)"),
+        ("no_node_with_the_model", "/devices", ["core-echo"], "nessuno dei nodi disponibili (1)"),
+    ],
+)
+def test_a_world_that_lacks_something_is_said(
+    monkeypatch: pytest.MonkeyPatch, check: str, path: str, said_: Any, wrong: str
+) -> None:
+    """The negative case of every check of the world that reads ELA's API; the good one, read from
+    a real ELA, is the test above."""
+    module = script()
+    if path == "/devices" and said_:
+        said_ = [
+            {
+                "id": "pc",
+                "role": "WORKER",
+                "available": True,
+                "revoked_at": None,
+                "available_tools": said_,
+            }
+        ]
+    monkeypatch.setattr(module, "asked", lambda asked: {path: said_}[asked])
+
+    assert wrong in str(getattr(module, check)())
 
 
 # ----------------------------------------------------------------------------------------
@@ -841,3 +994,22 @@ def test_the_proof_that_stops_at_step_1_says_it_in_the_file_and_asks_nothing(
     assert "[1] FERMATO: la prova richiede «il commit è quello di" in written
     assert "could not read from remote repository" in written
     assert "passo 2" not in written and module.AFTER in written
+
+
+def test_the_pc_alone_walks_step_1_and_step_5_and_says_what_is_missing(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    """§2 of the SPEC: without the PC the proof is closed another day, and not paid twice."""
+    module = script()
+    steps: list[int] = []
+    monkeypatch.setattr(module, "a_step", lambda number, its, one: steps.append(number))
+    out = tmp_path / "prova.txt"
+
+    assert module.main(["--out", str(out), "--solo-il-pc"], ask=never_asked) == 0
+    assert steps == [1, 5]
+    assert out.read_text(encoding="utf-8").count(module.ONLY_THE_PC) == 2
+
+    steps.clear()
+    module.main(["--out", str(out)], ask=never_asked)
+    assert steps == [1, 2, 3, 4, 5]
+    assert module.ONLY_THE_PC not in out.read_text(encoding="utf-8")
