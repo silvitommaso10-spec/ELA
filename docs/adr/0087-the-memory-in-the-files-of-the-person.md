@@ -254,3 +254,7 @@ middleware **sei**. **`ela.memory` è il diciottesimo di `CRITICAL_PACKAGES`**.
 - **Se `.stato.json` sparisce mentre ELA gira**, ELA lo riscrive da ciò che sa; se manca a un avvio, la memoria non si apre.
 - **Fuori dal Mac non c'è una finestra da aprire**: la cartella nasce, e il gesto dice solo che non si è potuta mostrare.
 - **Su un disco che non sa scambiare due file ELA non scrive**: legge, e la vista lo dice.
+- **Un file solo che il disco nega chiude la memoria** finché c'è qualcosa da scrivere lì: misurato su questo Mac il 2026-12-28 con un file bloccato dal
+  Finder. La vista, la ricerca e i gesti sono rifiutati, e un avvio in quel tempo trova la memoria che non si apre. La ragione dice di guardare se un file è
+  bloccato o se il disco è pieno; niente si perde, e dopo lo sblocco tutto torna in uso da sé. **Un «dimentica» rifiutato così è già scritto**: il ricordo
+  non è più in uso, e il suo blocco va via dal file appena si può.

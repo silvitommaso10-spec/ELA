@@ -152,7 +152,8 @@ _WHY: Final = {
     Refusal.CANNOT_WRITE: "ELA non può scrivere in questa cartella: il disco o il sistema non "
     "sanno scambiare due file in un colpo solo, e senza potrei coprire una tua correzione",
     Refusal.BUSY: "qualcuno sta scrivendo negli stessi file: riprova fra poco",
-    Refusal.DISK: "il disco non mi ha lasciato leggere o scrivere nella cartella della memoria",
+    Refusal.DISK: "il disco non mi ha lasciato leggere o scrivere nella cartella della memoria: "
+    "guarda se un file è bloccato, o se il disco è pieno",
     Refusal.BROKEN: "c'è un errore di ELA, e non della cartella né dei tuoi file, che restano "
     "come sono. Quando si riesce ad aprire, torna da sé",
     Refusal.UNKNOWN: "questo ricordo non c'è",

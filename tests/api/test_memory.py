@@ -577,10 +577,9 @@ def _presses(page: Response, surface: str) -> set[str]:
     }
 
 
-@pytest.mark.parametrize("why", ["no exchange", "a file is locked"])
 @pytest.mark.parametrize("role", SURFACES)
 async def test_where_ela_cannot_write_it_is_said_and_nothing_that_would_be_refused_is_there(
-    kept: Kept, monkeypatch: pytest.MonkeyPatch, role: str, why: str
+    kept: Kept, monkeypatch: pytest.MonkeyPatch, role: str
 ) -> None:
     surface = SURFACES[role]
     folder = {"open"} if role == "CONSOLE" else set()
@@ -597,17 +596,14 @@ async def test_where_ela_cannot_write_it_is_said_and_nothing_that_would_be_refus
     await kept.ela.memory.begin()  # one that is missing, and one ELA has lost the words of
     await kept.begun("Una riga nuova.")
     with monkeypatch.context() as patched:
-        if why == "no exchange":
-            patched.setattr(DiskMemoryFiles, "can_exchange", lambda _: False)
-        else:
-            patched.setattr(DiskMemoryFiles, "exchange", _denied)
+        patched.setattr(DiskMemoryFiles, "can_exchange", lambda _: False)
         await kept.ela.memory.close()
         await kept.ela.memory.begin()
         async with kept.core() as core:
             whole = (await core.get("/memory")).json()
             milan = next(iter(await _found(core, "Milano")))
             one = (await core.get(f"/memory/items/{milan}")).json()
-        reason = "scambiare due file" if why == "no exchange" else "bloccato"
+        reason = "scambiare due file"
         assert (whole["standing"], whole["writes"], one["writes"]) == ("OPEN", False, False)
         assert reason in whole["why"]
         async with kept.browser(role) as browser:
@@ -625,10 +621,6 @@ async def test_where_ela_cannot_write_it_is_said_and_nothing_that_would_be_refus
         page = await browser.get(f"{surface}/memory/one", params={"id": milan})
         assert _presses(page, surface) == {"correct", "forget"}
         assert memory_words.NOT_NOW not in _said(page)
-
-
-def _denied(_: DiskMemoryFiles, name: str, data: bytes, mark: str) -> str | None:
-    raise PermissionError(errno.EPERM, "Operation not permitted", name)
 
 
 async def _found(core: AsyncClient, words: str) -> list[str]:

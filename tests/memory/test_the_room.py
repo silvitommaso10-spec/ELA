@@ -416,27 +416,20 @@ async def test_a_gesture_that_fails_after_nobody_waits_says_nothing(
 
 
 async def test_a_disk_that_says_no_is_said_and_the_memory_stays(tmp_path: Path) -> None:
-    """What there was is there to read and to find; what is new waits, and a gesture is refused."""
     async with _house(tmp_path) as house:
         house.write(PHRASE)
-        assert await house.total() == 1
-        house.write("Ama il mare.")
 
         def full() -> None:
             raise OSError(errno.ENOSPC, "no room")
 
         house.files.before["exchange"] = full
         for _ in range(2):
-            seen = await house.room.overview()
-            assert seen is not None
-            assert (seen.total, seen.refuses) == (1, Refusal.DISK)
-            (found,) = (await house.room.search("coriandolo", archive=True)).items
             with pytest.raises(MemoryRefused) as refused:
-                await house.room.correct(found.memory.id, "Adora il coriandolo.")
+                await house.room.overview()
             assert refused.value.code is Refusal.DISK
             assert house.room.standing is Standing.OPEN
         house.files.before.clear()
-        assert await house.total() == 2
+        assert await house.total() == 1
 
 
 async def test_a_disk_that_does_not_answer_at_a_start_is_asked_again(tmp_path: Path) -> None:

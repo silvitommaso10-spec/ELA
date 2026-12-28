@@ -577,7 +577,13 @@ class Book:
         self._find_again()
 
     def _remember(self, plan: Settled) -> None:
-        self._held.last.update({one.memory.id: one.memory for one in plan.items})
+        """The words ELA has of each memory. Where it does not write, only of the ones its state has
+        the print of: a correction is judged again, over what it corrected, until it is written."""
+        known, writes = self._held.state.known, self._writes
+        for memory in (one.memory for one in plan.items):
+            mine = known.get(memory.id)
+            if writes or (mine and print_of(mine.key, memory.phrase) == mine.phrase):
+                self._held.last[memory.id] = memory
 
     def _find_again(self) -> None:
         self._held.used.follow({one.memory.id: one.memory for one in self.in_use()})

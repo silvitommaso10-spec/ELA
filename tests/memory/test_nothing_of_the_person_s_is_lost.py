@@ -564,6 +564,38 @@ def test_the_ten_minutes_do_not_end_where_ela_cannot_write(tmp_path: Path) -> No
     assert world.book.overview(world.clock.now()).absent == ()
 
 
+@pytest.mark.parametrize("looks", [1, 3])
+def test_a_correction_by_hand_is_one_until_it_is_written(tmp_path: Path, looks: int) -> None:
+    """Said today, and delicate, from the first look to the one that writes it: a look that writes
+    nothing is not what the person corrected."""
+    world, hand = _world(tmp_path)
+    memory = world.remember(HERS, SEA)[HERS]
+    today = f"  detto da te il {NOON.date().isoformat()} · finché non cambia · lo so · delicato\n"
+    before = "  detto da te il 2026-01-02: «mai il coriandolo» · per sempre · lo so\n"
+    world.change(f"- {HERS}\n{today}", f"- {HERS}\n{before}")
+    assert world.used()[HERS].quote == "mai il coriandolo"
+    files: list[CannotNow] = []
+
+    def through(inner: MemoryFiles) -> MemoryFiles:
+        files.append(CannotNow(inner, hand))
+        return files[-1]
+
+    world._through = through
+    world.restart()
+    world.look()
+    world.change(f"- {HERS}\n", f"- {MILAN}\n")
+    seen = []
+    for number in range(looks):
+        world.save(f"> Una nota, la {number}.\n", f"nota-{number}.md")  # and it settles again
+        seen.append(world.used()[MILAN])
+    files[-1].can = True
+    assert world.book.overview(NOON).writes
+    seen.append(world.used()[MILAN])
+    assert {(one.id, one.day, one.delicate, one.quote) for one in seen} == {
+        (memory.id, NOON.date(), True, None)
+    }
+
+
 # What is put aside --------------------------------------------------------------------------------
 
 
