@@ -52,4 +52,6 @@ async def test_the_question_that_came_back_has_the_row_why_i_ask(
     assert ran.exit_code == 0 and TaskState.WAITING_APPROVAL.value.lower() in ran.stdout
     again = await the_question(cli)
     assert again["id"] != first["id"]
-    assert f"{ROW} {EXPIRED}" in await shown(cli)
+    now = await shown(cli)
+    assert f"{ROW} {EXPIRED}" in now
+    assert "policy" not in now, "no policy covers this step, and the row must not say one could"

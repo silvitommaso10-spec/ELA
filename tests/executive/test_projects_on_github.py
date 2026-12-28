@@ -59,7 +59,6 @@ from ela.permissions import (
     PolicyRequest,
     authorization_from_policy,
     github_place,
-    github_push,
     production_catalogue,
 )
 from ela.ports import (
@@ -89,6 +88,9 @@ from tests.executive.told import PLAN, commit
 HALTED = ProjectHalted(by=TOMMASO.id)
 HERE = RepositoryNamed(repository="me/page", by=TOMMASO.id)
 ROAD = (planned(), done(), judged(), done("second"), judged())
+EXPIRED = (
+    "you said yes to this step, and that yes has expired: it lasted 60 minutes from your answer"
+)
 CI = Workflow(".github/workflows/ci.yml", Starts.YES, Starts.YES)
 
 
@@ -297,6 +299,9 @@ async def test_nobody_answers_and_ela_does_not_ask_again_by_itself() -> None:
 
 
 async def test_a_yes_that_was_over_before_it_was_used_is_asked_again() -> None:
+    """ELA is closed right after the yes, and opened the morning after: the hour of a yes is
+    counted from the answer (M4.3b, ADR 0090 §1), nothing leaves, and the question says why it is
+    there again."""
     this = there()
     project, task = await asking(this)
     (one,) = await this.w.approvals.for_task(task.id)
@@ -304,18 +309,18 @@ async def test_a_yes_that_was_over_before_it_was_used_is_asked_again() -> None:
         one.id, status=ApprovalStatus.GRANTED, responded_by=TOMMASO.id, now=this.w.now
     )
     await this.w.engine.approve(task.id, said)
-    # The grant was made, and ELA stopped before it was used: today that is the one way a yes is
-    # over (M4.3b counts the hour from the answer, and comes by the same road).
-    now = await this.w.repository.get(task.id)
-    (step,) = (await this.w.engine.graph(task.id)).graph.steps.values()
-    held = this.w.executor
-    await held._grant(said, now, step, github_push(), this.w.now)  # noqa: SLF001
-    this.w.clock.advance(held._authorization_ttl * 2)  # noqa: SLF001
-    this.room.wake(project)
-    await this.quiet()
-    assert this.host.did == [] and await move_of(this, project) == ASKS
-    asked = await this.w.approvals.for_task((await waits(this, project)).id)
-    assert asked[-1].status is ApprovalStatus.PENDING
+    this.w.clock.advance(timedelta(hours=8))
+    again = this.reborn()
+    assert await again.room.close_orphans() == ()
+    await again.room.at_start()
+    await again.quiet()
+    assert this.host.did == [] and await move_of(again, project) == ASKS
+    assert (await waits(again, project)).id == task.id
+    _, now = await this.w.approvals.for_task(task.id)
+    assert now.status is ApprovalStatus.PENDING and now.metadata["asked"]["why"][0] == EXPIRED
+    again.sessions.commits = [TakenWork(commit("3"))]
+    await says_yes(again, task)
+    assert [one[0] for one in this.host.did] == ["push"]
 
 
 # What the user says meanwhile --------------------------------------------------------------------
@@ -532,22 +537,14 @@ async def test_the_question_of_a_project_closed_to_the_phone_does_not_ring_there
 
 
 async def comes_back(this: Rig, project: ProjectId, task: Task) -> list[Any]:
-    """**A precondition built by hand, and not one that happens today** (decision 187): the user
-    said yes, that yes was over before it was used, and the same task asks again. Here the hour of a
-    yes begins with the run that uses it, so none is over in the queue: the grant is written as the
-    run would, and the clock goes past it. What is real is what follows, two approvals of one task
-    in the store. With the hour of the answer it is proved when M4.3b and this branch meet."""
-    (one,) = await this.w.approvals.for_task(task.id)
-    said = await this.w.approvals.respond(
-        one.id, status=ApprovalStatus.GRANTED, responded_by=TOMMASO.id, now=this.w.now
-    )
-    now = await this.w.engine.approve(task.id, said)
-    (step,) = (await this.w.engine.graph(task.id)).graph.steps.values()
-    held = this.w.executor
-    await held._grant(said, now, step, github_push(), this.w.now)  # noqa: SLF001
-    this.w.clock.advance(held._authorization_ttl * 2)  # noqa: SLF001
-    this.room.wake(project)
-    await this.quiet()
+    """The two questions of one task, as they happen: the user says yes while the Mac wants for its
+    charge, the hour of that yes goes by (M4.3b, ADR 0090 §1), the charge is there again, and the
+    same task asks again."""
+    this.wanting = ErrorMetadata(code=BATTERY_LOW, message="the battery is at 9 %")
+    await says_yes(this, task)
+    await this.later(hours=1)
+    this.wanting = None
+    await this.later(minutes=1)
     assert (await waits(this, project)).id == task.id, "the task is the same"
     both = list(await this.w.approvals.for_task(task.id))
     assert [one.status for one in both] == [ApprovalStatus.GRANTED, ApprovalStatus.PENDING]
@@ -580,6 +577,33 @@ async def test_a_question_that_comes_back_is_another_question_and_rings_again() 
     assert await asked_of(this, project) == [before.id, now.id], "one question, one fact"
     assert len(await noticed(this, project)) == 2, "and one notice"
     assert this.bell.said[rung:] == ["project_waits_for_you"] * 2
+
+
+@pytest.mark.parametrize("private", [True, False], ids=["a policy could do", "none is enough"])
+@pytest.mark.parametrize("at", [0, 1], ids=["the push", "the pull request"])
+async def test_a_question_that_comes_back_says_again_whether_a_policy_could_do(
+    private: bool, at: int
+) -> None:
+    """It decides who may answer (ADR 0085 §2). A question that lost it would be nobody's from
+    away — and one that said a policy could do would let the phone say yes to what is the Mac's."""
+    this = there()
+    this.host.private = private
+    project, task = await asking(this)
+    for _ in range(at):
+        await says_yes(this, task)
+        task = await waits(this, project)
+    before, now = (one.metadata["asked"] for one in await comes_back(this, project, task))
+    assert now["beyond"] == before["beyond"] and (now["beyond"] == "") is private
+    assert list(now["why"]) == [EXPIRED, *before["why"]]
+
+
+async def test_what_becomes_public_while_the_yes_waits_is_the_mac_s_when_it_comes_back() -> None:
+    """What the new question says is read when it is asked, and never copied from the first."""
+    this = there()
+    project, task = await asking(this)
+    this.host.private = False
+    before, now = (one.metadata["asked"] for one in await comes_back(this, project, task))
+    assert before["beyond"] == "" and "the repository is public" in now["beyond"]
 
 
 async def test_a_question_that_comes_back_while_somebody_else_walks_its_task_is_told_too() -> None:
