@@ -25,7 +25,7 @@ from tests.design.test_components import classes_defined, classes_of_nobody
 from tests.design.tree import DESIGN_SYSTEM
 
 PHONE = COMPANION_SURFACE.templates
-PAGES = ("companion.py", "companion_projects.py")
+PAGES = ("companion.py", "companion_memory.py", "companion_projects.py")
 
 
 def test_no_template_carries_a_script_or_an_event_handler() -> None:

@@ -10,6 +10,7 @@ It is synchronous, and of one thread at a time: :class:`~ela.memory.room.MemoryR
 
 from __future__ import annotations
 
+from collections import Counter
 from collections.abc import Callable, Collection, Mapping, Sequence
 from dataclasses import dataclass, field, replace
 from datetime import date, datetime, timedelta
@@ -76,6 +77,8 @@ class Overview:
     """The memory from above: how many, and what waits for the person."""
 
     topics: tuple[TopicSeen, ...]
+    counts: Mapping[str, int]
+    """How many are in use in each topic that has some."""
     total: int
     fresh: int
     by_file: int
@@ -226,6 +229,7 @@ class Book:
         settled, used = self._settled, self.in_use()
         return Overview(
             topics=tuple(one for one in settled.topics if not one.archived),
+            counts=Counter(one.topic for one in used),
             total=len(used),
             fresh=sum(_day_of(now) - one.born < FRESH_FOR for one in used),
             by_file=sum(one.by_file for one in used),
@@ -235,6 +239,14 @@ class Book:
             elsewhere=settled.elsewhere,
             writes=self._writes,
         )
+
+    def topic(self, identifier: str, now: datetime) -> tuple[TopicSeen, tuple[Item, ...]]:
+        """What is in one file, the archive's too."""
+        self.look(now)
+        for topic in self._settled.topics:
+            if topic.id == identifier:
+                return topic, tuple(one for one in self._items() if one.topic == identifier)
+        raise MemoryRefused(Refusal.UNKNOWN)
 
     def one(self, identifier: str, now: datetime) -> One:
         """A memory, with the others that have its words: what a person looks at before they

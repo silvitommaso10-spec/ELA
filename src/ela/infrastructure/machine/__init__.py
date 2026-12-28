@@ -40,6 +40,7 @@ module of ELA (architecture rule 69).
 
 M15.4 adds the folder of the memory, in ``memory_files.py``: two files that change places in one
 call of the kernel, ``renamex_np`` or ``renameat2``, which Python has no name for (ADR 0087 §4).
+And ``open(1)`` on it, in ``finder.py``: the Finder, for who is at the Mac.
 
 M11.1 adds a fourth, and it is Apple's again (``say(1)``) — and the first that **acts outside
 the screen** rather than reading the machine. It lives here because rule 32's content is *ELA
@@ -75,6 +76,7 @@ from ela.infrastructure.machine.darwin import (
     spawn_with_input,
     sweep_speech_files,
 )
+from ela.infrastructure.machine.finder import shown_in_finder
 from ela.infrastructure.machine.launcher import ProcessGroupLauncher
 from ela.infrastructure.machine.listening import (
     DarwinListening,
@@ -155,6 +157,7 @@ __all__ = [
     "pmset_source",
     "port_holder",
     "power_status",
+    "shown_in_finder",
     "spawn",
     "spawn_powershell",
     "spawn_with_audio",

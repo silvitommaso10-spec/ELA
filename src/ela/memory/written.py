@@ -8,6 +8,7 @@ how to find it —, because a line guessed wrong would be a memory nobody wrote.
 
 from __future__ import annotations
 
+import codecs
 import re
 import unicodedata
 from collections.abc import Iterator
@@ -43,7 +44,9 @@ _END: Final = (
     rf"|fino al (?P<until>{_DATE}))"
     rf" · (?P<sure>{'|'.join(re.escape(one) for one in Sure)})(?P<delicate> · delicato)?"
 )
-_HEAD: Final = re.compile(r"\ufeff?# (.+) · ([a-z0-9]{4}) · ([0-9]{1,9})")
+_MARK: Final = codecs.BOM_UTF8.decode()
+"""What some editors put before the first line of a file."""
+_HEAD: Final = re.compile(rf"{_MARK}?# (.+) · ([a-z0-9]{{4}}) · ([0-9]{{1,9}})")
 _SAID: Final = re.compile(rf"detto da te il (?P<day>{_DATE})(?:: «(?P<quote>.+)»)?{_END}")
 _READ: Final = re.compile(rf"letto il (?P<day>{_DATE}) su (?P<where>.+){_END}")
 _FIND: Final = re.compile(rf"trovalo con: (?P<words>[^·]+?)(?: · (?P<id>{_ID}))?")

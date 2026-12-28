@@ -24,6 +24,7 @@ from ela.api import create_app, memory_words
 from ela.composition import Ela, Settings, build
 from ela.testing.fakes import FakeClock, FakePower
 from tests.api.support import AUTHORIZED
+from tests.api.test_companion import DECLARED as ON_THE_PHONE
 from tests.api.test_console import (
     DECLARED,
     FORGED_PEER,
@@ -67,7 +68,8 @@ class Kept:
         base, peer = (TAILNET, PHONE_PEER) if away or role == "COMPANION" else (LOOPBACK, HERE)
         surface = "companion" if role == "COMPANION" else "console"
         async with opened(self.app, base, peer) as one, self.core() as core:
-            said = {"code": await code_for(core, role), **DECLARED}
+            who = ON_THE_PHONE if role == "COMPANION" else DECLARED
+            said = {"code": await code_for(core, role), **who}
             answered = await one.post(f"/{surface}/enroll", data=said, headers=origin(base))
             assert answered.status_code == 303, answered.text
             one.headers.update(origin(base))
@@ -144,7 +146,7 @@ async def test_the_folder_is_opened_only_from_this_machine(
     async with kept.core(base, peer) as core:
         answered = await core.post(route)
     assert answered.status_code == 403
-    assert answered.json()["error"]["code"] == "memory_refused"
+    assert answered.json()["error"]["code"] == "memory.refused"
     assert kept.shown == []
     assert not kept.folder.exists()
 
@@ -244,7 +246,7 @@ async def test_a_page_read_before_a_change_changes_nothing(kept: Kept) -> None:
         ):
             refused = await core.post(f"/memory/items/{identifier}/{route}", json=body)
             assert refused.status_code == 409
-            assert refused.json()["error"]["code"] == "memory_refused"
+            assert refused.json()["error"]["code"] == "memory.refused"
         now = (await core.get(f"/memory/items/{identifier}")).json()
     assert now["phrase"] == "Adora il prezzemolo."
 

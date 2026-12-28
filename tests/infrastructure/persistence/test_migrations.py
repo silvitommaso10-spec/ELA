@@ -54,9 +54,12 @@ TABLES = {
     "questions",
     "projects",
     "project_events",
+    "memory_identity",
 }
+OF_M15_4 = {"memory_identity"}
 OF_M14_7 = {"questions", "projects", "project_events"}
 REVISIONS = [
+    "0018",
     "0017",
     "0016",
     "0015",
@@ -420,9 +423,21 @@ def test_downgrade_of_the_projects_takes_their_tables_away_and_nothing_else(db: 
     command.upgrade(config, "0016")
     before = _tables(db), _indexes(db), _triggers(db)
     command.upgrade(config, "0017")
-    assert set(_tables(db)) == TABLES
+    assert set(_tables(db)) == TABLES - OF_M15_4
     assert set(_tables(db)) - set(before[0]) == {"projects", "project_events"}
     command.downgrade(config, "0016")
+    assert (_tables(db), _indexes(db), _triggers(db)) == before
+
+
+def test_downgrade_of_the_memory_takes_its_table_away_and_nothing_else(db: Path) -> None:
+    """``0018`` (M15.4, ADR 0087 §1) adds one table of one row, and nothing else changes."""
+    config = config_for(db)
+    command.upgrade(config, "0017")
+    before = _tables(db), _indexes(db), _triggers(db)
+    command.upgrade(config, "0018")
+    assert set(_tables(db)) == TABLES
+    assert set(_tables(db)) - set(before[0]) == OF_M15_4
+    command.downgrade(config, "0017")
     assert (_tables(db), _indexes(db), _triggers(db)) == before
 
 
@@ -461,6 +476,7 @@ def test_downgrade_of_the_audit_migration_is_refused(db: Path) -> None:
             "assignments",
         }
         - OF_M14_7
+        - OF_M15_4
     )
     assert _triggers(db) == APPEND_ONLY_TRIGGERS
     assert _version(db) == "0002"
@@ -483,6 +499,7 @@ def test_downgrade_of_the_plans_migration_removes_the_table(db: Path) -> None:
             "assignments",
         }
         - OF_M14_7
+        - OF_M15_4
     )
     assert _version(db) == "0002"
 
@@ -503,6 +520,7 @@ def test_downgrade_of_the_approvals_migration_removes_both_tables(db: Path) -> N
             "assignments",
         }
         - OF_M14_7
+        - OF_M15_4
     )
     assert "task_plans" in _tables(db)
     assert _version(db) == "0003"
@@ -524,6 +542,7 @@ def test_downgrade_of_the_devices_migration_removes_the_table(db: Path) -> None:
             "assignments",
         }
         - OF_M14_7
+        - OF_M15_4
     )
     assert _version(db) == "0004"
     command.upgrade(config, "head")
@@ -544,6 +563,7 @@ def test_downgrade_of_the_identity_migration_removes_what_it_added(db: Path) -> 
             "assignments",
         }
         - OF_M14_7
+        - OF_M15_4
     )
     assert {"revision", "revoked_at", "secret_hash"}.isdisjoint(tables["devices"])
     assert _version(db) == "0007"
@@ -563,6 +583,7 @@ def test_downgrade_of_the_assignments_migration_removes_the_table(db: Path) -> N
             "assignments",
         }
         - OF_M14_7
+        - OF_M15_4
     )
     assert OPEN_STEP_INDEX not in _indexes(db)
     assert _version(db) == "0008"

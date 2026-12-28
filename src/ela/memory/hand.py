@@ -124,6 +124,8 @@ class Item:
 
     memory: Memory
     topic: str
+    name: str
+    """The name of the topic, as its file says it."""
     file: str
     by_file: bool
     born: date
@@ -140,6 +142,9 @@ class Shown:
     file: str
     line: int
     why: str
+    id: str | None = None
+    """The memory it is, where the person can say it again and it is in use: a correction ELA has
+    not the words of."""
 
 
 @dataclass(frozen=True, slots=True)
@@ -292,6 +297,8 @@ class _Slot:
     memory: Memory | None = None
     why: str | None = None
     gone: bool = False
+    lost: str | None = None
+    """The memory it is, when its last correction is one ELA has not the words of."""
     since: int | None = None
     by_gesture: bool = False
 
@@ -619,7 +626,7 @@ class _Settling:
             if before is not None and print_of(known.key, before.phrase) == known.phrase:
                 slot.memory = before
             else:
-                slot.why = _LOST
+                slot.why, slot.lost = _LOST, identifier
                 self.known[identifier] = replace(known, topic=slot.sheet.topic, lost=printed)
                 del self.owned[identifier]
                 self.held.add(identifier)
@@ -684,19 +691,13 @@ class _Settling:
         for identifier, memory in self.change.items():
             slot = self.owned.get(identifier) or self._lost(identifier)
             if slot is not None:
-                slot.memory, slot.why, slot.by_gesture = memory, None, True
+                slot.memory, slot.why, slot.lost, slot.by_gesture = memory, None, None, True
                 self.owned[identifier] = slot
                 self.held.discard(identifier)
 
     def _lost(self, identifier: str) -> _Slot | None:
         """The block of a memory whose correction ELA has no words of."""
-        known = self.known.get(identifier)
-        if known is None or known.lost is None:
-            return None
-        for slot in self._slots():
-            if slot.why == _LOST and print_of(known.key, _phrase(slot)) == known.lost:
-                return slot
-        return None
+        return next((one for one in self._slots() if one.lost == identifier), None)
 
     def _over(self) -> None:
         """From the day after its last a memory is in the archive: written there first."""
@@ -898,8 +899,8 @@ class _Settling:
         for identifier, slot in self.owned.items():
             if slot.memory is None or (slot.memory.is_over(self.today) and not slot.sheet.archived):
                 continue
-            known = self.known[identifier]
-            yield Item(slot.memory, slot.sheet.topic, slot.sheet.file, known.by_file, known.born)
+            known, sheet = self.known[identifier], slot.sheet
+            yield Item(slot.memory, sheet.topic, sheet.name, sheet.file, known.by_file, known.born)
 
     def _topics_seen(self) -> Iterator[TopicSeen]:
         order = list(FIXED)
@@ -921,7 +922,7 @@ class _Settling:
                 if isinstance(part, Strange):
                     yield Shown(sheet.file, part.line, part.why)
                 elif isinstance(part, _Slot) and part.why and part.entry and not part.gone:
-                    yield Shown(sheet.file, part.entry.line, part.why)
+                    yield Shown(sheet.file, part.entry.line, part.why, part.lost)
 
     def _absent(self) -> Iterator[Absent]:
         for identifier, missing in sorted(self.missing.items()):

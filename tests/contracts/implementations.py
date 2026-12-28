@@ -39,6 +39,7 @@ from ela.infrastructure.machine import (
     ClaudeAgentSession,
     DarwinListening,
     DarwinProbe,
+    DiskMemoryFiles,
     PlaywrightBrowser,
     ProcessGroupLauncher,
     SaySpeechCommand,
@@ -60,6 +61,7 @@ from ela.infrastructure.persistence import (
     SqlDeviceRegistry,
     SqlEnrollmentStore,
     SqlExecutionResultStore,
+    SqlMemoryIdentity,
     SqlProjectStore,
     SqlQuestionStore,
     SqlTaskRepository,
@@ -89,6 +91,8 @@ from ela.ports import (
     IdGenerator,
     ListeningPort,
     LocalBeat,
+    MemoryFiles,
+    MemoryIdentity,
     ModelGateway,
     ModelProvider,
     ModelRouterPort,
@@ -140,6 +144,7 @@ from ela.testing.fakes import (
     FakeLauncher,
     FakeListening,
     FakeLocalBeat,
+    FakeMemoryIdentity,
     FakeModelGateway,
     FakeModelProvider,
     FakeModelRouter,
@@ -226,6 +231,10 @@ def _sql_project_store() -> SqlProjectStore:
     return SqlProjectStore(make_engine(MEMORY_URL))
 
 
+def _sql_memory_identity() -> SqlMemoryIdentity:
+    return SqlMemoryIdentity(make_engine(MEMORY_URL))
+
+
 def _sql_assignment_store() -> SqlAssignmentStore:
     return SqlAssignmentStore(make_engine(MEMORY_URL))
 
@@ -244,6 +253,7 @@ SQL_STORES = (
     SqlDeviceRegistry,
     SqlEnrollmentStore,
     SqlAssignmentStore,
+    SqlMemoryIdentity,
 )
 """The adapters that expose their engine, so the schema can be created and the engine disposed."""
 
@@ -850,6 +860,16 @@ IMPLEMENTATIONS: dict[type, tuple[Implementation, ...]] = {
     QuestionStore: (
         Implementation("FakeQuestionStore", FakeQuestionStore),
         Implementation("SqlQuestionStore", _sql_question_store, _create_schema, _dispose),
+    ),
+    MemoryFiles: (
+        Implementation(
+            "DiskMemoryFiles",
+            lambda: DiskMemoryFiles(Path(tempfile.gettempdir()) / "ela-contract-memory"),
+        ),
+    ),
+    MemoryIdentity: (
+        Implementation("FakeMemoryIdentity", FakeMemoryIdentity),
+        Implementation("SqlMemoryIdentity", _sql_memory_identity, _create_schema, _dispose),
     ),
     ProjectSession: (
         Implementation("FakeProjectSession", FakeProjectSession),

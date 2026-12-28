@@ -476,6 +476,9 @@ class WireCode(StrEnum):
     """The window where the user signs in by hand was not opened (M13.9, ADR 0063 §8): the tools'
     own code is the first word of the message — what a step with the profile would be refused
     with before its question."""
+    MEMORY_REFUSED = "memory.refused"
+    """The memory did not do it (M15.4, ADR 0087): the message says why, in the words of the page.
+    With a ``403``, what is only for who is at the machine ELA runs on."""
     PROJECT_REFUSED = "project.refused"
     """What was asked of a project cannot be done, or not now (M14.7, ADR 0084 §7): the code of why
     is the first word of the message, as for ``vault.refused``."""

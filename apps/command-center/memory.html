@@ -1,0 +1,31 @@
+{nav}
+<div class="ela-panel">
+  <div class="ela-stack">
+    <p class="ela-eyebrow">Che cosa ELA ricorda di te</p>
+    <p class="ela-title">{title}</p>
+    {why}
+    <dl class="ela-keyvalue">
+      {counts}
+    </dl>
+    <p class="ela-caption">{one_place}</p>
+    <form method="post" action="/console/memory/search">
+      <div class="ela-stack ela-stack--tight">
+        <div class="ela-field">
+          <label class="ela-field__label" for="memory-words">Cerca</label>
+          <input class="ela-field__input" id="memory-words" name="words" type="search" maxlength="240" required>
+        </div>
+        <label class="ela-body"><input type="checkbox" name="archive" value="yes"> Anche nell'archivio</label>
+        <button class="ela-button" type="submit">Cerca</button>
+      </div>
+    </form>
+    {folder}
+  </div>
+</div>
+{absent}
+{unused}
+<div class="ela-panel ela-panel--soft">
+  <div class="ela-stack">
+    <p class="ela-eyebrow">Gli argomenti</p>
+    {topics}
+  </div>
+</div>

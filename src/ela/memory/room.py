@@ -17,7 +17,7 @@ from pathlib import Path
 from typing import Final
 
 from ela.memory.book import Book, Forgotten, One, Overview, born
-from ela.memory.hand import Item
+from ela.memory.hand import Item, TopicSeen
 from ela.memory.model import MemoryRefused, Refusal
 from ela.memory.state import STATE
 from ela.ports import Clock, IdGenerator, KnownMemory, MemoryFiles, MemoryIdentity
@@ -89,6 +89,12 @@ class MemoryRoom:
         """What there was at the last look."""
         return Standing.GONE if self._book is not None and self._book.gone else self._standing
 
+    @property
+    def why(self) -> str | None:
+        """Why there is no memory open, in the words a person reads; ``None`` when there is."""
+        refusal = _REFUSED.get(self.standing)
+        return None if refusal is None else str(MemoryRefused(refusal))
+
     async def begin(self) -> None:
         """Open what there is. A folder that cannot be opened does not stop a start: the memory says
         why, and the rest of ELA works."""
@@ -118,6 +124,9 @@ class MemoryRoom:
             if await self._opened() is None:
                 return None
             return await self._with(Book.overview)
+
+    async def topic(self, identifier: str) -> tuple[TopicSeen, tuple[Item, ...]]:
+        return await self._gesture(lambda book, now: book.topic(identifier, now))
 
     async def one(self, identifier: str) -> One:
         return await self._gesture(lambda book, now: book.one(identifier, now))
@@ -192,14 +201,23 @@ class MemoryRoom:
             return self._book
         known = await self._identity.get()
         if known is None or not known.folder_made:
-            state = await self._apart(lambda: self._files.read(STATE)) if known is None else None
-            self._stands(None, Standing.NOT_YET if state is None else Standing.ANOTHER_S)
+            self._stands(None, await self._unborn(known))
             return None
         try:
             self._stands(await self._apart(lambda: self._read(known.id)), Standing.OPEN)
         except MemoryRefused as refused:
             self._stands(None, _CLOSED.get(refused.code, Standing.STUCK))
         return self._book
+
+    async def _unborn(self, known: KnownMemory | None) -> Standing:
+        """What there is where a memory would be: nothing yet, or the folder of another ELA."""
+        if known is not None:
+            return Standing.NOT_YET
+        try:
+            state = await self._apart(lambda: self._files.read(STATE))
+        except MemoryRefused:
+            return Standing.STUCK
+        return Standing.NOT_YET if state is None else Standing.ANOTHER_S
 
     def _read(self, identifier: str) -> Book:
         return Book.opened(

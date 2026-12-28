@@ -2495,7 +2495,8 @@ LAUNCHES = frozenset(
             "infrastructure/machine/darwin.py",
             "_start",
             "subprocess_exec",
-            "the launcher of the machine's own commands — say, afplay, pmset, PowerShell —, each "
+            "the launcher of the machine's own commands — say, afplay, pmset, open on the Finder, "
+            "PowerShell —, each "
             "at its absolute path, named by its caller; no browser",
         ),
         (

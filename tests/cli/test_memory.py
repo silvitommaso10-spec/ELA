@@ -88,10 +88,10 @@ async def test_it_finds_shows_corrects_and_forgets(memory: Remembering) -> None:
     corrected = await memory.cli("memory", "correct", identifier, "Ama il coriandolo.")
     assert corrected.exit_code == 0
     assert "Ama il coriandolo." in (memory.folder / GUSTI).read_text(encoding="utf-8")
-    kept = await memory.cli("memory", "forget", identifier, input="n\n")
+    kept = await memory.cli("memory", "forget", identifier)
     assert kept.exit_code == REFUSED
     assert identifier in (memory.folder / GUSTI).read_text(encoding="utf-8")
-    gone = await memory.cli("memory", "forget", identifier, "--yes")
+    gone = await memory.cli("memory", "forget", identifier, "--confirm")
     assert gone.exit_code == 0
     assert "Ama il coriandolo." not in (memory.folder / GUSTI).read_text(encoding="utf-8")
     assert (await memory.cli("memory", "show", identifier)).exit_code == REFUSED
@@ -117,5 +117,5 @@ async def test_what_is_missing_is_shown_and_answered(memory: Remembering) -> Non
     assert (await memory.cli("memory", "missing", "--put-back")).exit_code == 0
     assert PHRASE in (memory.folder / GUSTI).read_text(encoding="utf-8")
     (memory.folder / GUSTI).unlink()
-    assert (await memory.cli("memory", "missing", "--forget", "--yes")).exit_code == 0
+    assert (await memory.cli("memory", "missing", "--forget", "--confirm")).exit_code == 0
     assert "nothing is missing" in (await memory.cli("memory", "missing")).output

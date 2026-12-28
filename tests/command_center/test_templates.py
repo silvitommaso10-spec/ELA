@@ -14,7 +14,7 @@ from tests.design.test_components import classes_defined, classes_of_nobody
 from tests.design.tree import DESIGN_SYSTEM
 
 CONSOLE = CONSOLE_SURFACE.templates
-PAGES = ("console.py", "console_projects.py")
+PAGES = ("console.py", "console_memory.py", "console_projects.py")
 
 
 def test_no_template_carries_a_script_or_an_event_handler() -> None:

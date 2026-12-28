@@ -13,7 +13,7 @@ Two leaf values are reused as they are: :class:`~ela.domain.ProviderUsage` and
 from __future__ import annotations
 
 from collections.abc import Callable, Mapping
-from datetime import datetime
+from datetime import date, datetime
 from decimal import Decimal
 from typing import (
     Annotated,
@@ -152,6 +152,7 @@ from ela.executive.standing import (
     whole_to_approve,
     windows_of,
 )
+from ela.memory import Standing
 from ela.ports import (
     PROJECT_UNREADABLE,
     Starts,
@@ -183,6 +184,21 @@ __all__ = [
     "ForgottenOut",
     "HealthOut",
     "LinkOut",
+    "MemoryAbsentIn",
+    "MemoryAbsentOut",
+    "MemoryCorrectIn",
+    "MemoryFolderOut",
+    "MemoryForgetIn",
+    "MemoryForgottenOut",
+    "MemoryItemOut",
+    "MemoryOneOut",
+    "MemoryOut",
+    "MemoryPlaceOut",
+    "MemorySearchIn",
+    "MemoryShownOut",
+    "MemoryTopicOut",
+    "MemoryTopicPage",
+    "MemoryWhereOut",
     "ModelIn",
     "ModelPage",
     "PassageOut",
@@ -2489,6 +2505,144 @@ class VaultLockedOut(BaseModel):
     """The vault's program was asked to lock, and did; ELA holds no key."""
 
     locked: bool
+
+
+# --------------------------------------------------------------------------------------
+# The memory (M15.4)
+# --------------------------------------------------------------------------------------
+
+
+class MemoryWhereOut(BaseModel):
+    """A topic: its id, its name as its file says it, and the file."""
+
+    id: str
+    name: str
+    file: str
+
+
+class MemoryTopicOut(MemoryWhereOut):
+    """A topic in the list, and how many memories are in it."""
+
+    total: int
+
+
+class MemoryShownOut(BaseModel):
+    """A place in a file ELA does not use, and why: the file and the line, never the words."""
+
+    file: str
+    line: int
+    why: str
+    id: str | None
+    """The memory it is, where saying it again puts it back in use: ``correct`` takes it."""
+
+
+class MemoryAbsentOut(BaseModel):
+    """A memory whose block is not in the files any more. ``asks`` where it may be a mistake, and
+    ELA waits to be told; else ``forgets_at`` is when it is forgotten. ``phrase`` is ``None`` for
+    one ELA has not the words of any more."""
+
+    id: str
+    phrase: str | None
+    asks: bool
+    forgets_at: datetime | None
+
+
+class MemoryPlaceOut(BaseModel):
+    """A memory whose block is in a file ELA does not read."""
+
+    id: str
+    file: str
+
+
+class MemoryOut(BaseModel):
+    """The memory from above (M15.4 §11). ``why`` says why it is not open, where it is not."""
+
+    standing: Standing
+    why: str | None
+    one_place: str
+    writes: bool = False
+    topics: tuple[MemoryTopicOut, ...] = ()
+    total: int = 0
+    fresh: int = 0
+    """How many were born in the last seven days."""
+    by_file: int = 0
+    """How many were born or changed in a file."""
+    strange: tuple[MemoryShownOut, ...] = ()
+    """What ELA did not understand."""
+    stopped: tuple[MemoryShownOut, ...] = ()
+    """What has the form of a secret, and is not used."""
+    absent: tuple[MemoryAbsentOut, ...] = ()
+    elsewhere: tuple[MemoryPlaceOut, ...] = ()
+
+
+class MemoryItemOut(BaseModel):
+    """One memory, with what §21 of the spec asks to know of it — in the words of its file."""
+
+    id: str
+    phrase: str
+    source: str
+    quote: str | None
+    """The words of the person it comes from, where the file has them."""
+    sure: str
+    day: date
+    lasts: str
+    delicate: bool
+    by_file: bool
+    archived: bool
+    topic: MemoryWhereOut
+
+
+class MemoryOneOut(MemoryItemOut):
+    """One memory by itself: ``seen`` is what a gesture on it gives back, and ``others`` are those
+    with its words."""
+
+    seen: str
+    others: tuple[MemoryItemOut, ...]
+
+
+class MemoryTopicPage(BaseModel):
+    topic: MemoryTopicOut
+    items: tuple[MemoryItemOut, ...]
+
+
+class MemorySearchIn(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    words: str = Field(max_length=PHRASE_CHARS)
+    archive: bool = False
+
+
+class MemoryForgetIn(BaseModel):
+    """Whoever forgets names what they read: a memory that changed in between is shown again."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    seen: str
+
+
+class MemoryCorrectIn(MemoryForgetIn):
+    """The phrase as the person says it now. ``seen`` is empty for a correction ELA had not the
+    words of: there was no memory to read."""
+
+    phrase: str = Field(max_length=PHRASE_CHARS)
+
+
+class MemoryAbsentIn(BaseModel):
+    """What to do of everything that is missing."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    do: Literal["forget", "put back"]
+
+
+class MemoryForgottenOut(BaseModel):
+    """The files that still have it, and that ELA does not read: only the person can look there."""
+
+    left_in: tuple[str, ...]
+
+
+class MemoryFolderOut(BaseModel):
+    folder: str
 
 
 class WaitingPageOut(BaseModel):

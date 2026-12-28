@@ -1,0 +1,12 @@
+<p class="ela-caption">{text}</p>
+<form method="post" action="/companion/memory/correct">
+  <input type="hidden" name="id" value="{id}">
+  <input type="hidden" name="seen" value="">
+  <div class="ela-stack ela-stack--tight">
+    <label class="ela-field">
+      <span class="ela-field__label">Come va scritto</span>
+      <input class="ela-field__input" name="phrase" type="text" maxlength="240" required>
+    </label>
+    <button class="ela-button" type="submit">È così</button>
+  </div>
+</form>

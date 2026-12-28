@@ -7,7 +7,8 @@ and hash-chained; :func:`verify_chain` checks the chain (ADR 0007). Requests for
 what tools produced live in ``approvals`` and ``execution_results`` (M5.3, ADR 0015),
 the nodes of §16 in ``devices`` (M6.1, ADR 0016), the one-shot codes that enroll a node
 in ``enrollments`` (M12.1, ADR 0037), the work handed to a remote node in ``assignments``
-(M12.2, ADR 0038), and what a session on a project asks in ``questions`` (M14.7, ADR 0083).
+(M12.2, ADR 0038), what a session on a project asks in ``questions`` (M14.7, ADR 0083), and whose
+the memory is in ``memory_identity`` (M15.4, ADR 0087).
 """
 
 from ela.infrastructure.persistence.approval_store import SqlApprovalStore
@@ -24,6 +25,7 @@ from ela.infrastructure.persistence.engine import (
 )
 from ela.infrastructure.persistence.enrollment_store import SqlEnrollmentStore
 from ela.infrastructure.persistence.execution_result_store import SqlExecutionResultStore
+from ela.infrastructure.persistence.memory_identity import SqlMemoryIdentity
 from ela.infrastructure.persistence.project_store import SqlProjectStore
 from ela.infrastructure.persistence.question_store import SqlQuestionStore
 from ela.infrastructure.persistence.schema import missing_columns, missing_tables
@@ -39,6 +41,7 @@ __all__ = [
     "SqlDeviceRegistry",
     "SqlEnrollmentStore",
     "SqlExecutionResultStore",
+    "SqlMemoryIdentity",
     "SqlProjectStore",
     "SqlQuestionStore",
     "SqlTaskRepository",
