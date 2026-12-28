@@ -31,6 +31,7 @@ from ela.tools import ToolRegistry
 from ela.tools.base import Outcome, Tool
 from ela.tools.echo import CORE_ECHO, ECHO_TOOL_NAME, EchoTool
 from ela.tools.settings import VoiceSettings
+from tests.awaited import first
 
 CORE = "http://core.test"
 
@@ -90,6 +91,11 @@ class Script:
         self.seen: list[tuple[str, str]] = []
         self.sent: list[str | None] = []
         """The ``If-Match`` of each request, so a test can pin what the node announced against."""
+        self._once: dict[str, asyncio.Event] = {}
+
+    def once_answered(self, path: str) -> asyncio.Event:
+        """Raised when the script has answered a request for ``path``."""
+        return self._once.setdefault(path, asyncio.Event())
 
     def transport(self) -> httpx.MockTransport:
         return httpx.MockTransport(self._answer)
@@ -99,7 +105,9 @@ class Script:
         self.sent.append(request.headers.get("If-Match"))
         if not self._answers:
             raise AssertionError(f"the script ran out at {request.method} {request.url.path}")
-        return self._answers.pop(0)(request)
+        said = self._answers.pop(0)(request)
+        self.once_answered(request.url.path).set()
+        return said
 
 
 def replies(*answers: Callable[[httpx.Request], httpx.Response]) -> Script:
@@ -172,12 +180,19 @@ def order(
     }
 
 
+TURNS_AFTER_THE_ANSWER = 20
+"""The turns of the loop the work goes on for once the Core has answered: a node that insists after
+a refusal asks again within two of them."""
+
+
 class SlowEcho(Tool):
-    """``core.echo`` that takes as long as a test needs it to.
+    """``core.echo`` that is still at work **until the Core has answered about more time**.
 
     The renewal is the thing under test, and a renewal only happens while a tool is *still
     running* — with the real echo, which returns at once, the node would rightly never ask for
-    more time. So the work is made slow instead of the deadline being made strange.
+    more time. So the work lasts instead of the deadline being made strange — until an event, and
+    not for a while: a while could be over before the node, on a slow machine, had read the answer
+    and done what the tests are about (M9.8).
     """
 
     output_keys: ClassVar[frozenset[str]] = frozenset({"message"})
@@ -187,18 +202,24 @@ class SlowEcho(Tool):
     stop_point: ClassVar[StopPoint] = EchoTool.stop_point
     under_the_root: ClassVar[bool] = False
 
-    def __init__(self, clock: Any, ids: Any, delay: float) -> None:
+    def __init__(self, clock: Any, ids: Any, until: asyncio.Event | float) -> None:
+        """``until`` is the event that lets the work end. ``0.0`` waits for nothing: it is what one
+        that has a gate of its own hands over."""
         super().__init__(CORE_ECHO, clock, ids, name=ECHO_TOOL_NAME)
-        self._delay = delay
+        self._until = until
 
     async def _run(self, arguments: Any, stop: Any) -> Outcome:
-        await asyncio.sleep(self._delay)
+        if isinstance(self._until, asyncio.Event):
+            await first(self._until.wait(), "the Core answered about more time")
+            for _ in range(TURNS_AFTER_THE_ANSWER):
+                await asyncio.sleep(0)
         return Outcome({"message": "fatto"})
 
 
-def slowly(built: NodeWorld, delay: float = 0.05) -> NodeWorld:
-    """The same node, with work that does not finish immediately."""
-    return replace(built, tools=ToolRegistry((SlowEcho(built.clock, built.ids, delay),)))
+def slowly(built: NodeWorld, script: Script) -> NodeWorld:
+    """The same node, with work that ends once ``script`` has answered about more time."""
+    renewed = script.once_answered("/nodes/work/renew")
+    return replace(built, tools=ToolRegistry((SlowEcho(built.clock, built.ids, renewed),)))
 
 
 class CostlyEcho(Tool):
