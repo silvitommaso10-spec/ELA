@@ -133,6 +133,13 @@ del commento, a `tests/docs/test_changelog.py:221`.
   — resta CPython su macOS, non dimostra che Linux funzioni, e non dice niente su tempi e
   installazione. Verde lì significa che la suite non sta ereditando la macchina; verde sul runner
   vero resta l'unica cosa che conta.
+  ***Dal 2026-12-28*** (decisa da Tommaso alle 04:38; risposta 385 del branch `m13.11-il-browser-sul-pc`): **la regola dei
+  soli documenti.** Dopo un commit verde su tutti e tre i job, se fino all'ultimo commit cambiano solo `docs/`, `tests/docs/`
+  e `CLAUDE.md` — lo dice `git diff --stat` fra i due commit, non la memoria —, **per il merge bastano ubuntu e windows verdi
+  all'ultimo commit**, e sul Mac, al posto di `make check`, i test dei documenti (`tests/docs/`), `make lint`, `make
+  milestones` e `make secrets`. **Il job macOS non si aspetta, ma si legge quando arriva**: se è rosso è un rosso, e si ripara
+  subito, anche dopo il merge. Il fatto: M4.3b, verde alle 23:43 del 27 dicembre e provata alle 00:23, è entrata in `main`
+  alle 02:43 per due commit di soli documenti.
   ***Dal 2026-11-10*** (decisione 35 di M13.13): i browser di questa macchina li trova da sé, e ciò
   che resta diverso dal runner è nel docstring di `tests/foreign_machine.py`, con la data — i saltati
   si confrontano lista per lista, file per file, mai nei totali.
@@ -155,6 +162,10 @@ del commento, a `tests/docs/test_changelog.py:221`.
   acquisito — non è né verde né rosso: si rifà partire una volta, solo lui, e si scrive; se non parte di nuovo ci si
   ferma. Il fatto: nel giro `44325747456`, a `fe776f4`, il job macos non è partito né al primo tentativo né al secondo
   («The job was not acquired by Runner of type hosted even after multiple attempts»), e non c'è stato un terzo.
+  ***Rivista il 2026-12-28*** (risposta 385 del branch `m13.11-il-browser-sul-pc`): **finché a GitHub mancano i Mac, un job mai
+  partito si rifà partire fino a quattro tentativi in tutto**, solo lui, e si scrivono tutti: non è né verde né rosso. **E dopo
+  un commit di soli documenti**, com'è scritto nella regola qui sopra, il merge non aspetta il job macOS: lo si legge quando
+  arriva.
   ***Dal 2026-11-20*** (risposta 63 del branch `m13.11-il-browser-sul-pc`): **il passo `make check` dei due job ha un
   limite di tempo, sul passo e non sul job**, e il passo del log della suite resta `if: always()`: una suite appesa si
   taglia con il runner ancora vivo, e il log porta via anche il test in volo, che ha la riga del suo set-up e non quella
