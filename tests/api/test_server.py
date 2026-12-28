@@ -655,41 +655,65 @@ def test_a_sigint_and_a_sigterm_found_ignored_are_taken_all_the_same(
     assert signal.getsignal(signal.SIGTERM) is signal.SIG_IGN
 
 
+async def heard_asleep(
+    monkeypatch: pytest.MonkeyPatch, thread: int, stopping: asyncio.Event
+) -> tuple[bool, bool]:
+    """``SIGTERM`` sent to ``thread`` **when the loop is going to sleep with nothing scheduled** —
+    its selector is asked to wait with no deadline, which is the event, and no time stands for it
+    (M9.8) —, and then whatever wakes the loop: whether it slept, and whether it was the guard, the
+    test's, that woke it. The guard is the only other thing that can."""
+    loop = asyncio.get_running_loop()
+    selector = cast(Any, loop)._selector  # noqa: SLF001 — where a loop of the system sleeps
+    guard, asleep = asyncio.Event(), threading.Event()
+    select, slept = selector.select, list[bool]()
+
+    def announced(timeout: float | None = None) -> Any:
+        if timeout is None:
+            asleep.set()
+        return select(timeout)
+
+    def send() -> None:
+        slept.append(asleep.wait(CEILING / 2))
+        signal.pthread_kill(thread, signal.SIGTERM)
+
+    sender = threading.Thread(target=send)
+    watchdog = threading.Timer(CEILING, loop.call_soon_threadsafe, [guard.set])
+    waits = [asyncio.ensure_future(stopping.wait()), asyncio.ensure_future(guard.wait())]
+    monkeypatch.setattr(selector, "select", announced)
+    sender.start()
+    watchdog.start()
+    try:
+        await asyncio.wait(waits, return_when=asyncio.FIRST_COMPLETED)
+    finally:
+        for wait in waits:
+            wait.cancel()
+        watchdog.cancel()
+        sender.join()
+    return slept == [True], guard.is_set()
+
+
 @POSIX
-async def test_a_signal_that_arrives_while_the_loop_sleeps_wakes_it() -> None:
+async def test_a_signal_that_arrives_while_the_loop_sleeps_wakes_it(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
     """«At once» is this: a signal handler runs in the main thread while the loop sleeps in its
     selector, and what it hands to the loop must **wake** it — ``call_soon_threadsafe``. Handed
     over with ``call_soon`` the stop would be raised when something else woke the loop: for the
     hurry, at the end of the grace it was meant to end (the review of the repair). Built with a
-    real signal, sent to this thread from another while nothing is scheduled; the guard is the
-    test's, and is the only other thing that can wake the loop."""
-    loop = asyncio.get_running_loop()
+    real signal, sent to this thread from another once the loop sleeps (:func:`heard_asleep`)."""
     stopping = asyncio.Event()
-    guard = asyncio.Event()
-    told = server.Signalled(loop, stopping, [])
-    before = signal.signal(signal.SIGTERM, told)
+    told = server.Signalled(asyncio.get_running_loop(), stopping, [])
     main = threading.main_thread().ident
     assert main is not None
-
-    def send() -> None:
-        signal.pthread_kill(main, signal.SIGTERM)
-
-    sender = threading.Timer(0.05, send)
-    watchdog = threading.Timer(5.0, loop.call_soon_threadsafe, [guard.set])
+    before = signal.signal(signal.SIGTERM, told)
     try:
-        sender.start()
-        watchdog.start()
-        waits = [asyncio.ensure_future(stopping.wait()), asyncio.ensure_future(guard.wait())]
-        await asyncio.wait(waits, return_when=asyncio.FIRST_COMPLETED)
-        for wait in waits:
-            wait.cancel()
+        slept, guarded = await heard_asleep(monkeypatch, main, stopping)
     finally:
-        watchdog.cancel()
-        sender.join()
         signal.signal(signal.SIGTERM, before)
 
+    assert slept, "the precondition: the loop went to sleep with nothing scheduled"
     assert stopping.is_set(), "the signal reached the handler"
-    assert not guard.is_set(), "and it woke the loop itself: nothing else had to"
+    assert not guarded, "and it woke the loop itself: nothing else had to"
 
 
 @POSIX
@@ -702,15 +726,12 @@ async def test_a_signal_the_system_hands_to_another_thread_wakes_the_loop_too(
     on 2026-10-13 with ELA's own handler: handed to another thread while the close waited, a
     second signal was heard only when something else woke the loop. Built here with a real
     signal sent **to a thread that is not the main one**, inside the block that holds ELA's
-    handlers, while nothing is scheduled; the guard is the test's, and is the only other thing
-    that can wake the loop.
+    handlers, once the loop sleeps (:func:`heard_asleep`).
 
     **And the loop goes back to sleep**: what the signal wrote is taken away the first time the
     loop reads it. Left there, the loop would be woken at every turn until the close ended."""
-    loop = asyncio.get_running_loop()
     stopping = asyncio.Event()
-    guard = asyncio.Event()
-    told = server.Signalled(loop, stopping, [])
+    told = server.Signalled(asyncio.get_running_loop(), stopping, [])
     drained: list[None] = []
     draining = server._drained  # noqa: SLF001 — counted, and still the one that drains
 
@@ -724,31 +745,19 @@ async def test_a_signal_the_system_hands_to_another_thread_wakes_the_loop_too(
     elsewhere.start()
     other = elsewhere.ident
     assert other is not None and other != threading.main_thread().ident
-
-    def send() -> None:
-        signal.pthread_kill(other, signal.SIGTERM)
-
-    sender = threading.Timer(0.05, send)
-    watchdog = threading.Timer(5.0, loop.call_soon_threadsafe, [guard.set])
     before = dispositions()
     try:
         with server._held(told):  # noqa: SLF001 — what holds the handlers, and wakes the loop
-            sender.start()
-            watchdog.start()
-            waits = [asyncio.ensure_future(stopping.wait()), asyncio.ensure_future(guard.wait())]
-            await asyncio.wait(waits, return_when=asyncio.FIRST_COMPLETED)
-            for wait in waits:
-                wait.cancel()
+            slept, guarded = await heard_asleep(monkeypatch, other, stopping)
             for _ in range(TURNS_OF_THE_LOOP):
                 await asyncio.sleep(0)
     finally:
-        watchdog.cancel()
-        sender.join()
         released.set()
         elsewhere.join()
 
+    assert slept, "the precondition: the loop went to sleep with nothing scheduled"
     assert stopping.is_set(), "the signal reached the handler"
-    assert not guard.is_set(), "and it woke the loop itself: nothing else had to"
+    assert not guarded, "and it woke the loop itself: nothing else had to"
     assert dispositions() == before, "and the handlers are the ones this test's loop had"
     assert len(drained) == 1, "one signal, read once: the loop was not woken again by it"
 
