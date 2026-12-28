@@ -6,7 +6,7 @@ from pathlib import Path
 
 import pytest
 
-from ela.memory import OUT_FOR
+from ela.memory import OUT_FOR, MemoryRefused, Refusal
 from tests.memory.support import GUSTI, World
 
 FLIGHT = "Il volo per Lisbona parte alle 9:40."
@@ -82,6 +82,48 @@ def test_an_archived_one_is_forgotten_like_the_others(world: World) -> None:
     world.later(seconds=OUT_FOR.total_seconds())
     assert world.holding(["Lisbona", "aereo"]) == []
     assert world.archived() == {}
+
+
+@pytest.mark.parametrize("end", ["", "\n", "\n\n\n"])
+def test_two_that_end_on_different_days_are_in_the_same_archive(world: World, end: str) -> None:
+    """And what the person wrote in it stays, the last line without its end too."""
+    later = "Il treno per Torino parte alle 7."
+    world.add(
+        A_FLIGHT.replace(FLIGHT, later).replace("2026-12-29", "2027-01-05").replace("b3x", "k7w")
+    )
+    world.clock.advance(_days(2))
+    world.look()
+    world.save(world.text(f"archivio/{GUSTI}") + f"\n> una nota mia{end}", f"archivio/{GUSTI}")
+    world.clock.advance(_days(9))
+    assert world.used() == {}
+    assert set(world.archived()) == {FLIGHT, later}
+    assert f"\n> una nota mia{end if len(end) > 1 else chr(10) * 2}- {later}\n" in world.text(
+        f"archivio/{GUSTI}"
+    )
+
+
+def test_an_archive_ela_cannot_read_takes_nothing_in(world: World) -> None:
+    """What is over is not used all the same, and stays where it is."""
+    (world.folder / "archivio" / GUSTI).write_bytes(b"\xff\xfe")
+    world.clock.advance(_days(2))
+    assert world.used() == {}
+    assert world.archived() == {}
+    assert FLIGHT in world.text()
+    assert world.book.overview(world.clock.now()).absent == ()
+    (world.folder / "archivio" / GUSTI).unlink()
+    assert set(world.archived()) == {FLIGHT}
+
+
+def test_an_archive_whose_place_is_taken_is_said_and_nothing_is_lost(world: World) -> None:
+    place = world.folder / "archivio" / GUSTI
+    place.mkdir()
+    world.clock.advance(_days(2))
+    with pytest.raises(MemoryRefused) as refused:
+        world.look()
+    assert refused.value.code is Refusal.BUSY
+    assert FLIGHT in world.text()
+    place.rmdir()
+    assert set(world.archived()) == {FLIGHT}
 
 
 def _days(how_many: int):  # type: ignore[no-untyped-def]

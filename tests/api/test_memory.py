@@ -22,7 +22,7 @@ from httpx import ASGITransport, AsyncClient, Response
 
 from ela.api import create_app, memory_words
 from ela.composition import Ela, Settings, build
-from ela.memory import Standing
+from ela.memory import WAIT, Standing
 from ela.testing.fakes import FakeClock, FakePower
 from tests.api.support import AUTHORIZED
 from tests.api.test_companion import DECLARED as ON_THE_PHONE
@@ -370,6 +370,82 @@ async def test_what_ela_does_not_use_is_said_by_file_and_by_line(kept: Kept, rol
         )
         assert left.status_code == 200
         assert "copia.txt" in markup.parse(left.text).text()
+
+
+async def test_the_page_says_the_words_of_the_person_and_where_it_was_written(kept: Kept) -> None:
+    quoted = "detto da te il 2026-12-01: «mai coriandolo» · per sempre · credo che sia così"
+    await kept.begun(f"{PHRASE}\n  {quoted}\n  trovalo con: cena · b3x8q1zd")
+    async with kept.browser() as console:
+        page = await console.get("/console/memory/one", params={"id": "b3x8q1zd"})
+    said = markup.parse(page.text).text()
+    assert "«mai coriandolo»" in said
+    assert "01/12/2026" in said and "per sempre" in said
+    assert memory_words.DELICATE not in said
+
+
+async def test_what_was_taken_away_on_purpose_is_said_with_its_hour(kept: Kept) -> None:
+    """Nothing to decide: at that hour ELA forgets it, unless it is put back."""
+    await kept.begun("Ama il mare.", "Vive a Milano.", PHRASE)
+    identifier = await kept.id_of(PHRASE)
+    whole = (kept.folder / GUSTI).read_text(encoding="utf-8")
+    (kept.folder / GUSTI).write_text(whole[: whole.index(f"- {PHRASE}")], encoding="utf-8")
+    async with kept.browser("COMPANION") as phone:
+        page = await phone.get("/companion/memory")
+        ends = (NOON + WAIT).astimezone().strftime("%H:%M")
+        assert f"alle {ends} ELA li dimentica" in markup.parse(page.text).text()
+        back = await phone.post(
+            "/companion/memory/back", data={"what": "put back", "ids": _field(page, "ids")}
+        )
+        assert (back.status_code, back.headers["location"]) == (303, "/companion/memory")
+        assert (
+            await phone.get("/companion/memory/one", params={"id": identifier})
+        ).status_code == 200
+
+
+@pytest.mark.parametrize("role", ["CONSOLE", "COMPANION"])
+async def test_a_correction_that_was_lost_is_given_again_from_the_page(
+    kept: Kept, role: str
+) -> None:
+    """The block of before came back while ELA was off: the page asks which one is right. And a
+    memory that is only in a file ELA does not read is said with the file."""
+    surface = "/console" if role == "CONSOLE" else "/companion"
+    await kept.begun(PHRASE, "Ama il mare.", "Vive a Milano.")
+    identifier = await kept.id_of(PHRASE)
+    old = (kept.folder / GUSTI).read_text(encoding="utf-8")
+    async with kept.core() as core:
+        seen = (await core.get(f"/memory/items/{identifier}")).json()["seen"]
+        said = {"phrase": "Adora il prezzemolo.", "seen": seen}
+        await core.post(f"/memory/items/{identifier}/correct", json=said)
+    await kept.ela.memory.close()
+    sea = old[old.index("- Ama il mare.") : old.index("- Vive a Milano.")]
+    (kept.folder / GUSTI).write_text(old.replace(sea, ""), encoding="utf-8")
+    (kept.folder / "altrove.txt").write_text(sea, encoding="utf-8")
+    await kept.ela.memory.begin()
+    async with kept.browser(role) as browser:
+        page = await browser.get(f"{surface}/memory")
+        text = markup.parse(page.text).text()
+        assert "c'è una correzione più recente" in text
+        assert "altrove.txt" in text
+        assert _field(page, "id") == identifier
+        done = await browser.post(
+            f"{surface}/memory/correct",
+            data={"id": identifier, "seen": "", "phrase": "Adora il prezzemolo."},
+        )
+        assert done.status_code == 303, done.text
+        page = await browser.get(f"{surface}/memory/one", params={"id": identifier})
+        assert "Adora il prezzemolo." in markup.parse(page.text).text()
+
+
+async def test_the_memory_of_another_ela_has_nothing_to_press(kept: Kept) -> None:
+    await kept.begun(PHRASE)
+    state = kept.folder / ".stato.json"
+    read = json.loads(state.read_text(encoding="utf-8"))
+    state.write_text(json.dumps({**read, "ela": "un'altra"}), encoding="utf-8")
+    async with kept.browser() as console:
+        page = await console.get("/console/memory")
+    assert memory_words.STANDS[Standing.ANOTHER_S] in markup.parse(page.text).text()
+    assert "/console/memory/open" not in page.text
+    assert "/console/memory/anew" not in page.text
 
 
 async def test_a_memory_whose_folder_is_gone_is_said_and_begun_again_from_the_mac(

@@ -99,10 +99,13 @@ class DiskMemoryFiles:
             )
         except OSError:
             return None
-        with os.fdopen(opened, "rb") as file:
+        try:
             if not stat.S_ISREG(os.fstat(opened).st_mode):
                 return None
-            data = file.read(MOST_READ + 1)
+            with os.fdopen(opened, "rb", closefd=False) as file:
+                data = file.read(MOST_READ + 1)
+        finally:
+            os.close(opened)
         return data if len(data) <= MOST_READ else None
 
     def can_exchange(self) -> bool:

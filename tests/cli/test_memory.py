@@ -134,6 +134,7 @@ async def test_a_new_one_is_begun_only_with_a_yes_and_only_where_the_old_one_is_
     await memory.cli("memory", "open")
     assert (await memory.cli("memory", "anew", "--confirm")).exit_code == REFUSED  # it is there
     memory.folder.rename(memory.folder.with_name("altrove"))
+    assert "GONE: " in (await memory.cli("memory", "list")).output
     asked = await memory.cli("memory", "anew")
     assert asked.exit_code == REFUSED
     assert "put it back where it was" in asked.output

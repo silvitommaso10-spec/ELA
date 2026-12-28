@@ -13,6 +13,7 @@ import contextlib
 from collections.abc import Awaitable, Callable, Collection, Mapping
 from datetime import datetime, timedelta
 from enum import StrEnum
+from functools import partial
 from pathlib import Path
 from typing import Final
 
@@ -27,6 +28,8 @@ __all__ = ["MemoryRoom", "Standing"]
 _LONGEST: Final = 60.0
 """How long the keeper sleeps at most: a Mac that slept wakes up with its clock elsewhere."""
 _SHORTEST: Final = 0.05
+_LAST_LOOKS: Final = 3
+"""How many times a stop looks again at what came out."""
 
 
 class Standing(StrEnum):
@@ -81,10 +84,6 @@ class MemoryRoom:
         self._closed = False
 
     @property
-    def folder(self) -> Path:
-        return self._folder
-
-    @property
     def standing(self) -> Standing:
         """What there was at the last look."""
         return Standing.GONE if self._book is not None and self._book.gone else self._standing
@@ -102,8 +101,9 @@ class MemoryRoom:
             await self._opened()
 
     async def close(self) -> None:
-        """Wait for the second look at what came out — a second at most —, so that no word that was
-        forgotten waits on the disk for the next start."""
+        """Wait for the second look at what came out — a second, and another where somebody was
+        still saving —, so that no word that was forgotten waits on the disk for the next start.
+        What the disk refuses now does wait for it: nothing holds a stop."""
         async with self._lock:
             self._closed = True
             keeper, self._keeper = self._keeper, None
@@ -111,10 +111,17 @@ class MemoryRoom:
                 keeper.cancel()
                 await asyncio.wait([keeper])
             book, self._book = self._book, None
-            if book is not None and (due := book.last_look_due()) is not None:
-                now = self._clock.now()
-                await asyncio.sleep(max((due - now).total_seconds(), 0))
-                await self._apart(lambda: book.tend(max(due, self._clock.now())))
+            if book is None:
+                return
+            for _ in range(_LAST_LOOKS):
+                if (due := book.last_look_due()) is None:
+                    return
+                await asyncio.sleep(max((due - self._clock.now()).total_seconds(), 0))
+                now = max(due, self._clock.now())
+                try:
+                    await self._apart(partial(book.tend, now))
+                except MemoryRefused:
+                    return
 
     # What there is -------------------------------------------------------------------------------
 

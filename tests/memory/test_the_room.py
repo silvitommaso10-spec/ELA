@@ -1,0 +1,465 @@
+"""The memory among everything else ELA does (M15.4; ADR 0087 §1, §4): the keeper that comes back to
+what waits, a gesture somebody stops waiting for, and a disk that says no.
+"""
+
+from __future__ import annotations
+
+import asyncio
+import errno
+import threading
+from collections.abc import AsyncIterator, Callable, Mapping
+from contextlib import asynccontextmanager
+from datetime import timedelta
+from pathlib import Path
+from typing import Any
+
+import pytest
+
+from ela.infrastructure.machine import DiskMemoryFiles
+from ela.infrastructure.machine.fences.looks import has_a_key
+from ela.memory import OUT_FOR, WAIT, MemoryRefused, MemoryRoom, Refusal, Standing
+from ela.ports import FileStamp, MemoryFiles
+from ela.testing.fakes import FakeClock, FakeIdGenerator, FakeMemoryIdentity
+from tests.awaited import ended, first, much_later
+from tests.memory.support import GUSTI, NOON
+
+PHRASE = "Odia il coriandolo."
+
+
+class Watched:
+    """The folder, and what a test does or waits for at one of its calls."""
+
+    def __init__(self, files: MemoryFiles) -> None:
+        self._files = files
+        self._loop = asyncio.get_running_loop()
+        self.before: dict[str, Callable[[], None]] = {}
+        self.done: dict[str, asyncio.Event] = {}
+
+    def event(self, call: str) -> asyncio.Event:
+        """Set when ``call`` has been made, from the thread that made it."""
+        return self.done.setdefault(call, asyncio.Event())
+
+    def _do[T](self, name: str, call: Callable[[], T]) -> T:
+        try:
+            self.before.get(name, lambda: None)()
+            return call()
+        finally:
+            if name in self.done:
+                self._loop.call_soon_threadsafe(self.done[name].set)
+
+    def look(self) -> Mapping[str, FileStamp] | None:
+        return self._do("look", self._files.look)
+
+    def read(self, name: str) -> bytes | None:
+        return self._do("read", lambda: self._files.read(name))
+
+    def can_exchange(self) -> bool:
+        return self._files.can_exchange()
+
+    def make(self) -> None:
+        self._files.make()
+
+    def put(self, name: str, data: bytes) -> bool:
+        return self._do("put", lambda: self._files.put(name, data))
+
+    def exchange(self, name: str, data: bytes) -> str | None:
+        return self._do("exchange", lambda: self._files.exchange(name, data))
+
+    def rename(self, name: str, new: str) -> bool:
+        return self._do("rename", lambda: self._files.rename(name, new))
+
+    def remove(self, name: str) -> None:
+        self._do("remove", lambda: self._files.remove(name))
+
+
+class House:
+    """One room on a real folder, and the clock it lives by."""
+
+    def __init__(self, root: Path) -> None:
+        self.folder = root / "memoria"
+        self.files = Watched(DiskMemoryFiles(self.folder))
+        self.identity = FakeMemoryIdentity()
+        self.clock = FakeClock(NOON)
+        self.shows = True
+        self.room = MemoryRoom(
+            self.folder,
+            self.files,
+            self.identity,
+            clock=self.clock,
+            ids=FakeIdGenerator(),
+            has_a_key=has_a_key,
+            show=self._show,
+        )
+
+    async def _show(self, folder: Path) -> bool:
+        return self.shows
+
+    def write(self, *phrases: str) -> None:
+        with (self.folder / GUSTI).open("a", encoding="utf-8") as opened:
+            opened.writelines(f"\n- {one}\n" for one in phrases)
+
+    def out(self) -> list[str]:
+        return [one.name for one in self.folder.iterdir() if one.name.startswith(".uscito")]
+
+    async def total(self) -> int:
+        seen = await self.room.overview()
+        assert seen is not None
+        return seen.total
+
+
+@asynccontextmanager
+async def _house(root: Path) -> AsyncIterator[House]:
+    house = House(root)
+    await house.room.begin()
+    await house.room.open()
+    try:
+        yield house
+    finally:
+        house.files.before.clear()
+        house.clock.advance(OUT_FOR)
+        await house.room.close()
+
+
+def _keeper(room: MemoryRoom) -> asyncio.Task[Any]:
+    (found,) = [one for one in asyncio.all_tasks() if one.get_name() == "the keeper of the memory"]
+    return found
+
+
+# The keeper -------------------------------------------------------------------------------------
+
+
+async def test_what_came_out_is_removed_with_nobody_asking_anything(tmp_path: Path) -> None:
+    async with _house(tmp_path) as house:
+        house.write(PHRASE)
+        assert await house.total() == 1
+        assert house.out()
+        keeper = _keeper(house.room)
+        removed = house.files.event("remove")
+        await much_later()  # the loop's clock: the one the memory goes by has not moved
+        assert not removed.is_set()
+        house.clock.advance(OUT_FOR)
+        await much_later()
+        await first(removed.wait(), "the file that came out is removed", keeper)
+        await ended("the keeper, with nothing left to wait for", keeper)
+        assert house.out() == []
+
+
+async def test_the_ten_minutes_end_with_nobody_asking_anything(tmp_path: Path) -> None:
+    async with _house(tmp_path) as house:
+        house.write(PHRASE, "Ama il mare.", "Vive a Milano.")
+        assert await house.total() == 3
+        whole = (house.folder / GUSTI).read_text(encoding="utf-8")
+        at = whole.index(f"- {PHRASE}")
+        (house.folder / GUSTI).write_text(
+            whole[:at] + whole[whole.index("- Ama il mare.") :], encoding="utf-8"
+        )
+        assert await house.total() == 2
+        for _ in range(3):  # the second look at each file that came out, and then the ten minutes
+            house.clock.advance(WAIT)
+            await much_later()
+            if not (going := [one for one in asyncio.all_tasks() if "keeper" in one.get_name()]):
+                break
+            await ended("the keeper", *going)
+        assert PHRASE not in "".join(
+            one.read_text(encoding="utf-8") for one in house.folder.rglob("*") if one.is_file()
+        )
+        seen = await house.room.overview()
+        assert seen is not None and seen.absent == ()
+
+
+async def test_a_disk_that_says_no_to_the_keeper_is_tried_again(tmp_path: Path) -> None:
+    async with _house(tmp_path) as house:
+        house.write(PHRASE)
+        await house.total()
+        keeper, tried = _keeper(house.room), house.files.event("remove")
+
+        def refuses() -> None:
+            raise OSError(errno.EIO, "no")
+
+        house.files.before["remove"] = refuses
+        house.clock.advance(OUT_FOR)
+        await much_later()
+        await first(tried.wait(), "the keeper tries", keeper)
+        del house.files.before["remove"]
+        tried.clear()
+        assert house.out()
+        for _ in range(3):  # the answer of the thread, and then the minute
+            await much_later()
+        await first(tried.wait(), "the keeper tries again", keeper)
+        await ended("the keeper", keeper)
+        assert house.out() == []
+        assert house.room.standing is Standing.OPEN
+
+
+async def test_a_keeper_that_finds_the_folder_of_another_closes_the_memory(tmp_path: Path) -> None:
+    async with _house(tmp_path) as house:
+        house.write(PHRASE)
+        await house.total()
+        keeper = _keeper(house.room)
+        state = house.folder / ".stato.json"
+        known = await house.identity.get()
+        assert known is not None
+        state.write_text(state.read_text(encoding="utf-8").replace(known.id, "un'altra"))
+        house.clock.advance(OUT_FOR)
+        await much_later()
+        await ended("the keeper", keeper)
+        assert house.room.standing is Standing.ANOTHER_S
+
+
+async def test_a_keeper_whose_memory_was_closed_while_it_slept_does_nothing(tmp_path: Path) -> None:
+    async with _house(tmp_path) as house:
+        house.write(PHRASE)
+        await house.total()
+        keeper = _keeper(house.room)
+        state = house.folder / ".stato.json"
+        known = await house.identity.get()
+        assert known is not None
+        state.write_text(state.read_text(encoding="utf-8").replace(known.id, "un'altra"))
+        assert await house.room.overview() is None
+        assert house.room.standing is Standing.ANOTHER_S
+        left = house.out()
+        house.clock.advance(OUT_FOR)
+        await much_later()
+        await ended("the keeper", keeper)
+        assert house.out() == left != []
+
+
+# Who stops waiting ------------------------------------------------------------------------------
+
+
+async def test_a_gesture_nobody_waits_for_ends_before_the_next_begins(tmp_path: Path) -> None:
+    """Cancelled twice, in the middle of a writing: the lock is free only when the writing is
+    over."""
+    async with _house(tmp_path) as house:
+        house.write(PHRASE)
+        writing, go = house.files.event("exchange"), threading.Event()
+        reached = asyncio.Event()
+        loop = asyncio.get_running_loop()
+
+        def waits() -> None:
+            loop.call_soon_threadsafe(reached.set)
+            go.wait(20)
+
+        house.files.before["exchange"] = waits
+        asked = asyncio.create_task(house.room.overview())
+        try:
+            await first(reached.wait(), "the writing begins", asked)
+            other = asyncio.create_task(house.room.overview())
+            for _ in range(2):
+                asked.cancel()
+                await much_later()
+                assert not asked.done()
+                assert not other.done()
+                assert not writing.is_set()
+        finally:
+            del house.files.before["exchange"]
+            go.set()
+        with pytest.raises(asyncio.CancelledError):
+            await first(asked, "the end of the first")
+        assert writing.is_set()
+        seen = await first(other, "the answer to the second")
+        assert seen is not None and seen.total == 1
+
+
+async def test_a_gesture_that_fails_after_nobody_waits_says_nothing(
+    tmp_path: Path, caplog: pytest.LogCaptureFixture
+) -> None:
+    async with _house(tmp_path) as house:
+        house.write(PHRASE)
+        reached, go = asyncio.Event(), threading.Event()
+        loop = asyncio.get_running_loop()
+
+        def fails() -> None:
+            loop.call_soon_threadsafe(reached.set)
+            go.wait(20)
+            raise OSError(errno.ENOSPC, "no room")
+
+        house.files.before["exchange"] = fails
+        asked = asyncio.create_task(house.room.overview())
+        await first(reached.wait(), "the writing begins", asked)
+        asked.cancel()
+        await much_later()
+        go.set()
+        with pytest.raises(asyncio.CancelledError):
+            await first(asked, "the end of it")
+        house.files.before.clear()
+        assert await house.total() == 1
+    assert "never retrieved" not in caplog.text
+
+
+# What a room refuses ----------------------------------------------------------------------------
+
+
+async def test_a_disk_that_says_no_is_said_and_the_memory_stays(tmp_path: Path) -> None:
+    async with _house(tmp_path) as house:
+        house.write(PHRASE)
+
+        def full() -> None:
+            raise OSError(errno.ENOSPC, "no room")
+
+        house.files.before["exchange"] = full
+        for _ in range(2):
+            with pytest.raises(MemoryRefused) as refused:
+                await house.room.overview()
+            assert refused.value.code is Refusal.DISK
+            assert house.room.standing is Standing.OPEN
+        house.files.before.clear()
+        assert await house.total() == 1
+
+
+async def test_a_disk_that_does_not_answer_at_a_start_is_asked_again(tmp_path: Path) -> None:
+    house = House(tmp_path)
+
+    def broken() -> None:
+        raise OSError(errno.EIO, "no")
+
+    house.files.before["read"] = broken
+    await house.room.begin()  # nothing in the database, and nobody knows what is on the disk
+    assert house.room.standing is Standing.STUCK
+    assert house.room.why
+    with pytest.raises(MemoryRefused) as refused:
+        await house.room.open()
+    assert refused.value.code is Refusal.DISK
+    assert await house.identity.get() is None
+    house.files.before.clear()
+    await house.room.open()
+    assert house.room.standing is Standing.OPEN
+
+    house.files.before["read"] = broken
+    again = MemoryRoom(
+        house.folder,
+        house.files,
+        house.identity,
+        clock=house.clock,
+        ids=FakeIdGenerator(),
+        has_a_key=has_a_key,
+        show=house._show,
+    )
+    await again.begin()  # and one that is in the database, on a disk that does not answer now
+    assert again.standing is Standing.STUCK
+    house.files.before.clear()
+    assert await again.overview() is not None
+    assert again.standing is Standing.OPEN
+    await again.close()
+    await house.room.close()
+
+
+async def test_a_disk_that_says_no_does_not_hold_a_stop(tmp_path: Path) -> None:
+    house = House(tmp_path)
+    await house.room.begin()
+    await house.room.open()
+    house.write(PHRASE)
+    await house.total()
+
+    def refuses() -> None:
+        raise OSError(errno.EIO, "no")
+
+    house.files.before["remove"] = refuses
+    house.clock.advance(OUT_FOR)
+    await house.room.close()
+    assert house.out()  # which the next start removes
+
+
+async def test_a_stop_waits_for_who_was_still_saving(tmp_path: Path) -> None:
+    """An editor that writes on the file it had open, after ELA put another in its place: its line
+    is in the memory, and nothing is left beside it."""
+    house = House(tmp_path)
+    await house.room.begin()
+    await house.room.open()
+    house.write(PHRASE)
+    await house.total()
+    (out,) = house.out()
+    with (house.folder / out).open("a", encoding="utf-8") as opened:
+        opened.write("\n- Ama il mare.\n")
+    await house.room.close()
+    assert "Ama il mare." in (house.folder / GUSTI).read_text(encoding="utf-8")
+    assert house.out() == []
+
+
+async def test_a_stop_does_not_wait_for_ever_for_who_never_stops_saving(tmp_path: Path) -> None:
+    house = House(tmp_path)
+    await house.room.begin()
+    await house.room.open()
+    house.write(PHRASE)
+    await house.total()
+
+    def still_saving() -> None:
+        for one in house.out():
+            if one.endswith(GUSTI):
+                with (house.folder / one).open("a", encoding="utf-8") as opened:
+                    opened.write("\n")
+
+    still_saving()
+    house.files.before["look"] = still_saving
+    await first(house.room.close(), "the stop")
+    assert house.out()
+
+
+async def test_the_folder_that_goes_away_while_ela_is_open_is_not_shown(tmp_path: Path) -> None:
+    async with _house(tmp_path) as house:
+        house.folder.rename(tmp_path / "altrove")
+        with pytest.raises(MemoryRefused) as refused:
+            await house.room.open()
+        assert refused.value.code is Refusal.FOLDER_GONE
+        assert house.room.standing is Standing.GONE
+        assert not house.folder.exists()
+        await house.room.start_over()
+        assert house.room.standing is Standing.OPEN
+
+
+async def test_a_window_that_does_not_open_is_said(tmp_path: Path) -> None:
+    async with _house(tmp_path) as house:
+        house.shows = False
+        with pytest.raises(MemoryRefused) as refused:
+            await house.room.open()
+        assert refused.value.code is Refusal.NOT_SHOWN
+
+
+async def test_without_a_memory_every_gesture_says_so(tmp_path: Path) -> None:
+    house = House(tmp_path)
+    await house.room.begin()
+    for asked in (
+        house.room.topic("aaaa"),
+        house.room.one("a1b2c3d4"),
+        house.room.search("mare"),
+        house.room.correct("a1b2c3d4", "Una frase."),
+        house.room.forget("a1b2c3d4"),
+        house.room.forget_absent(["a1b2c3d4"]),
+        house.room.put_back_absent(["a1b2c3d4"]),
+        house.room.start_over(),
+    ):
+        with pytest.raises(MemoryRefused) as refused:
+            await asked
+        assert refused.value.code is Refusal.NOT_YET
+    assert not house.folder.exists()
+    await house.room.close()
+
+
+async def test_what_ela_has_no_words_of_is_not_put_back(tmp_path: Path) -> None:
+    async with _house(tmp_path) as house:
+        house.write(PHRASE)
+        seen = await house.room.overview()
+        assert seen is not None
+        (house.folder / GUSTI).unlink()
+        assert await house.total() == 0
+        house.clock.advance(timedelta(seconds=2))
+        await house.room.close()
+        again = MemoryRoom(
+            house.folder,
+            house.files,
+            house.identity,
+            clock=house.clock,
+            ids=FakeIdGenerator(),
+            has_a_key=has_a_key,
+            show=house._show,
+        )
+        await again.begin()
+        found = await again.overview()
+        assert found is not None
+        missing = [one.id for one in found.absent]
+        assert len(missing) == 1
+        with pytest.raises(MemoryRefused) as refused:
+            await again.put_back_absent(missing)
+        assert refused.value.code is Refusal.WORDS_GONE
+        await again.put_back_absent(["zzzzzzz1"])  # nobody has it missing: nothing to do
+        await again.close()

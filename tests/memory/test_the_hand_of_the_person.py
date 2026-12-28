@@ -5,6 +5,8 @@ A file is changed as an editor changes it, and what is read afterwards is the me
 
 from __future__ import annotations
 
+from datetime import timedelta
+
 import pytest
 
 from ela.memory import WAIT, Lasts, Source, Sure
@@ -273,6 +275,8 @@ def test_after_a_restart_what_is_gone_cannot_be_put_back_and_ela_says_so(world: 
         "- Un volo.\n  qualcosa che non è una riga di ELA",
         f"- {'lunga ' * 41}",
         "- Un volo\u200b nascosto.",
+        "- Un volo.\nattaccato senza spazi",
+        "- Un volo.\n  detto da te\u200b il 2026-12-01 · per sempre · lo so",
         "due righe\nuna sotto l'altra",
         "```\ncodice\n```",
         "- Un volo.\n  detto da te il 2026-12-01 · per sempre · lo so\n  trovalo con: "
@@ -381,6 +385,31 @@ def test_a_correction_lost_while_ela_was_off_is_said_and_not_used(world: World) 
     assert world.book.overview(NOON).strange == ()
 
 
+def test_a_phrase_changed_while_ela_was_off_is_a_correction(world: World) -> None:
+    """ELA has only its prints: the second line is the one it had written, so it is of the phrase of
+    before; one the person rewrote is theirs."""
+    world.add(A_READ_ONE)
+    memories = world.remember(*FIVE)
+    first, second = (f"{one}\n  detto da te il {TODAY} · finché" for one in FIVE[:2])
+    text = world.text().replace(first, first.replace("la cosa numero uno", "il mare"))
+    text = text.replace(
+        second, second.replace("la cosa numero due", "il sale").replace(TODAY, "2026-01-05")
+    )
+    world.save(text.replace(f"  {READ_LINE}\n", ""))
+    world.clock.advance(timedelta(days=1))
+    world.restart()
+    now = world.used()
+    assert now["Gli piace il mare."].id == memories[FIVE[0]].id
+    assert now["Gli piace il mare."].day == NOON.date() + timedelta(days=1)
+    assert now["Gli piace il sale."].day.isoformat() == "2026-01-05"
+    read = now["Il volo parte alle 9:40."]
+    assert (read.source, read.sure, read.where) == (
+        Source.READ,
+        Sure.UNRELIABLE,
+        "una fonte che ELA non sa più dire",
+    )
+
+
 # The version ------------------------------------------------------------------------------------
 
 
@@ -440,3 +469,71 @@ def test_a_copy_of_a_file_adds_nothing(world: World) -> None:
     assert world.used() == memories
     topics = [one.id for one in world.book.overview(NOON).topics]
     assert len(topics) == len(set(topics))
+
+
+def test_a_file_saved_over_another_is_the_topic_it_says(world: World) -> None:
+    """The memories of the one that was covered are missing, and ELA asks."""
+    world.remember(FIVE[0])
+    world.remember(FIVE[1], name="obiettivi.md")
+    (world.folder / GUSTI).replace(world.folder / "obiettivi.md")
+    assert set(world.used()) == {FIVE[0]}
+    seen = world.book.overview(NOON)
+    assert [(one.phrase, one.asks) for one in seen.absent] == [(FIVE[1], True)]
+    assert {one.file: one.name for one in seen.topics}[
+        "obiettivi.md"
+    ] == "Gusti e ciò che non sopporti"
+    world.book.put_back([seen.absent[0].id], NOON)  # in a file of its own: its name is taken
+    assert set(world.used()) == {FIVE[0], FIVE[1]}
+    (where,) = [one.file for one in world.book.in_use() if one.memory.phrase == FIVE[1]]
+    assert where.startswith("argomento-")
+
+
+def test_a_copy_over_a_file_that_was_there_keeps_whose_it_is(world: World) -> None:
+    """``cp chi-sei.md gusti.md``: two files with the same first line, and two topics."""
+    world.remember(FIVE[0], name="chi-sei.md")
+    world.save(world.text("chi-sei.md"))
+    world.look()
+    topics = {one.file: one.id for one in world.book.overview(NOON).topics}
+    assert topics["chi-sei.md"] != topics[GUSTI]
+    assert topics[GUSTI] in world.text().split("\n", 1)[0]
+    assert set(world.used()) == {FIVE[0]}
+
+
+def test_a_first_line_of_nobody_is_kept(world: World) -> None:
+    """A file of another day of this memory, or written by hand like the others."""
+    world.save(f"# Viaggi · v1ag · 41\n\n- {FIVE[0]}\n", "viaggi.md")
+    assert set(world.used()) == {FIVE[0]}
+    assert world.text("viaggi.md").startswith("# Viaggi · v1ag · 42\n")
+
+
+@pytest.mark.parametrize("first", ["#   \n", "", "\n\n"])
+def test_a_file_without_a_name_has_the_one_of_its_file(world: World, first: str) -> None:
+    world.save(f"{first}- {FIVE[0]}\n", "viaggi.md")
+    world.look()
+    assert world.text("viaggi.md").startswith("# viaggi · ")
+
+
+def test_one_taken_away_by_mistake_goes_back_in_its_file(world: World) -> None:
+    """Four at once ask; the file is there, with what the person wrote in the meantime."""
+    memories = world.remember(*FIVE)
+    world.take_away(*FIVE[:4])
+    world.look()
+    world.add("- Questa l'ha scritta adesso.")
+    absent = world.book.overview(NOON).absent
+    assert {one.phrase for one in absent} == set(FIVE[:4])
+    world.book.put_back([one.id for one in absent], NOON)
+    now = world.used()
+    assert {one: now[one] for one in FIVE} == memories
+    assert set(now) == {*FIVE, "Questa l'ha scritta adesso."}
+
+
+def test_a_new_file_ela_cannot_read_is_said_and_takes_nothing_from_the_others(
+    world: World,
+) -> None:
+    world.remember(*FIVE)
+    world.take_away(FIVE[0])
+    (world.folder / "latino.md").write_bytes("- È già l'ora.\n".encode("latin-1"))
+    assert set(world.used()) == set(FIVE[1:])
+    seen = world.book.overview(NOON)
+    assert [one.file for one in seen.strange] == ["latino.md"]
+    assert [one.phrase for one in seen.absent] == [FIVE[0]]

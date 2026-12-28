@@ -194,6 +194,8 @@ class Settled:
     state: State
     items: tuple[Item, ...] = ()
     topics: tuple[TopicSeen, ...] = ()
+    away: tuple[TopicSeen, ...] = ()
+    """The topics whose file is not there now: a name is a word there too."""
     strange: tuple[Shown, ...] = ()
     stopped: tuple[Shown, ...] = ()
     absent: tuple[Absent, ...] = ()
@@ -250,6 +252,12 @@ def topics_named_by(memory: Memory, topics: Iterable[TopicSeen]) -> tuple[str, .
         for one in topics
         if words & set(terms(" ".join(_names_of_the_person(one.name, one.file))))
     )
+
+
+def neutral(topic: str, file: str) -> str:
+    """The name of a file with no word of anybody's in it; the seven of ELA's stay."""
+    base = PurePosixPath(file)
+    return file if base.name in FIXED else str(base.with_name(f"{_NEUTRAL}{topic}.md"))
 
 
 def _names_of_the_person(name: str, file: str) -> Iterator[str]:
@@ -791,8 +799,7 @@ class _Settling:
         page = self.leaves.get(topic, Page(known.file, "", (), frozenset()))
         sheet = self._sheet(page, topic)
         if any(one.file == known.file for one in self.sheets.values()):
-            folder = ARCHIVE if known.file.startswith(ARCHIVE) else ""
-            sheet.file = f"{folder}{_NEUTRAL}{topic}.md"
+            sheet.file = str(PurePosixPath(known.file).with_name(f"{_NEUTRAL}{topic}.md"))
         else:
             sheet.file = known.file
         sheet.seal, sheet.had, sheet.dirty = None, sheet.base, True
@@ -810,7 +817,7 @@ class _Settling:
             for one, known in self.state.known.items()
             if one not in self.state.missing and one not in self.elsewhere
         )
-        topics = [*self._topics_seen()]
+        topics = [*self._topics_seen(), *self._topics_away()]
         for identifier in newly:
             known = self.state.known[identifier]
             sheet = self.sheets.get(known.topic)
@@ -852,7 +859,11 @@ class _Settling:
             known=self.known,
             topics=topics,
             missing=self.missing,
-            to_rename=() if self.writes else self.state.to_rename,
+            to_rename=tuple(
+                one
+                for one in self.state.to_rename
+                if not self.writes or (one in topics and one not in self.sheets)
+            ),
         )
         return Settled(
             renames=(),
@@ -860,6 +871,7 @@ class _Settling:
             state=state if self.writes else self.state,
             items=tuple(self._items()),
             topics=tuple(self._topics_seen()),
+            away=tuple(self._topics_away()),
             strange=tuple(self._strange()),
             stopped=tuple(
                 Shown(sheet.file, one.line, one.why)
@@ -874,8 +886,7 @@ class _Settling:
     def _record(self, identifier: str, slot: _Slot) -> None:
         """What the state keeps of a memory: where it is, since when, and the prints."""
         known, memory = self.known[identifier], slot.memory
-        if memory is None:
-            return
+        assert memory is not None  # who has no words is not among the owned
         phrase = print_of(known.key, memory.phrase)
         changed = phrase != known.phrase
         old = (*known.before, known.phrase) if changed and known.phrase else known.before
@@ -913,6 +924,13 @@ class _Settling:
             ),
         ):
             yield TopicSeen(sheet.topic, sheet.name, sheet.file)
+
+    def _topics_away(self) -> Iterator[TopicSeen]:
+        for topic, known in self.state.topics.items():
+            if topic not in self.sheets:
+                page = self.leaves.get(topic)
+                head = page.head if page is not None else None
+                yield TopicSeen(topic, head.name if head else "", known.file)
 
     def _strange(self) -> Iterator[Shown]:
         for sheet in self.sheets.values():

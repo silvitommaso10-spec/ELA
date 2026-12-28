@@ -91,6 +91,8 @@ def test_a_folder_that_is_not_there(tmp_path: Path) -> None:
     files = DiskMemoryFiles(tmp_path / "niente")
     assert files.look() is None
     assert not files.can_exchange()
+    (tmp_path / "niente").write_bytes(b"un file")
+    assert files.look() is None
 
 
 def test_what_is_removed_twice_is_removed(files: DiskMemoryFiles) -> None:
@@ -98,6 +100,38 @@ def test_what_is_removed_twice_is_removed(files: DiskMemoryFiles) -> None:
     files.remove("gusti.md")
     files.remove("gusti.md")
     assert files.look() == {}
+
+
+def test_a_folder_with_the_name_of_a_file_is_not_read(
+    files: DiskMemoryFiles, tmp_path: Path
+) -> None:
+    (tmp_path / "ela" / "memoria" / "gusti.md").mkdir()
+    assert files.read("gusti.md") is None
+    assert not files.put("gusti.md", b"a")
+    assert files.look() == {}
+
+
+@pytest.mark.parametrize("call", ["put", "exchange"])
+def test_what_a_disk_refuses_leaves_nothing_behind(
+    files: DiskMemoryFiles, monkeypatch: pytest.MonkeyPatch, call: str
+) -> None:
+    def refuses(*_: object) -> None:
+        raise OSError(errno.EIO, os.strerror(errno.EIO))
+
+    files.put("gusti.md", b"prima")
+    monkeypatch.setattr(memory_files, "renamed", refuses)
+    monkeypatch.setattr(memory_files, "exchanged", refuses)
+    with pytest.raises(OSError, match=os.strerror(errno.EIO)):
+        files.put("altro.md", b"a") if call == "put" else files.exchange("gusti.md", b"a")
+    assert list(files.look() or ()) == ["gusti.md"]
+    assert files.read("gusti.md") == b"prima"
+
+
+def test_the_exchange_makes_no_folder(files: DiskMemoryFiles, tmp_path: Path) -> None:
+    """In an archive somebody took away there is no file to exchange with."""
+    (tmp_path / "ela" / "memoria" / "archivio").rmdir()
+    assert files.exchange("archivio/gusti.md", b"a") is None
+    assert files.put("archivio/gusti.md", b"a")
 
 
 @needs(DARWIN_KERNEL)

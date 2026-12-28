@@ -126,8 +126,8 @@ Le pagine, sulla console:
 | `POST` | `/console/memory/search` | cerca |
 | `GET` | `/console/memory/one` | un ricordo, con i due gesti |
 | `POST` | `/console/memory/correct` | corregge |
-| `POST` | `/console/memory/forget` | dimentica un ricordo, o tutto ciò che manca |
-| `POST` | `/console/memory/back` | rimette ciò che manca |
+| `POST` | `/console/memory/forget` | dimentica un ricordo |
+| `POST` | `/console/memory/back` | di ciò che è mostrato come mancante: rimetterlo, o dimenticarlo |
 | `POST` | `/console/memory/open` | apre la cartella |
 | `POST` | `/console/memory/anew` | ricomincia |
 
@@ -140,8 +140,8 @@ e sul telefono, senza gli ultimi due:
 | `POST` | `/companion/memory/search` | cerca |
 | `GET` | `/companion/memory/one` | un ricordo, con i due gesti |
 | `POST` | `/companion/memory/correct` | corregge |
-| `POST` | `/companion/memory/forget` | dimentica un ricordo, o tutto ciò che manca |
-| `POST` | `/companion/memory/back` | rimette ciò che manca |
+| `POST` | `/companion/memory/forget` | dimentica un ricordo |
+| `POST` | `/companion/memory/back` | di ciò che è mostrato come mancante: rimetterlo, o dimenticarlo |
 
 Nel Terminale:
 

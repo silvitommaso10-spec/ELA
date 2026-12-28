@@ -142,11 +142,6 @@ class Leaf:
     def text(self) -> str:
         return "".join(one.raw for one in self.parts)
 
-    @property
-    def ending(self) -> str:
-        """How the lines of this file end."""
-        return "\r\n" if self.parts and self.parts[0].raw.endswith("\r\n") else "\n"
-
 
 def is_a_phrase(text: str) -> bool:
     """Whether ``text`` can be the phrase of a memory: one line, not long, all of it visible."""
