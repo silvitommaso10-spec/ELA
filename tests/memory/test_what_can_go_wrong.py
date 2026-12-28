@@ -108,11 +108,11 @@ def test_two_saves_in_one_writing_and_the_last_wins(tmp_path: Path) -> None:
         assert _left(world) == [], at
 
 
-@pytest.mark.parametrize("theirs", ["another phrase", "another line"])
+@pytest.mark.parametrize("theirs", ["another phrase", "another line", "a line in an old editor"])
 def test_a_correction_from_the_view_and_a_save_together(tmp_path: Path, theirs: str) -> None:
-    """At every moment of the correction the person saves what is in the file with something of
-    theirs. If ELA says «done», its phrase is the one there is, unless it was changed after; and
-    what the person wrote is never lost."""
+    """At every moment of the correction the person saves something of theirs, on what is in the
+    file or on what was there when they opened it. If ELA says «done», its phrase is the one there
+    is, unless it was changed after. What the person wrote is never lost."""
     count, hand = _world(tmp_path / "count")
     identifier = count.remember(HERS)[HERS].id
     hand.arm(-1, lambda: None)
@@ -122,9 +122,9 @@ def test_a_correction_from_the_view_and_a_save_together(tmp_path: Path, theirs: 
         world, hand = _world(tmp_path / str(at))
         identifier = world.remember(HERS, LAST)[HERS].id
 
-        def save(world: World = world) -> None:
-            text = world.text()
-            if theirs == "another line":
+        def save(world: World = world, before: str = world.text()) -> None:
+            text = before if theirs == "a line in an old editor" else world.text()
+            if theirs != "another phrase":
                 world.save(f"{text}\n- {THEN}\n")
                 return
             world.save(text.replace("Adora il", "Mangia il").replace("Odia il", "Mangia il"))
@@ -138,7 +138,7 @@ def test_a_correction_from_the_view_and_a_save_together(tmp_path: Path, theirs: 
             done, refused = False, refused + 1
         hand.arm(-1, lambda: None)
         used = world.used()
-        if theirs == "another line":
+        if theirs != "another phrase":
             assert done, at
             assert set(used) == {"Adora il coriandolo.", LAST, THEN}, at
         else:

@@ -391,6 +391,7 @@ class Book:
             self._still = False
             if plan.renames or plan.writes or plan.state != held.state:
                 if self._written(plan, now):
+                    self._remember(plan)  # what it says next may be an old save, over this one
                     change, back = None, ()
                 continue
             self._is(plan)
@@ -470,14 +471,16 @@ class Book:
         """What the files say is what ELA knows."""
         held = self._held
         held.settled = plan
-        for item in plan.items:
-            held.last[item.memory.id] = item.memory
+        self._remember(plan)
         by_file = {one.file: topic for topic, one in held.state.topics.items()}
         for page in held.pages.values():
             if page.file in by_file and page.parts is not None:
                 held.leaves[by_file[page.file]] = page
         held.leaves = {one: page for one, page in held.leaves.items() if one in held.state.topics}
         self._find_again()
+
+    def _remember(self, plan: Settled) -> None:
+        self._held.last.update({one.memory.id: one.memory for one in plan.items})
 
     def _find_again(self) -> None:
         self._held.used.follow({one.memory.id: one.memory for one in self.in_use()})

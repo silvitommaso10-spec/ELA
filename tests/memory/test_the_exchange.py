@@ -20,6 +20,7 @@ import pytest
 from ela.infrastructure.machine import DiskMemoryFiles
 from ela.memory import OUT_FOR
 from ela.ports import FileStamp, MemoryFiles
+from tests.awaited import CEILING
 from tests.memory.support import GUSTI, NOON, World
 
 HERS = "Odia il coriandolo."
@@ -196,33 +197,39 @@ def test_where_there_is_no_exchange_ela_does_not_write_and_says_so(tmp_path: Pat
 
 
 def _person(folder: str, runs: int, go: Any, done: Any) -> None:
-    """Another process: an editor that saves its whole text, by a rename or in place."""
+    """Another process: an editor that has the file open, adds a line and saves its whole text, by a
+    rename or in place."""
     path = Path(folder) / "memoria" / GUSTI
     for run in range(runs):
         go.wait()
         go.clear()
-        head = path.read_text(encoding="utf-8").split("\n", 1)[0]
+        text = f"{path.read_text(encoding='utf-8')}\n- La frase {run} della persona.\n"
+        opened = path.open("r+", encoding="utf-8", newline="") if run % 2 else None
         time.sleep((run % 40) * 25e-6)
-        text = f"{head}\n\n- La frase {run} della persona.\n"
-        if run % 2:
+        if opened is None:
             new = path.with_name("editor~")
-            new.write_text(text, encoding="utf-8")
+            new.write_text(text, encoding="utf-8", newline="")
             os.replace(new, path)
         else:
-            with path.open("r+", encoding="utf-8") as opened:
+            with opened:
                 opened.write(text)
                 opened.truncate()
         done.set()
 
 
-def races(root: Path, runs: int) -> list[int]:
-    """``runs`` times a save of the person and a correction of ELA at once, on a file that starts
-    the same; the runs in which one of the two is not in the memory at the end."""
+def races(
+    root: Path, runs: int, through: Callable[[MemoryFiles], MemoryFiles] | None = None
+) -> list[int]:
+    """``runs`` times a save of the person and a correction of ELA at once, **on the same file**:
+    the runs in which one of the two is not in the memory at the end. ``through`` is another way of
+    writing: with a look and then a rename the same races do lose, and that is how they are known to
+    meet (``docs/milestones/M15.4.md`` §1)."""
     lost = []
     ctx = get_context("spawn")
     go, done = ctx.Event(), ctx.Event()
-    world = World(root)
-    ela_s = world.remember("La frase di ELA.", name="obiettivi.md")["La frase di ELA."].id
+    world = World(root, through=through)
+    ela_s = world.remember("La frase di ELA.")["La frase di ELA."].id
+    world.later(seconds=2)
     person = ctx.Process(target=_person, args=(str(root), runs, go, done))
     person.start()
     try:
@@ -232,18 +239,18 @@ def races(root: Path, runs: int) -> list[int]:
             go.set()
             time.sleep((run % 23) * 40e-6)
             world.book.correct(ela_s, ela_said, world.clock.now())
-            world.look()
-            done.wait()
+            assert done.wait(CEILING), "the person never saved"
             done.clear()
-            world.later(seconds=2)
-            world.later(seconds=2)
+            for _ in range(3):
+                world.later(seconds=2)
             now = world.used()
-            if theirs not in now or ela_said not in now:
+            if set(now) != {theirs, ela_said}:
                 lost.append(run)
             world.book.forget([one.id for one in now.values() if one.id != ela_s], NOON)
             world.later(seconds=2)
     finally:
-        person.join(20)
+        if person.is_alive():
+            person.join(0 if done.is_set() else 1)
         if person.is_alive():
             person.kill()
             person.join()
