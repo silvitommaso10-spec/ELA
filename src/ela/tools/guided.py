@@ -94,7 +94,7 @@ from ela.ports import (
     TaskStop,
     ToolStopped,
 )
-from ela.tools.base import ARGUMENTS_INVALID, Outcome, Tool
+from ela.tools.base import ARGUMENTS_INVALID, Outcome, Tool, under_a_policy
 from ela.tools.browser import SELECTOR_GRAMMAR
 from ela.tools.model import placed
 from ela.tools.verify import COMMON_FAILURE_CODES, VERIFICATION_ARGUMENTS_INVALID, Verifier
@@ -123,6 +123,7 @@ __all__ = [
     "LOGIN_DESCRIPTION",
     "LOGIN_SCHEMA",
     "LOOKS_OF_A_LOGIN",
+    "NAMED_MODEL",
     "NOTHING_SENT",
     "READ_DESCRIPTION",
     "READ_SCHEMA",
@@ -136,6 +137,11 @@ BROWSER_GUIDED_VERIFIER_NAME: Final = "browser-guided-verifier"
 GUIDED_MAX_TOKENS: Final = 8192
 """The ``max_tokens`` of every call of a session, held by the gateway (decision 25): no call of the
 measure reached it, and the longest of a session used 251 tokens."""
+
+NAMED_MODEL: Final = "model"
+"""The key under which the question of a session hands its model to the tool that runs after the yes
+(:attr:`~ela.ports.Prospect.named`; M4.3b, ADR 0090): the model the question named, and the only one
+the session may start with."""
 
 LAUNCH: Final = "the launch of the session"
 """The point of no return (M6.3c, ADR 0054 §3): from the launch the session sends the sentence and
@@ -452,7 +458,8 @@ class BrowserGuidedTool(Tool):
                 timeout_seconds=prepared.seconds,
                 sends=self._kind.sends.format(prepared.route.provider),
                 one_call=f"{_said(prepared.worst.amount)} USD",
-            )
+            ),
+            named={NAMED_MODEL: prepared.worst.model},
         )
 
     async def worst_case(self, arguments: JsonMapping) -> WorstCase | ErrorMetadata:
@@ -557,9 +564,19 @@ class BrowserGuidedTool(Tool):
         stop: TaskStop,
         named: JsonMapping,
     ) -> Outcome:
+        """The session, with **the model the question named** (ADR 0060 §1): compared before the
+        room is opened, and never with the reservation, which the router of this same call wrote
+        and which therefore always agrees (M4.3b, ADR 0090). A yes to a question that handed over
+        no model — one of before M4.3b — is refused too: ELA cannot tell which it was. Under a
+        policy no question named one, and the policy's own terms hold the model (ADR 0062)."""
         prepared = await self._prepared(arguments)
         if isinstance(prepared, Outcome):
             return prepared
+        if not under_a_policy(decision):
+            changed = _another_model(named.get(NAMED_MODEL), prepared.worst.model)
+            if changed is not None:
+                # Nothing went out: the reservation closes at zero, as for a room that refuses.
+                return Outcome({}, GUIDED_ROUTE_CHANGED, changed, usage=NOTHING_SENT)
         assert decision.task_id is not None and decision.step_id is not None
         step = decision.step_id
         opened = await self._gestures.open(
@@ -573,15 +590,6 @@ class BrowserGuidedTool(Tool):
         if isinstance(opened, ErrorMetadata):
             # Nothing went out: the reservation closes at zero, not at the month's worst case.
             return Outcome({}, opened.code, opened.message, usage=NOTHING_SENT)
-        if opened.reservation.model != prepared.worst.model:
-            tally = await self._gestures.close(step, reason="the route changed after the yes")
-            return Outcome(
-                {"model": prepared.worst.model},
-                GUIDED_ROUTE_CHANGED,
-                f"the question named {opened.reservation.model}, and the router now chooses "
-                f"{prepared.worst.model}: the session is not launched",
-                usage=tally.usage,
-            )
         plan = SessionPlan(
             session=step,
             goal=prepared.goal,
@@ -669,6 +677,22 @@ class BrowserGuidedTool(Tool):
         finally:
             for waiting in (ended, stopped, halted, timer):
                 waiting.cancel()
+
+
+def _another_model(asked: object, chosen: str) -> str | None:
+    """Why the session does not start with ``chosen``: the question named another model, or none;
+    ``None`` when it is the one it named."""
+    if not isinstance(asked, str):
+        return (
+            "the question this yes answered carried no model for the session, and the router now "
+            f"chooses {chosen}: the session is not launched — ask again"
+        )
+    if asked != chosen:
+        return (
+            f"the question named {asked}, and the router now chooses {chosen}: the session is not "
+            "launched"
+        )
+    return None
 
 
 async def _awaited[T](pending: Awaitable[T]) -> T:

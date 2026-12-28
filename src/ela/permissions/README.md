@@ -18,7 +18,9 @@ ADR 0012).
 - `authorizations.py`: `authorization_from_approval` — la funzione pura che trasforma
   un'`Approval` GRANTED in un'`Authorization` monouso legata a task, step, capability e bersagli
   approvati; otto controlli in ordine (`CHECKS`), `ApprovalMismatchError` al primo che fallisce;
-  `DEFAULT_AUTHORIZATION_TTL` (1 ora), `MAX_AUTHORIZATION_TTL` (24 ore).
+  `DEFAULT_AUTHORIZATION_TTL` (1 ora), `MAX_AUTHORIZATION_TTL` (24 ore), **contate dalla
+  risposta** e non dal `run` (ADR 0090 §1): un grant può nascere già scaduto, e lo step si richiede.
+  `expired_yes` — la riga che dice, sulla domanda che torna, che il sì è scaduto e quanto è durato.
 
 Fuori da questo package nessuno chiama `decide` (regola 14), costruisce una decisione `ALLOWED`
 (regola 12) né costruisce o allarga un'`Authorization` (regola 15): l'executor (M5) chiama

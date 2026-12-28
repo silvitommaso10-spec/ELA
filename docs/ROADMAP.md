@@ -216,6 +216,16 @@ scrive il codice lo dice il suo documento.
 **Si registra fuori dalla fila `M9.12`**: la regola per le attese nuove, le letture dell'uscita prima dello stato e il costo dei
 test di M13.9. Si apre quando `M13.11` e `M14.7` sono in `main`.
 
+***Annotato il 2026-12-27*** (decisioni 7 e 16 del branch `m4.3b-un-si-che-scade`): si registra fuori dalla fila **`M4.3b`** — l'ora di
+un sì comincia quando lo step riparte e non dalla risposta, e un sì lasciato in coda vale anche dopo giorni. Tommaso, quel giorno: quando
+un sì è scaduto prima di essere usato, ELA glielo richiede. **In conto a `M16.2` e all'ELA per amici e parenti**: un sì non è legato al
+modello che la sua domanda nominava. `M4.3b` lo lega solo per le sessioni guidate del browser.
+
+***Annotato il 2026-12-28*** (decisione 43 dello stesso branch): **`M4.3b` è fatta**, con la prova a mano passata a `3c9735e`, e ADR 0090
+Accettata. **Resta in conto a `M16.2` e all'ELA per amici e parenti** ogni altro sì, che non è legato al modello che la sua domanda nominava.
+L'ordine non cambia.
+
+- `M4.3b` — Implementata — Un sì che scade davvero
 - `M7.1b` — Implementata — Un test senza uno script sulla pila può aprire un socket verso il mondo
 - `M9.2` — Proposta — Le liste che restano scritte a mano
 - `M9.7` — Proposta — Ogni blocco della guida che mostra un'uscita della CLI è confrontato con la CLI

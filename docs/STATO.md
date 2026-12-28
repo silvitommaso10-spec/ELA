@@ -81,6 +81,7 @@ le dà, e una fase senza nome è una fase che non ha ancora consegnato una miles
 | 4 — Il permesso | `M4.1` | Implementata | Capability registry |
 | 4 — Il permesso | `M4.2` | Implementata | Permission Guardian |
 | 4 — Il permesso | `M4.3` | Implementata | Authorization e Approval |
+| 4 — Il permesso | `M4.3b` | Implementata | Un sì che scade davvero |
 | 5 — L'azione | `M5.1` | Implementata | Tool e pipeline dell'executor |
 | 5 — L'azione | `M5.2` | Implementata | Verification |
 | 5 — L'azione | `M5.3` | Implementata | Persistenza di Approval ed ExecutionResult |
@@ -197,8 +198,8 @@ dimensione del sistema oggi, non la dimensione che aveva quando qualcuno l'ha an
 
 | Che cosa | Quanti | Contati leggendo |
 |---|---|---|
-| ADR scritti | **78** | `docs/adr/NNNN-*.md` |
-| Milestone | **117, di cui 95 non più `Proposta`** | la riga `- **Stato:**` di ogni documento |
+| ADR scritti | **79** | `docs/adr/NNNN-*.md` |
+| Milestone | **118, di cui 96 non più `Proposta`** | la riga `- **Stato:**` di ogni documento |
 | Regole di architettura | **76** | `RULES` in `tests/architecture/` |
 | Contratti import-linter | **16** | `pyproject.toml` |
 | Port | **36** | i `Protocol` di `src/ela/ports.py` |
