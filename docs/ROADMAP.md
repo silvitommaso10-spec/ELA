@@ -209,6 +209,13 @@ diagnosi, 47894955355, non ha incontrato il caso in 12 317 lanci del browser del
 lo strumento resta acceso nei giri normali della CI, ad aspettarlo. **`M13.4g` ha occorrenze nuove** in quel giro, scritte
 nel suo documento. L'ordine resta quello scritto il 2026-12-04.
 
+***Annotato il 2026-12-27*** (decisione 1 del branch `m9.8-le-attese`): **`M9.8` passa davanti**, perché due dei
+suoi test sono stati rossi per l'attesa che eredita — la regola del 2026-11-17, qui sopra —, tutti e due su macOS: nel giro
+48687338529, a `026ab69`, e nel giro 52134186879, a `3e740c6`, dove il test è rimasto appeso fino al limite del job. Quando si
+scrive il codice lo dice il suo documento.
+**Si registra fuori dalla fila `M9.12`**: la regola per le attese nuove, le letture dell'uscita prima dello stato e il costo dei
+test di M13.9. Si apre quando `M13.11` e `M14.7` sono in `main`.
+
 ***Annotato il 2026-12-27*** (decisioni 7 e 16 del branch `m4.3b-un-si-che-scade`): si registra fuori dalla fila **`M4.3b`** — l'ora di
 un sì comincia quando lo step riparte e non dalla risposta, e un sì lasciato in coda vale anche dopo giorni. Tommaso, quel giorno: quando
 un sì è scaduto prima di essere usato, ELA glielo richiede. **In conto a `M16.2` e all'ELA per amici e parenti**: un sì non è legato al
@@ -218,12 +225,17 @@ modello che la sua domanda nominava. `M4.3b` lo lega solo per le sessioni guidat
 Accettata. **Resta in conto a `M16.2` e all'ELA per amici e parenti** ogni altro sì, che non è legato al modello che la sua domanda nominava.
 L'ordine non cambia.
 
+***Annotato il 2026-12-28*** (risposta 52 del branch `m9.8-le-attese`): **`M9.8` è fatta**, con ADR 0094 Accettata: le ventidue attese
+aspettano un evento, e un test della finestra che cade finisce e dice perché. **Ciò che non paga dei due debiti che aveva a carico è di
+`M9.12`**, che si apre quando `M13.11` e `M14.7` sono in `main`. L'ordine non cambia.
+
 - `M4.3b` — Implementata — Un sì che scade davvero
 - `M7.1b` — Implementata — Un test senza uno script sulla pila può aprire un socket verso il mondo
 - `M9.2` — Proposta — Le liste che restano scritte a mano
 - `M9.7` — Proposta — Ogni blocco della guida che mostra un'uscita della CLI è confrontato con la CLI
-- `M9.8` — Proposta — Le attese che nessun elenco conosceva
+- `M9.8` — Implementata — Le attese che nessun elenco conosceva
 - `M9.9` — Implementata — Il log dei lanci: un lancio del browser che non arriva dice dove si è fermato
+- `M9.12` — Proposta — La regola delle attese nuove, le letture dell'uscita, e il costo dei test di M13.9
 - `M10.3b` — Implementata — Una riga che `ela init` scrive, tolto il `#`, ferma l'avvio
 - `M13.3b` — Implementata — Un merge in main il cui titolo non comincia con Merge: il test non lo vede
 - `M13.4d` — Proposta — Lo shell del browser vuoto gira senza il sandbox di Chromium

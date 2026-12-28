@@ -1,0 +1,100 @@
+"""What a test waits for is an event, never a duration (M9.8, ADR 0094 §1; ADR 0006 §13).
+
+A duration that decides a verdict lies one way or the other: on a slow machine a right product is
+red, or a wrong one green. So a test waits for the thing itself — a grace that begins, a lock that
+is asked for, a request that is answered —, and three things go with it:
+
+* :func:`first`: the event, or **what happened instead**. Every wait has a ceiling and a message,
+  because a wrong product may never send its event, and a test that hangs says nothing;
+* :func:`much_later`: «and nothing happens, however long» without waiting for it — the clock of the
+  loop is the test's;
+* :func:`ended`: what a test began is over before the test is, fallen or not, and what does not end
+  is let go (:func:`let_go`) and named.
+
+**What the clock of the loop does not move**: a time measured by another clock — ``time``, a thread,
+the kernel, a program. Where a wrong product could take its time there, the test counts what it asks
+of the system instead (``test_account_window.py``).
+"""
+
+from __future__ import annotations
+
+import asyncio
+from collections.abc import Awaitable
+from typing import Any, Final
+
+__all__ = ["AN_HOUR", "CEILING", "TURNS", "ended", "first", "let_go", "much_later"]
+
+CEILING: Final = 20.0
+"""How long an event is waited for: a deadline for a test that is red, never a time a green one
+takes."""
+TURNS: Final = 2000
+"""The turns of the loop :func:`much_later` lets go by: a product that gives up by small steps, each
+with a time of its own, has gone through some hundreds of them."""
+AN_HOUR: Final = 3600.0
+
+
+async def first[T](
+    event: Awaitable[T], what: str, *against: asyncio.Future[Any], ceiling: float = CEILING
+) -> T:
+    """Wait for ``event``, and give what it gives. **Whoever of** ``against`` **ends before it is
+    the defect itself**, and the message says what it answered; past ``ceiling`` it says ``what``
+    never came. An event that came in the same turn as an answer came."""
+    waiting = asyncio.ensure_future(event)
+    try:
+        await asyncio.wait(
+            {waiting, *against}, timeout=ceiling, return_when=asyncio.FIRST_COMPLETED
+        )
+        if waiting.done():
+            return waiting.result()
+    finally:
+        waiting.cancel()
+    answered = [one for one in against if one.done()]
+    if answered:
+        raise AssertionError(f"{answered} came before this did: {what}")
+    raise AssertionError(f"this never came, within {ceiling:g} s: {what}")
+
+
+async def much_later() -> None:
+    """An hour later, at each of :data:`TURNS` turns of the loop: every timer of asyncio is due, and
+    so is the next one a product sets when it gives up by steps. What still waits, waits for an
+    event.
+
+    **The clock stays ahead**: it is the loop of this test, which ends with it. A ceiling set before
+    is over; the ones set after count as ever."""
+    loop = asyncio.get_running_loop()
+    real, ahead = loop.time, 0.0
+
+    def later() -> float:
+        return real() + ahead
+
+    loop.time = later  # type: ignore[method-assign]
+    for _ in range(TURNS):
+        ahead += AN_HOUR
+        await asyncio.sleep(0)
+
+
+async def let_go(task: asyncio.Task[Any], *, ceiling: float = CEILING) -> bool:
+    """Cancel ``task`` and wait for its end: whether it ended.
+
+    **One that does not is taken off the list of the loop.** The loop, closing, waits for every
+    task of it: one that swallows its cancellation would hold the test for ever, and the message
+    that says who would never leave it. ``asyncio._unregister_task`` has an underscore and is
+    documented — «Extending», *Task lifetime support*."""
+    task.cancel()
+    done, _ = await asyncio.wait({task}, timeout=ceiling)
+    if not done:
+        asyncio._unregister_task(task)  # noqa: SLF001 — documented, see above
+    return bool(done)
+
+
+async def ended(what: str, *tasks: asyncio.Task[Any], ceiling: float = CEILING) -> None:
+    """Every one of ``tasks`` is over, waited for one at a time; one that is not is let go, and
+    said. How each ended is its own: who began it reads it."""
+    late = []
+    for task in tasks:
+        done, _ = await asyncio.wait({task}, timeout=ceiling)
+        if not done:
+            late.append(repr(task))
+            await let_go(task, ceiling=ceiling)
+    if late:
+        raise AssertionError(f"{what} did not end within {ceiling:g} s: {late}")

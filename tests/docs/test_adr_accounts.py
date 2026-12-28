@@ -352,7 +352,11 @@ OLD_ROW = (
 )
 NEW_ROW = (
     "| ADR 0069 §4 — il debito di ADR 0063 §12, ridichiarato — la parte di M13.9 senza binario, "
-    "sopra la soglia | 2026-11-17 | di M9.8 | **aperto** |"
+    "sopra la soglia | 2026-11-17 | di M9.8 | ridichiarato in ADR 0094 §3 |"
+)
+OPEN_ROW = (
+    "| ADR 0094 §3 — il debito di ADR 0069 §4, ridichiarato — il costo dei test di M13.9 "
+    "| 2026-12-28 | di M9.12 | **aperto** |"
 )
 PART = re.compile(
     r"^\| (\d) \| [\d,]+ s \| [\d,]+ s — \*\*([\d,]+) %\*\* \| [\d,]+ s — \*\*([\d,]+) %\*\* \|",
@@ -372,7 +376,11 @@ def test_the_debt_of_the_cost_changes_hands_with_its_numbers_and_who_inherits_it
     debt it redeclares — the form STATO reads —, charged to M9.8 — who has the lever on the part
     above the threshold, decision 108 —, with the two runs and the method of the payer written
     before its numbers; M9.8 names it among what it inherits; and STATO says it of both rows —
-    the old one no longer open, the new one open."""
+    the old one no longer open, the new one open.
+
+    **Turned again on 2026-12-28** (decision 1 of M9.8): M9.8 paid the waits and not the cost, which
+    is measured after what M9.8 rewrote. It changes hands once more — ADR 0094 §3, charged to M9.12,
+    which names both ADRs —, and the row STATO says open is that one."""
     text = adr_text()
     section = text.split(THE_DEBT, 1)[1].split("\n## ", 1)[0]
     assert CHARGED_TO in section
@@ -392,4 +400,6 @@ def test_the_debt_of_the_cost_changes_hands_with_its_numbers_and_who_inherits_it
     inherited = inherits.split("## Che cosa eredita", 1)[1].split("\n## ", 1)[0]
     assert "ADR 0069 §4" in inherited and "ADR 0063 §12" in inherited
     stato = (ADR_PATH.parents[1] / "STATO.md").read_text(encoding="utf-8")
-    assert OLD_ROW in stato and NEW_ROW in stato
+    assert OLD_ROW in stato and NEW_ROW in stato and OPEN_ROW in stato
+    heir = (ADR_PATH.parents[1] / "milestones" / "M9.12.md").read_text(encoding="utf-8")
+    assert "il debito di ADR 0063 §12" in heir and "ADR 0069 §4" in heir
