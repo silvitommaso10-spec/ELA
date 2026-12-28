@@ -197,7 +197,7 @@ dimensione del sistema oggi, non la dimensione che aveva quando qualcuno l'ha an
 
 | Che cosa | Quanti | Contati leggendo |
 |---|---|---|
-| ADR scritti | **77** | `docs/adr/NNNN-*.md` |
+| ADR scritti | **78** | `docs/adr/NNNN-*.md` |
 | Milestone | **117, di cui 95 non più `Proposta`** | la riga `- **Stato:**` di ogni documento |
 | Regole di architettura | **76** | `RULES` in `tests/architecture/` |
 | Contratti import-linter | **16** | `pyproject.toml` |
@@ -1469,8 +1469,8 @@ nuova. Un pagamento resta l'ultima parola. Il primo è il debito di ADR 0065 §6
 | ADR 0048 §9 — il terminale su un nodo, ridichiarato | 2026-09-25 | di M13.7 | **aperto** |
 | ADR 0048 §10 — il residuo di Linux del terminale, ridichiarato | 2026-09-25 | di M13.7 | **aperto** |
 | ADR 0066 §10 — il debito di ADR 0065 §6, ridichiarato — un processo del browser lasciato su ubuntu da un test non identificato | 2026-11-11 | di M13.11, la milestone del browser sul PC | **aperto** |
-| ADR 0069 §4 — il debito di ADR 0063 §12, ridichiarato — la parte di M13.9 senza binario, sopra la soglia | 2026-11-17 | di M9.8 | **aperto** |
-| ADR 0069 §5 — le attese che nessun elenco conosceva | 2026-11-17 | di M9.8 | **aperto** |
+| ADR 0094 §3 — il debito di ADR 0069 §4, ridichiarato — il costo dei test di M13.9 | 2026-12-28 | di M9.12 | **aperto** |
+| ADR 0094 §4 — il debito di ADR 0069 §5, ridichiarato — la regola, le letture dell'uscita e il criterio per tutta la suite | 2026-12-28 | di M9.12 | **aperto** |
 | ADR 0035 §7 — i numeri in coda a `CONSTANTS` non contano più niente | 2026-09-09 | della milestone sulla disciplina della suite | saldato da ADR 0036 §10 |
 | ADR 0036 §12 — `PROVIDER_CALLED` non lo scrive nessuno | 2026-09-10 | di chi aggiungerà il prossimo `AuditEventType` | saldato da ADR 0037 §14 |
 | ADR 0041 §5 — i test che aspettano, e le difese che costano un terzo della suite | 2026-09-18 | della milestone sulla disciplina della suite | saldato da ADR 0069 §2 |
@@ -1483,6 +1483,8 @@ nuova. Un pagamento resta l'ultima parola. Il primo è il debito di ADR 0065 §6
 | ADR 0054 §16 — il passo 8 della prova a mano, entro domenica 2026-10-04 | 2026-10-02 | del giro di domenica della prova di M6.3c, su `main` | saldato da ADR 0055 §7 |
 | ADR 0063 §12 — il costo dei test di M13.9, sopra la soglia di ADR 0052 §16 | 2026-10-13 | di M9.5, la milestone sulla disciplina della suite | ridichiarato in ADR 0069 §4 |
 | ADR 0065 §6 — un processo del browser lasciato su ubuntu da un test non identificato | 2026-10-14 | di M13.13, la milestone dei file dal browser | ridichiarato in ADR 0066 §10 |
+| ADR 0069 §4 — il debito di ADR 0063 §12, ridichiarato — la parte di M13.9 senza binario, sopra la soglia | 2026-11-17 | di M9.8 | ridichiarato in ADR 0094 §3 |
+| ADR 0069 §5 — le attese che nessun elenco conosceva | 2026-11-17 | di M9.8 | ridichiarato in ADR 0094 §4 |
 
 <!-- fine del blocco generato: i debiti datati -->
 
