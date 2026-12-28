@@ -614,3 +614,42 @@ def test_a_line_changed_in_the_file_a_block_has_left_is_shown(world: World, line
     (shown,) = world.book.overview(world.clock.now()).strange
     assert (shown.file, shown.why) == (GUSTI, "è già in cibo.md: se ne usa uno solo")
     assert world.used()["Ama il mare."].id == memory.id
+
+
+def test_a_line_of_before_in_the_file_a_block_has_left_goes_away(world: World) -> None:
+    """An editor of before saves again what was there, and the person writes both lines again in the
+    file they moved the block to: ELA knows every line of the first, and there is nothing to ask."""
+    lasts = ("per sempre", "finché non cambia")
+    until, now = (f"detto da te il 2026-12-27 · {one} · lo so" for one in lasts)
+    world.save(f"{world.text()}\n- Ama il mare.\n  {until}\n  trovalo con: vacanza\n")
+    memory = world.remember("Vive a Milano.")["Ama il mare."]
+    before = world.text()
+    block = before[before.index("- Ama il mare.") : before.index("- Vive a Milano.")]
+    world.save(before.replace(block, ""))
+    world.save(block, "cibo.md")
+    world.look()
+    world.change(until, now, "cibo.md")
+    world.change("vacanza", "spiaggia", "cibo.md")
+    world.save(before)
+    found = world.used()["Ama il mare."]
+    assert (found.id, found.told.lasts, found.words) == (
+        memory.id,
+        Lasts.UNTIL_IT_CHANGES,
+        ("spiaggia",),
+    )
+    assert "Ama il mare." not in world.text()
+    assert world.book.overview(world.clock.now()).strange == ()
+
+
+def test_a_block_of_nobody_that_is_in_two_files_loses_no_line(world: World) -> None:
+    """An id ELA does not know, twice, and under the same phrase two different lines: one is used,
+    and the other stays where it is and is shown."""
+    lasts = ("per sempre", "finché non cambia")
+    for name, one in zip(("cibo.md", "mare.md"), lasts, strict=True):
+        told = f"detto da te il 2026-12-27 · {one} · lo so"
+        world.save(f"- Ama il mare.\n  {told}\n  k7m2q9xa\n", name)
+    assert set(world.used()) == {"Ama il mare."}
+    (shown,) = world.book.overview(world.clock.now()).strange
+    assert "se ne usa uno solo" in shown.why
+    for name, one in zip(("cibo.md", "mare.md"), lasts, strict=True):
+        assert one in world.text(name)

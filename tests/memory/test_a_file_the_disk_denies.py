@@ -196,7 +196,7 @@ def test_a_save_in_what_came_out_waits_for_it_too(world: World, again: str) -> N
         assert any(THEN in world.text(one) for one in _left(world))
     if again == "by the same ELA":  # between two tries the view opens, and says it
         (waits,) = world.book.overview(world.clock.now()).strange
-        assert (waits.file, "salvataggio" in waits.why) == (HOUSE, True)
+        assert (waits.file, waits.line, "salvataggio" in waits.why) == (HOUSE, 1, True)
     _unlocked(world)
     _looks_again(world)
     assert set(world.used()) == {HERS, ROOF, "Una riga nuova.", THEN}

@@ -541,22 +541,24 @@ async def test_a_correction_that_was_lost_is_given_again_from_the_page(
     """The block of before came back while ELA was off: the page asks which one is right. And a
     memory that is only in a file ELA does not read is said with the file."""
     surface = "/console" if role == "CONSOLE" else "/companion"
-    await kept.begun(PHRASE, "Ama il mare.", "Vive a Milano.")
+    name = "co\tse.md"  # and what a page cannot say of a name is seen here too
+    await kept.begun(PHRASE, "Ama il mare.", "Vive a Milano.", file=name)
     identifier = await kept.id_of(PHRASE)
-    old = (kept.folder / GUSTI).read_text(encoding="utf-8")
+    old = (kept.folder / name).read_text(encoding="utf-8")
     async with kept.core() as core:
         seen = (await core.get(f"/memory/items/{identifier}")).json()["seen"]
         said = {"phrase": "Adora il prezzemolo.", "seen": seen}
         await core.post(f"/memory/items/{identifier}/correct", json=said)
     await kept.ela.memory.close()
     sea = old[old.index("- Ama il mare.") : old.index("- Vive a Milano.")]
-    (kept.folder / GUSTI).write_text(old.replace(sea, ""), encoding="utf-8")
+    (kept.folder / name).write_text(old.replace(sea, ""), encoding="utf-8")
     (kept.folder / "altrove.txt").write_text(sea, encoding="utf-8")
     await kept.ela.memory.begin()
     async with kept.browser(role) as browser:
         page = await browser.get(f"{surface}/memory")
         text = markup.parse(page.text).text()
         assert "c'è una correzione più recente" in text
+        assert "co\\tse.md, riga" in text and name not in page.text
         assert "altrove.txt" in text
         assert _field(page, "id") == identifier
         done = await browser.post(
@@ -643,6 +645,7 @@ async def test_a_name_that_has_a_word_of_it_is_said_before_the_gesture(
     async with kept.browser(role) as browser:
         page = await browser.get(f"{surface}/memory/one", params={"id": identifier})
         assert memory_words.named_said((name,)) in _said(page)
+        assert f"{name}. Quel nome l'hai dato tu, e resta." in _said(page)
         page = await browser.get(f"{surface}/memory/one", params={"id": sea})
         assert name not in _said(page).replace(f"lo {WORD} · {name}", "")
         whole = (kept.folder / GUSTI).read_text(encoding="utf-8")
@@ -654,6 +657,8 @@ async def test_a_name_that_has_a_word_of_it_is_said_before_the_gesture(
         assert absent["named"] == [name]
         await core.post("/memory/absent", json={"do": "forget", "ids": [identifier]})
     assert (kept.folder / name).exists()
+    two = memory_words.named_said((name, GUSTI))
+    assert two.endswith(f"{name}, {GUSTI}. Quei nomi li hai dati tu, e restano.")
 
 
 @pytest.mark.parametrize("role", SURFACES)

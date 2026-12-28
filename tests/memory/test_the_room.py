@@ -486,6 +486,13 @@ async def test_a_start_while_somebody_goes_on_saving_does_not_blame_the_disk(
         await after.close()
 
 
+@pytest.mark.parametrize("why", Refusal)
+def test_a_refusal_says_a_kind_only_where_there_is_one(why: Refusal) -> None:
+    said = str(MemoryRefused(why))
+    assert "None" not in said
+    assert str(MemoryRefused(why, "KeyError")) == f"{said} (KeyError)"
+
+
 @pytest.mark.parametrize("born", [False, True], ids=["nothing in the database", "a memory"])
 async def test_a_mistake_of_ela_s_does_not_stop_a_start(tmp_path: Path, born: bool) -> None:
     """Not the disk's, and not one of the reasons ELA knows: the memory says that it is a mistake of
