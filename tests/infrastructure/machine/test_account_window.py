@@ -50,11 +50,12 @@ from ela.ports import (
     ProfileBusy,
 )
 from ela.testing.fakes import FakeStop
-from tests import machines
+from tests import machines, suite_log
 from tests.browser_leftovers import running
 
 pytestmark = machines.needs(machines.POSIX, why="a process group is POSIX's")
 
+REPO = Path(__file__).resolve().parents[3]
 SOURCE = Path(__file__).with_name("fake_window.py")
 ENVIRONMENT = {"PATH": "/usr/bin:/bin", "HOME": "/nowhere", "LANG": "C.UTF-8"}
 APPLE = {"__CF_USER_TEXT_ENCODING", "__CFBundleIdentifier"}
@@ -85,6 +86,8 @@ class Window:
         self.started: list[int] = []
         """The pid of every process the test started, counted where it is started: one that was
         ended before it could say it was ready is here all the same."""
+        self.processes: list[asyncio.subprocess.Process] = []
+        """Those processes, as the loop of the test holds them: what it waits for the end of."""
 
     def set(self, **behaviour: bool) -> None:
         (self.folder / "behaviour.json").write_text(json.dumps(behaviour), encoding="utf-8")
@@ -110,6 +113,16 @@ class Window:
         return await asyncio.wait_for(said(), PATIENCE)
 
 
+async def put_away(made: Window) -> None:
+    """What the fixture does once a test is over, passed or fallen: every process of it is ended,
+    and its end reaches the loop of the test."""
+    for pid in (*made.started, *(one.get("child") or 0 for one in made.launched())):
+        if pid and running(pid):
+            os.kill(pid, signal.SIGKILL)
+    for process in made.processes:
+        await asyncio.wait_for(process.wait(), PATIENCE)
+
+
 @pytest.fixture
 async def window(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> AsyncIterator[Window]:
     """The program where the binary would be — and, when the test is over, nothing of what it
@@ -128,23 +141,18 @@ async def window(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> AsyncIterat
     monkeypatch.setenv("PLAYWRIGHT_BROWSERS_PATH", str(registry))
     made = Window(registry)
     start = asyncio.create_subprocess_exec
-    processes: list[asyncio.subprocess.Process] = []
 
     async def counted(*arguments: Any, **options: Any) -> Any:
         process = await start(*arguments, **options)
         made.started.append(process.pid)
-        processes.append(process)
+        made.processes.append(process)
         return process
 
     monkeypatch.setattr(asyncio, "create_subprocess_exec", counted)
     try:
         yield made
     finally:
-        for pid in (*made.started, *(one.get("child") or 0 for one in made.launched())):
-            if pid and running(pid):
-                os.kill(pid, signal.SIGKILL)
-        for process in processes:
-            await asyncio.wait_for(process.wait(), PATIENCE)
+        await put_away(made)
 
 
 class Kept:
@@ -196,6 +204,28 @@ async def never() -> None:
     await asyncio.Event().wait()
 
 
+class Grace:
+    """A grace that says every time somebody begins to wait for it, and is over when the test
+    says so."""
+
+    def __init__(self) -> None:
+        self.asked = 0
+        self.over = asyncio.Event()
+        self._news = asyncio.Event()
+
+    async def __call__(self) -> None:
+        self.asked += 1
+        self._news.set()
+        await self.over.wait()
+
+    async def begun(self, times: int) -> None:
+        """Until ``times`` have begun to wait for it."""
+        async with asyncio.timeout(PATIENCE):
+            while self.asked < times:
+                self._news.clear()
+                await self._news.wait()
+
+
 async def at_once() -> None:
     """A grace that is over already."""
 
@@ -240,6 +270,166 @@ async def test_what_a_test_started_and_nobody_waited_for_is_ended_and_seen_ended
     )
     await window.launches(1)
     seen_ended.append(started)
+
+
+# ----------------------------------------------------------------------------------------
+# A test that falls ends, and says why (M9.8, criterion 3)
+# ----------------------------------------------------------------------------------------
+
+FELL = "the reason this test fell for, its own"
+KEPT_ALIVE: list[asyncio.Future[Any]] = []
+"""What the two tests below leave in flight, held: the loop holds its tasks weakly."""
+
+
+async def two_commands_in_the_grace(
+    window: Window, profile: Path
+) -> tuple[dict[str, Any], AccountChrome, list[asyncio.Future[Any]]]:
+    """A browser ELA did not start that stays when told, and two commands that wait for its end:
+    one is the adapter's own, the other has a coroutine of the test's around it. It is what the two
+    reds of the CI of macOS had in flight when they fell."""
+    window.set(deaf=True)
+    one = await a_browser_ela_did_not_start(window, profile)
+    made = chrome(profile)
+    made._said_of = Says(f"{window.binary} --user-data-dir={profile}")
+    grace = Grace()
+
+    async def asking() -> str | None:
+        return await made.shut(grace)
+
+    both = [asyncio.ensure_future(made.shut(grace)), asyncio.ensure_future(asking())]
+    await grace.begun(2)
+    return one, made, both
+
+
+async def test_what_a_test_has_in_flight_is_let_go_before_its_window_is_killed(
+    window: Window, tmp_path: Path
+) -> None:
+    """The run 52134186879 of the CI, 2026-12-27: a test fell with two commands in the grace, the
+    fixture killed the window, **the kill woke them, each began a ``ps``**, and the loop, closing,
+    cancelled everything at once — a launch of Python 3.12 cancelled with its own inner task never
+    comes back. The job was cut at its time, and the red never said why. So what is ELA's is let go
+    first, one at a time: nothing of it is left, and nobody asks the system anything."""
+    before = asyncio.all_tasks()
+    one, made, both = await two_commands_in_the_grace(window, tmp_path / "profile")
+    asked: list[str] = []
+    tabled = made._tabled
+
+    async def counted() -> Any:
+        asked.append("the table of the processes")
+        return await tabled()
+
+    made._tabled = counted
+    try:
+        await put_away(window)
+        for _ in range(5):  # what was let go cancels what it waited for: a turn of the loop
+            await asyncio.sleep(0)
+
+        assert [command.cancelled() for command in both] == [True, True], "let go, and not ended"
+        assert asyncio.all_tasks() - before == set(), "nothing is left of what the test began"
+        assert asked == [], "and the kill woke nobody"
+        assert not running(one["pid"])
+    finally:
+        for command in both:
+            command.cancel()
+            await asyncio.wait({command}, timeout=PATIENCE)
+
+
+async def falls_beside_one_that_is_not_let_go(window: Window, tmp_path: Path) -> None:
+    """Never collected by the suite, by its name: the test below runs it in a pytest of its own.
+    A question of the adapter's that swallows its cancellation, for ever. **The time it is waited
+    for goes by at once**: the clock of the loop is moved by the one that is not let go."""
+    profile = tmp_path / "profile"
+    one, _, both = await two_commands_in_the_grace(window, profile)
+    loop = asyncio.get_running_loop()
+    real, asked = loop.time, asyncio.Event()
+
+    async def swallows(pid: int) -> str | None:
+        while True:
+            asked.set()
+            try:
+                await never()
+            except asyncio.CancelledError:
+                loop.time = lambda: real() + 2 * PATIENCE  # type: ignore[method-assign]
+
+    another = chrome(profile)
+    another._said_of = swallows
+    KEPT_ALIVE.extend((*both, asyncio.ensure_future(another._what(one["pid"], profile))))
+    await asyncio.wait_for(asked.wait(), PATIENCE)
+    raise AssertionError(FELL)
+
+
+async def falls_beside_one_that_is_born_again(window: Window, tmp_path: Path) -> None:
+    """Never collected by the suite, by its name: the test below runs it in a pytest of its own.
+    A question of the adapter's that, cancelled, ends — and begins another one, every time."""
+    profile = tmp_path / "profile"
+    one, _, both = await two_commands_in_the_grace(window, profile)
+    asked = asyncio.Event()
+
+    async def again(pid: int) -> str | None:
+        asked.set()
+        try:
+            await never()
+        except asyncio.CancelledError:
+            KEPT_ALIVE.append(asyncio.ensure_future(another._what(pid, profile)))
+            raise
+        return None
+
+    another = chrome(profile)
+    another._said_of = again
+    KEPT_ALIVE.extend((*both, asyncio.ensure_future(another._what(one["pid"], profile))))
+    await asyncio.wait_for(asked.wait(), PATIENCE)
+    raise AssertionError(FELL)
+
+
+@pytest.mark.parametrize(
+    ("falls", "who"),
+    [
+        (falls_beside_one_that_is_not_let_go, f"did not end within {PATIENCE:g} s: "),
+        (falls_beside_one_that_is_born_again, "still there after 20 rounds: "),
+    ],
+    ids=["not let go", "born again"],
+)
+def test_a_test_that_falls_beside_one_that_does_not_go_ends_and_says_who(
+    tmp_path: Path, falls: Any, who: str
+) -> None:
+    """In a pytest of its own, because what is asserted is of the whole test: **it ends** — the
+    loop, closing, waits for every task of its list, and one that is not let go would keep it for
+    ever, with the message still inside —, it says the reason it fell for, it says who was left,
+    that one alone, and the window is killed all the same."""
+    environment = {name: value for name, value in os.environ.items() if name != suite_log.VARIABLE}
+    command = [sys.executable, "-m", "pytest", f"{Path(__file__).relative_to(REPO)}"]
+    command[-1] += f"::{falls.__name__}"
+    command += ["-o", "python_functions=falls_*", "-p", "no:cacheprovider", "--no-cov", "-n0"]
+    command += ["--tb=short", "--color=no", "--basetemp", str(tmp_path / "its-own")]
+    try:
+        ran = subprocess.run(
+            command,
+            cwd=REPO,
+            capture_output=True,
+            text=True,
+            check=False,
+            timeout=3 * PATIENCE,
+            env=environment,
+        )
+    except subprocess.TimeoutExpired:
+        pytest.fail(f"it fell, and did not end within {3 * PATIENCE:g} s")
+    finally:
+        del environment
+        windows = [
+            json.loads(line)["pid"]
+            for file in (tmp_path / "its-own").rglob("launched.jsonl")
+            for line in file.read_text(encoding="utf-8").splitlines()
+        ]
+        alive = [pid for pid in windows if running(pid)]
+        for pid in alive:
+            os.kill(pid, signal.SIGKILL)
+
+    said = ran.stdout
+    assert ran.returncode == 1 and f"E   AssertionError: {FELL}" in said, said
+    left = [line for line in said.splitlines() if line.startswith("E  ") and who in line]
+    assert len(left) == 1 and "AccountChrome._what()" in left[0], said
+    assert "AccountChrome.shut()" not in left[0] and "asking()" not in left[0], "and nobody else"
+    assert len(windows) == 1 and alive == [], "and the window was killed all the same"
 
 
 # ----------------------------------------------------------------------------------------
