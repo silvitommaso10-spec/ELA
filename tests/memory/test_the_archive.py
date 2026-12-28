@@ -33,6 +33,7 @@ def test_it_is_used_until_its_day_and_not_from_the_day_after(world: World) -> No
     assert FLIGHT not in world.text()
     head, block = world.text(f"archivio/{GUSTI}").split("\n\n")
     assert head.startswith("# Gusti e ciò che non sopporti · ")
+    assert head.endswith(" · 1")
     assert block.startswith(f"- {FLIGHT}\n")
 
 

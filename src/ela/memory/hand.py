@@ -395,7 +395,6 @@ class _Sheet:
             self.parts.append(Gap(self.ending))
         slot = _Slot(self, None, memory, since=self.next)
         self.parts.append(slot)
-        self.dirty = True
         return slot
 
     def text(self, version: int) -> str:
@@ -514,7 +513,7 @@ class _Settling:
         known = self.state.topics.get(topic)
         base = known.version if known else 0
         head = page.head
-        mine = head if head is not None and (head.id == topic or known is None) else None
+        mine = head if head is not None and head.id == topic else None
         parts = list(page.parts or ())
         name, parts = self._name(page, topic, parts)
         sheet = _Sheet(
@@ -730,7 +729,7 @@ class _Settling:
             slot.why = _CANNOT
             return
         identifier = entry.id
-        if identifier is None or before is not None or identifier in self.known:
+        if identifier is None or identifier in self.known:
             identifier = new_id(self.ids, self.taken.__contains__, MEMORY_ID)
             self.taken.add(identifier)
         told = entry.told or before or Told.today(self.today)
@@ -745,7 +744,6 @@ class _Settling:
             phrase="",
             told="",
             born=self.today,
-            by_file=True,
         )
 
     # What the person asks, and what the day brings -----------------------------------------------
@@ -758,7 +756,6 @@ class _Settling:
             if slot is not None and slot.memory == said.was:
                 slot.memory, slot.why, slot.lost, slot.by_gesture = said.now, None, None, True
                 self.owned[identifier] = slot
-                self.held.discard(identifier)
 
     def _lost(self, identifier: str) -> _Slot | None:
         """The block of a memory whose correction ELA has no words of."""
@@ -864,7 +861,7 @@ class _Settling:
             sheet.file = known.file
         sheet.seal, sheet.had, sheet.dirty = None, sheet.base, True
         for slot in sheet.slots:
-            slot.gone = slot.entry is None or slot.entry.id not in self.back
+            slot.gone = not (slot.entry and slot.entry.id in self.back)
         self.sheets[topic] = sheet
         return sheet
 
@@ -921,9 +918,7 @@ class _Settling:
             topics=topics,
             missing=self.missing,
             to_rename=tuple(
-                one
-                for one in self.state.to_rename
-                if not self.writes or (one in topics and one not in self.sheets)
+                one for one in self.state.to_rename if one in topics and one not in self.sheets
             ),
         )
         return Settled(
