@@ -346,7 +346,7 @@ aspettano un evento, e un test della finestra che cade finisce e dice perché. *
 commit suoi: il job macOS di `M13.11` è caduto su un difetto del lanciatore del terminale, che c'è anche in `main`. **`M13.11` aspettava lei.** Il titolo del merge porta i tre id.
 **Una parte del difetto dei lanci annullati, che il branch `m14.7-il-lavoro-su-un-progetto` ha riservato con la sua decisione 193, è pagata qui**: il
 lanciatore del terminale, annullato mentre il comando parte. **Non sono pagati** un ciclo di asyncio chiuso a forza, e gli altri lanci di `src/`, che hanno la stessa
-forma con un figlio solo. La riga di quella riserva non è ancora in questo file: lo dirà quando il suo branch prende `main`.
+forma con un figlio solo. La riga di quella riserva non è ancora in questo file: lo dirà quando il suo branch prende `main`. ***C'è dal 2026-12-28***: è `M9.11`, qui sotto, e dice che cosa è pagato e che cosa resta.
 
 - `M4.3b` — Implementata — Un sì che scade davvero
 - `M7.1b` — Implementata — Un test senza uno script sulla pila può aprire un socket verso il mondo
@@ -398,7 +398,7 @@ documento. Un numero non sta mai nei due posti.
 | `M15.9` | La copia della memoria e il recupero | La copia della memoria, e come si torna indietro. Il suo documento è sul branch `m15.4-la-memoria`. | §21, §22 |
 | `M15.10` | Le parole che restano: l'audit senza parole, e i task che si possono cancellare | Registrata sul branch `m15.4-la-memoria`, dove la sua riga dice che cosa porta. | §21, §32, §57 |
 | `M9.10` | La CI in due pezzi | Su macOS il passo `make check` è arrivato a 37 minuti su un limite di 50, e il codice di `M15.4` porta circa ventisettemila righe di test: si fa prima. | §52, §53 |
-| `M9.11` | ELA che si spegne mentre lancia un programma può non finire di chiudersi | Letto nel codice, non provato in ELA. È un difetto noto di Python 3.12, gh-103847, che 3.13 e successive non hanno: misurato il 2026-12-27 con la sola libreria standard («Fuori dalla fila»). | §33, §51 |
+| `M9.11` | ELA che si spegne mentre lancia un programma può non finire di chiudersi | Letto nel codice, non provato in ELA. È un difetto noto di Python 3.12, gh-103847, che 3.13 e successive non hanno: misurato il 2026-12-27 con la sola libreria standard («Fuori dalla fila»). **Una parte è pagata**: il lanciatore del terminale, annullato mentre il comando parte, da `M13.2b`; quello dei recinti, dalla decisione 225 di `M14.7`, con la stessa funzione. **Restano** un ciclo di asyncio chiuso a forza, e gli altri lanci di `src/`, che hanno la stessa forma con un figlio solo. | §33, §51 |
 | `M12.7` | ELA continua dal PC quando il Mac è spento | Chiesta da Tommaso il 2026-12-27: «si voglio che continui». Viene prima di `M15.5`; `M15.9` ne tiene conto e non la costruisce. | §4, §22, §56 |
 | `M14.3d` | Una frase che comincia con un comando di Claude Code finisce «riuscita» senza nessuna chiamata | Con «/clear» la sessione guidata non fa niente, e dice di essere riuscita. Trovata sul branch `m14.1d-il-caso-peggiore-vero`. | §19, §63 |
 | `M15.5` | La proattività | ELA parte da sola. | §34, §61 |

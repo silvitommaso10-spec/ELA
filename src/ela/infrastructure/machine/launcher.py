@@ -46,13 +46,21 @@ from __future__ import annotations
 import asyncio
 import os
 import signal
-from collections.abc import Awaitable
+from collections.abc import Awaitable, Coroutine
 from contextlib import suppress
 from typing import Any, Final, Protocol
 
 from ela.ports import Captured, Command, Ending, Ran, TaskStop
 
-__all__ = ["EMPTY_SECONDS", "Halt", "Kept", "ProcessGroupLauncher", "Watching", "watched"]
+__all__ = [
+    "EMPTY_SECONDS",
+    "Halt",
+    "Kept",
+    "ProcessGroupLauncher",
+    "Watching",
+    "launched",
+    "watched",
+]
 
 EMPTY_SECONDS: Final = 5.0
 """How long, after ``SIGKILL``, the launcher waits for the group to be empty, asking every
@@ -129,31 +137,20 @@ class ProcessGroupLauncher:
             return Ran(Ending.STOPPED)
         loop = asyncio.get_running_loop()
         stdout, stderr = Kept(command.head, command.tail), Kept(command.head, command.tail)
-        # A task of its own, so that a cancellation of this run does not reach it; and one that
-        # starts here and not a turn of the loop later, because the tool has listened for the stop
-        # of its task just now, and between that and the ``fork`` nothing may come (ADR 0054 §3).
-        launching = asyncio.Task(
-            loop.subprocess_exec(
-                lambda: Watching(loop, stdout, stderr),
-                *command.argv,
-                stdin=asyncio.subprocess.DEVNULL,
-                stdout=asyncio.subprocess.PIPE,
-                stderr=asyncio.subprocess.PIPE,
-                env=dict(command.environment),
-                cwd=command.folder,
-                start_new_session=True,
-            ),
-            loop=loop,
-            eager_start=True,
+        launch = loop.subprocess_exec(
+            lambda: Watching(loop, stdout, stderr),
+            *command.argv,
+            stdin=asyncio.subprocess.DEVNULL,
+            stdout=asyncio.subprocess.PIPE,
+            stderr=asyncio.subprocess.PIPE,
+            env=dict(command.environment),
+            cwd=command.folder,
+            start_new_session=True,
         )
         try:
-            transport, watching = await asyncio.shield(launching)
+            transport, watching = await launched(launch, command.grace)
         except OSError as refused:
             return Ran(Ending.NOT_STARTED, failure=f"{type(refused).__name__}: {refused}")
-        except asyncio.CancelledError:
-            # Shielded too: who cancels again goes away at once, and the group is emptied anyway.
-            await asyncio.shield(_undo(launching, command.grace))
-            raise
         return await watched(transport, watching, command, stop, self._stopping)
 
 
@@ -214,6 +211,24 @@ async def watched(
         stdout=watching.stdout.captured(),
         stderr=watching.stderr.captured(),
     )
+
+
+async def launched(
+    launch: Coroutine[Any, Any, tuple[asyncio.SubprocessTransport, Watching]], grace: float
+) -> tuple[asyncio.SubprocessTransport, Watching]:
+    """What ``launch`` starts in a group of its own, **and nothing of it left alive when whoever
+    waits is cancelled before it is back** (M13.2b): how every launcher of a group starts its
+    program — this one, and the one of the fences (M14.7)."""
+    # A task of its own, so that a cancellation of the run does not reach it; and one that starts
+    # here and not a turn of the loop later, because the tool has listened for the stop of its task
+    # just now, and between that and the ``fork`` nothing may come (ADR 0054 §3).
+    launching = asyncio.Task(launch, loop=asyncio.get_running_loop(), eager_start=True)
+    try:
+        return await asyncio.shield(launching)
+    except asyncio.CancelledError:
+        # Shielded too: who cancels again goes away at once, and the group is emptied anyway.
+        await asyncio.shield(_undo(launching, grace))
+        raise
 
 
 async def _undo(

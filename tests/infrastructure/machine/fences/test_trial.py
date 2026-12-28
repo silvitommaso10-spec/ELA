@@ -257,6 +257,14 @@ async def test_a_port_somebody_is_on_is_not_given(monkeypatch: pytest.MonkeyPatc
     assert free_port() == port
 
 
+def test_a_port_of_another_test_is_not_given_to_this_one(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Of the suite and not of ELA's: nobody is on that port yet, and it is taken all the same."""
+    of_the_other = module.free_port()
+    assert of_the_other in PORTS
+    monkeypatch.setattr(module, "PORTS", range(of_the_other, of_the_other + 1))
+    assert free_port() == of_the_other and module.free_port() is None
+
+
 def test_the_ports_are_of_nobody_else() -> None:
     """macOS gives out by itself from 49152 up, Linux from 32768 to 60999: there the kernel may be
     on one of these for a moment, and it is why a port is looked at before it is given."""
