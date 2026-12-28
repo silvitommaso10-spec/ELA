@@ -41,6 +41,7 @@ __all__ = [
     "SINGLE_USE",
     "Check",
     "authorization_from_approval",
+    "end_of_a_yes",
     "expired_yes",
 ]
 
@@ -166,6 +167,14 @@ CHECKS: Final[tuple[Check, ...]] = tuple(_CHECKERS)
 """The order the checks run in; the first that fails wins (ADR 0012 §2)."""
 
 
+def end_of_a_yes(answered: datetime, ttl: timedelta) -> datetime:
+    """When a yes given at ``answered`` is over (M4.3b, ADR 0090 §1): **the one place where it is
+    worked out** (M14.7, decision 215). The grant that is born of the yes ends then, and until it is
+    born whoever has to know — the room that keeps a page for it, the project that waits with it —
+    asks here. The bound is closed, as every one: at that instant the yes is over."""
+    return answered + ttl
+
+
 def authorization_from_approval(
     approval: Approval,
     *,
@@ -205,7 +214,7 @@ def authorization_from_approval(
         approval_id=approval.id,
         task_id=task.id,
         step_id=step.id,
-        expires_at=approval.responded_at + ttl,
+        expires_at=end_of_a_yes(approval.responded_at, ttl),
         max_uses=SINGLE_USE,
         metadata={
             "origin": "approval",

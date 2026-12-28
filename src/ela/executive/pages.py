@@ -51,6 +51,7 @@ from ela.domain import (
     TaskId,
     TaskStep,
 )
+from ela.permissions import end_of_a_yes
 from ela.ports import (
     CONTINUES,
     ApprovalStore,
@@ -407,7 +408,7 @@ class PageRoom:
             # **It lasts what its grant will** (M4.3b, ADR 0090 §1; decision 377): from the answer,
             # and never to the end of the question, which it may come before or after.
             assert last.responded_at is not None  # a store writes it with the answer
-            return last.responded_at + self._authorization_ttl
+            return end_of_a_yes(last.responded_at, self._authorization_ttl)
         if any(one.revoked_at is not None for one in grants):
             return NOW
         if any(one.expires_at is None for one in grants):

@@ -17,6 +17,7 @@ import re
 import signal
 import sys
 from collections.abc import Mapping, Sequence
+from datetime import datetime
 from enum import StrEnum
 from pathlib import Path
 from typing import Annotated, Any, Final
@@ -282,6 +283,12 @@ _NEXT: Final = {
 """The command that gives what only the user can give."""
 
 
+def _yes(yes: Mapping[str, Any]) -> str:
+    """Until when the yes of the user's lasts, or when it was over, on the clock of this Mac."""
+    until = datetime.fromisoformat(yes["until"]).astimezone().isoformat(" ", "minutes")
+    return f"it was over at {until}" if yes["over"] else f"it lasts until {until}"
+
+
 def _shown(project: Mapping[str, Any]) -> str:
     """Where it stands: the word, ELA's sentence, the command that comes next, and under them what
     somebody else said of it."""
@@ -296,6 +303,8 @@ def _shown(project: Mapping[str, Any]) -> str:
         rows.append(("stages", f"{project['done']} done of {project['stages']}"))
         rows.append(("model", in_line(project["model"] or "not chosen yet")))
         rows.append(("phone", "sees it" if project["phone"] else "does not see it"))
+    if project["yes"] is not None:
+        rows.append(("your yes", _yes(project["yes"])))
     if needs is not None:
         rows.append(("next", _NEXT[needs].format(short)))
     if project.get("hour"):  # only of one that is shown whole
@@ -401,6 +410,8 @@ def _report(reports: Sequence[Mapping[str, Any]]) -> str:
     ]
     if one["there"] is not None:
         rows.append(("on GitHub", _sent(one["there"])))
+    if one["yes"] is not None:
+        rows.append(("your yes", _yes(one["yes"])))
     if one["quiet"]:
         quiet = (f"{told['happened']}, {told['since']}" for told in one["quiet"])
         rows.append(("quiet", f"{'; '.join(quiet)}: why is under the notices"))

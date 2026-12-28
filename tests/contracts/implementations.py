@@ -690,6 +690,7 @@ def _project_room() -> ProjectRoom:
         ground=solid,
         bell=FakeBell(),
         seen=UserSeen(),
+        authorization_ttl=timedelta(hours=1),
     )
 
 

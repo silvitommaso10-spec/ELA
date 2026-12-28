@@ -55,7 +55,7 @@ from ela.executive.notices import (
     told_of,
     wishes_of,
 )
-from ela.executive.standing import ProjectStanding, cost_of
+from ela.executive.standing import ProjectStanding, SendingQuestion, Yes, cost_of
 from ela.ports import (
     BATTERY_LOW,
     GITHUB_BUSY,
@@ -66,6 +66,7 @@ from ela.ports import (
     SESSION_STOPPED,
 )
 from tests.domain.projects import USER
+from tests.executive.holding import REASONS
 from tests.executive.test_standing import PROPOSED, standing
 from tests.executive.told import (
     AGREED,
@@ -216,7 +217,8 @@ def test_each_thing_that_would_leave_for_github_is_a_notice_of_its_own() -> None
     push = SendingAsked(
         trade=LegTrade.PUSH, task_id=TaskId(UUID(int=5)), approval_id=ApprovalId(UUID(int=7))
     )
-    story = standing(*passed, push)
+    asks = SendingQuestion(open=True)
+    story = standing(*passed, push, sending=asks)
     first = the(story)
     assert (first.what, first.about) == (NoticeWhat.SENDING, story.events[-1].id)
     pull = SendingAsked(
@@ -224,10 +226,38 @@ def test_each_thing_that_would_leave_for_github_is_a_notice_of_its_own() -> None
         task_id=TaskId(UUID(int=6)),
         approval_id=ApprovalId(UUID(int=8)),
     )
-    story = standing(*passed, push, *pushed(4, "a"), pull)
+    story = standing(*passed, push, *pushed(4, "a"), pull, sending=asks)
     second = the(story)
     assert (second.about, second.since) == (story.events[-1].id, story.events[-1].at)
     assert second.about != first.about
+
+
+@pytest.mark.parametrize("why", REASONS, ids=lambda one: str(one.code))
+def test_with_a_yes_in_hand_it_is_what_holds_the_mac_that_is_told_and_only_once(
+    why: ErrorMetadata,
+) -> None:
+    """Decision 215: one notice of the Mac for the whole wait, about the very fact that asked and
+    since the hour of the yes; none more when the yes is over, and none at all when nothing holds
+    the work, for it is about to go."""
+    push = SendingAsked(
+        trade=LegTrade.PUSH, task_id=TaskId(UUID(int=5)), approval_id=ApprovalId(UUID(int=7))
+    )
+    facts = (*AGREED, NAMED, WRITTEN, *worked(2, "a"), *checked(3, "a"), push)
+    asked = the(standing(*facts, sending=SendingQuestion(open=True), held=why))
+    assert asked.what is NoticeWhat.SENDING, "what waits for the user is told first"
+    given = NOW + timedelta(minutes=9)
+    lasts, over = (
+        SendingQuestion(open=False, yes=Yes(given, given + timedelta(hours=1), over=one))
+        for one in (False, True)
+    )
+    for yes in (lasts, over):
+        told = the(standing(*facts, sending=yes, held=why))
+        assert (told.what, told.about, told.since) == (NoticeWhat.MACHINE, asked.about, given)
+        assert to_tell(standing(*facts, sending=yes)) == ()
+    known = noticed(the(standing(*facts, sending=lasts, held=why)), KEPT)
+    assert to_tell(standing(*facts, known, sending=over, held=why)) == ()
+    for closed in (SendingQuestion(open=False), SendingQuestion(open=False, late=True)):
+        assert to_tell(standing(*facts, sending=closed)) == ()
 
 
 def test_nothing_is_told_of_what_the_user_knows_or_of_what_goes_on() -> None:

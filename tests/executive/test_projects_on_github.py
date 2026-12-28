@@ -52,7 +52,7 @@ from ela.domain import (
 )
 from ela.executive.moves import FINE, Needed, NeedsUser, Over, Rest, Wait
 from ela.executive.remote import IN_PROGRESS, WITHOUT_GITHUB
-from ela.executive.standing import passed_last, whole_to_approve
+from ela.executive.standing import State, Yes, passed_last, said_of, whole_to_approve
 from ela.permissions import (
     GITHUB_PULL_REQUEST,
     GITHUB_PUSH,
@@ -68,6 +68,7 @@ from ela.ports import (
     GITHUB_KEY,
     GITHUB_REFUSED,
     NOT_ANSWERED,
+    NOT_CLOSED,
     PROJECT_NOT_NOW,
     SENDING_CHANGED,
     SESSION_BROKE,
@@ -82,6 +83,7 @@ from ela.ports import (
     Workflow,
 )
 from ela.testing.fakes import FakeBell, FakeCodeHost, FakeLeg, FakeStop
+from tests.executive.holding import OF_THE_GROUND
 from tests.executive.rig import TOMMASO, Rig, done, judged, planned, rig
 from tests.executive.told import PLAN, commit
 
@@ -653,6 +655,140 @@ async def test_what_takes_the_question_away_takes_the_one_that_is_there_now(fact
     assert (await this.w.repository.get(task.id)).state is TaskState.CANCELLED
     assert this.host.did == [] and await move_of(this, project) != ASKS
     assert (await asked_of(this, project))[-1] == now.id
+
+
+# A yes the Mac holds ----------------------------------------------------------------------------
+
+
+async def told(this: Rig, project: ProjectId) -> list[Noticed]:
+    return [one for one in await this.facts(project) if isinstance(one, Noticed)]
+
+
+@pytest.mark.parametrize("why", OF_THE_GROUND, ids=lambda one: str(one.code))
+@pytest.mark.parametrize("at", [0, 1], ids=["the push", "the pull request"])
+async def test_a_yes_the_mac_holds_is_said_and_told_once_and_the_question_is_what_calls(
+    at: int, why: ErrorMetadata
+) -> None:
+    """Decision 215. The project went on asking for the yes it had, for as long as the Mac was
+    held: nothing said why, nobody was told, and the yes ran out in silence."""
+    this = there()
+    project, task = await asking(this)
+    for _ in range(at):
+        await says_yes(this, task)
+        task = await waits(this, project)
+    before, did = len(await told(this, project)), list(this.host.did)
+    this.wanting = why
+    given = this.w.now
+    await says_yes(this, task)
+    ends = given + timedelta(hours=1)
+
+    async def said(over: bool) -> None:
+        one = said_of(await this.room.standing(project))
+        assert (one.state, one.needs) == (State.WAITS, None)
+        assert (one.reason, one.why) == (why.code, why.message), "what holds it, as ever"
+        assert one.yes == Yes(given=given, until=ends, over=over)
+        (hold,) = (await told(this, project))[before:]
+        assert (hold.what, hold.card.since) == (NoticeWhat.MACHINE, given)
+
+    await said(over=False)
+    await this.later(minutes=59, seconds=59)
+    await said(over=False)
+    await this.later(seconds=1)  # at the instant it ends it is over
+    await said(over=True)
+    for _ in range(71):
+        await this.later(hours=1)
+        await said(over=True)
+    assert this.host.did == did and await asked_of(this, project) != []
+    rung = len(this.bell.said)
+    this.wanting = None
+    await this.later(minutes=1)
+    assert (await waits(this, project)).id == task.id
+    now = said_of(await this.room.standing(project))
+    assert (now.state, now.needs, now.yes) == (State.WAITS_FOR_YOU, Needed.SENDING, None)
+    assert this.bell.said[rung:] == ["project_waits_for_you"], "the question is what calls"
+    *_, back = await told(this, project)
+    assert back.what is NoticeWhat.SENDING and len(await told(this, project)) == before + 2
+    await says_yes(this, task)
+    assert len(this.host.did) == len(did) + 1
+
+
+async def test_a_yes_that_is_held_goes_by_itself_while_it_lasts() -> None:
+    this = there()
+    project, task = await asking(this)
+    (this.wanting, *_) = OF_THE_GROUND
+    await says_yes(this, task)
+    await this.later(minutes=30)
+    this.wanting = None
+    await this.later(minutes=1)
+    assert [one[0] for one in this.host.did] == ["push"]
+
+
+async def test_what_the_user_asked_of_the_bell_holds_for_a_yes_the_mac_holds() -> None:
+    this = there()
+    project, task = await asking(this)
+    wish = NoticeWish(rings=NoticeWhat.MACHINE.voice)
+    await this.says(project, NoticeWished(words="avvisami", wish=wish, by=TOMMASO.id))
+    rung = len(this.bell.said)
+    (this.wanting, *_) = OF_THE_GROUND
+    await says_yes(this, task)
+    for _ in range(3):
+        await this.later(hours=1)
+    assert this.bell.said[rung:] == ["project_on_hold"]
+
+
+async def test_what_holds_a_yes_is_not_forgotten_while_it_is_looked_at_again(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Every minute the room looks again. A page that is read in that moment said that the work was
+    about to go on, with the Mac held."""
+    this = there()
+    project, task = await asking(this)
+    (this.wanting, *_) = OF_THE_GROUND
+    await says_yes(this, task)
+    seen: list[object] = []
+    read = this.w.approvals.for_task
+
+    async def meanwhile(asked: TaskId) -> Any:
+        seen.append(this.room._held.get(project))  # noqa: SLF001
+        return await read(asked)
+
+    monkeypatch.setattr(this.w.approvals, "for_task", meanwhile)
+    await this.later(minutes=1)
+    assert seen and all(one == this.wanting for one in seen)
+    this.wanting = None
+    await this.later(minutes=1)
+    assert project not in this.room._held  # noqa: SLF001
+
+
+async def test_with_a_process_of_before_still_alive_a_yes_is_said_too(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The room looks at nothing of the project until that process is over: not even at the answer,
+    which it reads after."""
+    this = there()
+    project, task = await asking(this)
+    (one,) = await this.w.approvals.for_task(task.id)
+    said = await this.w.approvals.respond(
+        one.id, status=ApprovalStatus.GRANTED, responded_by=TOMMASO.id, now=this.w.now
+    )
+    await this.w.engine.approve(task.id, said)
+    again = this.reborn()
+    again.sessions.left, alive = (project,), {project}
+
+    async def stop(one: ProjectId) -> bool:
+        return one not in alive
+
+    monkeypatch.setattr(again.sessions, "stop", stop)
+    assert await again.room.close_orphans() == ()
+    assert await again.room.at_start() == (project,)
+    await again.quiet()
+    now = said_of(await again.room.standing(project))
+    assert (now.state, now.needs, now.reason) == (State.WAITS, None, NOT_CLOSED)
+    assert now.yes is not None and not now.yes.over
+    alive.clear()
+    again.sessions.commits = [TakenWork(commit("3"))]
+    await again.later(minutes=1)
+    assert [one[0] for one in this.host.did] == ["push"]
 
 
 # The checks, and the end -------------------------------------------------------------------------
