@@ -44,6 +44,7 @@ from ela.cli.app import app as ela_app
 from ela.composition import Settings, build, root
 from ela.ports import Clock, Field, GivenFile, IdGenerator
 from ela.providers.anthropic import AnthropicProvider, AnthropicSettings
+from ela.providers.anthropic.models import OPUS_5_6
 from ela.testing.fakes import FakeAccountBrowser, FakeBrowser, FakePage, FakePower
 from tests.api.planning import said
 from tests.cli.support import LoopTransport, plain
@@ -236,6 +237,7 @@ def test_main_reads_every_line_before_step_1_and_touches_nothing_when_one_is_wro
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
     module = script()
+    monkeypatch.setattr(module, "MODEL", OPUS_5_6)
     guide_file = tmp_path / "GETTING_STARTED.md"
     guide_file.write_text(
         "## 30. La prova\n\n### 2. Uno\n\n<!-- prova: 2.scrive -->\n```\naltrove/file.txt testo\n"
@@ -778,7 +780,7 @@ def test_the_proof_with_a_model_of_the_list_goes_on_to_the_world(
 ) -> None:
     """The other value: with the model of today the check lets it go on, to step 1."""
     module = script()
-    monkeypatch.setattr(module, "MODEL", "claude-opus-5-6")
+    monkeypatch.setattr(module, "MODEL", OPUS_5_6)
     asked: list[object] = []
 
     def the_world(report: object) -> bool:
@@ -798,6 +800,7 @@ def test_main_stops_at_step_1_when_the_world_lacks_something(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
     module = script()
+    monkeypatch.setattr(module, "MODEL", OPUS_5_6)
     monkeypatch.setattr(
         module, "preconditions", lambda report: report.stop(1, "manca qualcosa") or False
     )
@@ -863,8 +866,12 @@ async def an_ela(
 ) -> AsyncIterator[tuple[Any, FakeBrowser, FakeAccountBrowser]]:
     """ELA as ``build`` makes it, with a cap, a key, the two sites of the proof, the real adapter
     of the model over the client double — which answers what the test writes —, and the two
-    browsers of ``ela.testing``: the empty one brings 1024 bytes, the one of the profile 2048."""
+    browsers of ``ela.testing``: the empty one brings 1024 bytes, the one of the profile 2048.
+
+    The Planner of this ELA is today's and calls Opus 5.6, so the script looks for that model
+    (M14.8); with its own, Opus 5.5, ``main()`` never gets here."""
     module = script()
+    monkeypatch.setattr(module, "MODEL", OPUS_5_6)
     client = FakeAnthropic(*answers)
 
     def provider(

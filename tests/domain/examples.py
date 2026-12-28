@@ -141,7 +141,7 @@ PROVIDER_RESULT_ID: Final = ProviderResultId(_uuid(14))
 EXECUTION_ID: Final = ExecutionId(_uuid(15))
 
 MODEL_AUTHOR: Final = PlanAuthor(
-    by=PlanAuthorKind.MODEL, result_id=EXECUTION_ID, model="claude-opus-5-5"
+    by=PlanAuthorKind.MODEL, result_id=EXECUTION_ID, model="claude-opus-5-6"
 )
 """A plan the model wrote through the Planner: the result it came from, the model that wrote it
 (M14.2, ADR 0058; decision 5)."""
@@ -174,7 +174,7 @@ WORST_CASE: Final = WorstCase(
     output_tokens=4_096,
 )
 """The most one call to Haiku 5.5 can cost with 4096 tokens out: the window less the output in,
-the output out, at the tier the window reaches (M14.1, ADR 0057 §2; ADR 0067 §2). It was Haiku 4.5's
+the output out, at the tier the window reaches (M14.1, ADR 0057 §2; ADR 0086 §2). It was Haiku 4.5's
 until M14.6b, which took that model out of the list."""
 
 HAIKU_4_5_ID: Final = "claude-haiku-4-5-20251001"

@@ -47,7 +47,7 @@ from ela.domain import (
 )
 from ela.ports import PROVIDER_UNREACHABLE, STARTED_ID, Clock, IdGenerator
 from ela.providers.anthropic import AnthropicProvider, AnthropicSettings
-from ela.providers.anthropic.models import MODELS
+from ela.providers.anthropic.models import MODELS, SONNET_5_6
 from ela.providers.anthropic.pricing import PRICES
 from ela.testing.fakes import FakeClock, FakePower
 from tests.api.support import AUTHORIZED, BASE, EXAMPLES, queued
@@ -303,7 +303,6 @@ JANUARY_4: Final = datetime(2027, 1, 4, 19, 30, tzinfo=UTC)
 """A day of the month before the change: the calls on the two 5.5."""
 JANUARY_8: Final = datetime(2027, 1, 8, 9, tzinfo=UTC)
 """A day of the same month, after the change."""
-SONNET_5_6: Final = "claude-sonnet-5-6"
 BALANCED: Final = WorstCase(
     amount=Decimal("2.032768"),
     currency="USD",

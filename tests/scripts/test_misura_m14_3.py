@@ -121,7 +121,7 @@ def test_a_cached_call_prices_write_and_read_and_without_the_cache_every_token_i
             100 * Decimal(2)
             + 1000 * Decimal(2) * Decimal("1.25")
             + 10 * Decimal(2) * Decimal(2)
-            + 2000 * Decimal("0.1")  # the cache read of ELA's price list, 0,10 $ since M14.6
+            + 2000 * Decimal("0.1")  # the cache read of the page of 2026-10-08, 0,10 $
             + 10 * Decimal(10)
         )
         / MILLION
@@ -144,6 +144,23 @@ def test_a_call_that_was_not_sent_counts_nothing_and_has_no_price() -> None:
 
 def test_a_model_the_list_does_not_price_has_no_cost() -> None:
     assert call(model="claude-unknown", input_tokens=10).nocache is None
+
+
+# --- the body of a call of the cycle -------------------------------------------------------------
+
+
+def test_the_body_of_the_cycle_is_the_one_of_that_day_with_no_effort() -> None:
+    """M14.8 (decision 24): ELA's own payload carries an ``effort`` on every call now, and the
+    measure's never did — on Haiku 4.5, which had none, it would tell a story that never was."""
+    measure = script()
+
+    for model in measure.MEASURED_MODELS:
+        assert measure.body(measure.PROFILES[model], "la frase", "le istruzioni") == {
+            "model": model,
+            "max_tokens": 8192,
+            "messages": [{"role": "user", "content": "la frase"}],
+            "system": "le istruzioni",
+        }
 
 
 # --- the cap of the measure ----------------------------------------------------------------------

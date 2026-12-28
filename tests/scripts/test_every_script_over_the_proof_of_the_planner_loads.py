@@ -22,6 +22,7 @@ from types import ModuleType
 import pytest
 
 from ela.providers.anthropic import models
+from tests.composition.support import _only_the_declared_environment  # noqa: F401 — the fixture
 
 SCRIPTS = Path(__file__).resolve().parents[2] / "scripts"
 ORIGIN = "prova_m14_2"

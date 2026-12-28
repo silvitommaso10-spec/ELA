@@ -19,7 +19,7 @@ from pydantic import SecretStr
 
 from ela.domain import ProviderRequest, ProviderRequestId, UtcDatetime
 from ela.providers.anthropic import AnthropicProvider, AnthropicSettings
-from ela.providers.anthropic.models import SONNET_5_5
+from ela.providers.anthropic.models import SONNET_5_6
 from ela.testing.fakes import DEFAULT_START, FakeClock, FakeIdGenerator
 from tests.domain.examples import PROVIDER_REQUEST_ID
 
@@ -60,7 +60,7 @@ def request(
 def answer(
     text: str = "ecco il riassunto",
     *,
-    model: str = SONNET_5_5,
+    model: str = SONNET_5_6,
     stop_reason: str = "end_turn",
     input_tokens: int = 1_200,
     output_tokens: int = 340,

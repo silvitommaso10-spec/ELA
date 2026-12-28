@@ -15,6 +15,7 @@ from decimal import Decimal
 from ela.domain import IntentId, Task, TaskId, TaskState, WorstCase
 from ela.executive.planner import PLANNING_OUTPUT_TOKENS, catalogue, planning_arguments
 from ela.permissions import catalogue_v01
+from ela.providers.anthropic.models import OPUS_5_6
 from ela.routing import DEFAULT_ROUTES
 from ela.testing.fakes import FakeClock, FakeIdGenerator
 from ela.tools import ModelCompleteTool, tools_v01, verifiers_v01
@@ -22,7 +23,6 @@ from tests.domain.examples import NOW
 from tests.providers.support import make_provider
 from tests.routing.support import routing_for
 
-OPUS_5_6 = "claude-opus-5-6"
 PLANNING_WORST_CASE = Decimal("4.262144")
 """ADR 0058: the most one planning costs, with ``PLANNING_OUTPUT_TOKENS`` and ADR 0086's table."""
 

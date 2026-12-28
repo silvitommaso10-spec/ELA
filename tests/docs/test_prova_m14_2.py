@@ -39,6 +39,7 @@ import pytest
 
 from ela.executive.planner import PLANNER_NO_PLAN
 from ela.permissions.capabilities import DEFAULT_NOTES_SCOPE, production_catalogue
+from ela.providers.anthropic.models import OPUS_5_6
 from tests.api.test_planning import WORST
 from tests.composition.support import _only_the_declared_environment  # noqa: F401 — the fixture
 from tests.docs.real_planning import Real, Recorded, changed, record
@@ -48,7 +49,6 @@ from tests.executive.planning import NOTE_BODY, NOTE_PATH
 ROOT = Path(__file__).resolve().parents[2]
 SCRIPT = ROOT / "scripts" / "prova_m14_2.py"
 PLACEHOLDER = re.compile(r"<[^>\s][^>]*>")
-OPUS_5_6 = "claude-opus-5-6"
 
 
 SIBLINGS = ("prova_m6_3c", "prova_m14_1")
@@ -228,14 +228,18 @@ def test_no_plan_of_the_section_is_written_by_hand() -> None:
     assert not [line for _, line in lines_of("comando") if "--file" in line]
 
 
-def test_the_worst_case_it_expects_is_the_one_ela_asks_with() -> None:
-    """The line of every question is the one ``tests/api/test_planning.py`` reads off the API."""
+def test_the_worst_case_it_expects_is_the_one_ela_asked_with() -> None:
+    """The line of every question is the one of that day, on Opus 5.5 — and the one
+    ``tests/api/test_planning.py`` reads off the API today, on Opus 5.6, is the same amount."""
+    module = script()
     worst = [line for _, line in lines_of("atteso") if line.startswith("worst case ")]
 
-    assert worst == [f"worst case {WORST}"] * 4
+    assert module.MODEL == OPUS_5_5_ID
+    assert worst == [f"worst case {WORST.replace(OPUS_5_6, OPUS_5_5_ID)}"] * 4
+    assert all(line.startswith(f"worst case {module.WORST} USD, {module.MODEL}") for line in worst)
 
 
-def test_the_margin_is_four_worst_cases_computed_and_the_section_writes_it() -> None:
+def test_the_margin_is_four_worst_cases_of_that_day_and_the_section_writes_it() -> None:
     module = script()
 
     assert module.margin(4) == Decimal("17.048576")
@@ -380,6 +384,16 @@ def test_instructions_without_a_catalogue_are_refused() -> None:
 @pytest.fixture(scope="module")
 def real(tmp_path_factory: pytest.TempPathFactory) -> Real:
     return record(tmp_path_factory)
+
+
+@pytest.fixture(autouse=True)
+def the_model_of_today(request: pytest.FixtureRequest, monkeypatch: pytest.MonkeyPatch) -> None:
+    """What the real routes answer is ELA's **today**, and its Planner calls Opus 5.6: a test that
+    reads them has the script look for that model, and everything else is the script's own (M14.8).
+    The record itself never gets there: ``main()`` stops before, above — and the tests of the
+    section read the model of that day."""
+    if "real" in request.fixturenames:
+        monkeypatch.setattr(script(), "MODEL", OPUS_5_6)
 
 
 def proof_on(real: Real, answers: dict[str, Any], said: list[str] | None = None) -> Any:
@@ -569,7 +583,7 @@ NOT_AS_THE_PROOF_WANTS: dict[str, tuple[str, Callable[[Real], Any], str]] = {
     "too-little-left": (
         "/spend",
         lambda real: changed(real.spend_start, left="17.04"),
-        "restano almeno 17.04857600 USD, 4 pianificazioni al caso peggiore",
+        "restano almeno 17.048576 USD, 4 pianificazioni al caso peggiore",
     ),
 }
 """Each answer that stops step 1, and the check that says no to it: the whole sentence of the

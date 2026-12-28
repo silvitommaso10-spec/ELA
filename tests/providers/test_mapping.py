@@ -16,16 +16,15 @@ from ela.providers.anthropic.models import (
     EFFORT_LEVELS,
     HAIKU_5_5,
     MODELS,
+    OPUS_5_6,
     PROFILES,
     SMALLEST_OUTPUT_TOKENS,
+    SONNET_5_6,
     Model,
     model_for_hint,
 )
 from ela.providers.anthropic.payload import ALLOWED_PARAMETERS, build_payload
 from tests.providers.support import answer, make_provider, request, settings
-
-OPUS_5_6 = "claude-opus-5-6"
-SONNET_5_6 = "claude-sonnet-5-6"
 
 
 def test_no_hint_is_the_default_model() -> None:

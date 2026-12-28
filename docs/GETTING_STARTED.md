@@ -552,7 +552,7 @@ ELA_SPENDING_CAP_USD=<tetto in dollari>
 
 Il tetto sta **sotto** il limite mensile dell'organizzazione che imposti nella console di Anthropic, nella pagina
 Billing: quello copre ogni chiave, anche ciò che spende fuori da ELA. La domanda di `ask-model.json` dice quanto può costare la chiamata — il caso peggiore,
-4,065536 $ su Opus 5.5 — e quanto resta nel mese; `uv run ela spend` dice dove sei. Tutto il resto, con il PC, è §23.
+4,065536 $ su Opus 5.6 — e quanto resta nel mese; `uv run ela spend` dice dove sei. Tutto il resto, con il PC, è §23.
 
 Un secondo step che salvasse la risposta in una nota non è ancora esprimibile: gli argomenti di
 uno step stanno nel piano, e nessun dato passa da uno step al successivo (ADR 0018 §6). È il primo
@@ -1062,7 +1062,7 @@ Aveva più punti del Mac e non è stato scelto. Il consenso della nota si nega c
 c'era ancora una chiave del modello né sul Mac né sul PC, e senza chiave `model.complete` fallisce
 prima della verifica con `provider.unavailable`. **Da M14.1 è il passo 7 di §23**, con le chiavi e con lo
 script, ***ed è passata il 2026-10-07*** sulle due macchine: il risultato del PC `SUCCEEDED` sul nodo, e il task
-`FAILED` con `model.routed_as_asked (model.misrouted)`. Qui sotto i comandi a mano. Il Core prenota il caso peggiore di Opus 5.5, la sua rotta; il PC chiama Haiku, che
+`FAILED` con `model.routed_as_asked (model.misrouted)`. Qui sotto i comandi a mano. Il Core prenota il caso peggiore di Opus 5.6, la sua rotta; il PC chiama Haiku, che
 ci sta dentro. Ferma il nodo con `Ctrl-C`, aggiungi al `.env` del PC una riga che il Mac non ha, e riavvialo:
 
 ```powershell
@@ -4027,6 +4027,14 @@ Così si chiudono le due verifiche che M12.4 aveva lasciato a questa milestone (
 > o una rotta che nomina quell'id oggi ha la risposta della sezione 31: il caso peggiore non si sa dire, e il cancello
 > nega la chiamata prima della domanda, con la ragione che dice dove l'id è scritto.
 
+> ***Dal 2026-12-28 (M14.8, [ADR 0086](adr/0086-opus-5-6-and-sonnet-5-6.md))*** anche Opus 5.5 e Sonnet 5.5 non sono più nel
+> listino. I primi due piani vanno su **Opus 5.6** e **Sonnet 5.6**, con lo stesso caso peggiore:
+>
+> ```
+> worst case            4.065536 USD, claude-opus-5-6, up to 995904 tokens in and 4096 out
+> worst case            2.032768 USD, claude-sonnet-5-6, up to 995904 tokens in and 4096 out
+> ```
+
 **Da M14.1 nessuna chiamata che spende parte senza un tetto** ([ADR 0057](adr/0057-spending-cap.md)). Il tetto è una
 riga del `.env` del Core, in dollari come il listino e la console:
 
@@ -4608,6 +4616,12 @@ mese d'uso (ADR 0057).
 > «Passata il 2026-10-08». Il primo giro, a `28c4c88`, non era passato per due difetti dello script, non di ELA —
 > l'atteso del passo 2 leggeva solo l'ultimo comando, il rifiuto cercava la ragione dove l'API non la scrive —, corretti
 > lo stesso giorno (`milestones/M14.2.md`, «Il primo giro»).
+
+> ***Dal 2026-12-28 (M14.8, [ADR 0086](adr/0086-opus-5-6-and-sonnet-5-6.md))*** la rotta `planning` è di **Opus 5.6**, e
+> Opus 5.5 non è più nel listino. Questa sezione resta la registrazione della prova del 2026-10-08, e **la prova non si
+> rifà**: `scripts/prova_m14_2.py` legge da qui che le sue chiamate nominano `claude-opus-5-5`, e si ferma prima di ogni
+> chiamata e prima di toccare qualcosa, dicendolo. Ciò che la sezione spiega vale ancora, con l'altro modello: il caso
+> peggiore di un piano è lo stesso, 4,262144 $.
 
 Da M14.2 `uv run ela task plan <id>`, senza `--file`, chiede il piano a ELA (§5). Il Planner crea il **task di
 pianificazione**, figlio del tuo, con un solo step `model.complete`: ciò che esce è il tuo obiettivo, le istruzioni del
@@ -7102,6 +7116,11 @@ sulla cartella Documenti, `ELA_FS_SCOPE=ELA` —, e con loro resta vera. Da M13.
 elenco, `ELA_FS_SCOPE=["ELA"]` — senza le parentesi ELA non parte —, e la cartella `ELA` deve esserci all'avvio. **Con
 la radice alla home la sezione non si fa**: lì `ELA` è l'albero di ELA, e una voce `ELA` ferma l'avvio. La prova dei file
 con la radice alla home è la sezione 35.
+
+***Annotato il 2026-12-28*** (M14.8, [ADR 0086](adr/0086-opus-5-6-and-sonnet-5-6.md)): questa sezione è la registrazione della prova
+del 2026-11-11, e **la prova non si rifà**. Il piano del passo 2 lo scriveva Opus 5.5, che non è più nel listino di ELA:
+`scripts/prova_m13_13.py` si ferma prima di ogni chiamata e prima di toccare qualcosa, dicendolo. Ciò che la sezione spiega dei
+file dal browser vale ancora.
 
 Da M13.13 ELA **scarica un file** da un sito dentro la cartella che le hai dichiarato, e **dà a un sito un file** di
 quella cartella. Quattro capability, tutte `HIGH` — chiedono **a ogni uso**, e nessuna policy le copre —:

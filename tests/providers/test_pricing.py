@@ -12,6 +12,8 @@ from ela.providers.anthropic import pricing
 from ela.providers.anthropic.models import (
     HAIKU_5_5,
     MODELS,
+    OPUS_5_6,
+    SONNET_5_6,
     model_for_hint,
 )
 from ela.providers.anthropic.pricing import (
@@ -23,9 +25,6 @@ from ela.providers.anthropic.pricing import (
     worst_cost,
 )
 from tests.domain.examples import HAIKU_4_5_ID, OPUS_5_5_ID, SONNET_5_5_ID
-
-OPUS_5_6 = "claude-opus-5-6"
-SONNET_5_6 = "claude-sonnet-5-6"
 
 
 @pytest.mark.parametrize(
