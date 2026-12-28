@@ -94,6 +94,7 @@ STANDS: Final = MappingProxyType(
         Standing.ANOTHER_S: "Questa è la memoria di un'altra ELA",
         Standing.UNREADABLE: "ELA non riesce a leggere la memoria",
         Standing.STUCK: "ELA non riesce ad aprire la memoria adesso",
+        Standing.BROKEN: "ELA ha un errore suo, e non riesce ad aprire la memoria",
     }
 )
 """The title of the page, for what there is."""

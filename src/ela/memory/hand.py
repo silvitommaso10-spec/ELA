@@ -53,10 +53,13 @@ __all__ = [
     "Stopped",
     "TopicSeen",
     "Write",
+    "has_a_long_name",
+    "has_an_odd_name",
     "ids_in",
     "is_a_page",
     "named_by",
     "page_of",
+    "said_of",
     "settle",
 ]
 
@@ -83,6 +86,8 @@ _IDS: Final = re.compile(
     rb"(?<![A-Za-z0-9])(?=[a-z]*[0-9])(?=[0-9]*[a-z])[a-z0-9]{8}(?![A-Za-z0-9])"
 )
 _ALMOST_A_HEAD: Final = re.compile(r"(.+?) · ([A-Za-z0-9]{4})(?: · \S*)?")
+_NO_TEXT: Final = re.compile("[\ud800-\udfff]")
+"""What stands in a name for the bytes that are no text."""
 _NOWHERE: Final = "una fonte che ELA non sa più dire"
 
 _NOT_TEXT: Final = "non è un testo che ELA sa leggere, o è troppo lungo"
@@ -227,14 +232,25 @@ class Settled:
 
 def is_a_page(file: str) -> bool:
     """Whether memories are read there: a ``.md`` of the folder, or of the archive."""
-    return _would_be_a_page(file) and not has_a_long_name(file)
+    return _would_be_a_page(file) and not (has_a_long_name(file) or has_an_odd_name(file))
 
 
 def has_a_long_name(file: str) -> bool:
     """A ``.md`` ELA could not write: the names it gives a file while it writes are longer than its
     own, and a disk has a limit."""
-    long = len(PurePosixPath(file).name.encode(errors="surrogateescape")) > MOST_NAME
+    long = len(PurePosixPath(file).name.encode(errors="surrogatepass")) > MOST_NAME
     return long and _would_be_a_page(file)
+
+
+def has_an_odd_name(file: str) -> bool:
+    """A ``.md`` whose name is bytes that are no text, which a disk may let be: ELA could not write
+    it in its state, nor on a page."""
+    return _would_be_a_page(file) and _NO_TEXT.search(file) is not None
+
+
+def said_of(file: str) -> str:
+    """The name of a file as it can be said: a sign stands for each that is no text."""
+    return _NO_TEXT.sub("\N{REPLACEMENT CHARACTER}", file)
 
 
 def _would_be_a_page(file: str) -> bool:
@@ -945,7 +961,9 @@ class _Settling:
                 if isinstance(one, Stopped)
             ),
             absent=tuple(self._absent()),
-            elsewhere=tuple(Place(*one) for one in sorted(self.elsewhere.items())),
+            elsewhere=tuple(
+                Place(one, said_of(file)) for one, file in sorted(self.elsewhere.items())
+            ),
         )
 
     def _record(self, identifier: str, slot: _Slot, topics: Mapping[str, Topic]) -> None:

@@ -31,10 +31,12 @@ from ela.memory.hand import (
     Shown,
     TopicSeen,
     has_a_long_name,
+    has_an_odd_name,
     ids_in,
     is_a_page,
     named_by,
     page_of,
+    said_of,
     settle,
 )
 from ela.memory.index import Index
@@ -74,6 +76,7 @@ _WHY_ASIDE: Final = (
     "è un salvataggio che ELA ha messo da parte: riprendi ciò che ti serve, e poi togli il file"
 )
 _WHY_LONG: Final = "ha un nome troppo lungo perché ELA possa scriverci: accorcialo"
+_WHY_ODD: Final = "ha un nome che non è un testo, e ELA non può scriverlo: cambialo"
 
 
 @dataclass(frozen=True, slots=True)
@@ -362,7 +365,8 @@ class Book:
         self.look(now)
         held = self._held
         there = {**held.others, **{file: page.ids for file, page in held.pages.items()}}
-        return Forgotten(tuple(sorted(file for file, of in there.items() if of and of & {*ids})))
+        left = (said_of(file) for file, of in there.items() if of and of & {*ids})
+        return Forgotten(tuple(sorted(left)))
 
     def put_back(self, ids: Collection[str], now: datetime) -> None:
         """The blocks that are missing, where they were."""
@@ -420,14 +424,26 @@ class Book:
 
     def look(self, now: datetime) -> None:
         """Bring everything up to the files: the one road (see the module). What a fall had left
-        half done is taken up when the folder is opened, and when it is back."""
+        half done is taken up when the folder is opened, and when it is back; and so is a file that
+        came out, was removed and is there again, because somebody has saved in it since."""
         after_a_fall = self._writes and not self._taken_up
         if after_a_fall:
             self._take_up(now)
         self._settle(now)
+        if self._writes and self._taken_up and not after_a_fall and self._is_out_again():
+            self._take_up(now)
+            after_a_fall = True
         if after_a_fall:
             self._look_again(now)
             self._settle(now)
+
+    def _is_out_again(self) -> bool:
+        """Whether there is a file that came out and that ELA does not wait for."""
+        held = self._held
+        return any(
+            _OUTSIDE.fullmatch(PurePosixPath(one).name) and one not in held.outs
+            for one in held.stamps
+        )
 
     def _settle(
         self,
@@ -681,7 +697,7 @@ class Book:
         no folder it is with the folder."""
         page = page_of(file, data, self._has_a_key)
         for _ in range(_TRIES if page.parts is not None else 0):
-            self.look(now)
+            self._settle(now)
             if self._gone:
                 return
             topic = self._held.state.topics.get(page.head.id) if page.head else None
@@ -690,17 +706,19 @@ class Book:
             if before is not None and before.parts is None:
                 break  # of two that cannot be one, both stay
             if (
-                self._files.put(there, data)
+                self._files.put(there, data) and self._settle(now)
                 if before is None
                 else self._settle(now, late=replace(page, file=there, seal=before.seal, late=True))
             ):
-                self._is_read(name, file, page.seal, now)
+                now_there = self._held.pages.get(there, page)
+                self._is_read(name, file, page.seal, now_there.seal, now)
                 return
         self._aside(name, file)
 
-    def _is_read(self, name: str, file: str, seal: str, now: datetime) -> None:
-        """Say in its name that there is nothing more in what came out, for after a fall."""
-        said = _OUTSIDE.sub(rf".uscito.{_mark(seal, seal)}.\g<rest>", name)
+    def _is_read(self, name: str, file: str, seal: str, wrote: str, now: datetime) -> None:
+        """Say in its name that there is nothing more in what came out, for after a fall; and what
+        ELA wrote in its place, for who goes on saving there."""
+        said = _OUTSIDE.sub(rf".uscito.{_mark(seal, wrote)}.\g<rest>", name)
         self._held.outs.pop(name, None)
         self._held.outs[said if self._files.rename(name, said) else name] = Out(
             file, seal, now + OUT_FOR
@@ -749,7 +767,9 @@ class Book:
         """What waits for the person beside the files ELA reads."""
         for one in sorted(self._held.others):
             if _ASIDE in one:
-                yield Shown(one, 1, _WHY_ASIDE)
+                yield Shown(said_of(one), 1, _WHY_ASIDE)
+            elif has_an_odd_name(one):
+                yield Shown(said_of(one), 1, _WHY_ODD)
             elif has_a_long_name(one):
                 yield Shown(one, 1, _WHY_LONG)
 

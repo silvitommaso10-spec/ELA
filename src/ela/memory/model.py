@@ -131,6 +131,7 @@ class Refusal(StrEnum):
     CANNOT_WRITE = "CANNOT_WRITE"
     BUSY = "BUSY"
     DISK = "DISK"
+    BROKEN = "BROKEN"
     UNKNOWN = "UNKNOWN"
     CHANGED = "CHANGED"
     NOT_A_PHRASE = "NOT_A_PHRASE"
@@ -152,6 +153,8 @@ _WHY: Final = {
     "sanno scambiare due file in un colpo solo, e senza potrei coprire una tua correzione",
     Refusal.BUSY: "qualcuno sta scrivendo negli stessi file: riprova fra poco",
     Refusal.DISK: "il disco non mi ha lasciato leggere o scrivere nella cartella della memoria",
+    Refusal.BROKEN: "c'è un errore di ELA, e non della cartella né dei tuoi file, che restano "
+    "come sono. Quando si riesce ad aprire, torna da sé",
     Refusal.UNKNOWN: "questo ricordo non c'è",
     Refusal.CHANGED: "questo ricordo è cambiato da quando l'hai letto: guardalo di nuovo",
     Refusal.NOT_A_PHRASE: "un ricordo è una frase sola, di al più 240 caratteri, tutti visibili",
@@ -163,6 +166,8 @@ _WHY: Final = {
 class MemoryRefused(Exception):
     """ELA did not do it: a reason a program reads, and one a person does."""
 
-    def __init__(self, code: Refusal) -> None:
-        super().__init__(_WHY[code])
+    def __init__(self, code: Refusal, kind: str | None = None) -> None:
+        """``kind`` is the name of an error of ELA's, for who has to look for it: **never what it
+        says**, which may have a word of the person's."""
+        super().__init__(_WHY[code] if kind is None else f"{_WHY[code]} ({kind})")
         self.code = code

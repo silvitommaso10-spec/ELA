@@ -42,6 +42,8 @@ class Standing(StrEnum):
     UNREADABLE = "UNREADABLE"
     STUCK = "STUCK"
     """There is one, and the disk or somebody who writes there does not let it be opened now."""
+    BROKEN = "BROKEN"
+    """There may be one, and ELA has a mistake of its own while it opens it."""
 
 
 _CLOSED: Final = {
@@ -53,6 +55,7 @@ _CLOSED: Final = {
 _REFUSED: Final = {standing: refusal for refusal, standing in _CLOSED.items()} | {
     Standing.NOT_YET: Refusal.NOT_YET,
     Standing.STUCK: Refusal.DISK,
+    Standing.BROKEN: Refusal.BROKEN,
 }
 
 
@@ -79,6 +82,8 @@ class MemoryRoom:
         self._show = show
         self._book: Book | None = None
         self._standing = Standing.NOT_YET
+        self._kind: str | None = None
+        """What a mistake of ELA's is called, while the memory stands :attr:`Standing.BROKEN`."""
         self._lock = asyncio.Lock()
         self._keeper: asyncio.Task[None] | None = None
         self._sooner = asyncio.Event()
@@ -93,8 +98,12 @@ class MemoryRoom:
     @property
     def why(self) -> str | None:
         """Why there is no memory open, in the words a person reads; ``None`` when there is."""
-        refusal = _REFUSED.get(self.standing)
-        return None if refusal is None else str(MemoryRefused(refusal))
+        return None if self.standing not in _REFUSED else str(self._refused())
+
+    def _refused(self) -> MemoryRefused:
+        """What who asks something of a memory that is not open is told."""
+        kind = self._kind if self.standing is Standing.BROKEN else None
+        return MemoryRefused(_REFUSED.get(self.standing, Refusal.STILL_THERE), kind)
 
     async def begin(self) -> None:
         """Open what there is. A folder that cannot be opened does not stop a start: the memory says
@@ -188,8 +197,7 @@ class MemoryRoom:
             if book is not None and book.gone:
                 self._stands(None, Standing.GONE)
             if self._standing is not Standing.GONE:
-                refusal = _REFUSED.get(self._standing, Refusal.STILL_THERE)
-                raise MemoryRefused(refusal)
+                raise self._refused()
             await self._birth(None)
         return self._folder
 
@@ -207,23 +215,25 @@ class MemoryRoom:
                 self._stands(None, _CLOSED[refused.code])
             return self._book
         known = await self._identity.get()
-        if known is None or not known.folder_made:
-            self._stands(None, await self._unborn(known))
-            return None
         try:
-            self._stands(await self._apart(lambda: self._read(known.id)), Standing.OPEN)
+            if known is None or not known.folder_made:
+                self._stands(None, await self._unborn(known))
+            else:
+                self._stands(await self._apart(lambda: self._read(known.id)), Standing.OPEN)
         except MemoryRefused as refused:
             self._stands(None, _CLOSED.get(refused.code, Standing.STUCK))
+        except (
+            Exception
+        ) as wrong:  # a mistake of ELA's here is the memory's, and stops nothing else
+            self._kind = type(wrong).__name__
+            self._stands(None, Standing.BROKEN)
         return self._book
 
     async def _unborn(self, known: KnownMemory | None) -> Standing:
         """What there is where a memory would be: nothing yet, or the folder of another ELA."""
         if known is not None:
             return Standing.NOT_YET
-        try:
-            state = await self._apart(lambda: self._files.read(STATE))
-        except MemoryRefused:
-            return Standing.STUCK
+        state = await self._apart(lambda: self._files.read(STATE))
         return Standing.NOT_YET if state is None else Standing.ANOTHER_S
 
     def _read(self, identifier: str) -> Book:
@@ -242,7 +252,7 @@ class MemoryRoom:
     async def _begun(self) -> None:
         """The first gesture: the birth, or the end of one that was cut."""
         if self._standing is not Standing.NOT_YET:
-            raise MemoryRefused(_REFUSED[self._standing])
+            raise self._refused()
         known = await self._identity.get()
         if known is None and await self._apart(lambda: bool(self._files.look())):
             raise MemoryRefused(Refusal.NOT_EMPTY)
@@ -263,7 +273,7 @@ class MemoryRoom:
     async def _gesture[T](self, does: Callable[[Book, datetime], T]) -> T:
         async with self._lock:
             if await self._opened() is None:  # which looks at the files, too
-                raise MemoryRefused(_REFUSED[self._standing])
+                raise self._refused()
             return await self._with(does)
 
     async def _with[T](self, does: Callable[[Book, datetime], T]) -> T:
