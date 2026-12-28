@@ -140,12 +140,8 @@ class MemoryRoom:
     async def one(self, identifier: str) -> One:
         return await self._gesture(lambda book, now: book.one(identifier, now))
 
-    async def search(self, words: str, *, archive: bool = False) -> tuple[Item, ...]:
-        def found(book: Book, now: datetime) -> tuple[Item, ...]:
-            book.look(now)
-            return book.search(words, archive=archive)
-
-        return await self._gesture(found)
+    async def search(self, words: str, *, archive: bool) -> tuple[Item, ...]:
+        return await self._gesture(lambda book, _: book.search(words, archive=archive))
 
     # The gestures --------------------------------------------------------------------------------
 
@@ -266,7 +262,7 @@ class MemoryRoom:
 
     async def _gesture[T](self, does: Callable[[Book, datetime], T]) -> T:
         async with self._lock:
-            if await self._opened() is None:
+            if await self._opened() is None:  # which looks at the files, too
                 raise MemoryRefused(_REFUSED[self._standing])
             return await self._with(does)
 

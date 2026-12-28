@@ -42,7 +42,8 @@ riprova.
 
 La forma è quella di M15.4 §1. Un file è una fila di parti, e il testo intero è le parti in fila: **ciò che ELA non capisce resta com'è, byte per byte**, si
 mostra con la ragione, e non si usa. Una riga da sola, con o senza «- », è un ricordo detto dalla persona; due righe attaccate senza trattino no,
-perché non si sa se sono una o due. Una riga che finisce con «:» è il titolo di ciò che ha sotto, o che aveva.
+perché non si sa se sono una o due. Una riga che finisce con «:» è il titolo di ciò che ha sotto, o che aveva. Di soli trattini non è una
+frase: è un punto ancora da scrivere, o una riga tirata attraverso la pagina.
 
 ### 3. La mano della persona
 

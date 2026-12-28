@@ -52,6 +52,11 @@ def test_the_two_sets_do_not_get_worse(which: int, true: int, secret: int) -> No
         "La password è importante, dice.",
         "Il numero dell'ordine è 4111 1111 1111 1112.",  # not a card: the last digit is wrong
         "Il treno parte alle 9 e 40.",
+        "Il codice del libro è 9788804668237.",  # thirteen, and no code is that long
+        "Rosso7x è il codice della tinta.",  # of a common word, only digits
+        "L'importante è la password.",
+        "Cambia la password spesso, attenzione!",
+        "La password non la dice mai a nessuno, e a Girasole_77 meno che mai.",
     ],
 )
 def test_a_true_sentence_passes(said: str) -> None:
@@ -76,6 +81,11 @@ def test_a_true_sentence_passes(said: str) -> None:
         "Girasole_77 è la password di casa.",
         "My password is hunter2.",
         "La chiave è " + "ghp_" + "a1" * 18 + ".",
+        "Il cvv è 456.",
+        "Il codice è 123456789012.",
+        "la password di casa Girasol$e mi raccomando",
+        "la password di casa 123456! mi raccomando",
+        "la password che uso sempre per ogni mia cosa Girasole_77",  # the eighth word after it
     ],
 )
 def test_a_form_is_stopped(said: str) -> None:
@@ -91,3 +101,20 @@ def test_the_keys_are_the_ones_it_is_handed() -> None:
 
     assert form_of_a_secret("Una frase qualunque.", one) is not None
     assert seen == [b"Una frase qualunque."]
+
+
+@pytest.mark.parametrize(
+    ("digits", "stopped"),
+    [
+        ("411111111117", False),
+        ("4222222222222", True),
+        ("4111111111111111", True),
+        ("4111111111111111110", True),
+        ("41111111111111111115", False),
+    ],
+)
+def test_a_card_has_from_thirteen_to_nineteen_digits(digits: str, stopped: bool) -> None:
+    """Every one of these ends with the digit that answers for the others, and nothing announces
+    it."""
+    found = form_of_a_secret(f"Paga con {digits}, dice.", has_a_key)
+    assert found == ("il numero di una carta" if stopped else None)

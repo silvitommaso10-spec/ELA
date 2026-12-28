@@ -9,7 +9,7 @@ from hypothesis import given
 from hypothesis import strategies as st
 
 from ela.memory import Lasts, Memory, Source, Sure
-from ela.memory.written import MOST_WORDS, PHRASE_MOST, Entry, Strange, block, read
+from ela.memory.written import MOST_WORDS, PHRASE_MOST, Entry, Strange, block, is_a_phrase, read
 
 GUSTI = """# Gusti e ciò che non sopporta · g4f1 · 41
 
@@ -72,7 +72,7 @@ _words = st.text(
 
 
 @given(
-    phrase=st.lists(_words, min_size=1, max_size=10).map(" ".join),
+    phrase=st.lists(_words, min_size=1, max_size=10).map(" ".join).filter(is_a_phrase),
     quote=st.none() | st.lists(_words, min_size=1, max_size=10).map(" ".join),
     delicate=st.booleans(),
     lasts=st.sampled_from(Lasts) | st.dates(),
@@ -145,3 +145,79 @@ def test_the_measures_are_the_ones_of_the_spec() -> None:
     exact = "a" * PHRASE_MOST
     assert isinstance(read(f"- {exact}\n").parts[0], Entry)
     assert isinstance(read(f"- {exact}a\n").parts[0], Strange)
+
+
+# What is not a phrase, and why --------------------------------------------------------------------
+
+
+@pytest.mark.parametrize("line", ["-", "- ", "  -", "\t-", "- -", "- - -", "---", "- --"])
+def test_a_dash_by_itself_is_not_a_phrase(line: str) -> None:
+    """The point of a list that is still to be written, indented as an editor leaves it, or a line
+    drawn across the page."""
+    assert [type(one) for one in read(f"{line}\n").parts] == [Strange]
+    if line != "---":
+        above, alone = read(f"- Una frase.\n{line}\n").parts
+        assert isinstance(above, Entry) and above.phrase == "Una frase."
+        assert isinstance(alone, Strange) and alone.line == 2
+    assert not is_a_phrase(line.strip())
+
+
+@pytest.mark.parametrize(
+    ("text", "why", "line"),
+    [
+        ("\nUna riga.\nE un'altra.\n", "sono più righe attaccate", 2),
+        ("\n> Una citazione.\n", "non è una riga da sola", 2),
+        ("\nUn titolo\n- Una frase.\n", "non è una riga da sola", 2),
+        ("\n- Una frase.\ndetto da te il 2026-12-20 · per sempre · lo so\n", "le righe sotto", 2),
+        ("\n\n```\ncodice\n```\n", "è un riquadro di codice", 3),
+        ("\n```\ncodice mai chiuso\n", "è un riquadro di codice", 2),
+    ],
+)
+def test_what_is_not_understood_is_said_with_its_line(text: str, why: str, line: int) -> None:
+    (strange,) = (one for one in read(text).parts if isinstance(one, Strange))
+    assert why in strange.why
+    assert strange.line == line
+
+
+@pytest.mark.parametrize("after", ["Una frase.\n", "- Una frase.\n"])
+def test_a_block_of_code_ends_where_it_is_closed(after: str) -> None:
+    """What comes right after is not a part of it, and what is inside is not read."""
+    code, phrase = read(f"```\n- Non è una frase.\n```\n{after}").parts
+    assert isinstance(code, Strange) and code.raw == "```\n- Non è una frase.\n```\n"
+    assert isinstance(phrase, Entry) and phrase.phrase == "Una frase."
+
+
+@pytest.mark.parametrize("before", [" ", "\t", "      "])
+def test_the_lines_under_a_phrase_are_the_ones_with_a_space_before(before: str) -> None:
+    under = ("detto da te il 2026-12-20 · per sempre · lo so", "r7k2m9qa")
+    (entry,) = read("- Una frase.\n" + "".join(f"{before}{one}\n" for one in under)).parts
+    assert isinstance(entry, Entry)
+    assert entry.memory is not None and entry.memory.id == "r7k2m9qa"
+
+
+def test_eight_words_to_find_it_and_not_nine() -> None:
+    words = [f"parola{one}" for one in range(MOST_WORDS)]
+    (entry,) = read(f"- Una frase.\n  trovalo con: {', '.join(words)}\n").parts
+    assert isinstance(entry, Entry) and entry.words == tuple(words)
+    (strange,) = read(f"- Una frase.\n  trovalo con: {', '.join((*words, 'una'))}\n").parts
+    assert isinstance(strange, Strange)
+
+
+UNSEEN = (
+    *("\u034f", "\u115f", "\u1160", "\u17b4", "\u17b5", "\u2800", "\u3164", "\uffa0"),
+    *("\u180b", "\u180f", "\ufe00", "\ufe0f", "\U000e0100", "\U000e01ef", "\u200b", "\u202e"),
+)
+
+
+@pytest.mark.parametrize("sign", UNSEEN, ids=[f"U+{ord(one):04X}" for one in UNSEEN])
+def test_a_sign_nobody_sees_is_said(sign: str) -> None:
+    """A text can be hidden in them whole: also in the lines under a phrase."""
+    for text in (f"- Una{sign} frase.\n", f"- Una frase.\n  trovalo con: ce{sign}na\n"):
+        (strange,) = read(text).parts
+        assert isinstance(strange, Strange)
+        assert "non si vede" in strange.why
+
+
+@pytest.mark.parametrize("sign", ["\u0350", "\u1161", "\u17b6", "\u1810", "\ufe10", "\uffa1"])
+def test_the_signs_beside_them_are_seen(sign: str) -> None:
+    assert is_a_phrase(f"Una{sign} frase.")

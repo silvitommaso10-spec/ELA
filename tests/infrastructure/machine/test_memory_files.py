@@ -3,9 +3,11 @@ new file that never covers another, and what is looked at without being read."""
 
 from __future__ import annotations
 
+import ctypes
 import errno
 import os
 from pathlib import Path
+from typing import Any
 
 import pytest
 
@@ -107,6 +109,53 @@ def test_a_file_too_long_is_not_read(files: DiskMemoryFiles, tmp_path: Path) -> 
     assert files.read("gusti.md") is None
 
 
+def test_a_file_as_long_as_that_is_read_and_closed(
+    files: DiskMemoryFiles, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(memory_files, "MOST_READ", 8)
+    opened: list[int] = []
+    closed: list[int] = []
+    really_open, really_close = os.open, os.close
+
+    def opens(*args: Any) -> int:
+        opened.append(really_open(*args))
+        return opened[-1]
+
+    def closes(one: int) -> None:
+        closed.append(one)
+        really_close(one)
+
+    files.put("giusto.md", b"12345678")
+    files.put("lungo.md", b"123456789")
+    (tmp_path / "ela" / "memoria" / "cartella").mkdir()
+    monkeypatch.setattr(os, "open", opens)
+    monkeypatch.setattr(os, "close", closes)
+    assert files.read("giusto.md") == b"12345678"
+    assert files.read("lungo.md") is None
+    assert files.read("cartella") is None
+    assert opened == closed != []
+
+
+def test_what_is_written_is_on_the_disk_before_it_has_its_name(
+    files: DiskMemoryFiles, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """All of it: a disk that loses its power has the file of before, or this one."""
+    waited: list[int] = []
+    monkeypatch.setattr(memory_files.os, "fsync", lambda one: waited.append(os.fstat(one).st_size))
+    files.put("gusti.md", b"prima")
+    files.exchange("gusti.md", b"e dopo", "12-ab")
+    assert waited == [len(b"prima"), len(b"e dopo")]
+
+
+def test_a_folder_ela_makes_is_of_the_person_only(files: DiskMemoryFiles, tmp_path: Path) -> None:
+    before = os.umask(0)
+    try:
+        assert files.put("viaggi/lisbona.md", b"a")
+    finally:
+        os.umask(before)
+    assert (tmp_path / "ela" / "memoria" / "viaggi").stat().st_mode & 0o777 == 0o700
+
+
 def test_a_folder_that_is_not_there(tmp_path: Path) -> None:
     files = DiskMemoryFiles(tmp_path / "niente")
     assert files.look() is None
@@ -184,6 +233,24 @@ def test_a_disk_that_has_none_says_so(
     monkeypatch.setattr(memory_files, "exchanged", refuses)
     assert not files.can_exchange()
     assert files.look() == {}  # and the two files it tried with are not left there
+
+
+def test_the_kernel_of_linux_is_asked_in_its_words(monkeypatch: pytest.MonkeyPatch) -> None:
+    """``renameat2(2)`` and ``linux/fs.h``: ``AT_FDCWD`` is -100, ``RENAME_NOREPLACE`` 1 and
+    ``RENAME_EXCHANGE`` 2. On the machines of Apple nobody else would see one of them change."""
+    asked: list[tuple[Any, ...]] = []
+
+    class Libc:
+        @staticmethod
+        def renameat2(*args: Any) -> int:
+            asked.append((*args[:-1], args[-1].value))
+            return 0
+
+    monkeypatch.setattr(memory_files.sys, "platform", "linux")
+    monkeypatch.setattr(ctypes, "CDLL", lambda *_, **__: Libc)
+    memory_files.exchanged(Path("/a"), Path("/b"))
+    memory_files.renamed(Path("/a"), Path("/b"))
+    assert asked == [(-100, b"/a", -100, b"/b", 2), (-100, b"/a", -100, b"/b", 1)]
 
 
 def test_a_system_without_the_call_says_so(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:

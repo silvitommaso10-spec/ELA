@@ -123,9 +123,39 @@ async def _house(root: Path) -> AsyncIterator[House]:
         await house.room.close()
 
 
+def _keepers() -> list[asyncio.Task[Any]]:
+    return [one for one in asyncio.all_tasks() if one.get_name() == "the keeper of the memory"]
+
+
 def _keeper(room: MemoryRoom) -> asyncio.Task[Any]:
-    (found,) = [one for one in asyncio.all_tasks() if one.get_name() == "the keeper of the memory"]
+    (found,) = _keepers()
     return found
+
+
+def _sleeps(room: MemoryRoom, monkeypatch: pytest.MonkeyPatch) -> list[float]:
+    """How long the keeper means to sleep, each time."""
+    asked: list[float] = []
+    asleep = room._asleep
+
+    async def heard(seconds: float) -> None:
+        asked.append(seconds)
+        await asleep(seconds)
+
+    monkeypatch.setattr(room, "_asleep", heard)
+    return asked
+
+
+def _again(house: House) -> MemoryRoom:
+    """The next start, on the same folder and the same database."""
+    return MemoryRoom(
+        house.folder,
+        house.files,
+        house.identity,
+        clock=house.clock,
+        ids=FakeIdGenerator(),
+        has_a_key=has_a_key,
+        show=house._show,
+    )
 
 
 # The keeper -------------------------------------------------------------------------------------
@@ -170,8 +200,12 @@ async def test_the_ten_minutes_end_with_nobody_asking_anything(tmp_path: Path) -
         assert seen is not None and seen.absent == ()
 
 
-async def test_a_disk_that_says_no_to_the_keeper_is_tried_again(tmp_path: Path) -> None:
+async def test_a_disk_that_says_no_to_the_keeper_is_tried_again(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Not at once, and not as long as what it waited for: in a minute."""
     async with _house(tmp_path) as house:
+        asked = _sleeps(house.room, monkeypatch)
         house.write(PHRASE)
         await house.total()
         keeper, tried = _keeper(house.room), house.files.event("remove")
@@ -193,6 +227,52 @@ async def test_a_disk_that_says_no_to_the_keeper_is_tried_again(tmp_path: Path) 
         await ended("the keeper", keeper)
         assert house.out() == []
         assert house.room.standing is Standing.OPEN
+        assert asked[0] == OUT_FOR.total_seconds()
+        assert set(asked[1:]) == {60.0}  # the hour of ``much_later`` has many minutes
+
+
+async def test_the_keeper_sleeps_until_what_is_next(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The second look first, and then the end of the ten minutes; after a start as before it."""
+    async with _house(tmp_path) as house:
+        house.write(PHRASE, *(f"Gli piace la cosa numero {one}." for one in range(6)))
+        assert await house.total() == 7
+        blocks = (house.folder / GUSTI).read_text(encoding="utf-8").split("\n\n")
+        asked = _sleeps(house.room, monkeypatch)
+        (house.folder / GUSTI).write_text("\n\n".join((blocks[0], *blocks[2:])), encoding="utf-8")
+        assert await house.total() == 6
+        await _slept(asked, 1)
+        house.clock.advance(OUT_FOR)
+        await first(_nothing_out(house), "the second look", _keeper(house.room))
+        await _slept(asked, 2)
+        assert set(asked) == {OUT_FOR.total_seconds(), (WAIT - OUT_FOR).total_seconds()}
+        await house.room.close()
+
+        again = _again(house)
+        asked = _sleeps(again, monkeypatch)
+        await again.begin()  # and nobody asks anything
+        await _slept(asked, 1)
+        assert asked[-1] in (OUT_FOR.total_seconds(), (WAIT - OUT_FOR).total_seconds())
+        house.clock.advance(WAIT)
+        for _ in range(3):
+            await much_later()
+            if not _keepers():
+                break
+            house.clock.advance(OUT_FOR)
+            await ended("the keeper", *_keepers())
+        assert PHRASE not in (house.folder / GUSTI).read_text(encoding="utf-8")
+        assert again._book is not None
+        assert again._book.next_due() is None
+        await again.close()
+
+
+async def _slept(asked: list[float], times: int) -> None:
+    async def enough() -> None:
+        while len(asked) < times:
+            await asyncio.sleep(0)
+
+    await first(enough(), "the keeper goes to sleep")
 
 
 async def test_the_keeper_wakes_for_what_comes_before_what_it_was_asleep_for(
@@ -371,15 +451,7 @@ async def test_a_disk_that_does_not_answer_at_a_start_is_asked_again(tmp_path: P
     assert house.room.standing is Standing.OPEN
 
     house.files.before["read"] = broken
-    again = MemoryRoom(
-        house.folder,
-        house.files,
-        house.identity,
-        clock=house.clock,
-        ids=FakeIdGenerator(),
-        has_a_key=has_a_key,
-        show=house._show,
-    )
+    again = _again(house)
     await again.begin()  # and one that is in the database, on a disk that does not answer now
     assert again.standing is Standing.STUCK
     house.files.before.clear()
@@ -403,6 +475,57 @@ async def test_a_disk_that_says_no_does_not_hold_a_stop(tmp_path: Path) -> None:
     house.clock.advance(OUT_FOR)
     await house.room.close()
     assert house.out()  # which the next start removes
+
+
+async def test_a_stop_waits_a_second_and_leaves_nobody_awake(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The second is the one of the second look, counted from when the file came out; and who asks
+    something of a memory that was closed starts nothing that nobody would stop."""
+    house = House(tmp_path)
+    await house.room.begin()
+    await house.room.open()
+    house.write(PHRASE)
+    await house.total()
+    keeper = _keeper(house.room)
+    asked: list[float] = []
+    sleep = asyncio.sleep
+
+    async def heard(seconds: float) -> None:
+        asked.append(seconds)
+        await sleep(0)
+
+    monkeypatch.setattr(asyncio, "sleep", heard)
+    house.clock.advance(OUT_FOR / 4)
+    await house.room.close()
+    assert keeper.done()
+    assert [one for one in asked if one] == [OUT_FOR.total_seconds() * 3 / 4]
+    assert house.out() == []
+    monkeypatch.undo()
+    house.write("Ama il mare.")
+    assert await house.total() == 2
+    assert house.out()
+    assert _keepers() == []
+
+
+async def test_a_stop_ends_the_keeper_also_with_nothing_to_look_at(tmp_path: Path) -> None:
+    house = House(tmp_path)
+    await house.room.begin()
+    await house.room.open()
+    house.write(PHRASE, *(f"Gli piace la cosa numero {one}." for one in range(6)))
+    await house.total()
+    house.clock.advance(OUT_FOR)
+    await first(_nothing_out(house), "the second look")
+    blocks = (house.folder / GUSTI).read_text(encoding="utf-8").split("\n\n")
+    (house.folder / GUSTI).write_text("\n\n".join((blocks[0], *blocks[2:])), encoding="utf-8")
+    await house.total()
+    assert house.room._book is not None
+    while house.room._book.last_look_due() is not None:
+        house.clock.advance(OUT_FOR)
+        await house.total()
+    keeper = _keeper(house.room)  # which sleeps for the ten minutes
+    await house.room.close()
+    assert keeper.done()
 
 
 async def test_a_stop_waits_for_who_was_still_saving(tmp_path: Path) -> None:
@@ -466,7 +589,7 @@ async def test_without_a_memory_every_gesture_says_so(tmp_path: Path) -> None:
     for asked in (
         house.room.topic("aaaa"),
         house.room.one("a1b2c3d4"),
-        house.room.search("mare"),
+        house.room.search("mare", archive=True),
         house.room.correct("a1b2c3d4", "Una frase."),
         house.room.forget("a1b2c3d4"),
         house.room.forget_absent(["a1b2c3d4"]),
@@ -489,15 +612,7 @@ async def test_what_ela_has_no_words_of_is_not_put_back(tmp_path: Path) -> None:
         assert await house.total() == 0
         house.clock.advance(timedelta(seconds=2))
         await house.room.close()
-        again = MemoryRoom(
-            house.folder,
-            house.files,
-            house.identity,
-            clock=house.clock,
-            ids=FakeIdGenerator(),
-            has_a_key=has_a_key,
-            show=house._show,
-        )
+        again = _again(house)
         await again.begin()
         found = await again.overview()
         assert found is not None

@@ -14,6 +14,7 @@ import sqlite3
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 from dataclasses import dataclass, field
+from datetime import timedelta
 from pathlib import Path
 
 import pytest
@@ -21,6 +22,7 @@ from fastapi import FastAPI
 from httpx import ASGITransport, AsyncClient, Response
 
 from ela.api import create_app, memory_words
+from ela.api.schemas import MemoryAbsentOut
 from ela.composition import Ela, Settings, build
 from ela.memory import WAIT, Standing
 from ela.testing.fakes import FakeClock, FakePower
@@ -147,7 +149,8 @@ async def test_the_folder_is_opened_only_from_this_machine(
     async with kept.core(base, peer) as core:
         answered = await core.post(route)
     assert answered.status_code == 403
-    assert answered.json()["error"]["code"] == "memory.refused"
+    said = answered.json()["error"]
+    assert (said["code"], said["message"]) == ("memory.refused", memory_words.AT_THE_MAC)
     assert kept.shown == []
     assert not kept.folder.exists()
 
@@ -339,7 +342,11 @@ async def test_the_page_of_a_topic_says_its_file_and_what_is_in_it(kept: Kept, r
         topics = {one["file"]: one for one in (await core.get("/memory")).json()["topics"]}
         gusti = (await core.get(f"/memory/topics/{topics[GUSTI]['id']}")).json()
         assert [one["phrase"] for one in gusti["items"]] == [PHRASE]
-        assert (await core.get("/memory/topics/zzzz")).status_code == 404
+        assert {one["file"]: one["total"] for one in topics.values()} == {
+            one: int(one == GUSTI) for one in topics
+        }
+        for length, code in ((4, 404), (64, 404), (65, 422)):
+            assert (await core.get(f"/memory/topics/{'z' * length}")).status_code == code
     async with kept.browser(role) as browser:
         page = await browser.get(f"{surface}/memory/topic", params={"id": topics[GUSTI]["id"]})
         said = markup.parse(page.text).text()
@@ -363,6 +370,7 @@ async def test_what_ela_does_not_use_is_said_by_file_and_by_line(kept: Kept, rol
         said = markup.parse(page.text).text()
         assert "4111" not in page.text
         assert f"{GUSTI}, riga 3" in said
+        assert "Ferme, con la forma di un segreto 1 riga" in said
         # and «dimentica» says where the same block still is
         page = await browser.get(f"{surface}/memory/one", params={"id": identifier})
         left = await browser.post(
@@ -381,6 +389,88 @@ async def test_the_page_says_the_words_of_the_person_and_where_it_was_written(ke
     assert "«mai coriandolo»" in said
     assert "01/12/2026" in said and "per sempre" in said
     assert memory_words.DELICATE not in said
+
+
+async def test_the_pages_say_every_fact_and_no_other(kept: Kept) -> None:
+    """What is zero, or is not so, is not said."""
+    await kept.begun(PHRASE)
+    identifier = await kept.id_of(PHRASE)
+    async with kept.browser() as console:
+        home = markup.parse((await console.get("/console/memory")).text).text()
+        assert "Gusti e ciò che non sopporti" in home
+        assert "Negli ultimi sette giorni" in home and "Vengono dai file" in home
+        for nothing in ("Che ELA non ha capito", "Ferme, con la forma", "ELA non legge"):
+            assert nothing not in home
+        page = await console.get("/console/memory/one", params={"id": identifier})
+        said = markup.parse(page.text).text()
+        assert "Delicato" in said and memory_words.DELICATE in said
+        assert "Dove sta" in said and f"Gusti e ciò che non sopporti · {GUSTI}" in said
+        assert "Chi l'ha scritto" in said and "è nato o cambiato nel file" in said
+        assert "Altri" not in said and "row-memory" not in page.text
+        await console.post(
+            "/console/memory/correct",
+            data={"id": identifier, "phrase": "Ama il mare.", "seen": _field(page, "seen")},
+        )
+        page = await console.get("/console/memory/one", params={"id": identifier})
+        assert "Chi l'ha scritto" not in markup.parse(page.text).text()
+        kept.clock.advance(timedelta(days=8))
+        (kept.folder / "copia.txt").write_text(f"  {identifier}\n", encoding="utf-8")
+        (kept.folder / GUSTI).write_text("> Una nota.\n", encoding="utf-8")
+        home = markup.parse((await console.get("/console/memory")).text).text()
+        assert "Negli ultimi sette giorni" not in home and "Vengono dai file" not in home
+        assert "Che ELA non ha capito" in home and "1 riga" in home
+        assert "In un file che ELA non legge" in home
+
+
+async def test_the_archive_is_searched_only_when_it_is_asked(kept: Kept) -> None:
+    until = "detto da te il 2026-12-01 · fino al 2026-12-20 · lo so"
+    await kept.begun(f"{PHRASE}\n  {until}\n  b3x8q1zd", f"Un piatto con lo {WORD}.")
+    async with kept.browser() as console:
+        for archive, there in (({}, False), ({"archive": "no"}, False), ({"archive": "yes"}, True)):
+            found = await console.post("/console/memory/search", data={"words": WORD, **archive})
+            page = markup.parse(found.text).text()
+            assert f"Un piatto con lo {WORD}." in page
+            assert (PHRASE in page) is there
+            assert page.count("nell'archivio") == int(there)
+
+
+@pytest.mark.parametrize("role", ["CONSOLE", "COMPANION"])
+async def test_what_breaks_a_line_is_seen_in_a_page(kept: Kept, role: str) -> None:
+    """The names of a file and of a topic are the person's, and the words they search: a tab in them
+    is shown, as the Terminal shows it. A phrase that has one is no memory."""
+    surface = "/console" if role == "CONSOLE" else "/companion"
+    await kept.begun()
+    (kept.folder / "co\tse.md").write_text(
+        f"# Cose\tmie\n\n- {PHRASE}\n  b3x8q1zd\n\n- Con una\ttabulazione.\n", encoding="utf-8"
+    )
+    (kept.folder / "co\tpia.txt").write_text("c4y9r2ae b3x8q1zd", encoding="utf-8")
+    async with kept.core() as core:
+        found = (await core.get("/memory")).json()
+        (topic,) = [one for one in found["topics"] if one["file"] == "co\tse.md"]
+    async with kept.browser(role) as browser:
+        home = (await browser.get(f"{surface}/memory")).text
+        assert "Cose\\tmie" in home and "co\\tse.md, riga" in home
+        inside = await browser.get(f"{surface}/memory/topic", params={"id": topic["id"]})
+        assert "Cose\\tmie" in inside.text and "co\\tse.md" in inside.text
+        one = (await browser.get(f"{surface}/memory/one", params={"id": "b3x8q1zd"})).text
+        assert "Cose\\tmie · co\\tse.md" in one
+        words = await browser.post(f"{surface}/memory/search", data={"words": "lo\tzafferanone"})
+        assert "lo\\tzafferanone" in words.text
+        (kept.folder / "co\tse.md").write_text("# Cose\tmie\n", encoding="utf-8")
+        gone = (await browser.get(f"{surface}/memory")).text
+        assert "co\\tpia.txt" in gone
+    for page in (home, inside.text, one, words.text, gone):
+        assert "e\tm" not in page and "o\t" not in page
+
+
+def test_an_hour_is_said_only_where_there_is_one() -> None:
+    """ELA cannot write now: what was taken away waits, and no hour is the one it is forgotten."""
+    waits = MemoryAbsentOut(id="a1b2c3d4", phrase=PHRASE, asks=False, forgets_at=None)
+    ends = waits.model_copy(update={"forgets_at": NOON})
+    asks = waits.model_copy(update={"asks": True})
+    for absent in ((waits,), (ends, waits), (ends, asks), (asks,)):
+        assert "finché non lo dici" in memory_words.waits_until(absent)
+    assert NOON.astimezone().strftime("%H:%M") in memory_words.waits_until((ends,))
 
 
 async def test_what_was_taken_away_on_purpose_is_said_with_its_hour(kept: Kept) -> None:

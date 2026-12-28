@@ -457,9 +457,13 @@ class Book:
             if self._gone:
                 self._gone = self._still = False
                 held.stamps = {}
-            if stamps == held.stamps and STATE in stamps:
+            away = [one for one in (*held.pages, *held.others) if one not in stamps]
+            if stamps == held.stamps and STATE in stamps and not away:
                 return True
             self._still = False
+            for gone in away:  # one that could not be opened has no stamp to miss
+                held.pages.pop(gone, None)
+                held.others.pop(gone, None)
             closed: set[str] = set()
             for name, stamp in stamps.items():
                 if held.stamps.get(name) == stamp or (_is_ela_s(name) and name != STATE):
@@ -474,9 +478,6 @@ class Book:
                 else:
                     held.others[name] = None if data is None else ids_in(data)
             held.stamps = {name: stamp for name, stamp in stamps.items() if name not in closed}
-            for gone in [one for one in (*held.pages, *held.others) if one not in stamps]:
-                held.pages.pop(gone, None)
-                held.others.pop(gone, None)
             if STATE not in stamps and self._writes:
                 self._files.put(STATE, held.state.data)
                 continue

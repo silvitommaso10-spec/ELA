@@ -151,8 +151,8 @@ def is_a_phrase(text: str) -> bool:
 
 
 def _wrong(phrase: str) -> str | None:
-    if not phrase or phrase != phrase.strip():
-        return _EMPTY
+    if not phrase.strip(" -") or phrase != phrase.strip():
+        return _EMPTY  # dashes alone are a point still to be written, or a line across the page
     if len(phrase) > PHRASE_MOST:
         return _LONG
     return None if _is_seen(phrase) else _HIDDEN

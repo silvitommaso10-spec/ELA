@@ -8,6 +8,7 @@ from pathlib import Path
 
 import pytest
 
+from ela.memory.index import terms
 from ela.ports import FileStamp, MemoryFiles
 from tests.memory.support import GUSTI, NOON, World
 
@@ -60,8 +61,31 @@ def test_the_search_follows_the_files(world: World) -> None:
     assert world.book.search("coriandolo", archive=False) == ()
 
 
+def test_the_words_that_count(world: World) -> None:
+    """One letter says nothing, two do; and a word of five has the root of its plural."""
+    assert terms("La C in TV, e il tè") == ("tv", "te")
+    assert terms("gatto gatti") == ("gatt", "gatt")
+
+
+def test_one_that_goes_leaves_the_others_with_its_words(world: World) -> None:
+    world.remember("Il coriandolo cresce sul balcone.")
+    world.change("Non sopporta il coriandolo nei piatti.", "Adora il prezzemolo.")
+    world.look()
+    assert [one.memory.phrase for one in world.book.search("coriandolo", archive=False)] == [
+        "Il coriandolo cresce sul balcone."
+    ]
+
+
+def test_with_no_folder_nothing_is_found(world: World) -> None:
+    world.folder.rename(world.folder.with_name("altrove"))
+    world.look()
+    assert world.book.search("coriandolo", archive=True) == ()
+
+
 class Counted:
-    """The folder, and how many times each file was read."""
+    """The folder, how many times each file was read, and how many the folder was looked at."""
+
+    looks = 0
 
     def __init__(self, files: MemoryFiles, reads: Counter[str]) -> None:
         self._files, self._reads = files, reads
@@ -71,6 +95,7 @@ class Counted:
         return self._files.read(name)
 
     def look(self) -> Mapping[str, FileStamp] | None:
+        self.looks += 1
         return self._files.look()
 
     def __getattr__(self, name: str) -> object:
@@ -95,3 +120,17 @@ def test_a_file_nobody_changed_is_not_read_again(tmp_path: Path) -> None:
         "obiettivi.md"
     }
     assert GUSTI not in reads
+
+
+def test_a_look_with_nothing_new_does_nothing(tmp_path: Path) -> None:
+    """One look at the folder, and the accounts of before are the accounts."""
+    world = World(tmp_path, through=lambda files: Counted(files, Counter()))  # type: ignore[arg-type, return-value]
+    world.remember("Odia il coriandolo.")
+    world.later(seconds=2)
+    world.look()
+    files, before = world.book._files, world.book.held().settled
+    assert isinstance(files, Counted)
+    files.looks = 0
+    world.look()
+    assert files.looks == 1
+    assert world.book.held().settled is before

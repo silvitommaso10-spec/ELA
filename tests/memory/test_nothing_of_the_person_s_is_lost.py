@@ -476,7 +476,7 @@ def test_a_name_too_long_to_write_beside_is_said(world: World, length: int, read
     world.remember(HERS)
     assert set(world.used()) == ({HERS, SEA} if read else {HERS})
     shown = [one for one in world.book.overview(NOON).strange if one.file == name]
-    assert ["accorcialo" in one.why for one in shown] == ([] if read else [True])
+    assert [("accorcialo" in one.why, one.line) for one in shown] == ([] if read else [(True, 1)])
 
 
 def test_a_name_with_another_capital_is_the_same_place(world: World) -> None:

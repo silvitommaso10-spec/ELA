@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import contextlib
 import errno
+import json
 from collections.abc import Callable, Mapping
 from datetime import timedelta
 from itertools import combinations, product
@@ -18,7 +19,7 @@ from pathlib import Path
 import pytest
 
 from ela.memory import OUT_FOR, MemoryRefused, Refusal, seen_of
-from ela.memory.state import STATE, State, seal_of
+from ela.memory.state import STATE, State, StateUnreadable, seal_of
 from ela.ports import MOST_READ, FileStamp, MemoryFiles
 from tests.machines import POSIX, needs
 from tests.memory.support import ELA, GUSTI, NOON, World
@@ -567,6 +568,48 @@ def test_a_state_spoiled_while_ela_runs_is_written_again(world: World, wrong: st
     assert set(world.used()) == {LAST}
     world.restart()
     assert world.book.forgotten(memory.id)
+
+
+WRONG = {
+    "ela": 3,
+    "forgotten": "a1b2c3d4",
+    "known": [],
+    "topics": None,
+    "missing": "",
+    "rename": {},
+}
+WRONG_OF_ONE = {
+    "topic": None,
+    "since": "1",
+    "key": 1,
+    "phrase": [],
+    "told": 0,
+    "born": 20261228,
+    "before": "abc",
+    "under": {},
+    "by_file": 1,
+    "read": "",
+    "lost": 0,
+    "left": [],
+}
+
+
+@pytest.mark.parametrize("one", [*WRONG, *(f"known.{one}" for one in WRONG_OF_ONE), "left.x"])
+def test_a_state_whose_fields_are_something_else_is_not_one(world: World, one: str) -> None:
+    """Not a guess at what it meant: with a list where there was a name, an id that was forgotten
+    could be one no more."""
+    identifier = world.remember(HERS)[HERS].id
+    written = json.loads((world.folder / STATE).read_bytes())
+    assert State.of(json.dumps(written).encode()) == world.book.held().state
+    if one == "left.x":
+        written["known"][identifier]["left"] = {"aaaa": True}
+    elif one.startswith("known."):
+        name = one.removeprefix("known.")
+        written["known"][identifier][name] = WRONG_OF_ONE[name]
+    else:
+        written[one] = WRONG[one]
+    with pytest.raises(StateUnreadable):
+        State.of(json.dumps(written).encode())
 
 
 def test_a_state_taken_away_at_any_moment_is_written_again(tmp_path: Path) -> None:

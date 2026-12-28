@@ -71,6 +71,13 @@ async def memory(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> AsyncIterat
         await ela.aclose()
 
 
+async def test_alone_it_says_what_it_can_do(memory: Remembering) -> None:
+    said = (await memory.cli("memory")).output
+    assert "Usage" in said
+    for one in ("list", "search", "show", "correct", "forget", "open", "anew", "missing"):
+        assert one in said
+
+
 async def test_it_opens_the_folder_and_then_there_is_a_memory(memory: Remembering) -> None:
     before = await memory.cli("memory", "list")
     assert before.exit_code == 0
@@ -92,11 +99,16 @@ async def test_it_finds_shows_corrects_and_forgets(memory: Remembering) -> None:
     shown = await memory.cli("memory", "show", identifier)
     assert PHRASE in shown.output
     assert "Il coriandolo cresce sul balcone." in shown.output  # the others with the same words
+    assert shown.output.startswith(PHRASE)  # for a person, and not for a program
+    found = await memory.cli("memory", "search", "odia")
+    assert found.output.startswith("ID ") and PHRASE in found.output
     corrected = await memory.cli("memory", "correct", identifier, "Ama il coriandolo.")
     assert corrected.exit_code == 0
+    assert f"{identifier} now says: Ama il coriandolo." in corrected.output
     assert "Ama il coriandolo." in (memory.folder / GUSTI).read_text(encoding="utf-8")
     kept = await memory.cli("memory", "forget", identifier)
     assert kept.exit_code == REFUSED
+    assert "nothing was forgotten" in kept.output and "(s/N)" not in kept.output
     assert identifier in (memory.folder / GUSTI).read_text(encoding="utf-8")
     gone = await memory.cli("memory", "forget", identifier, "--confirm")
     assert gone.exit_code == 0
@@ -114,6 +126,14 @@ async def test_the_words_searched_are_in_the_body_and_never_in_the_address(
     assert not [one for one in transport.requests if "zafferanone" in str(one.url)]
 
 
+async def test_the_archive_is_searched_only_when_it_is_asked(memory: Remembering) -> None:
+    await memory.cli("memory", "open")
+    until = "detto da te il 2026-12-01 · fino al 2026-12-20 · lo so"
+    memory.write(f"{PHRASE}\n  {until}\n  b3x8q1zd")
+    assert PHRASE not in (await memory.cli("memory", "search", "coriandolo")).output
+    assert PHRASE in (await memory.cli("memory", "search", "coriandolo", "--archive")).output
+
+
 async def test_what_is_missing_is_shown_and_answered(memory: Remembering) -> None:
     await memory.cli("memory", "open")
     memory.write(PHRASE)
@@ -121,9 +141,15 @@ async def test_what_is_missing_is_shown_and_answered(memory: Remembering) -> Non
     (memory.folder / GUSTI).unlink()
     asked = await memory.cli("memory", "missing")
     assert PHRASE in asked.output
-    assert (await memory.cli("memory", "missing", "--put-back")).exit_code == 0
+    back = await memory.cli("memory", "missing", "--put-back")
+    assert back.exit_code == 0
+    assert "they are back in the files" in back.output
     assert PHRASE in (memory.folder / GUSTI).read_text(encoding="utf-8")
     (memory.folder / GUSTI).unlink()
+    refused = await memory.cli("memory", "missing", "--forget")  # nobody said yes
+    assert refused.exit_code == REFUSED
+    assert "nothing was forgotten" in refused.output
+    assert PHRASE in (await memory.cli("memory", "missing")).output
     assert (await memory.cli("memory", "missing", "--forget", "--confirm")).exit_code == 0
     assert "nothing is missing" in (await memory.cli("memory", "missing")).output
 
@@ -139,7 +165,9 @@ async def test_a_new_one_is_begun_only_with_a_yes_and_only_where_the_old_one_is_
     assert asked.exit_code == REFUSED
     assert "put it back where it was" in asked.output
     assert not memory.folder.exists()
-    assert (await memory.cli("memory", "anew", "--confirm")).exit_code == 0
+    begun = await memory.cli("memory", "anew", "--confirm")
+    assert begun.exit_code == 0
+    assert f"a new memory is in {memory.folder}" in begun.output
     assert (memory.folder / GUSTI).exists()
 
 
@@ -161,6 +189,15 @@ async def test_what_is_in_the_files_and_not_used_is_said_with_its_line(memory: R
     (memory.folder / "copia.txt").write_bytes((memory.folder / GUSTI).read_bytes())
     said = (await memory.cli("memory", "list")).output
     assert f"{GUSTI}:3:" in said and "4111" not in said
+    assert "copia.txt" not in said  # the memory is in its file: the copy hides nothing
+    odd = (memory.folder / "copia.txt").rename(memory.folder / "co\tpia.txt")
+    whole = (memory.folder / GUSTI).read_text(encoding="utf-8")
+    (memory.folder / GUSTI).write_text(whole.split("\n", 1)[0] + "\n", encoding="utf-8")
+    said = (await memory.cli("memory", "list")).output
+    assert "co\\tpia.txt: the block of a memory, in a file ELA does not read" in said
+    assert "\t" not in said
+    (memory.folder / GUSTI).write_text(whole, encoding="utf-8")
+    odd.rename(memory.folder / "copia.txt")
     gone = await memory.cli("memory", "forget", identifier, "--confirm")
     assert "copia.txt" in gone.output
 
@@ -178,6 +215,7 @@ async def test_in_a_terminal_the_question_is_asked_and_only_a_yes_forgets(
     asked = await memory.cli("memory", "forget", identifier, input=f"{answer}\n")
     assert asked.exit_code == code
     assert PHRASE in asked.output and commands.OUT_OF_REACH in asked.output
+    assert "Forget it? (s/N): " in asked.output
     still = PHRASE in (memory.folder / GUSTI).read_text(encoding="utf-8")
     assert still is (code == REFUSED)
 
