@@ -58,6 +58,7 @@ from ela.tools import PERCEPTION_CAPTURE_SCREEN, PERCEPTION_LISTEN, PERCEPTION_R
 from ela.tools.listen import LISTEN_LOGIN_WINDOW_OPEN
 from ela.tools.screen import SCREEN_LOGIN_WINDOW_OPEN
 from ela.tools.terminal import CLOSED_PATH, LANGUAGE
+from tests.awaited import ended, first, much_later
 from tests.composition.support import create_schema, database_url, declare
 from tests.composition.test_node_variables import driver_of_this_process, environment_names
 
@@ -632,9 +633,10 @@ async def test_a_browser_that_fails_does_not_end_the_close_while_the_other_is_st
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
     """«When this returns nothing of a browser runs any more» holds for both: one that fails at
-    once is given back only when the other has been brought to rest."""
-    release = asyncio.Event()
-    finished: list[bool] = []
+    once is given back only when the other has been brought to rest — an hour later too —, and **the
+    database is let go after it**: what is read is the order in which the two happened."""
+    settling, release = asyncio.Event(), asyncio.Event()
+    order: list[str] = []
 
     class Failing(FakeBrowser):
         async def settle(self, grace: Callable[[], Awaitable[None]]) -> tuple[str, ...]:
@@ -642,20 +644,33 @@ async def test_a_browser_that_fails_does_not_end_the_close_while_the_other_is_st
 
     class Slow(FakeAccountBrowser):
         async def settle(self, grace: Callable[[], Awaitable[None]]) -> tuple[str, ...]:
+            settling.set()
             await release.wait()
-            finished.append(True)
+            order.append("the browser at rest")
             return ()
 
     ela = await built(monkeypatch, tmp_path, {}, browser=Failing(), accounts=Slow())
-    closing = asyncio.ensure_future(ela.aclose())
-    ended, _ = await asyncio.wait({closing}, timeout=0.5)
-    assert not ended, "the close waits for the browser that is still settling"
+    dispose = type(ela.database).dispose
 
-    release.set()
+    async def disposed(database: Any) -> None:
+        order.append("the database let go")
+        await dispose(database)
+
+    monkeypatch.setattr(type(ela.database), "dispose", disposed)
+    closing = asyncio.ensure_future(ela.aclose())
+    try:
+        await first(settling.wait(), "the slow browser began to settle", closing)
+        await much_later()
+        assert order == [] and not closing.done(), (
+            "the close waits for the browser that is still settling"
+        )
+    finally:
+        release.set()
+        await ended("the close of ELA", closing)
+
     with pytest.raises(RuntimeError, match="could not be settled"):
         await closing
-
-    assert finished == [True]
+    assert order == ["the browser at rest", "the database let go"]
     assert int(ela.database.pool.checkedin()) == 0  # type: ignore[attr-defined]
 
 

@@ -2,9 +2,10 @@
 
 It is accepted with no proof by hand of its own (decision 112 of the last review of the branch);
 the ADRs it revises say so on their state lines; and **the dated debt it writes**, the
-waits no list knew, charged to M9.8, has the smallest defence there is, in the form of ADR 0035 §7:
-each of the twenty-two waits is still in its function. The day somebody repairs one, the test
-below fails: write the payment in an ADR, and turn this round.
+waits no list knew, charged to M9.8, had the smallest defence there is, in the form of ADR 0035 §7:
+each of the twenty-two waits was still in its function. **Turned round by M9.8** (ADR 0094 §1): none
+of them is there any more, and one that came back would be seen. The other three things of that
+debt, and the debt of the cost (§4), changed hands: ADR 0094 §3 and §4, charged to M9.12.
 """
 
 from __future__ import annotations
@@ -20,6 +21,30 @@ REVISED_MARK = "**Rivista da ADR 0069 (M9.5)**"
 REVISED_ROW = re.compile(r"^- \*\*ADR (\d{4})\b")
 THE_DEBT = "### 5. Un debito datato: le attese che nessun elenco conosceva"
 CHARGED_TO = "**Debito a carico di M9.8**, dichiarato il **2026-11-17**"
+
+THE_PAYER = ADRS / "0094-the-tests-wait-for-an-event.md"
+"""The ADR of M9.8: what became of the two debts charged to it."""
+ITS_MARK = "**Rivista da ADR 0094 (M9.8)**"
+PAID = "### 1. Le ventidue attese di ADR 0069 §5, pagate: ognuna aspetta un evento"
+CHANGED_HANDS = (
+    "### 3. Un debito datato: il debito di ADR 0069 §4, ridichiarato — il costo dei test di M13.9",
+    "### 4. Un debito datato: il debito di ADR 0069 §5, ridichiarato — la regola, le letture "
+    "dell'uscita e il criterio per tutta la suite",
+)
+NOW_CHARGED_TO = "**Debito a carico di M9.12**, dichiarato il **2026-12-28**"
+ROWS_OF_STATO = (
+    "| ADR 0094 §3 — il debito di ADR 0069 §4, ridichiarato — il costo dei test di M13.9 "
+    "| 2026-12-28 | di M9.12 | **aperto** |",
+    "| ADR 0094 §4 — il debito di ADR 0069 §5, ridichiarato — la regola, le letture dell'uscita e "
+    "il criterio per tutta la suite | 2026-12-28 | di M9.12 | **aperto** |",
+    "| ADR 0069 §4 — il debito di ADR 0063 §12, ridichiarato — la parte di M13.9 senza binario, "
+    "sopra la soglia | 2026-11-17 | di M9.8 | ridichiarato in ADR 0094 §3 |",
+    "| ADR 0069 §5 — le attese che nessun elenco conosceva | 2026-11-17 | di M9.8 "
+    "| ridichiarato in ADR 0094 §4 |",
+)
+"""What STATO says of the four: the two new ones open and of M9.12, the two old ones changed hands.
+**«Saldato» would be false of ADR 0069 §5**, and a payment is the last word in STATO: twenty-two
+waits are paid, and three things of that debt are not."""
 
 
 def status_of(text: str) -> str:
@@ -70,12 +95,33 @@ def test_each_mark_names_a_section_of_this_adr_that_is_there() -> None:
 
 
 def test_the_debt_of_m9_8_is_dated_charged_and_its_milestone_is_registered() -> None:
-    text = ADR_PATH.read_text(encoding="utf-8")
-    section = text.split(THE_DEBT, 1)[1].split("\n### ", 1)[0]
-    registration = (ROOT / "docs" / "milestones" / "M9.8.md").read_text(encoding="utf-8")
+    """Turned round by M9.8 (ADR 0094). The section of ADR 0069 stays as it was accepted; the
+    twenty-two are paid in ADR 0094 §1, and what M9.8 did not pay is in two dated debts of the same
+    ADR, charged to M9.12, whose milestone is registered and names them."""
+    section = ADR_PATH.read_text(encoding="utf-8").split(THE_DEBT, 1)[1].split("\n### ", 1)[0]
+    payer = (ROOT / "docs" / "milestones" / "M9.8.md").read_text(encoding="utf-8")
+    heir = (ROOT / "docs" / "milestones" / "M9.12.md").read_text(encoding="utf-8")
 
     assert CHARGED_TO in section
-    assert "ADR 0069 §5" in registration and "- **Stato:** **Proposta**" in registration
+    assert "ADR 0069 §5" in payer and "ADR 0094" in payer
+    text = THE_PAYER.read_text(encoding="utf-8")
+    assert PAID in text
+    for heading in CHANGED_HANDS:
+        assert NOW_CHARGED_TO in text.split(heading, 1)[1].split("\n### ", 1)[0], heading
+    assert "ADR 0069 §3, §4 e §5" in heir and "ADR 0094" in heir
+
+
+def test_stato_says_the_two_new_debts_open_and_the_two_old_ones_changed_hands() -> None:
+    stato = (ROOT / "docs" / "STATO.md").read_text(encoding="utf-8")
+
+    assert [row for row in ROWS_OF_STATO if row not in stato] == []
+
+
+def test_the_adr_that_pays_marks_the_one_adr_it_revises_and_no_other() -> None:
+    listed = revised_by_the_list(THE_PAYER.read_text(encoding="utf-8"))
+
+    assert listed == {"0069"}
+    assert listed == revised_by_their_state(ITS_MARK, THE_PAYER)
 
 
 WAITS_OF_M9_8 = (
@@ -174,9 +220,18 @@ WAITS_OF_M9_8 = (
         "asyncio.sleep(0.2)",
     ),
 )
-"""Each wait of the census outside ADR 0041 §5 — the file, the function, what it waits by — as the
-census found them on 2026-11-14 at ``8220b20``. ``<module>`` is a page of the test, written at the
-top of its file."""
+"""Each wait of the census outside ADR 0041 §5 — the file, the function, what it **waited** by — as
+the census found them on 2026-11-14 at ``8220b20``: until M9.8 (ADR 0094 §1) the verdict of each was
+decided by that duration. ``<module>`` is a page of the test, written at the top of its file."""
+
+THE_PAGE = WAITS_OF_M9_8[19]
+"""The one whose words are still there: the four seconds are the site's, and the script of the page
+is the one of the site. What was the test's is the clock they were counted by."""
+STOPS_THE_CLOCK = (
+    "test_a_page_that_uploads_when_the_file_is_given_and_shows_its_text_for_four_seconds",
+    "clock.pause_at(",
+)
+"""Where the clock of that page is the test's: the function, and how it stops it."""
 
 
 def where(source: str, function: str) -> str:
@@ -200,19 +255,29 @@ def gone(sources: dict[str, str]) -> list[tuple[str, str, str]]:
     ]
 
 
-def test_the_waits_no_list_knew_still_wait() -> None:
-    """The smallest defence of §5. Failing here is not a regression: the debt is being paid —
-    write the payment in an ADR, and turn this round."""
-    sources = {path: (ROOT / path).read_text(encoding="utf-8") for path, _, _ in WAITS_OF_M9_8}
+def of_today() -> dict[str, str]:
+    return {path: (ROOT / path).read_text(encoding="utf-8") for path, _, _ in WAITS_OF_M9_8}
+
+
+def test_the_waits_no_list_knew_wait_for_an_event() -> None:
+    """ADR 0069 §5, turned round by M9.8 (ADR 0094 §1): the smallest defence of a payment.
+    Twenty-one are gone from their functions — **which are still there by their names**: a test
+    renamed or taken away is not a wait repaired —, and of the twenty-second the page is the same,
+    on a clock the test stops before the gesture."""
+    sources = of_today()
 
     assert len({(path, function) for path, function, _ in WAITS_OF_M9_8}) == 22
-    assert gone(sources) == []
+    assert [one for one in WAITS_OF_M9_8 if not where(sources[one[0]], one[1])] == []
+    assert gone(sources) == [one for one in WAITS_OF_M9_8 if one != THE_PAGE]
+    function, stops = STOPS_THE_CLOCK
+    assert stops in where(sources[THE_PAGE[0]], function)
 
 
-def test_a_wait_that_was_repaired_is_seen() -> None:
-    """The negative case: one function without its wait."""
+def test_a_wait_that_came_back_is_seen() -> None:
+    """The negative case: the duration of one function, written into it again."""
     path, function, wait = WAITS_OF_M9_8[-1]
-    sources = {path: (ROOT / path).read_text(encoding="utf-8") for path, _, _ in WAITS_OF_M9_8}
-    sources[path] = sources[path].replace(wait, "asyncio.Event().wait()")
+    sources = of_today()
+    assert (path, function, wait) in gone(sources)
+    sources[path] += f"\n\nasync def {function}() -> None:\n    await {wait}\n"
 
-    assert gone(sources) == [(path, function, wait)]
+    assert (path, function, wait) not in gone(sources)

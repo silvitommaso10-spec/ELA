@@ -89,6 +89,8 @@ cambia, si scrive un nuovo ADR che sostituisce il precedente.
 | [0079](0079-the-profile-on-a-node.md) | Il profilo di ELA su un nodo Windows: la cartella, il Chrome installato, la finestra del login | Proposta |
 | [0080](0080-the-stop-on-a-node.md) | La fermata fino al nodo: la domanda prima del punto | Proposta |
 | [0082](0082-the-page-held-on-a-node.md) | La pagina tenuta su un nodo fra due step | Proposta |
+| [0090](0090-a-yes-that-really-expires.md) | Un sì che scade davvero: la durata dalla risposta, la domanda che torna dice perché, il modello di una sessione guidata | Accettata |
+| [0094](0094-the-tests-wait-for-an-event.md) | Le ventidue attese aspettano un evento, e un test della finestra che cade finisce e dice perché | Accettata |
 
 ## Template
 

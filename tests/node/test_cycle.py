@@ -234,7 +234,7 @@ async def test_more_time_is_asked_for_before_the_deadline_and_read_back_from_the
         ok({"assignment_id": given["assignment_id"], "expires_at": SOON.isoformat()}),
         ok({"state": "DELIVERED", "step": "COMPLETED"}),
     )
-    node, _ = node_of(slowly(world(tmp_path, clock=FakeClock(NOW))), script)
+    node, _ = node_of(slowly(world(tmp_path, clock=FakeClock(NOW)), script), script)
 
     await node.turn()
 
@@ -259,7 +259,7 @@ async def test_at_the_cap_the_node_stops_asking_instead_of_taking_the_time(
         refused(WireCode.ASSIGNMENT_AT_CAP),
         ok({"state": "DELIVERED", "step": "COMPLETED"}),
     )
-    node, _ = node_of(slowly(world(tmp_path, clock=FakeClock(NOW))), script)
+    node, _ = node_of(slowly(world(tmp_path, clock=FakeClock(NOW)), script), script)
 
     await node.turn()
 
@@ -674,7 +674,7 @@ async def test_a_revocation_arriving_on_a_renewal_stops_the_node(tmp_path: Path)
     delivery."""
     given = order(expires_at=NOW, decision=decision())
     script = replies(status(200, given), ok({}), status(401))
-    node, _ = node_of(slowly(world(tmp_path, clock=FakeClock(NOW))), script)
+    node, _ = node_of(slowly(world(tmp_path, clock=FakeClock(NOW)), script), script)
 
     with pytest.raises(NodeRevoked):
         await node.turn()

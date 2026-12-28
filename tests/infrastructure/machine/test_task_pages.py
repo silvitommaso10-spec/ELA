@@ -9,6 +9,7 @@ room closes it when the task ends, and ELA's stop does — with nothing left on 
 from __future__ import annotations
 
 import asyncio
+import threading
 from datetime import timedelta
 from typing import Any
 from uuid import UUID
@@ -45,6 +46,7 @@ from ela.testing.fakes import (
 )
 from ela.tools.account import AccountActTool, AccountReadTool
 from ela.tools.browser import BrowserActTool, BrowserReadTool, boundary
+from tests.awaited import CEILING
 from tests.infrastructure.machine import test_account_browser as account
 from tests.infrastructure.machine import test_browser as shell
 from tests.infrastructure.machine import test_the_boundary as bounded
@@ -142,14 +144,18 @@ async def test_two_steps_of_a_task_work_on_one_page_and_the_second_carries_the_f
 async def test_a_held_page_outlives_the_look_and_the_deadline_of_a_page_nobody_looks_at(
     browser: Any, served: list[Site]
 ) -> None:
+    """The deadline of a page nobody looks at is **stopped** by the holding, and not only late: what
+    is read is how it ended."""
     web = site(served, {"/": (200, {}, "<p>qui</p>")})
     async with asyncio.timeout(BOUND):
         opened = await browser.open(web.origin + "/", boundary(frozenset({web.origin})), FakeStop())
         await browser.keep(opened.page)
+        deadline = browser._pages[opened.page].kept  # noqa: SLF001 — taken before it is held
         await browser.hold(opened.page)
         kept: Kept = browser._kept  # noqa: SLF001 — the deadline the fixture gave the adapter
         kept.due.set()
-        await asyncio.sleep(0.1)
+        await asyncio.wait({deadline}, timeout=CEILING)
+        assert deadline.cancelled(), "the holding did not stop the deadline"
         assert opened.page in browser._pages, "the deadline did not close it"  # noqa: SLF001
 
         glanced = await browser.glance(opened.page, selector="p", expect=None, seconds=1)
@@ -207,21 +213,37 @@ async def test_the_old_boundary_alone_keeps_the_navigation_from_leaving(
 async def test_what_the_gate_refused_while_the_page_waited_is_said_once_and_is_not_the_step_s(
     browser: Any, served: list[Site]
 ) -> None:
-    there = site(served, {"/": (200, {}, "<p>là</p>")})
-    later = f'<p>qui</p><script>setTimeout(() => location = "{there.origin}/via", 300)</script>'
-    here = site(served, {"/": (200, {}, later)})
-    async with asyncio.timeout(BOUND):
-        opened = await browser.open(
-            here.origin + "/", boundary(frozenset({here.origin})), FakeStop()
-        )
-        await browser.hold(opened.page)
-        await until(lambda: browser._pages[opened.page].refused, "the page moving by itself")  # noqa: SLF001
+    """The page moves by itself **when its site answers it**, and the test lets the site answer once
+    the page is held: what is refused is refused while it waits, on a machine of any speed."""
+    here, there = bounded.two(served)
+    moves = f'fetch("/go").then(() => location = "{there.origin}/via")'
+    here.pages[("GET", "/")] = (200, bounded.HTML, f"<p>qui</p><script>{moves}</script>")
+    here.pages[("GET", "/go")] = (200, bounded.HTML, "go")
+    held = threading.Event()
 
-        taken = await browser.resume(opened.page, boundary(frozenset({here.origin})))
+    def not_before_it_is_held(asked: str) -> None:
+        if asked == "GET /go":
+            held.wait(CEILING)
 
-        assert taken.waited == there.origin + "/via"
-        assert taken.address == here.origin + "/"
-        assert await browser.left(opened.page) is None, "what :meth:`left` says is the step's"
+    here.before = not_before_it_is_held
+    try:
+        async with asyncio.timeout(BOUND):
+            opened = await browser.open(
+                here.origin + "/", boundary(frozenset({here.origin})), FakeStop()
+            )
+            await browser.hold(opened.page)
+            its = browser._pages[opened.page]  # noqa: SLF001
+            assert its.refused == [], "the precondition: it had not moved when it was held"
+            held.set()
+            await until(lambda: its.refused, "the page moving by itself")
+
+            taken = await browser.resume(opened.page, boundary(frozenset({here.origin})))
+
+            assert taken.waited == there.origin + "/via"
+            assert taken.address == here.origin + "/"
+            assert await browser.left(opened.page) is None, "what :meth:`left` says is the step's"
+    finally:
+        held.set()
     assert there.requests == []
 
 
@@ -244,8 +266,11 @@ async def test_a_page_outside_the_new_boundary_is_not_taken_back(
 # ----------------------------------------------------------------------------------------
 
 
-async def room_over(made: Any) -> tuple[PageRoom, dict[TaskId, asyncio.Event], asyncio.Event]:
-    """The room, over the fakes of its three stores, with a plan whose second step continues."""
+async def room_over(
+    made: Any, waits: asyncio.Event | None = None
+) -> tuple[PageRoom, dict[TaskId, asyncio.Event], asyncio.Event]:
+    """The room, over the fakes of its three stores, with a plan whose second step continues. Its
+    wait for a page never runs out, and raises ``waits`` when it begins."""
     repository = FakeTaskRepository()
     task = Task(id=TASK, created_at=CLOCK.now(), goal="una prova", state=TaskState.EXECUTING)
     await repository.add(task)
@@ -276,6 +301,8 @@ async def room_over(made: Any) -> tuple[PageRoom, dict[TaskId, asyncio.Event], a
     stopping = asyncio.Event()
 
     async def never(seconds: float) -> None:
+        if waits is not None:
+            waits.set()
         await asyncio.Event().wait()
 
     room = PageRoom(
@@ -294,21 +321,31 @@ async def test_the_end_of_the_task_closes_the_page_and_leaves_no_process(
     browser: Any, served: list[Site]
 ) -> None:
     """Criterion 17, for every final state: the engine raises the same stop of the task for each
-    of them, and the room hears it."""
+    of them, and the room hears it. Until then the room waits: the page is looked at once it has
+    begun to."""
     web = site(served, {"/": (200, {}, "<p>qui</p>")})
-    room, ends, stopping = await room_over(browser)
-    async with asyncio.timeout(BOUND):
-        opened = await browser.open(web.origin + "/", boundary(frozenset({web.origin})), FakeStop())
-        assert await room.leave(TASK, FIRST, opened.page, browser, profile=False)
-        await asyncio.sleep(0.05)
-        assert shell.descendants(), "the browser runs while its page waits"
+    waits = asyncio.Event()
+    room, ends, stopping = await room_over(browser, waits)
 
-        ends[TASK].set()
-        await until(lambda: opened.page not in browser._pages, "the room's closing")  # noqa: SLF001
-        await until(lambda: not shell.started(), "every process of the browser gone")
+    def there() -> bool:
+        return opened.page in browser._pages  # noqa: SLF001
 
-    stopping.set()
-    await room.stopped()
+    try:
+        async with asyncio.timeout(BOUND):
+            opened = await browser.open(
+                web.origin + "/", boundary(frozenset({web.origin})), FakeStop()
+            )
+            assert await room.leave(TASK, FIRST, opened.page, browser, profile=False)
+            await until(lambda: waits.is_set() or not there(), "the room's wait")
+            assert waits.is_set() and there(), "the room closed a page that waits"
+            assert shell.descendants(), "the browser runs while its page waits"
+
+            ends[TASK].set()
+            await until(lambda: not there(), "the room's closing")
+            await until(lambda: not shell.started(), "every process of the browser gone")
+    finally:
+        stopping.set()
+        await room.stopped()
 
 
 async def test_ela_s_stop_closes_a_page_that_waits_and_leaves_no_process(

@@ -381,9 +381,10 @@ SESSION_ROWS: Final[frozenset[str]] = frozenset(
 machine — absent, not dashed, for every other. The duration is the row ``timeout``."""
 
 POLICY_ROWS: Final[frozenset[str]] = frozenset({"why I ask"})
-"""The row only a question about a capability a policy of §59 can cover has (M13.12, ADR 0062;
-decision 8): why ELA asks, policy by policy — absent, not dashed, for every other. Beside the cost
-of a yes: what a policy of yours would have needed to cover it."""
+"""The row of a question about a capability a policy of §59 can cover (M13.12, ADR 0062; decision
+8) — why ELA asks, policy by policy —, and of any question that came back because the yes its step
+was given has expired (M4.3b, ADR 0090 §2), which says so first; absent, not dashed, for every
+other. Beside the cost of a yes: what a policy of yours would have needed to cover it."""
 
 TARGET: Final = "target"
 """The row of a target whose question does not say what its tool calls it (M13.2 dec. 12)."""

@@ -271,8 +271,9 @@ class CoreSettings(BaseSettings):
     authorization_ttl_seconds: Annotated[int, Field(gt=0, le=_SECONDS_IN_AUTHORIZATION_TTL)] = int(
         DEFAULT_AUTHORIZATION_TTL.total_seconds()
     )
-    """``ELA_AUTHORIZATION_TTL_SECONDS``: how long a grant born from an approval lives
-    (ADR 0012 §2). Capped, because a grant without a ceiling is a bearer token left open."""
+    """``ELA_AUTHORIZATION_TTL_SECONDS``: how long a grant born from an approval lives, **counted
+    from the answer** (ADR 0012 §2, ADR 0090 §1). Capped, because a grant without a ceiling is a
+    bearer token left open. Read when the grant is born, at the ``run`` after the yes."""
 
     approval_ttl_seconds: Annotated[int, Field(gt=0, le=_SECONDS_IN_APPROVAL_TTL)] = int(
         DEFAULT_APPROVAL_TTL.total_seconds()

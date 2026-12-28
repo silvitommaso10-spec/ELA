@@ -167,12 +167,13 @@ a credential nobody knows (M12.5 dec. C.5): whoever presents a code that exists,
 other role, already holds it — there is nothing to hide from them — and what they need to be told is
 the one thing they can act on. Unknown, expired and already spent keep the answers of ADR 0037 §13.
 
-``AssignmentRefusedError`` is deliberately **absent** (M12.2, ADR 0038 §12). It is raised inside the
-walk — after the Guardian and the ``consume``, by ``Assignments.assign`` — and no request a caller
-can make produces it: the walk reaches ``assign`` only with a fresh ``ALLOWED`` decision for a node
-that is not this machine. A row for it would be a mapping no test could ever walk through, which is
-an open door rather than a defence; those refusals are proved where they are decided, in
-``tests/executive/test_assignments.py``.
+``AssignmentRefusedError`` is deliberately **absent** (M12.2, ADR 0038 §11; M4.3b, ADR 0090 §4). It
+is raised inside the walk — after the Guardian and the ``consume``, by ``Assignments.assign`` —, and
+one request produces it: a ``run`` whose yes ends between the spend of the yes and the offer to a
+node, a stretch no caller can aim at. The answer is then a 500 with nothing done, and the next
+``run`` asks again: an edge ADR 0090 declares, and not a row. Its refusals are proved where they
+are decided, in ``tests/executive/test_assignments.py``, and this one in
+``tests/executive/test_a_yes_that_expires.py``.
 """
 
 

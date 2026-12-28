@@ -103,7 +103,7 @@ def test_a_coherent_approval_becomes_a_single_use_grant_bound_to_its_context() -
     assert grant.step_id == TASK_STEP.id
     assert grant.max_uses == 1
     assert grant.granted_by == APPROVAL.responded_by
-    assert grant.expires_at == NOW + DEFAULT_AUTHORIZATION_TTL
+    assert grant.expires_at == LATER + DEFAULT_AUTHORIZATION_TTL, "the hour is the answer's"
 
 
 def test_the_scope_is_the_approved_targets_not_the_folder() -> None:
@@ -145,8 +145,8 @@ def test_the_default_ttl_is_one_hour_and_the_maximum_a_day() -> None:
 
 
 def test_the_ttl_is_a_parameter_up_to_the_maximum() -> None:
-    assert convert(ttl=timedelta(minutes=5)).expires_at == NOW + timedelta(minutes=5)
-    assert convert(ttl=MAX_AUTHORIZATION_TTL).expires_at == NOW + MAX_AUTHORIZATION_TTL
+    assert convert(ttl=timedelta(minutes=5)).expires_at == LATER + timedelta(minutes=5)
+    assert convert(ttl=MAX_AUTHORIZATION_TTL).expires_at == LATER + MAX_AUTHORIZATION_TTL
 
 
 @pytest.mark.parametrize(
@@ -307,10 +307,13 @@ def test_the_instant_before_expiry_is_in_time() -> None:
 
 
 def test_now_is_the_callers_fact() -> None:
+    """And the end of the grant is not made of it (M4.3b, ADR 0090): three months later the grant
+    is born, and it is born already over — the Guardian says so, and the step asks again."""
     later = datetime(2027, 1, 1, tzinfo=UTC)
     grant = convert(now=later)
     assert grant.created_at == later
-    assert grant.expires_at == later + DEFAULT_AUTHORIZATION_TTL
+    assert grant.expires_at == LATER + DEFAULT_AUTHORIZATION_TTL
+    assert grant.expires_at < grant.created_at
 
 
 # --------------------------------------------------------------------------------------
