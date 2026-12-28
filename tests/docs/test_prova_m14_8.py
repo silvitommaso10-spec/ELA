@@ -392,6 +392,43 @@ def test_a_call_on_another_model_or_with_another_cost_is_said() -> None:
     ]
 
 
+@pytest.mark.parametrize("here", [True, False])
+def test_a_call_expected_on_a_node_and_made_by_this_mac_is_said(
+    monkeypatch: pytest.MonkeyPatch, here: bool
+) -> None:
+    module = script()
+    result = {**a_result(), "device_id": module.base.this_machine() if here else "the pc"}
+    monkeypatch.setattr(module, "asked", lambda path: [result] if path.endswith("/results") else {})
+    one = proof()
+    line = module.base.Block(5, "chiamata", f"{SONNET_5_6}{module.ON_A_NODE}")
+
+    module.a_call(5, line, module.Turn(module.NOTHING_YET, "a task"), one)
+
+    said_ = any("l'ha fatta questo Mac, non un nodo" in line for line in one.report.lines)
+    assert (said_, one.report.failures) == (here, int(here))
+
+
+def test_a_plan_of_another_author_or_not_queued_or_empty_is_said() -> None:
+    plan_failures = script().plan_failures
+    steps = [{"required_capabilities": ["workspace.write_note"]}]
+    good = {
+        "state": "QUEUED",
+        "plan_author": {"by": "MODEL", "model": OPUS_5_6},
+        "steps": steps,
+    }
+    wanted = ["workspace.write_note"]
+
+    assert plan_failures(good, wanted) == []
+    by_hand = {**good, "plan_author": {"by": "USER", "model": None}}
+    assert plan_failures(by_hand, wanted) == [f"l'autore è USER None, non {OPUS_5_6}"]
+    behind = {**good, "plan_author": {"by": "MODEL", "model": OPUS_5_5_ID}}
+    assert plan_failures(behind, wanted) == [f"l'autore è MODEL {OPUS_5_5_ID}, non {OPUS_5_6}"]
+    assert plan_failures({**good, "state": "PLANNING"}, wanted) == [
+        "il task è PLANNING, non QUEUED"
+    ]
+    assert plan_failures({**good, "steps": []}, []) == ["il piano non ha step"]
+
+
 def test_the_cost_is_recomputed_with_the_cache_and_only_in_the_low_tier() -> None:
     module = script()
     one = a_result(model=HAIKU_5_5)

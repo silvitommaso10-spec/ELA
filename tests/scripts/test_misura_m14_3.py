@@ -71,6 +71,7 @@ def test_the_measure_stops_before_anything_when_the_list_has_not_its_models(
     printed = capsys.readouterr().out
     assert code == 1
     assert HAIKU in printed and SONNET in printed
+    assert module.HAIKU_5_5 not in printed, "it is still in the list"
     assert "la registrazione del 2026-10-08" in printed
     assert not out.exists()
 
