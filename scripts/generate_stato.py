@@ -46,7 +46,10 @@ them would make the block describe the block. The exclusion is in :func:`future_
 """
 
 STATE = re.compile(r"^- \*\*Stato:\*\*\s*(.+)$", re.MULTILINE)
-WORD = re.compile(r"[A-Za-zÀ-ÿ]+")
+STATE_NAME = re.compile(r"In corso\b|[A-Za-zÀ-ÿ]+")
+"""The state at the head of a Stato line, whole: «In corso» is the one of two words ``TEMPLATE.md``
+offers, and until 2026-12-28 it would have been read «In» (decision 374 of the branch
+``m13.11-il-browser-sul-pc``)."""
 TITLE = re.compile(r"^# (M\d+\.\d+[a-z]?) — (.+)$")
 IDENTIFIER = re.compile(r"^M(\d+)\.(\d+)([a-z]*)$")
 PHASE_HEADING = re.compile(r"^### Fase (\d+) — (.+)$", re.MULTILINE)
@@ -127,15 +130,15 @@ def milestones(root: Path) -> list[Milestone]:
         state = STATE.search(text)
         if number is None or title is None or state is None:
             raise ValueError(f"{path.name}: needs a `# M<id> — <titolo>` line and a Stato line")
-        word = WORD.search(state.group(1))
-        if word is None:
+        named = STATE_NAME.search(state.group(1))
+        if named is None:
             raise ValueError(f"{path.name}: the Stato line names no state")
         found.append(
             Milestone(
                 identifier=number.group(0),
                 phase=int(number.group(1)),
                 order=(int(number.group(1)), int(number.group(2)), number.group(3)),
-                state=word.group(0),
+                state=named.group(0),
                 title=title.group(2),
             )
         )
