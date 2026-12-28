@@ -656,15 +656,24 @@ def test_a_sigint_and_a_sigterm_found_ignored_are_taken_all_the_same(
 
 
 async def heard_asleep(
-    monkeypatch: pytest.MonkeyPatch, thread: int, stopping: asyncio.Event
+    monkeypatch: pytest.MonkeyPatch,
+    thread: int,
+    stopping: asyncio.Event,
+    heard: list[int] | None = None,
 ) -> tuple[bool, bool]:
     """``SIGTERM`` sent to ``thread`` **when the loop is going to sleep with nothing scheduled** —
     its selector is asked to wait with no deadline, which is the event, and no time stands for it
     (M9.8) —, and then whatever wakes the loop: whether it slept, and whether it was the guard, the
-    test's, that woke it. The guard is the only other thing that can."""
+    test's, that woke it. The guard is the only other thing that can.
+
+    **Between the event and the sleep of the system there is an instant**: a signal sent to the
+    thread of the loop right then waits for Python to run, and nothing says so to the system, which
+    sleeps (12 times in 20 000 with twenty processes beside, 2026-12-28; never with none). It is the
+    test that was early, not ELA that was deaf: with ``heard``, what the handler wrote down, the
+    signal is sent again until it is there. A signal heard twice wakes nothing more than one."""
     loop = asyncio.get_running_loop()
     selector = cast(Any, loop)._selector  # noqa: SLF001 — where a loop of the system sleeps
-    guard, asleep = asyncio.Event(), threading.Event()
+    guard, asleep, over = asyncio.Event(), threading.Event(), threading.Event()
     select, slept = selector.select, list[bool]()
 
     def announced(timeout: float | None = None) -> Any:
@@ -675,6 +684,8 @@ async def heard_asleep(
     def send() -> None:
         slept.append(asleep.wait(CEILING / 2))
         signal.pthread_kill(thread, signal.SIGTERM)
+        while heard is not None and not heard and not over.wait(0.05):
+            signal.pthread_kill(thread, signal.SIGTERM)
 
     sender = threading.Thread(target=send)
     watchdog = threading.Timer(CEILING, loop.call_soon_threadsafe, [guard.set])
@@ -688,6 +699,7 @@ async def heard_asleep(
         for wait in waits:
             wait.cancel()
         watchdog.cancel()
+        over.set()
         sender.join()
     return slept == [True], guard.is_set()
 
@@ -707,7 +719,7 @@ async def test_a_signal_that_arrives_while_the_loop_sleeps_wakes_it(
     assert main is not None
     before = signal.signal(signal.SIGTERM, told)
     try:
-        slept, guarded = await heard_asleep(monkeypatch, main, stopping)
+        slept, guarded = await heard_asleep(monkeypatch, main, stopping, told.received)
     finally:
         signal.signal(signal.SIGTERM, before)
 

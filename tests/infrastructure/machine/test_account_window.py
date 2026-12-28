@@ -58,7 +58,7 @@ from ela.ports import (
 )
 from ela.testing.fakes import FakeStop
 from tests import machines, suite_log
-from tests.awaited import first, let_go, much_later
+from tests.awaited import ended, first, let_go, much_later
 from tests.browser_leftovers import running
 
 pytestmark = machines.needs(machines.POSIX, why="a process group is POSIX's")
@@ -152,11 +152,11 @@ async def let_the_adapter_go() -> list[str]:
     """Cancel what the adapter has in flight, **one at a time and before anything of the test is
     killed**, and say what did not go.
 
-    A test that falls leaves its commands in the grace. Killing the window wakes them, and each asks
-    the system for its processes; the loop, closing in that instant, cancels everything at once, and
-    a launch of Python 3.12 cancelled together with its own inner task is waited for for ever — the
-    run 52134186879 of the CI, 2026-12-27, whose red never said why. Read again until nothing is
-    left, because who is woken may have begun another."""
+    A test that falls leaves its commands in flight. With the window killed each goes on, and asks
+    the system for its processes again; the loop, closing in that instant, cancels everything at
+    once, and a launch of Python 3.12 cancelled together with its own inner task is waited for for
+    ever — the run 52134186879 of the CI, 2026-12-27, whose red never said why. Read again until
+    nothing is left, because who is woken may have begun another."""
     left: list[str] = []
     for _ in range(ROUNDS):
         found = in_flight()
@@ -371,8 +371,7 @@ async def two_commands_in_the_grace(
     window: Window, profile: Path
 ) -> tuple[dict[str, Any], AccountChrome, list[asyncio.Future[Any]]]:
     """A browser ELA did not start that stays when told, and two commands that wait for its end:
-    one is the adapter's own, the other has a coroutine of the test's around it. It is what the two
-    reds of the CI of macOS had in flight when they fell."""
+    one is the adapter's own, the other has a coroutine of the test's around it."""
     window.set(deaf=True)
     one = await a_browser_ela_did_not_start(window, profile)
     made = chrome(profile)
@@ -390,8 +389,8 @@ async def two_commands_in_the_grace(
 async def test_what_a_test_has_in_flight_is_let_go_before_its_window_is_killed(
     window: Window, tmp_path: Path
 ) -> None:
-    """The run 52134186879 of the CI, 2026-12-27: a test fell with two commands in the grace, the
-    fixture killed the window, **the kill woke them, each began a ``ps``**, and the loop, closing,
+    """The run 52134186879 of the CI, 2026-12-27: a test fell with two commands in flight, the
+    fixture killed the window, **each went on and began another ``ps``**, and the loop, closing,
     cancelled everything at once — a launch of Python 3.12 cancelled with its own inner task never
     comes back. The job was cut at its time, and the red never said why. So what is ELA's is let go
     first, one at a time: nothing of it is left, and nobody asks the system anything."""
@@ -1155,7 +1154,8 @@ async def test_a_stop_during_the_grace_of_a_browser_ela_did_not_start_kills_nobo
 
     made._stopping.set()
 
-    assert await asyncio.wait_for(shutting, PATIENCE) == SHUT_TOLD
+    await ended("the shut of a browser, once ELA was stopping,", shutting)
+    assert shutting.result() == SHUT_TOLD
     assert signals == [signal.SIGTERM] and running(one["pid"]), "told before the stop: not killed"
     assert asked.of == [one["pid"]], (
         "and nothing more is launched once ELA is stopping: the system is not asked again"

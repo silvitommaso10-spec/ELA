@@ -71,6 +71,7 @@ from ela.tools.browser_files import (
     UploadVerifier,
 )
 from ela.tools.verifiers import BROWSER_EXPECT_VISIBLE
+from tests.awaited import AN_HOUR
 from tests.infrastructure.machine import test_the_boundary as bounds
 from tests.infrastructure.machine.test_browser import CLOCK, decision
 
@@ -1000,7 +1001,7 @@ async def test_a_page_that_uploads_when_the_file_is_given_and_shows_its_text_for
         its = browser._pages[page].page  # noqa: SLF001 — the page of the engine, for its clock
         clock = its.clock
         await clock.install()
-        await clock.pause_at(await its.evaluate("Date.now()") + 1000)
+        await clock.pause_at(await its.evaluate("Date.now()") / 1000 + AN_HOUR)
         stopped.append(its)
         await giving(page, selector, file)
 

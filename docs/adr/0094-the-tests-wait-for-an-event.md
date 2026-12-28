@@ -18,8 +18,8 @@ restavano verdi con un prodotto sbagliato, una anche a macchina normale.
 
 Il 2026-12-11 e il 2026-12-27 due di loro sono state rosse su macOS, nei giri 48687338529 e 52134186879 della CI. Il secondo
 giro non ha detto perché: il test è caduto con due comandi in volo e non è più finito, fino al limite di tempo del job. La
-causa è di Python 3.12: ucciso il browser finto, i due comandi si svegliano e lanciano un `ps`; il ciclo che si chiude
-annulla tutto insieme, e un lancio annullato insieme al suo compito interno non torna più.
+causa è di Python 3.12: ucciso il browser finto, i due comandi vanno avanti e ognuno lancia un altro `ps`; il ciclo che si
+chiude annulla tutto insieme, e un lancio annullato insieme al suo compito interno non torna più.
 
 ## Decisione
 
@@ -29,7 +29,7 @@ Ognuna delle ventidue funzioni aspetta la cosa stessa — una grazia che cominci
 risponde —, e i nomi dei test non cambiano. La tabella, riga per riga, con l'evento, il rosso di prima e i mutanti, è nel
 documento di [M9.8](../milestones/M9.8.md). La forma è in `tests/awaited.py`, che ha il suo test:
 
-- **ogni attesa ha un tetto e un messaggio** (`first`): un prodotto sbagliato può non mandare mai il suo evento, e un test
+- **ogni attesa ha un tetto e dice che cosa non è arrivato**, con `first` o con un'affermazione sua: un prodotto sbagliato può non mandare mai il suo evento, e un test
   appeso non dice niente. Se un comando risponde prima dell'evento, il messaggio dice che cosa ha risposto;
 - **«non succede niente, per quanto si aspetti» non si aspetta** (`much_later`): l'orologio del ciclo di asyncio è del test,
   e va avanti di un'ora a ogni giro. Scade ogni attesa a tempo del prodotto, anche una fatta a piccoli passi;
@@ -71,7 +71,7 @@ lo tocca.
 È il debito di ADR 0063 §12, che ADR 0069 §4 aveva messo a carico di M9.8: la parte dei test di M13.9 che non lancia un
 binario aggiungeva il 10,46 % e il 10,13 % a un `make check` senza M13.9, sopra la soglia del 10 %. **I numeri, il metodo e la
 regola restano quelli di ADR 0069 §3 e §4**, e chi paga misura, non stima. Non lo paga M9.8 perché M9.8 riscrive
-`test_account_window.py` e `test_vault.py`, due dei file che pesano: si misura dopo.
+`test_account_window.py`, il primo dei file che pesano, e `tests/tools/test_vault.py`: si misura dopo.
 
 **La difesa più piccola**:
 `tests/docs/test_adr_accounts.py::test_the_debt_of_the_cost_changes_hands_with_its_numbers_and_who_inherits_it_says_so`, che
@@ -91,8 +91,10 @@ Passano a M9.12, che si apre quando `M13.11` e `M14.7` sono in `main`: la regola
 **Quella riga di STATO dice «ridichiarato», e non che è pagata**: un pagamento è l'ultima parola su un debito, e tre voci non lo
 sono.
 
-**La difesa più piccola**: `tests/docs/test_adr_suite_discipline.py`. Le ventidue durate non sono più nelle loro funzioni, che
-ci sono ancora con il loro nome, e una che tornasse si vede; le quattro righe di STATO dicono ciò che §3 e §4 dicono.
+**La difesa più piccola**: `tests/docs/test_adr_suite_discipline.py`. Le durate di ventuno non sono più nelle loro funzioni, e
+della ventesima c'è chi ferma l'orologio; le ventidue hanno ancora il loro nome. Se una di quelle durate torna, **identica**, si
+vede: una scritta in un altro modo no, e la regola per quelle nuove è di M9.12. Le quattro righe di STATO dicono ciò che §3 e §4
+dicono.
 
 ## Alternative considerate
 

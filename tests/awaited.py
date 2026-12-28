@@ -22,7 +22,7 @@ import asyncio
 from collections.abc import Awaitable
 from typing import Any, Final
 
-__all__ = ["CEILING", "TURNS", "ended", "first", "let_go", "much_later"]
+__all__ = ["AN_HOUR", "CEILING", "TURNS", "ended", "first", "let_go", "much_later"]
 
 CEILING: Final = 20.0
 """How long an event is waited for: a deadline for a test that is red, never a time a green one

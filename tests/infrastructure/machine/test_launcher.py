@@ -28,6 +28,7 @@ import pytest
 from ela.infrastructure.machine import ProcessGroupLauncher
 from ela.ports import Command, Ending
 from ela.testing.fakes import FakeStop
+from tests.awaited import first
 
 GUARD = 30.0
 """A deadlock guard, and nothing else: no verdict here depends on it."""
@@ -401,7 +402,7 @@ async def test_a_cancelled_run_kills_the_group_and_goes_away(
         launcher.run(command(*python(grandchild(pids)), folder=tmp_path), FakeStop())
     )
     try:
-        child, grand = await written(pids)
+        child, grand = await first(written(pids), "the pids of the child and of its own", running)
         leftovers.extend((child, grand))
     finally:
         running.cancel()
