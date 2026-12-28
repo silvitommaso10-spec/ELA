@@ -959,11 +959,16 @@ the file was given** — the clock starts with the gesture, not with the site's 
 
 
 async def test_a_page_that_uploads_when_the_file_is_given_and_shows_its_text_for_four_seconds(
-    browser: Any, served: list[Any], tmp_path: Path
+    browser: Any, served: list[Any], tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """Answer 22. The bytes leave at the first gesture, as measure (d) of M13.10 says; ``click``
     is not needed, and the schema lets it be absent; **and the verifier sees a text that lasts
-    four seconds** — looked at right after the step, as the executor looks."""
+    four seconds** — looked at right after the step, as the executor looks.
+
+    **The clock of the page is the test's** (M9.8): stopped before the gesture, on the page already
+    open, and moved only after the verifier's look. The site is what it was — the text is there for
+    3999 ms of that clock, and at 4000 it is gone. **What this no longer proves** is that ELA takes
+    less than four seconds between the gesture and the look: that time is the machine's."""
     a, _ = sites(served)
     a.pages[("GET", "/upload-page")] = (200, HTML, AS_THE_SITE_OF_THE_PROOF)
     a.pages[("POST", "/uploads/fileprocessor")] = (200, HTML, "ok")
@@ -987,17 +992,42 @@ async def test_a_page_that_uploads_when_the_file_is_given_and_shows_its_text_for
         "expect_text": "Upload successful!",
         "purpose": "la prova",
     }
+    giving, looks = browser.give, browser._looked  # noqa: SLF001 — the look of every glance
+    stopped: list[Any] = []
+    shown: list[str] = []
 
+    async def with_the_clock_stopped(page: str, selector: str, file: GivenFile) -> None:
+        its = browser._pages[page].page  # noqa: SLF001 — the page of the engine, for its clock
+        clock = its.clock
+        await clock.install()
+        await clock.pause_at(await its.evaluate("Date.now()") + 1000)
+        stopped.append(its)
+        await giving(page, selector, file)
+
+    async def looked(*how: Any) -> Any:
+        said = await looks(*how)
+        (its,) = stopped
+        status = its.locator("#statusmessage")
+        shown.append(await status.inner_text())
+        for milliseconds in (3999, 1):
+            await its.clock.run_for(milliseconds)
+            shown.append(await status.inner_text())
+        return said
+
+    monkeypatch.setattr(browser, "give", with_the_clock_stopped)
     result = await run(tool, capability, arguments)
+    monkeypatch.setattr(browser, "_looked", looked)
     verifier = of(browser, UploadVerifier, AccountUploadVerifier)(browser, 5.0)
     failures = await verifier.verify([BROWSER_EXPECT_VISIBLE], arguments, result)
 
     assert result.status is ExecutionStatus.SUCCEEDED, result.error
     assert result.output["gestures"] == 1
+    assert failures == (), "the verifier saw the text within its four seconds"
+    text = arguments["expect_text"]
+    assert shown == [text, text, ""], "there at the look, there 3999 ms later, gone at 4000"
     received = a.body("POST /uploads/fileprocessor").replace("\r\n", "\n")
     assert TEXT.decode() in received, "the bytes left when the file was given"
     assert 'filename="da-caricare.txt"' in received
-    assert failures == (), "the verifier saw the text within its four seconds"
 
 
 STARTS_ONE = '<h1>Letto</h1><img src="/held.gif"><iframe src="/attach"></iframe>'
