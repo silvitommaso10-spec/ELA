@@ -194,6 +194,10 @@ lanciatore, che al segnale ferma il gruppo come allo scadere. Il risultato è `F
 suo, **`terminal.stopped`** — non `terminal.timeout`, che nominerebbe una ragione che non è quella —,
 con l'uscita parziale e `ended: "stopped_by_ela"`. Una cancellazione vera ferma il gruppo e rilancia.
 
+*Annotato il 2026-12-28, con [M13.2b](../milestones/M13.2b.md): **mentre il comando partiva era falso.** Una cancellazione arrivata prima che il lancio
+tornasse uccideva solo il primo processo, un nipote restava vivo, e il lanciatore poteva non tornare. Ora il lancio è un compito suo: chi è
+cancellato aspetta che finisca, ferma il gruppo e rilancia. Resta fuori un ciclo chiuso a forza, che cancella anche il lancio.*
+
 **Un comando è finito quando è finito il suo primo processo.** Ciò che lascia nel gruppo non è il
 comando: il lanciatore dà alle pipe 2 s per consegnare ciò che è in viaggio, poi svuota il gruppo
 come allo scadere e chiude le pipe. Trovato dalla rilettura: prima il lanciatore aspettava la pipe
