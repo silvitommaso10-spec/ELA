@@ -1,9 +1,11 @@
 # 0086. Opus 5.6 e Sonnet 5.6 al posto dei 5.5, e l'`effort` che lo scrive il modello
 
 - **Stato:** Proposta il **2026-12-28**, con l'implementazione di M14.8 sul branch `m14.8-opus-5.6-e-sonnet-5.6`, dalla SPEC
-  approvata dal revisore il 2026-12-26 (decisioni 13–32) e dal blocco del 2026-12-28 (33–40), in
+  approvata dal revisore il 2026-12-26 (decisioni 13–32) e dai blocchi del 2026-12-28 (33–50), in
   `docs/milestones/M14.8.md`. Diventa Accettata con un commit suo quando la prova a mano della sezione 39 di
-  `docs/GETTING_STARTED.md` è passata, sul Mac e sul PC.
+  `docs/GETTING_STARTED.md` è passata tutta: la parte del Mac e la chiamata dal PC.
+  **Entra in `main` Proposta** (la 50, 2026-12-28): per decisione di Tommaso il merge viene dopo la parte del Mac, e **manca la chiamata dal
+  PC**, che si fa da `main`, dal 6 gennaio 2027.
 - **Data:** 2026-12-28
 - **Riferimenti spec:** §25, §26, §30, §57
 - **Milestone:** [M14.8](../milestones/M14.8.md)
@@ -126,8 +128,8 @@ chiamata nuova a Sonnet 5.6. Nessuna migrazione.
 > reasoning, routine; the model ids are claude-haiku-5-5, claude-opus-5-6, claude-sonnet-5-6.
 
 **La procedura** è in `docs/milestones/M14.8.md`, §2: nessun task in `WAITING_APPROVAL`, `QUEUED` o `EXECUTING`; si fermano
-`ela serve` e il nodo; il Mac e il PC prendono lo stesso commit lo stesso giorno. Tiene due limiti che il codice non tiene, e
-stanno nelle Conseguenze.
+`ela serve` e il nodo; il Mac prende il commit nuovo, e sul PC ELA resta spenta finché non è su `main`, dal 6 gennaio 2027 (decisione
+di Tommaso del 2026-12-28). Tiene due limiti che il codice non tiene, e stanno nelle Conseguenze.
 
 ### 5. Opus 5.6 è un modello «covered»
 

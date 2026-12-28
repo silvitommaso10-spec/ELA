@@ -281,11 +281,21 @@ L'ordine non cambia.
 aspettano un evento, e un test della finestra che cade finisce e dice perché. **Ciò che non paga dei due debiti che aveva a carico è di
 `M9.12`**, che si apre quando `M13.11` e `M14.7` sono in `main`. L'ordine non cambia.
 
+***Annotato il 2026-12-28*** (decisione 43 del branch `m14.8-opus-5.6-e-sonnet-5.6`): si registra fuori dalla fila, e **si fa subito, su
+quel branch, `M9.8b`** — due programmi dei test perdono un segnale che arriva un istante prima del loro sonno. La CI di `main` a `02a0918`
+è rossa su ubuntu per un test della finestra, e questa è la spiegazione migliore. Solo in `tests/`. L'ordine non cambia.
+
+***Annotato il 2026-12-28*** (decisioni 47–50 dello stesso branch): **`M14.8` è In corso, ed entra in `main` così** — il codice dopo la parte
+del Mac della prova, i passi 1–4; la chiamata dal PC no —, per decisione di Tommaso: la chiamata si fa dopo, da `main`, dal 6 gennaio 2027, e
+fino ad allora sul PC ELA resta spenta. La rilettura del listino, che l'annotazione del 2026-12-23 metteva insieme a lei, è fatta. **`M9.8b`
+è fatta.** L'ordine non cambia.
+
 - `M4.3b` — Implementata — Un sì che scade davvero
 - `M7.1b` — Implementata — Un test senza uno script sulla pila può aprire un socket verso il mondo
 - `M9.2` — Proposta — Le liste che restano scritte a mano
 - `M9.7` — Proposta — Ogni blocco della guida che mostra un'uscita della CLI è confrontato con la CLI
 - `M9.8` — Implementata — Le attese che nessun elenco conosceva
+- `M9.8b` — Implementata — Un segnale che arriva un istante prima del sonno si perde
 - `M9.9` — Implementata — Il log dei lanci: un lancio del browser che non arriva dice dove si è fermato
 - `M9.12` — Proposta — La regola delle attese nuove, le letture dell'uscita, e il costo dei test di M13.9
 - `M10.3b` — Implementata — Una riga che `ela init` scrive, tolto il `#`, ferma l'avvio
@@ -304,7 +314,7 @@ aspettano un evento, e un test della finestra che cade finisce e dice perché. *
 - `M13.22` — Proposta — Chrome vero sul Mac: il browser del profilo nel Chrome installato
 - `M13.24` — Proposta — Uno step su un nodo che sparisce: il task che nessuno sveglia
 - `M14.1c` — Implementata — Il caso peggiore senza prezzo: un ramo e un rifiuto che nessun produttore raggiunge
-- `M14.8` — Proposta — ELA passa a Opus 5.6 e Sonnet 5.6
+- `M14.8` — In corso — ELA passa a Opus 5.6 e Sonnet 5.6
 - **WhatsApp Web con il profilo di ELA**, senza un numero: nessuna milestone finché la causa della barra di
   caricamento ferma non è nota ([ADR 0065](adr/0065-browser-steps.md) §5, punto 9).
 
