@@ -34,7 +34,9 @@ TEMPLATE = MILESTONES / "TEMPLATE.md"
 
 ENTRY = re.compile(r"^- \*\*(M\d+\.\d+[a-z]?)\*\* — (.+?) \((ADR \d{4}|—)\)$")
 STATE = re.compile(r"^- \*\*Stato:\*\*\s*(.+)$", re.MULTILINE)
-WORD = re.compile(r"[A-Za-zÀ-ÿ]+")
+NAME = re.compile(r"In corso\b|[A-Za-zÀ-ÿ]+")
+"""The state at the head of a Stato line, whole: «In corso» is the one of two words. The generator
+of STATO reads it the same way, and ``tests/docs/test_roadmap.py`` holds the two together."""
 CITED = re.compile(r"ADR\s*(\d{4})")
 PROPOSED = "Proposta"
 EXTRA_STATE = "Completata"
@@ -47,10 +49,10 @@ def milestones() -> list[Path]:
 
 
 def state_of(path: Path) -> str:
-    """The one word the ``Stato`` line begins with, bold markers and commentary stripped."""
+    """The state the ``Stato`` line begins with, bold markers and commentary stripped."""
     found = STATE.search(path.read_text(encoding="utf-8"))
     assert found is not None, f"{path.name} has no Stato line"
-    word = WORD.search(found.group(1))
+    word = NAME.search(found.group(1))
     assert word is not None, f"{path.name}: the Stato line names no state"
     return word.group(0)
 
@@ -71,15 +73,16 @@ def entries() -> dict[str, tuple[str, str]]:
 
 
 def template_states() -> set[str]:
-    """The words ``TEMPLATE.md`` offers on its own Stato line."""
+    """The states ``TEMPLATE.md`` offers on its own Stato line, whole: one of them is two words, and
+    until 2026-12-28 this read four states as five words (decision 374)."""
     found = STATE.search(TEMPLATE.read_text(encoding="utf-8"))
     assert found is not None
-    return {word for word in WORD.findall(found.group(1))}
+    return {state.strip() for state in found.group(1).split("|")}
 
 
-def test_every_state_is_a_word_the_template_offers() -> None:
+def test_every_state_is_one_the_template_offers() -> None:
     allowed = template_states() | {EXTRA_STATE}
-    assert allowed == {"Proposta", "In", "corso", "Implementata", "Chiusa", EXTRA_STATE}
+    assert allowed == {"Proposta", "In corso", "Implementata", "Chiusa", EXTRA_STATE}
     for path in milestones():
         assert state_of(path) in allowed, path.name
 
@@ -160,12 +163,19 @@ def test_the_release_entry_points_at_the_list_of_what_v01_simplifies() -> None:
 def test_a_state_nobody_declared_is_detected() -> None:
     """The negative case, on a synthetic milestone rather than on a real one."""
     allowed = template_states() | {EXTRA_STATE}
-    for word, known in [("Implementata", True), ("Completata", True), ("Inventata", False)]:
-        found = STATE.search(f"- **Stato:** **{word}**, in attesa di merge")
+    for written, read, known in [
+        ("Implementata", "Implementata", True),
+        ("Completata", "Completata", True),
+        ("In corso", "In corso", True),
+        ("Inventata", "Inventata", False),
+        ("In corsa", "In", False),
+        ("corso", "corso", False),
+    ]:
+        found = STATE.search(f"- **Stato:** **{written}**, in attesa di merge")
         assert found is not None
-        state = WORD.search(found.group(1))
-        assert state is not None and state.group(0) == word
-        assert (word in allowed) is known
+        state = NAME.search(found.group(1))
+        assert state is not None and state.group(0) == read
+        assert (read in allowed) is known
 
 
 def beyond(names: Iterable[str]) -> str:

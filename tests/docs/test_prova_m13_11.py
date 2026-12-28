@@ -60,14 +60,13 @@ def test_section_37_has_thirteen_steps_with_the_kinds_of_the_script() -> None:
 
 
 def test_the_312_comes_before_the_pull_of_the_pc() -> None:
-    """Answer 312: the count of ``ELA_NODE_NAME`` on the PC, before ``git fetch``."""
+    """Answer 312: the count of ``ELA_NODE_NAME`` on the PC, before ``git fetch``. And the PC takes
+    ``main`` (decision 373, 2026-12-28): the proof was put off until after the merge."""
     lines = [line for block in todo()[1] if block.kind == "pc" for line in block.lines]
 
     assert "ELA_NODE_NAME" in lines[0]
     assert lines.index("git fetch origin") > 0
-    assert lines.index("git checkout --detach origin/m13.11-il-browser-sul-pc") > lines.index(
-        "git fetch origin"
-    )
+    assert lines.index("git checkout --detach origin/main") > lines.index("git fetch origin")
 
 
 def test_every_command_of_the_pc_is_shown_and_none_is_run_from_the_mac(

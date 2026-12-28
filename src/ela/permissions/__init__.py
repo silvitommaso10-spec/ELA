@@ -9,6 +9,7 @@ from ela.permissions.authorizations import (
     SINGLE_USE,
     Check,
     authorization_from_approval,
+    expired_yes,
 )
 from ela.permissions.capabilities import (
     ACCOUNTS_INTRODUCED_AT,
@@ -263,6 +264,7 @@ __all__ = [
     "catalogue_v01",
     "check_capability",
     "core_echo",
+    "expired_yes",
     "fs_read",
     "fs_write",
     "github_checks",

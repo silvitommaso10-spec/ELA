@@ -19,9 +19,10 @@ open it, and :data:`DECLARED` is what keeps the census closed.
 
 M12.2 briefly had two more, and neither survived review. The cap of a renewal turned out to be
 reachable with **settings a test chooses** rather than an hour of real seconds (below); and
-``AssignmentRefusedError`` left ``FAILURES`` altogether — a refusal raised inside the walk, which no
-request can produce, is a mapping nothing can walk through. A declared row is an open door until a
-test goes through it.
+``AssignmentRefusedError`` left ``FAILURES`` altogether — a refusal raised inside the walk, which
+since M4.3b one ``run`` can produce, when the hour of a yes ends between its spend and the offer to
+a node: declared in ADR 0090 §4, a 500 with nothing done, and no row. A declared row is an open door
+until a test goes through it.
 """
 
 from __future__ import annotations

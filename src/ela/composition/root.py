@@ -1167,6 +1167,8 @@ async def build(
             ends=engine.stop_signal,
             stopping=stopping,
             clock=clock,
+            # How long a yes lasts from its answer (M4.3b, ADR 0090): the executor's own, below.
+            authorization_ttl=settings.core.authorization_ttl,
             # The cap of a tenure held on a node (M13.11, S4; answer 292): the cap of a question.
             cap=MAX_APPROVAL_TTL,
         )

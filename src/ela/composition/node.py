@@ -934,7 +934,8 @@ def build_node(
     ``browser`` is the seventh (M13.11, ADR 0075 §3): what :func:`the_node_s_browser` found at the
     asynchronous start-up — this function is synchronous, and asking whether a browser is there is
     not. With an adapter the node builds ``browser.read`` and ``browser.act`` and their verifiers
-    on it, with a room that keeps nothing (:class:`KeptNowhere`); without, neither.
+    on it, with the room of the pages held between two steps (:class:`NodePages`, ADR 0082);
+    without, neither.
 
     :raises ConfigurationError: for a system no node of ELA knows (``operating_system``), before
         anything is built: a node declares what it runs on, and there it would have nothing true to

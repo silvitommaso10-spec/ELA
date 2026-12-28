@@ -4,8 +4,10 @@
 step, a capability and the targets it was asked about; the executor (M5) brings the task, the
 step and the registered capability it is about to run; this module checks that they are the same
 ones — in the order of :data:`CHECKS`, documented in ADR 0012 §2 — and only then builds the grant:
-single use, bound to that task and step, with the approved targets as scope, expiring after
-``ttl``. Any mismatch is an :class:`~ela.permissions.errors.ApprovalMismatchError` and no grant.
+single use, bound to that task and step, with the approved targets as scope, expiring ``ttl``
+**after the answer** (M4.3b, ADR 0090) — so a grant may be born already over, and the step asks
+again: :func:`expired_yes` is what that question says of it. Any mismatch is an
+:class:`~ela.permissions.errors.ApprovalMismatchError` and no grant.
 
 Pure: no clock, no ids, no store. ``now`` and ``authorization_id`` are the caller's facts, as
 ``authorization_uses`` is for the Guardian (ADR 0011 §5), so every branch here is a function the
@@ -39,13 +41,17 @@ __all__ = [
     "SINGLE_USE",
     "Check",
     "authorization_from_approval",
+    "expired_yes",
 ]
 
 DEFAULT_AUTHORIZATION_TTL: Final = timedelta(hours=1)
-"""How long a grant born from an approval stays usable (ADR 0012 §2, decision C).
+"""How long a grant born from an approval stays usable, **from the answer** (ADR 0012 §2, decision
+C; ADR 0090).
 
 It serves the step that asked for it: an hour covers a long queue without leaving a bearer title
-open for days. A setting with this default in M8.1, capped by :data:`MAX_AUTHORIZATION_TTL`.
+open for days. Until M4.3b it was counted from the ``run`` that spent the yes, and the days were
+possible: a yes in the queue had no end. A setting with this default in M8.1, capped by
+:data:`MAX_AUTHORIZATION_TTL`.
 """
 MAX_AUTHORIZATION_TTL: Final = timedelta(hours=24)
 """The longest ``ttl`` this function accepts (decision C): above it is a configuration error."""
@@ -176,6 +182,11 @@ def authorization_from_approval(
     decision time). Raises :class:`~ela.permissions.errors.ApprovalMismatchError` on the first
     check of :data:`CHECKS` that fails, ``ValueError`` for a ``ttl`` outside
     ``(0, MAX_AUTHORIZATION_TTL]`` — a configuration error, not a context one.
+
+    ``now`` is when the grant is born, and it is not when it starts to run out: ``ttl`` is counted
+    from ``responded_at`` (M4.3b, ADR 0090), because that is what the question promised. An answer
+    older than ``ttl`` gives a grant that is over already — no check of its own: the Guardian finds
+    it expired and the step asks again, as it does for a yes that was spent.
     """
     if not timedelta(0) < ttl <= MAX_AUTHORIZATION_TTL:
         raise ValueError(f"ttl must be positive and at most {MAX_AUTHORIZATION_TTL}, not {ttl}")
@@ -184,6 +195,7 @@ def authorization_from_approval(
         if reason is not None:
             raise ApprovalMismatchError(approval.id, check, reason)
     assert approval.responded_by is not None  # RESPONDER passed
+    assert approval.responded_at is not None  # RESPONDER passed
     return Authorization(
         id=authorization_id,
         created_at=now,
@@ -193,10 +205,35 @@ def authorization_from_approval(
         approval_id=approval.id,
         task_id=task.id,
         step_id=step.id,
-        expires_at=now + ttl,
+        expires_at=approval.responded_at + ttl,
         max_uses=SINGLE_USE,
         metadata={
             "origin": "approval",
             "decision_id": None if approval.decision_id is None else str(approval.decision_id),
         },
     )
+
+
+def expired_yes(grant: Authorization, answered: datetime, *, now: datetime) -> str | None:
+    """Why a question comes back when the yes behind ``grant``, given at ``answered``, has expired;
+    ``None`` while it has not (M4.3b, ADR 0090).
+
+    The first of the lines «why I ask», for every capability. **The length is the grant's** — its
+    end less the answer — and never the configuration's, which may have changed since: a grant
+    stored before M4.3b lasted longer than an hour from its answer, and this says how long. True
+    as well of a yes that was spent and then expired: it does not say that the yes was not used.
+    No id and no instant, because the line stands above the ceiling of every page (ADR 0062 §8).
+    """
+    if grant.expires_at is None or now < grant.expires_at:
+        return None
+    return (
+        "you said yes to this step, and that yes has expired: it lasted "
+        f"{_length(grant.expires_at - answered)} from your answer"
+    )
+
+
+def _length(lasted: timedelta) -> str:
+    """``lasted`` in whole minutes, or in seconds when it is no whole number of them."""
+    seconds = int(lasted.total_seconds())
+    count, unit = (seconds, "second") if seconds % 60 else (seconds // 60, "minute")
+    return f"{count} {unit}{'' if count == 1 else 's'}"
