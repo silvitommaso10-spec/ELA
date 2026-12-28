@@ -167,7 +167,7 @@ def test_a_forgetting_does_not_split_the_file_of_who_has_it_open(tmp_path: Path)
     under that name, corrects another and saves: one file, one phrase."""
     world = World(tmp_path)
     red, fish, *rest = ("La casa ha il tetto rosso.", "Odia il pesce.", STAYS, "Vive a Milano.")
-    world.save("".join(f"- {one}\n\n" for one in (red, fish, *rest)), "casa.md")
+    world.save("# Casa\n\n" + "".join(f"- {one}\n\n" for one in (red, fish, *rest)), "casa.md")
     forgotten = world.used()[red].id
     world.take_away(red, name="casa.md")
     world.look()

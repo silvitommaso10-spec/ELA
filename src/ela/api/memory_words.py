@@ -6,12 +6,12 @@ is shown apart, by who composes the page, and seen to be what ELA remembers.
 
 from __future__ import annotations
 
+from collections.abc import Collection
 from datetime import date, datetime
 from types import MappingProxyType
 from typing import Final
 
 from ela.api.schemas import (
-    MemoryAbsentOut,
     MemoryItemOut,
     MemoryOut,
     MemoryPlaceOut,
@@ -24,22 +24,30 @@ __all__ = [
     "AT_THE_MAC",
     "DELICATE",
     "FORGET",
+    "MAY_BE_AN_ERROR",
     "NOTHING_FOUND",
     "NOTHING_HERE",
+    "NOT_NOW",
     "NO_WORDS",
     "ONE_PLACE",
     "OUT_OF_REACH",
     "PUT_BACK",
+    "READS_ONLY",
     "STANDS",
+    "TAKEN_AWAY",
+    "WAITS",
     "counts",
     "elsewhere_said",
+    "ends_said",
     "facts",
     "lasts_said",
+    "more_said",
+    "named_said",
     "place_said",
     "shown_said",
     "source_said",
     "told_said",
-    "waits_until",
+    "why_said",
 ]
 
 ONE_PLACE: Final = (
@@ -61,6 +69,19 @@ NOTHING_FOUND: Final = "Niente ha queste parole."
 NOTHING_HERE: Final = "Qui non c'è niente."
 NO_WORDS: Final = "un ricordo di cui ELA non ha più le parole"
 DELICATE: Final = "sì: lo è finché non lo togli dal file"
+READS_ONLY: Final = "Adesso ELA legge e cerca, e non scrive"
+"""Before the reason, which is the one a gesture would be refused with."""
+NOT_NOW: Final = (
+    "Adesso non si può correggere né dimenticare: ELA non riesce a scrivere nei file. Il perché è "
+    "nella pagina della memoria."
+)
+TAKEN_AWAY: Final = "Li hai tolti dal file, e ELA li dimentica: ognuno alla sua ora."
+MAY_BE_AN_ERROR: Final = (
+    "Mancano dai file, e può essere uno sbaglio: finché non lo dici, ELA non li usa."
+)
+WAITS: Final = "Mancano dai file: finché ELA non può scrivere non li usa, e non li dimentica."
+"""What is said of what is missing: of the ones that have an hour, of the ones ELA asks about, and
+of all of them where it can do neither."""
 PUT_BACK: Final = "put back"
 FORGET: Final = "forget"
 """The two answers to what is missing, as a page and the wire write them."""
@@ -76,6 +97,13 @@ STANDS: Final = MappingProxyType(
     }
 )
 """The title of the page, for what there is."""
+
+
+def why_said(standing: Standing, why: str) -> str:
+    """Why there is no memory open; or, where there is, why ELA only reads it."""
+    if standing is Standing.OPEN:
+        return f"{READS_ONLY}: {why}."
+    return f"{why[:1].upper()}{why[1:]}."
 
 
 def source_said(memory: Memory) -> str:
@@ -145,12 +173,28 @@ def elsewhere_said(one: MemoryPlaceOut) -> str:
     return f"{one.file}: c'è il blocco di un ricordo, e ELA questo file non lo legge."
 
 
-def waits_until(absent: tuple[MemoryAbsentOut, ...]) -> str:
-    """What happens if nobody answers: nothing, or the end of the ten minutes."""
-    ends = [one.forgets_at for one in absent if one.forgets_at is not None and not one.asks]
-    if len(ends) < len(absent):
-        return "Mancano dai file, e può essere uno sbaglio: finché non lo dici, ELA non li usa."
-    return f"Li hai tolti dal file: alle {_hour(max(ends))} ELA li dimentica."
+def ends_said(ends: datetime) -> str:
+    return f"ELA lo dimentica alle {_hour(ends)}."
+
+
+def named_said(files: Collection[str]) -> str:
+    """The names a «dimentica» leaves, before it is done."""
+    whose = (
+        "Quel nome l'hai dato tu, e resta"
+        if len(files) == 1
+        else "Quei nomi li hai dati tu, e restano"
+    )
+    return (
+        "C'è una parola di questo ricordo nel nome di un file, o del suo argomento: "
+        f"{', '.join(files)}. {whose}."
+    )
+
+
+def more_said(more: int, archived: int) -> str:
+    """How many have the words and are not shown."""
+    many = ((more, "in uso"), (archived, "nell'archivio"))
+    said = ", ".join(f"{one} {where}" for one, where in many if one)
+    return f"Ancora con queste parole, e non mostrati: {said}."
 
 
 def _hour(moment: datetime) -> str:

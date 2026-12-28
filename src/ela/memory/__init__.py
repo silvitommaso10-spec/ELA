@@ -5,7 +5,7 @@ Pure but for one port: it opens no file itself, knows no model and writes no wor
 the folder of the memory. ``README.md`` says which module does what.
 """
 
-from ela.memory.book import Book, Forgotten, One, Overview, born, seen_of
+from ela.memory.book import Book, Forgotten, Found, One, Overview, born, seen_of
 from ela.memory.forms import form_of_a_secret
 from ela.memory.hand import FIXED, Absent, Item, Place, Shown, TopicSeen
 from ela.memory.model import (
@@ -27,6 +27,7 @@ __all__ = [
     "Absent",
     "Book",
     "Forgotten",
+    "Found",
     "Item",
     "Lasts",
     "Memory",

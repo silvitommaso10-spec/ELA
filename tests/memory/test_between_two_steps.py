@@ -8,7 +8,7 @@ of theirs is without a name they see.
 from __future__ import annotations
 
 import contextlib
-from collections.abc import Callable, Mapping
+from collections.abc import Callable
 from datetime import timedelta
 from pathlib import Path
 
@@ -16,7 +16,7 @@ import pytest
 
 from ela.memory import OUT_FOR, WAIT, MemoryRefused, Refusal, book
 from ela.memory.state import STATE, State
-from ela.ports import FileStamp, MemoryFiles
+from ela.ports import MemoryFiles
 from tests.memory.support import GUSTI, NOON, World
 from tests.memory.test_nothing_of_the_person_s_is_lost import CannotNow
 from tests.memory.test_the_exchange import HERS, THEN, Interrupted, _left, _world
@@ -204,35 +204,6 @@ def test_a_late_save_whose_file_changes_just_then_is_tried_again(tmp_path: Path,
     assert path.exists() is (then != "renamed")
     assert "\n> Una nota mia.\n" in world.text(cibo.name if then == "renamed" else GUSTI)
     assert _left(world) == []
-
-
-def test_a_correction_waits_for_a_file_that_has_to_change_its_name(tmp_path: Path) -> None:
-    """The name had a word of something forgotten, and the file comes back just then: first the
-    name, and then the correction all the same."""
-
-    class Back(Interrupted):
-        looks = 0
-
-        def look(self) -> Mapping[str, FileStamp] | None:
-            self.looks -= 1
-            if self.looks == 0:
-                away.rename(world.folder / "dialisi.md")
-            return super().look()
-
-    world, hand = _world(tmp_path)
-    world.save(f"- {OTHERS[0]}\n\n- {OTHERS[1]}\n", "dialisi.md")
-    memories = world.remember(HERS, THEN, "Va in dialisi il martedì.")
-    away = (world.folder / "dialisi.md").rename(tmp_path / "dialisi.md")
-    world.look()
-    world.book.forget([memories["Va in dialisi il martedì."].id], NOON)
-    files = Back(world.book._files, hand)
-    world.book._files = files
-    files.looks = 2
-    world.book.correct(memories[HERS].id, NOW, NOON)
-    assert not away.exists()
-    assert set(world.used()) == {NOW, THEN, *OTHERS[:2]}
-    _looks_again(world)
-    assert world.holding(["dialisi"]) == []
 
 
 def test_the_folder_goes_at_any_moment_of_the_second_look(tmp_path: Path) -> None:

@@ -1,0 +1,26 @@
+<div class="ela-panel ela-panel--soft">
+  <form method="post" action="/companion/memory/correct">
+    <input type="hidden" name="id" value="{id}">
+    <input type="hidden" name="seen" value="{seen}">
+    <div class="ela-stack ela-stack--tight">
+      <div class="ela-field">
+        <label class="ela-field__label" for="memory-phrase">Correggi</label>
+        <textarea class="ela-field__input" id="memory-phrase" name="phrase" rows="2" maxlength="240" required></textarea>
+        <p class="ela-field__help">Una frase sola, con parole tue: prende il posto di quella di sopra.</p>
+      </div>
+      <button class="ela-button" type="submit">Correggi</button>
+    </div>
+  </form>
+</div>
+<div class="ela-panel ela-panel--soft">
+  <div class="ela-stack ela-stack--tight">
+    <p class="ela-eyebrow">Dimentica</p>
+    <p class="ela-body">Le parole vanno via dai file, dall'archivio e da ELA. Non ci arriva:</p>
+    {reach}
+    <form method="post" action="/companion/memory/forget">
+      <input type="hidden" name="id" value="{id}">
+      <input type="hidden" name="seen" value="{seen}">
+      <button class="ela-button ela-button--danger" type="submit">Dimentica</button>
+    </form>
+  </div>
+</div>

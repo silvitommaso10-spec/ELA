@@ -55,9 +55,9 @@ __all__ = [
     "Write",
     "ids_in",
     "is_a_page",
+    "named_by",
     "page_of",
     "settle",
-    "topics_named_by",
 ]
 
 ARCHIVE: Final = "archivio/"
@@ -70,7 +70,7 @@ FIXED: Final[Mapping[str, str]] = {
     "gusti.md": "Gusti e ciò che non sopporti",
     "come-deve-comportarsi-ela.md": "Come deve comportarsi ELA",
 }
-"""The topics every memory is born with. Their names are ELA's: no «dimentica» changes them."""
+"""The topics every memory is born with. Their names are ELA's, and say nothing of anybody."""
 MOST_AT_ONCE: Final = 3
 """More blocks than these taken away together may be a mistake: ELA asks. A choice, not a measure,
 and so is half of a file — **from two blocks**: one alone is a gesture, also where it was the only
@@ -78,6 +78,7 @@ one of its file, because at the beginning every topic is small."""
 MOST_NAME: Final = 200
 """Bytes. On the disks ELA knows a name has at most 255."""
 _NEUTRAL: Final = "argomento-"
+"""How ELA calls a file when it needs a name of its own: with the id of the topic, and no word."""
 _IDS: Final = re.compile(
     rb"(?<![A-Za-z0-9])(?=[a-z]*[0-9])(?=[0-9]*[a-z])[a-z0-9]{8}(?![A-Za-z0-9])"
 )
@@ -173,6 +174,8 @@ class Absent:
     phrase: str | None
     asks: bool
     forgets_at: datetime | None
+    named: tuple[str, ...] = ()
+    """See :func:`named_by`; nothing, for one ELA has not the words of."""
 
     @property
     def kept(self) -> bool:
@@ -207,7 +210,6 @@ class TopicSeen:
 class Settled:
     """What there is to do, and what there is once it is done."""
 
-    renames: tuple[tuple[str, str], ...]
     writes: tuple[Write, ...]
     state: State
     items: tuple[Item, ...] = ()
@@ -277,28 +279,27 @@ def _looked_at(
     return part
 
 
-def topics_named_by(memory: Memory, topics: Iterable[TopicSeen]) -> tuple[str, ...]:
-    """The topics that have a word of ``memory`` in their name or in the name of their file."""
+def named_by(memory: Memory, topics: Iterable[TopicSeen]) -> tuple[str, ...]:
+    """The files that have a word of ``memory`` in their name or in the name of their topic. **The
+    person gave it, and it stays**: the word may be a common one, and an editor may have the file
+    open under that name. So it is said, and no «dimentica» changes it."""
     words = set(terms(" ".join((memory.phrase, memory.quote or "", *memory.words))))
     return tuple(
-        one.id
-        for one in topics
-        if words & set(terms(" ".join(_names_of_the_person(one.name, one.file))))
+        one.file for one in topics if words & set(terms(" ".join(_names_of_the_person(one))))
     )
 
 
-def neutral(topic: str, file: str) -> str:
-    """The name of a file with no word of anybody's in it; the seven of ELA's stay."""
-    base = PurePosixPath(file)
-    return file if base.name in FIXED else str(base.with_name(f"{_NEUTRAL}{topic}.md"))
-
-
-def _names_of_the_person(name: str, file: str) -> Iterator[str]:
-    base = PurePosixPath(file)
-    if base.name not in FIXED:
+def _names_of_the_person(topic: TopicSeen) -> Iterator[str]:
+    base = PurePosixPath(topic.file)
+    of_ela = base.stem.startswith(f"{_NEUTRAL}{topic.id}")
+    if base.name not in FIXED and not of_ela:
         yield base.stem
-    if FIXED.get(base.name) != name:
-        yield name
+    if topic.name not in (FIXED.get(base.name), _unnamed(topic.id), base.stem):
+        yield topic.name
+
+
+def _unnamed(topic: str) -> str:
+    return f"Argomento {topic}"
 
 
 # Settling ---------------------------------------------------------------------------------------
@@ -484,8 +485,6 @@ class _Settling:
     def run(self, pages: Collection[Page]) -> Settled:
         self.known = dict(self.state.known)
         self._open(pages)
-        if renames := self._renames():
-            return Settled(renames, (), self.state)
         self.taken = {*self.state.known, *self.state.forgotten}
         self.taken.update(*(ids or () for ids in self.unread.values()))
         self.taken.update(one.entry.id for one in self._slots() if one.entry and one.entry.id)
@@ -579,8 +578,6 @@ class _Settling:
     ) -> tuple[str, list[Head | Gap | Strange | Entry | Stopped]]:
         """The name of a topic, and its page without the line it was read from."""
         base = PurePosixPath(page.file)
-        if topic in self.state.to_rename:
-            return FIXED.get(base.name, f"Argomento {topic}"), parts
         if page.head is not None:
             return page.head.name, parts
         first = parts[0] if parts else None
@@ -595,25 +592,7 @@ class _Settling:
         if before is not None and before.head is not None:
             return before.head.name, parts
         stem = "".join(one if one.isprintable() else " " for one in base.stem).strip()
-        return FIXED.get(base.name, stem or f"Argomento {topic}"), parts
-
-    def _renames(self) -> tuple[tuple[str, str], ...]:
-        """The files whose name has a word of something forgotten: before anything else, because
-        what is written next goes by name."""
-        renames = []
-        for topic in self.state.to_rename:
-            sheet = self.sheets.get(topic)
-            if sheet is None or not self.writes:
-                continue
-            base = PurePosixPath(sheet.file)
-            neutral = f"{_NEUTRAL}{topic}"
-            if base.name in FIXED or base.name.startswith(neutral):
-                continue
-            taken = {_place(one) for one in (*self.others, *self._files())} | self.occupied
-            names = (f"{neutral}{more}.md" for more in ("", *(f"-{n}" for n in range(2, 1000))))
-            free = (str(base.with_name(one)) for one in names)
-            renames.append((sheet.file, next(one for one in free if _place(one) not in taken)))
-        return tuple(renames)
+        return FIXED.get(base.name, stem or _unnamed(topic)), parts
 
     def _files(self) -> Iterator[str]:
         return (one.file for one in self.sheets.values())
@@ -916,7 +895,6 @@ class _Settling:
             for one, known in self.state.known.items()
             if one not in self.state.missing and one not in self.elsewhere
         )
-        topics = [*self._topics_seen(), *self._topics_away()]
         for identifier in newly:
             known = self.state.known[identifier]
             sheet = self.sheets.get(known.topic)
@@ -928,9 +906,7 @@ class _Settling:
                 or len(newly) > MOST_AT_ONCE
                 or (by_topic[known.topic] > 1 and by_topic[known.topic] * 2 >= sizes[known.topic])
             )
-            words = self.last.get(identifier)
-            names = topics_named_by(words, topics) if words else ()
-            self.missing[identifier] = Missing(self.now, asks, names)
+            self.missing[identifier] = Missing(self.now, asks)
 
     # What to write -------------------------------------------------------------------------------
 
@@ -954,17 +930,8 @@ class _Settling:
             self._record(identifier, slot, topics)
         gone = {one.topic for one in self.known.values()} - set(topics)
         topics |= {one: self.state.topics[one] for one in gone if one in self.state.topics}
-        state = replace(
-            self.state,
-            known=self.known,
-            topics=topics,
-            missing=self.missing,
-            to_rename=tuple(
-                one for one in self.state.to_rename if one in topics and one not in self.sheets
-            ),
-        )
+        state = replace(self.state, known=self.known, topics=topics, missing=self.missing)
         return Settled(
-            renames=(),
             writes=tuple(writes),
             state=state if self.writes else self.state,
             items=tuple(self._items()),
@@ -1050,6 +1017,7 @@ class _Settling:
 
     def _absent(self) -> Iterator[Absent]:
         """Where ELA cannot write it cannot forget either, and the ten minutes have no end."""
+        topics = [*self._topics_seen(), *self._topics_away()]
         for identifier, missing in sorted(self.missing.items()):
             words = self.last.get(identifier)
             asks = missing.asks or not self.writes
@@ -1058,6 +1026,7 @@ class _Settling:
                 phrase=words.phrase if words else None,
                 asks=asks,
                 forgets_at=None if asks else missing.since + WAIT,
+                named=named_by(words, topics) if words else (),
             )
 
 

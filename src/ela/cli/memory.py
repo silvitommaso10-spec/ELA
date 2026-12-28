@@ -43,6 +43,7 @@ ANEW: Final = (
 UNTOUCHED: Final = "nothing was begun: run it again with --confirm, or in a terminal, to say yes"
 NOTHING_MISSING: Final = "nothing is missing"
 NO_WORDS: Final = "a memory ELA has not the words of any more"
+READS_ONLY: Final = "ELA reads and searches, and does not write now"
 
 
 def _in_line(text: str) -> str:
@@ -52,6 +53,14 @@ def _in_line(text: str) -> str:
 
 def _at(*parts: str) -> str:
     return "/".join(("/memory", *(quote(one, safe="") for one in parts)))
+
+
+def _named(files: Sequence[str]) -> str:
+    """What «forget» leaves, before it is done."""
+    there = ", ".join(map(_in_line, files))
+    return (
+        f"a word of it is in the name of a file or of its topic, you gave it, and it stays: {there}"
+    )
 
 
 def _rows(items: Sequence[Mapping[str, Any]]) -> str:
@@ -71,15 +80,27 @@ def _rows(items: Sequence[Mapping[str, Any]]) -> str:
     )
 
 
+def _found(payload: Mapping[str, Any]) -> str:
+    """The rows, and how many more have the words."""
+    more = [
+        f"{payload[key]} more {where}"
+        for key, where in (("more", "in use"), ("more_archived", "in the archive"))
+        if payload[key]
+    ]
+    rows = _rows(payload["items"])
+    return f"{rows}\n\nnot shown: {', '.join(more)}" if more else rows
+
+
 # What there is ----------------------------------------------------------------------------------
 
 
 def _overview(payload: Mapping[str, Any]) -> str:
     if payload["standing"] == "NOT_YET":
         return NOT_YET
-    if payload["why"] is not None:
+    if payload["why"] is not None and payload["standing"] != "OPEN":
         return f"{payload['standing']}: {payload['why']}"
-    said = [
+    said = [] if payload["why"] is None else [f"{READS_ONLY}: {payload['why']}"]
+    said += [
         table(
             ("id", "topic", "memories", "file"),
             [
@@ -132,7 +153,7 @@ def search(
     """What has one of the words."""
     with client.connect() as api:
         payload = api.post(_at("search"), {"words": words, "archive": archive})
-    emit(payload, as_json, _rows(payload))
+    emit(payload, as_json, _found(payload))
 
 
 def _one(payload: Mapping[str, Any]) -> str:
@@ -148,8 +169,8 @@ def _one(payload: Mapping[str, Any]) -> str:
         ("written in the file", payload["by_file"]),
     ]
     said = [_in_line(payload["phrase"]), fields(rows)]
-    if payload["others"]:
-        said.append("\n".join(["others with the same words:", _rows(payload["others"])]))
+    if payload["others"]["items"]:
+        said.append("\n".join(["others with the same words:", _found(payload["others"])]))
     return "\n\n".join(said)
 
 
@@ -201,7 +222,10 @@ def _left(files: Sequence[str]) -> str:
     if not files:
         return "forgotten"
     there = "\n".join(f"  {_in_line(one)}" for one in files)
-    return f"forgotten. The same block is still in files ELA does not read or touch:\n{there}"
+    return (
+        "forgotten. The same block is still in files ELA does not read, or cannot touch now:\n"
+        f"{there}"
+    )
 
 
 @app.command("forget")
@@ -211,6 +235,8 @@ def forget(memory: Identifier, confirm: Confirm = False) -> None:
     with client.connect() as api:
         payload = api.get(_at("items", memory))
         typer.echo(f"{_one(payload)}\n\n{OUT_OF_REACH}")
+        if payload["named"]:
+            typer.echo(_named(payload["named"]))
         _said_yes("Forget it? (s/N)", confirm)
         done = api.post(_at("items", memory, "forget"), {"seen": payload["seen"]})
     typer.echo(_left(done["left_in"]))
@@ -239,17 +265,21 @@ def anew(confirm: Confirm = False) -> None:
 def _missing(absent: Sequence[Mapping[str, Any]]) -> str:
     if not absent:
         return NOTHING_MISSING
-    return table(
-        ("id", "memory", "forgotten at"),
-        [
-            (
-                one["id"],
-                NO_WORDS if one["phrase"] is None else _in_line(one["phrase"]),
-                "not before you say so" if one["asks"] else one["forgets_at"],
-            )
-            for one in absent
-        ],
-    )
+    said = [
+        table(
+            ("id", "memory", "forgotten at"),
+            [
+                (
+                    one["id"],
+                    NO_WORDS if one["phrase"] is None else _in_line(one["phrase"]),
+                    "not before you say so" if one["asks"] else one["forgets_at"],
+                )
+                for one in absent
+            ],
+        )
+    ]
+    said += [f"{one['id']}: {_named(one['named'])}" for one in absent if one["named"]]
+    return "\n\n".join(said)
 
 
 @app.command("missing")

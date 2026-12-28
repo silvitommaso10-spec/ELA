@@ -33,10 +33,9 @@ from ela.memory.hand import (
     has_a_long_name,
     ids_in,
     is_a_page,
-    neutral,
+    named_by,
     page_of,
     settle,
-    topics_named_by,
 )
 from ela.memory.index import Index
 from ela.memory.model import OUT_FOR, Memory, MemoryRefused, Refusal, Told
@@ -51,14 +50,16 @@ from ela.memory.state import (
     print_of,
     seal_of,
 )
-from ela.memory.written import Entry, Head, block, first_line, is_a_phrase
+from ela.memory.written import Entry, block, first_line, is_a_phrase
 from ela.ports import MOST_READ, FileStamp, IdGenerator, MemoryFiles
 
-__all__ = ["Book", "Forgotten", "Held", "One", "Overview", "born", "seen_of"]
+__all__ = ["Book", "Forgotten", "Found", "Held", "One", "Overview", "born", "seen_of"]
 
 FRESH_FOR: Final = timedelta(days=7)
 MOST_FOUND: Final = 20
 MOST_ALIKE: Final = 8
+"""How many a search shows, and how many the page of a memory: of the ones in use, and as many of
+the archive's. What is left out is counted."""
 _TRIES: Final = 50
 """How many times a look starts again because somebody was writing: more, and it is not a race."""
 _CAME_OUT: Final = ".uscito."
@@ -99,7 +100,22 @@ class Overview:
     stopped: tuple[Shown, ...]
     absent: tuple[Absent, ...]
     elsewhere: tuple[Place, ...]
-    writes: bool
+    refuses: Refusal | None
+    """Why ELA does not write in the files now, where it does not."""
+
+    @property
+    def writes(self) -> bool:
+        return self.refuses is None
+
+
+@dataclass(frozen=True, slots=True)
+class Found:
+    """What has the words: what is in use and then what is in the archive, the first of each, and
+    how many more there are."""
+
+    items: tuple[Item, ...]
+    more: int
+    more_archived: int
 
 
 @dataclass(frozen=True, slots=True)
@@ -107,7 +123,12 @@ class One:
     """One memory, and the others that have its words."""
 
     item: Item
-    others: tuple[Item, ...]
+    others: Found
+    named: tuple[str, ...]
+    """The files whose name has a word of it, or the name of whose topic has: a «dimentica» leaves
+    them as they are."""
+    writes: bool
+    """Whether it can be corrected or forgotten now."""
 
     @property
     def memory(self) -> Memory:
@@ -190,7 +211,8 @@ class Book:
         self._files = files
         self._ids = ids
         self._has_a_key = has_a_key
-        self._writes = writes
+        self._refuses = None if writes else Refusal.CANNOT_WRITE
+        """Why ELA does not write in the files, until it is asked again; ``None`` where it does."""
         self._held = Held(state)
         self._gone = False
         self._taken_up = False
@@ -218,6 +240,10 @@ class Book:
         return book
 
     # What there is -------------------------------------------------------------------------------
+
+    @property
+    def _writes(self) -> bool:
+        return self._refuses is None
 
     @property
     def gone(self) -> bool:
@@ -250,7 +276,7 @@ class Book:
             stopped=settled.stopped,
             absent=settled.absent,
             elsewhere=settled.elsewhere,
-            writes=self._writes,
+            refuses=self._refuses,
         )
 
     def topic(self, identifier: str, now: datetime) -> tuple[TopicSeen, tuple[Item, ...]]:
@@ -266,16 +292,23 @@ class Book:
         forget."""
         self.look(now)
         item = self._item(identifier)
-        alike = self.search(item.memory.phrase, archive=True, most=MOST_ALIKE + 1)
-        return One(item, tuple(one for one in alike if one != item)[:MOST_ALIKE])
+        others = self._found(item.memory.phrase, MOST_ALIKE, archive=True, but=identifier)
+        topics = (*self._settled.topics, *self._settled.away)
+        return One(item, others, named_by(item.memory, topics), self._writes)
 
-    def search(self, words: str, *, archive: bool, most: int = MOST_FOUND) -> tuple[Item, ...]:
+    def search(self, words: str, *, archive: bool) -> Found:
         """What has one of the words, as of the last look; the archive only when it is asked."""
+        return self._found(words, MOST_FOUND, archive=archive)
+
+    def _found(self, words: str, most: int, *, archive: bool, but: str | None = None) -> Found:
+        used = [one.id for one in self._held.used.find(words) if one.id != but]
+        over = [one.id for one in self._held.archive.find(words) if one.id != but and archive]
         where = {one.memory.id: one for one in self._items()}
-        found = list(self._held.used.find(words, most))
-        if archive:
-            found += self._held.archive.find(words, most)
-        return tuple(where[one.id] for one in found[:most])
+        return Found(
+            tuple(where[one] for one in (*used[:most], *over[:most])),
+            more=len(used[most:]),
+            more_archived=len(over[most:]),
+        )
 
     # The gestures --------------------------------------------------------------------------------
 
@@ -343,7 +376,8 @@ class Book:
                 raise MemoryRefused(Refusal.WORDS_GONE)
         if self._gone:
             self._files.make()
-            self._writes, self._gone = self._files.can_exchange(), False
+            self._refuses, self._gone = Refusal.CANNOT_WRITE, False
+            self._ask_the_disk()
         self._can_write()
         self._settle(now, back=ids)
 
@@ -351,13 +385,13 @@ class Book:
         """A disk that could not exchange two files may only have been full: who looks at the memory
         or does something is told how it is now."""
         if not (self._writes or self._gone) and self._files.can_exchange():
-            self._writes, self._held.stamps = True, {}
+            self._refuses, self._held.stamps = None, {}
 
     def _can_write(self) -> None:
         if self._gone:
             raise MemoryRefused(Refusal.FOLDER_GONE)
-        if not self._writes:
-            raise MemoryRefused(Refusal.CANNOT_WRITE)
+        if self._refuses is not None:
+            raise MemoryRefused(self._refuses)
 
     @staticmethod
     def _is_the_one(memory: Memory, seen: str | None) -> None:
@@ -432,7 +466,7 @@ class Book:
                 occupied=occupied,
             )
             self._still = False
-            if plan.renames or plan.writes or plan.state != held.state:
+            if plan.writes or plan.state != held.state:
                 if self._written(plan, now, occupied):
                     self._remember(plan)  # what it says next may be an old save, over this one
                     change, back, late = None, (), None
@@ -511,7 +545,7 @@ class Book:
             Absent(one, held.last[one].phrase if one in held.last else None, True, None)
             for one in sorted(held.state.known)
         )
-        held.settled = Settled((), (), held.state, absent=absent)
+        held.settled = Settled((), held.state, absent=absent)
         self._find_again()
 
     def _is(self, plan: Settled) -> None:
@@ -539,11 +573,6 @@ class Book:
         """Do what the plan says, the state last; ``False`` when somebody was writing too, and it
         starts again from what there is. A name that was taken goes in ``occupied``: if what has it
         is not a file ELA sees there, the next plan does without."""
-        for old, new in plan.renames:
-            if not self._files.rename(old, new):
-                occupied.add(new)
-        if plan.renames:
-            return False
         for one in plan.writes:
             if one.over is not None:
                 if not self._put_in_place(one.file, one.data, one.over, now):
@@ -607,13 +636,6 @@ class Book:
     def _forget(self, ids: Collection[str]) -> None:
         held = self._held
         gone = set(ids)
-        topics = (*self._settled.topics, *self._settled.away)
-        names: dict[str, None] = dict.fromkeys(held.state.to_rename)
-        for one in ids:
-            if one in held.last:
-                names |= dict.fromkeys(topics_named_by(held.last[one], topics))
-            if one in held.state.missing:
-                names |= dict.fromkeys(held.state.missing[one].names)
         state = held.state
         self._write_state(
             replace(
@@ -621,13 +643,6 @@ class Book:
                 forgotten=state.forgotten | gone,
                 known={one: known for one, known in state.known.items() if one not in gone},
                 missing={one: left for one, left in state.missing.items() if one not in gone},
-                topics={
-                    one: replace(topic, file=neutral(one, topic.file))
-                    if one in names and topic.file not in held.pages
-                    else topic
-                    for one, topic in state.topics.items()
-                },
-                to_rename=tuple(names),
             )
         )
         for one in ids:
@@ -638,10 +653,8 @@ class Book:
                 if isinstance(one, Entry) and one.id in gone
                 else one
                 for one in page.parts or ()
-                if not (isinstance(one, Head) and topic in names)
             )
-            file = neutral(topic, page.file) if topic in names else page.file
-            held.leaves[topic] = replace(page, file=file, parts=kept)
+            held.leaves[topic] = replace(page, parts=kept)
         self._still = False
 
     # What came out -------------------------------------------------------------------------------
@@ -742,7 +755,7 @@ class Book:
 
     @property
     def _settled(self) -> Settled:
-        return self._held.settled or Settled((), (), self._held.state)
+        return self._held.settled or Settled((), self._held.state)
 
     def _items(self) -> Sequence[Item]:
         return self._settled.items

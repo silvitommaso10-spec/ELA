@@ -28,6 +28,7 @@ from ela.api.schemas import (
     MemoryFolderOut,
     MemoryForgetIn,
     MemoryForgottenOut,
+    MemoryFoundOut,
     MemoryItemOut,
     MemoryOneOut,
     MemoryOut,
@@ -39,7 +40,7 @@ from ela.api.schemas import (
     MemoryWhereOut,
 )
 from ela.api.security import from_this_machine
-from ela.memory import Forgotten, Item, MemoryRefused, Refusal, Shown, TopicSeen
+from ela.memory import Forgotten, Found, Item, MemoryRefused, Refusal, Shown, TopicSeen
 from ela.ports import NotFoundError
 
 __all__ = [
@@ -89,11 +90,13 @@ def _only_here(request: Request) -> None:
 
 @router.get("/memory")
 async def the_memory(ela: ElaDep) -> MemoryOut:
-    """The memory from above; and, where it is not open, why."""
+    """The memory from above; and, where it is not open or ELA only reads it, why."""
     found = await ela.memory.overview()
     standing, why = ela.memory.standing, ela.memory.why
     if found is None:
         return MemoryOut(standing=standing, why=why, one_place=memory_words.ONE_PLACE)
+    if why is None and found.refuses is not None:
+        why = str(MemoryRefused(found.refuses))
     return MemoryOut(
         standing=standing,
         why=why,
@@ -106,7 +109,13 @@ async def the_memory(ela: ElaDep) -> MemoryOut:
         strange=tuple(_shown(one) for one in found.strange),
         stopped=tuple(_shown(one) for one in found.stopped),
         absent=tuple(
-            MemoryAbsentOut(id=one.id, phrase=one.phrase, asks=one.asks, forgets_at=one.forgets_at)
+            MemoryAbsentOut(
+                id=one.id,
+                phrase=one.phrase,
+                asks=one.asks,
+                forgets_at=one.forgets_at,
+                named=one.named,
+            )
             for one in found.absent
         ),
         elsewhere=tuple(MemoryPlaceOut(id=one.id, file=one.file) for one in found.elsewhere),
@@ -127,14 +136,18 @@ async def one_memory(memory: MemoryId, ela: ElaDep) -> MemoryOneOut:
     with _asked(memory):
         found = await ela.memory.one(memory)
     return MemoryOneOut(
-        **dict(_item(found.item)), seen=found.seen, others=tuple(map(_item, found.others))
+        **dict(_item(found.item)),
+        seen=found.seen,
+        others=_found(found.others),
+        named=found.named,
+        writes=found.writes,
     )
 
 
 @router.post("/memory/search")
-async def search(body: MemorySearchIn, ela: ElaDep) -> tuple[MemoryItemOut, ...]:
+async def search(body: MemorySearchIn, ela: ElaDep) -> MemoryFoundOut:
     """What has one of the words; the archive only when it is asked."""
-    return tuple(map(_item, await ela.memory.search(body.words, archive=body.archive)))
+    return _found(await ela.memory.search(body.words, archive=body.archive))
 
 
 # The gestures -----------------------------------------------------------------------------------
@@ -202,6 +215,12 @@ def _item(one: Item) -> MemoryItemOut:
         by_file=one.by_file,
         archived=one.archived,
         topic=MemoryWhereOut(id=one.topic, name=one.name, file=one.file),
+    )
+
+
+def _found(found: Found) -> MemoryFoundOut:
+    return MemoryFoundOut(
+        items=tuple(map(_item, found.items)), more=found.more, more_archived=found.more_archived
     )
 
 

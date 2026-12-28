@@ -17,7 +17,7 @@ from functools import partial
 from pathlib import Path
 from typing import Final
 
-from ela.memory.book import Book, Forgotten, One, Overview, born
+from ela.memory.book import Book, Forgotten, Found, One, Overview, born
 from ela.memory.hand import Item, TopicSeen
 from ela.memory.model import MemoryRefused, Refusal
 from ela.memory.state import STATE
@@ -140,7 +140,7 @@ class MemoryRoom:
     async def one(self, identifier: str) -> One:
         return await self._gesture(lambda book, now: book.one(identifier, now))
 
-    async def search(self, words: str, *, archive: bool) -> tuple[Item, ...]:
+    async def search(self, words: str, *, archive: bool) -> Found:
         return await self._gesture(lambda book, _: book.search(words, archive=archive))
 
     # The gestures --------------------------------------------------------------------------------

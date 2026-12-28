@@ -77,8 +77,9 @@ class Index:
                 for root in counted:
                     self._where[root].add(identifier)
 
-    def find(self, words: str, most: int) -> tuple[Memory, ...]:
-        """The memories that have at least one of the words, the ones that say most first."""
+    def find(self, words: str) -> tuple[Memory, ...]:
+        """The memories that have at least one of the words, the ones that say most first: every
+        one, and who shows them says how many it leaves out."""
         scores: defaultdict[str, float] = defaultdict(float)
         total = len(self.held)
         mean = sum(map(Counter.total, self._roots.values())) / max(total, 1)
@@ -93,4 +94,4 @@ class Index:
                 many = counted[root]
                 scores[identifier] += rare * many * (_FREQUENT + 1) / (many + _FREQUENT * long)
         ranked = sorted(scores, key=lambda one: (-scores[one], one))
-        return tuple(self.held[one] for one in ranked[:most])
+        return tuple(self.held[one] for one in ranked)

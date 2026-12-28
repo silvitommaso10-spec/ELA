@@ -2,7 +2,7 @@
 
 Ids, dates, numbers and prints: **no phrase**. A print answers one question — is this the phrase of
 before? — and only to who has the key of that memory, which is a memory's own and goes with it when
-it is forgotten. The names of the files are here, and a name is a word: who forgets renames.
+it is forgotten. The names of the files are here, as the person gave them.
 """
 
 from __future__ import annotations
@@ -120,12 +120,10 @@ class Known:
 
 @dataclass(frozen=True, slots=True)
 class Missing:
-    """A memory whose block is nowhere: since when, whether to ask, and which topics have one of its
-    words in their name."""
+    """A memory whose block is nowhere: since when, and whether to ask."""
 
     since: datetime
     asks: bool
-    names: tuple[str, ...] = ()
 
 
 @dataclass(frozen=True, slots=True)
@@ -138,8 +136,6 @@ class State:
     known: Mapping[str, Known] = field(default_factory=dict)
     topics: Mapping[str, Topic] = field(default_factory=dict)
     missing: Mapping[str, Missing] = field(default_factory=dict)
-    to_rename: tuple[str, ...] = ()
-    """The topics whose name has a word of something forgotten, until they have another."""
 
     @property
     def data(self) -> bytes:
@@ -168,14 +164,9 @@ class State:
                 for one, topic in sorted(self.topics.items())
             },
             "missing": {
-                one: {
-                    "since": missing.since.isoformat(),
-                    "asks": missing.asks,
-                    "names": missing.names,
-                }
+                one: {"since": missing.since.isoformat(), "asks": missing.asks}
                 for one, missing in sorted(self.missing.items())
             },
-            "rename": self.to_rename,
         }
         return (json.dumps(written, ensure_ascii=False, indent=1) + "\n").encode()
 
@@ -194,13 +185,10 @@ class State:
                 },
                 missing={
                     one: Missing(
-                        datetime.fromisoformat(missing.text("since")),
-                        missing.flag("asks"),
-                        missing.texts("names"),
+                        datetime.fromisoformat(missing.text("since")), missing.flag("asks")
                     )
                     for one, missing in read.fields("missing")
                 },
-                to_rename=read.texts("rename"),
             )
         except (ValueError, KeyError, TypeError, RecursionError) as wrong:
             raise StateUnreadable from wrong

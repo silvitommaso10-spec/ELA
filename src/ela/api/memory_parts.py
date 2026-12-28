@@ -7,7 +7,7 @@ takes the surface and what a route answered; nothing here is given ELA, and noth
 
 from __future__ import annotations
 
-from collections.abc import Iterable, Mapping
+from collections.abc import Collection, Iterable, Mapping
 from types import MappingProxyType
 from typing import Any, Final
 
@@ -15,8 +15,10 @@ from ela.api import memory_words, pages
 from ela.api.project_parts import NOTHING, pair, theirs
 from ela.api.schemas import (
     MemoryAbsentIn,
+    MemoryAbsentOut,
     MemoryCorrectIn,
     MemoryForgetIn,
+    MemoryFoundOut,
     MemoryItemOut,
     MemoryOneOut,
     MemoryOut,
@@ -65,7 +67,9 @@ def whole(here: str, found: MemoryOut) -> Mapping[str, Any]:
             "title": memory_words.STANDS[found.standing],
             "why": NOTHING
             if found.why is None
-            else pages.fragment(here, "notice", text=_sentence(found.why)),
+            else pages.fragment(
+                here, "notice", text=memory_words.why_said(found.standing, found.why)
+            ),
             "counts": pages.joined(pair(here, *one) for one in memory_words.counts(found)),
             "one_place": found.one_place,
             "absent": _absent(here, found),
@@ -86,48 +90,73 @@ def whole(here: str, found: MemoryOut) -> Mapping[str, Any]:
     )
 
 
-def _sentence(said: str) -> str:
-    return f"{said[:1].upper()}{said[1:]}."
-
-
 def _absent(here: str, found: MemoryOut) -> pages.Markup:
-    """What is missing from the files, with the two answers. Nothing for none."""
-    if not found.absent:
+    """What is missing from the files: **what ELA forgets by itself and what it asks about are two
+    things**, each with its two answers. Where ELA cannot write there is no answer to give."""
+    if not found.writes:
+        return _missing(here, memory_words.WAITS, found.absent, answers=False)
+    going = [one for one in found.absent if one.forgets_at is not None]
+    asking = [one for one in found.absent if one.forgets_at is None]
+    return pages.joined(
+        (
+            _missing(here, memory_words.TAKEN_AWAY, going, answers=True),
+            _missing(here, memory_words.MAY_BE_AN_ERROR, asking, answers=True),
+        )
+    )
+
+
+def _missing(
+    here: str, until: str, absent: Collection[MemoryAbsentOut], *, answers: bool
+) -> pages.Markup:
+    """Some of what is missing, and what happens if nobody answers. Nothing for none."""
+    if not absent:
         return NOTHING
+    ids = " ".join(one.id for one in absent)
     return pages.fragment(
         here,
         "memory-absent",
-        ids=" ".join(one.id for one in found.absent),
-        until=memory_words.waits_until(found.absent),
-        phrases=theirs(
-            here,
-            "Che cosa manca",
-            "\n".join(one.phrase or memory_words.NO_WORDS for one in found.absent),
-        ),
+        until=until,
+        gone=pages.joined(_gone(here, one) for one in absent),
+        answers=pages.fragment(here, "memory-answers", ids=ids) if answers else NOTHING,
+    )
+
+
+def _gone(here: str, one: MemoryAbsentOut) -> pages.Markup:
+    """One that is missing, with what is true of it and of no other: its hour, and the names that
+    have a word of it."""
+    said = [memory_words.ends_said(one.forgets_at)] if one.forgets_at is not None else []
+    if one.named:
+        said.append(memory_words.named_said(one.named))
+    return pages.fragment(
+        here,
+        "memory-gone",
+        phrase=visible(one.phrase or memory_words.NO_WORDS, lines=False),
+        said=_lines(here, said),
+    )
+
+
+def _lines(here: str, said: Iterable[str]) -> pages.Markup:
+    return pages.joined(
+        pages.fragment(here, "project-line", text=visible(one, lines=False)) for one in said
     )
 
 
 def _unused(here: str, found: MemoryOut) -> pages.Markup:
     """The places ELA does not use, by file and by line: the words stay in the file."""
-    places = [_place(here, one) for one in (*found.strange, *found.stopped)]
-    places += [
-        pages.fragment(
-            here,
-            "project-line",
-            text=visible(memory_words.elsewhere_said(one), lines=False),
-        )
-        for one in found.elsewhere
-    ]
+    places = [_place(here, one, found.writes) for one in (*found.strange, *found.stopped)]
+    places += [_lines(here, [memory_words.elsewhere_said(one)]) for one in found.elsewhere]
     if not places:
         return NOTHING
     return pages.fragment(here, "memory-unused", places=pages.joined(places))
 
 
-def _place(here: str, one: MemoryShownOut) -> pages.Markup:
-    said = visible(memory_words.shown_said(one), lines=False)
-    if one.id is None:
-        return pages.fragment(here, "project-line", text=said)
-    return pages.fragment(here, "memory-lost", text=said, id=one.id)
+def _place(here: str, one: MemoryShownOut, writes: bool) -> pages.Markup:
+    """Where it is a correction ELA has not the words of, and it can write: with a place to say it
+    again."""
+    said = memory_words.shown_said(one)
+    if one.id is None or not writes:
+        return _lines(here, [said])
+    return pages.fragment(here, "memory-lost", text=visible(said, lines=False), id=one.id)
 
 
 def of_a_topic(here: str, found: MemoryTopicPage) -> Mapping[str, Any]:
@@ -140,34 +169,58 @@ def of_a_topic(here: str, found: MemoryTopicPage) -> Mapping[str, Any]:
     )
 
 
-def found_by(here: str, words: str, items: Iterable[MemoryItemOut]) -> Mapping[str, Any]:
+def found_by(here: str, words: str, found: MemoryFoundOut) -> Mapping[str, Any]:
     return MappingProxyType(
         {
             "words": visible(words, lines=False),
-            "rows": rows(here, items, memory_words.NOTHING_FOUND),
+            "rows": rows(here, found.items, memory_words.NOTHING_FOUND),
+            "more": _more(here, found),
         }
     )
 
 
+def _more(here: str, found: MemoryFoundOut) -> pages.Markup:
+    """How many have the words and are not in the page. Nothing for none."""
+    if not (found.more or found.more_archived):
+        return NOTHING
+    return _lines(here, [memory_words.more_said(found.more, found.more_archived)])
+
+
 def one(here: str, found: MemoryOneOut) -> Mapping[str, Any]:
     """The page of a memory: what, why, how sure, when, how long; the others with its words; and
-    the two gestures, with what «dimentica» does not reach beside the button."""
+    the two gestures, where ELA can write."""
     return MappingProxyType(
         {
-            "id": found.id,
-            "seen": found.seen,
             "phrase": theirs(here, "Che cosa ricorda", found.phrase),
             "facts": pages.joined(
                 pair(here, name, visible(said, lines=False))
                 for name, said in memory_words.facts(found)
             ),
             "others": NOTHING
-            if not found.others
-            else pages.fragment(here, "memory-others", rows=rows(here, found.others, "")),
-            "reach": pages.joined(
-                pages.fragment(here, "project-line", text=one) for one in memory_words.OUT_OF_REACH
+            if not found.others.items
+            else pages.fragment(
+                here,
+                "memory-others",
+                rows=rows(here, found.others.items, ""),
+                more=_more(here, found.others),
             ),
+            "gestures": _gestures(here, found)
+            if found.writes
+            else pages.fragment(here, "notice", text=memory_words.NOT_NOW),
         }
+    )
+
+
+def _gestures(here: str, found: MemoryOneOut) -> pages.Markup:
+    """Correct and forget, with what «dimentica» does not reach beside its button: a name that has
+    a word of this memory comes first."""
+    named = [memory_words.named_said(found.named)] if found.named else []
+    return pages.fragment(
+        here,
+        "memory-gestures",
+        id=found.id,
+        seen=found.seen,
+        reach=_lines(here, (*named, *memory_words.OUT_OF_REACH)),
     )
 
 

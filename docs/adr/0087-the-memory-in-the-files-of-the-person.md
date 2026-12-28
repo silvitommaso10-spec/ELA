@@ -100,8 +100,13 @@ stesso caso, e il giro si rifà.
 
 È l'eccezione all'ordine di sopra: l'id dimenticato si scrive **per primo**, e a ogni giro ELA toglie ogni blocco che ne porta uno. Non c'è un elenco di
 lavori a metà: una caduta in qualunque passo lascia un blocco con un id dimenticato, e il giro dopo lo toglie. Vanno via anche la chiave, le impronte, il
-posto nell'indice, il file uscito; un argomento che ha una sua parola nel nome cambia nome, tranne i sette che ELA fa nascere. **I dimenticati non si
-potano mai**, e un id nuovo si confronta anche con loro. Restano fuori dalla portata le copie fatte a mano e ciò che è già uscito: la vista lo scrive.
+posto nell'indice, il file uscito. **I dimenticati non si potano mai**, e un id nuovo si confronta anche con loro. Restano fuori dalla portata le copie
+fatte a mano e ciò che è già uscito: la vista lo scrive.
+
+**Il nome di un file è di chi l'ha dato.** ELA non cambia quello di un argomento che ha una parola del ricordo dentro: la parola può essere comune, e chi ha
+quel file aperto lo salverebbe con il nome di prima, accanto a quello nuovo, con in uso tutte e due le versioni di una frase. **Lo dice** di ogni nome,
+tranne i sette che ELA fa nascere: nella pagina del ricordo e in `ela memory forget` prima del gesto, nella vista accanto a un blocco tolto dal file. Il
+cambio di nome torna quando un argomento lo creerà ELA: allora lo stato dirà chi ha dato il nome.
 
 ### 6. I segreti
 
@@ -121,9 +126,13 @@ Console, telefono e Terminale vedono e fanno le stesse cose. Solo «Apri la cart
 frattempo, ELA lo mostra di nuovo. Così per ciò che manca: la risposta vale per i ricordi mostrati che mancano ancora, e non per uno sparito dopo. La
 ricerca e una correzione viaggiano nel corpo della richiesta, e in un indirizzo c'è al più un id.
 
+**Ognuna dice ciò che non si vede.** Ciò che ELA dimenticherà da sé e ciò per cui chiede sono due gruppi, ognuno con la sua frase e la sua risposta, e l'ora
+sta accanto al ricordo a cui vale. Dove ELA legge e non scrive lo dice, con la ragione, e i gesti che verrebbero rifiutati non ci sono. Una ricerca mostra al
+più venti ricordi in uso e, se è chiesto, al più venti dell'archivio, e dice quanti altri ce ne sono; così gli altri con le stesse parole, otto e otto.
+
 | Metodo | Percorso | Che cosa fa |
 |---|---|---|
-| `GET` | `/memory` | la memoria dall'alto: se c'è, gli argomenti, quanti ricordi, che cosa manca, che cosa ELA non usa |
+| `GET` | `/memory` | la memoria dall'alto: se c'è, se ELA ci scrive, gli argomenti, quanti ricordi, che cosa manca, che cosa ELA non usa |
 | `GET` | `/memory/topics/{topic}` | i ricordi di un argomento |
 | `GET` | `/memory/items/{memory}` | un ricordo, e gli altri con le stesse parole |
 | `POST` | `/memory/search` | cerca, anche nell'archivio se chiesto |
@@ -218,8 +227,9 @@ middleware **sei**. **`ela.memory` è il diciottesimo di `CRITICAL_PACKAGES`**.
 ### Ciò che questo ADR dichiara e non risolve
 
 - **Un programma che gira con il nome della persona può scrivere nei file**, e ELA non lo distingue da lei. La vista dice quali ricordi vengono dai file.
-- **Un editor rimasto aperto può riportare ciò che non ha un id.** Una riga scritta a mano e dimenticata prima di avere il suo id è, per ELA, una riga nuova. Un
-  argomento che ha cambiato nome torna con il nome di prima se l'editor lo salva lì.
+- **Un editor rimasto aperto può riportare ciò che non ha un id.** Una riga scritta a mano e dimenticata prima di avere il suo id è, per ELA, una riga nuova.
+- **Il nome che la persona ha dato a un file resta dopo un «dimentica»**, anche nel nome dell'argomento e in `.stato.json`. ELA lo dice prima; di un blocco
+  tolto dal file mentre era spenta non ha più le parole, e non lo sa dire.
 - **Un salvataggio vecchio arrivato mentre ELA era spenta** riporta le righe sotto una frase com'erano. ELA riconosce che sono di prima, ma non ha più quelle
   giuste: nel dubbio il ricordo è delicato, e il resto vale com'è scritto. Per la frase, invece, lo dice e chiede.
 - **Un file con un nome più lungo di 200 byte ELA non lo legge**: i nomi che dà mentre scrive sono più lunghi, e il disco li rifiuterebbe. La vista chiede di

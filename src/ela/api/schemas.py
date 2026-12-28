@@ -2539,12 +2539,13 @@ class MemoryShownOut(BaseModel):
 class MemoryAbsentOut(BaseModel):
     """A memory whose block is not in the files any more. ``asks`` where it may be a mistake, and
     ELA waits to be told; else ``forgets_at`` is when it is forgotten. ``phrase`` is ``None`` for
-    one ELA has not the words of any more."""
+    one ELA has not the words of any more; ``named`` are the files whose name has a word of it."""
 
     id: str
     phrase: str | None
     asks: bool
     forgets_at: datetime | None
+    named: tuple[str, ...]
 
 
 class MemoryPlaceOut(BaseModel):
@@ -2555,7 +2556,8 @@ class MemoryPlaceOut(BaseModel):
 
 
 class MemoryOut(BaseModel):
-    """The memory from above (M15.4 §11). ``why`` says why it is not open, where it is not."""
+    """The memory from above (M15.4 §11). ``why`` says why it is not open, where it is not; and,
+    where it is and ELA only reads — ``writes`` is ``False`` —, why it does not write."""
 
     standing: Standing
     why: str | None
@@ -2592,12 +2594,24 @@ class MemoryItemOut(BaseModel):
     topic: MemoryWhereOut
 
 
+class MemoryFoundOut(BaseModel):
+    """What has the words: the first of what is in use, then the first of what is in the archive,
+    and how many more there are of each."""
+
+    items: tuple[MemoryItemOut, ...]
+    more: int
+    more_archived: int
+
+
 class MemoryOneOut(MemoryItemOut):
-    """One memory by itself: ``seen`` is what a gesture on it gives back, and ``others`` are those
-    with its words."""
+    """One memory by itself: ``seen`` is what a gesture on it gives back, ``others`` are those with
+    its words, ``named`` the files whose name has one of them — the person gave it, and it stays —,
+    and ``writes`` whether ELA can correct it or forget it now."""
 
     seen: str
-    others: tuple[MemoryItemOut, ...]
+    others: MemoryFoundOut
+    named: tuple[str, ...]
+    writes: bool
 
 
 class MemoryTopicPage(BaseModel):

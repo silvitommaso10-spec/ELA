@@ -614,7 +614,7 @@ async def test_where_ela_cannot_write_it_is_said_and_nothing_that_would_be_refus
             home = await browser.get(f"{surface}/memory")
             assert reason in _said(home) and memory_words.READS_ONLY in _said(home)
             assert _presses(home, surface) == {"search", *folder}
-            assert memory_words.MAY_BE_AN_ERROR in _said(home)
+            assert memory_words.WAITS in _said(home)
             page = await browser.get(f"{surface}/memory/one", params={"id": milan})
             assert _presses(page, surface) == set()
             assert memory_words.NOT_NOW in _said(page)
