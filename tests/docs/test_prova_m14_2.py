@@ -42,11 +42,13 @@ from ela.permissions.capabilities import DEFAULT_NOTES_SCOPE, production_catalog
 from tests.api.test_planning import WORST
 from tests.composition.support import _only_the_declared_environment  # noqa: F401 — the fixture
 from tests.docs.real_planning import Real, Recorded, changed, record
+from tests.domain.examples import OPUS_5_5_ID
 from tests.executive.planning import NOTE_BODY, NOTE_PATH
 
 ROOT = Path(__file__).resolve().parents[2]
 SCRIPT = ROOT / "scripts" / "prova_m14_2.py"
 PLACEHOLDER = re.compile(r"<[^>\s][^>]*>")
+OPUS_5_6 = "claude-opus-5-6"
 
 
 SIBLINGS = ("prova_m6_3c", "prova_m14_1")
@@ -109,6 +111,60 @@ def lines_of(kind: str) -> list[tuple[int, str]]:
         if block.kind == kind
         for line in block.lines
     ]
+
+
+# ----------------------------------------------------------------------------------------
+# The proof is a record: it stops before anything (M14.8, decision 24)
+# ----------------------------------------------------------------------------------------
+
+
+def never(*_: object, **__: object) -> Any:
+    raise AssertionError("the proof went past the check of its model")
+
+
+def test_a_section_that_names_a_model_the_list_has_not_stops_before_anything(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """Decision 24 of M14.8: §24 names Opus 5.5 in its ``chiamata`` lines, and ``MODELS`` no longer
+    has it. ``main()`` stops before the world is asked anything — no call, no file — and says that
+    the proof is the record of 2026-10-08. Derived from the section and the list, not from a flag:
+    the section as it stands is the case."""
+    module = script()
+    monkeypatch.setattr(module, "preconditions", never)
+    monkeypatch.setattr(module.base, "Api", never)
+    out = tmp_path / "prova.txt"
+
+    code = module.main(["--out", str(out)], ask=never)
+
+    printed = capsys.readouterr().out
+    assert code == 1
+    assert OPUS_5_5_ID in printed
+    assert "la registrazione del 2026-10-08" in printed
+    assert not out.exists()
+
+
+def test_a_section_with_the_model_of_today_goes_on_to_the_world(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    """The other value: the section with the model of today goes on, to the check of step 1."""
+    module = script()
+    today = tmp_path / "GETTING_STARTED.md"
+    today.write_text(guide().replace(OPUS_5_5_ID, OPUS_5_6), encoding="utf-8")
+    monkeypatch.setattr(module, "GUIDE", today)
+    asked: list[object] = []
+
+    def the_world(report: object, calls: int) -> bool:
+        asked.append((report, calls))
+        return False
+
+    monkeypatch.setattr(module, "preconditions", the_world)
+    out = tmp_path / "prova.txt"
+
+    module.main(["--out", str(out)], ask=never)
+
+    ((_, calls),) = asked  # type: ignore[misc]
+    assert calls == 4
+    assert out.exists()
 
 
 # ----------------------------------------------------------------------------------------

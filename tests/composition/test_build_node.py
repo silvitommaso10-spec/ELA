@@ -75,7 +75,7 @@ from ela.tools.fs import ELA_S_OWN
 from ela.tools.settings import VoiceSettings
 from tests import machines
 from tests.composition.places_at_every_use import every_use_refuses
-from tests.domain.examples import HAIKU_4_5_ID
+from tests.domain.examples import HAIKU_4_5_ID, OPUS_5_5_ID, SONNET_5_5_ID
 
 
 def config(directory: Path, **sections: object) -> NodeConfig:
@@ -203,12 +203,14 @@ def test_a_routing_table_it_cannot_use_stops_it_with_the_variable_named(tmp_path
         )
 
 
+@pytest.mark.parametrize("gone", [HAIKU_4_5_ID, OPUS_5_5_ID, SONNET_5_5_ID])
 def test_a_route_whose_profile_no_model_answers_stops_it_naming_what_exists(
-    tmp_path: Path,
+    tmp_path: Path, gone: str
 ) -> None:
-    """M14.6b, decisions 7 and 21: the same check as the Core's, with the same function — a node
-    whose ``.env`` still pins the id of Haiku 4.5 stops at startup, not at every call."""
-    pinned = Route(providers=(PROVIDER_NAME,), profile=HAIKU_4_5_ID)
+    """M14.6b, decisions 7 and 21, and M14.8: the same check as the Core's, with the same function —
+    a node whose ``.env`` still pins the id of a model that left stops at startup, not at every
+    call."""
+    pinned = Route(providers=(PROVIDER_NAME,), profile=gone)
     for routing, start in (
         (
             RoutingSettings(model_routes={"routine": pinned}),
@@ -223,7 +225,7 @@ def test_a_route_whose_profile_no_model_answers_stops_it_naming_what_exists(
             build_node(config(tmp_path, routing=routing), speech=FakeSpeech())
 
         message = str(raised.value)
-        assert message.startswith(f"{start} {HAIKU_4_5_ID!r}, which no model answers.")
+        assert message.startswith(f"{start} {gone!r}, which no model answers.")
         assert (
             f"The profiles are {', '.join(sorted(PROFILES))}; "
             f"the model ids are {', '.join(sorted(MODELS))}." in message

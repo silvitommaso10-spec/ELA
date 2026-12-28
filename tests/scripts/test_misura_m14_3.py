@@ -36,6 +36,10 @@ def script() -> ModuleType:
     return module
 
 
+def never(*_: object, **__: object) -> Any:
+    raise AssertionError("the measure went past the check of its models")
+
+
 def call(**fields: Any) -> Any:
     found = script().Call(1, "run", "POST", "/v1/messages", 0.0)
     for name, value in {"forwarded": True, "complete": True, **fields}.items():
@@ -45,6 +49,51 @@ def call(**fields: Any) -> Any:
 
 def world(**fields: Any) -> Any:
     return script().World(token="t" * 43, key="k" * 40, upstream="u", browser=None, **fields)
+
+
+# --- the measure is a record: no real call goes out (M14.8, decision 24) -------------------------
+
+
+def test_the_measure_stops_before_anything_when_the_list_has_not_its_models(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """The measure calls the real API outside ELA's ledger, with the ids of 2026-10-08: ``MODELS``
+    has neither Haiku 4.5 nor Sonnet 5.5 any more. ``main()`` stops before the key is read, before
+    the file is opened and before a call, and names them."""
+    module = script()
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.setattr(module, "measure", never)
+    monkeypatch.setattr(module, "read_key", never)
+    out = tmp_path / "misura.txt"
+
+    code = module.main(["--out", str(out)])
+
+    printed = capsys.readouterr().out
+    assert code == 1
+    assert HAIKU in printed and SONNET in printed
+    assert "la registrazione del 2026-10-08" in printed
+    assert not out.exists()
+
+
+@pytest.mark.parametrize("flag", ["--a-secco", "--solo-sonde"])
+def test_what_calls_no_model_still_runs(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, flag: str
+) -> None:
+    """The other value: a fake model and the probes spend nothing, and they go on."""
+    module = script()
+    monkeypatch.chdir(tmp_path)
+    asked: list[str] = []
+
+    async def the_measure(out: object, mode: str) -> int:
+        asked.append(mode)
+        return 0
+
+    monkeypatch.setattr(module, "measure", the_measure)
+    out = tmp_path / "misura.txt"
+
+    assert module.main([flag, "--out", str(out)]) == 0
+    assert asked == [flag.removeprefix("--").removeprefix("solo-")]
+    assert out.exists()
 
 
 # --- the price list ------------------------------------------------------------------------------

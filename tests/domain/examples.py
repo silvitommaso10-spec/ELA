@@ -183,6 +183,11 @@ somebody pinned in a real ``.env`` — and, since M14.6b (2026-11-11), no model 
 it is a hint that names nothing, like any other. Written here once, as a fact of the world and not
 as a model of the list; ``tests/providers/test_pricing.py`` asserts that it is not in the list."""
 
+OPUS_5_5_ID: Final = "claude-opus-5-5"
+SONNET_5_5_ID: Final = "claude-sonnet-5-5"
+"""The ids of Opus 5.5 and Sonnet 5.5 as the world still writes them, and since M14.8 (2026-12-28,
+ADR 0086) no models of ELA's list: like the id of Haiku 4.5 above, written here once."""
+
 RESERVATION: Final = Reservation(
     task_id=TASK_ID,
     step_id=STEP_ID,
