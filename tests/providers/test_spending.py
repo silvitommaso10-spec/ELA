@@ -31,10 +31,10 @@ from ela.providers.anthropic.errors import ORGANIZATION_LIMIT_PREFIX, WORKSPACE_
 from ela.providers.anthropic.models import (
     HAIKU_5_5,
     MODELS,
-    OPUS_5_5,
+    OPUS_5_6,
     PROFILES,
     SMALLEST_OUTPUT_TOKENS,
-    SONNET_5_5,
+    SONNET_5_6,
 )
 from tests.providers.support import (
     Sleeper,
@@ -64,7 +64,7 @@ async def test_the_worst_case_of_a_plain_request() -> None:
     assert bound == WorstCase(
         amount=Decimal("2.032768"),
         currency="USD",
-        model=SONNET_5_5,
+        model=SONNET_5_6,
         input_tokens=1_000_000 - 4_096,
         output_tokens=4_096,
     )
@@ -74,8 +74,8 @@ async def test_the_worst_case_of_a_plain_request() -> None:
 @pytest.mark.parametrize(
     ("hint", "model", "amount"),
     [
-        ("planning", OPUS_5_5, Decimal("4.065536")),
-        ("balanced", SONNET_5_5, Decimal("2.032768")),
+        ("planning", OPUS_5_6, Decimal("4.065536")),
+        ("balanced", SONNET_5_6, Decimal("2.032768")),
         ("routine", HAIKU_5_5, Decimal("0.508192")),
         (HAIKU_5_5, HAIKU_5_5, Decimal("0.508192")),
     ],

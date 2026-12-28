@@ -18,7 +18,7 @@ from uuid import UUID
 import pytest
 
 from ela.domain import ExecutionStatus, TaskId
-from ela.providers.anthropic.models import HAIKU_5_5, SONNET_5_5
+from ela.providers.anthropic.models import HAIKU_5_5, SONNET_5_6
 from tests.api.guided import Guided, Script, approve, guided, planned, question, run
 
 ANOTHER_ROUTE = json.dumps({"browsing": {"providers": ["anthropic"], "profile": "balanced"}})
@@ -50,11 +50,11 @@ async def test_a_second_ela_with_another_route_launches_nothing_and_frees_the_mo
     (reserved,) = [row for row in rows if row.status is ExecutionStatus.STARTED]  # type: ignore[attr-defined]
     # The comparison of before: the reservation of this very run, and the router of this very run.
     # Equal, though the question named another — that comparison let the session start.
-    assert reserved.worst_case.model == SONNET_5_5  # type: ignore[attr-defined]
+    assert reserved.worst_case.model == SONNET_5_6  # type: ignore[attr-defined]
     assert done["outcome"] == "failed", done
     (refused,) = [row for row in rows if row.status is ExecutionStatus.FAILED]  # type: ignore[attr-defined]
     assert refused.error.code == "guided.route_changed"  # type: ignore[attr-defined]
-    assert HAIKU_5_5 in refused.error.message and SONNET_5_5 in refused.error.message  # type: ignore[attr-defined]
+    assert HAIKU_5_5 in refused.error.message and SONNET_5_6 in refused.error.message  # type: ignore[attr-defined]
     assert script.plans == [] and second.sessions.launched == []
     assert second.anthropic.received == []
     assert (held.spent, held.reserved, held.open) == (Decimal(0), Decimal(0), 0), "the cap is free"

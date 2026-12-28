@@ -45,7 +45,7 @@ async def test_an_answered_call_says_the_bytes_of_the_body_the_sdk_sent() -> Non
 
 
 async def test_a_failure_after_the_network_says_the_bytes_that_left() -> None:
-    body = b'{"model":"claude-sonnet-5-5","max_tokens":4096}'
+    body = b'{"model":"claude-sonnet-5-6","max_tokens":4096}'
     failure = anthropic.InternalServerError(
         "500 api_error",
         response=httpx2.Response(500, request=httpx2.Request("POST", API_URL, content=body)),

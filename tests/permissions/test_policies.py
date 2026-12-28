@@ -154,7 +154,7 @@ def test_a_capability_without_terms_is_never_covered_by_a_policy() -> None:
             uncovered=("task_type",),
             free=("goal",),
             route="browsing",
-            model="claude-sonnet-5-5",
+            model="claude-sonnet-5-6",
         ),
     ],
     ids=["a-limit-added-since", "task-type-uncovered-since", "another-model-since"],

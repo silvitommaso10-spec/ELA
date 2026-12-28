@@ -536,7 +536,7 @@ def test_step_1_stops_when_a_site_of_the_proof_is_not_declared(
 def test_step_1_stops_when_the_route_goes_elsewhere(
     real: Real, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    monkeypatch.setattr(script(), "route_model", lambda: "claude-sonnet-5-5")
+    monkeypatch.setattr(script(), "route_model", lambda: "claude-sonnet-5-6")
 
     report = preconditions_on(step_1(real), monkeypatch)
 
@@ -947,7 +947,7 @@ def wrong_sessions(real: Real) -> dict[str, tuple[Session, str, Any, Any]]:
         "code": (stopped, "FAILED guided.duration", None, None),
         "a-code-where-none": (stopped, "FAILED", None, None),
         "no-cost": (youtube, "SUCCEEDED", with_ended(youtube, usage=None), None),
-        "model": (youtube, "SUCCEEDED", with_output(youtube, model="claude-sonnet-5-5"), None),
+        "model": (youtube, "SUCCEEDED", with_output(youtube, model="claude-sonnet-5-6"), None),
         "unknown": (youtube, "SUCCEEDED", with_output(youtube, unknown_calls=1), None),
         "left-running": (youtube, "SUCCEEDED", with_output(youtube, closed=False), None),
         "open": (youtube, "SUCCEEDED", None, changed(real.spend_end, open=1)),

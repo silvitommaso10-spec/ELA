@@ -1,11 +1,11 @@
 """ADR 0061 (M14.6): Haiku 5.5 in the price list, and what it names is what the code has.
 
 The price list, the profiles, the date and the shares of the cache were read by
-``test_adr_provider`` from this ADR from M14.6 to M14.6b, and are ADR 0067's since; this file holds
-what is only this ADR's: its worst cases held to the function — today's, which are ADR 0067's since
-M14.6b —, the revisions it writes on ADR 0057 and on M14.1, the state it is in — «Proposta» until
-the proof of M14.3, which has the step that checks it, and Accettata since it passed —, and the
-field it adds to the usage.
+``test_adr_provider`` from this ADR from M14.6 to M14.6b, and are ADR 0067's and then ADR 0086's
+since; this file holds what is only this ADR's: its worst cases held to the function — today's,
+which are ADR 0086's since M14.8 —, the revisions it writes on ADR 0057 and on M14.1, the state it
+is in — «Proposta» until the proof of M14.3, which has the step that checks it, and Accettata since
+it passed —, and the field it adds to the usage.
 """
 
 from __future__ import annotations
@@ -17,8 +17,8 @@ from pathlib import Path
 from ela.domain import ProviderUsage
 from ela.providers.anthropic.models import HAIKU_5_5, MODELS, PROFILES
 from ela.providers.anthropic.pricing import worst_cost
-from tests.docs.test_adr_three_models import ADR_PATH as TODAY_PATH
-from tests.docs.test_adr_three_models import WORST_ROW
+from tests.docs.test_adr_models_5_6 import ADR_PATH as TODAY_PATH
+from tests.docs.test_adr_models_5_6 import WORST_ROW
 
 ROOT = Path(__file__).resolve().parents[2]
 ADR_DIR = ROOT / "docs" / "adr"
@@ -36,8 +36,9 @@ def status_of(text: str) -> str:
 
 def test_the_table_of_the_worst_cases_is_the_function_s() -> None:
     """Criterion 3: the numbers of the table are computed by ``worst_cost``, not by hand. Since
-    M14.6b (decision 4) the table of today is ADR 0067 §2, which has a row for every model of the
-    list; the table of §4 here is the history of 2026-10-08, with Haiku 4.5 in it."""
+    M14.6b (decision 4) the table of today is a later ADR's, ADR 0086 §2 since M14.8, with a row
+    for every model of the list; the table of §4 here is the history of 2026-10-08, with Haiku 4.5
+    in it."""
     rows = WORST_ROW.findall(TODAY_PATH.read_text(encoding="utf-8"))
 
     assert rows

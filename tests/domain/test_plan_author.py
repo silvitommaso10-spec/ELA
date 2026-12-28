@@ -49,7 +49,7 @@ def test_the_hand_and_the_code_name_no_result_and_no_model(kind: PlanAuthorKind)
 
 @pytest.mark.parametrize("kind", NO_MODEL, ids=str)
 @pytest.mark.parametrize(
-    "extra", [{"result_id": RESULT}, {"model": "claude-opus-5-5"}], ids=["result", "model"]
+    "extra", [{"result_id": RESULT}, {"model": "claude-opus-5-6"}], ids=["result", "model"]
 )
 def test_a_result_or_a_model_on_the_hand_or_the_code_is_refused(
     kind: PlanAuthorKind, extra: dict[str, Any]
@@ -64,7 +64,7 @@ def test_a_result_or_a_model_on_the_hand_or_the_code_is_refused(
         (PlanAuthorKind.HAND, {}),
         (PlanAuthorKind.PLANNER, {}),
         (PlanAuthorKind.ROOM, {}),
-        (PlanAuthorKind.MODEL, {"result_id": RESULT, "model": "claude-opus-5-5"}),
+        (PlanAuthorKind.MODEL, {"result_id": RESULT, "model": "claude-opus-5-6"}),
     ],
     ids=str,
 )
@@ -98,7 +98,7 @@ def test_a_result_on_the_session_is_refused() -> None:
 def test_the_model_names_the_result_and_the_model() -> None:
     assert MODEL_AUTHOR.by is PlanAuthorKind.MODEL
     assert MODEL_AUTHOR.result_id is not None
-    assert MODEL_AUTHOR.model == "claude-opus-5-5"
+    assert MODEL_AUTHOR.model == "claude-opus-5-6"
 
 
 @pytest.mark.parametrize(

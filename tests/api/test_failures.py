@@ -480,7 +480,7 @@ async def a_policy_that_could_not_pay_one_call(live: Live) -> Response:
 
 async def a_confirmation_that_names_another_model(live: Live) -> Response:
     async with a_guided_ela() as g:
-        return await g.client.post("/policies", json={**POLICY, "model": "claude-sonnet-5-5"})
+        return await g.client.post("/policies", json={**POLICY, "model": "claude-sonnet-5-6"})
 
 
 async def a_revocation_of_a_policy_that_expired(live: Live) -> Response:
