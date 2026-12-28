@@ -678,6 +678,7 @@ async def test_a_yes_the_mac_holds_is_said_and_told_once_and_the_question_is_wha
         task = await waits(this, project)
     before, did = len(await told(this, project)), list(this.host.did)
     this.wanting = why
+    await this.later(minutes=7)  # the notice is of the yes, and not of when it was asked
     given = this.w.now
     await says_yes(this, task)
     ends = given + timedelta(hours=1)
@@ -760,6 +761,62 @@ async def test_what_holds_a_yes_is_not_forgotten_while_it_is_looked_at_again(
     assert project not in this.room._held  # noqa: SLF001
 
 
+async def says(this: Rig, task: Task, status: ApprovalStatus) -> None:
+    """The answer, written and told to the engine, and the room did not look yet."""
+    asked = (await this.w.approvals.for_task(task.id))[-1]
+    said = await this.w.approvals.respond(
+        asked.id, status=status, responded_by=TOMMASO.id, now=this.w.now
+    )
+    await this.w.engine.approve(task.id, said)
+
+
+async def test_what_held_a_yes_is_not_said_any_more_when_nothing_does(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """What holds is kept from one look to the next, and it is let go in every way out of that
+    wait: the work that goes, the question that comes back, a stop, somebody else at work."""
+
+    async def held(this: Rig) -> tuple[ProjectId, Task]:
+        project, task = await asking(this)
+        (this.wanting, *_) = OF_THE_GROUND
+        await says_yes(this, task)
+        assert (await this.room.standing(project)).held == this.wanting
+        this.wanting = None
+        return project, task
+
+    this = there()  # it goes: while GitHub is asked, before the leg is there, it is about to
+    project, task = await held(this)
+    seen, look = [], this.room._through  # noqa: SLF001
+
+    async def going(*asked: Any) -> bool:
+        seen.append(said_of(await this.room.standing(project)).state)
+        return await look(*asked)
+
+    monkeypatch.setattr(this.room, "_through", going)
+    await this.later(minutes=1)
+    assert set(seen) == {State.WORKING}
+
+    this = there()  # the question is back, and its yes finds nothing of the wait before
+    project, task = await held(this)
+    await this.later(hours=1)
+    assert (await waits(this, project)).id == task.id
+    await says(this, task, ApprovalStatus.GRANTED)
+    assert said_of(await this.room.standing(project)).state is State.WORKING
+
+    this = there()  # they stopped its task, and that is a stop of the project
+    project, task = await held(this)
+    await this.w.engine.cancel(task.id, reason="no more")
+    await this.later(minutes=1)
+    now = said_of(await this.room.standing(project))
+    assert (now.state, now.reason, now.why) == (State.STOPPED, None, "")
+
+    this = there()  # somebody walks it from another place
+    project, task = await held(this)
+    this.room._running.add(task.id)  # noqa: SLF001
+    await this.later(minutes=1)
+    assert said_of(await this.room.standing(project)).state is State.WORKING
+
+
 async def test_with_a_process_of_before_still_alive_a_yes_is_said_too(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
@@ -767,11 +824,7 @@ async def test_with_a_process_of_before_still_alive_a_yes_is_said_too(
     which it reads after."""
     this = there()
     project, task = await asking(this)
-    (one,) = await this.w.approvals.for_task(task.id)
-    said = await this.w.approvals.respond(
-        one.id, status=ApprovalStatus.GRANTED, responded_by=TOMMASO.id, now=this.w.now
-    )
-    await this.w.engine.approve(task.id, said)
+    await says(this, task, ApprovalStatus.GRANTED)
     again = this.reborn()
     again.sessions.left, alive = (project,), {project}
 

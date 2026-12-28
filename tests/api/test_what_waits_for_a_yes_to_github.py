@@ -263,10 +263,11 @@ async def test_what_holds_the_yes_and_until_when_it_lasts_are_on_every_surface(
     in_english = f"it lasts until {ends.astimezone().isoformat(' ', 'minutes')}"
     texts = await all_of_them.texts()
     for name in ("mac", "phone"):
-        assert f"il tuo sì vale fino al {here}" in texts[name], name
-        assert why.message in texts[name] and "aspetta altro" in texts[name]
+        now, reports = texts[name].split("I resoconti delle sessioni")
+        assert f"il tuo sì vale fino al {here}" in now, name
+        assert why.message in now and "aspetta altro" in now
         assert "ELA te lo richiede" not in texts[name]
-        assert f"vale fino al {here}" in texts[name].split("I resoconti")[-1], "the report too"
+        assert f"vale fino al {here}" in reports, "the report too"
     assert texts["terminal"].count(in_english) == 2, "the project, and its last report"
     assert why.message in texts["terminal"] and "asks you again" not in texts["terminal"]
     clock.advance(timedelta(hours=1))
@@ -275,7 +276,8 @@ async def test_what_holds_the_yes_and_until_when_it_lasts_are_on_every_surface(
     assert whole["yes"]["over"] and whole["reports"][0]["yes"] == whole["yes"]
     texts = await all_of_them.texts()
     for name in ("mac", "phone"):
-        assert f"è scaduto il {here}" in texts[name] and "ELA te lo richiede" in texts[name]
+        for part in texts[name].split("I resoconti delle sessioni"):
+            assert f"è scaduto il {here}" in part and "ELA te lo richiede" in part, name
         assert why.message in texts[name]
     assert "asks you again when this Mac can go on" in texts["terminal"]
     assert f"it was over at {ends.astimezone().isoformat(' ', 'minutes')}" in texts["terminal"]

@@ -911,7 +911,6 @@ class ProjectRoom:
         if task.state is TaskState.WAITING_APPROVAL:
             now, until = self._clock.now(), answers[-1].expires_at
             if until is None or until > now:
-                self._held.pop(project.id, None)
                 await self._says_it_asks(project.id, move.trade, answers[-1], asked)
                 self._wait(project.id, now + LOOK_AGAIN)
                 return False
