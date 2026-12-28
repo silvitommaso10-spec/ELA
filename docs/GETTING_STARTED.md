@@ -9553,7 +9553,8 @@ La riga `scopes` c'è: la frase manda lì, e lì si legge lo scope di ogni capab
 > **La prova non la fa un agente.** Gli strati che prova: **S1** — il browser senza account sul PC —, **S2** — il profilo di ELA sul PC e
 > la finestra del login — e **la fermata** — il «ferma» che raggiunge il PC prima del punto. ***Dal 2026-12-11*** (327.2): **S4** — una
 > pagina tenuta sul PC fra due step —, nei passi 11–13, scritti con il suo codice; e nel passo 2 **lo script legge `killed`** nell'esito
-> della lettura sul PC (la 324 (b)).
+> della lettura sul PC (la 324 (b)). ***Dal 2026-12-28*** (373): **questa prova non è ancora passata, e si fa dopo il merge, da `main`** —
+> sul Mac e sul PC, sull'ultimo commit di `main` e non più del branch —, il 6 gennaio 2027 o il primo giorno con il PC.
 
 **Che cosa fa lo script, e che cosa fai tu.** Lo script gira sul Mac: lancia i comandi di `ela` del Mac, legge ELA dalla sua API e
 confronta ciò che si deve vedere. **Sul PC fai tutto tu**, in PowerShell, un comando per blocco: lo script te lo stampa e aspetta Invio
@@ -9604,7 +9605,7 @@ git fetch origin
 
 <!-- prova: 1.pc -->
 ```
-git checkout --detach origin/m13.11-il-browser-sul-pc
+git checkout --detach origin/main
 ```
 
 <!-- prova: 1.pc -->
@@ -9642,9 +9643,9 @@ La riga dell'avvio del nodo dice il Chrome trovato, con la sua versione e il suo
 La riga non dice il nome del nodo — lo dice in una riga sua solo quando l'ha adattato dal nome della macchina (312) — né elenca i tool:
 il nome e `browser-read` lo script li legge dal registro dei dispositivi, qui sotto (348).
 
-Poi lo script controlla, e stampa **PASSATO** per ciascuno: il Mac è sull'ultimo commit del branch su `origin`, con l'albero pulito;
-ELA risponde; **il PC è un nodo che dichiara `browser-read`** — lo dichiara solo il codice del branch —, letto dal registro dei
-dispositivi; **nessuna policy viva** di una capability del browser, letta dall'API. **Se qualcosa manca, il passo 1 è SALTATO** con ciò
+Poi lo script controlla, e stampa **PASSATO** per ciascuno: il Mac è sull'ultimo commit del branch su `origin` — dal 2026-12-28 `main` —,
+con l'albero pulito; ELA risponde; **il PC è un nodo che dichiara `browser-read`** — lo dichiara solo il codice di M13.11 —, letto dal
+registro dei dispositivi; **nessuna policy viva** di una capability del browser, letta dall'API. **Se qualcosa manca, il passo 1 è SALTATO** con ciò
 che manca, e lo script si ferma lì.
 
 ### 2. S1 — una lettura sul PC

@@ -156,8 +156,8 @@ le dà, e una fase senza nome è una fase che non ha ancora consegnato una miles
 | 13 — Il permesso prima dell'azione | `M13.9f` | Proposta | Un test che manda un segnale a un pid letto prima, senza guardare di chi è |
 | 13 — Il permesso prima dell'azione | `M13.10` | Implementata | Più passi e i file: una sessione del browser fra gli step, una sequenza di gesti, e i file che entrano ed escono |
 | 13 — Il permesso prima dell'azione | `M13.10b` | Implementata | La domanda a occhio del login, nella prova di M13.10, chiede ciò che non mostra |
-| 13 — Il permesso prima dell'azione | `M13.10c` | Proposta | Un sì non ancora speso chiudeva la pagina tenuta fra due step |
-| 13 — Il permesso prima dell'azione | `M13.11` | Proposta | Il browser sul PC: le capacità di M13.9 e M13.10 sul nodo Windows, e il verdetto che torna in busta |
+| 13 — Il permesso prima dell'azione | `M13.10c` | Implementata | Un sì non ancora speso chiudeva la pagina tenuta fra due step |
+| 13 — Il permesso prima dell'azione | `M13.11` | In corso | Il browser sul PC: le capacità di M13.9 e M13.10 sul nodo Windows, e il verdetto che torna in busta |
 | 13 — Il permesso prima dell'azione | `M13.12` | Implementata | Le policy di §59: una policy che Tommaso si crea rende autonoma un'azione `MEDIUM`, a partire da `browser.guided` |
 | 13 — Il permesso prima dell'azione | `M13.13` | Implementata | I file dal browser: uno scaricamento è un `fs.write`, un caricamento un `fs.read` |
 | 13 — Il permesso prima dell'azione | `M13.13b` | Implementata | Uno scaricamento interrotto che a volte lascia il suo file a metà |
@@ -207,7 +207,7 @@ dimensione del sistema oggi, non la dimensione che aveva quando qualcuno l'ha an
 | Che cosa | Quanti | Contati leggendo |
 |---|---|---|
 | ADR scritti | **83** | `docs/adr/NNNN-*.md` |
-| Milestone | **126, di cui 98 non più `Proposta`** | la riga `- **Stato:**` di ogni documento |
+| Milestone | **126, di cui 100 non più `Proposta`** | la riga `- **Stato:**` di ogni documento |
 | Regole di architettura | **77** | `RULES` in `tests/architecture/` |
 | Contratti import-linter | **16** | `pyproject.toml` |
 | Port | **36** | i `Protocol` di `src/ela/ports.py` |
@@ -1158,7 +1158,9 @@ decide**. La voce della Fase 14, la 5.12, lo dice dall'altra parte.
   sul nodo Windows, con il verifier sul nodo e il verdetto in busta (ADR 0048 §7); rivede la decisione 1
   di M13.4. **Condizione d'ingresso: una misura sul PC** di che cosa lo Smart App Control lascia partire
   e della CLI di Bitwarden. **Dopo M13.10.** ***Annotato il 2026-10-14***: dopo M13.13. ***Annotato il 2026-11-02***:
-  dopo M13.14, e prima di M14.7.
+  dopo M13.14, e prima di M14.7. ***Annotato il 2026-12-28***: **In corso** — il codice è in `main`, e la misura sul PC e la prova a mano
+  restano da fare, il 6 gennaio 2027 o il primo giorno con il PC, per decisione di Tommaso ([`milestones/M13.11.md`](milestones/M13.11.md),
+  «La chiusura senza la prova sul PC»).
 - **M13.14 — le policy di Tommaso arrivano alle azioni `HIGH`** (§59, §29, §30, §65). **Registrata il 2026-11-02**,
   dalla decisione di Tommaso di quel giorno (5.14): una policy che Tommaso crea può coprire un'azione `HIGH`, e dentro i
   suoi confini ELA la fa senza chiedere; `CRITICAL` resta fuori, e nessuna policy copre un'azione che tocca il sistema di

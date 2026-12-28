@@ -460,8 +460,8 @@ def test_a_stage_skipped_or_a_count_that_does_not_start_at_one_is_seen() -> None
 
 
 def test_a_state_of_two_words_is_read_whole_and_a_piece_of_it_is_wrong() -> None:
-    """«In corso», which the template offers and M13.11 is the first to use (decision 374): the
-    line is an entry, and «In» beside it is not the state of its document."""
+    """«In corso», which the template offers and M13.11 is the first to bring into ``main``
+    (decision 374): the line is an entry, and «In» beside it is not the state of its document."""
     whole = "## Le tappe\n\n### Tappa 1 — Una\n\n- `M1.1` — In corso — Il primo\n"
     document = {"M1.1": Document("In corso", "Il primo")}
 

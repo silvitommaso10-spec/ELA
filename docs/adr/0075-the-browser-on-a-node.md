@@ -4,6 +4,8 @@
   revisore), sul branch `m13.11-il-browser-sul-pc`. **Diventa Accettata con un commit suo, dopo la prova a mano passata
   sull'ultimo commit del branch** (217). Le sezioni arrivano con il codice che descrivono, una alla volta: ciò che è scritto
   qui è ciò che il codice del commit fa.
+  **Entra in `main` Proposta** (la 374, 2026-12-28): Tommaso ha rinviato la misura F e la prova a mano sul PC, e senza la prova passata non
+  diventa Accettata. La prova si fa da `main`, il 6 gennaio 2027 o il primo giorno con il PC ([M13.11](../milestones/M13.11.md), la 373).
   **Rivista da ADR 0082 (M13.11)** il 2026-12-10: §6 — il rifiuto della catena di pagine cade: lo step che lascia la pagina va dove dicono i pesi, quello che continua dov'è la pagina; resta il rifiuto dei figli di una sessione (ADR 0082 §2).
 - **Data:** 2026-12-10
 - **Riferimenti spec:** §17, §19, §29, §33, §57, §59

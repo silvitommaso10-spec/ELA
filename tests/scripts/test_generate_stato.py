@@ -85,8 +85,8 @@ def test_a_milestone_without_a_state_is_refused(tmp_path: Path, generate_stato: 
 def test_a_state_of_two_words_is_read_whole(
     tmp_path: Path, generate_stato: ModuleType, line: str
 ) -> None:
-    """The template has always offered «In corso», and nobody had used it before M13.11: the table
-    would have said «In» (decision 374, 2026-12-28)."""
+    """The template has always offered «In corso», and M13.11 is the first to enter ``main`` with
+    it: the table would have said «In» (decision 374, 2026-12-28)."""
     milestone(tmp_path, "M13.11", state=line)
     write(tmp_path / "docs" / "CHANGELOG.md", "### Fase 13 — Il permesso\n")
 

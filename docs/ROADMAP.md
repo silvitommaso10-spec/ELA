@@ -46,8 +46,8 @@ browser arriva sul PC.
 - `M13.17` — Implementata — I file di tutto il computer
 - `M9.5b` — Implementata — La suite in una sessione sua: un processo che la suite ferma non fa cadere il runner
 - `M13.17b` — Implementata — Un test di uno script non lancia un processo vero e non chiama un fornitore vero
-- `M13.11` — Proposta — Il browser sul PC: le capacità di M13.9 e M13.10 sul nodo Windows, e il verdetto che torna in busta
-- `M13.10c` — Proposta — Un sì non ancora speso chiudeva la pagina tenuta fra due step
+- `M13.11` — In corso — Il browser sul PC: le capacità di M13.9 e M13.10 sul nodo Windows, e il verdetto che torna in busta
+- `M13.10c` — Implementata — Un sì non ancora speso chiudeva la pagina tenuta fra due step
 - `M13.23` — Proposta — Le sessioni guidate su un nodo: `browser.guided` e `browser.guided_as_you`, e i loro figli, sul PC
 
 ***Annotato il 2026-11-27*** (decisione 146 del branch `m13.11-il-browser-sul-pc`): **`M9.5b` viene prima della chiusura
@@ -69,6 +69,11 @@ listino), **poi `M13.23`**: rivede l'annotazione del 2026-12-10, che metteva `M1
 PC, e una sessione guidata moltiplica le domande del nodo al Core, cioè proprio ciò che è da riparare; `M14.7` sta sul Mac e non ne
 dipende. **Il branch di `M14.7` nasce dalla punta finale di `m13.11-il-browser-sul-pc`**, non da `main`, e il suo merge viene dopo quello
 di `M13.11`.
+
+***Annotato il 2026-12-28*** (decisioni 373–375 dello stesso branch): **`M13.11` entra in `main` In corso** — il codice sì, la misura della
+domanda del nodo e la prova a mano sul PC no —, per decisione di Tommaso: la prova si fa dopo, da `main`, il 6 gennaio 2027 o il primo giorno
+con il PC, e non ferma le milestone dopo. Rivede l'annotazione del 2026-12-23, che voleva prima la misura, la riparazione e la prova.
+**`M13.10c` è fatta.** L'ordine non cambia.
 
 ### Tappa 4 — ELA lavora sul codice
 
