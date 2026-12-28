@@ -225,11 +225,15 @@ modello che la sua domanda nominava. `M4.3b` lo lega solo per le sessioni guidat
 Accettata. **Resta in conto a `M16.2` e all'ELA per amici e parenti** ogni altro sì, che non è legato al modello che la sua domanda nominava.
 L'ordine non cambia.
 
+***Annotato il 2026-12-28*** (risposta 52 del branch `m9.8-le-attese`): **`M9.8` è fatta**, con ADR 0094 Accettata: le ventidue attese
+aspettano un evento, e un test della finestra che cade finisce e dice perché. **Ciò che non paga dei due debiti che aveva a carico è di
+`M9.12`**, che si apre quando `M13.11` e `M14.7` sono in `main`. L'ordine non cambia.
+
 - `M4.3b` — Implementata — Un sì che scade davvero
 - `M7.1b` — Implementata — Un test senza uno script sulla pila può aprire un socket verso il mondo
 - `M9.2` — Proposta — Le liste che restano scritte a mano
 - `M9.7` — Proposta — Ogni blocco della guida che mostra un'uscita della CLI è confrontato con la CLI
-- `M9.8` — Proposta — Le attese che nessun elenco conosceva
+- `M9.8` — Implementata — Le attese che nessun elenco conosceva
 - `M9.9` — Implementata — Il log dei lanci: un lancio del browser che non arriva dice dove si è fermato
 - `M9.12` — Proposta — La regola delle attese nuove, le letture dell'uscita, e il costo dei test di M13.9
 - `M10.3b` — Implementata — Una riga che `ela init` scrive, tolto il `#`, ferma l'avvio
