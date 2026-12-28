@@ -1,7 +1,9 @@
 # 0094. Le ventidue attese aspettano un evento, e un test della finestra che cade finisce e dice perché
 
-- **Stato:** Proposta dal **2026-12-28**, con il codice di [M9.8](../milestones/M9.8.md) sul branch `m9.8-le-attese`. La
-  accetta il revisore. **Nessuna prova a mano**: cambia `tests/` soltanto, niente di ciò che ELA installa e serve.
+- **Stato:** **Accettata** il **2026-12-28**, con un commit suo, sul branch `m9.8-le-attese` (risposta 52 del revisore);
+  Proposta dallo stesso giorno, con il codice di [M9.8](../milestones/M9.8.md), `8b37a41`. **Nessuna prova a mano**: cambia
+  `tests/` soltanto, niente di ciò che ELA installa e serve — `src/` e `apps/`. **Chi lo tiene**: la suite, con `make check`
+  a `e665ee1`, letto intero e verde, e i mutanti della tabella di M9.8. La CI del branch è il primo push, dopo questo commit.
 - **Data:** 2026-12-28
 - **Riferimenti spec:** §48, §51
 - **Milestone:** [M9.8](../milestones/M9.8.md)

@@ -86,7 +86,7 @@ cambia, si scrive un nuovo ADR che sostituisce il precedente.
 | [0077](0077-the-worst-case-always-has-an-amount.md) | Il caso peggiore ha sempre un importo | Accettata |
 | [0078](0078-no-test-reaches-what-is-not-its-own.md) | Nessun test raggiunge ciò che non è suo | Accettata |
 | [0090](0090-a-yes-that-really-expires.md) | Un sì che scade davvero: la durata dalla risposta, la domanda che torna dice perché, il modello di una sessione guidata | Accettata |
-| [0094](0094-the-tests-wait-for-an-event.md) | Le ventidue attese aspettano un evento, e un test della finestra che cade finisce e dice perché | Proposta |
+| [0094](0094-the-tests-wait-for-an-event.md) | Le ventidue attese aspettano un evento, e un test della finestra che cade finisce e dice perché | Accettata |
 
 ## Template
 
