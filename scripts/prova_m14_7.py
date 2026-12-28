@@ -105,7 +105,7 @@ FROM = ROOT
 CLI: tuple[str, ...] = (sys.executable, "-I", "-m", "ela.cli")
 """A command of ELA's as anybody gives it. The checkout is on the path of this Python alone."""
 BENT: tuple[str, ...] = (sys.executable, "-I", str(Path(__file__).resolve()), "--ela")
-"""The same ``ela serve`` with one of the two things no setting can change (:func:`bent`)."""
+"""The same ``ela serve`` with one of the things no setting can change (:func:`bent`)."""
 ROOMS: Final = frozenset(
     {"ela", "intera", "presi", "documenti", "stato.json", "ela.log", "lucchetto", ".DS_Store"}
     | {"stato-intera.json"}
@@ -115,8 +115,16 @@ SEEN: Final = "on 2026-12-26"
 """``ELA_CLAUDE_TRAINING_SEEN``, as it was when Tommaso looked at the switch of his account."""
 PHONE, REMOTE, BROWSER = "il telefono", "GitHub", "il browser"
 CHARGE, EFFORT = "la soglia della carica", "l'effort"
-EXTRAS: Final = (PHONE, REMOTE, BROWSER, CHARGE, EFFORT)
+SHORT = "un sì che dura quarantacinque secondi"
+EXTRAS: Final = (PHONE, REMOTE, BROWSER, CHARGE, EFFORT, SHORT)
 """What ELA may be turned on with, beside what every piece has."""
+SHORT_SECONDS: Final = 45
+"""How long a yes lasts in the first half of piece 5 (decision 205): under the minute after which
+ELA looks again, so that the question is back at the first look after it."""
+WAS_OVER: Final = "that yes has expired"
+"""What the question that comes back says of the yes before it."""
+AGAIN_WITH: Final = ("accendi ELA", "porta la soglia", "trattieni il lavoro", "lascia andare")
+"""How the lines begin that make ELA what it is: they are done again when a piece is taken up."""
 CAP: Final = "2"
 """Dollars, the most the ELA of the proof may spend on the key of the model: piece 8 alone does."""
 GUIDED: Final = ROOT / "docs" / "examples" / "policy-example.json"
@@ -124,6 +132,9 @@ ACCEPTED: Final = ("sì", "si", "sí", "s", "yes", "y")
 REFUSED: Final = ("no", "n")
 LOOK: Final = "LOOK"
 ENDS: Final = frozenset({"CHECK_FAILED", "STUCK"})
+BATTERY: Final = "project.battery_low"
+AWAY: Final = "refs/heads/away"
+"""Where, in the copy of a project, ELA puts what a session had in no commit when the Mac cut it."""
 MUST_CHANGE: Final = "PLAN_MUST_CHANGE"
 """The session says it before the second no: the stage cannot pass as the roadmap has it."""
 BOTH_NOES: Final = ("The first time:", "The second time:")
@@ -449,14 +460,23 @@ def environment(
         world |= {"ELA_BROWSER_SITES": '["example.com"]', "ELA_SPENDING_CAP_USD": CAP}
     if EFFORT in extras:
         world["PROVA_EFFORT"] = str(folder / "intera" / "effort.jsonl")
+    if SHORT in extras:
+        world["ELA_AUTHORIZATION_TTL_SECONDS"] = str(SHORT_SECONDS)
     return world
 
 
+def which_ela(extras: Sequence[str]) -> tuple[str, ...]:
+    """The command of ELA, or :func:`bent` where the piece moves something no setting can."""
+    return BENT if {CHARGE, EFFORT, SHORT} & set(extras) else CLI
+
+
 def bent(arguments: Sequence[str]) -> None:
-    """``--ela serve``: ELA as it is, but for two things no setting can change. ``SIGUSR1`` takes
-    the charge under which nothing goes on to a hundred, and the body of each call of a guided
-    session is read, on its way to the provider, for the fields that say how hard the model is asked
-    to think: M14.8 needs them (decision 181). It starts nowhere but in the folder of the proof."""
+    """``--ela serve``: ELA as it is, but for three things no setting can change. ``SIGUSR1`` takes
+    the charge under which nothing goes on to a hundred; ``SIGUSR2`` takes the room on the disk
+    under which nothing goes on beyond any disk, and the next one puts it back; and the body of each
+    call of a guided session is read, on its way to the provider, for the fields that say how hard
+    the model is asked to think: M14.8 needs them (decision 181). It starts nowhere but in the
+    folder of the proof."""
     database = os.environ.get("ELA_DB_URL", "")
     if not database.startswith(f"sqlite:///{BASE}/"):
         sys.exit("non parto: il database non è quello della prova")
@@ -465,6 +485,13 @@ def bent(arguments: Sequence[str]) -> None:
     from ela.providers.anthropic.gateway import AnthropicGateway
 
     signal.signal(signal.SIGUSR1, lambda *_: setattr(ground, "CHARGE_LEAST", 100))
+    least = [10**18, ground.DISK_LEAST]
+
+    def other(*_: Any) -> None:
+        ground.DISK_LEAST = least[0]  # type: ignore[misc]
+        least.reverse()
+
+    signal.signal(signal.SIGUSR2, other)
     kept = os.environ.pop("PROVA_EFFORT", None)
     if kept is not None:
         forward = AnthropicGateway.forward
@@ -545,7 +572,7 @@ class Ela:
             self.bell = Bell(beyond_the_bell())
         self.migrate()
         began = time.monotonic()
-        command = BENT if {CHARGE, EFFORT} & set(extras) else CLI
+        command = which_ela(extras)
         with self.log.open("ab") as log:
             self.process = subprocess.Popen(
                 [*command, "serve"],
@@ -840,7 +867,8 @@ class Walk:
             line = 0
 
     def again(self, at: int, line: int) -> None:
-        """ELA as it was where the piece goes on: the last way it was turned on, and the charge."""
+        """ELA as it was where the piece goes on: the last way it was turned on, and what keeps the
+        work since."""
         done = [
             one
             for place, block in enumerate(self.blocks[: at + 1])
@@ -850,7 +878,7 @@ class Walk:
         turned = [place for place, one in enumerate(done) if one.startswith("accendi ELA")]
         self.diary.say(f"[{self.number}] riprendo da dove era")
         for one in done[turned[-1] :] if turned else ():
-            if one.startswith(("accendi ELA", "porta la soglia")):
+            if one.startswith(AGAIN_WITH):
                 gesture, words = heard("fai", one)
                 gesture(self, *words)
         if turned and self.kept.get("fermato"):
@@ -1002,6 +1030,7 @@ class Walk:
     def consent(self, asked: dict[str, Any]) -> bool:
         self.diary.say("\n" + self.ela.command("approvals").stdout.rstrip())
         yes = self.yes_or_no("Va bene?")
+        self.keep(approvata=asked["id"])
         self.ela.do(
             "task", "approve" if yes else "deny", asked["task_id"], "--approval", asked["id"]
         )
@@ -1102,6 +1131,7 @@ def turn_on(walk: Walk, *extras: str) -> None:
 says("fai", "accendi ELA")(turn_on)
 says("fai", "accendi ELA con «…»")(turn_on)
 says("fai", "accendi ELA con «…» e «…»")(turn_on)
+says("fai", "accendi ELA con «…», «…» e «…»")(turn_on)
 
 
 @says("fai", "spegni ELA e riaccendila")
@@ -1238,6 +1268,22 @@ def the_charge(walk: Walk) -> None:
     walk.diary.say(f"[{walk.number}] per ELA adesso ogni carica a batteria è troppo poca")
 
 
+def other_threshold(walk: Walk, said: str) -> None:
+    if walk.ela.process is not None:
+        walk.ela.process.send_signal(signal.SIGUSR2)
+    walk.diary.say(f"[{walk.number}] {said}")
+
+
+@says("fai", "trattieni il lavoro, come se il disco fosse pieno")
+def the_hold(walk: Walk) -> None:
+    other_threshold(walk, "per ELA adesso nessun disco ha posto abbastanza: il lavoro aspetta")
+
+
+@says("fai", "lascia andare il lavoro")
+def the_release(walk: Walk) -> None:
+    other_threshold(walk, "per ELA la soglia del disco è di nuovo quella vera")
+
+
 @says("fai", "scrivi a mano un piano che manda il lavoro su «…», e uno coi posti giusti")
 def by_hand(walk: Walk, branch: str) -> None:
     """Two plans nobody but ELA may write: one names the user's branch, and one has the very places
@@ -1369,6 +1415,18 @@ def waits_a_stage(walk: Walk, number: str) -> None:
     walk.until(lambda now: done_stage(now, int(number)))
 
 
+@says("aspetta", "una sessione al lavoro sulla tappa «…»")
+def waits_a_session(walk: Walk, number: str) -> None:
+    """So that what comes next finds it at work, and does not only keep it from beginning."""
+
+    def there(now: dict[str, Any]) -> bool:
+        goes = now["going"]
+        works = goes is not None and goes["trade"] == "WORK" and goes["stage"] == int(number)
+        return works or done_stage(now, int(number))
+
+    walk.until(there)
+
+
 @says("aspetta", "la tappa «…» da guardare")
 def waits_a_look(walk: Walk, number: str) -> None:
     def there(now: dict[str, Any]) -> bool:
@@ -1401,6 +1459,30 @@ def waits_the_sending(walk: Walk, capability: str) -> None:
     walk.until(there, at_the_end=True)
 
 
+@says("aspetta", "il sì che scade, con il lavoro trattenuto")
+def waits_the_yes_over(walk: Walk) -> None:
+    """The yes just given lasts little, and the work is held: ELA says both, asks nothing, and then
+    says that the yes is over. If the work left all the same the piece has nothing to prove here."""
+
+    def there(now: dict[str, Any]) -> bool:
+        gone = now["needs"] == "sending" or now["github"]["pushed"] is not None
+        return gone or now["yes"] is not None
+
+    now = walk.until(there)
+    if now["yes"] is None:
+        walk.failed("il lavoro non è stato trattenuto: il sì non ha aspettato", now["what"])
+        return
+    until = datetime.fromisoformat(now["yes"]["until"]).astimezone()
+    walk.keep(scade=now["yes"]["until"])
+    walk.passed(f"nessuna pagina chiede più quel sì: ELA dice che vale fino alle {until:%H:%M:%S}")
+    now = walk.until(lambda now: now["yes"] is None or now["yes"]["over"])
+    walk.claim(
+        now["yes"] is not None and now["github"]["pushed"] is None,
+        "il sì è scaduto, su GitHub non è andato niente, ed ELA dice che lo richiede",
+        now["what"],
+    )
+
+
 @says("aspetta", "la tua risposta dal «…»")
 def waits_an_answer(walk: Walk, where: str) -> None:
     """The next answer there is, wherever it comes from; and it must come from there."""
@@ -1426,11 +1508,11 @@ def waits_the_word(walk: Walk) -> None:
 @says("aspetta", "ELA ferma per la batteria")
 def waits_the_battery(walk: Walk) -> None:
     def there(now: dict[str, Any]) -> bool:
-        return now["reason"] == "project.battery_low" or now["state"] == "done"
+        return now["reason"] == BATTERY or now["state"] == "done"
 
     now = walk.until(there)
     walk.claim(
-        now["reason"] == "project.battery_low" and now["state"] == "waits",
+        now["reason"] == BATTERY and now["state"] == "waits",
         f"ELA aspetta, e dice la carica: {now['why'][:200]}",
     )
 
@@ -1866,6 +1948,63 @@ def silent(walk: Walk) -> None:
         count <= 0 and all(one["outcome"] != "RANG" for one in told),
         "la tappa da guardare non ha suonato, perché il progetto è chiuso al telefono",
         f"{count} squilli",
+    )
+
+
+@says("atteso", "la domanda è tornata, dice che il sì è scaduto, e ha un avviso suo")
+def asked_again(walk: Walk) -> None:
+    """Another approval, with its reason first, and a notice of what was asked after that yes was
+    over: a minute and a half for it, because somebody may be judging it."""
+    asked = walk.waiting(walk.now()["github"]["asks"]) or {}
+    why = "; ".join(asked.get("why") or ())
+    walk.claim(
+        bool(asked) and asked["id"] != walk.kept.get("approvata") and WAS_OVER in why,
+        f"la domanda è un'altra, e dice perché torna: {why}",
+    )
+    over, end = walk.kept.get("scade"), time.monotonic() + SILENCE
+    while over is not None:
+        told = [
+            one["outcome"]
+            for one in walk.now()["notices"]
+            if one["what"] == "SENDING"
+            and datetime.fromisoformat(one["since"]) >= datetime.fromisoformat(over)
+        ]
+        if told or time.monotonic() > end:
+            break
+        time.sleep(1)
+    walk.claim(
+        over is not None and bool(told),
+        f"ha un avviso suo, oltre a quello di prima: {', '.join(told) if over else ''}",
+        "nessun avviso in un minuto e mezzo",
+    )
+
+
+@says(
+    "atteso",
+    "la sessione della tappa «…» è stata tagliata a metà, e il suo lavoro è messo via",
+)
+def cut_in_the_middle(walk: Walk, number: str) -> None:
+    """Said by the report of the session, while ELA waits for the mains; and what it had done is in
+    the copy. **One that ended before ELA looked at the charge was not cut, and the piece does not
+    pass**: on 2026-12-27 it was so, and nobody said it."""
+    last = next(iter(walk.now()["reports"]), None)
+    cut = last is not None and last["stage"] == int(number) and last["reason"] == BATTERY
+    walk.claim(
+        cut,
+        f"la sessione della tappa {number} è stata tagliata a metà, per la carica",
+        "è finita da sé prima che ELA guardasse la carica: questo pezzo non ha provato il taglio",
+    )
+    if not cut:
+        return
+    copy = BASE / "intera" / "projects" / UUID(walk.project).hex / "copy"
+    try:
+        kept = git("diff-tree", "-r", "--name-only", f"{AWAY}~1", AWAY, cwd=copy).split()
+    except Halted:
+        kept = []
+    walk.claim(
+        bool(kept),
+        f"il suo lavoro è messo via, in un commit accanto al ramo: {', '.join(kept)}",
+        "di quello che aveva fatto non c'è niente da parte",
     )
 
 

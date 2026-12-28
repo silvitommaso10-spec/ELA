@@ -22,23 +22,37 @@ import json
 import re
 import signal
 import sys
+from datetime import timedelta
 from functools import cache
 from pathlib import Path
 from types import SimpleNamespace
 from typing import Any
+from uuid import UUID
 
 import httpx
 import pytest
 
-from ela.api.schemas import GitHubOut, ProjectDetail
+from ela.api.schemas import ApprovalOut, GitHubOut, ProjectDetail
 from ela.cli import projects as cli_of_projects
 from ela.composition import Settings
-from ela.domain import LegTrade, NoticeOutcome, NoticeReason, NoticeWhat, NoticeWord, QuestionCause
+from ela.domain import (
+    LegTrade,
+    NoticeOutcome,
+    NoticeReason,
+    NoticeWhat,
+    NoticeWord,
+    PowerSource,
+    QuestionCause,
+)
 from ela.executive import moves
 from ela.executive.standing import State
+from ela.infrastructure.machine.fences import copies
 from ela.infrastructure.machine.fences.login import LogoutOutcome
 from ela.infrastructure.machine.fences.profile import FenceKind
+from ela.permissions import expired_yes
+from ela.ports import DISK_FULL, PROJECT_CODES
 from tests.composition.support import _only_the_declared_environment  # noqa: F401 — the fixture
+from tests.domain.examples import LATER, SINGLE_USE_AUTHORIZATION
 
 ROOT = Path(__file__).resolve().parents[2]
 SCRIPT = ROOT / "scripts" / "prova_m14_7.py"
@@ -208,10 +222,14 @@ def test_the_words_it_waits_for_are_ela_s() -> None:
     assert {module.LOOK, module.MUST_CHANGE, *module.ENDS} <= set(QuestionCause.__members__)
     assert set(LegTrade.__members__) >= module.SESSIONS
     assert module.BOTH_NOES == moves._WHICH  # noqa: SLF001
-    assert {"STAGE", "LOOK"} <= set(NoticeWhat.__members__)
+    assert {"STAGE", "LOOK", "SENDING"} <= set(NoticeWhat.__members__)
+    assert "project.battery_low" in PROJECT_CODES and LegTrade.WORK.value == "WORK"
+    grant = SINGLE_USE_AUTHORIZATION.model_copy(update={"expires_at": LATER + timedelta(hours=1)})
+    said = expired_yes(grant, LATER, now=LATER + timedelta(days=1))
+    assert module.WAS_OVER in said, "the sentence of a question that comes back"
     assert "RANG" in NoticeOutcome.__members__ and "COULD_WAIT" in NoticeWord.__members__
     assert {"ASKED", "JUDGED"} <= set(NoticeReason.__members__)
-    assert "server" in [one.value for one in FenceKind]
+    assert "server" in [one.value for one in FenceKind] and module.AWAY == copies.AWAY
 
 
 # Where the ELA of the proof lives (decision 182) -------------------------------------------------
@@ -267,6 +285,14 @@ def test_only_the_piece_that_wants_it_has_the_phone_github_the_browser_and_the_e
     assert world(module.REMOTE)["ELA_GITHUB_TOKEN_FILE"] == str(module.GITHUB / "chiave")
     assert world(module.BROWSER)["ELA_SPENDING_CAP_USD"] == module.CAP
     assert world(module.EFFORT)["PROVA_EFFORT"].startswith(str(tmp_path))
+    lasts = "ELA_AUTHORIZATION_TTL_SECONDS"
+    assert lasts not in alone and world(module.SHORT)[lasts] == str(module.SHORT_SECONDS)
+    bent = {one for one in module.EXTRAS if module.which_ela([one]) == module.BENT}
+    assert bent == {module.CHARGE, module.EFFORT, module.SHORT}
+    assert module.which_ela([]) == module.which_ela([module.PHONE, module.REMOTE]) == module.CLI
+    assert set(module.EXTRAS) == {
+        *(module.PHONE, module.REMOTE, module.BROWSER, module.CHARGE, module.EFFORT, module.SHORT)
+    }
 
 
 def test_the_bent_ela_starts_nowhere_but_in_the_folder_of_the_proof(
@@ -278,7 +304,7 @@ def test_the_bent_ela_starts_nowhere_but_in_the_folder_of_the_proof(
         script().bent(["serve"])
 
 
-async def test_the_bent_ela_changes_two_things_and_keeps_no_word_of_a_call(
+async def test_the_bent_ela_changes_three_things_and_keeps_no_word_of_a_call(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     from ela.cli import app
@@ -286,7 +312,7 @@ async def test_the_bent_ela_changes_two_things_and_keeps_no_word_of_a_call(
     from ela.providers.anthropic.gateway import AnthropicGateway
 
     module, passed, serving = script(), [], []
-    before = signal.getsignal(signal.SIGUSR1)
+    before = {one: signal.getsignal(one) for one in (signal.SIGUSR1, signal.SIGUSR2)}
 
     async def forward(self: Any, admission: Any, body: bytes, beta: str | None) -> str:
         passed.append((admission, body, beta))
@@ -294,6 +320,7 @@ async def test_the_bent_ela_changes_two_things_and_keeps_no_word_of_a_call(
 
     monkeypatch.setattr(module, "BASE", tmp_path)
     monkeypatch.setattr(ground, "CHARGE_LEAST", ground.CHARGE_LEAST)
+    monkeypatch.setattr(ground, "DISK_LEAST", least := ground.DISK_LEAST)
     monkeypatch.setattr(AnthropicGateway, "forward", forward)
     monkeypatch.setattr(app, "main", lambda: serving.append(list(sys.argv)))
     monkeypatch.setattr(sys, "argv", ["prova"])
@@ -303,9 +330,15 @@ async def test_the_bent_ela_changes_two_things_and_keeps_no_word_of_a_call(
         module.bent(["serve"])
         assert serving == [["ela", "serve"]] and ground.CHARGE_LEAST < 100
         signal.raise_signal(signal.SIGUSR1)
-        assert ground.CHARGE_LEAST == 100
+        assert ground.CHARGE_LEAST == 100 and least == ground.DISK_LEAST
+        signal.raise_signal(signal.SIGUSR2)
+        full = ground.wanting(PowerSource.AC, 100, 10**14)
+        assert full is not None and full.code == DISK_FULL, "a hundred terabytes are too few"
+        signal.raise_signal(signal.SIGUSR2)
+        assert least == ground.DISK_LEAST and ground.wanting(PowerSource.AC, 100, least) is None
     finally:
-        signal.signal(signal.SIGUSR1, before)
+        for one, how in before.items():
+            signal.signal(one, how)
     asked = {
         "model": "m",
         "max_tokens": 9,
@@ -773,6 +806,211 @@ def test_a_piece_taken_up_after_the_code_changed_keeps_the_commit_it_began_at(
 
     assert code == 0 and left.memory.piece(1)["stato"] == module.PASSED
     assert left.memory.piece(1)["a"] == "prima", "what was done before was done on that code"
+
+
+# The yes that runs out, and the session that is cut (decisions 205 and 206) -----------------------
+
+BACK = "you said yes to this step, and that yes has expired: it lasted 45 seconds"
+NO_POLICY = "no policy of yours for github.push"
+GIVEN = {"given": "2026-12-28T10:00:00Z", "until": "2026-12-28T10:00:45Z", "over": False}
+
+
+def in_turn(ela: Ela, monkeypatch: pytest.MonkeyPatch, *nows: dict[str, Any]) -> None:
+    """What ELA says of the project, one look after the other; the last is said for ever, and what
+    nobody has looked at yet is in ``others``."""
+    left = [{**ela.now, **one} for one in nows]
+    get, ela.others = ela.get, left
+
+    def said(path: str) -> Any:
+        return (left.pop(0) if len(left) > 1 else left[0]) if path == "/projects/p" else get(path)
+
+    monkeypatch.setattr(ela, "get", said)
+
+
+@pytest.mark.parametrize(
+    ("looks", "failures"),
+    [
+        (["held", "held", "held", "over"], 0),
+        (["working", "held", "over"], 0),
+        (["gone"], 1),
+        (["held", "gone"], 1),
+        (["held", "working"], 1),
+        (["held", "over, and it left"], 1),
+        (["asks"], 1),
+    ],
+)
+def test_the_yes_that_runs_out_is_seen_and_one_that_was_used_is_a_failure(
+    looks: list[str], failures: int, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    module, ela = script(), Ela()
+    of_github = {"asks": None, "pushed": None}
+    there = {
+        "working": {"state": "working", "reason": None, "yes": None, "github": of_github},
+        "held": {"state": "waits", "reason": "project.disk_full", "yes": GIVEN},
+        "over": {"state": "waits", "reason": "project.disk_full", "yes": GIVEN | {"over": True}},
+        "gone": {"state": "working", "yes": None, "github": of_github | {"pushed": "a" * 40}},
+        "over, and it left": {"yes": GIVEN | {"over": True}}
+        | {"github": of_github | {"pushed": "a" * 40}},
+        "asks": {"needs": "sending", "yes": None, "github": of_github | {"asks": "t"}},
+    }
+    monkeypatch.setattr(module.time, "sleep", lambda _: None)
+    bare = {"needs": None, "github": of_github}
+    in_turn(ela, monkeypatch, *({**bare, **there[one]} for one in looks))
+    one = walk(tmp_path, ela)
+
+    gesture, words = module.heard("aspetta", "il sì che scade, con il lavoro trattenuto")
+    gesture(one, *words)
+
+    assert one.diary.failures == failures, "".join(one.diary.lines)
+    assert len(ela.others) == 1, "it waits until the last of them"
+    assert one.kept.get("scade") == (GIVEN["until"] if "held" in looks else None)
+    assert not any("approve" in told for told in ela.told), "nobody is asked for a yes in between"
+
+
+def test_a_session_at_work_is_one_of_that_stage_and_of_that_trade(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The charge is moved right after: before the session is there, it would keep it from
+    beginning, and cut nothing. One that is over already is not waited for."""
+    module = script()
+    done = [{"number": 1, "state": "done"}, {"number": 2, "state": "done"}]
+    works = {"trade": "WORK", "stage": 2}
+    monkeypatch.setattr(module.time, "sleep", lambda _: None)
+    for last in ({"going": works}, {"going": None, "roadmap": done}):
+        ela = Ela(state="working", reason=None)
+        before = [None, works | {"stage": 1}, works | {"trade": "CHECK"}, {**works, "stage": None}]
+        in_turn(ela, monkeypatch, *({"going": one} for one in before), last)
+        gesture, words = module.heard("aspetta", "una sessione al lavoro sulla tappa «2»")
+        gesture(walk(tmp_path, ela), *words)
+        assert ela.others == [{**ela.now, **last}]
+
+
+def test_which_question_was_said_yes_to_is_kept(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The one that comes back is told from it by its number."""
+    hands(monkeypatch, "sì")
+    one = walk(tmp_path, Ela())
+    assert one.consent({"id": "a", "task_id": "t"}) and one.kept["approvata"] == "a"
+
+
+@pytest.mark.parametrize(
+    ("question", "notices", "failures"),
+    [
+        ({"id": "b", "why": [BACK, NO_POLICY]}, ["10:01:00"], 0),
+        ({"id": "a", "why": [BACK, NO_POLICY]}, ["10:01:00"], 1),
+        ({"id": "b", "why": [NO_POLICY]}, ["10:01:00"], 1),
+        ({"id": "b", "why": [BACK, NO_POLICY]}, [], 1),
+        (None, ["10:01:00"], 1),
+    ],
+)
+def test_the_question_that_comes_back_is_another_says_why_and_is_told(
+    question: dict[str, Any] | None,
+    notices: list[str],
+    failures: int,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    module = script()
+    assert ApprovalOut.model_fields["why"].annotation == tuple[str, ...] | None
+    hours = [("SENDING", "09:59:00"), ("MACHINE", "10:02:00")]  # of the first, and of the Mac
+    hours += [("SENDING", one) for one in notices]
+    told = [{"what": what, "outcome": "KEPT", "since": f"2026-12-28T{at}Z"} for what, at in hours]
+    ela = Ela(needs="sending", notices=told)
+    monkeypatch.setattr(module, "SILENCE", 0.0)
+    push = {"task_id": "t", "capability_id": "github.push", "beyond": ""}
+    asked = [] if question is None else [push | question]
+    get = ela.get
+    monkeypatch.setattr(ela, "get", lambda path: asked if path == "/approvals" else get(path))
+    one = walk(tmp_path, ela, approvata="a", scade=GIVEN["until"])
+
+    gesture, words = module.heard(
+        "atteso", "la domanda è tornata, dice che il sì è scaduto, e ha un avviso suo"
+    )
+    gesture(one, *words)
+
+    assert one.diary.failures == failures, "".join(one.diary.lines)
+
+
+CUT = {"stage": 2, "reason": "project.battery_low"}
+
+
+@pytest.mark.parametrize(
+    ("report", "put_away", "said"),
+    [
+        (CUT, ["CONTO.txt", "conta.sh"], ["PASSATO"] * 2),
+        (CUT, [], ["PASSATO", "FALLITO"]),
+        (CUT, None, ["PASSATO", "FALLITO"]),
+        (CUT | {"reason": None}, ["CONTO.txt"], ["FALLITO"]),
+        (CUT | {"stage": 1}, ["CONTO.txt"], ["FALLITO"]),
+        (None, None, ["FALLITO"]),
+    ],
+    ids=["cut", "nothing in it", "not put away", "over by itself", "another stage", "no report"],
+)
+def test_a_session_nobody_cut_does_not_pass_for_one_that_was(
+    report: dict[str, Any] | None,
+    put_away: list[str] | None,
+    said: list[str],
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """On 2026-12-27 it ended before ELA looked at the charge, and the piece passed all the same.
+    **What it had done is on a name beside the branch**, and the report of a session that the Mac
+    cut says no commit (ADR 0084 §8): the dry run of 2026-12-28 looked for one there."""
+    module, project = script(), UUID(int=7)
+    monkeypatch.setattr(module, "BASE", tmp_path)
+    copy = tmp_path / "intera" / "projects" / project.hex / "copy"
+
+    def git(*arguments: str, cwd: Path) -> str:
+        assert cwd == copy and arguments[:3] == ("diff-tree", "-r", "--name-only")
+        assert arguments[3:] == (f"{module.AWAY}~1", module.AWAY)
+        if put_away is None:
+            raise module.Halted("git diff-tree: unknown revision")
+        return "\n".join(put_away)
+
+    monkeypatch.setattr(module, "git", git)
+    one = walk(tmp_path, Ela(reports=[] if report is None else [report]))
+    one.keep(progetto=str(project))
+
+    gesture, words = module.heard(
+        "atteso", "la sessione della tappa «2» è stata tagliata a metà, e il suo lavoro è messo via"
+    )
+    gesture(one, *words)
+
+    assert re.findall("PASSATO|FALLITO", (told := " ".join(one.diary.lines))) == said
+    assert ("CONTO.txt" in told) == (len(said) == 2 and said[1] == "PASSATO")
+
+
+def test_what_held_the_work_holds_it_again_after_a_piece_is_taken_up(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """An ELA that is turned on again has the threshold it is born with."""
+    module, ela, signs = script(), Ela(), []
+    monkeypatch.setattr(module, "alive", lambda *_: 0)
+    process = SimpleNamespace(send_signal=signs.append)
+    monkeypatch.setattr(ela, "process", process)
+    line = "accendi ELA con «il telefono», «GitHub» e «un sì che dura quarantacinque secondi»"
+    held, freed = "trattieni il lavoro, come se il disco fosse pieno", "lascia andare il lavoro"
+    charge, whole = "porta la soglia della carica al cento per cento", [line, held, freed, line]
+    disk = signal.SIGUSR2
+    for lines_, sent in (
+        *((whole[:2], [disk]), (whole[:3], [disk] * 2), (whole, [])),
+        ([line, charge], [signal.SIGUSR1]),
+    ):
+        blocks = [
+            module.base.Block(1, "pezzo", "dura: poco\nsessioni: una\nguardi: niente"),
+            module.base.Block(1, "fai", "\n".join(lines_)),
+            module.base.Block(1, "mostra", "a che punto è"),
+            module.base.Block(1, "rifare", "src/*"),
+        ]
+        one = walk(tmp_path, ela)
+        one.blocks = blocks
+        one.memory.piece(1)["riga"] = [2, 0]
+        signs.clear()
+        ela.on_with.clear()
+        one.through()
+        assert ela.on_with == [(module.PHONE, module.REMOTE, module.SHORT)]
+        assert signs == sent
 
 
 # A piece that is taken up again ------------------------------------------------------------------

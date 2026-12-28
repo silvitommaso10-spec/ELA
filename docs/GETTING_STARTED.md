@@ -10929,7 +10929,8 @@ src/ela/providers/ntfy/*
 ### 5. GitHub
 
 Prima serve **la prova di GitHub** (`sh ~/ELA/.git/m14.7-il-lavoro-su-un-progetto-reference/prova-github/prova.sh`, fino in fondo e senza `--togli`): da lì vengono la chiave, il repository e la cartella. Con il primo push escono anche commit **tuoi**
-che su GitHub non ci sono: di quello il telefono ti fa leggere la domanda, e **il sì vale solo da qui**. Agli altri rispondi dal telefono, che può anche suonare: lo decide ELA. Poi crei una policy, e il push dopo non chiede. Il merge non lo fa
+che su GitHub non ci sono: di quello il telefono ti fa leggere la domanda, e **il sì vale solo da qui**. **A quel primo push dici sì due volte**: il primo sì qui dura quarantacinque secondi, e lo script trattiene il lavoro finché è
+scaduto, come se il disco fosse pieno. Intanto nessuna pagina te lo chiede più: ELA dice che il sì c'è e fino a quando, poi che è scaduto; appena il lavoro può andare avanti te lo richiede, e dice perché. Sono meno di tre minuti, e poi un sì dura di nuovo un'ora, senza che tu faccia niente: accanto a quella domanda leggi ancora «entro 45 secondi», perché è stata fatta quando durava così. Agli altri rispondi dal telefono, che può anche suonare: lo decide ELA. Poi crei una policy, e il push dopo non chiede. Il merge non lo fa
 nessuno.
 
 <!-- prova: 5.pezzo -->
@@ -10949,7 +10950,7 @@ il telefono: l'indirizzo sulla tailnet e la campanella dell'ELA vera
 <!-- prova: 5.fai -->
 ```
 prepara la cartella del negozio, con un commit tuo che su GitHub non c'è
-accendi ELA con «il telefono» e «GitHub»
+accendi ELA con «il telefono», «GitHub» e «un sì che dura quarantacinque secondi»
 ```
 
 <!-- prova: 5.tocca -->
@@ -11013,9 +11014,40 @@ il sì alla roadmap: «3» tappe, da guardare «nessuna»
 la domanda di «github.push»
 ```
 
+<!-- prova: 5.fai -->
+```
+trattieni il lavoro, come se il disco fosse pieno
+```
+
+<!-- prova: 5.tocca -->
+```
+la domanda di GitHub, qui
+```
+
+<!-- prova: 5.aspetta -->
+```
+il sì che scade, con il lavoro trattenuto
+```
+
+<!-- prova: 5.fai -->
+```
+lascia andare il lavoro
+```
+
+<!-- prova: 5.aspetta -->
+```
+la domanda di «github.push»
+```
+
 <!-- prova: 5.atteso -->
 ```
+la domanda è tornata, dice che il sì è scaduto, e ha un avviso suo
 una policy non basterebbe, e ELA dice perché
+```
+
+<!-- prova: 5.fai -->
+```
+accendi ELA con «il telefono» e «GitHub»
 ```
 
 <!-- prova: 5.mano -->
@@ -11025,7 +11057,7 @@ Sul telefono, nella pagina iniziale, apri la domanda sotto «Aspettano il tuo s�
 
 <!-- prova: 5.occhio -->
 ```
-Sul telefono la domanda si legge intera — quanti commit, dove, quanti tuoi —, non c'è un bottone per dire sì, e la pagina dice perché?
+Sul telefono la domanda si legge intera — che il sì di prima è scaduto, quanti commit, dove, quanti tuoi —, non c'è un bottone per dire sì, e la pagina dice perché?
 ```
 
 <!-- prova: 5.tocca -->
@@ -11164,10 +11196,13 @@ src/ela/infrastructure/machine/fences/copies.py
 src/ela/infrastructure/machine/fences/sends.py
 src/ela/infrastructure/machine/fences/session.py
 src/ela/executive/executor.py
+src/ela/executive/ground.py
 src/ela/executive/moves.py
+src/ela/executive/notices.py
 src/ela/executive/projects.py
 src/ela/executive/remote.py
 src/ela/executive/sending.py
+src/ela/executive/standing.py
 src/ela/permissions/*
 src/ela/tasks/*
 src/ela/tools/github.py
@@ -11182,11 +11217,11 @@ src/ela/api/security.py
 ### 6. La carica
 
 A batteria ELA continua; quando la carica è troppo poca mette via il lavoro, si ferma e dice perché; al caricatore riprende da sé. La soglia vera è bassa: per la prova lo script la alza, così non devi
-scaricare il Mac.
+scaricare il Mac. La seconda tappa dura apposta più di un minuto, perché ELA guarda la carica una volta al minuto: così la sessione è tagliata a metà. **Se finisce da sé prima, il pezzo non è passato**, e lo script lo dice.
 
 <!-- prova: 6.pezzo -->
 ```
-dura: da otto a dodici minuti
+dura: da sei a dieci minuti
 sessioni: da cinque a sei
 guardi: ciò che ELA dice quando si ferma per la batteria
 ```
@@ -11209,7 +11244,7 @@ il login di Claude, se non c'è
 
 <!-- prova: 6.fai -->
 ```
-dai a ELA la frase «Voglio due file di testo, uno per tappa, in due tappe senza niente da guardare: FIUME.txt con il nome di un fiume, e MONTE.txt con il nome di un monte. Il test di ogni tappa è che il file ci sia. Non chiedermi niente.»
+dai a ELA la frase «Voglio due file di testo, uno per tappa, in due tappe senza niente da guardare. La prima: FIUME.txt con il nome di un fiume. La seconda: CONTO.txt con i numeri da 1 a 100, scritti uno al secondo da uno script di shell, conta.sh, che comincia sempre da un file vuoto; la sessione scrive conta.sh, lo lancia una volta e aspetta che arrivi a 100. Il test di ogni tappa è che il file ci sia. Non chiedermi niente.»
 ```
 
 <!-- prova: 6.aspetta -->
@@ -11245,6 +11280,7 @@ il sì alla roadmap: «2» tappe, da guardare «nessuna»
 <!-- prova: 6.aspetta -->
 ```
 la tappa «1» finita
+una sessione al lavoro sulla tappa «2»
 ```
 
 <!-- prova: 6.fai -->
@@ -11255,6 +11291,11 @@ porta la soglia della carica al cento per cento
 <!-- prova: 6.aspetta -->
 ```
 ELA ferma per la batteria
+```
+
+<!-- prova: 6.atteso -->
+```
+la sessione della tappa «2» è stata tagliata a metà, e il suo lavoro è messo via
 ```
 
 <!-- prova: 6.mostra -->
@@ -11289,6 +11330,7 @@ src/ela/executive/ground.py
 src/ela/executive/legs.py
 src/ela/executive/moves.py
 src/ela/executive/projects.py
+src/ela/executive/reports.py
 src/ela/infrastructure/machine/fences/awake.py
 ```
 
