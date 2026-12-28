@@ -281,6 +281,12 @@ L'ordine non cambia.
 aspettano un evento, e un test della finestra che cade finisce e dice perché. **Ciò che non paga dei due debiti che aveva a carico è di
 `M9.12`**, che si apre quando `M13.11` e `M14.7` sono in `main`. L'ordine non cambia.
 
+***Annotato il 2026-12-28*** (decisioni 398 e 400 del branch `m13.11-il-browser-sul-pc`): si registra fuori dalla fila **`M13.2b`**, ed è fatta su quel branch, con
+commit suoi: il job macOS di `M13.11` è caduto su un difetto del lanciatore del terminale, che c'è anche in `main`. **`M13.11` aspettava lei.** Il titolo del merge porta i tre id.
+**Una parte del difetto dei lanci annullati, che il branch `m14.7-il-lavoro-su-un-progetto` ha riservato con la sua decisione 193, è pagata qui**: il
+lanciatore del terminale, annullato mentre il comando parte. **Non sono pagati** un ciclo di asyncio chiuso a forza, e gli altri lanci di `src/`, che hanno la stessa
+forma con un figlio solo. La riga di quella riserva non è ancora in questo file: lo dirà quando il suo branch prende `main`.
+
 ***Annotato il 2026-12-28*** (decisione 43 del branch `m14.8-opus-5.6-e-sonnet-5.6`): si registra fuori dalla fila, e **si fa subito, su
 quel branch, `M9.8b`** — due programmi dei test perdono un segnale che arriva un istante prima del loro sonno. La CI di `main` a `02a0918`
 è rossa su ubuntu per un test della finestra, e questa è la spiegazione migliore. Solo in `tests/`. L'ordine non cambia.
@@ -299,6 +305,7 @@ fino ad allora sul PC ELA resta spenta. La rilettura del listino, che l'annotazi
 - `M9.9` — Implementata — Il log dei lanci: un lancio del browser che non arriva dice dove si è fermato
 - `M9.12` — Proposta — La regola delle attese nuove, le letture dell'uscita, e il costo dei test di M13.9
 - `M10.3b` — Implementata — Una riga che `ela init` scrive, tolto il `#`, ferma l'avvio
+- `M13.2b` — Implementata — Un comando annullato mentre parte non lascia vivo niente
 - `M13.3b` — Implementata — Un merge in main il cui titolo non comincia con Merge: il test non lo vede
 - `M13.4d` — Proposta — Lo shell del browser vuoto gira senza il sandbox di Chromium
 - `M13.4g` — Proposta — Il click che apre un'altra pagina, con il browser del profilo: un'azione che a volte non dice la sua pagina
