@@ -9,7 +9,7 @@ from datetime import timedelta
 
 import pytest
 
-from ela.memory import WAIT, Lasts, Source, Sure
+from ela.memory import OUT_FOR, WAIT, Lasts, Source, Sure
 from tests.memory.support import GUSTI, NOON, World, line_of
 
 FIVE = tuple(f"Gli piace la cosa numero {one}." for one in ("uno", "due", "tre", "quattro", "sei"))
@@ -590,3 +590,27 @@ def test_a_new_file_ela_cannot_read_is_said_and_takes_nothing_from_the_others(
     seen = world.book.overview(NOON)
     assert [one.file for one in seen.strange] == ["latino.md"]
     assert [one.phrase for one in seen.absent] == [FIVE[0]]
+
+
+@pytest.mark.parametrize("line", ["the second", "the third"])
+def test_a_line_changed_in_the_file_a_block_has_left_is_shown(world: World, line: str) -> None:
+    """The person moved the block, and an editor of before changes what is under its phrase where it
+    was. The one that is used is the one they moved; what they wrote now is not taken away."""
+    memory = world.remember("Ama il mare.", "Vive a Milano.")["Ama il mare."]
+    before = world.text()
+    block = before[before.index("- Ama il mare.") : before.index("- Vive a Milano.")]
+    world.save(before.replace(block, ""))
+    world.save(block, "cibo.md")
+    world.look()
+    was, now = {
+        "the second": ("finché non cambia", "per sempre"),
+        "the third": (f"  {memory.id}", f"  trovalo con: vacanza · {memory.id}"),
+    }[line]
+    world.save(before.replace(block, block.replace(was, now)))
+    for _ in range(3):
+        world.look()
+        world.later(seconds=OUT_FOR.total_seconds())
+    assert now in world.text()
+    (shown,) = world.book.overview(world.clock.now()).strange
+    assert (shown.file, shown.why) == (GUSTI, "è già in cibo.md: se ne usa uno solo")
+    assert world.used()["Ama il mare."].id == memory.id

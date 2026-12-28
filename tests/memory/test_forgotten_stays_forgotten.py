@@ -15,7 +15,7 @@ import pytest
 
 from ela.memory import OUT_FOR, WAIT
 from ela.ports import FileStamp, MemoryFiles
-from tests.memory.support import NOON, World
+from tests.memory.support import GUSTI, NOON, World
 
 WORD = "zafferanone"
 STAYS = "Gli piace il mare."
@@ -135,6 +135,19 @@ def test_a_name_the_person_gave_stays_and_is_said_before(
     world.restart()
     world.look()
     assert world.text(file) == before
+
+
+def test_the_name_ela_gave_to_a_topic_is_not_said_to_be_the_person_s(tmp_path: Path) -> None:
+    """It stays in the first line when the person gives the file another name."""
+    world = World(tmp_path)
+    phrase = "Non sopporta il coriandolo."
+    assert "sopport" in world.text(GUSTI).splitlines()[0]  # or this says nothing
+    identifier = world.remember(phrase)[phrase].id
+    (world.folder / GUSTI).rename(world.folder / "cibo.md")
+    world.look()
+    assert world.book.one(identifier, NOON).named == ()
+    (world.folder / "cibo.md").rename(world.folder / "coriandolo.md")
+    assert world.book.one(identifier, NOON).named == ("coriandolo.md",)
 
 
 def test_the_name_of_a_file_that_is_not_there_now_is_said_too(tmp_path: Path) -> None:

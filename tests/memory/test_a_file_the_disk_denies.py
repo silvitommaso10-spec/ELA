@@ -194,9 +194,13 @@ def test_a_save_in_what_came_out_waits_for_it_too(world: World, again: str) -> N
     for _ in range(3 if again == "after a start" else 1):
         _denied(world.restart if again == "after a start" else world.look)
         assert any(THEN in world.text(one) for one in _left(world))
+    if again == "by the same ELA":  # between two tries the view opens, and says it
+        (waits,) = world.book.overview(world.clock.now()).strange
+        assert (waits.file, "salvataggio" in waits.why) == (HOUSE, True)
     _unlocked(world)
     _looks_again(world)
     assert set(world.used()) == {HERS, ROOF, "Una riga nuova.", THEN}
+    assert world.book.overview(world.clock.now()).strange == ()
 
 
 def test_a_block_that_goes_back_in_a_locked_file_is_refused(world: World) -> None:

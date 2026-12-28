@@ -25,6 +25,7 @@ from tests.memory.test_the_exchange import Hand, Interrupted, _left, _world
 HERS = "Odia il coriandolo."
 SEA = "Ama il mare."
 MILAN = "Vive a Milano."
+NOW = "Adora il coriandolo."
 ROWS = tuple(f"Gli piace la cosa numero {one}." for one in ("uno", "due", "tre", "quattro", "sei"))
 FLIGHT = (
     "- Il volo parte alle 9:40.\n"
@@ -594,6 +595,68 @@ def test_a_correction_by_hand_is_one_until_it_is_written(tmp_path: Path, looks: 
     assert {(one.id, one.day, one.delicate, one.quote) for one in seen} == {
         (memory.id, NOON.date(), True, None)
     }
+
+
+@pytest.mark.parametrize("corrected", ["while ELA only reads", "before it starts"])
+def test_what_is_put_back_is_what_the_person_had_written_last(
+    tmp_path: Path, corrected: str
+) -> None:
+    """ELA could not write the correction, and used it: when its block goes away, that is the phrase
+    that is missing and the one that goes back."""
+    world, hand = _world(tmp_path)
+    memory = world.remember(HERS, SEA, MILAN)[HERS]
+    files: list[CannotNow] = []
+
+    def through(inner: MemoryFiles) -> MemoryFiles:
+        files.append(CannotNow(inner, hand))
+        return files[-1]
+
+    world._through = through
+    if corrected == "before it starts":
+        world.change(HERS, NOW)
+    world.restart()
+    world.look()
+    if corrected == "while ELA only reads":
+        world.change(HERS, NOW)
+    assert set(world.used()) == {NOW, SEA, MILAN}
+    world.take_away(NOW)
+    for can in (False, True):
+        files[-1].can = can
+        (absent,) = world.book.overview(NOON).absent
+        assert (absent.id, absent.phrase, absent.kept) == (memory.id, NOW, True)
+    world.book.put_back([memory.id], NOON)
+    used = world.used()
+    assert set(used) == {NOW, SEA, MILAN}
+    assert used[NOW].id == memory.id
+    world.book.forget([memory.id], NOON)
+    for _ in range(3):
+        world.later(seconds=OUT_FOR.total_seconds())
+    assert world.holding(["coriandolo"]) == []
+    assert NOW not in str(world.book.held())
+
+
+@pytest.mark.parametrize("looks", ["at a memory", "at a topic"])
+def test_every_page_asks_the_disk_again(tmp_path: Path, looks: str) -> None:
+    world, hand = _world(tmp_path)
+    memory = world.remember(HERS)[HERS]
+    files: list[CannotNow] = []
+
+    def through(inner: MemoryFiles) -> MemoryFiles:
+        files.append(CannotNow(inner, hand))
+        return files[-1]
+
+    world._through = through
+    world.restart()
+    world.add(f"- {SEA}")
+    assert not world.book.one(memory.id, NOON).writes
+    files[-1].can = True
+    if looks == "at a memory":
+        assert world.book.one(memory.id, NOON).writes
+    else:
+        (topic,) = {one.topic for one in world.book.in_use()}
+        _, items = world.book.topic(topic, NOON)
+        assert {one.memory.phrase for one in items} == {HERS, SEA}
+    assert set(world.used()) == {HERS, SEA}
 
 
 # What is put aside --------------------------------------------------------------------------------

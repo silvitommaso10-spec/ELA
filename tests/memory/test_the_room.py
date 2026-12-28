@@ -461,6 +461,31 @@ async def test_a_disk_that_does_not_answer_at_a_start_is_asked_again(tmp_path: P
     await house.room.close()
 
 
+async def test_a_start_while_somebody_goes_on_saving_does_not_blame_the_disk(
+    tmp_path: Path,
+) -> None:
+    async with _house(tmp_path) as house:
+        house.write(PHRASE)
+        house.files.before["exchange"] = lambda: house.write("Ancora una riga.")
+        again = _again(house)
+        await again.begin()
+        assert again.standing is Standing.STUCK
+        assert again.why == str(MemoryRefused(Refusal.BUSY))
+        house.files.before.clear()
+        assert await again.overview() is not None
+        assert again.why is None
+
+        def broken() -> None:
+            raise OSError(errno.EIO, "no")
+
+        await again.close()
+        house.files.before["read"] = broken
+        after = _again(house)
+        await after.begin()
+        assert after.why == str(MemoryRefused(Refusal.DISK))
+        await after.close()
+
+
 @pytest.mark.parametrize("born", [False, True], ids=["nothing in the database", "a memory"])
 async def test_a_mistake_of_ela_s_does_not_stop_a_start(tmp_path: Path, born: bool) -> None:
     """Not the disk's, and not one of the reasons ELA knows: the memory says that it is a mistake of

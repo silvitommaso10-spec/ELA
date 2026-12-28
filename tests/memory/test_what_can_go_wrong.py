@@ -18,7 +18,7 @@ from pathlib import Path
 
 import pytest
 
-from ela.memory import OUT_FOR, MemoryRefused, Refusal, seen_of
+from ela.memory import OUT_FOR, WAIT, MemoryRefused, Refusal, seen_of
 from ela.memory.state import STATE, State, StateUnreadable, seal_of
 from ela.ports import MOST_READ, FileStamp, MemoryFiles
 from tests.machines import POSIX, needs
@@ -71,7 +71,6 @@ def test_a_disk_that_says_no_at_any_moment_loses_no_save(tmp_path: Path, how: st
         disk.left = -1  # and from here it answers
         if how == "another start":
             world.restart()
-        world.book.overview(world.clock.now())  # and somebody looks at the memory
         for _ in range(3):
             world.later(seconds=OUT_FOR.total_seconds())
         assert set(world.used()) == {HERS, THEN}, name
@@ -529,6 +528,50 @@ def test_an_editor_that_follows_its_file_saves_as_many_times_as_it_wants(
     assert not list(world.folder.glob("*.non-letto*"))
 
 
+@pytest.mark.parametrize("ela", ["wrote nothing since", "wrote since"])
+def test_who_undoes_and_saves_in_what_had_come_out_is_heard(world: World, ela: str) -> None:
+    """The same bytes ELA had read there, and by that name: after a fall they are a copy, and here
+    somebody has saved them now. A memory they took away and put back is not forgotten."""
+    world.save(f"{world.text()}\n- {HERS}\n\n- {LAST}\n\n- Cena alle otto.\n")
+    editor = world.text()
+    world.look()
+    (out,) = _left(world)
+    (world.folder / out).write_text(editor.replace(f"\n- {LAST}\n", ""), encoding="utf-8")
+    for _ in range(3):
+        world.later(seconds=OUT_FOR.total_seconds())
+    assert set(world.used()) == {HERS, "Cena alle otto."}
+    if ela == "wrote since":
+        world.book.correct(world.used()[HERS].id, THEN, world.clock.now())
+        for _ in range(3):
+            world.later(seconds=OUT_FOR.total_seconds())
+    assert _left(world) == []
+    (world.folder / out).write_text(editor, encoding="utf-8")  # they undo, and save
+    uses = {HERS if ela == "wrote nothing since" else THEN, LAST, "Cena alle otto."}
+    assert set(world.used()) == uses
+    assert world.book.overview(world.clock.now()).absent == ()
+    world.later(seconds=WAIT.total_seconds())
+    world.later(seconds=OUT_FOR.total_seconds())
+    assert set(world.used()) == uses
+    assert _left(world) == []
+    assert not list(world.folder.glob("*.non-letto*"))
+
+
+def test_a_fall_leaves_nothing_of_a_file_with_a_line_break_in_its_name(tmp_path: Path) -> None:
+    """The name of what came out has the name of its file in it, whatever that is."""
+    world, hand = _world(tmp_path)
+    file = "due\nrighe.md"
+    world.save(f"- {HERS}\n", file)
+    world.look()
+    (out,) = _left(world)
+    late = world.text(out)
+    (world.folder / out).write_text(f"{late}\n- {THEN}\n", encoding="utf-8")
+    world.restart()
+    for _ in range(3):
+        world.later(seconds=OUT_FOR.total_seconds())
+    assert set(world.used()) == {HERS, THEN}
+    assert _left(world) == []
+
+
 # A name that is not a text ----------------------------------------------------------------------
 
 
@@ -567,7 +610,7 @@ def test_a_name_that_is_not_a_text_closes_nothing_and_is_shown(tmp_path: Path) -
     world.add(f"- {THEN}")
     assert set(world.used()) == {HERS, THEN}
     (shown,) = world.book.overview(NOON).strange
-    assert (shown.file, "nome" in shown.why) == ("caff\ufffd.md", True)
+    assert (shown.file, shown.line, "nome" in shown.why) == ("caff\ufffd.md", 1, True)
     left = world.book.forget([identifier], NOON).left_in
     assert left == ("copia\ufffd.txt",)
     world.save("", GUSTI)

@@ -135,6 +135,27 @@ async def test_the_archive_is_searched_only_when_it_is_asked(memory: Remembering
     assert PHRASE in (await memory.cli("memory", "search", "coriandolo", "--archive")).output
 
 
+async def test_what_could_not_be_put_back_is_not_said_to_be_back(memory: Remembering) -> None:
+    """Of one ELA has the words, and of the other it lost them with a restart."""
+    await memory.cli("memory", "open")
+    kept = ("Ama il mare.", "Vive a Milano.", "Cena alle otto.")
+    memory.write(PHRASE, *kept)
+    whole = {one: await memory.id_of(one) for one in (PHRASE, *kept)}
+    file = memory.folder / GUSTI
+
+    def without(phrase: str) -> str:
+        blocks = file.read_text(encoding="utf-8").split("\n\n")
+        return "\n\n".join(one for one in blocks if f"- {phrase}" not in one)
+
+    await memory.lose(without(PHRASE))
+    file.write_text(without(kept[0]), encoding="utf-8")
+    back = await memory.cli("memory", "missing", "--put-back")
+    assert back.exit_code == 0
+    assert "they are back" not in back.output
+    assert back.output.strip().endswith(f"still not in the files: {whole[PHRASE]}")
+    assert kept[0] in file.read_text(encoding="utf-8")
+
+
 async def test_what_is_missing_is_shown_and_answered(memory: Remembering) -> None:
     await memory.cli("memory", "open")
     memory.write(PHRASE)

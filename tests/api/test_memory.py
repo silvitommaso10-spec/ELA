@@ -706,6 +706,30 @@ async def test_a_memory_whose_folder_is_gone_is_said_and_begun_again_from_the_ma
         assert (await core.post("/memory/anew")).status_code == 409  # there is one
 
 
+@pytest.mark.parametrize("role", SURFACES)
+async def test_with_no_folder_there_is_only_the_answer_that_can_be_given(
+    kept: Kept, role: str
+) -> None:
+    """Forgetting is written in the folder: it is not offered. The blocks go back, and make it."""
+    surface = SURFACES[role]
+    await kept.begun(PHRASE)
+    identifier = await kept.id_of(PHRASE)
+    kept.folder.rename(kept.folder.with_name("altrove"))
+    async with kept.browser(role) as browser:
+        page = await browser.get(f"{surface}/memory")
+        assert PHRASE in _said(page)
+        assert "Sì, dimenticali" not in _said(page)
+        assert "Rimettili nei file" in _said(page)
+        refused = await browser.post(
+            f"{surface}/memory/back", data={"ids": identifier, "what": "forget"}
+        )
+        assert refused.status_code == 409  # as it was
+        await browser.post(f"{surface}/memory/back", data={"ids": identifier, "what": "put back"})
+    async with kept.core() as core:
+        seen = (await core.get("/memory")).json()
+        assert (seen["standing"], seen["total"], seen["absent"]) == ("OPEN", 1, [])
+
+
 # Nothing said here is written elsewhere -----------------------------------------------------------
 
 

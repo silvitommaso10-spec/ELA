@@ -66,6 +66,27 @@ def test_a_new_day_by_hand_brings_it_back(world: World) -> None:
     assert world.archived() == {}
 
 
+def test_a_new_day_from_an_editor_of_before_is_not_taken_away(world: World) -> None:
+    """The block went to the archive under the eyes of who was changing its day: ELA uses the one it
+    moved, and shows the other. Whoever wrote that day finds it, and finds why it does not count."""
+    editor = world.text()
+    world.clock.advance(_days(5))
+    world.look()
+    world.save(editor.replace("2026-12-29", "2027-12-29"))
+    for _ in range(3):
+        world.look()
+        world.later(seconds=OUT_FOR.total_seconds())
+    assert world.holding(["2027-12-29"]) == [GUSTI]
+    (shown,) = world.book.overview(world.clock.now()).strange
+    assert (shown.file, shown.why) == (
+        GUSTI,
+        f"è già in archivio/{GUSTI}: se ne usa uno solo",
+    )
+    assert world.used() == {}
+    world.save("", f"archivio/{GUSTI}")  # and the person says which of the two
+    assert set(world.used()) == {FLIGHT}
+
+
 def test_a_fall_between_the_two_files_leaves_one(world: World) -> None:
     """The archive is written first: a block that is in both is the one that was going there."""
     whole = world.text()
