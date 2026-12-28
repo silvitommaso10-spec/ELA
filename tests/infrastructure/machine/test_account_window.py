@@ -11,6 +11,12 @@ window on a screen, on every machine the suite runs on.
 by a close that arrived while it was being started, not by a row that could not be written. And
 not by a test that fails — whatever a test of this file started is taken away when it ends
 (decision 71).
+
+**While the grace lasts, nothing happens** — and no test of this file waits a while to see it (M9.8,
+ADR 0094 §1). The grace is an object of the test: it says when ELA began to wait for it, and it is
+over when the test says so; in between, the clock of the loop goes on by hours. What that clock does
+not move is the time of a program ELA would ask — a ``ps`` —: where a wrong ELA could take its time
+there, what it asks of the system is counted, and is nothing.
 """
 
 from __future__ import annotations
@@ -32,6 +38,7 @@ import pytest
 
 from ela.composition.root import BROWSER_CLOSE_GRACE_SECONDS as CLOSING
 from ela.infrastructure.machine import account
+from ela.infrastructure.machine import browser as adapter
 from ela.infrastructure.machine.account import (
     WINDOW_ARGUMENTS,
     WINDOW_NAME,
@@ -51,6 +58,7 @@ from ela.ports import (
 )
 from ela.testing.fakes import FakeStop
 from tests import machines, suite_log
+from tests.awaited import first, let_go, much_later
 from tests.browser_leftovers import running
 
 pytestmark = machines.needs(machines.POSIX, why="a process group is POSIX's")
@@ -113,14 +121,68 @@ class Window:
         return await asyncio.wait_for(said(), PATIENCE)
 
 
+ADAPTER = frozenset({account.__file__, adapter.__file__})
+"""The files of the code under test. If it moves to another one, nothing below is recognized as its
+own any more — and the first test of «A test that falls ends» is red."""
+ROUNDS = 20
+"""How many times the list of the loop is read again: what makes another of itself every time it is
+cancelled does not keep the closing for ever."""
+
+
+def hers(task: asyncio.Task[Any]) -> bool:
+    """Whether ``task`` — **one that is not running now** — is inside the adapter's code: its own
+    coroutine, or one of the test's that awaits it."""
+    waits: Any = task.get_coro()
+    while waits is not None:
+        code = getattr(waits, "cr_code", None)
+        if code is not None and code.co_filename in ADAPTER:
+            return True
+        waits = getattr(waits, "cr_await", None)
+    return False
+
+
+def in_flight() -> list[asyncio.Task[Any]]:
+    """What the adapter has in flight. **Never the task that asks**: Python 3.12 answers what a
+    coroutine awaits only while it is suspended, and asked of one that is running, again and again,
+    it ends the interpreter (seen on 3.12.14, 2026-12-28)."""
+    return [one for one in asyncio.all_tasks() - {asyncio.current_task()} if hers(one)]
+
+
+async def let_the_adapter_go() -> list[str]:
+    """Cancel what the adapter has in flight, **one at a time and before anything of the test is
+    killed**, and say what did not go.
+
+    A test that falls leaves its commands in the grace. Killing the window wakes them, and each asks
+    the system for its processes; the loop, closing in that instant, cancels everything at once, and
+    a launch of Python 3.12 cancelled together with its own inner task is waited for for ever — the
+    run 52134186879 of the CI, 2026-12-27, whose red never said why. Read again until nothing is
+    left, because who is woken may have begun another."""
+    left: list[str] = []
+    for _ in range(ROUNDS):
+        found = in_flight()
+        if not found:
+            return left
+        for one in found:
+            if not await let_go(one, ceiling=PATIENCE):
+                left.append(f"did not end within {PATIENCE:g} s: {one!r}")
+    return left + [f"still there after {ROUNDS} rounds: {one!r}" for one in in_flight()]
+
+
 async def put_away(made: Window) -> None:
-    """What the fixture does once a test is over, passed or fallen: every process of it is ended,
-    and its end reaches the loop of the test."""
-    for pid in (*made.started, *(one.get("child") or 0 for one in made.launched())):
-        if pid and running(pid):
-            os.kill(pid, signal.SIGKILL)
-    for process in made.processes:
-        await asyncio.wait_for(process.wait(), PATIENCE)
+    """What the fixture does once a test is over, passed or fallen: what the adapter has in flight
+    is let go; **then, whatever became of that**, every process of the test is ended, and its end
+    reaches the loop of the test; and what was not let go is said."""
+    left: list[str] = []
+    try:
+        left = await let_the_adapter_go()
+    finally:
+        for pid in (*made.started, *(one.get("child") or 0 for one in made.launched())):
+            if pid and running(pid):
+                os.kill(pid, signal.SIGKILL)
+        for process in made.processes:
+            await asyncio.wait_for(process.wait(), PATIENCE)
+    if left:
+        raise AssertionError(f"the adapter was not let go: {left}")
 
 
 @pytest.fixture
@@ -136,7 +198,7 @@ async def window(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> AsyncIterat
     on ubuntu, that same day, a worker kept a process that had ended named «Google Chrome f» — the
     first fifteen characters of this program's name — before eighty-six tests of the real browser.
     What the program started for itself (``child``) is not this worker's child, and is ended by pid
-    as before."""
+    as before. **And what the adapter still has in flight goes first** (M9.8): :func:`put_away`."""
     registry = tmp_path / "registry"
     monkeypatch.setenv("PLAYWRIGHT_BROWSERS_PATH", str(registry))
     made = Window(registry)
@@ -218,12 +280,36 @@ class Grace:
         self._news.set()
         await self.over.wait()
 
-    async def begun(self, times: int) -> None:
-        """Until ``times`` have begun to wait for it."""
-        async with asyncio.timeout(PATIENCE):
+    async def begun(self, times: int, *commands: asyncio.Future[Any]) -> None:
+        """Until ``times`` have begun to wait for it. One of ``commands`` that answers before is the
+        defect: ELA did not wait."""
+
+        async def until() -> None:
             while self.asked < times:
                 self._news.clear()
                 await self._news.wait()
+
+        await first(until(), f"the grace was waited for by {times}", *commands)
+
+
+def asked_of(made: AccountChrome) -> list[str]:
+    """What ELA asks the system **from now on**, asked for real: the table of the processes, and the
+    command line of one. Each is a program that takes its own time, which no clock of the test's
+    moves: a wrong ELA that asks before it kills could still be waiting for the answer when the test
+    looks. So the asking is counted, and while the grace lasts nothing is asked."""
+    asks: list[str] = []
+    tabled, said_of = made._tabled, made._said_of
+
+    async def table() -> Any:
+        asks.append("the table of the processes")
+        return await tabled()
+
+    async def said(pid: int) -> str | None:
+        asks.append(f"the command line of {pid}")
+        return await said_of(pid)
+
+    made._tabled, made._said_of = table, said
+    return asks
 
 
 async def at_once() -> None:
@@ -297,7 +383,7 @@ async def two_commands_in_the_grace(
         return await made.shut(grace)
 
     both = [asyncio.ensure_future(made.shut(grace)), asyncio.ensure_future(asking())]
-    await grace.begun(2)
+    await grace.begun(2, *both)
     return one, made, both
 
 
@@ -677,27 +763,28 @@ async def test_the_window_ela_started_is_told_and_waited_for_and_the_folder_is_f
 
 
 async def test_a_window_that_does_not_quit_when_told_is_killed_only_once_the_grace_is_over(
-    window: Window, tmp_path: Path
+    window: Window, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
+    """Only once it is over: an hour after the grace began the window was told, and nothing else —
+    not killed, and nothing asked of the system, which is where a wrong ELA could be on its way."""
     window.set(deaf=True)
-    told = Told()
-    made = chrome(tmp_path / "profile", told)
+    ending = Told()
+    made = chrome(tmp_path / "profile", ending)
     await made.window(None)
     (one,) = await window.launches(1)
-    over = asyncio.Event()
+    signals, grace, asks = told(one["pid"], monkeypatch), Grace(), asked_of(made)
 
-    async def the_grace() -> None:
-        await over.wait()
-
-    shutting = asyncio.ensure_future(made.shut(the_grace))
-    await asyncio.sleep(0.3)
-    assert not shutting.done() and running(one["pid"]), "told and waited for: not killed yet"
+    shutting = asyncio.ensure_future(made.shut(grace))
+    await grace.begun(1, shutting)
+    await much_later()
+    assert asks == [], "while the grace lasts nothing is asked of the system"
+    assert not shutting.done() and signals == [signal.SIGTERM], "told and waited for: not killed"
     assert await made.occupied() == PROFILE_WINDOW
 
-    over.set()
+    grace.over.set()
     assert await asyncio.wait_for(shutting, PATIENCE) == SHUT_KILLED
     assert await gone(one["pid"])
-    assert [address for address, _ in told.said] == [None], "killed or not, its end is said"
+    assert [address for address, _ in ending.said] == [None], "killed or not, its end is said"
     assert await made.occupied() is None
 
 
@@ -787,24 +874,20 @@ async def test_the_window_is_told_once_however_many_ask(
     """Measured on 2026-10-11: the browser has one shot at ending by itself — a second
     ``SIGTERM`` twenty milliseconds after the first killed it, where one alone let it end. Two
     clicks on the button, or the command twice, would have been a kill before the grace, and
-    said as «it quit». Told once: whoever asks again waits with the first."""
+    said as «it quit». Told once: whoever asks again waits with the first — both are in the grace
+    when the signals are counted."""
     window.set(deaf=True)
     made = chrome(tmp_path / "profile")
     await made.window(None)
     (one,) = await window.launches(1)
-    signals = told(one["pid"], monkeypatch)
-    over = asyncio.Event()
+    signals, grace = told(one["pid"], monkeypatch), Grace()
 
-    async def the_grace() -> None:
-        await over.wait()
-
-    first = asyncio.ensure_future(made.shut(the_grace))
-    second = asyncio.ensure_future(made.shut(the_grace))
-    await asyncio.sleep(0.2)
+    both = [asyncio.ensure_future(made.shut(grace)) for _ in range(2)]
+    await grace.begun(2, *both)
 
     assert signals == [signal.SIGTERM], "one, for the two that asked"
-    over.set()
-    assert await asyncio.wait_for(asyncio.gather(first, second), PATIENCE) == [
+    grace.over.set()
+    assert await asyncio.wait_for(asyncio.gather(*both), PATIENCE) == [
         SHUT_KILLED,
         SHUT_KILLED,
     ], "and what became of it is said the same to both"
@@ -819,9 +902,9 @@ async def test_a_window_the_command_told_is_not_told_again_by_ela_s_stop(
     made = chrome(tmp_path / "profile")
     await made.window(None)
     (one,) = await window.launches(1)
-    signals = told(one["pid"], monkeypatch)
-    shutting = asyncio.ensure_future(made.shut(never))
-    await asyncio.sleep(0.2)
+    signals, grace = told(one["pid"], monkeypatch), Grace()
+    shutting = asyncio.ensure_future(made.shut(grace))
+    await grace.begun(1, shutting)
     assert signals == [signal.SIGTERM]
 
     made._stopping.set()
@@ -918,8 +1001,34 @@ async def test_a_browser_ela_did_not_start_that_does_not_quit_is_killed_alone(
     assert await made.occupied() is None
 
 
+async def still_asking(
+    made: AccountChrome,
+    grace: Grace,
+    shutting: asyncio.Future[Any],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """An hour into the grace of a browser ELA did not start, **ELA is still asking the kernel
+    whether it is there**: a thousand questions more, and no answer to the command. An ELA that gave
+    up — by a time, or by a number of questions — would have stopped asking."""
+    monkeypatch.setattr(account, "GONE_EVERY", 0.0002)
+    known, enough, asks = made._known, asyncio.Event(), 0
+
+    def counted(pid: int) -> bool:
+        nonlocal asks
+        asks += 1
+        if asks > 1000:
+            enough.set()
+        return known(pid)
+
+    await grace.begun(1, shutting)
+    await much_later()
+    monkeypatch.setattr(made, "_known", counted)
+    await first(enough.wait(), "a thousand questions to the kernel in the grace", shutting)
+    assert not shutting.done()
+
+
 async def test_a_browser_that_dropped_its_lock_and_stays_is_still_the_one_that_was_told(
-    window: Window, tmp_path: Path
+    window: Window, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """The re-read of the round: what is asked again when the grace ends is **the process that
     was told**, not whatever the lock names by then. A browser that took its lock away and did
@@ -929,16 +1038,18 @@ async def test_a_browser_that_dropped_its_lock_and_stays_is_still_the_one_that_w
     one = await a_browser_ela_did_not_start(window, profile)
     made = chrome(profile)
     made._said_of = Says(f"{window.binary} --user-data-dir={profile}")
-    over = asyncio.Event()
+    signals = told(one["pid"], monkeypatch)
 
-    async def the_grace() -> None:
-        (profile / "SingletonLock").unlink()
-        await over.wait()
+    class WithoutTheLock(Grace):
+        async def __call__(self) -> None:
+            (profile / "SingletonLock").unlink()
+            await super().__call__()
 
-    shutting = asyncio.ensure_future(made.shut(the_grace))
-    await asyncio.sleep(0.2)
-    assert not shutting.done() and running(one["pid"])
-    over.set()
+    grace = WithoutTheLock()
+    shutting = asyncio.ensure_future(made.shut(grace))
+    await still_asking(made, grace, shutting, monkeypatch)
+    assert signals == [signal.SIGTERM]
+    grace.over.set()
 
     assert await asyncio.wait_for(shutting, PATIENCE) == SHUT_KILLED
     assert await gone(one["pid"])
@@ -965,26 +1076,20 @@ async def test_a_browser_ela_did_not_start_is_not_killed_while_the_grace_lasts(
     window: Window, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """It is no child of ELA's, so the kernel is asked whether it is still there — as many times
-    as the grace lasts, and never a number of times: asked a thousand times in the instant this
-    test looks, it is still not killed."""
-    monkeypatch.setattr(account, "GONE_EVERY", 0.0002)
+    as the grace lasts, and never a number of times: an hour later, and asked a thousand times
+    more, it is still not killed."""
     window.set(deaf=True)
     profile = tmp_path / "profile"
     one = await a_browser_ela_did_not_start(window, profile)
     made = chrome(profile)
     made._said_of = Says(f"{window.binary} --user-data-dir={profile}")
-    signals = told(one["pid"], monkeypatch)
-    over = asyncio.Event()
+    signals, grace = told(one["pid"], monkeypatch), Grace()
 
-    async def the_grace() -> None:
-        await over.wait()
+    shutting = asyncio.ensure_future(made.shut(grace))
+    await still_asking(made, grace, shutting, monkeypatch)
 
-    shutting = asyncio.ensure_future(made.shut(the_grace))
-    await asyncio.sleep(0.4)
-
-    assert not shutting.done() and running(one["pid"])
     assert signals == [signal.SIGTERM], "told, and nothing else while the grace lasts"
-    over.set()
+    grace.over.set()
     assert await asyncio.wait_for(shutting, PATIENCE) == SHUT_KILLED
     assert signals == [signal.SIGTERM, signal.SIGKILL]
 
@@ -997,19 +1102,14 @@ async def test_a_browser_ela_did_not_start_is_told_once_too(
     one = await a_browser_ela_did_not_start(window, profile)
     made = chrome(profile)
     made._said_of = Says(f"{window.binary} --user-data-dir={profile}")
-    signals = told(one["pid"], monkeypatch)
-    over = asyncio.Event()
+    signals, grace = told(one["pid"], monkeypatch), Grace()
 
-    async def the_grace() -> None:
-        await over.wait()
-
-    first = asyncio.ensure_future(made.shut(the_grace))
-    second = asyncio.ensure_future(made.shut(the_grace))
-    await asyncio.sleep(0.2)
+    both = [asyncio.ensure_future(made.shut(grace)) for _ in range(2)]
+    await grace.begun(2, *both)
 
     assert signals == [signal.SIGTERM]
-    over.set()
-    assert set(await asyncio.wait_for(asyncio.gather(first, second), PATIENCE)) <= {
+    grace.over.set()
+    assert set(await asyncio.wait_for(asyncio.gather(*both), PATIENCE)) <= {
         SHUT_KILLED,
         SHUT_QUIT,
     }
@@ -1048,9 +1148,9 @@ async def test_a_stop_during_the_grace_of_a_browser_ela_did_not_start_kills_nobo
     one = await a_browser_ela_did_not_start(window, profile)
     made = chrome(profile)
     made._said_of = asked = Says(f"{window.binary} --user-data-dir={profile}")
-    signals = told(one["pid"], monkeypatch)
-    shutting = asyncio.ensure_future(made.shut(never))
-    await asyncio.sleep(0.2)
+    signals, grace = told(one["pid"], monkeypatch), Grace()
+    shutting = asyncio.ensure_future(made.shut(grace))
+    await grace.begun(1, shutting)
     assert signals == [signal.SIGTERM]
 
     made._stopping.set()
