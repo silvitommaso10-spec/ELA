@@ -211,6 +211,17 @@ async def test_after_a_restart_the_fact_is_the_same(later: timedelta) -> None:
     assert again.choose(CALL) == WINDOW
 
 
+@pytest.mark.parametrize("after", [timedelta(days=40), timedelta(days=400)])
+async def test_a_fact_of_a_later_month_is_read_at_the_start_too(after: timedelta) -> None:
+    """The start reads every month from the day of the count to today, and not the first alone."""
+    started = reserved(1, at=NOW + after)
+    outcome = closing(started, used(950))
+
+    gate = await opened(started, outcome, now=NOW + after + timedelta(days=1))
+
+    assert gate.overrun == Overrun(at=outcome.created_at, model="m", tokens=50)
+
+
 async def test_the_first_by_the_clock_is_the_fact_whatever_the_order_they_came_in() -> None:
     """A node delivers late: the order the outcomes are looked at is not the order of the rows."""
     early, late = reserved(1), reserved(2)

@@ -138,8 +138,8 @@ fornitore con tabelle più nuove potrebbe leggere più byte. Il margine li copre
 - **Dopo una chiamata oltre il suo conto la sessione pesa le altre sulla finestra**, prima ancora che la riga sia scritta.
 - **`guided.cap_below_one_call`** confronta il costo massimo con la chiamata più leggera che la sessione può fare: le istruzioni di ELA, i
   nomi e le descrizioni dei suoi strumenti, la frase. Gli schemi no: scritti come testo le loro virgolette peserebbero doppio. Il corpo del
-  binario porta quelle parole intere e non è mai più corto: con il binario del lock il primo fa 4302 byte contro 2523, e 5711 contro 3524 con
-  il profilo; lo tiene un test che lancia il binario vero. Su Haiku il costo massimo più piccolo che si può chiedere va da 0,516384 $ a circa
+  binario porta quelle parole intere e non è mai più corto: misurato il 2026-12-29 con quello di `claude-agent-sdk` 0.2.205 e una frase di
+  una riga, il primo fa 4302 byte contro 2559, e 5711 contro 3560 con il profilo; lo tiene un test che lancia il binario vero. Su Haiku il costo massimo più piccolo che si può chiedere va da 0,516384 $ a circa
   mezzo centesimo. **Quando ELA è tornata alla finestra torna anche quel minimo**, e il rifiuto dice perché.
 
 ### 8. Un rifiuto chiude la sua prenotazione, e dice perché

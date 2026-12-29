@@ -19,6 +19,8 @@ import pytest
 from ela.domain import (
     AssignmentState,
     AuditEventType,
+    ErrorMetadata,
+    ExecutionId,
     ExecutionResult,
     ExecutionStatus,
     Ledger,
@@ -30,6 +32,7 @@ from ela.domain import (
 from ela.executive import (
     DELIVERY_NAMESPACE,
     EXECUTION_INTERRUPTED,
+    EXECUTION_STOPPED,
     NOT_REACHED,
     POINT,
     TOOL_REFUSED,
@@ -221,6 +224,29 @@ async def test_a_crash_before_the_row_is_an_interruption_as_it_was() -> None:
     assert code == EXECUTION_INTERRUPTED
     assert (await month(w)).reserved == BOUND.amount
     assert w.tool(ECHO.id).calls == ()
+
+
+async def test_a_crash_after_a_stop_before_the_point_is_a_run_as_it_was() -> None:
+    """The row of a refusal has the form of a stop before the point (ADR 0054 §4), and only the
+    refusal's is no run: the stop's still gets its ``TOOL_EXECUTED`` when the step is resumed."""
+    w, task, step = await refused_and_dead("before")
+    (started,) = await w.results.for_step(task, step)
+    stopped = started.model_copy(
+        update={
+            "id": ExecutionId(uuid5(DELIVERY_NAMESPACE, "a stop")),
+            "status": ExecutionStatus.CANCELLED,
+            "worst_case": None,
+            "error": ErrorMetadata(code=EXECUTION_STOPPED, message="stopped before it acted"),
+            "metadata": {STARTED_ID: str(started.id), POINT: NOT_REACHED},
+        }
+    )
+    await w.results.add(stopped)
+
+    await w.execute(task, step)
+
+    assert E.TOOL_EXECUTED in await w.event_types(task)
+    ((code, _),) = await said(w, task)
+    assert code == EXECUTION_STOPPED
 
 
 async def test_a_row_of_a_task_that_ended_is_closed_at_the_start() -> None:
