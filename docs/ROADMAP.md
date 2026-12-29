@@ -105,12 +105,15 @@ domanda del nodo e la prova a mano sul PC no —, per decisione di Tommaso: la p
 con il PC, e non ferma il lavoro. Rivede l'annotazione del 2026-12-23, che voleva prima la misura, la riparazione e la prova.
 **`M13.10c` è fatta.** L'ordine non cambia; se `M13.23`, che moltiplica le domande del PC al Mac, debba aspettare la prova è da decidere.
 
+***Annotato il 2026-12-29*** (risposta 241 del branch `m14.7-il-lavoro-su-un-progetto`): **`M14.7` è fatta**, con `M14.3b` e `M14.3c`, e con ADR 0083, 0084 e 0085 Accettate.
+L'ordine non cambia.
+
 ### Tappa 4 — ELA lavora sul codice
 
 *A che cosa serve:* ELA lavora su un progetto con una sessione di Claude Code, e poi sul proprio codice, quando
 glielo si chiede; il diff si approva, e il merge non lo fa mai ELA.
 
-- `M14.7` — Proposta — Il lavoro su un progetto: una sessione di Claude Code in un worktree, e il diff che si approva prima del branch
+- `M14.7` — Implementata — Il lavoro su un progetto: una sessione di Claude Code in un worktree, e il diff che si approva prima del branch
 - `M16.1` — riservata — ELA ripara il proprio codice su richiesta
 
 ### Tappa 5 — ELA usa il computer
@@ -388,8 +391,8 @@ fino ad allora sul PC ELA resta spenta. La rilettura del listino, che l'annotazi
 - `M13.22` — Proposta — Chrome vero sul Mac: il browser del profilo nel Chrome installato
 - `M13.24` — Proposta — Uno step su un nodo che sparisce: il task che nessuno sveglia
 - `M14.1c` — Implementata — Il caso peggiore senza prezzo: un ramo e un rifiuto che nessun produttore raggiunge
-- `M14.3b` — Proposta — «La sessione è chiusa» non può fallire in produzione
-- `M14.3c` — Proposta — Gli errori di Claude Code di una sessione guidata finiscono sul terminale di ELA
+- `M14.3b` — Implementata — «La sessione è chiusa» non può fallire in produzione
+- `M14.3c` — Implementata — Gli errori di Claude Code di una sessione guidata finiscono sul terminale di ELA
 - `M14.3d` — riservata — Una frase che comincia con un comando di Claude Code finisce «riuscita» senza nessuna chiamata
 - `M14.8` — In corso — ELA passa a Opus 5.6 e Sonnet 5.6
 - **WhatsApp Web con il profilo di ELA**, senza un numero: nessuna milestone finché la causa della barra di
