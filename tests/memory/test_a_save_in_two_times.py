@@ -6,20 +6,24 @@ then the rest arrives, **on the file that has come out**. What the cut left ther
 understand was in that file when it came out: it is the same save that goes on, and the last one
 wins. Only what came in the file from somewhere else is not the late save's to take away.
 
-What is told of here is the phrases, and the files. Of a line under a phrase that was read while it
-was cut, ELA may keep the cut one: ADR 0087 says so, among what it does not solve.
+A line under a phrase that was cut is never taken for what the person says, so it does not matter
+who puts it back, nor whether anybody does. Where ELA started just then, and has not the words of
+the memory, it may keep the cut one, and in the doubt it is delicate: ADR 0087 says so, among what
+it does not solve.
 """
 
 from __future__ import annotations
 
 from collections.abc import Callable, Iterator
+from functools import partial
 from itertools import pairwise
 from pathlib import Path
 
 import pytest
 
-from ela.memory import OUT_FOR
+from ela.memory import OUT_FOR, Memory
 from ela.memory.state import STATE
+from ela.memory.written import block
 from tests.memory.support import GUSTI, World
 from tests.memory.test_the_exchange import HERS, THEN, Interrupted, _left, _world
 
@@ -417,3 +421,172 @@ def test_a_note_that_came_with_a_late_save_is_not_of_the_file_it_took_the_place_
         world.restart()
     _saves(world, second, f"{other}\n- {THEN}\n")
     _both_stay(world, THEN)
+
+
+# The lines under a phrase -----------------------------------------------------------------------
+
+
+CORIANDER = "Non sopporta il coriandolo."
+UNDER = (
+    "  detto da te il 2026-12-20: «mai, nemmeno a Natale» · per sempre · lo so · delicato\n"
+    "  trovalo con: cena, inverno · b3x8q1zd\n"
+)
+FOUND = UNDER.splitlines()[1]
+CUT = (
+    " · lo so",
+    " · lo so ",
+    "trovalo con: c",
+    "trovalo con: cena",
+    "trovalo con: cena, inv",
+    "trovalo con: cena, inverno ",
+)
+"""Where a line that is cut still has the form of one of ELA's."""
+
+
+def _with_lines(root: Path) -> tuple[World, Memory]:
+    """A memory with all it can have under its phrase, at rest."""
+    world = World(root)
+    world.add(f"- {CORIANDER}\n{UNDER}".rstrip("\n"))
+    memory = world.used()[CORIANDER]
+    assert block(memory) == f"- {CORIANDER}\n{UNDER}"
+    _at_rest(world)
+    return world, memory
+
+
+def _said_again(world: World, memory: Memory) -> Memory:
+    """The phrase is another since, and with it the second line."""
+    world.book.correct(memory.id, "Odia il coriandolo.", world.clock.now())
+    return world.used()["Odia il coriandolo."]
+
+
+def _other_lines(world: World, memory: Memory) -> Memory:
+    """Both the lines under the phrase are others since."""
+    world.change("cena, inverno", "mare")
+    world.change("per sempre · lo so", "finché non cambia · credo che sia così")
+    return world.used()[memory.phrase]
+
+
+def _the_same(_world: World, memory: Memory) -> Memory:
+    return memory
+
+
+@pytest.mark.parametrize(
+    ("since", "between"),
+    [
+        (_the_same, _nothing),
+        (_the_same, _another_start),
+        (_said_again, _nothing),
+        (_other_lines, _nothing),
+    ],
+    ids=["alive", "another start", "another phrase since", "other lines since"],
+)
+def test_a_line_that_is_cut_under_a_phrase_is_not_a_correction(
+    tmp_path: Path,
+    since: Callable[[World, Memory], Memory],
+    between: Callable[[World], None],
+) -> None:
+    """At every byte of the two lines, from a window of now and from one older than a correction."""
+    for cut in range(len(UNDER.encode())):
+        world, before = _with_lines(tmp_path / str(cut))
+        window = f"{world.text()}\n- {LAST}\n".encode()
+        memory = since(world, before)
+        _at_rest(world)
+        at = window.index(UNDER.encode()) + cut
+        _in_two_times(world, window, at, partial(between, world))
+        for _ in range(4):
+            world.later(seconds=OUT_FOR.total_seconds())
+        assert world.used()[memory.phrase] == memory, window[:at].decode(errors="replace")
+        assert LAST in world.used()
+        assert world.holding(["non-letto"]) == []
+
+
+@pytest.mark.parametrize("end", CUT)
+def test_a_line_that_is_cut_and_never_ends_is_the_one_it_was(tmp_path: Path, end: str) -> None:
+    """The editor fell: there is no rest to put the line back, and ELA writes the one it has."""
+    world, memory = _with_lines(tmp_path)
+    text = world.text()
+    world.save(text[: text.index(end) + len(end)], in_place=True)
+    for _ in range(2):
+        assert world.used() == {CORIANDER: memory}
+        assert block(memory) in world.text()
+        world.restart()
+
+
+def test_in_the_doubt_a_memory_ela_has_not_the_words_of_is_delicate(tmp_path: Path) -> None:
+    """ELA starts while the file is half written: what the last lines were it cannot say, and the
+    ones that are there may be cut. Some words may be lost, and never that it is delicate."""
+    for cut in range(len(UNDER.encode())):
+        world, memory = _with_lines(tmp_path / str(cut))
+        window = f"{world.text()}\n- {LAST}\n".encode()
+        at = window.index(UNDER.encode()) + cut
+        with (world.folder / GUSTI).open("r+b", buffering=0) as opened:
+            opened.truncate(0)
+            opened.write(window[:at])
+            world.restart()
+            now = world.used().get(CORIANDER)
+            assert now is None or now.delicate, window[:at].decode(errors="replace")
+            opened.write(window[at:])
+        for _ in range(4):
+            world.later(seconds=OUT_FOR.total_seconds())
+        now = world.used()[CORIANDER]
+        assert now.id == memory.id and now.delicate, window[:at].decode(errors="replace")
+
+
+@pytest.mark.parametrize(
+    ("old", "new", "delicate", "words"),
+    [
+        (f" · delicato\n{FOUND}\n", f"\n{FOUND}", False, ("cena", "inverno")),
+        ("cena, inverno · b3x8q1zd\n", "cena · b3x8q1zd", True, ("cena",)),
+        ("cena, inverno · b3x8q1zd\n", "cena\n", True, ("cena",)),
+        ("cena, inverno · b3x8q1zd\n", "mare", True, ("mare",)),
+        (
+            " · delicato\n  trovalo con: cena, inverno · b3x8q1zd\n",
+            "\n",
+            False,
+            ("cena", "inverno"),
+        ),
+        (
+            ": «mai, nemmeno a Natale» · per sempre · lo so · delicato\n"
+            "  trovalo con: cena, inverno · b3x8q1zd\n",
+            " · per sempre · lo so",
+            False,
+            ("cena", "inverno"),
+        ),
+    ],
+    ids=[
+        "delicate, with the id",
+        "a word, with the id",
+        "a word, and the line ends",
+        "another word",
+        "delicate, and the line ends",
+        "another second line",
+    ],
+)
+@pytest.mark.parametrize("ends", [False, True], ids=["no line after", "a line after"])
+def test_what_the_person_takes_away_under_a_phrase_is_a_correction(
+    tmp_path: Path, old: str, new: str, delicate: bool, words: tuple[str, ...], ends: bool
+) -> None:
+    """A line that is shorter than it was is what they say now, when it has its id under it or
+    after it, or something more after it, or is not the beginning of the one that was there."""
+    world, _ = _with_lines(tmp_path)
+    text = world.text()
+    assert text.endswith(old)
+    text = text.removesuffix(old) + new
+    world.save(f"{text}\n" if ends else text)
+    now = world.used()[CORIANDER]
+    assert (now.delicate, now.words, now.id) == (delicate, words, "b3x8q1zd")
+
+
+@pytest.mark.parametrize("ends", [False, True], ids=["no line after", "a line after"])
+def test_a_new_line_at_the_end_of_an_old_window_is_not_a_cut_one(
+    tmp_path: Path, ends: bool
+) -> None:
+    """The person writes a phrase, saves, and writes under it in the same window, with nothing after
+    it: ELA has written since. No line of before is there that ELA has not the words of, so it can
+    tell that this one is the beginning of none."""
+    world = World(tmp_path)
+    window = f"{world.text()}\n- {HERS}"
+    world.save(window)
+    assert world.used()[HERS].words == ()
+    world.save(f"{window}\n  trovalo con: Rialto, cena" + ("\n" if ends else ""))
+    assert world.used()[HERS].words == ("Rialto", "cena")

@@ -9,7 +9,8 @@ from datetime import timedelta
 
 import pytest
 
-from ela.memory import OUT_FOR, WAIT, Lasts, Source, Sure
+from ela.memory import OUT_FOR, WAIT, Lasts, Memory, Source, Sure
+from ela.memory.written import block
 from tests.memory.support import GUSTI, NOON, World, line_of
 
 FIVE = tuple(f"Gli piace la cosa numero {one}." for one in ("uno", "due", "tre", "quattro", "sei"))
@@ -528,6 +529,92 @@ def test_doing_what_it_says_puts_it_right(world: World, again: bool) -> None:
     assert world.used() == {memory.phrase: memory}
     assert (memory.told.quote, memory.words) == ("il volo è alle 9 e 40", ("aereo",))
     assert world.book.overview(NOON).strange == ()
+
+
+REST = (
+    "; se è il resto di una frase spezzata, riscrivila qui intera, su una riga sola che comincia "
+    "con «- », subito sopra le righe di ELA, e togli il pezzo rimasto più su"
+)
+
+
+@pytest.mark.parametrize("again", [False, True], ids=["now", "after a start"])
+@pytest.mark.parametrize(
+    ("broken", "piece", "rest"),
+    [
+        ("- Odia il\n\nfinocchio crudo.\n", "- Odia il\n\n", "finocchio crudo.\n"),
+        ("- Odia il\n\n  finocchio\n  crudo.\n", "- Odia il\n\n", "  finocchio\n  crudo.\n"),
+        ("- Odia il finocchio\n\n.\n", "- Odia il finocchio\n\n", ".\n"),
+    ],
+    ids=["two pieces", "two lines in the second", "a sign"],
+)
+def test_the_rest_of_a_phrase_with_an_empty_line_in_it_is_told_how_it_is_put_right(
+    world: World, broken: str, piece: str, rest: str, again: bool
+) -> None:
+    """What is above is a memory of its own, and what is below has the lines of the one there was.
+    **Doing what the reason says brings it back**, with its id, and nothing is shown there."""
+    memory = world.remember("Vive a Milano.", "Odia il finocchio crudo.")[
+        "Odia il finocchio crudo."
+    ]
+    world.change("- Odia il finocchio crudo.\n", broken)
+    if again:
+        world.restart()
+    assert memory.id not in {one.id for one in world.used().values()}
+    (shown,) = world.book.overview(NOON).strange
+    assert shown.why.endswith(f"lì c'è un ricordo che ELA conosce, e intanto {NOT_USED}{REST}")
+    text = world.text()
+    above = text[text.index(piece.rstrip("\n")) : text.index(f"{rest}{_lines_of(memory)}")]
+    world.save(
+        text.replace(above, "").replace(
+            f"{rest}{_lines_of(memory)}", f"- Odia il finocchio crudo.\n{_lines_of(memory)}"
+        )
+    )
+    assert world.used()["Odia il finocchio crudo."] == memory
+    assert set(world.used()) == {"Vive a Milano.", "Odia il finocchio crudo."}
+    assert world.book.overview(NOON).strange == ()
+
+
+def _lines_of(memory: Memory) -> str:
+    """The two lines ELA writes under a phrase."""
+    return block(memory).split("\n", 1)[1]
+
+
+@pytest.mark.parametrize(
+    "written",
+    [
+        "- Odia il finocchio.\n  una nota\n{lines}",
+        "finocchio.\n{lines}  una nota\n",
+        "finocchio.\n  {id}\n",
+        "```\nfinocchio.\n{lines}```\n",
+        "finocchio.\n{lines}E anche:\n{lines_of_the_other}",
+    ],
+    ids=["a point", "a note after", "one line of the two", "a box of code", "two memories"],
+)
+def test_what_is_not_the_rest_of_a_phrase_is_not_told_so(world: World, written: str) -> None:
+    used = world.remember("Odia il finocchio.", "Vive a Milano.")
+    memory, other = used["Odia il finocchio."], used["Vive a Milano."]
+    first = world.text().split("\n", 1)[0]
+    shape = written.format(
+        lines=_lines_of(memory), id=memory.id, lines_of_the_other=_lines_of(other)
+    )
+    world.save(f"{first}\n\n{shape}")
+    assert world.used() == {}
+    (shown,) = world.book.overview(NOON).strange
+    assert "ELA conosce, e intanto" in shown.why and REST not in shown.why
+
+
+def test_the_rest_of_a_phrase_that_is_used_elsewhere_or_was_forgotten_is_not_told_so(
+    world: World,
+) -> None:
+    """Doing what it says would make two of the first, and bring the second back."""
+    memory = world.remember("Odia il finocchio.")["Odia il finocchio."]
+    world.save(f"Il resto:\n\nfinocchio.\n{_lines_of(memory)}", "copia.md")
+    assert set(world.used()) == {"Odia il finocchio."}
+    assert not [one for one in world.book.overview(NOON).strange if REST in one.why]
+    world.book.forget([memory.id], NOON)
+    shown = [one.why for one in world.book.overview(NOON).strange if "dimenticato" in one.why]
+    assert shown == [
+        "lì c'è ancora un ricordo che hai dimenticato: ELA non lo toglie da sé, toglilo tu"
+    ]
 
 
 def test_with_no_line_under_it_ela_puts_its_own(world: World) -> None:
