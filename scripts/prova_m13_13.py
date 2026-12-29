@@ -29,6 +29,12 @@ I tipi suoi, che la sezione spiega:
 **Il percorso intero di un file non entra nel file della prova**: è dentro la home di chi la fa.
 Lo script lo scrive com'è nel piano, sotto la radice; intero lo mostra il blocco ``schermo``, sullo
 schermo soltanto.
+
+***Dal 2026-12-28*** (M14.8, decisione 31): **la prova è la registrazione del 2026-11-11, e non si
+rifà.** Il piano del passo 2 lo scriveva Opus 5.5, che il listino di ELA non ha più: oggi lo script
+troverebbe un piano di un altro autore dopo una chiamata già pagata. ``main()`` si ferma prima di
+ogni chiamata e prima di toccare qualcosa — il file dell'uscita, la cartella della prova —, e lo
+dice; mai all'import.
 """
 
 from __future__ import annotations
@@ -65,6 +71,7 @@ from ela.permissions.capabilities import (  # noqa: E402
     SITE_PATTERN,
 )
 from ela.permissions.scope import within_scope  # noqa: E402
+from ela.providers.anthropic.models import MODELS  # noqa: E402
 from ela.tools.browser_files import (  # noqa: E402
     CREATES_BY_DOWNLOAD,
     LEAVES,
@@ -121,6 +128,9 @@ and cannot admit this."""
 QUESTION_FIELD: Final = "digest"
 """A field the question of the API has since M13.13: what says the Core runs the branch's code."""
 MODEL: Final = planning.MODEL
+"""Who wrote the plan of step 2 on the day of the proof: the model of the route of ``planning``."""
+RECORDED: Final = "2026-11-11"
+"""The day the proof was made: what §30 records (M14.8, decision 31)."""
 CURRENCY: Final = planning.CURRENCY
 NOBODY: Final = accounts.NOBODY
 SITE: Final = re.compile(SITE_PATTERN)
@@ -660,6 +670,15 @@ def preconditions(report: base.Report) -> bool:
     return guided.stopping(report, checks)
 
 
+def gone_from_the_list(model: str) -> str:
+    """What ``main()`` says when the list no longer has the model that wrote the plan."""
+    return (
+        f"La prova di M13.13 non parte: il piano del suo passo 2 lo scriveva {model}, che il "
+        f"listino di ELA non ha più (M14.8). La prova è la registrazione del {RECORDED}, e non si "
+        "rifà: nessuna chiamata fatta, nessun file scritto."
+    )
+
+
 def default_out() -> Path:
     return Path.home() / "Downloads" / f"prova-m13.13-{datetime.now():%Y%m%d-%H%M%S}.txt"
 
@@ -668,6 +687,9 @@ def main(argv: Sequence[str] | None = None, ask: base.Ask = input) -> int:
     parser = argparse.ArgumentParser(description=(__doc__ or "").splitlines()[0])
     parser.add_argument("--out", type=Path, default=None, help="il file dell'uscita")
     arguments = parser.parse_args(argv)
+    if MODEL not in MODELS:
+        print(gone_from_the_list(MODEL))
+        return 1
     out = arguments.out or default_out()
     todo = base.steps(base.blocks(GUIDE.read_text(encoding="utf-8"), HEADING))
     with out.open("w", encoding="utf-8") as written:

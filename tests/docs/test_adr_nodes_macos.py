@@ -59,12 +59,15 @@ def test_the_code_of_a_node_lives_inside_the_package_the_tools_measure() -> None
     other test would notice — which is precisely the failure the ADR is about.
     """
     assert PACKAGE.is_dir()
+    # ``stop.py`` since 2026-12-10 (M13.11, the stop; ADR 0080): the stop of a node that asks the
+    # Core before the point — inside the package, as the rest of the node.
     assert sorted(path.name for path in PACKAGE.glob("*.py")) == [
         "__init__.py",
         "client.py",
         "errors.py",
         "runner.py",
         "state.py",
+        "stop.py",
     ]
 
 

@@ -19,6 +19,8 @@
   **Rivista da ADR 0077 (M14.1c)** il 2026-12-02: §2 — nessun modello che ELA chiama è senza prezzo, e il caso peggiore
   ha sempre un importo; §7 — `spending.unpriced` esce, e le frasi del diniego di oggi sono la tabella di ADR 0077 §4
   (ADR 0077 §1–§4).
+  **Rivista da ADR 0086 (M14.8)** il 2026-12-28: §3 — il modello di default è `claude-sonnet-5-6`, e i modelli, i prezzi, i
+  profili e la data del listino sono quelli di ADR 0086 §1.
 - **Data:** 2026-10-06
 - **Riferimenti spec:** §25, §26, §30, §32, §33, §57, §63, §64
 - **Milestone:** M14.1
@@ -140,6 +142,9 @@ test si accorge che il listino del mondo è cambiato; lo fa una persona, ogni tr
 | `quality`, `reasoning`, `planning`, `coding`, `analysis` | `claude-opus-5-5` |
 | `balanced` | `claude-sonnet-5-5` |
 | `fast`, `cheap`, `classification`, `extraction`, `routine` | `claude-haiku-4-5-20251001` |
+
+*Dal 2026-12-28 (M14.8) il modello di default è `claude-sonnet-5-6`, e i modelli, i prezzi, i profili e la data del listino
+sono quelli di ADR 0086 §1: questa sezione è la storia del 2026-10-06.*
 
 ### 4. La prenotazione è la `STARTED`, e il libro del mese si deriva
 

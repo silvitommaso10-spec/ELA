@@ -25,11 +25,14 @@ from sqlalchemy.ext.asyncio import AsyncEngine
 from ela.composition import SystemClock, UuidGenerator
 from ela.composition.root import BROWSER_CLOSE_GRACE_SECONDS as CLOSING
 from ela.devices import DeviceRegistry, LocalHeartbeat, period_of
-from ela.domain import Actor, ActorKind, CapabilityId, RiskLevel
+from ela.domain import Actor, ActorKind, CapabilityId, ProjectId, RiskLevel
 from ela.executive import StopOfTask
 from ela.executive.pages import PageRoom
+from ela.executive.projects import ProjectRoom
+from ela.executive.ringing import UserSeen
 from ela.executive.sessions import SessionRoom
 from ela.executive.spending import SpendingGate
+from ela.infrastructure.github import GitHubHost
 from ela.infrastructure.machine import (
     AccountChrome,
     BitwardenVault,
@@ -47,6 +50,8 @@ from ela.infrastructure.machine import (
     UnsupportedTextRecognition,
     VisionTextRecognition,
 )
+from ela.infrastructure.machine.fences.session import FencedProjectSession
+from ela.infrastructure.machine.fences.workshop import Workshop
 from ela.infrastructure.persistence import (
     SqlApprovalStore,
     SqlAssignmentStore,
@@ -55,6 +60,8 @@ from ela.infrastructure.persistence import (
     SqlDeviceRegistry,
     SqlEnrollmentStore,
     SqlExecutionResultStore,
+    SqlProjectStore,
+    SqlQuestionStore,
     SqlTaskRepository,
     make_engine,
 )
@@ -73,6 +80,7 @@ from ela.ports import (
     Browser,
     CapabilityRegistryPort,
     Clock,
+    CodeHost,
     CommandLauncher,
     DeviceRegistryPort,
     EnrollmentStore,
@@ -86,7 +94,11 @@ from ela.ports import (
     ModelRouterPort,
     PerceptionProbe,
     PermissionGuardianPort,
+    ProjectSession,
+    ProjectStore,
+    ProjectWork,
     ProviderRegistryPort,
+    QuestionStore,
     ScreenCapturePort,
     SpeechPort,
     TaskPages,
@@ -120,6 +132,7 @@ from ela.testing.fakes import (
     FakeBrowser,
     FakeCapabilityRegistry,
     FakeClock,
+    FakeCodeHost,
     FakeDeviceRegistry,
     FakeEnrollmentStore,
     FakeExecutionResultStore,
@@ -133,7 +146,11 @@ from ela.testing.fakes import (
     FakePermissionGuardian,
     FakePower,
     FakeProbe,
+    FakeProjectSession,
+    FakeProjectStore,
+    FakeProjectWork,
     FakeProviderRegistry,
+    FakeQuestionStore,
     FakeScreenCapture,
     FakeSpeech,
     FakeStop,
@@ -201,6 +218,14 @@ def _sql_approval_store() -> SqlApprovalStore:
     return SqlApprovalStore(make_engine(MEMORY_URL))
 
 
+def _sql_question_store() -> SqlQuestionStore:
+    return SqlQuestionStore(make_engine(MEMORY_URL))
+
+
+def _sql_project_store() -> SqlProjectStore:
+    return SqlProjectStore(make_engine(MEMORY_URL))
+
+
 def _sql_assignment_store() -> SqlAssignmentStore:
     return SqlAssignmentStore(make_engine(MEMORY_URL))
 
@@ -213,6 +238,8 @@ SQL_STORES = (
     SqlTaskRepository,
     SqlAuthorizationStore,
     SqlApprovalStore,
+    SqlProjectStore,
+    SqlQuestionStore,
     SqlExecutionResultStore,
     SqlDeviceRegistry,
     SqlEnrollmentStore,
@@ -588,6 +615,7 @@ def _pages() -> PageRoom:
         ends=lambda task: asyncio.Event(),
         stopping=asyncio.Event(),
         clock=FakeClock(),
+        authorization_ttl=timedelta(hours=1),
     )
 
 
@@ -619,6 +647,51 @@ def _agent_session() -> ClaudeAgentSession:
     """The session of Claude Code, built as the composition builds it: nothing starts until a
     session is launched, and the contract test launches none (M14.3)."""
     return ClaudeAgentSession(Path(tempfile.gettempdir()) / "ela-contract-sessions")
+
+
+def _project_session() -> FencedProjectSession:
+    """The session on a project, built as the composition builds it: no workshop is made until a
+    project is named, and the contract test names none (M14.7)."""
+
+    def none(project: ProjectId) -> Workshop:
+        raise AssertionError(f"nobody asked for {project}")
+
+    return FencedProjectSession(Path(tempfile.gettempdir()) / "ela-contract-projects", none, {})
+
+
+def _project_room() -> ProjectRoom:
+    """The room of the projects (M14.7), over the fakes of every store it reads."""
+    repository, audit = FakeTaskRepository(), FakeAuditLog()
+
+    async def solid() -> None:
+        return None
+
+    return ProjectRoom(
+        sessions=FakeProjectSession(),
+        projects=FakeProjectStore(),
+        questions=FakeQuestionStore(),
+        engine=TaskEngine(
+            repository,
+            audit,
+            FakeClock(),
+            FakeIdGenerator(),
+            approvals=FakeApprovalStore(),
+            actor=Actor(kind=ActorKind.ELA, id="ela"),
+            orphan_after=timedelta(minutes=15),
+        ),
+        approvals=FakeApprovalStore(),
+        host=FakeCodeHost(),
+        repository=repository,
+        capabilities=_registry(),
+        audit=audit,
+        clock=FakeClock(),
+        ids=FakeIdGenerator(),
+        running=set(),
+        ground=solid,
+        bell=FakeBell(),
+        seen=UserSeen(),
+        authorization_ttl=timedelta(hours=1),
+    )
 
 
 def nothing_runs() -> bool:
@@ -755,6 +828,14 @@ IMPLEMENTATIONS: dict[type, tuple[Implementation, ...]] = {
         Implementation("AnthropicGateway(no key)", lambda: AnthropicGateway(None, timeout=1.0)),
     ),
     Gestures: (Implementation("SessionRoom", _room),),
+    CodeHost: (
+        Implementation("FakeCodeHost", FakeCodeHost),
+        Implementation("GitHubHost(no key)", lambda: GitHubHost(None)),
+    ),
+    ProjectWork: (
+        Implementation("FakeProjectWork", FakeProjectWork),
+        Implementation("ProjectRoom", _project_room),
+    ),
     TaskPages: (
         Implementation("FakeTaskPages", FakeTaskPages),
         Implementation("PageRoom", _pages),
@@ -762,6 +843,18 @@ IMPLEMENTATIONS: dict[type, tuple[Implementation, ...]] = {
     AgentSession: (
         Implementation("FakeAgentSession", FakeAgentSession),
         Implementation("ClaudeAgentSession", _agent_session),
+    ),
+    ProjectStore: (
+        Implementation("FakeProjectStore", FakeProjectStore),
+        Implementation("SqlProjectStore", _sql_project_store, _create_schema, _dispose),
+    ),
+    QuestionStore: (
+        Implementation("FakeQuestionStore", FakeQuestionStore),
+        Implementation("SqlQuestionStore", _sql_question_store, _create_schema, _dispose),
+    ),
+    ProjectSession: (
+        Implementation("FakeProjectSession", FakeProjectSession),
+        Implementation("FencedProjectSession", _project_session),
     ),
     TaskStop: (
         Implementation("FakeStop", FakeStop),

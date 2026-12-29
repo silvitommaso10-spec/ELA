@@ -10,6 +10,10 @@
   M14.6b sul branch `m14.6b-haiku-4-5-fuori-dal-listino`, dal prompt di Tommaso dell'11 novembre (decisioni 1–17) e
   dalla review della SPEC dello stesso giorno (risposte 18–30), in `docs/milestones/M14.6b.md`, per diventare Accettata
   con un commit suo quando la prova fosse passata sull'ultimo commit del branch.
+  **Rivista da ADR 0086 (M14.8)** il 2026-12-28: §1, §2 e §4 — Opus 5.6 e Sonnet 5.6 prendono il posto dei due 5.5; il listino,
+  la cache, i profili, la data e la scadenza sono quelli di ADR 0086 §1, la colonna `effort` porta il livello che ELA manda
+  (ADR 0086 §3), i casi peggiori di oggi sono quelli di ADR 0086 §2, e gli id che il rifiuto all'avvio elenca quelli di ADR
+  0086 §4.
 - **Data:** 2026-11-11
 - **Riferimenti spec:** §25, §26, §30
 - **Milestone:** [M14.6b](../milestones/M14.6b.md)
@@ -140,6 +144,9 @@ di ADR 0063 §6. *Fino alla rilettura del 2026-12-22 era il 2027-01-01.*
 
 Le rotte non cambiano: nominano profili, non modelli (ADR 0022). I profili sono quelli di ADR 0061.
 
+*Dal 2026-12-28 (M14.8) questa sezione non è più quella che si legge: Opus 5.6 e Sonnet 5.6 hanno preso il posto dei due
+5.5, e la tabella, la cache, l'`effort`, la data, i profili e la scadenza sono quelli di ADR 0086 §1.*
+
 ### 2. I casi peggiori di oggi
 
 La funzione di ADR 0057 §2, come ADR 0061 §4 l'ha rivista — d'ingresso la finestra meno `max_tokens`, e la fascia più cara
@@ -158,6 +165,9 @@ della sezione 23. I numeri sono quelli che `worst_cost` dà. Il modello è scrit
 
 **Le tabelle di ADR 0057 §2 e di ADR 0061 §4 restano la storia del loro giorno**: i due test che le confrontavano con il
 codice leggono questa.
+
+*Dal 2026-12-28 (M14.8) i casi peggiori di oggi sono quelli di ADR 0086 §2: gli importi sono gli stessi, i nomi no, e i test
+leggono quella tabella.*
 
 ### 3. Un id fuori dal listino non nomina niente
 
@@ -191,6 +201,9 @@ del provider, con `default_route_model`, e se una rotta ha un profilo a cui ness
 > ELA_MODEL_ROUTES cannot be used: the route of task type 'routine' names the profile 'claude-haiku-4-5-20251001', which
 > no model answers. The profiles are analysis, balanced, cheap, classification, coding, extraction, fast, planning,
 > quality, reasoning, routine; the model ids are claude-haiku-5-5, claude-opus-5-5, claude-sonnet-5-5.
+
+*Dal 2026-12-28 (M14.8) gli id che il messaggio elenca sono quelli di oggi: `claude-haiku-5-5`, `claude-opus-5-6`,
+`claude-sonnet-5-6` (ADR 0086 §4). Le parole sono le stesse.*
 
 Lo fanno il Core e il nodo, con la stessa funzione, in `src/ela/composition/routes.py` (risposta 21): la tabella del nodo
 deve essere quella del Core (M12.2, decisione L), e un nodo con la rotta di Haiku 4.5 si ferma all'avvio invece di
@@ -294,3 +307,4 @@ Ciò che questo ADR dichiara e non risolve:
 - **Il prezzo non si controlla da sé**: lo rilegge una persona entro il 2027-01-21.
   *Fino alla rilettura del 2026-12-22 era il 2027-01-01.*
   *Fino alla rilettura del 2026-12-02 era il 2026-12-11.*
+  *Dal 2026-12-28 il listino e la sua scadenza sono di ADR 0086 (M14.8).*

@@ -184,6 +184,23 @@ def console_adr_text() -> str:
     return ADR_PATH.with_name("0044-command-center.md").read_text(encoding="utf-8")
 
 
+def projects_adr_text() -> str:
+    """ADR 0083, which adds the two routes of the questions (M14.7)."""
+    return ADR_PATH.with_name("0083-a-session-works-on-a-project.md").read_text(encoding="utf-8")
+
+
+def stages_adr_text() -> str:
+    """ADR 0084, which adds the thirteen routes of the projects, and two failures (M14.7)."""
+    path = ADR_PATH.with_name("0084-a-project-from-a-sentence-to-its-last-stage.md")
+    return path.read_text(encoding="utf-8")
+
+
+def github_adr_text() -> str:
+    """ADR 0085, which adds where the work of a project goes on GitHub, and no failure (M14.7)."""
+    path = ADR_PATH.with_name("0085-the-work-goes-to-github.md")
+    return path.read_text(encoding="utf-8")
+
+
 def node_macos_adr_text() -> str:
     """ADR 0039, which adds the one route a node that restarted reads itself with."""
     return ADR_PATH.with_name("0039-node-macos.md").read_text(encoding="utf-8")
@@ -269,9 +286,34 @@ def routes_after_0061() -> set[tuple[str, str]]:
 
 def routes_after_0062() -> set[tuple[str, str]]:
     """The routes the ADRs after ADR 0062 added, read from them: what the test of ADR 0062 takes
-    away to keep counting the sixty it saw (M13.9) — ADR 0063's."""
+    away to keep counting the sixty it saw (M13.9) — ADR 0063's, and the ones after it."""
     found = documented_routes(accounts_adr_text())
     assert found, "ADR 0063 documents a route"
+    return found | routes_after_0063()
+
+
+def routes_after_0063() -> set[tuple[str, str]]:
+    """The routes the ADRs after ADR 0063 added, read from them: what the tests of ADR 0063 to ADR
+    0079 take away to keep counting the seventy-two they saw — ADR 0083's (M14.7), and the ones
+    after it."""
+    found = documented_routes(projects_adr_text())
+    assert found, "ADR 0083 documents a route"
+    return found | routes_after_0083()
+
+
+def routes_after_0083() -> set[tuple[str, str]]:
+    """The routes the ADRs after ADR 0083 added, read from them: what its test takes away to keep
+    counting the seventy-four it saw — ADR 0084's (M14.7), and the ones after it."""
+    found = documented_routes(stages_adr_text())
+    assert found, "ADR 0084 documents a route"
+    return found | routes_after_0084()
+
+
+def routes_after_0084() -> set[tuple[str, str]]:
+    """The routes the ADRs after ADR 0084 added, read from them: what its test takes away to keep
+    counting the hundred and sixteen it saw — ADR 0085's (M14.7)."""
+    found = documented_routes(github_adr_text())
+    assert found, "ADR 0085 documents a route"
     return found
 
 
@@ -310,6 +352,9 @@ def test_the_routes_of_the_adrs_are_the_routes_of_the_code() -> None:
             | documented_routes(guided_adr_text())
             | documented_routes(policies_adr_text())
             | documented_routes(accounts_adr_text())
+            | documented_routes(projects_adr_text())
+            | documented_routes(stages_adr_text())
+            | documented_routes(github_adr_text())
         )
     )
     assert documented == coded_routes()
@@ -348,7 +393,7 @@ def test_the_two_routes_of_m8_2_are_the_ones_adr_0024_adds() -> None:
     assert not added & documented_routes(adr_text())
 
 
-def test_there_are_seventy_two_of_them() -> None:
+def test_there_are_a_hundred_and_nine_of_them() -> None:
     """Twenty until ADR 0037 §4 added five, twenty-five until ADR 0038 §11 added the three of the
     work, twenty-eight until ADR 0039 §2 added the one a node that restarted reads itself with,
     twenty-nine until ADR 0043 §5 added the eight pages of the companion, thirty-seven until
@@ -357,9 +402,13 @@ def test_there_are_seventy_two_of_them() -> None:
     until ADR 0058 added the one of the Planner, fifty-one until ADR 0060 added the gateway of a
     guided session, fifty-two until ADR 0062 added the four of the policies and the four pages of
     their view, and sixty until ADR 0063 added the three of the vault, the four of the browser
-    and the five pages of their view; ``tests/api/test_security.py`` proves that every one of
-    them is behind the middleware, and which identity reaches which."""
-    assert len(coded_routes()) == 72
+    and the five pages of their view, seventy-two until ADR 0083 added the two of the questions,
+    seventy-four until ADR 0084 added the ones of the projects and the pages of them, on the
+    Command Center and on the phone, and a hundred and sixteen until ADR 0085 added the three of
+    where the work goes on GitHub and the three of their pages;
+    ``tests/api/test_security.py`` proves that every one of them is behind the middleware, and
+    which identity reaches which."""
+    assert len(coded_routes()) == 122
 
 
 def test_the_route_of_m14_1_is_the_one_adr_0057_adds() -> None:
@@ -391,7 +440,7 @@ def test_the_routes_of_m13_12_are_the_ones_adr_0062_adds() -> None:
 
 
 def test_the_routes_of_m13_9_are_the_ones_adr_0063_adds() -> None:
-    assert routes_after_0062() == {
+    assert routes_after_0062() - routes_after_0063() == {
         ("GET", "/vault"),
         ("POST", "/vault/session"),
         ("POST", "/vault/lock"),
@@ -406,6 +455,14 @@ def test_the_routes_of_m13_9_are_the_ones_adr_0063_adds() -> None:
         ("POST", "/console/browser/lock"),
     }
     assert not routes_after_0062() & documented_routes(policies_adr_text())
+
+
+def test_the_routes_of_m14_7_are_the_ones_adr_0083_adds() -> None:
+    assert routes_after_0063() - routes_after_0083() == {
+        ("GET", "/questions"),
+        ("POST", "/questions/{question_id}/answer"),
+    }
+    assert not routes_after_0063() & documented_routes(accounts_adr_text())
 
 
 def test_the_one_route_of_the_restart_is_the_one_adr_0039_adds() -> None:
@@ -454,7 +511,22 @@ def test_the_error_table_is_the_one_the_application_installs() -> None:
         | documented_errors(companion_adr_text())
         | documented_errors(policies_adr_text())
         | documented_errors(accounts_adr_text())
+        | documented_errors(projects_adr_text())
+        | documented_errors(stages_adr_text())
     ) == {failure.exception.__name__: failure.status for failure in FAILURES}
+
+
+def test_the_failure_m14_7_adds_is_the_one_adr_0083_documents() -> None:
+    assert documented_errors(projects_adr_text()) == {"QuestionAlreadyAnsweredError": 409}
+
+
+def test_the_failures_m14_7_adds_after_it_are_the_ones_adr_0084_documents() -> None:
+    assert documented_errors(stages_adr_text()) == {
+        "ProjectOutOfReachError": 409,
+        "ProjectRefusedError": 409,
+        "ProjectUnreadableError": 409,
+        "QuestionWaitsNoMoreError": 409,
+    }
 
 
 def test_the_failures_m13_9_adds_are_the_ones_adr_0063_documents() -> None:

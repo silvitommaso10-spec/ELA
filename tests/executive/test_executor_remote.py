@@ -20,6 +20,7 @@ import pytest
 from ela.domain import (
     AssignmentState,
     AuditEventType,
+    ErrorMetadata,
     ExecutionId,
     ExecutionStatus,
     PrivacyLevel,
@@ -28,6 +29,9 @@ from ela.domain import (
 )
 from ela.executive import (
     DELIVERY_NAMESPACE,
+    EXECUTION_STOPPED,
+    NOT_REACHED,
+    POINT,
     TOOL_EXCEPTION,
     TOOL_REFUSED,
     AssignmentVoidError,
@@ -42,8 +46,14 @@ from ela.executive import (
 )
 from ela.infrastructure.persistence.mappers import assignment_values
 from ela.ports import (
+    NODE_NUMBERS,
+    NODE_UNANSWERED,
+    QUESTION,
+    QUESTIONS,
+    SLOWEST_QUESTION_MS,
     AssignmentExpiredError,
     AssignmentHeldElsewhereError,
+    StopPoint,
 )
 from tests.executive.support import OK, World, world
 from tests.permissions.support import ECHO
@@ -505,3 +515,360 @@ def test_the_digest_is_of_the_whole_envelope_and_not_of_its_order() -> None:
         Envelope(form=Delivery.REFUSED).digest
         != Envelope(form=Delivery.EXCEPTION, exception="E").digest
     )
+
+
+async def test_what_a_node_says_was_killed_enters_the_audit_of_the_step() -> None:
+    """M13.11, ADR 0075 §7: the names and how many, from the envelope, in ``TOOL_EXECUTED`` — the
+    audit of the step that made the opening."""
+    from ela.ports import KILLED
+
+    w = world()
+    _, remote, assignment = await handed(w)
+    await w.executor.begin(assignment.id, remote.id)  # type: ignore[attr-defined]
+
+    await w.executor.deliver(
+        assignment.id,  # type: ignore[attr-defined]
+        remote.id,  # type: ignore[attr-defined]
+        answered(output={"ok": True, KILLED: {"chrome.exe": 8, "node": 1}}),
+    )
+
+    executed = [e for e in await w.events() if e.event_type is AuditEventType.TOOL_EXECUTED]
+    assert executed[-1].payload[KILLED] == {"chrome.exe": 8, "node": 1}
+
+
+@pytest.mark.parametrize(
+    "said", [{"a\nb": 1}, {"chrome.exe": 0}, [["chrome.exe", 1]]], ids=["a-line", "zero", "a-list"]
+)
+async def test_what_a_node_says_was_killed_outside_its_grammar_is_a_422(said: object) -> None:
+    """A ``ValueError`` at the delivery is a ``422``, before anything is written — as for the
+    numbers of the audit."""
+    from ela.ports import KILLED
+
+    w = world()
+    _, remote, assignment = await handed(w)
+    await w.executor.begin(assignment.id, remote.id)  # type: ignore[attr-defined]
+
+    with pytest.raises(ValueError, match="killed"):
+        await w.executor.deliver(
+            assignment.id,  # type: ignore[attr-defined]
+            remote.id,  # type: ignore[attr-defined]
+            answered(output={"ok": True, KILLED: said}),
+        )
+
+
+# ----------------------------------------------------------------------------------------
+# The two forms of a tool that asks (M13.11, the stop; ADR 0080)
+# ----------------------------------------------------------------------------------------
+
+
+def asking(w: World) -> None:
+    """The echo of this world, as a tool that asks before its point on a node."""
+    w.fake_tools[ECHO.id].stop_point = StopPoint(here="the point", on_a_node=QUESTION)
+
+
+async def test_a_stopped_envelope_is_minted_as_a_stop_that_did_not_act() -> None:
+    w = world()
+    asking(w)
+    step, remote, assignment = await handed(w)
+    await w.executor.begin(assignment.id, remote.id)  # type: ignore[attr-defined]
+    await w.engine.cancel(assignment.task_id, reason="the user changed their mind")  # type: ignore[attr-defined]
+
+    delivered = await w.executor.deliver(  # type: ignore[attr-defined]
+        assignment.id, remote.id, Envelope(form=Delivery.STOPPED)
+    )
+
+    (result,) = await w.results.for_step(assignment.task_id, step.id)  # type: ignore[attr-defined]
+    assert result.status is ExecutionStatus.CANCELLED
+    assert result.error is not None and result.error.code == EXECUTION_STOPPED
+    assert result.metadata[POINT] == NOT_REACHED
+    assert result.id == uuid5(DELIVERY_NAMESPACE, str(assignment.id))
+    assert delivered.step_state is not StepState.COMPLETED
+
+
+async def test_the_same_stopped_envelope_twice_is_one_result() -> None:
+    """The adversary of the stop, 4: the stamp of ``_minted``, its deterministic id."""
+    w = world()
+    asking(w)
+    step, remote, assignment = await handed(w)
+    await w.executor.begin(assignment.id, remote.id)  # type: ignore[attr-defined]
+    await w.engine.cancel(assignment.task_id, reason="the user changed their mind")  # type: ignore[attr-defined]
+    await w.executor.deliver(assignment.id, remote.id, Envelope(form=Delivery.STOPPED))  # type: ignore[attr-defined]
+
+    await w.executor.deliver(assignment.id, remote.id, Envelope(form=Delivery.STOPPED))  # type: ignore[attr-defined]
+
+    assert len(await w.results.for_step(assignment.task_id, step.id)) == 1  # type: ignore[attr-defined]
+
+
+async def test_a_stop_the_core_did_not_write_is_refused_and_nothing_is_written() -> None:
+    w = world()
+    asking(w)
+    step, remote, assignment = await handed(w)
+    await w.executor.begin(assignment.id, remote.id)  # type: ignore[attr-defined]
+
+    with pytest.raises(ValueError, match="a stop the Core did not write"):
+        await w.executor.deliver(assignment.id, remote.id, Envelope(form=Delivery.STOPPED))  # type: ignore[attr-defined]
+
+    assert await w.results.for_step(assignment.task_id, step.id) == ()  # type: ignore[attr-defined]
+
+
+async def test_an_unanswered_envelope_is_minted_as_node_unanswered_that_did_not_act() -> None:
+    w = world()
+    asking(w)
+    step, remote, assignment = await handed(w)
+    await w.executor.begin(assignment.id, remote.id)  # type: ignore[attr-defined]
+
+    await w.executor.deliver(assignment.id, remote.id, Envelope(form=Delivery.UNANSWERED))  # type: ignore[attr-defined]
+
+    (result,) = await w.results.for_step(assignment.task_id, step.id)  # type: ignore[attr-defined]
+    assert result.status is ExecutionStatus.FAILED
+    assert result.error is not None and result.error.code == NODE_UNANSWERED
+    assert result.error.retryable is True
+    assert result.metadata[POINT] == NOT_REACHED
+    assert result.error.details == {}, "a node with the code of before says no why"
+
+
+@pytest.mark.parametrize("form", [Delivery.STOPPED, Delivery.UNANSWERED])
+async def test_the_two_forms_carry_the_numbers_of_the_questions_into_the_audit(
+    form: Delivery,
+) -> None:
+    """354, «ogni step sul nodo»: a step stopped before its point, and one the Core did not answer,
+    say how many questions the node asked and the slowest — in the result and in
+    ``TOOL_EXECUTED``."""
+    w = world()
+    asking(w)
+    w.fake_tools[ECHO.id].audit_numbers = NODE_NUMBERS
+    step, remote, assignment = await handed(w)
+    await w.executor.begin(assignment.id, remote.id)  # type: ignore[attr-defined]
+    if form is Delivery.STOPPED:
+        await w.engine.cancel(assignment.task_id, reason="the user changed their mind")  # type: ignore[attr-defined]
+    said = {QUESTIONS: 2, SLOWEST_QUESTION_MS: 41}
+
+    await w.executor.deliver(assignment.id, remote.id, Envelope(form=form, output=said))  # type: ignore[attr-defined]
+
+    (result,) = await w.results.for_step(assignment.task_id, step.id)  # type: ignore[attr-defined]
+    assert result.output == said and result.metadata[POINT] == NOT_REACHED
+    executed = [
+        event
+        for event in await w.events(assignment.task_id)  # type: ignore[attr-defined]
+        if event.event_type is AuditEventType.TOOL_EXECUTED
+    ][-1]
+    assert executed.payload["numbers"] == said
+
+
+@pytest.mark.parametrize("form", [Delivery.STOPPED, Delivery.UNANSWERED])
+def test_the_two_forms_carry_nothing_else_of_an_output(form: Delivery) -> None:
+    """The negative case: the tool did not act, and any other key is a tool's."""
+    check_envelope(Envelope(form=form, output={QUESTIONS: 1, SLOWEST_QUESTION_MS: 3}))
+
+    with pytest.raises(ValueError, match="carries its form alone"):
+        check_envelope(Envelope(form=form, output={QUESTIONS: 1, "status": 200}))
+
+
+def _lost(**change: object) -> Envelope:
+    """A result whose tool lost a question after its first gesture, with ``change`` in the why."""
+    details = {"why": "timeout", "before": "gesture 2 of 3", "waited_ms": 2001, **change}
+    return Envelope(
+        form=Delivery.RESULT,
+        status=ExecutionStatus.FAILED,
+        output={"status": 200, "gestures": 1},
+        error=ErrorMetadata(
+            code=NODE_UNANSWERED,
+            message="the Core gave no answer",
+            tool_name="browser-act",
+            details={name: value for name, value in details.items() if value != "absent"},  # type: ignore[misc]
+        ),
+    )
+
+
+@pytest.mark.parametrize(
+    "change",
+    [
+        {},
+        {"before": "gesture 21 of 21"},
+        {"why": "transport", "transport": "ReadError"},
+        {"why": "status", "status": 503},
+    ],
+    ids=["timeout", "the-last-gesture", "transport", "status"],
+)
+def test_the_why_of_a_question_lost_after_a_gesture_is_taken(change: dict[str, object]) -> None:
+    """354: the same closed vocabulary, before a gesture after the first."""
+    check_envelope(_lost(**change))
+
+
+def test_a_question_lost_after_a_gesture_with_no_why_is_taken() -> None:
+    """A node with the code of before says none, and it is not a ``422``."""
+    alone = _lost()
+    assert alone.error is not None
+
+    check_envelope(alone._replace(error=alone.error.model_copy(update={"details": {}})))
+
+
+@pytest.mark.parametrize(
+    ("change", "said"),
+    [
+        ({"why": "slow"}, "why"),
+        ({"before": "the first gesture"}, "before"),
+        ({"before": "gesture 1 of 3"}, "before"),
+        ({"before": "gesture 2 of 3 on posta.example"}, "before"),
+        ({"waited_ms": -1}, "milliseconds"),
+        ({"waited_ms": "absent"}, "shape"),
+        ({"why": 3}, "shape"),
+        ({"before": None}, "shape"),
+        ({"transport": 3}, "shape"),
+        ({"transport": None}, "shape"),
+        ({"selector": "#custname"}, "shape"),
+    ],
+    ids=[
+        "a-why-of-no-vocabulary",
+        "before-the-point",
+        "before-the-first",
+        "a-site-beside-the-gesture",
+        "negative",
+        "without-the-wait",
+        "a-why-that-is-not-a-word",
+        "a-null-before",
+        "a-transport-that-is-not-a-name",
+        "a-null-transport",
+        "a-key-more",
+    ],
+)
+def test_the_why_of_a_question_lost_after_a_gesture_is_held_to_its_vocabulary(
+    change: dict[str, object], said: str
+) -> None:
+    """The negative cases of 354: what a node writes there enters ``error.details``, so it is held
+    where the form's is."""
+    with pytest.raises(ValueError, match=said):
+        check_envelope(_lost(**change))
+
+
+async def test_an_unanswered_envelope_keeps_why_before_what_and_how_long_in_the_details() -> None:
+    """340 (ADR 0080): what the node measured reaches ``error.details`` of ``node.unanswered``,
+    which the API serves — a word, the tool's point, the milliseconds, the name of a type."""
+    from ela.ports import NAVIGATION, Unanswered
+
+    w = world()
+    asking(w)
+    step, remote, assignment = await handed(w)
+    await w.executor.begin(assignment.id, remote.id)  # type: ignore[attr-defined]
+    asked = Unanswered("transport", NAVIGATION, 1873, transport="ReadError")
+
+    await w.executor.deliver(  # type: ignore[attr-defined]
+        assignment.id, remote.id, Envelope(form=Delivery.UNANSWERED, unanswered=asked)
+    )
+
+    (result,) = await w.results.for_step(assignment.task_id, step.id)  # type: ignore[attr-defined]
+    assert result.error is not None and result.error.code == NODE_UNANSWERED
+    assert result.error.details == {
+        "why": "transport",
+        "before": "the navigation",
+        "waited_ms": 1873,
+        "transport": "ReadError",
+    }
+
+
+def test_the_details_change_the_digest_and_an_envelope_without_them_keeps_its_own() -> None:
+    """The form alone keeps the digest it had — the details are listed only when there are some
+    (the form of ``held``) —, and two envelopes that differ only in them are two answers."""
+    import hashlib
+    import json
+
+    from ela.ports import FIRST_GESTURE, Unanswered
+
+    alone = Envelope(form=Delivery.UNANSWERED)
+    before = {
+        "form": "unanswered",
+        "status": None,
+        "output": {},
+        "error": None,
+        "usage": None,
+        "duration_ms": None,
+        "exception": None,
+        "node": {},
+    }
+    digest = hashlib.sha256(
+        json.dumps(before, sort_keys=True, separators=(",", ":"), ensure_ascii=False).encode()
+    ).hexdigest()
+
+    assert alone.digest == digest
+    first = alone._replace(unanswered=Unanswered("timeout", FIRST_GESTURE, 2001))
+    second = alone._replace(unanswered=Unanswered("timeout", FIRST_GESTURE, 2002))
+    assert len({alone.digest, first.digest, second.digest}) == 3
+
+
+def _unanswered(**change: object) -> object:
+    from ela.ports import FIRST_GESTURE, Unanswered
+
+    return Unanswered("timeout", FIRST_GESTURE, 2001)._replace(**change)
+
+
+@pytest.mark.parametrize(
+    ("form", "change", "said"),
+    [
+        (Delivery.RESULT, {}, "only with the form unanswered"),
+        (Delivery.STOPPED, {}, "only with the form unanswered"),
+        (Delivery.UNANSWERED, {"why": "slow"}, "why"),
+        (Delivery.UNANSWERED, {"before": "gesture 2 of 2"}, "before"),
+        (Delivery.UNANSWERED, {"waited_ms": -1}, "milliseconds"),
+        (Delivery.UNANSWERED, {"waited_ms": 600_001}, "milliseconds"),
+        (Delivery.UNANSWERED, {"waited_ms": True}, "milliseconds"),
+        (Delivery.UNANSWERED, {"transport": "ReadError"}, "transport"),
+        (Delivery.UNANSWERED, {"why": "transport"}, "transport"),
+        (Delivery.UNANSWERED, {"why": "transport", "transport": "Read Error: x"}, "transport"),
+        (Delivery.UNANSWERED, {"why": "transport", "transport": "E" * 65}, "transport"),
+        (Delivery.UNANSWERED, {"why": "status"}, "status"),
+        (Delivery.UNANSWERED, {"status": 500}, "status"),
+        (Delivery.UNANSWERED, {"why": "status", "status": 99}, "status"),
+        (Delivery.UNANSWERED, {"why": "status", "status": True}, "status"),
+    ],
+    ids=[
+        "on-a-result",
+        "on-a-stop",
+        "a-why-of-no-vocabulary",
+        "before-a-later-gesture",
+        "negative",
+        "too-long",
+        "a-boolean",
+        "a-transport-for-a-timeout",
+        "a-transport-without-its-type",
+        "a-type-that-is-not-a-name",
+        "a-name-too-long",
+        "a-status-without-its-code",
+        "a-code-for-a-timeout",
+        "a-code-that-is-not-one",
+        "a-code-that-is-a-boolean",
+    ],
+)
+def test_the_details_of_an_unanswered_envelope_are_held_to_their_vocabulary(
+    form: Delivery, change: dict[str, object], said: str
+) -> None:
+    """340, the negative cases: a closed vocabulary, checked where every envelope is (a ``422``)."""
+    status = ExecutionStatus.SUCCEEDED if form is Delivery.RESULT else None
+
+    with pytest.raises(ValueError, match=said):
+        check_envelope(Envelope(form=form, status=status, unanswered=_unanswered(**change)))  # type: ignore[arg-type]
+
+
+@pytest.mark.parametrize(
+    "change",
+    [{}, {"why": "transport", "transport": "ConnectTimeout"}, {"why": "status", "status": 410}],
+    ids=["timeout", "transport", "status"],
+)
+def test_the_details_of_each_why_are_taken(change: dict[str, object]) -> None:
+    check_envelope(Envelope(form=Delivery.UNANSWERED, unanswered=_unanswered(**change)))  # type: ignore[arg-type]
+
+
+@pytest.mark.parametrize("form", [Delivery.STOPPED, Delivery.UNANSWERED])
+async def test_a_form_of_a_tool_that_asks_is_refused_for_one_that_does_not(form: Delivery) -> None:
+    w = world()
+    step, remote, assignment = await handed(w)
+    await w.executor.begin(assignment.id, remote.id)  # type: ignore[attr-defined]
+    await w.engine.cancel(assignment.task_id, reason="the user changed their mind")  # type: ignore[attr-defined]
+
+    with pytest.raises(ValueError, match="does not ask before its point"):
+        await w.executor.deliver(assignment.id, remote.id, Envelope(form=form))  # type: ignore[attr-defined]
+
+
+@pytest.mark.parametrize("form", [Delivery.STOPPED, Delivery.UNANSWERED])
+def test_a_form_of_a_tool_that_did_not_act_carries_its_form_alone(form: Delivery) -> None:
+    with pytest.raises(ValueError, match="carries its form alone"):
+        check_envelope(Envelope(form=form, output={"text": "x"}))

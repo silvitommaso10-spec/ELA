@@ -12,7 +12,7 @@ from pydantic import SecretStr
 from ela.cli import client, system
 from ela.cli.errors import REFUSED, UNREACHABLE
 from ela.cli.output import EMPTY
-from ela.cli.system import _questions, _terms
+from ela.cli.system import _projects, _questions, _terms
 from ela.composition import ApiSettings, Ela
 from ela.devices.local import LOCAL_DEVICE_ID
 from ela.executive import UNSEEN
@@ -72,6 +72,17 @@ async def test_diagnostics_names_the_tools_the_row_does_not_declare(cli: Cli, el
 
     assert result.exit_code == 0
     assert "workspace-notes" in plain(result.stdout).split("tools missing from the row")[1]
+
+
+@pytest.mark.parametrize(
+    ("why", "says"),
+    [(None, "their sessions have a fence here"), ("project.no_fence: no kernel", "no kernel")],
+)
+def test_diagnostics_says_whether_there_is_a_fence_for_the_projects(
+    why: str | None, says: str
+) -> None:
+    said = _projects(why)
+    assert says in said and ("none can be worked on" in said) is (why is not None)
 
 
 async def test_diagnostics_never_prints_a_secret(cli: Cli) -> None:
@@ -143,6 +154,29 @@ def test_a_question_about_a_node_s_disk_names_the_machine_and_what_ela_did_not_d
     assert "pc-casa (3f2b1a00)" in there and UNSEEN in there
     names = [line.split("  ")[0] for line in here.splitlines()]
     assert not {"machine", "disk"} & set(names)
+
+
+def test_a_question_about_a_page_on_a_node_names_the_page_and_not_a_disk() -> None:
+    """M13.11 (ADR 0075 §6): a call of the browser — it has an address — labels the sentence of
+    the executor as a page."""
+    from ela.executive import UNSEEN_PAGE
+
+    asked = {
+        "id": "a",
+        "task_id": "t",
+        "capability_id": "browser.act",
+        "targets": ["httpbin.org"],
+        "address": "https://httpbin.org/forms/post",
+        "prompt": "browser.act on httpbin.org",
+        "machine": "pc-casa (3f2b1a00)",
+        "unseen": UNSEEN_PAGE,
+    }
+
+    shown = _questions([asked])
+    names = [line.split("  ")[0] for line in shown.splitlines()]
+
+    assert "page" in names and "disk" not in names
+    assert UNSEEN_PAGE in " ".join(shown.split())
 
 
 def test_the_command_line_holds_no_sentence_about_files() -> None:

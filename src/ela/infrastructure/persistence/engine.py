@@ -87,13 +87,16 @@ def _configure_connection(dbapi_connection: Any, _record: Any) -> None:
 
 def make_engine(url: str) -> AsyncEngine:
     """An async engine on ``url``: directory created, WAL, foreign keys and recursive triggers on,
-    one shared connection for ``:memory:`` so that every session sees the same database."""
+    one shared connection for ``:memory:`` so that every session sees the same database.
+
+    A statement that fails says which one it is and not what it carried: the words of a question,
+    of an answer, of a task would go into a log with the error."""
     target = async_url(url)
     ensure_directory(target)
     if is_memory(target):
-        engine = create_async_engine(target, poolclass=StaticPool)
+        engine = create_async_engine(target, poolclass=StaticPool, hide_parameters=True)
     else:
-        engine = create_async_engine(target)
+        engine = create_async_engine(target, hide_parameters=True)
     event.listen(engine.sync_engine, "connect", _configure_connection)
     return engine
 

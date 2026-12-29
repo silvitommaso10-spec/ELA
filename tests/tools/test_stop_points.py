@@ -56,6 +56,7 @@ from ela.ports import (
     ENVELOPE,
     GUIDED_STOPPED,
     NAVIGATION,
+    QUESTION,
     Field,
     ProbeFamily,
     StopPoint,
@@ -72,6 +73,7 @@ from ela.testing.fakes import (
     FakeModelProvider,
     FakePage,
     FakeProbe,
+    FakeProjectWork,
     FakeScreenCapture,
     FakeSpeech,
     FakeStop,
@@ -113,7 +115,7 @@ from ela.tools import (
 )
 from ela.tools.account import AccountActTool, AccountReadTool, LoginTool
 from ela.tools.browser import STOPPED as BROWSER_STOPPED
-from ela.tools.browser import BrowserActTool, BrowserReadTool
+from ela.tools.browser import BrowserActTool, BrowserReadTool, _BrowserTool
 from ela.tools.browser_files import (
     AccountDownloadTool,
     AccountUploadTool,
@@ -121,13 +123,16 @@ from ela.tools.browser_files import (
     BrowserUploadTool,
 )
 from ela.tools.captures import name_for, text_name_for
+from ela.tools.github import GITHUB_TRADES, GitHubTool
 from ela.tools.guided import SESSION_AS_YOU
 from ela.tools.model import ModelCompleteTool
 from ela.tools.programs import ProgramProblem, Programs, identity_of
+from ela.tools.projects import BEGINS, PROJECT_TRADES, ProjectTool
 from ela.tools.terminal import STOPPED as TERMINAL_STOPPED
 from ela.tools.terminal import TerminalRunTool
 from ela.tools.vault import VaultDoor
 from tests.docs.test_adr_travel import travelling
+from tests.permissions.catalogue_calls import CALLS
 from tests.routing.support import routing_for
 from tests.tools.guided import guided_world
 from tests.tools.support import allowed
@@ -543,20 +548,58 @@ def _upload_as_you(tmp_path: Path) -> Subject:
 def _guided(tmp_path: Path) -> Subject:
     world = guided_world()
     return Subject(
-        world.tool, world.decision, world.arguments, lambda: bool(world.session.launched)
+        world.tool,
+        world.decision,
+        world.arguments,
+        lambda: bool(world.session.launched),
+        named=world.named,
     )
 
 
 def _guided_as_you(tmp_path: Path) -> Subject:
     world = guided_world(kind=SESSION_AS_YOU)
     return Subject(
-        world.tool, world.decision, world.arguments, lambda: bool(world.session.launched)
+        world.tool,
+        world.decision,
+        world.arguments,
+        lambda: bool(world.session.launched),
+        named=world.named,
     )
 
 
 def _launch(browser: FakeBrowser) -> Held:
     browser.launch_reached, browser.launch_released = asyncio.Event(), asyncio.Event()
     return Held(browser.launch_reached.wait, browser.launch_released.set)
+
+
+def _leg(capability: CapabilityId) -> Callable[[Path], Subject]:
+    """One leg of a project: what the point keeps from beginning is the leg (M14.7)."""
+
+    def build(tmp_path: Path) -> Subject:
+        work = FakeProjectWork()
+        return Subject(
+            tool=ProjectTool(capability, work, FakeClock(), FakeIdGenerator()),
+            decision=allowed(capability),
+            arguments={"project": "0c10e830-1f75-4a97-9d94-405d2c5f1ec5"},
+            acted=lambda: bool(work.legs),
+        )
+
+    return build
+
+
+def _on_github(capability: CapabilityId) -> Callable[[Path], Subject]:
+    """One leg of a project on GitHub: what must not begin is the same thing."""
+
+    def build(tmp_path: Path) -> Subject:
+        work = FakeProjectWork()
+        return Subject(
+            tool=GitHubTool(capability, work, FakeClock(), FakeIdGenerator()),
+            decision=allowed(capability),
+            arguments=CALLS[capability],
+            acted=lambda: bool(work.legs),
+        )
+
+    return build
 
 
 SUBJECTS: dict[CapabilityId, Callable[[Path], Subject]] = {
@@ -580,6 +623,8 @@ SUBJECTS: dict[CapabilityId, Callable[[Path], Subject]] = {
     BROWSER_DOWNLOAD_AS_YOU: _download_as_you,
     BROWSER_UPLOAD: _upload,
     BROWSER_UPLOAD_AS_YOU: _upload_as_you,
+    **{one: _leg(one) for one in PROJECT_TRADES},
+    **{one: _on_github(one) for one in GITHUB_TRADES},
 }
 WITH_A_WAIT = sorted(
     capability
@@ -672,22 +717,35 @@ PRODUCTION: dict[str, tuple[str | None, str | None]] = {
     "fs.read": (None, ENVELOPE),
     "fs.write": ("the first write to the disk", ENVELOPE),
     "terminal.run": ("the exec of the program", None),
-    "browser.read": ("the navigation", None),
-    "browser.act": ("the first gesture", None),
+    "browser.read": ("the navigation", QUESTION),  # M13.11, ADR 0075 §2 and ADR 0080 §3: it asks
+    "browser.act": ("the first gesture", QUESTION),  # M13.11, ADR 0075 §2 and ADR 0080 §3: it asks
     "browser.guided": ("the launch of the session", None),
-    "browser.read_as_you": ("the navigation", None),
-    "browser.act_as_you": ("the first gesture", None),
+    "browser.read_as_you": (
+        "the navigation",
+        QUESTION,
+    ),  # M13.11, ADR 0079 and ADR 0080 §3: it asks
+    "browser.act_as_you": (
+        "the first gesture",
+        QUESTION,
+    ),  # M13.11, ADR 0079 and ADR 0080 §3: it asks
     "browser.login": ("the first gesture", None),
     "browser.guided_as_you": ("the launch of the session", None),
     "browser.download": ("the gesture that starts the download", None),
     "browser.download_as_you": ("the gesture that starts the download", None),
     "browser.upload": ("the first gesture", None),
     "browser.upload_as_you": ("the first gesture", None),
+    "project.plan": (BEGINS, None),
+    "project.work": (BEGINS, None),
+    "project.check": (BEGINS, None),
+    "github.push": (BEGINS, None),
+    "github.pull_request": (BEGINS, None),
+    "github.checks": (BEGINS, None),
 }
 """The table of proposal 2 of the SPEC, and of ADR 0054 §3 — since M14.3 the launch of a guided
 session (ADR 0060), and since M13.13 the files from the browser (ADR 0066): a download listens
 right before the gesture that starts it, an upload before its first gesture, which gives the
-file."""
+file. And since M14.7 the legs of a project (ADR 0084): they listen before they begin,
+and so do those on GitHub (ADR 0085)."""
 
 
 def test_the_two_halves_of_production_are_the_table(tmp_path: Path) -> None:
@@ -708,21 +766,40 @@ def test_the_two_halves_of_production_are_the_table(tmp_path: Path) -> None:
 # ----------------------------------------------------------------------------------------
 
 
+def half_on_a_node(tool: ToolPort, travels: set[str]) -> str | None:
+    """**The half a tool must declare on a node, derived** (M13.11, the stop; 307; ADR 0080 §3):
+    ``None`` for one that does not travel; **the question** for one that travels, is of the
+    browser — its class descends from the tools of the browser — and has a point; the envelope for
+    every other that travels. Never a list by hand."""
+    if tool.name not in travels:
+        return None
+    if isinstance(tool, _BrowserTool) and tool.stop_point.here is not None:
+        return QUESTION
+    return ENVELOPE
+
+
 def wrong_promises(tools: ToolRegistry, verifiers: VerifierRegistry) -> list[str]:
     """The tools whose ``on_a_node`` does not say what the orchestrator does with them."""
     travels = travelling(tools, verifiers)
     return sorted(
         tool.name
         for tool in tools.tools()
-        if tool.stop_point.on_a_node != (ENVELOPE if tool.name in travels else None)
+        if tool.stop_point.on_a_node != half_on_a_node(tool, travels)
     )
 
 
 def test_on_a_node_says_the_envelope_for_exactly_what_travels(tmp_path: Path) -> None:
+    """A closed world: every tool of production, and the half the predicate gives it."""
     tools, verifiers, _ = _production(tmp_path)
 
     assert wrong_promises(tools, verifiers) == []
     assert {name for name, (_, node) in PRODUCTION.items() if node} != set()
+    assert {name for name, (_, node) in PRODUCTION.items() if node == QUESTION} == {
+        "browser.read",
+        "browser.act",
+        "browser.read_as_you",
+        "browser.act_as_you",
+    }
 
 
 def _fake_world(stop_point: StopPoint, *, travels: bool) -> tuple[ToolRegistry, VerifierRegistry]:

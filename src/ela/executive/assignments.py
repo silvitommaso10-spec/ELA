@@ -57,6 +57,7 @@ from ela.ports import (
     NotFoundError,
     TaskRepository,
 )
+from ela.tasks.ending import ended
 from ela.tasks.engine import TERMINAL_STATES, TaskEngine
 
 __all__ = [
@@ -77,8 +78,9 @@ DEFAULT_ASSIGNMENT_TTL: Final = timedelta(seconds=120)
 One measure for the two silences — the claim of work offered, and a sign of the work taken —
 because the question is one, and two variables would make of D6 two facts with two settings.
 Twice the heartbeat's TTL, so a node available when it was chosen had a whole interval to show up;
-below the decision's five minutes, so the shortest offer leaves the node time to start. A reason,
-not a measurement: M12.3 measures it on a real node."""
+below the decision's five minutes, so the shortest offer leaves the node time to start — but not in
+the last minutes of a yes, which ends the decision with it (M4.3b, ADR 0090 §4). A reason, not a
+measurement: M12.3 measures it on a real node."""
 
 DEFAULT_ASSIGNMENT_CAP: Final = timedelta(hours=1)
 """The longest life of work a node took, however often it renews (ADR 0038 §13)."""
@@ -350,14 +352,22 @@ class Assignments:
         one instant serves the check and the writes (ADR 0013 §6)."""
         return await self._store.deliver(assignment_id, device_id=device_id, now=now, digest=digest)
 
-    async def renew(self, assignment_id: AssignmentId, device_id: DeviceId) -> Assignment:
+    async def renew(
+        self, assignment_id: AssignmentId, device_id: DeviceId, *, question: bool = False
+    ) -> Assignment:
         """The work in hand lives a TTL more, up to its cap: a heartbeat, then the new expiry.
 
         Through :meth:`mine`, as a delivery is: work that is not this node's is refused in one
         sentence whichever way it is not, and written down as the refusal it is. A renewal that
         happens is not audited — a sign of life is not an action (ADR 0016 §6). At the cap nothing
         is written, and :class:`~ela.executive.errors.AssignmentAtCapError` says when the work
-        expires.
+        expires — **and whether its task has ended in the audit** (M13.11, ADR 0080; 301 (d)).
+
+        **A question** (``question``; M13.11, the stop, 301 and 305): a node asking right before
+        the point of its tool. **When more than half of the TTL is left before the written expiry,
+        it writes nothing** — no ``HEARTBEAT``, no ``UPDATE`` — and is answered with the work as it
+        is; at half exactly and after, it renews as the cycle does. **The cycle's renewal writes as
+        always**: a node with the code of before sends no ``question``, and is the cycle.
         """
         now = self._clock.now()
         work = await self.mine(
@@ -365,10 +375,14 @@ class Assignments:
         )
         if work.expires_at <= now:
             raise AssignmentExpiredError(assignment_id, work.expires_at)
+        if question and work.expires_at - now > self._ttl / 2:
+            return work
         assert work.claimed_at is not None  # the entity's own invariant for work in hand
         expires_at = min(now + self._ttl, work.claimed_at + self._cap)
         if expires_at <= work.expires_at:
-            raise AssignmentAtCapError(assignment_id, work.expires_at)
+            raise AssignmentAtCapError(
+                assignment_id, work.expires_at, stopped=await self.stopped(work.task_id)
+            )
         if (await self._repository.get(work.task_id)).state not in TERMINAL_STATES:
             # A task that ended while the node works has no life left to sign: the claim still
             # lives its TTL more, so the delivery is not refused as late (M6.3c, ADR 0054 §9).
@@ -376,6 +390,15 @@ class Assignments:
         return await self._store.renew(
             assignment_id, device_id=device_id, now=now, expires_at=expires_at
         )
+
+    async def stopped(self, task_id: TaskId) -> bool:
+        """**Whether the task has ended, as the audit says it** (M13.11, the stop; 257, ADR 0080):
+        never the row of the task nor the event in memory — the row is written before the audit
+        (``tasks/engine.py``), and a Core that starts again keeps the audit. Every event of the
+        task, read by the one reader of an end (:func:`~ela.tasks.ending.ended`). The cost, said:
+        the whole audit of the task at every renewal, of the cycle or of a question; ``task_id``
+        is indexed."""
+        return ended(await self._audit.read(task_id=task_id))
 
     # ----------------------------------------------------------------------------------
     # When time decides: the expiry acts, the revocation makes one

@@ -71,7 +71,9 @@ def test_the_player_of_the_online_voice_is_chosen_in_one_place() -> None:
 
 def test_build_node_declares_the_six_parameters_the_adr_counts() -> None:
     """«**sei** parametri dichiarati»: the clock, the two voices, the system, the power, and the
-    version of Python."""
+    version of Python. **Rewritten openly on 2026-12-10** (M13.11, ADR 0075 §2): a seventh, the
+    browser the asynchronous start-up found — ADR 0040's count is of its day, and ADR 0075 says
+    the seventh."""
     parameters = inspect.signature(build_node).parameters
     declared = {
         name
@@ -79,7 +81,20 @@ def test_build_node_declares_the_six_parameters_the_adr_counts() -> None:
         if parameter.kind is inspect.Parameter.KEYWORD_ONLY
     }
 
-    assert declared == {"clock", "speech", "speech_online", "system", "power", "python_version"}
+    assert declared == {
+        "clock",
+        "speech",
+        "speech_online",
+        "system",
+        "power",
+        "python_version",
+        "browser",
+    }
+    assert "`build_node` ha **sei** parametri dichiarati" in adr_text()
+    node = " ".join(
+        ADR_PATH.with_name("0075-the-browser-on-a-node.md").read_text(encoding="utf-8").split()
+    )
+    assert "**`build_node` prende un settimo parametro dichiarato, `browser`**" in node
     assert all(parameters[name].default is None for name in declared)
 
 
@@ -186,9 +201,11 @@ WIRE_ROW = re.compile(r"^\| `([a-z_.]+)` \| `([A-Z_]+)` \| [^|]+ \|$")
 LATER_WIRE_ADRS = (
     ROOT / "docs" / "adr" / "0062-policies.md",
     ROOT / "docs" / "adr" / "0063-browser-with-your-accounts.md",
+    ROOT / "docs" / "adr" / "0084-a-project-from-a-sentence-to-its-last-stage.md",
 )
-"""The ADRs after this one that add codes to ``WireCode`` (M13.12, M13.9): an ADR is immutable, so
-the seventeen stay counted here, and a code added later lives in the ADR that added it."""
+"""The ADRs after this one that add codes to ``WireCode`` (M13.12, M13.9, M14.7): an ADR is
+immutable, so the seventeen stay counted here, and a code added later lives in the ADR that added
+it."""
 
 
 def wire_codes_of(text: str) -> dict[str, str]:
@@ -309,6 +326,9 @@ def test_the_conseguenze_count_what_the_tree_has_today() -> None:
                 ADR_PATH.with_name("0060-guided-browser.md"),
                 ADR_PATH.with_name("0063-browser-with-your-accounts.md"),
                 ADR_PATH.with_name("0065-browser-steps.md"),
+                ADR_PATH.with_name("0083-a-session-works-on-a-project.md"),
+                ADR_PATH.with_name("0084-a-project-from-a-sentence-to-its-last-stage.md"),
+                ADR_PATH.with_name("0085-the-work-goes-to-github.md"),
             )
         )
         == 25

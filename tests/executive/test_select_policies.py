@@ -177,6 +177,30 @@ def test_a_policy_of_the_core_is_handed_over_only_for_a_step_on_the_core() -> No
     assert select_write(policy, 0, on_the_core=False) is None
 
 
+def test_no_policy_is_handed_over_for_a_step_on_a_node() -> None:
+    """M13.11, answer 281 (ADR 0075): a policy of a capability whose terms do not say
+    ``on_the_core`` — here ``browser.guided``'s — is handed over for a step on the Core, and where
+    nobody said, and **never for a step on a node**: the Guardian would deny it as an incoherence
+    instead of asking."""
+    policy = policy_for(GUIDED)
+
+    def chosen(on_the_core: bool | None) -> Any:
+        return select_authorization(
+            ((policy, 0),),
+            task=TASK,
+            step=STEP,
+            capability=GUIDED,
+            arguments=GUIDED_ARGS,
+            targets=targets_of(GUIDED, GUIDED_ARGS),
+            now=NOW,
+            on_the_core=on_the_core,
+        )
+
+    assert chosen(True) == (policy, 0)
+    assert chosen(None) == (policy, 0)
+    assert chosen(False) is None
+
+
 def test_a_spent_policy_is_handed_over_so_the_guardian_says_why_it_asks() -> None:
     """Covering but not usable: the first covering candidate, so the question names its uses."""
     policy = policy_for(WRITE, scope=("ELA/prova/uno",), max_uses=1)

@@ -21,9 +21,26 @@ from collections.abc import Mapping
 from pathlib import Path
 from typing import Any
 
+from ela.composition.node import NodePages, Ordered
 from ela.domain import CapabilityId, ExecutionStatus, PermissionDecision
-from ela.ports import NotAllowedError, ToolPort, VerifierPort
-from ela.testing.fakes import DEFAULT_START, FakeClock, FakeIdGenerator, FakeSpeech, FakeStop
+from ela.permissions import BROWSER_READ
+from ela.ports import (
+    STOPPING_HEADER,
+    CoreUnanswered,
+    NotAllowedError,
+    ToolPort,
+    ToolStopped,
+    VerifierPort,
+)
+from ela.testing.fakes import (
+    DEFAULT_START,
+    FakeBrowser,
+    FakeClock,
+    FakeIdGenerator,
+    FakePage,
+    FakeSpeech,
+    FakeStop,
+)
 from ela.tools import (
     FS_READ,
     FS_WRITE,
@@ -34,6 +51,8 @@ from ela.tools import (
     FsWriteVerifier,
     SpeakTool,
 )
+from ela.tools.browser import BROWSER_TIMEOUT_SECONDS, BrowserReadTool, Browsing
+from ela.tools.verifiers import BrowserReadVerifier
 from tests.conformance.driver import Answered, Conformance, NodeDriver
 from tests.conformance.liar import SilentWrite
 
@@ -44,6 +63,33 @@ A node's clock is its own (D1), and the Core's chain must not inherit it — cri
 not ahead, because a node ahead of the Core by more than a decision's remaining life refuses the
 call at ``check_decision``, which is a story of its own and not the default.
 """
+
+
+class _Asking(FakeStop):
+    """**This implementation's stop of a tool that asks** (ADR 0080 §2), written from the protocol
+    and not from ``ela.node``: the question is a renewal with ``question``, and only a ``200`` or
+    the cap's ``409`` with a boolean ``stopped`` is an answer — anything else, no answer."""
+
+    def __init__(self, node: FakeNode, assignment_id: str) -> None:
+        super().__init__()
+        self._node = node
+        self._assignment_id = assignment_id
+
+    def asked(self, where: str) -> Any:
+        self.asked_at.append(where)
+        return self._question(where)
+
+    async def _question(self, where: str) -> None:
+        answered = await self._node.question(self._assignment_id)
+        body = answered.body
+        said = body.get("stopped") if answered.status == 200 else None
+        if answered.status == 409 and isinstance(body.get("error"), Mapping):
+            error = body["error"]
+            said = error.get("stopped") if error.get("code") == "assignment.at_cap" else None
+        if not isinstance(said, bool):
+            raise CoreUnanswered(f"no answer that can be read before {where}")
+        if said:
+            self.event.set()
 
 
 class FakeNode:
@@ -59,6 +105,7 @@ class FakeNode:
         clock: FakeClock,
         fs_root: Path | None = None,
         liar: bool = False,
+        page: FakePage | None = None,
     ) -> None:
         self._world = world
         self._fs_root = fs_root
@@ -77,6 +124,8 @@ class FakeNode:
                 self.speech, clock, self._ids, voice="Alice", enabled=True
             ),
         }
+        self._pages = NodePages()
+        """The room of the pages this node holds between two steps (M13.11, S4)."""
         self._verifiers: dict[CapabilityId, VerifierPort] = {}
         """What this node verifies on its own machine (M13.3): ``fs.*`` on its root, if any."""
         if fs_root is not None:
@@ -91,6 +140,17 @@ class FakeNode:
                 FS_READ: FsReadVerifier(fs_root, protected={}),
                 FS_WRITE: FsWriteVerifier(fs_root, protected={}),
             }
+        if page is not None:
+            # The node's browser, a script (M13.11, ADR 0075): ``browser.read`` and its verifier,
+            # which looks at the page of this browser — the node's, never the Core's. Built with no
+            # site: the boundary of a read arrives with its order.
+            browser = FakeBrowser(page)
+            self._tools[BROWSER_READ] = BrowserReadTool(
+                Browsing(sites=()), browser, clock, self._ids, pages=self._pages
+            )
+            self._verifiers[BROWSER_READ] = BrowserReadVerifier(
+                browser, float(BROWSER_TIMEOUT_SECONDS)
+            )
         self.order: Mapping[str, Any] | None = None
         """The last order this node received, as it received it."""
         self.held: dict[str, Any] | None = None
@@ -176,7 +236,11 @@ class FakeNode:
         body: Mapping[str, Any] = {} if answered.status_code == 204 else answered.json()
         if answered.status_code == 200:
             self.order = body
-        return Answered(answered.status_code, body)
+        return Answered(
+            answered.status_code,
+            body,
+            stopping=answered.headers.get(STOPPING_HEADER) is not None,
+        )
 
     async def run(self, order: Mapping[str, Any]) -> Mapping[str, Any]:
         """Run the call on **this** node and keep the envelope until the Core has it.
@@ -192,10 +256,25 @@ class FakeNode:
         conditions = order.get("success_conditions")
         verifier = None if conditions is None else self._verifiers[capability]
         envelope: dict[str, Any]
+        # The page held between two steps (M13.11, S4; ADR 0082): the room under the order.
+        ordered = Ordered.of(order)
+        self._pages.ordered(ordered)
         try:
-            result = await tool.execute(decision, dict(order["arguments"]), FakeStop())
+            # The boundary of a read is its order's (M13.11, answer 273); every other call has none.
+            sites = order.get("sites")
+            result = await tool.execute(
+                decision,
+                dict(order["arguments"]),
+                _Asking(self, str(order["assignment_id"])),
+                sites=None if sites is None else tuple(str(site) for site in sites),
+            )
         except NotAllowedError:
             envelope = {"form": "refused"}
+        except ToolStopped:
+            # The two forms of a tool that asks (ADR 0080 §2): its form alone.
+            envelope = {"form": "stopped"}
+        except CoreUnanswered:
+            envelope = {"form": "unanswered"}
         except Exception as raised:  # noqa: BLE001 — a node reports the type, never the message
             envelope = {"form": "exception", "exception": type(raised).__name__}
         else:
@@ -214,6 +293,12 @@ class FakeNode:
                 envelope["verdict"] = await _verdict(
                     verifier, tuple(conditions), dict(order["arguments"]), result
                 )
+            if ordered is not None and result.status is ExecutionStatus.SUCCEEDED:
+                place = await self._pages.held_place(ordered.task)
+                if place is not None:
+                    envelope["held"] = place
+        finally:
+            self._pages.done()
         self.held = {**envelope, "assignment_id": str(order["assignment_id"])}
         return envelope
 
@@ -235,6 +320,15 @@ class FakeNode:
     async def renew(self, assignment_id: str) -> Answered:
         answered = await self._client.post(
             "/nodes/work/renew", json={"assignment_id": assignment_id}, headers=self._bearer
+        )
+        return Answered(answered.status_code, answered.json())
+
+    async def question(self, assignment_id: str) -> Answered:
+        """The renewal a tool asks right before its point (ADR 0080 §1)."""
+        answered = await self._client.post(
+            "/nodes/work/renew",
+            json={"assignment_id": assignment_id, "question": True},
+            headers=self._bearer,
         )
         return Answered(answered.status_code, answered.json())
 
@@ -298,6 +392,7 @@ class FakeNodeKit:
         tools: tuple[str, ...] | None = None,
         fs_root: Path | None = None,
         liar: bool = False,
+        page: FakePage | None = None,
     ) -> FakeNode:
         """Enrolled through the routes of M12.1, reporting once so the registry finds it available.
 
@@ -312,6 +407,7 @@ class FakeNodeKit:
             clock=FakeClock(ONE_HOUR_BEHIND),
             fs_root=fs_root,
             liar=liar,
+            page=page,
         )
         born = await node.enroll(await world.issue(privacy))
         assert born.status == 201, born.body

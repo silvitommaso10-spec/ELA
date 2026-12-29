@@ -128,6 +128,9 @@ def test_the_conseguenze_count_the_rules_and_the_ports_up_to_this_adr() -> None:
                 ADR_PATH.with_name("0060-guided-browser.md"),
                 ADR_PATH.with_name("0063-browser-with-your-accounts.md"),
                 ADR_PATH.with_name("0065-browser-steps.md"),
+                ADR_PATH.with_name("0083-a-session-works-on-a-project.md"),
+                ADR_PATH.with_name("0084-a-project-from-a-sentence-to-its-last-stage.md"),
+                ADR_PATH.with_name("0085-the-work-goes-to-github.md"),
             )
         )
         == 23

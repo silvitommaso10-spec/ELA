@@ -31,13 +31,17 @@ from ela.api import (
     audit,
     browser,
     companion,
+    companion_projects,
     console,
+    console_projects,
     context,
     devices,
     nodes,
     pages,
     perception,
     policies,
+    projects,
+    questions,
     results,
     sessions,
     spend,
@@ -81,6 +85,9 @@ from ela.ports import (
     EnrollmentRoleError,
     IdentityConflictError,
     NotFoundError,
+    ProjectUnreadableError,
+    QuestionAlreadyAnsweredError,
+    QuestionWaitsNoMoreError,
     WireCode,
 )
 from ela.tasks.engine import RecoverySummary
@@ -119,6 +126,8 @@ FAILURES: tuple[Failure, ...] = (
     Failure(NotFoundError, 404, WireCode.NOT_FOUND),
     Failure(AlreadyExistsError, 409, WireCode.ALREADY_EXISTS),
     Failure(ApprovalNotAnswerableError, 409, WireCode.NOT_ANSWERABLE),
+    Failure(QuestionAlreadyAnsweredError, 409, WireCode.NOT_ANSWERABLE),
+    Failure(QuestionWaitsNoMoreError, 409, WireCode.NOT_ANSWERABLE),
     Failure(AuditChainError, 409, WireCode.TAMPERED),
     Failure(EnrollmentRoleError, 422, WireCode.INVALID),
     Failure(GraphError, 422, WireCode.INVALID),
@@ -143,9 +152,12 @@ FAILURES: tuple[Failure, ...] = (
     Failure(AuthorizationAlreadyRevokedError, 409, WireCode.POLICY_NOT_LIVE),
     Failure(console.PolicyOutOfReachError, 409, WireCode.NOT_ANSWERABLE),
     Failure(console.BrowserOutOfReachError, 409, WireCode.NOT_ANSWERABLE),
+    Failure(console_projects.ProjectOutOfReachError, 409, WireCode.NOT_ANSWERABLE),
     Failure(vault.VaultRefusedError, 409, WireCode.VAULT_REFUSED),
     Failure(vault.VaultKeyNotLocalError, 403, WireCode.VAULT_REFUSED),
     Failure(browser.BrowserRefusedError, 409, WireCode.BROWSER_REFUSED),
+    Failure(projects.ProjectRefusedError, 409, WireCode.PROJECT_REFUSED),
+    Failure(ProjectUnreadableError, 409, WireCode.PROJECT_REFUSED),
     Failure(RequestValidationError, 422, WireCode.INVALID),
     Failure(ValueError, 422, WireCode.INVALID),
 )
@@ -167,12 +179,13 @@ a credential nobody knows (M12.5 dec. C.5): whoever presents a code that exists,
 other role, already holds it — there is nothing to hide from them — and what they need to be told is
 the one thing they can act on. Unknown, expired and already spent keep the answers of ADR 0037 §13.
 
-``AssignmentRefusedError`` is deliberately **absent** (M12.2, ADR 0038 §12). It is raised inside the
-walk — after the Guardian and the ``consume``, by ``Assignments.assign`` — and no request a caller
-can make produces it: the walk reaches ``assign`` only with a fresh ``ALLOWED`` decision for a node
-that is not this machine. A row for it would be a mapping no test could ever walk through, which is
-an open door rather than a defence; those refusals are proved where they are decided, in
-``tests/executive/test_assignments.py``.
+``AssignmentRefusedError`` is deliberately **absent** (M12.2, ADR 0038 §11; M4.3b, ADR 0090 §4). It
+is raised inside the walk — after the Guardian and the ``consume``, by ``Assignments.assign`` —, and
+one request produces it: a ``run`` whose yes ends between the spend of the yes and the offer to a
+node, a stretch no caller can aim at. The answer is then a 500 with nothing done, and the next
+``run`` asks again: an edge ADR 0090 declares, and not a row. Its refusals are proved where they
+are decided, in ``tests/executive/test_assignments.py``, and this one in
+``tests/executive/test_a_yes_that_expires.py``.
 """
 
 
@@ -214,7 +227,12 @@ def _handler(failure: Failure) -> Callable[[Request, Exception], Awaitable[Respo
                 title=failure.code.value,
                 text=said,
             )
-        return JSONResponse(status_code=failure.status, content=problem(failure.code, said))
+        # The third key of the cap's ``409`` (M13.11, ADR 0080): read off the one exception that
+        # carries it, and a boolean or nothing.
+        stopped = failed.stopped if isinstance(failed, AssignmentAtCapError) else None
+        return JSONResponse(
+            status_code=failure.status, content=problem(failure.code, said, stopped=stopped)
+        )
 
     return handle
 
@@ -251,7 +269,11 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
     # The gestures of a guided session whose session's task has ended (M14.3, ADR 0060): a crash, a
     # restart with a question open. Found with a read of the repository and stopped — before the
     # close below, which closes the steps they left open as it closes every ended task's.
-    app.state.orphans = await ela.sessions.close_orphans()
+    # And the legs of the projects (M14.7, ADR 0084 §6): a crash cut them, and their tasks are over.
+    app.state.orphans = (
+        *await ela.sessions.close_orphans(),
+        *await ela.projects.close_orphans(),
+    )
     # The steps a task that has ended left open (M6.3c, decision 2 of the review): what recover()
     # just ended, what a crash left between the end and the close, and the rows of before M6.3c.
     app.state.closed = await ela.executor.close_every_open_step()
@@ -269,6 +291,10 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
     # its folder can hold Claude Code's logs with the text of the pages (§57). At start-up no
     # session has a right to live: its gateway was this process. After ``close_orphans`` above.
     app.state.sessions_swept = await ela.sweep_sessions()
+    # And the projects (M14.7, ADR 0083 §9, ADR 0084 §6): their copies and records are kept — that
+    # is what a session goes on from —, what a crash left alive of them is ended, the leg it cut has
+    # its last fact, and every project goes on from where its facts say.
+    app.state.projects_alive = await ela.projects.at_start()
     await ela.perception.tick()
     watching = asyncio.create_task(ela.perception.run())
     # And the heartbeat of ``local`` on its period (M13.3, ADR 0048 §2): what keeps the Device
@@ -326,12 +352,16 @@ def create_app(ela: Ela) -> FastAPI:
         audit.router,
         browser.router,
         companion.router,
+        companion_projects.router,
         console.router,
+        console_projects.router,
         devices.router,
         nodes.router,
         context.router,
         perception.router,
         policies.router,
+        projects.router,
+        questions.router,
         results.router,
         sessions.router,
         spend.router,

@@ -1,11 +1,19 @@
 """The architecture rules hold on the real source tree (CLAUDE.md "Architettura", spec §52)."""
 
+import ast
 import importlib
+import sys
+from collections.abc import Iterable
+from dataclasses import fields
+from functools import cache
 from pathlib import Path
+from types import SimpleNamespace
 
+import mypy
 import pytest
 from pydantic import BaseModel
 
+from ela import ports
 from ela.domain import TaskEventType
 from ela.infrastructure.persistence.orm import Base
 from ela.tasks.graph import STEP_EVENTS
@@ -27,6 +35,8 @@ from tests.architecture.rules import (
     GRANT_METHOD,
     LAUNCHER_HOLDERS,
     LAUNCHER_PORT,
+    LEG_CLASS,
+    LEG_FIELDS,
     ORM_PACKAGE,
     PATHS_MODULE,
     PERMISSIONS_ALLOWED_EXTERNAL,
@@ -105,6 +115,117 @@ def test_module_is_importable(module: str) -> None:
     importlib.import_module(module)
 
 
+POSIX_ONLY = frozenset(
+    {"curses", "fcntl", "grp", "posix", "pty", "pwd", "readline", "resource", "syslog", "termios"}
+    | {"tty"}
+)
+"""The modules of the standard library Windows does not have."""
+
+STUBS = Path(mypy.__file__).parent / "typeshed" / "stdlib"
+
+
+@cache
+def not_on_windows(module: str) -> frozenset[str]:
+    """The names of ``module`` that Windows does not have, as the stubs of mypy say it."""
+    there: set[str] = set()
+    elsewhere: set[str] = set()
+
+    def read(body: Iterable[ast.stmt], here: bool) -> None:
+        for node in body:
+            if isinstance(node, ast.If):
+                on = {"sys": SimpleNamespace(platform="win32", version_info=sys.version_info)}
+                asks = ast.unparse(node.test)
+                holds = bool(eval(asks, on)) if "sys." in asks else True  # noqa: S307
+                read(node.body, here and holds)
+                read(node.orelse, here and not holds)
+            elif isinstance(node, ast.FunctionDef | ast.ClassDef):
+                (there if here else elsewhere).add(node.name)
+            elif isinstance(node, ast.AnnAssign | ast.Assign):
+                named = [node.target] if isinstance(node, ast.AnnAssign) else node.targets
+                (there if here else elsewhere).update(
+                    one.id for one in named if isinstance(one, ast.Name)
+                )
+
+    whole = STUBS / module / "__init__.pyi"
+    file = whole if whole.exists() else STUBS / f"{module}.pyi"
+    read(ast.parse(file.read_text(encoding="utf-8")).body, True)
+    return frozenset(elsewhere - there)
+
+
+HALF_THERE = ("os", "select", "signal", "socket", "time")
+"""The modules Windows has, with less in them."""
+
+
+def needed_at_import(text: str) -> set[str]:
+    """What ``text`` needs while it is being imported itself, and Windows does not have: a module
+    of :data:`POSIX_ONLY`, or a name of one of :data:`HALF_THERE`. Outside every function, but for
+    its defaults and what decorates it. A node on Windows imports the composition, and through it
+    nearly every module of ELA."""
+    found: set[str] = set()
+    called: dict[str, str] = {}
+    names: list[tuple[str, str]] = []
+    waiting: list[ast.AST] = [ast.parse(text)]
+    while waiting:
+        node = waiting.pop()
+        if isinstance(node, ast.FunctionDef | ast.AsyncFunctionDef | ast.Lambda):
+            waiting += [*node.args.defaults, *(one for one in node.args.kw_defaults if one)]
+            waiting += [] if isinstance(node, ast.Lambda) else node.decorator_list
+            continue
+        if isinstance(node, ast.Import):
+            found |= {one.name.split(".")[0] for one in node.names} & POSIX_ONLY
+            called |= {one.asname or one.name: one.name for one in node.names}
+        elif isinstance(node, ast.ImportFrom) and node.module is not None and node.level == 0:
+            found |= {node.module.split(".")[0]} & POSIX_ONLY
+            names += [(node.module, one.name) for one in node.names]
+        elif isinstance(node, ast.Attribute) and isinstance(node.value, ast.Name):
+            names.append((node.value.id, node.attr))
+        waiting.extend(ast.iter_child_nodes(node))
+    for whose, name in names:
+        module = called.get(whose, whose)
+        if module in HALF_THERE and name in not_on_windows(module):
+            found.add(f"{module}.{name}")
+    return found
+
+
+def test_every_module_of_ela_is_importable_where_there_is_no_posix() -> None:
+    """On 2026-12-25 the login of the projects imported ``termios`` at its top, and on Windows ELA
+    did not start at all: the job of the node said so, and nothing on a Mac did. On 2026-12-27 it
+    happened again, with ``os.O_NOFOLLOW`` in the key of GitHub, and this looked at modules
+    alone."""
+    found = {
+        str(path.relative_to(PACKAGE_ROOT)): needed
+        for path in sorted(PACKAGE_ROOT.rglob("*.py"))
+        if (needed := needed_at_import(path.read_text(encoding="utf-8")))
+    }
+    assert found == {}
+
+
+@pytest.mark.parametrize(
+    ("text", "needed"),
+    [
+        ("import termios\n", {"termios"}),
+        ("import os, pwd as who\n", {"pwd"}),
+        ("from fcntl import flock\n", {"fcntl"}),
+        ("try:\n    import pty\nexcept ImportError:\n    pty = None\n", {"pty"}),
+        ("class A:\n    import resource\n", {"resource"}),
+        ("def one():\n    import fcntl\n", set()),
+        ("async def one():\n    import termios\n", set()),
+        ("from .tty import one\nimport ttyrec\n", set()),
+        ("import os\nREADS = os.O_RDONLY | os.O_NOFOLLOW\n", {"os.O_NOFOLLOW"}),
+        ("import os as it\nclass A:\n    who = it.getuid()\n", {"os.getuid"}),
+        ("from signal import SIGINT, SIGKILL\n", {"signal.SIGKILL"}),
+        ("import socket\ndef one(of=socket.AF_UNIX):\n    pass\n", {"socket.AF_UNIX"}),
+        ("import os\ndef one(*, of=os.O_NONBLOCK):\n    pass\n", {"os.O_NONBLOCK"}),
+        ("import os\n@os.register_at_fork\ndef one():\n    pass\n", {"os.register_at_fork"}),
+        ("import os\ndef one():\n    return os.getuid()\n", set()),
+        ("import os\nREADS = getattr(os, 'O_NOFOLLOW', 0)\n", set()),
+        ("import os\nHERE = os.path.join(os.sep, os.getcwd())\n", set()),
+    ],
+)
+def test_and_one_that_is_not_is_seen(text: str, needed: set[str]) -> None:
+    assert needed_at_import(text) == needed
+
+
 def test_orm_module_really_imports_sqlalchemy_orm() -> None:
     """Rule 8 would hold vacuously if no module imported ``sqlalchemy.orm``."""
     orm = PACKAGE_ROOT / "infrastructure" / "persistence" / "orm.py"
@@ -116,8 +237,14 @@ def test_orm_module_really_imports_sqlalchemy_orm() -> None:
 def test_mapped_rows_are_not_domain_models() -> None:
     """The static rule 8 at runtime: no ORM class is (or derives from) a pydantic model."""
     mapped = [mapper.class_ for mapper in Base.registry.mappers]
-    assert len(mapped) == 10
+    assert len(mapped) == 13
     assert not any(issubclass(cls, BaseModel) for cls in mapped)
+
+
+def test_the_leg_of_a_project_is_the_one_rule_65_reads() -> None:
+    """The fourth part of rule 65 would hold vacuously if the class had another name."""
+    held = {(one.name, one.type) for one in fields(getattr(ports, LEG_CLASS))}
+    assert held == LEG_FIELDS
 
 
 def test_the_audit_adapter_really_talks_to_the_database() -> None:
@@ -245,8 +372,8 @@ def test_the_orchestrator_really_has_no_way_to_reach_the_task_engine() -> None:
     assert not any(name.startswith("ela.executive") for name in imported)
 
 
-def test_the_two_doors_of_a_plan_really_open_it() -> None:
-    """Rule 62 would hold vacuously if neither door called ``engine.plan``: both do (M14.2)."""
+def test_every_door_of_a_plan_really_opens_it() -> None:
+    """Rule 62 would hold vacuously if a door did not call ``engine.plan``: every one does."""
     for door in sorted(PLAN_DOORS):
         text = (PACKAGE_ROOT / door).read_text(encoding="utf-8")
         assert f"engine.{PLAN_METHOD}(" in text, door

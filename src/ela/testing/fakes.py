@@ -18,8 +18,17 @@ from __future__ import annotations
 
 import asyncio
 import contextlib
+import hashlib
 import json
-from collections.abc import AsyncIterator, Awaitable, Callable, Iterable, Mapping, Sequence
+from collections.abc import (
+    AsyncIterator,
+    Awaitable,
+    Callable,
+    Collection,
+    Iterable,
+    Mapping,
+    Sequence,
+)
 from dataclasses import dataclass, field, replace
 from datetime import UTC, datetime, timedelta
 from decimal import Decimal
@@ -29,6 +38,7 @@ from typing import Any, Final, NamedTuple, cast
 from uuid import UUID
 
 from ela.domain import (
+    OF_THE_BELL,
     Admission,
     Approval,
     ApprovalId,
@@ -54,18 +64,26 @@ from ela.domain import (
     ExecutionResult,
     ExecutionStatus,
     JsonMapping,
+    LegEnded,
     ModelRoute,
     PermissionDecision,
     PermissionOutcome,
+    Picture,
+    PictureSize,
     PlanAuthor,
     PlanId,
     PowerSource,
     ProbeFamily,
+    Project,
+    ProjectEvent,
+    ProjectId,
     ProviderRequest,
     ProviderResult,
     ProviderResultId,
     ProviderStatus,
     ProviderUsage,
+    Question,
+    QuestionId,
     RawCapture,
     RawHeardSegment,
     RawObservation,
@@ -83,11 +101,15 @@ from ela.domain import (
     TaskPlan,
     TaskState,
     TaskStep,
+    TestsRan,
     WorstCase,
 )
 from ela.ports import (
     ANNOUNCED_FIELDS,
+    BRANCH_MOVED,
     DOWNLOAD_GESTURE,
+    FOLDER_CHANGED,
+    GITHUB_REFUSED,
     HELD,
     HELD_IN_PART,
     NAVIGATION,
@@ -95,7 +117,11 @@ from ela.ports import (
     PROFILE_STEP,
     PROFILE_TASK,
     PROFILE_WINDOW,
+    PROJECT_NOT_NOW,
+    PROVIDER_BUSY,
     PROVIDER_UNAVAILABLE,
+    QUESTION_NOT_KEPT,
+    SESSION_STOPPED,
     SHUT_QUIT,
     SHUT_TOLD,
     STARTED_ID,
@@ -106,10 +132,12 @@ from ela.ports import (
     VERIFICATION_NOT_SUCCEEDED,
     VERIFICATION_UNKNOWN_CONDITION,
     VERIFICATION_WRONG_CAPABILITY,
+    Agreed,
     AlreadyExistsError,
     AnotherPage,
     ApprovalAlreadyAnsweredError,
     ApprovalExpiredError,
+    AskedQuestion,
     AssignmentExpiredError,
     AssignmentHeldElsewhereError,
     AssignmentNodeBusyError,
@@ -124,6 +152,7 @@ from ela.ports import (
     CallRequest,
     Clock,
     Command,
+    CoreUnanswered,
     DeviceRevokedError,
     Downloaded,
     DownloadNotStarted,
@@ -132,13 +161,17 @@ from ela.ports import (
     EnrollmentExpiredError,
     EnrollmentRoleError,
     Field,
+    FileDiff,
     Forwarded,
+    FoundFolder,
     GivenFile,
     Glanced,
     IdentityConflictError,
     IdGenerator,
+    KeepsQuestion,
     Landed,
     LeftSite,
+    LegEnd,
     ModelProvider,
     NotAllowedError,
     NotFoundError,
@@ -146,26 +179,39 @@ from ela.ports import (
     Opened,
     PageForm,
     PageGone,
+    Pictured,
+    PlanModel,
     ProfileBusy,
+    ProjectLeg,
     Prospect,
+    QuestionAlreadyAnsweredError,
     Ran,
+    RemotePull,
+    RemoteRepository,
+    RemoteRun,
     RoutingError,
     Secret,
+    Sending,
     SessionEnd,
     SessionHandle,
     SessionHost,
     SessionPlan,
     SessionTool,
+    ShortAnswer,
     StopPoint,
+    TakenWork,
     TaskStop,
     ToolPort,
     ToolStopped,
+    ToSend,
     VaultEntry,
     VaultFailed,
     VaultNotOpen,
     VaultTaken,
     VerifierPort,
     WaitingPage,
+    Workflow,
+    WorkSeen,
     check_answer,
     check_limit,
     check_verifiable,
@@ -179,21 +225,23 @@ __all__ = [
     "FAKE_CURRENCY",
     "FAKE_SESSION_TOOLS",
     "FAKE_WORST_CASE",
+    "FakeAccountBrowser",
     "FakeAgentSession",
     "FakeApprovalStore",
     "FakeAssignmentStore",
     "FakeAuditLog",
     "FakeAuthorizationStore",
     "FakeBell",
-    "FakeAccountBrowser",
     "FakeBrowser",
     "FakeCapabilityRegistry",
     "FakeClock",
+    "FakeCodeHost",
     "FakeDeviceRegistry",
     "FakeEnrollmentStore",
     "FakeExecutionResultStore",
     "FakeIdGenerator",
     "FakeLauncher",
+    "FakeLeg",
     "FakeListening",
     "FakeLocalBeat",
     "FakeModelGateway",
@@ -203,7 +251,11 @@ __all__ = [
     "FakePermissionGuardian",
     "FakePower",
     "FakeProbe",
+    "FakeProjectSession",
+    "FakeProjectStore",
+    "FakeProjectWork",
     "FakeProviderRegistry",
+    "FakeQuestionStore",
     "FakeScreenCapture",
     "FakeSpeech",
     "FakeStop",
@@ -315,17 +367,27 @@ class FakeTaskRepository:
         selected = (t for t in self._tasks.values() if states is None or t.state in states)
         return tuple(selected)[:limit]
 
-    async def count(self, *, states: frozenset[TaskState] | None = None) -> Mapping[TaskState, int]:
+    async def count(
+        self, *, states: frozenset[TaskState] | None = None, apart: frozenset[TaskId] = frozenset()
+    ) -> Mapping[TaskState, int]:
         counted: dict[TaskState, int] = {}
         for task in self._tasks.values():
-            if states is None or task.state in states:
+            if (states is None or task.state in states) and not apart & {task.id, task.parent_id}:
                 counted[task.state] = counted.get(task.state, 0) + 1
         return counted
 
-    async def finished(self, *, states: frozenset[TaskState], limit: int) -> tuple[Task, ...]:
+    async def finished(
+        self,
+        *,
+        states: frozenset[TaskState],
+        limit: int,
+        apart: frozenset[TaskId] = frozenset(),
+    ) -> tuple[Task, ...]:
         check_limit(limit)
         selected = [
-            (index, task) for index, task in enumerate(self._tasks.values()) if task.state in states
+            (index, task)
+            for index, task in enumerate(self._tasks.values())
+            if task.state in states and not apart & {task.id, task.parent_id}
         ]
         # Newest hour first, the last inserted first on a tie, and no hour at the end: the order
         # the SQL writes as ``finished_at DESC NULLS LAST, seq DESC``.
@@ -399,6 +461,8 @@ class FakeBell:
 
     def __init__(self, *, ready: bool = True, delivers: bool = True, name: str = "fake") -> None:
         self.rung: list[RiskLevel] = []
+        self.said: list[str] = []
+        """The voices of the projects that rang, by their names: there is nothing else to keep."""
         self.serving: tuple[str, ...] = ()
         self.delivers = delivers
         self._ready = ready
@@ -419,6 +483,19 @@ class FakeBell:
 
     async def approval_waiting(self, risk: RiskLevel) -> bool:
         self.rung.append(risk)
+        return self.delivers
+
+    async def stage_finished(self) -> bool:
+        return self._said("stage_finished")
+
+    async def project_waits_for_you(self) -> bool:
+        return self._said("project_waits_for_you")
+
+    async def project_on_hold(self) -> bool:
+        return self._said("project_on_hold")
+
+    def _said(self, voice: str) -> bool:
+        self.said.append(voice)
         return self.delivers
 
 
@@ -841,6 +918,80 @@ class FakeApprovalStore:
         return answered
 
 
+class FakeProjectStore:
+    """Projects by id, each with its facts in order (port :class:`~ela.ports.ProjectStore`)."""
+
+    def __init__(self) -> None:
+        self._projects: dict[ProjectId, Project] = {}
+        self._events: list[ProjectEvent] = []
+
+    async def add(self, project: Project) -> None:
+        if project.id in self._projects:
+            raise AlreadyExistsError("project", project.id)
+        self._projects[project.id] = project
+
+    async def get(self, project_id: ProjectId) -> Project:
+        try:
+            return self._projects[project_id]
+        except KeyError:
+            raise NotFoundError("project", project_id) from None
+
+    async def all(self) -> tuple[Project, ...]:
+        return tuple(self._projects.values())
+
+    async def note(self, event: ProjectEvent) -> None:
+        await self.get(event.project_id)
+        if any(one.id == event.id for one in self._events):
+            raise AlreadyExistsError("fact of a project", event.id)
+        self._events.append(event)
+
+    async def events(self, project_id: ProjectId) -> tuple[ProjectEvent, ...]:
+        return tuple(one for one in self._events if one.project_id == project_id)
+
+
+class FakeQuestionStore:
+    """Questions of the sessions by id, answered once (port :class:`~ela.ports.QuestionStore`)."""
+
+    def __init__(self) -> None:
+        self._questions: dict[QuestionId, Question] = {}
+
+    async def add(self, question: Question) -> None:
+        if question.answer is not None:
+            raise ValueError("a question is added without an answer")
+        if question.id in self._questions:
+            raise AlreadyExistsError("question", question.id)
+        self._questions[question.id] = question
+
+    async def get(self, question_id: QuestionId) -> Question:
+        try:
+            return self._questions[question_id]
+        except KeyError:
+            raise NotFoundError("question", question_id) from None
+
+    async def open(self) -> tuple[Question, ...]:
+        return tuple(one for one in self._questions.values() if one.answer is None)
+
+    async def of_project(self, project_id: ProjectId) -> tuple[Question, ...]:
+        return tuple(one for one in self._questions.values() if one.project_id == project_id)
+
+    async def record_answer(
+        self, question_id: QuestionId, *, answer: str, answered_by: str, now: datetime
+    ) -> Question:
+        question = await self.get(question_id)
+        if question.answer is not None:
+            raise QuestionAlreadyAnsweredError(question_id)
+        answered = question.model_copy(
+            update={"answer": answer, "answered_by": answered_by, "answered_at": now}
+        )
+        self._questions[question_id] = answered
+        return answered
+
+    async def mark_heard(self, heard: Collection[QuestionId], *, now: datetime) -> None:
+        for one in tuple(self._questions.values()):
+            if one.id in heard and one.answer is not None and one.heard_at is None:
+                self._questions[one.id] = one.model_copy(update={"heard_at": now})
+
+
 class FakeExecutionResultStore:
     """Results by id, insert-only (port :class:`~ela.ports.ExecutionResultStore`).
 
@@ -1034,12 +1185,27 @@ class FakeStop:
     listened at, in order: what a test reads to know the tool listened where it declared.
     """
 
-    def __init__(self, *, stopped: bool = False, after: str | None = None) -> None:
+    def __init__(
+        self,
+        *,
+        stopped: bool = False,
+        after: str | None = None,
+        unanswered: str | None = None,
+        yes_at: str | None = None,
+    ) -> None:
         self.event = asyncio.Event()
         if stopped:
             self.event.set()
         self.after = after
         self.listened: list[str] = []
+        self.asked_at: list[str] = []
+        """Every place the tool asked at, in order (M13.11, the stop; ADR 0080)."""
+        self.unanswered = unanswered
+        """The place where the question gets no answer: awaited there, :meth:`asked` raises
+        :class:`~ela.ports.CoreUnanswered` — the node's Core that did not answer."""
+        self.yes_at = yes_at
+        """The place where the question answers yes: the stop the Core wrote by then, raised by
+        the asking — as a node's stop raises it on a yes (M13.11, ADR 0080 §2)."""
 
     def listen(self, where: str) -> None:
         self.listened.append(where)
@@ -1053,6 +1219,16 @@ class FakeStop:
 
     def stopped(self) -> Awaitable[object]:
         return self.event.wait()
+
+    def asked(self, where: str) -> Awaitable[object]:
+        self.asked_at.append(where)
+        return self._answer(where)
+
+    async def _answer(self, where: str) -> None:
+        if where == self.unanswered:
+            raise CoreUnanswered(f"the Core did not answer before {where}")
+        if where == self.yes_at:
+            self.event.set()
 
 
 class ToolCall(NamedTuple):
@@ -1256,6 +1432,11 @@ class FakeBrowser:
         self.raising: dict[str, Exception] = {}
         self.opened: list[str] = []
         self.allowed: list[Callable[[str], bool]] = []
+        self.openings: list[str] = []
+        """The name each :meth:`open` was given (M13.11, ADR 0075 §7)."""
+        self.kills: dict[str, tuple[str, ...]] = {}
+        """What a test says the closings of an opening killed: :meth:`killed_under` hands it over
+        once, and takes it away."""
         self.fills: list[tuple[str, str]] = []
         self.clicks: list[str] = []
         self.kept: list[str] = []
@@ -1368,9 +1549,18 @@ class FakeBrowser:
             self.launch_reached.set()
             await self.launch_released.wait()
 
-    async def open(self, address: str, allowed: Callable[[str], bool], stop: TaskStop) -> Opened:
+    async def open(
+        self,
+        address: str,
+        allowed: Callable[[str], bool],
+        stop: TaskStop,
+        opening: str = "",
+    ) -> Opened:
         self._raise("open")
+        self.openings.append(opening)
         await self._launched()
+        # Asked right before the listening, as the adapter does (M13.11, ADR 0080 §3).
+        await stop.asked(NAVIGATION)
         stop.listen(NAVIGATION)
         self.opened.append(address)
         self.allowed.append(allowed)
@@ -1394,6 +1584,9 @@ class FakeBrowser:
             address=address if self.page.address is None else self.page.address,
             left=self.page.left,
         )
+
+    async def killed_under(self, opening: str) -> tuple[str, ...]:
+        return self.kills.pop(opening, ())
 
     async def count(self, page: str, selector: str) -> int:
         self._on(page, "count")
@@ -1675,12 +1868,18 @@ class FakeAccountBrowser(FakeBrowser):
         self._raise("occupied")
         return self._held_by()
 
-    async def open(self, address: str, allowed: Callable[[str], bool], stop: TaskStop) -> Opened:
+    async def open(
+        self,
+        address: str,
+        allowed: Callable[[str], bool],
+        stop: TaskStop,
+        opening: str = "",
+    ) -> Opened:
         self._raise("open")
         holder = self._held_by()
         if holder is not None:
             raise ProfileBusy(holder)
-        return await super().open(address, allowed, stop)
+        return await super().open(address, allowed, stop, opening)
 
     async def downloaded_from(
         self, address: str, allowed: Callable[[str], bool], stop: TaskStop, into: str
@@ -1697,14 +1896,14 @@ class FakeAccountBrowser(FakeBrowser):
         return self.screen
 
     async def open_shown(
-        self, address: str, allowed: Callable[[str], bool], stop: TaskStop
+        self, address: str, allowed: Callable[[str], bool], stop: TaskStop, opening: str = ""
     ) -> Opened:
         """What the adapter does: with no window to be had nothing is opened; with one, the
         page is opened as every other, and written down as one that has a window."""
         self._raise("open_shown")
         if not self.screen:
             raise NoWindow("no window can be had")
-        opened = await self.open(address, allowed, stop)
+        opened = await self.open(address, allowed, stop, opening)
         self.shown_opens.append(address)
         return opened
 
@@ -1795,9 +1994,24 @@ class FakeTaskPages:
     opened another page; ``until`` is what :meth:`waiting` says of every page.
     """
 
-    def __init__(self, continued: Iterable[StepId] = (), *, until: datetime | None = None) -> None:
+    def __init__(
+        self,
+        continued: Iterable[StepId] = (),
+        *,
+        until: datetime | None = None,
+        expected: str | None = None,
+        on: Mapping[DeviceId, str] | None = None,
+        on_nodes: Iterable[WaitingPage] = (),
+    ) -> None:
         self.continued = set(continued)
         self.until = until
+        self.place = expected
+        """What :meth:`expected` says of every task — a node's room, said by the test."""
+        self.on: dict[DeviceId, str] = dict(on or {})
+        """What :meth:`place_on` says of every task, machine by machine — the Core's room holding
+        pages on nodes (M13.11, S4), said by the test."""
+        self.on_nodes = tuple(on_nodes)
+        """The pages held on nodes, as :meth:`waiting` says them after the Core's own."""
         self.kept: dict[TaskId, tuple[str, Browser, bool]] = {}
         self.offered: list[tuple[TaskId, StepId, str]] = []
         self.released: list[TaskId] = []
@@ -1836,10 +2050,21 @@ class FakeTaskPages:
             await kept[1].close(kept[0])
 
     async def waiting(self) -> tuple[WaitingPage, ...]:
-        return tuple(
-            WaitingPage(task=task, profile=profile, until=self.until)
-            for task, (_, _, profile) in self.kept.items()
+        return (
+            *(
+                WaitingPage(task=task, profile=profile, until=self.until)
+                for task, (_, _, profile) in self.kept.items()
+            ),
+            *self.on_nodes,
         )
+
+    async def expected(self, task: TaskId) -> str | None:
+        del task
+        return self.place
+
+    async def place_on(self, task: TaskId, machine: DeviceId) -> str | None:
+        del task
+        return self.on.get(machine)
 
 
 class FakeTool:
@@ -1893,8 +2118,13 @@ class FakeTool:
         self.named: tuple[JsonMapping | None, ...] = ()
         """What every :meth:`execute` was handed as ``named``, in order (M13.10): what the
         executor gave back of the question, with the yes."""
+        self.sites: tuple[tuple[str, ...] | None, ...] = ()
+        """The boundary each call was handed (M13.11, ADR 0075 §5): ``None`` but for a read on a
+        node, whose order carries the declared sites."""
         self.prospects = Prospect() if prospect is None else prospect
         self.assertions = Prospect()
+        self.asserted_for: list[tuple[TaskId | None, DeviceId | None]] = []
+        """The task and the machine each :meth:`asserted` was asked for (M13.11, S4)."""
         self.places: Prospect = Prospect()
         """What :meth:`prospect_place` answers (M13.14): nothing to refuse, by default — a test
         that wants a place refused sets it."""
@@ -1932,9 +2162,16 @@ class FakeTool:
         """Whatever the test set: nothing to show and nothing to refuse, by default."""
         return self.prospects
 
-    async def asserted(self, arguments: JsonMapping) -> Prospect:
+    async def asserted(
+        self,
+        arguments: JsonMapping,
+        task: TaskId | None = None,
+        machine: DeviceId | None = None,
+    ) -> Prospect:
         """What the call asserts without looking (M13.3): whatever the test set, empty by
-        default — and never what :attr:`prospects` says, so a test sees which one was asked."""
+        default — and never what :attr:`prospects` says, so a test sees which one was asked. The
+        task and the machine it was asked for are kept in :attr:`asserted_for` (M13.11, S4)."""
+        self.asserted_for.append((task, machine))
         return self.assertions
 
     async def prospect_covered(
@@ -1965,8 +2202,10 @@ class FakeTool:
         arguments: JsonMapping,
         stop: TaskStop,
         named: JsonMapping | None = None,
+        sites: tuple[str, ...] | None = None,
     ) -> ExecutionResult:
         self.named = (*self.named, named)
+        self.sites = (*self.sites, sites)
         if decision.capability_id != self._capability_id:
             raise NotAllowedError(
                 self._capability_id, f"the decision is about {decision.capability_id}"
@@ -1976,6 +2215,9 @@ class FakeTool:
         if decision.expires_at is not None and decision.expires_at <= self._clock.now():
             raise NotAllowedError(self._capability_id, f"decision expired at {decision.expires_at}")
         if self.stop_point.here is not None:
+            # Asked right before the listening, with nothing between (M13.11, ADR 0080): on the Core
+            # the wait is already done; on a node it is the question.
+            await stop.asked(self.stop_point.here)
             stop.listen(self.stop_point.here)
         self.calls = (*self.calls, ToolCall(decision, arguments))
         return ExecutionResult(
@@ -2699,11 +2941,14 @@ class FakeAgentSession:
             try:
                 await asyncio.wait((work, stop), return_when=asyncio.FIRST_COMPLETED)
                 if work.done():
-                    return work.result()
+                    end = work.result()
+                    return replace(end, closed=end.closed and not self._left_running)
                 work.cancel()
                 with contextlib.suppress(asyncio.CancelledError):
                     await work
-                return finished("", "error_during_execution")
+                return replace(
+                    finished("", "error_during_execution"), closed=not self._left_running
+                )
             finally:
                 stop.cancel()
                 if not self._left_running:
@@ -2716,3 +2961,435 @@ class FakeAgentSession:
             interrupted.set()
 
         return SessionHandle(ended=asyncio.ensure_future(run()), interrupt=interrupt)
+
+
+@dataclass(frozen=True)
+class FakeLeg:
+    """How a leg of :class:`FakeProjectSession` ends, and what it asks before."""
+
+    end: LegEnd
+    asks: tuple[AskedQuestion, ...] = ()
+
+
+class FakeProjectSession:
+    """Implements :class:`~ela.ports.ProjectSession` with the ends the test wrote, one a leg.
+
+    A leg waits for ``held``, when there is one, a copy for ``making``, and a leg that asked for
+    ``asked`` — unless the project is stopped: then it ends as the real one does, with
+    :data:`~ela.ports.SESSION_STOPPED`. A question that ``keep`` does not take is in ``unkept``.
+
+    What git would say is in plain fields the test changes: ``folder``, ``seen``, ``commits`` — the
+    work of each taking out, one after another, and the last again —, ``tests``, ``changes`` and
+    ``pictures``, which :meth:`picture` finds by what they are."""
+
+    def __init__(
+        self,
+        ends: Sequence[FakeLeg] = (),
+        *,
+        unopened: ErrorMetadata | None = None,
+        held: asyncio.Event | None = None,
+        making: asyncio.Event | None = None,
+        asked: asyncio.Event | None = None,
+    ) -> None:
+        self.legs: list[ProjectLeg] = []
+        self.opened: list[tuple[ProjectId, str | None]] = []
+        self.taken: list[ProjectId] = []
+        self.checked: list[tuple[ProjectId, str]] = []
+        self.stopped: list[ProjectId] = []
+        self.unkept: list[AskedQuestion] = []
+        self.written: list[Mapping[str, bytes]] = []
+        self.tried: list[tuple[str, ...]] = []
+        self.away: list[ProjectId] = []
+        self.forgotten: list[ProjectId] = []
+        self.swept = 0
+        self.held = held
+        self.making = making
+        self.asked = asked
+        self.folder: FoundFolder | ErrorMetadata = FoundFolder("a" * 40, (), "seen")
+        self.offered: tuple[PlanModel, ...] | ErrorMetadata = (
+            PlanModel("claude-opus-5-6", "Opus", "the first", True),
+        )
+        self.commits: list[TakenWork | ErrorMetadata] = [TakenWork("0" * 40)]
+        self.seen: WorkSeen | ErrorMetadata | None = None
+        self.tests: tuple[TestsRan, ...] | ErrorMetadata | None = None
+        self.changes: tuple[FileDiff, ...] | ErrorMetadata = ()
+        self.diffed: list[tuple[str | None, bool]] = []
+        self.pictures: Pictured | ErrorMetadata | None = None
+        self.pictured: list[tuple[str, tuple[str, ...], str | None]] = []
+        self.files: dict[str, bytes] = {}
+        self.answers: list[ShortAnswer | ErrorMetadata] = []
+        self.questioned: list[tuple[str, str, str]] = []
+        self.answering: asyncio.Event | None = None
+        self.waited: list[float] = []
+        self.waiting: asyncio.Event | None = None
+        self.meanwhile: Callable[[], object] | None = None
+        self.comes_from: str | ErrorMetadata | None = None
+        self.starting: tuple[Workflow, ...] | ErrorMetadata = ()
+        self.read_for: list[tuple[str | None, str, str]] = []
+        self.sends: ToSend | ErrorMetadata = ToSend(1)
+        self.counted: list[tuple[str, tuple[str, ...], str | None]] = []
+        self.unpacked: ErrorMetadata | None = None
+        self.left: tuple[ProjectId, ...] = ()
+        self.alive: set[ProjectId] = set()
+        self.login: datetime | None = None
+        self.ends = list(ends)
+        self._unopened = unopened
+        self._stops: dict[ProjectId, asyncio.Event] = {}
+
+    async def look(self, project: ProjectId, source: str) -> FoundFolder | ErrorMetadata:
+        return self.folder
+
+    async def models(self, project: ProjectId) -> tuple[PlanModel, ...] | ErrorMetadata:
+        return self.offered
+
+    async def open(
+        self, project: ProjectId, source: str | None, seen: str | None = None
+    ) -> TakenWork | ErrorMetadata:
+        self.opened.append((project, source))
+        if await self._stopped(project, self.making):
+            return ErrorMetadata(code=SESSION_STOPPED, message="stopped")
+        if seen is not None and isinstance(self.folder, FoundFolder) and seen != self.folder.seen:
+            return ErrorMetadata(code=FOLDER_CHANGED, message="it changed")
+        return self._unopened or TakenWork("a" * 40)
+
+    async def write(
+        self, project: ProjectId, files: Mapping[str, bytes], message: str
+    ) -> TakenWork | ErrorMetadata:
+        self.written.append(dict(files))
+        return self._commit()
+
+    async def work(
+        self, leg: ProjectLeg, keep: KeepsQuestion, named: Callable[[str], Awaitable[None]]
+    ) -> LegEnd:
+        self.legs.append(leg)
+        session = leg.resume or "session-1"
+        error = ErrorMetadata(code=SESSION_STOPPED, message="stopped")
+        if await self._stopped(leg.project, self.held):
+            return LegEnd(session, "", error, closed=True)
+        if not self.ends:
+            return LegEnd(session, "done", None, closed=True)
+        one = self.ends.pop(0)
+        if one.end.session_id is not None:
+            await named(one.end.session_id)
+        for question in one.asks:
+            try:
+                await keep(one.end.session_id or session, question)
+            except Exception:
+                self.unkept.append(question)
+        if one.asks and await self._stopped(leg.project, self.asked):
+            return replace(one.end, error=error)
+        if self.unkept:
+            lost = ErrorMetadata(code=QUESTION_NOT_KEPT, message="it could not be written")
+            return replace(one.end, error=lost)
+        return one.end
+
+    async def ask(self, model: str, instructions: str, prompt: str) -> ShortAnswer | ErrorMetadata:
+        """What the test wrote, one answer a question; with none left, an error: nobody judged."""
+        self.questioned.append((model, instructions, prompt))
+        if await self._stopped(OF_THE_BELL, self.answering):
+            return ErrorMetadata(code=SESSION_STOPPED, message="stopped")
+        nobody = ErrorMetadata(code=PROVIDER_BUSY, message="nobody answers")
+        return self.answers.pop(0) if self.answers else nobody
+
+    async def _stopped(self, project: ProjectId, held: asyncio.Event | None) -> bool:
+        """Wait for ``held``, if there is one; whether the project was stopped before it."""
+        if held is None:
+            return False
+        stop = self._stops[project] = asyncio.Event()
+        waits = [asyncio.ensure_future(one.wait()) for one in (held, stop)]
+        try:
+            await asyncio.wait(waits, return_when=asyncio.FIRST_COMPLETED)
+        finally:
+            for one in waits:
+                one.cancel()
+            del self._stops[project]
+        return stop.is_set()
+
+    async def take_out(self, project: ProjectId) -> TakenWork | ErrorMetadata:
+        self.taken.append(project)
+        return self._commit()
+
+    def _commit(self) -> TakenWork | ErrorMetadata:
+        return self.commits.pop(0) if len(self.commits) > 1 else self.commits[0]
+
+    async def put_away(self, project: ProjectId) -> ErrorMetadata | None:
+        self.away.append(project)
+        return None
+
+    async def inspect(self, project: ProjectId, commit: str) -> WorkSeen | ErrorMetadata:
+        """What the test wrote, or the two files as they were last written and nothing else."""
+        plan = self.written[-1] if self.written else {}
+        return self.seen or WorkSeen(plan, (), (), ())
+
+    async def try_out(
+        self, project: ProjectId, commit: str, commands: Sequence[str]
+    ) -> tuple[TestsRan, ...] | ErrorMetadata:
+        """What the test wrote, or a yes to every command."""
+        self.tried.append(tuple(commands))
+        if self.tests is not None:
+            return self.tests
+        return tuple(TestsRan(command=one, passed=True, how="exit 0") for one in commands)
+
+    async def take_pictures(
+        self, project: ProjectId, commit: str, looks: Sequence[str], serves: str | None
+    ) -> Pictured | ErrorMetadata:
+        """What the test wrote, or a picture of every place at both widths, whose bytes say it."""
+        self.pictured.append((commit, tuple(looks), serves))
+        if self.pictures is not None:
+            return self.pictures
+        taken = []
+        for at in looks:
+            for size in PictureSize:
+                content = f"{commit} {at} {size}".encode()
+                digest = hashlib.sha256(content).hexdigest()
+                self.files[digest] = content
+                taken.append(Picture(at=at, size=size, digest=digest))
+        return Pictured(tuple(taken), serves=serves)
+
+    async def picture(self, project: ProjectId, digest: str) -> bytes | None:
+        return self.files.get(digest)
+
+    async def diff(
+        self, project: ProjectId, commit: str | None = None, *, whole: bool = False
+    ) -> tuple[FileDiff, ...] | ErrorMetadata:
+        self.diffed.append((commit, whole))
+        return self.changes
+
+    async def mark_checked(self, project: ProjectId, commit: str) -> ErrorMetadata | None:
+        self.checked.append((project, commit))
+        return None
+
+    async def wait(self, project: ProjectId, seconds: float) -> ErrorMetadata | None:
+        """No time goes by here: ``meanwhile`` is what the test makes happen."""
+        self.waited.append(seconds)
+        if self.meanwhile is not None:
+            self.meanwhile()
+        if await self._stopped(project, self.waiting):
+            return ErrorMetadata(code=SESSION_STOPPED, message="stopped")
+        return None
+
+    async def origin(self, project: ProjectId, source: str) -> str | ErrorMetadata | None:
+        return self.comes_from
+
+    async def workflows(
+        self,
+        project: ProjectId,
+        commit: str | None,
+        branch: str,
+        base: str,
+        there: Sequence[Workflow],
+    ) -> tuple[Workflow, ...] | ErrorMetadata:
+        self.read_for.append((commit, branch, base))
+        if isinstance(self.starting, ErrorMetadata):
+            return self.starting
+        return (*self.starting, *there)
+
+    async def to_send(
+        self, project: ProjectId, commit: str, there: Sequence[str], at: str | None
+    ) -> ToSend | ErrorMetadata:
+        """What the test wrote, or one commit of a session's."""
+        self.counted.append((commit, tuple(there), at))
+        return self.sends
+
+    async def packed(
+        self, project: ProjectId, commit: str, there: Sequence[str]
+    ) -> bytes | ErrorMetadata:
+        """Bytes that say of what they are."""
+        return f"PACK {commit}".encode() if self.unpacked is None else self.unpacked
+
+    async def stop(self, project: ProjectId) -> bool:
+        self.stopped.append(project)
+        if project in self._stops:
+            self._stops[project].set()
+        while project in self._stops:  # until the leg is over, as the real one
+            await asyncio.sleep(0)
+        return True
+
+    async def running(self, project: ProjectId) -> bool:
+        return project in self.alive
+
+    async def login_at(self) -> datetime | None:
+        return self.login
+
+    async def sweep(self) -> tuple[ProjectId, ...]:
+        self.swept += 1
+        return self.left
+
+    async def forget(self, project: ProjectId) -> int:
+        self.forgotten.append(project)
+        return 1
+
+
+class FakeCodeHost:
+    """Implements :class:`~ela.ports.CodeHost`: one repository in memory, which moves as GitHub's
+    does. ``wrong`` is what the calls named in it answer; ``did`` is what changed something there,
+    in its order, and ``asked`` every call by its name."""
+
+    def __init__(
+        self,
+        name: str = "me/page",
+        *,
+        private: bool = True,
+        default: str = "main",
+        base: str | None = None,
+    ) -> None:
+        self.name = name
+        self.private = private
+        self.default = default
+        self.key_until: datetime | None = None
+        self.names: dict[str, str] = {} if base is None else {f"refs/heads/{default}": base}
+        self.known: set[str] = set(self.names.values())
+        self.under: set[str] = set(self.names.values())
+        """What is in the history of the main branch: ``known`` is of its copies too."""
+        self.starting: tuple[Workflow, ...] = ()
+        self.pulls: list[RemotePull] = []
+        self.words: dict[int, tuple[str, str]] = {}
+        self.running: list[tuple[RemoteRun, ...]] = [()]
+        """What the runs are, one look after another, and the last again."""
+        self.jobs: dict[int, tuple[str, ...]] = {}
+        self.wrong: dict[str, ErrorMetadata] = {}
+        self.asked: list[str] = []
+        self.did: list[tuple[str, ...]] = []
+
+    async def _answers(self, call: str, name: str) -> ErrorMetadata | None:
+        await asyncio.sleep(0)
+        self.asked.append(call)
+        if name.casefold() != self.name.casefold():
+            return ErrorMetadata(code=GITHUB_REFUSED, message="no such repository")
+        return self.wrong.get(call)
+
+    async def repository(self, name: str) -> RemoteRepository | ErrorMetadata:
+        wrong = await self._answers("repository", name)
+        found = RemoteRepository(self.name, self.private, self.default, self.key_until)
+        return wrong or found
+
+    async def has(self, name: str, commit: str) -> bool | ErrorMetadata:
+        wrong = await self._answers("has", name)
+        return commit in self.known if wrong is None else wrong
+
+    async def holds(self, name: str, branch: str, commit: str) -> bool | ErrorMetadata:
+        wrong = await self._answers("holds", name)
+        if wrong is not None:
+            return wrong
+        under = self.under if branch == self.default else ()
+        return commit in under or self.names.get(f"refs/heads/{branch}") == commit
+
+    async def heads(self, name: str) -> Mapping[str, str] | ErrorMetadata:
+        wrong = await self._answers("heads", name)
+        return dict(self.names) if wrong is None else wrong
+
+    async def push(
+        self, name: str, branch: str, old: str | None, new: str, pack: bytes
+    ) -> ErrorMetadata | None:
+        wrong = await self._answers("push", name)
+        if wrong is not None:
+            return wrong
+        if self.names.get(f"refs/heads/{branch}") != old:
+            return ErrorMetadata(code=BRANCH_MOVED, message="it moved")
+        self.did.append(("push", name, branch, str(old), new, pack.decode()))
+        self.names[f"refs/heads/{branch}"] = new
+        self.known.add(new)
+        return None
+
+    async def pull(self, name: str, branch: str, base: str) -> RemotePull | ErrorMetadata | None:
+        wrong = await self._answers("pull", name)
+        if wrong is not None:
+            return wrong
+        return next((one for one in reversed(self.pulls)), None)
+
+    async def open_pull(
+        self, name: str, branch: str, base: str, title: str, body: str
+    ) -> RemotePull | ErrorMetadata:
+        wrong = await self._answers("open_pull", name)
+        if wrong is not None:
+            return wrong
+        number = len(self.pulls) + 1
+        opened = RemotePull(number, True, title, self.names[f"refs/heads/{branch}"])
+        self.pulls.append(opened)
+        self.words[number] = (title, body)
+        self.did.append(("open_pull", name, branch, base, title))
+        return opened
+
+    async def set_words(
+        self, name: str, number: int, title: str, body: str
+    ) -> ErrorMetadata | None:
+        wrong = await self._answers("set_words", name)
+        if wrong is None:
+            self.words[number] = (title, body)
+            self.did.append(("set_words", name, str(number), title))
+        return wrong
+
+    def closes(self) -> None:
+        """Somebody closes, or merges, the last pull request."""
+        self.pulls[-1] = replace(self.pulls[-1], open=False)
+
+    async def workflows(
+        self, name: str, branch: str, base: str
+    ) -> tuple[Workflow, ...] | ErrorMetadata:
+        wrong = await self._answers("workflows", name)
+        return self.starting if wrong is None else wrong
+
+    async def runs(
+        self, name: str, branch: str, commit: str
+    ) -> tuple[RemoteRun, ...] | ErrorMetadata:
+        wrong = await self._answers("runs", name)
+        if wrong is not None:
+            return wrong
+        return self.running.pop(0) if len(self.running) > 1 else self.running[0]
+
+    async def failed(self, name: str, run: int) -> tuple[str, ...] | ErrorMetadata:
+        wrong = await self._answers("failed", name)
+        return self.jobs.get(run, ()) if wrong is None else wrong
+
+
+class FakeProjectWork:
+    """Implements :class:`~ela.ports.ProjectWork` with the end the test wrote for every leg, and
+    what it wrote for what would go to GitHub."""
+
+    def __init__(self, ends: LegEnded | ErrorMetadata | None = None) -> None:
+        self.ends = ends or LegEnded(number=1, session_id="session-1", done=True)
+        self.would: Sending | ErrorMetadata = ErrorMetadata(
+            code=PROJECT_NOT_NOW, message="nothing to send"
+        )
+        self.may: ErrorMetadata | None = None
+        self.yeses: list[Agreed | None] = []
+        self.looked: list[tuple[ProjectId, CapabilityId | None, Agreed]] = []
+        self.births: list[tuple[TaskId, StepId, str, str | None]] = []
+        self.legs: list[tuple[ProjectId, CapabilityId]] = []
+        self.facts: set[tuple[ProjectId, int | None]] = set()
+        self.alive: set[ProjectId] = set()
+
+    async def born(self, task: TaskId, step: StepId, phrase: str, source: str | None) -> ProjectId:
+        self.births.append((task, step, phrase, source))
+        project = ProjectId(step)
+        self.facts.add((project, None))
+        return project
+
+    async def sending(
+        self, project_id: ProjectId, capability: CapabilityId, yes: Agreed
+    ) -> Sending | ErrorMetadata:
+        self.looked.append((project_id, capability, yes))
+        return self.would
+
+    async def may_go(self, project_id: ProjectId, yes: Agreed) -> ErrorMetadata | None:
+        self.looked.append((project_id, None, yes))
+        return self.may
+
+    async def leg(
+        self,
+        project_id: ProjectId,
+        capability: CapabilityId,
+        stop: TaskStop,
+        yes: Agreed | None = None,
+    ) -> LegEnded | ErrorMetadata:
+        self.legs.append((project_id, capability))
+        self.yeses.append(yes)
+        if isinstance(self.ends, LegEnded):
+            self.facts.add((project_id, self.ends.number))
+        return self.ends
+
+    async def written(self, project_id: ProjectId, leg: int | None) -> bool:
+        return (project_id, leg) in self.facts
+
+    async def running(self, project_id: ProjectId) -> bool:
+        return project_id in self.alive

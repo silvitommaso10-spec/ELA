@@ -14,6 +14,7 @@ import re
 import uuid
 from collections.abc import AsyncIterator
 from datetime import UTC, datetime, timedelta
+from types import SimpleNamespace
 from typing import Any
 
 import pytest
@@ -50,6 +51,7 @@ from ela.domain import (
     TaskState,
 )
 from ela.executive import UNSEEN
+from ela.executive.standing import State
 from ela.permissions import SINGLE_USE
 from ela.ports import EnrollmentExpiredError
 from ela.tasks.ending import REASONED
@@ -481,10 +483,20 @@ def test_the_presence_is_the_three_states_in_their_order() -> None:
     waiting = (object(),)
     executing = (_task(TaskState.EXECUTING),)
 
-    assert presence(waiting, executing) == WAITING_APPROVAL  # type: ignore[arg-type]
-    assert presence((), executing) == WORKING
-    assert presence((), (_task(TaskState.QUEUED),)) == IDLE
-    assert presence((), ()) == IDLE
+    assert presence(waiting, executing, ()) == WAITING_APPROVAL  # type: ignore[arg-type]
+    assert presence((), executing, ()) == WORKING
+    assert presence((), (_task(TaskState.QUEUED),), ()) == IDLE
+    assert presence((), (), ()) == IDLE
+
+
+def test_a_project_that_waits_for_the_user_is_a_question_that_waits() -> None:
+    """M14.7, ADR 0084 §9: and only one that waits for them; the others have a leg that works, or
+    nothing that is theirs to give."""
+    executing = (_task(TaskState.EXECUTING),)
+    for state in State:
+        waits = state is State.WAITS_FOR_YOU
+        projects: Any = (SimpleNamespace(state=state),)
+        assert presence((), executing, projects) == (WAITING_APPROVAL if waits else WORKING)
 
 
 def _task(state: TaskState) -> Any:
@@ -952,6 +964,24 @@ def test_a_question_about_a_node_s_disk_names_the_machine_and_what_ela_did_not_d
     assert "Su quale macchina" not in here and "Il disco" not in here
 
 
+def test_a_question_about_a_page_on_a_node_names_the_page_and_not_a_disk() -> None:
+    """M13.11 (ADR 0075 §6): a call of the browser on a node — it has an address — renders the
+    executor's sentence about the page ELA has not opened, labelled as a page."""
+    from ela.executive import UNSEEN_PAGE
+
+    there = an_approval(
+        target="httpbin.org",
+        address="https://httpbin.org/forms/post",
+        machine="pc-casa (3f2b1a00)",
+        unseen=UNSEEN_PAGE,
+    )
+
+    pairs = _pairs(there, seen=True)
+
+    assert "La pagina" in pairs and "ELA has not opened that page on that machine" in pairs
+    assert "Il disco" not in pairs
+
+
 def test_a_question_about_no_file_says_nothing_about_one() -> None:
     """Eight capabilities of ten touch no file, and their question must not invent one."""
     pairs = _pairs(an_approval(), seen=True)
@@ -971,13 +1001,13 @@ def test_a_question_that_spends_shows_its_worst_case_and_what_the_month_has_left
     """M14.1, decision H: what a yes may cost and what the month has left, as the executor wrote
     them — amounts and a model's name, not the user's content, so whatever the ceiling."""
     question = an_approval(
-        worst_case="4.065536 USD, claude-opus-5-5, up to 995904 tokens in and 4096 out",
+        worst_case="4.065536 USD, claude-opus-5-6, up to 995904 tokens in and 4096 out",
         left="40.8 of 45 USD left in 2026-10",
     )
 
     for seen in (True, False):
         pairs = _pairs(question, seen=seen)
-        assert "Costo massimo" in pairs and "4.065536 USD, claude-opus-5-5" in pairs
+        assert "Costo massimo" in pairs and "4.065536 USD, claude-opus-5-6" in pairs
         assert "Resta nel mese" in pairs and "40.8 of 45 USD left in 2026-10" in pairs
     nothing = _pairs(an_approval(), seen=True)
     assert "Costo massimo" not in nothing and "Resta nel mese" not in nothing

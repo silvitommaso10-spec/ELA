@@ -1,5 +1,5 @@
-"""Who wrote a plan: four authors, and the fields of the third and the fourth (M14.2, ADR 0058;
-decision 5; M14.3, ADR 0060).
+"""Who wrote a plan: the authors, and the fields of ``MODEL`` and of ``SESSION`` (M14.2, ADR 0058;
+decision 5; M14.3, ADR 0060; M14.7, ADR 0084).
 
 ``HAND`` is the route a person sends a plan to; ``PLANNER`` is the Planner's own code — the plan of
 one step it gives the task that asks the model —; ``MODEL`` is the model, through the Planner. Only
@@ -10,6 +10,8 @@ whether another field were there is a reading that goes wrong.
 ``SESSION`` (M14.3) is the model of a guided session of the browser: the plan of one gesture names
 the step of the session and its model, and no result — the session's ``STARTED`` record does not
 reach its tool.
+
+``ROOM`` (M14.7) is the room of the projects: the plan of one leg, ELA's code and no model's.
 """
 
 from __future__ import annotations
@@ -25,20 +27,29 @@ from tests.domain.examples import MODEL_AUTHOR, SESSION_AUTHOR, STEP_ID, TASK_PL
 RESULT = ExecutionId(MODEL_AUTHOR.result_id)  # type: ignore[arg-type]
 
 
-def test_the_four_authors_are_the_ones_the_reviews_decided() -> None:
-    assert [kind.value for kind in PlanAuthorKind] == ["HAND", "PLANNER", "MODEL", "SESSION"]
+def test_the_authors_are_the_ones_the_reviews_decided() -> None:
+    assert [kind.value for kind in PlanAuthorKind] == [
+        "HAND",
+        "PLANNER",
+        "MODEL",
+        "SESSION",
+        "ROOM",
+    ]
 
 
-@pytest.mark.parametrize("kind", [PlanAuthorKind.HAND, PlanAuthorKind.PLANNER], ids=str)
+NO_MODEL = [PlanAuthorKind.HAND, PlanAuthorKind.PLANNER, PlanAuthorKind.ROOM]
+
+
+@pytest.mark.parametrize("kind", NO_MODEL, ids=str)
 def test_the_hand_and_the_code_name_no_result_and_no_model(kind: PlanAuthorKind) -> None:
     author = PlanAuthor(by=kind)
 
     assert (author.result_id, author.model) == (None, None)
 
 
-@pytest.mark.parametrize("kind", [PlanAuthorKind.HAND, PlanAuthorKind.PLANNER], ids=str)
+@pytest.mark.parametrize("kind", NO_MODEL, ids=str)
 @pytest.mark.parametrize(
-    "extra", [{"result_id": RESULT}, {"model": "claude-opus-5-5"}], ids=["result", "model"]
+    "extra", [{"result_id": RESULT}, {"model": "claude-opus-5-6"}], ids=["result", "model"]
 )
 def test_a_result_or_a_model_on_the_hand_or_the_code_is_refused(
     kind: PlanAuthorKind, extra: dict[str, Any]
@@ -52,7 +63,8 @@ def test_a_result_or_a_model_on_the_hand_or_the_code_is_refused(
     [
         (PlanAuthorKind.HAND, {}),
         (PlanAuthorKind.PLANNER, {}),
-        (PlanAuthorKind.MODEL, {"result_id": RESULT, "model": "claude-opus-5-5"}),
+        (PlanAuthorKind.ROOM, {}),
+        (PlanAuthorKind.MODEL, {"result_id": RESULT, "model": "claude-opus-5-6"}),
     ],
     ids=str,
 )
@@ -86,7 +98,7 @@ def test_a_result_on_the_session_is_refused() -> None:
 def test_the_model_names_the_result_and_the_model() -> None:
     assert MODEL_AUTHOR.by is PlanAuthorKind.MODEL
     assert MODEL_AUTHOR.result_id is not None
-    assert MODEL_AUTHOR.model == "claude-opus-5-5"
+    assert MODEL_AUTHOR.model == "claude-opus-5-6"
 
 
 @pytest.mark.parametrize(

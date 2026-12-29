@@ -2,7 +2,8 @@
 
 ``visible`` makes every character that deceives a reader into something a reader sees: the C0 and
 C1 controls and DEL, the bidirectional controls that reorder a line, the zero-width characters that
-hide a difference inside a word — and the backslash itself, or ``\\x1b`` written by a program and
+hide a difference inside a word, the two separators that begin a line nobody sees begin (M14.7) —
+and the backslash itself, or ``\\x1b`` written by a program and
 the ESC character would read the same. In a question, newline and tab too: an argument
 ``"status\\n--force"`` would read as two. In the output of a result they stay, because there they
 are the text.
@@ -31,6 +32,7 @@ RLO = "\u202e"
         (f"abc{RLO}def", "abc\\u202edef"),
         ("\u2066x\u2069", "\\u2066x\\u2069"),
         ("a\u200bb\u200dc\u2060d\ufeff", "a\\u200bb\\u200dc\\u2060d\\ufeff"),
+        ("riga\u2028altra\u2029paragrafo", "riga\\u2028altra\\u2029paragrafo"),
         ("C:\\x1b", "C:\\\\x1b"),
         ("già è così", "già è così"),
     ],

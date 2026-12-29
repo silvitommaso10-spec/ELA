@@ -87,6 +87,9 @@ async def diagnostics(request: Request, ela: ElaDep) -> DiagnosticsOut:
         providers={name: ela.providers.get(name).status.value for name in ela.providers.names()},
         task_types=tuple(sorted(ela.settings.routing.model_routes)),
         default_profile=ela.settings.routing.model_default_route.profile,
+        no_projects=None
+        if ela.no_projects is None
+        else f"{ela.no_projects.code}: {ela.no_projects.message}",
         capabilities=tuple(spec.id for spec in ela.capabilities.specs()),
         tools=tuple(tool.name for tool in ela.tools.tools()),
         devices=nodes,
@@ -114,6 +117,8 @@ async def diagnostics(request: Request, ela: ElaDep) -> DiagnosticsOut:
             for spec in ela.capabilities.specs()
             if spec.scoped_arguments or spec.scope
         },
+        # The boundary a read on a node carries in its order (M13.11, ADR 0075 §5).
+        node_reads_within=tuple(ela.settings.browser.sites),
         perception=PerceptionSummaryOut(
             enabled=ela.settings.perception.perception_enabled,
             watching=ela.settings.perception.loop_enabled,

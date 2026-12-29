@@ -94,23 +94,25 @@ def test_the_adrs_it_revises_carry_the_mark() -> None:
 
 def test_the_conseguenze_count_the_totals_of_today() -> None:
     """The pin on today's totals, taken over from ADR 0068 (M13.14b adds the seventy-fifth rule
-    without an ADR, and M14.1c the seventy-sixth): it moves to the ADR that changes them."""
+    without an ADR, and M14.1c the seventy-sixth), moved on to ADR 0075 (M13.11, the seventy-
+    seventh): what this ADR saw, counted without what came after it."""
     from ela.api.security import Kind
-    from ela.permissions import production_catalogue
     from tests.architecture.rules import RULES
-    from tests.contracts.protocols import port_protocols
-    from tests.docs.test_adr_cli import coded_commands
-    from tests.docs.test_adr_composition import coded_routes
+    from tests.docs.guided_ports import PROJECT_PORTS, before_the_projects, ports_without
+    from tests.docs.test_adr_cli import coded_commands, commands_after_0063
+    from tests.docs.test_adr_composition import coded_routes, routes_after_0063
 
     conseguenze = text().split("## Conseguenze", 1)[1]
     contracts = tomllib.loads((ROOT / "pyproject.toml").read_text(encoding="utf-8"))["tool"][
         "importlinter"
     ]["contracts"]
 
-    assert "**settantasei**" in conseguenze and len(RULES) == 76
+    from tests.docs.test_adr_placement import _rules_up_to
+
+    assert "**settantasei**" in conseguenze and len(_rules_up_to(76)) == 76 < len(RULES)
     assert "**sedici**" in conseguenze and len(contracts) == 16
-    assert "**trentasei**" in conseguenze and len(tuple(port_protocols())) == 36
-    assert "**settantadue**" in conseguenze and len(coded_routes()) == 72
-    assert "**trentanove**" in conseguenze and len(coded_commands()) == 39
-    assert "**ventidue**" in conseguenze and len(production_catalogue().specs()) == 22
+    assert "**trentasei**" in conseguenze and len(ports_without(PROJECT_PORTS)) == 36
+    assert "**settantadue**" in conseguenze and len(coded_routes() - routes_after_0063()) == 72
+    assert "**trentanove**" in conseguenze and len(coded_commands() - commands_after_0063()) == 39
+    assert "**ventidue**" in conseguenze and len(before_the_projects()) == 22
     assert "**sei**" in conseguenze and len(Kind) == 6

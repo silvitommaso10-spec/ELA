@@ -61,6 +61,9 @@ from ela.permissions import (
 )
 from ela.ports import (
     DOWNLOAD_GESTURE,
+    FIRST_GESTURE,
+    NODE_NUMBERS,
+    NODE_UNANSWERED,
     AccountBrowser,
     Browser,
     Clock,
@@ -84,10 +87,11 @@ from ela.tools.browser import (
     ELEMENT_AMBIGUOUS,
     FAILED,
     FELL,
-    FIRST_GESTURE,
     LEFT_SITE,
     LEFT_WHILE_WAITING,
+    MOVED_TO,
     NO_PAGE_TO_CONTINUE,
+    PAGE_MOVED,
     SECRET_FIELD,
     STOPPED,
     BrowserActTool,
@@ -463,6 +467,7 @@ class BrowserDownloadTool(_BrowserTool):
         arguments: JsonMapping,
         stop: TaskStop,
         named: JsonMapping,
+        sites: tuple[str, ...] | None = None,
     ) -> Outcome:
         looked = self._looked(arguments)
         if isinstance(looked, Outcome):
@@ -779,16 +784,24 @@ class BrowserUploadTool(BrowserActTool):
     ``size`` and ``digest`` of what left — never the audit (ADR 0066 §5)."""
 
     error_codes: ClassVar[frozenset[str]] = (
-        (BrowserActTool.error_codes - {NO_PAGE_TO_CONTINUE})
+        # Not ``node.unanswered`` (M13.11, ADR 0080 §4): an upload does not travel, and never asks.
+        (BrowserActTool.error_codes - {NO_PAGE_TO_CONTINUE, NODE_UNANSWERED, PAGE_MOVED})
         | {SITE_NOT_DECLARED, NOT_A_FILE_FIELD, FILE_CHANGED, FILE_TOO_LARGE, NO_ROOT, IO_ERROR}
         | {ELA_S_OWN, HARD_LINK}
         | {NO_ANSWER}  # M13.17, ADR 0074: the guard of the disk
         | READ_REFUSALS
     )
-    output_keys: ClassVar[frozenset[str]] = (BrowserActTool.output_keys - {LEFT_WHILE_WAITING}) | {
+    stop_point: ClassVar[StopPoint] = StopPoint(here=FIRST_GESTURE, on_a_node=None)
+    """``browser.act``'s point — the file is given at the first gesture —, and it never travels:
+    the files from the browser stay on the Core (ADR 0066 §4)."""
+    output_keys: ClassVar[frozenset[str]] = (
+        BrowserActTool.output_keys - {LEFT_WHILE_WAITING, MOVED_TO} - NODE_NUMBERS
+    ) | {
         NAMED_SIZE,
         NAMED_DIGEST,
     }
+    audit_numbers: ClassVar[frozenset[str]] = BrowserActTool.audit_numbers - NODE_NUMBERS
+    """``browser.act``'s, without the two of a node (M13.11, 354): an upload never asks."""
     does: ClassVar[str] = UPLOADS
     under_the_root: ClassVar[bool] = True
     """Reads a file under ``ELA_FS_ROOT`` (M13.17, ADR 0074): declared here, against the gesture
@@ -981,6 +994,7 @@ class BrowserUploadTool(BrowserActTool):
         arguments: JsonMapping,
         stop: TaskStop,
         named: JsonMapping,
+        sites: tuple[str, ...] | None = None,
     ) -> Outcome:
         """ELA reads the file, itself, and gives the page **those** bytes. Under a yes, a file
         that is not the one the question named — by size or by sha256 — does not leave. Under a

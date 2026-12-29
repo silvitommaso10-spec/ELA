@@ -17,7 +17,7 @@ import os
 import platform
 import tempfile
 from collections import Counter
-from collections.abc import Awaitable, Callable, Sequence
+from collections.abc import Awaitable, Callable, Mapping, Sequence
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Final, Protocol
@@ -25,6 +25,14 @@ from urllib.parse import urlsplit
 
 from ela.audit.verifier import AuditVerifier
 from ela.composition.errors import ConfigurationError
+from ela.composition.fences import (
+    PACKAGE_SITES,
+    beginning,
+    no_projects,
+    project_ground,
+    project_sessions,
+    taking,
+)
 from ela.composition.files import OpenFolders, open_folders, refuse_the_moved_policies
 from ela.composition.routes import default_route_model, every_route_names_a_model
 from ela.composition.settings import Settings, env_file
@@ -35,6 +43,7 @@ from ela.composition.system import (
     WindowSwitch,
     a_session_of_the_screen,
     argument_limits,
+    charge_reading,
     own_command,
     power_reading,
     while_the_user_signs_in,
@@ -55,14 +64,19 @@ from ela.domain import (
     AuditEvent,
     AuditEventId,
     AuditEventType,
+    ErrorMetadata,
+    ProjectId,
     RawSpeech,
     TaskId,
 )
-from ela.executive import Assignments, Executor, TaskRunner
+from ela.executive import MAX_APPROVAL_TTL, Assignments, Executor, TaskRunner
 from ela.executive.pages import PageRoom
 from ela.executive.planner import Planner
+from ela.executive.projects import ProjectRoom
+from ela.executive.ringing import UserSeen
 from ela.executive.sessions import SessionRoom
 from ela.executive.spending import SpendingGate
+from ela.infrastructure.github import GitHubHost
 from ela.infrastructure.machine import (
     AccountChrome,
     Audition,
@@ -93,6 +107,8 @@ from ela.infrastructure.persistence import (
     SqlDeviceRegistry,
     SqlEnrollmentStore,
     SqlExecutionResultStore,
+    SqlProjectStore,
+    SqlQuestionStore,
     SqlTaskRepository,
     make_engine,
     missing_columns,
@@ -120,6 +136,7 @@ from ela.ports import (
     IdGenerator,
     ListeningPort,
     PerceptionProbe,
+    QuestionStore,
     RoutingError,
     ScreenCapturePort,
     SpeechPort,
@@ -296,6 +313,23 @@ class Ela:
     sessions: SessionRoom
     """The room of the guided sessions (M14.3, ADR 0060): every gesture a child task, each
     session's budget and token — what the gateway's route reads, and the cancel route stops."""
+    questions: QuestionStore
+    """What the sessions that work on a project ask the user (M14.7, ADR 0083 §9)."""
+    projects: ProjectRoom
+    """The room of the projects (M14.7, ADR 0083 §9): the legs of their sessions, one at a time for
+    each, in the background — on ``Ela`` for the start-up, the route of the answers and the
+    closing."""
+    no_projects: ErrorMetadata | None
+    """Why no session can work on a project on this machine, or ``None`` (M14.7, ADR 0083 §2)."""
+    package_sites: Mapping[str, tuple[str, ...]]
+    """The sites each manager of packages downloads from (M14.7, ADR 0084 §7): the same table the
+    sessions are opened with, so that what the page of the yes names is what the yes opens."""
+    taking: Callable[[ProjectId, str], str]
+    """The command with which the user takes a commit of a project out of ELA (M14.7, ADR 0084
+    §7)."""
+    beginning: Callable[[ProjectId, str, str, str], str]
+    """The command with which they put the commit it began from on a repository of GitHub, and on
+    which branch (M14.7, ADR 0085 §1)."""
     pages: PageRoom
     """The room of the pages a task keeps between two of its steps (M13.10, ADR 0065 §3): what
     the five tools of the two browsers leave and take, and what ``GET /browser`` says waits."""
@@ -321,6 +355,9 @@ class Ela:
     because the address a notification opens cannot be known before the sockets exist — and an ELA
     that never serves never rings (M12.5 dec. E).
     """
+    seen: UserSeen
+    """When the user last did something with ELA: the security of the API writes it, and who judges
+    whether the bell rings for a project reads it (M14.7, ADR 0084 §10)."""
     bell: Bell
     """How ELA reaches the user when they are not at the Mac (M12.5 dec. E; ADR 0043 §8).
 
@@ -508,9 +545,16 @@ class Ela:
                 await self.pages.stopped()
                 await self.vault.stopped()
             finally:
-                names = await _settled((self.browser, self.accounts), grace)
-                if names and killed is not None:
-                    killed(names, hurried)
+                # The sessions on a project (M14.7) and the browsers come to rest together: each
+                # has its own time, and neither is left standing because the other failed. Before
+                # the database, where the end of a leg is still to be written.
+                resting = asyncio.ensure_future(self.projects.stopped())
+                try:
+                    names = await _settled((self.browser, self.accounts), grace)
+                    if names and killed is not None:
+                        killed(names, hurried)
+                finally:
+                    await resting
         finally:
             await self.database.dispose()
 
@@ -806,21 +850,20 @@ async def build(
     ids = UuidGenerator()
     database = make_engine(settings.persistence.db_url)
     try:
-        absent = await missing_tables(database)
-        if absent:
-            raise ConfigurationError(
-                f"the database at {settings.persistence.db_url} is missing the tables "
-                f"{', '.join(absent)}. ELA does not migrate on start-up (ADR 0006): run "
-                "`uv run alembic upgrade head` first."
-            )
         # The columns too (M17.2b decisione 6): a database left before a migration that added a
-        # column has every table, and would start and fail at the first read, far from the cause.
-        lacking = await missing_columns(database)
-        if lacking:
+        # column would start and fail at the first read, far from the cause. Together since M14.7:
+        # a database several migrations behind lacks some of each, and the message says them all.
+        absent = {
+            "tables": await missing_tables(database),
+            "columns": await missing_columns(database),
+        }
+        if any(absent.values()):
+            named = " and ".join(
+                f"the {what} {', '.join(one)}" for what, one in absent.items() if one
+            )
             raise ConfigurationError(
-                f"the database at {settings.persistence.db_url} is missing the columns "
-                f"{', '.join(lacking)}. ELA does not migrate on start-up (ADR 0006): run "
-                "`uv run alembic upgrade head` first."
+                f"the database at {settings.persistence.db_url} is missing {named}. ELA does not "
+                "migrate on start-up (ADR 0006): run `uv run alembic upgrade head` first."
             )
 
         audit = SqlAuditLog(database)
@@ -1078,6 +1121,44 @@ async def build(
             audit=audit,
         )
         agents = ClaudeAgentSession(sessions_dir_beside(settings.captures.capture_dir))
+        # The sessions that work on a project (M14.7, ADR 0083): on the user's subscription, so
+        # with none of what the lines above hand over — no gate, no gateway, no key.
+        questions = SqlQuestionStore(database)
+        of_projects = project_sessions(settings, stopping)
+        # The bell of the companion: built always, ready only when a topic is configured **and**
+        # the process has bound an address a phone can open (dec. E). Not behind a branch, so that
+        # ``/diagnostics`` can say which of the two is missing. Before the
+        # room of the projects, which rings it too (ADR 0084 §10).
+        rings: Ringing = bell or NtfyBell(
+            topic=settings.ntfy.ntfy_topic,
+            url=settings.ntfy.ntfy_url,
+            timeout=settings.ntfy.ntfy_timeout_seconds,
+        )
+        seen = UserSeen()
+        github = GitHubHost(settings.projects.github_token_file)
+        # Every leg is a child task (ADR 0084 §6): the room is bound late, as the one above is, and
+        # it shares the lock of ``run``.
+        projects = ProjectRoom(
+            sessions=of_projects,
+            projects=SqlProjectStore(database),
+            questions=questions,
+            approvals=approvals,
+            # GitHub (ADR 0085): the one object that reads the key, and only the room has it.
+            host=github,
+            engine=engine,
+            repository=repository,
+            capabilities=capabilities,
+            audit=audit,
+            clock=clock,
+            ids=ids,
+            running=running,
+            ground=project_ground(settings, charge_reading(platform.system())),
+            bell=rings,
+            seen=seen,
+            # How long a yes lasts from its answer (M4.3b, ADR 0090): the executor's own, below.
+            authorization_ttl=settings.core.authorization_ttl,
+            stopping=stopping,
+        )
         # The room of the pages a task keeps between two of its steps (M13.10, ADR 0065 §3):
         # before the tools, which are handed it, and receiving nothing after — it hears a task end
         # from the engine's stop of that task, and ELA's own from the stop of ELA.
@@ -1088,6 +1169,10 @@ async def build(
             ends=engine.stop_signal,
             stopping=stopping,
             clock=clock,
+            # How long a yes lasts from its answer (M4.3b, ADR 0090): the executor's own, below.
+            authorization_ttl=settings.core.authorization_ttl,
+            # The cap of a tenure held on a node (M13.11, S4; answer 292): the cap of a question.
+            cap=MAX_APPROVAL_TTL,
         )
         # One guard of the disk for the process (M13.17, ADR 0074): the tools and the verifiers that
         # look under the root share it, so the waits it abandons are counted together.
@@ -1118,6 +1203,7 @@ async def build(
             browser=browser,
             gestures=sessions,
             sessions=agents,
+            projects=projects,
             gateway=settings.api.base_url,
             accounts=accounts,
             vault=door,
@@ -1138,6 +1224,7 @@ async def build(
             browser_seconds=float(BROWSER_TIMEOUT_SECONDS),
             gestures=sessions,
             sessions=agents,
+            projects=projects,
             audit=audit,
             accounts=accounts,
             # What ELA uses to exist (M13.17, ADR 0074): no verifier reads it either.
@@ -1174,14 +1261,6 @@ async def build(
             ttl=settings.core.assignment_ttl,
             cap=settings.core.assignment_cap,
         )
-        # The bell of the companion: built always, ready only when a topic is configured **and**
-        # the process has bound an address a phone can open (dec. E). Not behind a branch, so that
-        # ``/diagnostics`` can say which of the two is missing.
-        rings: Ringing = bell or NtfyBell(
-            topic=settings.ntfy.ntfy_topic,
-            url=settings.ntfy.ntfy_url,
-            timeout=settings.ntfy.ntfy_timeout_seconds,
-        )
         executor = Executor(
             registry=capabilities,
             tools=tools,
@@ -1204,6 +1283,13 @@ async def build(
             # The room of the guided sessions: asked for its word when a step a session's model
             # wrote is decided, and by nobody else (M13.9, ADR 0063 §1).
             sessions=sessions,
+            # The sites a read on a node is bounded by, carried in its order (M13.11, ADR 0075 §5):
+            # the same tuple the Core's own tool is built with.
+            browser_sites=settings.browser.sites,
+            pages=pages,
+            # What a project asks is told by its own bell, which hears what the user wants of it
+            # (M14.7, ADR 0085 §2): the room knows whose task it is.
+            told_elsewhere=projects.tells,
         )
         # And it is alive: the local node *is* this process, so ELA can say so about itself
         # without claiming anything it does not know (§16). A node registered and never heard
@@ -1236,8 +1322,10 @@ async def build(
             audit=audit,
             assignments=assignments,
             beat=heartbeat,
+            pages=pages,
         )
         sessions.bind(runner=runner, verifiers=verifiers)
+        projects.bind(runner=runner, verifiers=verifiers)
 
         # The Planner (M14.2, ADR 0058): the routing table's task types are data the root supplies,
         # like ``live_states`` below — the vocabulary the model may route a step on (ADR 0022 §6).
@@ -1304,11 +1392,18 @@ async def build(
         runner=runner,
         running=running,
         sessions=sessions,
+        questions=questions,
+        projects=projects,
+        no_projects=no_projects(of_projects),
+        package_sites=PACKAGE_SITES,
+        taking=taking(settings),
+        beginning=beginning(settings),
         pages=pages,
         agents=agents,
         planner=planner,
         assignments=assignments,
         bell=rings,
+        seen=seen,
         serving_at=rings.serving_at,
         captures=captures,
         context=context,

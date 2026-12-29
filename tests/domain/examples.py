@@ -82,11 +82,15 @@ from ela.domain import (
     PolicyWords,
     PowerSource,
     PrivacyLevel,
+    ProjectId,
     ProviderRequest,
     ProviderRequestId,
     ProviderResult,
     ProviderResultId,
     ProviderUsage,
+    Question,
+    QuestionCause,
+    QuestionId,
     RawCapture,
     RawHeardSegment,
     RawHeardToken,
@@ -114,6 +118,7 @@ from ela.domain import (
     UserIntent,
     WorstCase,
 )
+from tests.domain.projects import PROJECT_EXAMPLES
 
 
 def _uuid(tail: int) -> UUID:
@@ -141,7 +146,7 @@ PROVIDER_RESULT_ID: Final = ProviderResultId(_uuid(14))
 EXECUTION_ID: Final = ExecutionId(_uuid(15))
 
 MODEL_AUTHOR: Final = PlanAuthor(
-    by=PlanAuthorKind.MODEL, result_id=EXECUTION_ID, model="claude-opus-5-5"
+    by=PlanAuthorKind.MODEL, result_id=EXECUTION_ID, model="claude-opus-5-6"
 )
 """A plan the model wrote through the Planner: the result it came from, the model that wrote it
 (M14.2, ADR 0058; decision 5)."""
@@ -174,7 +179,7 @@ WORST_CASE: Final = WorstCase(
     output_tokens=4_096,
 )
 """The most one call to Haiku 5.5 can cost with 4096 tokens out: the window less the output in,
-the output out, at the tier the window reaches (M14.1, ADR 0057 §2; ADR 0067 §2). It was Haiku 4.5's
+the output out, at the tier the window reaches (M14.1, ADR 0057 §2; ADR 0086 §2). It was Haiku 4.5's
 until M14.6b, which took that model out of the list."""
 
 HAIKU_4_5_ID: Final = "claude-haiku-4-5-20251001"
@@ -182,6 +187,11 @@ HAIKU_4_5_ID: Final = "claude-haiku-4-5-20251001"
 somebody pinned in a real ``.env`` — and, since M14.6b (2026-11-11), no model of ELA's list: to ELA
 it is a hint that names nothing, like any other. Written here once, as a fact of the world and not
 as a model of the list; ``tests/providers/test_pricing.py`` asserts that it is not in the list."""
+
+OPUS_5_5_ID: Final = "claude-opus-5-5"
+SONNET_5_5_ID: Final = "claude-sonnet-5-5"
+"""The ids of Opus 5.5 and Sonnet 5.5 as the world still writes them, and since M14.8 (2026-12-28,
+ADR 0086) no models of ELA's list: like the id of Haiku 4.5 above, written here once."""
 
 RESERVATION: Final = Reservation(
     task_id=TASK_ID,
@@ -405,6 +415,21 @@ APPROVAL: Final = Approval(
     responded_by="tommaso",
     expires_at=MUCH_LATER,
     metadata={"channel": "phone"},
+)
+
+QUESTION: Final = Question(
+    id=QuestionId(_uuid(19)),
+    created_at=NOW,
+    project_id=ProjectId(_uuid(20)),
+    session_id="0c10e830-1f75-4a97-9d94-405d2c5f1ec5",
+    model="opus",
+    cause=QuestionCause.OUTSIDE_NEEDED,
+    text="Di che colore è il pulsante?",
+    choices=("rosso", "verde"),
+    answer="verde",
+    answered_at=LATER,
+    answered_by="tommaso",
+    heard_at=MUCH_LATER,
 )
 
 SINGLE_USE_AUTHORIZATION: Final = Authorization(
@@ -714,6 +739,7 @@ EXAMPLES: Final[dict[type[BaseModel], BaseModel]] = {
     type(example): example
     for example in (
         COMMAND_OUTPUT,
+        QUESTION,
         ELA_ACTOR,
         DEVICE_CAPABILITY,
         PROVIDER_USAGE,
@@ -768,6 +794,7 @@ EXAMPLES: Final[dict[type[BaseModel], BaseModel]] = {
         CONTEXT_RECENT,
         CONTEXT_QUESTION_STATUS,
         CONTEXT_SNAPSHOT,
+        *PROJECT_EXAMPLES,
     )
 }
 """One example per model, keyed by class: the parametrisation used by most tests."""

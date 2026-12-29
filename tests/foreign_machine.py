@@ -29,6 +29,10 @@ machine too, exactly as on the runner.
 * **It fakes what is listed above and nothing else.** ``sys.platform``, ``os.uname()`` and a
   ``ctypes`` load of a framework still answer Darwin, so code that asks the machine some *other*
   way is not covered.
+* **A program that is started and never looked for is there.** Only ``os.access`` answers for the
+  other machine: a test that starts one of Apple's developer tools by its path is green here and red
+  on the runner — it happened on 2026-12-25 with the git of the fences, whose bench refuses it now
+  (``tests/infrastructure/machine/fences/support.py``).
 * **It proves that nothing depends on Darwin's answers; it does not prove that Linux works.**
   The Linux arm of an adapter is exercised only where a test names it.
 * **It says nothing about time.** A runner is slower, and a test that passes here because this

@@ -27,7 +27,7 @@ from ela.ports import (
     PROVIDER_UNREACHABLE,
     PROVIDER_UNSUPPORTED_PARAMETER,
 )
-from ela.providers.anthropic.models import OPUS_5_5, SONNET_5_5
+from ela.providers.anthropic.models import OPUS_5_6, SONNET_5_6
 from ela.providers.anthropic.pricing import CURRENCY
 from ela.providers.anthropic.provider import PROVIDER_NAME
 from tests.providers.support import (
@@ -52,7 +52,7 @@ async def test_an_answer_becomes_a_result() -> None:
 
     assert result.request_id == request().id
     assert result.provider == PROVIDER_NAME
-    assert result.model == SONNET_5_5
+    assert result.model == SONNET_5_6
     assert result.output == "ecco"
     assert result.finish_reason == "end_turn"
     assert result.error is None
@@ -75,7 +75,7 @@ async def test_usage_carries_tokens_cost_currency_and_latency() -> None:
     usage = (await provider.complete(request())).usage
 
     assert (usage.input_tokens, usage.output_tokens, usage.cached_input_tokens) == (1200, 340, 800)
-    # 1200×$2 + 340×$10 + 800×$0.10 per million, on claude-sonnet-5-5 (the page of 2026-10-08).
+    # 1200×$2 + 340×$10 + 800×$0.10 per million, on claude-sonnet-5-6 (the page of 2026-12-28).
     assert usage.cost == Decimal("0.00588")
     assert usage.currency == CURRENCY
     assert usage.latency_ms == 250
@@ -129,8 +129,8 @@ async def test_an_unsupported_parameter_stops_before_the_network() -> None:
     assert result.error is not None
     assert result.error.code == PROVIDER_UNSUPPORTED_PARAMETER
     assert "temperature" in result.error.message
-    assert result.model == SONNET_5_5
-    assert result.error.model == SONNET_5_5
+    assert result.model == SONNET_5_6
+    assert result.error.model == SONNET_5_6
     assert client is not None and client.messages.calls == []
 
 
@@ -222,8 +222,8 @@ async def test_an_answer_the_sdk_cannot_parse_is_a_broken_channel_not_a_rejectio
 
 async def test_a_failure_still_reports_the_model_it_was_going_to_use() -> None:
     provider, _ = make_provider(status_error(400), provider_settings=settings())
-    result = await provider.complete(request(model_hint=OPUS_5_5))
-    assert result.model == OPUS_5_5
+    result = await provider.complete(request(model_hint=OPUS_5_6))
+    assert result.model == OPUS_5_6
     assert result.usage.cost == Decimal("0")
     assert result.usage.currency == CURRENCY
 

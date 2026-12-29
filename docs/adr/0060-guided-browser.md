@@ -13,6 +13,7 @@
   **Rivista da ADR 0065 (M13.10)** il 2026-10-14: §1, ciò che chiamava «`browser.session`» non è una capability (ADR 0065 §3); §2, §4 e §5, gli strumenti di una sessione sono un dato, tre con il profilo, e un login sono due figli e due gesti; §8, ciò che il modello legge di un login è una lista chiusa della stanza (ADR 0065 §4).
   **Rivista da ADR 0068 (M13.14)** il 2026-11-12: §4 — un `browser.act` porta il figlio a `WAITING_APPROVAL`, salvo una policy di `browser.act` sul sito (ADR 0068 §8).
   **Rivista da ADR 0077 (M14.1c)** il 2026-12-02: §2 — la riga di `guided.cost` è «una chiamata che non ci sta»: nessun modello della prenotazione è senza prezzo, e una chiamata senza `max_tokens` con cui fare il conto è `guided.max_tokens` (ADR 0077 §3, §4).
+  **Rivista da ADR 0083 (M14.7)** il 2026-12-25: §12 — la regola 65 ha una quarta parte: la gamba di una sessione su un progetto porta nove campi, e nessuno è un lasciapassare, una chiave o un gateway (ADR 0083 §7).
 - **Data:** 2026-10-09
 - **Riferimenti spec:** §13, §19, §24, §25, §27, §30, §32, §33, §39, §57, §59, §62, §63
 - **Milestone:** M14.3
@@ -284,6 +285,9 @@ kernel —; **`guided.reservations_closed`** — la sessione non è più aperta 
 con un costo —; **`guided.gestures_audited`** — ogni gesto che il risultato conta è un figlio con il suo `TASK_CREATED`
 nell'audit. **Mai «la frase è fatta»** (ADR 0047 §9).
 
+*Dal 2026-12-25 ([M14.3b](../milestones/M14.3b.md)) la prima condizione può fallire davvero: fino a quel giorno il lanciatore
+rispondeva da una memoria che aveva già svuotato, e diceva «chiusa» anche con il processo vivo. La promessa è quella di prima.*
+
 ### 12. La regola 65, e come si rileggono la 25 e la 61
 
 **La regola 65, `who-spends-passes-the-gate`**, in tre parti, ciascuna con i suoi casi negativi:
@@ -313,6 +317,12 @@ sistema, il PC compreso.
 **La regola P** (proposta 13): `make check` dentro il giro — a + b + c, la soglia il 10 % — e la CI — i passi
 d'installazione, due minuti a freddo e trenta secondi con la cache —; sopra, la milestone si ferma. I numeri sono nel
 documento della milestone, «L'implementazione, e dove si scosta».
+
+*Dal 2026-12-25 (decisione 74 del branch `m14.7-il-lavoro-su-un-progetto`) il lock ha **`claude-agent-sdk` 0.2.205**, con Claude
+Code **2.1.358**: la 2.1.294 non conosce i modelli 5.6. La dipendenza è una sola, e tocca anche il browser guidato: gli strumenti
+esatti e nessun permesso chiesto sono riprovati con il binario nuovo. La ruota è di 151–161 MB; l'import costa uguale, 260 e 261
+ms. Dalla 0.2.205 l'SDK ricava da sé un'etichetta con il nome del programma che lo usa, e Claude Code la manda al fornitore se il
+login è un abbonamento: il lanciatore non la passa, e un test lo tiene. Il resto è in `milestones/M14.7.md`, «Il lock nuovo».*
 
 ### 14. La rotta `browsing`
 

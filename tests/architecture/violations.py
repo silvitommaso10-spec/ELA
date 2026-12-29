@@ -1579,6 +1579,32 @@ VIOLATIONS: tuple[Case, ...] = (
         "class StopOfTask:\n    def halt(self):\n        self._event.set()\n",
         ".set(",
     ),
+    Case(
+        # M13.11 (ADR 0080 §2): the node's stop raised by a listening, not by the answer to the
+        # question — a stop the Core did not say.
+        "the-node-s-stop-raised-outside-the-answer",
+        "only-the-engine-raises-a-stop",
+        "node/stop.py",
+        "class NodeStop:\n    def listen(self, where):\n        self._event.set()\n",
+        ".set(",
+    ),
+    Case(
+        # M13.11 (ADR 0080 §1): a route composing the stop for a node from the end, beside the one
+        # module that does.
+        "a-route-reads-the-end-for-a-node",
+        "only-the-engine-raises-a-stop",
+        "api/nodes.py",
+        "def renewed(audit):\n    return ended(audit)\n",
+        "ended(",
+    ),
+    Case(
+        # The executive too: only the module of the assignments composes ``stopped``.
+        "the-runner-reads-the-end-for-a-node",
+        "only-the-engine-raises-a-stop",
+        "executive/runner.py",
+        "from ela.tasks.ending import ended\ndef over(events):\n    return ended(events)\n",
+        "ended(",
+    ),
     # --- a-stop-arrives-per-call (rule 59, M6.3c) ---
     Case(
         # A launcher built with the stop of the first task it served.
@@ -1595,6 +1621,14 @@ VIOLATIONS: tuple[Case, ...] = (
         "tools/held.py",
         "class T:\n    stop: StopOfTask\n",
         "StopOfTask",
+    ),
+    Case(
+        # M13.11 (ADR 0080 §2): a tool built with the node's stop of the first call it served.
+        "a-tool-built-with-a-node-s-stop",
+        "a-stop-arrives-per-call",
+        "tools/asking.py",
+        "class T:\n    def __init__(self, stop: NodeStop) -> None:\n        self._stop = stop\n",
+        "NodeStop",
     ),
     Case(
         # The composition handing a stop out: it builds once, for every task.
@@ -1692,6 +1726,280 @@ VIOLATIONS: tuple[Case, ...] = (
         "        return await self._sessions.launch(reservation, plan, host)\n",
         "Wander.launch(",
     ),
+    Case(
+        # The door on the user's subscription, with room for the money of the other one.
+        "a-leg-with-a-reservation",
+        "who-spends-passes-the-gate",
+        "ports.py",
+        "class Gate:\n"
+        "    async def forward(self, admission: Admission): ...\n"
+        "    async def launch(self, reservation: Reservation): ...\n"
+        "class ProjectLeg:\n    project: ProjectId\n    reservation: Reservation\n",
+        "ProjectLeg.reservation",
+    ),
+    Case(
+        # A name of the closed list, holding something else.
+        "a-leg-whose-model-is-a-gateway",
+        "who-spends-passes-the-gate",
+        "ports.py",
+        "class Gate:\n"
+        "    async def forward(self, admission: Admission): ...\n"
+        "    async def launch(self, reservation: Reservation): ...\n"
+        "class ProjectLeg:\n    model: ModelGateway\n",
+        "ProjectLeg.model",
+    ),
+    # --- question-answered-only-by-the-user (rule 79, M14.7) ---
+    Case(
+        # The room of the projects answering its own session, so as not to wait.
+        "the-room-answers-for-the-user",
+        "question-answered-only-by-the-user",
+        "executive/hurry.py",
+        "async def go(store, one, now):\n"
+        "    await store.record_answer(one, answer='yes', answered_by='x', now=now)\n",
+        ".record_answer",
+    ),
+    Case(
+        # The method handed to somebody else, who calls it under another name.
+        "the-answer-goes-by-another-name",
+        "question-answered-only-by-the-user",
+        "tools/answering.py",
+        "def door(store):\n    return store.record_answer\n",
+        ".record_answer",
+    ),
+    # --- the-user-s-words-are-said-at-one-door (rule 80, M14.7) ---
+    Case(
+        # ELA approving the roadmap by itself, so as not to wait.
+        "the-room-says-yes-for-the-user",
+        "the-user-s-words-are-said-at-one-door",
+        "executive/hurry.py",
+        "from ela.domain import PlanApproved\n"
+        "def go(mark):\n    return PlanApproved(fingerprint=mark, by='user')\n",
+        "PlanApproved",
+    ),
+    Case(
+        # The class under the name it was imported by.
+        "the-yes-under-another-name",
+        "the-user-s-words-are-said-at-one-door",
+        "executive/hurry.py",
+        "from ela.domain import PlanApproved as Mark\n"
+        "def go(mark):\n    return Mark(fingerprint=mark, by='user')\n",
+        "PlanApproved",
+    ),
+    Case(
+        # Through the module, and not through a name.
+        "a-model-chosen-from-the-domain-module",
+        "the-user-s-words-are-said-at-one-door",
+        "tools/choosing.py",
+        "from ela import domain\n"
+        "def go(one):\n    return domain.ModelChosen(model=one, by='user')\n",
+        "ModelChosen",
+    ),
+    Case(
+        # No call of the class: one of its own ways to be built.
+        "a-yes-read-from-a-mapping",
+        "the-user-s-words-are-said-at-one-door",
+        "executive/hurry.py",
+        "from ela.domain import PlanApproved\n"
+        "def go(raw):\n    return PlanApproved.model_validate(raw)\n",
+        "PlanApproved",
+    ),
+    Case(
+        # Handed to somebody else, who calls it.
+        "the-class-of-a-yes-handed-on",
+        "the-user-s-words-are-said-at-one-door",
+        "executive/hurry.py",
+        "from ela.domain import ProjectResumed\ndef go(make):\n    return make(ProjectResumed)\n",
+        "ProjectResumed",
+    ),
+    Case(
+        # Built where a class is looked for: what is read there is its name, and no call of it.
+        "a-yes-built-inside-a-reader",
+        "the-user-s-words-are-said-at-one-door",
+        "executive/hurry.py",
+        "from ela.domain import PlanApproved\n"
+        "def go(story, mark):\n    return story.last(PlanApproved(fingerprint=mark, by='user'))\n",
+        "PlanApproved",
+    ),
+    Case(
+        # The fact as the database keeps it, with no class at all.
+        "a-yes-by-its-kind",
+        "the-user-s-words-are-said-at-one-door",
+        "infrastructure/persistence/seeds.py",
+        "def go(mark):\n    return {'kind': 'PLAN_APPROVED', 'fingerprint': mark, 'by': 'user'}\n",
+        "PLAN_APPROVED",
+    ),
+    Case(
+        # The work goes where ELA says, and not where the user did (ADR 0085 §1).
+        "a-repository-the-user-did-not-name",
+        "the-user-s-words-are-said-at-one-door",
+        "executive/hurry.py",
+        "from ela.domain import RepositoryNamed\n"
+        "def go(one):\n    return RepositoryNamed(repository=one, by='user')\n",
+        "RepositoryNamed",
+    ),
+    Case(
+        # The yes to the whole diff, by its kind (ADR 0085 §9).
+        "a-yes-to-the-whole-by-its-kind",
+        "the-user-s-words-are-said-at-one-door",
+        "executive/hurry.py",
+        "def go(one):\n    return {'kind': 'WHOLE_APPROVED', 'commit': one, 'by': 'user'}\n",
+        "WHOLE_APPROVED",
+    ),
+    # --- github-is-reached-by-one-adapter (rule 81, M14.7) ---
+    Case(
+        # The key in the hands of whoever starts programs: an argument or an environment away.
+        "the-key-of-github-for-a-program",
+        "github-is-reached-by-one-adapter",
+        "infrastructure/machine/pushing.py",
+        "def go(settings, run):\n    return run(['git', 'push'], settings.github_token_file)\n",
+        "github_token_file",
+    ),
+    Case(
+        "a-second-reader-of-the-key-of-github",
+        "github-is-reached-by-one-adapter",
+        "executive/hurry.py",
+        "def go(find, path):\n    return find('read_key')(path)\n",
+        "read_key",
+    ),
+    Case(
+        "a-second-adapter-of-github",
+        "github-is-reached-by-one-adapter",
+        "tools/hurry.py",
+        "def go(adapters, path):\n    return adapters.GitHubHost(path)\n",
+        "GitHubHost",
+    ),
+    Case(
+        # Another way there, that no rule of the adapter's holds: a redirect, the key, the branch.
+        "an-address-of-github-elsewhere",
+        "github-is-reached-by-one-adapter",
+        "api/hurry.py",
+        "WHERE = 'https://uploads.github.com/repos'\n",
+        r"github\\?\.com",
+    ),
+    Case(
+        # The same in two pieces, neither of which is an address.
+        "an-address-of-github-in-pieces",
+        "github-is-reached-by-one-adapter",
+        "api/hurry.py",
+        "def go(name):\n    return 'https://' + f'API.GitHub.com/repos/{name}'\n",
+        r"github\\?\.com",
+    ),
+    Case(
+        "the-address-of-the-domain-in-other-hands",
+        "github-is-reached-by-one-adapter",
+        "tools/hurry.py",
+        "from ela import domain\ndef go(get, name):\n    return get(domain.GITHUB + name)\n",
+        "GITHUB",
+    ),
+    Case(
+        # The file of the key from the environment, whatever the settings said of it.
+        "the-key-of-github-from-the-environment",
+        "github-is-reached-by-one-adapter",
+        "tools/hurry.py",
+        "import os\ndef go():\n    return open(os.environ['ELA_GITHUB_TOKEN_FILE']).read()\n",
+        "github_token_file",
+    ),
+    Case(
+        # A push that nobody compared with what the user said yes to.
+        "a-push-from-somewhere-else",
+        "github-is-reached-by-one-adapter",
+        "executive/hurry.py",
+        "async def go(host, one):\n    await host.push(one.name, one.branch, None, one.new, b'')\n",
+        "push",
+    ),
+    Case(
+        # The same push, by another name.
+        "a-push-that-is-only-taken",
+        "github-is-reached-by-one-adapter",
+        "executive/hurry.py",
+        "async def go(host, one):\n    send = host.push\n    await send(one)\n",
+        "push",
+    ),
+    Case(
+        # Who reads whether a workflow starts at a push may not push.
+        "a-push-from-who-reads-the-workflows",
+        "github-is-reached-by-one-adapter",
+        "executive/remote.py",
+        "async def go(host, one):\n    await host.push(one)\n",
+        "push",
+    ),
+    Case(
+        "the-words-of-a-pull-request-from-somewhere-else",
+        "github-is-reached-by-one-adapter",
+        "api/hurry.py",
+        "async def go(host, one):\n    await host.set_words(one, 1, 'fixes #1', '')\n",
+        "set_words",
+    ),
+    # --- what-a-step-says-of-github-is-only-compared (rule 82, M14.7) ---
+    Case(
+        # The repository of the plan, and not the one the user named.
+        "the-repository-of-a-step-is-asked-for",
+        "what-a-step-says-of-github-is-only-compared",
+        "executive/hurry.py",
+        "from ela.ports import Agreed\n"
+        "async def go(host, yes: Agreed | None):\n"
+        "    return await host.repository(yes.repository)\n",
+        "yes.repository",
+    ),
+    Case(
+        # Inside a comparison, and used all the same.
+        "the-branch-of-a-step-used-inside-a-comparison",
+        "what-a-step-says-of-github-is-only-compared",
+        "executive/hurry.py",
+        "from ela import ports\n"
+        "def go(host, *, yes: ports.Agreed):\n    return host.heads(yes.branch) == {}\n",
+        "yes.branch",
+    ),
+    Case(
+        "somebody-else-says-where-a-step-goes",
+        "what-a-step-says-of-github-is-only-compared",
+        "executive/hurry.py",
+        "from ela.ports import Agreed\ndef go(one):\n    return Agreed(one, 'ela/x')\n",
+        "Agreed(",
+    ),
+    Case(
+        # The parameter lost its annotation, and the place is used all the same.
+        "the-repository-of-a-yes-with-no-type",
+        "what-a-step-says-of-github-is-only-compared",
+        "executive/hurry.py",
+        "async def go(self, one):\n    return await self.host.repository(one.yes.repository)\n",
+        "yes.repository",
+    ),
+    Case(
+        # Another place, in the name of the same step.
+        "a-yes-that-is-moved-elsewhere",
+        "what-a-step-says-of-github-is-only-compared",
+        "executive/hurry.py",
+        "from dataclasses import replace\n"
+        "def go(yes, other):\n    return replace(yes, repository=other)\n",
+        "replace(yes",
+    ),
+    Case(
+        # Read as it must be, and then an address of the tool's own.
+        "the-tool-uses-the-repository-it-read",
+        "what-a-step-says-of-github-is-only-compared",
+        "tools/github.py",
+        "def go(run, arguments):\n"
+        "    place = of_github_place(arguments)\n"
+        "    project, repository, branch = place\n"
+        "    return run(repository)\n",
+        "repository",
+    ),
+    Case(
+        "the-tool-hands-on-the-places-whole",
+        "what-a-step-says-of-github-is-only-compared",
+        "tools/github.py",
+        "def go(run, arguments):\n    place = of_github_place(arguments)\n    return run(*place)\n",
+        "place",
+    ),
+    Case(
+        # A fourth argument, that no pattern holds.
+        "an-argument-the-tool-reads-by-itself",
+        "what-a-step-says-of-github-is-only-compared",
+        "tools/github.py",
+        "def go(work, arguments):\n    return work.leg(arguments['options'])\n",
+        "arguments",
+    ),
     # --- plans-enter-by-two-doors (rule 62, M14.2) ---
     Case(
         # A third door: the runner attaching a plan of its own to a task it found without one —
@@ -1755,6 +2063,23 @@ VIOLATIONS: tuple[Case, ...] = (
         "the-bell-rings-a-method",
         "executive/runner.py",
         "async def done(bell, risk):\n    return await bell.approval_waiting(risk)\n",
+        ".approval_waiting(",
+    ),
+    Case(
+        # The room of the projects, ringing by itself when a stage is done: no judge, no card, and
+        # nothing the user asked for would be heard.
+        "the-room-rings-for-a-project",
+        "the-bell-rings-a-method",
+        "executive/projects.py",
+        "async def closed(bell):\n    return await bell.stage_finished()\n",
+        ".stage_finished(",
+    ),
+    Case(
+        # And who may ring for the projects does not ring for a request for consent.
+        "who-rings-for-the-projects-rings-for-an-approval",
+        "the-bell-rings-a-method",
+        "executive/ringing.py",
+        "async def asked(bell, risk):\n    return await bell.approval_waiting(risk)\n",
         ".approval_waiting(",
     ),
     # --- one-composer-for-a-page (rule 57, M12.5 dec. D) ---
@@ -1909,6 +2234,17 @@ VIOLATIONS: tuple[Case, ...] = (
         "node/order.py",
         "def hold(a, at):\n    return a.model_copy(expires_at=at)\n",
         "expires_at=",
+    ),
+    Case(
+        # M13.11, S4 (ADR 0082; point 15): the room of the node's pages lives in its composition,
+        # and is read as the node's code — a duration made an end there is the node minting one.
+        "a-node-room-minting-the-end-of-a-page",
+        "a-node-mints-no-deadline",
+        "composition/node.py",
+        "from datetime import timedelta\n"
+        "class NodePages:\n"
+        "    def end(self, now):\n        return now + timedelta(seconds=60)\n",
+        "timedelta(",
     ),
     # --- a-node-does-not-ask-which-machine-it-is (rule 54, M12.4 dec. A; criterion 4) ---
     Case(
@@ -2095,7 +2431,7 @@ VIOLATIONS: tuple[Case, ...] = (
         "providers/anthropic/elsewhere.py",
         "from dataclasses import replace\n"
         "from ela.providers.anthropic.models import MODELS, Model\n"
-        'GPT: Model = replace(MODELS["claude-opus-5-5"], id="gpt-4")\n',
+        'GPT: Model = replace(MODELS["claude-opus-5-6"], id="gpt-4")\n',
         "dataclasses.replace",
     ),
     Case(
@@ -2106,7 +2442,7 @@ VIOLATIONS: tuple[Case, ...] = (
         "import dataclasses\n"
         "from ela.providers.anthropic.models import MODELS\n"
         "from ela.providers.anthropic.models import Model as Priced\n"
-        'GPT: Priced = dataclasses.replace(MODELS["claude-opus-5-5"], id="gpt-4")\n',
+        'GPT: Priced = dataclasses.replace(MODELS["claude-opus-5-6"], id="gpt-4")\n',
         "dataclasses.replace",
     ),
     Case(
@@ -2116,8 +2452,156 @@ VIOLATIONS: tuple[Case, ...] = (
         "providers/anthropic/elsewhere.py",
         "import dataclasses\n"
         "from ela.providers.anthropic.models import MODELS, Model\n"
-        'GPT: Model = dataclasses.replace(MODELS["claude-opus-5-5"], id="gpt-4")\n',
+        'GPT: Model = dataclasses.replace(MODELS["claude-opus-5-6"], id="gpt-4")\n',
         "dataclasses.replace",
+    ),
+    # --- a-fence-is-written-in-one-place (rule 78, M14.7) ---
+    Case(
+        # A second profile, by hand: nobody asked the kernel about it.
+        "a-profile-written-by-hand",
+        "a-fence-is-written-in-one-place",
+        "infrastructure/machine/fences/elsewhere.py",
+        'WIDER = "(version 1)"\n',
+        "(version 1)",
+    ),
+    Case(
+        # A rule added to a profile after the one function wrote it.
+        "a-rule-added-to-a-profile",
+        "a-fence-is-written-in-one-place",
+        "infrastructure/machine/elsewhere.py",
+        "def wider(text, port):\n"
+        "    return text + f'(allow network-outbound (remote tcp \"localhost:{port}\"))'\n",
+        "(allow ",
+    ),
+    Case(
+        # A fence put on by somebody who does not look for its mark.
+        "a-fence-put-on-elsewhere",
+        "a-fence-is-written-in-one-place",
+        "tools/elsewhere.py",
+        'def fenced(profile, *argv):\n    return ("/usr/bin/sandbox-exec", "-p", profile, *argv)\n',
+        "sandbox-exec",
+    ),
+    Case(
+        # A fence built outside the workshop, where its folders are nobody's in particular.
+        "a-fence-built-elsewhere",
+        "a-fence-is-written-in-one-place",
+        "tools/elsewhere.py",
+        "from ela.infrastructure.machine.fences import profile\n"
+        "def mine(mark):\n"
+        "    return profile.Fence(profile.FenceKind.JUDGE, mark)\n",
+        "Fence",
+    ),
+    Case(
+        # The authority of a test in the hands of who composes ELA.
+        "an-authority-added-to-the-ones-of-the-mac",
+        "a-fence-is-written-in-one-place",
+        "composition/elsewhere.py",
+        "def workshop(build, places, bundle):\n    return build(places, certificates=bundle)\n",
+        "certificates",
+    ),
+    # --- every-launch-is-named (rule 77, M13.11) ---
+    Case(
+        # A program started where the table does not name it.
+        "a-launch-nobody-named",
+        "every-launch-is-named",
+        "tools/elsewhere.py",
+        "import asyncio\n"
+        "async def opened(chrome):\n"
+        "    return await asyncio.create_subprocess_exec(chrome)\n",
+        "opened:create_subprocess_exec",
+    ),
+    Case(
+        # The same name, in a module the table names but in another function.
+        "a-launch-in-another-function-of-a-named-module",
+        "every-launch-is-named",
+        "infrastructure/machine/elsewhere.py",
+        "class AccountChrome:\n"
+        "    async def _begun_again(self, playwright, folder):\n"
+        "        return await playwright.chromium.launch_persistent_context(folder)\n",
+        "AccountChrome._begun_again:launch_persistent_context",
+    ),
+    Case(
+        # A browser launched by an engine of Playwright.
+        "a-browser-launched-by-its-engine",
+        "every-launch-is-named",
+        "infrastructure/machine/elsewhere.py",
+        "async def shown(playwright):\n    return await playwright.chromium.launch()\n",
+        "shown:launch",
+    ),
+    Case(
+        # The driver of Playwright started elsewhere.
+        "a-driver-started-elsewhere",
+        "every-launch-is-named",
+        "infrastructure/machine/elsewhere.py",
+        "from playwright.async_api import async_playwright\n"
+        "async def driver():\n"
+        "    return await async_playwright().start()\n",
+        "driver:async_playwright",
+    ),
+    Case(
+        # The module whose every use starts a program.
+        "subprocess-imported",
+        "every-launch-is-named",
+        "tools/elsewhere.py",
+        "import subprocess as quiet\n",
+        "subprocess",
+    ),
+    Case(
+        # The same, through a name of its own.
+        "subprocess-imported-by-name",
+        "every-launch-is-named",
+        "tools/elsewhere.py",
+        "from subprocess import run as quiet\n",
+        "subprocess",
+    ),
+    Case(
+        # A shell asked by os.
+        "a-shell-asked-by-os",
+        "every-launch-is-named",
+        "tools/elsewhere.py",
+        "import os\ndef started(line):\n    return os.system(line)\n",
+        "started:os.system",
+    ),
+    Case(
+        # The same, imported from os under another name.
+        "a-shell-imported-from-os",
+        "every-launch-is-named",
+        "tools/elsewhere.py",
+        "from os import popen as read\n",
+        "os.popen",
+    ),
+    Case(
+        # A file opened by the shell of Windows.
+        "a-file-opened-by-the-shell-of-windows",
+        "every-launch-is-named",
+        "tools/elsewhere.py",
+        "import os\ndef shown(path):\n    os.startfile(path)\n",
+        "shown:startfile",
+    ),
+    Case(
+        # A process created through ctypes.
+        "a-process-created-through-ctypes",
+        "every-launch-is-named",
+        "infrastructure/machine/elsewhere.py",
+        "def started(kernel32, line):\n"
+        "    return kernel32.CreateProcessW(None, line, None, None, False, 0, None, None, 0, 0)\n",
+        "started:CreateProcessW",
+    ),
+    Case(
+        # The option that takes --user-data-dir away from a launch, as a keyword.
+        "ignore-default-args-as-a-keyword",
+        "every-launch-is-named",
+        "infrastructure/machine/elsewhere.py",
+        "def options(make):\n    return make(ignore_default_args=True)\n",
+        "ignore_default_args",
+    ),
+    Case(
+        # The same, as the key of the options a launch is given.
+        "ignore-default-args-as-a-key",
+        "every-launch-is-named",
+        "infrastructure/machine/elsewhere.py",
+        'def options():\n    return {"ignore_default_args": ["--user-data-dir"]}\n',
+        "ignore_default_args",
     ),
     # --- the-product-calls-itself-ela (rule 75, M13.14b) ---
     Case(
@@ -2443,6 +2927,53 @@ VIOLATIONS: tuple[Case, ...] = (
     ),
 )
 ALLOWED: tuple[Case, ...] = (
+    Case(
+        # M13.11, S4 (ADR 0082; point 15): only the room's class is the node's code — the rest of
+        # the composition of the node may build a duration, as a setting does.
+        "a-duration-in-the-composition-of-the-node-outside-its-room",
+        "a-node-mints-no-deadline",
+        "composition/node.py",
+        "from datetime import timedelta\n"
+        "POLL = timedelta(seconds=30)\n"
+        "class NodePages:\n"
+        "    def holding(self, now, end):\n        return end > now\n",
+        "",
+    ),
+    Case(
+        # The system's name, and a session of a room launched: neither starts a program.
+        "a-name-that-is-not-a-launch",
+        "every-launch-is-named",
+        "tools/elsewhere.py",
+        "import platform\n"
+        "async def where(sessions):\n"
+        "    await sessions.launch()\n"
+        "    return platform.system()\n",
+        "",
+    ),
+    Case(
+        # Documentation that names the option a launch never takes.
+        "ignore-default-args-in-documentation",
+        "every-launch-is-named",
+        "infrastructure/machine/elsewhere.py",
+        'def options():\n    """``ignore_default_args`` is never passed."""\n    return {}\n',
+        "",
+    ),
+    Case(
+        # M13.11 (ADR 0080 §2): the node's stop raised in the answer to the question.
+        "the-node-s-stop-raised-by-the-answer",
+        "only-the-engine-raises-a-stop",
+        "node/stop.py",
+        "class NodeStop:\n    async def _question(self, where):\n        self._event.set()\n",
+        "",
+    ),
+    Case(
+        # M13.11 (ADR 0080 §1): the module of the assignments composes ``stopped`` from the end.
+        "the-assignments-read-the-end",
+        "only-the-engine-raises-a-stop",
+        "executive/assignments.py",
+        "from ela.tasks.ending import ended\ndef stopped(events):\n    return ended(events)\n",
+        "",
+    ),
     Case(
         # The executor hands the event straight to the stop of one call, which cannot raise it.
         "the-executor-hands-the-stop-to-a-call",
@@ -2947,6 +3478,101 @@ ALLOWED: tuple[Case, ...] = (
     ),
     Case("domain-stdlib-pydantic", "domain", "domain.py", "import enum\nimport pydantic\n", ""),
     Case(
+        "the-api-answers-questions",
+        "question-answered-only-by-the-user",
+        "api/questions.py",
+        "async def said(store, one, now):\n"
+        "    await store.record_answer(one, answer='x', answered_by='x', now=now)\n",
+        "",
+    ),
+    Case(
+        "the-user-s-door-builds-them",
+        "the-user-s-words-are-said-at-one-door",
+        "api/projects.py",
+        "from ela.domain import PlanApproved\n"
+        "def go(mark):\n    return PlanApproved(fingerprint=mark, by='user')\n",
+        "",
+    ),
+    Case(
+        "a-yes-is-looked-for",
+        "the-user-s-words-are-said-at-one-door",
+        "executive/reading.py",
+        "from ela.domain import ChangeAsked, PlanApproved\n"
+        "def go(story, fact) -> PlanApproved | None:\n"
+        "    found: PlanApproved | None = story.last(PlanApproved)\n"
+        "    return found if isinstance(fact, ChangeAsked | PlanApproved) else None\n",
+        "",
+    ),
+    Case(
+        "ela-stops-a-project",
+        "the-user-s-words-are-said-at-one-door",
+        "executive/stopping.py",
+        "from ela.domain import ProjectHalted\n"
+        "def go():\n    return ProjectHalted(by='the stop of its task')\n",
+        "",
+    ),
+    Case(
+        "the-domain-defines-them",
+        "the-user-s-words-are-said-at-one-door",
+        "domain.py",
+        "class PlanApproved: ...\nclass ModelChosen: ...\n"
+        "ProjectFact = PlanApproved | ModelChosen\n",
+        "",
+    ),
+    Case(
+        "the-adapter-reads-the-key-of-github",
+        "github-is-reached-by-one-adapter",
+        "infrastructure/github/again.py",
+        "from ela.infrastructure.github.key import read_key\n"
+        "class GitHubHost:\n    def go(self, path):\n        return read_key(path)\n",
+        "",
+    ),
+    Case(
+        # The name of a place in the tool that asks, and a workflow that somebody reads: neither is
+        # a road to GitHub.
+        "a-place-that-is-named-like-github",
+        "github-is-reached-by-one-adapter",
+        "tools/github.py",
+        "from ela.infrastructure.github.workflows import workflow_of\n"
+        "PLACE = 'github.com/me/page'\n"
+        "def go(one):\n    return workflow_of(one)\n",
+        "",
+    ),
+    Case(
+        "whether-a-workflow-starts-at-a-push",
+        "github-is-reached-by-one-adapter",
+        "executive/remote.py",
+        "def go(one):\n    return one.push\n",
+        "",
+    ),
+    Case(
+        "the-tool-hands-on-what-a-step-says-as-it-is",
+        "what-a-step-says-of-github-is-only-compared",
+        "tools/github.py",
+        "def go(self, arguments):\n"
+        "    place = of_github_place(arguments)\n"
+        "    if place is None:\n        return None\n"
+        "    project, repository, branch = place\n"
+        "    return self._work.may_go(project, Agreed(repository, branch))\n",
+        "",
+    ),
+    Case(
+        "what-a-step-says-is-held-against-the-facts",
+        "what-a-step-says-of-github-is-only-compared",
+        "executive/holding.py",
+        "from ela.ports import Agreed\n"
+        "def go(on, yes: Agreed | None):\n"
+        "    return yes is not None and (yes.repository, yes.branch) == (on.name, on.branch)\n",
+        "",
+    ),
+    Case(
+        "question-store-defines-the-answer",
+        "question-answered-only-by-the-user",
+        "infrastructure/persistence/asked.py",
+        "class S:\n    async def record_answer(self, one, *, answer, answered_by, now): ...\n",
+        "",
+    ),
+    Case(
         "approval-store-defines-respond",
         "approval-responders",
         "infrastructure/persistence/answers.py",
@@ -3371,7 +3997,7 @@ ALLOWED: tuple[Case, ...] = (
         "from ela.providers.anthropic.models import MODELS, Model\n"
         "def window(model: Model) -> int:\n"
         "    return model.context_window\n"
-        "FIRST: Model = MODELS['claude-opus-5-5']\n",
+        "FIRST: Model = MODELS['claude-opus-5-6']\n",
         "",
     ),
     Case(

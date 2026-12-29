@@ -7,24 +7,30 @@ open. Built here with the real stores, on a database of a folder of the test, ne
 ledger of the month, the recovery at startup, ``ela spend`` and the results of a task read them
 **with the amounts written**: nothing prices them again from ``PRICES``, where Haiku 4.5 is no
 longer — a reader that did would find no price, and these tests would see it.
+
+And **the month of a change** (M14.8, ADR 0086 §4): ELA passes to Opus 5.6 and Sonnet 5.6 in the
+middle of a month, with a row of Sonnet 5.5 closed and one of Opus 5.5 still open. The two stay with
+the amounts written, a new call goes to a 5.6, and the three are one month under one cap.
 """
 
 from __future__ import annotations
 
+import json
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 from decimal import Decimal
 from pathlib import Path
-from typing import Any, Final
+from typing import Any, Final, cast
 from uuid import UUID
 
 import pytest
+from anthropic import AsyncAnthropic
 from httpx import ASGITransport, AsyncClient
 
 from ela.api import create_app
-from ela.composition import Ela, Settings, build
+from ela.composition import Ela, Settings, build, root
 from ela.domain import (
     CapabilityId,
     ErrorMetadata,
@@ -39,13 +45,15 @@ from ela.domain import (
     TaskState,
     WorstCase,
 )
-from ela.ports import PROVIDER_UNREACHABLE, STARTED_ID
-from ela.providers.anthropic.models import MODELS
+from ela.ports import PROVIDER_UNREACHABLE, STARTED_ID, Clock, IdGenerator
+from ela.providers.anthropic import AnthropicProvider, AnthropicSettings
+from ela.providers.anthropic.models import MODELS, SONNET_5_6
 from ela.providers.anthropic.pricing import PRICES
 from ela.testing.fakes import FakeClock, FakePower
-from tests.api.support import AUTHORIZED, BASE
+from tests.api.support import AUTHORIZED, BASE, EXAMPLES, queued
 from tests.composition.support import create_schema, declare
-from tests.domain.examples import HAIKU_4_5_ID
+from tests.domain.examples import HAIKU_4_5_ID, OPUS_5_5_ID, SONNET_5_5_ID
+from tests.providers.support import SECRET, FakeAnthropic, answer
 
 OCTOBER_7: Final = datetime(2026, 10, 7, 19, 30, tzinfo=UTC)
 """The evening of the proof of M14.1: the calls on Haiku 4.5 of the guide's section 23."""
@@ -77,21 +85,23 @@ def _id(number: int) -> UUID:
 ANSWERED, NOT_SENT, SILENT = TaskId(_id(1)), TaskId(_id(2)), TaskId(_id(3))
 
 
-def task(task_id: TaskId, state: TaskState) -> Task:
+def task(task_id: TaskId, state: TaskState, at: datetime = OCTOBER_7) -> Task:
     return Task(
         id=task_id,
-        created_at=OCTOBER_7,
+        created_at=at,
         goal="chiedere una cosa al modello economico",
         state=state,
-        finished_at=OCTOBER_7 + timedelta(minutes=2),
+        finished_at=at + timedelta(minutes=2),
     )
 
 
-def started(task_id: TaskId, number: int, worst: WorstCase) -> ExecutionResult:
+def started(
+    task_id: TaskId, number: int, worst: WorstCase, at: datetime = OCTOBER_7
+) -> ExecutionResult:
     """The row the gate writes before the call: the reservation, with its worst case."""
     return ExecutionResult(
         id=ExecutionId(_id(100 + number)),
-        created_at=OCTOBER_7,
+        created_at=at,
         capability_id=MODEL_COMPLETE,
         status=ExecutionStatus.STARTED,
         task_id=task_id,
@@ -116,9 +126,10 @@ def closing(
 ) -> ExecutionResult:
     """The outcome that names the reservation it closes: answered, or failed with ``error``."""
     status = ExecutionStatus.SUCCEEDED if error is None else ExecutionStatus.FAILED
+    assert reservation.worst_case is not None
     return ExecutionResult(
         id=ExecutionId(_id(300 + number)),
-        created_at=OCTOBER_7 + timedelta(seconds=3),
+        created_at=reservation.created_at + timedelta(seconds=3),
         capability_id=MODEL_COMPLETE,
         status=status,
         task_id=reservation.task_id,
@@ -126,7 +137,7 @@ def closing(
         tool_name="model-complete",
         output={
             "provider": "anthropic",
-            "model": HAIKU_4_5_ID,
+            "model": reservation.worst_case.model,
             "finish_reason": "end_turn",
             "profile": "routine",
             "skipped": [],
@@ -139,7 +150,11 @@ def closing(
     )
 
 
-def october() -> tuple[tuple[Task, ...], tuple[ExecutionResult, ...]]:
+Written = tuple[tuple[Task, ...], tuple[ExecutionResult, ...]]
+"""The tasks and the rows of a month, as they were written."""
+
+
+def october() -> Written:
     answered = started(ANSWERED, 1, SHORT)
     not_sent = started(NOT_SENT, 2, SHORT)
     silent = started(SILENT, 3, LONG)
@@ -174,16 +189,23 @@ class World:
 
 
 @asynccontextmanager
-async def month_gone_by(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> AsyncIterator[World]:
-    """ELA started over October's rows the way ``ela serve`` starts it: ``build``, then the
-    lifespan of the API, which runs the recovery (``src/ela/api/app.py``)."""
-    declare(monkeypatch, tmp_path)
+async def month_gone_by(
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+    written: Written | None = None,
+    now: datetime = OCTOBER_7 + timedelta(hours=1),
+    **declared: str,
+) -> AsyncIterator[World]:
+    """ELA started over the rows of a month — October's, unless a test has its own — the way ``ela
+    serve`` starts it: ``build``, then the lifespan of the API, which runs the recovery
+    (``src/ela/api/app.py``)."""
+    declare(monkeypatch, tmp_path, **declared)
     settings = Settings.load()
     await create_schema(settings.persistence.db_url)
-    clock = FakeClock(OCTOBER_7 + timedelta(hours=1))
+    clock = FakeClock(now)
     ela = await build(settings, clock=clock, power=FakePower())
     try:
-        tasks, rows = october()
+        tasks, rows = october() if written is None else written
         for one in tasks:
             await ela.repository.add(one)
         for row in rows:
@@ -271,3 +293,135 @@ async def test_the_results_of_a_task_have_the_model_and_the_cost_written(
     assert all("worst_case" not in one for one in results)
     assert detail["state"] == TaskState.COMPLETED.value
     assert not {"model", "cost", "usage", "worst_case"} & set(detail)
+
+
+# ----------------------------------------------------------------------------------------
+# The month of a change: ELA passes to the 5.6 models with a month of the 5.5 behind it (M14.8)
+# ----------------------------------------------------------------------------------------
+
+JANUARY_4: Final = datetime(2027, 1, 4, 19, 30, tzinfo=UTC)
+"""A day of the month before the change: the calls on the two 5.5."""
+JANUARY_8: Final = datetime(2027, 1, 8, 9, tzinfo=UTC)
+"""A day of the same month, after the change."""
+BALANCED: Final = WorstCase(
+    amount=Decimal("2.032768"),
+    currency="USD",
+    model=SONNET_5_5_ID,
+    input_tokens=995_904,
+    output_tokens=4_096,
+)
+PLANNING: Final = WorstCase(
+    amount=Decimal("4.262144"),
+    currency="USD",
+    model=OPUS_5_5_ID,
+    input_tokens=983_616,
+    output_tokens=16_384,
+)
+"""The two worst cases as they were written before the change: one call of the balanced profile,
+and one planning that a closed process left open."""
+PAID: Final = Decimal("0.00063")
+"""What a call of 40 tokens in and 55 out costs at 2 and 10 dollars per million: Sonnet 5.5's
+price, written then, and Sonnet 5.6's, worked out now."""
+
+
+def january() -> Written:
+    answered = started(ANSWERED, 1, BALANCED, JANUARY_4)
+    silent = started(SILENT, 3, PLANNING, JANUARY_4)
+    paid = ProviderUsage(input_tokens=40, output_tokens=55, cost=PAID, currency="USD", sent=True)
+    tasks = (
+        task(ANSWERED, TaskState.COMPLETED, JANUARY_4),
+        task(SILENT, TaskState.FAILED, JANUARY_4),
+    )
+    return tasks, (answered, closing(answered, 1, paid), silent)
+
+
+def answering(monkeypatch: pytest.MonkeyPatch, *answers: Any) -> FakeAnthropic:
+    """The real adapter over a client double, as ``tests/api/planning.py`` puts it there."""
+    client = FakeAnthropic(*answers)
+
+    def provider(
+        clock: Clock, ids: IdGenerator, *, settings: AnthropicSettings | None = None
+    ) -> AnthropicProvider:
+        assert settings is not None
+        return AnthropicProvider(
+            cast(AsyncAnthropic, client), clock=clock, ids=ids, settings=settings
+        )
+
+    monkeypatch.setattr(root, "anthropic_provider", provider)
+    return client
+
+
+async def balanced_call(world: World) -> tuple[str, dict[str, Any]]:
+    """``docs/examples/ask-model-balanced.json`` up to its question, or to the refusal."""
+    plan = json.loads((EXAMPLES / "ask-model-balanced.json").read_text(encoding="utf-8"))
+    task_id = await queued(world.client, plan)
+    done = await world.client.post(f"/tasks/{task_id}/run")
+    assert done.status_code == 200, done.text
+    return task_id, done.json()
+
+
+def test_the_two_models_of_january_are_no_models_of_the_list() -> None:
+    for gone in (SONNET_5_5_ID, OPUS_5_5_ID):
+        assert gone not in MODELS and gone not in PRICES
+
+
+async def test_the_month_of_the_change_holds_the_5_5_as_written_and_a_new_call_to_a_5_6(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    client = answering(
+        monkeypatch, answer(ANSWER, model=SONNET_5_6, input_tokens=40, output_tokens=55)
+    )
+    async with month_gone_by(
+        monkeypatch,
+        tmp_path,
+        january(),
+        JANUARY_8,
+        ELA_SPENDING_CAP_USD="7",
+        ELA_ANTHROPIC_API_KEY=SECRET,
+    ) as world:
+        _, before = await world.ela.spending.ledger(JANUARY_8)
+        task_id, asked = await balanced_call(world)
+        (question,) = (await world.client.get("/approvals")).json()
+        yes = await world.client.post(
+            f"/tasks/{task_id}/approve", json={"approval_id": question["id"]}
+        )
+        done = (await world.client.post(f"/tasks/{task_id}/run")).json()
+        month, after = await world.ela.spending.ledger(JANUARY_8)
+        found = answered_in((await world.client.get(f"/tasks/{task_id}/results")).json())
+        rows = {one: await world.ela.results.for_task(one) for one in world.before}
+
+    assert month.label == "2027-01"
+    assert before == Ledger(spent=PAID, reserved=Decimal("4.262144"), open=1, unknown=0)
+    assert asked["outcome"] == "waiting_approval", asked
+    assert SONNET_5_6 in question["worst_case"] and "2.032768" in question["worst_case"]
+    assert yes.status_code == 200, yes.text
+    assert done["outcome"] == "completed", done
+    (sent,) = client.messages.calls
+    assert sent["model"] == SONNET_5_6
+    assert (found["output"]["model"], Decimal(found["usage"]["cost"])) == (SONNET_5_6, PAID)
+    assert after == Ledger(spent=2 * PAID, reserved=Decimal("4.262144"), open=1, unknown=0)
+    assert rows == world.before, "nobody wrote again a row of a 5.5"
+
+
+async def test_what_the_5_5_left_open_counts_under_the_cap_of_a_new_call(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    """The negative case: 4.262144 held and 2.032768 to reserve do not fit in 6 dollars, and the
+    call to the 5.6 is denied before it leaves — a reservation priced again from the list would be
+    worth nothing, and the call would go."""
+    client = answering(monkeypatch)
+    async with month_gone_by(
+        monkeypatch,
+        tmp_path,
+        january(),
+        JANUARY_8,
+        ELA_SPENDING_CAP_USD="6",
+        ELA_ANTHROPIC_API_KEY=SECRET,
+    ) as world:
+        _, refused = await balanced_call(world)
+        _, held = await world.ela.spending.ledger(JANUARY_8)
+
+    assert refused["outcome"] == "denied", refused
+    assert "reserved 4.262144 + this call's worst case 2.032768" in refused["reason"], refused
+    assert client.messages.calls == []
+    assert held == Ledger(spent=PAID, reserved=Decimal("4.262144"), open=1, unknown=0)

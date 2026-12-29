@@ -15,9 +15,13 @@ settings, the backoff and the sentences that did not change are still read from 
 of Sonnet 5.5, the profiles and the date. The codes and the default stay ADR 0057's.
 
 **Since M14.6b it is ADR 0067's** (§1 there): the three models without Haiku 4.5, four rows, the
-profiles, and the day a person read the pages again. The column ``effort`` stays, and it is read
-against the payload: ELA no longer asks a model whether it takes ``effort``, so a row «no» would be
-a model that wants back the refusal M14.6b took out.
+profiles, and the day a person read the pages again.
+
+**Since M14.8 it is ADR 0086's** (§1 there): Opus 5.6 and Sonnet 5.6 in the place of the two 5.5,
+the profiles, the day, and the sentence of the default model. The column ``effort`` no longer says
+«sì»: it holds the level ELA chose, and it is read against the model and against the body of a call
+that writes none. A model that does not take ``effort`` has no word there, and would want back the
+refusal M14.6b took out.
 """
 
 from __future__ import annotations
@@ -68,15 +72,15 @@ from tests.providers.support import request
 
 ADR_PATH = Path(__file__).resolve().parents[2] / "docs" / "adr" / "0020-provider-anthropic.md"
 SPENDING_PATH = ADR_PATH.with_name("0057-spending-cap.md")
-PRICELIST_PATH = ADR_PATH.with_name("0067-three-models.md")
+PRICELIST_PATH = ADR_PATH.with_name("0086-opus-5-6-and-sonnet-5-6.md")
 PROFILES_HEADING = "#### I profili"
 MODEL_ROW = re.compile(
     r"^\| Claude [\w.\s]+ \| `([\w.-]+)` \| \S+ \| (\d+) \| (—|fino a \d+|oltre \d+) "
-    r"\| ([\d,]+) \| ([\d,]+) \| ([\d,]+) \| (sì|no) \|$"
+    r"\| ([\d,]+) \| ([\d,]+) \| ([\d,]+) \| (\w+) \|$"
 )
-"""A row of the price list of ADR 0067, in the form of ADR 0061: a model and a tier — ``—`` for a
+"""A row of the price list of ADR 0086, in the form of ADR 0061: a model and a tier — ``—`` for a
 model with one price, ``fino a N`` and ``oltre N`` for the two tiers of a model priced by the length
-of the prompt."""
+of the prompt —, and the level of ``effort`` ELA chose for it, whatever word is written there."""
 HINT_ROW = re.compile(r"^\| ((?:`\w+`(?:, )?)+) \| `([\w.-]+)` \|$")
 ERROR_ROW = re.compile(r"^\| (.+) \| (.+) \| `(provider\.\w+)` \| (\*\*sì\*\*|no) \|$")
 SETTING_ROW = re.compile(r"^\| `(ELA_\w+)` \| (.+) \| `?([\w.-]+)`? \| (.+) \|$")
@@ -96,17 +100,18 @@ def adr_text() -> str:
 
 
 def spending_text() -> str:
-    """ADR 0057, where the models, the prices, the profiles and the codes are today (M14.1)."""
+    """ADR 0057, where the codes are today (M14.1)."""
     return SPENDING_PATH.read_text(encoding="utf-8")
 
 
 def pricelist_text() -> str:
-    """ADR 0067, where the models, the prices, the profiles and the date are today (M14.6b)."""
+    """ADR 0086, where the models, the prices, the profiles, the default and the date are today
+    (M14.8)."""
     return PRICELIST_PATH.read_text(encoding="utf-8")
 
 
 def profiles_section() -> str:
-    """ADR 0067's table of the profiles, alone: its row shape is also the shape of a column an
+    """ADR 0086's table of the profiles, alone: its row shape is also the shape of a column an
     earlier ADR adds, so the hints are read under their heading and nowhere else."""
     text = pricelist_text()
     start = text.index(PROFILES_HEADING)
@@ -125,9 +130,10 @@ def _amount(text: str) -> Decimal:
 
 def documented_models(
     text: str,
-) -> dict[str, tuple[int, bool, list[tuple[str, Decimal, Decimal, Decimal]]]]:
-    """model → (max output, effort, its tiers as (tier, input, output, cache read))."""
-    rows: dict[str, tuple[int, bool, list[tuple[str, Decimal, Decimal, Decimal]]]] = {}
+) -> dict[str, tuple[int, set[str], list[tuple[str, Decimal, Decimal, Decimal]]]]:
+    """model → (max output, the levels of effort of its rows, its tiers as (tier, input, output,
+    cache read)). A set of levels, so that two rows of one model that disagree are seen."""
+    rows: dict[str, tuple[int, set[str], list[tuple[str, Decimal, Decimal, Decimal]]]] = {}
     for line in text.splitlines():
         match = MODEL_ROW.match(line)
         if match is None:
@@ -139,23 +145,18 @@ def documented_models(
             _amount(match.group(5)),
             _amount(match.group(6)),
         )
-        _, _, tiers = rows.setdefault(model_id, (int(match.group(2)), match.group(7) == "sì", []))
+        _, efforts, tiers = rows.setdefault(model_id, (int(match.group(2)), set(), []))
+        efforts.add(match.group(7))
         tiers.append(tier)
-    assert rows, "ADR 0067 must contain the model table"
+    assert rows, "ADR 0086 must contain the model table"
     return rows
 
 
 def test_the_model_table_matches_the_code() -> None:
     rows = documented_models(pricelist_text())
     assert set(rows) == set(MODELS) == set(PRICES)
-    for model_id, (max_output, effort, tiers) in rows.items():
+    for model_id, (max_output, _, tiers) in rows.items():
         assert MODELS[model_id].max_output_tokens == max_output
-        assert effort, (
-            f"ADR 0067 §1 says {model_id} does not take effort: ELA no longer refuses effort to "
-            "any model (M14.6b), and a model without it wants back the refusal M14.6b took out"
-        )
-        sent = build_payload(request(parameters={"effort": "high"}), MODELS[model_id], 1)
-        assert sent["output_config"] == {"effort": "high"}, model_id
         base, *above = tiers
         assert base[0] in {"—"} | {f"fino a {bound}" for bound, _ in TIERS.get(model_id, ())}
         assert (PRICES[model_id].input, PRICES[model_id].output, PRICES[model_id].cache_read) == (
@@ -169,22 +170,51 @@ def test_the_model_table_matches_the_code() -> None:
         ] == above
 
 
+def effort_problem(text: str) -> str | None:
+    """Which row of the table does not hold the level its model has and sends, or ``None``."""
+    for model_id, (_, efforts, _) in documented_models(text).items():
+        model = MODELS[model_id]
+        sent = build_payload(request(), model, 1)["output_config"]
+        if efforts != {model.effort} or sent != {"effort": model.effort}:
+            return (
+                f"ADR 0086 §1 says {sorted(efforts)} for {model_id}, whose effort is "
+                f"{model.effort!r}, and a call that writes none sends {sent}"
+            )
+    return None
+
+
+def test_the_column_effort_is_what_the_model_has_and_what_a_call_sends() -> None:
+    """M14.8, decision 13: the level is ELA's choice, written in three places — the ADR, the model
+    and the body of a call whose step writes none — and the three are one."""
+    text = pricelist_text()
+    assert effort_problem(text) is None
+
+    row = next(line for line in text.splitlines() if line.startswith("| Claude Sonnet 5.6 |"))
+    for written in ("high", "sì", "no"):
+        said = effort_problem(text.replace(row, row.replace("| medium |", f"| {written} |")))
+        assert said is not None and said.startswith(f"ADR 0086 §1 says ['{written}'] for claude-s")
+
+    second = next(line for line in text.splitlines() if "| oltre 100000 |" in line)
+    said = effort_problem(text.replace(second, second.replace("| medium |", "| low |")))
+    assert said is not None and "['low', 'medium'] for claude-haiku-5-5" in said
+
+
 def documented_price_check(text: str) -> date:
     match = next(
         (CHECKED_ON.match(line) for line in text.splitlines() if CHECKED_ON.match(line)), None
     )
-    assert match is not None, "ADR 0067 §1 must say when the prices were last checked"
+    assert match is not None, "ADR 0086 §1 must say when the prices were last checked"
     return date.fromisoformat(match.group(1))
 
 
 def price_check_problem(checked: date, today: date) -> str | None:
     """Why this price check is not good enough, or ``None`` if it is (review of M7.1)."""
     if checked > today:
-        return f"ADR 0067 §1 says the prices were checked on {checked}, which is in the future"
+        return f"ADR 0086 §1 says the prices were checked on {checked}, which is in the future"
     age = (today - checked).days
     if age > MAX_PRICE_AGE_DAYS:
         return (
-            f"the Anthropic prices in ADR 0067 §1 were last checked {age} days ago ({checked}). "
+            f"the Anthropic prices in ADR 0086 §1 were last checked {age} days ago ({checked}). "
             "Re-verify them on platform.claude.com/docs/en/about-claude/pricing, update the table "
             "and ela/providers/anthropic/pricing.py if they changed, then update the date there."
         )
@@ -222,9 +252,10 @@ def test_an_old_or_impossible_price_check_is_detected() -> None:
 def test_the_cache_read_rate_of_the_adr_is_the_code_s_model_by_model() -> None:
     """The ADR states the rule in words; the code states it in numbers, model by model. ADR 0020 §6
     said a tenth on all three; ADR 0057 §3 gave Opus a twentieth; the page of 2026-10-08 gives
-    Sonnet 5.5 a twentieth too (ADR 0061); since M14.6b the sentence has no Haiku 4.5 (ADR 0067)."""
-    assert "il 5% dell'input su Opus 5.5 e Sonnet 5.5, il 10% su Haiku 5.5" in pricelist_text()
-    twentieth = {"claude-opus-5-5", "claude-sonnet-5-5"}
+    Sonnet 5.5 a twentieth too (ADR 0061); since M14.6b the sentence has no Haiku 4.5 (ADR 0067),
+    and since M14.8 the two at a twentieth are the 5.6 (ADR 0086)."""
+    assert "il 5% dell'input su Opus 5.6 e Sonnet 5.6, il 10% su Haiku 5.5" in pricelist_text()
+    twentieth = {"claude-opus-5-6", "claude-sonnet-5-6"}
     for model_id, price in PRICES.items():
         share = 20 if model_id in twentieth else 10
         assert price.cache_read == price.input / share, model_id
@@ -236,9 +267,11 @@ def test_the_expensive_model_is_not_the_default() -> None:
     """The decision of §4, in the code: what starts by itself is the balanced profile.
 
     Since M7.3 that default is a constant and not a setting (ADR 0022 §8): what it answers is a
-    request that names no profile, and the router names one on every call it makes."""
-    assert "Il default è `claude-sonnet-5-5`, non il modello più potente" in spending_text()
-    assert DEFAULT_MODEL == "claude-sonnet-5-5"
+    request that names no profile, and the router names one on every call it makes. The sentence is
+    ADR 0086's since M14.8, and the one of ADR 0057 §3 is the history of 2026-10-06."""
+    today = " ".join(pricelist_text().split())
+    assert "Il default è `claude-sonnet-5-6`, non il modello più potente" in today
+    assert DEFAULT_MODEL == "claude-sonnet-5-6"
     model = model_for_hint(None)
     assert model is not None and model.id == DEFAULT_MODEL
 

@@ -22,9 +22,14 @@ Le regole di ciò che sta in `apps/` non camminano Python: vivono nei test della
 | Ogni fessura è un nome minuscolo che il compositore sa vedere | `tests/ios/test_templates.py` |
 | Ogni pagina risponde con la `Content-Security-Policy` che vieta gli script, e i valori dell'utente arrivano con l'escape | `tests/api/test_companion.py` |
 | Il modulo d'arruolamento e la pagina «rifiutata» portano i fogli dentro, in ogni modo in cui ci si arriva; la loro politica ammette solo l'hash del blocco che servono, e non nominano niente da caricare | `tests/api/test_enrolment_page.py` |
+| Una foto di un progetto è servita solo se quel progetto la nomina, e solo la pagina che ne ha può mostrare immagini (M14.7, ADR 0084 §9) | `tests/api/test_companion_projects.py` |
+| Un progetto chiuso al telefono non lascia traccia: le pagine sono, byte per byte, quelle di prima che nascesse; e i gesti del telefono su un progetto sono la risposta, la parola su un avviso e il «ferma», e nient'altro (M14.7, ADR 0084 §9) | `tests/api/test_companion_projects.py` |
+| Il solo collegamento fuori da ELA è quello di una pull request, e lo scrive ELA (M14.7, ADR 0085 §2) | `tests/api/test_project_pages_on_github.py` |
+| La domanda di ciò che andrebbe su GitHub si legge qui intera; si risponde qui se una policy la potrebbe coprire, e se no al Mac, anche per chi chiama la rotta a mano (M14.7, ADR 0085 §2) | `tests/api/test_projects_on_github.py` |
+| Accanto a ciò che aspetta c'è l'ora in cui ELA decide di nuovo se suonare, e di un avviso si dice com'era con un tocco; che cosa si vuole dalla suoneria qui si vede soltanto (M14.7, ADR 0084 §10) | `tests/api/test_project_bell.py` |
 | Niente di chi ha scritto ELA in ciò che ELA installa e serve: nessun host delle reti Tailscale di `TAILNET_RANGES` e nessun percorso assoluto dentro la home di un utente, qui e in `src/` (M9.6, ADR 0056). Il resto della regola di `CLAUDE.md` — un nome, una macchina descritta, una preferenza — è della review | `tests/architecture/test_the_author_is_not_in_the_product.py`, `test_no_tailnet_host_and_no_path_inside_a_home_in_src_and_apps` |
 
-La prima e l'ultima riga sono le **due difese di «niente JavaScript»**, e non sono la stessa cosa
+La prima riga e quella della `Content-Security-Policy` sono le **due difese di «niente JavaScript»**, e non sono la stessa cosa
 detta due volte: se un giorno un valore sfuggisse all'escape, il browser si rifiuterebbe comunque
 di eseguirlo.
 

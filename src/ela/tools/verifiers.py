@@ -1200,8 +1200,10 @@ class _PageVerifier(Verifier):
     port releases the page with the look, so this module calls nothing that closes (rule 18).
 
     ``reads_the_machine`` is ``True``: the page lives in a process of this machine, of the kind of
-    the Core's own stores that ADR 0038 §14 already counts as the machine. A node carries no such
-    verifier, so the browser does not travel (M13.4 form A).
+    the Core's own stores that ADR 0038 §14 already counts as the machine. Until M13.11 a node
+    carried no such verifier, so the browser did not travel (M13.4 form A); **a node with a browser
+    carries the two of ``browser.read`` and ``browser.act``** and looks at the page of its own
+    browser (ADR 0075 §2), and its verdict travels in the envelope.
 
     **The look has one deadline**, around all of it: the wait for the text, and ``grace`` for the
     rest. Past it the verifier raises ``TimeoutError`` and the executor records

@@ -82,9 +82,19 @@ cambia, si scrive un nuovo ADR che sostituisce il precedente.
 | [0072](0072-a-closing-has-a-limit.md) | Una chiusura del browser ha un limite | Accettata |
 | [0073](0073-the-profile-forgets-its-downloads.md) | Il browser del profilo dimentica i suoi scaricamenti prima di ogni lancio guidato | Accettata |
 | [0074](0074-filesystem-up-to-the-home.md) | Il filesystem fino alla home di chi usa ELA: un elenco di cartelle, i posti di ELA a ogni uso, e un limite a ogni attesa del disco | Accettata |
+| [0075](0075-the-browser-on-a-node.md) | Il browser di ELA su un nodo: il Chrome installato di un PC Windows, senza account, con il verifier sul nodo | Proposta |
 | [0076](0076-the-suite-in-its-own-session.md) | La suite gira in una sessione sua | Accettata |
 | [0077](0077-the-worst-case-always-has-an-amount.md) | Il caso peggiore ha sempre un importo | Accettata |
 | [0078](0078-no-test-reaches-what-is-not-its-own.md) | Nessun test raggiunge ciò che non è suo | Accettata |
+| [0079](0079-the-profile-on-a-node.md) | Il profilo di ELA su un nodo Windows: la cartella, il Chrome installato, la finestra del login | Proposta |
+| [0080](0080-the-stop-on-a-node.md) | La fermata fino al nodo: la domanda prima del punto | Proposta |
+| [0082](0082-the-page-held-on-a-node.md) | La pagina tenuta su un nodo fra due step | Proposta |
+| [0083](0083-a-session-works-on-a-project.md) | Una sessione lavora su un progetto, dentro i recinti del kernel | Proposta |
+| [0084](0084-a-project-from-a-sentence-to-its-last-stage.md) | Un progetto, dalla frase all'ultima tappa: i fatti, i due sì, il controllo | Proposta |
+| [0085](0085-the-work-goes-to-github.md) | Il lavoro di un progetto va su GitHub: una chiave, un branch, e un sì | Proposta |
+| [0086](0086-opus-5-6-and-sonnet-5-6.md) | Opus 5.6 e Sonnet 5.6 al posto dei 5.5, e l'`effort` che lo scrive il modello | Proposta |
+| [0090](0090-a-yes-that-really-expires.md) | Un sì che scade davvero: la durata dalla risposta, la domanda che torna dice perché, il modello di una sessione guidata | Accettata |
+| [0094](0094-the-tests-wait-for-an-event.md) | Le ventidue attese aspettano un evento, e un test della finestra che cade finisce e dice perché | Accettata |
 
 ## Template
 

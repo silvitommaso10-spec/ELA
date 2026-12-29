@@ -179,10 +179,11 @@ def test_every_example_explains_itself() -> None:
     seventy-four since M13.9d, the plan of step 14 of section 34: a file of httpbin that arrives in
     nine seconds, stopped while it arrives; eighty-two since M13.17, the eight plans of section 35 —
     five writes that ask, the read whose question says the size, the write in Library the Guardian
-    refuses, and the write under a policy.
+    refuses, and the write under a policy; eighty-three since S4 of M13.11, the plan of steps 11–13
+    of section 37 — a read that leaves its page on the PC, and a gesture that continues on it.
     """
     found = sorted(EXAMPLES.glob("*.json"))
-    assert len(found) == 82, [path.name for path in found]
+    assert len(found) == 83, [path.name for path in found]
     for path in found:
         plan = json.loads(path.read_text(encoding="utf-8"))
         assert NOTE in plan, path.name
@@ -287,7 +288,7 @@ async def test_it_asks_for_consent_because_the_capability_does(
         approval = (await world.client.get("/approvals")).json()[0]
         assert approval["capability_id"] == plan["steps"][0]["required_capabilities"][0]
         assert approval["worst_case"] == (
-            "4.065536 USD, claude-opus-5-5, up to 995904 tokens in and 4096 out"
+            "4.065536 USD, claude-opus-5-6, up to 995904 tokens in and 4096 out"
         )
         month = month_of(datetime.now(UTC)).label
         assert approval["left"] == f"5 of 5 USD left in {month}"
@@ -296,10 +297,10 @@ async def test_it_asks_for_consent_because_the_capability_does(
 @pytest.mark.parametrize(
     ("name", "worst"),
     [
-        ("ask-model.json", "4.065536 USD, claude-opus-5-5, up to 995904 tokens in and 4096 out"),
+        ("ask-model.json", "4.065536 USD, claude-opus-5-6, up to 995904 tokens in and 4096 out"),
         (
             "ask-model-balanced.json",
-            "2.032768 USD, claude-sonnet-5-5, up to 995904 tokens in and 4096 out",
+            "2.032768 USD, claude-sonnet-5-6, up to 995904 tokens in and 4096 out",
         ),
         (
             "ask-model-routine.json",

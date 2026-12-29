@@ -59,7 +59,8 @@ def build_payload(
     """The body of ``messages.create`` for this request, or :class:`UnsupportedRequestError`.
 
     What is sent, and nothing else: the model, the output budget, one user message, the
-    instructions as ``system`` when there are any, and ``effort`` only when asked for. No
+    instructions as ``system`` when there are any, and the ``effort`` — the one the step wrote, or
+    the model's own, so that no call leaves with the vendor's default (M14.8, ADR 0086 §3). No
     ``temperature`` (removed on current models), no ``thinking`` (adaptive is what omitting it
     gives), no tools, no streaming, no caching: v0.1 asks a model to complete a text.
     """
@@ -73,9 +74,8 @@ def build_payload(
             request.parameters.get(MAX_OUTPUT_TOKENS), model, default_output_tokens
         ),
         "messages": [{"role": "user", "content": request.input}],
+        "output_config": {"effort": _effort(request.parameters.get(EFFORT, model.effort), model)},
     }
     if request.instructions is not None:
         payload["system"] = request.instructions
-    if EFFORT in request.parameters:
-        payload["output_config"] = {"effort": _effort(request.parameters[EFFORT], model)}
     return payload

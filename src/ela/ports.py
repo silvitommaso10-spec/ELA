@@ -27,12 +27,13 @@ comparison in ``tests/contracts/test_protocols.py`` covers what ``isinstance`` c
 from __future__ import annotations
 
 import dataclasses
-from collections.abc import AsyncIterator, Awaitable, Callable, Mapping, Sequence
+import re
+from collections.abc import AsyncIterator, Awaitable, Callable, Collection, Mapping, Sequence
 from dataclasses import dataclass
 from datetime import datetime
 from decimal import Decimal
 from enum import StrEnum
-from typing import Final, Protocol, runtime_checkable
+from typing import Final, NamedTuple, Protocol, runtime_checkable
 from uuid import UUID
 
 from ela.domain import (
@@ -61,15 +62,27 @@ from ela.domain import (
     ExecutionStatus,
     JsonMapping,
     JsonValue,
+    LegEnded,
+    LegTrade,
     ModelRoute,
     PermissionDecision,
+    Picture,
     PlanAuthor,
+    PlanWindow,
     PowerSource,
     ProbeFamily,
+    Project,
+    ProjectEvent,
+    ProjectId,
+    ProjectPlan,
+    ProjectStage,
     ProviderRequest,
     ProviderResult,
     ProviderStatus,
     ProviderUsage,
+    Question,
+    QuestionCause,
+    QuestionId,
     RawCapture,
     RawObservation,
     RawRecognition,
@@ -77,6 +90,7 @@ from ela.domain import (
     RawTranscript,
     Reservation,
     RiskLevel,
+    SessionChoice,
     SessionCover,
     StepId,
     Task,
@@ -85,6 +99,7 @@ from ela.domain import (
     TaskPlan,
     TaskState,
     TaskStep,
+    TestsRan,
     WorstCase,
     amount,
 )
@@ -94,6 +109,7 @@ __all__ = [
     "ANSWERS",
     "AccountBrowser",
     "AgentSession",
+    "Agreed",
     "AlreadyExistsError",
     "AnotherPage",
     "ApprovalAlreadyAnsweredError",
@@ -101,6 +117,7 @@ __all__ = [
     "ApprovalNotAnswerableError",
     "ApprovalOutOfReachError",
     "ApprovalStore",
+    "AskedQuestion",
     "AssignmentExpiredError",
     "AssignmentHeldElsewhereError",
     "AssignmentNodeBusyError",
@@ -116,6 +133,8 @@ __all__ = [
     "AuthorizationRevokedError",
     "AuthorizationStore",
     "AuthorizingGuardianPort",
+    "BATTERY_LOW",
+    "BRANCH_MOVED",
     "BROWSER_EXPECT_VISIBLE",
     "BROWSER_LOGIN_FORM_GONE",
     "Bell",
@@ -125,18 +144,24 @@ __all__ = [
     "BrowserNotInstalled",
     "BrowserStopped",
     "BrowserUnsupported",
+    "CHROME_CHANGED",
     "CONTINUES",
+    "COPY_NOT_MADE",
     "CallRequest",
     "CapabilityRegistryPort",
     "Captured",
     "Clock",
+    "CodeHost",
     "Command",
     "CommandLauncher",
+    "CoreUnanswered",
+    "DISK_FULL",
     "DOWNLOAD_GESTURE",
     "DeviceRegistryPort",
     "DeviceRevokedError",
     "DownloadNotStarted",
     "Downloaded",
+    "ELA_ITSELF",
     "ENVELOPE",
     "Ending",
     "EnrollmentConsumedError",
@@ -145,9 +170,18 @@ __all__ = [
     "EnrollmentRoleError",
     "EnrollmentStore",
     "ExecutionResultStore",
+    "FENCE_NOT_HELD",
+    "FIRST_GESTURE",
+    "FOLDER_CHANGED",
+    "FROM_OUTSIDE",
     "Field",
+    "FileDiff",
     "FormField",
     "Forwarded",
+    "FoundFolder",
+    "GITHUB_BUSY",
+    "GITHUB_KEY",
+    "GITHUB_REFUSED",
     "GUIDED_CACHE",
     "GUIDED_CAP_BELOW_ONE_CALL",
     "GUIDED_COST",
@@ -176,6 +210,11 @@ __all__ = [
     "IdGenerator",
     "IdentityConflictError",
     "Invocation",
+    "KILLED",
+    "KILLED_NAME",
+    "KeepsQuestion",
+    "LATER_GESTURE",
+    "LIMITS_REACHED",
     "LISTEN_DENIED_BY_SYSTEM",
     "LISTEN_DISABLED",
     "LISTEN_ERROR_CODES",
@@ -188,31 +227,49 @@ __all__ = [
     "LISTEN_TRANSCRIPTION_FAILED",
     "LISTEN_TRANSCRIPTION_UNAVAILABLE",
     "LISTEN_UNSUPPORTED",
+    "LOGIN_EXPIRED",
     "LOGIN_FORM",
     "LOGIN_FORM_AMBIGUOUS",
     "LOGIN_FORM_NOT_FOUND",
     "LOGIN_TOOL",
     "Landed",
     "LeftSite",
+    "LegEnd",
     "ListeningPort",
     "LocalBeat",
+    "MODEL_GONE",
     "ModelGateway",
     "ModelProvider",
     "ModelRouterPort",
+    "NAMES_TAKEN",
     "NAVIGATION",
+    "NODE_NUMBERS",
+    "NODE_UNANSWERED",
+    "NOT_ANSWERED",
+    "NOT_CLOSED",
     "NOT_HELD",
+    "NOT_ON_SUBSCRIPTION",
+    "NO_FENCE",
     "NO_LOGIN_FORM",
+    "NO_NETWORK",
+    "NO_PAGE_TO_CONTINUE",
+    "NO_SITES",
     "NoWindow",
     "NotAllowedError",
     "NotFoundError",
     "Opened",
     "OpenedSession",
+    "PLAN_UNKNOWN",
     "PROFILE_PROCESS",
     "PROFILE_STEP",
     "PROFILE_TASK",
     "PROFILE_WINDOW",
+    "PROJECT_CODES",
+    "PROJECT_NOT_NOW",
+    "PROJECT_UNREADABLE",
     "PROVIDER_AUTHENTICATION_ERROR",
     "PROVIDER_BAD_REQUEST",
+    "PROVIDER_BUSY",
     "PROVIDER_ERROR_CODES",
     "PROVIDER_MALFORMED_RESPONSE",
     "PROVIDER_NO_OUTPUT",
@@ -231,18 +288,40 @@ __all__ = [
     "PageGone",
     "PerceptionProbe",
     "PermissionGuardianPort",
+    "Pictured",
+    "PlanModel",
     "PortError",
     "ProfileBusy",
     "ProfileUndeclared",
     "ProfileUnsafe",
+    "ProjectLeg",
+    "ProjectSession",
+    "ProjectStore",
+    "ProjectUnreadableError",
+    "ProjectWork",
     "Prospect",
     "ProviderRegistryPort",
+    "QUESTION",
+    "QUESTIONS",
+    "QUESTION_NOT_KEPT",
+    "QuestionAlreadyAnsweredError",
+    "QuestionStore",
+    "QuestionWaitsNoMoreError",
+    "RECORD_GONE",
     "ROUTING_EMPTY_ROUTES",
     "ROUTING_ERROR_CODES",
     "ROUTING_UNKNOWN_PROVIDER",
     "ROUTING_UNKNOWN_TASK_TYPE",
     "Ran",
+    "RemotePull",
+    "RemoteRepository",
+    "RemoteRun",
     "RoutingError",
+    "SENDING_CHANGED",
+    "SESSION_BROKE",
+    "SESSION_SILENT",
+    "SESSION_STOPPED",
+    "SLOWEST_QUESTION_MS",
     "SPEECH_AUTHENTICATION_ERROR",
     "SPEECH_ERROR_CODES",
     "SPEECH_MALFORMED_RESPONSE",
@@ -262,8 +341,10 @@ __all__ = [
     "SPEECH_UNREACHABLE",
     "SPENDING_OVER_RESERVATION",
     "STARTED_ID",
+    "STOPPING_HEADER",
     "ScreenCapturePort",
     "Secret",
+    "Sending",
     "SessionEnd",
     "SessionGestures",
     "SessionHandle",
@@ -271,18 +352,31 @@ __all__ = [
     "SessionPlan",
     "SessionTally",
     "SessionTool",
+    "ShortAnswer",
     "ShownEntry",
     "SiteUnreachable",
     "SpeechPort",
+    "Starts",
     "StopPoint",
+    "THE_CORE",
+    "TYPE_NAME_MOST",
+    "TakenWork",
     "Target",
     "TaskPages",
     "TaskRepository",
     "TaskStop",
     "TextRecognitionPort",
+    "ToSend",
     "ToolPort",
     "ToolRegistryPort",
     "ToolStopped",
+    "UNANSWERED_BEFORE",
+    "UNANSWERED_STATUS",
+    "UNANSWERED_TIMEOUT",
+    "UNANSWERED_TRANSPORT",
+    "UNANSWERED_WHYS",
+    "UNNAMED",
+    "Unanswered",
     "VAULT_LOCKED",
     "VAULT_UNAUTHENTICATED",
     "VAULT_UNLOCKED",
@@ -297,16 +391,24 @@ __all__ = [
     "VaultNotOpen",
     "VaultTaken",
     "VaultTimeout",
+    "Verdict",
     "VerifierPort",
     "VerifierRegistryPort",
     "Visit",
+    "WAITED_MOST_MS",
+    "WORK_REFUSED",
+    "WORK_REWRITTEN",
     "WaitingPage",
     "WireCode",
+    "WorkSeen",
+    "Workflow",
     "at_a_site",
     "audited_numbers",
     "check_answer",
     "check_limit",
     "check_verifiable",
+    "killed_counted",
+    "killed_of",
     "named",
     "tried",
 ]
@@ -369,6 +471,9 @@ class WireCode(StrEnum):
     """The window where the user signs in by hand was not opened (M13.9, ADR 0063 §8): the tools'
     own code is the first word of the message — what a step with the profile would be refused
     with before its question."""
+    PROJECT_REFUSED = "project.refused"
+    """What was asked of a project cannot be done, or not now (M14.7, ADR 0084 §7): the code of why
+    is the first word of the message, as for ``vault.refused``."""
     UNAUTHORIZED = "unauthorized"
     """Every refusal of the middleware, whatever the reason was (ADR 0023 §7, ADR 0037 §13)."""
 
@@ -380,6 +485,65 @@ class WireCode(StrEnum):
 
 class PortError(Exception):
     """Base class of every error a port may raise, so a caller can catch them in one clause."""
+
+
+UNANSWERED_TIMEOUT: Final = "timeout"
+"""Why a question had no answer: none within the time of a question (M13.11, 340; ADR 0080)."""
+UNANSWERED_TRANSPORT: Final = "transport"
+"""Why a question had no answer: the transport failed — with the name of its type."""
+UNANSWERED_STATUS: Final = "status"
+"""Why a question had no answer: an answer that cannot be read as one — with its status."""
+UNANSWERED_WHYS: Final = frozenset({UNANSWERED_TIMEOUT, UNANSWERED_TRANSPORT, UNANSWERED_STATUS})
+"""**The closed vocabulary of why** (M13.11, 340): until 2026-12-15 the node knew it and threw it
+away, and the step of the proof that failed said nothing of its 5,951 s."""
+WAITED_MOST_MS: Final = 600_000
+"""The longest wait of a question the Core takes, in milliseconds: a bound on a number another
+machine writes, far above the time of a question (``QUESTION_SECONDS`` of the node)."""
+TYPE_NAME_MOST: Final = 64
+"""The longest name of a type the Core takes: the name of an exception's type, never its message."""
+
+
+class Unanswered(NamedTuple):
+    """**Why a question of a node had no answer, before what, and how long it waited** (M13.11,
+    340; ADR 0080): a word of :data:`UNANSWERED_WHYS`; the point or the gesture it was asked before,
+    in the tool's words (:data:`UNANSWERED_BEFORE`); the milliseconds from the question to its end;
+    and, for ``transport``, the name of the type of the failure, for ``status``, the status of the
+    answer. **Nothing of the user's**: a word, a name of a type, integers."""
+
+    why: str
+    before: str
+    waited_ms: int
+    transport: str | None = None
+    status: int | None = None
+
+    def as_json(self) -> dict[str, JsonValue]:
+        """The details as the envelope carries them and ``error.details`` keeps them: the two
+        that do not apply are absent, not ``null``."""
+        said: dict[str, JsonValue] = {
+            "why": self.why,
+            "before": self.before,
+            "waited_ms": self.waited_ms,
+        }
+        if self.transport is not None:
+            said["transport"] = self.transport
+        if self.status is not None:
+            said["status"] = self.status
+        return said
+
+
+class CoreUnanswered(PortError):
+    """**The question of a node had no answer that can be read as a yes** (M13.11, the stop; 301
+    (c), (d); ADR 0080): no answer in time, a failure of the transport, a ``5xx``; or an answer of
+    the Core that the work is no longer the node's — ``404``, ``410``, ``401`` —, or of another
+    shape. **Not** :class:`ToolStopped`: the tool does not pass its point, and the step says so
+    with its own code, :data:`NODE_UNANSWERED`.
+
+    ***Since 2026-12-15*** (340): ``asked`` says why, before what and how long — :class:`Unanswered`
+    —, for the envelope and the node's line; ``None`` where nobody measured it."""
+
+    def __init__(self, message: str, asked: Unanswered | None = None) -> None:
+        super().__init__(message)
+        self.asked = asked
 
 
 def named(key: object) -> str:
@@ -585,10 +749,14 @@ class ApprovalOutOfReachError(ApprovalNotAnswerableError):
     "too late": the content of the task is above what the user allowed this identity to receive,
     so the page did not show it — and one does not approve what one cannot see (§30). The answer
     is not refused to the **user**, who has it at the Mac: it is refused to this bearer.
+
+    Or the page showed it, and it is for the Mac all the same: no policy of theirs would be
+    ``enough`` for what it sends (M14.7, ADR 0085 §2).
     """
 
-    def __init__(self, approval_id: ApprovalId) -> None:
-        super().__init__(approval_id, "its content stays on the Mac: answer it from there")
+    def __init__(self, approval_id: ApprovalId, *, enough: bool = True) -> None:
+        why = "its content stays on the Mac" if enough else "no policy is enough for what it sends"
+        super().__init__(approval_id, f"{why}: answer it from there")
 
 
 class IdentityConflictError(PortError):
@@ -823,7 +991,9 @@ class TaskRepository(Protocol):
         ``ValueError`` in every implementation (review M2.1), never an empty result.
         """
 
-    async def count(self, *, states: frozenset[TaskState] | None = None) -> Mapping[TaskState, int]:
+    async def count(
+        self, *, states: frozenset[TaskState] | None = None, apart: frozenset[TaskId] = frozenset()
+    ) -> Mapping[TaskState, int]:
         """How many tasks there are in each state, without bringing the tasks back (M8.3).
 
         One entry per state that has **at least one** task, never an entry at zero: the answer
@@ -832,12 +1002,21 @@ class TaskRepository(Protocol):
         is a question about no state at all — it answers with an empty mapping, which is the one
         case where ``frozenset()`` and ``None`` do not mean the same thing.
 
+        ``apart`` leaves out those tasks **and their children** (M14.7, ADR 0084 §9): the work of a
+        project the user closed to their phone is not in what the phone counts.
+
         No ``limit``: counting the first N of something is not a count. The reason this exists is
         that ``GET /diagnostics`` used to count ten tasks by loading ten, and would have loaded
         ten thousand (review of M8.1).
         """
 
-    async def finished(self, *, states: frozenset[TaskState], limit: int) -> tuple[Task, ...]:
+    async def finished(
+        self,
+        *,
+        states: frozenset[TaskState],
+        limit: int,
+        apart: frozenset[TaskId] = frozenset(),
+    ) -> tuple[Task, ...]:
         """Stored tasks in ``states``, the last to finish first, ``limit`` of them (M17.2b).
 
         The question the homes ask — «the last N outcomes» — and a member of its own for the reason
@@ -853,7 +1032,8 @@ class TaskRepository(Protocol):
         for ``tasks`` and ``count``. ``limit`` is required and at least 1, else ``ValueError``: its
         only caller always passes one, and ``None`` would be a branch nobody produces. How many
         there are in all is :meth:`count` — the question a list that cuts must be able to answer
-        without loading what it cut.
+        without loading what it cut. ``apart`` is the one of :meth:`count`, applied before
+        ``limit``: a list that left them out after would be shorter than it says.
         """
 
     async def due(
@@ -1083,9 +1263,9 @@ class Bell(Protocol):
     The twenty-sixth port, and the only one whose effect is **on a phone**: everything else ELA
     does lands where somebody has to go and look. A bell is not a letter — it says that something
     waits, never what it is — and the vocabulary is closed **by the shape of this port**: one
-    method per thing that can ring, and today one method. An enum with a single member would
-    invite a second voice with no writer; a method obliges every future event to arrive with its
-    own caller and its own decision (the review of 2026-09-19).
+    method per thing that can ring. An enum would invite a voice with no writer; a method obliges
+    every event to arrive with its own caller and its own decision (the review of 2026-09-19), as
+    the three of the projects did (M14.7).
 
     **No parameter is a string**, and that is the guarantee rather than a promise: ``risk`` comes
     from the catalogue, so nothing of the user's content can be passed in, and ``mypy --strict``
@@ -1113,6 +1293,16 @@ class Bell(Protocol):
         Never raises: a network that is not there, a provider that says no and a timeout all come
         back as ``False``.
         """
+
+    async def stage_finished(self) -> bool:
+        """Ring because a stage of a project is finished (M14.7, ADR 0084 §10): which project is
+        nowhere in it, and there is no parameter to say it with. As above, it never raises."""
+
+    async def project_waits_for_you(self) -> bool:
+        """Ring because a project does not go on without the user. The same."""
+
+    async def project_on_hold(self) -> bool:
+        """Ring because a project waits for something that is not the user. The same."""
 
 
 @runtime_checkable
@@ -1294,6 +1484,18 @@ class ApprovalStore(Protocol):
         fact, as for ``consume``. The check and the write are one atomic step: of two concurrent
         answers exactly one is recorded."""
 
+
+CHROME_CHANGED: Final = "browser.chrome_changed"
+"""A launch of the installed Chrome, or its protocol, failed on a node **and its version is not
+the one the last step of the browser succeeded with** (M13.11, ADR 0075 §4; answer 274): «Chrome
+changed», with the two versions — not an error like any other. Chrome updates itself; the sandbox
+measured is the version measured, and part E of the measure is run again."""
+
+NO_SITES: Final = "node.no_sites"
+"""A node did not run a read of the browser because its order came without the sites of its
+boundary, or with one that is not a host name (M13.11, ADR 0075 §5; answer 273): the node does not
+read ``ELA_BROWSER_SITES``, and a read with no boundary is a read it does not make. Nothing was
+opened."""
 
 SPENDING_OVER_RESERVATION: Final = "spending.over_reservation"
 """A node did not make a call that spends because its own worst case was more than the Core
@@ -1546,6 +1748,9 @@ class Guided:
     ADR 0077, never ``"no price"``): what the preview of a policy names beside the most a session
     may spend — the limit is on the reservation, and one call reserves this much. The question of
     a session does not show it: it shows the worst case line, which already says «per call»."""
+    with_your_accounts: bool = False
+    """Whether the session's gestures are made in the browser with the user's accounts (M13.11,
+    353): the question then names the machine whose accounts they are, on the Core too."""
 
 
 @dataclass(frozen=True, slots=True)
@@ -1587,12 +1792,73 @@ class Prospect:
     10): by its name and its username masked, in the order of the values asked — the way the
     question of a login shows one. **Never the id**, which is the plan's (ADR 0063 §9). Filled only
     by the «partirebbe» of a login's birth."""
+    beyond: str | None = None
+    """**Why a policy is not enough for this very call** (M14.7, ADR 0085 §4), or ``None``. Read
+    only for a capability whose terms say :attr:`~ela.domain.PolicyTerms.may_be_beyond`: under a
+    policy that covers the call the executor asks all the same, and says this."""
     named: JsonMapping | None = None
     """**What the tool found composing the question, and must use after the yes** (M13.10,
-    ADR 0065): for a login, the id of the entry of the vault the question named. The executor
-    keeps it beside the approval, never shows it, never writes it in the audit, and hands it back
-    to :meth:`ToolPort.execute` with the yes — so the yes stays bound to what the user read, across
-    a restart too, and no tool remembers anything between the question and the yes."""
+    ADR 0065): for a login, the id of the entry of the vault the question named; for an upload,
+    the size and the digest of the file (M13.13, ADR 0066 §6); for a guided session, its model
+    (M4.3b, ADR 0090 §3); for what goes to GitHub, everything the question said of it
+    (:meth:`Sending.bound`; M14.7, ADR 0085 §4). The executor keeps it beside the approval, never
+    shows it, never writes it in the audit, and hands it back to :meth:`ToolPort.execute` with the
+    yes — so the yes stays bound to what the user read, across a restart too, and no tool remembers
+    anything between the question and the yes."""
+
+
+KILLED: Final = "killed"
+"""The key of a result's output that says **what the closings of the step's opening killed**
+(M13.11, ADR 0075 §7): the names of the processes, each with how many — never a command line nor a
+path. Present only when something was killed."""
+KILLED_NAME: Final = r"[\w .()+-]{1,64}"
+"""**The grammar of a name that may be said killed**: letters, digits, the space, the dot, the
+parentheses, the plus and the hyphen, at most 64 — the names of a browser's processes on the three
+systems. A name outside it is said ``unnamed``."""
+UNNAMED: Final = "unnamed"
+
+
+def killed_counted(names: Sequence[str]) -> dict[str, int]:
+    """The names of what was killed, each once with how many, in the grammar of
+    :data:`KILLED_NAME` — a name outside it counted as :data:`UNNAMED`: what a tool writes under
+    :data:`KILLED` (M13.11, ADR 0075 §7)."""
+    counts: dict[str, int] = {}
+    for name in names:
+        shown = name if re.fullmatch(KILLED_NAME, name) else UNNAMED
+        counts[shown] = counts.get(shown, 0) + 1
+    return dict(sorted(counts.items()))
+
+
+def killed_of(output: JsonMapping) -> dict[str, int]:
+    """**What a result says was killed**, read with its grammar (M13.11, ADR 0075 §7): a mapping of
+    at most 64 names of :data:`KILLED_NAME`, each with a whole count of at least one — ``{}`` when
+    the key is not there. Anything else is a :class:`ValueError` that names what is wrong and never
+    a value: at a node's delivery it is a ``422``, as for :func:`audited_numbers`."""
+    found = output.get(KILLED)
+    if found is None:
+        return {}
+    if not isinstance(found, Mapping) or not 0 < len(found) <= 64:
+        raise ValueError(f"{KILLED!r} is not a mapping of one to 64 names of processes")
+    said: dict[str, int] = {}
+    for name, count in found.items():
+        if not isinstance(name, str) or re.fullmatch(KILLED_NAME, name) is None:
+            raise ValueError(f"a name under {KILLED!r} is not the name of a process")
+        if type(count) is not int or count < 1:
+            raise ValueError(f"a count under {KILLED!r} is not a whole number of at least one")
+        said[name] = count
+    return said
+
+
+QUESTIONS: Final = "questions"
+"""**How many questions a node asked the Core in one step** (M13.11, 354; ADR 0080 §2): a key of the
+result of a tool that asks, written by the node — never by the tool, which does not count."""
+SLOWEST_QUESTION_MS: Final = "slowest_question_ms"
+"""**How long the slowest of them took**, in whole milliseconds, the lost one among them (M13.11,
+354). Not there for a step that asked none: there is no slowest of nothing."""
+NODE_NUMBERS: Final = frozenset({QUESTIONS, SLOWEST_QUESTION_MS})
+"""**The numbers only a node has** (M13.11, 354; ADR 0080 §2). A tool that asks declares them, and
+on the Core — where nobody asks and nobody measures — **they are absent**: not ``None`` and not
+zero, which would say a measure nobody made."""
 
 
 def audited_numbers(declared: frozenset[str], output: JsonMapping) -> dict[str, JsonValue]:
@@ -1604,6 +1870,10 @@ def audited_numbers(declared: frozenset[str], output: JsonMapping) -> dict[str, 
     **never the value**, which may be the user's content (§57). A boolean is refused although Python
     counts it as an integer: ``True`` in an audit is a word, not a count.
 
+    **The numbers of a node** (:data:`NODE_NUMBERS`; M13.11, 354) are the exception to the ``None``:
+    one that is not there is left out, because on the Core nobody measured it; one that is there is
+    a whole count, never a null nor a negative.
+
     **The one definition** (M13.2, ADR 0047): the executor calls it where a result is born — the
     tool of this machine, and a node's delivery, where a ``ValueError`` is a ``422`` — and where
     ``TOOL_EXECUTED`` is written, and ``tests/architecture/test_terminal_rules.py`` refuses a
@@ -1611,6 +1881,13 @@ def audited_numbers(declared: frozenset[str], output: JsonMapping) -> dict[str, 
     """
     numbers: dict[str, JsonValue] = {}
     for key in sorted(declared):
+        if key in NODE_NUMBERS:
+            if key in output:
+                counted = output[key]
+                if type(counted) is not int or counted < 0:
+                    raise ValueError(f"{key!r} is not a whole count: a node wrote it, and counts")
+                numbers[key] = counted
+            continue
         value: object = output
         for part in key.split("."):
             if value is None:
@@ -1632,7 +1909,30 @@ def audited_numbers(declared: frozenset[str], output: JsonMapping) -> dict[str, 
 
 ENVELOPE: Final = "the envelope"
 """The point of no return of a step placed on a node (M6.3c, ADR 0054 §3): the order goes out as the
-answer to the node's own request, and the stop of a task does not reach the node."""
+answer to the node's own request, and the stop of a task does not reach the node.
+***Since 2026-12-10*** (M13.11, the stop; ADR 0080): for a tool whose half on a node is not
+:data:`QUESTION` — ``fs.write``, ``model.complete``, ``voice.*``: they listen on the node to a stop
+that is never raised."""
+QUESTION: Final = "the question"
+"""**The second half a tool that travels may have** (M13.11, the stop; 301; ADR 0080): on a node the
+tool asks the Core, right before its point, whether its task has ended — :meth:`TaskStop.asked` —,
+and does not pass the point on a yes, on a no answer, or on an answer it cannot read. The tools of
+the browser that travel and have a point: ``browser.read``, ``browser.act`` and the two «with your
+accounts»."""
+NO_PAGE_TO_CONTINUE: Final = "browser.no_page_to_continue"
+"""A step continues, and its task keeps no page on its browser (M13.10, ADR 0065 §3; here since
+M13.11, S4, which the executor fails with it): before the question, where nobody is asked a yes that
+cannot help; and after it — ELA restarted meanwhile, or what the task waited for ran out — with the
+yes spent and nothing done. Not retryable: the page is not coming back, and the plan asks again by
+opening one."""
+STOPPING_HEADER: Final = "ELA-Stopping"
+"""**The sign of a Core that stops** (M13.11, S4; answer 294; ADR 0082): the header of the ``204``
+the long poll gives at ELA's stop — no route of its own. At it a node closes the pages it holds
+between two steps. A Core killed sends none."""
+NODE_UNANSWERED: Final = "node.unanswered"
+"""The code of a step on a node whose question had no answer that can be read as a yes before a
+point (M13.11, the stop; ADR 0080): not a stop — the answer was missing, or the work was no longer
+the node's —, and ``retryable``."""
 
 
 @dataclass(frozen=True, slots=True)
@@ -1645,6 +1945,9 @@ class StopPoint:
     one listening is the executor's, before the grant. ``on_a_node`` is :data:`ENVELOPE` for a tool
     that travels and ``None`` for one that does not: never a promise to listen on a node, because
     the stop does not reach one — for a step on a node, the point is the order sent.
+    ***Since 2026-12-10*** (M13.11, the stop; ADR 0080): **or** :data:`QUESTION`, **for a tool of
+    the browser that travels and has a point**: on a node it asks the Core right before the point,
+    and the stop reaches it there. Derived, never promised: a test holds the predicate.
     """
 
     here: str | None
@@ -1674,6 +1977,16 @@ class TaskStop(Protocol):
         """What completes when the task is stopped: what a launcher races a running program
         against. A sync member that hands out the awaitable, so the port has one mode — a sync
         one, because :meth:`listen` must not yield the loop (ADR 0005 §1)."""
+
+    def asked(self, where: str) -> Awaitable[object]:
+        """**What a tool awaits right before** :meth:`listen` **at** ``where``, **or before**
+        :meth:`is_set` (M13.11, the stop; 301; ADR 0080). A sync member that hands out the wait, as
+        :meth:`stopped`. **On the Core the wait is already done** — the stop is the event the engine
+        raises after the audit — and awaiting it yields nothing. **On a node it is the question**:
+        the stop asks the Core, and on a yes it raises its own event, so :meth:`listen` raises
+        :class:`ToolStopped` as on the Core. Awaited, it raises :class:`CoreUnanswered` when the
+        Core gave no answer that can be read as a yes — a tool does not pass its point then.
+        **No ``await`` of ELA stands between its end and the listening**."""
 
 
 @runtime_checkable
@@ -1755,7 +2068,12 @@ class ToolPort(Protocol):
         somebody stopped being able to say what this one is.
         """
 
-    async def asserted(self, arguments: JsonMapping) -> Prospect:
+    async def asserted(
+        self,
+        arguments: JsonMapping,
+        task: TaskId | None = None,
+        machine: DeviceId | None = None,
+    ) -> Prospect:
         """What this call **asserts**, answered without looking at any machine (M13.3, ADR 0048).
 
         Beside :meth:`prospect`, which looks: for a step placed on a node whose verifier reads the
@@ -1764,6 +2082,11 @@ class ToolPort(Protocol):
         the tool's words — and the node's tool, which is this code, compares that with its own disk
         before acting. Only what needs no disk may refuse here: the shape of the arguments and the
         grammar of the path. A tool that works on no path answers an empty :class:`Prospect`.
+
+        ``task`` and ``machine`` (M13.11, S4; ADR 0082; the adversary after 322, 8 and 13): the task
+        of the step and the node it is placed on — what a call that continues on a page held there
+        names, from the room of the Core, and what a page another task holds on that machine's
+        profile refuses. A tool with no page ignores them.
         """
 
     async def prospect_covered(
@@ -1822,6 +2145,7 @@ class ToolPort(Protocol):
         arguments: JsonMapping,
         stop: TaskStop,
         named: JsonMapping | None = None,
+        sites: tuple[str, ...] | None = None,
     ) -> ExecutionResult:
         """Run the capability under ``decision``; :class:`NotAllowedError` if it does not allow.
 
@@ -1829,7 +2153,12 @@ class ToolPort(Protocol):
         point, and :class:`ToolStopped` leaves the call there, before any effect. ``named`` is
         what :attr:`Prospect.named` said when the question of this call was composed, handed back
         by the executor from the approval that gave the grant (M13.10, ADR 0065) — ``None`` when
-        no question was asked, and on a node, where it never travels."""
+        no question was asked, and on a node, where it never travels.
+
+        ``sites`` is **the boundary of a read, per call, beside the stop** (M13.11, ADR 0075 §5;
+        answer 273): the host names of ``ELA_BROWSER_SITES``, which a node does not read — they
+        arrive in the order of ``browser.read``, and the node hands them here. ``None`` on the Core,
+        where the tool holds the same names from the composition; every other tool ignores it."""
 
 
 @runtime_checkable
@@ -2633,8 +2962,9 @@ class Captured:
 class Ran:
     """What happened to a command: how it ended, its code or its signal, and its two streams.
 
-    ``failure`` is set only for :attr:`Ending.NOT_STARTED`, with the operating system's words —
-    the error's type and message, never an argument.
+    ``failure`` is set for :attr:`Ending.NOT_STARTED`, with the operating system's words — the
+    error's type and message, never an argument — and, in a fence, for a :attr:`Ending.STOPPED`
+    that took too much of the Mac, with ELA's (M14.7, ADR 0084 §8).
     """
 
     ending: Ending
@@ -2676,9 +3006,29 @@ class CommandLauncher(Protocol):
 # --------------------------------------------------------------------------------------
 
 
+THE_CORE: Final = "the Core"
+"""**The name of the Core where ELA says on which machine something is** (M13.11): the page of a
+task (S4, ADR 0082 — ``ela task show`` says «held on the Core»), and, since 2026-12-15, the
+machine of a question «with your accounts» placed on the Core (342): with two profiles, «your
+accounts» are a machine's, and the question names it there too. The words the Core's code writes;
+a surface in another language says it in its own («il Core» in the Command Center)."""
+
+
 NAVIGATION: Final = "the navigation"
 """Where :meth:`Browser.open` listens for the stop of its task: the request of the page leaves after
 it (M6.3c, ADR 0054 §3). ``browser.read``'s point, and only a listening for ``browser.act``."""
+FIRST_GESTURE: Final = "the first gesture"
+"""Where ``browser.act`` listens for the stop of its task: a field filled, or the click (M6.3c).
+Here since 2026-12-15 (340), beside :data:`NAVIGATION`, for :data:`UNANSWERED_BEFORE`."""
+UNANSWERED_BEFORE: Final = frozenset({NAVIGATION, FIRST_GESTURE})
+"""**Before what a question with no answer leaves a tool as it was** (M13.11, 340; ADR 0080): the
+two points the tools that ask are asked before — the navigation, and the first gesture. A question
+before a later gesture is not the form ``unanswered``: the tool ends the step itself, with the
+gestures counted."""
+LATER_GESTURE: Final = r"gesture (?:[2-9]|[1-9][0-9]) of (?:[2-9]|[1-9][0-9])"
+"""**Before what a question may be lost after the first gesture** (M13.11, 354; ADR 0080): the words
+of the tool, «gesture 2 of 3» — a grammar, since a node writes them into ``error.details`` of a
+result: two counts, and never a selector, a value or a site."""
 
 
 class Secret:
@@ -2980,11 +3330,17 @@ class ProfileUnsafe(BrowserError):
 class ProfileBusy(BrowserError):
     """A process already holds the profile, and ELA does not launch a second one on a folder it
     found held: ``by`` is one of :data:`PROFILE_STEP`, :data:`PROFILE_TASK`,
-    :data:`PROFILE_WINDOW` and :data:`PROFILE_PROCESS`. Retryable: what holds it ends."""
+    :data:`PROFILE_WINDOW` and :data:`PROFILE_PROCESS`. Retryable: what holds it ends.
 
-    def __init__(self, by: str) -> None:
-        super().__init__(f"the profile of ELA's browser is held ({by})")
+    ``names`` is **who holds it, by name**, where the system says so (M13.11, S2, 4; ADR 0079): on
+    a Windows node the applications the Restart Manager names on the folder's ``lockfile``; empty
+    where nobody was named."""
+
+    def __init__(self, by: str, names: tuple[str, ...] = ()) -> None:
+        held = f"{by}: {', '.join(names)}" if names else by
+        super().__init__(f"the profile of ELA's browser is held ({held})")
         self.by = by
+        self.names = names
 
 
 @dataclass(frozen=True, slots=True)
@@ -3116,6 +3472,10 @@ class Visit:
     username: str = ""
     """The username of that entry, **masked** as the vault's adapter gives it before a yes; empty
     when the entry has none. The whole username does not leave the adapter."""
+    with_your_accounts: bool = False
+    """Whether the page opens in the browser with the user's accounts (M13.11, 353): said by the
+    tool from the browser it is handed (``_BrowserTool.profile``), never by a list of ids. The
+    question then names the machine whose accounts they are — on the Core, :data:`THE_CORE`."""
 
 
 @runtime_checkable
@@ -3168,7 +3528,13 @@ class Browser(Protocol):
     async def installed(self) -> bool:
         """Whether the browser the lock names is on this machine. No page, no network."""
 
-    async def open(self, address: str, allowed: Callable[[str], bool], stop: TaskStop) -> Opened:
+    async def open(
+        self,
+        address: str,
+        allowed: Callable[[str], bool],
+        stop: TaskStop,
+        opening: str = "",
+    ) -> Opened:
         """Open ``address`` in a new, empty browser; a navigation ``allowed`` refuses is not sent.
 
         **What it returns is said of a page inside its boundary** (M13.4f): the page that was
@@ -3178,9 +3544,20 @@ class Browser(Protocol):
         ``stop`` is listened to **right before the navigation**, as :data:`NAVIGATION` (M6.3c): a
         stopped task leaves the page unopened and the site unvisited.
 
+        ``opening`` is **the name the tool chose for this opening** before calling (M13.11, ADR 0075
+        §7): what the closings of this opening kill — the page closed, looked at by the verifier,
+        an opening that fails or is cancelled — is written under it, and :meth:`killed_under` reads
+        it. Empty: written under nobody's.
+
         :raises BrowserNotInstalled, SiteUnreachable, LeftSite, BrowserStopped, BrowserFailed:
             and :class:`ToolStopped`; nothing stays open behind the exception.
         """
+
+    async def killed_under(self, opening: str) -> tuple[str, ...]:
+        """**What the closings of the opening** ``opening`` **killed**, by the names of the
+        processes — never a command line nor a path —, **and taken away** (M13.11, ADR 0075 §7):
+        the tool that chose the name reads it once, in a ``finally``, cancelled or not; two
+        openings never share it. Empty when nothing was killed."""
 
     async def count(self, page: str, selector: str) -> int:
         """How many elements ``selector`` finds on the page."""
@@ -3400,7 +3777,7 @@ class AccountBrowser(Browser, Protocol):
         """
 
     async def open_shown(
-        self, address: str, allowed: Callable[[str], bool], stop: TaskStop
+        self, address: str, allowed: Callable[[str], bool], stop: TaskStop, opening: str = ""
     ) -> Opened:
         """:meth:`open`, in a browser that **has a window whatever the user's switch says**.
         Everything else is :meth:`open`'s: the boundary, the stop, what it returns and raises.
@@ -3519,8 +3896,8 @@ GUIDED_CAP_BELOW_ONE_CALL: Final = "guided.cap_below_one_call"
 GUIDED_FOLDER_CHANGED: Final = "guided.folder_changed"
 """The session's folder does not hold exactly what ELA wrote, or cannot be prepared."""
 GUIDED_ROUTE_CHANGED: Final = "guided.route_changed"
-"""At the yes the router chose another model than the one the question named: never an effect
-other than the one approved."""
+"""At the yes the router chose another model than the one the question named, or the question handed
+over none (M4.3b, ADR 0090 §3): never an effect other than the one approved."""
 GUIDED_STOPPED: Final = "guided.stopped"
 """The task was stopped while the session ran, and ELA interrupted it: its calls are counted."""
 GUIDED_FAILED: Final = "guided.failed"
@@ -3644,6 +4021,9 @@ class WaitingPage:
     task: TaskId
     profile: bool
     until: datetime | None
+    machine: DeviceId | None = None
+    """**The machine the page is on** (M13.11, S4; ADR 0082): a node, for a page held there between
+    two steps; ``None`` for a page of the Core's own browsers."""
 
 
 @runtime_checkable
@@ -3682,6 +4062,18 @@ class TaskPages(Protocol):
     async def waiting(self) -> tuple[WaitingPage, ...]:
         """Every page kept now, with its task and until when: what ``ela browser status`` and the
         console say, and what a step of another task is refused with."""
+
+    async def place_on(self, task: TaskId, machine: DeviceId) -> str | None:
+        """**Where the page of** ``task`` **held on the node** ``machine`` **is** (M13.11, S4; ADR
+        0082; the adversary after 322, 8): host and path as the node said them at the end of the
+        step that left it — what the question of the step that continues there names, read by
+        :meth:`ToolPort.asserted` —; ``None`` when no page of ``task`` is held on ``machine``."""
+
+    async def expected(self, task: TaskId) -> str | None:
+        """**Where the page a step of** ``task`` **continues on must be** (M13.11, S4; ADR 0082;
+        answer 297): on a node, the place its order carries — what the question showed —, which
+        the step verifies right after the take and before its point; ``None`` where nobody says it,
+        and nothing is verified: on the Core the question names where the page is now."""
 
 
 @dataclass(frozen=True, slots=True)
@@ -3897,3 +4289,722 @@ class AgentSession(Protocol):
         """At start-up, what a crash left: every session's folder deleted, and a session's process
         still running killed first. No session has a right to live then — its gateway went with
         the process that is starting again. Answers how many folders it deleted."""
+
+
+FENCE_NOT_HELD: Final = "project.fence_not_held"
+"""The kernel does not say of a fence what it must, or a folder of the project is not what ELA
+made: no session starts (M14.7, ADR 0083 §2)."""
+NOT_CLOSED: Final = "project.not_closed"
+"""Something of a session is still alive after ELA killed it for as long as it does: no other
+session of that project starts until nothing is."""
+NOT_ON_SUBSCRIPTION: Final = "project.not_on_subscription"
+"""Claude Code did not start on the user's subscription. ELA never goes on with a key."""
+PLAN_UNKNOWN: Final = "project.plan_unknown"
+"""The account has a plan, and it is not one ELA knows: said with the name Claude Code gave it."""
+MODEL_GONE: Final = "project.model_gone"
+"""The model the user chose is not among those of their plan any more: no other is taken."""
+LIMITS_REACHED: Final = "project.limits_reached"
+"""The plan's window is used up: it comes back by itself, at a known time."""
+LOGIN_EXPIRED: Final = "project.login_expired"
+"""There is no login, or the provider does not take it: the user does it again."""
+NO_NETWORK: Final = "project.no_network"
+PROVIDER_BUSY: Final = "project.provider_busy"
+COPY_NOT_MADE: Final = "project.copy_not_made"
+"""The copy of the project could not be made, or its work could not be taken out: it is what
+:meth:`ProjectSession.open` and :meth:`ProjectSession.take_out` say, and a leg where there is no
+copy that was made to the end."""
+QUESTION_NOT_KEPT: Final = "project.question_not_kept"
+"""The session asked, and the question could not be written: the session heard so, and stopped."""
+WORK_REWRITTEN: Final = "project.work_rewritten"
+"""The work does not go on from the last stage that passed its check, or from the start of the
+project when none has: nothing of it is taken (decision 92 of M14.7)."""
+WORK_REFUSED: Final = "project.work_refused"
+"""What the session committed cannot be taken, or cannot be looked at whole: an object git does not
+take, or more than ELA reads. Nothing of it is taken, and the session hears why (M14.7, ADR 0084
+§4)."""
+PROJECT_NOT_NOW: Final = "project.not_now"
+"""The leg a plan asks for is not the one that comes next in the project: nothing began (M14.7, ADR
+0084 §6)."""
+WISH_UNCLEAR: Final = "project.wish_unclear"
+"""What the user asked of the bell is not one precise wish: nothing was written, and ELA asks. It is
+no end of a leg (M14.7, ADR 0084 §10)."""
+NO_FENCE: Final = "project.no_fence"
+"""This machine has no fence to put a session in, or no Claude Code to start in it: no project works
+here (M14.7, ADR 0083 §2)."""
+RECORD_GONE: Final = "project.record_gone"
+"""The record of the session to go on from is not there any more: nothing was said to it."""
+SESSION_BROKE: Final = "project.session_broke"
+"""The session ended without saying it was done, for none of the reasons above."""
+SESSION_STOPPED: Final = "project.stopped"
+"""ELA stopped it: because it was asked to, or because it is closing."""
+SESSION_SILENT: Final = "project.silent"
+"""For an hour the session gave no sign, with nothing of ELA's going on for it: ELA ended it (M14.7,
+ADR 0084 §6)."""
+BATTERY_LOW: Final = "project.battery_low"
+"""The battery is nearly empty and nothing feeds it: ELA put the work away and stopped."""
+DISK_FULL: Final = "project.disk_full"
+"""There is too little room on the disk to work: ELA put the work away and stopped."""
+FROM_OUTSIDE: Final = "project.from_outside"
+"""What was named is an address, and not a folder of this Mac: a project does not begin from
+outside."""
+ELA_ITSELF: Final = "project.ela_itself"
+"""The folder is ELA's own, or a copy of it: ELA does not work on itself."""
+NAMES_TAKEN: Final = "project.names_taken"
+"""The folder has files of its own where ELA would write the goal and the roadmap."""
+FOLDER_CHANGED: Final = "project.folder_changed"
+"""What in the folder speaks to Claude Code is not what the user was shown when they said yes."""
+GITHUB_KEY: Final = "project.github_key"
+"""There is no key for GitHub, or ELA does not use the one there is — its file is open to others,
+its shape is of the old ones that open everything —, or GitHub does not take it (M14.7, ADR 0085
+§3)."""
+GITHUB_REFUSED: Final = "project.github_refused"
+"""GitHub, or a rule of ELA's before it, does not let the work go there: ``message`` says which
+(ADR 0085 §5)."""
+GITHUB_BUSY: Final = "project.github_busy"
+"""GitHub answers that it cannot now: ELA tries again by itself."""
+SENDING_CHANGED: Final = "project.sending_changed"
+"""What would leave is not what the user said yes to: nothing left, and ELA asks again (ADR 0085
+§4)."""
+NOT_ANSWERED: Final = "project.not_answered"
+"""Nobody answered in time what ELA asked about GitHub: it asks again when the user says so."""
+BRANCH_MOVED: Final = "project.branch_moved"
+"""ELA's branch on GitHub is not where ELA left it: nothing is taken from there, nothing is merged
+and nothing is forced (ADR 0085 §6)."""
+PROJECT_UNREADABLE: Final = "project.unreadable"
+"""What happened to a project, or a question of it, is not something this ELA can read: a newer one
+wrote it. It is no end of a leg, because none begins (M14.7, ADR 0084 §7)."""
+PROJECT_CODES: Final = frozenset(
+    {
+        BATTERY_LOW,
+        BRANCH_MOVED,
+        COPY_NOT_MADE,
+        DISK_FULL,
+        ELA_ITSELF,
+        FENCE_NOT_HELD,
+        FOLDER_CHANGED,
+        FROM_OUTSIDE,
+        GITHUB_BUSY,
+        GITHUB_KEY,
+        GITHUB_REFUSED,
+        NOT_ANSWERED,
+        SENDING_CHANGED,
+        LIMITS_REACHED,
+        LOGIN_EXPIRED,
+        MODEL_GONE,
+        NAMES_TAKEN,
+        NOT_CLOSED,
+        NOT_ON_SUBSCRIPTION,
+        NO_FENCE,
+        NO_NETWORK,
+        PLAN_UNKNOWN,
+        PROJECT_NOT_NOW,
+        PROVIDER_BUSY,
+        QUESTION_NOT_KEPT,
+        RECORD_GONE,
+        SESSION_BROKE,
+        SESSION_SILENT,
+        SESSION_STOPPED,
+        WORK_REFUSED,
+        WORK_REWRITTEN,
+    }
+)
+"""Every way the work on a project does not go as it must: a closed list, one word each."""
+
+
+@dataclass(frozen=True, slots=True)
+class ProjectLeg:
+    """One leg of a session that works on a project (M14.7, ADR 0083 §7): what it is told, the
+    model the user chose, and the session it goes on from, if any. ``trade`` says which tools it
+    has; ``managers`` are who may download packages for it, ``kept`` the stages a new roadmap must
+    begin with, ``commit`` what a check is of, and ``pages`` the parts of its stage the user looks
+    at: a session that is done says where they are (ADR 0084 §3, §5).
+
+    **It has no field for a reservation, a key, a token or a gateway** (architecture rule 65): who
+    comes in by this door cannot have one. The session is on the user's own subscription, ELA pays
+    nothing and holds no money for it."""
+
+    project: ProjectId
+    prompt: str
+    instructions: str
+    model: str
+    resume: str | None = None
+    trade: LegTrade = LegTrade.WORK
+    managers: tuple[str, ...] = ()
+    kept: tuple[ProjectStage, ...] = ()
+    commit: str | None = None
+    pages: tuple[str, ...] = ()
+
+
+@dataclass(frozen=True, slots=True)
+class AskedQuestion:
+    """A question as the session asked it, checked and cut to what a :class:`~ela.domain.Question`
+    holds."""
+
+    cause: QuestionCause
+    text: str
+    choices: tuple[str, ...]
+
+
+@dataclass(frozen=True, slots=True)
+class ShortAnswer:
+    """What a session with no tools answered to the one thing it was asked: its words, and what
+    Claude Code declares that it cost."""
+
+    text: str
+    declared_cost: str | None = None
+
+
+KeepsQuestion = Callable[[str, AskedQuestion], Awaitable[None]]
+"""What writes a question where the user will find it, with the name of the session that asked: it
+returns once it is written, and raises if it is not. The session hears nothing before it."""
+
+
+@dataclass(frozen=True, slots=True)
+class Verdict:
+    """What the session that did not write the code says of a stage: yes or no, why, and which of
+    the stages done before it finds broken. A stage it finds broken makes it a no."""
+
+    passed: bool
+    why: str
+    broken: tuple[int, ...] = ()
+
+
+@dataclass(frozen=True, slots=True)
+class LegEnd:
+    """How a leg ended, and what the kernel says is left of it.
+
+    ``error`` is ``None`` when the session ended its turn: by itself, or because it asked and
+    stopped there. ``text`` is the session's last words — content from outside.
+    ``declared_cost`` is what Claude Code says the whole session cost so far: declared, charged to
+    nobody. ``returns_at`` is when a window that is used up comes back.
+
+    What the session handed over with its tools: the ``plan`` it proposed, ``done`` when it says
+    that its stage is finished, with where one ``looks`` and the line that ``serves`` it, the
+    ``choices`` it made by itself, and the ``verdict`` of the one that checks. ``windows`` is where
+    the user's plan stood (M14.7, ADR 0084 §3)."""
+
+    session_id: str | None
+    text: str
+    error: ErrorMetadata | None
+    closed: bool
+    declared_cost: str | None = None
+    returns_at: datetime | None = None
+    plan: ProjectPlan | None = None
+    done: bool = False
+    looks: tuple[str, ...] = ()
+    serves: str | None = None
+    choices: tuple[SessionChoice, ...] = ()
+    verdict: Verdict | None = None
+    windows: tuple[PlanWindow, ...] = ()
+
+
+@dataclass(frozen=True, slots=True)
+class Pictured:
+    """The pictures ELA took of a commit, and each one it could not take, with why; ``serves`` is
+    the line it started there to take them, ``None`` when it started nothing."""
+
+    pictures: tuple[Picture, ...]
+    missing: tuple[str, ...] = ()
+    serves: str | None = None
+
+
+@dataclass(frozen=True, slots=True)
+class TakenWork:
+    """The last commit of a project's copy, taken into ELA's own repository of it."""
+
+    commit: str
+
+
+@dataclass(frozen=True, slots=True)
+class FoundFolder:
+    """A folder of the user's a project may begin from (M14.7, ADR 0084 §2): its last ``commit`` —
+    what is not in one is not copied —, the files in it that speak to Claude Code, and ``seen``,
+    the mark of those files as they are now."""
+
+    commit: str
+    speaks: tuple[str, ...]
+    seen: str
+
+
+@dataclass(frozen=True, slots=True)
+class PlanModel:
+    """A model of the user's plan, in the words of Claude Code; ``first`` is the one it would take
+    by itself."""
+
+    id: str
+    name: str
+    says: str
+    first: bool
+
+
+@dataclass(frozen=True, slots=True)
+class WorkSeen:
+    """What came with the commits after the last one that was checked, read from git and not from
+    what a session says (M14.7, ADR 0084 §4).
+
+    ``plan`` are the two files as the commit has them, each absent if it is not a file there.
+    ``starts`` is what **any** of the new commits touches that something else starts by itself, or
+    that leads out of the project; ``shown`` the texts a session of tomorrow would read as
+    instructions; ``touched`` the files of stages done before that this work changed."""
+
+    plan: Mapping[str, bytes]
+    starts: tuple[str, ...]
+    shown: tuple[str, ...]
+    touched: tuple[str, ...]
+
+
+@dataclass(frozen=True, slots=True)
+class ToSend:
+    """What would leave with a commit, for a repository that has some already (M14.7, ADR 0085 §4),
+    read from ELA's own repository. ``commits`` is how many it has not, and ``yours`` how many of
+    those were there **before ELA began**: ``first`` and ``last`` are the ends of them, and
+    ``which`` stands for every one, so that another list of as many is not taken for this. ``keys``
+    names the commits of yours that carry the shape of a key, in a file, in a name or in their
+    words, and ``with_keys`` the others that do. ``goes_on`` is whether the commit goes on from
+    where the branch is."""
+
+    commits: int
+    yours: int = 0
+    first: str | None = None
+    last: str | None = None
+    which: str = ""
+    keys: tuple[str, ...] = ()
+    with_keys: tuple[str, ...] = ()
+    goes_on: bool = True
+    common: bool = True
+    """Whether one of the commits that are there is of this history too, as far as ELA can see; when
+    none is, ``roots`` are the commits it began from, to ask GitHub about."""
+    roots: tuple[str, ...] = ()
+
+
+@dataclass(frozen=True, slots=True)
+class Sending:
+    """What a leg would do on GitHub, read now: what the question says, and what the yes is bound
+    to (M14.7, ADR 0085 §4). ``does`` is ELA's sentence; ``commits`` how many the repository has
+    not, ``yours`` how many of them were there before ELA began, with the first and the last, and
+    ``which`` for all of them; ``beyond`` why a policy of the user's is not enough for this one."""
+
+    repository: str
+    private: bool
+    branch: str
+    commit: str
+    does: str
+    commits: int = 0
+    yours: int = 0
+    first: str | None = None
+    last: str | None = None
+    which: str = ""
+    beyond: str | None = None
+
+    def bound(self) -> dict[str, JsonValue]:
+        """What the tool finds again after the yes, or it does nothing."""
+        return {
+            "repository": self.repository,
+            "private": self.private,
+            "branch": self.branch,
+            "commit": self.commit,
+            "does": self.does,
+            "yours": self.yours,
+            "first": self.first,
+            "last": self.last,
+            "which": self.which,
+            "beyond": self.beyond,
+        }
+
+
+@dataclass(frozen=True, slots=True)
+class Agreed:
+    """Where a step on GitHub says the work goes, and what the user was asked about it (M14.7, ADR
+    0085 §2, §4): ``said`` is :meth:`Sending.bound` of the question their yes was to, and ``None``
+    when nobody was asked — under a policy of theirs, or for a leg that only reads. ``task`` is the
+    one whose step it is: nothing goes there by a task that is not of the project."""
+
+    repository: str
+    branch: str
+    said: JsonMapping | None = None
+    task: TaskId | None = None
+
+
+class Starts(StrEnum):
+    """Whether something starts by itself, as far as one can say by reading."""
+
+    YES = "yes"
+    PERHAPS = "perhaps"
+    """It depends on which files a commit touches, or ELA cannot read it."""
+    NO = "no"
+
+
+@dataclass(frozen=True, slots=True)
+class Workflow:
+    """A workflow of a commit, and whether GitHub starts it for ELA's branch: at a push of it, and
+    at its pull request. ``secrets`` are the names of the ones it is given."""
+
+    path: str
+    push: Starts
+    pull_request: Starts
+    secrets: tuple[str, ...] = ()
+
+
+@dataclass(frozen=True, slots=True)
+class FileDiff:
+    """What changed in one file. ``text`` obeys no attribute of the project's, and has no character
+    one cannot see; ``left_out`` counts the lines of it that are not here. ``binary`` is ELA's
+    word, from the bytes."""
+
+    path: str
+    added: int
+    removed: int
+    text: str
+    left_out: int = 0
+    binary: bool = False
+
+
+@runtime_checkable
+class ProjectSession(Protocol):
+    """A session of Claude Code that works on a project, on the user's subscription, in the fences
+    of the kernel (§19, §24, §27; M14.7, ADR 0083).
+
+    The door beside :class:`AgentSession`, and nothing of that one: no reservation, no gateway, no
+    key. One thing at a time for a project: the caller holds that, but for :meth:`diff`,
+    :meth:`origin`, :meth:`workflows` and :meth:`running`, which only read and may be asked beside a
+    leg."""
+
+    async def look(self, project: ProjectId, source: str) -> FoundFolder | ErrorMetadata:
+        """Look at a folder of the user's before anything is made of it: only read. Refused when it
+        is an address, ELA's own, or has files where ELA would write its two."""
+
+    async def models(self, project: ProjectId) -> tuple[PlanModel, ...] | ErrorMetadata:
+        """The models of the user's plan, as Claude Code lists them when it starts: no word is said
+        to any of them."""
+
+    async def open(
+        self, project: ProjectId, source: str | None, seen: str | None = None
+    ) -> TakenWork | ErrorMetadata:
+        """Make the copy the session will work in: of ``source``, a repository of this Mac that is
+        only read, or empty. Once: of a copy that is there it says where it began, and nothing
+        changes.
+        :data:`FOLDER_CHANGED` when what speaks to Claude Code in it is not ``seen`` any more."""
+
+    async def write(
+        self, project: ProjectId, files: Mapping[str, bytes], message: str
+    ) -> TakenWork | ErrorMetadata:
+        """Write ``files`` in the copy and commit them, and nothing else that is there."""
+
+    async def work(
+        self, leg: ProjectLeg, keep: KeepsQuestion, named: Callable[[str], Awaitable[None]]
+    ) -> LegEnd:
+        """Run one leg to its end: no process of it is left, or ``closed`` says so. What it asks is
+        given to ``keep`` first, and only then is the session told that it was recorded. ``named``
+        hears the name of the session as soon as there is one."""
+
+    async def ask(self, model: str, instructions: str, prompt: str) -> ShortAnswer | ErrorMetadata:
+        """Say one thing to a new session that has no tools, no project and no copy, and hear its
+        one answer: in the fence of the others, on the same login, and for a short time. What Claude
+        Code wrote of it is deleted when it is over: nobody goes on from it."""
+
+    async def take_out(self, project: ProjectId) -> TakenWork | ErrorMetadata:
+        """The session's last commit, out of the copy and into ELA's own repository: it goes on
+        from the last one that was marked, or it is refused (:data:`WORK_REWRITTEN`)."""
+
+    async def put_away(self, project: ProjectId) -> ErrorMetadata | None:
+        """What is in the copy and in no commit goes into one, beside the branch: the copy and its
+        branch stay as they are, and the session finds them so."""
+
+    async def inspect(self, project: ProjectId, commit: str) -> WorkSeen | ErrorMetadata:
+        """What came with every commit after the last one that was checked, up to ``commit``: read
+        before anything of it is written on the disk as files."""
+
+    async def try_out(
+        self, project: ProjectId, commit: str, commands: Sequence[str]
+    ) -> tuple[TestsRan, ...] | ErrorMetadata:
+        """Run ``commands``, one after another, on a new copy of ``commit`` with a new home, in the
+        fence of the hands; ELA reads how each ended."""
+
+    async def take_pictures(
+        self, project: ProjectId, commit: str, looks: Sequence[str], serves: str | None
+    ) -> Pictured | ErrorMetadata:
+        """Take the pictures of ``looks`` on a new copy of ``commit``, the last work that was taken
+        out: a file of it is opened as a file, with no network at all; what begins with ``/`` is
+        asked of the server that the line ``serves`` starts, in a fence of its own. The browser is
+        an empty one, in another. One that does not come is said, with why."""
+
+    async def picture(self, project: ProjectId, digest: str) -> bytes | None:
+        """The picture with this sha256, or ``None`` when it is not there, or is not itself."""
+
+    async def diff(
+        self, project: ProjectId, commit: str | None = None, *, whole: bool = False
+    ) -> tuple[FileDiff, ...] | ErrorMetadata:
+        """What changed from the last commit that was checked — from the start of the project, with
+        ``whole`` — to ``commit``, or to the last work that was taken out."""
+
+    async def origin(self, project: ProjectId, source: str) -> str | ErrorMetadata | None:
+        """The ``owner/name`` on GitHub that the folder ``source`` calls its origin, or ``None``:
+        only read, and only proposed to the user."""
+
+    async def workflows(
+        self,
+        project: ProjectId,
+        commit: str | None,
+        branch: str,
+        base: str,
+        there: Sequence[Workflow],
+    ) -> tuple[Workflow, ...] | ErrorMetadata:
+        """The workflows of ``commit`` — of the last work there is, with ``None`` — and whether they
+        start for ``branch`` and for its pull request into ``base``, together with the ones
+        ``there``, which ``base`` has."""
+
+    async def to_send(
+        self, project: ProjectId, commit: str, there: Sequence[str], at: str | None
+    ) -> ToSend | ErrorMetadata:
+        """What would leave with ``commit`` — the last that was marked or taken out, or the one the
+        project began from — for a repository that has the commits ``there`` already, and where the
+        branch is ``at``."""
+
+    async def packed(
+        self, project: ProjectId, commit: str, there: Sequence[str]
+    ) -> bytes | ErrorMetadata:
+        """``commit`` and all it needs that a repository with the commits ``there`` has not, as git
+        packs it. **ELA's git makes it, with no network and no key** (ADR 0085 §3). From here on
+        the work goes on from ``commit``: what may have been sent is not written again."""
+
+    async def wait(self, project: ProjectId, seconds: float) -> ErrorMetadata | None:
+        """Let ``seconds`` go by with the Mac awake; :data:`SESSION_STOPPED` when :meth:`stop` came
+        first."""
+
+    async def mark_checked(self, project: ProjectId, commit: str) -> ErrorMetadata | None:
+        """The stage that ends with ``commit``, the last work that was taken out, passed its check:
+        from now on no work that does not go on from it is taken."""
+
+    async def stop(self, project: ProjectId) -> bool:
+        """End every process of this project, whoever started it, and return when what was going —
+        a leg, a copy, the work coming out — is over: nothing of it starts after. Whether nobody is
+        left."""
+
+    async def running(self, project: ProjectId) -> bool:
+        """Whether the kernel knows of a process of this project. Only read."""
+
+    async def login_at(self) -> datetime | None:
+        """When the login of these sessions was last written; ``None`` when there is none. The file
+        is never opened."""
+
+    async def sweep(self) -> tuple[ProjectId, ...]:
+        """At start-up, what a crash left alive: ended. Answers the projects something of which
+        could not be ended."""
+
+    async def forget(self, project: ProjectId) -> int:
+        """Delete what Claude Code wrote of the sessions of this project. Answers how many files
+        there were; the work, and ELA's own repository of it, stay."""
+
+
+@dataclass(frozen=True, slots=True)
+class RemoteRepository:
+    """A repository of GitHub as it is now. ``name`` is as GitHub writes it, and ``key_until`` when
+    the key ELA used is over, where GitHub says it."""
+
+    name: str
+    private: bool
+    default_branch: str
+    key_until: datetime | None = None
+
+
+@dataclass(frozen=True, slots=True)
+class RemotePull:
+    """A pull request: its number, whether it is ``open``, its title and the commit at the end of
+    its branch."""
+
+    number: int
+    open: bool
+    title: str
+    commit: str
+
+
+@dataclass(frozen=True, slots=True)
+class RemoteRun:
+    """One run of a workflow, as GitHub tells it: ``conclusion`` is ``None`` until it is over."""
+
+    id: int
+    workflow: str
+    event: str
+    status: str
+    conclusion: str | None
+
+
+@runtime_checkable
+class CodeHost(Protocol):
+    """GitHub, as ELA uses it (§24, §29; M14.7, ADR 0085): one host, one key, and **nothing here
+    merges, deletes or forces**. A repository is ``owner/name``; a branch is written without what
+    git puts before it. What an error says never holds the key, nor what GitHub answered word for
+    word."""
+
+    async def repository(self, name: str) -> RemoteRepository | ErrorMetadata:
+        """The repository, if the key opens it for writing and it is not archived."""
+
+    async def has(self, name: str, commit: str) -> bool | ErrorMetadata:
+        """Whether the repository knows of ``commit``."""
+
+    async def heads(self, name: str) -> Mapping[str, str] | ErrorMetadata:
+        """Every name of the repository and its commit, as git writes them."""
+
+    async def holds(self, name: str, branch: str, commit: str) -> bool | ErrorMetadata:
+        """Whether ``commit`` is in the history of ``branch``: :meth:`has` says yes also of what
+        only a copy of the repository has."""
+
+    async def push(
+        self, name: str, branch: str, old: str | None, new: str, pack: bytes
+    ) -> ErrorMetadata | None:
+        """Move ``branch`` from ``old`` — from nothing, with ``None`` — to ``new``, and touch no
+        other name. :data:`BRANCH_MOVED` when it is not at ``old`` any more."""
+
+    async def pull(self, name: str, branch: str, base: str) -> RemotePull | ErrorMetadata | None:
+        """The last pull request of ``branch`` into ``base``: the open one, where there is one."""
+
+    async def open_pull(
+        self, name: str, branch: str, base: str, title: str, body: str
+    ) -> RemotePull | ErrorMetadata:
+        """Open the pull request of ``branch`` into ``base``."""
+
+    async def set_words(
+        self, name: str, number: int, title: str, body: str
+    ) -> ErrorMetadata | None:
+        """Write the title and the text of a pull request again, and change nothing else of it."""
+
+    async def workflows(
+        self, name: str, branch: str, base: str
+    ) -> tuple[Workflow, ...] | ErrorMetadata:
+        """The workflows ``base`` has, and whether they start for ``branch`` and for its pull
+        request into it. One that cannot be read may start, and may be given every secret."""
+
+    async def runs(
+        self, name: str, branch: str, commit: str
+    ) -> tuple[RemoteRun, ...] | ErrorMetadata:
+        """The runs of ``commit`` on ``branch``, by a push or by a pull request: of each workflow
+        and event the last one, and none of another commit or of another repository."""
+
+    async def failed(self, name: str, run: int) -> tuple[str, ...] | ErrorMetadata:
+        """The jobs of a run that did not pass, each with the step where it stopped: the names the
+        project gave them."""
+
+
+@runtime_checkable
+class ProjectWork(Protocol):
+    """The room of the projects, as the tools of ``project.*`` see it (M14.7, ADR 0084 §6).
+
+    **What a leg does is not said by who asks for it**: a tool names a project and its own
+    capability, and the room reads from the facts of the project what comes next."""
+
+    async def born(self, task: TaskId, step: StepId, phrase: str, source: str | None) -> ProjectId:
+        """A project from the user's sentence, and from a folder of theirs, if any. Once for a step.
+        Nothing of it goes on before the user chooses the model."""
+
+    async def leg(
+        self,
+        project_id: ProjectId,
+        capability: CapabilityId,
+        stop: TaskStop,
+        yes: Agreed | None = None,
+    ) -> LegEnded | ErrorMetadata:
+        """Run the leg that comes next, to its last fact; or why there is none of ``capability``,
+        and then nothing began. A leg on GitHub has a ``yes``: where the step says it goes, and
+        what the user was asked."""
+
+    async def sending(
+        self, project_id: ProjectId, capability: CapabilityId, yes: Agreed
+    ) -> Sending | ErrorMetadata:
+        """What the leg of ``capability`` that comes next would do on GitHub now, or why it would
+        do nothing: what a question is made of. Nothing leaves by it."""
+
+    async def may_go(self, project_id: ProjectId, yes: Agreed) -> ErrorMetadata | None:
+        """Why no policy of the user's can let the work of a project go where ``yes`` says, if
+        none can: whatever comes next in it."""
+
+    async def written(self, project_id: ProjectId, leg: int | None) -> bool:
+        """Whether the project is kept and, of a ``leg``, whether it has its last fact."""
+
+    async def running(self, project_id: ProjectId) -> bool:
+        """Whether something of the project is still alive."""
+
+
+class QuestionAlreadyAnsweredError(PortError):
+    """A question is answered once, for ever (M14.7, ADR 0083 §9)."""
+
+    def __init__(self, question_id: QuestionId) -> None:
+        super().__init__(f"question {question_id} already has its answer")
+        self.question_id = question_id
+
+
+class QuestionWaitsNoMoreError(PortError):
+    """What was asked has been overtaken: the user asked for another roadmap, or closed the project
+    (M14.7, ADR 0084 §4)."""
+
+    def __init__(self, question_id: QuestionId) -> None:
+        super().__init__(f"question {question_id} waits no more: its project went on without it")
+        self.question_id = question_id
+
+
+class ProjectUnreadableError(PortError):
+    """What happened to a project cannot be read by this ELA (M14.7, ADR 0084 §7). ``why`` is
+    ELA's, and says nothing of what the facts hold."""
+
+    def __init__(self, project_id: ProjectId, why: str) -> None:
+        super().__init__(f"{PROJECT_UNREADABLE}: project {project_id}: {why}")
+        self.project_id = project_id
+        self.why = why
+
+
+@runtime_checkable
+class ProjectStore(Protocol):
+    """The projects and what happened to them (M14.7, ADR 0084 §1).
+
+    A project is added once and never changes; what happens to it is **added after**, a fact at a
+    time, and no fact is ever rewritten or taken away. No method answers with a state: where a
+    project stands is read from its facts, every time, by whoever asks.
+    """
+
+    async def add(self, project: Project) -> None:
+        """Store a project; :class:`AlreadyExistsError` if its id is held."""
+
+    async def get(self, project_id: ProjectId) -> Project:
+        """The project with this id; :class:`NotFoundError` if there is none."""
+
+    async def all(self) -> tuple[Project, ...]:
+        """Every project, oldest first, closed ones too."""
+
+    async def note(self, event: ProjectEvent) -> None:
+        """Add a fact at the end of its project's; :class:`NotFoundError` if there is no such
+        project, :class:`AlreadyExistsError` if the id of the fact is held."""
+
+    async def events(self, project_id: ProjectId) -> tuple[ProjectEvent, ...]:
+        """The facts of this project in the order they were added; none of one that is not there."""
+
+
+@runtime_checkable
+class QuestionStore(Protocol):
+    """Where the questions of the sessions and their answers are kept (M14.7, ADR 0083 §9).
+
+    A question is born open and is answered **once**, by the user, through
+    :meth:`record_answer`: only the module of the API where the user reaches ELA calls it
+    (architecture rule 79). It never expires.
+    """
+
+    async def add(self, question: Question) -> None:
+        """Store an open question; :class:`AlreadyExistsError` if its id is held, ``ValueError`` if
+        it comes with an answer."""
+
+    async def get(self, question_id: QuestionId) -> Question:
+        """The question with this id; :class:`NotFoundError` if there is none."""
+
+    async def open(self) -> tuple[Question, ...]:
+        """Every question without an answer, oldest first."""
+
+    async def of_project(self, project_id: ProjectId) -> tuple[Question, ...]:
+        """Every question of a project, answered or not, oldest first."""
+
+    async def record_answer(
+        self, question_id: QuestionId, *, answer: str, answered_by: str, now: datetime
+    ) -> Question:
+        """Record the answer. :class:`NotFoundError` if there is no such question,
+        :class:`QuestionAlreadyAnsweredError` if it has one: two answers at once, one is kept."""
+
+    async def mark_heard(self, heard: Collection[QuestionId], *, now: datetime) -> None:
+        """The answers to these questions were heard by their session, and to no other: one given
+        since is still to be told. One that has no answer, or was marked before, stays as it is."""

@@ -377,7 +377,7 @@ def test_a_cost_the_low_tier_gives_on_the_call_s_tokens_passes() -> None:
     ("found", "said"),
     [
         (None, "non ha una chiamata"),
-        ({"output": {"model": "claude-opus-5-5"}, "usage": {}}, "non ha una fascia bassa"),
+        ({"output": {"model": "claude-opus-5-6"}, "usage": {}}, "non ha una fascia bassa"),
         ({"output": {"model": HAIKU_5_5}, "usage": {"input_tokens": None}}, "non ha i token"),
         (cheap_call(tokens_in=100_001), "sopra la fascia bassa"),
         (cheap_call(cost="0.5"), "la fascia bassa dà"),

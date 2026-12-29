@@ -54,7 +54,13 @@ from ela.domain import (
     PolicyBounds,
     PowerSource,
     PrivacyLevel,
+    Project,
+    ProjectEvent,
+    ProjectId,
     ProviderUsage,
+    Question,
+    QuestionCause,
+    QuestionId,
     StepId,
     Task,
     TaskEvent,
@@ -74,6 +80,9 @@ from ela.infrastructure.persistence.orm import (
     DeviceRow,
     EnrollmentRow,
     ExecutionResultRow,
+    ProjectEventRow,
+    ProjectRow,
+    QuestionRow,
     TaskEventRow,
     TaskPlanRow,
     TaskRow,
@@ -95,6 +104,12 @@ __all__ = [
     "event_to_row",
     "plan_to_row",
     "plan_values",
+    "project_event_to_row",
+    "project_event_values",
+    "project_to_row",
+    "project_values",
+    "question_to_row",
+    "question_values",
     "result_to_row",
     "result_values",
     "row_to_approval",
@@ -105,6 +120,9 @@ __all__ = [
     "row_to_enrollment",
     "row_to_event",
     "row_to_plan",
+    "row_to_project",
+    "row_to_project_event",
+    "row_to_question",
     "row_to_result",
     "row_to_task",
     "task_to_row",
@@ -332,6 +350,101 @@ def row_to_approval(row: ApprovalRow) -> Approval:
         responded_by=row.responded_by,
         expires_at=row.expires_at,
         metadata=row.metadata_,
+    )
+
+
+# --------------------------------------------------------------------------------------
+# Project
+# --------------------------------------------------------------------------------------
+
+
+def project_values(project: Project) -> dict[str, Any]:
+    """Column values of a project: all of it, because nothing of it ever changes."""
+    return {
+        "id": project.id,
+        "created_at": project.created_at,
+        "phrase": project.phrase,
+        "source": project.source,
+        "task_id": project.task_id,
+    }
+
+
+def project_to_row(project: Project) -> ProjectRow:
+    return ProjectRow(**project_values(project))
+
+
+def row_to_project(row: ProjectRow) -> Project:
+    return Project(
+        id=ProjectId(row.id),
+        created_at=row.created_at,
+        phrase=row.phrase,
+        source=row.source,
+        task_id=TaskId(row.task_id),
+    )
+
+
+def project_event_values(event: ProjectEvent) -> dict[str, Any]:
+    """Column values of a fact: the fact itself is one document."""
+    return {
+        "id": event.id,
+        "project_id": event.project_id,
+        "at": event.at,
+        "fact": event.fact.model_dump(mode="json"),
+    }
+
+
+def project_event_to_row(event: ProjectEvent) -> ProjectEventRow:
+    return ProjectEventRow(**project_event_values(event))
+
+
+def row_to_project_event(row: ProjectEventRow) -> ProjectEvent:
+    """The document is read by the domain, which refuses one that is no fact of a project."""
+    return ProjectEvent.model_validate(
+        {"id": row.id, "project_id": row.project_id, "at": row.at, "fact": row.fact}
+    )
+
+
+# --------------------------------------------------------------------------------------
+# Question
+# --------------------------------------------------------------------------------------
+
+
+def question_values(question: Question) -> dict[str, Any]:
+    """Column values of a question of a session, answered or not."""
+    return {
+        "id": question.id,
+        "created_at": question.created_at,
+        "project_id": question.project_id,
+        "session_id": question.session_id,
+        "model": question.model,
+        "cause": question.cause.value,
+        "text": question.text,
+        "choices": list(question.choices),
+        "answer": question.answer,
+        "answered_at": question.answered_at,
+        "answered_by": question.answered_by,
+        "heard_at": question.heard_at,
+    }
+
+
+def question_to_row(question: Question) -> QuestionRow:
+    return QuestionRow(**question_values(question))
+
+
+def row_to_question(row: QuestionRow) -> Question:
+    return Question(
+        id=QuestionId(row.id),
+        created_at=row.created_at,
+        project_id=ProjectId(row.project_id),
+        session_id=row.session_id,
+        model=row.model,
+        cause=QuestionCause(row.cause),
+        text=row.text,
+        choices=tuple(row.choices),
+        answer=row.answer,
+        answered_at=row.answered_at,
+        answered_by=row.answered_by,
+        heard_at=row.heard_at,
     )
 
 

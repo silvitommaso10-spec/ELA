@@ -22,9 +22,10 @@ TITLE = "ELA"
 FORBIDDEN = frozenset({"script", "base", "iframe", "object", "embed"})
 """What a page of ELA never contains: the first of the two defences of «niente JavaScript»."""
 API = Path(pages.__file__).parent
-SHARED_COMPOSERS = ("pages.py", "security.py", "app.py")
+SHARED_COMPOSERS = ("pages.py", "security.py", "app.py", "project_parts.py")
 """Every module that fills a template for **all** surfaces: the composer itself, the middleware's
-refusals, and the error handler that turns a failure into a page under a prefix."""
+refusals, the error handler that turns a failure into a page under a prefix, and the parts of the
+pages of a project."""
 
 
 def templates(surface: str) -> dict[str, str]:
@@ -35,9 +36,9 @@ def templates(surface: str) -> dict[str, str]:
     return found
 
 
-def composers(page_module: str) -> tuple[Path, ...]:
+def composers(*page_modules: str) -> tuple[Path, ...]:
     """Which modules fill this surface's templates: the shared ones, and its own pages."""
-    return (*(API / name for name in SHARED_COMPOSERS), API / page_module)
+    return tuple(API / name for name in (*SHARED_COMPOSERS, *page_modules))
 
 
 def filled(modules: tuple[Path, ...]) -> set[str]:

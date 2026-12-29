@@ -26,6 +26,10 @@ Le regole di ciò che sta in `apps/` non camminano Python: vivono nei test della
 | Ogni fessura è un nome minuscolo che il compositore sa vedere | `tests/command_center/test_templates.py` |
 | `capabilities.txt` è byte per byte ciò che il generatore produce, e una capability nuova fa fallire | `tests/command_center/test_capabilities.py` |
 | Questo README nomina ogni test della cartella, e nessun altro | `tests/command_center/test_documents.py` |
+| Una foto di un progetto è servita solo se quel progetto la nomina, e solo la pagina che ne ha può mostrare immagini (M14.7, ADR 0084 §9) | `tests/api/test_console_projects.py` |
+| Le parole di un progetto stanno in una cornice che dice di chi sono, e nessun elemento della pagina viene da loro; il sì e la modifica sono due gesti; ciò che comincia un lavoro si dà dal Mac (M14.7, ADR 0084 §9) | `tests/api/test_console_projects.py` |
+| Verso GitHub la pagina dice prima dove va il lavoro e che cosa partirebbe là; un sì a tutto il lavoro sta sotto il diff che lo mostra, ed è a quel commit; dove ELA offre due strade nessuna delle due è un sì (M14.7, ADR 0085 §1, §6, §9) | `tests/api/test_project_pages_on_github.py` |
+| Una frase che ELA non capisce come un avviso preciso non è scritta, e la pagina chiede quale era; di un avviso si dice com'era con un tocco; che cosa si vuole dalla suoneria si dà dal Mac (M14.7, ADR 0084 §10) | `tests/api/test_project_bell.py` |
 | Ogni pagina risponde con la `Content-Security-Policy` che vieta gli script, e i valori dell'utente arrivano con l'escape | `tests/api/test_console.py` |
 | Il modulo d'arruolamento e la pagina «rifiutata» portano i fogli dentro, in ogni modo in cui ci si arriva; la loro politica ammette solo l'hash del blocco che servono, e non nominano niente da caricare | `tests/api/test_enrolment_page.py` |
 | Niente di chi ha scritto ELA in ciò che ELA installa e serve: nessun host delle reti Tailscale di `TAILNET_RANGES` e nessun percorso assoluto dentro la home di un utente, qui e in `src/` (M9.6, ADR 0056). Il resto della regola di `CLAUDE.md` — un nome, una macchina descritta, una preferenza — è della review | `tests/architecture/test_the_author_is_not_in_the_product.py`, `test_no_tailnet_host_and_no_path_inside_a_home_in_src_and_apps` |
@@ -78,5 +82,8 @@ di eseguirlo.
   «completato» come se non ci fosse niente.
 - **Il Command Center v1 osserva e risponde**: approva, rifiuta e ferma un task. Non ne avvia, non
   mette in pausa, non cambia dispositivo né priorità: quelle rotte non esistono.
+- **Un progetto si comincia, si legge e si ferma da qui** (M14.7, ADR 0084 §9): la pagina `Progetti`. Da una
+  console che non è sul Mac si vede, si risponde e si ferma, e il resto la pagina dice dove si dà. A ciò che
+  andrebbe su GitHub si risponde da lì solo se una policy lo potrebbe coprire (ADR 0085 §2).
 - **Revocare una console** è `ela node revoke <id>`: la pagina successiva è il modulo di
   arruolamento.

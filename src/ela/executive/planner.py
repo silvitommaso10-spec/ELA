@@ -115,12 +115,12 @@ PLANNING: Final = "planning"
 """The key of the planning task among the children of its parent (``child_id``)."""
 
 PLANNING_TASK_TYPE: Final = "planning"
-"""The ``task_type`` of the call: the route of §25 for «pianificazione complessa» (Opus 5.5)."""
+"""The ``task_type`` of the call: the route of §25 for «pianificazione complessa» (Opus 5.6)."""
 
 PLANNING_OUTPUT_TOKENS: Final = 16384
-"""``max_output_tokens`` of the call (decision 14 of the review). Opus 5.5 always thinks, and the
+"""``max_output_tokens`` of the call (decision 14 of the review). Opus 5.6 always thinks, and the
 thinking is inside ``max_tokens``: with the default of 4096 a plan cut short is a call paid for and
-a step of the proof to redo. With ADR 0057's table the worst case of a planning is **4.262144 USD**
+a step of the proof to redo. With ADR 0086's table the worst case of a planning is **4.262144 USD**
 (``tests/executive/test_planner_worst_case.py`` works it out with ``WorstCase``, not by hand)."""
 
 PLANNER_TRUNCATED: Final = "planner.truncated"

@@ -24,8 +24,17 @@ from ela.domain import (
     StepId,
     TaskId,
 )
+from ela.node.client import Reply
+from ela.node.stop import NodeStop
 from ela.permissions import BROWSER_ACT, BROWSER_ACT_AS_YOU, BROWSER_READ, BROWSER_READ_AS_YOU
-from ela.ports import CONTINUES, NAVIGATION, PROFILE_TASK, ProfileBusy, ToolStopped
+from ela.ports import (
+    CONTINUES,
+    NAVIGATION,
+    PROFILE_TASK,
+    CoreUnanswered,
+    ProfileBusy,
+    ToolStopped,
+)
 from ela.testing.fakes import (
     FakeAccountBrowser,
     FakeBrowser,
@@ -46,9 +55,12 @@ from ela.tools.account import (
 from ela.tools.base import ARGUMENTS_INVALID
 from ela.tools.browser import (
     ACTS_ON,
+    FIRST_GESTURE,
     LEFT_SITE,
     LEFT_WHILE_WAITING,
+    MOVED_TO,
     NO_PAGE_TO_CONTINUE,
+    PAGE_MOVED,
     READS_ON,
     BrowserActTool,
     BrowserReadTool,
@@ -318,6 +330,73 @@ async def test_a_read_that_continues_listens_at_its_point_right_before_the_page_
     assert browser.resumed == [] and page in browser.closed
 
 
+@pytest.mark.parametrize("capability", [BROWSER_READ, BROWSER_READ_AS_YOU])
+async def test_a_read_that_continues_asks_before_its_point_and_without_an_answer_reads_nothing(
+    capability: str,
+) -> None:
+    """**On a node the point of a read that continues is asked first** (M13.11, ADR 0080; rule 4 of
+    the review, 333): with no answer from the Core the tool raises, and the page is not resumed —
+    a stop already set before the asking would not tell the asking apart."""
+    browser = browser_for(capability)
+    pages = FakeTaskPages()
+    await kept(browser, pages)
+    stop = FakeStop(unanswered=NAVIGATION)
+
+    with pytest.raises(CoreUnanswered):
+        await tool(capability, browser, pages).execute(decision(capability), READ_ON, stop)
+
+    assert stop.asked_at == [NAVIGATION]
+    assert browser.resumed == []
+
+
+@pytest.mark.parametrize("capability", [BROWSER_ACT, BROWSER_ACT_AS_YOU])
+async def test_an_action_asks_once_before_each_of_its_gestures(capability: str) -> None:
+    """**As many questions as gestures** (M13.11, ADR 0080; rule 5 of the review, 333): three fills
+    and a click, four gestures, four questions — each before its gesture —, for ``browser.act`` and
+    for ``browser.act_as_you``, which takes the sequence from it."""
+    browser = browser_for(capability)
+    pages = FakeTaskPages()
+    await kept(browser, pages)
+    stop = FakeStop()
+    four = {**ACT_ON, "fill": [["#uno", "a"], ["#due", "b"], ["#tre", "c"]]}
+
+    result = await tool(capability, browser, pages).execute(decision(capability), four, stop)
+
+    assert result.error is None, result.error
+    assert stop.asked_at == [FIRST_GESTURE, "gesture 2 of 4", "gesture 3 of 4", "gesture 4 of 4"]
+    assert [selector for selector, _ in browser.fills] + browser.clicks == [
+        "#uno",
+        "#due",
+        "#tre",
+        "#manda",
+    ]
+
+
+@pytest.mark.parametrize("capability", [BROWSER_ACT, BROWSER_ACT_AS_YOU])
+async def test_on_a_node_each_gesture_is_one_question_to_the_core(capability: str) -> None:
+    """The same four gestures with the stop of a node (``NodeStop``): **four questions to the
+    Core**, one renewal each — none skipped once the first point is passed (rule 5 of the review,
+    333)."""
+    browser = browser_for(capability)
+    pages = FakeTaskPages()
+    await kept(browser, pages)
+    questions: list[str] = []
+
+    async def ask() -> Reply:
+        questions.append("renewal")
+        return Reply(200, {"stopped": False})
+
+    four = {**ACT_ON, "fill": [["#uno", "a"], ["#due", "b"], ["#tre", "c"]]}
+
+    result = await tool(capability, browser, pages).execute(
+        decision(capability), four, NodeStop(ask, FIRST_GESTURE)
+    )
+
+    assert result.error is None, result.error
+    assert len(questions) == 4
+    assert len(browser.fills) + len(browser.clicks) == 4
+
+
 @pytest.mark.parametrize("capability", [BROWSER_ACT, BROWSER_ACT_AS_YOU])
 async def test_an_action_that_continues_listens_at_its_first_gesture(capability: str) -> None:
     browser = browser_for(capability)
@@ -520,3 +599,70 @@ async def test_a_page_of_a_task_the_room_no_longer_names_is_still_said_to_end_wi
 
     assert result.error is not None and result.error.code == PROFILE_BUSY
     assert "a page a task keeps between two of its steps holds it" in result.error.message
+
+
+# ----------------------------------------------------------------------------------------
+# On a node: the place of the order, verified at the take (M13.11, S4; ADR 0082; answer 297)
+# ----------------------------------------------------------------------------------------
+
+
+@EVERY
+async def test_on_a_node_a_page_where_the_question_showed_it_is_continued_on(
+    capability: str,
+) -> None:
+    browser = browser_for(capability, FakePage(address="https://sito.example/modulo?chi=io"))
+    pages = FakeTaskPages(expected="sito.example/modulo")
+    await kept(browser, pages)
+
+    result = await tool(capability, browser, pages).execute(
+        decision(capability), CALLS[capability], FakeStop()
+    )
+
+    assert result.error is None or result.error.code != PAGE_MOVED, result.error
+    assert MOVED_TO not in result.output
+
+
+@EVERY
+async def test_on_a_node_a_page_that_moved_is_refused_before_the_point_and_says_where(
+    capability: str,
+) -> None:
+    """The adversary after 322, 2 and 8: refused before the point — nothing done on it, no
+    gesture —, the page closed as every page the step took, and where it is now in the output,
+    never in the sentence."""
+    browser = browser_for(capability, FakePage(address="https://sito.example/altrove?chi=io"))
+    pages = FakeTaskPages(expected="sito.example/modulo")
+    page = await kept(browser, pages)
+
+    result = await tool(capability, browser, pages).execute(
+        decision(capability), CALLS[capability], FakeStop()
+    )
+
+    assert result.error is not None and result.error.code == PAGE_MOVED
+    assert result.output[MOVED_TO] == "sito.example/altrove"
+    assert "altrove" not in result.error.message
+    assert page in browser.closed
+    assert browser.fills == [] and browser.clicks == []
+
+
+@EVERY
+async def test_on_a_node_a_page_gone_between_the_take_and_its_look_is_no_page_to_continue(
+    capability: str,
+) -> None:
+    """The page the take gave is gone when the step looks where it is: no page to continue on —
+    nothing done, no gesture, and no ``moved_to``, because nothing says where it went."""
+    browser = browser_for(capability, FakePage(address="https://sito.example/modulo"))
+    pages = FakeTaskPages(expected="sito.example/modulo")
+    await kept(browser, pages)
+
+    async def gone(page: str) -> str | None:
+        return None
+
+    browser.where = gone  # type: ignore[method-assign]
+
+    result = await tool(capability, browser, pages).execute(
+        decision(capability), CALLS[capability], FakeStop()
+    )
+
+    assert result.error is not None and result.error.code == NO_PAGE_TO_CONTINUE
+    assert MOVED_TO not in result.output
+    assert browser.fills == [] and browser.clicks == []

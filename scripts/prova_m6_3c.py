@@ -38,7 +38,6 @@ istante che si misura in centinaia di millisecondi.
 from __future__ import annotations
 
 import argparse
-import contextlib
 import json
 import os
 import platform
@@ -396,9 +395,22 @@ def run(line: str, limit: float | None = None) -> subprocess.CompletedProcess[st
 
 def closed(process: subprocess.Popen[str]) -> None:
     """The group of a command of the guide that ran past its limit, killed, and the command
-    collected: what it had started goes with it, and nothing of it is waited for again."""
-    with contextlib.suppress(ProcessLookupError):
+    collected: what it had started goes with it, and nothing of it is waited for again.
+
+    ***Since 2026-12-15*** (343 of M13.11): **a command that has already finished is not an
+    error.** On a Mac ``killpg`` on the group of a command that ended and was not collected — only
+    a zombie left in it — says ``EPERM``, and after the collection ``ESRCH`` (measured on the Mac:
+    ``.git/m13.11-il-browser-sul-pc-reference/sonde-343/killpg-mac.txt``); on Linux the same
+    ``killpg`` succeeds. On 2026-12-15 the proof of M13.11 died at step 10 so: its ``ela task run``
+    in the background had returned long before the ``finally`` that closed it. An ``EPERM`` for a
+    command still running stays an error."""
+    try:
         os.killpg(process.pid, signal.SIGKILL)
+    except ProcessLookupError:
+        pass
+    except PermissionError:
+        if process.poll() is None:
+            raise
     process.communicate()
 
 

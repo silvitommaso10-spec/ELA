@@ -11,13 +11,16 @@ asks for more time and is told (architecture rule 53).
 from __future__ import annotations
 
 import asyncio
-from collections.abc import Awaitable, Mapping
+import functools
+import re
+import sys
+from collections.abc import Awaitable, Callable, Mapping
 from datetime import datetime
 from typing import Any, Final
 
 import httpx
 
-from ela.composition.node import NodeWorld
+from ela.composition.node import NodeWorld, Ordered
 from ela.domain import (
     CapabilityId,
     ErrorMetadata,
@@ -25,9 +28,10 @@ from ela.domain import (
     ExecutionStatus,
     PermissionDecision,
     ProviderUsage,
+    TaskId,
     WorstCase,
 )
-from ela.node.client import NodeClient
+from ela.node.client import NodeClient, Reply
 from ela.node.errors import (
     REVOKED,
     TWIN,
@@ -37,15 +41,32 @@ from ela.node.errors import (
     NodeRevoked,
     TwinNode,
 )
+from ela.node.stop import NodeStop
+from ela.permissions import BROWSER_READ, SITE_PATTERN
 from ela.ports import (
+    KILLED,
+    LATER_GESTURE,
+    NO_SITES,
+    NODE_UNANSWERED,
+    QUESTION,
     SPENDING_OVER_RESERVATION,
+    UNANSWERED_STATUS,
+    UNANSWERED_TIMEOUT,
+    UNANSWERED_TRANSPORT,
+    CoreUnanswered,
     NotAllowedError,
+    TaskStop,
     ToolPort,
+    ToolStopped,
+    Unanswered,
     VerifierPort,
     WireCode,
+    killed_counted,
+    killed_of,
 )
+from ela.tools import VERIFIED_ON_THE_NODE
 
-__all__ = ["Node", "declaration", "envelope_of", "verdict_of"]
+__all__ = ["Node", "declaration", "envelope_of", "sites_of", "verdict_of"]
 
 RENEW_AT: Final = 0.5
 """How much of the remaining time to let pass before asking for more.
@@ -74,7 +95,11 @@ class _NeverStopped:
 
     The stop of a task does not reach a node, and every tool that travels says so in
     ``stop_point.on_a_node`` — the point of a step on a node is the order sent. Its tools listen
-    to this, and hear nothing: a promise to listen here would be a defence that cannot fire."""
+    to this, and hear nothing: a promise to listen here would be a defence that cannot fire.
+    ***Since 2026-12-10*** (M13.11, the stop; ADR 0080): **for a tool whose half on a node is the
+    envelope** — ``fs.write``, ``model.complete``, ``voice.*`` —, and for a call with no question
+    to ask. A tool whose half is the question gets the node's stop that asks
+    (:class:`~ela.node.stop.NodeStop`)."""
 
     def listen(self, where: str) -> None:
         del where
@@ -85,8 +110,20 @@ class _NeverStopped:
     def stopped(self) -> Awaitable[object]:
         return asyncio.Event().wait()
 
+    def asked(self, where: str) -> Awaitable[object]:
+        del where
+        future: asyncio.Future[object] = asyncio.get_running_loop().create_future()
+        future.set_result(None)
+        return future
+
 
 NEVER_STOPPED: Final = _NeverStopped()
+STOPPED_FORM: Final = "stopped"
+"""The form of an envelope whose tool was stopped before its point (M13.11, ADR 0080): it did not
+act, and the Core mints the result of a stop."""
+UNANSWERED_FORM: Final = "unanswered"
+"""The form of an envelope whose question had no answer that can be read before the point (M13.11,
+ADR 0080): the tool did not pass it, and the Core mints ``node.unanswered``."""
 
 
 async def declaration(world: NodeWorld) -> dict[str, Any]:
@@ -138,7 +175,39 @@ async def _usable(world: NodeWorld, name: str) -> bool:
     return await half.available()
 
 
-async def envelope_of(world: NodeWorld, order: Mapping[str, Any]) -> dict[str, Any]:
+async def envelope_of(
+    world: NodeWorld,
+    order: Mapping[str, Any],
+    *,
+    ask: Callable[[], Awaitable[Reply]] | None = None,
+) -> dict[str, Any]:
+    """:func:`_enveloped`, **under the order of the moment in the room of the pages** (M13.11, S4;
+    ADR 0082): the room knows whether the step leaves its page and where the page it continues on
+    must be; and a page the step left held goes in the envelope as ``held`` — host and path —, for
+    the Core to accept or not."""
+    ordered = Ordered.of(order)
+    world.pages.ordered(ordered)
+    try:
+        envelope = await _enveloped(world, order, ask=ask)
+        if (
+            ordered is not None
+            and envelope.get("form") == "result"
+            and envelope.get("status") == ExecutionStatus.SUCCEEDED.value
+        ):
+            held = await world.pages.held_place(ordered.task)
+            if held is not None:
+                envelope = {**envelope, "held": held}
+        return envelope
+    finally:
+        world.pages.done()
+
+
+async def _enveloped(
+    world: NodeWorld,
+    order: Mapping[str, Any],
+    *,
+    ask: Callable[[], Awaitable[Reply]] | None = None,
+) -> dict[str, Any]:
     """Run the call on **this** node and put what came back in an envelope (ADR 0038 §4).
 
     The three forms come from the three ways a tool ends, and this is where they are told apart: an
@@ -167,9 +236,23 @@ async def envelope_of(world: NodeWorld, order: Mapping[str, Any]) -> dict[str, A
     own tool the worst case — its route, its output budget, its prices — and **does not spend
     beyond what the Core reserved** (:func:`beyond_the_reservation`). Not a cap of the node's: the
     Core decided, and the node keeps to it.
+
+    **And the question, for a tool that asks** (M13.11, the stop; ADR 0080): ``ask`` is the
+    question of the work in hand, and a tool whose ``stop_point.on_a_node`` is
+    :data:`~ela.ports.QUESTION` hears a :class:`~ela.node.stop.NodeStop` built on it; every other
+    tool, and every call with no ``ask``, the stop that is never raised. **Two forms more**: a tool
+    stopped before its point is ``stopped``; a question with no answer that can be read before the
+    point is ``unanswered`` — each a form alone, with nothing of the tool's.
+
+    **And how many questions, with the slowest** (354): whichever way a tool that asks ends, the
+    node writes :data:`~ela.ports.NODE_NUMBERS` beside what the tool said (:func:`counted_with`) —
+    the node's numbers, never the tool's. ``refused`` carries none: a decision is refused before
+    any question; nor does an order that ends here before the tool is given its stop — a read
+    without its sites, a capability this node does not have.
     """
     asked = order.get("success_conditions")
     checked: tuple[VerifierPort, tuple[str, ...]] | None = None
+    stop: TaskStop = NEVER_STOPPED
     try:
         decision = PermissionDecision.model_validate(dict(order["decision"]))
         capability = CapabilityId(str(order["capability_id"]))
@@ -181,11 +264,38 @@ async def envelope_of(world: NodeWorld, order: Mapping[str, Any]) -> dict[str, A
         )
         if beyond is not None:
             return beyond
-        result = await tool.execute(decision, dict(order["arguments"]), NEVER_STOPPED)
+        # The boundary of a read (M13.11, ADR 0075 §5; answer 273): the order of ``browser.read``
+        # carries the declared sites — this node does not read them —, revalidated here; an order
+        # of a read that comes without is not run. Every other order carries none.
+        sites: tuple[str, ...] | None = None
+        if capability == BROWSER_READ:
+            sites = sites_of(order)
+            if sites is None:
+                return without_sites(world, tool)
+        if ask is not None and tool.stop_point.on_a_node == QUESTION:
+            stop = NodeStop(ask, tool.stop_point.here)
+        result = await tool.execute(decision, dict(order["arguments"]), stop, sites=sites)
     except NotAllowedError:
         return {"form": "refused"}
+    except ToolStopped:
+        return counted_with({"form": STOPPED_FORM}, stop)
+    except CoreUnanswered as unanswered:
+        # **Why, before what, how long** (M13.11, 340; ADR 0080): in the envelope, and in a line
+        # of the node's — words, a name of a type, integers; nothing of the user's.
+        if unanswered.asked is None:
+            return counted_with({"form": UNANSWERED_FORM}, stop)
+        said = unanswered_said(str(order.get("capability_id")), unanswered.asked)
+        print(said, file=sys.stderr, flush=True)
+        return counted_with(
+            {"form": UNANSWERED_FORM, "unanswered": unanswered.asked.as_json()}, stop
+        )
     except Exception as raised:  # noqa: BLE001 — a node reports the type, never the message
-        return {"form": "exception", "exception": type(raised).__name__}
+        return counted_with({"form": "exception", "exception": type(raised).__name__}, stop)
+    if result.error is not None and result.error.code == NODE_UNANSWERED and result.error.details:
+        # A question lost after the first gesture (354): the tool ended the step, and the node
+        # writes the line it writes for the form.
+        lost = Unanswered(**dict(result.error.details))  # type: ignore[arg-type]
+        print(unanswered_said(str(capability), lost), file=sys.stderr, flush=True)
     envelope: dict[str, Any] = {
         "form": "result",
         "status": result.status.value,
@@ -202,7 +312,85 @@ async def envelope_of(world: NodeWorld, order: Mapping[str, Any]) -> dict[str, A
         envelope["verdict"] = await verdict_of(
             verifier, conditions, dict(order["arguments"]), result
         )
-    return envelope
+    # **After the verdict** (M13.11, ADR 0075 §7): the verifier's look closed the page the tool
+    # handed it, and what that closing killed is written under the step's opening — read here, and
+    # carried with what the tool's own closings killed.
+    # The adapter the step ran on: the profile's for the two «with your accounts» (S2, 8).
+    browser = world.browser.adapter_of(capability)
+    if browser is not None and capability in VERIFIED_ON_THE_NODE:
+        looked = await browser.killed_under(str(decision.step_id))
+        if looked:
+            envelope["output"] = {**envelope["output"], KILLED: _added(envelope["output"], looked)}
+    envelope = counted_with(envelope, stop)
+    # **The version of Chrome** (M13.11, ADR 0075 §4; answer 274): written after a step that
+    # succeeded, and a launch that failed with another one is «Chrome changed».
+    return await asyncio.to_thread(world.browser.judged, capability, envelope)
+
+
+def counted_with(envelope: dict[str, Any], stop: TaskStop) -> dict[str, Any]:
+    """``envelope`` with **the numbers of the questions this step asked** (M13.11, 354; ADR 0080
+    §2) in its output — as it is for a tool that does not ask, or was handed nobody to ask."""
+    if not isinstance(stop, NodeStop):
+        return envelope
+    return {**envelope, "output": {**envelope.get("output", {}), **stop.numbers()}}
+
+
+def unanswered_said(capability: str, asked: Unanswered) -> str:
+    """The node's line for a question with no answer (M13.11, 340): of which capability, before
+    what, why, and how long it waited — and what followed: before the point nothing was done;
+    after a gesture, no other (354)."""
+    ended = (
+        "The step did not pass its point."
+        if re.fullmatch(LATER_GESTURE, asked.before) is None
+        else "No other gesture followed."
+    )
+    why = {
+        UNANSWERED_TIMEOUT: "no answer within the time of a question",
+        UNANSWERED_TRANSPORT: f"the transport failed ({asked.transport})",
+        UNANSWERED_STATUS: f"an answer that cannot be read (status {asked.status})",
+    }[asked.why]
+    return (
+        f"The Core gave no answer before {asked.before} of {capability}: {why}, after "
+        f"{asked.waited_ms} ms. {ended}"
+    )
+
+
+def _added(output: Mapping[str, Any], names: tuple[str, ...]) -> dict[str, int]:
+    """What the tool said was killed, with ``names`` counted beside it."""
+    counts = dict(killed_of(output))
+    for name, count in killed_counted(names).items():
+        counts[name] = counts.get(name, 0) + count
+    return dict(sorted(counts.items()))
+
+
+def sites_of(order: Mapping[str, Any]) -> tuple[str, ...] | None:
+    """The sites an order of a read carries, **revalidated on this node** with the Core's grammar
+    of a host name (``SITE_PATTERN``), or ``None`` when there is no list, an empty one, or a name
+    that is not one: the node trusts a list no more than it trusts its caller (§28)."""
+    found = order.get("sites")
+    if not isinstance(found, list | tuple) or not found:
+        return None
+    if not all(isinstance(one, str) and re.fullmatch(SITE_PATTERN, one) for one in found):
+        return None
+    return tuple(found)
+
+
+def without_sites(world: NodeWorld, tool: ToolPort) -> dict[str, Any]:
+    """The envelope of a read this node does not make: its order came without its boundary
+    (:data:`~ela.ports.NO_SITES`). A result that failed, before any page was opened."""
+    error = ErrorMetadata(
+        code=NO_SITES,
+        message="the order of this read came without the sites of its boundary: nothing was opened",
+        tool_name=tool.name,
+    )
+    return {
+        "form": "result",
+        "status": ExecutionStatus.FAILED.value,
+        "output": {},
+        "duration_ms": 0,
+        "node": {"ran_at": world.clock.now().isoformat(), "result_id": str(world.ids.new_uuid())},
+        "error": error.model_dump(mode="json"),
+    }
 
 
 async def beyond_the_reservation(
@@ -282,6 +470,10 @@ class Node:
         self._world = world
         self._client = client
         self._revision = 0
+        self._held_task: TaskId | None = None
+        """The task of the envelope in hand, for the page it may have left held (M13.11, S4)."""
+        self._held_due = ""
+        """The expiry of the work of the envelope in hand, as the order said it."""
         self._held: dict[str, Any] | None = None
         """The envelope it has not delivered yet — the one thing a node keeps (M12.1 D7).
 
@@ -306,6 +498,17 @@ class Node:
     @property
     def held(self) -> Mapping[str, Any] | None:
         return self._held
+
+    async def held_pages(self) -> None:
+        """The pages held between two steps, looked at once a pass (M13.11, S4): a renewal that saw
+        a ``401`` stops the node; a page whose end passed is closed."""
+        if self._world.pages.revoked:
+            raise NodeRevoked(REVOKED)
+        await self._world.pages.lapsed()
+
+    def holds_a_page(self) -> bool:
+        """Whether the node holds a page the Core accepted, before its end."""
+        return self._world.pages.holding()
 
     # ----------------------------------------------------------------------------------
     # Coming up: read who I am, say what I am, say I am here
@@ -386,8 +589,18 @@ class Node:
         if asked.status == httpx.codes.UNAUTHORIZED:
             raise NodeRevoked(REVOKED)
         if asked.status != httpx.codes.OK:
+            if asked.stopping:
+                # **The sign of a Core that stops** (M13.11, S4; answer 294): the pages held
+                # between two steps are closed, as the browsers of the Core close theirs.
+                await self._world.pages.close_all()
             return False
         order = asked.body
+        # **The take, at the order** (the adversary after 322, 3): the page of a step that
+        # continues leaves its tenure, and its renewal stops — before any ``await``.
+        ordered = Ordered.of(order)
+        self._world.pages.ordered(ordered)
+        self._held_task = None if ordered is None else ordered.task
+        self._held_due = str(order.get("expires_at", ""))
         self._held = {
             **await self._run(order),
             "assignment_id": str(order["assignment_id"]),
@@ -402,8 +615,14 @@ class Node:
         before it passes, and reads the new one from the answer. At the cap the Core says ``409``
         and the node stops asking — it does not take the time it was refused.
         """
-        running = asyncio.ensure_future(envelope_of(self._world, order))
         assignment_id = str(order["assignment_id"])
+        running = asyncio.ensure_future(
+            envelope_of(
+                self._world,
+                order,
+                ask=functools.partial(self._client.renew, assignment_id, question=True),
+            )
+        )
         expires_at = datetime.fromisoformat(str(order["expires_at"]))
         while True:
             left = (expires_at - self._world.clock.now()).total_seconds()
@@ -419,8 +638,20 @@ class Node:
             # found at start-up, one floor down, and the comment that said a turn is bounded by
             # the poll window was false exactly here: a turn that gets work lasts the window
             # **plus** the tool.
-            await self.report(BUSY)
-            renewed = await self._client.renew(assignment_id)
+            try:
+                await self.report(BUSY)
+                renewed = await self._client.renew(assignment_id)
+            except httpx.TransportError:
+                # **The cycle does not leave its tool running alone** (M13.11, the stop; 301 (f);
+                # the adversary of the stop, 4): a beat or a renewal that meets no Core — the Core
+                # gone halfway through a step — is asked again at the next renewal, by the rule of
+                # today on the expiry the cycle read; past that expiry there is no more time to be
+                # had, as at the cap: the cycle stops asking and waits for its tool, whose envelope
+                # is then the node's to deliver. Until M13.11 the error left ``_run`` here, the tool
+                # ran on alone, and its envelope was lost.
+                if expires_at <= self._world.clock.now():
+                    return await running
+                continue
             if renewed.status == httpx.codes.UNAUTHORIZED:
                 raise NodeRevoked(REVOKED)
             if renewed.status != httpx.codes.OK:
@@ -429,6 +660,43 @@ class Node:
                 # what became of it.
                 return await running
             expires_at = datetime.fromisoformat(str(renewed.body["expires_at"]))
+
+    async def _tenure(self, assignment: str, body: Mapping[str, Any]) -> None:
+        """**The answer of a delivery, for the page held** (M13.11, S4; ADR 0082): the Core holds
+        it — the renewal starts —, or not, and the page is closed."""
+        task = self._held_task
+        if task is None:
+            return
+        seconds, ends_in = body.get("seconds"), body.get("ends_in")
+        if body.get("held") is True and isinstance(seconds, int) and isinstance(ends_in, int):
+            self._world.pages.accepted(
+                task,
+                assignment,
+                seconds=seconds,
+                ends_in=ends_in,
+                renew=functools.partial(self._renewal, assignment),
+            )
+            return
+        await self._world.pages.close(task, assignment)
+
+    async def _renewal(self, assignment: str) -> tuple[int, Mapping[str, Any]] | None:
+        """One renewal of a tenure, for the room: the answer, or ``None`` — no answer."""
+        try:
+            answered = await self._client.renew(assignment)
+        except httpx.TransportError:
+            return None
+        return answered.status, answered.body
+
+    def _unaccepted_past_due(self) -> bool:
+        """Whether the page of the envelope in hand waits for the Core past the expiry its work
+        had — the order's, by this node's clock, as :meth:`_run` reads it."""
+        if self._held_task is None or not self._world.pages.pending(self._held_task):
+            return False
+        try:
+            due = datetime.fromisoformat(self._held_due)
+        except ValueError:
+            return True
+        return due <= self._world.clock.now()
 
     async def deliver(self) -> None:
         """Hand the envelope over, and keep it only when the Core said "not now" (D7).
@@ -444,12 +712,20 @@ class Node:
         answered = await self._client.deliver(held)
         if answered.status == httpx.codes.UNAUTHORIZED:
             raise NodeRevoked(REVOKED)
+        assignment = str(held.get("assignment_id"))
         if answered.status == httpx.codes.OK:
             self._held = None  # the Core has it: a node keeps nothing it has been told about
+            await self._tenure(assignment, answered.body)
             return
         decided = answered.status in DECIDED or answered.code == WireCode.DELIVERY_CONFLICT
         if decided:
             self._held = None
+            if self._held_task is not None:
+                await self._world.pages.close(self._held_task, assignment)
+        elif self._held_task is not None and self._unaccepted_past_due():
+            # **A «held» not accepted within the expiry of its work** (the adversary of S4 after
+            # 282, 6; the (f)): the page is closed — its envelope still goes.
+            await self._world.pages.close(self._held_task, assignment)
         # And on anything else the envelope **stays**. The first version let it go on every
         # answer that was not ``409 already_running``, which quietly included the ``503`` of a
         # database that was busy and the ``500`` of a Core having a bad day — cases where the Core
@@ -511,6 +787,7 @@ async def forever(node: Node, *, wait: float, ceiling: int) -> None:
             # happens — would end the node with "nobody answered after 60 tries", which would have
             # been false sixty times.
             missed = 0
+            await node.held_pages()
             await node.turn()
             if node.held is not None:
                 # The Core said "not now" (``409 already_running``) and the envelope is still
@@ -520,7 +797,12 @@ async def forever(node: Node, *, wait: float, ceiling: int) -> None:
                 await asyncio.sleep(wait)
         except httpx.TransportError:
             missed += 1
-            if missed >= ceiling:
+            await node.held_pages()
+            if missed >= ceiling and node.holds_a_page():
+                # **A node that holds a page does not leave** (the 282 (a); S4, 12): until the
+                # end the Core named passes; then it leaves as today.
+                missed = ceiling - 1
+            elif missed >= ceiling:
                 raise CoreUnreachable(
                     f"nobody answered at the Core's address after {ceiling} tries."
                 ) from None

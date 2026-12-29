@@ -19,10 +19,12 @@ from typing import Any, Final
 import httpx
 
 from ela.node.state import NodeIdentity
+from ela.ports import STOPPING_HEADER
 
 __all__ = [
     "ASK_TIMEOUT_SECONDS",
     "CONNECT_TIMEOUT_SECONDS",
+    "IDLE_CONNECTION_SECONDS",
     "NodeClient",
     "Reply",
     "open_node_client",
@@ -41,6 +43,17 @@ above: a read timeout shorter than the Core's hold would turn the normal case in
 connection every cycle. To be measured against a real node together with the rest of dec. K.
 """
 
+IDLE_CONNECTION_SECONDS: Final = 2.0
+"""After how long still a connection is left, and the next request opens another (M13.11, 369).
+
+**The node leaves it before the Core closes it.** httpx keeps a still connection 5 s, and uvicorn,
+which serves the Core, closes it after 5 s: a request that left at that instant met a Core that was
+closing, and had no answer — 67 questions of 80 between 4.96 and 4.99 s of silence, measured with
+this client (ADR 0080 §2). The rule is on three numbers: **this limit plus the time a question may
+take stays under the time after which the Core closes**, 2 + 2 < 5, and
+``tests/api/test_the_connection_a_node_keeps.py`` reads each of them where it lives.
+"""
+
 
 @dataclass(frozen=True, slots=True)
 class Reply:
@@ -49,6 +62,9 @@ class Reply:
     status: int
     body: Mapping[str, Any]
     etag: str | None = None
+    stopping: bool = False
+    """**The sign of a Core that stops** (M13.11, S4; answer 294): the ``204`` of the long poll
+    carries :data:`~ela.ports.STOPPING_HEADER`. Read only there."""
 
     @property
     def revision(self) -> int | None:
@@ -176,7 +192,11 @@ class NodeClient:
         answered = await self._client.post(
             "/nodes/work", headers=self._bearer, timeout=ASK_TIMEOUT_SECONDS
         )
-        return Reply(answered.status_code, _body(answered))
+        return Reply(
+            answered.status_code,
+            _body(answered),
+            stopping=answered.headers.get(STOPPING_HEADER) is not None,
+        )
 
     async def deliver(self, envelope: Mapping[str, Any]) -> Reply:
         """``POST /nodes/work/result``: the envelope, with the id of the work in the body."""
@@ -185,11 +205,14 @@ class NodeClient:
         )
         return Reply(answered.status_code, _body(answered))
 
-    async def renew(self, assignment_id: str) -> Reply:
-        """``POST /nodes/work/renew``: ask for more time on the work in hand, never take it."""
-        answered = await self._client.post(
-            "/nodes/work/renew", json={"assignment_id": assignment_id}, headers=self._bearer
-        )
+    async def renew(self, assignment_id: str, *, question: bool = False) -> Reply:
+        """``POST /nodes/work/renew``: ask for more time on the work in hand, never take it —
+        **or, with** ``question``, **ask whether to pass the point of a tool** (M13.11, the stop;
+        ADR 0080): the same route, with the key; a question with time left writes nothing."""
+        body: dict[str, Any] = {"assignment_id": assignment_id}
+        if question:
+            body["question"] = True
+        answered = await self._client.post("/nodes/work/renew", json=body, headers=self._bearer)
         return Reply(answered.status_code, _body(answered))
 
     async def aclose(self) -> None:
@@ -207,8 +230,16 @@ def open_node_client(
     the conformance suite passes one that reaches the application in this process, so the stories
     are recited against the real routes without a socket — ``tests/conftest.py`` forbids the suite
     a real one, and §57 is why.
+
+    The limits are httpx's own, written out because ``httpx.Limits`` takes away the ones it is not
+    given, but for how long a still connection is kept: :data:`IDLE_CONNECTION_SECONDS`.
     """
+    limits = httpx.Limits(
+        max_connections=100, max_keepalive_connections=20, keepalive_expiry=IDLE_CONNECTION_SECONDS
+    )
     return NodeClient(
-        httpx.AsyncClient(base_url=core_url, transport=transport, timeout=CONNECT_TIMEOUT_SECONDS),
+        httpx.AsyncClient(
+            base_url=core_url, transport=transport, timeout=CONNECT_TIMEOUT_SECONDS, limits=limits
+        ),
         identity,
     )

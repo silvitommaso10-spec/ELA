@@ -37,7 +37,7 @@ from fastapi import FastAPI
 from httpx import ASGITransport, AsyncClient
 
 from ela.composition import Ela
-from ela.testing.fakes import FakeClock
+from ela.testing.fakes import FakeClock, FakePage
 
 STORIES: tuple[str, ...] = (
     "enrolled_and_reports",
@@ -54,9 +54,21 @@ STORIES: tuple[str, ...] = (
     "an_undeclared_task_never_arrives",
     "what_is_verified_only_here_never_arrives",
     "what_is_verified_on_the_node_is_verified_there",
+    "what_the_browser_reads_on_the_node_is_verified_there",
+    "the_stop_reaches_the_node_before_the_point",
+    "a_page_held_on_the_node_is_continued_on_there",
+    "the_node_lies_about_a_page_held",
+    "the_node_restarts_between_two_steps",
+    "a_delivery_after_the_task_ended_holds_no_page",
+    "the_core_restarts_with_a_page_held",
+    "a_page_held_past_its_end_is_let_go",
+    "the_stop_of_ela_says_to_close_the_pages_held",
 )
 """The stories of dec. P, by key, in the order the spec lists them — thirteen, and since M13.3 a
-fourteenth (ADR 0048): the effect a node verifies on its own machine is verified there.
+fourteenth (ADR 0048): the effect a node verifies on its own machine is verified there; and since
+M13.11 a fifteenth (ADR 0075): what the node's browser read is verified on the node's page; and a
+sixteenth (ADR 0080): the stop of a task reaches a tool on a node, which asks before its point; and
+the seven of S4 (ADR 0082): the page held on a node between two steps.
 
 Keys and not test names: a story is a *property of the protocol*, and the test that plays it may be
 renamed or split without the map of what a driver cannot do changing meaning. Every key here has a
@@ -77,6 +89,9 @@ class Answered:
     status: int
     body: Mapping[str, Any]
     etag: str | None = None
+    stopping: bool = False
+    """**The sign of a Core that stops** on the ``204`` of ``POST /nodes/work`` (M13.11, S4; ADR
+    0082): ``False`` everywhere else."""
 
     @property
     def code(self) -> str | None:
@@ -251,6 +266,7 @@ class NodeKit(Protocol):
         tools: tuple[str, ...] | None = None,
         fs_root: Path | None = None,
         liar: bool = False,
+        page: FakePage | None = None,
     ) -> NodeDriver:
         """A node of this implementation, enrolled and ready: the Core minted its id and secret.
 
@@ -258,6 +274,8 @@ class NodeKit(Protocol):
         the verifiers it carries. ``liar`` swaps its ``fs.write`` for one that answers
         ``SUCCEEDED`` and writes nothing (:class:`~tests.conformance.liar.SilentWrite`) — the one
         way to build the false positive of ADR 0038 §14, since a real tool writes or fails.
+        ``page`` is what the node's browser shows (M13.11, ADR 0075): with it the node builds
+        ``browser.read`` and ``browser.act`` and their verifiers, on a browser that is a script.
         """
 
 

@@ -191,6 +191,42 @@ def test_the_order_of_work_the_node_verifies_has_a_seventh_key_and_no_other_does
     assert len(plain.model_dump(mode="json")) == 6
 
 
+def test_the_order_of_a_read_carries_its_sites_and_no_other_order_does() -> None:
+    """M13.11, answer 273 (ADR 0075 §5): the order of ``browser.read`` carries ``sites``, the host
+    names of ``ELA_BROWSER_SITES`` — the boundary of the read, which a node does not read —; for
+    every other the key is absent, not null. **The closed world of the keys, widened openly**: the
+    six of ADR 0038 §11, the conditions of M13.3, the reservation of M14.1, and these. The negative
+    case: an order with no sites carries no key."""
+
+    class _Assignment:
+        id = uuid4()
+        device_id = DeviceId(uuid4())
+        decision = PERMISSION_DECISION
+        expires_at = PERMISSION_DECISION.created_at
+
+    node = _Assignment.device_id
+    read = work_order(
+        Claimed(
+            _Assignment(), "browser-read", {}, ("browser.text_matches",), None, ("a.it", "b.it")
+        ),  # type: ignore[arg-type]
+        node,
+    )
+    plain = work_order(Claimed(_Assignment(), "browser-act", {}, ("browser.text_matches",)), node)  # type: ignore[arg-type]
+
+    assert read.model_dump(mode="json")["sites"] == ["a.it", "b.it"]
+    assert "sites" not in plain.model_dump(mode="json")
+    assert set(read.model_dump(mode="json")) == {
+        "assignment_id",
+        "capability_id",
+        "tool_name",
+        "decision",
+        "arguments",
+        "expires_at",
+        "success_conditions",
+        "sites",
+    }
+
+
 def test_a_delivery_carries_the_verdict_as_codes_and_refuses_anything_else_in_it() -> None:
     body = {
         "assignment_id": str(uuid4()),
@@ -422,6 +458,11 @@ async def test_a_decision_the_node_made_up_has_nowhere_to_go(client: AsyncClient
         {"form": "nonsense"},
         {"form": "result", "status": "FAILED", "verdict": {"conditions": ["echo.message_matches"]}},
         {**ENVELOPE, "verdict": {"conditions": ["echo.message_matches"]}},
+        {**ENVELOPE, "unanswered": {"why": "timeout", "before": "the navigation", "waited_ms": 2}},
+        {
+            "form": "unanswered",
+            "unanswered": {"why": "timeout", "before": "the navigation", "waited_ms": 2, "x": 1},
+        },
     ],
     ids=[
         "no-status",
@@ -435,6 +476,10 @@ async def test_a_decision_the_node_made_up_has_nowhere_to_go(client: AsyncClient
         # did not succeed, and a verdict about work the Core verifies itself (the echo).
         "a-verdict-about-a-failure",
         "a-verdict-the-core-did-not-ask-for",
+        # M13.11, 340 (ADR 0080): the why of a question is only the form unanswered's, and its
+        # shape is closed.
+        "unanswered-details-on-a-result",
+        "unanswered-details-with-a-key-more",
     ],
 )
 async def test_an_envelope_that_tells_two_stories_is_refused(
@@ -494,10 +539,15 @@ async def test_renewing_work_that_is_not_yours_is_the_same_404(
 ) -> None:
     """M12.2b: the delivery's oracle, closed on the renewal too (ADR 0038 §12).
 
-    An id the Core never minted, another node's work and work already delivered get one status,
-    one code and **one sentence**. Until M12.2b the first came back ``not_found`` with its own
-    words, and the difference was the answer. This test asserted the status alone, which is the
-    weak assertion that let the divergence through — so it asserts the whole body now.
+    An id the Core never minted and another node's work get one status, one code and **one
+    sentence**. Until M12.2b the first came back ``not_found`` with its own words, and the
+    difference was the answer. This test asserted the status alone, which is the weak assertion
+    that let the divergence through — so it asserts the whole body now.
+    ***Rewritten openly on 2026-12-10*** (M13.11, S4; ADR 0082): **work this node delivered** is no
+    longer a third way of «not yours»: its renewal is the reading of a tenure — a ``200`` with
+    ``held`` false, and nothing written in the audit, because the «no» of a tenure is not a refusal
+    at every normal end. Of the two others nothing changes, and the oracle stays closed: a node
+    learns only of its own delivered work.
     """
     _, order, headers, device_id = await taken(client, ela)
     _, other = await enrolled(client, "TRUSTED", available_tools=["core-echo"])
@@ -518,11 +568,18 @@ async def test_renewing_work_that_is_not_yours_is_the_same_404(
         "/nodes/work/renew", json={"assignment_id": order["assignment_id"]}, headers=headers
     )
 
-    for answered in (unknown, not_mine, no_longer):
+    for answered in (unknown, not_mine):
         assert answered.status_code == 404, answered.text
         assert answered.json() == {"error": {"code": "not_assigned", "message": NOT_YOUR_WORK}}
+    assert no_longer.status_code == 200, no_longer.text
+    assert no_longer.json() == {
+        "assignment_id": order["assignment_id"],
+        "held": False,
+        "seconds": None,
+        "ends_in": None,
+    }
     reasons = [one for one in await rejections(ela) if one["reason"] == "not_assigned"]
-    assert [one["assignment_known"] for one in reasons] == [False, True, True]
+    assert [one["assignment_known"] for one in reasons] == [False, True]
 
 
 async def test_renewing_work_that_is_over_is_gone(client: AsyncClient, ela: Ela) -> None:
@@ -626,3 +683,253 @@ async def test_a_delivery_holding_a_lone_surrogate_fails_the_step_with_a_name_of
     assert "\ud800" not in result["error"]["message"]
     assert "\\ud800" not in result["error"]["message"]
     assert (await client.post(f"/tasks/{task_id}/run")).json()["outcome"] == "failed"
+
+
+# ----------------------------------------------------------------------------------------
+# The question of a node before the point of its tool (M13.11, the stop; 301, 305; ADR 0080)
+# ----------------------------------------------------------------------------------------
+
+ANSWER_KEYS = {"assignment_id", "expires_at", "stopped"}
+"""The keys of the answer to a renewal, a closed world: a key more would be something every node
+receives and nobody decided to send (F.4)."""
+
+
+async def test_the_answer_of_a_renewal_has_its_keys_and_no_other(
+    client: AsyncClient, ela: Ela
+) -> None:
+    _, order, headers, _ = await taken(client, ela)
+
+    renewed = await client.post(
+        "/nodes/work/renew", json={"assignment_id": order["assignment_id"]}, headers=headers
+    )
+
+    assert renewed.status_code == 200, renewed.text
+    assert set(renewed.json()) == ANSWER_KEYS
+    assert renewed.json()["stopped"] is False
+
+
+async def test_a_question_with_time_left_moves_nothing_and_says_whether_to_stop(
+    client: AsyncClient, ela: Ela
+) -> None:
+    task_id, order, headers, _ = await taken(client, ela)
+    trail = len(await ela.repository.events(TaskId(UUID(task_id))))
+
+    asked = await client.post(
+        "/nodes/work/renew",
+        json={"assignment_id": order["assignment_id"], "question": True},
+        headers=headers,
+    )
+
+    assert asked.status_code == 200, asked.text
+    assert asked.json()["expires_at"] == order["expires_at"]
+    assert asked.json()["stopped"] is False
+    assert len(await ela.repository.events(TaskId(UUID(task_id)))) == trail
+
+
+async def test_a_question_after_the_user_s_stop_is_told_to_stop(
+    client: AsyncClient, ela: Ela
+) -> None:
+    """257: ``stopped`` from the audit of the task the user stopped through the API."""
+    task_id, order, headers, _ = await taken(client, ela)
+    await client.post(f"/tasks/{task_id}/cancel", json={"reason": "non mi serve più"})
+
+    asked = await client.post(
+        "/nodes/work/renew",
+        json={"assignment_id": order["assignment_id"], "question": True},
+        headers=headers,
+    )
+
+    assert asked.status_code == 200, asked.text
+    assert asked.json()["stopped"] is True
+
+
+# ----------------------------------------------------------------------------------------
+# The page held on a node between two steps (M13.11, S4; ADR 0082)
+# ----------------------------------------------------------------------------------------
+
+
+def test_the_order_of_a_chain_carries_leaves_and_place_and_no_other_order_does() -> None:
+    """**The closed world of the keys, widened openly once more** (S4, 9; rule 51): ``leaves`` for
+    a step that leaves its page, ``place`` for one that continues — absent, not null, otherwise."""
+
+    class _Assignment:
+        id = uuid4()
+        device_id = DeviceId(uuid4())
+        decision = PERMISSION_DECISION
+        expires_at = PERMISSION_DECISION.created_at
+
+    node = _Assignment.device_id
+    leaving = work_order(Claimed(_Assignment(), "browser-read", {}, leaves=True), node)  # type: ignore[arg-type]
+    continuing = work_order(
+        Claimed(_Assignment(), "browser-act", {"continues": True}, place="a.it/x"),  # type: ignore[arg-type]
+        node,
+    )
+    plain = work_order(Claimed(_Assignment(), "core-echo", {}), node)  # type: ignore[arg-type]
+
+    assert leaving.model_dump(mode="json")["leaves"] is True
+    assert "place" not in leaving.model_dump(mode="json")
+    assert continuing.model_dump(mode="json")["place"] == "a.it/x"
+    assert "leaves" not in continuing.model_dump(mode="json")
+    assert not {"leaves", "place"} & set(plain.model_dump(mode="json"))
+
+
+async def test_the_answer_of_a_delivery_that_left_a_page_held_names_its_end(
+    client: AsyncClient, ela: Ela, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """292: ``held``, ``seconds`` — the TTL of an assignment — and ``ends_in``, a duration from now;
+    the answer of every other delivery is the one it was (the negative case, above)."""
+    from datetime import timedelta
+
+    from ela.executive.executor import Delivered
+
+    _, order, headers, _ = await taken(client, ela)
+    real = ela.executor.deliver
+
+    instant = ela.clock.now()
+
+    async def held(*arguments: Any, **named: Any) -> Delivered:
+        delivered = await real(*arguments, **named)
+        monkeypatch.setattr(type(ela.clock), "now", lambda _: instant)
+        return delivered._replace(held=instant + timedelta(seconds=600))
+
+    monkeypatch.setattr(ela.executor, "deliver", held)
+    answered = await client.post(
+        "/nodes/work/result",
+        json={"assignment_id": order["assignment_id"], **ENVELOPE},
+        headers=headers,
+    )
+
+    assert answered.status_code == 200, answered.text
+    body = answered.json()
+    assert body["held"] is True and body["ends_in"] == 600
+    assert body["seconds"] == int(ela.settings.core.assignment_ttl.total_seconds())
+
+
+async def test_the_renewal_of_a_delivered_assignment_is_the_room_s_reading(
+    client: AsyncClient, ela: Ela, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A ``200`` with ``held`` and the end as a duration, and nothing written in the audit."""
+    from datetime import timedelta
+
+    from ela.executive.executor import Holding
+
+    _, order, headers, _ = await taken(client, ela)
+    # One instant for the test and for the route: the giro 48671698434 read the clock twice, a
+    # second apart on the runner of ubuntu, and the duration came out one second short.
+    instant = ela.clock.now()
+    monkeypatch.setattr(type(ela.clock), "now", lambda _: instant)
+    until = instant + timedelta(seconds=300)
+
+    async def holding(*arguments: Any) -> Holding:
+        return Holding(held=True, until=until)
+
+    monkeypatch.setattr(ela.executor, "holding", holding)
+    events = len(await ela.audit.read())
+    answered = await client.post(
+        "/nodes/work/renew", json={"assignment_id": order["assignment_id"]}, headers=headers
+    )
+
+    assert answered.status_code == 200, answered.text
+    assert answered.json() == {
+        "assignment_id": order["assignment_id"],
+        "held": True,
+        "seconds": int(ela.settings.core.assignment_ttl.total_seconds()),
+        "ends_in": 300,
+    }
+    assert len(await ela.audit.read()) == events
+
+
+async def test_the_announcement_of_a_node_makes_the_room_forget_its_pages(
+    client: AsyncClient, ela: Ela, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """295: at ``PUT /nodes/me`` the Core forgets the pages held on that machine."""
+    forgotten: list[Any] = []
+
+    async def forget(machine: Any) -> None:
+        forgotten.append(machine)
+
+    monkeypatch.setattr(ela.pages, "forget", forget)
+    device_id, headers = await a_node(client, ela)
+    seen = await client.get("/nodes/me", headers=headers)
+    from tests.api.test_nodes import DECLARATION
+
+    announced = await client.put(
+        "/nodes/me", json=DECLARATION, headers={**headers, "If-Match": seen.headers["ETag"]}
+    )
+
+    assert announced.status_code == 200, announced.text
+    assert [str(one) for one in forgotten] == [device_id]
+
+
+# ----------------------------------------------------------------------------------------
+# Where the page of a task is, on the surfaces (M13.11, S4; ADR 0082; point 13)
+# ----------------------------------------------------------------------------------------
+
+
+async def test_the_task_says_on_which_node_its_page_is_and_until_when(
+    client: AsyncClient, ela: Ela, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """``GET /tasks/{id}``: the node by its name and the start of its id, and the end the room
+    names; then «in use», with no end; and nothing for a task that holds no page."""
+    from datetime import timedelta
+
+    from ela.executive import PageOf
+
+    task_id, _, _, node = await taken(client, ela)
+    device = await ela.devices.get(node)
+    until = ela.clock.now() + timedelta(seconds=300)
+    said: list[PageOf | None] = [PageOf(node, until), PageOf(node, None, in_use=True), None]
+
+    async def page_of(task: Any) -> PageOf | None:
+        return said.pop(0)
+
+    monkeypatch.setattr(ela.executor, "page_of", page_of)
+    held = (await client.get(f"/tasks/{task_id}")).json()["page"]
+    in_use = (await client.get(f"/tasks/{task_id}")).json()["page"]
+    nothing = (await client.get(f"/tasks/{task_id}")).json()["page"]
+
+    machine = f"{device.name} ({str(node)[:8]})"
+    assert held == {
+        "machine": machine,
+        "until": until.isoformat().replace("+00:00", "Z"),
+        "in_use": False,
+    }
+    assert in_use == {"machine": machine, "until": None, "in_use": True}
+    assert nothing is None
+
+
+async def test_a_node_is_said_by_its_name_or_by_the_start_of_its_id(
+    client: AsyncClient, ela: Ela
+) -> None:
+    """The words of the question's ``machine``; the start of the id alone for a node the registry
+    no longer knows; ``None`` for the Core."""
+    from ela.api.devices import machine_said
+
+    _, _, _, node = await taken(client, ela)
+    device = await ela.devices.get(node)
+    stranger = DeviceId(uuid4())
+
+    assert await machine_said(ela, node) == f"{device.name} ({str(node)[:8]})"
+    assert await machine_said(ela, stranger) == str(stranger)[:8]
+    assert await machine_said(ela, None) is None
+
+
+async def test_the_status_of_the_browser_says_on_which_node_a_page_waits(
+    client: AsyncClient, ela: Ela, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """``GET /browser``: a page held on a node names the node; one of the Core names none."""
+    from ela.ports import WaitingPage
+
+    task_id, _, _, node = await taken(client, ela)
+    device = await ela.devices.get(node)
+
+    async def waiting() -> tuple[WaitingPage, ...]:
+        return (
+            WaitingPage(task=TaskId(UUID(task_id)), profile=False, until=None, machine=node),
+            WaitingPage(task=TaskId(UUID(task_id)), profile=True, until=None),
+        )
+
+    monkeypatch.setattr(ela.pages, "waiting", waiting)
+    pages = (await client.get("/browser")).json()["waiting"]
+
+    assert [one["machine"] for one in pages] == [f"{device.name} ({str(node)[:8]})", None]

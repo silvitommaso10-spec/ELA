@@ -43,7 +43,20 @@ class StopOfTask:
     def stopped(self) -> Awaitable[object]:
         return self._event.wait()
 
+    def asked(self, where: str) -> Awaitable[object]:
+        """**On the Core the wait is already done** (M13.11, ADR 0080): the stop is the event the
+        engine raises after the audit, and :meth:`listen` reads it as before."""
+        del where
+        return _done()
+
     @property
     def passed(self) -> bool:
         """Whether the tool passed its point of no return in this call: it acted."""
         return self._here is None or self._passed
+
+
+def _done() -> Awaitable[object]:
+    """A wait already done: awaiting it yields nothing."""
+    future: asyncio.Future[object] = asyncio.get_running_loop().create_future()
+    future.set_result(None)
+    return future

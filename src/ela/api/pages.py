@@ -60,6 +60,7 @@ __all__ = [
     "INSIDE",
     "PARTIALS",
     "STYLESHEETS",
+    "WITH_PICTURES",
     "Markup",
     "Sheets",
     "closes_the_block",
@@ -68,6 +69,7 @@ __all__ = [
     "inside_policy",
     "joined",
     "page",
+    "picture",
     "sheet_text",
     "stylesheet",
     "templates_of",
@@ -99,6 +101,9 @@ forms only back to ELA, and no frame.
 the policy costs nothing. The two pages that carry their sheets inside have a policy of their own,
 the same in everything but ``style-src`` (:func:`inside_policy`, M17.2c dec. 8).
 """
+WITH_PICTURES: Final = f"{CONTENT_SECURITY_POLICY}; img-src 'self'"
+"""The policy of the one page that shows pictures, those ELA took of a project (M14.7): from ELA and
+from nowhere else. Every other page has no picture, and cannot have one."""
 NO_STORE: Final = "no-store"
 """A question that was answered, or an identity that was revoked, must not come back from the
 browser's cache when the user opens the page again."""
@@ -244,7 +249,14 @@ def joined(pieces: Iterable[Markup]) -> Markup:
 
 
 def page(
-    surface: str, name: str, /, *, sheets: str | Sheets, status: int = 200, **values: object
+    surface: str,
+    name: str,
+    /,
+    *,
+    sheets: str | Sheets,
+    status: int = 200,
+    pictures: bool = False,
+    **values: object,
 ) -> Response:
     """A whole page of ``surface``: the shell, the fragment ``name``, and the headers of dec. D.
 
@@ -254,7 +266,8 @@ def page(
     recognised carry them in one ``<style>`` block, read at this answer by the same function that
     serves them (:func:`sheet_text`), and the page gets :func:`inside_policy` of **that** text — the
     block and its hash are one value (M17.2c dec. 7, ADR 0050). The sheets stay behind the
-    middleware: nothing here answers anybody who is nobody yet.
+    middleware: nothing here answers anybody who is nobody yet. ``pictures`` is for a page with
+    pictures of ELA's in it, which links its sheets.
     """
     if isinstance(sheets, Sheets):
         text = "".join(sheet_text(sheet) for sheet in STYLESHEETS)
@@ -264,7 +277,7 @@ def page(
         styles = joined(
             fragment(surface, "stylesheet", href=f"{sheets}{sheet}") for sheet in STYLESHEETS
         )
-        policy = CONTENT_SECURITY_POLICY
+        policy = WITH_PICTURES if pictures else CONTENT_SECURITY_POLICY
     document = fragment(surface, "shell", styles=styles, content=fragment(surface, name, **values))
     return HTMLResponse(
         content=document,
@@ -291,6 +304,21 @@ def stylesheet(name: str) -> Response:
     """One of the two derived sheets of the design system, as a response (ADR 0042)."""
     return Response(
         content=sheet_text(name), media_type="text/css", headers={"Cache-Control": NO_STORE}
+    )
+
+
+def picture(content: bytes) -> Response:
+    """A picture of ELA's, as one and as nothing else: a browser that is told not to guess does not
+    read it as a page, and no other site shows it."""
+    return Response(
+        content=content,
+        media_type="image/png",
+        headers={
+            "Content-Security-Policy": CONTENT_SECURITY_POLICY,
+            "Cache-Control": NO_STORE,
+            "X-Content-Type-Options": "nosniff",
+            "Cross-Origin-Resource-Policy": "same-origin",
+        },
     )
 
 

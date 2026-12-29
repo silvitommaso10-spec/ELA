@@ -19,9 +19,10 @@ open it, and :data:`DECLARED` is what keeps the census closed.
 
 M12.2 briefly had two more, and neither survived review. The cap of a renewal turned out to be
 reachable with **settings a test chooses** rather than an hour of real seconds (below); and
-``AssignmentRefusedError`` left ``FAILURES`` altogether — a refusal raised inside the walk, which no
-request can produce, is a mapping nothing can walk through. A declared row is an open door until a
-test goes through it.
+``AssignmentRefusedError`` left ``FAILURES`` altogether — a refusal raised inside the walk, which
+since M4.3b one ``run`` can produce, when the hour of a yes ends between its spend and the offer to
+a node: declared in ADR 0090 §4, a 500 with nothing done, and no row. A declared row is an open door
+until a test goes through it.
 """
 
 from __future__ import annotations
@@ -42,11 +43,13 @@ import pytest
 from fastapi import FastAPI
 from fastapi.exceptions import RequestValidationError
 from httpx import ASGITransport, AsyncClient, Response
+from sqlalchemy import text
 
 from ela.api import create_app
 from ela.api.app import FAILURES, NOT_YOUR_WORK
 from ela.api.browser import BrowserRefusedError
 from ela.api.console import BrowserOutOfReachError, PolicyOutOfReachError
+from ela.api.console_projects import ProjectOutOfReachError
 from ela.api.errors import (
     DatabaseUnavailableError,
     RevisionRequiredError,
@@ -57,20 +60,24 @@ from ela.api.policies import (
     PolicyPreviewChangedError,
     PolicyWouldNotStartError,
 )
+from ela.api.projects import ProjectRefusedError
 from ela.api.security import surface_of
 from ela.api.vault import VaultKeyNotLocalError, VaultRefusedError
 from ela.audit.chain import AuditChainError
 from ela.composition import Ela, build
 from ela.devices import (
     LOCAL_DEVICE_ID,
+    LOCAL_USER,
     LocalDeviceNotRevocableError,
 )
 from ela.domain import (
     AuthorizationId,
     CapabilityId,
+    ErrorMetadata,
     ExecutionId,
     ExecutionResult,
     ExecutionStatus,
+    ProjectClosed,
     StepId,
     TaskId,
 )
@@ -92,6 +99,10 @@ from ela.ports import (
     EnrollmentRoleError,
     IdentityConflictError,
     NotFoundError,
+    ProjectUnreadableError,
+    QuestionAlreadyAnsweredError,
+    QuestionWaitsNoMoreError,
+    WireCode,
 )
 from ela.tasks.errors import GraphError, TaskError
 from tests.api.guided import MAX_COST, Guided, Script, guided
@@ -108,6 +119,7 @@ from tests.api.support import (
 from tests.api.test_console_policies import FIELDS, a_console, posted
 from tests.api.test_nodes import enrolled
 from tests.api.test_nodes_work import ENVELOPE, taken
+from tests.contracts.test_question_store import OPEN as OPEN_QUESTION
 
 
 @dataclass(frozen=True, slots=True)
@@ -198,6 +210,27 @@ async def an_answer_that_contradicts_the_one_already_recorded(live: Live) -> Res
     task_id, approval_id = await waiting(live)
     await live.client.post(f"/tasks/{task_id}/approve", json={"approval_id": approval_id})
     return await live.client.post(f"/tasks/{task_id}/deny", json={"approval_id": approval_id})
+
+
+async def a_second_answer_to_a_question_of_a_session(live: Live) -> Response:
+    """The first is given by hand, in the store: the route would start the session."""
+    project = await live.ela.projects.begin("una pagina", None)
+    assert not isinstance(project, ErrorMetadata), project
+    question = OPEN_QUESTION.model_copy(update={"project_id": project})
+    await live.ela.questions.add(question)
+    now = live.ela.clock.now()
+    await live.ela.questions.record_answer(question.id, answer="a", answered_by="b", now=now)
+    return await live.client.post(f"/questions/{question.id}/answer", json={"answer": "c"})
+
+
+async def an_answer_to_a_question_of_a_project_that_is_closed(live: Live) -> Response:
+    """The user closed the project while the question was open: it waits no more."""
+    question = OPEN_QUESTION
+    project = await live.ela.projects.begin("una pagina", None)
+    assert not isinstance(project, ErrorMetadata), project
+    await live.ela.questions.add(question.model_copy(update={"project_id": project}))
+    await live.ela.projects.take(project, ProjectClosed(by=str(LOCAL_USER.id)), LOCAL_USER)
+    return await live.client.post(f"/questions/{question.id}/answer", json={"answer": "c"})
 
 
 async def a_trail_somebody_rewrote_under_the_triggers(live: Live) -> Response:
@@ -447,7 +480,7 @@ async def a_policy_that_could_not_pay_one_call(live: Live) -> Response:
 
 async def a_confirmation_that_names_another_model(live: Live) -> Response:
     async with a_guided_ela() as g:
-        return await g.client.post("/policies", json={**POLICY, "model": "claude-sonnet-5-5"})
+        return await g.client.post("/policies", json={**POLICY, "model": "claude-sonnet-5-6"})
 
 
 async def a_revocation_of_a_policy_that_expired(live: Live) -> Response:
@@ -492,6 +525,12 @@ async def a_window_asked_from_a_console_that_is_not_at_the_mac(live: Live) -> Re
         return await posted(console, "/console/browser/window", [("shown", "1")])
 
 
+async def a_project_begun_from_a_console_that_is_not_at_the_mac(live: Live) -> Response:
+    """M14.7: a work is begun where ELA is — a console on the tailnet sees, answers and stops."""
+    async with a_guided_ela() as g, a_console(g, away=True) as console:
+        return await posted(console, "/console/projects", [("phrase", "una pagina")])
+
+
 async def a_lock_of_a_vault_whose_program_nobody_declared(live: Live) -> Response:
     """The door's own refusal, through the route: nothing to launch, and the route says that the
     key — had there been one — is not held."""
@@ -507,6 +546,23 @@ async def a_window_on_a_site_nobody_declared(live: Live) -> Response:
     """Refused before the profile is looked at, so on every machine: where ELA opens the window
     is a declared site, or nowhere."""
     return await live.client.post("/browser/open", json={"site": "altrove.example"})
+
+
+async def a_project_written_by_a_newer_ela(live: Live) -> Response:
+    """One of its facts is of a kind this ELA does not know."""
+    born = (await live.client.post("/projects", json={"phrase": "una pagina"})).json()["id"]
+    assert (await live.client.post(f"/projects/{born}/stop")).status_code == 200
+    async with live.ela.database.begin() as raw:
+        await raw.execute(text('UPDATE project_events SET fact = \'{"kind": "BELL_RANG"}\''))
+    return await live.client.get(f"/projects/{born}")
+
+
+async def a_stop_of_a_project_that_is_stopped(live: Live) -> Response:
+    """No model was chosen, so no session of it ever begins on any machine."""
+    born = await live.client.post("/projects", json={"phrase": "una pagina"})
+    path = f"/projects/{born.json()['id']}/stop"
+    assert (await live.client.post(path)).status_code == 200
+    return await live.client.post(path)
 
 
 RAISED: tuple[Raised, ...] = (
@@ -527,6 +583,24 @@ RAISED: tuple[Raised, ...] = (
         "not_answerable",
         "already GRANTED",
         an_answer_that_contradicts_the_one_already_recorded,
+    ),
+    Raised(
+        QuestionAlreadyAnsweredError,
+        "POST",
+        "/questions/{question_id}/answer",
+        409,
+        "not_answerable",
+        "already has its answer",
+        a_second_answer_to_a_question_of_a_session,
+    ),
+    Raised(
+        QuestionWaitsNoMoreError,
+        "POST",
+        "/questions/{question_id}/answer",
+        409,
+        "not_answerable",
+        "waits no more",
+        an_answer_to_a_question_of_a_project_that_is_closed,
     ),
     Raised(
         AuditChainError,
@@ -754,6 +828,15 @@ RAISED: tuple[Raised, ...] = (
         a_window_asked_from_a_console_that_is_not_at_the_mac,
     ),
     Raised(
+        ProjectOutOfReachError,
+        "POST",
+        "/console/projects",
+        409,
+        "not_answerable",
+        "si danno dal Mac",
+        a_project_begun_from_a_console_that_is_not_at_the_mac,
+    ),
+    Raised(
         VaultRefusedError,
         "POST",
         "/vault/lock",
@@ -779,6 +862,24 @@ RAISED: tuple[Raised, ...] = (
         "browser.refused",
         "browser.site_undeclared",
         a_window_on_a_site_nobody_declared,
+    ),
+    Raised(
+        ProjectRefusedError,
+        "POST",
+        "/projects/{project}/stop",
+        409,
+        "project.refused",
+        "project.not_now",
+        a_stop_of_a_project_that_is_stopped,
+    ),
+    Raised(
+        ProjectUnreadableError,
+        "GET",
+        "/projects/{project}",
+        409,
+        "project.refused",
+        "project.unreadable",
+        a_project_written_by_a_newer_ela,
     ),
 )
 
@@ -822,7 +923,13 @@ def told(response: Response) -> tuple[str, str]:
     console that cannot see the sites of a policy."""
     if surface_of(response.request.url.path) is None:
         body = response.json()
-        assert set(body) == {"error"} and set(body["error"]) == {"code", "message"}
+        # The one third key (M13.11, ADR 0080, revising ADR 0023 §10): the cap's ``409`` says
+        # whether the task has ended — rewritten openly from «two keys, always».
+        keys = {"code", "message"}
+        if body.get("error", {}).get("code") == WireCode.ASSIGNMENT_AT_CAP.value:
+            keys = {"code", "message", "stopped"}
+            assert isinstance(body["error"]["stopped"], bool)
+        assert set(body) == {"error"} and set(body["error"]) == keys
         return body["error"]["code"], body["error"]["message"]
     found = REFUSED_PAGE.search(response.text)
     assert found is not None, response.text
@@ -964,12 +1071,20 @@ def test_every_route_the_two_tables_name_is_a_route_the_application_serves(app: 
     assert named <= served, named - served
 
 
-TOLD_APART = ("conflict", "invalid", "not_answerable", "policy.not_live", "vault.refused")
+TOLD_APART = (
+    "conflict",
+    "invalid",
+    "not_answerable",
+    "policy.not_live",
+    "project.refused",
+    "vault.refused",
+)
 """The shared codes whose rows must be distinguishable by their message. M13.12 adds two: a
 console that cannot see the sites of a policy does not answer its preview, as one that cannot see
 a task does not answer its question; and a policy no longer live is either ended or revoked
 already, the store's own refusal. M13.9 adds one: the vault that refused, and the key that was
-never tried because it did not come from this machine."""
+never tried because it did not come from this machine. M14.7 adds one: what cannot be asked of a
+project now, and a project this ELA cannot read, each with its own code as the first word."""
 SAID_THE_SAME_WAY = ("not_assigned",)
 """And the one whose rows must **not** be (M12.2, ADR 0038 §12).
 

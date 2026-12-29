@@ -569,9 +569,15 @@ class OneBrowserOfTheProof(FakeAccountBrowser):
     each step has the boundary of its own site, and the fake asks it where the page is, as the
     real one does (M13.4f)."""
 
-    async def open(self, address: str, allowed: Callable[[str], bool], stop: TaskStop) -> Opened:
+    async def open(
+        self,
+        address: str,
+        allowed: Callable[[str], bool],
+        stop: TaskStop,
+        opening: str = "",
+    ) -> Opened:
         self.page.landed = LANDS if address.startswith(LANDS.rsplit("/", 1)[0] + "/") else None
-        return await super().open(address, allowed, stop)
+        return await super().open(address, allowed, stop, opening)
 
 
 @dataclasses.dataclass

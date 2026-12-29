@@ -36,6 +36,7 @@ from ela.composition.settings import (
     ELA_S_HOME,
     PYTHON_ENVIRONMENT,
     PYTHON_INSTALLATION,
+    NodeProfileSettings,
     _ela_source_tree,
 )
 from ela.domain import OperatingSystem
@@ -57,6 +58,7 @@ from ela.routing.policy import Route
 from ela.testing.fakes import FakeClock, FakeIdGenerator, FakeSpeech
 from ela.tools import (
     DIRECTORY_MODE,
+    FS_READ,
     FS_READ_TOOL_NAME,
     FS_WRITE,
     FS_WRITE_TOOL_NAME,
@@ -69,10 +71,11 @@ from ela.tools import (
     ToolRegistry,
     VerifierRegistry,
 )
+from ela.tools.fs import ELA_S_OWN
 from ela.tools.settings import VoiceSettings
 from tests import machines
 from tests.composition.places_at_every_use import every_use_refuses
-from tests.domain.examples import HAIKU_4_5_ID
+from tests.domain.examples import HAIKU_4_5_ID, OPUS_5_5_ID, SONNET_5_5_ID
 
 
 def config(directory: Path, **sections: object) -> NodeConfig:
@@ -104,7 +107,10 @@ def test_it_builds_neither_the_browser_s_tools_nor_its_browser(tmp_path: Path) -
     """M13.4 form A and C12: the process of the node imports the adapter — ``ela.composition`` is
     one package, and ``root.py`` sits beside ``node.py`` —, and that starts nothing. What matters is
     what
-    is built, and a test on the module alone would pass while the process imports it."""
+    is built, and a test on the module alone would pass while the process imports it.
+    ***Since 2026-12-10*** (M13.11, ADR 0075 §2): a node builds them with the line of the browser
+    and the browser its start-up found (``tests/composition/test_the_node_s_browser.py``) —
+    without them, as here, still neither."""
     built = build_node(config(tmp_path), speech=FakeSpeech())
 
     names = {tool.name for tool in built.tools.tools()}
@@ -149,6 +155,12 @@ def test_it_builds_nothing_that_decides(tmp_path: Path) -> None:
         "power",
         "permissions",
         "speech_dir",
+        # M13.11 (ADR 0075 §2): the browser the start-up found — an adapter and its stop, which
+        # run pages; nothing in it decides.
+        "browser",
+        # M13.11, S4 (ADR 0082): the room of the pages the node holds between two steps — it
+        # executes and closes from the safe side; the room of the Core decides when a tenure ends.
+        "pages",
     }
     assert not hasattr(built, "database")
     assert not hasattr(built, "guardian")
@@ -191,12 +203,14 @@ def test_a_routing_table_it_cannot_use_stops_it_with_the_variable_named(tmp_path
         )
 
 
+@pytest.mark.parametrize("gone", [HAIKU_4_5_ID, OPUS_5_5_ID, SONNET_5_5_ID])
 def test_a_route_whose_profile_no_model_answers_stops_it_naming_what_exists(
-    tmp_path: Path,
+    tmp_path: Path, gone: str
 ) -> None:
-    """M14.6b, decisions 7 and 21: the same check as the Core's, with the same function — a node
-    whose ``.env`` still pins the id of Haiku 4.5 stops at startup, not at every call."""
-    pinned = Route(providers=(PROVIDER_NAME,), profile=HAIKU_4_5_ID)
+    """M14.6b, decisions 7 and 21, and M14.8: the same check as the Core's, with the same function —
+    a node whose ``.env`` still pins the id of a model that left stops at startup, not at every
+    call."""
+    pinned = Route(providers=(PROVIDER_NAME,), profile=gone)
     for routing, start in (
         (
             RoutingSettings(model_routes={"routine": pinned}),
@@ -211,7 +225,7 @@ def test_a_route_whose_profile_no_model_answers_stops_it_naming_what_exists(
             build_node(config(tmp_path, routing=routing), speech=FakeSpeech())
 
         message = str(raised.value)
-        assert message.startswith(f"{start} {HAIKU_4_5_ID!r}, which no model answers.")
+        assert message.startswith(f"{start} {gone!r}, which no model answers.")
         assert (
             f"The profiles are {', '.join(sorted(PROFILES))}; "
             f"the model ids are {', '.join(sorted(MODELS))}." in message
@@ -546,7 +560,10 @@ def test_a_node_with_a_root_builds_the_filesystem_and_carries_its_verifiers(tmp_
     built = build_node(rooted(tmp_path / "state", tmp_path / "files"), speech=FakeSpeech())
 
     assert {tool.name for tool in built.tools.tools()} >= {FS_READ_TOOL_NAME, FS_WRITE_TOOL_NAME}
-    assert {v.capability_id for v in built.verifiers.verifiers()} == VERIFIED_ON_THE_NODE
+    # Without a browser the node verifies the filesystem alone (M13.11: the browser's two come
+    # with the browser, ``tests/composition/test_the_node_s_browser.py``).
+    assert {v.capability_id for v in built.verifiers.verifiers()} == {FS_READ, FS_WRITE}
+    assert {FS_READ, FS_WRITE} < VERIFIED_ON_THE_NODE
 
 
 def test_a_node_without_a_root_builds_neither_tool_nor_verifier(tmp_path: Path) -> None:
@@ -682,6 +699,41 @@ def test_the_node_s_list_has_no_vault_and_is_the_one_its_tool_that_writes_is_han
     }
     assert not any("vault" in what for what in own)
     assert isinstance(writer, FsWriteTool) and dict(writer.protected) == own
+
+
+@pytest.mark.parametrize("which", ["the profile of ELA", "the data folder of Chrome"])
+async def test_the_node_s_own_read_and_write_never_reach_the_two_profiles(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, which: str
+) -> None:
+    """**Rule 6 of the review** (answer 333; M13.11, S2, 2): with a root that holds both, the
+    ``fs.read`` and the ``fs.write`` **the node builds** — not two built by the test — refuse
+    ELA's profile and the data folder of the user's Chrome, naming them, before any question."""
+    root = tmp_path / "files"
+    profile, local = root / "ela-profile", root / "local"
+    monkeypatch.setenv("LOCALAPPDATA", str(local))
+    root.mkdir()
+    configured = config(
+        tmp_path / "state",
+        filesystem=NodeFilesystemSettings(fs_root=root),
+        profile=NodeProfileSettings(browser_profile_dir=profile),
+    )
+    place = {
+        "the profile of ELA": profile,
+        "the data folder of Chrome": local / "Google" / "Chrome",
+    }[which]
+    (place / "Default").mkdir(parents=True)
+    (place / "Default" / "Preferences").write_text("{}", encoding="utf-8")
+    tools = build_node(configured, speech=FakeSpeech()).tools
+    inside = (place / "Default" / "Preferences").resolve().relative_to(root.resolve()).as_posix()
+
+    looked = await tools.get(FS_READ).prospect({"path": inside, "purpose": "la prova"})
+    wrote = await tools.get(FS_WRITE).prospect(
+        {"path": inside, "body": "x", "overwrite": True, "purpose": "la prova"}
+    )
+
+    for seen in (looked, wrote):
+        assert seen.refusal is not None and seen.refusal.code == ELA_S_OWN, seen.refusal
+    assert (place / "Default" / "Preferences").read_text(encoding="utf-8") == "{}"
 
 
 def test_a_root_that_is_a_link_or_is_not_there_stops_it(tmp_path: Path) -> None:

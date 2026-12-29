@@ -227,9 +227,10 @@ def test_the_file_is_in_downloads_with_the_name_of_the_milestone() -> None:
     assert out.name.startswith("prova-m13.12-")
 
 
-def test_the_migration_it_wants_is_the_head_of_the_tree() -> None:
-    versions = sorted(path.name for path in (ROOT / "migrations" / "versions").glob("0*.py"))
-    assert versions[-1].startswith("0015_")
+def test_the_migration_it_wants_is_the_one_of_its_milestone() -> None:
+    """The head of the tree until M14.7, whose ``0016`` comes after: the proof of M13.12 was run on
+    ``0015``, and it is not run again."""
+    assert len(list((ROOT / "migrations" / "versions").glob("0015_*.py"))) == 1
     assert script().MIGRATION == "0015 (head)"
     assert "`0015 (head)`" in section()
 

@@ -56,9 +56,12 @@ from ela.domain import (
     TaskEventType,
     TaskId,
 )
+from ela.ports import NODE_NUMBERS
+from ela.testing.fakes import FakePage
 from ela.tools.verifiers import SPEECH_TEXT_MATCHES, SPEECH_TOOK_REAL_TIME
 from tests import machines
 from tests.api.support import echo_plan, note_plan
+from tests.conformance.conftest import CORE_PAGE_TEXT, SITE
 from tests.conformance.driver import Conformance, NodeDriver, NodeKit, needs
 from tests.conformance.fake_node import FAKE
 from tests.conformance.real_node import MACOS, WINDOWS
@@ -772,3 +775,265 @@ async def test_story_a_node_that_brings_no_verdict_is_not_believed(
     error = verified[-1].error
     assert error is not None and error.code == "verification.failed"
     assert [f["code"] for f in error.details["failures"]] == ["verification.missing"]  # type: ignore[index, union-attr]
+
+
+# ----------------------------------------------------------------------------------------
+# 15. What the browser reads on the node is verified there (M13.11, ADR 0075)
+# ----------------------------------------------------------------------------------------
+
+
+def read_plan() -> dict[str, Any]:
+    """A plan of one ``browser.read`` step of the declared site: ``LOW``, never asked."""
+    return {
+        "goal": "leggere una pagina da un'altra macchina",
+        "steps": [
+            {
+                "id": "7d1e5a42-3c6b-4e8f-a1d2-9b0c8e7f6a15",
+                "goal": "read",
+                "required_capabilities": ["browser.read"],
+                "arguments": {"site": SITE, "path": "/", "purpose": "la storia 15 del contratto"},
+                "risk": "LOW",
+                "expected_result": "the text of the page",
+                "success_conditions": ["browser.text_matches"],
+                "requires_authorization": False,
+            }
+        ],
+    }
+
+
+async def test_story_what_the_browser_reads_on_the_node_is_verified_there(
+    browsing: Conformance, kit: NodeKit
+) -> None:
+    """S1 of M13.11, the first way. The order of a read carries the declared site — the node
+    reads no ``ELA_BROWSER_SITES`` (answer 273) —, the node's browser reads the page, the verdict
+    of the node's verifier travels in the envelope and closes the step, and the trail says where
+    it was taken."""
+    needs(kit, "what_the_browser_reads_on_the_node_is_verified_there")
+    node = await kit.node(browsing, page=FakePage(texts={None: CORE_PAGE_TEXT}))
+    task_id, _, order = await taken(browsing, kit, read_plan(), node=node)
+
+    delivered = await node.deliver(await node.run(order))
+
+    assert order["sites"] == [SITE]
+    assert order["success_conditions"] == ["browser.text_matches"]
+    assert delivered.status == 200 and delivered.body["step"] == "COMPLETED"
+    verified = [e for e in await audit(browsing, task_id) if e.event_type is E.EXECUTION_VERIFIED]
+    assert verified[-1].payload["passed"] is True
+    assert verified[-1].payload["verified_on"] == node.device_id
+
+
+async def test_story_a_page_that_changed_on_the_node_is_not_saved_by_the_core_s_page(
+    browsing: Conformance, kit: NodeKit
+) -> None:
+    """S1 of M13.11, the other way: the node's page shows, at the verifier's look, another text
+    than the one the tool read, while the Core's own browser shows the text the result carries —
+    a verifier on the Core would have said yes. The node's verifier looks at the node's page, and
+    the step fails."""
+    needs(kit, "what_the_browser_reads_on_the_node_is_verified_there")
+    node = await kit.node(
+        browsing,
+        page=FakePage(texts={None: CORE_PAGE_TEXT}, changes_to={None: "un altro testo"}),
+    )
+    task_id, _, order = await taken(browsing, kit, read_plan(), node=node)
+
+    delivered = await node.deliver(await node.run(order))
+
+    assert delivered.status == 200 and delivered.body["step"] == "FAILED"
+    verified = [e for e in await audit(browsing, task_id) if e.event_type is E.EXECUTION_VERIFIED]
+    assert verified[-1].payload["passed"] is False
+    assert verified[-1].payload["verified_on"] == node.device_id
+
+
+# ----------------------------------------------------------------------------------------
+# 16. The stop of a task reaches the node before the point (M13.11, ADR 0080)
+# ----------------------------------------------------------------------------------------
+
+
+async def test_story_the_stop_reaches_the_node_before_the_point(
+    browsing: Conformance, kit: NodeKit
+) -> None:
+    """The layer of the stop of M13.11. The task is stopped after the node took the read and before
+    the tool reached its point: the tool asks, the Core says the task has ended — read from the
+    audit —, and the tool does not pass. The envelope says so with its form alone, and the Core
+    writes a stop that did not act. The other half is the fifteenth story: asked and not stopped,
+    the read runs."""
+    needs(kit, "the_stop_reaches_the_node_before_the_point")
+    node = await kit.node(browsing, page=FakePage(texts={None: CORE_PAGE_TEXT}))
+    task_id, _, order = await taken(browsing, kit, read_plan(), node=node)
+    cancelled = await browsing.client.post(
+        f"/tasks/{task_id}/cancel", json={"reason": "la storia 16 del contratto"}
+    )
+    assert cancelled.status_code == 200, cancelled.json()
+
+    envelope = await node.run(order)
+    delivered = await node.deliver(envelope)
+
+    # ***Widened openly on 2026-12-23*** (354): the form alone, or with the two numbers of the
+    # questions beside it. The node of the suite, written from the protocol, says none — a node
+    # with the code of before —, and the Core takes both.
+    said = dict(envelope)
+    assert set(said.pop("output", {})) in (set(), NODE_NUMBERS)
+    assert said == {"form": "stopped"}
+    assert delivered.status == 200, delivered.body
+    results = await browsing.ela.results.for_step(
+        TaskId(UUID(task_id)), StepId(UUID(read_plan()["steps"][0]["id"]))
+    )
+    # The record of the claim, and the outcome the Core minted from the envelope.
+    (result,) = [one for one in results if one.status is not ExecutionStatus.STARTED]
+    assert result.status is ExecutionStatus.CANCELLED
+    assert result.error is not None and result.error.code == "execution.stopped"
+    assert result.metadata["point"] == "not_reached"
+
+
+# ----------------------------------------------------------------------------------------
+# 17–23. The page held on a node between two steps (M13.11, S4; ADR 0082)
+# ----------------------------------------------------------------------------------------
+
+
+def chain_plan() -> dict[str, Any]:
+    """Two reads of the declared site: the first leaves its page, the second continues on it."""
+    first = read_plan()["steps"][0]
+    second = {
+        **first,
+        "id": "7d1e5a42-3c6b-4e8f-a1d2-9b0c8e7f6a16",
+        "goal": "read again, on the same page",
+        "arguments": {"site": SITE, "continues": True, "purpose": "la catena del contratto"},
+        "dependencies": [first["id"]],
+    }
+    return {
+        "goal": "leggere due volte la stessa pagina da un'altra macchina",
+        "steps": [first, second],
+    }
+
+
+async def first_held(world: Conformance, kit: NodeKit) -> tuple[str, NodeDriver, Any, Any]:
+    """The first step of the chain run on the node, its page held, and the Core's answer."""
+    node = await kit.node(world, page=FakePage(texts={None: CORE_PAGE_TEXT}))
+    task_id, _, order = await taken(world, kit, chain_plan(), node=node)
+    envelope = await node.run(order)
+    delivered = await node.deliver(envelope)
+    return task_id, node, order, (envelope, delivered)
+
+
+async def test_story_a_page_held_on_the_node_is_continued_on_there(
+    browsing: Conformance, kit: NodeKit
+) -> None:
+    """S4.1 and S4.11: the order says the step leaves its page; the envelope says where it held it;
+    the Core holds it and names its end as a duration; the step that continues goes to the same
+    node with the place; **while it is alive, the renewal of the old tenure says held** — the
+    closing does not race the take —; it reads the same page; once delivered, the old tenure is
+    over."""
+    needs(kit, "a_page_held_on_the_node_is_continued_on_there")
+    task_id, node, order, (envelope, first) = await first_held(browsing, kit)
+
+    assert order.get("leaves") is True
+    assert first.status == 200 and first.body["held"] is True, first.body
+    assert first.body["ends_in"] > 0 and first.body["seconds"] > 0
+    assert (await browsing.walk(task_id)).body["outcome"] == "assigned"
+    asked = await node.ask()
+    assert asked.status == 200 and asked.body["place"] == envelope["held"]
+    racing = await node.renew(str(order["assignment_id"]))
+    second = await node.deliver(await node.run(asked.body))
+    over = await node.renew(str(order["assignment_id"]))
+
+    assert racing.status == 200 and racing.body["held"] is True, racing.body
+    assert second.status == 200 and second.body["step"] == "COMPLETED", second.body
+    assert over.status == 200 and over.body["held"] is False
+
+
+async def test_story_the_node_lies_about_a_page_held(browsing: Conformance, kit: NodeKit) -> None:
+    """S4.9: «held» on an order that left nothing is no refusal — the result is taken as any
+    other, and the answer says nothing held: a node that lies keeps a page the Core does not."""
+    needs(kit, "the_node_lies_about_a_page_held")
+    node = await kit.node(browsing, page=FakePage(texts={None: CORE_PAGE_TEXT}))
+    _, _, order = await taken(browsing, kit, read_plan(), node=node)
+
+    delivered = await node.deliver({**(await node.run(order)), "held": f"{SITE}/"})
+
+    assert delivered.status == 200 and delivered.body["step"] == "COMPLETED"
+    assert "held" not in delivered.body
+
+
+async def test_story_the_node_restarts_between_two_steps(
+    browsing: Conformance, kit: NodeKit
+) -> None:
+    """S4.10 and S4.3: the announcement of a node that started again makes the Core forget the page
+    held there; the step that continues fails with its code at the next run, before any question —
+    not a wait for ever."""
+    needs(kit, "the_node_restarts_between_two_steps")
+    task_id, node, _, _ = await first_held(browsing, kit)
+
+    # A new process: it reads who it is, then says what it is — ``coming_up``, the two acts.
+    await node.restart()
+    announced = await node.announce()
+    walked = await browsing.walk(task_id)
+
+    assert announced.status == 200, announced.body
+    assert walked.body["outcome"] == "failed", walked.body
+    assert "browser.no_page_to_continue" in str(walked.body.get("reason")), walked.body
+
+
+async def test_story_a_delivery_after_the_task_ended_holds_no_page(
+    browsing: Conformance, kit: NodeKit
+) -> None:
+    """296: a delivery in a task that ended is taken (ADR 0054 §9), and leaves nothing held."""
+    needs(kit, "a_delivery_after_the_task_ended_holds_no_page")
+    node = await kit.node(browsing, page=FakePage(texts={None: CORE_PAGE_TEXT}))
+    task_id, _, order = await taken(browsing, kit, chain_plan(), node=node)
+    envelope = await node.run(order)
+    cancelled = await browsing.client.post(
+        f"/tasks/{task_id}/cancel", json={"reason": "la storia della catena"}
+    )
+    assert cancelled.status_code == 200, cancelled.json()
+
+    delivered = await node.deliver(envelope)
+
+    assert envelope.get("held") is not None
+    assert delivered.status == 200 and "held" not in delivered.body
+
+
+async def test_story_the_core_restarts_with_a_page_held(
+    browsing: Conformance, kit: NodeKit
+) -> None:
+    """S4.2: a Core that starts again has forgotten the page — in memory, and nowhere else —, and
+    the next renewal of the tenure says no: the node closes it."""
+    needs(kit, "the_core_restarts_with_a_page_held")
+    _, node, order, _ = await first_held(browsing, kit)
+
+    await browsing.reborn()
+    await node.restart()
+    renewed = await node.renew(str(order["assignment_id"]))
+
+    assert renewed.status == 200 and renewed.body["held"] is False
+
+
+async def test_story_a_page_held_past_its_end_is_let_go(
+    browsing: Conformance, kit: NodeKit
+) -> None:
+    """S4.8 on the Core's side: with no question, the end is the first acceptance plus the cap —
+    and past it, the renewal says no; the Core named it, and the node keeps to it."""
+    from ela.executive import MAX_APPROVAL_TTL
+
+    needs(kit, "a_page_held_past_its_end_is_let_go")
+    _, node, order, (_, first) = await first_held(browsing, kit)
+    assert first.body["ends_in"] <= MAX_APPROVAL_TTL.total_seconds()
+
+    browsing.clock.advance(MAX_APPROVAL_TTL + timedelta(seconds=1))
+    renewed = await node.renew(str(order["assignment_id"]))
+
+    assert renewed.status == 200 and renewed.body["held"] is False
+
+
+async def test_story_the_stop_of_ela_says_to_close_the_pages_held(
+    browsing: Conformance, kit: NodeKit
+) -> None:
+    """294: the ``204`` of a Core that stops carries the sign; a ``204`` of no work does not."""
+    needs(kit, "the_stop_of_ela_says_to_close_the_pages_held")
+    _, node, _, _ = await first_held(browsing, kit)
+
+    quiet = await node.ask()
+    browsing.app.state.stopping.set()
+    stopping = await node.ask()
+
+    assert quiet.status == 204 and quiet.stopping is False
+    assert stopping.status == 204 and stopping.stopping is True

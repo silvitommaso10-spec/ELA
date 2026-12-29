@@ -63,6 +63,7 @@ def _composition(payload: dict[str, Any]) -> list[tuple[str, Any]]:
         ("default profile", payload["default_profile"]),
         ("capabilities", payload["capabilities"]),
         ("tools", payload["tools"]),
+        ("projects", _projects(payload["no_projects"])),
         ("devices", payload["devices"]),
         ("tools missing from the row", payload["undeclared_tools"]),
         ("tasks", payload["tasks"]),
@@ -70,12 +71,20 @@ def _composition(payload: dict[str, Any]) -> list[tuple[str, Any]]:
         ("perception", _perception(payload["perception"])),
         *_files(payload["files"]),
         ("scopes", _scopes(payload["scopes"])),
+        _node_reads(payload["node_reads_within"]),
         (
             "recovered at start-up",
             f"{recovered['failed']} failed, {recovered['skipped']} skipped, "
             f"{recovered['expired']} expired",
         ),
     ]
+
+
+def _projects(why: str | None) -> str:
+    """Whether a session can work on a project on this machine at all."""
+    if why is None:
+        return "their sessions have a fence here"
+    return f"none can be worked on here, {why}"
 
 
 def _files(files: dict[str, Any]) -> list[tuple[str, Any]]:
@@ -198,6 +207,7 @@ QUESTION_FIELDS: Final[frozenset[str]] = frozenset(
         "looks",
         "sends",
         "why",
+        "beyond",
     }
 )
 """Every field of the question this surface shows, declared here so it can be checked.
@@ -237,6 +247,12 @@ NO_SCOPE: Final = "none: every call is refused"
 """What the row ``scopes`` says of a capability whose declared scope is empty (M13.17, ADR
 0074): ``ELA_TERMINAL_PROGRAMS=[]`` and ``ELA_BROWSER_SITES=[]`` are answers, and the denial of the
 rule ``SCOPE`` points here."""
+
+
+def _node_reads(sites: Sequence[str]) -> tuple[str, str]:
+    """The row that says once that a read on a node is bounded by the Core's sites, which its order
+    carries (M13.11, ADR 0075 §5) — an empty list said, not left blank."""
+    return ("a read on a node stays within", ", ".join(sites) or NO_SCOPE)
 
 
 def _scopes(scopes: Mapping[str, Sequence[str]]) -> dict[str, str]:
@@ -280,12 +296,14 @@ def _rows(one: Mapping[str, Any]) -> list[tuple[str, Any]]:
         ("capability", one["capability_id"]),
         ("what", one.get("description") or None),
         ("risk", one.get("risk")),
-        ("may go", one.get("max_privacy")),
+        # Of what would go to GitHub, the question itself says where (M14.7, ADR 0085 §2).
+        *([("may go", one.get("max_privacy"))] if one.get("beyond") is None else []),
         ("question expires", one.get("expires_at")),
         ("grant if you say yes", _terms(one.get("grant_uses"), one.get("grant_seconds"))),
         ("worst case", one.get("worst_case") or None),
         ("left this month", one.get("left") or None),
         ("why I ask", None if one.get("why") is None else "; ".join(one["why"])),
+        ("no policy is enough", one.get("beyond") or None),
         ("sentence", _seen(one.get("phrase"))),
         ("sites", None if sites is None else listed(sites)),
         ("model", one.get("model") or None),
@@ -312,7 +330,8 @@ def _rows(one: Mapping[str, Any]) -> list[tuple[str, Any]]:
         ("size", None if size is None else f"{size} bytes"),
         ("sha256", one.get("digest") or None),
         ("does", one.get("does") or None),
-        ("disk", one.get("unseen") or None),
+        # A page for a call of the browser, a disk for a file (M13.11, ADR 0075 §6).
+        ("page" if one.get("address") else "disk", one.get("unseen") or None),
         ("asks", _seen(one["prompt"])),
     ]
     return [
@@ -340,7 +359,9 @@ read that are not there. Every other row keeps its dash: its absence is somethin
 
 NODE_ROWS: Final[frozenset[str]] = frozenset({"machine", "disk"})
 """The rows only a question about a machine ELA has not looked at has (M13.3, ADR 0048): absent,
-not dashed, for every other — the question about this machine is the one it always was."""
+not dashed, for every other — the question about this machine is the one it always was. **And
+since 2026-12-15 the machine of a question «with your accounts» on the Core** (M13.11, 342): the
+row says «the Core»."""
 
 PAGE_ROWS: Final[frozenset[str]] = frozenset({"address", "gestures", "expects"})
 """The rows only a question about a page has (M13.4, ADR 0052): absent, not dashed, for every other
@@ -370,10 +391,13 @@ SESSION_ROWS: Final[frozenset[str]] = frozenset(
 4): the sentence, the sites, the model, the most it may spend, the looks and what leaves the
 machine — absent, not dashed, for every other. The duration is the row ``timeout``."""
 
-POLICY_ROWS: Final[frozenset[str]] = frozenset({"why I ask"})
-"""The row only a question about a capability a policy of §59 can cover has (M13.12, ADR 0062;
-decision 8): why ELA asks, policy by policy — absent, not dashed, for every other. Beside the cost
-of a yes: what a policy of yours would have needed to cover it."""
+POLICY_ROWS: Final[frozenset[str]] = frozenset({"why I ask", "no policy is enough"})
+"""The rows that say why ELA asks; absent, not dashed, for every question that has nothing to say.
+``why I ask`` is of a question about a capability a policy of §59 can cover (M13.12, ADR 0062;
+decision 8) — why ELA asks, policy by policy —, and of any question that came back because the yes
+its step was given has expired (M4.3b, ADR 0090 §2), which says so first. Beside the cost of a yes:
+what a policy of yours would have needed to cover it. ``no policy is enough`` says why none would,
+for what goes to GitHub (M14.7, ADR 0085 §4)."""
 
 TARGET: Final = "target"
 """The row of a target whose question does not say what its tool calls it (M13.2 dec. 12)."""

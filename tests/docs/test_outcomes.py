@@ -12,6 +12,7 @@ dicono `halt`». A reader with neither fails here. It is an alarm, not a proof, 
 from __future__ import annotations
 
 import ast
+import dataclasses
 import importlib.util
 import re
 import shutil
@@ -124,6 +125,22 @@ def test_the_routes_are_read_from_the_response_models() -> None:
     routes = {path for _, path, _ in generator().routes()}
 
     assert {"/tasks/{task_id}", "/tasks/finished", "/tasks/{task_id}/run", "/tasks"} <= routes
+
+
+def test_a_page_that_reads_several_answers_at_once_is_a_reader() -> None:
+    """M14.7: the two homes read what is there for who looks in one call, and its answer is a
+    dataclass. The derivation went quiet on them, and an alarm that goes quiet is no alarm."""
+    from ela.api.project_reach import Home
+
+    @dataclasses.dataclass
+    class Nothing:
+        said: str
+        how_many: int
+
+    assert generator().carries(Home) and not generator().carries(Nothing)
+    readers = (ROOT / "docs" / "outcomes.txt").read_text(encoding="utf-8")
+    for home in ("companion", "console"):
+        assert re.search(rf"^page ela\.api\.{home}\.home <- .*the_home", readers, re.M), home
 
 
 def test_a_reader_nobody_answered_makes_it_stale(monkeypatch: pytest.MonkeyPatch) -> None:

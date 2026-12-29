@@ -29,6 +29,7 @@ from typing import Final
 from fastapi import APIRouter
 
 from ela.api.deps import ElaDep, IdentityDep
+from ela.api.devices import machine_said
 from ela.api.errors import ApiError
 from ela.api.schemas import (
     BrowserClosedOut,
@@ -145,13 +146,16 @@ async def browser_of(ela: Ela) -> BrowserOut:
         profiles=profiles,
         sites=ela.settings.browser.sites,
         waiting=tuple(
-            WaitingPageOut(
-                task=one.task,
-                profile=one.profile,
-                until=one.until,
-                stop=f"{STOP_A_TASK} {one.task}",
-            )
-            for one in await ela.pages.waiting()
+            [
+                WaitingPageOut(
+                    task=one.task,
+                    profile=one.profile,
+                    until=one.until,
+                    stop=f"{STOP_A_TASK} {one.task}",
+                    machine=await machine_said(ela, one.machine),
+                )
+                for one in await ela.pages.waiting()
+            ]
         ),
     )
 

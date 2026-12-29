@@ -587,7 +587,17 @@ COMPOSED_WORLD = "ela"
 #: by this rule the day it is written, and it has to arrive with its caller.
 PORTS_FILE = Path("ports.py")
 BELL_PORT = "Bell"
-BELL_CALLER = Path("executive") / "executor.py"
+#: A voice of the bell and the one module that may ring it: the executor for a request for consent,
+#: and for the projects who tells the user of them (M14.7, ADR 0084 §10), and not even the room.
+_OF_THE_PROJECTS = Path("executive") / "ringing.py"
+BELL_CALLERS = frozenset(
+    {
+        ("approval_waiting", Path("executive") / "executor.py"),
+        ("stage_finished", _OF_THE_PROJECTS),
+        ("project_waits_for_you", _OF_THE_PROJECTS),
+        ("project_on_hold", _OF_THE_PROJECTS),
+    }
+)
 #: And no parameter of a voice is a ``str``: what the user is told is composed by the adapter from
 #: a table of its own, so «niente dell'utente nel testo» is a property of the types and not of
 #: everybody's attention (dec. E).
@@ -740,11 +750,18 @@ BASE_TOOL_MODULE = Path("tools") / "base.py"
 PLAN_METHOD = "plan"
 PLAN_RECEIVERS = frozenset({"engine", "_engine"})
 PLAN_DOORS = frozenset(
-    {Path("api") / "tasks.py", Path("executive") / "planner.py", Path("executive") / "sessions.py"}
+    {
+        Path("api") / "tasks.py",
+        Path("executive") / "planner.py",
+        Path("executive") / "sessions.py",
+        Path("executive") / "projects.py",
+    }
 )
 #: The third door since M14.3 (ADR 0060): the room of the guided sessions plans the child task of a
 #: gesture — one step, the capability the model asked for, the catalogue's risk, the session's
 #: sites as ``within`` — and the slug stays the one of M14.2, read with ADR 0060 beside it.
+#: The fourth since M14.7 (ADR 0084 §6): the room of the projects plans the child task of a leg —
+#: one step, whose one argument is the project — and the task a project is born in.
 #: Rule 66 (M13.12, ADR 0062): a policy of §59 is born only at the route of its creation. Three
 #: parts: outside :data:`POLICY_ROUTE` nobody calls :data:`POLICY_FACTORY`; nobody saves a grant
 #: (``.grant(``, **on any receiver** since M13.14 — answer 33 of the review of its SPEC, ADR 0068:
@@ -782,9 +799,16 @@ OPENING_METHOD = "reveal"
 #: name — :data:`PROFILE_READERS` — and by no other module: not a route, not a tool, not the
 #: audit. Whoever else needs to know something of the profile asks the port, which answers with
 #: facts.
+#: **And since M13.11 the composition root of a node** (S2, 8; ADR 0079): a Windows node has a
+#: profile of its own, and ``composition/node.py`` hands its folder to the adapter as ``root.py``
+#: does on the Core.
 PROFILE_FIELD = "browser_profile_dir"
 PROFILE_READERS = frozenset(
-    {Path(COMPOSITION_DIR) / "settings.py", Path(COMPOSITION_DIR) / "root.py"}
+    {
+        Path(COMPOSITION_DIR) / "settings.py",
+        Path(COMPOSITION_DIR) / "root.py",
+        Path(COMPOSITION_DIR) / "node.py",
+    }
 )
 #: Rule 72 (M13.9c, ADR 0066 §3): the vault's program is launched by the vault's adapter alone,
 #: with its closed list of commands (ADR 0063 §2) — a program of the terminal is launched with the
@@ -888,6 +912,23 @@ KEY_FIELD = "anthropic_api_key"
 NETWORK_CALLS = frozenset({"create", "send", "post", "stream", "request"})
 #: Who launches a session, by the receiver's name — the heuristic of rules 61 and 62.
 SESSION_RECEIVERS = frozenset({"sessions", "_sessions"})
+#: The door with no pass (M14.7, ADR 0083 §7): the leg of a session on the user's subscription, and
+#: the whole of what it carries. Closed: a field more is a line here, and somebody who reads it.
+LEG_CLASS = "ProjectLeg"
+LEG_FIELDS = frozenset(
+    {
+        ("project", "ProjectId"),
+        ("prompt", "str"),
+        ("instructions", "str"),
+        ("model", "str"),
+        ("resume", "str | None"),
+        ("trade", "LegTrade"),
+        ("managers", "tuple[str, ...]"),
+        ("kept", "tuple[ProjectStage, ...]"),
+        ("commit", "str | None"),
+        ("pages", "tuple[str, ...]"),
+    }
+)
 
 #: The in-memory fakes: used by tests only, never by production code (ADR 0005).
 TESTING_PACKAGE = f"{ROOT_PACKAGE}.testing"
@@ -972,6 +1013,12 @@ NODE_DIR = "node"
 #: it. Subtracting two instants to learn how long is left is not minting either, and stays legal.
 DEADLINE_BUILDERS = frozenset({"timedelta"})
 DEADLINE_FIELD = "expires_at"
+#: Rule 53, ***widened on 2026-12-11*** (M13.11, S4; ADR 0082; point 15): **the room of the pages
+#: a node holds between two steps** is the node's code, and it lives in the composition of the node
+#: only because ``ela.node`` imports that module and the room cannot import ``ela.node`` back. Its
+#: class is read as if it were under ``ela.node``; the rest of the module is not.
+NODE_ROOM_MODULE = Path("composition") / "node.py"
+NODE_ROOM_CLASS = "NodePages"
 #: Rule 54 (M12.4 dec. A): the questions that name a system — by import (``import platform``,
 #: ``from sys import platform``) or by attribute (``os.name``, ``sys.platform``,
 #: ``sys.version_info``). A dotted name, matched as a prefix of what is imported and exactly against
@@ -1000,11 +1047,108 @@ STOP_RAISER = Path(TASKS_DIR) / "engine.py"
 STOP_OF_A_CALL = "StopOfTask"
 STOPS_MODULE = Path("executive") / "stops.py"
 RAISE_METHOD = "set"
+# Rule 58, widened by M13.11 (the stop; ADR 0080 §1–§2; the adversary of the stop of the third part,
+# 10): **on a node** the stop of a tool's call is raised only where the question is answered — the
+# module of the node's stop, the one method of the answer —; and **for a node** the end of a task is
+# read only by the one module that composes ``stopped``: under the two packages that answer a node,
+# nobody else calls the reader of the end.
+NODE_STOP_MODULE = Path(NODE_DIR) / "stop.py"
+THE_ANSWER = "_question"
+END_READER = "ended"
+READING_FOR_A_NODE = ("api", "executive")
+STOP_COMPOSER = Path("executive") / "assignments.py"
 # Rule 59 (M6.3c, ADR 0054 §3): the stop of a task arrives per call, never at construction. The
 # names of its types, and the method that builds an object.
-STOP_TYPES = frozenset({"TaskStop", STOP_OF_A_CALL})
+STOP_TYPES = frozenset({"TaskStop", STOP_OF_A_CALL, "NodeStop"})
+"""``NodeStop`` since 2026-12-10 (M13.11, ADR 0080 §2): the node's stop is one per call too."""
 CONSTRUCTOR = "__init__"
 RESPOND_METHOD = "respond"
+# Rule 79 (M14.7, ADR 0083 §9): the answer to a question of a session, recorded in one place.
+ANSWER_METHOD = "record_answer"
+QUESTION_CLOSER = Path("api") / "questions.py"
+# Rule 80 (M14.7, ADR 0084 §7): what only the user says of a project, and the kind each is kept by.
+WORDS_OF_THE_USER = frozenset(
+    {
+        "ModelChosen",
+        "PlanApproved",
+        "ChangeAsked",
+        "ProjectResumed",
+        "ProjectClosed",
+        "PhoneSet",
+        "NoticeSaid",
+        "NoticeWished",
+        "NoticeWishDropped",
+        "RepositoryNamed",
+        "WholeApproved",
+    }
+)
+KINDS_OF_THOSE_WORDS = frozenset(
+    {
+        "MODEL_CHOSEN",
+        "PLAN_APPROVED",
+        "CHANGE_ASKED",
+        "PROJECT_RESUMED",
+        "PROJECT_CLOSED",
+        "PHONE_SET",
+        "NOTICE_SAID",
+        "NOTICE_WISHED",
+        "NOTICE_WISH_DROPPED",
+        "REPOSITORY_NAMED",
+        "WHOLE_APPROVED",
+    }
+)
+USER_S_DOOR = Path("api") / "projects.py"
+WHERE_FACTS_ARE_DEFINED = Path("domain.py")
+READERS_OF_A_FACT = frozenset({"isinstance", "last"})
+"""The two calls that take the class of a fact to look for it: nothing is built by either."""
+# Rule 81 (M14.7, ADR 0085 §3): who holds the key of GitHub, who speaks with it, and who makes it do
+# something. The setting with the file of the key and the two modules that name it; the adapter, by
+# folder, the names that are its own and the one that composes it; an address of GitHub and the
+# modules that write one; the calls that change something there and the one module that makes them.
+GITHUB_KEY_FIELD = "github_token_file"
+GITHUB_KEY_READERS = frozenset(
+    {
+        Path("composition") / "settings.py",
+        Path("composition") / "root.py",
+        Path("cli") / "setup.py",  # the empty line of a new configuration
+    }
+)
+GITHUB_ADAPTER_DIR = Path("infrastructure") / "github"
+GITHUB_ADAPTER_NAMES = frozenset({"GitHubHost", "read_key"})
+GITHUB_COMPOSER = Path("composition") / "root.py"
+GITHUB_ADDRESS = "GITHUB"
+GITHUB_NAME = re.compile(r"github\\?\.com", re.IGNORECASE)
+GITHUB_ADDRESS_WRITERS = frozenset(
+    {
+        Path("domain.py"),
+        GITHUB_ADAPTER_DIR / "host.py",
+        GITHUB_ADAPTER_DIR / "address.py",
+        Path("permissions") / "capabilities.py",  # the head of the places a policy names
+        Path("tools") / "github.py",  # where the work goes, in the question
+        Path("api") / "schemas.py",  # the link to the pull request
+        Path("composition") / "fences.py",  # the command the user runs with their own git
+    }
+)
+GITHUB_GESTURES = frozenset({"push", "open_pull", "set_words"})
+GITHUB_SENDER = Path("executive") / "sending.py"
+WORKFLOWS_START_AT = "push"
+WORKFLOW_READERS = frozenset(
+    {
+        Path("executive") / "remote.py",
+        Path("api") / "project_words.py",
+        GITHUB_ADAPTER_DIR / "workflows.py",
+    }
+)
+# Rule 82 (M14.7, ADR 0085 §2): what a step says of GitHub is compared, and never used. The one
+# module that reads a step, how it reads it, the type that carries the three places on and the two
+# of them that would be an address and a name of git's.
+GITHUB_TOOL = Path("tools") / "github.py"
+STEP_ARGUMENTS = "arguments"
+PLACES_READER = "of_github_place"
+PLACES_OF_A_STEP = "Agreed"
+WHERE_THE_PLACES_GO = PLACES_OF_A_STEP  # in the tool, the one thing they are handed to
+PLACE_FIELDS = frozenset({"repository", "branch"})
+NAME_OF_THE_PLACES = "yes"
 # Rule 18 (ADR 0014 §10): the module of the verifiers, and the shared path classification the
 # tool and the verifier both use, have no path that writes — and, from M13.2, the identity of the
 # terminal's programs, which the tool and its verifier share the same way.
@@ -1672,6 +1816,14 @@ def check_only_the_engine_raises_a_stop(pkg_root: Path) -> list[Violation]:
       raise it;
     * in the module of that stop, :data:`STOPS_MODULE`, any ``.set(...)``.
 
+    **Widened by M13.11** (the stop; ADR 0080): on a node the stop is raised by the answer to the
+    question, and the end of a task is read for a node in one place:
+
+    * in the module of the node's stop, :data:`NODE_STOP_MODULE`, a ``.set(...)`` outside the method
+      of the answer, :data:`THE_ANSWER`;
+    * under :data:`READING_FOR_A_NODE`, a call of the reader of the end, :data:`END_READER`, outside
+      :data:`STOP_COMPOSER` — the one module that composes ``stopped`` from the audit.
+
     **Its limit, written**: an event held under another name and raised elsewhere is not seen —
     the event can only be had from ``stop_signal``, and that is what the first half watches.
     """
@@ -1695,6 +1847,28 @@ def check_only_the_engine_raises_a_stop(pkg_root: Path) -> list[Violation]:
                 found.append(Violation(rule, name, f".{STOP_SIGNAL_METHOD}(", node.lineno))
             elif node.func.attr == RAISE_METHOD and relative == STOPS_MODULE:
                 found.append(Violation(rule, name, f".{RAISE_METHOD}(", node.lineno))
+        if relative == NODE_STOP_MODULE:
+            answered = {
+                id(inner)
+                for function in walked(tree)
+                if isinstance(function, ast.AsyncFunctionDef | ast.FunctionDef)
+                and function.name == THE_ANSWER
+                for inner in ast.walk(function)
+            }
+            found.extend(
+                Violation(rule, name, f".{RAISE_METHOD}(", node.lineno)
+                for node in walked(tree)
+                if isinstance(node, ast.Call)
+                and isinstance(node.func, ast.Attribute)
+                and node.func.attr == RAISE_METHOD
+                and id(node) not in answered
+            )
+        if relative.parts[0] in READING_FOR_A_NODE and relative != STOP_COMPOSER:
+            found.extend(
+                Violation(rule, name, f"{END_READER}(", node.lineno)
+                for node in walked(tree)
+                if isinstance(node, ast.Call) and _call_name(node.func) == END_READER
+            )
     return found
 
 
@@ -1819,7 +1993,9 @@ def check_plans_enter_by_two_doors(pkg_root: Path) -> list[Violation]:
     hand, which passes the executor's preconditions first; and the Planner, for the plan the model
     wrote, which passes the same and the Guardian's arguments. **Since M14.3 a third** (ADR 0060):
     the room of the guided sessions, for the one step of a gesture, written by ELA from the
-    catalogue and narrowed to the session's sites. A fourth caller would be a fourth way in.
+    catalogue and narrowed to the session's sites. **Since M14.7 a fourth** (ADR 0084 §6): the room
+    of the projects, for the one step of a leg, which names the project and nothing else. A fifth
+    caller would be a fifth way in.
     Reported: a call to ``.plan(`` whose receiver is named in :data:`PLAN_RECEIVERS` —
     ``ela.engine``, ``self._engine``, ``engine``. A heuristic on names, like rules 16 and 17:
     ``repository.plan(…)``, the read, has another receiver.
@@ -2179,6 +2355,368 @@ def check_a_model_is_born_in_models(pkg_root: Path) -> list[Violation]:
     return found
 
 
+LAUNCHING_NAMES = frozenset(
+    {
+        "launch_persistent_context",
+        "create_subprocess_exec",
+        "create_subprocess_shell",
+        "subprocess_exec",
+        "subprocess_shell",
+        "Popen",
+        "CreateProcessW",
+        "CreateProcessA",
+        "CreateProcessAsUserW",
+        "CreateProcessWithLogonW",
+        "ShellExecuteW",
+        "ShellExecuteExW",
+        "WinExec",
+        "startfile",
+        "posix_spawn",
+        "posix_spawnp",
+        "fork",
+        "forkpty",
+        "execl",
+        "execle",
+        "execlp",
+        "execlpe",
+        "execv",
+        "execve",
+        "execvp",
+        "execvpe",
+        "spawnl",
+        "spawnle",
+        "spawnlp",
+        "spawnlpe",
+        "spawnv",
+        "spawnve",
+        "spawnvp",
+        "spawnvpe",
+        "async_playwright",
+        "sync_playwright",
+    }
+)
+"""Rule 77: the names that start a program whatever they are called on — the driver of Playwright
+too, which is a program."""
+LAUNCHING_MODULES = frozenset({"subprocess"})
+"""Rule 77: a module whose every use starts a program: importing it is reported."""
+OS_LAUNCHES = frozenset({"system", "popen"})
+"""Rule 77: the names of ``os`` that start a program and are the names of other things elsewhere
+(``platform.system``): reported on ``os`` and when imported from it."""
+ENGINES = frozenset({"chromium", "firefox", "webkit"})
+"""Rule 77: ``launch`` starts a browser when it is called on one of Playwright's engines."""
+IGNORED_DEFAULTS = "ignore_default_args"
+"""Rule 77: the option of Playwright that would take ``--user-data-dir`` away from a launch (267
+(b)): never passed, as a keyword or as the key of the options."""
+LAUNCHES = frozenset(
+    {
+        (
+            "infrastructure/machine/account.py",
+            "command_line",
+            "create_subprocess_exec",
+            "ps, the system's own program at its absolute path: the arguments of one process; "
+            "no browser",
+        ),
+        (
+            "infrastructure/machine/account.py",
+            "process_table",
+            "create_subprocess_exec",
+            "ps, the system's own program at its absolute path: the processes of this user; "
+            "no browser",
+        ),
+        (
+            "infrastructure/machine/account.py",
+            "AccountChrome._begun",
+            "launch_persistent_context",
+            "Chrome on the profile folder of ELA, its user_data_dir (ADR 0062); never "
+            "ignore_default_args",
+        ),
+        (
+            "infrastructure/machine/account.py",
+            "AccountChrome._started_in_a_job",
+            "create_subprocess_exec",
+            "the window of the login on a Windows node: its first argument after the program is "
+            "--user-data-dir=<the profile folder of ELA> (M13.11, S2, 7; ADR 0079 §6)",
+        ),
+        (
+            "infrastructure/machine/account.py",
+            "AccountChrome._launched",
+            "create_subprocess_exec",
+            "the window of the login: its first argument is --user-data-dir=<the profile folder "
+            "of ELA>",
+        ),
+        (
+            "infrastructure/machine/agent.py",
+            "ClaudeAgentSession._is_the_binary",
+            "create_subprocess_exec",
+            "the binary of the agent, asked its version; no browser",
+        ),
+        (
+            "infrastructure/machine/agent.py",
+            "_started_at",
+            "create_subprocess_exec",
+            "ps, the system's own program at its absolute path: when one process started (M14.3b); "
+            "no browser",
+        ),
+        (
+            "infrastructure/machine/fences/awake.py",
+            "awake",
+            "create_subprocess_exec",
+            "caffeinate, the system's own program at its absolute path, with an empty "
+            "environment: the Mac stays awake; no browser",
+        ),
+        (
+            "infrastructure/machine/browser.py",
+            "PlaywrightBrowser._begun",
+            "launch",
+            "Chrome — the shell of the lock, or the installed one on a Windows node — on "
+            "Playwright's temporary profile, a folder of its own in TEMP; never "
+            "ignore_default_args nor a channel (ADR 0075 §4)",
+        ),
+        (
+            "infrastructure/machine/browser.py",
+            "PlaywrightBrowser._driver",
+            "async_playwright",
+            "the driver of Playwright: launches no browser by itself",
+        ),
+        (
+            "infrastructure/machine/browser.py",
+            "_processes",
+            "create_subprocess_exec",
+            "ps, the system's own program at its absolute path: the process table; no browser",
+        ),
+        (
+            "infrastructure/machine/browser.py",
+            "_profiles",
+            "create_subprocess_exec",
+            "ps, the system's own program at its absolute path: the arguments of the browsers "
+            "the adapter started; no browser",
+        ),
+        (
+            "infrastructure/machine/darwin.py",
+            "_start",
+            "subprocess_exec",
+            "the launcher of the machine's own commands — say, afplay, pmset, PowerShell —, each "
+            "at its absolute path, named by its caller; no browser",
+        ),
+        (
+            "infrastructure/machine/fences/ears.py",
+            "listeners",
+            "create_subprocess_exec",
+            "lsof, the system's own program at its absolute path: who listens, and where; no "
+            "browser",
+        ),
+        (
+            "infrastructure/machine/fences/login.py",
+            "log_in",
+            "create_subprocess_exec",
+            "the binary of the agent, for the user's login, in its fence (ADR 0083); the address "
+            "it prints is opened by the user, and the fence lets it start no browser",
+        ),
+        (
+            "infrastructure/machine/fences/login.py",
+            "log_out",
+            "create_subprocess_exec",
+            "the binary of the agent, to leave the user's login, in the fence of a session, whose "
+            "input is closed (ADR 0083); it opens nothing",
+        ),
+        (
+            "infrastructure/machine/fences/starter.py",
+            "FencedLauncher._start",
+            "subprocess_exec",
+            "a program in a fence of a project, through sandbox-exec (ADR 0083); one of them is "
+            "the browser of the pictures, the shell of the lock, on --user-data-dir=<a folder of "
+            "ELA's for the pictures of that project, emptied before each>; a fence lets no Chrome "
+            "of the user's start",
+        ),
+        (
+            "infrastructure/machine/fences/way_out.py",
+            "way_out",
+            "create_subprocess_exec",
+            "ELA's proxy, a file of the standard library alone run by this Python (ADR 0083); no "
+            "browser",
+        ),
+        (
+            "infrastructure/machine/launcher.py",
+            "ProcessGroupLauncher.run",
+            "subprocess_exec",
+            "the commands of the terminal, each decided by the Guardian (ADR 0068); never a "
+            "browser of ELA",
+        ),
+        (
+            "infrastructure/machine/vault.py",
+            "BitwardenVault._run",
+            "create_subprocess_exec",
+            "bw, at the path the configuration names (ADR 0063); no browser",
+        ),
+    }
+)
+"""Rule 77: **every launch of a program in ``src/``, by its module, its function and the name that
+starts it, with the reason why the folder of a Chrome it starts is ELA's or why it starts no
+browser** (M13.11, 267 (b); the adversary of S1 of the third part, 4)."""
+
+
+FENCE_LANGUAGE = frozenset({"(version 1)", "(allow ", "(deny "})
+"""What only the text of a fence has in it."""
+FENCE_WRITER = Path("infrastructure/machine/fences/profile.py")
+FENCE_PROGRAM = "sandbox-exec"
+FENCE_STARTER = Path("infrastructure/machine/fences/starter.py")
+FENCE_CLASS = "Fence"
+FENCE_BUILDER = Path("infrastructure/machine/fences/workshop.py")
+A_TEST_S_CERTIFICATES = "certificates"
+"""The one thing a test gives a fence that ELA never does: an authority of its own."""
+
+
+def check_a_fence_is_written_in_one_place(pkg_root: Path) -> list[Violation]:
+    """Rule 78: a fence is written by one function, built for a project by one class and put on by
+    one launcher (M14.7, ADR 0083 §1).
+
+    What a fence shuts is proved for that text and that launcher: a second profile, written by hand
+    somewhere else, would be a fence nobody asked the kernel about. Reported, outside documentation:
+    a string with a piece of :data:`FENCE_LANGUAGE` in a module that is not :data:`FENCE_WRITER`;
+    one with :data:`FENCE_PROGRAM` outside :data:`FENCE_STARTER`; a call of :data:`FENCE_CLASS`,
+    and :data:`A_TEST_S_CERTIFICATES` given as a keyword, outside :data:`FENCE_BUILDER` — whoever
+    composes ELA has no authority to add to the ones of the Mac.
+
+    A heuristic on names, like rule 76. A profile put together from pieces that hold none of the
+    three words is not seen, and nor is the class under another name.
+    """
+    rule = "a-fence-is-written-in-one-place"
+    found: list[Violation] = []
+    for path in _source_files(pkg_root):
+        relative, name = path.relative_to(pkg_root), module_name(path, pkg_root)
+        nodes = walked(parsed(path))
+        documentation = {
+            id(node.value)
+            for node in nodes
+            if isinstance(node, ast.Expr) and isinstance(node.value, ast.Constant)
+        }
+        for node in nodes:
+            if isinstance(node, ast.Constant) and isinstance(node.value, str):
+                if id(node) in documentation:
+                    continue
+                if relative != FENCE_WRITER:
+                    found.extend(
+                        Violation(rule, name, word, node.lineno)
+                        for word in sorted(FENCE_LANGUAGE)
+                        if word in node.value
+                    )
+                if relative != FENCE_STARTER and FENCE_PROGRAM in node.value:
+                    found.append(Violation(rule, name, FENCE_PROGRAM, node.lineno))
+            elif isinstance(node, ast.Call) and relative != FENCE_BUILDER:
+                callee = node.func
+                called = callee.id if isinstance(callee, ast.Name) else ""
+                called = callee.attr if isinstance(callee, ast.Attribute) else called
+                if called == FENCE_CLASS:
+                    found.append(Violation(rule, name, FENCE_CLASS, node.lineno))
+                found.extend(
+                    Violation(rule, name, A_TEST_S_CERTIFICATES, node.lineno)
+                    for keyword in node.keywords
+                    if keyword.arg == A_TEST_S_CERTIFICATES
+                )
+    return found
+
+
+def check_every_launch_is_named(pkg_root: Path) -> list[Violation]:
+    """Rule 77: every launch of a program in the product is one of :data:`LAUNCHES` (M13.11, ADR
+    0075 §4; 267 (b)).
+
+    A Chrome launched without ``--user-data-dir`` would open the profile of whoever uses the
+    machine. Reported: a call of one of :data:`LAUNCHING_NAMES` — by its name or as an attribute —;
+    ``launch`` called on one of :data:`ENGINES`; ``os.system`` and ``os.popen``
+    (:data:`OS_LAUNCHES`), and either imported from ``os``; an import of a module of
+    :data:`LAUNCHING_MODULES`; **unless** the module, the function it stands in — its classes and
+    functions joined by dots — and the name are a row of :data:`LAUNCHES`. And
+    :data:`IGNORED_DEFAULTS` as a keyword or a string that is not documentation, everywhere.
+
+    **What it does not see, by name**: a launch through ``getattr`` or a string, ``ctypes`` reaching
+    a function under another name, a C extension, and what a library starts by itself beyond the
+    driver of Playwright.
+    """
+    rule = "every-launch-is-named"
+    named = {(path, function, primitive) for path, function, primitive, _ in LAUNCHES}
+    found: list[Violation] = []
+    for path in _source_files(pkg_root):
+        relative = path.relative_to(pkg_root).as_posix()
+        name = module_name(path, pkg_root)
+        tree = parsed(path)
+        documentation = {
+            id(node.value)
+            for node in walked(tree)
+            if isinstance(node, ast.Expr) and isinstance(node.value, ast.Constant)
+        }
+        for node in walked(tree):
+            if isinstance(node, ast.keyword) and node.arg == IGNORED_DEFAULTS:
+                found.append(Violation(rule, name, IGNORED_DEFAULTS, node.value.lineno))
+            elif (
+                isinstance(node, ast.Constant)
+                and node.value == IGNORED_DEFAULTS
+                and id(node) not in documentation
+            ):
+                found.append(Violation(rule, name, IGNORED_DEFAULTS, node.lineno))
+            elif isinstance(node, ast.Import):
+                found.extend(
+                    Violation(rule, name, alias.name, node.lineno)
+                    for alias in node.names
+                    if alias.name.split(".")[0] in LAUNCHING_MODULES
+                )
+            elif isinstance(node, ast.ImportFrom):
+                module = node.module or ""
+                if module.split(".")[0] in LAUNCHING_MODULES:
+                    found.append(Violation(rule, name, module, node.lineno))
+                elif module == "os":
+                    found.extend(
+                        Violation(rule, name, f"os.{alias.name}", node.lineno)
+                        for alias in node.names
+                        if alias.name in OS_LAUNCHES
+                    )
+        for function, call, primitive in _launches_in(tree):
+            if (relative, function, primitive) not in named:
+                found.append(Violation(rule, name, f"{function}:{primitive}", call.lineno))
+    return found
+
+
+def _launches_in(tree: ast.Module) -> list[tuple[str, ast.Call, str]]:
+    """``(function, call, name)`` of every call of ``tree`` that starts a program, with the
+    classes and functions it stands in joined by dots (empty at the module's top)."""
+    found: list[tuple[str, ast.Call, str]] = []
+
+    def visit(node: ast.AST, inside: tuple[str, ...]) -> None:
+        if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)):
+            inside = (*inside, node.name)
+        if isinstance(node, ast.Call):
+            primitive = _launching(node.func)
+            if primitive is not None:
+                found.append((".".join(inside), node, primitive))
+        for child in ast.iter_child_nodes(node):
+            visit(child, inside)
+
+    visit(tree, ())
+    return found
+
+
+def _launching(callee: ast.expr) -> str | None:
+    """The name that starts a program, when ``callee`` is one."""
+    if isinstance(callee, ast.Name):
+        return callee.id if callee.id in LAUNCHING_NAMES else None
+    if not isinstance(callee, ast.Attribute):
+        return None
+    if callee.attr in LAUNCHING_NAMES:
+        return callee.attr
+    receiver = callee.value
+    last = (
+        receiver.attr
+        if isinstance(receiver, ast.Attribute)
+        else receiver.id
+        if isinstance(receiver, ast.Name)
+        else None
+    )
+    if callee.attr == "launch" and last in ENGINES:
+        return "launch"
+    if callee.attr in OS_LAUNCHES and isinstance(receiver, ast.Name) and receiver.id == "os":
+        return f"os.{callee.attr}"
+    return None
+
+
 def _aliases_of(nodes: list[ast.AST], wanted: str) -> list[tuple[str, str]]:
     """``(local name, module)`` of every ``from module import wanted [as local]``."""
     return [
@@ -2488,6 +3026,9 @@ def check_who_spends_passes_the_gate(pkg_root: Path) -> list[Violation]:
     3. **Who launches a session declares its worst case**: a class that calls a method receiving a
        ``Reservation`` on a receiver of :data:`SESSION_RECEIVERS` defines ``worst_case``, so that
        the gate reserves before the launch — rule 61's form, extended.
+    4. **The door with no pass has no room for one** (M14.7, ADR 0083 §7): the leg of a session on
+       the user's subscription carries :data:`LEG_FIELDS` and nothing else. ELA pays nothing for
+       it, and a reservation, a key, a token or a gateway in it would be the other door again.
     """
     rule = "who-spends-passes-the-gate"
     found: list[Violation] = []
@@ -2526,7 +3067,21 @@ def check_who_spends_passes_the_gate(pkg_root: Path) -> list[Violation]:
                 found.append(
                     Violation(rule, name, f"{node.name}.{calls[0].func.attr}(", calls[0].lineno)  # type: ignore[attr-defined]
                 )
+    found.extend(_a_leg_with_something_more(pkg_root, rule))
     return found
+
+
+def _a_leg_with_something_more(pkg_root: Path, rule: str) -> list[Violation]:
+    """What :data:`LEG_CLASS` of ``ela.ports`` holds beyond :data:`LEG_FIELDS`. That it is there at
+    all is ``test_layers.py``'s to say."""
+    return [
+        Violation(rule, "ela.ports", f"{LEG_CLASS}.{ast.unparse(member.target)}", member.lineno)
+        for leg in walked(parsed(pkg_root / "ports.py"))
+        if isinstance(leg, ast.ClassDef) and leg.name == LEG_CLASS
+        for member in leg.body
+        if isinstance(member, ast.AnnAssign)
+        and (ast.unparse(member.target), ast.unparse(member.annotation)) not in LEG_FIELDS
+    ]
 
 
 def _methods_receiving_a_pass(pkg_root: Path) -> dict[str, str]:
@@ -2642,6 +3197,289 @@ def check_approval_responders(pkg_root: Path) -> list[Violation]:
             and node.func.attr == RESPOND_METHOD
         )
     return found
+
+
+def check_questions_answered_only_by_the_user(pkg_root: Path) -> list[Violation]:
+    """Rule 79: one module of ``src/ela`` records the answer to a question (M14.7, ADR 0083 §9).
+
+    The twin of rule 19. A session that works on a project stops to ask the user, and what it may
+    do next is the answer: neither ELA nor a session may write one. The one caller of
+    :data:`ANSWER_METHOD` is :data:`QUESTION_CLOSER`, by path: the module of the API where the user
+    reaches ELA. The definitions — the port, the SQL store, the fake — are not calls.
+
+    A heuristic on the name, which is why the port's method is called like nothing else: a call
+    through ``getattr`` is not seen.
+    """
+    rule = "question-answered-only-by-the-user"
+    found: list[Violation] = []
+    for path in _source_files(pkg_root):
+        if path.relative_to(pkg_root) == QUESTION_CLOSER:
+            continue
+        name = module_name(path, pkg_root)
+        found.extend(
+            Violation(rule, name, f".{ANSWER_METHOD}", node.lineno)
+            for node in walked(parsed(path))
+            if isinstance(node, ast.Attribute) and node.attr == ANSWER_METHOD
+        )
+    return found
+
+
+def check_the_user_s_words_are_said_at_one_door(pkg_root: Path) -> list[Violation]:
+    """Rule 80: the facts only the user can say are built in one module (M14.7, ADR 0084 §7).
+
+    A model that was chosen, a yes to the goal and the roadmap, a change that was asked, «go on» and
+    «close it»: from each of them ELA goes on to work by itself, so neither ELA nor a session may
+    make one. They are built in :data:`USER_S_DOOR`, the module of the API where the user reaches
+    ELA. **Closed world**: everywhere else in ``src/ela`` the class of one of them, under any name
+    it was imported by, may be looked for — as an argument of :data:`READERS_OF_A_FACT` — or be an
+    annotation, and nothing else; and the kind it is kept by is not written at all, because a
+    mapping with that word is the same fact. ``ProjectHalted`` is not one of them: ELA stops a
+    project too, and a stop starts nothing.
+
+    What it does not see: ``getattr``, a name put together from pieces.
+    """
+    rule = "the-user-s-words-are-said-at-one-door"
+    found: list[Violation] = []
+    for path in _source_files(pkg_root):
+        if path.relative_to(pkg_root) in (USER_S_DOOR, WHERE_FACTS_ARE_DEFINED):
+            continue
+        name, nodes = module_name(path, pkg_root), walked(parsed(path))
+        known = {one: one for one in WORDS_OF_THE_USER}
+        for node in nodes:
+            if isinstance(node, ast.ImportFrom):
+                known |= {
+                    one.asname: one.name
+                    for one in node.names
+                    if one.asname is not None and one.name in WORDS_OF_THE_USER
+                }
+        read = {id(one) for node in nodes for one in _only_named(node)}
+        for node in nodes:
+            if id(node) in read:
+                continue
+            if isinstance(node, ast.Name | ast.Attribute):
+                called = node.id if isinstance(node, ast.Name) else node.attr
+                if called in known:
+                    found.append(Violation(rule, name, known[called], node.lineno))
+            elif isinstance(node, ast.Constant) and node.value in KINDS_OF_THOSE_WORDS:
+                found.append(Violation(rule, name, str(node.value), node.lineno))
+    return found
+
+
+def _looked_for(node: ast.AST) -> list[ast.expr]:
+    """What under ``node`` only reads or names a class: the arguments of the two readers, and the
+    annotations."""
+    if isinstance(node, ast.Call) and _callee(node.func).lstrip(".") in READERS_OF_A_FACT:
+        return [*node.args]
+    if isinstance(node, ast.AnnAssign | ast.arg) and node.annotation is not None:
+        return [node.annotation]
+    if isinstance(node, ast.FunctionDef | ast.AsyncFunctionDef) and node.returns is not None:
+        return [node.returns]
+    return []
+
+
+def _only_named(node: ast.AST) -> Iterator[ast.AST]:
+    """The nodes of :func:`_looked_for`, but for what a call inside them holds: ``last(One())``
+    builds one, and does not look for it."""
+    left: list[ast.AST] = [*_looked_for(node)]
+    while left:
+        one = left.pop()
+        if not isinstance(one, ast.Call):
+            yield one
+            left.extend(ast.iter_child_nodes(one))
+
+
+def check_github_is_reached_by_one_adapter(pkg_root: Path) -> list[Violation]:
+    """Rule 81: one adapter holds the key of GitHub and speaks with it, and one module makes it
+    change something there (M14.7, ADR 0085 §3).
+
+    Reported: the setting of the key outside :data:`GITHUB_KEY_READERS`; a name of the adapter's
+    outside its folder and :data:`GITHUB_COMPOSER`; a text with the name of GitHub's host in it — a
+    docstring too — or the address the domain has, outside :data:`GITHUB_ADDRESS_WRITERS`; one of
+    :data:`GITHUB_GESTURES`, called or only taken, outside :data:`GITHUB_SENDER`. So no other module
+    can hand the key to a program, or send something where nobody compared what the user said yes
+    to. ``push`` is also what a workflow says of itself: :data:`WORKFLOW_READERS` read it, and may
+    not call it.
+
+    A heuristic on names, like rules 14 and 69: ``getattr`` and the name of the host in pieces are
+    not seen.
+    """
+    rule = "github-is-reached-by-one-adapter"
+    found: list[Violation] = []
+    for path in _source_files(pkg_root):
+        where, name = path.relative_to(pkg_root), module_name(path, pkg_root)
+        inside = where.parent == GITHUB_ADAPTER_DIR or where == GITHUB_COMPOSER
+        nodes = walked(parsed(path))
+        called = {id(node.func) for node in nodes if isinstance(node, ast.Call)}
+        for node in nodes:
+            said = _of_github(node)
+            reads = said == WORKFLOWS_START_AT and where in WORKFLOW_READERS
+            if (
+                (said == GITHUB_KEY_FIELD and where not in GITHUB_KEY_READERS)
+                or (said in GITHUB_ADAPTER_NAMES and not inside)
+                or (
+                    said in (GITHUB_ADDRESS, GITHUB_NAME.pattern)
+                    and where not in GITHUB_ADDRESS_WRITERS
+                )
+                or (
+                    said in GITHUB_GESTURES
+                    and where != GITHUB_SENDER
+                    and not (reads and id(node) not in called)
+                )
+            ):
+                found.append(Violation(rule, name, str(said), getattr(node, "lineno", 0)))
+    return found
+
+
+def _of_github(node: ast.AST) -> str | None:
+    """Which of the things rule 81 looks for ``node`` is, if it is one."""
+    if isinstance(node, ast.Attribute) and node.attr in GITHUB_GESTURES:
+        return node.attr
+    if isinstance(node, ast.Constant) and isinstance(node.value, str):
+        if GITHUB_NAME.search(node.value):
+            return GITHUB_NAME.pattern
+        named = node.value.casefold().removeprefix("ela_")
+        return GITHUB_KEY_FIELD if named == GITHUB_KEY_FIELD else _adapter_s(node.value)
+    if isinstance(node, ast.Name | ast.Attribute):
+        named = node.id if isinstance(node, ast.Name) else node.attr
+    elif isinstance(node, ast.arg | ast.keyword):
+        named = node.arg or ""
+    elif isinstance(node, ast.alias):
+        named = node.name.rpartition(".")[2]
+    else:
+        return None
+    if named in {GITHUB_KEY_FIELD, GITHUB_ADDRESS}:
+        return named
+    return _adapter_s(named)
+
+
+def _adapter_s(named: str) -> str | None:
+    return named if named in GITHUB_ADAPTER_NAMES else None
+
+
+def check_what_a_step_says_of_github_is_only_compared(pkg_root: Path) -> list[Violation]:
+    """Rule 82: no argument of a plan becomes an address, a name of git's, an option or a program
+    (M14.7, ADR 0085 §2).
+
+    A step on GitHub names three places, and whoever writes a plan writes them. **Where the work
+    goes is read from the facts of the project**; what the step says is only held against it.
+    Reported: in :data:`GITHUB_TOOL`, the arguments of the step handed to anything but
+    :data:`PLACES_READER`, and the repository or the branch that comes out of it handed to anything
+    but a :data:`PLACES_OF_A_STEP`; elsewhere, one of those that is built; and everywhere, a field
+    of one — a parameter with that type, or whatever is called :data:`NAME_OF_THE_PLACES` — that is
+    read outside a comparison, and one that is copied with something else in it.
+
+    A heuristic on the annotation of a parameter and on that name: another name for the same object
+    is not seen.
+    """
+    rule = "what-a-step-says-of-github-is-only-compared"
+    found: list[Violation] = []
+    for path in _source_files(pkg_root):
+        name, nodes = module_name(path, pkg_root), walked(parsed(path))
+        if path.relative_to(pkg_root) == GITHUB_TOOL:
+            read = {
+                id(one)
+                for node in nodes
+                if isinstance(node, ast.Call) and _callee(node.func) == PLACES_READER
+                for one in node.args
+            }
+            found.extend(
+                Violation(rule, name, STEP_ARGUMENTS, node.lineno)
+                for node in nodes
+                if isinstance(node, ast.Name) and node.id == STEP_ARGUMENTS and id(node) not in read
+            )
+            for node in nodes:
+                if isinstance(node, ast.FunctionDef | ast.AsyncFunctionDef):
+                    found.extend(_places_spilled(rule, name, node))
+        else:
+            found.extend(
+                Violation(rule, name, f"{PLACES_OF_A_STEP}(", node.lineno)
+                for node in nodes
+                if isinstance(node, ast.Call)
+                and _callee(node.func).rpartition(".")[2] == PLACES_OF_A_STEP
+            )
+        for node in nodes:
+            if isinstance(node, ast.FunctionDef | ast.AsyncFunctionDef):
+                found.extend(_places_used(rule, name, node))
+    return found
+
+
+def _places_spilled(
+    rule: str, name: str, function: ast.FunctionDef | ast.AsyncFunctionDef
+) -> Iterator[Violation]:
+    """In the tool: what :data:`PLACES_READER` read, but for the project, used as anything else than
+    one side of a comparison or a part of a :data:`PLACES_OF_A_STEP`."""
+    whole: set[str] = set()
+    parts: set[str] = set()
+    fine: set[int] = set()
+    nodes = list(ast.walk(function))
+    assigned = [node for node in nodes if isinstance(node, ast.Assign)]
+    for node in assigned:
+        reads = (_callee(one.func) for one in ast.walk(node.value) if isinstance(one, ast.Call))
+        if PLACES_READER in reads:
+            whole.update(one.id for one in node.targets if isinstance(one, ast.Name))
+            parts.update(_all_but_the_first(node.targets))
+    for node in assigned:
+        if isinstance(node.value, ast.Name) and node.value.id in whole:
+            fine.add(id(node.value))
+            parts.update(_all_but_the_first(node.targets))
+    for node in nodes:
+        if isinstance(node, ast.Compare):
+            fine.update(id(one) for one in (node.left, *node.comparators))
+        elif isinstance(node, ast.Call) and _callee(node.func) == WHERE_THE_PLACES_GO:
+            fine.update(id(one) for one in node.args)
+    for node in nodes:
+        read = isinstance(node, ast.Name) and isinstance(node.ctx, ast.Load)
+        if read and node.id in whole | parts and id(node) not in fine:
+            yield Violation(rule, name, node.id, node.lineno)
+
+
+def _all_but_the_first(targets: list[ast.expr]) -> Iterator[str]:
+    """The names a tuple is taken apart into, but for the first: of the three, the project."""
+    for target in targets:
+        if isinstance(target, ast.Tuple):
+            yield from (one.id for one in target.elts[1:] if isinstance(one, ast.Name))
+
+
+def _places_used(
+    rule: str, name: str, function: ast.FunctionDef | ast.AsyncFunctionDef
+) -> Iterator[Violation]:
+    """The reads of a place of a step's in ``function`` that are not one side of a comparison."""
+    asked = function.args
+    given = {
+        one.arg
+        for one in (*asked.posonlyargs, *asked.args, *asked.kwonlyargs)
+        if one.annotation is not None
+        and any(
+            isinstance(part, ast.Name | ast.Attribute)
+            and _callee(part).rpartition(".")[2] == PLACES_OF_A_STEP
+            for part in ast.walk(one.annotation)
+        )
+    } | {NAME_OF_THE_PLACES}
+    compared: set[int] = set()
+    for node in ast.walk(function):
+        left: list[ast.AST] = []
+        if isinstance(node, ast.Compare):
+            left = [node.left, *node.comparators]
+        while left:
+            one = left.pop()
+            if not isinstance(one, ast.Call):
+                compared.add(id(one))
+                left.extend(ast.iter_child_nodes(one))
+    for node in ast.walk(function):
+        if isinstance(node, ast.Attribute) and node.attr in PLACE_FIELDS:
+            of = _last_name(node.value)
+            if of in given and id(node) not in compared:
+                yield Violation(rule, name, f"{of}.{node.attr}", node.lineno)
+        elif isinstance(node, ast.Call) and node.args:
+            of = _last_name(node.args[0])
+            if _callee(node.func).rpartition(".")[2] == "replace" and of in given:
+                yield Violation(rule, name, f"replace({of}", node.lineno)
+
+
+def _last_name(node: ast.expr) -> str | None:
+    if isinstance(node, ast.Name):
+        return node.id
+    return node.attr if isinstance(node, ast.Attribute) else None
 
 
 def check_verifier_read_only(pkg_root: Path) -> list[Violation]:
@@ -3984,9 +4822,9 @@ def check_the_bell_rings_a_method(pkg_root: Path) -> list[Violation]:
 
     Two things are reported:
 
-    * a call ``<x>.<voice>(...)`` outside :data:`BELL_CALLER` — the executor, where the request for
-      consent is born. A second place that rang would be a second decision about when ELA disturbs
-      the user, taken where nobody decided it. The definitions — in ``ports.py``, in the adapter,
+    * a call ``<x>.<voice>(...)`` outside the module :data:`BELL_CALLERS` names for that voice. A
+      second place that rang would be a second decision about when ELA disturbs the user, taken
+      where nobody decided it. The definitions — in ``ports.py``, in the adapter,
       in the fake — are ``def``s, not calls, and are not reported (the heuristic of rules 16, 17
       and 19);
     * a parameter of a voice annotated :data:`FORBIDDEN_VOICE_PARAMETER`. The one thing a bell
@@ -4018,7 +4856,8 @@ def check_the_bell_rings_a_method(pkg_root: Path) -> list[Violation]:
         and argument.annotation.id == FORBIDDEN_VOICE_PARAMETER
     ]
     for path in _source_files(pkg_root):
-        if path.relative_to(pkg_root) in {BELL_CALLER, PORTS_FILE}:
+        where = path.relative_to(pkg_root)
+        if where == PORTS_FILE:
             continue
         tree = parsed(path)
         found.extend(
@@ -4027,6 +4866,7 @@ def check_the_bell_rings_a_method(pkg_root: Path) -> list[Violation]:
             if isinstance(node, ast.Call)
             and isinstance(node.func, ast.Attribute)
             and node.func.attr in voices
+            and (node.func.attr, where) not in BELL_CALLERS
         )
     return found
 
@@ -4255,6 +5095,13 @@ def check_a_work_order_goes_only_to_its_node(pkg_root: Path) -> list[Violation]:
     The runtime half — the composer refuses an identity that is not the assignment's — is
     criterion 21, a test of ``api/nodes.py``. The composer exists since the commit of the work
     routes, so the exemption is justified by the tree itself rather than by its allowed case.
+
+    ***Since 2026-12-11*** (M13.11, S4; ADR 0082; point 9): **the order carries two keys more**,
+    ``leaves`` and ``place``, both composed here and nowhere else. ``place`` is what a node itself
+    said of a page it holds, and it goes back only to the node that holds it: the composer has it
+    from the take, which gives it only to the machine the room holds the page on — the runtime half
+    is ``test_the_take_lets_the_tenure_go_and_hands_the_place`` (``tests/executive/test_pages.py``),
+    and the closed world of the keys is ``tests/api/test_nodes_work.py``.
     """
     rule = "a-work-order-goes-only-to-its-node"
     found: list[Violation] = []
@@ -4317,12 +5164,28 @@ def check_a_node_mints_no_deadline(pkg_root: Path) -> list[Violation]:
     is deciding. Without this rule "the Core decides the time" stays a sentence in a document; the
     node's cycle does read a deadline, twice, and nothing but this would notice the day one of
     those readings became an arithmetic.
+
+    ***Revised on 2026-12-11*** (M13.11, S4; ADR 0082; point 15): **the node keeps one end, that of
+    a page it holds between two steps — named by the Core as a duration, ``ends_in``; it does not
+    build it.** The check is the same, and it reads **the room of the node** too
+    (:data:`NODE_ROOM_CLASS` of :data:`NODE_ROOM_MODULE`), which is the node's code living in its
+    composition. Where the node compares the time with that end is named, in a closed world, by
+    ``tests/architecture/test_the_node_keeps_one_end.py``.
     """
     rule = "a-node-mints-no-deadline"
     found: list[Violation] = []
-    for path in sorted((pkg_root / NODE_DIR).rglob("*.py")):
+    looked: list[tuple[Path, ast.AST]] = [
+        (path, parsed(path)) for path in sorted((pkg_root / NODE_DIR).rglob("*.py"))
+    ]
+    room = pkg_root / NODE_ROOM_MODULE
+    if room.is_file():
+        looked.extend(
+            (room, node)
+            for node in parsed(room).body
+            if isinstance(node, ast.ClassDef) and node.name == NODE_ROOM_CLASS
+        )
+    for path, tree in looked:
         name = module_name(path, pkg_root)
-        tree = parsed(path)
         for node in walked(tree):
             if isinstance(node, ast.Call):
                 called = node.func
@@ -4470,6 +5333,14 @@ RULES: dict[str, Rule] = {
     "a-program-is-launched-by-the-terminal": check_a_program_is_launched_by_the_terminal,
     "the-product-calls-itself-ela": check_the_product_calls_itself_ela,
     "a-model-is-born-in-models": check_a_model_is_born_in_models,
+    "every-launch-is-named": check_every_launch_is_named,
+    "a-fence-is-written-in-one-place": check_a_fence_is_written_in_one_place,
+    "question-answered-only-by-the-user": check_questions_answered_only_by_the_user,
+    "the-user-s-words-are-said-at-one-door": check_the_user_s_words_are_said_at_one_door,
+    "github-is-reached-by-one-adapter": check_github_is_reached_by_one_adapter,
+    "what-a-step-says-of-github-is-only-compared": (
+        check_what_a_step_says_of_github_is_only_compared
+    ),
 }
 
 
@@ -4882,6 +5753,13 @@ CONSTANTS: tuple[Constant, ...] = (
         "only-the-engine-raises-a-stop", "STOP_RAISER", EXEMPTION, by=WHOLE, adr="ADR 0054 §2"
     ),
     Constant("only-the-engine-raises-a-stop", "STOP_SIGNAL_METHOD", DETECTOR),
+    Constant("only-the-engine-raises-a-stop", "NODE_STOP_MODULE", DETECTOR),
+    Constant("only-the-engine-raises-a-stop", "END_READER", DETECTOR),
+    Constant("only-the-engine-raises-a-stop", "READING_FOR_A_NODE", DETECTOR),
+    Constant("only-the-engine-raises-a-stop", "THE_ANSWER", EXEMPTION, by=WHOLE, adr="ADR 0080 §2"),
+    Constant(
+        "only-the-engine-raises-a-stop", "STOP_COMPOSER", EXEMPTION, by=WHOLE, adr="ADR 0080 §1"
+    ),
     Constant(
         "only-the-engine-raises-a-stop",
         "ROOT_PACKAGE",
@@ -4952,6 +5830,8 @@ CONSTANTS: tuple[Constant, ...] = (
     Constant("who-spends-passes-the-gate", "KEY_FIELD", DETECTOR),
     Constant("who-spends-passes-the-gate", "NETWORK_CALLS", DETECTOR),
     Constant("who-spends-passes-the-gate", "SESSION_RECEIVERS", DETECTOR),
+    Constant("who-spends-passes-the-gate", "LEG_CLASS", DETECTOR),
+    Constant("who-spends-passes-the-gate", "LEG_FIELDS", EXEMPTION, adr="ADR 0083 §7"),
     Constant("who-spends-passes-the-gate", "COMPLETE_METHOD", EXEMPTION, by=WHOLE, adr="ADR 0057"),
     Constant(
         "who-spends-passes-the-gate", "WORST_CASE_METHOD", EXEMPTION, by=WHOLE, adr="ADR 0060"
@@ -5021,6 +5901,172 @@ CONSTANTS: tuple[Constant, ...] = (
     Constant("a-model-is-born-in-models", "MODELS_MODULE", EXEMPTION, adr="ADR 0077"),
     Constant(
         "a-model-is-born-in-models",
+        "ROOT_PACKAGE",
+        SUBJECT,
+        why=INEVITABLE,
+        reason=_THE_PACKAGE_ITSELF,
+    ),
+    # question-answered-only-by-the-user (rule 79, M14.7)
+    Constant("question-answered-only-by-the-user", "ANSWER_METHOD", DETECTOR),
+    Constant(
+        "question-answered-only-by-the-user",
+        "QUESTION_CLOSER",
+        EXEMPTION,
+        by=WHOLE,
+        adr="ADR 0083 §9",
+    ),
+    Constant(
+        "question-answered-only-by-the-user",
+        "ROOT_PACKAGE",
+        SUBJECT,
+        why=INEVITABLE,
+        reason=_THE_PACKAGE_ITSELF,
+    ),
+    # the-user-s-words-are-said-at-one-door (rule 80, M14.7)
+    Constant("the-user-s-words-are-said-at-one-door", "WORDS_OF_THE_USER", DETECTOR),
+    Constant("the-user-s-words-are-said-at-one-door", "KINDS_OF_THOSE_WORDS", DETECTOR),
+    Constant(
+        "the-user-s-words-are-said-at-one-door",
+        "READERS_OF_A_FACT",
+        EXEMPTION,
+        adr="ADR 0084 §7",
+    ),
+    Constant(
+        "the-user-s-words-are-said-at-one-door",
+        "USER_S_DOOR",
+        EXEMPTION,
+        by=WHOLE,
+        adr="ADR 0084 §7",
+    ),
+    Constant(
+        "the-user-s-words-are-said-at-one-door",
+        "WHERE_FACTS_ARE_DEFINED",
+        EXEMPTION,
+        by=WHOLE,
+        adr="ADR 0084 §7",
+    ),
+    Constant(
+        "the-user-s-words-are-said-at-one-door",
+        "ROOT_PACKAGE",
+        SUBJECT,
+        why=INEVITABLE,
+        reason=_THE_PACKAGE_ITSELF,
+    ),
+    # github-is-reached-by-one-adapter (rule 81, M14.7)
+    Constant("github-is-reached-by-one-adapter", "GITHUB_KEY_FIELD", DETECTOR),
+    Constant(
+        "github-is-reached-by-one-adapter",
+        "GITHUB_KEY_READERS",
+        EXEMPTION,
+        by=EACH,
+        adr="ADR 0085 §3",
+    ),
+    Constant(
+        "github-is-reached-by-one-adapter",
+        "GITHUB_ADAPTER_DIR",
+        EXEMPTION,
+        by=WHOLE,
+        adr="ADR 0085 §3",
+    ),
+    Constant("github-is-reached-by-one-adapter", "GITHUB_ADAPTER_NAMES", DETECTOR),
+    Constant(
+        "github-is-reached-by-one-adapter",
+        "GITHUB_COMPOSER",
+        EXEMPTION,
+        by=WHOLE,
+        adr="ADR 0085 §3",
+    ),
+    Constant("github-is-reached-by-one-adapter", "GITHUB_ADDRESS", DETECTOR),
+    Constant(
+        "github-is-reached-by-one-adapter",
+        "GITHUB_ADDRESS_WRITERS",
+        EXEMPTION,
+        by=EACH,
+        adr="ADR 0085 §3",
+    ),
+    Constant("github-is-reached-by-one-adapter", "GITHUB_NAME", DETECTOR),
+    Constant("github-is-reached-by-one-adapter", "GITHUB_GESTURES", DETECTOR),
+    Constant(
+        "github-is-reached-by-one-adapter",
+        "WORKFLOWS_START_AT",
+        EXEMPTION,
+        by=WHOLE,
+        adr="ADR 0085 §3",
+    ),
+    Constant(
+        "github-is-reached-by-one-adapter",
+        "WORKFLOW_READERS",
+        EXEMPTION,
+        by=EACH,
+        adr="ADR 0085 §3",
+    ),
+    Constant(
+        "github-is-reached-by-one-adapter", "GITHUB_SENDER", EXEMPTION, by=WHOLE, adr="ADR 0085 §3"
+    ),
+    Constant(
+        "github-is-reached-by-one-adapter",
+        "ROOT_PACKAGE",
+        SUBJECT,
+        why=INEVITABLE,
+        reason=_THE_PACKAGE_ITSELF,
+    ),
+    # what-a-step-says-of-github-is-only-compared (rule 82, M14.7)
+    Constant(
+        "what-a-step-says-of-github-is-only-compared",
+        "GITHUB_TOOL",
+        EXEMPTION,
+        by=WHOLE,
+        adr="ADR 0085 §2",
+    ),
+    Constant("what-a-step-says-of-github-is-only-compared", "STEP_ARGUMENTS", DETECTOR),
+    Constant(
+        "what-a-step-says-of-github-is-only-compared",
+        "PLACES_READER",
+        EXEMPTION,
+        by=WHOLE,
+        adr="ADR 0085 §2",
+    ),
+    Constant("what-a-step-says-of-github-is-only-compared", "PLACES_OF_A_STEP", DETECTOR),
+    Constant(
+        "what-a-step-says-of-github-is-only-compared",
+        "WHERE_THE_PLACES_GO",
+        EXEMPTION,
+        by=WHOLE,
+        adr="ADR 0085 §2",
+    ),
+    Constant("what-a-step-says-of-github-is-only-compared", "PLACE_FIELDS", DETECTOR),
+    Constant("what-a-step-says-of-github-is-only-compared", "NAME_OF_THE_PLACES", DETECTOR),
+    Constant(
+        "what-a-step-says-of-github-is-only-compared",
+        "ROOT_PACKAGE",
+        SUBJECT,
+        why=INEVITABLE,
+        reason=_THE_PACKAGE_ITSELF,
+    ),
+    # a-fence-is-written-in-one-place (rule 78, M14.7)
+    Constant("a-fence-is-written-in-one-place", "FENCE_LANGUAGE", DETECTOR),
+    Constant("a-fence-is-written-in-one-place", "FENCE_PROGRAM", DETECTOR),
+    Constant("a-fence-is-written-in-one-place", "FENCE_CLASS", DETECTOR),
+    Constant("a-fence-is-written-in-one-place", "A_TEST_S_CERTIFICATES", DETECTOR),
+    Constant("a-fence-is-written-in-one-place", "FENCE_WRITER", EXEMPTION, adr="ADR 0083 §1"),
+    Constant("a-fence-is-written-in-one-place", "FENCE_STARTER", EXEMPTION, adr="ADR 0083 §1"),
+    Constant("a-fence-is-written-in-one-place", "FENCE_BUILDER", EXEMPTION, adr="ADR 0083 §1"),
+    Constant(
+        "a-fence-is-written-in-one-place",
+        "ROOT_PACKAGE",
+        SUBJECT,
+        why=INEVITABLE,
+        reason=_THE_PACKAGE_ITSELF,
+    ),
+    # every-launch-is-named (rule 77, M13.11)
+    Constant("every-launch-is-named", "LAUNCHING_NAMES", DETECTOR),
+    Constant("every-launch-is-named", "LAUNCHING_MODULES", DETECTOR),
+    Constant("every-launch-is-named", "OS_LAUNCHES", DETECTOR),
+    Constant("every-launch-is-named", "ENGINES", DETECTOR),
+    Constant("every-launch-is-named", "IGNORED_DEFAULTS", DETECTOR),
+    Constant("every-launch-is-named", "LAUNCHES", EXEMPTION, by=EACH, adr="ADR 0075 §4"),
+    Constant(
+        "every-launch-is-named",
         "ROOT_PACKAGE",
         SUBJECT,
         why=INEVITABLE,
@@ -5168,7 +6214,7 @@ CONSTANTS: tuple[Constant, ...] = (
         reason=_THE_PACKAGE_ITSELF,
     ),
     # the-bell-rings-a-method (rule 56, M12.5 dec. E)
-    Constant("the-bell-rings-a-method", "BELL_CALLER", EXEMPTION, by=WHOLE, adr="ADR 0043 §8"),
+    Constant("the-bell-rings-a-method", "BELL_CALLERS", EXEMPTION, by=EACH, adr="ADR 0084 §10"),
     Constant("the-bell-rings-a-method", "BELL_PORT", DETECTOR),
     Constant("the-bell-rings-a-method", "FORBIDDEN_VOICE_PARAMETER", DETECTOR),
     Constant("the-bell-rings-a-method", "PORTS_FILE", DETECTOR),
@@ -5281,6 +6327,8 @@ CONSTANTS: tuple[Constant, ...] = (
     Constant("a-node-mints-no-deadline", "DEADLINE_BUILDERS", DETECTOR),
     Constant("a-node-mints-no-deadline", "DEADLINE_FIELD", DETECTOR),
     Constant("a-node-mints-no-deadline", "NODE_DIR", DETECTOR),
+    Constant("a-node-mints-no-deadline", "NODE_ROOM_CLASS", DETECTOR),
+    Constant("a-node-mints-no-deadline", "NODE_ROOM_MODULE", DETECTOR),
     Constant(
         "a-node-mints-no-deadline",
         "ROOT_PACKAGE",

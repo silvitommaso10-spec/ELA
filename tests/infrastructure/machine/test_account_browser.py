@@ -56,7 +56,9 @@ from ela.ports import (
 )
 from ela.testing.fakes import FakeStop
 from tests import profile_browser
+from tests.awaited import much_later
 from tests.browser_leftovers import named
+from tests.infrastructure.machine import test_account_window as program
 from tests.infrastructure.machine import test_browser as shell
 from tests.infrastructure.machine.test_browser import (
     Grace,
@@ -816,10 +818,12 @@ async def test_the_window_has_nothing_attached_and_at_ela_s_stop_closes_by_itsel
 
 
 async def test_a_window_that_does_not_close_is_killed_at_the_grace_and_never_left_on_the_folder(
-    profile: Path, served: list[Site]
+    profile: Path, served: list[Site], monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """Criterion 32, the second way: a window that is frozen — an event — hears nothing. Within
-    the grace it is waited for; at its end it is killed with its group, and named.
+    the grace it is waited for; at its end it is killed with its group, and named. An hour into the
+    grace it was told, and nothing else: not killed, and nothing asked of the system, where an ELA
+    that did not wait could be on its way (M9.8).
 
     **Frozen once it is up**, which the test builds by waiting for its page: measured on this
     system, a stopped process that has not yet said what it does with ``SIGTERM`` is ended by it
@@ -834,23 +838,28 @@ async def test_a_window_that_does_not_close_is_killed_at_the_grace_and_never_lef
         while "GET /" not in web.requests:
             await asyncio.sleep(0.05)
     os.kill(pid, signal.SIGSTOP)
-    grace = Grace()
+    signals, asks = program.told(pid, monkeypatch), program.asked_of(browser)
+    grace = program.Grace()
 
     try:
         stopping.set()
         settling = asyncio.create_task(browser.settle(grace))
-        await grace.asked.wait()
-        await asyncio.sleep(0.2)
-        assert not settling.done() and known(pid), "told and waited for, not killed yet"
+        await grace.begun(1, settling)
+        await much_later()
+        assert asks == [], "while the grace lasts nothing is asked of the system"
+        assert not settling.done() and signals == [signal.SIGTERM], "told, and not killed yet"
         grace.over.set()
         async with asyncio.timeout(30):
             killed = await settling
 
         assert killed == ("Google Chrome for Testing",)
+        assert signals == [signal.SIGTERM, signal.SIGKILL]
         assert not known(pid) and browsers_on(profile) == []
     finally:
+        left = await program.let_the_adapter_go()
         with contextlib.suppress(ProcessLookupError):
             os.killpg(pid, signal.SIGKILL)
+        assert left == [], f"the adapter was not let go: {left}"
 
     assert await chrome(profile).occupied() is None
 

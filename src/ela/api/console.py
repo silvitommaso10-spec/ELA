@@ -9,9 +9,10 @@ Four views when M17.2 built it (dec. G): the home with the presence, the Approva
 Device Center, and a task as an **execution summary** — never a model's reasoning. **Five since
 M13.12** (ADR 0062, decision 23 of the review): the policies of §59, by the rule that every
 milestone adding a capacity adds its view (STATO 5.10). **Six since M13.9** (ADR 0063 §10,
-decision 38): ELA's browser with the user's accounts, and the vault. What a view shows has to
-exist in a route first; nothing here reads the world a second way, and no route grew to serve
-these pages.
+decision 38): ELA's browser with the user's accounts, and the vault. **Seven since M14.7** (ADR
+0084 §9): the projects, in a module of their own, :mod:`ela.api.console_projects`. What a view
+shows has to exist in a route first; nothing here reads the world a second way, and no route grew
+to serve these pages.
 
 Two things it shares with the phone instead of writing them twice. The **conduct of a "yes"** —
 answer, then run — lives in ``api/approvals.py``, on the routes' side of the boundary (dec. K.1).
@@ -39,11 +40,12 @@ from fastapi import APIRouter, Query, Request, Response
 from fastapi.responses import RedirectResponse
 
 from ela.api import pages
-from ela.api.approvals import answered_and_resumed, pending_approvals
+from ela.api.approvals import answered_and_resumed
 from ela.api.browser import FREE, browser_of, window_opened, window_shut, window_turned
 from ela.api.companion import (
     NO_FINISHED,
     NO_LIVE,
+    ONLY_AT_THE_MAC,
     TARGET,
     answered_said,
     counted,
@@ -55,6 +57,7 @@ from ela.api.companion import (
     live_title,
     may_see,
     presence,
+    reach_of,
     terms,
     when,
 )
@@ -63,6 +66,14 @@ from ela.api.devices import list_devices
 from ela.api.errors import ApiError
 from ela.api.nodes import enrolled
 from ela.api.policies import created, ended_of, policies_of, preview_of, revoked_policy
+from ela.api.project_reach import (
+    Home,
+    approvals_there,
+    policies_there,
+    task_there,
+    the_home,
+)
+from ela.api.project_words import at
 from ela.api.results import read_results
 from ela.api.schemas import (
     ApprovalOut,
@@ -71,7 +82,6 @@ from ela.api.schemas import (
     DeclarationIn,
     DeviceOut,
     ExecutionResultOut,
-    FinishedOut,
     LimitOut,
     PolicyConfirmIn,
     PolicyIn,
@@ -80,12 +90,13 @@ from ela.api.schemas import (
     StepOut,
     TaskDetail,
     TaskOut,
+    TaskPageOut,
     TermsOut,
     VaultOut,
     WaitingPageOut,
 )
 from ela.api.security import CONSOLE_SURFACE, Anonymous, Identity, note, welcome
-from ela.api.tasks import cancel_task, finished_tasks, list_tasks, read_task
+from ela.api.tasks import cancel_task, read_task
 from ela.api.vault import vault_locked, vault_of
 from ela.domain import (
     ApprovalId,
@@ -99,6 +110,7 @@ from ela.domain import (
     listed,
     visible,
 )
+from ela.executive.standing import State
 from ela.permissions import PolicyState
 from ela.ports import (
     PROFILE_PROCESS,
@@ -112,7 +124,7 @@ from ela.ports import (
 )
 from ela.tasks.engine import LIVE_STATES
 
-__all__ = ["HOME", "router", "summary"]
+__all__ = ["HERE", "HOME", "WHERE", "router", "summary", "the_ceiling", "the_nav"]
 
 router = APIRouter(prefix="/console", tags=["console"])
 
@@ -175,12 +187,12 @@ YES: Final = "yes"
 # ----------------------------------------------------------------------------------------
 
 
-def _nav() -> pages.Markup:
+def the_nav() -> pages.Markup:
     """The views a page links to. One template, not a copy in every page."""
     return pages.fragment(HERE, "nav")
 
 
-def _ceiling(identity: Identity) -> pages.Markup:
+def the_ceiling(identity: Identity) -> pages.Markup:
     """Which ceiling is in force, said **in both directions** (dec. 17 of the review).
 
     The effective level is the middleware's (dec. J): ``LOCAL_ONLY`` only when both ends of the
@@ -210,21 +222,19 @@ async def home(ela: ElaDep, identity: IdentityDep) -> Response:
     ever, and a home that loaded them all to show eight would be what the review of M8.1 took out
     of ``/diagnostics``.
     """
-    approvals = await pending_approvals(ela)
-    alive = await list_tasks(ela, state=sorted(LIVE_STATES))
-    finished = await finished_tasks(ela, limit=SHOWN)
-    working = next((one for one in alive if one.state is TaskState.EXECUTING), None)
+    here = await the_home(ela, identity, SHOWN)
+    working = next((one for one in here.alive if one.state is TaskState.EXECUTING), None)
     detail = None if working is None else await read_task(working.id, ela)
     devices = await list_devices(ela)
     return pages.page(
         HERE,
         "home",
         sheets=WHERE,
-        nav=_nav(),
-        state=presence(approvals, alive),
+        nav=the_nav(),
+        state=presence(here.approvals, here.alive, here.projects),
         now=_now(detail, identity),
-        tiles=_tiles(alive, finished, approvals, devices, identity),
-        ceiling=_ceiling(identity),
+        tiles=_tiles(here, devices, identity),
+        ceiling=the_ceiling(identity),
     )
 
 
@@ -300,14 +310,9 @@ def _halt(halt: Halt | None) -> pages.Markup:
     return pages.fragment(HERE, "halt", text=halt_phrase(halt))
 
 
-def _tiles(
-    alive: tuple[TaskOut, ...],
-    finished: FinishedOut,
-    approvals: tuple[ApprovalOut, ...],
-    devices: tuple[DeviceOut, ...],
-    identity: Identity,
-) -> pages.Markup:
-    """Tasks, devices, attention: the three tiles of §7 of the design.
+def _tiles(here: Home, devices: tuple[DeviceOut, ...], identity: Identity) -> pages.Markup:
+    """Tasks, projects, devices, attention: the three tiles of §7 of the design, and the one of the
+    projects (M14.7), whose number is how many wait for the user.
 
     The tasks tile is a **list** and not only a number, because it is how a task is reached: its
     rows link to the execution summary. It holds two groups — the TASKS tile of §7 of the design has
@@ -317,6 +322,7 @@ def _tiles(
     the live ones alone, and the outcome the user was waiting for was the one it stopped showing.
     """
     usable = tuple(one for one in devices if one.available)
+    alive, finished = here.alive, here.finished
     recent = tuple(reversed(alive))[:SHOWN]
     return pages.joined(
         [
@@ -342,6 +348,13 @@ def _tiles(
             pages.fragment(
                 HERE,
                 "tile",
+                title="Progetti",
+                number=sum(one.state is State.WAITS_FOR_YOU for one in here.projects),
+                detail=f"aspettano te · {len(here.projects)} in tutto",
+            ),
+            pages.fragment(
+                HERE,
+                "tile",
                 title="Dispositivi",
                 number=f"{len(usable)} / {len(devices)}",
                 detail=f"disponibili adesso · {len(alive) + finished.total} task in tutto",
@@ -350,8 +363,8 @@ def _tiles(
                 HERE,
                 "tile",
                 title="Attenzione",
-                number=len(approvals),
-                detail=counted(len(approvals), "una domanda", "domande") or NOTHING_WAITS,
+                number=len(here.approvals),
+                detail=counted(len(here.approvals), "una domanda", "domande") or NOTHING_WAITS,
             ),
         ]
     )
@@ -365,7 +378,7 @@ def _tiles(
 @router.get("/approvals")
 async def approvals(ela: ElaDep, identity: IdentityDep) -> Response:
     """Every question that waits, oldest first: the list the phone shows on its home."""
-    waiting = await pending_approvals(ela)
+    waiting = await approvals_there(ela, identity)
     rows = (
         pages.fragment(HERE, "notice", text=NOTHING_WAITS)
         if not waiting
@@ -382,7 +395,7 @@ async def approvals(ela: ElaDep, identity: IdentityDep) -> Response:
         )
     )
     return pages.page(
-        HERE, "approvals", sheets=WHERE, nav=_nav(), rows=rows, ceiling=_ceiling(identity)
+        HERE, "approvals", sheets=WHERE, nav=the_nav(), rows=rows, ceiling=the_ceiling(identity)
     )
 
 
@@ -396,30 +409,33 @@ async def approval(ela: ElaDep, identity: IdentityDep, id: Annotated[UUID, Query
     state them and a page that wrote them would be inventing them. There is no `EDIT`: changing a
     question is not something ELA can do.
     """
-    found = await _answerable(ela, id)
-    seen = may_see(identity, found.max_privacy)
+    reach = await reach_of(ela, identity, id)
+    found, seen = reach.found, reach.seen
+    # What would go to GitHub is read whole over the ceiling: there the ceiling would say it is not.
+    above = seen and not may_see(identity, found.max_privacy)
     return pages.page(
         HERE,
         "approval",
         sheets=WHERE,
-        nav=_nav(),
+        nav=the_nav(),
         capability=found.capability_id,
         description=found.description if seen else "",
         pairs=_pairs(found, seen),
         content=_content(found, seen),
         answer=pages.fragment(HERE, "answer", id=found.id)
-        if seen
-        else pages.fragment(HERE, "notice", text=STAYS_ON_THE_MAC),
-        after=AFTER_YES if seen else "",
+        if reach.answers
+        else pages.fragment(HERE, "notice", text=ONLY_AT_THE_MAC if seen else STAYS_ON_THE_MAC),
+        after=AFTER_YES if reach.answers else "",
         task=pages.fragment(HERE, "open-task", id=found.task_id),
-        ceiling=_ceiling(identity),
+        ceiling=pages.joined([]) if above else the_ceiling(identity),
     )
 
 
 def _pairs(found: ApprovalOut, seen: bool) -> pages.Markup:
-    """The facts every question shows, whatever the ceiling: none of them is content."""
+    """The facts every question shows, whatever the ceiling: none of them is content. Where it may
+    go is said of what may travel, and not of what would go to GitHub: that question says it."""
     pairs = [pages.fragment(HERE, "pair-risk", risk="" if found.risk is None else found.risk.value)]
-    if found.max_privacy is not None:
+    if found.max_privacy is not None and found.beyond is None:
         pairs.append(
             pages.fragment(
                 HERE, "pair", key="Dove può andare", value=f"un nodo {found.max_privacy.value}"
@@ -432,9 +448,7 @@ def _pairs(found: ApprovalOut, seen: bool) -> pages.Markup:
             )
         )
     if found.expires_at is not None:
-        pairs.append(
-            pages.fragment(HERE, "pair", key="Scade", value=f"alle {when(found.expires_at)}")
-        )
+        pairs.append(pages.fragment(HERE, "pair", key="Scade", value=f"il {at(found.expires_at)}"))
     # What saying yes costs in money, for a call that spends (M14.1, ADR 0057; decision H): the
     # executor's lines, rendered as they stand. Not content, so whatever the ceiling.
     if found.worst_case:
@@ -458,6 +472,8 @@ def _pairs(found: ApprovalOut, seen: bool) -> pages.Markup:
         pairs.append(
             pages.fragment(HERE, "pair", key="Perché te lo chiedo", value="; ".join(found.why))
         )
+    if found.beyond:
+        pairs.append(pages.fragment(HERE, "pair", key="Una policy non basta", value=found.beyond))
     if seen and found.phrase:
         pairs.append(
             pages.fragment(HERE, "pair", key="La frase", value=visible(found.phrase, lines=False))
@@ -548,7 +564,9 @@ def _pairs(found: ApprovalOut, seen: bool) -> pages.Markup:
         pairs.append(pages.fragment(HERE, "pair", key="Che cosa fa", value=found.does))
     if seen and found.unseen:
         # And what ELA did not do on that machine, in the executor's sentence (M13.3, ADR 0048).
-        pairs.append(pages.fragment(HERE, "pair", key="Il disco", value=found.unseen))
+        # A page for a call of the browser, a disk for a file (M13.11, ADR 0075 §6).
+        where = "La pagina" if found.address else "Il disco"
+        pairs.append(pages.fragment(HERE, "pair", key=where, value=found.unseen))
     return pages.joined(pairs)
 
 
@@ -572,9 +590,10 @@ async def answer(
 ) -> Response:
     """The "yes" or the "no", through the one conduct both surfaces share (dec. K.1)."""
     fields = form(await request.body())
-    found = await _answerable(ela, UUID(fields.get("id", "")))
-    if not may_see(identity, found.max_privacy):
-        raise ApprovalOutOfReachError(ApprovalId(found.id))
+    reach = await reach_of(ela, identity, UUID(fields.get("id", "")))
+    found = reach.found
+    if not reach.answers:
+        raise ApprovalOutOfReachError(ApprovalId(found.id), enough=not reach.seen)
     await answered_and_resumed(
         found,
         said_yes=fields.get(ANSWER_FIELD) == YES,
@@ -583,21 +602,6 @@ async def answer(
         running=running,
     )
     return RedirectResponse(f"/console/task?id={found.task_id}", status_code=303)
-
-
-async def _answerable(ela: ElaDep, id: UUID) -> ApprovalOut:
-    """The question with this id, among the ones that can still be answered.
-
-    Read through the route (rule 55), and among the answerable ones for the reason the phone
-    does it: a page must not offer an answer ELA would refuse (§33). Not answerable any more —
-    already answered, or expired — is a ``404``, exactly as it is for the phone; a question the
-    ceiling does not admit is a ``409`` (:class:`ApprovalOutOfReachError`), because it exists and
-    the answer is the thing that cannot be given.
-    """
-    found = next((one for one in await pending_approvals(ela) if one.id == id), None)
-    if found is None:
-        raise NotFoundError("approval", str(id))
-    return found
 
 
 # ----------------------------------------------------------------------------------------
@@ -622,7 +626,7 @@ async def devices(ela: ElaDep, identity: IdentityDep) -> Response:
         HERE,
         "devices",
         sheets=WHERE,
-        nav=_nav(),
+        nav=the_nav(),
         rows=pages.joined(_device(one) for one in rows)
         if rows
         else pages.fragment(HERE, "empty", text=NO_DEVICES),
@@ -672,7 +676,7 @@ async def task(ela: ElaDep, identity: IdentityDep, id: Annotated[UUID, Query()])
 
 async def summary(ela: ElaDep, identity: IdentityDep, id: UUID) -> Response:
     """The execution summary, composed from ``GET /tasks/{id}`` and ``GET /tasks/{id}/results``."""
-    detail = await read_task(id, ela)
+    detail = await task_there(ela, identity, id)
     results = await read_results(id, ela)
     seen = may_see(identity, detail.max_privacy)
     pairs = [
@@ -686,6 +690,11 @@ async def summary(ela: ElaDep, identity: IdentityDep, id: UUID) -> Response:
                     HERE, "pair", key="Lo step in corso", value=halt_phrase(detail.halt)
                 ),
             )
+        ),
+        *(
+            ()
+            if detail.page is None
+            else (pages.fragment(HERE, "pair", key="La pagina", value=_page(detail.page)),)
         ),
         pages.fragment(HERE, "pair", key="Creato", value=when(detail.created_at)),
         pages.fragment(HERE, "pair", key="Dove può andare", value=detail.max_privacy.value),
@@ -710,7 +719,7 @@ async def summary(ela: ElaDep, identity: IdentityDep, id: UUID) -> Response:
         HERE,
         "task",
         sheets=WHERE,
-        nav=_nav(),
+        nav=the_nav(),
         goal=_title(detail.goal, detail.id, identity, detail.max_privacy),
         pairs=pages.joined(pairs),
         steps=_steps(detail.steps, identity, detail.max_privacy),
@@ -718,7 +727,7 @@ async def summary(ela: ElaDep, identity: IdentityDep, id: UUID) -> Response:
         stop=pages.fragment(HERE, "stop", id=detail.id)
         if detail.state in LIVE_STATES
         else pages.Markup(""),
-        ceiling=_ceiling(identity),
+        ceiling=the_ceiling(identity),
     )
 
 
@@ -763,12 +772,12 @@ def _results(produced: tuple[ExecutionResultOut, ...], seen: bool) -> pages.Mark
 @router.get("/cancel")
 async def confirm(ela: ElaDep, identity: IdentityDep, id: Annotated[UUID, Query()]) -> Response:
     """The second page of stopping a task: without JavaScript, a confirmation is a page."""
-    found = await _live(ela, id)
+    found = await _live(ela, identity, id)
     return pages.page(
         HERE,
         "cancel",
         sheets=WHERE,
-        nav=_nav(),
+        nav=the_nav(),
         what=_title(found.goal, found.id, identity, found.max_privacy),
         state=found.state.value,
         id=found.id,
@@ -785,17 +794,17 @@ async def cancel(
     what is being asked for is less and not more.
     """
     fields = form(await request.body())
-    found = await _live(ela, UUID(fields.get("id", "")))
+    found = await _live(ela, identity, UUID(fields.get("id", "")))
     await cancel_task(found.id, CancelIn(reason=STOPPED), ela, identity, running)
     return RedirectResponse(f"/console/task?id={found.id}", status_code=303)
 
 
-async def _live(ela: ElaDep, id: UUID) -> TaskDetail:
+async def _live(ela: ElaDep, identity: Identity, id: UUID) -> TaskDetail:
     """The task with this id, if it can still be stopped; otherwise nothing.
 
     Read through the route (rule 55): a page must not offer what ELA would refuse (§33).
     """
-    found = await read_task(id, ela)
+    found = await task_there(ela, identity, id)
     if found.state not in LIVE_STATES:
         raise NotFoundError("task", str(id))
     return found
@@ -837,9 +846,9 @@ async def policies(ela: ElaDep, identity: IdentityDep) -> Response:
     """The live policies, with «Revoca» for each, and the form of a new one — derived from the
     catalogue and the declaration, read through the route (rule 55)."""
     listed = await policies_of(ela, everything=False)
-    ended = await ended_of(ela)
+    ended = await policies_there(ela, identity, await ended_of(ela))
     seen = _sites_seen(identity)
-    live = listed.policies
+    live = await policies_there(ela, identity, listed.policies)
     rows = (
         pages.joined(_policy(one, seen) for one in live)
         if live
@@ -859,11 +868,11 @@ async def policies(ela: ElaDep, identity: IdentityDep) -> Response:
         HERE,
         "policies",
         sheets=WHERE,
-        nav=_nav(),
+        nav=the_nav(),
         rows=rows,
         ended=finished,
         forms=forms,
-        ceiling=_ceiling(identity),
+        ceiling=the_ceiling(identity),
     )
 
 
@@ -1082,13 +1091,13 @@ async def policy_preview(request: Request, ela: ElaDep, identity: IdentityDep) -
         HERE,
         "policy-preview",
         sheets=WHERE,
-        nav=_nav(),
+        nav=the_nav(),
         capability=shown.capability,
         description=shown.description,
         pairs=_preview_pairs(shown),
         never=pages.joined(pages.fragment(HERE, "why", text=line) for line in shown.never),
         create=pages.fragment(HERE, "policy-create", hidden=_hidden(body, shown)),
-        ceiling=_ceiling(identity),
+        ceiling=the_ceiling(identity),
     )
 
 
@@ -1234,7 +1243,7 @@ async def browser_view(ela: ElaDep, identity: IdentityDep) -> Response:
         HERE,
         "browser",
         sheets=WHERE,
-        nav=_nav(),
+        nav=the_nav(),
         profile=_profile_pairs(profile),
         said=_said(profile.message, here),
         window=_window_form(profile) if here else pages.fragment(HERE, "notice", text=FROM_THE_MAC),
@@ -1258,7 +1267,7 @@ async def browser_view(ela: ElaDep, identity: IdentityDep) -> Response:
             if vault.state == VAULT_UNLOCKED
             else pages.joined(())
         ),
-        ceiling=_ceiling(identity),
+        ceiling=the_ceiling(identity),
     )
 
 
@@ -1305,9 +1314,21 @@ def _profile_pairs(profile: BrowserOut) -> pages.Markup:
 
 
 def _waiting(page: WaitingPageOut) -> str:
+    """One page a task keeps — and, since S4 (M13.11, ADR 0082), on which node."""
     which = "con i tuoi account" if page.profile else "vuoto"
     until = "la fine del task" if page.until is None else page.until.isoformat(timespec="minutes")
-    return f"il task {page.task}, sul browser {which}, fino a {until} — {page.stop}"
+    where = "" if page.machine is None else f" di {page.machine}"
+    return f"il task {page.task}, sul browser {which}{where}, fino a {until} — {page.stop}"
+
+
+def _page(page: TaskPageOut) -> str:
+    """Where the page of the task is and until when, or that a step uses it (M13.11, S4; point
+    13): the words of ``ela task show``, in the console's language."""
+    where = "il Core" if page.machine is None else page.machine
+    if page.in_use:
+        return f"in uso su {where}"
+    until = "la fine del task" if page.until is None else page.until.isoformat(timespec="minutes")
+    return f"tenuta su {where}, fino a {until}"
 
 
 def _window_form(profile: BrowserOut) -> pages.Markup:

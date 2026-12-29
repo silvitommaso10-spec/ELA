@@ -11,24 +11,34 @@ from __future__ import annotations
 import asyncio
 from collections.abc import Callable
 from datetime import timedelta
+from typing import Any, Final, cast
+from uuid import UUID
 
+import httpx
 import pytest
 
 from ela.domain import (
     DecisionId,
+    DeviceId,
     ExecutionStatus,
     JsonMapping,
     PermissionDecision,
     PermissionOutcome,
     RiskLevel,
+    TaskId,
 )
+from ela.node.client import Reply
+from ela.node.stop import NodeStop
 from ela.permissions import BROWSER_ACT, BROWSER_READ, FILLS_MAX, VALUE_MAX_LENGTH
 from ela.ports import (
     NAVIGATION,
+    NODE_NUMBERS,
+    NODE_UNANSWERED,
     BrowserFailed,
     BrowserNotInstalled,
     BrowserStopped,
     BrowserUnsupported,
+    CoreUnanswered,
     Field,
     Opened,
     PageGone,
@@ -94,6 +104,12 @@ def decision(capability: str) -> PermissionDecision:
     )
 
 
+MACHINE: Final = DeviceId(UUID("0b9d2f6e-4c1a-4f3b-9e8d-7a6c5b4d3e21"))
+OTHER: Final = DeviceId(UUID("1c8e3a7f-5d2b-4a4c-8f9e-6b5d4c3e2f10"))
+PLACE: Final = "sito.example/modulo"
+TASK_ID: Final = TaskId(UUID("2d7f4b8a-6e3c-4b5d-9a0f-5c4e3d2f1a09"))
+
+
 def read(browser: FakeBrowser, browsing: Browsing = SITES) -> BrowserReadTool:
     return BrowserReadTool(browsing, browser, CLOCK, FakeIdGenerator(), pages=FakeTaskPages())
 
@@ -115,8 +131,9 @@ def test_what_the_two_tools_declare() -> None:
     assert BrowserReadTool.idempotent is True
     assert BrowserActTool.idempotent is False
     assert BrowserReadTool.relocatable is False and BrowserActTool.relocatable is False
-    assert BrowserReadTool.audit_numbers == {"status", "shown", "total"}
-    assert BrowserActTool.audit_numbers == {"status", "gestures", STOPPED_AT}
+    # And the two only a node writes, since 2026-12-23 (M13.11, 354; ADR 0080 §4).
+    assert BrowserReadTool.audit_numbers == {"status", "shown", "total", *NODE_NUMBERS}
+    assert BrowserActTool.audit_numbers == {"status", "gestures", STOPPED_AT, *NODE_NUMBERS}
     assert SECRET_FIELD not in BrowserReadTool.error_codes
     assert SECRET_FIELD in BrowserActTool.error_codes
 
@@ -405,7 +422,11 @@ async def test_a_page_that_never_opens_is_bounded_by_the_step_s_time(
 
     class Unanswered(FakeBrowser):
         async def open(
-            self, address: str, allowed: Callable[[str], bool], stop: TaskStop
+            self,
+            address: str,
+            allowed: Callable[[str], bool],
+            stop: TaskStop,
+            opening: str = "",
         ) -> Opened:
             await asyncio.Event().wait()
             raise AssertionError("never reached")
@@ -420,6 +441,110 @@ async def test_a_page_that_never_opens_is_bounded_by_the_step_s_time(
     assert result.error is not None and result.error.code == TIMEOUT
     assert "still at work after 0 s" in result.error.message
     assert browser.closed == [], "no page came back, so there is none to close"
+
+
+async def test_a_read_on_a_node_is_bounded_by_the_sites_its_call_was_handed() -> None:
+    """M13.11, answer 273 (ADR 0075 §5): the node's tool is built with no site — the node does not
+    read ``ELA_BROWSER_SITES`` —, and the boundary of a read is the one its order carried, handed
+    per call: a redirect between two declared sites is followed as on the Core."""
+    browser = FakeBrowser(FakePage(title="Example Domain", texts={"h1": "Example Domain"}))
+
+    result = await read(browser, Browsing(sites=())).execute(
+        decision(BROWSER_READ),
+        with_(READ, selector="h1"),
+        FakeStop(),
+        sites=("example.com", "httpbin.org"),
+    )
+
+    assert result.status is ExecutionStatus.SUCCEEDED
+    (allowed,) = browser.allowed
+    assert allowed("https://example.com/")
+    assert allowed("https://httpbin.org/anything"), "a read on a node may follow a declared site"
+    assert not allowed("https://example.org/")
+
+
+async def test_without_the_sites_of_its_call_the_node_s_read_has_no_boundary_but_its_own() -> None:
+    """The negative case: with no sites handed, the tool of a node — built with none — lets no
+    navigation through; the node refuses such an order before the tool (``node.no_sites``)."""
+    browser = FakeBrowser(FakePage(title="Example Domain", texts={"h1": "Example Domain"}))
+
+    await read(browser, Browsing(sites=())).execute(
+        decision(BROWSER_READ), with_(READ, selector="h1"), FakeStop()
+    )
+
+    (allowed,) = browser.allowed
+    assert not allowed("https://example.com/")
+
+
+async def test_the_sites_of_a_call_do_not_widen_an_action() -> None:
+    """``browser.act``'s boundary is the one site of its question (ADR 0052 §6): a list handed
+    with the call changes nothing."""
+    browser = FakeBrowser()
+
+    await act(browser).execute(
+        decision(BROWSER_ACT), ACT, FakeStop(), sites=("example.com", "httpbin.org")
+    )
+
+    (allowed,) = browser.allowed
+    assert allowed("https://httpbin.org/post")
+    assert not allowed("https://example.com/")
+
+
+async def test_what_an_action_on_a_node_asserts_is_its_whole_visit_without_asking_a_browser() -> (
+    None
+):
+    """M13.11 (ADR 0075 §6): the question of a gesture placed on a node is ``asserted`` — the
+    browser is the node's, and this one is not asked whether it is there —, with the address in
+    full, the fields and the click."""
+    browser = FakeBrowser(installed=False)
+
+    prospect = await act(browser).asserted(ACT)
+
+    assert prospect.refusal is None and prospect.visit is not None
+    assert prospect.visit.address == "https://httpbin.org/forms/post"
+    assert prospect.visit.gestures == (
+        "fills input[name=custname] with “ELA prova 7431”",
+        "clicks form button",
+    )
+    assert (await act(browser).prospect(ACT)).refusal is not None, "the Core's own does ask"
+
+
+async def test_a_call_that_continues_where_no_page_is_held_is_refused_by_what_it_asserts() -> None:
+    """S1, 11, ***rewritten openly with S4*** (ADR 0082; point 13): until S4 every call that
+    continued was refused here; now only one whose task holds no page on that machine — the second
+    door, beside the placement. With no task or no machine, nothing can be held."""
+    continuing = {key: value for key, value in ACT.items() if key != "path"} | {"continues": True}
+    elsewhere = BrowserActTool(
+        SITES, FakeBrowser(), CLOCK, FakeIdGenerator(), pages=FakeTaskPages(on={OTHER: PLACE})
+    )
+
+    for prospect in (
+        await act(FakeBrowser()).asserted(continuing),
+        await act(FakeBrowser()).asserted(continuing, TASK_ID, MACHINE),
+        await elsewhere.asserted(continuing, TASK_ID, MACHINE),
+    ):
+        assert prospect.refusal is not None
+        assert prospect.refusal.code == "browser.no_page_to_continue"
+        assert "on that machine" in prospect.refusal.message
+
+
+async def test_a_call_that_continues_names_where_its_page_is_held_on_that_machine() -> None:
+    """S4, point 13: host and path as the node said them, read from the room of the Core."""
+    continuing = {key: value for key, value in ACT.items() if key != "path"} | {"continues": True}
+    tool = BrowserActTool(
+        SITES, FakeBrowser(), CLOCK, FakeIdGenerator(), pages=FakeTaskPages(on={MACHINE: PLACE})
+    )
+
+    prospect = await tool.asserted(continuing, TASK_ID, MACHINE)
+
+    assert prospect.refusal is None
+    assert prospect.visit is not None and prospect.visit.address == PLACE
+
+
+async def test_a_call_whose_shape_is_wrong_is_refused_by_what_it_asserts_too() -> None:
+    prospect = await read(FakeBrowser()).asserted({"site": "not a host", "path": "/"})
+
+    assert prospect.refusal is not None and prospect.refusal.code == ARGUMENTS_INVALID
 
 
 # ----------------------------------------------------------------------------------------
@@ -823,3 +948,156 @@ async def test_a_cancellation_given_again_while_the_page_closes_is_still_a_cance
     await cancelled(running)
 
     assert browser.closed == ["page-1"] and browser.kept == []
+
+
+# ----------------------------------------------------------------------------------------
+# The question before the point, on a node (M13.11, the stop; 301; ADR 0080 §3)
+# ----------------------------------------------------------------------------------------
+
+
+class Ordered(FakeStop):
+    """A stop that writes, in one list, every asking and every listening — and the browser's
+    gestures are appended to the same list: the order of the events, never a time."""
+
+    def __init__(self, events: list[str], **kwargs: object) -> None:
+        super().__init__(**kwargs)  # type: ignore[arg-type]
+        self.events = events
+
+    def asked(self, where: str) -> Any:
+        self.events.append(f"asked {where}")
+        return super().asked(where)
+
+    def listen(self, where: str) -> None:
+        self.events.append(f"listened {where}")
+        super().listen(where)
+
+    def is_set(self) -> bool:
+        self.events.append("looked")
+        return super().is_set()
+
+
+def recording(browser: FakeBrowser, events: list[str]) -> FakeBrowser:
+    fill, click = browser.fill, browser.click
+
+    async def filled(page: str, selector: str, value: str) -> None:
+        events.append(f"fill {selector}")
+        await fill(page, selector, value)
+
+    async def clicked(page: str, selector: str) -> None:
+        events.append(f"click {selector}")
+        await click(page, selector)
+
+    browser.fill = filled  # type: ignore[method-assign]
+    browser.click = clicked  # type: ignore[method-assign]
+    return browser
+
+
+async def test_an_action_asks_before_every_gesture_and_listens_right_after() -> None:
+    events: list[str] = []
+    browser = recording(FakeBrowser(), events)
+
+    result = await act(browser).execute(decision(BROWSER_ACT), ACT, Ordered(events))
+
+    assert result.status is ExecutionStatus.SUCCEEDED
+    gestures = [one for one in events if not one.startswith(f"listened {NAVIGATION}")]
+    assert gestures[gestures.index(f"asked {FIRST_GESTURE}") :] == [
+        f"asked {FIRST_GESTURE}",
+        f"listened {FIRST_GESTURE}",
+        "fill input[name=custname]",
+        "asked gesture 2 of 2",
+        "looked",
+        "click form button",
+    ]
+
+
+async def test_an_opening_asks_before_the_navigation_and_listens_right_after() -> None:
+    events: list[str] = []
+
+    await read(FakeBrowser()).execute(decision(BROWSER_READ), READ, Ordered(events))
+
+    assert events[:2] == [f"asked {NAVIGATION}", f"listened {NAVIGATION}"]
+
+
+async def test_a_yes_between_two_gestures_stops_the_second() -> None:
+    browser = FakeBrowser()
+
+    result = await act(browser).execute(
+        decision(BROWSER_ACT), ACT, FakeStop(yes_at="gesture 2 of 2")
+    )
+
+    assert result.error is not None and result.error.code == STOPPED
+    assert result.output == {"status": 200, "gestures": 1, STOPPED_AT: 2}
+    assert browser.clicks == []
+
+
+async def test_a_yes_before_the_first_gesture_is_the_tool_s_point() -> None:
+    browser = FakeBrowser()
+
+    with pytest.raises(ToolStopped):
+        await act(browser).execute(decision(BROWSER_ACT), ACT, FakeStop(yes_at=FIRST_GESTURE))
+
+    assert browser.fills == [] and browser.clicks == []
+
+
+async def test_no_answer_before_the_first_gesture_leaves_the_tool_as_it_is() -> None:
+    browser = FakeBrowser()
+
+    with pytest.raises(CoreUnanswered):
+        await act(browser).execute(decision(BROWSER_ACT), ACT, FakeStop(unanswered=FIRST_GESTURE))
+
+    assert browser.fills == [] and browser.clicks == []
+
+
+async def test_no_answer_after_a_gesture_ends_the_step_with_the_gestures_counted() -> None:
+    browser = FakeBrowser()
+
+    result = await act(browser).execute(
+        decision(BROWSER_ACT), ACT, FakeStop(unanswered="gesture 2 of 2")
+    )
+
+    assert result.error is not None and result.error.code == NODE_UNANSWERED
+    assert result.error.retryable is True
+    assert result.error.details == {}, "nobody measured this question: nothing is said of it"
+    assert result.output == {"status": 200, "gestures": 1, STOPPED_AT: 2}
+    assert browser.clicks == []
+
+
+@pytest.mark.parametrize(
+    ("last", "said"),
+    [
+        (Reply(503, {}), {"why": "status", "status": 503}),
+        (httpx.ReadError("the Core went away"), {"why": "transport", "transport": "ReadError"}),
+    ],
+    ids=["status", "transport"],
+)
+async def test_no_answer_after_a_gesture_says_why_in_the_same_vocabulary(
+    last: Any, said: dict[str, object]
+) -> None:
+    """354, what the 340 (a) left out: the question lost **after** the first gesture. The tool ends
+    the step itself, and its error keeps why, before which gesture and how long — the words of the
+    form ``unanswered``, with the node's own stop."""
+    answers = iter((Reply(200, {"stopped": False}), Reply(200, {"stopped": False}), last))
+
+    async def ask() -> Reply:
+        found = next(answers)
+        if isinstance(found, Exception):
+            raise found
+        return cast(Reply, found)
+
+    browser = FakeBrowser()
+    result = await act(browser).execute(decision(BROWSER_ACT), ACT, NodeStop(ask, FIRST_GESTURE))
+
+    assert result.error is not None and result.error.code == NODE_UNANSWERED
+    details = dict(result.error.details)
+    assert type(details.pop("waited_ms")) is int
+    assert details == {"before": "gesture 2 of 2", **said}
+    assert browser.clicks == []
+
+
+async def test_no_answer_before_the_navigation_opens_nothing() -> None:
+    browser = FakeBrowser()
+
+    with pytest.raises(CoreUnanswered):
+        await read(browser).execute(decision(BROWSER_READ), READ, FakeStop(unanswered=NAVIGATION))
+
+    assert browser.opened == []

@@ -32,14 +32,20 @@ from ela.tools.account import (
 from ela.tools.base import Perceiving
 from ela.tools.guided import SESSION_AS_YOU, BrowserGuidedTool, BrowserGuidedVerifier
 from tests.architecture.rules import RULES
-from tests.contracts.protocols import members, port_protocols
+from tests.contracts.protocols import members
 from tests.docs.files_additions import added_members as files_members
-from tests.docs.guided_ports import STEPS_PORTS, before_the_files
+from tests.docs.guided_ports import (
+    PROJECT_PORTS,
+    STEPS_PORTS,
+    before_the_files,
+    ports_without,
+)
+from tests.docs.node_additions import added_members as node_members
 from tests.docs.steps_additions import added_members as steps_members
 from tests.docs.steps_additions import rewritten_rows, rewritten_verifier_rows
 from tests.docs.test_adr_browser import CODE, TOOL_ROW, VERIFIER_ROW, codes
-from tests.docs.test_adr_cli import coded_commands
-from tests.docs.test_adr_composition import coded_routes
+from tests.docs.test_adr_cli import coded_commands, commands_after_0063
+from tests.docs.test_adr_composition import coded_routes, routes_after_0063
 from tests.docs.test_adr_placement import _rules_up_to
 from tests.docs.test_adr_planner import contracts_up_to
 from tests.tools.guided import a_room, a_session
@@ -76,13 +82,10 @@ def test_the_conseguenze_count_the_totals_as_this_adr_saw_them() -> None:
         "the-profile-s-folder-is-its-adapter-s",
     }
     assert "**quindici**" in text and len(contracts_up_to(15)) == 15 <= len(contracts)
-    assert (
-        "**trentacinque**" in text
-        and len(tuple(p for p in port_protocols() if p.__name__ not in STEPS_PORTS)) == 35
-    )
-    assert "**settantadue**" in text and len(coded_routes()) == 72
+    assert "**trentacinque**" in text and len(ports_without(STEPS_PORTS | PROJECT_PORTS)) == 35
+    assert "**settantadue**" in text and len(coded_routes() - routes_after_0063()) == 72
     assert "**trentanove**" in text.split("i port diventano", 1)[1].split("le rotte", 1)[1]
-    assert len(coded_commands()) == 39
+    assert len(coded_commands() - commands_after_0063()) == 39
     # Eighteen the day this ADR was written: ADR 0066 (M13.13) added the files from the browser.
     assert "**diciotto**" in text and len(before_the_files()) == 18
     assert "**sei**" in text and len(Kind) == 6
@@ -115,13 +118,23 @@ def test_the_tool_rows_are_the_running_tools() -> None:
     assert set(rows) == set(running)
     # Where ADR 0065 (M13.10) wrote a row again, that row wins: an accepted ADR is not rewritten.
     rows |= {capability: row for capability, row in rewritten_rows().items() if capability in rows}
+    # And the codes ADR 0080 §4 adds (M13.11, the stop): the rows stay as they were written.
+    from tests.docs.test_adr_the_page_held_on_a_node import added_codes as added_by_0082
+    from tests.docs.test_adr_the_stop_on_a_node import added_codes as added_by_0080
+    from tests.docs.test_adr_the_stop_on_a_node import added_numbers
+
+    added = {
+        name: added_by_0080().get(name, frozenset()) | added_by_0082().get(name, frozenset())
+        for name in {*added_by_0080(), *added_by_0082()}
+    }
     for capability, tool in running.items():
         _, class_name, name, idempotent, errors, numbers = rows[capability]
         assert class_name == tool.__name__
         assert name == capability.replace(".", "-").replace("_", "-")
         assert (idempotent == "sì") is tool.idempotent
-        assert codes(errors) == tool.error_codes
-        assert codes(numbers) == tool.audit_numbers
+        assert codes(errors) | added.get(capability, frozenset()) == tool.error_codes
+        # And the numbers it adds (354), only for the tools that ask on a node.
+        assert codes(numbers) | added_numbers().get(capability, frozenset()) == tool.audit_numbers
 
 
 def test_the_verifier_rows_are_the_running_verifiers() -> None:
@@ -154,7 +167,12 @@ def test_the_port_row_is_the_running_port() -> None:
     """This ADR's row, and what ADR 0065 (M13.10) and ADR 0066 (M13.13) added to it."""
     line = next(line for line in adr_text().splitlines() if line.startswith("| `AccountBrowser` |"))
     here = frozenset(CODE.findall(line.split("|")[4]))
-    later = steps_members()["AccountBrowser"] | files_members()["AccountBrowser"]
+    # And since M13.11, ADR 0075's (rewritten openly on 2026-12-10).
+    later = (
+        steps_members()["AccountBrowser"]
+        | files_members()["AccountBrowser"]
+        | node_members()["AccountBrowser"]
+    )
 
     assert not here & later
     assert here | later == frozenset(members(AccountBrowser))
@@ -352,7 +370,11 @@ OLD_ROW = (
 )
 NEW_ROW = (
     "| ADR 0069 §4 — il debito di ADR 0063 §12, ridichiarato — la parte di M13.9 senza binario, "
-    "sopra la soglia | 2026-11-17 | di M9.8 | **aperto** |"
+    "sopra la soglia | 2026-11-17 | di M9.8 | ridichiarato in ADR 0094 §3 |"
+)
+OPEN_ROW = (
+    "| ADR 0094 §3 — il debito di ADR 0069 §4, ridichiarato — il costo dei test di M13.9 "
+    "| 2026-12-28 | di M9.12 | **aperto** |"
 )
 PART = re.compile(
     r"^\| (\d) \| [\d,]+ s \| [\d,]+ s — \*\*([\d,]+) %\*\* \| [\d,]+ s — \*\*([\d,]+) %\*\* \|",
@@ -372,7 +394,11 @@ def test_the_debt_of_the_cost_changes_hands_with_its_numbers_and_who_inherits_it
     debt it redeclares — the form STATO reads —, charged to M9.8 — who has the lever on the part
     above the threshold, decision 108 —, with the two runs and the method of the payer written
     before its numbers; M9.8 names it among what it inherits; and STATO says it of both rows —
-    the old one no longer open, the new one open."""
+    the old one no longer open, the new one open.
+
+    **Turned again on 2026-12-28** (decision 1 of M9.8): M9.8 paid the waits and not the cost, which
+    is measured after what M9.8 rewrote. It changes hands once more — ADR 0094 §3, charged to M9.12,
+    which names both ADRs —, and the row STATO says open is that one."""
     text = adr_text()
     section = text.split(THE_DEBT, 1)[1].split("\n## ", 1)[0]
     assert CHARGED_TO in section
@@ -392,4 +418,6 @@ def test_the_debt_of_the_cost_changes_hands_with_its_numbers_and_who_inherits_it
     inherited = inherits.split("## Che cosa eredita", 1)[1].split("\n## ", 1)[0]
     assert "ADR 0069 §4" in inherited and "ADR 0063 §12" in inherited
     stato = (ADR_PATH.parents[1] / "STATO.md").read_text(encoding="utf-8")
-    assert OLD_ROW in stato and NEW_ROW in stato
+    assert OLD_ROW in stato and NEW_ROW in stato and OPEN_ROW in stato
+    heir = (ADR_PATH.parents[1] / "milestones" / "M9.12.md").read_text(encoding="utf-8")
+    assert "il debito di ADR 0063 §12" in heir and "ADR 0069 §4" in heir

@@ -57,9 +57,12 @@ test:
 # gate quando ogni suo ramo può essere eseguito in CI, e nessun runner ha una webcam. Dove questo
 # è falso il package non deve contenere nessun ramo che decida qualcosa — ed è la regola 34 a
 # renderlo vero invece che promesso.
+# ela.infrastructure.github tiene la chiave dell'utente e scrive in un posto che altri leggono: ogni
+# suo ramo gira in CI, contro il server vero di git su loopback (M14.7, ADR 0085 §3).
 CRITICAL_PACKAGES = ela.tasks ela.infrastructure.persistence ela.audit ela.permissions \
 	ela.executive ela.tools ela.devices ela.providers ela.routing ela.api ela.composition \
-	ela.cli ela.perception ela.context ela.node
+	ela.cli ela.perception ela.context ela.node ela.infrastructure.machine.fences \
+	ela.infrastructure.github
 
 # Gli stessi package come pattern di file, derivati dalla lista qui sopra e non riscritti accanto
 # a essa: una seconda lista si disallinea alla prima milestone distratta. `coverage report` vuole

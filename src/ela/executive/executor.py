@@ -73,7 +73,8 @@ from __future__ import annotations
 
 import hashlib
 import json
-from collections.abc import Mapping, Sequence
+import re
+from collections.abc import Awaitable, Callable, Mapping, Sequence
 from datetime import datetime, timedelta
 from enum import StrEnum
 from types import MappingProxyType
@@ -128,17 +129,20 @@ from ela.executive.errors import (
     DeliveryConflictError,
     ExecutorError,
 )
+from ela.executive.pages import PageRoom, following
 from ela.executive.readiness import Unready, readiness
 from ela.executive.spending import CURRENCY, Foresight, Refusal, SpendingGate, dollars, worst_said
 from ela.executive.stops import StopOfTask
 from ela.permissions import (
     ASKING_RULES,
+    BROWSER_READ,
     DEFAULT_AUTHORIZATION_TTL,
     SINGLE_USE,
     UNUSABLE,
     Rule,
     asks_at_every_use,
     authorization_from_approval,
+    expired_yes,
     scope_covers,
     shortfall,
     targets_of,
@@ -146,7 +150,21 @@ from ela.permissions import (
     would_cover,
 )
 from ela.ports import (
+    CONTINUES,
+    KILLED,
+    LATER_GESTURE,
+    NO_PAGE_TO_CONTINUE,
+    NODE_NUMBERS,
+    NODE_UNANSWERED,
+    QUESTION,
     STARTED_ID,
+    THE_CORE,
+    TYPE_NAME_MOST,
+    UNANSWERED_BEFORE,
+    UNANSWERED_STATUS,
+    UNANSWERED_TRANSPORT,
+    UNANSWERED_WHYS,
+    WAITED_MOST_MS,
     AlreadyExistsError,
     ApprovalStore,
     AssignmentExpiredError,
@@ -170,10 +188,12 @@ from ela.ports import (
     ToolPort,
     ToolRegistryPort,
     ToolStopped,
+    Unanswered,
     VerifierPort,
     VerifierRegistryPort,
     Visit,
     audited_numbers,
+    killed_of,
 )
 from ela.tasks.engine import TERMINAL_STATES, TaskEngine
 from ela.tasks.errors import TaskError
@@ -185,12 +205,23 @@ __all__ = [
     "ASKED",
     "AUDIT_NUMBER_INVALID",
     "AUTHORIZATION_NAMESPACE",
+    "Attesting",
     "CONSUMING_RULES",
+    "Claimed",
+    "Closing",
     "DEFAULT_APPROVAL_TTL",
     "DELIVERY_NAMESPACE",
+    "Delivered",
+    "Delivery",
     "EXECUTION_INTERRUPTED",
     "EXECUTION_STOPPED",
+    "Envelope",
+    "Execution",
+    "Executor",
     "GRANT_VANISHED",
+    "HELD_MOST",
+    "Holding",
+    "PageOf",
     "MAX_APPROVAL_TTL",
     "NOT_ACTED_REASON",
     "NOT_REACHED",
@@ -204,18 +235,12 @@ __all__ = [
     "TOOL_EXCEPTION",
     "TOOL_REFUSED",
     "UNSEEN",
+    "UNSEEN_HELD_PAGE",
+    "UNSEEN_PAGE",
     "VERDICT",
     "VERIFICATION_EXCEPTION",
     "VERIFICATION_FAILED",
     "VERIFICATION_MISSING",
-    "Attesting",
-    "Claimed",
-    "Closing",
-    "Delivered",
-    "Delivery",
-    "Envelope",
-    "Execution",
-    "Executor",
     "Verdict",
     "Verification",
     "approved_targets",
@@ -296,6 +321,20 @@ UNSEEN: Final = (
 machine's disk (M13.3, ADR 0048): written here, where the question is composed, and rendered as it
 stands by every surface — none composes a sentence of its own. The cost is said in ADR 0048: a
 question can be born already lost, and then the yes is spent and nothing else happens."""
+UNSEEN_PAGE: Final = (
+    "ELA has not opened that page on that machine: what this question says of the page is what "
+    "the plan asserts"
+)
+"""What the question of a step of the browser placed on a node says (M13.11, ADR 0075 §6; «Ciò
+che vale per tutti», 9): **the words of a browser, not of a disk** — the node opens the page, and
+what the question names of it is the plan's. Beside the machine, as :data:`UNSEEN` is."""
+UNSEEN_HELD_PAGE: Final = (
+    "ELA has not looked at that page on that machine: where it is, is what the node said at the "
+    "end of the step before, and the node checks it before acting"
+)
+"""What the question of **a step that continues on a page held on a node** says (M13.11, S4; ADR
+0082; the adversary after 322, 10): the place is not the plan's — the node said it, and the node
+verifies it at the take, before the point."""
 DEFAULT_APPROVAL_TTL: Final = timedelta(hours=24)
 """How long a request for approval stays answerable (ADR 0013 §5, decision E).
 
@@ -404,6 +443,13 @@ class Delivery(StrEnum):
     """The tool refused the decision — expired at the node's clock, for one — and nothing ran."""
     EXCEPTION = "exception"
     """The tool raised: the type's name, never the message (§57)."""
+    STOPPED = "stopped"
+    """**The tool was stopped before its point** (M13.11, the stop; ADR 0080): it asked, the Core
+    said the task had ended, and it did not act. Only for a tool that asks, and only when the task
+    is final at the gate of the delivery."""
+    UNANSWERED = "unanswered"
+    """**The question had no answer that can be read before the point** (M13.11, ADR 0080): the
+    tool did not pass it. Only for a tool that asks; the Core mints ``node.unanswered``."""
 
 
 class Verdict(NamedTuple):
@@ -450,6 +496,13 @@ class Envelope(NamedTuple):
     node: JsonMapping = _NOTHING
     verdict: Verdict | None = None
     """What the node's verifier said, for a capability verified on the node (M13.3, ADR 0048)."""
+    held: str | None = None
+    """**The page the node held at the end of the step** (M13.11, S4; ADR 0082): its place, host
+    and path as the node's ``place_of`` says it — an opaque text to the Core, of a bounded length.
+    Absent when the node held none."""
+    unanswered: Unanswered | None = None
+    """**Why the question had no answer, before what, and how long it waited** (M13.11, 340; ADR
+    0080): only with the form ``unanswered``, and absent from a node with the code of before."""
 
     @property
     def digest(self) -> str:
@@ -474,6 +527,14 @@ class Envelope(NamedTuple):
         verdict: dict[str, JsonValue] = (
             {} if self.verdict is None else {"verdict": self.verdict.as_json()}
         )
+        # **The held page in the digest, listed only when there is one** (M13.11, S4): every
+        # envelope without it has the digest it had.
+        if self.held is not None:
+            verdict["held"] = self.held
+        # **The why of a question, listed only when there is one** (M13.11, 340): every envelope
+        # without it — a node with the code of before — has the digest it had.
+        if self.unanswered is not None:
+            verdict["unanswered"] = self.unanswered.as_json()
         usage: dict[str, JsonValue] | None = None
         if self.usage is not None:
             unsaid = {"request_bytes"} if self.usage.request_bytes is None else None
@@ -573,11 +634,104 @@ def check_envelope(envelope: Envelope) -> None:
         envelope.output or envelope.error is not None or envelope.usage is not None
     ):
         raise ValueError("a tool that refused the decision produced nothing: the envelope is empty")
+    if envelope.held is not None and (
+        envelope.form is not Delivery.RESULT or not 0 < len(envelope.held) <= HELD_MOST
+    ):
+        raise ValueError(
+            f"a page is held only by a tool that answered, and its place is 1 to {HELD_MOST} "
+            "characters"
+        )
+    if envelope.form in NOT_ACTED and (
+        set(envelope.output) - NODE_NUMBERS
+        or envelope.error is not None
+        or envelope.usage is not None
+        or envelope.verdict is not None
+    ):
+        raise ValueError(
+            f"a tool that did not pass its point produced nothing: an envelope of form "
+            f"{envelope.form.value} carries its form alone, and the numbers of its questions"
+        )
     if envelope.verdict is not None and envelope.status is not ExecutionStatus.SUCCEEDED:
         raise ValueError(
             "a verdict is about a result that succeeded: a failure, a refusal or an exception "
             "carries none, as on this machine"
         )
+    if envelope.unanswered is not None:
+        if envelope.form is not Delivery.UNANSWERED:
+            raise ValueError(
+                "why a question had no answer is carried only with the form unanswered, not "
+                f"{envelope.form.value}"
+            )
+        if envelope.unanswered.before not in UNANSWERED_BEFORE:
+            raise ValueError(f"before is one of {sorted(UNANSWERED_BEFORE)}, the tools' points")
+        _check_unanswered(envelope.unanswered)
+    if (
+        envelope.error is not None
+        and envelope.error.code == NODE_UNANSWERED
+        and envelope.error.details
+    ):
+        # A question lost after the first gesture (354): the tool ended the step, and its why
+        # enters ``error.details`` — held where the form's is. None from the code of before.
+        lost = _unanswered_in(envelope.error.details)
+        if re.fullmatch(LATER_GESTURE, lost.before) is None:
+            raise ValueError("before, of a tool that made a gesture, is a gesture after the first")
+        _check_unanswered(lost)
+
+
+def _unanswered_in(details: JsonMapping) -> Unanswered:
+    """The why a node wrote in ``error.details`` (M13.11, 354), read whole: its keys and its types
+    are the ones :meth:`~ela.ports.Unanswered.as_json` writes, or it is a ``ValueError``."""
+    why, before, waited_ms = (details.get(name) for name in ("why", "before", "waited_ms"))
+    transport, status = details.get("transport"), details.get("status")
+    if (
+        isinstance(why, str)
+        and isinstance(before, str)
+        and type(waited_ms) is int
+        and (transport is None or isinstance(transport, str))
+        and (status is None or type(status) is int)
+    ):
+        lost = Unanswered(why, before, waited_ms, transport, status)
+        if lost.as_json() == dict(details):
+            return lost
+    raise ValueError("why a question had no answer has not the shape a node gives it")
+
+
+def _check_unanswered(asked: Unanswered) -> None:
+    """**The closed vocabulary of why a question had no answer** (M13.11, 340; ADR 0080): a word
+    of :data:`~ela.ports.UNANSWERED_WHYS`; whole milliseconds up to
+    :data:`~ela.ports.WAITED_MOST_MS`; the name of a type with ``transport`` and only there; a
+    status with ``status`` and only there. Words, a name, integers: a node that wrote anything else
+    is a ``422``. Before what is the caller's: a point of :data:`~ela.ports.UNANSWERED_BEFORE` for
+    the form, a gesture after the first for a tool that ended its step (354)."""
+    if asked.why not in UNANSWERED_WHYS:
+        raise ValueError(f"why a question had no answer is one of {sorted(UNANSWERED_WHYS)}")
+    if type(asked.waited_ms) is not int or not 0 <= asked.waited_ms <= WAITED_MOST_MS:
+        raise ValueError(f"the wait is whole milliseconds, 0 to {WAITED_MOST_MS}")
+    named = asked.transport
+    if (asked.why == UNANSWERED_TRANSPORT) != (named is not None) or (
+        named is not None
+        and (not named.isidentifier() or not named.isascii() or len(named) > TYPE_NAME_MOST)
+    ):
+        raise ValueError(
+            f"a transport that failed carries the name of its type, up to {TYPE_NAME_MOST} "
+            "characters, and no other why carries one"
+        )
+    code = asked.status
+    if (asked.why == UNANSWERED_STATUS) != (code is not None) or (
+        code is not None and (type(code) is not int or not 100 <= code <= 599)
+    ):
+        raise ValueError(
+            "an answer that cannot be read carries its status, 100 to 599, and no other why "
+            "carries one"
+        )
+
+
+HELD_MOST: Final = 2048
+"""The longest place of a held page the Core takes (M13.11, S4; the adversary after 322): opaque,
+and bounded."""
+NOT_ACTED: Final = frozenset({Delivery.STOPPED, Delivery.UNANSWERED})
+"""The forms of a tool that did not pass its point (M13.11, ADR 0080): each its form alone — and,
+since 2026-12-23 (354), the numbers of the questions the node asked, which are not the tool's."""
 
 
 class Verification(NamedTuple):
@@ -673,6 +827,19 @@ class Claimed(NamedTuple):
     worst_case: WorstCase | None = None
     """The reservation of a call that spends (M14.1, ADR 0057): the most the Core let it cost. The
     node does not spend beyond it. ``None`` for every call that spends nothing."""
+    sites: tuple[str, ...] | None = None
+    """**The boundary of a read on a node** (M13.11, ADR 0075 §5; answer 273): the host names of
+    ``ELA_BROWSER_SITES``, for ``browser.read`` alone — the node does not read the line, and a read
+    follows a redirect between two declared sites as on the Core. ``None`` for every other call:
+    ``browser.act``'s boundary is the one site of its question, and ``browser.read_as_you`` is not
+    mixed."""
+    leaves: bool = False
+    """**The step leaves its page to the step right after it, which continues** (M13.11, S4): read
+    from the plan by the room's own function at the claim — never a value that travels."""
+    place: str | None = None
+    """**For a step that continues on a node**, where its page is: what the question showed, read by
+    the room at the take (answer 320). ``None`` for every other step — and for a step that continues
+    on a page the room no longer holds: the node refuses that order before the point."""
 
 
 class Delivered(NamedTuple):
@@ -685,6 +852,29 @@ class Delivered(NamedTuple):
     assignment: Assignment
     step_state: StepState
     execution: Execution | None
+    held: datetime | None = None
+    """**The end the room names for the page this delivery left held on the node** (M13.11, S4;
+    ADR 0082), on the Core's wall clock; ``None`` when the room holds none of this assignment's."""
+
+
+class Holding(NamedTuple):
+    """**The renewal of a tenure** (M13.11, S4; answer 292): whether the page the assignment left is
+    still held, and until when — on the Core's wall clock, said to the node as a duration."""
+
+    held: bool
+    until: datetime | None = None
+
+
+class PageOf(NamedTuple):
+    """**Where the page of a task is, and until when** (M13.11, S4; ADR 0082; point 13; 293, 318):
+    ``machine`` — a node, or ``None`` for the Core —; ``until``, the end the room names, ``None``
+    while the task waits for nothing that ends; and ``in_use`` once the machine took the
+    assignment of the step that continues — then the page is not held, it is in use by a step that
+    runs, and nothing names its end."""
+
+    machine: DeviceId | None
+    until: datetime | None
+    in_use: bool = False
 
 
 Candidate = tuple[Authorization, int]
@@ -700,7 +890,7 @@ def select_authorization(
     arguments: Mapping[str, object],
     targets: Sequence[object],
     now: datetime,
-    on_the_core: bool = False,
+    on_the_core: bool | None = None,
     last_used: Mapping[AuthorizationId, datetime] | None = None,
 ) -> Candidate | None:
     """The grant to hand the Guardian for this call, or ``None`` (ADR 0013 §3). Pure.
@@ -712,7 +902,8 @@ def select_authorization(
     if not revoked, not expired at ``now`` (closed bound) and not exhausted. ``capability`` is the
     registered specification, as the Guardian's; ``on_the_core`` whether the step is placed on the
     Core — a policy of a capability that covers only the Core is never handed over for a step
-    elsewhere (M13.14, ADR 0068).
+    elsewhere (M13.14, ADR 0068), and since M13.11 no policy is handed over for a step on a node
+    (ADR 0075; answer 281). ``None`` is «not said», as the Guardian's: the executor always says.
 
     Grants bound to this step come first, then the rest, in store order. The first covering and
     usable candidate wins; failing that, a grant bound to this step; failing that, **the covering
@@ -766,7 +957,7 @@ def _covers(
     capability: CapabilitySpec,
     arguments: Mapping[str, object],
     now: datetime,
-    on_the_core: bool,
+    on_the_core: bool | None,
 ) -> bool:
     if grant.task_id is not None and grant.task_id != task.id:
         return False
@@ -839,6 +1030,22 @@ def _stated(spec: CapabilitySpec, arguments: JsonMapping) -> str:
     """
     pairs = _declared(spec, arguments)
     return f" — {'; '.join(pairs)}" if pairs else ""
+
+
+def _with_your_accounts(visit: Visit | None, guided: Guided | None) -> bool:
+    """Whether the question is about the browser **with the user's accounts** (M13.11, 342 and 353;
+    part three of the SPEC, «Ciò che vale per tutti», 9, and S2, 9): then it names its machine, on
+    the Core too — with two profiles, «your accounts» are a machine's, and a yes for the Mac's is
+    not a yes for the PC's.
+
+    **Read from the call, never from a list of ids.** The tool says it from the browser it is
+    handed, so a capability on that browser names its machine from the day it exists. Until
+    2026-12-23 a set of two ids said it here (``NAMES_THE_CORE``), and the login, the guided
+    session, the download and the upload with the profile named none.
+    """
+    return (visit is not None and visit.with_your_accounts) or (
+        guided is not None and guided.with_your_accounts
+    )
 
 
 def _may_travel(task: Task, stated: str) -> str:
@@ -921,6 +1128,9 @@ class Executor:
         approval_ttl: timedelta = DEFAULT_APPROVAL_TTL,
         spending: SpendingGate | None = None,
         sessions: Attesting | None = None,
+        browser_sites: tuple[str, ...] = (),
+        pages: PageRoom | None = None,
+        told_elsewhere: Callable[[Task], Awaitable[bool]] | None = None,
     ) -> None:
         if not timedelta(0) < approval_ttl <= MAX_APPROVAL_TTL:
             raise ValueError(
@@ -952,6 +1162,20 @@ class Executor:
         out (decision B) — the safe default for an executor composed without it."""
         self._running_here = 0
         """How many tools run on this machine now, each from its start to its result stored."""
+        self._browser_sites = browser_sites
+        """``ELA_BROWSER_SITES``, the host names (M13.11, ADR 0075 §5): what the order of a read
+        on a node carries — composed here from the settings the Core's own tool is built with, so
+        the two roads are the same (ADR 0038 §3)."""
+        self._pages = pages
+        """**The room of the pages** (M13.11, S4; ADR 0082): for the pages held on a node — the
+        take at the claim, the tenure at the delivery and at its renewal. Without one — a node, a
+        test — no page is held on a node."""
+
+        self._told_elsewhere = told_elsewhere
+        """Whether somebody else tells the user of what a task asks (M14.7, ADR 0085 §2; decision
+        158): the room of the projects, for a task of a project — it hears what the user asked of
+        that project's bell, and whether they closed it to their phone. Without one, the bell rings
+        here for every question."""
 
     def running_here(self) -> bool:
         """Whether a tool runs on this machine now: the status of ``local`` (M13.3, ADR 0048 §13).
@@ -1046,6 +1270,7 @@ class Executor:
         author: PlanAuthor | None = None
         session: SessionCover | None = None
         named: JsonMapping | None = None
+        answered = granted[-1].responded_at if granted else None
         if granted:
             authorization, uses = await self._grant(granted[-1], task, step, spec, now)
             # What the question named, handed to the tool with the yes it was asked for (M13.10,
@@ -1092,6 +1317,7 @@ class Executor:
                 decision,
                 authorization,
                 decision.reason,
+                answered=answered,
                 there=there,
                 on_the_core=on_the_core,
             )
@@ -1103,7 +1329,10 @@ class Executor:
         if (
             authorization is not None
             and authorization.approval_id is None
-            and decision.metadata.get("rule") == Rule.APPROVAL_UNLESS_POLICY.value
+            and (
+                decision.metadata.get("rule") == Rule.APPROVAL_UNLESS_POLICY.value
+                or (spec.policy_terms is not None and spec.policy_terms.may_be_beyond)
+            )
         ):
             # **A policy is spent only on what would succeed now** (M13.14, ADR 0068; decision 24
             # of the review): no question was composed, so the tool's prospect — the one ADR 0045
@@ -1112,13 +1341,31 @@ class Executor:
             # a ``HIGH`` under a policy; a guided session covered by one stays as M13.12 made it.
             # **The prospect of a covered call** (M13.15, ADR 0071; answer 39): the same refusals,
             # and nothing only a question needs — an upload reads no byte of its file here.
+            # **Or it says that no policy is enough for the call as it is now** (M14.7, ADR 0085
+            # §4), for a capability whose terms let it, at any level: then the user is asked.
             prospect = await (
                 tool.prospect_covered(arguments, task.id)
                 if there is None
-                else tool.asserted(arguments)
+                else tool.asserted(arguments, task.id, there.id)
             )
             if prospect.refusal is not None:
                 return await self._fail(task, graph, decision, authorization, prospect.refusal)
+            if prospect.beyond is not None:
+                return await self._ask(
+                    task,
+                    graph,
+                    step,
+                    spec,
+                    arguments,
+                    decision,
+                    authorization,
+                    prospect.beyond,
+                    # Of a policy, and so of no answer: nobody was asked for this step, and there
+                    # is no yes that could have expired (M4.3b, ADR 0090 §2).
+                    answered=None,
+                    there=there,
+                    on_the_core=on_the_core,
+                )
         consumed: int | None = None
         if authorization is not None and decision.metadata.get("rule") in _CONSUMING_RULE_VALUES:
             try:
@@ -1135,6 +1382,7 @@ class Executor:
                     decision,
                     authorization,
                     unusable.reason,
+                    answered=answered,
                     there=there,
                     on_the_core=on_the_core,
                 )
@@ -1299,6 +1547,23 @@ class Executor:
                 raise AssignmentStateError(assignment_id, AssignmentState.CLAIMED)
             reserved = started.worst_case
         await self._sensor_activated(spec, decision, device_id)
+        # The boundary of a read (M13.11, ADR 0075 §5; answer 273): the declared sites, for
+        # ``browser.read`` alone — a statement, so each arm is an arc of its own.
+        sites: tuple[str, ...] | None = None
+        if spec.id == BROWSER_READ:
+            sites = self._browser_sites
+        # **The chain of pages on a node** (M13.11, S4; ADR 0082), after the claim succeeded and
+        # nothing refused it (the adversary after 322, 7): whether the step leaves its page, from
+        # the plan by the room's function; and, for a step that continues, **the take** — the room
+        # lets the tenure go, and hands the place the question showed (318, 320).
+        leaves = False
+        place: str | None = None
+        if self._pages is not None:
+            leaves = await self._pages.leaves(assignment.task_id, assignment.step_id)
+            if arguments.get(CONTINUES) is True:
+                place = await self._pages.taken(
+                    assignment.task_id, device_id, assignment.authorization_id
+                )
         # A verifier that reads the machine proves an effect only on the machine where it
         # happened, and a claim is always a node's: the node verifies, with the plan's conditions.
         return Claimed(
@@ -1307,6 +1572,9 @@ class Executor:
             arguments,
             step.success_conditions if verifier.reads_the_machine else None,
             reserved,
+            sites,
+            leaves,
+            place,
         )
 
     async def deliver(
@@ -1338,7 +1606,10 @@ class Executor:
             if assignment.delivery_digest != digest:
                 await self._refuse(assignment, device_id, WorkRejection.DELIVERY_CONFLICT)
                 raise DeliveryConflictError(assignment_id)
-            return await self._again(assignment)
+            # A replica neither registers nor renews a tenure: its answer reads the room (ADR
+            # 0038 §12; the adversary of S4 rewritten, 5).
+            again = await self._again(assignment)
+            return again._replace(held=await self._tenure_of(assignment.id))
         task = await self._repository.get(assignment.task_id)
         graph = await self._engine.graph(assignment.task_id)
         # A task that ended while the node worked still takes the delivery of a step that is
@@ -1354,12 +1625,27 @@ class Executor:
         # A node's numbers pass the same function a tool's do, before anything is written: a value
         # that is not an integer under a declared key is a ``ValueError``, which is a ``422``.
         audited_numbers(ready.tool.audit_numbers, envelope.output)
+        # And what it says was killed, with its grammar (M13.11, ADR 0075 §7): another ``422``.
+        killed_of(envelope.output)
         if envelope.verdict is not None and not ready.verifier.reads_the_machine:
             # The same door and for the same reason: a verdict about work the Core verifies here
             # is a node claiming to have decided something it was not asked (M13.3).
             raise ValueError(
                 f"{ready.spec.id} is verified here, by the Core: the node was asked for no verdict"
             )
+        if envelope.form in NOT_ACTED:
+            # **The two forms of a tool that asks** (M13.11, ADR 0080): refused before anything is
+            # written — a ``422`` — for a tool that does not ask, and «stopped» for a task that is
+            # not final: a node cannot say a stop the Core did not write.
+            if ready.tool.stop_point.on_a_node != QUESTION:
+                raise ValueError(
+                    f"{ready.spec.id} does not ask before its point: the form "
+                    f"{envelope.form.value} is not one it can bring"
+                )
+            if envelope.form is Delivery.STOPPED and task.state not in TERMINAL_STATES:
+                raise ValueError(
+                    f"the task is {task.state.value}: a stop the Core did not write is not one"
+                )
         if envelope.form is Delivery.REFUSED:
             return await self._refused_there(task, graph, ready, assignment, digest, now)
         started, _ = await self._stored(assignment.task_id, assignment.step_id)
@@ -1371,14 +1657,120 @@ class Executor:
         fresh = await self._stored_once(result)
         marked = await self._assignments.deliver(assignment_id, device_id, digest=digest, now=now)
         if not fresh:  # window A8: the row was already there, so the writes after it may be missing
-            return await self._again(marked)
+            again = await self._again(marked)
+            return again._replace(held=await self._tenure_of(assignment_id))
         uses = (
             None
             if assignment.authorization_id is None
             else await self._authorizations.uses(assignment.authorization_id)
         )
         execution = await self._settled(task, graph, ready, None, None, result, uses)
-        return Delivered(marked, execution.graph.states[assignment.step_id], execution)
+        state = execution.graph.states[assignment.step_id]
+        held = await self._held(envelope, marked, ready.tool, state)
+        return Delivered(marked, state, execution, held)
+
+    async def _held(
+        self, envelope: Envelope, assignment: Assignment, tool: ToolPort, state: StepState
+    ) -> datetime | None:
+        """**«Held», accepted or not** (M13.11, S4; 296; the adversary of S4 rewritten, 14): only
+        for a step that leaves its page — the plan says it, never the node —, **completed after its
+        verdict**, in a task that is not final. A «held» not accepted is no refusal: the result is
+        taken as any other, and the answer says the room holds nothing — the node closes."""
+        if self._pages is None or envelope.held is None or state is not StepState.COMPLETED:
+            return None
+        if (await self._repository.get(assignment.task_id)).state in TERMINAL_STATES:
+            return None
+        if not await self._pages.leaves(assignment.task_id, assignment.step_id):
+            return None
+        return await self._pages.hold(
+            assignment.task_id,
+            assignment.step_id,
+            machine=assignment.device_id,
+            assignment=assignment.id,
+            place=envelope.held,
+            profile=getattr(tool, "profile", False) is True,
+        )
+
+    async def no_page(self, task_id: TaskId, step_id: StepId) -> Task:
+        """**A step that continues on a page the room holds nowhere** (M13.11, S4; answer 291; the
+        adversary of S4 rewritten, 3): failed here, the one that fails a step, with
+        ``browser.no_page_to_continue`` — before any question, and with no yes spent. The moves are
+        the ones the states allow: the task started if it is ``QUEUED``, the step started with no
+        machine if it is ``PENDING`` — from ``PENDING`` a step goes only to ``RUNNING`` or
+        ``CANCELLED`` —, then failed."""
+        task = await self._repository.get(task_id)
+        if task.state is TaskState.QUEUED:
+            task = await self._engine.start(task_id)
+        graph = await self._engine.graph(task_id)
+        if graph.states[step_id] is StepState.PENDING:
+            await self._engine.start_step(task_id, step_id)
+        spec = self._registry.get(graph.graph.step(step_id).required_capabilities[0])
+        tool = self._tools.get(spec.id)
+        await self._engine.fail_step(
+            task_id,
+            step_id,
+            ErrorMetadata(
+                code=NO_PAGE_TO_CONTINUE,
+                message=(
+                    f"the step continues on the page its task kept, and no machine holds it any "
+                    f"more: {tool.name} has nothing to continue on, and no question is asked"
+                ),
+                tool_name=tool.name,
+            ),
+        )
+        return await self._repository.get(task_id)
+
+    async def _tenure_of(self, assignment: AssignmentId) -> datetime | None:
+        return None if self._pages is None else await self._pages.tenure(assignment)
+
+    async def holding(self, assignment_id: AssignmentId, device_id: DeviceId) -> Holding | None:
+        """**The renewal of a delivered assignment: a reading of the room** (M13.11, S4; ADR 0082;
+        292, 318): no heartbeat, no ``UPDATE``, nothing in the audit. ``None`` for work that is not
+        ``device_id``'s or not delivered — the caller's renewal of today answers that, as today.
+        **Held** while the room holds the page this assignment left, until the end it names; or,
+        **after the take, while the assignment of the step that continues is alive** and its task
+        is not final, until that assignment's expiry — the closing does not race the take, and an
+        assignment alive outlives a restart of the Core (the adversary after 322, 6)."""
+        try:
+            assignment = await self._assignments.held(assignment_id)
+        except NotFoundError:
+            return None
+        if assignment.device_id != device_id or assignment.state is not AssignmentState.DELIVERED:
+            return None
+        if self._pages is None:
+            return Holding(held=False)
+        until = await self._pages.tenure(assignment.id)
+        if until is not None:
+            return Holding(held=True, until=until)
+        task = await self._repository.get(assignment.task_id)
+        after = following((await self._repository.plan(task.id)).steps, assignment.step_id)
+        if after is None or task.state in TERMINAL_STATES:
+            return Holding(held=False)
+        stand = await self._assignments.standing(task.id, after.id)
+        if stand.standing is Standing.LIVE and stand.assignment is not None:
+            return Holding(held=True, until=stand.assignment.expires_at)
+        return Holding(held=False)
+
+    async def page_of(self, task_id: TaskId) -> PageOf | None:
+        """**Where the page of** ``task_id`` **is, and until when** (M13.11, S4; point 13; 293):
+        held by the room — on the Core or on a node — until the end it names; or, after the take,
+        **in use** by the step that continues, while its assignment lives (318; the adversary after
+        322, 9: «in uso» from the assignment). ``None``: no page, or no room."""
+        if self._pages is None:
+            return None
+        for one in await self._pages.waiting():
+            if one.task == task_id:
+                return PageOf(one.machine, one.until)
+        task = await self._repository.get(task_id)
+        if task.plan_id is None or task.state in TERMINAL_STATES:
+            return None
+        for step in (await self._repository.plan(task_id)).steps:
+            if step.arguments.get(CONTINUES) is not True:
+                continue
+            stand = await self._assignments.standing(task_id, step.id)
+            if stand.standing is Standing.LIVE and stand.assignment is not None:
+                return PageOf(stand.assignment.device_id, None, in_use=True)
+        return None
 
     async def finish(self, task_id: TaskId, step_id: StepId) -> Execution:
         """The second half alone, for a step whose node left something behind (ADR 0038 §2).
@@ -1658,6 +2050,35 @@ class Executor:
         """
         error = envelope.error
         status = envelope.status
+        metadata_point: dict[str, JsonValue] = {}
+        if envelope.form is Delivery.STOPPED:
+            # The result of a stop (ADR 0054 §4), stamped as every delivered result is: the
+            # deterministic id, the gate's instant, the call's stamp — a repeated envelope is the
+            # same result (the adversary of the stop, 4).
+            status = ExecutionStatus.CANCELLED
+            error = ErrorMetadata(
+                code=EXECUTION_STOPPED,
+                message=f"the task was stopped before {tool.name} acted, on the node",
+                tool_name=tool.name,
+                device_id=assignment.device_id,
+            )
+            metadata_point = {POINT: NOT_REACHED}
+        if envelope.form is Delivery.UNANSWERED:
+            status = ExecutionStatus.FAILED
+            error = ErrorMetadata(
+                code=NODE_UNANSWERED,
+                message=(
+                    f"the Core gave no answer that the node could read before the point of "
+                    f"{tool.name}, and the node did not pass it"
+                ),
+                tool_name=tool.name,
+                device_id=assignment.device_id,
+                retryable=True,
+                # Why, before what, how long (M13.11, 340; ADR 0080): what the node measured, in
+                # the details the API serves; nothing from a node with the code of before.
+                details={} if envelope.unanswered is None else envelope.unanswered.as_json(),
+            )
+            metadata_point = {POINT: NOT_REACHED}
         if envelope.form is Delivery.EXCEPTION:
             # The form ``_run_tool`` gives an exception here, built here for the same reason: the
             # type's name is information, its message is the user's content (§57).
@@ -1676,7 +2097,7 @@ class Executor:
                 tool_name=tool.name,
                 device_id=assignment.device_id,
             )
-        metadata: dict[str, JsonValue] = {"node": dict(envelope.node)}
+        metadata: dict[str, JsonValue] = {"node": dict(envelope.node), **metadata_point}
         if record is not None:
             metadata[STARTED_ID] = str(record.id)
         if envelope.verdict is not None:
@@ -2110,6 +2531,7 @@ class Executor:
         authorization: Authorization | None,
         reason: str,
         *,
+        answered: datetime | None,
         there: Device | None,
         on_the_core: bool,
     ) -> Execution:
@@ -2129,7 +2551,14 @@ class Executor:
         ``there`` is the node of a step whose verifier reads the machine (M13.3, ADR 0048): then
         the tool is asked what the call **asserts** and not what the Core's disk holds — the
         Core's disk is the wrong one — and the question names the machine and says ELA has not
-        looked at it. ``None`` for every other step, whose question is the one it always was.
+        looked at it. ``None`` for every other step, whose question is the one it always was —
+        **save the machine of a step «with your accounts» on the Core** (M13.11, 342 and 353;
+        :func:`_with_your_accounts`), which ``on_the_core`` lets the question name.
+
+        ``answered`` is when the yes ``authorization`` was born of was given, read from its
+        approval (M4.3b, ADR 0090); ``None`` when the step had no yes, and so for the question a
+        policy leads to (M14.7, ADR 0085 §4). When that yes has expired, the question says so
+        before anything else, whatever the capability.
         """
         assert decision.task_id is not None and decision.step_id is not None
         # **Before the question exists** (M13.1, ADR 0045 §6-bis): what a call would meet now, read
@@ -2143,7 +2572,9 @@ class Executor:
             # §3): only its own task's page can make that question worth asking.
             prospect = await tool.prospect(arguments, task.id)
         else:
-            prospect = await tool.asserted(arguments)
+            # The task and the node (M13.11, S4; point 13): a call that continues names where its
+            # page is held there, and a page another task holds on that machine's profile refuses.
+            prospect = await tool.asserted(arguments, task.id, there.id)
         if prospect.refusal is not None:
             return await self._fail(task, graph, decision, authorization, prospect.refusal)
         spending: Foresight | None = None
@@ -2178,7 +2609,14 @@ class Executor:
                 handed=None
                 if authorization is None or authorization.approval_id is not None
                 else authorization.id,
+                beyond=prospect.beyond,
             )
+        if authorization is not None and answered is not None:
+            # At the instant of the decision, by the bound the Guardian reads: the line is there
+            # when the yes was over for it too, and not for a yes that was only spent.
+            expired = expired_yes(authorization, answered, now=decision.created_at)
+            if expired is not None:
+                why = (expired, *(why or ()))
         targets = approved_targets(decision)
         where = f" on {', '.join(targets)}" if targets else ""
         stated = _stated(spec, arguments)
@@ -2193,7 +2631,7 @@ class Executor:
             f"{_may_travel(task, stated)}: {reason}",
             status=ApprovalStatus.PENDING,
             decision_id=decision.id,
-            expires_at=decision.created_at + self._approval_ttl,
+            expires_at=await self._expiry(task, arguments, there, decision.created_at),
             metadata={
                 ASKED: self._asked(
                     task,
@@ -2207,13 +2645,16 @@ class Executor:
                     spending,
                     prospect.guided,
                     why,
+                    beyond=prospect.beyond,
+                    on_the_core=on_the_core,
                 ),
                 **({} if not prospect.named else {NAMED: dict(prospect.named)}),
             },
         )
         await self._approvals.add(approval)  # stored before the task waits on it (ADR 0015 §6)
         task = await self._engine.request_approval(decision.task_id, approval)
-        await self._ring(approval, spec.risk)
+        if self._told_elsewhere is None or not await self._told_elsewhere(task):
+            await self._ring(approval, spec.risk)
         return Execution(task, step.id, graph, decision, authorization, None, approval, None)
 
     async def _ring(self, approval: Approval, risk: RiskLevel) -> None:
@@ -2254,6 +2695,18 @@ class Executor:
             )
         )
 
+    async def _expiry(
+        self, task: Task, arguments: JsonMapping, there: Device | None, now: datetime
+    ) -> datetime:
+        """When a question expires: after the approval TTL — and **for a step that continues on a
+        node, no later than the end the room names** for the page held there (M13.11, S4; point
+        3): a yes the page would not wait for asks nothing of anybody."""
+        expires = now + self._approval_ttl
+        if there is None or self._pages is None or arguments.get(CONTINUES) is not True:
+            return expires
+        end = await self._pages.ends_on(task.id, there.id)
+        return expires if end is None or end > expires else end
+
     def _asked(
         self,
         task: Task,
@@ -2267,6 +2720,9 @@ class Executor:
         spending: Foresight | None = None,
         guided: Guided | None = None,
         why: tuple[str, ...] | None = None,
+        *,
+        beyond: str | None = None,
+        on_the_core: bool = False,
     ) -> dict[str, JsonValue]:
         """The facts of the question, kept beside it: what a surface shows without recomposing it.
 
@@ -2360,7 +2816,19 @@ class Executor:
             # The name the node chose, which may change and is not unique, and the start of the id
             # the Core minted (M13.3, decision 10); and what ELA did not do (:data:`UNSEEN`).
             asked["machine"] = f"{there.name} ({str(there.id)[:8]})"
+            # A browser's words for a page, a disk's for a file (M13.11, ADR 0075 §6): a call that
+            # visits a site names a page the node opens, and ELA has not opened it.
             asked["unseen"] = UNSEEN
+            if visit is not None:
+                asked["unseen"] = UNSEEN_PAGE
+                if arguments.get(CONTINUES) is True:
+                    # A step that continues on the page held there (M13.11, S4; the adversary
+                    # after 322, 10): where it is, the node said, and the node checks it.
+                    asked["unseen"] = UNSEEN_HELD_PAGE
+        elif on_the_core and _with_your_accounts(visit, guided):
+            # «With your accounts» on the Core names the Core (M13.11, 342): with two profiles a
+            # yes is for one machine's accounts. The rest is the question of this machine.
+            asked["machine"] = THE_CORE
         if guided is not None:
             # A guided session of the browser (M14.3, ADR 0060; decision 4): the sentence, the
             # sites, the model, the most it may spend, the looks, the duration, and that the text
@@ -2373,9 +2841,13 @@ class Executor:
             asked["timeout_seconds"] = guided.timeout_seconds
             asked["sends"] = guided.sends
         if why is not None:
-            # Why it asks (M13.12, decision 8): short ids and numbers, never a site — above the
-            # ceiling of every page.
+            # Why it asks (M13.12, decision 8; M4.3b, a yes that expired, first and for every
+            # capability): short ids and numbers, never a site — above the ceiling of every page.
             asked["why"] = list(why)
+        if spec.policy_terms is not None and spec.policy_terms.may_be_beyond:
+            # Said either way (M14.7, ADR 0085 §2): who may answer from away hangs on it, and a
+            # question that says nothing of it is for the Mac.
+            asked["beyond"] = beyond or ""
         if spending is not None:
             asked["worst_case"] = worst_said(spending.worst)
             asked["left"] = (
@@ -2617,6 +3089,9 @@ class Executor:
                         if tool.audit_numbers
                         else {}
                     ),
+                    # What the closings of the step's opening killed (M13.11, ADR 0075 §7): the
+                    # names and how many, read with their grammar — never a line nor a path.
+                    **({KILLED: dict(killed_of(result.output))} if KILLED in result.output else {}),
                     **({RECOVERED: True} if recovered else {}),
                 },
             )

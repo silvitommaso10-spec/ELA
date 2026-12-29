@@ -913,10 +913,11 @@ def test_where_it_is_installed_is_a_file_in_the_registry_of_the_lock(
     assert loop.run(made.installed()) is True
 
 
-@pytest.mark.parametrize("system", ["Linux", "Windows"])
-async def test_on_a_system_that_is_not_the_mac_every_use_says_so(
-    tmp_path: Path, system: str
-) -> None:
+@pytest.mark.parametrize("system", ["Linux", "FreeBSD"])
+async def test_on_a_system_nobody_measured_every_use_says_so(tmp_path: Path, system: str) -> None:
+    """Rewritten openly in M13.11 (S2, 1; ADR 0079): it said «not the Mac», with Windows among the
+    cases; Windows is measured now, with the installed Chrome, and its uses are held by
+    ``test_account_on_windows.py``. A system nobody measured still says so at every use."""
     made = chrome(tmp_path / "profile", system=system)
 
     uses = (made.installed, made.occupied, made.linked, made.saved, lambda: made.window(None))
@@ -1570,7 +1571,9 @@ def launches(monkeypatch: pytest.MonkeyPatch) -> list[bool]:
     reads it, at the moment the opening it inherits is reached; and nothing is launched."""
     seen: list[bool] = []
 
-    async def opened(self: AccountChrome, address: str, allowed: Any, stop: Any) -> Opened:
+    async def opened(
+        self: AccountChrome, address: str, allowed: Any, stop: Any, opening: str = ""
+    ) -> Opened:
         seen.append(self._launch()["headless"])
         return Opened(page="page-1", status=200, address=address, left=None)
 
@@ -1635,7 +1638,9 @@ async def test_with_the_switch_on_every_launch_has_a_window(
 async def test_a_launch_with_a_window_that_fails_leaves_the_next_one_to_the_switch(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    async def failing(self: AccountChrome, address: str, allowed: Any, stop: Any) -> Opened:
+    async def failing(
+        self: AccountChrome, address: str, allowed: Any, stop: Any, opening: str = ""
+    ) -> Opened:
         raise BrowserFailed("the launch failed")
 
     monkeypatch.setattr(PlaywrightBrowser, "open", failing)
@@ -1687,7 +1692,9 @@ async def test_a_page_with_a_window_asked_while_another_opening_is_under_way_giv
     launched: list[bool] = []
     let_go = asyncio.Event()
 
-    async def opened(self: AccountChrome, address: str, allowed: Any, stop: Any) -> Opened:
+    async def opened(
+        self: AccountChrome, address: str, allowed: Any, stop: Any, opening: str = ""
+    ) -> Opened:
         await let_go.wait()
         launched.append(self._launch()["headless"])
         return Opened(page="page-1", status=200, address=address, left=None)

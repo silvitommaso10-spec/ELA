@@ -47,8 +47,9 @@ from typing import Any
 import playwright
 import pytest
 from playwright.async_api import Error as PlaywrightError
-from playwright.async_api import async_playwright
+from playwright.async_api import Locator, async_playwright
 
+from ela.composition.node import ACL_SINCE, NodeBrowser, build_node
 from ela.composition.root import BROWSER_CLOSE_GRACE_SECONDS as CLOSING
 from ela.domain import (
     DecisionId,
@@ -67,6 +68,7 @@ from ela.infrastructure.machine.browser import (
     _temporary_profiles,
     shell_folder,
 )
+from ela.node import envelope_of
 from ela.permissions import BROWSER_ACT, BROWSER_READ
 from ela.ports import (
     NAVIGATION,
@@ -74,11 +76,12 @@ from ela.ports import (
     BrowserNotInstalled,
     BrowserStopped,
     BrowserUnsupported,
+    CoreUnanswered,
     PageGone,
     SiteUnreachable,
     ToolStopped,
 )
-from ela.testing.fakes import FakeClock, FakeIdGenerator, FakeStop, FakeTaskPages
+from ela.testing.fakes import FakeClock, FakeIdGenerator, FakeSpeech, FakeStop, FakeTaskPages
 from ela.tools.browser import (
     ELEMENT_AMBIGUOUS,
     ELEMENT_MISSING,
@@ -99,7 +102,10 @@ from ela.tools.verifiers import (
     BrowserReadVerifier,
 )
 from tests import machines
+from tests.awaited import CEILING, TURNS, ended, first
 from tests.browser_leftovers import RAN_LAST, collected, left, scratch, sweep
+from tests.node.support import config as node_config
+from tests.node.support import order as node_order
 
 INSTALL = "uv run playwright install --only-shell chromium"
 SYSTEM = platform.system()
@@ -552,6 +558,50 @@ async def test_a_read_follows_a_redirect_to_another_declared_site(
     assert failures == ()
 
 
+async def test_on_a_node_a_read_follows_a_redirect_between_two_sites_its_order_names(
+    browser: PlaywrightBrowser, served: list[Site], tmp_path: Path
+) -> None:
+    """S1 of M13.11 (answer 273; ADR 0075 §5): the node builds its tools with no site and reads no
+    ``ELA_BROWSER_SITES``; the boundary of a read is the sites its order carries, and a redirect
+    between two of them is followed on the node as on the Core. The node's real composition, with
+    this machine's browser and the origin seam on the test's servers (S1, 8)."""
+    other = site(served, {"/altro": (200, {}, "<title>Altro</title><h1>Sull'altro sito</h1>")})
+    web = site(served, {"/": (302, {"Location": other.origin + "/altro"}, "")})
+    names = {"sito0.example": web.origin, "sito1.example": other.origin}
+    built = build_node(
+        node_config(tmp_path),
+        clock=CLOCK,
+        speech=FakeSpeech(),
+        speech_online=FakeSpeech(),
+        system=SYSTEM,
+        python_version=ACL_SINCE,
+        browser=NodeBrowser(
+            "The browser of this node.", browser, asyncio.Event(), origin=lambda n: names[n]
+        ),
+    )
+    arguments = {"site": "sito0.example", "path": "/", "selector": "h1", "purpose": "x"}
+    given = node_order(
+        capability=str(BROWSER_READ),
+        expires_at=CLOCK.now() + timedelta(minutes=5),
+        decision=decision(BROWSER_READ).model_dump(mode="json"),
+        arguments=arguments,
+    )
+    given["sites"] = ["sito0.example", "sito1.example"]
+    given["success_conditions"] = [BROWSER_TEXT_MATCHES]
+
+    envelope = await envelope_of(built, given)
+
+    assert envelope.get("status") == ExecutionStatus.SUCCEEDED.value, envelope
+    assert envelope["output"]["address"] == other.origin + "/altro"
+    assert envelope["output"]["text"] == "Sull'altro sito"
+    assert (web.requests, other.requests) == (["GET /"], ["GET /altro"])
+    assert envelope["verdict"] == {
+        "conditions": [BROWSER_TEXT_MATCHES],
+        "failed": [],
+        "exception": None,
+    }
+
+
 async def test_an_action_follows_a_redirect_on_its_site_to_the_form(
     browser: PlaywrightBrowser, served: list[Site]
 ) -> None:
@@ -723,8 +773,9 @@ async def test_a_button_that_is_not_there_is_awaited_and_the_field_before_it_is_
 ) -> None:
     """M13.10, ADR 0065 (decision 45 of its review): the wrong element **last**, after the field —
     each gesture awaits its own element, so the field is filled, and the button is awaited **with
-    no time of its own**: still waiting a moment after its wait began, and ended by the time of the
-    step when that runs out. The page reports the fill; nothing is sent."""
+    no time of its own**: Playwright is handed none, the wait is still there when the clock of the
+    loop — the test's — has come to a second before the end of the step, and it ends with the step.
+    The page reports the fill; nothing is sent."""
     from ela.tools import browser as tools
 
     web = site(
@@ -738,29 +789,50 @@ async def test_a_button_that_is_not_there_is_awaited_and_the_field_before_it_is_
         "expect_text": "ok",
         "purpose": "x",
     }
-    deadlines = Deadlines()
+    deadlines, began = Deadlines(), asyncio.Event()
     monkeypatch.setattr(tools, "asyncio", deadlines)
-    waiting = browser.appeared
-    still_waiting: list[bool] = []
+    waits, waiting = Locator.wait_for, browser.appeared
+    handed: list[dict[str, Any]] = []
+    over: list[str] = []
+
+    async def wait_for(element: Locator, **how: Any) -> None:
+        if "#manca" in str(element):
+            handed.append(how)
+            began.set()
+        await waits(element, **how)
 
     async def appeared(page: str, selector: str) -> int:
-        if selector == "#manca":
-            loop = asyncio.get_running_loop()
+        try:
+            return await waiting(page, selector)
+        finally:
+            over.append(selector)
 
-            def runs_out() -> None:
-                still_waiting.append(True)
-                deadlines.opened[-1].reschedule(loop.time())
-
-            loop.call_later(0.3, runs_out)
-        return await waiting(page, selector)
-
+    monkeypatch.setattr(Locator, "wait_for", wait_for)
     monkeypatch.setattr(browser, "appeared", appeared)
+    tool = BrowserActTool(browsing(web), browser, CLOCK, FakeIdGenerator(), pages=FakeTaskPages())
+    acting = asyncio.ensure_future(tool.execute(decision(BROWSER_ACT), arguments, FakeStop()))
+    loop = asyncio.get_running_loop()
+    real = loop.time
+    try:
+        await first(began.wait(), "the wait for the button began", acting)
+        step = deadlines.opened[-1]
+        until = step.when()
+        assert until is not None
+        now, last = real(), until - 1  # by small steps, and never past the end of the step
+        monkeypatch.setattr(loop, "time", lambda: now)
+        for turn in range(TURNS):
+            now += (last - now) / (TURNS - turn)
+            await asyncio.sleep(0)
+        assert "#manca" not in over and not acting.done(), "the wait ended before the step did"
+        monkeypatch.setattr(loop, "time", real)
+        step.reschedule(real())
+        result = await asyncio.wait_for(acting, CEILING)
+    finally:
+        monkeypatch.setattr(loop, "time", real)
+        acting.cancel()
+        await ended("the act on the page", acting)
 
-    result = await BrowserActTool(
-        browsing(web), browser, CLOCK, FakeIdGenerator(), pages=FakeTaskPages()
-    ).execute(decision(BROWSER_ACT), arguments, FakeStop())
-
-    assert still_waiting == [True], "the wait did not end by itself before the step's time did"
+    assert handed == [{"state": "visible", "timeout": 0}], "with no time of its own"
     assert result.error is not None and result.error.code == ELEMENT_MISSING
     assert result.output == {"gestures": 1, "stopped_at": 2}
     assert result.error.message.endswith("within the 30 s of the step; 1 gesture was made")
@@ -1137,6 +1209,41 @@ async def test_a_stopped_task_leaves_before_the_navigation_and_the_site_sees_not
 
     assert caught.value.where == NAVIGATION
     assert stop.listened == [NAVIGATION]
+    assert web.requests == []
+    assert descendants() == []
+
+
+async def test_the_adapter_asks_right_before_it_listens_at_the_navigation(
+    browser: PlaywrightBrowser, served: list[Site]
+) -> None:
+    """**On a node the question is the adapter's** (M13.11, the stop; ADR 0080 §3): after the
+    browser, the context, the gate and its proof — so that nothing of the start stands between
+    the answer and the listening. A yes there is heard by the listening right after, and the site
+    sees nothing."""
+    web = site(served, {"/": (200, {}, "<p>x</p>")})
+    stop = FakeStop(yes_at=NAVIGATION)
+
+    with pytest.raises(ToolStopped) as caught:
+        await browser.open(web.origin + "/", lambda url: True, stop)
+
+    assert caught.value.where == NAVIGATION
+    assert stop.asked_at == [NAVIGATION] and stop.listened == [NAVIGATION]
+    assert web.requests == []
+    assert descendants() == []
+
+
+async def test_no_answer_to_the_adapter_s_question_opens_nothing_on_the_site(
+    browser: PlaywrightBrowser, served: list[Site]
+) -> None:
+    """No answer that can be read before the navigation: the tool does not pass its point — the
+    site sees nothing, and the browser started for the page is gone (ADR 0080 §2)."""
+    web = site(served, {"/": (200, {}, "<p>x</p>")})
+    stop = FakeStop(unanswered=NAVIGATION)
+
+    with pytest.raises(CoreUnanswered):
+        await browser.open(web.origin + "/", lambda url: True, stop)
+
+    assert stop.listened == []
     assert web.requests == []
     assert descendants() == []
 

@@ -46,7 +46,7 @@ import ela
 from ela.composition.errors import ConfigurationError
 from ela.context import ContextSettings
 from ela.devices.settings import DeviceSettings
-from ela.domain import PerformanceClass, ela_home
+from ela.domain import NODE_NAME_PATTERN, PerformanceClass, ela_home
 from ela.executive import (
     DEFAULT_APPROVAL_TTL,
     DEFAULT_ASSIGNMENT_CAP,
@@ -54,6 +54,8 @@ from ela.executive import (
     MAX_APPROVAL_TTL,
     MAX_ASSIGNMENT_CAP,
 )
+from ela.executive.disclosure import SwitchSeen
+from ela.infrastructure.machine.fences.profile import refuse_an_unspeakable_path
 from ela.infrastructure.persistence import PersistenceSettings
 from ela.perception import PerceptionSettings
 from ela.permissions import (
@@ -98,6 +100,7 @@ __all__ = [
     "ApiSettings",
     "BrowserSettings",
     "CoreSettings",
+    "ProjectSettings",
     "Settings",
     "TAILNET_RANGES",
     "TerminalSettings",
@@ -271,8 +274,9 @@ class CoreSettings(BaseSettings):
     authorization_ttl_seconds: Annotated[int, Field(gt=0, le=_SECONDS_IN_AUTHORIZATION_TTL)] = int(
         DEFAULT_AUTHORIZATION_TTL.total_seconds()
     )
-    """``ELA_AUTHORIZATION_TTL_SECONDS``: how long a grant born from an approval lives
-    (ADR 0012 §2). Capped, because a grant without a ceiling is a bearer token left open."""
+    """``ELA_AUTHORIZATION_TTL_SECONDS``: how long a grant born from an approval lives, **counted
+    from the answer** (ADR 0012 §2, ADR 0090 §1). Capped, because a grant without a ceiling is a
+    bearer token left open. Read when the grant is born, at the ``run`` after the yes."""
 
     approval_ttl_seconds: Annotated[int, Field(gt=0, le=_SECONDS_IN_APPROVAL_TTL)] = int(
         DEFAULT_APPROVAL_TTL.total_seconds()
@@ -659,6 +663,98 @@ pattern: the schema of a capability is copied into what a policy was born under,
 would stop the policies of the user from covering."""
 
 
+def _as_the_volume_reads(path: Path) -> Path:
+    """``path`` where it really leads, in the one spelling of its capitals: for the volume of a Mac
+    ``~/.Claude`` is ``~/.claude``."""
+    return Path(str(path.resolve()).casefold())
+
+
+class ProjectSettings(BaseSettings):
+    """Where the sessions that work on a project live (M14.7, ADR 0083 §3).
+
+    Both have a default beside the capture store, for the reason of
+    :func:`~ela.tools.settings.sessions_dir_beside`: a test that redirects ``ELA_CAPTURE_DIR``
+    redirects these too. Both are ELA's own, and no tool of ELA reads or writes there. Empty is a
+    line nobody wrote.
+    """
+
+    # What was written is in no error: in the place of the file of the key there may be the key.
+    model_config = SettingsConfigDict(
+        env_prefix="ELA_",
+        env_file=".env",
+        extra="ignore",
+        env_ignore_empty=True,
+        hide_input_in_errors=True,
+    )
+
+    projects_dir: Path | None = None
+    """``ELA_PROJECTS_DIR``: a folder a project, with its copy and ELA's own repository of it."""
+    claude_config_dir: Path | None = None
+    """``ELA_CLAUDE_CONFIG_DIR``: where Claude Code keeps the login of the sessions of ELA and
+    their records. Never the user's own ``~/.claude``."""
+    claude_training_seen: str | None = None
+    """``ELA_CLAUDE_TRAINING_SEEN``: what the user saw the last time they looked at the switch of
+    their account that lets Anthropic train on what they send, and the day: ``on 2026-01-31``. ELA
+    cannot see the switch, and shows this as what it is (ADR 0084 §7)."""
+
+    github_token_file: Path | None = None
+    """``ELA_GITHUB_TOKEN_FILE``: the file, ``0600``, with the user's key for GitHub: one limited
+    to the repositories they chose (M14.7, ADR 0085 §3). ELA reads it at every use and keeps it
+    nowhere. Without one no work of ELA goes to GitHub."""
+
+    @field_validator("claude_training_seen")
+    @classmethod
+    def _what_was_seen(cls, value: str | None) -> str | None:
+        if value is not None:
+            SwitchSeen.read(value)
+        return value
+
+    @field_validator("github_token_file")
+    @classmethod
+    def _a_whole_path(cls, value: Path | None) -> Path | None:
+        """**What was written is not repeated**: the easiest mistake here is to write the key."""
+        if value is None:
+            return None
+        if not value.is_absolute():
+            raise ValueError(
+                "write here the path of the file with the key, and not the key: the whole path, "
+                "from the first slash. ELA does not expand ~, and does not repeat what is there"
+            )
+        try:
+            refuse_an_unspeakable_path(value)
+        except ValueError as wrong:
+            raise ValueError(
+                "that is a path no fence can name, and every session has one that closes it: "
+                f"{wrong}"
+            ) from None
+        return value
+
+    @field_validator("projects_dir", "claude_config_dir")
+    @classmethod
+    def _a_folder_of_ela_s(cls, value: Path | None) -> Path | None:
+        """Whole, and not in a repository's ``.git``, where Claude Code writes nothing."""
+        if value is not None and not value.is_absolute():
+            raise ValueError(
+                f"{str(value)!r} is not an absolute path. Write the whole path of the folder, "
+                "from the first slash: ELA does not expand ~"
+            )
+        if value is not None and ".git" in {part.casefold() for part in value.parts}:
+            raise ValueError(f"{str(value)!r} is inside a .git: Claude Code writes nothing there")
+        return value
+
+    @model_validator(mode="after")
+    def _not_the_user_s_own(self) -> ProjectSettings:
+        if self.claude_config_dir is not None:
+            theirs = _as_the_volume_reads(Path.home() / ".claude")
+            chosen = _as_the_volume_reads(self.claude_config_dir)
+            if chosen == theirs or theirs in chosen.parents or chosen in theirs.parents:
+                raise ValueError(
+                    "ELA_CLAUDE_CONFIG_DIR cannot be, hold or be inside your own ~/.claude: the "
+                    "sessions of ELA have a login and a configuration of their own"
+                )
+        return self
+
+
 class BrowserSettings(BaseSettings):
     """Which sites the browser of ELA may open (M13.4 form E, ADR 0052).
 
@@ -812,6 +908,26 @@ providers of File Provider keep in step —, relative to the home. A home that h
 nothing: the comparison is between places, and is the same on every system."""
 
 
+def a_profile_folder(value: Path | None) -> Path | None:
+    """The line ``ELA_BROWSER_PROFILE_DIR``, as the Core and a node read it alike: an absolute path,
+    and not a link — nothing is made here."""
+    if value is None:
+        return None
+    if not value.is_absolute():
+        raise ValueError(
+            f"{str(value)!r} is not an absolute path. Write the whole path of the folder, "
+            "from the first slash: ELA does not expand ~ and does not choose where your "
+            "sessions are kept"
+        )
+    # A junction is a link (ADR 0048 §4): ``is_symlink`` does not see one on Windows.
+    if value.is_symlink() or value.is_junction():
+        raise ValueError(
+            f"{value} is a symbolic link (-> {value.readlink()}). The folder that holds the "
+            "sessions of your accounts is named by the path it really has: write that one"
+        )
+    return value
+
+
 class AccountSettings(BaseSettings):
     """The browser with the user's accounts: the folder of its profile, and the program of the
     vault (M13.9, ADR 0063; decisions 16d and 35).
@@ -835,7 +951,9 @@ class AccountSettings(BaseSettings):
 
     **A section of its own, and only the Core's**: the profile and the vault's key never travel to
     a node, so :class:`NodeConfig` does not read this, and a line the Core would refuse does not
-    stop ``ela node run``.
+    stop ``ela node run``. ***Since M13.11*** (S2, 2; ADR 0079): a Windows node has **a profile of
+    its own**, read from its own ``.env`` by :class:`NodeProfileSettings` — never this section,
+    never the vault's program, and never a copy of the Core's folder.
     """
 
     model_config = SettingsConfigDict(
@@ -850,21 +968,7 @@ class AccountSettings(BaseSettings):
     @field_validator("browser_profile_dir")
     @classmethod
     def _an_absolute_folder_that_is_not_a_link(cls, value: Path | None) -> Path | None:
-        if value is None:
-            return None
-        if not value.is_absolute():
-            raise ValueError(
-                f"{str(value)!r} is not an absolute path. Write the whole path of the folder, "
-                "from the first slash: ELA does not expand ~ and does not choose where your "
-                "sessions are kept"
-            )
-        # A junction is a link (ADR 0048 §4): ``is_symlink`` does not see one on Windows.
-        if value.is_symlink() or value.is_junction():
-            raise ValueError(
-                f"{value} is a symbolic link (-> {value.readlink()}). The folder that holds the "
-                "sessions of your accounts is named by the path it really has: write that one"
-            )
-        return value
+        return a_profile_folder(value)
 
     @field_validator("vault_program")
     @classmethod
@@ -876,6 +980,46 @@ class AccountSettings(BaseSettings):
                 "this one receives the key of your vault"
             )
         return value
+
+
+UNNAMED_MACHINE: Final = "node"
+"""The name of a node whose system says no name of its own — ``platform.node`` may answer an empty
+string."""
+NODE_NAME_MOST: Final = 64
+"""How long a name of a node is, at most: the bound of :data:`~ela.domain.NODE_NAME_PATTERN`."""
+_OUTSIDE_A_NAME: Final = re.compile(r"[^\w .'()-]")
+
+
+def machine_name() -> str:
+    """The machine's own name, as the system says it (``platform.node``), **made a name a node may
+    declare** (M13.11, ADR 0075 §6): every character outside :data:`~ela.domain.NODE_NAME_PATTERN`
+    becomes ``-``, what is past :data:`NODE_NAME_MOST` is cut, and a machine with no name is
+    :data:`UNNAMED_MACHINE`. **A name that is already one is left as it is.**
+
+    The default is the system's, and a Core or a node does not refuse to start because of a name
+    it did not write: a section of the Core's settings too, ``NodeSettings`` is read at every
+    start-up. The giro 48566618110 met a runner of macOS named with 91 characters. Only a name
+    written by hand in ``ELA_NODE_NAME`` is refused, and said at start-up.
+    """
+    named = _OUTSIDE_A_NAME.sub("-", platform.node())[:NODE_NAME_MOST]
+    return named or UNNAMED_MACHINE
+
+
+def name_said(node: NodeSettings) -> str | None:
+    """**What ``ela node run`` says when the name it declares is the machine's, adapted** (M13.11,
+    answer 309): the name of the machine as the system says it, and the name this node declares —
+    the «where» of the questions of its steps. ``None`` for a name written in ``ELA_NODE_NAME``,
+    and for a machine's name that was already one."""
+    if "node_name" in node.model_fields_set:
+        return None
+    machine = platform.node()
+    if node.node_name == machine:
+        return None
+    return (
+        f"The name of this machine, {machine!r}, is outside the grammar of a node's name: this "
+        f"node declares itself {node.node_name!r}, the name its questions say. Write "
+        "ELA_NODE_NAME in the .env to choose another."
+    )
 
 
 class NodeSettings(BaseSettings):
@@ -898,9 +1042,14 @@ class NodeSettings(BaseSettings):
     sync leaves the machine without anybody having decided it (ADR 0029 §1, the same reason
     ``ELA_CAPTURE_DIR`` has).
     """
-    node_name: Annotated[str, Field(min_length=1)] = Field(default_factory=platform.node)
+    node_name: Annotated[str, Field(pattern=NODE_NAME_PATTERN)] = Field(
+        default_factory=machine_name
+    )
     """What ``ela device list`` shows. The machine's own name by default, because a name a program
-    invented is a name nobody recognises in a list of three."""
+    invented is a name nobody recognises in a list of three. **Limited** since M13.11 (ADR 0075
+    §6): it is the only «where» of the question of a step placed on this node — the Core refuses a
+    name outside :data:`~ela.domain.NODE_NAME_PATTERN`, and the node says so at start-up instead of
+    being refused at its announcement."""
     node_performance: PerformanceClass = PerformanceClass.UNKNOWN
     """What the node claims of its own power, and it claims nothing by default.
 
@@ -911,6 +1060,15 @@ class NodeSettings(BaseSettings):
     """
     node_retry_seconds: Annotated[float, Field(gt=0)] = DEFAULT_NODE_RETRY_SECONDS
     node_retry_ceiling: Annotated[int, Field(gt=0)] = DEFAULT_NODE_RETRY_CEILING
+    node_browser: bool = False
+    """Whether this node builds the tools of the browser (M13.11, ADR 0075; answer 275): **a line
+    the user writes once, on that machine** — the browser on a machine is turned on there, by
+    whoever uses it. Without it the node builds none, and ``ela node run`` says so in one line;
+    with it, the node builds ``browser.read`` and ``browser.act`` if the browser is there at
+    start-up — on Windows the installed Chrome, elsewhere the browser of the lock —, and on Windows,
+    with ``ELA_BROWSER_PROFILE_DIR``, the two with your accounts (ADR 0079). And before it,
+    the privacy of the task: a step goes to a node only from a task that declares it may
+    travel."""
 
 
 def refuse_the_root(root: Path, own: Mapping[str, Path], *, home: Path) -> None:
@@ -1217,6 +1375,8 @@ class Settings(BaseModel):
     """What ``terminal.run`` may launch and for how long (M13.2): required, and ``[]`` admitted."""
     browser: BrowserSettings
     """Which sites the browser may open (M13.4): required, and ``[]`` admitted."""
+    projects: ProjectSettings
+    """Where the sessions that work on a project live (M14.7): only the Core's."""
     accounts: AccountSettings
     """The profile of the browser with the user's accounts and the vault's program (M13.9): both
     optional, without a default, and only the Core's — a node reads neither."""
@@ -1283,6 +1443,43 @@ class Settings(BaseModel):
             refuse_the_vault_program(program, self.terminal.programs)
         return self
 
+    @model_validator(mode="after")
+    def _a_key_no_session_can_reach(self) -> Settings:
+        """The key for GitHub is not where a session of a project reads or writes (M14.7, ADR 0085
+        §3): the fences open those folders, and close the rest."""
+        key = self.projects.github_token_file
+        if key is not None:
+            wanted = _as_the_volume_reads(key)
+            for folder in (self.projects_dir, self.claude_config_dir, self.tools_dir):
+                if _as_the_volume_reads(folder) in wanted.parents:
+                    raise ValueError(
+                        f"ELA_GITHUB_TOKEN_FILE is inside {str(folder)!r}, where the sessions of "
+                        "the projects work: put the key somewhere else"
+                    )
+        return self
+
+    @property
+    def projects_dir(self) -> Path:
+        """Where each project has its folder: declared, or beside the capture store."""
+        return self.projects.projects_dir or self.captures.capture_dir.parent / "projects"
+
+    @property
+    def claude_config_dir(self) -> Path:
+        """The configuration of the sessions on a project: declared, or beside the capture
+        store."""
+        return self.projects.claude_config_dir or self.captures.capture_dir.parent / "claude"
+
+    @property
+    def training_seen(self) -> SwitchSeen | None:
+        """What the user last saw of the switch of their account, if they told ELA."""
+        written = self.projects.claude_training_seen
+        return None if written is None else SwitchSeen.read(written)
+
+    @property
+    def tools_dir(self) -> Path:
+        """Where ELA installs the program it carries for those sessions (ADR 0083 §3)."""
+        return self.captures.capture_dir.parent / "tools"
+
     def ela_s_own(self) -> dict[str, Path]:
         """What ELA uses to exist, read off the settings that already name it and off the process:
         the places the root may not be or lie inside, and **the places no read and no write of ELA
@@ -1308,6 +1505,9 @@ class Settings(BaseModel):
             "the capture store": self.captures.capture_dir,
             "the audio ELA sweeps at start-up": speech_dir_beside(self.captures.capture_dir),
             "the folders of the guided sessions": sessions_dir_beside(self.captures.capture_dir),
+            "the folders of the projects": self.projects_dir,
+            "the login of the sessions on a project": self.claude_config_dir,
+            "the programs ELA carries for them": self.tools_dir,
             "the folder a node keeps its secret in": state,
             ELA_S_HOME: ela_home(),
             THE_ENV: env_path(),
@@ -1316,9 +1516,10 @@ class Settings(BaseModel):
         # Those that may not be there: a database that is not a file, a ``.env`` nobody wrote, a
         # profile nobody declared. One loop rather than a condition each, so that "it is not
         # there" is one answer and not as many shapes of the same answer.
-        profile = f"the profile of ELA's browser ({PROFILE_VARIABLE})"
+        profile = THE_PROFILE
         database = _sqlite_file(self.persistence.db_url)
         for what, place in (
+            ("the key for GitHub", self.projects.github_token_file),
             ("the database", database),
             ("ELA's own source tree", _ela_source_tree()),
             (profile, self.accounts.browser_profile_dir),
@@ -1368,6 +1569,7 @@ class Settings(BaseModel):
             "filesystem": FilesystemSettings,
             "terminal": TerminalSettings,
             "browser": BrowserSettings,
+            "projects": ProjectSettings,
             "accounts": AccountSettings,
             "perception": PerceptionSettings,
             "captures": CaptureSettings,
@@ -1395,6 +1597,37 @@ class Settings(BaseModel):
             return cls(**built)  # type: ignore[arg-type]
         except ValidationError as invalid:
             raise ConfigurationError(explain(invalid)) from invalid
+
+
+class NodeProfileSettings(BaseSettings):
+    """**The folder of ELA's profile on a node** (M13.11, S2, 2; ADR 0079):
+    ``ELA_BROWSER_PROFILE_DIR`` in the node's own ``.env`` — **a folder of that machine's, never a
+    copy of the Core's** —, read with the Core's rule (:func:`a_profile_folder`). Optional: without
+    it the node builds no tool «with your accounts», and ``ela node run`` says so. **Only this
+    line**: the vault's program is the Core's alone, and so is the login (M13.21)."""
+
+    model_config = SettingsConfigDict(
+        env_prefix="ELA_", env_file=".env", extra="ignore", env_ignore_empty=True
+    )
+
+    browser_profile_dir: Path | None = None
+
+    @field_validator("browser_profile_dir")
+    @classmethod
+    def _an_absolute_folder_that_is_not_a_link(cls, value: Path | None) -> Path | None:
+        return a_profile_folder(value)
+
+
+def _nobody_s_profile() -> NodeProfileSettings:
+    return NodeProfileSettings(browser_profile_dir=None)
+
+
+THE_PROFILE: Final = f"the profile of ELA's browser ({PROFILE_VARIABLE})"
+"""How the folder of ELA's profile is named among the places ELA uses to exist — on the Core and on
+a node alike."""
+CHROME_DATA_OF_THE_USER: Final = ("Google", "Chrome")
+"""Below the user's local data, on Windows: the data folder of the installed Chrome — **the profile
+of whoever uses the PC**, which no read and no write of a node reaches (S2, 2; 267 (b))."""
 
 
 class NodeConfig(BaseModel):
@@ -1432,6 +1665,9 @@ class NodeConfig(BaseModel):
     elevenlabs: ElevenLabsSettings
     filesystem: NodeFilesystemSettings
     """The node's root, when it has one (M13.3, ADR 0048): the sixth section, and optional."""
+    profile: NodeProfileSettings = Field(default_factory=_nobody_s_profile)
+    """The folder of ELA's profile on this node, when it has one (M13.11, S2, 2; ADR 0079): the
+    seventh section, optional, and nobody's unless :meth:`load` reads it."""
 
     @model_validator(mode="after")
     def _a_root_that_is_not_the_node_s_own(self) -> NodeConfig:
@@ -1463,8 +1699,24 @@ class NodeConfig(BaseModel):
             "ELA's own source tree": _ela_source_tree(),
             THE_ENV: env_path(),
             **_the_python_ela_runs_on(),
+            **self._the_profiles(),
         }
         return {what: place.expanduser().absolute().resolve() for what, place in own.items()}
+
+    def _the_profiles(self) -> dict[str, Path]:
+        """**The profiles a node keeps its hands off** (M13.11, S2, 2; ADR 0079): the folder of
+        ELA's, when the node has one — as on the Core —, and, where the system names the user's
+        local data (``LOCALAPPDATA``, Windows), **the data folder of the installed Chrome**, which
+        holds the profile of whoever uses the PC and which a root in the home would reach."""
+        places: dict[str, Path] = {}
+        if self.profile.browser_profile_dir is not None:
+            places[THE_PROFILE] = self.profile.browser_profile_dir
+        local = os.environ.get("LOCALAPPDATA")
+        if local:
+            places["the data folder of the installed Chrome"] = Path(local).joinpath(
+                *CHROME_DATA_OF_THE_USER
+            )
+        return places
 
     @classmethod
     def load(cls) -> NodeConfig:
@@ -1477,6 +1729,7 @@ class NodeConfig(BaseModel):
                 voice=VoiceSettings(),
                 elevenlabs=ElevenLabsSettings(),
                 filesystem=NodeFilesystemSettings(),
+                profile=NodeProfileSettings(),
             )
         except ValidationError as invalid:
             raise ConfigurationError(explain(invalid)) from invalid

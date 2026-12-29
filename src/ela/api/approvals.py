@@ -55,8 +55,11 @@ async def pending_approvals(
 
 @router.post("/tasks/{task_id}/approve")
 async def approve(task_id: UUID, body: AnswerIn, ela: ElaDep, identity: IdentityDep) -> TaskOut:
-    """ "Yes": the request is granted and the task goes back in the queue."""
-    return await _answer(task_id, body, ela, ApprovalStatus.GRANTED, identity)
+    """ "Yes": the request is granted and the task goes back in the queue. One of a project's goes
+    on from there by itself (M14.7, ADR 0085 §4): its room walks it."""
+    answered = await _answer(task_id, body, ela, ApprovalStatus.GRANTED, identity)
+    ela.projects.moved(TaskId(task_id))
+    return answered
 
 
 @router.post("/tasks/{task_id}/deny")
@@ -72,6 +75,7 @@ async def deny(
         await close_if_free(TaskId(task_id), ela, running)
         # A no to the call of a planning task closes the task it plans (M14.2, ADR 0058).
         await settle_the_plan_of(await ela.repository.get(TaskId(task_id)), ela)
+    ela.projects.moved(TaskId(task_id))
     return answered
 
 
@@ -124,7 +128,8 @@ async def answered_and_resumed(
     with no router would be a place that rule does not walk, which is where somebody reads the
     world tomorrow.
 
-    A "no" runs nothing: the task is DENIED. And the browser may stop waiting before a long run
+    A "no" runs nothing: the task is DENIED. A task a project asked with is walked by its room, and
+    not twice. And the browser may stop waiting before a long run
     ends — the run goes on, and the next page shows the task's true state (M12.5 dec. H).
     """
     body = AnswerIn(approval_id=ApprovalId(found.id))
@@ -133,7 +138,11 @@ async def answered_and_resumed(
         if said_yes
         else await deny(found.task_id, body, ela, identity, running)
     )
-    if said_yes and answered.state is TaskState.QUEUED:
+    if (
+        said_yes
+        and answered.state is TaskState.QUEUED
+        and not ela.projects.moved(TaskId(found.task_id))
+    ):
         await run_task(found.task_id, ela, running)
     return answered
 

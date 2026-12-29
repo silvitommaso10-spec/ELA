@@ -134,12 +134,17 @@ VARIABLES: tuple[tuple[str, str | None], ...] = (
     ("ELA_TERMINAL_OUTPUT_MAX_BYTES", "65536"),
     ("ELA_BROWSER_PROFILE_DIR", ""),
     ("ELA_VAULT_PROGRAM", ""),
+    ("ELA_PROJECTS_DIR", ""),
+    ("ELA_CLAUDE_CONFIG_DIR", ""),
+    ("ELA_CLAUDE_TRAINING_SEEN", ""),
+    ("ELA_GITHUB_TOKEN_FILE", ""),
     ("ELA_NODE_CORE_URL", "http://127.0.0.1:8351"),
     ("ELA_NODE_STATE_DIR", None),
     ("ELA_NODE_NAME", None),
     ("ELA_NODE_PERFORMANCE", "UNKNOWN"),
     ("ELA_NODE_RETRY_SECONDS", "5.0"),
     ("ELA_NODE_RETRY_CEILING", "60"),
+    ("ELA_NODE_BROWSER", "0"),
 )
 """Every optional variable, with ELA's own default beside it — the required ones are in
 :data:`REQUIRED`.

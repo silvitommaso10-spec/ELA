@@ -69,6 +69,7 @@ __all__ = [
     "Shortfall",
     "authorization_from_policy",
     "never_covered",
+    "one_of_each",
     "prospect_arguments",
     "scope_is_a_list",
     "short_id",
@@ -129,6 +130,11 @@ class Gap(StrEnum):
     ELSEWHERE = "ELSEWHERE"
     """The terms say ``on_the_core`` and the step is not placed on the Core — on a node, or where
     the caller did not say (M13.14, ADR 0068; decision 10): the policy's folder is the Core's."""
+    ON_A_NODE = "ON_A_NODE"
+    """**No policy covers a step on a node**, whatever its terms say (M13.11, ADR 0075; answer
+    281): a policy is written on the Core, for the Core, and a gesture on a node always asks. A
+    rule of the Guardian's and not a term — the terms of a saved policy stay as they were born,
+    and it still covers a step on the Core."""
     SITE = "SITE"
     VALUE = "VALUE"
     """The terms name an argument by value (M13.15, ADR 0071; decision 6), and the call does not
@@ -145,6 +151,7 @@ UNUSABLE: Final[tuple[Gap, ...]] = (Gap.REVOKED, Gap.EXPIRED, Gap.EXHAUSTED)
 UNCOVERED: Final[tuple[Gap, ...]] = (
     Gap.TERMS,
     Gap.ELSEWHERE,
+    Gap.ON_A_NODE,
     Gap.SITE,
     Gap.VALUE,
     Gap.LIMIT,
@@ -232,6 +239,21 @@ def _elsewhere(policy: Authorization, capability: CapabilitySpec, call: _Call) -
     )
 
 
+def _on_a_node(policy: Authorization, capability: CapabilitySpec, call: _Call) -> str | None:
+    """**A step placed on a node is never covered** (M13.11, ADR 0075; answer 281), for every
+    capability — beside :func:`_elsewhere`, which reads the terms, and without them: a policy is
+    written on the Core, for the Core, and a gesture on a node always asks. ``None`` is a caller
+    that did not say where the step is placed, not a node: the executor always says, from the
+    placement, and a policy whose terms say ``on_the_core`` is not covered there
+    (:func:`_elsewhere`)."""
+    if call.on_the_core is not False:
+        return None
+    return (
+        f"no policy covers a step on a node, and this step is placed on one: policy "
+        f"{short_id(policy.id)} does not cover it"
+    )
+
+
 def _site(policy: Authorization, capability: CapabilitySpec, call: _Call) -> str | None:
     if scope_covers(policy.scope, targets_of(capability, call.arguments)):
         return None
@@ -307,6 +329,7 @@ _CHECKS: Final[dict[Gap, Check]] = {
     Gap.EXHAUSTED: _exhausted,
     Gap.TERMS: _terms,
     Gap.ELSEWHERE: _elsewhere,
+    Gap.ON_A_NODE: _on_a_node,
     Gap.SITE: _site,
     Gap.VALUE: _value,
     Gap.LIMIT: _limit,
@@ -412,6 +435,7 @@ def why_lines(
     now: datetime,
     on_the_core: bool | None,
     handed: AuthorizationId | None = None,
+    beyond: str | None = None,
 ) -> tuple[str, ...]:
     """Why a call of ``capability`` asks, policy by policy — the question's line, composed here
     and never elsewhere (decision 8).
@@ -430,7 +454,8 @@ def why_lines(
     ended would have.
 
     Each policy comes **with its uses**, read from the store by the caller, and the step with
-    whether it is placed on the Core (M13.14, ADR 0068): the function stays pure.
+    whether it is placed on the Core (M13.14, ADR 0068): the function stays pure. ``beyond`` is
+    why the tool says that no policy is enough for this very call (M14.7, ADR 0085 §4).
     """
     window = now - timedelta(days=WHY_DAYS)
     born = [
@@ -464,7 +489,9 @@ def why_lines(
     lines = []
     for one, uses in considered:
         found = shortfall(one, capability, arguments, now=now, uses=uses, on_the_core=on_the_core)
-        if found is None:
+        if found is None and beyond is not None:
+            lines.append(f"policy {short_id(one.id)} is not enough for this call: {beyond}")
+        elif found is None:
             lines.append(
                 f"policy {short_id(one.id)} covers this call: this step asks again for the yes "
                 "it was given"
@@ -500,6 +527,27 @@ def scope_is_a_list(capability: CapabilitySpec) -> bool:
     return all(
         dict(properties[name]).get("type") == "array" for name in capability.scoped_arguments
     )
+
+
+def one_of_each(capability: CapabilitySpec, scope: Sequence[str]) -> dict[str, JsonValue] | None:
+    """The one value of ``scope`` for each scoped argument of a capability that has **more than
+    one**, every one a single value — or ``None``, when it is not exactly that (M14.7, ADR 0085 §2).
+
+    A policy of such a capability names one whole place for each: two projects and two repositories
+    in one scope would let the work of the first go where the second goes, and a head of the
+    catalogue's own scope would name them all. It is the pattern of each that says whose it is."""
+    properties = _properties(capability)
+    named: dict[str, JsonValue] = {}
+    for name in capability.scoped_arguments:
+        its = [one for one in scope if is_valid_value(properties[name], one)]
+        if len(its) != 1:
+            return None
+        named[name] = its[0]
+    return named if len(set(named.values())) == len(scope) else None
+
+
+def _names_places(capability: CapabilitySpec) -> bool:
+    return len(capability.scoped_arguments) > 1 and not scope_is_a_list(capability)
 
 
 def prospect_arguments(policy: Authorization, capability: CapabilitySpec) -> dict[str, JsonValue]:
@@ -542,6 +590,8 @@ def never_covered(
         "a call above a limit, or outside the scope, asks",
     ]
     said.extend(f"a call with {name} asks" for name in terms.uncovered)
+    if terms.may_be_beyond:
+        said.append("a call the tool says no policy is enough for, as it is then, asks")
     if terms.on_the_core:
         said.append("a step that runs on a node asks: only a step on the Core is covered")
     if terms.route is not None:
@@ -699,6 +749,12 @@ def authorization_from_policy(
         raise _refused(
             PolicyCheck.SCOPE,
             f"the scope of a policy of {capability.id} is one or more of {list(capability.scope)}",
+        )
+    if _names_places(capability) and one_of_each(capability, request.scope) is None:
+        raise _refused(
+            PolicyCheck.SCOPE,
+            f"the scope of a policy of {capability.id} is one whole value for each of "
+            f"{list(capability.scoped_arguments)}, and nothing else",
         )
     values = _values(request, capability)
     limits = _limits(request, capability)
