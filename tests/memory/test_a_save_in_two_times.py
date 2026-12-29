@@ -377,6 +377,23 @@ def test_a_note_its_own_window_takes_away_goes(tmp_path: Path, when: str) -> Non
     assert set(world.used()) == {first, THEN}
 
 
+def test_after_another_start_a_note_that_came_since_is_not_taken_away(tmp_path: Path) -> None:
+    """ELA has started again, and the note came in the file after ELA wrote it. Then a window saves
+    in the file that had come out: its name says what ELA wrote, and that is not what is there."""
+    world, _ = _written(tmp_path, 1)
+    window = world.text()
+    world.save(f"{window}\n- {HERS}\n")
+    world.look()
+    (out,) = _left(world)
+    _at_rest(world)
+    world.restart()
+    world.look()
+    world.add(NOTE)
+    world.look()
+    _saves(world, out, f"{window}\n- {THEN}\n")
+    _both_stay(world, THEN)
+
+
 @pytest.mark.parametrize("falls", [False, True], ids=["alive", "after a fall"])
 @pytest.mark.parametrize("removed", [False, True], ids=["within a second", "after it"])
 def test_a_note_that_came_with_a_late_save_is_not_of_the_file_it_took_the_place_of(
