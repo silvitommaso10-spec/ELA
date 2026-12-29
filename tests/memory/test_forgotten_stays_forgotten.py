@@ -112,6 +112,7 @@ def test_an_editor_left_open_does_not_bring_it_back(tmp_path: Path) -> None:
 
 BEFORE = f"Non sopporta lo {WORD}."
 AFTER = "Adora il prezzemolo."
+STILL_THERE = "lì c'è ancora un ricordo che hai dimenticato: ELA non lo toglie da sé, toglilo tu"
 
 
 def _a_gesture(world: World) -> None:
@@ -181,7 +182,9 @@ def test_a_new_phrase_on_a_forgotten_block_is_a_new_memory(tmp_path: Path, way: 
     assert world.used()[AFTER] == new
 
 
-@pytest.mark.parametrize("phrase", [BEFORE, f"Odia lo {WORD}.", f"Odia  lo {WORD}."])
+@pytest.mark.parametrize(
+    "phrase", [BEFORE, f"Odia lo {WORD}.", f"Odia  lo {WORD}.", f"Detesta lo {WORD}."]
+)
 def test_a_phrase_it_had_goes_away_with_it_again(tmp_path: Path, phrase: str) -> None:
     """The last one, or one of before, however it is spaced."""
     world = _taught(tmp_path)
@@ -267,11 +270,66 @@ def test_a_forgotten_block_that_ela_does_not_use_stays_and_is_shown(
     noted = editor.replace(f" · {ID}\n", f" · {ID}\n  una nota\n")
     stopped = editor.replace(BEFORE, "La password è Girasole_77.")  # pragma: allowlist secret
     world.save(stopped if secret else noted)
+    for _ in range(2):
+        assert set(world.used()) == {STAYS}
+        seen = world.book.overview(NOON)
+        ((shown,), nothing) = (
+            (seen.stopped, seen.strange) if secret else (seen.strange, seen.stopped)
+        )
+        assert (shown.file, nothing) == (GUSTI, ())
+        assert shown.why.endswith(STILL_THERE)
+        assert ("vault" in shown.why) is secret
+        assert "ELA conosce" not in shown.why  # neither how to have it back, nor that it is known
+        assert WORD in world.text()
+        world.restart()
+
+
+def test_a_line_under_a_forgotten_phrase_does_not_bring_it_back(tmp_path: Path) -> None:
+    """The phrase is the one they forgot, and what is under it is theirs: neither of the two can be
+    decided for them."""
+    world = _taught(tmp_path)
+    editor = world.text()
+    world.book.forget([ID], world.clock.now())
+    written = editor.replace(f"- {BEFORE}\n", f"- {BEFORE}\n  Chiedere a Marta.\n")
+    world.save(written)
+    for _ in range(2):
+        assert set(world.used()) == {STAYS}
+        (shown,) = world.book.overview(NOON).strange
+        assert (shown.file, shown.why) == (GUSTI, STILL_THERE)
+        assert "Chiedere a Marta." in world.text()
+        world.later(seconds=OUT_FOR.total_seconds())
+    assert shown.line == written.splitlines().index(f"- {BEFORE}") + 1
+
+
+def test_the_same_editor_does_not_bring_back_the_second_it_forgot(tmp_path: Path) -> None:
+    """Its block has the id of the first, and the phrase of the second."""
+    world = _taught(tmp_path)
+    mine = world.text().replace(BEFORE, AFTER)
+    world.book.forget([ID], world.clock.now())
+    world.save(mine)
+    world.book.forget([world.used()[AFTER].id], world.clock.now())
+    world.save(f"{mine}\n- Vive a Milano.\n")
+    assert set(world.used()) == {STAYS, "Vive a Milano."}
+    assert AFTER not in world.text()
+
+
+def test_where_ela_cannot_write_a_forgotten_block_that_is_back_is_shown(tmp_path: Path) -> None:
+    world = _taught(tmp_path)
+    editor = world.text()
+    world.book.forget([ID], world.clock.now())
+    world.later(seconds=OUT_FOR.total_seconds())
+    world._through = lambda files: CannotNow(files, Hand())
+    world.restart()
+    world.save(editor)
     assert set(world.used()) == {STAYS}
-    seen = world.book.overview(NOON)
-    ((shown,), nothing) = (seen.stopped, seen.strange) if secret else (seen.strange, seen.stopped)
-    assert (shown.file, nothing) == (GUSTI, ())
-    assert WORD in world.text()
+    (shown,) = world.book.overview(NOON).strange
+    assert (shown.file, shown.why) == (GUSTI, STILL_THERE)
+    assert shown.line == editor.splitlines().index(f"- {BEFORE}") + 1
+    world._through = lambda files: files
+    world.restart()
+    assert set(world.used()) == {STAYS}
+    assert world.book.overview(NOON).strange == ()
+    assert WORD not in world.text()
 
 
 def test_a_phrase_saved_while_ela_forgets_is_never_taken_away(tmp_path: Path) -> None:

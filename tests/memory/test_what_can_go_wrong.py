@@ -324,6 +324,49 @@ def test_a_late_save_whose_file_is_gone_makes_it_again(world: World) -> None:
     assert _left(world) == []
 
 
+NOTE = "Telefono di Marta:\n  333 1234567\n  solo la sera\n"
+
+
+@pytest.mark.parametrize(
+    "note", [NOTE, "- La password è Girasole_77.\n"]
+)  # pragma: allowlist secret
+@pytest.mark.parametrize("removed", [False, True], ids=["within a second", "after it"])
+def test_a_late_save_does_not_take_away_what_ela_does_not_use(
+    world: World, removed: bool, note: str
+) -> None:
+    """What the person wrote in the file meanwhile is not in the late save, and ELA cannot make one
+    of the two: both stay, and the view says where."""
+    world.remember(HERS)
+    world.look()
+    (out,) = _left(world)
+    late = f"{(world.folder / out).read_text(encoding='utf-8')}\n- {THEN}\n"
+    if removed:
+        for _ in range(2):
+            world.later(seconds=OUT_FOR.total_seconds())
+        assert _left(world) == []
+    world.save(f"{world.text()}\n{note}")
+    world.look()
+    (world.folder / out).write_text(late, encoding="utf-8")
+    for _ in range(4):
+        world.look()
+        world.later(seconds=OUT_FOR.total_seconds())
+    assert note in world.text()
+    assert set(world.used()) == {HERS}
+    assert world.holding([THEN]) == [f"{GUSTI}.non-letto"]
+    assert f"{GUSTI}.non-letto" in [one.file for one in world.book.overview(NOON).strange]
+
+
+def test_a_late_save_that_has_what_ela_does_not_use_goes_back(world: World) -> None:
+    world.save(f"- {HERS}\n\n{NOTE}")
+    world.look()
+    _saved_in_what_came_out(world, THEN)
+    for _ in range(3):
+        world.later(seconds=OUT_FOR.total_seconds())
+    assert set(world.used()) == {HERS, THEN}
+    assert world.text().count(NOTE) == 1
+    assert world.holding([THEN]) == [GUSTI]
+
+
 def test_a_late_save_and_another_one_are_both_kept(tmp_path: Path) -> None:
     """The person saves the file just when their late line is going back in it."""
     world, hand = _world(tmp_path)

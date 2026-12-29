@@ -193,6 +193,7 @@ FOUND = "  8p02demw\n"
         ("-\n  Odia il finocchio.\n", "Odia il finocchio."),
         *((f"- Odia\n{sign} e poi\n", f"Odia{sign} e poi") for sign in ".,;:!?)»…"),
         ("- Odia\n(il finocchio)\n", "Odia (il finocchio)"),
+        ("- Il treno è\n  av9500xy1 o quello dopo.\n", "Il treno è av9500xy1 o quello dopo."),
     ],
 )
 @pytest.mark.parametrize("found", [FOUND, "  trovalo con: cena, erba · 8p02demw\n"])
@@ -230,6 +231,9 @@ def test_a_line_broken_inside_a_phrase_is_the_phrase(
                 *("2) il finocchio", "> il finocchio", "# Finocchi", "| a | b |", "<br>"),
                 *("k7m2q9xa", "trovalo con: cena", "detto da te il 2026-12-20", SAID.strip()),
                 "letto il 2026-12-20 su example.com",
+                *("• il finocchio", "\u2013 il finocchio", "\u2014 il finocchio", "· il finocchio"),
+                *("a) il finocchio", "B. il finocchio", "[ ] il finocchio", "[x] il finocchio"),
+                "Cose che non sopporta:",
             )
         ),
     ],
@@ -239,6 +243,7 @@ def test_a_line_in_the_middle_that_may_be_something_else_is_not_guessed(block_: 
     (strange,) = read(block_).parts
     assert isinstance(strange, Strange)
     assert strange.raw == block_
+    assert strange.why.startswith("le righe sotto la frase non sono quelle che ELA conosce")
 
 
 def test_a_point_put_in_the_middle_of_a_phrase_is_a_point() -> None:

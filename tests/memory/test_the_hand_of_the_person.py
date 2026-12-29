@@ -365,13 +365,32 @@ def test_the_lines_ela_does_not_know_are_told_how_to_be_put_right(world: World) 
     world.look()
     (shown,) = world.book.overview(NOON).strange
     assert "scrivi la frase su una riga sola" in shown.why
-    assert "togli" in shown.why
+    assert "lascia le righe di ELA com'erano" in shown.why
+    assert "se non le hai più, togli" in shown.why
     assert NOT_USED not in shown.why  # there was no memory there
 
 
-def test_doing_what_it_says_puts_it_right(world: World) -> None:
+@pytest.mark.parametrize("again", [False, True], ids=["now", "after a start"])
+def test_doing_what_it_says_puts_it_right(world: World, again: bool) -> None:
+    """With the lines of ELA as they were, also after a start, when only the file has them."""
+    quoted = "detto da te il 2026-12-20: «il volo è alle 9 e 40» · fino al 2027-01-10 · lo so"
+    whole = f"- Il volo parte alle 9:40.\n  {quoted}\n  trovalo con: aereo · b3x8q1zd\n"
+    world.save(whole)
+    memory = world.used()["Il volo parte alle 9:40."]
+    before = world.text()
+    world.change("b3x8q1zd\n", "b3x8q1zd\n  una nota\n")
+    assert world.used() == {}
+    if again:
+        world.restart()
+    world.save(before)
+    assert world.used() == {memory.phrase: memory}
+    assert (memory.told.quote, memory.words) == ("il volo è alle 9 e 40", ("aereo",))
+    assert world.book.overview(NOON).strange == ()
+
+
+def test_with_no_line_under_it_ela_puts_its_own(world: World) -> None:
     memory = world.remember("Ama il mare.", "Vive a Milano.")["Ama il mare."]
-    world.change(f"  {memory.id}\n", f"  {memory.id}\n  una nota\n")
+    world.change(f"  {memory.id}\n", "  una nota\n")
     assert set(world.used()) == {"Vive a Milano."}
     text = world.text()
     under = text[text.index("  detto") : text.index("- Vive a Milano.")]

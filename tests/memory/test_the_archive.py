@@ -80,7 +80,7 @@ def test_a_new_day_from_an_editor_of_before_is_not_taken_away(world: World) -> N
     (shown,) = world.book.overview(world.clock.now()).strange
     assert (shown.file, shown.why) == (
         GUSTI,
-        f"è già in archivio/{GUSTI}: se ne usa uno solo",
+        f"è già in archivio/{GUSTI}, fra gli scaduti: per usare questo toglilo da lì",
     )
     assert world.used() == {}
     world.save("", f"archivio/{GUSTI}")  # and the person says which of the two
