@@ -1,6 +1,6 @@
 """What the month has spent under the cap, read with the gate's own function (M14.1, ADR 0057).
 
-One route, read-only. **What Tommaso reads is what the gate compares** (decision I): the numbers
+One route, read-only. **What the user reads is what the gate compares** (decision I): the numbers
 come from :meth:`~ela.executive.spending.SpendingGate.ledger`, the function the gate judges with,
 on the rows of the same month — never from a second sum kept somewhere for display. The amounts
 travel as the strings :func:`~ela.executive.spending.dollars` writes, exact and without rounding:

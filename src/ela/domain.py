@@ -688,7 +688,7 @@ class AuditEventType(StrEnum):
     PERMISSION_DECIDED = "PERMISSION_DECIDED"
     AUTHORIZATION_GRANTED = "AUTHORIZATION_GRANTED"
     AUTHORIZATION_REVOKED = "AUTHORIZATION_REVOKED"
-    """Tommaso revoked a policy of §59 (M13.12, ADR 0062; decision 5).
+    """The user revoked a policy of §59 (M13.12, ADR 0062; decision 5).
 
     Signed ``USER`` with the identity the middleware resolved — the name and the role are read from
     the registry by whoever lists, as for a no (ADR 0059 §3). Written by the one route that revokes
@@ -2396,7 +2396,7 @@ class Authorization(_DomainModel):
       ``task_id``/``step_id`` it was granted for, and no ``bounds``.
     * From a standing policy (§59): reusable, ``approval_id`` is ``None``, the scope says how far
       it reaches, ``bounds`` what it limits per call, and **it always ends** — ``expires_at`` is
-      required (M13.12, ADR 0062; decision 3d). Tommaso creates it, and only the route of its
+      required (M13.12, ADR 0062; decision 3d). The user creates it, and only the route of its
       creation does (architecture rule 66); it is revoked, never modified.
     """
 

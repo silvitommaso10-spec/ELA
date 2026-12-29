@@ -161,7 +161,7 @@ le dà, e una fase senza nome è una fase che non ha ancora consegnato una miles
 | 13 — Il permesso prima dell'azione | `M13.10c` | Implementata | Un sì non ancora speso chiudeva la pagina tenuta fra due step |
 | 13 — Il permesso prima dell'azione | `M13.11` | In corso | Il browser sul PC: le capacità di M13.9 e M13.10 sul nodo Windows, e il verdetto che torna in busta |
 | 13 — Il permesso prima dell'azione | `M13.12` | Implementata | Le policy di §59: una policy che Tommaso si crea rende autonoma un'azione `MEDIUM`, a partire da `browser.guided` |
-| 13 — Il permesso prima dell'azione | `M13.12b` | Proposta | Cinque commenti del codice nominano chi ha scritto ELA |
+| 13 — Il permesso prima dell'azione | `M13.12b` | Implementata | Cinque commenti del codice nominano chi ha scritto ELA |
 | 13 — Il permesso prima dell'azione | `M13.13` | Implementata | I file dal browser: uno scaricamento è un `fs.write`, un caricamento un `fs.read` |
 | 13 — Il permesso prima dell'azione | `M13.13b` | Implementata | Uno scaricamento interrotto che a volte lascia il suo file a metà |
 | 13 — Il permesso prima dell'azione | `M13.13c` | Implementata | Il browser del profilo che cade allo scaricamento, dal terzo sullo stesso profilo |
@@ -213,7 +213,7 @@ dimensione del sistema oggi, non la dimensione che aveva quando qualcuno l'ha an
 | Che cosa | Quanti | Contati leggendo |
 |---|---|---|
 | ADR scritti | **88** | `docs/adr/NNNN-*.md` |
-| Milestone | **132, di cui 104 non più `Proposta`** | la riga `- **Stato:**` di ogni documento |
+| Milestone | **132, di cui 105 non più `Proposta`** | la riga `- **Stato:**` di ogni documento |
 | Regole di architettura | **84** | `RULES` in `tests/architecture/` |
 | Contratti import-linter | **16** | `pyproject.toml` |
 | Port | **41** | i `Protocol` di `src/ela/ports.py` |
