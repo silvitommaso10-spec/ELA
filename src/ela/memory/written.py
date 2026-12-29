@@ -268,14 +268,14 @@ def whole(broken: Strange) -> Iterator[Entry]:
     **A note under a phrase gives some too**: they are what it may be, and no more."""
     first, *rest = _lines(broken.raw)
     more, last = rest[:-2], rest[-2:]
-    if not 0 < len(more) <= MOST_BREAKS:
+    if len(more) > MOST_BREAKS:
         return
     for between in product((" ", ""), repeat=len(more)):
         phrase = first.strip() + "".join(
             f"{space}{one.strip()}" for space, one in zip(between, more, strict=True)
         )
         match read(f"{phrase}\n{''.join(last)}").parts:
-            case (Entry(id=str()) as entry,):
+            case (Entry() as entry,):
                 yield replace(entry, raw=broken.raw, line=broken.line)
 
 

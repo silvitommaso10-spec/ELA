@@ -349,6 +349,16 @@ def test_wherever_a_phrase_is_broken_it_is_the_one_ela_knows(
         world.restart()
 
 
+def test_a_broken_phrase_in_two_files_is_shown_where_it_is(world: World) -> None:
+    memory = world.remember("Odia il finocchio.")["Odia il finocchio."]
+    world.change("Odia il finocchio.", "Odia il finocchio\n.")
+    copied = world.text().split("\n", 2)[2]
+    world.save(f"# Cibo\n\nCose:\n\n{copied}", "cibo.md")
+    assert world.used() == {memory.phrase: memory}
+    shown = [one for one in world.book.overview(NOON).strange if "se ne usa uno solo" in one.why]
+    assert [(one.file, one.line) for one in shown] == [("cibo.md", 5)]
+
+
 def test_a_phrase_broken_four_times_is_not_put_together(world: World) -> None:
     world.remember("Odia il finocchio crudo.")
     world.change("Odia il finocchio crudo.", "Odia\n  il\n  finocchio\n  crudo\n.")

@@ -628,9 +628,7 @@ class Book:
 
     # Writing -------------------------------------------------------------------------------------
 
-    def _written(
-        self, plan: Settled, now: datetime, occupied: set[str], *, late: bool = False
-    ) -> bool:
+    def _written(self, plan: Settled, now: datetime, occupied: set[str], *, late: bool) -> bool:
         """Do what the plan says, the state last; ``False`` when somebody was writing too, and it
         starts again from what there is. A name that was taken goes in ``occupied``: if what has it
         is not a file ELA sees there, the next plan does without."""

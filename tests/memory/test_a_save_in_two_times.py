@@ -217,6 +217,54 @@ def test_a_window_of_before_does_not_take_away_a_note_it_never_had(
     _both_stay(world, THEN)
 
 
+def test_a_note_that_was_saved_late_is_not_of_a_window_of_before(tmp_path: Path) -> None:
+    """The same, and the note came in the file that was already out."""
+    world, _ = _written(tmp_path, 1)
+    before = world.text()
+    world.remember(HERS)
+    _at_rest(world)
+    window = world.text()
+    world.add("- Vive a Roma.")
+    world.look()
+    (out,) = _left(world)
+    _saves(world, out, f"{window}\n{NOTE}")
+    world.later(seconds=OUT_FOR.total_seconds())
+    assert NOTE in world.text()
+    (out,) = [one for one in _left(world) if NOTE in (world.folder / one).read_text("utf-8")]
+    _saves(world, out, f"{before}\n- {THEN}\n")
+    _both_stay(world, THEN)
+
+
+def test_a_window_of_before_takes_away_the_note_it_wrote(tmp_path: Path) -> None:
+    """It is older than what ELA had written, and not than the file it saved with the note."""
+    world, _ = _written(tmp_path, 1)
+    window = world.text()
+    world.book.correct(world.used()[PHRASES[0]].id, HERS, world.clock.now())
+    _at_rest(world)
+    world.save(f"{window}\n{NOTE}")
+    world.look()
+    (out,) = _left(world)
+    _at_rest(world)
+    _saves(world, out, f"{window}\n- {THEN}\n")
+    for _ in range(4):
+        world.later(seconds=OUT_FOR.total_seconds())
+    assert world.holding(["Telefono di Marta"]) == []
+    assert set(world.used()) == {HERS, THEN}
+
+
+def test_a_late_save_without_its_first_line_does_not_take_a_note_away(tmp_path: Path) -> None:
+    """How old it is, nobody can tell: it may be of a window that never had the note, also where the
+    file that came out was the first ELA made."""
+    world = World(tmp_path)
+    first = world.text()
+    assert world.version() == 1
+    world.save(f"{first}\n{NOTE}")
+    world.look()
+    (out,) = _left(world)
+    _saves(world, out, f"- {THEN}\n")
+    _both_stay(world, THEN)
+
+
 @pytest.mark.parametrize("when", ["within a second", "after it", "ela wrote again", "a restart"])
 def test_a_note_its_own_window_takes_away_goes(tmp_path: Path, when: str) -> None:
     """The window had the note before its eyes and saves without it: that is a gesture, whether the
