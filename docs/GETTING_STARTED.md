@@ -10301,6 +10301,10 @@ Riattacca il Mac alla corrente. La prova è finita: ferma il nodo sul PC con Ctr
 > `m14.8-opus-5.6-e-sonnet-5.6`, appena la CI è verde e prima del merge; **la chiamata dal PC**, il passo 5, **dal 6 gennaio 2027**, da
 > `main`. **Fino ad allora sul PC ELA resta spenta.** Lo script, `scripts/prova_m14_8.py`, gira sempre sul Mac. **Il giorno del cambio è
 > quello della parte del Mac**: da lì le rotte di ELA vanno su Opus 5.6 e Sonnet 5.6.
+>
+> ***Annotato il 2026-12-29***: **la parte del Mac è passata** quel giorno alle 17:56, a `52c214d`, e **non si rifà**: il giorno del cambio
+> è stato quello. L'esito, con le chiamate, i costi e il limite della misura, è in `milestones/M14.8.md`, «La prova a mano, la parte del
+> Mac». **Manca la chiamata dal PC**, il passo 5, dal 6 gennaio 2027, da `main`.
 
 Da M14.8 il Planner e le rotte care vanno a **Opus 5.6**, la rotta di mezzo a **Sonnet 5.6**, quella economica resta su Haiku 5.5
 ([ADR 0086](adr/0086-opus-5-6-and-sonnet-5-6.md)). I prezzi e i casi peggiori sono gli stessi. Quanto un modello ragiona, il suo

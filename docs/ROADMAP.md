@@ -296,6 +296,9 @@ del Mac della prova, i passi 1–4; la chiamata dal PC no —, per decisione di 
 fino ad allora sul PC ELA resta spenta. La rilettura del listino, che l'annotazione del 2026-12-23 metteva insieme a lei, è fatta. **`M9.8b`
 è fatta.** L'ordine non cambia.
 
+***Annotato il 2026-12-29*** (decisioni 58–60 dello stesso branch): **la parte del Mac della prova di `M14.8` è passata** quel giorno, a
+`52c214d`. **`M14.8` resta In corso**: manca la chiamata dal PC, da `main`, dal 6 gennaio 2027. L'ordine non cambia.
+
 - `M4.3b` — Implementata — Un sì che scade davvero
 - `M7.1b` — Implementata — Un test senza uno script sulla pila può aprire un socket verso il mondo
 - `M9.2` — Proposta — Le liste che restano scritte a mano
