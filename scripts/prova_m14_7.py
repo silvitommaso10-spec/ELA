@@ -57,6 +57,7 @@ import time
 import traceback
 from collections.abc import Callable, Iterable, Mapping, Sequence
 from datetime import datetime
+from decimal import Decimal
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from typing import Any, Final, TextIO
@@ -1128,9 +1129,38 @@ def turn_on(walk: Walk, *extras: str) -> None:
         raise ValueError(f"non so accendere ELA con {unknown}")
     if walk.ela.process is not None:
         walk.ela.off()
+    bell = walk.ela.bell
     took = walk.ela.on(extras)
     walk.diary.say(f"[{walk.number}] l'ELA della prova è accesa in {took:.1f} s")
+    if walk.ela.bell is not bell and "squilli" in walk.kept:
+        walk.keep(squilli=0)  # the script was launched again, and this bell counts from nothing
+    there_before(walk)
     walk.alone()
+
+
+def there_before(walk: Walk) -> None:
+    """What the ELA of the proof already had when the piece began, kept with the piece: its database
+    and its files are those of every piece of every day, and an «atteso» is of this one (decision
+    237). Only while nothing of the piece is born: after, it would hide what the piece did."""
+    if "prima" not in walk.kept and not {"progetto", "guidata"} & set(walk.kept):
+        walk.keep(prima={"spesa": spending(walk), "chiamate": len(guided_calls())})
+
+
+def spending(walk: Walk) -> dict[str, Any]:
+    """What the key of the model spent this month, and what it holds reserved."""
+    spent = walk.ela.get("/spend")
+    return {
+        "month": spent["month"],
+        "spent": spent["spent"],
+        "reserved": spent["reserved"],
+        "open": spent["open"],
+    }
+
+
+def guided_calls() -> list[dict[str, Any]]:
+    """What :func:`bent` read of every call of a guided session: of this day, and of the others."""
+    file = BASE / "intera" / "effort.jsonl"
+    return [json.loads(one) for one in file.read_text().splitlines()] if file.exists() else []
 
 
 says("fai", "accendi ELA")(turn_on)
@@ -1188,6 +1218,7 @@ def the_shop(walk: Walk) -> None:
 @says("fai", "chiedi alla suoneria «…»")
 def the_wish(walk: Walk, words: str) -> None:
     walk.ela.do("project", "wish", "--", walk.project, words)
+    walk.keep(squilli=len(rings(walk)))
     there = [one["words"] for one in walk.now()["wishes"]]
     walk.claim(words in there, f"ELA ha capito «{words}»", "; ".join(there))
 
@@ -1935,7 +1966,8 @@ def rang(walk: Walk, number: str) -> None:
         f"ELA ha suonato per la tappa {number}, perché l'hai chiesto tu",
         f"{found[0]['outcome']} {found[0]['reason']}" if found else "nessun avviso in un minuto",
     )
-    walk.claim(200 in rings(walk), "ntfy ha preso l'avviso", str(rings(walk)))
+    since = rings(walk)[walk.kept.get("squilli", 0) :]
+    walk.claim(200 in since, "ntfy ha preso l'avviso", str(since))
 
 
 @says("atteso", "da chiuso il telefono non ha suonato")
@@ -2105,9 +2137,12 @@ def guided_ended(walk: Walk, status: str, most: str) -> None:
 
 @says("atteso", "l'effort di ogni chiamata è scritto qui")
 def efforts(walk: Walk) -> None:
-    """What M14.8 reads (decision 74 and 181): a fact, and no judgement of it."""
-    file = BASE / "intera" / "effort.jsonl"
-    calls = [json.loads(one) for one in file.read_text().splitlines()] if file.exists() else []
+    """What M14.8 reads (decision 74 and 181): a fact, and no judgement of it. The calls of this
+    session alone: the file has those of every piece 8 there was."""
+    if "prima" not in walk.kept:
+        walk.unproven("questo pezzo è cominciato prima che lo script contasse le chiamate di prima")
+        return
+    calls = guided_calls()[walk.kept["prima"]["chiamate"] :]
     for at, call in enumerate(calls, 1):
         effort = "non è nel corpo" if call["effort"] is None else call["effort"]
         walk.diary.say(
@@ -2132,11 +2167,22 @@ def nothing_in_the_audit(walk: Walk) -> None:
 
 @says("atteso", "la chiave del modello non ha speso niente")
 def nothing_spent(walk: Walk) -> None:
-    spent = walk.ela.get("/spend")
+    """**Since the piece began**, and not in the month: piece 8 spends in the same database, and on
+    2026-12-29 what it had spent two days before made piece 2 fail. A month that turned
+    meanwhile begins from zero."""
+    if "prima" not in walk.kept:
+        walk.unproven("questo pezzo è cominciato prima che lo script segnasse la spesa di partenza")
+        return
+    before, spent = walk.kept["prima"]["spesa"], spending(walk)
+    if before["month"] != spent["month"]:
+        before = {"spent": "0", "reserved": "0", "open": 0}
+    counted = ("spent", "reserved", "open")
     walk.claim(
-        float(spent["spent"]) == 0 and spent["open"] == 0,
-        "la chiave del modello non ha speso niente: le sessioni stanno sul tuo piano",
-        f"{spent['spent']} {spent['currency']}",
+        all(Decimal(spent[one]) == Decimal(before[one]) for one in counted),
+        "la chiave del modello non ha speso niente da quando il pezzo è cominciato: le sessioni "
+        f"stanno sul tuo piano (nel mese erano, e sono, {spent['spent']} $)",
+        f"spesi da {before['spent']} a {spent['spent']} $, riservati da {before['reserved']} a "
+        f"{spent['reserved']} $, chiamate aperte da {before['open']} a {spent['open']}",
     )
 
 

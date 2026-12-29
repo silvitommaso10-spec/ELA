@@ -10565,7 +10565,7 @@ il codice per «il Command Center»
 
 <!-- prova: 2.mano -->
 ```
-Nella finestra privata iscrivi il Command Center con quel codice, apri Progetti, poi questo progetto, e guarda le foto della tappa 1.
+Nella finestra privata iscrivi il Command Center con quel codice, apri Progetti, poi questo progetto, e guarda le foto della tappa 1. Se ce ne sono due con la stessa frase, il nuovo è il primo in alto. Guarda soltanto: da qui alla fine del pezzo non toccare «Va bene così», perché la risposta la dai qui.
 ```
 
 <!-- prova: 2.atteso -->
@@ -10831,7 +10831,7 @@ il codice per «il telefono»
 
 <!-- prova: 4.mano -->
 ```
-Sul telefono, con Tailscale acceso, apri quell'indirizzo in una scheda privata, scrivi il codice e lascia la scheda aperta fino alla fine del pezzo.
+Sul telefono, con Tailscale acceso, apri quell'indirizzo in una scheda privata, scrivi il codice e lascia la scheda aperta fino alla fine del pezzo. Da lì non rispondere a niente finché non te lo chiedo: le altre risposte le dai qui.
 ```
 
 <!-- prova: 4.atteso -->
@@ -10906,7 +10906,7 @@ da chiuso il telefono non ha suonato
 
 <!-- prova: 4.mano -->
 ```
-Sul telefono, nella scheda privata, ricarica la pagina iniziale: guarda sotto «Aspettano il tuo sì» e sotto «I progetti». Se là non c'è altro quei due titoli non ci sono, ed è giusto così; il progetto da cercare è quello dei giri di corsa.
+Sul telefono, nella scheda privata, ricarica la pagina iniziale: guarda sotto «Aspettano il tuo sì» e sotto «I progetti». Guarda soltanto, e non rispondere a niente. Se là non c'è altro quei due titoli non ci sono, ed è giusto così; il progetto da cercare è quello dei giri di corsa.
 ```
 
 <!-- prova: 4.occhio -->
@@ -10921,7 +10921,7 @@ apri il progetto al telefono
 
 <!-- prova: 4.mano -->
 ```
-Sul telefono ricarica la pagina iniziale, apri il progetto sotto «I progetti», guarda le foto e che cosa è cambiato, e tocca «Va bene così». Lo script aspetta la tua risposta.
+Sul telefono ricarica la pagina iniziale, apri il progetto sotto «I progetti» — se ce ne sono due con la stessa frase, il nuovo è il primo in alto —, guarda le foto e che cosa è cambiato, e tocca «Va bene così». Lo script aspetta la tua risposta.
 ```
 
 <!-- prova: 4.aspetta -->
@@ -11021,7 +11021,7 @@ il codice per «il telefono»
 
 <!-- prova: 5.mano -->
 ```
-Sul telefono, con Tailscale acceso, apri quell'indirizzo in una scheda privata, scrivi il codice e lascia la scheda aperta fino alla fine del pezzo.
+Sul telefono, con Tailscale acceso, apri quell'indirizzo in una scheda privata, scrivi il codice e lascia la scheda aperta fino alla fine del pezzo. Da lì non rispondere a niente finché non te lo chiedo: le altre risposte le dai qui.
 ```
 
 <!-- prova: 5.atteso -->
@@ -11194,7 +11194,7 @@ il codice per «il Command Center»
 
 <!-- prova: 5.mano -->
 ```
-Nella finestra privata del Mac iscrivi il Command Center, apri Progetti, poi questo progetto, poi «leggi tutto il lavoro»: leggilo fino in fondo, con il titolo e il testo che ELA scriverebbe su GitHub, e premi «Sì a tutto questo lavoro».
+Nella finestra privata del Mac iscrivi il Command Center, apri Progetti, poi questo progetto — se ce ne sono due con la stessa frase, il nuovo è il primo in alto —, poi «leggi tutto il lavoro»: leggilo fino in fondo, con il titolo e il testo che ELA scriverebbe su GitHub, e premi «Sì a tutto questo lavoro». Poi torna qui, senza toccare altro: alla domanda che viene dopo rispondi qui.
 ```
 
 <!-- prova: 5.atteso -->

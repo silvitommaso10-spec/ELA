@@ -32,7 +32,7 @@ from uuid import UUID
 import httpx
 import pytest
 
-from ela.api.schemas import ApprovalOut, GitHubOut, ProjectDetail
+from ela.api.schemas import ApprovalOut, GitHubOut, ProjectDetail, SpendOut
 from ela.cli import projects as cli_of_projects
 from ela.composition import Settings
 from ela.domain import (
@@ -403,6 +403,7 @@ NOW = {
     "notices": [],
 }
 YESES = ("approve", "--confirm", "resume")
+NOTHING_YET = {"month": "2026-12", "currency": "USD", "spent": "0", "reserved": "0", "open": 0}
 
 
 class Said:
@@ -429,12 +430,15 @@ class Ela:
         self.policies: list[Any] = []
         self.devices: list[Any] = []
         self.prints: str | None = None
+        self.spend: dict[str, Any] = {**NOTHING_YET}
 
     def get(self, path: str) -> Any:
         if path == "/projects":
             return self.others
         if path == "/policies":
             return {"policies": self.policies}
+        if path == "/spend":
+            return dict(self.spend)
         if path == "/approvals":
             return [{"id": "a", "task_id": "t", "capability_id": "github.push", "beyond": ""}]
         if path.startswith("/audit"):
@@ -1120,6 +1124,137 @@ def test_what_a_piece_took_of_the_plan_is_every_launch_of_a_session(tmp_path: Pa
 
     assert "una sessione è partita 4 volte, e 1 per giudicare un avviso" in said
     assert "4.1 minuti" in said and "0.0044 $" in said
+
+
+# What was there before the piece, and is not of it (decision 237) ---------------------------------
+
+
+def test_what_it_reads_of_the_spending_is_what_ela_answers_with() -> None:
+    read = read_of("spent")
+
+    assert {"month", "spent", "reserved", "open"} <= read <= set(SpendOut.model_fields)
+
+
+def begun(tmp_path: Path, ela: Ela, line: str = "accendi ELA", number: int = 1) -> Any:
+    """A piece at its first line, that turns ELA on: nothing of it is born yet."""
+    module = script()
+    memory = module.Memory(tmp_path / "stato.json")
+    one = module.Walk(number, [], memory, module.Diary(io.StringIO()), ela)
+    does(one, "fai", line)
+    return one
+
+
+def does(one: Any, kind: str, line: str) -> None:
+    gesture, words = script().heard(kind, line)
+    gesture(one, *words)
+
+
+OF_BEFORE = {**NOTHING_YET, "spent": "0.0004052", "reserved": "0.25", "open": 1}
+"""What piece 8 of 2026-12-27 had spent, in the same database, and a call nothing ever closed."""
+NEXT_MONTH = {**NOTHING_YET, "month": "2027-01"}
+
+
+@pytest.mark.parametrize("cut", [False, True], ids=["at one go", "taken up in the middle"])
+@pytest.mark.parametrize(
+    ("after", "holds"),
+    [
+        pytest.param({}, True, id="nothing since"),
+        pytest.param({"spent": "0.0004053"}, False, id="it spent"),
+        pytest.param({"reserved": "0.5", "open": 2}, False, id="a call is open"),
+        pytest.param({"spent": "0.2504052", "reserved": "0", "open": 0}, False, id="one closed"),
+        pytest.param(NEXT_MONTH, True, id="another month, from zero"),
+        pytest.param({**OF_BEFORE, "month": "2027-01"}, False, id="another month, and it spent"),
+    ],
+)
+def test_the_key_of_the_model_answers_only_for_what_it_spent_since_the_piece_began(
+    after: dict[str, Any], holds: bool, cut: bool, tmp_path: Path
+) -> None:
+    """Found in piece 2 on 2026-12-29: the month had what piece 8 had spent two days before."""
+    ela = Ela()
+    ela.spend = {**OF_BEFORE}
+    one = begun(tmp_path, ela)
+    one.keep(progetto="p")
+    ela.spend |= after
+    if cut:
+        module = script()
+        memory = module.Memory(tmp_path / "stato.json")
+        one = module.Walk(1, [], memory, module.Diary(io.StringIO()), ela)
+        does(one, "fai", "accendi ELA")
+
+    does(one, "atteso", "la chiave del modello non ha speso niente")
+
+    assert one.diary.failures == (0 if holds else 1), "".join(one.diary.lines)
+
+
+def test_a_piece_begun_before_the_key_was_looked_at_does_not_say_it_spent_nothing(
+    tmp_path: Path,
+) -> None:
+    """Cut in the middle, and taken up with this script: what the first half spent nobody wrote."""
+    one = walk(tmp_path, Ela())
+    does(one, "fai", "accendi ELA")
+
+    does(one, "atteso", "la chiave del modello non ha speso niente")
+
+    assert one.diary.skipped_steps and not one.diary.failures
+    assert "PASSATO" not in "".join(one.diary.lines)
+
+
+def test_the_calls_of_a_guided_session_of_another_day_are_not_of_this_one(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The file is one, and every piece 8 writes at its end: M14.8 would read the model of before,
+    and a piece that wrote nothing would pass with the calls of another."""
+    module, line = script(), "accendi ELA con «il browser» e «l'effort»"
+    monkeypatch.setattr(module, "BASE", tmp_path)
+    (tmp_path / "intera").mkdir()
+    file = tmp_path / "intera" / "effort.jsonl"
+    call = {"model": "of-before", "effort": None, "thinking": None, "max_tokens": 1}
+    file.write_text(json.dumps(call) + "\n", encoding="utf-8")
+    one = begun(tmp_path, Ela(), line, number=8)
+
+    does(one, "atteso", "l'effort di ogni chiamata è scritto qui")
+    assert one.diary.failures == 1, "nothing was called"
+
+    with file.open("a", encoding="utf-8") as more:
+        more.write(json.dumps({**call, "model": "of-now"}) + "\n")
+    does(one, "atteso", "l'effort di ogni chiamata è scritto qui")
+    written = "".join(one.diary.lines)
+    assert one.diary.failures == 1 and "of-now" in written and "of-before" not in written
+
+
+def test_the_bell_answers_only_for_what_rang_since_it_was_asked(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A ring of before the wish is not the one of the stage; and a script launched again has a bell
+    that counts from nothing, whatever the one of before had counted."""
+    module, line = script(), "accendi ELA con «il telefono»"
+    monkeypatch.setattr(module.time, "sleep", lambda _: None)
+    rang = {"what": "STAGE", "stage": 1, "outcome": "RANG", "reason": "ASKED"}
+    ela = Ela(notices=[rang], wishes=[{"words": "avvisami"}])
+    one = begun(tmp_path, ela, line)
+    one.keep(progetto="p")
+    monkeypatch.setattr(ela, "bell", SimpleNamespace(rung=[200]))
+    does(one, "fai", "chiedi alla suoneria «avvisami»")
+
+    does(one, "atteso", "il telefono ha suonato per la tappa «1» finita")
+    assert one.diary.failures == 1, "ntfy took the notice of before, and not this one"
+    ela.bell.rung.append(200)
+    does(one, "atteso", "il telefono ha suonato per la tappa «1» finita")
+    assert one.diary.failures == 1
+
+    does(one, "fai", "chiudi il progetto al telefono")
+    again = SimpleNamespace(rung=[])
+
+    def on(extras: tuple[str, ...]) -> float:
+        monkeypatch.setattr(ela, "bell", again)
+        return 0.0
+
+    monkeypatch.setattr(ela, "on", on)
+    does(one, "fai", line)
+    again.rung.append(200)
+    ela.now["notices"] = [{"what": "LOOK", "stage": 2, "outcome": "KEPT", "reason": "CLOSED"}]
+    does(one, "atteso", "da chiuso il telefono non ha suonato")
+    assert one.diary.failures == 2, "it rang once while it was closed"
 
 
 def test_two_noes_are_asked_of_ela_s_own_words_and_a_session_that_gives_up_is_said(
