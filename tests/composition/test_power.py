@@ -10,12 +10,21 @@ import platform
 import sys
 from collections.abc import Callable, Sequence
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 
-from ela.composition import Settings, build, build_node
+from ela.composition import (
+    Settings,
+    build,
+    build_node,
+    fences,
+)
 from ela.composition.node import ACL_SINCE
 from ela.composition.system import (
+    charge_nobody_reads,
+    charge_of_a_mac,
+    charge_reading,
     power_nobody_reads,
     power_of_a_mac,
     power_of_a_pc,
@@ -23,6 +32,7 @@ from ela.composition.system import (
 )
 from ela.devices.local import LOCAL_DEVICE_ID
 from ela.domain import PowerSource
+from ela.executive.ground import CHARGE_LEAST, DISK_LEAST
 from ela.testing.fakes import FakePower, FakeSpeech
 from tests.composition.support import create_schema
 from tests.node.support import config
@@ -50,6 +60,58 @@ def test_the_reader_is_the_named_system_s(system: str, reader: Callable[..., obj
     """An ``if`` per system and never a ternary (architecture rule 37): each arm is asked for by
     name, so the system this suite is *not* running on is proved too."""
     assert power_reading(system) is reader
+
+
+@pytest.mark.parametrize(
+    ("system", "reader"),
+    [("Darwin", charge_of_a_mac), ("Windows", charge_nobody_reads), ("Linux", charge_nobody_reads)],
+)
+def test_the_reader_of_the_battery_is_the_named_system_s(
+    system: str, reader: Callable[..., object]
+) -> None:
+    assert charge_reading(system) is reader
+
+
+async def test_the_source_and_the_charge_of_a_mac_are_of_one_reading() -> None:
+    child = Child("Now drawing from 'Battery Power'\n -InternalBattery-0\t88%; discharging;\n")
+    assert await charge_of_a_mac(child, binary=sys.executable) == (PowerSource.BATTERY, 88)
+    assert await charge_nobody_reads() == (PowerSource.UNKNOWN, None)
+
+
+async def test_the_ground_of_a_leg_is_the_battery_and_the_disk_of_the_projects(
+    settings: Settings, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    left, asked = [80], []
+
+    async def charge() -> tuple[PowerSource, int | None]:
+        return PowerSource.BATTERY, left[0]
+
+    def usage(folder: Path) -> SimpleNamespace:
+        asked.append(folder)
+        return SimpleNamespace(free=free[0])
+
+    free = [DISK_LEAST]
+    monkeypatch.setattr(fences.shutil, "disk_usage", usage)
+    ground = fences.project_ground(settings, charge)
+    assert not settings.projects_dir.exists()
+    assert await ground() is None
+    assert asked[0].is_dir() and settings.projects_dir.is_relative_to(asked[0])
+    free[0] -= 1
+    short = await ground()
+    assert short is not None and "disk" in short.message
+    free[0], left[0] = DISK_LEAST, CHARGE_LEAST - 1
+    low = await ground()
+    assert low is not None and "battery" in low.message
+
+
+async def test_a_disk_nobody_can_read_stops_nothing(
+    settings: Settings, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    def usage(folder: Path) -> SimpleNamespace:
+        raise OSError("gone")
+
+    monkeypatch.setattr(fences.shutil, "disk_usage", usage)
+    assert await fences.project_ground(settings, charge_nobody_reads)() is None
 
 
 async def test_a_system_nobody_reads_says_unknown() -> None:

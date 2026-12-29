@@ -76,6 +76,7 @@ __all__ = [
     "closed_environment",
     "launcher_text",
     "named_tools",
+    "nobody_reads",
 ]
 
 SERVER: Final = "ela"
@@ -112,8 +113,11 @@ SDK_NAMES: Final = (
     "CLAUDE_AGENT_SDK_VERSION",
     "CLAUDE_CODE_SDK_READS_SESSION_STATE",
 )
-"""The variables the SDK sets for ``claude`` itself (``subprocess_cli.py`` at 0.2.165), which the
-launcher passes on by name."""
+"""The variables the SDK sets for ``claude`` itself (``subprocess_cli.py`` at 0.2.205), which the
+launcher passes on by name. **Two it sets are left out on purpose**: the label of the program that
+uses the SDK, given (``CLAUDE_AGENT_SDK_CLIENT_APP``) or worked out from ``__main__``
+(``CLAUDE_AGENT_SDK_DERIVED_CLIENT_APP``), which Claude Code sends to the provider when the login is
+a subscription (decision 74 of M14.7, 2026-12-25)."""
 
 
 def bundled_binary() -> Path:
@@ -171,6 +175,10 @@ class _Session:
     client: ClaudeSDKClient
     folder: Path
     pid: int | None = None
+    started_at: str | None = None
+    """When the process started, as ``ps`` says it: with the pid, which process it is."""
+    over: bool = False
+    """Whether the session has ended: what is left of it, if anything, is its process."""
     version: str | None = None
     denials: int = 0
     stopping: bool = False
@@ -212,10 +220,21 @@ class ClaudeAgentSession:
         return None
 
     async def running(self, session: StepId) -> bool:
+        """The kernel's answer of now, about a session under way **or one that left a process**:
+        :meth:`_run` lets a session go only when its process has ended, so this never answers from
+        a memory already emptied (M14.3b). What is alive under the pid is the session's if it also
+        started when the session's process did: a pid is a number the kernel gives again."""
         found = self._running.get(session)
         if found is None or found.pid is None:
             return False
-        return _alive(found.pid)
+        if _alive(found.pid):
+            started = await _started_at(found.pid)
+            # Alive, and nobody can say since when: it is not said to be over.
+            if None in (started, found.started_at) or started == found.started_at:
+                return True
+        if found.over:
+            self._running.pop(session, None)
+        return False
 
     async def launch(
         self, reservation: Reservation, plan: SessionPlan, host: SessionHost
@@ -255,6 +274,7 @@ class ClaudeAgentSession:
         session.pid = _pid(client)
         if session.pid is not None:
             try:
+                session.started_at = await _started_at(session.pid)
                 (folder / PID).write_text(f"{session.pid}\n", encoding="utf-8")
             except OSError as error:
                 # A process the start-up after a crash could not find is not launched.
@@ -321,8 +341,10 @@ class ClaudeAgentSession:
         finally:
             session.done.set()
         await self._finish(session)
-        self._running.pop(plan.session, None)
+        session.over = True
         closed = session.pid is None or not _alive(session.pid)
+        if closed:
+            self._running.pop(plan.session, None)
         shutil.rmtree(session.folder, ignore_errors=True)
         result = session.result
         return SessionEnd(
@@ -412,6 +434,7 @@ def _options(
         strict_mcp_config=True,
         max_budget_usd=float(reservation.amount),
         cli_path=str(launcher),
+        stderr=nobody_reads,
         extra_args={
             "bare": None,
             "permission-prompts": "none",
@@ -419,6 +442,11 @@ def _options(
             "disable-slash-commands": None,
         },
     )
+
+
+def nobody_reads(line: str) -> None:
+    """What Claude Code writes beside its messages: words of a session's, for nobody. Without this
+    the SDK gives it the errors' output of ELA itself, the user's terminal (M14.3c)."""
 
 
 def named_tools(offered: Sequence[SessionTool]) -> frozenset[str]:
@@ -455,6 +483,24 @@ def _pid(client: ClaudeSDKClient) -> int | None:
     process = getattr(getattr(client, "_transport", None), "_process", None)
     pid = getattr(process, "pid", None)
     return pid if isinstance(pid, int) else None
+
+
+async def _started_at(pid: int) -> str | None:
+    """When ``pid`` started, to the second, or ``None`` if there is no such process any more. Two
+    processes with one pid that started in the same second are not told apart: the limit."""
+    reading = await asyncio.create_subprocess_exec(
+        PS,
+        "-o",
+        "lstart=",
+        "-p",
+        str(pid),
+        stdout=asyncio.subprocess.PIPE,
+        stderr=asyncio.subprocess.DEVNULL,
+        # The same words whenever it is asked: a Mac changes its hour twice a year.
+        env={"TZ": "UTC", "LC_ALL": "C"},
+    )
+    said, _ = await reading.communicate()
+    return said.decode(errors="replace").strip() or None
 
 
 def _alive(pid: int) -> bool:

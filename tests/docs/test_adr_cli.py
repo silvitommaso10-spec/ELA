@@ -51,6 +51,9 @@ PLANNER_ADR_PATH = REPO_ROOT / "docs" / "adr" / "0058-planner.md"
 POLICIES_ADR_PATH = REPO_ROOT / "docs" / "adr" / "0062-policies.md"
 ACCOUNTS_ADR_PATH = REPO_ROOT / "docs" / "adr" / "0063-browser-with-your-accounts.md"
 PROFILE_ON_A_NODE_ADR_PATH = REPO_ROOT / "docs" / "adr" / "0079-the-profile-on-a-node.md"
+PROJECTS_ADR_PATH = REPO_ROOT / "docs" / "adr" / "0083-a-session-works-on-a-project.md"
+STAGES_ADR_PATH = PROJECTS_ADR_PATH.with_name("0084-a-project-from-a-sentence-to-its-last-stage.md")
+GITHUB_ADR_PATH = PROJECTS_ADR_PATH.with_name("0085-the-work-goes-to-github.md")
 ENV_EXAMPLE = REPO_ROOT / ".env.example"
 
 COMMAND_ROW = re.compile(
@@ -89,6 +92,9 @@ def adr_text() -> str:
             POLICIES_ADR_PATH,
             ACCOUNTS_ADR_PATH,
             PROFILE_ON_A_NODE_ADR_PATH,
+            PROJECTS_ADR_PATH,
+            STAGES_ADR_PATH,
+            GITHUB_ADR_PATH,
         )
     )
 
@@ -127,9 +133,34 @@ def commands_after_0062() -> set[str]:
 
 def commands_after_0063() -> set[str]:
     """The commands the ADRs after ADR 0063 added, read from them: what the tests of ADR 0063 to
-    ADR 0077 take away to keep counting the thirty-nine they saw — ADR 0079's (M13.11, S2)."""
+    ADR 0077 take away to keep counting the thirty-nine they saw — ADR 0079's (M13.11, S2), and
+    the ones after it."""
     found = set(documented_commands_of(PROFILE_ON_A_NODE_ADR_PATH.read_text(encoding="utf-8")))
     assert found, "ADR 0079 documents a command"
+    return found | commands_after_0079()
+
+
+def commands_after_0079() -> set[str]:
+    """The commands the ADRs after ADR 0079 added, read from them: what the test of ADR 0079 takes
+    away to keep counting the forty it saw — ADR 0083's (M14.7), and the ones after it."""
+    found = set(documented_commands_of(PROJECTS_ADR_PATH.read_text(encoding="utf-8")))
+    assert found, "ADR 0083 documents a command"
+    return found | commands_after_0083()
+
+
+def commands_after_0083() -> set[str]:
+    """The commands the ADRs after ADR 0083 added, read from them: what its test takes away to keep
+    counting the forty-four it saw — ADR 0084's (M14.7), and the ones after it."""
+    found = set(documented_commands_of(STAGES_ADR_PATH.read_text(encoding="utf-8")))
+    assert found, "ADR 0084 documents a command"
+    return found | commands_after_0084()
+
+
+def commands_after_0084() -> set[str]:
+    """The commands the ADRs after ADR 0084 added, read from them: what its test takes away to keep
+    counting the fifty-nine it saw — ADR 0085's (M14.7)."""
+    found = set(documented_commands_of(GITHUB_ADR_PATH.read_text(encoding="utf-8")))
+    assert found, "ADR 0085 documents a command"
     return found
 
 
@@ -298,6 +329,27 @@ def test_the_commands_after_adr_0024_are_the_ones_the_later_adrs_add() -> None:
         "browser open",
         "browser close",
         "node window",
+        "question list",
+        "question answer",
+        "project repository",
+        "project whole",
+        "project login",
+        "project logout",
+        "project new",
+        "project list",
+        "project show",
+        "project diff",
+        "project model",
+        "project yes",
+        "project change",
+        "project phone",
+        "project wish",
+        "project unwish",
+        "project notice",
+        "project stop",
+        "project resume",
+        "project close",
+        "project forget",
     }
 
 
@@ -308,8 +360,16 @@ def test_the_local_commands_are_the_ones_that_open_no_client() -> None:
     this: the reason is a claim about opening a client, and ``ela node run`` opens one. **Rewritten
     openly in M13.11** (S2, 7; ADR 0079 §6): ``ela node window`` is the third, and for the same
     reason — it opens no client: the window of the login runs on the PC, in the command's process.
+    ``ela project login`` is the fourth (M14.7, ADR 0083 §8): Claude Code runs in this terminal;
+    and ``ela project logout`` the fifth, where it runs in the fence of a session.
     """
-    assert commands_of_species(LOCAL) == {"init", "serve", "node window"}
+    assert commands_of_species(LOCAL) == {
+        "init",
+        "serve",
+        "node window",
+        "project login",
+        "project logout",
+    }
 
 
 def test_one_command_is_resident_and_it_is_the_one_whose_life_is_not_one_request() -> None:
@@ -397,12 +457,14 @@ def test_a_local_command_can_only_work_or_be_misconfigured() -> None:
     closed to them: the two codes that belong to a client are not theirs to produce. **Rewritten
     openly in M13.11** (ADR 0079 §6, revising ADR 0024 §2 and §6): ``ela node window`` opens no
     client either, and **the machine it runs on can refuse it** — a folder of the profile held, or
-    unfit —, with ``1``; ``3`` stays a client's alone."""
+    unfit —, with ``1``; ``3`` stays a client's alone. So can the login of a session,
+    and leaving it (M14.7)."""
     exits = documented_command_exits()
     locals_ = commands_of_species(LOCAL)
+    by_hand = {"node window", "project login", "project logout"}
 
-    assert all(exits[name] == {OK, CONFIGURATION} for name in locals_ - {"node window"})
-    assert exits["node window"] == {OK, REFUSED, CONFIGURATION}
+    assert all(exits[name] == {OK, CONFIGURATION} for name in locals_ - by_hand)
+    assert all(exits[name] == {OK, REFUSED, CONFIGURATION} for name in by_hand)
     assert all(UNREACHABLE not in exits[name] for name in locals_)
 
 

@@ -15,7 +15,11 @@ import pytest
 
 from ela.domain import RiskLevel
 from ela.permissions import MAX_RISK, RISK_POLICY, Rule, production_catalogue
-from ela.testing.fakes import FakeAuditLog, FakeModelRouter
+from ela.testing.fakes import (
+    FakeAuditLog,
+    FakeModelRouter,
+    FakeProjectWork,
+)
 from ela.tools import (
     FS_READ,
     FS_WRITE,
@@ -23,7 +27,7 @@ from ela.tools import (
     CaptureStore,
     production_verifiers,
 )
-from tests.docs.guided_ports import ACCOUNT_CAPABILITIES, FILE_CAPABILITIES
+from tests.docs.guided_ports import ACCOUNT_CAPABILITIES, FILE_CAPABILITIES, PROJECT_CAPABILITIES
 from tests.tools.browsers import SECONDS, a_browser, an_account_browser
 from tests.tools.guided import a_room, a_session
 from tests.tools.terminals import no_programs
@@ -42,10 +46,11 @@ AFTER_0045 = (
     frozenset({"terminal.run", "browser.read", "browser.act", "browser.guided"})
     | ACCOUNT_CAPABILITIES
     | FILE_CAPABILITIES
+    | PROJECT_CAPABILITIES
 )
 """What the ADRs after this one added, each pinned by its own: the terminal (ADR 0047), the
-browser (ADR 0052, ADR 0060), the browser with the user's accounts (ADR 0063), and the files from
-the browser (ADR 0066)."""
+browser (ADR 0052, ADR 0060), the browser with the user's accounts (ADR 0063), the files from the
+browser (ADR 0066), the work on a project (ADR 0084) and where it goes on GitHub (ADR 0085)."""
 
 
 def catalogue_today() -> tuple[str, ...]:
@@ -64,6 +69,7 @@ def verifiers_today(tmp_path: Path):  # type: ignore[no-untyped-def]
         browser_seconds=SECONDS,
         gestures=a_room(),
         sessions=a_session(),
+        projects=FakeProjectWork(),
         audit=FakeAuditLog(),
         accounts=an_account_browser(),
         protected={},

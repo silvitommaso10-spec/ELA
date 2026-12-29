@@ -4,9 +4,9 @@ One request, as JSON, **to the root** of the service, with the topic in the body
 path (docs.ntfy.sh/publish): a topic in a URL is a credential in every log between here and there.
 
 What a third party sees is what this module composes, and it is a closed vocabulary: a title that
-is the word ``ELA`` and a body made of two keys of the design system — the state and the risk. No
-sentence of the user's reaches it, and not because somebody remembered: the port takes a
-:class:`~ela.domain.RiskLevel`, so there is no string to pass.
+is the word ``ELA`` and a body made of one row of :data:`VOICES`, with the risk beside it for an
+approval. No sentence of the user's reaches it, and not because somebody remembered: the port takes
+a :class:`~ela.domain.RiskLevel` or nothing at all, so there is no string to pass.
 
 **The tap opens the page**, in one gesture, measured on 2026-09-20 (P4): the notification carries
 the address of the companion's home page, composed from the address this process actually bound —
@@ -35,8 +35,16 @@ __all__ = ["BELL_TITLE", "HOME", "VOICES", "NtfyBell", "tailnet_url"]
 BELL_TITLE: Final = "ELA"
 """The title of every notification: the name, and nothing that says what waits."""
 
-VOICES: Final[Mapping[str, str]] = MappingProxyType({"approval_waiting": "WAITING APPROVAL"})
-"""One row per method of the port, and the row is the **key of the state** in ``tokens.json``.
+VOICES: Final[Mapping[str, str]] = MappingProxyType(
+    {
+        "approval_waiting": "WAITING APPROVAL",
+        "stage_finished": "una tappa è finita",
+        "project_waits_for_you": "un progetto ti aspetta",
+        "project_on_hold": "un progetto è in attesa",
+    }
+)
+"""One row per method of the port. The one of an approval is the **key of the state** in
+``tokens.json``; those of the projects are what a person reads (ADR 0084 §10).
 
 A method per voice, not an enum (dec. E): a second thing ELA can ring has to arrive with its own
 method, its own caller and its own row here, and a test walks all three together — a voice with no
@@ -117,6 +125,18 @@ class NtfyBell:
     async def approval_waiting(self, risk: RiskLevel) -> bool:
         """Ring: a question waits. The body is two keys, and the tap opens the page."""
         return await self._ring(f"{VOICES['approval_waiting']} · {risk.value}")
+
+    async def stage_finished(self) -> bool:
+        """Ring: a stage is finished. Which one, and of what, is on the page."""
+        return await self._ring(VOICES["stage_finished"])
+
+    async def project_waits_for_you(self) -> bool:
+        """Ring: a project waits for the user."""
+        return await self._ring(VOICES["project_waits_for_you"])
+
+    async def project_on_hold(self) -> bool:
+        """Ring: a project waits for something else."""
+        return await self._ring(VOICES["project_on_hold"])
 
     async def _ring(self, message: str) -> bool:
         """One ``POST`` of JSON to the root; ``False`` for every way it can not arrive.

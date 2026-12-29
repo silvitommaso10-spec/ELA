@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import asyncio
 import errno
+import logging
 import os
 import runpy
 import signal
@@ -23,10 +24,12 @@ from collections.abc import (
 )
 from datetime import timedelta
 from typing import Any, cast
+from unittest.mock import Mock
 
 import pytest
 import uvicorn
 from httpx import AsyncClient
+from uvicorn.server import ServerState
 
 from ela.api import server
 from ela.composition import Ela, Settings, build
@@ -1294,6 +1297,34 @@ async def test_the_server_does_not_capture_the_signals_and_raises_none_again(
 
     assert dispositions() == before
     assert raised == []
+
+
+async def test_the_log_of_the_accesses_does_not_say_what_was_asked(
+    app: Any, caplog: pytest.LogCaptureFixture
+) -> None:
+    """Somebody pastes an address in a field, and some addresses have a key written in them: the
+    page answers no, and nothing keeps the words. The line is uvicorn's own, from its protocol."""
+    config, state = server.configured(app), ServerState()
+    config.load()
+    access = logging.getLogger("uvicorn.access")
+    access.addHandler(caplog.handler)
+    wire = Mock(spec=asyncio.Transport)
+    wire.get_extra_info.return_value = None
+    wire.is_closing.return_value = False
+    try:
+        protocol = config.http_protocol_class(config=config, server_state=state, app_state={})
+        protocol.connection_made(wire)
+        protocol.data_received(
+            b"GET /projects/one/repository?name=a%20secret HTTP/1.1\r\nHost: 127.0.0.1\r\n\r\n"
+        )
+        await asyncio.gather(*state.tasks)
+        protocol.connection_lost(None)
+    finally:
+        access.removeHandler(caplog.handler)
+
+    (said,) = [one.getMessage() for one in caplog.records if one.name == "uvicorn.access"]
+    assert '"GET /projects/one/repository HTTP/1.1"' in said
+    assert "secret" not in said and "name" not in said
 
 
 def test_main_returns_zero_when_the_server_stops(

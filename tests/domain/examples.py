@@ -82,11 +82,15 @@ from ela.domain import (
     PolicyWords,
     PowerSource,
     PrivacyLevel,
+    ProjectId,
     ProviderRequest,
     ProviderRequestId,
     ProviderResult,
     ProviderResultId,
     ProviderUsage,
+    Question,
+    QuestionCause,
+    QuestionId,
     RawCapture,
     RawHeardSegment,
     RawHeardToken,
@@ -114,6 +118,7 @@ from ela.domain import (
     UserIntent,
     WorstCase,
 )
+from tests.domain.projects import PROJECT_EXAMPLES
 
 
 def _uuid(tail: int) -> UUID:
@@ -410,6 +415,21 @@ APPROVAL: Final = Approval(
     responded_by="tommaso",
     expires_at=MUCH_LATER,
     metadata={"channel": "phone"},
+)
+
+QUESTION: Final = Question(
+    id=QuestionId(_uuid(19)),
+    created_at=NOW,
+    project_id=ProjectId(_uuid(20)),
+    session_id="0c10e830-1f75-4a97-9d94-405d2c5f1ec5",
+    model="opus",
+    cause=QuestionCause.OUTSIDE_NEEDED,
+    text="Di che colore è il pulsante?",
+    choices=("rosso", "verde"),
+    answer="verde",
+    answered_at=LATER,
+    answered_by="tommaso",
+    heard_at=MUCH_LATER,
 )
 
 SINGLE_USE_AUTHORIZATION: Final = Authorization(
@@ -719,6 +739,7 @@ EXAMPLES: Final[dict[type[BaseModel], BaseModel]] = {
     type(example): example
     for example in (
         COMMAND_OUTPUT,
+        QUESTION,
         ELA_ACTOR,
         DEVICE_CAPABILITY,
         PROVIDER_USAGE,
@@ -773,6 +794,7 @@ EXAMPLES: Final[dict[type[BaseModel], BaseModel]] = {
         CONTEXT_RECENT,
         CONTEXT_QUESTION_STATUS,
         CONTEXT_SNAPSHOT,
+        *PROJECT_EXAMPLES,
     )
 }
 """One example per model, keyed by class: the parametrisation used by most tests."""

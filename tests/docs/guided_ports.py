@@ -30,7 +30,42 @@ STEPS_PORTS: Final = frozenset(documented_ports(STEPS_ADR.read_text(encoding="ut
 the ADRs before it take away to keep counting the ports their ADR saw."""
 assert STEPS_PORTS, "ADR 0065 introduces ports"
 
-_ADDED: Final = re.compile(r"^\| `(browser\.\w+)` \| (?:LOW|MEDIUM|HIGH) \| ", re.MULTILINE)
+PROJECTS_ADR: Final = GUIDED_ADR.with_name("0083-a-session-works-on-a-project.md")
+STAGES_ADR: Final = GUIDED_ADR.with_name("0084-a-project-from-a-sentence-to-its-last-stage.md")
+GITHUB_ADR: Final = GUIDED_ADR.with_name("0085-the-work-goes-to-github.md")
+GITHUB_PORTS: Final = frozenset(
+    documented_ports(GITHUB_ADR.read_text(encoding="utf-8"), INTRODUCING)
+)
+"""The ports ADR 0085 introduced (M14.7), read from its table in the same way: what the test of ADR
+0084 takes away to keep counting the ports it saw."""
+assert GITHUB_PORTS, "ADR 0085 introduces ports"
+
+STAGES_PORTS: Final = GITHUB_PORTS | frozenset(
+    documented_ports(STAGES_ADR.read_text(encoding="utf-8"), INTRODUCING)
+)
+"""The ports ADR 0084 introduced (M14.7), and the ones after it: what the test of ADR 0083 takes
+away to keep counting the ports it saw."""
+assert STAGES_PORTS > GITHUB_PORTS, "ADR 0084 introduces ports"
+
+PROJECT_PORTS: Final = STAGES_PORTS | frozenset(
+    documented_ports(PROJECTS_ADR.read_text(encoding="utf-8"), INTRODUCING)
+)
+"""The ports ADR 0083 introduced (M14.7), and the ones after it: what the tests of every ADR before
+it take away to keep counting the ports theirs saw."""
+assert PROJECT_PORTS > STAGES_PORTS, "ADR 0083 introduces ports"
+
+
+def ports_without(later: frozenset[str]) -> frozenset[str]:
+    """Today's ports less the ones that came ``later``: what the total of an older ADR is a claim
+    about."""
+    from tests.contracts.protocols import port_protocols
+
+    return frozenset(port.__name__ for port in port_protocols()) - later
+
+
+_ADDED: Final = re.compile(
+    r"^\| `((?:browser|project|github)\.\w+)` \| (?:LOW|MEDIUM|HIGH) \| ", re.MULTILINE
+)
 ACCOUNT_CAPABILITIES: Final = frozenset(
     _ADDED.findall(ACCOUNTS_ADR.read_text(encoding="utf-8").split("Capability aggiunte:", 1)[1])
 )
@@ -48,20 +83,42 @@ way: what the tests of every ADR before it take away to keep counting the catalo
 assert FILE_CAPABILITIES, "ADR 0066 adds capabilities"
 
 
-def before_the_accounts() -> tuple[str, ...]:
-    """The catalogue as the ADRs up to ADR 0062 saw it: today's, less what ADR 0063 added — and
-    what ADR 0066 added after it."""
+GITHUB_CAPABILITIES: Final = frozenset(
+    _ADDED.findall(GITHUB_ADR.read_text(encoding="utf-8").split("Capability aggiunte:", 1)[1])
+)
+"""The capabilities ADR 0085 added (M14.7), read from its own table of the catalogue in the same
+way: what the test of ADR 0084 takes away to keep counting the catalogue it saw."""
+assert GITHUB_CAPABILITIES, "ADR 0085 adds capabilities"
+
+PROJECT_CAPABILITIES: Final = GITHUB_CAPABILITIES | frozenset(
+    _ADDED.findall(STAGES_ADR.read_text(encoding="utf-8").split("Capability aggiunte:", 1)[1])
+)
+"""The capabilities ADR 0084 added (M14.7), and the ones after it: what the tests of every ADR
+before it take away to keep counting the catalogue theirs saw."""
+assert PROJECT_CAPABILITIES > GITHUB_CAPABILITIES, "ADR 0084 adds capabilities"
+
+
+def _catalogue_without(later: frozenset[str]) -> tuple[str, ...]:
     from ela.permissions import production_catalogue
 
-    later = ACCOUNT_CAPABILITIES | FILE_CAPABILITIES
     return tuple(spec.id for spec in production_catalogue().specs() if spec.id not in later)
 
 
-def before_the_files() -> tuple[str, ...]:
-    """The catalogue as ADR 0063, ADR 0064 and ADR 0065 saw it: today's, less what ADR 0066
-    added."""
-    from ela.permissions import production_catalogue
+def before_github() -> tuple[str, ...]:
+    """The catalogue as ADR 0084 saw it: today's, less what ADR 0085 added."""
+    return _catalogue_without(GITHUB_CAPABILITIES)
 
-    return tuple(
-        spec.id for spec in production_catalogue().specs() if spec.id not in FILE_CAPABILITIES
-    )
+
+def before_the_projects() -> tuple[str, ...]:
+    """The catalogue as ADR 0066 and the ones after it saw it: less what ADR 0084 added, too."""
+    return _catalogue_without(PROJECT_CAPABILITIES)
+
+
+def before_the_files() -> tuple[str, ...]:
+    """The catalogue as ADR 0063, ADR 0064 and ADR 0065 saw it: less what ADR 0066 added, too."""
+    return _catalogue_without(PROJECT_CAPABILITIES | FILE_CAPABILITIES)
+
+
+def before_the_accounts() -> tuple[str, ...]:
+    """The catalogue as the ADRs up to ADR 0062 saw it: less what ADR 0063 added, too."""
+    return _catalogue_without(PROJECT_CAPABILITIES | FILE_CAPABILITIES | ACCOUNT_CAPABILITIES)

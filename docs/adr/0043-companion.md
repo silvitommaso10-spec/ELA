@@ -8,6 +8,8 @@
   companion (§5) e il criterio di §11.
   **ADR 0049 §7** (M17.2b): la riga di §5 «`?task=<id>` mostra l'esito di ciò a cui si è appena risposto» non vale più — la home elenca i vivi e gli ultimi finiti, e dopo una risposta la pagina torna a `/companion/`.
   **ADR 0050 §6** (M17.2c): §5, i capoversi «Un compositore solo», «L'escape è per costruzione» e l'ultimo, e §10, il vincolo «La pagina di arruolamento è senza identità visiva», si leggono con quella accanto — il modulo d'arruolamento e la pagina «rifiutata» portano i fogli dentro, ammessi dal loro hash, e nessuna rotta risponde a nessuno. La scelta funzionava come scritta.
+  **Rivista da ADR 0084 (M14.7)** il 2026-12-26: §5 — alle pagine del telefono si aggiungono quelle dei progetti, che si chiudono uno per uno (ADR 0084 §9); §8 — la campanella ha tre voci in più, per i progetti, e chi le suona è un altro modulo (ADR 0084 §10).
+  **Rivista da ADR 0085 (M14.7)** il 2026-12-27: §6 — la domanda di ciò che andrebbe su GitHub per un progetto aperto al telefono si legge lì intera, anche se il suo task è `LOCAL_ONLY`, e si risponde se una policy la potrebbe coprire (ADR 0085 §2); §8 — la campanella delle approvazioni non suona per il task di un progetto: ne parla la suoneria dei progetti (ADR 0085 §2).
 - **Data:** 2026-09-20
 - **Riferimenti spec:** §6, §16, §57, §58, §65
 - **Milestone:** M12.5, l'ultima della Fase 12 (`docs/STATO.md`, voce 4.1).

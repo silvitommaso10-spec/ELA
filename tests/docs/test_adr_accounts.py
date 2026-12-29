@@ -32,15 +32,20 @@ from ela.tools.account import (
 from ela.tools.base import Perceiving
 from ela.tools.guided import SESSION_AS_YOU, BrowserGuidedTool, BrowserGuidedVerifier
 from tests.architecture.rules import RULES
-from tests.contracts.protocols import members, port_protocols
+from tests.contracts.protocols import members
 from tests.docs.files_additions import added_members as files_members
-from tests.docs.guided_ports import STEPS_PORTS, before_the_files
+from tests.docs.guided_ports import (
+    PROJECT_PORTS,
+    STEPS_PORTS,
+    before_the_files,
+    ports_without,
+)
 from tests.docs.node_additions import added_members as node_members
 from tests.docs.steps_additions import added_members as steps_members
 from tests.docs.steps_additions import rewritten_rows, rewritten_verifier_rows
 from tests.docs.test_adr_browser import CODE, TOOL_ROW, VERIFIER_ROW, codes
 from tests.docs.test_adr_cli import coded_commands, commands_after_0063
-from tests.docs.test_adr_composition import coded_routes
+from tests.docs.test_adr_composition import coded_routes, routes_after_0063
 from tests.docs.test_adr_placement import _rules_up_to
 from tests.docs.test_adr_planner import contracts_up_to
 from tests.tools.guided import a_room, a_session
@@ -77,11 +82,8 @@ def test_the_conseguenze_count_the_totals_as_this_adr_saw_them() -> None:
         "the-profile-s-folder-is-its-adapter-s",
     }
     assert "**quindici**" in text and len(contracts_up_to(15)) == 15 <= len(contracts)
-    assert (
-        "**trentacinque**" in text
-        and len(tuple(p for p in port_protocols() if p.__name__ not in STEPS_PORTS)) == 35
-    )
-    assert "**settantadue**" in text and len(coded_routes()) == 72
+    assert "**trentacinque**" in text and len(ports_without(STEPS_PORTS | PROJECT_PORTS)) == 35
+    assert "**settantadue**" in text and len(coded_routes() - routes_after_0063()) == 72
     assert "**trentanove**" in text.split("i port diventano", 1)[1].split("le rotte", 1)[1]
     assert len(coded_commands() - commands_after_0063()) == 39
     # Eighteen the day this ADR was written: ADR 0066 (M13.13) added the files from the browser.

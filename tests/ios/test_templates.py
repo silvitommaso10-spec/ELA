@@ -25,7 +25,7 @@ from tests.design.test_components import classes_defined, classes_of_nobody
 from tests.design.tree import DESIGN_SYSTEM
 
 PHONE = COMPANION_SURFACE.templates
-PAGES = "companion.py"
+PAGES = ("companion.py", "companion_projects.py")
 
 
 def test_no_template_carries_a_script_or_an_event_handler() -> None:
@@ -63,7 +63,7 @@ def test_every_link_of_a_template_names_a_route_of_the_companion() -> None:
 
 def test_the_templates_and_the_code_that_fills_them_are_one_closed_world() -> None:
     """Both directions: a template nobody fills, and a name nobody wrote a template for."""
-    assert surface.filled(surface.composers(PAGES)) == set(surface.templates(PHONE))
+    assert surface.filled(surface.composers(*PAGES)) == set(surface.templates(PHONE))
 
 
 def test_every_slot_of_every_template_is_lower_case_and_named() -> None:

@@ -32,16 +32,21 @@ from ela.tools.verifiers import (
     BrowserReadVerifier,
 )
 from tests.architecture.rules import COMMANDS_NEVER_SENT, REDOING_CALLS, RULES
-from tests.contracts.protocols import members, port_protocols
+from tests.contracts.protocols import members
 from tests.docs.boundary_additions import added_codes, added_members
 from tests.docs.files_additions import added_members as files_members
-from tests.docs.guided_ports import STEPS_PORTS, before_the_files
+from tests.docs.guided_ports import (
+    PROJECT_PORTS,
+    STEPS_PORTS,
+    before_the_files,
+    ports_without,
+)
 from tests.docs.node_additions import added_members as node_members
 from tests.docs.steps_additions import added_members as steps_members
 from tests.docs.test_adr_accounts import PASSED_ON, THE_PROOF
 from tests.docs.test_adr_browser import codes
 from tests.docs.test_adr_cli import coded_commands, commands_after_0063
-from tests.docs.test_adr_composition import coded_routes
+from tests.docs.test_adr_composition import coded_routes, routes_after_0063
 from tests.docs.test_adr_placement import _rules_up_to
 from tests.docs.test_adr_planner import contracts_up_to
 
@@ -156,11 +161,8 @@ def test_the_conseguenze_count_the_totals_as_this_adr_saw_them() -> None:
     assert len(_rules_up_to(70)) == 70 <= len(RULES)
     assert set(_rules_up_to(70)) - set(_rules_up_to(69)) == {THE_RULE}
     assert "**quindici**" in text and len(contracts_up_to(15)) == 15 <= len(contracts)
-    assert (
-        "**trentacinque**" in text
-        and len(tuple(p for p in port_protocols() if p.__name__ not in STEPS_PORTS)) == 35
-    )
-    assert "**settantadue**" in text and len(coded_routes()) == 72
+    assert "**trentacinque**" in text and len(ports_without(STEPS_PORTS | PROJECT_PORTS)) == 35
+    assert "**settantadue**" in text and len(coded_routes() - routes_after_0063()) == 72
     assert "**trentanove**" in text and len(coded_commands() - commands_after_0063()) == 39
     # Eighteen the day this ADR was written: ADR 0066 (M13.13) added the files from the browser.
     assert "**diciotto**" in text and len(before_the_files()) == 18

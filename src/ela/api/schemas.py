@@ -12,9 +12,18 @@ Two leaf values are reused as they are: :class:`~ela.domain.ProviderUsage` and
 
 from __future__ import annotations
 
-from collections.abc import Mapping
+from collections.abc import Callable, Mapping
 from datetime import datetime
-from typing import Annotated, Final, Literal, TypedDict, cast
+from decimal import Decimal
+from typing import (
+    Annotated,
+    Any,
+    Final,
+    Literal,
+    Self,
+    TypedDict,
+    cast,
+)
 from uuid import UUID
 
 from pydantic import (
@@ -25,13 +34,21 @@ from pydantic import (
     SerializerFunctionWrapHandler,
     StrictBool,
     StrictInt,
+    StringConstraints,
     field_validator,
     model_serializer,
+    model_validator,
 )
 
 from ela.audit.chain import ChainSummary
 from ela.domain import (
+    ANSWER_CHARS,
+    GITHUB,
+    LINE_CHARS,
     NODE_NAME_PATTERN,
+    PHRASE_CHARS,
+    REPOSITORY_PATTERN,
+    SOURCE_CHARS,
     Actor,
     Approval,
     ApprovalStatus,
@@ -56,20 +73,36 @@ from ela.domain import (
     ExecutionStatus,
     Halt,
     JsonMapping,
+    LegTrade,
     NetworkKind,
+    NoticeOutcome,
+    NoticeReason,
+    NoticeVoice,
+    NoticeWhat,
+    NoticeWished,
+    NoticeWord,
     OperatingSystem,
     PerceptionChange,
     PerformanceClass,
     PermissionDecision,
     PermissionState,
+    PictureSize,
     PlanAuthor,
     PlanAuthorKind,
     PlanId,
+    PlanWindow,
     PowerSource,
     PrivacyLevel,
+    ProjectEvent,
+    ProjectEventId,
+    ProjectId,
     ProviderUsage,
+    Question,
+    QuestionCause,
+    RemoteSays,
     RiskLevel,
     SensorStatus,
+    SessionChoice,
     StepId,
     StepState,
     SystemPermission,
@@ -78,11 +111,54 @@ from ela.domain import (
     TaskPlan,
     TaskState,
     TaskStep,
+    TestsRan,
     WorstCase,
     is_text,
 )
 from ela.executive import ASKED, REPORTABLE, Delivery, Envelope, Verdict, check_envelope
-from ela.ports import Unanswered
+from ela.executive.answers import AnswerGesture, As, Taken, has_a_yes
+from ela.executive.moves import (
+    ELA_ASKS,
+    Needed,
+    plan_of,
+    waiting,
+)
+from ela.executive.notices import (
+    HAPPENED,
+    Told,
+    put_off,
+    still_waits,
+    told_of,
+    wishes_of,
+    word_for,
+)
+from ela.executive.remote import branch_of, on_github, sending_asked
+from ela.executive.reports import Report, SentThere, reports_of
+from ela.executive.sending import WhereItGoes, words_of
+from ela.executive.standing import (
+    ProjectStanding,
+    StageNow,
+    StageState,
+    State,
+    Unreadable,
+    Waiting,
+    Yes,
+    choices_of,
+    cost_of,
+    model_of,
+    needed_of,
+    on_the_phone,
+    passed_last,
+    said_of,
+    stages_of,
+    whole_to_approve,
+    windows_of,
+)
+from ela.ports import (
+    PROJECT_UNREADABLE,
+    Starts,
+    Unanswered,
+)
 from ela.tasks.graph import GraphState
 
 __all__ = [
@@ -95,28 +171,47 @@ __all__ = [
     "CancelIn",
     "CaptureStoreOut",
     "ChainOut",
+    "ChangeIn",
+    "CheckOut",
     "ContextOut",
     "DeliveredOut",
     "DeviceOut",
     "DiagnosticsOut",
     "EndOut",
     "ExecutionResultOut",
+    "FileDiffOut",
+    "FinishedOut",
+    "FolderOut",
+    "ForgottenOut",
     "HealthOut",
+    "LinkOut",
+    "ModelIn",
+    "ModelPage",
+    "PassageOut",
     "PerceptionOut",
     "PerceptionSummaryOut",
     "PlanIn",
+    "PlanModelOut",
+    "PlanPage",
+    "ProjectDetail",
+    "ProjectIn",
+    "ProjectOut",
+    "ReadFirst",
     "RenewedOut",
     "RunOut",
+    "SitesOut",
+    "StageOut",
     "StepIn",
     "StepOut",
     "TaskCreate",
     "TaskDetail",
-    "FinishedOut",
     "TaskOut",
     "TraitOut",
     "WorkOrderOut",
     "WorkRenewIn",
     "WorkResultIn",
+    "YesIn",
+    "YesOut",
 ]
 
 
@@ -249,6 +344,775 @@ class AnswerIn(BaseModel):
     """
 
     approval_id: UUID
+
+
+class QuestionAnswerIn(BaseModel):
+    """The answer to a question of a session: one of its choices, or the user's own words. *Who*
+    answers is never the body (M14.7, ADR 0083 §9). ``gesture`` is what the user did, where a page
+    has a place for the yes and one for the words: a yes has no words with it, and words have some
+    (ADR 0084 §5)."""
+
+    model_config = ConfigDict(str_strip_whitespace=True, extra="forbid")
+
+    answer: Annotated[str, Field(min_length=1, max_length=ANSWER_CHARS)] | None = None
+    gesture: AnswerGesture | None = None
+
+    @model_validator(mode="after")
+    def _a_yes_has_no_words(self) -> Self:
+        if (self.answer is None) is not (self.gesture is AnswerGesture.YES):
+            raise ValueError("a yes is sent without words, and any other answer with them")
+        return self
+
+
+class QuestionOut(BaseModel):
+    """A question about a project (M14.7, ADR 0083 §9). ``text`` and ``choices`` are the session's
+    words, or carry some: content from outside, to be shown inert. ``by_ela`` is whether ELA asks,
+    and no session; ``has_a_yes`` whether the first choice is a yes, and not one of two ways on."""
+
+    id: UUID
+    created_at: datetime
+    project_id: UUID
+    by_ela: bool
+    has_a_yes: bool
+    cause: QuestionCause
+    text: str
+    choices: tuple[str, ...]
+    answer: str | None
+    answered_at: datetime | None
+
+    @classmethod
+    def of(cls, question: Question) -> QuestionOut:
+        return cls(
+            id=question.id,
+            created_at=question.created_at,
+            project_id=question.project_id,
+            by_ela=question.session_id == ELA_ASKS,
+            has_a_yes=has_a_yes(question),
+            cause=question.cause,
+            text=question.text,
+            choices=question.choices,
+            answer=question.answer,
+            answered_at=question.answered_at,
+        )
+
+
+class AnsweredOut(QuestionOut):
+    """A question with its answer, and what ELA took it for (M14.7, ADR 0084 §5): ``what`` is
+    ELA's sentence, and ``taken`` is ``yes`` only where the work goes on by it."""
+
+    taken: As
+    what: str
+
+    @classmethod
+    def after(cls, question: Question, as_what: Taken) -> AnsweredOut:
+        of_it = QuestionOut.of(question).model_dump()
+        return cls(**of_it, taken=as_what.how, what=as_what.what)
+
+
+class UnreadableOut(BaseModel):
+    """A project this ELA cannot read, and what is wrong (M14.7, ADR 0084 §7)."""
+
+    project_id: UUID
+    why: str
+
+
+class QuestionsOut(BaseModel):
+    """The questions that wait for the user, and the projects of which nobody can say whether they
+    ask something."""
+
+    questions: tuple[QuestionOut, ...]
+    unreadable: tuple[UnreadableOut, ...]
+    hours: dict[UUID, datetime]
+    """By project, when ELA looks again at whether to ring for what it asks."""
+
+    @classmethod
+    def of(cls, found: Waiting) -> QuestionsOut:
+        return cls(
+            questions=tuple(QuestionOut.of(one) for one in found.questions),
+            unreadable=tuple(
+                UnreadableOut(project_id=one.project.id, why=one.why) for one in found.unreadable
+            ),
+            hours={project: hour for project, hour in found.hours.items()},
+        )
+
+
+class ProjectIn(BaseModel):
+    """A new project: what the user wants, in their words, and the folder it begins from, if there
+    is one, by its whole path (M14.7, ADR 0084 §7)."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    phrase: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1)] = Field(
+        max_length=PHRASE_CHARS
+    )
+    folder: str | None = Field(default=None, min_length=1, max_length=SOURCE_CHARS)
+
+
+class ModelIn(BaseModel):
+    """The user's choice of the model, with ``seen``, the mark of the folder the page showed."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    model: str = Field(min_length=1, max_length=200)
+    seen: str | None = Field(default=None, min_length=1, max_length=200)
+
+
+class YesIn(BaseModel):
+    """**The user's yes**, to the two files whose fingerprint the page showed and to no others."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    fingerprint: str = Field(min_length=1, max_length=200)
+
+
+class RepositoryIn(BaseModel):
+    """To which repository of GitHub the work goes, as ``owner/name``; ``None`` for no one. It is
+    never an address: the host is always the same."""
+
+    model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
+
+    repository: Annotated[str, Field(pattern=REPOSITORY_PATTERN)] | None
+
+
+class WholeIn(BaseModel):
+    """**The user's yes to the whole diff**, up to the commit the page showed and to no other."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    commit: str = Field(min_length=1, max_length=64)
+
+
+class ChangeIn(BaseModel):
+    """What to change of the goal or of the roadmap, in the user's words."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    words: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1)] = Field(
+        max_length=PHRASE_CHARS
+    )
+
+
+class PhoneIn(BaseModel):
+    """Whether the user's phone sees the project."""
+
+    model_config = ConfigDict(extra="forbid", strict=True)
+
+    open: bool
+
+
+class WishIn(BaseModel):
+    """What the user wants of the bell, in their words: ELA reads them whole, or asks."""
+
+    model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
+
+    words: Annotated[str, Field(min_length=1, max_length=LINE_CHARS)]
+
+
+class UnwishIn(BaseModel):
+    """What the user does not want any more: the wish, by its id."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    wish: UUID
+
+
+class NoticeWordIn(BaseModel):
+    """What the user says of a notice; ``None`` takes back what they had said."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    notice: UUID
+    word: NoticeWord | None
+
+
+class GoingOut(BaseModel):
+    """What goes now: whose trade the leg is, of which stage, and whether it is a ``session`` or ELA
+    alone, who takes the pictures of work that passed, or writes the two files down."""
+
+    trade: LegTrade
+    stage: int | None
+    session: bool
+
+    @classmethod
+    def of(cls, standing: ProjectStanding) -> GoingOut | None:
+        leg = standing.going
+        if leg is None:
+            return None
+        return cls(trade=leg.trade, stage=leg.stage, session=leg.session)
+
+
+class YesOut(BaseModel):
+    """The yes of the user's to what would go to GitHub, while the Mac holds the work: when they
+    ``given`` it, ``until`` when it lasts, and whether that is ``over`` — then ELA asks again, as
+    soon as the Mac can go on (decision 215)."""
+
+    given: datetime
+    until: datetime
+    over: bool
+
+    @classmethod
+    def of(cls, yes: Yes | None) -> YesOut | None:
+        return None if yes is None else cls(given=yes.given, until=yes.until, over=yes.over)
+
+
+class ProjectOut(BaseModel):
+    """Where a project stands (T6). ``what`` is ELA's sentence; ``phrase`` is the user's, and
+    ``why`` may hold words of Claude Code or of the project: content, to be shown inert.
+    ``reason`` is the code of what happened, if something did, and ``going`` the leg that runs, for
+    who says it in other words than ``what``. ``yes`` is the one the user gave already and the work
+    waits with. ``phone`` is whether the user's phone sees it, and ``task`` the task it was born in,
+    whose children are its legs."""
+
+    id: UUID
+    created_at: datetime
+    phrase: str
+    folder: str | None
+    model: str | None
+    state: State
+    what: str
+    reason: str | None
+    why: str
+    until: datetime | None
+    needs: Needed | None
+    yes: YesOut | None
+    going: GoingOut | None
+    phone: bool
+    task: UUID
+    stages: int
+    done: int
+
+    @classmethod
+    def of(cls, standing: ProjectStanding | Unreadable) -> ProjectOut:
+        if isinstance(standing, Unreadable):
+            return cls._unread(standing)
+        said, stages = said_of(standing), stages_of(standing)
+        return cls(
+            id=standing.project.id,
+            created_at=standing.project.created_at,
+            phrase=standing.project.phrase,
+            folder=standing.project.source,
+            model=model_of(standing.events),
+            state=said.state,
+            what=said.what,
+            reason=said.reason,
+            why=said.why,
+            until=said.until,
+            needs=said.needs,
+            yes=YesOut.of(said.yes),
+            going=GoingOut.of(standing) if said.state is State.WORKING else None,
+            phone=on_the_phone(standing.events),
+            task=standing.project.task_id,
+            stages=len(stages),
+            done=sum(one.state is StageState.DONE for one in stages),
+        )
+
+    @classmethod
+    def _unread(cls, lost: Unreadable) -> ProjectOut:
+        """One that cannot be read is stopped, and what is known of it is only how it was born. If
+        the user closed it to their phone nobody can say, so their phone does not see it."""
+        return cls(
+            id=lost.project.id,
+            created_at=lost.project.created_at,
+            phrase=lost.project.phrase,
+            folder=lost.project.source,
+            model=None,
+            state=State.STOPPED,
+            what="ELA cannot read it, and touches nothing of it",
+            reason=PROJECT_UNREADABLE,
+            why=lost.why,
+            until=None,
+            needs=None,
+            yes=None,
+            going=None,
+            phone=False,
+            task=lost.project.task_id,
+            stages=0,
+            done=0,
+        )
+
+
+class CheckOut(BaseModel):
+    """The last check of a stage. ``absent`` names each check there was none of, never as one that
+    passed; ``touched`` the files of stages done before that this one changed, read from git."""
+
+    commit: str
+    passed: bool
+    why: str
+    judged: str
+    tests: tuple[TestsRan, ...]
+    absent: tuple[str, ...]
+    touched: tuple[str, ...]
+    shown: tuple[str, ...]
+
+
+class PictureOut(BaseModel):
+    """A picture of a page of the project: where the page is, in the session's words, how wide it
+    was, and the sha256 it is asked for by."""
+
+    at: str
+    size: PictureSize
+    digest: str
+
+
+class PicturedOut(BaseModel):
+    """The pictures ELA took of ``commit``, the one the last check passed; and ``missing``, each it
+    could not take and why. Neither says that the stage is good. ``serves`` is the line of a
+    session's that ELA started to take them, which is in no commit."""
+
+    commit: str
+    pictures: tuple[PictureOut, ...]
+    missing: tuple[str, ...]
+    serves: str | None
+
+
+class StageOut(BaseModel):
+    """A stage of the roadmap, in the session's words, and where it stands."""
+
+    number: int
+    title: str
+    does: str
+    criterion: str
+    tests: str | None
+    pages: tuple[str, ...]
+    after: tuple[int, ...]
+    state: StageState
+    checked: CheckOut | None
+    pictured: PicturedOut | None
+
+    @classmethod
+    def of(cls, now: StageNow) -> StageOut:
+        checked, pictured = now.checked, now.pictured
+        return cls(
+            number=now.number,
+            state=now.state,
+            checked=None if checked is None else CheckOut(**_named(CheckOut, checked)),
+            pictured=None
+            if pictured is None
+            else PicturedOut.model_validate(pictured, from_attributes=True),
+            **_named(StageOut, now.stage),
+        )
+
+
+def _named(model: type[BaseModel], entity: BaseModel) -> dict[str, Any]:
+    """The fields of ``entity`` that ``model`` names, and no other: one added to the domain
+    tomorrow does not go out because nobody noticed."""
+    fields = type(entity).model_fields
+    return {one: getattr(entity, one) for one in model.model_fields if one in fields}
+
+
+class NoticeOut(BaseModel):
+    """What ELA did about something there was to tell (ADR 0084 §10): ``happened`` is ELA's
+    sentence, ``why`` the sentence of the session that judged it — content, to be shown inert —,
+    ``unjudged`` the code of why nobody did. ``until`` is the hour of one that was put off, and
+    ``pending`` whether it still waits for it; ``said`` what the user said of it, and ``may_say``
+    what they can."""
+
+    id: UUID
+    at: datetime
+    what: NoticeWhat
+    happened: str
+    since: datetime
+    stage: int | None
+    outcome: NoticeOutcome
+    reason: NoticeReason
+    until: datetime | None
+    pending: bool
+    why: str
+    unjudged: str | None
+    said: NoticeWord | None
+    may_say: NoticeWord
+
+    @classmethod
+    def of(cls, told: Told, pending: frozenset[ProjectEventId]) -> NoticeOut:
+        fact = told.fact
+        return cls(
+            id=told.event.id,
+            at=told.event.at,
+            what=fact.what,
+            happened=HAPPENED[fact.what],
+            since=fact.card.since,
+            stage=fact.card.stage,
+            outcome=fact.outcome,
+            reason=fact.reason,
+            until=fact.until,
+            pending=told.event.id in pending,
+            why=fact.why,
+            unjudged=fact.unjudged,
+            said=told.word,
+            may_say=word_for(fact.outcome),
+        )
+
+
+class WishOut(BaseModel):
+    """What the user asked of the bell and still holds: their words, and what ELA understood."""
+
+    id: UUID
+    at: datetime
+    words: str
+    rings: NoticeVoice | None
+    stage: int | None
+    quiet_from: datetime | None
+    quiet_until: datetime | None
+
+    @classmethod
+    def of(cls, event: ProjectEvent, fact: NoticeWished) -> WishOut:
+        return cls(id=event.id, at=event.at, words=fact.words, **fact.wish.model_dump())
+
+
+class SentOut(BaseModel):
+    """What went to GitHub of the work of a session (ADR 0085 §5): numbers, names of ELA's own
+    branch and of the user's repository, and closed lists. ``before`` is the number of the pull
+    request the one that was ``opened`` took the place of, and ``theirs`` is that somebody else
+    opened it; ``says`` is only of ``commit``, and what is not a yes is never told as one.
+    ``absent`` names what said nothing there, beside a yes too: names of the project's, to be shown
+    inert."""
+
+    repository: str | None
+    commit: str | None
+    private: bool | None
+    yours: int
+    pull_request: int | None
+    opened: bool
+    before: int | None
+    pull_open: bool
+    ready: bool
+    theirs: bool
+    says: RemoteSays | None
+    why: str
+    absent: tuple[str, ...]
+    refused: LegTrade | None
+
+    @classmethod
+    def of(cls, sent: SentThere) -> SentOut:
+        pushed, pull, checked = sent.pushed, sent.pull, sent.checked
+        there = pushed or pull
+        return cls(
+            repository=None if there is None else there.repository,
+            commit=None if pushed is None else pushed.commit,
+            private=None if pushed is None else pushed.private,
+            yours=0 if pushed is None else pushed.yours,
+            pull_request=None if pull is None else pull.pull_request,
+            opened=sent.opened is not None,
+            before=None if sent.opened is None else sent.opened.before,
+            pull_open=pull is not None and pull.open,
+            ready=pull is not None and pull.ready and pull.by_ela,
+            theirs=pull is not None and not pull.by_ela,
+            says=None if checked is None else checked.says,
+            why="" if checked is None else checked.why,
+            absent=() if checked is None else checked.absent,
+            refused=sent.refused,
+        )
+
+
+class ReportOut(BaseModel):
+    """A session that is over (T2). Everything is ELA's, read from what happened, but ``says``,
+    ``choices`` and the titles in ``done`` and ``left``: those are a session's words, content to be
+    shown inert. ``reason`` is the code of why it did not go as it must, and ``checked`` what the
+    check said of its work, ``None`` while there is none; ``cost`` what the project cost more with
+    it, the ones who checked it included; ``worked`` and ``slept`` are seconds; ``there`` is what
+    went to GitHub, ``None`` when nothing was for it. ``yes`` is, of the last alone, the one of the
+    user's its work waits with now: the same the project says."""
+
+    trade: LegTrade
+    stage: int | None
+    began: datetime
+    ended: datetime
+    reason: str | None
+    proposed: bool
+    finished: bool
+    commit: str | None
+    checked: bool | None
+    done: tuple[str, ...]
+    left: tuple[str, ...]
+    asked: bool
+    to_choose: tuple[UUID, ...]
+    answered: int
+    choices: tuple[SessionChoice, ...]
+    windows: tuple[PlanWindow, ...]
+    cost: Decimal | None
+    worked: float
+    slept: float
+    says: str
+    quiet: tuple[NoticeOut, ...]
+    there: SentOut | None
+    yes: YesOut | None
+
+    @classmethod
+    def of(cls, report: Report, pending: frozenset[ProjectEventId]) -> ReportOut:
+        given = {one: getattr(report, one) for one in cls.model_fields}
+        checked = None if report.checked is None else report.checked.passed
+        waits = tuple(one.id for one in report.to_choose)
+        quiet = tuple(NoticeOut.of(one, pending) for one in report.quiet)
+        there = None if report.there is None else SentOut.of(report.there)
+        told = {"checked": checked, "to_choose": waits, "quiet": quiet, "there": there}
+        return cls(**{**given, **told, "yes": YesOut.of(report.yes)})
+
+
+class GitHubOut(BaseModel):
+    """Where the work of a project goes on GitHub, and what became of it there (ADR 0085). Every
+    sentence of it is ELA's, but the names in ``failed`` and ``absent``: those are the project's,
+    content to be shown inert.
+
+    ``off`` is that nothing goes there any more, because the user said no. ``ready`` is that the
+    title of the pull request does not say that the work goes on, ``approved`` that the user's yes
+    is to the very commit that is there, and ``theirs`` that somebody else opened it: ELA writes
+    nothing on that one. ``private`` is how the
+    repository was when the work was ``pushed``, and ``key_until`` when the key is over. ``says`` is
+    what its checks said of that commit: only one of them is a yes. ``asks`` is the task whose
+    question waits for the user, only while they can answer it, and ``approve`` the commit whose
+    whole diff waits for their yes: ``approve_title`` and ``approve_text`` are what ELA would write
+    on the pull request with that yes, word for word but for the hour."""
+
+    repository: str
+    branch: str
+    off: bool
+    private: bool | None
+    pushed: str | None
+    pull_request: int | None
+    pull_address: str | None
+    pull_open: bool
+    ready: bool
+    approved: bool
+    theirs: bool
+    says: RemoteSays | None
+    why: str
+    failed: tuple[str, ...]
+    absent: tuple[str, ...]
+    key_until: datetime | None
+    asks: UUID | None
+    approve: str | None
+    approve_title: str | None
+    approve_text: str | None
+
+    @classmethod
+    def of(cls, standing: ProjectStanding) -> GitHubOut | None:
+        on = on_github(standing.events, {one.id: one for one in standing.questions})
+        if on is None:
+            return None
+        pushed, pull, checked = on.pushed, on.pull, on.checked
+        asks = needed_of(standing) is Needed.SENDING
+        asked = sending_asked(standing.events) if asks else None
+        number = pull.pull_request if pull else pushed.pull_request if pushed else None
+        approve = whole_to_approve(standing)
+        words = (None, None) if approve is None else words_of(standing.events, approve)
+        return cls(
+            repository=on.repository,
+            branch=branch_of(standing.project.id),
+            off=on.off,
+            private=None if pushed is None else pushed.private,
+            pushed=None if pushed is None else pushed.commit,
+            pull_request=number,
+            pull_address=None if number is None else f"{GITHUB}/{on.repository}/pull/{number}",
+            pull_open=on.pull_is_open,
+            ready=on.pull_is_open and on.over,
+            approved=pushed is not None and on.approved == pushed.commit,
+            theirs=on.theirs,
+            says=None if checked is None else checked.says,
+            why="" if checked is None else checked.why,
+            failed=() if checked is None else checked.failed,
+            absent=() if checked is None else checked.absent,
+            key_until=None if pushed is None else pushed.key_until,
+            asks=None if asked is None else asked.task_id,
+            approve=approve,
+            approve_title=words[0],
+            approve_text=words[1],
+        )
+
+
+class ProjectDetail(ProjectOut):
+    """A project, whole: its goal and its roadmap as they were proposed last, what the sessions
+    chose by themselves, where the windows of the user's plan were, what the sessions cost as Claude
+    Code declares it — nobody charges it —, what waits for an answer, and a report for each session
+    that is over, the last first.
+    ``hour`` is when ELA looks again at whether to ring for what it waits for, where it did not yet;
+    ``notices`` what it did about each thing there was to tell, the last first, and ``wishes`` what
+    the user asked of the bell.
+    ``take`` is the command that takes the last work that passed its check out of ELA, into a new
+    folder: outside ELA nothing holds that code, but what went to ``github``, if the user named a
+    repository there."""
+
+    goal: str | None
+    roadmap: tuple[StageOut, ...]
+    choices: tuple[SessionChoice, ...]
+    windows: tuple[PlanWindow, ...]
+    cost: Decimal | None
+    questions: tuple[QuestionOut, ...]
+    hour: datetime | None
+    notices: tuple[NoticeOut, ...]
+    wishes: tuple[WishOut, ...]
+    reports: tuple[ReportOut, ...]
+    take: str | None
+    github: GitHubOut | None
+
+    @classmethod
+    def whole(
+        cls, standing: ProjectStanding, taking: Callable[[ProjectId, str], str], now: datetime
+    ) -> ProjectDetail:
+        later, pending = put_off(standing), still_waits(standing)
+        passed = passed_last(standing.events)
+        proposed = plan_of(standing.events)
+        waits = waiting(standing.events, standing.questions)
+        return cls(
+            **ProjectOut.of(standing).model_dump(),
+            goal=None if proposed is None else proposed.plan.goal,
+            roadmap=tuple(StageOut.of(one) for one in stages_of(standing)),
+            choices=choices_of(standing.events),
+            windows=windows_of(standing.events),
+            cost=cost_of(standing.events),
+            questions=tuple(QuestionOut.of(one) for one in waits),
+            hour=None if later is None else later.until,
+            notices=tuple(NoticeOut.of(one, pending) for one in reversed(told_of(standing.events))),
+            wishes=tuple(WishOut.of(*one) for one in wishes_of(standing.events, now)),
+            reports=tuple(ReportOut.of(one, pending) for one in reports_of(standing)),
+            take=None if passed is None else taking(standing.project.id, passed),
+            github=GitHubOut.of(standing),
+        )
+
+
+class PassageOut(BaseModel):
+    """A few sentences of ELA's under a title."""
+
+    title: str
+    lines: tuple[str, ...]
+
+
+class LinkOut(BaseModel):
+    """An address of the provider's, and what one reads there."""
+
+    name: str
+    url: str
+
+
+class ReadFirst(BaseModel):
+    """What the user reads before a yes, on both pages: where what the session reads goes."""
+
+    where_it_goes: tuple[PassageOut, ...]
+    links: tuple[LinkOut, ...]
+
+
+class WorkflowOut(BaseModel):
+    """A workflow of the project, whether GitHub starts it when ELA's branch arrives and at its pull
+    request, and the names of the secrets it is given — ``*`` for all of them. Its names are the
+    project's: content, to be shown inert."""
+
+    path: str
+    push: Starts
+    pull_request: Starts
+    secrets: tuple[str, ...]
+
+
+class RepositoryPage(BaseModel):
+    """What the user reads when they say to which repository the work goes (ADR 0085 §1). The host
+    is always GitHub. ``proposed`` is what the folder calls its origin, and no more; ``named``
+    the one they said last. The rest is of ``repository``, as GitHub says it now, or ``reason`` and
+    ``why`` say why the work cannot go there. ``workflows`` is nothing before there is work to read
+    them in; ``begin`` is the command that puts the commit the work began from there, when it is not
+    there yet: the user runs it, with their own key, and ``yours`` commits of theirs leave with it,
+    from ``first`` to ``last``."""
+
+    branch: str
+    proposed: str | None
+    named: str | None
+    repository: str | None
+    private: bool | None
+    into: str | None
+    key_until: datetime | None
+    workflows: tuple[WorkflowOut, ...] | None
+    begin: str | None
+    yours: int
+    first: str | None
+    last: str | None
+    reason: str | None
+    why: str
+
+    @classmethod
+    def of(cls, seen: WhereItGoes, begin: str | None) -> RepositoryPage:
+        there, starts = seen.repository, seen.workflows
+        return cls(
+            branch=seen.branch,
+            proposed=seen.proposed,
+            named=seen.named,
+            repository=None if there is None else there.name,
+            private=None if there is None else there.private,
+            into=None if there is None else there.default_branch,
+            key_until=None if there is None else there.key_until,
+            workflows=None
+            if starts is None
+            else tuple(WorkflowOut.model_validate(one, from_attributes=True) for one in starts),
+            begin=begin,
+            yours=seen.yours,
+            first=seen.first,
+            last=seen.last,
+            reason=seen.reason,
+            why=seen.why,
+        )
+
+
+class PlanModelOut(BaseModel):
+    """A model of the user's plan, in the words of Claude Code; ``first`` is the one it would take
+    by itself, and what ELA proposes."""
+
+    id: str
+    name: str
+    says: str
+    first: bool
+
+
+class FolderOut(BaseModel):
+    """The folder the project begins from: its last commit — what is not in one is not copied —, and
+    the files in it that speak to Claude Code."""
+
+    path: str
+    commit: str
+    speaks: tuple[str, ...]
+
+
+class ModelPage(ReadFirst):
+    """The page where the user chooses the model. ``seen`` goes back with the choice, and
+    ``phrase`` is the user's own sentence, which leaves with it: content, to be shown inert."""
+
+    phrase: str
+    models: tuple[PlanModelOut, ...]
+    folder: FolderOut | None
+    seen: str | None
+
+
+class SitesOut(BaseModel):
+    """Who downloads packages for the project, and from which sites and no others."""
+
+    manager: str
+    sites: tuple[str, ...]
+
+
+class PlanPage(ReadFirst):
+    """The page of the yes. ``fingerprint`` is of ``files``, byte by byte, and goes back with the
+    yes; ``stages`` is how many ELA will check, and ``notes`` are its own words about the
+    roadmap."""
+
+    fingerprint: str
+    stages: int
+    model: str | None
+    files: dict[str, str]
+    packages: tuple[SitesOut, ...]
+    notes: tuple[str, ...]
+
+
+class FileDiffOut(BaseModel):
+    """What changed in one file. ``text`` obeys no attribute of the project's; ``left_out`` counts
+    the lines of it that are not here."""
+
+    path: str
+    added: int
+    removed: int
+    text: str
+    left_out: int
+    binary: bool
+
+
+class ForgottenOut(BaseModel):
+    """How many records of Claude Code were deleted."""
+
+    records: int
 
 
 class CancelIn(BaseModel):
@@ -644,6 +1508,11 @@ class Asked(BaseModel):
     §59 can cover (M13.12, ADR 0062; decision 8): the first reason of the one predicate, or «no
     policy of yours for …». Short ids and numbers, never a site: above the ceiling of every surface.
     ``None`` when neither is there to say."""
+    beyond: str | None = None
+    """Why no policy of the user's is enough for this call, in the tool's sentence, or nothing if
+    one would be (M14.7, ADR 0085 §2, §4). **It decides who may answer**: what a policy could cover
+    is said from the phone too, and the rest at the Mac alone. ``None`` for every call that is not
+    of a project on GitHub, and for one asked before ELA wrote it: that one is for the Mac."""
 
 
 class ApprovalOut(BaseModel):
@@ -700,6 +1569,7 @@ class ApprovalOut(BaseModel):
     looks: int | None
     sends: str
     why: tuple[str, ...] | None
+    beyond: str | None
 
     @classmethod
     def of(cls, approval: Approval) -> ApprovalOut:
@@ -1564,6 +2434,9 @@ class DiagnosticsOut(BaseModel):
     providers: dict[str, str]
     task_types: tuple[str, ...]
     default_profile: str
+    no_projects: str | None
+    """Why no session can work on a project here, with its code, or ``None``: this machine has no
+    fence to put one in, or no Claude Code to start in it (M14.7, ADR 0083 §2)."""
     capabilities: tuple[CapabilityId, ...]
     tools: tuple[str, ...]
     devices: dict[str, str]

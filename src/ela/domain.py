@@ -33,7 +33,15 @@ from decimal import Decimal
 from enum import StrEnum
 from pathlib import Path
 from types import MappingProxyType
-from typing import Annotated, Any, Final, NewType, cast
+from typing import (
+    Annotated,
+    Any,
+    ClassVar,
+    Final,
+    Literal,
+    NewType,
+    cast,
+)
 from uuid import UUID
 
 from pydantic import (
@@ -48,6 +56,7 @@ from pydantic import (
 )
 
 __all__ = [
+    "ANSWER_CHARS",
     "Actor",
     "ActorKind",
     "Admission",
@@ -62,9 +71,12 @@ __all__ = [
     "AuditEventType",
     "Authorization",
     "AuthorizationId",
+    "BESIDE_THE_WORK",
     "CAPABILITY_ID_PATTERN",
+    "CAUSES_OF_ELA",
     "CapabilityId",
     "CapabilitySpec",
+    "ChangeAsked",
     "CommandOutput",
     "ContextActivity",
     "ContextApproval",
@@ -79,6 +91,7 @@ __all__ = [
     "ContextSource",
     "ContextTask",
     "ContextWork",
+    "CopyMade",
     "Covered",
     "DEVICE_CAPABILITY_NAME_PATTERN",
     "DecisionId",
@@ -90,46 +103,92 @@ __all__ = [
     "DeviceRole",
     "DeviceStatus",
     "ELAIdentity",
+    "ELA_FIRST_COMMIT",
     "Enrollment",
     "ErrorMetadata",
     "ExecutionId",
     "ExecutionResult",
     "ExecutionStatus",
     "FAMILY_FIELDS",
+    "GITHUB",
     "Halt",
     "IdentityId",
     "IntentChannel",
     "IntentId",
     "JsonMapping",
     "JsonValue",
+    "LINE_CHARS",
+    "LOOKS_MOST",
     "Ledger",
+    "LegBegan",
+    "LegEnded",
+    "LegNamed",
+    "LegTrade",
+    "ModelChosen",
     "ModelRoute",
     "NAME_MAX_LENGTH",
     "NODE_NAME_PATTERN",
+    "NO_PROJECT",
     "NetworkKind",
+    "NoticeBefore",
+    "NoticeCard",
+    "NoticeOutcome",
+    "NoticeReason",
+    "NoticeSaid",
+    "NoticeVoice",
+    "NoticeWhat",
+    "NoticeWish",
+    "NoticeWishDropped",
+    "NoticeWished",
+    "NoticeWord",
+    "Noticed",
+    "OF_THE_BELL",
     "Observation",
     "OperatingSystem",
+    "PHRASE_CHARS",
     "PerceptionChange",
     "PerformanceClass",
     "PermissionDecision",
     "PermissionOutcome",
     "PermissionState",
+    "PhoneSet",
+    "Picture",
+    "PictureSize",
+    "PlanApproved",
     "PlanAuthor",
     "PlanAuthorKind",
     "PlanId",
+    "PlanProposed",
+    "PlanWindow",
+    "PlanWritten",
     "PolicyBounds",
     "PolicyTerms",
     "PolicyWords",
     "PowerSource",
     "PrivacyLevel",
     "ProbeFamily",
+    "Project",
+    "ProjectClosed",
+    "ProjectEvent",
+    "ProjectEventId",
+    "ProjectFact",
+    "ProjectHalted",
+    "ProjectId",
+    "ProjectPlan",
+    "ProjectResumed",
+    "ProjectStage",
     "ProviderRequest",
     "ProviderRequestId",
     "ProviderResult",
     "ProviderResultId",
     "ProviderStatus",
     "ProviderUsage",
+    "PullRequestSet",
     "QUESTION_SOURCES",
+    "Question",
+    "QuestionCause",
+    "QuestionId",
+    "REPOSITORY_PATTERN",
     "RawCapture",
     "RawHeardSegment",
     "RawHeardToken",
@@ -138,17 +197,34 @@ __all__ = [
     "RawSpeech",
     "RawTextLine",
     "RawTranscript",
+    "RecordsForgotten",
+    "RemoteChecked",
+    "RemoteSays",
+    "RepositoryNamed",
     "Reservation",
     "RiskLevel",
+    "SAID_CHARS",
+    "SILENT",
+    "SOURCE_CHARS",
     "SOURCE_FIELDS",
+    "STAGES_MOST",
+    "STAGE_CHARS",
+    "SendingAsked",
+    "SendingRefused",
     "SensorCause",
     "SensorName",
     "SensorState",
     "SensorStatus",
+    "SessionChoice",
     "SessionCover",
+    "StageChecked",
+    "StageClosed",
+    "StagePictured",
+    "StageStopped",
     "StepId",
     "StepState",
     "SystemPermission",
+    "TO_GITHUB",
     "Task",
     "TaskEvent",
     "TaskEventId",
@@ -157,8 +233,11 @@ __all__ = [
     "TaskPlan",
     "TaskState",
     "TaskStep",
+    "TestsRan",
     "UserIntent",
     "UtcDatetime",
+    "WholeApproved",
+    "WorkPushed",
     "WorstCase",
     "amount",
     "ela_home",
@@ -188,6 +267,9 @@ ProviderRequestId = NewType("ProviderRequestId", UUID)
 ProviderResultId = NewType("ProviderResultId", UUID)
 ExecutionId = NewType("ExecutionId", UUID)
 AssignmentId = NewType("AssignmentId", UUID)
+ProjectId = NewType("ProjectId", UUID)
+ProjectEventId = NewType("ProjectEventId", UUID)
+QuestionId = NewType("QuestionId", UUID)
 
 CAPABILITY_ID_PATTERN: Final = r"^[a-z][a-z0-9_]*(\.[a-z][a-z0-9_]*)+$"
 """Dotted capability name, at least two segments: ``core.echo``, ``workspace.write_note`` (§29)."""
@@ -557,6 +639,17 @@ class AuditEventType(StrEnum):
     ADR 0035 §5, «rilevati, nominati e rifiutati», made an instruction by ADR 0037 §9. Signed
     ``DEVICE``: whoever wrote holds the secret, and that is precisely the conflict.
     """
+    PROJECT_CHANGED = "PROJECT_CHANGED"
+    """Something happened to a project (M14.7, ADR 0084 §1): which fact, who it is of, and the ids
+    it names. Never a word of the project, of a session or of the user."""
+    PROJECT_SESSION_ENDED = "PROJECT_SESSION_ENDED"
+    """A session that worked on a project ended, and how (M14.7, ADR 0083 §9): ids, codes, how long
+    and the cost Claude Code declares — nobody charges it, and it is not in the month's ledger —,
+    and never a word of the project."""
+    QUESTION_ASKED = "QUESTION_ASKED"
+    """A session stopped to ask the user (M14.7, ADR 0083 §9): the ids and the cause."""
+    QUESTION_ANSWERED = "QUESTION_ANSWERED"
+    """The user answered a question of a session (M14.7, ADR 0083 §9): the id, and who."""
     DEVICE_REJECTED = "DEVICE_REJECTED"
     """A request that named a node that exists was refused, and why (ADR 0037 §13).
 
@@ -765,13 +858,16 @@ class PlanAuthorKind(StrEnum):
     Planner's own code: the plan of one ``model.complete`` step it gives the task that asks the
     model. ``MODEL`` is the model, through the Planner — the plan that came out of that call.
     ``SESSION`` is the model of a guided session of the browser (M14.3, ADR 0060): the plan of one
-    gesture it asked for, which ELA turned into a child task of the session.
+    gesture it asked for, which ELA turned into a child task of the session. ``ROOM`` is the room of
+    the projects (M14.7, ADR 0084): the plan of one leg, which ELA writes from what the project's
+    facts say comes next.
     """
 
     HAND = "HAND"
     PLANNER = "PLANNER"
     MODEL = "MODEL"
     SESSION = "SESSION"
+    ROOM = "ROOM"
 
 
 class PrivacyLevel(StrEnum):
@@ -1288,6 +1384,10 @@ class PolicyTerms(_DomainModel):
     world, and a term — it changes what a policy covers: a call is covered only if its value is one
     of those the policy names (:attr:`PolicyBounds.values`). ``None`` for every row saved before
     M13.15, and for every capability whose policies name their scope only."""
+    may_be_beyond: bool = False
+    """Whether the tool may say of a call that a policy is not enough for it, as it is now (M14.7,
+    ADR 0085 §4): the executor asks the tool before it spends a use, whatever the level, and then
+    asks the user. ``False`` for every row saved before M14.7."""
 
 
 class PolicyWords(_DomainModel):
@@ -1487,6 +1587,801 @@ class Approval(_DomainModel):
     responded_by: str | None = None
     expires_at: UtcDatetime | None = None
     metadata: JsonMapping = _json_payload(_METADATA_DESCRIPTION)
+
+
+class QuestionCause(StrEnum):
+    """Why the work on a project stops and asks (M14.7, ADR 0083 §9; ADR 0084 §5). A session that
+    works may ask for two things and no third: everything else it decides by itself, and says that
+    it did. The one that brings a project into the world asks freely. The others are ELA's."""
+
+    PLAN_MUST_CHANGE = "PLAN_MUST_CHANGE"
+    """The goal or the roadmap the user said yes to cannot be kept as they are."""
+    OUTSIDE_NEEDED = "OUTSIDE_NEEDED"
+    """It takes money, an account, a credential: something outside the fence."""
+    TO_BEGIN = "TO_BEGIN"
+    """What the session that brings a project into the world must know to write its goal and its
+    roadmap."""
+    PLAN_TOUCHED = "PLAN_TOUCHED"
+    """ELA's: the two files are not the ones the user said yes to any more."""
+    LOOK = "LOOK"
+    """ELA's: the stage has a part that is seen, and only the user can say whether it is right."""
+    STUCK = "STUCK"
+    """ELA's: the same stage did not get to its end after its tries."""
+    CHECK_FAILED = "CHECK_FAILED"
+    """ELA's: a check said no twice, or the work touches what something else starts by itself."""
+    BRANCH_MOVED = "BRANCH_MOVED"
+    """ELA's: its branch on GitHub is not where it left it (ADR 0085 §6)."""
+    CHECKS_SILENT = "CHECKS_SILENT"
+    """ELA's: the checks on GitHub said neither yes nor no (ADR 0085 §8)."""
+
+
+CAUSES_OF_ELA: Final = frozenset(
+    {
+        QuestionCause.PLAN_TOUCHED,
+        QuestionCause.LOOK,
+        QuestionCause.STUCK,
+        QuestionCause.CHECK_FAILED,
+        QuestionCause.BRANCH_MOVED,
+        QuestionCause.CHECKS_SILENT,
+    }
+)
+"""The questions ELA asks in its own words. The words of every other are a session's."""
+
+
+QUESTION_CHARS: Final = 2_000
+CHOICE_CHARS: Final = 200
+ANSWER_CHARS: Final = 4_000
+CHOICES_MOST: Final = 6
+
+
+class Question(_DomainModel):
+    """What a session working on a project asks the user (M14.7, ADR 0083 §9).
+
+    **It never expires**, and it becomes neither a yes nor a no by being left alone: the session's
+    process is gone, nothing waits, and the answer starts a new one that goes on from
+    ``session_id`` with the same ``model``. It is answered once, for ever. ``text`` and ``choices``
+    are the session's words — content from outside, shown inert and never obeyed —; ``answer`` is
+    the user's, one of the choices or their own words. It authorises nothing: an
+    :class:`Approval` does.
+    """
+
+    id: QuestionId
+    created_at: UtcDatetime
+    project_id: ProjectId
+    session_id: Annotated[str, Field(min_length=1, max_length=NAME_MAX_LENGTH)]
+    model: Annotated[str, Field(min_length=1, max_length=NAME_MAX_LENGTH)]
+    cause: QuestionCause
+    text: Annotated[str, Field(min_length=1, max_length=QUESTION_CHARS)]
+    choices: Annotated[
+        tuple[Annotated[str, Field(min_length=1, max_length=CHOICE_CHARS)], ...],
+        Field(max_length=CHOICES_MOST),
+    ] = ()
+    answer: Annotated[str, Field(min_length=1, max_length=ANSWER_CHARS)] | None = None
+    answered_at: UtcDatetime | None = None
+    answered_by: str | None = None
+    heard_at: UtcDatetime | None = None
+    """When the leg that carried the answer to the session ended by itself. Until then the answer
+    is still to be heard, and a start-up of ELA sends it again: an answer is never lost, and may
+    be told twice."""
+
+    @model_validator(mode="after")
+    def _an_answer_is_whole(self) -> Question:
+        given = (self.answer, self.answered_at, self.answered_by)
+        if any(one is None for one in given) and any(one is not None for one in given):
+            raise ValueError("an answer has its words, its time and who gave it, or none of them")
+        if self.heard_at is not None and self.answer is None:
+            raise ValueError("a question without an answer cannot have been heard")
+        return self
+
+
+STAGES_MOST: Final = 40
+PHRASE_CHARS: Final = 4_000
+SOURCE_CHARS: Final = 4_096
+STAGE_CHARS: Final = 2_000
+LINE_CHARS: Final = 300
+SAID_CHARS: Final = 8_000
+"""The caps of what a project keeps: the user's words, a stage, one line, what a session says."""
+LOOKS_MOST: Final = 8
+"""How many places of a stage ELA takes pictures of."""
+
+_Name = Annotated[str, Field(min_length=1, max_length=NAME_MAX_LENGTH)]
+_Line = Annotated[str, Field(min_length=1, max_length=LINE_CHARS)]
+_Said = Annotated[str, Field(max_length=SAID_CHARS)]
+_Commit = Annotated[str, Field(pattern=r"^[0-9a-f]{40}([0-9a-f]{24})?$")]
+ELA_FIRST_COMMIT: Final = "d42e51c8f63eb76b2d29d0364c7b47fbc643c211"  # pragma: allowlist secret
+"""ELA's own first commit: a repository that has it is ELA, whatever it is called, on this Mac and
+on GitHub (M14.7, ADR 0084 §2, ADR 0085 §1)."""
+REPOSITORY_PATTERN: Final = r"^[A-Za-z0-9][A-Za-z0-9-]{0,38}/[.]?[A-Za-z0-9_-][A-Za-z0-9._-]{0,98}$"
+"""``owner/name``, as GitHub writes them. Never an address: the host is always the same one, and ELA
+writes it (M14.7, ADR 0085 §1)."""
+GITHUB: Final = "https://github.com"
+"""That host: where a repository is for git and for whoever opens a page of it."""
+_Repository = Annotated[str, Field(pattern=REPOSITORY_PATTERN)]
+
+
+class ProjectStage(_DomainModel):
+    """One stage of a roadmap (M14.7, ADR 0084 §2). **Without a criterion there is no stage**:
+    ``criterion`` is a sentence one answers with yes or no, and it is what the stage is checked
+    against. ``tests`` is the one command that proves it, or ``None`` when it has none, and then the
+    check says so. ``pages`` are the parts that are seen: with one of them the stage always stops
+    for the user. ``after`` are the stages it needs, by number, and all of them come before."""
+
+    title: _Line
+    does: Annotated[str, Field(min_length=1, max_length=STAGE_CHARS)]
+    criterion: Annotated[str, Field(min_length=1, max_length=STAGE_CHARS)]
+    tests: Annotated[str, Field(min_length=1, max_length=STAGE_CHARS)] | None = None
+    pages: Annotated[tuple[_Line, ...], Field(max_length=20)] = ()
+    after: tuple[Annotated[int, Field(ge=1)], ...] = ()
+
+
+class ProjectPlan(_DomainModel):
+    """What a project is for and how it gets there: the session's words, that the user says yes to
+    (M14.7, ADR 0084 §2). ``managers`` are who may download packages for it, by name: the yes opens
+    their sites and no other."""
+
+    goal: Annotated[str, Field(min_length=1, max_length=SAID_CHARS)]
+    stages: Annotated[tuple[ProjectStage, ...], Field(min_length=1, max_length=STAGES_MOST)]
+    managers: tuple[_Name, ...] = ()
+
+    @model_validator(mode="after")
+    def _a_stage_needs_only_what_comes_before(self) -> ProjectPlan:
+        for number, stage in enumerate(self.stages, 1):
+            if any(one >= number for one in stage.after):
+                raise ValueError(f"stage {number} needs one that does not come before it")
+        return self
+
+
+class Project(_DomainModel):
+    """A project ELA works on (M14.7, ADR 0084 §1): the user's sentence, and the folder of theirs it
+    starts from, if any. What became of it is in its facts (:class:`ProjectEvent`): nothing here
+    ever changes, and no state is kept anywhere."""
+
+    id: ProjectId
+    created_at: UtcDatetime
+    phrase: Annotated[str, Field(min_length=1, max_length=PHRASE_CHARS)]
+    source: Annotated[str, Field(min_length=1, max_length=SOURCE_CHARS)] | None = None
+    task_id: TaskId
+    """The task it was born in: every leg of its sessions is a child of it."""
+
+
+NO_PROJECT: Final = ProjectId(UUID(int=1))
+"""What is asked of Claude Code for no project of all — which models there are, whether there is a
+login — is asked in a folder of its own, with this name. **Not the zero**: that is the mark of a
+login that is going, which nothing but its own command ends."""
+OF_THE_BELL: Final = ProjectId(UUID(int=2))
+"""And the session that judges whether to ring has a folder of its own as well: it sees no project,
+and nobody who asks for the models waits for it."""
+
+
+class LegTrade(StrEnum):
+    """What a leg of a session is for, and so which tools it has (M14.7, ADR 0084 §3)."""
+
+    PLAN = "PLAN"
+    """It reads, asks, and proposes the goal and the roadmap. It writes nothing."""
+    WORK = "WORK"
+    """It works on one stage, in the copy."""
+    CHECK = "CHECK"
+    """The check of a stage: its tests, and a session that did not write the code, which reads and
+    says yes or no. It writes nothing."""
+    PUSH = "PUSH"
+    """ELA sends its branch to the repository the user named (ADR 0085). No session is in this one,
+    nor in the two after."""
+    PULL_REQUEST = "PULL_REQUEST"
+    """ELA opens the pull request of that branch, or changes the words of its own on it."""
+    CHECKS = "CHECKS"
+    """ELA waits for what the checks on GitHub say of a commit, and reads it."""
+
+
+TO_GITHUB: Final = frozenset({LegTrade.PUSH, LegTrade.PULL_REQUEST, LegTrade.CHECKS})
+"""The trades of what is done on GitHub, by ELA alone."""
+
+
+class PlanWindow(_DomainModel):
+    """Where one of the windows of the user's plan stood, as the provider said it: its name, how
+    much of it was used up, from 0 to 1, and when it comes back."""
+
+    name: _Name
+    used: Annotated[float, Field(ge=0)] | None = None
+    returns_at: UtcDatetime | None = None
+
+
+class SessionChoice(_DomainModel):
+    """Something a session decided by itself, and says so (T1): what, why, and what it left."""
+
+    what: _Line
+    why: Annotated[str, Field(max_length=STAGE_CHARS)] = ""
+    instead_of: Annotated[str, Field(max_length=STAGE_CHARS)] = ""
+
+
+class _Fact(_DomainModel):
+    """One thing that happened to a project. Facts are added and never changed."""
+
+
+class ModelChosen(_Fact):
+    """The user chose the model — a yes, with who gave it —, having read where what the session
+    reads goes. ``seen`` is the mark of what in their folder speaks to Claude Code, as ELA showed
+    it: if it changed by the time ELA copies the folder, ELA asks again."""
+
+    kind: Literal["MODEL_CHOSEN"] = "MODEL_CHOSEN"
+    model: _Name
+    by: _Name
+    seen: _Name | None = None
+
+
+class CopyMade(_Fact):
+    """ELA has a copy of the project to work in, from ``commit``."""
+
+    kind: Literal["COPY_MADE"] = "COPY_MADE"
+    commit: _Commit
+
+
+class PlanProposed(_Fact):
+    """A session proposed the goal and the roadmap; ``fingerprint`` is of the two files as ELA
+    would write them, byte by byte."""
+
+    kind: Literal["PLAN_PROPOSED"] = "PLAN_PROPOSED"
+    plan: ProjectPlan
+    fingerprint: _Name
+
+
+class PlanApproved(_Fact):
+    """**The user's yes to the two files**, and to everything the page that showed them says: with
+    it the work begins, and without it none does."""
+
+    kind: Literal["PLAN_APPROVED"] = "PLAN_APPROVED"
+    fingerprint: _Name
+    by: _Name
+
+
+class PlanWritten(_Fact):
+    """ELA wrote the two files into the project, in ``commit``."""
+
+    kind: Literal["PLAN_WRITTEN"] = "PLAN_WRITTEN"
+    fingerprint: _Name
+    commit: _Commit
+
+
+class ChangeAsked(_Fact):
+    """The user wrote what to change of the goal or of the roadmap: a session proposes them again,
+    and they wait for another yes."""
+
+    kind: Literal["CHANGE_ASKED"] = "CHANGE_ASKED"
+    words: Annotated[str, Field(min_length=1, max_length=PHRASE_CHARS)]
+    by: _Name
+
+
+class LegBegan(_Fact):
+    """A leg began: the ``number`` of the project's legs, one after the other. Without a
+    ``session`` it is ELA alone, and nobody of Claude's is asked anything."""
+
+    kind: Literal["LEG_BEGAN"] = "LEG_BEGAN"
+    number: Annotated[int, Field(ge=1)]
+    trade: LegTrade
+    stage: Annotated[int, Field(ge=1)] | None = None
+    resumed: _Name | None = None
+    session: bool = True
+
+
+class LegNamed(_Fact):
+    """The session said its name: what comes after a crash goes on from it."""
+
+    kind: Literal["LEG_NAMED"] = "LEG_NAMED"
+    number: Annotated[int, Field(ge=1)]
+    session_id: _Name
+
+
+class LegEnded(_Fact):
+    """How a leg ended. ``code`` is why it did not go as it must, ``None`` when the session ended
+    its turn; ``done`` is the session's own word that the stage is finished, and proves nothing.
+    ``text`` and ``choices`` are its words; ``cost`` is what Claude Code declares, charged to
+    nobody; ``slept`` is how long the Mac was asleep meanwhile. ``looks`` is where it says that one
+    sees what the stage has to be looked at — files of the project, or paths of the server that the
+    line ``serves`` starts —, and ELA takes the pictures there."""
+
+    kind: Literal["LEG_ENDED"] = "LEG_ENDED"
+    number: Annotated[int, Field(ge=1)]
+    session_id: _Name | None = None
+    code: _Name | None = None
+    message: _Said = ""
+    done: bool = False
+    text: _Said = ""
+    choices: tuple[SessionChoice, ...] = ()
+    asked: tuple[QuestionId, ...] = ()
+    commit: _Commit | None = None
+    looks: Annotated[tuple[_Line, ...], Field(max_length=LOOKS_MOST)] = ()
+    serves: Annotated[str, Field(min_length=1, max_length=STAGE_CHARS)] | None = None
+    returns_at: UtcDatetime | None = None
+    windows: tuple[PlanWindow, ...] = ()
+    cost: _Name | None = None
+    seconds: Annotated[float, Field(ge=0)] = 0.0
+    slept: Annotated[float, Field(ge=0)] = 0.0
+
+
+class TestsRan(_DomainModel):
+    """One command of tests as ELA ran it on a new copy of the commit, and how it ended; ``said``
+    is the end of what it wrote."""
+
+    __test__: ClassVar[bool] = False
+    """For pytest, which would take its name for that of a test."""
+
+    command: Annotated[str, Field(min_length=1, max_length=STAGE_CHARS)]
+    passed: bool
+    how: _Line
+    said: _Said = ""
+
+
+class StageChecked(_Fact):
+    """What the check of a stage said of ``commit``. ``why`` is the reason of a no; ``judged`` is
+    what the session that did not write the code says of a yes; ``absent`` names each check there
+    was none of; ``touched`` are the files of stages done before that this one changed, and
+    ``shown`` the texts a session of tomorrow would read as instructions, both read from git.
+
+    A no goes back to the session. With ``stops`` it does not, and the work stops at once: the two
+    files are not the ones the user said yes to, or ``starts`` names what this stage changed that
+    something else starts by itself, and nothing was run."""
+
+    kind: Literal["STAGE_CHECKED"] = "STAGE_CHECKED"
+    number: Annotated[int, Field(ge=1)]
+    stage: Annotated[int, Field(ge=1)]
+    commit: _Commit
+    passed: bool
+    why: _Said = ""
+    judged: _Said = ""
+    tests: tuple[TestsRan, ...] = ()
+    absent: tuple[_Line, ...] = ()
+    touched: tuple[str, ...] = ()
+    shown: tuple[str, ...] = ()
+    starts: tuple[str, ...] = ()
+    stops: QuestionCause | None = None
+
+    @model_validator(mode="after")
+    def _a_no_has_its_reason(self) -> StageChecked:
+        if not self.passed and not self.why:
+            raise ValueError("a check that says no says why")
+        if self.passed and (self.stops is not None or any(not one.passed for one in self.tests)):
+            raise ValueError("a check with a no in it did not pass")
+        return self
+
+
+class PictureSize(StrEnum):
+    """How wide a page was when ELA took its picture."""
+
+    PHONE = "PHONE"
+    SCREEN = "SCREEN"
+
+
+class Picture(_DomainModel):
+    """One picture of a page of the project: where the page is, how wide it was, and ``digest``,
+    the sha256 of the picture. It is the name of its file: what is shown is what was taken."""
+
+    at: _Line
+    size: PictureSize
+    digest: Annotated[str, Field(pattern=r"^[0-9a-f]{64}$")]
+
+
+class StagePictured(_Fact):
+    """What there is to see of ``commit``, which passed its check: the pictures ELA took on a new
+    copy of it, and ``missing``, each one it could not take and why. **Neither a yes nor a no**:
+    the user looks, with them or without. ``serves`` is the line of a session's that ELA started
+    there, if it did: it is in no commit, and whoever looks at the pictures sees it."""
+
+    kind: Literal["STAGE_PICTURED"] = "STAGE_PICTURED"
+    stage: Annotated[int, Field(ge=1)]
+    commit: _Commit
+    pictures: tuple[Picture, ...] = ()
+    missing: tuple[_Line, ...] = ()
+    serves: Annotated[str, Field(min_length=1, max_length=STAGE_CHARS)] | None = None
+
+    @model_validator(mode="after")
+    def _says_something(self) -> StagePictured:
+        if not self.pictures and not self.missing:
+            raise ValueError("no picture, and nothing that says why")
+        return self
+
+
+class StageStopped(_Fact):
+    """ELA stopped at a stage and asked the user ``question_id``."""
+
+    kind: Literal["STAGE_STOPPED"] = "STAGE_STOPPED"
+    cause: QuestionCause
+    question_id: QuestionId
+    stage: Annotated[int, Field(ge=1)] | None = None
+    commit: _Commit | None = None
+
+
+class StageClosed(_Fact):
+    """The stage is done: every check that there is passed on ``commit``, and the user said yes to
+    what is seen of it. What comes after goes on from there."""
+
+    kind: Literal["STAGE_CLOSED"] = "STAGE_CLOSED"
+    stage: Annotated[int, Field(ge=1)]
+    commit: _Commit
+
+
+class RepositoryNamed(_Fact):
+    """The user said which repository of GitHub the work goes to, or — with ``None`` — that it goes
+    to none (M14.7, ADR 0085 §1). From one of these on, what was asked and refused before is
+    over."""
+
+    kind: Literal["REPOSITORY_NAMED"] = "REPOSITORY_NAMED"
+    repository: _Repository | None
+    by: _Name
+
+
+class SendingAsked(_Fact):
+    """What goes to GitHub waits for the user's yes: the question is ``approval_id``, of the task
+    ``task_id``, and the work of the project waits with it. **A task can ask twice**: a yes that was
+    over before it was used is asked again, and that is another question."""
+
+    kind: Literal["SENDING_ASKED"] = "SENDING_ASKED"
+    trade: LegTrade
+    task_id: TaskId
+    approval_id: ApprovalId
+
+
+class SendingRefused(_Fact):
+    """The user said no to it. ELA does not ask again by itself: it does when they name the
+    repository again."""
+
+    kind: Literal["SENDING_REFUSED"] = "SENDING_REFUSED"
+    trade: LegTrade
+    by: _Name
+
+
+class WorkPushed(_Fact):
+    """``commit`` is on GitHub, at the end of ELA's branch. ``private`` is how the repository was
+    when it left, ``yours`` how many commits of the user's own went out with it, and
+    ``pull_request`` the number of the open one of that branch, if there was one: with ``ready``
+    its title does not say that the work goes on, and without ``by_ela`` somebody else opened it."""
+
+    kind: Literal["WORK_PUSHED"] = "WORK_PUSHED"
+    repository: _Repository
+    branch: _Name
+    commit: _Commit
+    private: bool
+    yours: Annotated[int, Field(ge=0)] = 0
+    pull_request: Annotated[int, Field(ge=1)] | None = None
+    ready: bool = False
+    by_ela: bool = True
+    key_until: UtcDatetime | None = None
+
+
+class PullRequestSet(_Fact):
+    """The pull request of ELA's branch: ``opened`` by this leg, or found; with ``ready`` its title
+    does not say any more that the work goes on. ``before`` is the number of the one that was closed
+    or merged, when this took its place. **With** ``open`` **false it is not open any more, and
+    with** ``by_ela`` **false somebody else opened it**: then nothing was changed of it."""
+
+    kind: Literal["PULL_REQUEST_SET"] = "PULL_REQUEST_SET"
+    repository: _Repository
+    pull_request: Annotated[int, Field(ge=1)]
+    opened: bool
+    ready: bool
+    before: Annotated[int, Field(ge=1)] | None = None
+    open: bool = True
+    by_ela: bool = True
+
+
+class RemoteSays(StrEnum):
+    """What the checks on GitHub said of a commit (ADR 0085 §8). **The first is the only yes, and
+    the second the only no.**"""
+
+    PASSED = "PASSED"
+    FAILED = "FAILED"
+    ABSENT = "ABSENT"
+    """There are none: no workflow of the commit starts there, or none of them did anything."""
+    NOT_STARTED = "NOT_STARTED"
+    """There is a workflow that starts there, and no run of it appeared in the time ELA waits."""
+    NOT_FINISHED = "NOT_FINISHED"
+    """They were still going when the hour was over."""
+    UNDECIDED = "UNDECIDED"
+    """They ended without a yes and without a no: cancelled, or waiting for somebody."""
+
+
+SILENT: Final = frozenset({RemoteSays.NOT_STARTED, RemoteSays.NOT_FINISHED, RemoteSays.UNDECIDED})
+"""Neither a yes nor a no: ELA stops, and the user says."""
+
+
+class RemoteChecked(_Fact):
+    """What the checks on GitHub said of ``commit``, read from the runs of that very commit. ``why``
+    is ELA's sentence; ``failed`` names, for a no, each job and step that did not pass: words of the
+    project's. ``absent`` says what did not start, and why."""
+
+    kind: Literal["REMOTE_CHECKED"] = "REMOTE_CHECKED"
+    commit: _Commit
+    says: RemoteSays
+    why: Annotated[str, Field(min_length=1, max_length=STAGE_CHARS)]
+    failed: tuple[_Line, ...] = ()
+    absent: tuple[_Line, ...] = ()
+
+
+class WholeApproved(_Fact):
+    """The user said yes to all the work of the project up to ``commit``: **to that commit, and to
+    nothing after it**. It is said under the whole diff; that they read all of it ELA does not know,
+    and of a long file or of one that is not text the diff does not show everything (ADR 0085 §9).
+    The merge is theirs, on GitHub."""
+
+    kind: Literal["WHOLE_APPROVED"] = "WHOLE_APPROVED"
+    commit: _Commit
+    by: _Name
+
+
+class RecordsForgotten(_Fact):
+    """ELA deleted what Claude Code had written of the project's sessions: the project was closed
+    thirty days before, or the user asked."""
+
+    kind: Literal["RECORDS_FORGOTTEN"] = "RECORDS_FORGOTTEN"
+    records: Annotated[int, Field(ge=0)]
+
+
+class ProjectHalted(_Fact):
+    """The user stopped the work: nothing goes on by itself until they say so."""
+
+    kind: Literal["PROJECT_HALTED"] = "PROJECT_HALTED"
+    by: _Name
+
+
+class ProjectResumed(_Fact):
+    """The user said to go on."""
+
+    kind: Literal["PROJECT_RESUMED"] = "PROJECT_RESUMED"
+    by: _Name
+
+
+class ProjectClosed(_Fact):
+    """The user closed the project: nothing of it goes on any more."""
+
+    kind: Literal["PROJECT_CLOSED"] = "PROJECT_CLOSED"
+    by: _Name
+
+
+class PhoneSet(_Fact):
+    """The user said whether their phone sees this project: with ``open`` false it is not there, in
+    no list, no question, no picture and no count of what waits. Until they say, it is."""
+
+    kind: Literal["PHONE_SET"] = "PHONE_SET"
+    open: bool
+    by: _Name
+
+
+class NoticeVoice(StrEnum):
+    """What the bell can say of a project (M14.7, ADR 0084 §10): each is a method of the bell."""
+
+    STAGE_FINISHED = "STAGE_FINISHED"
+    WAITS_FOR_YOU = "WAITS_FOR_YOU"
+    ON_HOLD = "ON_HOLD"
+
+
+class NoticeWhat(StrEnum):
+    """What happened, of which the user may be told: a closed list, and no word of a project."""
+
+    STAGE = "STAGE"
+    """A stage passed its check, and the user's word where it needed one."""
+    QUESTION = "QUESTION"
+    LOOK = "LOOK"
+    """There is something to look at, and to say yes to."""
+    STUCK = "STUCK"
+    """ELA stopped by itself, and asks: the tries or the noes are too many, or what a session wrote
+    is not for ELA to let through."""
+    ROADMAP = "ROADMAP"
+    """A goal and a roadmap wait for a yes."""
+    SENDING = "SENDING"
+    """What would go to GitHub waits for a yes or a no."""
+    MODEL = "MODEL"
+    """The model has to be chosen again."""
+    MEND = "MEND"
+    """Something does not let the work go on, and time does not mend it."""
+    LIMITS = "LIMITS"
+    LOGIN = "LOGIN"
+    NETWORK = "NETWORK"
+    MACHINE = "MACHINE"
+    """The Mac cannot go on now: the battery, the disk, something of before that is still alive."""
+
+    @property
+    def voice(self) -> NoticeVoice:
+        if self is NoticeWhat.STAGE:
+            return NoticeVoice.STAGE_FINISHED
+        held = (NoticeWhat.LIMITS, NoticeWhat.LOGIN, NoticeWhat.NETWORK, NoticeWhat.MACHINE)
+        return NoticeVoice.ON_HOLD if self in held else NoticeVoice.WAITS_FOR_YOU
+
+
+class NoticeOutcome(StrEnum):
+    """What became of it."""
+
+    RANG = "RANG"
+    LATER = "LATER"
+    """It is looked at again at an hour that is written."""
+    KEPT = "KEPT"
+    """It did not ring: it is in the report, with why."""
+
+
+class NoticeReason(StrEnum):
+    """Why, in a word of ELA's. The sentence there may be is of the one who judged, and stays with
+    what became of the judgement."""
+
+    JUDGED = "JUDGED"
+    ASKED = "ASKED"
+    """The user asked for it: nobody judges that."""
+    HOUR = "HOUR"
+    """It was put off twice, and this is the hour."""
+    LOGIN = "LOGIN"
+    """Only the user can do the login, and without one nobody can judge."""
+    NO_JUDGE = "NO_JUDGE"
+    """The one who judges did not answer, or not in the form."""
+    NO_PHONE = "NO_PHONE"
+    """The user's phone does not see this project."""
+    NO_BELL = "NO_BELL"
+    """There is nothing to ring."""
+    ANOTHER = "ANOTHER"
+    """A stage that came after is finished too."""
+    YOURS = "YOURS"
+    """The user closed the stage, with their own yes to what they saw."""
+    OVER = "OVER"
+    """It was over before who judged it had answered."""
+    NOT_ARRIVED = "NOT_ARRIVED"
+    """It was rung for, and the ring did not arrive: it is rung for again."""
+
+
+class NoticeWord(StrEnum):
+    """What the user said of a notice."""
+
+    COULD_WAIT = "COULD_WAIT"
+    SHOULD_HAVE_RUNG = "SHOULD_HAVE_RUNG"
+
+
+class NoticeBefore(_DomainModel):
+    """One notice of before, as the card of a later one names it."""
+
+    at: UtcDatetime
+    what: NoticeWhat
+    outcome: NoticeOutcome
+    here: bool
+    said: NoticeWord | None = None
+
+
+class NoticeCard(_DomainModel):
+    """What ELA knows when it decides whether to ring (T8, T9): **the whole of what the session that
+    judges is told**, and what stays written with what the user says of it after. No field of it can
+    hold a sentence, so no word of a project is ever in it: numbers, moments, and words of closed
+    lists; the names in ``windows`` are the provider's. ``others`` is how many other projects can go
+    on meanwhile, ``offset`` the minutes of the Mac's clock from UTC, ``seen_at`` when the user last
+    did something with ELA since it started."""
+
+    what: NoticeWhat
+    since: UtcDatetime
+    stage: Annotated[int, Field(ge=1)] | None
+    stages: Annotated[int, Field(ge=0)]
+    closed: Annotated[int, Field(ge=0)]
+    stops: bool
+    others: Annotated[int, Field(ge=0)]
+    windows: tuple[PlanWindow, ...]
+    now: UtcDatetime
+    offset: int
+    seen_at: UtcDatetime | None
+    here: bool
+    put_off: Annotated[int, Field(ge=0)]
+    before: tuple[NoticeBefore, ...]
+
+
+class Noticed(_Fact):
+    """What ELA did about something the user may want to be told: ``about`` is the fact it is of.
+    **One that rang arrived**: a ring that did not is put off, and ``until`` is the hour of the next
+    look. ``why`` is the sentence of the one who judged — a session's words, content from outside
+    —, and ``unjudged`` the code of why nobody did."""
+
+    kind: Literal["NOTICED"] = "NOTICED"
+    about: ProjectEventId
+    what: NoticeWhat
+    outcome: NoticeOutcome
+    reason: NoticeReason
+    card: NoticeCard
+    until: UtcDatetime | None = None
+    why: Annotated[str, Field(max_length=LINE_CHARS)] = ""
+    unjudged: _Name | None = None
+    cost: _Name | None = None
+
+    @model_validator(mode="after")
+    def _an_hour_is_of_what_was_put_off(self) -> Noticed:
+        if (self.until is not None) != (self.outcome is NoticeOutcome.LATER):
+            raise ValueError("what is put off has its hour, and nothing else has one")
+        return self
+
+
+class NoticeSaid(_Fact):
+    """What the user said of a notice — it could wait, it should have rung —, or, with no word, that
+    they take back what they had said."""
+
+    kind: Literal["NOTICE_SAID"] = "NOTICE_SAID"
+    notice: ProjectEventId
+    word: NoticeWord | None
+    by: _Name
+
+
+class NoticeWish(_DomainModel):
+    """What the user wants of the bell, as ELA understood it: that a voice rings — of one ``stage``
+    only, when it is said —, or that nothing rings until an hour, from now or from a moment."""
+
+    rings: NoticeVoice | None
+    stage: Annotated[int, Field(ge=1)] | None = None
+    quiet_from: UtcDatetime | None = None
+    quiet_until: UtcDatetime | None = None
+
+    @model_validator(mode="after")
+    def _one_thing(self) -> NoticeWish:
+        if (self.rings is None) == (self.quiet_until is None):
+            raise ValueError("a wish is that something rings, or that nothing does until an hour")
+        if self.stage is not None and self.rings is not NoticeVoice.STAGE_FINISHED:
+            raise ValueError("only the end of a stage is of a stage")
+        if self.quiet_from is not None and (
+            self.quiet_until is None or self.quiet_from >= self.quiet_until
+        ):
+            raise ValueError("a quiet that begins later ends later still")
+        return self
+
+
+class NoticeWished(_Fact):
+    """The user asked for it, in ``words``: it is applied as it is, and nobody judges it."""
+
+    kind: Literal["NOTICE_WISHED"] = "NOTICE_WISHED"
+    words: _Line
+    wish: NoticeWish
+    by: _Name
+
+
+class NoticeWishDropped(_Fact):
+    """The user took back what they had asked for."""
+
+    kind: Literal["NOTICE_WISH_DROPPED"] = "NOTICE_WISH_DROPPED"
+    wished: ProjectEventId
+    by: _Name
+
+
+ProjectFact = Annotated[
+    ModelChosen
+    | CopyMade
+    | PlanProposed
+    | PlanApproved
+    | PlanWritten
+    | ChangeAsked
+    | LegBegan
+    | LegNamed
+    | LegEnded
+    | StageChecked
+    | StagePictured
+    | StageStopped
+    | StageClosed
+    | ProjectHalted
+    | ProjectResumed
+    | ProjectClosed
+    | PhoneSet
+    | Noticed
+    | NoticeSaid
+    | NoticeWished
+    | NoticeWishDropped
+    | RepositoryNamed
+    | SendingAsked
+    | SendingRefused
+    | WorkPushed
+    | PullRequestSet
+    | RemoteChecked
+    | WholeApproved
+    | RecordsForgotten,
+    Field(discriminator="kind"),
+]
+"""Everything that can happen to a project: a closed list."""
+BESIDE_THE_WORK: Final = (PhoneSet, Noticed, NoticeSaid, NoticeWished, NoticeWishDropped)
+"""The facts that say nothing of the work: they come while it goes, and what comes next is the same
+with them and without."""
+
+
+class ProjectEvent(_DomainModel):
+    """A fact of a project, with its moment. Where the project stands is read from these, every
+    time, and kept nowhere (M14.7, ADR 0084 §1)."""
+
+    id: ProjectEventId
+    project_id: ProjectId
+    at: UtcDatetime
+    fact: ProjectFact
 
 
 class Authorization(_DomainModel):
@@ -2666,7 +3561,7 @@ class CommandOutput(_DomainModel):
 
 _ESCAPED: Final[dict[int, str]] = {
     **{code: f"\\x{code:02x}" for code in (*range(0x20), 0x7F, *range(0x80, 0xA0))},
-    **{code: f"\\u{code:04x}" for code in (*range(0x202A, 0x202F), *range(0x2066, 0x206A))},
+    **{code: f"\\u{code:04x}" for code in (*range(0x2028, 0x202F), *range(0x2066, 0x206A))},
     **{code: f"\\u{code:04x}" for code in (0x200B, 0x200C, 0x200D, 0x2060, 0xFEFF)},
     ord("\\"): "\\\\",
     # Three controls by the name a reader already knows them by.
@@ -2677,7 +3572,8 @@ _ESCAPED: Final[dict[int, str]] = {
 """Every character that deceives a reader, and how it is written instead.
 
 The C0 controls, DEL and the C1 controls — an ESC or a CSI is a sequence a terminal obeys; the
-bidirectional controls, which reorder a line in a page; the zero-width characters, which hide a
+bidirectional controls, which reorder a line in a page; the separators of lines and of paragraphs,
+which begin a line where nobody sees one begin (M14.7); the zero-width characters, which hide a
 difference inside a word that looks the same; and the backslash, or ``\\x1b`` written by a program
 and the ESC character would read the same."""
 

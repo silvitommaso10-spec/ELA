@@ -132,6 +132,13 @@ COMPANION_ROUTES: Final = frozenset(
         ("POST", "/companion/answer"),
         ("GET", "/companion/cancel"),
         ("POST", "/companion/cancel"),
+        ("GET", "/companion/projects"),
+        ("GET", "/companion/project"),
+        ("POST", "/companion/project/answer"),
+        ("GET", "/companion/project/diff"),
+        ("GET", "/companion/project/picture"),
+        ("POST", "/companion/project/notice"),
+        ("POST", "/companion/project/stop"),
         ("GET", "/companion/tokens.css"),
         ("GET", "/companion/components.css"),
     }
@@ -187,6 +194,27 @@ CONSOLE_ROUTES: Final = frozenset(
         ("POST", "/console/browser/open"),
         ("POST", "/console/browser/close"),
         ("POST", "/console/browser/lock"),
+        ("GET", "/console/projects"),
+        ("POST", "/console/projects"),
+        ("GET", "/console/project"),
+        ("POST", "/console/project/answer"),
+        ("GET", "/console/project/diff"),
+        ("GET", "/console/project/picture"),
+        ("GET", "/console/project/model"),
+        ("POST", "/console/project/model"),
+        ("GET", "/console/project/plan"),
+        ("POST", "/console/project/yes"),
+        ("POST", "/console/project/change"),
+        ("POST", "/console/project/stop"),
+        ("POST", "/console/project/resume"),
+        ("POST", "/console/project/close"),
+        ("POST", "/console/project/phone"),
+        ("POST", "/console/project/wish"),
+        ("POST", "/console/project/unwish"),
+        ("POST", "/console/project/notice"),
+        ("GET", "/console/project/repository"),
+        ("POST", "/console/project/repository"),
+        ("POST", "/console/project/whole"),
     }
 )
 """What the console's cookie may call: literal pairs, for the reason of :data:`COMPANION_ROUTES`.
@@ -197,7 +225,8 @@ that every milestone adding a capacity adds its view (STATO 5.10). Those of
 ``/console/browser`` are the sixth (M13.9, ADR 0063 §10): ELA's browser with the user's accounts
 and the vault — what they are, the window turned on and off, the window where the user signs in
 by hand, that browser ended, and the vault closed. Never opened: a key is not pasted into a
-page."""
+page. Those of ``/console/projects`` and ``/console/project`` are the seventh (M14.7, ADR 0084 §9):
+what ELA works on by itself, its question, and what the user says of it."""
 CONSOLE_CODE_ROUTES: Final = frozenset({("POST", "/console/enroll")})
 """The one route a console's code opens, and the one route where a **form** carries it."""
 CONSOLE_COOKIE: Final = "ela_console"
@@ -600,6 +629,7 @@ def identity_middleware(ela: Ela) -> Callable[[Request, Call], Awaitable[Respons
             if route in NODE_ROUTES | CODE_ROUTES:
                 return count(request, Anonymous.CORE_ON_A_NODE_ROUTE)
             request.state.identity = Identity(Kind.CORE)
+            ela.seen.at = ela.clock.now()
             return await call_next(request)
         claimed, separator, secret = credential.partition(SEPARATOR)
         if separator:
@@ -723,6 +753,7 @@ async def _from_the_cookie(
         privacy=_ceiling(surface, device.privacy, request),
     )
     await ela.devices.contacted(device_id)
+    ela.seen.at = ela.clock.now()
     return await call_next(request)
 
 

@@ -123,7 +123,7 @@ async def test_the_creation_saves_the_policy_and_writes_who_created_it(
     by_capability = {one["capability"]: one for one in listed["admitting"]}
     # The two sessions, each a capability of its own — a policy of one is not the other's —, since
     # M13.14 the three HIGH that declare their terms (ADR 0068), and since M13.15 the login and the
-    # four files from the browser (ADR 0071).
+    # four files from the browser (ADR 0071). Since M14.7 the two that write on GitHub (ADR 0085).
     assert set(by_capability) == {
         "browser.guided",
         "browser.guided_as_you",
@@ -135,7 +135,10 @@ async def test_the_creation_saves_the_policy_and_writes_who_created_it(
         "browser.download_as_you",
         "browser.upload",
         "browser.upload_as_you",
+        "github.push",
+        "github.pull_request",
     }
+    assert by_capability["github.push"]["on_the_core"] is True
     assert by_capability["fs.write"]["risk"] == "HIGH"
     assert by_capability["fs.write"]["on_the_core"] is True
     assert by_capability["browser.act"]["on_the_core"] is False

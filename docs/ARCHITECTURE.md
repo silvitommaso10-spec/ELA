@@ -144,7 +144,7 @@ due cose: prima ciò che è vero, poi ciò che era permesso.
 |---|---|
 | `ela.api` | `fastapi`, `uvicorn` |
 | `ela.cli` | `httpx`, `typer` |
-| `ela.infrastructure` | `sqlalchemy` |
+| `ela.infrastructure` | `httpx`, `sqlalchemy` |
 | `ela.node` | `httpx` |
 | `ela.providers` | `anthropic`, `httpx` |
 

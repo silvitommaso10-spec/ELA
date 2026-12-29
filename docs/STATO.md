@@ -181,11 +181,13 @@ le dà, e una fase senza nome è una fase che non ha ancora consegnato una miles
 | 14 — Il tetto, il Planner, e il modello che guarda e decide | `M14.1c` | Implementata | Il caso peggiore senza prezzo: un ramo e un rifiuto che nessun produttore raggiunge |
 | 14 — Il tetto, il Planner, e il modello che guarda e decide | `M14.2` | Implementata | Il Planner: ELA scrive i piani da sola |
 | 14 — Il tetto, il Planner, e il modello che guarda e decide | `M14.3` | Implementata | Il browser guidato dal modello: da una frase, il modello guarda la pagina e sceglie il gesto dopo |
+| 14 — Il tetto, il Planner, e il modello che guarda e decide | `M14.3b` | Implementata | «La sessione è chiusa» non può fallire in produzione |
+| 14 — Il tetto, il Planner, e il modello che guarda e decide | `M14.3c` | Implementata | Gli errori di Claude Code di una sessione guidata finiscono sul terminale di ELA |
 | 14 — Il tetto, il Planner, e il modello che guarda e decide | `M14.4` | Proposta | Il computer guidato dal modello: lo schermo, con il meccanismo di M14.3 |
 | 14 — Il tetto, il Planner, e il modello che guarda e decide | `M14.5` | Proposta | Il contesto nel Planner: che cosa ELA sa della giornata, nel prompt che scrive un piano |
 | 14 — Il tetto, il Planner, e il modello che guarda e decide | `M14.6` | Implementata | Haiku 5.5 nel listino: due fasce di prezzo, il caso peggiore che le conosce, e il profilo economico al modello nuovo |
 | 14 — Il tetto, il Planner, e il modello che guarda e decide | `M14.6b` | Implementata | Haiku 4.5 esce dal listino: il modello che nessun profilo nomina, e le due prove che poggiano solo su di lui |
-| 14 — Il tetto, il Planner, e il modello che guarda e decide | `M14.7` | Proposta | Il lavoro su un progetto: una sessione di Claude Code in un worktree, e il diff che si approva prima del branch |
+| 14 — Il tetto, il Planner, e il modello che guarda e decide | `M14.7` | Implementata | Il lavoro su un progetto: una sessione di Claude Code in un worktree, e il diff che si approva prima del branch |
 | 14 — Il tetto, il Planner, e il modello che guarda e decide | `M14.8` | In corso | ELA passa a Opus 5.6 e Sonnet 5.6 |
 | 15 — *senza nome* | `M15.2` | Proposta | Le skill: un lavoro già riuscito, salvato con il suo verifier, da cui il Planner riparte |
 | 15 — *senza nome* | `M15.3` | Proposta | ELA conosce il nome di chi la usa |
@@ -208,14 +210,14 @@ dimensione del sistema oggi, non la dimensione che aveva quando qualcuno l'ha an
 
 | Che cosa | Quanti | Contati leggendo |
 |---|---|---|
-| ADR scritti | **84** | `docs/adr/NNNN-*.md` |
-| Milestone | **128, di cui 103 non più `Proposta`** | la riga `- **Stato:**` di ogni documento |
-| Regole di architettura | **77** | `RULES` in `tests/architecture/` |
+| ADR scritti | **87** | `docs/adr/NNNN-*.md` |
+| Milestone | **130, di cui 106 non più `Proposta`** | la riga `- **Stato:**` di ogni documento |
+| Regole di architettura | **82** | `RULES` in `tests/architecture/` |
 | Contratti import-linter | **16** | `pyproject.toml` |
-| Port | **36** | i `Protocol` di `src/ela/ports.py` |
-| Capability di produzione | **22** | `production_catalogue()` |
-| Rotte dell'API | **72** | i `router` di `ela.api` |
-| Comandi della CLI | **40** | l'albero Typer di `ela.cli` |
+| Port | **41** | i `Protocol` di `src/ela/ports.py` |
+| Capability di produzione | **28** | `production_catalogue()` |
+| Rotte dell'API | **122** | i `router` di `ela.api` |
+| Comandi della CLI | **61** | l'albero Typer di `ela.cli` |
 | Vincoli dichiarati negli ADR | **200** | le sezioni «Vincoli dichiarati» |
 
 <!-- fine del blocco generato: i numeri -->
@@ -525,6 +527,13 @@ fa mai ELA. La posizione è nella fila della 5.10, dopo M13.11 e prima di M13.5.
 lasciato `terminal.run` fuori dalle policy, fino a [M13.16](milestones/M13.16.md): un push con il terminale chiede ogni
 volta.
 
+***Annotato il 2026-12-24*** (la SPEC di [M14.7](milestones/M14.7.md), decisioni 4, 7 e 28; niente è ancora codice): **per il coding due delle tre
+condizioni si rileggono**, con le parole di Tommaso del 24 dicembre — «mi consulta solo in caso di problemi», «se tutto va bene me lo dice mi
+dice cosa aha fatto ma continua con il lavoro». La **prima** è intatta. La **seconda**: dentro un recinto del sistema operativo la sessione
+lavora libera, e **ogni effetto fuori dal recinto è un'esecuzione dell'executor, con il Guardian**. La **terza**: ciò che si approva sono
+l'obiettivo e la roadmap prima, e il diff intero alla fine; fino a quel sì il lavoro sta su un branch di ELA, e nessun branch di Tommaso cambia.
+E «worktree» si legge **«un clone separato»**: un worktree lascerebbe alla sessione il repository di Tommaso, misurato.
+
 ### 5.8 Come si paga una sessione
 
 Il modo di pagamento **non è una variabile di configurazione: deriva dalla cartella su cui la
@@ -541,6 +550,12 @@ che si spegne cambiando una riga.
 confronta con quella approvata; **se è cambiata, chiede di nuovo**. E la ricevuta vale in tutti e
 due i modi: la sessione dichiara comunque il costo, quindi l'audit registra la spesa anche quando
 non è a consumo.
+
+***Annotato il 2026-12-24*** (la SPEC di [M14.7](milestones/M14.7.md), decisioni 9–11; niente è ancora codice): per il lavoro su un progetto **il
+secondo modo non c'è**. Una sessione che non può partire sull'abbonamento si ferma e lo dice, e non passa mai alla chiave; una cartella arrivata
+da fuori è rifiutata; una configurazione cambiata fa rifare la domanda. E la ragione qui sopra è più stretta di com'è scritta: lanciata con le
+opzioni di ELA, la sessione **non** carica gli hook, i server MCP né il `CLAUDE.md` della cartella — misurato con la 2.1.294 —, e il confronto
+resta come seconda difesa.
 
 ### 5.9 Il tetto di spesa
 
@@ -576,6 +591,8 @@ un gateway di ELA** che la pesa sulla prenotazione — speso nella sessione, in 
 Mac; la sessione non vede mai la chiave. La regola 65 trova chi spende leggendo l'albero. ***Annotato il
 2026-10-09***: **provato** con la prova a mano di M14.3, passata a `f58a6cb`: cinque sessioni a 1,10 $ di costo massimo,
 0,0032935 $ di spesa vera, ogni prenotazione chiusa con il suo costo, e la fascia bassa di Haiku 5.5 uguale al libro.
+***Annotato il 2026-12-24*** (la SPEC di M14.7, decisione 11): **una sessione sull'abbonamento non è di questa sezione**. Non ha una
+chiave, un gateway né una prenotazione, e non ha un tetto; il costo che dichiara va nell'audit e non nel libro del mese.
 
 ### 5.10 Il design è una fase, non una rifinitura
 
@@ -1313,7 +1330,8 @@ dopo M13.11 e prima di M13.5, quindi prima di M14.4; **M14.6b** sta fuori dalla 
   M13.14 che lo copra; il merge su `main` non lo fa mai ELA; chi paga lo decide la cartella (5.8); sul repository di ELA
   stessa nessuna policy copre ciò che tocca il suo sistema di sicurezza (5.14). È lavoro agentico (5.7). **Dopo M13.11,
   prima di M13.5** ([`milestones/M14.7.md`](milestones/M14.7.md)). ***Annotato il 2026-11-13***: M13.14 ha lasciato
-  `terminal.run` fuori dalle policy, fino a M13.16 (5.7).
+  `terminal.run` fuori dalle policy, fino a M13.16 (5.7). ***Annotato il 2026-12-24***: la sua SPEC rilegge apertamente
+  «worktree», «prima che tocchi il branch» e il perimetro, che ora comprende la nascita del progetto (5.7 e 5.8).
 - **M14.6b — Haiku 4.5 esce dal listino** (§25, §30). **Registrata il 2026-11-02** (decisione 5): nessun profilo lo
   nomina da M14.6, dal 2026-11-01 il libro del mese non ha prenotazioni di ottobre, e la data di ritiro della sua pagina è
   passata. **Fuori dalla fila**, con una condizione: si fa prima della prossima rilettura del listino, **entro il
@@ -1406,6 +1424,8 @@ suoi confini e una fine. È la forma che la 5.11 dà alle `MEDIUM` — «mai abb
   `terminal.run`**, il cui scope sono i programmi e non i file, e la cui sola difesa è il sì a ogni uso: **resta fuori
   dalle policy** finché la SPEC di M13.14 non dimostra un confine che tenga il sistema di sicurezza fuori dalla sua
   portata (risposta 8 del 2026-11-02). Il dettaglio è in M13.14, nella sezione «(d)». Vale anche per M14.7, sul repository di ELA.
+  ***Annotato il 2026-12-24***: la SPEC di M14.7 è più stretta — il repository di ELA, e ogni sua copia, è **rifiutato** come progetto; lo apre
+  M16.1.
   ***Annotato il 2026-11-13***: da M13.14 una policy raggiunge una `HIGH`, e ciò che tiene (d) è in ADR 0068 — i posti
   protetti di §7, a ogni scrittura, e `terminal.run` fuori dalle policy fino a [M13.16](milestones/M13.16.md) —, con le
   tre strade che una policy non chiude, dichiarate lì: il limite è vero quanto le cartelle e i siti scelti.

@@ -25,6 +25,8 @@ from tests.docs.guided_ports import (
     ACCOUNT_PORTS,
     FILE_CAPABILITIES,
     GUIDED_PORTS,
+    PROJECT_CAPABILITIES,
+    PROJECT_PORTS,
     STEPS_PORTS,
 )
 from tests.docs.node_additions import added_members as node_members
@@ -34,9 +36,11 @@ from tests.docs.test_adr_composition import coded_routes, routes_after_0056
 from tests.docs.test_adr_filesystem import verifiers_today
 from tests.docs.test_adr_placement import _rules_up_to
 
-AFTER_0052 = frozenset({"browser.guided"}) | ACCOUNT_CAPABILITIES | FILE_CAPABILITIES
-"""What ADR 0060 added after this one, ADR 0063 after that, and ADR 0066 after that: each pinned
-by its own test."""
+AFTER_0052 = (
+    frozenset({"browser.guided"}) | ACCOUNT_CAPABILITIES | FILE_CAPABILITIES | PROJECT_CAPABILITIES
+)
+"""What ADR 0060 added after this one, ADR 0063 after that, ADR 0066 after that, and ADR 0084 and
+ADR 0085 after that: each pinned by its own test."""
 
 ROOT = Path(__file__).resolve().parents[2]
 ADR_PATH = ROOT / "docs" / "adr" / "0052-browser.md"
@@ -93,6 +97,7 @@ def test_the_conseguenze_count_the_rules_the_ports_and_the_routes_of_today() -> 
         *GUIDED_PORTS,
         *ACCOUNT_PORTS,
         *STEPS_PORTS,
+        *PROJECT_PORTS,
     }  # ADR 0054, ADR 0060 and ADR 0063
     assert len(tuple(p for p in port_protocols() if p.__name__ not in later)) == 29
     assert "**quarantanove**" in text

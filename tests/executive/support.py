@@ -616,9 +616,11 @@ def world(
     beat: LocalBeat | None = None,
     carried: frozenset[CapabilityId] = frozenset(),
     pages: bool = False,
+    clock: FakeClock | None = None,
+    ids: FakeIdGenerator | None = None,
     **executor_options: Any,
 ) -> World:
-    clock, ids = FakeClock(), FakeIdGenerator()
+    clock, ids = clock or FakeClock(), ids or FakeIdGenerator()
     audit = FakeAuditLog() if audit is None else audit
     repository = FakeTaskRepository() if repository is None else repository
     authorizations = FakeAuthorizationStore() if store is None else store

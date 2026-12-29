@@ -15,6 +15,7 @@ from pathlib import Path
 from ela.testing.fakes import (
     FakeAuditLog,
     FakeModelRouter,
+    FakeProjectWork,
 )
 from ela.tools import (
     CaptureSettings,
@@ -103,6 +104,9 @@ def test_the_conseguenze_count_the_rules_and_the_capabilities_of_today() -> None
                 ADR_PATH.with_name("0060-guided-browser.md"),
                 ADR_PATH.with_name("0063-browser-with-your-accounts.md"),
                 ADR_PATH.with_name("0065-browser-steps.md"),
+                ADR_PATH.with_name("0083-a-session-works-on-a-project.md"),
+                ADR_PATH.with_name("0084-a-project-from-a-sentence-to-its-last-stage.md"),
+                ADR_PATH.with_name("0085-the-work-goes-to-github.md"),
             )
         )
         == 25
@@ -138,6 +142,7 @@ def test_the_verifier_table_says_what_each_verifier_declared_when_it_was_written
         browser_seconds=SECONDS,
         gestures=a_room(),
         sessions=a_session(),
+        projects=FakeProjectWork(),
         audit=FakeAuditLog(),
         accounts=an_account_browser(),
         protected={},

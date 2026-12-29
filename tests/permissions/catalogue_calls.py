@@ -9,8 +9,15 @@ are the catalogue's ids, so a capability added tomorrow cannot be left out of th
 from __future__ import annotations
 
 from typing import Any, Final
+from uuid import UUID
 
-from ela.permissions import DEFAULT_NOTES_SCOPE, CapabilityRegistry, production_catalogue
+from ela.domain import ProjectId
+from ela.permissions import (
+    DEFAULT_NOTES_SCOPE,
+    CapabilityRegistry,
+    github_place,
+    production_catalogue,
+)
 from tests.permissions.policy_support import MODEL
 
 SITE: Final = "httpbin.org"
@@ -53,6 +60,13 @@ _UPLOAD: Final = {
     "purpose": "la prova",
 }
 
+_LEG: Final = {"project": "0c10e830-1f75-4a97-9d94-405d2c5f1ec5"}
+
+_THERE = github_place(
+    ProjectId(UUID("0c10e830-1f75-4a97-9d94-405d2c5f1ec5")),
+    "me/page",
+    "ela/0c10e830-1f75-4a97-9d94-405d2c5f1ec5",
+)
 CALLS: Final[dict[str, dict[str, Any]]] = {
     "core.echo": {"message": "ciao"},
     "workspace.write_note": {"path": f"{DEFAULT_NOTES_SCOPE}/a.md", "body": "x"},
@@ -91,4 +105,10 @@ CALLS: Final[dict[str, dict[str, Any]]] = {
     "browser.download_as_you": _DOWNLOAD,
     "browser.upload": _UPLOAD,
     "browser.upload_as_you": _UPLOAD,
+    "project.plan": {"phrase": "una pagina con gli orari"},
+    "project.work": _LEG,
+    "project.check": _LEG,
+    "github.push": _THERE,
+    "github.pull_request": _THERE,
+    "github.checks": _THERE,
 }

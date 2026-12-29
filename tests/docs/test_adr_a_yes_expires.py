@@ -20,6 +20,7 @@ from ela.permissions import (
     DEFAULT_AUTHORIZATION_TTL,
     DEFAULT_DECISION_TTL,
     authorization_from_approval,
+    end_of_a_yes,
 )
 from ela.permissions import expired_yes as sentence
 from ela.ports import GUIDED_ROUTE_CHANGED
@@ -87,7 +88,8 @@ def test_the_length_of_a_yes_is_counted_from_its_answer_and_no_check_was_added()
     source = inspect.getsource(authorization_from_approval)
 
     assert "`expires_at = approval.responded_at + ttl`" in said
-    assert "expires_at=approval.responded_at + ttl" in source
+    assert "expires_at=end_of_a_yes(approval.responded_at, ttl)" in source
+    assert end_of_a_yes(LATER, DEFAULT_AUTHORIZATION_TTL) == LATER + DEFAULT_AUTHORIZATION_TTL
     assert "Non c'è un controllo nuovo in `CHECKS`" in said
     assert len(CHECKS) == 8, "ADR 0012 §2: eight checks, in order"
 

@@ -277,6 +277,9 @@ async def test_a_database_left_before_a_new_column_stops_ela_naming_it(
 
     message = str(raised.value)
     assert "tasks.finished_at" in message
+    assert (
+        "the tables project_events, projects, questions and the columns " in message
+    )  # both kinds
     assert "alembic upgrade head" in message
 
 

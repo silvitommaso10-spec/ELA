@@ -63,6 +63,7 @@ def _composition(payload: dict[str, Any]) -> list[tuple[str, Any]]:
         ("default profile", payload["default_profile"]),
         ("capabilities", payload["capabilities"]),
         ("tools", payload["tools"]),
+        ("projects", _projects(payload["no_projects"])),
         ("devices", payload["devices"]),
         ("tools missing from the row", payload["undeclared_tools"]),
         ("tasks", payload["tasks"]),
@@ -77,6 +78,13 @@ def _composition(payload: dict[str, Any]) -> list[tuple[str, Any]]:
             f"{recovered['expired']} expired",
         ),
     ]
+
+
+def _projects(why: str | None) -> str:
+    """Whether a session can work on a project on this machine at all."""
+    if why is None:
+        return "their sessions have a fence here"
+    return f"none can be worked on here, {why}"
 
 
 def _files(files: dict[str, Any]) -> list[tuple[str, Any]]:
@@ -199,6 +207,7 @@ QUESTION_FIELDS: Final[frozenset[str]] = frozenset(
         "looks",
         "sends",
         "why",
+        "beyond",
     }
 )
 """Every field of the question this surface shows, declared here so it can be checked.
@@ -287,12 +296,14 @@ def _rows(one: Mapping[str, Any]) -> list[tuple[str, Any]]:
         ("capability", one["capability_id"]),
         ("what", one.get("description") or None),
         ("risk", one.get("risk")),
-        ("may go", one.get("max_privacy")),
+        # Of what would go to GitHub, the question itself says where (M14.7, ADR 0085 §2).
+        *([("may go", one.get("max_privacy"))] if one.get("beyond") is None else []),
         ("question expires", one.get("expires_at")),
         ("grant if you say yes", _terms(one.get("grant_uses"), one.get("grant_seconds"))),
         ("worst case", one.get("worst_case") or None),
         ("left this month", one.get("left") or None),
         ("why I ask", None if one.get("why") is None else "; ".join(one["why"])),
+        ("no policy is enough", one.get("beyond") or None),
         ("sentence", _seen(one.get("phrase"))),
         ("sites", None if sites is None else listed(sites)),
         ("model", one.get("model") or None),
@@ -380,11 +391,13 @@ SESSION_ROWS: Final[frozenset[str]] = frozenset(
 4): the sentence, the sites, the model, the most it may spend, the looks and what leaves the
 machine — absent, not dashed, for every other. The duration is the row ``timeout``."""
 
-POLICY_ROWS: Final[frozenset[str]] = frozenset({"why I ask"})
-"""The row of a question about a capability a policy of §59 can cover (M13.12, ADR 0062; decision
-8) — why ELA asks, policy by policy —, and of any question that came back because the yes its step
-was given has expired (M4.3b, ADR 0090 §2), which says so first; absent, not dashed, for every
-other. Beside the cost of a yes: what a policy of yours would have needed to cover it."""
+POLICY_ROWS: Final[frozenset[str]] = frozenset({"why I ask", "no policy is enough"})
+"""The rows that say why ELA asks; absent, not dashed, for every question that has nothing to say.
+``why I ask`` is of a question about a capability a policy of §59 can cover (M13.12, ADR 0062;
+decision 8) — why ELA asks, policy by policy —, and of any question that came back because the yes
+its step was given has expired (M4.3b, ADR 0090 §2), which says so first. Beside the cost of a yes:
+what a policy of yours would have needed to cover it. ``no policy is enough`` says why none would,
+for what goes to GitHub (M14.7, ADR 0085 §4)."""
 
 TARGET: Final = "target"
 """The row of a target whose question does not say what its tool calls it (M13.2 dec. 12)."""

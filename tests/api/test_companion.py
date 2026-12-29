@@ -14,6 +14,7 @@ import re
 import uuid
 from collections.abc import AsyncIterator
 from datetime import UTC, datetime, timedelta
+from types import SimpleNamespace
 from typing import Any
 
 import pytest
@@ -50,6 +51,7 @@ from ela.domain import (
     TaskState,
 )
 from ela.executive import UNSEEN
+from ela.executive.standing import State
 from ela.permissions import SINGLE_USE
 from ela.ports import EnrollmentExpiredError
 from ela.tasks.ending import REASONED
@@ -481,10 +483,20 @@ def test_the_presence_is_the_three_states_in_their_order() -> None:
     waiting = (object(),)
     executing = (_task(TaskState.EXECUTING),)
 
-    assert presence(waiting, executing) == WAITING_APPROVAL  # type: ignore[arg-type]
-    assert presence((), executing) == WORKING
-    assert presence((), (_task(TaskState.QUEUED),)) == IDLE
-    assert presence((), ()) == IDLE
+    assert presence(waiting, executing, ()) == WAITING_APPROVAL  # type: ignore[arg-type]
+    assert presence((), executing, ()) == WORKING
+    assert presence((), (_task(TaskState.QUEUED),), ()) == IDLE
+    assert presence((), (), ()) == IDLE
+
+
+def test_a_project_that_waits_for_the_user_is_a_question_that_waits() -> None:
+    """M14.7, ADR 0084 §9: and only one that waits for them; the others have a leg that works, or
+    nothing that is theirs to give."""
+    executing = (_task(TaskState.EXECUTING),)
+    for state in State:
+        waits = state is State.WAITS_FOR_YOU
+        projects: Any = (SimpleNamespace(state=state),)
+        assert presence((), executing, projects) == (WAITING_APPROVAL if waits else WORKING)
 
 
 def _task(state: TaskState) -> Any:

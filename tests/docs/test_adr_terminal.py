@@ -26,6 +26,8 @@ from tests.docs.guided_ports import (
     ACCOUNT_PORTS,
     FILE_CAPABILITIES,
     GUIDED_PORTS,
+    PROJECT_CAPABILITIES,
+    PROJECT_PORTS,
     STEPS_PORTS,
 )
 from tests.docs.test_adr_composition import coded_routes, routes_after_0048
@@ -65,6 +67,7 @@ AFTER_0047 = (
     frozenset({"browser.read", "browser.act", "browser.guided"})
     | ACCOUNT_CAPABILITIES
     | FILE_CAPABILITIES
+    | PROJECT_CAPABILITIES
 )
 """What ADR 0052 added, and the ADRs after it, each pinning itself: this ADR keeps the totals it
 saw."""
@@ -98,6 +101,7 @@ def test_the_conseguenze_count_the_rules_the_ports_and_the_routes_of_today() -> 
         *GUIDED_PORTS,
         *ACCOUNT_PORTS,
         *STEPS_PORTS,
+        *PROJECT_PORTS,
     }  # and ADR 0063
     assert len(tuple(p for p in port_protocols() if p.__name__ not in later)) == 27
     assert "CommandLauncher" in {port.__name__ for port in port_protocols()}

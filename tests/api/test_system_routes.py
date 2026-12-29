@@ -24,8 +24,15 @@ from ela.api import create_app
 from ela.api.tasks import PLAN_IS_TEMPORARY
 from ela.composition import Ela
 from ela.devices.local import LOCAL_DEVICE_ID
-from ela.domain import DeviceId, TaskState
-from ela.ports import TaskRepository
+from ela.domain import (
+    DeviceId,
+    ErrorMetadata,
+    TaskState,
+)
+from ela.ports import (
+    NO_FENCE,
+    TaskRepository,
+)
 from ela.providers.anthropic import PROVIDER_NAME
 from ela.routing import DEFAULT_ROUTES
 from tests.api.support import AUTHORIZED, BASE, BrokenRepository, echo_plan, queued
@@ -118,6 +125,20 @@ async def test_diagnostics_compares_against_the_row_of_local_and_no_other(
 
     assert body["undeclared_tools"] == []
     assert set(body["devices"]) == {"local", "somebody-else"}
+
+
+@pytest.mark.parametrize("why", [None, "this machine has no fence"])
+async def test_diagnostics_says_why_no_project_can_be_worked_on(ela: Ela, why: str | None) -> None:
+    """Without a fence no project begins, and here is where it is seen before one is asked for
+    (decision 113)."""
+    wrong = None if why is None else ErrorMetadata(code=NO_FENCE, message=why)
+    app = create_app(dataclasses.replace(ela, no_projects=wrong))
+    async with (
+        app.router.lifespan_context(app),
+        AsyncClient(transport=ASGITransport(app=app), base_url=BASE, headers=AUTHORIZED) as client,
+    ):
+        said = (await client.get("/diagnostics")).json()["no_projects"]
+    assert said == (None if why is None else f"project.no_fence: {why}")
 
 
 async def test_diagnostics_counts_what_ela_is_holding(client: AsyncClient) -> None:

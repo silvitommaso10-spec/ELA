@@ -12,7 +12,7 @@ from __future__ import annotations
 from collections.abc import Mapping
 from typing import Any, cast
 
-from sqlalchemy import CursorResult, func, select, update
+from sqlalchemy import ColumnElement, CursorResult, func, or_, select, update
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncEngine, AsyncSession
 
@@ -49,6 +49,14 @@ async def _require_task(session: AsyncSession, task_id: TaskId) -> None:
 async def _require_parent(session: AsyncSession, task: Task) -> None:
     if task.parent_id is not None:
         await _require_task(session, task.parent_id)
+
+
+def _apart_from(tasks: frozenset[TaskId]) -> tuple[ColumnElement[bool], ...]:
+    """Neither these tasks nor their children (M14.7, ADR 0084 §9); nothing to add for none."""
+    if not tasks:
+        return ()
+    child_of_none = or_(TaskRow.parent_id.is_(None), TaskRow.parent_id.not_in(tasks))
+    return TaskRow.id.not_in(tasks), child_of_none
 
 
 class SqlTaskRepository:
@@ -107,7 +115,9 @@ class SqlTaskRepository:
             rows = await session.scalars(query)
             return tuple(row_to_task(row) for row in rows)
 
-    async def count(self, *, states: frozenset[TaskState] | None = None) -> Mapping[TaskState, int]:
+    async def count(
+        self, *, states: frozenset[TaskState] | None = None, apart: frozenset[TaskId] = frozenset()
+    ) -> Mapping[TaskState, int]:
         """``GROUP BY state``: the database counts, and no row travels (M8.3, ADR 0025 §2).
 
         A state with no task produces no group, which is exactly the contract — one entry per
@@ -118,11 +128,18 @@ class SqlTaskRepository:
         query = select(TaskRow.state, func.count()).group_by(TaskRow.state)
         if states is not None:
             query = query.where(TaskRow.state.in_([state.value for state in states]))
+        query = query.where(*_apart_from(apart))
         async with self._sessions() as session:
             rows = await session.execute(query)
             return {TaskState(state): total for state, total in rows.all()}
 
-    async def finished(self, *, states: frozenset[TaskState], limit: int) -> tuple[Task, ...]:
+    async def finished(
+        self,
+        *,
+        states: frozenset[TaskState],
+        limit: int,
+        apart: frozenset[TaskId] = frozenset(),
+    ) -> tuple[Task, ...]:
         """``ORDER BY finished_at DESC NULLS LAST, seq DESC``: the database sorts (M17.2b).
 
         SQLite already puts ``NULL`` last in a descending order; the query says it anyway, because
@@ -135,7 +152,7 @@ class SqlTaskRepository:
             return ()
         query = (
             select(TaskRow)
-            .where(TaskRow.state.in_([state.value for state in states]))
+            .where(TaskRow.state.in_([state.value for state in states]), *_apart_from(apart))
             .order_by(TaskRow.finished_at.desc().nulls_last(), TaskRow.seq.desc())
             .limit(limit)
         )

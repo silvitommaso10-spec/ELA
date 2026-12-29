@@ -61,7 +61,7 @@ from tests.composition.support import TOKEN
 OTHER = "y" * 40
 
 
-def test_the_application_serves_the_seventy_two_routes_of_the_adrs_and_its_schema(
+def test_the_application_serves_the_routes_of_the_adrs_and_its_schema(
     app: FastAPI,
 ) -> None:
     """Twelve routes (ADR 0023 §6), the two of ADR 0024 §5, the one of ADR 0025 §4, the one of
@@ -71,8 +71,11 @@ def test_the_application_serves_the_seventy_two_routes_of_the_adrs_and_its_schem
     (``GET /spend``, M14.1), the one of ADR 0058 §8 (``POST /tasks/{task_id}/planning``,
     M14.2) and the one of ADR 0060 (``POST /sessions/{session}/v1/messages``, the gateway of a
     guided session, M14.3), the eight of ADR 0062 (the four of ``/policies`` and the four of
-    ``/console/policies``, M13.12) and the twelve of ADR 0063 (the vault's, the browser's and
-    those of ``/console/browser``, M13.9), plus ``/openapi.json``,
+    ``/console/policies``, M13.12), the twelve of ADR 0063 (the vault's, the browser's and
+    those of ``/console/browser``, M13.9) the two of ADR 0083 §9 (``/questions``, M14.7) and
+    the ones of ADR 0084 (the thirteen of ``/projects``, §7, and those of the pages of the
+    projects, §9, M14.7) and the six of ADR 0085 (three of ``/projects`` and three of their pages:
+    the repository and the yes to the whole diff, M14.7), plus ``/openapi.json``,
     which the loop below proves is behind the token like everything else — the schema of the API
     is not a page, and the pages of a surface are not in it: a browser cannot send a header,
     and what reaches them is a cookie."""
@@ -93,7 +96,14 @@ def test_the_application_serves_the_seventy_two_routes_of_the_adrs_and_its_schem
     assert ("POST", "/browser/close") in paths
     assert ("GET", "/console/browser") in paths
     assert ("POST", "/console/browser/close") in paths
-    assert len(paths) == 73
+    assert ("GET", "/questions") in paths
+    assert ("POST", "/questions/{question_id}/answer") in paths
+    assert ("POST", "/projects") in paths
+    assert ("POST", "/projects/{project}/yes") in paths
+    assert ("GET", "/console/project") in paths
+    assert ("POST", "/projects/{project}/repository") in paths
+    assert ("POST", "/console/project/whole") in paths
+    assert len(paths) == 123
     assert not {path for _, path in paths} & {"/docs", "/redoc"}
 
 

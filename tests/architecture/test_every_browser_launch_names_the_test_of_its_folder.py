@@ -13,7 +13,9 @@ The folders, launch by launch: the profile of ELA (``launch_persistent_context``
 ``user_data_dir``); the window of the login on a Windows node and on the Mac (``--user-data-dir`` of
 ELA's folder, first); the empty browser (``launch``) — **Playwright's temporary profile**, a folder
 it makes for the launch in TEMP and takes away at the close (ELA takes it away after a kill), never
-the profile of whoever uses the machine; it holds because ELA never passes ``ignore_default_args``.
+the profile of whoever uses the machine; it holds because ELA never passes ``ignore_default_args``;
+the browser of the pictures of a project (M14.7), the one browser among what runs in a fence, on a
+folder of ELA's for those pictures, which the fence makes the only one it writes in.
 """
 
 from __future__ import annotations
@@ -53,6 +55,12 @@ FOLDER_HELD_BY: Final[Mapping[Launch, str]] = {
         "launch",
     ): "tests/infrastructure/machine/test_browser.py::"
     "test_a_browser_that_does_not_close_is_killed_when_the_grace_is_over",
+    (
+        "infrastructure/machine/fences/starter.py",
+        "FencedLauncher._start",
+        "subprocess_exec",
+    ): "tests/infrastructure/machine/fences/test_pictures.py::"
+    "test_the_browser_starts_on_a_folder_of_the_pictures_and_on_no_other",
 }
 """The launches that start a browser, each with the test that asserts its folder."""
 
@@ -65,16 +73,22 @@ NO_BROWSER: Final[frozenset[Launch]] = frozenset(
             "ClaudeAgentSession._is_the_binary",
             "create_subprocess_exec",
         ),
+        ("infrastructure/machine/agent.py", "_started_at", "create_subprocess_exec"),
         ("infrastructure/machine/browser.py", "PlaywrightBrowser._driver", "async_playwright"),
         ("infrastructure/machine/browser.py", "_processes", "create_subprocess_exec"),
         ("infrastructure/machine/browser.py", "_profiles", "create_subprocess_exec"),
         ("infrastructure/machine/darwin.py", "_start", "subprocess_exec"),
+        ("infrastructure/machine/fences/awake.py", "awake", "create_subprocess_exec"),
+        ("infrastructure/machine/fences/ears.py", "listeners", "create_subprocess_exec"),
+        ("infrastructure/machine/fences/login.py", "log_in", "create_subprocess_exec"),
+        ("infrastructure/machine/fences/login.py", "log_out", "create_subprocess_exec"),
+        ("infrastructure/machine/fences/way_out.py", "way_out", "create_subprocess_exec"),
         ("infrastructure/machine/launcher.py", "ProcessGroupLauncher.run", "subprocess_exec"),
         ("infrastructure/machine/vault.py", "BitwardenVault._run", "create_subprocess_exec"),
     }
 )
 """The launches that start no browser: ``ps``, the agent's binary, the driver, the machine's own
-commands, the terminal, ``bw``."""
+commands, the terminal and ``bw``."""
 
 FOLDER_WORDS: Final = ("user-data-dir", "playwright_chromiumdev_profile")
 

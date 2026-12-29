@@ -26,6 +26,8 @@ PACKAGE = Path(__file__).resolve().parents[2] / "src" / "ela"
 SURFACES = (
     PACKAGE / "cli" / "system.py",
     PACKAGE / "cli" / "tasks.py",
+    PACKAGE / "cli" / "projects.py",
+    PACKAGE / "cli" / "questions.py",
     PACKAGE / "api" / "console.py",
     PACKAGE / "api" / "companion.py",
 )
