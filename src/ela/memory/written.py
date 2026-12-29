@@ -13,7 +13,7 @@ from __future__ import annotations
 import codecs
 import re
 import unicodedata
-from collections.abc import Iterator
+from collections.abc import Iterable, Iterator
 from dataclasses import dataclass, replace
 from datetime import date
 from itertools import pairwise, product
@@ -32,10 +32,12 @@ __all__ = [
     "Strange",
     "block",
     "first_line",
+    "id_at_the_end",
     "is_a_phrase",
     "read",
     "told_line",
     "whole",
+    "words_line",
 ]
 
 PHRASE_MOST: Final = 240
@@ -279,6 +281,14 @@ def whole(broken: Strange) -> Iterator[Entry]:
                 yield replace(entry, raw=broken.raw, line=broken.line)
 
 
+def id_at_the_end(raw: str) -> str | None:
+    """The id in the last two lines of a block, where they are the two ELA writes under a phrase."""
+    match read(f"- .\n{''.join(_lines(raw)[-2:])}").parts:
+        case (Entry(told=Told(), id=one),):
+            return one
+    return None
+
+
 def _told(line: str) -> Told | str | None:
     """The second line; a reason when it is one and is wrong, ``None`` when it is another line."""
     said, seen = _SAID.fullmatch(line), _READ.fullmatch(line)
@@ -329,9 +339,14 @@ def told_line(told: Told) -> str:
     return " · ".join((where, lasts, told.sure, *(("delicato",) if told.delicate else ())))
 
 
+def words_line(words: Iterable[str]) -> str:
+    """The third line of a block, without the id it ends with."""
+    return f"trovalo con: {', '.join(words)}"
+
+
 def block(memory: Memory, ending: str = "\n") -> str:
     """A memory as ELA writes it: the phrase, where it comes from, how it is found."""
-    find = f"trovalo con: {', '.join(memory.words)} · " if memory.words else ""
+    find = f"{words_line(memory.words)} · " if memory.words else ""
     return ending.join(
         (f"- {memory.phrase}", f"  {told_line(memory.told)}", f"  {find}{memory.id}", "")
     )

@@ -5,7 +5,7 @@ from __future__ import annotations
 from datetime import date
 
 import pytest
-from hypothesis import given
+from hypothesis import HealthCheck, given, settings
 from hypothesis import strategies as st
 
 from ela.memory import Lasts, Memory, Source, Sure
@@ -71,6 +71,9 @@ _words = st.text(
 """Letters, digits and signs, but for the four letters nobody sees."""
 
 
+# ``too_slow`` adds up the seconds it takes to make the first examples, and over one it fails: they
+# are of the machine and not of ELA, 0.06 on a free one, and it has failed once on a full one.
+@settings(suppress_health_check=[HealthCheck.too_slow])
 @given(
     phrase=st.lists(_words, min_size=1, max_size=10).map(" ".join).filter(is_a_phrase),
     quote=st.none() | st.lists(_words, min_size=1, max_size=10).map(" ".join),

@@ -584,10 +584,18 @@ def _lines_of(memory: Memory) -> str:
         "- Odia il finocchio.\n  una nota\n{lines}",
         "finocchio.\n{lines}  una nota\n",
         "finocchio.\n  {id}\n",
+        "  {id}\n",
         "```\nfinocchio.\n{lines}```\n",
         "finocchio.\n{lines}E anche:\n{lines_of_the_other}",
     ],
-    ids=["a point", "a note after", "one line of the two", "a box of code", "two memories"],
+    ids=[
+        "a point",
+        "a note after",
+        "one line of the two",
+        "the id alone",
+        "a box of code",
+        "two memories",
+    ],
 )
 def test_what_is_not_the_rest_of_a_phrase_is_not_told_so(world: World, written: str) -> None:
     used = world.remember("Odia il finocchio.", "Vive a Milano.")

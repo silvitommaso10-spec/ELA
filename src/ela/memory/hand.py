@@ -37,7 +37,19 @@ from ela.memory.state import (
     print_of_words,
     seal_of,
 )
-from ela.memory.written import Entry, Gap, Head, Strange, block, first_line, read, whole
+from ela.memory.written import (
+    Entry,
+    Gap,
+    Head,
+    Strange,
+    block,
+    first_line,
+    id_at_the_end,
+    read,
+    told_line,
+    whole,
+    words_line,
+)
 from ela.ports import IdGenerator
 
 __all__ = [
@@ -100,6 +112,11 @@ _ONE_THERE: Final = "; lì c'è un ricordo che ELA conosce, e intanto non è in 
 _MORE_THERE: Final = "; lì ci sono ricordi che ELA conosce, e intanto non sono in uso"
 """After the reason ELA does not use a place, where that takes a memory away from use: it is in the
 file, so it is not missing, and nothing else would say it."""
+_REST_THERE: Final = (
+    "; se è il resto di una frase spezzata, riscrivila qui intera, su una riga sola che comincia "
+    "con «- », subito sopra le righe di ELA, e togli il pezzo rimasto più su"
+)
+"""After that, where all that is wrong may be an empty line in the middle of a phrase."""
 _GONE_THERE: Final = (
     "lì c'è ancora un ricordo che hai dimenticato: ELA non lo toglie da sé, toglilo tu"
 )
@@ -772,12 +789,15 @@ class _Settling:
         told, words = entry.told, entry.words
         not_now = slot.sheet.stale or not slot.sheet.touched
         old = known.under if not_now else ()
+        half = entry.id is None and not entry.raw.endswith("\n")
         if before is not None:
+            if half:
+                told, words = self._without_a_cut_line(slot, known, before)
             if told is None or print_of_told(known.key, told) in old:
                 told = before.told
             if words is None or print_of_words(known.key, words) in old:
                 words = before.words
-        elif told is not None and print_of_told(known.key, told) in old:
+        elif told is not None and (half or print_of_told(known.key, told) in old):
             told = self._not_the_last(told, known)
         words = words or ()
         if printed == known.phrase:
@@ -797,9 +817,35 @@ class _Settling:
             told = self._rephrased(told or self._untold(known), was)
             slot.memory = Memory.of(identifier, entry.phrase, told, words)
 
+    @staticmethod
+    def _without_a_cut_line(
+        slot: _Slot, known: Known, before: Memory
+    ) -> tuple[Told | None, tuple[str, ...] | None]:
+        """What there is under a phrase **where the file ends there, with neither an end of line nor
+        the id**: an editor may still be writing it. The last line is not a correction if it is the
+        beginning of the one the memory has; nor, in an older save, if it may be the beginning of
+        one it had, and ELA has only the print of that."""
+        assert slot.entry is not None  # who calls has read it
+        told, words = slot.entry.told, slot.entry.words
+        lines = {
+            print_of_told(known.key, before.told),
+            print_of_words(known.key, before.words),
+            print_of_words(known.key, ()),  # of no line at all
+        }
+        may_be_of_before = slot.sheet.stale and not lines.issuperset(known.under)
+        if words is not None:
+            if may_be_of_before or words_line(before.words).startswith(words_line(words)):
+                words = None
+        elif told is not None and (
+            may_be_of_before or told_line(before.told).startswith(told_line(told))
+        ):
+            told = None
+        return told, words
+
     def _not_the_last(self, told: Told, known: Known) -> Told:
-        """A second line of before, when ELA has not the words of the last one: what the person had
-        changed nobody can say, and in the doubt it is delicate."""
+        """A second line of before, or of a block that may be half written, when ELA has not the
+        words of the last one: what the person had changed nobody can say, and in the doubt it is
+        delicate."""
         last = print_of_told(known.key, told) == known.told
         return told if last else replace(told, delicate=True)
 
@@ -1102,10 +1148,12 @@ class _Settling:
         """Why ELA does not use a place, and which memories are there: one that was forgotten, one
         it knows and is nowhere else."""
         ids, why = _ids_of(part), part.why
-        if ids & self.state.forgotten:
-            why = _GONE_THERE if isinstance(part, Strange) else f"{why}; {_GONE_THERE}"
         there = ids & self.state.known.keys() - self.owned.keys()
         more = (_MORE_THERE if len(there) > 1 else _ONE_THERE) if there else ""
+        if ids & self.state.forgotten:
+            why = _GONE_THERE if isinstance(part, Strange) else f"{why}; {_GONE_THERE}"
+        elif not part.raw.startswith("- ") and there == {id_at_the_end(part.raw)}:
+            more += _REST_THERE
         return Shown(sheet.file, part.line, why + more)
 
     def _absent(self) -> Iterator[Absent]:

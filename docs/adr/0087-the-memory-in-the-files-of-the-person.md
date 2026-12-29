@@ -52,9 +52,11 @@ righe che ELA gli aveva messo, la seconda intera e quella con l'id, ELA prova a 
 file non cambia finché niente altro chiede di riscrivere quel blocco. In ogni altro caso ciò che sta in mezzo può essere una nota, o una correzione ancora
 da finire: ELA non indovina, il blocco resta com'è con la sua citazione, si mostra, e il ricordo non è in uso finché la frase non torna su una riga.
 
-**La ragione dice anche come si rimedia. E dove, in ciò che ELA non capisce o ferma, c'è l'id di un ricordo che conosce e che non sta altrove, dice che
-quel ricordo intanto non è in uso**: è nel file, quindi non manca, e se no non lo direbbe nessuno. Dove l'id è di un ricordo dimenticato la ragione è un'altra,
-al posto del rimedio, che lo farebbe tornare: lì c'è ancora, ELA non lo toglie da sé, e lo toglie la persona.
+**La ragione dice anche come si rimedia. E dove, in ciò che ELA non capisce o ferma, c'è l'id di un ricordo che conosce e che non sta altrove, dice che quel
+ricordo intanto non è in uso**: è nel file, quindi non manca, e se no non lo direbbe nessuno. Dove l'id è di un ricordo dimenticato la ragione è un'altra,
+al posto del rimedio, che lo farebbe tornare: lì c'è ancora, ELA non lo toglie da sé, e lo toglie la persona. **Una frase spezzata con una riga vuota in
+mezzo** è due pezzi: quello sopra è un ricordo suo, e quello sotto, che ha le righe di ELA, ELA non lo capisce. Lì la ragione dice di riscriverla intera
+subito sopra quelle righe, e di togliere il pezzo rimasto più su: così il ricordo torna, con il suo id.
 
 ### 3. La mano della persona
 
@@ -66,6 +68,11 @@ anche quando rimette a posto un salvataggio vecchio.**
 - **Ciò che un blocco diceva prima si riconosce senza tenerlo**, la frase e le righe sotto: impronte con una chiave propria di ogni ricordo. In un
   salvataggio da un editor vecchio non è una correzione; una riga nuova sotto la frase di prima invece lo è, e va sotto quella di adesso. Dimenticare toglie
   la chiave dal disco (§5).
+- **Una riga che può essere tagliata non è una correzione.** Un editor può essere a metà di un salvataggio, e può non finirlo mai. L'ultima riga di un
+  blocco ELA la lascia stare, e tiene quella che ha, se sono vere tutte: il blocco è di un ricordo che riconosce dalla frase; il file finisce lì, senza un a
+  capo; il blocco non ha ancora il suo id; è l'inizio, e non il tutto, della riga che quel ricordo ha adesso. In un salvataggio vecchio può essere l'inizio
+  di una di prima, di cui ELA ha solo l'impronta: se ce n'è stata una, bastano le prime tre. Dove ELA non ha le parole del ricordo la riga vale, e nel
+  dubbio il ricordo è delicato.
 - **Un file a cui manca la prima riga non dice quanto è vecchio**: vale come vecchio per ciò che ridice, e ciò che gli manca ELA lo chiede.
 - **Un blocco tolto è un «dimentica» dopo dieci minuti**, contati da quando ELA se ne accorge, e scritti: un riavvio non li ricomincia. Più di tre insieme,
   o metà di un file, o un file intero, possono essere un errore: ELA non li usa e chiede. Sono due scelte, non due misure. **La metà conta da due blocchi
@@ -272,8 +279,12 @@ middleware **sei**. **`ela.memory` è il diciottesimo di `CRITICAL_PACKAGES`**.
   scritto: chi lo tiene aperto e scrive ancora dopo, scrive in un file che non c'è più. Provato nella review: con una pausa di 0,2 secondi fra un pezzo e
   l'altro non si perde nessuna frase, con una di 2 secondi sì. Provato con il taglio a ogni byte, con ELA accesa, con un riavvio in mezzo e con ELA ferma,
   il 2026-12-29: ogni frase è in uso, e niente è messo da parte.
-- **Se in quella pausa ELA legge una seconda o una terza riga tagliata**, la prende per una correzione: quel ricordo può restare senza «delicato», o con una
-  parola di meno per trovarlo, anche quando il resto è arrivato. Misurato: 14 tagli su 207, in un ricordo delicato con due parole. Non lo dice niente.
+- **Se ELA parte proprio in quella pausa**, non ha più le parole delle righe che la persona aveva: quel ricordo può perdere la citazione, o delle parole per
+  trovarlo, anche quando il resto è arrivato. Mai «delicato». Misurato il 2026-12-29: 22 tagli su 225, in un ricordo delicato con una citazione e due
+  parole.
+- **Chi toglie insieme la fine dell'ultima riga dell'ultimo blocco, il suo id e l'a capo finale se la vede rimettere**: per ELA è una riga tagliata. E da
+  una finestra più vecchia di una correzione di quelle righe, una riga nuova scritta così in fondo al file non vale, e non torna. Con un a capo dopo valgono
+  tutte e due.
 - **Una mezza frase che ELA ha letto fra un pezzo e l'altro** è per dieci minuti fra ciò che manca, e poi va via da sé. Se ELA cade nell'attimo fra la
   scrittura del file e quella dello stato resta invece come una riga in più: aveva già un id, e chi l'ha tolta non si sa. La toglie la persona.
 - **In un file compresso un id non si trova**: un blocco spostato in un documento di un altro programma è, per ELA, tolto. La vista lo dice per dieci minuti.

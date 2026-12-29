@@ -18,7 +18,7 @@ from string import ascii_lowercase, digits
 from typing import Any, Final
 
 from ela.memory.model import Told
-from ela.memory.written import told_line
+from ela.memory.written import told_line, words_line
 from ela.ports import IdGenerator
 
 __all__ = [
@@ -65,7 +65,7 @@ def print_of_told(key: str, told: Told) -> str:
 
 
 def print_of_words(key: str, words: Iterable[str]) -> str:
-    return print_of(key, f"trovalo con: {', '.join(words)}")
+    return print_of(key, words_line(words))
 
 
 def new_id(ids: IdGenerator, taken: Callable[[str], bool], length: int) -> str:

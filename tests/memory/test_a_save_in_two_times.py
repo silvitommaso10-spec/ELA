@@ -577,6 +577,15 @@ def test_what_the_person_takes_away_under_a_phrase_is_a_correction(
     assert (now.delicate, now.words, now.id) == (delicate, words, "b3x8q1zd")
 
 
+def test_what_is_above_a_line_that_is_cut_is_what_the_person_says(tmp_path: Path) -> None:
+    """Only the last line may be half written: the one above it ends, and says what it says."""
+    world, memory = _with_lines(tmp_path)
+    text = world.text().replace(" · delicato", "")
+    world.save(text[: text.index("erno · b3x8q1zd")])
+    now = world.used()[CORIANDER]
+    assert (now.delicate, now.words, now.quote) == (False, memory.words, memory.quote)
+
+
 @pytest.mark.parametrize("ends", [False, True], ids=["no line after", "a line after"])
 def test_a_new_line_at_the_end_of_an_old_window_is_not_a_cut_one(
     tmp_path: Path, ends: bool
