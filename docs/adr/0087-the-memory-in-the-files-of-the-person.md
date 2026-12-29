@@ -46,6 +46,15 @@ mostra con la ragione, e non si usa. Una riga da sola, con o senza «- », è un
 perché non si sa se sono una o due. Una riga che finisce con «:» è il titolo di ciò che ha sotto, o che aveva. Di soli trattini non è una
 frase: è un punto ancora da scrivere, o una riga tirata attraverso la pagina.
 
+**Una frase sta su una riga, tranne in un caso**: il blocco finisce ancora con le due righe che ELA gli aveva messo, la seconda intera e quella con l'id. Allora
+ciò che sta in mezzo è la frase che continua, e si unisce con uno spazio, o senza davanti a un segno che chiude. È ciò che resta quando in un editor
+scappa un a capo, ed è successo nella prima prova con TextEdit. Se una riga in mezzo può essere altro — un punto di un elenco, un titolo, una riga come quelle
+che scrive ELA —, il blocco resta non capito: una riga indovinata male sarebbe un ricordo che nessuno ha scritto. Il file non cambia finché niente
+altro chiede di riscrivere quel blocco.
+
+**La ragione dice anche come si rimedia. E dove, in ciò che ELA non capisce o ferma, c'è l'id di un ricordo che conosce e che non sta altrove, dice che
+quel ricordo intanto non è in uso**: è nel file, quindi non manca, e se no non lo direbbe nessuno.
+
 ### 3. La mano della persona
 
 I conti li fa una funzione sola e pura, `ela.memory.hand.settle`: riceve ciò che c'era, ciò che c'è e l'ora, e dice che cosa scrivere. Il confronto è a
@@ -54,7 +63,7 @@ l'editor lo aveva davanti, ed è nato dopo se non lo aveva. Lo dice la versione 
 anche quando rimette a posto un salvataggio vecchio.**
 
 - **Ciò che un blocco diceva prima si riconosce senza tenerlo**, la frase e le righe sotto: impronte con una chiave propria di ogni ricordo. In un
-  salvataggio da un editor vecchio non è una correzione. Dimenticare cancella la chiave.
+  salvataggio da un editor vecchio non è una correzione. Dimenticare toglie la chiave dal disco (§5).
 - **Un file a cui manca la prima riga non dice quanto è vecchio**: vale come vecchio per ciò che ridice, e ciò che gli manca ELA lo chiede.
 - **Un blocco tolto è un «dimentica» dopo dieci minuti**, contati da quando ELA se ne accorge, e scritti: un riavvio non li ricomincia. Più di tre insieme,
   o metà di un file, o un file intero, possono essere un errore: ELA non li usa e chiede. Sono due scelte, non due misure. **La metà conta da due blocchi
@@ -76,7 +85,8 @@ Una porta sola scrive i file, `MemoryFiles`, e un oggetto solo la chiama, `Book`
 quello stesso file torna al suo posto e il giro ricomincia da capo**. Resta un secondo, si riguarda e si cancella: chi lo aveva aperto ci scrive ancora.
 
 **Il nome di un file uscito dice di che cosa è la copia**: ciò che ELA aveva letto lì, e ciò che ci ha scritto. ELA li guarda all'avvio, quando una cartella
-torna al suo posto, e quando ne ricompare uno che aveva già tolto: un editor che segue il suo file salva lì, e la persona non lo vede. Dopo una caduta un
+torna al suo posto, e quando ne ricompare uno che aveva già tolto: un editor che segue il suo file salva lì, e la persona non lo vede. **TextEdit non lo
+fa**: misurato il 2026-12-29, salva sempre in `gusti.md`. Il caso è provato con un editor finto; VS Code non è provato. Dopo una caduta un
 file uscito con uno di quei due contenuti non ha altro da dire, e va via; uno che ricompare mentre ELA è accesa l'ha salvato qualcuno adesso, qualunque cosa
 dica. Tutto il resto è un salvataggio che nessuno ha guardato: **ELA lo legge come quello di un editor vecchio, lo unisce a ciò che c'è, e scrive i due già
 uniti con uno scambio solo**, così una caduta trova l'uno o l'altro.
@@ -107,6 +117,11 @@ stesso caso, e il giro si rifà.
 lavori a metà: una caduta in qualunque passo lascia un blocco con un id dimenticato, e il giro dopo lo toglie. Vanno via anche la chiave, le impronte, il
 posto nell'indice, il file uscito. **I dimenticati non si potano mai**, e un id nuovo si confronta anche con loro. Restano fuori dalla portata le copie
 fatte a mano e ciò che è già uscito: la vista lo scrive.
+
+**Una frase nuova scritta sul blocco di un ricordo dimenticato è della persona**, e resta: capita a chi ha ancora davanti il file di prima. È una riga nuova,
+con un id nuovo, detta oggi, e **senza le righe che aveva sotto**, che portano la citazione e le parole del ricordo di prima. Per riconoscerla ELA tiene la
+chiave e le impronte di ciò che è stato dimenticato, nessuna parola, **solo nel processo**: se la frase è una di quelle che quel ricordo aveva, l'ultima o una di
+prima, il blocco va via come sempre. Quindi la chiave va via dal disco subito, e dal processo quando ELA si spegne.
 
 **Il nome di un file è di chi l'ha dato.** ELA non cambia quello di un argomento che ha una parola del ricordo dentro: la parola può essere comune, e chi ha
 quel file aperto lo salverebbe con il nome di prima, accanto a quello nuovo, con in uso tutte e due le versioni di una frase. **Lo dice** di ogni nome,
@@ -250,8 +265,15 @@ middleware **sei**. **`ela.memory` è il diciottesimo di `CRITICAL_PACKAGES`**.
   torna.
 - **Un salvataggio tagliato a metà e mai finito**, in un file con uno o due ricordi, dopo dieci minuti ne perde uno: per ELA è un blocco solo, tolto. La
   vista lo dice in quel tempo.
-- **Una frase nuova scritta sul blocco di un ricordo dimenticato va via con lui**, finché l'editor che l'aveva davanti resta aperto: il blocco porta un id
-  dimenticato. La vista non lo dice.
+- **Dopo un riavvio, una frase nuova scritta sul blocco di un ricordo dimenticato va via con lui**, e la vista non lo dice: ELA non ha più le impronte (§5), e
+  non sa se è nuova. Così anche dopo che la memoria si è chiusa e riaperta.
+- **Un blocco dimenticato che torna in una forma che ELA non capisce, o con la forma di un segreto, resta nel file com'è**, con le parole che ha sotto. Non si
+  usa, la vista lo mostra con la ragione, e lo toglie la persona.
+- **Un editor può dire che il file è stato modificato da un'altra applicazione**, al secondo salvataggio nella stessa finestra: è ELA, che dopo il primo ha
+  riscritto il file. Succede solo se ELA è stata usata fra i due. Misurato con TextEdit il 2026-12-29; accanto ad «Apri la cartella», e in ciò che
+  stampa `ela memory open`, c'è scritto quale bottone tiene ciò che si è scritto. ELA non cambia modo di scrivere.
+- **Non spiegato**: in quella prova, al passo che chiedeva di togliere un blocco e salvare, il salvataggio delle 18:10:39 il blocco lo aveva ancora; mancava
+  in quello dopo, delle 18:11:41. Perché il taglio non fosse già sul disco non si sa. Nessuna parola si è persa.
 - **«Dimentica» dice dove il blocco è rimasto solo per i file che ha potuto aprire.**
 - **Una copia che un editor lascia accanto** (`gusti.md~`) tiene gli id: finché c'è, un blocco tolto da `gusti.md` non manca, e la vista dice dov'è.
 - **Una frase con un carattere invisibile non è capita**, e alcune faccine ne hanno uno: la vista dice la riga e la ragione.

@@ -1,8 +1,8 @@
 """What ELA keeps beside the files, in ``.stato.json`` (M15.4 §1, ADR 0087 §1, §3).
 
 Ids, dates, numbers and prints: **no phrase**. A print answers one question — is this the phrase of
-before? — and only to who has the key of that memory, which is a memory's own and goes with it when
-it is forgotten. The names of the files are here, as the person gave them.
+before? — and only to who has the key of that memory, which is a memory's own and leaves the disk
+with it when it is forgotten. The names of the files are here, as the person gave them.
 """
 
 from __future__ import annotations
