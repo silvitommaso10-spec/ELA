@@ -2140,7 +2140,7 @@ VIOLATIONS: tuple[Case, ...] = (
         "providers/anthropic/elsewhere.py",
         "from dataclasses import replace\n"
         "from ela.providers.anthropic.models import MODELS, Model\n"
-        'GPT: Model = replace(MODELS["claude-opus-5-5"], id="gpt-4")\n',
+        'GPT: Model = replace(MODELS["claude-opus-5-6"], id="gpt-4")\n',
         "dataclasses.replace",
     ),
     Case(
@@ -2151,7 +2151,7 @@ VIOLATIONS: tuple[Case, ...] = (
         "import dataclasses\n"
         "from ela.providers.anthropic.models import MODELS\n"
         "from ela.providers.anthropic.models import Model as Priced\n"
-        'GPT: Priced = dataclasses.replace(MODELS["claude-opus-5-5"], id="gpt-4")\n',
+        'GPT: Priced = dataclasses.replace(MODELS["claude-opus-5-6"], id="gpt-4")\n',
         "dataclasses.replace",
     ),
     Case(
@@ -2161,7 +2161,7 @@ VIOLATIONS: tuple[Case, ...] = (
         "providers/anthropic/elsewhere.py",
         "import dataclasses\n"
         "from ela.providers.anthropic.models import MODELS, Model\n"
-        'GPT: Model = dataclasses.replace(MODELS["claude-opus-5-5"], id="gpt-4")\n',
+        'GPT: Model = dataclasses.replace(MODELS["claude-opus-5-6"], id="gpt-4")\n',
         "dataclasses.replace",
     ),
     # --- every-launch-is-named (rule 77, M13.11) ---
@@ -3567,7 +3567,7 @@ ALLOWED: tuple[Case, ...] = (
         "from ela.providers.anthropic.models import MODELS, Model\n"
         "def window(model: Model) -> int:\n"
         "    return model.context_window\n"
-        "FIRST: Model = MODELS['claude-opus-5-5']\n",
+        "FIRST: Model = MODELS['claude-opus-5-6']\n",
         "",
     ),
     Case(

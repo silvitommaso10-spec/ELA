@@ -42,7 +42,7 @@ async def in_flight(w: World, amount: str) -> None:
             worst_case=WorstCase(
                 amount=Decimal(amount),
                 currency="USD",
-                model="claude-sonnet-5-5",
+                model="claude-sonnet-5-6",
                 input_tokens=995904,
                 output_tokens=4096,
             ),

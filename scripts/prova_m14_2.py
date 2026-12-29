@@ -41,6 +41,14 @@ I segnaposto sono ``<id>`` — il task del passo —, ``<nota>`` — il nome del
 misurerebbe un'altra cosa. Si ferma ad aspettare solo per i sì e per l'occhio. La riga finale è
 quella di M6.3c: «La prova è passata» solo senza FALLITO, senza SALTATO e con ogni GUARDATO un sì.
 Tutto va anche nel file, in ``~/Downloads``.
+
+***Dal 2026-12-28*** (M14.8, decisione 24): **la prova è la registrazione del 2026-10-08, e non si
+rifà.** Le righe ``chiamata`` di §24 nominano Opus 5.5, che il listino di ELA non ha più, e
+``main()`` se ne accorge prima di ogni chiamata e prima di toccare qualcosa — nemmeno il file
+dell'uscita —: si ferma e lo dice, come ``prova_m14_1.py`` da M14.6b. La condizione è derivata dalla
+sezione e da ``MODELS``, non da un flag, e **non scatta all'import**: altre prove prendono da qui il
+controllo del commit, la migrazione, la valuta, il margine. Il modello e il suo caso peggiore di
+quel giorno sono scritti qui, e non presi dal prodotto.
 """
 
 from __future__ import annotations
@@ -62,9 +70,7 @@ import prova_m6_3c as base  # noqa: E402 — a sibling in scripts/, which is not
 import prova_m14_1 as spending  # noqa: E402 — the same
 
 from ela.cli.output import EMPTY  # noqa: E402
-from ela.executive.planner import PLANNING_OUTPUT_TOKENS  # noqa: E402
-from ela.providers.anthropic.models import MODELS, OPUS_5_5  # noqa: E402
-from ela.providers.anthropic.pricing import worst_cost  # noqa: E402
+from ela.providers.anthropic.models import MODELS  # noqa: E402
 
 ROOT = base.ROOT
 GUIDE = base.GUIDE
@@ -88,8 +94,15 @@ CHILD: Final = "<id del figlio>"
 APPROVAL_ID: Final = spending.APPROVAL_ID
 PLACEHOLDERS: Final = (ID, NOTE, CHILD, APPROVAL_ID)
 CREATE: Final = spending.CREATE
-MODEL: Final = OPUS_5_5
-"""The model of the route of ``planning`` (§25): every call of the proof goes there."""
+RECORDED: Final = "2026-10-08"
+"""The day the proof was made: what §24 records (M14.8, decision 24)."""
+MODEL: Final = "claude-opus-5-5"
+"""The model of the route of ``planning`` (§25) **on that day**: every call of the proof went there.
+Out of ELA's list since 2026-12-28 (M14.8, ADR 0086), and written here as a fact of the day."""
+WORST: Final = Decimal("4.262144")
+"""The worst case of one planning **on that day** (ADR 0058): the window of Opus 5.5 less 16384
+tokens in, at 4 dollars per million, and 16384 out at 20. The gate worked it out with the function
+of the adapter; a model that left the list has no price there, and the number stays here."""
 CURRENCY: Final = spending.CURRENCY
 SUCCEEDED: Final = spending.SUCCEEDED
 PLANNING_ROUTE: Final = "/tasks/{task_id}/planning"
@@ -124,12 +137,31 @@ def calls_of(todo: Mapping[int, Sequence[base.Block]]) -> int:
 
 
 def margin(calls: int) -> Decimal:
-    """What the month must have left for ``calls`` plannings at their worst case: the worst case
-    is the one the gate reserves, from the function the adapter's ``worst_case`` calls with the
-    Planner's output budget (decision 14) — never a number written here."""
-    worst = worst_cost(MODELS[MODEL], output_tokens=PLANNING_OUTPUT_TOKENS)
-    assert worst is not None, f"{MODEL} has no price"
-    return calls * worst
+    """What the month had to have left for ``calls`` plannings at their worst case: the one the gate
+    reserved on the day of the proof, :data:`WORST`. *Until M14.8 it came from the function the
+    adapter's* ``worst_case`` *calls (decision 14).*"""
+    return calls * WORST
+
+
+def models_gone(todo: Mapping[int, Sequence[base.Block]]) -> list[str]:
+    """The models the ``chiamata`` lines of the section name and the list no longer has, sorted."""
+    named = {
+        line.strip()
+        for blocks in todo.values()
+        for block in blocks
+        if block.kind == "chiamata"
+        for line in block.lines
+    }
+    return sorted(named - set(MODELS))
+
+
+def gone_from_the_list(gone: Sequence[str]) -> str:
+    """What ``main()`` says when the section names a model the list no longer has."""
+    return (
+        f"La prova di M14.2 non parte: la sezione 24 nomina {', '.join(gone)}, che il listino di "
+        f"ELA non ha più (M14.8). La prova è la registrazione del {RECORDED}, e non si rifà: "
+        "nessuna chiamata fatta, nessun file scritto."
+    )
 
 
 def enough_left(left: str | None, needed: Decimal) -> str | None:
@@ -667,6 +699,10 @@ def main(argv: Sequence[str] | None = None, ask: base.Ask = input) -> int:
     arguments = parser.parse_args(argv)
     out = arguments.out or default_out()
     todo = base.steps(base.blocks(GUIDE.read_text(encoding="utf-8"), HEADING))
+    gone = models_gone(todo)
+    if gone:
+        print(gone_from_the_list(gone))
+        return 1
     with out.open("w", encoding="utf-8") as written:
         report = base.Report(written)
         report.say(f"La prova a mano di M14.2, {datetime.now():%Y-%m-%d %H:%M:%S}")

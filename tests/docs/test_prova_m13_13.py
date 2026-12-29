@@ -44,6 +44,7 @@ from ela.cli.app import app as ela_app
 from ela.composition import Settings, build, root
 from ela.ports import Clock, Field, GivenFile, IdGenerator
 from ela.providers.anthropic import AnthropicProvider, AnthropicSettings
+from ela.providers.anthropic.models import OPUS_5_6
 from ela.testing.fakes import FakeAccountBrowser, FakeBrowser, FakePage, FakePower
 from tests.api.planning import said
 from tests.cli.support import LoopTransport, plain
@@ -52,6 +53,7 @@ from tests.composition.support import (  # noqa: F401 — re-exported as a fixtu
     create_schema,
     declare,
 )
+from tests.domain.examples import OPUS_5_5_ID
 from tests.executive.planning import plan_of
 from tests.providers.support import SECRET, FakeAnthropic
 
@@ -235,6 +237,7 @@ def test_main_reads_every_line_before_step_1_and_touches_nothing_when_one_is_wro
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
     module = script()
+    monkeypatch.setattr(module, "MODEL", OPUS_5_6)
     guide_file = tmp_path / "GETTING_STARTED.md"
     guide_file.write_text(
         "## 30. La prova\n\n### 2. Uno\n\n<!-- prova: 2.scrive -->\n```\naltrove/file.txt testo\n"
@@ -747,10 +750,57 @@ def test_a_scope_that_does_not_admit_the_folder_of_the_proof_stops_it(
     assert why is not None and repr(list(scope)) in why
 
 
+def never(*_: object, **__: object) -> Any:
+    raise AssertionError("the proof went past the check of its model")
+
+
+def test_the_proof_stops_before_anything_when_the_list_has_not_its_model(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """Decision 31 of M14.8: the plan of step 2 was written by Opus 5.5, which ``MODELS`` no longer
+    has, and the proof would find a plan of another author after a call already paid. ``main()``
+    stops before the world is asked anything — no call, no file, no folder emptied — and says that
+    the proof is the record of 2026-11-11."""
+    module = script()
+    monkeypatch.setattr(module, "preconditions", never)
+    monkeypatch.setattr(module.base, "Api", never)
+    out = tmp_path / "prova.txt"
+
+    code = module.main(["--out", str(out)], ask=never)
+
+    printed = capsys.readouterr().out
+    assert code == 1
+    assert OPUS_5_5_ID in printed
+    assert "la registrazione del 2026-11-11" in printed
+    assert not out.exists()
+
+
+def test_the_proof_with_a_model_of_the_list_goes_on_to_the_world(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    """The other value: with the model of today the check lets it go on, to step 1."""
+    module = script()
+    monkeypatch.setattr(module, "MODEL", OPUS_5_6)
+    asked: list[object] = []
+
+    def the_world(report: object) -> bool:
+        asked.append(report)
+        return False
+
+    monkeypatch.setattr(module, "preconditions", the_world)
+    out = tmp_path / "prova.txt"
+
+    module.main(["--out", str(out)], ask=never)
+
+    assert len(asked) == 1
+    assert out.exists()
+
+
 def test_main_stops_at_step_1_when_the_world_lacks_something(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
     module = script()
+    monkeypatch.setattr(module, "MODEL", OPUS_5_6)
     monkeypatch.setattr(
         module, "preconditions", lambda report: report.stop(1, "manca qualcosa") or False
     )
@@ -816,8 +866,12 @@ async def an_ela(
 ) -> AsyncIterator[tuple[Any, FakeBrowser, FakeAccountBrowser]]:
     """ELA as ``build`` makes it, with a cap, a key, the two sites of the proof, the real adapter
     of the model over the client double — which answers what the test writes —, and the two
-    browsers of ``ela.testing``: the empty one brings 1024 bytes, the one of the profile 2048."""
+    browsers of ``ela.testing``: the empty one brings 1024 bytes, the one of the profile 2048.
+
+    The Planner of this ELA is today's and calls Opus 5.6, so the script looks for that model
+    (M14.8); with its own, Opus 5.5, ``main()`` never gets here."""
     module = script()
+    monkeypatch.setattr(module, "MODEL", OPUS_5_6)
     client = FakeAnthropic(*answers)
 
     def provider(

@@ -10,9 +10,11 @@ The table is **closed**: a hint nobody has mapped is an error before any byte le
 (ADR 0020 §5), never a silent fallback to the default. Routing the user somewhere they did not
 ask, without a trace, is exactly what §33 forbids.
 
-Facts about each model are from the official model overview; ADR 0067 holds the same table for
-review, with the day a person last read the page — it revises the one of ADR 0061 §1, which revised
-ADR 0057 §3 and ADR 0020 §4 — and ``tests/docs/test_adr_provider.py`` keeps the two equal.
+Facts about each model are from the official model overview; ADR 0086 holds the same table for
+review, with the day a person last read the page — it revises the one of ADR 0067 §1, which revised
+ADR 0061 §1, ADR 0057 §3 and ADR 0020 §4 — and ``tests/docs/test_adr_provider.py`` keeps the two
+equal. **How much each model reasons is not a fact of the page but a choice of ELA's**
+(:attr:`Model.effort`, M14.8), and the same table holds it.
 """
 
 from __future__ import annotations
@@ -27,20 +29,20 @@ __all__ = [
     "EFFORT_LEVELS",
     "HAIKU_5_5",
     "MODELS",
-    "OPUS_5_5",
+    "OPUS_5_6",
     "PROFILES",
     "SMALLEST_OUTPUT_TOKENS",
-    "SONNET_5_5",
+    "SONNET_5_6",
     "Model",
     "model_for_hint",
 ]
 
-OPUS_5_5: Final = "claude-opus-5-5"
-SONNET_5_5: Final = "claude-sonnet-5-5"
+OPUS_5_6: Final = "claude-opus-5-6"
+SONNET_5_6: Final = "claude-sonnet-5-6"
 HAIKU_5_5: Final = "claude-haiku-5-5"
 """Haiku 5.5, whose Claude API ID and alias are the same name (the models page, 2026-10-08)."""
 
-DEFAULT_MODEL: Final = SONNET_5_5
+DEFAULT_MODEL: Final = SONNET_5_6
 """The model that runs when a request names no profile at all.
 
 Deliberately not the most capable one: the default is what starts when no one has thought about
@@ -55,8 +57,8 @@ default of one adapter while a table decided everything else would be a second, 
 """
 
 EFFORT_LEVELS: Final = ("low", "medium", "high", "xhigh", "max")
-"""The values ``parameters["effort"]`` may take. Every model of :data:`MODELS` takes it since
-M14.6b (ADR 0067 §1, the column ``effort``): ELA no longer asks whether a model does."""
+"""The values an effort may take, a model's own or a step's ``parameters["effort"]``. Every model
+of :data:`MODELS` takes it since M14.6b (ADR 0067 §1): ELA does not ask whether a model does."""
 
 
 @dataclass(frozen=True, slots=True)
@@ -69,16 +71,29 @@ class Model:
     """Input and output of one call together, in tokens. The only upper bound on a call's input
     the documentation writes — an input that alone exceeds it is a ``400`` — and so the input side
     of the worst case a cap reserves (M14.1, ADR 0057)."""
+    effort: str
+    """How much the model reasons when the step does not say: one of :data:`EFFORT_LEVELS`, sent
+    with every call (M14.8, ADR 0086 §3). **No default**, so that whoever changes a model chooses
+    again: the levels are the model's own, and the vendor's default moves with the model — high on
+    the Sonnet before this one, medium on this one —, so a change of name alone would have made ELA
+    reason less with nobody choosing it."""
 
 
 MODELS: Final[Mapping[str, Model]] = MappingProxyType(
     {
-        OPUS_5_5: Model(OPUS_5_5, max_output_tokens=128_000, context_window=1_000_000),
-        SONNET_5_5: Model(SONNET_5_5, max_output_tokens=128_000, context_window=1_000_000),
-        HAIKU_5_5: Model(HAIKU_5_5, max_output_tokens=128_000, context_window=1_000_000),
+        OPUS_5_6: Model(
+            OPUS_5_6, max_output_tokens=128_000, context_window=1_000_000, effort="medium"
+        ),
+        SONNET_5_6: Model(
+            SONNET_5_6, max_output_tokens=128_000, context_window=1_000_000, effort="medium"
+        ),
+        HAIKU_5_5: Model(
+            HAIKU_5_5, max_output_tokens=128_000, context_window=1_000_000, effort="medium"
+        ),
     }
 )
-"""The three models the profiles name (M14.1, ADR 0057; M14.6, ADR 0061; M14.6b, ADR 0067).
+"""The three models the profiles name (M14.1, ADR 0057; M14.6, ADR 0061; M14.6b, ADR 0067; M14.8,
+ADR 0086).
 
 A model leaves with nothing left behind (M14.6b): no tombstone and no list of retired ids. An id
 that is not here is a hint that names nothing, like any other, and the refusal says where it is
@@ -87,9 +102,9 @@ What was spent on a model that left is read with the amounts written at the time
 reservations still open, the results —, never priced again from this table.
 
 A model in this table is one a route can pin with a ``model_hint``: ``claude-opus-5`` costs more
-than ``claude-opus-5-5`` and answers worse, and keeping it would be a spend no profile asked for.
-``claude-fable-5-1`` stays out: it costs two and a half Opus 5.5 calls and needs a 30-day retention
-setting on the organisation, and no profile of §25 asks for it."""
+than ``claude-opus-5-6``, and keeping it would be a spend no profile asked for.
+``claude-fable-5-1`` stays out: it costs two and a half Opus 5.6 calls, and no profile of §25 asks
+for it. The 30-day retention it needs is no longer a reason: Opus 5.6 needs it too (ADR 0086 §5)."""
 
 SMALLEST_OUTPUT_TOKENS: Final = min(model.max_output_tokens for model in MODELS.values())
 """The output of the model of :data:`MODELS` that can produce the least (M14.6b, ADR 0067).
@@ -102,12 +117,12 @@ cannot produce it.
 
 PROFILES: Final[Mapping[str, str]] = MappingProxyType(
     {
-        "quality": OPUS_5_5,
-        "reasoning": OPUS_5_5,
-        "planning": OPUS_5_5,
-        "coding": OPUS_5_5,
-        "analysis": OPUS_5_5,
-        "balanced": SONNET_5_5,
+        "quality": OPUS_5_6,
+        "reasoning": OPUS_5_6,
+        "planning": OPUS_5_6,
+        "coding": OPUS_5_6,
+        "analysis": OPUS_5_6,
+        "balanced": SONNET_5_6,
         "fast": HAIKU_5_5,
         "cheap": HAIKU_5_5,
         "classification": HAIKU_5_5,

@@ -39,9 +39,11 @@ import pytest
 
 from ela.executive.planner import PLANNER_NO_PLAN
 from ela.permissions.capabilities import DEFAULT_NOTES_SCOPE, production_catalogue
+from ela.providers.anthropic.models import OPUS_5_6
 from tests.api.test_planning import WORST
 from tests.composition.support import _only_the_declared_environment  # noqa: F401 — the fixture
 from tests.docs.real_planning import Real, Recorded, changed, record
+from tests.domain.examples import OPUS_5_5_ID
 from tests.executive.planning import NOTE_BODY, NOTE_PATH
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -112,6 +114,60 @@ def lines_of(kind: str) -> list[tuple[int, str]]:
 
 
 # ----------------------------------------------------------------------------------------
+# The proof is a record: it stops before anything (M14.8, decision 24)
+# ----------------------------------------------------------------------------------------
+
+
+def never(*_: object, **__: object) -> Any:
+    raise AssertionError("the proof went past the check of its model")
+
+
+def test_a_section_that_names_a_model_the_list_has_not_stops_before_anything(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """Decision 24 of M14.8: §24 names Opus 5.5 in its ``chiamata`` lines, and ``MODELS`` no longer
+    has it. ``main()`` stops before the world is asked anything — no call, no file — and says that
+    the proof is the record of 2026-10-08. Derived from the section and the list, not from a flag:
+    the section as it stands is the case."""
+    module = script()
+    monkeypatch.setattr(module, "preconditions", never)
+    monkeypatch.setattr(module.base, "Api", never)
+    out = tmp_path / "prova.txt"
+
+    code = module.main(["--out", str(out)], ask=never)
+
+    printed = capsys.readouterr().out
+    assert code == 1
+    assert OPUS_5_5_ID in printed
+    assert "la registrazione del 2026-10-08" in printed
+    assert not out.exists()
+
+
+def test_a_section_with_the_model_of_today_goes_on_to_the_world(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    """The other value: the section with the model of today goes on, to the check of step 1."""
+    module = script()
+    today = tmp_path / "GETTING_STARTED.md"
+    today.write_text(guide().replace(OPUS_5_5_ID, OPUS_5_6), encoding="utf-8")
+    monkeypatch.setattr(module, "GUIDE", today)
+    asked: list[object] = []
+
+    def the_world(report: object, calls: int) -> bool:
+        asked.append((report, calls))
+        return False
+
+    monkeypatch.setattr(module, "preconditions", the_world)
+    out = tmp_path / "prova.txt"
+
+    module.main(["--out", str(out)], ask=never)
+
+    ((_, calls),) = asked  # type: ignore[misc]
+    assert calls == 4
+    assert out.exists()
+
+
+# ----------------------------------------------------------------------------------------
 # The section and the script
 # ----------------------------------------------------------------------------------------
 
@@ -172,14 +228,18 @@ def test_no_plan_of_the_section_is_written_by_hand() -> None:
     assert not [line for _, line in lines_of("comando") if "--file" in line]
 
 
-def test_the_worst_case_it_expects_is_the_one_ela_asks_with() -> None:
-    """The line of every question is the one ``tests/api/test_planning.py`` reads off the API."""
+def test_the_worst_case_it_expects_is_the_one_ela_asked_with() -> None:
+    """The line of every question is the one of that day, on Opus 5.5 — and the one
+    ``tests/api/test_planning.py`` reads off the API today, on Opus 5.6, is the same amount."""
+    module = script()
     worst = [line for _, line in lines_of("atteso") if line.startswith("worst case ")]
 
-    assert worst == [f"worst case {WORST}"] * 4
+    assert module.MODEL == OPUS_5_5_ID
+    assert worst == [f"worst case {WORST.replace(OPUS_5_6, OPUS_5_5_ID)}"] * 4
+    assert all(line.startswith(f"worst case {module.WORST} USD, {module.MODEL}") for line in worst)
 
 
-def test_the_margin_is_four_worst_cases_computed_and_the_section_writes_it() -> None:
+def test_the_margin_is_four_worst_cases_of_that_day_and_the_section_writes_it() -> None:
     module = script()
 
     assert module.margin(4) == Decimal("17.048576")
@@ -324,6 +384,16 @@ def test_instructions_without_a_catalogue_are_refused() -> None:
 @pytest.fixture(scope="module")
 def real(tmp_path_factory: pytest.TempPathFactory) -> Real:
     return record(tmp_path_factory)
+
+
+@pytest.fixture(autouse=True)
+def the_model_of_today(request: pytest.FixtureRequest, monkeypatch: pytest.MonkeyPatch) -> None:
+    """What the real routes answer is ELA's **today**, and its Planner calls Opus 5.6: a test that
+    reads them has the script look for that model, and everything else is the script's own (M14.8).
+    The record itself never gets there: ``main()`` stops before, above — and the tests of the
+    section read the model of that day."""
+    if "real" in request.fixturenames:
+        monkeypatch.setattr(script(), "MODEL", OPUS_5_6)
 
 
 def proof_on(real: Real, answers: dict[str, Any], said: list[str] | None = None) -> Any:
@@ -513,7 +583,7 @@ NOT_AS_THE_PROOF_WANTS: dict[str, tuple[str, Callable[[Real], Any], str]] = {
     "too-little-left": (
         "/spend",
         lambda real: changed(real.spend_start, left="17.04"),
-        "restano almeno 17.04857600 USD, 4 pianificazioni al caso peggiore",
+        "restano almeno 17.048576 USD, 4 pianificazioni al caso peggiore",
     ),
 }
 """Each answer that stops step 1, and the check that says no to it: the whole sentence of the
