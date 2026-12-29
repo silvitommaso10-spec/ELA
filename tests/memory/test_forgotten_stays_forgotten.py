@@ -8,14 +8,18 @@ gave it**: one that has the word is said before the gesture, and stays.
 
 from __future__ import annotations
 
+import shutil
 from collections.abc import Callable, Mapping
 from pathlib import Path
 
 import pytest
 
-from ela.memory import OUT_FOR, WAIT
+from ela.memory import OUT_FOR, WAIT, MemoryRefused, Refusal, seen_of
+from ela.memory.state import STATE
 from ela.ports import FileStamp, MemoryFiles
 from tests.memory.support import GUSTI, NOON, World
+from tests.memory.test_nothing_of_the_person_s_is_lost import CannotNow
+from tests.memory.test_the_exchange import Hand, Interrupted
 
 WORD = "zafferanone"
 STAYS = "Gli piace il mare."
@@ -102,6 +106,177 @@ def test_an_editor_left_open_does_not_bring_it_back(tmp_path: Path) -> None:
     world.later(days=30)
     world.add(A_BLOCK, "obiettivi.md")
     assert set(world.used()) == {STAYS}
+
+
+# What the person writes over it -----------------------------------------------------------------
+
+BEFORE = f"Non sopporta lo {WORD}."
+AFTER = "Adora il prezzemolo."
+
+
+def _a_gesture(world: World) -> None:
+    world.book.forget([ID], world.clock.now())
+
+
+def _the_ten_minutes(world: World) -> None:
+    world.remember(*(f"Una cosa, la {one}." for one in ("uno", "due", "tre")))
+    world.take_away(BEFORE)
+    world.look()
+    world.later(seconds=WAIT.total_seconds())
+
+
+def _a_state_of_before(world: World) -> None:
+    """The memory is forgotten, and then somebody puts back the state of when it was not."""
+    state = (world.folder / STATE).read_bytes()
+    _a_gesture(world)
+    (world.folder / STATE).write_bytes(state)
+    world.look()
+
+
+def _a_state_that_forgets(world: World) -> None:
+    """ELA starts on an old copy of the folder, and is then given the state of after."""
+    before = {one: one.read_bytes() for one in world.folder.iterdir() if one.is_file()}
+    _a_gesture(world)
+    after = (world.folder / STATE).read_bytes()
+    for path, data in before.items():
+        path.write_bytes(data)
+    world.restart()
+    assert not world.book.forgotten(ID)
+    (world.folder / STATE).write_bytes(after)
+    world.look()
+
+
+FORGETS = {
+    "a gesture": _a_gesture,
+    "the ten minutes": _the_ten_minutes,
+    "a state of before": _a_state_of_before,
+    "a state that forgets": _a_state_that_forgets,
+}
+
+
+@pytest.mark.parametrize("way", FORGETS)
+def test_a_new_phrase_on_a_forgotten_block_is_a_new_memory(tmp_path: Path, way: str) -> None:
+    """The editor was left open on it: what the person writes there now is theirs, and what was
+    under it is not — it has the words of what they forgot."""
+    world = _taught(tmp_path)
+    editor = world.text()
+    FORGETS[way](world)
+    assert world.book.forgotten(ID)
+    world.save(editor.replace(BEFORE, AFTER))
+    new = world.used()[AFTER]
+    assert new.id != ID
+    assert (new.told.day, new.told.quote, new.words, new.told.delicate) == (
+        NOON.date(),
+        None,
+        (),
+        True,
+    )
+    world.later(seconds=OUT_FOR.total_seconds())
+    world.later(seconds=OUT_FOR.total_seconds())
+    assert world.holding([WORD]) == []
+    assert WORD not in _all_of(world)
+    assert world.used()[AFTER] == new
+    assert world.book.forgotten(ID)
+    world.restart()
+    assert world.used()[AFTER] == new
+
+
+@pytest.mark.parametrize("phrase", [BEFORE, f"Odia lo {WORD}.", f"Odia  lo {WORD}."])
+def test_a_phrase_it_had_goes_away_with_it_again(tmp_path: Path, phrase: str) -> None:
+    """The last one, or one of before, however it is spaced."""
+    world = _taught(tmp_path)
+    editor = world.text()
+    world.book.correct(ID, f"Odia lo {WORD}.", world.clock.now())
+    world.book.correct(ID, f"Detesta lo {WORD}.", world.clock.now())
+    world.book.forget([ID], world.clock.now())
+    world.save(editor.replace(BEFORE, phrase))
+    world.look()
+    _is_gone(world)
+
+
+def test_after_a_restart_a_new_phrase_goes_with_the_block(tmp_path: Path) -> None:
+    """The prints it had are gone with the process: nobody can tell that it is new."""
+    world = _taught(tmp_path)
+    editor = world.text()
+    world.book.forget([ID], world.clock.now())
+    world.restart()
+    world.save(editor.replace(BEFORE, AFTER))
+    world.look()
+    _is_gone(world)
+
+
+def test_the_key_leaves_the_disk_at_once_and_the_process_when_it_ends(tmp_path: Path) -> None:
+    world = _taught(tmp_path)
+    key = world.book.held().state.known[ID].key
+    world.book.forget([ID], world.clock.now())
+    world.later(seconds=OUT_FOR.total_seconds())
+    assert world.holding([key]) == []
+    assert key in repr(world.book.held())
+    world.restart()
+    assert key not in repr(world.book.held())
+
+
+def test_the_same_editor_that_goes_on_writing_there_leaves_the_last(tmp_path: Path) -> None:
+    """It never sees the id its line was given."""
+    world = _taught(tmp_path)
+    editor = world.text()
+    world.book.forget([ID], world.clock.now())
+    world.save(editor.replace(BEFORE, AFTER))
+    first = world.used()[AFTER]
+    world.save(editor.replace(BEFORE, AFTER) + "\n- Vive a Milano.\n")
+    assert world.used()[AFTER] == first
+    world.save(editor.replace(BEFORE, "Adora il basilico."))
+    assert set(world.used()) == {STAYS, "Adora il basilico."}
+
+
+def test_where_ela_cannot_write_a_new_phrase_is_shown_and_stays(tmp_path: Path) -> None:
+    world = _taught(tmp_path)
+    editor = world.text()
+    world.book.forget([ID], world.clock.now())
+    world.later(seconds=OUT_FOR.total_seconds())
+    away = world.folder.rename(tmp_path / "altrove")
+    world.look()
+    files = CannotNow(world.book._files, Hand())
+    world.book._files = files
+    with pytest.raises(MemoryRefused) as refused:  # the folder is made again on a disk that cannot
+        world.book.put_back([one.id for one in world.book.overview(NOON).absent], NOON)
+    assert refused.value.code is Refusal.CANNOT_WRITE
+    shutil.rmtree(world.folder)
+    away.rename(world.folder)
+    written = editor.replace(BEFORE, AFTER)
+    world.save(written)
+    assert AFTER not in world.used()
+    (shown,) = world.book.overview(NOON).strange
+    assert (shown.file, "non può scrivere" in shown.why) == (GUSTI, True)
+    assert shown.line == written.splitlines().index(f"- {AFTER}") + 1
+    assert world.text() == written
+    files.can = True
+    assert world.book.overview(NOON).strange == ()
+    assert set(world.used()) == {STAYS, AFTER}
+
+
+def test_a_phrase_saved_while_ela_forgets_is_never_taken_away(tmp_path: Path) -> None:
+    """At every moment of the gesture: either the person is told that it changed, or what they
+    wrote is a memory."""
+    at, told = 0, 0
+    while True:
+        world = _taught(tmp_path / str(at))
+        editor, seen = world.text(), seen_of(world.used()[BEFORE])
+        hand = Hand()
+        world.book._files = Interrupted(world.book._files, hand)
+        hand.arm(at, lambda world=world, editor=editor: world.save(editor.replace(BEFORE, AFTER)))  # type: ignore[misc]
+        try:
+            world.book.forget([ID], world.clock.now(), seen=seen)
+        except MemoryRefused as refused:
+            assert refused.code is Refusal.CHANGED
+            told += 1
+        reached = hand.moment >= at
+        hand.arm(-1, lambda: None)
+        if not reached:
+            break
+        assert set(world.used()) == {STAYS, AFTER}, at
+        at += 1
+    assert 0 < told < at
 
 
 # The names -------------------------------------------------------------------------------------

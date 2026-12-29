@@ -178,14 +178,18 @@ async def test_the_terminal_of_this_machine_opens_it(kept: Kept) -> None:
 
 async def test_the_button_is_only_for_who_is_at_the_mac(kept: Kept) -> None:
     async with kept.browser() as console:
-        assert "/console/memory/open" in (await console.get("/console/memory")).text
+        page = await console.get("/console/memory")
+        assert "/console/memory/open" in page.text
+        assert memory_words.WHOSE_CHANGE in _said(page)
         opened_ = await console.post("/console/memory/open")
         assert opened_.status_code == 303
     assert kept.shown == [kept.folder]
     for role in ("CONSOLE", "COMPANION"):
         surface = "/console" if role == "CONSOLE" else "/companion"
         async with kept.browser(role, away=True) as away:
-            assert "memory/open" not in (await away.get(f"{surface}/memory")).text
+            page = await away.get(f"{surface}/memory")
+            assert "memory/open" not in page.text
+            assert memory_words.WHOSE_CHANGE not in _said(page)
             refused = await away.post(f"{surface}/memory/open")
             assert refused.status_code in (403, 404)
     assert kept.shown == [kept.folder]
@@ -474,6 +478,44 @@ async def test_what_breaks_a_line_is_seen_in_a_page(kept: Kept, role: str) -> No
         assert "co\\tpia.txt" in gone
     for page in (home, inside.text, one, words.text, gone):
         assert "e\tm" not in page and "o\t" not in page
+
+
+def test_what_an_editor_says_of_ela_s_lines_is_explained() -> None:
+    """The name of the button is the one of AppKit in Italian (``Document.loctable``, «Save
+    Anyway»), read on macOS 26.6 on 2026-12-29."""
+    said = memory_words.WHOSE_CHANGE
+    assert "modificato da un'altra applicazione" in said
+    assert "«Salva comunque»" in said and "non si perde niente" in said
+
+
+@pytest.mark.parametrize("role", SURFACES)
+async def test_a_memory_ela_does_not_use_now_is_said_in_the_page(kept: Kept, role: str) -> None:
+    await kept.begun(PHRASE, "Ama il mare.")
+    identifier = await kept.id_of(PHRASE)
+    whole = (kept.folder / GUSTI).read_text(encoding="utf-8")
+    noted = whole.replace(f"  {identifier}\n", f"  {identifier}\n  una nota\n")
+    (kept.folder / GUSTI).write_text(noted, encoding="utf-8")
+    async with kept.browser(role) as browser:
+        said = _said(await browser.get(f"{SURFACES[role]}/memory"))
+    assert "scrivi la frase su una riga sola" in said
+    assert "un ricordo che ELA conosce, e intanto non è in uso." in said
+
+
+@pytest.mark.parametrize("role", SURFACES)
+async def test_what_is_written_over_what_a_page_forgot_is_kept(kept: Kept, role: str) -> None:
+    surface = SURFACES[role]
+    await kept.begun(PHRASE, "Ama il mare.")
+    identifier = await kept.id_of(PHRASE)
+    editor = (kept.folder / GUSTI).read_text(encoding="utf-8")
+    async with kept.browser(role) as browser:
+        page = await browser.get(f"{surface}/memory/one", params={"id": identifier})
+        gone = {"id": identifier, "seen": _field(page, "seen")}
+        assert (await browser.post(f"{surface}/memory/forget", data=gone)).status_code == 303
+        new = editor.replace(PHRASE, "Adora il prezzemolo.")
+        (kept.folder / GUSTI).write_text(new, encoding="utf-8")
+        found = await browser.post(f"{surface}/memory/search", data={"words": "prezzemolo"})
+        assert "Adora il prezzemolo." in _said(found)
+    assert await kept.id_of("Adora il prezzemolo.") != identifier
 
 
 @pytest.mark.parametrize("role", SURFACES)

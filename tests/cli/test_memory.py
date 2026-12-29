@@ -86,6 +86,9 @@ async def test_it_opens_the_folder_and_then_there_is_a_memory(memory: Rememberin
     opened = await memory.cli("memory", "open")
     assert opened.exit_code == 0
     assert str(memory.folder) in opened.output
+    assert "changed by another application" in opened.output
+    assert '"Save Anyway" («Salva comunque»)' in opened.output
+    assert "nothing is lost" in opened.output
     assert memory.shown == [memory.folder]
     memory.write(PHRASE)
     after = await memory.cli("memory", "list")
@@ -115,6 +118,29 @@ async def test_it_finds_shows_corrects_and_forgets(memory: Remembering) -> None:
     assert gone.exit_code == 0
     assert "Ama il coriandolo." not in (memory.folder / GUSTI).read_text(encoding="utf-8")
     assert (await memory.cli("memory", "show", identifier)).exit_code == REFUSED
+
+
+async def test_what_is_written_over_what_it_forgot_is_kept(memory: Remembering) -> None:
+    await memory.cli("memory", "open")
+    memory.write(PHRASE, "Ama il mare.")
+    identifier = await memory.id_of("odia")
+    editor = (memory.folder / GUSTI).read_text(encoding="utf-8")
+    assert (await memory.cli("memory", "forget", identifier, "--confirm")).exit_code == 0
+    new = editor.replace(PHRASE, "Adora il prezzemolo.")
+    (memory.folder / GUSTI).write_text(new, encoding="utf-8")
+    assert await memory.id_of("prezzemolo") != identifier
+
+
+async def test_a_memory_ela_does_not_use_now_is_said_in_the_list(memory: Remembering) -> None:
+    await memory.cli("memory", "open")
+    memory.write(PHRASE, "Ama il mare.")
+    identifier = await memory.id_of("odia")
+    whole = (memory.folder / GUSTI).read_text(encoding="utf-8")
+    noted = whole.replace(f"  {identifier}\n", f"  {identifier}\n  una nota\n")
+    (memory.folder / GUSTI).write_text(noted, encoding="utf-8")
+    said = (await memory.cli("memory", "list")).output
+    assert "scrivi la frase su una riga sola" in said
+    assert "un ricordo che ELA conosce, e intanto non è in uso" in said
 
 
 async def test_the_words_searched_are_in_the_body_and_never_in_the_address(

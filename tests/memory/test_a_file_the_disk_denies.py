@@ -216,3 +216,19 @@ def test_a_block_that_goes_back_in_a_locked_file_is_refused(world: World) -> Non
     _unlocked(world)
     world.book.put_back([identifier], NOON)
     assert set(world.used()) == {HERS, ROOF}
+
+
+def test_a_new_phrase_on_a_forgotten_block_waits_for_its_file(world: World) -> None:
+    files = world.book._files
+    assert isinstance(files, Denies)
+    files.locked = None
+    editor = world.text(HOUSE)
+    world.book.forget([world.used()[ROOF].id], world.clock.now())
+    _looks_again(world)
+    world.save(editor.replace(ROOF, THEN), HOUSE)
+    files.locked = HOUSE
+    _denied(world.look)
+    _denied(world.look)
+    assert THEN in world.text(HOUSE)
+    _unlocked(world)
+    assert set(world.used()) == {HERS, THEN}

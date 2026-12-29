@@ -308,6 +308,122 @@ def test_what_is_not_written_as_a_memory_is_told_how_one_is(world: World, strang
     assert "né un punto" not in shown.why
 
 
+def test_a_line_broken_inside_a_phrase_leaves_it_in_use(world: World) -> None:
+    """What was left of a correction in TextEdit on 2026-12-29: a full stop by itself, under the
+    phrase. The file stays as it is until something else asks to write that block."""
+    memory = world.remember("Odia il finocchio.", "Vive a Milano.")["Odia il finocchio."]
+    world.change("Odia il finocchio.", "Odia il finocchio\n.")
+    assert world.used()["Odia il finocchio."] == memory
+    broken = f"- Odia il finocchio\n.\n  {line_of(world.text(), 'Vive a Milano.')}\n  {memory.id}\n"
+    assert broken in world.text()
+    seen = world.book.overview(NOON)
+    assert (seen.strange, seen.absent) == ((), ())
+    assert [one.memory for one in world.book.search("finocchio", archive=False).items] == [memory]
+    world.restart()
+    assert world.used()["Odia il finocchio."] == memory
+    assert broken in world.text()
+    world.book.correct(memory.id, "Ama il finocchio.", NOON)
+    assert "- Ama il finocchio.\n  detto" in world.text() and "\n.\n" not in world.text()
+
+
+def test_a_line_added_under_a_phrase_is_a_correction(world: World) -> None:
+    """ELA's two lines are still under it, so what the person added is the phrase that goes on: it
+    is said today, and ELA writes it on one line."""
+    memory = world.remember("Odia il finocchio.")["Odia il finocchio."]
+    world.clock.advance(timedelta(days=1))
+    world.change("- Odia il finocchio.\n", "- Odia il finocchio.\n  E anche il sedano.\n")
+    now = world.used()["Odia il finocchio. E anche il sedano."]
+    assert (now.id, now.told.day) == (memory.id, NOON.date() + timedelta(days=1))
+    assert "- Odia il finocchio. E anche il sedano.\n  detto" in world.text()
+
+
+def test_a_broken_phrase_that_was_forgotten_goes_away(world: World) -> None:
+    memory = world.remember("Odia il finocchio.", "Vive a Milano.")["Odia il finocchio."]
+    editor = world.text()
+    world.book.forget([memory.id], NOON)
+    world.save(editor.replace("Odia il finocchio.", "Odia il finocchio\n."))
+    assert set(world.used()) == {"Vive a Milano."}
+    assert "finocchio" not in world.text()
+
+
+def test_a_secret_broken_in_two_lines_is_stopped(world: World) -> None:
+    under = "  detto da te il 2026-12-28 · per sempre · lo so\n  b3x8q1zd"
+    world.add(f"- La password del wifi\n  è Girasole_77.\n{under}")  # pragma: allowlist secret
+    assert world.used() == {}
+    seen = world.book.overview(NOON)
+    assert (len(seen.stopped), seen.strange) == (1, ())
+
+
+# What was there, and is not used meanwhile ------------------------------------------------------
+
+
+NOT_USED = "non è in uso"
+
+
+def test_the_lines_ela_does_not_know_are_told_how_to_be_put_right(world: World) -> None:
+    world.add("- Un volo.\n  qualcosa che non è una riga di ELA")
+    world.look()
+    (shown,) = world.book.overview(NOON).strange
+    assert "scrivi la frase su una riga sola" in shown.why
+    assert "togli" in shown.why
+    assert NOT_USED not in shown.why  # there was no memory there
+
+
+def test_doing_what_it_says_puts_it_right(world: World) -> None:
+    memory = world.remember("Ama il mare.", "Vive a Milano.")["Ama il mare."]
+    world.change(f"  {memory.id}\n", f"  {memory.id}\n  una nota\n")
+    assert set(world.used()) == {"Vive a Milano."}
+    text = world.text()
+    under = text[text.index("  detto") : text.index("- Vive a Milano.")]
+    world.save(text.replace(under, "\n", 1))
+    assert world.used()["Ama il mare."] == memory
+    assert world.book.overview(NOON).strange == ()
+
+
+@pytest.mark.parametrize("again", [False, True], ids=["now", "after a start"])
+def test_a_memory_in_what_ela_does_not_understand_is_said_not_to_be_used(
+    world: World, again: bool
+) -> None:
+    """It is in the file, so it is not missing; and nobody finds it."""
+    memory = world.remember("Ama il mare.", "Vive a Milano.")["Ama il mare."]
+    world.change(f"  {memory.id}\n", f"  {memory.id}\n  una nota\n")
+    if again:
+        world.restart()
+    assert set(world.used()) == {"Vive a Milano."}
+    seen = world.book.overview(NOON)
+    (shown,) = seen.strange
+    assert shown.why.endswith(f"; lì c'è un ricordo che ELA conosce, e intanto {NOT_USED}")
+    assert seen.absent == ()
+
+
+def test_more_than_one_in_the_same_place_are_said(world: World) -> None:
+    world.remember("Ama il mare.", "Vive a Milano.")
+    head, _, blocks = world.text().partition("\n\n")
+    world.save(f"{head}\n\n```\n{blocks}```\n")
+    assert world.used() == {}
+    (shown,) = world.book.overview(NOON).strange
+    assert shown.why.endswith("; lì ci sono ricordi che ELA conosce, e intanto non sono in uso")
+
+
+def test_a_memory_of_a_stopped_line_is_said_not_to_be_used(world: World) -> None:
+    world.remember("Ama il mare.", "Vive a Milano.")
+    world.change("Ama il mare.", "La password del wifi è Girasole_77.")  # pragma: allowlist secret
+    assert set(world.used()) == {"Vive a Milano."}
+    (stopped,) = world.book.overview(NOON).stopped
+    assert "vault" in stopped.why and stopped.why.endswith(NOT_USED)
+
+
+def test_one_that_is_used_elsewhere_or_is_of_nobody_is_not_said(world: World) -> None:
+    memory = world.remember("Ama il mare.")["Ama il mare."]
+    note = "  detto da te il 2026-12-28 · per sempre · lo so\n  {}\n  una nota\n"
+    world.save("- Ama il mare.\n" + note.format(memory.id), "copia.md")
+    world.save("- Vive a Roma.\n" + note.format("k7m2q9xa"), "altro.md")
+    assert set(world.used()) == {"Ama il mare."}
+    shown = world.book.overview(NOON).strange
+    assert {one.file for one in shown} == {"copia.md", "altro.md"}
+    assert not [one for one in shown if NOT_USED in one.why]
+
+
 def test_a_line_that_is_stopped_is_told_where_a_secret_goes(world: World) -> None:
     world.add("- La password del wifi è Girasole_77.")  # pragma: allowlist secret
     world.look()
