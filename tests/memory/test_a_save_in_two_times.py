@@ -25,12 +25,19 @@ LAST = "Adora il mare d'inverno."
 NOTE = "Telefono di Marta:\n  333 1234567\n"
 
 
-def _written(root: Path, how_many: int) -> tuple[World, bytes]:
-    """A memory at rest, and what its person is about to save: the same file and a new line."""
+def _written(root: Path, how_many: int, *, again: bool = False) -> tuple[World, bytes]:
+    """A memory at rest, and what its person is about to save: the same file and a new line.
+    ``again``: from a window that has saved already, and does not see what ELA wrote since."""
     world = World(root)
-    world.remember(*PHRASES[:how_many])
+    world.remember(*PHRASES[: how_many - again])
     _at_rest(world)
-    return world, f"{world.text()}\n- {LAST}\n".encode()
+    window = world.text()
+    if again:
+        window = f"{window}\n- {PHRASES[how_many - 1]}\n"
+        world.save(window, in_place=True)
+        world.look()
+        _at_rest(world)
+    return world, f"{window}\n- {LAST}\n".encode()
 
 
 def _at_rest(world: World) -> None:
@@ -93,13 +100,17 @@ def test_a_save_in_two_times_is_one_save(
         _is_whole(world, *PHRASES[:how_many], LAST)
 
 
+@pytest.mark.parametrize("again", [False, True], ids=["the first save", "the second"])
 @pytest.mark.parametrize("how_many", [1, 3])
-def test_a_save_that_ends_while_ela_is_down_is_one_save(tmp_path: Path, how_many: int) -> None:
+def test_a_save_that_ends_while_ela_is_down_is_one_save(
+    tmp_path: Path, how_many: int, again: bool
+) -> None:
     """ELA fell between the two times, and what it knew of the file that came out fell with it: the
-    file it wrote is still as it wrote it, and nobody has saved since."""
-    _, data = _written(tmp_path / "count", how_many)
+    file it wrote is still as it wrote it, and nobody has saved since. The window may be older than
+    ELA's last writing: what counts is the version of the file that came out."""
+    _, data = _written(tmp_path / "count", how_many, again=again)
     for cut in _cuts(data):
-        world, data = _written(tmp_path / str(cut), how_many)
+        world, data = _written(tmp_path / str(cut), how_many, again=again)
         _in_two_times(world, data, cut, lambda: None)
         world.restart()
         _is_whole(world, *PHRASES[:how_many], LAST)
@@ -161,6 +172,58 @@ def test_a_save_in_three_times_is_one_save(tmp_path: Path) -> None:
         assert _left(world) != []
         opened.write(data[second:])
     _is_whole(world, *PHRASES, LAST)
+
+
+@pytest.mark.parametrize("removed", [False, True], ids=["within a second", "after it"])
+def test_a_file_that_is_out_is_not_judged_while_it_is_being_written(
+    tmp_path: Path, removed: bool
+) -> None:
+    """A window that follows the file that came out saves there, and ELA looks when all there is of
+    it is nothing, a piece of the first line, or half a letter: none of the three says whose it is,
+    and the note that is in the file since before is no reason to put it aside."""
+    for what in ("nothing", "a piece of the first line", "half a letter"):
+        world, _ = _written(tmp_path / what, 2)
+        window = f"{world.text()}\n{NOTE}\n- Gli piace il caffè.\n"
+        world.save(window)
+        world.look()
+        (out,) = _left(world)
+        if removed:
+            _at_rest(world)
+        data = f"{window}\n- {LAST}\n".encode()
+        cut = {"nothing": 0, "a piece of the first line": 9}.get(what, data.index("è".encode()) + 1)
+        with (world.folder / out).open("wb", buffering=0) as opened:
+            opened.write(data[:cut])
+            world.later(seconds=OUT_FOR.total_seconds())
+            opened.write(data[cut:])
+        for _ in range(4):
+            world.later(seconds=OUT_FOR.total_seconds())
+        assert world.holding([LAST]) == [GUSTI], what
+        assert set(world.used()) == {*PHRASES[:2], "Gli piace il caffè.", LAST}, what
+        assert world.text().count(NOTE) == 1, what
+
+
+@pytest.mark.parametrize("gesture", ["forget", "the day after"])
+def test_the_dash_ela_leaves_under_a_title_is_not_a_note(tmp_path: Path, gesture: str) -> None:
+    """It is ELA's, and holds nothing: a save that lacks it is not put aside, with a phrase that was
+    forgotten since inside it."""
+    world = World(tmp_path)
+    world.add(
+        "Cose da mangiare\n- Il riso.\n  detto da te il 2026-12-28 · fino al 2026-12-28 · lo so"
+    )
+    rice = world.used()["Il riso."]
+    (out,) = _left(world)
+    window = (world.folder / out).read_text(encoding="utf-8")
+    if gesture == "forget":
+        world.book.forget([rice.id], world.clock.now())
+    else:
+        world.later(days=1)
+    assert "Cose da mangiare\n-\n" in world.text()
+    _saves(world, out, f"{window}\n- {THEN}\n")
+    for _ in range(4):
+        world.later(seconds=OUT_FOR.total_seconds())
+    assert set(world.used()) == {THEN}
+    assert world.holding([THEN]) == [GUSTI]
+    assert world.holding(["Il riso."]) == ([] if gesture == "forget" else ["archivio/gusti.md"])
 
 
 def test_what_ela_wrote_in_between_is_there_too(tmp_path: Path) -> None:

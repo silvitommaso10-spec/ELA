@@ -359,6 +359,36 @@ def test_a_broken_phrase_in_two_files_is_shown_where_it_is(world: World) -> None
     assert [(one.file, one.line) for one in shown] == [("cibo.md", 5)]
 
 
+def test_a_block_moved_in_from_the_edge_is_not_a_broken_phrase(world: World) -> None:
+    """Nothing is broken in it: it is written as no memory is, and is shown as it was before."""
+    world.remember("Odia il finocchio.")
+    first, _, block = world.text().split("\n", 2)
+    for more in ("", "Non più vere:\n\n"):
+        moved = "".join(f"  {one}\n" for one in block.splitlines())
+        world.save(f"{first}\n\n{more}{moved}")
+        assert world.used() == {}
+        assert NOT_USED in world.book.overview(NOON).strange[-1].why
+
+
+@pytest.mark.parametrize("under", ["trovalo con: Rialto, cena · {id}", "a quote"])
+def test_what_is_new_under_a_phrase_of_before_is_not_lost(world: World, under: str) -> None:
+    """An editor of before still has the phrase ELA has corrected since. **The phrase is not said
+    now, and what the person writes under it is**: ELA had never read it."""
+    memory = world.remember("Odia il pesce.")["Odia il pesce."]
+    editor = world.text()
+    world.book.correct(memory.id, "Odia il pesce crudo.", NOON)
+    if under == "a quote":
+        world.save(editor.replace(f"{NOON.date()} ·", f"{NOON.date()}: «mai a Rialto» ·"))
+    else:
+        world.save(editor.replace(memory.id, under.format(id=memory.id)))
+    now = world.used()["Odia il pesce crudo."]
+    assert now.id == memory.id
+    assert (now.quote, now.words) == (
+        ("mai a Rialto", ()) if under == "a quote" else (None, ("Rialto", "cena"))
+    )
+    assert "Rialto" in world.text()
+
+
 def test_a_phrase_broken_four_times_is_not_put_together(world: World) -> None:
     world.remember("Odia il finocchio crudo.")
     world.change("Odia il finocchio crudo.", "Odia\n  il\n  finocchio\n  crudo\n.")
