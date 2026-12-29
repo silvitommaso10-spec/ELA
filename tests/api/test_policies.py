@@ -66,6 +66,14 @@ async def created(g: Guided, body: dict[str, Any] | None = None) -> dict[str, An
     return result
 
 
+COST = (
+    "the most a session may spend is a reservation, not the real spend: a session reserves it "
+    f"whole, and each of its calls leaves only if the most it can cost on {HAIKU_5_5} fits in what "
+    "is left; the real spend is written when the session ends"
+)
+"""What the preview says of the money of a session (M14.1d, ADR 0091)."""
+
+
 async def test_the_preview_names_what_is_approved_and_writes_nothing(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
@@ -85,8 +93,8 @@ async def test_the_preview_names_what_is_approved_and_writes_nothing(
     assert datetime.fromisoformat(shown["expires_at"]) > now
     assert shown["model"] == HAIKU_5_5
     assert "anthropic" in shown["sends"]
-    assert shown["one_call"] == "0.516384 USD"
-    assert "reservation" in shown["cost"] and "0.516384 USD" in shown["cost"]
+    assert "one_call" not in shown, "since M14.1d a call is weighed on what it carries"
+    assert shown["cost"] == COST
     assert shown["never"][0].startswith("every call of a capability that asks at every use")
     asking = shown["never"][0].split(": ", 1)[1].split(", ")
     # Since M13.14 a gesture asks unless a policy of its own capability covers it (ADR 0068): it is
@@ -238,7 +246,7 @@ async def test_a_cost_below_one_call_would_not_start_and_the_tool_s_code_says_wh
 ) -> None:
     """Decision 7: «partirebbe», for a policy too — a defence that seems active is refused. The
     tool's code is the exception's (decision 24); on the wire, the code and the reason."""
-    body = {**POLICY, "limits": {**POLICY["limits"], "max_cost_usd": "0.05"}}
+    body = {**POLICY, "limits": {**POLICY["limits"], "max_cost_usd": "0.004"}}
     async with guided(monkeypatch, tmp_path, Script([])) as g:
         preview = await g.client.post("/policies/preview", json=body)
         made = await g.client.post("/policies", json={**body, "model": HAIKU_5_5})
@@ -250,7 +258,7 @@ async def test_a_cost_below_one_call_would_not_start_and_the_tool_s_code_says_wh
         assert response.status_code == 422, response.text
         error = response.json()["error"]
         assert error["code"] == "policy.would_not_start"
-        assert "0.05 USD is below the worst case of one call" in error["message"]
+        assert "0.004 USD is below the worst case of one call" in error["message"]
 
 
 async def test_a_confirmation_that_names_another_model_than_the_prospect_is_refused(

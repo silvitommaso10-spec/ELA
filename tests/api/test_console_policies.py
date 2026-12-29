@@ -119,7 +119,7 @@ async def test_the_preview_names_what_is_approved_and_offers_crea(
 
     assert "www.youtube.com" in page and "httpbin.org" in page
     assert HAIKU_5_5 in page
-    assert "0.516384 USD" in page
+    assert "leaves only if the most it can cost" in page and "Una chiamata" not in page
     assert "terminal.run" in page, "what a policy never covers: a row that asks at every use"
     assert 'action="/console/policies"' in page and "Crea" in page
     assert stored == (), "a preview writes nothing"
@@ -242,7 +242,6 @@ MARKED = PreviewOut(
     on_the_core="CORE-9",
     model="MODEL-10",
     sends="SENDS-11",
-    one_call="ONE-CALL-12",
     cost="COST-13",
     never=("NEVER-14", "NEVER-15"),
 )
@@ -270,7 +269,6 @@ def shown_by_the_page() -> dict[str, tuple[str, ...]]:
         "on_the_core": ("CORE-9",),
         "model": ("MODEL-10",),
         "sends": ("SENDS-11",),
-        "one_call": ("ONE-CALL-12",),
         "cost": ("COST-13",),
         "never": ("NEVER-14", "NEVER-15"),
     }

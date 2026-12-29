@@ -17,7 +17,7 @@ from ela.cli.errors import OK
 from ela.cli.output import EMPTY
 from ela.cli.spend import NO_CAP
 from ela.domain import ExecutionId, ExecutionResult, ExecutionStatus, WorstCase
-from ela.executive.spending import CAP_VARIABLE, month_of
+from ela.executive.spending import CAP_VARIABLE, Overrun, month_of
 from ela.tools.model import MODEL_COMPLETE
 from tests.api.reasons import World, opened
 from tests.cli.support import plain
@@ -78,6 +78,26 @@ async def test_without_a_cap_it_says_nothing_goes_out_names_the_line_and_exits_0
     printed = rows(answered.stdout)
     assert printed["cap"] == NO_CAP.format(setting=CAP_VARIABLE, currency="USD")
     assert printed["left"] == EMPTY, "no cap is not an amount left"
+
+
+async def test_it_says_that_every_call_is_weighed_on_the_window_and_why(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    """M14.1d (ADR 0091): one row more, and only then."""
+    async with opened(monkeypatch, tmp_path, **{CAP_VARIABLE: "30"}) as w:
+        at = w.ela.clock.now()
+        found = Overrun(at=at, model="claude-sonnet-5-6", tokens=12)
+        monkeypatch.setattr(type(w.ela.spending), "overrun", property(lambda gate: found))
+        answered = await w.cli("spend")
+
+    assert answered.exit_code == OK, answered.stdout
+    printed = rows(answered.stdout)
+    assert list(printed) == ["month", "cap", "spent", "reserved", "left", "window"]
+    said = at.isoformat().replace("+00:00", "Z")
+    assert " ".join(plain(answered.stdout).split()).endswith(
+        f"window every call, since {said}: one to claude-sonnet-5-6 took 12 input tokens more "
+        "than its counted limit"
+    )
 
 
 async def test_json_is_the_apis_answer_as_it_is(
