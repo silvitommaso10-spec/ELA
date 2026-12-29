@@ -87,8 +87,8 @@ async def test_it_opens_the_folder_and_then_there_is_a_memory(memory: Rememberin
     assert opened.exit_code == 0
     assert str(memory.folder) in opened.output
     assert "changed by another application" in opened.output
-    assert '"Save Anyway" («Salva comunque»)' in opened.output
-    assert "nothing is lost" in opened.output
+    assert '"Save Anyway" («Salva comunque») keeps what you wrote.' in opened.output
+    assert "nothing is lost" not in opened.output  # it can go over what somebody else wrote
     assert memory.shown == [memory.folder]
     memory.write(PHRASE)
     after = await memory.cli("memory", "list")

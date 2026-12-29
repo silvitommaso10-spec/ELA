@@ -184,63 +184,21 @@ FOUND = "  8p02demw\n"
 
 
 @pytest.mark.parametrize(
-    ("broken", "phrase"),
-    [
-        ("- Odia il finocchio\n.\n", "Odia il finocchio."),  # TextEdit, 2026-12-29
-        ("- Odia il\n  finocchio\n  crudo.\n", "Odia il finocchio crudo."),
-        ("- Odia il\nfinocchio.\n", "Odia il finocchio."),
-        ("- Odia il  \n\t finocchio. \n", "Odia il finocchio."),
-        ("-\n  Odia il finocchio.\n", "Odia il finocchio."),
-        *((f"- Odia\n{sign} e poi\n", f"Odia{sign} e poi") for sign in ".,;:!?)»…"),
-        ("- Odia\n(il finocchio)\n", "Odia (il finocchio)"),
-        ("- Il treno è\n  av9500xy1 o quello dopo.\n", "Il treno è av9500xy1 o quello dopo."),
-    ],
-)
-@pytest.mark.parametrize("found", [FOUND, "  trovalo con: cena, erba · 8p02demw\n"])
-@pytest.mark.parametrize("ending", ["\n", "\r\n"])
-def test_a_line_broken_inside_a_phrase_is_the_phrase(
-    broken: str, phrase: str, found: str, ending: str
-) -> None:
-    """The block still ends with the two lines ELA wrote: what is between is the phrase that goes
-    on."""
-    text = f"- Una.\n\n{broken}{SAID}{found}\n- Un'altra.\n".replace("\n", ending)
-    first, _, entry, _, last = read(text).parts
-    assert isinstance(first, Entry) and isinstance(last, Entry)
-    assert isinstance(entry, Entry), entry
-    assert (entry.phrase, entry.id, entry.line) == (phrase, "8p02demw", 3)
-    assert entry.told is not None and entry.told.delicate
-    assert entry.words == (("cena", "erba") if "trovalo" in found else ())
-    assert read(text).text == text
-
-
-@pytest.mark.parametrize(
     "block_",
     [
+        f"- Odia il finocchio\n.\n{SAID}{FOUND}",  # TextEdit, 2026-12-29
+        f"- Odia il finocchio.\n  E anche il sedano.\n{SAID}{FOUND}",
+        f"- Odia il\nfinocchio.\n{SAID}  trovalo con: cena · 8p02demw\n",
         f"- Odia il\nfinocchio.\n{SAID}",
-        f"- Odia il\nfinocchio.\n{SAID}  trovalo con: cena\n",
         f"- Odia il\nfinocchio.\n{FOUND}",
-        f"- Odia il\nfinocchio.\n{SAID}{FOUND}  una nota\n",
-        f"- {'a' * PHRASE_MOST}\nfinocchio.\n{SAID}  una nota\n",
-        f"- Odia il\nfinocchio.\n{SAID.strip()}\n{FOUND}",
-        f"- Odia il\nfinocchio.\n{SAID}{FOUND.strip()}\n",
-        f"- Odia il\nfinocchio.\n{SAID.replace('12-29', '13-45')}{FOUND}",
-        f"- Odia il\nfinocchio.\n{SAID.replace('lo so', 'forse')}{FOUND}",
-        *(
-            f"- Odia\n  {one}\n{SAID}{FOUND}"
-            for one in (
-                *("- il finocchio", "* il finocchio", "+ il finocchio", "1. il finocchio"),
-                *("2) il finocchio", "> il finocchio", "# Finocchi", "| a | b |", "<br>"),
-                *("k7m2q9xa", "trovalo con: cena", "detto da te il 2026-12-20", SAID.strip()),
-                "letto il 2026-12-20 su example.com",
-                *("• il finocchio", "\u2013 il finocchio", "\u2014 il finocchio", "· il finocchio"),
-                *("a) il finocchio", "B. il finocchio", "[ ] il finocchio", "[x] il finocchio"),
-                "Cose che non sopporta:",
-            )
-        ),
+        f"- Odia il finocchio.\n{SAID}{FOUND}  una nota\n",
     ],
 )
-def test_a_line_in_the_middle_that_may_be_something_else_is_not_guessed(block_: str) -> None:
-    """A point, a title, a line of ELA's own; or a block that does not end as ELA ends it."""
+@pytest.mark.parametrize("ending", ["\n", "\r\n"])
+def test_a_line_more_than_ela_s_is_not_guessed(block_: str, ending: str) -> None:
+    """Who reads a page alone cannot tell the rest of a phrase from a note: the block is kept to the
+    byte, and shown with what to do."""
+    block_ = block_.replace("\n", ending)
     (strange,) = read(block_).parts
     assert isinstance(strange, Strange)
     assert strange.raw == block_
@@ -252,15 +210,6 @@ def test_a_point_put_in_the_middle_of_a_phrase_is_a_point() -> None:
     assert isinstance(above, Entry) and isinstance(below, Entry)
     assert (above.phrase, above.id) == ("Odia il", None)
     assert (below.phrase, below.id) == ("finocchio.", "8p02demw")
-
-
-def test_a_broken_phrase_is_judged_whole() -> None:
-    half = "a" * (PHRASE_MOST // 2)
-    (whole,) = read(f"- {half}\n{half[1:]}\n{SAID}{FOUND}").parts
-    assert isinstance(whole, Entry) and len(whole.phrase) == PHRASE_MOST
-    for more, why in ((half, "è più lunga di 240"), ("a\u200b", "non si vede")):
-        (part,) = read(f"- {half}\n{more}\n{SAID}{FOUND}").parts
-        assert isinstance(part, Strange) and why in part.why
 
 
 @pytest.mark.parametrize("after", ["Una frase.\n", "- Una frase.\n"])

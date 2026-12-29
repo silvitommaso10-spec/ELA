@@ -1,0 +1,259 @@
+"""An editor writes in place, and ELA looks while the file is half written (M15.4 §1, criterion 7;
+ADR 0087 §4).
+
+The file is cut to nothing and written up to a byte; ELA reads it, completes it and exchanges it;
+then the rest arrives, **on the file that has come out**. What the cut left there that ELA does not
+understand was in that file when it came out: it is the same save that goes on, and the last one
+wins. Only what came in the file from somewhere else is not the late save's to take away.
+"""
+
+from __future__ import annotations
+
+from collections.abc import Callable, Iterator
+from itertools import pairwise
+from pathlib import Path
+
+import pytest
+
+from ela.memory import OUT_FOR
+from ela.memory.state import STATE
+from tests.memory.support import GUSTI, World
+from tests.memory.test_the_exchange import HERS, THEN, Interrupted, _left, _world
+
+PHRASES = ("Non sopporta il coriandolo.", "Vive a Milano, in via dei Gelsi.", "Ama il tè.")
+LAST = "Adora il mare d'inverno."
+NOTE = "Telefono di Marta:\n  333 1234567\n"
+
+
+def _written(root: Path, how_many: int) -> tuple[World, bytes]:
+    """A memory at rest, and what its person is about to save: the same file and a new line."""
+    world = World(root)
+    world.remember(*PHRASES[:how_many])
+    _at_rest(world)
+    return world, f"{world.text()}\n- {LAST}\n".encode()
+
+
+def _at_rest(world: World) -> None:
+    for _ in range(3):
+        world.later(seconds=OUT_FOR.total_seconds())
+    assert _left(world) == []
+
+
+def _cuts(data: bytes) -> Iterator[int]:
+    """Where a save can stop, from the form of the file: at the edge of every line and inside it,
+    just after what it begins with, in the middle, and just before its end."""
+    edges = [0, *(at + 1 for at, one in enumerate(data) if one == ord("\n"))]
+    for start, end in pairwise(edges):
+        yield from sorted(
+            {start, start + 1, start + 2, (start + end) // 2, end - 1} & {*range(end)}
+        )
+
+
+def _in_two_times(world: World, data: bytes, cut: int, between: Callable[[], None]) -> None:
+    with (world.folder / GUSTI).open("r+b", buffering=0) as opened:
+        opened.truncate(0)
+        opened.write(data[:cut])
+        world.look()
+        between()
+        opened.write(data[cut:])
+
+
+def _is_whole(world: World, *phrases: str) -> None:
+    """Every phrase is in use, and neither a file nor a half phrase is left of what was cut."""
+    for _ in range(4):
+        world.later(seconds=OUT_FOR.total_seconds())
+    assert set(world.used()) == {*phrases}
+    seen = world.book.overview(world.clock.now())
+    assert (seen.strange, seen.stopped) == ((), ())
+    assert [one.phrase for one in seen.absent if one.asks] == []  # a half goes away by itself
+    points = [one for one in world.text().splitlines() if one.startswith("-")]
+    assert sorted(points) == sorted(f"- {one}" for one in phrases)
+    names = {one.name for one in world.folder.iterdir()}
+    assert {one for one in names if one.startswith(("gusti", "."))} == {GUSTI, STATE}
+
+
+def _nothing(_world: World) -> None:
+    """Two tenths of a second, and nobody does anything."""
+
+
+def _another_start(world: World) -> None:
+    world.restart()
+    world.look()
+
+
+@pytest.mark.parametrize("between", [_nothing, _another_start], ids=["alive", "another start"])
+@pytest.mark.parametrize("how_many", [1, 2, 3])
+def test_a_save_in_two_times_is_one_save(
+    tmp_path: Path, how_many: int, between: Callable[[World], None]
+) -> None:
+    _, data = _written(tmp_path / "count", how_many)
+    for cut in _cuts(data):
+        world, data = _written(tmp_path / str(cut), how_many)
+        _in_two_times(world, data, cut, lambda world=world: between(world))  # type: ignore[misc]
+        _is_whole(world, *PHRASES[:how_many], LAST)
+
+
+@pytest.mark.parametrize("how_many", [1, 3])
+def test_a_save_that_ends_while_ela_is_down_is_one_save(tmp_path: Path, how_many: int) -> None:
+    """ELA fell between the two times, and what it knew of the file that came out fell with it: the
+    file it wrote is still as it wrote it, and nobody has saved since."""
+    _, data = _written(tmp_path / "count", how_many)
+    for cut in _cuts(data):
+        world, data = _written(tmp_path / str(cut), how_many)
+        _in_two_times(world, data, cut, lambda: None)
+        world.restart()
+        _is_whole(world, *PHRASES[:how_many], LAST)
+
+
+def test_a_fall_at_any_step_of_the_writing_in_between_is_not_seen(tmp_path: Path) -> None:
+    """The cut is inside the second line of a block, where ELA does not understand what it left."""
+
+    class Falls(Interrupted):
+        def _do[T](self, call: Callable[[], T]) -> T:
+            done = super()._do(call)
+            if self._hand.moment >= (self._hand.at or 0) >= 0:
+                raise KeyboardInterrupt
+            return done
+
+    at = 0
+    while True:
+        world, data = _written(tmp_path / str(at), 2)
+        cut = data.index(b"lo so") + 2
+        still, hand = world.book._files, _world(tmp_path / f"hand-{at}")[1]
+        with (world.folder / GUSTI).open("r+b", buffering=0) as opened:
+            opened.truncate(0)
+            opened.write(data[:cut])
+            world.book._files = Falls(still, hand)
+            hand.arm(at, lambda: None)
+            fell = False
+            try:
+                world.look()
+            except KeyboardInterrupt:
+                fell = True
+            opened.write(data[cut:])
+        world.restart()
+        _is_whole(world, *PHRASES[:2], LAST)
+        if not fell:
+            break
+        at += 1
+    assert at > 4
+
+
+def test_a_save_in_three_times_is_one_save(tmp_path: Path) -> None:
+    """The second piece ends inside a line too, and ELA has put it in its place."""
+    world, data = _written(tmp_path, 3)
+    first, second = data.index(b"lo so") + 2, data.rindex(b"detto da te") + 5
+    with (world.folder / GUSTI).open("r+b", buffering=0) as opened:
+        opened.truncate(0)
+        opened.write(data[:first])
+        world.look()
+        opened.write(data[first:second])
+        world.later(seconds=OUT_FOR.total_seconds())
+        assert _left(world) != []
+        opened.write(data[second:])
+    _is_whole(world, *PHRASES, LAST)
+
+
+def test_what_ela_wrote_in_between_is_there_too(tmp_path: Path) -> None:
+    """The person says something to ELA between the two times: the file is written once more, and
+    what the cut left in it is on a line that has an end now."""
+    world, data = _written(tmp_path, 2)
+    (milan,) = [one for one in world.used().values() if "Milano" in one.phrase]
+    cut = data.index(milan.id.encode()) + 3
+
+    def says() -> None:
+        assert world.text().endswith(milan.id[:3])
+        world.save("- Vive a Roma.\n", "chi-sei.md")
+        world.save(f"{world.text()}\n\n- {HERS}\n")
+        world.look()
+
+    _in_two_times(world, data, cut, says)
+    for _ in range(4):
+        world.later(seconds=OUT_FOR.total_seconds())
+    assert set(world.used()) == {*PHRASES[:2], LAST, HERS, "Vive a Roma."}
+    assert world.holding([".non-letto"]) == []
+
+
+# What came from somewhere else ------------------------------------------------------------------
+
+
+def _saves(world: World, name: str, text: str) -> None:
+    (world.folder / name).write_text(text, encoding="utf-8")
+
+
+def _both_stay(world: World, *aside: str) -> None:
+    for _ in range(4):
+        world.later(seconds=OUT_FOR.total_seconds())
+    assert NOTE in world.text()
+    assert world.holding(aside) == [f"{GUSTI}.non-letto"]
+
+
+@pytest.mark.parametrize("falls", [False, True], ids=["alive", "after a fall"])
+def test_a_window_of_before_does_not_take_away_a_note_it_never_had(
+    tmp_path: Path, falls: bool
+) -> None:
+    """The note was in the file that came out, and the save that arrives there is of a window opened
+    before it: the version of its first line is an older one, and it is not that window that took
+    the note away."""
+    world, _ = _written(tmp_path, 1)
+    before = world.text()
+    world.remember(HERS)
+    _at_rest(world)
+    world.save(f"{world.text()}\n{NOTE}")
+    world.look()
+    (out,) = _left(world)
+    _saves(world, out, f"{before}\n- {THEN}\n")
+    if falls:
+        world.restart()
+    _both_stay(world, THEN)
+
+
+@pytest.mark.parametrize("when", ["within a second", "after it", "ela wrote again", "a restart"])
+def test_a_note_its_own_window_takes_away_goes(tmp_path: Path, when: str) -> None:
+    """The window had the note before its eyes and saves without it: that is a gesture, whether the
+    file it saves in is still there or ELA has removed it since."""
+    world, _ = _written(tmp_path, 1)
+    window = world.text()
+    world.save(f"{window}\n{NOTE}")
+    world.look()
+    (out,) = _left(world)
+    if when == "after it":
+        _at_rest(world)
+    elif when == "ela wrote again":
+        _at_rest(world)
+        world.book.correct(world.used()[PHRASES[0]].id, "Odia il coriandolo.", world.clock.now())
+        _at_rest(world)
+    elif when == "a restart":
+        world.restart()
+    _saves(world, out, f"{window}\n- {THEN}\n")
+    for _ in range(4):
+        world.later(seconds=OUT_FOR.total_seconds())
+    assert NOTE not in world.text()
+    assert world.holding(["Telefono di Marta"]) == []
+    first = "Odia il coriandolo." if when == "ela wrote again" else PHRASES[0]
+    assert set(world.used()) == {first, THEN}
+
+
+@pytest.mark.parametrize("falls", [False, True], ids=["alive", "after a fall"])
+@pytest.mark.parametrize("removed", [False, True], ids=["within a second", "after it"])
+def test_a_note_that_came_with_a_late_save_is_not_of_the_file_it_took_the_place_of(
+    tmp_path: Path, falls: bool, removed: bool
+) -> None:
+    """Two windows: one saves late, with a note, and ELA puts it in the place of the file the other
+    has open. That one never had the note, and its save does not take it away — also when ELA fell
+    in between and all it has is the name of the file that came out."""
+    world, _ = _written(tmp_path, 1)
+    world.add(f"- {HERS}")
+    world.look()
+    (first,) = _left(world)
+    other = world.text()
+    _saves(world, first, f"{(world.folder / first).read_text(encoding='utf-8')}\n{NOTE}")
+    world.later(seconds=OUT_FOR.total_seconds())
+    assert NOTE in world.text()
+    (second,) = [one for one in _left(world) if (world.folder / one).read_text("utf-8") == other]
+    if removed:
+        _at_rest(world)
+    if falls:
+        world.restart()
+    _saves(world, second, f"{other}\n- {THEN}\n")
+    _both_stay(world, THEN)

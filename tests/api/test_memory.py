@@ -485,7 +485,8 @@ def test_what_an_editor_says_of_ela_s_lines_is_explained() -> None:
     Anyway»), read on macOS 26.6 on 2026-12-29."""
     said = memory_words.WHOSE_CHANGE
     assert "modificato da un'altra applicazione" in said
-    assert "«Salva comunque»" in said and "non si perde niente" in said
+    assert said.endswith("«Salva comunque» tiene ciò che hai scritto.")
+    assert "perde" not in said  # it can go over what somebody else wrote meanwhile
 
 
 @pytest.mark.parametrize("role", SURFACES)
