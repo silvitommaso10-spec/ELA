@@ -599,3 +599,24 @@ def test_a_new_line_at_the_end_of_an_old_window_is_not_a_cut_one(
     assert world.used()[HERS].words == ()
     world.save(f"{window}\n  trovalo con: Rialto, cena" + ("\n" if ends else ""))
     assert world.used()[HERS].words == ("Rialto", "cena")
+
+
+def test_a_line_the_memory_did_not_have_yet_is_not_one_of_before(tmp_path: Path) -> None:
+    """The words it has came since, and before them there were none: ELA has them all."""
+    world = World(tmp_path)
+    window = f"{world.text()}\n- {HERS}"
+    world.save(window)
+    identifier = world.used()[HERS].id
+    world.change(identifier, f"trovalo con: mare · {identifier}")
+    assert world.used()[HERS].words == ("mare",)
+    world.save(f"{window}\n  trovalo con: Rialto, cena")
+    assert world.used()[HERS].words == ("Rialto", "cena")
+
+
+def test_a_window_of_now_says_what_it_says_whatever_the_lines_of_before(tmp_path: Path) -> None:
+    """Its person has the last lines before their eyes: only the beginning of those is a doubt."""
+    world, memory = _with_lines(tmp_path)
+    _other_lines(world, memory)
+    text = world.text()
+    world.save(text.removesuffix("mare · b3x8q1zd\n") + "cena")
+    assert world.used()[CORIANDER].words == ("cena",)

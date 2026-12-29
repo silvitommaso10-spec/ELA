@@ -625,6 +625,17 @@ def test_the_rest_of_a_phrase_that_is_used_elsewhere_or_was_forgotten_is_not_tol
     ]
 
 
+def test_where_one_was_forgotten_too_the_reason_is_only_that(world: World) -> None:
+    """What is there has to be taken away by the person first, and not written again."""
+    used = world.remember("Odia il finocchio.", "Vive a Milano.")
+    gone, other = used["Odia il finocchio."], used["Vive a Milano."]
+    first = world.text().split("\n", 1)[0]
+    world.save(f"{first}\n\nfinocchio.\n{_lines_of(gone)}E anche:\n{_lines_of(other)}")
+    world.book.forget([gone.id], NOON)
+    (shown,) = world.book.overview(NOON).strange
+    assert "dimenticato" in shown.why and shown.why.endswith(NOT_USED)
+
+
 def test_with_no_line_under_it_ela_puts_its_own(world: World) -> None:
     memory = world.remember("Ama il mare.", "Vive a Milano.")["Ama il mare."]
     world.change(f"  {memory.id}\n", "  una nota\n")
