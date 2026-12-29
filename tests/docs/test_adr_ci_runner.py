@@ -26,6 +26,9 @@ two tests (decision 160): for that fault it was not an instrument, and the fault
 its comment writes** — the longest healthy macOS step, times 1.25, rounded up to five minutes. The
 comment names the step and writes the sum; ``timeout-minutes`` is its result. Until then a test said
 only that the limit was there and above zero, and nothing held 40 to its rule.
+
+***Since 2026-12-29*** (answer 231 of M14.7): **the step that counts is the longest whose suite came
+to its end**, red for a test or not: it lasts the same. A step the limit cut does not count.
 """
 
 from __future__ import annotations
@@ -177,8 +180,9 @@ RULE = re.compile(
     rf"(?P<step_m>\d+)m(?P<step_s>\d{{2}})s{GAP}×{GAP}1\.25{GAP}={GAP}"
     rf"(?P<product_m>\d+)m(?P<product_s>\d{{2}})s:{GAP}(?P<result>\d+)\b"
 )
-"""The rule of the limit as the comment of the step writes it: the longest healthy macOS step, times
-1.25, and the product rounded up to five minutes — ``36m16s × 1.25 = 45m20s: 50``. Between its words
+"""The rule of the limit as the comment of the step writes it: the longest macOS step whose suite
+came to its end, times 1.25, and the product rounded up to five minutes — ``43m49s × 1.25 = 54m46s:
+55``. Between its words
 a space, or the end of a line of the comment and the ``#`` of the next: a sum the file wraps is one
 sum."""
 

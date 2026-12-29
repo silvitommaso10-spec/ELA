@@ -790,7 +790,7 @@ def test_only_a_piece_that_passed_can_still_be_good(
     module = script()
     memory = module.Memory(tmp_path / "stato.json")
     for number, how in enumerate(
-        (module.PASSED, module.FAILED, module.LACKING, module.BEGUN, module.NEVER), 1
+        (module.PASSED, module.FAILED, module.LACKING, module.BEGUN, module.NEVER), 2
     ):
         memory.piece(number).update(stato=how, **({} if how == module.NEVER else {"a": "c"}))
     monkeypatch.setattr(module, "git", lambda *_, **__: "")
@@ -798,8 +798,30 @@ def test_only_a_piece_that_passed_can_still_be_good(
     module.again(guide(), memory, None)
 
     said = [one.rsplit(" — ", 1)[1] for one in capsys.readouterr().out.splitlines() if " — " in one]
-    assert said[0] == "resta buono"
-    assert all(one.startswith("DA RIFARE") for one in said[1:4]) and said[4] == "mai fatto"
+    assert said[0] == module.NOT_ASKED and said[1] == "resta buono"
+    assert all(one.startswith("DA RIFARE") for one in said[2:5]) and said[5] == "mai fatto"
+
+
+def test_the_proof_is_eight_pieces_in_two_halves_that_may_be_of_two_days(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """Decision 232. The second half begins from the file the first one left, at another launch;
+    and what only the first piece looked at, the report, is in the second."""
+    module, file = script(), tmp_path / "stato.json"
+    assert sorted((1, *module.ORDER)) == sorted(pieces()) and module.ORDER[-1] == 9
+    halves = [2, 6, 7, 8], [3, 4, 5, 9]
+    for half in halves:
+        memory = module.Memory(file)  # another day
+        for number in half:
+            assert module.overview(guide(), memory) == number
+            memory.begin(number, anew=False)
+            memory.piece(number).update(stato=module.PASSED, quando="2026-12-30 10:00", a="c" * 40)
+            memory.save()
+    assert module.overview(guide(), module.Memory(file)) == 0
+    first = capsys.readouterr().out.splitlines()[0]
+    assert first.startswith("1. ") and first.endswith(module.NOT_ASKED)
+    kinds = [(one.kind, line) for one in pieces()[2] for line in one.lines]
+    assert ("mostra", "il resoconto") in kinds
 
 
 def test_a_piece_taken_up_after_the_code_changed_keeps_the_commit_it_began_at(

@@ -55,6 +55,8 @@ guardia (§3) nomina e che `tests/docs/test_adr_ci_runner.py` confronta con la r
 dà — il passo macOS sano più lungo più un quarto, arrotondato in su ai cinque minuti —: 40 nei sei giri di `ci.yml` che
 tengono questo ADR (i tagli avevano limiti loro, di 1 e di 6 minuti), 50 dal commit della decisione 175, con un test che tiene il numero contro la regola scritta nel commento del passo
 (`test_the_limit_of_the_step_is_the_result_of_the_rule_its_comment_writes`). Il job di Windows non cambia.
+***Annotato il 2026-12-29*** (risposta 231 di `M14.7`): il passo che conta è il più lungo arrivato in fondo alla suite, anche rosso per un
+test, e il limite è **55**, fino a `M9.10`.
 
 **Perché `exec`: letto, e misurato per il limite di un passo.** Nella fonte del runner (`actions/runner` v2.338.2), al
 limite di un passo e all'annullamento di un job il runner manda `SIGINT` **al solo pid del processo del passo**, aspetta

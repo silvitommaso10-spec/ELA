@@ -309,6 +309,7 @@ finiscono sul terminale di ELA. **Si ripara lì**, nei primi commit di codice de
 
 ***Annotato il 2026-12-27*** (decisione 178 dello stesso branch): si registra fuori dalla fila, riservata, **`M9.10`** — la CI in due pezzi. Su macOS il passo `make check` è arrivato a
 37 minuti su 50, e `M15.4` porta circa ventisettemila righe di test: **si fa prima di quel codice.**
+***Annotato il 2026-12-29*** (risposta 231 dello stesso branch): il 27 dicembre quel passo è stato tagliato a 50 minuti, e il 28 ne è durato quasi 44. Il limite è **55, fino a `M9.10`**.
 
 ***Annotato il 2026-12-27*** (decisioni 192 e 194 dello stesso branch): **`M9.8` passa davanti**, per la regola scritta qui sopra: uno dei suoi test è rosso per l'attesa che eredita. È
 `test_a_browser_ela_did_not_start_is_told_once_too`, in `tests/infrastructure/machine/test_account_window.py`, nel giro 52134186879 della CI, a `3e740c6`, sul job macOS: aspetta 0,2 secondi fissi, e se

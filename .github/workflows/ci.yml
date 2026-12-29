@@ -113,12 +113,14 @@ jobs:
       # them on, and with a command that ignores both the step ends 15 s after the limit.
       # **A limit on the step, not on the job**: it cuts a suite that hangs on a runner that is
       # alive, so that the next step, which always runs, carries the log away. A lost runner is not
-      # its business any more (ADR 0076). The rule, written before the number: the longest healthy
-      # macOS step plus a quarter, rounded up to five minutes — diag-verifica-2 (run 46545932967,
-      # job 142296523356), 36m16s × 1.25 = 45m20s: 50. tests/docs/test_adr_ci_runner.py holds the
+      # its business any more (ADR 0076). The rule, written before the number: the longest macOS step
+      # whose suite came to its end, red for a test or not, because it lasts the same (since
+      # 2026-12-29, answer 231 of M14.7), plus a quarter, rounded up to five minutes — run 52337512644,
+      # job 161896396643, 43m49s × 1.25 = 54m46s: 55. tests/docs/test_adr_ci_runner.py holds the
       # number against the rule. Its history is in docs/milestones/M13.17b.md, M9.5b.md and CLAUDE.md.
+      # It stays until M9.10, which cuts this job in two.
       - name: make check
-        timeout-minutes: 50
+        timeout-minutes: 55
         env:
           SUITE_LOG: ${{ runner.temp }}/suite-log
         run: exec .venv/bin/python -I tests/own_session.py make check

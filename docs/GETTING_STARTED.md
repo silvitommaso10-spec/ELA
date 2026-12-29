@@ -10302,7 +10302,7 @@ Riattacca il Mac alla corrente. La prova è finita: ferma il nodo sul PC con Ctr
 **È a pezzi.** Ogni passo qui sotto è un pezzo: ha un nome, un inizio e una fine suoi, e in cima dice quanto dura, quante sessioni di Claude
 consuma e che cosa guardi con i tuoi occhi. Si fanno in giorni diversi, nell'ordine che vuoi — il **9** per ultimo, perché toglie il login —, e
 uno fallito non obbliga a rifare gli altri. Le durate e le sessioni sono **una stima**: quando un pezzo con un progetto arriva in fondo lo script scrive quante
-sono state davvero. Senza argomenti dice a che punto sei, e quale viene adesso:
+sono state davvero. Senza argomenti dice a che punto sei, e quale viene adesso, nell'ordine delle due metà qui sotto:
 
 ```
 uv run python scripts/prova_m14_7.py
@@ -10342,13 +10342,17 @@ uv run python scripts/prova_m14_7.py --rifare
 ```
 
 dice, per ognuno, **DA RIFARE** e per quali file, oppure **resta buono**. La regola è questa: un pezzo resta buono se è passato e nessuno dei file del suo blocco `rifare` è
-cambiato. Il **pezzo 1** nomina tutto `src/` e le dipendenze: se una riga del prodotto cambia si rifà almeno lui, perché prova che i pezzi stanno ancora insieme; se
+cambiato. Il **pezzo 1** nomina tutto `src/` e le dipendenze: ~~se una riga del prodotto cambia si rifà almeno lui, perché prova che i pezzi stanno ancora insieme~~; se
 non ne cambia nessuna non si rifà niente. ADR 0083, 0084 e 0085 diventano Accettati solo dopo.
+
+***Rivista il 2026-12-29*** (decisione 232): **la prova sono otto pezzi, tutti tranne l'1.** Una riga di `src/` che cambia non obbliga più a rifarlo: la frase, il modello, la roadmap e il sì tornano nei
+pezzi 2, 4 e 5, e il resoconto adesso si legge nel 2. Che le parti stiano ancora insieme lo provano loro. **Si fanno in due metà, anche in due giorni diversi**: prima il 2, il 6, il 7 e l'8; poi il 3, il
+4, il 5 e il 9. Fra una metà e l'altra restano nella cartella della prova il login, la porta e lo stato di ogni pezzo; se intanto il codice è cambiato, `--rifare` dice quali rifare.
 
 ### 1. Nasce da una frase
 
 Un programmino di due tappe, senza niente da guardare: il modello lo scegli tu, rispondi a una domanda della sessione con parole tue, leggi l'obiettivo e la
-roadmap, dici sì, e poi ELA va avanti da sola fino in fondo.
+roadmap, dici sì, e poi ELA va avanti da sola fino in fondo. ***Dal 2026-12-29* non è nella prova** (232): lo script non lo propone, e chi lo vuole lo chiede col suo numero.
 
 <!-- prova: 1.pezzo -->
 ```
@@ -10471,7 +10475,7 @@ modifica a parole**, e la guardi nel diff.
 ```
 dura: da dieci a quindici minuti
 sessioni: da cinque a sette
-guardi: le foto nel Command Center, il diff prima e dopo la tua modifica, e la pagina nel tuo browser
+guardi: l'obiettivo e la roadmap prima del sì, le foto nel Command Center, il diff prima e dopo la tua modifica, la pagina nel tuo browser, e il resoconto alla fine
 ```
 
 <!-- prova: 2.vuole -->
@@ -10512,6 +10516,16 @@ la roadmap
 <!-- prova: 2.tocca -->
 ```
 il sì alla roadmap: «1» tappe, da guardare «1»
+```
+
+<!-- prova: 2.occhio -->
+```
+L'obiettivo e la roadmap dicevano ciò che hai chiesto, con parole che capisci, e per ogni tappa quando è riuscita?
+```
+
+<!-- prova: 2.atteso -->
+```
+ogni tappa ha il suo criterio
 ```
 
 <!-- prova: 2.aspetta -->
@@ -10608,6 +10622,16 @@ il sì alla tappa da guardare
 <!-- prova: 2.aspetta -->
 ```
 la fine
+```
+
+<!-- prova: 2.mostra -->
+```
+il resoconto
+```
+
+<!-- prova: 2.occhio -->
+```
+Il resoconto dice che cosa è fatto, che cosa hanno scelto da sole le sessioni e quanto è costato, e si capisce?
 ```
 
 <!-- prova: 2.atteso -->

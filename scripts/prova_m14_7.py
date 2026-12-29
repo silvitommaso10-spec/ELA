@@ -161,6 +161,11 @@ SILENCE: Final = 90.0
 """Seconds ELA has to write what it did of a stage to look at."""
 PASSED, FAILED, LACKING, BEGUN = "passato", "fallito", "incompleto", "cominciato"
 NEVER: Final = "mai fatto"
+ORDER: Final = (2, 6, 7, 8, 3, 4, 5, 9)
+"""The proof is these pieces, in two halves that may be of two days (decision 232). **Not 1**: the
+sentence, the model, the roadmap and the yes come back in 2, 4 and 5, and the report is read in 2.
+It can still be done, if it is asked for by its number."""
+NOT_ASKED: Final = "non serve: ciò che prova torna nei pezzi 2, 4 e 5"
 
 
 class Halted(Exception):
@@ -2218,22 +2223,23 @@ def done(number: int, blocks: Sequence[base.Block], memory: Memory, diary: Diary
 
 def overview(text: str, memory: Memory) -> int:
     """Every piece, how it stands, and which one is next."""
-    found, following = pieces(text), 0
-    for number, blocks in found.items():
+    for number, blocks in pieces(text).items():
         piece, said = memory.piece(number), promised(blocks)
         at = f", il {piece['quando']} a {piece['a'][:8]}" if "a" in piece else ""
-        print(wrapped(f"{number}. {named(text, number)} — {piece['stato']}{at}"))
+        how = piece["stato"] if number in ORDER or at else NOT_ASKED
+        print(wrapped(f"{number}. {named(text, number)} — {how}{at}"))
         lasts, looks = f"dura {said['dura']}; sessioni {said['sessioni']}", said["guardi"]
         print(wrapped(f"     {lasts}; guardi: {looks}"))
-        if not following and piece["stato"] in (NEVER, BEGUN):
-            following = number
-    return following
+    return next((one for one in ORDER if memory.piece(one)["stato"] in (NEVER, BEGUN)), 0)
 
 
 def again(text: str, memory: Memory, since: str | None) -> int:
     """Which pieces a change of the code asks for again, and which stay good (decision 183): each
     against the commit it began at, if it passed, or all of them against ``since``."""
     for number, blocks in pieces(text).items():
+        if number not in ORDER:
+            print(f"{number}. {named(text, number)} — {NOT_ASKED}")
+            continue
         piece = memory.piece(number)
         origin = since or piece.get("a")
         if origin is None or (since is None and piece["stato"] == NEVER):
