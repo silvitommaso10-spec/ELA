@@ -49,11 +49,13 @@ frase: è un punto ancora da scrivere, o una riga tirata attraverso la pagina.
 **Una frase sta su una riga, tranne in un caso**: il blocco finisce ancora con le due righe che ELA gli aveva messo, la seconda intera e quella con l'id. Allora
 ciò che sta in mezzo è la frase che continua, e si unisce con uno spazio, o senza davanti a un segno che chiude. È ciò che resta quando in un editor
 scappa un a capo, ed è successo nella prima prova con TextEdit. Se una riga in mezzo può essere altro — un punto di un elenco, un titolo, una riga come quelle
-che scrive ELA —, il blocco resta non capito: una riga indovinata male sarebbe un ricordo che nessuno ha scritto. Il file non cambia finché niente
-altro chiede di riscrivere quel blocco.
+che scrive ELA —, il blocco resta non capito: una riga indovinata male sarebbe un ricordo che nessuno ha scritto. Se la frase unita è quella di prima il file
+non cambia finché niente altro chiede di riscrivere quel blocco; se è un'altra è una correzione, come scritta su una riga sola: ELA la riscrive, e la
+citazione di prima, che non era di quella frase, va via.
 
 **La ragione dice anche come si rimedia. E dove, in ciò che ELA non capisce o ferma, c'è l'id di un ricordo che conosce e che non sta altrove, dice che
-quel ricordo intanto non è in uso**: è nel file, quindi non manca, e se no non lo direbbe nessuno.
+quel ricordo intanto non è in uso**: è nel file, quindi non manca, e se no non lo direbbe nessuno. Dove l'id è di un ricordo dimenticato la ragione è un'altra,
+al posto del rimedio, che lo farebbe tornare: lì c'è ancora, ELA non lo toglie da sé, e lo toglie la persona.
 
 ### 3. La mano della persona
 
@@ -89,7 +91,8 @@ torna al suo posto, e quando ne ricompare uno che aveva già tolto: un editor ch
 fa**: misurato il 2026-12-29, salva sempre in `gusti.md`. Il caso è provato con un editor finto; VS Code non è provato. Dopo una caduta un
 file uscito con uno di quei due contenuti non ha altro da dire, e va via; uno che ricompare mentre ELA è accesa l'ha salvato qualcuno adesso, qualunque cosa
 dica. Tutto il resto è un salvataggio che nessuno ha guardato: **ELA lo legge come quello di un editor vecchio, lo unisce a ciò che c'è, e scrive i due già
-uniti con uno scambio solo**, così una caduta trova l'uno o l'altro.
+uniti con uno scambio solo**, così una caduta trova l'uno o l'altro. Se però nel file di adesso c'è qualcosa che ELA non capisce, o ferma, e che quel
+salvataggio non ha, i due non diventano uno: scriverli insieme lo toglierebbe. Il salvataggio si mette da parte, come qui sotto.
 Se lì si è scritto dopo, vince ciò che è stato scritto dopo. Ciò che non trova posto, o che ELA non sa leggere, **non si cancella**: prende un nome che la
 persona vede, `gusti.md.non-letto`, e la vista lo dice. **Di chi è la cartella si guarda prima di toccare qualcosa.**
 
@@ -120,8 +123,9 @@ fatte a mano e ciò che è già uscito: la vista lo scrive.
 
 **Una frase nuova scritta sul blocco di un ricordo dimenticato è della persona**, e resta: capita a chi ha ancora davanti il file di prima. È una riga nuova,
 con un id nuovo, detta oggi, e **senza le righe che aveva sotto**, che portano la citazione e le parole del ricordo di prima. Per riconoscerla ELA tiene la
-chiave e le impronte di ciò che è stato dimenticato, nessuna parola, **solo nel processo**: se la frase è una di quelle che quel ricordo aveva, l'ultima o una di
-prima, il blocco va via come sempre. Quindi la chiave va via dal disco subito, e dal processo quando ELA si spegne.
+chiave e le impronte di ciò che è stato dimenticato, nessuna parola, **solo nel processo**: se la frase è una di quelle che un ricordo dimenticato aveva,
+l'ultima o una di prima, il blocco va via come sempre. Quindi la chiave va via dal disco subito, e dal processo quando ELA si spegne. Se la frase è quella
+dimenticata e sotto c'è una riga in più, ELA non sa quale delle due cose sia: non la usa, e la mostra.
 
 **Il nome di un file è di chi l'ha dato.** ELA non cambia quello di un argomento che ha una parola del ricordo dentro: la parola può essere comune, e chi ha
 quel file aperto lo salverebbe con il nome di prima, accanto a quello nuovo, con in uso tutte e due le versioni di una frase. **Lo dice** di ogni nome,
@@ -267,8 +271,10 @@ middleware **sei**. **`ela.memory` è il diciottesimo di `CRITICAL_PACKAGES`**.
   vista lo dice in quel tempo.
 - **Dopo un riavvio, una frase nuova scritta sul blocco di un ricordo dimenticato va via con lui**, e la vista non lo dice: ELA non ha più le impronte (§5), e
   non sa se è nuova. Così anche dopo che la memoria si è chiusa e riaperta.
-- **Un blocco dimenticato che torna in una forma che ELA non capisce, o con la forma di un segreto, resta nel file com'è**, con le parole che ha sotto. Non si
-  usa, la vista lo mostra con la ragione, e lo toglie la persona.
+- **Con la frase nuova vanno via le righe che ha sotto anche se la persona le ha riscritte**, una data o le parole per trovarlo: ELA non le distingue da quelle
+  di prima. La vista non lo dice.
+- **Un blocco dimenticato che torna in una forma che ELA non capisce, o con la forma di un segreto, o dove ELA non può scrivere, resta nel file com'è**, con le
+  parole che ha sotto. Non si usa, la vista dice che è dimenticato, e lo toglie la persona.
 - **Un editor può dire che il file è stato modificato da un'altra applicazione**, al secondo salvataggio nella stessa finestra: è ELA, che dopo il primo ha
   riscritto il file. Succede solo se ELA è stata usata fra i due. Misurato con TextEdit il 2026-12-29; accanto ad «Apri la cartella», e in ciò che
   stampa `ela memory open`, c'è scritto quale bottone tiene ciò che si è scritto. ELA non cambia modo di scrivere.
@@ -284,5 +290,6 @@ middleware **sei**. **`ela.memory` è il diciottesimo di `CRITICAL_PACKAGES`**.
 - **Un file solo che il disco nega chiude la memoria** finché c'è qualcosa da scrivere lì: misurato su questo Mac il 2026-12-28 con un file bloccato dal
   Finder. La vista, la ricerca e i gesti sono rifiutati, e un avvio in quel tempo trova la memoria che non si apre. La ragione dice di guardare se un file è
   bloccato o se il disco è pieno; niente si perde, e dopo lo sblocco tutto torna in uso da sé. Se ciò che aspetta è un salvataggio arrivato nel file uscito,
-  fra un tentativo e l'altro la vista si apre, e lo dice. **Un «dimentica» rifiutato così è già scritto**: il ricordo
+  fra un tentativo e l'altro la vista si apre, e lo dice. Resta il limite di sopra: se ciò che aspetta è una frase nuova sul blocco di un ricordo dimenticato e
+  ELA riparte prima dello sblocco, va via con lui. **Un «dimentica» rifiutato così è già scritto**: il ricordo
   non è più in uso, e il suo blocco va via dal file appena si può.
