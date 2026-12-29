@@ -10319,7 +10319,8 @@ uv run python scripts/prova_m14_7.py
 
 Un pezzo interrotto — con Ctrl-C, chiudendo la finestra, o perché qualcosa si è fermato — riparte **dalla riga a cui era**, con il progetto di prima;
 `--da-capo` lo ricomincia con un progetto nuovo. Uno che è **finito**, passato o no, ricomincia sempre così. **Se ne lasci uno a metà e ne fai un altro**, lo script
-ferma il progetto del primo, che se no lavorerebbe intanto e consumerebbe il tuo piano: quando lo riprendi ti chiede se andare avanti.
+ferma il progetto del primo, che se no lavorerebbe intanto e consumerebbe il tuo piano: quando lo riprendi ti chiede se andare avanti. **Prima dell'8 finisci quello che hai a metà**: l'8 spende sulla chiave,
+nello stesso database, e quello che riprendi dopo direbbe che ha speso lui.
 
 ```
 uv run python scripts/prova_m14_7.py --pezzo 3

@@ -29,6 +29,10 @@ only that the limit was there and above zero, and nothing held 40 to its rule.
 
 ***Since 2026-12-29*** (answer 231 of M14.7): **the step that counts is the longest whose suite came
 to its end**, red for a test or not: it lasts the same. A step the limit cut does not count.
+
+***Since 2026-12-29*** (answer 240 of M14.7): **nobody waits for the macOS job, and it stays on.** A
+merge asks for ``make check`` on the user's Mac, and for ubuntu and windows here. The day the job is
+taken out of the matrix, or its red is made not to count, the rule is another one.
 """
 
 from __future__ import annotations
@@ -147,6 +151,41 @@ def unguarded(workflow: str) -> list[str]:
     if not ALWAYS.search(named.get("The log of the suite", "")):
         missing.append("the step of the log does not always run")
     return missing
+
+
+MACOS = re.compile(r"^ +os: \[.*\bmacos-", re.MULTILINE)
+JOB_FORGIVEN = re.compile(r"^    continue-on-error:", re.MULTILINE)
+
+
+def macos_that_counts(workflow: str) -> list[str]:
+    """What the macOS job lacks to be the one the rule of 2026-12-29 leaves on. The step of the log
+    has a ``continue-on-error`` of its own, and no red of the suite is forgiven by that one."""
+    lacks = []
+    if not MACOS.search(workflow):
+        lacks.append("it is not there")
+    step = steps(workflow).get("make check", "")
+    if JOB_FORGIVEN.search(workflow) or "continue-on-error" in step:
+        lacks.append("its red does not count")
+    return lacks
+
+
+def test_the_macos_job_is_on_and_its_red_counts_though_nobody_waits_for_it() -> None:
+    rules = " ".join((ROOT / "CLAUDE.md").read_text(encoding="utf-8").split())
+
+    assert "**il Mac di GitHub non si aspetta più.**" in rules
+    assert macos_that_counts(CI.read_text(encoding="utf-8")) == []
+
+
+def test_a_macos_job_put_out_or_made_not_to_count_is_found() -> None:
+    workflow = CI.read_text(encoding="utf-8")
+    never = "continue-on-error: ${{ matrix.os == 'macos-latest' }}\n"
+    of_the_job = workflow.replace("    strategy:\n", f"    {never}    strategy:\n", 1)
+    named = "      - name: make check\n"
+    of_the_step = workflow.replace(named, f"{named}        {never}")
+
+    assert macos_that_counts(workflow.replace(", macos-latest]", "]")) == ["it is not there"]
+    for quiet in (of_the_job, of_the_step):
+        assert quiet != workflow and macos_that_counts(quiet) == ["its red does not count"]
 
 
 def test_the_step_make_check_has_a_limit_and_the_step_of_the_log_always_runs() -> None:
