@@ -69,12 +69,13 @@ _CAME_OUT: Final = ".uscito."
 _GOING_IN: Final = ".nuovo."
 _INSIDE: Final = re.compile(r"\.nuovo\.[0-9]+\..+", re.DOTALL)
 _OUTSIDE: Final = re.compile(
-    r"\.uscito\.(?P<read>[0-9a-f]*)-(?P<wrote>[0-9a-f]*)(?P<late>\+?)"
+    r"\.uscito\.(?P<read>[0-9a-f]*)-(?P<wrote>[0-9a-f]*)(?:-(?P<version>[0-9]+))?"
     r"\.(?P<rest>[0-9]+\.(?P<file>.+))",
     re.DOTALL,
 )
-"""The name of what came out: what ELA had read in that file, and what it wrote there; and a ``+``
-where that was a late save, which may have what the file had not."""
+"""The name of what came out: what ELA had read in that file, what it wrote there, and the version
+it had. **No version where what ELA wrote was a late save**, which may have what the file had not:
+after a fall nothing says what was in it."""
 _ASIDE: Final = ".non-letto"
 _WHY_ASIDE: Final = (
     "è un salvataggio che ELA ha messo da parte: riprendi ciò che ti serve, e poi togli il file"
@@ -100,6 +101,8 @@ class Out:
     strange: frozenset[str] = frozenset()
     """The seals of what was in it and ELA does not use. **A save that arrives there without them
     has taken them away**, or was still being written: it is not what ELA has to keep from it."""
+    doubt: str | None = None
+    """The seal of a save that could not be put in its place, the last time it was looked at."""
 
 
 @dataclass(frozen=True, slots=True)
@@ -647,7 +650,8 @@ class Book:
         person's: the very file goes back to its place**, and what was decided without it is decided
         again."""
         in_place = seal_of(data)
-        out = self._files.exchange(file, data, _mark(over, in_place) + ("+" if late else ""))
+        version = None if late else _version(self._held.pages[file])
+        out = self._files.exchange(file, data, _mark(over, in_place, version))
         if out is None:
             return False
         came = self._came_out(out, file, over, now)
@@ -744,7 +748,9 @@ class Book:
     def _saved_late(self, name: str, out: Out, data: bytes, now: datetime) -> None:
         """Put it in the place of its file; aside, where that cannot be done and nothing lost: with
         something in that file that ELA does not use, that the save has not, and that did not come
-        out with the file it is in. With no folder it is with the folder."""
+        out with the file it is in. **Aside only what is the same at two looks**: what somebody is
+        still writing may have no first line yet, or half a letter. With no folder it is with the
+        folder."""
         file = out.file
         page = self._page(file, data)
         its_own = _not_used(page)
@@ -767,12 +773,15 @@ class Book:
                 now_there = self._held.pages.get(there, page)
                 self._is_read(name, page, now_there.seal, now)
                 return
-        self._aside(name, file)
+        if out.doubt == page.seal:
+            self._aside(name, file)
+        else:
+            self._held.outs[name] = replace(self._held.outs[name], doubt=page.seal)
 
     def _is_read(self, name: str, page: Page, wrote: str, now: datetime) -> None:
         """Say in its name that there is nothing more in what came out, for after a fall; and what
         ELA wrote in its place, for who goes on saving there."""
-        said = _OUTSIDE.sub(rf".uscito.{_mark(page.seal, wrote)}.\g<rest>", name)
+        said = _OUTSIDE.sub(rf".uscito.{_mark(page.seal, wrote, _version(page))}.\g<rest>", name)
         self._held.outs.pop(name, None)
         self._held.outs[said if self._files.rename(name, said) else name] = Out(
             page.file, page.seal, now + OUT_FOR, _version(page), _not_used(page)
@@ -820,9 +829,9 @@ class Book:
                     outs[name] = self._as_it_came(file, data, now + OUT_FOR)
                 elif saved or as_written:
                     out = self._held.removed.get(name)
-                    if out is None and as_written and not came["late"]:
+                    if out is None and as_written and came["version"]:
                         out = self._as_it_came(file, there, now)
-                        out = replace(out, version=out.version - 1)  # ELA gave it the next one
+                        out = replace(out, version=int(came["version"]))
                     # its turn is at the end of this very look
                     outs[name] = replace(out or Out(file, None, now), seal=None, due=now)
                 else:
@@ -869,12 +878,10 @@ class Book:
 
 def _not_used(page: Page) -> frozenset[str]:
     """What ELA does not understand in a file, or stops: the person's, and it cannot write it. Each
-    by its seal, which holds no word, and the same with or without the end of its line."""
-    return frozenset(
-        seal_of(one.raw.strip().encode())
-        for one in page.parts or ()
-        if isinstance(one, Strange | Stopped)
-    )
+    by its seal, which holds no word, and the same with or without the end of its line. A dash with
+    nothing after it is not one: ELA leaves some itself, and there is nothing to lose in it."""
+    raws = (one.raw.strip() for one in page.parts or () if isinstance(one, Strange | Stopped))
+    return frozenset(seal_of(one.encode()) for one in raws if one != "-")
 
 
 def _version(page: Page) -> int:
@@ -901,6 +908,6 @@ def _short(seal: str) -> str:
     return seal[:8]
 
 
-def _mark(read: str, wrote: str) -> str:
+def _mark(read: str, wrote: str, version: int | None = None) -> str:
     """What the name of a file that comes out says of it: see :data:`_OUTSIDE`."""
-    return f"{_short(read)}-{_short(wrote)}"
+    return f"{_short(read)}-{_short(wrote)}" + ("" if version is None else f"-{version}")

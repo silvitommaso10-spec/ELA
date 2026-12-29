@@ -406,6 +406,8 @@ def test_a_late_save_whose_place_is_taken_by_something_else_is_put_aside(world: 
     (world.folder / GUSTI).unlink()
     (world.folder / GUSTI).mkdir()
     world.later(seconds=OUT_FOR.total_seconds())
+    assert len(_left(world)) == 1  # somebody may still be writing it: the same at two looks
+    world.later(seconds=OUT_FOR.total_seconds())
     assert _left(world) == []
     aside = f"{GUSTI}.non-letto"
     assert THEN in world.text(aside)

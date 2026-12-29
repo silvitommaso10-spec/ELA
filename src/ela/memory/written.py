@@ -271,7 +271,7 @@ def whole(broken: Strange) -> Iterator[Entry]:
     if len(more) > MOST_BREAKS:
         return
     for between in product((" ", ""), repeat=len(more)):
-        phrase = first.strip() + "".join(
+        phrase = first.rstrip() + "".join(
             f"{space}{one.strip()}" for space, one in zip(between, more, strict=True)
         )
         match read(f"{phrase}\n{''.join(last)}").parts:

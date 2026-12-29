@@ -784,7 +784,7 @@ class _Settling:
             slot.memory = Memory.of(identifier, entry.phrase, told or self._untold(known), words)
         elif printed in known.before and (not_now or printed == known.lost):
             if before is not None and print_of(known.key, before.phrase) == known.phrase:
-                slot.memory = before
+                slot.memory = Memory.of(identifier, before.phrase, told or before.told, words)
             else:
                 slot.why, slot.lost = _LOST, identifier
                 self.known[identifier] = replace(known, topic=slot.sheet.topic, lost=printed)

@@ -85,22 +85,25 @@ Una porta sola scrive i file, `MemoryFiles`, e un oggetto solo la chiama, `Book`
 `renamex_np` con `RENAME_SWAP` su macOS, `renameat2` con `RENAME_EXCHANGE` su Linux. Ciò che è uscito si confronta con ciò che ELA aveva letto: **se è altro,
 quello stesso file torna al suo posto e il giro ricomincia da capo**. Resta un secondo, si riguarda e si cancella: chi lo aveva aperto ci scrive ancora.
 
-**Il nome di un file uscito dice di che cosa è la copia**: ciò che ELA aveva letto lì, ciò che ci ha scritto, e se era un salvataggio tardivo. ELA li guarda
-all'avvio, quando una cartella torna al suo posto, e quando ne ricompare uno che aveva già tolto: un editor che segue il suo file salva lì, e la persona non
-lo vede. **TextEdit non lo fa**: misurato il 2026-12-29, salva sempre in `gusti.md`. Il caso è provato con un editor finto; VS Code non è provato. Dopo una
-caduta un file uscito con uno di quei due contenuti non ha altro da dire, e va via; uno che ricompare mentre ELA è accesa l'ha salvato qualcuno adesso,
-qualunque cosa dica. Tutto il resto è un salvataggio che nessuno ha guardato: **ELA lo legge come quello di un editor vecchio, lo unisce a ciò che c'è, e
-scrive i due già uniti con uno scambio solo**, così una caduta trova l'uno o l'altro.
+**Il nome di un file uscito dice di che cosa è la copia**: ciò che ELA aveva letto lì, ciò che ci ha scritto, e la versione che aveva la sua prima riga.
+Dove ciò che ci ha scritto era un salvataggio tardivo la versione non c'è, perché quello poteva portare ciò che il file non aveva. ELA li guarda all'avvio,
+quando una cartella torna al suo posto, e quando ne ricompare uno che aveva già tolto: un editor che segue il suo file salva lì, e la persona non lo vede.
+**TextEdit non lo fa**: misurato il 2026-12-29, salva sempre in `gusti.md`. Il caso è provato con un editor finto; VS Code non è provato. Dopo una caduta un
+file uscito con uno di quei due contenuti non ha altro da dire, e va via; uno che ricompare mentre ELA è accesa l'ha salvato qualcuno adesso, qualunque cosa
+dica. Tutto il resto è un salvataggio che nessuno ha guardato: **ELA lo legge come quello di un editor vecchio, lo unisce a ciò che c'è, e scrive i due già
+uniti con uno scambio solo**, così una caduta trova l'uno o l'altro.
 
 **Unirli può togliere ciò che ELA non capisce, o ferma**: se è nel file di adesso e il salvataggio non lo ha, quale dei due vale ELA lo sa solo in un caso.
 **Se era già nel file uscito quando è uscito, vince il salvataggio**: è lo stesso file che si finisce di scrivere, perché un editor che salva sul posto può
 farlo in due tempi, o è la persona che lì lo ha tolto. ELA lo tiene a mente nel processo, per impronta, anche dopo aver tolto il file uscito; dopo una
-caduta lo ricava dal file di adesso, se è ancora come l'aveva scritto lei. **Se invece è arrivato da un'altra parte, i due non diventano uno**, e il
-salvataggio si mette da parte, come qui sotto. Così anche se il salvataggio è di una finestra più vecchia di ciò che era uscito, che non l'aveva mai avuto
-davanti — lo dice la versione della sua prima riga —, e dove ELA non lo sa.
+caduta lo ricava dal file di adesso, se è ancora come l'aveva scritto lei e il nome di quello uscito ne porta la versione. **Se invece è arrivato da
+un'altra parte, i due non diventano uno**, e il salvataggio si mette da parte, come qui sotto. Così anche se il salvataggio è di una finestra più vecchia di
+ciò che era uscito, che non l'aveva mai avuto davanti — lo dice la versione della sua prima riga —, e dove ELA non lo sa.
 
 Se dopo una caduta si trova che lì si è scritto dopo, vince ciò che è stato scritto dopo. Ciò che non trova posto, o che ELA non sa leggere, **non si
-cancella**: prende un nome che la persona vede, `gusti.md.non-letto`, e la vista lo dice. **Di chi è la cartella si guarda prima di toccare qualcosa.**
+cancella**: prende un nome che la persona vede, `gusti.md.non-letto`, e la vista lo dice. **Finché è accesa lo decide solo di un file che ha visto uguale
+per due sguardi di fila**, a un secondo l'uno dall'altro: mentre qualcuno ci scrive può essere vuoto, o senza ancora la prima riga, o finire a metà di una
+lettera. **Di chi è la cartella si guarda prima di toccare qualcosa.**
 
 **Dove lo scambio non c'è — un altro sistema, un disco che non lo sa fare — ELA non scrive nei file, e lo dice.** Nessun ripiego: quello conosciuto perde
 le correzioni. Lì niente è dimenticato, nemmeno dopo i dieci minuti, e di una correzione fatta a mano ELA usa la frase nuova anche se non l'ha scritta. La vista,
@@ -267,17 +270,22 @@ middleware **sei**. **`ela.memory` è il diciottesimo di `CRITICAL_PACKAGES`**.
 - **Un salvataggio sul posto che dura più di un secondo** può perdere ciò che arriva dopo. ELA toglie il file uscito quando per un secondo nessuno ci ha
   scritto: chi lo tiene aperto e scrive ancora dopo, scrive in un file che non c'è più. Provato nella review: con una pausa di 0,2 secondi fra un pezzo e
   l'altro non si perde niente, con una di 2 secondi sì. Provato con il taglio a ogni byte, con ELA accesa, con un riavvio in mezzo e con ELA ferma, il
-  2026-12-29.
+  2026-12-29: ogni frase è in uso, e niente è messo da parte.
+- **Se in quella pausa ELA legge una seconda o una terza riga tagliata**, la prende per una correzione: quel ricordo può restare senza «delicato», o con una
+  parola di meno per trovarlo, anche quando il resto è arrivato. Misurato: 14 tagli su 207, in un ricordo delicato con due parole. Non lo dice niente.
 - **Una mezza frase che ELA ha letto fra un pezzo e l'altro** è per dieci minuti fra ciò che manca, e poi va via da sé. Se ELA cade nell'attimo fra la
   scrittura del file e quella dello stato resta invece come una riga in più: aveva già un id, e chi l'ha tolta non si sa. La toglie la persona.
 - **In un file compresso un id non si trova**: un blocco spostato in un documento di un altro programma è, per ELA, tolto. La vista lo dice per dieci minuti.
 - **Un salvataggio messo da parte** (`gusti.md.non-letto`) è della persona: «dimentica» non lo tocca, dice che è lì se porta l'id, e la vista lo mostra
   finché non lo toglie lei.
-- **Due editor aperti insieme si coprono fra loro**: la riga che uno aggiunge manca dal salvataggio dell'altro, e per ELA è tolta, a meno che l'altro non fosse
-  aperto da prima del primo. Si vede nella vista per dieci minuti, prima di sparire. Ciò che ELA non capiva, e che un salvataggio ha coperto nel suo file, non
-  torna; ed è lo stesso, senza ELA, fra due finestre aperte sulla stessa versione, anche quando una salva nel file uscito dell'altra: vince l'ultima.
-- **Una nota tolta da una finestra che segue il file uscito** può tornare a vedersi: se ELA è ripartita, e da allora ha riscritto il file, non sa più che la
-  nota era lì, e mette da parte il salvataggio invece di toglierla.
+- **Due editor aperti insieme si coprono fra loro**: la riga che uno aggiunge manca dal salvataggio dell'altro, e per ELA è tolta, a meno che l'altro non
+  fosse aperto da prima del primo. Si vede nella vista per dieci minuti, prima di sparire. Ciò che ELA non capiva, e che un salvataggio ha coperto nel suo
+  file, non torna; è come fra due finestre aperte sulla stessa versione senza ELA. **Fra una che salva nel file uscito e una che salva in quello di adesso
+  vince la prima**, se ciò che manca era già nel file uscito, anche quando la seconda ha salvato dopo.
+- **Una nota tolta da una finestra che segue il file uscito** può tornare a vedersi: se ELA è ripartita, e da allora ha riscritto il file, o se l'editor
+  rifà il file uscito con un nome che ELA gli aveva cambiato, non sa più che la nota era lì, e mette da parte il salvataggio invece di toglierla.
+- **Un blocco che sta in due file, mostrato e non usato, un salvataggio tardivo può toglierlo**, con ciò che la persona ci aveva aggiunto: ELA lo capisce, e
+  protegge solo ciò che non capisce o ferma.
 - **Un salvataggio tagliato a metà e mai finito**, in un file con uno o due ricordi, dopo dieci minuti ne perde uno: per ELA è un blocco solo, tolto. La
   vista lo dice in quel tempo.
 - **Dopo un riavvio, una frase nuova scritta sul blocco di un ricordo dimenticato va via con lui**, e la vista non lo dice: ELA non ha più le impronte (§5), e

@@ -5,6 +5,9 @@ The file is cut to nothing and written up to a byte; ELA reads it, completes it 
 then the rest arrives, **on the file that has come out**. What the cut left there that ELA does not
 understand was in that file when it came out: it is the same save that goes on, and the last one
 wins. Only what came in the file from somewhere else is not the late save's to take away.
+
+What is told of here is the phrases, and the files. Of a line under a phrase that was read while it
+was cut, ELA may keep the cut one: ADR 0087 says so, among what it does not solve.
 """
 
 from __future__ import annotations
@@ -207,12 +210,14 @@ def test_the_dash_ela_leaves_under_a_title_is_not_a_note(tmp_path: Path, gesture
     """It is ELA's, and holds nothing: a save that lacks it is not put aside, with a phrase that was
     forgotten since inside it."""
     world = World(tmp_path)
-    world.add(
-        "Cose da mangiare\n- Il riso.\n  detto da te il 2026-12-28 · fino al 2026-12-28 · lo so"
-    )
+    until = "detto da te il 2026-12-28 · fino al 2026-12-28 · lo so"
+    world.add(f"Cose da mangiare\n- Il riso.\n  {until}")
     rice = world.used()["Il riso."]
+    _at_rest(world)
+    window = world.text()
+    world.save(f"{window}\n- {HERS}\n")
+    world.look()
     (out,) = _left(world)
-    window = (world.folder / out).read_text(encoding="utf-8")
     if gesture == "forget":
         world.book.forget([rice.id], world.clock.now())
     else:
@@ -221,7 +226,7 @@ def test_the_dash_ela_leaves_under_a_title_is_not_a_note(tmp_path: Path, gesture
     _saves(world, out, f"{window}\n- {THEN}\n")
     for _ in range(4):
         world.later(seconds=OUT_FOR.total_seconds())
-    assert set(world.used()) == {THEN}
+    assert THEN in world.used() and "Il riso." not in world.used()
     assert world.holding([THEN]) == [GUSTI]
     assert world.holding(["Il riso."]) == ([] if gesture == "forget" else ["archivio/gusti.md"])
 
