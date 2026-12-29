@@ -69,10 +69,12 @@ _CAME_OUT: Final = ".uscito."
 _GOING_IN: Final = ".nuovo."
 _INSIDE: Final = re.compile(r"\.nuovo\.[0-9]+\..+", re.DOTALL)
 _OUTSIDE: Final = re.compile(
-    r"\.uscito\.(?P<read>[0-9a-f]*)-(?P<wrote>[0-9a-f]*)\.(?P<rest>[0-9]+\.(?P<file>.+))",
+    r"\.uscito\.(?P<read>[0-9a-f]*)-(?P<wrote>[0-9a-f]*)(?P<late>\+?)"
+    r"\.(?P<rest>[0-9]+\.(?P<file>.+))",
     re.DOTALL,
 )
-"""The name of what came out: what ELA had read in that file, and what it wrote there."""
+"""The name of what came out: what ELA had read in that file, and what it wrote there; and a ``+``
+where that was a late save, which may have what the file had not."""
 _ASIDE: Final = ".non-letto"
 _WHY_ASIDE: Final = (
     "è un salvataggio che ELA ha messo da parte: riprendi ciò che ti serve, e poi togli il file"
@@ -93,6 +95,11 @@ class Out:
     seal: str | None
     """``None`` while it is the only copy of what a person saved: until it is back in its place."""
     due: datetime
+    version: int = 0
+    """The one its first line had: a save of an older one is of a window that never saw it."""
+    strange: frozenset[str] = frozenset()
+    """The seals of what was in it and ELA does not use. **A save that arrives there without them
+    has taken them away**, or was still being written: it is not what ELA has to keep from it."""
 
 
 @dataclass(frozen=True, slots=True)
@@ -178,6 +185,8 @@ class Held:
     used: Index = field(default_factory=Index)
     archive: Index = field(default_factory=Index)
     outs: dict[str, Out] = field(default_factory=dict)
+    removed: dict[str, Out] = field(default_factory=dict)
+    """The ones that are not there any more: an editor may save there again, and make one."""
 
 
 def seen_of(memory: Memory) -> str:
@@ -501,7 +510,7 @@ class Book:
             )
             self._still = False
             if plan.writes or plan.state != held.state:
-                if self._written(plan, now, occupied):
+                if self._written(plan, now, occupied, late=late is not None):
                     self._remember(plan)  # what it says next may be an old save, over this one
                     change, back, late = None, (), None
                 elif late is not None:
@@ -542,7 +551,7 @@ class Book:
                 if name == STATE:
                     self._is_ours(data)
                 elif is_a_page(name):
-                    held.pages[name] = page_of(name, data, self._has_a_key)
+                    held.pages[name] = self._page(name, data)
                 else:
                     held.others[name] = None if data is None else ids_in(data)
             held.stamps = {name: stamp for name, stamp in stamps.items() if name not in closed}
@@ -552,6 +561,15 @@ class Book:
             if not closed or self._files.look() == stamps:
                 return True
         raise MemoryRefused(Refusal.BUSY)
+
+    def _page(self, file: str, data: bytes | None) -> Page:
+        return page_of(file, data, self._has_a_key, self._had)
+
+    def _had(self, entry: Entry) -> bool:
+        """Whether the phrase is one that memory had, also if it is forgotten since."""
+        held = self._held
+        known = held.state.known.get(entry.id or "") or held.gone.get(entry.id or "")
+        return known is not None and known.had(entry.phrase)
 
     def _is_ours(self, data: bytes | None) -> None:
         """The state on the disk is the one ELA wrote last. Somebody who put an older one back does
@@ -610,13 +628,15 @@ class Book:
 
     # Writing -------------------------------------------------------------------------------------
 
-    def _written(self, plan: Settled, now: datetime, occupied: set[str]) -> bool:
+    def _written(
+        self, plan: Settled, now: datetime, occupied: set[str], *, late: bool = False
+    ) -> bool:
         """Do what the plan says, the state last; ``False`` when somebody was writing too, and it
         starts again from what there is. A name that was taken goes in ``occupied``: if what has it
         is not a file ELA sees there, the next plan does without."""
         for one in plan.writes:
             if one.over is not None:
-                if not self._put_in_place(one.file, one.data, one.over, now):
+                if not self._put_in_place(one.file, one.data, one.over, now, late):
                     return False
             elif not self._files.put(one.file, one.data):
                 occupied.add(one.file)
@@ -624,12 +644,12 @@ class Book:
         self._write_state(plan.state)
         return True
 
-    def _put_in_place(self, file: str, data: bytes, over: str, now: datetime) -> bool:
+    def _put_in_place(self, file: str, data: bytes, over: str, now: datetime, late: bool) -> bool:
         """Exchange, and look at what came out. **If it is not what was read, it is a save of the
         person's: the very file goes back to its place**, and what was decided without it is decided
         again."""
         in_place = seal_of(data)
-        out = self._files.exchange(file, data, _mark(over, in_place))
+        out = self._files.exchange(file, data, _mark(over, in_place) + ("+" if late else ""))
         if out is None:
             return False
         came = self._came_out(out, file, over, now)
@@ -659,8 +679,12 @@ class Book:
         if data is None:
             self._aside(out, file)
             return None
-        self._held.outs[out] = Out(file, seal_of(data), now + OUT_FOR)
+        self._held.outs[out] = self._as_it_came(file, data, now + OUT_FOR)
         return seal_of(data)
+
+    def _as_it_came(self, file: str, data: bytes, due: datetime) -> Out:
+        page = self._page(file, data)
+        return Out(file, page.seal, due, _version(page), _not_used(page))
 
     def _write_state(self, state: State) -> None:
         """No editor has this one open: what comes out goes at once, or at the next look."""
@@ -714,15 +738,20 @@ class Book:
                 self._aside(name, out.file)
             elif seal_of(data) == out.seal:
                 self._files.remove(name)
-                outs.pop(name, None)
+                self._held.removed[name] = outs.pop(name)
             else:
-                outs[name] = Out(out.file, None, now + OUT_FOR)
-                self._saved_late(name, out.file, data, now)
+                outs[name] = replace(out, seal=None, due=now + OUT_FOR)
+                self._saved_late(name, out, data, now)
 
-    def _saved_late(self, name: str, file: str, data: bytes, now: datetime) -> None:
-        """Put it in the place of its file; aside, where that cannot be done and nothing lost. With
-        no folder it is with the folder."""
-        page = page_of(file, data, self._has_a_key)
+    def _saved_late(self, name: str, out: Out, data: bytes, now: datetime) -> None:
+        """Put it in the place of its file; aside, where that cannot be done and nothing lost: with
+        something in that file that ELA does not use, that the save has not, and that did not come
+        out with the file it is in. With no folder it is with the folder."""
+        file = out.file
+        page = self._page(file, data)
+        its_own = _not_used(page)
+        if _version(page) >= out.version:
+            its_own |= out.strange
         for _ in range(_TRIES if page.parts is not None else 0):
             self._settle(now)
             if self._gone:
@@ -730,7 +759,7 @@ class Book:
             topic = self._held.state.topics.get(page.head.id) if page.head else None
             there = topic.file if topic else file
             before = self._held.pages.get(there)
-            if before is not None and (before.parts is None or _not_used(before) - _not_used(page)):
+            if before is not None and (before.parts is None or _not_used(before) - its_own):
                 break  # of two that cannot be one, both stay
             if (
                 self._files.put(there, data) and self._settle(now)
@@ -738,17 +767,17 @@ class Book:
                 else self._settle(now, late=replace(page, file=there, seal=before.seal, late=True))
             ):
                 now_there = self._held.pages.get(there, page)
-                self._is_read(name, file, page.seal, now_there.seal, now)
+                self._is_read(name, page, now_there.seal, now)
                 return
         self._aside(name, file)
 
-    def _is_read(self, name: str, file: str, seal: str, wrote: str, now: datetime) -> None:
+    def _is_read(self, name: str, page: Page, wrote: str, now: datetime) -> None:
         """Say in its name that there is nothing more in what came out, for after a fall; and what
         ELA wrote in its place, for who goes on saving there."""
-        said = _OUTSIDE.sub(rf".uscito.{_mark(seal, wrote)}.\g<rest>", name)
+        said = _OUTSIDE.sub(rf".uscito.{_mark(page.seal, wrote)}.\g<rest>", name)
         self._held.outs.pop(name, None)
         self._held.outs[said if self._files.rename(name, said) else name] = Out(
-            file, seal, now + OUT_FOR
+            page.file, page.seal, now + OUT_FOR, _version(page), _not_used(page)
         )
 
     def _aside(self, name: str, file: str) -> None:
@@ -765,7 +794,11 @@ class Book:
         aside where somebody has written there since, and which of the two is the last nobody knows.
 
         ``saved``: ELA had removed it, and it is there again. Somebody has saved it now, whatever it
-        says: it is the last."""
+        says: it is the last.
+
+        After a fall, what was in the one that came out and ELA does not use is what is in the place
+        of it, **if that is still as ELA wrote it**; if it is not, nobody knows, and nothing of what
+        is there now is taken away."""
         if not self._read():  # and whose folder it is, before anything of it is touched
             return
         outs = self._held.outs
@@ -782,12 +815,18 @@ class Book:
             elif (data := self._files.read(name)) is None:
                 self._aside(name, file)
             else:
-                seal, there = seal_of(data), seal_of(self._files.read(file) or b"")
+                seal, there = seal_of(data), self._files.read(file) or b""
+                as_written = _short(seal_of(there)) == came["wrote"]
                 nothing = not saved and _short(seal) in (came["read"], came["wrote"])
-                if nothing or seal == there:
-                    outs[name] = Out(file, seal, now + OUT_FOR)
-                elif saved or _short(there) == came["wrote"]:
-                    outs[name] = Out(file, None, now)  # its turn is at the end of this very look
+                if nothing or data == there:
+                    outs[name] = self._as_it_came(file, data, now + OUT_FOR)
+                elif saved or as_written:
+                    out = self._held.removed.get(name)
+                    if out is None and as_written and not came["late"]:
+                        out = self._as_it_came(file, there, now)
+                        out = replace(out, version=out.version - 1)  # ELA gave it the next one
+                    # its turn is at the end of this very look
+                    outs[name] = replace(out or Out(file, None, now), seal=None, due=now)
                 else:
                     self._aside(name, file)
         self._taken_up = True
@@ -830,9 +869,18 @@ class Book:
         raise MemoryRefused(Refusal.UNKNOWN)
 
 
-def _not_used(page: Page) -> set[str]:
-    """What ELA does not understand in a file, or stops: the person's, and it cannot write it."""
-    return {one.raw for one in page.parts or () if isinstance(one, Strange | Stopped)}
+def _not_used(page: Page) -> frozenset[str]:
+    """What ELA does not understand in a file, or stops: the person's, and it cannot write it. Each
+    by its seal, which holds no word, and the same with or without the end of its line."""
+    return frozenset(
+        seal_of(one.raw.strip().encode())
+        for one in page.parts or ()
+        if isinstance(one, Strange | Stopped)
+    )
+
+
+def _version(page: Page) -> int:
+    return page.head.version if page.head else 0
 
 
 def _due(settled: Settled, now: datetime) -> list[str]:

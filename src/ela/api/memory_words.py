@@ -69,7 +69,7 @@ files. What a model was told joins it the day a model is."""
 AT_THE_MAC: Final = "La cartella si apre dal Mac dove gira ELA, da lì soltanto."
 WHOSE_CHANGE: Final = (
     "Se l'editor dice che il file è stato modificato da un'altra applicazione, è ELA, che ha "
-    "aggiunto le sue righe: «Salva comunque» tiene ciò che hai scritto, e non si perde niente."
+    "aggiunto le sue righe: «Salva comunque» tiene ciò che hai scritto."
 )
 """Beside the button that opens the folder. The button of the editor is called as AppKit calls it in
 Italian (``Document.loctable``, «Save Anyway»)."""

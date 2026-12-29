@@ -4,7 +4,7 @@ mano, «dimentica». Nessuna chiamata a un modello.
 | Modulo | Che cosa fa |
 |---|---|
 | `model.py` | un ricordo, i suoi campi, le ragioni di un rifiuto |
-| `written.py` | la forma di un file: leggerlo in parti e riscriverlo, byte per byte, anche ciò che ELA non capisce |
+| `written.py` | la forma di un file: leggerlo in parti e riscriverlo, byte per byte, anche ciò che ELA non capisce; e che cosa poteva essere una frase spezzata |
 | `forms.py` | ciò che ha la forma di un segreto |
 | `state.py` | `.stato.json`: id, date, numeri, impronte. Nessuna frase |
 | `hand.py` | i conti fra ciò che c'era e ciò che la persona ha lasciato. Una funzione pura |

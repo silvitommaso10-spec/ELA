@@ -105,8 +105,13 @@ def test_a_save_that_ends_while_ela_is_down_is_one_save(tmp_path: Path, how_many
         _is_whole(world, *PHRASES[:how_many], LAST)
 
 
-def test_a_fall_at_any_step_of_the_writing_in_between_is_not_seen(tmp_path: Path) -> None:
-    """The cut is inside the second line of a block, where ELA does not understand what it left."""
+@pytest.mark.parametrize("cut_in", ["lo so", "coriandolo"], ids=["a line of ELA's", "a phrase"])
+def test_a_fall_at_any_step_of_the_writing_in_between_loses_nothing(
+    tmp_path: Path, cut_in: str
+) -> None:
+    """Of a line ELA did not understand nothing is left. **A half phrase is, where ELA fell between
+    the file and its state**: it had given it an id, and at the start it finds a memory nobody has
+    told it of. Which of the two the person wants they see, and it is not taken away for them."""
 
     class Falls(Interrupted):
         def _do[T](self, call: Callable[[], T]) -> T:
@@ -115,10 +120,10 @@ def test_a_fall_at_any_step_of_the_writing_in_between_is_not_seen(tmp_path: Path
                 raise KeyboardInterrupt
             return done
 
-    at = 0
+    at = halves = 0
     while True:
         world, data = _written(tmp_path / str(at), 2)
-        cut = data.index(b"lo so") + 2
+        cut = data.index(cut_in.encode()) + 2
         still, hand = world.book._files, _world(tmp_path / f"hand-{at}")[1]
         with (world.folder / GUSTI).open("r+b", buffering=0) as opened:
             opened.truncate(0)
@@ -132,11 +137,15 @@ def test_a_fall_at_any_step_of_the_writing_in_between_is_not_seen(tmp_path: Path
                 fell = True
             opened.write(data[cut:])
         world.restart()
-        _is_whole(world, *PHRASES[:2], LAST)
+        world.look()
+        half = {"Non sopporta il co"} & set(world.used()) if fell else set()
+        _is_whole(world, *PHRASES[:2], LAST, *half)
+        halves += len(half)
         if not fell:
             break
         at += 1
     assert at > 4
+    assert (halves > 0) is (cut_in == "coriandolo")
 
 
 def test_a_save_in_three_times_is_one_save(tmp_path: Path) -> None:

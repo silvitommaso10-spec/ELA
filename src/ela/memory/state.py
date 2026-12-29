@@ -117,6 +117,10 @@ class Known:
     """The topics it was moved out of, and the version from which each is without it: an editor of
     before has a block nobody has put there now."""
 
+    def had(self, phrase: str) -> bool:
+        """Whether ``phrase`` is its last one, or one of before."""
+        return print_of(self.key, phrase) in (self.phrase, *self.before)
+
 
 @dataclass(frozen=True, slots=True)
 class Missing:

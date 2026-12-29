@@ -37,7 +37,7 @@ from ela.memory.state import (
     print_of_words,
     seal_of,
 )
-from ela.memory.written import Entry, Gap, Head, Strange, block, first_line, read
+from ela.memory.written import Entry, Gap, Head, Strange, block, first_line, read, whole
 from ela.ports import IdGenerator
 
 __all__ = [
@@ -275,16 +275,32 @@ def ids_in(data: bytes) -> frozenset[str]:
     )
 
 
-def page_of(file: str, data: bytes | None, has_a_key: Callable[[bytes], bool]) -> Page:
-    """What a file says, with what has the form of a secret set apart before anybody uses it."""
+def page_of(
+    file: str,
+    data: bytes | None,
+    has_a_key: Callable[[bytes], bool],
+    had: Callable[[Entry], bool],
+) -> Page:
+    """What a file says, with what has the form of a secret set apart before anybody uses it.
+    ``had`` says whether the phrase of an entry is one that memory had."""
     if data is None:
         return Page(file, "", None, None)
     try:
         leaf = read(data.decode("utf-8-sig"))
     except UnicodeDecodeError:
         return Page(file, seal_of(data), None, ids_in(data))
-    parts = tuple(_looked_at(one, has_a_key) for one in leaf.parts)
+    parts = tuple(_looked_at(_on_one_line(one, had), has_a_key) for one in leaf.parts)
     return Page(file, seal_of(data), parts, ids_in(data))
+
+
+def _on_one_line(
+    part: Head | Gap | Strange | Entry, had: Callable[[Entry], bool]
+) -> Head | Gap | Strange | Entry:
+    """**A phrase an editor has broken is the one its memory had**, as if it were on one line: what
+    ELA has no print of may be a note, or a correction still to be put right, and is not guessed."""
+    if not isinstance(part, Strange):
+        return part
+    return next((one for one in whole(part) if had(one)), part)
 
 
 def _looked_at(
@@ -604,27 +620,19 @@ class _Settling:
         ]
         return sheet
 
-    def _read_on(self, sheet: _Sheet, entry: Entry) -> _Slot | Strange:
+    def _read_on(self, sheet: _Sheet, entry: Entry) -> _Slot:
         """What an entry is on its sheet. A block with a forgotten id goes away. **A phrase nothing
         forgotten ever had is a new line of the person's**, written over it in an editor that was
         open: it stays, and what is under it does not, because it has the words of the one before.
-        With the phrase of before and more after it, which of the two it is only they know. Where
-        ELA has not the prints any more it cannot tell, and forgotten is forgotten."""
+        Where ELA has not the prints any more it cannot tell, and forgotten is forgotten."""
         slot = _Slot(sheet, entry)
         if entry.id not in self.state.forgotten:
             return slot
-        if entry.id not in self.gone or self._is_of_one_gone(entry.phrase):
+        if entry.id not in self.gone or any(one.had(entry.phrase) for one in self.gone.values()):
             slot.gone = sheet.dirty = True
-        elif self._is_of_one_gone(entry.raw.partition("\n")[0][1:]):
-            return Strange(entry.raw, entry.line, _GONE_THERE)
         else:
             slot.entry = Entry(entry.raw, entry.line, entry.phrase)
         return slot
-
-    def _is_of_one_gone(self, phrase: str) -> bool:
-        return any(
-            print_of(one.key, phrase) in (one.phrase, *one.before) for one in self.gone.values()
-        )
 
     def _name(
         self, page: Page, topic: str, parts: list[Head | Gap | Strange | Entry | Stopped]

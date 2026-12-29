@@ -3,8 +3,9 @@
 A file is a row of parts, and its text is the parts one after the other: **what ELA does not
 understand is a part like the others**, kept to the byte, shown with its reason and never used. What
 is understood is small on purpose — a phrase, a line that says where it comes from, a line that says
-how to find it —, because a line guessed wrong would be a memory nobody wrote. A phrase is one line
-but in one case, :func:`_whole`.
+how to find it —, because a line guessed wrong would be a memory nobody wrote. A phrase is one
+line. An editor may have broken one, and :func:`whole` says what it may have been: which of those it
+was, if any, is for who has the prints of the memories.
 """
 
 from __future__ import annotations
@@ -13,9 +14,9 @@ import codecs
 import re
 import unicodedata
 from collections.abc import Iterator
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import date
-from itertools import pairwise
+from itertools import pairwise, product
 from typing import Final
 
 from ela.memory.model import Lasts, Memory, Source, Sure, Told
@@ -34,10 +35,13 @@ __all__ = [
     "is_a_phrase",
     "read",
     "told_line",
+    "whole",
 ]
 
 PHRASE_MOST: Final = 240
 MOST_WORDS: Final = 8
+MOST_BREAKS: Final = 3
+"""How many times a phrase may be broken and still be looked for."""
 _DATE: Final = r"\d{4}-\d{2}-\d{2}"
 _ID: Final = r"(?=[a-z]*[0-9])(?=[0-9]*[a-z])[a-z0-9]{8}"
 _END: Final = (
@@ -56,14 +60,6 @@ _FIND: Final = re.compile(rf"trovalo con: (?P<words>[^·]+?)(?: · (?P<id>{_ID})
 _ONLY_ID: Final = re.compile(_ID)
 _MARKS: Final = ("#", ">", "|", "*", "+", "-", "=", "`", "~", "<")
 """How a line of a page begins when it is not a sentence: a title, a quote, a table, a rule."""
-_CLOSES: Final = (".", ",", ";", ":", "!", "?", ")", "»", "…")
-"""What goes right after a word, with no space."""
-_ANOTHER: Final = re.compile(
-    r"(?:[0-9]+|[A-Za-z])[.)]\s|[\u2022\u2013\u2014\u00b7]|\[.?\]\s|.+:\Z"
-    rf"|(?:detto da te|letto) il [0-9]|trovalo con:|{_ID}\Z"
-)
-"""A line that may not be the phrase that goes on, besides :data:`_MARKS`: the point of a list as
-other programs write one, a title, and what looks like a line ELA writes under a phrase."""
 _FENCE: Final = "```"
 _BLANK: Final = frozenset(
     map(
@@ -185,7 +181,7 @@ def _is_seen(text: str) -> bool:
 
 def read(text: str) -> Leaf:
     """``text`` in parts: nothing of it is lost, and nothing is refused."""
-    lines = re.findall(r"[^\n]*\n|[^\n]+\Z", text)
+    lines = _lines(text)
     parts: list[Part] = []
     at = 0
     if lines and (head := _HEAD.fullmatch(lines[0].rstrip("\r\n"))):
@@ -208,6 +204,10 @@ def read(text: str) -> Leaf:
             parts.extend(_paragraph(lines[at:end], at + 1))
         at = end
     return Leaf(tuple(parts))
+
+
+def _lines(text: str) -> list[str]:
+    return re.findall(r"[^\n]*\n|[^\n]+\Z", text)
 
 
 def _paragraph(lines: list[str], line: int) -> Iterator[Entry | Strange]:
@@ -241,9 +241,9 @@ def _entry(raw: str, line: int, phrase: str) -> Entry | Strange:
 def _point(lines: list[str], line: int) -> Entry | Strange:
     """A point of a list: a phrase, and the lines under it."""
     raw = "".join(lines)
-    phrase, below = _whole(lines)
+    below = lines[1:]
     under = [one.strip() for one in below]
-    entry = _entry(raw, line, phrase)
+    entry = _entry(raw, line, lines[0][1:].strip())
     if not under or isinstance(entry, Strange):
         return entry
     if any(not one[0].isspace() for one in below):
@@ -262,27 +262,21 @@ def _point(lines: list[str], line: int) -> Entry | Strange:
     return Entry(raw, line, entry.phrase, told, *found)
 
 
-def _whole(lines: list[str]) -> tuple[str, list[str]]:
-    """The phrase of a point, and the lines under it. An editor may break a phrase, and what is left
-    is known for one thing: **the block still ends with the two lines ELA wrote**, the whole second
-    one and the one with the id. What is between is the phrase that goes on; where any of it may be
-    something else, nothing is."""
-    phrase, below = lines[0][1:].strip(), lines[1:]
-    broken, last = [one.strip() for one in below[:-2]], below[-2:]
-    if not broken or not _is_ela_s(last):
-        return phrase, below
-    if any(one.startswith(_MARKS) or _ANOTHER.match(one) for one in broken):
-        return phrase, below
-    for one in broken:
-        phrase += one if one.startswith(_CLOSES) else f" {one}"
-    return phrase.strip(), last
-
-
-def _is_ela_s(lines: list[str]) -> bool:
-    """Whether these are the two lines ELA writes under a phrase, whole."""
-    told, found = (one.strip() for one in lines)
-    known = _found(found)
-    return isinstance(_told(told), Told) and not isinstance(known, str) and known[1] is not None
+def whole(broken: Strange) -> Iterator[Entry]:
+    """What a block was, if the lines between its first and the two ELA wrote are the rest of the
+    phrase: one entry for each way an editor may have broken it, between two words or inside one.
+    **A note under a phrase gives some too**: they are what it may be, and no more."""
+    first, *rest = _lines(broken.raw)
+    more, last = rest[:-2], rest[-2:]
+    if not 0 < len(more) <= MOST_BREAKS:
+        return
+    for between in product((" ", ""), repeat=len(more)):
+        phrase = first.strip() + "".join(
+            f"{space}{one.strip()}" for space, one in zip(between, more, strict=True)
+        )
+        match read(f"{phrase}\n{''.join(last)}").parts:
+            case (Entry(id=str()) as entry,):
+                yield replace(entry, raw=broken.raw, line=broken.line)
 
 
 def _told(line: str) -> Told | str | None:

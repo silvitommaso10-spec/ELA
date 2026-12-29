@@ -31,7 +31,7 @@ ONE_PLACE: Final = (
 )
 WHOSE_CHANGE: Final = (
     "If your editor says that the file has been changed by another application, it is ELA, which "
-    'added its lines: "Save Anyway" («Salva comunque») keeps what you wrote, and nothing is lost.'
+    'added its lines: "Save Anyway" («Salva comunque») keeps what you wrote.'
 )
 NOT_YET: Final = "ELA has no memory yet: `ela memory open`, on the machine it runs on, begins one."
 KEPT: Final = "nothing was forgotten: run it again with --confirm, or in a terminal, to say yes"
