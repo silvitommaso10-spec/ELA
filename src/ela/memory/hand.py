@@ -93,12 +93,17 @@ _NOWHERE: Final = "una fonte che ELA non sa più dire"
 _NOT_TEXT: Final = "non è un testo che ELA sa leggere, o è troppo lungo"
 _LOST: Final = "c'è una correzione più recente, e ELA non ne ha più le parole: dimmi qual è giusto"
 _ONE_OF_TWO: Final = "è già in {file}: se ne usa uno solo"
+_IS_OVER: Final = "è già in {file}, fra gli scaduti: per usare questo toglilo da lì"
 _CANNOT: Final = "ELA non può scrivere in questa cartella, e questa riga non è ancora un ricordo"
 _NO_PLACE: Final = "è scaduto, e ELA non può scrivere il file dell'archivio dove andrebbe"
 _ONE_THERE: Final = "; lì c'è un ricordo che ELA conosce, e intanto non è in uso"
 _MORE_THERE: Final = "; lì ci sono ricordi che ELA conosce, e intanto non sono in uso"
 """After the reason ELA does not use a place, where that takes a memory away from use: it is in the
 file, so it is not missing, and nothing else would say it."""
+_GONE_THERE: Final = (
+    "lì c'è ancora un ricordo che hai dimenticato: ELA non lo toglie da sé, toglilo tu"
+)
+"""In the place of how a line is put right, which would bring that memory back."""
 
 
 @dataclass(frozen=True, slots=True)
@@ -593,25 +598,33 @@ class _Settling:
             undated=known is not None and mine is None and page.parts is not None,
         )
         sheet.parts = [
-            _Slot(sheet, one) if isinstance(one, Entry) else one
+            self._read_on(sheet, one) if isinstance(one, Entry) else one
             for one in parts
             if not isinstance(one, Head)
         ]
-        for slot in sheet.slots:
-            if slot.entry is not None and slot.entry.id in self.state.forgotten:
-                self._was_forgotten(slot, slot.entry, self.gone.get(slot.entry.id))
         return sheet
 
-    @staticmethod
-    def _was_forgotten(slot: _Slot, entry: Entry, known: Known | None) -> None:
-        """A block with a forgotten id goes away. **A phrase that memory never had is a new line of
-        the person's**, written over it in an editor that was open: it stays, and what is under it
-        does not, because it has the words of the one before. Where ELA has not the prints any more
-        it cannot tell, and forgotten is forgotten."""
-        if known is None or print_of(known.key, entry.phrase) in (known.phrase, *known.before):
-            slot.gone = slot.sheet.dirty = True
+    def _read_on(self, sheet: _Sheet, entry: Entry) -> _Slot | Strange:
+        """What an entry is on its sheet. A block with a forgotten id goes away. **A phrase nothing
+        forgotten ever had is a new line of the person's**, written over it in an editor that was
+        open: it stays, and what is under it does not, because it has the words of the one before.
+        With the phrase of before and more after it, which of the two it is only they know. Where
+        ELA has not the prints any more it cannot tell, and forgotten is forgotten."""
+        slot = _Slot(sheet, entry)
+        if entry.id not in self.state.forgotten:
+            return slot
+        if entry.id not in self.gone or self._is_of_one_gone(entry.phrase):
+            slot.gone = sheet.dirty = True
+        elif self._is_of_one_gone(entry.raw.partition("\n")[0][1:]):
+            return Strange(entry.raw, entry.line, _GONE_THERE)
         else:
             slot.entry = Entry(entry.raw, entry.line, entry.phrase)
+        return slot
+
+    def _is_of_one_gone(self, phrase: str) -> bool:
+        return any(
+            print_of(one.key, phrase) in (one.phrase, *one.before) for one in self.gone.values()
+        )
 
     def _name(
         self, page: Page, topic: str, parts: list[Head | Gap | Strange | Entry | Stopped]
@@ -673,7 +686,8 @@ class _Settling:
                 if same(slot) not in prints:
                     newborn.append((slot, self._told_before(identifier, own)))
                 elif self._says_more(slot, own, known):
-                    slot.why = _ONE_OF_TWO.format(file=own.sheet.file)
+                    over = own.sheet.archived and not slot.sheet.archived
+                    slot.why = (_IS_OVER if over else _ONE_OF_TWO).format(file=own.sheet.file)
                 elif self._is_moving(slot, own) or slot.sheet.had < left.get(slot.sheet.topic, 0):
                     slot.gone = slot.sheet.dirty = True
                 else:
@@ -1072,12 +1086,23 @@ class _Settling:
                     yield self._not_used(sheet, part)
                 elif isinstance(part, _Slot) and part.why and part.entry and not part.gone:
                     yield Shown(sheet.file, part.entry.line, part.why, part.lost)
+                elif (
+                    not self.writes
+                    and isinstance(part, _Slot)
+                    and part.entry
+                    and part.entry.id in self.state.forgotten
+                ):
+                    yield Shown(sheet.file, part.entry.line, _GONE_THERE)
 
     def _not_used(self, sheet: _Sheet, part: Strange | Stopped) -> Shown:
-        """Why ELA does not use a place, and whether a memory it knows is there and nowhere else."""
-        there = _ids_of(part) & self.state.known.keys() - self.owned.keys()
+        """Why ELA does not use a place, and which memories are there: one that was forgotten, one
+        it knows and is nowhere else."""
+        ids, why = _ids_of(part), part.why
+        if ids & self.state.forgotten:
+            why = _GONE_THERE if isinstance(part, Strange) else f"{why}; {_GONE_THERE}"
+        there = ids & self.state.known.keys() - self.owned.keys()
         more = (_MORE_THERE if len(there) > 1 else _ONE_THERE) if there else ""
-        return Shown(sheet.file, part.line, part.why + more)
+        return Shown(sheet.file, part.line, why + more)
 
     def _absent(self) -> Iterator[Absent]:
         """Where ELA cannot write it cannot forget either, and the ten minutes have no end."""

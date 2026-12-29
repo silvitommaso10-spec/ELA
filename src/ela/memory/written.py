@@ -58,9 +58,12 @@ _MARKS: Final = ("#", ">", "|", "*", "+", "-", "=", "`", "~", "<")
 """How a line of a page begins when it is not a sentence: a title, a quote, a table, a rule."""
 _CLOSES: Final = (".", ",", ";", ":", "!", "?", ")", "»", "…")
 """What goes right after a word, with no space."""
-_ANOTHER: Final = re.compile(rf"[0-9]+[.)]\s|(?:detto da te|letto) il [0-9]|trovalo con:|{_ID}\Z")
-"""How a line begins that is not the phrase that goes on, besides :data:`_MARKS`: a point with its
-number, and what looks like one of the lines ELA writes under a phrase."""
+_ANOTHER: Final = re.compile(
+    r"(?:[0-9]+|[A-Za-z])[.)]\s|[\u2022\u2013\u2014\u00b7]|\[.?\]\s|.+:\Z"
+    rf"|(?:detto da te|letto) il [0-9]|trovalo con:|{_ID}\Z"
+)
+"""A line that may not be the phrase that goes on, besides :data:`_MARKS`: the point of a list as
+other programs write one, a title, and what looks like a line ELA writes under a phrase."""
 _FENCE: Final = "```"
 _BLANK: Final = frozenset(
     map(
@@ -76,8 +79,8 @@ _BLANK: Final = frozenset(
 """What Unicode calls a letter or a mark and nobody sees: a text can be hidden there whole."""
 
 _NOT_ONE_LINE: Final = (
-    "le righe sotto la frase non sono quelle che ELA conosce: scrivi la frase su una riga sola, "
-    "togli ciò che ha sotto, e ELA rimette le sue"
+    "le righe sotto la frase non sono quelle che ELA conosce: scrivi la frase su una riga sola, e "
+    "sotto lascia le righe di ELA com'erano; se non le hai più, togli tutto ciò che ha sotto"
 )
 _TOGETHER: Final = "sono più righe attaccate: ELA non sa se è una cosa o più d'una"
 _NOT_A_SENTENCE: Final = (
@@ -276,15 +279,10 @@ def _whole(lines: list[str]) -> tuple[str, list[str]]:
 
 
 def _is_ela_s(lines: list[str]) -> bool:
-    """Whether these are the two lines ELA writes under a phrase, whole and where it puts them."""
+    """Whether these are the two lines ELA writes under a phrase, whole."""
     told, found = (one.strip() for one in lines)
     known = _found(found)
-    return (
-        all(one[0].isspace() for one in lines)
-        and isinstance(_told(told), Told)
-        and not isinstance(known, str)
-        and known[1] is not None
-    )
+    return isinstance(_told(told), Told) and not isinstance(known, str) and known[1] is not None
 
 
 def _told(line: str) -> Told | str | None:

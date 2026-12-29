@@ -29,6 +29,7 @@ from ela.memory.hand import (
     Place,
     Settled,
     Shown,
+    Stopped,
     TopicSeen,
     has_a_long_name,
     has_an_odd_name,
@@ -52,7 +53,7 @@ from ela.memory.state import (
     print_of,
     seal_of,
 )
-from ela.memory.written import Entry, block, first_line, is_a_phrase
+from ela.memory.written import Entry, Strange, block, first_line, is_a_phrase
 from ela.ports import MOST_READ, FileStamp, IdGenerator, MemoryFiles
 
 __all__ = ["Book", "Forgotten", "Found", "Held", "One", "Overview", "born", "seen_of"]
@@ -729,7 +730,7 @@ class Book:
             topic = self._held.state.topics.get(page.head.id) if page.head else None
             there = topic.file if topic else file
             before = self._held.pages.get(there)
-            if before is not None and before.parts is None:
+            if before is not None and (before.parts is None or _not_used(before) - _not_used(page)):
                 break  # of two that cannot be one, both stay
             if (
                 self._files.put(there, data) and self._settle(now)
@@ -827,6 +828,11 @@ class Book:
                     told = one.told or Told.today(known.born)
                     return Memory.of(identifier, one.phrase, told, one.words or ())
         raise MemoryRefused(Refusal.UNKNOWN)
+
+
+def _not_used(page: Page) -> set[str]:
+    """What ELA does not understand in a file, or stops: the person's, and it cannot write it."""
+    return {one.raw.strip() for one in page.parts or () if isinstance(one, Strange | Stopped)}
 
 
 def _due(settled: Settled, now: datetime) -> list[str]:
