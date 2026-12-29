@@ -65,7 +65,7 @@ async def memory_view(request: Request, ela: ElaDep) -> Response:
 def _folder(standing: Standing) -> pages.Markup:
     """What there is to do of the folder, for who is at the machine it is on."""
     if standing in (Standing.OPEN, Standing.NOT_YET):
-        return pages.fragment(HERE, "memory-open")
+        return pages.fragment(HERE, "memory-open", change=memory_words.WHOSE_CHANGE)
     if standing is Standing.GONE:
         return pages.fragment(HERE, "memory-start-over")
     return NOTHING

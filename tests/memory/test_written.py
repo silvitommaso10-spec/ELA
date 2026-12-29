@@ -250,12 +250,11 @@ def test_a_point_put_in_the_middle_of_a_phrase_is_a_point() -> None:
 
 def test_a_broken_phrase_is_judged_whole() -> None:
     half = "a" * (PHRASE_MOST // 2)
-    for more, why in (("", None), ("a", "è più lunga di 240"), ("\u200b", "non si vede")):
-        (part,) = read(f"- {half}\n{half[1:]}{more}\n{SAID}{FOUND}").parts
-        if why is None:
-            assert isinstance(part, Entry) and len(part.phrase) == PHRASE_MOST
-        else:
-            assert isinstance(part, Strange) and why in part.why
+    (whole,) = read(f"- {half}\n{half[1:]}\n{SAID}{FOUND}").parts
+    assert isinstance(whole, Entry) and len(whole.phrase) == PHRASE_MOST
+    for more, why in ((half, "è più lunga di 240"), ("a\u200b", "non si vede")):
+        (part,) = read(f"- {half}\n{more}\n{SAID}{FOUND}").parts
+        assert isinstance(part, Strange) and why in part.why
 
 
 @pytest.mark.parametrize("after", ["Una frase.\n", "- Una frase.\n"])

@@ -29,6 +29,10 @@ Confirm = Annotated[bool, typer.Option("--confirm", help="Say yes without being 
 ONE_PLACE: Final = (
     "It is in one place, that folder on the machine ELA runs on: if its disk breaks, it is lost."
 )
+WHOSE_CHANGE: Final = (
+    "If your editor says that the file has been changed by another application, it is ELA, which "
+    'added its lines: "Save Anyway" («Salva comunque») keeps what you wrote, and nothing is lost.'
+)
 NOT_YET: Final = "ELA has no memory yet: `ela memory open`, on the machine it runs on, begins one."
 KEPT: Final = "nothing was forgotten: run it again with --confirm, or in a terminal, to say yes"
 BOTH: Final = "--forget and --put-back are two answers: give one"
@@ -249,7 +253,7 @@ def open_() -> None:
     """Show the folder of the memory; the first time, make it. On the machine ELA runs on."""
     with client.connect() as api:
         payload = api.post(_at("open"))
-    typer.echo(f"the memory is in {payload['folder']}\n{ONE_PLACE}")
+    typer.echo(f"the memory is in {payload['folder']}\n{ONE_PLACE}\n{WHOSE_CHANGE}")
 
 
 @app.command("anew")

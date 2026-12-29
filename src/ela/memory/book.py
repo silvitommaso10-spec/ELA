@@ -169,6 +169,9 @@ class Held:
     seen: dict[str, Memory] = field(default_factory=dict)
     """The ones that were read last: what is missing when its block goes away, and what goes back.
     They are others only where ELA could not write."""
+    gone: dict[str, Known] = field(default_factory=dict)
+    """What ELA knew of the ones forgotten since it opened the memory: a key and prints, no word,
+    and only here. With it a new phrase somebody writes over one is told from the one of before."""
     leaves: dict[str, Page] = field(default_factory=dict)
     settled: Settled | None = None
     used: Index = field(default_factory=Index)
@@ -485,6 +488,7 @@ class Book:
                 held.others,
                 last=held.last,
                 seen=held.seen,
+                gone=held.gone,
                 leaves=held.leaves,
                 now=now,
                 today=today,
@@ -673,6 +677,7 @@ class Book:
         held = self._held
         gone = set(ids)
         state = held.state
+        held.gone |= {one: known for one, known in state.known.items() if one in gone}
         self._write_state(
             replace(
                 state,

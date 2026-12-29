@@ -95,6 +95,10 @@ _LOST: Final = "c'è una correzione più recente, e ELA non ne ha più le parole
 _ONE_OF_TWO: Final = "è già in {file}: se ne usa uno solo"
 _CANNOT: Final = "ELA non può scrivere in questa cartella, e questa riga non è ancora un ricordo"
 _NO_PLACE: Final = "è scaduto, e ELA non può scrivere il file dell'archivio dove andrebbe"
+_ONE_THERE: Final = "; lì c'è un ricordo che ELA conosce, e intanto non è in uso"
+_MORE_THERE: Final = "; lì ci sono ricordi che ELA conosce, e intanto non sono in uso"
+"""After the reason ELA does not use a place, where that takes a memory away from use: it is in the
+file, so it is not missing, and nothing else would say it."""
 
 
 @dataclass(frozen=True, slots=True)
@@ -329,6 +333,7 @@ def settle(
     *,
     last: Mapping[str, Memory],
     seen: Mapping[str, Memory],
+    gone: Mapping[str, Known],
     leaves: Mapping[str, Page],
     now: datetime,
     today: date,
@@ -343,6 +348,7 @@ def settle(
     ``others`` are the files ELA does not read, with the ids found in each; ``last`` the words ELA
     still has in its process of what its state says, ``seen`` the ones it has read since, which it
     may not have been able to write, and ``leaves`` the files, by topic, as it last read them.
+    ``gone`` is what it knew of the ones forgotten since it opened the memory: prints, and no word.
     ``change`` and ``back`` are what the person asked for now: these phrases, and these blocks back.
     ``occupied`` are names a new file cannot have, taken by something that is not a file.
     """
@@ -351,6 +357,7 @@ def settle(
         others,
         last,
         seen,
+        gone,
         leaves,
         now,
         today,
@@ -481,6 +488,7 @@ class _Settling:
     others: Mapping[str, frozenset[str] | None]
     last: Mapping[str, Memory]
     seen: Mapping[str, Memory]
+    gone: Mapping[str, Known]
     leaves: Mapping[str, Page]
     now: datetime
     today: date
@@ -590,9 +598,20 @@ class _Settling:
             if not isinstance(one, Head)
         ]
         for slot in sheet.slots:
-            slot.gone = slot.entry is not None and slot.entry.id in self.state.forgotten
-            sheet.dirty |= slot.gone
+            if slot.entry is not None and slot.entry.id in self.state.forgotten:
+                self._was_forgotten(slot, slot.entry, self.gone.get(slot.entry.id))
         return sheet
+
+    @staticmethod
+    def _was_forgotten(slot: _Slot, entry: Entry, known: Known | None) -> None:
+        """A block with a forgotten id goes away. **A phrase that memory never had is a new line of
+        the person's**, written over it in an editor that was open: it stays, and what is under it
+        does not, because it has the words of the one before. Where ELA has not the prints any more
+        it cannot tell, and forgotten is forgotten."""
+        if known is None or print_of(known.key, entry.phrase) in (known.phrase, *known.before):
+            slot.gone = slot.sheet.dirty = True
+        else:
+            slot.entry = Entry(entry.raw, entry.line, entry.phrase)
 
     def _name(
         self, page: Page, topic: str, parts: list[Head | Gap | Strange | Entry | Stopped]
@@ -874,7 +893,7 @@ class _Settling:
         for sheet in self.sheets.values():
             for part in sheet.parts:
                 if isinstance(part, Strange | Stopped):
-                    self.held.update(ids_in(part.raw.encode(errors="surrogatepass")))
+                    self.held.update(_ids_of(part))
         unseen = {one for one in self.state.known if one not in self.owned} - self.held
         for sheet in self.sheets.values():
             if sheet.blind:
@@ -976,7 +995,7 @@ class _Settling:
             away=tuple(self._topics_away()),
             strange=tuple(self._strange()),
             stopped=tuple(
-                Shown(sheet.file, one.line, one.why)
+                self._not_used(sheet, one)
                 for sheet in self.sheets.values()
                 for one in sheet.parts
                 if isinstance(one, Stopped)
@@ -1050,9 +1069,15 @@ class _Settling:
                 yield Shown(sheet.file, 1, _NOT_TEXT)
             for part in sheet.parts:
                 if isinstance(part, Strange):
-                    yield Shown(sheet.file, part.line, part.why)
+                    yield self._not_used(sheet, part)
                 elif isinstance(part, _Slot) and part.why and part.entry and not part.gone:
                     yield Shown(sheet.file, part.entry.line, part.why, part.lost)
+
+    def _not_used(self, sheet: _Sheet, part: Strange | Stopped) -> Shown:
+        """Why ELA does not use a place, and whether a memory it knows is there and nowhere else."""
+        there = _ids_of(part) & self.state.known.keys() - self.owned.keys()
+        more = (_MORE_THERE if len(there) > 1 else _ONE_THERE) if there else ""
+        return Shown(sheet.file, part.line, part.why + more)
 
     def _absent(self) -> Iterator[Absent]:
         """Where ELA cannot write it cannot forget either, and the ten minutes have no end."""
@@ -1076,6 +1101,10 @@ def _place(file: str) -> str:
 
 def _archive_last(page: Page) -> tuple[bool, str]:
     return page.file.startswith(ARCHIVE), page.file
+
+
+def _ids_of(part: Strange | Stopped) -> frozenset[str]:
+    return ids_in(part.raw.encode(errors="surrogatepass"))
 
 
 def _raw(part: Head | Gap | Strange | Entry | Stopped) -> str:

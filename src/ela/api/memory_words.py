@@ -37,6 +37,7 @@ __all__ = [
     "STANDS",
     "TAKEN_AWAY",
     "WAITS",
+    "WHOSE_CHANGE",
     "counts",
     "elsewhere_said",
     "ends_said",
@@ -66,6 +67,12 @@ OUT_OF_REACH: Final = (
 """What «dimentica» does not reach, beside the button: the part of the table of §3 that speaks of
 files. What a model was told joins it the day a model is."""
 AT_THE_MAC: Final = "La cartella si apre dal Mac dove gira ELA, da lì soltanto."
+WHOSE_CHANGE: Final = (
+    "Se l'editor dice che il file è stato modificato da un'altra applicazione, è ELA, che ha "
+    "aggiunto le sue righe: «Salva comunque» tiene ciò che hai scritto, e non si perde niente."
+)
+"""Beside the button that opens the folder. The button of the editor is called as AppKit calls it in
+Italian (``Document.loctable``, «Save Anyway»)."""
 NOTHING_FOUND: Final = "Niente ha queste parole."
 NOTHING_HERE: Final = "Qui non c'è niente."
 NO_WORDS: Final = "un ricordo di cui ELA non ha più le parole"

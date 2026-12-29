@@ -3,7 +3,8 @@
 A file is a row of parts, and its text is the parts one after the other: **what ELA does not
 understand is a part like the others**, kept to the byte, shown with its reason and never used. What
 is understood is small on purpose — a phrase, a line that says where it comes from, a line that says
-how to find it —, because a line guessed wrong would be a memory nobody wrote.
+how to find it —, because a line guessed wrong would be a memory nobody wrote. A phrase is one line
+but in one case, :func:`_whole`.
 """
 
 from __future__ import annotations
@@ -55,6 +56,11 @@ _FIND: Final = re.compile(rf"trovalo con: (?P<words>[^·]+?)(?: · (?P<id>{_ID})
 _ONLY_ID: Final = re.compile(_ID)
 _MARKS: Final = ("#", ">", "|", "*", "+", "-", "=", "`", "~", "<")
 """How a line of a page begins when it is not a sentence: a title, a quote, a table, a rule."""
+_CLOSES: Final = (".", ",", ";", ":", "!", "?", ")", "»", "…")
+"""What goes right after a word, with no space."""
+_ANOTHER: Final = re.compile(rf"[0-9]+[.)]\s|(?:detto da te|letto) il [0-9]|trovalo con:|{_ID}\Z")
+"""How a line begins that is not the phrase that goes on, besides :data:`_MARKS`: a point with its
+number, and what looks like one of the lines ELA writes under a phrase."""
 _FENCE: Final = "```"
 _BLANK: Final = frozenset(
     map(
@@ -69,7 +75,10 @@ _BLANK: Final = frozenset(
 )
 """What Unicode calls a letter or a mark and nobody sees: a text can be hidden there whole."""
 
-_NOT_ONE_LINE: Final = "le righe sotto la frase non sono quelle che ELA conosce"
+_NOT_ONE_LINE: Final = (
+    "le righe sotto la frase non sono quelle che ELA conosce: scrivi la frase su una riga sola, "
+    "togli ciò che ha sotto, e ELA rimette le sue"
+)
 _TOGETHER: Final = "sono più righe attaccate: ELA non sa se è una cosa o più d'una"
 _NOT_A_SENTENCE: Final = (
     "non è scritto come un ricordo, che comincia con «- » oppure è una riga da sola, con una "
@@ -229,11 +238,12 @@ def _entry(raw: str, line: int, phrase: str) -> Entry | Strange:
 def _point(lines: list[str], line: int) -> Entry | Strange:
     """A point of a list: a phrase, and the lines under it."""
     raw = "".join(lines)
-    under = [one.strip() for one in lines[1:]]
-    entry = _entry(raw, line, lines[0][1:].strip())
+    phrase, below = _whole(lines)
+    under = [one.strip() for one in below]
+    entry = _entry(raw, line, phrase)
     if not under or isinstance(entry, Strange):
         return entry
-    if any(not one[0].isspace() for one in lines[1:]):
+    if any(not one[0].isspace() for one in below):
         return Strange(raw, line, _NOT_ONE_LINE)
     if not _is_seen("".join(under)):
         return Strange(raw, line, _HIDDEN)
@@ -247,6 +257,34 @@ def _point(lines: list[str], line: int) -> Entry | Strange:
     if isinstance(found, str):
         return Strange(raw, line, found)
     return Entry(raw, line, entry.phrase, told, *found)
+
+
+def _whole(lines: list[str]) -> tuple[str, list[str]]:
+    """The phrase of a point, and the lines under it. An editor may break a phrase, and what is left
+    is known for one thing: **the block still ends with the two lines ELA wrote**, the whole second
+    one and the one with the id. What is between is the phrase that goes on; where any of it may be
+    something else, nothing is."""
+    phrase, below = lines[0][1:].strip(), lines[1:]
+    broken, last = [one.strip() for one in below[:-2]], below[-2:]
+    if not broken or not _is_ela_s(last):
+        return phrase, below
+    if any(one.startswith(_MARKS) or _ANOTHER.match(one) for one in broken):
+        return phrase, below
+    for one in broken:
+        phrase += one if one.startswith(_CLOSES) else f" {one}"
+    return phrase.strip(), last
+
+
+def _is_ela_s(lines: list[str]) -> bool:
+    """Whether these are the two lines ELA writes under a phrase, whole and where it puts them."""
+    told, found = (one.strip() for one in lines)
+    known = _found(found)
+    return (
+        all(one[0].isspace() for one in lines)
+        and isinstance(_told(told), Told)
+        and not isinstance(known, str)
+        and known[1] is not None
+    )
 
 
 def _told(line: str) -> Told | str | None:

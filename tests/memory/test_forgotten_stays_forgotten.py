@@ -255,6 +255,25 @@ def test_where_ela_cannot_write_a_new_phrase_is_shown_and_stays(tmp_path: Path) 
     assert set(world.used()) == {STAYS, AFTER}
 
 
+@pytest.mark.parametrize("secret", [False, True])
+def test_a_forgotten_block_that_ela_does_not_use_stays_and_is_shown(
+    tmp_path: Path, secret: bool
+) -> None:
+    """What ELA does not understand, or stops, is the person's to the byte: with a line of theirs
+    under it, or a secret in its place, the block is shown, and who takes it away is them."""
+    world = _taught(tmp_path)
+    editor = world.text()
+    world.book.forget([ID], world.clock.now())
+    noted = editor.replace(f" · {ID}\n", f" · {ID}\n  una nota\n")
+    stopped = editor.replace(BEFORE, "La password è Girasole_77.")  # pragma: allowlist secret
+    world.save(stopped if secret else noted)
+    assert set(world.used()) == {STAYS}
+    seen = world.book.overview(NOON)
+    ((shown,), nothing) = (seen.stopped, seen.strange) if secret else (seen.strange, seen.stopped)
+    assert (shown.file, nothing) == (GUSTI, ())
+    assert WORD in world.text()
+
+
 def test_a_phrase_saved_while_ela_forgets_is_never_taken_away(tmp_path: Path) -> None:
     """At every moment of the gesture: either the person is told that it changed, or what they
     wrote is a memory."""
