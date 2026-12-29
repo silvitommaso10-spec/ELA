@@ -56,7 +56,7 @@ import threading
 import time
 import traceback
 from collections.abc import Callable, Iterable, Mapping, Sequence
-from datetime import datetime
+from datetime import UTC, datetime
 from decimal import Decimal
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
@@ -180,6 +180,15 @@ class Over(Halted):
 
 class Missing(Exception):
     """Something the piece needs is not there: it is skipped, with what to do."""
+
+
+class Back(Exception):
+    """What a line shows was not used: the piece goes back to it, and shows it again. Not a halt:
+    launched again the piece would go on from the check, and find the same (decision 244)."""
+
+    def __init__(self, line: str, why: str) -> None:
+        super().__init__(why)
+        self.line = line
 
 
 # ----------------------------------------------------------------------------------------
@@ -864,13 +873,24 @@ class Walk:
         at, line = self.memory.piece(self.number).get("riga", [0, 0])
         if at:
             self.again(at, line)
-        for block_at in range(at, len(self.blocks)):
-            block = self.blocks[block_at]
-            for line_at in range(line, len(block.lines) if block.kind in SENTENCES else 1):
-                self.memory.piece(self.number)["riga"] = [block_at, line_at]
-                self.memory.save()
-                self.one(block_at, block, line_at)
-            line = 0
+        places = [
+            (block_at, line_at)
+            for block_at, block in enumerate(self.blocks)
+            for line_at in range(len(block.lines) if block.kind in SENTENCES else 1)
+        ]
+        here = sum(place < (at, line) for place in places)
+        while here < len(places):
+            block_at, line_at = places[here]
+            self.memory.piece(self.number)["riga"] = [block_at, line_at]
+            self.memory.save()
+            try:
+                self.one(block_at, self.blocks[block_at], line_at)
+            except Back as back:
+                self.diary.say(f"[{self.number}] {back}")
+                shown = [self.blocks[a].lines[b] == back.line for a, b in places[:here]]
+                here = max(place for place, is_it in enumerate(shown) if is_it)
+            else:
+                here += 1
 
     def again(self, at: int, line: int) -> None:
         """ELA as it was where the piece goes on: the last way it was turned on, and what keeps the
@@ -1226,7 +1246,7 @@ def the_wish(walk: Walk, words: str) -> None:
 @says("fai", "chiudi il progetto al telefono")
 def closed_to_the_phone(walk: Walk) -> None:
     walk.ela.do("project", "phone", walk.project, "closed")
-    walk.keep(squilli=len(rings(walk)))
+    walk.keep(squilli=len(rings(walk)), chiuso=datetime.now(UTC).isoformat())
     walk.diary.say(f"[{walk.number}] il progetto è chiuso al telefono")
 
 
@@ -1606,7 +1626,8 @@ def the_code(walk: Walk, what: str) -> None:
     """A code of one use and where to write it: on the screen alone. In a private window, or the
     device would lose the real ELA (the cookies are of the host, and not of the port)."""
     role = CODES[what]
-    if any(one["role"] == role.upper() for one in walk.ela.get("/devices")):
+    walk.keep(iscritti=enrolled_as(walk, what))
+    if walk.kept["iscritti"]:
         walk.diary.say(
             f"{what} si era già iscritto: se quella finestra è ancora aperta, usa quella."
         )
@@ -1615,7 +1636,7 @@ def the_code(walk: Walk, what: str) -> None:
     walk.diary.private.update({made["code"], str(host)})
     shown_as = f"[{host}]" if ":" in str(host) else host
     walk.diary.show(
-        f"\nIn una finestra PRIVATA apri\n\n  http://{shown_as}:{walk.ela.port}/{role}/\n\n"
+        f"\nIn una scheda IN INCOGNITO (Safari la chiama privata) apri\n\n  http://{shown_as}:{walk.ela.port}/{role}/\n\n"
         f"e incolla questo codice, che vale dieci minuti:\n\n  {made['code']}\n"
     )
 
@@ -1941,12 +1962,25 @@ def another_yes(walk: Walk) -> None:
     walk.claim(walk.kept.get("si", 0) >= 2, "la roadmap cambiata ha voluto un altro sì")
 
 
+def enrolled_as(walk: Walk, what: str) -> list[str]:
+    """Who enrolled as the phone, or as the Command Center: in this piece, and in every other."""
+    role = CODES[what].upper()
+    return [str(one["id"]) for one in walk.ela.get("/devices") if one["role"] == role]
+
+
 @says("atteso", "«…» è iscritto")
 def enrolled(walk: Walk, what: str) -> None:
-    role = CODES[what].upper()
-    there = [one for one in walk.ela.get("/devices") if one["role"] == role]
-    if not there:
-        raise Halted(f"{what} non è iscritto: rilancia, e il codice te lo ridò")
+    """Since the code was shown. **One of before says nothing of the page that is open now**, and
+    then it is Tommaso who sees whether it is there. Where it is not, the code again."""
+    there = enrolled_as(walk, what)
+    if not set(there) - set(walk.kept.get("iscritti", ())) and not (
+        there
+        and walk.yes_or_no(
+            f"[{walk.number}] Con questo codice non si è iscritto nessuno, e {what} lo era già. In "
+            "quella scheda vedi ancora la pagina iniziale di ELA?"
+        )
+    ):
+        raise Back(f"il codice per «{what}»", f"{what} non è iscritto: ecco un altro codice")
     walk.passed(f"{what} è iscritto all'ELA della prova")
 
 
@@ -1970,19 +2004,47 @@ def rang(walk: Walk, number: str) -> None:
     walk.claim(200 in since, "ntfy ha preso l'avviso", str(since))
 
 
+def rang_elsewhere(walk: Walk, since: datetime) -> int:
+    """How many notices of the other projects rang since then: the bell is one, of the whole ELA of
+    the proof, and one that another piece put off rings at its hour."""
+    others = [one["id"] for one in walk.ela.get("/projects") if one["id"] != walk.project]
+    return sum(
+        telling["outcome"] == "RANG" and datetime.fromisoformat(telling["at"]) >= since
+        for other in others
+        for telling in walk.ela.get(f"/projects/{other}")["notices"]
+    )
+
+
 @says("atteso", "da chiuso il telefono non ha suonato")
 def silent(walk: Walk) -> None:
-    """What ELA did about the question that waits, written; and that nothing left meanwhile."""
+    """What ELA did about the stage to look at, written; and that nothing left meanwhile. **Only of
+    one that was ready after the project was closed** (decision 245): one of before may have rung
+    while it was open, as it must, and proves nothing."""
+    if "chiuso" not in walk.kept:
+        walk.unproven("questo pezzo è cominciato prima che lo script segnasse quando l'ha chiuso")
+        return
+    closed = datetime.fromisoformat(walk.kept["chiuso"])
     end, told = time.monotonic() + SILENCE, []
     while time.monotonic() < end and not told:
-        told = [one for one in walk.now()["notices"] if one["what"] == LOOK]
+        told = [telling for telling in walk.now()["notices"] if telling["what"] == LOOK]
         time.sleep(0 if told else 1)
+    ready = max((datetime.fromisoformat(telling["since"]) for telling in told), default=closed)
+    if ready < closed:
+        walk.unproven(
+            f"la tappa da guardare era già pronta {(closed - ready).total_seconds():.0f} secondi "
+            "prima che il progetto si chiudesse al telefono: se ha suonato, ha suonato da aperto. "
+            "Che da chiuso non suoni, qui non si è visto"
+        )
+        return
     count = len(rings(walk)) - int(walk.kept["squilli"])
+    if count > 0:
+        count -= rang_elsewhere(walk, closed)
     if not told and count <= 0:
         walk.unproven("ELA non ha scritto che cosa ha fatto della tappa da guardare: non lo so")
         return
+    after = [telling for telling in told if datetime.fromisoformat(telling["at"]) >= closed]
     walk.claim(
-        count <= 0 and all(one["outcome"] != "RANG" for one in told),
+        count <= 0 and all(telling["outcome"] != "RANG" for telling in after),
         "la tappa da guardare non ha suonato, perché il progetto è chiuso al telefono",
         f"{count} squilli",
     )

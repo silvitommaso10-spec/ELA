@@ -10330,7 +10330,7 @@ uv run python scripts/prova_m14_7.py --pezzo 3 --da-capo
 **È un'ELA di prova**, in `~/ela-prova-m14-7`, con un database, una cartella dei progetti, una porta e un gettone suoi; quella vera ~~può restare
 accesa o spenta~~ ***dal 2026-12-29*** resta spenta, perché il codice della sua cartella è questo, e il suo database lo script lo guarda solo da fuori, per dire se è cambiato. Della prova del 26 dicembre riusa **solo il
 login**; se non c'è più te lo chiede. Dal `.env` ELA legge come sempre l'indirizzo sulla tailnet, la campanella e la chiave del modello: lo script non li
-stampa. **Il telefono e il Command Center si aprono in una finestra privata**: nella scheda di sempre perderesti l'iscrizione all'ELA vera. **Su GitHub
+stampa. **Il telefono e il Command Center si aprono in una scheda in incognito**, che Safari chiama privata: nella scheda di sempre perderesti l'iscrizione all'ELA vera. **Su GitHub
 va solo nel repository e con la chiave della prova di GitHub.**
 
 **Che cosa fa lo script, e che cosa fai tu.** Lo script accende e spegne ELA, dà le frasi, aspetta, e confronta ciò che ELA dice con ciò che deve essere.
@@ -10566,7 +10566,7 @@ il codice per «il Command Center»
 
 <!-- prova: 2.mano -->
 ```
-Nella finestra privata iscrivi il Command Center con quel codice, apri Progetti, poi questo progetto, e guarda le foto della tappa 1. Se ce ne sono due con la stessa frase, il nuovo è il primo in alto. Guarda soltanto: da qui alla fine del pezzo non toccare «Va bene così», perché la risposta la dai qui.
+Sul Mac iscrivi il Command Center: in una scheda in incognito scrivi l'indirizzo qui sopra per intero, con http:// davanti, poi il codice, e premi «Arruola questo browser». Quando vedi la pagina iniziale di ELA apri Progetti, poi questo progetto, e guarda le foto della tappa 1. Premi Invio qui solo quando la pagina iniziale l'hai vista. Se ce ne sono due con la stessa frase, il nuovo è il primo in alto. Guarda soltanto: da qui alla fine del pezzo non toccare «Va bene così», perché la risposta la dai qui.
 ```
 
 <!-- prova: 2.atteso -->
@@ -10832,7 +10832,7 @@ il codice per «il telefono»
 
 <!-- prova: 4.mano -->
 ```
-Sul telefono, con Tailscale acceso, apri quell'indirizzo in una scheda privata, scrivi il codice e lascia la scheda aperta fino alla fine del pezzo. Da lì non rispondere a niente finché non te lo chiedo: le altre risposte le dai qui.
+Sul telefono, con Tailscale acceso, apri una scheda in incognito e scrivi l'indirizzo qui sopra per intero, con http:// davanti. Scrivi il codice, e tocca «Arruola questo browser». Premi Invio qui solo quando sul telefono vedi la pagina iniziale di ELA: se il codice non va, te ne do un altro. Lascia la scheda aperta fino alla fine del pezzo, e da lì non rispondere a niente finché non te lo chiedo: le altre risposte le dai qui.
 ```
 
 <!-- prova: 4.atteso -->
@@ -10880,6 +10880,13 @@ la tappa «1» finita
 il telefono ha suonato per la tappa «1» finita
 ```
 
+Lo script lo chiude subito, prima di chiederti qualunque cosa: la tappa 2 può essere pronta mezzo minuto dopo la 1, e deve trovarlo già chiuso.
+
+<!-- prova: 4.fai -->
+```
+chiudi il progetto al telefono
+```
+
 <!-- prova: 4.mano -->
 ```
 Guarda il telefono: l'avviso si chiama ELA — la prova. Non toccarlo, e torna qui.
@@ -10888,11 +10895,6 @@ Guarda il telefono: l'avviso si chiama ELA — la prova. Non toccarlo, e torna q
 <!-- prova: 4.occhio -->
 ```
 Il telefono ha suonato, e l'avviso non diceva niente di che cosa è il progetto?
-```
-
-<!-- prova: 4.fai -->
-```
-chiudi il progetto al telefono
 ```
 
 <!-- prova: 4.aspetta -->
@@ -10907,7 +10909,7 @@ da chiuso il telefono non ha suonato
 
 <!-- prova: 4.mano -->
 ```
-Sul telefono, nella scheda privata, ricarica la pagina iniziale: guarda sotto «Aspettano il tuo sì» e sotto «I progetti». Guarda soltanto, e non rispondere a niente. Se là non c'è altro quei due titoli non ci sono, ed è giusto così; il progetto da cercare è quello dei giri di corsa.
+Sul telefono, nella scheda in incognito, ricarica la pagina iniziale: guarda sotto «Aspettano il tuo sì» e sotto «I progetti». Guarda soltanto, e non rispondere a niente. Se là non c'è altro quei due titoli non ci sono, ed è giusto così; il progetto da cercare è quello dei giri di corsa.
 ```
 
 <!-- prova: 4.occhio -->
@@ -11022,7 +11024,7 @@ il codice per «il telefono»
 
 <!-- prova: 5.mano -->
 ```
-Sul telefono, con Tailscale acceso, apri quell'indirizzo in una scheda privata, scrivi il codice e lascia la scheda aperta fino alla fine del pezzo. Da lì non rispondere a niente finché non te lo chiedo: le altre risposte le dai qui.
+Sul telefono, con Tailscale acceso, apri una scheda in incognito e scrivi l'indirizzo qui sopra per intero, con http:// davanti. Scrivi il codice, e tocca «Arruola questo browser». Premi Invio qui solo quando sul telefono vedi la pagina iniziale di ELA: se il codice non va, te ne do un altro. Lascia la scheda aperta fino alla fine del pezzo, e da lì non rispondere a niente finché non te lo chiedo: le altre risposte le dai qui.
 ```
 
 <!-- prova: 5.atteso -->
@@ -11195,7 +11197,7 @@ il codice per «il Command Center»
 
 <!-- prova: 5.mano -->
 ```
-Nella finestra privata del Mac iscrivi il Command Center, apri Progetti, poi questo progetto — se ce ne sono due con la stessa frase, il nuovo è il primo in alto —, poi «leggi tutto il lavoro»: leggilo fino in fondo, con il titolo e il testo che ELA scriverebbe su GitHub, e premi «Sì a tutto questo lavoro». Poi torna qui, senza toccare altro: alla domanda che viene dopo rispondi qui.
+Sul Mac iscrivi il Command Center: in una scheda in incognito scrivi l'indirizzo qui sopra per intero, con http:// davanti, poi il codice, e premi «Arruola questo browser». Quando vedi la pagina iniziale di ELA apri Progetti, poi questo progetto — se ce ne sono due con la stessa frase, il nuovo è il primo in alto —, poi «leggi tutto il lavoro»: leggilo fino in fondo, con il titolo e il testo che ELA scriverebbe su GitHub, e premi «Sì a tutto questo lavoro». Poi torna qui, senza toccare altro, e premi Invio solo quando la pagina iniziale l'hai vista e quel sì l'hai dato: alla domanda che viene dopo rispondi qui.
 ```
 
 <!-- prova: 5.atteso -->

@@ -168,10 +168,10 @@ del commento, a `tests/docs/test_changelog.py:221`.
   soltanto (`docs/milestones/M13.13.md`). Il 2026-11-03 un giro che sarebbe stato rosso, a `e072864`, è
   stato annullato dal push di `56c672c` dieci minuti dopo, e nessuno l'ha visto.
   ***Rivista il 2026-12-29*** (risposta 240 del branch `m14.7-il-lavoro-su-un-progetto`): **finito e letto adesso vuol dire
-  ubuntu e windows**, e macOS non si aspetta neanche per pushare. **Ma `ci.yml` ha una coda sola per branch**: un giro nuovo
-  parte quando quello di prima è finito in tutti i suoi job. Se il macOS di prima è ancora in fila, aspettano anche ubuntu e
-  windows del push nuovo, e un terzo push annulla il secondo, che non era partito (la documentazione di GitHub,
-  «concurrency»; nei nostri giri non è ancora successo). Perciò i commit si raccolgono, e si pusha una volta.
+  ubuntu e windows**, e macOS non si aspetta neanche per pushare. **La coda di `ci.yml` è una per commit** (risposta 243, lo
+  stesso giorno): due push dello stesso branch non si aspettano, e lo tiene lo stesso test, con i suoi casi negativi. Era una
+  per branch: un macOS ancora in fila avrebbe trattenuto anche ubuntu e windows del push dopo, e un terzo push avrebbe
+  annullato il secondo, che non era partito (la documentazione di GitHub, «concurrency»; nei nostri giri non è successo).
   ***Precisata il 2026-11-18*** (decisione 129 dell'ultimo blocco di M13.15): **un job che ha eseguito anche un solo
   passo ed è fallito è rosso, e non si rilancia mai.** **Un job mai partito** — nessun passo eseguito, il runner non
   acquisito — non è né verde né rosso: si rifà partire una volta, solo lui, e si scrive; se non parte di nuovo ci si
@@ -182,8 +182,7 @@ del commento, a `tests/docs/test_changelog.py:221`.
   un commit di soli documenti**, com'è scritto nella regola qui sopra, il merge non aspetta il job macOS: lo si legge quando
   arriva.
   ***Rivista il 2026-12-29*** (risposta 240 del branch `m14.7-il-lavoro-su-un-progetto`): i quattro tentativi restano, e si
-  aspettano solo per ubuntu e windows. Un job macOS mai partito lo fa ripartire chi lo legge, senza restare ad aspettarlo; non
-  subito prima del push che serve a un merge, perché terrebbe occupata la coda del branch.
+  aspettano solo per ubuntu e windows. Un job macOS mai partito lo fa ripartire chi lo legge, senza restare ad aspettarlo.
   ***Dal 2026-11-20*** (risposta 63 del branch `m13.11-il-browser-sul-pc`): **il passo `make check` dei due job ha un
   limite di tempo, sul passo e non sul job**, e il passo del log della suite resta `if: always()`: una suite appesa si
   taglia con il runner ancora vivo, e il log porta via anche il test in volo, che ha la riga del suo set-up e non quella

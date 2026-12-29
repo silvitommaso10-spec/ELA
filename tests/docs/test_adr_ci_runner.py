@@ -10,6 +10,10 @@ below says so.
 M13.13): ``cancel-in-progress`` is ``false``. Until 2026-11-11 it was ``true``, and on 2026-11-03 a
 push cancelled a run that would have been red — a verification nobody saw.
 
+***Since 2026-12-29*** (answer 243 of M14.7): **the queue is one for each commit**, and no longer
+for each branch. Nobody waits for the macOS job any more (answer 240), and with a queue for the
+branch the next push would have waited for it all the same: a run is over when all its jobs are.
+
 ***Since 2026-11-20*** (answer 63 (c) of the branch ``m13.11-il-browser-sul-pc``): **the step ``make
 check`` has a limit, and the step of the log still always runs.** On the step, not on the job: a
 suite that hangs is cut while the runner is alive, and the next step carries the log away. On that
@@ -41,6 +45,8 @@ import math
 import re
 from pathlib import Path
 
+import pytest
+
 from tests import own_session
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -62,10 +68,29 @@ WRITTEN_UBUNTU = re.compile(r"os: \[ubuntu-\d{2}\.\d{2}, macos-latest\]")
 CANCEL_IN_PROGRESS = re.compile(r"^\s*cancel-in-progress:\s*(.*?)\s*$", re.MULTILINE)
 """Every ``cancel-in-progress`` of the workflow, with its value as the file writes it."""
 
+QUEUE = re.compile(r"^\s*group:\s*(.*?)\s*$", re.MULTILINE)
+"""Every queue of the workflow — a ``group`` of ``concurrency`` —, as the file writes it."""
+EXPRESSION = re.compile(r"\$\{\{\s*([\w.]+)\s*\}\}")
+ONE_PUSH = {"github.workflow": "CI", "github.ref": "refs/heads/a-branch", "github.sha": "a" * 40}
+"""What GitHub puts in a queue's name for a push. An expression that is not here is a ``KeyError``:
+whoever writes it says here what it is worth."""
+THE_NEXT = {**ONE_PUSH, "github.sha": "b" * 40}
+"""Another push to the same branch."""
+
 
 def cancelling(workflow: str) -> list[str]:
     """The values of ``cancel-in-progress`` other than ``false``: each, a run a push cancels."""
     return [value for value in CANCEL_IN_PROGRESS.findall(workflow) if value != "false"]
+
+
+def waited_for(workflow: str) -> list[str]:
+    """The queues in which a push stands behind the one before it, on the same branch: GitHub does
+    one run at a time in each, and it is over when its macOS job is, too."""
+
+    def name(queue: str, push: dict[str, str]) -> str:
+        return EXPRESSION.sub(lambda found: push[found.group(1)], queue)
+
+    return [one for one in QUEUE.findall(workflow) if name(one, ONE_PUSH) == name(one, THE_NEXT)]
 
 
 def owed(workflow: str) -> list[str]:
@@ -108,6 +133,28 @@ def test_a_push_that_cancels_a_run_is_found() -> None:
     assert cancelling(workflow.replace(written, f"cancel-in-progress: {on_branches}")) == [
         on_branches
     ]
+
+
+def test_two_pushes_to_a_branch_do_not_wait_for_each_other() -> None:
+    workflow = CI.read_text(encoding="utf-8")
+
+    assert len(QUEUE.findall(workflow)) == 1
+    assert waited_for(workflow) == []
+
+
+@pytest.mark.parametrize(
+    "queue",
+    ["ci-${{ github.workflow }}-${{ github.ref }}", "ci-${{ github.workflow }}", "ci"],
+    ids=["one for each branch, as until 2026-12-29", "one for the workflow", "one for all"],
+)
+def test_a_queue_a_push_waits_in_is_found(queue: str) -> None:
+    """The negative case, of the workflow and of one job."""
+    workflow = CI.read_text(encoding="utf-8")
+    written = QUEUE.findall(workflow)[0]
+    of_a_job = f"  check:\n    concurrency:\n      group: {queue}\n"
+
+    assert waited_for(workflow.replace(written, queue)) == [queue]
+    assert waited_for(workflow.replace("  check:\n", of_a_job, 1)) == [queue]
 
 
 def test_the_adr_charges_the_debt_to_m6_3c_with_its_deadline() -> None:
