@@ -20,6 +20,7 @@ import re
 import subprocess
 from collections.abc import AsyncIterator, Callable, Sequence
 from contextlib import asynccontextmanager
+from datetime import UTC, datetime
 from decimal import Decimal
 from functools import cache
 from pathlib import Path
@@ -28,6 +29,7 @@ from typing import Any
 
 import pytest
 
+from ela.api.schemas import OverrunOut
 from ela.cli import client as cli_client
 from ela.executive.spending import dollars, worst_said
 from ela.ports import WorstCases
@@ -62,6 +64,10 @@ STEPS = {
         *("comando", "atteso", "chiamata", "conto", "spesa"),
     ],
 }
+
+
+OVERRUN = OverrunOut(at=datetime(2026, 12, 30, tzinfo=UTC), model=HAIKU_5_5, tokens=7)
+"""What ``GET /spend`` says once a call has passed its count: the form of the route, not a copy."""
 
 
 @cache
@@ -340,7 +346,7 @@ def test_the_right_commit_is_this_branch_s_or_main_once_it_has_the_branch(
             "nessuna chiamata ha passato il suo conto",
             "/spend",
             {"overrun": None},
-            {"overrun": {"since": "2026-12-30T00:00:00Z"}},
+            {"overrun": OVERRUN.model_dump(mode="json")},
             "è tornata alla finestra il 2026-12-30",
         ),
         (
@@ -499,9 +505,10 @@ async def test_a_call_billed_past_its_count_fails_and_the_next_question_stops_th
         one = proof(Tommaso(g))  # type: ignore[arg-type]
         lines = await walked(one, (2, 3))
         overrun = (await g.client.get("/spend")).json()["overrun"]
+        why = await asyncio.to_thread(script().past_the_count)
 
     assert any("fatturati 1203 token d'ingresso, contati 1202" in line for line in lines)
-    assert overrun is not None
+    assert overrun is not None and why is not None and overrun["at"] in why
     assert one.report.stopped is not None and one.report.stopped[0] == 3, "\n".join(lines)
     assert g.script.plans == [], "no session was started"
 

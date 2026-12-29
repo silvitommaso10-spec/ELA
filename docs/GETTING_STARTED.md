@@ -552,7 +552,7 @@ ELA_SPENDING_CAP_USD=<tetto in dollari>
 
 Il tetto sta **sotto** il limite mensile dell'organizzazione che imposti nella console di Anthropic, nella pagina
 Billing: quello copre ogni chiave, anche ciò che spende fuori da ELA. La domanda di `ask-model.json` dice quanto può costare la chiamata — il caso peggiore,
-4,065536 $ su Opus 5.6 — e quanto resta nel mese; `uv run ela spend` dice dove sei. Tutto il resto, con il PC, è §23.
+0,086804 $ su Opus 5.6, e fino a M14.1d 4,065536 $ — e quanto resta nel mese; `uv run ela spend` dice dove sei. Tutto il resto, con il PC, è §23.
 
 Un secondo step che salvasse la risposta in una nota non è ancora esprimibile: gli argomenti di
 uno step stanno nel piano, e nessun dato passa da uno step al successivo (ADR 0018 §6). È il primo
@@ -11633,6 +11633,9 @@ l'ottava, a Sonnet 5.6, dal PC. **I sì li dà lo script**, che lanci tu, dopo a
 l'importo giusti. **Nessuna chiamata si rifà da sola.** Se una scade, il suo caso peggiore resta prenotato fino alla fine del mese: 2,032768 $ per una di Sonnet, e con un mese quasi
 finito ELA può negare la domanda dopo, e la prova si ferma. Prima guarda nella Console che il credito a disposizione, mensile o
 prepagato, sia sopra 0,70 $: ELA non lo legge.
+
+*Dal 2026-12-29 (M14.1d, ADR 0091) una chiamata di Sonnet scaduta lascia prenotato ciò che portava, 0,043364 $: vale per il passo del PC, che si
+fa con quel codice. La parte del Mac è passata con i 2,032768 $ di allora.*
 
 **La regola, scritta prima dei numeri.** Il piano: un codice `planner.*` o un rifiuto del modello è FALLITO, e la prova si ferma. Le
 cinque domande a Sonnet: ognuna delle risposte non è vuota, finisce con `end_turn` e non scade ai 60 secondi; e alle domande 1, 2, 3 e 5

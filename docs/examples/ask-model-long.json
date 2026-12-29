@@ -1,13 +1,13 @@
 {
   "_nota": [
     "Il piano della prova a mano di M14.1 (GETTING_STARTED §23, passo 6): il nodo che tace a metà.",
-    "Una risposta lunga, perché il PC sia ancora nella chiamata quando lo script dice di premere",
-    "Ctrl-C: \"max_output_tokens\" 8192, e il caso peggiore sale a 0,516384 $ sul profilo economico",
-    "di oggi, Haiku 5.5 (ADR 0086 §2); quello del giorno della prova, il 2026-10-07, lo dice la sezione 23. Il testo che il",
-    "modello scrive è una descrizione, e non contiene istruzioni per nessuno (decisione 17 della",
-    "review di M14.1, la lezione della decisione Q di §21): chi legge il risultato non ha niente da fare.",
-    "Il Core prenota il caso peggiore alla presa; il nodo che tace lascia la prenotazione aperta, e",
-    "ela spend la conta fino al primo del mese dopo (ADR 0057).",
+    "Una risposta lunga, perché il PC sia ancora nella chiamata quando lo script dice di premere Ctrl-C:",
+    "\"max_output_tokens\" 8192, e il caso peggiore è 0,0042305 $ sul profilo economico di oggi, Haiku 5.5,",
+    "o 0,516384 $ sulla finestra (ADR 0091 §10); quello del giorno della prova, il 2026-10-07, lo dice la",
+    "sezione 23. Il testo che il modello scrive è una descrizione, e non contiene istruzioni per nessuno",
+    "(decisione 17 della review di M14.1, la lezione della decisione Q di §21): chi legge il risultato",
+    "non ha niente da fare. Il Core prenota il caso peggiore alla presa; il nodo che tace lascia la",
+    "prenotazione aperta, e ela spend la conta fino al primo del mese dopo (ADR 0057).",
     "Questa chiave è ignorata dall'API (ADR 0025 §8): JSON non ha commenti."
   ],
   "goal": "una risposta lunga del modello economico",

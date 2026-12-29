@@ -1516,8 +1516,8 @@ COUNTED_SINCE: Final = date(2026, 12, 27)
 
 The rows written from here on are the ones the gate looks at for a call that was billed for more
 input than was counted; a model measured before it is weighed on its window. **It moves by a commit
-and by nothing else**, and it moves with a repair: the day after the row that said the limit was
-false, and every model is measured again from there."""
+and by nothing else**, and it moves with a repair: the day after the last row that passed its
+counted limit, and every model is measured again from there."""
 
 
 @runtime_checkable

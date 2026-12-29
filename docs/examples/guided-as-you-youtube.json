@@ -5,8 +5,9 @@
     "solo. Le letture che il modello scrive le copre la sessione, e non chiedono; un gesto che invia",
     "chiede sempre. Il testo delle pagine — contenuto tuo — va al fornitore del modello, e la domanda lo",
     "dice. La frase chiede qualcosa che solo chi è collegato può dare: un canale a cui sei iscritto.",
-    "`max_cost_usd` è il più che la sessione può spendere: 1,10 $. Su Haiku 5.5 il caso peggiore di una",
-    "chiamata è 0,516384 $, e 1,10 $ è più di due: due chiamate stanno in volo insieme.",
+    "`max_cost_usd` è il più che la sessione può spendere: 1,10 $. Ogni chiamata pesa ciò",
+    "che porta (ADR 0091 §7), e due stanno in volo insieme anche se ELA è tornata alla finestra, dove su",
+    "Haiku 5.5 una pesa 0,516384 $.",
     "Questa chiave è ignorata dall'API (ADR 0025 §8)."
   ],
   "goal": "guidare il browser con i miei account su YouTube",

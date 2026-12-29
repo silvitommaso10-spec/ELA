@@ -56,11 +56,11 @@ REVISED = {
     "0057-spending-cap.md": "§2, §6, §8, §9, §10 — l'ingresso del caso peggiore è il più piccolo",
     "0058-planner.md": "§2 — una pianificazione prenota ciò che porta",
     "0060-guided-browser.md": "§1, §2, §11 — la frase del caso peggiore di una sessione",
-    "0061-haiku-5-5.md": "§4 — l'ingresso del caso peggiore è preso dalla richiesta",
+    "0061-haiku-5-5.md": "§4, §5 — l'ingresso del caso peggiore è preso dalla richiesta",
     "0062-policies.md": "§7 — l'anteprima di una policy di sessione",
     "0067-three-models.md": "§2 — quei casi peggiori sono quelli della finestra",
     "0077-the-worst-case-always-has-an-amount.md": "§1 — `worst` del gateway",
-    "0086-opus-5-6-and-sonnet-5-6.md": "§2, §3 — quei casi peggiori sono quelli della finestra",
+    "0086-opus-5-6-and-sonnet-5-6.md": "§1, §2, §3 — quei casi peggiori sono quelli della finestra",
 }
 """What each revised ADR says on its «Stato:» line, beside the name of this one."""
 
@@ -227,8 +227,13 @@ def test_how_much_could_be_crossed_is_worked_out_from_the_table() -> None:
     counted, window = (int(50 / number(plan[at])) for at in (4, 5))
     said = section(10)
 
-    assert f"al più {f'{more:.2f}'.replace('.', ',')} $ un piano" in said
-    for name, words in ((SONNET_5_6, "una chiamata a Sonnet"), (HAIKU_5_5, "una a Haiku")):
+    assert f"{f'{more:.2f}'.replace('.', ',')} $ un piano" in said
+    assert more == Decimal("3.822552")
+    for name, words in (
+        (OPUS_5_6, "una chiamata a Opus"),
+        (SONNET_5_6, "una chiamata a Sonnet"),
+        (HAIKU_5_5, "una a Haiku"),
+    ):
         row = rows[(name, 4096)]
         apart = f"{number(row[5]) - number(row[4]):.2f}".replace(".", ",")
         assert f"{apart} $ {words}" in said

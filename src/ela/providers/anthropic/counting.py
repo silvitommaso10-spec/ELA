@@ -34,9 +34,10 @@ from ela.providers.anthropic.pricing import CURRENCY, worst_cost
 __all__ = ["BETAS", "MARGIN_TOKENS", "counted_input", "longest_bytes", "weigh"]
 
 MARGIN_TOKENS: Final = 1024
-"""What the provider adds of its own to the text of a call. The biggest addition its table writes,
-for what ELA sends, is 406 tokens — a forced tool on Haiku 5.5 —; with the thinking it adds a system
-prompt whose length it does not say. The table is read again with the price list (ADR 0091)."""
+"""Room for what the provider adds of its own to the text of a call. The biggest addition its table
+writes for Haiku 5.5 is 406 tokens, for a forced tool, which ELA does not send; for the tools as ELA
+sends them it is 286. With the thinking it adds a system prompt whose length it does not say. The
+table is read again with the price list (ADR 0091)."""
 
 FORMS: Final = ("NFC", "NFD", "NFKC", "NFKD")
 

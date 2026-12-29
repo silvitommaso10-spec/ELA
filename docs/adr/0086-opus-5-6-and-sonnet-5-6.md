@@ -9,7 +9,7 @@
   ***Annotato il 2026-12-29***: **la parte del Mac è passata** quel giorno, a `52c214d`, con sette chiamate vere per 0,0543802 $, e
   `medium` resta; l'esito e il suo limite sono in `docs/milestones/M14.8.md`. **Manca la chiamata dal PC**, e fino ad allora resta
   Proposta.
-  **Rivista da ADR 0091 (M14.1d)** il 2026-12-29: §2, §3 — quei casi peggiori sono quelli della finestra; una pianificazione prenota 0,439592 $, e una chiamata di Sonnet scaduta lascia prenotato ciò che portava (ADR 0091 §10).
+  **Rivista da ADR 0091 (M14.1d)** il 2026-12-29: §1, §2, §3 — quei casi peggiori sono quelli della finestra; una pianificazione prenota 0,439592 $, e una chiamata di Sonnet scaduta lascia prenotato ciò che portava; con il listino si rilegge anche la tabella di ciò che il fornitore aggiunge a una chiamata (ADR 0091 §2, §10).
 - **Data:** 2026-12-28
 - **Riferimenti spec:** §25, §26, §30, §57
 - **Milestone:** [M14.8](../milestones/M14.8.md)
@@ -69,6 +69,9 @@ vuole che questa sezione, le Conseguenze e ADR 0063 §6 la nominino.
 
 **Il prezzo non si controlla da sé**: lo rilegge una persona entro il 2027-01-27, e con lui la politica del fornitore
 di ADR 0063 §6. *Con il listino di ADR 0067 era il 2027-01-21.*
+
+*Dal 2026-12-29 (M14.1d) si rilegge insieme anche la tabella dei token che il fornitore aggiunge a una chiamata, contro `MARGIN_TOKENS` (ADR
+0091 §2).*
 
 #### I profili
 

@@ -12,7 +12,7 @@
 
 Prima di una chiamata ELA prenota il **caso peggiore**, e fino a M14.1d l'ingresso di quel caso era la finestra intera del modello
 meno l'uscita (ADR 0057 §2): l'unico limite dell'ingresso che il fornitore scrive. Se l'esito non si sa, la prenotazione resta fino a
-fine mese. Una chiamata a Sonnet da mezzo centesimo, persa, teneva fermi 2,03 $; una a Opus 4,07 $. La memoria farà molte chiamate al
+fine mese. Una chiamata a Sonnet da un centesimo, persa, teneva fermi 2,03 $; una a Opus 4,07 $. La memoria farà molte chiamate al
 giorno, e ne sarebbero bastate poche perse per fermare ELA. ADR 0057 §2 lo dichiarava, e diceva come rivederlo: i token d'ingresso
 veri, confrontati con i byte dell'input che li ha fatti.
 
@@ -45,10 +45,10 @@ com'è, NFC, NFD, NFKC e NFKD. Un fornitore che normalizzasse ciò che legge leg
 trentatré in NFKC. La forma com'è è una delle cinque, quindi T non è mai meno dei byte mandati: lo tiene un test con l'SDK vero su un
 trasporto finto.
 
-**M è 1024 token**, `MARGIN_TOKENS`, uguale per ogni modello. È ciò che il fornitore aggiunge di suo al testo di una chiamata: la voce
-più grande della sua tabella, per ciò che ELA manda, è 406 token — uno strumento imposto, su Haiku 5.5. **Con il pensiero aggiunge un
-prompt di sistema di cui non dice la misura.** Il margine costa 0,002 $ su Sonnet e 0,004 $ su Opus. **La tabella di M si rilegge quando
-si rilegge il listino** (ADR 0067 §1).
+**M è 1024 token**, `MARGIN_TOKENS`, uguale per ogni modello. Copre ciò che il fornitore aggiunge di suo al testo di una chiamata. La voce
+più grande della sua tabella per Haiku 5.5 è 406 token, uno strumento imposto, che ELA non manda; per gli strumenti come ELA li manda è 286.
+**Con il pensiero aggiunge un prompt di sistema di cui non dice la misura.** Il margine costa 0,002 $ su Sonnet e 0,004 $ su Opus. **La
+tabella di M si rilegge quando si rilegge il listino** (ADR 0086 §1).
 
 ### 3. Un mondo chiuso
 
@@ -57,8 +57,8 @@ Il conto vale se **ogni chiave dell'involucro, ogni tipo di blocco e ogni nome d
 strumento del fornitore, una chiave o un beta mai visti possono costare token che nei byte non ci sono: **ciò che non è nell'elenco si
 pesa sulla finestra**, e non è un errore. Così un blocco del pensiero fuori da una sessione (§7).
 
-L'elenco è ciò che ELA manda e ciò che scrive il Claude Code del lock, 2.1.358: un binario nuovo che scrive una chiave nuova torna alla
-finestra da sé, finché qualcuno la legge e la aggiunge.
+L'elenco è ciò che ELA manda e ciò che scrive il Claude Code del lock al 2026-12-29, 2.1.358: un binario nuovo che scrive una chiave nuova
+torna alla finestra da sé, finché qualcuno la legge e la aggiunge.
 
 ### 4. Una funzione sola
 
@@ -75,8 +75,9 @@ Port estesi:
 |---|---|---|---|
 | `Gestures` | §19, §27 | async | `chosen` |
 
-E due membri cambiano ciò che dicono: `ToolPort.worst_case` e `ModelProvider.worst_case` restituiscono `WorstCases`, e
-`ModelGateway.worst` prende anche il corpo, i beta e ciò che la sessione ha già scritto, e restituisce `WorstCases`.
+E tre membri cambiano ciò che dicono: `ToolPort.worst_case` e `ModelProvider.worst_case` restituiscono `WorstCases`, e
+`ModelGateway.worst` prende anche il corpo, i beta e ciò che la sessione ha già scritto, e restituisce `WorstCases`. Di ciò che i port
+portano, `SessionTally` ha in più `input_minus_weighed_max` (§7), e `Guided` non ha più `one_call` (§9).
 
 ### 5. Un modello si conta solo se è stato misurato
 
@@ -96,9 +97,11 @@ leggerne i numeri la regola era scritta (`docs/milestones/M14.1d.md`).
 
 - **quelle di Sonnet sono cinque, tutte corte**: fra 270 e 324 byte. Le due di Opus sono lo stesso piano, due volte;
 - **il corpo di `model.complete` è quello di allora**, `effort` compreso;
-- **quello di una sessione è cambiato**: le chiamate di Haiku in sessione sono di ottobre, con il Claude Code di prima. Quello del lock
-  scrive due chiavi in più, `thinking` e `context_management`, e un beta in più, 161 byte: per il fornitore non aggiungono token, e nessuna
-  chiamata vera di quella forma è stata ancora misurata. La fa la prova della sezione 42.
+- **quello di una sessione è cambiato**: le chiamate di Haiku in sessione sono di ottobre, con il Claude Code di allora. Quello del lock al
+  2026-12-29 scrive due chiavi in più, `thinking` e `context_management`, e un beta in più, e il suo primo corpo è di 161 byte più lungo. Per
+  le pagine del fornitore, lette quel giorno, non aggiungono niente da fatturare: `adaptive` è come non scriverlo, per un modello che pensa da
+  sé, e `clear_thinking` al più toglie. Ma **al 2026-12-29 nessuna chiamata vera di quella forma è stata misurata**: la prima è quella della
+  prova della sezione 42.
 
 Per questo c'è il controllo.
 
@@ -107,20 +110,24 @@ Per questo c'è il controllo.
 **Lo dicono le righe che ci sono già.** La `STARTED` porta l'ingresso prenotato; l'esito, quello fatturato, con i token letti dalla cache.
 Se il secondo supera il primo, il limite era falso. `SpendingGate.counted` guarda ogni esito **prima** che sia scritto, quello del Core e
 quello consegnato da un nodo; all'avvio, prima di `recover`, il cancello legge le righe del passato una volta, mese per mese. Una
-prenotazione non costa di più con gli anni.
+prenotazione non costa di più con gli anni; l'avvio sì, 0,7 secondi per ogni anno pieno, misurati il 2026-12-27.
 
 **Il cancello del Core sceglie**, per ogni chiamata e in un posto solo, `SpendingGate.choose`: il contato, o la finestra se una chiamata ha
 passato il suo conto. Finché non ha letto il passato sceglie la finestra (§33).
 
 - **Torna alla finestra ogni modello**, non quello solo: la formula è una. ELA non si ferma: è il comportamento di prima.
+- **E lo è anche per le sessioni con un costo massimo sotto il caso peggiore della finestra**, che prima di M14.1d non si potevano chiedere:
+  una già aperta si ferma alla chiamata dopo, con `guided.cost`; una non ancora partita non parte, nemmeno con un sì già dato o sotto una
+  policy, e quel sì è speso.
 - **Non si dimentica a fine mese né con un riavvio**: si guardano le righe da **`COUNTED_SINCE`**, il 2026-12-27, un giorno UTC scritto nel
   codice, compreso.
-- **Si riarma solo con un commit** che ripara il conto, porta `COUNTED_SINCE` al giorno dopo quella riga, e rimisura i modelli da lì.
-- **Un ordine già preso da un nodo tiene il suo importo; un'offerta non ancora presa si riprenota sulla finestra.**
+- **Si riarma solo con un commit** che ripara il conto, porta `COUNTED_SINCE` al giorno dopo l'ultima riga che lo ha passato — il cancello dice
+  la prima, e una chiamata già in volo può passarlo dopo —, e rimisura i modelli da lì.
+- **Un ordine già preso da un nodo tiene il suo importo; un'offerta non ancora presa si prenota, quando un nodo la prende, sulla finestra.**
 - **Un sì già dato vale**: i suoi importi erano di quell'istante, e il cancello guarda di nuovo prima di prenotare (ADR 0057 §6).
 
-**Ciò che il controllo non vede**: uno stream interrotto, e una sessione caduta prima della sua riga. Lì l'ingresso fatturato non lo sa
-nessuno, e la prenotazione resta.
+**Ciò che il controllo non vede**: ogni chiamata dall'esito ignoto — un tempo finito, un errore del server, uno stream interrotto —, e ogni
+chiamata o sessione caduta prima della sua riga. Lì l'ingresso fatturato non è scritto da nessuna parte, e la prenotazione resta.
 
 **Un testo con caratteri nati dopo Unicode 15** si normalizza secondo il Python di chi conta: 3.12 ha le tabelle di Unicode 15, e un
 fornitore con tabelle più nuove potrebbe leggere più byte. Il margine li copre finché sono pochi, e il controllo li vede.
@@ -139,8 +146,10 @@ fornitore con tabelle più nuove potrebbe leggere più byte. Il margine li copre
 - **`guided.cap_below_one_call`** confronta il costo massimo con la chiamata più leggera che la sessione può fare: le istruzioni di ELA, i
   nomi e le descrizioni dei suoi strumenti, la frase. Gli schemi no: scritti come testo le loro virgolette peserebbero doppio. Il corpo del
   binario porta quelle parole intere e non è mai più corto: misurato il 2026-12-29 con quello di `claude-agent-sdk` 0.2.205 e una frase di
-  una riga, il primo fa 4302 byte contro 2559, e 5711 contro 3560 con il profilo; lo tiene un test che lancia il binario vero. Su Haiku il costo massimo più piccolo che si può chiedere va da 0,516384 $ a circa
-  mezzo centesimo. **Quando ELA è tornata alla finestra torna anche quel minimo**, e il rifiuto dice perché.
+  una riga, il primo fa 4302 byte contro 2559, e 5711 contro 3560 con il profilo; lo tiene un test che lancia il binario vero.
+  Su Haiku il costo massimo più piccolo che si può chiedere va da 0,516384 $ a circa mezzo centesimo. **È un limite inferiore, e non promette
+  che una chiamata parta**: un costo massimo appena sopra supera il controllo, e la sessione si ferma alla prima chiamata senza spendere.
+  **Quando ELA è tornata alla finestra torna anche quel minimo**, e il rifiuto dice perché.
 
 ### 8. Un rifiuto chiude la sua prenotazione, e dice perché
 
@@ -162,7 +171,7 @@ prima della riga resta com'era**, `execution.interrupted`: è vero.
 e da un nodo «by the clock of node `<id>`», perché può essere avanti (ADR 0048 §14). **Il nodo non manda un campo nuovo**: il Core sa la
 ragione perché un tool rifiuta solo per `check_decision`, e gli altri suoi due motivi non arrivano a un nodo — un'offerta porta solo una
 decisione `ALLOWED`, e l'ordine la sua capability. È la **regola di architettura 84**, `only-one-function-refuses-a-decision`: solo quella
-funzione solleva `NotAllowedError`.
+funzione solleva `NotAllowedError`, salvo i finti di `ela.testing`.
 
 ### 9. Ciò che si legge
 
@@ -193,9 +202,10 @@ funzione solleva `NotAllowedError`.
 
 Il piano cresce con il catalogo: la SPEC, due giorni prima e con le capability di allora, scriveva 22229 byte e 0,420692 $.
 
-**Se il limite fosse falso si potrebbe sforare**, per ogni chiamata già prenotata, della differenza fra le due colonne: al più 3,82 $ un piano,
-1,99 $ una chiamata a Sonnet, 0,51 $ una a Haiku. E sotto un tetto di 50 $ stanno in volo insieme 113 piani invece di 11: 432 $ di troppo,
-**sulla carta**, prima che il primo esito torni a dirlo. **La spesa vera la ferma il limite mensile dell'organizzazione nella console**, il
+**Se il limite fosse falso si potrebbe sforare**, per ogni chiamata già prenotata, della differenza fra le due colonne: al più 3,98 $ una chiamata
+a Opus, 3,82 $ un piano, 1,99 $ una chiamata a Sonnet, 0,51 $ una a Haiku. E sotto un tetto di 50 $ stanno in volo insieme 113 piani invece di
+11: 432 $ di troppo, **sulla carta**, prima che il primo esito torni a dirlo. Di chiamate brevi ne starebbero molte di più, e lì il tetto da solo
+non dice quanto si può sforare. **La spesa vera la ferma il limite mensile dell'organizzazione nella console**, il
 secondo tetto di ADR 0057 §1, **se c'è**: ELA non lo legge, e il primo passo della prova della sezione 42 lo fa guardare.
 
 ### 11. Una connessione mai fatta non ha speso niente
@@ -203,8 +213,10 @@ secondo tetto di ADR 0057 §1, **se c'è**: ELA non lo legge, e il primo passo d
 ADR 0057 §10 tiene il caso peggiore di una chiamata la cui connessione è caduta: può essere arrivata, ed essere stata pagata. **Una
 connessione mai fatta è un'altra cosa**: nessun byte della richiesta ha lasciato la macchina. L'SDK le confonde — `APIConnectionError` per tutte
 e due, `APITimeoutError` anche per il tempo finito mentre si connetteva —, ma l'eccezione del trasporto resta sotto la sua, e quella le
-distingue. **`ConnectError` e `ConnectTimeout` chiudono la prenotazione a zero**, `sent` falso, nel provider e nel gateway. Il codice resta
-`provider.unreachable` o `provider.timeout`, e **niente si ritenta**: chi ha chiesto decide se aspettare la rete.
+distingue. **`ConnectError` e `ConnectTimeout` chiudono la prenotazione a zero**, `sent` falso, nel provider e nel gateway. Nel provider il codice resta
+`provider.unreachable` o `provider.timeout`, e **niente si ritenta**: chi ha chiesto decide se aspettare la rete. Nel gateway la risposta è un
+`502`, che per `ConnectError` c'era già e per `ConnectTimeout` prende il posto di un `504` dall'esito ignoto; il Claude Code della sessione può
+ritentare, e ogni tentativo ripassa dal bilancio.
 
 Se il primo tentativo ha avuto un `429` e il secondo non ha fatto la connessione, la chiamata è partita, ed è costata zero: il `429` è un rifiuto
 prima di eseguire. **Ogni altro errore del trasporto resta com'era**: un errore di lettura, una connessione chiusa dal server, un tempo finito
@@ -216,7 +228,8 @@ dopo la connessione hanno un esito che nessuno sa.
 - **Un rapporto misurato invece dei byte**, per esempio mezzo token per byte: la misura arriva a 0,4686, e un limite così sarebbe una stima. I
   byte costano poco di più: per una chiamata breve l'importo lo fa l'uscita.
 - **Solo i byte com'è il testo**, senza le altre quattro forme: un fornitore che normalizza basterebbe a renderlo falso con testo ordinario.
-- **Rifiutare ciò che non è nell'elenco** di §3 invece di pesarlo sulla finestra: una chiave nuova del binario fermerebbe le sessioni.
+- **Rifiutare ciò che non è nell'elenco** di §3 invece di pesarlo sulla finestra: una chiave nuova del binario fermerebbe ogni sessione, e non
+  solo quelle con un costo massimo sotto il caso peggiore della finestra.
 - **Un tetto più basso per la prenotazione di una chiamata persa**, o liberarla dopo qualche ora: una chiamata dall'esito ignoto può essere stata
   pagata, e il caso peggiore deve restare un limite (ADR 0057 §10).
 - **Tornare alla finestra per il solo modello che ha sforato**: il conto è la stessa formula per tutti, e un numero falso su uno è un dubbio su
@@ -238,11 +251,11 @@ ADR a cui guardare.
 - **ADR 0057** §2, §6, §8, §9, §10 — l'ingresso del caso peggiore è il più piccolo fra la finestra e ciò che la chiamata porta (§1), e la misura per rivederlo è fatta (§5); il cancello sceglie fra i due, e il nodo confronta il suo più basso (§6, §9); la domanda e `ela spend` dicono ciò che è in §9; una connessione mai fatta chiude la prenotazione a zero (§11).
 - **ADR 0058** §2 — una pianificazione prenota ciò che porta: 0,439592 $ con il catalogo del 2026-12-29 (§10).
 - **ADR 0060** §1, §2, §11 — la frase del caso peggiore di una sessione (§9); il minimo sotto cui il costo massimo è rifiutato, e il peso di ogni chiamata sul suo corpo (§7); il risultato porta anche `input_minus_weighed_max` (§7).
-- **ADR 0061** §4 — «Nessun limite preso dalla richiesta»: ora c'è, e la fascia si sceglie su quell'ingresso (§1).
+- **ADR 0061** §4, §5 — «Nessun limite preso dalla richiesta»: ora c'è, e la fascia si sceglie su quell'ingresso (§1); `request_bytes` è `None` anche per una connessione mai fatta (§11).
 - **ADR 0062** §7 — l'anteprima di una policy di sessione non nomina più il caso peggiore di una chiamata, e un tetto di costo di 0,05 $ su Haiku si può chiedere (§7, §9).
 - **ADR 0067** §2 — quei casi peggiori sono quelli della finestra (§10).
 - **ADR 0077** §1 — `worst` del gateway non restituisce più un `Decimal`, ma i due casi peggiori (§4).
-- **ADR 0086** §2, §3 — quei casi peggiori sono quelli della finestra, e una pianificazione prenota 0,439592 $; una chiamata di Sonnet scaduta lascia ciò che portava, e non 2,032768 $ (§10).
+- **ADR 0086** §1, §2, §3 — con il listino si rilegge anche la tabella di M (§2); quei casi peggiori sono quelli della finestra, e una pianificazione prenota 0,439592 $; una chiamata di Sonnet scaduta lascia ciò che portava, e non 2,032768 $ (§10).
 
 **ADR 0090 §4 non è fra le righe riviste**: le due cose che metteva in conto a M14.1d sono fatte, in §8, e lo dice una nota datata lì, che sulla
 riga «Stato:» non lascia un marchio.
@@ -253,8 +266,9 @@ capability e nessuna migrazione nuovi.
 Ciò che questo ADR dichiara e non risolve:
 
 - **Il limite non è dimostrato** (§5): lo tengono il controllo e, per i soldi veri, il limite dell'organizzazione nella console.
-- **Quando un binario nuovo di Claude Code scrive una chiave nuova, le sessioni con un costo massimo piccolo sono rifiutate** finché l'elenco di
-  §3 non la conosce. Il test che lancia il binario vero diventa rosso quando cambia il lock, e lo dice prima.
+- **Quando un binario nuovo di Claude Code scrive una chiave nuova, le sessioni con un costo massimo piccolo partono e si fermano alla prima
+  chiamata**, con `guided.cost` e senza spendere, finché l'elenco di §3 non la conosce; la ragione non nomina la chiave. Il test che lancia il
+  binario vero diventa rosso quando il lock porta un binario che scrive una forma nuova, e lo dice prima.
 - **Gli importi delle prove a mano già fatte restano quelli del loro giorno** nelle sezioni della guida. Con una nota datata hanno invece la
   riga nuova il passo del PC di M14.8, che si fa con questo codice, la domanda di una sessione (sezione 26) e il terzo rifiuto di una policy
   (sezione 27), che a 0,05 $ non sarebbe più un rifiuto.

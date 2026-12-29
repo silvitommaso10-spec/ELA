@@ -165,7 +165,7 @@ def past_the_count() -> str | None:
     found = models.asked("/spend")["overrun"]
     if found is None:
         return None
-    return f"ELA è tornata alla finestra il {found['since']}: lo dice ela spend, riga window"
+    return f"ELA è tornata alla finestra il {found['at']}: lo dice ela spend, riga window"
 
 
 def without_the_site() -> str | None:

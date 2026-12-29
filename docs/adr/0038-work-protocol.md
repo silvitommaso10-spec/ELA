@@ -138,6 +138,9 @@ La busta ha **tre forme**, perché `_run_tool` ha tre esiti:
 | `refused` | il tool ha rifiutato la decisione — scaduta al suo orologio, per esempio | `fail_step` con `tool.refused`; nessun risultato nello store, come in locale |
 | `exception` | il tool ha sollevato; porta il nome del tipo, mai il messaggio (§57) | un FAILED `tool.exception` coniato dal Core, come in locale |
 
+*Dal 2026-12-29 (M14.1d, ADR 0091 §8) un `refused` la cui `STARTED` porta un caso peggiore ha un risultato nello store, `CANCELLED` con
+`tool.refused`, scritto prima di `fail_step`: chiude la prenotazione a zero.*
+
 Ciò che dice il nodo e ciò che il Core sa già:
 
 | Campo del risultato | Da dove | Perché |
