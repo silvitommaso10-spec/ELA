@@ -1,6 +1,8 @@
 """ADR 0084: a project, from the sentence to its last stage (M14.7).
 
-Born «Proposta» with the code it describes. The tables are the code's, both ways, with what ADR 0085
+Born «Proposta» with the code it describes, and accepted on 2026-12-29 with the proof by hand.
+
+The tables are the code's, both ways, with what ADR 0085
 added after them; the totals are the ones it saw; what it does not do yet is written, and is true
 of the code.
 """
@@ -69,8 +71,11 @@ def codes(text: str | None = None) -> set[str]:
 # ----------------------------------------------------------------------------------------
 
 
-def test_it_is_a_proposal_until_the_proof_by_hand() -> None:
-    assert status_of(adr_text()).strip().startswith("**Proposta** il **2026-12-26**")
+def test_it_is_accepted_with_the_proof_by_hand_and_says_when_it_was_proposed() -> None:
+    said = " ".join(status_of(adr_text()).split())
+
+    assert said.startswith("**Accettata** il **2026-12-29**")
+    assert "Proposta dal **2026-12-26**" in said
 
 
 def test_the_index_names_it_with_its_state() -> None:
@@ -78,7 +83,7 @@ def test_the_index_names_it_with_its_state() -> None:
 
     assert (
         "| [0084](0084-a-project-from-a-sentence-to-its-last-stage.md) | Un progetto, dalla frase "
-        "all'ultima tappa: i fatti, i due sì, il controllo | Proposta |" in index
+        "all'ultima tappa: i fatti, i due sì, il controllo | Accettata |" in index
     )
 
 

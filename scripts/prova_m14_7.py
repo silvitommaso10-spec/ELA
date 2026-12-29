@@ -56,7 +56,8 @@ import threading
 import time
 import traceback
 from collections.abc import Callable, Iterable, Mapping, Sequence
-from datetime import datetime
+from datetime import UTC, datetime
+from decimal import Decimal
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from typing import Any, Final, TextIO
@@ -179,6 +180,15 @@ class Over(Halted):
 
 class Missing(Exception):
     """Something the piece needs is not there: it is skipped, with what to do."""
+
+
+class Back(Exception):
+    """What a line shows was not used: the piece goes back to it, and shows it again. Not a halt:
+    launched again the piece would go on from the check, and find the same (decision 244)."""
+
+    def __init__(self, line: str, why: str) -> None:
+        super().__init__(why)
+        self.line = line
 
 
 # ----------------------------------------------------------------------------------------
@@ -863,13 +873,24 @@ class Walk:
         at, line = self.memory.piece(self.number).get("riga", [0, 0])
         if at:
             self.again(at, line)
-        for block_at in range(at, len(self.blocks)):
-            block = self.blocks[block_at]
-            for line_at in range(line, len(block.lines) if block.kind in SENTENCES else 1):
-                self.memory.piece(self.number)["riga"] = [block_at, line_at]
-                self.memory.save()
-                self.one(block_at, block, line_at)
-            line = 0
+        places = [
+            (block_at, line_at)
+            for block_at, block in enumerate(self.blocks)
+            for line_at in range(len(block.lines) if block.kind in SENTENCES else 1)
+        ]
+        here = sum(place < (at, line) for place in places)
+        while here < len(places):
+            block_at, line_at = places[here]
+            self.memory.piece(self.number)["riga"] = [block_at, line_at]
+            self.memory.save()
+            try:
+                self.one(block_at, self.blocks[block_at], line_at)
+            except Back as back:
+                self.diary.say(f"[{self.number}] {back}")
+                shown = [self.blocks[a].lines[b] == back.line for a, b in places[:here]]
+                here = max(place for place, is_it in enumerate(shown) if is_it)
+            else:
+                here += 1
 
     def again(self, at: int, line: int) -> None:
         """ELA as it was where the piece goes on: the last way it was turned on, and what keeps the
@@ -1128,9 +1149,38 @@ def turn_on(walk: Walk, *extras: str) -> None:
         raise ValueError(f"non so accendere ELA con {unknown}")
     if walk.ela.process is not None:
         walk.ela.off()
+    bell = walk.ela.bell
     took = walk.ela.on(extras)
     walk.diary.say(f"[{walk.number}] l'ELA della prova è accesa in {took:.1f} s")
+    if walk.ela.bell is not bell and "squilli" in walk.kept:
+        walk.keep(squilli=0)  # the script was launched again, and this bell counts from nothing
+    there_before(walk)
     walk.alone()
+
+
+def there_before(walk: Walk) -> None:
+    """What the ELA of the proof already had when the piece began, kept with the piece: its database
+    and its files are those of every piece of every day, and an «atteso» is of this one (decision
+    237). Only while nothing of the piece is born: after, it would hide what the piece did."""
+    if "prima" not in walk.kept and not {"progetto", "guidata"} & set(walk.kept):
+        walk.keep(prima={"spesa": spending(walk), "chiamate": len(guided_calls())})
+
+
+def spending(walk: Walk) -> dict[str, Any]:
+    """What the key of the model spent this month, and what it holds reserved."""
+    spent = walk.ela.get("/spend")
+    return {
+        "month": spent["month"],
+        "spent": spent["spent"],
+        "reserved": spent["reserved"],
+        "open": spent["open"],
+    }
+
+
+def guided_calls() -> list[dict[str, Any]]:
+    """What :func:`bent` read of every call of a guided session: of this day, and of the others."""
+    file = BASE / "intera" / "effort.jsonl"
+    return [json.loads(one) for one in file.read_text().splitlines()] if file.exists() else []
 
 
 says("fai", "accendi ELA")(turn_on)
@@ -1188,6 +1238,7 @@ def the_shop(walk: Walk) -> None:
 @says("fai", "chiedi alla suoneria «…»")
 def the_wish(walk: Walk, words: str) -> None:
     walk.ela.do("project", "wish", "--", walk.project, words)
+    walk.keep(squilli=len(rings(walk)))
     there = [one["words"] for one in walk.now()["wishes"]]
     walk.claim(words in there, f"ELA ha capito «{words}»", "; ".join(there))
 
@@ -1195,7 +1246,7 @@ def the_wish(walk: Walk, words: str) -> None:
 @says("fai", "chiudi il progetto al telefono")
 def closed_to_the_phone(walk: Walk) -> None:
     walk.ela.do("project", "phone", walk.project, "closed")
-    walk.keep(squilli=len(rings(walk)))
+    walk.keep(squilli=len(rings(walk)), chiuso=datetime.now(UTC).isoformat())
     walk.diary.say(f"[{walk.number}] il progetto è chiuso al telefono")
 
 
@@ -1575,7 +1626,8 @@ def the_code(walk: Walk, what: str) -> None:
     """A code of one use and where to write it: on the screen alone. In a private window, or the
     device would lose the real ELA (the cookies are of the host, and not of the port)."""
     role = CODES[what]
-    if any(one["role"] == role.upper() for one in walk.ela.get("/devices")):
+    walk.keep(iscritti=enrolled_as(walk, what))
+    if walk.kept["iscritti"]:
         walk.diary.say(
             f"{what} si era già iscritto: se quella finestra è ancora aperta, usa quella."
         )
@@ -1584,7 +1636,7 @@ def the_code(walk: Walk, what: str) -> None:
     walk.diary.private.update({made["code"], str(host)})
     shown_as = f"[{host}]" if ":" in str(host) else host
     walk.diary.show(
-        f"\nIn una finestra PRIVATA apri\n\n  http://{shown_as}:{walk.ela.port}/{role}/\n\n"
+        f"\nIn una scheda IN INCOGNITO (Safari la chiama privata) apri\n\n  http://{shown_as}:{walk.ela.port}/{role}/\n\n"
         f"e incolla questo codice, che vale dieci minuti:\n\n  {made['code']}\n"
     )
 
@@ -1910,12 +1962,25 @@ def another_yes(walk: Walk) -> None:
     walk.claim(walk.kept.get("si", 0) >= 2, "la roadmap cambiata ha voluto un altro sì")
 
 
+def enrolled_as(walk: Walk, what: str) -> list[str]:
+    """Who enrolled as the phone, or as the Command Center: in this piece, and in every other."""
+    role = CODES[what].upper()
+    return [str(one["id"]) for one in walk.ela.get("/devices") if one["role"] == role]
+
+
 @says("atteso", "«…» è iscritto")
 def enrolled(walk: Walk, what: str) -> None:
-    role = CODES[what].upper()
-    there = [one for one in walk.ela.get("/devices") if one["role"] == role]
-    if not there:
-        raise Halted(f"{what} non è iscritto: rilancia, e il codice te lo ridò")
+    """Since the code was shown. **One of before says nothing of the page that is open now**, and
+    then it is Tommaso who sees whether it is there. Where it is not, the code again."""
+    there = enrolled_as(walk, what)
+    if not set(there) - set(walk.kept.get("iscritti", ())) and not (
+        there
+        and walk.yes_or_no(
+            f"[{walk.number}] Con questo codice non si è iscritto nessuno, e {what} lo era già. In "
+            "quella scheda vedi ancora la pagina iniziale di ELA?"
+        )
+    ):
+        raise Back(f"il codice per «{what}»", f"{what} non è iscritto: ecco un altro codice")
     walk.passed(f"{what} è iscritto all'ELA della prova")
 
 
@@ -1935,22 +2000,51 @@ def rang(walk: Walk, number: str) -> None:
         f"ELA ha suonato per la tappa {number}, perché l'hai chiesto tu",
         f"{found[0]['outcome']} {found[0]['reason']}" if found else "nessun avviso in un minuto",
     )
-    walk.claim(200 in rings(walk), "ntfy ha preso l'avviso", str(rings(walk)))
+    since = rings(walk)[walk.kept.get("squilli", 0) :]
+    walk.claim(200 in since, "ntfy ha preso l'avviso", str(since))
+
+
+def rang_elsewhere(walk: Walk, since: datetime) -> int:
+    """How many notices of the other projects rang since then: the bell is one, of the whole ELA of
+    the proof, and one that another piece put off rings at its hour."""
+    others = [one["id"] for one in walk.ela.get("/projects") if one["id"] != walk.project]
+    return sum(
+        telling["outcome"] == "RANG" and datetime.fromisoformat(telling["at"]) >= since
+        for other in others
+        for telling in walk.ela.get(f"/projects/{other}")["notices"]
+    )
 
 
 @says("atteso", "da chiuso il telefono non ha suonato")
 def silent(walk: Walk) -> None:
-    """What ELA did about the question that waits, written; and that nothing left meanwhile."""
+    """What ELA did about the stage to look at, written; and that nothing left meanwhile. **Only of
+    one that was ready after the project was closed** (decision 245): one of before may have rung
+    while it was open, as it must, and proves nothing."""
+    if "chiuso" not in walk.kept:
+        walk.unproven("questo pezzo è cominciato prima che lo script segnasse quando l'ha chiuso")
+        return
+    closed = datetime.fromisoformat(walk.kept["chiuso"])
     end, told = time.monotonic() + SILENCE, []
     while time.monotonic() < end and not told:
-        told = [one for one in walk.now()["notices"] if one["what"] == LOOK]
+        told = [telling for telling in walk.now()["notices"] if telling["what"] == LOOK]
         time.sleep(0 if told else 1)
+    ready = max((datetime.fromisoformat(telling["since"]) for telling in told), default=closed)
+    if ready < closed:
+        walk.unproven(
+            f"la tappa da guardare era già pronta {(closed - ready).total_seconds():.0f} secondi "
+            "prima che il progetto si chiudesse al telefono: se ha suonato, ha suonato da aperto. "
+            "Che da chiuso non suoni, qui non si è visto"
+        )
+        return
     count = len(rings(walk)) - int(walk.kept["squilli"])
+    if count > 0:
+        count -= rang_elsewhere(walk, closed)
     if not told and count <= 0:
         walk.unproven("ELA non ha scritto che cosa ha fatto della tappa da guardare: non lo so")
         return
+    after = [telling for telling in told if datetime.fromisoformat(telling["at"]) >= closed]
     walk.claim(
-        count <= 0 and all(one["outcome"] != "RANG" for one in told),
+        count <= 0 and all(telling["outcome"] != "RANG" for telling in after),
         "la tappa da guardare non ha suonato, perché il progetto è chiuso al telefono",
         f"{count} squilli",
     )
@@ -2105,9 +2199,12 @@ def guided_ended(walk: Walk, status: str, most: str) -> None:
 
 @says("atteso", "l'effort di ogni chiamata è scritto qui")
 def efforts(walk: Walk) -> None:
-    """What M14.8 reads (decision 74 and 181): a fact, and no judgement of it."""
-    file = BASE / "intera" / "effort.jsonl"
-    calls = [json.loads(one) for one in file.read_text().splitlines()] if file.exists() else []
+    """What M14.8 reads (decision 74 and 181): a fact, and no judgement of it. The calls of this
+    session alone: the file has those of every piece 8 there was."""
+    if "prima" not in walk.kept:
+        walk.unproven("questo pezzo è cominciato prima che lo script contasse le chiamate di prima")
+        return
+    calls = guided_calls()[walk.kept["prima"]["chiamate"] :]
     for at, call in enumerate(calls, 1):
         effort = "non è nel corpo" if call["effort"] is None else call["effort"]
         walk.diary.say(
@@ -2132,11 +2229,22 @@ def nothing_in_the_audit(walk: Walk) -> None:
 
 @says("atteso", "la chiave del modello non ha speso niente")
 def nothing_spent(walk: Walk) -> None:
-    spent = walk.ela.get("/spend")
+    """**Since the piece began**, and not in the month: piece 8 spends in the same database, and on
+    2026-12-29 what it had spent two days before made piece 2 fail. A month that turned
+    meanwhile begins from zero."""
+    if "prima" not in walk.kept:
+        walk.unproven("questo pezzo è cominciato prima che lo script segnasse la spesa di partenza")
+        return
+    before, spent = walk.kept["prima"]["spesa"], spending(walk)
+    if before["month"] != spent["month"]:
+        before = {"spent": "0", "reserved": "0", "open": 0}
+    counted = ("spent", "reserved", "open")
     walk.claim(
-        float(spent["spent"]) == 0 and spent["open"] == 0,
-        "la chiave del modello non ha speso niente: le sessioni stanno sul tuo piano",
-        f"{spent['spent']} {spent['currency']}",
+        all(Decimal(spent[one]) == Decimal(before[one]) for one in counted),
+        "la chiave del modello non ha speso niente da quando il pezzo è cominciato: le sessioni "
+        f"stanno sul tuo piano (nel mese erano, e sono, {spent['spent']} $)",
+        f"spesi da {before['spent']} a {spent['spent']} $, riservati da {before['reserved']} a "
+        f"{spent['reserved']} $, chiamate aperte da {before['open']} a {spent['open']}",
     )
 
 

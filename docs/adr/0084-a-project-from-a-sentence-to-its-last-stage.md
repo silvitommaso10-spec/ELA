@@ -1,7 +1,8 @@
 # 0084. Un progetto, dalla frase all'ultima tappa: i fatti, i due sì, il controllo
 
-- **Stato:** **Proposta** il **2026-12-26**, con il codice del secondo blocco di [M14.7](../milestones/M14.7.md) (le decisioni 85–136, e dopo la 146, la 147, la 148 e la 215), sul branch
-  `m14.7-il-lavoro-su-un-progetto`. **Diventa Accettata con ADR 0083 e ADR 0085, con lo stesso commit, dopo la prova a mano passata sull'ultimo commit del branch.** Ciò
+- **Stato:** **Accettata** il **2026-12-29**, con lo stesso commit di ADR 0083 e ADR 0085, dopo la prova a mano della sezione 38 di `docs/GETTING_STARTED.md`: gli otto pezzi e i loro esiti sono in
+  [M14.7](../milestones/M14.7.md), «Gli esiti». Era Proposta dal **2026-12-26**, con il codice del secondo blocco di [M14.7](../milestones/M14.7.md) (le decisioni 85–136, e dopo la 146, la 147, la 148 e la 215), sul branch
+  `m14.7-il-lavoro-su-un-progetto`. Ciò
   che è scritto qui è ciò che il codice del commit fa; ciò che manca è nominato in fondo.
 - **Data:** 2026-12-26
 - **Riferimenti spec:** §19, §20, §24, §27, §30, §32, §33, §41, §57, §62, §63, §65

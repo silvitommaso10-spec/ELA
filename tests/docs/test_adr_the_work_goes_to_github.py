@@ -1,6 +1,8 @@
 """ADR 0085: the work of a project goes to GitHub (M14.7).
 
-Born «Proposta» with the code it describes. The tables are the code's, both ways; the totals are
+Born «Proposta» with the code it describes, and accepted on 2026-12-29 with the proof by hand.
+
+The tables are the code's, both ways; the totals are
 today's, and every ADR before it keeps the ones it saw; what it does not do is written, and is true
 of the code.
 """
@@ -69,8 +71,11 @@ def says(text: str | None = None) -> list[str]:
 # ----------------------------------------------------------------------------------------
 
 
-def test_it_is_a_proposal_until_the_proof_by_hand() -> None:
-    assert status_of(adr_text()).strip().startswith("**Proposta** il **2026-12-27**")
+def test_it_is_accepted_with_the_proof_by_hand_and_says_when_it_was_proposed() -> None:
+    said = " ".join(status_of(adr_text()).split())
+
+    assert said.startswith("**Accettata** il **2026-12-29**")
+    assert "Proposta dal **2026-12-27**" in said
 
 
 def test_the_index_names_it_with_its_state() -> None:
@@ -78,7 +83,7 @@ def test_the_index_names_it_with_its_state() -> None:
 
     assert (
         "| [0085](0085-the-work-goes-to-github.md) | Il lavoro di un progetto va su GitHub: una "
-        "chiave, un branch, e un sì | Proposta |" in index
+        "chiave, un branch, e un sì | Accettata |" in index
     )
 
 

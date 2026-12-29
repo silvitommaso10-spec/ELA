@@ -6,8 +6,11 @@ on:
 
 # A run that started always finishes (CLAUDE.md, decision 2 of M14.6b): a run a push cancels is a
 # verification nobody saw, and on 2026-11-03 one that would have been red was cancelled that way.
+# **The queue is one for each commit** (answer 243 of M14.7, 2026-12-29), and no longer for each
+# branch: with one for the branch a push waited for every job of the push before, the macOS one that
+# nobody waits for included, and a third push took the place of the second.
 concurrency:
-  group: ci-${{ github.workflow }}-${{ github.ref }}
+  group: ci-${{ github.workflow }}-${{ github.sha }}
   cancel-in-progress: false
 
 jobs:
