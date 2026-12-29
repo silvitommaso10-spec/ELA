@@ -6,6 +6,9 @@
   `docs/GETTING_STARTED.md` è passata tutta: la parte del Mac e la chiamata dal PC.
   **Entra in `main` Proposta** (la 50, 2026-12-28): per decisione di Tommaso il merge viene dopo la parte del Mac, e **manca la chiamata dal
   PC**, che si fa da `main`, dal 6 gennaio 2027.
+  ***Annotato il 2026-12-29***: **la parte del Mac è passata** quel giorno, a `52c214d`, con sette chiamate vere per 0,0543802 $, e
+  `medium` resta; l'esito e il suo limite sono in `docs/milestones/M14.8.md`. **Manca la chiamata dal PC**, e fino ad allora resta
+  Proposta.
 - **Data:** 2026-12-28
 - **Riferimenti spec:** §25, §26, §30, §57
 - **Milestone:** [M14.8](../milestones/M14.8.md)
