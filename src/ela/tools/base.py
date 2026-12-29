@@ -33,9 +33,16 @@ from ela.domain import (
     PermissionOutcome,
     ProviderUsage,
     TaskId,
-    WorstCase,
 )
-from ela.ports import Clock, IdGenerator, NotAllowedError, Prospect, StopPoint, TaskStop
+from ela.ports import (
+    Clock,
+    IdGenerator,
+    NotAllowedError,
+    Prospect,
+    StopPoint,
+    TaskStop,
+    WorstCases,
+)
 
 __all__ = [
     "ARGUMENTS_INVALID",
@@ -270,7 +277,7 @@ class Tool(ABC):
             )
         )
 
-    async def worst_case(self, arguments: JsonMapping) -> WorstCase | ErrorMetadata | None:
+    async def worst_case(self, arguments: JsonMapping) -> WorstCases | ErrorMetadata | None:
         """``None``: this tool spends nothing (M14.1, ADR 0057).
 
         A default, unlike :attr:`idempotent`, and on purpose: the tools that call a paid provider

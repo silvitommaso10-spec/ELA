@@ -393,7 +393,7 @@ async def test_the_month_of_the_change_holds_the_5_5_as_written_and_a_new_call_t
     assert month.label == "2027-01"
     assert before == Ledger(spent=PAID, reserved=Decimal("4.262144"), open=1, unknown=0)
     assert asked["outcome"] == "waiting_approval", asked
-    assert SONNET_5_6 in question["worst_case"] and "2.032768" in question["worst_case"]
+    assert question["worst_case"].startswith(f"0.043364 USD, {SONNET_5_6}, "), question
     assert yes.status_code == 200, yes.text
     assert done["outcome"] == "completed", done
     (sent,) = client.messages.calls
@@ -406,7 +406,7 @@ async def test_the_month_of_the_change_holds_the_5_5_as_written_and_a_new_call_t
 async def test_what_the_5_5_left_open_counts_under_the_cap_of_a_new_call(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
-    """The negative case: 4.262144 held and 2.032768 to reserve do not fit in 6 dollars, and the
+    """The negative case: 4.262144 held and 0.043364 to reserve do not fit in 4.30 dollars, and the
     call to the 5.6 is denied before it leaves — a reservation priced again from the list would be
     worth nothing, and the call would go."""
     client = answering(monkeypatch)
@@ -415,13 +415,13 @@ async def test_what_the_5_5_left_open_counts_under_the_cap_of_a_new_call(
         tmp_path,
         january(),
         JANUARY_8,
-        ELA_SPENDING_CAP_USD="6",
+        ELA_SPENDING_CAP_USD="4.30",
         ELA_ANTHROPIC_API_KEY=SECRET,
     ) as world:
         _, refused = await balanced_call(world)
         _, held = await world.ela.spending.ledger(JANUARY_8)
 
     assert refused["outcome"] == "denied", refused
-    assert "reserved 4.262144 + this call's worst case 2.032768" in refused["reason"], refused
+    assert "reserved 4.262144 + this call's worst case 0.043364" in refused["reason"], refused
     assert client.messages.calls == []
     assert held == Ledger(spent=PAID, reserved=Decimal("4.262144"), open=1, unknown=0)

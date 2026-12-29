@@ -26,6 +26,7 @@ from ela.ports import (
     PROVIDER_UNAVAILABLE,
     PROVIDER_UNKNOWN_MODEL_HINT,
     PROVIDER_UNSUPPORTED_PARAMETER,
+    WorstCases,
 )
 from ela.providers.anthropic.errors import ORGANIZATION_LIMIT_PREFIX, WORKSPACE_LIMIT_PREFIX
 from ela.providers.anthropic.models import (
@@ -52,7 +53,8 @@ WORKSPACE = "wrkspc_01TEST"
 
 
 # --------------------------------------------------------------------------------------
-# The worst case: the payload's own max_tokens, the rest of the window, the model's price
+# The worst case on the window: the payload's own max_tokens, the rest of the window, the model's
+# price. The one on what the call carries is in ``test_counting.py`` (M14.1d, ADR 0091)
 # --------------------------------------------------------------------------------------
 
 
@@ -61,7 +63,8 @@ async def test_the_worst_case_of_a_plain_request() -> None:
 
     bound = await provider.worst_case(request())
 
-    assert bound == WorstCase(
+    assert isinstance(bound, WorstCases)
+    assert bound.window == WorstCase(
         amount=Decimal("2.032768"),
         currency="USD",
         model=SONNET_5_6,
@@ -85,8 +88,9 @@ async def test_the_worst_case_is_the_profiles_model(hint: str, model: str, amoun
 
     bound = await provider.worst_case(request(model_hint=hint))
 
-    assert isinstance(bound, WorstCase)
-    assert (bound.model, bound.amount) == (model, amount)
+    assert isinstance(bound, WorstCases)
+    assert (bound.window.model, bound.window.amount) == (model, amount)
+    assert bound.counted.model == model and bound.counted.amount < amount
 
 
 @given(
@@ -111,11 +115,13 @@ def test_the_output_side_is_the_max_tokens_the_payload_carries(
     if result.error is not None:
         assert isinstance(bound, ErrorMetadata) and bound.code == result.error.code
         return
-    assert isinstance(bound, WorstCase)
+    assert isinstance(bound, WorstCases)
     sent = client.messages.calls[0]
-    assert bound.output_tokens == sent["max_tokens"]
-    assert bound.model == sent["model"]
-    assert bound.input_tokens + bound.output_tokens == MODELS[sent["model"]].context_window
+    for worst in (bound.counted, bound.window):
+        assert worst.output_tokens == sent["max_tokens"]
+        assert worst.model == sent["model"]
+    room = MODELS[sent["model"]].context_window - sent["max_tokens"]
+    assert bound.window.input_tokens == room
 
 
 async def test_a_request_refused_before_the_network_has_no_worst_case_but_the_same_error() -> None:

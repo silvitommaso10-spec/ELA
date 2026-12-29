@@ -37,9 +37,10 @@ from ela.executive.spending import (
     ledger,
     month_of,
 )
-from ela.ports import PROVIDER_BAD_REQUEST, PROVIDER_SPEND_LIMIT, STARTED_ID
+from ela.ports import PROVIDER_BAD_REQUEST, PROVIDER_SPEND_LIMIT, STARTED_ID, WorstCases
 from ela.testing.fakes import FakeExecutionResultStore
 from tests.contracts.test_execution_result_store import OTHER, STARTED
+from tests.executive.money import both
 
 BOUND = WorstCase(
     amount=Decimal("0.25"), currency="USD", model="m", input_tokens=900, output_tokens=100
@@ -280,7 +281,7 @@ async def test_foresee_says_what_is_left_before_the_call() -> None:
     results = FakeExecutionResultStore()
     await results.add(reserved(1))
 
-    seen = await SpendingGate(results, Decimal(5)).foresee(BOUND, NOW)
+    seen = await SpendingGate(results, Decimal(5)).foresee(both(BOUND), NOW)
 
     assert seen == Foresight(worst=BOUND, left=Decimal("4.75"), cap=Decimal(5), month=month_of(NOW))
 
@@ -289,7 +290,7 @@ async def test_foresee_refuses_what_a_yes_could_not_let_out() -> None:
     results = FakeExecutionResultStore()
     await results.add(reserved(1))
 
-    seen = await SpendingGate(results, Decimal("0.4")).foresee(BOUND, NOW)
+    seen = await SpendingGate(results, Decimal("0.4")).foresee(both(BOUND), NOW)
 
     assert isinstance(seen, Refusal) and seen.code is SpendingCode.OVER_CAP
 
@@ -298,17 +299,17 @@ async def test_reserve_writes_the_started_record_with_its_worst_case() -> None:
     results = FakeExecutionResultStore()
     record = STARTED
 
-    refused = await SpendingGate(results, Decimal(5)).reserve(record, BOUND)
+    written = await SpendingGate(results, Decimal(5)).reserve(record, both(BOUND))
 
-    assert refused is None
-    assert (await results.get(record.id)).worst_case == BOUND
+    assert written == record.model_copy(update={"worst_case": BOUND})
+    assert await results.get(record.id) == written, "what it hands back is what it wrote"
 
 
 async def test_reserve_writes_nothing_over_the_cap_and_says_why() -> None:
     results = FakeExecutionResultStore()
     await results.add(reserved(1))
 
-    refused = await SpendingGate(results, Decimal("0.4")).reserve(STARTED, BOUND)
+    refused = await SpendingGate(results, Decimal("0.4")).reserve(STARTED, both(BOUND))
 
     assert isinstance(refused, Refusal) and refused.code is SpendingCode.OVER_CAP
     assert refused.ledger == Ledger(spent=0, reserved=Decimal("0.25"), open=1)
@@ -344,7 +345,7 @@ async def test_a_provider_s_spend_limit_is_told_with_what_ela_counted_of_its_cap
     await results.add(mine)
     stopped = stopped_by_the_provider(mine, 2)
 
-    told = await SpendingGate(results, Decimal(50)).counted(stopped, NOW)
+    told = await SpendingGate(results, Decimal(50)).counted(stopped, NOW, mine)
 
     assert told.error is not None and told.error.code == PROVIDER_SPEND_LIMIT
     assert told.error.message == (
@@ -361,7 +362,7 @@ async def test_without_a_cap_the_count_says_there_is_none() -> None:
     mine = reserved(1)
     await results.add(mine)
 
-    told = await SpendingGate(results, None).counted(stopped_by_the_provider(mine, 1), NOW)
+    told = await SpendingGate(results, None).counted(stopped_by_the_provider(mine, 1), NOW, mine)
 
     assert told.error is not None
     assert told.error.message.endswith(
@@ -377,20 +378,20 @@ async def test_without_a_cap_the_count_says_there_is_none() -> None:
 async def test_any_other_outcome_is_left_as_it_is(error: ErrorMetadata | None) -> None:
     outcome = OTHER.model_copy(update={"error": error})
 
-    assert await SpendingGate(FakeExecutionResultStore(), Decimal(50)).counted(outcome, NOW) is (
-        outcome
-    )
+    assert await SpendingGate(FakeExecutionResultStore(), Decimal(50)).counted(
+        outcome, NOW, None
+    ) is (outcome)
 
 
 @pytest.mark.parametrize(
     ("cap", "worst", "code"),
     [
-        (None, BOUND, SpendingCode.NO_CAP),
+        (None, both(BOUND), SpendingCode.NO_CAP),
         (Decimal(5), ErrorMetadata(code="x", message="y"), SpendingCode.UNBOUNDED),
     ],
 )
 async def test_reserve_refuses_before_reading_anything(
-    cap: Decimal | None, worst: WorstCase | ErrorMetadata, code: SpendingCode
+    cap: Decimal | None, worst: WorstCases | ErrorMetadata, code: SpendingCode
 ) -> None:
     results = FakeExecutionResultStore()
 

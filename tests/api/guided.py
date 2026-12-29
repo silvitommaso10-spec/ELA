@@ -198,7 +198,9 @@ def known_call(**update: Any) -> Step:
     async def step(script: Script, plan: SessionPlan, host: SessionHost) -> None:
         response = await script.http(plan).post(
             "/v1/messages?beta=true",
-            content=json.dumps(known_body(plan, **update), ensure_ascii=False).encode(),
+            content=json.dumps(
+                known_body(plan, **update), ensure_ascii=False, separators=(",", ":")
+            ).encode(),
             headers={"x-api-key": plan.token, "anthropic-beta": CLAUDE_CODE_BETAS},
         )
         script.answered.append((response.status_code, response.content))

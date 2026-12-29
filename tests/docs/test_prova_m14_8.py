@@ -25,7 +25,7 @@ import re
 import subprocess
 import sys
 from collections.abc import AsyncIterator, Callable, Sequence
-from contextlib import asynccontextmanager
+from contextlib import asynccontextmanager, nullcontext
 from datetime import datetime
 from decimal import Decimal
 from functools import cache
@@ -39,9 +39,12 @@ import pytest
 from ela.domain import ErrorMetadata, WorstCase
 from ela.executive.planner import PLANNING_OUTPUT_TOKENS
 from ela.executive.spending import worst_said
+from ela.ports import WorstCases
 from ela.providers.anthropic.models import HAIKU_5_5, MODELS, OPUS_5_6, SONNET_5_6
 from ela.providers.anthropic.pricing import PRICES, worst_cost
 from ela.providers.anthropic.settings import DEFAULT_MAX_OUTPUT_TOKENS
+from ela.testing.fakes import FakeClock, FakeIdGenerator
+from ela.tools import ModelCompleteTool
 from ela.tools.base import Tool
 from tests.api.planning import NO_PLAN, NOTE_PLAN, said, with_a_model
 from tests.api.reasons import World
@@ -50,8 +53,10 @@ from tests.api.test_nodes_spending import delivered
 from tests.cli.test_section_22_on_the_cli import in_this_process
 from tests.composition.support import _only_the_declared_environment  # noqa: F401 — the fixture
 from tests.domain.examples import OPUS_5_5_ID, SONNET_5_5_ID
+from tests.executive.money import weighed_on_the_window
 from tests.executive.planning import ASK_STEP, NOTE_BODY, NOTE_PATH, plan_of
-from tests.providers.support import answer, timeout_error
+from tests.providers.support import answer, make_provider, timeout_error
+from tests.routing.support import routing_for
 from tests.script_fences import Named
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -59,6 +64,8 @@ SCRIPT = ROOT / "scripts" / "prova_m14_8.py"
 SIBLINGS = ("prova_m6_3c", "prova_m4_3b", "prova_m14_1")
 """The scripts ``prova_m14_8`` imports, imported anew for it as in ``test_prova_m14_2.py``: a test
 that patched one copy of ``prova_m6_3c`` would leave another to the real client."""
+THE_PC = 5
+"""The step of the PC: from 6 January 2027, on ``main``."""
 PLACEHOLDER = re.compile(r"<[^>\s][^>]*>")
 MARKER = re.compile(r"<!-- prova: (\d+)\.(\w+) -->")
 STEPS = {
@@ -222,12 +229,12 @@ def test_the_output_of_eight_calls_stays_well_under_what_tommaso_approved() -> N
     [
         (2, OPUS_5_6, PLANNING_OUTPUT_TOKENS),
         (4, HAIKU_5_5, DEFAULT_MAX_OUTPUT_TOKENS),
-        (5, SONNET_5_6, DEFAULT_MAX_OUTPUT_TOKENS),
     ],
 )
 def test_the_worst_case_each_step_expects_is_the_function_s(
     step: int, model: str, tokens: int
 ) -> None:
+    """The steps of the Mac, made on 2026-12-29 before M14.1d: the window."""
     amount = worst_cost(MODELS[model], output_tokens=tokens)
     assert amount is not None
     worst = WorstCase(
@@ -241,6 +248,23 @@ def test_the_worst_case_each_step_expects_is_the_function_s(
         one for body in bodies("atteso", step) for one in body.splitlines() if "worst case" in one
     ]
     assert " ".join(line.split()) == f"worst case {worst_said(worst)}"
+
+
+async def test_the_worst_case_of_the_pc_s_day_is_the_one_ela_asks_with_now() -> None:
+    """Made with ``main`` after M14.1d (ADR 0091): the call of the example, on what it carries."""
+    module = script()
+    provider, _ = make_provider()
+    router, providers = routing_for(provider)
+    tool = ModelCompleteTool(router, providers, FakeClock(), FakeIdGenerator())
+    ((step,),) = [json.loads(module.BALANCED.read_text(encoding="utf-8"))["steps"]]
+
+    worst = await tool.worst_case({**step["arguments"], "model_hint": SONNET_5_6})
+
+    assert isinstance(worst, WorstCases)
+    (line,) = [
+        one for body in bodies("atteso", THE_PC) for one in body.splitlines() if "worst case" in one
+    ]
+    assert " ".join(line.split()) == f"worst case {worst_said(worst.counted)}"
 
 
 def test_the_amounts_the_section_writes_are_the_function_s() -> None:
@@ -736,15 +760,16 @@ async def served(
 
 async def walked(one: Any, numbers: Sequence[int]) -> list[str]:
     """The steps, walked by the script off the loop: it is synchronous, and the CLI reaches the
-    application on this one."""
+    application on this one. **Each on the ELA of its day** (M14.1d): the Mac's were made on
+    2026-12-29, when a call reserved the window; the PC's is made with ``main``."""
     module, steps = script(), todo()
 
+    def a_step(number: int, its: Any) -> None:
+        with nullcontext() if number == THE_PC else weighed_on_the_window():
+            module.a_step(number, its, one)
+
     def walk() -> None:
-        module.base.walk(
-            one.report,
-            {number: steps[number] for number in numbers},
-            lambda number, its: module.a_step(number, its, one),
-        )
+        module.base.walk(one.report, {number: steps[number] for number in numbers}, a_step)
 
     await asyncio.to_thread(walk)
     return list(one.report.lines)

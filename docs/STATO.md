@@ -180,7 +180,7 @@ le dà, e una fase senza nome è una fase che non ha ancora consegnato una miles
 | 14 — Il tetto, il Planner, e il modello che guarda e decide | `M14.1` | Implementata | Il tetto di spesa: la chiave di ELA, e un limite che ELA fa rispettare |
 | 14 — Il tetto, il Planner, e il modello che guarda e decide | `M14.1b` | Implementata | La docstring del tetto dice il secondo tetto giusto: il limite dell'organizzazione |
 | 14 — Il tetto, il Planner, e il modello che guarda e decide | `M14.1c` | Implementata | Il caso peggiore senza prezzo: un ramo e un rifiuto che nessun produttore raggiunge |
-| 14 — Il tetto, il Planner, e il modello che guarda e decide | `M14.1d` | Proposta | Il caso peggiore vero: una chiamata persa tiene fermi due dollari fino a fine mese |
+| 14 — Il tetto, il Planner, e il modello che guarda e decide | `M14.1d` | In corso | Il caso peggiore vero: una chiamata persa tiene fermi due dollari fino a fine mese |
 | 14 — Il tetto, il Planner, e il modello che guarda e decide | `M14.2` | Implementata | Il Planner: ELA scrive i piani da sola |
 | 14 — Il tetto, il Planner, e il modello che guarda e decide | `M14.3` | Implementata | Il browser guidato dal modello: da una frase, il modello guarda la pagina e sceglie il gesto dopo |
 | 14 — Il tetto, il Planner, e il modello che guarda e decide | `M14.3b` | Proposta | «La sessione è chiusa» non può fallire in produzione |
@@ -212,9 +212,9 @@ dimensione del sistema oggi, non la dimensione che aveva quando qualcuno l'ha an
 
 | Che cosa | Quanti | Contati leggendo |
 |---|---|---|
-| ADR scritti | **87** | `docs/adr/NNNN-*.md` |
-| Milestone | **132, di cui 103 non più `Proposta`** | la riga `- **Stato:**` di ogni documento |
-| Regole di architettura | **82** | `RULES` in `tests/architecture/` |
+| ADR scritti | **88** | `docs/adr/NNNN-*.md` |
+| Milestone | **132, di cui 104 non più `Proposta`** | la riga `- **Stato:**` di ogni documento |
+| Regole di architettura | **84** | `RULES` in `tests/architecture/` |
 | Contratti import-linter | **16** | `pyproject.toml` |
 | Port | **41** | i `Protocol` di `src/ela/ports.py` |
 | Capability di produzione | **28** | `production_catalogue()` |

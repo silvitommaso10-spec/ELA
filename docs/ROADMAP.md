@@ -397,7 +397,7 @@ fino ad allora sul PC ELA resta spenta. La rilettura del listino, che l'annotazi
 - `M13.22` — Proposta — Chrome vero sul Mac: il browser del profilo nel Chrome installato
 - `M13.24` — Proposta — Uno step su un nodo che sparisce: il task che nessuno sveglia
 - `M14.1c` — Implementata — Il caso peggiore senza prezzo: un ramo e un rifiuto che nessun produttore raggiunge
-- `M14.1d` — Proposta — Il caso peggiore vero: una chiamata persa tiene fermi due dollari fino a fine mese
+- `M14.1d` — In corso — Il caso peggiore vero: una chiamata persa tiene fermi due dollari fino a fine mese
 - `M14.3b` — Proposta — «La sessione è chiusa» non può fallire in produzione
 - `M14.3c` — Proposta — Gli errori di Claude Code di una sessione guidata finiscono sul terminale di ELA
 - `M14.3d` — riservata — Una frase che comincia con un comando di Claude Code finisce «riuscita» senza nessuna chiamata

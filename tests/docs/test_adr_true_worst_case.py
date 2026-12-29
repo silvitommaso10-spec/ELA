@@ -1,0 +1,274 @@
+"""ADR 0091 (M14.1d): the true worst case — held to the tree.
+
+What the ADR writes and the code does cannot part: the margin, the forms and the day the count is
+trusted from; the measure of each model beside the date the price list carries; the sentences it
+quotes; its table of amounts, worked out again; the two rules. And the marks on the «Stato:» lines
+of the ADRs it revises, one for one with the ones it lists.
+"""
+
+from __future__ import annotations
+
+import json
+import re
+from datetime import UTC, date, datetime
+from decimal import Decimal
+from pathlib import Path
+
+import pytest
+
+from ela.domain import WorstCase
+from ela.executive.executor import _refusal
+from ela.executive.spending import worst_said
+from ela.ports import COUNTED_SINCE, WorstCases
+from ela.providers.anthropic.counting import FORMS, MARGIN_TOKENS
+from ela.providers.anthropic.models import HAIKU_5_5, MODELS, OPUS_5_6, SONNET_5_6
+from ela.providers.anthropic.pricing import worst_cost
+from ela.testing.fakes import FakeClock, FakeIdGenerator, FakeTool
+from ela.tools import MODEL_COMPLETE, ModelCompleteTool
+from ela.tools.guided import GUIDED_MAX_TOKENS
+from tests.architecture.rules import RULES
+from tests.docs.test_adr_placement import _rules_up_to
+from tests.providers.support import make_provider
+from tests.routing.support import routing_for
+from tests.tools.support import allowed
+
+ROOT = Path(__file__).resolve().parents[2]
+ADRS = ROOT / "docs" / "adr"
+ADR_PATH = ADRS / "0091-the-true-worst-case.md"
+MOST = Decimal("0.8")
+"""The rule of the measure (``docs/milestones/M14.1d.md``, letter e): above it, no model is counted
+on that measure."""
+MEASURED = re.compile(
+    r"^\| `(claude-[\w-]+)` \| (\d{4}-\d{2}-\d{2}) \| (\d+) \| (\d+,\d+) \| ([\d–]+) \|$",
+    re.MULTILINE,
+)
+AMOUNT = re.compile(
+    r"^\| (.+?), su `(claude-[\w-]+)` \| (\d+) \| (\d+) \| ([\d,]+) \$ \| ([\d,]+) \$ \|$",
+    re.MULTILINE,
+)
+REVISED = {
+    "0013-executor.md": "§7 — il rifiuto di una chiamata che spende",
+    "0015-approval-and-result-persistence.md": "§5 — la ripresa trova anche la riga di un rifiuto",
+    "0021-started-protocol-and-model-complete.md": "§12 — un esito in più",
+    "0038-work-protocol.md": "§4, §12, §19 — un `refused` che spende",
+    "0054-stopped-midway.md": "§4 — la riga `CANCELLED` di un tool che non ha passato il suo punto",
+    "0057-spending-cap.md": "§2, §6, §8, §9 — l'ingresso del caso peggiore è il più piccolo",
+    "0058-planner.md": "§2 — una pianificazione prenota ciò che porta",
+    "0060-guided-browser.md": "§1, §2, §11 — la frase del caso peggiore di una sessione",
+    "0061-haiku-5-5.md": "§4 — l'ingresso del caso peggiore è preso dalla richiesta",
+    "0062-policies.md": "§7 — l'anteprima di una policy di sessione",
+    "0067-three-models.md": "§2 — quei casi peggiori sono quelli della finestra",
+    "0077-the-worst-case-always-has-an-amount.md": "§1 — `worst` del gateway",
+    "0086-opus-5-6-and-sonnet-5-6.md": "§2, §3 — quei casi peggiori sono quelli della finestra",
+}
+"""What each revised ADR says on its «Stato:» line, beside the name of this one."""
+
+
+def text() -> str:
+    return ADR_PATH.read_text(encoding="utf-8")
+
+
+def section(number: int) -> str:
+    """The ``### number.`` section, on one line."""
+    return " ".join(re.split(r"^### \d+\. ", text(), flags=re.MULTILINE)[number].split())
+
+
+def quoted(number: int) -> str:
+    """The quotation of a section, on one line and without its marks."""
+    body = re.split(r"^### \d+\. ", text(), flags=re.MULTILINE)[number]
+    lines = [one.strip() for one in body.splitlines()]
+    return " ".join(one.removeprefix("> ") for one in lines if one.startswith("> "))
+
+
+def status_of(adr: str) -> str:
+    return adr.split("- **Stato:**", 1)[1].split("\n- **", 1)[0]
+
+
+def number(written: str) -> Decimal:
+    return Decimal(written.replace(",", "."))
+
+
+def test_it_is_a_proposal_until_both_parts_of_its_proof_have_passed() -> None:
+    said = " ".join(status_of(text()).split())
+    index = (ADRS / "README.md").read_text(encoding="utf-8")
+
+    assert said.startswith("Proposta il **2026-12-29**") and "sezione 42" in said
+    assert re.search(
+        r"^\| \[0091\]\(0091-the-true-worst-case\.md\) \| .+ \| Proposta \|$", index, re.MULTILINE
+    )
+
+
+def test_the_count_it_writes_is_the_one_of_the_code() -> None:
+    assert "ingresso = min(finestra − max_tokens, T + M)" in section(1)
+    assert f"**M è {MARGIN_TOKENS} token**, `MARGIN_TOKENS`" in section(2)
+    assert f"com'è, {', '.join(FORMS[:3])} e {FORMS[3]}" in section(2)
+    assert f"**`COUNTED_SINCE`**, il {COUNTED_SINCE.isoformat()}" in section(6)
+
+
+# --------------------------------------------------------------------------------------
+# A date in the code wants its row here (acceptance criterion 1)
+# --------------------------------------------------------------------------------------
+
+
+def unmeasured(dates: dict[str, date | None], adr: str) -> list[str]:
+    """What is wrong between the dates of the price list and the table of the measures."""
+    rows = {model: (day, number(ratio)) for model, day, _, ratio, _ in MEASURED.findall(adr)}
+    wrong = []
+    for model, day in dates.items():
+        if day is None:
+            continue
+        if model not in rows:
+            wrong.append(f"{model}: no row")
+        elif rows[model][0] != day.isoformat():
+            wrong.append(f"{model}: the row says {rows[model][0]}")
+        elif rows[model][1] > MOST:
+            wrong.append(f"{model}: {rows[model][1]} tokens to a byte")
+        elif day < COUNTED_SINCE:
+            wrong.append(f"{model}: measured before the day the count is trusted from")
+    return wrong
+
+
+def test_every_date_of_the_price_list_has_its_measure() -> None:
+    dates = {name: model.measured_on for name, model in MODELS.items()}
+
+    assert unmeasured(dates, text()) == []
+    assert all(dates.values()), "the three of today were all measured"
+    assert {model for model, *_ in MEASURED.findall(text())} == set(MODELS)
+
+
+@pytest.mark.parametrize(
+    ("model", "day", "wrong"),
+    [
+        ("claude-new-6", date(2027, 1, 5), "claude-new-6: no row"),
+        (HAIKU_5_5, date(2026, 12, 30), f"{HAIKU_5_5}: the row says 2026-12-29"),
+        ("claude-dense", date(2027, 1, 5), "claude-dense: 0.81 tokens to a byte"),
+        ("claude-old", date(2026, 12, 1), "claude-old: measured before"),
+    ],
+)
+def test_a_date_without_its_measure_is_found(model: str, day: date, wrong: str) -> None:
+    """The negative case, on dates and rows built here."""
+    adr = text() + "\n".join(
+        (
+            "",
+            "| `claude-dense` | 2027-01-05 | 9 | 0,81 | 100–200 |",
+            "| `claude-old` | 2026-12-01 | 9 | 0,3 | 100–200 |",
+        )
+    )
+    (found,) = unmeasured({model: day, "claude-unmeasured": None}, adr)
+    assert found.startswith(wrong)
+
+
+# --------------------------------------------------------------------------------------
+# The sentences and the amounts it quotes
+# --------------------------------------------------------------------------------------
+
+
+def test_the_sentence_of_a_refusal_is_the_one_the_executor_writes() -> None:
+    tool = FakeTool(MODEL_COMPLETE, FakeClock(), FakeIdGenerator(), name="model-complete")
+    ends = datetime(2026, 12, 27, 15, tzinfo=UTC)
+    decision = allowed(MODEL_COMPLETE).model_copy(update={"expires_at": ends})
+
+    assert quoted(8) == _refusal(tool, decision, "the Core's clock").message
+    assert "«by the clock of node `<id>`»" in section(8)
+
+
+def test_the_sentence_of_a_session_is_the_one_its_question_shows() -> None:
+    worst = WorstCase(
+        amount=Decimal("0.1"),
+        currency="USD",
+        model=HAIKU_5_5,
+        input_tokens=MODELS[HAIKU_5_5].context_window - GUIDED_MAX_TOKENS,
+        output_tokens=GUIDED_MAX_TOKENS,
+        per_call=True,
+    )
+    assert quoted(9) == worst_said(worst)
+
+
+def test_every_amount_of_the_table_is_the_function_s() -> None:
+    rows = AMOUNT.findall(text())
+
+    assert len(rows) == 6
+    for said, name, counted, output, amount, window in rows:
+        model, tokens = MODELS[name], int(output)
+        assert number(amount) == worst_cost(
+            model, input_tokens=int(counted), output_tokens=tokens
+        ), said
+        assert number(window) == worst_cost(model, output_tokens=tokens), said
+        weighed = re.search(r"un corpo di (\d+) byte", said)
+        if weighed is not None:
+            assert int(counted) == int(weighed.group(1)) + MARGIN_TOKENS, said
+
+
+async def test_the_input_of_each_example_is_the_one_ela_counts() -> None:
+    provider, client = make_provider()
+    router, providers = routing_for(provider)
+    tool = ModelCompleteTool(router, providers, FakeClock(), FakeIdGenerator())
+    seen = 0
+    for said, name, counted, output, *_ in AMOUNT.findall(text()):
+        if not said.startswith("`docs/examples/"):
+            continue
+        ((step,),) = [json.loads((ROOT / said.strip("`")).read_text(encoding="utf-8"))["steps"]]
+        found = await tool.worst_case({**step["arguments"], "model_hint": name})
+        assert isinstance(found, WorstCases)
+        assert (found.counted.input_tokens, found.counted.output_tokens) == (
+            int(counted),
+            int(output),
+        ), said
+        seen += 1
+    assert seen == 4
+    assert client is not None and client.messages.calls == []
+
+
+def test_how_much_could_be_crossed_is_worked_out_from_the_table() -> None:
+    rows = {(row[1], int(row[3])): row for row in AMOUNT.findall(text())}
+    plan = rows[(OPUS_5_6, 16384)]
+    more = number(plan[5]) - number(plan[4])
+    counted, window = (int(50 / number(plan[at])) for at in (4, 5))
+    said = section(10)
+
+    assert f"al più {f'{more:.2f}'.replace('.', ',')} $ un piano" in said
+    for name, words in ((SONNET_5_6, "una chiamata a Sonnet"), (HAIKU_5_5, "una a Haiku")):
+        row = rows[(name, 4096)]
+        apart = f"{number(row[5]) - number(row[4]):.2f}".replace(".", ",")
+        assert f"{apart} $ {words}" in said
+    assert f"{counted} piani invece di {window}: {counted * more:.0f} $ di troppo" in said
+
+
+# --------------------------------------------------------------------------------------
+# What it says of the code
+# --------------------------------------------------------------------------------------
+
+
+def test_the_two_amounts_are_never_stored_and_never_sent() -> None:
+    assert "Il tipo non si salva e non viaggia" in section(4)
+    for package in ("api", "infrastructure"):
+        for path in sorted((ROOT / "src" / "ela" / package).rglob("*.py")):
+            assert "WorstCases" not in path.read_text(encoding="utf-8"), path
+
+
+def test_its_two_rules_bring_them_to_eighty_four() -> None:
+    assert "le regole di architettura diventano **ottantaquattro**" in " ".join(text().split())
+    assert len(_rules_up_to(84)) == 84 <= len(RULES)
+    assert set(_rules_up_to(84)) - set(_rules_up_to(82)) == {
+        "a-call-is-weighed-in-one-place",
+        "only-one-function-refuses-a-decision",
+    }
+    assert "**regola di architettura 83**, `a-call-is-weighed-in-one-place`" in section(4)
+    assert "**regola di architettura 84**, `only-one-function-refuses-a-decision`" in section(8)
+
+
+def test_the_adrs_it_revises_carry_the_mark_and_are_the_ones_it_lists() -> None:
+    listed = text().split("**Righe riviste**", 1)[1].split("\n**ADR 0090 §4", 1)[0]
+
+    found = re.findall(r"^- \*\*ADR (\d{4})\*\*", listed, re.MULTILINE)
+    assert found == [name[:4] for name in REVISED]
+    for name, revised in REVISED.items():
+        status = " ".join(status_of((ADRS / name).read_text(encoding="utf-8")).split())
+        assert "**Rivista da ADR 0091 (M14.1d)** il 2026-12-29" in status, name
+        assert revised in status, name
+    marked = {
+        path.name
+        for path in ADRS.glob("[0-9]*.md")
+        if "**Rivista da ADR 0091 (M14.1d)**" in path.read_text(encoding="utf-8")
+    }
+    assert marked == set(REVISED)

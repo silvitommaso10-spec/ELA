@@ -109,7 +109,6 @@ def _preview_text(shown: Mapping[str, Any]) -> str:
             ("where", shown["on_the_core"] or None),
             ("model", shown["model"]),
             ("sends", shown["sends"] or None),
-            ("one call", shown["one_call"] or None),
             ("cost", shown["cost"] or None),
         ]
     )

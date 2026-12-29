@@ -18,13 +18,11 @@ import pytest
 from ela.cli.errors import REFUSED
 from ela.executive.spending import CAP_VARIABLE
 from ela.providers.anthropic.models import OPUS_5_6
-from tests.api.planning import NO_PLAN, NOTE_PLAN, said, with_a_model
+from tests.api.planning import NO_PLAN, NOTE_PLAN, said, with_a_model, worst_of_a_planning
 from tests.api.support import ECHO_MESSAGE, echo_plan
 from tests.cli.support import Cli, plain
 from tests.cli.test_tasks import created, written
 from tests.executive.planning import GOAL, NO_PLAN_REASON, NOTE_BODY
-
-WORST = "4.262144 USD, claude-opus-5-6, up to 983616 tokens in and 16384 out"
 
 
 async def asked(cli: Cli) -> tuple[str, dict[str, Any]]:
@@ -58,7 +56,7 @@ async def test_the_first_plan_prints_the_question_its_worst_case_and_what_to_do_
         assert result.exit_code == 0, result.output
         out = plain(result.stdout)
         assert "waiting_approval" in out
-        assert WORST in out
+        assert worst_of_a_planning(out)
         planning = json.loads((await world.cli("task", "show", task_id, "--json")).stdout)
         child = planning["planning_task_id"]
         assert f"ela task approve {child} --approval " in out

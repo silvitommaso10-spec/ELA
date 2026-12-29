@@ -4035,6 +4035,21 @@ Così si chiudono le due verifiche che M12.4 aveva lasciato a questa milestone (
 > worst case            2.032768 USD, claude-sonnet-5-6, up to 995904 tokens in and 4096 out
 > ```
 
+> ***Dal 2026-12-29 (M14.1d, [ADR 0091](adr/0091-the-true-worst-case.md))*** ogni chiamata prenota **ciò che porta** — i byte della
+> richiesta più un margine, invece di tutta la finestra — finché una chiamata non risulta fatturata per più token di quelli contati.
+> Gli stessi quattro piani, nell'ordine in cui sono scritti qui sopra:
+>
+> ```
+> worst case            0.0021684 USD, claude-haiku-5-5, up to 1204 tokens in and 4096 out
+> worst case            0.0042305 USD, claude-haiku-5-5, up to 1345 tokens in and 8192 out
+> worst case            0.086804 USD, claude-opus-5-6, up to 1221 tokens in and 4096 out
+> worst case            0.043364 USD, claude-sonnet-5-6, up to 1202 tokens in and 4096 out
+> ```
+>
+> **I blocchi delle prove già fatte restano come sono**: sono ciò che si è visto quel giorno. Chi oggi rilanciasse la prova di una
+> sezione che mostra l'importo della finestra — 23, 24, 26, 31 — la vedrebbe fermarsi lì, senza spendere. Se una chiamata passa il
+> suo conto, `uv run ela spend` lo dice in una riga, `window`, e da quel momento tornano gli importi di prima (sezione 42).
+
 **Da M14.1 nessuna chiamata che spende parte senza un tetto** ([ADR 0057](adr/0057-spending-cap.md)). Il tetto è una
 riga del `.env` del Core, in dollari come il listino e la console:
 
@@ -5301,6 +5316,12 @@ stanno in volo insieme**: sotto il caso peggiore di una chiamata la sessione non
 due casi peggiori ne sta una alla volta, e **se Claude Code ne manda due insieme la sessione si ferma con `guided.cost`**.
 Su Haiku 5.5 una chiamata, al caso peggiore, è 0,516384 $, e due sono 1,032768 $.
 
+***Rivisto il 2026-12-29*** (M14.1d, ADR 0091): da qui ELA pesa ogni chiamata della sessione su ciò che porta, e non più su tutta la
+finestra. Una chiamata della prova pesa meno di un centesimo, il costo massimo più piccolo con cui una sessione parte è di pochi
+millesimi di dollaro, e due chiamate insieme ci stanno quasi sempre. I 0,516384 $ di questa sezione tornano se una chiamata viene
+fatturata per più token di quelli contati (sezione 42). La domanda dice quanto la sessione può costare **in tutto**, e la riga del
+passo 2 è quella nuova. La prova di M14.3 è passata il 2026-10-09 con quella di allora.
+
 **Prima di cominciare, due cose da leggere per intero.** Una lettura della sessione è un GET che il modello compone mentre
 gira, e **non lo leggi prima**: può portare al sito parole della frase e delle pagine lette, e se il sito fa qualcosa su un
 GET, lo fa (sezione 1). E **il consenso dei cookie di YouTube** vive su `consent.youtube.com`, fuori dalla sessione: la pagina dei
@@ -5410,7 +5431,7 @@ uv run ela approvals
 <!-- prova: 2.atteso -->
 ```
 capability browser.guided
-worst case 1.1 USD, claude-haiku-5-5, up to 991808 tokens in and 8192 out per call
+worst case 1.1 USD for the whole session, claude-haiku-5-5, up to 8192 tokens out per call; a call leaves only if the most it can cost fits in what is left
 left this month
 sentence Apri YouTube e cerca il canale di MrBeast.
 sites ["www.youtube.com"]
@@ -5856,11 +5877,15 @@ passata il 2026-10-10 con i due di allora.
 passo è diventato `browser.read_as_you`, una `MEDIUM` che nessuna milestone ha dichiarato. Nessuna `HIGH` del catalogo
 resta senza termini, salvo `terminal.run`, che il suo programma ferma prima.
 
+***Rivisto il 2026-12-29*** (M14.1d, ADR 0091): una chiamata di una sessione non prenota più tutta la finestra, e un tetto di 0,05 $
+ne lascia partire più d'una. Il terzo comando, che chiedeva 0,05 $, ora chiede 0,004 $: sotto la chiamata più leggera che una sessione
+può fare.
+
 <!-- prova: 3.comando -->
 ```
 uv run ela policy create terminal.run --scope bin/echo --days 1 --confirm
 uv run ela policy create browser.read_as_you --scope example.com --days 1 --confirm
-uv run ela policy create browser.guided --scope www.youtube.com --limit max_cost_usd=0.05 --limit looks=10 --limit seconds=300 --days 1 --confirm
+uv run ela policy create browser.guided --scope www.youtube.com --limit max_cost_usd=0.004 --limit looks=10 --limit seconds=300 --days 1 --confirm
 uv run ela policy create browser.guided --scope www.wikipedia.org --limit max_cost_usd=1.10 --limit looks=10 --limit seconds=300 --days 1 --confirm
 ```
 
@@ -11912,6 +11937,10 @@ Se `main` non contiene ancora l'ultimo commit del branch, lo script vuole il bra
 
 **Con il Mac attaccato alla corrente la chiamata resterebbe sul Mac**, che ha più punti (§12): qui va staccato.
 
+> ***Dal 2026-12-29 (M14.1d, [ADR 0091](adr/0091-the-true-worst-case.md))*** la domanda di questo passo prenota ciò che la chiamata
+> porta: **0,043364 $** invece di 2,032768 $. È la riga qui sotto. I blocchi dei passi 2 e 4 restano quelli della parte del Mac, passata
+> il 2026-12-29 con ELA di quel giorno, e non si rifanno.
+
 <!-- prova: 5.mano -->
 ```
 Stacca il Mac dalla corrente. Il PC resta attaccato alla sua.
@@ -11934,7 +11963,7 @@ uv run ela approvals
 
 <!-- prova: 5.atteso -->
 ```
-worst case            2.032768 USD, claude-sonnet-5-6, up to 995904 tokens in and 4096 out
+worst case            0.043364 USD, claude-sonnet-5-6, up to 1202 tokens in and 4096 out
 ```
 
 <!-- prova: 5.comando -->

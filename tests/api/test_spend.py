@@ -26,6 +26,7 @@ from ela.executive.spending import CAP_VARIABLE, Foresight, Month, Refusal, mont
 from ela.ports import STARTED_ID
 from ela.tools.model import MODEL_COMPLETE
 from tests.api.reasons import World, opened
+from tests.executive.money import both
 
 WORST = WorstCase(
     amount=Decimal("1.26"), currency="USD", model="m", input_tokens=900, output_tokens=100
@@ -92,9 +93,9 @@ async def test_the_route_and_the_gate_read_one_function(
 
         monkeypatch.setattr(gate, "ledger", planted)
         body = (await w.client.get("/spend")).json()
-        refused = await gate.foresee(WORST, w.ela.clock.now())
+        refused = await gate.foresee(both(WORST), w.ela.clock.now())
         cleared = await gate.foresee(
-            WORST.model_copy(update={"amount": Decimal("1.25")}), w.ela.clock.now()
+            both(WORST.model_copy(update={"amount": Decimal("1.25")})), w.ela.clock.now()
         )
 
     assert (body["spent"], body["reserved"], body["open"], body["unknown"], body["left"]) == (

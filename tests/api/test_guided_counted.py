@@ -12,10 +12,10 @@ from pathlib import Path
 from typing import Any
 
 import pytest
-from ela.providers.anthropic.counting import longest_bytes
 
 from ela.domain import ExecutionStatus
 from ela.ports import GUIDED_CAP_BELOW_ONE_CALL, GUIDED_COST, INPUT_MINUS_WEIGHED_MAX
+from ela.providers.anthropic.counting import longest_bytes
 from ela.providers.anthropic.models import HAIKU_5_5
 from tests.api.guided import (
     Guided,

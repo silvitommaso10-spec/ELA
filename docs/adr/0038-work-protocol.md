@@ -13,6 +13,7 @@
   **Rivista da ADR 0080 (M13.11)** il 2026-12-10: §4 — la busta ha cinque forme: `stopped` e `unanswered`, da un tool che chiede prima del punto (ADR 0080 §2).
   **Rivista da ADR 0082 (M13.11)** il 2026-12-10: §4, §9, §11, §12 — la busta dice `held`; il rinnovo di un'assegnazione consegnata è una lettura della stanza, senza scrittura; l'ordine dice `leaves` e `place`, e il `204` della fermata porta `ELA-Stopping`; una replica non registra una tenuta (ADR 0082 §2).
   **Rivista da ADR 0090 (M4.3b)** il 2026-12-27: §11 — un `run` può produrre `AssignmentRefusedError`, se l'ora del sì finisce fra la sua spesa e l'offerta; resta fuori dalla tabella (ADR 0090 §4).
+  **Rivista da ADR 0091 (M14.1d)** il 2026-12-29: §4, §12, §19 — un `refused` che spende ha un risultato nello store, scritto prima di `fail_step`: `results.add` → `fail_step` → `DELIVERED`; e la finestra A10 non lascia una prenotazione aperta (ADR 0091 §8).
 - **Data:** 2026-09-11
 - **Riferimenti spec:** §11, §14, §15, §16, §17, §20, §27, §32, §33, §56, §57, §63
 - **Continua:** ADR 0005 §2-bis; ADR 0008 §5, §6, §8, §11, §12; ADR 0009 §8; ADR 0011 §9; ADR 0012
@@ -464,6 +465,9 @@ SHA-256 della busta canonica, nella riga dell'assegnazione: mai in un evento, ma
 vocabolario loro in `ela.executive.assignments`. Un tipo, due scrittori. L'attore è `SYSTEM`, come
 M12.1 l'ha fissato, con un id suo, e il nodo nel payload come `named_device_id`.
 
+*Dal 2026-12-29 (M14.1d, ADR 0091 §8), per un `refused` la cui `STARTED` porta un caso peggiore: `results.add` — la riga che chiude la
+prenotazione, con l'id deterministico della consegna — → `fail_step` → `DELIVERED`.*
+
 ## 13. Il rinnovo, e il tetto
 
 Un tool che lavora più del TTL rinnova. Il rinnovo sposta la scadenza a
@@ -660,6 +664,9 @@ Ordine delle scritture. **In `run`**: … `PERMISSION_DECIDED` → [`consume`] �
 Una finestra di concorrenza, non di crash: due `lapse` sullo stesso step da due processi. L'`UPDATE`
 condizionale dà la scadenza a uno solo; l'altro rilegge `EXPIRED`, e il rilascio con la stessa
 chiave è un no-op.
+
+*Dal 2026-12-29 (M14.1d, ADR 0091 §8) la A10 non lascia più aperta la prenotazione di una chiamata che spende: la sua riga è scritta prima di
+`fail_step`, e una morte fra le due la chiude la replica del nodo o il `run` successivo, dalla riga trovata.*
 
 ## 20. Le regole
 

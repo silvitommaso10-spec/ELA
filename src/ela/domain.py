@@ -948,8 +948,10 @@ class WorstCase(_DomainModel):
     """The most one call can cost, worked out before it is made (§30; M14.1, ADR 0057).
 
     An upper bound and never an average: ``output_tokens`` is the ``max_tokens`` the payload
-    carries, and ``input_tokens`` is the rest of the model's context window — input and output
-    billed together fit in the window, and the API refuses an input that alone does not.
+    carries, and ``input_tokens`` is what the call carries, counted, or the rest of the model's
+    context window — input and output billed together fit in the window, and the API refuses an
+    input that alone does not. **The gate of the Core chose which** (M14.1d, ADR 0091), and a call
+    billed for more than the first was says that the count was wrong.
     ``amount`` is always there (M14.1c, ADR 0077): every model ELA can call has a price, and a call
     does not leave without a bound **by its type**. ``model`` is the provider's name for the model,
     as the result will report it.
@@ -986,7 +988,8 @@ class Reservation(_DomainModel):
 
 class Admission(_DomainModel):
     """What the budget of a session gives one call it admitted (M14.3, ADR 0060): the call, its
-    model and ``max_tokens``, its worst case, and the bytes of its body.
+    model and ``max_tokens``, its worst case, the input it was weighed with (M14.1d, ADR 0091),
+    and the bytes of its body.
 
     **Minted by** ``ela.executive.spending`` **and by nobody else** (architecture rule 65): the
     gateway forwards only a call that carries one, so a call of the session cannot leave the
@@ -998,6 +1001,7 @@ class Admission(_DomainModel):
     model: str
     max_tokens: Annotated[int, Field(ge=1)]
     worst: Annotated[Decimal, Field(ge=0)]
+    input_tokens: Annotated[int, Field(ge=0)]
     request_bytes: Annotated[int, Field(ge=0)]
 
 

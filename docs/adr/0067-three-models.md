@@ -14,6 +14,7 @@
   la cache, i profili, la data e la scadenza sono quelli di ADR 0086 §1, la colonna `effort` porta il livello che ELA manda
   (ADR 0086 §3), i casi peggiori di oggi sono quelli di ADR 0086 §2, e gli id che il rifiuto all'avvio elenca quelli di ADR
   0086 §4.
+  **Rivista da ADR 0091 (M14.1d)** il 2026-12-29: §2 — quei casi peggiori sono quelli della finestra; una chiamata prenota ciò che porta (ADR 0091 §1, §10).
 - **Data:** 2026-11-11
 - **Riferimenti spec:** §25, §26, §30
 - **Milestone:** [M14.6b](../milestones/M14.6b.md)
@@ -168,6 +169,8 @@ codice leggono questa.
 
 *Dal 2026-12-28 (M14.8) i casi peggiori di oggi sono quelli di ADR 0086 §2: gli importi sono gli stessi, i nomi no, e i test
 leggono quella tabella.*
+
+*Dal 2026-12-29 (M14.1d) questi sono i casi peggiori sulla finestra: ciò che una chiamata prenota è in ADR 0091 §10.*
 
 ### 3. Un id fuori dal listino non nomina niente
 

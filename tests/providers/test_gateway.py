@@ -27,6 +27,7 @@ ADMISSION = Admission(
     model=HAIKU_5_5,
     max_tokens=8192,
     worst=Decimal("0.516384"),
+    input_tokens=991_808,
     request_bytes=2,
 )
 BODY = json.dumps({"model": HAIKU_5_5, "max_tokens": 8192, "messages": []}).encode()
@@ -224,9 +225,14 @@ async def test_a_body_that_does_not_say_says_nothing(body: bytes) -> None:
 
 
 async def test_the_worst_case_of_a_call_is_the_price_list_s() -> None:
+    """Of a call nobody can count, both are the window (M14.1d, ADR 0091): what is counted is in
+    ``test_counting.py``."""
     priced = gateway(lambda request: httpx.Response(200))
 
-    assert await priced.worst(HAIKU_5_5, 8192) == worst_cost(MODELS[HAIKU_5_5], output_tokens=8192)
+    worst = await priced.worst(HAIKU_5_5, 8192, body=b"{}", beta=None, spoken=0)
+
+    assert worst.counted == worst.window
+    assert worst.window.amount == worst_cost(MODELS[HAIKU_5_5], output_tokens=8192)
 
 
 def test_the_statuses_of_a_call_turned_down_before_it_ran() -> None:

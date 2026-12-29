@@ -879,7 +879,10 @@ async def test_a_tool_that_refuses_the_decision_fails_the_step_without_a_run() -
     failed = (await w.events(task.id))[-1]
     assert failed.error is not None
     assert failed.error.code == TOOL_REFUSED
-    assert str(execution.decision.id) in failed.error.message
+    assert failed.error.message == (
+        f"the permission for this call, good until {execution.decision.expires_at.isoformat()}, "
+        "had expired by the Core's clock before late started: nothing was done"
+    )
     assert w.tool(ECHO.id).calls == ()
 
 

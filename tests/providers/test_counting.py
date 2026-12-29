@@ -20,13 +20,6 @@ import httpx
 import httpx2
 import pytest
 from anthropic import AsyncAnthropic
-from ela.providers.anthropic.counting import (
-    BETAS,
-    MARGIN_TOKENS,
-    counted_input,
-    longest_bytes,
-    weigh,
-)
 from hypothesis import given
 from hypothesis import settings as hypothesis_settings
 from hypothesis import strategies as st
@@ -34,6 +27,13 @@ from hypothesis import strategies as st
 from ela.domain import WorstCase
 from ela.ports import COUNTED_SINCE, WorstCases
 from ela.providers.anthropic import AnthropicGateway, AnthropicProvider
+from ela.providers.anthropic.counting import (
+    BETAS,
+    MARGIN_TOKENS,
+    counted_input,
+    longest_bytes,
+    weigh,
+)
 from ela.providers.anthropic.models import HAIKU_5_5, MODELS, OPUS_5_6, SONNET_5_6
 from ela.providers.anthropic.payload import build_payload
 from ela.providers.anthropic.pricing import worst_cost
@@ -136,7 +136,8 @@ async def test_t_is_never_under_the_bytes_the_real_sdk_sends(
     assert result.error is None
     payload = build_payload(asked, MODELS[SONNET_5_6], settings().anthropic_max_output_tokens)
     (left,) = sent
-    assert left == sdk_body(payload), "the SDK writes what ELA counts, byte for byte"
+    assert json.loads(left) == payload, "the SDK writes what ELA counts"
+    assert len(left) == len(sdk_body(payload)), "and as long: only the order of the keys is its own"
     assert longest_bytes(payload) >= len(left)
 
 

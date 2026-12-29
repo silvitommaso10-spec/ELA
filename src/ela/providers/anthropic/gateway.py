@@ -25,9 +25,10 @@ from typing import Any, Final
 import httpx
 
 from ela.domain import Admission, ProviderUsage
-from ela.ports import CallRequest, Forwarded
+from ela.ports import CallRequest, Forwarded, WorstCases
+from ela.providers.anthropic.counting import weigh
 from ela.providers.anthropic.models import MODELS
-from ela.providers.anthropic.pricing import CURRENCY, estimate_cost, worst_cost
+from ela.providers.anthropic.pricing import CURRENCY, estimate_cost
 
 __all__ = [
     "ANTHROPIC_API",
@@ -164,8 +165,19 @@ class AnthropicGateway:
             request_bytes=len(body),
         )
 
-    async def worst(self, model: str, max_tokens: int) -> Decimal:
-        return worst_cost(MODELS[model], output_tokens=max_tokens)
+    async def worst(
+        self, model: str, max_tokens: int, *, body: bytes, beta: str | None, spoken: int
+    ) -> WorstCases:
+        """What the body says, weighed as the provider weighs its own (ADR 0091): the bytes as they
+        arrived count too, because it leaves as it arrived."""
+        return weigh(
+            MODELS[model],
+            json.loads(body),
+            output_tokens=max_tokens,
+            received=len(body),
+            beta=beta,
+            spoken=spoken,
+        )
 
     async def forward(self, admission: Admission, body: bytes, beta: str | None) -> Forwarded:
         """``body`` to Anthropic with the key, as it is; the answer back as it comes."""

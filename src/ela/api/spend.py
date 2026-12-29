@@ -12,7 +12,7 @@ from __future__ import annotations
 from fastapi import APIRouter
 
 from ela.api.deps import ElaDep
-from ela.api.schemas import SpendOut
+from ela.api.schemas import OverrunOut, SpendOut
 from ela.executive.spending import CAP_VARIABLE, CURRENCY, dollars
 
 __all__ = ["router"]
@@ -24,9 +24,9 @@ router = APIRouter(tags=["spend"])
 async def spend(ela: ElaDep) -> SpendOut:
     """The month (calendar, UTC), when it resets, the cap and the line that sets it, what was
     spent, what is held reserved, and what is left — ``None`` without a cap, which lets nothing
-    out."""
+    out —, and the call that passed its counted limit, if one has (M14.1d, ADR 0091)."""
     month, held = await ela.spending.ledger(ela.clock.now())
-    cap = ela.spending.cap
+    cap, found = ela.spending.cap, ela.spending.overrun
     return SpendOut(
         month=month.label,
         resets_at=month.until,
@@ -38,4 +38,9 @@ async def spend(ela: ElaDep) -> SpendOut:
         open=held.open,
         unknown=held.unknown,
         left=None if cap is None else dollars(cap - held.spent - held.reserved),
+        overrun=(
+            None
+            if found is None
+            else OverrunOut(at=found.at, model=found.model, tokens=found.tokens)
+        ),
     )

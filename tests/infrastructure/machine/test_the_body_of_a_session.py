@@ -16,10 +16,10 @@ from pathlib import Path
 from typing import Any
 
 import pytest
-from ela.providers.anthropic.counting import counted_input, longest_bytes
 
 from ela.domain import ProviderRequest
 from ela.ports import WorstCases
+from ela.providers.anthropic.counting import counted_input, longest_bytes
 from ela.providers.anthropic.models import HAIKU_5_5, MODELS
 from ela.providers.anthropic.payload import build_payload
 from ela.tools.guided import EMPTY_SESSION, SESSION_AS_YOU, SessionKind

@@ -40,7 +40,6 @@ import pytest
 from ela.executive.planner import PLANNER_NO_PLAN
 from ela.permissions.capabilities import DEFAULT_NOTES_SCOPE, production_catalogue
 from ela.providers.anthropic.models import OPUS_5_6
-from tests.api.test_planning import WORST
 from tests.composition.support import _only_the_declared_environment  # noqa: F401 — the fixture
 from tests.docs.real_planning import Real, Recorded, changed, record
 from tests.domain.examples import OPUS_5_5_ID
@@ -48,6 +47,9 @@ from tests.executive.planning import NOTE_BODY, NOTE_PATH
 
 ROOT = Path(__file__).resolve().parents[2]
 SCRIPT = ROOT / "scripts" / "prova_m14_2.py"
+OF_ITS_DAY = "4.262144 USD, claude-opus-5-5, up to 983616 tokens in and 16384 out"
+"""The worst case of a planning on the day of the proof, on the whole window (ADR 0057 §2): since
+M14.1d a question says what the call carries (ADR 0091), and the section keeps its own day."""
 PLACEHOLDER = re.compile(r"<[^>\s][^>]*>")
 
 
@@ -235,7 +237,7 @@ def test_the_worst_case_it_expects_is_the_one_ela_asked_with() -> None:
     worst = [line for _, line in lines_of("atteso") if line.startswith("worst case ")]
 
     assert module.MODEL == OPUS_5_5_ID
-    assert worst == [f"worst case {WORST.replace(OPUS_5_6, OPUS_5_5_ID)}"] * 4
+    assert worst == [f"worst case {OF_ITS_DAY}"] * 4
     assert all(line.startswith(f"worst case {module.WORST} USD, {module.MODEL}") for line in worst)
 
 

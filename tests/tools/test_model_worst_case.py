@@ -15,7 +15,12 @@ from typing import Final
 import pytest
 
 from ela.domain import ErrorMetadata, ProviderRequest, WorstCase
-from ela.ports import PROVIDER_UNAVAILABLE, PROVIDER_UNKNOWN_MODEL_HINT, ROUTING_UNKNOWN_TASK_TYPE
+from ela.ports import (
+    PROVIDER_UNAVAILABLE,
+    PROVIDER_UNKNOWN_MODEL_HINT,
+    ROUTING_UNKNOWN_TASK_TYPE,
+    WorstCases,
+)
 from ela.providers.anthropic.models import HAIKU_5_5
 from ela.providers.anthropic.provider import PROVIDER_NAME
 from ela.providers.registry import ProviderRegistry
@@ -30,6 +35,7 @@ from ela.testing.fakes import (
 )
 from ela.tools import ARGUMENTS_INVALID, MODEL_COMPLETE, MODEL_TOOL_NAME, ModelCompleteTool
 from tests.domain.examples import HAIKU_4_5_ID
+from tests.executive.money import both
 from tests.providers.support import FakeAnthropic, make_provider
 from tests.routing.support import routing_for
 from tests.tools.support import allowed
@@ -49,7 +55,7 @@ class Bounding(FakeModelProvider):
         super().__init__(FakeClock(), FakeIdGenerator(), reply="una sintesi", **given)  # type: ignore[arg-type]
         self.bounded: tuple[ProviderRequest, ...] = ()
 
-    async def worst_case(self, request: ProviderRequest) -> WorstCase | ErrorMetadata:
+    async def worst_case(self, request: ProviderRequest) -> WorstCases | ErrorMetadata:
         self.bounded = (*self.bounded, request)
         return await super().worst_case(request)
 
@@ -65,7 +71,7 @@ async def test_it_is_the_providers_bound_and_no_call_is_made() -> None:
     )
     provider = Bounding(worst=bound)
 
-    assert await tool_over(provider).worst_case(ARGUMENTS) == bound
+    assert await tool_over(provider).worst_case(ARGUMENTS) == both(bound)
     assert provider.requests == (), "never the network"
 
 
@@ -189,5 +195,5 @@ async def test_a_hint_that_names_a_model_is_bounded_and_says_nothing_of_where() 
     ):
         tool, client = real_tool(policy)
 
-        assert isinstance(await tool.worst_case(arguments), WorstCase)
+        assert isinstance(await tool.worst_case(arguments), WorstCases)
         assert client.messages.calls == []

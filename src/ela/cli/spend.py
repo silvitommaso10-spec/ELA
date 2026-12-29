@@ -13,7 +13,7 @@ from ela.cli import client
 from ela.cli.errors import handled
 from ela.cli.output import Json, emit, fields
 
-__all__ = ["NO_CAP", "spend"]
+__all__ = ["NO_CAP", "OVER", "spend"]
 
 NO_CAP: Final = (
     "none: no call that spends goes out — {setting} in the Core's .env sets it, in {currency}"
@@ -21,11 +21,18 @@ NO_CAP: Final = (
 """The ``cap`` row without a cap: what that means, and the line that changes it. The name of the
 line is the API's, not written here twice (the form of ``ela voice``, M9.6)."""
 
+OVER: Final = (
+    "every call, since {at}: one to {model} took {tokens} input tokens more than its counted limit"
+)
+"""The ``window`` row, there only once a call has passed its counted limit (M14.1d, ADR 0091): from
+when every call is weighed on the whole window of its model, and why."""
+
 
 def _rows(payload: dict[str, Any]) -> list[tuple[str, Any]]:
     currency = payload["currency"]
     cap = payload["cap"]
     left = payload["left"]
+    over = payload["overrun"]
     return [
         ("month", f"{payload['month']} (UTC), resets {payload['resets_at']}"),
         (
@@ -41,6 +48,7 @@ def _rows(payload: dict[str, Any]) -> list[tuple[str, Any]]:
             f"{payload['unknown']} without a known cost)",
         ),
         ("left", None if left is None else f"{left} {currency}"),
+        *([] if over is None else [("window", OVER.format(**over))]),
     ]
 
 

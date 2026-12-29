@@ -14,6 +14,7 @@
   **Rivista da ADR 0068 (M13.14)** il 2026-11-12: §4 — un `browser.act` porta il figlio a `WAITING_APPROVAL`, salvo una policy di `browser.act` sul sito (ADR 0068 §8).
   **Rivista da ADR 0077 (M14.1c)** il 2026-12-02: §2 — la riga di `guided.cost` è «una chiamata che non ci sta»: nessun modello della prenotazione è senza prezzo, e una chiamata senza `max_tokens` con cui fare il conto è `guided.max_tokens` (ADR 0077 §3, §4).
   **Rivista da ADR 0083 (M14.7)** il 2026-12-25: §12 — la regola 65 ha una quarta parte: la gamba di una sessione su un progetto porta nove campi, e nessuno è un lasciapassare, una chiave o un gateway (ADR 0083 §7).
+  **Rivista da ADR 0091 (M14.1d)** il 2026-12-29: §1, §2, §11 — la frase del caso peggiore di una sessione (ADR 0091 §9); il minimo sotto cui il costo massimo è rifiutato, e il peso di ogni chiamata sul suo corpo (ADR 0091 §7); `input_minus_weighed_max` nel risultato (ADR 0091 §7).
 - **Data:** 2026-10-09
 - **Riferimenti spec:** §13, §19, §24, §25, §27, §30, §32, §33, §39, §57, §59, §62, §63
 - **Milestone:** M14.3
@@ -67,6 +68,9 @@ caso peggiore di una chiamata (`guided.cap_below_one_call`), il binario che non 
 che non si prepara (`guided.folder_changed`). **Il modello della domanda è quello dell'esecuzione**: se al sì il router ne
 sceglie un altro, lo step fallisce, `guided.route_changed`, e la sessione non parte.
 
+*Dal 2026-12-29 (M14.1d) la frase del caso peggiore di una sessione è quella di ADR 0091 §9, e `guided.cap_below_one_call` guarda la chiamata
+più leggera che la sessione può fare (ADR 0091 §7).*
+
 ### 2. Il tetto della sessione
 
 **La prenotazione** è il costo massimo, dichiarato da `worst_case` del tool e prenotato nella `STARTED` dello step dal
@@ -97,6 +101,8 @@ risultato accanto al conto di ELA, mai al suo posto.
 risultato lo dice (`sent` falso): la sua prenotazione si chiude a zero invece di restare al caso peggiore fino al primo del
 mese. Vale per ogni tool che spende — `model.complete` compreso — ed è la decisione 11, «ogni prenotazione aperta si
 chiude».
+
+*Dal 2026-12-29 (M14.1d) ogni chiamata si pesa sul corpo che porta, più ciò che la sessione ha già scritto (ADR 0091 §7).*
 
 ### 3. Il gateway, sulla porta di sempre
 
@@ -287,6 +293,9 @@ nell'audit. **Mai «la frase è fatta»** (ADR 0047 §9).
 
 *Dal 2026-12-25 ([M14.3b](../milestones/M14.3b.md)) la prima condizione può fallire davvero: fino a quel giorno il lanciatore
 rispondeva da una memoria che aveva già svuotato, e diceva «chiusa» anche con il processo vivo. La promessa è quella di prima.*
+
+*Dal 2026-12-29 (M14.1d) il risultato porta anche `input_minus_weighed_max`, e non l'audit: è il numero che dice se il conto regge (ADR 0091
+§7).*
 
 ### 12. La regola 65, e come si rileggono la 25 e la 61
 

@@ -208,9 +208,9 @@ def test_the_totals_are_the_ones_of_the_tree() -> None:
         "importlinter"
     ]["contracts"]
 
-    assert "**ottantadue**" in conseguenze and len(RULES) == 82
+    assert "**ottantadue**" in conseguenze and len(_rules_up_to(82)) == 82 <= len(RULES)
     mine = {"github-is-reached-by-one-adapter", "what-a-step-says-of-github-is-only-compared"}
-    assert set(RULES) - set(_rules_up_to(80)) == mine
+    assert set(_rules_up_to(82)) - set(_rules_up_to(80)) == mine
     assert "**Regola di architettura 81**, `github-is-reached-by-one-adapter`" in adr_text()
     assert (
         "**Regola di architettura 82**, `what-a-step-says-of-github-is-only-compared`" in adr_text()
