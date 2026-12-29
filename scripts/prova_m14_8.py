@@ -375,23 +375,24 @@ class Proof:
     """The branch the commit was compared with, and where it is: what :data:`COMMIT` passed on."""
 
 
-def the_branch_of(run: Run) -> str:
+def the_branch_of(run: Run, milestone: str = BRANCH) -> str:
     """The branch this run must stand on (decision 47). The branch of the milestone, always, for the
     proof that comes before the merge. For the call from the PC ``main``, once it has in it the
     last commit of the branch — git says it: their merge base is that commit —, and until then the
-    branch: a ``main`` without M14.8 would send the PC to the models of before."""
+    branch: a ``main`` without M14.8 would send the PC to the models of before. ``milestone`` is
+    the branch of the proof that asks: ``scripts/prova_m14_1d.py`` is divided the same way."""
     if not run.after_the_merge:
-        return BRANCH
-    main, branch = (f"refs/remotes/{one}" for one in (MAIN, BRANCH))
+        return milestone
+    main, branch = (f"refs/remotes/{one}" for one in (MAIN, milestone))
     inside = before.git("merge-base", main, branch) == before.git("rev-parse", branch)
-    return MAIN if inside else BRANCH
+    return MAIN if inside else milestone
 
 
-def off_the_branch(proof: Proof) -> str | None:
+def off_the_branch(proof: Proof, milestone: str = BRANCH) -> str | None:
     """The commit checked out against its branch on ``origin``, by name: a detached head has no
     upstream to ask git for (M4.3b)."""
     before.git("fetch", "--quiet", "origin")
-    branch = the_branch_of(proof.run)
+    branch = the_branch_of(proof.run, milestone)
     head = before.git("rev-parse", "HEAD")
     wanted = before.git("rev-parse", f"refs/remotes/{branch}")
     proof.compared = f"{branch} a {wanted[:7]}"
@@ -506,27 +507,34 @@ WAITED: Final = frozenset(
 stop here would come after seven calls already paid."""
 
 
-def wrong_with(what: str, proof: Proof) -> str | None:
+Checks = Mapping[str, Callable[[Any], str | None]]
+
+
+def wrong_with(what: str, proof: Proof, required: Checks) -> str | None:
     """What the check of ``what`` says; a check that raises is missing too, with what it said."""
     try:
-        return REQUIRED[what](proof)
+        return required[what](proof)
     except Exception as error:  # noqa: BLE001 — every miss is reported with what it said
         return f"{type(error).__name__}: {error}"
 
 
-def requirements(number: int, block: base.Block, proof: Proof) -> None:
+def requirements(
+    number: int, block: base.Block, proof: Proof, required: Checks | None = None
+) -> None:
     """Each line of the block, in order. The first one missing stops the proof — one of
-    :data:`WAITED`, after :data:`NODE_LIMIT` seconds."""
+    :data:`WAITED`, after :data:`NODE_LIMIT` seconds. ``required`` is the vocabulary of the proof
+    that asks, :data:`REQUIRED` for this one."""
+    required = REQUIRED if required is None else required
     for what in block.lines:
-        if what not in REQUIRED:
+        if what not in required:
             raise ValueError(f"step {number}: {what!r} is not in the vocabulary of richiede")
-        wrong = wrong_with(what, proof)
+        wrong = wrong_with(what, proof, required)
         if wrong is not None and what in WAITED:
             proof.report.say(f"    aspetto «{what}», fino a {NODE_LIMIT} secondi: {wrong}")
             ends = time.monotonic() + NODE_LIMIT
             while wrong is not None and time.monotonic() < ends:
                 time.sleep(LOOK_EVERY)
-                wrong = wrong_with(what, proof)
+                wrong = wrong_with(what, proof, required)
         if wrong is not None:
             raise base.Stop(f"la prova richiede «{what}», e non è così — {wrong}")
         proof.report.passed(number, f"{what}: {proof.compared}" if what == COMMIT else what)
@@ -567,13 +575,15 @@ def filled(text: str, turn: Turn, proof: Proof) -> str:
     return text
 
 
-def commands(number: int, lines: Sequence[str], turn: Turn, proof: Proof) -> None:
+def commands(
+    number: int, lines: Sequence[str], turn: Turn, proof: Proof, run_limit: int = RUN_LIMIT
+) -> None:
     """The lines, run as they are from the repository: ``turn.last`` is what they all printed."""
     report, turn.last = proof.report, ""
     for written in lines:
         line = filled(written, turn, proof)
         report.say(f"    $ {line}")
-        limit = RUN_LIMIT if any(one in f"{line} " for one in RUNS) else None
+        limit = run_limit if any(one in f"{line} " for one in RUNS) else None
         try:
             done = base.heard(line, base.run(line, limit))
         except base.Overdue as late:
@@ -784,13 +794,20 @@ NOTHING_YET: Final = spending.Ledger(None, Decimal(0), Decimal(0), 0)
 """The ledger of step 1, which has no ``spesa``: ELA is asked whether it answers inside it."""
 
 
-def a_step(number: int, todo: Sequence[base.Block], proof: Proof) -> None:
+def a_step(
+    number: int,
+    todo: Sequence[base.Block],
+    proof: Proof,
+    do: Mapping[str, Callable[[int, base.Block, Turn, Any], None]] | None = None,
+) -> None:
+    """The blocks of a step in order; ``do`` is what the kinds of the proof that asks do,
+    :data:`DO` for this one."""
     proof.report.say()
     proof.report.say(f"—— passo {number} ——")
     spends = any(block.kind == "spesa" for block in todo)
     turn = Turn(spending.Ledger.of(asked("/spend")) if spends else NOTHING_YET)
     for block in todo:
-        DO[block.kind](number, block, turn, proof)
+        (DO if do is None else do)[block.kind](number, block, turn, proof)
 
 
 def the_measure(proof: Proof) -> None:

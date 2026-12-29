@@ -180,10 +180,11 @@ def test_every_example_explains_itself() -> None:
     nine seconds, stopped while it arrives; eighty-two since M13.17, the eight plans of section 35 —
     five writes that ask, the read whose question says the size, the write in Library the Guardian
     refuses, and the write under a policy; eighty-three since S4 of M13.11, the plan of steps 11–13
-    of section 37 — a read that leaves its page on the PC, and a gesture that continues on it.
+    of section 37 — a read that leaves its page on the PC, and a gesture that continues on it;
+    eighty-four since M14.1d, the session of section 42 that can cost two cents.
     """
     found = sorted(EXAMPLES.glob("*.json"))
-    assert len(found) == 83, [path.name for path in found]
+    assert len(found) == 84, [path.name for path in found]
     for path in found:
         plan = json.loads(path.read_text(encoding="utf-8"))
         assert NOTE in plan, path.name

@@ -12208,6 +12208,301 @@ uv sync --locked
 uv run ela serve
 ```
 
+## 42. Il caso peggiore vero: la prova a mano di M14.1d
+
+> **Scritta con l'implementazione il 2026-12-29** (`milestones/M14.1d.md`, con la decisione 58), e
+> `tests/docs/test_prova_m14_1d.py` tiene lo script allineato a questa sezione e ne cammina i passi 2–4 con un'ELA di prova. **Si fa in due
+> giorni, come la 39**: **la parte del Mac**, i passi 1–3, sull'**ultimo commit del branch** `m14.1d-il-caso-peggiore-vero`, prima del merge;
+> **la chiamata dal PC**, il passo 4, **dal 6 gennaio 2027**, da `main`. Lo script, `scripts/prova_m14_1d.py`, gira sempre sul Mac.
+
+Prima di una chiamata ELA prenotava **tutta la finestra** del modello, e una chiamata persa teneva fermi due dollari fino a fine mese. Da M14.1d
+prenota **ciò che la chiamata porta**: i byte della richiesta più un margine ([ADR 0091](adr/0091-the-true-worst-case.md)). Il fornitore non
+scrive che quel conto sia un limite. Per questo ogni esito lo controlla, e la prima chiamata fatturata per più token di quelli contati riporta
+ELA alla finestra, da sola: `ela spend` lo dice, nella riga `window`.
+
+**La prova guarda tre cose**: i token veri di Sonnet 5.6 contro il conto, dal Mac e dal PC; una sessione guidata che può costare **due
+centesimi in tutto**, e che prima non si poteva chiedere; e, con il tuo occhio, se la domanda di quella sessione dice quanto può costare.
+
+**Due chiamate vere e una sessione, meno di 0,11 $ in tutto** — 0,106728 $ se ognuna costasse tutto ciò che può —: una chiamata a Sonnet 5.6
+dal Mac, una sessione su Haiku 5.5 dal Mac, e una chiamata a Sonnet 5.6 dal PC. **I sì li dà lo script**, che lanci tu, dopo aver guardato che
+la domanda di ELA sia quella scritta qui. **Niente si rifà da solo.**
+
+Sul Mac, dopo aver spento `ela serve`, l'ultimo commit del branch, staccando la testa come nella §12:
+
+```
+git fetch && git checkout --detach origin/m14.1d-il-caso-peggiore-vero
+uv sync --locked && uv run alembic upgrade head
+uv run ela serve
+```
+
+E in un altro terminale del Mac, dalla stessa cartella, **la parte del Mac**:
+
+```
+uv run python scripts/prova_m14_1d.py --solo-il-mac
+```
+
+Lo script stampa **PASSATO**, **FALLITO** o **FERMATO**, **GUARDATO** e **SCRITTO** con le tue risposte, e **INTERROTTO** se ELA smette di
+rispondere; e scrive tutto in `~/Downloads/prova-m14.1d-<data>.txt`. Il database lo guarda soltanto `alembic current`, al passo 1. Ogni
+`ela task run` ha un limite di 120 secondi. Della sezione 39 usa `richiede`, `mano`, `comando`, `atteso`, `guarda`, `chiamata`, `spesa` e
+`occhio`; della 26 `sessione`; e i suoi: **`scrivi`**, ciò che leggi tu e lo script non può leggere, che scrivi tu; **`mostra`**, l'uscita di
+una riga, intera, prima di una domanda al tuo occhio; **`conto`**, i token fatturati contro quelli contati. **Un FALLITO prima del sì ferma la
+prova**, e la chiamata non parte.
+
+**La prova è fatta dei due file insieme**: quello del Mac, e quello del giorno del PC, con `--solo-il-pc`. Ognuno dice, in cima e sotto il
+verdetto, che cosa gli manca. **M14.1d entra in `main` «In corso»**, con ADR 0091 Proposta; tutti e due cambiano dopo il PC.
+
+### 1. Il limite nella console, e il mondo
+
+Se il conto di ELA fosse falso, la spesa vera la fermerebbe **il limite mensile dell'organizzazione** nella console di Anthropic, il
+secondo tetto della sezione 23. ELA non lo legge: lo guardi tu, prima di tutto.
+
+<!-- prova: 1.mano -->
+```
+Apri nel browser la console di Anthropic, https://platform.claude.com, alla pagina Billing, e cerca il limite di spesa mensile dell'organizzazione.
+NON toccare niente: non cambiare il limite, non comprare credito, non aprire le chiavi. Si guarda, e basta.
+```
+
+<!-- prova: 1.scrivi -->
+```
+Quant'è il limite di spesa mensile dell'organizzazione? Scrivi l'importo che leggi, oppure «nessuno»
+```
+
+Se non c'è, la prova si fa lo stesso — costa pochi centesimi —, e il file lo dice in fondo: metterlo o no lo decidi tu dopo.
+
+<!-- prova: 1.richiede -->
+```
+il commit è quello della prova
+l'albero è pulito
+uv run alembic current dice (head)
+ELA risponde
+ELA gira dal codice di M14.1d
+nessun nodo è disponibile
+il provider del modello ha una chiave
+il tetto è dichiarato
+nel mese resta ciò che questa corsa prenota
+nessuna chiamata ha passato il suo conto
+example.com è fra i siti che ELA può aprire
+il binario di Claude Code c'è, e si può lanciare
+```
+
+Il commit è l'ultimo di `origin/m14.1d-il-caso-peggiore-vero`; il giorno del PC è l'ultimo di `origin/main`, se contiene il branch. **Il nodo del
+PC è spento** perché le chiamate dei passi 2 e 3 le faccia il Mac. **Ciò che la corsa prenota** lo somma lo script dalle domande scritte qui
+sotto. **Se una chiamata ha già passato il suo conto**, ELA prenota di nuovo la finestra, e la prova misurerebbe un'altra cosa.
+
+### 2. Sonnet 5.6, dal Mac
+
+La domanda di `docs/examples/ask-model-balanced.json`. Fino a M14.1d ELA avrebbe detto 2,032768 $.
+
+<!-- prova: 2.comando -->
+```
+uv run ela task create "Sonnet 5.6, contato" --json
+uv run ela task plan <id> --file docs/examples/ask-model-balanced.json
+uv run ela task run <id>
+uv run ela approvals
+```
+
+<!-- prova: 2.atteso -->
+```
+worst case            0.043364 USD, claude-sonnet-5-6, up to 1202 tokens in and 4096 out
+```
+
+<!-- prova: 2.comando -->
+```
+uv run ela task approve <id> --approval <approval-id>
+uv run ela task run <id>
+```
+
+<!-- prova: 2.chiamata -->
+```
+claude-sonnet-5-6
+```
+
+<!-- prova: 2.conto -->
+```
+al più 1202 token d'ingresso
+```
+
+<!-- prova: 2.atteso -->
+```
+outcome        completed
+reason         —
+state          COMPLETED
+steps handled  3f0d1a44-5b6c-4d7e-8f90-000000000002
+stopped step   —
+```
+
+<!-- prova: 2.spesa -->
+```
+speso cresciuto dei costi del passo
+prenotato invariato
+```
+
+### 3. Una sessione da due centesimi
+
+Una sessione guidata su `example.com`, con `docs/examples/two-cents-session.json`: due centesimi al più, quattro gesti, cento secondi. Fino a
+M14.1d il costo massimo più piccolo che si poteva chiedere era 0,516384 $.
+
+<!-- prova: 3.comando -->
+```
+uv run ela task create "Una sessione da due centesimi" --json
+uv run ela task plan <id> --file docs/examples/two-cents-session.json
+uv run ela task run <id>
+```
+
+<!-- prova: 3.atteso -->
+```
+outcome waiting_approval
+```
+
+<!-- prova: 3.mostra -->
+```
+uv run ela approvals
+```
+
+<!-- prova: 3.atteso -->
+```
+worst case 0.02 USD for the whole session, claude-haiku-5-5, up to 8192 tokens out per call; a call leaves only if the most it can cost fits in what is left
+most it may spend 0.02 USD
+```
+
+**Qui guardi tu.** NON rispondere alla domanda di ELA dal telefono o dalla console: il sì lo dà lo script, dopo la tua risposta.
+
+<!-- prova: 3.occhio -->
+```
+Leggi qui sopra le righe «worst case» e «most it may spend». Si capisce quanto può costare in tutto? (NON rispondere a ELA dal telefono o dalla console: il sì lo dà lo script)
+```
+
+<!-- prova: 3.comando -->
+```
+uv run ela task approve <id> --approval <approval-id>
+uv run ela task run <id>
+```
+
+<!-- prova: 3.sessione -->
+```
+SUCCEEDED
+```
+
+<!-- prova: 3.conto -->
+```
+ogni chiamata della sessione sta nel suo conto
+```
+
+<!-- prova: 3.spesa -->
+```
+speso cresciuto dei costi del passo
+prenotato invariato
+```
+
+**Qui finisce la parte del Mac.** Se è passata, il branch si può unire. Se non è passata niente si rilancia: si torna dal revisore con il file.
+
+### 4. Sonnet 5.6, dal PC, dal 6 gennaio 2027
+
+**Un altro giorno, con M14.1d già in `main`**: può essere quello del passo 5 della sezione 39, e allora le due corse si fanno di seguito. Il Mac e
+il PC prendono tutti e due l'ultimo commit di `origin/main`. Sul Mac, dopo aver spento `ela serve`:
+
+```
+git fetch && git checkout --detach origin/main
+uv sync --locked && uv run alembic upgrade head
+uv run ela serve
+```
+
+Sul PC, in PowerShell, dalla cartella di ELA. **Il nodo resta spento** finché lo script non lo chiede:
+
+```powershell
+git fetch; git checkout --detach origin/main
+uv sync --locked
+```
+
+E in un altro terminale del Mac, dalla stessa cartella: lo script rifà il passo 1, e poi fa questo.
+
+```
+uv run python scripts/prova_m14_1d.py --solo-il-pc
+```
+
+Se `main` non contiene ancora l'ultimo commit del branch, lo script vuole il branch, e lo dice.
+
+**Il nodo rifà il conto da sé**, e non chiama se il suo supera quello che il Core ha prenotato: è il conto di Windows che questo passo guarda. **Con
+il Mac attaccato alla corrente la chiamata resterebbe sul Mac** (§12): qui va staccato.
+
+<!-- prova: 4.mano -->
+```
+Stacca il Mac dalla corrente. Il PC resta attaccato alla sua.
+Sul PC, dalla cartella di ELA, accendi il nodo e lascialo acceso: uv run python -m ela.cli node run
+NON rispondere a nessuna domanda di ELA dal telefono o dalla console: i sì li dà lo script.
+```
+
+<!-- prova: 4.richiede -->
+```
+il Mac è a batteria
+un nodo disponibile dichiara il tool del modello
+```
+
+<!-- prova: 4.comando -->
+```
+uv run ela task create "Sonnet 5.6, contato sul PC" --privacy TRUSTED --json
+uv run ela task plan <id> --file docs/examples/ask-model-balanced.json
+uv run ela task run <id>
+uv run ela approvals
+```
+
+<!-- prova: 4.atteso -->
+```
+worst case            0.043364 USD, claude-sonnet-5-6, up to 1202 tokens in and 4096 out
+```
+
+<!-- prova: 4.comando -->
+```
+uv run ela task approve <id> --approval <approval-id>
+uv run ela task run <id>
+```
+
+<!-- prova: 4.atteso -->
+```
+outcome        assigned
+reason         step 3f0d1a44-5b6c-4d7e-8f90-000000000002 assigned to node
+state          EXECUTING
+steps handled  —
+stopped step   —
+```
+
+<!-- prova: 4.guarda -->
+```
+risultato SUCCEEDED su un nodo
+```
+
+<!-- prova: 4.comando -->
+```
+uv run ela task run <id>
+```
+
+<!-- prova: 4.atteso -->
+```
+outcome        completed
+reason         —
+state          COMPLETED
+steps handled  —
+stopped step   —
+```
+
+<!-- prova: 4.chiamata -->
+```
+claude-sonnet-5-6 su un nodo
+```
+
+<!-- prova: 4.conto -->
+```
+al più 1202 token d'ingresso
+```
+
+<!-- prova: 4.spesa -->
+```
+speso cresciuto dei costi del passo
+prenotato invariato
+```
+
+**Alla fine, comunque sia andata**, riattacca il Mac alla corrente. **Se non è passata**, niente si rilancia: si torna dal revisore con il file.
+
 ## Dove guardare dopo
 
 - [`spec/ELA_spec.md`](spec/ELA_spec.md) — che cos'è ELA, per intero. È la fonte di verità.

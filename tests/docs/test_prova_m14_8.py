@@ -695,6 +695,8 @@ class Tommaso:
         self.loop = asyncio.get_running_loop()
         self.asked: list[str] = []
         self.headers: dict[str, str] = {}
+        self.usage: dict[str, Any] = {"input_tokens": 30, "output_tokens": 40, "request_bytes": 178}
+        """What the node says of its call: the bytes are those of ``ask-model-balanced.json``."""
 
     def on_the_loop(self, step: Any) -> None:
         asyncio.run_coroutine_threadsafe(step, self.loop).result(timeout=30)
@@ -729,7 +731,7 @@ class Tommaso:
             "workspace": None,
             "output": "una riga",
         }
-        usage = {"input_tokens": 30, "output_tokens": 40, "cost": "0.00046", "currency": "USD"}
+        usage = {**self.usage, "cost": "0.00046", "currency": "USD"}
         body = delivered(order, status="SUCCEEDED", output=output, usage=usage)
         if self.fails:
             error = {"code": "provider.timeout", "message": "60 seconds"}

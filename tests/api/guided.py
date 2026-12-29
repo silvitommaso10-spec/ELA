@@ -17,7 +17,7 @@ from __future__ import annotations
 
 import asyncio
 import json
-from collections.abc import AsyncIterator, Awaitable, Callable
+from collections.abc import AsyncIterator, Awaitable, Callable, Sequence
 from contextlib import asynccontextmanager
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -300,10 +300,13 @@ async def guided(
     session: FakeAgentSession | None = None,
     accounts: FakeAccountBrowser | None = None,
     vault: FakeVault | None = None,
+    answers: Sequence[Any] = (),
     **declared: str,
 ) -> AsyncIterator[Guided]:
+    """``answers`` are the provider's, to the calls of ``model.complete``: a session's go through
+    the gateway, and ``Anthropic`` answers them."""
     anthropic = Anthropic()
-    client = FakeAnthropic()
+    client = FakeAnthropic(*answers)
     agents = FakeAgentSession(script) if session is None else session
 
     def provider(
