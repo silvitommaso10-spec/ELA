@@ -11,7 +11,7 @@ import stat
 import subprocess
 import uuid
 from collections.abc import Callable, Iterator, Mapping, Sequence
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from pathlib import Path
 
 import pytest
@@ -48,7 +48,8 @@ __all__ = [
 
 GIGA = 1_000_000_000
 WIDE = Mac(memory=64 * GIGA, processes=100_000, free=lambda _: 1_000 * GIGA)
-"""A Mac no command of a test takes too much of: how much there is here is of who runs the suite."""
+"""A Mac no command of a test takes too much of: how much there is here is of who runs the suite.
+Every bench has its own copy, because what its commands hold is counted on it."""
 
 
 class ScriptedKernel:
@@ -230,7 +231,7 @@ def bench(
     certificates: Path | None = None,
     held: float = 5.0,
     homes: Sequence[Path] = (Path("/Users"), Path("/Volumes")),
-    mac: Mac = WIDE,
+    mac: Mac | None = None,
     browser: Path | None = None,
 ) -> Bench:
     """A project in ``root``: a home, ELA's folder in it, and the workshop of the project."""
@@ -254,7 +255,7 @@ def bench(
         home=home,
         closed=every_place(places),
         homes=(*homes, home),
-        mac=mac,
+        mac=mac or replace(WIDE, taken={}),
         disk_least=DISK_LEAST,
         held=held,
         browser=lambda: browser,

@@ -8,8 +8,8 @@ import contextlib
 import os
 import signal
 from collections.abc import Mapping
-from dataclasses import replace
 from pathlib import Path
+from typing import Any
 
 import pytest
 
@@ -224,7 +224,7 @@ HOG = 'echo $$ > "$1.new"; mv "$1.new" "$1"; exec sleep 30'
 def a_shop(tmp_path: Path) -> tuple[Bench, ScriptedKernel, Path]:
     """A project whose kernel knows, as the fence's, the program that wrote its number."""
     kernel, pid = ScriptedKernel(), tmp_path / "pid"
-    made = bench(tmp_path, kernel, sandbox=no_fence(tmp_path / "bin"), mac=replace(WIDE))
+    made = bench(tmp_path, kernel, sandbox=no_fence(tmp_path / "bin"))
     assert made.shop.prepare() is None
 
     def crowd() -> Mapping[int, int]:
@@ -310,6 +310,109 @@ async def test_a_command_whose_caller_goes_away_is_ended_too(tmp_path: Path) -> 
         await going
     with pytest.raises(ProcessLookupError):
         os.kill(one, 0)
+
+
+@needs(POSIX)
+async def test_a_command_cancelled_until_it_is_gone_is_counted_no_more(tmp_path: Path) -> None:
+    """The hands of a session run in a scope of anyio, which cancels them again at every turn of the
+    loop until they are gone: who waits leaves before the command is over, and what it held must
+    not stay in the count that all the projects share."""
+    made, _, pid = a_shop(tmp_path)
+    mac = made.shop._mac = Mac(1_000 * GIGA, 100_000, WIDE.free)
+    going = asyncio.ensure_future(
+        made.shop.handle(("/bin/sh", "-c", HOG, "hog", str(pid)), NEVER, seconds=30, head=10)
+    )
+    await until(lambda: bool(mac.taken) and pid.is_file(), "the program")
+    one = int(pid.read_text())
+    while not going.done():
+        going.cancel()
+        await asyncio.sleep(0)
+    await until(lambda: not mac.taken, "the end of the count")
+    assert made.shop._going[hands(made)[0]] == 0
+    with pytest.raises(ProcessLookupError):
+        os.kill(one, 0)
+
+
+def closing_slowly(kernel: ScriptedKernel) -> tuple[asyncio.Event, asyncio.Event]:
+    """The kernel closes nothing more until the second event: the first says that it was asked."""
+    asked, may = asyncio.Event(), asyncio.Event()
+    closes = kernel.close
+
+    async def close(*marks: str, within: float = 0) -> bool:
+        asked.set()
+        await may.wait()
+        return await closes(*marks)
+
+    kernel.close = close  # type: ignore[method-assign]
+    return asked, may
+
+
+async def left_while_it_closes(made: Bench, kernel: ScriptedKernel) -> asyncio.Event:
+    """A command that left a program behind, whose caller is gone while ELA still closes its fence:
+    the kernel ends whoever it finds there. The event lets it."""
+    kernel.crowd = lambda: {4_000_000: 0}
+    asked, may = closing_slowly(kernel)
+    going = asyncio.ensure_future(
+        made.shop.handle(("/bin/sleep", "30"), NEVER, seconds=30, head=10)
+    )
+    await until(lambda: made.shop._going[hands(made)[0]] == 1, "the command")
+    while not going.done():
+        going.cancel()
+        await asyncio.sleep(0)
+    await until(asked.is_set, "the closing")
+    return may
+
+
+@needs(POSIX)
+@pytest.mark.parametrize("what", ["a command", "the question whether its fence holds"])
+async def test_nothing_begins_in_a_fence_that_ela_is_closing(
+    tmp_path: Path, what: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A closing ends every program with the mark of the fence, and one that began meanwhile has the
+    same: measured on macOS, a command begun 20 ms after was killed, and the one after it too."""
+    made, kernel, _ = a_shop(tmp_path)
+    may = await left_while_it_closes(made, kernel)
+    began, launcher = list[str](), type(made.launcher)
+    run, proved = launcher.run, launcher.proved
+
+    async def runs(*given: Any) -> Ran:
+        began.append("a command")
+        return await run(*given)
+
+    async def proves(*given: Any) -> str | None:
+        began.append("the question whether its fence holds")
+        return await proved(*given)
+
+    monkeypatch.setattr(launcher, "run", runs)
+    monkeypatch.setattr(launcher, "proved", proves)
+    shop = made.shop
+    second: asyncio.Future[Any] = asyncio.ensure_future(
+        shop.handle(("/usr/bin/true",), NEVER, seconds=20, head=10)
+        if what == "a command"
+        else shop.hands_hold()
+    )
+    for _ in range(10):
+        await asyncio.sleep(0)
+    meanwhile = list(began)
+    may.set()
+    await second
+    assert meanwhile == [], "it would be ended with what the first one left"
+    assert began[0] == what
+
+
+@needs(POSIX)
+async def test_the_fences_are_closed_when_every_end_of_a_command_is_over(tmp_path: Path) -> None:
+    """The next leg has a workshop of its own, which knows nothing of the ends of this one."""
+    made, kernel, _ = a_shop(tmp_path)
+    may = await left_while_it_closes(made, kernel)
+    kernel.close = ScriptedKernel.close.__get__(kernel)  # type: ignore[method-assign]
+    closed = asyncio.ensure_future(made.shop.close())
+    for _ in range(10):
+        await asyncio.sleep(0)
+    early = closed.done()
+    may.set()
+    assert await closed is True
+    assert early is False, "one end was still closing"
 
 
 def test_a_command_ela_stopped_for_another_reason_says_no_measure() -> None:
