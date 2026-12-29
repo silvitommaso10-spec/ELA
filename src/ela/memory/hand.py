@@ -686,8 +686,8 @@ class _Settling:
                 if same(slot) not in prints:
                     newborn.append((slot, self._told_before(identifier, own)))
                 elif self._says_more(slot, own, known):
-                    over = own.sheet.archived and not slot.sheet.archived
-                    slot.why = (_IS_OVER if over else _ONE_OF_TWO).format(file=own.sheet.file)
+                    why = _IS_OVER if own.sheet.archived else _ONE_OF_TWO
+                    slot.why = why.format(file=own.sheet.file)
                 elif self._is_moving(slot, own) or slot.sheet.had < left.get(slot.sheet.topic, 0):
                     slot.gone = slot.sheet.dirty = True
                 else:
@@ -1084,15 +1084,11 @@ class _Settling:
             for part in sheet.parts:
                 if isinstance(part, Strange):
                     yield self._not_used(sheet, part)
-                elif isinstance(part, _Slot) and part.why and part.entry and not part.gone:
-                    yield Shown(sheet.file, part.entry.line, part.why, part.lost)
-                elif (
-                    not self.writes
-                    and isinstance(part, _Slot)
-                    and part.entry
-                    and part.entry.id in self.state.forgotten
-                ):
-                    yield Shown(sheet.file, part.entry.line, _GONE_THERE)
+                elif isinstance(part, _Slot) and part.entry:
+                    if part.why:
+                        yield Shown(sheet.file, part.entry.line, part.why, part.lost)
+                    elif part.entry.id in self.state.forgotten:  # there still: ELA cannot write
+                        yield Shown(sheet.file, part.entry.line, _GONE_THERE)
 
     def _not_used(self, sheet: _Sheet, part: Strange | Stopped) -> Shown:
         """Why ELA does not use a place, and which memories are there: one that was forgotten, one

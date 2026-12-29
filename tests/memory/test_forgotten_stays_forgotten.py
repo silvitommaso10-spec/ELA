@@ -332,6 +332,23 @@ def test_where_ela_cannot_write_a_forgotten_block_that_is_back_is_shown(tmp_path
     assert WORD not in world.text()
 
 
+def test_where_ela_cannot_write_only_what_was_forgotten_is_said_to_be(tmp_path: Path) -> None:
+    """A block that went to another file, and that an editor of before puts back where it was, would
+    be taken away as well."""
+    world = _taught(tmp_path)
+    editor = world.text()
+    block = editor[editor.index("- ") : editor.index(ID) + len(ID) + 1]
+    world.save(block, "casa.md")
+    world.look()
+    world.save(world.text().replace(block, ""))
+    world.look()
+    world._through = lambda files: CannotNow(files, Hand())
+    world.restart()
+    world.save(editor)
+    assert set(world.used()) == {STAYS, BEFORE}
+    assert STILL_THERE not in [one.why for one in world.book.overview(NOON).strange]
+
+
 def test_a_phrase_saved_while_ela_forgets_is_never_taken_away(tmp_path: Path) -> None:
     """At every moment of the gesture: either the person is told that it changed, or what they
     wrote is a memory."""

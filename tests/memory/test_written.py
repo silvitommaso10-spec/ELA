@@ -220,6 +220,7 @@ def test_a_line_broken_inside_a_phrase_is_the_phrase(
         f"- Odia il\nfinocchio.\n{SAID}  trovalo con: cena\n",
         f"- Odia il\nfinocchio.\n{FOUND}",
         f"- Odia il\nfinocchio.\n{SAID}{FOUND}  una nota\n",
+        f"- {'a' * PHRASE_MOST}\nfinocchio.\n{SAID}  una nota\n",
         f"- Odia il\nfinocchio.\n{SAID.strip()}\n{FOUND}",
         f"- Odia il\nfinocchio.\n{SAID}{FOUND.strip()}\n",
         f"- Odia il\nfinocchio.\n{SAID.replace('12-29', '13-45')}{FOUND}",

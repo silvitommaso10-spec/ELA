@@ -832,7 +832,7 @@ class Book:
 
 def _not_used(page: Page) -> set[str]:
     """What ELA does not understand in a file, or stops: the person's, and it cannot write it."""
-    return {one.raw.strip() for one in page.parts or () if isinstance(one, Strange | Stopped)}
+    return {one.raw for one in page.parts or () if isinstance(one, Strange | Stopped)}
 
 
 def _due(settled: Settled, now: datetime) -> list[str]:
