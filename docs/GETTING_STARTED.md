@@ -10299,6 +10299,15 @@ Riattacca il Mac alla corrente. La prova è finita: ferma il nodo sul PC con Ctr
 > `tests/docs/test_prova_m14_7.py` tiene lo script allineato a questa sezione. La si fa **sul Mac**, senza il PC, sull'**ultimo commit del
 > branch** `m14.7-il-lavoro-su-un-progetto`, con lo script `scripts/prova_m14_7.py`. **La prova non la fa un agente**: consuma il tuo piano.
 
+**Prima di ogni metà**, con l'ELA vera spenta, porta la cartella del Mac su quel commit, staccando la testa come nella §12. **Senza `alembic upgrade`**: le migrazioni di questo branch
+vanno sul database della prova, e quello vero le riceve solo dopo il merge. Finché la cartella è qui, l'ELA vera non si riaccende da lì.
+
+```
+cd ~/ELA
+git fetch && git checkout --detach origin/m14.7-il-lavoro-su-un-progetto
+uv sync --locked
+```
+
 **È a pezzi.** Ogni passo qui sotto è un pezzo: ha un nome, un inizio e una fine suoi, e in cima dice quanto dura, quante sessioni di Claude
 consuma e che cosa guardi con i tuoi occhi. Si fanno in giorni diversi, nell'ordine che vuoi — il **9** per ultimo, perché toglie il login —, e
 uno fallito non obbliga a rifare gli altri. Le durate e le sessioni sono **una stima**: quando un pezzo con un progetto arriva in fondo lo script scrive quante
@@ -10317,8 +10326,8 @@ uv run python scripts/prova_m14_7.py --pezzo 3
 uv run python scripts/prova_m14_7.py --pezzo 3 --da-capo
 ```
 
-**È un'ELA di prova**, in `~/ela-prova-m14-7`, con un database, una cartella dei progetti, una porta e un gettone suoi; quella vera può restare
-accesa o spenta, e il suo database lo script lo guarda solo da fuori, per dire se è cambiato. Della prova del 26 dicembre riusa **solo il
+**È un'ELA di prova**, in `~/ela-prova-m14-7`, con un database, una cartella dei progetti, una porta e un gettone suoi; quella vera ~~può restare
+accesa o spenta~~ ***dal 2026-12-29*** resta spenta, perché il codice della sua cartella è questo, e il suo database lo script lo guarda solo da fuori, per dire se è cambiato. Della prova del 26 dicembre riusa **solo il
 login**; se non c'è più te lo chiede. Dal `.env` ELA legge come sempre l'indirizzo sulla tailnet, la campanella e la chiave del modello: lo script non li
 stampa. **Il telefono e il Command Center si aprono in una finestra privata**: nella scheda di sempre perderesti l'iscrizione all'ELA vera. **Su GitHub
 va solo nel repository e con la chiave della prova di GitHub.**
