@@ -64,7 +64,8 @@ l'editor lo aveva davanti, ed è nato dopo se non lo aveva. Lo dice la versione 
 anche quando rimette a posto un salvataggio vecchio.**
 
 - **Ciò che un blocco diceva prima si riconosce senza tenerlo**, la frase e le righe sotto: impronte con una chiave propria di ogni ricordo. In un
-  salvataggio da un editor vecchio non è una correzione. Dimenticare toglie la chiave dal disco (§5).
+  salvataggio da un editor vecchio non è una correzione; una riga nuova sotto la frase di prima invece lo è, e va sotto quella di adesso. Dimenticare toglie
+  la chiave dal disco (§5).
 - **Un file a cui manca la prima riga non dice quanto è vecchio**: vale come vecchio per ciò che ridice, e ciò che gli manca ELA lo chiede.
 - **Un blocco tolto è un «dimentica» dopo dieci minuti**, contati da quando ELA se ne accorge, e scritti: un riavvio non li ricomincia. Più di tre insieme,
   o metà di un file, o un file intero, possono essere un errore: ELA non li usa e chiede. Sono due scelte, non due misure. **La metà conta da due blocchi
@@ -269,8 +270,8 @@ middleware **sei**. **`ela.memory` è il diciottesimo di `CRITICAL_PACKAGES`**.
   accorciarlo. Così un file il cui nome non è un testo, che un disco di Linux lascia fare: la vista chiede di cambiarlo.
 - **Un salvataggio sul posto che dura più di un secondo** può perdere ciò che arriva dopo. ELA toglie il file uscito quando per un secondo nessuno ci ha
   scritto: chi lo tiene aperto e scrive ancora dopo, scrive in un file che non c'è più. Provato nella review: con una pausa di 0,2 secondi fra un pezzo e
-  l'altro non si perde niente, con una di 2 secondi sì. Provato con il taglio a ogni byte, con ELA accesa, con un riavvio in mezzo e con ELA ferma, il
-  2026-12-29: ogni frase è in uso, e niente è messo da parte.
+  l'altro non si perde nessuna frase, con una di 2 secondi sì. Provato con il taglio a ogni byte, con ELA accesa, con un riavvio in mezzo e con ELA ferma,
+  il 2026-12-29: ogni frase è in uso, e niente è messo da parte.
 - **Se in quella pausa ELA legge una seconda o una terza riga tagliata**, la prende per una correzione: quel ricordo può restare senza «delicato», o con una
   parola di meno per trovarlo, anche quando il resto è arrivato. Misurato: 14 tagli su 207, in un ricordo delicato con due parole. Non lo dice niente.
 - **Una mezza frase che ELA ha letto fra un pezzo e l'altro** è per dieci minuti fra ciò che manca, e poi va via da sé. Se ELA cade nell'attimo fra la

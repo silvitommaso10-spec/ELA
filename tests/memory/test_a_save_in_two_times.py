@@ -162,8 +162,10 @@ def test_a_fall_at_any_step_of_the_writing_in_between_loses_nothing(
     assert (halves > 0) is (cut_in == "coriandolo")
 
 
-def test_a_save_in_three_times_is_one_save(tmp_path: Path) -> None:
-    """The second piece ends inside a line too, and ELA has put it in its place."""
+@pytest.mark.parametrize("falls", [False, True], ids=["alive", "after a fall"])
+def test_a_save_in_three_times_is_one_save(tmp_path: Path, falls: bool) -> None:
+    """The second piece ends inside a line too, and ELA has put it in its place: after a fall the
+    name of the file says of that piece what it said of the first."""
     world, data = _written(tmp_path, 3)
     first, second = data.index(b"lo so") + 2, data.rindex(b"detto da te") + 5
     with (world.folder / GUSTI).open("r+b", buffering=0) as opened:
@@ -174,6 +176,8 @@ def test_a_save_in_three_times_is_one_save(tmp_path: Path) -> None:
         world.later(seconds=OUT_FOR.total_seconds())
         assert _left(world) != []
         opened.write(data[second:])
+    if falls:
+        world.restart()
     _is_whole(world, *PHRASES, LAST)
 
 
@@ -182,9 +186,15 @@ def test_a_file_that_is_out_is_not_judged_while_it_is_being_written(
     tmp_path: Path, removed: bool
 ) -> None:
     """A window that follows the file that came out saves there, and ELA looks when all there is of
-    it is nothing, a piece of the first line, or half a letter: none of the three says whose it is,
-    and the note that is in the file since before is no reason to put it aside."""
-    for what in ("nothing", "a piece of the first line", "half a letter"):
+    it is nothing, a piece of the first line, or half a letter: none of them says whose it is, and
+    the note that is in the file since before is no reason to put it aside."""
+    letter = "caffè".encode()[:-1]
+    for what in (
+        "nothing",
+        "a piece of the first line",
+        "a piece and then another",
+        "half a letter",
+    ):
         world, _ = _written(tmp_path / what, 2)
         window = f"{world.text()}\n{NOTE}\n- Gli piace il caffè.\n"
         world.save(window)
@@ -193,9 +203,12 @@ def test_a_file_that_is_out_is_not_judged_while_it_is_being_written(
         if removed:
             _at_rest(world)
         data = f"{window}\n- {LAST}\n".encode()
-        cut = {"nothing": 0, "a piece of the first line": 9}.get(what, data.index("è".encode()) + 1)
+        cut = {"nothing": 0, "half a letter": data.index(letter) + len(letter)}.get(what, 9)
         with (world.folder / out).open("wb", buffering=0) as opened:
-            opened.write(data[:cut])
+            opened.write(data[: cut // 2])
+            if "another" in what:
+                world.later(seconds=OUT_FOR.total_seconds())
+            opened.write(data[cut // 2 : cut])
             world.later(seconds=OUT_FOR.total_seconds())
             opened.write(data[cut:])
         for _ in range(4):
@@ -285,7 +298,10 @@ def test_a_window_of_before_does_not_take_away_a_note_it_never_had(
     _both_stay(world, THEN)
 
 
-def test_a_note_that_was_saved_late_is_not_of_a_window_of_before(tmp_path: Path) -> None:
+@pytest.mark.parametrize("falls", [False, True], ids=["alive", "after a fall"])
+def test_a_note_that_was_saved_late_is_not_of_a_window_of_before(
+    tmp_path: Path, falls: bool
+) -> None:
     """The same, and the note came in the file that was already out."""
     world, _ = _written(tmp_path, 1)
     before = world.text()
@@ -300,6 +316,8 @@ def test_a_note_that_was_saved_late_is_not_of_a_window_of_before(tmp_path: Path)
     assert NOTE in world.text()
     (out,) = [one for one in _left(world) if NOTE in (world.folder / one).read_text("utf-8")]
     _saves(world, out, f"{before}\n- {THEN}\n")
+    if falls:
+        world.restart()
     _both_stay(world, THEN)
 
 
