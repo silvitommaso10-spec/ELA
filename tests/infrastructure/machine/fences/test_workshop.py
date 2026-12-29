@@ -3,9 +3,11 @@ from a table."""
 
 from __future__ import annotations
 
+import asyncio
 import os
 import stat
 from pathlib import Path
+from typing import Any
 
 import pytest
 
@@ -26,6 +28,7 @@ from tests.infrastructure.machine.fences.support import (
     every_place,
     no_fence,
     script,
+    until,
 )
 from tests.machines import POSIX, needs
 
@@ -290,6 +293,41 @@ async def test_what_downloads_runs_with_its_own_world_and_its_own_folders(tmp_pa
     said = ran.stdout.head.decode()
     assert "HTTPS_PROXY" in said and "ELA_" not in said
     assert said.rstrip().endswith(str(made.places.fetching))
+
+
+async def test_two_downloads_are_one_after_the_other(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The end of the first ends whoever is in the fence, and there would be the program the kernel
+    is asked about for the second: measured on macOS, the second did not start."""
+    go = tmp_path / "go"
+    node = script(
+        tmp_path / "bin/node",
+        f'[ "$1" = - ] && exec cat; while [ ! -f "{go}" ]; do sleep 0.01; done',
+    )
+    made, _ = scripted(
+        tmp_path, toolchain=Toolchain(python=None, node=node, npm=tmp_path / "npm-cli.js")
+    )
+    assert made.shop.prepare() is None
+    asked, launcher = list[Any](), type(made.launcher)
+    proved = launcher.proved
+
+    async def proves(*given: Any) -> str | None:
+        asked.append(given)
+        return await proved(*given)
+
+    monkeypatch.setattr(launcher, "proved", proves)
+    mark = made.shop.fetching(9).mark
+    first = asyncio.ensure_future(made.shop.download("npm", ["react"], WayOut(9), NEVER))
+    await until(lambda: made.shop._going[mark] == 1, "the first download")
+    second = asyncio.ensure_future(made.shop.download("npm", ["vue"], WayOut(9), NEVER))
+    for _ in range(10):
+        await asyncio.sleep(0)
+    meanwhile = len(asked)
+    go.touch()
+    ran = await asyncio.gather(first, second)
+    assert [None if one is None else one.code for one in ran] == [0, 0]
+    assert meanwhile == 1, "the first was still going"
 
 
 async def test_a_server_is_started_in_its_fence_and_told_where_to_listen(
