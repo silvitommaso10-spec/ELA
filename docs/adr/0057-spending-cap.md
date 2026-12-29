@@ -21,7 +21,7 @@
   (ADR 0077 §1–§4).
   **Rivista da ADR 0086 (M14.8)** il 2026-12-28: §3 — il modello di default è `claude-sonnet-5-6`, e i modelli, i prezzi, i
   profili e la data del listino sono quelli di ADR 0086 §1.
-  **Rivista da ADR 0091 (M14.1d)** il 2026-12-29: §2, §6, §8, §9 — l'ingresso del caso peggiore è il più piccolo fra la finestra e ciò che la chiamata porta, e la misura per rivederlo è fatta (ADR 0091 §1, §5); il cancello sceglie fra i due, e il nodo confronta il suo più basso (ADR 0091 §6, §9); la domanda e `ela spend` dicono ciò che è in ADR 0091 §9.
+  **Rivista da ADR 0091 (M14.1d)** il 2026-12-29: §2, §6, §8, §9, §10 — l'ingresso del caso peggiore è il più piccolo fra la finestra e ciò che la chiamata porta, e la misura per rivederlo è fatta (ADR 0091 §1, §5); il cancello sceglie fra i due, e il nodo confronta il suo più basso (ADR 0091 §6, §9); la domanda e `ela spend` dicono ciò che è in ADR 0091 §9; una connessione mai fatta chiude la prenotazione a zero (ADR 0091 §11).
 - **Data:** 2026-10-06
 - **Riferimenti spec:** §25, §26, §30, §32, §33, §57, §63, §64
 - **Milestone:** M14.1
@@ -338,6 +338,9 @@ Tool sostituiti:
 | Capability | Classe | Nome | Output | Codici d'errore |
 |---|---|---|---|---|
 | `model.complete` | `ModelCompleteTool` | `model-complete` | `output`, `provider`, `model`, `finish_reason`, `profile`, `skipped`, `workspace` | `arguments.invalid`, `routing.unknown_task_type`, `routing.unknown_provider`, `routing.empty_routes`, `provider.no_output`, `provider.unavailable`, `provider.unknown_model_hint`, `provider.unsupported_parameter`, `provider.authentication_error`, `provider.bad_request`, `provider.unknown_model`, `provider.rejected`, `provider.malformed_response`, `provider.rate_limited`, `provider.server_error`, `provider.unreachable`, `provider.timeout`, `provider.refusal`, `provider.spend_limit` |
+
+*Dal 2026-12-29 (M14.1d) una connessione mai fatta — `ConnectError` e `ConnectTimeout` del trasporto — chiude la prenotazione a zero: niente ha
+lasciato la macchina. Il codice è lo stesso, e non si ritenta (ADR 0091 §11).*
 
 ### 11. Righe riviste
 

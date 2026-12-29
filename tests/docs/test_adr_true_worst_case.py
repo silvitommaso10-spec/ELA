@@ -19,8 +19,9 @@ import pytest
 from ela.domain import WorstCase
 from ela.executive.executor import _refusal
 from ela.executive.spending import worst_said
-from ela.ports import COUNTED_SINCE, WorstCases
+from ela.ports import COUNTED_SINCE, PROVIDER_TIMEOUT, PROVIDER_UNREACHABLE, WorstCases
 from ela.providers.anthropic.counting import FORMS, MARGIN_TOKENS
+from ela.providers.anthropic.errors import NEVER_CONNECTED
 from ela.providers.anthropic.models import HAIKU_5_5, MODELS, OPUS_5_6, SONNET_5_6
 from ela.providers.anthropic.pricing import worst_cost
 from ela.testing.fakes import FakeClock, FakeIdGenerator, FakeTool
@@ -52,7 +53,7 @@ REVISED = {
     "0021-started-protocol-and-model-complete.md": "§12 — un esito in più",
     "0038-work-protocol.md": "§4, §12, §19 — un `refused` che spende",
     "0054-stopped-midway.md": "§4 — la riga `CANCELLED` di un tool che non ha passato il suo punto",
-    "0057-spending-cap.md": "§2, §6, §8, §9 — l'ingresso del caso peggiore è il più piccolo",
+    "0057-spending-cap.md": "§2, §6, §8, §9, §10 — l'ingresso del caso peggiore è il più piccolo",
     "0058-planner.md": "§2 — una pianificazione prenota ciò che porta",
     "0060-guided-browser.md": "§1, §2, §11 — la frase del caso peggiore di una sessione",
     "0061-haiku-5-5.md": "§4 — l'ingresso del caso peggiore è preso dalla richiesta",
@@ -244,6 +245,15 @@ def test_the_two_amounts_are_never_stored_and_never_sent() -> None:
     for package in ("api", "infrastructure"):
         for path in sorted((ROOT / "src" / "ela" / package).rglob("*.py")):
             assert "WorstCases" not in path.read_text(encoding="utf-8"), path
+
+
+def test_the_connection_never_made_is_the_one_the_code_reads() -> None:
+    said = section(11)
+    names = " e ".join(f"`{one.__name__}`" for one in NEVER_CONNECTED)
+
+    assert f"**{names} chiudono la prenotazione a zero**" in said
+    for code in (PROVIDER_UNREACHABLE, PROVIDER_TIMEOUT):
+        assert f"`{code}`" in said
 
 
 def test_its_two_rules_bring_them_to_eighty_four() -> None:

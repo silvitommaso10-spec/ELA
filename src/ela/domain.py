@@ -932,7 +932,8 @@ class ProviderUsage(_DomainModel):
     """Whether the request left this machine (M14.1, ADR 0057; review decision 14).
 
     Written by whoever knows: the adapter says ``False`` for the failures it finds before the
-    network, and a node that refuses to spend beyond what the Core reserved says ``False`` too.
+    network and for a connection never made (M14.1d, ADR 0091 §11), and a node that refuses to
+    spend beyond what the Core reserved says ``False`` too.
     The default is ``True``, so a writer that does not say counts as one that sent (§33): the
     month's ledger reads this fact, never a list of codes.
     """

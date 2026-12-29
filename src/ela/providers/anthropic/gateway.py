@@ -196,7 +196,8 @@ class AnthropicGateway:
         try:
             request = client.build_request("POST", MESSAGES_PATH, content=body, headers=headers)
             response = await client.send(request, stream=True)
-        except httpx.ConnectError:
+        except (httpx.ConnectError, httpx.ConnectTimeout):
+            # No connection was made: nothing left this machine (M14.1d, ADR 0091 §11).
             await client.aclose()
             return _refused(502, "the model's provider could not be reached", sent=False)
         except httpx.HTTPError:

@@ -198,6 +198,18 @@ Il piano cresce con il catalogo: la SPEC, due giorni prima e con le capability d
 **sulla carta**, prima che il primo esito torni a dirlo. **La spesa vera la ferma il limite mensile dell'organizzazione nella console**, il
 secondo tetto di ADR 0057 §1, **se c'è**: ELA non lo legge, e il primo passo della prova della sezione 42 lo fa guardare.
 
+### 11. Una connessione mai fatta non ha speso niente
+
+ADR 0057 §10 tiene il caso peggiore di una chiamata la cui connessione è caduta: può essere arrivata, ed essere stata pagata. **Una
+connessione mai fatta è un'altra cosa**: nessun byte della richiesta ha lasciato la macchina. L'SDK le confonde — `APIConnectionError` per tutte
+e due, `APITimeoutError` anche per il tempo finito mentre si connetteva —, ma l'eccezione del trasporto resta sotto la sua, e quella le
+distingue. **`ConnectError` e `ConnectTimeout` chiudono la prenotazione a zero**, `sent` falso, nel provider e nel gateway. Il codice resta
+`provider.unreachable` o `provider.timeout`, e **niente si ritenta**: chi ha chiesto decide se aspettare la rete.
+
+Se il primo tentativo ha avuto un `429` e il secondo non ha fatto la connessione, la chiamata è partita, ed è costata zero: il `429` è un rifiuto
+prima di eseguire. **Ogni altro errore del trasporto resta com'era**: un errore di lettura, una connessione chiusa dal server, un tempo finito
+dopo la connessione hanno un esito che nessuno sa.
+
 ## Alternative considerate
 
 - **Il conteggio dei token del fornitore**, prima di ogni chiamata: ADR 0057 l'ha rifiutato, e resta rifiutato.
@@ -223,7 +235,7 @@ ADR a cui guardare.
 - **ADR 0021** §12 — un esito in più: il rifiuto di una chiamata che spende, con la `STARTED` e la riga che la chiude (§8).
 - **ADR 0038** §4, §12, §19 — un `refused` che spende ha un risultato nello store; l'ordine è `results.add` → `fail_step` → `DELIVERED`; e la finestra A10 non lascia più una prenotazione aperta (§8).
 - **ADR 0054** §4 — la forma `CANCELLED` di uno step che non ha agito vale anche per un rifiuto in un task vivo, dove lo step fallisce (§8).
-- **ADR 0057** §2, §6, §8, §9 — l'ingresso del caso peggiore è il più piccolo fra la finestra e ciò che la chiamata porta (§1), e la misura per rivederlo è fatta (§5); il cancello sceglie fra i due, e il nodo confronta il suo più basso (§6, §9); la domanda e `ela spend` dicono ciò che è in §9.
+- **ADR 0057** §2, §6, §8, §9, §10 — l'ingresso del caso peggiore è il più piccolo fra la finestra e ciò che la chiamata porta (§1), e la misura per rivederlo è fatta (§5); il cancello sceglie fra i due, e il nodo confronta il suo più basso (§6, §9); la domanda e `ela spend` dicono ciò che è in §9; una connessione mai fatta chiude la prenotazione a zero (§11).
 - **ADR 0058** §2 — una pianificazione prenota ciò che porta: 0,439592 $ con il catalogo del 2026-12-29 (§10).
 - **ADR 0060** §1, §2, §11 — la frase del caso peggiore di una sessione (§9); il minimo sotto cui il costo massimo è rifiutato, e il peso di ogni chiamata sul suo corpo (§7); il risultato porta anche `input_minus_weighed_max` (§7).
 - **ADR 0061** §4 — «Nessun limite preso dalla richiesta»: ora c'è, e la fascia si sceglie su quell'ingresso (§1).

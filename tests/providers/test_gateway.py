@@ -171,9 +171,14 @@ async def test_a_server_error_has_no_known_outcome() -> None:
     assert usage is None
 
 
-async def test_a_call_that_could_not_leave_costs_nothing() -> None:
+@pytest.mark.parametrize("said", [httpx.ConnectError, httpx.ConnectTimeout])
+async def test_a_call_that_could_not_leave_costs_nothing(
+    said: type[httpx.TransportError],
+) -> None:
+    """A connection never made, refused or out of its time (M14.1d, decision 57)."""
+
     def handler(request: httpx.Request) -> httpx.Response:
-        raise httpx.ConnectError("refused", request=request)
+        raise said("refused", request=request)
 
     status, body, usage = await drained(gateway(handler))
 

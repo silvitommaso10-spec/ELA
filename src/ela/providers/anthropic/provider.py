@@ -195,13 +195,17 @@ class AnthropicProvider:
             except anthropic.APIError as exc:
                 failure = classify(exc)
                 if not (failure.retryable and failure.unrun and attempt < attempts):
+                    # The first try never left: nothing was sent. After another one it was, and that
+                    # one was turned down before it ran, or there would be no second.
+                    sent = not (failure.unconnected and attempt == 1)
                     return self._failed(
                         request,
                         failure,
                         model=model.id,
                         started=started,
                         attempts=attempt,
-                        request_bytes=len(exc.request.content),
+                        sent=sent,
+                        request_bytes=len(exc.request.content) if sent else None,
                     )
                 await self._sleep(self._delay(attempt, failure.retry_after))
             else:
@@ -308,10 +312,11 @@ class AnthropicProvider:
     ) -> ProviderResult:
         """A result that carries a failure: no output, real latency, no tokens reported.
 
-        ``sent`` is ``False`` for the failures found before the network. After it, the cost is
-        zero only for a request the API turned down before running it; for the others it is
-        ``None``, because nobody knows (ADR 0057, revising ADR 0020 §9). ``request_bytes`` is the
-        body the failed request carried, and ``None`` before the network (M14.6).
+        ``sent`` is ``False`` for the failures found before the network, and for a call whose
+        connection was never made (M14.1d, ADR 0091 §11). After it, the cost is zero only for a
+        request the API turned down before running it, or whose last try never left; for the
+        others it is ``None``, because nobody knows (ADR 0057, revising ADR 0020 §9).
+        ``request_bytes`` is the body the failed request carried, and ``None`` if none left (M14.6).
         """
         return ProviderResult(
             id=ProviderResultId(self._ids.new_uuid()),
@@ -327,7 +332,7 @@ class AnthropicProvider:
                 cached_input_tokens=None,
                 started=started,
                 sent=sent,
-                known=not sent or failure.unrun,
+                known=not sent or failure.unrun or failure.unconnected,
                 request_bytes=request_bytes,
             ),
             error=self._error(failure, model=model, attempts=attempts),
