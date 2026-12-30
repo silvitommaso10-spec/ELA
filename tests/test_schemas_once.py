@@ -111,6 +111,21 @@ def test_what_the_memory_does_not_read_goes_to_the_real_validator_every_time(
     assert schemas_once.accepted == set()
 
 
+def test_a_class_with_a_metaschema_of_its_own_is_not_answered_by_this_memory(
+    looked_at: list[str],
+) -> None:
+    """It inherits ``check_schema``, and what it refuses this one has already accepted."""
+    with pytest.warns(DeprecationWarning, match="Subclassing validator classes"):
+
+        class Titled(Draft202012Validator):
+            META_SCHEMA = {"required": ["title"]}
+
+    Draft202012Validator.check_schema({"type": "string"})
+    assert schemas_once.accepted == {repr({"type": "string"})}
+    with pytest.raises(SchemaError, match="'title' is a required property"):
+        Titled.check_schema({"type": "string"})
+
+
 def test_a_refused_specification_keeps_its_class_its_message_and_its_cause() -> None:
     """Asked of ``check_capability``, whole, as the catalogue asks it."""
     broken = CAPABILITY_SPEC.model_copy(update={"input_schema": BROKEN})

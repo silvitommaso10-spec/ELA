@@ -130,10 +130,12 @@ def the_way_to_ela(root: Path, path: Path) -> str | None:
 
 
 def with_the_mark(root: Path) -> list[Path]:
+    """The modules of ``tests`` that name the mark: only one whose text holds the word is parsed."""
+    texts = {
+        path: path.read_text(encoding="utf-8") for path in sorted((root / "tests").rglob("*.py"))
+    }
     return [
-        path
-        for path in sorted((root / "tests").rglob("*.py"))
-        if names_the_mark(ast.parse(path.read_text(encoding="utf-8")))
+        path for path, text in texts.items() if MARK in text and names_the_mark(ast.parse(text))
     ]
 
 
