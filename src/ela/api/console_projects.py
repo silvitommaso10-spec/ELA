@@ -282,6 +282,7 @@ def _to_the_whole(found: ProjectDetail) -> pages.Markup:
         id=found.id,
         commit=there.approve,
         said=project_words.YES_TO_THE_WHOLE.format(commit=there.approve[:12]),
+        words=parts.lines_of(HERE, project_words.to_be_written(there)),
         checks=project_words.checks_said(there),
         **parts.names_there(HERE, there),
     )

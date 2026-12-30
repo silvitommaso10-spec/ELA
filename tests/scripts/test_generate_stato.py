@@ -78,6 +78,35 @@ def test_a_milestone_without_a_state_is_refused(tmp_path: Path, generate_stato: 
         generate_stato.milestones(tmp_path)
 
 
+@pytest.mark.parametrize(
+    "line",
+    ["In corso", "In corso** dal 2026-12-28, senza la prova sul PC**", "In corso**, e **poi"],
+)
+def test_a_state_of_two_words_is_read_whole(
+    tmp_path: Path, generate_stato: ModuleType, line: str
+) -> None:
+    """The template has always offered «In corso», and M13.11 is the first to enter ``main`` with
+    it: the table would have said «In» (decision 374, 2026-12-28)."""
+    milestone(tmp_path, "M13.11", state=line)
+    write(tmp_path / "docs" / "CHANGELOG.md", "### Fase 13 — Il permesso\n")
+
+    found = generate_stato.milestones(tmp_path)
+
+    assert [entry.state for entry in found] == ["In corso"]
+    assert "| 13 — Il permesso | `M13.11` | In corso | titolo di M13.11 |" in (
+        generate_stato.render_milestones(found, generate_stato.phase_names(tmp_path))
+    )
+
+
+def test_a_state_nobody_declared_is_not_taken_for_the_one_of_two_words(
+    tmp_path: Path, generate_stato: ModuleType
+) -> None:
+    """«In corsa» is no state: read as the one word it was, and the changelog refuses it."""
+    milestone(tmp_path, "M1.1", state="In corsa")
+
+    assert [entry.state for entry in generate_stato.milestones(tmp_path)] == ["In"]
+
+
 def test_a_phase_the_changelog_has_not_named_is_shown_as_such(
     tmp_path: Path, generate_stato: ModuleType
 ) -> None:

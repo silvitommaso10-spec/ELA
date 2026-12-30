@@ -14,7 +14,7 @@ from decimal import Decimal
 from pathlib import Path
 
 from ela.executive.planner import PLANNER_CODES, PLANNING_OUTPUT_TOKENS
-from ela.providers.anthropic.models import MODELS, OPUS_5_5
+from ela.providers.anthropic.models import MODELS, OPUS_5_6
 from ela.providers.anthropic.pricing import worst_cost
 from tests.contracts.protocols import port_protocols
 from tests.docs.guided_ports import (
@@ -142,7 +142,7 @@ def test_the_worst_case_it_writes_is_the_one_the_price_table_gives() -> None:
     """Decision 14: 16384 output tokens, and the worst case worked out by the function of the gate,
     not by hand — the figure the guide's margin is built from."""
     (written,) = WORST_ROW.findall(adr_text())
-    computed = worst_cost(MODELS[OPUS_5_5], output_tokens=PLANNING_OUTPUT_TOKENS)
+    computed = worst_cost(MODELS[OPUS_5_6], output_tokens=PLANNING_OUTPUT_TOKENS)
 
     assert Decimal(written.replace(",", ".")) == computed == Decimal("4.262144")
     assert f'`{{"max_output_tokens": {PLANNING_OUTPUT_TOKENS}}}`' in adr_text()

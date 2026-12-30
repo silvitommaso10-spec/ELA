@@ -288,7 +288,7 @@ async def test_it_asks_for_consent_because_the_capability_does(
         approval = (await world.client.get("/approvals")).json()[0]
         assert approval["capability_id"] == plan["steps"][0]["required_capabilities"][0]
         assert approval["worst_case"] == (
-            "4.065536 USD, claude-opus-5-5, up to 995904 tokens in and 4096 out"
+            "4.065536 USD, claude-opus-5-6, up to 995904 tokens in and 4096 out"
         )
         month = month_of(datetime.now(UTC)).label
         assert approval["left"] == f"5 of 5 USD left in {month}"
@@ -297,10 +297,10 @@ async def test_it_asks_for_consent_because_the_capability_does(
 @pytest.mark.parametrize(
     ("name", "worst"),
     [
-        ("ask-model.json", "4.065536 USD, claude-opus-5-5, up to 995904 tokens in and 4096 out"),
+        ("ask-model.json", "4.065536 USD, claude-opus-5-6, up to 995904 tokens in and 4096 out"),
         (
             "ask-model-balanced.json",
-            "2.032768 USD, claude-sonnet-5-5, up to 995904 tokens in and 4096 out",
+            "2.032768 USD, claude-sonnet-5-6, up to 995904 tokens in and 4096 out",
         ),
         (
             "ask-model-routine.json",

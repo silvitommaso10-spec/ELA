@@ -615,6 +615,7 @@ def _pages() -> PageRoom:
         ends=lambda task: asyncio.Event(),
         stopping=asyncio.Event(),
         clock=FakeClock(),
+        authorization_ttl=timedelta(hours=1),
     )
 
 
@@ -689,6 +690,7 @@ def _project_room() -> ProjectRoom:
         ground=solid,
         bell=FakeBell(),
         seen=UserSeen(),
+        authorization_ttl=timedelta(hours=1),
     )
 
 

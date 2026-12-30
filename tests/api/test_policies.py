@@ -31,7 +31,7 @@ from ela.permissions import (
     production_catalogue,
 )
 from ela.ports import NotFoundError
-from ela.providers.anthropic.models import HAIKU_5_5, SONNET_5_5
+from ela.providers.anthropic.models import HAIKU_5_5, SONNET_5_6
 from tests.api.guided import (
     MAX_COST,
     Guided,
@@ -257,7 +257,7 @@ async def test_a_confirmation_that_names_another_model_than_the_prospect_is_refu
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
     async with guided(monkeypatch, tmp_path, Script([])) as g:
-        made = await g.client.post("/policies", json={**POLICY, "model": "claude-sonnet-5-5"})
+        made = await g.client.post("/policies", json={**POLICY, "model": "claude-sonnet-5-6"})
 
     assert made.status_code == 409, made.text
     assert made.json()["error"]["code"] == "policy.preview_changed"
@@ -268,12 +268,12 @@ async def test_a_route_that_reads_another_model_than_the_declaration_would_not_s
 ) -> None:
     """Decision 16: the declaration names the model of the default route, and a prospect that
     answers with another — a provider chosen now — gives birth to no policy. Built with a catalogue
-    that declares Sonnet 5.5 over a route that reads Haiku 5.5."""
+    that declares Sonnet 5.6 over a route that reads Haiku 5.5."""
     async with guided(monkeypatch, tmp_path, Script([])) as g:
         sites = g.ela.capabilities.get(CapabilityId("browser.guided")).scope
         other = dataclasses.replace(
             g.ela,
-            capabilities=production_catalogue(sites=sites, guided_model=SONNET_5_5),
+            capabilities=production_catalogue(sites=sites, guided_model=SONNET_5_6),
         )
         async with AsyncClient(
             transport=ASGITransport(app=create_app(other)), base_url=BASE, headers=AUTHORIZED
@@ -287,7 +287,7 @@ async def test_a_route_that_reads_another_model_than_the_declaration_would_not_s
     assert preview.status_code == 422, preview.text
     error = preview.json()["error"]
     assert error["code"] == "policy.would_not_start"
-    assert f"names {SONNET_5_5}, and the route now reads {HAIKU_5_5}" in error["message"]
+    assert f"names {SONNET_5_6}, and the route now reads {HAIKU_5_5}" in error["message"]
     assert listed == []
 
 

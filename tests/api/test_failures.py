@@ -19,9 +19,10 @@ open it, and :data:`DECLARED` is what keeps the census closed.
 
 M12.2 briefly had two more, and neither survived review. The cap of a renewal turned out to be
 reachable with **settings a test chooses** rather than an hour of real seconds (below); and
-``AssignmentRefusedError`` left ``FAILURES`` altogether — a refusal raised inside the walk, which no
-request can produce, is a mapping nothing can walk through. A declared row is an open door until a
-test goes through it.
+``AssignmentRefusedError`` left ``FAILURES`` altogether — a refusal raised inside the walk, which
+since M4.3b one ``run`` can produce, when the hour of a yes ends between its spend and the offer to
+a node: declared in ADR 0090 §4, a 500 with nothing done, and no row. A declared row is an open door
+until a test goes through it.
 """
 
 from __future__ import annotations
@@ -479,7 +480,7 @@ async def a_policy_that_could_not_pay_one_call(live: Live) -> Response:
 
 async def a_confirmation_that_names_another_model(live: Live) -> Response:
     async with a_guided_ela() as g:
-        return await g.client.post("/policies", json={**POLICY, "model": "claude-sonnet-5-5"})
+        return await g.client.post("/policies", json={**POLICY, "model": "claude-sonnet-5-6"})
 
 
 async def a_revocation_of_a_policy_that_expired(live: Live) -> Response:

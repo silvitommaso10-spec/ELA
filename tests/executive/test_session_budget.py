@@ -133,7 +133,7 @@ def test_exactly_the_session_s_tools_pass_in_any_order() -> None:
 @pytest.mark.parametrize(
     ("update", "code"),
     [
-        ({"model": "claude-opus-5-5"}, BudgetCode.MODEL),
+        ({"model": "claude-opus-5-6"}, BudgetCode.MODEL),
         ({"model": None}, BudgetCode.MODEL),
         ({"max_tokens": 101}, BudgetCode.MAX_TOKENS),
         ({"max_tokens": None}, BudgetCode.MAX_TOKENS),

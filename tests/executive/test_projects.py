@@ -39,6 +39,7 @@ from ela.domain import (
     TaskState,
 )
 from ela.executive.moves import FINE, TRIES, Needed, NeedsUser, Over, Rest, Wait
+from ela.executive.notices import put_off
 from ela.executive.projects import LOOK_AGAIN, RECORDS_KEPT
 from ela.executive.standing import ProjectStanding, Unreadable
 from ela.permissions.capabilities import PROJECT_CHECK, PROJECT_PLAN, PROJECT_WORK
@@ -359,6 +360,26 @@ async def test_a_question_of_ela_s_with_no_fact_is_asked_again_as_the_same_one()
     assert (asked.id, asked.cause) == (lost.id, QuestionCause.LOOK)
     await this.answer(FINE)
     assert (await this.room.standing(project)).move == Over(Rest.DONE)
+
+
+async def test_where_a_project_stands_is_one_moment_of_it_though_a_fact_comes_meanwhile() -> None:
+    """What it waits for and what happened to it were two reads, and between them ELA could stop
+    and ask: the page of the project was then an error (the dry run of 2026-12-27)."""
+    this = rig(planned(), done(), judged(), done("second"), judged())
+    project = await this.agreed()
+    now = await this.projects.events(project)
+    (stopped,) = [at for at, one in enumerate(now) if isinstance(one.fact, StageStopped)]
+    late = [now[:stopped]]
+
+    async def events(one: ProjectId) -> tuple[ProjectEvent, ...]:
+        return late.pop() if late else now
+
+    this.projects.events = events  # type: ignore[method-assign]
+    before = await this.room.standing(project)
+    assert before.events == now[:stopped] and before.move != NeedsUser(Needed.ANSWER)
+    assert put_off(before) is None
+    after = await this.room.standing(project)
+    assert after.events == now and after.move == NeedsUser(Needed.ANSWER)
 
 
 async def test_a_change_ends_the_work_that_goes_and_makes_a_new_plan() -> None:

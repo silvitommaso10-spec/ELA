@@ -12,7 +12,7 @@ from __future__ import annotations
 
 import re
 from collections.abc import Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import datetime, timedelta, timezone
 from typing import Final
 
@@ -45,8 +45,8 @@ from ela.domain import (
     StageStopped,
     visible,
 )
-from ela.executive.moves import Needed, NeedsUser, Over, Rest, Wait, plan_of, stages_closed, waiting
-from ela.executive.standing import ProjectStanding, on_the_phone, windows_of
+from ela.executive.moves import Needed, Over, Rest, Wait, plan_of, stages_closed, waiting
+from ela.executive.standing import ProjectStanding, needed_of, on_the_phone, windows_of
 from ela.ports import (
     GITHUB_BUSY,
     LIMITS_REACHED,
@@ -171,25 +171,28 @@ def to_tell(standing: ProjectStanding, *, bell: bool = True) -> tuple[Notice, ..
 
 
 def _of_now(standing: ProjectStanding) -> Notice | None:
-    """What it waits for. While a leg goes nothing is said yet: a session that asked still works."""
-    move, events = standing.move, standing.events
+    """What it waits for. While a leg goes nothing is said yet: a session that asked still works.
+    **With the user's yes in hand it does not wait for them** (decision 215): what holds the work is
+    told as every other wait of the Mac, and when the yes is over it is the question that comes back
+    that calls them."""
+    move, events, needed = standing.move, standing.events, needed_of(standing)
     if standing.going is not None:
         return None
-    if isinstance(move, NeedsUser):
+    if needed is Needed.ANSWER:
         asked = waiting(events, standing.questions)
-        if move.what is Needed.ANSWER:
-            return _that_stopped(
-                events, _OF_A_CAUSE.get(asked[0].cause, NoticeWhat.QUESTION), asked
-            )
-        if move.what is Needed.SENDING:
-            return _that_is_asked(events)
-        return _that_stopped(events, _OF_A_NEED[move.what])
+        return _that_stopped(events, _OF_A_CAUSE.get(asked[0].cause, NoticeWhat.QUESTION), asked)
+    if needed is Needed.SENDING:
+        return _that_is_asked(events)
+    if needed is not None:
+        return _that_stopped(events, _OF_A_NEED[needed])
     code = move.code if isinstance(move, Wait) else None
     if standing.held is not None and not isinstance(move, Over):
         code = standing.held.code
     if code is None:
         return None
-    return _that_holds(events, code)
+    holds = _that_holds(events, code)
+    yes = None if standing.sending is None else standing.sending.yes
+    return holds if yes is None else replace(holds, since=yes.given)
 
 
 def _that_stopped(

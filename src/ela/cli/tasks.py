@@ -292,7 +292,7 @@ def page_words(page: dict[str, Any] | None) -> str | None:
 
 
 def author_words(author: dict[str, Any] | None) -> str | None:
-    """Who wrote the plan, as a line: ``MODEL claude-opus-5-5 (result …)`` for the model."""
+    """Who wrote the plan, as a line: ``MODEL claude-opus-5-6 (result …)`` for the model."""
     if author is None:
         return None
     if author["by"] != "MODEL":

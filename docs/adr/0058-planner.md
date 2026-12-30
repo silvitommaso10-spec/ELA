@@ -8,6 +8,8 @@
   **Riletta da ADR 0060 (M14.3)** il 2026-10-09: i fatti di `browser.read` di §9 si riscrivono per il modello che legge
   la pagina, e la regola 62 ha una terza porta, la stanza delle sessioni guidate (ADR 0060 §4, §9).
   **Rivista da ADR 0084 (M14.7)** il 2026-12-26: §5 e §6 — la regola 62 ha una quarta porta, la stanza dei progetti, e un piano un autore in più, `ROOM` (ADR 0084 §6).
+  **Rivista da ADR 0086 (M14.8)** il 2026-12-28: §2 — la rotta `planning` è di Opus 5.6, e il caso peggiore di una
+  pianificazione è lo stesso, 4,262144 $ (ADR 0086 §1, §2).
 - **Data:** 2026-10-07
 - **Riferimenti spec:** §12, §13, §14, §25, §27, §33, §44, §57, §63
 - **Milestone:** M14.2
@@ -115,6 +117,8 @@ dell'adapter sugli argomenti che il Planner scrive (`tests/executive/test_planne
 | Opus 5.5 | 4,262144 $ |
 
 cioè `(1 000 000 − 16 384) × 4 $ + 16 384 × 20 $` per milione di token.
+
+*Dal 2026-12-28 (M14.8, ADR 0086 §1 e §2) la rotta `planning` è di Opus 5.6: anche lui pensa sempre, e la cifra è la stessa.*
 
 **Il contesto resta fuori** (decisione 7, §44): **il secondo consumatore di ADR 0032 §1 non è consegnato**. La regola
 39 vieta che uno snapshot entri in un `AuditEvent` o in una `ProviderRequest` per nome di tipo, e un Planner che mettesse

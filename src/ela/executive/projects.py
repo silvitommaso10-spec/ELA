@@ -97,9 +97,11 @@ from ela.executive.runner import TaskRunner
 from ela.executive.sending import ProjectSender, WhereItGoes, not_there
 from ela.executive.standing import (
     ProjectStanding,
+    SendingQuestion,
     Unreadable,
     Waiting,
     passed_last,
+    sending_question,
     whole_to_approve,
 )
 from ela.permissions.capabilities import (
@@ -212,12 +214,15 @@ class ProjectRoom:
         ground: Ground,
         bell: Bell,
         seen: UserSeen,
+        authorization_ttl: timedelta,
         sleep: Callable[[float], Awaitable[None]] = asyncio.sleep,
         ticks: Callable[[], float] = time.monotonic,
         stopping: asyncio.Event | None = None,
     ) -> None:
         """``stopping`` is the stop of the whole ELA: from there nothing begins any more, though
-        :meth:`stopped` comes later."""
+        :meth:`stopped` comes later. ``authorization_ttl`` is how long a yes lasts from its answer,
+        **the executor's own**, as for the room of the pages: it has no default, because one that
+        was not handed over would say another hour than the one the yes is over at."""
         self._stopping = asyncio.Event() if stopping is None else stopping
         self._over = False
         self._sessions = sessions
@@ -231,6 +236,7 @@ class ProjectRoom:
         self._ids = ids
         self._running = running
         self._ground = ground
+        self._authorization_ttl = authorization_ttl
         self._sleep = sleep
         self._runner: TaskRunner | None = None
         self._verifiers: VerifierRegistryPort | None = None
@@ -563,7 +569,9 @@ class ProjectRoom:
             return Unreadable(project, error.why)
 
     async def standing(self, project_id: ProjectId) -> ProjectStanding:
-        """Where a project stands now."""
+        """Where a project stands now: **one moment of it**. What comes next is worked out from the
+        very facts and questions that are handed over, never from a second reading: ELA may stop
+        and ask in between. The facts are read first, because a question is there before its."""
         project = await self._projects.get(project_id)
         events = await self._facts(project_id)
         questions = await self._questions_of(project_id)
@@ -576,10 +584,22 @@ class ProjectRoom:
             project,
             events,
             questions,
-            await self._next(project_id),
+            await self._move(events, questions),
             going[-1] if going and project_id in self._going else None,
             _ALIVE if project_id in self._alive else self._held.get(project_id),
+            await self._sending(events),
         )
+
+    async def _sending(self, events: Sequence[ProjectEvent]) -> SendingQuestion | None:
+        """The question of what would go to GitHub as it stands now: read of its approval and of the
+        task that asks, which may be over (decision 215)."""
+        asked = sending_asked(events)
+        if asked is None:
+            return None
+        waits = (await self._repository.get(asked.task_id)).state is TaskState.WAITING_APPROVAL
+        question = (await self._approvals.for_task(asked.task_id))[-1]
+        now, lasts = self._clock.now(), self._authorization_ttl
+        return sending_question(question, waits=waits, now=now, lasts=lasts)
 
     async def waiting(self) -> Waiting:
         """The questions that wait for the user, of every project, the oldest first, and the hour
@@ -743,7 +763,8 @@ class ProjectRoom:
             if wrong is not None:
                 self._holds(project.id, wrong)
                 return False
-            self._held.pop(project.id, None)
+            if move != NeedsUser(Needed.SENDING):  # what holds a yes is known when it is read
+                self._held.pop(project.id, None)
             if isinstance(move, AskUser):
                 await self._legs.ask(project, move, await self._model(project.id))
             elif isinstance(move, Wait):
@@ -772,13 +793,14 @@ class ProjectRoom:
         self._wait(project_id, self._clock.now() + LOOK_AGAIN)
 
     async def _next(self, project_id: ProjectId, *, asked: bool = True) -> Move:
-        return next_move(
-            await self._facts(project_id),
-            await self._questions_of(project_id),
-            now=self._clock.now(),
-            login_at=await self._sessions.login_at(),
-            asked=asked,
-        )
+        events = await self._facts(project_id)
+        return await self._move(events, await self._questions_of(project_id), asked=asked)
+
+    async def _move(
+        self, events: Sequence[ProjectEvent], questions: Sequence[Question], *, asked: bool = True
+    ) -> Move:
+        login_at = await self._sessions.login_at()
+        return next_move(events, questions, now=self._clock.now(), login_at=login_at, asked=asked)
 
     async def _model(self, project_id: ProjectId) -> str:
         """The model the user chose last."""
@@ -837,22 +859,36 @@ class ProjectRoom:
     async def _asks(
         self, project: Project, move: Leg, task: TaskId, before: tuple[ProjectEvent, ...]
     ) -> bool:
-        """The leg waits for the user's yes: a fact names its task, once. **What they said while it
-        was being asked may have taken its reason away**: then the question goes with it."""
+        """The leg waits for the user's yes, and a fact says so. **What they said while it was being
+        asked may have taken its reason away**: then the question goes with it."""
         self._asked[task] = project.id
         events = await self._facts(project.id)
         if over_with(events[len(before) :]):
             await self._taken_back(task, _TAKEN_AWAY)
             return True
-        waits = sending_asked(events)
-        if waits is None or waits.task_id != task:
-            fact = SendingAsked(trade=move.trade, task_id=task)
-            await self._legs.note(project.id, fact, task_id=str(task), trade=move.trade.value)
+        question = (await self._approvals.for_task(task))[-1]
+        await self._says_it_asks(project.id, move.trade, question, sending_asked(events))
         if await self._next(project.id) != NeedsUser(Needed.SENDING):
             await self._taken_back(task, _TAKEN_AWAY)
             return True
         self._wait(project.id, self._clock.now() + LOOK_AGAIN)
         return False
+
+    async def _says_it_asks(
+        self, project_id: ProjectId, trade: LegTrade, question: Approval, said: SendingAsked | None
+    ) -> None:
+        """**One question, one fact, one notice**, however many times it is looked at (decision
+        187): the fact names the question, because the same task may ask again."""
+        if said is not None and said.approval_id == question.id:
+            return
+        fact = SendingAsked(trade=trade, task_id=question.task_id, approval_id=question.id)
+        await self._legs.note(
+            project_id,
+            fact,
+            task_id=str(question.task_id),
+            approval_id=str(question.id),
+            trade=trade.value,
+        )
 
     async def _answered(self, project: Project) -> bool:
         """What became of the question about GitHub: a yes is walked, a no is a fact, and one that
@@ -875,6 +911,7 @@ class ProjectRoom:
         if task.state is TaskState.WAITING_APPROVAL:
             now, until = self._clock.now(), answers[-1].expires_at
             if until is None or until > now:
+                await self._says_it_asks(project.id, move.trade, answers[-1], asked)
                 self._wait(project.id, now + LOOK_AGAIN)
                 return False
             await self._legs.never_began(project, move, _UNANSWERED)
@@ -884,16 +921,19 @@ class ProjectRoom:
             self._refused[project.id] = _UNANSWERED
         elif task.state is TaskState.CANCELLED:
             self._asked.pop(task.id, None)
+            self._held.pop(project.id, None)
             await self._halted(project.id)  # they stopped it, and that is a stop of the project
             return False
         elif task.state not in TERMINAL_STATES:
             if task.id in self._running:  # somebody walks it from another place
+                self._held.pop(project.id, None)
                 self._wait(project.id, self._clock.now() + LOOK_AGAIN)
                 return False
             wrong = await self._cannot(project.id, move)
             if wrong is not None:
                 self._holds(project.id, wrong)
                 return False
+            self._held.pop(project.id, None)
             return await self._through(project, move, task.id, events)
         self._asked.pop(task.id, None)
         said_no = [one for one in answers if one.status is ApprovalStatus.REJECTED]

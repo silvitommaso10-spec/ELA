@@ -29,6 +29,7 @@ from ela.ports import (
     VaultTimeout,
 )
 from ela.testing.fakes import FakeClock, FakeVault, FakeVaultEntry
+from tests.awaited import ended, first, much_later
 
 SITE = "posta.example"
 ADDRESS = "https://posta.example"
@@ -797,11 +798,15 @@ async def test_the_hour_is_the_clock_s_and_not_the_loop_s(tmp_path: Path) -> Non
 
 @pytest.mark.parametrize("closer", ["the keeper, at its time", "a command"])
 async def test_whatever_arrives_while_the_vault_is_closing_waits_for_the_closing_to_be_over(
-    tmp_path: Path, closer: str
+    tmp_path: Path, closer: str, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """One thing at a time at the door. A closing has begun — the vault is being asked to lock,
     and until it answers its adapter still holds the key —: a use that arrives now waits, and
-    finds the vault closed; the state is not said halfway; and a new key is taken only after."""
+    finds the vault closed; the state is not said halfway; and a new key is taken only after.
+
+    What is awaited is that the four **have come to the door**, or have gone in without it: the
+    first thing the door does for who is inside is to look at its program. An hour later they are
+    still there."""
     hour = Hour()
     vault = FakeVault([MARIO], state=VAULT_LOCKED)
     made = await door(vault, program(tmp_path), wait=hour)
@@ -815,25 +820,44 @@ async def test_whatever_arrives_while_the_vault_is_closing_waits_for_the_closing
         await lock()
 
     vault.lock = a_lock_that_takes_its_time  # type: ignore[method-assign]
-    if closer == "a command":
-        closing = asyncio.ensure_future(made.close(TOMMASO))
-    else:
+    closing = [asyncio.ensure_future(made.close(TOMMASO))] if closer == "a command" else []
+    if not closing:
         hour.passes(timedelta(hours=1))
-    await locking.wait()
+    await first(locking.wait(), "the vault began to lock", *closing)
 
+    came, all_came = list[Any](), asyncio.Event()
+    inside: list[Any] = []
+    acquire, look = made._busy.acquire, made._problem
+
+    def one_more(where: list[Any]) -> None:
+        where.append(asyncio.current_task())
+        if len({*came, *inside}) == 4:
+            all_came.set()
+
+    async def arrives() -> bool:
+        one_more(came)
+        return bool(await acquire())
+
+    async def goes_in() -> Any:
+        if not release.is_set():
+            one_more(inside)
+        return await look()
+
+    monkeypatch.setattr(made._busy, "acquire", arrives)
+    monkeypatch.setattr(made, "_problem", goes_in)
     using = asyncio.ensure_future(made.find(SITE))
     taking = asyncio.ensure_future(made.take(SITE, MARIO.id))
     asking = asyncio.ensure_future(made.state())
     opening = asyncio.ensure_future(made.open(Secret(KEY)))
-    # A wait of the clock, and not an event: what is asserted is that nothing happens. The door
-    # looks at its program in a thread before anything else, so a use that did not wait would
-    # need that thread's time to show itself. A machine slower than this could hide such a
-    # defect here; it cannot make a door that waits fail.
-    await asyncio.sleep(0.2)
-    waiting = (using, taking, asking, opening)
-    assert not any(one.done() for one in waiting), "they wait at the door"
-
-    release.set()
+    waiting = [using, taking, asking, opening]
+    try:
+        await first(all_came.wait(), "the four came to the door", *waiting)
+        await much_later()
+        assert inside == [] and came == waiting, "they wait at the door"
+        assert not any(one.done() for one in waiting)
+    finally:
+        release.set()
+        await ended("the closing, or one of the four at the door", *closing, *waiting)
 
     assert code_of(await using) == "vault.locked"
     assert code_of(await taking) == "vault.locked"
@@ -842,8 +866,7 @@ async def test_whatever_arrives_while_the_vault_is_closing_waits_for_the_closing
         "and the key handed meanwhile is taken after, for an hour of its own"
     )
     assert made.forgets_at is not None
-    if closer == "a command":
-        assert await closing is None
+    assert [await one for one in closing] == [None for _ in closing]
 
 
 async def test_at_its_time_with_a_program_that_changed_the_keeper_forgets_and_runs_nothing(

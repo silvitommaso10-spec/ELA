@@ -7,7 +7,7 @@ import asyncio
 from collections.abc import Sequence
 from dataclasses import replace
 from datetime import timedelta
-from typing import Any
+from typing import Any, Final
 
 import pytest
 
@@ -451,6 +451,52 @@ async def test_a_pull_request_is_opened_into_the_main_branch_with_ela_s_words() 
     assert "Una pagina" not in body and "Il conto" not in body
 
 
+HOUR: Final = "[ora e giorno in cui ELA lo scrive]"
+OVER: Final = (*OPEN, *pulled(6, opened=False, ready=True))
+FINISHED: Final = "Il lavoro di ELA su un progetto"
+
+
+@pytest.mark.parametrize(
+    ("facts", "title", "ready", "says"),
+    [
+        (SENT, None, False, "opens a pull request"),
+        (OPEN, f"{IN_PROGRESS}{FINISHED}", True, "takes «[in lavoro]» away"),
+        (OVER, FINISHED, False, "writes «[in lavoro]»"),
+    ],
+    ids=["it opens it", "it says it is over", "it says it goes on"],
+)
+async def test_the_question_says_the_title_and_the_text_that_go_out(
+    facts: tuple[ProjectFact, ...], title: str | None, ready: bool, says: str
+) -> None:
+    """Whoever says yes reads all of what ELA writes there (answer 222): the very words, and the
+    hour is the one thing that is told and not said. They are part of what the yes is to."""
+    desk = Desk(*facts).there("a")
+    if title is not None:
+        desk.host.pulls = [RemotePull(7, True, title, commit("a"))]
+    move = pull(ready=ready)
+    seen = await desk.look(move)
+    assert isinstance(seen, Sending) and seen.does.startswith(says)
+    desk.clock.advance(timedelta(minutes=61))  # they thought about it, and it is the same yes
+    done = await desk.do(move, seen.bound())
+    assert isinstance(done, PullRequestSet), done
+    (written, body), at = desk.host.words[done.pull_request], desk.clock.now()
+    asked = body.replace(f"{at:%H:%M} UTC del {at:%d/%m/%Y}", HOUR)
+    assert asked != body and HOUR in seen.does
+    assert f"The title will be «{written}», and the text: {' '.join(asked.split())}" in seen.does
+    assert ("fino al commit aaaaaaaaaaaa." in body) is ready
+    assert "\n" not in seen.does
+
+
+async def test_a_yes_to_other_words_is_no_yes_to_these() -> None:
+    """The plan grew meanwhile: the text would say another number of stages."""
+    desk = Desk(*SENT).there("a")
+    seen = await desk.look(pull())
+    assert isinstance(seen, Sending) and "Tappe finite: 1 di 2" in seen.does
+    said = {**seen.bound(), "does": seen.does.replace("1 di 2", "1 di 3")}
+    no(await desk.do(pull(), said), SENDING_CHANGED)
+    assert desk.host.did == []
+
+
 async def test_the_name_of_the_main_branch_is_shown_and_does_nothing() -> None:
     desk = Desk(*SENT).there("a")
     desk.host.default = "ma\u202ein\n"
@@ -470,6 +516,7 @@ async def test_one_of_somebody_else_is_told_and_left_as_it_is() -> None:
     desk.host.pulls = [theirs]
     seen = await desk.look(pull())
     assert isinstance(seen, Sending) and "somebody else opened" in seen.does
+    assert "The title will be" not in seen.does
     found = await desk.agreed(pull())
     assert (found.pull_request, found.by_ela, found.opened, found.open) == (4, False, False, True)
     assert desk.host.did == []
@@ -522,6 +569,7 @@ async def test_one_that_was_closed_is_not_opened_again_nor_written() -> None:
     desk.host.pulls = [RemotePull(7, False, "t", commit("a"))]
     seen = await desk.look(pull(ready=True))
     assert isinstance(seen, Sending) and "is not open any more" in seen.does
+    assert "The title will be" not in seen.does
     found = await desk.agreed(pull(ready=True))
     assert not found.open and found.pull_request == 7 and desk.host.did == []
     desk.host.pulls = []

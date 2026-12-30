@@ -31,10 +31,11 @@ import asyncio
 import socket
 import threading
 import time
-from collections.abc import AsyncIterator
+from collections.abc import AsyncIterator, Awaitable, Callable
 from email.utils import formatdate
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
+from typing import Any
 from urllib.parse import parse_qs
 
 import pytest
@@ -43,6 +44,7 @@ from playwright.async_api import async_playwright
 from ela.infrastructure.machine.account import AccountChrome
 from ela.ports import Secret
 from ela.testing.fakes import FakeStop
+from tests.awaited import ended, first, much_later
 from tests.infrastructure.machine import test_account_browser as account
 from tests.infrastructure.machine.test_account_browser import chrome, everywhere
 
@@ -276,7 +278,10 @@ async def test_the_browser_says_where_a_login_ended_and_the_status_of_its_docume
 
 
 async def test_a_page_that_is_still_arriving_is_waited_for_before_it_is_asked_about(
-    profile: Path, served: list[account.Site], launched: list[AccountChrome]
+    profile: Path,
+    served: list[account.Site],
+    launched: list[AccountChrome],
+    monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     """A site that sends a refused login **back to its form with a redirect**: the page after a
     redirect is asked for by the browser itself, and its address is the page's as soon as its
@@ -285,7 +290,9 @@ async def test_a_page_that_is_still_arriving_is_waited_for_before_it_is_asked_ab
     for is the document: an event of the page, not a time.
 
     **The instant is built**: the site holds the second half of the page until the test lets it
-    go, and the test first reads that the field is not there."""
+    go; the test first reads that the field is not there, then that ELA has begun to wait for the
+    page — for the navigation of its click, or for the document —, and lets the rest go **an hour
+    later**, when an ELA that waited for a time of its own has given up (M9.8)."""
     web = login_site(served, back=True)
     browser = chrome(profile)
     launched.append(browser)
@@ -295,8 +302,35 @@ async def test_a_page_that_is_still_arriving_is_waited_for_before_it_is_asked_ab
     await browser.fill_secret(opened.page, "input[name=pw]", Secret("not the word"))
     await browser.click(opened.page, "input[type=submit]")
     arriving = await browser.count(opened.page, "input[name=pw]")
-    asyncio.get_running_loop().call_later(0.2, web.rest.set)
-    refused = await browser.landed(opened.page)
+    held = browser._pages[opened.page]  # noqa: SLF001 — what ELA waits for, told as it begins
+    began, gave_up, asked = asyncio.Event(), list[str](), list[Any]()
+
+    def told(what: str, wait: Callable[..., Awaitable[Any]]) -> Callable[..., Awaitable[Any]]:
+        async def waiting(*how: Any, **options: Any) -> Any:
+            asked.append((what, how, options))
+            began.set()
+            try:
+                return await wait(*how, **options)
+            except asyncio.CancelledError:
+                gave_up.append(what)
+                raise
+
+        return waiting
+
+    if held.clicked is not None:
+        monkeypatch.setattr(held.clicked, "wait", told("the click", held.clicked.wait))
+    monkeypatch.setattr(
+        held.page, "wait_for_load_state", told("the document", held.page.wait_for_load_state)
+    )
+    landing = asyncio.ensure_future(browser.landed(opened.page))
+    try:
+        await first(began.wait(), "ELA began to wait for the page still arriving", landing)
+        await much_later()
+        assert gave_up == [] and not landing.done(), "it waited for a time of its own"
+    finally:
+        web.rest.set()
+        await ended("the look at where the click led", landing)
+    refused = await landing
     left = await browser.count(opened.page, "input[name=pw]")
     await browser.close(opened.page)
 
@@ -304,6 +338,7 @@ async def test_a_page_that_is_still_arriving_is_waited_for_before_it_is_asked_ab
     assert web.requests == ["GET /login", "POST /login", "GET /again"]
     assert (refused.address, refused.status) == (web.origin + "/again", 200)
     assert left == 1, "the form is there: the second half of the page was waited for"
+    assert asked[-1] == ("the document", ("domcontentloaded",), {}), "with no time of its own"
 
 
 async def test_a_site_that_answers_nothing_to_the_login_is_told_with_no_status(

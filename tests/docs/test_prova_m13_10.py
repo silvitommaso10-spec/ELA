@@ -51,6 +51,7 @@ from ela.cli.tasks import _ran
 from ela.ports import VAULT_LOCKED
 from ela.testing.fakes import FakeAccountBrowser, FakeVault, FakeVaultEntry
 from tests.api.guided import SITES, Script, gesture, guided
+from tests.awaited import CEILING
 from tests.cli.support import LoopTransport, plain
 from tests.composition.support import (  # noqa: F401 — re-exported as a fixture
     API_TOKEN,
@@ -723,12 +724,39 @@ class Tommaso:
         self.pasted.append(line)
 
 
+STOPPED_AT = "button#non-esiste"
+"""The button step 3 clicks and that never comes: its gesture waits until the task is stopped."""
+
+
+class Pauses:
+    """The clock of the script. **The pause of «ferma» is over when the gesture waits for its
+    button** — which is what its seconds are for, and what no number of seconds makes true on a slow
+    machine (M9.8) —; how long the guide says it is, is kept. The other pauses are their own."""
+
+    def __init__(self, browser: Any, its_own: float) -> None:
+        self.browser, self.its_own = browser, its_own
+        self.until_the_gesture_waits: list[float] = []
+
+    monotonic = staticmethod(time.monotonic)
+
+    def sleep(self, seconds: float) -> None:
+        if seconds == self.its_own:
+            time.sleep(seconds)
+            return
+        deadline = time.monotonic() + CEILING
+        while STOPPED_AT not in self.browser.waited:
+            assert time.monotonic() < deadline, "the gesture of step 3 never waited for its button"
+            time.sleep(0.01)
+        self.until_the_gesture_waits.append(seconds)
+
+
 @dataclasses.dataclass
 class Walked:
     report: Any
     world: World
     browser: Any
     tommaso: Tommaso
+    pauses: Pauses
 
     @property
     def written(self) -> str:
@@ -771,19 +799,15 @@ async def walked(
             "connect",
             lambda: cli_client.open_client(g.ela.settings.api, transport=transport),
         )
-        # The button of step 3 never comes: its gesture waits until the task is stopped.
-        g.browser.appear_later("button#non-esiste")
+        g.browser.appear_later(STOPPED_AT)
         g.browser.page.texts['pre:has-text("ELA prova 7431")'] = (
             '{"form": {"custname": "ELA prova 7431"}}'
         )
         world = World(late=late)
         monkeypatch.setattr(module.base, "run", world.run)
         monkeypatch.setattr(module.base, "started", world.started)
-        monkeypatch.setattr(
-            module,
-            "time",
-            SimpleNamespace(sleep=lambda seconds: time.sleep(0.5), monotonic=time.monotonic),
-        )
+        pauses = Pauses(g.browser, module.WAIT)
+        monkeypatch.setattr(module, "time", pauses)
         report = module.Report(io.StringIO())
         tommaso = Tommaso(vault)
         say = report.say
@@ -815,21 +839,23 @@ async def walked(
 
         await asyncio.wait_for(asyncio.to_thread(walk), 120)
         browser = g.browser
-    return Walked(report, world, browser, tommaso)
+    return Walked(report, world, browser, tommaso, pauses)
 
 
 async def test_steps_2_and_3_walk_against_a_real_ela_and_pass(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
     """Every ``atteso`` of steps 2 and 3 judged on what ELA's own command line printed: two steps on
-    one page, and the stop given while a gesture waits for its element."""
+    one page, and the stop given while a gesture waits for its element — after the pause of the
+    guide, which the script made once."""
     walk = await walked(monkeypatch, tmp_path, {2, 3})
 
     assert walk.report.ok, walk.written
     assert walk.report.failures == 0 and walk.report.stopped is None, walk.written
     assert walk.browser.resumed == ["page-1"], "step 2's read took step 1's page back"
     assert walk.browser.fills[-1] == ("input[name=custname]", "ELA prova 7431")
-    assert "button#non-esiste" in walk.browser.waited, "step 3's click waited for its element"
+    assert STOPPED_AT in walk.browser.waited, "step 3's click waited for its element"
+    assert walk.pauses.until_the_gesture_waits == [5.0], "the seconds of «ferma» in the guide"
     assert any(line.startswith("uv run ela task cancel") for line in walk.world.ran)
 
 

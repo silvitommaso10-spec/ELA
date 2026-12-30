@@ -7,7 +7,9 @@ granted, was not signed or came late produces an ``ApprovalMismatchError`` and n
 
 from __future__ import annotations
 
+import ast
 from datetime import UTC, datetime, timedelta
+from pathlib import Path
 from typing import Any
 from uuid import UUID
 
@@ -32,6 +34,7 @@ from ela.permissions import (
     PermissionsError,
     Rule,
     authorization_from_approval,
+    end_of_a_yes,
 )
 from ela.permissions.scope import SCOPE_IS_SHOWN
 from tests.domain.examples import (
@@ -54,6 +57,7 @@ from tests.permissions.support import (
     harness,
 )
 
+SRC = Path(__file__).resolve().parents[2] / "src" / "ela"
 GRANT_ID = AuthorizationId(UUID("00000000-0000-4000-8000-000000000431"))
 OTHER_TASK = TASK.model_copy(update={"id": OTHER_TASK_ID})
 STEP_FOR_COMPLETE = TASK_STEP.model_copy(update={"required_capabilities": (COMPLETE.id,)})
@@ -103,7 +107,7 @@ def test_a_coherent_approval_becomes_a_single_use_grant_bound_to_its_context() -
     assert grant.step_id == TASK_STEP.id
     assert grant.max_uses == 1
     assert grant.granted_by == APPROVAL.responded_by
-    assert grant.expires_at == NOW + DEFAULT_AUTHORIZATION_TTL
+    assert grant.expires_at == LATER + DEFAULT_AUTHORIZATION_TTL, "the hour is the answer's"
 
 
 def test_the_scope_is_the_approved_targets_not_the_folder() -> None:
@@ -145,8 +149,8 @@ def test_the_default_ttl_is_one_hour_and_the_maximum_a_day() -> None:
 
 
 def test_the_ttl_is_a_parameter_up_to_the_maximum() -> None:
-    assert convert(ttl=timedelta(minutes=5)).expires_at == NOW + timedelta(minutes=5)
-    assert convert(ttl=MAX_AUTHORIZATION_TTL).expires_at == NOW + MAX_AUTHORIZATION_TTL
+    assert convert(ttl=timedelta(minutes=5)).expires_at == LATER + timedelta(minutes=5)
+    assert convert(ttl=MAX_AUTHORIZATION_TTL).expires_at == LATER + MAX_AUTHORIZATION_TTL
 
 
 @pytest.mark.parametrize(
@@ -307,10 +311,40 @@ def test_the_instant_before_expiry_is_in_time() -> None:
 
 
 def test_now_is_the_callers_fact() -> None:
+    """And the end of the grant is not made of it (M4.3b, ADR 0090): three months later the grant
+    is born, and it is born already over — the Guardian says so, and the step asks again."""
     later = datetime(2027, 1, 1, tzinfo=UTC)
     grant = convert(now=later)
     assert grant.created_at == later
-    assert grant.expires_at == later + DEFAULT_AUTHORIZATION_TTL
+    assert grant.expires_at == LATER + DEFAULT_AUTHORIZATION_TTL
+    assert grant.expires_at < grant.created_at
+
+
+def test_the_end_of_a_yes_is_worked_out_in_one_place_alone() -> None:
+    """M14.7, decision 215. Whoever says when a yes is over before its grant is born — the room of
+    the pages, the project that waits with it — asks here: two sums would be two hours the day one
+    of them changes."""
+    assert end_of_a_yes(LATER, DEFAULT_AUTHORIZATION_TTL) == convert().expires_at
+    sums = {
+        path.relative_to(SRC).as_posix()
+        for path in SRC.rglob("*.py")
+        for node in ast.walk(ast.parse(path.read_text(encoding="utf-8")))
+        if isinstance(node, ast.BinOp)
+        and isinstance(node.op, ast.Add)
+        and any(word in ast.unparse(node) for word in ("responded_at", "authorization_ttl"))
+    }
+    assert sums == set()
+    asks = {
+        path.relative_to(SRC).as_posix()
+        for path in SRC.rglob("*.py")
+        for node in ast.walk(ast.parse(path.read_text(encoding="utf-8")))
+        if isinstance(node, ast.Call) and ast.unparse(node.func) == end_of_a_yes.__name__
+    }
+    assert asks == {
+        "executive/pages.py",
+        "executive/standing.py",
+        "permissions/authorizations.py",
+    }
 
 
 # --------------------------------------------------------------------------------------

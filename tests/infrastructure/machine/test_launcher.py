@@ -14,20 +14,24 @@ from __future__ import annotations
 
 import asyncio
 import contextlib
+import gc
 import json
 import os
 import signal
 import subprocess
 import sys
 import textwrap
-from collections.abc import Iterator
+import time
+from collections.abc import Callable, Iterator
 from pathlib import Path
+from typing import Any
 
 import pytest
 
 from ela.infrastructure.machine import ProcessGroupLauncher
 from ela.ports import Command, Ending
 from ela.testing.fakes import FakeStop
+from tests.awaited import CEILING, ended, first
 
 GUARD = 30.0
 """A deadlock guard, and nothing else: no verdict here depends on it."""
@@ -78,10 +82,14 @@ def leftovers() -> Iterator[list[int]]:
 
 
 def gone(group: int) -> bool:
+    """Whether the kernel knows no process of ``group``. macOS answers «not permitted» of a group
+    whose processes have all ended and nobody has collected yet: it is still there."""
     try:
         os.killpg(group, 0)
     except ProcessLookupError:
         return True
+    except PermissionError:
+        return False
     return False
 
 
@@ -393,23 +401,286 @@ async def test_a_task_stopped_after_the_exec_stops_the_group_and_says_who_asked(
 async def test_a_cancelled_run_kills_the_group_and_goes_away(
     launcher: ProcessGroupLauncher, tmp_path: Path, leftovers: list[int]
 ) -> None:
-    marker = tmp_path / "ancora-vivo"
-    source = f"""
-        import pathlib, time
-        time.sleep(1.0)
-        pathlib.Path({str(marker)!r}).write_text("x")
-    """
+    """Cancelled once the child and its own child are there — they say so —, the run comes back
+    with its group **already** empty: a fact of the process table at that instant, not of a while
+    after it."""
+    pids = tmp_path / "pids"
     running = asyncio.create_task(
-        launcher.run(command(*python(source), folder=tmp_path), FakeStop())
+        launcher.run(command(*python(grandchild(pids)), folder=tmp_path), FakeStop())
     )
-    await asyncio.sleep(0.3)
-    running.cancel()
+    try:
+        child, grand = await first(written(pids), "the pids of the child and of its own", running)
+        leftovers.extend((child, grand))
+    finally:
+        running.cancel()
+        await asyncio.wait({running}, timeout=GUARD)
 
-    with pytest.raises(asyncio.CancelledError):
-        await running
-    await asyncio.sleep(1.5)
+    assert running.cancelled(), "the cancellation goes out as it came"
+    assert gone(child), "the group outlived the cancelled run"
+    assert gone_pid(grand), "the grandchild outlived the cancelled run"
 
-    assert not marker.exists(), "the child outlived the cancelled run"
+
+# ----------------------------------------------------------------------------------------
+# Cancelled while it starts (M13.2b)
+# ----------------------------------------------------------------------------------------
+
+
+HELD = GUARD + CEILING
+"""How long a run is waited for whose launch the test holds: the hold has its own guard, and it is
+inside this wait. A deadlock guard too: a green test is over in a fraction of a second."""
+
+
+def at_the_launch(
+    monkeypatch: pytest.MonkeyPatch, then: Callable[[], None]
+) -> list[subprocess.Popen[bytes]]:
+    """``then`` is called **inside the launch**: the kernel has started the launcher's program, or
+    refused it, and the launch has not come back to the loop yet. A slow machine gives that instant
+    by chance — the macOS runner did, on 2026-12-28 —; here the test makes it. What the test starts
+    by other means (``ps``) has no session of its own, and is left alone. Returns the programs."""
+    real = subprocess.Popen
+    started: list[subprocess.Popen[bytes]] = []
+
+    def popen(*arguments: Any, **named: Any) -> subprocess.Popen[bytes]:
+        if not named.get("start_new_session"):
+            return real(*arguments, **named)
+        try:
+            started.append(real(*arguments, **named))
+            return started[-1]
+        finally:
+            then()
+
+    monkeypatch.setattr(subprocess, "Popen", popen)
+    return started
+
+
+def said_by(pids: Path) -> tuple[int, int]:
+    """The two pids, waited for **without giving the loop a turn**: the launch is held here."""
+    deadline = time.monotonic() + GUARD
+    while len(said := (pids.read_text() if pids.exists() else "").split()) < 2:
+        assert time.monotonic() < deadline, "the program never said its pids"
+        time.sleep(0.002)
+    return int(said[0]), int(said[1])
+
+
+def cancel_after(turns: int, running: Callable[[], asyncio.Task[Any]]) -> None:
+    """Cancel the run ``turns`` turns of the loop from now; 0 is now."""
+    if turns:
+        asyncio.get_running_loop().call_soon(cancel_after, turns - 1, running)
+    else:
+        running().cancel()
+
+
+async def over(running: asyncio.Task[Any], leftovers: list[int]) -> None:
+    """The run is over before the test is, whatever it did: what holds one that never came back is
+    the group it left alive, whose number is its first process."""
+    if not running.done():
+        with contextlib.suppress(ProcessLookupError, PermissionError):
+            os.killpg(leftovers[0], signal.SIGKILL)
+        for pid in leftovers:
+            with contextlib.suppress(ProcessLookupError):
+                os.kill(pid, signal.SIGKILL)
+    await ended("the run", running)
+
+
+@pytest.mark.parametrize("turns", range(10))
+async def test_a_run_cancelled_while_its_program_starts_leaves_nothing_alive(
+    launcher: ProcessGroupLauncher,
+    tmp_path: Path,
+    leftovers: list[int],
+    monkeypatch: pytest.MonkeyPatch,
+    turns: int,
+) -> None:
+    """The program is there, and has a child of its own, when the cancellation comes; the launch is
+    not back. ``turns`` are the ones the loop takes to bring it back, and one more, a case each: to
+    the caller they are one instant, «cancelled», and what it is owed is the same — the cancellation
+    goes out, and the group is **already** empty."""
+    pids = tmp_path / "pids"
+
+    def there() -> None:
+        leftovers.extend(said_by(pids))
+        cancel_after(turns, lambda: running)
+
+    at_the_launch(monkeypatch, there)
+    running = asyncio.create_task(
+        launcher.run(command(*python(grandchild(pids)), folder=tmp_path), FakeStop())
+    )
+    try:
+        await asyncio.wait({running}, timeout=HELD)
+        assert running.done(), "the cancelled run never came back"
+        child, grand = leftovers
+        assert gone(child), "the group outlived the cancelled run"
+        assert gone_pid(grand), "the grandchild outlived the cancelled run"
+        assert running.cancelled(), "the cancellation goes out as it came"
+    finally:
+        await over(running, leftovers)
+
+
+@pytest.mark.parametrize("between", [2, 5, 8])
+async def test_a_run_cancelled_twice_while_its_program_starts_is_emptied_after_it_is_gone(
+    launcher: ProcessGroupLauncher,
+    tmp_path: Path,
+    leftovers: list[int],
+    monkeypatch: pytest.MonkeyPatch,
+    between: int,
+) -> None:
+    """Who cancels again, some turns later, is not made to wait: the run goes away at once. What the
+    first cancellation began goes on without it, and the group is emptied all the same."""
+    pids = tmp_path / "pids"
+
+    def there() -> None:
+        leftovers.extend(said_by(pids))
+        cancel_after(0, lambda: running)
+        cancel_after(between, lambda: running)
+
+    async def nobody_left() -> None:
+        while not (gone(leftovers[0]) and gone_pid(leftovers[1])):
+            await asyncio.sleep(0.02)
+
+    at_the_launch(monkeypatch, there)
+    running = asyncio.create_task(
+        launcher.run(command(*python(grandchild(pids)), folder=tmp_path), FakeStop())
+    )
+    try:
+        await asyncio.wait({running}, timeout=HELD)
+        assert running.cancelled(), "the cancellation goes out as it came"
+        await first(nobody_left(), "the end of the group of a run cancelled twice")
+    finally:
+        await over(running, leftovers)
+
+
+async def test_a_run_cancelled_while_it_starts_closes_the_pipes_an_escaped_grandchild_holds(
+    launcher: ProcessGroupLauncher,
+    tmp_path: Path,
+    leftovers: list[int],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Decision 7's declared limit, at this instant too: who left the group survives — and neither
+    holds the launcher nor keeps its pipes open on this side."""
+    pids = tmp_path / "pids"
+    escaping = f"""
+        import os, pathlib, subprocess, sys, time
+        escaped = subprocess.Popen(
+            [sys.executable, "-c", "import time; time.sleep(600)"], start_new_session=True
+        )
+        pathlib.Path({str(pids)!r}).write_text(f"{{os.getpid()}} {{escaped.pid}}")
+        time.sleep(600)
+    """
+
+    def there() -> None:
+        leftovers.extend(said_by(pids))
+        cancel_after(0, lambda: running)
+
+    started = at_the_launch(monkeypatch, there)
+    running = asyncio.create_task(
+        launcher.run(command(*python(escaping), folder=tmp_path), FakeStop())
+    )
+    try:
+        await asyncio.wait({running}, timeout=HELD)
+        assert running.done(), "the cancelled run never came back"
+        child, escaped = leftovers
+        assert running.cancelled()
+        assert gone(child), "the group outlived the cancelled run"
+        assert not gone_pid(escaped), "it left the group: this test needs it alive, on the pipes"
+        (program,) = started
+        assert program.stdout is not None and program.stderr is not None
+        async with asyncio.timeout(CEILING):
+            while not (program.stdout.closed and program.stderr.closed):
+                await asyncio.sleep(0)
+    finally:
+        await over(running, leftovers)
+
+
+async def test_a_run_cancelled_while_it_starts_gives_its_program_the_breath(
+    launcher: ProcessGroupLauncher,
+    tmp_path: Path,
+    leftovers: list[int],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Stopped like any other: ``SIGTERM`` first, and then the time its command gives it to put
+    away what it was doing. The program holds the signal until it waits for it: none is lost."""
+    pids, put_away = tmp_path / "pids", tmp_path / "riposto"
+    tidy = f"""
+        import os, pathlib, signal, time
+        signal.pthread_sigmask(signal.SIG_BLOCK, {{signal.SIGTERM}})
+        pathlib.Path({str(pids)!r}).write_text(f"{{os.getpid()}} {{os.getpid()}}")
+        signal.sigwait({{signal.SIGTERM}})
+        time.sleep(0.2)
+        pathlib.Path({str(put_away)!r}).write_text("x")
+    """
+
+    def there() -> None:
+        leftovers.extend(said_by(pids))
+        cancel_after(0, lambda: running)
+
+    at_the_launch(monkeypatch, there)
+    running = asyncio.create_task(
+        launcher.run(command(*python(tidy), folder=tmp_path, grace=GUARD), FakeStop())
+    )
+    try:
+        await asyncio.wait({running}, timeout=HELD)
+        assert running.cancelled()
+        assert put_away.exists(), "the program was killed before its breath was over"
+    finally:
+        await over(running, leftovers)
+
+
+@pytest.mark.parametrize("late", [False, True], ids=["at once", "a few turns later"])
+async def test_a_run_cancelled_while_its_launch_is_refused_goes_away_and_leaves_no_exception(
+    launcher: ProcessGroupLauncher, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, late: bool
+) -> None:
+    """Nothing started, so there is nothing to empty: the cancellation goes out as it came, and the
+    refusal, which nobody will ask for any more, is not left in a task for the loop to complain of.
+
+    The kernel refuses an ``exec`` at once. What a launch can refuse later is the connecting of its
+    pipes, and there the loop's launch is the test's: it fails after some turns."""
+    garbage = tmp_path / "non-un-programma"
+    garbage.write_bytes(b"\x00\x01\x02 non sono un eseguibile")
+    garbage.chmod(0o755)
+    loop = asyncio.get_running_loop()
+    complaints: list[dict[str, Any]] = []
+    loop.set_exception_handler(lambda _, said: complaints.append(said))
+    running: list[asyncio.Task[Any]] = []
+
+    async def refused_later(*_: Any, **__: Any) -> None:
+        cancel_after(0, lambda: running[0])
+        for _ in range(5):
+            await asyncio.sleep(0)
+        raise OSError("the pipes of the program could not be connected")
+
+    if late:
+        monkeypatch.setattr(loop, "subprocess_exec", refused_later)
+    else:
+        at_the_launch(monkeypatch, lambda: cancel_after(0, lambda: running[0]))
+    running.append(
+        asyncio.create_task(launcher.run(command(str(garbage), folder=tmp_path), FakeStop()))
+    )
+
+    await asyncio.wait(running, timeout=CEILING)
+    cancelled = running[0].cancelled()
+    running.clear()  # a task is heard of when nobody holds it: its caller's traceback does
+    for _ in range(10):
+        await asyncio.sleep(0)
+    gc.collect()
+
+    assert cancelled, "the cancellation goes out as it came"
+    assert complaints == []
+
+
+async def test_between_the_stop_it_was_asked_after_and_the_fork_the_loop_takes_no_turn(
+    launcher: ProcessGroupLauncher, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """What ``terminal.run`` declares (``stop_point``, ADR 0054 §3): it listens for the stop of its
+    task right before the launcher, so no stop can come between that and the program's start."""
+    order: list[str] = []
+    at_the_launch(monkeypatch, lambda: order.append("the fork"))
+    running = asyncio.create_task(
+        launcher.run(command(*python("pass"), folder=tmp_path), FakeStop())
+    )
+    asyncio.get_running_loop().call_soon(order.append, "another turn of the loop")
+
+    await asyncio.wait_for(running, GUARD)
+
+    assert order == ["the fork", "another turn of the loop"]
 
 
 async def test_what_the_kernel_refuses_is_a_run_that_never_started(

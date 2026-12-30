@@ -6,7 +6,9 @@ from __future__ import annotations
 
 import asyncio
 import os
+from collections.abc import Callable
 from pathlib import Path
+from typing import Any
 
 import pytest
 
@@ -21,6 +23,8 @@ from ela.infrastructure.machine.fences.starter import (
     profile_text,
 )
 from ela.ports import Ending
+from tests.awaited import first
+from tests.infrastructure.machine import test_launcher as born
 from tests.infrastructure.machine.fences.support import (
     NEVER,
     ScriptedKernel,
@@ -196,6 +200,77 @@ async def test_a_cancelled_command_is_killed_while_it_waits(tmp_path: Path) -> N
         await going
     with pytest.raises(ProcessLookupError):
         os.kill(seen[0], 0)
+
+
+# Cancelled while it starts (M13.2b, answer 225) ---------------------------------------------------
+
+leftovers = born.leftovers
+
+
+def starting(
+    folder: Path,
+    leftovers: list[int],
+    monkeypatch: pytest.MonkeyPatch,
+    cancelled: Callable[[Callable[[], asyncio.Task[Any]]], None],
+) -> asyncio.Task[Any]:
+    """A program of a fence with no shell to wait in, which is itself at once and has a child of its
+    own; ``cancelled`` is called with it **inside its launch**, that has not come back yet."""
+    pids = folder / "pids"
+
+    def there() -> None:
+        leftovers.extend(born.said_by(pids))
+        cancelled(lambda: running)
+
+    born.at_the_launch(monkeypatch, there)
+    what = command(*born.python(born.grandchild(pids)), folder=folder)
+    running = asyncio.create_task(
+        launcher(folder, ScriptedKernel()).run(archive(folder), what, NEVER)
+    )
+    return running
+
+
+@pytest.mark.parametrize("turns", range(10))
+async def test_a_command_cancelled_while_it_starts_in_a_fence_leaves_nothing_alive(
+    tmp_path: Path, leftovers: list[int], monkeypatch: pytest.MonkeyPatch, turns: int
+) -> None:
+    """As for the commands of the terminal, at every turn the loop takes to bring the launch back:
+    the cancellation goes out, and the group is **already** empty. A git and an installer begin at
+    once, because their fence has no shell in it, and have children of their own."""
+    running = starting(
+        tmp_path, leftovers, monkeypatch, lambda task: born.cancel_after(turns, task)
+    )
+    try:
+        await asyncio.wait({running}, timeout=born.HELD)
+        assert running.done(), "the cancelled command never came back"
+        child, grand = leftovers
+        assert born.gone(child), "the group outlived the cancelled command"
+        assert born.gone_pid(grand), "the grandchild outlived the cancelled command"
+        assert running.cancelled(), "the cancellation goes out as it came"
+    finally:
+        await born.over(running, leftovers)
+
+
+@pytest.mark.parametrize("between", [2, 5, 8])
+async def test_a_command_cancelled_twice_while_it_starts_in_a_fence_is_emptied_all_the_same(
+    tmp_path: Path, leftovers: list[int], monkeypatch: pytest.MonkeyPatch, between: int
+) -> None:
+    """Who cancels again is not made to wait, and the group is emptied after the command is gone."""
+
+    def twice(task: Callable[[], asyncio.Task[Any]]) -> None:
+        born.cancel_after(0, task)
+        born.cancel_after(between, task)
+
+    async def nobody_left() -> None:
+        while not (born.gone(leftovers[0]) and born.gone_pid(leftovers[1])):
+            await asyncio.sleep(0.02)
+
+    running = starting(tmp_path, leftovers, monkeypatch, twice)
+    try:
+        await asyncio.wait({running}, timeout=born.HELD)
+        assert running.cancelled(), "the cancellation goes out as it came"
+        await first(nobody_left(), "the end of the group of a command cancelled twice")
+    finally:
+        await born.over(running, leftovers)
 
 
 async def test_a_fence_is_proved_by_what_is_shut_and_by_what_is_open(tmp_path: Path) -> None:

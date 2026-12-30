@@ -78,8 +78,9 @@ DEFAULT_ASSIGNMENT_TTL: Final = timedelta(seconds=120)
 One measure for the two silences — the claim of work offered, and a sign of the work taken —
 because the question is one, and two variables would make of D6 two facts with two settings.
 Twice the heartbeat's TTL, so a node available when it was chosen had a whole interval to show up;
-below the decision's five minutes, so the shortest offer leaves the node time to start. A reason,
-not a measurement: M12.3 measures it on a real node."""
+below the decision's five minutes, so the shortest offer leaves the node time to start — but not in
+the last minutes of a yes, which ends the decision with it (M4.3b, ADR 0090 §4). A reason, not a
+measurement: M12.3 measures it on a real node."""
 
 DEFAULT_ASSIGNMENT_CAP: Final = timedelta(hours=1)
 """The longest life of work a node took, however often it renews (ADR 0038 §13)."""

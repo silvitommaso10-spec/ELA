@@ -29,11 +29,11 @@ from tests.providers.support import SECRET
 OPUS = WorstCase(
     amount=Decimal("4.065536"),
     currency="USD",
-    model="claude-opus-5-5",
+    model="claude-opus-5-6",
     input_tokens=995904,
     output_tokens=4096,
 )
-"""The worst case of ``ask-model.json`` (``reasoning`` → Opus 5.5, 4096 out), ADR 0057's table."""
+"""The worst case of ``ask-model.json`` (``reasoning`` → Opus 5.6, 4096 out), ADR 0086's table."""
 
 
 @asynccontextmanager

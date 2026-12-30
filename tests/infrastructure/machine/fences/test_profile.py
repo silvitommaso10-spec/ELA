@@ -172,6 +172,7 @@ def test_a_mark_that_is_not_this_fence_s_makes_no_fence(mark: str) -> None:
         (FenceKind.HANDS, {"writes": (SCRATCH,)}, "one of the folders the hands write"),
         (FenceKind.HANDS, {"proxy": 4100}, "does not have the proxy"),
         (FenceKind.PREVIEW, {"proxy": 4100}, "does not have the proxy"),
+        (FenceKind.ARCHIVE, {"proxy": 4100}, "does not have the proxy"),
         (FenceKind.HEAD, {"proxy": None}, "needs the proxy"),
         (FenceKind.HEAD, {"stand_in": None}, "needs a stand-in"),
         (FenceKind.HEAD, {"configuration": None}, "needs a configuration"),
@@ -196,8 +197,6 @@ def test_what_only_one_trade_has_is_written_for_it() -> None:
         browser = ("org[.]chromium", '"IOPMrootDomain"', '"RootDomainUserClient"')
         assert [one in text for one in browser] == [kind is FenceKind.PREVIEW] * 3
         assert text.count("(allow iokit") == (2 if kind is FenceKind.PREVIEW else 0)
-    archive = profile(fence(FenceKind.ARCHIVE, proxy=4100, writes=(Path("/h/a"),)))
-    assert '(remote tcp "localhost:4100")' in archive
     assert "/dev/ttys004" in profile(fence(FenceKind.LOGIN))
 
 

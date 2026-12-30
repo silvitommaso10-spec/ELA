@@ -7,10 +7,14 @@ from collections.abc import Sequence
 from datetime import timedelta
 from decimal import Decimal
 from typing import Any
+from uuid import UUID
 
 import pytest
 
 from ela.domain import (
+    Approval,
+    ApprovalId,
+    ApprovalStatus,
     ChangeAsked,
     ErrorMetadata,
     LegBegan,
@@ -23,8 +27,10 @@ from ela.domain import (
     Question,
     QuestionCause,
     RemoteSays,
+    SendingAsked,
     SessionChoice,
     StageClosed,
+    TaskId,
     WholeApproved,
 )
 from ela.executive.moves import AGAIN_AFTER, Needed, next_move
@@ -32,13 +38,17 @@ from ela.executive.standing import (
     CAUSES,
     ProjectStanding,
     Said,
+    SendingQuestion,
     StageState,
     State,
+    Yes,
     choices_of,
     cost_of,
     model_of,
+    needed_of,
     passed_last,
     said_of,
+    sending_question,
     stages_of,
     whole_to_approve,
     windows_of,
@@ -48,10 +58,13 @@ from ela.ports import (
     LIMITS_REACHED,
     LOGIN_EXPIRED,
     NO_FENCE,
+    NOT_ANSWERED,
     NOT_CLOSED,
     PROJECT_CODES,
 )
+from tests.domain.examples import APPROVAL
 from tests.domain.projects import NOW, PROJECT, USER
+from tests.executive.holding import REASONS
 from tests.executive.told import (
     AGREED,
     CHOSEN,
@@ -81,11 +94,12 @@ def standing(
     asked: Sequence[Question] = (),
     going: LegBegan | None = None,
     held: ErrorMetadata | None = None,
+    sending: SendingQuestion | None = None,
 ) -> ProjectStanding:
     told = events(facts)
     now = told[-1].at if told else NOW
     move = next_move(told, asked, now=now)
-    return ProjectStanding(PROJECT, told, tuple(asked), move, going, held)
+    return ProjectStanding(PROJECT, told, tuple(asked), move, going, held, sending)
 
 
 def said(*facts: ProjectFact, **more: Any) -> Said:
@@ -216,6 +230,87 @@ def test_what_holds_the_mac_is_shown_and_does_not_hide_what_waits_for_the_user()
     one = said(*AGREED, held=low)
     assert (one.state, one.reason, one.why) == (State.WAITS, BATTERY_LOW, low.message)
     assert said(CHOSEN, PROPOSED, held=low).needs is Needed.YES
+
+
+ASKS = (
+    *(*AGREED, NAMED, *worked(2, "a"), *checked(3, "a")),
+    SendingAsked(
+        trade=LegTrade.PUSH, task_id=TaskId(UUID(int=5)), approval_id=ApprovalId(UUID(int=7))
+    ),
+)
+HOUR = timedelta(hours=1)
+
+
+def answered(status: ApprovalStatus, *, after: timedelta, waits: bool = False) -> SendingQuestion:
+    """The question as it is read ``after`` this long from its answer, or from when it was asked."""
+    said = None if status is ApprovalStatus.PENDING else NOW
+    given: dict[str, Any] = {"status": status, "responded_at": said, "expires_at": NOW + 2 * HOUR}
+    asked: Approval = APPROVAL.model_copy(update=given)
+    return sending_question(asked, waits=waits, now=NOW + after, lasts=HOUR)
+
+
+def test_a_question_is_open_until_somebody_answers_or_nobody_can_any_more() -> None:
+    pending, moment = ApprovalStatus.PENDING, timedelta(microseconds=1)
+    assert answered(pending, after=HOUR, waits=True) == SendingQuestion(open=True)
+    assert answered(pending, after=2 * HOUR - moment, waits=True).open
+    late = SendingQuestion(open=False, late=True)
+    assert answered(pending, after=2 * HOUR, waits=True) == late, "over at the hour it said"
+    assert answered(pending, after=HOUR, waits=False) == SendingQuestion(open=False), "stopped"
+    ever = sending_question(
+        APPROVAL.model_copy(update={"status": pending, "responded_at": None, "expires_at": None}),
+        waits=True,
+        now=NOW + timedelta(days=99),
+        lasts=HOUR,
+    )
+    assert ever.open
+    for no in set(ApprovalStatus) - {pending, ApprovalStatus.GRANTED}:
+        assert answered(no, after=HOUR) == SendingQuestion(open=False)
+
+
+def test_a_yes_is_over_at_the_instant_its_grant_would_be() -> None:
+    until, moment = NOW + HOUR, timedelta(microseconds=1)
+    for after, over in ((HOUR - moment, False), (HOUR, True), (3 * HOUR, True)):
+        question = answered(ApprovalStatus.GRANTED, after=after)
+        assert question == SendingQuestion(open=False, yes=Yes(NOW, until, over))
+
+
+OPEN = answered(ApprovalStatus.PENDING, after=HOUR, waits=True)
+LATE = answered(ApprovalStatus.PENDING, after=2 * HOUR, waits=True)
+LASTS = answered(ApprovalStatus.GRANTED, after=timedelta(minutes=1))
+OVER = answered(ApprovalStatus.GRANTED, after=HOUR)
+NO = answered(ApprovalStatus.REJECTED, after=HOUR)
+
+
+@pytest.mark.parametrize("held", [None, *REASONS], ids=lambda one: getattr(one, "code", "free"))
+def test_the_user_is_asked_for_an_answer_only_while_there_is_one_to_give(
+    held: ErrorMetadata | None,
+) -> None:
+    """Decision 215, in its smallest form: what comes next is the same for every one of them, and
+    what is said is not."""
+    asks = said(*ASKS, held=held, sending=OPEN)
+    assert (asks.state, asks.needs) == (State.WAITS_FOR_YOU, Needed.SENDING)
+    seen = {asks.what}
+    for asked in (LASTS, OVER, LATE, NO):
+        now = standing(*ASKS, held=held, sending=asked)
+        assert now.move == standing(*ASKS).move and needed_of(now) is None
+        one = said_of(now)
+        assert one.needs is None and one.what not in seen
+        if held is None:
+            late = asked is LATE
+            assert one.state is (State.WAITS if late else State.WORKING)
+            assert (one.reason, one.yes) == (NOT_ANSWERED if late else None, None)
+            continue
+        assert (one.state, one.reason, one.why) == (State.WAITS, held.code, held.message)
+        assert one.yes == asked.yes
+        if one.yes is not None:
+            seen.add(one.what)
+    assert len(seen) == (1 if held is None else 3), "a yes that lasts and one that is over are two"
+
+
+def test_a_session_that_goes_is_said_before_a_yes() -> None:
+    going = LegBegan(number=4, trade=LegTrade.PUSH, stage=1, session=False)
+    one = said(*ASKS, going=going, sending=LASTS)
+    assert (one.state, one.what) == (State.WORKING, "ELA sends to GitHub stage 1 of 2")
 
 
 @pytest.mark.parametrize("over", [HALTED, ProjectClosed(by=USER)])

@@ -12,6 +12,7 @@ import pytest
 from ela.domain import (
     SILENT,
     TO_GITHUB,
+    ApprovalId,
     ChangeAsked,
     LegBegan,
     LegTrade,
@@ -99,6 +100,7 @@ PASSED: Final = (*AGREED, NAMED, WRITTEN, *worked(2, "a"), *checked(3, "a"))
 go."""
 THERE: Final = (*PASSED, *pushed(4, "a"), *pulled(5))
 TASK: Final = TaskId(UUID(int=77))
+QUESTION: Final = ApprovalId(UUID(int=78))
 
 
 def silent(says: RemoteSays = RemoteSays.NOT_STARTED, **more: Any) -> tuple[Any, ...]:
@@ -165,7 +167,7 @@ def test_what_there_is_to_see_comes_after_what_github_says() -> None:
 
 
 def test_what_was_asked_holds_everything_until_there_is_an_answer() -> None:
-    asked = (*PASSED, SendingAsked(trade=LegTrade.PUSH, task_id=TASK))
+    asked = (*PASSED, SendingAsked(trade=LegTrade.PUSH, task_id=TASK, approval_id=QUESTION))
     assert after(*asked, later=timedelta(days=400)) == NeedsUser(Needed.SENDING)
     assert after(*asked, pending=False) == PUSH, "for the leg that was asked, when it begins"
 
@@ -184,7 +186,7 @@ def test_what_was_asked_holds_everything_until_there_is_an_answer() -> None:
     ids=lambda fact: fact.kind,
 )
 def test_what_comes_after_it_answers_it_or_takes_its_reason_away(answer: Any) -> None:
-    asked = (*PASSED, SendingAsked(trade=LegTrade.PUSH, task_id=TASK))
+    asked = (*PASSED, SendingAsked(trade=LegTrade.PUSH, task_id=TASK, approval_id=QUESTION))
     assert after(*asked, answer) != NeedsUser(Needed.SENDING)
 
 

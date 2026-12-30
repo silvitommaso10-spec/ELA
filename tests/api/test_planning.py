@@ -25,14 +25,14 @@ from ela.api.security import Identity, Kind
 from ela.domain import DeviceId, DeviceRole, TaskId, TaskState
 from ela.executive.planner import PLANNING_OUTPUT_TOKENS
 from ela.executive.spending import CAP_VARIABLE
-from ela.providers.anthropic.models import OPUS_5_5
+from ela.providers.anthropic.models import OPUS_5_6
 from tests.api.planning import GOAL, NO_PLAN, NOTE_PLAN, asked, created, said, with_a_model
 from tests.api.reasons import World
 from tests.api.support import echo_plan
 from tests.executive.planning import NO_PLAN_REASON, NOTE_BODY
 
 S = TaskState
-WORST = "4.262144 USD, claude-opus-5-5, up to 983616 tokens in and 16384 out"
+WORST = "4.262144 USD, claude-opus-5-6, up to 983616 tokens in and 16384 out"
 
 
 async def yes(client: AsyncClient, body: dict[str, Any]) -> None:
@@ -133,7 +133,7 @@ async def test_after_the_yes_the_plan_is_the_models_and_the_task_is_queued_not_s
         task = body["task"]
         assert task["state"] == S.QUEUED.value
         assert task["plan_author"]["by"] == "MODEL"
-        assert task["plan_author"]["model"] == OPUS_5_5
+        assert task["plan_author"]["model"] == OPUS_5_6
         assert task["plan_author"]["result_id"] is not None
         assert [step["required_capabilities"] for step in task["steps"]] == [
             ["core.echo"],
@@ -155,7 +155,7 @@ async def test_what_leaves_is_the_goal_the_instructions_and_the_catalogue_and_no
 
         (call,) = model.messages.calls
         sent = json.dumps(call, ensure_ascii=False)
-        assert call["model"] == OPUS_5_5
+        assert call["model"] == OPUS_5_6
         assert call["max_tokens"] == PLANNING_OUTPUT_TOKENS
         assert GOAL in sent
         assert "workspace.write_note" in sent
@@ -379,7 +379,7 @@ async def test_a_yes_from_a_page_runs_the_call_and_plans_the_task_with_the_model
         detail = (await world.client.get(f"/tasks/{task_id}")).json()
         assert detail["state"] == S.QUEUED.value
         assert detail["plan_author"]["by"] == "MODEL"
-        assert detail["plan_author"]["model"] == OPUS_5_5
+        assert detail["plan_author"]["model"] == OPUS_5_6
         assert len(model.messages.calls) == 1
         assert (await world.client.get(f"/tasks/{task_id}/results")).json() == [], "not run"
 

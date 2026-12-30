@@ -46,7 +46,7 @@ from ela.ports import ROUTING_EMPTY_ROUTES, ROUTING_UNKNOWN_PROVIDER
 from ela.providers.anthropic import PROVIDER_NAME
 from ela.providers.anthropic.models import HAIKU_5_5, MODELS, PROFILES
 from tests.composition.support import TOKEN, create_schema, database_url, declare
-from tests.domain.examples import HAIKU_4_5_ID
+from tests.domain.examples import HAIKU_4_5_ID, OPUS_5_5_ID, SONNET_5_5_ID
 
 ROUTER = "_router"
 """Where the tool and the verifier keep the router they were given.
@@ -138,6 +138,20 @@ async def test_the_durations_of_the_settings_reach_the_engine_and_the_executor(
     try:
         assert ela.settings.core.orphan_after.total_seconds() == 60
         assert await ela.engine.recover() == ((), (), ())  # an engine that works
+    finally:
+        await ela.aclose()
+
+
+async def test_a_page_kept_for_a_yes_and_the_grant_of_that_yes_end_with_the_same_setting(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    """``ELA_AUTHORIZATION_TTL_SECONDS`` reaches the room of the pages and the executor (M4.3b,
+    ADR 0090; decision 377): the page a yes keeps ends when the grant of that yes will."""
+    ela = await built(monkeypatch, tmp_path, ELA_AUTHORIZATION_TTL_SECONDS="90")
+    try:
+        assert ela.settings.core.authorization_ttl == timedelta(seconds=90)
+        assert ela.pages._authorization_ttl == timedelta(seconds=90)  # noqa: SLF001
+        assert ela.executor._authorization_ttl == timedelta(seconds=90)  # noqa: SLF001
     finally:
         await ela.aclose()
 
@@ -305,13 +319,18 @@ def what_exists(message: str) -> bool:
     )
 
 
+GONE = pytest.mark.parametrize("gone", [HAIKU_4_5_ID, OPUS_5_5_ID, SONNET_5_5_ID])
+"""The ids a real ``.env`` may still pin: Haiku 4.5's (M14.6b) and the two 5.5's (M14.8)."""
+
+
+@GONE
 async def test_a_route_whose_profile_no_model_answers_stops_ela_naming_what_exists(
-    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, gone: str
 ) -> None:
-    """M14.6b, decision 7, at startup: a ``.env`` that still pins the id of Haiku 4.5 stops ELA
-    with the variable, the task type and the profile it wrote, and what it could write instead.
+    """M14.6b, decision 7, at startup: a ``.env`` that still pins the id of a model that left stops
+    ELA with the variable, the task type and the profile it wrote, and what it could write instead.
     A belief, not the defence: the defence is the refusal at the call (``tests/tools/``)."""
-    table = json.dumps({"routine": {"providers": [PROVIDER_NAME], "profile": HAIKU_4_5_ID}})
+    table = json.dumps({"routine": {"providers": [PROVIDER_NAME], "profile": gone}})
     declare(monkeypatch, tmp_path, ELA_MODEL_ROUTES=table)
     await create_schema(database_url(tmp_path))
 
@@ -321,15 +340,16 @@ async def test_a_route_whose_profile_no_model_answers_stops_ela_naming_what_exis
     message = str(raised.value)
     assert message.startswith(
         f"ELA_MODEL_ROUTES cannot be used: the route of task type 'routine' names the profile "
-        f"{HAIKU_4_5_ID!r}, which no model answers."
+        f"{gone!r}, which no model answers."
     )
     assert what_exists(message)
 
 
+@GONE
 async def test_a_default_route_whose_profile_no_model_answers_stops_ela_the_same_way(
-    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, gone: str
 ) -> None:
-    route = json.dumps({"providers": [PROVIDER_NAME], "profile": HAIKU_4_5_ID})
+    route = json.dumps({"providers": [PROVIDER_NAME], "profile": gone})
     declare(monkeypatch, tmp_path, ELA_MODEL_DEFAULT_ROUTE=route)
     await create_schema(database_url(tmp_path))
 
@@ -339,7 +359,7 @@ async def test_a_default_route_whose_profile_no_model_answers_stops_ela_the_same
     message = str(raised.value)
     assert message.startswith(
         f"ELA_MODEL_DEFAULT_ROUTE cannot be used: the default route names the profile "
-        f"{HAIKU_4_5_ID!r}, which no model answers."
+        f"{gone!r}, which no model answers."
     )
     assert what_exists(message)
 

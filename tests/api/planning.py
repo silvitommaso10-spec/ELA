@@ -25,7 +25,7 @@ from httpx import AsyncClient
 from ela.composition import root
 from ela.ports import Clock, IdGenerator
 from ela.providers.anthropic import AnthropicProvider, AnthropicSettings
-from ela.providers.anthropic.models import OPUS_5_5
+from ela.providers.anthropic.models import OPUS_5_6
 from tests.api.reasons import World, opened
 from tests.executive.planning import GOAL, NO_PLAN, NOTE_PLAN
 from tests.providers.support import SECRET, FakeAnthropic, answer
@@ -35,7 +35,7 @@ __all__ = ["GOAL", "NO_PLAN", "NOTE_PLAN", "asked", "created", "said", "with_a_m
 
 def said(text: str) -> Any:
     """What the model answers, as the SDK would have parsed it: the model of the planning route."""
-    return answer(text, model=OPUS_5_5, input_tokens=4_000, output_tokens=600)
+    return answer(text, model=OPUS_5_6, input_tokens=4_000, output_tokens=600)
 
 
 @asynccontextmanager

@@ -13,6 +13,7 @@ from ela import domain
 from ela.domain import (
     REPOSITORY_PATTERN,
     TO_GITHUB,
+    ApprovalId,
     ChangeAsked,
     CopyMade,
     LegBegan,
@@ -180,7 +181,11 @@ FACTS: Final[tuple[BaseModel, ...]] = (
     ProjectClosed(by=USER),
     PhoneSet(open=False, by=USER),
     RepositoryNamed(repository="me/page", by=USER),
-    SendingAsked(trade=LegTrade.PUSH, task_id=TaskId(UUID(int=26))),
+    SendingAsked(
+        trade=LegTrade.PUSH,
+        task_id=TaskId(UUID(int=26)),
+        approval_id=ApprovalId(UUID(int=27)),
+    ),
     SendingRefused(trade=LegTrade.PULL_REQUEST, by=USER),
     WorkPushed(
         repository="me/page",
@@ -385,7 +390,10 @@ _facts: dict[type[BaseModel], st.SearchStrategy[Any]] = {
     PhoneSet: st.builds(PhoneSet, open=st.booleans(), by=_words()),
     RepositoryNamed: st.builds(RepositoryNamed, repository=_maybe(_repositories), by=_words()),
     SendingAsked: st.builds(
-        SendingAsked, trade=st.sampled_from(sorted(TO_GITHUB)), task_id=st.uuids()
+        SendingAsked,
+        trade=st.sampled_from(sorted(TO_GITHUB)),
+        task_id=st.uuids(),
+        approval_id=st.uuids(),
     ),
     SendingRefused: st.builds(
         SendingRefused, trade=st.sampled_from(sorted(TO_GITHUB)), by=_words()

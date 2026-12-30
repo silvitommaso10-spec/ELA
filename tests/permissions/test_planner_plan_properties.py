@@ -35,7 +35,7 @@ PLAN: Final = PlanId(UUID("00000000-0000-4000-8000-0000000000ab"))
 AUTHOR: Final = PlanAuthor(
     by=PlanAuthorKind.MODEL,
     result_id=ExecutionId(UUID("00000000-0000-4000-8000-0000000000ac")),
-    model="claude-opus-5-5",
+    model="claude-opus-5-6",
 )
 VALID: Final[dict[str, dict[str, Any]]] = {
     "core.echo": {"message": "ciao"},

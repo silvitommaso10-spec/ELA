@@ -81,6 +81,7 @@ le dà, e una fase senza nome è una fase che non ha ancora consegnato una miles
 | 4 — Il permesso | `M4.1` | Implementata | Capability registry |
 | 4 — Il permesso | `M4.2` | Implementata | Permission Guardian |
 | 4 — Il permesso | `M4.3` | Implementata | Authorization e Approval |
+| 4 — Il permesso | `M4.3b` | Implementata | Un sì che scade davvero |
 | 5 — L'azione | `M5.1` | Implementata | Tool e pipeline dell'executor |
 | 5 — L'azione | `M5.2` | Implementata | Verification |
 | 5 — L'azione | `M5.3` | Implementata | Persistenza di Approval ed ExecutionResult |
@@ -106,9 +107,11 @@ le dà, e una fase senza nome è una fase che non ha ancora consegnato una miles
 | 9 — Le liste che si accorgono di essere false | `M9.5b` | Implementata | La suite in una sessione sua: un processo che la suite ferma non fa cadere il runner |
 | 9 — Le liste che si accorgono di essere false | `M9.6` | Implementata | Niente di Tommaso nel codice: ciò che ELA installa e serve non porta le macchine e l'account di chi l'ha scritta |
 | 9 — Le liste che si accorgono di essere false | `M9.7` | Proposta | Ogni blocco della guida che mostra un'uscita della CLI è confrontato con la CLI |
-| 9 — Le liste che si accorgono di essere false | `M9.8` | Proposta | Le attese che nessun elenco conosceva |
+| 9 — Le liste che si accorgono di essere false | `M9.8` | Implementata | Le attese che nessun elenco conosceva |
+| 9 — Le liste che si accorgono di essere false | `M9.8b` | Implementata | Un segnale che arriva un istante prima del sonno si perde |
 | 9 — Le liste che si accorgono di essere false | `M9.9` | Implementata | Il log dei lanci: un lancio del browser che non arriva dice dove si è fermato |
 | 9 — Le liste che si accorgono di essere false | `M9.10` | Proposta | La CI in due pezzi |
+| 9 — Le liste che si accorgono di essere false | `M9.12` | Proposta | La regola delle attese nuove, le letture dell'uscita, e il costo dei test di M13.9 |
 | 10 — La percezione | `M10.1` | Completata | Perception Core: fondamenta |
 | 10 — La percezione | `M10.2` | Completata | Screen awareness: la prima lettura di contenuto |
 | 10 — La percezione | `M10.3` | Implementata | Comprendere ciò che si vede: il contesto che non costa niente, e il testo che non esce |
@@ -134,6 +137,7 @@ le dà, e una fase senza nome è una fase che non ha ancora consegnato una miles
 | 13 — Il permesso prima dell'azione | `M13.1e` | Implementata | La console, il telefono e la riga di comando mostrano un diniego o un fallimento senza il suo perché |
 | 13 — Il permesso prima dell'azione | `M13.1f` | Implementata | Un test della prova di M13.1e lanciava davvero `uv run ela task show`, e passava per caso |
 | 13 — Il permesso prima dell'azione | `M13.2` | Implementata | Il terminale: un comando è `argv`, e i programmi ammessi stanno nello scope |
+| 13 — Il permesso prima dell'azione | `M13.2b` | Implementata | Un comando annullato mentre parte non lascia vivo niente |
 | 13 — Il permesso prima dell'azione | `M13.3` | Implementata | L'azione che viaggia: il verifier dove avviene l'effetto, e i tre debiti che la fase paga qui |
 | 13 — Il permesso prima dell'azione | `M13.3b` | Implementata | Un merge in main il cui titolo non comincia con Merge: il test non lo vede |
 | 13 — Il permesso prima dell'azione | `M13.4` | Implementata | Il browser: Playwright, e il costo che la SPEC misura prima di decidere |
@@ -155,8 +159,8 @@ le dà, e una fase senza nome è una fase che non ha ancora consegnato una miles
 | 13 — Il permesso prima dell'azione | `M13.9f` | Proposta | Un test che manda un segnale a un pid letto prima, senza guardare di chi è |
 | 13 — Il permesso prima dell'azione | `M13.10` | Implementata | Più passi e i file: una sessione del browser fra gli step, una sequenza di gesti, e i file che entrano ed escono |
 | 13 — Il permesso prima dell'azione | `M13.10b` | Implementata | La domanda a occhio del login, nella prova di M13.10, chiede ciò che non mostra |
-| 13 — Il permesso prima dell'azione | `M13.10c` | Proposta | Un sì non ancora speso chiudeva la pagina tenuta fra due step |
-| 13 — Il permesso prima dell'azione | `M13.11` | Proposta | Il browser sul PC: le capacità di M13.9 e M13.10 sul nodo Windows, e il verdetto che torna in busta |
+| 13 — Il permesso prima dell'azione | `M13.10c` | Implementata | Un sì non ancora speso chiudeva la pagina tenuta fra due step |
+| 13 — Il permesso prima dell'azione | `M13.11` | In corso | Il browser sul PC: le capacità di M13.9 e M13.10 sul nodo Windows, e il verdetto che torna in busta |
 | 13 — Il permesso prima dell'azione | `M13.12` | Implementata | Le policy di §59: una policy che Tommaso si crea rende autonoma un'azione `MEDIUM`, a partire da `browser.guided` |
 | 13 — Il permesso prima dell'azione | `M13.13` | Implementata | I file dal browser: uno scaricamento è un `fs.write`, un caricamento un `fs.read` |
 | 13 — Il permesso prima dell'azione | `M13.13b` | Implementata | Uno scaricamento interrotto che a volte lascia il suo file a metà |
@@ -178,14 +182,14 @@ le dà, e una fase senza nome è una fase che non ha ancora consegnato una miles
 | 14 — Il tetto, il Planner, e il modello che guarda e decide | `M14.1c` | Implementata | Il caso peggiore senza prezzo: un ramo e un rifiuto che nessun produttore raggiunge |
 | 14 — Il tetto, il Planner, e il modello che guarda e decide | `M14.2` | Implementata | Il Planner: ELA scrive i piani da sola |
 | 14 — Il tetto, il Planner, e il modello che guarda e decide | `M14.3` | Implementata | Il browser guidato dal modello: da una frase, il modello guarda la pagina e sceglie il gesto dopo |
-| 14 — Il tetto, il Planner, e il modello che guarda e decide | `M14.3b` | Proposta | «La sessione è chiusa» non può fallire in produzione |
-| 14 — Il tetto, il Planner, e il modello che guarda e decide | `M14.3c` | Proposta | Gli errori di Claude Code di una sessione guidata finiscono sul terminale di ELA |
+| 14 — Il tetto, il Planner, e il modello che guarda e decide | `M14.3b` | Implementata | «La sessione è chiusa» non può fallire in produzione |
+| 14 — Il tetto, il Planner, e il modello che guarda e decide | `M14.3c` | Implementata | Gli errori di Claude Code di una sessione guidata finiscono sul terminale di ELA |
 | 14 — Il tetto, il Planner, e il modello che guarda e decide | `M14.4` | Proposta | Il computer guidato dal modello: lo schermo, con il meccanismo di M14.3 |
 | 14 — Il tetto, il Planner, e il modello che guarda e decide | `M14.5` | Proposta | Il contesto nel Planner: che cosa ELA sa della giornata, nel prompt che scrive un piano |
 | 14 — Il tetto, il Planner, e il modello che guarda e decide | `M14.6` | Implementata | Haiku 5.5 nel listino: due fasce di prezzo, il caso peggiore che le conosce, e il profilo economico al modello nuovo |
 | 14 — Il tetto, il Planner, e il modello che guarda e decide | `M14.6b` | Implementata | Haiku 4.5 esce dal listino: il modello che nessun profilo nomina, e le due prove che poggiano solo su di lui |
-| 14 — Il tetto, il Planner, e il modello che guarda e decide | `M14.7` | Proposta | Il lavoro su un progetto: una sessione di Claude Code in un worktree, e il diff che si approva prima del branch |
-| 14 — Il tetto, il Planner, e il modello che guarda e decide | `M14.8` | Proposta | ELA passa a Opus 5.6 e Sonnet 5.6 |
+| 14 — Il tetto, il Planner, e il modello che guarda e decide | `M14.7` | Implementata | Il lavoro su un progetto: una sessione di Claude Code in un worktree, e il diff che si approva prima del branch |
+| 14 — Il tetto, il Planner, e il modello che guarda e decide | `M14.8` | In corso | ELA passa a Opus 5.6 e Sonnet 5.6 |
 | 15 — *senza nome* | `M15.2` | Proposta | Le skill: un lavoro già riuscito, salvato con il suo verifier, da cui il Planner riparte |
 | 15 — *senza nome* | `M15.3` | Proposta | ELA conosce il nome di chi la usa |
 | 17 — Design | `M17.1` | Implementata | Il Design System: l'identità minima, e le regole che ogni superficie di ELA eredita |
@@ -207,8 +211,8 @@ dimensione del sistema oggi, non la dimensione che aveva quando qualcuno l'ha an
 
 | Che cosa | Quanti | Contati leggendo |
 |---|---|---|
-| ADR scritti | **84** | `docs/adr/NNNN-*.md` |
-| Milestone | **127, di cui 96 non più `Proposta`** | la riga `- **Stato:**` di ogni documento |
+| ADR scritti | **87** | `docs/adr/NNNN-*.md` |
+| Milestone | **131, di cui 106 non più `Proposta`** | la riga `- **Stato:**` di ogni documento |
 | Regole di architettura | **82** | `RULES` in `tests/architecture/` |
 | Contratti import-linter | **16** | `pyproject.toml` |
 | Port | **41** | i `Protocol` di `src/ela/ports.py` |
@@ -263,7 +267,8 @@ una prova. È successo il 2026-09-21, ed è il motivo per cui questa riga esiste
   toccavano. Con **M13.4** (2026-09-30, ADR 0052) usa un browser — il Chrome Headless Shell della
   versione del lock, con un profilo vuoto per ogni step —: `browser.read` legge una pagina dei siti che
   l'utente dichiara, `ELA_BROWSER_SITES`, e `browser.act` riempie campi e clicca sul sito della
-  domanda, con un sì a ogni uso; il verifier guarda la pagina, e il browser non viaggia. Restano
+  domanda, con un sì a ogni uso; il verifier guarda la pagina, e il browser non viaggia (***annotato il 2026-12-28***: da M13.11 quattro
+  azioni del browser possono girare su un nodo Windows; la prova sul PC resta da fare). Restano
   aperte **M13.5** (il computer control), **M13.6** (il
   ripiazzamento, fuori dalla fila), **M13.7** (il terminale su un nodo) e **M13.8** (un file che vive
   su una macchina), più una riparazione, **M13.1c** (un diniego o un fallimento senza il suo perché in
@@ -1174,7 +1179,9 @@ decide**. La voce della Fase 14, la 5.12, lo dice dall'altra parte.
   sul nodo Windows, con il verifier sul nodo e il verdetto in busta (ADR 0048 §7); rivede la decisione 1
   di M13.4. **Condizione d'ingresso: una misura sul PC** di che cosa lo Smart App Control lascia partire
   e della CLI di Bitwarden. **Dopo M13.10.** ***Annotato il 2026-10-14***: dopo M13.13. ***Annotato il 2026-11-02***:
-  dopo M13.14, e prima di M14.7.
+  dopo M13.14, e prima di M14.7. ***Annotato il 2026-12-28***: **In corso** — il codice è in `main`, e la misura sul PC e la prova a mano
+  restano da fare, il 6 gennaio 2027 o il primo giorno con il PC, per decisione di Tommaso ([`milestones/M13.11.md`](milestones/M13.11.md),
+  «La chiusura senza la prova sul PC»).
 - **M13.14 — le policy di Tommaso arrivano alle azioni `HIGH`** (§59, §29, §30, §65). **Registrata il 2026-11-02**,
   dalla decisione di Tommaso di quel giorno (5.14): una policy che Tommaso crea può coprire un'azione `HIGH`, e dentro i
   suoi confini ELA la fa senza chiedere; `CRITICAL` resta fuori, e nessuna policy copre un'azione che tocca il sistema di
@@ -1499,8 +1506,8 @@ nuova. Un pagamento resta l'ultima parola. Il primo è il debito di ADR 0065 §6
 |---|---|---|---|
 | ADR 0048 §9 — il terminale su un nodo, ridichiarato | 2026-09-25 | di M13.7 | **aperto** |
 | ADR 0048 §10 — il residuo di Linux del terminale, ridichiarato | 2026-09-25 | di M13.7 | **aperto** |
-| ADR 0069 §4 — il debito di ADR 0063 §12, ridichiarato — la parte di M13.9 senza binario, sopra la soglia | 2026-11-17 | di M9.8 | **aperto** |
-| ADR 0069 §5 — le attese che nessun elenco conosceva | 2026-11-17 | di M9.8 | **aperto** |
+| ADR 0094 §3 — il debito di ADR 0069 §4, ridichiarato — il costo dei test di M13.9 | 2026-12-28 | di M9.12 | **aperto** |
+| ADR 0094 §4 — il debito di ADR 0069 §5, ridichiarato — la regola, le letture dell'uscita e il criterio per tutta la suite | 2026-12-28 | di M9.12 | **aperto** |
 | ADR 0035 §7 — i numeri in coda a `CONSTANTS` non contano più niente | 2026-09-09 | della milestone sulla disciplina della suite | saldato da ADR 0036 §10 |
 | ADR 0036 §12 — `PROVIDER_CALLED` non lo scrive nessuno | 2026-09-10 | di chi aggiungerà il prossimo `AuditEventType` | saldato da ADR 0037 §14 |
 | ADR 0041 §5 — i test che aspettano, e le difese che costano un terzo della suite | 2026-09-18 | della milestone sulla disciplina della suite | saldato da ADR 0069 §2 |
@@ -1514,6 +1521,8 @@ nuova. Un pagamento resta l'ultima parola. Il primo è il debito di ADR 0065 §6
 | ADR 0063 §12 — il costo dei test di M13.9, sopra la soglia di ADR 0052 §16 | 2026-10-13 | di M9.5, la milestone sulla disciplina della suite | ridichiarato in ADR 0069 §4 |
 | ADR 0065 §6 — un processo del browser lasciato su ubuntu da un test non identificato | 2026-10-14 | di M13.13, la milestone dei file dal browser | ridichiarato in ADR 0066 §10 |
 | ADR 0066 §10 — il debito di ADR 0065 §6, ridichiarato — un processo del browser lasciato su ubuntu da un test non identificato | 2026-11-11 | di M13.11, la milestone del browser sul PC | saldato da ADR 0075 §9 |
+| ADR 0069 §4 — il debito di ADR 0063 §12, ridichiarato — la parte di M13.9 senza binario, sopra la soglia | 2026-11-17 | di M9.8 | ridichiarato in ADR 0094 §3 |
+| ADR 0069 §5 — le attese che nessun elenco conosceva | 2026-11-17 | di M9.8 | ridichiarato in ADR 0094 §4 |
 
 <!-- fine del blocco generato: i debiti datati -->
 

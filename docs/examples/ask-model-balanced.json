@@ -2,7 +2,7 @@
   "_nota": [
     "Il piano della prova a mano di M14.1 (GETTING_STARTED §23, passo 4) per il profilo di mezzo.",
     "Come ask-model.json, senza \"task_type\": il Model Router dà allo step la rotta di default,",
-    "balanced, che ELA manda a Sonnet 5.5 (ADR 0057). Il caso peggiore che la domanda nomina è",
+    "balanced, che ELA manda a Sonnet 5.6 (ADR 0086). Il caso peggiore che la domanda nomina è",
     "2,032768 $: la finestra di contesto meno l'output, al prezzo d'ingresso, più 4096 token d'uscita.",
     "Senza ELA_SPENDING_CAP_USD nel .env del Core lo step è negato prima della domanda, con la riga",
     "nominata nella ragione: nessuna chiamata che spende parte senza un tetto (decisione B di M14.1).",

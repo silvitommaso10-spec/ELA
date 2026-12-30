@@ -38,6 +38,7 @@ from ela.domain import (
     StageStopped,
     WholeApproved,
 )
+from ela.executive import executor
 from ela.executive.answers import As
 from ela.executive.moves import ELA_ASKS
 from ela.executive.remote import CHOICES, GO_ON_WITHOUT, WITHOUT_GITHUB
@@ -256,6 +257,28 @@ async def test_the_question_of_a_push_says_where_it_goes_itself_and_the_day_it_e
     assert f"Scade il {ends:%d/%m} alle {ends:%H:%M}" in " ".join(said.split())
 
 
+@pytest.mark.parametrize("private", [True, False], ids=["a policy could do", "none is enough"])
+@pytest.mark.parametrize("who", ["the Mac", "a phone", "a console that is away"])
+async def test_the_question_of_a_push_says_why_it_is_asked_wherever_it_is_read(
+    served: Served, mac: AsyncClient, who: str, private: bool, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Every reason there is, on every surface (decision 188): M4.3b puts there that a yes had
+    expired, which is why a question comes back."""
+    back = "you said yes to this step, and that yes has expired"
+    lines = executor.why_lines
+    monkeypatch.setattr(executor, "why_lines", lambda *a, **how: (back, *lines(*a, **how)))
+    served.host.private = private
+    _, asked = await asking(served)
+    assert asked["why"][0] == back and len(asked["why"]) > 1
+    if who == "the Mac":
+        text = await page(mac, "/console/approval", id=asked["id"])
+    else:
+        async with looking(served, who) as (browser, at):
+            text = await page(browser, f"{at}approval", id=asked["id"])
+    said = " ".join(markup.parse(text).text().split())
+    assert f"Perché te lo chiedo {'; '.join(asked['why'])}" in said
+
+
 async def test_the_question_of_another_step_still_says_where_it_may_go(
     served: Served, mac: AsyncClient
 ) -> None:
@@ -320,6 +343,12 @@ async def test_the_yes_to_the_whole_is_under_the_whole_and_to_what_it_shows(
     assert "Sì a tutto questo lavoro" in shown_ and f'value="{waits}"' in shown_
     said = markup.parse(shown_).text()
     assert "I controlli di GitHub su questo lavoro: non ci sono" in said
+    # And what ELA writes there with that yes, all of it: before the button, and not in its place.
+    github = (await shown(served, project))["github"]
+    words = [github["approve_title"], *github["approve_text"].split("\n\n")]
+    above = said[: said.index("Sì a tutto questo lavoro")]
+    assert len(words) == 4 and all(one in above for one in words)
+    assert "e ne riscrive il testo" in above
     async with iphone(served) as phone:
         away = await page(phone, "/companion/project/diff", id=project, whole="true")
         assert "Sì a tutto questo lavoro" not in away
@@ -458,6 +487,8 @@ def github(**what: Any) -> GitHubOut:
         "key_until": None,
         "asks": None,
         "approve": None,
+        "approve_title": None,
+        "approve_text": None,
     }
     return GitHubOut(**{**bare, **what})
 

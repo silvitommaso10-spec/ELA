@@ -23,9 +23,9 @@ from typing import Any
 
 import pytest
 
-from ela.providers.anthropic.models import HAIKU_5_5
+from ela.providers.anthropic.models import HAIKU_5_5, OPUS_5_6, SONNET_5_6
 from tests.composition.support import _only_the_declared_environment  # noqa: F401 — the fixture
-from tests.domain.examples import HAIKU_4_5_ID
+from tests.domain.examples import HAIKU_4_5_ID, OPUS_5_5_ID, SONNET_5_5_ID
 
 ROOT = Path(__file__).resolve().parents[2]
 SCRIPT = ROOT / "scripts" / "prova_m14_1.py"
@@ -207,7 +207,14 @@ def test_a_section_with_the_models_of_today_goes_on_to_the_world(
     """The other value: the section with the models of today goes on, to the check of step 1."""
     module = script()
     today = tmp_path / "GETTING_STARTED.md"
-    today.write_text(guide().replace(HAIKU_4_5_ID, HAIKU_5_5), encoding="utf-8")
+    text = guide()
+    for gone, now in (
+        (HAIKU_4_5_ID, HAIKU_5_5),
+        (OPUS_5_5_ID, OPUS_5_6),
+        (SONNET_5_5_ID, SONNET_5_6),
+    ):
+        text = text.replace(gone, now)
+    today.write_text(text, encoding="utf-8")
     monkeypatch.setattr(module, "GUIDE", today)
     asked: list[object] = []
 
