@@ -318,6 +318,8 @@ finiscono sul terminale di ELA. **Si ripara lì**, nei primi commit di codice de
 [`M9.10`](milestones/M9.10.md), Proposta. Il suo posto non cambia.
 ***Annotato il 2026-12-30*** (decisione 53 dello stesso branch): **`M9.10` è In corso, con le sole sei riparazioni della suite.** I due pezzi e il verdetto aspettano il revisore: dal 29 dicembre il Mac di
 GitHub non decide più il merge.
+***Annotato il 2026-12-30*** (decisione 66 dello stesso branch): si registra fuori dalla fila **`M14.7b`** — sei prove dei recinti di `M14.7` cadevano per il nome di una cartella e per una nota di un altro
+programma. **Fatta lì**, in due file di prove e nel loro aiuto; il titolo del merge porta i due id uniti da «+».
 
 ***Annotato il 2026-12-27*** (decisioni 192 e 194 dello stesso branch): **`M9.8` passa davanti**, per la regola scritta qui sopra: uno dei suoi test è rosso per l'attesa che eredita. È
 `test_a_browser_ela_did_not_start_is_told_once_too`, in `tests/infrastructure/machine/test_account_window.py`, nel giro 52134186879 della CI, a `3e740c6`, sul job macOS: aspetta 0,2 secondi fissi, e se
@@ -399,6 +401,7 @@ fino ad allora sul PC ELA resta spenta. La rilettura del listino, che l'annotazi
 - `M14.3b` — Implementata — «La sessione è chiusa» non può fallire in produzione
 - `M14.3c` — Implementata — Gli errori di Claude Code di una sessione guidata finiscono sul terminale di ELA
 - `M14.3d` — riservata — Una frase che comincia con un comando di Claude Code finisce «riuscita» senza nessuna chiamata
+- `M14.7b` — Implementata — Le prove dei recinti cadono per un nome che non è loro
 - `M14.8` — In corso — ELA passa a Opus 5.6 e Sonnet 5.6
 - **WhatsApp Web con il profilo di ELA**, senza un numero: nessuna milestone finché la causa della barra di
   caricamento ferma non è nota ([ADR 0065](adr/0065-browser-steps.md) §5, punto 9).
