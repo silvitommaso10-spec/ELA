@@ -12,6 +12,7 @@ from collections.abc import AsyncIterator
 from pathlib import Path
 
 import pytest
+from sqlalchemy import make_url
 
 from ela.composition import Ela, Settings, build
 from ela.infrastructure.persistence import make_engine
@@ -101,14 +102,50 @@ def database_url(tmp_path: Path) -> str:
     return f"sqlite:///{(tmp_path / 'ela.db').as_posix()}"
 
 
+_empty: list[tuple[tuple[object, ...], bytes]] = []
+"""The bytes of the first empty database of this process, and what it was made from."""
+
+
+def _tables() -> tuple[object, ...]:
+    """What ``create_all`` makes: the tables, with their columns, their indices and their
+    constraints. Compared by identity (:func:`create_schema`)."""
+    return tuple(
+        part
+        for table in Base.metadata.tables.values()
+        for part in (table, *table.columns, *table.indexes, *table.constraints)
+    )
+
+
 async def create_schema(url: str) -> None:
-    """What ``uv run alembic upgrade head`` does, without alembic: ELA refuses to start without."""
+    """What ``uv run alembic upgrade head`` does, without alembic: ELA refuses to start without.
+
+    **Made once in a process, and written again byte for byte** (M9.10, repair 4): the suite asks
+    for the same empty database well over a thousand times. The bytes are read from a file this
+    function made from nothing, with its engine closed and its journal folded into it, and are
+    written only where there is no file yet and the folder is there; a database that exists, one in
+    memory, a folder still to be made, other tables: ``create_all``, as before."""
+    tables, asked = _tables(), make_url(url)
+    a_file = asked.drivername == "sqlite" and asked.database not in (None, "", ":memory:")
+    path = Path(str(asked.database)) if a_file else None
+    new = path is not None and not path.exists() and path.parent.is_dir()
+    if new and _empty and _same(_empty[0][0], tables):
+        assert path is not None
+        path.write_bytes(_empty[0][1])
+        return
     engine = make_engine(url)
     try:
         async with engine.begin() as connection:
             await connection.run_sync(Base.metadata.create_all)
     finally:
         await engine.dispose()
+    if new:
+        assert path is not None
+        assert not Path(f"{path}-wal").exists(), "what is still in the journal is not in the bytes"
+        _empty[:] = [(tables, path.read_bytes())]
+
+
+def _same(some: tuple[object, ...], others: tuple[object, ...]) -> bool:
+    return len(some) == len(others) and all(a is b for a, b in zip(some, others, strict=True))
 
 
 def enter_the_declared_environment(monkeypatch: pytest.MonkeyPatch, folder: Path) -> None:
