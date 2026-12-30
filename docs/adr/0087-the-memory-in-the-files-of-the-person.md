@@ -70,9 +70,9 @@ anche quando rimette a posto un salvataggio vecchio.**
   la chiave dal disco (§5).
 - **Una riga che può essere tagliata non è una correzione.** Un editor può essere a metà di un salvataggio, e può non finirlo mai. L'ultima riga di un
   blocco ELA la lascia stare, e tiene quella che ha, se sono vere tutte: il blocco è di un ricordo che riconosce dalla frase; il file finisce lì, senza un a
-  capo; il blocco non ha ancora il suo id; è l'inizio, e non il tutto, della riga che quel ricordo ha adesso. In un salvataggio vecchio può essere l'inizio
-  di una di prima, di cui ELA ha solo l'impronta: se ce n'è stata una, bastano le prime tre. Dove ELA non ha le parole del ricordo la riga vale, e nel
-  dubbio il ricordo è delicato.
+  capo; il blocco non ha ancora il suo id; è l'inizio, e non il tutto, della riga che quel ricordo ha adesso. Se non è quell'inizio, la riga è della
+  persona e vale, anche in un salvataggio vecchio. Lì una seconda riga può essere l'inizio di una di prima, di cui ELA ha solo l'impronta: se ce n'è stata
+  una vale com'è scritta, e il ricordo è delicato. Così dove ELA non ha le parole del ricordo.
 - **Un file a cui manca la prima riga non dice quanto è vecchio**: vale come vecchio per ciò che ridice, e ciò che gli manca ELA lo chiede.
 - **Un blocco tolto è un «dimentica» dopo dieci minuti**, contati da quando ELA se ne accorge, e scritti: un riavvio non li ricomincia. Più di tre insieme,
   o metà di un file, o un file intero, possono essere un errore: ELA non li usa e chiede. Sono due scelte, non due misure. **La metà conta da due blocchi
@@ -282,9 +282,10 @@ middleware **sei**. **`ela.memory` è il diciottesimo di `CRITICAL_PACKAGES`**.
 - **Se ELA parte proprio in quella pausa**, non ha più le parole delle righe che la persona aveva: quel ricordo può perdere la citazione, o delle parole per
   trovarlo, anche quando il resto è arrivato. Mai «delicato». Misurato il 2026-12-29: 22 tagli su 225, in un ricordo delicato con una citazione e due
   parole.
-- **Chi toglie insieme la fine dell'ultima riga dell'ultimo blocco, il suo id e l'a capo finale se la vede rimettere**: per ELA è una riga tagliata. E da
-  una finestra più vecchia di una correzione di quelle righe, una riga nuova scritta così in fondo al file non vale, e non torna. Con un a capo dopo valgono
-  tutte e due.
+- **Una terza riga tagliata, da una finestra più vecchia di una correzione delle parole per trovarlo**, vale per una riga nuova: di quelle parole ne restano
+  alcune di prima, anche quando il resto è arrivato. Mai «delicato», né altro. Misurato il 2026-12-30: 12 tagli su 225, nello stesso ricordo.
+- **Chi toglie la fine dell'ultima riga dell'ultimo blocco, dove il file finisce senza un a capo e l'id non c'è, se la vede rimettere**: per ELA è una riga
+  tagliata. L'id può averlo tolto la persona, o non esserci mai stato in quella finestra. Con un a capo in fondo vale.
 - **Una mezza frase che ELA ha letto fra un pezzo e l'altro** è per dieci minuti fra ciò che manca, e poi va via da sé. Se ELA cade nell'attimo fra la
   scrittura del file e quella dello stato resta invece come una riga in più: aveva già un id, e chi l'ha tolta non si sa. La toglie la persona.
 - **In un file compresso un id non si trova**: un blocco spostato in un documento di un altro programma è, per ELA, tolto. La vista lo dice per dieci minuti.

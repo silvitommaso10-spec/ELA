@@ -823,23 +823,24 @@ class _Settling:
     ) -> tuple[Told | None, tuple[str, ...] | None]:
         """What there is under a phrase **where the file ends there, with neither an end of line nor
         the id**: an editor may still be writing it. The last line is not a correction if it is the
-        beginning of the one the memory has; nor, in an older save, if it may be the beginning of
-        one it had, and ELA has only the print of that."""
+        beginning of the one the memory has; if it is not, it is what the person says. **In an older
+        save a second line may be the beginning of one of before**, of which ELA has only the print:
+        what is missing at its end can be that it was delicate, and in the doubt it is."""
         assert slot.entry is not None  # who calls has read it
         told, words = slot.entry.told, slot.entry.words
-        lines = {
-            print_of_told(known.key, before.told),
-            print_of_words(known.key, before.words),
-            print_of_words(known.key, ()),  # of no line at all
-        }
-        may_be_of_before = slot.sheet.stale and not lines.issuperset(known.under)
         if words is not None:
-            if may_be_of_before or words_line(before.words).startswith(words_line(words)):
+            if words_line(before.words).startswith(words_line(words)):
                 words = None
-        elif told is not None and (
-            may_be_of_before or told_line(before.told).startswith(told_line(told))
-        ):
-            told = None
+        elif told is not None:
+            lines = {
+                print_of_told(known.key, before.told),
+                print_of_words(known.key, before.words),
+                print_of_words(known.key, ()),  # of no line at all
+            }
+            if told_line(before.told).startswith(told_line(told)):
+                told = None
+            elif slot.sheet.stale and not lines.issuperset(known.under):
+                told = replace(told, delicate=True)
         return told, words
 
     def _not_the_last(self, told: Told, known: Known) -> Told:

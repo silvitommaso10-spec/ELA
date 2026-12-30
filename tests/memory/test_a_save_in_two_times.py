@@ -6,10 +6,11 @@ then the rest arrives, **on the file that has come out**. What the cut left ther
 understand was in that file when it came out: it is the same save that goes on, and the last one
 wins. Only what came in the file from somewhere else is not the late save's to take away.
 
-A line under a phrase that was cut is never taken for what the person says, so it does not matter
-who puts it back, nor whether anybody does. Where ELA started just then, and has not the words of
-the memory, it may keep the cut one, and in the doubt it is delicate: ADR 0087 says so, among what
-it does not solve.
+A line under a phrase that is the beginning of the one the memory has is never taken for what the
+person says, so it does not matter who puts it back, nor whether anybody does. Where ELA has not
+the words the line is cut from — it started just then, or the window is older than their correction
+— it may keep the cut one, and in the doubt the memory is delicate: ADR 0087 says so, among what it
+does not solve.
 """
 
 from __future__ import annotations
@@ -459,11 +460,15 @@ def _said_again(world: World, memory: Memory) -> Memory:
     return world.used()["Odia il coriandolo."]
 
 
+def _another_second_line(world: World, memory: Memory) -> Memory:
+    world.change("per sempre · lo so", "finché non cambia · credo che sia così")
+    return world.used()[memory.phrase]
+
+
 def _other_lines(world: World, memory: Memory) -> Memory:
     """Both the lines under the phrase are others since."""
     world.change("cena, inverno", "mare")
-    world.change("per sempre · lo so", "finché non cambia · credo che sia così")
-    return world.used()[memory.phrase]
+    return _another_second_line(world, memory)
 
 
 def _the_same(_world: World, memory: Memory) -> Memory:
@@ -476,9 +481,9 @@ def _the_same(_world: World, memory: Memory) -> Memory:
         (_the_same, _nothing),
         (_the_same, _another_start),
         (_said_again, _nothing),
-        (_other_lines, _nothing),
+        (_another_second_line, _nothing),
     ],
-    ids=["alive", "another start", "another phrase since", "other lines since"],
+    ids=["alive", "another start", "another phrase since", "another second line since"],
 )
 def test_a_line_that_is_cut_under_a_phrase_is_not_a_correction(
     tmp_path: Path,
@@ -498,6 +503,29 @@ def test_a_line_that_is_cut_under_a_phrase_is_not_a_correction(
         assert world.used()[memory.phrase] == memory, window[:at].decode(errors="replace")
         assert LAST in world.used()
         assert world.holding(["non-letto"]) == []
+
+
+def test_words_cut_in_a_window_older_than_their_correction_may_be_taken_for_new_ones(
+    tmp_path: Path,
+) -> None:
+    """What this does not solve (ADR 0087): ELA has not the words of before, and a third line that
+    is not the beginning of the one of now is the person's. Of the memory only those are lost."""
+    lost = 0
+    for cut in range(len(UNDER.encode())):
+        world, before = _with_lines(tmp_path / str(cut))
+        window = f"{world.text()}\n- {LAST}\n".encode()
+        memory = _other_lines(world, before)
+        _at_rest(world)
+        at = window.index(UNDER.encode()) + cut
+        _in_two_times(world, window, at, lambda: None)
+        for _ in range(4):
+            world.later(seconds=OUT_FOR.total_seconds())
+        now = world.used()[CORIANDER]
+        assert (now.id, now.told) == (memory.id, memory.told), window[:at].decode(errors="replace")
+        if now.words != memory.words:
+            assert ", ".join(before.words).startswith(", ".join(now.words)), now.words
+            lost += 1
+    assert lost > 0  # when it is none, the ADR has a limit too many
 
 
 @pytest.mark.parametrize("end", CUT)
@@ -591,8 +619,7 @@ def test_a_new_line_at_the_end_of_an_old_window_is_not_a_cut_one(
     tmp_path: Path, ends: bool
 ) -> None:
     """The person writes a phrase, saves, and writes under it in the same window, with nothing after
-    it: ELA has written since. No line of before is there that ELA has not the words of, so it can
-    tell that this one is the beginning of none."""
+    it: ELA has written since, and this is not the beginning of the line it has."""
     world = World(tmp_path)
     window = f"{world.text()}\n- {HERS}"
     world.save(window)
@@ -638,22 +665,34 @@ def test_what_a_window_adds_to_its_last_line_at_every_save_is_what_it_says(
     assert (now.delicate, now.words) == (delicate, words)
 
 
-def test_a_line_the_memory_did_not_have_yet_is_not_one_of_before(tmp_path: Path) -> None:
-    """The words it has came since, and before them there were none: ELA has them all."""
+def test_where_ela_has_every_line_of_before_there_is_no_doubt(tmp_path: Path) -> None:
+    """The words it has came since, and before them there were none: this second line is the
+    beginning of none of them, and is not made delicate."""
     world = World(tmp_path)
-    window = f"{world.text()}\n- {HERS}"
-    world.save(window)
+    window = world.text()
+    world.save(f"{window}\n- {HERS}")
     identifier = world.used()[HERS].id
     world.change(identifier, f"trovalo con: mare · {identifier}")
     assert world.used()[HERS].words == ("mare",)
-    world.save(f"{window}\n  trovalo con: Rialto, cena")
-    assert world.used()[HERS].words == ("Rialto", "cena")
+    world.save(f"{window}\n{SAID}")
+    now = world.used()[HERS]
+    assert (now.day.isoformat(), now.delicate, now.words) == ("2026-12-20", False, ("mare",))
 
 
-def test_a_window_of_now_says_what_it_says_whatever_the_lines_of_before(tmp_path: Path) -> None:
-    """Its person has the last lines before their eyes: only the beginning of those is a doubt."""
+@pytest.mark.parametrize("ends", [False, True], ids=["no line after", "a line after"])
+@pytest.mark.parametrize("old", [False, True], ids=["a window of now", "one of before"])
+def test_a_second_line_that_may_be_one_of_before_is_the_person_s_and_delicate(
+    tmp_path: Path, old: bool, ends: bool
+) -> None:
+    """It counts as it is written. Only where a window of before may still be writing it, and ELA
+    has not the words of what was there, it is delicate too: the end it lacks can be that."""
     world, memory = _with_lines(tmp_path)
+    window = world.text()
     _other_lines(world, memory)
-    text = world.text()
-    world.save(text.removesuffix("mare · b3x8q1zd\n") + "cena")
-    assert world.used()[CORIANDER].words == ("cena",)
+    window = window if old else world.text()
+    said = "  detto da te il 2026-12-21 · per sempre · credo che sia così"
+    above = window[: window.index("  detto da te")]
+    world.save(f"{above}{said}" + ("\n" if ends else ""))
+    now = world.used()[CORIANDER]
+    assert (now.day.isoformat(), now.quote, now.words) == ("2026-12-21", None, ("mare",))
+    assert now.delicate is (old and not ends)
