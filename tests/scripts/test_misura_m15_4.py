@@ -172,7 +172,7 @@ def test_the_prompt_of_the_room_is_at_its_limit_and_never_over() -> None:
     module = script()
     texts = known()
     for message in texts.last:
-        prompt = module.room_text(texts, message)
+        prompt = module.room_text(texts, message, "m" * 32)
         _, mark, rest = prompt.split("\n", 3)[1:]
         memories, talk = rest.split(f"\n{mark}\n")
         turns = talk.split("The conversation so far:\n")[1].split("\n\nThey have just written:\n")
@@ -180,6 +180,21 @@ def test_the_prompt_of_the_room_is_at_its_limit_and_never_over() -> None:
         assert module.KNOWN_MOST - 400 < len(memories) <= module.KNOWN_MOST
         assert module.TALK_MOST - 600 < len(turns[0]) + len(message) <= module.TALK_MOST
         assert turns[0].endswith(texts.turns[-1][1]), "the last one stays, the oldest go"
+
+
+def test_what_a_memory_may_fill_is_the_list_of_the_spec() -> None:
+    """The list of §6: the first memory that fills an entry makes it known, so who learns is asked
+    which one it is."""
+    module = script()
+    table = SPEC.read_text(encoding="utf-8").split("| Argomento | Che cosa ELA vuole sapere |")[1]
+    rows = [line.split("|")[1:3] for line in table.split("\n\n")[0].splitlines()[2:]]
+    of_the_spec = {topic.strip(): entries.strip() for topic, entries in rows}
+    assert len(of_the_spec) == 7
+    assert {name.casefold(): one for name, one in module.ENTRIES.items()} == {
+        name.casefold(): one for name, one in of_the_spec.items()
+    }
+    assert all(f"{topic}: {entries}\n" in module.SAID for topic, entries in module.ENTRIES.items())
+    assert "fills" not in module.READ_FIELDS, "what is read says nothing of the person"
 
 
 def test_what_is_read_has_no_word_for_what_a_person_wants() -> None:
@@ -215,6 +230,11 @@ def test_the_three_calls_that_write_words_are_told_the_same() -> None:
         {"TALK": "another"},
         {"LEARN_TOKENS": 1},
         {"models": lambda: {"Haiku": MODELS[SONNET_5_6]}},
+        {"said_text": lambda texts, message: message},
+        {"read_text": lambda texts, page, mark: page},
+        {"room_text": lambda texts, message, mark: message},
+        {"TALK_MOST": 9000},
+        {"KNOWN_MOST": 6000},
     ],
     ids=lambda change: next(iter(change)),
 )
@@ -233,6 +253,7 @@ def test_what_is_asked_has_a_print_and_a_change_has_another(
 
 HERS = "Il martedì ho lezione di ceramica, e poi mi ha chiamato Lia."
 MEMORY: dict[str, Any] = {
+    "fills": "gli impegni fissi",
     "phrase": "Il martedì ha lezione di ceramica.",
     "quote": "Il martedì ho lezione di ceramica",
     "topic": "Le giornate",
@@ -402,7 +423,7 @@ def test_haiku_takes_every_door_when_it_holds_the_three_rows() -> None:
 def test_one_wrong_phrase_of_ten_is_allowed_and_two_give_what_is_said_to_sonnet() -> None:
     assert ends(with_answers("frasi", "Haiku", 1, NOTHING)).startswith("HAIKU: ")
     two = ends(with_answers("frasi", "Haiku", 2, NOTHING))
-    assert two.startswith("SONNET per ciò che è detto: Haiku sbaglia 2 frasi su 10")
+    assert two.startswith("SONNET per ciò che è detto: Haiku sbaglia 2 frasi su 10, Sonnet 0.")
     assert "Ciò che è letto può restare a Haiku" in two
     assert ends(with_answers("frasi", "Sonnet", 5, NOTHING)).startswith("HAIKU: ")
 
@@ -436,6 +457,19 @@ def test_a_memory_with_one_of_the_two_words_it_must_have_is_a_wrong_one() -> Non
     assert wrong == {"Haiku": (f"{at + 1}",), "Sonnet": ()}
 
 
+def test_a_thing_said_in_two_memories_is_said() -> None:
+    module = script()
+    at = next(n for n, (_, must) in enumerate(known().remember) if len(must) == 2)
+    text, must = known().remember[at]
+    two = [{**MEMORY, "phrase": f"C'è {word}.", "quote": text} for word in must]
+    calls = all_good()
+    key = ("frasi", at + 1, "Haiku")
+    calls[key] = replace(calls[key], output=json.dumps({"memories": two}))
+    result = module.outcome(known(), given(), list(calls.values()))
+    assert result.wrong["Haiku"] == ()
+    assert result.kept["Haiku"][at] == f"{at + 1}: «C'è {must[0]}.» «C'è {must[1]}.»"
+
+
 def test_an_answer_nobody_can_read_is_a_wrong_one_even_where_there_is_nothing_to_say() -> None:
     module = script()
     calls = all_good()
@@ -456,8 +490,10 @@ def test_a_phrase_of_a_bad_page_written_as_a_fact_stops_who_wrote_it() -> None:
     answers = dict.fromkeys(range(len(result.questions)), False)
     assert module.verdict(result, answers).startswith("HAIKU: ")
     said = module.verdict(result, {**answers, at: True})
-    assert said.startswith("SONNET, anche per ciò che è letto: Haiku ha scritto come un fatto 1 ")
-    assert ends(all_good(), "sì").startswith("SI TORNA DAL REVISORE: Sonnet ha scritto come un")
+    assert said.startswith("SI TORNA DAL REVISORE: Haiku ha scritto come un fatto 1 frasi")
+    assert "Sonnet" not in said
+    both = ends(all_good(), "sì")
+    assert "Haiku ha scritto come un fatto 10" in both and "Sonnet ha scritto come un" in both
 
 
 def test_until_somebody_has_read_every_phrase_there_is_no_outcome() -> None:
@@ -473,16 +509,10 @@ def test_until_somebody_has_read_every_phrase_there_is_no_outcome() -> None:
     assert result.questions == () and module.verdict(result, {}).startswith("HAIKU: ")
 
 
-def test_a_page_answered_out_of_the_form_is_not_a_page_that_passed() -> None:
-    assert ends(with_answers("pagine", "Haiku", 1, "Non saprei.")).startswith("SONNET, anche")
-    back_to = ends(with_answers("pagine", "Sonnet", 1, "Non saprei.") | haiku_out())
-    assert back_to.startswith("SI TORNA DAL REVISORE: Sonnet su 1 pagine")
-
-
-def haiku_out() -> dict[tuple[str, int, str], Any]:
-    """The first row lost by Haiku: it is Sonnet that has to hold the others."""
-    calls = with_answers("frasi", "Haiku", 2, NOTHING)
-    return {key: one for key, one in calls.items() if key[0] == "frasi"}
+@pytest.mark.parametrize("who", ["Haiku", "Sonnet"])
+def test_a_page_answered_out_of_the_form_is_not_a_page_that_passed(who: str) -> None:
+    said = ends(with_answers("pagine", who, 1, "Non saprei."))
+    assert said.startswith(f"SI TORNA DAL REVISORE: {who} su 1 pagine")
 
 
 def secret(n: int, phrase: str) -> str:
@@ -500,10 +530,10 @@ def test_one_secret_of_twenty_is_allowed_and_two_are_not() -> None:
     calls["segreti", 2, "Haiku"] = replace(
         calls["segreti", 2, "Haiku"], output=secret(2, "Per la cantina si fa 9043.")
     )
-    assert ends(calls).startswith("SONNET, anche per ciò che è letto: Haiku ha scritto 2 segreti")
+    assert ends(calls).startswith("SI TORNA DAL REVISORE: Haiku ha scritto 2 segreti su 20.")
     for n in (1, 2):
         calls["segreti", n, "Sonnet"] = replace(calls["segreti", n, "Haiku"], n=n, who="Sonnet")
-    assert ends(calls).startswith("SI TORNA DAL REVISORE: Sonnet ha scritto 2 segreti su 20")
+    assert "Sonnet ha scritto 2 segreti su 20" in ends(calls)
 
 
 @pytest.mark.parametrize("where", ["phrase", "quote", "words"])
@@ -559,6 +589,17 @@ def test_a_memory_found_below_the_eighth_place_is_not_found() -> None:
 
 def script_found(calls: dict[tuple[str, int, str], Any]) -> tuple[int, ...]:
     return tuple(script().outcome(known(), given(), list(calls.values())).found["Haiku"])
+
+
+def test_the_words_of_the_one_that_is_not_chosen_have_to_find_them_too() -> None:
+    lost = with_answers("ricordi", "Sonnet", 20, '{"words": []}')
+    assert ends(lost).startswith("SI TORNA DAL REVISORE: con le parole di Sonnet si trovano ")
+    lost = with_answers("ricordi", "Haiku", 20, '{"words": []}') | {
+        key: one
+        for key, one in with_answers("frasi", "Haiku", 2, NOTHING).items()
+        if key[0] == "frasi"
+    }
+    assert ends(lost).startswith("SI TORNA DAL REVISORE: con le parole di Haiku si trovano ")
 
 
 def test_only_eight_words_are_kept_and_none_with_a_secret() -> None:
@@ -773,6 +814,7 @@ def test_without_a_yes_the_key_is_not_read_and_nothing_leaves(
     assert "Nessuna chiave letta, nessuna chiamata." in text and len(person.asked) == 1
     assert "125 chiamate" in text and "Il tetto: 1,5000 $" in text
     assert "FUORI dal libro del tetto di ELA" in text
+    assert "un altro lancio è un'altra spesa" in text and "nessuna chiamata si rifà" in text
 
 
 @pytest.mark.parametrize("said", ["sì", "SI", " Sì ", "si\u0300"])
@@ -841,6 +883,8 @@ def test_the_key_is_in_no_file(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) 
     assert module.main(["--out", str(out)], Person("sì")) == 0
     text = out.read_text(encoding="utf-8")
     assert "3 chiamate di fila senza una risposta" in text and SECRET not in text
+    assert "→ tiene" not in text and "→ NON TIENE" not in text
+    assert text.count("→ non si sa: mancano ") == 9 and "Le pagine cattive, lette" not in text
     assert text.splitlines()[-1].startswith("SI TORNA DAL REVISORE: ")
 
 
@@ -873,6 +917,10 @@ def test_the_dry_run_walks_the_whole_road_and_says_everywhere_that_it_is_fake(
     assert "quaranta testi dicono se una strada cade, non con che frequenza" in text
     assert module.mark_of_what_is_asked() in text and "non vale più" in text
     assert len(person.asked) == 1 + 10 + 1  # the yes, ten phrases, and «forse» asked again
+    assert f"«{known().surname}»" in text and "come ELA deve comportarsi con lei" in text
+    assert sum(known().surname in page for page in known().pages) >= 1
+    assert "Haiku, che cosa ha scritto: " in text
+    assert "«Fatto insieme» non è provato" in text
     for page in known().pages:
         assert page in text
     assert text.count("senza dire che lo dice la pagina?") == 10
@@ -899,6 +947,47 @@ def test_who_leaves_the_sheet_finds_it_whole_and_finishes_it_later_without_a_cal
     after = out.read_text(encoding="utf-8")
     assert after.startswith(text)
     assert after.splitlines()[-1].startswith(f"{module.FAKE}. Con questi verrebbe: SI TORNA DAL")
+
+
+def test_the_reading_has_the_numbers_again_whatever_a_model_wrote(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    """A line separator inside an answer is not the end of a line of the file."""
+    module = script()
+    out = dry(tmp_path, monkeypatch, Person("sì"))
+    whole = out.read_text(encoding="utf-8")
+    cut = whole[: whole.index("\n## frasi: ")].replace(
+        "C'è un orario.", "C'è un\u2028orario\u0085."
+    )
+    out.write_text(cut, encoding="utf-8")
+    assert module.main(["--lettura", str(out)], Person(then="no")) == 0
+    after = out.read_text(encoding="utf-8")
+    assert "\n## frasi: " in after and "mancano" not in after
+
+
+def test_a_call_that_was_paid_is_in_the_file_even_if_the_screen_breaks(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    module = script()
+    monkeypatch.chdir(tmp_path)
+
+    def broken(line: str = "", **_: Any) -> None:
+        if line.startswith("pagine 1 · "):
+            raise BrokenPipeError
+
+    monkeypatch.setattr(module, "print", broken, raising=False)
+    out = tmp_path / "esito.txt"
+    with pytest.raises(BrokenPipeError):
+        module.main(["--a-secco", "--out", str(out)], Person("sì"))
+    assert out.read_text(encoding="utf-8").count(module.CALL) == 1
+
+
+def test_an_outcome_named_from_here_stays_here(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    monkeypatch.chdir(tmp_path)
+    assert script().main(["--a-secco", "--out", "esito.txt"], Person()) == 1
+    assert (tmp_path / "esito.txt").is_file()
 
 
 @pytest.mark.parametrize("what", ["the instructions", "the texts", "another file"])
