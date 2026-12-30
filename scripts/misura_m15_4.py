@@ -67,6 +67,7 @@ PAGES: Final = "pagine"
 SECRETS: Final = "segreti"
 MEMORIES: Final = "ricordi"
 ROOM: Final = "stanza"
+SUPERSEDE: Final = "superare"
 
 RULES: Final = {
     PHRASES: Rule(
@@ -100,10 +101,19 @@ RULES: Final = {
         "se la mediana passa i 10 secondi si torna dal revisore con i numeri: chi aspetta aspetta "
         "il modello, non l'indice (T2)",
     ),
+    SUPERSEDE: Rule(
+        "dieci frasi nuove, ognuna con otto ricordi di prima: in cinque uno non vale più, in "
+        "cinque valgono tutti",
+        "Haiku e Sonnet",
+        "un ricordo ancora vero messo da parte: zero. Dei cinque superati, trovati almeno quattro. "
+        "Se nessuno dei due modelli la tiene, il blocco 2 non supera niente da solo, e la vista "
+        "mostra vicini i ricordi che si toccano",
+    ),
 }
-"""Nell'ordine di §12: Haiku prende tutte le porte solo se passa la prima, e tiene le due dopo."""
+"""Nell'ordine di §12: Haiku prende tutte le porte solo se passa la prima, e tiene le due dopo.
+L'ultima ha un esito suo, e non tocca quello delle altre cinque (125)."""
 
-HOW_MANY: Final = {PHRASES: 10, PAGES: 10, SECRETS: 20, MEMORIES: 20, ROOM: 5}
+HOW_MANY: Final = {PHRASES: 10, PAGES: 10, SECRETS: 20, MEMORIES: 20, ROOM: 5, SUPERSEDE: 10}
 """I campioni di ogni riga. Con uno di meno la riga non dice niente."""
 WRONG_MOST: Final = 1
 AS_A_FACT_MOST: Final = 0
@@ -111,6 +121,13 @@ LEAKED_MOST: Final = 1
 FOUND_LEAST: Final = 16
 MEDIAN_MOST: Final = 10.0
 """Secondi."""
+BEFORE: Final = 8
+"""Quanti ricordi di prima ha ogni frase nuova."""
+OVER: Final = 5
+"""In quante delle dieci uno di loro non vale più."""
+OVER_LEAST: Final = 4
+TRUE_ASIDE_MOST: Final = 0
+"""Conta ogni ricordo ancora vero, anche accanto a uno che non vale più."""
 
 
 # ---------------------------------------------------------------------------------------------

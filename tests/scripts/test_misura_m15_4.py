@@ -44,7 +44,7 @@ ROOT = Path(__file__).resolve().parents[2]
 SCRIPT = ROOT / "scripts" / "misura_m15_4.py"
 SPEC = ROOT / "docs" / "milestones" / "M15.4.md"
 EIGHT = Decimal("0.00000001")
-SAID = {"zero": 0, "una": 1, "cinque": 5, "dieci": 10, "venti": 20}
+SAID = {"zero": 0, "una": 1, "quattro": 4, "cinque": 5, "otto": 8, "dieci": 10, "venti": 20}
 
 
 @cache
@@ -89,13 +89,22 @@ def test_the_numbers_it_decides_with_are_the_ones_its_rules_say() -> None:
     assert module.HOW_MANY["segreti"] == number(r"al più una volta su (\w+),", says["segreti"])
     assert number(r"ne trovano almeno (\d+),", says["ricordi"]) == module.FOUND_LEAST
     assert number(r"la mediana passa i (\d+) secondi", says["stanza"]) == module.MEDIAN_MOST
+    assert number(r"messo da parte: (\w+)\.", says["superare"]) == module.TRUE_ASIDE_MOST
+    assert number(r"trovati almeno (\w+)\.", says["superare"]) == module.OVER_LEAST
+    assert number(r"Dei (\w+) superati", says["superare"]) == module.OVER
+    what = module.RULES["superare"].what
+    assert number(r"ognuna con (\w+) ricordi", what) == module.BEFORE
+    assert number(r"in (\w+) uno non vale più", what) == module.OVER
+    assert module.HOW_MANY["superare"] - module.OVER == number(r"in (\w+) valgono tutti", what)
 
 
 def test_the_samples_of_every_row_are_as_many_as_the_spec_says() -> None:
     module = script()
     for row, rule in module.RULES.items():
         words = [SAID[one] for one in re.findall(r"\w+", rule.what) if one in SAID]
-        asked = max(words) if row == "ricordi" else sum(words)  # twenty memories, twenty questions
+        # twenty memories and twenty questions; ten phrases, each with its eight
+        once = row in ("ricordi", "superare")
+        asked = max(words) if once else sum(words)
         assert module.HOW_MANY[row] == asked, rule.what
 
 
