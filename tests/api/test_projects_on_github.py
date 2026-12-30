@@ -4,8 +4,10 @@ not there and rings nobody (decisions 153, 157, 158, 163)."""
 
 from __future__ import annotations
 
+import re
 import shlex
 from collections.abc import AsyncIterator
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Any
 from uuid import UUID, uuid4
@@ -42,6 +44,7 @@ from ela.ports import (
     ToSend,
     Workflow,
 )
+from ela.testing.fakes import FakeClock
 from tests.api.projects import Served, serving
 from tests.api.test_companion_projects import AWAY, iphone, looking
 from tests.api.test_console_projects import console
@@ -52,14 +55,24 @@ from tests.executive.rig import done, judged
 from tests.executive.told import commit
 
 REPOSITORY = "me/page"
+EXPIRED = (
+    "you said yes to this step, and that yes has expired: it lasted 60 minutes from your answer"
+)
 CI = Workflow(".github/workflows/ci.yml", Starts.YES, Starts.PERHAPS, ("DEPLOY",))
 
 
 @pytest.fixture
-async def served(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> AsyncIterator[Served]:
+def clock() -> FakeClock:
+    return FakeClock(datetime.now(UTC))
+
+
+@pytest.fixture
+async def served(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, clock: FakeClock
+) -> AsyncIterator[Served]:
     declare(monkeypatch, tmp_path)
     await create_schema(database_url(tmp_path))
-    async with serving(monkeypatch) as one:
+    async with serving(monkeypatch, clock=clock) as one:
         one.host.names = {"refs/heads/main": commit("a")}
         one.host.known, one.host.under = {commit("a")}, {commit("a")}
         one.sessions.commits = [TakenWork(at * 40) for at in "123456789"]
@@ -94,6 +107,23 @@ async def answers(served: Served, project: str, asked: dict[str, Any], how: str)
     )
     await served.still(ProjectId(UUID(project)))
     return answer
+
+
+async def comes_back(
+    served: Served, clock: FakeClock, project: str, asked: dict[str, Any]
+) -> dict[str, Any]:
+    """The question that is there again, because the hour of the yes to ``asked`` went by while the
+    Mac wanted for its charge (M4.3b, ADR 0090 §1)."""
+    served.battery.left = 9
+    assert (await answers(served, project, asked, "approve")).status_code == 200
+    clock.advance(timedelta(hours=1))
+    served.battery.left = None
+    served.ela.projects.wake(ProjectId(UUID(project)))
+    await served.still(ProjectId(UUID(project)))
+    again = await question(served)
+    assert again["id"] != asked["id"] and again["task_id"] == asked["task_id"]
+    assert again["why"] == [EXPIRED, *asked["why"]] and served.host.did == []
+    return again
 
 
 async def finished(served: Served) -> str:
@@ -330,6 +360,50 @@ async def test_what_no_policy_is_enough_for_is_read_from_away_and_answered_at_th
     assert [one[0] for one in served.host.did] == ["push"]
 
 
+@AWAY
+@NOT_ENOUGH
+async def test_a_question_that_comes_back_is_answered_where_the_first_one_was(
+    served: Served,
+    clock: FakeClock,
+    who: str,
+    private: bool,
+    sends: dict[str, Any] | None,
+    why: str,
+) -> None:
+    """The yes of the Mac expired, and the question is there again: what no policy is enough for is
+    still for the Mac alone, on the page and on the route (decision 203)."""
+    served.host.private = private
+    if sends is not None:
+        served.sessions.sends = ToSend(2, **sends)
+    project, asked = await asking(served)
+    again = await comes_back(served, clock, project, asked)
+    assert again["beyond"] == asked["beyond"] and why in again["beyond"]
+    async with looking(served, who) as (browser, at):
+        page = await browser.get(f"{at}approval", params={"id": again["id"]})
+        said = markup.parse(page.text).text()
+        assert EXPIRED in said and why in said and ONLY_AT_THE_MAC in said
+        assert f'action="{at}answer"' not in page.text
+        yes = {"id": again["id"], "answer": "yes"}
+        assert (await browser.post(f"{at}answer", data=yes)).status_code == 409
+    assert served.host.did == [] and await question(served) == again
+
+
+@AWAY
+async def test_a_question_that_comes_back_is_answered_from_away_when_a_policy_could_do(
+    served: Served, clock: FakeClock, who: str
+) -> None:
+    project, asked = await asking(served)
+    again = await comes_back(served, clock, project, asked)
+    assert again["beyond"] == asked["beyond"] == ""
+    async with looking(served, who) as (browser, at):
+        page = await browser.get(f"{at}approval", params={"id": again["id"]})
+        assert EXPIRED in markup.parse(page.text).text() and ONLY_AT_THE_MAC not in page.text
+        yes = await browser.post(f"{at}answer", data={"id": again["id"], "answer": "yes"})
+        assert yes.status_code == 303, yes.text
+    await served.still(ProjectId(UUID(project)))
+    assert [one[0] for one in served.host.did] == ["push"]
+
+
 @NOT_ENOUGH
 async def test_what_no_policy_is_enough_for_has_its_two_buttons_in_the_browser_of_the_mac(
     served: Served, private: bool, sends: dict[str, Any] | None, why: str
@@ -516,6 +590,8 @@ async def test_the_yes_to_the_whole_is_to_one_commit_and_takes_the_word_away(
     assert whole["state"] == "done", whole
     waits = whole["github"]["approve"]
     assert waits == whole["github"]["pushed"]
+    says = whole["github"]["approve_title"], whole["github"]["approve_text"]
+    assert f"ha detto di sì a tutto il lavoro, fino al commit {waits[:12]}." in says[1]
     path = f"/projects/{project}/whole"
     wrong = await served.client.post(path, json={"commit": commit("a")})
     assert "read it again" in refused(wrong, PROJECT_NOT_NOW)
@@ -524,10 +600,16 @@ async def test_the_yes_to_the_whole_is_to_one_commit_and_takes_the_word_away(
     (yes,) = [one for one in await facts(served, project) if isinstance(one, WholeApproved)]
     assert (yes.commit, yes.by) == (waits, LOCAL_USER.id)
     # To change the title is a gesture of ELA's there, and it asks as the others do.
-    assert (await answers(served, project, await question(served), "approve")).status_code == 200
-    title, _ = served.host.words[1]
+    asked = await question(served)
+    flat = " ".join(says[1].split())
+    assert f"The title will be «{says[0]}», and the text: {flat}" in asked["does"]
+    assert (await answers(served, project, asked, "approve")).status_code == 200
+    title, body = served.host.words[1]
     assert not title.startswith(IN_PROGRESS)
+    hour = r"\d\d:\d\d UTC del \d\d/\d\d/\d{4}"  # the one thing the two pages could not say
+    assert (title, re.sub(hour, "[ora e giorno in cui ELA lo scrive]", body)) == says
     github = (await shown(served, project))["github"]
+    assert (github["approve_title"], github["approve_text"]) == (None, None)
     assert (github["ready"], github["approve"], github["pull_open"]) == (True, None, True)
     assert github["pull_address"] == f"https://github.com/{REPOSITORY}/pull/1"
     last = [one for one in await facts(served, project) if isinstance(one, PullRequestSet)][-1]

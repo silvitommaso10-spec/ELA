@@ -26,7 +26,7 @@ from typing import Final, Protocol, cast
 
 from ela.infrastructure.machine.fences.kernel import Question
 from ela.infrastructure.machine.fences.profile import Fence, FenceKind, profile
-from ela.infrastructure.machine.launcher import Halt, Kept, Watching, watched
+from ela.infrastructure.machine.launcher import Halt, Kept, Watching, launched, watched
 from ela.ports import Command, Ending, Ran
 
 __all__ = ["HELD_SECONDS", "NOT_HELD", "SANDBOX_EXEC", "FencedLauncher", "Kernel", "profile_text"]
@@ -135,10 +135,13 @@ class FencedLauncher:
     async def _start(
         self, fence: Fence, argv: Sequence[str], command: Command
     ) -> tuple[asyncio.SubprocessTransport, Watching]:
+        """The program of ``argv`` in ``fence``, or nothing of it: a git and an installer begin at
+        once and have children, so one that is cancelled while it starts is emptied as a command of
+        the terminal is (:func:`~ela.infrastructure.machine.launcher.launched`)."""
         loop = asyncio.get_running_loop()
         stdout = Kept(command.head, command.tail)
         stderr = Kept(min(command.head, STDERR_MOST), command.tail)
-        return await loop.subprocess_exec(
+        launch = loop.subprocess_exec(
             lambda: Watching(loop, stdout, stderr),
             self._sandbox,
             "-p",
@@ -151,6 +154,7 @@ class FencedLauncher:
             cwd=command.folder,
             start_new_session=True,
         )
+        return await launched(launch, command.grace)
 
     async def _is_held(
         self, transport: asyncio.SubprocessTransport, watching: Watching, mark: str

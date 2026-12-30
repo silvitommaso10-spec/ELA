@@ -60,6 +60,7 @@ from ela.ports import (
     FOLDER_CHANGED,
     LOGIN_EXPIRED,
     NO_FENCE,
+    NOT_ANSWERED,
     SESSION_BROKE,
     AskedQuestion,
     FileDiff,
@@ -968,7 +969,7 @@ def report(**what: Any) -> ReportOut:
             "slept": 0.0,
             "says": "",
         },
-        **{"quiet": (), "there": None},
+        **{"quiet": (), "there": None, "yes": None},
     }
     return ReportOut(**{**bare, **what})
 
@@ -1012,6 +1013,9 @@ def test_how_long_it_took_is_said_and_the_sleep_apart(worked: int, slept: int, s
 # The words, one by one --------------------------------------------------------------------------
 
 
+A_YES = {"given": "2027-01-02T09:00:00Z", "until": "2027-01-02T10:00:00Z", "over": False}
+
+
 def out(**what: Any) -> ProjectOut:
     bare: dict[str, Any] = {
         "id": uuid4(),
@@ -1024,6 +1028,7 @@ def out(**what: Any) -> ProjectOut:
         "reason": None,
         "why": "",
         "until": None,
+        "yes": None,
         "needs": None,
         "going": None,
         "phone": True,
@@ -1079,6 +1084,11 @@ def test_every_word_there_can_be_has_its_words() -> None:
         ({"state": State.WAITS, "until": "2027-01-02T10:00:00Z"}, "da sé dopo il 02/01 alle "),
         ({"state": State.WAITS, "reason": LOGIN_EXPIRED}, "ela project login"),
         ({"state": State.WAITS, "reason": "project.battery"}, "da sé quando è passato"),
+        ({"state": State.WAITS, "reason": NOT_ANSWERED}, "nessuno ha risposto in tempo"),
+        ({"state": State.WAITS, "yes": A_YES}, "hai detto di sì a ciò che andrebbe su GitHub"),
+        ({"state": State.WAITS, "yes": A_YES}, "vale fino al 02/01 alle "),
+        ({"state": State.WAITS, "yes": A_YES | {"over": True}}, "è scaduto il 02/01 alle "),
+        ({"state": State.WAITS, "yes": A_YES | {"over": True}}, "quando può, ELA te lo richiede"),
     ],
 )
 def test_what_it_does_now_is_said_in_the_words_of_the_pages(

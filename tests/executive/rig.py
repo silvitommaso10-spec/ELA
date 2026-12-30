@@ -38,6 +38,7 @@ from ela.domain import (
 from ela.executive.projects import ProjectRoom
 from ela.executive.ringing import UserSeen
 from ela.permissions import (
+    DEFAULT_AUTHORIZATION_TTL,
     github_checks,
     github_pull_request,
     github_push,
@@ -215,6 +216,7 @@ class Rig:
             ground=self._ground,
             bell=self.bell,
             seen=self.seen,
+            authorization_ttl=DEFAULT_AUTHORIZATION_TTL,
             sleep=self._sleep,
             ticks=lambda: 0.0,
             stopping=self.stopping,

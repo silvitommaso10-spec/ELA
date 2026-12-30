@@ -30,6 +30,7 @@ from ela.api.schemas import (
     SentOut,
     WishOut,
     WorkflowOut,
+    YesOut,
 )
 from ela.domain import (
     LegTrade,
@@ -57,7 +58,7 @@ from ela.executive.remote import (
 )
 from ela.executive.standing import StageState, State
 from ela.executive.wishes import AN_HOUR
-from ela.ports import LOGIN_EXPIRED, Starts
+from ela.ports import LOGIN_EXPIRED, NOT_ANSWERED, Starts
 
 __all__ = [
     "ASKS",
@@ -369,6 +370,10 @@ def now(project: ProjectOut) -> str:
     if project.state is State.STOPPED:
         return "ELA non lo sa leggere, e non ne tocca niente"
     if project.state is State.WAITS:
+        if project.yes is not None:
+            return yes_said(project.yes)
+        if project.reason == NOT_ANSWERED:
+            return "nessuno ha risposto in tempo a ciò che ELA ha chiesto su GitHub"
         if project.until is not None:
             return f"va avanti da sé dopo il {at(project.until)}"
         if project.reason == LOGIN_EXPIRED:
@@ -377,6 +382,21 @@ def now(project: ProjectOut) -> str:
     if project.going is not None:
         return _doing(project.going, project.stages)
     return _STANDS[project.state]
+
+
+def yes_said(yes: YesOut) -> str:
+    """The yes the user gave, while the Mac holds the work: until when it lasts, or that it is over,
+    and what ELA does when the Mac can go on (decision 215). What holds it stands beside, as for
+    every other wait."""
+    if yes.over:
+        return (
+            f"il tuo sì a ciò che andrebbe su GitHub è scaduto il {at(yes.until)}. Il Mac adesso "
+            "non può andare avanti: quando può, ELA te lo richiede"
+        )
+    return (
+        f"hai detto di sì a ciò che andrebbe su GitHub, e il tuo sì vale fino al {at(yes.until)}. "
+        "Il Mac adesso non può andare avanti: quando può, ELA va avanti da sé"
+    )
 
 
 def _doing(going: GoingOut, stages: int) -> str:
@@ -476,6 +496,8 @@ def report_said(one: ReportOut) -> tuple[tuple[str, str], ...]:
         said.append(("Manca", _titles(one.left, "niente")))
     if one.there is not None:
         said.extend(sent_said(one.there))
+    if one.yes is not None:
+        said.append(("Il tuo sì", yes_said(one.yes)))
     said.append(("Da scegliere", _to_choose(one)))
     said.extend(plan_used(one.windows))
     if one.cost is not None:
@@ -511,8 +533,9 @@ WHAT_GOES_THERE: Final = (
 """On the page where the user says to which repository the work goes."""
 YES_TO_THE_WHOLE: Final = (
     "Il tuo sì è a tutto il lavoro fino al commit {commit}, e a niente che venga dopo. ELA toglie "
-    "«[in lavoro]» dal titolo della pull request: per farlo ti chiede il permesso, come per ogni "
-    "cosa che scrive là. Il merge lo fai tu, su GitHub."
+    "«[in lavoro]» dal titolo della pull request e ne riscrive il testo, con le parole qui sotto: "
+    "per farlo ti chiede il permesso, come per ogni cosa che scrive là. Il merge lo fai tu, su "
+    "GitHub."
 )
 NO_WORKFLOWS: Final = "nessuno: là non parte niente, e i controlli di GitHub non ci sono"
 NO_WORK_YET: Final = "non c'è ancora un lavoro in cui leggerli: torna qui quando ELA ha cominciato"
@@ -563,6 +586,12 @@ def _pull_said(one: GitHubOut) -> str:
 
 
 _NOT_ELA_S: Final = "l'ha aperta qualcun altro, e ELA non ci scrive niente"
+
+
+def to_be_written(one: GitHubOut) -> tuple[str, ...]:
+    """What ELA writes on the pull request with a yes to all the work, whole, line by line."""
+    text = (one.approve_text or "").split("\n\n")
+    return (f"Il titolo: «{one.approve_title}»", "Il testo:", *text)
 
 
 def checks_said(one: GitHubOut) -> str:

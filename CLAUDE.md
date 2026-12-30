@@ -123,8 +123,8 @@ del commento, a `tests/docs/test_changelog.py:221`.
   revisione: senza questa riga `test_browser.py` e `test_node_variables.py` fanno 21 rossi `BrowserNotInstalled`, che
   nasconderebbero quello vero (review di M14.2, decisione 21; misurato il 2026-10-08: 28 verdi).
 - **La CI sul branch è il controllo Linux; `make check-linux` serve per riprodurre in locale una
-  CI rossa su ubuntu.** Il merge esige la CI verde all'ultimo commit del branch su tutti e tre i
-  suoi job: `make check` su ubuntu e su macos, e la suite del nodo su windows. `make check` gira su
+  CI rossa su ubuntu.** ~~Il merge esige la CI verde all'ultimo commit del branch su tutti e tre i
+  suoi job: `make check` su ubuntu e su macos, e la suite del nodo su windows.~~ `make check` gira su
   una macchina sola, e una suite che eredita da quella macchina passa
   lì e fallisce sull'altra — è successo il 2026-09-08, e la CI se n'è accorta undici minuti dopo il
   merge. `make check-linux` rifà la suite e il gate della copertura fingendo l'altra metà della
@@ -133,6 +133,13 @@ del commento, a `tests/docs/test_changelog.py:221`.
   — resta CPython su macOS, non dimostra che Linux funzioni, e non dice niente su tempi e
   installazione. Verde lì significa che la suite non sta ereditando la macchina; verde sul runner
   vero resta l'unica cosa che conta.
+  ***Rivista il 2026-12-29*** (Tommaso alle 21:12: «perfetto da ora in poi facciamo cosi»; risposta 240 del branch
+  `m14.7-il-lavoro-su-un-progetto`): **il Mac di GitHub non si aspetta più.** Per il merge servono, allo stesso commit,
+  l'ultimo del branch: **`make check` verde sul Mac di Tommaso, e ubuntu e windows verdi su GitHub.** Il job macOS resta
+  acceso e gira per conto suo: nessun merge, nessuna prova a mano e nessuna sessione lo aspettano. **Si legge quando arriva, e
+  un suo rosso si ripara subito, anche dopo il merge; se è già rosso quando si sta per fondere, si ripara prima.** La ragione:
+  in due giorni ha trovato due difetti veri, quello di `M13.2b` e quello della risposta 230 di M14.7, quindi non si spegne; ma
+  la fila dei Mac di GitHub dura ore.
   ***Dal 2026-12-28*** (decisa da Tommaso alle 04:38; risposta 385 del branch `m13.11-il-browser-sul-pc`): **la regola dei
   soli documenti.** Dopo un commit verde su tutti e tre i job, se fino all'ultimo commit cambiano solo `docs/`, `tests/docs/`
   e `CLAUDE.md` — lo dice `git diff --stat` fra i due commit, non la memoria —, **per il merge bastano ubuntu e windows verdi
@@ -140,6 +147,9 @@ del commento, a `tests/docs/test_changelog.py:221`.
   milestones` e `make secrets`. **Il job macOS non si aspetta, ma si legge quando arriva**: se è rosso è un rosso, e si ripara
   subito, anche dopo il merge. Il fatto: M4.3b, verde alle 23:43 del 27 dicembre e provata alle 00:23, è entrata in `main`
   alle 02:43 per due commit di soli documenti.
+  ***Rivista il 2026-12-29*** (risposta 240, qui sopra): il commit da cui si parte non è più «verde su tutti e tre i job», ma
+  uno con `make check` verde sul Mac e ubuntu e windows verdi. Il resto vale com'era: dopo soli documenti bastano ubuntu e
+  windows, e sul Mac i test qui sopra al posto di `make check`. Che macOS non si aspetti non è più un'eccezione loro.
   ***Dal 2026-11-10*** (decisione 35 di M13.13): i browser di questa macchina li trova da sé, e ciò
   che resta diverso dal runner è nel docstring di `tests/foreign_machine.py`, con la data — i saltati
   si confrontano lista per lista, file per file, mai nei totali.
@@ -157,6 +167,11 @@ del commento, a `tests/docs/test_changelog.py:221`.
   ***Scritta il 2026-11-11*** (decisione 2 di M14.6b): era la decisione 26 di M13.13, per quel branch
   soltanto (`docs/milestones/M13.13.md`). Il 2026-11-03 un giro che sarebbe stato rosso, a `e072864`, è
   stato annullato dal push di `56c672c` dieci minuti dopo, e nessuno l'ha visto.
+  ***Rivista il 2026-12-29*** (risposta 240 del branch `m14.7-il-lavoro-su-un-progetto`): **finito e letto adesso vuol dire
+  ubuntu e windows**, e macOS non si aspetta neanche per pushare. **La coda di `ci.yml` è una per commit** (risposta 243, lo
+  stesso giorno): due push dello stesso branch non si aspettano, e lo tiene lo stesso test, con i suoi casi negativi. Era una
+  per branch: un macOS ancora in fila avrebbe trattenuto anche ubuntu e windows del push dopo, e un terzo push avrebbe
+  annullato il secondo, che non era partito (la documentazione di GitHub, «concurrency»; nei nostri giri non è successo).
   ***Precisata il 2026-11-18*** (decisione 129 dell'ultimo blocco di M13.15): **un job che ha eseguito anche un solo
   passo ed è fallito è rosso, e non si rilancia mai.** **Un job mai partito** — nessun passo eseguito, il runner non
   acquisito — non è né verde né rosso: si rifà partire una volta, solo lui, e si scrive; se non parte di nuovo ci si
@@ -166,6 +181,8 @@ del commento, a `tests/docs/test_changelog.py:221`.
   partito si rifà partire fino a quattro tentativi in tutto**, solo lui, e si scrivono tutti: non è né verde né rosso. **E dopo
   un commit di soli documenti**, com'è scritto nella regola qui sopra, il merge non aspetta il job macOS: lo si legge quando
   arriva.
+  ***Rivista il 2026-12-29*** (risposta 240 del branch `m14.7-il-lavoro-su-un-progetto`): i quattro tentativi restano, e si
+  aspettano solo per ubuntu e windows. Un job macOS mai partito lo fa ripartire chi lo legge, senza restare ad aspettarlo.
   ***Dal 2026-11-20*** (risposta 63 del branch `m13.11-il-browser-sul-pc`): **il passo `make check` dei due job ha un
   limite di tempo, sul passo e non sul job**, e il passo del log della suite resta `if: always()`: una suite appesa si
   taglia con il runner ancora vivo, e il log porta via anche il test in volo, che ha la riga del suo set-up e non quella
@@ -195,6 +212,11 @@ del commento, a `tests/docs/test_changelog.py:221`.
   check` girava in sfondo, e il passo che lo aspettava non era quello di `ci.yml`. Il commento del passo scrive la somma,
   e `tests/docs/test_adr_ci_runner.py` tiene il numero contro di lei, con i suoi casi negativi: prima nessun test teneva
   40 alla sua regola.
+  ***Rivista il 2026-12-29*** (risposta 231 del branch `m14.7-il-lavoro-su-un-progetto`): **conta il passo macOS più lungo
+  arrivato in fondo alla suite, anche se rosso per un test**, perché la durata è la stessa; uno tagliato dal limite non
+  conta. Il più lungo è quello del giro 52337512644, job 161896396643, rosso per un test su 19.459: 43m49s × 1,25 = 54m46s,
+  arrotondato in su: **55**. Il fatto: il 27 dicembre il limite di 50 ha tagliato il giro 52134186879. **Resta fino a
+  `M9.10`**, che divide la CI in due pezzi.
 - **Un test afferma solo ciò di cui ha costruito le precondizioni.** Se gli serve una macchina
   vera, la dichiara con uno `skipif`, che compare nel riepilogo — un `if` dentro il test no
   (ADR 0031 §6). Una precondizione che non si può costruire dichiarando il sistema si costruisce

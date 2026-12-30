@@ -22,23 +22,37 @@ import json
 import re
 import signal
 import sys
+from datetime import UTC, datetime, timedelta
 from functools import cache
 from pathlib import Path
 from types import SimpleNamespace
 from typing import Any
+from uuid import UUID
 
 import httpx
 import pytest
 
-from ela.api.schemas import GitHubOut, ProjectDetail
+from ela.api.schemas import ApprovalOut, GitHubOut, NoticeOut, ProjectDetail, SpendOut
 from ela.cli import projects as cli_of_projects
 from ela.composition import Settings
-from ela.domain import LegTrade, NoticeOutcome, NoticeReason, NoticeWhat, NoticeWord, QuestionCause
+from ela.domain import (
+    LegTrade,
+    NoticeOutcome,
+    NoticeReason,
+    NoticeWhat,
+    NoticeWord,
+    PowerSource,
+    QuestionCause,
+)
 from ela.executive import moves
 from ela.executive.standing import State
+from ela.infrastructure.machine.fences import copies
 from ela.infrastructure.machine.fences.login import LogoutOutcome
 from ela.infrastructure.machine.fences.profile import FenceKind
+from ela.permissions import expired_yes
+from ela.ports import DISK_FULL, PROJECT_CODES
 from tests.composition.support import _only_the_declared_environment  # noqa: F401 — the fixture
+from tests.domain.examples import LATER, SINGLE_USE_AUTHORIZATION
 
 ROOT = Path(__file__).resolve().parents[2]
 SCRIPT = ROOT / "scripts" / "prova_m14_7.py"
@@ -139,7 +153,8 @@ def test_every_piece_says_how_long_it_lasts_and_none_is_over_twenty_minutes() ->
 
 
 def test_what_redoes_a_piece_are_files_that_are_there() -> None:
-    names = [one.relative_to(ROOT).as_posix() for one in (ROOT / "src").rglob("*") if one.is_file()]
+    product = [one for at in ("src", "apps") for one in (ROOT / at).rglob("*") if one.is_file()]
+    names = [one.relative_to(ROOT).as_posix() for one in product]
     names += ["pyproject.toml", "uv.lock"]
     module, lost = script(), []
     for number, blocks in pieces().items():
@@ -160,6 +175,12 @@ def test_a_change_of_the_product_redoes_the_first_piece_and_one_of_the_guide_non
     assert redone("src/ela/voice/x.py") == [1]
     assert redone("src/ela/executive/sending.py") == [1, 5]
     assert redone("src/ela/infrastructure/machine/fences/login.py") == [1, 2, 3, 9]
+    # Every command of a fence is started there, since answer 225.
+    assert redone("src/ela/infrastructure/machine/launcher.py") == [1, 2, 3, 7, 8]
+    # What Tommaso looks at: the pages, and the words of the pull request they are given.
+    assert redone("src/ela/api/schemas.py") == [1, 5]
+    assert redone("apps/command-center/project-whole.html") == [2, 5]
+    assert redone("apps/ios/project-diff.html") == [4]
 
 
 # What the script reads of ELA --------------------------------------------------------------------
@@ -208,10 +229,14 @@ def test_the_words_it_waits_for_are_ela_s() -> None:
     assert {module.LOOK, module.MUST_CHANGE, *module.ENDS} <= set(QuestionCause.__members__)
     assert set(LegTrade.__members__) >= module.SESSIONS
     assert module.BOTH_NOES == moves._WHICH  # noqa: SLF001
-    assert {"STAGE", "LOOK"} <= set(NoticeWhat.__members__)
+    assert {"STAGE", "LOOK", "SENDING"} <= set(NoticeWhat.__members__)
+    assert "project.battery_low" in PROJECT_CODES and LegTrade.WORK.value == "WORK"
+    grant = SINGLE_USE_AUTHORIZATION.model_copy(update={"expires_at": LATER + timedelta(hours=1)})
+    said = expired_yes(grant, LATER, now=LATER + timedelta(days=1))
+    assert module.WAS_OVER in said, "the sentence of a question that comes back"
     assert "RANG" in NoticeOutcome.__members__ and "COULD_WAIT" in NoticeWord.__members__
     assert {"ASKED", "JUDGED"} <= set(NoticeReason.__members__)
-    assert "server" in [one.value for one in FenceKind]
+    assert "server" in [one.value for one in FenceKind] and module.AWAY == copies.AWAY
 
 
 # Where the ELA of the proof lives (decision 182) -------------------------------------------------
@@ -267,6 +292,14 @@ def test_only_the_piece_that_wants_it_has_the_phone_github_the_browser_and_the_e
     assert world(module.REMOTE)["ELA_GITHUB_TOKEN_FILE"] == str(module.GITHUB / "chiave")
     assert world(module.BROWSER)["ELA_SPENDING_CAP_USD"] == module.CAP
     assert world(module.EFFORT)["PROVA_EFFORT"].startswith(str(tmp_path))
+    lasts = "ELA_AUTHORIZATION_TTL_SECONDS"
+    assert lasts not in alone and world(module.SHORT)[lasts] == str(module.SHORT_SECONDS)
+    bent = {one for one in module.EXTRAS if module.which_ela([one]) == module.BENT}
+    assert bent == {module.CHARGE, module.EFFORT, module.SHORT}
+    assert module.which_ela([]) == module.which_ela([module.PHONE, module.REMOTE]) == module.CLI
+    assert set(module.EXTRAS) == {
+        *(module.PHONE, module.REMOTE, module.BROWSER, module.CHARGE, module.EFFORT, module.SHORT)
+    }
 
 
 def test_the_bent_ela_starts_nowhere_but_in_the_folder_of_the_proof(
@@ -278,7 +311,7 @@ def test_the_bent_ela_starts_nowhere_but_in_the_folder_of_the_proof(
         script().bent(["serve"])
 
 
-async def test_the_bent_ela_changes_two_things_and_keeps_no_word_of_a_call(
+async def test_the_bent_ela_changes_three_things_and_keeps_no_word_of_a_call(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     from ela.cli import app
@@ -286,7 +319,7 @@ async def test_the_bent_ela_changes_two_things_and_keeps_no_word_of_a_call(
     from ela.providers.anthropic.gateway import AnthropicGateway
 
     module, passed, serving = script(), [], []
-    before = signal.getsignal(signal.SIGUSR1)
+    before = {one: signal.getsignal(one) for one in (signal.SIGUSR1, signal.SIGUSR2)}
 
     async def forward(self: Any, admission: Any, body: bytes, beta: str | None) -> str:
         passed.append((admission, body, beta))
@@ -294,6 +327,7 @@ async def test_the_bent_ela_changes_two_things_and_keeps_no_word_of_a_call(
 
     monkeypatch.setattr(module, "BASE", tmp_path)
     monkeypatch.setattr(ground, "CHARGE_LEAST", ground.CHARGE_LEAST)
+    monkeypatch.setattr(ground, "DISK_LEAST", least := ground.DISK_LEAST)
     monkeypatch.setattr(AnthropicGateway, "forward", forward)
     monkeypatch.setattr(app, "main", lambda: serving.append(list(sys.argv)))
     monkeypatch.setattr(sys, "argv", ["prova"])
@@ -303,9 +337,15 @@ async def test_the_bent_ela_changes_two_things_and_keeps_no_word_of_a_call(
         module.bent(["serve"])
         assert serving == [["ela", "serve"]] and ground.CHARGE_LEAST < 100
         signal.raise_signal(signal.SIGUSR1)
-        assert ground.CHARGE_LEAST == 100
+        assert ground.CHARGE_LEAST == 100 and least == ground.DISK_LEAST
+        signal.raise_signal(signal.SIGUSR2)
+        full = ground.wanting(PowerSource.AC, 100, 10**14)
+        assert full is not None and full.code == DISK_FULL, "a hundred terabytes are too few"
+        signal.raise_signal(signal.SIGUSR2)
+        assert least == ground.DISK_LEAST and ground.wanting(PowerSource.AC, 100, least) is None
     finally:
-        signal.signal(signal.SIGUSR1, before)
+        for one, how in before.items():
+            signal.signal(one, how)
     asked = {
         "model": "m",
         "max_tokens": 9,
@@ -363,6 +403,7 @@ NOW = {
     "notices": [],
 }
 YESES = ("approve", "--confirm", "resume")
+NOTHING_YET = {"month": "2026-12", "currency": "USD", "spent": "0", "reserved": "0", "open": 0}
 
 
 class Said:
@@ -389,12 +430,15 @@ class Ela:
         self.policies: list[Any] = []
         self.devices: list[Any] = []
         self.prints: str | None = None
+        self.spend: dict[str, Any] = {**NOTHING_YET}
 
     def get(self, path: str) -> Any:
         if path == "/projects":
             return self.others
         if path == "/policies":
             return {"policies": self.policies}
+        if path == "/spend":
+            return dict(self.spend)
         if path == "/approvals":
             return [{"id": "a", "task_id": "t", "capability_id": "github.push", "beyond": ""}]
         if path.startswith("/audit"):
@@ -416,6 +460,15 @@ class Ela:
     def on(self, extras: tuple[str, ...]) -> float:
         self.on_with.append(extras)
         return 0.0
+
+
+BEFORE, CLOSED, AFTER = (f"2026-12-29T21:03:{second}+00:00" for second in ("05", "32", "59"))
+"""A stage ready before the project was closed to the phone, that instant, and one ready after."""
+
+
+def a_look(since: str, outcome: str, at: str = AFTER) -> dict[str, Any]:
+    """The notice of a stage to look at."""
+    return {"what": "LOOK", "stage": 2, "outcome": outcome, "since": since, "at": at}
 
 
 def walk(tmp_path: Path, ela: Ela, **kept: Any) -> Any:
@@ -717,10 +770,10 @@ def test_a_piece_whose_project_was_stopped_asks_before_it_goes_on(
 def test_that_nothing_rang_is_not_proved_by_a_notice_nobody_wrote(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    module = script()
+    module, shut = script(), {"squilli": 0, "chiuso": CLOSED}
     monkeypatch.setattr(module, "SILENCE", 0.05)
-    nobody, told = walk(tmp_path, Ela(), squilli=0), walk(tmp_path, Ela(), squilli=0)
-    told.ela.now["notices"] = [{"what": "LOOK", "outcome": "KEPT"}]
+    nobody, told = walk(tmp_path, Ela(), **shut), walk(tmp_path, Ela(), **shut)
+    told.ela.now["notices"] = [a_look(AFTER, "KEPT")]
 
     module.silent(nobody)
     module.silent(told)
@@ -750,7 +803,7 @@ def test_only_a_piece_that_passed_can_still_be_good(
     module = script()
     memory = module.Memory(tmp_path / "stato.json")
     for number, how in enumerate(
-        (module.PASSED, module.FAILED, module.LACKING, module.BEGUN, module.NEVER), 1
+        (module.PASSED, module.FAILED, module.LACKING, module.BEGUN, module.NEVER), 2
     ):
         memory.piece(number).update(stato=how, **({} if how == module.NEVER else {"a": "c"}))
     monkeypatch.setattr(module, "git", lambda *_, **__: "")
@@ -758,8 +811,30 @@ def test_only_a_piece_that_passed_can_still_be_good(
     module.again(guide(), memory, None)
 
     said = [one.rsplit(" — ", 1)[1] for one in capsys.readouterr().out.splitlines() if " — " in one]
-    assert said[0] == "resta buono"
-    assert all(one.startswith("DA RIFARE") for one in said[1:4]) and said[4] == "mai fatto"
+    assert said[0] == module.NOT_ASKED and said[1] == "resta buono"
+    assert all(one.startswith("DA RIFARE") for one in said[2:5]) and said[5] == "mai fatto"
+
+
+def test_the_proof_is_eight_pieces_in_two_halves_that_may_be_of_two_days(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """Decision 232. The second half begins from the file the first one left, at another launch;
+    and what only the first piece looked at, the report, is in the second."""
+    module, file = script(), tmp_path / "stato.json"
+    assert sorted((1, *module.ORDER)) == sorted(pieces()) and module.ORDER[-1] == 9
+    halves = [2, 6, 7, 8], [3, 4, 5, 9]
+    for half in halves:
+        memory = module.Memory(file)  # another day
+        for number in half:
+            assert module.overview(guide(), memory) == number
+            memory.begin(number, anew=False)
+            memory.piece(number).update(stato=module.PASSED, quando="2026-12-30 10:00", a="c" * 40)
+            memory.save()
+    assert module.overview(guide(), module.Memory(file)) == 0
+    first = capsys.readouterr().out.splitlines()[0]
+    assert first.startswith("1. ") and first.endswith(module.NOT_ASKED)
+    kinds = [(one.kind, line) for one in pieces()[2] for line in one.lines]
+    assert ("mostra", "il resoconto") in kinds
 
 
 def test_a_piece_taken_up_after_the_code_changed_keeps_the_commit_it_began_at(
@@ -773,6 +848,211 @@ def test_a_piece_taken_up_after_the_code_changed_keeps_the_commit_it_began_at(
 
     assert code == 0 and left.memory.piece(1)["stato"] == module.PASSED
     assert left.memory.piece(1)["a"] == "prima", "what was done before was done on that code"
+
+
+# The yes that runs out, and the session that is cut (decisions 205 and 206) -----------------------
+
+BACK = "you said yes to this step, and that yes has expired: it lasted 45 seconds"
+NO_POLICY = "no policy of yours for github.push"
+GIVEN = {"given": "2026-12-28T10:00:00Z", "until": "2026-12-28T10:00:45Z", "over": False}
+
+
+def in_turn(ela: Ela, monkeypatch: pytest.MonkeyPatch, *nows: dict[str, Any]) -> None:
+    """What ELA says of the project, one look after the other; the last is said for ever, and what
+    nobody has looked at yet is in ``others``."""
+    left = [{**ela.now, **one} for one in nows]
+    get, ela.others = ela.get, left
+
+    def said(path: str) -> Any:
+        return (left.pop(0) if len(left) > 1 else left[0]) if path == "/projects/p" else get(path)
+
+    monkeypatch.setattr(ela, "get", said)
+
+
+@pytest.mark.parametrize(
+    ("looks", "failures"),
+    [
+        (["held", "held", "held", "over"], 0),
+        (["working", "held", "over"], 0),
+        (["gone"], 1),
+        (["held", "gone"], 1),
+        (["held", "working"], 1),
+        (["held", "over, and it left"], 1),
+        (["asks"], 1),
+    ],
+)
+def test_the_yes_that_runs_out_is_seen_and_one_that_was_used_is_a_failure(
+    looks: list[str], failures: int, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    module, ela = script(), Ela()
+    of_github = {"asks": None, "pushed": None}
+    there = {
+        "working": {"state": "working", "reason": None, "yes": None, "github": of_github},
+        "held": {"state": "waits", "reason": "project.disk_full", "yes": GIVEN},
+        "over": {"state": "waits", "reason": "project.disk_full", "yes": GIVEN | {"over": True}},
+        "gone": {"state": "working", "yes": None, "github": of_github | {"pushed": "a" * 40}},
+        "over, and it left": {"yes": GIVEN | {"over": True}}
+        | {"github": of_github | {"pushed": "a" * 40}},
+        "asks": {"needs": "sending", "yes": None, "github": of_github | {"asks": "t"}},
+    }
+    monkeypatch.setattr(module.time, "sleep", lambda _: None)
+    bare = {"needs": None, "github": of_github}
+    in_turn(ela, monkeypatch, *({**bare, **there[one]} for one in looks))
+    one = walk(tmp_path, ela)
+
+    gesture, words = module.heard("aspetta", "il sì che scade, con il lavoro trattenuto")
+    gesture(one, *words)
+
+    assert one.diary.failures == failures, "".join(one.diary.lines)
+    assert len(ela.others) == 1, "it waits until the last of them"
+    assert one.kept.get("scade") == (GIVEN["until"] if "held" in looks else None)
+    assert not any("approve" in told for told in ela.told), "nobody is asked for a yes in between"
+
+
+def test_a_session_at_work_is_one_of_that_stage_and_of_that_trade(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The charge is moved right after: before the session is there, it would keep it from
+    beginning, and cut nothing. One that is over already is not waited for."""
+    module = script()
+    done = [{"number": 1, "state": "done"}, {"number": 2, "state": "done"}]
+    works = {"trade": "WORK", "stage": 2}
+    monkeypatch.setattr(module.time, "sleep", lambda _: None)
+    for last in ({"going": works}, {"going": None, "roadmap": done}):
+        ela = Ela(state="working", reason=None)
+        before = [None, works | {"stage": 1}, works | {"trade": "CHECK"}, {**works, "stage": None}]
+        in_turn(ela, monkeypatch, *({"going": one} for one in before), last)
+        gesture, words = module.heard("aspetta", "una sessione al lavoro sulla tappa «2»")
+        gesture(walk(tmp_path, ela), *words)
+        assert ela.others == [{**ela.now, **last}]
+
+
+def test_which_question_was_said_yes_to_is_kept(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The one that comes back is told from it by its number."""
+    hands(monkeypatch, "sì")
+    one = walk(tmp_path, Ela())
+    assert one.consent({"id": "a", "task_id": "t"}) and one.kept["approvata"] == "a"
+
+
+@pytest.mark.parametrize(
+    ("question", "notices", "failures"),
+    [
+        ({"id": "b", "why": [BACK, NO_POLICY]}, ["10:01:00"], 0),
+        ({"id": "a", "why": [BACK, NO_POLICY]}, ["10:01:00"], 1),
+        ({"id": "b", "why": [NO_POLICY]}, ["10:01:00"], 1),
+        ({"id": "b", "why": [BACK, NO_POLICY]}, [], 1),
+        (None, ["10:01:00"], 1),
+    ],
+)
+def test_the_question_that_comes_back_is_another_says_why_and_is_told(
+    question: dict[str, Any] | None,
+    notices: list[str],
+    failures: int,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    module = script()
+    assert ApprovalOut.model_fields["why"].annotation == tuple[str, ...] | None
+    hours = [("SENDING", "09:59:00"), ("MACHINE", "10:02:00")]  # of the first, and of the Mac
+    hours += [("SENDING", one) for one in notices]
+    told = [{"what": what, "outcome": "KEPT", "since": f"2026-12-28T{at}Z"} for what, at in hours]
+    ela = Ela(needs="sending", notices=told)
+    monkeypatch.setattr(module, "SILENCE", 0.0)
+    push = {"task_id": "t", "capability_id": "github.push", "beyond": ""}
+    asked = [] if question is None else [push | question]
+    get = ela.get
+    monkeypatch.setattr(ela, "get", lambda path: asked if path == "/approvals" else get(path))
+    one = walk(tmp_path, ela, approvata="a", scade=GIVEN["until"])
+
+    gesture, words = module.heard(
+        "atteso", "la domanda è tornata, dice che il sì è scaduto, e ha un avviso suo"
+    )
+    gesture(one, *words)
+
+    assert one.diary.failures == failures, "".join(one.diary.lines)
+
+
+CUT = {"stage": 2, "reason": "project.battery_low"}
+
+
+@pytest.mark.parametrize(
+    ("report", "put_away", "said"),
+    [
+        (CUT, ["CONTO.txt", "conta.sh"], ["PASSATO"] * 2),
+        (CUT, [], ["PASSATO", "FALLITO"]),
+        (CUT, None, ["PASSATO", "FALLITO"]),
+        (CUT | {"reason": None}, ["CONTO.txt"], ["FALLITO"]),
+        (CUT | {"stage": 1}, ["CONTO.txt"], ["FALLITO"]),
+        (None, None, ["FALLITO"]),
+    ],
+    ids=["cut", "nothing in it", "not put away", "over by itself", "another stage", "no report"],
+)
+def test_a_session_nobody_cut_does_not_pass_for_one_that_was(
+    report: dict[str, Any] | None,
+    put_away: list[str] | None,
+    said: list[str],
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """On 2026-12-27 it ended before ELA looked at the charge, and the piece passed all the same.
+    **What it had done is on a name beside the branch**, and the report of a session that the Mac
+    cut says no commit (ADR 0084 §8): the dry run of 2026-12-28 looked for one there."""
+    module, project = script(), UUID(int=7)
+    monkeypatch.setattr(module, "BASE", tmp_path)
+    copy = tmp_path / "intera" / "projects" / project.hex / "copy"
+
+    def git(*arguments: str, cwd: Path) -> str:
+        assert cwd == copy and arguments[:3] == ("diff-tree", "-r", "--name-only")
+        assert arguments[3:] == (f"{module.AWAY}~1", module.AWAY)
+        if put_away is None:
+            raise module.Halted("git diff-tree: unknown revision")
+        return "\n".join(put_away)
+
+    monkeypatch.setattr(module, "git", git)
+    one = walk(tmp_path, Ela(reports=[] if report is None else [report]))
+    one.keep(progetto=str(project))
+
+    gesture, words = module.heard(
+        "atteso", "la sessione della tappa «2» è stata tagliata a metà, e il suo lavoro è messo via"
+    )
+    gesture(one, *words)
+
+    assert re.findall("PASSATO|FALLITO", (told := " ".join(one.diary.lines))) == said
+    assert ("CONTO.txt" in told) == (len(said) == 2 and said[1] == "PASSATO")
+
+
+def test_what_held_the_work_holds_it_again_after_a_piece_is_taken_up(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """An ELA that is turned on again has the threshold it is born with."""
+    module, ela, signs = script(), Ela(), []
+    monkeypatch.setattr(module, "alive", lambda *_: 0)
+    process = SimpleNamespace(send_signal=signs.append)
+    monkeypatch.setattr(ela, "process", process)
+    line = "accendi ELA con «il telefono», «GitHub» e «un sì che dura quarantacinque secondi»"
+    held, freed = "trattieni il lavoro, come se il disco fosse pieno", "lascia andare il lavoro"
+    charge, whole = "porta la soglia della carica al cento per cento", [line, held, freed, line]
+    disk = signal.SIGUSR2
+    for lines_, sent in (
+        *((whole[:2], [disk]), (whole[:3], [disk] * 2), (whole, [])),
+        ([line, charge], [signal.SIGUSR1]),
+    ):
+        blocks = [
+            module.base.Block(1, "pezzo", "dura: poco\nsessioni: una\nguardi: niente"),
+            module.base.Block(1, "fai", "\n".join(lines_)),
+            module.base.Block(1, "mostra", "a che punto è"),
+            module.base.Block(1, "rifare", "src/*"),
+        ]
+        one = walk(tmp_path, ela)
+        one.blocks = blocks
+        one.memory.piece(1)["riga"] = [2, 0]
+        signs.clear()
+        ela.on_with.clear()
+        one.through()
+        assert ela.on_with == [(module.PHONE, module.REMOTE, module.SHORT)]
+        assert signs == sent
 
 
 # A piece that is taken up again ------------------------------------------------------------------
@@ -853,6 +1133,138 @@ def test_what_a_piece_took_of_the_plan_is_every_launch_of_a_session(tmp_path: Pa
 
     assert "una sessione è partita 4 volte, e 1 per giudicare un avviso" in said
     assert "4.1 minuti" in said and "0.0044 $" in said
+
+
+# What was there before the piece, and is not of it (decision 237) ---------------------------------
+
+
+def test_what_it_reads_of_the_spending_is_what_ela_answers_with() -> None:
+    read = read_of("spent")
+
+    assert {"month", "spent", "reserved", "open"} <= read <= set(SpendOut.model_fields)
+
+
+def begun(tmp_path: Path, ela: Ela, line: str = "accendi ELA", number: int = 1) -> Any:
+    """A piece at its first line, that turns ELA on: nothing of it is born yet."""
+    module = script()
+    memory = module.Memory(tmp_path / "stato.json")
+    one = module.Walk(number, [], memory, module.Diary(io.StringIO()), ela)
+    does(one, "fai", line)
+    return one
+
+
+def does(one: Any, kind: str, line: str) -> None:
+    gesture, words = script().heard(kind, line)
+    gesture(one, *words)
+
+
+OF_BEFORE = {**NOTHING_YET, "spent": "0.0004052", "reserved": "0.25", "open": 1}
+"""What piece 8 of 2026-12-27 had spent, in the same database, and a call nothing ever closed."""
+NEXT_MONTH = {**NOTHING_YET, "month": "2027-01"}
+
+
+@pytest.mark.parametrize("cut", [False, True], ids=["at one go", "taken up in the middle"])
+@pytest.mark.parametrize(
+    ("after", "holds"),
+    [
+        pytest.param({}, True, id="nothing since"),
+        pytest.param({"spent": "0.0004053"}, False, id="it spent"),
+        pytest.param({"reserved": "0.5", "open": 2}, False, id="a call is open"),
+        pytest.param({"spent": "0.2504052", "reserved": "0", "open": 0}, False, id="one closed"),
+        pytest.param(NEXT_MONTH, True, id="another month, from zero"),
+        pytest.param({**OF_BEFORE, "month": "2027-01"}, False, id="another month, and it spent"),
+    ],
+)
+def test_the_key_of_the_model_answers_only_for_what_it_spent_since_the_piece_began(
+    after: dict[str, Any], holds: bool, cut: bool, tmp_path: Path
+) -> None:
+    """Found in piece 2 on 2026-12-29: the month had what piece 8 had spent two days before."""
+    ela = Ela()
+    ela.spend = {**OF_BEFORE}
+    one = begun(tmp_path, ela)
+    one.keep(progetto="p")
+    ela.spend |= after
+    if cut:
+        module = script()
+        memory = module.Memory(tmp_path / "stato.json")
+        one = module.Walk(1, [], memory, module.Diary(io.StringIO()), ela)
+        does(one, "fai", "accendi ELA")
+
+    does(one, "atteso", "la chiave del modello non ha speso niente")
+
+    assert one.diary.failures == (0 if holds else 1), "".join(one.diary.lines)
+
+
+def test_a_piece_begun_before_the_key_was_looked_at_does_not_say_it_spent_nothing(
+    tmp_path: Path,
+) -> None:
+    """Cut in the middle, and taken up with this script: what the first half spent nobody wrote."""
+    one = walk(tmp_path, Ela())
+    does(one, "fai", "accendi ELA")
+
+    does(one, "atteso", "la chiave del modello non ha speso niente")
+
+    assert one.diary.skipped_steps and not one.diary.failures
+    assert "PASSATO" not in "".join(one.diary.lines)
+
+
+def test_the_calls_of_a_guided_session_of_another_day_are_not_of_this_one(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The file is one, and every piece 8 writes at its end: M14.8 would read the model of before,
+    and a piece that wrote nothing would pass with the calls of another."""
+    module, line = script(), "accendi ELA con «il browser» e «l'effort»"
+    monkeypatch.setattr(module, "BASE", tmp_path)
+    (tmp_path / "intera").mkdir()
+    file = tmp_path / "intera" / "effort.jsonl"
+    call = {"model": "of-before", "effort": None, "thinking": None, "max_tokens": 1}
+    file.write_text(json.dumps(call) + "\n", encoding="utf-8")
+    one = begun(tmp_path, Ela(), line, number=8)
+
+    does(one, "atteso", "l'effort di ogni chiamata è scritto qui")
+    assert one.diary.failures == 1, "nothing was called"
+
+    with file.open("a", encoding="utf-8") as more:
+        more.write(json.dumps({**call, "model": "of-now"}) + "\n")
+    does(one, "atteso", "l'effort di ogni chiamata è scritto qui")
+    written = "".join(one.diary.lines)
+    assert one.diary.failures == 1 and "of-now" in written and "of-before" not in written
+
+
+def test_the_bell_answers_only_for_what_rang_since_it_was_asked(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A ring of before the wish is not the one of the stage; and a script launched again has a bell
+    that counts from nothing, whatever the one of before had counted."""
+    module, line = script(), "accendi ELA con «il telefono»"
+    monkeypatch.setattr(module.time, "sleep", lambda _: None)
+    rang = {"what": "STAGE", "stage": 1, "outcome": "RANG", "reason": "ASKED"}
+    ela = Ela(notices=[rang], wishes=[{"words": "avvisami"}])
+    one = begun(tmp_path, ela, line)
+    one.keep(progetto="p")
+    monkeypatch.setattr(ela, "bell", SimpleNamespace(rung=[200]))
+    does(one, "fai", "chiedi alla suoneria «avvisami»")
+
+    does(one, "atteso", "il telefono ha suonato per la tappa «1» finita")
+    assert one.diary.failures == 1, "ntfy took the notice of before, and not this one"
+    ela.bell.rung.append(200)
+    does(one, "atteso", "il telefono ha suonato per la tappa «1» finita")
+    assert one.diary.failures == 1
+
+    does(one, "fai", "chiudi il progetto al telefono")
+    again = SimpleNamespace(rung=[])
+
+    def on(extras: tuple[str, ...]) -> float:
+        monkeypatch.setattr(ela, "bell", again)
+        return 0.0
+
+    monkeypatch.setattr(ela, "on", on)
+    does(one, "fai", line)
+    again.rung.append(200)
+    later = (datetime.fromisoformat(one.kept["chiuso"]) + timedelta(seconds=9)).isoformat()
+    ela.now["notices"] = [a_look(later, "KEPT", later)]
+    does(one, "atteso", "da chiuso il telefono non ha suonato")
+    assert one.diary.failures == 2, "it rang once while it was closed"
 
 
 def test_two_noes_are_asked_of_ela_s_own_words_and_a_session_that_gives_up_is_said(
@@ -945,3 +1357,240 @@ def test_the_folder_of_the_proof_goes_only_if_it_is_all_of_the_proof(
     assert base.exists(), "a no leaves it where it is"
     module.deleted(one)
     assert not base.exists()
+
+
+# What ELA does while Tommaso is being asked something (decision 245) -----------------------------
+
+
+@pytest.mark.parametrize("outcome", ["RANG", "KEPT"])
+@pytest.mark.parametrize("rung", [0, 1])
+def test_a_stage_ready_before_the_phone_was_closed_proves_nothing_and_is_no_failure(
+    outcome: str, rung: int, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """On 2026-12-29 stage 2 was ready 27 seconds after stage 1, with Tommaso looking at the phone:
+    it had rung while the project was open, and the script said that ELA had failed."""
+    module, ela = script(), Ela(notices=[a_look(BEFORE, outcome, BEFORE)])
+    monkeypatch.setattr(ela, "bell", SimpleNamespace(rung=[200] * rung))
+    one = walk(tmp_path, ela, squilli=0, chiuso=CLOSED)
+
+    module.silent(one)
+
+    assert not one.diary.failures and not one.diary.passes
+    assert one.diary.skipped_steps and "27 secondi prima" in "".join(one.diary.lines)
+
+
+@pytest.mark.parametrize(
+    ("outcome", "rung", "holds"),
+    [("KEPT", 0, True), ("RANG", 0, False), ("RANG", 1, False), ("KEPT", 1, False)],
+)
+def test_a_stage_ready_after_the_phone_was_closed_must_not_ring(
+    outcome: str, rung: int, holds: bool, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    module, ela = script(), Ela(notices=[a_look(AFTER, outcome)])
+    monkeypatch.setattr(ela, "bell", SimpleNamespace(rung=[200] * rung))
+    one = walk(tmp_path, ela, squilli=0, chiuso=CLOSED)
+
+    module.silent(one)
+
+    assert (one.diary.failures, bool(one.diary.passes)) == (int(not holds), holds)
+
+
+@pytest.mark.parametrize(("rang_at", "holds"), [(AFTER, True), (BEFORE, False)])
+def test_the_ring_of_another_project_is_not_of_the_one_that_was_closed(
+    rang_at: str, holds: bool, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The bell is one, of the whole ELA of the proof: a notice put off by another piece rings at
+    its hour, whatever this one is doing."""
+    module, ela = script(), Ela(notices=[a_look(AFTER, "KEPT")])
+    ela.others = [{"id": "p", "state": "waits"}, {"id": "q", "state": "waits"}]
+    theirs = {**NOW, "notices": [a_look(BEFORE, "RANG", rang_at)]}
+    mine = ela.get
+    monkeypatch.setattr(ela, "get", lambda path: theirs if path == "/projects/q" else mine(path))
+    monkeypatch.setattr(ela, "bell", SimpleNamespace(rung=[200]))
+    one = walk(tmp_path, ela, squilli=0, chiuso=CLOSED)
+
+    module.silent(one)
+
+    assert (one.diary.failures == 0) is holds
+
+
+def test_a_ring_of_the_closed_project_for_something_else_is_a_ring(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Closed to the phone, it rings for nothing: not for the stage to look at, nor for the rest."""
+    other = {**a_look(AFTER, "RANG"), "what": "MACHINE"}
+    module, ela = script(), Ela(notices=[a_look(AFTER, "KEPT"), other])
+    ela.others = [{"id": "p", "state": "waits"}]
+    monkeypatch.setattr(ela, "bell", SimpleNamespace(rung=[200]))
+    one = walk(tmp_path, ela, squilli=0, chiuso=CLOSED)
+
+    module.silent(one)
+
+    assert one.diary.failures == 1
+
+
+def test_the_instant_it_was_closed_is_the_one_ela_had_already_closed_it(tmp_path: Path) -> None:
+    """After ELA's answer, and not before: what is ready meanwhile was ready before."""
+    ela, asked = Ela(), []
+    one = walk(tmp_path, ela)
+    told = ela.do
+    ela.do = lambda *words: (told(*words), asked.append(datetime.now(UTC)))  # type: ignore[method-assign]
+
+    does(one, "fai", "chiudi il progetto al telefono")
+
+    assert asked[0] <= datetime.fromisoformat(one.kept["chiuso"]) <= datetime.now(UTC)
+
+
+def test_what_it_reads_of_a_notice_is_what_ela_answers_with() -> None:
+    read = read_of("telling")
+
+    assert {"what", "outcome", "since", "at"} <= read <= set(NoticeOut.model_fields)
+
+
+SETS_UP = (
+    "chiudi il progetto al telefono",
+    "ferma il progetto appena il suo server è acceso",
+    "porta la soglia della carica al cento per cento",
+    "trattieni il lavoro, come se il disco fosse pieno",
+    "lascia andare il lavoro",
+)
+"""What the script does to an ELA that is working, so that what comes next finds it that way."""
+ASKS_TOMMASO = ("mano", "occhio", "mostra")
+
+
+def asked_before(blocks: list[Any], line: str) -> list[str]:
+    """What Tommaso is asked between the last thing that was waited for, or his last word to ELA,
+    and ``line``: as long as he takes, ELA goes on."""
+    flat = [(block.kind, one) for block in blocks for one in block.lines]
+    before = flat[: next(at for at, (_, one) in enumerate(flat) if one == line)]
+    since = max(at for at, (kind, _) in enumerate(before) if kind in ("aspetta", "tocca"))
+    return [one for kind, one in before[since:] if kind in ASKS_TOMMASO]
+
+
+@pytest.mark.parametrize("line", SETS_UP)
+def test_what_the_script_sets_up_is_there_before_tommaso_is_asked_anything(line: str) -> None:
+    there = [blocks for blocks in pieces().values() if any(line in one.lines for one in blocks)]
+
+    assert there
+    assert [asked_before(blocks, line) for blocks in there] == [[]] * len(there)
+
+
+def test_a_question_before_what_the_script_sets_up_is_found() -> None:
+    """The negative case: piece 4 as it was until 2026-12-29."""
+    block, line = script().base.Block, SETS_UP[0]
+    was = [block(4, "aspetta", "la tappa «1» finita"), block(4, "mano", "Guarda il telefono.")]
+
+    assert asked_before([*was, block(4, "fai", line)], line) == ["Guarda il telefono."]
+
+
+# An enrolment that is missing (decision 244) -----------------------------------------------------
+
+
+class Enrols(Ela):
+    """An ELA that gives codes, and whose devices are the ones somebody enrolled with them."""
+
+    def __init__(self, *at_the_code: int, before: int = 0) -> None:
+        super().__init__(needs="answer")
+        self.at_the_code, self.codes = at_the_code, 0
+        self.port = 1
+        self.devices = [{"id": f"old-{at}", "role": "COMPANION"} for at in range(before)]
+
+    def command(self, *words: str) -> Said:
+        self.told.append(words)
+        return Said(json.dumps({"code": f"code-{self.codes}"}))
+
+    def do(self, *words: str) -> Any:
+        self.codes += 1
+        return super().do(*words)
+
+    def get(self, path: str) -> Any:
+        if path == "/devices" and self.codes in self.at_the_code:
+            return [*self.devices, {"id": "new", "role": "COMPANION"}]
+        return super().get(path)
+
+
+ENROLS = (
+    "mostra: il codice per «il telefono»",
+    "mano: Iscriviti.",
+    "atteso: «il telefono» è iscritto",
+    "mostra: a che punto è",
+)
+
+
+def test_an_enrolment_that_is_missing_goes_back_to_the_code(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """On 2026-12-29 it stopped the piece and said «launch it again, and I give you the code
+    again»: it did not, because the piece went on from the check."""
+    module, ela = script(), Enrols(3)
+    monkeypatch.setattr(module, "tailnet_host", lambda: "mac.example")
+    hands(monkeypatch, "", "", "")
+
+    code, ended = goes(module, ela, tmp_path, monkeypatch, *ENROLS)
+
+    assert code == 0 and ela.codes == 3
+    assert ended.said.count("TOCCA A TE") == 3 and "FERMATO" not in ended.said
+
+
+def test_a_piece_taken_up_at_the_check_goes_back_to_the_code_too(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    module, ela = script(), Enrols(1)
+    monkeypatch.setattr(module, "tailnet_host", lambda: "mac.example")
+    (tmp_path / "prova").mkdir()
+    memory = module.Memory(tmp_path / "prova" / "stato-intera.json")
+    memory.piece(1).update(stato="cominciato", riga=[3, 0], a="c")
+    memory.save()
+    hands(monkeypatch, "")
+
+    code, ended = goes(module, ela, tmp_path, monkeypatch, *ENROLS)
+
+    assert code == 0 and ela.codes == 1 and ended.said.count("TOCCA A TE") == 1
+
+
+@pytest.mark.parametrize(("word", "codes"), [("sì", 1), ("no", 2)])
+def test_an_enrolment_of_before_counts_only_if_its_page_is_there(
+    word: str, codes: int, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The devices are those of every piece of every day: one that was enrolled two hours ago says
+    nothing of the window that is open now."""
+    module, ela = script(), Enrols(2, before=1)
+    monkeypatch.setattr(module, "tailnet_host", lambda: "mac.example")
+    hands(monkeypatch, "", word, "")
+
+    code, ended = goes(module, ela, tmp_path, monkeypatch, *ENROLS)
+
+    assert code == 0 and ela.codes == codes, ended.said
+
+
+def enrolments(blocks: list[Any]) -> list[tuple[str, str]]:
+    """Of each enrolment a piece checks, who it is of and what the hands are told between the line
+    that shows the code and the check; no words, where that line is not the one before them."""
+    found = []
+    for at, block in enumerate(blocks):
+        for line in block.lines:
+            if block.kind == "atteso" and (one := re.fullmatch(r"«(.+)» è iscritto", line)):
+                shows, told = blocks[at - 2], blocks[at - 1]
+                follows = shows.lines == [f"il codice per «{one[1]}»"] and told.kind == "mano"
+                found.append((one[1], " ".join(told.lines) if follows else ""))
+    return found
+
+
+def test_the_hands_are_told_every_gesture_of_an_enrolment() -> None:
+    found = {number: enrolments(blocks) for number, blocks in pieces().items()}
+    told = [words for ones in found.values() for _, words in ones]
+
+    assert {number: [who for who, _ in ones] for number, ones in found.items() if ones} == {
+        2: ["il Command Center"],
+        4: ["il telefono"],
+        5: ["il telefono", "il Command Center"],
+    }
+    for gesture in ("in incognito", "http://", "codice", "«Arruola questo browser»", "Invio"):
+        assert all(gesture in one for one in told), gesture
+    assert all("solo quando" in one and "pagina iniziale" in one for one in told)
+
+
+def test_the_button_the_guide_names_is_the_one_the_pages_have() -> None:
+    for app in ("ios", "command-center"):
+        page = (ROOT / "apps" / app / "enrol.html").read_text(encoding="utf-8")
+        assert ">Arruola questo browser</button>" in page

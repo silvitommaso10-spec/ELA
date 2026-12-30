@@ -6,6 +6,7 @@
   **ADR 0057 §3, §10 e §11** (M14.1): i modelli di §4 e i profili di §5 sono i 5.5, con Haiku all'id fissato; la cache di §6 è il 5% dell'input su Opus 5.5, e il listino si riverifica ogni 30 giorni; §7 ha un quindicesimo codice, `provider.spend_limit`; §8 ritenta solo il `429` di frequenza e il `529`, non il `429` del tetto del livello.
   **Rivista da ADR 0067 (M14.6b)** il 2026-11-11: §3 e §5 — il budget di default sta sotto l'uscita del modello più piccolo del listino, derivata, e nessun taglio per modello; `effort` lo prendono tutti i modelli, e il rifiuto «solo su un modello che lo supporta» è uscito (ADR 0067 §1, §5).
   **Rivista da ADR 0078 (M7.1b)** il 2026-12-02: «Conseguenze», «L'intera suite non può usare la rete»: vera per ogni client del processo dei test da M7.1b, nei limiti che ADR 0078 §5 nomina (ADR 0078 §1).
+  **Rivista da ADR 0086 (M14.8)** il 2026-12-28: §4 — Fable resta fuori per il prezzo e perché nessun profilo lo chiede, e i 30 giorni di conservazione non sono più una ragione: li chiede anche Opus 5.6; §5 — il corpo della chiamata porta sempre `output_config.effort`, quello dello step o quello del suo modello (ADR 0086 §3, §5).
 - **Data:** 2026-09-07
 - **Riferimenti spec:** §25, §26, §29, §32, §33, §50, §51, §57, §64
 
@@ -88,6 +89,9 @@ Dalla documentazione ufficiale (letta il 2026-09-07):
 `claude-fable-5-1` resta fuori: costa il doppio di un Opus e richiede una configurazione di
 retention a 30 giorni sull'organizzazione, e nessun profilo di §25 lo chiede.
 
+*Dal 2026-12-28 (M14.8, ADR 0086 §5) la conservazione per 30 giorni non è più una ragione: la chiede anche Opus 5.6, che le
+rotte di ELA usano. Restano il prezzo e nessun profilo che lo chieda.*
+
 **Il default è `claude-sonnet-5`, non il modello più potente.** §25 assegna il modello caro a
 pianificazione, coding e reasoning: sono scelte, e arriveranno come hint espliciti da chi instrada.
 Il default è ciò che parte quando nessuno ha pensato al costo, e deve essere il profilo *balanced*.
@@ -123,6 +127,9 @@ che si ottiene omettendolo), niente campionamento, niente streaming, tool, cache
 *Dal 2026-11-11 (M14.6b, ADR 0067 §5) `effort` lo prendono tutti i modelli del listino: «solo su un modello che lo
 supporta» non è più una condizione, e il rifiuto che la teneva è uscito dal codice. I profili di oggi sono quelli di
 ADR 0067 §1.*
+
+*Dal 2026-12-28 (M14.8, ADR 0086 §3) `output_config.effort` c'è in ogni chiamata, e non più «se richiesto»: quello che lo step
+ha scritto, altrimenti quello del suo modello. I profili di oggi sono quelli di ADR 0086 §1.*
 
 ### 6. Il costo è una **stima**, in `Decimal`, e `None` quando non si sa
 

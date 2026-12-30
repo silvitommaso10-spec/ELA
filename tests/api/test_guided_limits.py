@@ -134,7 +134,7 @@ async def test_a_page_that_writes_to_the_model_gets_no_gesture_the_policy_would_
 @pytest.mark.parametrize(
     ("update", "code"),
     [
-        ({"model": "claude-opus-5-5"}, GUIDED_MODEL_CHANGED),
+        ({"model": "claude-opus-5-6"}, GUIDED_MODEL_CHANGED),
         ({"max_tokens": 8193}, GUIDED_MAX_TOKENS),
         (
             {"system": [{"type": "text", "text": "x", "cache_control": {"type": "ephemeral"}}]},

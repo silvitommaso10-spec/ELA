@@ -198,6 +198,10 @@ async def test_the_whole_diff_is_shown_before_the_yes_to_it(ela: Terminal) -> No
     seen = await ela("whole", project)
     assert seen.exit_code == REFUSED and NOT_SENT in seen.stdout and waits[:12] in seen.stdout
     assert "the checks of GitHub on this work: there are none" in plain(seen.stdout)
+    github = json.loads((await ela("show", project, "--json")).stdout)["github"]
+    words = [github["approve_title"], *github["approve_text"].split("\n\n")]
+    assert len(words) == 4 and all(one in plain(seen.stdout) for one in words)
+    assert "writes its text again" in plain(seen.stdout)
     assert await ela.kept(WholeApproved) == []
     assert (await ela("whole", project, "--confirm")).exit_code == 0
     assert [one.commit for one in await ela.kept(WholeApproved)] == [waits]
@@ -229,6 +233,8 @@ GITHUB: dict[str, Any] = {
     "absent": ["ci.yml: no run"],
     "key_until": "2027-01-02",
     "approve": None,
+    "approve_title": None,
+    "approve_text": None,
 }
 
 

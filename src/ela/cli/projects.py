@@ -17,6 +17,7 @@ import re
 import signal
 import sys
 from collections.abc import Mapping, Sequence
+from datetime import datetime
 from enum import StrEnum
 from pathlib import Path
 from typing import Annotated, Any, Final
@@ -219,8 +220,8 @@ PUT_IT_THERE: Final = (
 )
 YES_TO_THE_WHOLE: Final = (
     "your yes is to all the work up to commit {}, and to nothing after it. ELA takes the word that "
-    "work goes on out of the title of the pull request, and asks before it does. The merge is "
-    "yours, on GitHub"
+    "work goes on out of the title of the pull request and writes its text again, with the words "
+    "below, and asks before it does. The merge is yours, on GitHub"
 )
 _BECAME: Final = {"RANG": "it rang", "KEPT": "it did not ring"}
 _WISHED: Final = {
@@ -282,6 +283,12 @@ _NEXT: Final = {
 """The command that gives what only the user can give."""
 
 
+def _yes(yes: Mapping[str, Any]) -> str:
+    """Until when the yes of the user's lasts, or when it was over, on the clock of this Mac."""
+    until = datetime.fromisoformat(yes["until"]).astimezone().isoformat(" ", "minutes")
+    return f"it was over at {until}" if yes["over"] else f"it lasts until {until}"
+
+
 def _shown(project: Mapping[str, Any]) -> str:
     """Where it stands: the word, ELA's sentence, the command that comes next, and under them what
     somebody else said of it."""
@@ -296,6 +303,8 @@ def _shown(project: Mapping[str, Any]) -> str:
         rows.append(("stages", f"{project['done']} done of {project['stages']}"))
         rows.append(("model", in_line(project["model"] or "not chosen yet")))
         rows.append(("phone", "sees it" if project["phone"] else "does not see it"))
+    if project["yes"] is not None:
+        rows.append(("your yes", _yes(project["yes"])))
     if needs is not None:
         rows.append(("next", _NEXT[needs].format(short)))
     if project.get("hour"):  # only of one that is shown whole
@@ -401,6 +410,8 @@ def _report(reports: Sequence[Mapping[str, Any]]) -> str:
     ]
     if one["there"] is not None:
         rows.append(("on GitHub", _sent(one["there"])))
+    if one["yes"] is not None:
+        rows.append(("your yes", _yes(one["yes"])))
     if one["quiet"]:
         quiet = (f"{told['happened']}, {told['since']}" for told in one["quiet"])
         rows.append(("quiet", f"{'; '.join(quiet)}: why is under the notices"))
@@ -458,6 +469,12 @@ def _github(one: Mapping[str, Any]) -> str:
     if one["approve"] is not None:
         rows.append(("whole diff", WAITS_FOR_THE_WHOLE))
     return "\n".join(["on GitHub", fields(rows), *_names_there(one)])
+
+
+def _to_be_written(one: Mapping[str, Any]) -> str:
+    """What ELA writes on the pull request with a yes to all the work, whole: ELA's own words."""
+    text = str(one["approve_text"]).replace("\n\n", "\n    ")
+    return f"  its title:\n    {one['approve_title']}\n  its text:\n    {text}"
 
 
 def _checks(one: Mapping[str, Any]) -> str:
@@ -789,7 +806,7 @@ def repository(
 @handled
 def whole(project: Which, confirm: Confirm = False, as_json: Json = False) -> None:
     """The whole diff, and your yes to it, once every stage is done: ELA takes the word that work
-    goes on out of the title of the pull request. The merge is yours."""
+    goes on out of the title of the pull request, and writes its text again. The merge is yours."""
     with client.connect() as api:
         found = _found(api, project)
         there = api.get(f"/projects/{found}")["github"]  # the commit first, and then what it shows
@@ -798,7 +815,8 @@ def whole(project: Which, confirm: Confirm = False, as_json: Json = False) -> No
             fail(REFUSED, "no whole diff of this project waits for your yes")
         changed = api.get(f"/projects/{found}/diff", client.query(whole=True))
         said = f"{YES_TO_THE_WHOLE.format(commit[:12])}\n  {there['pull_address']}"
-        typer.echo(f"{_changed(changed)}\n\n{said}\n{_checks(there)}\n", err=as_json)
+        shown = f"{_changed(changed)}\n\n{said}\n{_to_be_written(there)}\n{_checks(there)}\n"
+        typer.echo(shown, err=as_json)
         if not _said_yes("Yes to all this work? (s/N)", confirm):
             raise typer.Exit(REFUSED)
         payload = api.post(f"/projects/{found}/whole", {"commit": commit})

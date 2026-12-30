@@ -49,6 +49,7 @@ import tempfile
 from collections.abc import Callable, Iterable, Mapping, Sequence
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass, field
+from datetime import timedelta
 from pathlib import Path
 from typing import Any, Final, Literal
 
@@ -300,22 +301,33 @@ def _in_a_thread(work: Callable[[], Any]) -> Any:
         return one.submit(work).result()
 
 
-def _screen_recording() -> str | None:
-    """The permission read the way ELA reads it — the real probe, which asks and never prompts
-    (ADR 0028 §2)."""
-    from datetime import timedelta
+A_READING: Final = timedelta(seconds=30)
+"""How long the suite waits for ELA's probe to say whether Screen Recording is granted: the test's
+time, and not one of the product's. Until 2026-12-28 it was five seconds: a slow runner of macOS
+took longer, and the red could not say whether the permission was missing or the answer (run
+52223962516)."""
 
+
+def _screen_recording(runner: Any = None) -> str | None:
+    """The permission read the way ELA reads it — the real probe, which asks and never prompts
+    (ADR 0028 §2). **Not granted and not answered are two reasons**: the first is of this machine,
+    the second of the moment, and who reads a red must know which. ``runner`` is the test's."""
     from ela.domain import ProbeFamily
     from ela.infrastructure.machine import DarwinProbe
 
+    probe = DarwinProbe(timeout=A_READING, **({} if runner is None else {"runner": runner}))
+
     async def read() -> bool | None:
-        families = frozenset({ProbeFamily.PERMISSIONS})
-        observed = await DarwinProbe(timeout=timedelta(seconds=5)).read(families)
+        observed = await probe.read(frozenset({ProbeFamily.PERMISSIONS}))
         return observed.screen_recording_permission
 
-    if _in_a_thread(lambda: asyncio.run(read())) is True:
-        return None
-    return "Screen Recording is not granted here (or could not be read)"
+    granted = _in_a_thread(lambda: asyncio.run(read()))
+    if granted is None:
+        return (
+            "ELA's probe gave no answer about Screen Recording: none within "
+            f"{A_READING.total_seconds():g} s, or one that could not be read"
+        )
+    return None if granted else "Screen Recording is not granted here"
 
 
 SCREEN_RECORDING: Final = Condition(

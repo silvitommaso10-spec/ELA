@@ -817,6 +817,24 @@ La pagina dice ancora che la regola tocca solo le organizzazioni con zero data r
 niente. La tabella dell'11 ottobre resta com'è. **I termini del contratto non sono stati riletti.** La scadenza della
 prossima rilettura passa dal 2027-01-01 al 2027-01-21, con quella del listino.
 
+***Riletta il 2026-12-28*** (M14.8, con il listino di ADR 0086 §1). Tommaso ha letto i tre articoli nel suo Chrome, il revisore
+li ha confrontati con la tabella di §4 di `docs/milestones/M14.8.md`, e ciò che la tabella aspettava c'è tutto (decisione 34).
+**È la prima rilettura per Opus 5.6 e Sonnet 5.6**, che da M14.8 prendono nelle rotte il posto dei due 5.5; il modello della rotta
+di una sessione guidata resta Haiku 5.5:
+
+| La pagina | Le frasi della tabella | La data che mostra il 2026-12-28 |
+|---|---|---|
+| `privacy.claude.com/en/articles/7996866` | le tre ci sono | «July 1, 2026» |
+| `privacy.claude.com/en/articles/15425996` | ci sono, e quella che dice quali sono i modelli «covered» è quella del 22 dicembre | nessuna data assoluta: «Updated this week» |
+| `privacy.claude.com/en/articles/7996868` | la frase sull'addestramento c'è | «August 19, 2026» |
+
+**Opus 5.6 è «covered», Sonnet 5.6 e Haiku 5.5 no**: la pagina nomina il primo e non gli altri due. Per ciò che ELA manda a Opus
+5.6 — il Planner, e ogni rotta che va su di lui — valgono quindi le frasi dei modelli «covered»: conservato per 30 giorni, e una
+persona lo legge solo per il percorso controllato della tabella. La regola tocca solo le organizzazioni con zero data retention, e
+quella di Tommaso non lo è: la sua Console, lo stesso giorno, dice conservazione per 30 giorni e routing globale. **Tommaso ha detto
+sì a Opus 5.6 con i suoi 30 giorni il 2026-12-26** (decisione 23 di `docs/milestones/M14.8.md`). **I termini del contratto non sono
+stati riletti.** La scadenza della prossima rilettura passa dal 2027-01-21 al 2027-01-27, con quella del listino.
+
 **La frase sull'addestramento non sta più dove ADR 0060 §8 l'aveva letta**: sull'articolo della conservazione,
 oggi, non c'è nessuna frase sull'addestramento — tre letture, due dell'11 ottobre con uno strumento che
 riassume e una terza lo stesso giorno, che ha chiesto le frasi fra virgolette —; sta nelle due pagine delle
@@ -826,7 +844,8 @@ ultime due righe, ed è citata da lì. **ADR 0060 §8 si legge con questa tabell
 una pagina che cambia, e una copia a mano sarebbe sbagliata il giorno dopo. Ciò che ELA tiene è il modello
 della rotta nei termini di una policy, e **il test che lo tiene dice, nel messaggio con cui fallisce, che chi
 cambia il modello della rotta rilegge la policy del fornitore** per quel modello e la ridata qui. **La
-rilettura sta con quella del listino** (ADR 0067): una persona, entro il **2027-01-21**. *Fino alla rilettura del
+rilettura sta con quella del listino** (ADR 0086): una persona, entro il **2027-01-27**. *Fino alla rilettura del
+2026-12-28 era il 2027-01-21, e il listino era ADR 0067.* *Fino alla rilettura del
 2026-12-22 era il 2027-01-01.* *Fino alla rilettura del
 2026-12-02 era il 2026-12-11.* *Fino alla rilettura del
 2026-11-11 era il 2026-11-28, e il listino era ADR 0061; fino a quella del 2026-10-29, sotto la tabella, era il

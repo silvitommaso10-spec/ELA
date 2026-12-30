@@ -40,7 +40,7 @@ from ela.domain import (
 )
 from ela.executive.moves import plan_of, stages_closed, waiting
 from ela.executive.notices import Told, told_of
-from ela.executive.standing import ProjectStanding, choices_of, cost_of, windows_of
+from ela.executive.standing import ProjectStanding, Yes, choices_of, cost_of, said_of, windows_of
 
 __all__ = ["Report", "SentThere", "reports_of"]
 
@@ -70,7 +70,8 @@ class Report:
     were asked meanwhile, by it or by ELA, and still wait; ``answered`` how many somebody answered.
     ``worked`` and ``slept`` are seconds: the Mac's sleep is not work. ``quiet`` is what did
     not ring of what happened from its beginning to the next one's, with why and since when, and
-    ``there`` what went to GitHub meanwhile."""
+    ``there`` what went to GitHub meanwhile. ``yes`` is, of the last session alone, the user's yes
+    its work waits with now, as the project says it (decision 215)."""
 
     trade: LegTrade
     stage: int | None
@@ -94,6 +95,7 @@ class Report:
     says: str
     quiet: tuple[Told, ...]
     there: SentThere | None
+    yes: Yes | None
 
 
 def reports_of(standing: ProjectStanding) -> tuple[Report, ...]:
@@ -189,6 +191,7 @@ def _report(
         says=last.text,
         quiet=quiet,
         there=_there(facts),
+        yes=said_of(standing).yes if end == len(standing.events) else None,
     )
 
 

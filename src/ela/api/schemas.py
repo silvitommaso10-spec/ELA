@@ -134,7 +134,7 @@ from ela.executive.notices import (
 )
 from ela.executive.remote import branch_of, on_github, sending_asked
 from ela.executive.reports import Report, SentThere, reports_of
-from ela.executive.sending import WhereItGoes
+from ela.executive.sending import WhereItGoes, words_of
 from ela.executive.standing import (
     ProjectStanding,
     StageNow,
@@ -142,9 +142,11 @@ from ela.executive.standing import (
     State,
     Unreadable,
     Waiting,
+    Yes,
     choices_of,
     cost_of,
     model_of,
+    needed_of,
     on_the_phone,
     passed_last,
     said_of,
@@ -225,6 +227,7 @@ __all__ = [
     "WorkRenewIn",
     "WorkResultIn",
     "YesIn",
+    "YesOut",
 ]
 
 
@@ -554,12 +557,27 @@ class GoingOut(BaseModel):
         return cls(trade=leg.trade, stage=leg.stage, session=leg.session)
 
 
+class YesOut(BaseModel):
+    """The yes of the user's to what would go to GitHub, while the Mac holds the work: when they
+    ``given`` it, ``until`` when it lasts, and whether that is ``over`` — then ELA asks again, as
+    soon as the Mac can go on (decision 215)."""
+
+    given: datetime
+    until: datetime
+    over: bool
+
+    @classmethod
+    def of(cls, yes: Yes | None) -> YesOut | None:
+        return None if yes is None else cls(given=yes.given, until=yes.until, over=yes.over)
+
+
 class ProjectOut(BaseModel):
     """Where a project stands (T6). ``what`` is ELA's sentence; ``phrase`` is the user's, and
     ``why`` may hold words of Claude Code or of the project: content, to be shown inert.
     ``reason`` is the code of what happened, if something did, and ``going`` the leg that runs, for
-    who says it in other words than ``what``. ``phone`` is whether the user's phone sees it, and
-    ``task`` the task it was born in, whose children are its legs."""
+    who says it in other words than ``what``. ``yes`` is the one the user gave already and the work
+    waits with. ``phone`` is whether the user's phone sees it, and ``task`` the task it was born in,
+    whose children are its legs."""
 
     id: UUID
     created_at: datetime
@@ -572,6 +590,7 @@ class ProjectOut(BaseModel):
     why: str
     until: datetime | None
     needs: Needed | None
+    yes: YesOut | None
     going: GoingOut | None
     phone: bool
     task: UUID
@@ -595,6 +614,7 @@ class ProjectOut(BaseModel):
             why=said.why,
             until=said.until,
             needs=said.needs,
+            yes=YesOut.of(said.yes),
             going=GoingOut.of(standing) if said.state is State.WORKING else None,
             phone=on_the_phone(standing.events),
             task=standing.project.task_id,
@@ -618,6 +638,7 @@ class ProjectOut(BaseModel):
             why=lost.why,
             until=None,
             needs=None,
+            yes=None,
             going=None,
             phone=False,
             task=lost.project.task_id,
@@ -805,7 +826,8 @@ class ReportOut(BaseModel):
     shown inert. ``reason`` is the code of why it did not go as it must, and ``checked`` what the
     check said of its work, ``None`` while there is none; ``cost`` what the project cost more with
     it, the ones who checked it included; ``worked`` and ``slept`` are seconds; ``there`` is what
-    went to GitHub, ``None`` when nothing was for it."""
+    went to GitHub, ``None`` when nothing was for it. ``yes`` is, of the last alone, the one of the
+    user's its work waits with now: the same the project says."""
 
     trade: LegTrade
     stage: int | None
@@ -829,6 +851,7 @@ class ReportOut(BaseModel):
     says: str
     quiet: tuple[NoticeOut, ...]
     there: SentOut | None
+    yes: YesOut | None
 
     @classmethod
     def of(cls, report: Report, pending: frozenset[ProjectEventId]) -> ReportOut:
@@ -838,7 +861,7 @@ class ReportOut(BaseModel):
         quiet = tuple(NoticeOut.of(one, pending) for one in report.quiet)
         there = None if report.there is None else SentOut.of(report.there)
         told = {"checked": checked, "to_choose": waits, "quiet": quiet, "there": there}
-        return cls(**{**given, **told})
+        return cls(**{**given, **told, "yes": YesOut.of(report.yes)})
 
 
 class GitHubOut(BaseModel):
@@ -852,7 +875,9 @@ class GitHubOut(BaseModel):
     nothing on that one. ``private`` is how the
     repository was when the work was ``pushed``, and ``key_until`` when the key is over. ``says`` is
     what its checks said of that commit: only one of them is a yes. ``asks`` is the task whose
-    question waits for the user, and ``approve`` the commit whose whole diff waits for their yes."""
+    question waits for the user, only while they can answer it, and ``approve`` the commit whose
+    whole diff waits for their yes: ``approve_title`` and ``approve_text`` are what ELA would write
+    on the pull request with that yes, word for word but for the hour."""
 
     repository: str
     branch: str
@@ -872,6 +897,8 @@ class GitHubOut(BaseModel):
     key_until: datetime | None
     asks: UUID | None
     approve: str | None
+    approve_title: str | None
+    approve_text: str | None
 
     @classmethod
     def of(cls, standing: ProjectStanding) -> GitHubOut | None:
@@ -879,8 +906,11 @@ class GitHubOut(BaseModel):
         if on is None:
             return None
         pushed, pull, checked = on.pushed, on.pull, on.checked
-        asked = sending_asked(standing.events)
+        asks = needed_of(standing) is Needed.SENDING
+        asked = sending_asked(standing.events) if asks else None
         number = pull.pull_request if pull else pushed.pull_request if pushed else None
+        approve = whole_to_approve(standing)
+        words = (None, None) if approve is None else words_of(standing.events, approve)
         return cls(
             repository=on.repository,
             branch=branch_of(standing.project.id),
@@ -899,7 +929,9 @@ class GitHubOut(BaseModel):
             absent=() if checked is None else checked.absent,
             key_until=None if pushed is None else pushed.key_until,
             asks=None if asked is None else asked.task_id,
-            approve=whole_to_approve(standing),
+            approve=approve,
+            approve_title=words[0],
+            approve_text=words[1],
         )
 
 

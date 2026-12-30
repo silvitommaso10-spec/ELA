@@ -5,19 +5,26 @@ comes next (:mod:`ela.executive.moves`), so what a surface shows and what ELA do
 
 What ELA says and what somebody else said are two fields: ``what`` is ELA's, ``why`` may hold words
 of Claude Code or of the project, and whoever shows it shows it as such.
+
+**What comes next and what is said are two things in one place alone** (decision 215): a project
+that asked to send its work to GitHub waits for that question until something came of it, and the
+user is asked for an answer only while there is one to give. In between there is their yes, and it
+is said until when it lasts and what holds the work.
 """
 
 from __future__ import annotations
 
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
-from datetime import datetime
+from datetime import datetime, timedelta
 from decimal import Decimal, InvalidOperation
 from enum import StrEnum
 from typing import Final
 
 from ela.domain import (
     TO_GITHUB,
+    Approval,
+    ApprovalStatus,
     ErrorMetadata,
     LegBegan,
     LegEnded,
@@ -40,22 +47,28 @@ from ela.domain import (
 from ela.executive.moves import Move, Needed, NeedsUser, Over, Rest, Wait, plan_of, stages_closed
 from ela.executive.moves import waiting as still_waiting
 from ela.executive.remote import on_github
+from ela.permissions import end_of_a_yes
+from ela.ports import NOT_ANSWERED
 
 __all__ = [
     "CAUSES",
     "Said",
+    "SendingQuestion",
     "StageNow",
     "StageState",
     "ProjectStanding",
     "State",
     "Unreadable",
     "Waiting",
+    "Yes",
     "choices_of",
     "cost_of",
     "model_of",
+    "needed_of",
     "on_the_phone",
     "passed_last",
     "said_of",
+    "sending_question",
     "stages_of",
     "whole_to_approve",
     "windows_of",
@@ -63,9 +76,47 @@ __all__ = [
 
 
 @dataclass(frozen=True, slots=True)
+class Yes:
+    """A yes that nothing came of yet: when it was ``given``, ``until`` when it lasts, and whether
+    that is ``over``."""
+
+    given: datetime
+    until: datetime
+    over: bool
+
+
+@dataclass(frozen=True, slots=True)
+class SendingQuestion:
+    """The question of what would go to GitHub, read of its approval **every time, and kept
+    nowhere** (decision 215). ``open`` is that somebody can answer it now; ``late`` that nobody did
+    in time; ``yes`` the one that was said to it."""
+
+    open: bool
+    late: bool = False
+    yes: Yes | None = None
+
+
+def sending_question(
+    asked: Approval, *, waits: bool, now: datetime, lasts: timedelta
+) -> SendingQuestion:
+    """Where a question stands. ``waits`` is whether its task still waits for the answer — one that
+    was stopped can be told nothing any more, and its approval stays as it was —, and ``lasts`` how
+    long a yes does from its answer."""
+    if asked.status is ApprovalStatus.PENDING:
+        late = asked.expires_at is not None and asked.expires_at <= now
+        return SendingQuestion(open=waits and not late, late=late)
+    if asked.status is not ApprovalStatus.GRANTED:
+        return SendingQuestion(open=False)
+    assert asked.responded_at is not None  # a store writes it with the answer
+    until = end_of_a_yes(asked.responded_at, lasts)
+    return SendingQuestion(open=False, yes=Yes(asked.responded_at, until, over=until <= now))
+
+
+@dataclass(frozen=True, slots=True)
 class ProjectStanding:
     """Where a project stands, read now. ``move`` is what comes next; ``going`` the leg that runs,
-    if one does; ``held`` what keeps the Mac, or this project, from going on."""
+    if one does; ``held`` what keeps the Mac, or this project, from going on; ``sending`` the
+    question of what would go to GitHub, while nothing came of it yet."""
 
     project: Project
     events: tuple[ProjectEvent, ...]
@@ -73,6 +124,7 @@ class ProjectStanding:
     move: Move
     going: LegBegan | None
     held: ErrorMetadata | None
+    sending: SendingQuestion | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -109,7 +161,8 @@ class Waiting:
 @dataclass(frozen=True, slots=True)
 class Said:
     """The word, ELA's sentence, the code of the reason if there is one, the words that came with
-    it, until when, where there is an hour, and what only the user can give."""
+    it, until when, where there is an hour, what only the user can give, and the yes they gave
+    already, where the work waits with it."""
 
     state: State
     what: str
@@ -117,6 +170,7 @@ class Said:
     why: str = ""
     until: datetime | None = None
     needs: Needed | None = None
+    yes: Yes | None = None
 
 
 CAUSES: Final = {
@@ -144,6 +198,26 @@ _OVER: Final = {
     Rest.HALTED: (State.STOPPED, "you stopped it, and nothing goes on until you say so"),
     Rest.CLOSED: (State.CLOSED, "you closed it"),
 }
+_LATE: Final = "nobody answered in time what ELA asked about GitHub"
+_HELD: Final = "it goes on by itself when this is over"
+_HELD_WITH_A_YES: Final = (
+    "you said yes to what would go to GitHub, and it goes on by itself when this is over"
+)
+_HELD_AND_OVER: Final = (
+    "your yes to what would go to GitHub is over, and ELA asks you again when this Mac can go on"
+)
+
+
+def needed_of(standing: ProjectStanding) -> Needed | None:
+    """What only the user can give now, if there is anything: **the one place that says it**, for
+    what is shown and for what is told. An answer about GitHub is theirs to give while the question
+    is open, and not a moment more."""
+    move = standing.move
+    if not isinstance(move, NeedsUser):
+        return None
+    if move.what is Needed.SENDING and (standing.sending is None or not standing.sending.open):
+        return None
+    return move.what
 
 
 def said_of(standing: ProjectStanding) -> Said:
@@ -159,13 +233,19 @@ def said_of(standing: ProjectStanding) -> Said:
         return Said(State.WORKING, _doing(standing.going, standing))
     if isinstance(move, Over):
         return Said(*_OVER[move.why], code, why)
-    if isinstance(move, NeedsUser):
+    needed = needed_of(standing)
+    if isinstance(move, NeedsUser) and needed is not None:
         reason = move.code
-        if move.what is Needed.ANSWER:
+        if needed is Needed.ANSWER:
             reason = CAUSES[still_waiting(standing.events, standing.questions)[0].cause]
-        return Said(State.WAITS_FOR_YOU, _NEEDS[move.what], reason, move.why, needs=move.what)
+        return Said(State.WAITS_FOR_YOU, _NEEDS[needed], reason, move.why, needs=needed)
+    asked = standing.sending if isinstance(move, NeedsUser) else None
     if held is not None:
-        return Said(State.WAITS, "it goes on by itself when this is over", held.code, held.message)
+        yes = None if asked is None else asked.yes
+        what = _HELD if yes is None else _HELD_AND_OVER if yes.over else _HELD_WITH_A_YES
+        return Said(State.WAITS, what, held.code, held.message, yes=yes)
+    if asked is not None and asked.late:  # the room finds it so within a minute, and says it
+        return Said(State.WAITS, _LATE, NOT_ANSWERED)
     if isinstance(move, Wait):
         if move.until is None:
             return Said(State.WAITS, "it goes on by itself after a new login", move.code)

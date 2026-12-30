@@ -1,6 +1,8 @@
 """ADR 0083: a session works on a project, in the fences of the kernel (M14.7).
 
-Born «Proposta» with the code it describes. The tables are the code's, both ways; the totals are the
+Born «Proposta» with the code it describes, and accepted on 2026-12-29 with the proof by hand.
+
+The tables are the code's, both ways; the totals are the
 ones it saw, counted without what ADR 0084 added; what it does not do yet is written, and is true of
 the code.
 """
@@ -72,8 +74,11 @@ def callers(name: str) -> set[str]:
 # ----------------------------------------------------------------------------------------
 
 
-def test_it_is_a_proposal_until_the_proof_by_hand() -> None:
-    assert status_of(adr_text()).strip().startswith("**Proposta** il **2026-12-25**")
+def test_it_is_accepted_with_the_proof_by_hand_and_says_when_it_was_proposed() -> None:
+    said = " ".join(status_of(adr_text()).split())
+
+    assert said.startswith("**Accettata** il **2026-12-29**")
+    assert "Proposta dal **2026-12-25**" in said
 
 
 def test_the_index_names_it_with_its_state() -> None:
@@ -81,7 +86,7 @@ def test_the_index_names_it_with_its_state() -> None:
 
     assert (
         "| [0083](0083-a-session-works-on-a-project.md) | Una sessione lavora su un progetto, "
-        "dentro i recinti del kernel | Proposta |" in index
+        "dentro i recinti del kernel | Accettata |" in index
     )
 
 

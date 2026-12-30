@@ -179,7 +179,6 @@ _SETTINGS_FOLDERS: Final = (
 one would start with it."""
 
 _WITH_THE_PROXY: Final = frozenset({FenceKind.HEAD, FenceKind.LOGIN, FenceKind.FETCH})
-_MAY_HAVE_THE_PROXY: Final = _WITH_THE_PROXY | {FenceKind.ARCHIVE}
 _WITH_THE_STAND_IN: Final = frozenset({FenceKind.HEAD, FenceKind.LOGIN})
 _OF_THE_SESSION: Final = frozenset({FenceKind.HANDS, FenceKind.SERVER})
 """Who runs what the session wrote, in the copy."""
@@ -257,7 +256,7 @@ class Fence:
                 "the proxy",
                 self.proxy is not None,
                 kind in _WITH_THE_PROXY,
-                kind in _MAY_HAVE_THE_PROXY,
+                kind in _WITH_THE_PROXY,
             ),
             (
                 "trial ports",

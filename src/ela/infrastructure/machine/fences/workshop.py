@@ -15,13 +15,13 @@ from __future__ import annotations
 import asyncio
 import os
 import stat
-from collections import Counter
+from collections import Counter, defaultdict
 from collections.abc import Callable, Mapping, Sequence
 from copy import copy
 from dataclasses import dataclass, replace
 from pathlib import Path
 from types import MappingProxyType
-from typing import Final
+from typing import Any, Final
 
 from ela.infrastructure.machine.fences import fetcher, standin
 from ela.infrastructure.machine.fences.kernel import Seatbelt
@@ -189,6 +189,8 @@ class Workshop:
         self._mac = mac
         self._disk_least = disk_least
         self._going: Counter[str] = Counter()
+        self._ending: defaultdict[str, set[asyncio.Task[None]]] = defaultdict(set)
+        self._one_download = asyncio.Lock()
         self._homes = tuple(homes)
         self._held = held
         self.browser = browser
@@ -377,6 +379,7 @@ class Workshop:
         waiting = Command(
             argv, tuple(self.environment(fence.kind).items()), where, PROOF_SECONDS, GRACE, 400, 0
         )
+        await self._ended(fence.mark)
         wrong = await self._launcher.proved(
             fence, waiting, must_be_shut(fence, self._home), must_be_open(fence)
         )
@@ -543,7 +546,8 @@ class Workshop:
     ) -> Ran | None:
         """The download of ``names``, once the kernel says that its fence holds: of the two that
         have a way out, the one that no session proves. ``None`` when this Mac has no such
-        manager."""
+        manager. One at a time: the end of the one before ends whoever is in the fence, and the
+        program the kernel is asked about would be there already."""
         command = fetcher.command(
             manager,
             names,
@@ -556,10 +560,11 @@ class Workshop:
         if command is None:
             return None
         fence = self.fetching(proxy.port)
-        wrong = await self._proved(fence, fetcher.waiting(manager, command))
-        if wrong is not None:
-            return Ran(Ending.NOT_STARTED, failure=wrong)
-        return await self._measured(fence, command, stop)
+        async with self._one_download:
+            wrong = await self._proved(fence, fetcher.waiting(manager, command))
+            if wrong is not None:
+                return Ran(Ending.NOT_STARTED, failure=wrong)
+            return await self._measured(fence, command, stop)
 
     async def _measured(
         self, fence: Fence, command: Command, stop: Halt, typed: bytes = b""
@@ -570,6 +575,7 @@ class Workshop:
         the leg looks until nobody answers —, unless another command of the same fence is going,
         whose look counts it, and whose end ends it."""
         mark = fence.mark
+        await self._ended(mark)
         measure = Measure(
             self._kernel, mark, self._mac, self.places.project, disk_least=self._disk_least
         )
@@ -583,14 +589,31 @@ class Workshop:
             await self._kernel.close(mark)
             return replace(await running, ending=Ending.STOPPED, failure=passing.result())
         finally:
-            for one in (passing, running):
-                one.cancel()
-            await asyncio.wait({passing, running})
+            # A session that ends cancels its hands until they are gone, and what this command held
+            # would stay in the count that all the projects share: its end goes on without them.
+            end = asyncio.ensure_future(self._over(measure, mark, passing, running))
+            self._ending[mark].add(end)
+            end.add_done_callback(self._ending[mark].discard)
+            await asyncio.shield(end)
+
+    async def _over(self, measure: Measure, mark: str, *its: asyncio.Future[Any]) -> None:
+        """The end of one command and of its look: nothing of it is left, and nobody counts it."""
+        for one in its:
+            one.cancel()
+        try:
+            await asyncio.wait(its)
+        finally:
             self._going[mark] -= 1
             if not self._going[mark]:
                 measure.over()
-                if measure.own():
-                    await self._kernel.close(mark)
+        if not self._going[mark] and measure.own():
+            await self._kernel.close(mark)
+
+    async def _ended(self, mark: str) -> None:
+        """Return when no command of ``mark`` is ending any more: an end may close the fence, and
+        whatever began there meanwhile would be ended with it."""
+        while ending := self._ending[mark]:
+            await asyncio.wait(ending)
 
     def head_environment(self, proxy: WayOut, term: str = "dumb") -> dict[str, str]:
         """The closed world of Claude Code, in a session and in a login."""
@@ -604,8 +627,13 @@ class Workshop:
 
     async def close(self) -> bool:
         """End every process of this project's fences, whoever started it and whatever group it
-        left for; whether the kernel finds nobody any more."""
-        return await self._kernel.close(*(self.mark(kind) for kind in FenceKind))
+        left for; whether the kernel finds nobody any more. **It is over when every end of a command
+        is**: whoever comes next has the same marks, and a workshop that knows nothing of them."""
+        marks = tuple(self.mark(kind) for kind in FenceKind)
+        closed = await self._kernel.close(*marks)
+        for mark in marks:
+            await self._ended(mark)
+        return closed
 
     def lives(self) -> bool:
         """Whether there is a process of this project's fences."""

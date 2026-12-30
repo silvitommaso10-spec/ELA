@@ -1,17 +1,15 @@
-"""ADR 0067 (M14.6b): the price list without Haiku 4.5, held to the code.
+"""ADR 0067 (M14.6b): the price list without Haiku 4.5, and what is still held of it.
 
-The price list, the profiles, the date and the column ``effort`` are read by ``test_adr_provider``,
-which reads them from this ADR since M14.6b; the day the re-reading is due by is derived by
-``tests/composition/test_policy_wiring.py``. This file holds what is only this ADR's: the table of
-today's worst cases — one row for every model of the list and for each of the two outputs, and the
-numbers the function gives —, the ADRs it revises and their marks, the dated notes where a row of
-theirs is no longer the one read, and the sentences it quotes of the code.
+**Its price list is history since M14.8**: the models, the profiles, the date, the column ``effort``
+and the worst cases of today are ADR 0086's, read there by ``test_adr_provider`` and by
+``test_adr_models_5_6``. This file holds what is only this ADR's: that its tables still name the
+models of their day, with the note that points on; the ADRs it revises and their marks, the dated
+notes where a row of theirs is no longer the one read, and the sentences it quotes of the code.
 """
 
 from __future__ import annotations
 
 import re
-from decimal import Decimal
 from pathlib import Path
 
 import pytest
@@ -20,11 +18,10 @@ from ela.composition import ConfigurationError
 from ela.composition.routes import every_route_names_a_model
 from ela.domain import ErrorMetadata
 from ela.ports import PROVIDER_UNKNOWN_MODEL_HINT
-from ela.providers.anthropic.models import MODELS
-from ela.providers.anthropic.pricing import worst_cost
+from ela.providers.anthropic.models import HAIKU_5_5, OPUS_5_6, SONNET_5_6
 from ela.routing import DEFAULT_ROUTES, Route, RoutePolicy
 from ela.tools.model import placed
-from tests.domain.examples import HAIKU_4_5_ID
+from tests.domain.examples import HAIKU_4_5_ID, OPUS_5_5_ID, SONNET_5_5_ID
 
 ROOT = Path(__file__).resolve().parents[2]
 ADR_DIR = ROOT / "docs" / "adr"
@@ -55,39 +52,22 @@ def worst_rows(text: str) -> set[tuple[str, int]]:
     return {(model, int(output)) for model, output, _ in WORST_ROW.findall(section(text, 2))}
 
 
-def every_model_at_both_outputs() -> set[tuple[str, int]]:
-    return {(model, output) for model in MODELS for output in OUTPUTS}
-
-
 # ----------------------------------------------------------------------------------------
-# §2 — today's worst cases
+# §1, §2 — the tables of their day
 # ----------------------------------------------------------------------------------------
 
 
-def test_today_s_worst_cases_have_a_row_for_every_model_and_both_outputs() -> None:
-    """Decision 4: no filter «if the model is still there» — a row of a model that is not in the
-    list is a red, and so is a model without its row."""
-    assert worst_rows(adr_text()) == every_model_at_both_outputs()
-
-
-def test_a_row_of_a_model_that_left_or_a_model_without_its_row_is_found() -> None:
+def test_the_tables_name_the_models_of_their_day_and_the_note_points_on() -> None:
+    """M14.8: an ADR is not rewritten. The worst cases of 2026-11-11 keep the names of the two 5.5,
+    and where they were read as today's a dated note says where today's are."""
     text = adr_text()
-    gone = text.replace(
-        "| `claude-haiku-5-5` | 8192 | 0,516384 $ |",
-        f"| `claude-haiku-5-5` | 8192 | 0,516384 $ |\n| `{HAIKU_4_5_ID}` | 4096 | 0,216384 $ |",
-        1,
-    )
-    missing = text.replace("| `claude-sonnet-5-5` | 8192 | 2,065536 $ |\n", "", 1)
 
-    assert worst_rows(gone) - every_model_at_both_outputs() == {(HAIKU_4_5_ID, 4096)}
-    assert every_model_at_both_outputs() - worst_rows(missing) == {("claude-sonnet-5-5", 8192)}
-
-
-def test_each_worst_case_is_the_function_s() -> None:
-    """The numbers are computed by ``worst_cost``, never by hand."""
-    for model, output, amount in WORST_ROW.findall(section(adr_text(), 2)):
-        expected = Decimal(amount.replace(",", "."))
-        assert worst_cost(MODELS[model], output_tokens=int(output)) == expected, (model, output)
+    assert worst_rows(text) == {
+        (model, output) for model in (OPUS_5_5_ID, SONNET_5_5_ID, HAIKU_5_5) for output in OUTPUTS
+    }
+    assert "sono quelli di ADR 0086 §1.*" in section(text, 1)
+    assert "*Dal 2026-12-28 (M14.8) i casi peggiori di oggi sono quelli di ADR 0086 §2" in text
+    assert "sono di ADR 0086 (M14.8).*" in text.split("## Conseguenze", 1)[1]
 
 
 # ----------------------------------------------------------------------------------------
@@ -114,6 +94,8 @@ def test_the_reason_it_quotes_is_the_gate_s_with_the_tool_s_place() -> None:
 
 
 def test_the_startup_refusal_it_quotes_is_the_composition_s() -> None:
+    """Word for word, with the ids of the list as they were: since M14.8 the two 5.6 stand where the
+    two 5.5 stood, and the note under the quotation says it."""
     pinned = Route(providers=("anthropic",), profile=HAIKU_4_5_ID)
     quoted = "\n".join(
         line.removeprefix("> ")
@@ -124,7 +106,11 @@ def test_the_startup_refusal_it_quotes_is_the_composition_s() -> None:
     with pytest.raises(ConfigurationError) as stopped:
         every_route_names_a_model(RoutePolicy({**DEFAULT_ROUTES, "routine": pinned}))
 
-    assert " ".join(quoted.split()) == str(stopped.value)
+    today = " ".join(quoted.split())
+    assert OPUS_5_5_ID in today and SONNET_5_5_ID in today
+    today = today.replace(OPUS_5_5_ID, OPUS_5_6).replace(SONNET_5_5_ID, SONNET_5_6)
+    assert today == str(stopped.value)
+    assert "gli id che il messaggio elenca sono quelli di oggi" in section(adr_text(), 4)
 
 
 # ----------------------------------------------------------------------------------------

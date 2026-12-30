@@ -108,6 +108,7 @@ le dà, e una fase senza nome è una fase che non ha ancora consegnato una miles
 | 9 — Le liste che si accorgono di essere false | `M9.6` | Implementata | Niente di Tommaso nel codice: ciò che ELA installa e serve non porta le macchine e l'account di chi l'ha scritta |
 | 9 — Le liste che si accorgono di essere false | `M9.7` | Proposta | Ogni blocco della guida che mostra un'uscita della CLI è confrontato con la CLI |
 | 9 — Le liste che si accorgono di essere false | `M9.8` | Implementata | Le attese che nessun elenco conosceva |
+| 9 — Le liste che si accorgono di essere false | `M9.8b` | Implementata | Un segnale che arriva un istante prima del sonno si perde |
 | 9 — Le liste che si accorgono di essere false | `M9.9` | Implementata | Il log dei lanci: un lancio del browser che non arriva dice dove si è fermato |
 | 9 — Le liste che si accorgono di essere false | `M9.12` | Proposta | La regola delle attese nuove, le letture dell'uscita, e il costo dei test di M13.9 |
 | 10 — La percezione | `M10.1` | Completata | Perception Core: fondamenta |
@@ -135,6 +136,7 @@ le dà, e una fase senza nome è una fase che non ha ancora consegnato una miles
 | 13 — Il permesso prima dell'azione | `M13.1e` | Implementata | La console, il telefono e la riga di comando mostrano un diniego o un fallimento senza il suo perché |
 | 13 — Il permesso prima dell'azione | `M13.1f` | Implementata | Un test della prova di M13.1e lanciava davvero `uv run ela task show`, e passava per caso |
 | 13 — Il permesso prima dell'azione | `M13.2` | Implementata | Il terminale: un comando è `argv`, e i programmi ammessi stanno nello scope |
+| 13 — Il permesso prima dell'azione | `M13.2b` | Implementata | Un comando annullato mentre parte non lascia vivo niente |
 | 13 — Il permesso prima dell'azione | `M13.3` | Implementata | L'azione che viaggia: il verifier dove avviene l'effetto, e i tre debiti che la fase paga qui |
 | 13 — Il permesso prima dell'azione | `M13.3b` | Implementata | Un merge in main il cui titolo non comincia con Merge: il test non lo vede |
 | 13 — Il permesso prima dell'azione | `M13.4` | Implementata | Il browser: Playwright, e il costo che la SPEC misura prima di decidere |
@@ -179,14 +181,14 @@ le dà, e una fase senza nome è una fase che non ha ancora consegnato una miles
 | 14 — Il tetto, il Planner, e il modello che guarda e decide | `M14.1c` | Implementata | Il caso peggiore senza prezzo: un ramo e un rifiuto che nessun produttore raggiunge |
 | 14 — Il tetto, il Planner, e il modello che guarda e decide | `M14.2` | Implementata | Il Planner: ELA scrive i piani da sola |
 | 14 — Il tetto, il Planner, e il modello che guarda e decide | `M14.3` | Implementata | Il browser guidato dal modello: da una frase, il modello guarda la pagina e sceglie il gesto dopo |
-| 14 — Il tetto, il Planner, e il modello che guarda e decide | `M14.3b` | Proposta | «La sessione è chiusa» non può fallire in produzione |
-| 14 — Il tetto, il Planner, e il modello che guarda e decide | `M14.3c` | Proposta | Gli errori di Claude Code di una sessione guidata finiscono sul terminale di ELA |
+| 14 — Il tetto, il Planner, e il modello che guarda e decide | `M14.3b` | Implementata | «La sessione è chiusa» non può fallire in produzione |
+| 14 — Il tetto, il Planner, e il modello che guarda e decide | `M14.3c` | Implementata | Gli errori di Claude Code di una sessione guidata finiscono sul terminale di ELA |
 | 14 — Il tetto, il Planner, e il modello che guarda e decide | `M14.4` | Proposta | Il computer guidato dal modello: lo schermo, con il meccanismo di M14.3 |
 | 14 — Il tetto, il Planner, e il modello che guarda e decide | `M14.5` | Proposta | Il contesto nel Planner: che cosa ELA sa della giornata, nel prompt che scrive un piano |
 | 14 — Il tetto, il Planner, e il modello che guarda e decide | `M14.6` | Implementata | Haiku 5.5 nel listino: due fasce di prezzo, il caso peggiore che le conosce, e il profilo economico al modello nuovo |
 | 14 — Il tetto, il Planner, e il modello che guarda e decide | `M14.6b` | Implementata | Haiku 4.5 esce dal listino: il modello che nessun profilo nomina, e le due prove che poggiano solo su di lui |
-| 14 — Il tetto, il Planner, e il modello che guarda e decide | `M14.7` | Proposta | Il lavoro su un progetto: una sessione di Claude Code in un worktree, e il diff che si approva prima del branch |
-| 14 — Il tetto, il Planner, e il modello che guarda e decide | `M14.8` | Proposta | ELA passa a Opus 5.6 e Sonnet 5.6 |
+| 14 — Il tetto, il Planner, e il modello che guarda e decide | `M14.7` | Implementata | Il lavoro su un progetto: una sessione di Claude Code in un worktree, e il diff che si approva prima del branch |
+| 14 — Il tetto, il Planner, e il modello che guarda e decide | `M14.8` | In corso | ELA passa a Opus 5.6 e Sonnet 5.6 |
 | 15 — *senza nome* | `M15.2` | Proposta | Le skill: un lavoro già riuscito, salvato con il suo verifier, da cui il Planner riparte |
 | 15 — *senza nome* | `M15.3` | Proposta | ELA conosce il nome di chi la usa |
 | 15 — *senza nome* | `M15.4` | Proposta | La memoria: ELA ricorda chi la usa, in file che si possono leggere e correggere |
@@ -210,8 +212,8 @@ dimensione del sistema oggi, non la dimensione che aveva quando qualcuno l'ha an
 
 | Che cosa | Quanti | Contati leggendo |
 |---|---|---|
-| ADR scritti | **87** | `docs/adr/NNNN-*.md` |
-| Milestone | **130, di cui 100 non più `Proposta`** | la riga `- **Stato:**` di ogni documento |
+| ADR scritti | **88** | `docs/adr/NNNN-*.md` |
+| Milestone | **132, di cui 106 non più `Proposta`** | la riga `- **Stato:**` di ogni documento |
 | Regole di architettura | **86** | `RULES` in `tests/architecture/` |
 | Contratti import-linter | **16** | `pyproject.toml` |
 | Port | **43** | i `Protocol` di `src/ela/ports.py` |

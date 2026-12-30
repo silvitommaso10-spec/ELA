@@ -198,18 +198,39 @@ AT: Final = datetime(2026, 12, 27, 5, 4, tzinfo=UTC)
 
 
 def test_the_pull_request_says_where_the_stages_are_and_that_a_person_merges() -> None:
-    title, body = pull_words(closed=1, stages=3, ready=False, now=AT)
+    title, body = pull_words(closed=1, stages=3, yes=None, now=AT)
     assert title == "[in lavoro] Il lavoro di ELA su un progetto"
     assert "Tappe finite: 1 di 3, alle 05:04 UTC del 27/12/2026." in body
+    assert "finché il titolo comincia con «[in lavoro]», non è finito" in body
     assert "il merge lo fa una persona" in body
-    over, body = pull_words(closed=3, stages=3, ready=True, now=AT)
+    over, body = pull_words(closed=3, stages=3, yes=commit("a"), now=AT)
     assert over == title.removeprefix(IN_PROGRESS) and "[in lavoro]" not in body
 
 
-@pytest.mark.parametrize("ready", [True, False])
-def test_no_word_there_calls_a_person_or_closes_a_thing(ready: bool) -> None:
+def test_the_yes_to_the_whole_is_told_for_what_ela_knows_of_it() -> None:
+    """That they said yes, and to which commit: not that they read all of it, which nobody saw
+    (answer 222)."""
+    _, body = pull_words(closed=3, stages=3, yes="0123456789abcdef" + "0" * 24, now=AT)
+    said = "La persona che l'ha chiesto ha detto di sì a tutto il lavoro, fino al commit"
+    assert f"{said} 0123456789ab." in body
+    assert "letto" not in body and "intero" not in body
+
+
+def test_before_they_are_written_the_words_say_that_the_hour_is_not_there_yet() -> None:
+    """Word for word what goes out, but for the hour: a minute that goes by changes nothing of what
+    the user said yes to."""
+    for yes in (None, commit("a")):
+        before, after = (pull_words(closed=1, stages=3, yes=yes, now=one) for one in (None, AT))
+        assert before[0] == after[0]
+        held = "alle [ora e giorno in cui ELA lo scrive]."
+        assert before[1].count(held) == 1
+        assert before[1].replace(held, "alle 05:04 UTC del 27/12/2026.") == after[1]
+
+
+@pytest.mark.parametrize("yes", [None, commit("a")])
+def test_no_word_there_calls_a_person_or_closes_a_thing(yes: str | None) -> None:
     """An at sign calls a person, a number after a hash is an issue, and «fixes» closes it."""
-    said = "\n".join(pull_words(closed=1, stages=2, ready=ready, now=AT))
+    said = "\n".join(pull_words(closed=1, stages=2, yes=yes, now=AT))
     assert not re.search(r"[@#`<\[]", said.replace(IN_PROGRESS.strip(), ""))
     assert not re.search(r"(?i)\b(clos|fix|resolv)", said)
 
@@ -314,7 +335,7 @@ def test_which_pull_request_is_ela_s() -> None:
         (5, "Il lavoro di ELA su un progetto"),
     ]
     assert not of_ela(facts, "me/other", 3, "Le ore")
-    ready = [pull_words(closed=1, stages=2, ready=one, now=AT)[0] for one in (True, False)]
+    ready = [pull_words(closed=1, stages=2, yes=one, now=AT)[0] for one in (commit("a"), None)]
     assert all(of_ela((), REPOSITORY, 9, one) for one in ready)
     assert [says_over(one) for one in ready] == [True, False]
 

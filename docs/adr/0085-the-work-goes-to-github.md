@@ -1,7 +1,8 @@
 # 0085. Il lavoro di un progetto va su GitHub: una chiave, un branch, e un sì
 
-- **Stato:** **Proposta** il **2026-12-27**, con il codice del terzo blocco di [M14.7](../milestones/M14.7.md) (le decisioni 141–166), sul branch
-  `m14.7-il-lavoro-su-un-progetto`. **Diventa Accettata con ADR 0083 e ADR 0084, con lo stesso commit, dopo la prova a mano passata sull'ultimo commit del branch.** Ciò
+- **Stato:** **Accettata** il **2026-12-29**, con lo stesso commit di ADR 0083 e ADR 0084, dopo la prova a mano della sezione 38 di `docs/GETTING_STARTED.md`: gli otto pezzi e i loro esiti sono in
+  [M14.7](../milestones/M14.7.md), «Gli esiti». Era Proposta dal **2026-12-27**, con il codice del terzo blocco di [M14.7](../milestones/M14.7.md) (le decisioni 141–166, e dopo la 168, la 174, la 177, la 187, la 188 e la 215), sul branch
+  `m14.7-il-lavoro-su-un-progetto`. Ciò
   che è scritto qui è ciò che il codice del commit fa; ciò che manca è nominato in fondo.
 - **Data:** 2026-12-27
 - **Riferimenti spec:** §24, §27, §29, §30, §33, §41, §57, §62
@@ -92,7 +93,7 @@ gli argomenti di uno step li legge una funzione sola, e ciò che nominano è un 
 
 Sono **gambe come le altre** (ADR 0084 §6), senza nessuna sessione: un task figlio, un fatto all'inizio e uno alla fine, lo stesso verifier. Non vanno su un nodo: l'archivio e la chiave sono di questo Mac.
 
-**Senza una policy il push chiede, e il progetto aspetta l'utente**: è una gamba che aspetta un sì, e nessuno aspetta con lei. Il fatto `SENDING_ASKED` nomina la domanda, e il task che la fa. **Un sì** lo percorre. **Un no è un fatto**, `SENDING_REFUSED`: il progetto va avanti
+**Senza una policy il push chiede, e il progetto aspetta l'utente**: è una gamba che aspetta un sì, e nessuno aspetta con lei. Il fatto `SENDING_ASKED` nomina la domanda, e il task che la fa. **Un sì** lo percorre; se il Mac non può andare avanti, il lavoro aspetta con il sì in mano, e che cosa si dice intanto è di ADR 0084 §7. **Un no è un fatto**, `SENDING_REFUSED`: il progetto va avanti
 senza GitHub, e ELA non richiede da sola; lo fa quando l'utente dice di nuovo il repository. **Una domanda a cui nessuno ha risposto in tempo** non è un no, e di notte non si richiede da sé: il progetto aspetta che l'utente dica «vai avanti». **Un «ferma» del suo task è un «ferma» del progetto.** E ciò che l'utente
 cambia nel frattempo — la roadmap, il repository, una chiusura — toglie la domanda con la sua ragione: un sì detto a quella non varrebbe più niente. **Una risposta scritta che nessuno ha sentito**, perché ELA è morta in mezzo, la finisce la stanza dopo un minuto, con le parole che sono nell'archivio: non è un silenzio.
 
@@ -101,11 +102,11 @@ cambia nel frattempo — la roadmap, il repository, una chiusura — toglie la d
 **Quella domanda la racconta la suoneria dei progetti, e non quella delle approvazioni** (ADR 0084 §10): è un avviso come gli altri di quel progetto, uno per domanda, e valgono ciò che l'utente ha chiesto, il giudizio e la notte. **Una domanda che torna è un'altra domanda** (decisione 187): se un sì è scaduto prima di essere usato, lo stesso task richiede, con un'altra approvazione, e la suoneria lo dice di nuovo; la stessa, guardata dieci volte, resta un fatto e un avviso. Prima suonava l'executor per ogni approvazione, senza sapere di chi fosse. **Un progetto chiuso al telefono
 non suona e là non si vede** (decisione 158): la domanda è sulla console.
 
-**Al telefono, e da una console lontana, quella domanda si legge intera, com'è sul Mac** (decisione 168). Il task di un progetto è `LOCAL_ONLY`, come ogni task che ELA crea per sé, e di quelli da fuori si vedono l'id, il rischio e le ore (ADR 0043 §6): questa è la sola eccezione, e vale per un progetto che chi
+**Al telefono, e da una console lontana, quella domanda si legge intera, com'è sul Mac** (decisione 168). Il task di un progetto è `LOCAL_ONLY`, come ogni task che ELA crea per sé, e di quelli da fuori si vedono l'id, lo stato, la capability, il rischio e le ore (ADR 0043 §6): questa è la sola eccezione, e vale per un progetto che chi
 guarda vede già, diff compreso. **La riga fra chi legge e chi risponde è una sola: ciò che una policy può coprire si dice anche da lontano; ciò per cui una policy non basta (§4) si legge lì e si risponde solo dal Mac**, e la pagina dice perché. Non è un divieto della pagina: la rotta rifiuta anche chi la chiama a mano, dalla porta
 dei sì che c'era. **Un sì dato da lontano a ciò che una policy poteva coprire non vale se nel frattempo non lo può più**: il perché fa parte di ciò a cui si è detto di sì (§4). Una domanda che non dice da che parte della riga sta resta sul Mac, e di un progetto chiuso al telefono non c'è niente: nemmeno, da una console lontana, le sue policy, che direbbero quando lavora.
 
-**«Dove può andare», accanto a una domanda di ciò che andrebbe su GitHub, non c'è** (decisione 177): dice fin dove viaggia un task, e qui dove va il lavoro lo dice la domanda. Accanto a ogni altra c'è, anche se la fa lo stesso task in cui un progetto è nato. E una domanda, di qualunque task, dice anche il giorno in cui scade: ne dura fino a ventiquattro ore.
+**«Dove può andare», accanto a una domanda di ciò che andrebbe su GitHub, non c'è** (decisione 177): dice fin dove viaggia un task, e qui dove va il lavoro lo dice la domanda. Accanto a ogni altra c'è, anche se la fa lo stesso task in cui un progetto è nato. E una domanda, di qualunque task, dice anche il giorno in cui scade: ne dura ventiquattro, se non si configura altro, e mai più di sette giorni.
 
 ### 3. La chiave, e un modulo solo che parla con GitHub
 
@@ -217,8 +218,10 @@ aveva già mandato, perché là può non esserci più. Se là c'è già il commi
 
 Ognuna ha due strade, e un bottone per ognuna: riprovare, o andare avanti senza GitHub; andare avanti senza quei controlli, o guardarli ancora. **Sono per ELA, e la sessione non le sente.** Qualunque altra cosa si scriva sono parole per la sessione, e nel posto delle parole una delle due strade è rifiutata: un modo di dire «senza» non si indovina. **Quando ogni tappa è fatta una sessione che legga non c'è**: allora le parole sono rifiutate, il loro posto sulla pagina non c'è, e ELA dice di chiedere un cambiamento.
 
-**Le parole della pull request sono di ELA** (decisione 161): quante tappe sono finite, a che ora, e che il merge lo fa una persona. Nessuna parola del progetto o di una sessione, nemmeno il nome: su GitHub una chiocciola chiama qualcuno, e «fixes» chiude una cosa di qualcun altro. **Il titolo comincia con «[in lavoro]»** finché non
+**Le parole della pull request sono di ELA** (decisione 161): quante tappe sono finite, a che ora, se il lavoro va avanti o a quale commit c'è il sì, e che il merge lo fa una persona. Nessuna parola del progetto o di una sessione, nemmeno il nome: su GitHub una chiocciola chiama qualcuno, e «fixes» chiude una cosa di qualcun altro. **Il titolo comincia con «[in lavoro]»** finché non
 c'è il sì di §9; la bozza di GitHub non c'è, sui repository privati del piano gratuito.
+
+**Chi dice sì legge prima il titolo e il testo che escono, per intero** (222): nella domanda, per tutti e tre i gesti che li scrivono — quando ELA apre la pull request, quando toglie «[in lavoro]» e quando lo rimette —, e sulla pagina del sì di §9. Vengono dalla stessa funzione che li scrive, e sono fra ciò a cui il sì è legato: se cambiano, quel sì non vale. **Dell'ora la domanda dice che è quella in cui ELA scrive**, perché un minuto che passa non faccia cadere un sì. Una policy non ha una domanda: quelle parole si leggono poi su GitHub.
 
 ### 7. Quali workflow partono
 
@@ -234,16 +237,16 @@ un filtro con troppi jolly non si confronta. **PyYAML diventa per questo una dip
 
 ### 8. I controlli
 
-**Contano solo i giri di quel commit, sul branch di ELA, partiti da un push o da una pull request**; di ogni workflow l'ultimo. Guarda una gamba sola, ogni venti secondi, senza una sessione.
+**Contano solo i giri di quel commit, sul branch di ELA, partiti da un push o da una pull request**; di ogni workflow, l'ultimo di ciascuno dei due. Guarda una gamba sola, ogni venti secondi, senza una sessione.
 
 | Che cosa dicono | Quando | Che cosa succede |
 |---|---|---|
-| `PASSED` | ogni workflow che parte ha un giro, ogni giro è finito, nessuno è un no e almeno uno è un sì | avanti |
+| `PASSED` | ogni workflow che parte ha un giro, ogni giro è finito, almeno uno è un sì, e gli altri sono un sì o non hanno detto niente | avanti |
 | `FAILED` | almeno un giro non è passato | torna alla sessione, una volta, come gli altri «no» (ADR 0084 §4) |
 | `ABSENT` | nessun workflow parte lì, o nessuno ha detto un sì o un no | «non ci sono», mai «passati»; avanti |
 | `NOT_STARTED` | un workflow parte lì, e in **dieci minuti** non si è visto un suo giro | si chiede (§6) |
 | `NOT_FINISHED` | dopo **un'ora** ce n'è ancora uno che va | si chiede, senza un secondo giro (decisione 62) |
-| `UNDECIDED` | sono finiti senza un sì e senza un no: annullati, o in attesa di qualcuno | si chiede |
+| `UNDECIDED` | almeno uno è finito senza un sì e senza un no — annullato, o in attesa di qualcuno —, anche accanto a un sì | si chiede |
 
 **Un sì solo, un no solo.** Le tre cose di mezzo non sono né l'uno né l'altro, e nessuna diventa «passato». **Che cosa non ha detto niente resta scritto accanto a un sì**: ciò che doveva partire e non si è visto, ciò che forse doveva, e di quello ELA dice che non lo sa, e ciò che è partito e ha saltato tutto.
 
@@ -255,7 +258,7 @@ pull request se viene dopo, perché è quella che fa partire una parte dei contr
 ### 9. Il sì a tutto il lavoro, e il merge
 
 **È un gesto del Mac, ed è a un commit** (decisione 163): il diff intero, dall'inizio **a quel commit e non all'ultimo che ha passato il controllo**, si legge tutto, e il sì sta sotto, con accanto che cosa hanno detto i controlli di là: alla fine un loro no non ferma più niente, e chi dice sì lo legge. Si può dire quando ogni tappa è chiusa e quel commit
-è là. ELA toglie «[in lavoro]» dal titolo, e nient'altro. **Un lavoro nuovo dopo lo rimette, prima di uscire**: il sì era a quello di prima. **«Hai detto di sì» ELA lo dice solo del commit a cui era**, mai perché il titolo sembra finito.
+è là. ELA toglie «[in lavoro]» dal titolo e **riscrive il testo**, che dice: «La persona che l'ha chiesto ha detto di sì a tutto il lavoro, fino al commit …». **Dice ciò che ELA sa**: che il sì c'è, e a quale commit. Che il diff sia stato letto tutto non lo sa, e di un file lungo o binario il diff non mostra tutto. La pagina del sì e la domanda mostrano quelle parole prima (§6). **Un lavoro nuovo dopo lo rimette, prima di uscire**: il sì era a quello di prima. **«Hai detto di sì» ELA lo dice solo del commit a cui era**, mai perché il titolo sembra finito.
 
 **Il merge lo fa l'utente, su GitHub.** Nessuna capability lo sa fare, l'adattatore non ha una richiesta che lo faccia, e due test lo dicono. Ma **lo tiene solo ELA**: su un repository privato con il piano gratuito GitHub non protegge nessun branch, e il permesso di scrivere è lo stesso che serve per fondere.
 
@@ -264,11 +267,11 @@ pull request se viene dopo, perché è quella che fa partire una parte dei contr
 **Righe riviste** — gli ADR non si riscrivono: si leggono con questo accanto, e la riga «Stato:» di ciascuno lo dice,
 con la sezione di questo ADR a cui guardare.
 
-- **ADR 0043** §6 — di un task `LOCAL_ONLY` il telefono vede l'id e le ore, tranne la domanda di ciò che andrebbe su GitHub per un progetto aperto lì: quella si legge intera, e si risponde se una policy la potrebbe coprire (§2). E §8 — la campanella delle approvazioni non suona per il task di un progetto: di ciò che aspetta parla la suoneria dei progetti, che sa se il telefono lo vede e che cosa l'utente ha chiesto (§2).
+- **ADR 0043** §6 — di un task `LOCAL_ONLY` il telefono vede l'id, lo stato, la capability, il rischio e le ore, tranne la domanda di ciò che andrebbe su GitHub per un progetto aperto lì: quella si legge intera, e si risponde se una policy la potrebbe coprire (§2). E §8 — la campanella delle approvazioni non suona per il task di un progetto: di ciò che aspetta parla la suoneria dei progetti, che sa se il telefono lo vede e che cosa l'utente ha chiesto (§2).
 - **ADR 0062** §1 e §3 — i termini hanno una dichiarazione in più, `may_be_beyond`, falsa per ogni riga già scritta; e una policy di una capability con più argomenti scopati a valore singolo nomina un posto intero per ognuno (§2, §4).
 - **ADR 0071** §3 e §7 — la «partirebbe» per luogo riceve, per queste capability, il repository e il branch; e lo sguardo prima della spesa si fa a ogni livello per chi dichiara `may_be_beyond`, e può mandare a chiedere invece di fallire (§4).
 
-ADR 0084, ancora proposta, è aggiornata in posto; ADR 0083, proposta anche lei, non aveva niente da cambiare.
+ADR 0084, allora ancora proposta, è stata aggiornata in posto; ADR 0083 non aveva niente da cambiare.
 
 Con questo ADR le regole di architettura diventano **ottantadue**: la 81 e la 82 sono sue. I port diventano **quarantuno**, le rotte dell'API **centoventidue**, i comandi della CLI **sessantuno**, le capability **ventotto**; i
 contratti di import-linter restano **sedici**, le identità del middleware **sei**. Nessuna migrazione: sono fatti nuovi di una tabella che c'è. **`ela.infrastructure.github` è il diciassettesimo di `CRITICAL_PACKAGES`**.
@@ -282,13 +285,13 @@ contratti di import-linter restano **sedici**, le identità del middleware **sei
 - **Il file della chiave si guarda dai suoi permessi e dal suo padrone**: una lista di accesso in più, che macOS permette accanto ai permessi, ELA non la legge.
 - **Il diff mostra al più duemila righe per file, e di un file binario solo il nome.** Lo dice accanto al file; il sì di §9 vale anche per ciò che non si è mostrato.
 - **Dei workflow del branch principale ELA legge i primi quaranta**, e di un file solo fino a duecentomila byte: il resto è «forse».
-- **Se ELA muore fra il sì e l'inizio della gamba**, quella gamba non comincia, e il progetto aspetta un «vai avanti»: dice che il suo task è finito prima di cominciare.
+- **Se ELA muore fra il sì e l'inizio della gamba**, quando torna usa quel sì, o lo richiede se intanto è scaduto. **Se muore quando la gamba è già partita** e non ha ancora scritto com'è finita, non la rifà: non sa se il gesto è arrivato. Il progetto aspetta un «vai avanti», e lì ELA guarda su GitHub che cosa c'è.
 - **Dopo il sì a tutto il lavoro ci vuole un'altra approvazione** per scrivere il titolo, se nessuna policy la copre: è un gesto su GitHub come gli altri.
-- **Il testo della pull request dice le tappe finite a quell'ora**, e a ogni tappa non si riscrive: costerebbe una domanda in più ogni volta. Lo scrivono le stesse due gambe che scrivono il titolo.
+- **Il testo della pull request dice le tappe finite a quell'ora**, e a ogni tappa non si riscrive: costerebbe una domanda in più ogni volta. Lo scrivono gli stessi tre gesti che scrivono il titolo: quando la apre, quando toglie «[in lavoro]» e quando lo rimette.
 - **Un controllo che non parte da un workflow di Actions** — di un'altra applicazione collegata al repository — ELA non lo vede: la chiave non ha come leggerlo.
 - **Un workflow che un altro fa partire, a un'ora o a mano**, non è fra quelli che contano. Nemmeno uno che parte con `pull_request_target`, che gira sul codice del branch principale: di quello ELA dice che non lo sa, anche se è finito male.
 - **Un file grande si guarda in un colpo solo**: misurato, fino a un decimo di secondo per milione di byte, e ne può avere cinquanta milioni. Fra un file e l'altro ELA fa il resto; durante uno così grande sta ferma qualche secondo.
 - **Una domanda dice perché nessuna policy la copre, policy per policy, con i loro id brevi** (ADR 0062). Su un telefono, sotto la domanda di un progetto aperto, può esserci l'id di una policy che è di uno chiuso: dice che una policy c'è, e non di chi.
 - **Un sì dal telefono che arriva mentre al Mac si chiude il progetto al telefono** vale, se era già là: chiudere non riprende ciò che è stato detto.
-- **Un sì che scade prima di essere usato** si richiede, e la domanda dice perché torna, su tutte le superfici (decisione 188); che oggi una scadenza non arrivi quando dovrebbe è di M4.3b, su un branch suo. **Con l'ora vera non è provato**: qui l'ora di un sì parte da quando lo si usa, e i test costruiscono a mano le due approvazioni. Si prova quando i due branch si incontrano.
+- **Un sì che scade prima di essere usato** si richiede, e la domanda dice perché torna, su tutte le superfici (decisione 188); l'ora si conta dal sì (M4.3b, ADR 0090). **Finché il Mac trattiene il lavoro ELA non lo richiede**: chiedere di notte un sì che non si potrebbe usare sarebbe un sì perso due volte. Lo dice (ADR 0084 §7), e richiede quando il Mac può.
 - **Il branch porta l'id del progetto**, e chi legge quel repository lo vede. Un id non apre niente.

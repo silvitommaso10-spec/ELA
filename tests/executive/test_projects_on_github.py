@@ -17,6 +17,7 @@ from ela.domain import (
     ApprovalStatus,
     Authorization,
     AuthorizationId,
+    CapabilityId,
     ChangeAsked,
     ErrorMetadata,
     LegEnded,
@@ -32,6 +33,8 @@ from ela.domain import (
     PlanAuthorKind,
     PlanId,
     ProjectClosed,
+    ProjectEvent,
+    ProjectEventId,
     ProjectHalted,
     ProjectId,
     ProjectResumed,
@@ -52,14 +55,13 @@ from ela.domain import (
 )
 from ela.executive.moves import FINE, Needed, NeedsUser, Over, Rest, Wait
 from ela.executive.remote import IN_PROGRESS, WITHOUT_GITHUB
-from ela.executive.standing import passed_last, whole_to_approve
+from ela.executive.standing import State, Yes, passed_last, said_of, whole_to_approve
 from ela.permissions import (
     GITHUB_PULL_REQUEST,
     GITHUB_PUSH,
     PolicyRequest,
     authorization_from_policy,
     github_place,
-    github_push,
     production_catalogue,
 )
 from ela.ports import (
@@ -69,6 +71,7 @@ from ela.ports import (
     GITHUB_KEY,
     GITHUB_REFUSED,
     NOT_ANSWERED,
+    NOT_CLOSED,
     PROJECT_NOT_NOW,
     SENDING_CHANGED,
     SESSION_BROKE,
@@ -83,12 +86,16 @@ from ela.ports import (
     Workflow,
 )
 from ela.testing.fakes import FakeBell, FakeCodeHost, FakeLeg, FakeStop
+from tests.executive.holding import OF_THE_GROUND
 from tests.executive.rig import TOMMASO, Rig, done, judged, planned, rig
 from tests.executive.told import PLAN, commit
 
 HALTED = ProjectHalted(by=TOMMASO.id)
 HERE = RepositoryNamed(repository="me/page", by=TOMMASO.id)
 ROAD = (planned(), done(), judged(), done("second"), judged())
+EXPIRED = (
+    "you said yes to this step, and that yes has expired: it lasted 60 minutes from your answer"
+)
 CI = Workflow(".github/workflows/ci.yml", Starts.YES, Starts.YES)
 
 
@@ -297,6 +304,9 @@ async def test_nobody_answers_and_ela_does_not_ask_again_by_itself() -> None:
 
 
 async def test_a_yes_that_was_over_before_it_was_used_is_asked_again() -> None:
+    """ELA is closed right after the yes, and opened the morning after: the hour of a yes is
+    counted from the answer (M4.3b, ADR 0090 §1), nothing leaves, and the question says why it is
+    there again."""
     this = there()
     project, task = await asking(this)
     (one,) = await this.w.approvals.for_task(task.id)
@@ -304,18 +314,18 @@ async def test_a_yes_that_was_over_before_it_was_used_is_asked_again() -> None:
         one.id, status=ApprovalStatus.GRANTED, responded_by=TOMMASO.id, now=this.w.now
     )
     await this.w.engine.approve(task.id, said)
-    # The grant was made, and ELA stopped before it was used: today that is the one way a yes is
-    # over (M4.3b counts the hour from the answer, and comes by the same road).
-    now = await this.w.repository.get(task.id)
-    (step,) = (await this.w.engine.graph(task.id)).graph.steps.values()
-    held = this.w.executor
-    await held._grant(said, now, step, github_push(), this.w.now)  # noqa: SLF001
-    this.w.clock.advance(held._authorization_ttl * 2)  # noqa: SLF001
-    this.room.wake(project)
-    await this.quiet()
-    assert this.host.did == [] and await move_of(this, project) == ASKS
-    asked = await this.w.approvals.for_task((await waits(this, project)).id)
-    assert asked[-1].status is ApprovalStatus.PENDING
+    this.w.clock.advance(timedelta(hours=8))
+    again = this.reborn()
+    assert await again.room.close_orphans() == ()
+    await again.room.at_start()
+    await again.quiet()
+    assert this.host.did == [] and await move_of(again, project) == ASKS
+    assert (await waits(again, project)).id == task.id
+    _, now = await this.w.approvals.for_task(task.id)
+    assert now.status is ApprovalStatus.PENDING and now.metadata["asked"]["why"][0] == EXPIRED
+    again.sessions.commits = [TakenWork(commit("3"))]
+    await says_yes(again, task)
+    assert [one[0] for one in this.host.did] == ["push"]
 
 
 # What the user says meanwhile --------------------------------------------------------------------
@@ -532,22 +542,14 @@ async def test_the_question_of_a_project_closed_to_the_phone_does_not_ring_there
 
 
 async def comes_back(this: Rig, project: ProjectId, task: Task) -> list[Any]:
-    """**A precondition built by hand, and not one that happens today** (decision 187): the user
-    said yes, that yes was over before it was used, and the same task asks again. Here the hour of a
-    yes begins with the run that uses it, so none is over in the queue: the grant is written as the
-    run would, and the clock goes past it. What is real is what follows, two approvals of one task
-    in the store. With the hour of the answer it is proved when M4.3b and this branch meet."""
-    (one,) = await this.w.approvals.for_task(task.id)
-    said = await this.w.approvals.respond(
-        one.id, status=ApprovalStatus.GRANTED, responded_by=TOMMASO.id, now=this.w.now
-    )
-    now = await this.w.engine.approve(task.id, said)
-    (step,) = (await this.w.engine.graph(task.id)).graph.steps.values()
-    held = this.w.executor
-    await held._grant(said, now, step, github_push(), this.w.now)  # noqa: SLF001
-    this.w.clock.advance(held._authorization_ttl * 2)  # noqa: SLF001
-    this.room.wake(project)
-    await this.quiet()
+    """The two questions of one task, as they happen: the user says yes while the Mac wants for its
+    charge, the hour of that yes goes by (M4.3b, ADR 0090 §1), the charge is there again, and the
+    same task asks again."""
+    this.wanting = ErrorMetadata(code=BATTERY_LOW, message="the battery is at 9 %")
+    await says_yes(this, task)
+    await this.later(hours=1)
+    this.wanting = None
+    await this.later(minutes=1)
     assert (await waits(this, project)).id == task.id, "the task is the same"
     both = list(await this.w.approvals.for_task(task.id))
     assert [one.status for one in both] == [ApprovalStatus.GRANTED, ApprovalStatus.PENDING]
@@ -580,6 +582,33 @@ async def test_a_question_that_comes_back_is_another_question_and_rings_again() 
     assert await asked_of(this, project) == [before.id, now.id], "one question, one fact"
     assert len(await noticed(this, project)) == 2, "and one notice"
     assert this.bell.said[rung:] == ["project_waits_for_you"] * 2
+
+
+@pytest.mark.parametrize("private", [True, False], ids=["a policy could do", "none is enough"])
+@pytest.mark.parametrize("at", [0, 1], ids=["the push", "the pull request"])
+async def test_a_question_that_comes_back_says_again_whether_a_policy_could_do(
+    private: bool, at: int
+) -> None:
+    """It decides who may answer (ADR 0085 §2). A question that lost it would be nobody's from
+    away — and one that said a policy could do would let the phone say yes to what is the Mac's."""
+    this = there()
+    this.host.private = private
+    project, task = await asking(this)
+    for _ in range(at):
+        await says_yes(this, task)
+        task = await waits(this, project)
+    before, now = (one.metadata["asked"] for one in await comes_back(this, project, task))
+    assert now["beyond"] == before["beyond"] and (now["beyond"] == "") is private
+    assert list(now["why"]) == [EXPIRED, *before["why"]]
+
+
+async def test_what_becomes_public_while_the_yes_waits_is_the_mac_s_when_it_comes_back() -> None:
+    """What the new question says is read when it is asked, and never copied from the first."""
+    this = there()
+    project, task = await asking(this)
+    this.host.private = False
+    before, now = (one.metadata["asked"] for one in await comes_back(this, project, task))
+    assert before["beyond"] == "" and "the repository is public" in now["beyond"]
 
 
 async def test_a_question_that_comes_back_while_somebody_else_walks_its_task_is_told_too() -> None:
@@ -629,6 +658,193 @@ async def test_what_takes_the_question_away_takes_the_one_that_is_there_now(fact
     assert (await this.w.repository.get(task.id)).state is TaskState.CANCELLED
     assert this.host.did == [] and await move_of(this, project) != ASKS
     assert (await asked_of(this, project))[-1] == now.id
+
+
+# A yes the Mac holds ----------------------------------------------------------------------------
+
+
+async def told(this: Rig, project: ProjectId) -> list[Noticed]:
+    return [one for one in await this.facts(project) if isinstance(one, Noticed)]
+
+
+@pytest.mark.parametrize("why", OF_THE_GROUND, ids=lambda one: str(one.code))
+@pytest.mark.parametrize("at", [0, 1], ids=["the push", "the pull request"])
+async def test_a_yes_the_mac_holds_is_said_and_told_once_and_the_question_is_what_calls(
+    at: int, why: ErrorMetadata
+) -> None:
+    """Decision 215. The project went on asking for the yes it had, for as long as the Mac was
+    held: nothing said why, nobody was told, and the yes ran out in silence."""
+    this = there()
+    project, task = await asking(this)
+    for _ in range(at):
+        await says_yes(this, task)
+        task = await waits(this, project)
+    before, did = len(await told(this, project)), list(this.host.did)
+    this.wanting = why
+    await this.later(minutes=7)  # the notice is of the yes, and not of when it was asked
+    given = this.w.now
+    await says_yes(this, task)
+    ends = given + timedelta(hours=1)
+
+    async def said(over: bool) -> None:
+        one = said_of(await this.room.standing(project))
+        assert (one.state, one.needs) == (State.WAITS, None)
+        assert (one.reason, one.why) == (why.code, why.message), "what holds it, as ever"
+        assert one.yes == Yes(given=given, until=ends, over=over)
+        (hold,) = (await told(this, project))[before:]
+        assert (hold.what, hold.card.since) == (NoticeWhat.MACHINE, given)
+
+    await said(over=False)
+    await this.later(minutes=59, seconds=59)
+    await said(over=False)
+    await this.later(seconds=1)  # at the instant it ends it is over
+    await said(over=True)
+    for _ in range(71):
+        await this.later(hours=1)
+        await said(over=True)
+    assert this.host.did == did and await asked_of(this, project) != []
+    rung = len(this.bell.said)
+    this.wanting = None
+    await this.later(minutes=1)
+    assert (await waits(this, project)).id == task.id
+    now = said_of(await this.room.standing(project))
+    assert (now.state, now.needs, now.yes) == (State.WAITS_FOR_YOU, Needed.SENDING, None)
+    assert this.bell.said[rung:] == ["project_waits_for_you"], "the question is what calls"
+    *_, back = await told(this, project)
+    assert back.what is NoticeWhat.SENDING and len(await told(this, project)) == before + 2
+    await says_yes(this, task)
+    assert len(this.host.did) == len(did) + 1
+
+
+async def test_a_yes_that_is_held_goes_by_itself_while_it_lasts() -> None:
+    this = there()
+    project, task = await asking(this)
+    (this.wanting, *_) = OF_THE_GROUND
+    await says_yes(this, task)
+    await this.later(minutes=30)
+    this.wanting = None
+    await this.later(minutes=1)
+    assert [one[0] for one in this.host.did] == ["push"]
+
+
+async def test_what_the_user_asked_of_the_bell_holds_for_a_yes_the_mac_holds() -> None:
+    this = there()
+    project, task = await asking(this)
+    wish = NoticeWish(rings=NoticeWhat.MACHINE.voice)
+    await this.says(project, NoticeWished(words="avvisami", wish=wish, by=TOMMASO.id))
+    rung = len(this.bell.said)
+    (this.wanting, *_) = OF_THE_GROUND
+    await says_yes(this, task)
+    for _ in range(3):
+        await this.later(hours=1)
+    assert this.bell.said[rung:] == ["project_on_hold"]
+
+
+async def test_what_holds_a_yes_is_not_forgotten_while_it_is_looked_at_again(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Every minute the room looks again. A page that is read in that moment said that the work was
+    about to go on, with the Mac held."""
+    this = there()
+    project, task = await asking(this)
+    (this.wanting, *_) = OF_THE_GROUND
+    await says_yes(this, task)
+    seen: list[object] = []
+    read = this.w.approvals.for_task
+
+    async def meanwhile(asked: TaskId) -> Any:
+        seen.append(this.room._held.get(project))  # noqa: SLF001
+        return await read(asked)
+
+    monkeypatch.setattr(this.w.approvals, "for_task", meanwhile)
+    await this.later(minutes=1)
+    assert seen and all(one == this.wanting for one in seen)
+    this.wanting = None
+    await this.later(minutes=1)
+    assert project not in this.room._held  # noqa: SLF001
+
+
+async def says(this: Rig, task: Task, status: ApprovalStatus) -> None:
+    """The answer, written and told to the engine, and the room did not look yet."""
+    asked = (await this.w.approvals.for_task(task.id))[-1]
+    said = await this.w.approvals.respond(
+        asked.id, status=status, responded_by=TOMMASO.id, now=this.w.now
+    )
+    await this.w.engine.approve(task.id, said)
+
+
+async def test_what_held_a_yes_is_not_said_any_more_when_nothing_does(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """What holds is kept from one look to the next, and it is let go in every way out of that
+    wait: the work that goes, the question that comes back, a stop, somebody else at work."""
+
+    async def held(this: Rig) -> tuple[ProjectId, Task]:
+        project, task = await asking(this)
+        (this.wanting, *_) = OF_THE_GROUND
+        await says_yes(this, task)
+        assert (await this.room.standing(project)).held == this.wanting
+        this.wanting = None
+        return project, task
+
+    this = there()  # it goes: while GitHub is asked, before the leg is there, it is about to
+    project, task = await held(this)
+    seen, look = [], this.room._through  # noqa: SLF001
+
+    async def going(*asked: Any) -> bool:
+        seen.append(said_of(await this.room.standing(project)).state)
+        return await look(*asked)
+
+    monkeypatch.setattr(this.room, "_through", going)
+    await this.later(minutes=1)
+    assert set(seen) == {State.WORKING}
+
+    this = there()  # the question is back, and its yes finds nothing of the wait before
+    project, task = await held(this)
+    await this.later(hours=1)
+    assert (await waits(this, project)).id == task.id
+    await says(this, task, ApprovalStatus.GRANTED)
+    assert said_of(await this.room.standing(project)).state is State.WORKING
+
+    this = there()  # they stopped its task, and that is a stop of the project
+    project, task = await held(this)
+    await this.w.engine.cancel(task.id, reason="no more")
+    await this.later(minutes=1)
+    now = said_of(await this.room.standing(project))
+    assert (now.state, now.reason, now.why) == (State.STOPPED, None, "")
+
+    this = there()  # somebody walks it from another place
+    project, task = await held(this)
+    this.room._running.add(task.id)  # noqa: SLF001
+    await this.later(minutes=1)
+    assert said_of(await this.room.standing(project)).state is State.WORKING
+
+
+async def test_with_a_process_of_before_still_alive_a_yes_is_said_too(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The room looks at nothing of the project until that process is over: not even at the answer,
+    which it reads after."""
+    this = there()
+    project, task = await asking(this)
+    await says(this, task, ApprovalStatus.GRANTED)
+    again = this.reborn()
+    again.sessions.left, alive = (project,), {project}
+
+    async def stop(one: ProjectId) -> bool:
+        return one not in alive
+
+    monkeypatch.setattr(again.sessions, "stop", stop)
+    assert await again.room.close_orphans() == ()
+    assert await again.room.at_start() == (project,)
+    await again.quiet()
+    now = said_of(await again.room.standing(project))
+    assert (now.state, now.needs, now.reason) == (State.WAITS, None, NOT_CLOSED)
+    assert now.yes is not None and not now.yes.over
+    alive.clear()
+    again.sessions.commits = [TakenWork(commit("3"))]
+    await again.later(minutes=1)
+    assert [one[0] for one in this.host.did] == ["push"]
 
 
 # The checks, and the end -------------------------------------------------------------------------
@@ -723,6 +939,28 @@ async def test_the_repository_changes_while_the_question_is_composed(
     assert [one.state for one in legs] == [TaskState.CANCELLED, TaskState.WAITING_APPROVAL]
     (question,) = await this.w.approvals.for_task(legs[1].id)
     assert question.targets[1] == "github.com/me/other"
+
+
+async def test_a_change_said_while_the_question_of_a_push_is_composed_takes_it_back(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    this = there(*ROAD, planned())
+    project = await this.chosen()
+    await this.says(project, HERE)
+    pull, change = this.host.pull, ChangeAsked(by=TOMMASO.id, words="tre pagine")
+    said: list[ChangeAsked] = []
+
+    async def meanwhile(name: str, *asked: str) -> Any:
+        if not said:
+            said.append(change)
+            await this.room.take(project, change, TOMMASO)
+        return await pull(name, *asked)
+
+    monkeypatch.setattr(this.host, "pull", meanwhile)
+    await this.yes(project)
+    assert said == [change], "it was said while the question was composed"
+    (leg,) = [one for one in await this.legs_of(project) if "github" in one.goal]
+    assert leg.state is TaskState.CANCELLED and this.host.did == []
 
 
 async def test_another_repository_ends_what_goes_to_the_first(
@@ -884,6 +1122,51 @@ async def test_what_would_leave_is_read_only_for_the_leg_that_comes_next() -> No
     await this.room.stopped()
     closing = await this.room.sending(project, GITHUB_PUSH, yes)
     assert isinstance(closing, ErrorMetadata) and closing.code == SESSION_STOPPED
+
+
+READS = 3
+"""How many times the facts are read before a question is composed: the test counts them."""
+
+
+@pytest.mark.parametrize("read", range(READS))
+@pytest.mark.parametrize(
+    ("trade", "fact"),
+    [
+        (GITHUB_PULL_REQUEST, ChangeAsked(by=TOMMASO.id, words="tre pagine")),
+        (GITHUB_PULL_REQUEST, RepositoryNamed(repository=None, by=TOMMASO.id)),
+        (GITHUB_PUSH, RepositoryNamed(repository=None, by=TOMMASO.id)),
+    ],
+    ids=["a change, and the words", "no repository, and the words", "no repository, and a push"],
+)
+async def test_what_the_user_says_while_the_question_is_read_is_a_refusal_and_no_error(
+    fact: Any, read: int, trade: CapabilityId, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The facts are read more than once, and the user may speak between two of them: whichever it
+    is, the question is not composed, and says so. One of a push that a change overtakes is
+    composed, and taken back with what they said."""
+    this = there()
+    project, task = await asking(this)
+    if trade == GITHUB_PULL_REQUEST:
+        await says_yes(this, task)
+        task = await waits(this, project)
+    yes = Agreed("me/page", f"ela/{project}", task=task.id)
+    events, reads, says = this.projects.events, 0, False
+
+    async def meanwhile(asked: ProjectId) -> Any:
+        nonlocal reads
+        if says and reads == read:
+            now = this.w.clock.now()
+            one = ProjectEvent(id=ProjectEventId(uuid4()), project_id=project, at=now, fact=fact)
+            await this.projects.note(one)
+        reads += 1
+        return await events(asked)
+
+    monkeypatch.setattr(this.projects, "events", meanwhile)
+    assert isinstance(await this.room.sending(project, trade, yes), Sending) and reads == READS
+    reads, says = 0, True
+    found = await this.room.sending(project, trade, yes)
+    assert reads > read, "it was said"
+    assert isinstance(found, ErrorMetadata) and found.code in (PROJECT_NOT_NOW, SENDING_CHANGED)
 
 
 async def test_the_work_leaves_by_the_project_s_own_steps_and_by_no_other_plan() -> None:

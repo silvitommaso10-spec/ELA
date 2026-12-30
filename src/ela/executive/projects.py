@@ -97,9 +97,11 @@ from ela.executive.runner import TaskRunner
 from ela.executive.sending import ProjectSender, WhereItGoes, not_there
 from ela.executive.standing import (
     ProjectStanding,
+    SendingQuestion,
     Unreadable,
     Waiting,
     passed_last,
+    sending_question,
     whole_to_approve,
 )
 from ela.permissions.capabilities import (
@@ -212,12 +214,15 @@ class ProjectRoom:
         ground: Ground,
         bell: Bell,
         seen: UserSeen,
+        authorization_ttl: timedelta,
         sleep: Callable[[float], Awaitable[None]] = asyncio.sleep,
         ticks: Callable[[], float] = time.monotonic,
         stopping: asyncio.Event | None = None,
     ) -> None:
         """``stopping`` is the stop of the whole ELA: from there nothing begins any more, though
-        :meth:`stopped` comes later."""
+        :meth:`stopped` comes later. ``authorization_ttl`` is how long a yes lasts from its answer,
+        **the executor's own**, as for the room of the pages: it has no default, because one that
+        was not handed over would say another hour than the one the yes is over at."""
         self._stopping = asyncio.Event() if stopping is None else stopping
         self._over = False
         self._sessions = sessions
@@ -231,6 +236,7 @@ class ProjectRoom:
         self._ids = ids
         self._running = running
         self._ground = ground
+        self._authorization_ttl = authorization_ttl
         self._sleep = sleep
         self._runner: TaskRunner | None = None
         self._verifiers: VerifierRegistryPort | None = None
@@ -581,7 +587,19 @@ class ProjectRoom:
             await self._move(events, questions),
             going[-1] if going and project_id in self._going else None,
             _ALIVE if project_id in self._alive else self._held.get(project_id),
+            await self._sending(events),
         )
+
+    async def _sending(self, events: Sequence[ProjectEvent]) -> SendingQuestion | None:
+        """The question of what would go to GitHub as it stands now: read of its approval and of the
+        task that asks, which may be over (decision 215)."""
+        asked = sending_asked(events)
+        if asked is None:
+            return None
+        waits = (await self._repository.get(asked.task_id)).state is TaskState.WAITING_APPROVAL
+        question = (await self._approvals.for_task(asked.task_id))[-1]
+        now, lasts = self._clock.now(), self._authorization_ttl
+        return sending_question(question, waits=waits, now=now, lasts=lasts)
 
     async def waiting(self) -> Waiting:
         """The questions that wait for the user, of every project, the oldest first, and the hour
@@ -745,7 +763,8 @@ class ProjectRoom:
             if wrong is not None:
                 self._holds(project.id, wrong)
                 return False
-            self._held.pop(project.id, None)
+            if move != NeedsUser(Needed.SENDING):  # what holds a yes is known when it is read
+                self._held.pop(project.id, None)
             if isinstance(move, AskUser):
                 await self._legs.ask(project, move, await self._model(project.id))
             elif isinstance(move, Wait):
@@ -902,16 +921,19 @@ class ProjectRoom:
             self._refused[project.id] = _UNANSWERED
         elif task.state is TaskState.CANCELLED:
             self._asked.pop(task.id, None)
+            self._held.pop(project.id, None)
             await self._halted(project.id)  # they stopped it, and that is a stop of the project
             return False
         elif task.state not in TERMINAL_STATES:
             if task.id in self._running:  # somebody walks it from another place
+                self._held.pop(project.id, None)
                 self._wait(project.id, self._clock.now() + LOOK_AGAIN)
                 return False
             wrong = await self._cannot(project.id, move)
             if wrong is not None:
                 self._holds(project.id, wrong)
                 return False
+            self._held.pop(project.id, None)
             return await self._through(project, move, task.id, events)
         self._asked.pop(task.id, None)
         said_no = [one for one in answers if one.status is ApprovalStatus.REJECTED]

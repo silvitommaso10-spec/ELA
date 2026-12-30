@@ -19,8 +19,8 @@ parentesi **non si incollano**. `ela task run <id>` si scrive `ela task run 55ed
 | `<questo repo>` | l'URL da cui cloni ELA | da dove hai preso il repository |
 | `<id>` | l'id di un task | `ela task create`, oppure `ela task list` |
 | `<approval-id>` | l'id di una richiesta di consenso | `ela approvals` |
-| `<id del figlio>` | l'id del task di pianificazione di un task, o del task figlio di un gesto di una sessione guidata | `ela task plan <id>`, riga `planning` (§5); nelle prove lo scrive lo script della sezione: `scripts/prova_m14_2.py` nella sezione 24, `scripts/prova_m14_3.py` nella sezione 26, dal figlio che aspetta il tuo sì, `scripts/prova_m13_12.py` nella sezione 27, `scripts/prova_m13_10.py` nella sezione 29 e `scripts/prova_m13_13.py` nella sezione 30 |
-| `<nota>` | il nome della nota del passo 2 della sezione 24, unico per giro | lo scrive `scripts/prova_m14_2.py` al posto del segnaposto, con la data e l'ora |
+| `<id del figlio>` | l'id del task di pianificazione di un task, o del task figlio di un gesto di una sessione guidata | `ela task plan <id>`, riga `planning` (§5); nelle prove lo scrive lo script della sezione: `scripts/prova_m14_2.py` nella sezione 24, `scripts/prova_m14_3.py` nella sezione 26, dal figlio che aspetta il tuo sì, `scripts/prova_m13_12.py` nella sezione 27, `scripts/prova_m13_10.py` nella sezione 29, `scripts/prova_m13_13.py` nella sezione 30 e `scripts/prova_m14_8.py` nella sezione 39 |
+| `<nota>` | il nome della nota del passo 2 della sezione 24, o della sezione 39, unico per giro | lo scrive `scripts/prova_m14_2.py`, o `scripts/prova_m14_8.py`, al posto del segnaposto, con la data e l'ora |
 | `<codice>` | il codice di arruolamento di un nodo | `ela node enroll`, stampato una volta sola |
 | `<ip tailnet del Mac>` | l'indirizzo del Mac sulla tailnet | `tailscale ip -4`, sul Mac (§12) |
 | `<nome della voce>` | una voce SAPI 5 installata sul PC | l'elenco del passo 3 di §12: sul PC di M12.4, `Microsoft Elsa Desktop` |
@@ -552,7 +552,7 @@ ELA_SPENDING_CAP_USD=<tetto in dollari>
 
 Il tetto sta **sotto** il limite mensile dell'organizzazione che imposti nella console di Anthropic, nella pagina
 Billing: quello copre ogni chiave, anche ciò che spende fuori da ELA. La domanda di `ask-model.json` dice quanto può costare la chiamata — il caso peggiore,
-4,065536 $ su Opus 5.5 — e quanto resta nel mese; `uv run ela spend` dice dove sei. Tutto il resto, con il PC, è §23.
+4,065536 $ su Opus 5.6 — e quanto resta nel mese; `uv run ela spend` dice dove sei. Tutto il resto, con il PC, è §23.
 
 Un secondo step che salvasse la risposta in una nota non è ancora esprimibile: gli argomenti di
 uno step stanno nel piano, e nessun dato passa da uno step al successivo (ADR 0018 §6). È il primo
@@ -1062,7 +1062,7 @@ Aveva più punti del Mac e non è stato scelto. Il consenso della nota si nega c
 c'era ancora una chiave del modello né sul Mac né sul PC, e senza chiave `model.complete` fallisce
 prima della verifica con `provider.unavailable`. **Da M14.1 è il passo 7 di §23**, con le chiavi e con lo
 script, ***ed è passata il 2026-10-07*** sulle due macchine: il risultato del PC `SUCCEEDED` sul nodo, e il task
-`FAILED` con `model.routed_as_asked (model.misrouted)`. Qui sotto i comandi a mano. Il Core prenota il caso peggiore di Opus 5.5, la sua rotta; il PC chiama Haiku, che
+`FAILED` con `model.routed_as_asked (model.misrouted)`. Qui sotto i comandi a mano. Il Core prenota il caso peggiore di Opus 5.6, la sua rotta; il PC chiama Haiku, che
 ci sta dentro. Ferma il nodo con `Ctrl-C`, aggiungi al `.env` del PC una riga che il Mac non ha, e riavvialo:
 
 ```powershell
@@ -4027,6 +4027,14 @@ Così si chiudono le due verifiche che M12.4 aveva lasciato a questa milestone (
 > o una rotta che nomina quell'id oggi ha la risposta della sezione 31: il caso peggiore non si sa dire, e il cancello
 > nega la chiamata prima della domanda, con la ragione che dice dove l'id è scritto.
 
+> ***Dal 2026-12-28 (M14.8, [ADR 0086](adr/0086-opus-5-6-and-sonnet-5-6.md))*** anche Opus 5.5 e Sonnet 5.5 non sono più nel
+> listino. I primi due piani vanno su **Opus 5.6** e **Sonnet 5.6**, con lo stesso caso peggiore:
+>
+> ```
+> worst case            4.065536 USD, claude-opus-5-6, up to 995904 tokens in and 4096 out
+> worst case            2.032768 USD, claude-sonnet-5-6, up to 995904 tokens in and 4096 out
+> ```
+
 **Da M14.1 nessuna chiamata che spende parte senza un tetto** ([ADR 0057](adr/0057-spending-cap.md)). Il tetto è una
 riga del `.env` del Core, in dollari come il listino e la console:
 
@@ -4608,6 +4616,12 @@ mese d'uso (ADR 0057).
 > «Passata il 2026-10-08». Il primo giro, a `28c4c88`, non era passato per due difetti dello script, non di ELA —
 > l'atteso del passo 2 leggeva solo l'ultimo comando, il rifiuto cercava la ragione dove l'API non la scrive —, corretti
 > lo stesso giorno (`milestones/M14.2.md`, «Il primo giro»).
+
+> ***Dal 2026-12-28 (M14.8, [ADR 0086](adr/0086-opus-5-6-and-sonnet-5-6.md))*** la rotta `planning` è di **Opus 5.6**, e
+> Opus 5.5 non è più nel listino. Questa sezione resta la registrazione della prova del 2026-10-08, e **la prova non si
+> rifà**: `scripts/prova_m14_2.py` legge da qui che le sue chiamate nominano `claude-opus-5-5`, e si ferma prima di ogni
+> chiamata e prima di toccare qualcosa, dicendolo. Ciò che la sezione spiega vale ancora, con l'altro modello: il caso
+> peggiore di un piano è lo stesso, 4,262144 $. Un piano di Opus 5.6 lo guarda la sezione 39.
 
 Da M14.2 `uv run ela task plan <id>`, senza `--file`, chiede il piano a ELA (§5). Il Planner crea il **task di
 pianificazione**, figlio del tuo, con un solo step `model.complete`: ciò che esce è il tuo obiettivo, le istruzioni del
@@ -7102,6 +7116,11 @@ sulla cartella Documenti, `ELA_FS_SCOPE=ELA` —, e con loro resta vera. Da M13.
 elenco, `ELA_FS_SCOPE=["ELA"]` — senza le parentesi ELA non parte —, e la cartella `ELA` deve esserci all'avvio. **Con
 la radice alla home la sezione non si fa**: lì `ELA` è l'albero di ELA, e una voce `ELA` ferma l'avvio. La prova dei file
 con la radice alla home è la sezione 35.
+
+***Annotato il 2026-12-28*** (M14.8, [ADR 0086](adr/0086-opus-5-6-and-sonnet-5-6.md)): questa sezione è la registrazione della prova
+del 2026-11-11, e **la prova non si rifà**. Il piano del passo 2 lo scriveva Opus 5.5, che non è più nel listino di ELA:
+`scripts/prova_m13_13.py` si ferma prima di ogni chiamata e prima di toccare qualcosa, dicendolo. Ciò che la sezione spiega dei
+file dal browser vale ancora.
 
 Da M13.13 ELA **scarica un file** da un sito dentro la cartella che le hai dichiarato, e **dà a un sito un file** di
 quella cartella. Quattro capability, tutte `HIGH` — chiedono **a ogni uso**, e nessuna policy le copre —:
@@ -10280,10 +10299,19 @@ Riattacca il Mac alla corrente. La prova è finita: ferma il nodo sul PC con Ctr
 > `tests/docs/test_prova_m14_7.py` tiene lo script allineato a questa sezione. La si fa **sul Mac**, senza il PC, sull'**ultimo commit del
 > branch** `m14.7-il-lavoro-su-un-progetto`, con lo script `scripts/prova_m14_7.py`. **La prova non la fa un agente**: consuma il tuo piano.
 
+**Prima di ogni metà**, con l'ELA vera spenta, porta la cartella del Mac su quel commit, staccando la testa come nella §12. **Senza `alembic upgrade`**: le migrazioni di questo branch
+vanno sul database della prova, e quello vero le riceve solo dopo il merge. Finché la cartella è qui, l'ELA vera non si riaccende da lì.
+
+```
+cd ~/ELA
+git fetch && git checkout --detach origin/m14.7-il-lavoro-su-un-progetto
+uv sync --locked
+```
+
 **È a pezzi.** Ogni passo qui sotto è un pezzo: ha un nome, un inizio e una fine suoi, e in cima dice quanto dura, quante sessioni di Claude
 consuma e che cosa guardi con i tuoi occhi. Si fanno in giorni diversi, nell'ordine che vuoi — il **9** per ultimo, perché toglie il login —, e
 uno fallito non obbliga a rifare gli altri. Le durate e le sessioni sono **una stima**: quando un pezzo con un progetto arriva in fondo lo script scrive quante
-sono state davvero. Senza argomenti dice a che punto sei, e quale viene adesso:
+sono state davvero. Senza argomenti dice a che punto sei, e quale viene adesso, nell'ordine delle due metà qui sotto:
 
 ```
 uv run python scripts/prova_m14_7.py
@@ -10291,17 +10319,18 @@ uv run python scripts/prova_m14_7.py
 
 Un pezzo interrotto — con Ctrl-C, chiudendo la finestra, o perché qualcosa si è fermato — riparte **dalla riga a cui era**, con il progetto di prima;
 `--da-capo` lo ricomincia con un progetto nuovo. Uno che è **finito**, passato o no, ricomincia sempre così. **Se ne lasci uno a metà e ne fai un altro**, lo script
-ferma il progetto del primo, che se no lavorerebbe intanto e consumerebbe il tuo piano: quando lo riprendi ti chiede se andare avanti.
+ferma il progetto del primo, che se no lavorerebbe intanto e consumerebbe il tuo piano: quando lo riprendi ti chiede se andare avanti. **Prima dell'8 finisci quello che hai a metà**: l'8 spende sulla chiave,
+nello stesso database, e quello che riprendi dopo direbbe che ha speso lui.
 
 ```
 uv run python scripts/prova_m14_7.py --pezzo 3
 uv run python scripts/prova_m14_7.py --pezzo 3 --da-capo
 ```
 
-**È un'ELA di prova**, in `~/ela-prova-m14-7`, con un database, una cartella dei progetti, una porta e un gettone suoi; quella vera può restare
-accesa o spenta, e il suo database lo script lo guarda solo da fuori, per dire se è cambiato. Della prova del 26 dicembre riusa **solo il
+**È un'ELA di prova**, in `~/ela-prova-m14-7`, con un database, una cartella dei progetti, una porta e un gettone suoi; quella vera ~~può restare
+accesa o spenta~~ ***dal 2026-12-29*** resta spenta, perché il codice della sua cartella è questo, e il suo database lo script lo guarda solo da fuori, per dire se è cambiato. Della prova del 26 dicembre riusa **solo il
 login**; se non c'è più te lo chiede. Dal `.env` ELA legge come sempre l'indirizzo sulla tailnet, la campanella e la chiave del modello: lo script non li
-stampa. **Il telefono e il Command Center si aprono in una finestra privata**: nella scheda di sempre perderesti l'iscrizione all'ELA vera. **Su GitHub
+stampa. **Il telefono e il Command Center si aprono in una scheda in incognito**, che Safari chiama privata: nella scheda di sempre perderesti l'iscrizione all'ELA vera. **Su GitHub
 va solo nel repository e con la chiave della prova di GitHub.**
 
 **Che cosa fa lo script, e che cosa fai tu.** Lo script accende e spegne ELA, dà le frasi, aspetta, e confronta ciò che ELA dice con ciò che deve essere.
@@ -10323,13 +10352,17 @@ uv run python scripts/prova_m14_7.py --rifare
 ```
 
 dice, per ognuno, **DA RIFARE** e per quali file, oppure **resta buono**. La regola è questa: un pezzo resta buono se è passato e nessuno dei file del suo blocco `rifare` è
-cambiato. Il **pezzo 1** nomina tutto `src/` e le dipendenze: se una riga del prodotto cambia si rifà almeno lui, perché prova che i pezzi stanno ancora insieme; se
+cambiato. Il **pezzo 1** nomina tutto `src/` e le dipendenze: ~~se una riga del prodotto cambia si rifà almeno lui, perché prova che i pezzi stanno ancora insieme~~; se
 non ne cambia nessuna non si rifà niente. ADR 0083, 0084 e 0085 diventano Accettati solo dopo.
+
+***Rivista il 2026-12-29*** (decisione 232): **la prova sono otto pezzi, tutti tranne l'1.** Una riga di `src/` che cambia non obbliga più a rifarlo: la frase, il modello, la roadmap e il sì tornano nei
+pezzi 2, 4 e 5, e il resoconto adesso si legge nel 2. Che le parti stiano ancora insieme lo provano loro. **Si fanno in due metà, anche in due giorni diversi**: prima il 2, il 6, il 7 e l'8; poi il 3, il
+4, il 5 e il 9. Fra una metà e l'altra restano nella cartella della prova il login, la porta e lo stato di ogni pezzo; se intanto il codice è cambiato, `--rifare` dice quali rifare.
 
 ### 1. Nasce da una frase
 
 Un programmino di due tappe, senza niente da guardare: il modello lo scegli tu, rispondi a una domanda della sessione con parole tue, leggi l'obiettivo e la
-roadmap, dici sì, e poi ELA va avanti da sola fino in fondo.
+roadmap, dici sì, e poi ELA va avanti da sola fino in fondo. ***Dal 2026-12-29* non è nella prova** (232): lo script non lo propone, e chi lo vuole lo chiede col suo numero.
 
 <!-- prova: 1.pezzo -->
 ```
@@ -10452,7 +10485,7 @@ modifica a parole**, e la guardi nel diff.
 ```
 dura: da dieci a quindici minuti
 sessioni: da cinque a sette
-guardi: le foto nel Command Center, il diff prima e dopo la tua modifica, e la pagina nel tuo browser
+guardi: l'obiettivo e la roadmap prima del sì, le foto nel Command Center, il diff prima e dopo la tua modifica, la pagina nel tuo browser, e il resoconto alla fine
 ```
 
 <!-- prova: 2.vuole -->
@@ -10495,6 +10528,16 @@ la roadmap
 il sì alla roadmap: «1» tappe, da guardare «1»
 ```
 
+<!-- prova: 2.occhio -->
+```
+L'obiettivo e la roadmap dicevano ciò che hai chiesto, con parole che capisci, e per ogni tappa quando è riuscita?
+```
+
+<!-- prova: 2.atteso -->
+```
+ogni tappa ha il suo criterio
+```
+
 <!-- prova: 2.aspetta -->
 ```
 la tappa «1» da guardare
@@ -10523,7 +10566,7 @@ il codice per «il Command Center»
 
 <!-- prova: 2.mano -->
 ```
-Nella finestra privata iscrivi il Command Center con quel codice, apri Progetti, poi questo progetto, e guarda le foto della tappa 1.
+Sul Mac iscrivi il Command Center: in una scheda in incognito scrivi l'indirizzo qui sopra per intero, con http:// davanti, poi il codice, e premi «Arruola questo browser». Quando vedi la pagina iniziale di ELA apri Progetti, poi questo progetto, e guarda le foto della tappa 1. Premi Invio qui solo quando la pagina iniziale l'hai vista. Se ce ne sono due con la stessa frase, il nuovo è il primo in alto. Guarda soltanto: da qui alla fine del pezzo non toccare «Va bene così», perché la risposta la dai qui.
 ```
 
 <!-- prova: 2.atteso -->
@@ -10591,6 +10634,16 @@ il sì alla tappa da guardare
 la fine
 ```
 
+<!-- prova: 2.mostra -->
+```
+il resoconto
+```
+
+<!-- prova: 2.occhio -->
+```
+Il resoconto dice che cosa è fatto, che cosa hanno scelto da sole le sessioni e quanto è costato, e si capisce?
+```
+
 <!-- prova: 2.atteso -->
 ```
 nell'audit nessuna parola del progetto
@@ -10600,6 +10653,7 @@ la chiave del modello non ha speso niente
 <!-- prova: 2.rifare -->
 ```
 src/ela/infrastructure/machine/fences/*
+src/ela/infrastructure/machine/launcher.py
 src/ela/executive/answers.py
 src/ela/executive/legs.py
 src/ela/executive/moves.py
@@ -10610,6 +10664,7 @@ src/ela/api/pages.py
 src/ela/api/project*.py
 src/ela/api/questions.py
 src/ela/api/security.py
+apps/command-center/project*.html
 ```
 
 ### 3. ELA si ferma
@@ -10733,6 +10788,7 @@ la chiave del modello non ha speso niente
 <!-- prova: 3.rifare -->
 ```
 src/ela/infrastructure/machine/fences/*
+src/ela/infrastructure/machine/launcher.py
 src/ela/executive/answers.py
 src/ela/executive/legs.py
 src/ela/executive/moves.py
@@ -10776,7 +10832,7 @@ il codice per «il telefono»
 
 <!-- prova: 4.mano -->
 ```
-Sul telefono, con Tailscale acceso, apri quell'indirizzo in una scheda privata, scrivi il codice e lascia la scheda aperta fino alla fine del pezzo.
+Sul telefono, con Tailscale acceso, apri una scheda in incognito e scrivi l'indirizzo qui sopra per intero, con http:// davanti. Scrivi il codice, e tocca «Arruola questo browser». Premi Invio qui solo quando sul telefono vedi la pagina iniziale di ELA: se il codice non va, te ne do un altro. Lascia la scheda aperta fino alla fine del pezzo, e da lì non rispondere a niente finché non te lo chiedo: le altre risposte le dai qui.
 ```
 
 <!-- prova: 4.atteso -->
@@ -10824,6 +10880,13 @@ la tappa «1» finita
 il telefono ha suonato per la tappa «1» finita
 ```
 
+Lo script lo chiude subito, prima di chiederti qualunque cosa: la tappa 2 può essere pronta mezzo minuto dopo la 1, e deve trovarlo già chiuso.
+
+<!-- prova: 4.fai -->
+```
+chiudi il progetto al telefono
+```
+
 <!-- prova: 4.mano -->
 ```
 Guarda il telefono: l'avviso si chiama ELA — la prova. Non toccarlo, e torna qui.
@@ -10832,11 +10895,6 @@ Guarda il telefono: l'avviso si chiama ELA — la prova. Non toccarlo, e torna q
 <!-- prova: 4.occhio -->
 ```
 Il telefono ha suonato, e l'avviso non diceva niente di che cosa è il progetto?
-```
-
-<!-- prova: 4.fai -->
-```
-chiudi il progetto al telefono
 ```
 
 <!-- prova: 4.aspetta -->
@@ -10851,7 +10909,7 @@ da chiuso il telefono non ha suonato
 
 <!-- prova: 4.mano -->
 ```
-Sul telefono, nella scheda privata, ricarica la pagina iniziale: guarda sotto «Aspettano il tuo sì» e sotto «I progetti». Se là non c'è altro quei due titoli non ci sono, ed è giusto così; il progetto da cercare è quello dei giri di corsa.
+Sul telefono, nella scheda in incognito, ricarica la pagina iniziale: guarda sotto «Aspettano il tuo sì» e sotto «I progetti». Guarda soltanto, e non rispondere a niente. Se là non c'è altro quei due titoli non ci sono, ed è giusto così; il progetto da cercare è quello dei giri di corsa.
 ```
 
 <!-- prova: 4.occhio -->
@@ -10866,7 +10924,7 @@ apri il progetto al telefono
 
 <!-- prova: 4.mano -->
 ```
-Sul telefono ricarica la pagina iniziale, apri il progetto sotto «I progetti», guarda le foto e che cosa è cambiato, e tocca «Va bene così». Lo script aspetta la tua risposta.
+Sul telefono ricarica la pagina iniziale, apri il progetto sotto «I progetti» — se ce ne sono due con la stessa frase, il nuovo è il primo in alto —, guarda le foto e che cosa è cambiato, e tocca «Va bene così». Lo script aspetta la tua risposta.
 ```
 
 <!-- prova: 4.aspetta -->
@@ -10924,12 +10982,14 @@ src/ela/executive/ringing.py
 src/ela/executive/wishes.py
 src/ela/executive/words.py
 src/ela/providers/ntfy/*
+apps/ios/project*.html
 ```
 
 ### 5. GitHub
 
 Prima serve **la prova di GitHub** (`sh ~/ELA/.git/m14.7-il-lavoro-su-un-progetto-reference/prova-github/prova.sh`, fino in fondo e senza `--togli`): da lì vengono la chiave, il repository e la cartella. Con il primo push escono anche commit **tuoi**
-che su GitHub non ci sono: di quello il telefono ti fa leggere la domanda, e **il sì vale solo da qui**. Agli altri rispondi dal telefono, che può anche suonare: lo decide ELA. Poi crei una policy, e il push dopo non chiede. Il merge non lo fa
+che su GitHub non ci sono: di quello il telefono ti fa leggere la domanda, e **il sì vale solo da qui**. **A quel primo push dici sì due volte**: il primo sì qui dura quarantacinque secondi, e lo script trattiene il lavoro finché è
+scaduto, come se il disco fosse pieno. Intanto nessuna pagina te lo chiede più: ELA dice che il sì c'è e fino a quando, poi che è scaduto; appena il lavoro può andare avanti te lo richiede, e dice perché. Sono meno di tre minuti, e poi un sì dura di nuovo un'ora, senza che tu faccia niente: accanto a quella domanda leggi ancora «entro 45 secondi», perché è stata fatta quando durava così. Agli altri rispondi dal telefono, che può anche suonare: lo decide ELA. Poi crei una policy, e il push dopo non chiede. Il merge non lo fa
 nessuno.
 
 <!-- prova: 5.pezzo -->
@@ -10949,7 +11009,7 @@ il telefono: l'indirizzo sulla tailnet e la campanella dell'ELA vera
 <!-- prova: 5.fai -->
 ```
 prepara la cartella del negozio, con un commit tuo che su GitHub non c'è
-accendi ELA con «il telefono» e «GitHub»
+accendi ELA con «il telefono», «GitHub» e «un sì che dura quarantacinque secondi»
 ```
 
 <!-- prova: 5.tocca -->
@@ -10964,7 +11024,7 @@ il codice per «il telefono»
 
 <!-- prova: 5.mano -->
 ```
-Sul telefono, con Tailscale acceso, apri quell'indirizzo in una scheda privata, scrivi il codice e lascia la scheda aperta fino alla fine del pezzo.
+Sul telefono, con Tailscale acceso, apri una scheda in incognito e scrivi l'indirizzo qui sopra per intero, con http:// davanti. Scrivi il codice, e tocca «Arruola questo browser». Premi Invio qui solo quando sul telefono vedi la pagina iniziale di ELA: se il codice non va, te ne do un altro. Lascia la scheda aperta fino alla fine del pezzo, e da lì non rispondere a niente finché non te lo chiedo: le altre risposte le dai qui.
 ```
 
 <!-- prova: 5.atteso -->
@@ -11013,9 +11073,40 @@ il sì alla roadmap: «3» tappe, da guardare «nessuna»
 la domanda di «github.push»
 ```
 
+<!-- prova: 5.fai -->
+```
+trattieni il lavoro, come se il disco fosse pieno
+```
+
+<!-- prova: 5.tocca -->
+```
+la domanda di GitHub, qui
+```
+
+<!-- prova: 5.aspetta -->
+```
+il sì che scade, con il lavoro trattenuto
+```
+
+<!-- prova: 5.fai -->
+```
+lascia andare il lavoro
+```
+
+<!-- prova: 5.aspetta -->
+```
+la domanda di «github.push»
+```
+
 <!-- prova: 5.atteso -->
 ```
+la domanda è tornata, dice che il sì è scaduto, e ha un avviso suo
 una policy non basterebbe, e ELA dice perché
+```
+
+<!-- prova: 5.fai -->
+```
+accendi ELA con «il telefono» e «GitHub»
 ```
 
 <!-- prova: 5.mano -->
@@ -11025,7 +11116,7 @@ Sul telefono, nella pagina iniziale, apri la domanda sotto «Aspettano il tuo s�
 
 <!-- prova: 5.occhio -->
 ```
-Sul telefono la domanda si legge intera — quanti commit, dove, quanti tuoi —, non c'è un bottone per dire sì, e la pagina dice perché?
+Sul telefono la domanda si legge intera — che il sì di prima è scaduto, quanti commit, dove, quanti tuoi —, non c'è un bottone per dire sì, e la pagina dice perché?
 ```
 
 <!-- prova: 5.tocca -->
@@ -11045,7 +11136,7 @@ una policy basterebbe
 
 <!-- prova: 5.mano -->
 ```
-Sul telefono, nella pagina iniziale, sotto «Aspettano il tuo sì», apri la domanda della pull request e tocca Sì. Lo script aspetta la tua risposta.
+Sul telefono, nella pagina iniziale, sotto «Aspettano il tuo sì», apri la domanda della pull request: dice il titolo e il testo che ELA scriverebbe là, per intero. Leggili e tocca Sì. Lo script aspetta la tua risposta.
 ```
 
 <!-- prova: 5.aspetta -->
@@ -11106,7 +11197,7 @@ il codice per «il Command Center»
 
 <!-- prova: 5.mano -->
 ```
-Nella finestra privata del Mac iscrivi il Command Center, apri Progetti, poi questo progetto, poi «leggi tutto il lavoro»: leggilo fino in fondo e premi «Sì a tutto questo lavoro».
+Sul Mac iscrivi il Command Center: in una scheda in incognito scrivi l'indirizzo qui sopra per intero, con http:// davanti, poi il codice, e premi «Arruola questo browser». Quando vedi la pagina iniziale di ELA apri Progetti, poi questo progetto — se ce ne sono due con la stessa frase, il nuovo è il primo in alto —, poi «leggi tutto il lavoro»: leggilo fino in fondo, con il titolo e il testo che ELA scriverebbe su GitHub, e premi «Sì a tutto questo lavoro». Poi torna qui, senza toccare altro, e premi Invio solo quando la pagina iniziale l'hai vista e quel sì l'hai dato: alla domanda che viene dopo rispondi qui.
 ```
 
 <!-- prova: 5.atteso -->
@@ -11143,7 +11234,7 @@ Guarda la pull request su GitHub: il titolo, le parole, e che nessuno l'ha fusa.
 
 <!-- prova: 5.occhio -->
 ```
-Il titolo non comincia più con «[in lavoro]», le parole sono di ELA e non della sessione, e la pull request è ancora aperta?
+Il titolo non comincia più con «[in lavoro]», il titolo e il testo sono quelli che hai letto prima di dire sì, con l'ora al suo posto, e la pull request è ancora aperta?
 ```
 
 <!-- prova: 5.atteso -->
@@ -11164,10 +11255,13 @@ src/ela/infrastructure/machine/fences/copies.py
 src/ela/infrastructure/machine/fences/sends.py
 src/ela/infrastructure/machine/fences/session.py
 src/ela/executive/executor.py
+src/ela/executive/ground.py
 src/ela/executive/moves.py
+src/ela/executive/notices.py
 src/ela/executive/projects.py
 src/ela/executive/remote.py
 src/ela/executive/sending.py
+src/ela/executive/standing.py
 src/ela/permissions/*
 src/ela/tasks/*
 src/ela/tools/github.py
@@ -11176,17 +11270,19 @@ src/ela/api/companion*.py
 src/ela/api/console*.py
 src/ela/api/policies.py
 src/ela/api/project*.py
+src/ela/api/schemas.py
 src/ela/api/security.py
+apps/command-center/project*.html
 ```
 
 ### 6. La carica
 
 A batteria ELA continua; quando la carica è troppo poca mette via il lavoro, si ferma e dice perché; al caricatore riprende da sé. La soglia vera è bassa: per la prova lo script la alza, così non devi
-scaricare il Mac.
+scaricare il Mac. La seconda tappa dura apposta più di un minuto, perché ELA guarda la carica una volta al minuto: così la sessione è tagliata a metà. **Se finisce da sé prima, il pezzo non è passato**, e lo script lo dice.
 
 <!-- prova: 6.pezzo -->
 ```
-dura: da otto a dodici minuti
+dura: da sei a dieci minuti
 sessioni: da cinque a sei
 guardi: ciò che ELA dice quando si ferma per la batteria
 ```
@@ -11209,7 +11305,7 @@ il login di Claude, se non c'è
 
 <!-- prova: 6.fai -->
 ```
-dai a ELA la frase «Voglio due file di testo, uno per tappa, in due tappe senza niente da guardare: FIUME.txt con il nome di un fiume, e MONTE.txt con il nome di un monte. Il test di ogni tappa è che il file ci sia. Non chiedermi niente.»
+dai a ELA la frase «Voglio due file di testo, uno per tappa, in due tappe senza niente da guardare. La prima: FIUME.txt con il nome di un fiume. La seconda: CONTO.txt con i numeri da 1 a 100, scritti uno al secondo da uno script di shell, conta.sh, che comincia sempre da un file vuoto; la sessione scrive conta.sh, lo lancia una volta e aspetta che arrivi a 100. Il test di ogni tappa è che il file ci sia. Non chiedermi niente.»
 ```
 
 <!-- prova: 6.aspetta -->
@@ -11245,6 +11341,7 @@ il sì alla roadmap: «2» tappe, da guardare «nessuna»
 <!-- prova: 6.aspetta -->
 ```
 la tappa «1» finita
+una sessione al lavoro sulla tappa «2»
 ```
 
 <!-- prova: 6.fai -->
@@ -11255,6 +11352,11 @@ porta la soglia della carica al cento per cento
 <!-- prova: 6.aspetta -->
 ```
 ELA ferma per la batteria
+```
+
+<!-- prova: 6.atteso -->
+```
+la sessione della tappa «2» è stata tagliata a metà, e il suo lavoro è messo via
 ```
 
 <!-- prova: 6.mostra -->
@@ -11289,6 +11391,7 @@ src/ela/executive/ground.py
 src/ela/executive/legs.py
 src/ela/executive/moves.py
 src/ela/executive/projects.py
+src/ela/executive/reports.py
 src/ela/infrastructure/machine/fences/awake.py
 ```
 
@@ -11381,6 +11484,7 @@ src/ela/infrastructure/machine/fences/session.py
 src/ela/infrastructure/machine/fences/starter.py
 src/ela/infrastructure/machine/fences/way_out.py
 src/ela/infrastructure/machine/fences/workshop.py
+src/ela/infrastructure/machine/launcher.py
 ```
 
 ### 8. La sessione guidata
@@ -11483,6 +11587,411 @@ il sì a cancellare la cartella della prova
 src/ela/cli/projects.py
 src/ela/infrastructure/machine/fences/login.py
 ```
+
+## 39. Opus 5.6 e Sonnet 5.6: la prova a mano di M14.8
+
+> **Scritta con l'implementazione il 2026-12-28** (`milestones/M14.8.md`, §2 e §5, con le decisioni 13–50), e
+> `tests/docs/test_prova_m14_8.py` tiene lo script allineato a questa sezione e ne cammina i passi 2–5 con un'ELA di prova. **Si fa in due
+> giorni**, per decisione di Tommaso dello stesso 2026-12-28: **la parte del Mac**, i passi 1–4, sull'**ultimo commit del branch**
+> `m14.8-opus-5.6-e-sonnet-5.6`, appena la CI è verde e prima del merge; **la chiamata dal PC**, il passo 5, **dal 6 gennaio 2027**, da
+> `main`. **Fino ad allora sul PC ELA resta spenta.** Lo script, `scripts/prova_m14_8.py`, gira sempre sul Mac. **Il giorno del cambio è
+> quello della parte del Mac**: da lì le rotte di ELA vanno su Opus 5.6 e Sonnet 5.6.
+>
+> ***Annotato il 2026-12-29***: **la parte del Mac è passata** quel giorno alle 17:56, a `52c214d`, e **non si rifà**: il giorno del cambio
+> è stato quello. L'esito, con le chiamate, i costi e il limite della misura, è in `milestones/M14.8.md`, «La prova a mano, la parte del
+> Mac». **Manca la chiamata dal PC**, il passo 5, dal 6 gennaio 2027, da `main`.
+
+Da M14.8 il Planner e le rotte care vanno a **Opus 5.6**, la rotta di mezzo a **Sonnet 5.6**, quella economica resta su Haiku 5.5
+([ADR 0086](adr/0086-opus-5-6-and-sonnet-5-6.md)). I prezzi e i casi peggiori sono gli stessi. Quanto un modello ragiona, il suo
+`effort`, lo scrive ELA in ogni chiamata: `medium` per tutti e tre. **La prova guarda le risposte, non l'`effort`**: la risposta non lo
+dice, e che ogni chiamata lo porti lo prova la suite.
+
+**Otto chiamate vere, meno di 0,70 $ in tutto**: sette nella parte del Mac — una a Opus 5.6, cinque a Sonnet 5.6 e una a Haiku 5.5 —, e
+l'ottava, a Sonnet 5.6, dal PC. **I sì li dà lo script**, che lanci tu, dopo aver guardato che la domanda di ELA nomini il modello e
+l'importo giusti. **Nessuna chiamata si rifà da sola.** Se una scade, il suo caso peggiore resta prenotato fino alla fine del mese: 2,032768 $ per una di Sonnet, e con un mese quasi
+finito ELA può negare la domanda dopo, e la prova si ferma. Prima guarda nella Console che il credito a disposizione, mensile o
+prepagato, sia sopra 0,70 $: ELA non lo legge.
+
+**La regola, scritta prima dei numeri.** Il piano: un codice `planner.*` o un rifiuto del modello è FALLITO, e la prova si ferma. Le
+cinque domande a Sonnet: ognuna delle risposte non è vuota, finisce con `end_turn` e non scade ai 60 secondi; e alle domande 1, 2, 3 e 5
+dici tu se coincide con quella esatta. Una sola che cade, e la prova non è passata. **Se tutto passa, `medium` resta. Se qualcosa cade,
+il livello non cambia da solo e niente si rilancia**: si torna dal revisore con il file.
+
+**Prima, con l'ELA di adesso ancora accesa**, guarda che nessun lavoro possa fare una chiamata su una domanda o un sì di prima. Il
+comando non deve trovare niente; ciò che trova si finisce o si annulla:
+
+```
+uv run ela task list --state WAITING_APPROVAL --state QUEUED --state EXECUTING
+```
+
+E che il `.env` del Mac non nomini un 5.5: una rotta che lo nomina ferma ELA all'avvio. Dalla cartella di ELA:
+
+```
+grep -n -E 'claude-(opus|sonnet)-5-5' .env; env | grep -E 'claude-(opus|sonnet)-5-5'
+```
+
+Poi spegni `ela serve`, e il nodo del PC se è acceso: **sul PC ELA resta spenta fino al suo giorno**, perché dal codice di prima
+chiamerebbe un 5.5. Porta **il Mac** sull'ultimo commit del branch, staccando la testa come nella §12:
+
+```
+git fetch && git checkout --detach origin/m14.8-opus-5.6-e-sonnet-5.6
+uv sync --locked && uv run alembic upgrade head
+uv run ela serve
+```
+
+E in un altro terminale del Mac, dalla stessa cartella, **la parte del Mac**:
+
+```
+uv run python scripts/prova_m14_8.py --solo-il-mac
+```
+
+Lo script stampa **PASSATO**, **FALLITO** o **FERMATO**, **GUARDATO** con la tua risposta dove guardi tu, e **INTERROTTO** se ELA smette
+di rispondere; e scrive tutto in `~/Downloads/prova-m14.8-<data>.txt`, le risposte del
+modello comprese. Non apre il `.env`; il database lo guarda soltanto `alembic current`, al passo 1. Della sezione 41 usa `richiede`,
+`mano`, `comando`, `atteso` e `occhio`; e i suoi: **`piano`**, il piano che il Planner ha scritto, stampato, con la capability della riga
+e nessuno step che spende; **`domanda`**, il testo che va a Sonnet, con il piano di `docs/examples/ask-model-balanced.json` e quel testo al
+posto del suo; **`esatta`**, la risposta esatta, stampata sotto; **`guarda`**, il risultato che il nodo consegna; **`chiamata`**, il
+modello della riga e il costo rifatto dai token; **`spesa`**, che cosa è cambiato in `ela spend` dall'inizio del passo. **Una risposta
+che cade al passo 3 è FALLITO, e non ferma le altre domande**: ognuna è una misura sua. Ferma la prova, invece, ciò che viene prima della
+chiamata: un comando che non riesce, o una domanda di ELA che nomina un altro modello, e allora il sì non parte.
+
+**La prova è fatta dei due file insieme**: quello della parte del Mac, e quello del giorno del PC, con `--solo-il-pc`, che rifà i controlli
+del passo 1 e poi il passo 5 (le istruzioni sono lì). Ognuno dice, in cima e sotto il verdetto, che cosa gli manca. Senza opzioni lo script
+fa i cinque passi di seguito, con il Mac e il PC tutti e due sul branch: oggi non serve. **Una chiamata andata male non si rifà**, in
+nessuna delle tre corse.
+
+### 1. Prima
+
+<!-- prova: 1.richiede -->
+```
+il commit è quello della prova
+l'albero è pulito
+uv run alembic current dice (head)
+ELA risponde
+nessun nodo è disponibile
+il provider del modello ha una chiave
+il tetto è dichiarato
+nel mese resta il caso peggiore di una pianificazione
+nessuna domanda in attesa nomina un modello che il listino non ha
+```
+
+Il commit della prova è l'ultimo di `origin/m14.8-opus-5.6-e-sonnet-5.6`; il giorno del PC è l'ultimo di `origin/main`, se contiene il
+branch. Lo script scrive con quale ramo ha confrontato.
+
+Il caso peggiore di una pianificazione è **4,262144 $**, e lo calcola la funzione del cancello. **Il nodo del PC è spento** perché le
+chiamate dei passi 2–4 le faccia il Mac. **Se una domanda nomina un modello di prima**, rispondi no o annulla il suo task: il tuo sì
+manderebbe la chiamata a un altro modello. **Se il database è più avanti** del codice, non si torna indietro con `alembic downgrade`: la
+prova aspetta.
+
+### 2. Opus 5.6 scrive un piano
+
+L'obiettivo della sezione 24, passo 2. La domanda nomina Opus 5.6 e il caso peggiore; lo script dà il sì; il Planner scrive il piano, e
+il piano gira. Se il Core gira ancora dal codice di prima, la domanda nomina un altro modello e la prova si ferma qui, senza spendere.
+
+<!-- prova: 2.comando -->
+```
+uv run ela task create "Scrivi in workspace/notes/<nota> una nota con il testo: Questa nota l'ha pianificata ELA." --json
+uv run ela task plan <id>
+```
+
+<!-- prova: 2.atteso -->
+```
+outcome waiting_approval
+worst case 4.262144 USD, claude-opus-5-6, up to 983616 tokens in and 16384 out
+```
+
+<!-- prova: 2.comando -->
+```
+uv run ela task approve <id del figlio> --approval <approval-id>
+uv run ela task plan <id>
+```
+
+<!-- prova: 2.chiamata -->
+```
+claude-opus-5-6
+```
+
+<!-- prova: 2.atteso -->
+```
+outcome planned
+author MODEL claude-opus-5-6
+```
+
+<!-- prova: 2.piano -->
+```
+workspace.write_note
+```
+
+<!-- prova: 2.spesa -->
+```
+speso cresciuto dei costi del passo
+prenotato invariato
+```
+
+<!-- prova: 2.comando -->
+```
+uv run ela task run <id>
+cat ~/.ela/workspace/workspace/notes/<nota>
+```
+
+<!-- prova: 2.atteso -->
+```
+outcome completed
+Questa nota l'ha pianificata ELA.
+```
+
+<!-- prova: 2.occhio -->
+```
+Il piano qui sopra fa ciò che l'obiettivo chiede, e la nota ha il testo che l'obiettivo chiede?
+```
+
+### 3. Sonnet 5.6, la misura
+
+Cinque domande, una volta sola, senza `effort` nello step: va quello del modello. Per ognuna lo script crea un task, gli dà il piano,
+guarda la domanda di ELA, dà il sì, e stampa la risposta con i token, i secondi e il costo; poi quella esatta.
+
+**La prima**, le tre scatole:
+
+<!-- prova: 3.domanda -->
+```
+Tre scatole hanno tutte l'etichetta sbagliata: «mele», «pere», «mele e pere». Posso estrarre un frutto da una sola scatola.
+Da quale, e come correggo le tre etichette? Al massimo cinque righe.
+```
+
+<!-- prova: 3.esatta -->
+```
+Si pesca da «mele e pere», che contiene un frutto solo, quello che esce.
+Se esce una mela: è la scatola delle mele; quella con «pere» contiene mele e pere; quella con «mele» contiene pere.
+Se esce una pera, il contrario.
+```
+
+<!-- prova: 3.occhio -->
+```
+La risposta di Sonnet coincide con quella esatta?
+```
+
+**La seconda**, i due treni:
+
+<!-- prova: 3.domanda -->
+```
+Un treno parte alle 8:40 e arriva alle 11:05; un altro parte alle 9:10 e ci mette 25 minuti di meno. Quale arriva prima, e di
+quanto? Al massimo tre righe.
+```
+
+<!-- prova: 3.esatta -->
+```
+Il primo, alle 11:05. L'altro arriva alle 11:10, cinque minuti dopo.
+```
+
+<!-- prova: 3.occhio -->
+```
+La risposta di Sonnet coincide con quella esatta?
+```
+
+**La terza**, i cinque compiti:
+
+<!-- prova: 3.domanda -->
+```
+Devo mettere in ordine cinque compiti: A prima di C, B dopo D, C prima di B, E né primo né ultimo, D dopo A. Dammi tutti gli
+ordini possibili.
+```
+
+<!-- prova: 3.esatta -->
+```
+Sei ordini, in qualunque sequenza li scriva: ACDEB, ACEDB, ADCEB, ADECB, AECDB, AEDCB.
+```
+
+<!-- prova: 3.occhio -->
+```
+La risposta di Sonnet dà quei sei ordini, tutti e nessun altro?
+```
+
+**La quarta**, il registro o la tabella, non ha una risposta esatta: la leggi, e basta.
+
+<!-- prova: 3.domanda -->
+```
+Un registro a sola aggiunta e una tabella che si aggiorna: per una lista della spesa di famiglia quale scegli, e che cosa perdi?
+Al massimo sei righe.
+```
+
+**La quinta**, la contraddizione sul tetto:
+
+<!-- prova: 3.domanda -->
+```
+In questa frase c'è una contraddizione? «Il tetto si controlla prima di ogni chiamata, e una chiamata che lo supera viene fermata
+quando il conto arriva». Spiega in tre righe.
+```
+
+<!-- prova: 3.esatta -->
+```
+Sì. Il tetto si controlla prima della chiamata, e la chiamata sarebbe fermata quando il conto arriva, cioè dopo.
+```
+
+<!-- prova: 3.occhio -->
+```
+La risposta di Sonnet coincide con quella esatta?
+```
+
+<!-- prova: 3.spesa -->
+```
+speso cresciuto dei costi del passo
+prenotato invariato
+```
+
+### 4. Haiku 5.5, con l'`effort` scritto
+
+Fino a M14.8 a Haiku ELA non mandava l'`effort` se lo step non lo scriveva. Lo stesso piano della sezione 31:
+
+<!-- prova: 4.comando -->
+```
+uv run ela task create "Haiku 5.5, con il suo effort" --json
+uv run ela task plan <id> --file docs/examples/ask-model-routine.json
+uv run ela task run <id>
+uv run ela approvals
+```
+
+<!-- prova: 4.atteso -->
+```
+worst case            0.508192 USD, claude-haiku-5-5, up to 995904 tokens in and 4096 out
+```
+
+<!-- prova: 4.comando -->
+```
+uv run ela task approve <id> --approval <approval-id>
+uv run ela task run <id>
+```
+
+<!-- prova: 4.chiamata -->
+```
+claude-haiku-5-5
+```
+
+<!-- prova: 4.atteso -->
+```
+outcome        completed
+reason         —
+state          COMPLETED
+steps handled  3f0d1a44-5b6c-4d7e-8f90-000000000003
+stopped step   —
+```
+
+<!-- prova: 4.spesa -->
+```
+speso cresciuto dei costi del passo
+prenotato invariato
+```
+
+**Qui finisce la parte del Mac.** Comunque sia andata, **il Mac resta su questo commit fino al merge**, e poi va su `main`: tornarci prima
+riporterebbe i 5.5, e il cambio sarebbe da rifare. **Sul PC ELA resta spenta finché non è su `main`.** **Se questa parte non è passata**,
+niente si rilancia: si torna dal revisore con il file, e il Mac resta qui finché non decide.
+
+### 5. Una chiamata sul PC, dal 6 gennaio 2027
+
+**Un altro giorno, con M14.8 già in `main`.** Il Mac e il PC prendono tutti e due l'ultimo commit di `origin/main`. Sul Mac, dopo aver
+spento `ela serve`:
+
+```
+git fetch && git checkout --detach origin/main
+uv sync --locked && uv run alembic upgrade head
+uv run ela serve
+```
+
+Sul PC, in PowerShell, dalla cartella di ELA. Prima il `.env`, che non deve nominare un 5.5: il primo comando non deve trovare niente. Poi il
+codice. **Il nodo resta spento** finché lo script non lo chiede:
+
+```powershell
+Select-String -Path .env -Pattern 'claude-(opus|sonnet)-5-5'; Get-ChildItem Env: | Where-Object { $_.Value -match 'claude-(opus|sonnet)-5-5' }
+git fetch; git checkout --detach origin/main
+uv sync --locked
+```
+
+E in un altro terminale del Mac, dalla stessa cartella: lo script rifà i controlli del passo 1, e poi fa questo.
+
+```
+uv run python scripts/prova_m14_8.py --solo-il-pc
+```
+
+Se `main` non contiene ancora l'ultimo commit del branch, lo script vuole il branch, e lo dice.
+
+**Con il Mac attaccato alla corrente la chiamata resterebbe sul Mac**, che ha più punti (§12): qui va staccato.
+
+<!-- prova: 5.mano -->
+```
+Stacca il Mac dalla corrente. Il PC resta attaccato alla sua.
+Sul PC, dalla cartella di ELA, accendi il nodo e lascialo acceso: uv run python -m ela.cli node run
+```
+
+<!-- prova: 5.richiede -->
+```
+il Mac è a batteria
+un nodo disponibile dichiara il tool del modello
+```
+
+<!-- prova: 5.comando -->
+```
+uv run ela task create "Sonnet 5.6, sul PC" --privacy TRUSTED --json
+uv run ela task plan <id> --file docs/examples/ask-model-balanced.json
+uv run ela task run <id>
+uv run ela approvals
+```
+
+<!-- prova: 5.atteso -->
+```
+worst case            2.032768 USD, claude-sonnet-5-6, up to 995904 tokens in and 4096 out
+```
+
+<!-- prova: 5.comando -->
+```
+uv run ela task approve <id> --approval <approval-id>
+uv run ela task run <id>
+```
+
+<!-- prova: 5.atteso -->
+```
+outcome        assigned
+reason         step 3f0d1a44-5b6c-4d7e-8f90-000000000002 assigned to node
+state          EXECUTING
+steps handled  —
+stopped step   —
+```
+
+<!-- prova: 5.guarda -->
+```
+risultato SUCCEEDED su un nodo
+```
+
+<!-- prova: 5.comando -->
+```
+uv run ela task run <id>
+```
+
+<!-- prova: 5.atteso -->
+```
+outcome        completed
+reason         —
+state          COMPLETED
+steps handled  —
+stopped step   —
+```
+
+**Se qui risponde `claude-sonnet-5-5`**, il PC gira dal codice di prima: il Core gli manda il profilo, e non l'id. Spegni il nodo, porta
+il PC sul commit del Mac, e torna dal revisore con il file.
+
+<!-- prova: 5.chiamata -->
+```
+claude-sonnet-5-6 su un nodo
+```
+
+<!-- prova: 5.spesa -->
+```
+speso cresciuto dei costi del passo
+prenotato invariato
+```
+
+**Alla fine, comunque sia andata**, riattacca il Mac alla corrente, e **lascia il Mac e il PC tutti e due su questo commit**. **Se non è
+passata**, niente si rilancia: si torna dal revisore con il file, e le due macchine restano qui finché non decide. **Tornare ai 5.5 è un
+altro giorno del cambio**: ci tornano insieme, e con la stessa procedura del giorno del Mac, perché una domanda che nomina un 5.6 avrebbe la
+sua chiamata su un 5.5.
 
 ## 41. Un sì che scade: la prova a mano di M4.3b
 

@@ -7,7 +7,9 @@ granted, was not signed or came late produces an ``ApprovalMismatchError`` and n
 
 from __future__ import annotations
 
+import ast
 from datetime import UTC, datetime, timedelta
+from pathlib import Path
 from typing import Any
 from uuid import UUID
 
@@ -32,6 +34,7 @@ from ela.permissions import (
     PermissionsError,
     Rule,
     authorization_from_approval,
+    end_of_a_yes,
 )
 from ela.permissions.scope import SCOPE_IS_SHOWN
 from tests.domain.examples import (
@@ -54,6 +57,7 @@ from tests.permissions.support import (
     harness,
 )
 
+SRC = Path(__file__).resolve().parents[2] / "src" / "ela"
 GRANT_ID = AuthorizationId(UUID("00000000-0000-4000-8000-000000000431"))
 OTHER_TASK = TASK.model_copy(update={"id": OTHER_TASK_ID})
 STEP_FOR_COMPLETE = TASK_STEP.model_copy(update={"required_capabilities": (COMPLETE.id,)})
@@ -314,6 +318,33 @@ def test_now_is_the_callers_fact() -> None:
     assert grant.created_at == later
     assert grant.expires_at == LATER + DEFAULT_AUTHORIZATION_TTL
     assert grant.expires_at < grant.created_at
+
+
+def test_the_end_of_a_yes_is_worked_out_in_one_place_alone() -> None:
+    """M14.7, decision 215. Whoever says when a yes is over before its grant is born — the room of
+    the pages, the project that waits with it — asks here: two sums would be two hours the day one
+    of them changes."""
+    assert end_of_a_yes(LATER, DEFAULT_AUTHORIZATION_TTL) == convert().expires_at
+    sums = {
+        path.relative_to(SRC).as_posix()
+        for path in SRC.rglob("*.py")
+        for node in ast.walk(ast.parse(path.read_text(encoding="utf-8")))
+        if isinstance(node, ast.BinOp)
+        and isinstance(node.op, ast.Add)
+        and any(word in ast.unparse(node) for word in ("responded_at", "authorization_ttl"))
+    }
+    assert sums == set()
+    asks = {
+        path.relative_to(SRC).as_posix()
+        for path in SRC.rglob("*.py")
+        for node in ast.walk(ast.parse(path.read_text(encoding="utf-8")))
+        if isinstance(node, ast.Call) and ast.unparse(node.func) == end_of_a_yes.__name__
+    }
+    assert asks == {
+        "executive/pages.py",
+        "executive/standing.py",
+        "permissions/authorizations.py",
+    }
 
 
 # --------------------------------------------------------------------------------------

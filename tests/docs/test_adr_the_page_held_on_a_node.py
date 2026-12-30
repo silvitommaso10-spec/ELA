@@ -68,9 +68,10 @@ def test_its_first_section_is_the_repair_of_m13_10c() -> None:
 
     assert "`approval_id`" in adr_text() and "one.approval_id == last.id" in source
     assert "`responded_at + ttl`" in adr_text()
-    assert "return last.responded_at + self._authorization_ttl" in source
+    assert "return end_of_a_yes(last.responded_at, self._authorization_ttl)" in source
     assert "`settings.core.authorization_ttl`" in adr_text()
-    assert root.count("authorization_ttl=settings.core.authorization_ttl,") == 2
+    # The room of the pages, the executor, and the room of the projects (M14.7, decision 215).
+    assert root.count("authorization_ttl=settings.core.authorization_ttl,") == 3
     assert "M13.10c" in adr_text() and "ADR 0082" in milestone
 
 

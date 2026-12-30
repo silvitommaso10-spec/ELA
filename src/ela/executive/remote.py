@@ -86,7 +86,7 @@ CHOICES: Final = {
 other is words for the session."""
 
 IN_PROGRESS: Final = "[in lavoro] "
-"""What the title of the pull request begins with until the user said yes to the whole diff."""
+"""What the title of the pull request begins with until the user said yes to all the work."""
 _TITLE: Final = "Il lavoro di ELA su un progetto"
 
 
@@ -404,17 +404,28 @@ def _said(
 # --- the words of the pull request --------------------------------------------------------------
 
 
-def pull_words(*, closed: int, stages: int, ready: bool, now: datetime) -> tuple[str, str]:
-    """The title and the text: all of it ELA's, with numbers and a moment, and nothing else."""
-    if ready:
-        state = "La persona che l'ha chiesto ha letto il diff intero e ha detto di sì."
+def pull_words(
+    *, closed: int, stages: int, yes: str | None, now: datetime | None
+) -> tuple[str, str]:
+    """The title and the text: all of it ELA's, with numbers and a moment, and nothing else.
+
+    ``yes`` is the commit the user said yes to all the work of, and ``None`` while it goes on: **the
+    text says what ELA knows of that yes**, which is that it was given and to what, and not that
+    they read every line. Without ``now`` they are the words as they are shown before they are
+    written, and say so where the hour goes: every other word is the one that goes out."""
+    if yes is not None:
+        state = (
+            "La persona che l'ha chiesto ha detto di sì a tutto il lavoro, fino al commit "
+            f"{yes[:12]}."
+        )
     else:
         state = "Il lavoro va avanti: finché il titolo comincia con «[in lavoro]», non è finito."
+    when = "[ora e giorno in cui ELA lo scrive]" if now is None else f"{now:%H:%M UTC del %d/%m/%Y}"
     text = "\n\n".join(
         (
-            f"Tappe finite: {closed} di {stages}, alle {now:%H:%M} UTC del {now:%d/%m/%Y}.",
+            f"Tappe finite: {closed} di {stages}, alle {when}.",
             state,
             "ELA non fonde nessuna pull request: il merge lo fa una persona.",
         )
     )
-    return f"{'' if ready else IN_PROGRESS}{_TITLE}", text
+    return f"{IN_PROGRESS if yes is None else ''}{_TITLE}", text

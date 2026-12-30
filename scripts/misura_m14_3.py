@@ -42,6 +42,13 @@ storia del 2026-10-08, e porta da sé, datati, l'id, il profilo e il prezzo di H
 giorno, come porta quelli di Haiku 5.5: non li importa dal prodotto. Chi la lancia oggi senza
 ``--a-secco`` chiama l'API vera con l'id di Haiku 4.5, fuori da ELA: se l'API gli risponda, dopo la
 data di ritiro della sua pagina, non è misurato.
+
+***Dal 2026-12-28*** (M14.8, ADR 0086): **neanche Sonnet 5.5 è più nel listino, e la misura non si
+rifà.** Porta da sé anche l'id, il profilo e il prezzo di Sonnet 5.5 di quel giorno, il tipo che li
+tiene e il corpo che ``build_payload`` costruiva allora: da M14.8 quello di ELA manda sempre un
+``effort``, che il ciclo della misura non mandava — e a Haiku 4.5, che non l'aveva, sarebbe una
+storia falsa. ``main()`` si ferma prima di ogni chiamata vera, prima di leggere la chiave e prima di
+aprire il file; ``--a-secco`` e ``--solo-sonde``, che non chiamano nessun modello, vanno ancora.
 """
 
 from __future__ import annotations
@@ -64,7 +71,7 @@ import time
 import uuid
 from collections.abc import AsyncIterator, Mapping, Sequence
 from dataclasses import asdict, dataclass, field
-from datetime import UTC, datetime
+from datetime import datetime
 from decimal import Decimal
 from pathlib import Path
 from typing import Any, Final, TextIO
@@ -75,14 +82,11 @@ from fastapi import FastAPI, Request, Response
 from fastapi.responses import JSONResponse, StreamingResponse
 
 from ela.composition.root import BROWSER_CLOSE_GRACE_SECONDS
-from ela.domain import ProviderRequest, ProviderRequestId
 from ela.executive.stops import StopOfTask
 from ela.infrastructure.machine.browser import PlaywrightBrowser
 from ela.permissions.capabilities import PATH_MAX_LENGTH, PATH_PATTERN, SITE_PATTERN
 from ela.ports import NAVIGATION, BrowserError
-from ela.providers.anthropic.models import MODELS, SONNET_5_5, Model
-from ela.providers.anthropic.payload import build_payload
-from ela.providers.anthropic.pricing import PRICES, worst_cost
+from ela.providers.anthropic.models import MODELS
 from ela.tools.browser import BROWSER_TIMEOUT_SECONDS, boundary, cut, https_origin
 from ela.tools.terminal import CLOSED_PATH, LANGUAGE
 
@@ -102,6 +106,10 @@ HAIKU_4_5: Final = "claude-haiku-4-5-20251001"
 """Haiku 4.5 con l'id fissato, come la misura lo chiamava il 2026-10-08. Fuori dal listino di ELA
 dal 2026-11-11 (M14.6b, ADR 0067): scritto qui, con il suo profilo e il suo prezzo di quel
 giorno."""
+SONNET_5_5: Final = "claude-sonnet-5-5"
+"""Sonnet 5.5, come sopra: fuori dal listino di ELA dal 2026-12-28 (M14.8, ADR 0086)."""
+RECORDED: Final = "2026-10-08"
+"""Il giorno della misura: ciò che i suoi numeri raccontano."""
 MEASURED_MODELS: Final = (HAIKU_4_5, HAIKU_5_5, SONNET_5_5)
 RULE_MODELS: Final = (HAIKU_4_5, SONNET_5_5)
 """I modelli su cui la regola scritta prima dei numeri legge il fatto (c), come è scritta: Haiku
@@ -132,6 +140,17 @@ class Rates:
     write_1h: Decimal
 
 
+@dataclass(frozen=True)
+class Profile:
+    """Ciò che la misura sapeva di un modello quel giorno, dalla pagina dei modelli: l'id, l'uscita
+    massima e la finestra. Era il ``Model`` di ELA fino al 2026-12-28; da M14.8 quello ha un
+    ``effort`` obbligatorio, che la misura non sceglieva."""
+
+    id: str
+    max_output_tokens: int
+    context_window: int
+
+
 HAIKU_5_5_BOUND: Final = 100_000
 HAIKU_5_5_LOW: Final = Rates(
     Decimal("0.10"), Decimal("0.50"), Decimal("0.01"), Decimal("0.125"), Decimal("0.20")
@@ -142,23 +161,39 @@ HAIKU_5_5_HIGH: Final = Rates(
 """**Il prezzo di Haiku 5.5 nella misura**, dalla pagina dei prezzi letta il 2026-10-08: a fasce per
 la lunghezza del prompt — fino a 100 000 token d'ingresso la bassa, oltre l'alta. **Fuori dal
 listino di ELA**: ``PRICES`` non lo ha, e ``src/`` non si tocca (decisione 20); il file lo dice."""
-HAIKU_5_5_MODEL: Final = Model(HAIKU_5_5, max_output_tokens=128_000, context_window=1_000_000)
+HAIKU_5_5_MODEL: Final = Profile(HAIKU_5_5, max_output_tokens=128_000, context_window=1_000_000)
 """Il profilo di Haiku 5.5, dalla pagina dei modelli letta il 2026-10-08: contesto di un milione,
-uscita 128K, pensiero adattivo, effort di default ``medium``. Fuori da ``MODELS``: serve al
-``build_payload`` del ciclo."""
+uscita 128K, pensiero adattivo, effort di default ``medium``. Fuori da ``MODELS``: serve al corpo
+della chiamata del ciclo (:func:`body`)."""
 HAIKU_4_5_RATES: Final = Rates(
     Decimal("1"), Decimal("5"), Decimal("0.1"), Decimal("1.25"), Decimal("2")
 )
 """**Il prezzo di Haiku 4.5 nella misura**, dalla pagina dei prezzi letta il 2026-10-08: 1 $
 d'ingresso, 5 d'uscita, 0,10 la lettura dalla cache, e la scrittura ai moltiplicatori di quel
 giorno. Era il listino di ELA fino al 2026-11-11; da M14.6b sta qui (ADR 0067)."""
-HAIKU_4_5_MODEL: Final = Model(HAIKU_4_5, max_output_tokens=64_000, context_window=200_000)
+HAIKU_4_5_MODEL: Final = Profile(HAIKU_4_5, max_output_tokens=64_000, context_window=200_000)
 """Il profilo di Haiku 4.5, dalla pagina dei modelli letta il 2026-10-08: contesto di 200K, uscita
 64K, nessun ``effort`` — e il ciclo non lo manda mai. Fuori da ``MODELS`` dal 2026-11-11."""
+SONNET_5_5_RATES: Final = Rates(
+    Decimal("2"),
+    Decimal("10"),
+    Decimal("0.1"),
+    Decimal("2") * CACHE_WRITE_5M,
+    Decimal("2") * CACHE_WRITE_1H,
+)
+"""**Il prezzo di Sonnet 5.5 nella misura**, dalla pagina dei prezzi letta il 2026-10-08: 2 $
+d'ingresso, 10 d'uscita, 0,10 la lettura dalla cache, e la scrittura ai moltiplicatori di quel
+giorno. La sera della misura il listino di ELA scriveva ancora 0,20 $ per la lettura, e M14.6 l'ha
+corretto poco dopo: nessuna delle dodici chiamate di Sonnet 5.5 ha usato la cache, e i numeri del
+file sono gli stessi. Era il listino di ELA fino al 2026-12-28; da M14.8 sta qui (ADR 0086)."""
+SONNET_5_5_MODEL: Final = Profile(SONNET_5_5, max_output_tokens=128_000, context_window=1_000_000)
+"""Il profilo di Sonnet 5.5, com'era nel listino di ELA quel giorno: contesto di un milione, uscita
+128K. Il ciclo non gli mandava nessun ``effort``; il default del fornitore per questo modello è
+``high``, nella pagina letta il 2026-12-22 (M14.8). Fuori da ``MODELS`` dal 2026-12-28."""
 PROFILES: Final = {
     HAIKU_4_5: HAIKU_4_5_MODEL,
     HAIKU_5_5: HAIKU_5_5_MODEL,
-    SONNET_5_5: MODELS[SONNET_5_5],
+    SONNET_5_5: SONNET_5_5_MODEL,
 }
 TOOL_PROMPT_TOKENS: Final = {HAIKU_4_5: 496, HAIKU_5_5: 286, SONNET_5_5: 286}
 """Il prompt di sistema che l'API aggiunge quando ci sono strumenti, con ``tool_choice`` ``auto``:
@@ -167,23 +202,12 @@ nel file accanto ai numeri; il ciclo non ha strumenti, e non lo paga."""
 
 
 def rates(model: str | None, fed: int) -> Rates | None:
-    """Il prezzo di una chiamata con ``fed`` token d'ingresso: il listino di ELA, con la scrittura
-    in cache dai moltiplicatori della pagina; per Haiku 5.5 la fascia del prezzo della misura, e per
-    Haiku 4.5 il prezzo della misura, che il listino non ha più (M14.6b)."""
+    """Il prezzo di una chiamata con ``fed`` token d'ingresso, quello della misura per ognuno dei
+    suoi tre modelli: per Haiku 5.5 la fascia, per gli altri due uno solo. Un altro modello non ha
+    un prezzo qui."""
     if model == HAIKU_5_5:
         return HAIKU_5_5_LOW if fed <= HAIKU_5_5_BOUND else HAIKU_5_5_HIGH
-    if model == HAIKU_4_5:
-        return HAIKU_4_5_RATES
-    price = PRICES.get(model or "")
-    if price is None:
-        return None
-    return Rates(
-        price.input,
-        price.output,
-        price.cache_read,
-        price.input * CACHE_WRITE_5M,
-        price.input * CACHE_WRITE_1H,
-    )
+    return {HAIKU_4_5: HAIKU_4_5_RATES, SONNET_5_5: SONNET_5_5_RATES}.get(model or "")
 
 
 def shown(price: Rates) -> str:
@@ -193,22 +217,29 @@ def shown(price: Rates) -> str:
     )
 
 
-def worst_of(model: str) -> Decimal | None:
-    """Il caso peggiore di una chiamata con ``max_tokens`` :data:`OUTPUT_TOKENS`, con la funzione di
-    ADR 0057 §2 sulla finestra intera; per Haiku 5.5 con la fascia alta del prezzo della misura, e
-    per Haiku 4.5 con il prezzo della misura: ``worst_cost`` non prezza un modello che il listino
-    non ha."""
-    if model == HAIKU_5_5:
-        high = HAIKU_5_5_HIGH
-        window = HAIKU_5_5_MODEL.context_window
-        cost = (window - OUTPUT_TOKENS) * high.input + OUTPUT_TOKENS * high.output
-        return cost / Decimal(1_000_000)
-    if model == HAIKU_4_5:
-        window = HAIKU_4_5_MODEL.context_window
-        rate = HAIKU_4_5_RATES
-        cost = (window - OUTPUT_TOKENS) * rate.input + OUTPUT_TOKENS * rate.output
-        return cost / Decimal(1_000_000)
-    return worst_cost(MODELS[model], output_tokens=OUTPUT_TOKENS)
+def worst_of(model: str) -> Decimal:
+    """Il caso peggiore di una chiamata con ``max_tokens`` :data:`OUTPUT_TOKENS`, con il conto di
+    ADR 0057 §2 sulla finestra intera e il prezzo della misura; per Haiku 5.5 con la fascia alta."""
+    window = PROFILES[model].context_window
+    rate = {
+        HAIKU_4_5: HAIKU_4_5_RATES,
+        HAIKU_5_5: HAIKU_5_5_HIGH,
+        SONNET_5_5: SONNET_5_5_RATES,
+    }[model]
+    cost = (window - OUTPUT_TOKENS) * rate.input + OUTPUT_TOKENS * rate.output
+    return cost / Decimal(1_000_000)
+
+
+def body(model: Profile, text: str, instructions: str) -> dict[str, Any]:
+    """Il corpo di una chiamata del ciclo, **com'era il 2026-10-08**: ciò che ``build_payload`` di
+    ELA costruiva da una richiesta con ``max_output_tokens`` :data:`OUTPUT_TOKENS` e nessun
+    ``effort``. Nessun ``output_config``: quello di oggi lo manda sempre (M14.8, ADR 0086 §3)."""
+    return {
+        "model": model.id,
+        "max_tokens": OUTPUT_TOKENS,
+        "messages": [{"role": "user", "content": text}],
+        "system": instructions,
+    }
 
 
 @dataclass(frozen=True)
@@ -1528,15 +1559,7 @@ async def cycle(world: World, phrase: Phrase, model: str, label: str) -> Run:
             if time.monotonic() - run.started > SECONDS_MAX:
                 run.ended_by = f"la durata, {SECONDS_MAX} s"
                 break
-            request = ProviderRequest(
-                id=ProviderRequestId(uuid.uuid4()),
-                created_at=datetime.now(UTC),
-                purpose="misura di M14.3",
-                input=cycle_input(phrase, history, page),
-                instructions=instructions,
-                parameters={"max_output_tokens": OUTPUT_TOKENS},
-            )
-            payload = build_payload(request, PROFILES[model], OUTPUT_TOKENS)
+            payload = body(PROFILES[model], cycle_input(phrase, history, page), instructions)
             answer = await client.post(
                 f"http://127.0.0.1:{world.port}/v1/messages",
                 json=payload,
@@ -2142,6 +2165,21 @@ async def measure(out: Out, mode: str) -> int:
     return 0
 
 
+def models_gone() -> list[str]:
+    """I modelli della misura che il listino di ELA non ha più, ordinati."""
+    return sorted(set(MEASURED_MODELS) - set(MODELS))
+
+
+def gone_from_the_list(gone: Sequence[str]) -> str:
+    """Ciò che ``main()`` dice quando la misura vera non parte."""
+    return (
+        f"La misura di M14.3 non parte: chiama {', '.join(gone)}, che il listino di ELA non ha più "
+        f"(M14.6b, M14.8). La misura è la registrazione del {RECORDED}, e non si rifà: nessuna "
+        "chiamata fatta, nessuna chiave letta, nessun file scritto. Senza chiamate vere vanno "
+        "ancora --a-secco e --solo-sonde."
+    )
+
+
 def default_out(mode: str) -> Path:
     stamp = f"{datetime.now():%Y%m%d-%H%M%S}"
     tag = "" if mode == "vera" else f"-{mode}"
@@ -2168,6 +2206,10 @@ def main(argv: Sequence[str] | None = None) -> int:
     parser.add_argument("--out", type=Path, default=None)
     arguments = parser.parse_args(argv)
     mode = arguments.mode or "vera"
+    gone = models_gone() if mode == "vera" else []
+    if gone:
+        print(gone_from_the_list(gone))
+        return 1
     os.chdir(ROOT)
     out = Out(arguments.out or default_out(mode))
     out.say(f"# La misura di M14.3 ({mode})\n\nIl file: {out.path}\n")

@@ -6,19 +6,24 @@ closed: what nobody mapped is refused, never silently replaced by the default.
 
 from __future__ import annotations
 
+import dataclasses
+from typing import Any
+
 import pytest
 
 from ela.providers.anthropic.models import (
     DEFAULT_MODEL,
+    EFFORT_LEVELS,
     HAIKU_5_5,
     MODELS,
-    OPUS_5_5,
+    OPUS_5_6,
     PROFILES,
     SMALLEST_OUTPUT_TOKENS,
-    SONNET_5_5,
+    SONNET_5_6,
+    Model,
     model_for_hint,
 )
-from ela.providers.anthropic.payload import ALLOWED_PARAMETERS
+from ela.providers.anthropic.payload import ALLOWED_PARAMETERS, build_payload
 from tests.providers.support import answer, make_provider, request, settings
 
 
@@ -26,18 +31,18 @@ def test_no_hint_is_the_default_model() -> None:
     """Since M7.3 the router names a profile on every call it makes, so this is what answers a
     request built outside that path (ADR 0022 §8): the balanced model, not a configured one."""
     model = model_for_hint(None)
-    assert model is not None and model.id == SONNET_5_5 == DEFAULT_MODEL
+    assert model is not None and model.id == SONNET_5_6 == DEFAULT_MODEL
 
 
 @pytest.mark.parametrize(
     ("hint", "expected"),
     [
-        ("reasoning", OPUS_5_5),
-        ("planning", OPUS_5_5),
-        ("coding", OPUS_5_5),
-        ("quality", OPUS_5_5),
-        ("analysis", OPUS_5_5),
-        ("balanced", SONNET_5_5),
+        ("reasoning", OPUS_5_6),
+        ("planning", OPUS_5_6),
+        ("coding", OPUS_5_6),
+        ("quality", OPUS_5_6),
+        ("analysis", OPUS_5_6),
+        ("balanced", SONNET_5_6),
         ("classification", HAIKU_5_5),
         ("extraction", HAIKU_5_5),
         ("cheap", HAIKU_5_5),
@@ -51,8 +56,8 @@ def test_the_profiles_of_the_spec(hint: str, expected: str) -> None:
 
 
 def test_a_model_id_is_accepted_as_itself() -> None:
-    model = model_for_hint(OPUS_5_5)
-    assert model is not None and model.id == OPUS_5_5
+    model = model_for_hint(OPUS_5_6)
+    assert model is not None and model.id == OPUS_5_6
 
 
 def test_an_unknown_hint_resolves_to_nothing() -> None:
@@ -71,9 +76,10 @@ async def test_the_body_of_a_plain_request() -> None:
     assert client is not None
     assert client.messages.calls == [
         {
-            "model": SONNET_5_5,
+            "model": SONNET_5_6,
             "max_tokens": 4096,
             "messages": [{"role": "user", "content": "ciao"}],
+            "output_config": {"effort": "medium"},
         }
     ]
 
@@ -133,7 +139,28 @@ async def test_a_budget_larger_than_the_model_is_refused() -> None:
     assert "128000" in result.error.message
 
 
-async def test_effort_is_sent_only_when_asked_for() -> None:
+@pytest.mark.parametrize("model", [OPUS_5_6, SONNET_5_6, HAIKU_5_5])
+async def test_a_call_that_names_no_effort_carries_the_one_of_its_model(model: str) -> None:
+    """M14.8 (decision 13): the effort is a choice ELA writes, never the default of the vendor — a
+    model that changes would change it, and nobody would have chosen."""
+    provider, client = make_provider(answer(model=model))
+
+    await provider.complete(request(model_hint=model))
+
+    assert client is not None
+    assert client.messages.calls[0]["output_config"] == {"effort": "medium"}
+    assert MODELS[model].effort == "medium"
+
+
+def test_the_effort_sent_is_read_from_the_model() -> None:
+    """The three models have the same word today: a payload that wrote ``medium`` by itself would
+    pass the test above. The model of the list with another word sends the other word."""
+    other = dataclasses.replace(MODELS[HAIKU_5_5], effort="low")
+
+    assert build_payload(request(), other, 4_096)["output_config"] == {"effort": "low"}
+
+
+async def test_the_effort_a_step_writes_wins_over_the_one_of_its_model() -> None:
     provider, client = make_provider(answer())
 
     await provider.complete(request(parameters={"effort": "low"}))
@@ -142,13 +169,28 @@ async def test_effort_is_sent_only_when_asked_for() -> None:
     assert client.messages.calls[0]["output_config"] == {"effort": "low"}
 
 
-async def test_an_invalid_effort_is_refused() -> None:
-    provider, _ = make_provider()
+def test_a_model_without_an_effort_cannot_be_built() -> None:
+    """No default: whoever adds a model chooses, because the levels are the model's own."""
+    fields: dict[str, Any] = {"max_output_tokens": 128_000, "context_window": 1_000_000}
 
-    result = await provider.complete(request(parameters={"effort": "enormous"}))
+    with pytest.raises(TypeError, match="effort"):
+        Model("claude-x", **fields)
+
+
+def test_the_effort_of_every_model_is_a_level_the_api_takes() -> None:
+    assert {model.effort for model in MODELS.values()} <= set(EFFORT_LEVELS)
+
+
+@pytest.mark.parametrize("value", ["enormous", "", None])
+async def test_an_invalid_effort_is_refused(value: object) -> None:
+    """``None`` too: a step that writes the key says a value, and is not answered with another."""
+    provider, client = make_provider()
+
+    result = await provider.complete(request(parameters={"effort": value}))
 
     assert result.error is not None
     assert "effort" in result.error.message
+    assert client is not None and client.messages.calls == []
 
 
 def test_the_allowlist_is_exactly_two_keys() -> None:

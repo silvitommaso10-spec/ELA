@@ -14,6 +14,7 @@ from __future__ import annotations
 import asyncio
 from collections.abc import Callable, Coroutine, Mapping, Sequence
 from dataclasses import dataclass, replace
+from datetime import datetime
 from typing import Any, Final, TypeVar
 
 from ela.domain import (
@@ -63,7 +64,7 @@ from ela.ports import (
     Workflow,
 )
 
-__all__ = ["LOOK_EVERY", "ProjectSender", "WhereItGoes", "not_there"]
+__all__ = ["LOOK_EVERY", "ProjectSender", "WhereItGoes", "not_there", "words_of"]
 
 LOOK_EVERY: Final = 20.0
 """How many seconds between two looks at the checks: 180 an hour, of the 5000 GitHub answers."""
@@ -252,9 +253,13 @@ class ProjectSender:
     async def look(
         self, project: Project, move: Leg, events: Sequence[ProjectEvent]
     ) -> _Seen | ErrorMetadata:
-        """What this leg would do, read now: nothing leaves, and nothing is written."""
+        """What this leg would do, read now: nothing leaves, and nothing is written. **The leg was
+        chosen a moment before these facts were read**, and the user may have spoken in between:
+        with no repository any more there is nothing to say."""
         on = on_github(events, {})
-        assert on is not None and move.commit is not None, "a leg on GitHub has where and what"
+        assert move.commit is not None, "a leg on GitHub has what"
+        if on is None:
+            return _no(SENDING_CHANGED, _SAID_MEANWHILE)
         repository = await self.there(project.id, on.repository)
         if isinstance(repository, ErrorMetadata):
             return repository
@@ -274,7 +279,7 @@ class ProjectSender:
                 return counted
             sending, there = counted
         else:
-            words = self._a_pull(move, on, repository, branch, at, pull, ours)
+            words = self._a_pull(move, events, on, repository, branch, at, pull, ours)
             if isinstance(words, ErrorMetadata):
                 return words
             sending = words
@@ -322,6 +327,7 @@ class ProjectSender:
     def _a_pull(
         self,
         move: Leg,
+        events: Sequence[ProjectEvent],
         on: OnGitHub,
         repository: RemoteRepository,
         branch: str,
@@ -330,20 +336,23 @@ class ProjectSender:
         ours: bool,
     ) -> Sending | ErrorMetadata:
         """**Where the branch is matters to what speaks of its work**: one that is opened, and a
-        title that says that all of it was approved, are of the commit that was pushed last."""
+        title that says that all of it was approved, are of the commit that was pushed last. And
+        **what is written there is said whole**, title and text: it is what the user says yes to,
+        and an hour that is told and not said is all that may change before it is written. A change
+        they asked for since the leg was chosen leaves no roadmap to write of."""
         assert on.pushed is not None or on.pull_is_open, "there is something there to speak of"
         assert move.commit is not None
+        if agreed(events) is None:
+            return _no(SENDING_CHANGED, _SAID_MEANWHILE)
         where = f"the {_how(repository)} repository {repository.name} on GitHub"
         there, of_the_work = pull is not None and pull.open, False
+        title, text = words_of(events, _the_yes(move))
+        words = f"The title will be «{title}», and the text: {' '.join(text.split())}"
         if pull is None or not there:
             if on.wants_a_pull:
                 of_the_work = True
                 into = visible(repository.default_branch, lines=False)
-                does = (
-                    f"opens a pull request of {branch} into «{into}», in {where}: its title "
-                    f"begins with «{IN_PROGRESS.strip()}», and its words are ELA's, with how many "
-                    "stages are done and nothing of the project"
-                )
+                does = f"opens a pull request of {branch} into «{into}», in {where}. {words}"
             else:
                 does = f"finds that the pull request of {branch} is not open any more, in {where}"
         elif not ours:
@@ -355,7 +364,8 @@ class ProjectSender:
             of_the_work = True
             does = (
                 f"takes «{IN_PROGRESS.strip()}» away from the title of the pull request "
-                f"{pull.number} of {where}, as you said yes to all of it: the merge is yours"
+                f"{pull.number} of {where}, as you said yes to all of it: the merge is yours. "
+                f"{words}"
             )
         else:
             no = (
@@ -364,7 +374,7 @@ class ProjectSender:
             )
             does = (
                 f"writes «{IN_PROGRESS.strip()}» in the title of the pull request {pull.number} "
-                f"of {where}, and how many stages are done{no if on.says_it_is_over else ''}"
+                f"of {where}{no if on.says_it_is_over else ''}. {words}"
             )
         if of_the_work and (on.pushed is None or at != on.pushed.commit):
             return _no(BRANCH_MOVED, _SOMEBODY)
@@ -440,14 +450,7 @@ class ProjectSender:
         cut: Cut,
     ) -> PullRequestSet | ErrorMetadata:
         now, pull = seen.sending, seen.pull
-        approved = agreed(events)
-        assert approved is not None, "nothing is pushed without a yes to a roadmap"
-        title, body = pull_words(
-            closed=stages_closed(events),
-            stages=len(approved.plan.stages),
-            ready=move.ready,
-            now=self._clock.now(),
-        )
+        title, body = words_of(events, _the_yes(move), self._clock.now())
         stopped = cut()
         if stopped is not None:
             return stopped
@@ -546,6 +549,24 @@ class ProjectSender:
         return RemoteChecked(commit=commit, says=says, why=why, failed=named, absent=absent)
 
 
+def words_of(
+    events: Sequence[ProjectEvent], yes: str | None, now: datetime | None = None
+) -> tuple[str, str]:
+    """The title and the text of the pull request, as they go out ``now`` or, without it, as they
+    are shown before: **the question, the page of the yes to all the work and the gesture take them
+    from here**, so that what the user reads is what is written (answer 222)."""
+    approved = agreed(events)
+    assert approved is not None, "nothing is pushed without a yes to a roadmap"
+    stages = len(approved.plan.stages)
+    return pull_words(closed=stages_closed(events), stages=stages, yes=yes, now=now)
+
+
+def _the_yes(move: Leg) -> str | None:
+    """The commit of the yes to all the work, when that is what this leg writes: a leg is ready
+    only for the very commit the yes was to."""
+    return move.commit if move.ready else None
+
+
 def not_there(project: ProjectId, on: OnGitHub | None, yes: Agreed | None) -> ErrorMetadata | None:
     """Why what a step names is not where the work of this project goes, if it is not. **What it
     names is compared, and never used**: where the work goes is read from the facts (rule 82)."""
@@ -588,6 +609,7 @@ def _number(seen: _Seen) -> int:
     return next((one for one in known if one), (on.pushed and on.pushed.pull_request) or 1)
 
 
+_SAID_MEANWHILE: Final = "what you said of the project meanwhile changed it, and nothing left"
 _SOMEBODY: Final = "ELA's branch on GitHub is not where ELA left it, and nothing left"
 _WENT_BACK: Final = (
     "the work does not go on from what ELA sent there before, and ELA forces nothing: nothing "

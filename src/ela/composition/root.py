@@ -1182,6 +1182,8 @@ async def build(
             ground=project_ground(settings, charge_reading(platform.system())),
             bell=rings,
             seen=seen,
+            # How long a yes lasts from its answer (M4.3b, ADR 0090): the executor's own, below.
+            authorization_ttl=settings.core.authorization_ttl,
             stopping=stopping,
         )
         # The room of the pages a task keeps between two of its steps (M13.10, ADR 0065 §3):
