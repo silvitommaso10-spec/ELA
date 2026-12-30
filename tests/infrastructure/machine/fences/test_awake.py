@@ -51,6 +51,33 @@ async def test_one_that_ended_by_itself_is_no_trouble(tmp_path: Path) -> None:
         await asyncio.sleep(0.05)
 
 
+def for_ela(listed: bytes) -> bool:
+    """Whether macOS's list of who keeps it awake says that it is asked for this process. The list
+    is of every program of the Mac: what another wrote badly is not this test's business."""
+    told = listed.decode(errors="replace")
+    ours = [one for one in told.split("pid ") if f"Process ID {os.getpid()}" in one]
+    return any("caffeinate" in one and "PreventUserIdleSystemSleep" in one for one in ours)
+
+
+OF_ANOTHER = b"""\
+   pid 261(Another): [0x000f0252] 01:25:35 PreventUserIdleSystemSleep named: "Modalit\x88 accesa"
+"""
+"""A line of another program's, in the bytes of an old Mac's alphabet: ``pmset`` prints what each
+program wrote, and one wrote this on 2026-12-30."""
+
+
+def test_the_list_is_read_whatever_another_program_wrote_in_it() -> None:
+    ours = (
+        "   pid 262(caffeinate): [0x000f0253] 00:00:01 PreventUserIdleSystemSleep named: "
+        '"caffeinate command-line tool"\n'
+        f"\tDetails: caffeinate asserting on behalf of Process ID {os.getpid()}\n"
+    ).encode()
+
+    assert for_ela(OF_ANOTHER + ours)
+    assert for_ela(ours + OF_ANOTHER)
+    assert not for_ela(OF_ANOTHER)
+
+
 @needs(DARWIN)
 async def test_macos_knows_it_while_it_lasts() -> None:
     """The system's own list of who keeps it awake."""
@@ -59,9 +86,7 @@ async def test_macos_knows_it_while_it_lasts() -> None:
         asks = await asyncio.create_subprocess_exec(
             "/usr/bin/pmset", "-g", "assertions", stdout=asyncio.subprocess.PIPE
         )
-        told = (await asks.communicate())[0].decode()
-        ours = [one for one in told.split("pid ") if f"Process ID {os.getpid()}" in one]
-        return any("caffeinate" in one and "PreventUserIdleSystemSleep" in one for one in ours)
+        return for_ela((await asks.communicate())[0])
 
     assert not await on_behalf_of_ela()
     async with awake(CAFFEINATE):
