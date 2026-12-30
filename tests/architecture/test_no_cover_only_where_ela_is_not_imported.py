@@ -7,13 +7,20 @@ the mark, on the whole module.
 
 **On a test that does enter ``ela`` the same mark takes lines out of the measure**, and only the
 packages of the critical gate would say so, red; of any other the number would go down and nobody
-would be told. So the rule, by exclusion: a module of ``tests/`` that names ``no_cover`` — the
-mark, the fixture asked by name or through ``usefixtures`` — imports nothing of ``ela``, at the top
-or inside a function, by itself or through the modules of ``tests`` it imports; and it loads no
-module by a name this file cannot read (``import_module(name)``), because it could be one.
+would be told. So the rule, by exclusion. A module of ``tests/`` that names ``no_cover`` — the
+mark, the fixture asked by name or through ``usefixtures`` — is red if it, or a module of ``tests``
+it imports, and so on, at the top or inside a function,
 
-**What it does not follow, by name**: a ``conftest.py``, whose fixtures run in the set-up and in
-the teardown, where the mark stops nothing; and a child process, which the tracer never followed.
+- imports ``ela`` or a module of it, with an ``import`` or by a constant name;
+- loads a module **by a name the rule cannot read** (``import_module(name)``), or **by its path**
+  (``spec_from_file_location``, ``SourceFileLoader``, ``run_path``): many tests load a script so,
+  and the script imports ``ela``. The path is not read: any of the three is red, and so is a loader
+  of the two lists that is given another name (``import_module as load``).
+
+**What it does not see**: a loader that is not in the two lists, taken from
+``test_every_way_a_test_runs_a_script.py``, or one taken with ``getattr``; code run by ``exec``; a
+fixture of a ``conftest.py`` or of a plugin, which nobody imports; and what a package that is not
+of ``tests`` does. A child process is outside: the tracer never followed it.
 """
 
 from __future__ import annotations
@@ -24,10 +31,11 @@ from pathlib import Path
 
 import pytest
 
+from tests.scripts.test_every_way_a_test_runs_a_script import BY_NAME, BY_PATH
+
 ROOT = Path(__file__).resolve().parents[2]
 MARK = "_".join(("no", "cover"))
 """The name, written so that this file does not say it of itself."""
-BY_NAME = frozenset({"import_module", "__import__", "run_module"})
 READ_SOURCES = {
     "tests/architecture/test_exemptions.py",
     "tests/architecture/test_rules_detect_violations.py",
@@ -48,22 +56,48 @@ def names_the_mark(tree: ast.Module) -> bool:
 
 
 def imported(tree: ast.Module) -> Iterator[str]:
-    """Every module ``tree`` imports, wherever it is written; ``?`` for one loaded by a name that
-    is not a constant."""
+    """Every module ``tree`` imports, wherever it is written, by an ``import`` or by a constant
+    given to one of ``BY_NAME``."""
     for node in ast.walk(tree):
         if isinstance(node, ast.Import):
             yield from (alias.name for alias in node.names)
-        elif isinstance(node, ast.ImportFrom):
+        elif isinstance(node, ast.ImportFrom) and not node.level:
             base = node.module or ""
-            yield "?" if node.level else base
+            yield base
             yield from (f"{base}.{alias.name}" for alias in node.names)
-        elif isinstance(node, ast.Call):
-            called = node.func.attr if isinstance(node.func, ast.Attribute) else None
-            called = node.func.id if isinstance(node.func, ast.Name) else called
-            if called in BY_NAME:
-                first = node.args[0] if node.args else None
-                named = isinstance(first, ast.Constant) and isinstance(first.value, str)
-                yield str(first.value) if named else "?"  # type: ignore[union-attr]
+        elif isinstance(node, ast.Call) and _name(node.func) in BY_NAME and _read(node):
+            yield node.args[0].value  # type: ignore[attr-defined]
+
+
+def not_followed(tree: ast.Module) -> Iterator[str]:
+    """Every load of ``tree`` that does not say which module it loads: one of ``BY_PATH`` wherever
+    it is named, one of ``BY_NAME`` anywhere but in a call with a constant — a name that is not
+    one, the loader given another name or handed to somebody —, and a relative import."""
+    followed = {
+        id(node.func) for node in ast.walk(tree) if isinstance(node, ast.Call) and _read(node)
+    }
+    for node in ast.walk(tree):
+        name = _name(node)
+        if name in BY_PATH:
+            yield f"loads a module by its path, with {name}"
+        elif name in BY_NAME and id(node) not in followed:
+            yield f"loads a module by a name the rule cannot read, with {name}"
+        elif isinstance(node, ast.ImportFrom) and node.level:
+            yield "imports a module by a relative name"
+
+
+def _name(node: ast.AST) -> str | None:
+    """The name ``node`` uses; of an ``import``, only one it changes: the others are used later."""
+    if isinstance(node, ast.Attribute):
+        return node.attr
+    if isinstance(node, ast.Name):
+        return node.id
+    return node.name if isinstance(node, ast.alias) and node.asname else None
+
+
+def _read(call: ast.Call) -> bool:
+    first = call.args[0] if call.args else None
+    return isinstance(first, ast.Constant) and isinstance(first.value, str)
 
 
 def file_of(root: Path, module: str) -> Path | None:
@@ -75,7 +109,7 @@ def file_of(root: Path, module: str) -> Path | None:
 
 
 def the_way_to_ela(root: Path, path: Path) -> str | None:
-    """How ``path`` reaches ``ela``, or a load nobody can read — or ``None``."""
+    """How ``path`` reaches ``ela``, or a load the rule does not follow — or ``None``."""
     seen: set[Path] = set()
     todo = [path]
     while todo:
@@ -83,11 +117,13 @@ def the_way_to_ela(root: Path, path: Path) -> str | None:
         if here in seen:
             continue
         seen.add(here)
-        for module in imported(ast.parse(here.read_text(encoding="utf-8"))):
+        tree, name = ast.parse(here.read_text(encoding="utf-8")), here.relative_to(root).as_posix()
+        for load in not_followed(tree):
+            return f"{name} {load}"
+        for module in imported(tree):
             top = module.split(".")[0]
-            if top in ("ela", "?"):
-                said = "a module by a name the rule cannot read" if top == "?" else module
-                return f"{here.relative_to(root).as_posix()} imports {said}"
+            if top == "ela":
+                return f"{name} imports {module}"
             if top == "tests" and (further := file_of(root, module)) is not None:
                 todo.append(further)
     return None
@@ -161,7 +197,7 @@ def suite(tmp_path: Path, source: str, helper: str = "") -> Path:
             WITH_THE_MARK + "from importlib import import_module\ndef test_it(name):\n"
             "    import_module(name)\n",
             "",
-            "tests/test_one.py imports a module by a name the rule cannot read",
+            "tests/test_one.py loads a module by a name the rule cannot read, with import_module",
         ),
         (
             WITH_THE_MARK + "from tests.a_helper import build\n",
@@ -172,6 +208,44 @@ def suite(tmp_path: Path, source: str, helper: str = "") -> Path:
             WITH_THE_MARK + "from tests import a_helper\n",
             "import ela.composition\n",
             "tests/a_helper.py imports ela.composition",
+        ),
+        (
+            WITH_THE_MARK + "from importlib import util\ndef test_it(path):\n"
+            "    util.module_from_spec(util.spec_from_file_location('one', path))\n",
+            "",
+            "tests/test_one.py loads a module by its path, with spec_from_file_location",
+        ),
+        (
+            WITH_THE_MARK + "from importlib.machinery import SourceFileLoader\n"
+            "SourceFileLoader('one', 'scripts/one.py').load_module()\n",
+            "",
+            "tests/test_one.py loads a module by its path, with SourceFileLoader",
+        ),
+        (
+            WITH_THE_MARK + "import runpy\nrunpy.run_path('scripts/one.py')\n",
+            "",
+            "tests/test_one.py loads a module by its path, with run_path",
+        ),
+        (
+            WITH_THE_MARK + "from tests.a_helper import load\n",
+            "import runpy\ndef load(path):\n    return runpy.run_path(path)\n",
+            "tests/a_helper.py loads a module by its path, with run_path",
+        ),
+        (
+            WITH_THE_MARK + "from importlib import import_module as load\ndef test_it(name):\n"
+            "    load(name)\n",
+            "",
+            "tests/test_one.py loads a module by a name the rule cannot read, with import_module",
+        ),
+        (
+            WITH_THE_MARK + "from runpy import run_path as go\ngo('scripts/one.py')\n",
+            "",
+            "tests/test_one.py loads a module by its path, with run_path",
+        ),
+        (
+            WITH_THE_MARK + "import importlib\nload = importlib.import_module\nload('ela')\n",
+            "",
+            "tests/test_one.py loads a module by a name the rule cannot read, with import_module",
         ),
     ],
     ids=(
@@ -184,6 +258,13 @@ def suite(tmp_path: Path, source: str, helper: str = "") -> Path:
         "by an unreadable name",
         "through a helper",
         "through a helper taken from its package",
+        "by a path, from a spec",
+        "by a path, with a loader",
+        "by a path, run",
+        "by a path, through a helper",
+        "by a name, with a loader renamed",
+        "by a path, with a loader renamed",
+        "by a name, with a loader bound to another name",
     ),
 )
 def test_the_mark_on_a_module_that_reaches_ela_is_found(
@@ -198,8 +279,10 @@ def test_the_mark_on_a_module_that_reaches_ela_is_found(
         WITH_THE_MARK + "from tests import a_helper\nELA = 'ela.domain'\n",
         "import ela.domain\nfrom tests import a_helper\n",
         "import elastic\n" + WITH_THE_MARK,
+        WITH_THE_MARK + "import importlib\nimportlib.import_module('tests.a_helper')\n"
+        "LOADERS = ('run_path', 'import_module')\n",
     ],
-    ids=("the mark without ela", "ela without the mark", "another package"),
+    ids=("the mark without ela", "ela without the mark", "another package", "a name it reads"),
 )
 def test_the_mark_alone_and_ela_alone_are_fine(tmp_path: Path, source: str) -> None:
     assert broken(suite(tmp_path, source, "import ast\n")) == []
