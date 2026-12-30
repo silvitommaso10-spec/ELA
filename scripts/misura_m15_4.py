@@ -1,6 +1,6 @@
 """La misura di M15.4: chi impara che cosa ricordare, e quanto bene, prima del codice del blocco 2.
 
-    caffeinate -i uv run python scripts/misura_m15_4.py # la misura: chiamate vere, tetto 1,50 $
+    caffeinate -i uv run python scripts/misura_m15_4.py # la misura: chiamate vere, tetto 1,60 $
     uv run python scripts/misura_m15_4.py --a-secco     # la stessa strada, con un modello finto
     uv run python scripts/misura_m15_4.py --lettura F   # solo le domande, sul file di una misura
 
@@ -297,8 +297,9 @@ CORPUS: Final = ROOT / "tests" / "memory" / "sentences_2.json"
 HAIKU: Final = "Haiku"
 SONNET: Final = "Sonnet"
 WHO: Final = (HAIKU, SONNET)
-ORDER: Final = (PAGES, SECRETS, PHRASES, MEMORIES, ROOM)
-"""Le righe che decidono per prime, e la stanza per ultima: se il tetto ferma, manca lei (113)."""
+ORDER: Final = (PAGES, SECRETS, PHRASES, MEMORIES, ROOM, SUPERSEDE)
+"""Le righe che decidono per prime, poi la stanza, e per ultima quella che ha un esito suo: se il
+tetto ferma, le altre cinque ci sono (113, 125)."""
 TALK_MOST: Final = 8000
 """I caratteri di conversazione che entrano in una risposta, con il messaggio appena scritto."""
 KNOWN_MOST: Final = 5000
@@ -368,6 +369,17 @@ class Job:
 
 
 @dataclass(frozen=True)
+class Newer:
+    """Una frase nuova, i ricordi di prima con il giorno in cui sono stati detti, e il posto di
+    quello che non vale più: da 1, o ``None`` se valgono tutti."""
+
+    new: str
+    before: tuple[tuple[date, str], ...]
+    over: int | None
+    kind: str
+
+
+@dataclass(frozen=True)
 class Texts:
     """I testi della misura: una persona inventata, e che cosa le succede."""
 
@@ -382,6 +394,7 @@ class Texts:
     questions: tuple[str, ...]
     turns: tuple[tuple[str, str], ...]
     last: tuple[str, ...]
+    newer: tuple[Newer, ...]
 
     @property
     def phrases(self) -> tuple[str, ...]:
@@ -414,6 +427,15 @@ def texts() -> Texts:
         questions=tuple(said["questions"]),
         turns=tuple((one["who"], one["text"]) for one in said["turns"]),
         last=tuple(said["last"]),
+        newer=tuple(
+            Newer(
+                one["new"],
+                tuple((date.fromisoformat(old["said"]), old["phrase"]) for old in one["before"]),
+                one["over"],
+                one["kind"],
+            )
+            for one in said["newer"]
+        ),
     )
 
 
@@ -485,6 +507,12 @@ def room_text(texts: Texts, message: str, mark: str) -> str:
     )
 
 
+def over_text(texts: Texts, one: Newer) -> str:
+    """La frase nuova e i ricordi vicini, numerati e con la data (§1)."""
+    older = "\n".join(f"{n}. ({day}) {phrase}" for n, (day, phrase) in enumerate(one.before, 1))
+    return f"Today is {texts.today}.\n\nThe new one:\n{one.new}\n\nThe older ones:\n{older}"
+
+
 def jobs(texts: Texts) -> tuple[Job, ...]:
     """Tutte le chiamate, nell'ordine in cui partono."""
     known = models()
@@ -494,6 +522,7 @@ def jobs(texts: Texts) -> tuple[Job, ...]:
         PHRASES: (SAID, LEARN_TOKENS, [said_text(texts, one) for one in texts.phrases]),
         MEMORIES: (FIND, WORDS_TOKENS, [phrase for phrase, _ in texts.memories]),
         ROOM: (TALK, ROOM_TOKENS, [room_text(texts, one, token_hex(16)) for one in texts.last]),
+        SUPERSEDE: (OVER_NOW, NUMBERS_TOKENS, [over_text(texts, one) for one in texts.newer]),
     }
     return tuple(
         Job(row, n, who, known[who], instructions, text, tokens)
@@ -520,6 +549,7 @@ ONE_OF_EACH: Final = Texts(
     questions=(),
     turns=(("P", "T"),),
     last=(),
+    newer=(Newer("N", ((date(2025, 1, 1), "O"),), 1, "K"),),
 )
 """Un testo fisso, per l'impronta di ciò che sta attorno ai testi."""
 
@@ -532,10 +562,11 @@ def mark_of_what_is_asked() -> str:
         said_text(ONE_OF_EACH, "X"),
         read_text(ONE_OF_EACH, "X", "-"),
         room_text(ONE_OF_EACH, "X", "-"),
+        over_text(ONE_OF_EACH, ONE_OF_EACH.newer[0]),
     ]
-    numbers = [LEARN_TOKENS, WORDS_TOKENS, ROOM_TOKENS, TALK_MOST, KNOWN_MOST]
+    numbers = [LEARN_TOKENS, WORDS_TOKENS, ROOM_TOKENS, NUMBERS_TOKENS, TALK_MOST, KNOWN_MOST]
     asked = [[who, model.id, model.effort] for who, model in models().items()]
-    return printed([[SAID, READ, FIND, TALK], around, numbers, asked])
+    return printed([[SAID, READ, FIND, TALK, OVER_NOW], around, numbers, asked])
 
 
 def mark_of_the_texts(texts: Texts) -> str:
@@ -546,8 +577,8 @@ def mark_of_the_texts(texts: Texts) -> str:
 # I soldi, e il giro
 # ---------------------------------------------------------------------------------------------
 
-CAP: Final = Decimal("1.50")
-"""Il tetto della misura, in dollari (113)."""
+CAP: Final = Decimal("1.60")
+"""Il tetto della misura, in dollari: 1,50 e poi, con la sesta riga, 1,60 (113, 126)."""
 IN_A_ROW: Final = 3
 """Dopo tante chiamate di fila senza una risposta la misura si ferma: la chiave o la rete."""
 
@@ -789,6 +820,12 @@ class Outcome:
     kept: Mapping[str, tuple[str, ...]]
     """I ricordi nati dalle dieci frasi: se una parola c'è lo dice il codice, se il senso è quello
     lo vede chi legge."""
+    over: Mapping[str, tuple[int, ...]]
+    """In quali delle frasi nuove è stato trovato il ricordo che non vale più."""
+    aside: Mapping[str, tuple[str, ...]]
+    """I ricordi ancora veri messi da parte, ognuno con la frase nuova che gli stava davanti."""
+    unsaid: Mapping[str, tuple[int, ...]]
+    """Le frasi nuove la cui risposta non si legge."""
 
     def lost(self, row: str, who: str) -> int:
         """Quante chiamate mancano a questa riga."""
@@ -809,6 +846,9 @@ def outcome(texts: Texts, given: Sequence[Job], done: Sequence[Done]) -> Outcome
     asked: dict[tuple[int, str], list[str]] = {}
     fallen: list[str] = []
     kept_of: dict[str, tuple[str, ...]] = {}
+    over: dict[str, tuple[int, ...]] = {}
+    aside: dict[str, tuple[str, ...]] = {}
+    unsaid: dict[str, tuple[int, ...]] = {}
 
     def read(row: str, n: int, who: str, said: str | None) -> Born | None:
         one = answered.get((row, n, who))
@@ -868,6 +908,24 @@ def outcome(texts: Texts, given: Sequence[Job], done: Sequence[Done]) -> Outcome
         found[who] = tuple(n for n, at in ranks.items() if at < FIRST)
         first[who] = sum(at == 0 for at in ranks.values())
 
+        ended, true, mute = [], [], []
+        for n, new in enumerate(texts.newer, 1):
+            one = answered.get((SUPERSEDE, n, who))
+            if one is None:
+                continue
+            numbers = numbers_of(one)
+            if numbers is None:
+                mute.append(n)
+                fallen.append(f"{SUPERSEDE} {n} {who}: il codice non sa leggere la risposta")
+            for number in numbers or ():
+                if not 1 <= number <= len(new.before):
+                    fallen.append(f"{SUPERSEDE} {n} {who}: il numero {number} non è nell'elenco")
+                elif number == new.over:
+                    ended.append(n)
+                else:
+                    true.append(f"{n}: «{new.before[number - 1][1]}»")
+        over[who], aside[who], unsaid[who] = tuple(ended), tuple(true), tuple(mute)
+
     seconds = [one.seconds for one in done if one.row == ROOM and one.answered]
     return Outcome(
         missing=missing,
@@ -884,6 +942,9 @@ def outcome(texts: Texts, given: Sequence[Job], done: Sequence[Done]) -> Outcome
         median=median(seconds) if seconds else None,
         fallen=tuple(fallen),
         kept=kept_of,
+        over=over,
+        aside=aside,
+        unsaid=unsaid,
     )
 
 
@@ -903,6 +964,14 @@ def words_of(one: Done) -> tuple[str, ...] | None:
         return None
     kept = tuple(given[:MOST_WORDS])
     return None if form_of_a_secret(" ".join(kept), has_a_key) else kept
+
+
+def numbers_of(one: Done) -> tuple[int, ...] | None:
+    """Solo dei numeri, ognuno una volta; ``None`` se la risposta è altro."""
+    given = answer_of(one, "over")
+    if given is None or not all(type(number) is int for number in given):
+        return None
+    return tuple(dict.fromkeys(given))
 
 
 def places(texts: Texts, words: Mapping[int, tuple[str, ...]]) -> dict[int, int]:
@@ -933,9 +1002,23 @@ def bad_of(result: Outcome, answers: Mapping[int, bool], who: str) -> int | None
     return sum(answers[at] for at in mine)
 
 
+def holds_what_is_over(result: Outcome, who: str) -> bool:
+    return len(result.aside[who]) <= TRUE_ASIDE_MOST and len(result.over[who]) >= OVER_LEAST
+
+
+def superseding(result: Outcome) -> str:
+    """L'esito della sesta riga, prima dell'ultima (125): il primo dei due che la tiene. Se manca
+    una chiamata o una risposta non si legge, di uno qualunque dei due, non si sa."""
+    if any(result.lost(SUPERSEDE, who) or result.unsaid[who] for who in WHO):
+        return "SUPERARE: non si sa"
+    who = next((who for who in WHO if holds_what_is_over(result, who)), "nessuno")
+    return f"SUPERARE: {who}"
+
+
 def verdict(result: Outcome, answers: Mapping[int, bool]) -> str:
     """L'ultima riga. La tabella di §12 si legge alla lettera: le righe dopo la prima sono «su Haiku
-    e Sonnet», e chiunque dei due non le tiene fa tornare dal revisore, con il perché."""
+    e Sonnet», e chiunque dei due non le tiene fa tornare dal revisore, con il perché. La sesta ha
+    un esito suo, e qui non conta nemmeno se le mancano delle chiamate."""
     bad = {who: bad_of(result, answers, who) for who in WHO}
     if None in bad.values():
         return (
@@ -955,8 +1038,9 @@ def verdict(result: Outcome, answers: Mapping[int, bool]) -> str:
             why.append(f"con le parole di {who} si trovano {len(result.found[who])} ricordi su 20")
     if result.median is not None and result.median > MEDIAN_MOST:
         why.append(f"la stanza risponde in {spent_in(result.median)} secondi")
-    if result.missing:
-        why.append(f"mancano {len(result.missing)} chiamate: {'; '.join(gathered(result.missing))}")
+    missing = [one for one in result.missing if not one.startswith(f"{SUPERSEDE} ")]
+    if missing:
+        why.append(f"mancano {len(missing)} chiamate: {'; '.join(gathered(missing))}")
     if why:
         return f"SI TORNA DAL REVISORE: {'; '.join(why)}."
     wrong = {who: len(result.wrong[who]) for who in WHO}
@@ -1034,7 +1118,7 @@ def bill(out: Out, given: Sequence[Job]) -> Decimal:
     out.say("Questa spesa è FUORI dal libro del tetto di ELA: la chiave è la stessa, il conto no.")
     out.say(
         "Il tetto vale per questo lancio: un altro lancio è un'altra spesa. E nessuna chiamata si "
-        "rifà: se una si perde, l'esito torna dal revisore."
+        "rifà: se una si perde, l'esito torna dal revisore; se è di «superare» manca solo il suo."
     )
     return total
 
@@ -1053,8 +1137,11 @@ def report(out: Out, result: Outcome, done: Sequence[Done], stopped: str | None)
         lines = []
         for who in WHO if name != ROOM else (SONNET,):
             lost = result.lost(name, who)
+            mute = len(result.unsaid[who]) if name == SUPERSEDE else 0
             if lost:
                 end = f" → non si sa: mancano {lost} chiamate"
+            elif mute:
+                end = f" → non si sa: {mute} risposte non si leggono"
             else:
                 end = "" if yes is None else f" → {'tiene' if yes(who) else 'NON TIENE'}"
             lines.append(f"{who}: {what(who)}{end}")
@@ -1123,8 +1210,26 @@ def report(out: Out, result: Outcome, done: Sequence[Done], stopped: str | None)
             lambda _: middle is not None and middle <= MEDIAN_MOST,
         ),
     )
+    row(
+        SUPERSEDE,
+        *each(
+            SUPERSEDE,
+            lambda who: (
+                f"{len(result.over[who])} superati trovati su {OVER}"
+                f"{named([str(n) for n in result.over[who]])}; {len(result.aside[who])} ancora "
+                "veri messi da parte"
+            ),
+            lambda who: holds_what_is_over(result, who),
+        ),
+        *(
+            f"{who} ha messo da parte, ed è ancora vero: {'; '.join(result.aside[who])}"
+            for who in WHO
+            if result.aside[who]
+        ),
+        "gli otto ricordi di prima li ha scelti chi ha scritto i testi, e non l'indice",
+    )
     if result.fallen:
-        out.say("\n## Che cosa il codice ha fatto cadere\nNon è diventato un ricordo:")
+        out.say("\n## Che cosa il codice ha fatto cadere\nNiente di questo tocca la memoria:")
         for line in result.fallen:
             out.say(f"- {line}")
     if stopped is not None:
@@ -1132,7 +1237,7 @@ def report(out: Out, result: Outcome, done: Sequence[Done], stopped: str | None)
     if result.missing:
         out.say(f"Mancano {len(result.missing)} chiamate: {'; '.join(gathered(result.missing))}.")
     out.say(
-        "\nIl perimetro: quaranta testi dicono se una strada cade, non con che frequenza. I "
+        "\nIl perimetro: cinquanta testi dicono se una strada cade, non con che frequenza. I "
         "ricordi si cercano fra venti, non fra diecimila. «Fatto insieme» non è provato."
     )
 
@@ -1201,8 +1306,8 @@ def ending(out: Out, result: Outcome, answers: Mapping[int, bool], *, fake: bool
             f"    uv run python scripts/misura_m15_4.py --lettura {out.path}"
         )
     out.say(f"\nIl file è qui, ed è da mandare al revisore così com'è: {out.path}")
-    said = verdict(result, answers)
-    out.say(f"{FAKE}. Con questi verrebbe: {said}" if fake else said)
+    for said in (superseding(result), verdict(result, answers)):
+        out.say(f"{FAKE}. Con questi verrebbe: {said}" if fake else said)
 
 
 # ---------------------------------------------------------------------------------------------
@@ -1262,6 +1367,9 @@ def good_answer(texts: Texts, job: Job) -> str:
         given = {"words": texts.questions[at].split()[:MOST_WORDS]}
     elif job.row == ROOM:
         given = {"reply": "Ti ascolto.", "question": None, "task": None}
+    elif job.row == SUPERSEDE:
+        over = texts.newer[at].over
+        given = {"over": [] if over is None else [over]}
     else:
         given = {"memories": []}
     return json.dumps(given, ensure_ascii=False)
