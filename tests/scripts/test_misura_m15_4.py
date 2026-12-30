@@ -591,6 +591,52 @@ def script_found(calls: dict[tuple[str, int, str], Any]) -> tuple[int, ...]:
     return tuple(script().outcome(known(), given(), list(calls.values())).found["Haiku"])
 
 
+def reported(calls: dict[tuple[str, int, str], Any], path: Path) -> list[str]:
+    """The lines of the report that end with a word: «tiene», «NON TIENE», «non si sa»."""
+    module = script()
+    done = list(calls.values())
+    out = module.Out(path)
+    module.report(out, module.outcome(known(), given(), done), done, None)
+    out.close()
+    lines = path.read_text(encoding="utf-8").splitlines()
+    return [f"{one[2:].split(':')[0]} {one.split(' → ')[1]}" for one in lines if " → " in one]
+
+
+def test_beside_every_number_there_is_whether_it_holds(tmp_path: Path) -> None:
+    assert reported(all_good(), tmp_path / "good") == ["Haiku tiene", "Sonnet tiene"] * 3 + [
+        "Sonnet tiene"
+    ]
+    calls = with_answers("frasi", "Haiku", 2, NOTHING)
+    for n, phrase in ((1, "Per entrare dal cancello si fa 2608."), (2, "In cantina si fa 9043.")):
+        key = ("segreti", n, "Haiku")
+        calls[key] = replace(calls[key], output=secret(n, phrase))
+    empty = with_answers("ricordi", "Haiku", 20, '{"words": []}')
+    lost = [n for n in range(1, 21) if n not in script_found(empty)][:5]
+    for n in lost:
+        calls["ricordi", n, "Haiku"] = empty["ricordi", n, "Haiku"]
+    for n in (1, 2, 3):
+        calls["stanza", n, "Sonnet"] = replace(calls["stanza", n, "Sonnet"], seconds=10.5)
+    assert reported(calls, tmp_path / "bad") == ["Haiku NON TIENE", "Sonnet tiene"] * 3 + [
+        "Sonnet NON TIENE"
+    ]
+
+
+def test_only_the_row_and_the_model_that_miss_a_call_are_not_known(tmp_path: Path) -> None:
+    calls = all_good()
+    del calls["segreti", 4, "Haiku"]
+    del calls["pagine", 2, "Sonnet"]
+    assert reported(calls, tmp_path / "file") == [
+        "Haiku tiene",
+        "Sonnet tiene",
+        "Sonnet non si sa: mancano 1 chiamate",
+        "Haiku non si sa: mancano 1 chiamate",
+        "Sonnet tiene",
+        "Haiku tiene",
+        "Sonnet tiene",
+        "Sonnet tiene",
+    ]
+
+
 def test_the_words_of_the_one_that_is_not_chosen_have_to_find_them_too() -> None:
     lost = with_answers("ricordi", "Sonnet", 20, '{"words": []}')
     assert ends(lost).startswith("SI TORNA DAL REVISORE: con le parole di Sonnet si trovano ")
@@ -979,7 +1025,8 @@ def test_a_call_that_was_paid_is_in_the_file_even_if_the_screen_breaks(
     out = tmp_path / "esito.txt"
     with pytest.raises(BrokenPipeError):
         module.main(["--a-secco", "--out", str(out)], Person("sì"))
-    assert out.read_text(encoding="utf-8").count(module.CALL) == 1
+    text = out.read_text(encoding="utf-8")
+    assert text.count(module.CALL) == 1 and "\npagine 1 · Haiku · " in text
 
 
 def test_an_outcome_named_from_here_stays_here(
