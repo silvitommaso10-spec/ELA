@@ -1,0 +1,35 @@
+{
+  "_nota": [
+    "Una sessione su example.com che può costare due centesimi in tutto (GETTING_STARTED, sezione 42, passo 3).",
+    "Il sito va dichiarato in ELA_BROWSER_SITES.",
+    "`max_cost_usd` è il più che la sessione può spendere: fino a M14.1d il più piccolo che si poteva chiedere era 0.516384.",
+    "Questa chiave è ignorata dall'API (ADR 0025 §8)."
+  ],
+  "goal": "leggere il titolo di example.com spendendo al più due centesimi",
+  "steps": [
+    {
+      "id": "c0de1a27-0000-4b00-8a00-000000000042",
+      "goal": "leggere il titolo della pagina",
+      "required_capabilities": [
+        "browser.guided"
+      ],
+      "arguments": {
+        "goal": "Apri https://example.com/ e dimmi il titolo della pagina.",
+        "sites": [
+          "example.com"
+        ],
+        "max_cost_usd": "0.02",
+        "looks": 4,
+        "seconds": 100
+      },
+      "risk": "MEDIUM",
+      "expected_result": "la risposta del modello dice il titolo",
+      "success_conditions": [
+        "guided.closed",
+        "guided.gestures_audited",
+        "guided.reservations_closed"
+      ],
+      "requires_authorization": true
+    }
+  ]
+}

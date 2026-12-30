@@ -1518,7 +1518,7 @@ def browser_guided(
     ``sites`` is the scope and the boundary of every gesture: one or more host names
     (:data:`SITE_PATTERN`), each a target of its own, each inside ``ELA_BROWSER_SITES``.
 
-    **A policy of §59 can cover it** (M13.12, ADR 0062): Tommaso's own standing yes for sessions on
+    **A policy of §59 can cover it** (M13.12, ADR 0062): the user's own standing yes for sessions on
     some of its sites, bounded per session by the most it may spend, the looks and the seconds, on
     the default route only — ``task_type`` is never covered, and ``model`` is what that route reads
     today —; the sentence is free, the point of the policy.

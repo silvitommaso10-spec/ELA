@@ -40,6 +40,7 @@ from ela.tasks.engine import child_id
 from ela.testing.fakes import FAKE_SESSION_TOOLS
 from ela.tools.guided import EMPTY_SESSION, SESSION_AS_YOU, SessionKind
 from tests.api.guided import Guided, Script, body_of, guided, planned
+from tests.executive.money import both
 
 
 def tid(task: str) -> TaskId:
@@ -72,7 +73,8 @@ async def a_session(
             output_tokens=8_192,
             per_call=True,
         )
-        assert await g.ela.spending.reserve(record, worst) is None
+        written = await g.ela.spending.reserve(record, both(worst))
+        assert isinstance(written, ExecutionResult) and written.worst_case == worst
     opened = await g.ela.sessions.open(
         task,
         step,

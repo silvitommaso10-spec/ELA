@@ -26,13 +26,21 @@ from ela.domain import DeviceId, DeviceRole, TaskId, TaskState
 from ela.executive.planner import PLANNING_OUTPUT_TOKENS
 from ela.executive.spending import CAP_VARIABLE
 from ela.providers.anthropic.models import OPUS_5_6
-from tests.api.planning import GOAL, NO_PLAN, NOTE_PLAN, asked, created, said, with_a_model
+from tests.api.planning import (
+    GOAL,
+    NO_PLAN,
+    NOTE_PLAN,
+    asked,
+    created,
+    said,
+    with_a_model,
+    worst_of_a_planning,
+)
 from tests.api.reasons import World
 from tests.api.support import echo_plan
 from tests.executive.planning import NO_PLAN_REASON, NOTE_BODY
 
 S = TaskState
-WORST = "4.262144 USD, claude-opus-5-6, up to 983616 tokens in and 16384 out"
 
 
 async def yes(client: AsyncClient, body: dict[str, Any]) -> None:
@@ -98,7 +106,8 @@ async def test_the_first_call_asks_for_the_yes_with_the_worst_case_of_the_planne
         assert body["planning_task"]["state"] == S.WAITING_APPROVAL.value
         assert body["approval"]["task_id"] == body["planning_task"]["id"]
         assert body["approval"]["capability_id"] == "model.complete"
-        assert body["approval"]["worst_case"] == WORST
+        worst = body["approval"]["worst_case"]
+        assert worst == worst_of_a_planning(worst)
         assert model.messages.calls == [], "nothing leaves before the yes"
 
 

@@ -12,6 +12,7 @@
   chiusura del branch, questo compreso: le righe «Stato:» e l'indice dei due ADR del branch, i loro test —
   `tests/docs/test_adr_worst_case.py` e `tests/docs/test_adr_no_test_reaches.py` —, e i documenti della chiusura: le
   cinque milestone, il CHANGELOG, la ROADMAP e `docs/STATO.md`.
+  **Rivista da ADR 0091 (M14.1d)** il 2026-12-29: §1 — `worst` del gateway restituisce i due casi peggiori, e non un `Decimal` (ADR 0091 §4).
 - **Data:** 2026-12-02
 - **Riferimenti spec:** §30, §33
 - **Milestone:** [M14.1c](../milestones/M14.1c.md)
@@ -50,6 +51,8 @@ chiamata, che è `estimate_cost` (§5).
 
 Il gateway di una sessione guidata fa lo stesso: `worst(model, max_tokens)` è un `Decimal`, per il modello della
 prenotazione, che è di `MODELS`.
+
+*Dal 2026-12-29 (M14.1d) `worst` del gateway prende anche il corpo e restituisce i due casi peggiori, ciascuno con il suo importo (ADR 0091 §4).*
 
 ### 2. `WorstCase.amount` è un `Decimal` obbligatorio
 

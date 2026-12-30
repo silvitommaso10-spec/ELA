@@ -379,7 +379,6 @@ async def preview(body: PolicyIn, ela: ElaDep, identity: IdentityDep) -> Preview
 async def preview_of(body: PolicyIn, ela: Ela, identity: Identity) -> PreviewOut:
     grant, spec, guided, resolved = await _born(body, ela, identity)
     assert grant.bounds is not None and grant.expires_at is not None
-    one_call = "" if guided is None else guided.one_call
     model = None if guided is None else guided.model
     words = spec.policy_words
     return PreviewOut(
@@ -404,14 +403,13 @@ async def preview_of(body: PolicyIn, ela: Ela, identity: Identity) -> PreviewOut
         on_the_core=ON_THE_CORE if grant.bounds.terms.on_the_core else "",
         model=model,
         sends="" if guided is None else guided.sends,
-        one_call=one_call,
         cost=(
             ""
             if guided is None
             else (
                 "the most a session may spend is a reservation, not the real spend: a session "
-                f"reserves it whole, and each of its calls reserves up to {one_call} on {model} "
-                "before it leaves; the real spend is written when the session ends"
+                f"reserves it whole, and each of its calls leaves only if the most it can cost on "
+                f"{model} fits in what is left; the real spend is written when the session ends"
             )
         ),
         never=never_covered(spec, ela.capabilities.specs()),

@@ -13,8 +13,10 @@ would have been a door in the product opened for the tests (review of the summar
 
 from __future__ import annotations
 
+import re
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
+from decimal import Decimal
 from pathlib import Path
 from typing import Any, cast
 
@@ -23,14 +25,43 @@ from anthropic import AsyncAnthropic
 from httpx import AsyncClient
 
 from ela.composition import root
+from ela.executive.planner import PLANNING_OUTPUT_TOKENS
 from ela.ports import Clock, IdGenerator
 from ela.providers.anthropic import AnthropicProvider, AnthropicSettings
-from ela.providers.anthropic.models import OPUS_5_6
+from ela.providers.anthropic.models import MODELS, OPUS_5_6
+from ela.providers.anthropic.pricing import worst_cost
 from tests.api.reasons import World, opened
 from tests.executive.planning import GOAL, NO_PLAN, NOTE_PLAN
 from tests.providers.support import SECRET, FakeAnthropic, answer
 
-__all__ = ["GOAL", "NO_PLAN", "NOTE_PLAN", "asked", "created", "said", "with_a_model"]
+__all__ = [
+    "GOAL",
+    "NO_PLAN",
+    "NOTE_PLAN",
+    "asked",
+    "created",
+    "said",
+    "with_a_model",
+    "worst_of_a_planning",
+]
+
+A_PLANNING = re.compile(
+    rf"(\d+\.\d+) USD, {re.escape(OPUS_5_6)}, "
+    rf"up to (\d+) tokens in and {PLANNING_OUTPUT_TOKENS} out"
+)
+"""The worst case of a planning as its question says it. Its input is the size of the catalogue of
+the day (ADR 0091 §1), so no number is written here: :func:`worst_of_a_planning` works it out."""
+
+
+def worst_of_a_planning(text: str) -> str:
+    """The one worst case ``text`` says of a planning, once its amount is the one of its tokens —
+    and they are what the call carries, far below the window."""
+    (found,) = A_PLANNING.finditer(text)
+    model, tokens = MODELS[OPUS_5_6], int(found.group(2))
+    amount = worst_cost(model, input_tokens=tokens, output_tokens=PLANNING_OUTPUT_TOKENS)
+    assert Decimal(found.group(1)) == amount
+    assert 10_000 < tokens < model.context_window // 10
+    return found.group()
 
 
 def said(text: str) -> Any:

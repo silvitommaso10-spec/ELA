@@ -180,10 +180,11 @@ def test_every_example_explains_itself() -> None:
     nine seconds, stopped while it arrives; eighty-two since M13.17, the eight plans of section 35 —
     five writes that ask, the read whose question says the size, the write in Library the Guardian
     refuses, and the write under a policy; eighty-three since S4 of M13.11, the plan of steps 11–13
-    of section 37 — a read that leaves its page on the PC, and a gesture that continues on it.
+    of section 37 — a read that leaves its page on the PC, and a gesture that continues on it;
+    eighty-four since M14.1d, the session of section 42 that can cost two cents.
     """
     found = sorted(EXAMPLES.glob("*.json"))
-    assert len(found) == 83, [path.name for path in found]
+    assert len(found) == 84, [path.name for path in found]
     for path in found:
         plan = json.loads(path.read_text(encoding="utf-8"))
         assert NOTE in plan, path.name
@@ -288,7 +289,7 @@ async def test_it_asks_for_consent_because_the_capability_does(
         approval = (await world.client.get("/approvals")).json()[0]
         assert approval["capability_id"] == plan["steps"][0]["required_capabilities"][0]
         assert approval["worst_case"] == (
-            "4.065536 USD, claude-opus-5-6, up to 995904 tokens in and 4096 out"
+            "0.086804 USD, claude-opus-5-6, up to 1221 tokens in and 4096 out"
         )
         month = month_of(datetime.now(UTC)).label
         assert approval["left"] == f"5 of 5 USD left in {month}"
@@ -297,18 +298,18 @@ async def test_it_asks_for_consent_because_the_capability_does(
 @pytest.mark.parametrize(
     ("name", "worst"),
     [
-        ("ask-model.json", "4.065536 USD, claude-opus-5-6, up to 995904 tokens in and 4096 out"),
+        ("ask-model.json", "0.086804 USD, claude-opus-5-6, up to 1221 tokens in and 4096 out"),
         (
             "ask-model-balanced.json",
-            "2.032768 USD, claude-sonnet-5-6, up to 995904 tokens in and 4096 out",
+            "0.043364 USD, claude-sonnet-5-6, up to 1202 tokens in and 4096 out",
         ),
         (
             "ask-model-routine.json",
-            "0.508192 USD, claude-haiku-5-5, up to 995904 tokens in and 4096 out",
+            "0.0021684 USD, claude-haiku-5-5, up to 1204 tokens in and 4096 out",
         ),
         (
             "ask-model-long.json",
-            "0.516384 USD, claude-haiku-5-5, up to 991808 tokens in and 8192 out",
+            "0.0042305 USD, claude-haiku-5-5, up to 1345 tokens in and 8192 out",
         ),
     ],
 )
@@ -317,8 +318,8 @@ async def test_the_four_calls_of_section_23_ask_with_the_worst_case_the_guide_pr
 ) -> None:
     """The four questions of the hand test of M14.1 (§23 steps 4–7): the same plan, the same route,
     the same price — the line ``ela approvals`` prints is the line the guide expects. Since M14.6
-    the cheap profile is Haiku 5.5, and the rows of the two cheap plans are the ones of the dated
-    annotation in §23 (ADR 0061)."""
+    the cheap profile is Haiku 5.5 (ADR 0061), and since M14.1d each call is weighed on what it
+    carries (ADR 0091): the rows are the ones of the dated annotation in §23."""
     async with opened(
         monkeypatch, tmp_path, ELA_SPENDING_CAP_USD="30", ELA_ANTHROPIC_API_KEY=SECRET
     ) as world:
@@ -734,13 +735,15 @@ async def test_a_guided_example_holds_two_calls_in_flight(path: Path) -> None:
     """Decision 32 of the review of the summary of M14.3: the most a session may spend lets two
     calls of its route be in flight at once, each at its worst case — the function the gateway
     hands the session's budget —, or a session whose Claude Code sends two together stops with
-    ``guided.cost``. On Haiku 5.5 one call is 0,516384 $, and 0,60 $ held one."""
+    ``guided.cost``. On Haiku 5.5 one call is 0,516384 $, and 0,60 $ held one. **On the window**,
+    the dearer of the two: an example works also when ELA has gone back to it (M14.1d)."""
     ((step,),) = [json.loads(path.read_text(encoding="utf-8"))["steps"]]
     arguments = step["arguments"]
     route = RoutingSettings().policy().route_for(arguments.get("task_type", GUIDED_ROUTE))
     model = model_for_hint(route.profile)
     assert model is not None
-    one = await AnthropicGateway(None, timeout=1.0).worst(model.id, GUIDED_MAX_TOKENS)
+    gateway = AnthropicGateway(None, timeout=1.0)
+    worst = await gateway.worst(model.id, GUIDED_MAX_TOKENS, body=b"{}", beta=None, spoken=0)
+    one = worst.window.amount
 
-    assert one is not None
     assert Decimal(arguments["max_cost_usd"]) >= 2 * one, (arguments["max_cost_usd"], one)

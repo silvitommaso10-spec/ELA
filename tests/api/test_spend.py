@@ -26,6 +26,7 @@ from ela.executive.spending import CAP_VARIABLE, Foresight, Month, Refusal, mont
 from ela.ports import STARTED_ID
 from ela.tools.model import MODEL_COMPLETE
 from tests.api.reasons import World, opened
+from tests.executive.money import both
 
 WORST = WorstCase(
     amount=Decimal("1.26"), currency="USD", model="m", input_tokens=900, output_tokens=100
@@ -50,6 +51,7 @@ async def test_without_a_cap_it_says_so_and_names_the_line(
         "open": 0,
         "unknown": 0,
         "left": None,
+        "overrun": None,
     }
 
 
@@ -91,9 +93,9 @@ async def test_the_route_and_the_gate_read_one_function(
 
         monkeypatch.setattr(gate, "ledger", planted)
         body = (await w.client.get("/spend")).json()
-        refused = await gate.foresee(WORST, w.ela.clock.now())
+        refused = await gate.foresee(both(WORST), w.ela.clock.now())
         cleared = await gate.foresee(
-            WORST.model_copy(update={"amount": Decimal("1.25")}), w.ela.clock.now()
+            both(WORST.model_copy(update={"amount": Decimal("1.25")})), w.ela.clock.now()
         )
 
     assert (body["spent"], body["reserved"], body["open"], body["unknown"], body["left"]) == (
@@ -105,6 +107,33 @@ async def test_the_route_and_the_gate_read_one_function(
     )
     assert isinstance(refused, Refusal) and refused.code.value == "spending.over_cap"
     assert isinstance(cleared, Foresight) and cleared.left == Decimal("1.25")
+
+
+async def test_it_says_when_on_which_model_and_by_how_much_a_limit_was_passed(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    """M14.1d (ADR 0091): read from the rows at the start, so a second ELA on the same database
+    says the same — and no row, no word."""
+    async with opened(monkeypatch, tmp_path, **{CAP_VARIABLE: "5"}) as w:
+        now = w.ela.clock.now()
+        paid = started(w, now, Decimal("0.3"))
+        over = closed(w, now, paid, Decimal("0.0042"))
+        assert over.usage is not None
+        over = over.model_copy(
+            update={"usage": over.usage.model_copy(update={"input_tokens": WORST.input_tokens + 7})}
+        )
+        await w.ela.results.add(paid)
+        await w.ela.results.add(over)
+        before = (await w.client.get("/spend")).json()
+    async with opened(monkeypatch, tmp_path, **{CAP_VARIABLE: "5"}) as again:
+        after = (await again.client.get("/spend")).json()
+
+    assert before["overrun"] is None, "read at the start: what comes later is judged live"
+    assert after["overrun"] == {
+        "at": now.isoformat().replace("+00:00", "Z"),
+        "model": "m",
+        "tokens": 7,
+    }
 
 
 def started(w: World, at: datetime, amount: Decimal) -> ExecutionResult:

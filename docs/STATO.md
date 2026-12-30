@@ -94,6 +94,7 @@ le dà, e una fase senza nome è una fase che non ha ancora consegnato una miles
 | 6 — I nodi | `M6.3d` | Implementata | Il «ferma» di un task che non ha ancora un piano risponde `404` |
 | 7 — Il modello | `M7.1` | Implementata | `ModelProvider` e provider Anthropic |
 | 7 — Il modello | `M7.1b` | Implementata | Un test senza uno script sulla pila può aprire un socket verso il mondo |
+| 7 — Il modello | `M7.1c` | Proposta | La chiave va solo all'indirizzo di Anthropic |
 | 7 — Il modello | `M7.2` | Implementata | Protocollo STARTED e `model.complete` |
 | 7 — Il modello | `M7.3` | Implementata | Model Router |
 | 8 — La porta | `M8.1` | Implementata | Composition root, configurazione e API |
@@ -161,6 +162,7 @@ le dà, e una fase senza nome è una fase che non ha ancora consegnato una miles
 | 13 — Il permesso prima dell'azione | `M13.10c` | Implementata | Un sì non ancora speso chiudeva la pagina tenuta fra due step |
 | 13 — Il permesso prima dell'azione | `M13.11` | In corso | Il browser sul PC: le capacità di M13.9 e M13.10 sul nodo Windows, e il verdetto che torna in busta |
 | 13 — Il permesso prima dell'azione | `M13.12` | Implementata | Le policy di §59: una policy che Tommaso si crea rende autonoma un'azione `MEDIUM`, a partire da `browser.guided` |
+| 13 — Il permesso prima dell'azione | `M13.12b` | Implementata | Cinque commenti del codice nominano chi ha scritto ELA |
 | 13 — Il permesso prima dell'azione | `M13.13` | Implementata | I file dal browser: uno scaricamento è un `fs.write`, un caricamento un `fs.read` |
 | 13 — Il permesso prima dell'azione | `M13.13b` | Implementata | Uno scaricamento interrotto che a volte lascia il suo file a metà |
 | 13 — Il permesso prima dell'azione | `M13.13c` | Implementata | Il browser del profilo che cade allo scaricamento, dal terzo sullo stesso profilo |
@@ -179,6 +181,8 @@ le dà, e una fase senza nome è una fase che non ha ancora consegnato una miles
 | 14 — Il tetto, il Planner, e il modello che guarda e decide | `M14.1` | Implementata | Il tetto di spesa: la chiave di ELA, e un limite che ELA fa rispettare |
 | 14 — Il tetto, il Planner, e il modello che guarda e decide | `M14.1b` | Implementata | La docstring del tetto dice il secondo tetto giusto: il limite dell'organizzazione |
 | 14 — Il tetto, il Planner, e il modello che guarda e decide | `M14.1c` | Implementata | Il caso peggiore senza prezzo: un ramo e un rifiuto che nessun produttore raggiunge |
+| 14 — Il tetto, il Planner, e il modello che guarda e decide | `M14.1d` | In corso | Il caso peggiore vero: una chiamata persa tiene fermi due dollari fino a fine mese |
+| 14 — Il tetto, il Planner, e il modello che guarda e decide | `M14.1e` | Proposta | Una sessione che si ferma perché ELA non conosce la forma di una chiamata dice perché |
 | 14 — Il tetto, il Planner, e il modello che guarda e decide | `M14.2` | Implementata | Il Planner: ELA scrive i piani da sola |
 | 14 — Il tetto, il Planner, e il modello che guarda e decide | `M14.3` | Implementata | Il browser guidato dal modello: da una frase, il modello guarda la pagina e sceglie il gesto dopo |
 | 14 — Il tetto, il Planner, e il modello che guarda e decide | `M14.3b` | Implementata | «La sessione è chiusa» non può fallire in produzione |
@@ -210,9 +214,9 @@ dimensione del sistema oggi, non la dimensione che aveva quando qualcuno l'ha an
 
 | Che cosa | Quanti | Contati leggendo |
 |---|---|---|
-| ADR scritti | **87** | `docs/adr/NNNN-*.md` |
-| Milestone | **130, di cui 106 non più `Proposta`** | la riga `- **Stato:**` di ogni documento |
-| Regole di architettura | **82** | `RULES` in `tests/architecture/` |
+| ADR scritti | **88** | `docs/adr/NNNN-*.md` |
+| Milestone | **134, di cui 108 non più `Proposta`** | la riga `- **Stato:**` di ogni documento |
+| Regole di architettura | **84** | `RULES` in `tests/architecture/` |
 | Contratti import-linter | **16** | `pyproject.toml` |
 | Port | **41** | i `Protocol` di `src/ela/ports.py` |
 | Capability di produzione | **28** | `production_catalogue()` |

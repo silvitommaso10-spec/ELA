@@ -1,6 +1,6 @@
 """What the month has spent under the cap, read with the gate's own function (M14.1, ADR 0057).
 
-One route, read-only. **What Tommaso reads is what the gate compares** (decision I): the numbers
+One route, read-only. **What the user reads is what the gate compares** (decision I): the numbers
 come from :meth:`~ela.executive.spending.SpendingGate.ledger`, the function the gate judges with,
 on the rows of the same month — never from a second sum kept somewhere for display. The amounts
 travel as the strings :func:`~ela.executive.spending.dollars` writes, exact and without rounding:
@@ -12,7 +12,7 @@ from __future__ import annotations
 from fastapi import APIRouter
 
 from ela.api.deps import ElaDep
-from ela.api.schemas import SpendOut
+from ela.api.schemas import OverrunOut, SpendOut
 from ela.executive.spending import CAP_VARIABLE, CURRENCY, dollars
 
 __all__ = ["router"]
@@ -24,9 +24,9 @@ router = APIRouter(tags=["spend"])
 async def spend(ela: ElaDep) -> SpendOut:
     """The month (calendar, UTC), when it resets, the cap and the line that sets it, what was
     spent, what is held reserved, and what is left — ``None`` without a cap, which lets nothing
-    out."""
+    out —, and the call that passed its counted limit, if one has (M14.1d, ADR 0091)."""
     month, held = await ela.spending.ledger(ela.clock.now())
-    cap = ela.spending.cap
+    cap, found = ela.spending.cap, ela.spending.overrun
     return SpendOut(
         month=month.label,
         resets_at=month.until,
@@ -38,4 +38,9 @@ async def spend(ela: ElaDep) -> SpendOut:
         open=held.open,
         unknown=held.unknown,
         left=None if cap is None else dollars(cap - held.spent - held.reserved),
+        overrun=(
+            None
+            if found is None
+            else OverrunOut(at=found.at, model=found.model, tokens=found.tokens)
+        ),
     )

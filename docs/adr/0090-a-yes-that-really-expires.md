@@ -94,6 +94,9 @@ richiede da sé.
 ancora in `main`): la prenotazione che resta aperta fino al mese dopo quando il tool rifiuta — 0,70 $ nella sonda —, anche se l'esito si sa,
 perché non è partito niente; e il rifiuto che non dice il motivo: `refused the decision <id>`, non che il sì è scaduto.
 
+*Dal 2026-12-29 (M14.1d) le due cose sono fatte: il rifiuto chiude la sua prenotazione a zero, e dice quando il permesso è scaduto e su quale
+orologio (ADR 0091 §8).*
+
 ## Alternative considerate
 
 - **Cambiare la frase e non il codice**: «entro un'ora da quando il lavoro riparte» è vera, e lascia in coda un permesso senza fine.

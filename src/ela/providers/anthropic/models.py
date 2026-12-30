@@ -21,6 +21,7 @@ from __future__ import annotations
 
 from collections.abc import Mapping
 from dataclasses import dataclass
+from datetime import date
 from types import MappingProxyType
 from typing import Final
 
@@ -70,25 +71,43 @@ class Model:
     context_window: int
     """Input and output of one call together, in tokens. The only upper bound on a call's input
     the documentation writes — an input that alone exceeds it is a ``400`` — and so the input side
-    of the worst case a cap reserves (M14.1, ADR 0057)."""
+    of the worst case a cap reserves for a call nobody counted (M14.1, ADR 0057; ADR 0091)."""
     effort: str
     """How much the model reasons when the step does not say: one of :data:`EFFORT_LEVELS`, sent
     with every call (M14.8, ADR 0086 §3). **No default**, so that whoever changes a model chooses
     again: the levels are the model's own, and the vendor's default moves with the model — high on
     the Sonnet before this one, medium on this one —, so a change of name alone would have made ELA
     reason less with nobody choosing it."""
+    measured_on: date | None
+    """The day a real call of ELA's to this model was found to be billed for fewer input tokens than
+    the bytes it carried, with its row in ADR 0091; ``None`` if none was, and then its calls are
+    weighed on the window, as they are when that day comes before
+    :data:`~ela.ports.COUNTED_SINCE` (M14.1d). **No default**, so that a model that enters the table
+    says which of the two it is."""
 
 
 MODELS: Final[Mapping[str, Model]] = MappingProxyType(
     {
         OPUS_5_6: Model(
-            OPUS_5_6, max_output_tokens=128_000, context_window=1_000_000, effort="medium"
+            OPUS_5_6,
+            max_output_tokens=128_000,
+            context_window=1_000_000,
+            effort="medium",
+            measured_on=date(2026, 12, 29),
         ),
         SONNET_5_6: Model(
-            SONNET_5_6, max_output_tokens=128_000, context_window=1_000_000, effort="medium"
+            SONNET_5_6,
+            max_output_tokens=128_000,
+            context_window=1_000_000,
+            effort="medium",
+            measured_on=date(2026, 12, 29),
         ),
         HAIKU_5_5: Model(
-            HAIKU_5_5, max_output_tokens=128_000, context_window=1_000_000, effort="medium"
+            HAIKU_5_5,
+            max_output_tokens=128_000,
+            context_window=1_000_000,
+            effort="medium",
+            measured_on=date(2026, 12, 29),
         ),
     }
 )

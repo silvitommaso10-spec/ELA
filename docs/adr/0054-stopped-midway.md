@@ -10,6 +10,7 @@
   **Rivista da ADR 0072 (M13.9d)** il 2026-11-18: §11 — il «ferma» a metà di uno step del browser chiude entro il caso peggiore di ADR 0072 §1, la formula delle costanti, per la strada della scadenza (ADR 0072 §1).
   **Rivista da ADR 0075 (M13.11)** il 2026-12-10: §3 — la tabella delle due metà, per `browser.read` e `browser.act`: sul nodo la busta (ADR 0075 §2).
   **Rivista da ADR 0080 (M13.11)** il 2026-12-10: §2, §3 — la regola 58 si allarga: sul nodo la fermata si alza solo nella risposta alla domanda, e per un nodo la fine si legge solo dove si compone `stopped` (ADR 0080 §6); la tabella delle due metà: per `browser.read`, `browser.act` e le due «as you» la metà sul nodo è la domanda (ADR 0080 §3).
+  **Rivista da ADR 0091 (M14.1d)** il 2026-12-29: §4 — la riga `CANCELLED` di un tool che non ha passato il suo punto chiude anche la prenotazione di un rifiuto, in un task vivo (ADR 0091 §8).
 - **Data:** 2026-09-30
 - **Riferimenti spec:** §14, §15, §18, §19, §32, §33, §51, §52, §53, §63, §65
 - **Milestone:** M6.3c
@@ -151,6 +152,9 @@ così un «ferma» che cade in mezzo si vede. Le tre chiusure —
 `complete_step`, `fail_step`, `stop_step` — valgono anche su un task finito, solo per uno step `RUNNING`, e la
 chiusura già applicata resta un no-op. `start_step` e `release_step` vogliono ancora un task `EXECUTING`.
 Nessuna classe d'errore nuova: il runner riconosce un task finito rileggendolo.
+
+*Dal 2026-12-29 (M14.1d, ADR 0091 §8) la riga `CANCELLED` con il punto non raggiunto chiude anche la prenotazione di una chiamata che spende
+rifiutata in un task vivo, con il codice `tool.refused`: lo step fallisce, come prima.*
 
 ### 5. Chi chiude: `close_open_step`, sotto il lock del task
 
