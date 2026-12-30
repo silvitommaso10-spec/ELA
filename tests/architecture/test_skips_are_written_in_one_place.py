@@ -29,7 +29,14 @@ import hashlib
 from collections.abc import Iterator
 from pathlib import Path
 
+import pytest
+
 from tests.scripts import test_misura_m13_9_frozen as frozen_checks
+
+pytestmark = pytest.mark.no_cover
+"""It reads sources and never enters ``ela``: under the tracer it costs two or three times as much,
+and the measure learns nothing (M9.10). ``test_no_cover_only_where_ela_is_not_imported.py`` holds
+that."""
 
 ROOT = Path(__file__).resolve().parents[2]
 ONE_PLACE = "tests/machines.py"
