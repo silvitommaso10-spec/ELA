@@ -145,6 +145,44 @@ def the_rewriting_is_not_measured(config: pytest.Config) -> None:
     rewrite._rewrite_test = unmeasured
 
 
+class NoMeasure:
+    """What a pause of pytest-cov finds when nobody measures: nothing to stop, nothing to start."""
+
+    cov = None
+    started = False
+
+    def pause(self) -> None: ...
+
+    def resume(self) -> None: ...
+
+
+def a_pause_finds_a_measure(config: pytest.Config) -> None:
+    """**With ``--no-cov`` a test marked ``no_cover`` passes** (M9.10, 111). pytest-cov 7.1 leaves
+    itself no controller there, and still asks it for a pause at every marked test: «'NoneType'
+    object has no attribute 'pause'», on every test of the four files that carry the mark."""
+    plugin = config.pluginmanager.getplugin("_cov")
+    if plugin is not None and plugin.cov_controller is None:
+        plugin.cov_controller = NoMeasure()
+
+
+@pytest.hookimpl(tryfirst=True)
+def pytest_sessionstart(session: pytest.Session) -> None:
+    """**A worker of xdist has one measure, and not two** (M9.10, 108): without this, no pause of
+    the suite is a pause — not the mark ``no_cover``, not the one for the rewriting above.
+
+    A worker reads the same ``-n`` as the main process, so pytest-cov 7.1 opens there, while it
+    loads, the measure of a main process; and at the start of the session the worker's own, on top.
+    A pause closes the second, and coverage takes the first up again: the tracer goes on. So the
+    first is closed here, **before** pytest-cov opens the second. Nothing is lost: what the first
+    one saw, no worker ever saved. Outside a worker there is one measure, and it is the suite's:
+    this does not touch it."""
+    plugin = session.config.pluginmanager.getplugin("_cov")
+    if plugin is not None and hasattr(session.config, "workerinput"):
+        first = plugin.cov_controller
+        if first is not None:
+            first.pause()
+
+
 @pytest.hookimpl(trylast=True)
 def pytest_configure(config: pytest.Config) -> None:
     """**The session of the suite first** (M9.5b): on a Mac, in the session of ``launchd``, the
@@ -154,9 +192,11 @@ def pytest_configure(config: pytest.Config) -> None:
     Last among the plugins' own ``pytest_configure``: the folder of pytest's temporary files is
     made by its own. After the fences, the log of the launches (``tests/launch_log.py``, M9.9): off
     unless the log of the suite is on. And what a process of the suite does once (M9.10): the
-    check of a schema (``tests/schemas_once.py``), and the rewriting outside the measure."""
+    check of a schema (``tests/schemas_once.py``), and the rewriting outside the measure; and a
+    pause that finds something with ``--no-cov`` too."""
     the_session_of_the_suite(config, machines.here().kernel, machines.session_of)
     schemas_once.install()
+    a_pause_finds_a_measure(config)
     the_rewriting_is_not_measured(config)
     suite_log.configured(config)
     config.addinivalue_line(

@@ -4,6 +4,12 @@
 stops the measure of the suite for an instant hundreds of times. What could go wrong: the name is
 gone and nobody notices, a pause that never ends, a line of the product that is no longer counted.
 The last one is shown on a project of the test's, measured with the repair and without.
+
+**And a pause is a pause where the suite runs, in a worker of xdist** (112). Until 2026-12-30 this
+file ran its project with xdist turned off, and was green on a repair that did nothing: in a worker
+pytest-cov has two measures open, a pause closes one, and coverage takes the other up again. The
+project runs both ways now. **And with the measure turned off** (111) a marked test finds no measure
+to pause, and passes: ``--no-cov`` had been red on every test of the four marked files.
 """
 
 from __future__ import annotations
@@ -139,52 +145,91 @@ def test_it():
 
     assert decide(False) == "no"
 """
+MARKED = """
+import pytest
+
+from watch import told
+
+
+def test_before():
+    told("before the mark")
+
+
+@pytest.mark.no_cover
+def test_marked():
+    told("in the mark")
+
+
+def test_after():
+    told("after the mark")
+"""
+WATCH = """
+import os
+import sys
+
+
+def told(what):
+    with open(os.environ["WATCHED"], "a", encoding="utf-8") as out:
+        out.write(f"{what}: {'on' if sys.gettrace() is not None else 'still'}\\n")
+"""
 CONFTEST = """
 import os
 
-import coverage
 from _pytest.assertion import rewrite
 
+from watch import told
+
 real = rewrite._rewrite_test
+REPAIRED = os.environ["REPAIRED"] == "yes"
 
 
 def watched(fn, config):
     if fn.name.startswith("test_"):
-        with open(os.environ["WATCHED"], "a", encoding="utf-8") as out:
-            out.write(f"{fn.name} {coverage.Coverage.current() is not None}\\n")
+        told(f"rewriting {fn.name}")
     return real(fn, config)
 
 
 rewrite._rewrite_test = watched
 
+if REPAIRED:
+    from tests.conftest import pytest_sessionstart
+
 
 def pytest_configure(config):
-    if os.environ["REPAIRED"] == "yes":
-        from tests.conftest import the_rewriting_is_not_measured
+    if REPAIRED:
+        from tests.conftest import a_pause_finds_a_measure, the_rewriting_is_not_measured
 
+        a_pause_finds_a_measure(config)
         the_rewriting_is_not_measured(config)
 """
+CLEAN = ("COV_CORE", "SUITE_LOG", "PYTEST_XDIST")
+"""What a run inside a run must not inherit."""
 
 
-def measured(folder: Path, *, repaired: bool) -> tuple[dict[str, Any], list[str]]:
-    """The project measured from nothing: what coverage says of ``app``, and, file by file,
-    whether the measure was running while pytest rewrote it."""
+def the_environment() -> dict[str, str]:
+    return {k: v for k, v in os.environ.items() if not k.startswith(CLEAN)}
+
+
+def measured(folder: Path, *, repaired: bool, workers: int) -> tuple[dict[str, Any], list[str]]:
+    """The project measured from nothing: what coverage says of ``app``, and, in order, whether the
+    tracer was on while pytest rewrote each file, and before, in and after a marked test."""
     (folder / "app").mkdir(parents=True)
     (folder / "app" / "__init__.py").write_text("", encoding="utf-8")
     (folder / "app" / "decide.py").write_text(DECIDE, encoding="utf-8")
+    (folder / "watch.py").write_text(WATCH, encoding="utf-8")
     (folder / "test_at_the_import.py").write_text(AT_THE_IMPORT, encoding="utf-8")
     (folder / "test_in_the_test.py").write_text(IN_THE_TEST, encoding="utf-8")
+    (folder / "test_marked.py").write_text(MARKED, encoding="utf-8")
     (folder / "conftest.py").write_text(CONFTEST, encoding="utf-8")
     (folder / "pytest.ini").write_text("[pytest]\naddopts =\n", encoding="utf-8")
-    clean = {k: v for k, v in os.environ.items() if not k.startswith(("COV_CORE", "SUITE_LOG"))}
     done = subprocess.run(
-        [sys.executable, "-m", "pytest", "-p", "no:cacheprovider", "-p", "no:xdist"]
+        [sys.executable, "-m", "pytest", "-p", "no:cacheprovider", f"-n{workers}"]
         + ["--cov=app", "--cov-branch", "--cov-report=json"],
         cwd=folder,
         capture_output=True,
         text=True,
         env={
-            **clean,
+            **the_environment(),
             "PYTHONPATH": os.pathsep.join([str(folder), str(ROOT)]),
             "PYTHONDONTWRITEBYTECODE": "1",
             "REPAIRED": "yes" if repaired else "no",
@@ -196,16 +241,56 @@ def measured(folder: Path, *, repaired: bool) -> tuple[dict[str, Any], list[str]
     return files, (folder / "watched.txt").read_text(encoding="utf-8").splitlines()
 
 
-def test_what_is_measured_is_the_same_and_the_rewriting_is_not_in_it(tmp_path: Path) -> None:
-    """A line of the product run while a file of tests is imported, and one run inside a test:
-    both counted, with the same branches, and a function nobody calls is still missing."""
-    before, watched_before = measured(tmp_path / "before", repaired=False)
-    after, watched_after = measured(tmp_path / "after", repaired=True)
+def told(*, rewriting: str, in_the_mark: str) -> list[str]:
+    names = ("test_at_the_import.py", "test_in_the_test.py", "test_marked.py")
+    return [
+        *(f"rewriting {name}: {rewriting}" for name in names),
+        "before the mark: on",
+        f"in the mark: {in_the_mark}",
+        "after the mark: on",
+    ]
 
-    names = ("test_at_the_import.py", "test_in_the_test.py")
-    assert sorted(watched_before) == [f"{name} True" for name in names], "the precondition"
-    assert sorted(watched_after) == [f"{name} False" for name in names]
+
+@pytest.mark.parametrize("workers", [0, 1], ids=["in-one-process", "in-a-worker-of-xdist"])
+def test_what_is_measured_is_the_same_and_the_rewriting_is_not_in_it(
+    tmp_path: Path, workers: int
+) -> None:
+    """A line of the product run while a file of tests is imported, and one run inside a test:
+    both counted, with the same branches, and a function nobody calls is still missing. The tracer
+    is on in a test and still in a marked one and for the rewriting — where the suite runs, too.
+
+    **The first half is the defect**, and the day pytest-cov does not have it any more it is red:
+    then ``pytest_sessionstart`` of ``tests/conftest.py`` can go."""
+    before, watched_before = measured(tmp_path / "before", repaired=False, workers=workers)
+    after, watched_after = measured(tmp_path / "after", repaired=True, workers=workers)
+
+    unrepaired = told(rewriting="on", in_the_mark="on" if workers else "still")
+    assert watched_before == unrepaired, "the precondition"
+    assert watched_after == told(rewriting="still", in_the_mark="still")
     assert after == before
     (decide,) = [one for name, one in after.items() if name.endswith("decide.py")]
     assert decide["summary"]["covered_branches"] == 2
     assert decide["missing_lines"] == [9]
+
+
+A_MARKED_TEST = (
+    "tests/architecture/test_skips_are_written_in_one_place.py"
+    "::test_the_kit_s_declaration_is_exempt_and_another_condition_beside_it_is_not"
+)
+
+
+@pytest.mark.parametrize("workers", [0, 1], ids=["in-one-process", "in-a-worker-of-xdist"])
+def test_a_marked_test_of_this_suite_passes_with_the_measure_turned_off(workers: int) -> None:
+    """``--no-cov`` beside ``--cov``, as whoever wants one quick test types it: ``addopts`` has the
+    second. pytest-cov then has the mark and no controller, and its pause fell on ``None``."""
+    done = subprocess.run(
+        [sys.executable, "-m", "pytest", A_MARKED_TEST, "-p", "no:cacheprovider"]
+        + ["--cov=ela", "--no-cov", f"-n{workers}"],
+        cwd=ROOT,
+        capture_output=True,
+        text=True,
+        env=the_environment(),
+    )
+
+    assert done.returncode == 0, done.stdout + done.stderr
+    assert "1 passed" in done.stdout

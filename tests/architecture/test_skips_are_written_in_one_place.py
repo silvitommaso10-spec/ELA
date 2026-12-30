@@ -26,6 +26,7 @@ from __future__ import annotations
 
 import ast
 import hashlib
+import sys
 from collections.abc import Iterator
 from pathlib import Path
 
@@ -242,6 +243,14 @@ def test_the_kit_s_declaration_is_exempt_and_another_condition_beside_it_is_not(
     root = a_suite(tmp_path, k__driver=kit, m__driver=machine)
 
     assert written_outside(root) == ["tests/m/driver.py:5: pytest.skip"]
+
+
+def test_the_tracer_stands_still_while_a_test_of_this_file_runs() -> None:
+    """What the mark of this file is for, seen from inside the suite as it runs (M9.10, 112): until
+    2026-12-30 a worker of xdist had two measures open, the mark closed one, and the tracer went on.
+    ``tests/test_the_rewriting_is_not_measured.py`` shows the same on a project of its own, where a
+    test without the mark is measured."""
+    assert sys.gettrace() is None
 
 
 def test_the_frozen_checks_are_exempt_only_while_their_digest_is_held(tmp_path: Path) -> None:
