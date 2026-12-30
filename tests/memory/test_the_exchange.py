@@ -9,10 +9,11 @@ free Mac, from the same function (``races``).
 from __future__ import annotations
 
 import os
+import select
 import subprocess
+import sys
 import time
 from collections.abc import Callable, Mapping
-from multiprocessing import get_context
 from pathlib import Path
 from typing import Any
 
@@ -200,25 +201,7 @@ def test_where_there_is_no_exchange_ela_does_not_write_and_says_so(tmp_path: Pat
 # For real, two processes ------------------------------------------------------------------------
 
 
-def _person(folder: str, runs: int, go: Any, done: Any) -> None:
-    """Another process: an editor that has the file open, adds a line and saves its whole text, by a
-    rename or in place."""
-    path = Path(folder) / "memoria" / GUSTI
-    for run in range(runs):
-        go.wait()
-        go.clear()
-        text = f"{path.read_text(encoding='utf-8')}\n- La frase {run} della persona.\n"
-        opened = path.open("r+", encoding="utf-8", newline="") if run % 2 else None
-        time.sleep((run % 40) * 25e-6)
-        if opened is None:
-            new = path.with_name("editor~")
-            new.write_text(text, encoding="utf-8", newline="")
-            os.replace(new, path)
-        else:
-            with opened:
-                opened.write(text)
-                opened.truncate()
-        done.set()
+AN_EDITOR = Path(__file__).with_name("an_editor_that_saves.py")
 
 
 def races(
@@ -229,22 +212,25 @@ def races(
     writing: with a look and then a rename the same races do lose, and that is how they are known to
     meet (``docs/milestones/M15.4.md`` §1)."""
     lost = []
-    ctx = get_context("spawn")
-    go, done = ctx.Event(), ctx.Event()
     world = World(root, through=through)
     ela_s = world.remember("La frase di ELA.")["La frase di ELA."].id
     world.later(seconds=2)
-    person = ctx.Process(target=_person, args=(str(root), runs, go, done))
-    person.start()
+    person = subprocess.Popen(
+        [sys.executable, str(AN_EDITOR), str(world.folder / GUSTI)],
+        stdin=subprocess.PIPE,
+        stdout=subprocess.PIPE,
+        bufsize=0,
+    )
+    assert person.stdin is not None and person.stdout is not None
     try:
         for run in range(runs):
             theirs = f"La frase {run} della persona."
             ela_said = f"La frase {run} di ELA."
-            go.set()
+            person.stdin.write(b".")
             time.sleep((run % 23) * 40e-6)
             world.book.correct(ela_s, ela_said, world.clock.now())
-            assert done.wait(CEILING), "the person never saved"
-            done.clear()
+            assert select.select([person.stdout], [], [], CEILING)[0], "the person never saved"
+            assert person.stdout.read(1) == b".", "the person is not there any more"
             for _ in range(3):
                 world.later(seconds=2)
             now = world.used()
@@ -253,11 +239,8 @@ def races(
             world.book.forget([one.id for one in now.values() if one.id != ela_s], NOON)
             world.later(seconds=2)
     finally:
-        if person.is_alive():
-            person.join(0 if done.is_set() else 1)
-        if person.is_alive():
-            person.kill()
-            person.join()
+        person.kill()  # at the end it waits for one more save that nobody will ask for
+        person.communicate()
     return lost
 
 
