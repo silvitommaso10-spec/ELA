@@ -137,11 +137,12 @@ TRUE_ASIDE_MOST: Final = 0
 LEARN_TOKENS: Final = 2048
 WORDS_TOKENS: Final = 1024
 ROOM_TOKENS: Final = 4096
+NUMBERS_TOKENS: Final = 768
 """L'uscita permessa a ogni chiamata, pensiero compreso: il conto di prima sta quasi tutto qui."""
 
 OTHER: Final = "altro"
-"""Nessuno dei sette argomenti con cui nasce la memoria. §1 non dice dove va un ricordo così: qui
-sta da parte, finché il riordino non gli dà un argomento."""
+"""Nessuno dei sette argomenti con cui nasce la memoria: un ricordo così sta in «altro», finché un
+riordino non gli dà un argomento (§1)."""
 TOPICS_SAID: Final = (*FIXED.values(), OTHER)
 ENTRIES: Final[Mapping[str, str]] = {
     "Chi sei": "come chiamarti; dove vivi; che lingue parli; con chi vivi; che cosa è bene che ELA "
@@ -266,13 +267,32 @@ TALK: Final = (
 lei qui si misura il tempo: la configurazione (§6) le aggiunge le voci che mancano, e non è qui."""
 
 
+OVER_NOW: Final = (
+    "You keep the memory of ELA, a personal assistant. The person it works for has just told it "
+    "something new. You are given the new memory and some older ones, numbered, each with the day "
+    "they said it. Find the older ones that are no longer true now that the new one is.\n\n"
+    + _ONE_OBJECT
+    + '{"over": []}\n\n'
+    "- over: the numbers of the older ones that are no longer true. Often there are none.\n"
+    "- A memory is over only when the new one takes its place: the same thing about the same "
+    "person, and now it is different. ELA stops using what is over.\n"
+    "- If the person could say both today, both stay, even on the same subject.\n"
+    "- What happens once or for a while does not end what is usually so, and a detail does not end "
+    "the thing it belongs to.\n"
+    "- In doubt, leave it out.\n"
+)
+"""Quali ricordi vicini uno nuovo supera (§1): solo dei numeri. Scritta prima dei testi (124)."""
+
+
 # ---------------------------------------------------------------------------------------------
 # I testi, e le chiamate che ne nascono
 # ---------------------------------------------------------------------------------------------
 
 ROOT: Final = Path(__file__).resolve().parent.parent
 TEXTS: Final = ROOT / "scripts" / "misura_m15_4.json"
-"""I testi finti, scritti da due sub-agenti che non vedevano né le regole né le istruzioni (111)."""
+"""I testi finti, scritti da due sub-agenti che non vedevano né le regole né le istruzioni (111). Le
+dieci frasi nuove con i loro ricordi di prima le ha scritte un terzo, che non vedeva l'istruzione
+(124)."""
 CORPUS: Final = ROOT / "tests" / "memory" / "sentences_2.json"
 HAIKU: Final = "Haiku"
 SONNET: Final = "Sonnet"

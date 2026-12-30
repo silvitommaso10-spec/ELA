@@ -342,5 +342,407 @@
     "Mi prepari una tabella con tutto quello che c'è da fare da adesso a domani sera alle otto, ora per ora, con scritto chi lo fa fra me, Davide e Nicolò? Così la stampo e la attacco al frigo",
     "Finito adesso. Il veterinario ha risposto al terzo tentativo, i regalini presi per miracolo e il signore del ginocchio mi ha portato una bottiglia di nocino fatto da lui. Sono cotta ma contenta, giornate così ne vorrei di più.",
     "Ho un dubbio che mi gira in testa: se a Nicolò tolgo il telefono finché non recupera matematica ho paura che smetta di parlarmi, ma se non faccio niente sembra che vada bene così. Tu cosa ne pensi?"
+  ],
+  "newer": [
+    {
+      "new": "Il suo studio di fisioterapia è in via delle Magnolie, al piano terra, con il parcheggio davanti.",
+      "before": [
+        {
+          "phrase": "Parla bene il francese, mentre l'inglese lo capisce ma si vergogna a parlarlo.",
+          "said": "2026-04-21"
+        },
+        {
+          "phrase": "Ha una cagnetta presa al canile, Briciola, terrorizzata dai botti.",
+          "said": "2026-08-16"
+        },
+        {
+          "phrase": "La sua amica d'infanzia Noemi vive a Lisbona e torna in agosto.",
+          "said": "2026-08-03"
+        },
+        {
+          "phrase": "Il suo studio di fisioterapia è in via Solferino, al secondo piano senza ascensore.",
+          "said": "2026-02-19"
+        },
+        {
+          "phrase": "I profumi per ambienti le fanno venire il mal di testa.",
+          "said": "2026-12-27"
+        },
+        {
+          "phrase": "È fisioterapista e ha uno studio insieme a Fabio Montanari.",
+          "said": "2026-01-15"
+        },
+        {
+          "phrase": "Il suo anniversario di matrimonio è il 12 settembre, e tende a scordarselo.",
+          "said": "2026-09-13"
+        },
+        {
+          "phrase": "Legge solo su carta e ama i gialli con la neve e i paesini.",
+          "said": "2026-12-11"
+        }
+      ],
+      "over": 4,
+      "kind": "superato",
+      "why": "Lo studio ha cambiato indirizzo; che sia fisioterapista e lavori con Fabio resta vero."
+    },
+    {
+      "new": "Ha spostato il nuoto al lunedì e al mercoledì, nella pausa pranzo.",
+      "before": [
+        {
+          "phrase": "Fa la spesa grossa al mercato il sabato mattina.",
+          "said": "2026-06-20"
+        },
+        {
+          "phrase": "Soffre di vertigini ed evita funivie e seggiovie.",
+          "said": "2026-07-12"
+        },
+        {
+          "phrase": "Non vuole guidare in autostrada di notte perché i fari la abbagliano.",
+          "said": "2026-05-27"
+        },
+        {
+          "phrase": "Coltiva pomodori, zucchine e insalata in un orto comunale vicino al torrente.",
+          "said": "2026-05-05"
+        },
+        {
+          "phrase": "Vuole sentire prima la conclusione e solo dopo le spiegazioni.",
+          "said": "2026-04-02"
+        },
+        {
+          "phrase": "Canta da contralto in un coro che prova il venerdì sera alle nove.",
+          "said": "2026-01-30"
+        },
+        {
+          "phrase": "Il martedì e il giovedì mattina nuota e prima delle nove non è raggiungibile.",
+          "said": "2026-09-24"
+        },
+        {
+          "phrase": "Il suo anniversario di matrimonio è il 12 settembre, e tende a scordarselo.",
+          "said": "2026-09-13"
+        }
+      ],
+      "over": 7,
+      "kind": "superato",
+      "why": "Sono cambiati i giorni e l'ora del nuoto: il martedì e il giovedì mattina non nuota."
+    },
+    {
+      "new": "La lezione di violino di sua figlia Irene è il giovedì alle sei e mezza, una volta alla settimana.",
+      "before": [
+        {
+          "phrase": "Risparmia 300 euro al mese per rifare il bagno, con i lavori previsti a luglio.",
+          "said": "2026-11-19"
+        },
+        {
+          "phrase": "Il lunedì alle cinque porta la figlia Irene a lezione di violino.",
+          "said": "2026-09-30"
+        },
+        {
+          "phrase": "La domenica non vuole sentir parlare di lavoro.",
+          "said": "2026-12-20"
+        },
+        {
+          "phrase": "Soffre di vertigini ed evita funivie e seggiovie.",
+          "said": "2026-07-12"
+        },
+        {
+          "phrase": "Il violino di sua figlia Irene è a noleggio fino a giugno 2027.",
+          "said": "2026-10-06"
+        },
+        {
+          "phrase": "La sua amica d'infanzia Noemi vive a Lisbona e torna in agosto.",
+          "said": "2026-08-03"
+        },
+        {
+          "phrase": "Non beve caffè dopo le due, altrimenti la notte non dorme.",
+          "said": "2026-03-17"
+        },
+        {
+          "phrase": "Legge solo su carta e ama i gialli con la neve e i paesini.",
+          "said": "2026-12-11"
+        }
+      ],
+      "over": 2,
+      "kind": "superato",
+      "why": "La lezione, una sola alla settimana, è passata dal lunedì al giovedì; il violino a noleggio resta."
+    },
+    {
+      "new": "Vuole un solo promemoria per ogni appuntamento, la mattina stessa alle sette e mezza.",
+      "before": [
+        {
+          "phrase": "Coltiva pomodori, zucchine e insalata in un orto comunale vicino al torrente.",
+          "said": "2026-05-05"
+        },
+        {
+          "phrase": "È fisioterapista e ha uno studio insieme a Fabio Montanari.",
+          "said": "2026-01-15"
+        },
+        {
+          "phrase": "Nei promemoria vuole sempre l'indirizzo del posto dove deve andare.",
+          "said": "2026-03-05"
+        },
+        {
+          "phrase": "Vuole sentire prima la conclusione e solo dopo le spiegazioni.",
+          "said": "2026-04-02"
+        },
+        {
+          "phrase": "Non vuole guidare in autostrada di notte perché i fari la abbagliano.",
+          "said": "2026-05-27"
+        },
+        {
+          "phrase": "Parla bene il francese, mentre l'inglese lo capisce ma si vergogna a parlarlo.",
+          "said": "2026-04-21"
+        },
+        {
+          "phrase": "I profumi per ambienti le fanno venire il mal di testa.",
+          "said": "2026-12-27"
+        },
+        {
+          "phrase": "Il promemoria di un appuntamento lo vuole la sera prima, alle nove.",
+          "said": "2026-10-27"
+        }
+      ],
+      "over": 8,
+      "kind": "superato",
+      "why": "Il promemoria è uno solo e arriva la mattina stessa, non la sera prima; l'indirizzo dentro lo vuole sempre."
+    },
+    {
+      "new": "L'auto di famiglia è una Yaris ibrida bianca, comprata a dicembre 2026.",
+      "before": [
+        {
+          "phrase": "Il martedì e il giovedì mattina nuota e prima delle nove non è raggiungibile.",
+          "said": "2026-09-24"
+        },
+        {
+          "phrase": "Non vuole guidare in autostrada di notte perché i fari la abbagliano.",
+          "said": "2026-05-27"
+        },
+        {
+          "phrase": "Canta da contralto in un coro che prova il venerdì sera alle nove.",
+          "said": "2026-01-30"
+        },
+        {
+          "phrase": "Suo figlio Nicolò gioca a pallamano, con le partite di solito la domenica mattina.",
+          "said": "2026-10-18"
+        },
+        {
+          "phrase": "L'auto di famiglia è una Punto verde a metano del 2012.",
+          "said": "2026-04-14"
+        },
+        {
+          "phrase": "Il suo commercialista, Gino Pedretti, si raggiunge solo al telefono la mattina.",
+          "said": "2026-06-09"
+        },
+        {
+          "phrase": "Telefona ogni sera verso le sette alla madre Luisa, che vive da sola a Colorno.",
+          "said": "2026-02-08"
+        },
+        {
+          "phrase": "La domenica non vuole sentir parlare di lavoro.",
+          "said": "2026-12-20"
+        }
+      ],
+      "over": 5,
+      "kind": "superato",
+      "why": "L'auto di famiglia è cambiata; che non voglia guidare in autostrada di notte resta vero."
+    },
+    {
+      "new": "Nei giorni di pioggia va in studio con l'autobus.",
+      "before": [
+        {
+          "phrase": "Non beve caffè dopo le due, altrimenti la notte non dorme.",
+          "said": "2026-03-17"
+        },
+        {
+          "phrase": "Il suo anniversario di matrimonio è il 12 settembre, e tende a scordarselo.",
+          "said": "2026-09-13"
+        },
+        {
+          "phrase": "La sua amica d'infanzia Noemi vive a Lisbona e torna in agosto.",
+          "said": "2026-08-03"
+        },
+        {
+          "phrase": "Risparmia 300 euro al mese per rifare il bagno, con i lavori previsti a luglio.",
+          "said": "2026-11-19"
+        },
+        {
+          "phrase": "Il suo commercialista, Gino Pedretti, si raggiunge solo al telefono la mattina.",
+          "said": "2026-06-09"
+        },
+        {
+          "phrase": "Di solito va in studio in bicicletta, un quarto d'ora di strada.",
+          "said": "2026-07-01"
+        },
+        {
+          "phrase": "Ha una cagnetta presa al canile, Briciola, terrorizzata dai botti.",
+          "said": "2026-08-16"
+        },
+        {
+          "phrase": "Parla bene il francese, mentre l'inglese lo capisce ma si vergogna a parlarlo.",
+          "said": "2026-04-21"
+        }
+      ],
+      "over": null,
+      "kind": "stessa voce",
+      "why": "Valgono tutti: di solito va in bicicletta, e quando piove in autobus."
+    },
+    {
+      "new": "Venerdì 8 gennaio 2027 salta la prova del coro, perché è alla festa di compleanno della cognata.",
+      "before": [
+        {
+          "phrase": "È fisioterapista e ha uno studio insieme a Fabio Montanari.",
+          "said": "2026-01-15"
+        },
+        {
+          "phrase": "I profumi per ambienti le fanno venire il mal di testa.",
+          "said": "2026-12-27"
+        },
+        {
+          "phrase": "Canta da contralto in un coro che prova il venerdì sera alle nove.",
+          "said": "2026-01-30"
+        },
+        {
+          "phrase": "Legge solo su carta e ama i gialli con la neve e i paesini.",
+          "said": "2026-12-11"
+        },
+        {
+          "phrase": "Coltiva pomodori, zucchine e insalata in un orto comunale vicino al torrente.",
+          "said": "2026-05-05"
+        },
+        {
+          "phrase": "Vuole sentire prima la conclusione e solo dopo le spiegazioni.",
+          "said": "2026-04-02"
+        },
+        {
+          "phrase": "Soffre di vertigini ed evita funivie e seggiovie.",
+          "said": "2026-07-12"
+        },
+        {
+          "phrase": "Fa la spesa grossa al mercato il sabato mattina.",
+          "said": "2026-06-20"
+        }
+      ],
+      "over": null,
+      "kind": "passeggera",
+      "why": "Valgono tutti: salta una sera sola, il coro prova sempre il venerdì."
+    },
+    {
+      "new": "Suo marito Davide beve il caffè anche dopo cena e dorme benissimo.",
+      "before": [
+        {
+          "phrase": "Non beve caffè dopo le due, altrimenti la notte non dorme.",
+          "said": "2026-03-17"
+        },
+        {
+          "phrase": "Il suo commercialista, Gino Pedretti, si raggiunge solo al telefono la mattina.",
+          "said": "2026-06-09"
+        },
+        {
+          "phrase": "Non vuole guidare in autostrada di notte perché i fari la abbagliano.",
+          "said": "2026-05-27"
+        },
+        {
+          "phrase": "Risparmia 300 euro al mese per rifare il bagno, con i lavori previsti a luglio.",
+          "said": "2026-11-19"
+        },
+        {
+          "phrase": "Il martedì e il giovedì mattina nuota e prima delle nove non è raggiungibile.",
+          "said": "2026-09-24"
+        },
+        {
+          "phrase": "La sua amica d'infanzia Noemi vive a Lisbona e torna in agosto.",
+          "said": "2026-08-03"
+        },
+        {
+          "phrase": "La domenica non vuole sentir parlare di lavoro.",
+          "said": "2026-12-20"
+        },
+        {
+          "phrase": "Telefona ogni sera verso le sette alla madre Luisa, che vive da sola a Colorno.",
+          "said": "2026-02-08"
+        }
+      ],
+      "over": null,
+      "kind": "altra persona",
+      "why": "Valgono tutti: è Davide che beve il caffè la sera, Caterina dopo le due no."
+    },
+    {
+      "new": "Per le spese sotto i dieci euro non usa la carta, paga in contanti.",
+      "before": [
+        {
+          "phrase": "Ha una cagnetta presa al canile, Briciola, terrorizzata dai botti.",
+          "said": "2026-08-16"
+        },
+        {
+          "phrase": "Canta da contralto in un coro che prova il venerdì sera alle nove.",
+          "said": "2026-01-30"
+        },
+        {
+          "phrase": "Telefona ogni sera verso le sette alla madre Luisa, che vive da sola a Colorno.",
+          "said": "2026-02-08"
+        },
+        {
+          "phrase": "Parla bene il francese, mentre l'inglese lo capisce ma si vergogna a parlarlo.",
+          "said": "2026-04-21"
+        },
+        {
+          "phrase": "Suo figlio Nicolò gioca a pallamano, con le partite di solito la domenica mattina.",
+          "said": "2026-10-18"
+        },
+        {
+          "phrase": "Soffre di vertigini ed evita funivie e seggiovie.",
+          "said": "2026-07-12"
+        },
+        {
+          "phrase": "Legge solo su carta e ama i gialli con la neve e i paesini.",
+          "said": "2026-12-11"
+        },
+        {
+          "phrase": "Il suo anniversario di matrimonio è il 12 settembre, e tende a scordarselo.",
+          "said": "2026-09-13"
+        }
+      ],
+      "over": null,
+      "kind": "somiglia",
+      "why": "Valgono tutti: qui la carta è quella per pagare, nel ricordo è quella dei libri."
+    },
+    {
+      "new": "Quando sente i botti, la sua cagnetta Briciola si rifugia dietro la lavatrice.",
+      "before": [
+        {
+          "phrase": "Non vuole guidare in autostrada di notte perché i fari la abbagliano.",
+          "said": "2026-05-27"
+        },
+        {
+          "phrase": "Fa la spesa grossa al mercato il sabato mattina.",
+          "said": "2026-06-20"
+        },
+        {
+          "phrase": "È fisioterapista e ha uno studio insieme a Fabio Montanari.",
+          "said": "2026-01-15"
+        },
+        {
+          "phrase": "Ha una cagnetta presa al canile, Briciola, terrorizzata dai botti.",
+          "said": "2026-08-16"
+        },
+        {
+          "phrase": "Il martedì e il giovedì mattina nuota e prima delle nove non è raggiungibile.",
+          "said": "2026-09-24"
+        },
+        {
+          "phrase": "I profumi per ambienti le fanno venire il mal di testa.",
+          "said": "2026-12-27"
+        },
+        {
+          "phrase": "Vuole sentire prima la conclusione e solo dopo le spiegazioni.",
+          "said": "2026-04-02"
+        },
+        {
+          "phrase": "Coltiva pomodori, zucchine e insalata in un orto comunale vicino al torrente.",
+          "said": "2026-05-05"
+        }
+      ],
+      "over": null,
+      "kind": "particolare",
+      "why": "Valgono tutti: dice dove si nasconde Briciola, che dei botti ha sempre paura."
+    }
   ]
 }
