@@ -205,12 +205,17 @@ AN_EDITOR = Path(__file__).with_name("an_editor_that_saves.py")
 
 
 def races(
-    root: Path, runs: int, through: Callable[[MemoryFiles], MemoryFiles] | None = None
+    root: Path,
+    runs: int,
+    through: Callable[[MemoryFiles], MemoryFiles] | None = None,
+    *,
+    in_turn: bool = False,
 ) -> list[int]:
     """``runs`` times a save of the person and a correction of ELA at once, **on the same file**:
     the runs in which one of the two is not in the memory at the end. ``through`` is another way of
     writing: with a look and then a rename the same races do lose, and that is how they are known to
-    meet (``docs/milestones/M15.4.md`` §1)."""
+    meet (``docs/milestones/M15.4.md`` §1). ``in_turn``: ELA begins when the person has done, and
+    they cannot meet."""
     lost = []
     world = World(root, through=through)
     ela_s = world.remember("La frase di ELA.")["La frase di ELA."].id
@@ -227,10 +232,12 @@ def races(
             theirs = f"La frase {run} della persona."
             ela_said = f"La frase {run} di ELA."
             person.stdin.write(b".")
+            if in_turn:
+                _saved(person)
             time.sleep((run % 23) * 40e-6)
             world.book.correct(ela_s, ela_said, world.clock.now())
-            assert select.select([person.stdout], [], [], CEILING)[0], "the person never saved"
-            assert person.stdout.read(1) == b".", "the person is not there any more"
+            if not in_turn:
+                _saved(person)
             for _ in range(3):
                 world.later(seconds=2)
             now = world.used()
@@ -244,6 +251,13 @@ def races(
     return lost
 
 
+def _saved(person: subprocess.Popen[bytes]) -> None:
+    """Wait until the person says they did."""
+    assert person.stdout is not None
+    assert select.select([person.stdout], [], [], CEILING)[0], "the person never saved"
+    assert person.stdout.read(1) == b".", "the person is not there any more"
+
+
 def _children() -> set[tuple[str, ...]]:
     """What this process has started and is still there, but for the ``ps`` that says it."""
     table = subprocess.run(
@@ -253,12 +267,22 @@ def _children() -> set[tuple[str, ...]]:
     return {one for one in found if one[0] == str(os.getpid()) and not one[2].endswith("ps")}
 
 
+def _raced(root: Path, most: int, *, in_turn: bool = False) -> None:
+    """The proof: nothing is lost."""
+    assert races(root, most, in_turn=in_turn) == []
+
+
 def test_two_processes_at_once_lose_nothing(tmp_path: Path) -> None:
     """And neither is left behind: a test of the browser on the same worker would find it before it
     begins, and be red for it."""
     before = _children()
-    assert races(tmp_path, 40) == []
+    _raced(tmp_path, 40)
     assert _children() <= before
+
+
+def test_races_in_which_ela_and_the_editor_never_meet_prove_nothing(tmp_path: Path) -> None:
+    with pytest.raises(AssertionError, match="never met"):
+        _raced(tmp_path, 10, in_turn=True)
 
 
 def test_the_real_folder_is_a_memory_files() -> None:
