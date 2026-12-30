@@ -386,6 +386,31 @@ def test_a_meeting_is_counted_in_each_of_its_two_ways(
     assert seen == ways
 
 
+def test_a_meeting_is_counted_once_and_only_on_the_file_of_the_races(tmp_path: Path) -> None:
+    met = Meetings()
+    files = met.watch(DiskMemoryFiles(tmp_path))
+    for name in (GUSTI, "altro.md"):
+        assert files.put(name, b"one")
+        assert files.read(name) == b"one"
+        (tmp_path / name).write_bytes(b"theirs")
+        out = files.exchange(name, b"two", "mark")
+        assert out is not None
+        (tmp_path / out).write_bytes(b"theirs, later")
+        assert files.read(out) == files.read(out) == b"theirs, later"
+        assert (met.came_out, met.came_late, met.times) == (1, 1, 2), name
+
+
+def test_the_races_stop_when_it_is_enough(tmp_path: Path) -> None:
+    asked: list[int] = []
+
+    def enough() -> bool:
+        asked.append(len(asked))
+        return len(asked) == 3
+
+    assert races(tmp_path, MOST, enough=enough) == []
+    assert len(asked) == 3
+
+
 def test_races_in_which_ela_and_the_editor_never_meet_prove_nothing(tmp_path: Path) -> None:
     with pytest.raises(AssertionError, match="never met"):
         _raced(tmp_path, 10, in_turn=True)
