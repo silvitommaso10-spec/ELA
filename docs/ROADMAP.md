@@ -316,6 +316,8 @@ finiscono sul terminale di ELA. **Si ripara lì**, nei primi commit di codice de
 
 ***Annotato il 2026-12-27*** (branch `m9.10-la-ci-in-due-pezzi`): **`M9.10` non è più solo riservata**, ha il suo documento,
 [`M9.10`](milestones/M9.10.md), Proposta. Il suo posto non cambia.
+***Annotato il 2026-12-30*** (decisione 53 dello stesso branch): **`M9.10` è In corso, con le sole sei riparazioni della suite.** I due pezzi e il verdetto aspettano il revisore: dal 29 dicembre il Mac di
+GitHub non decide più il merge.
 
 ***Annotato il 2026-12-27*** (decisioni 192 e 194 dello stesso branch): **`M9.8` passa davanti**, per la regola scritta qui sopra: uno dei suoi test è rosso per l'attesa che eredita. È
 `test_a_browser_ela_did_not_start_is_told_once_too`, in `tests/infrastructure/machine/test_account_window.py`, nel giro 52134186879 della CI, a `3e740c6`, sul job macOS: aspetta 0,2 secondi fissi, e se
@@ -374,7 +376,7 @@ fino ad allora sul PC ELA resta spenta. La rilettura del listino, che l'annotazi
 - `M9.8` — Implementata — Le attese che nessun elenco conosceva
 - `M9.8b` — Implementata — Un segnale che arriva un istante prima del sonno si perde
 - `M9.9` — Implementata — Il log dei lanci: un lancio del browser che non arriva dice dove si è fermato
-- `M9.10` — Proposta — La CI in due pezzi
+- `M9.10` — In corso — La CI in due pezzi
 - `M9.11` — riservata — ELA che si spegne mentre lancia un programma può non finire di chiudersi
 - `M9.12` — Proposta — La regola delle attese nuove, le letture dell'uscita, e il costo dei test di M13.9
 - `M10.3b` — Implementata — Una riga che `ela init` scrive, tolto il `#`, ferma l'avvio
