@@ -9,7 +9,9 @@ Two things happen here, and only here:
   are worth trying again — not the ``429`` of the tier's spend cap, which holds until the month
   turns. A timeout, a dropped connection, any other ``5xx`` and an answer that cannot be
   read may come after the work was done and paid: nobody knows, so they are not tried again —
-  one unknown outcome is not paid twice (ADR 0021 §2, a level further down). An answer that is not
+  one unknown outcome is not paid twice (ADR 0021 §2, a level further down). **A connection that
+  was never made is neither**: nothing left this machine, and it cost nothing (M14.1d, ADR 0091
+  §11). An answer that is not
   an answer is neither: a 409 or a 422 is the API turning a request down, an unreadable body is
   the channel breaking, and the two get different codes so that a serialisation bug never reads
   as "your request was rejected" (review of M7.1).
@@ -25,6 +27,7 @@ from dataclasses import dataclass
 from typing import Final
 
 import anthropic
+import httpx2
 
 from ela.ports import (
     PROVIDER_AUTHENTICATION_ERROR,
@@ -53,6 +56,13 @@ RATE_LIMIT_STATUS: Final = 429
 OVERLOADED_STATUS: Final = 529
 BAD_REQUEST_STATUS: Final = 400
 NOT_FOUND_STATUS: Final = 404
+
+NEVER_CONNECTED: Final = (httpx2.ConnectError, httpx2.ConnectTimeout)
+"""What the transport says of a connection it could not make — the name, the route, the refusal,
+the TLS, or the time for them ran out —: no byte of the request left (M14.1d, ADR 0091 §11).
+
+``httpx2`` is the transport of the SDK, and comes with it: the SDK's own exceptions do not tell a
+connection never made from one that broke, and chain what the transport raised."""
 
 ORGANIZATION_LIMIT_PREFIX: Final = "You have reached your specified API usage limits"
 """How the API begins the ``400`` of an organization that reached the monthly spend limit somebody
@@ -105,6 +115,9 @@ class Failure:
     unrun: bool = False
     """The API turned the request down before running it: it cost nothing, and trying again does
     not pay twice. ``False`` where nobody knows — the safe answer (§33; M14.1, ADR 0057)."""
+    unconnected: bool = False
+    """This try never left: its connection was not made, and it cost nothing. It is not tried again
+    — a network that is not there is waited for by whoever asked (M14.1d, ADR 0091 §11)."""
 
 
 class UnsupportedRequestError(Exception):
@@ -215,11 +228,20 @@ def _status_failure(exc: anthropic.APIStatusError) -> Failure:
 
 def classify(exc: anthropic.APIError) -> Failure:
     """Which failure this exception is: retryable by nature for 429, 5xx and transport; unrun —
-    turned down before anything ran — for a ``4xx`` and the ``529``."""
+    turned down before anything ran — for a ``4xx`` and the ``529``; unconnected when the SDK chains
+    one of :data:`NEVER_CONNECTED`."""
+    never = isinstance(exc.__cause__, NEVER_CONNECTED)
     if isinstance(exc, anthropic.APITimeoutError):
-        return Failure(PROVIDER_TIMEOUT, "the call did not answer in time", retryable=True)
+        return Failure(
+            PROVIDER_TIMEOUT, "the call did not answer in time", retryable=True, unconnected=never
+        )
     if isinstance(exc, anthropic.APIConnectionError):
-        return Failure(PROVIDER_UNREACHABLE, "the provider could not be reached", retryable=True)
+        return Failure(
+            PROVIDER_UNREACHABLE,
+            "the provider could not be reached",
+            retryable=True,
+            unconnected=never,
+        )
     if isinstance(exc, anthropic.APIStatusError):
         return _status_failure(exc)
     return Failure(

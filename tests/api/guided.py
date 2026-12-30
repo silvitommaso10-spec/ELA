@@ -17,7 +17,7 @@ from __future__ import annotations
 
 import asyncio
 import json
-from collections.abc import AsyncIterator, Awaitable, Callable
+from collections.abc import AsyncIterator, Awaitable, Callable, Sequence
 from contextlib import asynccontextmanager
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -160,7 +160,52 @@ def body_of(plan: SessionPlan, **update: Any) -> dict[str, Any]:
     }
 
 
+CLAUDE_CODE_BETAS: Final = (
+    "interleaved-thinking-2025-05-14,context-management-2025-06-27,claude-code-20250219,"
+    "per-turn-control-2026-07-01,thinking-token-count-2026-05-13,effort-2025-11-24,"
+    "thinking-display-updates-2026-08-18"
+)
+"""The ``anthropic-beta`` of Claude Code 2.1.358, as the probe of 2026-12-29 read it."""
+
+
+def known_body(plan: SessionPlan, **update: Any) -> dict[str, Any]:
+    """The same call with **every key Claude Code 2.1.358 writes** (M14.1d): a form ELA counts,
+    where :func:`body_of` — tools without a word — is one it does not, and weighs on the window."""
+    return {
+        **body_of(plan),
+        "tools": [
+            {
+                "name": f"mcp__ela__{tool.name}",
+                "description": tool.description,
+                "input_schema": dict(tool.schema),
+            }
+            for tool in plan.tools
+        ],
+        "metadata": {"user_id": "u"},
+        "output_config": {"effort": "medium"},
+        "thinking": {"type": "adaptive", "display": "updates"},
+        "context_management": {"edits": [{"type": "clear_thinking_20251015", "keep": "all"}]},
+        **update,
+    }
+
+
 Step = Callable[["Script", SessionPlan, SessionHost], Awaitable[None]]
+
+
+def known_call(**update: Any) -> Step:
+    """A call to the gateway as Claude Code makes it: its body, its betas, the session's token."""
+
+    async def step(script: Script, plan: SessionPlan, host: SessionHost) -> None:
+        response = await script.http(plan).post(
+            "/v1/messages?beta=true",
+            content=json.dumps(
+                known_body(plan, **update), ensure_ascii=False, separators=(",", ":")
+            ).encode(),
+            headers={"x-api-key": plan.token, "anthropic-beta": CLAUDE_CODE_BETAS},
+        )
+        script.answered.append((response.status_code, response.content))
+
+    return step
 
 
 def call(**update: Any) -> Step:
@@ -255,10 +300,13 @@ async def guided(
     session: FakeAgentSession | None = None,
     accounts: FakeAccountBrowser | None = None,
     vault: FakeVault | None = None,
+    answers: Sequence[Any] = (),
     **declared: str,
 ) -> AsyncIterator[Guided]:
+    """``answers`` are the provider's, to the calls of ``model.complete``: a session's go through
+    the gateway, and ``Anthropic`` answers them."""
     anthropic = Anthropic()
-    client = FakeAnthropic()
+    client = FakeAnthropic(*answers)
     agents = FakeAgentSession(script) if session is None else session
 
     def provider(

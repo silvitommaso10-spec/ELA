@@ -45,7 +45,6 @@ from ela.domain import (
     ProviderRequest,
     ProviderRequestId,
     ProviderResult,
-    WorstCase,
 )
 from ela.ports import (
     ENVELOPE,
@@ -63,6 +62,7 @@ from ela.ports import (
     RoutingError,
     StopPoint,
     TaskStop,
+    WorstCases,
 )
 from ela.tools.base import ARGUMENTS_INVALID, Outcome, Tool
 
@@ -229,7 +229,7 @@ class ModelCompleteTool(Tool):
         answered = await provider.complete(request)
         return self._outcome(answered, route)
 
-    async def worst_case(self, arguments: JsonMapping) -> WorstCase | ErrorMetadata:
+    async def worst_case(self, arguments: JsonMapping) -> WorstCases | ErrorMetadata:
         """The most this call can cost: the steps of :meth:`_run` up to the network, then the
         provider's bound instead of its answer (M14.1, ADR 0057).
 

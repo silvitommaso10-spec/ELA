@@ -24,6 +24,12 @@ an organization sets — the second cap — it says only that the answer states 
 the second cap can be reached with ELA in order: :meth:`SpendingGate.counted` puts what ELA counted
 beside the provider's refusal. A call counts in the month of its ``STARTED``.
 
+**The gate also chooses what a call is weighed on** (M14.1d, ADR 0091). A tool that spends says two
+worst cases — on what the call carries, and on the window of its model —, and the gate reserves the
+first until a call is billed for more input than was counted: from then on **every call is weighed
+on its window**, because the formula is one. The fact is in the rows, like the ledger: read once at
+the start, from :data:`~ela.ports.COUNTED_SINCE`, and then from each outcome before it is written.
+
 The cap is one line of the Core's ``.env``, :data:`CAP_VARIABLE`, in dollars like the price list
 and the console. Without it no call that spends goes out (decision B), and every refusal names
 the line. A "yes" does not raise it: only the person who wrote it does, by changing it (G).
@@ -33,7 +39,7 @@ from __future__ import annotations
 
 from collections.abc import Iterable
 from dataclasses import dataclass, field
-from datetime import UTC, datetime
+from datetime import UTC, datetime, time
 from decimal import Decimal
 from enum import StrEnum
 from typing import Final
@@ -51,16 +57,19 @@ from ela.domain import (
     WorstCase,
 )
 from ela.ports import (
+    COUNTED_SINCE,
     GUIDED_CACHE,
     GUIDED_COST,
     GUIDED_MAX_TOKENS,
     GUIDED_MODEL_CHANGED,
     GUIDED_TOOLS_CHANGED,
     GUIDED_UNCHECKED,
+    INPUT_MINUS_WEIGHED_MAX,
     PROVIDER_SPEND_LIMIT,
     STARTED_ID,
     CallRequest,
     ExecutionResultStore,
+    WorstCases,
 )
 
 __all__ = [
@@ -71,6 +80,7 @@ __all__ = [
     "Cleared",
     "Foresight",
     "Month",
+    "Overrun",
     "Refusal",
     "SessionBudget",
     "SettledCall",
@@ -82,6 +92,7 @@ __all__ = [
     "judge",
     "ledger",
     "month_of",
+    "overrun_of",
     "reservation_of",
     "worst_said",
 ]
@@ -127,6 +138,15 @@ def month_of(instant: datetime) -> Month:
     return Month(since, until)
 
 
+def _closings(rows: Iterable[ExecutionResult]) -> dict[object, ExecutionResult]:
+    """The outcome that closes each reservation of ``rows``, by the id of its ``STARTED`` record."""
+    return {
+        row.metadata[STARTED_ID]: row
+        for row in rows
+        if row.status is not ExecutionStatus.STARTED and STARTED_ID in row.metadata
+    }
+
+
 def ledger(rows: Iterable[ExecutionResult]) -> Ledger:
     """What the month spent and what it holds reserved, from the rows and nothing else.
 
@@ -135,11 +155,7 @@ def ledger(rows: Iterable[ExecutionResult]) -> Ledger:
     reserved nothing and is not counted; an outcome that names no reservation is not either.
     """
     held = list(rows)
-    closing = {
-        row.metadata[STARTED_ID]: row
-        for row in held
-        if row.status is not ExecutionStatus.STARTED and STARTED_ID in row.metadata
-    }
+    closing = _closings(held)
     spent = reserved = Decimal(0)
     unclosed = unknown = 0
     for row in held:
@@ -160,13 +176,59 @@ def ledger(rows: Iterable[ExecutionResult]) -> Ledger:
     return Ledger(spent=spent, reserved=reserved, open=unclosed, unknown=unknown)
 
 
+@dataclass(frozen=True, slots=True, order=True)
+class Overrun:
+    """A call that was billed for more input than it was weighed with (M14.1d, ADR 0091): when, on
+    which model, and by how many tokens. The counted limit was false."""
+
+    at: datetime
+    model: str
+    tokens: int
+
+
+def overrun_of(started: ExecutionResult | None, outcome: ExecutionResult) -> Overrun | None:
+    """What ``outcome`` says against the limit ``started`` reserved, or ``None``.
+
+    The input as it was billed — what the cache read included — against the one of the ``STARTED``
+    record. **Of a session, never its sum**: the record holds the input of one call, and the most
+    its calls were over their own is a number of its result. A record of before
+    :data:`~ela.ports.COUNTED_SINCE`, and one that reserved nothing, say nothing.
+    """
+    if (
+        started is None
+        or started.worst_case is None
+        or started.created_at < datetime.combine(COUNTED_SINCE, time(), UTC)
+    ):
+        return None
+    worst, usage = started.worst_case, outcome.usage
+    if worst.per_call:
+        over = outcome.output.get(INPUT_MINUS_WEIGHED_MAX)
+    elif usage is not None and usage.sent:
+        over = _billed(usage) - worst.input_tokens
+    else:
+        over = None
+    if type(over) is not int or over <= 0:
+        return None
+    return Overrun(at=outcome.created_at, model=worst.model, tokens=over)
+
+
+def _billed(usage: ProviderUsage) -> int:
+    """Every token of the prompt: the provider reports what it read from the cache apart."""
+    return usage.input_tokens + (usage.cached_input_tokens or 0)
+
+
 def worst_said(worst: WorstCase) -> str:
-    """A worst case in one line, as a question shows it: the amount, the model, the tokens."""
+    """A worst case in one line, as a question shows it: the amount, the model, the tokens — and of
+    a session what it can cost **in all**, and what keeps it there (M14.1d, ADR 0091)."""
     amount = f"{dollars(worst.amount)} {CURRENCY}"
-    each = " per call" if worst.per_call else ""
+    if worst.per_call:
+        return (
+            f"{amount} for the whole session, {worst.model}, up to {worst.output_tokens} tokens "
+            "out per call; a call leaves only if the most it can cost fits in what is left"
+        )
     return (
         f"{amount}, {worst.model}, up to {worst.input_tokens} tokens in and "
-        f"{worst.output_tokens} out{each}"
+        f"{worst.output_tokens} out"
     )
 
 
@@ -272,14 +334,71 @@ class SpendingGate:
     def __init__(self, results: ExecutionResultStore, cap: Decimal | None) -> None:
         self._results = results
         self._cap = cap
+        self._read = False
+        self._overrun: Overrun | None = None
 
     @property
     def cap(self) -> Decimal | None:
         """The cap of the Core's ``.env``, or ``None``: no call that spends goes out."""
         return self._cap
 
-    async def counted(self, outcome: ExecutionResult, now: datetime) -> ExecutionResult:
+    @property
+    def overrun(self) -> Overrun | None:
+        """The first call, by the clock of its outcome, that passed its counted limit since
+        :data:`~ela.ports.COUNTED_SINCE`, or ``None`` (M14.1d, ADR 0091)."""
+        return self._overrun
+
+    @property
+    def window_said(self) -> str | None:
+        """Why every call is weighed on its window, in a sentence; ``None`` when none is."""
+        found = self._overrun
+        if found is None:
+            return None
+        return (
+            f"since {found.at.isoformat()} every call is weighed on the whole window of its model, "
+            f"because a call to {found.model} took {found.tokens} input tokens more than its "
+            "counted limit (ela spend)"
+        )
+
+    async def at_start(self, now: datetime) -> None:
+        """Read what the rows say of the counted limit, month by month from
+        :data:`~ela.ports.COUNTED_SINCE` to ``now`` (M14.1d, ADR 0091): once, at the start-up, so
+        that a reservation does not cost more with the years. Until it is done the gate reserves
+        the window (§33)."""
+        month = month_of(datetime.combine(COUNTED_SINCE, time(), UTC))
+        while month.since <= now:
+            rows = await self._results.spending(month.since, month.until)
+            closing = _closings(rows)
+            for row in rows:
+                outcome = closing.get(str(row.id))
+                if outcome is not None:
+                    self._judged(row, outcome)
+            month = month_of(month.until)
+        self._read = True
+
+    def _judged(self, started: ExecutionResult | None, outcome: ExecutionResult) -> None:
+        """Keep the earliest overrun, so that a gate that watched the outcomes arrive and one that
+        reads the same rows after a restart say the same."""
+        found = overrun_of(started, outcome)
+        if found is not None:
+            self._overrun = found if self._overrun is None else min(self._overrun, found)
+
+    def choose(self, worst: WorstCases, *, over: bool = False) -> WorstCase:
+        """The worst case a call is reserved with: the counted one — or the window's, when a call
+        has passed its counted limit, when nobody has read yet whether one has, and when ``over``
+        says that a call of the same session just did (M14.1d, ADR 0091)."""
+        if over or not self._read or self._overrun is not None:
+            return worst.window
+        return worst.counted
+
+    async def counted(
+        self, outcome: ExecutionResult, now: datetime, started: ExecutionResult | None
+    ) -> ExecutionResult:
         """``outcome``, and if a provider's spend limit stopped it, how much ELA counted beside it.
+
+        **Before it is written, the input it was billed for is held against the one** ``started``
+        **reserved** (M14.1d, ADR 0091): the one place every outcome of a call that spends passes,
+        on the Core and from a node.
 
         The provider's month need not be ELA's (review of ``be7f131``): its limit can be reached
         with ELA in order with its own cap, so the adapter's reason says only which limit, and the
@@ -287,6 +406,7 @@ class SpendingGate:
         which closes its own reservation. The causes are for the guide (§23). Every other outcome
         is returned as it is.
         """
+        self._judged(started, outcome)
         error = outcome.error
         if error is None or error.code != PROVIDER_SPEND_LIMIT:
             return outcome
@@ -309,24 +429,30 @@ class SpendingGate:
         month = month_of(now)
         return month, ledger(await self._results.spending(month.since, month.until))
 
-    async def foresee(self, worst: WorstCase | ErrorMetadata, now: datetime) -> Refusal | Foresight:
+    def _bound(self, worst: WorstCases | ErrorMetadata) -> WorstCase | ErrorMetadata:
+        return worst if isinstance(worst, ErrorMetadata) else self.choose(worst)
+
+    async def foresee(
+        self, worst: WorstCases | ErrorMetadata, now: datetime
+    ) -> Refusal | Foresight:
         """Would this call fit **now**? Read-only: what a question shows before anybody answers
         it, and the denial of a question a "yes" could not make pass (review decision 7)."""
         month, held = await self.ledger(now)
-        judged = judge(cap=self._cap, worst=worst, month=month, held=held)
+        judged = judge(cap=self._cap, worst=self._bound(worst), month=month, held=held)
         if isinstance(judged, Refusal):
             return judged
         left = judged.cap - held.spent - held.reserved
         return Foresight(worst=judged.worst, left=left, cap=judged.cap, month=month)
 
     async def reserve(
-        self, record: ExecutionResult, worst: WorstCase | ErrorMetadata
-    ) -> Refusal | None:
-        """Write ``record`` — a ``STARTED`` record — with ``worst`` as its reservation, if the
-        month admits it; otherwise write nothing and say why. The check is one operation with the
-        read (:meth:`~ela.ports.ExecutionResultStore.reserve`)."""
+        self, record: ExecutionResult, worst: WorstCases | ErrorMetadata
+    ) -> Refusal | ExecutionResult:
+        """Write ``record`` — a ``STARTED`` record — with the worst case the gate chooses as its
+        reservation, if the month admits it, and hand back **what was written**; otherwise write
+        nothing and say why. The check is one operation with the read
+        (:meth:`~ela.ports.ExecutionResultStore.reserve`)."""
         month = month_of(record.created_at)
-        judged = judge(cap=self._cap, worst=worst, month=month)
+        judged = judge(cap=self._cap, worst=self._bound(worst), month=month)
         if isinstance(judged, Refusal):
             return judged
         seen: list[Ledger] = []
@@ -337,7 +463,7 @@ class SpendingGate:
 
         reserved = record.model_copy(update={"worst_case": judged.worst})
         if await self._results.reserve(reserved, month.since, month.until, admits):
-            return None
+            return reserved
         return crossed(judged, month, seen[-1])
 
     async def reservation(self, task_id: TaskId, step_id: StepId) -> Reservation | None:
@@ -413,6 +539,12 @@ class SettledCall:
     request_bytes: int
     cost: Decimal | None
     worst: Decimal
+    written: int
+    """What it may have written (M14.1d, ADR 0091): its output, or its ``max_tokens`` when nobody
+    knows how it ended."""
+    minus_weighed: int | None
+    """The input it was billed for minus the one it was weighed with; ``None`` when it was not
+    billed, or nobody knows."""
 
     @property
     def counted(self) -> Decimal:
@@ -425,7 +557,8 @@ class SessionBudget:
 
     A call goes out only if ``spent + in flight + its worst case <= the reservation``, with the
     worst case of ADR 0057 §2 **on the model and the** ``max_tokens`` **of the request itself**,
-    which whoever holds the price list hands to :meth:`admit`. In memory: the reservation is
+    which whoever holds the price list hands to :meth:`admit` — on what its body carries, since
+    M14.1d (ADR 0091), with :attr:`spoken` beside it. In memory: the reservation is
     already in the month's ledger, and a crash leaves the ``STARTED`` record open at its worst
     case, which is ADR 0057 §4. The checks are pure, and their order is the order of what is wrong
     — the start not checked, the tools, the model, the budget of output, the cache, the money.
@@ -447,6 +580,28 @@ class SessionBudget:
     def flying(self) -> Decimal:
         return sum((admission.worst for admission in self.in_flight.values()), Decimal(0))
 
+    @property
+    def spoken(self) -> int:
+        """The output of every call the session has made so far (M14.1d, ADR 0091): the thinking
+        among it comes back with the next one as a summary and is billed at its full length, which
+        no byte of the body limits. A call in flight may write all its ``max_tokens``."""
+        flying = sum(admission.max_tokens for admission in self.in_flight.values())
+        return flying + sum(call.written for call in self.settled)
+
+    @property
+    def input_minus_weighed_max(self) -> int | None:
+        """The most, over the calls, of the input billed minus the input weighed; ``None`` with no
+        call billed (M14.1d, ADR 0091)."""
+        known = [call.minus_weighed for call in self.settled if call.minus_weighed is not None]
+        return max(known) if known else None
+
+    @property
+    def over(self) -> bool:
+        """Whether a call of the session passed its counted limit: from there the others are
+        weighed on the window, before the row that tells the gate is written."""
+        most = self.input_minus_weighed_max
+        return most is not None and most > 0
+
     def start(self, tools: Iterable[str]) -> BudgetRefusal | None:
         """The tools the session's start lists, checked before any call (decision 22)."""
         refused = self._tools(tools, "the start of the session")
@@ -464,9 +619,9 @@ class SessionBudget:
             )
         return None
 
-    def admit(self, request: CallRequest, worst: Decimal | None) -> Admission | BudgetRefusal:
+    def admit(self, request: CallRequest, worst: WorstCase | None) -> Admission | BudgetRefusal:
         """An :class:`~ela.domain.Admission` for this call, or why it does not go out. ``worst`` is
-        the worst case of one call to the reservation's model with the request's ``max_tokens`` —
+        the worst case of this call to the reservation's model with the request's ``max_tokens`` —
         ``None`` when the request has no ``max_tokens`` to work it out with, refused as its
         ``max_tokens``. The reservation's model always has a price (M14.1c, ADR 0077)."""
         if not self.checked:
@@ -500,11 +655,11 @@ class SessionBudget:
                 BudgetCode.CACHE,
                 "the call asks for the cache, whose writes the worst case does not price",
             )
-        if self.spent + self.flying + worst > self.reservation.amount:
+        if self.spent + self.flying + worst.amount > self.reservation.amount:
             return BudgetRefusal(
                 BudgetCode.COST,
                 f"the call does not fit: spent {dollars(self.spent)} + in flight "
-                f"{dollars(self.flying)} + its worst case {dollars(worst)} > the session's "
+                f"{dollars(self.flying)} + its worst case {dollars(worst.amount)} > the session's "
                 f"{dollars(self.reservation.amount)} {CURRENCY}",
             )
         self.calls += 1
@@ -513,7 +668,8 @@ class SessionBudget:
             call=self.calls,
             model=self.reservation.model,
             max_tokens=max_tokens,
-            worst=worst,
+            worst=worst.amount,
+            input_tokens=worst.input_tokens,
             request_bytes=request.request_bytes,
         )
         self.in_flight[admission.call] = admission
@@ -529,15 +685,19 @@ class SessionBudget:
             cost: Decimal | None = Decimal(0)
         else:
             cost = None if usage is None else usage.cost
+        billed = 0 if usage is None or not usage.sent else _billed(usage)
+        output = 0 if usage is None else usage.output_tokens
         self.settled.append(
             SettledCall(
                 call=admission.call,
                 model=admission.model,
                 input_tokens=0 if usage is None else usage.input_tokens,
-                output_tokens=0 if usage is None else usage.output_tokens,
+                output_tokens=output,
                 request_bytes=admission.request_bytes,
                 cost=cost,
                 worst=admission.worst,
+                written=admission.max_tokens if cost is None else output,
+                minus_weighed=billed - admission.input_tokens if billed else None,
             )
         )
 

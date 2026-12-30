@@ -46,6 +46,7 @@ from ela.domain import (
     TaskPlan,
     TaskState,
     TaskStep,
+    WorstCase,
 )
 from ela.executive.planner import planning_id
 from ela.executive.runner import TaskRunner
@@ -62,6 +63,7 @@ from ela.ports import (
     LOGIN_FORM_NOT_FOUND,
     NO_LOGIN_FORM,
     AuditLog,
+    CallRequest,
     CapabilityRegistryPort,
     ExecutionResultStore,
     Forwarded,
@@ -73,6 +75,7 @@ from ela.ports import (
     SessionTally,
     TaskRepository,
     VerifierRegistryPort,
+    WorstCases,
 )
 from ela.tasks.engine import TERMINAL_STATES, TaskEngine, child_id
 
@@ -283,6 +286,7 @@ class SessionRoom:
             calls=len(budget.settled),
             unknown=budget.unknown,
             input_minus_bytes_max=budget.input_minus_bytes_max,
+            input_minus_weighed_max=budget.input_minus_weighed_max,
             looks=live.looks,
             refused=live.refused,
             acts=live.acts,
@@ -335,13 +339,7 @@ class SessionRoom:
         with contextlib.suppress(TimeoutError):
             await asyncio.wait_for(live.checked.wait(), START_WAIT_SECONDS)
         request = await self._gateway.read(body)
-        tokens = request.max_tokens
-        worst = (
-            await self._gateway.worst(live.budget.reservation.model, tokens)
-            if tokens is not None and tokens >= 1
-            else None
-        )
-        admitted = live.budget.admit(request, worst)
+        admitted = live.budget.admit(request, await self._weighed(live, request, body, beta))
         if isinstance(admitted, BudgetRefusal):
             error = _error(admitted)
             await self.halt(session, error)
@@ -353,6 +351,23 @@ class SessionRoom:
             chunks=self._settled(live, admitted, forwarded),
             usage=forwarded.usage,
         )
+
+    async def _weighed(
+        self, live: _Live, request: CallRequest, body: bytes, beta: str | None
+    ) -> WorstCase | None:
+        """The worst case of one call of ``live``, on the body it wrote (M14.1d, ADR 0091), or
+        ``None`` with no ``max_tokens`` to work it out with. The gate chooses, and a session that
+        has a call over its counted limit is weighed on the window from there."""
+        budget, tokens = live.budget, request.max_tokens
+        if tokens is None or tokens < 1:
+            return None
+        worst = await self._gateway.worst(
+            budget.reservation.model, tokens, body=body, beta=beta, spoken=budget.spoken
+        )
+        return self._spending.choose(worst, over=budget.over)
+
+    async def chosen(self, worst: WorstCases) -> tuple[WorstCase, str | None]:
+        return self._spending.choose(worst), self._spending.window_said
 
     @staticmethod
     async def _settled(

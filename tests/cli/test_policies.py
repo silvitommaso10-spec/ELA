@@ -114,7 +114,8 @@ async def test_out_of_a_terminal_and_without_confirm_it_shows_and_does_not_creat
     # The sites are arguments, shown as every list of arguments is: borders visible (M13.2 dec. 12).
     assert '["www.youtube.com", "httpbin.org"]' in out
     assert HAIKU_5_5 in out
-    assert "0.516384 USD" in out
+    assert "leaves only if the most it can cost" in " ".join(out.split())
+    assert "one call" not in out
     assert "not created" in out and "--confirm" in out
     assert listed == []
 
@@ -162,7 +163,7 @@ async def test_a_refusal_is_a_failure_with_the_reason(
         )
         cheap = await invoke(
             runner,
-            *[a if a != f"max_cost_usd={MAX_COST}" else "max_cost_usd=0.05" for a in CREATE],
+            *[a if a != f"max_cost_usd={MAX_COST}" else "max_cost_usd=0.004" for a in CREATE],
             "--confirm",
         )
 
@@ -260,7 +261,6 @@ MARKED: dict[str, Any] = {
     "on_the_core": "CORE-9",
     "model": "MODEL-10",
     "sends": "SENDS-11",
-    "one_call": "ONE-CALL-12",
     "cost": "COST-13",
     "never": ["NEVER-14", "NEVER-15"],
 }
@@ -285,7 +285,6 @@ SHOWN: dict[str, tuple[str, ...]] = {
     "on_the_core": ("CORE-9",),
     "model": ("MODEL-10",),
     "sends": ("SENDS-11",),
-    "one_call": ("ONE-CALL-12",),
     "cost": ("COST-13",),
     "never": ("NEVER-14", "NEVER-15"),
 }

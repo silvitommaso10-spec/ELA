@@ -1421,13 +1421,8 @@ class Executor:
         result = await self._run_here(
             tool, decision, arguments, device_id, spent, record, stop, named
         )
-        if result is None:
-            refused = ErrorMetadata(
-                code=TOOL_REFUSED,
-                message=f"{tool.name} refused the decision {decision.id}",
-                tool_name=tool.name,
-            )
-            return await self._fail(task, graph, decision, authorization, refused)
+        if isinstance(result, ErrorMetadata):
+            return await self._fail(task, graph, decision, authorization, result)
         return await self._settled(
             task,
             graph,
@@ -1448,11 +1443,14 @@ class Executor:
         record: ExecutionResult | None,
         stop: StopOfTask,
         named: JsonMapping | None = None,
-    ) -> ExecutionResult | None:
+    ) -> ExecutionResult | ErrorMetadata:
         """The tool on this machine and its result stored: the span :meth:`running_here` counts.
 
-        ``None`` when the tool refused the decision, and nothing is stored then. The result of a
-        tool with a point says whether the tool passed it (:data:`POINT`, M6.3c).
+        The error of the step when the tool refused the decision, and no result then: nothing ran.
+        **For a call that spends its reservation is closed first** (:func:`_never_left`; M14.1d, ADR
+        0091): a step that has failed is never walked again, so the other order would leave the
+        month holding what never left. The result of a tool with a point says whether the tool
+        passed it (:data:`POINT`, M6.3c).
         """
         self._running_here += 1
         try:
@@ -1461,7 +1459,17 @@ class Executor:
                 tool, decision, arguments, stop, spends=spends, named=named
             )
             if produced is None:
-                return None
+                refused = _refusal(tool, decision, "the Core's clock")
+                if record is not None and spends:
+                    await self._results.add(
+                        _never_left(
+                            record,
+                            refused,
+                            id=ExecutionId(self._ids.new_uuid()),
+                            now=self._clock.now(),
+                        )
+                    )
+                return refused
             produced = _as_text(_counted(tool, produced), tool)
             metadata = dict(produced.metadata)
             if record is not None:
@@ -1477,8 +1485,9 @@ class Executor:
                     "metadata": metadata,
                 }
             )
-            # A provider's spend limit that stopped the call: what ELA counted, beside the fact.
-            result = await self._spending.counted(result, self._clock.now())
+            # A provider's spend limit that stopped the call: what ELA counted, beside the fact. And
+            # the input the call was billed for, against the one it reserved (M14.1d, ADR 0091).
+            result = await self._spending.counted(result, self._clock.now(), record)
             await self._results.add(result)
             return result
         finally:
@@ -1596,7 +1605,8 @@ class Executor:
         goes in the store first and the assignment is marked after, so *delivered implies the
         outcome is stored, or the step is already closed*; for a refusal the step is failed first
         and then marked. The reverse would leave a refusal a resume could not tell from an
-        interruption.
+        interruption. And before the step fails, the row that closes the reservation of a call that
+        spends (M14.1d, ADR 0091).
         """
         check_envelope(envelope)
         now = self._clock.now()
@@ -1649,11 +1659,9 @@ class Executor:
         if envelope.form is Delivery.REFUSED:
             return await self._refused_there(task, graph, ready, assignment, digest, now)
         started, _ = await self._stored(assignment.task_id, assignment.step_id)
-        result = _as_text(
-            self._minted(assignment, ready.tool, envelope, now, started[0] if started else None),
-            ready.tool,
-        )
-        result = await self._spending.counted(result, now)
+        record = started[0] if started else None
+        result = _as_text(self._minted(assignment, ready.tool, envelope, now, record), ready.tool)
+        result = await self._spending.counted(result, now, record)
         fresh = await self._stored_once(result)
         marked = await self._assignments.deliver(assignment_id, device_id, digest=digest, now=now)
         if not fresh:  # window A8: the row was already there, so the writes after it may be missing
@@ -1995,13 +2003,22 @@ class Executor:
         digest: str,
         now: datetime,
     ) -> Delivered:
-        """The tool refused the decision on the node: the step fails as it fails here (row 16)."""
-        refused = ErrorMetadata(
-            code=TOOL_REFUSED,
-            message=f"{ready.tool.name} refused the decision {assignment.decision.id}",
-            tool_name=ready.tool.name,
+        """The tool refused the decision on the node: the step fails as it fails here (row 16) —
+        and, as here, the row that closes the reservation of a call that spends comes first, with
+        the deterministic id of a delivery: an envelope that comes twice writes it once (M14.1d,
+        ADR 0091). The node says no reason, and the Core knows it: only a decision that expired is
+        refused there (:func:`~ela.tools.base.check_decision`)."""
+        refused = _refusal(
+            ready.tool,
+            assignment.decision,
+            f"the clock of node {assignment.device_id}",
             device_id=assignment.device_id,
         )
+        started, _ = await self._stored(assignment.task_id, assignment.step_id)
+        if started and started[0].worst_case is not None:
+            await self._stored_once(
+                _never_left(started[0], refused, id=_delivered_id(assignment), now=now)
+            )
         moved = await self._engine.fail_step(
             task.id, assignment.step_id, refused, stopped_if_ended=NOT_ACTED_REASON
         )
@@ -2103,7 +2120,7 @@ class Executor:
         if envelope.verdict is not None:
             metadata[VERDICT] = envelope.verdict.as_json()
         return ExecutionResult(
-            id=ExecutionId(uuid5(DELIVERY_NAMESPACE, str(assignment.id))),
+            id=_delivered_id(assignment),
             created_at=now,
             capability_id=assignment.decision.capability_id,
             status=status,
@@ -2283,9 +2300,16 @@ class Executor:
         result: ExecutionResult,
     ) -> Execution:
         """Continue from the first write the crash skipped: the audit of the run, the
-        verification, the closing of the step. No Guardian, no grant, no tool."""
+        verification, the closing of the step. No Guardian, no grant, no tool.
+
+        **The row of a refusal is no run** (M14.1d, ADR 0091): the tool did not start, so the step
+        closes with ``tool.refused`` and no ``TOOL_EXECUTED`` is written for it, as before the
+        crash."""
         events = await self._audit.read(task_id=task.id)
-        if _event_about(events, AuditEventType.TOOL_EXECUTED, result.id) is None:
+        if (
+            not _is_a_refusal(result)
+            and _event_about(events, AuditEventType.TOOL_EXECUTED, result.id) is None
+        ):
             uses = (
                 None
                 if result.authorization_id is None
@@ -2917,10 +2941,7 @@ class Executor:
         if worst is None:
             await self._results.add(record)
             return record
-        refused = await self._spending.reserve(record, worst)
-        if refused is not None:
-            return refused
-        return record.model_copy(update={"worst_case": worst})
+        return await self._spending.reserve(record, worst)
 
     async def _denied_by_cap(
         self,
@@ -3420,6 +3441,66 @@ def _counted(tool: ToolPort, result: ExecutionResult) -> ExecutionResult:
             }
         )
     return result
+
+
+def _refusal(
+    tool: ToolPort,
+    decision: PermissionDecision,
+    clock: str,
+    *,
+    device_id: DeviceId | None = None,
+) -> ErrorMetadata:
+    """Why the step of a call the tool refused fails, in the words of whoever reads it (M14.1d, ADR
+    0091): the permission had an end, and by the clock that counts it had passed — which clock,
+    because a node's may run ahead (ADR 0048 §14). A tool refuses for nothing else that can reach
+    it: the other two reasons of :func:`~ela.tools.base.check_decision` are the caller's bugs."""
+    until = "no end" if decision.expires_at is None else decision.expires_at.isoformat()
+    return ErrorMetadata(
+        code=TOOL_REFUSED,
+        message=(
+            f"the permission for this call, good until {until}, had expired by {clock} before "
+            f"{tool.name} started: nothing was done"
+        ),
+        tool_name=tool.name,
+        device_id=device_id,
+    )
+
+
+def _never_left(
+    record: ExecutionResult, refused: ErrorMetadata, *, id: ExecutionId, now: datetime
+) -> ExecutionResult:
+    """The row that closes the reservation of ``record`` for a call the tool refused (M14.1d, ADR
+    0091): the form of a stop before the point (ADR 0054 §4), because the outcome is known —
+    nothing was sent — and a reservation nobody closes is held until the month turns."""
+    return ExecutionResult(
+        id=id,
+        created_at=now,
+        capability_id=record.capability_id,
+        status=ExecutionStatus.CANCELLED,
+        task_id=record.task_id,
+        step_id=record.step_id,
+        tool_name=record.tool_name,
+        device_id=record.device_id,
+        decision_id=record.decision_id,
+        authorization_id=record.authorization_id,
+        error=refused,
+        usage=ProviderUsage(input_tokens=0, output_tokens=0, sent=False),
+        metadata={STARTED_ID: str(record.id), POINT: NOT_REACHED},
+    )
+
+
+def _is_a_refusal(result: ExecutionResult) -> bool:
+    """Whether ``result`` is the row of :func:`_never_left`: a tool that did not start."""
+    return (
+        result.status is ExecutionStatus.CANCELLED
+        and result.error is not None
+        and result.error.code == TOOL_REFUSED
+    )
+
+
+def _delivered_id(assignment: Assignment) -> ExecutionId:
+    """The one id of what a delivery of ``assignment`` writes (ADR 0038 §4)."""
+    return ExecutionId(uuid5(DELIVERY_NAMESPACE, str(assignment.id)))
 
 
 def _acted(result: ExecutionResult) -> bool:

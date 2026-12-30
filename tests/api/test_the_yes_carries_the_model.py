@@ -24,6 +24,9 @@ from tests.api.guided import Guided, Script, approve, guided, planned, question,
 ANOTHER_ROUTE = json.dumps({"browsing": {"providers": ["anthropic"], "profile": "balanced"}})
 ENOUGH = "20"
 """A budget one call of either model fits in: the route changes, and nothing else refuses."""
+ONLY_THE_CHEAPER = "0.05"
+"""A budget the least call of Haiku 5.5 fits in and the one of Sonnet 5.6 does not: its output alone
+costs 0.08192 (M14.1d, ADR 0091)."""
 
 
 async def results(g: Guided, task: str) -> list[object]:
@@ -83,7 +86,7 @@ async def test_a_model_that_does_not_fit_the_session_is_denied_before_the_names_
     """ADR 0090 §3: one call of the model the router chooses now costs more than the whole session
     may — the reservation cannot be made, and the task is denied; no session starts either way."""
     async with guided(monkeypatch, tmp_path, Script([])) as first:
-        task = await planned(first)
+        task = await planned(first, max_cost_usd=ONLY_THE_CHEAPER)
         await run(first, task)
 
     async with guided(monkeypatch, tmp_path, Script([]), ELA_MODEL_ROUTES=ANOTHER_ROUTE) as second:

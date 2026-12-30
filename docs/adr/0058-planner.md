@@ -10,6 +10,7 @@
   **Rivista da ADR 0084 (M14.7)** il 2026-12-26: §5 e §6 — la regola 62 ha una quarta porta, la stanza dei progetti, e un piano un autore in più, `ROOM` (ADR 0084 §6).
   **Rivista da ADR 0086 (M14.8)** il 2026-12-28: §2 — la rotta `planning` è di Opus 5.6, e il caso peggiore di una
   pianificazione è lo stesso, 4,262144 $ (ADR 0086 §1, §2).
+  **Rivista da ADR 0091 (M14.1d)** il 2026-12-29: §2 — una pianificazione prenota ciò che porta: 0,439592 $ con il catalogo del 2026-12-29 (ADR 0091 §10).
 - **Data:** 2026-10-07
 - **Riferimenti spec:** §12, §13, §14, §25, §27, §33, §44, §57, §63
 - **Milestone:** M14.2
@@ -125,6 +126,9 @@ cioè `(1 000 000 − 16 384) × 4 $ + 16 384 × 20 $` per milione di token.
 il contesto nell'`input` come testo non la farebbe scattare. Lo chiude **il contratto 15** di import-linter:
 `ela.executive` non importa `ela.context`. A `cc26a85` era già vero, quindi non costa niente oggi e chiude la strada di
 domani: chi vorrà il contesto nel prompt troverà il contratto e le quattro domande di §57.
+
+*Dal 2026-12-29 (M14.1d) una pianificazione prenota ciò che porta, 0,439592 $ con il catalogo di quel giorno; 4,262144 $ è l'importo sulla
+finestra (ADR 0091 §10).*
 
 ### 3. Che cosa il modello scrive: uno schema, stretto
 

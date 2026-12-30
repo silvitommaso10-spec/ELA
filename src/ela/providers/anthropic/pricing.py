@@ -102,18 +102,19 @@ def estimate_cost(
     return cost.quantize(CENTS_OF_A_MICRO_DOLLAR)
 
 
-def worst_cost(model: Model, *, output_tokens: int) -> Decimal:
-    """The most a call with this output budget can cost on this model.
+def worst_cost(model: Model, *, output_tokens: int, input_tokens: int | None = None) -> Decimal:
+    """The most a call with at most ``input_tokens`` in and ``output_tokens`` out can cost.
 
-    Input and output billed together fit in the context window, the output stays under
-    ``output_tokens``, and an output token costs more than an input one: the worst case is the
+    ``input_tokens`` is ``None`` when nobody counted the call, and then it is all the window leaves:
+    input and output billed together fit in the context window, the output stays under
+    ``output_tokens``, and an output token costs more than an input one, so the worst case is the
     window filled with input up to the output budget, and the budget filled with output (M14.1,
     ADR 0057). No cache is ever asked for, so no cache write is priced. Rounded **up** to the
     eighth decimal: an upper bound that rounded down would not be one.
 
     With tiers, the bound is the **dearest** tier that input can reach — not the last one, and not
-    one the window cannot reach (M14.6, ADR 0061): the input is still the window, never a length
-    read from the request (review of M14.3, decision 26).
+    one it cannot reach (M14.6, ADR 0061): since M14.1d (ADR 0091) that input may be the count of
+    :mod:`ela.providers.anthropic.counting`, the one module that asks for it (architecture rule 83).
 
     **Always an amount** (M14.1c, ADR 0077): the model is one of ``MODELS`` — a ``Model`` is born
     only in ``models.py`` (architecture rule 76) —, and ``PRICES`` has the same keys
@@ -121,7 +122,8 @@ def worst_cost(model: Model, *, output_tokens: int) -> Decimal:
     to it, for those two rules the tests hold.
     """
     price = PRICES[model.id]
-    input_tokens = model.context_window - output_tokens
+    if input_tokens is None:
+        input_tokens = model.context_window - output_tokens
     reached = [price] + [above for bound, above in TIERS.get(model.id, ()) if input_tokens > bound]
     cost = max(
         (tier.input * input_tokens + tier.output * output_tokens) / PER_MILLION for tier in reached

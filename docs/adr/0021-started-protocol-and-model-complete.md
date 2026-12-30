@@ -7,6 +7,7 @@
   per lo stesso step è rifiutata in `add` (§1-bis).
   **ADR 0048 §6** (M13.3): la `STARTED` di una presa nasce per un tool non ripiazzabile (`relocatable`), non per uno non idempotente — dice «un lavoro che non si può spostare»; sul Core resta legata a `idempotent`.
   **ADR 0057 §4 e §11** (M14.1): «Nessun budget» non è più vero — la `STARTED` di una chiamata che spende porta il suo caso peggiore, il libro del mese si deriva dalle righe dei risultati, e una chiamata parte solo sotto il tetto di `ELA_SPENDING_CAP_USD`.
+  **Rivista da ADR 0091 (M14.1d)** il 2026-12-29: §12 — un esito in più: il rifiuto di una chiamata che spende, la `STARTED` e la riga che la chiude (ADR 0091 §8).
 - **Data:** 2026-09-07
 - **Riferimenti spec:** §26, §27, §28, §29, §32, §33, §57, §62, §63, §64
 - **Milestone:** M7.2 (decisioni dell'utente del 2026-09-07: **1a**, **2a**, **8a**, **9a**,
@@ -198,6 +199,9 @@ e il vocabolario della colonna vive nell'enum del dominio, non nello schema.
 | 3 | crash fra l'esito e `TOOL_EXECUTED` | STARTED e esito | scritto al retry con `recovered` | come 1 |
 | 4 | crash fra `TOOL_EXECUTED` e `fail_step` (caso 2) | solo la STARTED | già scritto, non riscritto | FAILED al retry |
 | 5 | crash fra il `consume` e la STARTED | nessuna | nessuno | il grant è speso, nessun effetto: finestra 6 di ADR 0015 §8, invariata |
+
+*Dal 2026-12-29 (M14.1d, ADR 0091 §8) c'è un esito in più, per un tool che spende: la STARTED e una riga `CANCELLED` con `tool.refused`,
+nessun `TOOL_EXECUTED`, lo step FAILED. Un crash fra la riga e `fail_step` si chiude allo stesso modo.*
 
 ## Alternative considerate
 

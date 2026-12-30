@@ -1609,6 +1609,15 @@ class PlanningOut(BaseModel):
     problems: tuple[str, ...] = ()
 
 
+class OverrunOut(BaseModel):
+    """The first call billed for more input than was counted (M14.1d, ADR 0091): when, on which
+    model, by how many tokens. From there every call is weighed on the window of its model."""
+
+    at: datetime
+    model: str
+    tokens: int
+
+
 class SpendOut(BaseModel):
     """The month under the spending cap (M14.1, ADR 0057), as the gate reads it (decision I).
 
@@ -1616,7 +1625,8 @@ class SpendOut(BaseModel):
     ``cap_setting`` lets a client say with the name of the line. The amounts are strings, written by
     the gate's own formatting: exact, never rounded. ``open`` counts the reservations nothing closed
     — in flight, or ended without an outcome, held until the month turns —, ``unknown`` the ones an
-    outcome closed without a known cost: both are inside ``reserved``.
+    outcome closed without a known cost: both are inside ``reserved``. ``overrun`` is ``None`` while
+    no call has passed its counted limit.
     """
 
     month: str
@@ -1629,6 +1639,7 @@ class SpendOut(BaseModel):
     open: int
     unknown: int
     left: str | None
+    overrun: OverrunOut | None
 
 
 class AuditEventOut(BaseModel):
@@ -2783,10 +2794,9 @@ class PreviewOut(BaseModel):
     """For a policy that covers only the Core, the sentence that says so; empty otherwise."""
     model: str | None
     sends: str
-    one_call: str
     cost: str
-    """That the limit of cost is on the reservation, not on the real spend, with the worst case
-    of one call today."""
+    """That the limit of cost is on the reservation, not on the real spend, and what keeps a session
+    under it: since M14.1d (ADR 0091) no one amount is «one call»'s."""
     never: tuple[str, ...]
     """What the policy never covers, derived from the catalogue and the declaration."""
 

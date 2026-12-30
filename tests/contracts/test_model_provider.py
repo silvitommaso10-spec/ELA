@@ -2,8 +2,8 @@
 
 from __future__ import annotations
 
-from ela.domain import ErrorMetadata, ProviderResult, ProviderStatus, WorstCase
-from ela.ports import PROVIDER_ERROR_CODES, PROVIDER_UNAVAILABLE, ModelProvider
+from ela.domain import ErrorMetadata, ProviderResult, ProviderStatus
+from ela.ports import PROVIDER_ERROR_CODES, PROVIDER_UNAVAILABLE, ModelProvider, WorstCases
 from tests.domain.examples import PROVIDER_REQUEST
 
 
@@ -57,7 +57,7 @@ async def test_a_bound_is_a_worst_case_or_the_reason_there_is_none(
     """Never an exception and never the network: a provider that cannot bound a call says why,
     in the shared vocabulary, and the call is not made."""
     bound = await provider.worst_case(PROVIDER_REQUEST)
-    assert isinstance(bound, WorstCase | ErrorMetadata)
+    assert isinstance(bound, WorstCases | ErrorMetadata)
     if isinstance(bound, ErrorMetadata):
         assert bound.code in PROVIDER_ERROR_CODES
     if provider.status is ProviderStatus.UNAVAILABLE:
@@ -67,11 +67,14 @@ async def test_a_bound_is_a_worst_case_or_the_reason_there_is_none(
 async def test_an_answer_never_costs_more_than_the_worst_case_of_its_request(
     provider: ModelProvider,
 ) -> None:
-    """The bound is a bound: what the request then consumed, and what it cost, stay within it."""
+    """The bound is a bound: what the request then consumed, and what it cost, stay within it — on
+    what the call carries, the lower of the two (M14.1d, ADR 0091), and so on the window."""
     bound = await provider.worst_case(PROVIDER_REQUEST)
     result = await provider.complete(PROVIDER_REQUEST)
-    if isinstance(bound, WorstCase):
-        assert result.usage.input_tokens <= bound.input_tokens
-        assert result.usage.output_tokens <= bound.output_tokens
-        if bound.amount is not None and result.usage.cost is not None:
-            assert result.usage.cost <= bound.amount
+    if isinstance(bound, WorstCases):
+        assert bound.counted.amount <= bound.window.amount
+        assert bound.counted.input_tokens <= bound.window.input_tokens
+        assert result.usage.input_tokens <= bound.counted.input_tokens
+        assert result.usage.output_tokens <= bound.counted.output_tokens
+        if result.usage.cost is not None:
+            assert result.usage.cost <= bound.counted.amount

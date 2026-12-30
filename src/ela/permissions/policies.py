@@ -83,7 +83,7 @@ __all__ = [
 
 MIN_DAYS: Final = 1
 MAX_DAYS: Final = 90
-"""How long a policy may live, in days, chosen by Tommaso with **no default** (decision 3d): a
+"""How long a policy may live, in days, chosen by the user with **no default** (decision 3d): a
 boundary ELA chose for you was decided by nobody, and a permission nobody rereads stops being a
 choice — ninety days is the most."""
 
