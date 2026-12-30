@@ -161,6 +161,9 @@ di 160 frasi, scritti da chi non vedeva la regola, stanno fra i test con i loro 
 Si rifà dai file all'avvio e segue i file dopo: non c'è un indice su disco, quindi non c'è un posto in più da cui dimenticare. A ogni uso ELA guarda i
 timbri dei file e **rilegge solo quello cambiato**: lo prova un test che conta le letture, non un tempo.
 
+**Serve a ciò che somiglia**: la ricerca della persona, e i ricordi vicini a una frase nuova. **Come si trova ciò che serve a una richiesta questo ADR
+non lo decide**: cercarne le parole non basta, misurato il 2026-12-30 (§12 della [SPEC](../milestones/M15.4.md)), e la strada la dice un secondo giro.
+
 ### 8. Le superfici, e chi può chiedere
 
 Console, telefono e Terminale vedono e fanno le stesse cose. Solo «Apri la cartella» e «Ricomincia» sono di chi è sul Mac, e **lo dice il socket**
