@@ -15,7 +15,7 @@ import sys
 import time
 from collections.abc import Callable, Mapping
 from pathlib import Path
-from typing import Any
+from typing import Any, Final
 
 import pytest
 
@@ -202,6 +202,64 @@ def test_where_there_is_no_exchange_ela_does_not_write_and_says_so(tmp_path: Pat
 
 
 AN_EDITOR = Path(__file__).with_name("an_editor_that_saves.py")
+ENOUGH: Final = 5
+"""The meetings a proof asks for."""
+MOST: Final = 400
+"""The races it may take to have them: 40 of them on Linux, with ELA 5 ms late, had none."""
+
+
+class Meetings:
+    """How many times ELA and an editor wrote on the same file at once, in the two ways there are.
+    Races that never meet lose nothing, whatever ELA does with what it finds."""
+
+    def __init__(self) -> None:
+        self.came_out = 0
+        """An exchange brought out something else than what ELA had read there."""
+        self.came_late = 0
+        """A save arrived on a file that was already out."""
+        self.there: dict[str, bytes | None] = {}
+        self.out: dict[str, bytes | None] = {}
+
+    @property
+    def times(self) -> int:
+        return self.came_out + self.came_late
+
+    def watch(self, files: MemoryFiles) -> MemoryFiles:
+        return Watched(files, self)
+
+
+class Watched(Interrupted):
+    """The folder, and what ELA knows of the file of the races each time it touches it."""
+
+    def __init__(self, files: MemoryFiles, met: Meetings) -> None:
+        super().__init__(files, Hand())
+        self._met = met
+
+    def read(self, name: str) -> bytes | None:
+        data = super().read(name)
+        if name in self._met.out:
+            self._met.came_late += data != self._met.out[name]
+            self._met.out[name] = data
+        else:
+            self._met.there[name] = data
+        return data
+
+    def exchange(self, name: str, data: bytes, mark: str) -> str | None:
+        out = super().exchange(name, data, mark)
+        if out is not None and name == GUSTI:
+            self._came(out, name, data)
+        return out
+
+    def swap(self, name: str, other: str) -> bool:
+        done = super().swap(name, other)
+        if done:
+            self._came(name, other, self._met.out[name])
+        return done
+
+    def _came(self, out: str, name: str, now_there: bytes | None) -> None:
+        came = super().read(out)
+        self._met.came_out += came != self._met.there[name]
+        self._met.out[out], self._met.there[name] = came, now_there
 
 
 def races(
@@ -209,13 +267,14 @@ def races(
     runs: int,
     through: Callable[[MemoryFiles], MemoryFiles] | None = None,
     *,
+    enough: Callable[[], bool] = lambda: False,
     in_turn: bool = False,
 ) -> list[int]:
     """``runs`` times a save of the person and a correction of ELA at once, **on the same file**:
     the runs in which one of the two is not in the memory at the end. ``through`` is another way of
-    writing: with a look and then a rename the same races do lose, and that is how they are known to
-    meet (``docs/milestones/M15.4.md`` §1). ``in_turn``: ELA begins when the person has done, and
-    they cannot meet."""
+    writing: with a look and then a rename the same races do lose (``docs/milestones/M15.4.md`` §1).
+    They stop before ``runs`` when ``enough`` says so. ``in_turn``: ELA begins when the person has
+    done, and they cannot meet."""
     lost = []
     world = World(root, through=through)
     ela_s = world.remember("La frase di ELA.")["La frase di ELA."].id
@@ -229,6 +288,8 @@ def races(
     assert person.stdin is not None and person.stdout is not None
     try:
         for run in range(runs):
+            if enough():
+                break
             theirs = f"La frase {run} della persona."
             ela_said = f"La frase {run} di ELA."
             person.stdin.write(b".")
@@ -268,16 +329,61 @@ def _children() -> set[tuple[str, ...]]:
 
 
 def _raced(root: Path, most: int, *, in_turn: bool = False) -> None:
-    """The proof: nothing is lost."""
-    assert races(root, most, in_turn=in_turn) == []
+    """The proof: nothing is lost, in races known to have met. **Not** that another way of writing
+    would have lost: 40 races of the one that does lost nothing 10 times out of 40."""
+    met = Meetings()
+    lost = races(root, most, met.watch, enough=lambda: met.times >= ENOUGH, in_turn=in_turn)
+    assert lost == []
+    assert met.times >= ENOUGH, (
+        f"ELA and the editor never met, or hardly: {met.times} times in {most} races"
+    )
 
 
 def test_two_processes_at_once_lose_nothing(tmp_path: Path) -> None:
     """And neither is left behind: a test of the browser on the same worker would find it before it
     begins, and be red for it."""
     before = _children()
-    _raced(tmp_path, 40)
+    _raced(tmp_path, MOST)
     assert _children() <= before
+
+
+@pytest.mark.parametrize(
+    ("in_place", "ways"),
+    [(False, {(0, 0), (1, 0)}), (True, {(0, 0), (1, 0), (0, 1)})],
+    ids=["rename", "in place"],
+)
+def test_a_meeting_is_counted_in_each_of_its_two_ways(
+    tmp_path: Path, in_place: bool, ways: set[tuple[int, int]]
+) -> None:
+    """The same save at every moment of the same writing: before ELA reads they do not meet; before
+    the exchange it comes out; after it, an editor that had the file open writes on the one that is
+    out."""
+    seen = set()
+    for at in range(_moments(tmp_path / "count")):
+        met, hand = Meetings(), Hand()
+        world = World(
+            tmp_path / str(at),
+            through=lambda files, met=met, hand=hand: Interrupted(met.watch(files), hand),
+        )
+        world.add(f"- {HERS}")
+        path, text = world.folder / GUSTI, f"{world.text()}\n- {THEN}\n"
+        opened = path.open("r+", encoding="utf-8", newline="") if in_place else None
+
+        def save(text: str = text, opened: Any = opened, world: World = world) -> None:
+            if opened is None:
+                world.save(text)
+                return
+            opened.write(text)
+            opened.truncate()
+            opened.close()
+
+        hand.arm(at, save)
+        world.look()
+        hand.arm(-1, lambda: None)
+        world.later(seconds=2)
+        world.later(seconds=2)
+        seen.add((met.came_out, met.came_late))
+    assert seen == ways
 
 
 def test_races_in_which_ela_and_the_editor_never_meet_prove_nothing(tmp_path: Path) -> None:
