@@ -42,6 +42,7 @@ from collections.abc import Callable, Generator, Iterator
 from typing import Any
 
 import pytest
+from _pytest.assertion import rewrite
 
 from tests import (
     launch_log,
@@ -115,6 +116,35 @@ def the_session_of_the_suite(config: object, kernel: str, session_of: Callable[[
         raise pytest.UsageError(said)
 
 
+def the_rewriting_is_not_measured(config: pytest.Config) -> None:
+    """**The tracer stands still while pytest rewrites the asserts of a file** (M9.10, repair 5).
+
+    On a machine that has not run the suite yet — a runner of the CI, at every run — each worker
+    rewrites every file of tests, and under the tracer that is most of what the collection costs.
+    It is pytest's own code on the text of a test: nothing of ``ela`` runs there. The file is
+    **executed** after, measured as it always was, and so is all it imports.
+
+    ``_rewrite_test`` is a private name of pytest: the day it is gone, or the hook no longer calls
+    it, nothing here is replaced, the suite runs as before, and
+    ``tests/test_the_rewriting_is_not_measured.py`` is red."""
+    plugin = config.pluginmanager.getplugin("_cov")
+    rewritten = getattr(rewrite, "_rewrite_test", None)
+    if plugin is None or rewritten is None:
+        return
+
+    def unmeasured(*arguments: Any) -> Any:
+        controller = plugin.cov_controller
+        if controller is None or not controller.started:
+            return rewritten(*arguments)
+        controller.pause()
+        try:
+            return rewritten(*arguments)
+        finally:
+            controller.resume()
+
+    rewrite._rewrite_test = unmeasured
+
+
 @pytest.hookimpl(trylast=True)
 def pytest_configure(config: pytest.Config) -> None:
     """**The session of the suite first** (M9.5b): on a Mac, in the session of ``launchd``, the
@@ -123,10 +153,11 @@ def pytest_configure(config: pytest.Config) -> None:
     (``tests/script_fences.py``): once per process, before any fixture of any scope is set up.
     Last among the plugins' own ``pytest_configure``: the folder of pytest's temporary files is
     made by its own. After the fences, the log of the launches (``tests/launch_log.py``, M9.9): off
-    unless the log of the suite is on. And the check of a schema, done once for its content
-    (``tests/schemas_once.py``, M9.10)."""
+    unless the log of the suite is on. And what a process of the suite does once (M9.10): the
+    check of a schema (``tests/schemas_once.py``), and the rewriting outside the measure."""
     the_session_of_the_suite(config, machines.here().kernel, machines.session_of)
     schemas_once.install()
+    the_rewriting_is_not_measured(config)
     suite_log.configured(config)
     config.addinivalue_line(
         "markers",
