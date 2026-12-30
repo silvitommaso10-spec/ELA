@@ -321,8 +321,9 @@ GitHub non decide più il merge.
 ***Annotato il 2026-12-30*** (decisione 66 dello stesso branch): si registra fuori dalla fila **`M14.7b`** — sei prove dei recinti di `M14.7` cadevano per il nome di una cartella e per una nota di un altro
 programma. **Fatta lì**, in due file di prove e nel loro aiuto; il titolo del merge porta i due id uniti da «+».
 
-***Annotato il 2026-12-30*** (decisioni 76 e 82 del branch `m9.12-le-attese-nuove`): **la SPEC di `M9.12` è scritta, e resta Proposta.** Sta sopra `M9.10`, ed entra dopo di lei. Propone che il suo codice
-venga dopo `M15.4`. Il costo dei test di M13.9 è misurato, ed è sotto la soglia: il debito resta aperto finché non lo salda il suo ADR. L'ordine non cambia.
+***Annotato il 2026-12-30*** (decisioni 76 e 82 del branch `m9.12-le-attese-nuove`): **la SPEC di `M9.12` è scritta, e resta Proposta.** Sta sopra `M9.10`, ed entra dopo di lei. ~~Propone che il suo codice
+venga dopo `M15.4`.~~ Il costo dei test di M13.9 è misurato, ed è sotto la soglia: il debito resta aperto finché non lo salda il suo ADR. L'ordine non cambia.
+***Corretta lo stesso giorno*** (decisione 90): se il codice di `M9.12` venga prima o dopo `M15.4` non lo propone questo branch. Le due strade sono nella SPEC, e sceglie la sessione principale.
 
 ***Annotato il 2026-12-27*** (decisioni 192 e 194 dello stesso branch): **`M9.8` passa davanti**, per la regola scritta qui sopra: uno dei suoi test è rosso per l'attesa che eredita. È
 `test_a_browser_ela_did_not_start_is_told_once_too`, in `tests/infrastructure/machine/test_account_window.py`, nel giro 52134186879 della CI, a `3e740c6`, sul job macOS: aspetta 0,2 secondi fissi, e se
