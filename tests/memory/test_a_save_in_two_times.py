@@ -601,6 +601,43 @@ def test_a_new_line_at_the_end_of_an_old_window_is_not_a_cut_one(
     assert world.used()[HERS].words == ("Rialto", "cena")
 
 
+SAID = f"- {HERS}\n  detto da te il 2026-12-20 · finché non cambia · lo so"
+
+
+@pytest.mark.parametrize("falls", [False, True], ids=["alive", "another start"])
+@pytest.mark.parametrize(
+    ("saves", "delicate", "words"),
+    [
+        ((f"- {HERS}", SAID, f"{SAID} · delicato"), True, ()),
+        (
+            (
+                f"{SAID}\n  trovalo con: Rialto",
+                f"{SAID}\n  trovalo con: Rialto, cena",
+                f"{SAID}\n  trovalo con: Rialto, cena, mare",
+            ),
+            False,
+            ("Rialto", "cena", "mare"),
+        ),
+    ],
+    ids=["delicate", "one more word"],
+)
+def test_what_a_window_adds_to_its_last_line_at_every_save_is_what_it_says(
+    tmp_path: Path, saves: tuple[str, ...], delicate: bool, words: tuple[str, ...], falls: bool
+) -> None:
+    """The same window saves again and again, with nothing after what it writes: ELA has written
+    since, and the lines of the saves before are lines of before. What is there now is the beginning
+    of nothing the memory has, and it is never taken away with nobody told."""
+    world = World(tmp_path)
+    window = world.text()
+    for saved in saves:
+        world.save(f"{window}\n{saved}")
+        world.look()
+        if falls:
+            _another_start(world)
+    now = world.used()[HERS]
+    assert (now.delicate, now.words) == (delicate, words)
+
+
 def test_a_line_the_memory_did_not_have_yet_is_not_one_of_before(tmp_path: Path) -> None:
     """The words it has came since, and before them there were none: ELA has them all."""
     world = World(tmp_path)
