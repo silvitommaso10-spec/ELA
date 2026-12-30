@@ -9,6 +9,7 @@ free Mac, from the same function (``races``).
 from __future__ import annotations
 
 import os
+import subprocess
 import time
 from collections.abc import Callable, Mapping
 from multiprocessing import get_context
@@ -260,8 +261,21 @@ def races(
     return lost
 
 
+def _children() -> set[tuple[str, ...]]:
+    """What this process has started and is still there, but for the ``ps`` that says it."""
+    table = subprocess.run(
+        ["/bin/ps", "-A", "-o", "ppid=,pid=,comm="], capture_output=True, text=True, check=True
+    )
+    found = (tuple(line.split(None, 2)) for line in table.stdout.splitlines())
+    return {one for one in found if one[0] == str(os.getpid()) and not one[2].endswith("ps")}
+
+
 def test_two_processes_at_once_lose_nothing(tmp_path: Path) -> None:
+    """And neither is left behind: a test of the browser on the same worker would find it before it
+    begins, and be red for it."""
+    before = _children()
     assert races(tmp_path, 40) == []
+    assert _children() <= before
 
 
 def test_the_real_folder_is_a_memory_files() -> None:
