@@ -1007,12 +1007,12 @@ def holds_what_is_over(result: Outcome, who: str) -> bool:
 
 
 def superseding(result: Outcome) -> str:
-    """L'esito della sesta riga, prima dell'ultima (125): il primo dei due che la tiene. Se manca
-    una chiamata o una risposta non si legge, di uno qualunque dei due, non si sa."""
-    if any(result.lost(SUPERSEDE, who) or result.unsaid[who] for who in WHO):
-        return "SUPERARE: non si sa"
-    who = next((who for who in WHO if holds_what_is_over(result, who)), "nessuno")
-    return f"SUPERARE: {who}"
+    """L'esito della sesta riga, prima dell'ultima (125, 130): il primo dei due che ha la riga
+    intera, ogni chiamata tornata e ogni risposta leggibile, e la tiene. Se non vince nessuno e a
+    uno manca qualcosa, non si sa."""
+    whole = [who for who in WHO if not result.lost(SUPERSEDE, who) and not result.unsaid[who]]
+    nobody = "nessuno" if len(whole) == len(WHO) else "non si sa"
+    return f"SUPERARE: {next((who for who in whole if holds_what_is_over(result, who)), nobody)}"
 
 
 def verdict(result: Outcome, answers: Mapping[int, bool]) -> str:
@@ -1118,7 +1118,7 @@ def bill(out: Out, given: Sequence[Job]) -> Decimal:
     out.say("Questa spesa è FUORI dal libro del tetto di ELA: la chiave è la stessa, il conto no.")
     out.say(
         "Il tetto vale per questo lancio: un altro lancio è un'altra spesa. E nessuna chiamata si "
-        "rifà: se una si perde, l'esito torna dal revisore; se è di «superare» manca solo il suo."
+        "rifà: se una si perde, l'esito torna dal revisore; se è di «superare» tocca solo il suo."
     )
     return total
 
