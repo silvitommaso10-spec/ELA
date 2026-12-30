@@ -12220,6 +12220,10 @@ uv run ela serve
 > `tests/docs/test_prova_m14_1d.py` tiene lo script allineato a questa sezione e ne cammina i passi 2–4 con un'ELA di prova. **Si fa in due
 > giorni, come la 39**: **la parte del Mac**, i passi 1–3, sull'**ultimo commit del branch** `m14.1d-il-caso-peggiore-vero`, prima del merge;
 > **la chiamata dal PC**, il passo 4, **dal 6 gennaio 2027**, da `main`. Lo script, `scripts/prova_m14_1d.py`, gira sempre sul Mac.
+>
+> ***Annotato il 2026-12-30***: **la parte del Mac è passata** quel giorno alle 12:20, a `061ca12`, e **non si rifà**. L'esito, con le chiamate e
+> i costi, è in `milestones/M14.1d.md`, «La prova a mano, la parte del Mac». **Manca la chiamata dal PC**, il passo 4, dal 6 gennaio 2027, da
+> `main`.
 
 Prima di una chiamata ELA prenotava **tutta la finestra** del modello, e una chiamata persa teneva fermi due dollari fino a fine mese. Da M14.1d
 prenota **ciò che la chiamata porta**: i byte della richiesta più un margine ([ADR 0091](adr/0091-the-true-worst-case.md)). Il fornitore non

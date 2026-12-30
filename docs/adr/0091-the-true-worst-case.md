@@ -4,6 +4,8 @@
   approvata dal revisore il 2026-12-27 (decisioni 1–49) e dal blocco del 2026-12-29 (50–62), in `docs/milestones/M14.1d.md`.
   Diventa Accettata con un commit suo quando la prova a mano della sezione 42 di `docs/GETTING_STARTED.md` è passata tutta: la parte
   del Mac, prima del merge, e la chiamata dal PC, dal 6 gennaio 2027. **Entra in `main` Proposta** (la 58).
+  ***Annotato il 2026-12-30***: **la parte del Mac è passata** quel giorno, a `061ca12`, con tre chiamate vere per 0,0010852 $; i numeri sono in §5,
+  l'esito in `docs/milestones/M14.1d.md`. **Mancano la chiamata dal PC e [M14.1e](../milestones/M14.1e.md)**, e fino ad allora resta Proposta.
 - **Data:** 2026-12-29
 - **Riferimenti spec:** §30, §33, §57
 - **Milestone:** [M14.1d](../milestones/M14.1d.md)
@@ -59,6 +61,7 @@ pesa sulla finestra**, e non è un errore. Così un blocco del pensiero fuori da
 
 L'elenco è ciò che ELA manda e ciò che scrive il Claude Code del lock al 2026-12-29, 2.1.358: un binario nuovo che scrive una chiave nuova
 torna alla finestra da sé, finché qualcuno la legge e la aggiunge.
+*Dal 2026-12-30: e così un campo nuovo nelle risposte del fornitore, senza un binario nuovo («Ciò che questo ADR dichiara e non risolve»).*
 
 ### 4. Una funzione sola
 
@@ -104,6 +107,20 @@ leggerne i numeri la regola era scritta (`docs/milestones/M14.1d.md`).
   prova della sezione 42.
 
 Per questo c'è il controllo.
+
+***Annotato il 2026-12-30***, dalla parte del Mac della prova della sezione 42, a `061ca12`. La tabella non cambia: nessun rapporto di quel giorno
+supera quello del suo modello.
+
+- **Sonnet 5.6, dal Mac**: 30 token d'ingresso su 177 byte, 0,1695 token per byte; contati 1202.
+- **Una sessione su Haiku 5.5, la prima misurata con il corpo di Claude Code 2.1.358**, due chiamate:
+  - la prima: 1521 token su 4323 byte, 0,3518 token per byte; contati 5347;
+  - la seconda: 2026 token su 5999 byte, 0,3377 token per byte; contati almeno 7098, cioè i byte, il margine e i 75 token d'uscita della prima (il
+    file della prova non scrive il conto di ogni chiamata);
+  - `input_minus_weighed_max` è −3826: la più vicina al suo conto è la prima.
+
+**Resta non misurato**: Sonnet da un nodo su Windows, che entra con il commit che accetta questo ADR; Sonnet oltre i 324 byte; con il corpo di
+2.1.358, una sessione che legge pagine lunghe — questa ne ha letta una sola, breve, e i corpi fino a 64419 byte sono di ottobre — e una con il
+profilo. Il file non dice se la seconda chiamata portava un blocco del pensiero.
 
 ### 6. Il controllo: la prima chiamata oltre il suo conto riporta alla finestra
 
@@ -207,6 +224,7 @@ a Opus, 3,82 $ un piano, 1,99 $ una chiamata a Sonnet, 0,51 $ una a Haiku. E sot
 11: 432 $ di troppo, **sulla carta**, prima che il primo esito torni a dirlo. Di chiamate brevi ne starebbero molte di più, e lì il tetto da solo
 non dice quanto si può sforare. **La spesa vera la ferma il limite mensile dell'organizzazione nella console**, il
 secondo tetto di ADR 0057 §1, **se c'è**: ELA non lo legge, e il primo passo della prova della sezione 42 lo fa guardare.
+*Guardato da Tommaso il 2026-12-30: c'è.*
 
 ### 11. Una connessione mai fatta non ha speso niente
 
@@ -269,6 +287,12 @@ Ciò che questo ADR dichiara e non risolve:
 - **Quando un binario nuovo di Claude Code scrive una chiave nuova, le sessioni con un costo massimo piccolo partono e si fermano alla prima
   chiamata**, con `guided.cost` e senza spendere, finché l'elenco di §3 non la conosce; la ragione non nomina la chiave. Il test che lancia il
   binario vero diventa rosso quando il lock porta un binario che scrive una forma nuova, e lo dice prima.
+- ***Aggiunto il 2026-12-30*** (decisione 68 di M14.1d): **la voce qui sopra è vera per un binario nuovo, e falsa per un campo nuovo del fornitore.**
+  Claude Code rimanda nella chiamata dopo i blocchi che ha ricevuto, anche con chiavi che non conosce: **basta un campo nuovo nelle risposte del
+  fornitore, senza nessun commit di ELA**. Allora una sessione con un costo massimo piccolo si ferma **alla seconda chiamata, dopo aver pagato la
+  prima**, e il test con il binario vero non lo dice prima, perché il suo modello finto risponde con i blocchi di oggi. Non si spende oltre il costo
+  massimo. L'ha misurato il revisore quel giorno, con il binario del lock e un modello finto. **Lo ripara [M14.1e](../milestones/M14.1e.md)**, prima
+  che questo ADR diventi Accettata: la ragione dirà quale campo è; la sessione si ferma lo stesso, finché l'elenco di §3 non lo conosce.
 - **Gli importi delle prove a mano già fatte restano quelli del loro giorno** nelle sezioni della guida. Con una nota datata hanno invece la
   riga nuova il passo del PC di M14.8, che si fa con questo codice, la domanda di una sessione (sezione 26) e il terzo rifiuto di una policy
   (sezione 27), che a 0,05 $ non sarebbe più un rifiuto.

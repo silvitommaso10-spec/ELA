@@ -372,8 +372,15 @@ fino ad allora sul PC ELA resta spenta. La rilettura del listino, che l'annotazi
 ***Annotato il 2026-12-29*** (decisioni 58–60 dello stesso branch): **la parte del Mac della prova di `M14.8` è passata** quel giorno, a
 `52c214d`. **`M14.8` resta In corso**: manca la chiamata dal PC, da `main`, dal 6 gennaio 2027. L'ordine non cambia.
 
+***Annotato il 2026-12-30*** (decisioni 66–71 del branch `m14.1d-il-caso-peggiore-vero`): **la parte del Mac della prova di `M14.1d` è passata** quel
+giorno, a `061ca12`. **`M14.1d` resta In corso, ed entra in `main` così**: manca la chiamata dal PC, da `main`, dal 6 gennaio 2027. **Si registrano
+fuori dalla fila `M14.1e`** — una sessione che si ferma perché ELA non conosce la forma di una chiamata non dice perché — **e `M7.1c`** — la chiave del
+modello va all'indirizzo che una variabile dell'ambiente dice —, decisa dalla chat principale quel giorno. **Si fanno insieme, su un branch solo, dopo
+il merge di `M14.1d` e prima che ADR 0091 diventi Accettata.** L'ordine non cambia.
+
 - `M4.3b` — Implementata — Un sì che scade davvero
 - `M7.1b` — Implementata — Un test senza uno script sulla pila può aprire un socket verso il mondo
+- `M7.1c` — Proposta — La chiave va solo all'indirizzo di Anthropic
 - `M9.2` — Proposta — Le liste che restano scritte a mano
 - `M9.7` — Proposta — Ogni blocco della guida che mostra un'uscita della CLI è confrontato con la CLI
 - `M9.8` — Implementata — Le attese che nessun elenco conosceva
@@ -401,6 +408,7 @@ fino ad allora sul PC ELA resta spenta. La rilettura del listino, che l'annotazi
 - `M13.24` — Proposta — Uno step su un nodo che sparisce: il task che nessuno sveglia
 - `M14.1c` — Implementata — Il caso peggiore senza prezzo: un ramo e un rifiuto che nessun produttore raggiunge
 - `M14.1d` — In corso — Il caso peggiore vero: una chiamata persa tiene fermi due dollari fino a fine mese
+- `M14.1e` — Proposta — Una sessione che si ferma perché ELA non conosce la forma di una chiamata dice perché
 - `M14.3b` — Implementata — «La sessione è chiusa» non può fallire in produzione
 - `M14.3c` — Implementata — Gli errori di Claude Code di una sessione guidata finiscono sul terminale di ELA
 - `M14.3d` — riservata — Una frase che comincia con un comando di Claude Code finisce «riuscita» senza nessuna chiamata
