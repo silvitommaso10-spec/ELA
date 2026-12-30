@@ -825,22 +825,18 @@ class _Settling:
         the id**: an editor may still be writing it. The last line is not a correction if it is the
         beginning of the one the memory has; if it is not, it is what the person says. **In an older
         save a second line may be the beginning of one of before**, of which ELA has only the print:
-        what is missing at its end can be that it was delicate, and in the doubt it is."""
+        a line it can read may lack only that it is delicate, and the print says whether it did."""
         assert slot.entry is not None  # who calls has read it
         told, words = slot.entry.told, slot.entry.words
         if words is not None:
             if words_line(before.words).startswith(words_line(words)):
                 words = None
         elif told is not None:
-            lines = {
-                print_of_told(known.key, before.told),
-                print_of_words(known.key, before.words),
-                print_of_words(known.key, ()),  # of no line at all
-            }
             if told_line(before.told).startswith(told_line(told)):
                 told = None
-            elif slot.sheet.stale and not lines.issuperset(known.under):
-                told = replace(told, delicate=True)
+            elif slot.sheet.stale:
+                whole = print_of_told(known.key, replace(told, delicate=True))
+                told = None if whole in known.under else told
         return told, words
 
     def _not_the_last(self, told: Told, known: Known) -> Told:

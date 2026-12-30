@@ -71,8 +71,9 @@ anche quando rimette a posto un salvataggio vecchio.**
 - **Una riga che può essere tagliata non è una correzione.** Un editor può essere a metà di un salvataggio, e può non finirlo mai. L'ultima riga di un
   blocco ELA la lascia stare, e tiene quella che ha, se sono vere tutte: il blocco è di un ricordo che riconosce dalla frase; il file finisce lì, senza un a
   capo; il blocco non ha ancora il suo id; è l'inizio, e non il tutto, della riga che quel ricordo ha adesso. Se non è quell'inizio, la riga è della
-  persona e vale, anche in un salvataggio vecchio. Lì una seconda riga può essere l'inizio di una di prima, di cui ELA ha solo l'impronta: se ce n'è stata
-  una vale com'è scritta, e il ricordo è delicato. Così dove ELA non ha le parole del ricordo.
+  persona e vale com'è scritta, anche in un salvataggio vecchio. Lì una seconda riga può essere l'inizio di una di prima, di cui ELA ha solo l'impronta: a
+  una che si capisce può mancare solo « · delicato» in fondo, e l'impronta dice se era così. Dove ELA non ha le parole del ricordo questo non si può dire:
+  la riga vale, e il ricordo è delicato.
 - **Un file a cui manca la prima riga non dice quanto è vecchio**: vale come vecchio per ciò che ridice, e ciò che gli manca ELA lo chiede.
 - **Un blocco tolto è un «dimentica» dopo dieci minuti**, contati da quando ELA se ne accorge, e scritti: un riavvio non li ricomincia. Più di tre insieme,
   o metà di un file, o un file intero, possono essere un errore: ELA non li usa e chiede. Sono due scelte, non due misure. **La metà conta da due blocchi

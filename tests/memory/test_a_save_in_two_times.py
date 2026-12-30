@@ -16,6 +16,7 @@ does not solve.
 from __future__ import annotations
 
 from collections.abc import Callable, Iterator
+from dataclasses import replace
 from functools import partial
 from itertools import pairwise
 from pathlib import Path
@@ -667,7 +668,7 @@ def test_what_a_window_adds_to_its_last_line_at_every_save_is_what_it_says(
 
 def test_where_ela_has_every_line_of_before_there_is_no_doubt(tmp_path: Path) -> None:
     """The words it has came since, and before them there were none: this second line is the
-    beginning of none of them, and is not made delicate."""
+    beginning of none of them, and it is the person's as it is."""
     world = World(tmp_path)
     window = world.text()
     world.save(f"{window}\n- {HERS}")
@@ -679,13 +680,27 @@ def test_where_ela_has_every_line_of_before_there_is_no_doubt(tmp_path: Path) ->
     assert (now.day.isoformat(), now.delicate, now.words) == ("2026-12-20", False, ("mare",))
 
 
+@pytest.mark.parametrize("old", [False, True], ids=["a window of now", "one of before"])
+def test_only_a_window_of_before_may_have_cut_a_line_of_before(tmp_path: Path, old: bool) -> None:
+    """The same line, one that was there without its last word: from the window of now the person
+    has written it again and taken « · delicato» away, from one of before it is only half saved."""
+    world, memory = _with_lines(tmp_path)
+    window = world.text()
+    since = _another_second_line(world, memory)
+    window = window if old else world.text()
+    before = UNDER.splitlines()[0].removesuffix(" · delicato")
+    world.save(f"{window[: window.index('  detto da te')]}{before}")
+    now = world.used()[CORIANDER]
+    assert now.told == (since.told if old else replace(memory.told, delicate=False))
+
+
 @pytest.mark.parametrize("ends", [False, True], ids=["no line after", "a line after"])
 @pytest.mark.parametrize("old", [False, True], ids=["a window of now", "one of before"])
-def test_a_second_line_that_may_be_one_of_before_is_the_person_s_and_delicate(
+def test_a_second_line_the_memory_never_had_is_what_the_person_says_and_no_more(
     tmp_path: Path, old: bool, ends: bool
 ) -> None:
-    """It counts as it is written. Only where a window of before may still be writing it, and ELA
-    has not the words of what was there, it is delicate too: the end it lacks can be that."""
+    """It counts as it is written, and nobody makes it delicate for them. A second line ELA can read
+    may lack only that at its end, and with it this one would be none of before either."""
     world, memory = _with_lines(tmp_path)
     window = world.text()
     _other_lines(world, memory)
@@ -695,4 +710,4 @@ def test_a_second_line_that_may_be_one_of_before_is_the_person_s_and_delicate(
     world.save(f"{above}{said}" + ("\n" if ends else ""))
     now = world.used()[CORIANDER]
     assert (now.day.isoformat(), now.quote, now.words) == ("2026-12-21", None, ("mare",))
-    assert now.delicate is (old and not ends)
+    assert not now.delicate
