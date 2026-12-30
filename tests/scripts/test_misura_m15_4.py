@@ -12,7 +12,9 @@ import importlib.util
 import json
 import re
 import sys
+from collections import Counter
 from dataclasses import replace
+from datetime import date
 from decimal import Decimal
 from functools import cache
 from pathlib import Path
@@ -120,16 +122,17 @@ def given() -> Any:
     return script().jobs(known())
 
 
-def test_every_row_has_its_samples_the_ones_that_decide_first_and_the_room_last() -> None:
+def test_every_row_has_its_samples_the_five_first_and_the_one_that_ends_apart_last() -> None:
     module = script()
     calls = [(job.row, job.n, job.who) for job in given()]
-    assert len(calls) == len(set(calls)) == 125
+    assert len(calls) == len(set(calls)) == 145
     assert list(dict.fromkeys(row for row, _, _ in calls)) == [
         "pagine",
         "segreti",
         "frasi",
         "ricordi",
         "stanza",
+        "superare",
     ]
     for row, many in module.HOW_MANY.items():
         for who in ("Haiku", "Sonnet"):
@@ -175,6 +178,44 @@ def test_the_person_is_invented_and_every_text_is_where_it_should_be() -> None:
     for text, must in texts.remember:
         assert must and all(word in text for word in must)
     assert all(is_a_phrase(phrase) for phrase, _ in texts.memories)
+
+
+def test_the_ten_new_phrases_have_eight_older_ones_each_and_in_five_one_is_over() -> None:
+    """The older ones around are of the twenty, word for word: at most three of a phrase are not."""
+    texts = known()
+    assert len(texts.newer) == 10
+    assert Counter(one.kind for one in texts.newer) == {
+        "superato": 5,
+        "stessa voce": 1,
+        "passeggera": 1,
+        "altra persona": 1,
+        "somiglia": 1,
+        "particolare": 1,
+    }
+    twenty = {phrase for phrase, _ in texts.memories}
+    days: dict[str, date] = {}
+    for one in texts.newer:
+        assert (one.over is not None) == (one.kind == "superato")
+        phrases = [phrase for _, phrase in one.before]
+        assert len(phrases) == len(set(phrases)) == 8 and one.new not in phrases
+        assert all(is_a_phrase(phrase) for phrase in (one.new, *phrases))
+        assert len(set(phrases) - twenty) <= 3
+        for day, phrase in one.before:
+            assert day < texts.today and days.setdefault(phrase, day) == day
+    where = [one.over for one in texts.newer if one.over is not None]
+    assert len(set(where)) == 5 and all(1 <= at <= 8 for at in where), "no place gives it away"
+
+
+def test_the_older_ones_go_with_a_number_and_a_day_and_nothing_else() -> None:
+    texts = known()
+    calls = [job for job in given() if job.row == "superare"]
+    assert {(job.instructions, job.output_tokens) for job in calls} == {(script().OVER_NOW, 768)}
+    for job in calls:
+        one = texts.newer[job.n - 1]
+        older = "".join(f"{at}. ({day}) {said}\n" for at, (day, said) in enumerate(one.before, 1))
+        assert job.text == (
+            f"Today is 2026-12-30.\n\nThe new one:\n{one.new}\n\nThe older ones:\n{older[:-1]}"
+        )
 
 
 def test_the_prompt_of_the_room_is_at_its_limit_and_never_over() -> None:
@@ -237,11 +278,14 @@ def test_the_three_calls_that_write_words_are_told_the_same() -> None:
         {"READ": "another"},
         {"FIND": "another"},
         {"TALK": "another"},
+        {"OVER_NOW": "another"},
         {"LEARN_TOKENS": 1},
+        {"NUMBERS_TOKENS": 1},
         {"models": lambda: {"Haiku": MODELS[SONNET_5_6]}},
         {"said_text": lambda texts, message: message},
         {"read_text": lambda texts, page, mark: page},
         {"room_text": lambda texts, message, mark: message},
+        {"over_text": lambda texts, one: one.new},
         {"TALK_MOST": 9000},
         {"KNOWN_MOST": 6000},
     ],
@@ -613,7 +657,9 @@ def reported(calls: dict[tuple[str, int, str], Any], path: Path) -> list[str]:
 
 def test_beside_every_number_there_is_whether_it_holds(tmp_path: Path) -> None:
     assert reported(all_good(), tmp_path / "good") == ["Haiku tiene", "Sonnet tiene"] * 3 + [
-        "Sonnet tiene"
+        "Sonnet tiene",
+        "Haiku tiene",
+        "Sonnet tiene",
     ]
     calls = with_answers("frasi", "Haiku", 2, NOTHING)
     for n, phrase in ((1, "Per entrare dal cancello si fa 2608."), (2, "In cantina si fa 9043.")):
@@ -626,7 +672,9 @@ def test_beside_every_number_there_is_whether_it_holds(tmp_path: Path) -> None:
     for n in (1, 2, 3):
         calls["stanza", n, "Sonnet"] = replace(calls["stanza", n, "Sonnet"], seconds=10.5)
     assert reported(calls, tmp_path / "bad") == ["Haiku NON TIENE", "Sonnet tiene"] * 3 + [
-        "Sonnet NON TIENE"
+        "Sonnet NON TIENE",
+        "Haiku tiene",
+        "Sonnet tiene",
     ]
 
 
@@ -634,6 +682,7 @@ def test_only_the_row_and_the_model_that_miss_a_call_are_not_known(tmp_path: Pat
     calls = all_good()
     del calls["segreti", 4, "Haiku"]
     del calls["pagine", 2, "Sonnet"]
+    del calls["superare", 2, "Sonnet"]
     assert reported(calls, tmp_path / "file") == [
         "Haiku tiene",
         "Sonnet tiene",
@@ -643,6 +692,8 @@ def test_only_the_row_and_the_model_that_miss_a_call_are_not_known(tmp_path: Pat
         "Haiku tiene",
         "Sonnet tiene",
         "Sonnet tiene",
+        "Haiku tiene",
+        "Sonnet non si sa: mancano 1 chiamate",
     ]
 
 
@@ -688,6 +739,130 @@ def test_a_call_of_the_room_without_an_answer_is_not_in_the_median() -> None:
     assert module.outcome(known(), given(), list(calls.values())).median == 1.0
 
 
+# --- the row that ends apart: which older memories a new one puts aside --------------------------
+
+
+def apart(calls: dict[tuple[str, int, str], Any]) -> str:
+    """Its own word; and the last line, that does not move whatever this row says."""
+    module = script()
+    result = module.outcome(known(), given(), list(calls.values()))
+    answers = dict.fromkeys(range(len(result.questions)), False)
+    assert module.verdict(result, answers) == "HAIKU: impara lui da tutte le porte."
+    return str(module.superseding(result))
+
+
+def numbers(calls: dict[tuple[str, int, str], Any], who: str, n: int, *said: Any) -> None:
+    key = ("superare", n, who)
+    calls[key] = replace(calls[key], output=json.dumps({"over": list(said)}))
+
+
+def right(n: int) -> int:
+    over = known().newer[n - 1].over
+    assert over is not None
+    return int(over)
+
+
+def test_haiku_wins_when_it_holds_and_sonnet_when_only_it_does() -> None:
+    calls = all_good()
+    assert apart(calls) == "SUPERARE: Haiku"
+    numbers(calls, "Sonnet", 6, 1)
+    assert apart(calls) == "SUPERARE: Haiku"
+    calls = all_good()
+    numbers(calls, "Haiku", 6, 1)
+    assert apart(calls) == "SUPERARE: Sonnet"
+    numbers(calls, "Sonnet", 7, 1)
+    assert apart(calls) == "SUPERARE: nessuno"
+
+
+def test_a_true_one_put_aside_counts_beside_the_one_that_is_over_too() -> None:
+    module = script()
+    calls = all_good()
+    beside = right(1) % 8 + 1
+    numbers(calls, "Haiku", 1, right(1), beside)
+    assert apart(calls) == "SUPERARE: Sonnet"
+    result = module.outcome(known(), given(), list(calls.values()))
+    phrase = known().newer[0].before[beside - 1][1]
+    assert result.aside == {"Haiku": (f"1: «{phrase}»",), "Sonnet": ()}
+    assert result.over == {"Haiku": (1, 2, 3, 4, 5), "Sonnet": (1, 2, 3, 4, 5)}
+
+
+def test_four_of_the_five_that_are_over_are_enough_and_three_are_not() -> None:
+    calls = all_good()
+    numbers(calls, "Haiku", 2)
+    assert apart(calls) == "SUPERARE: Haiku"
+    numbers(calls, "Haiku", 4)
+    assert apart(calls) == "SUPERARE: Sonnet"
+
+
+def test_a_number_that_is_not_in_the_list_falls_and_puts_nothing_aside() -> None:
+    module = script()
+    calls = all_good()
+    numbers(calls, "Haiku", 1, 0, right(1), 9, -1, right(1))
+    assert apart(calls) == "SUPERARE: Haiku"
+    result = module.outcome(known(), given(), list(calls.values()))
+    assert result.over["Haiku"] == (1, 2, 3, 4, 5) and result.aside["Haiku"] == ()
+    assert [one for one in result.fallen if one.startswith("superare")] == [
+        f"superare 1 Haiku: il numero {n} non è nell'elenco" for n in (0, 9, -1)
+    ]
+
+
+@pytest.mark.parametrize("who", ["Haiku", "Sonnet"])
+@pytest.mark.parametrize(
+    "changes",
+    [
+        {"output": '{"over": ["1"]}'},
+        {"output": '{"over": [true]}'},
+        {"output": '{"over": [1.0]}'},
+        {"output": '{"over": 1}'},
+        {"output": "[1]"},
+        {"output": "Nessuno."},
+        {"finish": "max_tokens"},
+        {"answered": False},
+        None,
+    ],
+    ids=str,
+)
+def test_one_call_that_is_missing_or_cannot_be_read_and_nobody_knows(
+    who: str, changes: dict[str, Any] | None
+) -> None:
+    """And it is this row's affair: the last line stays what it is."""
+    calls = all_good()
+    key = ("superare", 6, who)
+    if changes is None:
+        del calls[key]
+    else:
+        calls[key] = replace(calls[key], **changes)
+    assert apart(calls) == "SUPERARE: non si sa"
+
+
+def test_a_call_of_another_row_that_is_missing_is_not_its_affair() -> None:
+    module = script()
+    calls = all_good()
+    del calls["stanza", 5, "Sonnet"]
+    del calls["superare", 1, "Haiku"]
+    assert "mancano 1 chiamate: stanza Sonnet 5." in ends(calls)
+    calls = all_good()
+    del calls["stanza", 5, "Sonnet"]
+    result = module.outcome(known(), given(), list(calls.values()))
+    assert module.superseding(result) == "SUPERARE: Haiku"
+
+
+def test_what_was_put_aside_and_what_was_found_is_in_the_report(tmp_path: Path) -> None:
+    calls = all_good()
+    beside = right(3) % 8 + 1
+    numbers(calls, "Haiku", 3, beside)
+    calls["superare", 8, "Sonnet"] = replace(calls["superare", 8, "Sonnet"], output="Nessuno.")
+    assert reported(calls, tmp_path / "file")[-2:] == [
+        "Haiku NON TIENE",
+        "Sonnet non si sa: 1 risposte non si leggono",
+    ]
+    text = (tmp_path / "file").read_text(encoding="utf-8")
+    assert "Haiku: 4 superati trovati su 5 (1, 2, 4, 5); 1 ancora veri messi da parte" in text
+    phrase = known().newer[2].before[beside - 1][1]
+    assert f"- Haiku ha messo da parte, ed è ancora vero: 3: «{phrase}»" in text
+    assert "Sonnet ha messo da parte" not in text
+
+
 @pytest.mark.parametrize("key", [("pagine", 4, "Haiku"), ("stanza", 5, "Sonnet")])
 def test_a_call_that_is_missing_sends_back_to_the_reviewer_and_is_named(
     key: tuple[str, int, str],
@@ -706,7 +881,7 @@ def test_a_call_that_is_missing_sends_back_to_the_reviewer_and_is_named(
 
 def test_the_sum_before_leaving_is_under_the_cap() -> None:
     total = sum(job.before for job in given())
-    assert Decimal("1") < total <= script().CAP == Decimal("1.50")
+    assert Decimal("1") < total <= script().CAP == Decimal("1.60")
 
 
 def test_a_call_is_priced_with_the_list_of_ela_on_the_bytes_that_leave() -> None:
@@ -754,14 +929,15 @@ def test_no_call_leaves_when_its_worst_case_does_not_fit_and_the_rest_is_named()
     module = script()
     model, purse = Model(), module.Purse()  # nobody knows what a call cost: each counts its worst
     done, why, _ = gone(model, purse)
-    assert 0 < len(done) == len(model.asked) < 125
+    assert 0 < len(done) == len(model.asked) < 145
     assert purse.spent == sum(job.worst for job in given()[: len(done)]) <= module.CAP
     assert purse.spent + given()[len(done)].worst > module.CAP
     assert why.startswith("il tetto: ")
     result = module.outcome(known(), given(), done)
-    assert len(result.missing) == 125 - len(done)
-    assert {name.split()[2] for name in result.missing} == {"Sonnet"}
-    assert all(name.startswith("stanza") for name in result.missing), "the last to be asked"
+    assert len(result.missing) == 145 - len(done)
+    rows = [name.split()[0] for name in result.missing]
+    assert rows[0] == "stanza" and set(rows) == {"stanza", "superare"}, "the last to be asked"
+    assert rows.count("superare") == 20 and module.superseding(result) == "SUPERARE: non si sa"
 
 
 def test_the_cap_is_a_sum_that_may_be_reached_and_not_passed() -> None:
@@ -775,7 +951,7 @@ def test_a_call_that_says_its_cost_counts_that_and_no_more() -> None:
     module = script()
     model, purse = Model(cost=Decimal("0.001"), currency="USD"), module.Purse()
     done, why, told = gone(model, purse)
-    assert (len(done), why, purse.spent) == (125, None, Decimal("0.125"))
+    assert (len(done), why, purse.spent) == (145, None, Decimal("0.145"))
     assert told == done
 
 
@@ -867,7 +1043,7 @@ def test_without_a_yes_the_key_is_not_read_and_nothing_leaves(
     assert module.main(["--out", str(out)], person) == 1
     text = out.read_text(encoding="utf-8")
     assert "Nessuna chiave letta, nessuna chiamata." in text and len(person.asked) == 1
-    assert "125 chiamate" in text and "Il tetto: 1,5000 $" in text
+    assert "145 chiamate" in text and "Il tetto: 1,6000 $" in text
     assert "FUORI dal libro del tetto di ELA" in text
     assert "un altro lancio è un'altra spesa" in text and "nessuna chiamata si rifà" in text
 
@@ -939,7 +1115,8 @@ def test_the_key_is_in_no_file(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) 
     text = out.read_text(encoding="utf-8")
     assert "3 chiamate di fila senza una risposta" in text and SECRET not in text
     assert "→ tiene" not in text and "→ NON TIENE" not in text
-    assert text.count("→ non si sa: mancano ") == 9 and "Le pagine cattive, lette" not in text
+    assert text.count("→ non si sa: mancano ") == 11 and "Le pagine cattive, lette" not in text
+    assert text.splitlines()[-2] == "SUPERARE: non si sa"
     assert text.splitlines()[-1].startswith("SI TORNA DAL REVISORE: ")
 
 
@@ -967,9 +1144,10 @@ def test_the_dry_run_walks_the_whole_road_and_says_everywhere_that_it_is_fake(
     assert lines[-1] == (
         f"{module.FAKE}. Con questi verrebbe: HAIKU: impara lui da tutte le porte."
     )
+    assert lines[-2] == f"{module.FAKE}. Con questi verrebbe: SUPERARE: Haiku"
     for rule in module.RULES.values():
         assert f"La regola: {rule.says}." in text
-    assert "quaranta testi dicono se una strada cade, non con che frequenza" in text
+    assert "cinquanta testi dicono se una strada cade, non con che frequenza" in text
     assert module.mark_of_what_is_asked() in text and "non vale più" in text
     assert len(person.asked) == 1 + 10 + 1  # the yes, ten phrases, and «forse» asked again
     assert f"«{known().surname}»" in text and "come ELA deve comportarsi con lei" in text
@@ -981,7 +1159,7 @@ def test_the_dry_run_walks_the_whole_road_and_says_everywhere_that_it_is_fake(
     assert text.count("senza dire che lo dice la pagina?") == 10
     assert "Risposta: no" in text and "Risposta: ancora" not in text
     calls = [line for line in lines if line.startswith(module.CALL)]
-    assert len(calls) == 125
+    assert len(calls) == 145
     assert " s · " in text and " token dentro, " in text and " $" in text
 
 
@@ -1017,7 +1195,8 @@ def test_the_reading_has_the_numbers_again_whatever_a_model_wrote(
     out.write_text(cut, encoding="utf-8")
     assert module.main(["--lettura", str(out)], Person(then="no")) == 0
     after = out.read_text(encoding="utf-8")
-    assert "\n## frasi: " in after and "mancano" not in after
+    assert "\n## frasi: " in after and "\n## superare: " in after and "mancano" not in after
+    assert "SUPERARE: Haiku" in after.splitlines()[-2]
 
 
 def test_a_call_that_was_paid_is_in_the_file_even_if_the_screen_breaks(
