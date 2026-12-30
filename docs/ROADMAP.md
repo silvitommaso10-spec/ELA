@@ -323,7 +323,8 @@ programma. **Fatta lì**, in due file di prove e nel loro aiuto; il titolo del m
 
 ***Annotato il 2026-12-30*** (decisioni 76 e 82 del branch `m9.12-le-attese-nuove`): **la SPEC di `M9.12` è scritta, e resta Proposta.** Sta sopra `M9.10`, ed entra dopo di lei. ~~Propone che il suo codice
 venga dopo `M15.4`.~~ Il costo dei test di M13.9 è misurato, ed è sotto la soglia: il debito resta aperto finché non lo salda il suo ADR. L'ordine non cambia.
-***Corretta lo stesso giorno*** (decisione 90): se il codice di `M9.12` venga prima o dopo `M15.4` non lo propone questo branch. Le due strade sono nella SPEC, e sceglie la sessione principale.
+***Corretta lo stesso giorno*** (decisione 101): la SPEC è approvata, e l'ordine l'ha deciso la sessione principale. `M9.10` entra in `main`, il blocco 1 di `M15.4` fa il suo push, poi si scrive il codice di `M9.12`,
+prima dei blocchi 2–4 di `M15.4`.
 
 ***Annotato il 2026-12-27*** (decisioni 192 e 194 dello stesso branch): **`M9.8` passa davanti**, per la regola scritta qui sopra: uno dei suoi test è rosso per l'attesa che eredita. È
 `test_a_browser_ela_did_not_start_is_told_once_too`, in `tests/infrastructure/machine/test_account_window.py`, nel giro 52134186879 della CI, a `3e740c6`, sul job macOS: aspetta 0,2 secondi fissi, e se
