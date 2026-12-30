@@ -107,8 +107,12 @@ _empty: list[tuple[tuple[object, ...], bytes]] = []
 
 
 def _tables() -> tuple[object, ...]:
-    """What ``create_all`` makes: the tables, with their columns, their indices and their
-    constraints. Compared by identity (:func:`create_schema`)."""
+    """The tables ``create_all`` is asked for, with their columns, their indices and their
+    constraints, compared by identity (:func:`create_schema`). **Not all that it makes**: the
+    triggers of the audit log, which ``orm.py`` adds after a table is created (``after_create``),
+    are in the bytes and are not looked at here — a listener added or taken away while a process
+    runs would not make another database. ``test_the_schema_is_made_once.py`` compares the two
+    databases whole, triggers included."""
     return tuple(
         part
         for table in Base.metadata.tables.values()
