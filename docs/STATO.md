@@ -172,6 +172,7 @@ le dà, e una fase senza nome è una fase che non ha ancora consegnato una miles
 | 13 — Il permesso prima dell'azione | `M13.16` | Proposta | Il terminale sotto le policy di Tommaso, con un confine dimostrato |
 | 13 — Il permesso prima dell'azione | `M13.17` | Implementata | I file di tutto il computer |
 | 13 — Il permesso prima dell'azione | `M13.17b` | Implementata | Un test di uno script non lancia un processo vero e non chiama un fornitore vero |
+| 13 — Il permesso prima dell'azione | `M13.20` | Proposta | I programmi che ELA lancia, fra i suoi posti |
 | 13 — Il permesso prima dell'azione | `M13.21` | Proposta | Il vault sul PC: un login con la password presa dal vault del PC |
 | 13 — Il permesso prima dell'azione | `M13.22` | Proposta | Chrome vero sul Mac: il browser del profilo nel Chrome installato |
 | 13 — Il permesso prima dell'azione | `M13.23` | Proposta | Le sessioni guidate su un nodo: `browser.guided` e `browser.guided_as_you`, e i loro figli, sul PC |
@@ -211,7 +212,7 @@ dimensione del sistema oggi, non la dimensione che aveva quando qualcuno l'ha an
 | Che cosa | Quanti | Contati leggendo |
 |---|---|---|
 | ADR scritti | **87** | `docs/adr/NNNN-*.md` |
-| Milestone | **130, di cui 106 non più `Proposta`** | la riga `- **Stato:**` di ogni documento |
+| Milestone | **131, di cui 106 non più `Proposta`** | la riga `- **Stato:**` di ogni documento |
 | Regole di architettura | **82** | `RULES` in `tests/architecture/` |
 | Contratti import-linter | **16** | `pyproject.toml` |
 | Port | **41** | i `Protocol` di `src/ela/ports.py` |
