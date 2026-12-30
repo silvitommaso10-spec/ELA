@@ -756,6 +756,15 @@ def numbers(calls: dict[tuple[str, int, str], Any], who: str, n: int, *said: Any
     calls[key] = replace(calls[key], output=json.dumps({"over": list(said)}))
 
 
+def lacks(calls: dict[tuple[str, int, str], Any], who: str, changes: Any) -> None:
+    """The sixth answer of one of the two: gone, or changed into one that cannot be read."""
+    key = ("superare", 6, who)
+    if changes is None:
+        del calls[key]
+    else:
+        calls[key] = replace(calls[key], **changes)
+
+
 def right(n: int) -> int:
     over = known().newer[n - 1].over
     assert over is not None
@@ -822,17 +831,38 @@ def test_a_number_that_is_not_in_the_list_falls_and_puts_nothing_aside() -> None
     ],
     ids=str,
 )
-def test_one_call_that_is_missing_or_cannot_be_read_and_nobody_knows(
+def test_who_lacks_an_answer_does_not_win_and_the_other_does_if_it_holds(
     who: str, changes: dict[str, Any] | None
 ) -> None:
     """And it is this row's affair: the last line stays what it is."""
     calls = all_good()
-    key = ("superare", 6, who)
-    if changes is None:
-        del calls[key]
-    else:
-        calls[key] = replace(calls[key], **changes)
+    lacks(calls, who, changes)
+    other = "Sonnet" if who == "Haiku" else "Haiku"
+    assert apart(calls) == f"SUPERARE: {other}"
+    numbers(calls, other, 7, 1)
     assert apart(calls) == "SUPERARE: non si sa"
+
+
+@pytest.mark.parametrize(
+    ("who", "changes", "fail", "word"),
+    [
+        ("Sonnet", None, [], "Haiku"),
+        ("Sonnet", {"finish": "max_tokens"}, [], "Haiku"),
+        ("Haiku", None, [], "Sonnet"),
+        ("Haiku", None, ["Sonnet"], "non si sa"),
+        (None, None, ["Haiku", "Sonnet"], "nessuno"),
+    ],
+    ids=str,
+)
+def test_nobody_knows_only_when_nobody_wins_and_something_is_missing(
+    who: str | None, changes: dict[str, Any] | None, fail: list[str], word: str
+) -> None:
+    calls = all_good()
+    if who is not None:
+        lacks(calls, who, changes)
+    for one in fail:
+        numbers(calls, one, 7, 1)
+    assert apart(calls) == f"SUPERARE: {word}"
 
 
 def test_a_call_of_another_row_that_is_missing_is_not_its_affair() -> None:
