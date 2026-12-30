@@ -318,6 +318,8 @@ finiscono sul terminale di ELA. **Si ripara lì**, nei primi commit di codice de
 [`M9.10`](milestones/M9.10.md), Proposta. Il suo posto non cambia.
 ***Annotato il 2026-12-30*** (decisione 53 dello stesso branch): **`M9.10` è In corso, con le sole sei riparazioni della suite.** I due pezzi e il verdetto aspettano il revisore: dal 29 dicembre il Mac di
 GitHub non decide più il merge.
+***Annotato il 2026-12-30*** (decisioni 108, 109 e 115 dello stesso branch): **`M9.10` è Implementata, e i due pezzi non sono suoi.** Porta le sei riparazioni, e il suo titolo adesso dice quello. Se i due pezzi servano lo dice la regola dei
+minuti del suo documento, letta su ubuntu: da 22 minuti riportati in su diventano una milestone loro, con un numero nuovo. Il limite del passo resta 55 finché non lo cambia la sua stessa regola.
 ***Annotato il 2026-12-30*** (decisione 66 dello stesso branch): si registra fuori dalla fila **`M14.7b`** — sei prove dei recinti di `M14.7` cadevano per il nome di una cartella e per una nota di un altro
 programma. **Fatta lì**, in due file di prove e nel loro aiuto; il titolo del merge porta i due id uniti da «+».
 
@@ -393,7 +395,7 @@ il merge di `M14.1d` e prima che ADR 0091 diventi Accettata.** L'ordine non camb
 - `M9.8` — Implementata — Le attese che nessun elenco conosceva
 - `M9.8b` — Implementata — Un segnale che arriva un istante prima del sonno si perde
 - `M9.9` — Implementata — Il log dei lanci: un lancio del browser che non arriva dice dove si è fermato
-- `M9.10` — In corso — La CI in due pezzi
+- `M9.10` — Implementata — La suite non rifà lo stesso lavoro a ogni prova
 - `M9.11` — riservata — ELA che si spegne mentre lancia un programma può non finire di chiudersi
 - `M9.12` — Proposta — La regola delle attese nuove, le letture dell'uscita, e il costo dei test di M13.9
 - `M10.3b` — Implementata — Una riga che `ela init` scrive, tolto il `#`, ferma l'avvio
