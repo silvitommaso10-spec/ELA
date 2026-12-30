@@ -852,7 +852,8 @@ def test_what_was_put_aside_and_what_was_found_is_in_the_report(tmp_path: Path) 
     beside = right(3) % 8 + 1
     numbers(calls, "Haiku", 3, beside)
     calls["superare", 8, "Sonnet"] = replace(calls["superare", 8, "Sonnet"], output="Nessuno.")
-    assert reported(calls, tmp_path / "file")[-2:] == [
+    assert reported(calls, tmp_path / "file") == ["Haiku tiene", "Sonnet tiene"] * 3 + [
+        "Sonnet tiene",
         "Haiku NON TIENE",
         "Sonnet non si sa: 1 risposte non si leggono",
     ]
