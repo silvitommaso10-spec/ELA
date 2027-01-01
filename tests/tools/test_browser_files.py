@@ -119,7 +119,7 @@ from ela.tools.paths import (
     PATH_OUTSIDE_ROOT,
     PATH_SYMLINK,
 )
-from tests.awaited import first, much_later
+from tests.awaited import TURNS, clock_in_hand, first, much_later
 from tests.results import why_not
 from tests.tools.test_verifiers import succeeded
 
@@ -894,6 +894,83 @@ async def test_a_file_that_has_arrived_is_kept_whatever_comes_while_its_page_clo
     done = await running
     assert done.status is ExecutionStatus.SUCCEEDED, why_not(done)
     assert os.listdir(folder / "ELA" / "prova") == ["scaricato.bin"]
+
+
+class TakingItAwaySlowly(FakeBrowser):
+    """A browser whose driver answers no more: a download that is cancelled has half a file in the
+    folder, and it goes only when the test says. **As the guard of the adapter** (ADR 0072), whoever
+    is cancelled once waits for that, and whoever is cancelled twice does not: it goes on by
+    itself."""
+
+    def __init__(self) -> None:
+        super().__init__(FakePage(counts={"a#file": 1}))
+        self.arriving, self.going, self.gone = asyncio.Event(), asyncio.Event(), asyncio.Event()
+
+    async def _arriving(self, into: str) -> Downloaded:
+        half = Path(into) / "4f3a9c1e.crdownload"
+        half.write_bytes(b"half")
+
+        async def taken_away() -> None:
+            self.going.set()
+            await self.gone.wait()
+            half.unlink()
+
+        self.arriving.set()
+        try:
+            await asyncio.Event().wait()
+        finally:
+            await asyncio.shield(asyncio.ensure_future(taken_away()))
+        raise AssertionError("never reached")
+
+    async def download(self, page: str, selector: str, stop: TaskStop, into: str) -> Downloaded:
+        return await self._arriving(into)
+
+    async def downloaded_from(
+        self,
+        address: str,
+        allowed: Callable[[str], bool],
+        stop: TaskStop,
+        into: str,
+        arrived: Callable[[], None],
+    ) -> Downloaded:
+        return await self._arriving(into)
+
+
+@pytest.mark.parametrize("comes", ["the tool's time", "a cancellation from outside"])
+@pytest.mark.parametrize("click", [None, "a#file"], ids=["the address", "a click"])
+async def test_a_stopped_download_says_it_is_gone_only_once_it_is(
+    tmp_path: Path, click: str | None, comes: str
+) -> None:
+    """The task is stopped, and the browser is taking half a file away. The time of the tool runs
+    out then, or the run is cancelled: the step **waits for the folder to be empty all the same**
+    before it ends — and a cancellation is one, and never «stopped». Found by the reading of M13.4g:
+    until then only the first wait was protected."""
+    folder, stop, browser = root(tmp_path), FakeStop(), TakingItAwaySlowly()
+    arguments = DOWNLOAD if click is None else with_(DOWNLOAD, path="/links", click=click)
+    running = asyncio.ensure_future(
+        download(browser, folder).execute(decision(BROWSER_DOWNLOAD), arguments, stop)
+    )
+    await first(browser.arriving.wait(), "the download, which is arriving", running)
+    stop.event.set()
+    await first(browser.going.wait(), "the half file, which is being taken away", running)
+
+    if comes == "the tool's time":
+        clock_in_hand()(SITES.timeout_seconds)
+    else:
+        running.cancel()
+    for _ in range(TURNS):
+        await asyncio.sleep(0)
+    early = running.done()
+    browser.gone.set()
+    await asyncio.wait({running})
+
+    assert not early, "the step ended with half a file still in the folder"
+    assert os.listdir(folder / "ELA" / "prova") == []
+    if comes == "the tool's time":
+        error = running.result().error
+        assert error is not None and error.code == TIMEOUT
+    else:
+        assert running.cancelled()
 
 
 async def test_a_word_of_the_arrival_that_comes_once_the_time_is_over_changes_nothing(
