@@ -46,6 +46,11 @@ from tests.architecture.rules import (
 )
 from tests.architecture.violations import ALLOWED, PACKAGE_ROOT, apply, copy_package
 
+pytestmark = pytest.mark.no_cover
+"""It reads sources and never enters ``ela``: under the tracer it costs two or three times as much,
+and the measure learns nothing (M9.10). ``test_no_cover_only_where_ela_is_not_imported.py`` holds
+that."""
+
 RULES_SOURCE = Path(rules.__file__)
 #: A name no module, no path and no package has.
 NOWHERE = "__nowhere__"

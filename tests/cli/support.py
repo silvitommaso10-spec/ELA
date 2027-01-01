@@ -10,6 +10,8 @@ exercised against the API it will really talk to, so a CLI and an API that disag
 rather than on a user's machine. And nothing here opens a socket — ``ASGITransport`` opens
 nothing, and this class is not one of the transports of ``httpx`` that ``tests/conftest.py``
 makes unusable for every test.
+
+**And the tree of the commands is built once in a process** (M9.10, repair 3): :func:`the_tree`.
 """
 
 from __future__ import annotations
@@ -18,6 +20,7 @@ import asyncio
 import re
 from collections.abc import AsyncIterator
 from datetime import UTC, datetime
+from typing import Any
 
 import httpx
 import pytest
@@ -25,6 +28,7 @@ from click.testing import Result
 from fastapi import FastAPI
 from httpx import ASGITransport
 from typer import Typer, rich_utils
+from typer import testing as typer_testing
 from typer.testing import CliRunner
 
 from ela.api import create_app
@@ -42,6 +46,7 @@ __all__ = [
     "clocked_cli",
     "plain",
     "refusing",
+    "the_tree",
     "unreachable",
 ]
 
@@ -51,6 +56,51 @@ ANSI = re.compile(r"\x1b\[[0-9;]*m")
 WIDTH = 100
 """One width on every machine. A panel wrapped at a different column is a different string, and
 an assertion on the text would otherwise depend on the terminal the suite happens to run in."""
+
+
+BUILD = typer_testing._get_command  # noqa: SLF001 — the name CliRunner builds the tree by
+"""``typer.main.get_command``, as ``CliRunner.invoke`` calls it: what makes a tree."""
+
+_kept: list[tuple[list[object], Any]] = []
+"""The tree of ELA's commands and what it was built from: one, or none yet."""
+
+
+def made_of(app: Typer) -> list[object]:
+    """All that typer reads to build the tree of ``app``: the application, its callback, its
+    commands and its groups with every field of theirs, and so on down the groups. Compared by
+    identity (:func:`the_tree`): a command added, taken away or replaced, or a field put to another
+    value, makes another list."""
+    parts: list[object] = [app, *vars(app).values()]
+    for info in (app.info, app.registered_callback, *app.registered_commands):
+        parts += [info, *(vars(info).values() if info is not None else ())]
+    for group in app.registered_groups:
+        parts += [group, *vars(group).values()]
+        if group.typer_instance is not None:
+            parts += made_of(group.typer_instance)
+    return parts
+
+
+def the_tree(app: Typer) -> Any:
+    """**The tree of ELA's commands, built once in a process** (M9.10, repair 3).
+
+    ``CliRunner.invoke`` builds the whole tree at every call, and the suite makes thousands; the
+    product builds it once, when it starts, and what an invocation changes lives in its context and
+    not in the tree. Only ELA's application is kept, and only while it is made of the very same
+    registrations (:func:`made_of`): any other application, and ELA's own with one command more, is
+    built as before."""
+    if app is not ela_app:
+        return BUILD(app)
+    parts = made_of(app)
+    if _kept:
+        before, tree = _kept[0]
+        if len(before) == len(parts) and all(a is b for a, b in zip(before, parts, strict=True)):
+            return tree
+    tree = BUILD(app)
+    _kept[:] = [(parts, tree)]
+    return tree
+
+
+typer_testing._get_command = the_tree  # noqa: SLF001
 
 
 def plain(text: str) -> str:

@@ -111,6 +111,7 @@ le dà, e una fase senza nome è una fase che non ha ancora consegnato una miles
 | 9 — Le liste che si accorgono di essere false | `M9.8` | Implementata | Le attese che nessun elenco conosceva |
 | 9 — Le liste che si accorgono di essere false | `M9.8b` | Implementata | Un segnale che arriva un istante prima del sonno si perde |
 | 9 — Le liste che si accorgono di essere false | `M9.9` | Implementata | Il log dei lanci: un lancio del browser che non arriva dice dove si è fermato |
+| 9 — Le liste che si accorgono di essere false | `M9.10` | Implementata | La suite non rifà lo stesso lavoro a ogni prova |
 | 9 — Le liste che si accorgono di essere false | `M9.12` | Proposta | La regola delle attese nuove, le letture dell'uscita, e il costo dei test di M13.9 |
 | 10 — La percezione | `M10.1` | Completata | Perception Core: fondamenta |
 | 10 — La percezione | `M10.2` | Completata | Screen awareness: la prima lettura di contenuto |
@@ -192,6 +193,7 @@ le dà, e una fase senza nome è una fase che non ha ancora consegnato una miles
 | 14 — Il tetto, il Planner, e il modello che guarda e decide | `M14.6` | Implementata | Haiku 5.5 nel listino: due fasce di prezzo, il caso peggiore che le conosce, e il profilo economico al modello nuovo |
 | 14 — Il tetto, il Planner, e il modello che guarda e decide | `M14.6b` | Implementata | Haiku 4.5 esce dal listino: il modello che nessun profilo nomina, e le due prove che poggiano solo su di lui |
 | 14 — Il tetto, il Planner, e il modello che guarda e decide | `M14.7` | Implementata | Il lavoro su un progetto: una sessione di Claude Code in un worktree, e il diff che si approva prima del branch |
+| 14 — Il tetto, il Planner, e il modello che guarda e decide | `M14.7b` | Implementata | Le prove dei recinti cadono per un nome che non è loro |
 | 14 — Il tetto, il Planner, e il modello che guarda e decide | `M14.8` | In corso | ELA passa a Opus 5.6 e Sonnet 5.6 |
 | 15 — *senza nome* | `M15.2` | Proposta | Le skill: un lavoro già riuscito, salvato con il suo verifier, da cui il Planner riparte |
 | 15 — *senza nome* | `M15.3` | Proposta | ELA conosce il nome di chi la usa |
@@ -215,7 +217,7 @@ dimensione del sistema oggi, non la dimensione che aveva quando qualcuno l'ha an
 | Che cosa | Quanti | Contati leggendo |
 |---|---|---|
 | ADR scritti | **88** | `docs/adr/NNNN-*.md` |
-| Milestone | **134, di cui 108 non più `Proposta`** | la riga `- **Stato:**` di ogni documento |
+| Milestone | **136, di cui 110 non più `Proposta`** | la riga `- **Stato:**` di ogni documento |
 | Regole di architettura | **84** | `RULES` in `tests/architecture/` |
 | Contratti import-linter | **16** | `pyproject.toml` |
 | Port | **41** | i `Protocol` di `src/ela/ports.py` |

@@ -32,9 +32,9 @@ from ela.ports import (
 from tests.infrastructure.machine.fences.support import (
     NEVER,
     Bench,
+    a_git_that,
     committed,
     git,
-    script,
     with_a_git,
 )
 from tests.machines import POSIX, needs
@@ -168,9 +168,8 @@ async def test_a_git_that_does_not_say_is_a_no(
 
 def a_git_that_ends(patch: pytest.MonkeyPatch, tmp_path: Path, asked: str) -> None:
     """ELA's git, that ends with 3 when it is asked this."""
-    text = f'case "$*" in {asked.replace(" ", chr(92) + " ")}) exit 3;; esac'
-    real = workshop.GIT
-    ends = script(tmp_path / "bin" / "git", f'{text}\nexec {real} "$@"')
+    pattern = asked.replace(" ", chr(92) + " ")
+    ends = a_git_that(tmp_path / "bin" / "git", asked=pattern, does="exit 3", git=workshop.GIT)
     patch.setattr(workshop, "GIT", str(ends))
 
 

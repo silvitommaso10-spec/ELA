@@ -121,7 +121,7 @@ jobs:
       # 2026-12-29, answer 231 of M14.7), plus a quarter, rounded up to five minutes — run 52337512644,
       # job 161896396643, 43m49s × 1.25 = 54m46s: 55. tests/docs/test_adr_ci_runner.py holds the
       # number against the rule. Its history is in docs/milestones/M13.17b.md, M9.5b.md and CLAUDE.md.
-      # It stays until M9.10, which cuts this job in two.
+      # It stays until the same rule changes it: M9.10 did not cut this job in two.
       - name: make check
         timeout-minutes: 55
         env:
