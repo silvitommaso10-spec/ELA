@@ -6,11 +6,14 @@ its tests the code's.
 
 from __future__ import annotations
 
+import ast
 import inspect
 import re
 from pathlib import Path
 
+from ela.infrastructure.machine import browser as adapter
 from ela.ports import Browser
+from ela.tools import browser_files
 from ela.tools.verifiers import LOOK_GRACE_SECONDS
 from tests.architecture.test_every_browser_says_when_it_has_its_answer import WORDS
 from tests.docs.test_adr_a_closing_has_a_limit import (
@@ -114,3 +117,41 @@ def test_what_it_leaves_open_has_its_owner() -> None:
         assert (ROOT / "docs" / "milestones" / f"{owner}.md").is_file(), owner
     (nobody,) = [one for one in declared.splitlines() if "uccisione di `settle`" in one]
     assert "**Non lo ripara nessuno**" in nobody
+
+
+def test_every_place_that_takes_a_download_away_in_silence_is_named() -> None:
+    """Answer 196: the places that swallow what the disk says when a download is taken away, and
+    the list is the code's — one more, or one that stops, and this says which."""
+    (said,) = [one for one in adr_text().split("\n- ") if "il disco non lascia togliere" in one]
+    named = set(re.findall(r"`([\w.]+)`", said)) - {"infrastructure", "tools"}
+
+    silent: set[str] = set()
+    for module in (adapter, browser_files):
+        tree = ast.parse(inspect.getsource(module))
+        for owner in [tree, *(one for one in tree.body if isinstance(one, ast.ClassDef))]:
+            for one in owner.body:
+                if isinstance(one, ast.FunctionDef | ast.AsyncFunctionDef) and _takes_away(one):
+                    silent.add(f"{owner.name}.{one.name}" if owner is not tree else one.name)
+    assert named == silent
+
+
+def _takes_away(function: ast.FunctionDef | ast.AsyncFunctionDef) -> bool:
+    """Whether ``function`` unlinks a file inside a block that swallows an ``OSError``."""
+    for block in ast.walk(function):
+        swallows = (
+            isinstance(block, ast.With)
+            and any("suppress(OSError)" in ast.unparse(item) for item in block.items)
+        ) or (
+            isinstance(block, ast.Try)
+            and any(
+                "OSError" in ast.unparse(one.type or ast.Constant("")) for one in block.handlers
+            )
+            and not any(isinstance(two, ast.Raise) for two in ast.walk(block))
+        )
+        if swallows and any(
+            isinstance(call, ast.Call) and ast.unparse(call.func).endswith("unlink")
+            for one in block.body
+            for call in ast.walk(one)
+        ):
+            return True
+    return False

@@ -40,14 +40,14 @@ realizza nei sorgenti, e cammina ognuno. I due browser finti lì, i due veri nel
 
 ### 2. Un file che nessuno prenderà si toglie
 
-Restano dei casi in cui il file è arrivato e chi lo aspettava non c'è più. In tutti ELA lo toglie, per il nome che il browser gli ha dato:
+Restano dei casi in cui il file è arrivato e chi lo aspettava non c'è più. In tutti ELA lo toglie, per il nome che il browser gli ha dato, **se il disco lo permette**:
 
 1. **una cancellazione di fuori** — un run annullato — mentre si chiude la pagina o la porta: lo toglie l'adapter. Lo step è annullato, com'era;
-2. **con un click, la porta che non risponde** quando il tempo del tool finisce o il task è fermato: lo toglie l'adapter. Lo step resta `browser.timeout`, o `browser.stopped`, e ciò che dice della cartella adesso è vero;
+2. **con un click, la porta che non risponde** quando il tempo del tool finisce o il task è fermato: lo toglie l'adapter. Lo step resta `browser.timeout`, o `browser.stopped`, e dice che il file è stato tolto: prima non ci provava nemmeno;
 3. **la cancellazione che arriva nello stesso giro in cui lo scaricamento è tornato**: lo toglie il tool, perché l'adapter ha già risposto.
 
-**Uno step fermato finisce quando la cartella è vuota.** Dopo il «ferma» il tool annulla lo scaricamento una volta sola, e lo aspetta qualunque cosa arrivi intanto. Prima, se il suo tempo finiva mentre il browser toglieva il mezzo file, lo step diceva «tolto» con il mezzo file ancora
-lì; e un run annullato in quel momento finiva come un task fermato. Adesso il primo dice `browser.timeout`, a cartella vuota, e il secondo resta annullato. Era un difetto di prima, trovato rileggendo.
+**Uno step fermato finisce quando il browser ha finito di togliere.** Dopo il «ferma» il tool annulla lo scaricamento una volta sola, e lo aspetta qualunque cosa arrivi intanto. Prima, se il suo tempo finiva mentre il browser toglieva il mezzo file, lo step diceva «tolto» con il mezzo file ancora
+lì; e un run annullato in quel momento finiva come un task fermato. Adesso il primo dice `browser.timeout`, quando il browser ha finito, e il secondo resta annullato. Era un difetto di prima, trovato rileggendo.
 
 **Un caso resta com'è, ed è giusto**: con un click, una cancellazione di fuori quando il file ha già il nome del piano. Lo step è annullato e il file c'è, ed è quello giusto.
 
@@ -72,6 +72,8 @@ grazia. **Visto con due browser veri che non rispondono: ogni processo ucciso è
 - **Il secondo segnale.** Se una richiesta in volo non finisce mai, il secondo segnale non fa uscire il server, ed è di [M13.9g](../milestones/M13.9g.md): l'ordine di non aspettare è ascoltato, e poi `uvicorn` aspetta lo stesso le connessioni aperte, in Python 3.12 (`Server.wait_closed`). Una chiusura del browser non ci
   arriva più; un'altra richiesta sì. Misurato con la classe vera del server, e non con `ela serve`.
 - **Dopo l'uccisione di `settle`** la chiusura si aspetta senza un limite. Letto, non costruito: l'unico caso trovato era quello delle due chiusure, e §3 lo toglie. **Non lo ripara nessuno**, finché non c'è un caso costruito.
+- **Un file che il disco non lascia togliere.** Chi toglie uno scaricamento inghiotte l'errore del disco: il file resta, e la frase dello step — «was removed» — è falsa, **in silenzio**. È così da M13.13, e questo ADR aggiunge un posto. I posti, presi dal codice: `_Door.swept`,
+  `PlaywrightBrowser.download` e `_nobody_takes` in `infrastructure/machine/browser.py`, e `_removed` in `tools/browser_files.py`. Letto, non costruito. Non ha ancora un proprietario.
 - **`browser.unreachable` detto come `browser.timeout`** quando si chiude un'apertura fallita: lo step fallisce in tutti e due i casi, e niente di falso resta sul disco.
 - **La stessa forma nella domanda del campanello**: è di [M14.7c](../milestones/M14.7c.md).
 - **Perché l'azione del 2026-11-12 non scrisse la sua pagina**: non si sa, e da allora non si è più visto.
