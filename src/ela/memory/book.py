@@ -44,8 +44,8 @@ from ela.memory.hand import (
     settle,
 )
 from ela.memory.index import Index, terms
-from ela.memory.learning import Answer, Fell, read_answer
-from ela.memory.model import OUT_FOR, Memory, MemoryRefused, Presence, Refusal, Told, Use
+from ela.memory.learning import Answer, Fell, read_answer, read_over
+from ela.memory.model import OUT_FOR, Memory, MemoryRefused, Presence, Refusal, Source, Told, Use
 from ela.memory.sources import Said, Sources
 from ela.memory.state import (
     MEMORY_ID,
@@ -63,13 +63,28 @@ from ela.memory.state import (
 from ela.memory.written import Entry, Strange, block, first_line, is_a_phrase
 from ela.ports import MOST_READ, FileStamp, IdGenerator, MemoryFiles
 
-__all__ = ["Book", "Forgotten", "Found", "Held", "Learnt", "One", "Overview", "born", "seen_of"]
+__all__ = [
+    "Beside",
+    "Book",
+    "Forgotten",
+    "Found",
+    "Held",
+    "Learnt",
+    "Near",
+    "One",
+    "Overview",
+    "TakenOver",
+    "born",
+    "seen_of",
+]
 
 FRESH_FOR: Final = timedelta(days=7)
 MOST_FOUND: Final = 20
 MOST_ALIKE: Final = 8
 """How many a search shows, and how many the page of a memory: of the ones in use, and as many of
 the archive's. What is left out is counted."""
+MOST_NEAR: Final = 8
+"""How many older memories a new one is put beside: what was measured."""
 _TRIES: Final = 50
 """How many times a look starts again because somebody was writing: more, and it is not a race."""
 _A_WORD: Final = re.compile(r"\w+")
@@ -194,6 +209,35 @@ class Learnt:
     """How many were said to fill something that is not one of the things their topic has."""
 
 
+@dataclass(frozen=True, slots=True)
+class Beside:
+    """A memory as it leaves to be put beside another, and what tells whether it is still that."""
+
+    id: str
+    phrase: str
+    day: date
+    seen: str
+
+
+@dataclass(frozen=True, slots=True)
+class Near:
+    """What ELA has just learned, and the older ones it could take the place of."""
+
+    new: Beside
+    older: tuple[Beside, ...]
+
+
+@dataclass(frozen=True, slots=True)
+class TakenOver:
+    """What a model said is over, and ELA has set aside: ids and numbers."""
+
+    over: tuple[str, ...]
+    unlisted: int
+    """How many numbers were of none of the older ones."""
+    changed: int
+    """How many of them were not what they were any more, and stay as they are."""
+
+
 @dataclass(slots=True)
 class Held:
     """Everything a memory is in the process: what a «dimentica» has to go through."""
@@ -228,6 +272,10 @@ def _one_in_the_other(quote: str, others: Collection[str]) -> bool:
 def seen_of(memory: Memory) -> str:
     """What tells whether a memory is still the one somebody read."""
     return sha256(block(memory).encode(errors="surrogatepass")).hexdigest()[:16]
+
+
+def _beside(memory: Memory) -> Beside:
+    return Beside(memory.id, memory.phrase, memory.day, seen_of(memory))
 
 
 def born(files: MemoryFiles, ela_id: str, *, ids: IdGenerator) -> None:
@@ -478,8 +526,9 @@ class Book:
         self._ask_the_disk()
         self.look(now)
         self._can_write()
-        said = Said(str(self._ids.new_uuid()), text, _day_of(now))
-        self._held.sources.arrives(said)
+        sources = self._held.sources
+        said = Said(str(self._ids.new_uuid()), text, _day_of(now), sources.next_turn())
+        sources.arrives(said)
         return said.id
 
     def said(self, source: str, now: datetime) -> Said:
@@ -500,17 +549,17 @@ class Book:
             answer = read_answer(
                 output, finish, said=said.text, day=said.day, has_a_key=self._has_a_key
             )
-            found = None if answer is None else self._are_born(source, answer, now)
+            found = None if answer is None else self._are_born(said, answer, now)
             if found is not None:
                 sources.is_learned(source)
             return found
         finally:
             sources.loses(source)
 
-    def _are_born(self, source: str, answer: Answer, now: datetime) -> Learnt:
+    def _are_born(self, said: Said, answer: Answer, now: datetime) -> Learnt:
         """**If the person took something away while ELA was writing, none of these is born**: what
         was written already is forgotten at once, like anything else."""
-        held = self._held
+        held, source = self._held, said.id
         taken = {*held.state.known, *held.state.forgotten}
         taken.update(*(page.ids or () for page in held.pages.values()))
         taken.update(*(ids or () for ids in held.others.values()))
@@ -525,9 +574,76 @@ class Book:
             self._forget(ids)
             self.look(now)
             raise MemoryRefused(Refusal.NOT_WAITING)
+        for memory in (one.memory for one in newborn):
+            if held.seen.get(memory.id) == memory:
+                held.sources.was_learned(memory.id, said.turn)
         nowhere = (Fell.PLACE,) * (len(newborn) - len(ids))
         unlisted = sum(one.unlisted for one in answer.born)
         return Learnt(tuple(ids), (*answer.fallen, *nowhere), unlisted)
+
+    def near(self, identifier: str, now: datetime) -> Near:
+        """What one ELA has just learned could take the place of (ADR 0088 §5): what the person
+        said, that is in use, and that nobody touched since they said this. First the ones that
+        say the same words; then, in the places that are left, the ones that answer the same
+        thing, the last ones first."""
+        self.look(now)
+        turn = self._held.sources.learned.get(identifier)
+        used = self._used()
+        if turn is None or identifier not in used:
+            raise MemoryRefused(Refusal.CHANGED)
+        new, touched = used[identifier], self._held.sources.touched
+        older = {
+            one.id: one
+            for one in used.values()
+            if one.source is Source.SAID and touched[one.id] < turn
+        }
+        alike = [one.id for one in self._held.used.find(new.phrase) if one.id in older]
+        fills = new.use.fills
+        same = [one.id for one in older.values() if fills and one.use.fills == fills]
+        same.sort(key=lambda one: (-older[one].day.toordinal(), one))
+        if not (near := [*dict.fromkeys((*alike[:MOST_NEAR], *same))][:MOST_NEAR]):
+            raise MemoryRefused(Refusal.NOTHING_NEAR)
+        return Near(_beside(new), tuple(_beside(older[one]) for one in near))
+
+    def stand(self, these: Mapping[str, str]) -> None:
+        """Whether each is in use and is still what somebody saw: of what is in the process, with no
+        look at the files."""
+        used = self._used()
+        if any(one not in used or seen_of(used[one]) != seen for one, seen in these.items()):
+            raise MemoryRefused(Refusal.CHANGED)
+
+    def takes_over(
+        self,
+        new: tuple[str, str],
+        older: Sequence[tuple[str, str]],
+        output: str,
+        finish: str | None,
+        now: datetime,
+    ) -> TakenOver | None:
+        """What a model answered of a new memory and the ones near it, in the order they were
+        numbered: the ones that are over end the day before the new one was said, and go to the
+        archive. ``None`` when nobody can read it. **Only what is still what it was when it left**,
+        and nothing at all where the new one is not."""
+        self._ask_the_disk()
+        self.look(now)
+        self._can_write()
+        self.stand({new[0]: new[1]})
+        if (numbers := read_over(output, finish)) is None:
+            return None
+        used = self._used()
+        listed = [older[one - 1] for one in numbers if 0 < one <= len(older)]
+        still = [one for one, seen in listed if one in used and seen_of(used[one]) == seen]
+        beside = used[new[0]]
+        last = beside.day - timedelta(days=1)
+        if still:
+            over = {one: Correction(used[one], replace(used[one], lasts=last)) for one in still}
+            self._settle(now, change=over, beside=beside)
+        gone = {one.memory.id for one in self.in_the_archive()}
+        done = tuple(one for one in still if one in gone)
+        return TakenOver(done, len(numbers) - len(listed), len(listed) - len(done))
+
+    def _used(self) -> dict[str, Memory]:
+        return {one.memory.id: one.memory for one in self.in_use()}
 
     def _ask_the_disk(self) -> None:
         """A disk that could not exchange two files may only have been full: who looks at the memory
@@ -597,10 +713,12 @@ class Book:
         back: Collection[str] = (),
         late: Page | None = None,
         lesson: Lesson | None = None,
+        beside: Memory | None = None,
     ) -> bool:
         """``late`` is a save that came after ELA had written, read in the place of the file that is
         there: the two become one in the bytes that are written, and a fall finds the one or the
-        other. ``False`` when it could not be: what is there now has to be read first."""
+        other. ``False`` when it could not be: what is there now has to be read first. ``change``
+        is made only as long as ``beside`` is in use, as it is here."""
         today = _day_of(now)
         occupied: set[str] = set()
         for _ in range(_TRIES):
@@ -634,6 +752,11 @@ class Book:
                 held.sources.are_thrown()
             if lesson is not None and lesson.source not in held.sources.waiting:
                 lesson = None
+                continue
+            if beside is not None and not any(
+                one.memory == beside and not one.archived for one in plan.items
+            ):
+                change = beside = None
                 continue
             if plan.writes or plan.state != held.state:
                 if self._written(plan, now, occupied, late=late is not None):
@@ -758,6 +881,8 @@ class Book:
         the print of: a correction is judged again, over what it corrected, until it is written."""
         known, writes = self._held.state.known, self._writes
         for memory in (one.memory for one in plan.items):
+            if self._held.seen.get(memory.id) != memory:
+                self._held.sources.is_touched(memory.id)
             self._held.seen[memory.id] = memory
             mine = known.get(memory.id)
             if writes or (mine and print_of(mine.key, memory.phrase) == mine.phrase):
@@ -861,6 +986,7 @@ class Book:
                 missing={one: left for one, left in state.missing.items() if one not in gone},
             )
         )
+        held.sources.are_forgotten(gone)
         for one in gone:
             held.last.pop(one, None)
             held.seen.pop(one, None)

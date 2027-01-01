@@ -11,6 +11,7 @@ from __future__ import annotations
 import importlib.util
 import re
 import sys
+from collections.abc import Mapping
 from datetime import UTC, datetime, time
 from functools import cache
 from pathlib import Path
@@ -21,12 +22,12 @@ import pytest
 from anthropic import AsyncAnthropic
 
 from ela.domain import ExecutionStatus
-from ela.memory import learning
-from ela.permissions import MEMORY_LEARN
+from ela.memory import Learning, TakenOver, learning
+from ela.permissions import MEMORY_LEARN, MEMORY_SUPERSEDE
 from ela.providers.anthropic import AnthropicProvider, build_payload
-from ela.providers.anthropic.models import SONNET_5_6
+from ela.providers.anthropic.models import HAIKU_5_5, SONNET_5_6
 from ela.testing.fakes import FakeStop
-from ela.tools.memory import LearnTool, MemoryReferences
+from ela.tools.memory import LearnTool, MemoryReferences, SupersedeTool
 from tests.memory.support import answer
 from tests.memory.test_without_a_yes import house
 from tests.providers.support import FakeAnthropic, settings
@@ -99,6 +100,46 @@ async def test_what_the_tool_sends_is_what_that_print_counts(tmp_path: Path, row
             assert done.status is ExecutionStatus.SUCCEEDED, done.error
             sent = client.messages.calls.pop()
             assert sent == build_payload(job.request, job.model, job.output_tokens), job.n
+
+
+async def test_what_the_second_tool_sends_is_what_its_print_counts(tmp_path: Path) -> None:
+    """The same of what a new memory is asked beside the older ones, with the near ones in the
+    order of the measure: which they are, and in what order, is the memory's own affair, and here
+    every text that was paid for goes through the tool."""
+    measure = script()
+    texts = measure.texts()
+    given = [one for one in measure.jobs(texts, ("superare",)) if one.model.id == HAIKU_5_5]
+    assert len(given) == len(texts.newer) == measure.HOW_MANY["superare"]
+    async with house(tmp_path) as home:
+        await home.says_yes()
+        client = FakeAnthropic(message('{"over": []}', model=HAIKU_5_5), repeat=True)
+        provider = AnthropicProvider(
+            cast(AsyncAnthropic, client), clock=home.clock, ids=home.ids, settings=settings()
+        )
+        tool = SupersedeTool(
+            cast(Learning, _Stands()), *routing_for(provider), home.clock, home.ids
+        )
+        for job, one in zip(given, texts.newer, strict=True):
+            new, *older = (
+                {"memory": f"m{n}", "phrase": phrase, "day": day.isoformat(), "seen": "0" * 16}
+                for n, (day, phrase) in enumerate([(texts.today, one.new), *one.before])
+            )
+            done = await tool.execute(
+                allowed(MEMORY_SUPERSEDE), {**new, "older": older}, FakeStop()
+            )
+            assert done.status is ExecutionStatus.SUCCEEDED, done.error
+            sent = client.messages.calls.pop()
+            assert sent == build_payload(job.request, job.model, job.output_tokens), job.n
+
+
+class _Stands:
+    """A memory in which every one of them is as it was."""
+
+    def stand(self, these: Mapping[str, str]) -> None:
+        return None
+
+    async def takes_over(self, *_: object) -> TakenOver:
+        return TakenOver((), 0, 0)
 
 
 def _text_of(asked: str) -> str:

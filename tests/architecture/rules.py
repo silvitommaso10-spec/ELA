@@ -1259,8 +1259,10 @@ TAKES_A_YES = "say_yes"
 MEMORY_TOOLS = Path("tools") / "memory.py"
 REACHED_BY_THE_MEMORY_TOOLS = frozenset(
     {
+        "abc.abstractmethod",
         "collections.abc.Mapping",
         "datetime.date",
+        "typing.Any",
         "typing.ClassVar",
         "typing.Final",
         f"{ROOT_PACKAGE}.domain",

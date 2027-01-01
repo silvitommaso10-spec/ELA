@@ -102,7 +102,8 @@ id di ELA, e niente altro può starci accanto.
 
 **Un riavvio perde ciò che aspetta, e si dichiara.** All'avvio i compiti di questo genere non finiti si chiudono, con una ragione fissa, e la vista dice
 quanti. Se ELA cade fra il 7 e il 9 i ricordi ci sono: `.stato.json` dice da quale fonte vengono, e quella non si conta persa. Una caduta a metà del 7
-può lasciare un blocco che torna come nato da un file: è tutto lì, citazione compresa, ma non sa più da quale fonte viene.
+può lasciare un blocco che torna come nato da un file: è tutto lì, citazione compresa, ma non sa più da quale fonte viene. Due nati così non sono più
+fratelli: se se ne dimentica uno, l'altro tiene la sua citazione, salvo che stia in quella dimenticata o la contenga (§9).
 
 **Un compito fermato mentre la chiamata è fuori impara lo stesso**: il punto del «ferma» è la richiesta, ed è passato (ADR 0054 §3). La chiamata è
 pagata, e ciò che ne nasce la persona lo vede e lo può togliere. Chi vuole che non resti niente ha «dimentica» e il ritiro del sì: quelli buttano la
@@ -148,11 +149,16 @@ solo, e fallendo farebbe fallire un imparare già riuscito.
 
 - **I vicini** sono i primi otto che l'indice trova con la frase nuova, fra quelli detti, in uso, di un'altra fonte, **e che nessuno ha toccato dopo che
   la fonte è arrivata**: una correzione fatta nel frattempo è più nuova di ciò che ELA sta ancora imparando. Se l'indice ne trova meno di otto, i posti
-  liberi sono di chi riempie la stessa voce. Non prima: dei cinque superati della misura uno era all'ottavo posto.
+  liberi sono di chi riempie la stessa voce, a cominciare dagli ultimi detti. Non prima: dei cinque superati della misura uno era all'ottavo posto.
+- **Chi è venuto prima non lo dice il giorno**, che è troppo lungo: lo dice un contatore nel processo, uno scatto per ogni cosa detta e per ogni ricordo
+  che cambia. Di un ricordo che ELA ha imparato vale lo scatto in cui la persona l'ha detto, e non quello in cui è nato: con due fonti che aspettano il
+  mese, la seconda può essere imparata per prima. **Un riavvio lo perde**: un ricordo nato prima non chiede più niente, e restano buoni tutti e due.
 - **Senza vicini nessuna chiamata, e nessun compito.** Una riga scritta a mano non la fa partire, e una cosa letta non entra nell'elenco.
-- Il modello risponde con dei numeri. Uno fuori dall'elenco non tocca niente. A quelli superati il codice scrive «fino al» il giorno prima, **solo se sono
-  ancora com'erano quando sono usciti, e se quello nuovo c'è ancora, com'era**.
-- **Se non parte, o non torna, restano buoni tutti e due**, e non si riprova.
+- **Il compito nasce solo se c'è posto per lui e per un piano**, come quello di §3. Se non c'è non aspetta il mese dopo: non nasce.
+- Il modello risponde con dei numeri. Uno fuori dall'elenco non tocca niente, e si conta. A quelli superati il codice scrive «fino al» il giorno prima
+  di quello in cui la persona ha detto il nuovo, **solo se sono ancora com'erano quando sono usciti, e se quello nuovo c'è ancora, com'era**. Il nuovo
+  lo riguarda a ogni giro della scrittura: se fra lo sguardo e lo scambio la persona l'ha tolto, non si mette da parte niente.
+- **Se non parte, o non torna, restano buoni tutti e due**, e non si riprova. Una fermata non perde niente: la fonte è già un ricordo.
 
 ### 6. Le due capability, e perché sono `LOW`
 
@@ -166,18 +172,22 @@ Capability aggiunte:
 | Capability | Rischio | Scope | Argomenti scopati | `requires_authorization` | Argomenti obbligatori | Argomenti facoltativi |
 |---|---|---|---|---|---|---|
 | `memory.learn` | LOW | — | — | no | `source: string`, `text: string`, `day: string` | — |
+| `memory.supersede` | LOW | — | — | no | `memory: string`, `phrase: string`, `day: string`, `seen: string`, `older: array` | — |
 
-Di questi, il piano ne porta uno: `source`. Gli altri li mette il risolutore, e nessuno li scrive (§2).
+Di questi, il piano ne porta uno per ciascuna: `source` e `memory`. Gli altri li mette il risolutore, e nessuno li scrive (§2). `seen` è l'impronta di
+com'era un ricordo quando è uscito.
 
 Tool aggiunti:
 
 | Capability | Tool | Nome | Idempotente | Codici d'errore | Numeri nell'audit |
 |---|---|---|---|---|---|
 | `memory.learn` | `LearnTool` | `memory-learn` | no | `arguments.invalid`, `memory.unreadable`, un `memory.*` per ogni rifiuto della memoria, e quelli di `model.complete` | — |
+| `memory.supersede` | `SupersedeTool` | `memory-supersede` | no | `arguments.invalid`, `memory.unreadable`, un `memory.*` per ogni rifiuto della memoria, e quelli di `model.complete` | — |
 
 | Capability | Qui | Su un nodo |
 |---|---|---|
 | `memory.learn` | `the request to the provider` | `None` |
+| `memory.supersede` | `the request to the provider` | `None` |
 
 **Il profilo è della capability, e non della tabella delle rotte**: `ELA_MODEL_ROUTES` è di chi usa ELA, e un altro modello non è quello misurato.
 Nessuna delle due è idempotente, nessuna va su un nodo, e il punto del «ferma» è la richiesta al fornitore.
@@ -282,7 +292,7 @@ non si rifà.
    via anche lei.
 5. Un `memory.supersede` in volo torna e scrive solo sui ricordi che ci sono ancora, com'erano. Se quello nuovo è stato dimenticato non scrive niente.
 
-**Passo per passo**, e una prova per casella (`tests/memory/test_forgotten_while_it_learns.py`, che le conta):
+**Passo per passo**, e una prova per casella (`tests/memory/test_every_moment_has_its_test.py`, che le conta):
 
 | Dove | Se ELA cade qui | Se arriva «dimentica» qui |
 |---|---|---|
@@ -290,6 +300,8 @@ non si rifà.
 | mandata, e la risposta non c'è ancora | è persa, e non si rimanda | è buttata: la risposta non scrive niente |
 | si scrive nei file | ogni blocco già scritto è un ricordo nato da un file, intero; quelli che mancano non nascono | il gesto aspetta; la mano nei file vince, fino all'ultimo sguardo di ELA |
 | scritti, e l'esito non registrato | i ricordi ci sono, e lo stato dice da quale fonte | sono ricordi come gli altri |
+| chiesto che cosa supera, e la risposta non c'è ancora | restano buoni tutti e due, e non si richiede | se è il nuovo la risposta non tocca niente; se è uno di prima, non tocca quello |
+| il superato si mette da parte | è ancora in uso, o è nell'archivio: mai perso, e mai in due posti | il gesto aspetta; la mano nei file vince, fino all'ultimo sguardo di ELA |
 | «dimentica» stesso | o non è successo niente, o è tutto fatto: l'avvio finisce di toglierli | — |
 
 ### 10. Le istruzioni misurate
@@ -321,16 +333,26 @@ giro vero. Per «ricordi» la dà lo script, che usa le righe del prodotto. Se c
 
 ## Conseguenze
 
-**Che cosa rivedrà, con il codice**, e la riga «Stato:» di ognuno lo dirà allora: ADR 0018 §6, che ha il suo primo riferimento; ADR 0054 §5 e §13, per
-ciò che un avvio rilegge; ADR 0058 §1, che ha altre classi che chiamano il modello, sotto la stessa base; ADR 0084 §6, la quinta porta della regola 62;
-ADR 0087 §1, §2, §5 e §8, per lo stato, la terza riga, la citazione e chi guarda la memoria.
+**Righe riviste** — gli ADR non si riscrivono: si leggono con questo accanto, e la riga «Stato:» di ciascuno lo dice, con la sezione di questo ADR a cui
+guardare.
+
+- **ADR 0018** §6 — gli argomenti che dipendono da altro hanno il loro primo caso, con la condizione che §6 poneva: si risolvono prima del Guardian. Non
+  sono l'uscita di un passo di prima ma le parole dietro un id, e lo dichiara la capability, non un segnaposto nella mappa (§2).
+- **ADR 0049** §6 — i task che ELA si dà da sola non sono in questi elenchi, e non sono nei conti (§1).
+- **ADR 0054** §5 e §13 — un avvio non rilegge più ogni task finito: chiede al database quali hanno un passo aperto («Conseguenze»).
+- **ADR 0058** §1, §5 e §6 — a chiamare il modello sono tre tool con la stessa base, e non uno (§4); la regola 62 ha una quinta porta, e un piano un
+  autore in più, `ERRAND` (§1).
+- **ADR 0084** §6 — la porta dei progetti resta la quarta, e dopo ce n'è un'altra (§1).
+- **ADR 0087** §1, §2, §5 e §8 — lo stato dice il suo formato; la terza riga ha due parti in più, e c'è un ottavo argomento che non nasce con la cartella
+  (§8); un «dimentica» butta anche ciò che ELA sta imparando, e toglie la citazione agli altri ricordi della stessa fonte (§9); fra chi guarda la memoria ci
+  sono anche i tool, per una porta che prima guarda il sì (§7).
 
 **Regole nuove**, ognuna con il suo caso negativo. La 89 è quella di §1. La 90, `ela-learns-through-named-doors`: chi può dare una fonte e chi può dare
 il sì sono due elenchi chiusi, **vuoti nella 2A**. La 91, `the-memory-tools-reach-a-closed-list`: i tool della memoria importano solo ciò che la regola
 nomina, e non c'è una rete, un disco, un programma né un log. La regola 85 guadagna un nome solo, quello dei tool: l'esecutore ha il port, e chi fa
 camminare i compiti ha due domande, quanto pesa una fonte e che è persa.
 
-Con questo ADR le regole di architettura diventano **novantuno**, i port **quarantacinque** e le capability **ventinove**.
+Con questo ADR le regole di architettura diventano **novantuno**, i port **quarantacinque** e le capability **trenta**.
 
 - **Il database cresce.** Un compito di un passo lascia 23 righe, di cui 12 nell'audit, e circa 15 KB: una frase con un ricordo che ha dei vicini ne
   lascia 46. Misurato il 2027-01-01 con gli adattatori veri e `core.echo`, che ne lascia 22: quella in più è la prenotazione. Dieci frasi e dieci

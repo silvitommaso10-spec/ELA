@@ -11,6 +11,7 @@
   **Rivista da ADR 0086 (M14.8)** il 2026-12-28: §2 — la rotta `planning` è di Opus 5.6, e il caso peggiore di una
   pianificazione è lo stesso, 4,262144 $ (ADR 0086 §1, §2).
   **Rivista da ADR 0091 (M14.1d)** il 2026-12-29: §2 — una pianificazione prenota ciò che porta: 0,439592 $ con il catalogo del 2026-12-29 (ADR 0091 §10).
+  **Rivista da ADR 0088 (M15.4)** il 2027-01-02: §1, §5 e §6 — tre tool che chiamano il modello con la stessa base (ADR 0088 §4); una quinta porta della regola 62, e `ERRAND` fra gli autori di un piano (ADR 0088 §1).
 - **Data:** 2026-10-07
 - **Riferimenti spec:** §12, §13, §14, §25, §27, §33, §44, §57, §63
 - **Milestone:** M14.2

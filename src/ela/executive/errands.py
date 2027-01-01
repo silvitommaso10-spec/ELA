@@ -2,7 +2,8 @@
 
 Something the person said is waiting to be learned from: here is its task, a plan of one step that
 ELA's own code writes, and the one thing in ELA that walks it. **No word passes here.** A source is
-an id, what the memory is asked about it is a number or nothing, and an error is kept by its name.
+an id, and so is a memory; what the memory is asked about them is a number or nothing, and an error
+is kept by its name.
 
 **One at a time**, and only when the month has room for the worst this call can cost **and** for the
 worst of a plan: what ELA spends for itself comes after what the person asks. What the month has no
@@ -13,6 +14,11 @@ knows it in that moment: the connection was never made, and then ELA tries three
 after the other; or the month was full, which is a race between the look at it and the reservation,
 and is not one of the three. A call whose end nobody knows may have been paid, and is not made
 again.
+
+**What was learned may take the place of something older**, and that is another task, one for each
+memory that was born and has others near it (ADR 0088 §5). It waits for nothing and is never done
+again: where the month has no room, or it does not come back, the two stay as they are, and both are
+good.
 """
 
 from __future__ import annotations
@@ -23,11 +29,13 @@ from collections.abc import Awaitable, Callable
 from dataclasses import dataclass
 from datetime import datetime, timedelta
 from enum import Enum, auto
-from typing import Final, Protocol
+from typing import Any, Final, Protocol
 from uuid import UUID, uuid5
 
 from ela.domain import (
+    CapabilityId,
     ErrorMetadata,
+    JsonMapping,
     PlanAuthor,
     PlanAuthorKind,
     PlanId,
@@ -40,7 +48,7 @@ from ela.domain import (
 )
 from ela.executive.runner import Run, RunOutcome, TaskRunner
 from ela.executive.spending import Refusal, SpendingCode, SpendingGate
-from ela.permissions import MEMORY_LEARN, are_references
+from ela.permissions import MEMORY_LEARN, MEMORY_SUPERSEDE, are_references
 from ela.ports import (
     PROVIDER_UNREACHABLE,
     CapabilityRegistryPort,
@@ -52,14 +60,19 @@ from ela.ports import (
 )
 from ela.tasks.engine import TERMINAL_STATES, TaskEngine
 
-__all__ = ["AGAIN_AFTER", "CUT", "LEARNING", "LOOKS_AGAIN", "Errands", "Lessons"]
+__all__ = ["AGAIN_AFTER", "CUT", "LEARNING", "LOOKS_AGAIN", "OVERS", "Errands", "Lessons", "Weighs"]
 
 _NAMESPACE: Final = UUID("5c0f4f0d-64a5-4a39-9c9f-9a0d5e0c7b18")
 """Of the plans and the steps written here: one for each task, and fixed for ever."""
 
 LEARNING: Final = "Learn from something the user said"
+OVERS: Final = "See whether something just learned takes the place of something older"
 """What every task says of itself: a sentence of the code's, and the same for all."""
-CUT: Final = "ELA was closed before it learned from this"
+_EXPECTED: Final = {
+    LEARNING: "memories in the user's own files, or none",
+    OVERS: "older memories that are not true any more in the archive, or none",
+}
+CUT: Final = "ELA was closed before it was done"
 
 AGAIN_AFTER: Final = (timedelta(minutes=1), timedelta(minutes=10))
 """How long after a connection that was never made ELA tries again. After the last, it does not."""
@@ -70,11 +83,16 @@ _SLEEPS: Final = 60.0
 late."""
 
 
-class Lessons(Protocol):
+class Weighs(Protocol):
     """What who walks these tasks may ask the memory: of an id, and with no word in the answer."""
 
-    async def weighs(self, source: str) -> WorstCases | ErrorMetadata:
-        """The most it can cost to learn from ``source``; or why it cannot be said."""
+    async def weighs(self, one: str) -> WorstCases | ErrorMetadata:
+        """The most it can cost to ask a model of ``one``; or why it cannot be said, and there may
+        be nothing to ask."""
+
+
+class Lessons(Weighs, Protocol):
+    """The same, of what was said and ELA has to learn from."""
 
     async def loses(self, source: str) -> None:
         """Nobody will learn from ``source`` any more; nothing where it was learned."""
@@ -103,6 +121,14 @@ class _Errand:
     """Not before then; ``None`` when it can go now."""
 
 
+def _born_of(run: Run) -> tuple[str, ...]:
+    """The memories a walk that came to its end has learned: their ids, out of its result."""
+    result = run.executions[-1].result
+    assert result is not None  # its one step ran, and was verified
+    born: Any = result.output["born"]
+    return tuple(born)
+
+
 class Errands:
     """Who makes the tasks of ELA's own, one for each source, and walks them one at a time."""
 
@@ -116,6 +142,7 @@ class Errands:
         verifiers: VerifierRegistryPort,
         spending: SpendingGate,
         lessons: Lessons,
+        overs: Weighs,
         a_plan: Callable[[], Awaitable[WorstCases | ErrorMetadata]],
         running: set[TaskId],
         clock: Clock,
@@ -129,6 +156,7 @@ class Errands:
         self._verifiers = verifiers
         self._spending = spending
         self._lessons = lessons
+        self._overs = overs
         self._a_plan = a_plan
         self._running = running
         self._clock = clock
@@ -145,7 +173,7 @@ class Errands:
         if not are_references(self._capabilities.get(MEMORY_LEARN), {"source": source}):
             raise ValueError("what was said is known by its id, and this is not one")
         try:
-            one = _Errand(source, await self._born(source, 1))
+            one = _Errand(source, await self._learns(source, 1))
         except BaseException:
             await self._loses(source)
             raise
@@ -155,14 +183,16 @@ class Errands:
 
     async def close_orphans(self) -> tuple[str, ...]:
         """At a start, **before the engine recovers what it finds**: every task ELA gave itself and
-        did not end is ended, and what each was about is said, because what was to be learned was in
-        a process that is not there any more. The caller closes the steps they left open."""
+        did not end is ended, and what each was to learn from is said, because it was in a process
+        that is not there any more. The caller closes the steps they left open."""
         alive = frozenset(TaskState) - TERMINAL_STATES
         about = []
         for task in await self._repository.tasks(states=alive, errands=True):
-            if task.errand is not None:
+            if task.errand is None:
+                continue
+            if task.errand == MEMORY_LEARN:
                 about.append(await self._about(task))
-                await self._engine.cancel(task.id, reason=CUT)
+            await self._engine.cancel(task.id, reason=CUT)
         return tuple(about)
 
     async def stopped(self) -> None:
@@ -200,28 +230,53 @@ class Errands:
         """Try one: then it goes again at an hour that is said, or it waits no more. **Whatever
         breaks here breaks this one alone**, and its name is all that is kept of it: what it says
         may have a word of the person's."""
-        task = one.task
+        task, born = one.task, tuple[str, ...]()
         self._running.add(task)
         try:
-            if await self._room(one.source) is _Room.NOT_NOW:
+            if await self._room(await self._lessons.weighs(one.source)) is _Room.NOT_NOW:
                 one.after = self._clock.now() + LOOKS_AGAIN
                 return
             run = await self._runner.run(task)
             again = self._goes_again(one, run)
             if again is not None:
-                one.task = await self._born(one.source, one.attempt + 1)
+                one.task = await self._learns(one.source, one.attempt + 1)
                 one.attempt, one.after = one.attempt + 1, self._clock.now() + again
                 return
+            await self._ends(run)
             if run.outcome is RunOutcome.COMPLETED:
-                self._a_call_went()
-            elif run.task.state not in TERMINAL_STATES:
-                await self._left(task, run.outcome.value)
+                born = _born_of(run)
         except Exception as error:
             await self._left(task, type(error).__name__)
         finally:
             self._running.discard(task)
         self._waiting.remove(one)
         await self._loses(one.source)
+        for memory in born:
+            await self._looks_over(memory)
+
+    async def _looks_over(self, memory: str) -> None:
+        """What was just learned, beside the older ones near it. No task is born where there are
+        none, or where the month has no room **now**."""
+        try:
+            if await self._room(await self._overs.weighs(memory)) is not _Room.YES:
+                return
+            task = await self._born(MEMORY_SUPERSEDE, memory, 1, {"memory": memory}, OVERS)
+        except Exception:
+            return  # both stay, as if nobody had looked; a start ends what was half born
+        self._running.add(task)
+        try:
+            await self._ends(await self._runner.run(task))
+        except Exception as error:
+            await self._left(task, type(error).__name__)
+        finally:
+            self._running.discard(task)
+
+    async def _ends(self, run: Run) -> None:
+        """A walk is over: it did what it had to, or its task is ended here."""
+        if run.outcome is RunOutcome.COMPLETED:
+            self._a_call_went()
+        elif run.task.state not in TERMINAL_STATES:
+            await self._left(run.task.id, run.outcome.value)
 
     def _goes_again(self, one: _Errand, run: Run) -> timedelta | None:
         """After how long another task is born for the same source; ``None`` when none is."""
@@ -262,12 +317,12 @@ class Errands:
         with contextlib.suppress(Exception):
             await self._lessons.loses(source)
 
-    async def _room(self, source: str) -> _Room:
+    async def _room(self, weighed: WorstCases | ErrorMetadata) -> _Room:
         """Whether the month has room for this **and for a plan of the person's after it**. A call
         nobody can bound is let out by no gate: of this one the task says so, and a plan like that
         is none to leave room for."""
         now = self._clock.now()
-        mine = await self._spending.foresee(await self._lessons.weighs(source), now)
+        mine = await self._spending.foresee(weighed, now)
         if isinstance(mine, Refusal):
             unbounded = mine.code is SpendingCode.UNBOUNDED
             return _Room.NOBODY_KNOWS if unbounded else _Room.NOT_NOW
@@ -279,22 +334,25 @@ class Errands:
 
     # The task -------------------------------------------------------------------------------------
 
-    async def _born(self, source: str, attempt: int) -> TaskId:
+    async def _learns(self, source: str, attempt: int) -> TaskId:
+        return await self._born(MEMORY_LEARN, source, attempt, {"source": source}, LEARNING)
+
+    async def _born(
+        self, capability: CapabilityId, about: str, attempt: int, ids: JsonMapping, goal: str
+    ) -> TaskId:
         """The task of one time, with its plan: one step, one id in it, and every condition its
         verifier has."""
-        spec = self._capabilities.get(MEMORY_LEARN)
-        task = await self._engine.create_errand(
-            spec.id, about=source, attempt=attempt, goal=LEARNING
-        )
+        spec = self._capabilities.get(capability)
+        task = await self._engine.create_errand(spec.id, about=about, attempt=attempt, goal=goal)
         await self._engine.start_planning(task.id)
         step = TaskStep(
             id=StepId(uuid5(_NAMESPACE, f"{task.id}/step")),
             created_at=task.created_at,
-            goal=LEARNING,
+            goal=goal,
             required_capabilities=(spec.id,),
-            arguments={"source": source},
+            arguments=ids,
             risk=spec.risk,
-            expected_result="memories in the user's own files, or none",
+            expected_result=_EXPECTED[goal],
             success_conditions=tuple(sorted(self._verifiers.get(spec.id).conditions)),
             requires_authorization=spec.requires_authorization,
         )
@@ -302,7 +360,7 @@ class Errands:
             id=PlanId(uuid5(_NAMESPACE, f"{task.id}/plan")),
             created_at=task.created_at,
             task_id=task.id,
-            goal=LEARNING,
+            goal=goal,
             steps=(step,),
             author=PlanAuthor(by=PlanAuthorKind.ERRAND),
         )

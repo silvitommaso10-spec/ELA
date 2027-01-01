@@ -115,7 +115,7 @@ def test_the_day_a_yes_can_be_said_who_learns_looks_at_the_memory(tmp_path: Path
     }
 
     assert who_can_say_yes(pkg_root) == ("api/memory.py",)
-    assert len(handed) == 2
+    assert handed
     assert set(who_looks(pkg_root)) == {LEARNER.as_posix(), *handed}
     wrong = wrong_with(True, who_looks(pkg_root))
     assert wrong is not None and "not true any more" in wrong

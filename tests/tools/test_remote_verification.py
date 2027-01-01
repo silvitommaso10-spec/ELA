@@ -87,7 +87,7 @@ from ela.tools import (
     WriteNoteVerifier,
     production_verifiers,
 )
-from ela.tools.memory import MEMORY_LEARN
+from ela.tools.memory import MEMORY_LEARN, MEMORY_SUPERSEDE
 from ela.tools.verifiers import SPEECH_TEXT_MATCHES, SPEECH_TOOK_REAL_TIME
 from tests.routing.support import routing_for
 from tests.tools.browsers import SECONDS, a_browser, an_account_browser
@@ -127,6 +127,7 @@ STAYS = frozenset(
         GITHUB_PULL_REQUEST,
         GITHUB_CHECKS,
         MEMORY_LEARN,
+        MEMORY_SUPERSEDE,
     }
 )
 """ADR 0038 §14, as ADR 0045 extends it: the ones whose verifier reads the disk or the store of

@@ -10,14 +10,14 @@ from __future__ import annotations
 
 import asyncio
 import contextlib
-from collections.abc import Awaitable, Callable, Collection, Mapping
+from collections.abc import Awaitable, Callable, Collection, Mapping, Sequence
 from datetime import datetime, timedelta
 from enum import StrEnum
 from functools import partial
 from pathlib import Path
 from typing import Final
 
-from ela.memory.book import Book, Forgotten, Found, Learnt, One, Overview, born
+from ela.memory.book import Book, Forgotten, Found, Learnt, Near, One, Overview, TakenOver, born
 from ela.memory.hand import Item, TopicSeen
 from ela.memory.model import MemoryRefused, Presence, Refusal
 from ela.memory.sources import Said
@@ -413,12 +413,7 @@ class Learning:
     def still(self, source: str) -> None:
         """Whether those words may leave **now**: asked between «stop» and the sending, where
         nothing can be waited for, so it looks at what is in the process."""
-        if not self._room._yes:
-            raise MemoryRefused(Refusal.NO_YES)
-        book = self._room._book
-        if book is None:
-            raise MemoryRefused(Refusal.NOT_WAITING)
-        book.held().sources.one(source)
+        self._at_hand(Refusal.NOT_WAITING).held().sources.one(source)
 
     async def learns(self, source: str, output: str, finish: str | None) -> Learnt | None:
         """What a model answered becomes memories; ``None`` when nobody can read it."""
@@ -429,6 +424,37 @@ class Learning:
     async def loses(self, source: str) -> None:
         """Nobody will learn from it any more."""
         await self._room._gesture(lambda book, _: book.held().sources.loses(source), yes=True)
+
+    # What a new one takes the place of ------------------------------------------------------------
+
+    async def near(self, memory: str) -> Near:
+        """One that was just learned, and the older ones it could take the place of."""
+        return await self._room._gesture(lambda book, now: book.near(memory, now), yes=True)
+
+    def stand(self, these: Mapping[str, str]) -> None:
+        """Whether the words of these may leave **now**, as :meth:`still`: each is in use, and is
+        what it was when it was put beside the others."""
+        self._at_hand(Refusal.CHANGED).stand(these)
+
+    async def takes_over(
+        self,
+        new: tuple[str, str],
+        older: Sequence[tuple[str, str]],
+        output: str,
+        finish: str | None,
+    ) -> TakenOver | None:
+        """What a model answered sets aside what is over; ``None`` when nobody can read it."""
+        return await self._room._gesture(
+            lambda book, now: book.takes_over(new, older, output, finish, now), yes=True
+        )
+
+    def _at_hand(self, closed: Refusal) -> Book:
+        """The memory as it is in the process, for who can wait for nothing."""
+        if not self._room._yes:
+            raise MemoryRefused(Refusal.NO_YES)
+        if self._room._book is None:
+            raise MemoryRefused(closed)
+        return self._room._book
 
 
 class Presences:

@@ -34,12 +34,18 @@ from ela.domain import (
 from ela.executive.errands import Errands
 from ela.executive.planner import Planner
 from ela.executive.spending import SpendingGate
-from ela.permissions import memory_learn, model_complete
+from ela.permissions import memory_learn, memory_supersede, model_complete
 from ela.ports import PROVIDER_UNREACHABLE, WorstCases
 from ela.routing import DEFAULT_ROUTES
 from ela.testing.fakes import FakeExecutionResultStore, FakeTaskRepository
 from ela.tools import MODEL_COMPLETE, ModelCompleteTool, ModelCompleteVerifier
-from ela.tools.memory import LearnTool, LearnVerifier, MemoryReferences
+from ela.tools.memory import (
+    LearnTool,
+    LearnVerifier,
+    MemoryReferences,
+    SupersedeTool,
+    SupersedeVerifier,
+)
 from tests.executive.money import both
 from tests.executive.support import world
 from tests.memory.support import answer, proposed
@@ -137,11 +143,17 @@ class Learner:
         router, providers = routing_for(self.model)
         self.results = stores.get("results") or FakeExecutionResultStore()
         self.repository = stores.get("repository") or FakeTaskRepository()
-        self.learn = LearnTool(home.learning, router, providers, home.clock, home.ids)
+        given = (router, providers, home.clock, home.ids)
+        self.learn = LearnTool(home.learning, *given)
+        self.supersede = SupersedeTool(home.learning, *given)
         self.world = world(
-            catalogue=(memory_learn(), model_complete()),
-            tools=(ModelCompleteTool(router, providers, home.clock, home.ids), self.learn),
-            verifiers=(ModelCompleteVerifier(router), LearnVerifier(home.room.presences)),
+            catalogue=(memory_learn(), memory_supersede(), model_complete()),
+            tools=(ModelCompleteTool(*given), self.learn, self.supersede),
+            verifiers=(
+                ModelCompleteVerifier(router),
+                LearnVerifier(home.room.presences),
+                SupersedeVerifier(home.room.presences),
+            ),
             results=self.results,
             repository=self.repository,
             clock=home.clock,
@@ -170,6 +182,7 @@ class Learner:
             verifiers=self.world.verifiers,
             spending=SpendingGate(self.results, cap),
             lessons=self.learn,
+            overs=self.supersede,
             a_plan=self.planner.worst_case,
             running=self.running,
             clock=home.clock,

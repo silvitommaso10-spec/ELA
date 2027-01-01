@@ -91,7 +91,16 @@ async def house(root: Path) -> AsyncIterator[House]:
 
 def every_method(learning: Learning, source: str) -> dict[str, Callable[[], object]]:
     """Each called as who has the door calls it. The list is the class's, and not of this test."""
-    given = {"text": SAID, "source": source, "output": answer(TASTE), "finish": "end_turn"}
+    given = {
+        "text": SAID,
+        "source": source,
+        "output": answer(TASTE),
+        "finish": "end_turn",
+        "memory": "k7m2p4qd",
+        "these": {"k7m2p4qd": "0" * 16},
+        "new": ("k7m2p4qd", "0" * 16),
+        "older": [("b3n8x1vt", "0" * 16)],
+    }
     found = {}
     for name, method in inspect.getmembers(learning, callable):
         if not name.startswith("_"):
@@ -111,7 +120,7 @@ async def refused(call: Callable[[], object]) -> Refusal:
 async def _all_refuse(one: House, source: str) -> None:
     before = {path: path.read_bytes() for path in one.folder.rglob("*") if path.is_file()}
     methods = every_method(one.learning, source)
-    assert {"hears", "said", "still", "learns"} <= set(methods)
+    assert {"hears", "said", "still", "learns", "near", "stand", "takes_over"} <= set(methods)
     for name, call in methods.items():
         assert await refused(call) is Refusal.NO_YES, name
     after = {path: path.read_bytes() for path in one.folder.rglob("*") if path.is_file()}
@@ -213,6 +222,7 @@ async def test_without_a_memory_there_is_nothing_to_learn_in(tmp_path: Path) -> 
     methods = every_method(one.learning, "a-source")
     each = {name: await refused(call) for name, call in methods.items()}
     assert each.pop("still") is Refusal.NOT_WAITING
+    assert each.pop("stand") is Refusal.CHANGED
     assert set(each.values()) == {Refusal.NOT_YET}
     await one.room.take_back_the_yes(TODAY, "mac")
     assert await refused(methods["hears"]) is Refusal.NO_YES

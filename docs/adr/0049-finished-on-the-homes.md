@@ -6,6 +6,7 @@
   Proposta il 2026-09-26, con la SPEC di M17.2b decisa dall'utente — le decisioni 1–6, tutte (a), e
   le correzioni A e B della sua review.
   **Rivista da ADR 0084 (M14.7)** il 2026-12-26: §6 — per chi non è sul Mac il conto dei finiti è di quelli che ci sono per lui: il lavoro di un progetto chiuso al telefono non c'è (ADR 0084 §9).
+  **Rivista da ADR 0088 (M15.4)** il 2027-01-02: §6 — i task che ELA si dà da sola non sono negli elenchi né nei conti (ADR 0088 §1).
 - **Data:** 2026-09-26
 - **Riferimenti spec:** §14, §15
 - **Milestone:** M17.2b

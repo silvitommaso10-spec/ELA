@@ -17,7 +17,7 @@ ADR 0012).
 
   `CapabilitySpec.references` (M15.4, ADR 0088 §2) è il segno di ciò che può chiedere solo ELA: nel piano
   solo id, e il catalogo rifiuta ogni strada per cui un argomento finirebbe in una domanda o nell'audit.
-  Oggi ce l'ha `memory.learn`.
+  Oggi ce l'hanno `memory.learn` e `memory.supersede`.
 
 - `authorizations.py`: `authorization_from_approval` — la funzione pura che trasforma
   un'`Approval` GRANTED in un'`Authorization` monouso legata a task, step, capability e bersagli

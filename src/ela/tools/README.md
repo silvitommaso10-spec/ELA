@@ -78,8 +78,9 @@ verifier (spec §20, §63; M5.2, ADR 0014).
 - `memory.py`: `LearnTool` per `memory.learn` (LOW, solo di ELA; M15.4, ADR 0088 §6): ciò che la
   persona ha detto va a un modello, e la risposta alla memoria com'è; il risultato ha id, numeri e
   codici. Guarda il sì subito prima di mandare. `MemoryReferences` fa diventare parole gli id di un
-  piano; `LearnVerifier` guarda che ciò che è nato ci sia, senza leggerne una parola. Importa un elenco
-  chiuso (regola 91).
+  piano; `LearnVerifier` guarda che ciò che è nato ci sia, senza leggerne una parola. `SupersedeTool` e
+  `SupersedeVerifier` fanno lo stesso per `memory.supersede`: un ricordo nuovo accanto a quelli di prima,
+  dei numeri in risposta, e ciò che è superato non è più in uso. Importa un elenco chiuso (regola 91).
 - `settings.py`: `WorkspaceSettings` (`ELA_WORKSPACE_DIR`, default `~/.ela/workspace`).
 
 Nessun tool conosce il Guardian; nessun verifier conosce il tool; l'unico modulo che chiama

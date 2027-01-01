@@ -224,7 +224,6 @@ def read_code_catalogue() -> dict[str, dict[str, Any]]:
 
     from ela.permissions.capabilities import production_catalogue
     from ela.routing.settings import RoutingSettings
-    from ela.tools.memory import LearnVerifier
     from ela.tools.registry import production_verifiers
 
     unread = SimpleNamespace(directory=ROOT, settings=SimpleNamespace(capture_ttl=None))
@@ -242,7 +241,7 @@ def read_code_catalogue() -> dict[str, dict[str, Any]]:
         audit=None,  # type: ignore[arg-type]
         accounts=None,  # type: ignore[arg-type]
         # Since M15.4: nobody's memory, and never asked to name a vocabulary.
-        learned=LearnVerifier(None),  # type: ignore[arg-type]
+        learned=(),  # what ELA asks itself is in no plan (M15.4)
         protected={},  # since M13.17: the places of ELA's, never read to name a vocabulary
     )
     return code_catalogue(

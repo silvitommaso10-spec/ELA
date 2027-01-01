@@ -11,6 +11,7 @@
   **Rivista da ADR 0075 (M13.11)** il 2026-12-10: §3 — la tabella delle due metà, per `browser.read` e `browser.act`: sul nodo la busta (ADR 0075 §2).
   **Rivista da ADR 0080 (M13.11)** il 2026-12-10: §2, §3 — la regola 58 si allarga: sul nodo la fermata si alza solo nella risposta alla domanda, e per un nodo la fine si legge solo dove si compone `stopped` (ADR 0080 §6); la tabella delle due metà: per `browser.read`, `browser.act` e le due «as you» la metà sul nodo è la domanda (ADR 0080 §3).
   **Rivista da ADR 0091 (M14.1d)** il 2026-12-29: §4 — la riga `CANCELLED` di un tool che non ha passato il suo punto chiude anche la prenotazione di un rifiuto, in un task vivo (ADR 0091 §8).
+  **Rivista da ADR 0088 (M15.4)** il 2027-01-02: §5 e §13 — un avvio chiede al database quali task finiti hanno un passo aperto, e non li rilegge tutti (ADR 0088, «Conseguenze»).
 - **Data:** 2026-09-30
 - **Riferimenti spec:** §14, §15, §18, §19, §32, §33, §51, §52, §53, §63, §65
 - **Milestone:** M6.3c

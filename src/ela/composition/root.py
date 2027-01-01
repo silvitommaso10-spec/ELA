@@ -173,7 +173,13 @@ from ela.tools import (
     production_verifiers,
 )
 from ela.tools.disk import Disk
-from ela.tools.memory import LearnTool, LearnVerifier, MemoryReferences
+from ela.tools.memory import (
+    LearnTool,
+    LearnVerifier,
+    MemoryReferences,
+    SupersedeTool,
+    SupersedeVerifier,
+)
 from ela.tools.settings import sessions_dir_beside, speech_dir_beside
 from ela.tools.terminal import CLOSED_PATH, LANGUAGE
 from ela.tools.vault import VAULT_TIMEOUT_SECONDS, VaultClosing, VaultDoor
@@ -1210,9 +1216,10 @@ async def build(
         # One guard of the disk for the process (M13.17, ADR 0074): the tools and the verifiers that
         # look under the root share it, so the waits it abandons are counted together.
         disk = Disk()
-        # What ELA learns (M15.4, ADR 0088). The tool is made here because who walks the tasks ELA
-        # gives itself, below, asks it what it can cost.
+        # What ELA learns (M15.4, ADR 0088). The tools are made here because who walks the tasks ELA
+        # gives itself, below, asks them what they can cost.
         learn = LearnTool(memory.learning, router, providers, clock, ids)
+        supersede = SupersedeTool(memory.learning, router, providers, clock, ids)
         tools = production_tools(
             root=root,
             clock=clock,
@@ -1248,7 +1255,7 @@ async def build(
             # What ELA uses to exist (M13.14, ADR 0068): the list the root was checked against at
             # the start-up, and no write of ELA's reaches it — under a yes or under a policy.
             protected=settings.ela_s_own(),
-            learn=learn,
+            learn=(learn, supersede),
             disk=disk,
         )
         verifiers = production_verifiers(
@@ -1264,7 +1271,7 @@ async def build(
             projects=projects,
             audit=audit,
             accounts=accounts,
-            learned=LearnVerifier(memory.presences),
+            learned=(LearnVerifier(memory.presences), SupersedeVerifier(memory.presences)),
             # What ELA uses to exist (M13.17, ADR 0074): no verifier reads it either.
             protected=settings.ela_s_own(),
             disk=disk,
@@ -1391,6 +1398,7 @@ async def build(
             verifiers=verifiers,
             spending=spending,
             lessons=learn,
+            overs=supersede,
             a_plan=planner.worst_case,
             running=running,
             clock=clock,

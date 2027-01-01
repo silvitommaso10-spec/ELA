@@ -88,6 +88,7 @@ ROWS = {
     "github.checks": Rule.ALLOW_WITHIN_SCOPE,
     # Only ELA may ask for it, and never without the yes of the person (M15.4, ADR 0088 §6, §7).
     "memory.learn": Rule.ALLOW_WITHIN_SCOPE,
+    "memory.supersede": Rule.ALLOW_WITHIN_SCOPE,
 }
 """Criterion 7: the row of every capability of the catalogue, written out — a closed world."""
 

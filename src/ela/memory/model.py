@@ -169,6 +169,7 @@ class Refusal(StrEnum):
     WORDS_GONE = "WORDS_GONE"
     NO_YES = "NO_YES"
     NOT_WAITING = "NOT_WAITING"
+    NOTHING_NEAR = "NOTHING_NEAR"
     CLOSED = "CLOSED"
 
 
@@ -199,6 +200,7 @@ _WHY: Final = {
     Refusal.NO_YES: "ELA impara solo dopo un sì alla pagina che dice che cosa esce da questo Mac: "
     "non c'è, o quella pagina è cambiata",
     Refusal.NOT_WAITING: "ciò da cui ELA stava imparando non c'è più",
+    Refusal.NOTHING_NEAR: "non c'è nessun ricordo di cui questo possa prendere il posto",
     Refusal.CLOSED: "ELA si sta chiudendo",
 }
 

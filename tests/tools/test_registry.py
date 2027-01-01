@@ -82,7 +82,7 @@ from ela.tools import (
     verifiers_v01,
 )
 from ela.tools.base import any_moment
-from ela.tools.memory import MEMORY_LEARN
+from ela.tools.memory import MEMORY_LEARN, MEMORY_SUPERSEDE
 from tests.routing.support import routing_for
 from tests.tools.browsers import SECONDS, a_browser, a_door, an_account_browser, no_sites
 from tests.tools.guided import GATEWAY, a_room, a_session
@@ -350,6 +350,7 @@ def test_the_production_registries_are_v01_plus_what_came_after(tmp_path: Path) 
         GITHUB_PULL_REQUEST,
         GITHUB_CHECKS,
         MEMORY_LEARN,
+        MEMORY_SUPERSEDE,
     ]
     assert {v.capability_id for v in verifiers.verifiers()} == {
         t.capability_id for t in tools.tools()

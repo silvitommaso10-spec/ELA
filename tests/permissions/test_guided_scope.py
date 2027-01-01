@@ -88,6 +88,7 @@ def test_the_capability_is_the_one_the_spec_writes() -> None:
         "github.pull_request",
         "github.checks",
         "memory.learn",
+        "memory.supersede",
     ]
 
 

@@ -3,6 +3,7 @@
 - **Stato:** **Proposta** dal 2026-12-28, con il codice del blocco 1 di [M15.4](../milestones/M15.4.md). Si accetta con la prova a mano della milestone,
   la sezione 40 di `docs/GETTING_STARTED.md`, che nasce con l'ultimo blocco. **Entra in `main` Proposta** (la 163, 2027-01-01): il blocco 1 entra da
   solo, e i blocchi 2, 3 e 4 no.
+  **Rivista da ADR 0088 (M15.4)** il 2027-01-02: §1, §2, §5 e §8 — il formato dello stato, la terza riga, l'ottavo argomento, ciò che un «dimentica» butta e la citazione degli altri ricordi, e chi guarda la memoria (ADR 0088 §7, §8, §9).
 - **Data:** 2026-12-28
 - **Riferimenti spec:** §9, §21, §22, §57
 - **Milestone:** [M15.4](../milestones/M15.4.md)

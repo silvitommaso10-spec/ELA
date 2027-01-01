@@ -5,7 +5,19 @@ Pure but for one port: it opens no file itself, knows no model and writes no wor
 the folder of the memory. ``README.md`` says which module does what.
 """
 
-from ela.memory.book import Book, Forgotten, Found, Learnt, One, Overview, born, seen_of
+from ela.memory.book import (
+    Beside,
+    Book,
+    Forgotten,
+    Found,
+    Learnt,
+    Near,
+    One,
+    Overview,
+    TakenOver,
+    born,
+    seen_of,
+)
 from ela.memory.forms import form_of_a_secret
 from ela.memory.hand import FIXED, Absent, Item, Place, Shown, TopicSeen
 from ela.memory.model import (
@@ -28,6 +40,7 @@ __all__ = [
     "OUT_FOR",
     "WAIT",
     "Absent",
+    "Beside",
     "Book",
     "Forgotten",
     "Found",
@@ -38,6 +51,7 @@ __all__ = [
     "Memory",
     "MemoryRefused",
     "MemoryRoom",
+    "Near",
     "One",
     "Overview",
     "Place",
@@ -49,6 +63,7 @@ __all__ = [
     "Source",
     "Standing",
     "Sure",
+    "TakenOver",
     "TopicSeen",
     "Use",
     "born",

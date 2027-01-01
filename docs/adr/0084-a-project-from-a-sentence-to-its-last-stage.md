@@ -4,6 +4,7 @@
   [M14.7](../milestones/M14.7.md), «Gli esiti». Era Proposta dal **2026-12-26**, con il codice del secondo blocco di [M14.7](../milestones/M14.7.md) (le decisioni 85–136, e dopo la 146, la 147, la 148 e la 215), sul branch
   `m14.7-il-lavoro-su-un-progetto`. Ciò
   che è scritto qui è ciò che il codice del commit fa; ciò che manca è nominato in fondo.
+  **Rivista da ADR 0088 (M15.4)** il 2027-01-02: §6 — dopo la porta dei progetti, che resta la quarta, la regola 62 ne ha una quinta (ADR 0088 §1).
 - **Data:** 2026-12-26
 - **Riferimenti spec:** §19, §20, §24, §27, §30, §32, §33, §41, §57, §62, §63, §65
 - **Milestone:** [M14.7](../milestones/M14.7.md)

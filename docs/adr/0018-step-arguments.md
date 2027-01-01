@@ -1,6 +1,7 @@
 # 0018. Gli `arguments` di uno step stanno nel piano: `TaskStep.arguments`, regola 23
 
 - **Stato:** Accettata
+  **Rivista da ADR 0088 (M15.4)** il 2027-01-02: §6 — il primo caso di argomenti che si risolvono prima del Guardian: gli id del piano di una capability con `references` (ADR 0088 §2).
 - **Data:** 2026-09-07
 - **Riferimenti spec:** §13, §27, §28, §30, §32, §33, §57
 - **Milestone:** M6.3

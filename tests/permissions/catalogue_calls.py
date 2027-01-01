@@ -117,4 +117,18 @@ CALLS: Final[dict[str, dict[str, Any]]] = {
         "text": "Non sopporto il coriandolo.",
         "day": "2027-01-01",
     },
+    "memory.supersede": {
+        "memory": "k7m2p4qd",
+        "phrase": "Ora vive a Milano.",
+        "day": "2027-01-01",
+        "seen": "0" * 16,
+        "older": [
+            {
+                "memory": "b3n8x1vt",
+                "phrase": "Vive a Torino.",
+                "day": "2026-12-28",
+                "seen": "1" * 16,
+            }
+        ],
+    },
 }

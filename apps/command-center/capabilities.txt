@@ -41,3 +41,5 @@ project.check
 github.push
 github.pull_request
 github.checks
+memory.learn
+memory.supersede

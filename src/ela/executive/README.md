@@ -48,7 +48,8 @@ ADR 0014; M5.3, ADR 0015; M7.2, ADR 0021).
   e la esegue solo in un task che ELA si è data da sola per quella stessa capability.
 - `errands.py`: `Errands`, chi fa nascere i task che ELA si dà da sola e li fa camminare, uno alla volta
   (M15.4, ADR 0088 §1): la quinta porta dei piani (regola 62). Guarda che nel mese resti il posto per un
-  piano della persona; senza rete prova tre volte; a un avvio chiude ciò che trova. Non vede una parola.
+  piano della persona; senza rete prova tre volte; a un avvio chiude ciò che trova. Di ogni ricordo nato
+  ne fa nascere un altro, se ha dei vicini: che cosa supera. Non vede una parola.
 - `stops.py`: `StopOfTask`, la fermata di un task come la vede una chiamata di un tool — la legge,
   non la alza mai (regola 58).
 - `errors.py`: `ExecutorError`, le precondizioni che rifiutano prima di scrivere.

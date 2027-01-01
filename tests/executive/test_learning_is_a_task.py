@@ -162,7 +162,7 @@ async def test_a_plan_that_got_past_the_doors_finds_the_executor_shut(
             return task
 
         engine.create_errand = another  # type: ignore[method-assign]
-        await one.errands._born(source, 1)
+        await one.errands._learns(source, 1)
         engine.create_errand = real  # type: ignore[method-assign]
         with pytest.raises(ExecutorError, match="only ELA may use memory.learn"):
             await one.world.runner.run(task.id)
@@ -213,7 +213,7 @@ async def test_before_the_words_are_asked_for_nothing_is_decided(tmp_path: Path,
         await _with_a_memory(one)
         source = await one.home.learning.hears(SAID)
         before = len(await one.world.audit.read())
-        task = await one.errands._born(source, 1)
+        task = await one.errands._learns(source, 1)
         await does(one)
         await one.world.runner.run(task)
         after = (await one.world.audit.read())[before:]
@@ -297,7 +297,7 @@ async def test_what_is_not_an_id_is_never_asked_for(tmp_path: Path) -> None:
         assert "zafferanone" not in str(refused.value)
         assert await one.tasks() == []
 
-        await one.world.runner.run(await one.errands._born("lo zafferanone", 1))
+        await one.world.runner.run(await one.errands._learns("lo zafferanone", 1))
         _, _, rows = await _the_only_result(one)
         assert rows == ()
         error = await _why(one)

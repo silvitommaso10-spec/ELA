@@ -137,7 +137,8 @@ def outside_the_block(page: str) -> str:
 
 
 class NoListOfEveryTask:
-    """A repository that refuses the one question a page must not ask: every task (M17.2b, C6).
+    """A repository that refuses the two questions a page must not ask: every task (M17.2b, C6),
+    and the ones ELA gives itself (M15.4, ADR 0088 §1).
 
     The finished tasks grow for ever, and a home that loaded them all to show eight would be the
     shape the review of M8.1 took out of ``/diagnostics`` (ADR 0025 §2). Everything else is the
@@ -151,11 +152,19 @@ class NoListOfEveryTask:
         return getattr(self._inner, name)
 
     async def tasks(
-        self, *, states: frozenset[TaskState] | None = None, limit: int | None = None
+        self,
+        *,
+        errands: bool,
+        states: frozenset[TaskState] | None = None,
+        limit: int | None = None,
     ) -> tuple[Task, ...]:
         if states is None:
             raise AssertionError("a page asked for every task (M17.2b, C6)")
-        result: tuple[Task, ...] = await self._inner.tasks(states=states, limit=limit)
+        if errands:
+            raise AssertionError("a page asked for the tasks of ELA's own (M15.4)")
+        result: tuple[Task, ...] = await self._inner.tasks(
+            errands=errands, states=states, limit=limit
+        )
         return result
 
 

@@ -223,7 +223,7 @@ dimensione del sistema oggi, non la dimensione che aveva quando qualcuno l'ha an
 | Regole di architettura | **91** | `RULES` in `tests/architecture/` |
 | Contratti import-linter | **16** | `pyproject.toml` |
 | Port | **45** | i `Protocol` di `src/ela/ports.py` |
-| Capability di produzione | **29** | `production_catalogue()` |
+| Capability di produzione | **30** | `production_catalogue()` |
 | Rotte dell'API | **147** | i `router` di `ela.api` |
 | Comandi della CLI | **69** | l'albero Typer di `ela.cli` |
 | Vincoli dichiarati negli ADR | **200** | le sezioni «Vincoli dichiarati» |

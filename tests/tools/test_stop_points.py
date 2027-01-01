@@ -20,7 +20,7 @@ from __future__ import annotations
 import asyncio
 import hashlib
 import threading
-from collections.abc import Awaitable, Callable
+from collections.abc import Awaitable, Callable, Mapping
 from dataclasses import dataclass, replace
 from datetime import UTC, datetime
 from pathlib import Path
@@ -38,7 +38,7 @@ from ela.domain import (
     RawTextLine,
 )
 from ela.executive import StopOfTask
-from ela.memory import Learning, Learnt, MemoryRoom
+from ela.memory import Learning, Learnt, MemoryRoom, TakenOver
 from ela.permissions import (
     BROWSER_ACT,
     BROWSER_ACT_AS_YOU,
@@ -126,7 +126,7 @@ from ela.tools.browser_files import (
 from ela.tools.captures import name_for, text_name_for
 from ela.tools.github import GITHUB_TRADES, GitHubTool
 from ela.tools.guided import SESSION_AS_YOU
-from ela.tools.memory import MEMORY_LEARN, LearnTool
+from ela.tools.memory import MEMORY_LEARN, MEMORY_SUPERSEDE, LearnTool, SupersedeTool
 from ela.tools.model import ModelCompleteTool
 from ela.tools.programs import ProgramProblem, Programs, identity_of
 from ela.tools.projects import BEGINS, PROJECT_TRADES, ProjectTool
@@ -252,17 +252,27 @@ class _Heard(Learning):
     async def learns(self, source: str, output: str, finish: str | None) -> Learnt | None:
         return Learnt((), (), 0)
 
+    def stand(self, these: Mapping[str, str]) -> None:
+        return None
 
-def _learns(tmp_path: Path) -> Subject:
-    provider = FakeModelProvider(FakeClock(), FakeIdGenerator(), reply='{"memories": []}')
-    router, providers = routing_for(provider)
-    learning = _Heard(cast(MemoryRoom, None))
-    return Subject(
-        LearnTool(learning, router, providers, FakeClock(), FakeIdGenerator()),
-        allowed(MEMORY_LEARN),
-        {"source": "a", "text": "Non sopporto il coriandolo.", "day": "2027-01-01"},
-        lambda: bool(provider.requests),
-    )
+    async def takes_over(self, *_: object) -> TakenOver | None:
+        return TakenOver((), 0, 0)
+
+
+def _of_the_memory(capability: CapabilityId) -> Callable[[Path], Subject]:
+    def build(tmp_path: Path) -> Subject:
+        provider = FakeModelProvider(FakeClock(), FakeIdGenerator(), reply="{}")
+        router, providers = routing_for(provider)
+        kind = LearnTool if capability == MEMORY_LEARN else SupersedeTool
+        learning = _Heard(cast(MemoryRoom, None))
+        return Subject(
+            kind(learning, router, providers, FakeClock(), FakeIdGenerator()),
+            allowed(capability),
+            CALLS[capability],
+            lambda: bool(provider.requests),
+        )
+
+    return build
 
 
 def _store(tmp_path: Path) -> CaptureStore:
@@ -630,7 +640,7 @@ def _on_github(capability: CapabilityId) -> Callable[[Path], Subject]:
 SUBJECTS: dict[CapabilityId, Callable[[Path], Subject]] = {
     WORKSPACE_WRITE_NOTE: _note,
     MODEL_COMPLETE: _model,
-    MEMORY_LEARN: _learns,
+    **{one: _of_the_memory(one) for one in (MEMORY_LEARN, MEMORY_SUPERSEDE)},
     PERCEPTION_CAPTURE_SCREEN: _screen,
     PERCEPTION_LISTEN: _listen,
     PERCEPTION_READ_SCREEN_TEXT: _screen_text,
@@ -767,6 +777,7 @@ PRODUCTION: dict[str, tuple[str | None, str | None]] = {
     "github.pull_request": (BEGINS, None),
     "github.checks": (BEGINS, None),
     "memory.learn": ("the request to the provider", None),
+    "memory.supersede": ("the request to the provider", None),
 }
 """The table of proposal 2 of the SPEC, and of ADR 0054 §3 — since M14.3 the launch of a guided
 session (ADR 0060), and since M13.13 the files from the browser (ADR 0066): a download listens

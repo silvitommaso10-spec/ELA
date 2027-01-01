@@ -10,11 +10,19 @@ import re
 from pathlib import Path
 from typing import Final
 
-from tests.docs.test_adr_a_closing_has_a_limit import status_of
+from tests.docs.test_adr_a_closing_has_a_limit import (
+    revised_by_the_list,
+    revised_by_their_state,
+    status_of,
+)
 
 ROOT: Final = Path(__file__).resolve().parents[2]
 ADRS: Final = ROOT / "docs" / "adr"
 ADR_PATH: Final = ADRS / "0088-ela-learns-from-what-is-said.md"
+
+
+REVISED_MARK: Final = "**Rivista da ADR 0088 (M15.4)**"
+REVISED: Final[frozenset[str]] = frozenset({"0018", "0049", "0054", "0058", "0084", "0087"})
 
 
 def adr_text() -> str:
@@ -32,6 +40,13 @@ def conseguenze() -> str:
 
 def test_it_is_a_proposal_until_the_proof_by_hand() -> None:
     assert status_of(adr_text()).strip().startswith("**Proposta**")
+
+
+def test_the_adrs_it_revises_say_so_on_their_state_line_and_no_other_does() -> None:
+    listed = revised_by_the_list(adr_text())
+
+    assert listed == REVISED
+    assert listed == revised_by_their_state(REVISED_MARK, ADR_PATH)
 
 
 def test_every_section_the_code_names_is_there() -> None:
@@ -68,11 +83,11 @@ def test_its_ports_bring_them_to_the_ones_of_today() -> None:
 
 
 def test_its_capability_brings_them_to_the_ones_of_today() -> None:
-    from ela.permissions import MEMORY_LEARN, production_catalogue
+    from ela.permissions import MEMORY_LEARN, MEMORY_SUPERSEDE, production_catalogue
 
     specs = production_catalogue().specs()
-    assert "**ventinove**" in conseguenze() and len(specs) == 29
-    assert [one.id for one in specs if one.references] == [MEMORY_LEARN]
+    assert "**trenta**" in conseguenze() and len(specs) == 30
+    assert [one.id for one in specs if one.references] == [MEMORY_LEARN, MEMORY_SUPERSEDE]
 
 
 def test_nobody_gives_ela_a_source_and_nobody_says_yes_in_block_2a() -> None:

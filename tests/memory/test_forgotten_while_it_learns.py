@@ -4,12 +4,13 @@
 The person said it again, in other words, and ELA is still learning from it: whatever happens next,
 **what was forgotten does not come back**, neither the memory nor the words it was taken from. The
 moments are built one at a time, with no clock, and each cell of the table of the ADR has its test
-(:data:`CELLS`); beside them there are days made at random.
+(``test_every_moment_has_its_test.py``); beside them there are days made at random.
 """
 
 from __future__ import annotations
 
 import asyncio
+import json
 import random
 import re
 from collections.abc import Callable
@@ -18,7 +19,7 @@ from typing import Final
 
 import pytest
 
-from ela.memory import OUT_FOR, WAIT, MemoryRefused, Refusal
+from ela.memory import OUT_FOR, WAIT, MemoryRefused, Near, Refusal
 from ela.memory.state import STATE
 from ela.ports import FileStamp, MemoryFiles
 from tests.memory.support import GUSTI, NOON, World, answer, proposed
@@ -516,7 +517,8 @@ def test_a_quote_that_is_in_the_forgotten_one_goes_too(
 
 
 class Days:
-    """A person who says, corrects, takes away and forgets; a model that answers late; falls.
+    """A person who says, corrects, takes away and forgets; a model that answers late, of what was
+    said and of what is over by now; falls.
 
     Everything said has a word of its own, in its quote and in its phrases: what is forgotten can
     be looked for."""
@@ -527,9 +529,16 @@ class Days:
         self.world = World(root, through=lambda files: Interrupted(files, self.hand))
         self.said = 0
         self.flying: list[tuple[str, int]] = []
+        self.beside: list[Near] = []
+        """What was asked of a memory that was born, and is not answered yet."""
         self.never: set[str] = set()
         """Words that are nowhere, from here on."""
         self.forgotten: set[str] = set()
+        self.rootless: set[str] = set()
+        """What ELA fell while it was writing: of the memories that are there nobody knows any more
+        that they come from the same words (ADR 0088 §3)."""
+        self.aside: set[str] = set()
+        """Who was set aside, in every day there was."""
 
     def says(self) -> None:
         self.said += 1
@@ -540,30 +549,53 @@ class Days:
         if not self.flying:
             return
         source, n = self.flying.pop(self.dice.randrange(len(self.flying)))
+        self.writes = f"{n}"
         topic = self.dice.choice(["Le giornate", "altro", "Gusti e ciò che non sopporti"])
         given = [
-            proposed(f"La cosa p{n}p.", f"la cosa q{n}q"),
-            proposed(f"La cosa s{n}s.", f"la cosa r{n}r", topic=topic),
+            proposed(f"Il viaggio p{n}p.", f"la cosa q{n}q"),
+            proposed(f"Il viaggio s{n}s.", f"la cosa r{n}r", topic=topic),
         ]
         try:
-            self.world.learns(source, *given[: self.dice.choice([1, 2])])
+            found = self.world.learns(source, *given[: self.dice.choice([1, 2])])
         except MemoryRefused as refused:
             assert refused.code is Refusal.NOT_WAITING
+            return
+        for born in found.born if found is not None else ():
+            try:
+                self.beside.append(self.world.book.near(born, self.world.clock.now()))
+            except MemoryRefused as refused:
+                assert refused.code is Refusal.NOTHING_NEAR
 
-    def _one(self) -> tuple[str, str, str] | None:
-        used = self.world.used()
-        phrases = sorted(one for one in used if re.fullmatch(r"La cosa \w+\.( Già\.)*", one))
+    def is_over(self) -> None:
+        """A number, any number: the model is wrong, too."""
+        if not self.beside:
+            return
+        near = self.beside.pop(self.dice.randrange(len(self.beside)))
+        older = [(one.id, one.seen) for one in near.older]
+        said = json.dumps({"over": [self.dice.randrange(len(older) + 2)]})
+        new, now = (near.new.id, near.new.seen), self.world.clock.now()
+        try:
+            done = self.world.book.takes_over(new, older, said, "end_turn", now)
+        except MemoryRefused as refused:
+            assert refused.code is Refusal.CHANGED
+        else:
+            assert done is not None and near.new.phrase in self.world.used()
+            self.aside |= {*done.over}
+
+    def _one(self, *, archive: bool = False) -> tuple[str, str, str] | None:
+        used = self.world.used() | (self.world.archived() if archive else {})
+        phrases = sorted(one for one in used if re.fullmatch(r"Il viaggio \w+\.( Già\.)*", one))
         if not phrases:
             return None
         phrase = self.dice.choice(phrases)
-        return used[phrase].id, phrase, re.findall(r"[ps](\d+)[ps]", phrase)[0]
+        return used[phrase].id, phrase, re.findall(r"([ps]\d+)[ps]", phrase)[0]
 
     def corrects(self) -> None:
         if one := self._one():
             self.world.book.correct(one[0], f"{one[1]} Già.", self.world.clock.now())
 
     def forgets(self) -> None:
-        if one := self._one():
+        if one := self._one(archive=True):
             waited = {n for source, n in self.flying if source in self._waiting()}
             self.world.book.forget([one[0]], self.world.clock.now())
             self._is_forgotten(one[0], one[2], waited)
@@ -571,9 +603,11 @@ class Days:
     def _waiting(self) -> set[str]:
         return set(self.world.book.held().sources.waiting)
 
-    def _is_forgotten(self, identifier: str, n: str, waited: set[int]) -> None:
+    def _is_forgotten(self, identifier: str, its: str, waited: set[int]) -> None:
+        """Its quote is nowhere, and the one of the other of the same words."""
         self.forgotten.add(identifier)
-        self.never |= {f"q{n}q", f"r{n}r"}
+        quote, n = {"p": "q", "s": "r"}[its[0]], its[1:]
+        self.never |= {f"{one}{n}{one}" for one in (quote if n in self.rootless else "qr")}
         self.never |= {f"{letter}{one}{letter}" for one in waited for letter in "pqrs"}
 
     def takes_away(self) -> None:
@@ -591,17 +625,22 @@ class Days:
 
     def falls(self) -> None:
         """In the middle of something, or of nothing."""
-        does = self.dice.choice([self.answers, self.forgets, self.corrects, lambda: None])
+        does = self.dice.choice(
+            [self.answers, self.forgets, self.corrects, self.is_over, lambda: None]
+        )
+        there = self.world.used() | self.world.archived()
+        was = {one.id: one.phrase for one in there.values()}
         self.hand.arm(self.dice.randrange(40), _falls)
-        was = {one.memory.id: one.memory.phrase for one in self.world.book.in_use()}
         waited = {n for source, n in self.flying if source in self._waiting()}
         try:
             does()
         except Falls:
             self.hand.arm(-1, lambda: None)
+            if does == self.answers:
+                self.rootless.add(self.writes)
             for one, phrase in was.items():
-                if self.world.book.forgotten(one) and (n := re.findall(r"[ps](\d+)[ps]", phrase)):
-                    self._is_forgotten(one, n[0], waited)
+                if self.world.book.forgotten(one) and (its := re.findall(r"([ps]\d+)[ps]", phrase)):
+                    self._is_forgotten(one, its[0], waited)
         self.hand.arm(-1, lambda: None)
         self.world.restart()
 
@@ -609,13 +648,13 @@ class Days:
         """What was there a while ago is saved over what there is."""
         file = self.dice.choice([GUSTI, DAYS])
         text = self.world.text(file)
-        self.dice.choice([self.forgets, self.answers, self.corrects])()
+        self.dice.choice([self.forgets, self.answers, self.corrects, self.is_over])()
         self.world.save(text, file)
         self.world.look()
 
     def holds(self) -> None:
-        used = self.world.used()
-        assert not self.forgotten & {one.id for one in used.values()}
+        there = [*self.world.used().values(), *self.world.archived().values()]
+        assert not self.forgotten & {one.id for one in there}
         self.world.later(seconds=OUT_FOR.total_seconds())
         self.world.later(seconds=OUT_FOR.total_seconds())
         everywhere = [
@@ -628,41 +667,10 @@ class Days:
 @pytest.mark.parametrize("seed", range(12))
 def test_what_was_forgotten_is_nowhere_whatever_happens(tmp_path: Path, seed: int) -> None:
     days = Days(tmp_path, seed)
-    steps = [days.says] * 4 + [days.answers] * 4
-    steps += [days.corrects, days.forgets, days.forgets, days.takes_away, days.falls]
-    steps += [days.an_old_editor]
-    for _ in range(30):
+    steps = [days.says] * 8 + [days.answers] * 8 + [days.is_over] * 6
+    steps += [days.corrects, days.forgets, days.takes_away, days.falls, days.an_old_editor]
+    for _ in range(100):
         days.dice.choice(steps)()
         days.holds()
     assert days.forgotten and days.never
-
-
-# The table --------------------------------------------------------------------------------------
-
-ADR: Final = Path(__file__).resolve().parents[2] / ("docs/adr/0088-ela-learns-from-what-is-said.md")
-WAITS, SENT = "la fonte aspetta", "mandata, e la risposta non c'è ancora"
-WRITTEN, DONE = "si scrive nei file", "scritti, e l'esito non registrato"
-CELLS: Final[dict[tuple[str, str], Callable[..., object]]] = {
-    (WAITS, "cade"): test_a_fall_while_it_waits_leaves_nothing_of_it,
-    (WAITS, "dimentica"): test_forgetting_throws_away_what_still_waits,
-    (SENT, "cade"): test_a_fall_while_it_waits_leaves_nothing_of_it,
-    (SENT, "dimentica"): test_forgetting_throws_away_what_still_waits,
-    (WRITTEN, "cade"): test_a_fall_while_it_is_written_leaves_memories_like_the_others,
-    (WRITTEN, "dimentica"): test_a_hand_that_takes_it_away_while_it_is_written_wins,
-    (DONE, "cade"): test_a_fall_after_it_was_written_loses_nothing,
-    (DONE, "dimentica"): test_a_gesture_comes_before_a_birth_or_after_it,
-    (
-        "«dimentica» stesso",
-        "cade",
-    ): test_a_fall_in_the_middle_of_forgetting_is_finished_at_the_start,
-}
-
-
-def test_every_cell_of_the_table_has_its_test() -> None:
-    table = ADR.read_text("utf-8").split("Se ELA cade qui | Se arriva «dimentica» qui |\n", 1)[1]
-    cells = set()
-    for row in table.split("\n\n", 1)[0].splitlines()[1:]:
-        step, falls, forgets = (one.strip() for one in row.strip("|").split("|"))
-        cells |= {(step, "cade")} if falls != "—" else set()
-        cells |= {(step, "dimentica")} if forgets != "—" else set()
-    assert cells == set(CELLS)
+    assert bool(days.aside) is (seed != 9), "in that one nobody is set aside"

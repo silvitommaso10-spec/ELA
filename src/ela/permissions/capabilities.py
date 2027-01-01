@@ -96,6 +96,7 @@ __all__ = [
     "MAX_RISK",
     "LEARNING_INTRODUCED_AT",
     "MEMORY_LEARN",
+    "MEMORY_SUPERSEDE",
     "MEMORY_PATTERN",
     "MODEL_COMPLETE",
     "PATH_MAX_LENGTH",
@@ -585,6 +586,7 @@ GITHUB_PUSH: Final = CapabilityId("github.push")
 GITHUB_PULL_REQUEST: Final = CapabilityId("github.pull_request")
 GITHUB_CHECKS: Final = CapabilityId("github.checks")
 MEMORY_LEARN: Final = CapabilityId("memory.learn")
+MEMORY_SUPERSEDE: Final = CapabilityId("memory.supersede")
 
 DECLARES_AN_EMPTY_SCOPE: Final[frozenset[CapabilityId]] = frozenset(
     {
@@ -1960,6 +1962,58 @@ def memory_learn() -> CapabilitySpec:
     )
 
 
+def memory_supersede() -> CapabilitySpec:
+    """``memory.supersede``, **LOW**: what ELA has just learned goes to a model with the older
+    memories near it, and the ones that are not true any more go to the archive (§21, §22; M15.4,
+    ADR 0088 §5).
+
+    **LOW for the three things of** :func:`memory_learn`, and only ELA may ask for it, in the same
+    way. What it sets aside is not lost: it ends the day before, and the archive keeps it.
+    """
+    memory: dict[str, JsonValue] = {
+        "memory": {"type": "string", "pattern": MEMORY_PATTERN},
+        "phrase": {"type": "string", "minLength": 1},
+        "day": {"type": "string", "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}$"},
+        "seen": {"type": "string", "pattern": "^[0-9a-f]{16}$"},
+    }
+    return CapabilitySpec(
+        id=MEMORY_SUPERSEDE,
+        created_at=LEARNING_INTRODUCED_AT,
+        description=(
+            "Looks at something ELA has just learned beside the older memories near it: a model "
+            "says which are not true any more, and those go to the user's archive."
+        ),
+        risk=RiskLevel.LOW,
+        input_schema={
+            "type": "object",
+            "properties": {
+                **memory,
+                "older": {
+                    "type": "array",
+                    "items": {
+                        "type": "object",
+                        "properties": memory,
+                        "required": [*memory],
+                        "additionalProperties": False,
+                    },
+                    "minItems": 1,
+                    "maxItems": 8,
+                },
+            },
+            "required": [*memory, "older"],
+            "additionalProperties": False,
+        },
+        references={
+            "type": "object",
+            "properties": {"memory": {"type": "string", "pattern": MEMORY_PATTERN}},
+            "required": ["memory"],
+            "additionalProperties": False,
+        },
+        requires_authorization=False,
+        metadata={"introduced_in": "0.2"},
+    )
+
+
 def project_plan() -> CapabilitySpec:
     """``project.plan``, **LOW**: makes a project of the user's sentence; or, for one that is there,
     has a session of Claude Code write its goal and its roadmap (§24; M14.7, ADR 0084).
@@ -2203,5 +2257,6 @@ def production_catalogue(
             github_pull_request(),
             github_checks(),
             memory_learn(),
+            memory_supersede(),
         )
     )
