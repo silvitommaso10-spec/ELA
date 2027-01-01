@@ -18,6 +18,11 @@ from tests.architecture.passing_time_cases import GREEN, RED, WITH_A_LINE, WITH_
 from tests.awaited import CEILING
 from tests.passing_time import NEVER, Found, Module, every
 
+pytestmark = pytest.mark.no_cover
+"""It reads sources and never enters ``ela``. Under the tracer the whole of ``tests/`` is read in 9
+or 10 seconds, and in 3 without (M9.12: five runs of each, inside xdist); the measure learns
+nothing. ``test_no_cover_only_where_ela_is_not_imported.py`` holds that."""
+
 
 def found(source: str) -> list[Found]:
     return list(Module(textwrap.dedent(source)).found())

@@ -1,9 +1,9 @@
 """**``no_cover`` is only for a module that does not import ``ela``** (M9.10, repair 2).
 
-``no_cover``, of pytest-cov, stops the tracer while the body of a test runs. Four files of this
-suite read sources — thousands of trees — and never enter a function of ``ela``: under the tracer
-they cost two or three times as much, and the measure learns nothing from them. Those four carry
-the mark, on the whole module.
+``no_cover``, of pytest-cov, stops the tracer while the body of a test runs. The files of
+:data:`READ_SOURCES` read sources — thousands of trees — and never enter a function of ``ela``:
+under the tracer they cost two or three times as much, and the measure learns nothing from them.
+They carry the mark, on the whole module.
 
 **On a test that does enter ``ela`` the same mark takes lines out of the measure**, and only the
 packages of the critical gate would say so, red; of any other the number would go down and nobody
@@ -38,11 +38,13 @@ MARK = "_".join(("no", "cover"))
 """The name, written so that this file does not say it of itself."""
 READ_SOURCES = {
     "tests/architecture/test_exemptions.py",
+    "tests/architecture/test_no_time_is_let_pass.py",
     "tests/architecture/test_rules_detect_violations.py",
     "tests/architecture/test_skips_are_written_in_one_place.py",
     "tests/scripts/test_every_way_a_test_runs_a_script.py",
 }
-"""The four of the measure of M9.10: a new one is measured first, and then written here."""
+"""Those of the measure of M9.10, and the rule of M9.12 on the time a test lets pass, which the
+tracer made 6 or 7 seconds longer: a new one is measured first, and then written here."""
 
 
 def names_the_mark(tree: ast.Module) -> bool:
