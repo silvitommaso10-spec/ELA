@@ -1,7 +1,8 @@
 # 0087. La memoria sta in file della persona: chi li scrive è uno solo, la sua mano vince, e ciò che dimentica non torna
 
 - **Stato:** **Proposta** dal 2026-12-28, con il codice del blocco 1 di [M15.4](../milestones/M15.4.md). Si accetta con la prova a mano della milestone,
-  la sezione 40 di `docs/GETTING_STARTED.md`, che nasce con l'ultimo blocco.
+  la sezione 40 di `docs/GETTING_STARTED.md`, che nasce con l'ultimo blocco. **Entra in `main` Proposta** (la 163, 2027-01-01): il blocco 1 entra da
+  solo, e i blocchi 2, 3 e 4 no.
 - **Data:** 2026-12-28
 - **Riferimenti spec:** §9, §21, §22, §57
 - **Milestone:** [M15.4](../milestones/M15.4.md)
@@ -161,8 +162,9 @@ di 160 frasi, scritti da chi non vedeva la regola, stanno fra i test con i loro 
 Si rifà dai file all'avvio e segue i file dopo: non c'è un indice su disco, quindi non c'è un posto in più da cui dimenticare. A ogni uso ELA guarda i
 timbri dei file e **rilegge solo quello cambiato**: lo prova un test che conta le letture, non un tempo.
 
-**Serve a ciò che somiglia**: la ricerca della persona, e i ricordi vicini a una frase nuova. **Come si trova ciò che serve a una richiesta questo ADR
-non lo decide**: cercarne le parole non basta, misurato il 2026-12-30 (§12 della [SPEC](../milestones/M15.4.md)), e la strada la dice un secondo giro.
+**Serve a ciò che somiglia**: la ricerca della persona e, quando ELA imparerà, i ricordi vicini a una frase nuova. **Come si trova ciò che serve a una
+richiesta questo ADR non lo decide**: cercarne le parole non basta, misurato il 2026-12-30 (§12 della [SPEC](../milestones/M15.4.md)), e la strada la
+dice un secondo giro.
 
 ### 8. Le superfici, e chi può chiedere
 
@@ -251,6 +253,14 @@ regole di architettura, che guardano anche i rami che nessun test percorre:
 **E chi decide un permesso non la legge**: regola di architettura 85, `the-memory-has-named-readers`. È un elenco chiuso di chi la può chiedere, e il
 Guardian, le domande e le policy non ci sono: una frase scritta nella memoria non può rendere più larga nessuna risposta. Chi si aggiunge entra in
 quell'elenco apertamente.
+
+**Per adesso non la guarda nessuno, e le superfici lo dicono.** La prima pagina, sulla console e sul telefono e in qualunque stato sia la memoria: «Per
+adesso ELA tiene ciò che scrivi qui e te lo fa ritrovare, e basta. Non lo guarda ancora quando risponde, quando fa un piano o quando lavora: nemmeno le
+regole su come deve comportarsi.» Così `ela memory list`, `open` e `anew`, nella loro lingua. È una costante per lingua, fuori da ogni testo che porterà
+un sì, come la frase sul posto solo. **La tiene vera chi ha la memoria, letto dai sorgenti** (`tests/memory/who_looks.py`): finché sono solo le
+superfici e chi compone ELA la frase ci deve essere, e quando entra un altro la prova cade e dice di cambiarla. L'elenco della regola 85 da solo non
+basta: chi compone ELA c'è già dentro, e potrebbe darla a un altro senza che l'elenco cambi; e chi importa le rotte della memoria la chiede senza
+nominarla. La prova guarda tutti e tre i casi; non vede chi aprisse i file da sé.
 
 ## Conseguenze
 

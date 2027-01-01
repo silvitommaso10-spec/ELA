@@ -112,6 +112,20 @@ con il PC, e non ferma il lavoro. Rivede l'annotazione del 2026-12-23, che volev
 ***Annotato il 2026-12-29*** (risposta 241 del branch `m14.7-il-lavoro-su-un-progetto`): **`M14.7` è fatta**, con `M14.3b` e `M14.3c`, e con ADR 0083, 0084 e 0085 Accettate.
 L'ordine non cambia.
 
+***Annotato il 2027-01-01*** (decisione 166 del branch `m15.4-la-memoria`, una decisione di Tommaso): **i progetti veri vengono dopo tutte le milestone
+in fila.** Alle 18:58: «no prima di questi progetti veri si finisce ela». Cambia l'annotazione del 2026-12-24, che faceva aspettare il primo progetto
+vero solo fino a `M15.4`.
+
+- **In fila vuol dire fino al design compreso**, `M17.4`. La tappa 9 non ne fa parte.
+- **L'ordine delle milestone non cambia.** `M16.1` resta al suo posto, ed è la risposta alla domanda del 24 dicembre: il codice di ELA è ELA, non un
+  progetto vero.
+- **Il periodo di uso reale prima di `M17.4` resta**: è usare ELA ogni giorno, non farle fare un progetto.
+- **«Il primo progetto vero non aspetta `M15.9`»**, scritto il 2026-12-26, **non vale più.**
+
+***Annotato il 2027-01-01*** (decisioni 163 e 165 dello stesso branch): **`M15.4` è In corso, ed entra in `main` così** — il primo dei suoi quattro
+blocchi: la persona scrive nei file, cerca, corregge e fa dimenticare, e ELA per adesso non li guarda. I blocchi 2, 3 e 4 no: la 2A nasce su un branch
+suo, dalla punta che entra in `main`. L'ordine non cambia.
+
 ### Tappa 4 — ELA lavora sul codice
 
 *A che cosa serve:* ELA lavora su un progetto con una sessione di Claude Code, e poi sul proprio codice, quando
@@ -152,7 +166,7 @@ per prima: la sua domanda trova chi la usa dove sta, e quando serve lo chiama.
 
 - `M15.2` — Proposta — Le skill: un lavoro già riuscito, salvato con il suo verifier, da cui il Planner riparte
 - `M14.5` — Proposta — Il contesto nel Planner: che cosa ELA sa della giornata, nel prompt che scrive un piano
-- `M15.4` — Proposta — La memoria: ELA ricorda chi la usa, in file che si possono leggere e correggere
+- `M15.4` — In corso — La memoria: ELA ricorda chi la usa, in file che si possono leggere e correggere
 - `M15.9` — Proposta — La copia della memoria e il recupero
 - `M15.10` — riservata — Le parole che restano: l'audit senza parole, e i task che si possono cancellare
 - `M12.7` — riservata — ELA continua dal PC quando il Mac è spento

@@ -195,10 +195,10 @@ le dà, e una fase senza nome è una fase che non ha ancora consegnato una miles
 | 14 — Il tetto, il Planner, e il modello che guarda e decide | `M14.7` | Implementata | Il lavoro su un progetto: una sessione di Claude Code in un worktree, e il diff che si approva prima del branch |
 | 14 — Il tetto, il Planner, e il modello che guarda e decide | `M14.7b` | Implementata | Le prove dei recinti cadono per un nome che non è loro |
 | 14 — Il tetto, il Planner, e il modello che guarda e decide | `M14.8` | In corso | ELA passa a Opus 5.6 e Sonnet 5.6 |
-| 15 — *senza nome* | `M15.2` | Proposta | Le skill: un lavoro già riuscito, salvato con il suo verifier, da cui il Planner riparte |
-| 15 — *senza nome* | `M15.3` | Proposta | ELA conosce il nome di chi la usa |
-| 15 — *senza nome* | `M15.4` | Proposta | La memoria: ELA ricorda chi la usa, in file che si possono leggere e correggere |
-| 15 — *senza nome* | `M15.9` | Proposta | La copia della memoria e il recupero |
+| 15 — La memoria e la proattività | `M15.2` | Proposta | Le skill: un lavoro già riuscito, salvato con il suo verifier, da cui il Planner riparte |
+| 15 — La memoria e la proattività | `M15.3` | Proposta | ELA conosce il nome di chi la usa |
+| 15 — La memoria e la proattività | `M15.4` | In corso | La memoria: ELA ricorda chi la usa, in file che si possono leggere e correggere |
+| 15 — La memoria e la proattività | `M15.9` | Proposta | La copia della memoria e il recupero |
 | 17 — Design | `M17.1` | Implementata | Il Design System: l'identità minima, e le regole che ogni superficie di ELA eredita |
 | 17 — Design | `M17.2` | Implementata | Il Command Center v1: un client dell'API, quattro viste, e la terza identità del registro |
 | 17 — Design | `M17.2b` | Implementata | Un esito finale sparisce dalle superfici che elencano i task |
@@ -219,7 +219,7 @@ dimensione del sistema oggi, non la dimensione che aveva quando qualcuno l'ha an
 | Che cosa | Quanti | Contati leggendo |
 |---|---|---|
 | ADR scritti | **89** | `docs/adr/NNNN-*.md` |
-| Milestone | **138, di cui 110 non più `Proposta`** | la riga `- **Stato:**` di ogni documento |
+| Milestone | **138, di cui 111 non più `Proposta`** | la riga `- **Stato:**` di ogni documento |
 | Regole di architettura | **88** | `RULES` in `tests/architecture/` |
 | Contratti import-linter | **16** | `pyproject.toml` |
 | Port | **43** | i `Protocol` di `src/ela/ports.py` |
@@ -355,7 +355,9 @@ una prova. È successo il 2026-09-21, ed è il motivo per cui questa riga esiste
   2026-10-30; è la prima della fase nell'ordine (5.10), e M15.1 resta della wake word (5.6). ***Annotato il
   2026-11-12*** (risposta 35 della review della SPEC di M13.14): registrata **M15.3** — ELA conosce il nome di chi la
   usa, da un'impostazione, e lo usa dove gli parla; una ELA senza quel nome parla come oggi —, Proposta, con la sua
-  posizione nella fila non ancora decisa ([`milestones/M15.3.md`](milestones/M15.3.md)).
+  posizione nella fila non ancora decisa ([`milestones/M15.3.md`](milestones/M15.3.md)). ***Annotato il 2027-01-01***: **la fase è
+  cominciata**, con il primo dei quattro blocchi di M15.4, che è In corso, ed è uscita dal blocco delle fasi future; il nome glielo
+  dà il changelog.
 - **Le fasi che restano non hanno ancora consegnato niente.** Il blocco qui sotto elenca le fasi
   che un documento del repository nomina e che **nessuna milestone ha ancora cominciato** — nessuna
   delle loro è uscita da `Proposta` —, e ciò che non compare non è dimenticato: è **non ancora
@@ -372,7 +374,6 @@ una prova. È successo il 2026-09-21, ed è il motivo per cui questa riga esiste
 
 | Fase | Documenti che la nominano |
 |---|---|
-| 15 | 23 |
 | 16 | 1 |
 
 <!-- fine del blocco generato: le fasi che un documento nomina -->

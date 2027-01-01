@@ -24,6 +24,7 @@ from tests.docs.test_adr_a_closing_has_a_limit import (
 ROOT: Final = Path(__file__).resolve().parents[2]
 ADRS: Final = ROOT / "docs" / "adr"
 ADR_PATH: Final = ADRS / "0087-the-memory-in-the-files-of-the-person.md"
+MILESTONE: Final = ROOT / "docs" / "milestones" / "M15.4.md"
 SRC: Final = ROOT / "src" / "ela"
 REVISED_MARK: Final = "**Rivista da ADR 0087 (M15.4)**"
 
@@ -125,6 +126,15 @@ def test_what_will_change_is_said_outside_every_text_with_a_yes(name: str) -> No
     ]
 
     assert writers == ["api/memory_words.py"]
+
+
+def test_the_documents_quote_what_the_pages_say_for_now() -> None:
+    """Decision 164: the sentence is a promise about ELA, and who reads a document reads the one
+    who uses ELA reads."""
+    from ela.api.memory_words import FOR_NOW
+
+    for document in (ADR_PATH, MILESTONE):
+        assert f"«{FOR_NOW}»" in " ".join(document.read_text("utf-8").split()), document.name
 
 
 def test_the_totals_are_the_ones_of_the_tree() -> None:
