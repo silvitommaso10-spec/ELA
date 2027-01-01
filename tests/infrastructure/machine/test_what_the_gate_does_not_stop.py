@@ -27,6 +27,7 @@ from ela.infrastructure.machine.browser import PlaywrightBrowser
 from ela.testing.fakes import FakeStop, FakeTaskPages
 from ela.tools.browser import boundary
 from tests import profile_browser
+from tests.awaited import WITH_A_BROWSER
 from tests.infrastructure.machine import test_account_browser as account
 from tests.infrastructure.machine import test_browser as shell
 from tests.infrastructure.machine.test_browser import Site, site
@@ -116,7 +117,7 @@ async def test_the_browser_alone_sends_no_strict_cookie_with_a_form_from_another
         await page.goto(there.origin + "/set")
         await page.goto(here.origin + "/")
         await page.locator("#post").click()
-        await page.get_by_text("sent").wait_for(state="visible", timeout=10_000)
+        await page.get_by_text("sent").wait_for(state="visible", timeout=WITH_A_BROWSER * 1000)
         await context.close()
 
     assert carried(there) == "", "a form another site sent carries no cookie that says Strict"

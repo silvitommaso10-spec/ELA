@@ -33,6 +33,7 @@ import pytest
 from ela.infrastructure.machine.account import AccountChrome
 from ela.ports import LeftSite
 from ela.testing.fakes import FakeStop
+from tests.awaited import WITH_A_BROWSER
 from tests.infrastructure.machine import test_the_boundary as bounds
 
 served = bounds.served
@@ -108,7 +109,7 @@ async def clicked_onto_the_error_page(browser: Any, token: str, selector: str) -
     async with page.expect_event(
         "framenavigated",
         predicate=lambda frame: frame == page.main_frame and frame.url.startswith(ERROR_PAGE),
-        timeout=bounds.LONG * 1000,
+        timeout=WITH_A_BROWSER * 1000,
     ):
         await browser.click(token, selector)
 
@@ -222,7 +223,7 @@ async def bounded(awaited: Any, what: str) -> Any:
     of holding the suite — found by a mutant whose end of navigation was never heard, which held
     the run until it was interrupted. Never the measure of anything."""
     try:
-        async with asyncio.timeout(bounds.LONG):
+        async with asyncio.timeout(WITH_A_BROWSER):
             return await awaited
     except TimeoutError:
-        pytest.fail(f"landed waited {bounds.LONG:g} s for {what}")
+        pytest.fail(f"landed waited {WITH_A_BROWSER:g} s for {what}")

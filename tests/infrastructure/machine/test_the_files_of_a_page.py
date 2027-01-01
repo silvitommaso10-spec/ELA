@@ -71,7 +71,7 @@ from ela.tools.browser_files import (
     UploadVerifier,
 )
 from ela.tools.verifiers import BROWSER_EXPECT_VISIBLE
-from tests.awaited import AN_HOUR, lasts
+from tests.awaited import AN_HOUR, WITH_A_BROWSER, lasts
 from tests.infrastructure.machine import test_the_boundary as bounds
 from tests.infrastructure.machine.test_browser import CLOCK, decision
 
@@ -304,7 +304,7 @@ class Slow:
 
             def do_GET(self) -> None:  # noqa: N802
                 if self.path == "/go":
-                    slow.go.wait(bounds.LONG)
+                    slow.go.wait(WITH_A_BROWSER)
                     self.answer(HTML, b"go")
                     return
                 if self.path == "/other.bin":
@@ -322,7 +322,7 @@ class Slow:
                 self.wfile.write(FILE[: len(FILE) // 2])
                 self.wfile.flush()
                 slow.half_sent.set()
-                slow.release.wait(bounds.LONG)
+                slow.release.wait(WITH_A_BROWSER)
                 if not slow.cut:
                     self.wfile.write(FILE[len(FILE) // 2 :])
 
@@ -667,7 +667,8 @@ def allowed_to_carry(browser: Any, target: Path) -> set[Path]:
     return kept
 
 
-def browsing(origin: str, seconds: int = 30) -> Browsing:
+def browsing(origin: str, seconds: int = WITH_A_BROWSER) -> Browsing:
+    """The tool's view of the test's server; the launch of a real browser is in its time."""
     return Browsing(sites=(SITE,), origin=lambda name: origin, timeout_seconds=seconds)
 
 
@@ -935,7 +936,7 @@ async def test_an_upload_gives_the_file_and_clicks_and_its_verifier_sees_the_pag
     }
 
     result = await run(tool, capability, arguments)
-    verifier = of(browser, UploadVerifier, AccountUploadVerifier)(browser, bounds.LONG)
+    verifier = of(browser, UploadVerifier, AccountUploadVerifier)(browser, WITH_A_BROWSER)
     failures = await verifier.verify([BROWSER_EXPECT_VISIBLE], arguments, result)
     received = a.body("POST /send")
 
@@ -1053,7 +1054,7 @@ async def test_a_read_says_the_download_its_page_started_by_itself_and_fails_for
 
     def held(asked: str) -> None:
         if asked == "GET /held.gif":
-            announced.wait(bounds.LONG)
+            announced.wait(WITH_A_BROWSER)
 
     a.before = held
     tool = of(browser, BrowserReadTool, AccountReadTool)(

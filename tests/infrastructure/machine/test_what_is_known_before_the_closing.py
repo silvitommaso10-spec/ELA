@@ -38,7 +38,7 @@ from ela.tools.verifiers import (
     BrowserActVerifier,
 )
 from tests.architecture import test_every_browser_says_when_it_has_its_answer as rule
-from tests.awaited import CEILING, clock_in_hand
+from tests.awaited import WITH_A_BROWSER, clock_in_hand
 from tests.infrastructure.machine import test_a_closing_has_a_limit as limits
 from tests.infrastructure.machine import test_the_boundary as bounds
 from tests.infrastructure.machine.test_browser import decision
@@ -51,7 +51,7 @@ nothing_left_behind = bounds.nothing_left_behind
 judged = bounds.judged
 profile = limits.profile
 made = limits.made
-Made, LIMIT, LONG_TOOL, OTHERS = limits.Made, limits.LIMIT, limits.LONG_TOOL, limits.OTHERS
+Made, LIMIT, OTHERS = limits.Made, limits.LIMIT, limits.OTHERS
 ended_within, until = limits.ended_within, bounds.until
 
 LOOK: Final = 0.2
@@ -128,7 +128,7 @@ async def test_an_action_says_its_reason_though_its_closing_never_answers(
     await until(lambda: frozen or looking.done(), "the closing of the page, which has begun")
     assert frozen, "the closing did not begin: the precondition was not built"
     clock_in_hand()(LOOK + GRACE)
-    await ended_within(looking, CEILING, frozen, "the look of the verifier")
+    await ended_within(looking, WITH_A_BROWSER, frozen, "the look of the verifier")
 
     (failure,) = looking.result()
     assert failure.code == SAYS[page], failure.message
@@ -150,7 +150,7 @@ async def begun(
 ) -> tuple[asyncio.Future[ExecutionResult], Path]:
     """A download of the real tool, under way, and the folder its file goes to."""
     a, _ = sites(served)
-    tool, capability, into = limits.download_tool(made.browser, a.origin, LONG_TOOL, tmp_path)
+    tool, capability, into = limits.download_tool(made.browser, a.origin, WITH_A_BROWSER, tmp_path)
     prospect = await tool.prospect(arguments)
     assert prospect.refusal is None, prospect.refusal
     step = tool.execute(decision(capability), arguments, stop, prospect.named or {})
@@ -163,7 +163,7 @@ def interrupted(step: asyncio.Future[Any], stop: FakeStop, by: str) -> None:
         stop.event.set()
     elif by == OUTSIDE:
         step.cancel()
-    clock_in_hand()(LONG_TOOL if by == TIME else LIMIT)
+    clock_in_hand()(WITH_A_BROWSER if by == TIME else LIMIT)
 
 
 @pytest.mark.parametrize("by", [TIME, STOP])
@@ -181,7 +181,7 @@ async def test_a_download_that_arrived_whole_succeeds_whatever_comes_during_its_
     assert frozen, "the closing did not begin: the precondition was not built"
 
     interrupted(step, stop, by)
-    await ended_within(step, CEILING, frozen, "the download whose closing never answers")
+    await ended_within(step, WITH_A_BROWSER, frozen, "the download whose closing never answers")
 
     result = step.result()
     assert result.status is ExecutionStatus.SUCCEEDED, why_not(result)
@@ -204,7 +204,7 @@ async def test_a_download_cancelled_from_outside_during_its_closing_leaves_nothi
     assert frozen, "the closing did not begin: the precondition was not built"
 
     interrupted(step, stop, OUTSIDE)
-    await ended_within(step, CEILING, frozen, "the download cancelled during its closing")
+    await ended_within(step, WITH_A_BROWSER, frozen, "the download cancelled during its closing")
 
     assert step.cancelled()
     assert sorted(os.listdir(into)) == [OTHERS]
@@ -224,7 +224,7 @@ async def test_a_healthy_browser_closes_within_its_limit_though_its_download_is_
     assert began and not step.done(), "the closing is over already: the precondition was not built"
 
     step.cancel()
-    await ended_within(step, CEILING, [], "the download cancelled during a healthy closing")
+    await ended_within(step, WITH_A_BROWSER, [], "the download cancelled during a healthy closing")
 
     assert step.cancelled()
     assert sorted(os.listdir(into)) == [OTHERS]
@@ -272,7 +272,7 @@ async def test_a_click_whose_door_never_answers_leaves_no_file(
     assert deaf_door, "the door did not begin to close: the precondition was not built"
 
     interrupted(step, stop, by)
-    await ended_within(step, CEILING, [], "the download whose door never answers")
+    await ended_within(step, WITH_A_BROWSER, [], "the download whose door never answers")
 
     if by == OUTSIDE:
         assert step.cancelled()
@@ -294,7 +294,7 @@ async def test_an_address_whose_door_never_answers_succeeds(
     assert deaf_door, "the door did not begin to close: the precondition was not built"
 
     interrupted(step, stop, TIME)
-    await ended_within(step, CEILING, [], "the download whose door never answers")
+    await ended_within(step, WITH_A_BROWSER, [], "the download whose door never answers")
 
     assert step.result().status is ExecutionStatus.SUCCEEDED, why_not(step.result())
     assert sorted(os.listdir(into)) == sorted([OTHERS, NAME])

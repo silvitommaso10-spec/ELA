@@ -46,7 +46,7 @@ from ela.testing.fakes import (
 )
 from ela.tools.account import AccountActTool, AccountReadTool
 from ela.tools.browser import BrowserActTool, BrowserReadTool, boundary
-from tests.awaited import CEILING
+from tests.awaited import WITH_A_BROWSER
 from tests.infrastructure.machine import test_account_browser as account
 from tests.infrastructure.machine import test_browser as shell
 from tests.infrastructure.machine import test_the_boundary as bounded
@@ -62,8 +62,6 @@ until = bounded.until
 CLOCK = FakeClock()
 TASK = TaskId(UUID(int=1))
 FIRST, SECOND = StepId(UUID(int=11)), StepId(UUID(int=12))
-BOUND = 60.0
-"""The bound of each test: a wait that never ends fails with its line. Never a measure."""
 FORM = (
     '<form method="post" action="/manda"><input id="t" name="t">'
     '<button id="go">go</button></form><a id="via" href="{to}">via</a>'
@@ -114,7 +112,7 @@ async def test_two_steps_of_a_task_work_on_one_page_and_the_second_carries_the_f
     read, act = the_two_tools(browser, sites, pages)
     reading, acting = capabilities(browser)
 
-    async with asyncio.timeout(BOUND):
+    async with asyncio.timeout(WITH_A_BROWSER):
         first = await read.execute(
             decision(reading, FIRST),
             {"site": "sito0.example", "path": "/", "purpose": "la prova"},
@@ -147,14 +145,14 @@ async def test_a_held_page_outlives_the_look_and_the_deadline_of_a_page_nobody_l
     """The deadline of a page nobody looks at is **stopped** by the holding, and not only late: what
     is read is how it ended."""
     web = site(served, {"/": (200, {}, "<p>qui</p>")})
-    async with asyncio.timeout(BOUND):
+    async with asyncio.timeout(WITH_A_BROWSER):
         opened = await browser.open(web.origin + "/", boundary(frozenset({web.origin})), FakeStop())
         await browser.keep(opened.page)
         deadline = browser._pages[opened.page].kept  # noqa: SLF001 — taken before it is held
         await browser.hold(opened.page)
         kept: Kept = browser._kept  # noqa: SLF001 — the deadline the fixture gave the adapter
         kept.due.set()
-        await asyncio.wait({deadline}, timeout=CEILING)
+        await asyncio.wait({deadline}, timeout=WITH_A_BROWSER)
         assert deadline.cancelled(), "the holding did not stop the deadline"
         assert opened.page in browser._pages, "the deadline did not close it"  # noqa: SLF001
 
@@ -177,7 +175,7 @@ async def test_taken_back_the_page_is_judged_by_the_new_boundary_in_the_gate_too
     new boundary admits leaves; with the old one it would not."""
     there = site(served, {"/": (200, {}, "<p>là</p>")})
     here = site(served, {"/": (200, {}, FORM.format(to=there.origin + "/"))})
-    async with asyncio.timeout(BOUND):
+    async with asyncio.timeout(WITH_A_BROWSER):
         opened = await browser.open(
             here.origin + "/", boundary(frozenset({here.origin})), FakeStop()
         )
@@ -199,7 +197,7 @@ async def test_the_old_boundary_alone_keeps_the_navigation_from_leaving(
     was opened with, sends nothing to the other site."""
     there = site(served, {"/": (200, {}, "<p>là</p>")})
     here = site(served, {"/": (200, {}, FORM.format(to=there.origin + "/"))})
-    async with asyncio.timeout(BOUND):
+    async with asyncio.timeout(WITH_A_BROWSER):
         opened = await browser.open(
             here.origin + "/", boundary(frozenset({here.origin})), FakeStop()
         )
@@ -225,11 +223,11 @@ async def test_what_the_gate_refused_while_the_page_waited_is_said_once_and_is_n
 
     def not_before_it_is_held(asked: str) -> None:
         if asked == "GET /go":
-            held.wait(CEILING)
+            held.wait(WITH_A_BROWSER)
 
     here.before = not_before_it_is_held
     try:
-        async with asyncio.timeout(BOUND):
+        async with asyncio.timeout(WITH_A_BROWSER):
             opened = await browser.open(
                 here.origin + "/", boundary(frozenset({here.origin})), FakeStop()
             )
@@ -253,7 +251,7 @@ async def test_a_page_outside_the_new_boundary_is_not_taken_back(
     browser: Any, served: list[Site]
 ) -> None:
     web = site(served, {"/": (200, {}, "<p>qui</p>")})
-    async with asyncio.timeout(BOUND):
+    async with asyncio.timeout(WITH_A_BROWSER):
         opened = await browser.open(web.origin + "/", boundary(frozenset({web.origin})), FakeStop())
         await browser.hold(opened.page)
 
@@ -334,7 +332,7 @@ async def test_the_end_of_the_task_closes_the_page_and_leaves_no_process(
         return opened.page in browser._pages  # noqa: SLF001
 
     try:
-        async with asyncio.timeout(BOUND):
+        async with asyncio.timeout(WITH_A_BROWSER):
             opened = await browser.open(
                 web.origin + "/", boundary(frozenset({web.origin})), FakeStop()
             )
@@ -358,14 +356,14 @@ async def test_ela_s_stop_closes_a_page_that_waits_and_leaves_no_process(
     stopping = asyncio.Event()
     made = bounded.empty(stopping)
     room, _, room_stopping = await room_over(made)
-    async with asyncio.timeout(BOUND):
+    async with asyncio.timeout(WITH_A_BROWSER):
         opened = await made.open(web.origin + "/", boundary(frozenset({web.origin})), FakeStop())
         assert await room.leave(TASK, FIRST, opened.page, made, profile=False)
 
         stopping.set()
         room_stopping.set()
         await room.stopped()
-        assert await made.settle(lambda: asyncio.sleep(CEILING)) == ()
+        assert await made.settle(lambda: asyncio.sleep(WITH_A_BROWSER)) == ()
 
     assert not made._pages and not shell.started()  # noqa: SLF001
 
@@ -376,7 +374,7 @@ async def test_a_page_held_on_the_profile_is_a_task_s_and_one_taken_back_a_step_
 ) -> None:
     web = site(served, {"/": (200, {}, "<p>qui</p>")})
     made = with_the_profile
-    async with asyncio.timeout(BOUND):
+    async with asyncio.timeout(WITH_A_BROWSER):
         opened = await made.open(web.origin + "/", boundary(frozenset({web.origin})), FakeStop())
         assert await made.occupied() == PROFILE_STEP
         await made.hold(opened.page)

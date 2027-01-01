@@ -438,7 +438,7 @@ il merge di `M14.1d` e prima che ADR 0091 diventi Accettata.** L'ordine non camb
 - `M9.10` — Implementata — La suite non rifà lo stesso lavoro a ogni prova
 - `M9.11` — riservata — ELA che si spegne mentre lancia un programma può non finire di chiudersi
 - `M9.12` — Implementata — La regola delle attese nuove, le letture dell'uscita, e il costo dei test di M13.9
-- `M9.13` — Proposta — Le attese che comprendono il lancio di un browser, e la fotografia di uno che non risponde
+- `M9.13` — In corso — Le attese che comprendono il lancio di un browser, e la fotografia di uno che non risponde
 - `M10.3b` — Implementata — Una riga che `ela init` scrive, tolto il `#`, ferma l'avvio
 - `M13.2b` — Implementata — Un comando annullato mentre parte non lascia vivo niente
 - `M13.3b` — Implementata — Un merge in main il cui titolo non comincia con Merge: il test non lo vede

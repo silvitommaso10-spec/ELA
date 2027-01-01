@@ -58,7 +58,7 @@ from ela.testing.fakes import FakeIdGenerator, FakeStop, FakeTaskPages
 from ela.tools.account import AccountReadTool
 from ela.tools.browser import FAILED, STOPPED, TIMEOUT, BrowserReadTool
 from ela.tools.browser_files import AccountDownloadTool, BrowserDownloadTool
-from tests.awaited import CEILING
+from tests.awaited import WITH_A_BROWSER, clock_in_hand, lasts
 from tests.browser_leftovers import running
 from tests.infrastructure.machine import test_account_browser as account
 from tests.infrastructure.machine import test_the_boundary as bounds
@@ -82,18 +82,6 @@ only, until = bounds.only, bounds.until
 LIMIT: Final = 2.0
 """The limit of a closing these tests give their browsers, in seconds. Short, and above the
 longest healthy closing measured under the load of the suite (decision 92 of M13.9d)."""
-TOOL: Final = 3
-"""The tool's time of a step whose time runs out before the browser is launched."""
-ARRIVING_TOOL: Final = 10
-"""The tool's time of a step whose time runs out while its file arrives: room for the launch of
-the browser of the profile under the load of the suite (4,53 s the longest, measured in
-M13.9d's registration), and then the time runs out."""
-LONG_TOOL: Final = 30
-"""The tool's time of a step that must end before it: ELA's own."""
-WITHIN: Final = LIMIT + adapter.GONE_SECONDS + LIMIT
-"""How long after its cancellation a step may last: the limit; the kill, whose wait for the
-kernel is bounded by ``GONE_SECONDS``; and the limit again, for what the kill did not end. The
-written bound of ADR 0072, not a measure."""
 OTHERS: Final = "di-qualcun-altro.crdownload"
 """A file of somebody else's in the folder of the download, whose name ends as the browser's
 files do while they arrive: it stays — what ELA takes away it takes by identifier, never by
@@ -170,6 +158,16 @@ def left_running(pids: list[int]) -> list[int]:
     return [pid for pid in pids if running(pid)]
 
 
+async def past_the_limit(browser: Any) -> None:
+    """The limit of the closings in flight is over, **because the clock of the test says so**
+    (M9.13). Whether it did its part is read in what was killed, and not in how long it took: on a
+    slow machine the programs a kill asks of the system took longer than a closing was given, and a
+    right step was red."""
+    await until(lambda: browser._limits, "a closing with its limit")
+    await asyncio.sleep(0)  # its timer is set in its first turn
+    clock_in_hand()(LIMIT)
+
+
 async def ended_within(
     step: asyncio.Future[Any], seconds: float, frozen: list[int], what: str
 ) -> None:
@@ -179,7 +177,7 @@ async def ended_within(
     if done:
         return
     signalled(frozen, signal.SIGKILL)
-    await asyncio.wait({step}, timeout=bounds.LONG)
+    await asyncio.wait({step}, timeout=WITH_A_BROWSER)
     pytest.fail(f"ELA stayed hung: {what} had not ended {seconds:g} s after its cause")
 
 
@@ -210,6 +208,15 @@ async def started(tool: Any, capability: str, stop: FakeStop) -> asyncio.Future[
     return asyncio.ensure_future(
         tool.execute(decision(capability), ARGUMENTS, stop, prospect.named or {})
     )
+
+
+def over(ended_by: str, stop: FakeStop) -> None:
+    """The cause a step ends by, now: the stop of its task, or the whole time of its tool — and then
+    the bound of the test is nearer by as much, and a step that hangs is said by it, at its line."""
+    if ended_by == "the stop of the task":
+        stop.event.set()
+    else:
+        clock_in_hand()(WITH_A_BROWSER)
 
 
 def door_of(browser: Any) -> Any:
@@ -257,7 +264,7 @@ async def test_a_browser_that_dies_with_the_deny_in_flight_is_said_at_once_and_i
     slow = Slow()
     served.append(slow)
     browser = made.browser
-    tool, capability, into = download_tool(browser, slow.origin, LONG_TOOL, tmp_path)
+    tool, capability, into = download_tool(browser, slow.origin, WITH_A_BROWSER, tmp_path)
     denying = adapter._Door.shut
     sending: list[asyncio.Future[Any]] = []
     killed_at: list[float] = []
@@ -293,9 +300,8 @@ async def test_a_browser_that_dies_with_the_deny_in_flight_is_said_at_once_and_i
 
     step = await started(tool, capability, FakeStop())
     await until(lambda: killed_at, "the browser killed with the deny in flight")
-    await ended_within(
-        step, WITHIN, [*browser._driver_pids(), *frozen], "the step of a browser that died"
-    )
+    left = [*browser._driver_pids(), *frozen]
+    await ended_within(step, WITH_A_BROWSER, left, "the step of a browser that died")
 
     assert unanswered == [True], (
         "the precondition was not built: Playwright answered the deny in flight before ELA "
@@ -319,8 +325,8 @@ async def test_a_browser_that_dies_with_the_deny_in_flight_is_said_at_once_and_i
 async def test_a_driver_and_a_browser_that_answer_no_more_are_killed_at_the_limit(
     made: Made, served: list[Any], tmp_path: Path, ended_by: str
 ) -> None:
-    """The file arrives, and the driver and the browser stop answering: **the step ends within the
-    limit of its cause** — the tool's time, or the stop of the task, which takes the same road
+    """The file arrives, and the driver and the browser stop answering: **the step ends at the limit
+    of its closing** — after the tool's time, or the stop of the task, which takes the same road
     (decision 82) —, with the code of that cause. At the limit the driver and everything it
     started are killed, by parentage; what the browser had announced is taken away, a file of
     somebody else's stays, the folder of the profile stays — and a page opens on it again."""
@@ -328,21 +334,16 @@ async def test_a_driver_and_a_browser_that_answer_no_more_are_killed_at_the_limi
     served.append(slow)
     browser = made.browser
     kept = sentinel(browser)
-    seconds = ARRIVING_TOOL if ended_by == "the tool's time" else LONG_TOOL
-    tool, capability, into = download_tool(browser, slow.origin, seconds, tmp_path)
+    tool, capability, into = download_tool(browser, slow.origin, WITH_A_BROWSER, tmp_path)
     stop = FakeStop()
 
     step = await started(tool, capability, stop)
-    began = asyncio.get_running_loop().time()
     await until(lambda: slow.half_sent.is_set() and arriving(browser, into), "half a file")
     frozen = tree(browser._driver_pids())
     signalled(frozen, signal.SIGSTOP)
-    if ended_by == "the stop of the task":
-        stop.event.set()
-        cause = asyncio.get_running_loop().time()
-    else:
-        cause = began + ARRIVING_TOOL
-    await ended_within(step, cause + WITHIN - asyncio.get_running_loop().time(), frozen, "the step")
+    over(ended_by, stop)
+    await past_the_limit(browser)
+    await ended_within(step, WITH_A_BROWSER, frozen, "the step")
 
     result = step.result()
     code = TIMEOUT if ended_by == "the tool's time" else STOPPED
@@ -366,8 +367,7 @@ async def test_a_driver_that_never_answers_the_launch_is_killed_at_the_limit(
     and at the limit the driver is killed."""
     browser = made.browser
     a, _ = sites(served)
-    seconds = TOOL if ended_by == "the tool's time" else LONG_TOOL
-    tool, capability, _into = download_tool(browser, a.origin, seconds, tmp_path)
+    tool, capability, _into = download_tool(browser, a.origin, WITH_A_BROWSER, tmp_path)
     kind = type(browser)
     launching = kind._begun
     frozen: list[int] = []
@@ -381,14 +381,10 @@ async def test_a_driver_that_never_answers_the_launch_is_killed_at_the_limit(
     stop = FakeStop()
 
     step = await started(tool, capability, stop)
-    began = asyncio.get_running_loop().time()
-    if ended_by == "the stop of the task":
-        await until(lambda: frozen, "the driver stopped when the launch is asked of it")
-        stop.event.set()
-        cause = asyncio.get_running_loop().time()
-    else:
-        cause = began + TOOL
-    await ended_within(step, cause + WITHIN - asyncio.get_running_loop().time(), frozen, "the step")
+    await until(lambda: frozen, "the driver stopped when the launch is asked of it")
+    over(ended_by, stop)
+    await past_the_limit(browser)
+    await ended_within(step, WITH_A_BROWSER, frozen, "the step")
 
     result = step.result()
     code = TIMEOUT if ended_by == "the tool's time" else STOPPED
@@ -421,7 +417,8 @@ async def test_an_opening_kills_only_its_own_driver(
     signalled(frozen, signal.SIGSTOP)
 
     closing = asyncio.ensure_future(browser.close(first.page))
-    await ended_within(closing, WITHIN, frozen, "the close of the first page")
+    await past_the_limit(browser)
+    await ended_within(closing, WITH_A_BROWSER, frozen, "the close of the first page")
 
     assert left_running(frozen) == []
     assert running(theirs)
@@ -461,7 +458,10 @@ async def test_a_download_that_succeeded_stays_so_when_its_closing_is_killed(
         )
     )
     await until(lambda: frozen, "the driver and the browser stopped once the file arrived")
-    await ended_within(downloading, WITHIN, frozen, "the download whose closing was stopped")
+    await past_the_limit(browser)
+    await ended_within(
+        downloading, WITH_A_BROWSER, frozen, "the download whose closing was stopped"
+    )
 
     got = downloading.result()
     assert isinstance(got, Downloaded)
@@ -479,8 +479,8 @@ async def test_a_closing_that_does_not_end_even_after_the_kill_is_left_and_said(
     nothing_left_behind: None, served: list[Any], monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """A closing that waits for something no kill ends — injected: the branch of the guard
-    that leaves a task (decision 93). The close returns within the written bound; the line of the
-    kill names what was left; and **ELA's close does not wait for it**."""
+    that leaves a task (decision 93). The close returns all the same; the line of the kill names
+    what was left; and **ELA's close does not wait for it**: the grace it is given never ends."""
     said: list[tuple[str, ...]] = []
     stopping = asyncio.Event()
     browser = bounds.empty(stopping, closing=LIMIT, killed=said.append)
@@ -499,12 +499,14 @@ async def test_a_closing_that_does_not_end_even_after_the_kill_is_left_and_said(
 
     closing = asyncio.ensure_future(browser.close(opened.page))
     try:
-        await ended_within(closing, WITHIN, killed, "the close of a page whose closing never ends")
+        await past_the_limit(browser)
+        what = "the close of a page whose closing never ends"
+        await ended_within(closing, WITH_A_BROWSER, killed, what)
         assert left_running(killed) == []
         assert len(said) == 1 and adapter.LEFT in said[0], said
         stopping.set()
-        settling = asyncio.ensure_future(browser.settle(lambda: asyncio.sleep(CEILING)))
-        await ended_within(settling, WITHIN, [], "ELA's close of the browser")
+        settling = asyncio.ensure_future(browser.settle(never.wait))
+        await ended_within(settling, WITH_A_BROWSER, [], "ELA's close of the browser")
         assert settling.result() == ()
     finally:
         never.set()
@@ -545,7 +547,7 @@ async def test_a_browser_that_dies_before_its_download_is_announced_is_said_at_o
     await until(waiting.is_set, "the wait for what the gesture led to")
     dead = browsers_of(browser._driver_pids())
     signalled(dead, signal.SIGKILL)
-    await ended_within(downloading, WITHIN, dead, "the download of a browser that died")
+    await ended_within(downloading, WITH_A_BROWSER, dead, "the download of a browser that died")
 
     with pytest.raises(BrowserFailed, match=adapter.ENDED):
         downloading.result()
@@ -566,9 +568,12 @@ async def test_a_use_of_a_page_whose_driver_answers_no_more_is_killed_at_its_lim
     signalled(frozen, signal.SIGSTOP)
 
     waiting = asyncio.ensure_future(
-        asyncio.wait_for(browser.appeared(opened.page, "#never"), timeout=1.0)
+        asyncio.wait_for(
+            browser.appeared(opened.page, "#never"), timeout=lasts(1.0, "who waits gives up here")
+        )
     )
-    await ended_within(waiting, 1.0 + WITHIN, frozen, "a use of a page whose driver was stopped")
+    await past_the_limit(browser)
+    await ended_within(waiting, WITH_A_BROWSER, frozen, "a use of a page whose driver was stopped")
 
     with pytest.raises(TimeoutError):
         waiting.result()
@@ -585,7 +590,8 @@ async def test_the_worst_case_after_the_stop_ends_within_the_written_formula(
     flight is a use of its page —, the driver and the browser frozen right after the page opened,
     and the «ferma» then. The step ends within the formula of ADR 0072 §1, from the «ferma»,
     written from the constants and not as a number: the tool's time, the limit, the kernel's wait
-    after the kill, the limit again."""
+    after the kill, the limit again. The tool's time is the clock's, which the test moves; **the
+    rest goes by for real**: it is the one closing of these tests whose time is the subject."""
     slow = Slow()
     served.append(slow)
     browser = made.browser
@@ -593,7 +599,7 @@ async def test_the_worst_case_after_the_stop_ends_within_the_written_formula(
     kind = AccountReadTool if profiled else BrowserReadTool
     capability = BROWSER_READ_AS_YOU if profiled else BROWSER_READ
     tool = kind(
-        browsing(slow.origin, ARRIVING_TOOL),
+        browsing(slow.origin, WITH_A_BROWSER),
         browser,
         CLOCK,
         FakeIdGenerator(),
@@ -621,8 +627,14 @@ async def test_the_worst_case_after_the_stop_ends_within_the_written_formula(
     await until(lambda: asked or step.done(), "the page opened, frozen, and the stop")
     assert asked and frozen, "the worst case was not built"
 
-    worst = ARRIVING_TOOL + LIMIT + adapter.GONE_SECONDS + LIMIT
-    await ended_within(step, asked[0] + worst - loop.time(), frozen, "the step")
+    clock_in_hand()(WITH_A_BROWSER)
+    worst = WITH_A_BROWSER + LIMIT + adapter.GONE_SECONDS + LIMIT
+    await ended_within(
+        step,
+        lasts(asked[0] + worst - loop.time(), "the formula of ADR 0072 §1 is what is tested"),
+        frozen,
+        "the step",
+    )
 
     assert left_running(frozen) == []
     assert made.killed and adapter.DRIVER in made.killed[0], made.killed
@@ -633,7 +645,8 @@ async def test_the_announced_file_goes_even_when_the_door_s_closing_does_not_end
 ) -> None:
     """The file arrives, the download is cancelled, and the door's closing does not end — not
     even once the browser is killed: injected. **What the browser had announced goes all the
-    same**, from the disk, by the limit (decision 91); a file of somebody else's stays."""
+    same**, from the disk, by the limit (decision 91); a file of somebody else's stays. Red in the
+    macOS job of 2027-01-01, for the launch and for the kill: both of the machine (M9.13)."""
     slow = Slow()
     served.append(slow)
     browser = made.browser
@@ -657,7 +670,10 @@ async def test_the_announced_file_goes_even_when_the_door_s_closing_does_not_end
         await until(lambda: slow.half_sent.is_set() and arriving(browser, into), "half a file")
         killed = tree(browser._driver_pids())
         downloading.cancel()
-        await ended_within(downloading, WITHIN, killed, "a download whose door never closes")
+        await past_the_limit(browser)
+        await ended_within(
+            downloading, WITH_A_BROWSER, killed, "a download whose door never closes"
+        )
 
         assert sorted(os.listdir(into)) == [OTHERS]
         assert left_running(killed) == []

@@ -35,7 +35,7 @@ from ela.infrastructure.machine import browser as adapter
 from ela.permissions import BROWSER_ACT
 from ela.testing.fakes import FakeStop
 from ela.tools.verifiers import BROWSER_EXPECT_MISSING, BROWSER_EXPECT_VISIBLE, BrowserActVerifier
-from tests.awaited import CEILING, TURNS, clock_in_hand, first
+from tests.awaited import TURNS, WITH_A_BROWSER, clock_in_hand, first
 from tests.infrastructure.machine import test_a_closing_has_a_limit as limits
 from tests.infrastructure.machine import test_account_browser as account
 from tests.infrastructure.machine import test_the_boundary as bounds
@@ -149,7 +149,7 @@ async def test_ela_stops_at_the_first_signal_with_a_closing_of_a_step_in_flight(
         stopping.set()
         server.should_exit = True
         clock_in_hand()(LIMIT)
-        await first(asyncio.shield(serving), "the server, which has exited")
+        await first(asyncio.shield(serving), "the server, which has exited", ceiling=WITH_A_BROWSER)
 
         assert said == [SAYS[closing]]
         assert await browser.settle(asyncio.Event().wait) == ()
@@ -191,7 +191,7 @@ async def test_once_ela_s_close_has_begun_the_kill_is_the_grace_s(
 
     assert kills == [], "the limit of the closing went by, and raced the grace"
     over.set()
-    await ended_within(settling, CEILING, frozen, "ELA's close of the browser")
+    await ended_within(settling, WITH_A_BROWSER, frozen, "ELA's close of the browser")
     await closing
 
     assert settling.result().count(adapter.DRIVER) == 1
@@ -216,8 +216,8 @@ async def test_ela_s_close_ends_though_a_download_is_cancelled_while_it_closes_a
     await asyncio.sleep(0)
     assert made.browser._settling and not step.done(), "the precondition was not built"
     step.cancel()
-    await ended_within(settling, CEILING, [], "ELA's close of the browser")
-    await ended_within(step, CEILING, [], "the download that was cancelled")
+    await ended_within(settling, WITH_A_BROWSER, [], "ELA's close of the browser")
+    await ended_within(step, WITH_A_BROWSER, [], "the download that was cancelled")
 
     assert settling.result() == ()
     assert step.cancelled()
@@ -266,9 +266,14 @@ async def test_the_two_browsers_of_a_node_are_each_named_once_as_the_node_ends(
     closing = asyncio.ensure_future(node.closed(over.wait))
     await until(lambda: all(browser._limits for browser in browsers), "the two closings")
     clock_in_hand()(LIMIT)
-    await first(_told(said), "the kill of the second browser, said by its closing", closing)
+    await first(
+        _told(said),
+        "the kill of the second browser, said by its closing",
+        closing,
+        ceiling=WITH_A_BROWSER,
+    )
     over.set()
-    await ended_within(closing, CEILING, frozen, "the end of the node's browsers")
+    await ended_within(closing, WITH_A_BROWSER, frozen, "the end of the node's browsers")
 
     (by_its_limit,) = said
     assert of_the_first == [], "the first is killed by its grace, and named by the node's end"

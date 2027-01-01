@@ -44,7 +44,7 @@ from playwright.async_api import async_playwright
 from ela.infrastructure.machine.account import AccountChrome
 from ela.ports import Secret
 from ela.testing.fakes import FakeStop
-from tests.awaited import ended, first, much_later
+from tests.awaited import WITH_A_BROWSER, ended, first, much_later
 from tests.infrastructure.machine import test_account_browser as account
 from tests.infrastructure.machine.test_account_browser import chrome, everywhere
 
@@ -68,9 +68,6 @@ INSIDE = f'<a href="user">{USER}</a> | <a href="logout">logout</a>'
 OUTSIDE = '<a href="login">login</a>'
 IN = "logout"
 """What only a page from inside shows: it is in neither the form nor the page of who is out."""
-HELD_AT_MOST = 20.0
-"""The longest the second half of a page is held when no test lets it go: a test that failed
-before raising its event leaves no thread of the site waiting for ever."""
 
 
 class LoginSite:
@@ -115,7 +112,7 @@ class LoginSite:
                 self.end_headers()
                 self.wfile.write(first.encode())
                 self.wfile.flush()
-                site.rest.wait(HELD_AT_MOST)
+                site.rest.wait(WITH_A_BROWSER)  # for a test that failed before it let it go
                 self.wfile.write(then.encode())
 
             def _answer(self) -> None:
@@ -203,7 +200,7 @@ async def test_the_site_of_these_tests_signs_in_the_browser_alone_with_no_gate(
         await page.locator("input[name=acct]").fill(USER)
         await page.locator("input[name=pw]").fill(WORD)
         await page.locator("input[type=submit]").click()
-        await page.get_by_text(IN).first.wait_for(state="visible", timeout=10_000)
+        await page.get_by_text(IN).first.wait_for(state="visible", timeout=WITH_A_BROWSER * 1000)
         await first.close()
         second = await playwright.chromium.launch_persistent_context(str(profile), **options)
         page = second.pages[0] if second.pages else await second.new_page()
@@ -326,12 +323,17 @@ async def test_a_page_that_is_still_arriving_is_waited_for_before_it_is_asked_ab
     )
     landing = asyncio.ensure_future(browser.landed(opened.page))
     try:
-        await first(began.wait(), "ELA began to wait for the page still arriving", landing)
+        await first(
+            began.wait(),
+            "ELA began to wait for the page still arriving",
+            landing,
+            ceiling=WITH_A_BROWSER,
+        )
         await much_later()
         assert gave_up == [] and not landing.done(), "it waited for a time of its own"
     finally:
         web.rest.set()
-        await ended("the look at where the click led", landing)
+        await ended("the look at where the click led", landing, ceiling=WITH_A_BROWSER)
     refused = await landing
     left = await browser.count(opened.page, "input[name=pw]")
     await browser.close(opened.page)

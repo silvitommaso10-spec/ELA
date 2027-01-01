@@ -238,8 +238,10 @@ def pytest_runtest_setup(item: pytest.Item) -> Generator[None, None, None]:
     read and before its fixtures —, what it needs of the machine decides whether it is skipped,
     red, or let run. A wrapper, so it comes before every other part of the set-up. And before the
     guard, the first line of the test in the log of the suite (``tests/suite_log.py``, answer 63
-    (b)): a test that hangs is named by it."""
+    (b)): a test that hangs is named by it. And the log of the launches counts its time from here
+    (M9.13)."""
     suite_log.begun(item.nodeid)
+    launch_log.between_tests()
     machines.guard(item)
     return (yield)
 
@@ -251,3 +253,4 @@ def pytest_runtest_logfinish(nodeid: str, location: tuple[str, int | None, str])
     fixture counted, and only once torn down: on ubuntu, on 2026-10-29, eighty-six tests were told
     «no test ran before it on this worker», and it was false every time."""
     RAN_LAST[0] = nodeid
+    launch_log.between_tests()  # what it follows of a test ends with the test (M9.13)

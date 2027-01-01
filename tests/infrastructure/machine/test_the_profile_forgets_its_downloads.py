@@ -146,7 +146,7 @@ async def downloads(
     holds completed downloads when it is asked for — the trigger, built."""
     tool = AccountDownloadTool(
         under,
-        browsing(origin, 30),
+        browsing(origin),
         browser,
         CLOCK,
         FakeIdGenerator(),

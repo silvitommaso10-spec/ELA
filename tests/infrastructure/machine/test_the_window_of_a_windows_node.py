@@ -49,6 +49,7 @@ from ela.routing import RoutingSettings
 from ela.testing.fakes import FakeStop
 from ela.tools.settings import VoiceSettings
 from tests import machines
+from tests.awaited import WITH_A_BROWSER
 from tests.infrastructure.machine.test_the_browser_of_a_windows_node import (
     UNTRUSTED,
     _running,
@@ -60,7 +61,6 @@ from tests.the_machine_s_folders import a_folder_of_the_user, the_user_s_folders
 
 pytestmark = machines.needs(machines.WINDOWS, why="the installed Chrome, a Job Object, the RM")
 
-HOLDS_WITHIN = 60.0
 PROCESS_TERMINATE = 0x0001
 PROCESS_QUERY_LIMITED_INFORMATION = 0x1000
 PING = Path(os.environ.get("SYSTEMROOT", r"C:\Windows")) / "System32" / "PING.EXE"
@@ -97,8 +97,8 @@ async def started(directory: Path) -> NodeBrowser:
 
 
 async def held_by_the_window(profile: Path) -> tuple[tuple[int, str], ...]:
-    """Who holds ``lockfile`` of ``profile``, once somebody does — within :data:`HOLDS_WITHIN`."""
-    deadline = asyncio.get_running_loop().time() + HOLDS_WITHIN
+    """Who holds ``lockfile`` of ``profile``, once somebody does — within ``WITH_A_BROWSER``."""
+    deadline = asyncio.get_running_loop().time() + WITH_A_BROWSER
     while asyncio.get_running_loop().time() < deadline:
         held = await asyncio.to_thread(RestartManager().holders, profile / LOCKFILE)
         if held:
@@ -109,11 +109,11 @@ async def held_by_the_window(profile: Path) -> tuple[tuple[int, str], ...]:
 
 async def let_go_by_the_window(profile: Path) -> None:
     """Until **the window's own wait has seen it hold** the folder — it lets go of ELA's lock only
-    then (``window_alone``) —, within :data:`HOLDS_WITHIN`. In the giro 48782751318 the test saw the
+    then (``window_alone``) —, within ``WITH_A_BROWSER``. In the giro 48782751318 the test saw the
     holder first and terminated Chrome while the window was still waiting: the window said «ended at
     once (code 1)», the code of the test's ``TerminateProcess``. The test acts after the window's
     wait, never in the middle of it."""
-    deadline = asyncio.get_running_loop().time() + HOLDS_WITHIN
+    deadline = asyncio.get_running_loop().time() + WITH_A_BROWSER
     while asyncio.get_running_loop().time() < deadline:
         lock = FolderLock(profile)
         if await asyncio.to_thread(lock.take):
@@ -226,7 +226,7 @@ async def test_the_window_holds_ela_s_folder_refuses_the_node_and_ends_when_clos
                 break
             members = await asyncio.to_thread(job.members)
             assert await asyncio.to_thread(terminated_as_a_member, pid, members), (pid, members)
-        await asyncio.wait_for(window, HOLDS_WITHIN)
+        await asyncio.wait_for(window, WITH_A_BROWSER)
     finally:
         if not window.done():
             window.cancel()
@@ -291,8 +291,8 @@ def test_only_a_member_of_the_job_verified_on_its_handle_is_terminated() -> None
         assert started.poll() is None
 
         assert terminated_as_a_member(member.pid, (member,))
-        assert started.wait(10) == 1
+        assert started.wait(WITH_A_BROWSER) == 1
     finally:
         job.terminate()
-        started.wait(10)
+        started.wait(WITH_A_BROWSER)
         job.close()

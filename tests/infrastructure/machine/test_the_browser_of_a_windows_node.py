@@ -31,6 +31,7 @@ from ela.routing import RoutingSettings
 from ela.testing.fakes import FakeStop
 from ela.tools.settings import VoiceSettings
 from tests import machines
+from tests.awaited import WITH_A_BROWSER
 from tests.the_machine_s_folders import the_user_s_folders, the_user_s_home
 
 pytestmark = machines.needs(machines.WINDOWS, why="the installed Chrome and a Job Object")
@@ -83,7 +84,7 @@ def renderers(pids: set[int]) -> set[int]:
         ["powershell.exe", "-NoProfile", "-NonInteractive", "-Command", script],
         capture_output=True,
         text=True,
-        timeout=60,
+        timeout=WITH_A_BROWSER,
         check=True,
     ).stdout
     found: set[int] = set()

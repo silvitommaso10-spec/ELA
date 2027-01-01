@@ -17,6 +17,7 @@ from ela.ports import FormField, PageForm
 from ela.testing.fakes import FakeStop
 from ela.tools.account import login_form_of
 from ela.tools.browser import boundary
+from tests.awaited import WITH_A_BROWSER
 from tests.infrastructure.machine import test_account_browser as account
 from tests.infrastructure.machine import test_browser as shell
 from tests.infrastructure.machine import test_the_boundary as bounded
@@ -28,7 +29,6 @@ profile = account.profile
 with_the_profile = bounded.with_the_profile
 browser = bounded.browser
 
-BOUND = 60.0
 PAGE = """<title>Login</title>
 <b>Login</b>
 <form action="login" method="post">
@@ -55,7 +55,7 @@ async def test_the_adapter_reads_what_each_element_of_the_forms_declares_and_not
     with_the_profile: AccountChrome, served: list[Site]
 ) -> None:
     web = site(served, {"/login": (200, {}, PAGE)})
-    async with asyncio.timeout(BOUND):
+    async with asyncio.timeout(WITH_A_BROWSER):
         opened = await with_the_profile.open(
             web.origin + "/login", boundary(frozenset({web.origin})), FakeStop()
         )
@@ -87,7 +87,7 @@ async def test_the_three_selectors_written_from_the_facts_count_one_each_on_the_
     with_the_profile: AccountChrome, served: list[Site]
 ) -> None:
     web = site(served, {"/login": (200, {}, PAGE)})
-    async with asyncio.timeout(BOUND):
+    async with asyncio.timeout(WITH_A_BROWSER):
         opened = await with_the_profile.open(
             web.origin + "/login", boundary(frozenset({web.origin})), FakeStop()
         )
@@ -106,7 +106,7 @@ async def test_the_look_says_how_many_elements_a_selector_finds_and_the_document
     browser: Any, served: list[Site]
 ) -> None:
     web = site(served, {"/": (403, {}, PAGE)})
-    async with asyncio.timeout(BOUND):
+    async with asyncio.timeout(WITH_A_BROWSER):
         opened = await browser.open(web.origin + "/", boundary(frozenset({web.origin})), FakeStop())
         glanced = await browser.glance(
             opened.page,
