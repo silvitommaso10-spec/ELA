@@ -51,7 +51,7 @@ Le forme con cui si riparano sono quelle di ADR 0094 §1, più due:
 Sta nel docstring di `tests/passing_time.py`, che è il suo posto. Le due che contano:
 
 - **un sonno dentro un giro che può uscire prima passa come cadenza, qualunque altra cosa il giro faccia.** Dalla forma non si distingue da chi guarda finché una cosa c'è.
-  L'esempio è `tests/memory/test_the_exchange.py` di M15.4: quaranta gare, un `if enough(): break` in cima, e in mezzo un sonno che sposta l'istante della corsa.
+  L'esempio è `tests/memory/test_the_exchange.py` di M15.4: un giro di gare, un `if enough(): break` in cima, e in mezzo un sonno che sposta l'istante della corsa.
   **Non si chiude**: chiuderlo farebbe rosse le cadenze vere;
 - **un sonno di venti secondi o più in una funzione che una prova chiama e aspetta passa come «mai»**: che nessuno ne aspetti la fine la forma non lo prova.
 

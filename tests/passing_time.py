@@ -26,7 +26,7 @@ cannot become false in silence. Whether it is *true*, only who reads it knows.
   another name;
 * a sleep of :data:`NEVER` seconds or more in a function that a test calls and waits for;
 * **a sleep in a loop that may leave early, whatever else the loop does**: with an ``if enough():
-  break`` at the top, a loop that runs forty races and sleeps in each of them has the form of one
+  break`` at the top, a loop that runs many races and sleeps in each of them has the form of one
   that looks until a thing is there (``tests/memory/test_the_exchange.py`` of M15.4).
 """
 
