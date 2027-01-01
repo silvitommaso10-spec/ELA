@@ -23,7 +23,7 @@ from ela.infrastructure.machine.fences.starter import (
     profile_text,
 )
 from ela.ports import Ending
-from tests.awaited import first
+from tests.awaited import AN_HOUR, clock_in_hand, first, let_go
 from tests.infrastructure.machine import test_launcher as born
 from tests.infrastructure.machine.fences.support import (
     NEVER,
@@ -123,17 +123,40 @@ async def test_a_command_of_a_fence_with_no_shell_is_started_at_once(tmp_path: P
     assert (ran.ending, ran.stdout.head) == (Ending.EXITED, b"objects")
 
 
-async def test_and_is_killed_if_the_kernel_does_not_know_it(tmp_path: Path) -> None:
-    """At once, and not when it has done what it does."""
-    kernel = ScriptedKernel()
+async def test_and_is_killed_if_the_kernel_does_not_know_it(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """When the seconds the kernel is given are over, and neither before, nor when the program has
+    done what it does, nor at the limit of its command. Those seconds are an hour here, and the
+    clock of the loop is the test's (M9.12: the program slept a second, and a kill that came later
+    than that was red whoever was late)."""
+    kernel, moves_on = ScriptedKernel(), clock_in_hand()
     kernel.lost = True
-    sign = tmp_path / "sign"
-    long = script(tmp_path / "long", f"sleep 1; touch {sign}")
-    ran = await launcher(tmp_path, kernel, held=0.05).run(
-        archive(tmp_path), command(str(long), folder=tmp_path), NEVER
+    seen, holds = list[int](), kernel.holds
+
+    def looked(pid: int, mark: str) -> bool:
+        seen.append(pid)
+        return holds(pid, mark)
+
+    monkeypatch.setattr(kernel, "holds", looked)
+    sleeps = str(script(tmp_path / "long", "exec sleep 60"))
+    long = command(sleeps, folder=tmp_path, timeout=9 * AN_HOUR)
+    running = asyncio.create_task(
+        launcher(tmp_path, kernel, held=AN_HOUR).run(archive(tmp_path), long, NEVER)
     )
+    try:
+        await first(until(lambda: seen, "a look"), "ELA asking the kernel", running)
+        moves_on(AN_HOUR / 2)
+        before = len(seen)
+        more = until(lambda: len(seen) >= before + 2, "two looks")
+        await first(more, "ELA asking twice more at half of them", running)
+        moves_on(AN_HOUR / 2)
+        ran = await first(running, "the end of the program")
+    finally:
+        await let_go(running)
     assert (ran.ending, ran.failure) == (Ending.NOT_STARTED, NOT_HELD)
-    assert not sign.exists()
+    with pytest.raises(ProcessLookupError):
+        os.kill(seen[0], 0)
 
 
 async def test_a_command_whose_ela_went_away_before_the_word_does_not_begin(
