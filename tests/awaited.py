@@ -11,6 +11,10 @@ is asked for, a request that is answered —, and three things go with it:
 * :func:`ended`: what a test began is over before the test is, fallen or not, and what does not end
   is let go (:func:`let_go`) and named.
 
+**Where a duration is the subject**, and no event can take its place, it says why: :func:`lasts`,
+in the place of the number. ``tests/passing_time.py`` reads every sleep, timer and stopwatch of the
+suite, and a duration that says nothing is red (M9.12, ADR 0097).
+
 **What the clock of the loop does not move**: a time measured by another clock — ``time``, a thread,
 the kernel, a program. Where a wrong product could take its time there, the test counts what it asks
 of the system instead (``test_account_window.py``).
@@ -22,7 +26,7 @@ import asyncio
 from collections.abc import Awaitable
 from typing import Any, Final
 
-__all__ = ["AN_HOUR", "CEILING", "TURNS", "ended", "first", "let_go", "much_later"]
+__all__ = ["AN_HOUR", "CEILING", "TURNS", "ended", "first", "lasts", "let_go", "much_later"]
 
 CEILING: Final = 20.0
 """How long an event is waited for: a deadline for a test that is red, never a time a green one
@@ -31,6 +35,14 @@ TURNS: Final = 2000
 """The turns of the loop :func:`much_later` lets go by: a product that gives up by small steps, each
 with a time of its own, has gone through some hundreds of them."""
 AN_HOUR: Final = 3600.0
+
+
+def lasts(seconds: float, why: str) -> float:
+    """``seconds``, and **why a test lets them pass**: what they are, and what a slow machine does
+    with them. If a slow machine changes the verdict the reason is an excuse, and the test waits
+    for an event instead. A reason where the form of the wait already says it is red too."""
+    del why  # it is for who reads, and for the rule
+    return seconds
 
 
 async def first[T](

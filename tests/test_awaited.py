@@ -11,10 +11,14 @@ from typing import Any
 
 import pytest
 
-from tests.awaited import AN_HOUR, TURNS, ended, first, let_go, much_later
+from tests.awaited import AN_HOUR, TURNS, ended, first, lasts, let_go, much_later
 
 SOON = 0.01
 """A ceiling for what never comes: however slow the machine, it is over and nothing came."""
+
+
+def test_a_duration_that_says_why_is_the_duration() -> None:
+    assert lasts(0.5, "it is the subject of what reads it") == 0.5
 
 
 async def answers(what: Any) -> Any:
