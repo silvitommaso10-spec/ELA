@@ -5,10 +5,12 @@ from __future__ import annotations
 import asyncio
 import os
 from pathlib import Path
+from typing import Any
 
 import pytest
 
 from ela.infrastructure.machine.fences.awake import CAFFEINATE, awake
+from tests.awaited import first
 from tests.infrastructure.machine.fences.support import script, until
 from tests.machines import DARWIN, POSIX, needs
 
@@ -22,8 +24,8 @@ async def test_it_is_asked_for_ela_alone_and_let_go_at_the_end(
     line = f'echo "$$ $*" > {said}.new; env >> {said}.new; mv {said}.new {said}; exec sleep 30'
     async with awake(str(script(tmp_path / "caffeinate", line))):
         await until(said.is_file, "the program that keeps the Mac awake")
-        first, *world = said.read_text(encoding="utf-8").splitlines()
-        pid, *asked = first.split()
+        began, *world = said.read_text(encoding="utf-8").splitlines()
+        pid, *asked = began.split()
         assert asked == ["-i", "-w", str(os.getpid())]
         assert not any("ELA_" in one for one in world)
         os.kill(int(pid), 0)
@@ -46,9 +48,21 @@ async def test_where_it_cannot_be_asked_the_work_goes_on(tmp_path: Path) -> None
 
 
 @needs(POSIX)
-async def test_one_that_ended_by_itself_is_no_trouble(tmp_path: Path) -> None:
+async def test_one_that_ended_by_itself_is_no_trouble(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """When ELA lets it go it has ended, and the loop has put it away: who kills it finds nobody."""
+    starts, started = asyncio.create_subprocess_exec, list[asyncio.subprocess.Process]()
+
+    async def kept(*argv: str, **how: Any) -> asyncio.subprocess.Process:
+        started.append(await starts(*argv, **how))
+        return started[-1]
+
+    monkeypatch.setattr(asyncio, "create_subprocess_exec", kept)
     async with awake(str(script(tmp_path / "caffeinate", "exit 1"))):
-        await asyncio.sleep(0.05)
+        (program,) = started
+        assert await first(program.wait(), "the end of the program") == 1
+        await asyncio.sleep(0)  # the turn in which the loop puts it away
 
 
 def for_ela(listed: bytes) -> bool:
