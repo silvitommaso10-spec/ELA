@@ -311,7 +311,12 @@ async def test_two_sessions_that_find_the_login_run_out_renew_it_once(
     **The two meet, however late one of them starts** (M9.12): who renews has its answer when the
     other is there too. A session says its name with the login it has found, and nobody has renewed
     it yet; or it asks for a renewal itself, and there are two. Until then the renewal took half a
-    second, and a second session that began after it found a new login and proved nothing."""
+    second, and a second session that began after it found a new login and proved nothing.
+
+    **It rests on an order that was measured**: Claude Code 2.1.358 tries to renew before it says
+    its name (2027-01-01, ``misure/login-ordine.log-ordine-3`` of the workshop of M9.12). A version
+    with another order would leave this test weaker and still green: who changes the version
+    measures the order again."""
     theirs = FalseClaude()
     with false_sites(trusted, theirs.sites()) as their_sites:
         other = Session(beside(session.bench), theirs, their_sites)
