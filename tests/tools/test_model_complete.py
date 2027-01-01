@@ -47,6 +47,7 @@ from ela.testing.fakes import (
 )
 from ela.tools import ARGUMENTS_INVALID, MODEL_COMPLETE, MODEL_TOOL_NAME, ModelCompleteTool
 from tests.domain.examples import TASK_STEP
+from tests.results import why_not
 from tests.routing.support import routing_for
 from tests.tools.support import allowed
 
@@ -184,6 +185,7 @@ async def test_an_explicit_hint_wins_over_the_table(
 
     (request,) = provider.requests
     assert request.model_hint == "cheap"
+    assert result.status is ExecutionStatus.SUCCEEDED, why_not(result)
     assert result.output["profile"] == "cheap"
     assert result.output["provider"] == provider.name
 

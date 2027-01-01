@@ -19,6 +19,7 @@ from ela.permissions import BROWSER_ACT, BROWSER_READ
 from ela.ports import KILLED, UNNAMED, Opened, TaskStop, killed_counted, killed_of
 from ela.testing.fakes import FakeBrowser, FakeStop
 from ela.tools.browser import TIMEOUT, Browsing
+from tests.results import why_not
 from tests.tools.test_browser_tools import ACT, READ, act, decision, read
 
 TASK = TaskId(UUID("00000000-0000-4000-8000-00000000a001"))
@@ -44,6 +45,7 @@ async def test_the_opening_is_the_step_s_and_its_kills_enter_the_result_once(
     result = await tool(browser).execute(of_a_step(capability), arguments, FakeStop())
 
     assert browser.openings == [str(STEP)]
+    assert result.status is ExecutionStatus.SUCCEEDED, why_not(result)
     assert result.output[KILLED] == {"chrome.exe": 2, "node": 1}
     assert browser.kills == {}, "read and taken away"
 
