@@ -15,6 +15,7 @@ import subprocess
 import sys
 from collections.abc import Callable, Sequence
 from pathlib import Path
+from types import SimpleNamespace
 from typing import Any
 
 import pytest
@@ -154,6 +155,49 @@ def test_needs_takes_conditions_of_the_one_place_and_at_least_one() -> None:
     with pytest.raises(TypeError):
         machines.needs("Darwin")  # type: ignore[arg-type]
     assert machines.needs(machines.DARWIN, why="w").mark.kwargs == {"why": "w"}
+
+
+# ----------------------------------------------------------------------------------------
+# A recorder that does not answer (M9.12)
+# ----------------------------------------------------------------------------------------
+
+
+@pytest.fixture
+def silent_recorder(monkeypatch: pytest.MonkeyPatch) -> list[float]:
+    """The recorder of ELA starts and never answers; how long each reading waited for it."""
+    waited: list[float] = []
+
+    def run(argv: Sequence[str], *, timeout: float, **_: Any) -> None:
+        waited.append(timeout)
+        raise subprocess.TimeoutExpired(argv, timeout)
+
+    monkeypatch.setattr(
+        machines, "subprocess", SimpleNamespace(run=run, TimeoutExpired=subprocess.TimeoutExpired)
+    )
+    monkeypatch.setattr(machines, "_read", {})
+    return waited
+
+
+def test_a_recorder_that_does_not_answer_is_a_reason_and_is_waited_for_once(
+    silent_recorder: list[float],
+) -> None:
+    """It was an error with no reason for every test that asked, each after thirty seconds of its
+    own: what is not remembered is read again."""
+    reasons = {machines.missing_here(machines.AUDIO_INPUT) for _ in range(3)}
+
+    assert reasons == {"the recorder did not answer within 30 seconds"}
+    assert silent_recorder == [30]
+
+
+def test_and_who_needs_it_is_skipped_where_it_need_not_be_and_red_on_the_runner(
+    silent_recorder: list[float],
+) -> None:
+    needed = [(machines.AUDIO_INPUT, "it records")]
+    skipped = machines.decision(needed, A_MAC_OF_SOMEBODY, machines.missing_here)
+    red = machines.decision(needed, MAC, machines.missing_here)
+
+    assert (skipped.kind, red.kind) == ("skipped", "red")
+    assert "the recorder did not answer" in skipped.said and "did not answer" in red.said
 
 
 # ----------------------------------------------------------------------------------------

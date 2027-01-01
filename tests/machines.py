@@ -338,20 +338,28 @@ SCREEN_RECORDING: Final = Condition(
 )
 
 
+RECORDER_SECONDS: Final = 30
+"""How long the recorder is waited for: a bound for one that does not answer."""
+
+
 def _audio_input() -> str | None:
     """Whether an input opens, **said by the product**: the recorder of ELA, as ELA runs it — a
-    child process, the module and nothing else —, for no seconds, writing into nothing."""
+    child process, the module and nothing else —, for no seconds, writing into nothing. One that
+    does not answer is a reason like the others, and so it is waited for once (M9.12)."""
     from ela.infrastructure.machine.darwin import MICROPHONE_MODULE
 
-    with open(os.devnull, "wb") as sink:
-        ran = subprocess.run(  # noqa: S603 — the product's own module, by the running Python
-            [sys.executable, "-m", MICROPHONE_MODULE, "0", str(sink.fileno())],
-            pass_fds=(sink.fileno(),),
-            capture_output=True,
-            text=True,
-            check=False,
-            timeout=30,
-        )
+    try:
+        with open(os.devnull, "wb") as sink:
+            ran = subprocess.run(  # noqa: S603 — the product's own module, by the running Python
+                [sys.executable, "-m", MICROPHONE_MODULE, "0", str(sink.fileno())],
+                pass_fds=(sink.fileno(),),
+                capture_output=True,
+                text=True,
+                check=False,
+                timeout=RECORDER_SECONDS,
+            )
+    except subprocess.TimeoutExpired:
+        return f"the recorder did not answer within {RECORDER_SECONDS} seconds"
     try:
         answer = json.loads(ran.stdout)
     except ValueError:
