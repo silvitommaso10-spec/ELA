@@ -96,6 +96,7 @@ cambia, si scrive un nuovo ADR che sostituisce il precedente.
 | [0090](0090-a-yes-that-really-expires.md) | Un sì che scade davvero: la durata dalla risposta, la domanda che torna dice perché, il modello di una sessione guidata | Accettata |
 | [0091](0091-the-true-worst-case.md) | Il caso peggiore vero: una chiamata prenota ciò che porta, e la prima fatturata oltre il suo conto riporta ELA alla finestra | Proposta |
 | [0094](0094-the-tests-wait-for-an-event.md) | Le ventidue attese aspettano un evento, e un test della finestra che cade finisce e dice perché | Accettata |
+| [0097](0097-no-time-passes-in-silence.md) | Nessun test lascia passare del tempo in silenzio | Proposta |
 
 ## Template
 

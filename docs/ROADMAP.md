@@ -329,6 +329,8 @@ venga dopo `M15.4`.~~ Il costo dei test di M13.9 è misurato, ed è sotto la sog
 prima dei blocchi 2–4 di `M15.4`.
 ***Annotato il 2027-01-01*** (decisione 120 dello stesso branch): **l'ordine è cambiato**, e l'ha deciso la sessione principale. `M9.10` è in `main`; il codice di `M9.12` si scrive adesso, mentre `M15.4` prende `main` e fa il suo
 `make check`. Se lo vogliono tutte e due, passa prima `M15.4`.
+***Annotato il 2027-01-01*** (decisione 129 dello stesso branch): **`M9.12` è In corso.** Il codice è scritto, con ADR 0097 Proposta, che paga i due debiti di ADR 0094: la regola delle attese nuove e il costo dei test
+di M13.9. Diventa Implementata dopo `make check`, quando la quota è riletta. L'ordine non cambia.
 
 ***Annotato il 2026-12-27*** (decisioni 192 e 194 dello stesso branch): **`M9.8` passa davanti**, per la regola scritta qui sopra: uno dei suoi test è rosso per l'attesa che eredita. È
 `test_a_browser_ela_did_not_start_is_told_once_too`, in `tests/infrastructure/machine/test_account_window.py`, nel giro 52134186879 della CI, a `3e740c6`, sul job macOS: aspetta 0,2 secondi fissi, e se
@@ -404,7 +406,7 @@ il merge di `M14.1d` e prima che ADR 0091 diventi Accettata.** L'ordine non camb
 - `M9.9` — Implementata — Il log dei lanci: un lancio del browser che non arriva dice dove si è fermato
 - `M9.10` — Implementata — La suite non rifà lo stesso lavoro a ogni prova
 - `M9.11` — riservata — ELA che si spegne mentre lancia un programma può non finire di chiudersi
-- `M9.12` — Proposta — La regola delle attese nuove, le letture dell'uscita, e il costo dei test di M13.9
+- `M9.12` — In corso — La regola delle attese nuove, le letture dell'uscita, e il costo dei test di M13.9
 - `M10.3b` — Implementata — Una riga che `ela init` scrive, tolto il `#`, ferma l'avvio
 - `M13.2b` — Implementata — Un comando annullato mentre parte non lascia vivo niente
 - `M13.3b` — Implementata — Un merge in main il cui titolo non comincia con Merge: il test non lo vede

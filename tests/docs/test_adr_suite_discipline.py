@@ -37,17 +37,21 @@ CHANGED_HANDS = (
 NOW_CHARGED_TO = "**Debito a carico di M9.12**, dichiarato il **2026-12-28**"
 ROWS_OF_STATO = (
     "| ADR 0094 §3 — il debito di ADR 0069 §4, ridichiarato — il costo dei test di M13.9 "
-    "| 2026-12-28 | di M9.12 | **aperto** |",
+    "| 2026-12-28 | di M9.12 | saldato da ADR 0097 §5 |",
     "| ADR 0094 §4 — il debito di ADR 0069 §5, ridichiarato — la regola, le letture dell'uscita e "
-    "il criterio per tutta la suite | 2026-12-28 | di M9.12 | **aperto** |",
+    "il criterio per tutta la suite | 2026-12-28 | di M9.12 | saldato da ADR 0097 §4 |",
     "| ADR 0069 §4 — il debito di ADR 0063 §12, ridichiarato — la parte di M13.9 senza binario, "
     "sopra la soglia | 2026-11-17 | di M9.8 | ridichiarato in ADR 0094 §3 |",
     "| ADR 0069 §5 — le attese che nessun elenco conosceva | 2026-11-17 | di M9.8 "
     "| ridichiarato in ADR 0094 §4 |",
 )
-"""What STATO says of the four: the two new ones open and of M9.12, the two old ones changed hands.
-**«Saldato» would be false of ADR 0069 §5**, and a payment is the last word in STATO: twenty-two
-waits are paid, and three things of that debt are not."""
+"""What STATO says of the four: the two of ADR 0094 are paid by ADR 0097, and the two old ones
+changed hands. **«Saldato» would be false of ADR 0069 §5**, and a payment is the last word in STATO:
+M9.8 paid twenty-two waits of that debt, and its other three things are paid as ADR 0094 §4."""
+
+WHO_PAYS_THEM = ADRS / "0097-no-time-passes-in-silence.md"
+"""The ADR of M9.12: the rule, and the payment of the two debts that ADR 0094 left it."""
+ITS_MARK_TOO = "**Rivista da ADR 0097 (M9.12)**"
 
 
 def status_of(text: str) -> str:
@@ -114,7 +118,7 @@ def test_the_debt_of_m9_8_is_dated_charged_and_its_milestone_is_registered() -> 
     assert "ADR 0069 §3, §4 e §5" in heir and "ADR 0094" in heir
 
 
-def test_stato_says_the_two_new_debts_open_and_the_two_old_ones_changed_hands() -> None:
+def test_stato_says_who_paid_the_two_debts_and_that_the_two_old_ones_changed_hands() -> None:
     stato = (ROOT / "docs" / "STATO.md").read_text(encoding="utf-8")
 
     assert [row for row in ROWS_OF_STATO if row not in stato] == []
@@ -125,6 +129,19 @@ def test_the_adr_that_pays_marks_the_one_adr_it_revises_and_no_other() -> None:
 
     assert listed == {"0069"}
     assert listed == revised_by_their_state(ITS_MARK, THE_PAYER)
+
+
+def test_the_adr_of_the_rule_marks_the_two_it_revises_and_names_sections_it_has() -> None:
+    text = WHO_PAYS_THEM.read_text(encoding="utf-8")
+    listed = revised_by_the_list(text)
+    sections = set(re.findall(r"^### (\d+)\. ", text, re.MULTILINE))
+
+    assert listed == {"0069", "0094"}
+    assert listed == revised_by_their_state(ITS_MARK_TOO, WHO_PAYS_THEM)
+    for number in listed:
+        said = status_of((next(ADRS.glob(f"{number}-*.md"))).read_text(encoding="utf-8"))
+        named = re.findall(r"§(\d+)", " ".join(re.findall(r"\(ADR 0097[^)]*\)", said)))
+        assert named and set(named) <= sections, number
 
 
 THE_PAGE = (

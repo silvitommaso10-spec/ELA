@@ -8,6 +8,9 @@
   scritte**, con il marchio sulla riga «Stato:» degli ADR che rivede — ADR 0052 e ADR 0063.
   **Rivista da ADR 0094 (M9.8)** il 2026-12-28: §2 e §5 — le ventidue attese sono pagate, `SlowEcho` fra loro, e il test
   che le difendeva è girato (ADR 0094 §1, §4); §4 e §5 — ciò che M9.8 non paga è di M9.12 (ADR 0094 §3, §4).
+  **Rivista da ADR 0097 (M9.12)** il 2027-01-01: §3 e §4 — i due giri che pagano il costo stanno prima del codice, e la quota
+  si rilegge nel `make check` finale (ADR 0097 §5); §5 — la regola ha la sua forma, e le altre due voci sono pagate (ADR 0097
+  §1, §4).
 - **Data:** 2026-11-17
 - **Riferimenti spec:** §48, §51, §53
 - **Milestone:** [M9.5](../milestones/M9.5.md)
