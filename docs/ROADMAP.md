@@ -336,6 +336,10 @@ di M13.9. Diventa Implementata dopo `make check`, quando la quota è riletta. L'
 ***Annotato il 2027-01-01*** (decisioni 156 e 157 dello stesso branch, dalla sessione principale): **`M13.4g` parte subito dopo `M9.12`, sul suo branch.** Il suo test è rosso sul job macOS di `main` a `c00e33a`, giro 53159355840, e
 un macOS rosso si ripara subito (Tommaso, 29 dicembre 2026). Completa l'annotazione del 2026-12-04, che la metteva dopo la parte seconda di `M13.11`: quella parte è in `main`, a `59451a2`. **`M14.1e` e `M7.1c` vengono dopo di lei.**
 
+***Annotato il 2027-01-01*** (decisioni 169-185 del branch `m13.4g-il-click-che-apre-unaltra-pagina`): **`M13.4g` è In corso.** Il codice è scritto, con ADR 0098 Proposta: il tempo di chi aspetta finisce con la risposta, non con la chiusura della pagina; e la
+fermata di ELA finisce al primo segnale anche con una chiusura in corso. Diventa Implementata dopo `make check` e la CI. **Si registra fuori dalla fila `M14.7c`** — il tempo della domanda del campanello comprende il saluto, e una risposta pagata può diventare «non
+ha risposto» —, e **va con `M14.1e` e `M7.1c`, subito dopo `M13.4g`**.
+
 ***Annotato il 2026-12-27*** (decisioni 192 e 194 dello stesso branch): **`M9.8` passa davanti**, per la regola scritta qui sopra: uno dei suoi test è rosso per l'attesa che eredita. È
 `test_a_browser_ela_did_not_start_is_told_once_too`, in `tests/infrastructure/machine/test_account_window.py`, nel giro 52134186879 della CI, a `3e740c6`, sul job macOS: aspetta 0,2 secondi fissi, e se
 `ps` ci mette di più il controllo arriva prima del segnale, com'è riprodotto sul Mac. **Si fa in una sessione e su un branch suoi, dopo il codice del branch `m4.3b-un-si-che-scade` e prima del merge di `M14.7`**, che prende `main` con lei dentro. Sul branch di `M14.7` non si ripara niente.
@@ -415,7 +419,7 @@ il merge di `M14.1d` e prima che ADR 0091 diventi Accettata.** L'ordine non camb
 - `M13.2b` — Implementata — Un comando annullato mentre parte non lascia vivo niente
 - `M13.3b` — Implementata — Un merge in main il cui titolo non comincia con Merge: il test non lo vede
 - `M13.4d` — Proposta — Lo shell del browser vuoto gira senza il sandbox di Chromium
-- `M13.4g` — Proposta — Il click che apre un'altra pagina, con il browser del profilo: un'azione che a volte non dice la sua pagina
+- `M13.4g` — In corso — Il click che apre un'altra pagina, con il browser del profilo: un'azione che a volte non dice la sua pagina
 - `M13.6` — Proposta — Spostare un lavoro già in corso: il ripiazzamento, quando due capability sanno dichiararsi ripetibili
 - `M13.9d` — Implementata — Un lancio del browser del profilo che a volte non arriva
 - `M13.9e` — Proposta — Un lancio del browser del profilo che in un test, una volta, non è arrivato
@@ -435,6 +439,7 @@ il merge di `M14.1d` e prima che ADR 0091 diventi Accettata.** L'ordine non camb
 - `M14.3c` — Implementata — Gli errori di Claude Code di una sessione guidata finiscono sul terminale di ELA
 - `M14.3d` — riservata — Una frase che comincia con un comando di Claude Code finisce «riuscita» senza nessuna chiamata
 - `M14.7b` — Implementata — Le prove dei recinti cadono per un nome che non è loro
+- `M14.7c` — Proposta — Il tempo di una domanda al modello non comprende il saluto
 - `M14.8` — In corso — ELA passa a Opus 5.6 e Sonnet 5.6
 - **WhatsApp Web con il profilo di ELA**, senza un numero: nessuna milestone finché la causa della barra di
   caricamento ferma non è nota ([ADR 0065](adr/0065-browser-steps.md) §5, punto 9).

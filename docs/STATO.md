@@ -147,7 +147,7 @@ le dà, e una fase senza nome è una fase che non ha ancora consegnato una miles
 | 13 — Il permesso prima dell'azione | `M13.4d` | Proposta | Lo shell del browser vuoto gira senza il sandbox di Chromium |
 | 13 — Il permesso prima dell'azione | `M13.4e` | Implementata | Alla chiusura di ELA nessuno aspetta il browser, e il processo può non uscire |
 | 13 — Il permesso prima dell'azione | `M13.4f` | Implementata | Il confine del browser: i tool guardano dove la pagina è, e il cancello guarda le richieste del browser invece di rifarle |
-| 13 — Il permesso prima dell'azione | `M13.4g` | Proposta | Il click che apre un'altra pagina, con il browser del profilo: un'azione che a volte non dice la sua pagina |
+| 13 — Il permesso prima dell'azione | `M13.4g` | In corso | Il click che apre un'altra pagina, con il browser del profilo: un'azione che a volte non dice la sua pagina |
 | 13 — Il permesso prima dell'azione | `M13.5` | Proposta | Computer control: il muro dichiarato prima di cominciare |
 | 13 — Il permesso prima dell'azione | `M13.6` | Proposta | Spostare un lavoro già in corso: il ripiazzamento, quando due capability sanno dichiararsi ripetibili |
 | 13 — Il permesso prima dell'azione | `M13.7` | Proposta | Il terminale su un nodo: il Job Object, e `argv` che su Windows diventa una stringa |
@@ -194,6 +194,7 @@ le dà, e una fase senza nome è una fase che non ha ancora consegnato una miles
 | 14 — Il tetto, il Planner, e il modello che guarda e decide | `M14.6b` | Implementata | Haiku 4.5 esce dal listino: il modello che nessun profilo nomina, e le due prove che poggiano solo su di lui |
 | 14 — Il tetto, il Planner, e il modello che guarda e decide | `M14.7` | Implementata | Il lavoro su un progetto: una sessione di Claude Code in un worktree, e il diff che si approva prima del branch |
 | 14 — Il tetto, il Planner, e il modello che guarda e decide | `M14.7b` | Implementata | Le prove dei recinti cadono per un nome che non è loro |
+| 14 — Il tetto, il Planner, e il modello che guarda e decide | `M14.7c` | Proposta | Il tempo di una domanda al modello non comprende il saluto |
 | 14 — Il tetto, il Planner, e il modello che guarda e decide | `M14.8` | In corso | ELA passa a Opus 5.6 e Sonnet 5.6 |
 | 15 — *senza nome* | `M15.2` | Proposta | Le skill: un lavoro già riuscito, salvato con il suo verifier, da cui il Planner riparte |
 | 15 — *senza nome* | `M15.3` | Proposta | ELA conosce il nome di chi la usa |
@@ -216,8 +217,8 @@ dimensione del sistema oggi, non la dimensione che aveva quando qualcuno l'ha an
 
 | Che cosa | Quanti | Contati leggendo |
 |---|---|---|
-| ADR scritti | **89** | `docs/adr/NNNN-*.md` |
-| Milestone | **136, di cui 111 non più `Proposta`** | la riga `- **Stato:**` di ogni documento |
+| ADR scritti | **90** | `docs/adr/NNNN-*.md` |
+| Milestone | **137, di cui 112 non più `Proposta`** | la riga `- **Stato:**` di ogni documento |
 | Regole di architettura | **84** | `RULES` in `tests/architecture/` |
 | Contratti import-linter | **16** | `pyproject.toml` |
 | Port | **41** | i `Protocol` di `src/ela/ports.py` |

@@ -208,10 +208,10 @@ async def turns() -> None:
 async def test_the_two_browsers_of_a_node_are_each_named_once_as_the_node_ends(
     nothing_left_behind: None, served: list[Any]
 ) -> None:
-    """A node settles its two browsers **one after the other** (ADR 0075). The second waits its turn
-    with its limit still holding: a closing of its own that does not answer is killed there, and
-    said as a closing's, while the first is still within its grace. Whoever reads the node's error
-    stream finds every process that was killed, once."""
+    """A node settles its two browsers **one after the other** (``NodeBrowser.closed``). The second
+    waits its turn with its limit still holding: a closing of its own that does not answer is killed
+    there, and said as a closing's, while the first is still within its grace. Whoever reads the
+    node's error stream finds every process that was killed, once."""
     stopping = asyncio.Event()
     said: list[tuple[str, ...]] = []
     browsers = [bounds.empty(stopping, closing=LIMIT, killed=said.append) for _ in range(2)]

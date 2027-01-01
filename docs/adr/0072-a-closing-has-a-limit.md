@@ -19,6 +19,7 @@
   e il «ferma» del task non l'ha liberato; lo ha liberato lo stop di ELA (M13.9d). **Le «Righe riviste» di questo ADR hanno
   il loro marchio** sulle righe «Stato:» di ADR 0052, 0054, 0063, 0066 e 0070.
   **Rivista da ADR 0075 (M13.11)** il 2026-12-10: §1, §5 — su un nodo Windows l'uccisione al limite è il Job Object, con i membri letti per nome (ADR 0075 §8).
+  **Rivista da ADR 0098 (M13.4g)** il 2027-01-01: §1 — la promessa «un'operazione riuscita resta riuscita» è vera anche quando il tempo del tool finisce durante la chiusura (ADR 0098 §1, §2, §3); §8 e §10 — il limite di una chiusura vale finché `settle` non è cominciato (ADR 0098 §4).
 - **Data:** 2026-11-18
 - **Riferimenti spec:** §19, §33, §65
 - **Milestone:** [M13.9d](../milestones/M13.9d.md)
@@ -67,6 +68,10 @@ aspetta — **dicono un'uccisione sola**.
 la `close` che il tool fa dopo il suo tempo — ha il limite anche lei. E **un'operazione riuscita resta riuscita**:
 uno scaricamento finito la cui chiusura incontra un driver che non risponde torna con il suo file, e l'uccisione è
 detta.
+
+***Rivista da ADR 0098 (M13.4g), il 2027-01-01.*** *La promessa non cambia. Fino ad allora era falsa in due casi: lo scaricamento da un indirizzo, quando il
+tempo del tool finiva mentre la pagina si chiudeva, e lo sguardo di un verifier. Adesso il browser dice quando ha la risposta, prima di chiudere, e il tempo di
+chi aspetta finisce lì.*
 
 **Il criterio**: nessuno step di un tool del browser resta `RUNNING` oltre il tempo del tool più una chiusura con il suo
 limite scritto. Quel limite è il limite, l'uccisione — l'attesa del kernel ha la sua, `GONE_SECONDS` — e il limite di
@@ -180,6 +185,9 @@ Quando lo stop di ELA è alzato, una chiusura che passa il suo limite non uccide
 numero, e partono quasi insieme: senza questa regola l'uccisione dello stop sarebbe stata detta come quella di uno step
 (trovato da `tests/api/test_serving_signals.py`).
 
+***Rivista da ADR 0098 (M13.4g), il 2027-01-01.*** *La ragione resta, e cambia il momento: il limite vale finché `settle` non è cominciato, e non fino alla
+fermata. Fra le due cose ELA aspetta le richieste in volo, e una chiusura senza limite dentro una di loro aspettava ELA che aspettava lei.*
+
 ### 9. Che cosa trova il prossimo lancio su un profilo il cui browser è stato ucciso
 
 Il lock di un processo che non c'è più. `lock_holder` (`src/ela/infrastructure/machine/account.py`) lo dice
@@ -201,6 +209,7 @@ allo stesso modo, e il test apre una pagina di nuovo dopo l'uccisione.
   nemmeno la cancellazione, è un difetto di ELA, e la riga lo dice.
 - **Uno stop alzato senza la chiusura di ELA dopo**: le chiusure aspettano la grazia che non viene. Nel prodotto lo
   stop è sempre seguito dalla chiusura (ADR 0038 §11).
+  ***Dal 2027-01-01*** (ADR 0098 §4) *non più: finché `settle` non comincia vale il limite.*
 - **L'avviso di asyncio dopo un'uccisione del driver** (risposta 108): «Future exception was never retrieved», con
   «Connection closed while reading from the driver». Il future è di Playwright, `on_error_future` del trasporto del client:
   quando il driver muore il trasporto vi mette l'eccezione, e se nessuna chiamata era in volo nessuno la guarda. Nella
