@@ -191,6 +191,7 @@ admissions = st.builds(
     model=texts,
     max_tokens=st.integers(min_value=1, max_value=10**6),
     worst=decimals,
+    input_tokens=counts,
     request_bytes=counts,
 )
 

@@ -139,8 +139,8 @@ def test_the_totals_are_the_ones_of_the_tree() -> None:
         "importlinter"
     ]["contracts"]
 
-    assert "**ottantasei**" in conseguenze and len(RULES) == 86
-    mine = set(RULES) - set(_rules_up_to(82))
+    assert "**ottantotto**" in conseguenze and len(RULES) == 88
+    mine = set(RULES) - set(_rules_up_to(84))
     assert mine == {
         "the-memory-has-named-readers",
         "the-memory-asks-nobody",

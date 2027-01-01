@@ -126,7 +126,7 @@ Port introdotti:
 | `MemoryIdentity` | §21, §57 | async | `get`, `begin`, `made` |
 
 `MemoryFiles` è sincrono: un giro è una fila di letture e scritture che non si divide, e lo fa un filo solo, a parte, che chi smette di aspettare non
-interrompe a metà. **Regola di architettura 85**, `one-hand-writes-the-memory`: nel package scrive solo `book.py`, e la stanza e l'adattatore si fanno in
+interrompe a metà. **Regola di architettura 87**, `one-hand-writes-the-memory`: nel package scrive solo `book.py`, e la stanza e l'adattatore si fanno in
 un posto solo.
 
 **Lo stato si scrive per ultimo**, e finché non è scritto niente è deciso: una caduta a metà, una correzione arrivata in mezzo e un primo giro sono lo
@@ -243,12 +243,12 @@ fanno niente ed escono con `1`.
 **Nessun gesto lascia una parola nel database, nell'audit o in un log.** Lo prova un segnaposto cercato in ogni byte dopo ogni gesto, e lo tengono due
 regole di architettura, che guardano anche i rami che nessun test percorre:
 
-- **Regola di architettura 84**, `the-memory-asks-nobody`: `ela.memory` importa la libreria standard, sé stesso e i port che gli si danno. Non il contesto,
+- **Regola di architettura 86**, `the-memory-asks-nobody`: `ela.memory` importa la libreria standard, sé stesso e i port che gli si danno. Non il contesto,
   non un fornitore, non l'audit né un deposito.
-- **Regola di architettura 86**, `the-memory-leaves-no-word-elsewhere`: il package e i moduli dell'API che la mostrano non nominano un log, l'audit né il
+- **Regola di architettura 88**, `the-memory-leaves-no-word-elsewhere`: il package e i moduli dell'API che la mostrano non nominano un log, l'audit né il
   database.
 
-**E chi decide un permesso non la legge**: regola di architettura 83, `the-memory-has-named-readers`. È un elenco chiuso di chi la può chiedere, e il
+**E chi decide un permesso non la legge**: regola di architettura 85, `the-memory-has-named-readers`. È un elenco chiuso di chi la può chiedere, e il
 Guardian, le domande e le policy non ci sono: una frase scritta nella memoria non può rendere più larga nessuna risposta. Chi si aggiunge entra in
 quell'elenco apertamente.
 
@@ -260,7 +260,7 @@ guardare.
 - **ADR 0043** §5 — alle pagine del telefono si aggiungono quelle della memoria (§8).
 - **ADR 0044** §5 — alle viste della console si aggiunge quella della memoria (§8).
 
-Con questo ADR le regole di architettura diventano **ottantasei**: dalla 83 alla 86 sono sue. I port diventano **quarantatré**, le rotte dell'API
+Con questo ADR le regole di architettura diventano **ottantotto**: dalla 85 alla 88 sono sue. I port diventano **quarantatré**, le rotte dell'API
 **centoquarantasette**, i comandi della CLI **sessantanove**; le capability restano **ventotto**, i contratti di import-linter **sedici**, le identità del
 middleware **sei**. **`ela.memory` è il diciottesimo di `CRITICAL_PACKAGES`**.
 

@@ -95,6 +95,7 @@ cambia, si scrive un nuovo ADR che sostituisce il precedente.
 | [0086](0086-opus-5-6-and-sonnet-5-6.md) | Opus 5.6 e Sonnet 5.6 al posto dei 5.5, e l'`effort` che lo scrive il modello | Proposta |
 | [0087](0087-the-memory-in-the-files-of-the-person.md) | La memoria sta in file della persona: chi li scrive è uno solo, la sua mano vince, e ciò che dimentica non torna | Proposta |
 | [0090](0090-a-yes-that-really-expires.md) | Un sì che scade davvero: la durata dalla risposta, la domanda che torna dice perché, il modello di una sessione guidata | Accettata |
+| [0091](0091-the-true-worst-case.md) | Il caso peggiore vero: una chiamata prenota ciò che porta, e la prima fatturata oltre il suo conto riporta ELA alla finestra | Proposta |
 | [0094](0094-the-tests-wait-for-an-event.md) | Le ventidue attese aspettano un evento, e un test della finestra che cade finisce e dice perché | Accettata |
 
 ## Template

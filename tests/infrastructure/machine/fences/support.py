@@ -6,6 +6,7 @@ from __future__ import annotations
 
 import asyncio
 import json
+import shlex
 import shutil
 import stat
 import subprocess
@@ -34,6 +35,7 @@ __all__ = [
     "WIDE",
     "Bench",
     "ScriptedKernel",
+    "a_git_that",
     "bench",
     "beside",
     "command",
@@ -146,6 +148,13 @@ def script(path: Path, text: str) -> Path:
     path.write_text(f"#!/bin/sh\n{text}\n", encoding="utf-8")
     path.chmod(path.stat().st_mode | stat.S_IXUSR)
     return path
+
+
+def a_git_that(path: Path, *, asked: str, does: str, git: str) -> Path:
+    """``git``, but for what it is asked that matches ``asked``, a pattern of the shell: then it
+    ``does`` that. The path of ``git`` is found on the machine, and is written as one word of the
+    shell whatever it holds (M14.7b)."""
+    return script(path, f'case "$*" in {asked}) {does};; esac\nexec {shlex.quote(git)} "$@"')
 
 
 def no_fence(folder: Path) -> str:

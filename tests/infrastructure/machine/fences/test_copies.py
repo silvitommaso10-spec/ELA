@@ -21,6 +21,7 @@ from tests.infrastructure.machine.fences.support import (
     NEVER,
     Bench,
     ScriptedKernel,
+    a_git_that,
     committed,
     git,
     script,
@@ -161,8 +162,8 @@ async def test_a_copy_that_was_not_made_to_the_end_is_made_again_from_nothing(
     commit = committed(source, "b.txt", "b\n")
     given = None if empty else source
     real = workshop.GIT
-    fails = f'case "$*" in *checkout*) exit 1;; esac\nexec {module.GIT} "$@"'
-    monkeypatch.setattr(workshop, "GIT", str(script(tmp_path / "bin" / "git", fails)))
+    fails = a_git_that(tmp_path / "bin" / "git", asked="*checkout*", does="exit 1", git=module.GIT)
+    monkeypatch.setattr(workshop, "GIT", str(fails))
     copies = Copies(made.shop)
     assert (await copies.open(given, NEVER)).commit is None
     assert (made.places.copy / ".git").exists() and not made.places.copied.exists()
@@ -259,10 +260,13 @@ async def test_a_copy_that_cannot_be_written_is_said(
     made: Bench, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """The base is there, and the folder of the hands is not: no half copy is a copy."""
-    refuses = (
-        f'case "$*" in *base.bundle*) echo "no room" >&2; exit 1;; esac\nexec {module.GIT} "$@"'
+    refuses = a_git_that(
+        tmp_path / "bin" / "git",
+        asked="*base.bundle*",
+        does='echo "no room" >&2; exit 1',
+        git=module.GIT,
     )
-    monkeypatch.setattr(workshop, "GIT", str(script(tmp_path / "bin" / "git", refuses)))
+    monkeypatch.setattr(workshop, "GIT", str(refuses))
     assert (await Copies(made.shop).open(None, NEVER)).why == "git bundle ended exited 1: no room"
     assert not (made.places.copy / ".git").exists()
 
@@ -392,12 +396,13 @@ async def test_a_repository_that_does_not_say_its_names_takes_nothing(
 ) -> None:
     """Not to know which stage was the last is not «none was»."""
     copies, commit = await stage(made)
-    refuses = f'case "$*" in *for-each-ref*) exit 3;; esac\nexec {module.GIT} "$@"'
-    monkeypatch.setattr(workshop, "GIT", str(script(tmp_path / "bin" / "git", refuses)))
+    made_up, names_asked = tmp_path / "bin" / "git", "*for-each-ref*"
+    refuses = a_git_that(made_up, asked=names_asked, does="exit 3", git=module.GIT)
+    monkeypatch.setattr(workshop, "GIT", str(refuses))
     for one in (await copies.take_out(NEVER), await copies.mark_checked(commit, NEVER)):
         assert (one.commit, one.why) == (None, "git for-each-ref ended exited 3: ")
-    silent = f'case "$*" in *for-each-ref*) exit 0;; esac\nexec {module.GIT} "$@"'
-    monkeypatch.setattr(workshop, "GIT", str(script(tmp_path / "bin" / "git", silent)))
+    silent = a_git_that(made_up, asked=names_asked, does="exit 0", git=module.GIT)
+    monkeypatch.setattr(workshop, "GIT", str(silent))
     assert (await copies.take_out(NEVER)).why == "the repository of the project has no start"
 
 

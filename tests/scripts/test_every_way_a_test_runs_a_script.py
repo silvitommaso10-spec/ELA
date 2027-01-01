@@ -36,6 +36,11 @@ from typing import Final
 
 import pytest
 
+pytestmark = pytest.mark.no_cover
+"""It reads sources and never enters ``ela``: under the tracer it costs two or three times as much,
+and the measure learns nothing (M9.10). ``test_no_cover_only_where_ela_is_not_imported.py`` holds
+that."""
+
 ROOT: Final = Path(__file__).resolve().parents[2]
 SCRIPTS: Final = Path(os.path.realpath(ROOT / "scripts"))
 BY_PATH: Final = frozenset({"spec_from_file_location", "SourceFileLoader", "run_path"})

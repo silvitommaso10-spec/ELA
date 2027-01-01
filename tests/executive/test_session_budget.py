@@ -14,7 +14,7 @@ from uuid import uuid4
 
 import pytest
 
-from ela.domain import ExecutionStatus, ProviderUsage, Reservation
+from ela.domain import ExecutionStatus, ProviderUsage, Reservation, WorstCase
 from ela.executive.spending import (
     BudgetCode,
     BudgetRefusal,
@@ -29,7 +29,9 @@ from tests.tools.guided import started
 
 TOOLS = frozenset({"mcp__ela__act", "mcp__ela__read"})
 MODEL = "fake-model"
-WORST = Decimal("0.01")
+WORST = WorstCase(
+    amount=Decimal("0.01"), currency="USD", model=MODEL, input_tokens=1_000, output_tokens=100
+)
 
 
 def reservation(amount: str = "0.05", output_tokens: int = 100) -> Reservation:
@@ -85,8 +87,8 @@ def test_an_admitted_call_is_minted_with_its_worst_case_and_its_bytes() -> None:
 
     assert not isinstance(admitted, BudgetRefusal)
     assert (admitted.session, admitted.call, admitted.model) == (STEP_ID, 1, MODEL)
-    assert (admitted.worst, admitted.request_bytes, admitted.max_tokens) == (WORST, 400, 100)
-    assert opened.flying == WORST
+    assert (admitted.worst, admitted.request_bytes, admitted.max_tokens) == (WORST.amount, 400, 100)
+    assert opened.flying == WORST.amount
 
 
 def test_no_call_before_the_tools_of_the_start_are_checked() -> None:
@@ -196,7 +198,7 @@ def test_the_session_closes_with_the_sum_and_an_unknown_call_at_its_worst_case()
 
     usage = opened.usage()
 
-    assert usage.cost == Decimal("0.002") + WORST + WORST
+    assert usage.cost == Decimal("0.002") + WORST.amount + WORST.amount
     assert usage.sent is True
     assert usage.request_bytes == 4 * 400
     assert (usage.input_tokens, usage.output_tokens) == (500, 40)

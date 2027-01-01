@@ -211,10 +211,12 @@ ADMISSION: Final = Admission(
     call=1,
     model="claude-haiku-5-5",
     max_tokens=8_192,
-    worst=Decimal("0.516384"),
+    worst=Decimal("0.004608"),
+    input_tokens=5_120,
     request_bytes=4_096,
 )
-"""One call of that session, let out by its budget: the call, its worst case and its bytes."""
+"""One call of that session, let out by its budget: the call, its worst case on what it carries
+(M14.1d, ADR 0091), and its bytes."""
 
 SESSION_AUTHOR: Final = PlanAuthor(
     by=PlanAuthorKind.SESSION, session=STEP_ID, model="claude-haiku-5-5"

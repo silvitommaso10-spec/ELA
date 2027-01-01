@@ -30,8 +30,7 @@ import dataclasses
 import re
 from collections.abc import AsyncIterator, Awaitable, Callable, Collection, Mapping, Sequence
 from dataclasses import dataclass
-from datetime import datetime
-from decimal import Decimal
+from datetime import date, datetime
 from enum import StrEnum
 from typing import Final, NamedTuple, Protocol, runtime_checkable
 from uuid import UUID
@@ -147,6 +146,7 @@ __all__ = [
     "CHROME_CHANGED",
     "CONTINUES",
     "COPY_NOT_MADE",
+    "COUNTED_SINCE",
     "CallRequest",
     "CapabilityRegistryPort",
     "Captured",
@@ -208,6 +208,7 @@ __all__ = [
     "Guided",
     "HELD",
     "HELD_IN_PART",
+    "INPUT_MINUS_WEIGHED_MAX",
     "IdGenerator",
     "IdentityConflictError",
     "Invocation",
@@ -407,6 +408,7 @@ __all__ = [
     "WireCode",
     "WorkSeen",
     "Workflow",
+    "WorstCases",
     "at_a_site",
     "audited_numbers",
     "check_answer",
@@ -1517,6 +1519,14 @@ the id of that record, so the two rows of one run are one run and not two. Here 
 the port, because three packages read it — the executor that writes it, the store that finds what
 closes a reservation, and the month's ledger (ADR 0057)."""
 
+COUNTED_SINCE: Final = date(2026, 12, 27)
+"""The day, in UTC and included, the counted limit is trusted from (M14.1d, ADR 0091).
+
+The rows written from here on are the ones the gate looks at for a call that was billed for more
+input than was counted; a model measured before it is weighed on its window. **It moves by a commit
+and by nothing else**, and it moves with a repair: the day after the last row that passed its
+counted limit, and every model is measured again from there."""
+
 
 @runtime_checkable
 class ExecutionResultStore(Protocol):
@@ -1734,6 +1744,21 @@ class Invocation:
 
 
 @dataclass(frozen=True, slots=True)
+class WorstCases:
+    """The two worst cases of one call, for the gate of the Core to choose from (M14.1d, ADR 0091).
+
+    ``counted`` is on what the call carries, ``window`` on all the window of its model leaves to the
+    input (ADR 0057 §2): a provider and a tool work out both, and **the gate reserves one** — the
+    first, until a call has been billed for more than was counted. The two are the same one when
+    nobody could count the call. **Never stored and never sent**: what is written, and what a node
+    receives, is the :class:`~ela.domain.WorstCase` that was chosen.
+    """
+
+    counted: WorstCase
+    window: WorstCase
+
+
+@dataclass(frozen=True, slots=True)
 class Guided:
     """What a guided session of the browser would be, as the question names it (M14.3, ADR 0060).
 
@@ -1751,11 +1776,6 @@ class Guided:
     looks: int
     timeout_seconds: int
     sends: str
-    one_call: str
-    """The worst case of one call of the session, in dollars (M13.12, decision 9; since M14.1c,
-    ADR 0077, never ``"no price"``): what the preview of a policy names beside the most a session
-    may spend — the limit is on the reservation, and one call reserves this much. The question of
-    a session does not show it: it shows the worst case line, which already says «per call»."""
     with_your_accounts: bool = False
     """Whether the session's gestures are made in the browser with the user's accounts (M13.11,
     353): the question then names the machine whose accounts they are, on the Core too."""
@@ -2136,15 +2156,16 @@ class ToolPort(Protocol):
         refused by :class:`~ela.tools.registry.ToolRegistry`, and one with no wait before its effect
         says ``here=None`` in so many words."""
 
-    async def worst_case(self, arguments: JsonMapping) -> WorstCase | ErrorMetadata | None:
-        """The most this call can cost, before it is made (§30; M14.1, ADR 0057).
+    async def worst_case(self, arguments: JsonMapping) -> WorstCases | ErrorMetadata | None:
+        """The most this call can cost, before it is made (§30; M14.1, ADR 0057) — on what it
+        carries and on the window of its model, and the gate of the Core chooses (M14.1d, ADR 0091).
 
         ``None`` for a tool that spends nothing, which is every tool but the ones that call a paid
         provider. A tool that spends answers with the same steps its run takes up to the network —
         the arguments, the route, the provider — and an error when one of them refuses: a call
         that cannot be bounded is a call that is not made. The executor asks it where the
         ``STARTED`` record is born, on the Core; a node asks its own copy before running an order,
-        and does not spend beyond what the Core reserved.
+        and does not spend beyond what the Core reserved: it compares the lower of the two.
         """
 
     async def execute(
@@ -2388,8 +2409,9 @@ class ModelProvider(Protocol):
     async def complete(self, request: ProviderRequest) -> ProviderResult:
         """Answer ``request``; a failure is a result with ``error`` set, not an exception."""
 
-    async def worst_case(self, request: ProviderRequest) -> WorstCase | ErrorMetadata:
-        """The most ``request`` can cost, worked out without the network (§30; M14.1, ADR 0057).
+    async def worst_case(self, request: ProviderRequest) -> WorstCases | ErrorMetadata:
+        """The most ``request`` can cost, worked out without the network (§30; M14.1, ADR 0057):
+        on what the call would carry, and on the window of its model (M14.1d, ADR 0091).
 
         Computed with the functions that build the call — the model ``complete`` would choose and
         the output budget the payload would carry —, never with a second estimate. An error when
@@ -3900,7 +3922,9 @@ GUIDED_PERMISSION_ASKED: Final = "guided.permission_asked"
 GUIDED_NOT_INSTALLED: Final = "guided.not_installed"
 """The binary of the session is not on this machine."""
 GUIDED_CAP_BELOW_ONE_CALL: Final = "guided.cap_below_one_call"
-"""The most the session may spend is below the worst case of one call: no call could go out."""
+"""The most the session may spend is below the worst case of one call: no call could go out. Since
+M14.1d (ADR 0091) that is the least any call of the session carries — ELA's instructions, its tools,
+the sentence —, or the window, when the gate reserves it."""
 GUIDED_FOLDER_CHANGED: Final = "guided.folder_changed"
 """The session's folder does not hold exactly what ELA wrote, or cannot be prepared."""
 GUIDED_ROUTE_CHANGED: Final = "guided.route_changed"
@@ -3914,6 +3938,10 @@ GUIDED_UNRESERVED: Final = "guided.unreserved"
 """The step has no reservation of the cap: a session spends, and nothing was set aside for it."""
 GUIDED_SESSION_GONE: Final = "guided.session_gone"
 """A call or a gesture for a session that is not open."""
+INPUT_MINUS_WEIGHED_MAX: Final = "input_minus_weighed_max"
+"""The key of the result of a guided session with the most its calls were billed for beyond what
+they were weighed with (M14.1d, ADR 0091): the row that closes a session sums its calls, and this is
+the one number of it the gate judges the counted limit on."""
 GUIDED_ERROR_CODES: Final = frozenset(
     {
         GUIDED_LOOKS,
@@ -3977,10 +4005,14 @@ class ModelGateway(Protocol):
         """What the call in ``body`` asks for: its model, ``max_tokens``, the names of its tools,
         whether it asks for the cache, and its bytes. A body that is not a call says nothing."""
 
-    async def worst(self, model: str, max_tokens: int) -> Decimal:
-        """The worst case of one call to ``model`` with ``max_tokens``, with the function of ADR
-        0057 §2 — the price list's. ``model`` is the reservation's, a model of the list: it always
-        has a price (M14.1c, ADR 0077)."""
+    async def worst(
+        self, model: str, max_tokens: int, *, body: bytes, beta: str | None, spoken: int
+    ) -> WorstCases:
+        """The worst case of the call in ``body`` to ``model`` with ``max_tokens``, with the
+        function the provider weighs its own calls with (M14.1d, ADR 0091): on what the body carries
+        and on the window. ``model`` is the reservation's, a model of the list: it always has a
+        price (M14.1c, ADR 0077). ``beta`` is what the session asks of the API beside the body, and
+        ``spoken`` the output tokens of the calls the session has already made."""
 
     async def forward(self, admission: Admission, body: bytes, beta: str | None) -> Forwarded:
         """Send ``body`` as it is to the provider with the key, and hand its answer back event by
@@ -4116,6 +4148,9 @@ class SessionTally:
     calls: int
     unknown: int
     input_minus_bytes_max: int | None
+    input_minus_weighed_max: int | None
+    """The most, over the calls, of the input billed minus the input the call was weighed with
+    (M14.1d, ADR 0091): above zero, the counted limit was false. ``None`` with no call known."""
     looks: int
     refused: int
     acts: int
@@ -4208,6 +4243,11 @@ class Gestures(Protocol):
 
     async def is_open(self, session: StepId) -> bool:
         """Whether the session is still open in this room: a call of it can still be admitted."""
+
+    async def chosen(self, worst: WorstCases) -> tuple[WorstCase, str | None]:
+        """Which of the two worst cases of a call the gate of the Core reserves today, and why it is
+        the window, when a call has passed its counted limit (M14.1d, ADR 0091): what the tool holds
+        the most a session may spend against."""
 
     async def gesture_ids(self, task_id: TaskId, session: StepId, count: int) -> tuple[TaskId, ...]:
         """The ids of the first ``count`` gestures of ``session``: derived, never stored."""

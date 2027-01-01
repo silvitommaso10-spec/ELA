@@ -1149,6 +1149,17 @@ PLACES_OF_A_STEP = "Agreed"
 WHERE_THE_PLACES_GO = PLACES_OF_A_STEP  # in the tool, the one thing they are handed to
 PLACE_FIELDS = frozenset({"repository", "branch"})
 NAME_OF_THE_PLACES = "yes"
+# Rule 83 (M14.1d, ADR 0091): the most a call can cost is worked out in one module of the adapter;
+# the function of the price list it asks, and the class of the answer, which nobody else there
+# builds.
+WEIGHING_CALL = "worst_cost"
+WEIGHED = "WorstCase"
+WEIGHING_MODULE = Path(PROVIDERS_DIR) / ANTHROPIC_LIBRARY / "counting.py"
+# Rule 84 (M14.1d, ADR 0091): the error of a tool that refuses its decision, and the one function
+# that raises it.
+REFUSAL_OF_A_DECISION = "NotAllowedError"
+REFUSING_FUNCTION = "check_decision"
+REFUSING_MODULE = Path(TOOLS_DIR) / "base.py"
 # Rule 18 (ADR 0014 §10): the module of the verifiers, and the shared path classification the
 # tool and the verifier both use, have no path that writes — and, from M13.2, the identity of the
 # terminal's programs, which the tool and its verifier share the same way.
@@ -1190,7 +1201,7 @@ WRITING_CALLS = frozenset(
 )
 SHUTIL = "shutil"
 
-# Rules 83, 84, 85 and 86 (M15.4, ADR 0087): what ELA remembers of the person who uses it. Who may
+# Rules 85, 86, 87 and 88 (M15.4, ADR 0087): what ELA remembers of the person who uses it. Who may
 # ask for it, by path; how the composed ELA calls it; the package, and the one module of it that
 # writes the files; the ports it is given; who makes the one room and its one adapter; and what
 # would keep a word of it somewhere else.
@@ -3411,6 +3422,78 @@ def _adapter_s(named: str) -> str | None:
     return named if named in GITHUB_ADAPTER_NAMES else None
 
 
+def check_a_call_is_weighed_in_one_place(pkg_root: Path) -> list[Violation]:
+    """Rule 83: the most a call can cost is worked out in :data:`WEIGHING_MODULE` alone (M14.1d,
+    ADR 0091).
+
+    The planner's request, a ``model.complete`` on the Core or on a node, and a call of a guided
+    session are weighed by the same function, on what they carry: whoever weighs a call in another
+    way says of it another most. Reported, everywhere else in ``src/ela``:
+    :data:`WEIGHING_CALL` imported, under any alias, or taken as an attribute; and, under
+    :data:`PROVIDERS_DIR`, a :data:`WEIGHED` that is built. A heuristic on two names, like rule 76;
+    a tool builds a :data:`WEIGHED` too, of a whole session, and that is what the user allowed and
+    no weight of a call.
+    """
+    rule = "a-call-is-weighed-in-one-place"
+    found: list[Violation] = []
+    for path in _source_files(pkg_root):
+        where = path.relative_to(pkg_root)
+        if where == WEIGHING_MODULE:
+            continue
+        name, nodes = module_name(path, pkg_root), walked(parsed(path))
+        built = {WEIGHED} | {local for local, _ in _aliases_of(nodes, WEIGHED)}
+        for node in nodes:
+            if (isinstance(node, ast.alias) and node.name == WEIGHING_CALL) or (
+                isinstance(node, ast.Attribute) and node.attr == WEIGHING_CALL
+            ):
+                found.append(Violation(rule, name, WEIGHING_CALL, node.lineno))
+            elif (
+                isinstance(node, ast.Call)
+                and where.parts[0] == PROVIDERS_DIR
+                and _callee(node.func).lstrip(".") in built
+            ):
+                found.append(Violation(rule, name, f"{WEIGHED}(", node.lineno))
+    return found
+
+
+def check_only_one_function_refuses_a_decision(pkg_root: Path) -> list[Violation]:
+    """Rule 84: :data:`REFUSAL_OF_A_DECISION` is raised by :data:`REFUSING_FUNCTION` alone (M14.1d,
+    ADR 0091).
+
+    It is the first line of every tool, before anything is done: so an executor that catches it
+    knows that nothing was, and writes the row that gives a call its reservation back. Raised after
+    a request left, the same row would say of a paid call that it cost nothing. Reported: the error
+    raised, built or not, under any alias or as an attribute, anywhere in ``src/ela`` but in that
+    function of :data:`REFUSING_MODULE` and in the fakes of :data:`TESTING_DIR`, whose tool holds
+    the same contract. What it does not see: an error built in one place and raised in another.
+    """
+    rule = "only-one-function-refuses-a-decision"
+    found: list[Violation] = []
+    for path in _source_files(pkg_root):
+        where = path.relative_to(pkg_root)
+        if where.parts[0] == TESTING_DIR:
+            continue
+        name, nodes = module_name(path, pkg_root), walked(parsed(path))
+        known = {REFUSAL_OF_A_DECISION} | {
+            local for local, _ in _aliases_of(nodes, REFUSAL_OF_A_DECISION)
+        }
+        fine = {
+            id(one)
+            for node in nodes
+            if where == REFUSING_MODULE
+            and isinstance(node, ast.FunctionDef)
+            and node.name == REFUSING_FUNCTION
+            for one in ast.walk(node)
+        }
+        for node in nodes:
+            if not isinstance(node, ast.Raise) or node.exc is None or id(node) in fine:
+                continue
+            raised = node.exc.func if isinstance(node.exc, ast.Call) else node.exc
+            if _callee(raised).lstrip(".") in known:
+                found.append(Violation(rule, name, REFUSAL_OF_A_DECISION, node.lineno))
+    return found
+
+
 def check_what_a_step_says_of_github_is_only_compared(pkg_root: Path) -> list[Violation]:
     """Rule 82: no argument of a plan becomes an address, a name of git's, an option or a program
     (M14.7, ADR 0085 §2).
@@ -3459,7 +3542,7 @@ def check_what_a_step_says_of_github_is_only_compared(pkg_root: Path) -> list[Vi
 
 
 def check_the_memory_has_named_readers(pkg_root: Path) -> list[Violation]:
-    """Rule 83: what ELA remembers of the person is asked for by the modules that are named, and by
+    """Rule 85: what ELA remembers of the person is asked for by the modules that are named, and by
     no other (M15.4, ADR 0087 §8).
 
     **Closed world**, so it holds what the rule is for: who decides a permission — the Guardian, the
@@ -3492,7 +3575,7 @@ def check_the_memory_has_named_readers(pkg_root: Path) -> list[Violation]:
 
 
 def check_the_memory_asks_nobody(pkg_root: Path) -> list[Violation]:
-    """Rule 84: ``ela.memory`` imports the standard library, itself and the ports it is given
+    """Rule 86: ``ela.memory`` imports the standard library, itself and the ports it is given
     (M15.4, ADR 0087 §8).
 
     Not ``ela.context``, whose rules are its own; not a provider, not the room of the tasks, and of
@@ -3512,7 +3595,7 @@ def check_the_memory_asks_nobody(pkg_root: Path) -> list[Violation]:
 
 
 def check_one_hand_writes_the_memory(pkg_root: Path) -> list[Violation]:
-    """Rule 85: one module writes the files of the memory, and one object of ELA's holds them
+    """Rule 87: one module writes the files of the memory, and one object of ELA's holds them
     (M15.4, ADR 0087 §4).
 
     Two hands of ELA's on the same file would each take what the other wrote for a correction of the
@@ -3538,7 +3621,7 @@ def check_one_hand_writes_the_memory(pkg_root: Path) -> list[Violation]:
 
 
 def check_the_memory_leaves_no_word_elsewhere(pkg_root: Path) -> list[Violation]:
-    """Rule 86: nothing that handles the words of a memory names a log, the audit or the database
+    """Rule 88: nothing that handles the words of a memory names a log, the audit or the database
     (M15.4, ADR 0087 §8).
 
     The package, and the modules of the API that carry :data:`MEMORY_OF_ELA` in their name: the
@@ -5499,6 +5582,8 @@ RULES: dict[str, Rule] = {
     "what-a-step-says-of-github-is-only-compared": (
         check_what_a_step_says_of_github_is_only_compared
     ),
+    "a-call-is-weighed-in-one-place": check_a_call_is_weighed_in_one_place,
+    "only-one-function-refuses-a-decision": check_only_one_function_refuses_a_decision,
     "the-memory-has-named-readers": check_the_memory_has_named_readers,
     "the-memory-asks-nobody": check_the_memory_asks_nobody,
     "one-hand-writes-the-memory": check_one_hand_writes_the_memory,
@@ -6205,7 +6290,51 @@ CONSTANTS: tuple[Constant, ...] = (
         why=INEVITABLE,
         reason=_THE_PACKAGE_ITSELF,
     ),
-    # the-memory-has-named-readers (rule 83, M15.4)
+    # a-call-is-weighed-in-one-place (rule 83, M14.1d)
+    Constant("a-call-is-weighed-in-one-place", "WEIGHING_CALL", DETECTOR),
+    Constant("a-call-is-weighed-in-one-place", "WEIGHED", DETECTOR),
+    Constant("a-call-is-weighed-in-one-place", "PROVIDERS_DIR", DETECTOR),
+    Constant(
+        "a-call-is-weighed-in-one-place", "WEIGHING_MODULE", EXEMPTION, by=WHOLE, adr="ADR 0091 §4"
+    ),
+    Constant(
+        "a-call-is-weighed-in-one-place",
+        "ROOT_PACKAGE",
+        SUBJECT,
+        why=INEVITABLE,
+        reason=_THE_PACKAGE_ITSELF,
+    ),
+    # only-one-function-refuses-a-decision (rule 84, M14.1d)
+    Constant("only-one-function-refuses-a-decision", "REFUSAL_OF_A_DECISION", DETECTOR),
+    Constant(
+        "only-one-function-refuses-a-decision",
+        "REFUSING_FUNCTION",
+        EXEMPTION,
+        by=WHOLE,
+        adr="ADR 0091 §8",
+    ),
+    Constant(
+        "only-one-function-refuses-a-decision",
+        "REFUSING_MODULE",
+        EXEMPTION,
+        by=WHOLE,
+        adr="ADR 0091 §8",
+    ),
+    Constant(
+        "only-one-function-refuses-a-decision",
+        "TESTING_DIR",
+        EXEMPTION,
+        by=WHOLE,
+        adr="ADR 0091 §8",
+    ),
+    Constant(
+        "only-one-function-refuses-a-decision",
+        "ROOT_PACKAGE",
+        SUBJECT,
+        why=INEVITABLE,
+        reason=_THE_PACKAGE_ITSELF,
+    ),
+    # the-memory-has-named-readers (rule 85, M15.4)
     Constant("the-memory-has-named-readers", "MEMORY_PACKAGE", DETECTOR),
     Constant("the-memory-has-named-readers", "MEMORY_OF_ELA", DETECTOR),
     Constant(
@@ -6219,7 +6348,7 @@ CONSTANTS: tuple[Constant, ...] = (
         why=INEVITABLE,
         reason=_THE_PACKAGE_ITSELF,
     ),
-    # the-memory-asks-nobody (rule 84, M15.4)
+    # the-memory-asks-nobody (rule 86, M15.4)
     Constant("the-memory-asks-nobody", "MEMORY_DIR", DETECTOR),
     Constant("the-memory-asks-nobody", "MEMORY_PACKAGE", EXEMPTION, by=WHOLE, adr="ADR 0087 §8"),
     Constant("the-memory-asks-nobody", "MEMORY_PORTS", EXEMPTION, by=EACH, adr="ADR 0087 §8"),
@@ -6231,7 +6360,7 @@ CONSTANTS: tuple[Constant, ...] = (
         why=INEVITABLE,
         reason=_THE_PACKAGE_ITSELF,
     ),
-    # one-hand-writes-the-memory (rule 85, M15.4)
+    # one-hand-writes-the-memory (rule 87, M15.4)
     Constant("one-hand-writes-the-memory", "MEMORY_DIR", DETECTOR),
     Constant("one-hand-writes-the-memory", "MEMORY_WRITER", EXEMPTION, by=WHOLE, adr="ADR 0087 §4"),
     Constant("one-hand-writes-the-memory", "MEMORY_WRITES", DETECTOR),
@@ -6244,7 +6373,7 @@ CONSTANTS: tuple[Constant, ...] = (
         why=INEVITABLE,
         reason=_THE_PACKAGE_ITSELF,
     ),
-    # the-memory-leaves-no-word-elsewhere (rule 86, M15.4)
+    # the-memory-leaves-no-word-elsewhere (rule 88, M15.4)
     Constant("the-memory-leaves-no-word-elsewhere", "MEMORY_DIR", DETECTOR),
     Constant("the-memory-leaves-no-word-elsewhere", "MEMORY_OF_ELA", DETECTOR),
     Constant("the-memory-leaves-no-word-elsewhere", "API_DIR", DETECTOR),

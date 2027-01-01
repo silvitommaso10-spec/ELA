@@ -12,7 +12,9 @@ from __future__ import annotations
 import asyncio
 from decimal import Decimal
 
+import httpx2
 import pytest
+from anthropic import AsyncAnthropic
 from hypothesis import given
 from hypothesis import settings as hypothesis_settings
 from hypothesis import strategies as st
@@ -23,10 +25,14 @@ from ela.ports import (
     PROVIDER_RATE_LIMITED,
     PROVIDER_SERVER_ERROR,
     PROVIDER_SPEND_LIMIT,
+    PROVIDER_TIMEOUT,
     PROVIDER_UNAVAILABLE,
     PROVIDER_UNKNOWN_MODEL_HINT,
+    PROVIDER_UNREACHABLE,
     PROVIDER_UNSUPPORTED_PARAMETER,
+    WorstCases,
 )
+from ela.providers.anthropic import AnthropicProvider
 from ela.providers.anthropic.errors import ORGANIZATION_LIMIT_PREFIX, WORKSPACE_LIMIT_PREFIX
 from ela.providers.anthropic.models import (
     HAIKU_5_5,
@@ -36,7 +42,9 @@ from ela.providers.anthropic.models import (
     SMALLEST_OUTPUT_TOKENS,
     SONNET_5_6,
 )
+from ela.testing.fakes import FakeClock, FakeIdGenerator
 from tests.providers.support import (
+    SECRET,
     Sleeper,
     answer,
     connection_error,
@@ -52,7 +60,8 @@ WORKSPACE = "wrkspc_01TEST"
 
 
 # --------------------------------------------------------------------------------------
-# The worst case: the payload's own max_tokens, the rest of the window, the model's price
+# The worst case on the window: the payload's own max_tokens, the rest of the window, the model's
+# price. The one on what the call carries is in ``test_counting.py`` (M14.1d, ADR 0091)
 # --------------------------------------------------------------------------------------
 
 
@@ -61,7 +70,8 @@ async def test_the_worst_case_of_a_plain_request() -> None:
 
     bound = await provider.worst_case(request())
 
-    assert bound == WorstCase(
+    assert isinstance(bound, WorstCases)
+    assert bound.window == WorstCase(
         amount=Decimal("2.032768"),
         currency="USD",
         model=SONNET_5_6,
@@ -85,8 +95,9 @@ async def test_the_worst_case_is_the_profiles_model(hint: str, model: str, amoun
 
     bound = await provider.worst_case(request(model_hint=hint))
 
-    assert isinstance(bound, WorstCase)
-    assert (bound.model, bound.amount) == (model, amount)
+    assert isinstance(bound, WorstCases)
+    assert (bound.window.model, bound.window.amount) == (model, amount)
+    assert bound.counted.model == model and bound.counted.amount < amount
 
 
 @given(
@@ -111,11 +122,13 @@ def test_the_output_side_is_the_max_tokens_the_payload_carries(
     if result.error is not None:
         assert isinstance(bound, ErrorMetadata) and bound.code == result.error.code
         return
-    assert isinstance(bound, WorstCase)
+    assert isinstance(bound, WorstCases)
     sent = client.messages.calls[0]
-    assert bound.output_tokens == sent["max_tokens"]
-    assert bound.model == sent["model"]
-    assert bound.input_tokens + bound.output_tokens == MODELS[sent["model"]].context_window
+    for worst in (bound.counted, bound.window):
+        assert worst.output_tokens == sent["max_tokens"]
+        assert worst.model == sent["model"]
+    room = MODELS[sent["model"]].context_window - sent["max_tokens"]
+    assert bound.window.input_tokens == room
 
 
 async def test_a_request_refused_before_the_network_has_no_worst_case_but_the_same_error() -> None:
@@ -218,6 +231,82 @@ async def test_a_failure_nobody_knows_the_outcome_of_has_no_cost(failure: BaseEx
     assert usage.sent is True
     assert (usage.cost, usage.currency) == (None, None)
     assert (usage.input_tokens, usage.output_tokens) == (0, 0), "the tokens it reported"
+
+
+def behind(said: Exception, sent: list[int]) -> AnthropicProvider:
+    """The real provider with the real SDK, on a transport that says ``said`` instead of answering:
+    the exception under the SDK's own is what this milestone reads, so the SDK must be the one that
+    chains it."""
+
+    def handler(request: httpx2.Request) -> httpx2.Response:
+        sent.append(len(request.content))
+        raise said
+
+    client = AsyncAnthropic(
+        api_key=SECRET,
+        max_retries=0,
+        http_client=httpx2.AsyncClient(transport=httpx2.MockTransport(handler)),
+    )
+    return AnthropicProvider(
+        client, clock=FakeClock(), ids=FakeIdGenerator(), settings=settings(), sleep=Sleeper()
+    )
+
+
+@pytest.mark.parametrize(
+    ("said", "code"),
+    [
+        (httpx2.ConnectError("no route"), PROVIDER_UNREACHABLE),
+        (httpx2.ConnectTimeout("no answer to the connection"), PROVIDER_TIMEOUT),
+    ],
+    ids=["refused", "timeout"],
+)
+async def test_a_call_whose_connection_was_never_made_was_not_sent_and_cost_nothing(
+    said: Exception, code: str
+) -> None:
+    """M14.1d, decision 57: nothing left this machine. The code is the one it was, and nothing is
+    tried again."""
+    tries: list[int] = []
+
+    result = await behind(said, tries).complete(request())
+
+    assert result.usage.sent is False
+    assert (result.usage.cost, result.usage.currency) == (Decimal(0), "USD")
+    assert result.usage.request_bytes is None, "as for a call refused before the network"
+    assert result.error is not None and result.error.code == code
+    assert result.error.retryable is True, "the nature of the failure is unchanged"
+    assert len(tries) == 1
+
+
+@pytest.mark.parametrize(
+    "said",
+    [
+        httpx2.ReadTimeout("no answer"),
+        httpx2.ReadError("reset"),
+        httpx2.WriteError("reset"),
+        httpx2.RemoteProtocolError("closed"),
+        httpx2.PoolTimeout("no connection free"),
+    ],
+    ids=lambda said: type(said).__name__,
+)
+async def test_a_connection_that_broke_after_it_was_made_has_no_known_outcome(
+    said: Exception,
+) -> None:
+    """The negative case: only the two exceptions of a connection never made close at zero."""
+    result = await behind(said, []).complete(request())
+
+    assert result.usage.sent is True
+    assert (result.usage.cost, result.usage.currency) == (None, None)
+
+
+async def test_a_turned_down_try_then_a_connection_never_made_was_sent_and_cost_nothing() -> None:
+    """The first try left, and the API turned it down before running it; the second never left."""
+    never = connection_error(httpx2.ConnectError("no route"))
+    provider, client = make_provider(status_error(429), never, answer("ok"), sleep=Sleeper())
+
+    usage = (await provider.complete(request())).usage
+
+    assert client is not None and len(client.messages.calls) == 2, "no third try"
+    assert (usage.sent, usage.cost) == (True, Decimal(0))
 
 
 async def test_a_turned_down_try_then_an_unknown_one_has_no_cost() -> None:

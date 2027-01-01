@@ -688,7 +688,7 @@ class AuditEventType(StrEnum):
     PERMISSION_DECIDED = "PERMISSION_DECIDED"
     AUTHORIZATION_GRANTED = "AUTHORIZATION_GRANTED"
     AUTHORIZATION_REVOKED = "AUTHORIZATION_REVOKED"
-    """Tommaso revoked a policy of §59 (M13.12, ADR 0062; decision 5).
+    """The user revoked a policy of §59 (M13.12, ADR 0062; decision 5).
 
     Signed ``USER`` with the identity the middleware resolved — the name and the role are read from
     the registry by whoever lists, as for a no (ADR 0059 §3). Written by the one route that revokes
@@ -932,15 +932,17 @@ class ProviderUsage(_DomainModel):
     """Whether the request left this machine (M14.1, ADR 0057; review decision 14).
 
     Written by whoever knows: the adapter says ``False`` for the failures it finds before the
-    network, and a node that refuses to spend beyond what the Core reserved says ``False`` too.
+    network and for a connection never made (M14.1d, ADR 0091 §11), and a node that refuses to
+    spend beyond what the Core reserved says ``False`` too.
     The default is ``True``, so a writer that does not say counts as one that sent (§33): the
     month's ledger reads this fact, never a list of codes.
     """
     request_bytes: Annotated[int, Field(ge=0)] | None = None
-    """The bytes of the body of the request **as it left**, or ``None`` when no request was built
-    (M14.6, ADR 0061; review of M14.3, decision 26). ADR 0057 §2 is to be revised by a month of
-    usage — the true input tokens beside the bytes that made them —, and that month exists only if
-    the bytes are written next to the tokens. A number, never the body: the body is content (§57).
+    """The bytes of the body of the request **as it left**, or ``None`` when none did: not built, or
+    its connection never made (M14.6, ADR 0061; review of M14.3, decision 26; ADR 0091 §11). ADR
+    0057 §2 is to be revised by a month of usage — the true input tokens beside the bytes that made
+    them —, and that month exists only if the bytes are written next to the tokens. A number, never
+    the body: the body is content (§57).
     """
 
 
@@ -948,8 +950,10 @@ class WorstCase(_DomainModel):
     """The most one call can cost, worked out before it is made (§30; M14.1, ADR 0057).
 
     An upper bound and never an average: ``output_tokens`` is the ``max_tokens`` the payload
-    carries, and ``input_tokens`` is the rest of the model's context window — input and output
-    billed together fit in the window, and the API refuses an input that alone does not.
+    carries, and ``input_tokens`` is what the call carries, counted, or the rest of the model's
+    context window — input and output billed together fit in the window, and the API refuses an
+    input that alone does not. **The gate of the Core chose which** (M14.1d, ADR 0091), and a call
+    billed for more than the first was says that the count was wrong.
     ``amount`` is always there (M14.1c, ADR 0077): every model ELA can call has a price, and a call
     does not leave without a bound **by its type**. ``model`` is the provider's name for the model,
     as the result will report it.
@@ -986,7 +990,8 @@ class Reservation(_DomainModel):
 
 class Admission(_DomainModel):
     """What the budget of a session gives one call it admitted (M14.3, ADR 0060): the call, its
-    model and ``max_tokens``, its worst case, and the bytes of its body.
+    model and ``max_tokens``, its worst case, the input it was weighed with (M14.1d, ADR 0091),
+    and the bytes of its body.
 
     **Minted by** ``ela.executive.spending`` **and by nobody else** (architecture rule 65): the
     gateway forwards only a call that carries one, so a call of the session cannot leave the
@@ -998,6 +1003,7 @@ class Admission(_DomainModel):
     model: str
     max_tokens: Annotated[int, Field(ge=1)]
     worst: Annotated[Decimal, Field(ge=0)]
+    input_tokens: Annotated[int, Field(ge=0)]
     request_bytes: Annotated[int, Field(ge=0)]
 
 
@@ -2391,7 +2397,7 @@ class Authorization(_DomainModel):
       ``task_id``/``step_id`` it was granted for, and no ``bounds``.
     * From a standing policy (§59): reusable, ``approval_id`` is ``None``, the scope says how far
       it reaches, ``bounds`` what it limits per call, and **it always ends** — ``expires_at`` is
-      required (M13.12, ADR 0062; decision 3d). Tommaso creates it, and only the route of its
+      required (M13.12, ADR 0062; decision 3d). The user creates it, and only the route of its
       creation does (architecture rule 66); it is revoked, never modified.
     """
 

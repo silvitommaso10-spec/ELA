@@ -318,6 +318,15 @@ finiscono sul terminale di ELA. **Si ripara lì**, nei primi commit di codice de
 37 minuti su 50, e `M15.4` porta circa ventisettemila righe di test: **si fa prima di quel codice.**
 ***Annotato il 2026-12-29*** (risposta 231 dello stesso branch): il 27 dicembre quel passo è stato tagliato a 50 minuti, e il 28 ne è durato quasi 44. Il limite è **55, fino a `M9.10`**.
 
+***Annotato il 2026-12-27*** (branch `m9.10-la-ci-in-due-pezzi`): **`M9.10` non è più solo riservata**, ha il suo documento,
+[`M9.10`](milestones/M9.10.md), Proposta. Il suo posto non cambia.
+***Annotato il 2026-12-30*** (decisione 53 dello stesso branch): **`M9.10` è In corso, con le sole sei riparazioni della suite.** I due pezzi e il verdetto aspettano il revisore: dal 29 dicembre il Mac di
+GitHub non decide più il merge.
+***Annotato il 2026-12-30*** (decisioni 108, 109 e 115 dello stesso branch): **`M9.10` è Implementata, e i due pezzi non sono suoi.** Porta le sei riparazioni, e il suo titolo adesso dice quello. Se i due pezzi servano lo dice la regola dei
+minuti del suo documento, letta su ubuntu: da 22 minuti riportati in su diventano una milestone loro, con un numero nuovo. Il limite del passo resta 55 finché non lo cambia la sua stessa regola.
+***Annotato il 2026-12-30*** (decisione 66 dello stesso branch): si registra fuori dalla fila **`M14.7b`** — sei prove dei recinti di `M14.7` cadevano per il nome di una cartella e per una nota di un altro
+programma. **Fatta lì**, in due file di prove e nel loro aiuto; il titolo del merge porta i due id uniti da «+».
+
 ***Annotato il 2026-12-27*** (decisioni 192 e 194 dello stesso branch): **`M9.8` passa davanti**, per la regola scritta qui sopra: uno dei suoi test è rosso per l'attesa che eredita. È
 `test_a_browser_ela_did_not_start_is_told_once_too`, in `tests/infrastructure/machine/test_account_window.py`, nel giro 52134186879 della CI, a `3e740c6`, sul job macOS: aspetta 0,2 secondi fissi, e se
 `ps` ci mette di più il controllo arriva prima del segnale, com'è riprodotto sul Mac. **Si fa in una sessione e su un branch suoi, dopo il codice del branch `m4.3b-un-si-che-scade` e prima del merge di `M14.7`**, che prende `main` con lei dentro. Sul branch di `M14.7` non si ripara niente.
@@ -329,6 +338,14 @@ altri; 3.13.15 e 3.14.7 mai. In quelle due c'è anche una riscrittura più recen
 
 ***Annotato il 2026-12-27*** (decisione 194 dello stesso branch): si registra fuori dalla fila, riservata, **`M14.3d`** — una frase che comincia con un comando di Claude Code, come «/clear», non fa partire nessuna chiamata, e la sessione guidata finisce
 «riuscita». L'ha trovata la sessione del branch `m14.1d-il-caso-peggiore-vero`, nel suo `riepilogo-2.txt`.
+
+***Annotato il 2026-12-27*** (branch `m14.1d-il-caso-peggiore-vero`, blocco 1–21 del revisore): si registra fuori dalla fila
+**`M14.1d`** — il caso peggiore di una chiamata, prenotato sulla finestra intera e tenuto fermo fino a fine mese se l'esito non si
+sa. **Viene dopo la milestone che porta Opus 5.6 e Sonnet 5.6**, che vive sul branch `m14.8-opus-5.6-e-sonnet-5.6` e il cui documento
+qui non c'è ancora, **e prima del blocco 2 di `M15.4`**.
+
+***Annotato il 2026-12-27*** (decisione 31 dello stesso branch): si registra fuori dalla fila **`M13.12b`** — cinque commenti di `src/`
+che nominano chi ha scritto ELA, trovati dal revisore —. Qui c'è solo il documento: le parole si cambiano con il codice.
 
 ***Annotato il 2026-12-27*** (decisione 1 del branch `m9.8-le-attese`): **`M9.8` passa davanti**, perché due dei
 suoi test sono stati rossi per l'attesa che eredita — la regola del 2026-11-17, qui sopra —, tutti e due su macOS: nel giro
@@ -368,14 +385,21 @@ fino ad allora sul PC ELA resta spenta. La rilettura del listino, che l'annotazi
 ***Annotato il 2026-12-29*** (decisioni 58–60 dello stesso branch): **la parte del Mac della prova di `M14.8` è passata** quel giorno, a
 `52c214d`. **`M14.8` resta In corso**: manca la chiamata dal PC, da `main`, dal 6 gennaio 2027. L'ordine non cambia.
 
+***Annotato il 2026-12-30*** (decisioni 66–71 del branch `m14.1d-il-caso-peggiore-vero`): **la parte del Mac della prova di `M14.1d` è passata** quel
+giorno, a `061ca12`. **`M14.1d` resta In corso, ed entra in `main` così**: manca la chiamata dal PC, da `main`, dal 6 gennaio 2027. **Si registrano
+fuori dalla fila `M14.1e`** — una sessione che si ferma perché ELA non conosce la forma di una chiamata non dice perché — **e `M7.1c`** — la chiave del
+modello va all'indirizzo che una variabile dell'ambiente dice —, decisa dalla chat principale quel giorno. **Si fanno insieme, su un branch solo, dopo
+il merge di `M14.1d` e prima che ADR 0091 diventi Accettata.** L'ordine non cambia.
+
 - `M4.3b` — Implementata — Un sì che scade davvero
 - `M7.1b` — Implementata — Un test senza uno script sulla pila può aprire un socket verso il mondo
+- `M7.1c` — Proposta — La chiave va solo all'indirizzo di Anthropic
 - `M9.2` — Proposta — Le liste che restano scritte a mano
 - `M9.7` — Proposta — Ogni blocco della guida che mostra un'uscita della CLI è confrontato con la CLI
 - `M9.8` — Implementata — Le attese che nessun elenco conosceva
 - `M9.8b` — Implementata — Un segnale che arriva un istante prima del sonno si perde
 - `M9.9` — Implementata — Il log dei lanci: un lancio del browser che non arriva dice dove si è fermato
-- `M9.10` — riservata — La CI in due pezzi
+- `M9.10` — Implementata — La suite non rifà lo stesso lavoro a ogni prova
 - `M9.11` — riservata — ELA che si spegne mentre lancia un programma può non finire di chiudersi
 - `M9.12` — Proposta — La regola delle attese nuove, le letture dell'uscita, e il costo dei test di M13.9
 - `M10.3b` — Implementata — Una riga che `ela init` scrive, tolto il `#`, ferma l'avvio
@@ -387,6 +411,7 @@ fino ad allora sul PC ELA resta spenta. La rilettura del listino, che l'annotazi
 - `M13.9d` — Implementata — Un lancio del browser del profilo che a volte non arriva
 - `M13.9e` — Proposta — Un lancio del browser del profilo che in un test, una volta, non è arrivato
 - `M13.9f` — Proposta — Un test che manda un segnale a un pid letto prima, senza guardare di chi è
+- `M13.12b` — Implementata — Cinque commenti del codice nominano chi ha scritto ELA
 - `M13.13c` — Implementata — Il browser del profilo che cade allo scaricamento, dal terzo sullo stesso profilo
 - `M13.13d` — Implementata — Un test che non può diventare rosso: gli id delle capability dei file contro i nomi dei tool
 - `M13.13e` — Proposta — Il file del browser lasciato quando la posa di uno scaricamento trova il tetto delle attese del disco
@@ -395,9 +420,12 @@ fino ad allora sul PC ELA resta spenta. La rilettura del listino, che l'annotazi
 - `M13.22` — Proposta — Chrome vero sul Mac: il browser del profilo nel Chrome installato
 - `M13.24` — Proposta — Uno step su un nodo che sparisce: il task che nessuno sveglia
 - `M14.1c` — Implementata — Il caso peggiore senza prezzo: un ramo e un rifiuto che nessun produttore raggiunge
+- `M14.1d` — In corso — Il caso peggiore vero: una chiamata persa tiene fermi due dollari fino a fine mese
+- `M14.1e` — Proposta — Una sessione che si ferma perché ELA non conosce la forma di una chiamata dice perché
 - `M14.3b` — Implementata — «La sessione è chiusa» non può fallire in produzione
 - `M14.3c` — Implementata — Gli errori di Claude Code di una sessione guidata finiscono sul terminale di ELA
 - `M14.3d` — riservata — Una frase che comincia con un comando di Claude Code finisce «riuscita» senza nessuna chiamata
+- `M14.7b` — Implementata — Le prove dei recinti cadono per un nome che non è loro
 - `M14.8` — In corso — ELA passa a Opus 5.6 e Sonnet 5.6
 - **WhatsApp Web con il profilo di ELA**, senza un numero: nessuna milestone finché la causa della barra di
   caricamento ferma non è nota ([ADR 0065](adr/0065-browser-steps.md) §5, punto 9).
@@ -416,7 +444,6 @@ documento. Un numero non sta mai nei due posti.
 | `M15.1` | La wake word | Il quarto stato del microfono, e la riga della 5.6 di `STATO.md` sulla voce: una voce riconosciuta non vale mai come un sì. ***Aggiunta il 2026-12-11*** (risposta 334 della review di `M13.11`): la voce di chi la usa nasce come un elenco di voci con dentro una voce sola, perché `M15.8` lo allunghi. | §9, §11, §34 |
 | `M15.8` | Le voci che ELA conosce | Registrata il 2026-12-11, chiesta da Tommaso («voglio che lei sappia distinguere la mia voce in primis ma anche le voci degli altri e che se le ricordi»): ELA distingue la voce di chi la usa, poi quelle degli altri, e se le ricorda. Le proposte del revisore per la sua SPEC — non decisioni di Tommaso — sono in [`M13.11`](milestones/M13.11.md), «La 334». | §11, §21, §57 |
 | `M15.10` | Le parole che restano: l'audit senza parole, e i task che si possono cancellare | Registrata il 2026-12-26 (decisione 28 del branch `m15.4-la-memoria`). L'obiettivo di un task, il testo di una domanda di approvazione, i bersagli di uno step e ciò che ELA ha letto restano per sempre, nel database e in parte nell'audit; da `M15.4` anche le parole di un ricordo, quando il modello le scrive in un piano. L'audit smette di portarne, e i task si possono cancellare. Le righe d'audit già scritte sono nella catena e non si riscrivono: che cosa farne lo dice la sua SPEC. | §21, §32, §57 |
-| `M9.10` | La CI in due pezzi | Su macOS il passo `make check` è arrivato a 37 minuti su un limite di 50, e il codice di `M15.4` porta circa ventisettemila righe di test: si fa prima. | §52, §53 |
 | `M9.11` | ELA che si spegne mentre lancia un programma può non finire di chiudersi | Letto nel codice, non provato in ELA. È un difetto noto di Python 3.12, gh-103847, che 3.13 e successive non hanno: misurato il 2026-12-27 con la sola libreria standard («Fuori dalla fila»). **Una parte è pagata**: il lanciatore del terminale, annullato mentre il comando parte, da `M13.2b`; quello dei recinti, dalla decisione 225 di `M14.7`, con la stessa funzione. **Restano** un ciclo di asyncio chiuso a forza, e gli altri lanci di `src/`, che non passano da quella funzione: anche quelli dei recinti che avviano un programma da sé, come il login e l'uscita. | §33, §51 |
 | `M12.7` | ELA continua dal PC quando il Mac è spento | Chiesta da Tommaso il 2026-12-27: «si voglio che continui». Viene prima di `M15.5`; `M15.9` ne tiene conto e non la costruisce. | §4, §22, §56 |
 | `M14.3d` | Una frase che comincia con un comando di Claude Code finisce «riuscita» senza nessuna chiamata | Con «/clear» la sessione guidata non fa niente, e dice di essere riuscita. Trovata sul branch `m14.1d-il-caso-peggiore-vero`. | §19, §63 |

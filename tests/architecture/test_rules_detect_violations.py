@@ -10,6 +10,11 @@ import pytest
 from tests.architecture.rules import RULES, Rule
 from tests.architecture.violations import ALLOWED, VIOLATIONS, Case, apply
 
+pytestmark = pytest.mark.no_cover
+"""It reads sources and never enters ``ela``: under the tracer it costs two or three times as much,
+and the measure learns nothing (M9.10). ``test_no_cover_only_where_ela_is_not_imported.py`` holds
+that."""
+
 
 @pytest.mark.parametrize("rule", RULES.values(), ids=list(RULES))
 def test_clean_copy_passes(package_copy: Path, rule: Rule) -> None:

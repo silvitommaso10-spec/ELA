@@ -333,13 +333,20 @@ NO_PROC = (
 )
 
 
+THOUGHT: dict[str, Any] = {"type": "thinking", "thinking": "Leggo.", "signature": "c2lnbmF0dXJl"}
+"""What Haiku 5.5 sends back of its thinking (M14.3): a summary, and a signature."""
+
+
 async def _fake_model(request: Request) -> Response:
-    body = json.loads(await request.body())
+    raw = await request.body()
+    body = json.loads(raw)
     tools = [str(one.get("name")) for one in body.get("tools") or []]
     request.app.state.calls.append(
         {
             "tools": tools,
             "model": body.get("model"),
+            "raw": raw,
+            "beta": request.headers.get("anthropic-beta"),
             "descriptions": {
                 str(one.get("name")): str(one.get("description")) for one in body.get("tools") or []
             },
@@ -359,11 +366,11 @@ async def _fake_model(request: Request) -> Response:
         content = {"type": "text", "text": "Il titolo è Example Domain (https://example.com/)."}
         stop = "end_turn"
     return StreamingResponse(
-        _events(body.get("model"), content, stop), media_type="text/event-stream"
+        _events(body.get("model"), [THOUGHT, content], stop), media_type="text/event-stream"
     )
 
 
-async def _events(model: str, content: dict[str, Any], stop: str) -> AsyncIterator[bytes]:
+async def _events(model: str, contents: list[dict[str, Any]], stop: str) -> AsyncIterator[bytes]:
     def event(kind: str, data: Mapping[str, Any]) -> bytes:
         return f"event: {kind}\ndata: {json.dumps(data)}\n\n".encode()
 
@@ -378,17 +385,29 @@ async def _events(model: str, content: dict[str, Any], stop: str) -> AsyncIterat
         "usage": {"input_tokens": 100, "output_tokens": 1},
     }
     yield event("message_start", {"type": "message_start", "message": start})
-    if content["type"] == "tool_use":
-        block = dict(content, input={})
-        delta = {"type": "input_json_delta", "partial_json": json.dumps(content["input"])}
-    else:
-        block = {"type": "text", "text": ""}
-        delta = {"type": "text_delta", "text": content["text"]}
-    yield event(
-        "content_block_start", {"type": "content_block_start", "index": 0, "content_block": block}
-    )
-    yield event("content_block_delta", {"type": "content_block_delta", "index": 0, "delta": delta})
-    yield event("content_block_stop", {"type": "content_block_stop", "index": 0})
+    for index, content in enumerate(contents):
+        if content["type"] == "tool_use":
+            block = dict(content, input={})
+            said = json.dumps(content["input"])
+            deltas = [{"type": "input_json_delta", "partial_json": said}]
+        elif content["type"] == "thinking":
+            block = {"type": "thinking", "thinking": "", "signature": ""}
+            deltas = [
+                {"type": "thinking_delta", "thinking": content["thinking"]},
+                {"type": "signature_delta", "signature": content["signature"]},
+            ]
+        else:
+            block = {"type": "text", "text": ""}
+            deltas = [{"type": "text_delta", "text": content["text"]}]
+        where = {"index": index}
+        yield event(
+            "content_block_start", {"type": "content_block_start", **where, "content_block": block}
+        )
+        for delta in deltas:
+            yield event(
+                "content_block_delta", {"type": "content_block_delta", **where, "delta": delta}
+            )
+        yield event("content_block_stop", {"type": "content_block_stop", **where})
     yield event(
         "message_delta",
         {"type": "message_delta", "delta": {"stop_reason": stop}, "usage": {"output_tokens": 20}},
@@ -413,7 +432,10 @@ async def a_fake_model() -> AsyncIterator[tuple[str, list[dict[str, Any]]]]:
 
 
 async def a_dry_session(
-    tmp_path: Path, reading: Any = None, tools: tuple[SessionTool, ...] | None = None
+    tmp_path: Path,
+    reading: Any = None,
+    tools: tuple[SessionTool, ...] | None = None,
+    **planning: Any,
 ) -> tuple[Any, list[tuple[str, ...]], list[tuple[str, JsonMapping]], list[dict[str, Any]], Path]:
     """One session of the real binary on the fake model, to its end."""
     session = ClaudeAgentSession(tmp_path / "sessions")
@@ -421,6 +443,7 @@ async def a_dry_session(
     gestures: list[tuple[str, JsonMapping]] = []
     async with a_fake_model() as (url, calls):
         planned = plan(url) if tools is None else replace(plan(url), tools=tools)
+        planned = replace(planned, **planning)
 
         async def read_the_process() -> None:
             if reading is not None:

@@ -23,6 +23,7 @@ from ela.node import envelope_of
 from ela.ports import SPENDING_OVER_RESERVATION
 from ela.testing.fakes import FakeTool
 from ela.tools import ToolRegistry
+from tests.executive.money import both
 from tests.node.support import order, world
 from tests.tools.support import allowed
 
@@ -73,6 +74,20 @@ async def test_the_same_worst_case_as_the_cores_is_within_it(tmp_path: Path) -> 
     await envelope_of(built, reserved())
 
     assert len(tool.calls) == 1
+
+
+async def test_what_the_core_reserved_on_the_count_covers_the_same_call_here(
+    tmp_path: Path,
+) -> None:
+    """M14.1d, ADR 0091: the Core reserves what the call carries, and the node says two amounts as
+    the Core does. Held to its window's, no call of a node would ever leave."""
+    built, tool = spending(tmp_path, None)
+    window = RESERVED.model_copy(update={"amount": Decimal(5), "input_tokens": 900_000})
+    tool.bound = both(RESERVED, window)
+
+    envelope = await envelope_of(built, reserved())
+
+    assert envelope["status"] == ExecutionStatus.SUCCEEDED.value and len(tool.calls) == 1
 
 
 @pytest.mark.parametrize(

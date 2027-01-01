@@ -70,7 +70,8 @@ async def test_the_question_names_the_session_and_what_leaves_the_machine(
     assert asked["timeout_seconds"] == 600
     assert "go to anthropic" in asked["sends"]
     assert asked["worst_case"] == (
-        f"0.6 USD, {HAIKU_5_5}, up to 991808 tokens in and 8192 out per call"
+        f"0.6 USD for the whole session, {HAIKU_5_5}, up to 8192 tokens out per call; a call "
+        "leaves only if the most it can cost fits in what is left"
     )
     assert asked["left"].startswith("30 of 30 USD left")
     assert asked["targets"] == ["www.youtube.com"]

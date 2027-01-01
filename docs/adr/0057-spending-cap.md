@@ -21,6 +21,7 @@
   (ADR 0077 §1–§4).
   **Rivista da ADR 0086 (M14.8)** il 2026-12-28: §3 — il modello di default è `claude-sonnet-5-6`, e i modelli, i prezzi, i
   profili e la data del listino sono quelli di ADR 0086 §1.
+  **Rivista da ADR 0091 (M14.1d)** il 2026-12-29: §2, §6, §8, §9, §10 — l'ingresso del caso peggiore è il più piccolo fra la finestra e ciò che la chiamata porta, e la misura per rivederlo è fatta (ADR 0091 §1, §5); il cancello sceglie fra i due, e il nodo confronta il suo più basso (ADR 0091 §6, §9); la domanda e `ela spend` dicono ciò che è in ADR 0091 §9; una connessione mai fatta chiude la prenotazione a zero (ADR 0091 §11).
 - **Data:** 2026-10-06
 - **Riferimenti spec:** §25, §26, §30, §32, §33, §57, §63, §64
 - **Milestone:** M14.1
@@ -112,6 +113,9 @@ Un modello che la tabella dei prezzi non conosce ha un caso peggiore **senza imp
 rifiuterebbe prima della rete — un hint sconosciuto, un parametro non ammesso, **nessuna chiave** — non ha caso
 peggiore ma lo stesso errore che `complete` darebbe, nello stesso ordine; e una richiesta che il tool rifiuta prima del
 provider — gli argomenti, la rotta — lo stesso. Tutte sono negate con `spending.unbounded`.
+
+*Dal 2026-12-29 (M14.1d) la misura è fatta, e l'ingresso del caso peggiore è il più piccolo fra la finestra meno l'uscita e i byte che la
+chiamata porta più un margine; una chiamata fatturata oltre il suo conto riporta alla finestra (ADR 0091 §1, §5, §6).*
 
 ### 3. I modelli 5.5, e il listino che dice la sua età
 
@@ -209,6 +213,9 @@ chiamata: la regola 61, `who-calls-the-model-bounds-the-call`. **La regola 61 ve
 (decisione 15): una sessione di Claude Code, che arriva con M14.3, spende sulla stessa chiave senza chiamarlo, e la
 regola non la vede. Il tetto di quella strada è di M14.3, che riceve un'annotazione datata.
 
+*Dal 2026-12-29 (M14.1d) il cancello del Core sceglie fra i due importi di una chiamata, e il nodo confronta il più basso dei suoi con quello
+ricevuto (ADR 0091 §6, §9). Una sessione guidata pesa ogni sua chiamata con la stessa funzione (ADR 0091 §4, §7).*
+
 ### 7. Il diniego del tetto: una transizione con la sua ragione
 
 Il tetto non è un permesso, e un «sì» non lo alza (decisione G): il diniego viene **dopo** un `ALLOWED` del Guardian —
@@ -237,6 +244,9 @@ La domanda di una chiamata che spende porta due pezzi in più, letti con la funz
 2026-10». La CLI li stampa come `worst case` e `left this month`; la console e il companion come «Costo massimo» e «Resta
 nel mese». Assenti, non vuoti, per ogni altra domanda.
 
+*Dal 2026-12-29 (M14.1d) la stessa domanda dice «0.086804 USD, claude-opus-5-6, up to 1221 tokens in and 4096 out»; la frase di una sessione è
+in ADR 0091 §9.*
+
 ### 9. `ela spend`, in sola lettura
 
 Ciò che Tommaso legge è ciò che il cancello confronta (decisione I): una rotta e un comando, sulla stessa funzione.
@@ -252,6 +262,9 @@ Ciò che Tommaso legge è ciò che il cancello confronta (decisione I): una rott
 Gli importi sono quelli del cancello, esatti: una frazione di centesimo si stampa, non si arrotonda a zero. Senza tetto
 la riga dice che nessuna chiamata che spende parte e quale riga lo cambia, e il comando esce `0`: un tetto che manca è
 una configurazione, non un errore del comando.
+
+*Dal 2026-12-29 (M14.1d) c'è una riga in più, `window`, solo quando una chiamata ha passato il suo conto; `GET /spend` porta `overrun` (ADR 0091
+§9).*
 
 ### 10. Gli errori: `provider.spend_limit`, e un ritentativo solo per ciò che non è partito
 
@@ -325,6 +338,9 @@ Tool sostituiti:
 | Capability | Classe | Nome | Output | Codici d'errore |
 |---|---|---|---|---|
 | `model.complete` | `ModelCompleteTool` | `model-complete` | `output`, `provider`, `model`, `finish_reason`, `profile`, `skipped`, `workspace` | `arguments.invalid`, `routing.unknown_task_type`, `routing.unknown_provider`, `routing.empty_routes`, `provider.no_output`, `provider.unavailable`, `provider.unknown_model_hint`, `provider.unsupported_parameter`, `provider.authentication_error`, `provider.bad_request`, `provider.unknown_model`, `provider.rejected`, `provider.malformed_response`, `provider.rate_limited`, `provider.server_error`, `provider.unreachable`, `provider.timeout`, `provider.refusal`, `provider.spend_limit` |
+
+*Dal 2026-12-29 (M14.1d) una connessione mai fatta — `ConnectError` e `ConnectTimeout` del trasporto — chiude la prenotazione a zero: niente ha
+lasciato la macchina. Il codice è lo stesso, e non si ritenta (ADR 0091 §11).*
 
 ### 11. Righe riviste
 

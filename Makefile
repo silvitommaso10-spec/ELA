@@ -102,8 +102,22 @@ check-linux:
 milestones:
 	$(UV) run python scripts/check_milestone.py
 
+# In più processi (M9.10, riparazione 6): un processo solo leggeva ogni file che git conosce, uno dopo
+# l'altro. `xargs` li divide, quindici alla volta, su tanti processi quanti sono i core, ed esce con
+# un errore se anche uno solo di loro è uscito con un errore. **La lista si guarda prima**: se git
+# fallisce, o non nomina nessun file, il bersaglio è rosso — con una lista vuota la forma di prima
+# usciva verde senza aver guardato niente (tests/scripts/test_secrets.py). Due processi che riscrivono
+# insieme la baseline ne perdono una riga: il rosso resta, e la baseline si rifà con un processo solo.
+# La ricetta sta in una variabile perché il rilevatore prende per un segreto il testo sotto «secrets:».
+EVERY_FILE_GIT_KNOWS = known=$$(git ls-files) && \
+	if [ -z "$$known" ]; then \
+		echo "make secrets — git non nomina nessun file: non si è guardato niente" >&2; exit 1; \
+	fi && \
+	git ls-files -z | $(UV) run xargs -0 -n 15 -P "$$(getconf _NPROCESSORS_ONLN)" \
+		detect-secrets-hook --baseline .secrets.baseline
+
 secrets:
-	$(UV) run detect-secrets-hook --baseline .secrets.baseline $$(git ls-files)
+	@$(EVERY_FILE_GIT_KNOWS)
 
 # I test dello script della misura di M13.9, fuori dal giro (decisione 76 della review dell'11
 # ottobre 2026). `scripts/misura_m13_9.py` è uno script dell'officina fermo a d110bc3, la cui misura

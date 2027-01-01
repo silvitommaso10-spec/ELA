@@ -213,6 +213,7 @@ from ela.ports import (
     WaitingPage,
     Workflow,
     WorkSeen,
+    WorstCases,
     check_answer,
     check_limit,
     check_verifiable,
@@ -2069,6 +2070,11 @@ class FakeTaskPages:
         return self.on.get(machine)
 
 
+def _both(worst: WorstCase) -> WorstCases:
+    """One worst case as both of a call's: a test that does not look at which the gate chooses."""
+    return WorstCases(counted=worst, window=worst)
+
+
 class FakeTool:
     """A tool that returns a fixed result once the decision allows it (port :class:`ToolPort`).
 
@@ -2138,7 +2144,8 @@ class FakeTool:
         """What :meth:`prospect_covered` answers when a test sets it (M13.15)."""
         self.covered_asks: tuple[dict[str, object], ...] = ()
         """Every :meth:`prospect_covered` ask, in order."""
-        self.bound: WorstCase | ErrorMetadata | None = None
+        self.bound: WorstCases | WorstCase | ErrorMetadata | None = None
+        """The most a call costs, settable: two worst cases, or one that is both (M14.1d)."""
 
     @property
     def capability_id(self) -> CapabilityId:
@@ -2193,10 +2200,10 @@ class FakeTool:
         self.looked_with = (*self.looked_with, values)
         return self.places
 
-    async def worst_case(self, arguments: JsonMapping) -> WorstCase | ErrorMetadata | None:
+    async def worst_case(self, arguments: JsonMapping) -> WorstCases | ErrorMetadata | None:
         """What the test set in :attr:`bound`: ``None`` — a tool that spends nothing — by default
         (M14.1)."""
-        return self.bound
+        return _both(self.bound) if isinstance(self.bound, WorstCase) else self.bound
 
     async def execute(
         self,
@@ -2416,7 +2423,7 @@ class FakeModelProvider:
         error: ErrorMetadata | None = None,
         status: ProviderStatus = ProviderStatus.AVAILABLE,
         cost: Decimal | None = None,
-        worst: WorstCase | ErrorMetadata | None = None,
+        worst: WorstCases | WorstCase | ErrorMetadata | None = None,
         finish_reason: str = "end_turn",
     ) -> None:
         self._clock = clock
@@ -2466,17 +2473,19 @@ class FakeModelProvider:
             error=self._error,
         )
 
-    async def worst_case(self, request: ProviderRequest) -> WorstCase | ErrorMetadata:
+    async def worst_case(self, request: ProviderRequest) -> WorstCases | ErrorMetadata:
         """What the test set, or one cent on this fake's model: never the network."""
-        if self._worst is not None:
-            return self._worst
-        return WorstCase(
-            amount=FAKE_WORST_CASE,
-            currency=FAKE_CURRENCY,
-            model=f"{self._name}-model",
-            input_tokens=1_000,
-            output_tokens=100,
-        )
+        if self._worst is None:
+            return _both(
+                WorstCase(
+                    amount=FAKE_WORST_CASE,
+                    currency=FAKE_CURRENCY,
+                    model=f"{self._name}-model",
+                    input_tokens=1_000,
+                    output_tokens=100,
+                )
+            )
+        return _both(self._worst) if isinstance(self._worst, WorstCase) else self._worst
 
     def _unusable(self, request: ProviderRequest) -> ProviderResult:
         """What every provider answers when it is not configured (ADR 0020 §2): no work done."""
@@ -2840,8 +2849,19 @@ class FakeModelGateway:
             request_bytes=len(body),
         )
 
-    async def worst(self, model: str, max_tokens: int) -> Decimal:
-        return self._prices[model]
+    async def worst(
+        self, model: str, max_tokens: int, *, body: bytes, beta: str | None, spoken: int
+    ) -> WorstCases:
+        """The test's price, whatever the body: a fake counts nothing."""
+        return _both(
+            WorstCase(
+                amount=self._prices[model],
+                currency=FAKE_CURRENCY,
+                model=model,
+                input_tokens=1_000,
+                output_tokens=max_tokens,
+            )
+        )
 
     async def forward(self, admission: Admission, body: bytes, beta: str | None) -> Forwarded:
         self.forwarded.append((admission, body, beta))

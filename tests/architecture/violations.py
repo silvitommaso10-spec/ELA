@@ -2000,7 +2000,62 @@ VIOLATIONS: tuple[Case, ...] = (
         "def go(work, arguments):\n    return work.leg(arguments['options'])\n",
         "arguments",
     ),
-    # --- the-memory-has-named-readers (rule 83, M15.4) ---
+    # --- a-call-is-weighed-in-one-place (rule 83, M14.1d) ---
+    Case(
+        # The gateway with a weight of its own, as it had until M14.1d.
+        "the-gateway-weighs-by-itself",
+        "a-call-is-weighed-in-one-place",
+        "providers/anthropic/elsewhere.py",
+        "from ela.providers.anthropic.pricing import worst_cost\n"
+        "def worst(model, tokens):\n    return worst_cost(model, output_tokens=tokens)\n",
+        "worst_cost",
+    ),
+    Case(
+        # The same through the module of the prices, and from another package.
+        "a-weight-asked-of-the-price-list",
+        "a-call-is-weighed-in-one-place",
+        "composition/elsewhere.py",
+        "from ela.providers.anthropic import pricing\n"
+        "def worst(model):\n    return pricing.worst_cost(model, output_tokens=1)\n",
+        "worst_cost",
+    ),
+    Case(
+        # An answer put together by hand, under an alias.
+        "a-worst-case-made-by-hand",
+        "a-call-is-weighed-in-one-place",
+        "providers/elsewhere.py",
+        "from ela.domain import WorstCase as Most\n"
+        "def worst(cost):\n    return Most(amount=cost, currency='USD')\n",
+        "WorstCase(",
+    ),
+    # --- only-one-function-refuses-a-decision (rule 84, M14.1d) ---
+    Case(
+        # A tool that says «refused» after its request has left.
+        "a-tool-that-refuses-later",
+        "only-one-function-refuses-a-decision",
+        "tools/elsewhere.py",
+        "from ela.ports import NotAllowedError\n"
+        "async def go(send, capability):\n    await send()\n"
+        "    raise NotAllowedError(capability, 'too late')\n",
+        "NotAllowedError",
+    ),
+    Case(
+        # In the right module, and in another function.
+        "the-module-of-the-refusal-and-not-its-function",
+        "only-one-function-refuses-a-decision",
+        "tools/base.py",
+        "from ela import ports\ndef go():\n    raise ports.NotAllowedError\n",
+        "NotAllowedError",
+    ),
+    Case(
+        "a-refusal-under-an-alias",
+        "only-one-function-refuses-a-decision",
+        "node/elsewhere.py",
+        "from ela.ports import NotAllowedError as No\n"
+        "def go(capability):\n    raise No(capability, 'the node says so')\n",
+        "NotAllowedError",
+    ),
+    # --- the-memory-has-named-readers (rule 85, M15.4) ---
     Case(
         # A sentence of the memory that makes an answer wider: what the rule is for.
         "who-decides-a-permission-reads-the-memory",
@@ -2024,7 +2079,7 @@ VIOLATIONS: tuple[Case, ...] = (
         "def go(request):\n    return request.app.state.ela.memory\n",
         "ela.memory",
     ),
-    # --- the-memory-asks-nobody (rule 84, M15.4) ---
+    # --- the-memory-asks-nobody (rule 86, M15.4) ---
     Case(
         "the-memory-reads-the-context",
         "the-memory-asks-nobody",
@@ -2054,7 +2109,7 @@ VIOLATIONS: tuple[Case, ...] = (
         "import sqlalchemy\n",
         "sqlalchemy",
     ),
-    # --- one-hand-writes-the-memory (rule 85, M15.4) ---
+    # --- one-hand-writes-the-memory (rule 87, M15.4) ---
     Case(
         "a-second-hand-in-the-memory",
         "one-hand-writes-the-memory",
@@ -2084,7 +2139,7 @@ VIOLATIONS: tuple[Case, ...] = (
         "def go(machine, folder):\n    return machine.DiskMemoryFiles(folder)\n",
         "DiskMemoryFiles",
     ),
-    # --- the-memory-leaves-no-word-elsewhere (rule 86, M15.4) ---
+    # --- the-memory-leaves-no-word-elsewhere (rule 88, M15.4) ---
     Case(
         "a-memory-in-the-log",
         "the-memory-leaves-no-word-elsewhere",

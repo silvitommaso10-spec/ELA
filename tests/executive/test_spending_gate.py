@@ -31,8 +31,8 @@ from ela.domain import (
 from ela.executive import RunOutcome
 from ela.executive.executor import ASKED
 from ela.executive.spending import CAP_VARIABLE, SpendingCode, SpendingGate, month_of
-from ela.ports import PROVIDER_SPEND_LIMIT, AssignmentStateError
-from ela.testing.fakes import FakeExecutionResultStore, FakeTool
+from ela.ports import PROVIDER_SPEND_LIMIT, AssignmentStateError, WorstCases
+from ela.testing.fakes import FakeClock, FakeExecutionResultStore, FakeTool
 from tests.executive.support import OK, World, fake_tools, world
 from tests.executive.test_executor_remote import answered
 from tests.permissions.support import ECHO, NOTE
@@ -47,15 +47,17 @@ COST = ProviderUsage(input_tokens=10, output_tokens=5, cost=Decimal("0.002"), cu
 def a_world(
     *,
     cap: Decimal | None,
-    bound: WorstCase | ErrorMetadata | None = BOUND,
+    bound: WorstCases | WorstCase | ErrorMetadata | None = BOUND,
     usage: ProviderUsage | None = COST,
     results: FakeExecutionResultStore | None = None,
     error: ErrorMetadata | None = None,
+    gate: SpendingGate | None = None,
+    clock: FakeClock | None = None,
 ) -> World:
     """A world whose ``core.echo`` and ``workspace.write_note`` spend: tools that cannot be run
     twice, nor moved, and that say ``bound`` is the most they cost."""
     store = FakeExecutionResultStore() if results is None else results
-    base = world()
+    base = world(clock=clock)
     tools = fake_tools(base.clock, base.ids)
     failing: dict[str, object] = {}
     if error is not None:
@@ -73,7 +75,12 @@ def a_world(
         )
         tool.bound = bound
         tools[spec.id] = tool
-    fresh = world(tools=tools.values(), results=store, spending=SpendingGate(store, cap))
+    fresh = world(
+        tools=tools.values(),
+        results=store,
+        spending=SpendingGate(store, cap) if gate is None else gate,
+        clock=clock,
+    )
     fresh.fake_tools.update(tools)
     return fresh
 
