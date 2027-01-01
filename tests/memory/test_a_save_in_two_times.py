@@ -18,14 +18,14 @@ from __future__ import annotations
 from collections.abc import Callable, Iterator
 from dataclasses import replace
 from functools import partial
-from itertools import pairwise
+from itertools import groupby, pairwise
 from pathlib import Path
 
 import pytest
 
 from ela.memory import OUT_FOR, Memory
 from ela.memory.state import STATE
-from ela.memory.written import block
+from ela.memory.written import Entry, Strange, block, read
 from tests.memory.support import GUSTI, World
 from tests.memory.test_the_exchange import HERS, THEN, Interrupted, _left, _world
 
@@ -445,6 +445,26 @@ CUT = (
 """Where a line that is cut still has the form of one of ELA's."""
 
 
+def _cuts_under() -> Iterator[int]:
+    """Where a save can stop inside the two lines under a phrase. **Every byte where what is there
+    is still ELA's lines**, since each says another thing; and of the bytes that one after the other
+    are read the same way, the first, the one in the middle and the last."""
+    above, under = f"- {CORIANDER}\n".encode(), UNDER.encode()
+
+    def reads(cut: int) -> tuple[object, ...]:
+        try:
+            last = read((above + under[:cut]).decode()).parts[-1]
+        except UnicodeDecodeError:
+            return ("half a letter",)
+        if isinstance(last, Entry):
+            return (Entry, last.told, last.use, last.id)
+        return (type(last), last.why if isinstance(last, Strange) else None)
+
+    for _, run in groupby(range(len(under)), key=reads):
+        same = [*run]
+        yield from sorted({same[0], same[len(same) // 2], same[-1]})
+
+
 def _with_lines(root: Path) -> tuple[World, Memory]:
     """A memory with all it can have under its phrase, at rest."""
     world = World(root)
@@ -491,8 +511,8 @@ def test_a_line_that_is_cut_under_a_phrase_is_not_a_correction(
     since: Callable[[World, Memory], Memory],
     between: Callable[[World], None],
 ) -> None:
-    """At every byte of the two lines, from a window of now and from one older than a correction."""
-    for cut in range(len(UNDER.encode())):
+    """Wherever the two lines are cut, from a window of now and from one older than a correction."""
+    for cut in _cuts_under():
         world, before = _with_lines(tmp_path / str(cut))
         window = f"{world.text()}\n- {LAST}\n".encode()
         memory = since(world, before)
@@ -512,7 +532,7 @@ def test_words_cut_in_a_window_older_than_their_correction_may_be_taken_for_new_
     """What this does not solve (ADR 0087): ELA has not the words of before, and a third line that
     is not the beginning of the one of now is the person's. Of the memory only those are lost."""
     lost = 0
-    for cut in range(len(UNDER.encode())):
+    for cut in _cuts_under():
         world, before = _with_lines(tmp_path / str(cut))
         window = f"{world.text()}\n- {LAST}\n".encode()
         memory = _other_lines(world, before)
@@ -544,7 +564,7 @@ def test_a_line_that_is_cut_and_never_ends_is_the_one_it_was(tmp_path: Path, end
 def test_in_the_doubt_a_memory_ela_has_not_the_words_of_is_delicate(tmp_path: Path) -> None:
     """ELA starts while the file is half written: what the last lines were it cannot say, and the
     ones that are there may be cut. Some words may be lost, and never that it is delicate."""
-    for cut in range(len(UNDER.encode())):
+    for cut in _cuts_under():
         world, memory = _with_lines(tmp_path / str(cut))
         window = f"{world.text()}\n- {LAST}\n".encode()
         at = window.index(UNDER.encode()) + cut

@@ -80,14 +80,16 @@ class DiskMemoryFiles:
         return dict(self._files())
 
     def _files(self) -> Iterator[tuple[str, FileStamp]]:
-        for folder, _, names in os.walk(self._folder):
+        """Names, and no :class:`Path` for each: who watches the folder looks at it all the time."""
+        root = os.fspath(self._folder)
+        for folder, _, names in os.walk(root):
+            inside = folder[len(root) :].strip(os.sep).replace(os.sep, "/")
             for name in names:
-                path = Path(folder, name)
                 with contextlib.suppress(OSError):  # gone between the list and the look
-                    seen = os.lstat(path)
+                    seen = os.lstat(os.path.join(folder, name))
                     if stat.S_ISREG(seen.st_mode):
                         yield (
-                            path.relative_to(self._folder).as_posix(),
+                            f"{inside}/{name}" if inside else name,
                             FileStamp(seen.st_mtime_ns, seen.st_size, seen.st_ino),
                         )
 

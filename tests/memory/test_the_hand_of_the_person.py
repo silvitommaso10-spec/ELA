@@ -9,7 +9,7 @@ from datetime import timedelta
 
 import pytest
 
-from ela.memory import OUT_FOR, WAIT, Lasts, Memory, Source, Sure
+from ela.memory import OUT_FOR, WAIT, Lasts, Memory, Source, Sure, Use
 from ela.memory.written import block
 from tests.memory.support import GUSTI, NOON, World, line_of
 
@@ -25,7 +25,9 @@ def world(tmp_path) -> World:  # type: ignore[no-untyped-def]
 # A line and nothing else ---------------------------------------------------------------------
 
 
-@pytest.mark.parametrize("line", ["- Odia il coriandolo.", "Odia il coriandolo."])
+@pytest.mark.parametrize(
+    "line", ["- Odia il coriandolo.", "Odia il coriandolo.", "-Odia il coriandolo."]
+)
 def test_one_line_is_a_memory_the_person_said(world: World, line: str) -> None:
     before = world.version()
     world.add(line)
@@ -348,6 +350,16 @@ def test_wherever_a_phrase_is_broken_it_is_the_one_ela_knows(
         assert world.used() == {memory.phrase: memory}
         assert world.book.overview(NOON).strange == ()
         world.restart()
+
+
+def test_a_phrase_broken_before_a_dash_is_a_phrase_and_not_two(world: World) -> None:
+    """A dash right before a letter begins a point, and here it does not: ELA knows the phrase."""
+    memory = world.remember("Odia il finocchio -crudo o cotto.")[
+        "Odia il finocchio -crudo o cotto."
+    ]
+    world.change("finocchio -crudo", "finocchio\n-crudo")
+    assert world.used() == {memory.phrase: memory}
+    assert world.book.overview(NOON).strange == ()
 
 
 def test_a_broken_phrase_in_two_files_is_shown_where_it_is(world: World) -> None:
@@ -1036,3 +1048,48 @@ def test_a_block_of_nobody_that_is_in_two_files_loses_no_line(world: World) -> N
     assert "se ne usa uno solo" in shown.why
     for name, one in zip(("cibo.md", "mare.md"), lasts, strict=True):
         assert one in world.text(name)
+
+
+# What a memory is for, in its third line (ADR 0088 §8) --------------------------------------------
+
+
+def test_what_a_memory_is_for_is_the_person_s_to_write_and_to_take_away(world: World) -> None:
+    memory = world.remember("Mangia di tutto.")["Mangia di tutto."]
+    assert memory.use == Use()
+    world.change(f"  {memory.id}", f"  riempie «cibo» · sempre davanti · {memory.id}")
+    now = world.used()["Mangia di tutto."]
+    assert now.use == Use((), "cibo", True) and now.told == memory.told
+    world.remember("Ama il mare.")  # ELA writes the file again, and with it this line
+    assert f"\n  riempie «cibo» · sempre davanti · {memory.id}\n" in world.text()
+    world.change("riempie «cibo» · sempre davanti · ", "trovalo con: cena · sempre davanti · ")
+    assert world.used()["Mangia di tutto."].use == Use(("cena",), None, True)
+    world.restart()
+    assert world.used()["Mangia di tutto."].use == Use(("cena",), None, True)
+
+
+def test_a_window_of_before_does_not_take_away_what_a_memory_is_for(world: World) -> None:
+    """The third line it has is one ELA had written: it is not what the person says now."""
+    memory = world.remember("Mangia di tutto.")["Mangia di tutto."]
+    window = world.text()
+    world.change(f"  {memory.id}", f"  sempre davanti · {memory.id}")
+    world.look()
+    world.book.correct(memory.id, "Mangia quasi di tutto.", NOON)
+    world.save(f"{window}\n- Vive a Milano.\n")
+    used = world.used()
+    assert {*used} == {"Mangia quasi di tutto.", "Vive a Milano."}
+    assert used["Mangia quasi di tutto."].use == Use((), None, True)
+
+
+def test_a_correction_of_the_phrase_keeps_what_the_memory_is_for(world: World) -> None:
+    world.add("- Mangia di tutto.\n  trovalo con: cena · riempie «cibo» · sempre davanti")
+    memory = world.used()["Mangia di tutto."]
+    assert memory.use == Use(("cena",), "cibo", True)
+    world.change("Mangia di tutto.", "Mangia quasi di tutto.")
+    assert world.used()["Mangia quasi di tutto."].use == memory.use
+
+
+def test_a_secret_in_what_a_memory_fills_is_not_used(world: World) -> None:
+    """It is read like the phrase, the words and the quote: nobody says in which one it will be."""
+    world.add(f"- Ha una chiave.\n  riempie «{'ghp_' + 'a1' * 18}»")
+    assert world.used() == {}
+    assert len(world.book.overview(NOON).stopped) == 1

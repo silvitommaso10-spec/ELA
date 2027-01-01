@@ -1,4 +1,4 @@
-"""What ELA keeps beside the files, in ``.stato.json`` (M15.4 §1, ADR 0087 §1, §3).
+"""What ELA keeps beside the files, in ``.stato.json`` (M15.4 §1, ADR 0087 §1, §3, ADR 0088 §8).
 
 Ids, dates, numbers and prints: **no phrase**. A print answers one question — is this the phrase of
 before? — and only to who has the key of that memory, which is a memory's own and leaves the disk
@@ -17,27 +17,31 @@ from hashlib import sha256
 from string import ascii_lowercase, digits
 from typing import Any, Final
 
-from ela.memory.model import Told
-from ela.memory.written import told_line, words_line
+from ela.memory.model import Told, Use
+from ela.memory.written import told_line, use_line
 from ela.ports import IdGenerator
 
 __all__ = [
+    "FORMAT",
     "MEMORY_ID",
     "STATE",
     "TOPIC_ID",
     "Known",
     "Missing",
     "State",
+    "StateTooNew",
     "StateUnreadable",
     "Topic",
     "new_id",
     "print_of",
     "print_of_told",
-    "print_of_words",
+    "print_of_use",
     "seal_of",
 ]
 
 STATE: Final = ".stato.json"
+FORMAT: Final = 2
+"""What the state says of itself. One that says nothing is of the first block of M15.4, the 1."""
 MEMORY_ID: Final = 8
 TOPIC_ID: Final = 4
 _PRINT: Final = 16
@@ -46,6 +50,10 @@ _SIGNS: Final = digits + ascii_lowercase
 
 class StateUnreadable(Exception):
     """``.stato.json`` is not one ELA wrote: whose the folder is, nobody can say."""
+
+
+class StateTooNew(StateUnreadable):
+    """A later ELA wrote it: what it has that this one does not know, this one would throw away."""
 
 
 def seal_of(data: bytes) -> str:
@@ -64,8 +72,8 @@ def print_of_told(key: str, told: Told) -> str:
     return print_of(key, told_line(told))
 
 
-def print_of_words(key: str, words: Iterable[str]) -> str:
-    return print_of(key, words_line(words))
+def print_of_use(key: str, use: Use) -> str:
+    return print_of(key, use_line(use))
 
 
 def new_id(ids: IdGenerator, taken: Callable[[str], bool], length: int) -> str:
@@ -89,6 +97,9 @@ class Topic:
     file: str
     version: int
     seal: str
+    role: str | None = None
+    """Which of ELA's own topics it is, by the name its file was born with: a memory about tastes
+    goes in the file that was ``gusti.md``, whatever the person calls it. ``None`` for theirs."""
 
 
 @dataclass(frozen=True, slots=True)
@@ -144,6 +155,7 @@ class State:
     @property
     def data(self) -> bytes:
         written = {
+            "format": FORMAT,
             "ela": self.ela,
             "forgotten": sorted(self.forgotten),
             "known": {
@@ -164,7 +176,12 @@ class State:
                 for one, known in sorted(self.known.items())
             },
             "topics": {
-                one: {"file": topic.file, "version": topic.version, "seal": topic.seal}
+                one: {
+                    "file": topic.file,
+                    "version": topic.version,
+                    "seal": topic.seal,
+                    "role": topic.role,
+                }
                 for one, topic in sorted(self.topics.items())
             },
             "missing": {
@@ -179,14 +196,14 @@ class State:
         """What ELA wrote, and nothing that only looks like it."""
         try:
             read = _Fields(json.loads(data))
+            written = read.number("format") if "format" in read else 1
+            if written > FORMAT:
+                raise StateTooNew
             return cls(
                 ela=read.text("ela"),
                 forgotten=frozenset(read.texts("forgotten")),
                 known={one: _known(known) for one, known in read.fields("known")},
-                topics={
-                    one: Topic(topic.text("file"), topic.number("version"), topic.text("seal"))
-                    for one, topic in read.fields("topics")
-                },
+                topics={one: _topic(topic, written) for one, topic in read.fields("topics")},
                 missing={
                     one: Missing(
                         datetime.fromisoformat(missing.text("since")), missing.flag("asks")
@@ -196,6 +213,15 @@ class State:
             )
         except (ValueError, KeyError, TypeError, RecursionError) as wrong:
             raise StateUnreadable from wrong
+
+
+def _topic(read: _Fields, written: int) -> Topic:
+    return Topic(
+        file=read.text("file"),
+        version=read.number("version"),
+        seal=read.text("seal"),
+        role=read.text_or_none("role") if written > 1 else None,
+    )
 
 
 def _known(read: _Fields) -> Known:
@@ -210,7 +236,7 @@ def _known(read: _Fields) -> Known:
         under=read.texts("under"),
         by_file=read.flag("by_file"),
         read=read.flag("read"),
-        lost=None if read["lost"] is None else read.text("lost"),
+        lost=read.text_or_none("lost"),
         left={one: _is(int, version) for one, version in _is(dict, read["left"]).items()},
     )
 
@@ -223,6 +249,9 @@ class _Fields(dict[str, Any]):
 
     def text(self, name: str) -> str:
         return _is(str, self[name])
+
+    def text_or_none(self, name: str) -> str | None:
+        return None if self[name] is None else self.text(name)
 
     def number(self, name: str) -> int:
         return _is(int, self[name])

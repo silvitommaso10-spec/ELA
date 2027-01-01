@@ -198,7 +198,8 @@ togliere:
 
 - **«Altro»**, `altro.md`: un argomento con un nome fisso, che **non nasce con la cartella** e appare alla prima volta che serve. Un `altro.md` che la
   persona ha già fatto è lui.
-- **Lo stato ricorda quale argomento è un file**, anche quando la persona gli cambia nome: un ricordo sui gusti va nel file che era `gusti.md`.
+- **Lo stato ricorda quale argomento è un file**, anche quando la persona gli cambia nome: un ricordo sui gusti va nel file che era `gusti.md`. Un file
+  nell'archivio non è nessuno degli otto, perché lì non nasce niente.
 - **La terza riga** ha tre parti, tutte facoltative, in quest'ordine, e poi l'id:
 
 ```text
@@ -208,10 +209,11 @@ togliere:
   Una voce che la persona scrive e non è nell'elenco resta com'è, e vale come nessuna. «Sempre davanti» ELA non lo dà a più di otto. Per una riga senza le
   due parti nuove l'impronta è quella di prima.
 - **`.stato.json` dice il suo formato**, `2`. Guadagna la fonte di un ricordo, il segno di chi ha perso la citazione (§9), quale argomento è un file, e
-  quanti ricordi il codice ha fermato. **Uno senza formato è del blocco 1, e si legge com'è**, senza che nessuno lo tocchi. Uno con un formato più nuovo
-  non si apre, e ELA dice che l'ha scritto un'ELA più nuova.
-- **«-Gli piace il tè.» è un ricordo**: il trattino senza lo spazio vale quando dopo c'è una lettera. «-5 gradi» e un trattino da solo restano com'erano, e
-  una frase che la persona ha spezzato prima di un trattino si rimette insieme prima di guardare qui.
+  quanti ricordi il codice ha fermato. **Uno senza formato è del blocco 1, e si legge com'è**: quale argomento è un file lo dice il suo nome, o la sua
+  prima riga, e nessun ricordo risulta corretto. Uno con un formato più nuovo non si apre, e ELA dice che l'ha scritto un'ELA più nuova.
+- **«-Gli piace il tè.» è un ricordo**: il trattino senza lo spazio vale quando dopo c'è una lettera. «-5 gradi» e un trattino da solo restano
+  com'erano, e una frase che la persona ha spezzato prima di un trattino si rimette insieme prima di guardare qui. Se le righe di ELA passerebbero dalla
+  frase di sopra, che non ne ha, a quella sotto il trattino, non si indovina di chi sono: il blocco resta com'è, e ELA lo mostra.
 
 ### 9. «Dimentica» mentre ELA impara
 

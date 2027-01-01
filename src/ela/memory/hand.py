@@ -23,7 +23,7 @@ from typing import Final
 
 from ela.memory.forms import form_of_a_secret
 from ela.memory.index import terms
-from ela.memory.model import WAIT, Lasts, Memory, Source, Sure, Told
+from ela.memory.model import WAIT, Lasts, Memory, Source, Sure, Told, Use
 from ela.memory.state import (
     MEMORY_ID,
     TOPIC_ID,
@@ -34,7 +34,7 @@ from ela.memory.state import (
     new_id,
     print_of,
     print_of_told,
-    print_of_words,
+    print_of_use,
     seal_of,
 )
 from ela.memory.written import (
@@ -45,16 +45,18 @@ from ela.memory.written import (
     block,
     first_line,
     id_at_the_end,
+    points,
     read,
     told_line,
+    use_line,
     whole,
-    words_line,
 )
 from ela.ports import IdGenerator
 
 __all__ = [
     "ARCHIVE",
     "FIXED",
+    "ROLES",
     "Absent",
     "Correction",
     "Item",
@@ -86,6 +88,9 @@ FIXED: Final[Mapping[str, str]] = {
     "come-deve-comportarsi-ela.md": "Come deve comportarsi ELA",
 }
 """The topics every memory is born with. Their names are ELA's, and say nothing of anybody."""
+ROLES: Final[Mapping[str, str]] = {**FIXED, "altro.md": "Altro"}
+"""The topics that are ELA's own. The last is not there at a birth: it appears the first time a
+memory belongs to none of the others (ADR 0088 §8)."""
 MOST_AT_ONCE: Final = 3
 """More blocks than these taken away together may be a mistake: ELA asks. A choice, not a measure,
 and so is half of a file — **from two blocks**: one alone is a gesture, also where it was the only
@@ -231,7 +236,7 @@ class TopicSeen:
 
     @property
     def fixed(self) -> bool:
-        return self.file in FIXED
+        return self.file in ROLES
 
     @property
     def archived(self) -> bool:
@@ -306,18 +311,22 @@ def page_of(
         leaf = read(data.decode("utf-8-sig"))
     except UnicodeDecodeError:
         return Page(file, seal_of(data), None, ids_in(data))
-    parts = tuple(_looked_at(_on_one_line(one, had), has_a_key) for one in leaf.parts)
+    parts = tuple(
+        _looked_at(one, has_a_key) for part in leaf.parts for one in _on_one_line(part, had)
+    )
     return Page(file, seal_of(data), parts, ids_in(data))
 
 
 def _on_one_line(
     part: Head | Gap | Strange | Entry, had: Callable[[Entry], bool]
-) -> Head | Gap | Strange | Entry:
+) -> Iterable[Head | Gap | Strange | Entry]:
     """**A phrase an editor has broken is the one its memory had**, as if it were on one line: what
-    ELA has no print of may be a note, or a correction still to be put right, and is not guessed."""
+    ELA has no print of may be a note, or a correction still to be put right, and is not guessed.
+    Then, and not before, a dash without its space begins a point."""
     if not isinstance(part, Strange):
-        return part
-    return next((one for one in whole(part) if had(one)), part)
+        return (part,)
+    was = next((one for one in whole(part) if had(one)), None)
+    return points(part) if was is None else (was,)
 
 
 def _looked_at(
@@ -328,7 +337,8 @@ def _looked_at(
     told = part.told
     fields = (
         part.phrase,
-        ", ".join(part.words or ()),
+        ", ".join(part.use.words if part.use else ()),
+        (part.use.fills or "") if part.use else "",
         (told.quote or told.where or "") if told else "",
     )
     for one in fields:
@@ -351,9 +361,9 @@ def named_by(memory: Memory, topics: Iterable[TopicSeen]) -> tuple[str, ...]:
 def _names_of_the_person(topic: TopicSeen) -> Iterator[str]:
     base = PurePosixPath(topic.file)
     of_ela = base.stem.startswith(f"{_NEUTRAL}{topic.id}")
-    if base.name not in FIXED and not of_ela:
+    if base.name not in ROLES and not of_ela:
         yield base.stem
-    if topic.name not in (*FIXED.values(), _unnamed(topic.id), base.stem):
+    if topic.name not in (*ROLES.values(), _unnamed(topic.id), base.stem):
         yield topic.name
 
 
@@ -670,7 +680,7 @@ class _Settling:
         if before is not None and before.head is not None:
             return before.head.name, parts
         stem = "".join(one if one.isprintable() else " " for one in base.stem).strip()
-        return FIXED.get(base.name, stem or _unnamed(topic)), parts
+        return ROLES.get(base.name, stem or _unnamed(topic)), parts
 
     def _files(self) -> Iterator[str]:
         return (one.file for one in self.sheets.values())
@@ -739,8 +749,8 @@ class _Settling:
         lines = set()
         if mine.told not in (None, used.told):
             lines.add(print_of_told(key, mine.told))
-        if mine.words not in (None, used.words):
-            lines.add(print_of_words(key, mine.words))
+        if mine.use not in (None, used.use):
+            lines.add(print_of_use(key, mine.use))
         return not lines <= {*under}
 
     def _is_moving(self, slot: _Slot, own: _Slot) -> bool:
@@ -786,25 +796,25 @@ class _Settling:
         self.owned[identifier] = slot
         printed = print_of(known.key, entry.phrase)
         before = self.last.get(identifier)
-        told, words = entry.told, entry.words
+        told, use = entry.told, entry.use
         not_now = slot.sheet.stale or not slot.sheet.touched
         old = known.under if not_now else ()
         half = entry.id is None and not entry.raw.endswith("\n")
         if before is not None:
             if half:
-                told, words = self._without_a_cut_line(slot, known, before)
+                told, use = self._without_a_cut_line(slot, known, before)
             if told is None or print_of_told(known.key, told) in old:
                 told = before.told
-            if words is None or print_of_words(known.key, words) in old:
-                words = before.words
+            if use is None or print_of_use(known.key, use) in old:
+                use = before.use
         elif told is not None and (half or print_of_told(known.key, told) in old):
             told = self._not_the_last(told, known)
-        words = words or ()
+        use = use or Use()
         if printed == known.phrase:
-            slot.memory = Memory.of(identifier, entry.phrase, told or self._untold(known), words)
+            slot.memory = Memory.of(identifier, entry.phrase, told or self._untold(known), use)
         elif printed in known.before and (not_now or printed == known.lost):
             if before is not None and print_of(known.key, before.phrase) == known.phrase:
-                slot.memory = Memory.of(identifier, before.phrase, told or before.told, words)
+                slot.memory = Memory.of(identifier, before.phrase, told or before.told, use)
             else:
                 slot.why, slot.lost = _LOST, identifier
                 self.known[identifier] = replace(known, topic=slot.sheet.topic, lost=printed)
@@ -815,29 +825,29 @@ class _Settling:
             if was is None and told is not None and print_of_told(known.key, told) == known.told:
                 was = told
             told = self._rephrased(told or self._untold(known), was)
-            slot.memory = Memory.of(identifier, entry.phrase, told, words)
+            slot.memory = Memory.of(identifier, entry.phrase, told, use)
 
     @staticmethod
     def _without_a_cut_line(
         slot: _Slot, known: Known, before: Memory
-    ) -> tuple[Told | None, tuple[str, ...] | None]:
+    ) -> tuple[Told | None, Use | None]:
         """What there is under a phrase **where the file ends there, with neither an end of line nor
         the id**: an editor may still be writing it. The last line is not a correction if it is the
         beginning of the one the memory has; if it is not, it is what the person says. **In an older
         save a second line may be the beginning of one of before**, of which ELA has only the print:
         a line it can read may lack only that it is delicate, and the print says whether it did."""
         assert slot.entry is not None  # who calls has read it
-        told, words = slot.entry.told, slot.entry.words
-        if words is not None:
-            if words_line(before.words).startswith(words_line(words)):
-                words = None
+        told, use = slot.entry.told, slot.entry.use
+        if use is not None:
+            if use_line(before.use).startswith(use_line(use)):
+                use = None
         elif told is not None:
             if told_line(before.told).startswith(told_line(told)):
                 told = None
             elif slot.sheet.stale:
                 whole = print_of_told(known.key, replace(told, delicate=True))
                 told = None if whole in known.under else told
-        return told, words
+        return told, use
 
     def _not_the_last(self, told: Told, known: Known) -> Told:
         """A second line of before, or of a block that may be half written, when ELA has not the
@@ -881,7 +891,7 @@ class _Settling:
         told = entry.told or before or Told.today(self.today)
         if before is not None:
             told = self._rephrased(told, before)
-        slot.memory = Memory.of(identifier, entry.phrase, told, entry.words or ())
+        slot.memory = Memory.of(identifier, entry.phrase, told, entry.use or Use())
         self.owned[identifier] = slot
         self.known[identifier] = Known(
             topic=slot.sheet.topic,
@@ -1044,13 +1054,15 @@ class _Settling:
             if self.writes and (sheet.touched or sheet.dirty or changed or sheet.seal is None):
                 data = sheet.text(sheet.next).encode(errors="surrogatepass")
                 writes.append(Write(sheet.file, data, sheet.seal))
-                topics[sheet.topic] = Topic(sheet.file, sheet.next, seal_of(data))
+                role = known.role if known is not None else None
+                topics[sheet.topic] = Topic(sheet.file, sheet.next, seal_of(data), role)
             elif known is not None:
                 topics[sheet.topic] = replace(known, file=sheet.file)
         for identifier, slot in self.owned.items():
             self._record(identifier, slot, topics)
         gone = {one.topic for one in self.known.values()} - set(topics)
         topics |= {one: self.state.topics[one] for one in gone if one in self.state.topics}
+        topics = self._with_roles(topics)
         state = replace(self.state, known=self.known, topics=topics, missing=self.missing)
         return Settled(
             writes=tuple(writes),
@@ -1071,6 +1083,36 @@ class _Settling:
             ),
         )
 
+    def _with_roles(self, topics: Mapping[str, Topic]) -> dict[str, Topic]:
+        """Which file is each of ELA's own topics: the one it was, or else the one with its name,
+        or the one that says it in its first line — a state of the first block does not say which.
+        One file each, and none in the archive, where nothing is born. A file that is not there
+        now is still the one it was, until another is."""
+        here = sorted(
+            (one for one in self.sheets.values() if one.topic in topics and not one.archived),
+            key=lambda one: one.file,
+        )
+        mine: dict[str, str] = {}
+        by_name = {name: role for role, name in ROLES.items()}
+        for role_of in (
+            lambda one: topics[one.topic].role,
+            lambda one: one.file if one.file in ROLES else None,
+            lambda one: by_name.get(one.name),
+        ):
+            for sheet in here:
+                role = role_of(sheet)
+                if role is not None and sheet.topic not in mine and role not in mine.values():
+                    mine[sheet.topic] = role
+        away = {
+            topic: one.role
+            for topic, one in topics.items()
+            if topic not in self.sheets and one.role not in mine.values()
+        }
+        return {
+            topic: replace(one, role=mine.get(topic, away.get(topic)))
+            for topic, one in topics.items()
+        }
+
     def _record(self, identifier: str, slot: _Slot, topics: Mapping[str, Topic]) -> None:
         """What the state keeps of a memory: where it is, since when, and the prints."""
         known, memory = self.known[identifier], slot.memory
@@ -1085,7 +1127,7 @@ class _Settling:
             left[known.topic] = topics[known.topic].version
         since = slot.since if slot.since is not None else slot.sheet.had if moved else known.since
         told = print_of_told(known.key, memory.told)
-        under = (*known.under, told, print_of_words(known.key, memory.words))
+        under = (*known.under, told, print_of_use(known.key, memory.use))
         self.known[identifier] = replace(
             known,
             topic=topic,
@@ -1110,11 +1152,11 @@ class _Settling:
             yield Item(slot.memory, sheet.topic, sheet.name, sheet.file, known.by_file, known.born)
 
     def _topics_seen(self) -> Iterator[TopicSeen]:
-        order = list(FIXED)
+        order = list(ROLES)
         for sheet in sorted(
             self.sheets.values(),
             key=lambda one: (
-                order.index(one.file) if one.file in FIXED else len(order),
+                order.index(one.file) if one.file in ROLES else len(order),
                 one.name.casefold(),
                 one.file,
             ),

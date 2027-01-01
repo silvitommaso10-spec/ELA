@@ -46,7 +46,7 @@ from ela.domain import (
 from ela.infrastructure.machine.fences.looks import has_a_key
 from ela.memory import FIXED, Lasts, Memory, Source, Sure, form_of_a_secret
 from ela.memory.index import Index, terms
-from ela.memory.model import Told
+from ela.memory.model import Told, Use
 from ela.memory.written import MOST_WORDS, is_a_phrase, told_line
 from ela.providers.anthropic import AnthropicSettings, anthropic_provider, estimate_cost
 from ela.providers.anthropic.models import Model, model_for_hint
@@ -1357,7 +1357,7 @@ def index_of(texts: Texts, words: Mapping[int, tuple[str, ...]]) -> Index:
                 f"{at}",
                 one.phrase,
                 told,
-                (*(of_the_twenty[at] if one.words is None else one.words), one.quote),
+                Use((*(of_the_twenty[at] if one.words is None else one.words), one.quote)),
             )
             for at, one in enumerate(texts.in_use, 1)
         }

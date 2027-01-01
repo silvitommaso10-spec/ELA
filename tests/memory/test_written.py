@@ -8,8 +8,18 @@ import pytest
 from hypothesis import HealthCheck, given, settings
 from hypothesis import strategies as st
 
-from ela.memory import Lasts, Memory, Source, Sure
-from ela.memory.written import MOST_WORDS, PHRASE_MOST, Entry, Strange, block, is_a_phrase, read
+from ela.memory import Lasts, Memory, Source, Sure, Use
+from ela.memory.written import (
+    MOST_WORDS,
+    PHRASE_MOST,
+    Entry,
+    Strange,
+    block,
+    is_a_phrase,
+    points,
+    read,
+    use_line,
+)
 
 GUSTI = """# Gusti e ciò che non sopporta · g4f1 · 41
 
@@ -29,7 +39,7 @@ CORIANDER = Memory(
     quote="non mettermi mai il coriandolo",
     lasts=Lasts.UNTIL_IT_CHANGES,
     sure=Sure.KNOWN,
-    words=("cena", "cucina", "ristorante", "erba"),
+    use=Use(("cena", "cucina", "ristorante", "erba")),
 )
 FLIGHT = Memory(
     id="b3x8q1zd",
@@ -39,7 +49,7 @@ FLIGHT = Memory(
     where="mail.example.com",
     lasts=date(2027, 3, 4),
     sure=Sure.UNRELIABLE,
-    words=("aereo", "viaggio", "partenza"),
+    use=Use(("aereo", "viaggio", "partenza")),
 )
 
 
@@ -69,6 +79,8 @@ _words = st.text(
     max_size=20,
 )
 """Letters, digits and signs, but for the four letters nobody sees."""
+_word = _words.filter(lambda one: not {*one} & {",", "·"})
+"""One that can stand in the third line, where a comma and a point in the middle divide."""
 
 
 # ``too_slow`` adds up the seconds it takes to make the first examples, and over one it fails: they
@@ -81,9 +93,15 @@ _words = st.text(
     lasts=st.sampled_from(Lasts) | st.dates(),
     sure=st.sampled_from(Sure),
     day=st.dates(),
+    use=st.builds(
+        Use,
+        words=st.lists(_word, max_size=MOST_WORDS).map(tuple),
+        fills=st.none() | st.lists(_word, min_size=1, max_size=3).map(" ".join),
+        always=st.booleans(),
+    ),
 )
 def test_what_ela_writes_is_what_ela_reads(  # type: ignore[no-untyped-def]
-    phrase, quote, delicate, lasts, sure, day
+    phrase, quote, delicate, lasts, sure, day, use
 ) -> None:
     memory = Memory(
         id="r7k2m9qa",
@@ -94,6 +112,7 @@ def test_what_ela_writes_is_what_ela_reads(  # type: ignore[no-untyped-def]
         lasts=lasts,
         sure=sure,
         delicate=delicate,
+        use=use,
     )
     (entry,) = (one for one in read(block(memory)).parts if not isinstance(one, Strange))
     assert isinstance(entry, Entry)
@@ -234,7 +253,7 @@ def test_the_lines_under_a_phrase_are_the_ones_with_a_space_before(before: str) 
 def test_eight_words_to_find_it_and_not_nine() -> None:
     words = [f"parola{one}" for one in range(MOST_WORDS)]
     (entry,) = read(f"- Una frase.\n  trovalo con: {', '.join(words)}\n").parts
-    assert isinstance(entry, Entry) and entry.words == tuple(words)
+    assert isinstance(entry, Entry) and entry.use == Use(tuple(words))
     (strange,) = read(f"- Una frase.\n  trovalo con: {', '.join((*words, 'una'))}\n").parts
     assert isinstance(strange, Strange)
 
@@ -257,3 +276,133 @@ def test_a_sign_nobody_sees_is_said(sign: str) -> None:
 @pytest.mark.parametrize("sign", ["\u0350", "\u1161", "\u17b6", "\u1810", "\ufe10", "\uffa1"])
 def test_the_signs_beside_them_are_seen(sign: str) -> None:
     assert is_a_phrase(f"Una{sign} frase.")
+
+
+# The third line, and what it has besides the words (ADR 0088 §8) ----------------------------------
+
+WORDS = ("cena", "erba")
+
+
+@pytest.mark.parametrize(
+    ("line", "use"),
+    [
+        ("r7k2m9qa", None),
+        ("trovalo con: cena, erba", Use(WORDS)),
+        ("trovalo con: cena, erba · riempie «cibo»", Use(WORDS, "cibo")),
+        ("trovalo con: cena, erba · sempre davanti", Use(WORDS, None, True)),
+        ("trovalo con: cena, erba · riempie «cibo» · sempre davanti", Use(WORDS, "cibo", True)),
+        ("riempie «cibo»", Use((), "cibo")),
+        ("riempie «come si chiama» · sempre davanti", Use((), "come si chiama", True)),
+        ("sempre davanti", Use((), None, True)),
+    ],
+)
+def test_the_third_line_has_what_it_is_for_and_any_of_it_may_be_missing(
+    line: str, use: Use | None
+) -> None:
+    """Written by the person too, without the id; and read, it is written the same."""
+    above = f"- Una frase.\n{SAID}"
+    for third, identifier in ((f"{line} · r7k2m9qa", "r7k2m9qa"), (line, None)):
+        if use is None:
+            third, identifier = line, line
+        (entry,) = read(f"{above}  {third}\n").parts
+        assert isinstance(entry, Entry), third
+        assert (entry.use or Use(), entry.id) == (use or Use(), identifier)
+        if identifier:
+            assert entry.memory is not None
+            assert block(entry.memory) == f"{above}  {third}\n"
+
+
+@pytest.mark.parametrize(
+    "line",
+    [
+        "sempre davanti · riempie «cibo»",  # the order is one
+        "riempie «cibo» · trovalo con: cena",
+        "riempie cibo",
+        "riempie «»",
+        "trovalo con: cena · riempie",  # a line an editor is still writing
+        "trovalo con: cena · sempre",
+        "trovalo con: cena ·",
+        "sempre davantir7k2m9qa",
+        "davanti",
+    ],
+)
+def test_a_third_line_that_is_another_one_is_kept_and_shown(line: str) -> None:
+    (strange,) = read(f"- Una frase.\n{SAID}  {line}\n").parts
+    assert isinstance(strange, Strange)
+    assert strange.raw.endswith(f"  {line}\n")
+
+
+def test_with_words_alone_the_third_line_is_the_one_of_before() -> None:
+    """Its print is in the state of the first block: another line would be a correction nobody
+    made, of every memory at once."""
+    assert use_line(Use(WORDS)) == "trovalo con: cena, erba"
+    assert use_line(Use()) == "trovalo con: "
+
+
+# A dash without its space (ADR 0088 §8) -----------------------------------------------------------
+
+
+def _pointed(text: str) -> list[Entry | Strange]:
+    """What a page has where no phrase was known to be broken."""
+    parts = read(text).parts
+    return [
+        one
+        for part in parts
+        for one in (points(part) if isinstance(part, Strange) else (part,))
+        if isinstance(one, Entry | Strange)
+    ]
+
+
+@pytest.mark.parametrize(
+    "phrase", ["Gli piace il tè.", "è allergico alle noci", "Øystein è suo zio"]
+)
+def test_a_dash_right_before_a_letter_is_a_point(phrase: str) -> None:
+    assert _pointed(f"-{phrase}\n") == [Entry(f"-{phrase}\n", 1, phrase)]
+
+
+@pytest.mark.parametrize(
+    "line",
+    ["-5 gradi", "-", "--", "-> di là", "-- un inciso", "-_nota_", "-«Una frase.»", "  -Una."],
+)
+def test_a_dash_before_anything_else_is_what_it_was(line: str) -> None:
+    (strange,) = _pointed(f"{line}\n")
+    assert isinstance(strange, Strange) and strange.raw == f"{line}\n"
+    assert [strange] == list(read(f"{line}\n").parts)
+
+
+def test_a_list_written_in_a_hurry_is_a_list() -> None:
+    listed = _pointed("-Gli piace il tè.\n- Odia il caffè.\n-Ha un gatto.\n")
+    assert [(type(one), one.line) for one in listed] == [(Entry, 1), (Entry, 2), (Entry, 3)]
+    assert [one.phrase for one in listed if isinstance(one, Entry)] == [
+        "Gli piace il tè.",
+        "Odia il caffè.",
+        "Ha un gatto.",
+    ]
+
+
+def test_what_is_before_such_a_point_is_shown_as_before_any() -> None:
+    above, point = _pointed("Un titolo\n-Una frase.\n")
+    assert isinstance(above, Strange) and (above.raw, above.line) == ("Un titolo\n", 1)
+    assert isinstance(point, Entry) and (point.phrase, point.line) == ("Una frase.", 2)
+
+
+@pytest.mark.parametrize("under", [f"{SAID}{FOUND}", SAID, f"{SAID}  trovalo con: cena\n"])
+def test_the_lines_of_ela_do_not_pass_to_a_dash_without_its_space(under: str) -> None:
+    """A phrase an editor broke before a dash, and that ELA has not the print of: whose the lines
+    are nobody can say, and the block is shown as it is."""
+    block_ = f"- Odia il finocchio\n-senza sale.\n{under}"
+    (strange,) = _pointed(block_)
+    assert isinstance(strange, Strange) and strange.raw == block_
+
+
+def test_a_block_with_its_own_lines_is_a_point_with_them() -> None:
+    """Above, one with its lines; or nothing at all above: there is no doubt whose they are."""
+    both = _pointed(f"- Odia il finocchio.\n{SAID}{FOUND}-Ama il mare.\n{SAID}  b3x8q1zd\n")
+    assert [one.id for one in both if isinstance(one, Entry)] == ["8p02demw", "b3x8q1zd"]
+    (alone,) = _pointed(f"-Ama il mare.\n{SAID}  b3x8q1zd\n")
+    assert isinstance(alone, Entry) and alone.id == "b3x8q1zd"
+
+
+def test_a_dash_in_a_block_of_code_is_code() -> None:
+    (code,) = _pointed("```\n-Non è una frase.\n```\n")
+    assert isinstance(code, Strange) and "codice" in code.why

@@ -112,6 +112,7 @@ STANDS: Final = MappingProxyType(
         Standing.GONE: "La cartella della memoria non c'è più",
         Standing.ANOTHER_S: "Questa è la memoria di un'altra ELA",
         Standing.UNREADABLE: "ELA non riesce a leggere la memoria",
+        Standing.NEWER: "Questa memoria è di un'ELA più nuova",
         Standing.STUCK: "ELA non riesce ad aprire la memoria adesso",
         Standing.BROKEN: "ELA ha un errore suo, e non riesce ad aprire la memoria",
     }

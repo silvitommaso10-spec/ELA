@@ -41,12 +41,13 @@ from ela.memory.hand import (
     settle,
 )
 from ela.memory.index import Index
-from ela.memory.model import OUT_FOR, Memory, MemoryRefused, Refusal, Told
+from ela.memory.model import OUT_FOR, Memory, MemoryRefused, Refusal, Told, Use
 from ela.memory.state import (
     STATE,
     TOPIC_ID,
     Known,
     State,
+    StateTooNew,
     StateUnreadable,
     Topic,
     new_id,
@@ -208,7 +209,7 @@ def born(files: MemoryFiles, ela_id: str, *, ids: IdGenerator) -> None:
         topic = new_id(ids, topics.__contains__, TOPIC_ID)
         data = first_line(name, topic, 1).encode()
         if files.put(file, data):
-            topics[topic] = Topic(file, 1, seal_of(data))
+            topics[topic] = Topic(file, 1, seal_of(data), role=file)
     if not files.put(STATE, State(ela_id, topics=topics).data):
         _state_of(files, ela_id)
 
@@ -218,6 +219,8 @@ def _state_of(files: MemoryFiles, ela_id: str) -> State:
     data = files.read(STATE)
     try:
         state = State.of(data or b"")
+    except StateTooNew as wrong:
+        raise MemoryRefused(Refusal.NEWER_STATE) from wrong
     except StateUnreadable as wrong:
         raise MemoryRefused(Refusal.UNREADABLE_STATE) from wrong
     if state.ela != ela_id:
@@ -582,6 +585,8 @@ class Book:
             return
         try:
             theirs = State.of(data or b"")
+        except StateTooNew as wrong:
+            raise MemoryRefused(Refusal.NEWER_STATE) from wrong
         except StateUnreadable:
             theirs = ours
         if theirs.ela != ours.ela:
@@ -872,7 +877,7 @@ class Book:
             for one in page.parts or ():
                 if isinstance(one, Entry) and print_of(known.key, one.phrase) == known.lost:
                     told = one.told or Told.today(known.born)
-                    return Memory.of(identifier, one.phrase, told, one.words or ())
+                    return Memory.of(identifier, one.phrase, told, one.use or Use())
         raise MemoryRefused(Refusal.UNKNOWN)
 
 

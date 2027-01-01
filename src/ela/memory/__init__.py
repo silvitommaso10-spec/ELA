@@ -17,6 +17,7 @@ from ela.memory.model import (
     Refusal,
     Source,
     Sure,
+    Use,
 )
 from ela.memory.room import MemoryRoom, Standing
 
@@ -42,6 +43,7 @@ __all__ = [
     "Standing",
     "Sure",
     "TopicSeen",
+    "Use",
     "born",
     "form_of_a_secret",
     "seen_of",

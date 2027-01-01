@@ -17,6 +17,7 @@ __all__ = [
     "Source",
     "Sure",
     "Told",
+    "Use",
 ]
 
 WAIT: Final = timedelta(minutes=10)
@@ -67,6 +68,18 @@ class Told:
 
 
 @dataclass(frozen=True, slots=True)
+class Use:
+    """The third line of a block: how a memory is found, and what it is for (ADR 0088 §8)."""
+
+    words: tuple[str, ...] = ()
+    fills: str | None = None
+    """The thing ELA wants to know that it answers, as it is written there: one that ELA does not
+    know stays as it is, and is worth nothing."""
+    always: bool = False
+    """Whether ELA has it in front of it whatever it does."""
+
+
+@dataclass(frozen=True, slots=True)
 class Memory:
     """One phrase that ELA remembers, with what §21 of the spec asks to know of it."""
 
@@ -79,10 +92,10 @@ class Memory:
     quote: str | None = None
     where: str | None = None
     delicate: bool = False
-    words: tuple[str, ...] = ()
+    use: Use = Use()
 
     @classmethod
-    def of(cls, identifier: str, phrase: str, told: Told, words: tuple[str, ...]) -> Memory:
+    def of(cls, identifier: str, phrase: str, told: Told, use: Use) -> Memory:
         return cls(
             id=identifier,
             phrase=phrase,
@@ -93,8 +106,12 @@ class Memory:
             quote=told.quote,
             where=told.where,
             delicate=told.delicate,
-            words=words,
+            use=use,
         )
+
+    @property
+    def words(self) -> tuple[str, ...]:
+        return self.use.words
 
     @property
     def told(self) -> Told:
@@ -115,7 +132,7 @@ class Memory:
     def said_now(self, phrase: str, today: date) -> Memory:
         """The same memory, with a phrase the person says now."""
         told = replace(Told.today(today), lasts=self.lasts)
-        return Memory.of(self.id, phrase, told, self.words)
+        return Memory.of(self.id, phrase, told, self.use)
 
 
 class Refusal(StrEnum):
@@ -125,6 +142,7 @@ class Refusal(StrEnum):
     FOLDER_GONE = "FOLDER_GONE"
     ANOTHER_S_FOLDER = "ANOTHER_S_FOLDER"
     UNREADABLE_STATE = "UNREADABLE_STATE"
+    NEWER_STATE = "NEWER_STATE"
     NOT_EMPTY = "NOT_EMPTY"
     STILL_THERE = "STILL_THERE"
     NOT_SHOWN = "NOT_SHOWN"
@@ -146,6 +164,8 @@ _WHY: Final = {
     Refusal.ANOTHER_S_FOLDER: "questa cartella è la memoria di un'altra ELA, e questa non la apre",
     Refusal.UNREADABLE_STATE: "non riesco a leggere .stato.json, che dice di chi è la cartella e "
     "che cosa è dimenticato: rimettilo com'era, oppure sposta altrove la cartella e ricomincia",
+    Refusal.NEWER_STATE: "questa memoria l'ha scritta un'ELA più nuova di questa, che non sa "
+    "che cosa c'è di nuovo e non la tocca: aggiorna ELA, e si riapre",
     Refusal.NOT_EMPTY: "nel posto della memoria c'è già una cartella con qualcosa dentro",
     Refusal.STILL_THERE: "la memoria c'è: si ricomincia solo se la cartella non c'è più",
     Refusal.NOT_SHOWN: "non sono riuscita ad aprire la cartella",

@@ -1,4 +1,4 @@
-"""How a memory is written in a file, and read again (M15.4 §1, ADR 0087 §2).
+"""How a memory is written in a file, and read again (M15.4 §1, ADR 0087 §2, ADR 0088 §8).
 
 A file is a row of parts, and its text is the parts one after the other: **what ELA does not
 understand is a part like the others**, kept to the byte, shown with its reason and never used. What
@@ -13,13 +13,13 @@ from __future__ import annotations
 import codecs
 import re
 import unicodedata
-from collections.abc import Iterable, Iterator
+from collections.abc import Iterator
 from dataclasses import dataclass, replace
 from datetime import date
 from itertools import pairwise, product
 from typing import Final
 
-from ela.memory.model import Lasts, Memory, Source, Sure, Told
+from ela.memory.model import Lasts, Memory, Source, Sure, Told, Use
 
 __all__ = [
     "MOST_WORDS",
@@ -34,10 +34,11 @@ __all__ = [
     "first_line",
     "id_at_the_end",
     "is_a_phrase",
+    "points",
     "read",
     "told_line",
+    "use_line",
     "whole",
-    "words_line",
 ]
 
 PHRASE_MOST: Final = 240
@@ -58,10 +59,16 @@ _HEAD: Final = re.compile(
 )
 _SAID: Final = re.compile(rf"detto da te il (?P<day>{_DATE})(?:: «(?P<quote>.+)»)?{_END}")
 _READ: Final = re.compile(rf"letto il (?P<day>{_DATE}) su (?P<where>.+){_END}")
-_FIND: Final = re.compile(rf"trovalo con: (?P<words>[^·]+?)(?: · (?P<id>{_ID}))?")
-_ONLY_ID: Final = re.compile(_ID)
+_USE: Final = re.compile(
+    rf"(?:trovalo con: (?P<words>[^·]+?)(?: · |$))?(?:riempie «(?P<fills>[^·]+)»(?: · |$))?"
+    rf"(?:(?P<always>sempre davanti)(?: · |$))?(?P<id>{_ID})?"
+)
+"""The third line: what it has is in this order, and any of it may not be there."""
 _MARKS: Final = ("#", ">", "|", "*", "+", "-", "=", "`", "~", "<")
 """How a line of a page begins when it is not a sentence: a title, a quote, a table, a rule."""
+_TIGHT: Final = re.compile(r"-[^\W\d_]")
+"""A dash with a letter right after it: who writes in a hurry leaves the space out. With a digit it
+may be a number below zero."""
 _FENCE: Final = "```"
 _BLANK: Final = frozenset(
     map(
@@ -128,7 +135,7 @@ class Entry:
     line: int
     phrase: str
     told: Told | None = None
-    words: tuple[str, ...] | None = None
+    use: Use | None = None
     id: str | None = None
 
     @property
@@ -136,7 +143,7 @@ class Entry:
         """The memory, when nothing of it is missing."""
         if self.id is None or self.told is None:
             return None
-        return Memory.of(self.id, self.phrase, self.told, self.words or ())
+        return Memory.of(self.id, self.phrase, self.told, self.use or Use())
 
 
 type Part = Head | Gap | Strange | Entry
@@ -212,9 +219,13 @@ def _lines(text: str) -> list[str]:
     return re.findall(r"[^\n]*\n|[^\n]+\Z", text)
 
 
-def _paragraph(lines: list[str], line: int) -> Iterator[Entry | Strange]:
+def _paragraph(lines: list[str], line: int, *, tight: bool = False) -> Iterator[Entry | Strange]:
     """Lines with none empty between them: the points of a list, and what is before the first."""
-    starts = [at for at, one in enumerate(lines) if one.startswith("- ") or one.strip() == "-"]
+    starts = [
+        at
+        for at, one in enumerate(lines)
+        if one.startswith("- ") or one.strip() == "-" or (tight and _TIGHT.match(one))
+    ]
     first = starts[0] if starts else len(lines)
     if first:
         raw = "".join(lines[:first])
@@ -262,6 +273,28 @@ def _point(lines: list[str], line: int) -> Entry | Strange:
     if isinstance(found, str):
         return Strange(raw, line, found)
     return Entry(raw, line, entry.phrase, told, *found)
+
+
+def points(part: Strange) -> tuple[Entry | Strange, ...]:
+    """What a block is, where a dash without its space begins a point too. **Only after**
+    :func:`whole`: a phrase an editor has broken before a dash is a phrase. And where the lines ELA
+    wrote would pass from the point above, which has none, to one of these, nobody can say which of
+    the two was the memory: the block stays as it is."""
+    lines = _lines(part.raw)
+    if part.why == _CODE or not any(map(_TIGHT.match, lines)):
+        return (part,)
+    found = tuple(_paragraph(lines, part.line, tight=True))
+    for above, below in pairwise(found):
+        taken = _has_ela_s_lines(below) and not _has_ela_s_lines(above)
+        if taken and _TIGHT.match(below.raw) and above.raw.startswith("-"):
+            return (part,)
+    return found
+
+
+def _has_ela_s_lines(part: Entry | Strange) -> bool:
+    if isinstance(part, Entry):
+        return part.told is not None or part.use is not None
+    return id_at_the_end(part.raw) is not None
 
 
 def whole(broken: Strange) -> Iterator[Entry]:
@@ -314,15 +347,16 @@ def _told(line: str) -> Told | str | None:
     )
 
 
-def _found(line: str) -> tuple[tuple[str, ...], str | None] | str:
-    """The third line: the words to find it with, and its id; a reason when it is neither."""
-    if _ONLY_ID.fullmatch(line):
-        return (), line
-    match = _FIND.fullmatch(line)
+def _found(line: str) -> tuple[Use, str | None] | str:
+    """The third line: how the memory is found and what it is for, and its id; a reason when it is
+    another line."""
+    match = _USE.fullmatch(line)
     if match is None:
         return _NOT_ONE_LINE
-    words = tuple(one.strip() for one in match["words"].split(",") if one.strip())
-    return (words, match["id"]) if len(words) <= MOST_WORDS else _WORDS
+    words = tuple(one.strip() for one in (match["words"] or "").split(",") if one.strip())
+    if len(words) > MOST_WORDS:
+        return _WORDS
+    return Use(words, match["fills"], match["always"] is not None), match["id"]
 
 
 # Writing ----------------------------------------------------------------------------------------
@@ -339,16 +373,30 @@ def told_line(told: Told) -> str:
     return " · ".join((where, lasts, told.sure, *(("delicato",) if told.delicate else ())))
 
 
-def words_line(words: Iterable[str]) -> str:
-    """The third line of a block, without the id it ends with."""
-    return f"trovalo con: {', '.join(words)}"
+def use_line(use: Use) -> str:
+    """The third line of a block, without the id it ends with. **With words alone it is the one of
+    the first block of M15.4**: a print of it made then is a print of it now."""
+    return " · ".join((f"trovalo con: {', '.join(use.words)}", *_besides_the_words(use)))
+
+
+def _besides_the_words(use: Use) -> Iterator[str]:
+    if use.fills is not None:
+        yield f"riempie «{use.fills}»"
+    if use.always:
+        yield "sempre davanti"
 
 
 def block(memory: Memory, ending: str = "\n") -> str:
     """A memory as ELA writes it: the phrase, where it comes from, how it is found."""
-    find = f"{words_line(memory.words)} · " if memory.words else ""
+    use = memory.use
+    third = (use_line(use),) if use.words else tuple(_besides_the_words(use))
     return ending.join(
-        (f"- {memory.phrase}", f"  {told_line(memory.told)}", f"  {find}{memory.id}", "")
+        (
+            f"- {memory.phrase}",
+            f"  {told_line(memory.told)}",
+            f"  {' · '.join((*third, memory.id))}",
+            "",
+        )
     )
 
 

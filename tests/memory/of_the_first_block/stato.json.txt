@@ -1,0 +1,276 @@
+{
+ "ela": "11111111-1111-4111-8111-111111111111",
+ "forgotten": [
+  "vwk2m4dt"
+ ],
+ "known": {
+  "02kw6s34": {
+   "topic": "p7dr",
+   "since": 1,
+   "key": "00000000000040008000000000000013",  # pragma: allowlist secret
+   "phrase": "a860242c3c7341f4",  # pragma: allowlist secret
+   "told": "baf34aa5e5025b6c",  # pragma: allowlist secret
+   "born": "2027-01-01",
+   "before": [],
+   "under": [
+    "d8701ffa34f71f0c",  # pragma: allowlist secret
+    "0476b9f180699af8",  # pragma: allowlist secret
+    "baf34aa5e5025b6c"  # pragma: allowlist secret
+   ],
+   "by_file": true,
+   "read": false,
+   "lost": null,
+   "left": {}
+  },
+  "3kotn3ed": {
+   "topic": "azc3",
+   "since": 1,
+   "key": "00000000000040008000000000000035",  # pragma: allowlist secret
+   "phrase": "d3e38dfc4557fc70",  # pragma: allowlist secret
+   "told": "15d50ba2c7013e20",  # pragma: allowlist secret
+   "born": "2027-01-01",
+   "before": [],
+   "under": [
+    "15d50ba2c7013e20",  # pragma: allowlist secret
+    "63251e0d7db50a0b"  # pragma: allowlist secret
+   ],
+   "by_file": true,
+   "read": false,
+   "lost": null,
+   "left": {}
+  },
+  "6jfl1szx": {
+   "topic": "g1bu",
+   "since": 1,
+   "key": "00000000000040008000000000000017",  # pragma: allowlist secret
+   "phrase": "e0fb61dc9718b82f",  # pragma: allowlist secret
+   "told": "cad4e8303faa245e",  # pragma: allowlist secret
+   "born": "2027-01-01",
+   "before": [
+    "f694e132e5823dc8",  # pragma: allowlist secret
+    "33d350b264cf44c1"  # pragma: allowlist secret
+   ],
+   "under": [
+    "cad4e8303faa245e",  # pragma: allowlist secret
+    "5e82baf6f925861c"  # pragma: allowlist secret
+   ],
+   "by_file": true,
+   "read": false,
+   "lost": null,
+   "left": {}
+  },
+  "amhq370v": {
+   "topic": "e6kt",
+   "since": 1,
+   "key": "00000000000040008000000000000015",  # pragma: allowlist secret
+   "phrase": "ecab52575785c8f0",  # pragma: allowlist secret
+   "told": "4ddc94de2c300bbf",  # pragma: allowlist secret
+   "born": "2027-01-01",
+   "before": [],
+   "under": [
+    "4ddc94de2c300bbf",  # pragma: allowlist secret
+    "2893d7f0f31fdab4"  # pragma: allowlist secret
+   ],
+   "by_file": true,
+   "read": false,
+   "lost": null,
+   "left": {
+    "g1bu": 6
+   }
+  },
+  "dbb0uz7c": {
+   "topic": "977j",
+   "since": 1,
+   "key": "00000000000040008000000000000033",  # pragma: allowlist secret
+   "phrase": "0fea881da95ad4a2",  # pragma: allowlist secret
+   "told": "002b891ba5f1b27e",  # pragma: allowlist secret
+   "born": "2027-01-01",
+   "before": [],
+   "under": [
+    "002b891ba5f1b27e",  # pragma: allowlist secret
+    "2167d8dd2275c7c8"  # pragma: allowlist secret
+   ],
+   "by_file": true,
+   "read": true,
+   "lost": null,
+   "left": {}
+  },
+  "e48yvw9w": {
+   "topic": "dz9e",
+   "since": 1,
+   "key": "00000000000040008000000000000037",  # pragma: allowlist secret
+   "phrase": "1c5a459d239f9c08",  # pragma: allowlist secret
+   "told": "f9dca61a1eef5349",  # pragma: allowlist secret
+   "born": "2027-01-01",
+   "before": [],
+   "under": [
+    "f9dca61a1eef5349",  # pragma: allowlist secret
+    "4c682f774e96e09f"  # pragma: allowlist secret
+   ],
+   "by_file": true,
+   "read": false,
+   "lost": null,
+   "left": {
+    "azc3": 2
+   }
+  },
+  "jzylexz3": {
+   "topic": "4a4h",
+   "since": 1,
+   "key": "00000000000040008000000000000021",  # pragma: allowlist secret
+   "phrase": "2caf1750bddd606f",  # pragma: allowlist secret
+   "told": "ebfeca99c6921384",  # pragma: allowlist secret
+   "born": "2027-01-01",
+   "before": [
+    "001ae29d64a036b8"  # pragma: allowlist secret
+   ],
+   "under": [
+    "ebfeca99c6921384",  # pragma: allowlist secret
+    "b48a85e7ba870457"  # pragma: allowlist secret
+   ],
+   "by_file": false,
+   "read": false,
+   "lost": null,
+   "left": {}
+  },
+  "p4d799hb": {
+   "topic": "hs3y",
+   "since": 1,
+   "key": "00000000000040008000000000000029",  # pragma: allowlist secret
+   "phrase": "2ec4f14357a20c5f",  # pragma: allowlist secret
+   "told": "2a62e60a53b90b36",  # pragma: allowlist secret
+   "born": "2027-01-01",
+   "before": [],
+   "under": [
+    "2a62e60a53b90b36",  # pragma: allowlist secret
+    "e991f481bb6bf8da"  # pragma: allowlist secret
+   ],
+   "by_file": true,
+   "read": false,
+   "lost": null,
+   "left": {}
+  },
+  "scwattw5": {
+   "topic": "yr0o",
+   "since": 1,
+   "key": "00000000000040008000000000000027",  # pragma: allowlist secret
+   "phrase": "5bed0de8ce8b7850",  # pragma: allowlist secret
+   "told": "4fafbc79c6529486",  # pragma: allowlist secret
+   "born": "2027-01-01",
+   "before": [],
+   "under": [
+    "4fafbc79c6529486",  # pragma: allowlist secret
+    "166edb82d1b9310f"  # pragma: allowlist secret
+   ],
+   "by_file": true,
+   "read": false,
+   "lost": null,
+   "left": {}
+  },
+  "targz01h": {
+   "topic": "e6kt",
+   "since": 0,
+   "key": "00000000000040008000000000000041",  # pragma: allowlist secret
+   "phrase": "7c41ee89af3eb86d",  # pragma: allowlist secret
+   "told": "2c550b9622a0dce5",  # pragma: allowlist secret
+   "born": "2027-01-01",
+   "before": [],
+   "under": [
+    "2c550b9622a0dce5",  # pragma: allowlist secret
+    "dab186220b38d05e"  # pragma: allowlist secret
+   ],
+   "by_file": true,
+   "read": false,
+   "lost": null,
+   "left": {}
+  },
+  "u74t5efk": {
+   "topic": "977j",
+   "since": 1,
+   "key": "00000000000040008000000000000031",  # pragma: allowlist secret
+   "phrase": "471d0fbc723b6c55",  # pragma: allowlist secret
+   "told": "04ec86d53c5a2824",  # pragma: allowlist secret
+   "born": "2027-01-01",
+   "before": [],
+   "under": [
+    "04ec86d53c5a2824",  # pragma: allowlist secret
+    "4f3023684b95c46c"  # pragma: allowlist secret
+   ],
+   "by_file": true,
+   "read": false,
+   "lost": null,
+   "left": {}
+  },
+  "zvfi2f7y": {
+   "topic": "yr0o",
+   "since": 1,
+   "key": "00000000000040008000000000000025",  # pragma: allowlist secret
+   "phrase": "45f86e9917bf3af2",  # pragma: allowlist secret
+   "told": "70e0200152d18fb5",  # pragma: allowlist secret
+   "born": "2027-01-01",
+   "before": [],
+   "under": [
+    "70e0200152d18fb5",  # pragma: allowlist secret
+    "03915ee188d48d3b"  # pragma: allowlist secret
+   ],
+   "by_file": true,
+   "read": false,
+   "lost": null,
+   "left": {}
+  }
+ },
+ "topics": {
+  "4a4h": {
+   "file": "giornate.md",
+   "version": 3,
+   "seal": "56bde854a72bc8a608b7e9e359e7a6371e87a18768a3c67e8d124f9fac9824d1"  # pragma: allowlist secret
+  },
+  "977j": {
+   "file": "lavoro-e-studio.md",
+   "version": 2,
+   "seal": "4cce6cb43e9ed10f4906a1bde6bb392e179c51777b75c03e99ab7a060e8107bb"  # pragma: allowlist secret
+  },
+  "azc3": {
+   "file": "obiettivi.md",
+   "version": 3,
+   "seal": "d61f8266c958354fec91bc9c40fdfb29f2aa5c02593e0c39634641d80209e168"  # pragma: allowlist secret
+  },
+  "dz9e": {
+   "file": "archivio/obiettivi.md",
+   "version": 1,
+   "seal": "7446fd16dbc8a76fd7e08048510bfdc5f1ffc57ffe3d0d23a58f5ec79f7cd091"  # pragma: allowlist secret
+  },
+  "e6kt": {
+   "file": "orto.md",
+   "version": 2,
+   "seal": "eb2b97758a0b8648c1fb661c95ba63e5ed1f00a0ba68d21185d7abaea742bca4"  # pragma: allowlist secret
+  },
+  "g1bu": {
+   "file": "gusti.md",
+   "version": 6,
+   "seal": "42473f36e665074dd9b65874f53b9af1920a9d9a0bbe3b93933dbb176b5b8bce"  # pragma: allowlist secret
+  },
+  "hs3y": {
+   "file": "come-deve-comportarsi-ela.md",
+   "version": 2,
+   "seal": "7757f11b76145271811ff79637b93e7f0a93ade0fde83c79923da5970e26586d"  # pragma: allowlist secret
+  },
+  "p7dr": {
+   "file": "chi-sei.md",
+   "version": 3,
+   "seal": "f11bb0492126e8197a2bbedf95c2a8c3db7979d0acc294d71bbca4cf11089e71"  # pragma: allowlist secret
+  },
+  "yr0o": {
+   "file": "persone-importanti.md",
+   "version": 3,
+   "seal": "186e90ec86433180c9c65f1edd2b7b8bed916cbcbb5f491131fc05382aad0c1c"  # pragma: allowlist secret
+  }
+ },
+ "missing": {
+  "scwattw5": {
+   "since": "2027-01-01T10:00:34+00:00",
+   "asks": false
+  }
+ }
+}
+

@@ -40,6 +40,8 @@ class Standing(StrEnum):
     GONE = "GONE"
     ANOTHER_S = "ANOTHER_S"
     UNREADABLE = "UNREADABLE"
+    NEWER = "NEWER"
+    """A later ELA wrote it: this one does not know everything that is there."""
     STUCK = "STUCK"
     """There is one, and the disk or somebody who writes there does not let it be opened now."""
     BROKEN = "BROKEN"
@@ -50,6 +52,7 @@ _CLOSED: Final = {
     Refusal.FOLDER_GONE: Standing.GONE,
     Refusal.ANOTHER_S_FOLDER: Standing.ANOTHER_S,
     Refusal.UNREADABLE_STATE: Standing.UNREADABLE,
+    Refusal.NEWER_STATE: Standing.NEWER,
 }
 """What closes a memory that was open. Anything else is refused to who asked, and it stays open."""
 _REFUSED: Final = {standing: refusal for refusal, standing in _CLOSED.items()} | {
