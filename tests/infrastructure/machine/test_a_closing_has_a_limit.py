@@ -58,6 +58,7 @@ from ela.testing.fakes import FakeIdGenerator, FakeStop, FakeTaskPages
 from ela.tools.account import AccountReadTool
 from ela.tools.browser import FAILED, STOPPED, TIMEOUT, BrowserReadTool
 from ela.tools.browser_files import AccountDownloadTool, BrowserDownloadTool
+from tests.awaited import CEILING
 from tests.browser_leftovers import running
 from tests.infrastructure.machine import test_account_browser as account
 from tests.infrastructure.machine import test_the_boundary as bounds
@@ -500,7 +501,7 @@ async def test_a_closing_that_does_not_end_even_after_the_kill_is_left_and_said(
         assert left_running(killed) == []
         assert len(said) == 1 and adapter.LEFT in said[0], said
         stopping.set()
-        settling = asyncio.ensure_future(browser.settle(lambda: asyncio.sleep(LIMIT)))
+        settling = asyncio.ensure_future(browser.settle(lambda: asyncio.sleep(CEILING)))
         await ended_within(settling, WITHIN, [], "ELA's close of the browser")
         assert settling.result() == ()
     finally:
