@@ -29,6 +29,7 @@ from ela.ports import (
     Starts,
     Workflow,
 )
+from tests.awaited import clock_in_hand
 from tests.infrastructure.github.conftest import BRANCH, There, Work
 from tests.infrastructure.github.false_github import a_key, git, said_by_git
 from tests.infrastructure.github.reading import meanwhile
@@ -750,21 +751,25 @@ async def test_an_answer_too_deep_to_be_read_is_a_no(there: There) -> None:
     assert code_of(await there.host.repository(NAME)) == GITHUB_REFUSED
 
 
-async def test_an_answer_that_comes_a_drop_at_a_time_ends(
-    there: There, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    """The seconds are of the whole request, and not of each piece of it."""
-    monkeypatch.setattr(of_the_host, "_SECONDS", 0.05)
+async def test_an_answer_that_comes_a_drop_at_a_time_ends(there: There) -> None:
+    """The seconds are of the whole request, and not of each piece of it. **The clock of the loop
+    is the test's** (M9.12): a second goes by with every drop, and the request is over before the
+    drops are; one that counted again from each of them would take them all."""
+    limit, came = int(of_the_host._SECONDS), 0  # noqa: SLF001
+    moves_on = clock_in_hand()
 
     async def drops() -> AsyncIterator[bytes]:
-        while True:
-            await asyncio.sleep(0.005)
+        nonlocal came
+        for _ in range(10 * limit):
+            moves_on(1)
+            await asyncio.sleep(0)
+            came += 1
             yield b" "
 
     there.github.answers = [httpx.Response(200, content=drops())]
 
-    async with asyncio.timeout(30):
-        assert code_of(await there.host.repository(NAME)) == NO_NETWORK
+    assert code_of(await there.host.repository(NAME)) == NO_NETWORK
+    assert 0 < came <= limit
 
 
 def test_no_file_keeps_what_would_open_the_requests(

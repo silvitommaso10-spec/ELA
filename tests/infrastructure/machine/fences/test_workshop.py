@@ -19,6 +19,7 @@ from ela.infrastructure.machine.fences.way_out import WayOut
 from ela.infrastructure.machine.fences.workshop import GIT
 from ela.infrastructure.machine.launcher import Halt
 from ela.ports import Command, Ending, Ran
+from tests.awaited import lasts
 from tests.infrastructure.machine.fences.support import (
     NEVER,
     Bench,
@@ -193,7 +194,10 @@ async def test_a_session_may_start_when_every_fence_holds(
         ("exit 0", "answers exited 0"),
         ("exit 44; :", None),
         ("echo found; exit 44", "answers exited 44"),
-        ("sleep 1.2; exit 44", "answers exited 44"),
+        (
+            f"sleep {lasts(1.2, 'slower than the second it has, and so refused')}; exit 44",
+            "answers exited 44",
+        ),
         ("kill -9 $$", "answers signalled None"),
     ],
 )

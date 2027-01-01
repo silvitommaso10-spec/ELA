@@ -4,6 +4,8 @@
   Proposta dallo stesso giorno, con il codice di [M9.8](../milestones/M9.8.md), `8b37a41`. **Nessuna prova a mano**: cambia
   `tests/` soltanto, niente di ciò che ELA installa e serve — `src/` e `apps/`. **Chi lo tiene**: la suite, con `make check`
   a `e665ee1`, letto intero e verde, e i mutanti della tabella di M9.8. La CI del branch è il primo push, dopo questo commit.
+  **Rivista da ADR 0097 (M9.12)** il 2027-01-01: §3 — il costo dei test di M13.9 è misurato e sta sotto la soglia (ADR 0097
+  §5); §4 — le tre voci sono pagate, e l'elenco delle ventidue lascia il posto alla regola (ADR 0097 §1, §4).
 - **Data:** 2026-12-28
 - **Riferimenti spec:** §48, §51
 - **Milestone:** [M9.8](../milestones/M9.8.md)

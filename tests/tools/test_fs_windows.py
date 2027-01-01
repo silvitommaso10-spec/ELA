@@ -29,6 +29,7 @@ from ela.tools import FS_CONTENT_MATCHES, FS_WRITE, FsReadTool, FsWriteTool, FsW
 from ela.tools.fs import HARD_LINK
 from tests import machines
 from tests.domain.examples import EXECUTION_RESULT
+from tests.results import why_not
 from tests.tools.support import allowed
 
 pytestmark = machines.needs(machines.WINDOWS, why="NTFS is Windows's")
@@ -77,6 +78,7 @@ async def test_a_read_returns_exactly_the_bytes_on_the_disk(root: Path) -> None:
 
     result = await tool.execute(allowed(tool.capability_id), {"path": "ELA/b.md"}, FakeStop())
 
+    assert result.status is ExecutionStatus.SUCCEEDED, why_not(result)
     assert result.output["content"] == "a\r\nb\x1ac"
 
 

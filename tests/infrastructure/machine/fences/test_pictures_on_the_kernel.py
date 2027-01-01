@@ -23,8 +23,10 @@ from ela.infrastructure.machine.fences import pictures as module
 from ela.infrastructure.machine.fences.gestures import Hands
 from ela.infrastructure.machine.fences.profile import FenceKind
 from ela.infrastructure.machine.fences.session import FencedProjectSession
+from ela.infrastructure.machine.fences.trial import Trial
 from ela.infrastructure.machine.fences.workshop import DEVELOPER
 from ela.ports import Pictured, TakenWork
+from tests.awaited import lasts
 from tests.infrastructure.machine.fences.on_the_kernel import NEVER, Bench, real_bench
 from tests.infrastructure.machine.fences.support import committed, until
 from tests.machines import DARWIN_KERNEL, needs
@@ -109,7 +111,8 @@ async def test_a_page_that_is_a_file_has_its_pictures_of_the_commit_and_with_no_
     session writes in its copy after that commit is in none of them."""
     page = (
         "<body style='background:#fff'><script>setTimeout(() => "
-        "document.body.style.background = innerWidth < 500 ? '#f00' : '#00f', 900)</script>"
+        "document.body.style.background = innerWidth < 500 ? '#f00' : '#00f', "
+        f"{lasts(4000, 'it draws after it loaded, on the virtual clock of the browser')})</script>"
     )
     commit = await project.with_files(index_html=page)
     (project.made.places.copy / "index.html").write_text("<body style='background:#0f0'>")
@@ -187,29 +190,50 @@ async def test_a_server_that_would_be_heard_beyond_this_mac_is_none(project: Pro
     assert not project.made.shop.lives()
 
 
-async def test_a_server_that_opens_itself_to_others_later_is_ended(project: Project) -> None:
-    """It listens where it must when ELA looks first, and everywhere a moment after."""
-    late = SERVER.replace(
-        "http.server.HTTPServer((sys.argv[1]",
-        "import socket, threading, time\n"
-        "def wide():\n"
-        "    time.sleep(1)\n"
-        "    other = socket.socket()\n"
-        "    other.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEPORT, 1)\n"
-        "    other.bind(('0.0.0.0', int(os.environ['PORT'])))\n"
-        "    other.listen(1)\n"
-        "    time.sleep(60)\n"
-        "threading.Thread(target=wide, daemon=True).start()\n"
-        "class Shared(http.server.HTTPServer):\n"
-        "    def server_bind(self):\n"
-        "        self.socket.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEPORT, 1)\n"
-        "        super().server_bind()\n"
-        "Shared((sys.argv[1]",
-    )
+MORE_LOOKS = 5
+"""The looks of the first second, as far apart as the product puts them."""
+OPENS_ITSELF = """\
+import os, socket, threading, time
+def wide():
+    while not os.path.exists("open-yourself"):
+        time.sleep(0.01)
+    other = socket.socket()
+    other.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEPORT, 1)
+    other.bind(("0.0.0.0", int(os.environ["PORT"])))
+    other.listen(1)
+    time.sleep(60)
+threading.Thread(target=wide, daemon=True).start()
+class Shared(http.server.HTTPServer):
+    def server_bind(self):
+        self.socket.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEPORT, 1)
+        super().server_bind()
+"""
+
+
+async def test_a_server_that_opens_itself_to_others_later_is_ended(
+    project: Project, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """It listens where it must when ELA looks first, and everywhere after: once ELA has said that
+    it started, and has looked :data:`MORE_LOOKS` times again (M9.12: it was a second after it
+    began, whatever ELA had seen). Who looked a few times, and no more, would not see it."""
+    looks, who = 0, Trial._who
+
+    async def looked(trial: Trial) -> str | None:
+        nonlocal looks
+        said = await who(trial)
+        looks += 1
+        return said
+
+    monkeypatch.setattr(Trial, "_who", looked)
+    late = SERVER.replace("http.server.HTTPServer((", f"{OPENS_ITSELF}Shared((")
     await project.with_files(server_py=late)
     hands = Hands(project.made.shop, {})
     said = await hands.do("start", {"command": SERVES}, NEVER)
     assert said.startswith("started: "), said
+    before = looks
+    await until(lambda: looks >= before + MORE_LOOKS, "ELA looking again at the server")
+    assert project.made.shop.lives(), "ended before it was heard beyond this Mac"
+    (project.made.places.copy / "open-yourself").touch()
     await until(lambda: not project.made.shop.lives(), "the end of the server")
     told = await hands.do("run", {"command": "true"}, NEVER)
     assert "The server you started is there no more. ELA ended it: it listens on *:" in told

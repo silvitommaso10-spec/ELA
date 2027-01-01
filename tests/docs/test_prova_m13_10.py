@@ -731,18 +731,15 @@ STOPPED_AT = "button#non-esiste"
 class Pauses:
     """The clock of the script. **The pause of «ferma» is over when the gesture waits for its
     button** — which is what its seconds are for, and what no number of seconds makes true on a slow
-    machine (M9.8) —; how long the guide says it is, is kept. The other pauses are their own."""
+    machine (M9.8) —; how long the guide says it is, is kept. No other is made here."""
 
-    def __init__(self, browser: Any, its_own: float) -> None:
-        self.browser, self.its_own = browser, its_own
+    def __init__(self, browser: Any) -> None:
+        self.browser = browser
         self.until_the_gesture_waits: list[float] = []
 
     monotonic = staticmethod(time.monotonic)
 
     def sleep(self, seconds: float) -> None:
-        if seconds == self.its_own:
-            time.sleep(seconds)
-            return
         deadline = time.monotonic() + CEILING
         while STOPPED_AT not in self.browser.waited:
             assert time.monotonic() < deadline, "the gesture of step 3 never waited for its button"
@@ -806,7 +803,7 @@ async def walked(
         world = World(late=late)
         monkeypatch.setattr(module.base, "run", world.run)
         monkeypatch.setattr(module.base, "started", world.started)
-        pauses = Pauses(g.browser, module.WAIT)
+        pauses = Pauses(g.browser)
         monkeypatch.setattr(module, "time", pauses)
         report = module.Report(io.StringIO())
         tommaso = Tommaso(vault)

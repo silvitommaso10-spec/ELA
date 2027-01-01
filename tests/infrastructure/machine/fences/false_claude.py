@@ -7,7 +7,7 @@ from __future__ import annotations
 import json
 import time
 import uuid
-from collections.abc import Mapping, Sequence
+from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, field, replace
 from typing import Any
 
@@ -52,8 +52,9 @@ class FalseClaude:
     revokes: bool = True
     """Whether the answer to a logout is the provider's own: Claude Code takes for a confirmation
     only one that carries a ``request-id`` (measured on 2026-12-26 with 2.1.358)."""
-    renewing_seconds: float = 0.0
-    """How long a renewal takes: with none, two that ask together never meet."""
+    while_renewing: Callable[[], None] = lambda: None
+    """What goes on between a renewal that is asked and its answer: two sessions that are to meet
+    there meet because the answer waits, and not because it is slow (M9.12)."""
 
     def sites(self) -> dict[str, Site]:
         return {
@@ -69,7 +70,7 @@ class FalseClaude:
         if path == "/v1/oauth/token":
             if b"refresh_token" in (body := asked.body):
                 self.renewed.append(body.decode())
-                time.sleep(self.renewing_seconds)
+                self.while_renewing()
             return _token()
         if path == "/v1/oauth/token/revoke":
             return _json({}, headers={"request-id": "req_false"} if self.revokes else {})

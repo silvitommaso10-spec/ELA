@@ -55,7 +55,7 @@ import pytest
 from playwright.async_api import async_playwright
 
 from ela.composition.root import BROWSER_CLOSE_GRACE_SECONDS as CLOSING
-from ela.domain import ExecutionResult, ExecutionStatus
+from ela.domain import ExecutionStatus
 from ela.infrastructure.machine import browser as adapter
 from ela.infrastructure.machine.account import AccountChrome
 from ela.infrastructure.machine.browser import PlaywrightBrowser, _descendants, _listed
@@ -83,6 +83,7 @@ from tests.browser_leftovers import running
 from tests.infrastructure.machine import test_account_browser as account
 from tests.infrastructure.machine import test_browser as shell
 from tests.infrastructure.machine.test_browser import CLOCK, Kept, Site, decision, site
+from tests.results import why_not
 
 served = shell.served
 nothing_left_behind = shell.nothing_left_behind
@@ -803,17 +804,6 @@ async def test_a_read_of_a_page_that_opens_another_by_itself_succeeds_and_says_s
     assert result.output[ANOTHER_PAGE] in {off.origin, ASKED_FOR_NOTHING}
     assert "k=1" not in str(result.output), "the origin, and nothing else of that address"
     assert found.address == off.origin + "/x?k=1" and off.requests == []
-
-
-def why_not(result: ExecutionResult) -> str:
-    """What a step that did not succeed said — its status, its code, its message —, for the
-    assertion that comes before anything is read of its output: a failed action shows its reason,
-    not a ``KeyError`` on a field it never wrote (decision 35 of M14.6b; the red of ``a5a74fd`` on
-    the macOS runner, and two of a hundred on the Mac, were that ``KeyError``)."""
-    error = result.error
-    if error is None:
-        return f"{result.status.value}, without an error"
-    return f"{result.status.value}: {error.code}: {error.message}"
 
 
 @pytest.mark.parametrize(

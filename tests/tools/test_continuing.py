@@ -18,6 +18,7 @@ import pytest
 
 from ela.domain import (
     DecisionId,
+    ExecutionStatus,
     PermissionDecision,
     PermissionOutcome,
     RiskLevel,
@@ -66,6 +67,7 @@ from ela.tools.browser import (
     BrowserReadTool,
     Browsing,
 )
+from tests.results import why_not
 
 CLOCK = FakeClock()
 SITES = Browsing(sites=("sito.example", "altro.example"))
@@ -427,6 +429,7 @@ async def test_a_page_that_worked_goes_to_the_room_when_the_step_after_continues
         decision(capability), OPEN_READ, FakeStop()
     )
 
+    assert result.status is ExecutionStatus.SUCCEEDED, why_not(result)
     page = result.output["page"]
     assert pages.offered == [(TASK, NOW, page)]
     assert browser.holding == [page] and browser.kept == []
@@ -441,6 +444,7 @@ async def test_a_page_that_worked_goes_to_the_verifier_when_nothing_continues_on
         decision(BROWSER_READ), OPEN_READ, FakeStop()
     )
 
+    assert result.status is ExecutionStatus.SUCCEEDED, why_not(result)
     assert pages.offered == [(TASK, NOW, result.output["page"])]
     assert browser.kept == [result.output["page"]] and browser.holding == []
 

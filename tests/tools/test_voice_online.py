@@ -9,7 +9,7 @@ from __future__ import annotations
 
 import pytest
 
-from ela.domain import PermissionOutcome, RawSpeech
+from ela.domain import ExecutionStatus, PermissionOutcome, RawSpeech
 from ela.ports import (
     SPEECH_ERROR_CODES,
     SPEECH_NO_KEY,
@@ -24,6 +24,7 @@ from ela.tools.base import ARGUMENTS_INVALID
 from ela.tools.settings import MAX_SPOKEN_CHARACTERS
 from ela.tools.voice import VOICE_DISABLED, digest_of
 from ela.tools.voice_online import VOICE_SPEAK_ONLINE, SpeakOnlineTool
+from tests.results import why_not
 from tests.tools.support import allowed
 
 SENTENCE = "No, questa non è una buona idea."
@@ -78,6 +79,7 @@ async def test_the_result_never_carries_the_words() -> None:
     """§57 twice over: an ``ExecutionResult`` is persisted, and the audit trail is forever."""
     result = await tool(FakeSpeech(report=SPOKEN)).execute(DECISION, ARGUMENTS, FakeStop())
 
+    assert result.status is ExecutionStatus.SUCCEEDED, why_not(result)
     assert SENTENCE not in str(result.output)
     assert "buona idea" not in str(result.output)
     assert result.output["sha256"] == digest_of(SENTENCE)
@@ -91,6 +93,7 @@ async def test_the_receipt_is_what_makes_the_retention_checkable() -> None:
     """
     result = await tool(FakeSpeech(report=SPOKEN)).execute(DECISION, ARGUMENTS, FakeStop())
 
+    assert result.status is ExecutionStatus.SUCCEEDED, why_not(result)
     assert result.output["history_item_id"] == "bZ7h4eUtFFJyXt7MbkwH"
     assert result.output["credits"] == 16, "what the provider stated, not what ELA estimated"
 

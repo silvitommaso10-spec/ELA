@@ -78,6 +78,7 @@ from ela.tools.browser import (
     BrowserReadTool,
     Browsing,
 )
+from tests.results import why_not
 
 CLOCK = FakeClock()
 SITES = Browsing(sites=("example.com", "httpbin.org"))
@@ -343,6 +344,7 @@ async def test_a_read_of_the_whole_page_keeps_its_beginning() -> None:
 
     result = await read(browser).execute(decision(BROWSER_READ), READ, FakeStop())
 
+    assert result.status is ExecutionStatus.SUCCEEDED, why_not(result)
     assert result.output["shown"] == TEXT_MAX_BYTES
     assert result.output["total"] == TEXT_MAX_BYTES + 10
 
@@ -573,6 +575,7 @@ async def test_an_action_with_no_field_is_one_click() -> None:
 
     result = await act(browser).execute(decision(BROWSER_ACT), with_(ACT, fill=[]), FakeStop())
 
+    assert result.status is ExecutionStatus.SUCCEEDED, why_not(result)
     assert result.output["gestures"] == 1 and browser.clicks == ["form button"]
 
 

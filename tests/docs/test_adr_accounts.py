@@ -372,10 +372,16 @@ NEW_ROW = (
     "| ADR 0069 §4 — il debito di ADR 0063 §12, ridichiarato — la parte di M13.9 senza binario, "
     "sopra la soglia | 2026-11-17 | di M9.8 | ridichiarato in ADR 0094 §3 |"
 )
-OPEN_ROW = (
+PAID_ROW = (
     "| ADR 0094 §3 — il debito di ADR 0069 §4, ridichiarato — il costo dei test di M13.9 "
-    "| 2026-12-28 | di M9.12 | **aperto** |"
+    "| 2026-12-28 | di M9.12 | saldato da ADR 0097 §5 |"
 )
+PAYS = "### 5. Il debito di ADR 0094 §3, saldato: il costo dei test di M13.9 sta sotto la soglia"
+ONE_RUN = re.compile(
+    r"^\| \d, C \| [\d,]+ s \| [\d,]+ s — \*\*([\d,]+) %\*\* \| [\d,]+ s — \*\*([\d,]+) %\*\* \|",
+    re.MULTILINE,
+)
+"""A whole run of the payer, in the table of M9.12: the part without the binary, and its own."""
 PART = re.compile(
     r"^\| (\d) \| [\d,]+ s \| [\d,]+ s — \*\*([\d,]+) %\*\* \| [\d,]+ s — \*\*([\d,]+) %\*\* \|",
     re.MULTILINE,
@@ -398,7 +404,10 @@ def test_the_debt_of_the_cost_changes_hands_with_its_numbers_and_who_inherits_it
 
     **Turned again on 2026-12-28** (decision 1 of M9.8): M9.8 paid the waits and not the cost, which
     is measured after what M9.8 rewrote. It changes hands once more — ADR 0094 §3, charged to M9.12,
-    which names both ADRs —, and the row STATO says open is that one."""
+    which names both ADRs.
+
+    **Paid by M9.12** (ADR 0097 §5): both parts under 10 % in both whole runs, and STATO says who
+    paid. The runs are not at the last commit of the milestone, and ADR 0097 says so."""
     text = adr_text()
     section = text.split(THE_DEBT, 1)[1].split("\n## ", 1)[0]
     assert CHARGED_TO in section
@@ -418,6 +427,12 @@ def test_the_debt_of_the_cost_changes_hands_with_its_numbers_and_who_inherits_it
     inherited = inherits.split("## Che cosa eredita", 1)[1].split("\n## ", 1)[0]
     assert "ADR 0069 §4" in inherited and "ADR 0063 §12" in inherited
     stato = (ADR_PATH.parents[1] / "STATO.md").read_text(encoding="utf-8")
-    assert OLD_ROW in stato and NEW_ROW in stato and OPEN_ROW in stato
+    assert OLD_ROW in stato and NEW_ROW in stato and PAID_ROW in stato
     heir = (ADR_PATH.parents[1] / "milestones" / "M9.12.md").read_text(encoding="utf-8")
     assert "il debito di ADR 0063 §12" in heir and "ADR 0069 §4" in heir
+    runs = [[float(part.replace(",", ".")) for part in run] for run in ONE_RUN.findall(heir)]
+    assert len(runs) == 2 and all(part < 10 for run in runs for part in run), runs
+    payer = (ADR_PATH.parent / "0097-no-time-passes-in-silence.md").read_text(encoding="utf-8")
+    paid = payer.split(PAYS, 1)[1].split("\n### ", 1)[0]
+    for part in (part for run in ONE_RUN.findall(heir) for part in run):
+        assert f"{part} %" in paid, part
