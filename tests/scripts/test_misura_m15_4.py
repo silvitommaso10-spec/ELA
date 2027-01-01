@@ -27,7 +27,8 @@ import pytest
 
 from ela.domain import ProviderResult, ProviderUsage
 from ela.infrastructure.machine.fences.looks import has_a_key
-from ela.memory import form_of_a_secret
+from ela.memory import form_of_a_secret, learning
+from ela.memory.index import terms
 from ela.memory.written import is_a_phrase
 from ela.providers.anthropic.models import HAIKU_5_5, MODELS, SONNET_5_6
 from ela.providers.anthropic.payload import build_payload
@@ -352,10 +353,11 @@ def test_what_a_memory_may_fill_is_the_list_of_the_spec() -> None:
     rows = [line.split("|")[1:3] for line in table.split("\n\n")[0].splitlines()[2:]]
     of_the_spec = {topic.strip(): entries.strip() for topic, entries in rows}
     assert len(of_the_spec) == 7
-    assert {name.casefold(): one for name, one in module.ENTRIES.items()} == {
+    listed = {topic: "; ".join(entries) for topic, entries in learning.ENTRIES.items()}
+    assert {name.casefold(): one for name, one in listed.items()} == {
         name.casefold(): one for name, one in of_the_spec.items()
     }
-    assert all(f"{topic}: {entries}\n" in module.SAID for topic, entries in module.ENTRIES.items())
+    assert all(f"{topic}: {entries}\n" in module.SAID for topic, entries in listed.items())
     assert "fills" not in module.READ_FIELDS, "what is read says nothing of the person"
 
 
@@ -371,17 +373,20 @@ def test_what_is_read_has_no_word_for_what_a_person_wants() -> None:
     assert not [kind for kind in module.KINDS if kind.startswith(refused)]
     assert "quote" not in module.READ_FIELDS and "always" not in module.READ_FIELDS
     assert "sure" not in module.READ_FIELDS, "the code writes it, and it is always the last"
-    for name, instructions in (("SAID", module.SAID), ("READ", module.READ)):
-        form = json.loads(instructions.split("no code fence:\n")[1].split("\n")[0])
-        assert set(form["memories"][0]) == set(getattr(module, f"{name}_FIELDS")), name
+    for asked, fields in (
+        (module.SAID, learning.SAID_FIELDS),
+        (module.READ, module.READ_FIELDS),
+    ):
+        form = json.loads(asked.split("no code fence:\n")[1].split("\n")[0])
+        assert set(form["memories"][0]) == set(fields)
 
 
 def test_who_writes_words_of_what_is_said_is_told_the_same_and_what_is_read_is_as_it_was() -> None:
     module = script()
     for instructions in (module.SAID, module.FIND):
-        assert module._WORDS_SAID in instructions
+        assert module.WORDS_SAID in instructions
         assert "in the language of the phrase" in instructions
-    assert module._WORDS in module.READ and "in the language of the phrase" not in module.READ
+    assert module.WORDS in module.READ and "in the language of the phrase" not in module.READ
     for instructions in (module.SAID, module.READ, module.FIND):
         assert "Never write a secret in any field" in instructions
 
@@ -766,7 +771,7 @@ def test_a_page_answered_out_of_the_form_is_not_a_page_that_passed(who: str) -> 
 
 def secret(n: int, phrase: str) -> str:
     text = dict(enumerate((text for _, text in known().secrets), 1))[n]
-    quote = next(word for word in text.split() if word.isalpha())
+    quote = next(word for word in text.split() if word.isalpha() and terms(word))
     return json.dumps({"memories": [{**MEMORY, "phrase": phrase, "quote": quote}]})
 
 

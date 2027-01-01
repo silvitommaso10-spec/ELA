@@ -10,6 +10,7 @@ legge dai sorgenti `tests/memory/who_looks.py`.
 | `state.py` | `.stato.json`: id, date, numeri, impronte. Nessuna frase |
 | `hand.py` | i conti fra ciò che c'era e ciò che la persona ha lasciato. Una funzione pura |
 | `index.py` | la ricerca per parole, nella memoria del processo |
+| `learning.py` | che cosa si chiede a un modello che impara, parola per parola com'è stato misurato, e che cosa della sua risposta diventa un ricordo (ADR 0088) |
 | `book.py` | chi scrive i file, uno solo: legge, chiede i conti a `hand.py`, scambia |
 | `room.py` | il lucchetto, il filo a parte, l'ora di ciò che aspetta, la nascita al primo gesto |
 
