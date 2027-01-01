@@ -1398,12 +1398,10 @@ def test_a_sample_in_flight_when_the_launch_ends_is_killed_by_its_thread_and_sai
         tmp_path,
         "sampling",
         """
-        def said(*_):
-            print("Call graph:\\n    1 Thread_1", flush=True)
-            sys.exit(0)
-        signal.signal(signal.SIGINT, said)
+        signal.pthread_sigmask(signal.SIG_BLOCK, {signal.SIGINT})
         born()
-        time.sleep(120)
+        signal.sigwait({signal.SIGINT})
+        print("Call graph:\\n    1 Thread_1", flush=True)
         """,
     )
     made = Instrument(
