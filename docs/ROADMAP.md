@@ -340,6 +340,8 @@ un macOS rosso si ripara subito (Tommaso, 29 dicembre 2026). Completa l'annotazi
 fermata di ELA finisce al primo segnale anche con una chiusura in corso. Diventa Implementata dopo `make check` e la CI. **Si registra fuori dalla fila `M14.7c`** — il tempo della domanda del campanello comprende il saluto, e una risposta pagata può diventare «non
 ha risposto» —, e **va con `M14.1e` e `M7.1c`, subito dopo `M13.4g`**.
 
+***Annotato il 2027-01-01*** (decisioni 188 e 192 dello stesso branch): si registra fuori dalla fila **`M13.9g`** — con una richiesta in volo che non finisce ELA non esce, nemmeno al secondo segnale —, e **viene subito dopo `M14.1e`, `M7.1c` e `M14.7c`**.
+
 ***Annotato il 2026-12-27*** (decisioni 192 e 194 dello stesso branch): **`M9.8` passa davanti**, per la regola scritta qui sopra: uno dei suoi test è rosso per l'attesa che eredita. È
 `test_a_browser_ela_did_not_start_is_told_once_too`, in `tests/infrastructure/machine/test_account_window.py`, nel giro 52134186879 della CI, a `3e740c6`, sul job macOS: aspetta 0,2 secondi fissi, e se
 `ps` ci mette di più il controllo arriva prima del segnale, com'è riprodotto sul Mac. **Si fa in una sessione e su un branch suoi, dopo il codice del branch `m4.3b-un-si-che-scade` e prima del merge di `M14.7`**, che prende `main` con lei dentro. Sul branch di `M14.7` non si ripara niente.
@@ -424,6 +426,7 @@ il merge di `M14.1d` e prima che ADR 0091 diventi Accettata.** L'ordine non camb
 - `M13.9d` — Implementata — Un lancio del browser del profilo che a volte non arriva
 - `M13.9e` — Proposta — Un lancio del browser del profilo che in un test, una volta, non è arrivato
 - `M13.9f` — Proposta — Un test che manda un segnale a un pid letto prima, senza guardare di chi è
+- `M13.9g` — Proposta — `ela serve` esce al primo segnale, qualunque richiesta sia in volo
 - `M13.12b` — Implementata — Cinque commenti del codice nominano chi ha scritto ELA
 - `M13.13c` — Implementata — Il browser del profilo che cade allo scaricamento, dal terzo sullo stesso profilo
 - `M13.13d` — Implementata — Un test che non può diventare rosso: gli id delle capability dei file contro i nomi dei tool

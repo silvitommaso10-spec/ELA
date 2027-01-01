@@ -199,6 +199,31 @@ async def test_once_ela_s_close_has_begun_the_kill_is_the_grace_s(
     assert limits.left_running(frozen) == []
 
 
+async def test_ela_s_close_ends_though_a_download_is_cancelled_while_it_closes_a_healthy_browser(
+    made: Made, served: list[Any], tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """ELA's close has begun with a step still at work — a node's, which nobody cancels first — and
+    the page of its download is closing when the step is cancelled. From there no limit ends a
+    closing: until M13.4g, on the profile, a second one and the first waited for each other **for
+    ever**, with nothing wrong with the browser, and the kill of the grace did not wake them. Here
+    the grace never ends, and the close ends by itself, with nobody to kill."""
+    began = known.heard_as_the_page_closes(monkeypatch)
+    step, _ = await known.begun(made, served, tmp_path, known.THE_ADDRESS, FakeStop())
+    await until(lambda: began or step.done(), "the closing of the page, which has begun")
+
+    made.browser._stopping.set()
+    settling = asyncio.ensure_future(made.browser.settle(asyncio.Event().wait))
+    await asyncio.sleep(0)
+    assert made.browser._settling and not step.done(), "the precondition was not built"
+    step.cancel()
+    await ended_within(settling, CEILING, [], "ELA's close of the browser")
+    await ended_within(step, CEILING, [], "the download that was cancelled")
+
+    assert settling.result() == ()
+    assert step.cancelled()
+    assert made.killed == []
+
+
 async def turns() -> None:
     """Whoever in this loop has something to do has done it: a limit that has gone by has woken who
     waited for it. The other tests of this file are the control — there it kills."""

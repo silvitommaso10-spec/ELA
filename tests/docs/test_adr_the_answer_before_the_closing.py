@@ -104,8 +104,13 @@ def test_every_test_it_names_is_there_and_so_is_every_file_of_the_milestone() ->
 
 
 def test_what_it_leaves_open_has_its_owner() -> None:
-    """The bell's question has a milestone of its own (answer 184), and its document is there."""
+    """The bell's question and the second signal have a milestone each (answers 184 and 192), and
+    its document is there; what nobody repairs is said so (answer 191)."""
     declared = adr_text().split("## Ciò che questo ADR dichiara e non risolve", 1)[1]
+    declared = declared.split("\n## ", 1)[0]
 
-    assert "[M14.7c](../milestones/M14.7c.md)" in declared.split("\n## ", 1)[0]
-    assert (ROOT / "docs" / "milestones" / "M14.7c.md").is_file()
+    for owner in ("M14.7c", "M13.9g"):
+        assert f"[{owner}](../milestones/{owner}.md)" in declared, owner
+        assert (ROOT / "docs" / "milestones" / f"{owner}.md").is_file(), owner
+    (nobody,) = [one for one in declared.splitlines() if "uccisione di `settle`" in one]
+    assert "**Non lo ripara nessuno**" in nobody

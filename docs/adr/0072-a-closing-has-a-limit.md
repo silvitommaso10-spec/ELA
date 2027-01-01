@@ -19,7 +19,7 @@
   e il «ferma» del task non l'ha liberato; lo ha liberato lo stop di ELA (M13.9d). **Le «Righe riviste» di questo ADR hanno
   il loro marchio** sulle righe «Stato:» di ADR 0052, 0054, 0063, 0066 e 0070.
   **Rivista da ADR 0075 (M13.11)** il 2026-12-10: §1, §5 — su un nodo Windows l'uccisione al limite è il Job Object, con i membri letti per nome (ADR 0075 §8).
-  **Rivista da ADR 0098 (M13.4g)** il 2027-01-01: §1 — la promessa «un'operazione riuscita resta riuscita» è vera anche quando il tempo del tool finisce durante la chiusura (ADR 0098 §1, §2, §3); §8 e §10 — il limite di una chiusura vale finché `settle` non è cominciato (ADR 0098 §4).
+  **Rivista da ADR 0098 (M13.4g)** il 2027-01-01: §1 — la promessa «un'operazione riuscita resta riuscita» è vera anche quando il tempo del tool finisce mentre la pagina si chiude, e non se con un click è la porta a non rispondere (ADR 0098 §1, §2, §3); §8 e §10 — il limite di una chiusura vale finché `settle` non è cominciato (ADR 0098 §4).
 - **Data:** 2026-11-18
 - **Riferimenti spec:** §19, §33, §65
 - **Milestone:** [M13.9d](../milestones/M13.9d.md)
@@ -71,7 +71,7 @@ detta.
 
 ***Rivista da ADR 0098 (M13.4g), il 2027-01-01.*** *La promessa non cambia. Fino ad allora era falsa in due casi: lo scaricamento da un indirizzo, quando il
 tempo del tool finiva mentre la pagina si chiudeva, e lo sguardo di un verifier. Adesso il browser dice quando ha la risposta, prima di chiudere, e il tempo di
-chi aspetta finisce lì.*
+chi aspetta finisce lì. Resta falsa in un terzo caso: con un click, la porta degli scaricamenti si chiude ancora dentro il tempo del tool, e se non risponde lo scaricamento è perso; il file se ne va.*
 
 **Il criterio**: nessuno step di un tool del browser resta `RUNNING` oltre il tempo del tool più una chiusura con il suo
 limite scritto. Quel limite è il limite, l'uccisione — l'attesa del kernel ha la sua, `GONE_SECONDS` — e il limite di

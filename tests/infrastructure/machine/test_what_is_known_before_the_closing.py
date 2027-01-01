@@ -84,6 +84,20 @@ def frozen_as_the_page_closes(monkeypatch: pytest.MonkeyPatch) -> list[int]:
     return frozen
 
 
+def heard_as_the_page_closes(monkeypatch: pytest.MonkeyPatch) -> list[bool]:
+    """Whether the closing of a page has begun. **The browser is healthy**: nothing is stopped and
+    nothing held, and the closing goes on as it would."""
+    shut = adapter._shut
+    began: list[bool] = []
+
+    async def heard(opened: Any) -> None:
+        began.append(True)
+        await shut(opened)
+
+    monkeypatch.setattr(adapter, "_shut", heard)
+    return began
+
+
 @pytest.mark.parametrize("page", [ANOTHER, MISSING, ELSEWHERE])
 async def test_an_action_says_its_reason_though_its_closing_never_answers(
     made: Made, served: list[Any], monkeypatch: pytest.MonkeyPatch, page: str
@@ -195,6 +209,26 @@ async def test_a_download_cancelled_from_outside_during_its_closing_leaves_nothi
     assert step.cancelled()
     assert sorted(os.listdir(into)) == [OTHERS]
     assert len(made.killed) == 1 and adapter.LEFT not in made.killed[0], made.killed
+
+
+async def test_a_healthy_browser_closes_within_its_limit_though_its_download_is_cancelled(
+    made: Made, served: list[Any], tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The same cancellation, with a browser that answers: the closing under way is the one that is
+    waited for, and it ends by itself — nobody is killed, and nothing is left. Until M13.4g, on the
+    profile, a second closing and the first waited for each other **with nothing wrong with the
+    browser**, and the limit had to leave them both."""
+    began = heard_as_the_page_closes(monkeypatch)
+    step, into = await begun(made, served, tmp_path, THE_ADDRESS, FakeStop())
+    await until(lambda: began or step.done(), "the closing of the page, which has begun")
+    assert began and not step.done(), "the closing is over already: the precondition was not built"
+
+    step.cancel()
+    await ended_within(step, CEILING, [], "the download cancelled during a healthy closing")
+
+    assert step.cancelled()
+    assert sorted(os.listdir(into)) == [OTHERS]
+    assert made.killed == []
 
 
 @pytest.fixture
