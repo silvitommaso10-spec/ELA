@@ -71,7 +71,7 @@ from ela.tools.browser_files import (
     UploadVerifier,
 )
 from ela.tools.verifiers import BROWSER_EXPECT_VISIBLE
-from tests.awaited import AN_HOUR
+from tests.awaited import AN_HOUR, lasts
 from tests.infrastructure.machine import test_the_boundary as bounds
 from tests.infrastructure.machine.test_browser import CLOCK, decision
 
@@ -948,10 +948,10 @@ document.querySelector('#fileinput').addEventListener('change', (event) => {
   form.append('filename', event.target.files[0]);
   fetch('/uploads/fileprocessor', {method: 'POST', body: form})
     .then((answer) => { status.textContent = answer.ok ? 'Upload successful!' : 'Upload failed.' });
-  setTimeout(() => { status.textContent = '' }, 4000);
+  setTimeout(() => { status.textContent = '' }, FOUR_SECONDS);
 });
 </script>
-"""
+""".replace("FOUR_SECONDS", f"{lasts(4000, 'those of the real page, on a clock the test stops')}")
 """The two oddities of the page Tommaso chose for the proof, read without entering (answer 22 of
 the review of M13.13's SPEC), rebuilt here **as its script has them**
 (``.git/m13.13-reference/m13.13/eviltester-final-page.txt``): the script sends the file with

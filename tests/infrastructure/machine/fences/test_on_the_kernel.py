@@ -28,6 +28,7 @@ from ela.infrastructure.machine.fences.voices import must_be_open, must_be_shut
 from ela.infrastructure.machine.fences.way_out import WayOut
 from ela.infrastructure.machine.fences.workshop import DEVELOPER, GIT
 from ela.ports import Ending, Ran
+from tests.awaited import lasts
 from tests.infrastructure.machine.fences.on_the_kernel import (
     NEVER,
     Bench,
@@ -392,16 +393,16 @@ async def test_nor_by_any_of_the_other_ways(made: Bench) -> None:
 async def test_a_program_that_is_born_again_and_again_is_ended(made: Bench) -> None:
     """Two chains: every one starts the next and ends. Whoever looks, then counts, then kills,
     always kills one that is gone; and the chain that rests a little is not easier, if who looks
-    rests too."""
+    rests too. They live two minutes, and an ELA that cannot catch them gives up long before."""
     lines = [
         "python3 -c 'import os, time\n"
         "if os.fork(): os._exit(0)\n"
         "os.setsid(); os.closerange(0, 3)\n"
-        "end = time.time() + 30\n"
+        "end = time.time() + 120\n"
         "while time.time() < end:\n"
-        f"    time.sleep({rest})\n"
+        f"    time.sleep({lasts(rest, 'the rest between one birth and the next')})\n"
         "    if os.fork(): os._exit(0)'"
-        for rest in ("0", "0.002")
+        for rest in (0, 0.002)
     ]
     assert (await in_the_hands(made, " && ".join(lines))).code == 0
     assert await made.shop.close() is True

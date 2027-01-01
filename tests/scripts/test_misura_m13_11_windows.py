@@ -23,6 +23,7 @@ from pathlib import Path
 from typing import Any, Final
 
 from tests import machines
+from tests.awaited import lasts
 from tests.script_fences import Named
 from tests.scripts.test_misura_m13_11 import script, the_fake_node_says_who_it_is
 
@@ -352,7 +353,7 @@ def test_the_pc_is_kept_awake_and_let_sleep_again() -> None:
 def test_the_clock_that_does_not_count_a_sleep_goes_on() -> None:
     windows = script().Windows()
     first = windows.unbiased()
-    time.sleep(0.2)
+    time.sleep(lasts(0.2, "the clock of Windows is what is read, and more only moves it more"))
     assert windows.unbiased() - first >= 0.1
 
 
