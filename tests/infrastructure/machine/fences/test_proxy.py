@@ -4,13 +4,14 @@ that leads into this Mac or its network, and an end to every wait."""
 from __future__ import annotations
 
 import io
+import itertools
 import json
 import socket
 import sys
 import threading
-import time
 from collections.abc import Sequence
 from pathlib import Path
+from types import SimpleNamespace
 from typing import Any
 
 import pytest
@@ -133,16 +134,15 @@ def test_a_client_that_does_not_finish_its_request_is_let_go() -> None:
     talk.ends()
 
 
-def test_and_a_byte_now_and_then_does_not_buy_it_time() -> None:
-    out = io.StringIO()
-    talk = Talk(door(out, request_seconds=0.3))
-    begun = time.monotonic()
-    with pytest.raises(OSError):  # the proxy has gone, and the byte finds nobody
-        while time.monotonic() - begun < 5:
-            talk.client.sendall(b"C")
-            time.sleep(0.02)
+def test_and_a_byte_now_and_then_does_not_buy_it_time(monkeypatch: pytest.MonkeyPatch) -> None:
+    """**The clock of the proxy is the test's** (M9.12): a second later every time it is read, and
+    it is read at every byte. At the thirtieth the request is over, with bytes still to come; one
+    that counted again from each byte would read them all, and answer nothing."""
+    seconds = itertools.count()
+    monkeypatch.setattr(proxy, "time", SimpleNamespace(monotonic=lambda: float(next(seconds))))
+    talk = Talk(door(io.StringIO(), request_seconds=30))
+    assert talk.says("C" * 60).startswith(b"HTTP/1.1 403")
     talk.ends()
-    assert time.monotonic() - begun < 4
 
 
 def test_a_request_without_an_end_is_cut_at_its_size() -> None:

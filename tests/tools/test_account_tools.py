@@ -123,6 +123,7 @@ from ela.tools.verifiers import (
     BROWSER_TEXT_MATCHES,
 )
 from ela.tools.verify import VERIFICATION_ARGUMENTS_INVALID
+from tests.results import why_not
 
 CLOCK = FakeClock()
 SITES = Browsing(sites=("posta.example", "altro.example"))
@@ -532,6 +533,7 @@ async def test_a_read_and_an_action_go_through_the_browser_with_the_profile() ->
     made = tools(browser, await door(None, None))
 
     read = await made[BROWSER_READ_AS_YOU].execute(decision(BROWSER_READ_AS_YOU), READ, FakeStop())
+    assert read.status is ExecutionStatus.SUCCEEDED, why_not(read)
     await browser.close(str(read.output["page"]))
     acted = await made[BROWSER_ACT_AS_YOU].execute(decision(BROWSER_ACT_AS_YOU), ACT, FakeStop())
 
@@ -1416,6 +1418,7 @@ async def test_a_document_that_never_came_back_has_no_status_to_tell(tmp_path: P
 
     result = await tool.execute(decision(BROWSER_LOGIN), LOGIN, FakeStop())
 
+    assert result.status is ExecutionStatus.SUCCEEDED, why_not(result)
     assert result.output["ended_status"] is None
     assert result.output["ended_at"] == "posta.example/login", "where the page was opened"
 

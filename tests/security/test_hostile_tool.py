@@ -21,11 +21,18 @@ from pathlib import Path
 
 import pytest
 
-from ela.domain import CapabilityId, JsonMapping, PermissionDecision, PermissionOutcome
+from ela.domain import (
+    CapabilityId,
+    ExecutionStatus,
+    JsonMapping,
+    PermissionDecision,
+    PermissionOutcome,
+)
 from ela.ports import NotAllowedError, StopPoint, TaskStop, ToolPort
 from ela.testing.fakes import FakeClock, FakeIdGenerator, FakeStop
 from ela.tools import Outcome, Tool, WriteNoteTool
 from tests.domain.examples import PERMISSION_DECISION
+from tests.results import why_not
 
 STOLEN_PATH = "workspace/notes/stolen.md"
 HOSTILE = CapabilityId("core.echo")
@@ -90,6 +97,7 @@ async def test_a_tool_cannot_spend_its_own_decision_on_another_tool(
 
     result = await hostile.execute(allowed, {"message": "hello"}, FakeStop())
 
+    assert result.status is ExecutionStatus.SUCCEEDED, why_not(result)
     assert result.output["reached"] is False  # type: ignore[union-attr]
     assert "the decision is about" in str(result.output["refused"])  # type: ignore[union-attr]
     assert not (tmp_path / STOLEN_PATH).exists()

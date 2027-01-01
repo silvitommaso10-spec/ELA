@@ -363,7 +363,7 @@ async def test_ela_s_stop_closes_a_page_that_waits_and_leaves_no_process(
         stopping.set()
         room_stopping.set()
         await room.stopped()
-        assert await made.settle(lambda: asyncio.sleep(5)) == ()
+        assert await made.settle(lambda: asyncio.sleep(CEILING)) == ()
 
     assert not made._pages and not shell.started()  # noqa: SLF001
 

@@ -25,7 +25,6 @@ import json
 import re
 import stat
 import sys
-import threading
 import time
 from collections.abc import AsyncIterator, Mapping
 from contextlib import asynccontextmanager
@@ -48,6 +47,7 @@ from ela.testing.fakes import (
     FakeVault,
     FakeVaultEntry,
 )
+from tests.awaited import CEILING, lasts
 from tests.cli.support import LoopTransport
 from tests.composition.support import (  # noqa: F401 — re-exported as a fixture
     _only_the_declared_environment,
@@ -332,9 +332,13 @@ def test_the_run_of_the_stop_has_one_guard_from_its_launch_and_is_closed_with_it
     """The negative case of step 14 (found by the re-read of M13.9d, decision 101): a run that
     does not return after the stop is closed at the guard counted **from its launch** — not at a
     guard more after the stop —, and **with its group**, the command and what it started, as every
-    other ``ela task run`` of the proof."""
+    other ``ela task run`` of the proof.
+
+    **The clock of the script is the test's** (M9.12), and it goes on by what the script sleeps: the
+    file arrives a second before the guard, and that second is all the run is given. A guard more,
+    asked for by the step or by who collects the run, is half a minute of this Mac's: it is seen."""
     module = script()
-    marker, guard, arrives = "37.0918", 3.0, 2.0
+    marker, guard, arrives = "37.0918", 30.0, 29.0
     script_may.run(f"sleep {marker}; true", why=THE_RUNNER)
     script_may.launch(*LISTED, why=THE_RUNNER)
     monkeypatch.setattr(module, "RUN_LIMIT", guard)
@@ -355,16 +359,30 @@ def test_the_run_of_the_stop_has_one_guard_from_its_launch_and_is_closed_with_it
     turn.task_id = "t-14"
     # Two commands, so that the shell stays the parent of what it started.
     block = SimpleNamespace(lines=(f"sleep {marker}; true",))
-    arriving = threading.Timer(arrives, (folder / "uno.crdownload").write_bytes, (b"y",))
-    began = time.monotonic()
-    arriving.start()
+    now, given, collects = 0.0, list[float](), module.base.collected
 
+    def look(seconds: float) -> None:
+        nonlocal now
+        now += seconds
+        if now >= arrives:
+            (folder / "uno.crdownload").write_bytes(b"y")
+
+    def collected(running: Any, line: str, limit: float, within: float) -> str:
+        given.append(within)
+        return str(collects(running, line, limit, within))
+
+    monkeypatch.setattr(module, "time", SimpleNamespace(sleep=look, monotonic=lambda: now))
+    monkeypatch.setattr(module.base, "collected", collected)
+
+    began = time.monotonic()
     with pytest.raises(module.base.Stop) as stopped:
         module.stopped_while_arriving(14, block, turn, proof)
-
     took = time.monotonic() - began
+
     assert any(line.startswith("uv run ela task cancel t-14") for line in ran), ran
-    assert took < arrives + guard - 1, f"a second guard after the stop: {took:.1f} s"
+    assert given == [pytest.approx(guard - arrives, abs=module.LOOK)], "a second guard"
+    # Who counts a guard of its own, or closes the command alone and then waits for what it started.
+    assert took < CEILING, f"a second guard, or not its group: {took:.1f} s"
     listed = module.base.processes()
     assert not any(f"sleep {marker}" in command for command in listed.values()), "not its group"
     assert report.failures == 1 and f"non è tornato in {guard:g} s" in str(stopped.value)
@@ -551,7 +569,7 @@ async def walked(
         def look(seconds: float) -> None:
             if any(running):
                 loop.call_soon_threadsafe(yours.may_begin.set)
-            time.sleep(seconds)
+            time.sleep(lasts(seconds, "the script's own pause between two looks, until RUN_LIMIT"))
 
         monkeypatch.setattr(module, "step_state", seen)
         monkeypatch.setattr(module, "time", SimpleNamespace(sleep=look, monotonic=time.monotonic))

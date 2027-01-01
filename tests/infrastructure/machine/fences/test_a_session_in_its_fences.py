@@ -9,11 +9,14 @@ import json
 import os
 import pty
 import re
-from collections.abc import Callable, Iterator
+import threading
+from collections.abc import AsyncIterator, Callable, Iterator
+from contextlib import asynccontextmanager
+from contextvars import ContextVar
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Any
-from uuid import UUID, uuid4
+from uuid import uuid4
 
 import pytest
 
@@ -39,6 +42,7 @@ from ela.infrastructure.machine.fences.login import (
     log_out,
 )
 from ela.infrastructure.machine.fences.session import FencedProjectSession
+from ela.infrastructure.machine.fences.way_out import WayOut
 from ela.ports import (
     FENCE_NOT_HELD,
     LIMITS_REACHED,
@@ -54,6 +58,7 @@ from ela.ports import (
     TakenWork,
     Verdict,
 )
+from tests.awaited import CEILING
 from tests.infrastructure.machine.fences.false_claude import (
     FalseClaude,
     beyond_the_plan,
@@ -99,6 +104,8 @@ class Session:
         self.asked: list[AskedQuestion] = []
         self.kept: list[str] = []
         self.names: list[str] = []
+        self.there = threading.Event()
+        """It has said its name, or has asked what its test waits for."""
 
     async def keep(self, session: str, one: AskedQuestion) -> None:
         self.kept.append(session)
@@ -106,6 +113,7 @@ class Session:
 
     async def named(self, session: str) -> None:
         self.names.append(session)
+        self.there.set()
 
     async def work(
         self, prompt: str = "begin", *, resume: str | None = None, **more: Any
@@ -292,33 +300,63 @@ def _names_any(path: Path, sessions: list[str]) -> bool:
     return any(session in path.name for session in sessions)
 
 
-async def test_two_sessions_that_find_the_login_run_out_renew_it_once(session: Session) -> None:
+async def test_two_sessions_that_find_the_login_run_out_renew_it_once(
+    session: Session, trusted: Authority
+) -> None:
     """The login is one for every project, and a renewal token is good once: two that gave back the
     same would leave a login that is dead. The second waits for the first and reads what it wrote —
     it is Claude Code that does it, and so it is asked again of every version (decision 96: eighty
-    rounds out of eighty, on 2026-12-26)."""
-    other = beside(session.bench)
-    assert other.shop.prepare() is None
-    shops = {session.project: session.bench.shop, ProjectId(UUID(other.identity)): other.shop}
-    session.port = FencedProjectSession(
-        other.places.project.parent, shops.__getitem__, {}, leave=session.sites.leave
-    )
-    session.bench.login(expires=1)
-    session.claude.renewing_seconds = 0.5
-    session.claude.turns = [says("done")]
-    legs = []
-    for project, shop in shops.items():
-        shop.places.copied.touch()
-        leg = ProjectLeg(project, "begin", "You build a page.", MODEL)
-        legs.append(session.port.work(leg, session.keep, session.named))
-    async with asyncio.timeout(WAITED_SECONDS):
-        ends = await asyncio.gather(*legs)
+    rounds out of eighty, on 2026-12-26).
+
+    **The two meet, however late one of them starts** (M9.12): who renews has its answer when the
+    other is there too. A session says its name with the login it has found, and nobody has renewed
+    it yet; or it asks for a renewal itself, and there are two. Until then the renewal took half a
+    second, and a second session that began after it found a new login and proved nothing.
+
+    **It rests on an order that was measured**: Claude Code 2.1.358 tries to renew before it says
+    its name (2027-01-01, ``misure/login-ordine.log-ordine-3`` of the workshop of M9.12). A version
+    with another order would leave this test weaker and still green: who changes the version
+    measures the order again."""
+    theirs = FalseClaude()
+    with false_sites(trusted, theirs.sites()) as their_sites:
+        other = Session(beside(session.bench), theirs, their_sites)
+        assert other.bench.shop.prepare() is None
+        both, whose = (session, other), ContextVar[Session]("whose")
+
+        @asynccontextmanager
+        async def leave(hosts: tuple[str, ...]) -> AsyncIterator[WayOut]:
+            async with whose.get().sites.leave(hosts) as out:
+                yield out
+
+        shops = {one.project: one.bench.shop for one in both}
+        projects = session.bench.places.project.parent
+        port = FencedProjectSession(projects, shops.__getitem__, {}, leave=leave)
+        alone: list[str] = []
+
+        def until_there_is(one: Session, another: Session) -> Callable[[], None]:
+            def waits() -> None:
+                one.there.set()
+                if not another.there.wait(CEILING):
+                    alone.append(f"the other never came, within {CEILING:g} s: they did not meet")
+
+            return waits
+
+        async def works(one: Session) -> LegEnd:
+            whose.set(one)
+            return await one.work()
+
+        session.bench.login(expires=1)
+        for one, another in (both, both[::-1]):
+            one.port, one.claude.turns = port, [says("done")]
+            one.claude.while_renewing = until_there_is(one, another)
+        ends = await asyncio.gather(*map(works, both))
+    assert alone == []
     assert [(one.error, one.text) for one in ends] == [(None, "done")] * 2
-    assert len(session.claude.renewed) == 1
-    kept = json.loads((other.places.configuration / ".credentials.json").read_text("utf-8"))
-    for one, _ in session.claude.messages:
+    assert len(session.claude.renewed + theirs.renewed) == 1
+    kept = json.loads((other.bench.places.configuration / ".credentials.json").read_text("utf-8"))
+    for asked, _ in session.claude.messages + theirs.messages:
         bearer = f"Bearer {kept['claudeAiOauth']['accessToken']}"
-        assert one.headers["Authorization"] == bearer
+        assert asked.headers["Authorization"] == bearer
 
 
 async def test_what_claude_code_does_with_a_prompt_and_what_it_adds(session: Session) -> None:

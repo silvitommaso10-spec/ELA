@@ -15,6 +15,7 @@ import subprocess
 import sys
 from collections.abc import Callable, Sequence
 from pathlib import Path
+from types import SimpleNamespace
 from typing import Any
 
 import pytest
@@ -154,6 +155,78 @@ def test_needs_takes_conditions_of_the_one_place_and_at_least_one() -> None:
     with pytest.raises(TypeError):
         machines.needs("Darwin")  # type: ignore[arg-type]
     assert machines.needs(machines.DARWIN, why="w").mark.kwargs == {"why": "w"}
+
+
+# ----------------------------------------------------------------------------------------
+# A recorder that says no, and one that does not answer (M9.12)
+# ----------------------------------------------------------------------------------------
+
+
+IT_RECORDS = [(machines.AUDIO_INPUT, "it records")]
+
+
+def the_recorder(monkeypatch: pytest.MonkeyPatch, answers: Callable[[], str]) -> list[float]:
+    """The recorder of ELA starts, and prints what ``answers`` gives; how long each reading was
+    ready to wait for it. Nothing of this process has read the machine yet."""
+    waited: list[float] = []
+
+    def run(argv: Sequence[str], *, timeout: float, **_: Any) -> Any:
+        waited.append(timeout)
+        return SimpleNamespace(stdout=answers(), stderr="")
+
+    monkeypatch.setattr(
+        machines, "subprocess", SimpleNamespace(run=run, TimeoutExpired=subprocess.TimeoutExpired)
+    )
+    monkeypatch.setattr(machines, "_read", {})
+    return waited
+
+
+def test_who_records_is_skipped_where_no_input_opens_and_red_on_the_runner_of_macos(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The recorder answered: the machine has no input that opens, and only one must have it."""
+    waited = the_recorder(monkeypatch, lambda: '{"opened": false}')
+
+    of_somebody = machines.decision(IT_RECORDS, A_MAC_OF_SOMEBODY, machines.missing_here)
+    on_the_runner = machines.decision(IT_RECORDS, MAC, machines.missing_here)
+
+    assert (of_somebody.kind, on_the_runner.kind) == ("skipped", "red")
+    assert of_somebody.said.startswith("it records — no audio input opens here")
+    assert waited == [30], "read once in a process"
+
+
+def test_a_recorder_that_says_neither_yes_nor_no_is_red_where_nothing_is_due(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    the_recorder(monkeypatch, lambda: "")
+
+    decided = machines.decision(IT_RECORDS, A_MAC_OF_SOMEBODY, machines.missing_here)
+
+    assert decided.kind == "red"
+    assert decided.said.startswith("the recorder said nothing it could be read by")
+
+
+def test_a_recorder_that_does_not_answer_is_red_on_every_machine_and_is_waited_for_once(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Nobody knows whether an input opens, and a skip would hide it from the one person who can
+    give the permission back. It was an error for each test that asked, thirty seconds each."""
+
+    def never() -> str:
+        raise subprocess.TimeoutExpired("the recorder", 30)
+
+    waited = the_recorder(monkeypatch, never)
+    everywhere = (LINUX, MAC, WINDOWS, A_MAC_OF_SOMEBODY, PRETENDED)
+    decided = [machines.decision(IT_RECORDS, one, machines.missing_here) for one in everywhere]
+    item = Item(machines.needs(machines.AUDIO_INPUT))
+    with pytest.raises(pytest.fail.Exception, match="the recorder did not answer within 30 s"):
+        machines.guard(item)  # type: ignore[arg-type]
+
+    assert [one.kind for one in decided] == ["red"] * len(everywhere)
+    look_at = "the permission of the microphone must be given again"
+    assert all(look_at in one.said for one in decided)
+    assert item.added == [], "the guard skipped it"
+    assert waited == [30], "waited for once in a process"
 
 
 # ----------------------------------------------------------------------------------------
@@ -320,29 +393,58 @@ def the_probe_says(code: int, output: str, waited: list[float]) -> Callable[...,
     return spawned
 
 
+THE_SCREEN = [(machines.SCREEN_RECORDING, "nothing can be timed")]
+
+
+def the_screen_read(code: int, output: str) -> Callable[[machines.Condition], str | None]:
+    """The permission read through a probe that says ``output``, whoever asks for it."""
+    return lambda _: machines._screen_recording(the_probe_says(code, output, []))  # noqa: SLF001
+
+
+def test_a_screen_not_granted_is_a_reason_to_skip_where_it_is_not_due() -> None:
+    """Red on the runner of macOS, and on a Mac of somebody the reason of a skip."""
+    read = the_screen_read(0, '{"screen_recording_permission": false}')
+    reason = "Screen Recording is not granted here"
+
+    on_the_runner = machines.decision(THE_SCREEN, MAC, read)
+
+    assert on_the_runner.kind == "red" and reason in on_the_runner.said
+    assert machines.decision(THE_SCREEN, A_MAC_OF_SOMEBODY, read) == machines.Decision(
+        "skipped", f"nothing can be timed — {reason}"
+    )
+
+
 @pytest.mark.parametrize(
-    ("code", "output", "reason"),
-    [
-        (0, '{"screen_recording_permission": false}', "Screen Recording is not granted here"),
-        (TIMED_OUT, "", "ELA's probe gave no answer about Screen Recording"),
-    ],
-    ids=["not granted", "no answer"],
+    ("code", "output"),
+    [(TIMED_OUT, ""), (0, "not an answer"), (0, '{"screen_recording_permission": "maybe"}')],
+    ids=["none in its time", "one that is not read", "neither yes nor no"],
 )
-def test_a_screen_not_granted_and_one_that_does_not_answer_are_two_reasons(
-    code: int, output: str, reason: str
+def test_a_probe_that_does_not_answer_about_the_screen_is_red_on_every_machine(
+    code: int, output: str
 ) -> None:
-    """On the runner of macOS both are red, each with its own; on a Mac of somebody both skip."""
     waited: list[float] = []
-
-    said = machines._screen_recording(the_probe_says(code, output, waited))  # noqa: SLF001
-
-    assert said is not None and said.startswith(reason)
+    with pytest.raises(machines.Unanswered, match="^ELA's probe gave no answer about Screen Rec"):
+        machines._screen_recording(the_probe_says(code, output, waited))  # noqa: SLF001
     assert waited == [30.0], "the time is the test's, and not the product's"
-    needed = [(machines.SCREEN_RECORDING, "nothing can be timed")]
-    on_the_runner = machines.decision(needed, MAC, lambda _: said)
-    assert on_the_runner.kind == "red" and said in on_the_runner.said
-    assert machines.decision(needed, A_MAC_OF_SOMEBODY, lambda _: said) == machines.Decision(
-        "skipped", f"nothing can be timed — {said}"
+
+    for machine in (MAC, A_MAC_OF_SOMEBODY, PRETENDED):
+        decided = machines.decision(THE_SCREEN, machine, the_screen_read(code, output))
+        assert decided.kind == "red" and "ELA's probe gave no answer" in decided.said, machine
+
+
+def test_a_test_that_does_not_cover_this_machine_is_skipped_whoever_did_not_answer() -> None:
+    """The probe of a Mac has no answer on Linux. The one test that needs the screen says it on
+    itself, and its module says the system: the nearest mark is read first."""
+    needed = [*THE_SCREEN, (machines.DARWIN, "it is macOS's")]
+    nobody = the_screen_read(1, "")
+
+    def read(one: machines.Condition) -> str | None:
+        if one is machines.SCREEN_RECORDING:
+            return nobody(one)
+        return "this system is Linux"
+
+    assert machines.decision(needed, LINUX, read) == machines.Decision(
+        "skipped", "it is macOS's — this system is Linux"
     )
 
 

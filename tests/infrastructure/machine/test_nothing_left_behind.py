@@ -34,7 +34,7 @@ from types import SimpleNamespace
 import pytest
 
 from tests import browser_leftovers, machines
-from tests.awaited import CEILING
+from tests.awaited import CEILING, lasts
 from tests.browser_leftovers import collected, running, scratch
 from tests.infrastructure.machine import test_browser as shell
 
@@ -68,6 +68,27 @@ async def test_the_closings_left_are_given_the_loop_before_it_is_torn_down() -> 
     await shell.settled_after({asyncio.ensure_future(closing())})
 
     assert ended.is_set()
+
+
+async def test_a_closing_that_does_not_end_is_named_and_the_one_of_the_stop_is_let_go() -> None:
+    """Nothing of a test is left to the loop in silence. What waits for ELA's stop is no closing
+    that does not end: no stop comes, and it is let go without a word."""
+    nobody_sets_it = asyncio.Event()
+
+    async def _close_all_on_stop() -> None:
+        await nobody_sets_it.wait()
+
+    async def never_over() -> None:
+        await nobody_sets_it.wait()
+
+    of_the_stop = asyncio.ensure_future(_close_all_on_stop())
+    await shell.settled_after({of_the_stop})
+    assert of_the_stop.cancelled()
+
+    closing = asyncio.ensure_future(never_over())
+    with pytest.raises(AssertionError, match="left of its browser did not end within .*never_over"):
+        await shell.settled_after({closing}, ceiling=0.01)
+    assert closing.cancelled()
 
 
 def test_a_process_is_named_by_its_whole_command_line_as_the_system_reads_it() -> None:
@@ -186,7 +207,7 @@ def test_a_child_that_ends_a_moment_later_is_collected_once_it_has_ended(
             now += seconds
             return
         held.close()
-        time.sleep(0.01)
+        time.sleep(lasts(0.01, "the child ends in its own time, and that clock stands still"))
 
     def let_out() -> None:
         late.append("it did not come back by itself")

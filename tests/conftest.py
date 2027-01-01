@@ -163,7 +163,7 @@ class NoMeasure:
 def a_pause_finds_a_measure(config: pytest.Config) -> None:
     """**With ``--no-cov`` a test marked ``no_cover`` passes** (M9.10, 111). pytest-cov 7.1 leaves
     itself no controller there, and still asks it for a pause at every marked test: «'NoneType'
-    object has no attribute 'pause'», on every test of the four files that carry the mark."""
+    object has no attribute 'pause'», on every test of the files that carry the mark."""
     plugin = config.pluginmanager.getplugin("_cov")
     if plugin is not None and plugin.cov_controller is None:
         plugin.cov_controller = NoMeasure()
