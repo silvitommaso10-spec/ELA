@@ -72,10 +72,18 @@ documento di [M9.12](../milestones/M9.12.md).
 **I due giri non sono all'ultimo commit della milestone**, come voleva ADR 0069: stanno prima del codice. La rete è che la quota si rilegge nel `make check` finale, e se una
 delle due parti supera l'8 % i due giri si rifanno: fino ad allora questo ADR resta Proposta.
 
-### 6. Un registratore che non risponde è una ragione
+### 6. Chi non risponde è un rosso, e non una condizione che manca
 
-`tests/machines.py` chiede a macOS gli ingressi audio con un limite di trenta secondi, e nessuno raccoglieva chi non risponde: tre errori senza ragione, e tre attese. Ora è una ragione come le
-altre, ricordata alla prima: saltate le prove dove l'ingresso non è dovuto, rosse dove lo è.
+Due condizioni di `tests/machines.py` le dice un programma a cui si fa una domanda, con un limite di trenta secondi: il registratore di ELA, se un ingresso audio si apre; la sonda di ELA, se macOS concede la Registrazione
+dello schermo. Ciò che non va può andare in due modi, e sono due cose diverse:
+
+- **«No»** — l'ingresso non si apre, il permesso non è concesso — è una condizione che manca, e vale ADR 0069 §1: saltate le prove dove non è dovuta, rosse sul runner di macOS.
+- **Nessuna risposta**, o una che non dice né sì né no, non è una condizione che manca: nessuno sa se vale. È un'eccezione sua, `Unanswered`, e **la guardia la fa rossa su ogni macchina che la prova copre**, dicendo che
+  cosa è successo e, per il microfono, che cosa guardare. Si ricorda alla prima: un'attesa sola per processo, e non una per prova. Dove manca un'altra condizione vince quella: la sonda di un Mac non risponde su Linux, e una
+  prova di macOS lì resta saltata.
+
+**Il fatto è del 2027-01-01.** Reinstallato il programma che lancia le prove, macOS ha chiesto di nuovo il permesso del microfono, il registratore è rimasto in attesa, e tre prove rosse l'hanno detto. Saltate, nessuno
+l'avrebbe saputo: il Mac di chi sviluppa è il solo posto con un microfono vero.
 
 ## Alternative considerate
 

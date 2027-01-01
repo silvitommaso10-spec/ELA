@@ -16,8 +16,9 @@ forgot to copy one and ubuntu was red for a week (``tests/profile_browser.py``).
 * **the guard** (:func:`guard`, called by the hook of ``tests/conftest.py`` before each test is set
   up): where a condition the test needs is missing **and need not be there**, the test is skipped,
   with the reason in the summary; where one is missing **that must be there**, the test is **red**,
-  saying what is missing. The decision is :func:`decision`, a pure function with its negative cases
-  in ``tests/test_machines.py``, which are never skipped;
+  saying what is missing; and where a reading had **no answer**, the test is red on every machine it
+  covers (:class:`Unanswered`). The decision is :func:`decision`, a pure function with its negative
+  cases in ``tests/test_machines.py``, which are never skipped;
 * **a test that runs on no job of the CI is red on every machine** unless a declared place says
   why (:func:`runs_on`, :func:`nowhere_said`): the jobs are :data:`JOBS`, what the Windows job
   collects is its ``pytest`` line in ``.github/workflows/ci.yml``, and the declared places are
@@ -87,6 +88,13 @@ def session_of(pid: int) -> int:
     return os.getsid(pid)
 
 
+class Unanswered(Exception):
+    """A reading of the machine that had no answer — none in its time, or one that says neither yes
+    nor no —, and what to look at. **It is not a condition that is missing**: nobody knows whether
+    it holds, and a test skipped for it would say nothing of a machine that may have all the test
+    needs (M9.12, ADR 0097 §6)."""
+
+
 @dataclass(frozen=True, eq=False)
 class Condition:
     """Something a test needs of the machine — compared by identity: each is written once, here."""
@@ -94,7 +102,8 @@ class Condition:
     name: str
     """What it is, as a red says it."""
     read: Callable[[], str | None] = field(repr=False)
-    """``None`` where it holds; where it does not, why not — the reason a skip says."""
+    """``None`` where it holds; where it does not, why not — the reason a skip says.
+    :class:`Unanswered` where nobody could say."""
     required: Callable[[Machine], bool] = field(repr=False)
     """Where it must hold, by declaration: there a test that needs it and finds it missing is
     red."""
@@ -310,8 +319,8 @@ took longer, and the red could not say whether the permission was missing or the
 
 def _screen_recording(runner: Any = None) -> str | None:
     """The permission read the way ELA reads it — the real probe, which asks and never prompts
-    (ADR 0028 §2). **Not granted and not answered are two reasons**: the first is of this machine,
-    the second of the moment, and who reads a red must know which. ``runner`` is the test's."""
+    (ADR 0028 §2). **Not granted is an answer, and no answer is not** (:class:`Unanswered`): the
+    first is of this machine, the second of the moment. ``runner`` is the test's."""
     from ela.domain import ProbeFamily
     from ela.infrastructure.machine import DarwinProbe
 
@@ -323,7 +332,7 @@ def _screen_recording(runner: Any = None) -> str | None:
 
     granted = _in_a_thread(lambda: asyncio.run(read()))
     if granted is None:
-        return (
+        raise Unanswered(
             "ELA's probe gave no answer about Screen Recording: none within "
             f"{A_READING.total_seconds():g} s, or one that could not be read"
         )
@@ -344,8 +353,11 @@ RECORDER_SECONDS: Final = 30
 
 def _audio_input() -> str | None:
     """Whether an input opens, **said by the product**: the recorder of ELA, as ELA runs it — a
-    child process, the module and nothing else —, for no seconds, writing into nothing. One that
-    does not answer is a reason like the others, and so it is waited for once (M9.12)."""
+    child process, the module and nothing else —, for no seconds, writing into nothing. **«It does
+    not open» is an answer, and no answer is not**: on 2027-01-01 the program that runs the tests
+    had been installed again, macOS was asking a person for the microphone, and the recorder
+    waited with it. Somebody's Mac is the one place with a real microphone: a skip there is a
+    microphone nobody knows is shut (M9.12)."""
     from ela.infrastructure.machine.darwin import MICROPHONE_MODULE
 
     try:
@@ -359,11 +371,17 @@ def _audio_input() -> str | None:
                 timeout=RECORDER_SECONDS,
             )
     except subprocess.TimeoutExpired:
-        return f"the recorder did not answer within {RECORDER_SECONDS} seconds"
+        raise Unanswered(
+            f"the recorder did not answer within {RECORDER_SECONDS} seconds: on macOS it happens "
+            "when the permission of the microphone must be given again, for example after the "
+            "program that runs the tests was installed again"
+        ) from None
     try:
         answer = json.loads(ran.stdout)
     except ValueError:
-        return f"the recorder said nothing it could be read by: {ran.stderr.strip()[-200:]!r}"
+        raise Unanswered(
+            f"the recorder said nothing it could be read by: {ran.stderr.strip()[-200:]!r}"
+        ) from None
     if answer.get("opened") is True:
         return None
     return f"no audio input opens here: the recorder said {answer}"
@@ -429,7 +447,19 @@ def decision(
       machine. These are read first, and the reading stops at the first: what costs to read is
       read only where the test would run.
     * A condition that **must hold** here and is missing: red, saying what and where.
+    * A condition whose reading had **no answer**, where none of the others is missing: red,
+      whatever the machine. One that is missing comes first: the probe of a Mac gives no answer on
+      Linux, and the test does not cover Linux.
     * Otherwise it runs."""
+    silent: list[Unanswered] = []
+
+    def absence(condition: Condition) -> str | None:
+        try:
+            return missing(condition)
+        except Unanswered as nobody:
+            silent.append(nobody)
+            return None
+
     seen: set[int] = set()
     twice = []
     for condition, _ in needed:
@@ -440,18 +470,22 @@ def decision(
         return Decision("red", f"the test says twice that it needs {', '.join(twice)}")
     for condition, why in needed:
         if not condition.required(machine):
-            absent = missing(condition)
+            absent = absence(condition)
             if absent is not None:
                 return Decision("skipped", f"{why} — {absent}" if why else absent)
     for condition, _ in needed:
         if condition.required(machine):
-            absent = missing(condition)
+            absent = absence(condition)
             if absent is not None:
                 return Decision(
                     "red",
                     f"{condition.name} must be here — {condition.where} — and is not: {absent}. "
                     "A skip here would hide the machine the test covers (tests/machines.py)",
                 )
+    if silent:
+        return Decision(
+            "red", f"{silent[0]}. A skip here would hide that nobody answered (tests/machines.py)"
+        )
     return Decision("runs")
 
 
@@ -520,17 +554,24 @@ def nowhere_said(
 # The guard, called by the hook of tests/conftest.py
 # ----------------------------------------------------------------------------------------
 
-_read: dict[Condition, str | None] = {}
-"""What each condition read on this machine: kept by the condition itself — compared by identity,
-and held here, so no other can take its place."""
+_read: dict[Condition, str | Unanswered | None] = {}
+"""What each condition read on this machine, and that it had no answer: kept by the condition itself
+— compared by identity, and held here, so no other can take its place."""
 _jobs: list[tuple[Job, ...]] = []
 
 
 def missing_here(condition: Condition) -> str | None:
-    """``condition`` read on this machine — once in a process."""
+    """``condition`` read on this machine — once in a process: one that had no answer is not waited
+    for again, and says so to whoever asks."""
     if condition not in _read:
-        _read[condition] = condition.read()
-    return _read[condition]
+        try:
+            _read[condition] = condition.read()
+        except Unanswered as silent:
+            _read[condition] = silent
+    known = _read[condition]
+    if isinstance(known, Unanswered):
+        raise Unanswered(*known.args)
+    return known
 
 
 def needed_by(item: pytest.Item) -> list[tuple[Condition, str]]:
