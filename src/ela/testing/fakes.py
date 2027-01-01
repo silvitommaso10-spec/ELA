@@ -1686,7 +1686,12 @@ class FakeBrowser:
         return self._downloaded(into)
 
     async def downloaded_from(
-        self, address: str, allowed: Callable[[str], bool], stop: TaskStop, into: str
+        self,
+        address: str,
+        allowed: Callable[[str], bool],
+        stop: TaskStop,
+        into: str,
+        arrived: Callable[[], None],
     ) -> Downloaded:
         self._raise("downloaded_from")
         await self._launched()
@@ -1699,7 +1704,15 @@ class FakeBrowser:
             raise DownloadNotStarted(
                 "the address led outside the boundary", left=self.page.left or address
             )
-        return self._downloaded(into)
+        got = self._downloaded(into)
+        # The file is whole, and nothing has closed yet: said as the real browser says it — and if
+        # whoever is told raises, nobody has this download, and its file goes (M13.4g).
+        try:
+            arrived()
+        except BaseException:
+            (Path(into) / got.name).unlink()
+            raise
+        return got
 
     def _downloaded(self, into: str) -> Downloaded:
         """What the browser does with the door open on ``into``: the bytes of the page's download
@@ -1723,16 +1736,32 @@ class FakeBrowser:
             self.kept.append(page)
 
     async def glance(
-        self, page: str, *, selector: str | None, expect: str | None, seconds: float
+        self,
+        page: str,
+        *,
+        selector: str | None,
+        expect: str | None,
+        seconds: float,
+        looked: Callable[[], None],
     ) -> Glanced:
         self.glances.append((page, selector, expect, seconds))
-        self._raise("glance")
         if not self._open.get(page, False):
+            self._raise("glance")
             raise PageGone(page)
-        # The look releases the page whatever it finds — also a page that is elsewhere, before
-        # the wait or once it has ended, of which it then says nothing —, unless a task holds it.
-        if page not in self._kept_by_a_task:
-            del self._open[page]
+        # The look is over, however it ended: said first, and then the page is released — also a
+        # page that is elsewhere, before the wait or once it has ended, of which it then says
+        # nothing —, whatever whoever is told does of it, unless a task holds the page (M13.4g).
+        try:
+            return self._glanced(page, selector, expect)
+        finally:
+            try:
+                looked()
+            finally:
+                if page not in self._kept_by_a_task:
+                    del self._open[page]
+
+    def _glanced(self, page: str, selector: str | None, expect: str | None) -> Glanced:
+        self._raise("glance")
         self._within(page, self.moves.get("glance"), made=False)
         self._within(page, self.moves_during.get("glance"), made=True)
         texts = self.page.texts if self.page.changes_to is None else self.page.changes_to
@@ -1883,14 +1912,19 @@ class FakeAccountBrowser(FakeBrowser):
         return await super().open(address, allowed, stop, opening)
 
     async def downloaded_from(
-        self, address: str, allowed: Callable[[str], bool], stop: TaskStop, into: str
+        self,
+        address: str,
+        allowed: Callable[[str], bool],
+        stop: TaskStop,
+        into: str,
+        arrived: Callable[[], None],
     ) -> Downloaded:
         """An opening on the profile like any other: refused while the folder is held."""
         self._raise("downloaded_from")
         holder = self._held_by()
         if holder is not None:
             raise ProfileBusy(holder)
-        return await super().downloaded_from(address, allowed, stop, into)
+        return await super().downloaded_from(address, allowed, stop, into, arrived)
 
     async def can_show(self) -> bool:
         self._raise("can_show")
@@ -1922,9 +1956,17 @@ class FakeAccountBrowser(FakeBrowser):
         return found if found.method is not None else replace(found, method="post")
 
     async def glance(
-        self, page: str, *, selector: str | None, expect: str | None, seconds: float
+        self,
+        page: str,
+        *,
+        selector: str | None,
+        expect: str | None,
+        seconds: float,
+        looked: Callable[[], None],
     ) -> Glanced:
-        glanced = await super().glance(page, selector=selector, expect=expect, seconds=seconds)
+        glanced = await super().glance(
+            page, selector=selector, expect=expect, seconds=seconds, looked=looked
+        )
         return replace(glanced, second_factor=self.page.second_factor)
 
     async def landed(self, page: str) -> Landed:

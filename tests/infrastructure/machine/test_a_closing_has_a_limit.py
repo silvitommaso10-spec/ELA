@@ -456,7 +456,9 @@ async def test_a_download_that_succeeded_stays_so_when_its_closing_is_killed(
     monkeypatch.setattr(adapter._Door, "done", then_frozen)
 
     downloading = asyncio.ensure_future(
-        browser.downloaded_from(a.origin + "/file.bin", only(a), FakeStop(), str(into))
+        browser.downloaded_from(
+            a.origin + "/file.bin", only(a), FakeStop(), str(into), lambda: None
+        )
     )
     await until(lambda: frozen, "the driver and the browser stopped once the file arrived")
     await ended_within(downloading, WITHIN, frozen, "the download whose closing was stopped")
@@ -647,7 +649,9 @@ async def test_the_announced_file_goes_even_when_the_door_s_closing_does_not_end
     monkeypatch.setattr(adapter._Door, "done", never_done)
 
     downloading = asyncio.ensure_future(
-        browser.downloaded_from(slow.origin + "/slow.bin", only(slow), FakeStop(), str(into))
+        browser.downloaded_from(
+            slow.origin + "/slow.bin", only(slow), FakeStop(), str(into), lambda: None
+        )
     )
     try:
         await until(lambda: slow.half_sent.is_set() and arriving(browser, into), "half a file")

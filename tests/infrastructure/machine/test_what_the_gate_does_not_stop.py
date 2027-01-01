@@ -134,7 +134,9 @@ async def test_through_the_gate_a_form_from_another_site_carries_no_strict_cooki
     await made.close(opened.page)
     opened = await made.open(here.origin + "/", everywhere, FakeStop())
     await made.click(opened.page, "#post")
-    glanced = await made.glance(opened.page, selector=None, expect="sent", seconds=10)
+    glanced = await made.glance(
+        opened.page, selector=None, expect="sent", seconds=10, looked=lambda: None
+    )
 
     assert glanced.shown is True
     assert carried(there) == "", "what the browser would not send, the gate does not add"

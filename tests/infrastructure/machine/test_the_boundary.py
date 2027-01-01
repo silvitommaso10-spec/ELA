@@ -1346,7 +1346,9 @@ USES: dict[str, Callable[[Any, str, Path], Awaitable[Any]]] = {
     "unanswered": lambda b, p, into: b.unanswered(p),
     # Taken back with a boundary of its own, which the page is outside of (M13.10).
     "resume": lambda b, p, into: b.resume(p, lambda url: False),
-    "glance": lambda b, p, into: b.glance(p, selector=None, expect="x", seconds=1),
+    "glance": lambda b, p, into: b.glance(
+        p, selector=None, expect="x", seconds=1, looked=lambda: None
+    ),
     # A file given by its bytes, and a click with the door of the downloads open on a folder of
     # the test's (M13.13, ADR 0066): what was downloaded on a page that ended elsewhere meanwhile
     # is thrown away, as what was read there is.

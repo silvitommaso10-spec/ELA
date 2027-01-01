@@ -1820,7 +1820,9 @@ async def test_a_page_handed_over_and_never_looked_at_is_closed_at_its_deadline(
 
     assert descendants() == []
     with pytest.raises(PageGone):
-        await browser.glance(opened.page, selector=None, expect=None, seconds=1.0)
+        await browser.glance(
+            opened.page, selector=None, expect=None, seconds=1.0, looked=lambda: None
+        )
 
 
 async def test_a_missing_browser_is_said_before_any_page(

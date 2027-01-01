@@ -231,7 +231,9 @@ async def test_a_login_as_a_site_does_it_passes_the_gate_and_the_next_launch_is_
     await browser.fill_secret(opened.page, "input[name=acct]", Secret(USER))
     await browser.fill_secret(opened.page, "input[name=pw]", Secret(WORD))
     await browser.click(opened.page, "input[type=submit]")
-    glanced = await browser.glance(opened.page, selector=None, expect=IN, seconds=10)
+    glanced = await browser.glance(
+        opened.page, selector=None, expect=IN, seconds=10, looked=lambda: None
+    )
     again = await browser.open(web.origin + "/home", everywhere, FakeStop())
     after = await browser.text(again.page, None)
     await browser.close(again.page)

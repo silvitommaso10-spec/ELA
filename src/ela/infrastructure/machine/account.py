@@ -1297,7 +1297,12 @@ class AccountChrome(PlaywrightBrowser):
 
     @_guarded
     async def downloaded_from(
-        self, address: str, allowed: Callable[[str], bool], stop: TaskStop, into: str
+        self,
+        address: str,
+        allowed: Callable[[str], bool],
+        stop: TaskStop,
+        into: str,
+        arrived: Callable[[], None],
     ) -> Downloaded:
         """A download from an address is an opening on the profile like any other (M13.13): the
         folder is looked at first, and from that look to the count of the opening there is no
@@ -1305,7 +1310,7 @@ class AccountChrome(PlaywrightBrowser):
         self._refuse_if_stopping()
         await self._free()
         try:
-            return await super().downloaded_from(address, allowed, stop, into)
+            return await super().downloaded_from(address, allowed, stop, into, arrived)
         finally:
             self._let_go()
 

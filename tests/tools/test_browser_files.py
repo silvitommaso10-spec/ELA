@@ -840,7 +840,9 @@ async def test_a_download_that_ends_while_the_stop_is_heard_is_a_download_that_e
             return Downloaded("ended")
         raise AssertionError("nobody stopped it")
 
-    waiting = asyncio.ensure_future(tool._unless_stopped(ends_all_the_same(), stop))  # noqa: SLF001
+    waiting = asyncio.ensure_future(
+        tool._unless_stopped(ends_all_the_same(), stop, tmp_path, asyncio.Event())  # noqa: SLF001
+    )
     await began.wait()
     stop.event.set()
 

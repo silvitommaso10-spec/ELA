@@ -172,7 +172,9 @@ async def test_an_address_that_is_the_file_is_downloaded_and_its_page_is_closed(
     into = folder(tmp_path)
     stop = FakeStop()
 
-    got = await browser.downloaded_from(a.origin + "/file.bin", only(a), stop, str(into))
+    got = await browser.downloaded_from(
+        a.origin + "/file.bin", only(a), stop, str(into), lambda: None
+    )
 
     assert os.listdir(into) == [got.name] and (into / got.name).read_bytes() == FILE
     assert stop.listened == [DOWNLOAD_GESTURE], "the point of the download, and no other"
@@ -186,7 +188,9 @@ async def test_an_address_that_answers_a_page_is_no_download(
     into = folder(tmp_path)
 
     with pytest.raises(DownloadNotStarted) as none:
-        await browser.downloaded_from(a.origin + "/other", only(a), FakeStop(), str(into))
+        await browser.downloaded_from(
+            a.origin + "/other", only(a), FakeStop(), str(into), lambda: None
+        )
 
     assert none.value.left is None and os.listdir(into) == [] and not browser._pages
 
@@ -199,7 +203,9 @@ async def test_an_address_that_sends_the_browser_elsewhere_downloads_nothing(
     into = folder(tmp_path)
 
     with pytest.raises(DownloadNotStarted) as none:
-        await browser.downloaded_from(a.origin + "/away", only(a), FakeStop(), str(into))
+        await browser.downloaded_from(
+            a.origin + "/away", only(a), FakeStop(), str(into), lambda: None
+        )
 
     assert none.value.left == off.origin + "/attach"
     assert off.requests == [] and os.listdir(into) == [] and not browser._pages
@@ -210,7 +216,7 @@ async def test_an_address_nobody_answers_at_is_unreachable(browser: Any, tmp_pat
 
     with pytest.raises(SiteUnreachable):
         await browser.downloaded_from(
-            "http://127.0.0.1:9/file.bin", bounds.everywhere, FakeStop(), str(into)
+            "http://127.0.0.1:9/file.bin", bounds.everywhere, FakeStop(), str(into), lambda: None
         )
 
     assert os.listdir(into) == [] and not browser._pages
@@ -244,7 +250,7 @@ async def test_a_task_stopped_before_the_navigation_of_a_download_asks_the_site_
 
     with pytest.raises(ToolStopped):
         await browser.downloaded_from(
-            a.origin + "/file.bin", only(a), FakeStop(stopped=True), str(into)
+            a.origin + "/file.bin", only(a), FakeStop(stopped=True), str(into), lambda: None
         )
 
     assert a.requests == [] and os.listdir(into) == [] and not browser._pages

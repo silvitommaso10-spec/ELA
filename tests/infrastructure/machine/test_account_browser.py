@@ -478,7 +478,9 @@ async def test_the_look_says_whether_the_page_asks_for_a_one_time_code(
     opened = await browser.open(web.origin + "/", everywhere, FakeStop())
     await browser.keep(opened.page)
 
-    glanced = await browser.glance(opened.page, selector=None, expect=None, seconds=1.0)
+    glanced = await browser.glance(
+        opened.page, selector=None, expect=None, seconds=1.0, looked=lambda: None
+    )
 
     assert glanced.second_factor is asks
     assert await browser.occupied() is None, "the look releases the page, and the folder with it"

@@ -37,11 +37,12 @@ from ela.tools.verifiers import (
     BROWSER_LEFT_SITE,
     BrowserActVerifier,
 )
+from tests.architecture import test_every_browser_says_when_it_has_its_answer as rule
 from tests.awaited import CEILING, clock_in_hand
 from tests.infrastructure.machine import test_a_closing_has_a_limit as limits
 from tests.infrastructure.machine import test_the_boundary as bounds
 from tests.infrastructure.machine.test_browser import decision
-from tests.infrastructure.machine.test_the_files_of_a_page import FILE, sites
+from tests.infrastructure.machine.test_the_files_of_a_page import BINARY, FILE, sites
 from tests.results import why_not
 from tests.tools.test_verifiers import succeeded
 
@@ -261,6 +262,27 @@ async def test_an_address_whose_door_never_answers_succeeds(
 
     assert step.result().status is ExecutionStatus.SUCCEEDED, why_not(step.result())
     assert sorted(os.listdir(into)) == sorted([OTHERS, NAME])
+
+
+async def test_the_real_browsers_say_when_they_have_their_answer(
+    made: Made, served: list[Any], tmp_path: Path
+) -> None:
+    """The two walks of the rule of the closed world (``tests/architecture``), of the adapters: a
+    look and a download each say their word **once, with the page still there**; a word that raises
+    leaves neither the page nor the door open, and no file."""
+    a, _ = sites(served)
+    a.pages[("GET", "/whole.bin")] = (200, BINARY, rule.FILE)
+    page, file = a.origin + "/other", a.origin + "/whole.bin"
+    into = tmp_path / "walked"
+    into.mkdir(mode=0o700)
+
+    def pages(browser: Any) -> list[str]:
+        return list(browser._pages)
+
+    assert await rule.unsaid_by_a_look(made.browser, page, pages) == []
+    addresses = {"arrives": file, "nothing": page, "raises": file}
+    assert await rule.unsaid_by_a_download(lambda how: made.browser, addresses, into, pages) == []
+    assert made.killed == []
 
 
 for _name, _test in list(globals().items()):

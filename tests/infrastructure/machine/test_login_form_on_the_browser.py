@@ -109,10 +109,16 @@ async def test_the_look_says_how_many_elements_a_selector_finds_and_the_document
     async with asyncio.timeout(BOUND):
         opened = await browser.open(web.origin + "/", boundary(frozenset({web.origin})), FakeStop())
         glanced = await browser.glance(
-            opened.page, selector='input[type="password" i]', expect=None, seconds=1
+            opened.page,
+            selector='input[type="password" i]',
+            expect=None,
+            seconds=1,
+            looked=lambda: None,
         )
         gone = await browser.open(web.origin + "/", boundary(frozenset({web.origin})), FakeStop())
-        none = await browser.glance(gone.page, selector="#nothing-here", expect=None, seconds=1)
+        none = await browser.glance(
+            gone.page, selector="#nothing-here", expect=None, seconds=1, looked=lambda: None
+        )
 
     assert (glanced.found, glanced.status) == (3, 403)
     assert (none.found, none.text) == (0, None)

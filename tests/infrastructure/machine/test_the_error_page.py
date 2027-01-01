@@ -209,7 +209,9 @@ async def test_the_look_says_the_page_is_the_browser_s_and_for_which_address(
     opened = await browser.open(web.origin + "/", only(web), FakeStop())
     await clicked_onto_the_error_page(browser, opened.page, "#dead")
 
-    glanced = await browser.glance(opened.page, selector=None, expect=None, seconds=0)
+    glanced = await browser.glance(
+        opened.page, selector=None, expect=None, seconds=0, looked=lambda: None
+    )
 
     assert glanced.unanswered == web.origin + "/dead"
     assert glanced.status is None

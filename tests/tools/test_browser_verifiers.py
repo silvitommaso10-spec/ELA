@@ -10,6 +10,7 @@ into the audit (§57).
 from __future__ import annotations
 
 import asyncio
+from collections.abc import Callable
 from typing import Any
 
 import pytest
@@ -239,13 +240,19 @@ async def test_a_look_that_never_answers_is_bounded_and_is_a_doubt(which: str) -
     """Found implementing, after the review of 2026-09-30, point 2: the look had no deadline of its
     own — the adapter cancels the deadline of a kept page when the look starts, and Playwright's
     calls have none —, so a page that never answered held the verification, and the ``run``, for
-    ever. One deadline around the whole look, the wait for the text and a grace: past it the
+    ever. One deadline for the look, the wait for the text and a grace: past it the
     verifier raises, and the executor records ``verification.exception`` (ADR 0014 §4, §33). The
     guard is the test's, and never the one that fires."""
 
     class Unanswered(FakeBrowser):
         async def glance(
-            self, page: str, *, selector: str | None, expect: str | None, seconds: float
+            self,
+            page: str,
+            *,
+            selector: str | None,
+            expect: str | None,
+            seconds: float,
+            looked: Callable[[], None],
         ) -> Glanced:
             await asyncio.Event().wait()
             raise AssertionError("never reached")
@@ -283,10 +290,16 @@ class ClosingLate(FakeBrowser):
         self.closed = asyncio.Event()
 
     async def glance(
-        self, page: str, *, selector: str | None, expect: str | None, seconds: float, **told: Any
+        self,
+        page: str,
+        *,
+        selector: str | None,
+        expect: str | None,
+        seconds: float,
+        looked: Callable[[], None],
     ) -> Glanced:
         glanced = await super().glance(
-            page, selector=selector, expect=expect, seconds=seconds, **told
+            page, selector=selector, expect=expect, seconds=seconds, looked=looked
         )
         self.closing.set()
         await self.closed.wait()

@@ -158,7 +158,9 @@ async def test_a_held_page_outlives_the_look_and_the_deadline_of_a_page_nobody_l
         assert deadline.cancelled(), "the holding did not stop the deadline"
         assert opened.page in browser._pages, "the deadline did not close it"  # noqa: SLF001
 
-        glanced = await browser.glance(opened.page, selector="p", expect=None, seconds=1)
+        glanced = await browser.glance(
+            opened.page, selector="p", expect=None, seconds=1, looked=lambda: None
+        )
 
         assert glanced.text == "qui"
         assert opened.page in browser._pages, "nor did the look"  # noqa: SLF001

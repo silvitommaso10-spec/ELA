@@ -460,9 +460,11 @@ class Arriving(FakeAccountBrowser):
 
     may_begin: asyncio.Event
 
-    async def downloaded_from(self, address: str, allowed: Any, stop: Any, into: str) -> Any:
+    async def downloaded_from(
+        self, address: str, allowed: Any, stop: Any, into: str, arrived: Any
+    ) -> Any:
         if "/drip" not in address:
-            return await super().downloaded_from(address, allowed, stop, into)
+            return await super().downloaded_from(address, allowed, stop, into, arrived)
         await self.may_begin.wait()
         stop.listen(DOWNLOAD_GESTURE)
         arriving = Path(into) / "4f3a9c1e-0000-4000-8000-000000000014.crdownload"
