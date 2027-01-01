@@ -73,7 +73,7 @@ grazia. **Visto con due browser veri che non rispondono: ogni processo ucciso è
   arriva più; un'altra richiesta sì. Misurato con la classe vera del server, e non con `ela serve`.
 - **Dopo l'uccisione di `settle`** la chiusura si aspetta senza un limite. Letto, non costruito: l'unico caso trovato era quello delle due chiusure, e §3 lo toglie. **Non lo ripara nessuno**, finché non c'è un caso costruito.
 - **Un file che il disco non lascia togliere.** Chi toglie uno scaricamento inghiotte l'errore del disco: il file resta, e la frase dello step — «was removed» — è falsa, **in silenzio**. È così da M13.13, e questo ADR aggiunge un posto. I posti, presi dal codice: `_Door.swept`,
-  `PlaywrightBrowser.download` e `_nobody_takes` in `infrastructure/machine/browser.py`, e `_removed` in `tools/browser_files.py`. Letto, non costruito. Non ha ancora un proprietario.
+  `PlaywrightBrowser.download` e `_nobody_takes` in `infrastructure/machine/browser.py`, e `_removed` in `tools/browser_files.py`. Letto, non costruito. È di [M13.13f](../milestones/M13.13f.md).
 - **`browser.unreachable` detto come `browser.timeout`** quando si chiude un'apertura fallita: lo step fallisce in tutti e due i casi, e niente di falso resta sul disco.
 - **La stessa forma nella domanda del campanello**: è di [M14.7c](../milestones/M14.7c.md).
 - **Perché l'azione del 2026-11-12 non scrisse la sua pagina**: non si sa, e da allora non si è più visto.

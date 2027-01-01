@@ -107,12 +107,13 @@ def test_every_test_it_names_is_there_and_so_is_every_file_of_the_milestone() ->
 
 
 def test_what_it_leaves_open_has_its_owner() -> None:
-    """The bell's question and the second signal have a milestone each (answers 184 and 192), and
-    its document is there; what nobody repairs is said so (answer 191)."""
+    """The bell's question, the second signal and the file the disk does not let go have a milestone
+    each (answers 184, 192 and 221), and its document is there; what nobody repairs is said so
+    (answer 191)."""
     declared = adr_text().split("## Ciò che questo ADR dichiara e non risolve", 1)[1]
     declared = declared.split("\n## ", 1)[0]
 
-    for owner in ("M14.7c", "M13.9g"):
+    for owner in ("M14.7c", "M13.9g", "M13.13f"):
         assert f"[{owner}](../milestones/{owner}.md)" in declared, owner
         assert (ROOT / "docs" / "milestones" / f"{owner}.md").is_file(), owner
     (nobody,) = [one for one in declared.splitlines() if "uccisione di `settle`" in one]
@@ -123,7 +124,7 @@ def test_every_place_that_takes_a_download_away_in_silence_is_named() -> None:
     """Answer 196: the places that swallow what the disk says when a download is taken away, and
     the list is the code's — one more, or one that stops, and this says which."""
     (said,) = [one for one in adr_text().split("\n- ") if "il disco non lascia togliere" in one]
-    named = set(re.findall(r"`([\w.]+)`", said)) - {"infrastructure", "tools"}
+    named = set(re.findall(r"`([\w.]+)`", said))
 
     silent: set[str] = set()
     for module in (adapter, browser_files):

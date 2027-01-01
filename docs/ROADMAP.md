@@ -360,6 +360,8 @@ ha risposto» —, e **va con `M14.1e` e `M7.1c`, subito dopo `M13.4g`**.
 
 ***Annotato il 2027-01-01*** (decisioni 188 e 192 dello stesso branch): si registra fuori dalla fila **`M13.9g`** — con una richiesta in volo che non finisce ELA non esce, nemmeno al secondo segnale —, e **viene subito dopo `M14.1e`, `M7.1c` e `M14.7c`**.
 
+***Annotato il 2027-01-01*** (decisioni 196 e 221 dello stesso branch): si registra fuori dalla fila **`M13.13f`** — se il disco non lascia togliere uno scaricamento andato male il file resta, e lo step dice che è stato tolto —, e **viene subito dopo `M13.9g`**.
+
 ***Annotato il 2027-01-01*** (decisioni 203-205 dello stesso branch, dalla sessione principale): si registra fuori dalla fila **`M9.13`**, e si fa subito, su questo branch. Il job macOS è rosso alla punta del blocco 1 di `M15.4`, a `0664eaa`,
 giro 53188532930: il browser del profilo ci ha messo fino a 22,5 secondi a partire, e due prove ne aspettavano 20 e 6. **Il blocco 1 di `M15.4`, `M13.4g` e `M9.13` entrano in `main` con un push solo e un merge solo.**
 
@@ -453,6 +455,7 @@ il merge di `M14.1d` e prima che ADR 0091 diventi Accettata.** L'ordine non camb
 - `M13.13c` — Implementata — Il browser del profilo che cade allo scaricamento, dal terzo sullo stesso profilo
 - `M13.13d` — Implementata — Un test che non può diventare rosso: gli id delle capability dei file contro i nomi dei tool
 - `M13.13e` — Proposta — Il file del browser lasciato quando la posa di uno scaricamento trova il tetto delle attese del disco
+- `M13.13f` — Proposta — Uno scaricamento che il disco non lascia togliere
 - `M13.14b` — Implementata — Il modello sente dire che il gesto chiede sempre, e da M13.14 non è vero
 - `M13.21` — Proposta — Il vault sul PC: un login con la password presa dal vault del PC
 - `M13.22` — Proposta — Chrome vero sul Mac: il browser del profilo nel Chrome installato
