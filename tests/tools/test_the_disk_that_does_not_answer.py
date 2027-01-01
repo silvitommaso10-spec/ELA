@@ -55,11 +55,15 @@ from ela.tools.disk import (
     within_the_limit,
 )
 from ela.tools.fs import FS_READ, FS_WRITE, FsReadTool, FsWriteTool
+from tests.awaited import CEILING
 
 NOW = datetime(2026, 11, 18, 10, 0, tzinfo=UTC)
 LIMIT = 0.2
 """A short limit, given by the test: what is asserted — the wait is given up at the limit and not
 after — is as true of a fifth of a second as of ten seconds."""
+GIVEN_UP = 5.0
+"""Before this, a wait given up at :data:`LIMIT` has been given up, on a slow machine too. Half of
+ELA's own limit: one that kept that, and not the one it is given, is over it."""
 
 
 def decision(capability_id: CapabilityId) -> PermissionDecision:
@@ -124,7 +128,7 @@ async def test_a_wait_that_answers_gives_its_value_and_passes_its_error_on() -> 
     with pytest.raises(OSError, match="refused"):
         await disk.run(fails, "a look")
     assert disk.waiting == 0 and disk.limit == LIMIT
-    assert DISK_LIMIT_SECONDS == 10.0 and ABANDONED_MOST == 4
+    assert DISK_LIMIT_SECONDS == 10.0 == 2 * GIVEN_UP and ABANDONED_MOST == 4
     assert Disk().limit == DISK_LIMIT_SECONDS
 
 
@@ -139,15 +143,18 @@ async def test_a_wait_past_its_limit_is_given_up_and_the_loop_answers_meanwhile(
 
     beating = asyncio.ensure_future(heart())
     began = time.monotonic()
-    with pytest.raises(DiskSilent) as silent:
-        await disk.run(lambda _: released.wait(), "a look at 'ELA/x'")
-    took = time.monotonic() - began
-    released.set()
-    await beating
-    for thread in guards():
-        thread.join(10)
+    try:
+        with pytest.raises(DiskSilent) as silent:
+            async with asyncio.timeout(CEILING):
+                await disk.run(lambda _: released.wait(), "a look at 'ELA/x'")
+    finally:
+        took = time.monotonic() - began
+        released.set()
+        await beating
+        for thread in guards():
+            thread.join(10)
 
-    assert took < LIMIT + 1, "the wait was not given up at its limit"
+    assert took < GIVEN_UP, "the wait was not given up at its limit"
     assert len(beats) > 3, "the loop stood still while the disk did not answer"
     assert str(silent.value) == (
         "a look at 'ELA/x': the disk did not answer within 0.2 s, and ELA stopped waiting; "
@@ -357,9 +364,10 @@ async def test_a_stop_during_a_wait_waits_at_most_the_limit(
     stop = FakeStop(stopped=True)
     began = time.monotonic()
     with a_disk_that_does_not_answer(monkeypatch, "looked_for_a_write"):
-        result = await tool.execute(decision(FS_WRITE), arguments, stop)
+        async with asyncio.timeout(CEILING):
+            result = await tool.execute(decision(FS_WRITE), arguments, stop)
 
-    assert time.monotonic() - began < LIMIT + 1
+    assert time.monotonic() - began < GIVEN_UP
     assert result.error is not None and result.error.code == NO_ANSWER
     assert not (root / "ELA" / "fermo.md").exists()
 
