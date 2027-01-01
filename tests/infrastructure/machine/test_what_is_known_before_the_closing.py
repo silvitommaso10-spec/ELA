@@ -84,18 +84,32 @@ def frozen_as_the_page_closes(monkeypatch: pytest.MonkeyPatch) -> list[int]:
     return frozen
 
 
-def heard_as_the_page_closes(monkeypatch: pytest.MonkeyPatch) -> list[bool]:
-    """Whether the closing of a page has begun. **The browser is healthy**: nothing is stopped and
-    nothing held, and the closing goes on as it would."""
+def heard_as_the_page_closes(monkeypatch: pytest.MonkeyPatch) -> asyncio.Event:
+    """Raised by the closing of a page as it begins. **The browser is healthy**: nothing is stopped
+    and nothing held, and the closing goes on as it would."""
     shut = adapter._shut
-    began: list[bool] = []
+    began = asyncio.Event()
 
     async def heard(opened: Any) -> None:
-        began.append(True)
+        began.set()
         await shut(opened)
 
     monkeypatch.setattr(adapter, "_shut", heard)
     return began
+
+
+async def as_it_closes(began: asyncio.Event, step: asyncio.Future[Any]) -> None:
+    """Back **at the turn of the loop after the closing began**, which has three answers to wait
+    for, one after another: the page's, the browser's and the driver's. The closing says it, and
+    nobody looks for it: a healthy one lasts some hundredths of a second, and a look every two was
+    too late for it on a slow machine (decision 215)."""
+    step.add_done_callback(lambda _: began.set())  # one that fell before is told at once
+    try:
+        async with asyncio.timeout(WITH_A_BROWSER):
+            await began.wait()
+    except TimeoutError:
+        pytest.fail(f"no page began to close within {WITH_A_BROWSER:g} s")
+    assert not step.done(), "the step ended, and no page of it was closing"
 
 
 @pytest.mark.parametrize("page", [ANOTHER, MISSING, ELSEWHERE])
@@ -220,8 +234,7 @@ async def test_a_healthy_browser_closes_within_its_limit_though_its_download_is_
     browser**, and the limit had to leave them both."""
     began = heard_as_the_page_closes(monkeypatch)
     step, into = await begun(made, served, tmp_path, THE_ADDRESS, FakeStop())
-    await until(lambda: began or step.done(), "the closing of the page, which has begun")
-    assert began and not step.done(), "the closing is over already: the precondition was not built"
+    await as_it_closes(began, step)
 
     step.cancel()
     await ended_within(step, WITH_A_BROWSER, [], "the download cancelled during a healthy closing")

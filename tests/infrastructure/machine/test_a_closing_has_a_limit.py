@@ -172,12 +172,14 @@ async def ended_within(
     step: asyncio.Future[Any], seconds: float, frozen: list[int], what: str
 ) -> None:
     """``step`` ended within ``seconds`` — **or ELA stayed hung**: then what was frozen is killed
-    by pid, so that the test ends, and the test fails saying so."""
+    by pid, so that the test ends, and the test fails saying so. With nobody to kill, nothing would
+    end it now, and it is not waited for twice."""
     done, _ = await asyncio.wait({step}, timeout=seconds)
     if done:
         return
-    signalled(frozen, signal.SIGKILL)
-    await asyncio.wait({step}, timeout=WITH_A_BROWSER)
+    if frozen:
+        signalled(frozen, signal.SIGKILL)
+        await asyncio.wait({step}, timeout=WITH_A_BROWSER)
     pytest.fail(f"ELA stayed hung: {what} had not ended {seconds:g} s after its cause")
 
 

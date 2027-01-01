@@ -45,7 +45,7 @@ takes."""
 WITH_A_BROWSER: Final = 90
 """The same, **where the browser is a real one** (M9.13). One and wide: what is waited for most
 often comes after a launch, and it measures nothing. The slowest launch that ever arrived took 22.53
-seconds — of 35,520 in 139 runs, on 2027-01-01, in the macOS job of the giro 53188532930 —: this is
+seconds — of 35,023 in 139 runs, on 2027-01-01, in the macOS job of the giro 53188532930 —: this is
 four of them, and half of what a whole test has, so that two in a row still say what never came. And
 a test that is still is looked at before it falls (``tests/launch_log.py``). That no wait has
 another is a rule (``tests/browser_ceilings.py``)."""

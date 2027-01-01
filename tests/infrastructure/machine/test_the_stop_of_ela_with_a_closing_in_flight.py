@@ -209,11 +209,11 @@ async def test_ela_s_close_ends_though_a_download_is_cancelled_while_it_closes_a
     the grace never ends, and the close ends by itself, with nobody to kill."""
     began = known.heard_as_the_page_closes(monkeypatch)
     step, _ = await known.begun(made, served, tmp_path, known.THE_ADDRESS, FakeStop())
-    await until(lambda: began or step.done(), "the closing of the page, which has begun")
+    await known.as_it_closes(began, step)
 
     made.browser._stopping.set()
     settling = asyncio.ensure_future(made.browser.settle(asyncio.Event().wait))
-    await asyncio.sleep(0)
+    await asyncio.sleep(0)  # its first turn, and the closing has heard no answer yet
     assert made.browser._settling and not step.done(), "the precondition was not built"
     step.cancel()
     await ended_within(settling, WITH_A_BROWSER, [], "ELA's close of the browser")

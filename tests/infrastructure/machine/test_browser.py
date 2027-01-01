@@ -102,7 +102,7 @@ from ela.tools.verifiers import (
     BrowserReadVerifier,
 )
 from tests import machines
-from tests.awaited import TURNS, WITH_A_BROWSER, ended, first, let_go
+from tests.awaited import CEILING, TURNS, WITH_A_BROWSER, ended, first, lasts, let_go
 from tests.browser_leftovers import RAN_LAST, collected, left, scratch, sweep
 from tests.node.support import config as node_config
 from tests.node.support import order as node_order
@@ -315,11 +315,16 @@ def found_before(folder: Path, previous: str | None = None) -> str:
 
 
 async def settled_after(
-    closings: set[asyncio.Task[Any]], *, ceiling: float = WITH_A_BROWSER
+    closings: set[asyncio.Task[Any]],
+    *,
+    ceiling: float = lasts(CEILING, "its browsers are killed already: only the loop is waited for"),
 ) -> None:
     """Give what is left of a test the loop before it is torn down, and **name what does not end**
     within the bound (M9.12: it was two seconds, and nobody said that they were over). The task
-    that waits for ELA's stop is let go after the others: no stop comes to a test that is over."""
+    that waits for ELA's stop is let go after the others: no stop comes to a test that is over.
+
+    The bound is spent twice on **each** task that hangs: with the one of a browser a red test took
+    more than seven minutes to say so (M9.13)."""
     waits = {task for task in closings if _named(task) == WAITS_FOR_THE_STOP}
     try:
         await ended("what a test left of its browser", *(closings - waits), ceiling=ceiling)
