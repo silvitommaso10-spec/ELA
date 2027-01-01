@@ -322,6 +322,7 @@ __all__ = [
     "ROUTING_UNKNOWN_PROVIDER",
     "ROUTING_UNKNOWN_TASK_TYPE",
     "Ran",
+    "References",
     "RemotePull",
     "RemoteRepository",
     "RemoteRun",
@@ -386,6 +387,7 @@ __all__ = [
     "UNANSWERED_WHYS",
     "UNNAMED",
     "Unanswered",
+    "UnresolvedError",
     "VAULT_LOCKED",
     "VAULT_UNAUTHENTICATED",
     "VAULT_UNLOCKED",
@@ -1650,6 +1652,30 @@ class CapabilityRegistryPort(Protocol):
 
     def specs(self) -> tuple[CapabilitySpec, ...]:
         """Every registered specification, in registration order."""
+
+
+class UnresolvedError(PortError):
+    """There are no words behind an id a plan carries (M15.4, ADR 0088 §2): the code the step ends
+    with, and why, **in words that quote nobody**."""
+
+    def __init__(self, code: str, message: str) -> None:
+        super().__init__(message)
+        self.code = code
+        self.message = message
+
+
+@runtime_checkable
+class References(Protocol):
+    """Who knows the words behind the ids of a capability with ``references`` (M15.4, ADR 0088 §2).
+
+    Asked by the executor right before the Guardian decides, once for each step, and only for a
+    step that has never run. **Nobody writes what it answers**: it is what the Guardian judges and
+    the tool receives, and it ends with the call.
+    """
+
+    async def resolve(self, capability_id: CapabilityId, ids: JsonMapping) -> JsonMapping:
+        """The arguments of ``capability_id`` that ``ids`` stand for; :class:`UnresolvedError` when
+        there is nothing behind one of them, or it may not be used any more."""
 
 
 @runtime_checkable

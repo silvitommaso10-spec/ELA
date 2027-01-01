@@ -200,8 +200,7 @@ def test_a_row_that_is_not_the_code_s_is_found(
 def test_the_totals_are_the_ones_it_saw() -> None:
     """The pin on today's totals moved on to ADR 0087."""
     from ela.api.security import Kind
-    from ela.permissions import production_catalogue
-    from tests.docs.guided_ports import MEMORY_PORTS, ports_without
+    from tests.docs.guided_ports import MEMORY_PORTS, before_the_memory, ports_without
     from tests.docs.test_adr_cli import coded_commands, commands_after_0085
     from tests.docs.test_adr_composition import coded_routes, routes_after_0085
     from tests.docs.test_adr_placement import _rules_up_to
@@ -222,7 +221,7 @@ def test_the_totals_are_the_ones_it_saw() -> None:
     assert "**centoventidue**" in conseguenze and len(coded_routes() - routes_after_0085()) == 122
     assert "**sessantuno**" in conseguenze and len(coded_commands() - commands_after_0085()) == 61
     assert "**sedici**" in conseguenze and len(contracts) == 16
-    assert "**ventotto**" in conseguenze and len(production_catalogue().specs()) == 28
+    assert "**ventotto**" in conseguenze and len(before_the_memory()) == 28
     assert "**sei**" in conseguenze and len(Kind) == 6
     makefile = (ROOT / "Makefile").read_text(encoding="utf-8")
     packages = makefile.split("CRITICAL_PACKAGES = ", 1)[1].split("\n\n", 1)[0]

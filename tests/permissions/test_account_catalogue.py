@@ -381,7 +381,8 @@ def test_they_come_after_the_guided_session_in_the_catalogue_the_composition_bui
         "github.push",
         "github.pull_request",
         "github.checks",
-    ], "then the files from the browser (M13.13, ADR 0066), and the projects (M14.7, ADR 0084)"
+        "memory.learn",
+    ], "then the files from the browser (M13.13, ADR 0066), the projects, and what ELA learns"
 
 
 # ----------------------------------------------------------------------------------------

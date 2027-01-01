@@ -60,6 +60,7 @@ from ela.tools.terminal import RUNS
 from ela.tools.vault import VaultDoor
 from tests.tools.browsers import a_browser, an_account_browser
 from tests.tools.guided import GATEWAY, a_room, a_session
+from tests.tools.support import learns_nothing
 from tests.tools.terminals import a_launcher, a_terminal
 
 _FAKE_MACHINE: dict[str, object] = {
@@ -291,6 +292,7 @@ async def test_the_sentences_are_the_ones_the_capabilities_write(tmp_path: Path)
         vault=an_open_door(tmp_path),
         not_now=any_moment,
         pages=FakeTaskPages(),
+        learn=learns_nothing(),
         protected={},
     )
     arguments = {

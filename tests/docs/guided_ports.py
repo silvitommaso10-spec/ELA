@@ -77,7 +77,7 @@ def ports_without(later: frozenset[str]) -> frozenset[str]:
 
 
 _ADDED: Final = re.compile(
-    r"^\| `((?:browser|project|github)\.\w+)` \| (?:LOW|MEDIUM|HIGH) \| ", re.MULTILINE
+    r"^\| `((?:browser|project|github|memory)\.\w+)` \| (?:LOW|MEDIUM|HIGH) \| ", re.MULTILINE
 )
 ACCOUNT_CAPABILITIES: Final = frozenset(
     _ADDED.findall(ACCOUNTS_ADR.read_text(encoding="utf-8").split("Capability aggiunte:", 1)[1])
@@ -96,12 +96,21 @@ way: what the tests of every ADR before it take away to keep counting the catalo
 assert FILE_CAPABILITIES, "ADR 0066 adds capabilities"
 
 
-GITHUB_CAPABILITIES: Final = frozenset(
+LEARNS_ADR: Final = GUIDED_ADR.with_name("0088-ela-learns-from-what-is-said.md")
+MEMORY_CAPABILITIES: Final = frozenset(
+    _ADDED.findall(LEARNS_ADR.read_text(encoding="utf-8").split("Capability aggiunte:", 1)[1])
+)
+"""The capabilities ADR 0088 added (M15.4), read from its own table of the catalogue in the same
+way: what the test of ADR 0085 takes away to keep counting the catalogue it saw."""
+assert MEMORY_CAPABILITIES, "ADR 0088 adds capabilities"
+
+
+GITHUB_CAPABILITIES: Final = MEMORY_CAPABILITIES | frozenset(
     _ADDED.findall(GITHUB_ADR.read_text(encoding="utf-8").split("Capability aggiunte:", 1)[1])
 )
-"""The capabilities ADR 0085 added (M14.7), read from its own table of the catalogue in the same
-way: what the test of ADR 0084 takes away to keep counting the catalogue it saw."""
-assert GITHUB_CAPABILITIES, "ADR 0085 adds capabilities"
+"""The capabilities ADR 0085 added (M14.7), and the ones after it: what the test of ADR 0084 takes
+away to keep counting the catalogue it saw."""
+assert GITHUB_CAPABILITIES > MEMORY_CAPABILITIES, "ADR 0085 adds capabilities"
 
 PROJECT_CAPABILITIES: Final = GITHUB_CAPABILITIES | frozenset(
     _ADDED.findall(STAGES_ADR.read_text(encoding="utf-8").split("Capability aggiunte:", 1)[1])
@@ -117,8 +126,13 @@ def _catalogue_without(later: frozenset[str]) -> tuple[str, ...]:
     return tuple(spec.id for spec in production_catalogue().specs() if spec.id not in later)
 
 
+def before_the_memory() -> tuple[str, ...]:
+    """The catalogue as ADR 0085 saw it: today's, less what ADR 0088 added."""
+    return _catalogue_without(MEMORY_CAPABILITIES)
+
+
 def before_github() -> tuple[str, ...]:
-    """The catalogue as ADR 0084 saw it: today's, less what ADR 0085 added."""
+    """The catalogue as ADR 0084 saw it: less what ADR 0085 added, too."""
     return _catalogue_without(GITHUB_CAPABILITIES)
 
 

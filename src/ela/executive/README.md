@@ -43,6 +43,12 @@ ADR 0014; M5.3, ADR 0015; M7.2, ADR 0021).
   l'aveva passato; all'avvio, dopo `recover()`, lo fa per i task finiti che ne hanno uno, e quali sono lo
   chiede al database (`close_every_open_step`, ADR 0088 §1). E
   `halt` dice che cosa aveva fatto lo step in corso quando il task è stato fermato.
+  Da M15.4 (ADR 0088 §2) una capability con `references` ha nel piano solo degli id: l'executor li fa
+  diventare parole con il port `References` subito prima del Guardian, le dà al tool, e non le scrive;
+  e la esegue solo in un task che ELA si è data da sola per quella stessa capability.
+- `errands.py`: `Errands`, chi fa nascere i task che ELA si dà da sola e li fa camminare, uno alla volta
+  (M15.4, ADR 0088 §1): la quinta porta dei piani (regola 62). Guarda che nel mese resti il posto per un
+  piano della persona; senza rete prova tre volte; a un avvio chiude ciò che trova. Non vede una parola.
 - `stops.py`: `StopOfTask`, la fermata di un task come la vede una chiamata di un tool — la legge,
   non la alza mai (regola 58).
 - `errors.py`: `ExecutorError`, le precondizioni che rifiutano prima di scrivere.

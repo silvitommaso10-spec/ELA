@@ -111,4 +111,10 @@ CALLS: Final[dict[str, dict[str, Any]]] = {
     "github.push": _THERE,
     "github.pull_request": _THERE,
     "github.checks": _THERE,
+    # What the Guardian judges is the words, and not the id of the plan (M15.4, ADR 0088 §2).
+    "memory.learn": {
+        "source": "0f7c2e5a-1b2c-4d3e-8f90-a1b2c3d4e5f6",
+        "text": "Non sopporto il coriandolo.",
+        "day": "2027-01-01",
+    },
 }

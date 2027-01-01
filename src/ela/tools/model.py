@@ -28,10 +28,16 @@ vocabulary is what the vocabulary exists to forbid (review of M7.2).
 
 What comes back from the model is the user's content. It goes in ``output["output"]``, which
 lives in the execution result and in the private database, and in no audit event (§57, rule 23).
+
+**The road to the network is one, and it is a base** (:class:`ModelTool`; M15.4, ADR 0088 §4): the
+route, the worst case, the point where a stop is listened to and the call. A tool of ELA's that asks
+a model something of its own — ``ela.tools.memory`` — says what to ask and what to do with the
+answer, and cannot go round the rest.
 """
 
 from __future__ import annotations
 
+from abc import abstractmethod
 from collections.abc import Mapping
 from typing import ClassVar, Final
 from uuid import UUID
@@ -72,17 +78,13 @@ __all__ = [
     "MODEL_TOOL_NAME",
     "ROUTING_ARGUMENTS",
     "ModelCompleteTool",
+    "ModelTool",
     "placed",
     "routing_arguments",
 ]
 
 MODEL_COMPLETE: Final = CapabilityId("model.complete")
 MODEL_TOOL_NAME: Final = "model-complete"
-
-DEFAULT_PURPOSE: Final = "model.complete"
-"""``ProviderRequest.purpose`` when the arguments name none: the domain requires a purpose, the
-capability's schema makes it optional, and inventing a description of the *content* would be
-worse than naming the capability that asked."""
 
 TEXT_ARGUMENTS: Final = ("input", "purpose", "instructions", "task_type", "model_hint")
 """The arguments that must be strings when present; ``input`` must also be there."""
@@ -164,8 +166,8 @@ PROVIDER_REQUEST: Final = "the request to the provider"
 the call is charged. Listened to before the first send; the provider's own retries come after it."""
 
 
-class ModelCompleteTool(Tool):
-    """Completes ``input`` with a model, through the router and one provider (§25, §29).
+class ModelTool(Tool):
+    """A tool that asks a model, through the router and one provider (§25, §29).
 
     ``router`` and ``providers`` are held as data, like a clock: the tool does not know which
     vendor is behind a name, only the ports. It is the sole caller of ``complete`` in ELA
@@ -175,44 +177,49 @@ class ModelCompleteTool(Tool):
     The registry is here and not inside the router because a :class:`~ela.domain.ModelRoute`
     names a provider rather than holding one: a decision that is data can be written into a
     result and recomputed by a verifier, which is what ``model.routed_as_asked`` needs.
+
+    **What a subclass says**: what is asked (:meth:`_asks`, the arguments of a
+    :class:`~ela.domain.ProviderRequest`), whether it may leave now (:meth:`_may_leave`) and what
+    the answer is (:meth:`_told`). The request that is weighed and the one that leaves are built by
+    the same function from the same arguments.
     """
 
-    error_codes: ClassVar[frozenset[str]] = (
-        frozenset({ARGUMENTS_INVALID}) | PROVIDER_ERROR_CODES | ROUTING_ERROR_CODES
-    )
-    """Its own argument check, the whole shared vocabulary of ``ela.ports`` — including
-    :data:`~ela.ports.PROVIDER_NO_OUTPUT`, which lives there and not here (review of M7.2) — and
-    the routing codes, which are reported with the code the router raised."""
-    output_keys: ClassVar[frozenset[str]] = frozenset(
-        {"output", "provider", "model", "finish_reason", "profile", "skipped", "workspace"}
-    )
-    """``profile`` and ``skipped`` are the route the call took: which profile was asked for, and
-    which providers were passed over because they were not usable. They live in the execution
-    result — never in an audit event (§57, rule 23) — and they are what makes a fallback a thing
-    somebody can see afterwards instead of a silent substitution (§33). ``workspace`` is where the
-    provider says the call was billed (M14.1, review decision 12): the workspace that holds ELA's
-    keys together, whose spend in the console is ELA's, and two machines whose answers name the same
-    one are ELA's two keys. The second cap is the organization's monthly limit, over every key."""
     idempotent: ClassVar[bool] = False
-    relocatable: ClassVar[bool] = False
-    audit_numbers: ClassVar[frozenset[str]] = frozenset()
     """A second call is charged, sends the user's content out again (§57) and answers something
     else. The executor runs this tool under the STARTED protocol of ADR 0021 §1."""
+    relocatable: ClassVar[bool] = False
+    audit_numbers: ClassVar[frozenset[str]] = frozenset()
     under_the_root: ClassVar[bool] = False
-    stop_point: ClassVar[StopPoint] = StopPoint(here=PROVIDER_REQUEST, on_a_node=ENVELOPE)
 
     def __init__(
         self,
+        capability_id: CapabilityId,
         router: ModelRouterPort,
         providers: ProviderRegistryPort,
         clock: Clock,
         ids: IdGenerator,
         *,
-        name: str = MODEL_TOOL_NAME,
+        name: str,
     ) -> None:
-        super().__init__(MODEL_COMPLETE, clock, ids, name=name)
+        super().__init__(capability_id, clock, ids, name=name)
         self._router = router
         self._providers = providers
+
+    @abstractmethod
+    def _asks(self, arguments: JsonMapping) -> JsonMapping | Outcome:
+        """What of the arguments goes in the request, in the form of :meth:`_prepared`; or why
+        nothing can be asked."""
+
+    def _may_leave(self, arguments: JsonMapping) -> Outcome | None:
+        """Asked **after the point of no return and before the sending, with no ``await`` in
+        between**: why it may not leave any more, or ``None``. Nothing to say by default."""
+        return None
+
+    @abstractmethod
+    async def _told(
+        self, arguments: JsonMapping, answered: ProviderResult, route: ModelRoute
+    ) -> Outcome:
+        """What the answer is worth."""
 
     async def _run(self, arguments: JsonMapping, stop: TaskStop) -> Outcome:
         """Validate, route, call. Only the last step leaves this machine.
@@ -221,13 +228,15 @@ class ModelCompleteTool(Tool):
         router is asked anything, so a routing failure always means the arguments were fine and
         the *policy* said no.
         """
-        prepared = self._prepared(arguments, self._ids.new_uuid())
+        prepared = self._prepared(self._asks(arguments), self._ids.new_uuid())
         if isinstance(prepared, Outcome):
             return prepared
         provider, request, route = prepared
         stop.listen(PROVIDER_REQUEST)
-        answered = await provider.complete(request)
-        return self._outcome(answered, route)
+        refused = self._may_leave(arguments)
+        if refused is not None:
+            return refused
+        return await self._told(arguments, await provider.complete(request), route)
 
     async def worst_case(self, arguments: JsonMapping) -> WorstCases | ErrorMetadata:
         """The most this call can cost: the steps of :meth:`_run` up to the network, then the
@@ -238,7 +247,8 @@ class ModelCompleteTool(Tool):
         names no model is refused here and only here — :meth:`_run` never meets one, because the
         gate asks this first (M14.6b) — and the refusal says where the hint is written.
         """
-        prepared = self._prepared(arguments, QUOTED_REQUEST_ID)
+        asked = self._asks(arguments)
+        prepared = self._prepared(asked, QUOTED_REQUEST_ID)
         if isinstance(prepared, Outcome):
             return ErrorMetadata(
                 code=prepared.code or ARGUMENTS_INVALID,
@@ -247,19 +257,21 @@ class ModelCompleteTool(Tool):
             )
         provider, request, _ = prepared
         bound = await provider.worst_case(request)
-        routing = routing_arguments(arguments)
+        routing = None if isinstance(asked, Outcome) else routing_arguments(asked)
         if isinstance(bound, ErrorMetadata) and routing is not None:
             return placed(bound, *routing)
         return bound
 
     def _prepared(
-        self, arguments: JsonMapping, request_id: UUID
+        self, asked: JsonMapping | Outcome, request_id: UUID
     ) -> tuple[ModelProvider, ProviderRequest, ModelRoute] | Outcome:
         """Everything before the network: the arguments, the route, the provider, the request —
         or the failed :class:`Outcome` of the first one that refuses."""
-        routing = routing_arguments(arguments)
-        texts = _text_arguments(arguments)
-        parameters = arguments.get("parameters", {})
+        if isinstance(asked, Outcome):
+            return asked
+        routing = routing_arguments(asked)
+        texts = _text_arguments(asked)
+        parameters = asked.get("parameters", {})
         if routing is None or texts is None or not isinstance(parameters, Mapping):
             return Outcome({}, ARGUMENTS_INVALID, "input must be a string; so must every other")
         try:
@@ -284,12 +296,14 @@ class ModelCompleteTool(Tool):
         ``parameters`` travels as it came — what a provider accepts in it is the provider's
         closed list (ADR 0020 §5), not this tool's business. ``model_hint`` is the **route's**
         profile: what goes out is what the router chose, which is the caller's hint when there
-        was one and the table's profile when there was not (ADR 0022 §3).
+        was one and the table's profile when there was not (ADR 0022 §3). Without a ``purpose``,
+        which the domain requires and the schema does not, it is the capability that asked:
+        describing the *content* would be worse.
         """
         return ProviderRequest(
             id=ProviderRequestId(request_id),
             created_at=self._clock.now(),
-            purpose=texts.get("purpose", DEFAULT_PURPOSE),
+            purpose=texts.get("purpose", self.capability_id),
             input=texts["input"],
             instructions=texts.get("instructions"),
             model_hint=route.profile,
@@ -329,3 +343,46 @@ class ModelCompleteTool(Tool):
                 usage=answered.usage,
             )
         return Outcome({**provided, "output": answered.output}, usage=answered.usage)
+
+
+class ModelCompleteTool(ModelTool):
+    """Completes ``input`` with a model: the arguments are the request, and the answer is the
+    result."""
+
+    error_codes: ClassVar[frozenset[str]] = (
+        frozenset({ARGUMENTS_INVALID}) | PROVIDER_ERROR_CODES | ROUTING_ERROR_CODES
+    )
+    """Its own argument check, the whole shared vocabulary of ``ela.ports`` — including
+    :data:`~ela.ports.PROVIDER_NO_OUTPUT`, which lives there and not here (review of M7.2) — and
+    the routing codes, which are reported with the code the router raised."""
+    output_keys: ClassVar[frozenset[str]] = frozenset(
+        {"output", "provider", "model", "finish_reason", "profile", "skipped", "workspace"}
+    )
+    """``profile`` and ``skipped`` are the route the call took: which profile was asked for, and
+    which providers were passed over because they were not usable. They live in the execution
+    result — never in an audit event (§57, rule 23) — and they are what makes a fallback a thing
+    somebody can see afterwards instead of a silent substitution (§33). ``workspace`` is where the
+    provider says the call was billed (M14.1, review decision 12): the workspace that holds ELA's
+    keys together, whose spend in the console is ELA's, and two machines whose answers name the same
+    one are ELA's two keys. The second cap is the organization's monthly limit, over every key."""
+
+    stop_point: ClassVar[StopPoint] = StopPoint(here=PROVIDER_REQUEST, on_a_node=ENVELOPE)
+
+    def __init__(
+        self,
+        router: ModelRouterPort,
+        providers: ProviderRegistryPort,
+        clock: Clock,
+        ids: IdGenerator,
+        *,
+        name: str = MODEL_TOOL_NAME,
+    ) -> None:
+        super().__init__(MODEL_COMPLETE, router, providers, clock, ids, name=name)
+
+    def _asks(self, arguments: JsonMapping) -> JsonMapping:
+        return arguments
+
+    async def _told(
+        self, arguments: JsonMapping, answered: ProviderResult, route: ModelRoute
+    ) -> Outcome:
+        return self._outcome(answered, route)

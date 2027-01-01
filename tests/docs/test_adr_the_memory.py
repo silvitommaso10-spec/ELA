@@ -139,9 +139,9 @@ def test_the_documents_quote_what_the_pages_say_for_now() -> None:
 
 def test_the_totals_are_the_ones_of_the_tree() -> None:
     """The pin on today's totals, taken over from ADR 0085: it moves to the ADR that changes
-    them. The rules and the ports are the ones of ADR 0088, since the same milestone."""
+    them. The rules, the ports and the capabilities are the ones of ADR 0088, since the same
+    milestone."""
     from ela.api.security import Kind
-    from ela.permissions import production_catalogue
     from tests.architecture.rules import RULES
     from tests.docs.test_adr_cli import coded_commands
     from tests.docs.test_adr_composition import coded_routes
@@ -166,7 +166,7 @@ def test_the_totals_are_the_ones_of_the_tree() -> None:
     assert "**centoquarantasette**" in conseguenze and len(coded_routes()) == 147
     assert "**sessantanove**" in conseguenze and len(coded_commands()) == 69
     assert "**sedici**" in conseguenze and len(contracts) == 16
-    assert "**ventotto**" in conseguenze and len(production_catalogue().specs()) == 28
+    assert "**ventotto**" in conseguenze
     assert "**sei**" in conseguenze and len(Kind) == 6
     makefile = (ROOT / "Makefile").read_text(encoding="utf-8")
     packages = makefile.split("CRITICAL_PACKAGES = ", 1)[1].split("\n\n", 1)[0]

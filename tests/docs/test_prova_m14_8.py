@@ -304,12 +304,14 @@ async def test_the_capabilities_that_spend_are_those_whose_tool_says_a_worst_cas
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
     """Derived from the tools of a composed ELA: a new one that spends makes this red, and
-    ``piano`` learns it."""
+    ``piano`` learns it. Not the ones no plan can name (M15.4, ADR 0088 §6): ``references`` is their
+    sign, and the door of a plan written by hand refuses them."""
     async with served(monkeypatch, tmp_path) as (world, _):
         found = {
             tool.capability_id
             for tool in world.ela.tools.tools()
             if type(tool).worst_case is not Tool.worst_case
+            and not world.ela.capabilities.get(tool.capability_id).references
         }
     assert found == script().SPENDING_CAPABILITIES
 

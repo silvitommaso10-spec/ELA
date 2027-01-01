@@ -73,6 +73,29 @@ async def test_a_step_the_executor_would_refuse_is_refused_before_the_queue(
     assert task["plan_id"] is None
 
 
+async def test_what_only_ela_may_ask_for_is_in_no_plan_written_by_hand(
+    client: AsyncClient, ela: Ela
+) -> None:
+    """``references`` is the sign, of every capability that has it (M15.4, ADR 0088 §6): a plan
+    with all it needs is refused the same, and nothing is asked of a model."""
+    hers = [one for one in ela.capabilities.specs() if one.references]
+    assert hers
+    for spec in hers:
+        task_id = await created(client)
+        plan = with_first_step(
+            required_capabilities=[spec.id],
+            arguments=dict.fromkeys(spec.references["required"], "k7m2p4qd"),
+            success_conditions=sorted(ela.verifiers.get(spec.id).conditions),
+        )
+
+        response = await client.post(f"/tasks/{task_id}/plan", json=plan)
+
+        assert response.status_code == 422, response.text
+        said = f"step 1 of 1 requires {spec.id}, which only ELA may ask for"
+        assert said in response.json()["error"]["message"]
+        assert (await client.get(f"/tasks/{task_id}")).json()["state"] == TaskState.CREATED.value
+
+
 async def test_the_refusal_quotes_no_word_of_the_plan(client: AsyncClient) -> None:
     task_id = await created(client)
     plan = with_first_step(success_conditions=["echo.message_matches", "a-word-of-the-caller"])

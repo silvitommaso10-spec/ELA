@@ -24,7 +24,7 @@ from collections.abc import Awaitable, Callable
 from dataclasses import dataclass, replace
 from datetime import UTC, datetime
 from pathlib import Path
-from typing import Any
+from typing import Any, cast
 
 import pytest
 
@@ -38,6 +38,7 @@ from ela.domain import (
     RawTextLine,
 )
 from ela.executive import StopOfTask
+from ela.memory import Learning, Learnt, MemoryRoom
 from ela.permissions import (
     BROWSER_ACT,
     BROWSER_ACT_AS_YOU,
@@ -125,6 +126,7 @@ from ela.tools.browser_files import (
 from ela.tools.captures import name_for, text_name_for
 from ela.tools.github import GITHUB_TRADES, GitHubTool
 from ela.tools.guided import SESSION_AS_YOU
+from ela.tools.memory import MEMORY_LEARN, LearnTool
 from ela.tools.model import ModelCompleteTool
 from ela.tools.programs import ProgramProblem, Programs, identity_of
 from ela.tools.projects import BEGINS, PROJECT_TRADES, ProjectTool
@@ -236,6 +238,29 @@ def _model(tmp_path: Path) -> Subject:
         tool,
         allowed(MODEL_COMPLETE),
         {"input": "Riassumi le email della riunione."},
+        lambda: bool(provider.requests),
+    )
+
+
+class _Heard(Learning):
+    """The door of who learns with one thing that was said, and a yes: the tool asks it nothing
+    before the point, and asks it again right after."""
+
+    def still(self, source: str) -> None:
+        return None
+
+    async def learns(self, source: str, output: str, finish: str | None) -> Learnt | None:
+        return Learnt((), (), 0)
+
+
+def _learns(tmp_path: Path) -> Subject:
+    provider = FakeModelProvider(FakeClock(), FakeIdGenerator(), reply='{"memories": []}')
+    router, providers = routing_for(provider)
+    learning = _Heard(cast(MemoryRoom, None))
+    return Subject(
+        LearnTool(learning, router, providers, FakeClock(), FakeIdGenerator()),
+        allowed(MEMORY_LEARN),
+        {"source": "a", "text": "Non sopporto il coriandolo.", "day": "2027-01-01"},
         lambda: bool(provider.requests),
     )
 
@@ -605,6 +630,7 @@ def _on_github(capability: CapabilityId) -> Callable[[Path], Subject]:
 SUBJECTS: dict[CapabilityId, Callable[[Path], Subject]] = {
     WORKSPACE_WRITE_NOTE: _note,
     MODEL_COMPLETE: _model,
+    MEMORY_LEARN: _learns,
     PERCEPTION_CAPTURE_SCREEN: _screen,
     PERCEPTION_LISTEN: _listen,
     PERCEPTION_READ_SCREEN_TEXT: _screen_text,
@@ -740,12 +766,14 @@ PRODUCTION: dict[str, tuple[str | None, str | None]] = {
     "github.push": (BEGINS, None),
     "github.pull_request": (BEGINS, None),
     "github.checks": (BEGINS, None),
+    "memory.learn": ("the request to the provider", None),
 }
 """The table of proposal 2 of the SPEC, and of ADR 0054 §3 — since M14.3 the launch of a guided
 session (ADR 0060), and since M13.13 the files from the browser (ADR 0066): a download listens
 right before the gesture that starts it, an upload before its first gesture, which gives the
 file. And since M14.7 the legs of a project (ADR 0084): they listen before they begin,
-and so do those on GitHub (ADR 0085)."""
+and so do those on GitHub (ADR 0085). And since M15.4 what ELA learns is a call of a model like
+``model.complete`` (ADR 0088 §6), and it never leaves this machine for a node."""
 
 
 def test_the_two_halves_of_production_are_the_table(tmp_path: Path) -> None:

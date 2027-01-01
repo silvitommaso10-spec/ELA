@@ -76,8 +76,8 @@ ciò che il piano scrive, solo id. `input_schema` resta quello di ciò che il Gu
 3. Il Guardian decide **sulle parole vere**. Le stesse vanno al caso peggiore e al tool: si risolvono una volta sola.
 4. Il verifier, e una ripresa dopo una caduta, ricevono gli id del piano. Non hanno bisogno di nessuna parola.
 
-**Un errore non porta una parola.** L'esecutore prende ogni eccezione del port e del caso peggiore, che oggi risale intera (`worst_case`, in
-`executor.py`), e ne tiene solo il tipo: il messaggio di `pydantic` cita ciò che ha ricevuto. Così fa chi cammina in sfondo. E **il log dell'SDK resta
+**Un errore non porta una parola.** L'esecutore prende ogni eccezione del port e del caso peggiore, che prima risaliva intera, e ne tiene solo il
+tipo: il messaggio di `pydantic` cita ciò che ha ricevuto. Così fa chi cammina in sfondo. E **il log dell'SDK resta
 spento**: con `ANTHROPIC_LOG=debug` scriverebbe l'intera richiesta, quindi chi costruisce il client lo tiene spento, per ogni chiamata di ELA. La prova
 non guarda un livello: accende tutto, manda una parola riconoscibile, e la cerca in ogni riga.
 
@@ -103,6 +103,10 @@ id di ELA, e niente altro può starci accanto.
 **Un riavvio perde ciò che aspetta, e si dichiara.** All'avvio i compiti di questo genere non finiti si chiudono, con una ragione fissa, e la vista dice
 quanti. Se ELA cade fra il 7 e il 9 i ricordi ci sono: `.stato.json` dice da quale fonte vengono, e quella non si conta persa. Una caduta a metà del 7
 può lasciare un blocco che torna come nato da un file: è tutto lì, citazione compresa, ma non sa più da quale fonte viene.
+
+**Un compito fermato mentre la chiamata è fuori impara lo stesso**: il punto del «ferma» è la richiesta, ed è passato (ADR 0054 §3). La chiamata è
+pagata, e ciò che ne nasce la persona lo vede e lo può togliere. Chi vuole che non resti niente ha «dimentica» e il ritiro del sì: quelli buttano la
+risposta.
 
 **Quando ELA si chiude**, chi fa camminare i compiti si ferma prima della memoria, e una memoria chiusa non si riapre: se no una risposta tornata dopo
 scriverebbe lo stesso.
@@ -157,6 +161,24 @@ solo, e fallendo farebbe fallire un imparare già riuscito.
 | `memory.learn` | LOW | `source` | la fonte, le parole, il giorno | `balanced` | 2048 |
 | `memory.supersede` | LOW | `memory` | la frase nuova, e i vicini con id e giorno | `extraction` | 768 |
 
+Capability aggiunte:
+
+| Capability | Rischio | Scope | Argomenti scopati | `requires_authorization` | Argomenti obbligatori | Argomenti facoltativi |
+|---|---|---|---|---|---|---|
+| `memory.learn` | LOW | — | — | no | `source: string`, `text: string`, `day: string` | — |
+
+Di questi, il piano ne porta uno: `source`. Gli altri li mette il risolutore, e nessuno li scrive (§2).
+
+Tool aggiunti:
+
+| Capability | Tool | Nome | Idempotente | Codici d'errore | Numeri nell'audit |
+|---|---|---|---|---|---|
+| `memory.learn` | `LearnTool` | `memory-learn` | no | `arguments.invalid`, `memory.unreadable`, un `memory.*` per ogni rifiuto della memoria, e quelli di `model.complete` | — |
+
+| Capability | Qui | Su un nodo |
+|---|---|---|
+| `memory.learn` | `the request to the provider` | `None` |
+
 **Il profilo è della capability, e non della tabella delle rotte**: `ELA_MODEL_ROUTES` è di chi usa ELA, e un altro modello non è quello misurato.
 Nessuna delle due è idempotente, nessuna va su un nodo, e il punto del «ferma» è la richiesta al fornitore.
 
@@ -177,7 +199,8 @@ Ogni riga nomina le sue prove in un test, che cade se una di loro sparisce.
 
 **Il verifier ha due condizioni**: `memory.written`, ogni id che il risultato dice nato è nella memoria, o la persona l'ha tolto da allora, e ogni
 ricordo che dice superato è scaduto, o non c'è più; `memory.as_measured`, il profilo della chiamata è quello della capability. **Non dice mai che un
-ricordo è vero.** Non passa dalla porta di §7: ha un lettore suo, che di un id risponde solo «c'è», «è scaduto» o «non c'è», e vale anche senza il sì.
+ricordo è vero.** Non passa dalla porta di §7: ha un lettore suo, che di un id risponde solo «c'è», «è scaduto», «l'hai tolto» o «non c'è mai stato», e vale anche senza
+il sì. È l'ultimo che fa cadere la prima condizione.
 Se no un ritiro arrivato fra la nascita e la verifica darebbe per fallito un imparare riuscito. Se la memoria non si apre non può rispondere, e il
 compito risulta non verificato: è vero.
 
@@ -195,6 +218,9 @@ Port introdotti:
 | Port | Spec | Modo | Membri |
 |---|---|---|---|
 | `MemoryYesStore` | §57 | async | `last`, `add` |
+| `References` | §57 | async | `resolve` |
+
+`References` è il port di §2: chi sa le parole dietro gli id di un piano.
 
 Vale l'ultima riga, se è un sì e l'impronta è quella di oggi. ELA lo guarda **quando arriva la fonte, quando gli id diventano parole, e subito prima di
 mandare**. Lì non può chiedere al database, perché fra il punto del «ferma» e l'invio non ci può essere un'attesa: guarda una copia nel processo, che si
@@ -299,10 +325,12 @@ giro vero. Per «ricordi» la dà lo script, che usa le righe del prodotto. Se c
 ciò che un avvio rilegge; ADR 0058 §1, che ha altre classi che chiamano il modello, sotto la stessa base; ADR 0084 §6, la quinta porta della regola 62;
 ADR 0087 §1, §2, §5 e §8, per lo stato, la terza riga, la citazione e chi guarda la memoria.
 
-**Regole nuove**, ognuna con il suo caso negativo: chi può dare una fonte, e chi può dare il sì, sono due elenchi chiusi, vuoti nella 2A; i tool della
-memoria importano solo un elenco chiuso. La regola 85 guadagna i nomi di chi ha `Learning`. I totali li scrive questo ADR insieme al codice.
+**Regole nuove**, ognuna con il suo caso negativo. La 89 è quella di §1. La 90, `ela-learns-through-named-doors`: chi può dare una fonte e chi può dare
+il sì sono due elenchi chiusi, **vuoti nella 2A**. La 91, `the-memory-tools-reach-a-closed-list`: i tool della memoria importano solo ciò che la regola
+nomina, e non c'è una rete, un disco, un programma né un log. La regola 85 guadagna un nome solo, quello dei tool: l'esecutore ha il port, e chi fa
+camminare i compiti ha due domande, quanto pesa una fonte e che è persa.
 
-Con questo ADR le regole di architettura diventano **ottantanove**: la 89 è sua. I port diventano **quarantaquattro**.
+Con questo ADR le regole di architettura diventano **novantuno**, i port **quarantacinque** e le capability **ventinove**.
 
 - **Il database cresce.** Un compito di un passo lascia 23 righe, di cui 12 nell'audit, e circa 15 KB: una frase con un ricordo che ha dei vicini ne
   lascia 46. Misurato il 2027-01-01 con gli adattatori veri e `core.echo`, che ne lascia 22: quella in più è la prenotazione. Dieci frasi e dieci

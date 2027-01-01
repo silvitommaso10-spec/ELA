@@ -352,7 +352,9 @@ def code() -> dict[str, Any]:
 
 
 def test_the_code_s_catalogue_is_every_capability_a_verifier_checks(code: dict[str, Any]) -> None:
-    assert set(code) == {str(spec.id) for spec in production_catalogue().specs()}
+    """Every one a plan can name: what only ELA may ask for (M15.4) is in no plan."""
+    specs = production_catalogue().specs()
+    assert set(code) == {str(spec.id) for spec in specs if not spec.references}
     assert code["workspace.write_note"] == {
         "risk": "LOW",
         "asks_the_user": False,

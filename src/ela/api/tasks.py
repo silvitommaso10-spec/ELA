@@ -304,6 +304,11 @@ def _ready(steps: tuple[TaskStep, ...], ela: Ela) -> None:
         )
         if isinstance(ready, Unready):
             raise PlanNotReadyError(f"step {index + 1} of {len(steps)} {ready.said}")
+        if ready.spec.references:  # M15.4, ADR 0088 §6
+            raise PlanNotReadyError(
+                f"step {index + 1} of {len(steps)} requires {ready.spec.id}, which only ELA may "
+                "ask for"
+            )
 
 
 @router.post("/{task_id}/planning")

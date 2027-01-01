@@ -140,6 +140,7 @@ from ela.permissions import (
     SINGLE_USE,
     UNUSABLE,
     Rule,
+    are_references,
     asks_at_every_use,
     authorization_from_approval,
     expired_yes,
@@ -182,6 +183,7 @@ from ela.ports import (
     Invocation,
     NotAllowedError,
     NotFoundError,
+    References,
     Target,
     TaskRepository,
     TaskStop,
@@ -189,9 +191,11 @@ from ela.ports import (
     ToolRegistryPort,
     ToolStopped,
     Unanswered,
+    UnresolvedError,
     VerifierPort,
     VerifierRegistryPort,
     Visit,
+    WorstCases,
     audited_numbers,
     killed_of,
 )
@@ -229,6 +233,7 @@ __all__ = [
     "PASSED",
     "POINT",
     "RECOVERED",
+    "REFERENCES_INVALID",
     "REPORTABLE",
     "RESULT_NOT_TEXT",
     "STARTED_ID",
@@ -357,6 +362,10 @@ asks at every use: an approved ``HIGH`` never spent its yes, and the audit could
 which authorization it had acted. A row that asks now spends its grant because it asks.
 ``tests/executive/test_consuming_rules.py`` holds the derivation to the Guardian's behaviour for
 every value of :class:`~ela.permissions.Rule`, without reading it."""
+
+REFERENCES_INVALID: Final = "references.invalid"
+"""The ids a plan carries instead of words are not ids, or nobody here knows what is behind them
+(M15.4, ADR 0088 §2)."""
 
 TOOL_EXCEPTION: Final = "tool.exception"
 """Error code of a result synthesised from an exception the tool raised while acting."""
@@ -781,6 +790,9 @@ class Execution(NamedTuple):
     every call that did not hand the step away — every call of a plan that runs on this machine,
     whether the tool ran, was refused, or is waiting for consent (M6.3b).
     """
+    refused: Refusal | None = None
+    """Why the month did not let the call out, when it is the month that denied it: who walks the
+    tasks ELA gives itself tells it from every other denial (M15.4, ADR 0088 §1)."""
 
 
 class Closing(NamedTuple):
@@ -1131,6 +1143,7 @@ class Executor:
         browser_sites: tuple[str, ...] = (),
         pages: PageRoom | None = None,
         told_elsewhere: Callable[[Task], Awaitable[bool]] | None = None,
+        references: References | None = None,
     ) -> None:
         if not timedelta(0) < approval_ttl <= MAX_APPROVAL_TTL:
             raise ValueError(
@@ -1176,6 +1189,9 @@ class Executor:
         158): the room of the projects, for a task of a project — it hears what the user asked of
         that project's bell, and whether they closed it to their phone. Without one, the bell rings
         here for every question."""
+        self._references = references
+        """Who knows the words behind the ids of a capability with ``references`` (M15.4, ADR 0088
+        §2). Without one, nothing that needs them runs."""
 
     def running_here(self) -> bool:
         """Whether a tool runs on this machine now: the status of ``local`` (M13.3, ADR 0048 §13).
@@ -1228,6 +1244,10 @@ class Executor:
         if closed is not None:
             return closed
         step, spec, tool, verifier, arguments, targets = self._prepared(task_id, graph, step_id)
+        if spec.references and task.errand != spec.id:
+            # What only ELA may ask for (M15.4, ADR 0088 §6): a plan that got past the two doors
+            # finds this one shut. The task says it, and no route writes that field.
+            raise ExecutorError(task_id, f"only ELA may use {spec.id}, in a task it gave itself")
         stop = StopOfTask(self._engine.stop_signal(task_id), tool.stop_point.here)
         # Where, once it is settled that there is something to run and before anything runs.
         # After the lookups, so a step with no tool still says so with its own error rather than
@@ -1288,9 +1308,18 @@ class Executor:
             else:
                 authorization, uses = None, 0
 
+        # The ids become words here, and once: the Guardian judges the words, the worst case and the
+        # tool have the same ones, and everything that is written has the ids (M15.4, ADR 0088 §2).
+        words = await self._words(spec, tool, arguments) if spec.references else arguments
+        if isinstance(words, ErrorMetadata):
+            graph = await self._engine.fail_step(
+                task_id, step_id, words, stopped_if_ended=NOT_ACTED_REASON
+            )
+            return Execution(task, step_id, graph, None, None, None, None, None)
+
         decision = await self._guardian.authorize(
             spec,
-            arguments,
+            words,
             task=task,
             step=step,
             authorization=authorization,
@@ -1413,14 +1442,12 @@ class Executor:
             )
         record: ExecutionResult | None = None
         if not tool.idempotent:
-            opened = await self._start_record(tool, decision, device_id, spent, arguments)
+            opened = await self._start_record(tool, decision, device_id, spent, words)
             if isinstance(opened, Refusal):
                 return await self._denied_by_cap(task_id, step_id, decision, authorization, opened)
             record = opened
         await self._sensor_activated(spec, decision, device_id)
-        result = await self._run_here(
-            tool, decision, arguments, device_id, spent, record, stop, named
-        )
+        result = await self._run_here(tool, decision, words, device_id, spent, record, stop, named)
         if isinstance(result, ErrorMetadata):
             return await self._fail(task, graph, decision, authorization, result)
         return await self._settled(
@@ -1432,6 +1459,25 @@ class Executor:
             result,
             consumed,
         )
+
+    async def _words(
+        self, spec: CapabilitySpec, tool: ToolPort, ids: JsonMapping
+    ) -> JsonMapping | ErrorMetadata:
+        """What the ids of a step stand for, or why there is nothing: **never what it was asked
+        with, nor what somebody was told** (M15.4, ADR 0088 §2). An error nobody foresaw may quote
+        what it was given, so of that one only its name is kept."""
+
+        def error(code: str, message: str) -> ErrorMetadata:
+            return ErrorMetadata(code=code, message=message, tool_name=tool.name)
+
+        if self._references is None or not are_references(spec, ids):
+            return error(REFERENCES_INVALID, f"the plan does not say which {spec.id} is about")
+        try:
+            return await self._references.resolve(spec.id, ids)
+        except UnresolvedError as unresolved:
+            return error(unresolved.code, unresolved.message)
+        except Exception as wrong:
+            return error(TOOL_EXCEPTION, type(wrong).__name__)
 
     async def _run_here(
         self,
@@ -2933,7 +2979,13 @@ class Executor:
             decision_id=decision.id,
             authorization_id=authorization_id,
         )
-        worst = await tool.worst_case(arguments)
+        worst: WorstCases | ErrorMetadata | None
+        try:
+            worst = await tool.worst_case(arguments)
+        except Exception as error:  # it may quote what it was given (M15.4, ADR 0088 §2)
+            worst = ErrorMetadata(
+                code=TOOL_EXCEPTION, message=type(error).__name__, tool_name=tool.name
+            )
         if worst is None:
             await self._results.add(record)
             return record
@@ -2953,7 +3005,9 @@ class Executor:
             task_id, decision=decision, reason=refused.reason, payload=refused.payload
         )
         graph = await self._engine.stop_step(task_id, step_id, reason=f"denied: {refused.reason}")
-        return Execution(task, step_id, graph, decision, authorization, None, None, None)
+        return Execution(
+            task, step_id, graph, decision, authorization, None, None, None, refused=refused
+        )
 
     async def _sensor_activated(
         self, spec: CapabilitySpec, decision: PermissionDecision, device_id: DeviceId

@@ -77,7 +77,7 @@ def test_the_capability_is_the_one_the_spec_writes() -> None:
     # After the session come the capabilities of the browser with the profile — and, since
     # M13.13, the files from the browser, two of which are the empty browser's (ADR 0066; the
     # clash S6 of its SPEC) —, and since M14.7 the three of a project (ADR 0084)
-    # and the three of its work on GitHub (ADR 0085).
+    # and the three of its work on GitHub (ADR 0085) —, and what ELA learns since M15.4 (ADR 0088).
     assert [one for one in later if not one.endswith(("_as_you", ".login"))] == [
         "browser.download",
         "browser.upload",
@@ -87,6 +87,7 @@ def test_the_capability_is_the_one_the_spec_writes() -> None:
         "github.push",
         "github.pull_request",
         "github.checks",
+        "memory.learn",
     ]
 
 

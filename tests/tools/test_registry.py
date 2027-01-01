@@ -82,9 +82,11 @@ from ela.tools import (
     verifiers_v01,
 )
 from ela.tools.base import any_moment
+from ela.tools.memory import MEMORY_LEARN
 from tests.routing.support import routing_for
 from tests.tools.browsers import SECONDS, a_browser, a_door, an_account_browser, no_sites
 from tests.tools.guided import GATEWAY, a_room, a_session
+from tests.tools.support import learned_nothing, learns_nothing
 from tests.tools.terminals import a_launcher, a_terminal, no_programs
 
 
@@ -286,6 +288,7 @@ def _production(
         vault=a_door(),
         not_now=any_moment,
         pages=FakeTaskPages(),
+        learn=learns_nothing(),
         protected={},
     )
     verifiers = production_verifiers(
@@ -301,6 +304,7 @@ def _production(
         projects=FakeProjectWork(),
         audit=FakeAuditLog(),
         accounts=an_account_browser(),
+        learned=learned_nothing(),
         protected={},
     )
     return tools, verifiers, captures
@@ -345,6 +349,7 @@ def test_the_production_registries_are_v01_plus_what_came_after(tmp_path: Path) 
         GITHUB_PUSH,
         GITHUB_PULL_REQUEST,
         GITHUB_CHECKS,
+        MEMORY_LEARN,
     ]
     assert {v.capability_id for v in verifiers.verifiers()} == {
         t.capability_id for t in tools.tools()

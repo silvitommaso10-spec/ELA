@@ -2178,6 +2178,44 @@ VIOLATIONS: tuple[Case, ...] = (
         "def go(task, spec):\n    return task.model_copy(update={'errand': spec.id})\n",
         'model_copy(update={"errand": ...})',
     ),
+    # --- ela-learns-through-named-doors (rule 90, M15.4) ---
+    Case(
+        # What a session found in a page, learned as something the person said.
+        "a-project-that-teaches-ela",
+        "ela-learns-through-named-doors",
+        "executive/hurry.py",
+        "async def go(learning, found):\n    return await learning.hears(found)\n",
+        ".hears",
+    ),
+    Case(
+        "a-door-of-who-learns-handed-on",
+        "ela-learns-through-named-doors",
+        "api/hurry.py",
+        "def go(ela, run):\n    return run(ela.memory.learning.hears)\n",
+        ".hears",
+    ),
+    Case(
+        "a-yes-without-its-page",
+        "ela-learns-through-named-doors",
+        "api/hurry.py",
+        "async def go(ela, text):\n    await ela.memory.say_yes(text, 'mac')\n",
+        ".say_yes",
+    ),
+    # --- the-memory-tools-reach-a-closed-list (rule 91, M15.4) ---
+    Case(
+        "a-tool-of-the-memory-with-a-log",
+        "the-memory-tools-reach-a-closed-list",
+        "tools/memory.py",
+        "import logging\ndef go(text):\n    logging.info(text)\n",
+        "logging",
+    ),
+    Case(
+        "a-tool-of-the-memory-that-opens-a-page",
+        "the-memory-tools-reach-a-closed-list",
+        "tools/memory.py",
+        "from ela.tools.browser import BrowserReadTool\ndef go():\n    return BrowserReadTool\n",
+        "ela.tools.browser.BrowserReadTool",
+    ),
     # --- plans-enter-by-two-doors (rule 62, M14.2) ---
     Case(
         # A third door: the runner attaching a plan of its own to a task it found without one —

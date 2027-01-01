@@ -14,12 +14,13 @@ from ela.memory.model import (
     Lasts,
     Memory,
     MemoryRefused,
+    Presence,
     Refusal,
     Source,
     Sure,
     Use,
 )
-from ela.memory.room import Learning, MemoryRoom, Standing
+from ela.memory.room import Learning, MemoryRoom, Presences, Standing
 from ela.memory.sources import Said
 
 __all__ = [
@@ -40,6 +41,8 @@ __all__ = [
     "One",
     "Overview",
     "Place",
+    "Presence",
+    "Presences",
     "Refusal",
     "Said",
     "Shown",

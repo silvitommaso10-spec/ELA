@@ -51,6 +51,7 @@ from ela.infrastructure.machine import (
     UnsupportedTextRecognition,
     VisionTextRecognition,
 )
+from ela.infrastructure.machine.fences.looks import has_a_key
 from ela.infrastructure.machine.fences.session import FencedProjectSession
 from ela.infrastructure.machine.fences.workshop import Workshop
 from ela.infrastructure.persistence import (
@@ -69,6 +70,7 @@ from ela.infrastructure.persistence import (
     make_engine,
 )
 from ela.infrastructure.persistence.orm import Base
+from ela.memory import MemoryRoom
 from ela.node.runner import NEVER_STOPPED
 from ela.permissions import CapabilityRegistry, PermissionGuardian
 from ela.ports import (
@@ -105,6 +107,7 @@ from ela.ports import (
     ProjectWork,
     ProviderRegistryPort,
     QuestionStore,
+    References,
     ScreenCapturePort,
     SpeechPort,
     TaskPages,
@@ -179,6 +182,7 @@ from ela.tools import (
     tools_v01,
     verifiers_v01,
 )
+from ela.tools.memory import MemoryReferences
 from tests.domain.examples import CAPABILITY_SPEC, MODEL_COMPLETE, WRITE_NOTE
 from tests.providers.support import FakeAnthropic, answer, settings
 from tests.routing.support import policy_for, routing_for
@@ -236,6 +240,26 @@ def _sql_project_store() -> SqlProjectStore:
 
 def _sql_memory_identity() -> SqlMemoryIdentity:
     return SqlMemoryIdentity(make_engine(MEMORY_URL))
+
+
+async def _shows_no_folder(folder: Path) -> bool:
+    return False
+
+
+def _memory_references() -> MemoryReferences:
+    """Of a memory nobody has begun and nobody has said yes to: there is nothing behind any id."""
+    folder = Path(tempfile.gettempdir()) / "ela-contract-memory"
+    room = MemoryRoom(
+        folder,
+        DiskMemoryFiles(folder),
+        FakeMemoryIdentity(),
+        FakeMemoryYesStore(),
+        clock=FakeClock(),
+        ids=FakeIdGenerator(),
+        has_a_key=has_a_key,
+        show=_shows_no_folder,
+    )
+    return MemoryReferences(room.learning)
 
 
 def _sql_memory_yes_store() -> SqlMemoryYesStore:
@@ -884,6 +908,7 @@ IMPLEMENTATIONS: dict[type, tuple[Implementation, ...]] = {
         Implementation("FakeMemoryYesStore", FakeMemoryYesStore),
         Implementation("SqlMemoryYesStore", _sql_memory_yes_store, _create_schema, _dispose),
     ),
+    References: (Implementation("MemoryReferences", _memory_references),),
     ProjectSession: (
         Implementation("FakeProjectSession", FakeProjectSession),
         Implementation("FencedProjectSession", _project_session),

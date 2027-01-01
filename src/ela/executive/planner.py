@@ -74,6 +74,7 @@ from ela.ports import (
     TaskRepository,
     ToolRegistryPort,
     VerifierRegistryPort,
+    WorstCases,
 )
 from ela.tasks.engine import TERMINAL_STATES, TaskEngine, child_id
 from ela.tasks.errors import GraphError
@@ -305,9 +306,12 @@ def catalogue(
     verifiers: VerifierRegistryPort,
 ) -> tuple[Entry, ...]:
     """The capabilities the executor would run — a tool and a verifier each —, in the registry's
-    order, with the whole vocabulary of their verifier. Derived, never a list written by hand."""
+    order, with the whole vocabulary of their verifier. Derived, never a list written by hand.
+    **Not the ones only ELA may ask for** (M15.4, ADR 0088 §6): a plan that names one is refused."""
     entries: list[Entry] = []
     for spec in capabilities.specs():
+        if spec.references:
+            continue
         try:
             tools.get(spec.id)
             verifier = verifiers.get(spec.id)
@@ -394,10 +398,16 @@ def planning_arguments(
     task: Task, entries: Sequence[Entry], *, task_types: Sequence[str]
 ) -> dict[str, JsonValue]:
     """The arguments of the call, and they are everything that leaves (criterion 8)."""
+    return _arguments_of(task.goal, task.id, entries, task_types)
+
+
+def _arguments_of(
+    goal: str, task_id: TaskId, entries: Sequence[Entry], task_types: Sequence[str]
+) -> dict[str, JsonValue]:
     return {
-        "input": task.goal,
+        "input": goal,
         "instructions": instructions(entries, task_types=task_types),
-        "purpose": f"the plan of task {task.id}",
+        "purpose": f"the plan of task {task_id}",
         "task_type": PLANNING_TASK_TYPE,
         "parameters": {"max_output_tokens": PLANNING_OUTPUT_TOKENS},
     }
@@ -699,6 +709,14 @@ class Planner:
         if child.state in (TaskState.QUEUED, TaskState.EXECUTING):
             await self._runner.run(child.id)
         return await self.settle(task_id)
+
+    async def worst_case(self) -> WorstCases | ErrorMetadata:
+        """The most a plan can cost, but for the words of its goal, which nobody has said yet: what
+        ELA leaves in the month for the person before it spends for itself (M15.4, ADR 0088 §1)."""
+        asked = _arguments_of("", TaskId(UUID(int=0)), self._entries(), self._task_types)
+        worst = await self._tools.get(MODEL_COMPLETE).worst_case(asked)
+        assert worst is not None, "a call of a model that says it costs nothing"
+        return worst
 
     async def _child(self, task_id: TaskId) -> Task | None:
         try:

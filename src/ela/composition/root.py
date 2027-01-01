@@ -72,6 +72,7 @@ from ela.domain import (
     TaskId,
 )
 from ela.executive import MAX_APPROVAL_TTL, Assignments, Executor, TaskRunner
+from ela.executive.errands import Errands
 from ela.executive.pages import PageRoom
 from ela.executive.planner import Planner
 from ela.executive.projects import ProjectRoom
@@ -172,6 +173,7 @@ from ela.tools import (
     production_verifiers,
 )
 from ela.tools.disk import Disk
+from ela.tools.memory import LearnTool, LearnVerifier, MemoryReferences
 from ela.tools.settings import sessions_dir_beside, speech_dir_beside
 from ela.tools.terminal import CLOSED_PATH, LANGUAGE
 from ela.tools.vault import VAULT_TIMEOUT_SECONDS, VaultClosing, VaultDoor
@@ -365,6 +367,8 @@ class Ela:
     memory: MemoryRoom
     """What ELA remembers of the user, in files that are also theirs (M15.4, ADR 0087): what the
     routes ask, what the start-up opens and what the closing lets go of."""
+    errands: Errands
+    """Who makes the tasks ELA gives itself and walks them (M15.4, ADR 0088 §1)."""
     seen: UserSeen
     """When the user last did something with ELA: the security of the API writes it, and who judges
     whether the bell rings for a project reads it (M14.7, ADR 0084 §10)."""
@@ -1206,6 +1210,9 @@ async def build(
         # One guard of the disk for the process (M13.17, ADR 0074): the tools and the verifiers that
         # look under the root share it, so the waits it abandons are counted together.
         disk = Disk()
+        # What ELA learns (M15.4, ADR 0088). The tool is made here because who walks the tasks ELA
+        # gives itself, below, asks it what it can cost.
+        learn = LearnTool(memory.learning, router, providers, clock, ids)
         tools = production_tools(
             root=root,
             clock=clock,
@@ -1241,6 +1248,7 @@ async def build(
             # What ELA uses to exist (M13.14, ADR 0068): the list the root was checked against at
             # the start-up, and no write of ELA's reaches it — under a yes or under a policy.
             protected=settings.ela_s_own(),
+            learn=learn,
             disk=disk,
         )
         verifiers = production_verifiers(
@@ -1256,6 +1264,7 @@ async def build(
             projects=projects,
             audit=audit,
             accounts=accounts,
+            learned=LearnVerifier(memory.presences),
             # What ELA uses to exist (M13.17, ADR 0074): no verifier reads it either.
             protected=settings.ela_s_own(),
             disk=disk,
@@ -1319,6 +1328,8 @@ async def build(
             # What a project asks is told by its own bell, which hears what the user wants of it
             # (M14.7, ADR 0085 §2): the room knows whose task it is.
             told_elsewhere=projects.tells,
+            # Who has the words behind the ids of a plan of ELA's (M15.4, ADR 0088 §2).
+            references=MemoryReferences(memory.learning),
         )
         # And it is alive: the local node *is* this process, so ELA can say so about itself
         # without claiming anything it does not know (§16). A node registered and never heard
@@ -1369,6 +1380,20 @@ async def build(
             verifiers=verifiers,
             router=router,
             task_types=policy.task_types(),
+        )
+        # The tasks ELA gives itself (M15.4, ADR 0088 §1): one at a time, under the lock of ``run``,
+        # and only with room left in the month for a plan of the person's.
+        errands = Errands(
+            engine=engine,
+            runner=runner,
+            repository=repository,
+            capabilities=capabilities,
+            verifiers=verifiers,
+            spending=spending,
+            lessons=learn,
+            a_plan=planner.worst_case,
+            running=running,
+            clock=clock,
         )
 
         # The same probe object the capture tool preflights with: one reader of this machine, so
@@ -1424,6 +1449,7 @@ async def build(
         questions=questions,
         projects=projects,
         memory=memory,
+        errands=errands,
         no_projects=no_projects(of_projects),
         package_sites=PACKAGE_SITES,
         taking=taking(settings),

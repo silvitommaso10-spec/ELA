@@ -7,6 +7,8 @@ the SDK look for credentials of its own (``settings.py`` explains why that matte
 
 from __future__ import annotations
 
+import logging
+
 from anthropic import AsyncAnthropic
 
 from ela.ports import Clock, IdGenerator
@@ -57,6 +59,9 @@ def anthropic_provider(
     The SDK's own retrying is switched off (``max_retries=0``): ELA retries, so that the policy
     is one policy and a testable one (ADR 0020 §8).
     """
+    # The SDK's own log stays off, whatever the environment asks (M15.4, ADR 0088 §2): with
+    # ``ANTHROPIC_LOG=debug`` it writes the whole request, and there is what the person said.
+    logging.getLogger("anthropic").setLevel(logging.CRITICAL + 1)
     settings = AnthropicSettings() if settings is None else settings
     key = settings.anthropic_api_key
     client = (

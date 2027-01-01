@@ -137,6 +137,7 @@ INTRODUCED_PORTS = frozenset(
         "MemoryFiles",
         "MemoryIdentity",
         "MemoryYesStore",
+        "References",
     }
 )
 ROW = re.compile(r"^\| `(\w+)` \| ([^|]+) \| (sync|async) \| (.+) \|$")

@@ -94,6 +94,8 @@ __all__ = [
     "LOOKS_MIN",
     "MAX_LISTEN_SECONDS",
     "MAX_RISK",
+    "LEARNING_INTRODUCED_AT",
+    "MEMORY_LEARN",
     "MEMORY_PATTERN",
     "MODEL_COMPLETE",
     "PATH_MAX_LENGTH",
@@ -122,6 +124,7 @@ __all__ = [
     "V01_INTRODUCED_AT",
     "VALUE_MAX_LENGTH",
     "WORKSPACE_WRITE_NOTE",
+    "are_references",
     "browser_act",
     "browser_act_as_you",
     "browser_download",
@@ -145,6 +148,7 @@ __all__ = [
     "github_push",
     "is_valid_scope_entry",
     "is_valid_value",
+    "memory_learn",
     "model_complete",
     "of_github_place",
     "perception_capture_screen",
@@ -469,6 +473,12 @@ def validate_arguments(spec: CapabilitySpec, arguments: Mapping[str, object]) ->
         )
 
 
+def are_references(spec: CapabilitySpec, ids: Mapping[str, object]) -> bool:
+    """Whether ``ids`` are what a plan may write for ``spec``, whose words are somewhere else
+    (M15.4, ADR 0088 §2)."""
+    return bool(SCHEMA_VALIDATOR(_plain(spec.references)).is_valid(_plain(ids)))
+
+
 def is_valid_value(schema: Mapping[str, object], value: object) -> bool:
     """Whether ``value`` satisfies one property's ``schema`` — the limit of a policy against its
     argument's schema (M13.12, decision 3b). Pure, with the draft every schema is read as."""
@@ -574,6 +584,7 @@ PROJECT_CHECK: Final = CapabilityId("project.check")
 GITHUB_PUSH: Final = CapabilityId("github.push")
 GITHUB_PULL_REQUEST: Final = CapabilityId("github.pull_request")
 GITHUB_CHECKS: Final = CapabilityId("github.checks")
+MEMORY_LEARN: Final = CapabilityId("memory.learn")
 
 DECLARES_AN_EMPTY_SCOPE: Final[frozenset[CapabilityId]] = frozenset(
     {
@@ -716,6 +727,8 @@ FILES_INTRODUCED_AT: Final = datetime(2026, 11, 3, tzinfo=UTC)
 PROJECTS_INTRODUCED_AT: Final = datetime(2026, 12, 26, tzinfo=UTC)
 """When the work on a project entered the catalogue (M14.7, ADR 0084)."""
 GITHUB_INTRODUCED_AT: Final = datetime(2026, 12, 27, tzinfo=UTC)
+LEARNING_INTRODUCED_AT: Final = datetime(2027, 1, 1, tzinfo=UTC)
+"""When ELA began to learn from what is said (M15.4, ADR 0088)."""
 
 UUID_PATTERN: Final = "^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$"
 """The id of a project, as ELA writes it."""
@@ -1906,6 +1919,47 @@ def _of_a_project(capability: CapabilityId, description: str) -> CapabilitySpec:
     )
 
 
+def memory_learn() -> CapabilitySpec:
+    """``memory.learn``, **LOW**: what the person said goes to a model, and what is worth it becomes
+    memories in their files (§21, §22; M15.4, ADR 0088).
+
+    **LOW for three things that are true together**, and if one falls it is not any more (§6): the
+    person said yes to the page that tells what leaves, and the door of the memory looks at that yes
+    before anything; the words go to the provider of the model and to nobody else, under the cap of
+    the month; and it writes in the memory and nowhere else.
+
+    **Only ELA may ask for it**, and the sign is ``references``: the plan carries the id of what was
+    said, and the words are behind that door until the moment they are used.
+    """
+    return CapabilitySpec(
+        id=MEMORY_LEARN,
+        created_at=LEARNING_INTRODUCED_AT,
+        description=(
+            "Learns from something the user has just said: a model reads it, and what is worth "
+            "knowing in months becomes memories in the user's own files."
+        ),
+        risk=RiskLevel.LOW,
+        input_schema={
+            "type": "object",
+            "properties": {
+                "source": {"type": "string", "pattern": UUID_PATTERN},
+                "text": {"type": "string", "minLength": 1},
+                "day": {"type": "string", "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}$"},
+            },
+            "required": ["source", "text", "day"],
+            "additionalProperties": False,
+        },
+        references={
+            "type": "object",
+            "properties": {"source": {"type": "string", "pattern": UUID_PATTERN}},
+            "required": ["source"],
+            "additionalProperties": False,
+        },
+        requires_authorization=False,
+        metadata={"introduced_in": "0.2"},
+    )
+
+
 def project_plan() -> CapabilitySpec:
     """``project.plan``, **LOW**: makes a project of the user's sentence; or, for one that is there,
     has a session of Claude Code write its goal and its roadmap (§24; M14.7, ADR 0084).
@@ -2148,5 +2202,6 @@ def production_catalogue(
             github_push(),
             github_pull_request(),
             github_checks(),
+            memory_learn(),
         )
     )

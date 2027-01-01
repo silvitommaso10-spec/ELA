@@ -86,6 +86,7 @@ from ela.tools.fs import FS_READ, FS_WRITE, FsReadTool, FsWriteTool
 from ela.tools.github import GITHUB_TRADES, GitHubTool
 from ela.tools.guided import SESSION_AS_YOU, BrowserGuidedTool, BrowserGuidedVerifier
 from ela.tools.listen import ListenTool
+from ela.tools.memory import LearnTool, LearnVerifier
 from ela.tools.model import ModelCompleteTool
 from ela.tools.notes import WriteNoteTool
 from ela.tools.programs import Programs
@@ -356,6 +357,7 @@ def production_tools(
     not_now: NotNow,
     pages: TaskPages,
     protected: Mapping[str, Path],
+    learn: LearnTool,
     disk: Disk | None = None,
 ) -> ToolRegistry:
     """What the composition root builds: v0.1's three, plus what the phases after it added.
@@ -379,6 +381,9 @@ def production_tools(
     M13.17 (ADR 0074) ``terminal.run`` never starts a command from a folder that is, or lies
     inside, one of those places.
     Mandatory, like ``pages``: a registry built without it would write anywhere under the root.
+
+    ``learn`` is the one tool that comes already made (M15.4, ADR 0088): who walks the tasks ELA
+    gives itself asks the same object what it can cost.
 
     ``disk`` is the guard every look, read and write under ``fs_root`` passes (M13.17, ADR 0074):
     **one per process**, the composition's, so that the waits it abandons are counted together; a
@@ -456,6 +461,8 @@ def production_tools(
             # And what of it goes to GitHub (ADR 0085): three trades that name three places. None
             # of them merges.
             *(GitHubTool(one, projects, clock, ids) for one in GITHUB_TRADES),
+            # What ELA learns from what the person says (M15.4, ADR 0088).
+            learn,
         )
     )
 
@@ -622,6 +629,7 @@ def production_verifiers(
     projects: ProjectWork,
     audit: AuditLog,
     accounts: AccountBrowser,
+    learned: LearnVerifier,
     protected: Mapping[str, Path],
     disk: Disk | None = None,
 ) -> VerifierRegistry:
@@ -665,5 +673,7 @@ def production_verifiers(
             UploadVerifier(browser, browser_seconds),
             AccountUploadVerifier(accounts, browser_seconds),
             *(ProjectVerifier(one, projects) for one in (*PROJECT_TRADES, *GITHUB_TRADES)),
+            # What ELA learned is looked for in the memory, by who is told no word of it.
+            learned,
         )
     )

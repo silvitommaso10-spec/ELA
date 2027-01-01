@@ -19,7 +19,7 @@ from typing import Final
 
 from ela.memory.book import Book, Forgotten, Found, Learnt, One, Overview, born
 from ela.memory.hand import Item, TopicSeen
-from ela.memory.model import MemoryRefused, Refusal
+from ela.memory.model import MemoryRefused, Presence, Refusal
 from ela.memory.sources import Said
 from ela.memory.state import STATE
 from ela.memory.the_yes import is_worth
@@ -113,6 +113,7 @@ class MemoryRoom:
         """Something was done: what the keeper sleeps for may not be the first thing any more."""
         self._closed = False
         self.learning: Final = Learning(self)
+        self.presences: Final = Presences(self)
 
     @property
     def standing(self) -> Standing:
@@ -131,13 +132,16 @@ class MemoryRoom:
         kind = self._kind if self.standing is Standing.BROKEN else None
         return MemoryRefused(_REFUSED.get(self.standing, Refusal.STILL_THERE), kind)
 
-    async def begin(self) -> None:
+    async def begin(self, cut: Collection[str] = ()) -> None:
         """Open what there is, and the one thing that opens a memory that was closed. A folder that
-        cannot be opened does not stop a start: the memory says why, and the rest of ELA works."""
+        cannot be opened does not stop a start: the memory says why, and the rest of ELA works.
+        ``cut`` is what ELA was learning from when it was closed: nobody has those words now, and
+        the memory says how many."""
         async with self._lock:
             self._closed = False
             self._yes = is_worth(await self._yeses.last())
-            await self._opened()
+            if (book := await self._opened()) is not None:
+                book.were_cut(cut)
 
     async def close(self) -> None:
         """Wait for the second look at what came out — a second, and another where somebody was
@@ -425,6 +429,18 @@ class Learning:
     async def loses(self, source: str) -> None:
         """Nobody will learn from it any more."""
         await self._room._gesture(lambda book, _: book.held().sources.loses(source), yes=True)
+
+
+class Presences:
+    """What has of the memory who checks that something was written there (ADR 0088 §6): of an id,
+    whether it is there. **No word, and so no yes to look at**: one that is taken back between a
+    birth and its verification does not make a lie of what was learned."""
+
+    def __init__(self, room: MemoryRoom) -> None:
+        self._room = room
+
+    async def of(self, identifier: str) -> Presence:
+        return await self._room._gesture(lambda book, now: book.presence(identifier, now))
 
 
 def _absent(book: Book, now: datetime, ids: Collection[str]) -> Mapping[str, bool]:

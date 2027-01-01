@@ -112,6 +112,7 @@ def test_it_is_in_the_catalogue_the_composition_builds_after_the_filesystem() ->
         "github.push",
         "github.pull_request",
         "github.checks",
+        "memory.learn",
     ]
 
 

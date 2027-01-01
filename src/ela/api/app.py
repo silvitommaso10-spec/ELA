@@ -275,6 +275,9 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
     # trusted from (M14.1d, ADR 0091): read before anything can reserve. Until it is read, a call
     # that spends is weighed on the whole window of its model.
     await ela.spending.at_start(ela.clock.now())
+    # What ELA was learning from when it was closed (M15.4, ADR 0088 §3): the words were in that
+    # process. Before recover(), which would end the one that was going and say nothing of it.
+    cut = await ela.errands.close_orphans()
     app.state.recovery = await ela.engine.recover()
     # The gestures of a guided session whose session's task has ended (M14.3, ADR 0060): a crash, a
     # restart with a question open. Found with a read of the repository and stopped — before the
@@ -307,7 +310,7 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
     app.state.projects_alive = await ela.projects.at_start()
     # And the memory (M15.4, ADR 0087 §1): opened if there is one, and never made here. What cannot
     # be opened stops no start: the page of the memory says why.
-    await ela.memory.begin()
+    await ela.memory.begin(cut)
     await ela.perception.tick()
     watching = asyncio.create_task(ela.perception.run())
     # And the heartbeat of ``local`` on its period (M13.3, ADR 0048 §2): what keeps the Device
@@ -321,6 +324,8 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
             loop.cancel()
             with suppress(asyncio.CancelledError):
                 await loop
+        # Before the memory: an answer that came back after it was closed would find nowhere to go.
+        await ela.errands.stopped()
         await ela.memory.close()
 
 

@@ -33,6 +33,7 @@ from ela.ports import (
     ProjectStore,
     ProviderRegistryPort,
     QuestionStore,
+    References,
     TaskRepository,
     ToolPort,
     ToolRegistryPort,
@@ -131,6 +132,12 @@ async def question_store(request: pytest.FixtureRequest) -> AsyncIterator[Questi
 async def memory_identity(request: pytest.FixtureRequest) -> AsyncIterator[MemoryIdentity]:
     async for instance in _instance(request.param):
         yield cast(MemoryIdentity, instance)
+
+
+@pytest.fixture(params=implementations_of(References), ids=str)
+async def references(request: pytest.FixtureRequest) -> AsyncIterator[References]:
+    async for instance in _instance(request.param):
+        yield cast(References, instance)
 
 
 @pytest.fixture(params=implementations_of(MemoryYesStore), ids=str)

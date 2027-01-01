@@ -63,6 +63,8 @@ def test_the_table_of_the_two_halves_is_production(tmp_path: Path) -> None:
     legs = ADR_PATH.with_name("0084-a-project-from-a-sentence-to-its-last-stage.md")
     # And the three that go to GitHub (M14.7; ADR 0085 §2).
     github = ADR_PATH.with_name("0085-the-work-goes-to-github.md")
+    # And what ELA learns, which never leaves this machine for a node (M15.4; ADR 0088 §6).
+    learns = ADR_PATH.with_name("0088-ela-learns-from-what-is-said.md")
     rows = {
         match.group(1): (match.group(2), match.group(3))
         for line in (
@@ -75,6 +77,7 @@ def test_the_table_of_the_two_halves_is_production(tmp_path: Path) -> None:
             *question.splitlines(),
             *legs.read_text(encoding="utf-8").splitlines(),
             *github.read_text(encoding="utf-8").splitlines(),
+            *learns.read_text(encoding="utf-8").splitlines(),
         )
         if (match := ROW.match(line))
     }

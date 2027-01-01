@@ -50,17 +50,84 @@ def test_its_rules_bring_them_to_the_ones_of_today() -> None:
     from tests.architecture.rules import RULES
     from tests.docs.test_adr_placement import _rules_up_to
 
-    assert "**ottantanove**" in conseguenze() and len(RULES) == 89
+    assert "**novantuno**" in conseguenze() and len(RULES) == 91
     mine = set(RULES) - set(_rules_up_to(88))
-    assert mine == {"only-the-engine-writes-an-errand"}
+    assert mine == {
+        "only-the-engine-writes-an-errand",
+        "ela-learns-through-named-doors",
+        "the-memory-tools-reach-a-closed-list",
+    }
     for name in mine:
         assert f"`{name}`" in adr_text(), name
 
 
-def test_its_port_brings_them_to_the_ones_of_today() -> None:
+def test_its_ports_bring_them_to_the_ones_of_today() -> None:
     from tests.contracts.protocols import port_protocols
 
-    assert "**quarantaquattro**" in conseguenze() and len(tuple(port_protocols())) == 44
+    assert "**quarantacinque**" in conseguenze() and len(tuple(port_protocols())) == 45
+
+
+def test_its_capability_brings_them_to_the_ones_of_today() -> None:
+    from ela.permissions import MEMORY_LEARN, production_catalogue
+
+    specs = production_catalogue().specs()
+    assert "**ventinove**" in conseguenze() and len(specs) == 29
+    assert [one.id for one in specs if one.references] == [MEMORY_LEARN]
+
+
+def test_nobody_gives_ela_a_source_and_nobody_says_yes_in_block_2a() -> None:
+    """§4 and §7 say that the two lists are empty, and rule 90 has no door but the memory's own: the
+    day it has one, they are written again."""
+    from tests.architecture.rules import CONSTANTS, EXEMPTION
+
+    doors = [
+        one.name
+        for one in CONSTANTS
+        if one.rule == "ela-learns-through-named-doors" and one.kind == EXEMPTION
+    ]
+
+    assert "nella 2A è vuoto" in section(4) and "**vuoti nella 2A**" in conseguenze()
+    assert doors == ["MEMORY_DIR"]
+
+
+LOW: Final = {
+    "c'è il sì della persona": {
+        "tests/memory/test_without_a_yes.py": (
+            "test_without_a_yes_to_the_words_of_today_every_method_refuses",
+        ),
+        "tests/composition/test_learning_leaves_no_word.py": (
+            "test_without_the_yes_the_composed_ela_makes_nothing_of_it",
+        ),
+        "tests/executive/test_learning_is_a_task.py": (
+            "test_before_the_words_are_asked_for_nothing_is_decided",
+            "test_before_the_sending_nothing_leaves_and_nothing_is_paid",
+            "test_when_it_comes_back_it_teaches_nothing",
+        ),
+    },
+    "esce solo verso il fornitore del modello": {
+        "tests/architecture/rules.py": ("check_the_memory_tools_reach_a_closed_list",),
+        "tests/executive/test_learning_and_the_month.py": (
+            "test_without_room_it_waits_and_nothing_is_reserved",
+        ),
+    },
+    "scrive solo nella memoria": {
+        "tests/composition/test_learning_leaves_no_word.py": (
+            "test_what_ela_learns_changes_its_memory_and_its_database_and_nothing_else",
+        ),
+    },
+}
+"""What makes the two capabilities LOW (§6), and what proves each: a row with no proof is a word."""
+
+
+def test_each_of_the_three_things_that_make_it_low_has_its_proofs() -> None:
+    rows = re.findall(r"^\| ((?:c'è|esce|scrive) [^|]*) \|", adr_text(), re.M)
+    assert len(rows) == len(LOW) == 3
+    for said, proofs in LOW.items():
+        assert [row for row in rows if row.startswith(said)], said
+        for file, names in proofs.items():
+            text = (ROOT / file).read_text(encoding="utf-8")
+            for name in names:
+                assert re.search(rf"^(?:async )?def {name}\(", text, re.M), f"{file}: {name}"
 
 
 def test_what_makes_a_capability_ela_s_own_is_what_the_catalogue_refuses() -> None:

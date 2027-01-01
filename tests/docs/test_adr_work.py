@@ -29,6 +29,7 @@ from tests.docs.test_adr_placement import _rules_up_to
 from tests.executive import test_assignment_recovery as recovery
 from tests.tools.browsers import SECONDS, a_browser, an_account_browser
 from tests.tools.guided import a_room, a_session
+from tests.tools.support import learned_nothing
 from tests.tools.terminals import no_programs
 
 ADR_DIR = Path(__file__).resolve().parents[2] / "docs" / "adr"
@@ -147,6 +148,7 @@ def test_the_verifier_table_says_what_each_verifier_declared_when_it_was_written
         projects=FakeProjectWork(),
         audit=FakeAuditLog(),
         accounts=an_account_browser(),
+        learned=learned_nothing(),
         protected={},
     )
     documented = {

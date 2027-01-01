@@ -72,6 +72,14 @@ verifier (spec §20, §63; M5.2, ADR 0014).
 - `programs.py`: `Programs`, l'identità di ogni programma dichiarato — il file a cui porta e lo
   sha256 — fissata all'avvio e riconfrontata dal tool (prima della domanda e prima dell'`exec`) e dal
   verifier; tre codici `terminal.*`. Solo letture (regola 18).
+- `model.py`: `ModelTool`, la base di chi chiama un modello — la rotta, il fornitore, il caso peggiore,
+  la stessa richiesta per il conto e per l'invio —, e `ModelCompleteTool`. È il solo modulo che chiama
+  `.complete(` (regola 25).
+- `memory.py`: `LearnTool` per `memory.learn` (LOW, solo di ELA; M15.4, ADR 0088 §6): ciò che la
+  persona ha detto va a un modello, e la risposta alla memoria com'è; il risultato ha id, numeri e
+  codici. Guarda il sì subito prima di mandare. `MemoryReferences` fa diventare parole gli id di un
+  piano; `LearnVerifier` guarda che ciò che è nato ci sia, senza leggerne una parola. Importa un elenco
+  chiuso (regola 91).
 - `settings.py`: `WorkspaceSettings` (`ELA_WORKSPACE_DIR`, default `~/.ela/workspace`).
 
 Nessun tool conosce il Guardian; nessun verifier conosce il tool; l'unico modulo che chiama

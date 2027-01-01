@@ -758,6 +758,7 @@ PLAN_DOORS = frozenset(
         Path("executive") / "planner.py",
         Path("executive") / "sessions.py",
         Path("executive") / "projects.py",
+        Path("executive") / "errands.py",
     }
 )
 #: The third door since M14.3 (ADR 0060): the room of the guided sessions plans the child task of a
@@ -765,6 +766,8 @@ PLAN_DOORS = frozenset(
 #: sites as ``within`` — and the slug stays the one of M14.2, read with ADR 0060 beside it.
 #: The fourth since M14.7 (ADR 0084 §6): the room of the projects plans the child task of a leg —
 #: one step, whose one argument is the project — and the task a project is born in.
+#: The fifth since M15.4 (ADR 0088 §1): who makes the tasks ELA gives itself plans each of them —
+#: one step, whose one argument is the id of something the person said.
 #: Rule 66 (M13.12, ADR 0062): a policy of §59 is born only at the route of its creation. Three
 #: parts: outside :data:`POLICY_ROUTE` nobody calls :data:`POLICY_FACTORY`; nobody saves a grant
 #: (``.grant(``, **on any receiver** since M13.14 — answer 33 of the review of its SPEC, ADR 0068:
@@ -1219,6 +1222,8 @@ MEMORY_READERS = frozenset(
         Path("api") / "memory.py",
         Path("api") / "memory_words.py",
         Path("api") / "console_memory.py",
+        # Who learns (ADR 0088 §6): handed what is behind the yes, and what says no word.
+        Path("tools") / "memory.py",
     }
 )
 MEMORY_PORTS = frozenset(
@@ -1244,6 +1249,26 @@ MEMORY_MAKERS = frozenset(
         Path("infrastructure") / "machine" / "__init__.py",
         Path(MEMORY_DIR) / "__init__.py",
         Path(MEMORY_DIR) / "room.py",  # where it is, with what it gives to who learns (ADR 0088 §7)
+    }
+)
+#: Rule 90 (ADR 0088 §4, §7): how ELA is given something to learn from, and how a person says yes
+#: to it. **Nobody does either of the two**: the room of block 2B will, and will be written here.
+GIVES_A_SOURCE = "hears"
+TAKES_A_YES = "say_yes"
+#: Rule 91 (ADR 0088 §6): all the tools of the memory reach.
+MEMORY_TOOLS = Path("tools") / "memory.py"
+REACHED_BY_THE_MEMORY_TOOLS = frozenset(
+    {
+        "collections.abc.Mapping",
+        "datetime.date",
+        "typing.ClassVar",
+        "typing.Final",
+        f"{ROOT_PACKAGE}.domain",
+        f"{ROOT_PACKAGE}.memory",
+        f"{ROOT_PACKAGE}.ports",
+        f"{ROOT_PACKAGE}.tools.base",
+        f"{ROOT_PACKAGE}.tools.model",
+        f"{ROOT_PACKAGE}.tools.verify",
     }
 )
 KEEPERS_OF_WORDS = frozenset(
@@ -2070,8 +2095,9 @@ def check_plans_enter_by_two_doors(pkg_root: Path) -> list[Violation]:
     wrote, which passes the same and the Guardian's arguments. **Since M14.3 a third** (ADR 0060):
     the room of the guided sessions, for the one step of a gesture, written by ELA from the
     catalogue and narrowed to the session's sites. **Since M14.7 a fourth** (ADR 0084 §6): the room
-    of the projects, for the one step of a leg, which names the project and nothing else. A fifth
-    caller would be a fifth way in.
+    of the projects, for the one step of a leg, which names the project and nothing else. **Since
+    M15.4 a fifth** (ADR 0088 §1): the tasks ELA gives itself, for the one step that learns, which
+    names an id and nothing else. A sixth caller would be a sixth way in.
     Reported: a call to ``.plan(`` whose receiver is named in :data:`PLAN_RECEIVERS` —
     ``ela.engine``, ``self._engine``, ``engine``. A heuristic on names, like rules 16 and 17:
     ``repository.plan(…)``, the read, has another receiver.
@@ -3679,6 +3705,52 @@ def check_only_the_engine_writes_an_errand(pkg_root: Path) -> list[Violation]:
             elif _builds_task_with(node, "errand"):
                 found.append(Violation(rule, name, "Task(errand=...)", node.lineno))
     return found
+
+
+def check_ela_learns_through_named_doors(pkg_root: Path) -> list[Violation]:
+    """Rule 90: nobody gives ELA something to learn from, and nobody takes the yes of the person,
+    until the module that does is named here (M15.4, ADR 0088 §4, §7).
+
+    A second place that called :data:`GIVES_A_SOURCE` could give it what a page, a mail or a project
+    says, and every memory born of it would say «said by you». A second place that called
+    :data:`TAKES_A_YES` could say yes without the page that says what leaves this machine. Reported,
+    called or only taken, in every module but the memory's own.
+    """
+    rule = "ela-learns-through-named-doors"
+    found: list[Violation] = []
+    for path in _source_files(pkg_root):
+        where = path.relative_to(pkg_root)
+        if where.parts[0] == MEMORY_DIR:
+            continue
+        name = module_name(path, pkg_root)
+        found.extend(
+            Violation(rule, name, f".{node.attr}", node.lineno)
+            for node in walked(parsed(path))
+            if isinstance(node, ast.Attribute) and node.attr in {GIVES_A_SOURCE, TAKES_A_YES}
+        )
+    return found
+
+
+def check_the_memory_tools_reach_a_closed_list(pkg_root: Path) -> list[Violation]:
+    """Rule 91: the tools of the memory import :data:`REACHED_BY_THE_MEMORY_TOOLS` and nothing else
+    (M15.4, ADR 0088 §6).
+
+    They ask nobody before they act, and it is right only as long as they reach two things: a model,
+    through the one module that calls it, and the memory, through the door of who learns. No network
+    of their own, no disk, no program, no log.
+    """
+    path = pkg_root / MEMORY_TOOLS
+    if not path.is_file():
+        return []
+    return _violations(
+        "the-memory-tools-reach-a-closed-list",
+        iter([path]),
+        pkg_root,
+        lambda imported: (
+            imported != "__future__.annotations"
+            and not any(_is_within(imported, one) for one in REACHED_BY_THE_MEMORY_TOOLS)
+        ),
+    )
 
 
 def _places_spilled(
@@ -5626,6 +5698,8 @@ RULES: dict[str, Rule] = {
     "one-hand-writes-the-memory": check_one_hand_writes_the_memory,
     "the-memory-leaves-no-word-elsewhere": check_the_memory_leaves_no_word_elsewhere,
     "only-the-engine-writes-an-errand": check_only_the_engine_writes_an_errand,
+    "ela-learns-through-named-doors": check_ela_learns_through_named_doors,
+    "the-memory-tools-reach-a-closed-list": check_the_memory_tools_reach_a_closed_list,
 }
 
 
@@ -6429,6 +6503,33 @@ CONSTANTS: tuple[Constant, ...] = (
     ),
     Constant(
         "only-the-engine-writes-an-errand",
+        "ROOT_PACKAGE",
+        SUBJECT,
+        why=INEVITABLE,
+        reason=_THE_PACKAGE_ITSELF,
+    ),
+    # ela-learns-through-named-doors (rule 90, M15.4)
+    Constant("ela-learns-through-named-doors", "MEMORY_DIR", EXEMPTION, adr="ADR 0088 §7"),
+    Constant("ela-learns-through-named-doors", "GIVES_A_SOURCE", DETECTOR),
+    Constant("ela-learns-through-named-doors", "TAKES_A_YES", DETECTOR),
+    Constant(
+        "ela-learns-through-named-doors",
+        "ROOT_PACKAGE",
+        SUBJECT,
+        why=INEVITABLE,
+        reason=_THE_PACKAGE_ITSELF,
+    ),
+    # the-memory-tools-reach-a-closed-list (rule 91, M15.4)
+    Constant("the-memory-tools-reach-a-closed-list", "MEMORY_TOOLS", DETECTOR),
+    Constant(
+        "the-memory-tools-reach-a-closed-list",
+        "REACHED_BY_THE_MEMORY_TOOLS",
+        EXEMPTION,
+        by=EACH,
+        adr="ADR 0088 §6",
+    ),
+    Constant(
+        "the-memory-tools-reach-a-closed-list",
         "ROOT_PACKAGE",
         SUBJECT,
         why=INEVITABLE,

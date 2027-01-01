@@ -13,6 +13,7 @@ __all__ = [
     "Lasts",
     "Memory",
     "MemoryRefused",
+    "Presence",
     "Refusal",
     "Source",
     "Sure",
@@ -133,6 +134,17 @@ class Memory:
         """The same memory, with a phrase the person says now."""
         told = replace(Told.today(today), lasts=self.lasts)
         return Memory.of(self.id, phrase, told, self.use)
+
+
+class Presence(StrEnum):
+    """What there is of a memory, said to who may not see it: **no word of it**."""
+
+    THERE = "there"
+    OVER = "over"
+    """Its time is over, and ELA does not use it any more."""
+    TAKEN = "taken"
+    """It was there, and the person forgot it."""
+    NEVER = "never"
 
 
 class Refusal(StrEnum):

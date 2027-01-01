@@ -45,7 +45,7 @@ from ela.memory.hand import (
 )
 from ela.memory.index import Index, terms
 from ela.memory.learning import Answer, Fell, read_answer
-from ela.memory.model import OUT_FOR, Memory, MemoryRefused, Refusal, Told, Use
+from ela.memory.model import OUT_FOR, Memory, MemoryRefused, Presence, Refusal, Told, Use
 from ela.memory.sources import Said, Sources
 from ela.memory.state import (
     MEMORY_ID,
@@ -325,6 +325,23 @@ class Book:
 
     def forgotten(self, identifier: str) -> bool:
         return identifier in self._held.state.forgotten
+
+    def were_cut(self, sources: Collection[str]) -> None:
+        """What ELA was learning from when it was closed is lost, **but for the ones it had learned
+        from already**: the state says where a memory comes from."""
+        learned = {one.source for one in self._held.state.known.values()}
+        self._held.sources.lost += len({*sources} - learned)
+
+    def presence(self, identifier: str, now: datetime) -> Presence:
+        """What there is of it, whatever it says: one whose block is missing is there, because
+        nothing is decided yet."""
+        self.look(now)
+        if self.forgotten(identifier):
+            return Presence.TAKEN
+        if identifier not in self._held.state.known:
+            return Presence.NEVER
+        over = any(one.memory.id == identifier for one in self.in_the_archive())
+        return Presence.OVER if over else Presence.THERE
 
     def overview(self, now: datetime) -> Overview:
         self._ask_the_disk()

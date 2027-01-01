@@ -89,7 +89,7 @@ async def house(root: Path) -> AsyncIterator[House]:
         await made.room.close()
 
 
-def _every_method(learning: Learning, source: str) -> dict[str, Callable[[], object]]:
+def every_method(learning: Learning, source: str) -> dict[str, Callable[[], object]]:
     """Each called as who has the door calls it. The list is the class's, and not of this test."""
     given = {"text": SAID, "source": source, "output": answer(TASTE), "finish": "end_turn"}
     found = {}
@@ -100,20 +100,20 @@ def _every_method(learning: Learning, source: str) -> dict[str, Callable[[], obj
     return found
 
 
-async def _refused(call: Callable[[], object]) -> Refusal:
-    with pytest.raises(MemoryRefused) as refused:
+async def refused(call: Callable[[], object]) -> Refusal:
+    with pytest.raises(MemoryRefused) as said:
         done = call()
         if isinstance(done, Awaitable):
             await done
-    return refused.value.code
+    return said.value.code
 
 
 async def _all_refuse(one: House, source: str) -> None:
     before = {path: path.read_bytes() for path in one.folder.rglob("*") if path.is_file()}
-    methods = _every_method(one.learning, source)
+    methods = every_method(one.learning, source)
     assert {"hears", "said", "still", "learns"} <= set(methods)
     for name, call in methods.items():
-        assert await _refused(call) is Refusal.NO_YES, name
+        assert await refused(call) is Refusal.NO_YES, name
     after = {path: path.read_bytes() for path in one.folder.rglob("*") if path.is_file()}
     assert after == before
     assert (await one.numbers())[:2] == (0, 0)
@@ -167,8 +167,8 @@ async def test_taken_back_it_stops_at_every_step(tmp_path: Path) -> None:
         await one.says_yes()
         for source in (sent, waits):
             call = lambda source=source: one.learning.learns(source, answer(TASTE), "end_turn")  # noqa: E731
-            assert await _refused(call) is Refusal.NOT_WAITING
-            assert await _refused(lambda source=source: one.learning.still(source)) is (
+            assert await refused(call) is Refusal.NOT_WAITING
+            assert await refused(lambda source=source: one.learning.still(source)) is (
                 Refusal.NOT_WAITING
             )
         assert (await one.numbers())[0] == 0
@@ -210,12 +210,12 @@ async def test_without_a_memory_there_is_nothing_to_learn_in(tmp_path: Path) -> 
     one = House(tmp_path)
     await one.room.begin()
     await one.says_yes()
-    methods = _every_method(one.learning, "a-source")
-    refused = {name: await _refused(call) for name, call in methods.items()}
-    assert refused.pop("still") is Refusal.NOT_WAITING
-    assert set(refused.values()) == {Refusal.NOT_YET}
+    methods = every_method(one.learning, "a-source")
+    each = {name: await refused(call) for name, call in methods.items()}
+    assert each.pop("still") is Refusal.NOT_WAITING
+    assert set(each.values()) == {Refusal.NOT_YET}
     await one.room.take_back_the_yes(TODAY, "mac")
-    assert await _refused(methods["hears"]) is Refusal.NO_YES
+    assert await refused(methods["hears"]) is Refusal.NO_YES
     await one.room.close()
 
 
@@ -228,9 +228,9 @@ async def test_a_memory_that_was_closed_is_not_opened_again(tmp_path: Path) -> N
         one.clock.advance(OUT_FOR)
         await one.room.close()
         call = lambda: one.learning.learns(source, answer(TASTE), "end_turn")  # noqa: E731
-        assert await _refused(call) is Refusal.CLOSED
-        assert await _refused(lambda: one.learning.still(source)) is Refusal.NOT_WAITING
-        assert await _refused(lambda: one.room.search("mare", archive=False)) is Refusal.CLOSED
+        assert await refused(call) is Refusal.CLOSED
+        assert await refused(lambda: one.learning.still(source)) is Refusal.NOT_WAITING
+        assert await refused(lambda: one.room.search("mare", archive=False)) is Refusal.CLOSED
         assert await one.room.overview() is None
         assert one.room.standing is Standing.CLOSED
         assert one.room.why == "ELA si sta chiudendo"

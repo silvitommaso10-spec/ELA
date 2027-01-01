@@ -3,13 +3,24 @@ decision 164), in its two directions, each with one reader more."""
 
 from __future__ import annotations
 
+import inspect
 from pathlib import Path
+from typing import get_type_hints
 
 import pytest
 
+from ela.memory import Presence, Presences
 from tests.architecture.rules import MEMORY_READERS
 from tests.architecture.violations import PACKAGE_ROOT, copy_package
-from tests.memory.who_looks import APP, ROOT, who_looks, wrong_with
+from tests.memory.who_looks import (
+    APP,
+    LEARNER,
+    NO_WORD,
+    ROOT,
+    who_can_say_yes,
+    who_looks,
+    wrong_with,
+)
 
 PLANNER = Path("planner") / "planner.py"
 
@@ -42,6 +53,7 @@ def test_with_nobody_else_the_sentence_has_to_be_there() -> None:
         "ask = memory.search",
         "other = memory",
         "planner = Planner(MemoryRoom(folder))",
+        "search = memory.room.search",
     ],
 )
 def test_who_composes_ela_can_hand_it_to_nobody_unseen(tmp_path: Path, line: str) -> None:
@@ -62,7 +74,7 @@ def test_who_composes_ela_can_hand_it_to_nobody_unseen(tmp_path: Path, line: str
 def test_who_starts_ela_can_hand_it_to_nobody_unseen(tmp_path: Path, line: str) -> None:
     pkg_root = copy_package(tmp_path)
     app = pkg_root / APP
-    text, here = app.read_text(encoding="utf-8"), "    await ela.memory.begin()\n"
+    text, here = app.read_text(encoding="utf-8"), "    await ela.memory.begin(cut)\n"
     assert text.count(here) == 1
     app.write_text(text.replace(here, f"{here}    {line}\n"), encoding="utf-8")
 
@@ -80,3 +92,41 @@ def test_who_asks_the_routes_of_the_memory_is_seen(tmp_path: Path) -> None:
     )
 
     assert who_looks(pkg_root) == ("api/talk.py",)
+
+
+def test_nobody_can_say_yes_yet_and_so_who_learns_looks_at_nothing() -> None:
+    """The page where the yes is said comes with block 2B: that day this falls, with the sentence of
+    the surfaces and with what README and STATO say."""
+    assert who_can_say_yes(PACKAGE_ROOT) == ()
+    assert LEARNER in MEMORY_READERS
+
+
+def test_the_day_a_yes_can_be_said_who_learns_looks_at_the_memory(tmp_path: Path) -> None:
+    pkg_root = copy_package(tmp_path)
+    page = pkg_root / "api" / "memory.py"
+    page.write_text(
+        f"{page.read_text(encoding='utf-8')}\n\nasync def agree(ela, text):\n"
+        "    await ela.memory.say_yes(text, 'mac')\n",
+        encoding="utf-8",
+    )
+    lines = (pkg_root / ROOT).read_text(encoding="utf-8").split("\n")
+    handed = {
+        f"{ROOT.as_posix()}:{at}" for at, one in enumerate(lines, 1) if "memory.learning" in one
+    }
+
+    assert who_can_say_yes(pkg_root) == ("api/memory.py",)
+    assert len(handed) == 2
+    assert set(who_looks(pkg_root)) == {LEARNER.as_posix(), *handed}
+    wrong = wrong_with(True, who_looks(pkg_root))
+    assert wrong is not None and "not true any more" in wrong
+
+
+def test_who_only_asks_whether_it_is_there_is_told_no_word() -> None:
+    """Every public method of the door the verifier has: what it returns is one of four names."""
+    assert Presences.__name__.lower() == NO_WORD
+    methods = [
+        one for name, one in inspect.getmembers(Presences, callable) if not name.startswith("_")
+    ]
+    assert methods
+    assert {get_type_hints(one)["return"] for one in methods} == {Presence}
+    assert {one.value for one in Presence} == {"there", "over", "taken", "never"}

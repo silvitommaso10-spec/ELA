@@ -122,6 +122,7 @@ graph TD
     testing --> domain
     testing --> ports
     tools --> domain
+    tools --> memory
     tools --> perception
     tools --> permissions
     tools --> ports

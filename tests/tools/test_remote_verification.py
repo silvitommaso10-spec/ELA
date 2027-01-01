@@ -87,11 +87,12 @@ from ela.tools import (
     WriteNoteVerifier,
     production_verifiers,
 )
+from ela.tools.memory import MEMORY_LEARN
 from ela.tools.verifiers import SPEECH_TEXT_MATCHES, SPEECH_TOOK_REAL_TIME
 from tests.routing.support import routing_for
 from tests.tools.browsers import SECONDS, a_browser, an_account_browser
 from tests.tools.guided import a_room, a_session
-from tests.tools.support import allowed
+from tests.tools.support import allowed, learned_nothing
 from tests.tools.terminals import no_programs
 from tests.tools.test_verifiers import MODEL_ARGUMENTS, completion, succeeded
 from tests.tools.test_voice_verifier import ARGUMENTS as SPEECH_ARGUMENTS
@@ -125,6 +126,7 @@ STAYS = frozenset(
         GITHUB_PUSH,
         GITHUB_PULL_REQUEST,
         GITHUB_CHECKS,
+        MEMORY_LEARN,
     }
 )
 """ADR 0038 §14, as ADR 0045 extends it: the ones whose verifier reads the disk or the store of
@@ -171,6 +173,7 @@ def production(tmp_path: Path, provider: FakeModelProvider) -> VerifierRegistry:
         projects=FakeProjectWork(),
         audit=FakeAuditLog(),
         accounts=an_account_browser(),
+        learned=learned_nothing(),
         protected={},
     )
 

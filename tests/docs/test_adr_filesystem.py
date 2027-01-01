@@ -30,6 +30,7 @@ from ela.tools import (
 from tests.docs.guided_ports import ACCOUNT_CAPABILITIES, FILE_CAPABILITIES, PROJECT_CAPABILITIES
 from tests.tools.browsers import SECONDS, a_browser, an_account_browser
 from tests.tools.guided import a_room, a_session
+from tests.tools.support import learned_nothing
 from tests.tools.terminals import no_programs
 
 ADR_PATH = Path(__file__).resolve().parents[2] / "docs" / "adr" / "0045-filesystem-and-high.md"
@@ -72,6 +73,7 @@ def verifiers_today(tmp_path: Path):  # type: ignore[no-untyped-def]
         projects=FakeProjectWork(),
         audit=FakeAuditLog(),
         accounts=an_account_browser(),
+        learned=learned_nothing(),
         protected={},
     )
 

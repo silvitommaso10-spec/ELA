@@ -76,6 +76,7 @@ from ela.tools.disk import NO_ANSWER, Disk, DiskSilent
 from tests.permissions.catalogue_calls import CALLS
 from tests.tools.browsers import SECONDS, a_door
 from tests.tools.guided import GATEWAY, a_room, a_session
+from tests.tools.support import learned_nothing, learns_nothing
 from tests.tools.terminals import a_launcher, a_terminal
 
 NOW = datetime(2026, 11, 18, 10, 0, tzinfo=UTC)
@@ -175,6 +176,7 @@ def registries(
         vault=a_door(),
         not_now=any_moment,
         pages=FakeTaskPages(),
+        learn=learns_nothing(),
         protected={} if protected is None else protected,
         disk=disk,
     )
@@ -191,6 +193,7 @@ def registries(
         projects=FakeProjectWork(),
         audit=FakeAuditLog(),
         accounts=FakeAccountBrowser(page),
+        learned=learned_nothing(),
         protected={} if protected is None else protected,
         disk=disk,
     )
