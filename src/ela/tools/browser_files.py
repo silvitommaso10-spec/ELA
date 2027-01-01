@@ -583,20 +583,29 @@ class BrowserDownloadTool(_BrowserTool):
         takes away what it had written. A task stopped before the gesture never gets here: the
         browser hears it at the tool's point, and that leaves as ``ToolStopped``. **Once the file
         is** ``whole`` the stop cancels nothing: the download ended before it, and what is awaited
-        is the closing of its page (M13.4g, ADR 0098)."""
+        is the closing of its page (M13.4g, ADR 0098).
+
+        **Whatever ends it, the download is waited for**, because cancelling it is what takes away
+        what the browser had written: a step that said «nothing stays» before that was done would
+        say it of a folder that still holds half a file (found by the test of the real browsers,
+        2026-11-10; and, when the time of the step comes after the stop, by the reading of
+        M13.4g). It is cancelled **once**: whoever waits in the browser lets go at a second
+        cancellation (:func:`~ela.infrastructure.machine.browser._guarded`), and the file would go
+        behind the step's back."""
         running = asyncio.ensure_future(downloading)
         halted = asyncio.ensure_future(stop.stopped())
         either: set[asyncio.Future[Any]] = {running, halted}
+        cancelled = False
         try:
             await asyncio.wait(either, return_when=asyncio.FIRST_COMPLETED)
-            if whole.is_set():
+            if not running.done():  # the stop of the task, heard
+                if not whole.is_set():
+                    cancelled = running.cancel()
                 await asyncio.wait({running})
         except asyncio.CancelledError:
-            # The time of the step: the download is cancelled with it — **and waited for**,
-            # because cancelling it is what takes away what the browser had written: a step that
-            # said «nothing stays» before that was done would say it of a folder that still holds
-            # half a file (found by the test of the real browsers, 2026-11-10).
-            running.cancel()
+            # The time of the step, or a cancellation from outside.
+            if not cancelled:
+                running.cancel()
             await asyncio.wait({running})
             _retrieved(running)
             if not running.cancelled() and running.exception() is None:
@@ -606,13 +615,8 @@ class BrowserDownloadTool(_BrowserTool):
             raise
         finally:
             halted.cancel()
-        if running.done():
-            return running.result()
-        running.cancel()
-        try:
-            return await running  # it ended while the stop was being heard: a download that ended
-        except asyncio.CancelledError:
-            return None
+        # One that ended all the same, while the stop was being heard, is a download that ended.
+        return None if running.cancelled() else running.result()
 
     def _stopped_while_arriving(self, site: str, done: _Done, status: int | None = None) -> Outcome:
         made: dict[str, JsonValue] = self._partial(done)

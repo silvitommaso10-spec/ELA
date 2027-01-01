@@ -29,7 +29,7 @@ from ela.domain import ExecutionResult, ExecutionStatus
 from ela.infrastructure.machine import browser as adapter
 from ela.permissions import BROWSER_ACT
 from ela.testing.fakes import FakeStop
-from ela.tools.browser import TIMEOUT
+from ela.tools.browser import STOPPED, TIMEOUT
 from ela.tools.verifiers import (
     BROWSER_ANOTHER_PAGE,
     BROWSER_EXPECT_MISSING,
@@ -224,13 +224,14 @@ async def deaf_door(
     let_go.set()
 
 
-@pytest.mark.parametrize("by", [TIME, OUTSIDE])
+@pytest.mark.parametrize("by", [TIME, STOP, OUTSIDE])
 async def test_a_click_whose_door_never_answers_leaves_no_file(
     made: Made, served: list[Any], tmp_path: Path, deaf_door: list[bool], by: str
 ) -> None:
     """With a click the page is the tool's to close, and only the door closes inside its time: a
-    door that does not answer is still the tool's ``browser.timeout`` — **and what the step says of
-    the folder is true**: nothing of the download stays there."""
+    door that does not answer is still the tool's ``browser.timeout``, or the ``browser.stopped``
+    of a task that is stopped — **and what the step says of the folder is true**: nothing of the
+    download stays there."""
     stop = FakeStop()
     step, into = await begun(made, served, tmp_path, A_CLICK, stop)
     await until(lambda: deaf_door or step.done(), "the closing of the door, which has begun")
@@ -243,7 +244,8 @@ async def test_a_click_whose_door_never_answers_leaves_no_file(
         assert step.cancelled()
     else:
         error = step.result().error
-        assert error is not None and error.code == TIMEOUT, why_not(step.result())
+        assert error is not None, why_not(step.result())
+        assert error.code == (TIMEOUT if by == TIME else STOPPED), why_not(step.result())
     assert sorted(os.listdir(into)) == [OTHERS]
 
 
@@ -269,19 +271,30 @@ async def test_the_real_browsers_say_when_they_have_their_answer(
 ) -> None:
     """The two walks of the rule of the closed world (``tests/architecture``), of the adapters: a
     look and a download each say their word **once, with the page still there**; a word that raises
-    leaves neither the page nor the door open, and no file."""
+    leaves no page and no file, **and no door open** — every door these downloads opened is read."""
     a, _ = sites(served)
     a.pages[("GET", "/whole.bin")] = (200, BINARY, rule.FILE)
     page, file = a.origin + "/other", a.origin + "/whole.bin"
     into = tmp_path / "walked"
     into.mkdir(mode=0o700)
 
+    doors: list[Any] = []
+
     def pages(browser: Any) -> list[str]:
+        doors.extend(one.door for one in browser._pages.values() if one.door not in doors)
         return list(browser._pages)
 
     assert await rule.unsaid_by_a_look(made.browser, page, pages) == []
-    addresses = {"arrives": file, "nothing": page, "raises": file}
-    assert await rule.unsaid_by_a_download(lambda how: made.browser, addresses, into, pages) == []
+    del doors[:]
+    found = await rule.unsaid_by_a_download(
+        lambda how: made.browser,
+        {"arrives": file, "nothing": page, "raises": file},
+        into,
+        pages,
+        open_then=1,
+    )
+    assert found == []
+    assert [door._state for door in doors] == ["closed", "closed"], "of the two that arrived"
     assert made.killed == []
 
 

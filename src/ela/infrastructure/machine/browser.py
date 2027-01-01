@@ -1578,7 +1578,8 @@ class PlaywrightBrowser:
 
 def _nobody_waits_for_the_arrival() -> None:
     """With a click the page is the tool's to close, outside its time (M13.4g, ADR 0098): the word
-    of the arrival has nobody to reach."""
+    of the arrival has nobody to reach. The door still closes inside it: one that never answers is
+    the tool's ``browser.timeout``, and the file goes (:func:`_nobody_takes`)."""
 
 
 def _nobody_takes(file: Path) -> None:

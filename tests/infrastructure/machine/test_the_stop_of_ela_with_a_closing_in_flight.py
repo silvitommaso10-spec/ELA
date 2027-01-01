@@ -5,9 +5,9 @@ The order of ``ela serve`` is this: the signal raises ELA's stop and tells the s
 server waits for the requests in flight; **only then** ELA's close asks the browsers to settle, and
 what is left past the grace is killed. Until M13.4g a closing that met the stop gave up its own
 limit and waited for that kill, whoever had begun it: inside a step, the closing waited for ELA's
-close, ELA's close for the server, and the server for the step. Nothing ended, and **not even a
-second signal** ended it: the server had been told not to wait, and ``asyncio`` waits for the
-connections all the same.
+close, ELA's close for the server, and the server for the step. A tool and a download never ended —
+a look did, because its verifier gave it up —, and **not even a second signal** ended them: the
+server had been told not to wait, and ``asyncio`` waits for the connections all the same.
 
 So the limit of a closing holds **until ELA's close of the browser has begun**, and from then on
 the kill is the grace's, and said as the grace's (ADR 0072 §8).
@@ -37,6 +37,7 @@ from ela.testing.fakes import FakeStop
 from ela.tools.verifiers import BROWSER_EXPECT_MISSING, BROWSER_EXPECT_VISIBLE, BrowserActVerifier
 from tests.awaited import CEILING, TURNS, clock_in_hand, first
 from tests.infrastructure.machine import test_a_closing_has_a_limit as limits
+from tests.infrastructure.machine import test_account_browser as account
 from tests.infrastructure.machine import test_the_boundary as bounds
 from tests.infrastructure.machine import test_what_is_known_before_the_closing as known
 from tests.tools.test_verifiers import succeeded
@@ -205,22 +206,36 @@ async def turns() -> None:
         await asyncio.sleep(0)
 
 
+@pytest.mark.parametrize(
+    "second", [bounds.EMPTY, pytest.param(bounds.PROFILE, marks=bounds.ON_A_MAC)]
+)
 async def test_the_two_browsers_of_a_node_are_each_named_once_as_the_node_ends(
-    nothing_left_behind: None, served: list[Any]
+    request: pytest.FixtureRequest, nothing_left_behind: None, served: list[Any], second: str
 ) -> None:
     """A node settles its two browsers **one after the other** (``NodeBrowser.closed``). The second
     waits its turn with its limit still holding: a closing of its own that does not answer is killed
     there, and said as a closing's, while the first is still within its grace. Whoever reads the
-    node's error stream finds every process that was killed, once."""
+    node's error stream finds **every process that was killed, once**: the names of the two lines
+    are as many as the processes. By parentage, as on this system: on a node of Windows, the only
+    one with the browser of the profile, the kill is the Job Object's."""
     stopping = asyncio.Event()
     said: list[tuple[str, ...]] = []
-    browsers = [bounds.empty(stopping, closing=LIMIT, killed=said.append) for _ in range(2)]
+    of_the_first: list[tuple[str, ...]] = []
+    first_one: Any = bounds.empty(stopping, closing=LIMIT, killed=of_the_first.append)
+    other: Any = (
+        bounds.empty(stopping, closing=LIMIT, killed=said.append)
+        if second == bounds.EMPTY
+        else account.chrome(
+            request.getfixturevalue("profile"), stopping, closing=LIMIT, killed=said.append
+        )
+    )
+    browsers = (first_one, other)
     frozen: list[int] = []
     for browser in browsers:
         await a_page(Made(browser), served)
         frozen.extend(limits.tree(browser._driver_pids()))
     limits.signalled(frozen, signal.SIGSTOP)
-    node = NodeBrowser("found", browsers[0], stopping=stopping, accounts=browsers[1])  # type: ignore[arg-type]
+    node = NodeBrowser("found", first_one, stopping=stopping, accounts=other)
 
     over = asyncio.Event()
     closing = asyncio.ensure_future(node.closed(over.wait))
@@ -231,8 +246,10 @@ async def test_the_two_browsers_of_a_node_are_each_named_once_as_the_node_ends(
     await ended_within(closing, CEILING, frozen, "the end of the node's browsers")
 
     (by_its_limit,) = said
+    assert of_the_first == [], "the first is killed by its grace, and named by the node's end"
     assert by_its_limit.count(adapter.DRIVER) == 1
     assert closing.result().count(adapter.DRIVER) == 1
+    assert len(by_its_limit) + len(closing.result()) == len(frozen)
     assert limits.left_running(frozen) == []
 
 

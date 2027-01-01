@@ -119,18 +119,21 @@ async def unsaid_by_a_download(
     addresses: dict[str, str],
     into: Path,
     pages: Callable[[Any], Collection[str]],
+    *,
+    open_then: int,
 ) -> list[str]:
     """The same of a download from an address: one that arrives, an address that is a page, and one
-    whose word raises. The word comes **once, with the file whole in its folder** — never for a
-    download that did not begin —, and if it raises nobody has that download: no file stays, and no
-    page."""
+    whose word raises. The word comes **once, with the file whole in its folder and the page still
+    there** — ``open_then`` pages: a fake opens none for a download —, never for a download that did
+    not begin; and if it raises nobody has that download: no file stays, and no page."""
     found: list[str] = []
     ends = {"arrives": Downloaded, "nothing": DownloadNotStarted, "raises": Told}
     for how, end in ends.items():
         made, said = browser(how), list[bool]()
 
-        def arrived(how: str = how, said: list[bool] = said) -> None:
-            said.append([one.read_bytes() for one in into.iterdir()] == [FILE])
+        def arrived(how: str = how, said: list[bool] = said, made: Any = made) -> None:
+            whole = [one.read_bytes() for one in into.iterdir()] == [FILE]
+            said.append(whole and len(pages(made)) == open_then)
             if how == "raises":
                 raise Told
 
@@ -170,6 +173,7 @@ async def unsaid(made: Callable[..., Any], into: Path) -> list[str]:
             dict.fromkeys(("arrives", "nothing", "raises"), ADDRESS),
             into,
             of_a_fake,
+            open_then=0,
         ),
     ]
 

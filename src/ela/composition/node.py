@@ -564,7 +564,10 @@ class NodeBrowser:
     async def closed(self, grace: Callable[[], Awaitable[None]] | None = None) -> tuple[str, ...]:
         """**The node's close of its browser, with the limit of** ``ela serve``'s (M13.4e; S1, 5):
         the stop raised — every page closes —, and past :data:`BROWSER_CLOSE_GRACE_SECONDS` what
-        the adapter started is killed, and named. Called by the node as it ends, a ``Ctrl-C``
+        the adapter started is killed, and named. **One after the other**: a closing of the second
+        that has not ended by its own limit while it waits its turn is killed there, and named by
+        the line of a closing (:func:`killed_at_a_closing`), not here (M13.4g, ADR 0098). Called by
+        the node as it ends, a ``Ctrl-C``
         included, before its loop is gone: a driver that already left on the ``Ctrl-C`` of the
         console is a closing that fails at once, and the job closes the rest."""
         adapters = [one for one in (self.browser, self.accounts) if one is not None]

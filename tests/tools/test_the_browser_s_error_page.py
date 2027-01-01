@@ -196,6 +196,7 @@ class OnTheBrowser_sPage(FakeBrowser):
         seconds: float,
         looked: Callable[[], None],
     ) -> Glanced:
+        looked()
         return Glanced(
             text="This site can't be reached",
             shown=True,
@@ -218,6 +219,7 @@ class OnTheBrowser_sPageToo(FakeAccountBrowser):
         seconds: float,
         looked: Callable[[], None],
     ) -> Glanced:
+        looked()
         return Glanced(
             text="This site can't be reached",
             shown=True,
