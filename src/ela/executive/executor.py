@@ -197,7 +197,7 @@ from ela.ports import (
 )
 from ela.tasks.engine import TERMINAL_STATES, TaskEngine
 from ela.tasks.errors import TaskError
-from ela.tasks.graph import GraphState
+from ela.tasks.graph import STEP_EVENTS, GraphState
 from ela.tasks.halt import halt_of, in_progress_at_stop
 
 __all__ = [
@@ -786,8 +786,8 @@ class Execution(NamedTuple):
 class Closing(NamedTuple):
     """What the start-up close of the open steps did (M6.3c, ADR 0054 §13)."""
 
-    read: int
-    """Tasks that have ended and have a plan: every one is read."""
+    found: int
+    """Tasks that have ended with a step still open, as the repository says."""
     closed: int
     """Steps closed: one per task that had a step still RUNNING and nobody holding it."""
 
@@ -1889,19 +1889,15 @@ class Executor:
         Called at start-up, after ``recover()`` and before the server takes a request: nothing else
         runs, so no lock is needed. It closes what ``recover()`` ended — the orphan, the expired
         question —, what a crash left between the end of a task and the close of its step, and the
-        rows written before M6.3c. How many it reads and closes is what ADR 0054 §13 measures.
+        rows written before M6.3c. **Since M15.4 it asks the repository which tasks they are**
+        (ADR 0088 §1): it read the plan and the trail of every task that had ever ended, and ELA
+        gives itself tasks every day.
         """
-        read = closed = 0
-        for task in await self._repository.tasks(states=TERMINAL_STATES):
-            if task.plan_id is None:
-                continue
-            read += 1
-            graph = await self._engine.graph(task.id)
-            if StepState.RUNNING in graph.states.values() and (
-                await self.close_open_step(task.id) is not None
-            ):
-                closed += 1
-        return Closing(read, closed)
+        left = await self._repository.left_running(
+            states=TERMINAL_STATES, moves=frozenset(STEP_EVENTS)
+        )
+        closed = [one for one in left if await self.close_open_step(one) is not None]
+        return Closing(len(left), len(closed))
 
     async def halt(self, task_id: TaskId) -> Halt | None:
         """What the step in progress had done when the task was stopped (M6.3c, ADR 0054 §7):

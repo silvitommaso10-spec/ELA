@@ -43,7 +43,7 @@ def tid(task: str) -> TaskId:
 
 async def children(g: Guided, task: str) -> list[Any]:
     """The tasks of the session's gestures: every task whose parent is the session's task."""
-    return [one for one in await g.ela.repository.tasks() if str(one.parent_id) == task]
+    return [one for one in await g.ela.repository.tasks(errands=True) if str(one.parent_id) == task]
 
 
 async def results(g: Guided, task: str) -> list[Any]:

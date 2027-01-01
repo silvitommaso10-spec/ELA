@@ -165,6 +165,7 @@ def task_values(task: Task) -> dict[str, Any]:
         "max_privacy": task.max_privacy.value,
         "metadata_": _plain(task.metadata),
         "finished_at": task.finished_at,
+        "errand": task.errand,
     }
 
 
@@ -185,6 +186,7 @@ def row_to_task(row: TaskRow) -> Task:
         max_privacy=PrivacyLevel(row.max_privacy),
         metadata=row.metadata_,
         finished_at=row.finished_at,
+        errand=None if row.errand is None else CapabilityId(row.errand),
     )
 
 

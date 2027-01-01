@@ -106,6 +106,9 @@ STEP_EVENT_PREFIX = "STEP_"
 #: The mapper rehydrates a Task in the state the database holds: exempt from rule 5 (ADR 0006).
 PERSISTENCE_MAPPERS = Path("infrastructure") / "persistence" / "mappers.py"
 STATE_EXEMPT = frozenset({STATE_MACHINE, PERSISTENCE_MAPPERS})
+#: Rule 89 (ADR 0088 §1): who says for what ELA gave itself a task — the operation that makes one,
+#: and the mapper that reads it back.
+ERRAND_MAKERS = frozenset({Path("tasks") / "engine.py", PERSISTENCE_MAPPERS})
 #: Rule 8 (ADR 0006): the ORM and the domain never meet in one module.
 ORM_PACKAGE = "sqlalchemy.orm"
 DOMAIN_MODULE = f"{ROOT_PACKAGE}.domain"
@@ -1483,12 +1486,17 @@ def _copies_field(call: ast.Call, field: str) -> bool:
 
 def _builds_task_finished(call: ast.Call) -> bool:
     """``Task(..., finished_at=<anything but None>)``: a task born with an outcome's hour."""
+    return _builds_task_with(call, "finished_at")
+
+
+def _builds_task_with(call: ast.Call, field: str) -> bool:
+    """``Task(..., field=<anything but None>)``."""
     callee = call.func
     callee_name = callee.id if isinstance(callee, ast.Name) else getattr(callee, "attr", None)
     if callee_name != "Task":
         return False
     return any(
-        keyword.arg == "finished_at"
+        keyword.arg == field
         and not (isinstance(keyword.value, ast.Constant) and keyword.value.value is None)
         for keyword in call.keywords
     )
@@ -3644,6 +3652,32 @@ def check_the_memory_leaves_no_word_elsewhere(pkg_root: Path) -> list[Violation]
     return found
 
 
+def check_only_the_engine_writes_an_errand(pkg_root: Path) -> list[Violation]:
+    """Rule 89: nobody but :data:`ERRAND_MAKERS` says for what ELA gave itself a task (M15.4, ADR
+    0088 §1).
+
+    It is what lets a step use a capability that only ELA may ask for, and what keeps a task out of
+    the lists of the person's: a route that wrote it would open the first, and hide the second.
+    Reported: ``Task(..., errand=<anything but None>)``, and a ``model_copy`` that changes it.
+    """
+    rule = "only-the-engine-writes-an-errand"
+    found: list[Violation] = []
+    for path in _source_files(pkg_root):
+        if path.relative_to(pkg_root) in ERRAND_MAKERS:
+            continue
+        name = module_name(path, pkg_root)
+        for node in walked(parsed(path)):
+            if not isinstance(node, ast.Call):
+                continue
+            if _copies_field(node, "errand"):
+                found.append(
+                    Violation(rule, name, 'model_copy(update={"errand": ...})', node.lineno)
+                )
+            elif _builds_task_with(node, "errand"):
+                found.append(Violation(rule, name, "Task(errand=...)", node.lineno))
+    return found
+
+
 def _places_spilled(
     rule: str, name: str, function: ast.FunctionDef | ast.AsyncFunctionDef
 ) -> Iterator[Violation]:
@@ -5588,6 +5622,7 @@ RULES: dict[str, Rule] = {
     "the-memory-asks-nobody": check_the_memory_asks_nobody,
     "one-hand-writes-the-memory": check_one_hand_writes_the_memory,
     "the-memory-leaves-no-word-elsewhere": check_the_memory_leaves_no_word_elsewhere,
+    "only-the-engine-writes-an-errand": check_only_the_engine_writes_an_errand,
 }
 
 
@@ -6380,6 +6415,17 @@ CONSTANTS: tuple[Constant, ...] = (
     Constant("the-memory-leaves-no-word-elsewhere", "KEEPERS_OF_WORDS", DETECTOR),
     Constant(
         "the-memory-leaves-no-word-elsewhere",
+        "ROOT_PACKAGE",
+        SUBJECT,
+        why=INEVITABLE,
+        reason=_THE_PACKAGE_ITSELF,
+    ),
+    # only-the-engine-writes-an-errand (rule 89, M15.4)
+    Constant(
+        "only-the-engine-writes-an-errand", "ERRAND_MAKERS", EXEMPTION, by=EACH, adr="ADR 0088 §1"
+    ),
+    Constant(
+        "only-the-engine-writes-an-errand",
         "ROOT_PACKAGE",
         SUBJECT,
         why=INEVITABLE,

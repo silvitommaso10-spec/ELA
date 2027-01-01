@@ -45,6 +45,8 @@ async def test_the_check_creates_nothing(engine: AsyncEngine) -> None:
 
 POLICY: Final = ("authorizations.bounds", "authorizations.revoked_at")
 """The two columns of the policies of §59 (M13.12, migration ``0015``)."""
+ERRAND: Final = "tasks.errand"
+"""What ELA gave itself a task for (M15.4, migration ``0019``)."""
 
 
 @pytest.mark.parametrize(
@@ -52,12 +54,18 @@ POLICY: Final = ("authorizations.bounds", "authorizations.revoked_at")
     [
         (
             "0011",
-            (*POLICY, "execution_results.worst_case", "task_plans.author", "tasks.finished_at"),
+            (
+                *POLICY,
+                "execution_results.worst_case",
+                "task_plans.author",
+                ERRAND,
+                "tasks.finished_at",
+            ),
         ),
-        ("0012", (*POLICY, "execution_results.worst_case", "task_plans.author")),
-        ("0013", (*POLICY, "task_plans.author")),
-        ("0014", POLICY),
-        ("0015", ()),
+        ("0012", (*POLICY, "execution_results.worst_case", "task_plans.author", ERRAND)),
+        ("0013", (*POLICY, "task_plans.author", ERRAND)),
+        ("0014", (*POLICY, ERRAND)),
+        ("0015", (ERRAND,)),
     ],
 )
 async def test_a_database_left_behind_lacks_its_columns_and_the_tables_since(
@@ -68,7 +76,8 @@ async def test_a_database_left_behind_lacks_its_columns_and_the_tables_since(
     And ``0012``, the revision before the reservation's amount (M14.1), ``0013``, the revision
     before the author of a plan (M14.2), and ``0014``, the revision before the policies (M13.12):
     every database that ran before this branch. ``0015`` is the one before the questions of the
-    sessions (M14.7), and lacks nothing but the tables since — as every one before it does.
+    sessions (M14.7), and lacks the tables since and what a task is for (M15.4) — as every one
+    before it does.
 
     The columns are what the check of the tables cannot see, and what the start-up has to name.
     """

@@ -193,7 +193,7 @@ async def test_create_twice_is_one_task_and_one_audit_event(h: Harness) -> None:
     h.clock.advance(timedelta(minutes=1))
     second = await h.engine.create(USER_INTENT, goal="another goal")
     assert second == first
-    assert await h.repository.tasks() == (first,)
+    assert await h.repository.tasks(errands=True) == (first,)
     audits = await h.audit.read()
     assert [a.event_type for a in audits] == [AuditEventType.TASK_CREATED]
 
@@ -203,7 +203,7 @@ async def test_two_intents_are_two_tasks(h: Harness) -> None:
     other = USER_INTENT.model_copy(update={"id": USER_INTENT.id.__class__(int=42)})
     second = await h.engine.create(other)
     assert second.id != first.id
-    assert len(await h.repository.tasks()) == 2
+    assert len(await h.repository.tasks(errands=True)) == 2
 
 
 async def test_the_same_plan_twice_is_a_no_op(h: Harness) -> None:

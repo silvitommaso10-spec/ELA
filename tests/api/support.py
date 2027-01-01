@@ -281,6 +281,7 @@ class Clocked:
     clock: FakeClock
     app: FastAPI
     client: AsyncClient
+    ela: Ela
 
 
 @pytest.fixture
@@ -305,7 +306,7 @@ async def clocked(settings: Settings) -> AsyncIterator[Clocked]:
                 transport=ASGITransport(app=application), base_url=BASE, headers=AUTHORIZED
             ) as opened,
         ):
-            yield Clocked(clock, application, opened)
+            yield Clocked(clock, application, opened, built)
     finally:
         await built.aclose()
 

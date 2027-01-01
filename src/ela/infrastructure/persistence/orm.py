@@ -118,6 +118,9 @@ class TaskRow(Base):
     Written in the same ``UPDATE`` as ``state``. Declared after ``max_privacy`` for the reason that
     column gives: ``0012`` adds it with ``ALTER TABLE ADD COLUMN``, which puts it last.
     """
+    errand: Mapped[str | None] = mapped_column(String, nullable=True)
+    """The capability ELA gave itself this task for (M15.4, ADR 0088 §1): ``NULL`` for what a person
+    asked, and for every task of before ``0019``. Last, for the same reason."""
 
 
 class TaskEventRow(Base):

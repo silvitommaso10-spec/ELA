@@ -19,7 +19,7 @@ import asyncio
 from collections.abc import Awaitable, Callable
 from dataclasses import dataclass
 from datetime import timedelta
-from typing import Any, Final
+from typing import Any, Final, cast
 
 import pytest
 
@@ -624,9 +624,9 @@ async def test_a_lapsed_claim_with_a_started_record_closes_interrupted() -> None
     assert await w.executor.halt(task_id) is Halt.UNKNOWN
 
 
-async def test_the_start_up_reads_every_task_that_ended_with_a_plan_and_counts_what_it_closed() -> (
-    None
-):
+async def test_the_start_up_closes_what_was_left_open_and_reads_nobody_else() -> None:
+    """Since M15.4 it asks who they are (ADR 0088 §1): a task that ended as it should is not read
+    again at every start, and there are more of them every day."""
     w = world()
     done, _ = await w.queued(ECHO.id)
     await w.runner.run(done.id)
@@ -635,8 +635,18 @@ async def test_the_start_up_reads_every_task_that_ended_with_a_plan_and_counts_w
     planless = await w.engine.create(w.intent())
     await w.engine.cancel(planless.id)
 
-    assert await w.executor.close_every_open_step() == Closing(read=2, closed=1)
-    assert await w.executor.close_every_open_step() == Closing(read=2, closed=0)
+    read: set[TaskId] = set()
+    repository: Any = w.repository
+    trail = repository.events
+
+    async def told(task_id: TaskId) -> tuple[TaskEvent, ...]:
+        read.add(task_id)
+        return cast("tuple[TaskEvent, ...]", await trail(task_id))
+
+    repository.events = told
+    assert await w.executor.close_every_open_step() == Closing(found=1, closed=1)
+    assert read == {open_id}
+    assert await w.executor.close_every_open_step() == Closing(found=0, closed=0)
 
 
 # ----------------------------------------------------------------------------------------

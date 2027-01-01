@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import os
+import sqlite3
 import subprocess
 import sys
 from pathlib import Path
@@ -59,6 +60,7 @@ TABLES = {
 OF_M15_4 = {"memory_identity"}
 OF_M14_7 = {"questions", "projects", "project_events"}
 REVISIONS = [
+    "0019",
     "0018",
     "0017",
     "0016",
@@ -438,6 +440,25 @@ def test_downgrade_of_the_memory_takes_its_table_away_and_nothing_else(db: Path)
     assert set(_tables(db)) == TABLES
     assert set(_tables(db)) - set(before[0]) == OF_M15_4
     command.downgrade(config, "0017")
+    assert (_tables(db), _indexes(db), _triggers(db)) == before
+
+
+def test_downgrade_of_what_ela_learns_takes_its_column_away_and_nothing_else(db: Path) -> None:
+    """``0019`` (M15.4, ADR 0088 §1): the tasks of before are the person's, every one."""
+    config = config_for(db)
+    command.upgrade(config, "0018")
+    before = _tables(db), _indexes(db), _triggers(db)
+    with sqlite3.connect(db) as connection:
+        connection.execute(
+            "INSERT INTO tasks (id, created_at, goal, state, metadata, max_privacy)"
+            " VALUES ('00000000000040008000000000000001', '2026-12-01 10:00:00.000000', 'x',"
+            " 'QUEUED', '{}', 'LOCAL_ONLY')"
+        )
+    command.upgrade(config, "0019")
+    with sqlite3.connect(db) as connection:
+        assert connection.execute("SELECT errand FROM tasks").fetchall() == [(None,)]
+    assert _tables(db)["tasks"] - before[0]["tasks"] == {"errand"}
+    command.downgrade(config, "0018")
     assert (_tables(db), _indexes(db), _triggers(db)) == before
 
 

@@ -12,6 +12,7 @@ the step of the session and its model, and no result — the session's ``STARTED
 reach its tool.
 
 ``ROOM`` (M14.7) is the room of the projects: the plan of one leg, ELA's code and no model's.
+``ERRAND`` (M15.4) is the plan of a task ELA gave itself: its code too.
 """
 
 from __future__ import annotations
@@ -34,10 +35,16 @@ def test_the_authors_are_the_ones_the_reviews_decided() -> None:
         "MODEL",
         "SESSION",
         "ROOM",
+        "ERRAND",
     ]
 
 
-NO_MODEL = [PlanAuthorKind.HAND, PlanAuthorKind.PLANNER, PlanAuthorKind.ROOM]
+NO_MODEL = [
+    PlanAuthorKind.HAND,
+    PlanAuthorKind.PLANNER,
+    PlanAuthorKind.ROOM,
+    PlanAuthorKind.ERRAND,
+]
 
 
 @pytest.mark.parametrize("kind", NO_MODEL, ids=str)
@@ -64,6 +71,7 @@ def test_a_result_or_a_model_on_the_hand_or_the_code_is_refused(
         (PlanAuthorKind.HAND, {}),
         (PlanAuthorKind.PLANNER, {}),
         (PlanAuthorKind.ROOM, {}),
+        (PlanAuthorKind.ERRAND, {}),
         (PlanAuthorKind.MODEL, {"result_id": RESULT, "model": "claude-opus-5-6"}),
     ],
     ids=str,

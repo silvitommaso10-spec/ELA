@@ -89,10 +89,12 @@ __all__ = [
     "GITHUB_PUSH",
     "GUIDED_INTRODUCED_AT",
     "GUIDED_ROUTE",
+    "ID_PATTERNS",
     "LOOKS_MAX",
     "LOOKS_MIN",
     "MAX_LISTEN_SECONDS",
     "MAX_RISK",
+    "MEMORY_PATTERN",
     "MODEL_COMPLETE",
     "PATH_MAX_LENGTH",
     "PATH_PATTERN",
@@ -222,8 +224,9 @@ def check_capability(spec: CapabilitySpec) -> None:
     property of the schema; scope and scoped arguments both present or both absent — a scope
     that constrains no argument, or a scoped argument with no scope, is a doubt (§33), except for
     a capability in :data:`DECLARES_AN_EMPTY_SCOPE`, whose empty scope is an answer; every
-    prompt argument a property of a type in :data:`PROMPTABLE_TYPES` **and required**. Each of the
-    last five is an :class:`InvalidCapabilityError` naming the capability and the reason.
+    prompt argument a property of a type in :data:`PROMPTABLE_TYPES` **and required**; and, for a
+    capability whose plan carries ids in place of words, :func:`_check_references`. Each of these
+    but the risk is an :class:`InvalidCapabilityError` naming the capability and the reason.
 
     Why a prompt argument must be required (M10.2, ADR 0029 §6): its value goes into the question
     the user is asked, and a question that may be missing half its words is not a question. §30
@@ -240,13 +243,7 @@ def check_capability(spec: CapabilitySpec) -> None:
     """
     if spec.risk > MAX_RISK:
         raise RiskNotAllowedError(spec.id, spec.risk, MAX_RISK)
-    schema = _plain(spec.input_schema)
-    try:
-        SCHEMA_VALIDATOR.check_schema(schema)
-    except SchemaError as error:
-        raise InvalidCapabilityError(
-            spec.id, f"input_schema is not a valid JSON Schema: {error.message}"
-        ) from error
+    schema = _checked(spec, "input_schema", spec.input_schema)
     for entry in spec.scope:
         if not is_valid_scope_entry(entry):
             raise InvalidCapabilityError(
@@ -266,6 +263,8 @@ def check_capability(spec: CapabilitySpec) -> None:
             spec.id, "scope and scoped_arguments must be both present or both absent"
         )
     required = schema.get("required", [])
+    if spec.references:
+        _check_references(spec)
     for name in spec.prompt_arguments:
         declared = properties.get(name)
         if not isinstance(declared, dict) or declared.get("type") not in PROMPTABLE_TYPES:
@@ -283,6 +282,57 @@ def check_capability(spec: CapabilitySpec) -> None:
         raise InvalidCapabilityError(
             spec.id, "policy words without policy terms describe a policy nobody can create"
         )
+
+
+def _check_references(spec: CapabilitySpec) -> None:
+    """Refuse a capability whose ids become words (M15.4, ADR 0088 §2) and that could let one of
+    those words out on the way, or that a person could be asked about.
+
+    What the plan carries is ids and nothing else: each a required string with one of the
+    :data:`ID_PATTERNS`, and nothing beside them. And none of the ways by which an argument ends in
+    a question, in a target, in a policy or in a grant: what is kept there is where a word stays.
+    """
+    patterns = {
+        name: one.get("pattern") if isinstance(one, dict) else None
+        for name, one in _checked(spec, "references", spec.references).get("properties", {}).items()
+    }
+    only_ids = {
+        "type": "object",
+        "properties": {name: {"type": "string", "pattern": one} for name, one in patterns.items()},
+        "required": [*patterns],
+        "additionalProperties": False,
+    }
+    ids = bool(patterns) and {*patterns.values()} <= ID_PATTERNS
+    if not ids or _plain(spec.references) != only_ids:
+        raise InvalidCapabilityError(
+            spec.id, "references are ids: required strings with the form of one, and nothing else"
+        )
+    ways = {
+        "scoped arguments": spec.scoped_arguments,
+        "prompt arguments": spec.prompt_arguments,
+        "policy terms": spec.policy_terms,
+        "a cover of its sessions": spec.covers,
+        "a sensor": spec.activates_sensor,
+        "an authorization": spec.requires_authorization,
+        f"a {spec.risk.value} risk": spec.risk is not RiskLevel.LOW,
+    }
+    found = [name for name, there in ways.items() if there]
+    if found:
+        raise InvalidCapabilityError(
+            spec.id, f"a capability with references may not have {' or '.join(found)}"
+        )
+
+
+def _checked(spec: CapabilitySpec, name: str, declared: Mapping[str, Any]) -> dict[str, Any]:
+    """``declared`` as plain JSON, once it is a valid schema of the draft."""
+    schema: dict[str, Any] = _plain(declared)
+    try:
+        SCHEMA_VALIDATOR.check_schema(schema)
+    except SchemaError as error:
+        raise InvalidCapabilityError(
+            spec.id, f"{name} is not a valid JSON Schema: {error.message}"
+        ) from error
+    return schema
 
 
 def _check_policy_terms(
@@ -669,6 +719,11 @@ GITHUB_INTRODUCED_AT: Final = datetime(2026, 12, 27, tzinfo=UTC)
 
 UUID_PATTERN: Final = "^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$"
 """The id of a project, as ELA writes it."""
+MEMORY_PATTERN: Final = "^(?=[a-z]*[0-9])(?=[0-9]*[a-z])[a-z0-9]{8}$"
+"""The id of a memory, as ELA writes it in the files of the person (ADR 0087 §2): a word of eight
+letters is not one."""
+ID_PATTERNS: Final = frozenset({UUID_PATTERN, MEMORY_PATTERN})
+"""The forms of an id ELA makes: what a plan may carry of a capability with ``references``."""
 """``created_at`` of the capabilities of the browser with the user's accounts (M13.9, ADR 0063)."""
 
 GUIDED_ROUTE: Final = "browsing"

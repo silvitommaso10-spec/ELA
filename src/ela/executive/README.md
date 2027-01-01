@@ -40,7 +40,8 @@ ADR 0014; M5.3, ADR 0015; M7.2, ADR 0021).
   punto di non ritorno se l'ha passato (`metadata["point"]`). Chiude lo step che un task finito ha
   lasciato `RUNNING` con **`close_open_step`**, sotto il lock del task: `CANCELLED` (`stop_step`, di cui
   è l'unico chiamante: regola 17) se il tool non aveva passato il suo punto, come uno step normale se
-  l'aveva passato; all'avvio, dopo `recover()`, lo fa per ogni task finito (`close_every_open_step`). E
+  l'aveva passato; all'avvio, dopo `recover()`, lo fa per i task finiti che ne hanno uno, e quali sono lo
+  chiede al database (`close_every_open_step`, ADR 0088 §1). E
   `halt` dice che cosa aveva fatto lo step in corso quando il task è stato fermato.
 - `stops.py`: `StopOfTask`, la fermata di un task come la vede una chiamata di un tool — la legge,
   non la alza mai (regola 58).

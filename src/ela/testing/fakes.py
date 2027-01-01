@@ -26,6 +26,7 @@ from collections.abc import (
     Callable,
     Collection,
     Iterable,
+    Iterator,
     Mapping,
     Sequence,
 )
@@ -97,6 +98,7 @@ from ela.domain import (
     Task,
     TaskEvent,
     TaskEventId,
+    TaskEventType,
     TaskId,
     TaskPlan,
     TaskState,
@@ -344,6 +346,10 @@ class FakeTaskRepository:
         if task.parent_id is not None and task.parent_id not in self._tasks:
             raise NotFoundError("task", task.parent_id)
 
+    def _those(self, errands: bool) -> Iterator[Task]:
+        """Every task, or every one a person asked for."""
+        return (one for one in self._tasks.values() if errands or one.errand is None)
+
     async def add(self, task: Task) -> None:
         self._require_parent(task)
         if task.id in self._tasks:
@@ -364,17 +370,25 @@ class FakeTaskRepository:
             raise NotFoundError("task", task_id) from None
 
     async def tasks(
-        self, *, states: frozenset[TaskState] | None = None, limit: int | None = None
+        self,
+        *,
+        errands: bool,
+        states: frozenset[TaskState] | None = None,
+        limit: int | None = None,
     ) -> tuple[Task, ...]:
         check_limit(limit)
-        selected = (t for t in self._tasks.values() if states is None or t.state in states)
+        selected = (t for t in self._those(errands) if states is None or t.state in states)
         return tuple(selected)[:limit]
 
     async def count(
-        self, *, states: frozenset[TaskState] | None = None, apart: frozenset[TaskId] = frozenset()
+        self,
+        *,
+        errands: bool,
+        states: frozenset[TaskState] | None = None,
+        apart: frozenset[TaskId] = frozenset(),
     ) -> Mapping[TaskState, int]:
         counted: dict[TaskState, int] = {}
-        for task in self._tasks.values():
+        for task in self._those(errands):
             if (states is None or task.state in states) and not apart & {task.id, task.parent_id}:
                 counted[task.state] = counted.get(task.state, 0) + 1
         return counted
@@ -382,6 +396,7 @@ class FakeTaskRepository:
     async def finished(
         self,
         *,
+        errands: bool,
         states: frozenset[TaskState],
         limit: int,
         apart: frozenset[TaskId] = frozenset(),
@@ -389,7 +404,7 @@ class FakeTaskRepository:
         check_limit(limit)
         selected = [
             (index, task)
-            for index, task in enumerate(self._tasks.values())
+            for index, task in enumerate(self._those(errands))
             if task.state in states and not apart & {task.id, task.parent_id}
         ]
         # Newest hour first, the last inserted first on a tie, and no hour at the end: the order
@@ -405,24 +420,38 @@ class FakeTaskRepository:
         return tuple(task for _, task in selected)[:limit]
 
     async def due(
-        self, *, states: frozenset[TaskState] | None = None, limit: int | None = None
+        self,
+        *,
+        errands: bool,
+        states: frozenset[TaskState] | None = None,
+        limit: int | None = None,
     ) -> tuple[Task, ...]:
         check_limit(limit)
         selected = [
             task
-            for task in self._tasks.values()
+            for task in self._those(errands)
             if task.deadline is not None and (states is None or task.state in states)
         ]
         # ``sorted`` is stable, so insertion order breaks ties exactly as ``seq`` does in SQL.
         selected.sort(key=lambda task: cast(datetime, task.deadline))
         return tuple(selected)[:limit]
 
-    async def due_count(self, *, states: frozenset[TaskState] | None = None) -> int:
+    async def due_count(self, *, errands: bool, states: frozenset[TaskState] | None = None) -> int:
         return sum(
             1
-            for task in self._tasks.values()
+            for task in self._those(errands)
             if task.deadline is not None and (states is None or task.state in states)
         )
+
+    async def left_running(
+        self, *, states: frozenset[TaskState], moves: frozenset[TaskEventType]
+    ) -> tuple[TaskId, ...]:
+        found = []
+        for task in self._tasks.values():
+            last = {e.step_id: e.event_type for e in self._events[task.id] if e.event_type in moves}
+            if task.state in states and TaskEventType.STEP_STARTED in last.values():
+                found.append(task.id)
+        return tuple(found)
 
     async def append_event(self, event: TaskEvent) -> None:
         if event.task_id not in self._tasks:

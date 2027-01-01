@@ -95,7 +95,7 @@ async def test_save_of_an_unknown_task_writes_nothing(engine: AsyncEngine) -> No
     repository = SqlTaskRepository(engine)
     with pytest.raises(NotFoundError):
         await repository.save(TASK)
-    assert await repository.tasks() == ()
+    assert await repository.tasks(errands=True) == ()
 
 
 async def test_events_of_unknown_task_and_unknown_grant_are_not_found(
@@ -117,7 +117,7 @@ async def test_unknown_parent_is_refused_and_nothing_is_written(engine: AsyncEng
     with pytest.raises(NotFoundError) as excinfo:
         await repository.add(CHILD)
     assert (excinfo.value.kind, excinfo.value.key) == ("task", TASK.id)
-    assert await repository.tasks() == ()
+    assert await repository.tasks(errands=True) == ()
 
 
 async def test_a_task_cannot_be_its_own_parent(engine: AsyncEngine) -> None:
@@ -294,7 +294,7 @@ async def test_an_empty_state_filter_runs_no_query(engine: AsyncEngine, statemen
     repository = SqlTaskRepository(engine)
     await repository.add(TASK)
     recorded = statements(engine)
-    assert await repository.tasks(states=frozenset()) == ()
+    assert await repository.tasks(states=frozenset(), errands=True) == ()
     assert recorded() == []
 
 
@@ -305,7 +305,7 @@ async def test_a_bad_limit_is_refused_before_any_query(
     repository = SqlTaskRepository(engine)
     recorded = statements(engine)
     with pytest.raises(ValueError):
-        await repository.tasks(limit=-1)
+        await repository.tasks(limit=-1, errands=True)
     assert recorded() == []
 
 
@@ -314,8 +314,10 @@ async def test_reads_are_ordered_by_sequence_not_by_time(engine: AsyncEngine) ->
     later = OTHER_TASK.model_copy(update={"created_at": datetime(2030, 1, 1, tzinfo=UTC)})
     await repository.add(later)
     await repository.add(TASK)
-    assert await repository.tasks() == (later, TASK)
-    assert await repository.tasks(states=frozenset({TaskState.QUEUED}), limit=5) == (later,)
+    assert await repository.tasks(errands=True) == (later, TASK)
+    assert await repository.tasks(states=frozenset({TaskState.QUEUED}), limit=5, errands=True) == (
+        later,
+    )
 
 
 async def test_the_engine_is_exposed(engine: AsyncEngine) -> None:
@@ -482,7 +484,7 @@ async def test_count_groups_in_sql_and_selects_no_task_column(
     await repository.add(OTHER_TASK)
     recorded = statements(engine)
 
-    assert await repository.count() == {TASK.state: 1, OTHER_TASK.state: 1}
+    assert await repository.count(errands=True) == {TASK.state: 1, OTHER_TASK.state: 1}
 
     selects = _selects(recorded(), "tasks")
     assert len(selects) == 1
@@ -499,7 +501,7 @@ async def test_count_of_no_state_asks_the_database_nothing(
     await repository.add(TASK)
     recorded = statements(engine)
 
-    assert await repository.count(states=frozenset()) == {}
+    assert await repository.count(states=frozenset(), errands=True) == {}
 
     assert _selects(recorded(), "tasks") == []
 

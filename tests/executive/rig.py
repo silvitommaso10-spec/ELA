@@ -353,7 +353,7 @@ class Rig:
     async def legs_of(self, project: ProjectId) -> list[Task]:
         """The tasks of the legs, in the order they were made."""
         parent = (await self.projects.get(project)).task_id
-        tasks = await self.w.repository.tasks()
+        tasks = await self.w.repository.tasks(errands=True)
         return [one for one in tasks if one.parent_id == parent]
 
     async def rows(self, kind: AuditEventType) -> list[AuditEvent]:

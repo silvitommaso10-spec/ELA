@@ -402,7 +402,7 @@ class SessionRoom:
         cancelled. The caller closes the steps they left open."""
         alive = frozenset(TaskState) - TERMINAL_STATES
         stopped: list[Task] = []
-        for task in await self._repository.tasks(states=alive):
+        for task in await self._repository.tasks(states=alive, errands=False):
             if task.parent_id is None or not await self._is_gesture(task):
                 continue
             parent = await self._repository.get(TaskId(task.parent_id))

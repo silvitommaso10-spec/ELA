@@ -48,6 +48,7 @@ from ela.domain import (
     UserIntent,
 )
 from ela.executive import Run
+from ela.executive.errors import RunnerError
 from ela.executive.planner import Planning, PlanningError, is_planning_task, planning_id
 from ela.executive.readiness import Unready, readiness
 from ela.ports import NotFoundError
@@ -160,7 +161,7 @@ async def list_tasks(
 ) -> tuple[TaskOut, ...]:
     """The tasks in insertion order; ``state`` may be repeated, ``limit`` applies after it."""
     states = frozenset(state) if state else None
-    tasks = await ela.repository.tasks(states=states, limit=limit)
+    tasks = await ela.repository.tasks(states=states, limit=limit, errands=False)
     return tuple([await task_out(task, ela) for task in tasks])
 
 
@@ -184,8 +185,9 @@ async def finished_but(ela: Ela, *, limit: int, apart: frozenset[UUID]) -> Finis
     in how many they are: what a page answers with for the projects closed to who reads it (M14.7,
     ADR 0084 §9)."""
     left = frozenset(TaskId(one) for one in apart)
-    tasks = await ela.repository.finished(states=TERMINAL_STATES, limit=limit, apart=left)
-    counted = await ela.repository.count(states=TERMINAL_STATES, apart=left)
+    ended, repository = TERMINAL_STATES, ela.repository
+    tasks = await repository.finished(states=ended, limit=limit, apart=left, errands=False)
+    counted = await repository.count(states=ended, apart=left, errands=False)
     rows: list[FinishedTaskOut] = []
     for task in tasks:
         halt = await ela.executor.halt(task.id)
@@ -273,6 +275,7 @@ async def attach_plan(task_id: UUID, body: PlanIn, ela: ElaDep) -> TaskOut:
     denial.
     """
     identifier = TaskId(task_id)
+    await _asked_for(identifier, ela)
     plan = body.to_domain(task_id, ela.ids.new_uuid(), ela.clock.now())
     TaskGraph.from_plan(plan)
     _ready(plan.steps, ela)
@@ -283,6 +286,13 @@ async def attach_plan(task_id: UUID, body: PlanIn, ela: ElaDep) -> TaskOut:
     await ela.engine.plan(identifier, plan)
     task = await ela.engine.queue(identifier, reason="planned through the API")
     return await task_out(task, ela)
+
+
+async def _asked_for(task_id: TaskId, ela: Ela) -> None:
+    """Refuse a task ELA gave itself (M15.4, ADR 0088 §1): it walks when its turn and the month say,
+    and whoever had its id would go round both. Stopping one is the user's, like any other."""
+    if (await ela.repository.get(task_id)).errand is not None:
+        raise RunnerError(task_id, "ELA gave itself this task, and plans it and runs it itself")
 
 
 def _ready(steps: tuple[TaskStep, ...], ela: Ela) -> None:
@@ -307,6 +317,7 @@ async def plan_task(task_id: UUID, ela: ElaDep, running: RunningDep) -> Planning
     bug, a ``409``.
     """
     identifier = TaskId(task_id)
+    await _asked_for(identifier, ela)
     child = planning_id(identifier)
     if identifier in running or child in running:
         raise TaskAlreadyRunningError(identifier)
@@ -350,6 +361,7 @@ async def run_task(task_id: UUID, ela: ElaDep, running: RunningDep) -> RunOut:
     one is walking is refused, not queued (ADR 0023 §9).
     """
     identifier = TaskId(task_id)
+    await _asked_for(identifier, ela)
     # The check and the insert with nothing in between (M13.3, C10): ``running_of`` promises it,
     # and until M13.3 a heartbeat and a reading of the power source sat here, so two runs of one
     # task arriving together both passed the check — the race of M13.1b in a configuration ELA

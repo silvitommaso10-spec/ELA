@@ -213,11 +213,15 @@ class ContextCore:
         at = self._clock.now()
         live = self._live
 
-        counted = await self._repository.count(states=live)
-        tasks = await self._repository.tasks(states=live, limit=self._settings.context_tasks_limit)
+        counted = await self._repository.count(states=live, errands=False)
+        tasks = await self._repository.tasks(
+            states=live, limit=self._settings.context_tasks_limit, errands=False
+        )
         pending = await self._approvals.pending(now=at)
-        due = await self._repository.due(states=live, limit=self._settings.context_deadlines_limit)
-        due_total = await self._repository.due_count(states=live)
+        due = await self._repository.due(
+            states=live, limit=self._settings.context_deadlines_limit, errands=False
+        )
+        due_total = await self._repository.due_count(states=live, errands=False)
 
         # One read of the trail per task, used by both the step under way and the recent events:
         # measured, the second read was half the cost of the whole snapshot (ADR 0032 §9-bis).

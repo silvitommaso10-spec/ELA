@@ -283,6 +283,7 @@ tasks = st.builds(
     plan_id=_optional(uuids),
     parent_id=_optional(uuids),
     deadline=_optional(utc_datetimes),
+    errand=_optional(capability_ids),
     metadata=json_mappings,
 )
 

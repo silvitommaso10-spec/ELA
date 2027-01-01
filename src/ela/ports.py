@@ -94,6 +94,7 @@ from ela.domain import (
     StepId,
     Task,
     TaskEvent,
+    TaskEventType,
     TaskId,
     TaskPlan,
     TaskState,
@@ -972,6 +973,10 @@ class TaskRepository(Protocol):
     The :class:`~ela.domain.TaskPlan` of a task lives here too (M3.1, ADR 0008): the Task Graph
     and the orchestrator read it by id, and an entity with an id is not something to rebuild by
     scanning events. One plan per task, stored once; replanning is not a thing in v0.1 (ADR 0004).
+
+    **Whoever lists or counts the tasks says whether it wants ELA's own too** (M15.4, ADR 0088 §1):
+    ``errands`` has no default, and a caller that does not choose does not pass the type checker.
+    The repository leaves them out before ``limit``, so a page without them is not a shorter one.
     """
 
     async def add(self, task: Task) -> None:
@@ -991,7 +996,11 @@ class TaskRepository(Protocol):
         """The task with this id; :class:`NotFoundError` if there is none."""
 
     async def tasks(
-        self, *, states: frozenset[TaskState] | None = None, limit: int | None = None
+        self,
+        *,
+        errands: bool,
+        states: frozenset[TaskState] | None = None,
+        limit: int | None = None,
     ) -> tuple[Task, ...]:
         """Stored tasks in insertion order: those in ``states`` (all if ``None``), then ``limit``.
 
@@ -1002,7 +1011,11 @@ class TaskRepository(Protocol):
         """
 
     async def count(
-        self, *, states: frozenset[TaskState] | None = None, apart: frozenset[TaskId] = frozenset()
+        self,
+        *,
+        errands: bool,
+        states: frozenset[TaskState] | None = None,
+        apart: frozenset[TaskId] = frozenset(),
     ) -> Mapping[TaskState, int]:
         """How many tasks there are in each state, without bringing the tasks back (M8.3).
 
@@ -1023,6 +1036,7 @@ class TaskRepository(Protocol):
     async def finished(
         self,
         *,
+        errands: bool,
         states: frozenset[TaskState],
         limit: int,
         apart: frozenset[TaskId] = frozenset(),
@@ -1047,7 +1061,11 @@ class TaskRepository(Protocol):
         """
 
     async def due(
-        self, *, states: frozenset[TaskState] | None = None, limit: int | None = None
+        self,
+        *,
+        errands: bool,
+        states: frozenset[TaskState] | None = None,
+        limit: int | None = None,
     ) -> tuple[Task, ...]:
         """Stored tasks that **have** a deadline, soonest first, then ``limit`` (M10.4).
 
@@ -1066,7 +1084,7 @@ class TaskRepository(Protocol):
         it in the caller is what the review of M8.1 took out of ``/diagnostics``.
         """
 
-    async def due_count(self, *, states: frozenset[TaskState] | None = None) -> int:
+    async def due_count(self, *, errands: bool, states: frozenset[TaskState] | None = None) -> int:
         """How many tasks have a deadline, without bringing any of them back (M10.4).
 
         The companion of ``due`` for the same reason ``count`` is the companion of ``tasks``:
@@ -1074,6 +1092,19 @@ class TaskRepository(Protocol):
         hundred and thirty-seven must be able to say the hundred and thirty-seven without loading
         it (ADR 0032 §9-bis). Same ``states`` semantics as ``count``; an empty ``frozenset`` is a
         question about no state at all and answers ``0``.
+        """
+
+    async def left_running(
+        self, *, states: frozenset[TaskState], moves: frozenset[TaskEventType]
+    ) -> tuple[TaskId, ...]:
+        """The tasks in ``states`` with a step that is still running, in insertion order (M15.4, ADR
+        0088 §1): a ``STEP_STARTED`` that no later event among ``moves`` follows **for the same
+        step**. ELA's errands too: what is left open is closed whoever it was for.
+
+        It is the fold of the Task Graph asked of the database, and the two must agree: a start-up
+        that read the plan and the trail of every task that ever ended would cost more each day.
+        ``moves`` is the caller's, as ``states`` is: which events move a step is the graph's to say,
+        and the port does not import it.
         """
 
     async def append_event(self, event: TaskEvent) -> None:

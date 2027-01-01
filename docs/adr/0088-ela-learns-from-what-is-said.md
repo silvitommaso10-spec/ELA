@@ -50,7 +50,20 @@ l'operazione nuova del motore, `create_errand`, e nessuna rotta lo accetta. Ci v
 | la vista della memoria | solo i numeri: quanti aspettano, quanti si sono persi, quanti ricordi il codice ha fermato |
 
 **Nessuna rotta li fa andare**: `run`, e quelle che attaccano o chiedono un piano, rifiutano un task con `errand`. Se no chi ha l'id salterebbe «uno alla
-volta» e l'attesa del mese. Fermarne uno invece si può, come ogni altro.
+volta» e l'attesa del mese. Fermarne uno invece si può, come ogni altro. Chi può dire che un compito è di ELA sono due moduli, e li tiene la regola 89,
+`only-the-engine-writes-an-errand`: un altro che lo scrivesse aprirebbe alla persona ciò che può chiedere solo ELA, o le nasconderebbe un compito suo.
+
+Port estesi:
+
+| Port | Spec | Modalità | Membri |
+|---|---|---|---|
+| `TaskRepository` | §14, §62 | async | `left_running` |
+
+Colonne aggiunte:
+
+| Tabella | Colonne |
+|---|---|
+| `tasks` | `errand` |
 
 ### 2. Gli id diventano parole prima del Guardian
 
@@ -70,7 +83,8 @@ non guarda un livello: accende tutto, manda una parola riconoscibile, e la cerca
 
 **Una capability con `references` è solo di ELA**, ed è quello il segno nella specifica (§6). Il catalogo la rifiuta se ha anche `prompt_arguments`,
 `scoped_arguments`, `policy_terms`, `covers`, un sensore, `requires_authorization` o un rischio diverso da `LOW`: sono le strade per cui un argomento
-finirebbe in una domanda, in un bersaglio o nell'audit.
+finirebbe in una domanda, in un bersaglio o nell'audit. E la rifiuta se lo schema del piano non è solo id: ogni voce è obbligatoria e ha la forma di un
+id di ELA, e niente altro può starci accanto.
 
 ### 3. Dal testo al ricordo
 
@@ -272,14 +286,17 @@ ADR 0087 §1, §2, §5 e §8, per lo stato, la terza riga, la citazione e chi gu
 **Regole nuove**, ognuna con il suo caso negativo: chi può dare una fonte, e chi può dare il sì, sono due elenchi chiusi, vuoti nella 2A; i tool della
 memoria importano solo un elenco chiuso. La regola 85 guadagna i nomi di chi ha `Learning`. I totali li scrive questo ADR insieme al codice.
 
+Con questo ADR le regole di architettura diventano **ottantanove**: la 89 è sua.
+
 - **Il database cresce.** Un compito di un passo lascia 23 righe, di cui 12 nell'audit, e circa 15 KB: una frase con un ricordo che ha dei vicini ne
   lascia 46. Misurato il 2027-01-01 con gli adattatori veri e `core.echo`, che ne lascia 22: quella in più è la prenotazione. Dieci frasi e dieci
   ricordi al giorno, tutti i giorni, sono venti compiti: **circa 110 MB l'anno**; trenta compiti al giorno, circa 160. Lo ripara `M15.10`, i task che si
   possono cancellare.
 - **Un avvio rileggeva ogni task finito**, 1,3 ms l'uno (ADR 0054 §13, e misurato di nuovo): trenta compiti al giorno per un anno sarebbero stati 14
-  secondi in più a ogni avvio. Adesso **chiede al database quali hanno davvero un passo aperto**: uno `STEP_STARTED` senza un evento di dopo sullo stesso
-  passo. È la regola con cui il motore ricava lo stato di un passo, e vale per tutti i task. Una prova mette a confronto le due risposte su percorsi a
-  caso. Una finestra sugli ultimi finiti no: chiudere ciò che una caduta ha lasciato lo fa finire adesso, e ne resterebbe fuori uno di tre giorni fa.
+  secondi in più a ogni avvio. Adesso **chiede al database quali hanno davvero un passo aperto**: uno `STEP_STARTED` senza un evento di dopo sullo
+  stesso passo. È la regola con cui il motore ricava lo stato di un passo, e vale per tutti i task. Una prova mette a confronto le due risposte su
+  percorsi a caso. **Misurato il 2027-01-01, su 300 compiti finiti: da 386 ms a 2.** Una finestra sugli ultimi finiti no: chiudere ciò che una caduta ha
+  lasciato lo fa finire adesso, e ne resterebbe fuori uno di tre giorni fa.
 
 ### Ciò che questo ADR dichiara e non risolve
 

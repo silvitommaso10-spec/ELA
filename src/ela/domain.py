@@ -852,7 +852,7 @@ class DeviceRole(StrEnum):
 
 
 class PlanAuthorKind(StrEnum):
-    """Who wrote a plan (M14.2, ADR 0058; decision 5 of the review): four authors since M14.3.
+    """Who wrote a plan (M14.2, ADR 0058; decision 5 of the review).
 
     ``HAND`` is a person, through the route a plan written by hand is sent to. ``PLANNER`` is the
     Planner's own code: the plan of one ``model.complete`` step it gives the task that asks the
@@ -860,7 +860,8 @@ class PlanAuthorKind(StrEnum):
     ``SESSION`` is the model of a guided session of the browser (M14.3, ADR 0060): the plan of one
     gesture it asked for, which ELA turned into a child task of the session. ``ROOM`` is the room of
     the projects (M14.7, ADR 0084): the plan of one leg, which ELA writes from what the project's
-    facts say comes next.
+    facts say comes next. ``ERRAND`` is ELA's own code for a task nobody asked for (M15.4, ADR
+    0088): one step of one capability, and in its arguments nothing but ids.
     """
 
     HAND = "HAND"
@@ -868,6 +869,7 @@ class PlanAuthorKind(StrEnum):
     MODEL = "MODEL"
     SESSION = "SESSION"
     ROOM = "ROOM"
+    ERRAND = "ERRAND"
 
 
 class PrivacyLevel(StrEnum):
@@ -1236,6 +1238,15 @@ class Task(_DomainModel):
     before the column existed took its hour from its final event, and has none where that event
     was lost (ADR 0015 §8): declared, never made up.
     """
+    errand: _CapabilityIdField | None = None
+    """The capability ELA gave itself this task for, and ``None`` for what a person asked (M15.4,
+    ADR 0088 §1).
+
+    Written at the birth by :meth:`~ela.tasks.engine.TaskEngine.create_errand` alone — no route
+    takes it, and an architecture rule watches it — and never changed. It is what the executor
+    compares with the capability of the step before running one that only ELA may ask for, and what
+    who lists the tasks says it wants or not: an errand is not a task of the person's.
+    """
 
 
 class TaskEvent(_DomainModel):
@@ -1530,6 +1541,18 @@ class CapabilitySpec(_DomainModel):
     """What the preview of a policy of this capability says it does and where it goes (M13.14, ADR
     0068), or ``None``. Required by the catalogue beside the terms of a ``HIGH``."""
     requires_authorization: bool
+    references: JsonMapping = _json_payload(
+        "JSON Schema of what the plan carries instead of the arguments: ids, and nothing else."
+    )
+    """What a plan writes for this capability, when it is **not** what the tool receives (M15.4,
+    ADR 0088 §2): ids, which become words before the Guardian decides and are written nowhere as
+    words. Empty for every other, whose plan carries ``input_schema`` itself.
+
+    **It is also the sign that only ELA may ask for it**: neither the Planner nor a plan written by
+    hand can, and the executor runs it only in a task whose ``errand`` is this capability. What a
+    capability with it may not have — a question, a scope, a policy, a risk that is not ``LOW`` —
+    is the catalogue's check: each is a way by which an argument ends where it stays.
+    """
     metadata: JsonMapping = _json_payload(_METADATA_DESCRIPTION)
 
 

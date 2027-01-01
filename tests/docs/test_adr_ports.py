@@ -62,6 +62,7 @@ EXTENDING_ADRS: tuple[Source, ...] = (
     (ADR_DIR / "0084-a-project-from-a-sentence-to-its-last-stage.md", EXTENDING),
     (ADR_DIR / "0085-the-work-goes-to-github.md", EXTENDING),
     (ADR_DIR / "0091-the-true-worst-case.md", EXTENDING),
+    (ADR_DIR / "0088-ela-learns-from-what-is-said.md", EXTENDING),
 )
 LATER_EXTENDING_ADRS: tuple[Source, ...] = ((ADR_DIR / "0062-policies.md", EXTENDING),)
 """The extensions of a port **after** a replacement shrank it (M13.12): ADR 0062 adds ``revoke``

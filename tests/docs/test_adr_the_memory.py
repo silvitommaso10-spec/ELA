@@ -139,7 +139,7 @@ def test_the_documents_quote_what_the_pages_say_for_now() -> None:
 
 def test_the_totals_are_the_ones_of_the_tree() -> None:
     """The pin on today's totals, taken over from ADR 0085: it moves to the ADR that changes
-    them."""
+    them. The rules are the ones of ADR 0088, since the same milestone."""
     from ela.api.security import Kind
     from ela.permissions import production_catalogue
     from tests.architecture.rules import RULES
@@ -153,8 +153,8 @@ def test_the_totals_are_the_ones_of_the_tree() -> None:
         "importlinter"
     ]["contracts"]
 
-    assert "**ottantotto**" in conseguenze and len(RULES) == 88
-    mine = set(RULES) - set(_rules_up_to(84))
+    assert "**ottantotto**" in conseguenze and len(_rules_up_to(88)) == 88 <= len(RULES)
+    mine = set(_rules_up_to(88)) - set(_rules_up_to(84))
     assert mine == {
         "the-memory-has-named-readers",
         "the-memory-asks-nobody",

@@ -395,7 +395,7 @@ async def test_a_refused_configuration_leaves_no_connection_open(
     monkeypatch.delenv("ELA_MODEL_ROUTES")
     ela = await build(Settings.load())
     try:
-        assert await ela.repository.tasks() == ()
+        assert await ela.repository.tasks(errands=True) == ()
     finally:
         await ela.aclose()
 

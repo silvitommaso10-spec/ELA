@@ -1063,7 +1063,8 @@ class ProjectRoom:
         parents = {one.task_id for one in every}
         waits = {await self._waits_for_a_yes(one.id) for one in every}
         ended: list[Task] = []
-        for task in await self._repository.tasks(states=frozenset(TaskState) - TERMINAL_STATES):
+        alive = frozenset(TaskState) - TERMINAL_STATES
+        for task in await self._repository.tasks(states=alive, errands=False):
             if task.id in waits:
                 continue
             if task.parent_id in parents and await self._is_a_leg(task, TaskId(task.parent_id)):

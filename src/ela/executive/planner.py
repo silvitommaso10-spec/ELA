@@ -951,7 +951,8 @@ class Planner:
         with a read of the repository — a question that expired in ``recover``, a crash between
         the end of the planning task and ``settle``."""
         settled: list[Planning] = []
-        for task in await self._repository.tasks(states=frozenset({TaskState.PLANNING})):
+        planning = frozenset({TaskState.PLANNING})
+        for task in await self._repository.tasks(states=planning, errands=False):
             child = await self._child(task.id)
             if task.plan_id is None and child is not None and child.state in TERMINAL_STATES:
                 settled.append(await self.settle(task.id))

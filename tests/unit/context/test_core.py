@@ -151,11 +151,11 @@ async def test_assembling_writes_nothing(
     core: ContextCore, repository: FakeTaskRepository, view: PerceptionView
 ) -> None:
     await repository.add(task(1))
-    before = await repository.tasks()
+    before = await repository.tasks(errands=True)
 
     await core.assemble(view)
 
-    assert await repository.tasks() == before
+    assert await repository.tasks(errands=True) == before
 
 
 # ----------------------------------------------------------------------------------------

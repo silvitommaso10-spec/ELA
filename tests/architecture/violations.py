@@ -2161,6 +2161,23 @@ VIOLATIONS: tuple[Case, ...] = (
         "def go(phrase):\n    print(phrase)\n",
         "print",
     ),
+    # --- only-the-engine-writes-an-errand (rule 89, M15.4) ---
+    Case(
+        # A route that takes the field from who calls: their task would hide from the lists, and a
+        # step of it could use what only ELA may ask for.
+        "a-route-that-makes-an-errand",
+        "only-the-engine-writes-an-errand",
+        "api/hurry.py",
+        "def go(Task, body, **given):\n    return Task(errand=body.errand, **given)\n",
+        "Task(errand=...)",
+    ),
+    Case(
+        "a-task-that-becomes-an-errand",
+        "only-the-engine-writes-an-errand",
+        "executive/hurry.py",
+        "def go(task, spec):\n    return task.model_copy(update={'errand': spec.id})\n",
+        'model_copy(update={"errand": ...})',
+    ),
     # --- plans-enter-by-two-doors (rule 62, M14.2) ---
     Case(
         # A third door: the runner attaching a plan of its own to a task it found without one —

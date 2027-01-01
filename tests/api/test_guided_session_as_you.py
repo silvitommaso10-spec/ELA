@@ -71,7 +71,7 @@ async def planned(g: Guided) -> str:
 
 async def children(g: Guided, task: str) -> list[Any]:
     """The tasks of the session's gestures, in the order they were asked."""
-    kids = [one for one in await g.ela.repository.tasks() if str(one.parent_id) == task]
+    kids = [one for one in await g.ela.repository.tasks(errands=True) if str(one.parent_id) == task]
     return sorted(kids, key=lambda one: one.goal)
 
 

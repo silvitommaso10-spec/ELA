@@ -169,7 +169,7 @@ async def places(
         ran = await asyncio.wait_for(run(g, session), 30)
         assert ran["outcome"] == "completed", ran
 
-        tasks = await g.ela.repository.tasks()
+        tasks = await g.ela.repository.tasks(errands=True)
         plans = [await g.ela.repository.plan(TaskId(task.id)) for task in tasks]
         results = [(await g.client.get(f"/tasks/{task.id}/results")).json() for task in tasks]
         events = await g.ela.audit.read()

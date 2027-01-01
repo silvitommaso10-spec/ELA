@@ -58,7 +58,7 @@ def tid(task: str) -> TaskId:
 
 
 async def children(g: Guided, task: str) -> list[Any]:
-    kids = [one for one in await g.ela.repository.tasks() if str(one.parent_id) == task]
+    kids = [one for one in await g.ela.repository.tasks(errands=True) if str(one.parent_id) == task]
     return sorted(kids, key=lambda one: one.goal)
 
 

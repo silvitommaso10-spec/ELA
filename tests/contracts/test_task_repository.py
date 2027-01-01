@@ -2,13 +2,26 @@
 
 from __future__ import annotations
 
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
+from random import Random
 from uuid import UUID
 
 import pytest
 
-from ela.domain import PlanId, Task, TaskEventId, TaskId, TaskState
+from ela.domain import (
+    CapabilityId,
+    PlanId,
+    StepId,
+    StepState,
+    Task,
+    TaskEvent,
+    TaskEventId,
+    TaskEventType,
+    TaskId,
+    TaskState,
+)
 from ela.ports import AlreadyExistsError, NotFoundError, TaskRepository
+from ela.tasks.graph import STEP_EVENTS, TaskGraph, can_step_transition
 from tests.domain.examples import TASK, TASK_EVENT, TASK_PLAN
 
 OTHER_ID = TaskId(UUID("00000000-0000-4000-8000-000000000101"))
@@ -74,7 +87,7 @@ async def test_save_with_unknown_parent_is_not_found(task_repository: TaskReposi
 async def test_tasks_in_insertion_order_as_a_tuple(task_repository: TaskRepository) -> None:
     await task_repository.add(OTHER_TASK)
     await task_repository.add(TASK)
-    tasks = await task_repository.tasks()
+    tasks = await task_repository.tasks(errands=True)
     assert isinstance(tasks, tuple)
     assert tasks == (OTHER_TASK, TASK)
 
@@ -82,11 +95,13 @@ async def test_tasks_in_insertion_order_as_a_tuple(task_repository: TaskReposito
 async def test_tasks_filtered_by_states(task_repository: TaskRepository) -> None:
     await task_repository.add(TASK)
     await task_repository.add(OTHER_TASK)
-    assert await task_repository.tasks(states=frozenset({TaskState.QUEUED})) == (OTHER_TASK,)
-    assert await task_repository.tasks(states=frozenset({TaskState.COMPLETED})) == ()
-    assert await task_repository.tasks(states=frozenset()) == ()
+    assert await task_repository.tasks(states=frozenset({TaskState.QUEUED}), errands=True) == (
+        OTHER_TASK,
+    )
+    assert await task_repository.tasks(states=frozenset({TaskState.COMPLETED}), errands=True) == ()
+    assert await task_repository.tasks(states=frozenset(), errands=True) == ()
     both = frozenset({TaskState.PLANNING, TaskState.QUEUED})
-    assert await task_repository.tasks(states=both) == (TASK, OTHER_TASK)
+    assert await task_repository.tasks(states=both, errands=True) == (TASK, OTHER_TASK)
 
 
 async def test_tasks_limit_keeps_the_first_in_insertion_order(
@@ -94,8 +109,8 @@ async def test_tasks_limit_keeps_the_first_in_insertion_order(
 ) -> None:
     await task_repository.add(OTHER_TASK)
     await task_repository.add(TASK)
-    assert await task_repository.tasks(limit=1) == (OTHER_TASK,)
-    assert await task_repository.tasks(limit=10) == (OTHER_TASK, TASK)
+    assert await task_repository.tasks(limit=1, errands=True) == (OTHER_TASK,)
+    assert await task_repository.tasks(limit=10, errands=True) == (OTHER_TASK, TASK)
 
 
 @pytest.mark.parametrize("limit", [0, -1])
@@ -105,14 +120,14 @@ async def test_a_non_positive_limit_is_a_callers_bug(
     """``limit`` is ``None`` or >= 1 (review M2.1): never an empty answer to a wrong question."""
     await task_repository.add(TASK)
     with pytest.raises(ValueError):
-        await task_repository.tasks(limit=limit)
+        await task_repository.tasks(limit=limit, errands=True)
 
 
 async def test_tasks_limit_applies_after_the_filter(task_repository: TaskRepository) -> None:
     await task_repository.add(OTHER_TASK)
     await task_repository.add(TASK)
     queued = frozenset({TaskState.PLANNING})
-    assert await task_repository.tasks(states=queued, limit=1) == (TASK,)
+    assert await task_repository.tasks(states=queued, limit=1, errands=True) == (TASK,)
 
 
 async def test_count_is_by_state_and_never_zero(task_repository: TaskRepository) -> None:
@@ -120,7 +135,7 @@ async def test_count_is_by_state_and_never_zero(task_repository: TaskRepository)
     await task_repository.add(TASK)  # PLANNING
     await task_repository.add(OTHER_TASK)  # QUEUED
 
-    counted = await task_repository.count()
+    counted = await task_repository.count(errands=True)
 
     assert counted == {TaskState.PLANNING: 1, TaskState.QUEUED: 1}
     assert TaskState.COMPLETED not in counted
@@ -129,7 +144,7 @@ async def test_count_is_by_state_and_never_zero(task_repository: TaskRepository)
 async def test_count_of_an_empty_repository_is_an_empty_mapping(
     task_repository: TaskRepository,
 ) -> None:
-    assert await task_repository.count() == {}
+    assert await task_repository.count(errands=True) == {}
 
 
 async def test_count_counts_and_does_not_sample(task_repository: TaskRepository) -> None:
@@ -144,19 +159,19 @@ async def test_count_counts_and_does_not_sample(task_repository: TaskRepository)
             )
         )
 
-    assert await task_repository.count() == {TaskState.QUEUED: 3}
+    assert await task_repository.count(errands=True) == {TaskState.QUEUED: 3}
 
 
 async def test_count_filtered_by_states(task_repository: TaskRepository) -> None:
     await task_repository.add(TASK)
     await task_repository.add(OTHER_TASK)
 
-    assert await task_repository.count(states=frozenset({TaskState.QUEUED})) == {
+    assert await task_repository.count(states=frozenset({TaskState.QUEUED}), errands=True) == {
         TaskState.QUEUED: 1
     }
-    assert await task_repository.count(states=frozenset({TaskState.COMPLETED})) == {}
+    assert await task_repository.count(states=frozenset({TaskState.COMPLETED}), errands=True) == {}
     both = frozenset({TaskState.PLANNING, TaskState.QUEUED})
-    assert await task_repository.count(states=both) == {
+    assert await task_repository.count(states=both, errands=True) == {
         TaskState.PLANNING: 1,
         TaskState.QUEUED: 1,
     }
@@ -168,8 +183,8 @@ async def test_count_of_no_state_is_the_one_case_that_differs_from_none(
     """A question about no state answers with nothing; ``None`` asks about all of them."""
     await task_repository.add(TASK)
 
-    assert await task_repository.count(states=frozenset()) == {}
-    assert await task_repository.count(states=None) == {TaskState.PLANNING: 1}
+    assert await task_repository.count(states=frozenset(), errands=True) == {}
+    assert await task_repository.count(states=None, errands=True) == {TaskState.PLANNING: 1}
 
 
 async def test_count_agrees_with_tasks(task_repository: TaskRepository) -> None:
@@ -177,9 +192,9 @@ async def test_count_agrees_with_tasks(task_repository: TaskRepository) -> None:
     await task_repository.add(TASK)
     await task_repository.add(OTHER_TASK)
 
-    counted = await task_repository.count()
+    counted = await task_repository.count(errands=True)
     loaded: dict[TaskState, int] = {}
-    for task in await task_repository.tasks():
+    for task in await task_repository.tasks(errands=True):
         loaded[task.state] = loaded.get(task.state, 0) + 1
 
     assert counted == loaded
@@ -309,8 +324,8 @@ async def test_due_orders_by_deadline_and_not_by_insertion(
     await task_repository.add(LATER)
     await task_repository.add(SOONER)
 
-    assert [task.id for task in await task_repository.due()] == [SOONER.id, LATER.id]
-    assert [task.id for task in await task_repository.tasks()] == [LATER.id, SOONER.id]
+    assert [task.id for task in await task_repository.due(errands=True)] == [SOONER.id, LATER.id]
+    assert [task.id for task in await task_repository.tasks(errands=True)] == [LATER.id, SOONER.id]
 
 
 async def test_due_leaves_out_a_task_with_no_deadline(task_repository: TaskRepository) -> None:
@@ -318,8 +333,8 @@ async def test_due_leaves_out_a_task_with_no_deadline(task_repository: TaskRepos
     await task_repository.add(SOONER)
     await task_repository.add(UNDATED)
 
-    assert [task.id for task in await task_repository.due()] == [SOONER.id]
-    assert await task_repository.due_count() == 1
+    assert [task.id for task in await task_repository.due(errands=True)] == [SOONER.id]
+    assert await task_repository.due_count(errands=True) == 1
 
 
 async def test_due_ties_fall_back_to_insertion_order(task_repository: TaskRepository) -> None:
@@ -328,7 +343,7 @@ async def test_due_ties_fall_back_to_insertion_order(task_repository: TaskReposi
     await task_repository.add(first)
     await task_repository.add(SOONER)
 
-    assert [task.id for task in await task_repository.due()] == [first.id, SOONER.id]
+    assert [task.id for task in await task_repository.due(errands=True)] == [first.id, SOONER.id]
 
 
 async def test_due_filters_by_state_and_limits_after_filtering(
@@ -338,9 +353,9 @@ async def test_due_filters_by_state_and_limits_after_filtering(
     await task_repository.add(LATER.model_copy(update={"state": TaskState.COMPLETED}))
 
     live = frozenset({TaskState.QUEUED})
-    assert [task.id for task in await task_repository.due(states=live)] == [SOONER.id]
-    assert await task_repository.due_count(states=live) == 1
-    assert len(await task_repository.due(limit=1)) == 1
+    assert [task.id for task in await task_repository.due(states=live, errands=True)] == [SOONER.id]
+    assert await task_repository.due_count(states=live, errands=True) == 1
+    assert len(await task_repository.due(limit=1, errands=True)) == 1
 
 
 async def test_due_of_an_empty_frozenset_asks_about_no_state_at_all(
@@ -349,16 +364,16 @@ async def test_due_of_an_empty_frozenset_asks_about_no_state_at_all(
     """The one case where ``frozenset()`` and ``None`` differ, as for ``tasks`` and ``count``."""
     await task_repository.add(SOONER)
 
-    assert await task_repository.due(states=frozenset()) == ()
-    assert await task_repository.due_count(states=frozenset()) == 0
-    assert await task_repository.due(states=None) != ()
+    assert await task_repository.due(states=frozenset(), errands=True) == ()
+    assert await task_repository.due_count(states=frozenset(), errands=True) == 0
+    assert await task_repository.due(states=None, errands=True) != ()
 
 
 async def test_due_rejects_a_non_positive_limit(task_repository: TaskRepository) -> None:
     with pytest.raises(ValueError):
-        await task_repository.due(limit=0)
+        await task_repository.due(limit=0, errands=True)
     with pytest.raises(ValueError):
-        await task_repository.due(limit=-1)
+        await task_repository.due(limit=-1, errands=True)
 
 
 async def test_due_count_counts_without_the_limit_that_due_applies(
@@ -368,12 +383,12 @@ async def test_due_count_counts_without_the_limit_that_due_applies(
     await task_repository.add(SOONER)
     await task_repository.add(LATER)
 
-    assert len(await task_repository.due(limit=1)) == 1
-    assert await task_repository.due_count() == 2
+    assert len(await task_repository.due(limit=1, errands=True)) == 1
+    assert await task_repository.due_count(errands=True) == 2
 
 
 async def test_due_count_of_an_empty_repository_is_zero(task_repository: TaskRepository) -> None:
-    assert await task_repository.due_count() == 0
+    assert await task_repository.due_count(errands=True) == 0
 
 
 # ----------------------------------------------------------------------------------------
@@ -413,10 +428,13 @@ async def test_finished_puts_the_last_to_finish_first_even_if_it_was_born_first(
     await task_repository.add(long_one)
     await task_repository.add(short_one)
 
-    found = await task_repository.finished(states=FINAL, limit=10)
+    found = await task_repository.finished(states=FINAL, limit=10, errands=True)
 
     assert [task.id for task in found] == [long_one.id, short_one.id]
-    assert [task.id for task in await task_repository.tasks()] == [long_one.id, short_one.id]
+    assert [task.id for task in await task_repository.tasks(errands=True)] == [
+        long_one.id,
+        short_one.id,
+    ]
 
 
 async def test_finished_breaks_a_tie_with_the_last_inserted_first(
@@ -428,7 +446,7 @@ async def test_finished_breaks_a_tie_with_the_last_inserted_first(
     await task_repository.add(first)
     await task_repository.add(second)
 
-    found = await task_repository.finished(states=FINAL, limit=10)
+    found = await task_repository.finished(states=FINAL, limit=10, errands=True)
 
     assert [task.id for task in found] == [second.id, first.id]
 
@@ -442,7 +460,7 @@ async def test_finished_puts_a_task_without_its_hour_last_and_not_out(
     await task_repository.add(unhoured)
     await task_repository.add(houred)
 
-    found = await task_repository.finished(states=FINAL, limit=10)
+    found = await task_repository.finished(states=FINAL, limit=10, errands=True)
 
     assert [task.id for task in found] == [houred.id, unhoured.id]
 
@@ -451,10 +469,10 @@ async def test_finished_keeps_only_the_states_asked(task_repository: TaskReposit
     await task_repository.add(OTHER_TASK)
     await task_repository.add(ended(331, TaskState.COMPLETED, 7))
 
-    found = await task_repository.finished(states=FINAL, limit=10)
+    found = await task_repository.finished(states=FINAL, limit=10, errands=True)
 
     assert [task.state for task in found] == [TaskState.COMPLETED]
-    assert await task_repository.finished(states=frozenset(), limit=10) == ()
+    assert await task_repository.finished(states=frozenset(), limit=10, errands=True) == ()
 
 
 async def test_finished_limit_keeps_the_last_to_finish(task_repository: TaskRepository) -> None:
@@ -462,7 +480,7 @@ async def test_finished_limit_keeps_the_last_to_finish(task_repository: TaskRepo
     for number, hour in ((341, 6), (342, 11), (343, 8)):
         await task_repository.add(ended(number, TaskState.COMPLETED, hour))
 
-    found = await task_repository.finished(states=FINAL, limit=2)
+    found = await task_repository.finished(states=FINAL, limit=2, errands=True)
 
     assert [task.finished_at.hour for task in found if task.finished_at is not None] == [11, 8]
 
@@ -480,24 +498,24 @@ async def test_a_task_set_apart_is_left_out_with_its_children_before_the_cut(
         await task_repository.add(one)
     apart = frozenset({born.id})
 
-    found = await task_repository.finished(states=FINAL, limit=2, apart=apart)
+    found = await task_repository.finished(states=FINAL, limit=2, apart=apart, errands=True)
 
     assert [task.id for task in found] == [child.id, other.id]
-    assert await task_repository.count(states=FINAL, apart=apart) == {
+    assert await task_repository.count(states=FINAL, apart=apart, errands=True) == {
         TaskState.COMPLETED: 2,
         TaskState.FAILED: 1,
     }
-    assert sum((await task_repository.count(states=FINAL)).values()) == 5
-    assert await task_repository.count(apart=apart) == await task_repository.count(
-        states=FINAL, apart=apart
+    assert sum((await task_repository.count(states=FINAL, errands=True)).values()) == 5
+    assert await task_repository.count(apart=apart, errands=True) == await task_repository.count(
+        states=FINAL, apart=apart, errands=True
     )
 
 
 async def test_finished_rejects_a_non_positive_limit(task_repository: TaskRepository) -> None:
     with pytest.raises(ValueError):
-        await task_repository.finished(states=FINAL, limit=0)
+        await task_repository.finished(states=FINAL, limit=0, errands=True)
     with pytest.raises(ValueError):
-        await task_repository.finished(states=FINAL, limit=-1)
+        await task_repository.finished(states=FINAL, limit=-1, errands=True)
 
 
 async def test_the_hour_of_an_outcome_is_stored_and_read_back(
@@ -508,3 +526,147 @@ async def test_the_hour_of_an_outcome_is_stored_and_read_back(
     await task_repository.add(task)
 
     assert await task_repository.get(task.id) == task
+
+
+# What ELA gave itself (M15.4, ADR 0088 §1) --------------------------------------------------------
+
+LEARNING = CapabilityId("memory.learn")
+
+
+def _of_ela(number: int, **fields: object) -> Task:
+    """An errand that looks like ``TASK`` in everything else."""
+    own = {
+        "id": TaskId(UUID(f"00000000-0000-4000-8000-0000000009{number:02d}")),
+        "errand": LEARNING,
+    }
+    return TASK.model_copy(update=own | fields)
+
+
+async def test_an_errand_is_stored_with_what_it_is_for(task_repository: TaskRepository) -> None:
+    errand = _of_ela(1)
+    await task_repository.add(errand)
+    assert (await task_repository.get(errand.id)).errand == LEARNING
+    await task_repository.save(errand.model_copy(update={"state": TaskState.QUEUED}))
+    assert (await task_repository.get(errand.id)).errand == LEARNING
+    await task_repository.add(TASK)
+    assert (await task_repository.get(TASK.id)).errand is None
+
+
+async def test_who_lists_the_tasks_says_whether_it_wants_the_errands(
+    task_repository: TaskRepository,
+) -> None:
+    """In every list and every count, and **before the cut**: the errands come first here in every
+    order, and a list of one that took them out after would be empty."""
+    hour = datetime(2026, 9, 1, tzinfo=UTC)
+    over = {"state": TaskState.COMPLETED, "deadline": hour, "finished_at": hour}
+    mine = TASK.model_copy(update=over)
+    own = _of_ela(1, **over | {"finished_at": hour + timedelta(hours=1)})
+    own = own.model_copy(update={"deadline": hour - timedelta(hours=1)})
+    await task_repository.add(own)
+    await task_repository.add(mine)
+    final = frozenset({TaskState.COMPLETED})
+
+    for states in (None, final):
+        assert await task_repository.tasks(states=states, limit=1, errands=False) == (mine,)
+        assert await task_repository.tasks(states=states, errands=True) == (own, mine)
+        assert await task_repository.due(states=states, limit=1, errands=False) == (mine,)
+        assert await task_repository.due(states=states, errands=True) == (own, mine)
+        assert await task_repository.due_count(states=states, errands=False) == 1
+        assert await task_repository.due_count(states=states, errands=True) == 2
+        counted = await task_repository.count(states=states, errands=False)
+        assert counted == {TaskState.COMPLETED: 1}
+        counted = await task_repository.count(states=states, errands=True)
+        assert counted == {TaskState.COMPLETED: 2}
+    assert await task_repository.finished(states=final, limit=1, errands=False) == (mine,)
+    assert await task_repository.finished(states=final, limit=2, errands=True) == (own, mine)
+    apart = frozenset({TASK.id})
+    assert await task_repository.finished(states=final, limit=2, apart=apart, errands=False) == ()
+    assert await task_repository.count(apart=apart, errands=False) == {}
+
+
+MOVES = frozenset(STEP_EVENTS)
+STEPS = tuple(StepId(UUID(f"00000000-0000-4000-8000-0000000008{one:02d}")) for one in range(3))
+
+
+def _event(number: int, task: Task, kind: TaskEventType, step: StepId | None) -> TaskEvent:
+    own = {
+        "id": TaskEventId(UUID(int=number)),
+        "task_id": task.id,
+        "event_type": kind,
+        "step_id": step,
+    }
+    return TASK_EVENT.model_copy(update=own)
+
+
+async def test_a_step_left_running_is_found_whoever_the_task_was_for(
+    task_repository: TaskRepository,
+) -> None:
+    """The step that started last is not the only one that counts: here the first is open and the
+    second is not. And a task that is alive is not a task left open."""
+    open_, closed = TASK.model_copy(update={"state": TaskState.FAILED}), _of_ela(1)
+    alive, errand = _of_ela(2), _of_ela(3, state=TaskState.CANCELLED)
+    closed = closed.model_copy(update={"state": TaskState.COMPLETED})
+    for task in (errand, open_, closed, alive):
+        await task_repository.add(task)
+    started, done = TaskEventType.STEP_STARTED, TaskEventType.STEP_COMPLETED
+    happened = [
+        (open_, started, STEPS[0]),
+        (open_, started, STEPS[1]),
+        (open_, done, STEPS[1]),
+        (open_, TaskEventType.STATE_CHANGED, None),
+        (closed, started, STEPS[0]),
+        (closed, done, STEPS[0]),
+        (alive, started, STEPS[0]),
+        (errand, started, STEPS[2]),
+    ]
+    for number, one in enumerate(happened, 1):
+        await task_repository.append_event(_event(number, *one))
+    ended = frozenset({TaskState.FAILED, TaskState.COMPLETED, TaskState.CANCELLED})
+
+    found = await task_repository.left_running(states=ended, moves=MOVES)
+    assert found == (errand.id, open_.id)
+    only = frozenset({TaskState.FAILED})
+    assert await task_repository.left_running(states=only, moves=MOVES) == (open_.id,)
+    assert await task_repository.left_running(states=frozenset(), moves=MOVES) == ()
+
+
+async def test_what_is_left_running_is_what_the_graph_folds(
+    task_repository: TaskRepository,
+) -> None:
+    """Forty trails at random, of every path the graph allows, and the two answers side by side
+    (point 198): a start-up that asked the database and missed one would leave its step open for
+    ever, and one that found one too many would close a step that is closed."""
+    chance, number, expected = Random(198), 0, []
+    for at in range(40):
+        plan = TASK_PLAN.model_copy(
+            update={
+                "id": PlanId(UUID(int=5000 + at)),
+                "task_id": TaskId(UUID(int=7000 + at)),
+                "steps": tuple(
+                    TASK_PLAN.steps[0].model_copy(update={"id": step, "dependencies": ()})
+                    for step in STEPS
+                ),
+            }
+        )
+        task = TASK.model_copy(update={"id": plan.task_id, "state": TaskState.FAILED})
+        await task_repository.add(task)
+        graph, trail = TaskGraph.from_plan(plan), []
+        for _ in range(chance.randrange(9)):
+            states = graph.states(trail)
+            legal = [
+                (kind, step)
+                for step in STEPS
+                for kind, target in STEP_EVENTS.items()
+                if can_step_transition(states[step], target)
+            ]
+            if not legal:
+                break
+            number += 1
+            trail.append(_event(number, task, *chance.choice(legal)))
+            await task_repository.append_event(trail[-1])
+        if StepState.RUNNING in graph.states(trail).values():
+            expected.append(task.id)
+
+    found = await task_repository.left_running(states=frozenset({TaskState.FAILED}), moves=MOVES)
+    assert found == tuple(expected)
+    assert 10 < len(expected) < 35  # both answers are really asked for

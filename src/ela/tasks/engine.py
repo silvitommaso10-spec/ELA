@@ -54,6 +54,7 @@ from ela.domain import (
     AuditEvent,
     AuditEventId,
     AuditEventType,
+    CapabilityId,
     DecisionId,
     DeviceId,
     ErrorMetadata,
@@ -106,6 +107,7 @@ __all__ = [
     "StepOperation",
     "TaskEngine",
     "child_id",
+    "errand_id",
 ]
 
 _S = TaskState
@@ -127,6 +129,16 @@ def child_id(parent_id: TaskId, key: str) -> TaskId:
     namespace as the root tasks: ``"<key>/<uuid>"`` is never the string of an intent's id.
     """
     return TaskId(uuid5(TASK_NAMESPACE, f"{key}/{parent_id}"))
+
+
+def errand_id(errand: CapabilityId, about: str, attempt: int) -> TaskId:
+    """The id of the task ELA gives itself to use ``errand`` about one thing, for the ``attempt``-th
+    time (M15.4, ADR 0088 §1).
+
+    Derived like every other, and the number is in it on purpose: the same thing is not done twice
+    because whoever asks has to say that it is another time, and not because it remembers.
+    """
+    return TaskId(uuid5(TASK_NAMESPACE, f"{errand}/{about}/{attempt}"))
 
 
 ORPHANED: Final = "orphaned"
@@ -562,6 +574,46 @@ class TaskEngine:
             )
             return task
 
+    async def create_errand(
+        self, errand: CapabilityId, *, about: str, attempt: int, goal: str
+    ) -> Task:
+        """The task ELA gives itself to use ``errand`` about ``about``, an id: created once for each
+        attempt, returned as stored on every retry (M15.4, ADR 0088 §1).
+
+        **The only writer of ``Task.errand``.** No intent and no parent: nobody asked for it, and
+        ``goal`` is a sentence of the code's, never a word of the person's. At the default
+        ``max_privacy``, the strictest, like every task ELA gives itself. Moves no state.
+        """
+        task_id = errand_id(errand, about, attempt)
+        async with self._lock(task_id):
+            now = self._clock.now()
+            task = Task(
+                id=task_id, created_at=now, goal=goal, state=TaskState.CREATED, errand=errand
+            )
+            try:
+                await self._repository.add(task)
+            except AlreadyExistsError:
+                return await self._repository.get(task_id)
+            await self._audit_log.append(
+                AuditEvent(
+                    id=AuditEventId(self._ids.new_uuid()),
+                    created_at=now,
+                    event_type=AuditEventType.TASK_CREATED,
+                    actor=self._actor,
+                    summary=f"create_errand: task {task_id} of ELA's for {errand}",
+                    task_id=task_id,
+                    payload={
+                        "operation": "create_errand",
+                        "errand": errand,
+                        "about": about,
+                        "attempt": attempt,
+                        "goal": task.goal,
+                        "max_privacy": task.max_privacy.value,
+                    },
+                )
+            )
+            return task
+
     async def plan(self, task_id: TaskId, plan: TaskPlan) -> Task:
         """Attach ``plan`` to a PLANNING task: store it, set ``plan_id``, record and audit it.
 
@@ -650,7 +702,8 @@ class TaskEngine:
         now = self._clock.now()
         failed: list[Task] = []
         skipped: list[Task] = []
-        for candidate in await self._repository.tasks(states=frozenset({TaskState.EXECUTING})):
+        executing = frozenset({TaskState.EXECUTING})
+        for candidate in await self._repository.tasks(states=executing, errands=True):
             if not self._is_orphan(now, candidate, await self._repository.events(candidate.id)):
                 continue
             async with self._lock(candidate.id):
@@ -682,7 +735,7 @@ class TaskEngine:
                 )
         expired: list[Task] = []
         waiting = frozenset({TaskState.WAITING_APPROVAL})
-        for candidate in await self._repository.tasks(states=waiting):
+        for candidate in await self._repository.tasks(states=waiting, errands=True):
             if await self._expired_request(candidate.id, now) is None:
                 continue
             async with self._lock(candidate.id):
