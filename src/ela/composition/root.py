@@ -37,6 +37,7 @@ from ela.composition.files import OpenFolders, open_folders, refuse_the_moved_po
 from ela.composition.routes import default_route_model, every_route_names_a_model
 from ela.composition.settings import Settings, env_file
 from ela.composition.system import (
+    FolderShower,
     PowerReading,
     SystemClock,
     UuidGenerator,
@@ -44,6 +45,7 @@ from ela.composition.system import (
     a_session_of_the_screen,
     argument_limits,
     charge_reading,
+    folder_shower,
     own_command,
     power_reading,
     while_the_user_signs_in,
@@ -84,6 +86,7 @@ from ela.infrastructure.machine import (
     ClaudeAgentSession,
     DarwinListening,
     DarwinProbe,
+    DiskMemoryFiles,
     OnlineSpeechCommand,
     Play,
     PlaywrightBrowser,
@@ -99,6 +102,7 @@ from ela.infrastructure.machine import (
     VisionTextRecognition,
     sweep_speech_files,
 )
+from ela.infrastructure.machine.fences.looks import has_a_key
 from ela.infrastructure.persistence import (
     SqlApprovalStore,
     SqlAssignmentStore,
@@ -107,6 +111,7 @@ from ela.infrastructure.persistence import (
     SqlDeviceRegistry,
     SqlEnrollmentStore,
     SqlExecutionResultStore,
+    SqlMemoryIdentity,
     SqlProjectStore,
     SqlQuestionStore,
     SqlTaskRepository,
@@ -114,6 +119,7 @@ from ela.infrastructure.persistence import (
     missing_columns,
     missing_tables,
 )
+from ela.memory import MemoryRoom
 from ela.perception import PerceptionCore
 from ela.permissions import (
     GUIDED_ROUTE,
@@ -355,6 +361,9 @@ class Ela:
     because the address a notification opens cannot be known before the sockets exist — and an ELA
     that never serves never rings (M12.5 dec. E).
     """
+    memory: MemoryRoom
+    """What ELA remembers of the user, in files that are also theirs (M15.4, ADR 0087): what the
+    routes ask, what the start-up opens and what the closing lets go of."""
     seen: UserSeen
     """When the user last did something with ELA: the security of the API writes it, and who judges
     whether the bell rings for a project reads it (M14.7, ADR 0084 §10)."""
@@ -791,6 +800,7 @@ async def build(
     vault: Vault | None = None,
     accounts: RestingAccounts | None = None,
     said: Callable[[str], None] | None = None,
+    show_folder: FolderShower | None = None,
 ) -> Ela:
     """Build ELA from ``settings``, in one function and in the order of ADR 0023 §5.
 
@@ -829,6 +839,9 @@ async def build(
     limit is said there**, in the form of that line (:func:`killed_at_a_closing`; M13.9d, decision
     80); ``None`` says it nowhere.
 
+    ``show_folder`` shows the folder of the memory to who is at this machine (M15.4): it defaults to
+    the window of the system this machine answers, and a test names one that opens none.
+
     :raises ConfigurationError: for anything that makes this configuration unusable — a schema
         nobody migrated, a routing table naming a provider that is not registered, an empty one.
         The message names what to change, and the database engine is released before it is raised.
@@ -847,6 +860,8 @@ async def build(
     clock = SystemClock() if clock is None else clock
     if power is None:
         power = power_reading(platform.system())
+    if show_folder is None:
+        show_folder = folder_shower(platform.system())
     ids = UuidGenerator()
     database = make_engine(settings.persistence.db_url)
     try:
@@ -1125,6 +1140,18 @@ async def build(
         # with none of what the lines above hand over — no gate, no gateway, no key.
         questions = SqlQuestionStore(database)
         of_projects = project_sessions(settings, stopping)
+        # The memory (M15.4, ADR 0087): nothing is read here, and no folder is made. The start-up
+        # opens the one there is, and the first gesture of the user makes it. The forms of a key are
+        # those the work of a project is looked at with.
+        memory = MemoryRoom(
+            settings.memory_dir,
+            DiskMemoryFiles(settings.memory_dir),
+            SqlMemoryIdentity(database),
+            clock=clock,
+            ids=ids,
+            has_a_key=has_a_key,
+            show=show_folder,
+        )
         # The bell of the companion: built always, ready only when a topic is configured **and**
         # the process has bound an address a phone can open (dec. E). Not behind a branch, so that
         # ``/diagnostics`` can say which of the two is missing. Before the
@@ -1394,6 +1421,7 @@ async def build(
         sessions=sessions,
         questions=questions,
         projects=projects,
+        memory=memory,
         no_projects=no_projects(of_projects),
         package_sites=PACKAGE_SITES,
         taking=taking(settings),

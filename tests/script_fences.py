@@ -14,6 +14,12 @@ covered the day it is there, and a copy elsewhere is not.
    the functions of ``os`` this system has, ``_posixsubprocess.fork_exec``. **One judgement per
    launch**: what a launch let through calls inside itself is not judged again, and the pass closes
    even when the launch raises.
+   **And no test opens a window on the screen of whoever runs the suite** (M15.4), with a script on
+   its stack or without: the program that opens one, :data:`WINDOW`, is there and may not start —
+   :class:`WindowFromATest`, a ``PermissionError``, so that an ELA a test builds and walks whole
+   says what it says on a machine that shows nothing, that the folder was not opened. What it does
+   not see: a child process that starts it, and a line of the shell that names it after its first
+   word.
 2. **The connections**, at the point every client of ``NETWORK_CLIENTS`` passes through — measured
    (M13.17b, «Le sonde»): ``socket.socket.connect`` and ``connect_ex``, and the ``sock_connect`` of
    asyncio's proactor loop, which on Windows does not pass there. **The resolution of a name** that
@@ -79,6 +85,9 @@ GUARDED: Final = "_ela_guarded_against_a_script"
 """The attribute every function a fence wraps carries: what says it is wrapped."""
 NO_NETWORK: Final = "a test tried to open a network connection"
 """The refusal of M7.1, for a test without a script on its stack: the same words as ever."""
+WINDOW: Final = "/usr/bin/open"
+"""The program that opens a window on a Mac, and the one ELA shows the folder of the memory with:
+``tests/test_no_test_opens_a_window.py`` holds the two names together."""
 OS_LAUNCHERS: Final[tuple[str, ...]] = tuple(
     sorted(
         name.removeprefix("os.")
@@ -102,6 +111,10 @@ class LaunchFromAScript(ReachedOutFromAScript):
 
 class ConnectionFromAScript(ReachedOutFromAScript):
     """It was about to open a connection, or to ask the resolver for a name."""
+
+
+class WindowFromATest(PermissionError):
+    """A test was about to open a window on the screen of whoever runs the suite."""
 
 
 class DotenvOutsideTheTest(BaseException):  # noqa: N818 — what happened, not an «Error»
@@ -281,6 +294,18 @@ def judge_launch(
     )
 
 
+def judge_a_window(*, line: str | None, program: Path | None) -> None:
+    """**No test opens a window** (M15.4): neither one that means to nor one that walks every route
+    of an ELA it has built. The program is the one that would start, wherever the name comes from: a
+    fake of the test's own has another path, and starts."""
+    if line is not None:
+        program = next((resolved_program(one, None, None) for one in line.split()[:1]), None)
+    if program is not None and program in {Path(WINDOW), Path(os.path.realpath(WINDOW))}:
+        raise WindowFromATest(
+            errno.EPERM, "a test tried to open a window on this machine's screen (M15.4)", WINDOW
+        )
+
+
 def _popen(real: Callable[..., Any]) -> Callable[..., Any]:
     signature = inspect.signature(real)
 
@@ -349,9 +374,10 @@ def _guarded_launch(
         if _depth():
             return real(*args, **named)
         script = from_a_script(sys._getframe(1))
+        argv, line, program = describe(args, named)
         if script is not None:
-            argv, line, program = describe(args, named)
             judge_launch(script, argv=argv, line=line, program=program)
+        judge_a_window(line=line, program=program)
         _passing(+1)
         try:
             return real(*args, **named)

@@ -2055,6 +2055,112 @@ VIOLATIONS: tuple[Case, ...] = (
         "def go(capability):\n    raise No(capability, 'the node says so')\n",
         "NotAllowedError",
     ),
+    # --- the-memory-has-named-readers (rule 85, M15.4) ---
+    Case(
+        # A sentence of the memory that makes an answer wider: what the rule is for.
+        "who-decides-a-permission-reads-the-memory",
+        "the-memory-has-named-readers",
+        "permissions/hurry.py",
+        "from ela.memory import MemoryRoom\n",
+        "ela.memory.MemoryRoom",
+    ),
+    Case(
+        "a-question-that-reads-the-memory",
+        "the-memory-has-named-readers",
+        "api/hurry.py",
+        "async def go(ela):\n    return await ela.memory.search('ha detto si')\n",
+        "ela.memory",
+    ),
+    Case(
+        # The same ELA, from the request that carries it.
+        "the-memory-from-the-application",
+        "the-memory-has-named-readers",
+        "api/hurry.py",
+        "def go(request):\n    return request.app.state.ela.memory\n",
+        "ela.memory",
+    ),
+    # --- the-memory-asks-nobody (rule 86, M15.4) ---
+    Case(
+        "the-memory-reads-the-context",
+        "the-memory-asks-nobody",
+        "memory/hurry.py",
+        "from ela.context import ContextCore\n",
+        "ela.context.ContextCore",
+    ),
+    Case(
+        "the-memory-with-the-audit-in-its-hands",
+        "the-memory-asks-nobody",
+        "memory/hurry.py",
+        "from ela.ports import AuditLog\n",
+        "ela.ports.AuditLog",
+    ),
+    Case(
+        # Every port at once, and nobody would see which one it uses.
+        "the-memory-with-every-port",
+        "the-memory-asks-nobody",
+        "memory/hurry.py",
+        "from ela import ports\n",
+        "ela.ports",
+    ),
+    Case(
+        "the-memory-with-a-library",
+        "the-memory-asks-nobody",
+        "memory/hurry.py",
+        "import sqlalchemy\n",
+        "sqlalchemy",
+    ),
+    # --- one-hand-writes-the-memory (rule 87, M15.4) ---
+    Case(
+        "a-second-hand-in-the-memory",
+        "one-hand-writes-the-memory",
+        "memory/hurry.py",
+        "def go(files, name, data):\n    return files.exchange(name, data)\n",
+        ".exchange",
+    ),
+    Case(
+        "a-writing-of-the-memory-that-is-only-taken",
+        "one-hand-writes-the-memory",
+        "memory/hurry.py",
+        "def go(run, files):\n    return run(files.put, 'gusti.md', b'')\n",
+        ".put",
+    ),
+    Case(
+        # A lock of its own on the same folder.
+        "a-second-room-on-the-same-folder",
+        "one-hand-writes-the-memory",
+        "api/hurry.py",
+        "from ela.memory import MemoryRoom\ndef go(*given):\n    return MemoryRoom(*given)\n",
+        "MemoryRoom",
+    ),
+    Case(
+        "a-second-adapter-of-the-folder",
+        "one-hand-writes-the-memory",
+        "tools/hurry.py",
+        "def go(machine, folder):\n    return machine.DiskMemoryFiles(folder)\n",
+        "DiskMemoryFiles",
+    ),
+    # --- the-memory-leaves-no-word-elsewhere (rule 88, M15.4) ---
+    Case(
+        "a-memory-in-the-log",
+        "the-memory-leaves-no-word-elsewhere",
+        "memory/hurry.py",
+        "import logging\ndef go(phrase):\n    logging.info(phrase)\n",
+        "logging",
+    ),
+    Case(
+        "a-forgotten-one-in-the-audit",
+        "the-memory-leaves-no-word-elsewhere",
+        "api/memory_hurry.py",
+        "async def go(ela, phrase):\n    await ela.audit.append(phrase)\n",
+        "audit",
+    ),
+    Case(
+        "a-memory-on-the-screen-of-the-server",
+        "the-memory-leaves-no-word-elsewhere",
+        "memory/hurry.py",
+        "def go(phrase):\n    print(phrase)\n",
+        "print",
+    ),
     # --- plans-enter-by-two-doors (rule 62, M14.2) ---
     Case(
         # A third door: the runner attaching a plan of its own to a task it found without one —

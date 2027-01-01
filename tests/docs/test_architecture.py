@@ -92,13 +92,15 @@ def test_every_package_of_ela_is_a_node_even_the_empty_ones(generator: ModuleTyp
 
     ``context`` left this set in M10.4, which is what the set is for: a package that receives
     code stops being an empty promise, and the day it does the change is visible here rather than
-    silent. Three remain, and each is a milestone that has not happened.
+    silent. ``memory`` left it in M15.4, with the files. Two remain, and each is a milestone that
+    has not happened.
     """
     graph = generator.package_graph(PACKAGE_ROOT)
-    empty = {"evolution", "identity", "memory"}
+    empty = {"evolution", "identity"}
     assert empty <= set(graph)
     assert all(graph[package] == set() for package in empty)
     assert graph["context"] == {"devices", "domain", "perception", "ports"}
+    assert graph["memory"] == {"ports"}
     assert graph["domain"] == set()  # not even ports
     assert graph["ports"] == {"domain"}
 

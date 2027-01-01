@@ -106,10 +106,11 @@ LATER_CONSOLE_ADRS = (
     ROOT / "docs" / "adr" / "0063-browser-with-your-accounts.md",
     ROOT / "docs" / "adr" / "0084-a-project-from-a-sentence-to-its-last-stage.md",
     ROOT / "docs" / "adr" / "0085-the-work-goes-to-github.md",
+    ROOT / "docs" / "adr" / "0087-the-memory-in-the-files-of-the-person.md",
 )
 """The ADRs after this one that add routes to the console: the view of the policies (M13.12,
 decision 23 of the review), «Il browser di ELA» (M13.9, decision 38), the projects (M14.7,
-decision 132), and where the work of one goes (decisions 153 and 163)."""
+decision 132), where the work of one goes (decisions 153 and 163), and the memory (M15.4)."""
 
 
 def console_rows(text: str) -> set[tuple[str, str]]:

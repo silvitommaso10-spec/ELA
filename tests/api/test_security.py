@@ -75,7 +75,8 @@ def test_the_application_serves_the_routes_of_the_adrs_and_its_schema(
     those of ``/console/browser``, M13.9) the two of ADR 0083 §9 (``/questions``, M14.7) and
     the ones of ADR 0084 (the thirteen of ``/projects``, §7, and those of the pages of the
     projects, §9, M14.7) and the six of ADR 0085 (three of ``/projects`` and three of their pages:
-    the repository and the yes to the whole diff, M14.7), plus ``/openapi.json``,
+    the repository and the yes to the whole diff, M14.7) and the ones of ADR 0087 §8 (``/memory``,
+    and its pages on the two surfaces, M15.4), plus ``/openapi.json``,
     which the loop below proves is behind the token like everything else — the schema of the API
     is not a page, and the pages of a surface are not in it: a browser cannot send a header,
     and what reaches them is a cookie."""
@@ -103,7 +104,11 @@ def test_the_application_serves_the_routes_of_the_adrs_and_its_schema(
     assert ("GET", "/console/project") in paths
     assert ("POST", "/projects/{project}/repository") in paths
     assert ("POST", "/console/project/whole") in paths
-    assert len(paths) == 123
+    assert ("POST", "/memory/items/{memory}/forget") in paths
+    assert ("POST", "/console/memory/open") in paths
+    assert ("GET", "/companion/memory") in paths
+    assert ("POST", "/companion/memory/open") not in paths  # only from the Mac
+    assert len(paths) == 148
     assert not {path for _, path in paths} & {"/docs", "/redoc"}
 
 

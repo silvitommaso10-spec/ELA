@@ -20,6 +20,7 @@ from uuid import UUID
 from sqlalchemy import (
     DDL,
     JSON,
+    Boolean,
     DateTime,
     Float,
     ForeignKey,
@@ -261,6 +262,18 @@ class ProjectRow(Base):
     phrase: Mapped[str] = mapped_column(Text, nullable=False)
     source: Mapped[str | None] = mapped_column(Text, nullable=True)
     task_id: Mapped[UUID] = mapped_column(Uuid, nullable=False)
+
+
+class MemoryIdentityRow(Base):
+    """Whose the memory is (M15.4; ADR 0087 §1): one row at most, and **no word** — the memories are
+    in files of the person's, and nothing of them is in the database."""
+
+    __tablename__ = "memory_identity"
+    __table_args__ = {"sqlite_autoincrement": True}
+
+    seq: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    memory_id: Mapped[str] = mapped_column(String, unique=True, nullable=False)
+    folder_made: Mapped[bool] = mapped_column(Boolean, nullable=False)
 
 
 class ProjectEventRow(Base):

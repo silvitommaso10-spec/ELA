@@ -30,6 +30,10 @@ script of ``scripts/`` launches nothing, connects to nothing and resolves no nam
 test that did not replace it; no test reads the ``.env`` or the ``ELA_`` variables of whoever runs
 the suite, and every process works in a folder and with a home of the test's.
 
+**No test opens a window on the screen of whoever runs the suite** (M15.4, same file): the program
+of the Mac that opens one may not start, for a test that builds an ELA and walks its routes too, and
+what it asked is told that nothing was shown.
+
 **And before all of it, the session of the suite** (M9.5b, ADR 0076): on a Mac the suite does not
 start in the session of ``launchd``, where a child it stops makes the kernel hang up its whole
 process group — on the runner of the CI, the runner too. ``tests/own_session.py`` launches it in a

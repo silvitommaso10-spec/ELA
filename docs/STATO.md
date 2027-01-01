@@ -197,8 +197,10 @@ le dà, e una fase senza nome è una fase che non ha ancora consegnato una miles
 | 14 — Il tetto, il Planner, e il modello che guarda e decide | `M14.7b` | Implementata | Le prove dei recinti cadono per un nome che non è loro |
 | 14 — Il tetto, il Planner, e il modello che guarda e decide | `M14.7c` | Proposta | Il tempo di una domanda al modello non comprende il saluto |
 | 14 — Il tetto, il Planner, e il modello che guarda e decide | `M14.8` | In corso | ELA passa a Opus 5.6 e Sonnet 5.6 |
-| 15 — *senza nome* | `M15.2` | Proposta | Le skill: un lavoro già riuscito, salvato con il suo verifier, da cui il Planner riparte |
-| 15 — *senza nome* | `M15.3` | Proposta | ELA conosce il nome di chi la usa |
+| 15 — La memoria e la proattività | `M15.2` | Proposta | Le skill: un lavoro già riuscito, salvato con il suo verifier, da cui il Planner riparte |
+| 15 — La memoria e la proattività | `M15.3` | Proposta | ELA conosce il nome di chi la usa |
+| 15 — La memoria e la proattività | `M15.4` | In corso | La memoria: ELA ricorda chi la usa, in file che si possono leggere e correggere |
+| 15 — La memoria e la proattività | `M15.9` | Proposta | La copia della memoria e il recupero |
 | 17 — Design | `M17.1` | Implementata | Il Design System: l'identità minima, e le regole che ogni superficie di ELA eredita |
 | 17 — Design | `M17.2` | Implementata | Il Command Center v1: un client dell'API, quattro viste, e la terza identità del registro |
 | 17 — Design | `M17.2b` | Implementata | Un esito finale sparisce dalle superfici che elencano i task |
@@ -218,14 +220,14 @@ dimensione del sistema oggi, non la dimensione che aveva quando qualcuno l'ha an
 
 | Che cosa | Quanti | Contati leggendo |
 |---|---|---|
-| ADR scritti | **90** | `docs/adr/NNNN-*.md` |
-| Milestone | **138, di cui 112 non più `Proposta`** | la riga `- **Stato:**` di ogni documento |
-| Regole di architettura | **84** | `RULES` in `tests/architecture/` |
+| ADR scritti | **91** | `docs/adr/NNNN-*.md` |
+| Milestone | **140, di cui 113 non più `Proposta`** | la riga `- **Stato:**` di ogni documento |
+| Regole di architettura | **88** | `RULES` in `tests/architecture/` |
 | Contratti import-linter | **16** | `pyproject.toml` |
-| Port | **41** | i `Protocol` di `src/ela/ports.py` |
+| Port | **43** | i `Protocol` di `src/ela/ports.py` |
 | Capability di produzione | **28** | `production_catalogue()` |
-| Rotte dell'API | **122** | i `router` di `ela.api` |
-| Comandi della CLI | **61** | l'albero Typer di `ela.cli` |
+| Rotte dell'API | **147** | i `router` di `ela.api` |
+| Comandi della CLI | **69** | l'albero Typer di `ela.cli` |
 | Vincoli dichiarati negli ADR | **200** | le sezioni «Vincoli dichiarati» |
 
 <!-- fine del blocco generato: i numeri -->
@@ -372,7 +374,6 @@ una prova. È successo il 2026-09-21, ed è il motivo per cui questa riga esiste
 
 | Fase | Documenti che la nominano |
 |---|---|
-| 15 | 23 |
 | 16 | 1 |
 
 <!-- fine del blocco generato: le fasi che un documento nomina -->

@@ -439,6 +439,7 @@ def places(folder: Path, port: int, token: str) -> dict[str, str]:
         "ELA_CLAUDE_CONFIG_DIR": str(folder / "ela" / "claude"),
         "ELA_NODE_STATE_DIR": str(house / "nodo"),
         "ELA_BROWSER_PROFILE_DIR": str(house / "browser-profile"),
+        "ELA_MEMORY_DIR": str(house / "memoria"),
         "ELA_FS_ROOT": str(folder / "documenti"),
         "ELA_FS_SCOPE": '["qui"]',
         "ELA_TERMINAL_PROGRAMS": "[]",

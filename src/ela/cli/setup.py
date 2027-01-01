@@ -138,6 +138,7 @@ VARIABLES: tuple[tuple[str, str | None], ...] = (
     ("ELA_CLAUDE_CONFIG_DIR", ""),
     ("ELA_CLAUDE_TRAINING_SEEN", ""),
     ("ELA_GITHUB_TOKEN_FILE", ""),
+    ("ELA_MEMORY_DIR", ""),
     ("ELA_NODE_CORE_URL", "http://127.0.0.1:8351"),
     ("ELA_NODE_STATE_DIR", None),
     ("ELA_NODE_NAME", None),

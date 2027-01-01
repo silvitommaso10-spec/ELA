@@ -16,6 +16,7 @@ from ela.cli import (
     audit,
     browser,
     context,
+    memory,
     node,
     nodes,
     policies,
@@ -50,6 +51,7 @@ app.add_typer(voice.app, name="voice")
 app.add_typer(policies.app, name="policy")
 app.add_typer(projects.app, name="project")
 app.add_typer(questions.app, name="question")
+app.add_typer(memory.app, name="memory")
 app.add_typer(vault.app, name="vault")
 app.add_typer(browser.app, name="browser")
 

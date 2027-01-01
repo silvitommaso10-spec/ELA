@@ -176,6 +176,7 @@ __all__ = [
     "FROM_OUTSIDE",
     "Field",
     "FileDiff",
+    "FileStamp",
     "FormField",
     "Forwarded",
     "FoundFolder",
@@ -214,6 +215,7 @@ __all__ = [
     "KILLED",
     "KILLED_NAME",
     "KeepsQuestion",
+    "KnownMemory",
     "LATER_GESTURE",
     "LIMITS_REACHED",
     "LISTEN_DENIED_BY_SYSTEM",
@@ -239,6 +241,9 @@ __all__ = [
     "ListeningPort",
     "LocalBeat",
     "MODEL_GONE",
+    "MOST_READ",
+    "MemoryFiles",
+    "MemoryIdentity",
     "ModelGateway",
     "ModelProvider",
     "ModelRouterPort",
@@ -473,6 +478,9 @@ class WireCode(StrEnum):
     """The window where the user signs in by hand was not opened (M13.9, ADR 0063 §8): the tools'
     own code is the first word of the message — what a step with the profile would be refused
     with before its question."""
+    MEMORY_REFUSED = "memory.refused"
+    """The memory did not do it (M15.4, ADR 0087): the message says why, in the words of the page.
+    With a ``403``, what is only for who is at the machine ELA runs on."""
     PROJECT_REFUSED = "project.refused"
     """What was asked of a project cannot be done, or not now (M14.7, ADR 0084 §7): the code of why
     is the first word of the message, as for ``vault.refused``."""
@@ -5070,3 +5078,94 @@ class QuestionStore(Protocol):
     async def mark_heard(self, heard: Collection[QuestionId], *, now: datetime) -> None:
         """The answers to these questions were heard by their session, and to no other: one given
         since is still to be told. One that has no answer, or was marked before, stays as it is."""
+
+
+# --------------------------------------------------------------------------------------
+# The memory (M15.4, ADR 0087)
+# --------------------------------------------------------------------------------------
+
+MOST_READ: Final = 32 * 1024 * 1024
+"""The most bytes of one file of the memory that are read: a longer one is not a page of phrases,
+and ELA's own ``.stato.json`` is far from it with a hundred thousand memories."""
+
+
+@dataclass(frozen=True, slots=True)
+class FileStamp:
+    """What tells that a file changed without opening it."""
+
+    mtime_ns: int
+    size: int
+    inode: int
+
+
+@runtime_checkable
+class MemoryFiles(Protocol):
+    """The folder of the memory, on which two write: ELA and the person (ADR 0087 §4).
+
+    Names are relative to the folder, with ``/``. **Synchronous on purpose**: a look, a decision and
+    a write are one thing, done on one thread under one lock, and an ``await`` in the middle would
+    be one more moment in which the file may change. The one caller is :mod:`ela.memory`, which
+    keeps the event loop out of it.
+
+    Nothing here covers a file that somebody else wrote: a new file takes a free name or none, and a
+    file that is there is **exchanged** — the two names change places at once, and what was there
+    is handed back whole, whoever wrote it.
+    """
+
+    def look(self) -> Mapping[str, FileStamp] | None:
+        """Every regular file of the folder and of the ones below, and its stamp; no file is opened
+        and no link followed. ``None`` when there is no folder to look at."""
+
+    def read(self, name: str) -> bytes | None:
+        """The bytes of a file; ``None`` when it is not there, is not a regular file, cannot be
+        opened or is longer than :data:`MOST_READ`."""
+
+    def can_exchange(self) -> bool:
+        """Whether two files of this folder can change places at once. Tried, not guessed."""
+
+    def make(self) -> None:
+        """The folder and its archive, for the user of this process alone; what is there stays."""
+
+    def put(self, name: str, data: bytes) -> bool:
+        """A new file, whole at once; ``False``, and nothing written, when the name is taken."""
+
+    def exchange(self, name: str, data: bytes, mark: str) -> str | None:
+        """Put ``data`` in the place of the file ``name`` and return the name under which what was
+        there is now: the very file, so that who had it open writes on it still. The name has
+        ``mark`` in it, for whoever finds the file after a fall. ``None``, and nothing written, when
+        there is no such file."""
+
+    def swap(self, name: str, other: str) -> bool:
+        """Have two files change places at once; ``False`` when one of them is not there."""
+
+    def rename(self, name: str, new: str) -> bool:
+        """Give a file a free name; ``False`` when it is not there or the name is taken."""
+
+    def remove(self, name: str) -> None:
+        """Remove a file; nothing when it is not there."""
+
+
+@dataclass(frozen=True, slots=True)
+class KnownMemory:
+    """What the database knows of the memory: whose it is, and whether its folder was ever made."""
+
+    id: str
+    folder_made: bool
+
+
+@runtime_checkable
+class MemoryIdentity(Protocol):
+    """The one row of the database about the memory (ADR 0087 §1): an id and no word.
+
+    It is what tells a folder that was never made from one that got lost, and the folder of this
+    ELA from the one of another.
+    """
+
+    async def get(self) -> KnownMemory | None:
+        """What is known; ``None`` before the first gesture of the person."""
+
+    async def begin(self, memory_id: str) -> None:
+        """The id of a memory whose folder is about to be made, in the place of any before."""
+
+    async def made(self) -> None:
+        """The folder is there, whole. :class:`NotFoundError` when nothing was begun."""

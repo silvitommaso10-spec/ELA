@@ -84,10 +84,14 @@ di `M13.11`.
 Alle 19:57: «quindi mettiamo la memoria next e tutto slittiamo quello che abbiamo nominato ultimo»; alle 19:59: «va bene ela guarda lo shermo per
 ultimo». Finché vale, questa riga vince sull'ordine degli elenchi, di qualunque tappa, e su ogni annotazione di prima dove dicono altro:
 
-1. dopo `M14.7`, `M13.11` e `M14.8` viene **`M15.4`**, che qui è ancora riservata: il suo documento nasce sul branch `m15.4-la-memoria`;
+1. dopo `M14.7`, `M13.11` e `M14.8` viene **`M15.4`**, che ha il suo documento ed esce dalle riservate;
 2. poi `M13.23`, `M16.1`, `M13.20`, `M13.7`, `M13.8`, `M13.16`;
 3. poi il resto della tappa 6, e la tappa 7;
-4. **per ultime, insieme e con un solo acquisto della licenza**: `M13.18`, `M13.5`, `M14.4`, `M13.19`, `M17.3`, `M17.5`, e il design, `M17.4`.
+4. **per ultime, insieme e con un solo acquisto della licenza**: `M13.18`, `M13.5`, `M14.4`, `M13.19`, `M17.3`, `M17.5`, un periodo di uso
+   reale, e il design, `M17.4`.
+
+Due posti li decide ancora la chat principale; il revisore propone (decisioni 24 e 28 dello stesso branch): `M15.9`, la copia della memoria, subito dopo
+`M15.4`; `M15.10`, le parole che restano, prima dell'uso vero, perché ogni giorno ne aggiunge. Il primo progetto vero non aspetta `M15.9`.
 
 ***Dal 2026-12-27*** (decisione 178 del branch `m14.7-il-lavoro-su-un-progetto`, l'ordine deciso quel giorno): **i punti 1 e 2 si leggono così, e il resto non cambia.**
 
@@ -107,6 +111,20 @@ con il PC, e non ferma il lavoro. Rivede l'annotazione del 2026-12-23, che volev
 
 ***Annotato il 2026-12-29*** (risposta 241 del branch `m14.7-il-lavoro-su-un-progetto`): **`M14.7` è fatta**, con `M14.3b` e `M14.3c`, e con ADR 0083, 0084 e 0085 Accettate.
 L'ordine non cambia.
+
+***Annotato il 2027-01-01*** (decisione 166 del branch `m15.4-la-memoria`, una decisione di Tommaso): **i progetti veri vengono dopo tutte le milestone
+in fila.** Alle 18:58: «no prima di questi progetti veri si finisce ela». Cambia l'annotazione del 2026-12-24, che faceva aspettare il primo progetto
+vero solo fino a `M15.4`.
+
+- **In fila vuol dire fino al design compreso**, `M17.4`. La tappa 9 non ne fa parte.
+- **L'ordine delle milestone non cambia.** `M16.1` resta al suo posto, ed è la risposta alla domanda del 24 dicembre: il codice di ELA è ELA, non un
+  progetto vero.
+- **Il periodo di uso reale prima di `M17.4` resta**: è usare ELA ogni giorno, non farle fare un progetto.
+- **«Il primo progetto vero non aspetta `M15.9`»**, scritto il 2026-12-26, **non vale più.**
+
+***Annotato il 2027-01-01*** (decisioni 163 e 165 dello stesso branch): **`M15.4` è In corso, ed entra in `main` così** — il primo dei suoi quattro
+blocchi: la persona scrive nei file, cerca, corregge e fa dimenticare, e ELA per adesso non li guarda. I blocchi 2, 3 e 4 no: la 2A nasce su un branch
+suo, dalla punta che entra in `main`. L'ordine non cambia.
 
 ### Tappa 4 — ELA lavora sul codice
 
@@ -148,8 +166,8 @@ per prima: la sua domanda trova chi la usa dove sta, e quando serve lo chiama.
 
 - `M15.2` — Proposta — Le skill: un lavoro già riuscito, salvato con il suo verifier, da cui il Planner riparte
 - `M14.5` — Proposta — Il contesto nel Planner: che cosa ELA sa della giornata, nel prompt che scrive un piano
-- `M15.4` — riservata — La memoria
-- `M15.9` — riservata — La copia della memoria e il recupero
+- `M15.4` — In corso — La memoria: ELA ricorda chi la usa, in file che si possono leggere e correggere
+- `M15.9` — Proposta — La copia della memoria e il recupero
 - `M15.10` — riservata — Le parole che restano: l'audit senza parole, e i task che si possono cancellare
 - `M12.7` — riservata — ELA continua dal PC quando il Mac è spento
 - `M15.5` — riservata — La proattività
@@ -460,13 +478,11 @@ documento. Un numero non sta mai nei due posti.
 | `M13.19` | Mouse e tastiera sul PC | Le capacità di `M13.5` e di `M14.4` sul nodo Windows: chi usa ELA vuole le stesse capacità sul Mac e sul PC, come `M13.11` fa per il browser. | §17, §18, §20, §56 |
 | `M15.1` | La wake word | Il quarto stato del microfono, e la riga della 5.6 di `STATO.md` sulla voce: una voce riconosciuta non vale mai come un sì. ***Aggiunta il 2026-12-11*** (risposta 334 della review di `M13.11`): la voce di chi la usa nasce come un elenco di voci con dentro una voce sola, perché `M15.8` lo allunghi. | §9, §11, §34 |
 | `M15.8` | Le voci che ELA conosce | Registrata il 2026-12-11, chiesta da Tommaso («voglio che lei sappia distinguere la mia voce in primis ma anche le voci degli altri e che se le ricordi»): ELA distingue la voce di chi la usa, poi quelle degli altri, e se le ricorda. Le proposte del revisore per la sua SPEC — non decisioni di Tommaso — sono in [`M13.11`](milestones/M13.11.md), «La 334». | §11, §21, §57 |
-| `M15.4` | La memoria | Il Memory Core. | §21, §22 |
-| `M15.9` | La copia della memoria e il recupero | La copia della memoria, e come si torna indietro. Il suo documento è sul branch `m15.4-la-memoria`. | §21, §22 |
-| `M15.10` | Le parole che restano: l'audit senza parole, e i task che si possono cancellare | Registrata sul branch `m15.4-la-memoria`, dove la sua riga dice che cosa porta. | §21, §32, §57 |
+| `M15.10` | Le parole che restano: l'audit senza parole, e i task che si possono cancellare | Registrata il 2026-12-26 (decisione 28 del branch `m15.4-la-memoria`). L'obiettivo di un task, il testo di una domanda di approvazione, i bersagli di uno step e ciò che ELA ha letto restano per sempre, nel database e in parte nell'audit; da `M15.4` anche le parole di un ricordo, quando il modello le scrive in un piano. L'audit smette di portarne, e i task si possono cancellare. Le righe d'audit già scritte sono nella catena e non si riscrivono: che cosa farne lo dice la sua SPEC. | §21, §32, §57 |
 | `M9.11` | ELA che si spegne mentre lancia un programma può non finire di chiudersi | Letto nel codice, non provato in ELA. È un difetto noto di Python 3.12, gh-103847, che 3.13 e successive non hanno: misurato il 2026-12-27 con la sola libreria standard («Fuori dalla fila»). **Una parte è pagata**: il lanciatore del terminale, annullato mentre il comando parte, da `M13.2b`; quello dei recinti, dalla decisione 225 di `M14.7`, con la stessa funzione. **Restano** un ciclo di asyncio chiuso a forza, e gli altri lanci di `src/`, che non passano da quella funzione: anche quelli dei recinti che avviano un programma da sé, come il login e l'uscita. | §33, §51 |
 | `M12.7` | ELA continua dal PC quando il Mac è spento | Chiesta da Tommaso il 2026-12-27: «si voglio che continui». Viene prima di `M15.5`; `M15.9` ne tiene conto e non la costruisce. | §4, §22, §56 |
 | `M14.3d` | Una frase che comincia con un comando di Claude Code finisce «riuscita» senza nessuna chiamata | Con «/clear» la sessione guidata non fa niente, e dice di essere riuscita. Trovata sul branch `m14.1d-il-caso-peggiore-vero`. | §19, §63 |
-| `M15.5` | La proattività | ELA parte da sola. | §34, §61 |
+| `M15.5` | La proattività | ELA parte da sola. ***In conto dal 2026-12-26*** (decisione 27 del branch `m15.4-la-memoria`): in `M15.4` ciò che un piano porta fuori con le parole di un ricordo regge su una persona che lo fa partire, e che prima può leggerne i ricordi. Il giorno in cui ELA parte da sola quella difesa si riguarda. | §34, §61 |
 | `M15.6` | La domanda trova chi la usa dove sta | Anche sul computer. | §6, §7, §62 |
 | `M15.7` | Le chiamate | Con Twilio. | §7, §8 |
 | `M16.1` | ELA ripara il proprio codice su richiesta | Il meccanismo di `M14.7` puntato sul suo repository; il diff si approva, e il merge non lo fa mai ELA. | §35, §36 |

@@ -313,13 +313,14 @@ def test_the_subjects_are_the_three_declared_ones_and_say_why_in_one_word() -> N
 
 
 def test_the_standard_library_allowance_is_derived_and_not_written_by_hand() -> None:
-    """``STDLIB`` is an exemption of four rules, and the one nobody edits: it comes from ``sys``."""
+    """``STDLIB`` is an exemption of these rules, the one nobody edits: it comes from ``sys``."""
     assert frozenset(sys.stdlib_module_names) == rules.STDLIB
     assert {row.rule for row in CONSTANTS if row.name == "STDLIB"} == {
         "domain",
         "ports",
         "permissions-imports",
         "testing-imports",
+        "the-memory-asks-nobody",
     }
 
 

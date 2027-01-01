@@ -144,6 +144,7 @@ def test_the_conseguenze_count_the_rules_the_ports_the_routes_and_the_commands_o
         "0083-a-session-works-on-a-project.md",
         "0084-a-project-from-a-sentence-to-its-last-stage.md",
         "0085-the-work-goes-to-github.md",
+        "0087-the-memory-in-the-files-of-the-person.md",
     )
     assert len(ports_before(*(ADR_PATH.with_name(name) for name in later))) == 30
     assert "**quarantanove**" in text

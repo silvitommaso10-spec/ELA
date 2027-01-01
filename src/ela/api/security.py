@@ -139,6 +139,13 @@ COMPANION_ROUTES: Final = frozenset(
         ("GET", "/companion/project/picture"),
         ("POST", "/companion/project/notice"),
         ("POST", "/companion/project/stop"),
+        ("GET", "/companion/memory"),
+        ("GET", "/companion/memory/topic"),
+        ("POST", "/companion/memory/search"),
+        ("GET", "/companion/memory/one"),
+        ("POST", "/companion/memory/correct"),
+        ("POST", "/companion/memory/forget"),
+        ("POST", "/companion/memory/back"),
         ("GET", "/companion/tokens.css"),
         ("GET", "/companion/components.css"),
     }
@@ -215,6 +222,15 @@ CONSOLE_ROUTES: Final = frozenset(
         ("GET", "/console/project/repository"),
         ("POST", "/console/project/repository"),
         ("POST", "/console/project/whole"),
+        ("GET", "/console/memory"),
+        ("GET", "/console/memory/topic"),
+        ("POST", "/console/memory/search"),
+        ("GET", "/console/memory/one"),
+        ("POST", "/console/memory/correct"),
+        ("POST", "/console/memory/forget"),
+        ("POST", "/console/memory/back"),
+        ("POST", "/console/memory/open"),
+        ("POST", "/console/memory/anew"),
     }
 )
 """What the console's cookie may call: literal pairs, for the reason of :data:`COMPANION_ROUTES`.
@@ -226,7 +242,9 @@ that every milestone adding a capacity adds its view (STATO 5.10). Those of
 and the vault — what they are, the window turned on and off, the window where the user signs in
 by hand, that browser ended, and the vault closed. Never opened: a key is not pasted into a
 page. Those of ``/console/projects`` and ``/console/project`` are the seventh (M14.7, ADR 0084 §9):
-what ELA works on by itself, its question, and what the user says of it."""
+what ELA works on by itself, its question, and what the user says of it. Those of
+``/console/memory`` are the eighth (M15.4, ADR 0087 §8): what ELA remembers of the user, and what
+they do of it."""
 CONSOLE_CODE_ROUTES: Final = frozenset({("POST", "/console/enroll")})
 """The one route a console's code opens, and the one route where a **form** carries it."""
 CONSOLE_COOKIE: Final = "ela_console"
