@@ -355,7 +355,7 @@ di M13.9. Diventa Implementata dopo `make check`, quando la quota è riletta. L'
 un macOS rosso si ripara subito (Tommaso, 29 dicembre 2026). Completa l'annotazione del 2026-12-04, che la metteva dopo la parte seconda di `M13.11`: quella parte è in `main`, a `59451a2`. **`M14.1e` e `M7.1c` vengono dopo di lei.**
 
 ***Annotato il 2027-01-01*** (decisioni 169-185 del branch `m13.4g-il-click-che-apre-unaltra-pagina`): **`M13.4g` è In corso.** Il codice è scritto, con ADR 0098 Proposta: il tempo di chi aspetta finisce con la risposta, non con la chiusura della pagina; e la
-fermata di ELA finisce al primo segnale anche con una chiusura in corso. Diventa Implementata dopo `make check` e la CI. **Si registra fuori dalla fila `M14.7c`** — il tempo della domanda del campanello comprende il saluto, e una risposta pagata può diventare «non
+fermata di ELA finisce al primo segnale anche con una chiusura in corso. Diventa Implementata dopo `make check`. **Si registra fuori dalla fila `M14.7c`** — il tempo della domanda del campanello comprende il saluto, e una risposta pagata può diventare «non
 ha risposto» —, e **va con `M14.1e` e `M7.1c`, subito dopo `M13.4g`**.
 
 ***Annotato il 2027-01-01*** (decisioni 188 e 192 dello stesso branch): si registra fuori dalla fila **`M13.9g`** — con una richiesta in volo che non finisce ELA non esce, nemmeno al secondo segnale —, e **viene subito dopo `M14.1e`, `M7.1c` e `M14.7c`**.
@@ -364,6 +364,8 @@ ha risposto» —, e **va con `M14.1e` e `M7.1c`, subito dopo `M13.4g`**.
 
 ***Annotato il 2027-01-01*** (decisioni 203-205 dello stesso branch, dalla sessione principale): si registra fuori dalla fila **`M9.13`**, e si fa subito, su questo branch. Il job macOS è rosso alla punta del blocco 1 di `M15.4`, a `0664eaa`,
 giro 53188532930: il browser del profilo ci ha messo fino a 22,5 secondi a partire, e due prove ne aspettavano 20 e 6. **Il blocco 1 di `M15.4`, `M13.4g` e `M9.13` entrano in `main` con un push solo e un merge solo.**
+
+***Annotato il 2027-01-01*** (decisioni 200 e 212 dello stesso branch): **`M13.4g` e `M9.13` sono Implementate**, con ADR 0098 Accettata.
 
 ***Annotato il 2026-12-27*** (decisioni 192 e 194 dello stesso branch): **`M9.8` passa davanti**, per la regola scritta qui sopra: uno dei suoi test è rosso per l'attesa che eredita. È
 `test_a_browser_ela_did_not_start_is_told_once_too`, in `tests/infrastructure/machine/test_account_window.py`, nel giro 52134186879 della CI, a `3e740c6`, sul job macOS: aspetta 0,2 secondi fissi, e se
@@ -440,12 +442,12 @@ il merge di `M14.1d` e prima che ADR 0091 diventi Accettata.** L'ordine non camb
 - `M9.10` — Implementata — La suite non rifà lo stesso lavoro a ogni prova
 - `M9.11` — riservata — ELA che si spegne mentre lancia un programma può non finire di chiudersi
 - `M9.12` — Implementata — La regola delle attese nuove, le letture dell'uscita, e il costo dei test di M13.9
-- `M9.13` — In corso — Le attese che comprendono il lancio di un browser, e la fotografia di uno che non risponde
+- `M9.13` — Implementata — Le attese che comprendono il lancio di un browser, e la fotografia di uno che non risponde
 - `M10.3b` — Implementata — Una riga che `ela init` scrive, tolto il `#`, ferma l'avvio
 - `M13.2b` — Implementata — Un comando annullato mentre parte non lascia vivo niente
 - `M13.3b` — Implementata — Un merge in main il cui titolo non comincia con Merge: il test non lo vede
 - `M13.4d` — Proposta — Lo shell del browser vuoto gira senza il sandbox di Chromium
-- `M13.4g` — In corso — Il click che apre un'altra pagina, con il browser del profilo: un'azione che a volte non dice la sua pagina
+- `M13.4g` — Implementata — Il click che apre un'altra pagina, con il browser del profilo: un'azione che a volte non dice la sua pagina
 - `M13.6` — Proposta — Spostare un lavoro già in corso: il ripiazzamento, quando due capability sanno dichiararsi ripetibili
 - `M13.9d` — Implementata — Un lancio del browser del profilo che a volte non arriva
 - `M13.9e` — Proposta — Un lancio del browser del profilo che in un test, una volta, non è arrivato

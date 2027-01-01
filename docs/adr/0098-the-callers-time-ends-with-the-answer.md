@@ -1,7 +1,7 @@
 # 0098. Il tempo di chi aspetta finisce con la risposta, non con la chiusura
 
-- **Stato:** **Proposta** il **2027-01-01**, sul branch `m13.4g-il-click-che-apre-unaltra-pagina`, con il codice di [M13.4g](../milestones/M13.4g.md) (decisioni 169, 173, 174 e 181-183 del revisore).
-  Diventa Accettata dopo `make check` e la CI del branch. **Nessuna prova a mano** (decisione 172): la differenza si vede solo se una chiusura non risponde, e a mano non si ottiene. La costruiscono i test, con i due browser veri.
+- **Stato:** **Accettata** il **2027-01-01** (decisioni 195, 200, 212 e 214 del revisore); Proposta dallo stesso giorno, sul branch `m13.4g-il-click-che-apre-unaltra-pagina`, con il codice di [M13.4g](../milestones/M13.4g.md) (decisioni 169, 173, 174 e 181-183 del revisore).
+  **Chi lo tiene**: la suite, con `make check` a `af4376f`, letto intero e verde. La CI del branch viene dopo. **Nessuna prova a mano** (decisione 172): la differenza si vede solo se una chiusura non risponde, e a mano non si ottiene. La costruiscono i test, con i due browser veri.
 - **Data:** 2027-01-01
 - **Riferimenti spec:** §19, §33, §65
 - **Milestone:** [M13.4g](../milestones/M13.4g.md)

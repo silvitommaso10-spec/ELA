@@ -113,7 +113,7 @@ le dà, e una fase senza nome è una fase che non ha ancora consegnato una miles
 | 9 — Le liste che si accorgono di essere false | `M9.9` | Implementata | Il log dei lanci: un lancio del browser che non arriva dice dove si è fermato |
 | 9 — Le liste che si accorgono di essere false | `M9.10` | Implementata | La suite non rifà lo stesso lavoro a ogni prova |
 | 9 — Le liste che si accorgono di essere false | `M9.12` | Implementata | La regola delle attese nuove, le letture dell'uscita, e il costo dei test di M13.9 |
-| 9 — Le liste che si accorgono di essere false | `M9.13` | In corso | Le attese che comprendono il lancio di un browser, e la fotografia di uno che non risponde |
+| 9 — Le liste che si accorgono di essere false | `M9.13` | Implementata | Le attese che comprendono il lancio di un browser, e la fotografia di uno che non risponde |
 | 10 — La percezione | `M10.1` | Completata | Perception Core: fondamenta |
 | 10 — La percezione | `M10.2` | Completata | Screen awareness: la prima lettura di contenuto |
 | 10 — La percezione | `M10.3` | Implementata | Comprendere ciò che si vede: il contesto che non costa niente, e il testo che non esce |
@@ -148,7 +148,7 @@ le dà, e una fase senza nome è una fase che non ha ancora consegnato una miles
 | 13 — Il permesso prima dell'azione | `M13.4d` | Proposta | Lo shell del browser vuoto gira senza il sandbox di Chromium |
 | 13 — Il permesso prima dell'azione | `M13.4e` | Implementata | Alla chiusura di ELA nessuno aspetta il browser, e il processo può non uscire |
 | 13 — Il permesso prima dell'azione | `M13.4f` | Implementata | Il confine del browser: i tool guardano dove la pagina è, e il cancello guarda le richieste del browser invece di rifarle |
-| 13 — Il permesso prima dell'azione | `M13.4g` | In corso | Il click che apre un'altra pagina, con il browser del profilo: un'azione che a volte non dice la sua pagina |
+| 13 — Il permesso prima dell'azione | `M13.4g` | Implementata | Il click che apre un'altra pagina, con il browser del profilo: un'azione che a volte non dice la sua pagina |
 | 13 — Il permesso prima dell'azione | `M13.5` | Proposta | Computer control: il muro dichiarato prima di cominciare |
 | 13 — Il permesso prima dell'azione | `M13.6` | Proposta | Spostare un lavoro già in corso: il ripiazzamento, quando due capability sanno dichiararsi ripetibili |
 | 13 — Il permesso prima dell'azione | `M13.7` | Proposta | Il terminale su un nodo: il Job Object, e `argv` che su Windows diventa una stringa |
