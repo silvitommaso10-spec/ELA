@@ -1,7 +1,8 @@
 # 0097. Nessun test lascia passare del tempo in silenzio
 
-- **Stato:** Proposta dal **2027-01-01**, con il codice di [M9.12](../milestones/M9.12.md) sul branch `m9.12-le-attese-nuove`. La
-  accetta il revisore, dopo `make check`. **Nessuna prova a mano**: cambia `tests/` soltanto, niente di ciò che ELA installa e serve.
+- **Stato:** **Accettata** il **2027-01-01**, sul branch `m9.12-le-attese-nuove` (decisioni 152 e 157 del revisore); Proposta dallo stesso
+  giorno, con il codice di [M9.12](../milestones/M9.12.md). **Nessuna prova a mano**: cambia `tests/` soltanto, niente di ciò che ELA
+  installa e serve. **Chi lo tiene**: la suite, con `make check` a `b77ed6b`, letto intero e verde. La CI del branch viene dopo.
 - **Data:** 2027-01-01
 - **Riferimenti spec:** §48, §51
 - **Milestone:** [M9.12](../milestones/M9.12.md)
@@ -70,7 +71,7 @@ peggiore: **4,36 % e 4,23 %** senza binario, **1,48 % e 1,57 %** del binario. Co
 documento di [M9.12](../milestones/M9.12.md).
 
 **I due giri non sono all'ultimo commit della milestone**, come voleva ADR 0069: stanno prima del codice. La rete è che la quota si rilegge nel `make check` finale, e se una
-delle due parti supera l'8 % i due giri si rifanno: fino ad allora questo ADR resta Proposta.
+delle due parti supera l'8 % i due giri si rifanno. **Riletta il 2027-01-01 a `b77ed6b`**: 4,37 % senza binario e 1,84 % del binario; con il conto più largo, 5,66 e 1,86 %. Non si rifanno.
 
 ### 6. Chi non risponde è un rosso, e non una condizione che manca
 

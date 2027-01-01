@@ -112,7 +112,7 @@ le dà, e una fase senza nome è una fase che non ha ancora consegnato una miles
 | 9 — Le liste che si accorgono di essere false | `M9.8b` | Implementata | Un segnale che arriva un istante prima del sonno si perde |
 | 9 — Le liste che si accorgono di essere false | `M9.9` | Implementata | Il log dei lanci: un lancio del browser che non arriva dice dove si è fermato |
 | 9 — Le liste che si accorgono di essere false | `M9.10` | Implementata | La suite non rifà lo stesso lavoro a ogni prova |
-| 9 — Le liste che si accorgono di essere false | `M9.12` | In corso | La regola delle attese nuove, le letture dell'uscita, e il costo dei test di M13.9 |
+| 9 — Le liste che si accorgono di essere false | `M9.12` | Implementata | La regola delle attese nuove, le letture dell'uscita, e il costo dei test di M13.9 |
 | 10 — La percezione | `M10.1` | Completata | Perception Core: fondamenta |
 | 10 — La percezione | `M10.2` | Completata | Screen awareness: la prima lettura di contenuto |
 | 10 — La percezione | `M10.3` | Implementata | Comprendere ciò che si vede: il contesto che non costa niente, e il testo che non esce |

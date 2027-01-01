@@ -331,6 +331,10 @@ prima dei blocchi 2–4 di `M15.4`.
 `make check`. Se lo vogliono tutte e due, passa prima `M15.4`.
 ***Annotato il 2027-01-01*** (decisione 129 dello stesso branch): **`M9.12` è In corso.** Il codice è scritto, con ADR 0097 Proposta, che paga i due debiti di ADR 0094: la regola delle attese nuove e il costo dei test
 di M13.9. Diventa Implementata dopo `make check`, quando la quota è riletta. L'ordine non cambia.
+***Annotato il 2027-01-01*** (decisione 157 dello stesso branch): **`M9.12` è Implementata**, con ADR 0097 Accettata. La quota dei test di M13.9 è riletta nel `make check` finale, e resta sotto la soglia.
+
+***Annotato il 2027-01-01*** (decisioni 156 e 157 dello stesso branch, dalla sessione principale): **`M13.4g` parte subito dopo `M9.12`, sul suo branch.** Il suo test è rosso sul job macOS di `main` a `c00e33a`, giro 53159355840, e
+un macOS rosso si ripara subito (Tommaso, 29 dicembre 2026). Completa l'annotazione del 2026-12-04, che la metteva dopo la parte seconda di `M13.11`: quella parte è in `main`, a `59451a2`. **`M14.1e` e `M7.1c` vengono dopo di lei.**
 
 ***Annotato il 2026-12-27*** (decisioni 192 e 194 dello stesso branch): **`M9.8` passa davanti**, per la regola scritta qui sopra: uno dei suoi test è rosso per l'attesa che eredita. È
 `test_a_browser_ela_did_not_start_is_told_once_too`, in `tests/infrastructure/machine/test_account_window.py`, nel giro 52134186879 della CI, a `3e740c6`, sul job macOS: aspetta 0,2 secondi fissi, e se
@@ -406,7 +410,7 @@ il merge di `M14.1d` e prima che ADR 0091 diventi Accettata.** L'ordine non camb
 - `M9.9` — Implementata — Il log dei lanci: un lancio del browser che non arriva dice dove si è fermato
 - `M9.10` — Implementata — La suite non rifà lo stesso lavoro a ogni prova
 - `M9.11` — riservata — ELA che si spegne mentre lancia un programma può non finire di chiudersi
-- `M9.12` — In corso — La regola delle attese nuove, le letture dell'uscita, e il costo dei test di M13.9
+- `M9.12` — Implementata — La regola delle attese nuove, le letture dell'uscita, e il costo dei test di M13.9
 - `M10.3b` — Implementata — Una riga che `ela init` scrive, tolto il `#`, ferma l'avvio
 - `M13.2b` — Implementata — Un comando annullato mentre parte non lascia vivo niente
 - `M13.3b` — Implementata — Un merge in main il cui titolo non comincia con Merge: il test non lo vede
