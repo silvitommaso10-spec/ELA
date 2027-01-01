@@ -327,6 +327,8 @@ programma. **Fatta lì**, in due file di prove e nel loro aiuto; il titolo del m
 venga dopo `M15.4`.~~ Il costo dei test di M13.9 è misurato, ed è sotto la soglia: il debito resta aperto finché non lo salda il suo ADR. L'ordine non cambia.
 ***Corretta lo stesso giorno*** (decisione 101): la SPEC è approvata, e l'ordine l'ha deciso la sessione principale. `M9.10` entra in `main`, il blocco 1 di `M15.4` fa il suo push, poi si scrive il codice di `M9.12`,
 prima dei blocchi 2–4 di `M15.4`.
+***Annotato il 2027-01-01*** (decisione 120 dello stesso branch): **l'ordine è cambiato**, e l'ha deciso la sessione principale. `M9.10` è in `main`; il codice di `M9.12` si scrive adesso, mentre `M15.4` prende `main` e fa il suo
+`make check`. Se lo vogliono tutte e due, passa prima `M15.4`.
 
 ***Annotato il 2026-12-27*** (decisioni 192 e 194 dello stesso branch): **`M9.8` passa davanti**, per la regola scritta qui sopra: uno dei suoi test è rosso per l'attesa che eredita. È
 `test_a_browser_ela_did_not_start_is_told_once_too`, in `tests/infrastructure/machine/test_account_window.py`, nel giro 52134186879 della CI, a `3e740c6`, sul job macOS: aspetta 0,2 secondi fissi, e se
