@@ -1,7 +1,7 @@
 # 0088. ELA impara da ciò che è detto: un compito suo, con gli id al posto delle parole, e un sì prima di tutto
 
-- **Stato:** **Proposta** dal 2027-01-01, **con il disegno e prima del codice** della 2A di [M15.4](../milestones/M15.4.md) (185–193). Ciò che qui è al
-  presente è ciò che il codice dovrà fare. Si accetta con la prova a mano della milestone.
+- **Stato:** **Proposta** dal 2027-01-01, **con il disegno e prima del codice** della 2A di [M15.4](../milestones/M15.4.md) (185–193). Il disegno è
+  approvato, con sei punti cambiati (194–207). Ciò che qui è al presente è ciò che il codice dovrà fare. Si accetta con la prova a mano della milestone.
 - **Data:** 2027-01-01
 - **Riferimenti spec:** §9, §21, §22, §28, §29, §33, §57
 - **Milestone:** [M15.4](../milestones/M15.4.md)
@@ -24,16 +24,19 @@ persona ha detto, in una volta: nella 2B, un messaggio della stanza.
 
 - **Il suo scopo è una frase fissa**, in inglese come le altre del codice. Il passo ha un argomento solo, l'id della fonte. Il task, il piano, il
   risultato e l'audit portano id, numeri, codici e nomi di modelli: **mai una frase, mai la risposta del modello, mai un errore che la cita.**
-- **L'id del task si ricava dalla fonte**: `uuid5` di `memory.learn`, della fonte e del numero del tentativo. Un secondo task per la stessa fonte non
-  può nascere, e non perché qualcuno se lo ricorda. Il tentativo 2 nasce solo dopo uno di **due esiti, e sono un elenco chiuso**: la connessione non si
-  è mai fatta ([ADR 0091](0091-the-true-worst-case.md) §11), o il tetto del mese ha negato. Lo sa chi ha fatto camminare il compito, in quel momento, e
-  solo per quei due la fonte resta. Un compito che la persona ha fermato non si rifà. Al più tre tentativi, poi la fonte è persa.
+- **L'id del task si ricava dalla fonte**: `uuid5` di `memory.learn`, della fonte e di quante volte ci si è già provato. Due task per la stessa volta
+  non possono nascere, e non perché qualcuno se lo ricorda. Un altro nasce solo dopo uno di **due esiti, e sono un elenco chiuso**: la connessione non
+  si è mai fatta ([ADR 0091](0091-the-true-worst-case.md) §11), o il tetto del mese ha negato. Lo sa chi ha fatto camminare il compito, in quel momento,
+  e solo per quei due la fonte resta. Un compito che la persona ha fermato non si rifà.
+- **Senza rete si prova tre volte, e non una dietro l'altra**: la seconda dopo un minuto, la terza dopo dieci; o prima, se intanto un'altra chiamata
+  della memoria è andata. Poi la fonte è persa. **Il no del tetto non conta fra le tre**: viene da una gara, fra lo sguardo al mese e la prenotazione, e
+  la fonte torna ad aspettare il mese.
 - **Una chiamata di cui non si sa l'esito non si rifà**: può essere stata pagata. La fonte è persa, e la vista lo dice. Così anche una risposta che non
   si legge.
 - **Con il mese pieno il compito resta in coda** e non cammina: prima di farlo partire, ELA guarda che nel mese restino il caso peggiore di chi
   impara e quello di un piano. `memory.supersede` non aspetta: se non c'è posto non nasce.
-- **Uno alla volta.** Chi li fa camminare sta in `ela.executive`, è la **quinta porta** della regola 62, scrive il piano con l'autore `ROOM`, e **non vede
-  una parola**: la memoria gli dà solo degli id.
+- **Uno alla volta.** Chi li fa camminare sta in `ela.executive`, è la **quinta porta** della regola 62, scrive il piano con un autore suo, `ERRAND`, e
+  **non vede una parola**: la memoria gli dà solo degli id.
 
 **Non si mescolano ai task della persona.** `Task` guadagna un campo, `errand`: la capability per cui ELA se l'è dato, o niente. Lo scrive solo
 l'operazione nuova del motore, `create_errand`, e nessuna rotta lo accetta. Ci vuole una colonna perché chi elenca chiede al database «i primi N», e lì un
@@ -62,7 +65,8 @@ ciò che il piano scrive, solo id. `input_schema` resta quello di ciò che il Gu
 
 **Un errore non porta una parola.** L'esecutore prende ogni eccezione del port e del caso peggiore, che oggi risale intera (`worst_case`, in
 `executor.py`), e ne tiene solo il tipo: il messaggio di `pydantic` cita ciò che ha ricevuto. Così fa chi cammina in sfondo. E **il log dell'SDK resta
-spento**: con `ANTHROPIC_LOG=debug` scriverebbe l'intera richiesta, quindi chi costruisce il client ne fissa il livello. Vale per ogni chiamata di ELA.
+spento**: con `ANTHROPIC_LOG=debug` scriverebbe l'intera richiesta, quindi chi costruisce il client lo tiene spento, per ogni chiamata di ELA. La prova
+non guarda un livello: accende tutto, manda una parola riconoscibile, e la cerca in ogni riga.
 
 **Una capability con `references` è solo di ELA**, ed è quello il segno nella specifica (§6). Il catalogo la rifiuta se ha anche `prompt_arguments`,
 `scoped_arguments`, `policy_terms`, `covers`, un sensore, `requires_authorization` o un rischio diverso da `LOW`: sono le strade per cui un argomento
@@ -95,15 +99,21 @@ scriverebbe lo stesso.
 dove c'è `.complete(`. I due tool nuovi ne derivano: dicono istruzioni, testo, profilo e uscita permessa, e che cosa fare della risposta. La richiesta
 del caso peggiore e quella che parte sono la stessa.
 
-**Legge la memoria, severa come il lettore del Planner**: un solo oggetto JSON, senza niente prima né dopo, con i campi misurati e nessun altro. Una
-risposta tagliata, o che non ha questa forma, non insegna niente. Poi, ricordo per ricordo, cade:
+**Legge la memoria, con il lettore della misura**: passa al prodotto insieme alle istruzioni (§10), e lo script lo importa da lì. È severo come quello
+del Planner: un solo oggetto JSON, senza niente prima né dopo, con i campi misurati e nessun altro. Una risposta tagliata, o che non ha questa forma,
+non insegna niente. Poi, ricordo per ricordo, cade:
 
 1. quello **la cui citazione non è, carattere per carattere, nelle parole della fonte**, o che non dice niente: «e», o un punto, ci sono sempre, e non
    provano niente. Vuole almeno una parola che l'indice conta; le 27 della misura ce l'hanno tutte;
 2. quello con **la forma di un segreto** in un campo: frase, citazione o parole per trovarlo. Il conto va in `.stato.json`, e la vista lo dice;
-3. quello con **un argomento che non esiste, o una voce che non è di quell'argomento**. Nella misura una voce sconosciuta valeva «nessuna»: su 27 ricordi
-   nati non è successo mai, quindi i numeri della misura restano quelli;
+3. quello con **un argomento che non esiste**;
 4. quello che, **scritto nella forma dei file e riletto, non è più sé stesso**. I 27 della misura lo sono tutti.
+
+**Due difese il lettore della misura non le aveva**: la parola che dice qualcosa (1) e la rilettura (4). Non cambiano i suoi numeri: sulle risposte vere
+del 1° gennaio 2027 il lettore del prodotto fa nascere gli stessi 27 e cadere gli stessi. Quel file resta nell'officina, e la prova si lancia da lì.
+
+**Una voce che non esiste, o che è di un altro argomento, non fa cadere niente**: vale «nessuna», e si conta. Buttare una cosa vera per un'etichetta
+sbagliata è il contrario di ciò che ELA deve fare, e la misura ha fatto così.
 
 Uno che cade non tocca gli altri. **La provenienza la scrive il codice**: `SAID`, il giorno in cui la persona l'ha detto e non quello in cui ELA l'ha
 imparato, e la citazione, con gli spazi uniti e al più 240 caratteri. Dal modello vengono la frase, l'argomento, la voce, quanto dura, il grado fra
@@ -137,8 +147,9 @@ solo, e fallendo farebbe fallire un imparare già riuscito.
 Nessuna delle due è idempotente, nessuna va su un nodo, e il punto del «ferma» è la richiesta al fornitore.
 
 **Il segno «solo di ELA» è `references`** (§2). Lo leggono le due porte dei piani: il catalogo del Planner non le elenca, e quindi un piano che le
-nomina è rifiutato; la rotta di un piano scritto a mano risponde con un rifiuto che nomina il passo. L'esecutore lo riguarda: in un piano che non ha
-l'autore `ROOM` non le esegue.
+nomina è rifiutato; la rotta di un piano scritto a mano risponde con un rifiuto che nomina il passo. L'esecutore lo riguarda: le esegue **solo in un
+task il cui `errand` è quella stessa capability**, e quel campo nessuna rotta lo scrive. L'autore di un piano non basta: la gamba di un progetto ne ha
+uno, e passerebbe.
 
 **Sono `LOW` per tre cose vere insieme**; se una cade, non lo sono più:
 
@@ -205,7 +216,9 @@ togliere:
 ### 9. «Dimentica» mentre ELA impara
 
 **Un «dimentica» butta ogni fonte che non è ancora un ricordo**, in coda o in volo. Non solo quelle con le sue parole: la stessa cosa si può dire con
-altre, e nessuna regola sulle parole lo vede. ELA dice quante. Ciò che è in volo torna e trova la fonte sparita: non scrive niente, e non si rifà.
+altre, e nessuna regola sulle parole lo vede. Con il mese pieno ne aspettano anche venti, da giorni, e si perdono per un «dimentica» che non c'entrava:
+l'errore opposto è un ricordo che torna. ELA dice sempre quante ne ha buttate. Ciò che è in volo torna e trova la fonte sparita: non scrive niente, e
+non si rifà.
 
 1. **Si buttano in un posto solo, dove l'id si segna dimenticato, e prima di scriverlo**: lì passano il gesto, i dieci minuti e uno stato vecchio
    rimesso al suo posto. Vale anche se il disco poi nega, o se chi ha chiesto è già andato via. Lo stesso lucchetto tiene i gesti e le nascite, quindi
@@ -243,24 +256,28 @@ giro vero. Per «ricordi» la dà lo script, che usa le righe del prodotto. Se c
 - **Le parole nel piano, e poi cancellarle**: il database non cancella, e l'audit è fatto per non farlo.
 - **Una tabella della coda con il testo**: sopravvive a un riavvio, e mette le parole in un database. Una fonte persa si può ridire.
 - **Riconoscere questi compiti dal loro id**, come il compito di pianificazione: vale per uno, e non in una query con un limite.
-- **Buttare solo le fonti con le parole del ricordo dimenticato**: §9. La coda dura secondi, e buttarla tutta costa poco.
+- **Buttare solo le fonti con le parole del ricordo dimenticato**: §9. Costerebbe meno alla persona, e lascerebbe tornare la stessa cosa detta con altre
+  parole.
 - **Cercare i vicini anche nella citazione**: era la regola 149, e cade con la strada che la chiedeva.
 - **Un numero di versione scritto accanto al testo del sì**: qualcuno cambia il testo e dimentica il numero.
 
 ## Conseguenze
 
-**Che cosa rivedrà, con il codice**, e la riga «Stato:» di ognuno lo dirà allora: ADR 0018 §6, che ha il suo primo riferimento; ADR 0058 §1, che ha
-altre classi che chiamano il modello, sotto la stessa base; ADR 0084 §6, la quinta porta della regola 62; ADR 0087 §1, §2, §5 e §8, per lo stato, la
-terza riga, la citazione e chi guarda la memoria.
+**Che cosa rivedrà, con il codice**, e la riga «Stato:» di ognuno lo dirà allora: ADR 0018 §6, che ha il suo primo riferimento; ADR 0054 §5 e §13, per
+ciò che un avvio rilegge; ADR 0058 §1, che ha altre classi che chiamano il modello, sotto la stessa base; ADR 0084 §6, la quinta porta della regola 62;
+ADR 0087 §1, §2, §5 e §8, per lo stato, la terza riga, la citazione e chi guarda la memoria.
 
 **Regole nuove**, ognuna con il suo caso negativo: chi può dare una fonte, e chi può dare il sì, sono due elenchi chiusi, vuoti nella 2A; i tool della
 memoria importano solo un elenco chiuso. La regola 85 guadagna i nomi di chi ha `Learning`. I totali li scrive questo ADR insieme al codice.
 
 - **Il database cresce.** Un compito di un passo lascia 23 righe, di cui 12 nell'audit, e circa 15 KB: una frase con un ricordo che ha dei vicini ne
-  lascia 46. Misurato il 2027-01-01 con gli adattatori veri e `core.echo`, che ne lascia 22: quella in più è la prenotazione.
-- **Un avvio rilegge ogni task finito**, 1,3 ms l'uno (ADR 0054 §13, e misurato di nuovo): trenta compiti al giorno per un anno sono circa 14 secondi
-  in più a ogni avvio. Per questi compiti l'avvio guarda solo quelli finiti nel giorno prima dell'ultimo finito: un passo aperto lo lascia una caduta,
-  e una caduta tocca gli ultimi.
+  lascia 46. Misurato il 2027-01-01 con gli adattatori veri e `core.echo`, che ne lascia 22: quella in più è la prenotazione. Dieci frasi e dieci
+  ricordi al giorno, tutti i giorni, sono venti compiti: **circa 110 MB l'anno**; trenta compiti al giorno, circa 160. Lo ripara `M15.10`, i task che si
+  possono cancellare.
+- **Un avvio rileggeva ogni task finito**, 1,3 ms l'uno (ADR 0054 §13, e misurato di nuovo): trenta compiti al giorno per un anno sarebbero stati 14
+  secondi in più a ogni avvio. Adesso **chiede al database quali hanno davvero un passo aperto**: uno `STEP_STARTED` senza un evento di dopo sullo stesso
+  passo. È la regola con cui il motore ricava lo stato di un passo, e vale per tutti i task. Una prova mette a confronto le due risposte su percorsi a
+  caso. Una finestra sugli ultimi finiti no: chiudere ciò che una caduta ha lasciato lo fa finire adesso, e ne resterebbe fuori uno di tre giorni fa.
 
 ### Ciò che questo ADR dichiara e non risolve
 
