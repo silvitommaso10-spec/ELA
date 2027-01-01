@@ -205,7 +205,12 @@ AN_EDITOR = Path(__file__).with_name("an_editor_that_saves.py")
 ENOUGH: Final = 5
 """The meetings a proof asks for."""
 MOST: Final = 400
-"""The races it may take to have them: 40 of them on Linux, with ELA 5 ms late, had none."""
+"""The races it may take to have them."""
+BY_CHANCE: Final = 8
+"""The races in a row in which the two are only started together. Whether they meet is for the
+machine to say: 40 of them on Linux, with ELA 5 ms late, never did, and 400 on a Mac busy with the
+whole suite did twice. So after them come two **by appointment**, one for each way the editor has of
+saving, and the proof has its meetings whatever the machine does."""
 
 
 class Meetings:
@@ -219,6 +224,11 @@ class Meetings:
         """A save arrived on a file that was already out."""
         self.there: dict[str, bytes | None] = {}
         self.out: dict[str, bytes | None] = {}
+        self.due: Callable[[], None] | None = None
+        """What the person does the next time ELA has read the file and is about to write it."""
+
+    def appoint(self, does: Callable[[], None]) -> None:
+        self.due = does
 
     @property
     def times(self) -> int:
@@ -245,6 +255,9 @@ class Watched(Interrupted):
         return data
 
     def exchange(self, name: str, data: bytes, mark: str) -> str | None:
+        due, self._met.due = self._met.due, None
+        if due is not None:
+            due()
         out = super().exchange(name, data, mark)
         if out is not None and name == GUSTI:
             self._came(out, name, data)
@@ -269,12 +282,14 @@ def races(
     *,
     enough: Callable[[], bool] = lambda: False,
     in_turn: bool = False,
+    appoint: Callable[[Callable[[], None]], None] | None = None,
 ) -> list[int]:
     """``runs`` times a save of the person and a correction of ELA at once, **on the same file**:
     the runs in which one of the two is not in the memory at the end. ``through`` is another way of
     writing: with a look and then a rename the same races do lose (``docs/milestones/M15.4.md`` §1).
     They stop before ``runs`` when ``enough`` says so. ``in_turn``: ELA begins when the person has
-    done, and they cannot meet."""
+    done, and by chance they cannot meet. ``appoint`` is given the save of the races by
+    appointment, to do it in the middle of ELA's writing."""
     lost = []
     world = World(root, through=through)
     ela_s = world.remember("La frase di ELA.")["La frase di ELA."].id
@@ -285,19 +300,29 @@ def races(
         stdout=subprocess.PIPE,
         bufsize=0,
     )
-    assert person.stdin is not None and person.stdout is not None
+    ask = person.stdin
+    assert ask is not None and person.stdout is not None
+
+    def saves() -> None:
+        ask.write(b".")
+        _saved(person)
+
     try:
         for run in range(runs):
             if enough():
                 break
             theirs = f"La frase {run} della persona."
             ela_said = f"La frase {run} di ELA."
-            person.stdin.write(b".")
-            if in_turn:
-                _saved(person)
+            arranged = appoint is not None and run % (BY_CHANCE + 2) >= BY_CHANCE
+            if appoint is not None and arranged:
+                appoint(saves)
+            elif in_turn:
+                saves()
+            else:
+                ask.write(b".")
             time.sleep((run % 23) * 40e-6)
             world.book.correct(ela_s, ela_said, world.clock.now())
-            if not in_turn:
+            if not arranged and not in_turn:
                 _saved(person)
             for _ in range(3):
                 world.later(seconds=2)
@@ -332,7 +357,14 @@ def _raced(root: Path, most: int, *, in_turn: bool = False) -> None:
     """The proof: nothing is lost, in races known to have met. **Not** that another way of writing
     would have lost: 40 races of the one that does lost nothing 10 times out of 40."""
     met = Meetings()
-    lost = races(root, most, met.watch, enough=lambda: met.times >= ENOUGH, in_turn=in_turn)
+    lost = races(
+        root,
+        most,
+        met.watch,
+        enough=lambda: met.times >= ENOUGH,
+        in_turn=in_turn,
+        appoint=met.appoint,
+    )
     assert lost == []
     assert met.times >= ENOUGH, (
         f"ELA and the editor never met, or hardly: {met.times} times in {most} races"
@@ -412,8 +444,14 @@ def test_the_races_stop_when_it_is_enough(tmp_path: Path) -> None:
 
 
 def test_races_in_which_ela_and_the_editor_never_meet_prove_nothing(tmp_path: Path) -> None:
-    with pytest.raises(AssertionError, match="never met"):
-        _raced(tmp_path, 10, in_turn=True)
+    with pytest.raises(AssertionError, match="never met, or hardly: 0 times"):
+        _raced(tmp_path, BY_CHANCE, in_turn=True)
+
+
+def test_they_meet_by_appointment_where_chance_never_brings_them_together(tmp_path: Path) -> None:
+    """The machine on which every save left to chance is over before ELA begins: the proof has its
+    meetings all the same, and in no more races than it takes to arrange them."""
+    _raced(tmp_path, 30, in_turn=True)
 
 
 def test_the_real_folder_is_a_memory_files() -> None:
