@@ -83,6 +83,22 @@ def test_a_name_is_worth_what_it_is_worth_where_it_is_written(
     assert reds == (["test_a.py:4"] if red else [])
 
 
+def test_no_test_lets_time_pass_in_silence() -> None:
+    """The whole of ``tests/``, but the module whose texts are the cases of this rule."""
+    cases = Path(passing_time_cases.__file__)
+    root = cases.parents[1]
+    of_the_cases = cases.relative_to(root).as_posix()
+    these = [(path, one) for path, one in every(root) if path != of_the_cases]
+
+    assert {one.kind for _, one in these} >= {"sleep", "program"}, "it reads the suite"
+    wrong = [
+        f"tests/{path}:{one.line}: {one.text} — {one.wrong}" for path, one in these if one.wrong
+    ]
+    assert wrong == [], (
+        "wait for the event; or, where there is none, say why with tests.awaited.lasts"
+    )
+
+
 def test_never_is_as_long_as_the_longest_wait() -> None:
     assert NEVER == CEILING
 
