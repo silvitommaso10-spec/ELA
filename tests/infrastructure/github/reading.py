@@ -10,6 +10,7 @@ from typing import Any
 import pytest
 
 from ela.infrastructure.github import workflows
+from tests.awaited import CEILING, lasts
 
 
 async def meanwhile[Found](monkeypatch: pytest.MonkeyPatch, reads: Awaitable[Found]) -> Found:
@@ -21,7 +22,7 @@ async def meanwhile[Found](monkeypatch: pytest.MonkeyPatch, reads: Awaitable[Fou
     def held(*about: Any) -> Any:
         moved.clear()
         began.set()
-        went_on.append(moved.wait(timeout=2))
+        went_on.append(moved.wait(timeout=CEILING))
         return starts(*about)
 
     async def the_rest() -> None:
@@ -29,7 +30,9 @@ async def meanwhile[Found](monkeypatch: pytest.MonkeyPatch, reads: Awaitable[Fou
             if began.is_set():
                 began.clear()
                 moved.set()
-            await asyncio.sleep(0.001)
+            await asyncio.sleep(
+                lasts(0.001, "a turn of the loop, given back until the reading is over")
+            )
 
     monkeypatch.setattr(workflows, "_starts", held)
     rest = asyncio.ensure_future(the_rest())

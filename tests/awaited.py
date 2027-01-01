@@ -7,7 +7,7 @@ is asked for, a request that is answered —, and three things go with it:
 * :func:`first`: the event, or **what happened instead**. Every wait has a ceiling and a message,
   because a wrong product may never send its event, and a test that hangs says nothing;
 * :func:`much_later`: «and nothing happens, however long» without waiting for it — the clock of the
-  loop is the test's;
+  loop is the test's, and :func:`clock_in_hand` moves it by as much as a test needs;
 * :func:`ended`: what a test began is over before the test is, fallen or not, and what does not end
   is let go (:func:`let_go`) and named.
 
@@ -23,10 +23,20 @@ of the system instead (``test_account_window.py``).
 from __future__ import annotations
 
 import asyncio
-from collections.abc import Awaitable
+from collections.abc import Awaitable, Callable
 from typing import Any, Final
 
-__all__ = ["AN_HOUR", "CEILING", "TURNS", "ended", "first", "lasts", "let_go", "much_later"]
+__all__ = [
+    "AN_HOUR",
+    "CEILING",
+    "TURNS",
+    "clock_in_hand",
+    "ended",
+    "first",
+    "lasts",
+    "let_go",
+    "much_later",
+]
 
 CEILING: Final = 20.0
 """How long an event is waited for: a deadline for a test that is red, never a time a green one
@@ -66,6 +76,21 @@ async def first[T](
     raise AssertionError(f"this never came, within {ceiling:g} s: {what}")
 
 
+def clock_in_hand() -> Callable[[float], None]:
+    """What moves the clock of this loop on, by so many seconds: a limit that is measured on it is
+    over when the test says so, and not when the machine gets there. The real seconds go by under
+    it as ever, and it is never moved back."""
+    loop = asyncio.get_running_loop()
+    real, ahead = loop.time, 0.0
+
+    def moves_on(seconds: float) -> None:
+        nonlocal ahead
+        ahead += seconds
+
+    loop.time = lambda: real() + ahead  # type: ignore[method-assign]
+    return moves_on
+
+
 async def much_later() -> None:
     """An hour later, at each of :data:`TURNS` turns of the loop: every timer of asyncio is due, and
     so is the next one a product sets when it gives up by steps. What still waits, waits for an
@@ -73,15 +98,9 @@ async def much_later() -> None:
 
     **The clock stays ahead**: it is the loop of this test, which ends with it. A ceiling set before
     is over; the ones set after count as ever."""
-    loop = asyncio.get_running_loop()
-    real, ahead = loop.time, 0.0
-
-    def later() -> float:
-        return real() + ahead
-
-    loop.time = later  # type: ignore[method-assign]
+    moves_on = clock_in_hand()
     for _ in range(TURNS):
-        ahead += AN_HOUR
+        moves_on(AN_HOUR)
         await asyncio.sleep(0)
 
 

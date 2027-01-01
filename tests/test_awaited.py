@@ -11,7 +11,16 @@ from typing import Any
 
 import pytest
 
-from tests.awaited import AN_HOUR, TURNS, ended, first, lasts, let_go, much_later
+from tests.awaited import (
+    AN_HOUR,
+    TURNS,
+    clock_in_hand,
+    ended,
+    first,
+    lasts,
+    let_go,
+    much_later,
+)
 
 SOON = 0.01
 """A ceiling for what never comes: however slow the machine, it is over and nothing came."""
@@ -69,6 +78,20 @@ async def test_an_event_that_never_comes_is_said_by_its_name_and_leaves_nobody_w
 
     assert asyncio.all_tasks() - before == {command}, "and the command is the test's to end"
     assert await let_go(command)
+
+
+async def test_the_clock_in_hand_goes_on_by_what_it_is_told_and_no_more() -> None:
+    """A limit of an hour stands at a minute from its end, and is over when that minute is said."""
+    over, moves_on = asyncio.Event(), clock_in_hand()
+    asyncio.get_running_loop().call_later(AN_HOUR, over.set)
+
+    moves_on(AN_HOUR - 60)
+    for _ in range(3):
+        await asyncio.sleep(0)
+    assert not over.is_set()
+
+    moves_on(60)
+    await first(over.wait(), "the end of the hour")
 
 
 async def test_an_hour_later_every_time_of_the_loop_is_over_also_one_taken_by_steps() -> None:
