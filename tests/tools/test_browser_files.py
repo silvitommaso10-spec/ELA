@@ -896,6 +896,46 @@ async def test_a_file_that_has_arrived_is_kept_whatever_comes_while_its_page_clo
     assert os.listdir(folder / "ELA" / "prova") == ["scaricato.bin"]
 
 
+async def test_a_word_of_the_arrival_that_comes_once_the_time_is_over_changes_nothing(
+    tmp_path: Path,
+) -> None:
+    """M13.4g: the tool's time runs out, and the browser says that the file is whole in the same
+    breath. The step has been told to end and ends as ``browser.timeout`` — and the browser, which
+    only said what it knew, is not answered with an error."""
+    answers: list[BaseException | None] = []
+    arriving = asyncio.Event()
+
+    class SaysItLate(FakeBrowser):
+        async def downloaded_from(
+            self,
+            address: str,
+            allowed: Callable[[str], bool],
+            stop: TaskStop,
+            into: str,
+            arrived: Callable[[], None],
+        ) -> Downloaded:
+            arriving.set()
+            try:
+                await asyncio.Event().wait()
+            finally:
+                try:
+                    arrived()
+                except RuntimeError as error:
+                    answers.append(error)
+                else:
+                    answers.append(None)
+            raise AssertionError("never reached")
+
+    tool = download(SaysItLate(), root(tmp_path))
+    running = asyncio.ensure_future(tool.execute(decision(BROWSER_DOWNLOAD), DOWNLOAD, FakeStop()))
+    await first(arriving.wait(), "the download, which is arriving", running)
+    await much_later()
+
+    error = (await running).error
+    assert error is not None and error.code == TIMEOUT
+    assert answers == [None]
+
+
 @pytest.mark.parametrize("click", [None, "a#file"], ids=["the address", "a click"])
 async def test_a_step_cancelled_as_its_download_returns_leaves_no_file(
     tmp_path: Path, click: str | None
