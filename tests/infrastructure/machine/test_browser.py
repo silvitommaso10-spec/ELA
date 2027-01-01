@@ -102,7 +102,7 @@ from ela.tools.verifiers import (
     BrowserReadVerifier,
 )
 from tests import machines
-from tests.awaited import CEILING, TURNS, ended, first
+from tests.awaited import CEILING, TURNS, ended, first, let_go
 from tests.browser_leftovers import RAN_LAST, collected, left, scratch, sweep
 from tests.node.support import config as node_config
 from tests.node.support import order as node_order
@@ -313,11 +313,20 @@ def found_before(folder: Path, previous: str | None = None) -> str:
     return found
 
 
-async def settled_after(closings: set[asyncio.Task[Any]]) -> None:
-    """Give what is left of a test the loop before it is torn down, within a bound — and nothing
-    to wait for when nothing is left: an empty set is not an attempt to wait."""
-    if closings:
-        await asyncio.wait(closings, timeout=2)
+async def settled_after(closings: set[asyncio.Task[Any]], *, ceiling: float = CEILING) -> None:
+    """Give what is left of a test the loop before it is torn down, and **name what does not end**
+    within the bound (M9.12: it was two seconds, and nobody said that they were over). The task
+    that waits for ELA's stop is let go after the others: no stop comes to a test that is over."""
+    waits = {task for task in closings if _named(task) == WAITS_FOR_THE_STOP}
+    try:
+        await ended("what a test left of its browser", *(closings - waits), ceiling=ceiling)
+    finally:
+        for task in waits:
+            await let_go(task, ceiling=ceiling)
+
+
+def _named(task: asyncio.Task[Any]) -> str:
+    return getattr(task.get_coro(), "__name__", "")
 
 
 @pytest.fixture(autouse=True)
@@ -352,25 +361,30 @@ async def nothing_left_behind(monkeypatch: pytest.MonkeyPatch) -> AsyncIterator[
     mine = [pid for pid, _ in started()]
     sweep(folder, also=tuple(mine))
     others = asyncio.all_tasks() - {asyncio.current_task()}
-    closing = [
-        task
-        for task in others
-        if getattr(task.get_coro(), "__name__", "") in CLOSINGS_OF_THE_ADAPTER
-    ]
+    closing = [task for task in others if _named(task) in CLOSINGS_OF_THE_ADAPTER]
+    unsettled = ""
     if mine or closing:
         # Only after a test that failed: either it left a process, killed above, or it returned
         # while a closing of the adapter's was still in flight — its processes dead already. The
         # calls that were in flight fail on a closed pipe: they are given the loop before it is
-        # torn down, and what waits for ever — the task the stop wakes — is what the bound is for.
-        await settled_after(others)
+        # torn down.
+        try:
+            await settled_after(others)
+        except AssertionError as named:
+            unsettled = str(named)
     still = left(folder)
     shutil.rmtree(folder, ignore_errors=True)
     whole = "; ".join(f"{pid}: {command_line(pid)}" for pid in still.processes)
-    assert not still, f"a test of the real browser left something on this machine: {still} {whole}"
+    assert not still, (
+        f"a test of the real browser left something on this machine: {still} {whole} {unsettled}"
+    )
+    assert not unsettled, unsettled
 
 
 CLOSINGS_OF_THE_ADAPTER = frozenset({"_shut", "_dropped", "_stopped_once_started", "_limited"})
 """The coroutines of the adapter that hold a call of Playwright's while they close something."""
+WAITS_FOR_THE_STOP = "_close_all_on_stop"
+"""The one that waits for ELA's stop, for as long as the browser is there."""
 
 
 @pytest.fixture
