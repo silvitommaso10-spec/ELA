@@ -10,6 +10,7 @@ into the audit (§57).
 from __future__ import annotations
 
 import asyncio
+from typing import Any
 
 import pytest
 
@@ -27,6 +28,7 @@ from ela.tools.verifiers import (
     BrowserReadVerifier,
 )
 from ela.tools.verify import VERIFICATION_ARGUMENTS_INVALID, Verifier
+from tests.awaited import clock_in_hand, first
 from tests.tools.test_verifiers import succeeded
 
 
@@ -265,6 +267,76 @@ async def test_a_look_that_never_answers_is_bounded_and_is_a_doubt(which: str) -
         with pytest.raises(TimeoutError):
             await verifier.verify(conditions, arguments, output)
     assert not guard.expired()
+
+
+GRACE = 30.0
+"""What the looks below may take beyond their wait: none takes it, the clock is moved past it."""
+
+
+class ClosingLate(FakeBrowser):
+    """A browser whose look has answered, and whose page closes only when the test says: what the
+    adapter does with a driver that answers no more, until the limit of the closing."""
+
+    def __init__(self, page: FakePage | None = None) -> None:
+        super().__init__(page)
+        self.closing = asyncio.Event()
+        self.closed = asyncio.Event()
+
+    async def glance(
+        self, page: str, *, selector: str | None, expect: str | None, seconds: float, **told: Any
+    ) -> Glanced:
+        glanced = await super().glance(
+            page, selector=selector, expect=expect, seconds=seconds, **told
+        )
+        self.closing.set()
+        await self.closed.wait()
+        return glanced
+
+
+def looking(browser: FakeBrowser, which: str, page: str) -> asyncio.Future[Any]:
+    """The look of one of the two verifiers, under way: what the page shows is not what it wants."""
+    if which == "read":
+        read = BrowserReadVerifier(browser, 0.0, grace=GRACE)
+        output = result(BROWSER_READ, {"text": "un altro testo", "page": page})
+        return asyncio.ensure_future(read.verify([BROWSER_TEXT_MATCHES], {}, output))
+    act = BrowserActVerifier(browser, 0.0, grace=GRACE)
+    output = result(BROWSER_ACT, {"gestures": 1, "page": page})
+    return asyncio.ensure_future(
+        act.verify([BROWSER_EXPECT_VISIBLE], {"expect_text": "Grazie"}, output)
+    )
+
+
+@pytest.mark.parametrize(
+    ("which", "code"), [("read", BROWSER_TEXT_MISMATCH), ("act", BROWSER_EXPECT_MISSING)]
+)
+async def test_a_look_that_has_answered_is_not_lost_while_its_page_closes(
+    which: str, code: str
+) -> None:
+    """M13.4g: the deadline covers the wait and the reading. The closing has a limit of its own
+    (ADR 0072), and until then the deadline ran out first — and threw away the reason."""
+    browser = ClosingLate(FakePage(texts={None: "la pagina"}, shown=False))
+    look = looking(browser, which, await opened(browser))
+    await first(browser.closing.wait(), "the look has answered, and its page closes", look)
+
+    clock_in_hand()(GRACE)
+    await asyncio.sleep(0)
+    browser.closed.set()
+
+    (failure,) = await look
+    assert failure.code == code
+
+
+async def test_a_cancellation_from_outside_while_the_page_closes_is_a_cancellation() -> None:
+    """A run that is cancelled is cancelled, whatever the look had answered: nobody is waiting for
+    its verdict any more."""
+    browser = ClosingLate(FakePage(shown=False))
+    look = looking(browser, "act", await opened(browser))
+    await first(browser.closing.wait(), "the look has answered, and its page closes", look)
+
+    look.cancel()
+
+    with pytest.raises(asyncio.CancelledError):
+        await look
 
 
 def test_they_read_the_machine_and_say_what_they_can_report() -> None:

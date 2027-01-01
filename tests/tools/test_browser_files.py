@@ -847,6 +847,31 @@ async def test_a_download_that_ends_while_the_stop_is_heard_is_a_download_that_e
     assert await waiting == Downloaded("ended")
 
 
+@pytest.mark.parametrize("click", [None, "a#file"], ids=["the address", "a click"])
+async def test_a_step_cancelled_as_its_download_returns_leaves_no_file(
+    tmp_path: Path, click: str | None
+) -> None:
+    """M13.4g (answer 183): the browser has answered, and in the same turn the step is cancelled
+    from outside. Nobody takes that answer, **and the file it names goes**: until then it stayed
+    in the folder, whole, under a name of the browser's."""
+    folder = root(tmp_path)
+    browser = FakeBrowser(FakePage(download=BYTES))
+    reached, released = browser.stall("downloaded_from" if click is None else "download")
+    arguments = DOWNLOAD if click is None else with_(DOWNLOAD, path="/links", click=click)
+    running = asyncio.ensure_future(
+        download(browser, folder).execute(decision(BROWSER_DOWNLOAD), arguments, FakeStop())
+    )
+    await reached.wait()
+
+    released.set()
+    running.cancel()
+    await asyncio.wait({running})
+
+    assert running.cancelled()
+    assert browser.downloads, "the browser had written its file"
+    assert os.listdir(folder / "ELA" / "prova") == []
+
+
 async def test_a_click_awaited_when_the_task_stops_clicks_nothing(tmp_path: Path) -> None:
     folder = root(tmp_path)
     browser = FakeBrowser(FakePage(download=BYTES))
