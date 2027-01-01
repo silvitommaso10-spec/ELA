@@ -57,6 +57,12 @@ def test_its_rules_bring_them_to_the_ones_of_today() -> None:
         assert f"`{name}`" in adr_text(), name
 
 
+def test_its_port_brings_them_to_the_ones_of_today() -> None:
+    from tests.contracts.protocols import port_protocols
+
+    assert "**quarantaquattro**" in conseguenze() and len(tuple(port_protocols())) == 44
+
+
 def test_what_makes_a_capability_ela_s_own_is_what_the_catalogue_refuses() -> None:
     """§2 lists the ways out of a plan's arguments; each is a field of the specification."""
     from ela.domain import CapabilitySpec

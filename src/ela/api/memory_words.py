@@ -115,6 +115,7 @@ STANDS: Final = MappingProxyType(
         Standing.NEWER: "Questa memoria è di un'ELA più nuova",
         Standing.STUCK: "ELA non riesce ad aprire la memoria adesso",
         Standing.BROKEN: "ELA ha un errore suo, e non riesce ad aprire la memoria",
+        Standing.CLOSED: "ELA si sta chiudendo",
     }
 )
 """The title of the page, for what there is."""
@@ -183,6 +184,13 @@ def counts(found: MemoryOut) -> tuple[tuple[str, str], ...]:
         )
     if found.elsewhere:
         said.append(("In un file che ELA non legge", str(len(found.elsewhere))))
+    learning = (
+        ("Cose che hai detto, da cui deve ancora imparare", found.waiting),
+        ("Cose che hai detto e non ha imparato, da quando è partita", found.lost),
+        ("Cose che hai detto, buttate via con un «dimentica»", found.thrown),
+        ("Ricordi che non ha scritto: avevano la forma di un segreto", found.kept_out),
+    )
+    said += [(what, str(many)) for what, many in learning if many]
     return tuple(said)
 
 

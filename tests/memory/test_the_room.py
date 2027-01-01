@@ -19,7 +19,12 @@ from ela.infrastructure.machine import DiskMemoryFiles
 from ela.infrastructure.machine.fences.looks import has_a_key
 from ela.memory import OUT_FOR, WAIT, MemoryRefused, MemoryRoom, Refusal, Standing
 from ela.ports import FileStamp, MemoryFiles
-from ela.testing.fakes import FakeClock, FakeIdGenerator, FakeMemoryIdentity
+from ela.testing.fakes import (
+    FakeClock,
+    FakeIdGenerator,
+    FakeMemoryIdentity,
+    FakeMemoryYesStore,
+)
 from tests.awaited import ended, first, much_later
 from tests.memory.support import GUSTI, NOON
 
@@ -88,6 +93,7 @@ class House:
             self.folder,
             self.files,
             self.identity,
+            FakeMemoryYesStore(),
             clock=self.clock,
             ids=FakeIdGenerator(),
             has_a_key=has_a_key,
@@ -151,6 +157,7 @@ def _again(house: House) -> MemoryRoom:
         house.folder,
         house.files,
         house.identity,
+        FakeMemoryYesStore(),
         clock=house.clock,
         ids=FakeIdGenerator(),
         has_a_key=has_a_key,
@@ -572,8 +579,8 @@ async def test_a_stop_waits_a_second_and_leaves_nobody_awake(
     assert house.out() == []
     monkeypatch.undo()
     house.write("Ama il mare.")
-    assert await house.total() == 2
-    assert house.out()
+    assert await house.room.overview() is None
+    assert house.out() == []
     assert _keepers() == []
 
 

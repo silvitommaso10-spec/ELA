@@ -79,8 +79,8 @@ def test_ports_are_exactly_the_twenty_five_required() -> None:
     ``ModelGateway``, ``Gestures`` and ``AgentSession`` from M14.3 (ADR 0060), ``Vault`` and
     ``AccountBrowser`` from M13.9 (ADR 0063), and ``TaskPages`` from M13.10 (ADR 0065 §3), and
     ``ProjectSession`` and ``QuestionStore`` from M14.7 (ADR 0083), and ``MemoryFiles`` and
-    ``MemoryIdentity`` from M15.4 (ADR 0087): a port is added with an ADR and a row here, never by
-    accident."""
+    ``MemoryIdentity`` from M15.4 (ADR 0087), and ``MemoryYesStore`` from its block 2A (ADR 0088):
+    a port is added with an ADR and a row here, never by accident."""
     assert {port.__name__ for port in PORTS} == REQUIRED_PORTS
     assert set(IMPLEMENTATIONS) == set(PORTS)
 

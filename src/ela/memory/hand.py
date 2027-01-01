@@ -60,6 +60,8 @@ __all__ = [
     "Absent",
     "Correction",
     "Item",
+    "Lesson",
+    "Newborn",
     "Page",
     "Place",
     "Settled",
@@ -91,6 +93,8 @@ FIXED: Final[Mapping[str, str]] = {
 ROLES: Final[Mapping[str, str]] = {**FIXED, "altro.md": "Altro"}
 """The topics that are ELA's own. The last is not there at a birth: it appears the first time a
 memory belongs to none of the others (ADR 0088 §8)."""
+MOST_ALWAYS: Final = 8
+"""How many ELA marks by itself as always before it. The person can mark as many as they like."""
 MOST_AT_ONCE: Final = 3
 """More blocks than these taken away together may be a mistake: ELA asks. A choice, not a measure,
 and so is half of a file — **from two blocks**: one alone is a gesture, also where it was the only
@@ -172,6 +176,25 @@ class Correction:
 
     was: Memory | None
     now: Memory
+
+
+@dataclass(frozen=True, slots=True)
+class Newborn:
+    """A memory ELA has learned, and the topic of its own it goes in, by the name its file was born
+    with."""
+
+    role: str
+    memory: Memory
+
+
+@dataclass(frozen=True, slots=True)
+class Lesson:
+    """What ELA has learned from one thing that was said."""
+
+    source: str
+    born: tuple[Newborn, ...]
+    kept_out: int
+    """How many more there were, with the form of a secret."""
 
 
 @dataclass(frozen=True, slots=True)
@@ -389,6 +412,7 @@ def settle(
     writes: bool,
     change: Mapping[str, Correction],
     back: Collection[str],
+    lesson: Lesson | None,
     occupied: Collection[str],
 ) -> Settled:
     """What to write, given what ELA knew and what there is.
@@ -397,7 +421,8 @@ def settle(
     still has in its process of what its state says, ``seen`` the ones it has read since, which it
     may not have been able to write, and ``leaves`` the files, by topic, as it last read them.
     ``gone`` is what it knew of the ones forgotten since it opened the memory: prints, and no word.
-    ``change`` and ``back`` are what the person asked for now: these phrases, and these blocks back.
+    ``change`` and ``back`` are what the person asked for now: these phrases, and these blocks back;
+    ``lesson`` what ELA has learned.
     ``occupied`` are names a new file cannot have, taken by something that is not a file.
     """
     return _Settling(
@@ -413,6 +438,7 @@ def settle(
         writes,
         change,
         frozenset(back),
+        lesson,
         frozenset(map(_place, occupied)),
     ).run(pages)
 
@@ -544,6 +570,7 @@ class _Settling:
     writes: bool
     change: Mapping[str, Correction]
     back: frozenset[str]
+    lesson: Lesson | None
     occupied: frozenset[str]
     sheets: dict[str, _Sheet] = field(default_factory=dict)
     """By topic."""
@@ -570,8 +597,10 @@ class _Settling:
         for slot, before in newborn:
             self._is_born(slot, before)
         self._corrections()
+        self._learns()
         self._over()
         self._unseen()
+        self._without_their_quotes()
         return self._settled()
 
     # The files, and which topic each is ----------------------------------------------------------
@@ -892,15 +921,77 @@ class _Settling:
         if before is not None:
             told = self._rephrased(told, before)
         slot.memory = Memory.of(identifier, entry.phrase, told, entry.use or Use())
+        self._is_new(identifier, slot, slot.sheet.had)
+
+    def _is_new(self, identifier: str, slot: _Slot, since: int) -> None:
+        """Its prints are written when everything is settled."""
         self.owned[identifier] = slot
         self.known[identifier] = Known(
             topic=slot.sheet.topic,
-            since=slot.sheet.had,
+            since=since,
             key=self.ids.new_uuid().hex,
             phrase="",
             told="",
             born=self.today,
         )
+
+    # What ELA has learned ------------------------------------------------------------------------
+
+    def _learns(self) -> None:
+        """Each at the end of the file of its topic, or of the last of ELA's own where that one
+        cannot be read. **One that is there already was written by a round that was cut**: it is
+        the same memory, and has the words its file says."""
+        if self.lesson is None or not self.writes:
+            return
+        in_use = [one.memory for one in self.owned.values() if not one.sheet.archived]
+        always = sum(one.use.always for one in in_use if one is not None)
+        for one in self.lesson.born:
+            memory = one.memory
+            slot = self.owned.get(memory.id)
+            if slot is None:
+                sheet = self._sheet_of(one.role) or self._sheet_of([*ROLES][-1])
+                if sheet is None:
+                    continue
+                if memory.use.always and always >= MOST_ALWAYS:
+                    memory = replace(memory, use=replace(memory.use, always=False))
+                always += memory.use.always
+                slot = sheet.add(memory)
+                self._is_new(memory.id, slot, sheet.next)
+            slot.by_gesture = True
+            self.known[memory.id] = replace(self.known[memory.id], source=self.lesson.source)
+
+    def _sheet_of(self, role: str) -> _Sheet | None:
+        """The file of one of ELA's own topics, whatever it is called now; a new one where there is
+        none. ``None`` where it is there and ELA cannot read it."""
+        topic = next((one for one, its in self.state.topics.items() if its.role == role), None)
+        sheet = self.sheets.get(topic or "") or next(
+            (one for one in self.sheets.values() if one.file == role), None
+        )
+        if sheet is not None:
+            return None if sheet.blind else sheet
+        if topic is not None:
+            sheet = self._file_again(topic)
+            sheet.parts = []  # the notes that were in it went away with it
+            return sheet
+        taken = {*self.sheets, *self.state.topics}
+        topic = new_id(self.ids, taken.__contains__, TOPIC_ID)
+        file = f"{_NEUTRAL}{topic}.md" if self._is_taken(role) else role
+        self.sheets[topic] = _Sheet(file, topic, ROLES[role], [], None, 0, 0, "\n")
+        return self.sheets[topic]
+
+    def _is_taken(self, file: str) -> bool:
+        return _place(file) in {_place(one) for one in self._files()} | self.occupied
+
+    def _without_their_quotes(self) -> None:
+        """Where the quote was taken away it is taken away again, whoever brought it back: also from
+        a block that has the id and is not the one ELA uses, or that is another memory now."""
+        for slot in self._slots():
+            identifier = slot.entry.id if slot.entry and slot.entry.id else None
+            identifier = identifier or (slot.memory.id if slot.memory else "")
+            known = self.state.known.get(identifier)
+            memory = slot.memory or (slot.entry.memory if slot.entry else None)
+            if known is not None and known.unquoted and memory is not None and memory.quote:
+                slot.memory = replace(memory, quote=None)
 
     # What the person asks, and what the day brings -----------------------------------------------
 
@@ -1007,7 +1098,7 @@ class _Settling:
         known = self.state.topics[topic]
         page = self.leaves.get(topic, Page(known.file, "", (), frozenset()))
         sheet = self._sheet(page, topic)
-        if _place(known.file) in {_place(one) for one in self._files()} | self.occupied:
+        if self._is_taken(known.file):
             sheet.file = str(PurePosixPath(known.file).with_name(f"{_NEUTRAL}{topic}.md"))
         else:
             sheet.file = known.file
@@ -1063,7 +1154,13 @@ class _Settling:
         gone = {one.topic for one in self.known.values()} - set(topics)
         topics |= {one: self.state.topics[one] for one in gone if one in self.state.topics}
         topics = self._with_roles(topics)
-        state = replace(self.state, known=self.known, topics=topics, missing=self.missing)
+        state = replace(
+            self.state,
+            known=self.known,
+            topics=topics,
+            missing=self.missing,
+            kept_out=self.state.kept_out + (self.lesson.kept_out if self.lesson else 0),
+        )
         return Settled(
             writes=tuple(writes),
             state=state if self.writes else self.state,

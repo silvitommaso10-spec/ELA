@@ -127,6 +127,11 @@ class Known:
     left: Mapping[str, int] = field(default_factory=dict)
     """The topics it was moved out of, and the version from which each is without it: an editor of
     before has a block nobody has put there now."""
+    source: str | None = None
+    """The id of what was said it was learned from: of nobody, for one the person wrote."""
+    unquoted: bool = False
+    """Whether a «dimentica» of another took its quote away. **It stays**: an editor left open, a
+    block that is put back or a line that is put right months later would bring it again."""
 
     def had(self, phrase: str) -> bool:
         """Whether ``phrase`` is its last one, or one of before."""
@@ -151,6 +156,8 @@ class State:
     known: Mapping[str, Known] = field(default_factory=dict)
     topics: Mapping[str, Topic] = field(default_factory=dict)
     missing: Mapping[str, Missing] = field(default_factory=dict)
+    kept_out: int = 0
+    """How many memories ELA would have learned had the form of a secret. A number, and no word."""
 
     @property
     def data(self) -> bytes:
@@ -172,6 +179,8 @@ class State:
                     "read": known.read,
                     "lost": known.lost,
                     "left": dict(sorted(known.left.items())),
+                    "source": known.source,
+                    "unquoted": known.unquoted,
                 }
                 for one, known in sorted(self.known.items())
             },
@@ -188,6 +197,7 @@ class State:
                 one: {"since": missing.since.isoformat(), "asks": missing.asks}
                 for one, missing in sorted(self.missing.items())
             },
+            "kept_out": self.kept_out,
         }
         return (json.dumps(written, ensure_ascii=False, indent=1) + "\n").encode()
 
@@ -202,7 +212,7 @@ class State:
             return cls(
                 ela=read.text("ela"),
                 forgotten=frozenset(read.texts("forgotten")),
-                known={one: _known(known) for one, known in read.fields("known")},
+                known={one: _known(known, written) for one, known in read.fields("known")},
                 topics={one: _topic(topic, written) for one, topic in read.fields("topics")},
                 missing={
                     one: Missing(
@@ -210,6 +220,7 @@ class State:
                     )
                     for one, missing in read.fields("missing")
                 },
+                kept_out=read.number("kept_out") if written > 1 else 0,
             )
         except (ValueError, KeyError, TypeError, RecursionError) as wrong:
             raise StateUnreadable from wrong
@@ -224,7 +235,7 @@ def _topic(read: _Fields, written: int) -> Topic:
     )
 
 
-def _known(read: _Fields) -> Known:
+def _known(read: _Fields, written: int) -> Known:
     return Known(
         topic=read.text("topic"),
         since=read.number("since"),
@@ -238,6 +249,8 @@ def _known(read: _Fields) -> Known:
         read=read.flag("read"),
         lost=read.text_or_none("lost"),
         left={one: _is(int, version) for one, version in _is(dict, read["left"]).items()},
+        source=read.text_or_none("source") if written > 1 else None,
+        unquoted=written > 1 and read.flag("unquoted"),
     )
 
 

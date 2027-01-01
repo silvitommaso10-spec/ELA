@@ -11,6 +11,7 @@ It is synchronous, and of one thread at a time: :class:`~ela.memory.room.MemoryR
 from __future__ import annotations
 
 import re
+import unicodedata
 from collections import Counter
 from collections.abc import Callable, Collection, Iterator, Mapping, Sequence
 from dataclasses import dataclass, field, replace
@@ -25,6 +26,8 @@ from ela.memory.hand import (
     Absent,
     Correction,
     Item,
+    Lesson,
+    Newborn,
     Page,
     Place,
     Settled,
@@ -40,9 +43,12 @@ from ela.memory.hand import (
     said_of,
     settle,
 )
-from ela.memory.index import Index
+from ela.memory.index import Index, terms
+from ela.memory.learning import Answer, Fell, read_answer
 from ela.memory.model import OUT_FOR, Memory, MemoryRefused, Refusal, Told, Use
+from ela.memory.sources import Said, Sources
 from ela.memory.state import (
+    MEMORY_ID,
     STATE,
     TOPIC_ID,
     Known,
@@ -57,7 +63,7 @@ from ela.memory.state import (
 from ela.memory.written import Entry, Strange, block, first_line, is_a_phrase
 from ela.ports import MOST_READ, FileStamp, IdGenerator, MemoryFiles
 
-__all__ = ["Book", "Forgotten", "Found", "Held", "One", "Overview", "born", "seen_of"]
+__all__ = ["Book", "Forgotten", "Found", "Held", "Learnt", "One", "Overview", "born", "seen_of"]
 
 FRESH_FOR: Final = timedelta(days=7)
 MOST_FOUND: Final = 20
@@ -66,6 +72,7 @@ MOST_ALIKE: Final = 8
 the archive's. What is left out is counted."""
 _TRIES: Final = 50
 """How many times a look starts again because somebody was writing: more, and it is not a race."""
+_A_WORD: Final = re.compile(r"\w+")
 _CAME_OUT: Final = ".uscito."
 _GOING_IN: Final = ".nuovo."
 _INSIDE: Final = re.compile(r"\.nuovo\.[0-9]+\..+", re.DOTALL)
@@ -122,6 +129,14 @@ class Overview:
     elsewhere: tuple[Place, ...]
     refuses: Refusal | None
     """Why ELA does not write in the files now, where it does not."""
+    waiting: int = 0
+    """How many things the person said ELA has still to learn from."""
+    lost: int = 0
+    """How many taught it nothing, since the memory was opened, because something went wrong."""
+    thrown: int = 0
+    """How many a «dimentica» threw away, since then."""
+    kept_out: int = 0
+    """How many memories it would have learned had the form of a secret, since it was born."""
 
     @property
     def writes(self) -> bool:
@@ -161,10 +176,22 @@ class One:
 
 @dataclass(frozen=True, slots=True)
 class Forgotten:
-    """What a «dimentica» did not reach: the files that still have the block, and that ELA does not
-    read."""
+    """What a «dimentica» did not reach — the files that still have the block, and that ELA does not
+    read —, and what it took with it: how many things the person had said that ELA was still to
+    learn from."""
 
     left_in: tuple[str, ...]
+    thrown: int = 0
+
+
+@dataclass(frozen=True, slots=True)
+class Learnt:
+    """What came of one thing that was said: ids, codes and numbers."""
+
+    born: tuple[str, ...]
+    fallen: tuple[Fell, ...]
+    unlisted: int
+    """How many were said to fill something that is not one of the things their topic has."""
 
 
 @dataclass(slots=True)
@@ -191,6 +218,11 @@ class Held:
     outs: dict[str, Out] = field(default_factory=dict)
     removed: dict[str, Out] = field(default_factory=dict)
     """The ones that are not there any more: an editor may save there again, and make one."""
+    sources: Sources = field(default_factory=Sources)
+
+
+def _one_in_the_other(quote: str, others: Collection[str]) -> bool:
+    return bool(quote) and any(quote in one or one in quote for one in others)
 
 
 def seen_of(memory: Memory) -> str:
@@ -309,6 +341,10 @@ class Book:
             absent=settled.absent,
             elsewhere=settled.elsewhere,
             refuses=Refusal.FOLDER_GONE if self._gone else self._refuses,
+            waiting=len(self._held.sources.waiting),
+            lost=self._held.sources.lost,
+            thrown=self._held.sources.thrown,
+            kept_out=self._held.state.kept_out,
         )
 
     def topic(self, identifier: str, now: datetime) -> tuple[TopicSeen, tuple[Item, ...]]:
@@ -381,6 +417,7 @@ class Book:
         """**The id first, and on the disk**: from there no reading gives it back, and whatever
         happens next, every look takes away a block that has it. ``missing``: only the ones whose
         block is not there, because one that came back is not missing."""
+        thrown = self._held.sources.thrown
         self._ask_the_disk()
         self.look(now)
         self._can_write()
@@ -397,7 +434,7 @@ class Book:
         held = self._held
         there = {**held.others, **{file: page.ids for file, page in held.pages.items()}}
         left = (said_of(file) for file, of in there.items() if of and of & {*ids})
-        return Forgotten(tuple(sorted(left)))
+        return Forgotten(tuple(sorted(left)), held.sources.thrown - thrown)
 
     def put_back(self, ids: Collection[str], now: datetime) -> None:
         """The blocks that are missing, where they were."""
@@ -415,6 +452,65 @@ class Book:
             self._ask_the_disk()
         self._can_write()
         self._settle(now, back=ids)
+
+    # Learning ------------------------------------------------------------------------------------
+
+    def hears(self, text: str, now: datetime) -> str:
+        """Keep what the person said until ELA has learned from it; who it is from now on is an id.
+        Not where what comes of it could not be written."""
+        self._ask_the_disk()
+        self.look(now)
+        self._can_write()
+        said = Said(str(self._ids.new_uuid()), text, _day_of(now))
+        self._held.sources.arrives(said)
+        return said.id
+
+    def said(self, source: str, now: datetime) -> Said:
+        """The words behind an id, **after a look at the files**: the person may have taken
+        something away, and then there are none."""
+        self.look(now)
+        return self._held.sources.one(source)
+
+    def learn(self, source: str, output: str, finish: str | None, now: datetime) -> Learnt | None:
+        """What a model answered of a source becomes memories, all at once; ``None`` when nobody can
+        read it. From here the source is spent, whatever happens: it was sent, and it is not sent
+        again."""
+        self._ask_the_disk()
+        self.look(now)
+        said, sources = self._held.sources.one(source), self._held.sources
+        try:
+            self._can_write()
+            answer = read_answer(
+                output, finish, said=said.text, day=said.day, has_a_key=self._has_a_key
+            )
+            found = None if answer is None else self._are_born(source, answer, now)
+            if found is not None:
+                sources.is_learned(source)
+            return found
+        finally:
+            sources.loses(source)
+
+    def _are_born(self, source: str, answer: Answer, now: datetime) -> Learnt:
+        """**If the person took something away while ELA was writing, none of these is born**: what
+        was written already is forgotten at once, like anything else."""
+        held = self._held
+        taken = {*held.state.known, *held.state.forgotten}
+        taken.update(*(page.ids or () for page in held.pages.values()))
+        taken.update(*(ids or () for ids in held.others.values()))
+        newborn = []
+        for one in answer.born:
+            identifier = new_id(self._ids, taken.__contains__, MEMORY_ID)
+            taken.add(identifier)
+            newborn.append(Newborn(one.role, one.memory(identifier)))
+        self._settle(now, lesson=Lesson(source, tuple(newborn), answer.fallen.count(Fell.SECRET)))
+        ids = [one.memory.id for one in newborn if one.memory.id in held.state.known]
+        if source not in held.sources.waiting:
+            self._forget(ids)
+            self.look(now)
+            raise MemoryRefused(Refusal.NOT_WAITING)
+        nowhere = (Fell.PLACE,) * (len(newborn) - len(ids))
+        unlisted = sum(one.unlisted for one in answer.born)
+        return Learnt(tuple(ids), (*answer.fallen, *nowhere), unlisted)
 
     def _ask_the_disk(self) -> None:
         """A disk that could not exchange two files may only have been full: who looks at the memory
@@ -483,6 +579,7 @@ class Book:
         change: Mapping[str, Correction] | None = None,
         back: Collection[str] = (),
         late: Page | None = None,
+        lesson: Lesson | None = None,
     ) -> bool:
         """``late`` is a save that came after ELA had written, read in the place of the file that is
         there: the two become one in the bytes that are written, and a fall finds the one or the
@@ -493,7 +590,7 @@ class Book:
             if not self._read():
                 self._without_a_folder()
                 return False
-            nothing = not (change or back or late or _due(self._settled, now))
+            nothing = not (change or back or late or lesson or _due(self._settled, now))
             if self._still and self._day == today and nothing:
                 return True
             held = self._held
@@ -512,13 +609,19 @@ class Book:
                 writes=self._writes,
                 change=change or {},
                 back=back,
+                lesson=lesson,
                 occupied=occupied,
             )
             self._still = False
+            if self._one_left(plan, today):
+                held.sources.are_thrown()
+            if lesson is not None and lesson.source not in held.sources.waiting:
+                lesson = None
+                continue
             if plan.writes or plan.state != held.state:
                 if self._written(plan, now, occupied, late=late is not None):
                     self._remember(plan)  # what it says next may be an old save, over this one
-                    change, back, late = None, (), None
+                    change, back, late, lesson = None, (), None, None
                 elif late is not None:
                     return False
                 continue
@@ -529,6 +632,18 @@ class Book:
             self._still, self._day = True, today
             return True
         raise MemoryRefused(Refusal.BUSY)
+
+    def _one_left(self, plan: Settled, today: date) -> bool:
+        """Whether a memory that was in use is not any more, **for whatever reason but its time**:
+        the hand of the person in a file counts at once, without the ten minutes. Who only moves a
+        block loses the sources for nothing, and that is the right mistake of the two."""
+        now = {one.memory.id: one for one in plan.items}
+        for before in self.in_use():
+            there = now.get(before.memory.id, before)
+            in_use = before.memory.id in now and not there.archived
+            if not in_use and not there.memory.is_over(today):
+                return True
+        return False
 
     def _read(self) -> bool:
         """Read what changed since the last look, and nothing else; ``False`` with no folder."""
@@ -599,6 +714,7 @@ class Book:
         held = self._held
         if self._gone:
             return
+        held.sources.are_thrown()
         self._gone, self._still, self._taken_up = True, False, False
         held.pages, held.others, held.stamps, held.outs = {}, {}, {}, {}
         absent = tuple(
@@ -706,30 +822,64 @@ class Book:
                 self._taken_up = False
 
     def _forget(self, ids: Collection[str]) -> None:
+        """The one place where an id is marked as forgotten. **The sources go first**, before
+        anything is written: also if the disk then says no. And the ones that came from the same
+        words lose their quote, by the same writing."""
         held = self._held
         gone = set(ids)
+        if gone:
+            held.sources.are_thrown()
         state = held.state
+        quoting = self._quoting(gone)
         held.gone |= {one: known for one, known in state.known.items() if one in gone}
         self._write_state(
             replace(
                 state,
                 forgotten=state.forgotten | gone,
-                known={one: known for one, known in state.known.items() if one not in gone},
+                known={
+                    one: replace(known, unquoted=True) if one in quoting else known
+                    for one, known in state.known.items()
+                    if one not in gone
+                },
                 missing={one: left for one, left in state.missing.items() if one not in gone},
             )
         )
-        for one in ids:
+        for one in gone:
             held.last.pop(one, None)
             held.seen.pop(one, None)
+        for words in (held.last, held.seen):
+            words.update({one: replace(words[one], quote=None) for one in quoting & words.keys()})
         for topic, page in held.leaves.items():
             kept = tuple(
                 Entry("", one.line, "", id=one.id)  # its place, for what is around it
-                if isinstance(one, Entry) and one.id in gone
+                if isinstance(one, Entry) and one.id in gone | quoting
                 else one
                 for one in page.parts or ()
             )
             held.leaves[topic] = replace(page, parts=kept)
         self._still = False
+
+    def _quoting(self, gone: Collection[str]) -> frozenset[str]:
+        """Who has the words these had: the ones learned from the same source, and the ones whose
+        quote is in theirs or has it inside."""
+        known = self._held.state.known
+        sources = {known[one].source for one in gone if one in known} - {None}
+        quotes = {quote for one in gone if (quote := self._quote_of(one))}
+        return frozenset(
+            one
+            for one, its in known.items()
+            if one not in gone
+            and (its.source in sources or _one_in_the_other(self._quote_of(one), quotes))
+        )
+
+    def _quote_of(self, identifier: str) -> str:
+        """Its words one after the other, with a space at each end; nothing, when they say
+        nothing."""
+        memory = self._held.seen.get(identifier) or self._held.last.get(identifier)
+        quote = memory.quote if memory is not None else None
+        if quote is None or not terms(quote):
+            return ""
+        return f" {' '.join(_A_WORD.findall(unicodedata.normalize('NFC', quote).casefold()))} "
 
     # What came out -------------------------------------------------------------------------------
 

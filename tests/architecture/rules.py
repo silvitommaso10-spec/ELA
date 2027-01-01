@@ -1231,6 +1231,8 @@ MEMORY_PORTS = frozenset(
         "MOST_READ",
         "MemoryFiles",
         "MemoryIdentity",
+        "MemoryYes",
+        "MemoryYesStore",
     )
 )
 MEMORY_WRITER = Path(MEMORY_DIR) / "book.py"
@@ -1241,6 +1243,7 @@ MEMORY_MAKERS = frozenset(
         Path("composition") / "root.py",
         Path("infrastructure") / "machine" / "__init__.py",
         Path(MEMORY_DIR) / "__init__.py",
+        Path(MEMORY_DIR) / "room.py",  # where it is, with what it gives to who learns (ADR 0088 §7)
     }
 )
 KEEPERS_OF_WORDS = frozenset(

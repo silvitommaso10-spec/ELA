@@ -386,7 +386,10 @@ def test_what_is_before_such_a_point_is_shown_as_before_any() -> None:
     assert isinstance(point, Entry) and (point.phrase, point.line) == ("Una frase.", 2)
 
 
-@pytest.mark.parametrize("under", [f"{SAID}{FOUND}", SAID, f"{SAID}  trovalo con: cena\n"])
+@pytest.mark.parametrize(
+    "under",
+    [f"{SAID}{FOUND}", SAID, f"{SAID}  trovalo con: cena\n", f"  boh\n{SAID}{FOUND}"],
+)
 def test_the_lines_of_ela_do_not_pass_to_a_dash_without_its_space(under: str) -> None:
     """A phrase an editor broke before a dash, and that ELA has not the print of: whose the lines
     are nobody can say, and the block is shown as it is."""

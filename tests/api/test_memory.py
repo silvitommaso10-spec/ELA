@@ -27,6 +27,7 @@ from ela.api.schemas import MemoryOut
 from ela.composition import Ela, Settings, build
 from ela.infrastructure.machine import DiskMemoryFiles
 from ela.memory import WAIT, Standing
+from ela.memory.the_yes import TEXT, mark_of
 from ela.testing.fakes import FakeClock, FakePower
 from tests.api.support import AUTHORIZED
 from tests.api.test_companion import DECLARED as ON_THE_PHONE
@@ -915,3 +916,32 @@ async def test_the_words_of_a_memory_are_inert(kept: Kept) -> None:
     for one in (page, found):
         assert "<script" not in one.text
         assert "&lt;script&gt;" in one.text
+
+
+async def test_what_waits_to_be_learned_is_said_in_numbers(kept: Kept) -> None:
+    """**No word of it**, and how many of them a «dimentica» threw away is said by who did it, too
+    (ADR 0088 §9)."""
+    await kept.begun("Ama il mare.")
+    memory = kept.ela.memory
+    await memory.say_yes(mark_of(TEXT), "mac")
+    lost = await memory.learning.hears("Una prova di passaggio.")
+    await memory.learning.loses(lost)
+    for one in ("Il martedì ho ceramica.", "Domani piove."):
+        await memory.learning.hears(one)
+    async with kept.browser() as browser, kept.core() as core:
+        answered = await core.get("/memory")
+        seen = answered.json()
+        assert (seen["waiting"], seen["lost"], seen["thrown"], seen["kept_out"]) == (2, 1, 0, 0)
+        page = _said(await browser.get("/console/memory"))
+        assert "Cose che hai detto, da cui deve ancora imparare 2" in page
+        assert "Cose che hai detto e non ha imparato, da quando è partita 1" in page
+        assert "buttate via" not in page
+        for word in ("passaggio", "ceramica", "piove"):
+            assert word not in answered.text + page
+        sea = await kept.id_of("Ama il mare.")
+        as_read = (await core.get(f"/memory/items/{sea}")).json()["seen"]
+        gone = await core.post(f"/memory/items/{sea}/forget", json={"seen": as_read})
+        assert (gone.status_code, gone.json()["thrown"]) == (200, 2), gone.text
+        page = _said(await browser.get("/console/memory"))
+        assert "Cose che hai detto, buttate via con un «dimentica» 2" in page
+        assert "deve ancora imparare" not in page

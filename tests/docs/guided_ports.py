@@ -33,12 +33,17 @@ assert STEPS_PORTS, "ADR 0065 introduces ports"
 PROJECTS_ADR: Final = GUIDED_ADR.with_name("0083-a-session-works-on-a-project.md")
 STAGES_ADR: Final = GUIDED_ADR.with_name("0084-a-project-from-a-sentence-to-its-last-stage.md")
 MEMORY_ADR: Final = GUIDED_ADR.with_name("0087-the-memory-in-the-files-of-the-person.md")
-MEMORY_PORTS: Final = frozenset(
+LEARNING_ADR: Final = GUIDED_ADR.with_name("0088-ela-learns-from-what-is-said.md")
+LEARNING_PORTS: Final = frozenset(
+    documented_ports(LEARNING_ADR.read_text(encoding="utf-8"), INTRODUCING)
+)
+assert LEARNING_PORTS, "ADR 0088 introduces ports"
+MEMORY_PORTS: Final = LEARNING_PORTS | frozenset(
     documented_ports(MEMORY_ADR.read_text(encoding="utf-8"), INTRODUCING)
 )
-"""The ports ADR 0087 introduced (M15.4), read from its table in the same way: what the test of ADR
-0085 takes away to keep counting the ports it saw."""
-assert MEMORY_PORTS, "ADR 0087 introduces ports"
+"""The ports ADR 0087 introduced (M15.4), read from its table in the same way, and the ones after
+it: what the test of ADR 0085 takes away to keep counting the ports it saw."""
+assert MEMORY_PORTS > LEARNING_PORTS, "ADR 0087 introduces ports"
 
 GITHUB_ADR: Final = GUIDED_ADR.with_name("0085-the-work-goes-to-github.md")
 GITHUB_PORTS: Final = MEMORY_PORTS | frozenset(

@@ -1,4 +1,4 @@
-"""The tasks ELA gives itself: ``tasks.errand`` (M15.4, ADR 0088 §1).
+"""What ELA learns by itself: ``tasks.errand`` and ``memory_yes`` (M15.4, ADR 0088 §1, §7).
 
 Revision ID: 0019
 Revises: 0018
@@ -11,8 +11,12 @@ itself none without a parent, so nothing has to be worked out.
 It is a column and not a reading of the id because who lists the tasks asks the database for «the
 first N», and there the id of an errand cannot be told from another.
 
+And a table that is only added to: every yes to the page that says what leaves this machine when ELA
+learns, and every time it was taken back. Of the page it has the print, not the words.
+
 Reversible: it does not touch ``audit_events``. The downgrade drops the column, and the errands that
-are there show among the tasks of the person.
+are there show among the tasks of the person; and it drops the table, so whoever goes back up is
+asked again.
 """
 
 from __future__ import annotations
@@ -30,7 +34,17 @@ depends_on: str | Sequence[str] | None = None
 
 def upgrade() -> None:
     op.add_column("tasks", sa.Column("errand", sa.String(), nullable=True))
+    op.create_table(
+        "memory_yes",
+        sa.Column("seq", sa.Integer(), primary_key=True, autoincrement=True),
+        sa.Column("created_at", sa.DateTime(), nullable=False),
+        sa.Column("given", sa.Boolean(), nullable=False),
+        sa.Column("text", sa.String(), nullable=False),
+        sa.Column("by", sa.String(), nullable=False),
+        sqlite_autoincrement=True,
+    )
 
 
 def downgrade() -> None:
+    op.drop_table("memory_yes")
     op.drop_column("tasks", "errand")

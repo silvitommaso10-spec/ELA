@@ -62,6 +62,7 @@ from ela.infrastructure.persistence import (
     SqlEnrollmentStore,
     SqlExecutionResultStore,
     SqlMemoryIdentity,
+    SqlMemoryYesStore,
     SqlProjectStore,
     SqlQuestionStore,
     SqlTaskRepository,
@@ -93,6 +94,7 @@ from ela.ports import (
     LocalBeat,
     MemoryFiles,
     MemoryIdentity,
+    MemoryYesStore,
     ModelGateway,
     ModelProvider,
     ModelRouterPort,
@@ -145,6 +147,7 @@ from ela.testing.fakes import (
     FakeListening,
     FakeLocalBeat,
     FakeMemoryIdentity,
+    FakeMemoryYesStore,
     FakeModelGateway,
     FakeModelProvider,
     FakeModelRouter,
@@ -235,6 +238,10 @@ def _sql_memory_identity() -> SqlMemoryIdentity:
     return SqlMemoryIdentity(make_engine(MEMORY_URL))
 
 
+def _sql_memory_yes_store() -> SqlMemoryYesStore:
+    return SqlMemoryYesStore(make_engine(MEMORY_URL))
+
+
 def _sql_assignment_store() -> SqlAssignmentStore:
     return SqlAssignmentStore(make_engine(MEMORY_URL))
 
@@ -254,6 +261,7 @@ SQL_STORES = (
     SqlEnrollmentStore,
     SqlAssignmentStore,
     SqlMemoryIdentity,
+    SqlMemoryYesStore,
 )
 """The adapters that expose their engine, so the schema can be created and the engine disposed."""
 
@@ -871,6 +879,10 @@ IMPLEMENTATIONS: dict[type, tuple[Implementation, ...]] = {
     MemoryIdentity: (
         Implementation("FakeMemoryIdentity", FakeMemoryIdentity),
         Implementation("SqlMemoryIdentity", _sql_memory_identity, _create_schema, _dispose),
+    ),
+    MemoryYesStore: (
+        Implementation("FakeMemoryYesStore", FakeMemoryYesStore),
+        Implementation("SqlMemoryYesStore", _sql_memory_yes_store, _create_schema, _dispose),
     ),
     ProjectSession: (
         Implementation("FakeProjectSession", FakeProjectSession),

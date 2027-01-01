@@ -30,6 +30,7 @@ ADR_PATHS = {
     "0083": ADR_DIR / "0083-a-session-works-on-a-project.md",
     "0084": ADR_DIR / "0084-a-project-from-a-sentence-to-its-last-stage.md",
     "0087": ADR_DIR / "0087-the-memory-in-the-files-of-the-person.md",
+    "0088": ADR_DIR / "0088-ela-learns-from-what-is-said.md",
 }
 ADDING_COLUMNS = "Colonne aggiunte:"
 COLUMN_ADRS = {
@@ -141,6 +142,9 @@ def test_each_adr_documents_its_own_tables() -> None:
     assert added_columns()["0037"] == {"devices": ("revision", "revoked_at", "secret_hash")}
     assert added_columns()["0062"] == {"authorizations": ("bounds", "revoked_at")}
     assert added_columns()["0088"] == {"tasks": ("errand",)}
+    assert documented_tables(texts["0088"]) == {
+        "memory_yes": ("seq", "created_at", "given", "text", "by")
+    }, "what was read has its print there, and not its words"
 
 
 @pytest.mark.parametrize(

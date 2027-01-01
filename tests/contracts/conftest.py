@@ -26,6 +26,7 @@ from ela.ports import (
     ExecutionResultStore,
     IdGenerator,
     MemoryIdentity,
+    MemoryYesStore,
     ModelProvider,
     ModelRouterPort,
     PermissionGuardianPort,
@@ -130,6 +131,12 @@ async def question_store(request: pytest.FixtureRequest) -> AsyncIterator[Questi
 async def memory_identity(request: pytest.FixtureRequest) -> AsyncIterator[MemoryIdentity]:
     async for instance in _instance(request.param):
         yield cast(MemoryIdentity, instance)
+
+
+@pytest.fixture(params=implementations_of(MemoryYesStore), ids=str)
+async def memory_yeses(request: pytest.FixtureRequest) -> AsyncIterator[MemoryYesStore]:
+    async for instance in _instance(request.param):
+        yield cast(MemoryYesStore, instance)
 
 
 @pytest.fixture(params=implementations_of(ExecutionResultStore), ids=str)

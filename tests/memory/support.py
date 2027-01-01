@@ -7,19 +7,20 @@ the old one and a rename, or the same file rewritten in place — and never thro
 
 from __future__ import annotations
 
+import json
 import os
 from collections.abc import Callable, Iterable
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
-from typing import Final
+from typing import Any, Final
 
 from ela.infrastructure.machine import DiskMemoryFiles
 from ela.infrastructure.machine.fences.looks import has_a_key
-from ela.memory import Book, Memory, born
+from ela.memory import Book, Learnt, Memory, born
 from ela.ports import MemoryFiles
 from ela.testing.fakes import FakeClock, FakeIdGenerator
 
-__all__ = ["ELA", "GUSTI", "NOON", "World", "line_of"]
+__all__ = ["ELA", "GUSTI", "NOON", "World", "answer", "line_of", "proposed"]
 
 ELA: Final = "11111111-1111-4111-8111-111111111111"
 NOON: Final = datetime(2026, 12, 28, 11, 0, tzinfo=UTC)
@@ -111,6 +112,14 @@ class World:
             self.add(f"- {phrase}", name)
         return self.used()
 
+    def says(self, text: str) -> str:
+        """Something is said to ELA, which has still to learn from it: its id."""
+        return self.book.hears(text, self.clock.now())
+
+    def learns(self, source: str, *given: dict[str, Any]) -> Learnt | None:
+        """The model answers with these."""
+        return self.book.learn(source, answer(*given), "end_turn", self.clock.now())
+
     # What is on the disk ---------------------------------------------------------------------
 
     def version(self, name: str = GUSTI) -> int:
@@ -125,6 +134,27 @@ class World:
             if any(one in os.fsencode(path.name) for one in wanted)
             or (path.is_file() and any(one in path.read_bytes() for one in wanted))
         ]
+
+
+def proposed(phrase: str, quote: str, **more: Any) -> dict[str, Any]:
+    """A memory as a model proposes it, about tastes if nothing else is said."""
+    given = {
+        "phrase": phrase,
+        "quote": quote,
+        "topic": "Gusti e ciò che non sopporti",
+        "fills": "",
+        "lasts": "finché non cambia",
+        "sure": "lo so",
+        "delicate": False,
+        "always": False,
+        "words": [],
+    }
+    assert more.keys() <= given.keys()
+    return given | more
+
+
+def answer(*given: dict[str, Any]) -> str:
+    return json.dumps({"memories": given}, ensure_ascii=False)
 
 
 def line_of(text: str, phrase: str) -> str:

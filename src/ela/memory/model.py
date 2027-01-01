@@ -155,6 +155,9 @@ class Refusal(StrEnum):
     NOT_A_PHRASE = "NOT_A_PHRASE"
     KEPT_OUT = "KEPT_OUT"
     WORDS_GONE = "WORDS_GONE"
+    NO_YES = "NO_YES"
+    NOT_WAITING = "NOT_WAITING"
+    CLOSED = "CLOSED"
 
 
 _WHY: Final = {
@@ -181,6 +184,10 @@ _WHY: Final = {
     Refusal.NOT_A_PHRASE: "un ricordo è una frase sola, di al più 240 caratteri, tutti visibili",
     Refusal.KEPT_OUT: "ha la forma di un segreto, e la memoria non ne tiene: mettilo nel vault",
     Refusal.WORDS_GONE: "non ho più le sue parole: posso solo dimenticarlo, o aspettare che torni",
+    Refusal.NO_YES: "ELA impara solo dopo un sì alla pagina che dice che cosa esce da questo Mac: "
+    "non c'è, o quella pagina è cambiata",
+    Refusal.NOT_WAITING: "ciò da cui ELA stava imparando non c'è più",
+    Refusal.CLOSED: "ELA si sta chiudendo",
 }
 
 

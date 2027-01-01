@@ -16,6 +16,7 @@ from ela.cli.errors import CONFIGURATION, REFUSED
 from ela.cli.memory import FOR_NOW
 from ela.composition import Ela, Settings, build
 from ela.infrastructure.machine import DiskMemoryFiles
+from ela.memory.the_yes import TEXT, mark_of
 from ela.testing.fakes import FakeClock, FakePower
 from tests.architecture.violations import PACKAGE_ROOT
 from tests.cli.support import Cli, LoopTransport
@@ -362,3 +363,17 @@ async def test_a_correction_ela_lost_the_words_of_is_said_again(memory: Remember
     again = await memory.cli("memory", "correct", identifier, "Ama il coriandolo.")
     assert again.exit_code == 0, again.output
     assert "Ama il coriandolo." in (memory.folder / GUSTI).read_text(encoding="utf-8")
+
+
+async def test_what_waits_to_be_learned_is_said_in_numbers(memory: Remembering) -> None:
+    await memory.cli("memory", "open")
+    memory.write(PHRASE)
+    await memory.ela.memory.say_yes(mark_of(TEXT), "mac")
+    await memory.ela.memory.learning.hears("Il martedì ho ceramica.")
+    listed = await memory.cli("memory", "list")
+    assert "said, and still to learn from 1" in " ".join(listed.output.split()), listed.output
+    assert "ceramica" not in listed.output and "thrown away" not in listed.output
+    gone = await memory.cli("memory", "forget", await memory.id_of(PHRASE), "--confirm")
+    assert "ELA had still to learn from 1 of the things you said" in gone.output, gone.output
+    listed = await memory.cli("memory", "list")
+    assert "said, and thrown away by a forget 1" in " ".join(listed.output.split()), listed.output

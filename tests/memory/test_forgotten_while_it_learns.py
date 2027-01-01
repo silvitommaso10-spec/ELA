@@ -1,0 +1,668 @@
+"""«Dimentica» while ELA is learning, and a fall at every step of it (M15.4, criterion 3; ADR 0088
+§9).
+
+The person said it again, in other words, and ELA is still learning from it: whatever happens next,
+**what was forgotten does not come back**, neither the memory nor the words it was taken from. The
+moments are built one at a time, with no clock, and each cell of the table of the ADR has its test
+(:data:`CELLS`); beside them there are days made at random.
+"""
+
+from __future__ import annotations
+
+import asyncio
+import random
+import re
+from collections.abc import Callable
+from pathlib import Path
+from typing import Final
+
+import pytest
+
+from ela.memory import OUT_FOR, WAIT, MemoryRefused, Refusal
+from ela.memory.state import STATE
+from ela.ports import FileStamp, MemoryFiles
+from tests.memory.support import GUSTI, NOON, World, answer, proposed
+from tests.memory.test_forgotten_stays_forgotten import A_BLOCK, FORGETS, ID, WORD
+from tests.memory.test_the_exchange import Hand, Interrupted
+from tests.memory.test_without_a_yes import house
+
+HAS: Final = f"Non sopporta lo {WORD}."
+SAID = f"Te l'ho detto: lo {WORD} non lo posso vedere, e il martedì ho ceramica."
+OTHER: Final = f"Non mangia lo {WORD}."
+AGAIN = proposed(f"Detesta lo {WORD}.", f"lo {WORD} non lo posso vedere")
+CLASS = proposed("Il martedì ha ceramica.", "il martedì ho ceramica", topic="Le giornate")
+GOALS, DAYS = "obiettivi.md", "giornate.md"
+
+
+class Noted(Interrupted):
+    """Knows the last moment at which ELA looked at the folder, or read the file ``where``."""
+
+    def __init__(self, files: MemoryFiles, hand: Hand, where: str) -> None:
+        super().__init__(files, hand)
+        self.last_look = self.wrote = -1
+        self._where = where
+
+    def look(self) -> dict[str, FileStamp] | None:
+        self.last_look = self._hand.moment + 1
+        found = super().look()
+        return None if found is None else dict(found)
+
+    def read(self, name: str) -> bytes | None:
+        if name == self._where:
+            self.last_look = self._hand.moment + 1
+        return super().read(name)
+
+    def exchange(self, name: str, data: bytes, mark: str) -> str | None:
+        self.wrote = self._hand.moment + 1
+        return super().exchange(name, data, mark)
+
+
+def _learning(root: Path, where: str = GUSTI) -> tuple[World, Hand, Noted, str]:
+    """A memory in use, and ELA that is learning from something that says the same."""
+    hand = Hand()
+    made: list[Noted] = []
+
+    def through(files: MemoryFiles) -> Noted:
+        made.append(Noted(files, hand, where))
+        return made[-1]
+
+    world = World(root, through=through)
+    world.remember("Una cosa, la uno.", "Una cosa, la due.", "Una cosa, la tre.")
+    world.add(A_BLOCK, where)
+    world.look()
+    world.later(seconds=OUT_FOR.total_seconds())
+    assert HAS in world.used()
+    return world, hand, made[-1], world.says(SAID)
+
+
+def _is_gone(world: World) -> None:
+    """Neither in the files, nor in the process, nor after a start."""
+    for _ in range(2):
+        world.later(seconds=WAIT.total_seconds())
+        world.later(seconds=OUT_FOR.total_seconds())
+        assert world.holding([WORD]) == []
+        assert WORD not in repr(world.book.held()) + repr(world.book.overview(NOON))
+        world.restart()
+
+
+def _learns_nothing(world: World, source: str) -> None:
+    with pytest.raises(MemoryRefused) as refused:
+        world.learns(source, AGAIN, CLASS)
+    assert refused.value.code is Refusal.NOT_WAITING
+
+
+# A fall ----------------------------------------------------------------------------------------
+
+
+def test_a_fall_while_it_waits_leaves_nothing_of_it(tmp_path: Path) -> None:
+    world, _, _, source = _learning(tmp_path)
+    world.take_away(HAS)
+    world.restart()
+    assert world.book.overview(NOON).waiting == 0
+    _learns_nothing(world, source)
+    _is_gone(world)
+
+
+class Falls(BaseException):
+    """ELA stops here."""
+
+
+def _falls() -> None:
+    raise Falls
+
+
+def _moments(root: Path, does: Callable[[World, str], object], where: str = GUSTI) -> int:
+    world, hand, _, source = _learning(root, where)
+    hand.arm(-1, lambda: None)
+    hand.moment = -1
+    does(world, source)
+    return hand.moment + 1
+
+
+def test_a_fall_while_it_is_written_leaves_memories_like_the_others(tmp_path: Path) -> None:
+    """Whole or not there, and whoever forgets them forgets them."""
+    moments = _moments(tmp_path / "count", lambda world, source: world.learns(source, AGAIN, CLASS))
+    for at in range(moments):
+        world, hand, _, source = _learning(tmp_path / str(at))
+        hand.arm(at, _falls)
+        with pytest.raises(Falls):
+            world.learns(source, AGAIN, CLASS)
+        hand.arm(-1, lambda: None)
+        world.restart()
+        _learns_nothing(world, source)
+        used = world.used()
+        assert used[HAS].id == ID, at
+        world.book.forget(
+            [one.id for one in used.values() if WORD in one.phrase], world.clock.now()
+        )
+        _is_gone(world)
+
+
+def test_a_fall_after_it_was_written_loses_nothing(tmp_path: Path) -> None:
+    """The result was not written down; the state says where they come from."""
+    world, _, _, source = _learning(tmp_path)
+    found = world.learns(source, AGAIN, CLASS)
+    assert found is not None
+    world.restart()
+    assert [world.book.held().state.known[one].source for one in found.born] == [source] * 2
+
+
+def test_a_fall_in_the_middle_of_forgetting_is_finished_at_the_start(tmp_path: Path) -> None:
+    """Either nothing was written, and it is all as it was, or the id is forgotten and with it the
+    words of the ones of the same source."""
+
+    def learned(world: World, source: str) -> str:
+        found = world.learns(source, AGAIN, CLASS)
+        assert found is not None
+        world.later(seconds=OUT_FOR.total_seconds())
+        return found.born[0]
+
+    counted, hand, _, source = _learning(tmp_path / "count")
+    gone = learned(counted, source)
+    hand.arm(-1, lambda: None)
+    hand.moment = -1
+    counted.book.forget([gone], counted.clock.now())
+    seen = set()
+    for at in range(hand.moment + 1):
+        world, hand, _, source = _learning(tmp_path / str(at))
+        gone = learned(world, source)
+        hand.arm(at, _falls)
+        with pytest.raises(Falls):
+            world.book.forget([gone], world.clock.now())
+        hand.arm(-1, lambda: None)
+        world.restart()
+        world.later(seconds=OUT_FOR.total_seconds())
+        done = world.book.forgotten(gone)
+        sibling = world.used()[CLASS["phrase"]]
+        assert (sibling.quote is None) is done, at
+        assert bool(world.holding(["non lo posso vedere", "ho ceramica"])) is not done, at
+        seen.add(done)
+    assert seen == {False, True}
+
+
+# «Dimentica» ------------------------------------------------------------------------------------
+
+
+@pytest.mark.parametrize("sent", [False, True], ids=["it waits", "it was sent"])
+def test_forgetting_throws_away_what_still_waits(tmp_path: Path, sent: bool) -> None:
+    """Whatever it says, and every one: no rule on words knows the same thing in other words."""
+    world, _, _, source = _learning(tmp_path)
+    other = world.says("Domani piove.")
+    if sent:
+        assert world.book.said(source, NOON).text == SAID
+    done = world.book.forget([ID], world.clock.now())
+    assert done.thrown == 2
+    above = world.book.overview(NOON)
+    assert (above.waiting, above.lost, above.thrown) == (0, 0, 2)
+    for one in (source, other):
+        _learns_nothing(world, one)
+        with pytest.raises(MemoryRefused):
+            world.book.said(one, NOON)
+    _is_gone(world)
+
+
+@pytest.mark.parametrize("way", FORGETS)
+def test_every_way_of_forgetting_throws_them_away(tmp_path: Path, way: str) -> None:
+    """The gesture, the ten minutes, and a state somebody puts in its place."""
+    world, _, _, source = _learning(tmp_path)
+    before = world.book.overview(NOON).thrown
+    FORGETS[way](world)
+    assert world.book.forgotten(ID)
+    _learns_nothing(world, source)
+    started = way == "a state that forgets"  # a start had already lost them
+    assert world.book.overview(NOON).thrown - before == (0 if started else 1)
+
+
+def test_a_state_that_has_forgotten_throws_them_away(tmp_path: Path) -> None:
+    world, _, _, _ = _learning(tmp_path)
+    before = {one: one.read_bytes() for one in world.folder.iterdir() if one.is_file()}
+    world.book.forget([ID], world.clock.now())
+    after = (world.folder / STATE).read_bytes()
+    for path, data in before.items():
+        path.write_bytes(data)
+    world.restart()
+    source = world.says(SAID)
+    (world.folder / STATE).write_bytes(after)
+    world.look()
+    assert world.book.overview(NOON).thrown == 1
+    _learns_nothing(world, source)
+    _is_gone(world)
+
+
+def test_it_throws_them_away_also_if_the_disk_says_no(tmp_path: Path) -> None:
+    """Who asked is told that it is not forgotten, and the sources are gone all the same."""
+
+    def full() -> None:
+        raise OSError("disk full")
+
+    seen = set()
+    for at in range(_moments(tmp_path / "count", lambda w, _: w.book.forget([ID], w.clock.now()))):
+        world, hand, _, source = _learning(tmp_path / f"no-{at}")
+        hand.arm(at, full)
+        try:
+            world.book.forget([ID], world.clock.now())
+            said = "done"
+        except OSError:
+            said = "the disk said no"
+        hand.arm(-1, lambda: None)
+        thrown = world.book.overview(NOON).thrown == 1
+        seen.add((said, thrown))
+        if thrown:
+            _learns_nothing(world, source)
+        else:
+            assert not world.book.forgotten(ID), at
+            assert HAS in world.used(), at
+    assert seen == {("done", True), ("the disk said no", True), ("the disk said no", False)}
+
+
+async def test_a_gesture_comes_before_a_birth_or_after_it(tmp_path: Path) -> None:
+    """The lock is one. After it, the new one is there like any other, and the page of the forgotten
+    one shows it: «others with the same words»."""
+    for gesture_first in (True, False):
+        async with house(tmp_path / str(gesture_first)) as one:
+            await one.says_yes()
+            source = await one.learning.hears(SAID)
+            found = await one.learning.learns(source, answer(AGAIN), "end_turn")
+            assert found is not None
+            (mine,) = found.born
+            source = await one.learning.hears(SAID)
+            learns = one.learning.learns(source, answer(AGAIN | {"phrase": OTHER}), "end_turn")
+            both = [one.room.forget(mine), learns]
+            done = await asyncio.gather(
+                *(both if gesture_first else reversed(both)), return_exceptions=True
+            )
+            seen = await one.room.overview()
+            assert seen is not None
+            if gesture_first:
+                assert isinstance(done[1], MemoryRefused)
+                assert done[1].code is Refusal.NOT_WAITING
+                assert (seen.total, seen.thrown) == (0, 1)
+                continue
+            assert seen.total == 1
+            (item,) = (await one.room.search(WORD, archive=False)).items
+            assert item.memory.phrase == OTHER
+
+
+async def test_who_stops_waiting_leaves_neither_half_a_birth_nor_its_source(tmp_path: Path) -> None:
+    async with house(tmp_path) as one:
+        await one.says_yes()
+        source = await one.learning.hears(SAID)
+        task = asyncio.create_task(
+            one.learning.learns(source, answer(AGAIN, CLASS), "end_turn")  # type: ignore[arg-type]
+        )
+        while not one.room._lock.locked():
+            await asyncio.sleep(0)
+        task.cancel()
+        with pytest.raises(asyncio.CancelledError):
+            await task
+        seen = await one.room.overview()
+        assert seen is not None
+        assert (seen.waiting, seen.lost, seen.total) in ((0, 0, 2), (1, 0, 0))
+
+
+# The hand in a file -----------------------------------------------------------------------------
+
+
+@pytest.mark.parametrize("where", [GUSTI, GOALS], ids=["the same file", "another file"])
+def test_a_hand_that_takes_it_away_while_it_is_written_wins(tmp_path: Path, where: str) -> None:
+    """**At every moment up to the last look nothing is born.** After that one the birth is over,
+    and what the person does comes after it."""
+    counted, hand, noted, source = _learning(tmp_path / "count", where)
+    hand.arm(-1, lambda: None)
+    hand.moment = -1
+    counted.learns(source, AGAIN, CLASS)
+    moments, last_look = hand.moment + 1, noted.last_look
+    assert last_look > noted.wrote, "the last thing ELA does is look"
+    for at in range(moments):
+        world, hand, _, source = _learning(tmp_path / str(at), where)
+        editor = world.text(where).replace(f"\n{A_BLOCK}\n", "")
+        assert WORD not in editor
+        hand.arm(at, lambda world=world, editor=editor: world.save(editor, where))  # type: ignore[misc]
+        if at > last_look:
+            found = world.learns(source, AGAIN, CLASS)
+            assert found is not None and len(found.born) == 2, at
+            continue
+        _learns_nothing(world, source)
+        hand.arm(-1, lambda: None)
+        assert CLASS["phrase"] not in world.used(), at
+        _is_gone(world)
+
+
+NOT_ONE_OF_ELA_S = b"\xff\xfe\x00"
+
+
+def _taken(world: World) -> None:
+    world.take_away(HAS)
+
+
+def _not_understood(world: World) -> None:
+    world.change(f"  detto da te il 2026-12-28: «mai {WORD}»", "  chissà quando")
+
+
+def _not_read(world: World) -> None:
+    (world.folder / GUSTI).write_bytes(NOT_ONE_OF_ELA_S)
+
+
+def _in_the_archive(world: World) -> None:
+    world.take_away(HAS)
+    (world.folder / "archivio").mkdir(exist_ok=True)
+    (world.folder / "archivio" / GUSTI).write_text(f"{A_BLOCK}\n", encoding="utf-8")
+
+
+def _no_folder(world: World) -> None:
+    world.folder.rename(world.folder.with_name("altrove"))
+
+
+TAKES = {
+    "it took the block away": _taken,
+    "ela does not understand the block any more": _not_understood,
+    "ela cannot read the file any more": _not_read,
+    "it put it in the archive": _in_the_archive,
+    "the folder is not there": _no_folder,
+}
+
+
+@pytest.mark.parametrize("what", TAKES)
+def test_a_memory_that_is_not_in_use_any_more_throws_them_away(tmp_path: Path, what: str) -> None:
+    """At once, and without the ten minutes."""
+    world, _, _, source = _learning(tmp_path)
+    TAKES[what](world)
+    world.look()
+    assert world.book.overview(NOON).thrown == 1
+    with pytest.raises(MemoryRefused) as refused:
+        world.learns(source, AGAIN)
+    assert refused.value.code is Refusal.NOT_WAITING
+
+
+def test_what_takes_nothing_away_throws_nothing_away(tmp_path: Path) -> None:
+    """A correction, a line of theirs, a file of another name, a memory whose time is over."""
+    world, _, _, source = _learning(tmp_path)
+    world.change(HAS, f"Odia lo {WORD}.")
+    world.add("Una nota mia.")
+    world.add("- Ama il mare.")
+    world.look()
+    world.add(
+        "- Parte per Lisbona.\n"
+        "  detto da te il 2026-12-28: «parto» · fino al 2026-12-29 · lo so\n"
+        "  trovalo con: parto · l1sb0na2"
+    )
+    assert "Parte per Lisbona." in world.used()
+    world.later(days=2)
+    assert "Parte per Lisbona." in world.archived()
+    text = world.text()
+    world.save(text, "a-tavola.md")
+    (world.folder / GUSTI).unlink()
+    world.look()
+    above = world.book.overview(world.clock.now())
+    assert (above.waiting, above.thrown) == (1, 0)
+    found = world.learns(source, CLASS)
+    assert found is not None and len(found.born) == 1
+
+
+def test_a_new_memory_has_none_of_the_sources_of_the_old(tmp_path: Path) -> None:
+    """They are in the book of theirs: to start over is to open another."""
+    world, _, _, source = _learning(tmp_path / "old")
+    another = World(tmp_path / "new")
+    with pytest.raises(MemoryRefused) as refused:
+        another.book.learn(source, answer(AGAIN), "end_turn", NOON)
+    assert refused.value.code is Refusal.NOT_WAITING
+    assert world.book.overview(NOON).waiting == 1
+
+
+# The words of the others ------------------------------------------------------------------------
+
+
+def _siblings(root: Path) -> tuple[World, str, str]:
+    """Two memories of the same words, one of them forgotten; the text an editor still has."""
+    world = World(root)
+    found = world.learns(world.says(SAID), AGAIN, CLASS)
+    assert found is not None
+    editor = world.text(DAYS)
+    assert "«il martedì ho ceramica»" in editor
+    world.book.forget([found.born[0]], world.clock.now())
+    return world, found.born[1], editor
+
+
+def _without_words(world: World, identifier: str) -> None:
+    for _ in range(2):
+        world.later(seconds=OUT_FOR.total_seconds())
+        world.later(seconds=OUT_FOR.total_seconds())
+        assert world.used()[CLASS["phrase"]].id == identifier
+        assert world.used()[CLASS["phrase"]].quote is None
+        assert world.holding([WORD, "ho ceramica"]) == []
+        assert "ho ceramica" not in repr(world.book.held())
+        world.restart()
+
+
+def test_the_others_of_the_same_words_lose_them(tmp_path: Path) -> None:
+    """Also where the words are not the same: they were said together."""
+    world, sibling, _ = _siblings(tmp_path)
+    assert "  detto da te il 2026-12-28 · finché non cambia · lo so\n" in world.text(DAYS)
+    _without_words(world, sibling)
+
+
+def test_an_editor_left_open_does_not_give_them_back(tmp_path: Path) -> None:
+    world, sibling, editor = _siblings(tmp_path)
+    for _ in range(2):
+        world.save(editor, DAYS)
+        _without_words(world, sibling)
+
+
+def test_neither_does_the_hand_that_puts_the_block_back(tmp_path: Path) -> None:
+    world, sibling, editor = _siblings(tmp_path)
+    world.save(editor.split("\n\n- Il martedì")[0] + "\n", DAYS)
+    world.look()
+    world.book.put_back([sibling], world.clock.now())
+    _without_words(world, sibling)
+    world.save(editor.split("\n\n- Il martedì")[0] + "\n", DAYS)
+    world.look()
+    world.save(editor, DAYS)
+    _without_words(world, sibling)
+
+
+def test_neither_does_a_second_line_mended_months_later(tmp_path: Path) -> None:
+    world, sibling, editor = _siblings(tmp_path)
+    world.save(editor.replace("detto da te", "ditto da te"), DAYS)
+    world.look()
+    assert world.used() == {}
+    world.restart()
+    world.later(days=90)
+    world.save(editor, DAYS)
+    _without_words(world, sibling)
+
+
+def test_neither_does_a_copy_of_its_block(tmp_path: Path) -> None:
+    """Two blocks with its id: ELA uses one, and in neither are the words."""
+    world, sibling, editor = _siblings(tmp_path)
+    block = "- " + editor.split("\n- ")[1].rstrip("\n")
+    world.add(block, GOALS)
+    world.add(block, DAYS)
+    world.look()
+    world.later(seconds=OUT_FOR.total_seconds())
+    assert world.holding(["ho ceramica"]) == []
+    assert {one.memory.id for one in world.book.in_use()} >= {sibling}
+
+
+@pytest.mark.parametrize(
+    ("said", "loses"),
+    [
+        ("non lo posso vedere", True),
+        (f"lo {WORD} non lo posso vedere, e poi", True),
+        (f"Lo {WORD.upper()} non lo posso vedere", True),
+        ("lo posso vedere domani", False),
+        ("non lo posso vederea", False),
+        ("io parto", False),
+        ("che non", False),
+    ],
+)
+def test_a_quote_that_is_in_the_forgotten_one_goes_too(
+    tmp_path: Path, said: str, loses: bool
+) -> None:
+    """Said another time: in theirs, or with theirs inside, word by word. One that says nothing by
+    itself is in no quote."""
+    world = World(tmp_path)
+    found = world.learns(world.says(SAID), AGAIN)
+    other = world.learns(world.says(f"Ecco: {said}."), proposed("Un'altra cosa.", said))
+    assert found is not None
+    if said == "che non":
+        assert other is not None and other.born == ()
+        return
+    world.book.forget([found.born[0]], world.clock.now())
+    (left,) = world.used().values()
+    assert (left.quote is None) is loses
+
+
+# Days at random ---------------------------------------------------------------------------------
+
+
+class Days:
+    """A person who says, corrects, takes away and forgets; a model that answers late; falls.
+
+    Everything said has a word of its own, in its quote and in its phrases: what is forgotten can
+    be looked for."""
+
+    def __init__(self, root: Path, seed: int) -> None:
+        self.dice = random.Random(seed)
+        self.hand = Hand()
+        self.world = World(root, through=lambda files: Interrupted(files, self.hand))
+        self.said = 0
+        self.flying: list[tuple[str, int]] = []
+        self.never: set[str] = set()
+        """Words that are nowhere, from here on."""
+        self.forgotten: set[str] = set()
+
+    def says(self) -> None:
+        self.said += 1
+        source = self.world.says(f"Ti dico la cosa q{self.said}q, e poi la cosa r{self.said}r.")
+        self.flying.append((source, self.said))
+
+    def answers(self) -> None:
+        if not self.flying:
+            return
+        source, n = self.flying.pop(self.dice.randrange(len(self.flying)))
+        topic = self.dice.choice(["Le giornate", "altro", "Gusti e ciò che non sopporti"])
+        given = [
+            proposed(f"La cosa p{n}p.", f"la cosa q{n}q"),
+            proposed(f"La cosa s{n}s.", f"la cosa r{n}r", topic=topic),
+        ]
+        try:
+            self.world.learns(source, *given[: self.dice.choice([1, 2])])
+        except MemoryRefused as refused:
+            assert refused.code is Refusal.NOT_WAITING
+
+    def _one(self) -> tuple[str, str, str] | None:
+        used = self.world.used()
+        phrases = sorted(one for one in used if re.fullmatch(r"La cosa \w+\.( Già\.)*", one))
+        if not phrases:
+            return None
+        phrase = self.dice.choice(phrases)
+        return used[phrase].id, phrase, re.findall(r"[ps](\d+)[ps]", phrase)[0]
+
+    def corrects(self) -> None:
+        if one := self._one():
+            self.world.book.correct(one[0], f"{one[1]} Già.", self.world.clock.now())
+
+    def forgets(self) -> None:
+        if one := self._one():
+            waited = {n for source, n in self.flying if source in self._waiting()}
+            self.world.book.forget([one[0]], self.world.clock.now())
+            self._is_forgotten(one[0], one[2], waited)
+
+    def _waiting(self) -> set[str]:
+        return set(self.world.book.held().sources.waiting)
+
+    def _is_forgotten(self, identifier: str, n: str, waited: set[int]) -> None:
+        self.forgotten.add(identifier)
+        self.never |= {f"q{n}q", f"r{n}r"}
+        self.never |= {f"{letter}{one}{letter}" for one in waited for letter in "pqrs"}
+
+    def takes_away(self) -> None:
+        """With the hand, and ten minutes go by."""
+        if one := self._one():
+            waited = {n for source, n in self.flying if source in self._waiting()}
+            (item,) = [i for i in self.world.book.in_use() if i.memory.id == one[0]]
+            self.world.take_away(one[1], name=item.file)
+            self.world.look()
+            self.world.later(seconds=WAIT.total_seconds())
+            if absent := [i.id for i in self.world.book.overview(NOON).absent if i.asks]:
+                self.world.book.forget(absent, self.world.clock.now(), missing=True)
+            assert self.world.book.forgotten(one[0])
+            self._is_forgotten(one[0], one[2], waited)
+
+    def falls(self) -> None:
+        """In the middle of something, or of nothing."""
+        does = self.dice.choice([self.answers, self.forgets, self.corrects, lambda: None])
+        self.hand.arm(self.dice.randrange(40), _falls)
+        was = {one.memory.id: one.memory.phrase for one in self.world.book.in_use()}
+        waited = {n for source, n in self.flying if source in self._waiting()}
+        try:
+            does()
+        except Falls:
+            self.hand.arm(-1, lambda: None)
+            for one, phrase in was.items():
+                if self.world.book.forgotten(one) and (n := re.findall(r"[ps](\d+)[ps]", phrase)):
+                    self._is_forgotten(one, n[0], waited)
+        self.hand.arm(-1, lambda: None)
+        self.world.restart()
+
+    def an_old_editor(self) -> None:
+        """What was there a while ago is saved over what there is."""
+        file = self.dice.choice([GUSTI, DAYS])
+        text = self.world.text(file)
+        self.dice.choice([self.forgets, self.answers, self.corrects])()
+        self.world.save(text, file)
+        self.world.look()
+
+    def holds(self) -> None:
+        used = self.world.used()
+        assert not self.forgotten & {one.id for one in used.values()}
+        self.world.later(seconds=OUT_FOR.total_seconds())
+        self.world.later(seconds=OUT_FOR.total_seconds())
+        everywhere = [
+            path.read_bytes() for path in self.world.folder.rglob("*") if path.is_file()
+        ] + [repr(self.world.book.held()).encode()]
+        for word in self.never:
+            assert not any(word.encode() in one for one in everywhere), word
+
+
+@pytest.mark.parametrize("seed", range(12))
+def test_what_was_forgotten_is_nowhere_whatever_happens(tmp_path: Path, seed: int) -> None:
+    days = Days(tmp_path, seed)
+    steps = [days.says] * 4 + [days.answers] * 4
+    steps += [days.corrects, days.forgets, days.forgets, days.takes_away, days.falls]
+    steps += [days.an_old_editor]
+    for _ in range(30):
+        days.dice.choice(steps)()
+        days.holds()
+    assert days.forgotten and days.never
+
+
+# The table --------------------------------------------------------------------------------------
+
+ADR: Final = Path(__file__).resolve().parents[2] / ("docs/adr/0088-ela-learns-from-what-is-said.md")
+WAITS, SENT = "la fonte aspetta", "mandata, e la risposta non c'è ancora"
+WRITTEN, DONE = "si scrive nei file", "scritti, e l'esito non registrato"
+CELLS: Final[dict[tuple[str, str], Callable[..., object]]] = {
+    (WAITS, "cade"): test_a_fall_while_it_waits_leaves_nothing_of_it,
+    (WAITS, "dimentica"): test_forgetting_throws_away_what_still_waits,
+    (SENT, "cade"): test_a_fall_while_it_waits_leaves_nothing_of_it,
+    (SENT, "dimentica"): test_forgetting_throws_away_what_still_waits,
+    (WRITTEN, "cade"): test_a_fall_while_it_is_written_leaves_memories_like_the_others,
+    (WRITTEN, "dimentica"): test_a_hand_that_takes_it_away_while_it_is_written_wins,
+    (DONE, "cade"): test_a_fall_after_it_was_written_loses_nothing,
+    (DONE, "dimentica"): test_a_gesture_comes_before_a_birth_or_after_it,
+    (
+        "«dimentica» stesso",
+        "cade",
+    ): test_a_fall_in_the_middle_of_forgetting_is_finished_at_the_start,
+}
+
+
+def test_every_cell_of_the_table_has_its_test() -> None:
+    table = ADR.read_text("utf-8").split("Se ELA cade qui | Se arriva «dimentica» qui |\n", 1)[1]
+    cells = set()
+    for row in table.split("\n\n", 1)[0].splitlines()[1:]:
+        step, falls, forgets = (one.strip() for one in row.strip("|").split("|"))
+        cells |= {(step, "cade")} if falls != "—" else set()
+        cells |= {(step, "dimentica")} if forgets != "—" else set()
+    assert cells == set(CELLS)

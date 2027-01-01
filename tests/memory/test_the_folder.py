@@ -13,7 +13,12 @@ import pytest
 from ela.infrastructure.machine import DiskMemoryFiles
 from ela.infrastructure.machine.fences.looks import has_a_key
 from ela.memory import MemoryRefused, MemoryRoom, Refusal, Standing
-from ela.testing.fakes import FakeClock, FakeIdGenerator, FakeMemoryIdentity
+from ela.testing.fakes import (
+    FakeClock,
+    FakeIdGenerator,
+    FakeMemoryIdentity,
+    FakeMemoryYesStore,
+)
 from tests.awaited import ended
 from tests.machines import POSIX, needs
 from tests.memory.support import NOON
@@ -48,6 +53,7 @@ class Rooms:
             self.folder,
             DiskMemoryFiles(self.folder),
             identity or self.identity,
+            FakeMemoryYesStore(),
             clock=self.clock,
             ids=self.ids,
             has_a_key=has_a_key,

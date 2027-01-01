@@ -331,6 +331,7 @@ def test_the_conseguenze_count_what_the_tree_has_today() -> None:
                 ADR_PATH.with_name("0084-a-project-from-a-sentence-to-its-last-stage.md"),
                 ADR_PATH.with_name("0085-the-work-goes-to-github.md"),
                 ADR_PATH.with_name("0087-the-memory-in-the-files-of-the-person.md"),
+                ADR_PATH.with_name("0088-ela-learns-from-what-is-said.md"),
             )
         )
         == 25

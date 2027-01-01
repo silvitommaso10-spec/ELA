@@ -279,6 +279,20 @@ class MemoryIdentityRow(Base):
     folder_made: Mapped[bool] = mapped_column(Boolean, nullable=False)
 
 
+class MemoryYesRow(Base):
+    """A :class:`~ela.ports.MemoryYes`, as stored (M15.4; ADR 0088 §7). Insert-only, and with the
+    print of what was read, not the text."""
+
+    __tablename__ = "memory_yes"
+    __table_args__ = {"sqlite_autoincrement": True}
+
+    seq: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    created_at: Mapped[datetime] = mapped_column(UtcDateTime, nullable=False)
+    given: Mapped[bool] = mapped_column(Boolean, nullable=False)
+    text: Mapped[str] = mapped_column(String, nullable=False)
+    by: Mapped[str] = mapped_column(String, nullable=False)
+
+
 class ProjectEventRow(Base):
     """A :class:`~ela.domain.ProjectEvent`, as stored (M14.7; ADR 0084 §1).
 

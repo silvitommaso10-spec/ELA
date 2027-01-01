@@ -57,6 +57,7 @@ REQUIRED_PORTS = frozenset(
         "QuestionStore",
         "MemoryFiles",
         "MemoryIdentity",
+        "MemoryYesStore",
     }
 )
 """The eleven ports of M1.3, the two of M5.1 (ADR 0013: the audited Guardian, the tools), the
@@ -80,8 +81,8 @@ that lasts), and ``TaskPages`` from M13.10 (ADR 0065 §3: where the page a step 
 the step that continues on it), and the three of M14.7 (ADR 0083: ``ProjectSession``, a session on
 the user's own subscription, in the fences of the kernel; ``QuestionStore``, what such a session
 asks the user; ADR 0084: ``ProjectStore``, the projects and what happened to them), and the two of
-M15.4 (ADR 0087: ``MemoryFiles``, the folder of the memory; ``MemoryIdentity``, whose it is), by
-name."""
+M15.4 (ADR 0087: ``MemoryFiles``, the folder of the memory; ``MemoryIdentity``, whose it is), and
+``MemoryYesStore`` from its block 2A (ADR 0088: every yes to what leaves this machine), by name."""
 
 
 def is_protocol(obj: object) -> bool:

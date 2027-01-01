@@ -119,6 +119,10 @@ async def the_memory(ela: ElaDep) -> MemoryOut:
             for one in found.absent
         ),
         elsewhere=tuple(MemoryPlaceOut(id=one.id, file=one.file) for one in found.elsewhere),
+        waiting=found.waiting,
+        lost=found.lost,
+        thrown=found.thrown,
+        kept_out=found.kept_out,
     )
 
 
@@ -225,4 +229,4 @@ def _found(found: Found) -> MemoryFoundOut:
 
 
 def _forgotten(done: Forgotten) -> MemoryForgottenOut:
-    return MemoryForgottenOut(left_in=done.left_in)
+    return MemoryForgottenOut(left_in=done.left_in, thrown=done.thrown)

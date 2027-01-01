@@ -56,8 +56,9 @@ TABLES = {
     "projects",
     "project_events",
     "memory_identity",
+    "memory_yes",
 }
-OF_M15_4 = {"memory_identity"}
+OF_M15_4 = {"memory_identity", "memory_yes"}
 OF_M14_7 = {"questions", "projects", "project_events"}
 REVISIONS = [
     "0019",
@@ -437,14 +438,14 @@ def test_downgrade_of_the_memory_takes_its_table_away_and_nothing_else(db: Path)
     command.upgrade(config, "0017")
     before = _tables(db), _indexes(db), _triggers(db)
     command.upgrade(config, "0018")
-    assert set(_tables(db)) == TABLES
-    assert set(_tables(db)) - set(before[0]) == OF_M15_4
+    assert set(_tables(db)) == TABLES - {"memory_yes"}
+    assert set(_tables(db)) - set(before[0]) == {"memory_identity"}
     command.downgrade(config, "0017")
     assert (_tables(db), _indexes(db), _triggers(db)) == before
 
 
-def test_downgrade_of_what_ela_learns_takes_its_column_away_and_nothing_else(db: Path) -> None:
-    """``0019`` (M15.4, ADR 0088 §1): the tasks of before are the person's, every one."""
+def test_downgrade_of_what_ela_learns_takes_its_column_and_its_table_away(db: Path) -> None:
+    """``0019`` (M15.4, ADR 0088 §1, §7): the tasks of before are the person's, every one."""
     config = config_for(db)
     command.upgrade(config, "0018")
     before = _tables(db), _indexes(db), _triggers(db)
@@ -458,6 +459,7 @@ def test_downgrade_of_what_ela_learns_takes_its_column_away_and_nothing_else(db:
     with sqlite3.connect(db) as connection:
         assert connection.execute("SELECT errand FROM tasks").fetchall() == [(None,)]
     assert _tables(db)["tasks"] - before[0]["tasks"] == {"errand"}
+    assert set(_tables(db)) - set(before[0]) == {"memory_yes"}
     command.downgrade(config, "0018")
     assert (_tables(db), _indexes(db), _triggers(db)) == before
 

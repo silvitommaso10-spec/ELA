@@ -190,6 +190,12 @@ numero da ricordarsi di alzare. La migrazione `0019` porta la colonna di §1 e u
 |---|---|
 | `memory_yes` | `seq`, `created_at`, `given` (sì, o ritirato), `text` (l'impronta), `by` (l'identità) |
 
+Port introdotti:
+
+| Port | Spec | Modo | Membri |
+|---|---|---|---|
+| `MemoryYesStore` | §57 | async | `last`, `add` |
+
 Vale l'ultima riga, se è un sì e l'impronta è quella di oggi. ELA lo guarda **quando arriva la fonte, quando gli id diventano parole, e subito prima di
 mandare**. Lì non può chiedere al database, perché fra il punto del «ferma» e l'invio non ci può essere un'attesa: guarda una copia nel processo, che si
 legge all'avvio e cambia sotto il lucchetto della memoria insieme alla riga. **Il ritiro** butta ogni fonte che aspetta, sotto lo stesso lucchetto; ciò
@@ -243,12 +249,22 @@ non si rifà.
    buttano. Qualunque sia la ragione: manca, sta in un file che ELA non legge, è diventato una riga che ELA non capisce, la cartella non c'è più. ELA
    guarda i file prima di ogni nascita, e **riguarda a ogni giro della scrittura**: se fra lo sguardo e lo scambio la persona ha tolto qualcosa, non
    nasce niente.
-3. **Ricominciare** con una memoria nuova butta le fonti, e ognuna porta l'id della memoria in cui è arrivata: in un'altra non nasce.
+3. **Ricominciare** con una memoria nuova butta le fonti: stanno insieme ai ricordi della memoria in cui sono arrivate, e un'altra non le ha.
 4. **Gli altri ricordi della stessa fonte perdono la citazione**, e così quelli la cui citazione sta in quella dimenticata, o la contiene. È **un segno
    nello stato che resta**, scritto insieme all'id dimenticato, e vale a ogni lettura: da un editor rimasto aperto, da un blocco rimesso al suo posto,
    da una riga che la persona aggiusta mesi dopo. La citazione va via anche da ciò che ELA tiene nel processo. Una che la persona scrive lì a mano va
    via anche lei.
 5. Un `memory.supersede` in volo torna e scrive solo sui ricordi che ci sono ancora, com'erano. Se quello nuovo è stato dimenticato non scrive niente.
+
+**Passo per passo**, e una prova per casella (`tests/memory/test_forgotten_while_it_learns.py`, che le conta):
+
+| Dove | Se ELA cade qui | Se arriva «dimentica» qui |
+|---|---|---|
+| la fonte aspetta | è persa | è buttata |
+| mandata, e la risposta non c'è ancora | è persa, e non si rimanda | è buttata: la risposta non scrive niente |
+| si scrive nei file | ogni blocco già scritto è un ricordo nato da un file, intero; quelli che mancano non nascono | il gesto aspetta; la mano nei file vince, fino all'ultimo sguardo di ELA |
+| scritti, e l'esito non registrato | i ricordi ci sono, e lo stato dice da quale fonte | sono ricordi come gli altri |
+| «dimentica» stesso | o non è successo niente, o è tutto fatto: l'avvio finisce di toglierli | — |
 
 ### 10. Le istruzioni misurate
 
@@ -286,7 +302,7 @@ ADR 0087 §1, §2, §5 e §8, per lo stato, la terza riga, la citazione e chi gu
 **Regole nuove**, ognuna con il suo caso negativo: chi può dare una fonte, e chi può dare il sì, sono due elenchi chiusi, vuoti nella 2A; i tool della
 memoria importano solo un elenco chiuso. La regola 85 guadagna i nomi di chi ha `Learning`. I totali li scrive questo ADR insieme al codice.
 
-Con questo ADR le regole di architettura diventano **ottantanove**: la 89 è sua.
+Con questo ADR le regole di architettura diventano **ottantanove**: la 89 è sua. I port diventano **quarantaquattro**.
 
 - **Il database cresce.** Un compito di un passo lascia 23 righe, di cui 12 nell'audit, e circa 15 KB: una frase con un ricordo che ha dei vicini ne
   lascia 46. Misurato il 2027-01-01 con gli adattatori veri e `core.echo`, che ne lascia 22: quella in più è la prenotazione. Dieci frasi e dieci
@@ -304,8 +320,8 @@ Con questo ADR le regole di architettura diventano **ottantanove**: la 89 è sua
 - **La frase la scrive un modello.** La citazione prova che la persona ha detto quelle parole, e non che la frase ne segue. La vista le mostra accanto.
 - **Un testo d'altri, corto e senza segni, mandato come proprio passa per detto** (M15.4 §2).
 - **Una cosa detta dopo il «dimentica» è una frase nuova**, e ELA la impara.
-- **La mano in un altro file, nell'attimo in cui ELA scrive**: se la persona toglie un blocco da un file mentre ELA sta scrivendo in un altro, in
-  quei millisecondi ELA non lo vede, e la stessa cosa può nascere. Resta fra i ricordi nuovi, nella vista.
+- **La mano in un file, dopo l'ultimo sguardo di ELA**: finito di scrivere ELA riguarda tutti i file, e se la persona ha tolto qualcosa non nasce niente.
+  Ciò che toglie dopo quello sguardo viene dopo la nascita: la stessa cosa resta fra i ricordi nuovi, nella vista.
 - **Di una citazione tolta a un altro ricordo resta l'impronta**, con la chiave di quel ricordo: chi ha `.stato.json` e indovina la frase può sapere che
   era quella. Senza, un salvataggio vecchio disferebbe una correzione.
 - **Ciò che è già partito resta al fornitore** 30 giorni; e se il fornitore rifiuta una chiamata perché è sovraccarico, ELA la ritenta con lo stesso

@@ -151,6 +151,7 @@ def test_the_conseguenze_count_the_rules_the_ports_and_the_capabilities_of_today
                 ADR_DIR / "0084-a-project-from-a-sentence-to-its-last-stage.md",
                 ADR_DIR / "0085-the-work-goes-to-github.md",
                 ADR_DIR / "0087-the-memory-in-the-files-of-the-person.md",
+                ADR_DIR / "0088-ela-learns-from-what-is-said.md",
             )
         )
         == 24

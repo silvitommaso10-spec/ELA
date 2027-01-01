@@ -17,13 +17,23 @@ from functools import partial
 from pathlib import Path
 from typing import Final
 
-from ela.memory.book import Book, Forgotten, Found, One, Overview, born
+from ela.memory.book import Book, Forgotten, Found, Learnt, One, Overview, born
 from ela.memory.hand import Item, TopicSeen
 from ela.memory.model import MemoryRefused, Refusal
+from ela.memory.sources import Said
 from ela.memory.state import STATE
-from ela.ports import Clock, IdGenerator, KnownMemory, MemoryFiles, MemoryIdentity
+from ela.memory.the_yes import is_worth
+from ela.ports import (
+    Clock,
+    IdGenerator,
+    KnownMemory,
+    MemoryFiles,
+    MemoryIdentity,
+    MemoryYes,
+    MemoryYesStore,
+)
 
-__all__ = ["MemoryRoom", "Standing"]
+__all__ = ["Learning", "MemoryRoom", "Standing"]
 
 _LONGEST: Final = 60.0
 """How long the keeper sleeps at most: a Mac that slept wakes up with its clock elsewhere."""
@@ -46,6 +56,8 @@ class Standing(StrEnum):
     """There is one, and the disk or somebody who writes there does not let it be opened now."""
     BROKEN = "BROKEN"
     """There may be one, and ELA has a mistake of its own while it opens it."""
+    CLOSED = "CLOSED"
+    """ELA is stopping. It is not opened again: an answer that comes back now would be written."""
 
 
 _CLOSED: Final = {
@@ -59,6 +71,7 @@ _REFUSED: Final = {standing: refusal for refusal, standing in _CLOSED.items()} |
     Standing.NOT_YET: Refusal.NOT_YET,
     Standing.STUCK: Refusal.DISK,
     Standing.BROKEN: Refusal.BROKEN,
+    Standing.CLOSED: Refusal.CLOSED,
 }
 
 
@@ -70,6 +83,7 @@ class MemoryRoom:
         folder: Path,
         files: MemoryFiles,
         identity: MemoryIdentity,
+        yeses: MemoryYesStore,
         *,
         clock: Clock,
         ids: IdGenerator,
@@ -79,6 +93,10 @@ class MemoryRoom:
         self._folder = folder
         self._files = files
         self._identity = identity
+        self._yeses = yeses
+        self._yes = False
+        """Whether there is a yes now, as the last row says: kept here for the one moment when the
+        database cannot be asked, and changed with the row under the lock."""
         self._clock = clock
         self._ids = ids
         self._has_a_key = has_a_key
@@ -94,6 +112,7 @@ class MemoryRoom:
         self._sooner = asyncio.Event()
         """Something was done: what the keeper sleeps for may not be the first thing any more."""
         self._closed = False
+        self.learning: Final = Learning(self)
 
     @property
     def standing(self) -> Standing:
@@ -113,9 +132,11 @@ class MemoryRoom:
         return MemoryRefused(_REFUSED.get(self.standing, Refusal.STILL_THERE), kind)
 
     async def begin(self) -> None:
-        """Open what there is. A folder that cannot be opened does not stop a start: the memory says
-        why, and the rest of ELA works."""
+        """Open what there is, and the one thing that opens a memory that was closed. A folder that
+        cannot be opened does not stop a start: the memory says why, and the rest of ELA works."""
         async with self._lock:
+            self._closed = False
+            self._yes = is_worth(await self._yeses.last())
             await self._opened()
 
     async def close(self) -> None:
@@ -128,7 +149,7 @@ class MemoryRoom:
             if keeper is not None:
                 keeper.cancel()
                 await asyncio.wait([keeper])
-            book, self._book = self._book, None
+            book, self._book, self._standing = self._book, None, Standing.CLOSED
             if book is None:
                 return
             for _ in range(_LAST_LOOKS):
@@ -208,11 +229,32 @@ class MemoryRoom:
             await self._birth(None)
         return self._folder
 
+    # The yes -------------------------------------------------------------------------------------
+
+    async def say_yes(self, text: str, by: str) -> None:
+        """Somebody has read the page and agrees. ``text`` is the print of the words they had before
+        their eyes: to others than today's it is written, and is worth nothing."""
+        async with self._lock:
+            said = MemoryYes(given=True, text=text, by=by, at=self._clock.now())
+            await self._yeses.add(said)
+            self._yes = is_worth(said)
+
+    async def take_back_the_yes(self, text: str, by: str) -> None:
+        """**What waits is thrown away before anything is written**, and what left already teaches
+        nothing when it comes back."""
+        async with self._lock:
+            self._yes = False
+            if self._book is not None:
+                self._book.held().sources.are_thrown()
+            await self._yeses.add(MemoryYes(given=False, text=text, by=by, at=self._clock.now()))
+
     # Opening -------------------------------------------------------------------------------------
 
     async def _opened(self) -> Book | None:
         """The book, opened now if it was not and it can be: a folder that is back in its place is a
         memory again, without a restart."""
+        if self._closed:
+            return None
         if self._book is not None:
             try:
                 await self._with(Book.look)
@@ -278,8 +320,12 @@ class MemoryRoom:
 
     # The thread, and the clock -------------------------------------------------------------------
 
-    async def _gesture[T](self, does: Callable[[Book, datetime], T]) -> T:
+    async def _gesture[T](self, does: Callable[[Book, datetime], T], *, yes: bool = False) -> T:
+        """``yes``: only if there is one **with the lock held**, because it may be taken back while
+        this waits."""
         async with self._lock:
+            if yes and not self._yes:
+                raise MemoryRefused(Refusal.NO_YES)
             if await self._opened() is None:  # which looks at the files, too
                 raise self._refused()
             return await self._with(does)
@@ -343,6 +389,42 @@ class MemoryRoom:
                 return False
             self._stands(None, _CLOSED[refused.code])
         return True
+
+
+class Learning:
+    """What has of the memory who is not a surface of it (ADR 0088 §7): what it takes to learn, and
+    nothing that shows what there is. **Everything here looks at the yes before anything else.**"""
+
+    def __init__(self, room: MemoryRoom) -> None:
+        self._room = room
+
+    async def hears(self, text: str) -> str:
+        """Something the person has just said: its id, and from now on nobody else has the words."""
+        return await self._room._gesture(lambda book, now: book.hears(text, now), yes=True)
+
+    async def said(self, source: str) -> Said:
+        """The words behind an id, for who decides whether they may leave and for who sends them."""
+        return await self._room._gesture(lambda book, now: book.said(source, now), yes=True)
+
+    def still(self, source: str) -> None:
+        """Whether those words may leave **now**: asked between «stop» and the sending, where
+        nothing can be waited for, so it looks at what is in the process."""
+        if not self._room._yes:
+            raise MemoryRefused(Refusal.NO_YES)
+        book = self._room._book
+        if book is None:
+            raise MemoryRefused(Refusal.NOT_WAITING)
+        book.held().sources.one(source)
+
+    async def learns(self, source: str, output: str, finish: str | None) -> Learnt | None:
+        """What a model answered becomes memories; ``None`` when nobody can read it."""
+        return await self._room._gesture(
+            lambda book, now: book.learn(source, output, finish, now), yes=True
+        )
+
+    async def loses(self, source: str) -> None:
+        """Nobody will learn from it any more."""
+        await self._room._gesture(lambda book, _: book.held().sources.loses(source), yes=True)
 
 
 def _absent(book: Book, now: datetime, ids: Collection[str]) -> Mapping[str, bool]:

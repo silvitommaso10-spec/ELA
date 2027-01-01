@@ -175,6 +175,7 @@ from ela.ports import (
     Landed,
     LeftSite,
     LegEnd,
+    MemoryYes,
     ModelProvider,
     NotAllowedError,
     NotFoundError,
@@ -249,6 +250,7 @@ __all__ = [
     "FakeListening",
     "FakeLocalBeat",
     "FakeMemoryIdentity",
+    "FakeMemoryYesStore",
     "FakeModelGateway",
     "FakeModelProvider",
     "FakeModelRouter",
@@ -3462,3 +3464,16 @@ class FakeMemoryIdentity:
         if self._known is None:
             raise NotFoundError("memory", "begun")
         self._known = replace(self._known, folder_made=True)
+
+
+class FakeMemoryYesStore:
+    """Implements :class:`~ela.ports.MemoryYesStore` in a list."""
+
+    def __init__(self, *said: MemoryYes) -> None:
+        self.said = [*said]
+
+    async def last(self) -> MemoryYes | None:
+        return self.said[-1] if self.said else None
+
+    async def add(self, said: MemoryYes) -> None:
+        self.said.append(said)

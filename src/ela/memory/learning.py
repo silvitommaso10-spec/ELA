@@ -226,6 +226,8 @@ class Fell(StrEnum):
     SECRET = "secret"  # pragma: allowlist secret
     WRITTEN = "written"
     """Written in a file and read again, it would not be itself."""
+    PLACE = "place"
+    """ELA can read neither the file of its topic nor the last of its own."""
 
 
 @dataclass(frozen=True, slots=True)

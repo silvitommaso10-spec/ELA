@@ -55,6 +55,13 @@ UNTOUCHED: Final = "nothing was begun: run it again with --confirm, or in a term
 NOTHING_MISSING: Final = "nothing is missing"
 NO_WORDS: Final = "a memory ELA has not the words of any more"
 STILL: Final = "still not in the files"
+LEARNING: Final = (
+    ("said, and still to learn from", "waiting"),
+    ("said, and not learned", "lost"),
+    ("said, and thrown away by a forget", "thrown"),
+    ("not written, with the form of a secret", "kept_out"),
+)
+"""Said only where there is some."""
 READS_ONLY: Final = "ELA reads and searches, and does not write now"
 
 
@@ -131,6 +138,7 @@ def _what_there_is(payload: Mapping[str, Any]) -> str:
                 ("new in seven days", payload["fresh"]),
                 ("from the files", payload["by_file"]),
                 ("missing", len(payload["absent"])),
+                *((what, payload[key]) for what, key in LEARNING if payload[key]),
             ]
         ),
         ONE_PLACE,
@@ -235,14 +243,19 @@ def correct(
     typer.echo(f"{payload['id']} now says: {_in_line(payload['phrase'])}")
 
 
-def _left(files: Sequence[str]) -> str:
-    if not files:
-        return "forgotten"
-    there = "\n".join(f"  {_in_line(one)}" for one in files)
-    return (
-        "forgotten. The same block is still in files ELA does not read, or cannot touch now:\n"
-        f"{there}"
-    )
+def _left(done: Mapping[str, Any]) -> str:
+    said = "forgotten"
+    if done["left_in"]:
+        there = "\n".join(f"  {_in_line(one)}" for one in done["left_in"])
+        said += (
+            ". The same block is still in files ELA does not read, or cannot touch now:\n" + there
+        )
+    if done["thrown"]:
+        said += (
+            f"\nELA had still to learn from {done['thrown']} of the things you said, and threw "
+            "them away: they might have said the same"
+        )
+    return said
 
 
 @app.command("forget")
@@ -256,7 +269,7 @@ def forget(memory: Identifier, confirm: Confirm = False) -> None:
             typer.echo(_named(payload["named"]))
         _said_yes("Forget it? (s/N)", confirm)
         done = api.post(_at("items", memory, "forget"), {"seen": payload["seen"]})
-    typer.echo(_left(done["left_in"]))
+    typer.echo(_left(done))
 
 
 @app.command("open")
@@ -318,7 +331,7 @@ def missing(
         shown = [one["id"] for one in absent]
         if forget:
             _said_yes("Forget them all? (s/N)", confirm)
-            typer.echo(_left(api.post(_at("absent"), {"do": "forget", "ids": shown})["left_in"]))
+            typer.echo(_left(api.post(_at("absent"), {"do": "forget", "ids": shown})))
             return
         api.post(_at("absent"), {"do": "put back", "ids": shown})
         still = [one["id"] for one in api.get(_at())["absent"] if one["id"] in shown]

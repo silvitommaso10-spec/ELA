@@ -96,6 +96,7 @@ INTRODUCING_ADRS: tuple[Source, ...] = (
     (ADR_DIR / "0084-a-project-from-a-sentence-to-its-last-stage.md", INTRODUCING),
     (ADR_DIR / "0085-the-work-goes-to-github.md", INTRODUCING),
     (ADR_DIR / "0087-the-memory-in-the-files-of-the-person.md", INTRODUCING),
+    (ADR_DIR / "0088-ela-learns-from-what-is-said.md", INTRODUCING),
 )
 """ADRs that add whole ports (ADR 0013 §10, ADR 0014 §1, ADR 0015 §1): a port introduced must
 not exist already."""
@@ -135,6 +136,7 @@ INTRODUCED_PORTS = frozenset(
         "CodeHost",
         "MemoryFiles",
         "MemoryIdentity",
+        "MemoryYesStore",
     }
 )
 ROW = re.compile(r"^\| `(\w+)` \| ([^|]+) \| (sync|async) \| (.+) \|$")

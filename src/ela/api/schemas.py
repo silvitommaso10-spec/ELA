@@ -2618,6 +2618,14 @@ class MemoryOut(BaseModel):
     """What has the form of a secret, and is not used."""
     absent: tuple[MemoryAbsentOut, ...] = ()
     elsewhere: tuple[MemoryPlaceOut, ...] = ()
+    waiting: int = 0
+    """How many things the user said ELA has still to learn from (ADR 0088 §1)."""
+    lost: int = 0
+    """How many taught it nothing since it started, because something went wrong."""
+    thrown: int = 0
+    """How many a «dimentica» threw away since then: each may have said the same thing."""
+    kept_out: int = 0
+    """How many memories it would have learned, and had the form of a secret."""
 
 
 class MemoryItemOut(BaseModel):
@@ -2695,9 +2703,11 @@ class MemoryAbsentIn(BaseModel):
 
 
 class MemoryForgottenOut(BaseModel):
-    """The files that still have it, and that ELA does not read: only the person can look there."""
+    """The files that still have it, and that ELA does not read: only the person can look there. And
+    how many things they had said, that ELA was still to learn from, went with it."""
 
     left_in: tuple[str, ...]
+    thrown: int = 0
 
 
 class MemoryFolderOut(BaseModel):

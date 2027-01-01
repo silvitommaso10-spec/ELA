@@ -90,7 +90,7 @@ async def test_a_database_left_behind_lacks_its_columns_and_the_tables_since(
     command.upgrade(config_for(database), revision)
     engine = make_engine(f"sqlite:///{database.as_posix()}")
     try:
-        since = ("memory_identity", "project_events", "projects", "questions")
+        since = ("memory_identity", "memory_yes", "project_events", "projects", "questions")
         assert await missing_tables(engine) == since
         assert await missing_columns(engine) == lacking
     finally:

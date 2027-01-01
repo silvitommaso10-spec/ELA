@@ -245,6 +245,8 @@ __all__ = [
     "MOST_READ",
     "MemoryFiles",
     "MemoryIdentity",
+    "MemoryYes",
+    "MemoryYesStore",
     "ModelGateway",
     "ModelProvider",
     "ModelRouterPort",
@@ -5178,3 +5180,27 @@ class MemoryIdentity(Protocol):
 
     async def made(self) -> None:
         """The folder is there, whole. :class:`NotFoundError` when nothing was begun."""
+
+
+@dataclass(frozen=True, slots=True)
+class MemoryYes:
+    """What a person said of the page that tells what leaves this machine when ELA learns."""
+
+    given: bool
+    """``False`` when they took it back."""
+    text: str
+    """The print of the words they had read."""
+    by: str
+    at: datetime
+
+
+@runtime_checkable
+class MemoryYesStore(Protocol):
+    """Every yes to that page, and every time it was taken back (M15.4, ADR 0088 §7). **Only
+    added**: the last one counts, and the ones before say what was agreed to, and when."""
+
+    async def last(self) -> MemoryYes | None:
+        """The last thing that was said; ``None`` when nobody said anything."""
+
+    async def add(self, said: MemoryYes) -> None:
+        """Write it after the others."""
