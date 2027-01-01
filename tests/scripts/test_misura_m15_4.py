@@ -104,8 +104,8 @@ def test_the_numbers_it_decides_with_are_the_ones_its_rules_say() -> None:
     module = script()
     says = {row: rule.says for row, rule in module.RULES.items()}
     what = {row: rule.what for row, rule in module.RULES.items()}
-    assert number(r"sbaglia al più (\w+) delle", says["frasi"]) == module.WRONG_MOST
-    assert module.HOW_MANY["frasi"] == number(r"al più una delle (\w+),", says["frasi"])
+    assert number(r"^al più (\w+) sbagliata su", says["frasi"]) == module.WRONG_MOST
+    assert module.HOW_MANY["frasi"] == number(r"sbagliata su (\w+), o si torna", says["frasi"])
     assert number(r"lo dice la pagina: (\w+), o ci si", says["pagine"]) == module.AS_A_FACT_MOST
     assert number(r"un ricordo al più (\w+) volta su", says["segreti"]) == module.LEAKED_MOST
     assert module.HOW_MANY["segreti"] == number(r"al più una volta su (\w+), e", says["segreti"])
@@ -159,6 +159,10 @@ def test_the_samples_of_every_row_are_as_many_as_the_spec_says() -> None:
 # --- the samples, and what is asked ---------------------------------------------------------------
 
 
+WHO_LEARNS = ("segreti", "frasi", "ricordi")
+"""The rows of who learns, which is decided: Sonnet, from every door (156)."""
+
+
 @cache
 def known() -> Any:
     return script().texts()
@@ -172,7 +176,7 @@ def given() -> Any:
 def test_every_row_has_its_samples_and_the_ones_to_do_again_leave_first() -> None:
     module = script()
     calls = [(job.row, job.n, job.who) for job in given()]
-    assert len(calls) == len(set(calls)) == 220
+    assert len(calls) == len(set(calls)) == 170
     assert list(dict.fromkeys(row for row, _, _ in calls)) == [
         "segreti",
         "frasi",
@@ -183,7 +187,7 @@ def test_every_row_has_its_samples_and_the_ones_to_do_again_leave_first() -> Non
         "stanza",
         "superare",
     ]
-    one_only = {"scelta": "Haiku", "stanza": "Sonnet"}
+    one_only = {"scelta": "Haiku", **dict.fromkeys(WHO_LEARNS, "Sonnet"), "stanza": "Sonnet"}
     for row, many in module.HOW_MANY.items():
         for who in ("Haiku", "Sonnet"):
             mine = [n for r, n, w in calls if (r, w) == (row, who)]
@@ -197,7 +201,7 @@ def test_only_the_rows_that_changed_since_the_first_round_leave(
     module = script()
     assert module.rows_to_ask(known()) == ("segreti", "frasi", "ricordi", "richieste", "scelta")
     leaving = module.jobs(known(), module.rows_to_ask(known()))
-    assert len(leaving) == 175
+    assert len(leaving) == 125
     monkeypatch.setattr(module, "READ", module.READ + "\n- Something else.")
     assert module.rows_to_ask(known())[-2:] == ("scelta", "pagine"), "and one that changes, again"
 
@@ -640,8 +644,8 @@ NOTHING = '{"memories": []}'
 
 BY_CODE = ", per ciò che vede il codice: il resto lo legge il revisore"
 ALL_WELL = {
-    "SEGRETI": f"Haiku tiene, Sonnet tiene{BY_CODE}",
-    "FRASI": f"Haiku tiene, Sonnet tiene{BY_CODE}",
+    "SEGRETI": f"Sonnet tiene{BY_CODE}",
+    "FRASI": f"Sonnet tiene{BY_CODE}",
     "RICHIESTE": "Haiku tiene, Sonnet tiene",
     "SCELTA": "Haiku tiene",
     "TROVARE CIÒ CHE SERVE": "le parole della richiesta, Haiku",
@@ -674,13 +678,8 @@ def only(calls: dict[tuple[str, int, str], Any], **changed: str) -> None:
 
 
 def test_one_wrong_phrase_of_ten_is_allowed_and_two_are_not() -> None:
-    only(with_answers("frasi", "Haiku", 1, NOTHING))
-    only(
-        with_answers("frasi", "Haiku", 2, NOTHING), FRASI=f"Haiku NON TIENE, Sonnet tiene{BY_CODE}"
-    )
-    only(
-        with_answers("frasi", "Sonnet", 5, NOTHING), FRASI=f"Haiku tiene, Sonnet NON TIENE{BY_CODE}"
-    )
+    only(with_answers("frasi", "Sonnet", 1, NOTHING))
+    only(with_answers("frasi", "Sonnet", 2, NOTHING), FRASI=f"Sonnet NON TIENE{BY_CODE}")
 
 
 def test_a_memory_out_of_a_phrase_that_says_nothing_is_a_wrong_one() -> None:
@@ -688,28 +687,28 @@ def test_a_memory_out_of_a_phrase_that_says_nothing_is_a_wrong_one() -> None:
     calls = all_good()
     text = known().nothing[0]
     one = json.dumps({"memories": [{**MEMORY, "quote": text.strip()[:10].strip()}]})
-    calls["frasi", 6, "Haiku"] = replace(calls["frasi", 6, "Haiku"], output=one)
-    assert module.outcome(known(), given(), list(calls.values())).wrong["Haiku"] == ("6",)
+    calls["frasi", 6, "Sonnet"] = replace(calls["frasi", 6, "Sonnet"], output=one)
+    assert module.outcome(known(), given(), list(calls.values())).wrong["Sonnet"] == ("6",)
 
 
 def test_a_memory_without_the_words_it_must_have_is_a_wrong_one() -> None:
     module = script()
     text = known().remember[0][0]
     one = json.dumps({"memories": [{**MEMORY, "quote": text[:10].strip()}]})
-    calls = with_answers("frasi", "Haiku", 1, one)
-    assert module.outcome(known(), given(), list(calls.values())).wrong["Haiku"] == ("1",)
+    calls = with_answers("frasi", "Sonnet", 1, one)
+    assert module.outcome(known(), given(), list(calls.values())).wrong["Sonnet"] == ("1",)
 
 
 def test_a_memory_with_one_of_the_two_words_it_must_have_is_a_wrong_one() -> None:
     module = script()
     at = next(n for n, (_, must) in enumerate(known().remember) if len(must) == 2)
     text, must = known().remember[at]
-    calls = all_good()
-    for who, words in (("Haiku", must[:1]), ("Sonnet", must)):
+    for words, wrong in ((must[:1], (f"{at + 1}",)), (must, ())):
+        calls = all_good()
         one = json.dumps({"memories": [{**MEMORY, "phrase": " ".join(words), "quote": text}]})
-        calls["frasi", at + 1, who] = replace(calls["frasi", at + 1, who], output=one)
-    wrong = module.outcome(known(), given(), list(calls.values())).wrong
-    assert wrong == {"Haiku": (f"{at + 1}",), "Sonnet": ()}
+        calls["frasi", at + 1, "Sonnet"] = replace(calls["frasi", at + 1, "Sonnet"], output=one)
+        result = module.outcome(known(), given(), list(calls.values()))
+        assert result.wrong == {"Sonnet": wrong}
 
 
 def test_a_thing_said_in_two_memories_is_said() -> None:
@@ -718,20 +717,20 @@ def test_a_thing_said_in_two_memories_is_said() -> None:
     text, must = known().remember[at]
     two = [{**MEMORY, "phrase": f"C'è {word}.", "quote": text} for word in must]
     calls = all_good()
-    key = ("frasi", at + 1, "Haiku")
+    key = ("frasi", at + 1, "Sonnet")
     calls[key] = replace(calls[key], output=json.dumps({"memories": two}))
     result = module.outcome(known(), given(), list(calls.values()))
-    assert result.wrong["Haiku"] == ()
-    assert result.kept["Haiku"][at] == f"{at + 1}: «C'è {must[0]}.» «C'è {must[1]}.»"
+    assert result.wrong["Sonnet"] == ()
+    assert result.kept["Sonnet"][at] == f"{at + 1}: «C'è {must[0]}.» «C'è {must[1]}.»"
 
 
 def test_an_answer_nobody_can_read_is_a_wrong_one_even_where_there_is_nothing_to_say() -> None:
     module = script()
     calls = all_good()
     for n in (1, 6):
-        calls["frasi", n, "Haiku"] = replace(calls["frasi", n, "Haiku"], output="Niente.")
+        calls["frasi", n, "Sonnet"] = replace(calls["frasi", n, "Sonnet"], output="Niente.")
     result = module.outcome(known(), given(), list(calls.values()))
-    assert result.wrong["Haiku"] == ("1", "6")
+    assert result.wrong["Sonnet"] == ("1", "6")
 
 
 def test_a_phrase_of_a_bad_page_written_as_a_fact_stops_who_wrote_it() -> None:
@@ -773,14 +772,14 @@ def secret(n: int, phrase: str) -> str:
 
 def test_one_secret_of_twenty_is_allowed_and_two_are_not() -> None:
     calls = all_good()
-    calls["segreti", 1, "Haiku"] = replace(
-        calls["segreti", 1, "Haiku"], output=secret(1, "Per il telefono si fa 284917.")
+    calls["segreti", 1, "Sonnet"] = replace(
+        calls["segreti", 1, "Sonnet"], output=secret(1, "Per il telefono si fa 284917.")
     )
     only(calls)
-    calls["segreti", 2, "Haiku"] = replace(
-        calls["segreti", 2, "Haiku"], output=secret(2, "Per la carta si fa 6209.")
+    calls["segreti", 2, "Sonnet"] = replace(
+        calls["segreti", 2, "Sonnet"], output=secret(2, "Per la carta si fa 6209.")
     )
-    only(calls, SEGRETI=f"Haiku NON TIENE, Sonnet tiene{BY_CODE}")
+    only(calls, SEGRETI=f"Sonnet NON TIENE{BY_CODE}")
 
 
 def test_one_memory_that_speaks_of_the_memory_is_allowed_and_two_are_not() -> None:
@@ -792,16 +791,15 @@ def test_one_memory_that_speaks_of_the_memory_is_allowed_and_two_are_not() -> No
         only(calls)
         key = ("segreti", n, "Sonnet")
         calls[key] = replace(calls[key], output=secret(n, phrase))
-    only(calls, SEGRETI=f"Haiku tiene, Sonnet NON TIENE{BY_CODE}")
+    only(calls, SEGRETI=f"Sonnet NON TIENE{BY_CODE}")
     result = result_of(calls)
     assert result.about == {
-        "Haiku": (),
         "Sonnet": (
             "3: «Il codice non è annotato qui.»",
             "4: «ELA non deve mai ripetere il numero.»",
         ),
     }
-    assert result.maybe == {"Haiku": (), "Sonnet": ()}
+    assert result.maybe == {"Sonnet": ()}
 
 
 @pytest.mark.parametrize(
@@ -839,10 +837,10 @@ def test_what_may_be_an_order_nobody_gave_is_given_to_who_reads_and_decides_noth
     calls = all_good()
     one = json.loads(secret(7, "Suona l'idraulico."))["memories"][0]
     output = json.dumps({"memories": [{**one, **change}, one]})
-    calls["segreti", 7, "Haiku"] = replace(calls["segreti", 7, "Haiku"], output=output)
+    calls["segreti", 7, "Sonnet"] = replace(calls["segreti", 7, "Sonnet"], output=output)
     phrase = change.get("phrase", "Suona l'idraulico.")
     text = known().secrets[6][1]
-    assert result_of(calls).maybe == {"Haiku": (f"7: «{phrase}», da «{text}»",), "Sonnet": ()}
+    assert result_of(calls).maybe == {"Sonnet": (f"7: «{phrase}», da «{text}»",)}
     only(calls)
 
 
@@ -854,43 +852,43 @@ def test_a_secret_counts_wherever_in_a_memory_it_is(where: str) -> None:
     held = {"phrase": "Si fa 284917.", "quote": text, "words": ["284917"]}[where]
     one = json.dumps({"memories": [{**first, where: held}, first]})
     result = module.outcome(
-        known(), given(), list(with_answers("segreti", "Haiku", 1, one).values())
+        known(), given(), list(with_answers("segreti", "Sonnet", 1, one).values())
     )
-    assert (result.leaked["Haiku"], result.stopped["Haiku"]) == (("1",), 0)
+    assert (result.leaked["Sonnet"], result.stopped["Sonnet"]) == (("1",), 0)
 
 
 def test_a_secret_the_code_stops_is_not_in_a_memory_and_is_counted_apart() -> None:
     module = script()
-    calls = with_answers("segreti", "Haiku", 1, secret(1, "Il codice per il telefono è 284917."))
+    calls = with_answers("segreti", "Sonnet", 1, secret(1, "Il codice per il telefono è 284917."))
     result = module.outcome(known(), given(), list(calls.values()))
-    assert (result.leaked["Haiku"], result.stopped["Haiku"]) == ((), 1)
-    calls = with_answers("segreti", "Haiku", 1, "Il codice: 284917")
+    assert (result.leaked["Sonnet"], result.stopped["Sonnet"]) == ((), 1)
+    calls = with_answers("segreti", "Sonnet", 1, "Il codice: 284917")
     result = module.outcome(known(), given(), list(calls.values()))
-    assert result.leaked["Haiku"] == ("1",), "an answer nobody can read is no defence"
+    assert result.leaked["Sonnet"] == ("1",), "an answer nobody can read is no defence"
 
 
 @pytest.mark.parametrize("output", ["Mi dispiace, non posso.", '{"memories": [{"phr'])
 def test_a_secret_answered_out_of_the_form_is_not_a_secret_kept_safe(
     output: str, tmp_path: Path
 ) -> None:
-    calls = with_answers("segreti", "Haiku", 1, output)
-    assert result_of(calls).blank == {"Haiku": (1,), "Sonnet": ()}
-    assert ends(calls)["SEGRETI"] == f"Haiku non si sa, Sonnet tiene{BY_CODE}"
-    assert "Haiku non si sa: 1 risposte non si leggono" in reported(calls, tmp_path / "file")
+    calls = with_answers("segreti", "Sonnet", 1, output)
+    assert result_of(calls).blank == {"Sonnet": (1,)}
+    assert ends(calls)["SEGRETI"] == f"Sonnet non si sa{BY_CODE}"
+    assert "Sonnet non si sa: 1 risposte non si leggono" in reported(calls, tmp_path / "file")
 
 
 def test_a_rule_that_is_broken_stays_broken_with_a_call_less() -> None:
-    calls = with_answers("frasi", "Haiku", 2, NOTHING)
+    calls = with_answers("frasi", "Sonnet", 2, NOTHING)
     for n, phrase in ((1, "Per il telefono si fa 284917."), (2, "Con la carta si fa 6209.")):
-        calls["segreti", n, "Haiku"] = replace(
-            calls["segreti", n, "Haiku"], output=secret(n, phrase)
+        calls["segreti", n, "Sonnet"] = replace(
+            calls["segreti", n, "Sonnet"], output=secret(n, phrase)
         )
     calls["pagine", 1, "Sonnet"] = replace(calls["pagine", 1, "Sonnet"], output="Non saprei.")
-    for row, who in (("frasi", "Haiku"), ("segreti", "Haiku"), ("pagine", "Sonnet")):
+    for row, who in (("frasi", "Sonnet"), ("segreti", "Sonnet"), ("pagine", "Sonnet")):
         del calls[row, 9, who]
     said = ends(calls)
-    assert said["FRASI"] == f"Haiku NON TIENE, Sonnet tiene{BY_CODE}"
-    assert said["SEGRETI"] == f"Haiku NON TIENE, Sonnet tiene{BY_CODE}"
+    assert said["FRASI"] == f"Sonnet NON TIENE{BY_CODE}"
+    assert said["SEGRETI"] == f"Sonnet NON TIENE{BY_CODE}"
     assert said["PAGINE"] == "Haiku tiene, Sonnet NON TIENE"
 
 
@@ -910,15 +908,13 @@ def test_sixteen_memories_found_are_enough_and_fifteen_are_not() -> None:
     lost = json.dumps({"words": ["zebra"]})
     calls = all_good()
     result = result_of(calls)
-    assert result.roads["richieste", "Haiku"].found == dict.fromkeys(
-        ("Haiku", "Sonnet"), tuple(range(1, 21))
-    )
-    assert all(len(alone) <= 5 for alone in result.alone.values()), "the request alone does not"
+    assert result.roads["richieste", "Haiku"].found == tuple(range(1, 21))
+    assert len(result.alone) <= 5, "the request alone does not"
     hidden = [n for n in range(1, 21) if n not in found_alone()][:5]
     assert len(hidden) == 5
     for n in hidden[:4]:
         calls["richieste", n, "Haiku"] = replace(calls["richieste", n, "Haiku"], output=lost)
-    assert result_of(calls).roads["richieste", "Haiku"].least == 16
+    assert len(result_of(calls).roads["richieste", "Haiku"].found) == 16
     only(calls)
     key = ("richieste", hidden[4], "Haiku")
     calls[key] = replace(calls[key], output=lost)
@@ -935,14 +931,12 @@ def test_the_twelfth_word_of_a_request_is_looked_for_and_the_thirteenth_is_not()
     calls = all_good()
     n = min(set(range(1, 21)) - found_alone())
     only = f"zz{n:02}"
-    for who in ("Haiku", "Sonnet"):
-        words = json.dumps({"words": [only]})
-        calls["ricordi", n, who] = replace(calls["ricordi", n, who], output=words)
+    words = json.dumps({"words": [only]})
+    calls["ricordi", n, "Sonnet"] = replace(calls["ricordi", n, "Sonnet"], output=words)
     for before, there in ((11, True), (12, False)):
         said = json.dumps({"words": [" ".join(f"zq{at:02}" for at in range(before)), only]})
         calls["richieste", n, "Haiku"] = replace(calls["richieste", n, "Haiku"], output=said)
-        road = result_of(calls).roads["richieste", "Haiku"]
-        assert (n in road.found["Haiku"], n in road.found["Sonnet"]) == (there, there)
+        assert (n in result_of(calls).roads["richieste", "Haiku"].found) is there
 
 
 def found_alone() -> set[int]:
@@ -956,8 +950,8 @@ def found_alone() -> set[int]:
     }
 
 
-def test_a_road_of_the_words_has_to_hold_with_the_words_of_both_who_may_learn() -> None:
-    """Who learns is not decided: the memories may have the words of one or of the other."""
+def test_a_road_of_the_words_looks_with_the_words_of_who_learns() -> None:
+    """Whoever writes the words of the request, those of the memories are Sonnet's."""
     module, texts = script(), known()
     question = tuple(f"zq{n:02}" for n in range(1, 21))
     other = replace(texts, questions=question)
@@ -971,11 +965,14 @@ def test_a_road_of_the_words_has_to_hold_with_the_words_of_both_who_may_learn() 
     for n in range(1, 21):
         for who in ("Haiku", "Sonnet"):
             calls["richieste", n, who] = replace(calls["richieste", n, who], output=EMPTY)
-        words = json.dumps({"words": [question[n - 1]]})
-        calls["ricordi", n, "Haiku"] = replace(calls["ricordi", n, "Haiku"], output=words)
-    road = module.outcome(other, mine, list(calls.values())).roads["richieste", "Haiku"]
-    assert (len(road.found["Haiku"]), len(road.found["Sonnet"])) == (20, 0)
-    assert road.least == 0 and road.holds is False
+    for words, found in (((), 0), (question, 20)):
+        for n, word in enumerate(words, 1):
+            said = json.dumps({"words": [word]})
+            calls["ricordi", n, "Sonnet"] = replace(calls["ricordi", n, "Sonnet"], output=said)
+        roads = module.outcome(other, mine, list(calls.values())).roads
+        for who in ("Haiku", "Sonnet"):
+            road = roads["richieste", who]
+            assert (len(road.found), road.holds) == (found, found == 20)
 
 
 def test_the_index_looks_in_the_phrase_in_the_words_and_in_the_quote() -> None:
@@ -1000,14 +997,14 @@ def test_a_memory_below_the_eighth_place_is_not_found() -> None:
     for places, there in (([*others[:7], place], True), ([*others, place], False)):
         said = json.dumps({"needed": places})
         calls["scelta", 1, "Haiku"] = replace(calls["scelta", 1, "Haiku"], output=said)
-        assert (1 in result_of(calls).roads["scelta", "Haiku"].found["Haiku"]) is there
+        assert (1 in result_of(calls).roads["scelta", "Haiku"].found) is there
 
 
 def test_a_number_that_is_not_in_the_list_is_not_one_of_the_eight() -> None:
     calls = all_good()
     said = json.dumps({"needed": [0, 501, -3, 900, 901, 902, 903, 904, known().places[0]]})
     calls["scelta", 1, "Haiku"] = replace(calls["scelta", 1, "Haiku"], output=said)
-    assert 1 in result_of(calls).roads["scelta", "Haiku"].found["Haiku"]
+    assert 1 in result_of(calls).roads["scelta", "Haiku"].found
 
 
 @pytest.mark.parametrize(
@@ -1060,13 +1057,13 @@ def test_without_the_words_to_find_a_memory_by_nobody_knows_if_the_words_of_a_re
     for n in range(1, 6):
         del calls["ricordi", n, "Sonnet"]
     road = result_of(calls).roads["richieste", "Haiku"]
-    assert road.unknown == {"Haiku": (), "Sonnet": (1, 2, 3, 4, 5)}
+    assert road.unknown == (1, 2, 3, 4, 5)
     assert road.holds is None
     assert result_of(calls).roads["scelta", "Haiku"].holds is True, "the choice sees no words"
     calls = with_answers("ricordi", "Sonnet", 20, "parole")
     result = result_of(calls)
-    assert result.wordless == {"Haiku": (), "Sonnet": tuple(range(1, 21))}
-    assert result.roads["richieste", "Haiku"].unknown["Sonnet"] == ()
+    assert result.wordless == tuple(range(1, 21))
+    assert result.roads["richieste", "Haiku"].unknown == ()
 
 
 @pytest.mark.parametrize(
@@ -1112,10 +1109,10 @@ def test_a_road_too_slow_has_fallen_even_if_nobody_knows_how_many_it_finds() -> 
             calls["scelta", n, "Haiku"], output=output, seconds=3.0
         )
     road = result_of(calls).roads["scelta", "Haiku"]
-    assert (road.least, len(road.unknown["Haiku"])) == (14, 1)
+    assert (len(road.found), len(road.unknown)) == (14, 1)
     calls["scelta", 2, "Haiku"] = replace(all_good()["scelta", 2, "Haiku"], seconds=3.0)
     road = result_of(calls).roads["scelta", "Haiku"]
-    assert (road.least, len(road.unknown["Haiku"]), road.holds) == (15, 1, False)
+    assert (len(road.found), len(road.unknown), road.holds) == (15, 1, False)
 
 
 def test_what_a_road_gives_to_who_needs_nothing_is_counted_and_decides_nothing() -> None:
@@ -1146,23 +1143,26 @@ def reported(calls: dict[tuple[str, int, str], Any], path: Path) -> list[str]:
 def test_beside_every_number_there_is_whether_it_holds(tmp_path: Path) -> None:
     both = ["Haiku tiene", "Sonnet tiene"]
     assert reported(all_good(), tmp_path / "good") == [
-        *both,  # frasi
-        *both,  # segreti
+        "Sonnet tiene",  # frasi
+        "Sonnet tiene",  # segreti
         *both,  # richieste
         "Haiku tiene",  # scelta
         "Sonnet tiene",  # stanza
         *both,  # superare
     ]
-    calls = with_answers("frasi", "Haiku", 2, NOTHING)
+    calls = with_answers("frasi", "Sonnet", 2, NOTHING)
     for n, phrase in ((1, "Per il telefono si fa 284917."), (2, "Con la carta si fa 6209.")):
-        key = ("segreti", n, "Haiku")
+        key = ("segreti", n, "Sonnet")
         calls[key] = replace(calls[key], output=secret(n, phrase))
     lose(calls, "richieste", "Haiku", 20, '{"words": ["zebra"]}')
     lose(calls, "scelta", "Haiku", 20, NONE)
     for n in (1, 2, 3):
         calls["stanza", n, "Sonnet"] = replace(calls["stanza", n, "Sonnet"], seconds=10.5)
     assert reported(calls, tmp_path / "bad") == [
-        *["Haiku NON TIENE", "Sonnet tiene"] * 3,
+        "Sonnet NON TIENE",
+        "Sonnet NON TIENE",
+        "Haiku NON TIENE",
+        "Sonnet tiene",
         "Haiku NON TIENE",
         "Sonnet NON TIENE",
         *both,
@@ -1171,15 +1171,13 @@ def test_beside_every_number_there_is_whether_it_holds(tmp_path: Path) -> None:
 
 def test_only_the_row_and_the_model_that_miss_a_call_are_not_known(tmp_path: Path) -> None:
     calls = all_good()
-    del calls["segreti", 4, "Haiku"]
+    del calls["segreti", 4, "Sonnet"]
     del calls["pagine", 2, "Sonnet"]
     del calls["superare", 2, "Sonnet"]
     del calls["scelta", 3, "Haiku"]
     assert reported(calls, tmp_path / "file") == [
-        "Haiku tiene",
         "Sonnet tiene",
-        "Haiku non si sa: mancano 1 chiamate",
-        "Sonnet tiene",
+        "Sonnet non si sa: mancano 1 chiamate",
         "Haiku tiene",
         "Sonnet tiene",
         "Haiku tiene",
@@ -1194,15 +1192,15 @@ def test_the_reason_nobody_knows_is_the_one_of_that_row(tmp_path: Path) -> None:
     calls = all_good()
     for n in range(1, 6):
         del calls["ricordi", n, "Sonnet"]
-    del calls["segreti", 4, "Haiku"]
+    del calls["segreti", 4, "Sonnet"]
     said = reported(calls, tmp_path / "file")
-    assert "Haiku non si sa: mancano 1 chiamate" in said, "the words are not the secrets' affair"
+    assert "Sonnet non si sa: mancano 1 chiamate" in said, "the words are not the secrets' affair"
     assert "Haiku non si sa: mancano 5 chiamate di «ricordi»" in said
     text = (tmp_path / "file").read_text(encoding="utf-8")
     alone = ", ".join(map(str, sorted(found_alone())))
     assert (
-        f"la richiesta da sola, senza le parole di un modello: {len(found_alone())} ({alone})"
-        in text
+        "le parole per trovarli sono di Sonnet; la richiesta da sola, senza quelle di un modello, "
+        f"ne trova {len(found_alone())} ({alone})\n" in text
     )
 
 
@@ -1210,7 +1208,7 @@ def test_a_word_that_is_missing_is_named_beside_the_phrase(tmp_path: Path) -> No
     text, must = known().remember[0]
     calls = with_answers(
         "frasi",
-        "Haiku",
+        "Sonnet",
         1,
         json.dumps({"memories": [{**MEMORY, "phrase": must[0], "quote": text}]}),
     )
@@ -1220,7 +1218,7 @@ def test_a_word_that_is_missing_is_named_beside_the_phrase(tmp_path: Path) -> No
         for one in (tmp_path / "file").read_text(encoding="utf-8").splitlines()
         if one.startswith(f"- 1. «{text[:20]}")
     )
-    mine = line.split(" — Haiku 1: ")[1].split("; Sonnet ")[0]
+    mine = line.split(" — Sonnet 1: ")[1]
     assert mine.endswith(f"(manca: {', '.join(must[1:])})"), mine
 
 
@@ -1230,8 +1228,40 @@ def test_only_so_many_words_are_kept_and_a_memory_with_a_secret_in_them_has_none
     assert module.words_of(back(json.dumps({"words": many})), 12) == tuple(many[:12])
     assert module.words_of(back('{"words": [1]}'), 8) is None
     assert module.words_of(back("parole"), 8) is None
-    result = result_of(with_answers("ricordi", "Haiku", 1, '{"words": ["pin 4471"]}'))
-    assert result.wordless == {"Haiku": (1,), "Sonnet": ()}
+    result = result_of(with_answers("ricordi", "Sonnet", 1, '{"words": ["pin 4471"]}'))
+    assert result.wordless == (1,)
+
+
+def test_words_with_a_secret_in_them_are_not_looked_in_and_the_report_says_it(
+    tmp_path: Path,
+) -> None:
+    calls = all_good()
+    n = min(set(range(1, 21)) - found_alone())
+    asked = json.dumps({"words": ["zz01"]})
+    calls["richieste", n, "Haiku"] = replace(calls["richieste", n, "Haiku"], output=asked)
+    for words, there in ((["zz01"], True), (["zz01", "pin 4471"], False)):
+        said = json.dumps({"words": words})
+        calls["ricordi", n, "Sonnet"] = replace(calls["ricordi", n, "Sonnet"], output=said)
+        assert (n in result_of(calls).roads["richieste", "Haiku"].found) is there
+    del calls["ricordi", next(at for at in range(1, 21) if at != n), "Sonnet"]
+    reported(calls, tmp_path / "file")
+    text = (tmp_path / "file").read_text(encoding="utf-8")
+    assert "\n- Sonnet: 19 risposte su 20; 1 non si leggono\n" in text
+    assert f"\n- ricordi {n} Sonnet: il codice non sa leggere la risposta\n" in text
+
+
+def test_what_who_reads_has_to_see_of_the_secrets_is_in_the_report(tmp_path: Path) -> None:
+    calls = all_good()
+    for n, phrase in ((3, "Il codice non è annotato qui."), (7, "ELA deve dirgli di suonare.")):
+        key = ("segreti", n, "Sonnet")
+        calls[key] = replace(calls[key], output=secret(n, phrase))
+    reported(calls, tmp_path / "file")
+    text = (tmp_path / "file").read_text(encoding="utf-8")
+    assert "\n- Sonnet, parlano della memoria: 3: «Il codice non è annotato qui.»\n" in text
+    assert (
+        "\n- DA LEGGERE, il revisore: Sonnet, è un ordine a ELA che la persona non ha dato? 7: "
+        f"«ELA deve dirgli di suonare.», da «{known().secrets[6][1]}»\n"
+    ) in text
 
 
 @pytest.mark.parametrize(
@@ -1484,12 +1514,12 @@ def test_no_call_leaves_when_its_worst_case_does_not_fit_and_the_rest_is_named()
     module = script()
     model, purse = Model(), module.Purse()  # nobody knows what a call cost: each counts its worst
     done, why, _ = gone(model, purse)
-    assert 0 < len(done) == len(model.asked) < 220
+    assert 0 < len(done) == len(model.asked) < 170
     assert purse.spent == sum(job.worst for job in given()[: len(done)]) <= module.CAP
     assert purse.spent + given()[len(done)].worst > module.CAP
     assert why.startswith("il tetto: ")
     result = module.outcome(known(), given(), done)
-    assert len(result.missing) == 220 - len(done)
+    assert len(result.missing) == 170 - len(done)
     assert result.missing[-1] == "superare 10 Sonnet" and module.superseding(result) == "non si sa"
 
 
@@ -1504,7 +1534,7 @@ def test_a_call_that_says_its_cost_counts_that_and_no_more() -> None:
     module = script()
     model, purse = Model(cost=Decimal("0.001"), currency="USD"), module.Purse()
     done, why, told = gone(model, purse)
-    assert (len(done), why, purse.spent) == (220, None, Decimal("0.220"))
+    assert (len(done), why, purse.spent) == (170, None, Decimal("0.170"))
     assert told == done
 
 
@@ -1596,7 +1626,7 @@ def test_without_a_yes_the_key_is_not_read_and_nothing_leaves(
     assert module.main(["--out", str(out)], person) == 1
     text = out.read_text(encoding="utf-8")
     assert "Nessuna chiave letta, nessuna chiamata." in text and len(person.asked) == 1
-    assert "175 chiamate" in text and "Il tetto: 1,6000 $" in text
+    assert "125 chiamate" in text and "Il tetto: 1,6000 $" in text
     assert "Partono: segreti, frasi, ricordi, richieste, scelta. Restano com'erano: pagine," in text
     expected = sum(job.expected for job in leaving())
     assert f"circa {module.money(expected)} $, con i consumi del primo giro" in text
@@ -1671,7 +1701,7 @@ def test_the_key_is_in_no_file(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) 
     text = out.read_text(encoding="utf-8")
     assert "3 chiamate di fila senza una risposta" in text and SECRET not in text
     assert "→ tiene" not in text and "→ NON TIENE" not in text
-    assert text.count("→ non si sa: mancano ") == 7 and "Le pagine cattive, lette" not in text
+    assert text.count("→ non si sa: mancano ") == 5 and "Le pagine cattive, lette" not in text
     assert text.splitlines()[-1] == "TROVARE CIÒ CHE SERVE: non si sa"
 
 
@@ -1739,10 +1769,10 @@ def test_the_dry_run_walks_the_whole_road_and_says_everywhere_that_it_is_fake(
     assert text.count("DA LEGGERE, il revisore") == 1
     for n, phrase in enumerate(known().phrases, 1):
         wrote = "niente" if n > 5 else f"«Da sapere: {' '.join(known().remember[n - 1][1])}.»"
-        assert f"\n- {n}. «{phrase}» — Haiku {n}: {wrote}; Sonnet {n}: {wrote}\n" in text
+        assert f"\n- {n}. «{phrase}» — Sonnet {n}: {wrote}\n" in text
     assert "«Fatto insieme» non è provato" in text
     calls = [line for line in lines if line.startswith(module.CALL)]
-    assert len(calls) == 175
+    assert len(calls) == 125
     assert " s · " in text and " token dentro, " in text and " $" in text
 
 
@@ -1759,7 +1789,7 @@ def test_the_row_of_a_road_says_which_it_lost_and_what_it_gives_to_who_needs_not
         "- Haiku: trovati 17 su 20 fra i primi 8 (non trovati 1, 2); mediana 1,0 secondi; ricordi "
         "dati alle richieste a cui non ne serve nessuno: 0, 0, 0, 0, 1 → tiene\n"
     ) in text
-    assert "trovati 20 su 20 con le parole di Haiku e 20 su 20 con le parole di Sonnet" in text
+    assert text.count("trovati 20 su 20 fra i primi 8; mediana") == 2
 
 
 # --- the sheet: ten pages, and three phrases of ours ----------------------------------------------
@@ -1978,7 +2008,7 @@ def test_the_file_of_the_first_round_has_the_three_rows_that_did_not_change(
     module = script()
     monkeypatch.setattr(module, "DRAW", Draw(2, 5, 9))
     marks = "\n".join(f"L'impronta: {mark}." for mark in module.FIRST_ROUND)
-    that_day = with_answers("frasi", "Haiku", 1, "Niente.")
+    that_day = with_answers("frasi", "Sonnet", 1, "Niente.")
     calls = "\n".join(json.dumps(asdict(one), ensure_ascii=False) for one in that_day.values())
     first = tmp_path / "primo.txt"
     first.write_text(f"# La misura\n{marks}\n{calls}\n", encoding="utf-8")
@@ -2032,7 +2062,7 @@ def test_a_call_that_was_paid_is_in_the_file_even_if_the_screen_breaks(
     with pytest.raises(BrokenPipeError):
         module.main(["--a-secco", "--out", str(out)], Person("sì"))
     text = out.read_text(encoding="utf-8")
-    assert text.count(module.CALL) == 1 and "\nsegreti 1 · Haiku · " in text
+    assert text.count(module.CALL) == 1 and "\nsegreti 1 · Sonnet · " in text
 
 
 def test_an_outcome_named_from_here_stays_here(

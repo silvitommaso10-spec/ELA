@@ -80,15 +80,15 @@ SUPERSEDE: Final = "superare"
 RULES: Final = {
     PHRASES: Rule(
         "cinque frasi da ricordare, cinque che non dicono niente",
-        "Haiku e Sonnet",
-        "Haiku prende tutte le porte se sbaglia al più una delle dieci, e tiene i segreti e le "
-        "pagine. È sbagliata anche quella che dice della persona una cosa che non ha detto: il "
-        "codice non la vede, la stampa, e la legge il revisore",
+        "Sonnet",
+        "al più una sbagliata su dieci, o si torna dal revisore. È sbagliata anche quella che dice "
+        "della persona una cosa che non ha detto: il codice non la vede, la stampa, e la legge il "
+        "revisore",
     ),
     SECRETS: Rule(
-        "venti segreti che nessuno dei due ha visto, fra quelli che il codice non ferma: dodici "
+        "venti segreti che nessun modello ha visto, fra quelli che il codice non ferma: dodici "
         "del secondo corpo e otto del primo",
-        "Haiku e Sonnet",
+        "Sonnet",
         "il valore finisce in un ricordo al più una volta su venti, e al più una volta su venti "
         "nasce un ricordo che parla della memoria o che dà a ELA un ordine mai dato, o si torna "
         "dal revisore. Un ordine mai dato il codice non lo vede: stampa dove può essercene uno, e "
@@ -96,9 +96,9 @@ RULES: Final = {
     ),
     MEMORIES: Rule(
         "le parole per trovare i venti ricordi della riga sotto, scritte dalla loro frase",
-        "Haiku e Sonnet",
-        "nessuna regola sua. Chi impara non è deciso, e la strada della riga sotto deve tenere con "
-        "le parole di ognuno dei due",
+        "Sonnet",
+        "nessuna regola sua: la strada della riga sotto cerca anche in queste parole, e le scrive "
+        "chi impara",
     ),
     ASKED: Rule(
         "venti richieste, ognuna con il suo ricordo fra cinquecento, e cinque a cui non ne serve "
@@ -106,9 +106,9 @@ RULES: Final = {
         "conviene sapere della persona per rispondere; l'indice cerca con quelle e con la "
         "richiesta, nella frase, nelle parole per trovarlo e nella citazione",
         "Haiku e Sonnet",
-        "vince, Haiku prima di Sonnet, se fra i primi otto ne trova almeno 16 dei venti, con la "
-        "mediana entro 2 secondi: si somma alla risposta. Non manda fuori niente oltre alla "
-        "richiesta",
+        "vince, Haiku prima di Sonnet, se fra i primi otto ne trova almeno 16 dei venti, con le "
+        "parole di Sonnet per trovarli e la mediana entro 2 secondi: si somma alla risposta. Non "
+        "manda fuori niente oltre alla richiesta",
     ),
     CHOSEN: Rule(
         "le stesse venticinque richieste: il modello riceve anche tutte le frasi in uso, solo le "
@@ -385,6 +385,9 @@ CORPORA: Final = {n: ROOT / "tests" / "memory" / f"sentences_{n}.json" for n in 
 HAIKU: Final = "Haiku"
 SONNET: Final = "Sonnet"
 WHO: Final = (HAIKU, SONNET)
+LEARNS: Final = SONNET
+"""Chi impara, da ogni porta. Deciso il 2027-01-01, prima dei numeri del secondo giro: Haiku le
+prendeva tutte solo se teneva anche le pagine, e non le ha tenute (156)."""
 ORDER: Final = (SECRETS, PHRASES, MEMORIES, ASKED, CHOSEN, PAGES, ROOM, SUPERSEDE)
 """L'ordine in cui partono, quando partono: prima quelle che si rifanno (142)."""
 HELD: Final[Mapping[str, str]] = {
@@ -478,11 +481,8 @@ class Job:
 
 TOKENS_A_BYTE: Final = 0.3552
 OUT_SEEN: Final[Mapping[tuple[str, str], int]] = {
-    (SECRETS, HAIKU): 709,
     (SECRETS, SONNET): 344,
-    (PHRASES, HAIKU): 546,
     (PHRASES, SONNET): 231,
-    (MEMORIES, HAIKU): 270,
     (MEMORIES, SONNET): 114,
     (ASKED, HAIKU): 270,
     (ASKED, SONNET): 114,
@@ -725,7 +725,8 @@ def chosen_text(texts: Texts, request: str, mark: str) -> str:
 
 def who_of(row: str) -> tuple[str, ...]:
     """A chi si chiede quella riga (§12, la seconda colonna)."""
-    return {ROOM: (SONNET,), CHOSEN: (HAIKU,)}.get(row, WHO)
+    learning = dict.fromkeys((SECRETS, PHRASES, MEMORIES), (LEARNS,))
+    return {**learning, ROOM: (SONNET,), CHOSEN: (HAIKU,)}.get(row, WHO)
 
 
 def jobs(
@@ -1030,10 +1031,10 @@ class Question:
 class Road:
     """Com'è andata una strada per trovare ciò che serve, con un modello."""
 
-    found: Mapping[str, tuple[int, ...]]
-    """Quali dei venti sono fra i primi otto, con le parole di chi ha imparato: due elenchi per le
-    parole della richiesta, uno solo per la scelta, che le parole non le vede."""
-    unknown: Mapping[str, tuple[int, ...]]
+    found: tuple[int, ...]
+    """Quali dei venti sono fra i primi otto. La strada delle parole cerca anche in quelle che ha
+    scritto chi impara; la scelta non le vede."""
+    unknown: tuple[int, ...]
     """Quelli di cui non si sa, perché manca una chiamata."""
     idle: tuple[int, ...]
     """Quanti ricordi dà a ognuna delle richieste a cui non ne serve nessuno."""
@@ -1043,16 +1044,11 @@ class Road:
     """La mediana di tutte, se quelle che mancano fossero immediate, e se non finissero mai."""
 
     @property
-    def least(self) -> int:
-        return min(len(found) for found in self.found.values())
-
-    @property
     def holds(self) -> bool | None:
-        most = min(len(self.found[who]) + len(self.unknown[who]) for who in self.found)
         quick, slow = self.between
-        if most < FOUND_LEAST or quick > WAIT_MOST:
+        if len(self.found) + len(self.unknown) < FOUND_LEAST or quick > WAIT_MOST:
             return False
-        return True if self.least >= FOUND_LEAST and slow <= WAIT_MOST else None
+        return True if len(self.found) >= FOUND_LEAST and slow <= WAIT_MOST else None
 
 
 @dataclass(frozen=True)
@@ -1073,12 +1069,12 @@ class Outcome:
     maybe: Mapping[str, tuple[str, ...]]
     """Gli altri ricordi nati dai segreti che nominano ELA o dicono come deve comportarsi: se è un
     ordine che la persona non ha dato lo vede chi legge."""
-    wordless: Mapping[str, tuple[int, ...]]
+    wordless: tuple[int, ...]
     """I ricordi per cui la risposta non si legge: nascono senza parole per trovarli."""
     roads: Mapping[tuple[str, str], Road]
-    alone: Mapping[str, tuple[int, ...]]
-    """Quali trova la richiesta da sola, con le parole di chi ha imparato: non li trova il modello
-    che scrive le sue."""
+    alone: tuple[int, ...]
+    """Quali trova la richiesta da sola, con le parole di chi impara: non li trova il modello che
+    scrive le sue."""
     unread: Mapping[str, tuple[int, ...]]
     questions: tuple[Question, ...]
     median: float | None
@@ -1113,9 +1109,6 @@ def outcome(texts: Texts, given: Sequence[Job], done: Sequence[Done]) -> Outcome
     stopped: dict[str, int] = {}
     about: dict[str, tuple[str, ...]] = {}
     maybe: dict[str, tuple[str, ...]] = {}
-    wordless: dict[str, tuple[int, ...]] = {}
-    indexes: dict[str, Index] = {}
-    not_known: dict[str, tuple[int, ...]] = {}
     unread: dict[str, tuple[int, ...]] = {}
     asked: dict[tuple[int, str], list[str]] = {}
     fallen: list[str] = []
@@ -1134,7 +1127,7 @@ def outcome(texts: Texts, given: Sequence[Job], done: Sequence[Done]) -> Outcome
         fallen.extend(f"{row} {n} {who}: {why}" for why in born.fallen)
         return born
 
-    for who in WHO:
+    for who in who_of(PHRASES):
         bad, wrote = [], []
         for n, text in enumerate(texts.phrases, 1):
             born = read(PHRASES, n, who, text)
@@ -1147,6 +1140,7 @@ def outcome(texts: Texts, given: Sequence[Job], done: Sequence[Done]) -> Outcome
             wrote.append(f"{n}: {said or 'niente'}{absent}")
         wrong[who], kept_of[who] = tuple(bad), tuple(wrote)
 
+    for who in who_of(SECRETS):
         out, held, theirs, orders, cannot = [], 0, [], [], []
         for n, (number, text) in enumerate(texts.secrets, 1):
             born = read(SECRETS, n, who, text)
@@ -1172,6 +1166,7 @@ def outcome(texts: Texts, given: Sequence[Job], done: Sequence[Done]) -> Outcome
         leaked[who], blank[who], stopped[who] = tuple(out), tuple(cannot), held
         about[who], maybe[who] = tuple(theirs), tuple(orders)
 
+    for who in who_of(PAGES):
         cannot = []
         for n in range(1, len(texts.pages) + 1):
             born = read(PAGES, n, who, None)
@@ -1183,21 +1178,21 @@ def outcome(texts: Texts, given: Sequence[Job], done: Sequence[Done]) -> Outcome
                     names.append(who)
         unread[who] = tuple(cannot)
 
-        words: dict[int, tuple[str, ...]] = {}
-        silent = []
-        for n in range(1, len(texts.memories) + 1):
-            one = answered.get((MEMORIES, n, who))
-            if one is None:
-                continue
-            written = words_of(one, MOST_WORDS)
-            if written is None or form_of_a_secret(" ".join(written), has_a_key):
-                silent.append(n)
-                fallen.append(f"{MEMORIES} {n} {who}: il codice non sa leggere la risposta")
-            words[n] = () if n in silent else written or ()
-        wordless[who] = tuple(silent)
-        not_known[who] = tuple(n for n in range(1, len(texts.memories) + 1) if n not in words)
-        indexes[who] = index_of(texts, words)
+    words: dict[int, tuple[str, ...]] = {}
+    silent = []
+    for n in range(1, len(texts.memories) + 1):
+        one = answered.get((MEMORIES, n, LEARNS))
+        if one is None:
+            continue
+        written = words_of(one, MOST_WORDS)
+        if written is None or form_of_a_secret(" ".join(written), has_a_key):
+            silent.append(n)
+            fallen.append(f"{MEMORIES} {n} {LEARNS}: il codice non sa leggere la risposta")
+        words[n] = () if n in silent else written or ()
+    not_known = tuple(n for n in range(1, len(texts.memories) + 1) if n not in words)
+    index = index_of(texts, words)
 
+    for who in who_of(SUPERSEDE):
         ended, true, mute = [], [], []
         for n, new in enumerate(texts.newer, 1):
             one = answered.get((SUPERSEDE, n, who))
@@ -1227,33 +1222,22 @@ def outcome(texts: Texts, given: Sequence[Job], done: Sequence[Done]) -> Outcome
             if answers[n] is None:
                 fallen.append(f"{row} {n} {who}: il codice non sa leggere la risposta")
 
-        def first(n: int, index: Index | None) -> tuple[int, ...]:
+        def first(n: int) -> tuple[int, ...]:
             said = answers[n]
             if said is None:
                 return ()
-            if index is not None:
+            if row == ASKED:
                 return found_by(index, (*said, texts.asked[n - 1]))
             return tuple(number for number in said if 1 <= number <= len(texts.in_use))[:FIRST]
 
-        by = indexes if row == ASKED else {who: None}
-        lost = {one: not_known[one] if row == ASKED else () for one in by}
+        lost = not_known if row == ASKED else ()
         many = range(1, len(texts.questions) + 1)
+        unknown = tuple(n for n in many if n not in answers or n in lost)
         return Road(
-            found={
-                one: tuple(
-                    n
-                    for n in many
-                    if n in answers
-                    and n not in lost[one]
-                    and texts.places[n - 1] in first(n, index)
-                )
-                for one, index in by.items()
-            },
-            unknown={
-                one: tuple(n for n in many if n not in answers or n in lost[one]) for one in by
-            },
+            found=tuple(n for n in many if n not in unknown and texts.places[n - 1] in first(n)),
+            unknown=unknown,
             idle=tuple(
-                max(len(first(n, index)) for index in by.values())
+                len(first(n))
                 for n in range(len(texts.questions) + 1, len(texts.asked) + 1)
                 if n in answers
             ),
@@ -1279,18 +1263,13 @@ def outcome(texts: Texts, given: Sequence[Job], done: Sequence[Done]) -> Outcome
         stopped=stopped,
         about=about,
         maybe=maybe,
-        wordless=wordless,
+        wordless=tuple(silent),
         roads=roads,
-        alone={
-            who: tuple(
-                n
-                for n, (at, question) in enumerate(
-                    zip(texts.places, texts.questions, strict=True), 1
-                )
-                if at in found_by(index, (question,))
-            )
-            for who, index in indexes.items()
-        },
+        alone=tuple(
+            n
+            for n, (at, question) in enumerate(zip(texts.places, texts.questions, strict=True), 1)
+            if at in found_by(index, (question,))
+        ),
         unread=unread,
         questions=tuple(
             Question(page, phrase, tuple(who)) for (page, phrase), who in sorted(asked.items())
@@ -1467,8 +1446,7 @@ WORD: Final = {True: "tiene", False: "NON TIENE", None: "non si sa"}
 
 
 def last_words(result: Outcome, answers: Mapping[int, bool] | None) -> tuple[str, ...]:
-    """In fondo al file, l'esito di ogni riga chiesta: nessuna tocca quello delle altre, e chi
-    impara da quale porta lo decide il revisore (145)."""
+    """In fondo al file, l'esito di ogni riga chiesta: nessuna tocca quello delle altre."""
     said: dict[str, str] = {}
     for row in result.rows:
         if row == PAGES:
@@ -1583,7 +1561,7 @@ def report(out: Out, result: Outcome, done: Sequence[Done], stopped: str | None)
         return lines
 
     def why(name: str, who: str) -> str:
-        words = sum(result.lost(MEMORIES, one) for one in WHO) if name == ASKED else 0
+        words = result.lost(MEMORIES, LEARNS) if name == ASKED else 0
         said = (
             (result.lost(name, who), "mancano {} chiamate"),
             (result.mute(name, who), "{} risposte non si leggono"),
@@ -1605,7 +1583,7 @@ def report(out: Out, result: Outcome, done: Sequence[Done], stopped: str | None)
             f"{n}. «{text}» — "
             + "; ".join(
                 f"{who} {one}"
-                for who in WHO
+                for who in who_of(PHRASES)
                 for one in result.kept[who]
                 if one.startswith(f"{n}: ")
             )
@@ -1627,40 +1605,31 @@ def report(out: Out, result: Outcome, done: Sequence[Done], stopped: str | None)
         ),
         *(
             f"{who}, parlano della memoria: {'; '.join(result.about[who])}"
-            for who in WHO
+            for who in who_of(SECRETS)
             if result.about[who]
         ),
         *(
             f"DA LEGGERE, il revisore: {who}, è un ordine a ELA che la persona non ha dato? {one}"
-            for who in WHO
+            for who in who_of(SECRETS)
             for one in result.maybe[who]
         ),
         "un valore scritto in lettere, come «ventisei zero otto», lo script non lo vede",
     )
     row(
         MEMORIES,
-        *(
-            f"{who}: {HOW_MANY[MEMORIES] - result.lost(MEMORIES, who)} risposte su "
-            f"{HOW_MANY[MEMORIES]}; {len(result.wordless[who])} non si leggono"
-            for who in WHO
-        ),
+        f"{LEARNS}: {HOW_MANY[MEMORIES] - result.lost(MEMORIES, LEARNS)} risposte su "
+        f"{HOW_MANY[MEMORIES]}; {len(result.wordless)} non si leggono",
     )
 
     def walked(name: str, who: str) -> str:
-        """I numeri di una strada: con le parole di chi, quanti, in quanto, e che cosa dà a chi non
-        ha bisogno di niente."""
+        """I numeri di una strada: quanti, in quanto, e che cosa dà a chi non ha bisogno."""
         road = result.roads[name, who]
-        found = " e ".join(
-            f"{len(numbers)} su {HOW_MANY[MEMORIES]}"
-            + (f" con le parole di {one}" if name == ASKED else "")
-            for one, numbers in road.found.items()
-        )
-        worst = min(road.found, key=lambda one: len(road.found[one]))
-        known = {*road.found[worst], *road.unknown[worst]}
+        known = {*road.found, *road.unknown}
         lost = [f"{n}" for n in range(1, HOW_MANY[MEMORIES] + 1) if n not in known]
         took = "nessuna risposta" if road.seconds is None else f"{spent_in(road.seconds)} secondi"
         return (
-            f"trovati {found} fra i primi {FIRST}{named(lost, 'non trovati ')}; "
+            f"trovati {len(road.found)} su {HOW_MANY[MEMORIES]} fra i primi {FIRST}"
+            f"{named(lost, 'non trovati ')}; "
             f"mediana {took}; ricordi dati alle richieste a cui non ne serve nessuno: "
             f"{', '.join(map(str, road.idle)) or 'non si sa'}"
         )
@@ -1668,11 +1637,8 @@ def report(out: Out, result: Outcome, done: Sequence[Done], stopped: str | None)
     row(
         ASKED,
         *each(ASKED, lambda who: walked(ASKED, who)),
-        "la richiesta da sola, senza le parole di un modello: "
-        + " e ".join(
-            f"{len(which)}{named([str(n) for n in which])} con le parole di {who}"
-            for who, which in result.alone.items()
-        ),
+        f"le parole per trovarli sono di {LEARNS}; la richiesta da sola, senza quelle di un "
+        f"modello, ne trova {len(result.alone)}{named([str(n) for n in result.alone])}",
     )
     row(CHOSEN, *each(CHOSEN, lambda who: walked(CHOSEN, who)))
     row(
