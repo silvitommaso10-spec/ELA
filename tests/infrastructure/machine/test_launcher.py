@@ -31,7 +31,7 @@ import pytest
 from ela.infrastructure.machine import ProcessGroupLauncher
 from ela.ports import Command, Ending
 from ela.testing.fakes import FakeStop
-from tests.awaited import CEILING, ended, first
+from tests.awaited import AN_HOUR, CEILING, clock_in_hand, ended, first
 
 GUARD = 30.0
 """A deadlock guard, and nothing else: no verdict here depends on it."""
@@ -596,27 +596,51 @@ async def test_a_run_cancelled_while_it_starts_gives_its_program_the_breath(
     leftovers: list[int],
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """Stopped like any other: ``SIGTERM`` first, and then the time its command gives it to put
-    away what it was doing. The program holds the signal until it waits for it: none is lost."""
-    pids, put_away = tmp_path / "pids", tmp_path / "riposto"
+    """Stopped like any other: ``SIGTERM`` first, and then **the time its command gives it** to put
+    away what it was doing. The program holds the signal until it waits for it: none is lost.
+
+    The command gives it an hour, and at half of it ELA has looked again and the program is still
+    there, putting away (M9.12: it put away in a fifth of a second, and a breath of ELA's own,
+    whatever the command said, was enough). The clock of the loop is the test's."""
+    pids, asked, goes_on, put_away = (
+        tmp_path / one for one in ("pids", "chiesto", "avanti", "riposto")
+    )
     tidy = f"""
         import os, pathlib, signal, time
         signal.pthread_sigmask(signal.SIG_BLOCK, {{signal.SIGTERM}})
         pathlib.Path({str(pids)!r}).write_text(f"{{os.getpid()}} {{os.getpid()}}")
         signal.sigwait({{signal.SIGTERM}})
-        time.sleep(0.2)
+        pathlib.Path({str(asked)!r}).write_text("x")
+        while not pathlib.Path({str(goes_on)!r}).exists():
+            time.sleep(0.01)
         pathlib.Path({str(put_away)!r}).write_text("x")
     """
+    looks, signals, moves_on = 0, os.killpg, clock_in_hand()
+
+    def looked(group: int, sent: int) -> None:
+        nonlocal looks
+        looks += sent == 0
+        signals(group, sent)
 
     def there() -> None:
         leftovers.extend(said_by(pids))
         cancel_after(0, lambda: running)
 
+    async def until(holds: Callable[[], bool]) -> None:
+        while not holds():
+            await asyncio.sleep(0.01)
+
+    monkeypatch.setattr(os, "killpg", looked)
     at_the_launch(monkeypatch, there)
     running = asyncio.create_task(
-        launcher.run(command(*python(tidy), folder=tmp_path, grace=GUARD), FakeStop())
+        launcher.run(command(*python(tidy), folder=tmp_path, grace=AN_HOUR), FakeStop())
     )
     try:
+        await first(until(asked.exists), "the signal that asks it to end", running)
+        moves_on(AN_HOUR / 2)
+        before = looks
+        await first(until(lambda: looks >= before + 2), "ELA looking twice more", running)
+        goes_on.write_text("x")
         await asyncio.wait({running}, timeout=HELD)
         assert running.cancelled()
         assert put_away.exists(), "the program was killed before its breath was over"
