@@ -60,8 +60,8 @@ def rows(here: str, items: Iterable[MemoryItemOut], none: str) -> pages.Markup:
 
 
 def whole(here: str, found: MemoryOut) -> Mapping[str, Any]:
-    """What the first page says on both surfaces: what there is, in numbers, what waits for the
-    person, what ELA does not use, and the topics."""
+    """What the first page says on both surfaces: what there is, in numbers, what ELA does not do
+    with it yet, what waits for the person, what ELA does not use, and the topics."""
     return MappingProxyType(
         {
             "title": memory_words.STANDS[found.standing],
@@ -70,6 +70,7 @@ def whole(here: str, found: MemoryOut) -> Mapping[str, Any]:
             else pages.fragment(
                 here, "notice", text=memory_words.why_said(found.standing, found.why)
             ),
+            "for_now": memory_words.FOR_NOW,
             "counts": pages.joined(pair(here, *one) for one in memory_words.counts(found)),
             "one_place": found.one_place,
             "absent": _absent(here, found),

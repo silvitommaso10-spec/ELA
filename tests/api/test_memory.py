@@ -22,7 +22,8 @@ import pytest
 from fastapi import FastAPI
 from httpx import ASGITransport, AsyncClient, Response
 
-from ela.api import create_app, memory_words
+from ela.api import companion_memory, console_memory, create_app, memory_words
+from ela.api.schemas import MemoryOut
 from ela.composition import Ela, Settings, build
 from ela.infrastructure.machine import DiskMemoryFiles
 from ela.memory import WAIT, Standing
@@ -39,9 +40,11 @@ from tests.api.test_console import (
     opened,
     origin,
 )
+from tests.architecture.violations import PACKAGE_ROOT
 from tests.composition.support import create_schema, database_url, declare
 from tests.design import markup
 from tests.memory.support import GUSTI, NOON
+from tests.memory.who_looks import who_looks, wrong_with
 
 HERE = ("127.0.0.1", 50123)
 WORD = "zafferanone"
@@ -132,6 +135,31 @@ def _said(page: Response) -> str:
 
 
 SURFACES = {"CONSOLE": "/console", "COMPANION": "/companion"}
+
+
+# What ELA does not do with it yet --------------------------------------------------------------
+
+
+@pytest.mark.parametrize("role", SURFACES)
+@pytest.mark.parametrize("standing", Standing)
+async def test_the_first_page_says_that_for_now_ela_does_not_look_at_it(
+    kept: Kept, monkeypatch: pytest.MonkeyPatch, standing: Standing, role: str
+) -> None:
+    """Decision 164: whatever there is of a memory, the page says what ELA does not do with it yet.
+    It has to be there for as long as it is true, and who looks at the memory says until when."""
+
+    async def answered(_: Ela) -> MemoryOut:
+        why = None if standing is Standing.OPEN else "non si apre"
+        return MemoryOut(standing=standing, why=why, one_place=memory_words.ONE_PLACE)
+
+    for surface in (console_memory, companion_memory):
+        monkeypatch.setattr(surface, "the_memory", answered)
+    async with kept.browser(role) as browser:
+        said = _said(await browser.get(f"{SURFACES[role]}/memory"))
+
+    assert memory_words.STANDS[standing] in said
+    wrong = wrong_with(memory_words.FOR_NOW in said, who_looks(PACKAGE_ROOT))
+    assert wrong is None, wrong
 
 
 # Before the first gesture ----------------------------------------------------------------------

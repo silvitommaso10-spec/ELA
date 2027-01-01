@@ -13,6 +13,8 @@ import tomllib
 from pathlib import Path
 from typing import Final
 
+import pytest
+
 from tests.docs.test_adr_a_closing_has_a_limit import (
     revised_by_the_list,
     revised_by_their_state,
@@ -107,13 +109,15 @@ def test_what_it_says_of_the_folder_is_what_the_configuration_does() -> None:
     assert "`~/.ela/memoria`, o `ELA_MEMORY_DIR`: `0700`, file `0600`" in section(1)
 
 
-def test_the_one_place_is_said_outside_every_text_with_a_yes() -> None:
-    """57b, c: the day the memory is in two places that sentence changes, and nobody has to say yes
-    again for it. In this block no text of the memory carries a yes; the sentence is a constant of
-    its own, and no other module of ELA's writes it."""
-    from ela.api.memory_words import ONE_PLACE
+@pytest.mark.parametrize("name", ["ONE_PLACE", "FOR_NOW"])
+def test_what_will_change_is_said_outside_every_text_with_a_yes(name: str) -> None:
+    """57b, c, and 164: the day the memory is in two places, and the day ELA looks at it, those
+    sentences change, and nobody has to say yes again for it. In this block no text of the memory
+    carries a yes; each sentence is a constant of its own, and no other module of ELA's writes
+    it."""
+    from ela.api import memory_words
 
-    begins = ONE_PLACE.split(":", 1)[0]
+    begins = " ".join(getattr(memory_words, name).split()[:6])
     writers = [
         path.relative_to(SRC).as_posix()
         for path in sorted(SRC.rglob("*.py"))

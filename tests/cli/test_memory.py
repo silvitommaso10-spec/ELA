@@ -13,12 +13,15 @@ import pytest
 from ela.api import create_app
 from ela.cli import client
 from ela.cli.errors import CONFIGURATION, REFUSED
+from ela.cli.memory import FOR_NOW
 from ela.composition import Ela, Settings, build
 from ela.infrastructure.machine import DiskMemoryFiles
 from ela.testing.fakes import FakeClock, FakePower
+from tests.architecture.violations import PACKAGE_ROOT
 from tests.cli.support import Cli, LoopTransport
 from tests.composition.support import create_schema, database_url, declare
 from tests.memory.support import GUSTI, NOON
+from tests.memory.who_looks import who_looks, wrong_with
 
 PHRASE = "Odia il coriandolo."
 
@@ -94,6 +97,29 @@ async def test_it_opens_the_folder_and_then_there_is_a_memory(memory: Rememberin
     after = await memory.cli("memory", "list")
     assert "Gusti e ciò che non sopporti" in after.output
     assert "one place" in after.output
+
+
+def _says_what_it_does_not_do_yet(output: str) -> None:
+    wrong = wrong_with(FOR_NOW in output, who_looks(PACKAGE_ROOT))
+    assert wrong is None, wrong
+
+
+async def test_it_says_that_for_now_ela_does_not_look_at_it(memory: Remembering) -> None:
+    """Decision 164: where the memory is listed — before there is one, when there is, when its
+    folder is gone —, where the folder is opened, and where a new one is begun."""
+    for command in (("list",), ("open",), ("list",)):
+        said = await memory.cli("memory", *command)
+        assert said.exit_code == 0
+        _says_what_it_does_not_do_yet(said.output)
+    memory.folder.rename(memory.folder.with_name("altrove"))
+    gone = await memory.cli("memory", "list")
+    assert "GONE" in gone.output
+    _says_what_it_does_not_do_yet(gone.output)
+    anew = await memory.cli("memory", "anew", "--confirm")
+    assert anew.exit_code == 0
+    _says_what_it_does_not_do_yet(anew.output)
+    program = json.loads((await memory.cli("memory", "list", "--json")).output)
+    assert FOR_NOW not in program.values()  # for a person, and not for a program
 
 
 async def test_it_finds_shows_corrects_and_forgets(memory: Remembering) -> None:

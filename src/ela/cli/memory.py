@@ -29,6 +29,13 @@ Confirm = Annotated[bool, typer.Option("--confirm", help="Say yes without being 
 ONE_PLACE: Final = (
     "It is in one place, that folder on the machine ELA runs on: if its disk breaks, it is lost."
 )
+FOR_NOW: Final = (
+    "For now ELA keeps what you write in its memory and finds it for you, and that is all. It does "
+    "not look at it yet when it answers, when it makes a plan or when it works: not even at the "
+    "rules on how it should behave."
+)
+"""What the pages say in Italian (:data:`ela.api.memory_words.FOR_NOW`), and held by the same
+test."""
 WHOSE_CHANGE: Final = (
     "If your editor says that the file has been changed by another application, it is ELA, which "
     'added its lines: "Save Anyway" («Salva comunque») keeps what you wrote.'
@@ -100,6 +107,11 @@ def _found(payload: Mapping[str, Any]) -> str:
 
 
 def _overview(payload: Mapping[str, Any]) -> str:
+    """What there is; and, whatever there is, what ELA does not do with it yet."""
+    return f"{_what_there_is(payload)}\n\n{FOR_NOW}"
+
+
+def _what_there_is(payload: Mapping[str, Any]) -> str:
     if payload["standing"] == "NOT_YET":
         return NOT_YET
     if payload["why"] is not None and payload["standing"] != "OPEN":
@@ -253,7 +265,7 @@ def open_() -> None:
     """Show the folder of the memory; the first time, make it. On the machine ELA runs on."""
     with client.connect() as api:
         payload = api.post(_at("open"))
-    typer.echo(f"the memory is in {payload['folder']}\n{ONE_PLACE}\n{WHOSE_CHANGE}")
+    typer.echo(f"the memory is in {payload['folder']}\n{ONE_PLACE}\n{FOR_NOW}\n{WHOSE_CHANGE}")
 
 
 @app.command("anew")
@@ -264,7 +276,7 @@ def anew(confirm: Confirm = False) -> None:
     _said_yes("Begin a new one? (s/N)", confirm, UNTOUCHED)
     with client.connect() as api:
         payload = api.post(_at("anew"))
-    typer.echo(f"a new memory is in {payload['folder']}\n{ONE_PLACE}")
+    typer.echo(f"a new memory is in {payload['folder']}\n{ONE_PLACE}\n{FOR_NOW}")
 
 
 def _missing(absent: Sequence[Mapping[str, Any]]) -> str:

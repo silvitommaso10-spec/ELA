@@ -1,5 +1,6 @@
 Fase 15 — Memory Core (spec §21, §22; M15.4, ADR 0087). Il blocco 1: i file della persona, la sua
-mano, «dimentica». Nessuna chiamata a un modello.
+mano, «dimentica». Nessuna chiamata a un modello, e nessuno che la guardi oltre alle superfici: lo
+legge dai sorgenti `tests/memory/who_looks.py`.
 
 | Modulo | Che cosa fa |
 |---|---|

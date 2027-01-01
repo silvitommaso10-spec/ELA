@@ -24,6 +24,7 @@ __all__ = [
     "AT_THE_MAC",
     "DELICATE",
     "FORGET",
+    "FOR_NOW",
     "MAY_BE_AN_ERROR",
     "NOTHING_FOUND",
     "NOTHING_HERE",
@@ -58,6 +59,14 @@ ONE_PLACE: Final = (
 )
 """**Outside every text a yes carries the version of** (decision 57b, c): the day there is a copy
 this sentence changes, and nobody is asked again for a yes they gave."""
+FOR_NOW: Final = (
+    "Per adesso ELA tiene ciò che scrivi qui e te lo fa ritrovare, e basta. Non lo guarda ancora "
+    "quando risponde, quando fa un piano o quando lavora: nemmeno le regole su come deve "
+    "comportarsi."
+)
+"""What ELA does not do with the memory yet, said whatever there is of one (decision 164). Outside
+every text a yes carries the version of, for the same reason: the day somebody who answers, plans or
+works looks at the memory this is false, and ``tests/memory/who_looks.py`` falls."""
 OUT_OF_REACH: Final = (
     "ciò che è già uscito: un file, un commit, un messaggio. Non è più di ELA.",
     "una copia della cartella fatta a mano, Time Machine, le versioni che un editor tiene da sé. "
