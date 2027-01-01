@@ -9,6 +9,7 @@
   ***Annotato il 2026-12-29***: **la parte del Mac è passata** quel giorno, a `52c214d`, con sette chiamate vere per 0,0543802 $, e
   `medium` resta; l'esito e il suo limite sono in `docs/milestones/M14.8.md`. **Manca la chiamata dal PC**, e fino ad allora resta
   Proposta.
+  **Rivista da ADR 0091 (M14.1d)** il 2026-12-29: §1, §2, §3 — quei casi peggiori sono quelli della finestra; una pianificazione prenota 0,439592 $, e una chiamata di Sonnet scaduta lascia prenotato ciò che portava; con il listino si rilegge anche la tabella di ciò che il fornitore aggiunge a una chiamata (ADR 0091 §2, §10).
 - **Data:** 2026-12-28
 - **Riferimenti spec:** §25, §26, §30, §57
 - **Milestone:** [M14.8](../milestones/M14.8.md)
@@ -69,6 +70,9 @@ vuole che questa sezione, le Conseguenze e ADR 0063 §6 la nominino.
 **Il prezzo non si controlla da sé**: lo rilegge una persona entro il 2027-01-27, e con lui la politica del fornitore
 di ADR 0063 §6. *Con il listino di ADR 0067 era il 2027-01-21.*
 
+*Dal 2026-12-29 (M14.1d) si rilegge insieme anche la tabella dei token che il fornitore aggiunge a una chiamata, contro `MARGIN_TOKENS` (ADR
+0091 §2).*
+
 #### I profili
 
 | `model_hint` | Modello |
@@ -98,6 +102,8 @@ entra nella formula, perché il pensiero sta dentro `max_tokens`.
 E una pianificazione, con i suoi 16384 token d'uscita (ADR 0058 §2), prenota ancora **4,262144 $**, su Opus 5.6.
 `tests/docs/test_adr_models_5_6.py` confronta la tabella con `MODELS` e con `worst_cost`.
 
+*Dal 2026-12-29 (M14.1d) questi sono i casi peggiori sulla finestra: una pianificazione prenota 0,439592 $ (ADR 0091 §10).*
+
 ### 3. L'`effort` lo scrive il modello
 
 **`Model` ha un campo `effort`, senza default, e ogni chiamata di `model.complete` lo manda.** Se lo step scrive
@@ -115,6 +121,9 @@ E una pianificazione, con i suoi 16384 token d'uscita (ADR 0058 §2), prenota an
 **L'`effort` scritto può muovere la spesa vera solo nell'uscita di Sonnet**, e per una chiamata con 4096 token d'uscita al massimo di
 0,04096 $, a qualunque livello: per Opus e Haiku la parola è quella di prima. **Quanto la muovano i due modelli nuovi, Opus
 compreso, non l'ha misurato nessuno**: i livelli dei 5.6 non sono quelli dei 5.5. Il tetto resta il caso peggiore di §2.
+
+*Dal 2026-12-29 (M14.1d) una chiamata di Sonnet scaduta lascia prenotato ciò che portava — 0,043364 $ per quella della sezione 23 della guida —, e
+non 2,032768 $ (ADR 0091 §10).*
 
 ### 4. Il giorno del cambio, nel mezzo del mese
 

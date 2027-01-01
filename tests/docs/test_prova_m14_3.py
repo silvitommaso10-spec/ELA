@@ -261,10 +261,10 @@ def test_the_margin_is_five_sessions_at_their_most_and_the_section_writes_it() -
 
 
 def test_a_session_whose_most_is_below_one_call_is_not_reserved() -> None:
-    """The gate's own function says no: the margin of a plan the tool would refuse is no margin."""
+    """The tool's own function says no: the margin of a plan it would refuse is no margin."""
     module = script()
     (plan, *_) = module.plans_of(marked())
-    arguments = {**module.arguments_of(plan), "max_cost_usd": "0.10"}
+    arguments = {**module.arguments_of(plan), "max_cost_usd": "0.004"}
 
     with pytest.raises(ValueError, match="guided.cap_below_one_call"):
         module.reserved(arguments)

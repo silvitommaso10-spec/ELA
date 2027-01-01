@@ -11,6 +11,7 @@
   **Rivista da ADR 0075 (M13.11)** il 2026-12-10: il tetto di una policy — i siti, contenuto `LOCAL_ONLY` —: l'elenco dei siti dichiarati va a un nodo arruolato, nell'ordine di una lettura (ADR 0075 §5).
   **Rivista da ADR 0085 (M14.7)** il 2026-12-27: §1, §3 — `may_be_beyond` nei termini; e una policy di una capability con più argomenti scopati a valore singolo nomina un posto intero per ognuno (ADR 0085 §2, §4).
   **Rivista da ADR 0090 (M4.3b)** il 2026-12-27: §8 — «La domanda di una capability con `policy_terms`» si legge «e ogni domanda che torna perché il sì è scaduto» (ADR 0090 §2).
+  **Rivista da ADR 0091 (M14.1d)** il 2026-12-29: §7 — l'anteprima di una policy di sessione non nomina più il caso peggiore di una chiamata, e un tetto di costo di 0,05 $ su Haiku si può chiedere (ADR 0091 §7, §9).
 - **Data:** 2026-10-09
 - **Riferimenti spec:** §19, §27, §29, §30, §32, §33, §57, §59, §62
 - **Milestone:** M13.12
@@ -225,6 +226,9 @@ scadenza con la data; il modello della rotta di default di oggi e che le pagine 
 policy non copre mai, derivato dal catalogo: ogni capability che chiede a ogni uso, una chiamata oltre un tetto o fuori dallo
 scope, una chiamata con un argomento mai coperto. **La conferma salva ciò che l'anteprima ha mostrato**: porta il modello
 dell'anteprima, e se la prospettiva di adesso ne nomina un altro è un `409`, `policy.preview_changed`.
+
+*Dal 2026-12-29 (M14.1d) `Guided.one_call` non c'è più: l'anteprima dice che ogni chiamata parte solo se il più che può costare sta in ciò che
+resta; e 0,05 $ su Haiku bastano a una chiamata (ADR 0091 §7, §9).*
 
 ### 8. La riga «perché te lo chiedo»
 

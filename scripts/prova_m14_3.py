@@ -199,22 +199,29 @@ def reserved(arguments: Mapping[str, Any]) -> Decimal:
     here**. Built over the routes of the ``.env``, as the Core builds them, and a provider whose key
     is :data:`UNREAD`: nothing leaves this machine."""
     from ela.composition.system import SystemClock, UuidGenerator
-    from ela.domain import WorstCase
+    from ela.ports import WorstCases
     from ela.providers.anthropic import AnthropicSettings, anthropic_provider
     from ela.providers.registry import ProviderRegistry
     from ela.routing import ModelRouter
     from ela.routing.settings import RoutingSettings
     from ela.tools.guided import BrowserGuidedTool
 
+    class Counted:
+        """What stands for the Core's gate (M14.1d, ADR 0091): one call is weighed on what it
+        carries. A session reserves the amount it asks, whichever of the two the gate chooses."""
+
+        async def chosen(self, worst: WorstCases) -> tuple[Any, None]:
+            return worst.counted, None
+
     clock, ids = SystemClock(), UuidGenerator()
     priced = anthropic_provider(clock, ids, settings=AnthropicSettings(anthropic_api_key=UNREAD))  # type: ignore[arg-type]
     providers = ProviderRegistry((priced,))
     router = ModelRouter(RoutingSettings().policy(), providers)
-    tool = BrowserGuidedTool(None, None, router, providers, clock, ids, gateway="")  # type: ignore[arg-type]
+    tool = BrowserGuidedTool(Counted(), None, router, providers, clock, ids, gateway="")  # type: ignore[arg-type]
     worst = asyncio.run(tool.worst_case(dict(arguments)))
-    if not isinstance(worst, WorstCase) or worst.amount is None:
+    if not isinstance(worst, WorstCases):
         raise ValueError(f"the gate would reserve nothing for this session: {worst}")
-    return worst.amount
+    return worst.window.amount
 
 
 def margin(plans: Sequence[Path]) -> Decimal:

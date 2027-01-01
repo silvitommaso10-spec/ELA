@@ -31,6 +31,7 @@ from ela.ports import (
     SessionEnd,
     SessionHost,
     SessionPlan,
+    WorstCases,
 )
 from ela.providers.anthropic.provider import PROVIDER_NAME
 from ela.providers.registry import ProviderRegistry
@@ -186,11 +187,13 @@ async def test_the_question_names_the_session() -> None:
 
 
 async def test_the_worst_case_is_the_session_s_with_the_tokens_of_one_call() -> None:
+    """One amount and no choice: what each call carries is weighed by the gateway (M14.1d)."""
     world = guided_world()
 
-    worst = await world.tool.worst_case(ARGUMENTS)
+    both = await world.tool.worst_case(ARGUMENTS)
 
-    assert isinstance(worst, WorstCase)
+    assert isinstance(both, WorstCases) and both.counted == both.window
+    worst = both.window
     assert (worst.amount, worst.model, worst.per_call) == (Decimal("0.05"), MODEL, True)
     assert (worst.input_tokens, worst.output_tokens) == (1_000, 100)
 

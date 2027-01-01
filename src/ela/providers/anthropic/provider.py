@@ -41,7 +41,6 @@ from ela.domain import (
     ProviderResultId,
     ProviderStatus,
     ProviderUsage,
-    WorstCase,
 )
 from ela.ports import (
     PROVIDER_REFUSAL,
@@ -49,11 +48,13 @@ from ela.ports import (
     PROVIDER_UNKNOWN_MODEL_HINT,
     Clock,
     IdGenerator,
+    WorstCases,
 )
+from ela.providers.anthropic.counting import weigh
 from ela.providers.anthropic.errors import Failure, UnsupportedRequestError, classify
 from ela.providers.anthropic.models import Model, model_for_hint
 from ela.providers.anthropic.payload import build_payload
-from ela.providers.anthropic.pricing import CURRENCY, estimate_cost, worst_cost
+from ela.providers.anthropic.pricing import CURRENCY, estimate_cost
 from ela.providers.anthropic.settings import AnthropicSettings
 
 __all__ = ["BACKOFF_BASE_SECONDS", "BACKOFF_CAP_SECONDS", "PROVIDER_NAME", "AnthropicProvider"]
@@ -140,9 +141,10 @@ class AnthropicProvider:
             )
         return await self._call(client, request, model, payload, started)
 
-    async def worst_case(self, request: ProviderRequest) -> WorstCase | ErrorMetadata:
-        """The most ``request`` can cost: the model and the ``max_tokens`` of the payload that
-        ``complete`` would send, built by the same function, and that model's price (ADR 0057).
+    async def worst_case(self, request: ProviderRequest) -> WorstCases | ErrorMetadata:
+        """The most ``request`` can cost: the payload that ``complete`` would send, built by the
+        same function, weighed on what it carries and on the window of its model (ADR 0057; M14.1d,
+        ADR 0091).
 
         Nothing leaves this machine, and a request ``complete`` would refuse before the network is
         refused here with the same error, in the same order — no key first: a provider that cannot
@@ -156,15 +158,7 @@ class AnthropicProvider:
             payload = build_payload(request, model, self._settings.anthropic_max_output_tokens)
         except UnsupportedRequestError as refused:
             return self._error(refused.failure, model=refused.model, attempts=0)
-        output_tokens: int = payload["max_tokens"]
-        amount = worst_cost(model, output_tokens=output_tokens)
-        return WorstCase(
-            amount=amount,
-            currency=CURRENCY,
-            model=model.id,
-            input_tokens=model.context_window - output_tokens,
-            output_tokens=output_tokens,
-        )
+        return weigh(model, payload, output_tokens=payload["max_tokens"])
 
     def _model_for(self, request: ProviderRequest) -> Model:
         model = model_for_hint(request.model_hint)
@@ -201,13 +195,17 @@ class AnthropicProvider:
             except anthropic.APIError as exc:
                 failure = classify(exc)
                 if not (failure.retryable and failure.unrun and attempt < attempts):
+                    # The first try never left: nothing was sent. After another one it was, and that
+                    # one was turned down before it ran, or there would be no second.
+                    sent = not (failure.unconnected and attempt == 1)
                     return self._failed(
                         request,
                         failure,
                         model=model.id,
                         started=started,
                         attempts=attempt,
-                        request_bytes=len(exc.request.content),
+                        sent=sent,
+                        request_bytes=len(exc.request.content) if sent else None,
                     )
                 await self._sleep(self._delay(attempt, failure.retry_after))
             else:
@@ -314,10 +312,11 @@ class AnthropicProvider:
     ) -> ProviderResult:
         """A result that carries a failure: no output, real latency, no tokens reported.
 
-        ``sent`` is ``False`` for the failures found before the network. After it, the cost is
-        zero only for a request the API turned down before running it; for the others it is
-        ``None``, because nobody knows (ADR 0057, revising ADR 0020 §9). ``request_bytes`` is the
-        body the failed request carried, and ``None`` before the network (M14.6).
+        ``sent`` is ``False`` for the failures found before the network, and for a call whose
+        connection was never made (M14.1d, ADR 0091 §11). After it, the cost is zero only for a
+        request the API turned down before running it, or whose last try never left; for the
+        others it is ``None``, because nobody knows (ADR 0057, revising ADR 0020 §9).
+        ``request_bytes`` is the body the failed request carried, and ``None`` if none left (M14.6).
         """
         return ProviderResult(
             id=ProviderResultId(self._ids.new_uuid()),
@@ -333,7 +332,7 @@ class AnthropicProvider:
                 cached_input_tokens=None,
                 started=started,
                 sent=sent,
-                known=not sent or failure.unrun,
+                known=not sent or failure.unrun or failure.unconnected,
                 request_bytes=request_bytes,
             ),
             error=self._error(failure, model=model, attempts=attempts),

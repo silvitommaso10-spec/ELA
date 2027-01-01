@@ -474,7 +474,7 @@ async def a_policy_that_could_not_pay_one_call(live: Live) -> Response:
     async with a_guided_ela() as g:
         return await g.client.post(
             "/policies/preview",
-            json={**POLICY, "limits": {**POLICY["limits"], "max_cost_usd": "0.05"}},
+            json={**POLICY, "limits": {**POLICY["limits"], "max_cost_usd": "0.004"}},
         )
 
 
@@ -779,7 +779,7 @@ RAISED: tuple[Raised, ...] = (
         "/policies/preview",
         422,
         "policy.would_not_start",
-        "0.05 USD is below the worst case of one call",
+        "0.004 USD is below the worst case of one call",
         a_policy_that_could_not_pay_one_call,
     ),
     Raised(

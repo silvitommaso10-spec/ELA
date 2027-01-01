@@ -21,7 +21,7 @@ from __future__ import annotations
 import asyncio
 import re
 from collections.abc import Awaitable, Callable
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from decimal import Decimal
 from typing import ClassVar, Final
 from uuid import UUID
@@ -67,6 +67,7 @@ from ela.ports import (
     GUIDED_PERMISSION_ASKED,
     GUIDED_ROUTE_CHANGED,
     GUIDED_STOPPED,
+    INPUT_MINUS_WEIGHED_MAX,
     LOGIN_TOOL,
     PROVIDER_ERROR_CODES,
     PROVIDER_UNAVAILABLE,
@@ -93,6 +94,7 @@ from ela.ports import (
     StopPoint,
     TaskStop,
     ToolStopped,
+    WorstCases,
 )
 from ela.tools.base import ARGUMENTS_INVALID, Outcome, Tool, under_a_policy
 from ela.tools.browser import SELECTOR_GRAMMAR
@@ -363,6 +365,7 @@ class _Prepared:
     seconds: int
     route: ModelRoute
     worst: WorstCase
+    """The most the session may spend, as its ``STARTED`` record reserves it (ADR 0060 §1)."""
 
 
 def _said(amount: Decimal) -> str:
@@ -390,6 +393,7 @@ class BrowserGuidedTool(Tool):
             "output_tokens",
             "unknown_calls",
             "input_minus_bytes_max",
+            INPUT_MINUS_WEIGHED_MAX,
             "cost",
             "ending",
             "model",
@@ -445,8 +449,8 @@ class BrowserGuidedTool(Tool):
     # Before the question ----------------------------------------------------------------------
 
     async def prospect(self, arguments: JsonMapping, task: TaskId | None = None) -> Prospect:
-        """«Partirebbe» (ADR 0045 §6-bis): the arguments, the route, the bound of one call, the cost
-        under it, the binary and the folder — and what the question names."""
+        """«Partirebbe» (ADR 0045 §6-bis): the arguments, the route, the bound of the least call,
+        the cost under it, the binary and the folder — and what the question names."""
         prepared = await self._prepared(arguments)
         if isinstance(prepared, Outcome):
             return Prospect(refusal=self._refusal(prepared))
@@ -462,31 +466,38 @@ class BrowserGuidedTool(Tool):
                 looks=prepared.looks,
                 timeout_seconds=prepared.seconds,
                 sends=self._kind.sends.format(prepared.route.provider),
-                one_call=f"{_said(prepared.worst.amount)} USD",
                 with_your_accounts=self._kind.profile,
             ),
             named={NAMED_MODEL: prepared.worst.model},
         )
 
-    async def worst_case(self, arguments: JsonMapping) -> WorstCase | ErrorMetadata:
+    async def worst_case(self, arguments: JsonMapping) -> WorstCases | ErrorMetadata:
         """The most the session may spend — the cost the yes names — with the model and the tokens
-        of one call, which the gateway holds every call to (M14.3, proposal 2)."""
+        of one call at its most, the window: what each call carries is counted by the gateway, when
+        there is one (M14.3, proposal 2; M14.1d, ADR 0091). One amount and no choice: whatever a
+        call is weighed on, the session may spend this."""
         prepared = await self._prepared(arguments)
         if isinstance(prepared, Outcome):
             return self._refusal(prepared)
-        one = prepared.worst
-        return WorstCase(
-            amount=prepared.max_cost,
-            currency=one.currency,
-            model=one.model,
-            input_tokens=one.input_tokens,
-            output_tokens=one.output_tokens,
-            per_call=True,
+        return WorstCases(counted=prepared.worst, window=prepared.worst)
+
+    def _told(self, sites: tuple[str, ...], looks: int) -> str:
+        """ELA's instructions for this session."""
+        return self._kind.instructions.format(sites=", ".join(sites), looks=looks)
+
+    def _least(self, sites: tuple[str, ...], looks: int) -> str:
+        """What every call of this session carries, whatever else it does: the instructions, and the
+        names and the descriptions of its tools — word for word, so that no call is lighter than
+        the one weighed on it (M14.1d, ADR 0091). Not their schemas: as a text their quotes weigh
+        twice."""
+        return self._told(sites, looks) + "".join(
+            f"{tool.name}{tool.description}" for tool in self._kind.tools
         )
 
     async def _prepared(self, arguments: JsonMapping) -> _Prepared | Outcome:
         """Everything before the session: the arguments again (§28), the route, the provider, the
-        worst case of one call — or the failed outcome of the first that refuses."""
+        worst case of the least call it can make, on what the gate reserves today — or the failed
+        outcome of the first that refuses."""
         goal, sites = arguments.get("goal"), arguments.get("sites")
         cost, looks, seconds = (
             arguments.get("max_cost_usd"),
@@ -518,7 +529,7 @@ class BrowserGuidedTool(Tool):
                 f"a session of {self.capability_id} names one site, and this one names "
                 f"{len(sites)}: what its model reads on a site of yours is not carried to another",
             )
-        max_cost = Decimal(cost)
+        max_cost, named = Decimal(cost), tuple(str(site) for site in sites)
         try:
             route = self._router.route(task_type, None)
         except RoutingError as error:
@@ -527,29 +538,29 @@ class BrowserGuidedTool(Tool):
             provider = self._providers.get(route.provider)
         except NotFoundError:
             return Outcome({}, PROVIDER_UNAVAILABLE, f"no provider named {route.provider!r}")
-        one = await provider.worst_case(
+        least = await provider.worst_case(
             ProviderRequest(
                 id=ProviderRequestId(_QUOTED),
                 created_at=self._clock.now(),
                 purpose=str(self.capability_id),
                 input=goal,
+                instructions=self._least(named, looks),
                 model_hint=route.profile,
                 parameters={"max_output_tokens": GUIDED_MAX_TOKENS},
             )
         )
-        if isinstance(one, ErrorMetadata):
-            refused = placed(one, task_type, None)
+        if isinstance(least, ErrorMetadata):
+            refused = placed(least, task_type, None)
             return Outcome({}, refused.code, refused.message)
+        one, why = await self._gestures.chosen(least)
         if max_cost < one.amount:
-            return Outcome(
-                {},
-                GUIDED_CAP_BELOW_ONE_CALL,
+            said = (
                 f"{_said(max_cost)} USD is below the worst case of one call, "
-                f"{_said(one.amount)} USD on {one.model}: no call could go out",
+                f"{_said(one.amount)} USD on {one.model}: no call could go out"
             )
-        return _Prepared(
-            goal, tuple(str(site) for site in sites), max_cost, looks, seconds, route, one
-        )
+            return Outcome({}, GUIDED_CAP_BELOW_ONE_CALL, said if why is None else f"{said}; {why}")
+        whole = least.window.model_copy(update={"amount": max_cost, "per_call": True})
+        return _Prepared(goal, named, max_cost, looks, seconds, route, whole)
 
     def _refusal(self, outcome: Outcome) -> ErrorMetadata:
         return ErrorMetadata(
@@ -578,7 +589,9 @@ class BrowserGuidedTool(Tool):
         policy no question named one, and the policy's own terms hold the model (ADR 0062)."""
         prepared = await self._prepared(arguments)
         if isinstance(prepared, Outcome):
-            return prepared
+            # Nothing went out here either: a limit passed between the reservation and this look
+            # refuses the session, and its money is given back (M14.1d, ADR 0091).
+            return replace(prepared, usage=NOTHING_SENT)
         if not under_a_policy(decision):
             changed = _another_model(named.get(NAMED_MODEL), prepared.worst.model)
             if changed is not None:
@@ -600,9 +613,7 @@ class BrowserGuidedTool(Tool):
         plan = SessionPlan(
             session=step,
             goal=prepared.goal,
-            instructions=self._kind.instructions.format(
-                sites=", ".join(prepared.sites), looks=prepared.looks
-            ),
+            instructions=self._told(prepared.sites, prepared.looks),
             tools=self._kind.tools,
             model=prepared.worst.model,
             max_tokens=GUIDED_MAX_TOKENS,
@@ -744,6 +755,7 @@ def _outcome(
         "output_tokens": usage.output_tokens,
         "unknown_calls": tally.unknown,
         "input_minus_bytes_max": tally.input_minus_bytes_max,
+        INPUT_MINUS_WEIGHED_MAX: tally.input_minus_weighed_max,
         "cost": None if usage.cost is None else _said(usage.cost),
         "ending": end.subtype,
         "model": model,

@@ -74,7 +74,7 @@ REFUSALS: Final = (
     (
         *CREATE[:5],
         "--limit",
-        "max_cost_usd=0.05",
+        "max_cost_usd=0.004",
         "--limit",
         "looks=10",
         "--limit",

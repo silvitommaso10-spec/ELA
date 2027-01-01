@@ -405,9 +405,12 @@ async def beyond_the_reservation(
     Core reserved its own. The result says the call was **not sent** — ``usage.sent`` false —,
     which is what closes the reservation at zero in the month's ledger.
     """
-    worst = await tool.worst_case(arguments)
-    if worst is None:
+    both = await tool.worst_case(arguments)
+    if both is None:
         return None
+    # What this node would pay at most is the lower of its two: which of them the Core reserved is
+    # the Core's choice, and either covers it (M14.1d, ADR 0091).
+    worst = both if isinstance(both, ErrorMetadata) else both.counted
     bound = None if reserved is None else WorstCase.model_validate(reserved)
     if bound is not None and isinstance(worst, WorstCase) and worst.amount <= bound.amount:
         return None

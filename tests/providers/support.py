@@ -136,8 +136,11 @@ def unparseable_answer() -> anthropic.APIResponseValidationError:
     return anthropic.APIResponseValidationError(response=response, body=None)
 
 
-def connection_error() -> anthropic.APIConnectionError:
-    return anthropic.APIConnectionError(request=httpx2.Request("POST", API_URL))
+def connection_error(cause: Exception | None = None) -> anthropic.APIConnectionError:
+    """A connection that broke, as the SDK raises it: from what its transport said."""
+    broke = anthropic.APIConnectionError(request=httpx2.Request("POST", API_URL))
+    broke.__cause__ = cause
+    return broke
 
 
 def timeout_error() -> anthropic.APITimeoutError:

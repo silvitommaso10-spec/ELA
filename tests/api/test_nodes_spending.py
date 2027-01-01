@@ -27,13 +27,14 @@ from tests.api.test_nodes import enrolled
 from tests.providers.support import SECRET
 
 OPUS = WorstCase(
-    amount=Decimal("4.065536"),
+    amount=Decimal("0.086804"),
     currency="USD",
     model="claude-opus-5-6",
-    input_tokens=995904,
+    input_tokens=1221,
     output_tokens=4096,
 )
-"""The worst case of ``ask-model.json`` (``reasoning`` → Opus 5.6, 4096 out), ADR 0086's table."""
+"""The worst case of ``ask-model.json`` (``reasoning`` → Opus 5.6, 4096 out), on what it carries
+(M14.1d, ADR 0091)."""
 
 
 @asynccontextmanager
@@ -93,7 +94,7 @@ async def test_the_order_carries_the_reservation_and_the_claim_wrote_it(
         (started,) = await w.ela.results.for_task(TaskId(UUID(task)))
         assert started.status is ExecutionStatus.STARTED and started.worst_case == OPUS
         ledger = await spend(w)
-        assert (ledger["reserved"], ledger["open"], ledger["spent"]) == ("4.065536", 1, "0")
+        assert (ledger["reserved"], ledger["open"], ledger["spent"]) == ("0.086804", 1, "0")
 
 
 async def test_the_delivery_closes_the_reservation_with_the_nodes_cost(
@@ -150,7 +151,7 @@ async def test_a_claim_the_month_cannot_let_out_sends_no_order(
             created_at=w.ela.clock.now(),
             capability_id=MODEL_COMPLETE,
             status=ExecutionStatus.STARTED,
-            worst_case=OPUS.model_copy(update={"amount": Decimal(2)}),
+            worst_case=OPUS.model_copy(update={"amount": Decimal("4.95")}),
         )
         await w.ela.results.add(rival)
 
@@ -165,7 +166,7 @@ async def test_a_claim_the_month_cannot_let_out_sends_no_order(
         assert denied["payload"]["operation"] == "deny_by_cap"
         assert denied["payload"]["code"] == "spending.over_cap"
         assert (denied["payload"]["reserved"], denied["payload"]["worst_case"]) == (
-            "2",
-            "4.065536",
+            "4.95",
+            "0.086804",
         )
         assert CAP_VARIABLE in denied["payload"]["reason"]

@@ -1144,7 +1144,6 @@ def _preview_pairs(shown: PreviewOut) -> pages.Markup:
             pages.fragment(HERE, "pair", key="Dove gira", value=shown.on_the_core or "—"),
             pages.fragment(HERE, "pair", key="Modello", value=shown.model or "—"),
             pages.fragment(HERE, "pair", key="Che cosa esce", value=shown.sends or "—"),
-            pages.fragment(HERE, "pair", key="Una chiamata", value=shown.one_call or "—"),
             pages.fragment(HERE, "pair", key="Il costo", value=shown.cost or "—"),
         ]
     )

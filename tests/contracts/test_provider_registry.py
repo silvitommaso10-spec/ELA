@@ -4,8 +4,14 @@ from __future__ import annotations
 
 import pytest
 
-from ela.domain import ErrorMetadata, ProviderRequest, ProviderResult, ProviderStatus, WorstCase
-from ela.ports import AlreadyExistsError, ModelProvider, NotFoundError, ProviderRegistryPort
+from ela.domain import ErrorMetadata, ProviderRequest, ProviderResult, ProviderStatus
+from ela.ports import (
+    AlreadyExistsError,
+    ModelProvider,
+    NotFoundError,
+    ProviderRegistryPort,
+    WorstCases,
+)
 
 
 class _Provider:
@@ -25,7 +31,7 @@ class _Provider:
     async def complete(self, request: ProviderRequest) -> ProviderResult:
         raise NotImplementedError
 
-    async def worst_case(self, request: ProviderRequest) -> WorstCase | ErrorMetadata:
+    async def worst_case(self, request: ProviderRequest) -> WorstCases | ErrorMetadata:
         raise NotImplementedError
 
 

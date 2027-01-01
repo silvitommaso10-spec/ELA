@@ -215,8 +215,11 @@ del commento, a `tests/docs/test_changelog.py:221`.
   ***Rivista il 2026-12-29*** (risposta 231 del branch `m14.7-il-lavoro-su-un-progetto`): **conta il passo macOS più lungo
   arrivato in fondo alla suite, anche se rosso per un test**, perché la durata è la stessa; uno tagliato dal limite non
   conta. Il più lungo è quello del giro 52337512644, job 161896396643, rosso per un test su 19.459: 43m49s × 1,25 = 54m46s,
-  arrotondato in su: **55**. Il fatto: il 27 dicembre il limite di 50 ha tagliato il giro 52134186879. **Resta fino a
-  `M9.10`**, che divide la CI in due pezzi.
+  arrotondato in su: **55**. Il fatto: il 27 dicembre il limite di 50 ha tagliato il giro 52134186879. ~~**Resta fino a
+  `M9.10`**, che divide la CI in due pezzi.~~
+  ***Rivista il 2026-12-30*** (risposte 109 e 115 del branch `m9.10-la-ci-in-due-pezzi`): `M9.10` non divide la CI. **Il limite
+  resta 55 finché non lo cambia la sua stessa regola**; se servano due pezzi lo dice la regola dei minuti di
+  `docs/milestones/M9.10.md`.
 - **Un test afferma solo ciò di cui ha costruito le precondizioni.** Se gli serve una macchina
   vera, la dichiara con uno `skipif`, che compare nel riepilogo — un `if` dentro il test no
   (ADR 0031 §6). Una precondizione che non si può costruire dichiarando il sistema si costruisce
