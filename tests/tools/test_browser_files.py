@@ -25,6 +25,7 @@ import asyncio
 import hashlib
 import os
 import stat
+from collections.abc import Callable
 from datetime import timedelta
 from pathlib import Path
 from typing import Any, Final
@@ -57,6 +58,7 @@ from ela.ports import (
     Downloaded,
     GivenFile,
     SiteUnreachable,
+    TaskStop,
     ToolStopped,
 )
 from ela.testing.fakes import (
@@ -117,6 +119,8 @@ from ela.tools.paths import (
     PATH_OUTSIDE_ROOT,
     PATH_SYMLINK,
 )
+from tests.awaited import first, much_later
+from tests.results import why_not
 from tests.tools.test_verifiers import succeeded
 
 CLOCK = FakeClock()
@@ -847,6 +851,49 @@ async def test_a_download_that_ends_while_the_stop_is_heard_is_a_download_that_e
     stop.event.set()
 
     assert await waiting == Downloaded("ended")
+
+
+class ClosingLate(FakeBrowser):
+    """A browser whose file has arrived, and whose page closes only when the test says."""
+
+    def __init__(self, page: FakePage) -> None:
+        super().__init__(page)
+        self.closing, self.closed = asyncio.Event(), asyncio.Event()
+
+    async def downloaded_from(
+        self,
+        address: str,
+        allowed: Callable[[str], bool],
+        stop: TaskStop,
+        into: str,
+        arrived: Callable[[], None],
+    ) -> Downloaded:
+        got = await super().downloaded_from(address, allowed, stop, into, arrived)
+        self.closing.set()
+        await self.closed.wait()
+        return got
+
+
+@pytest.mark.parametrize("comes", ["the tool's time", "the stop of the task"])
+async def test_a_file_that_has_arrived_is_kept_whatever_comes_while_its_page_closes(
+    tmp_path: Path, comes: str
+) -> None:
+    """M13.4g: the browser says when the file is whole, and from there the time of the step is over
+    and the stop of the task cancels nothing: the download ended before either."""
+    folder, stop = root(tmp_path), FakeStop()
+    browser = ClosingLate(FakePage(download=BYTES))
+    tool = download(browser, folder)
+    running = asyncio.ensure_future(tool.execute(decision(BROWSER_DOWNLOAD), DOWNLOAD, stop))
+    await first(browser.closing.wait(), "the file has arrived, and its page closes", running)
+
+    if comes == "the stop of the task":
+        stop.event.set()
+    await much_later()
+    browser.closed.set()
+
+    done = await running
+    assert done.status is ExecutionStatus.SUCCEEDED, why_not(done)
+    assert os.listdir(folder / "ELA" / "prova") == ["scaricato.bin"]
 
 
 @pytest.mark.parametrize("click", [None, "a#file"], ids=["the address", "a click"])

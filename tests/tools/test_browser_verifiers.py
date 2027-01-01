@@ -254,7 +254,12 @@ async def test_a_look_that_never_answers_is_bounded_and_is_a_doubt(which: str) -
             seconds: float,
             looked: Callable[[], None],
         ) -> Glanced:
-            await asyncio.Event().wait()
+            try:
+                await asyncio.Event().wait()
+            finally:
+                # As the adapter does, however the look ends — and here the deadline has already
+                # run out: saying so changes nothing of it (M13.4g).
+                looked()
             raise AssertionError("never reached")
 
     browser = Unanswered()
