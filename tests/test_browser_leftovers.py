@@ -242,7 +242,7 @@ async def test_who_is_there_at_the_ceiling_is_left_and_is_named(
     assert await at_the_ceiling(remained()) == [(CHILD, name)]
 
 
-@pytest.mark.parametrize("name", ["sleep", "gossips", "psql", "Google Chrome f"])
+@pytest.mark.parametrize("name", ["node", "gossips", "psql", "Google Chrome f"])
 async def test_who_runs_is_left_and_nobody_is_waited_for(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path, name: str
 ) -> None:
@@ -313,7 +313,7 @@ def test_the_photograph_counts_whoever_is_there_and_looks_once(
     """The contrary of the look that waits, and what a test of the product asks: «when the close
     returns» nobody is there **now**, not a moment later (decision 11). Only the ``ps`` that
     answers is left out, by its pid."""
-    names = [name for _, name in NOT_YET_LEFT.values()] + ["sleep", "gossips"]
+    names = [name for _, name in NOT_YET_LEFT.values()] + ["node", "gossips"]
     rows = [(CHILD + n, os.getpid(), "S", name) for n, name in enumerate(names)]
     below = (CHILD + len(rows), CHILD, "Z", "<defunct>")
     ps = prepared(monkeypatch, tmp_path, [*rows, below], [])

@@ -76,10 +76,9 @@ def prepared(monkeypatch: pytest.MonkeyPatch, tmp_path: Path, *looks: Sequence[R
 
 def program(monkeypatch: pytest.MonkeyPatch, folder: Path, body: str) -> None:
     """``body``, a script, in the place of ``/bin/ps``."""
-    made = folder / "ps"
-    made.write_text(f"#!/bin/sh\n{body}\n")
-    made.chmod(0o755)
-    monkeypatch.setattr(browser_leftovers, "PS", str(made))
+    (folder / "body").write_text(f"{body}\n")
+    monkeypatch.setenv("PREPARED_PS", str(folder))
+    monkeypatch.setattr(browser_leftovers, "PS", str(Path(__file__).with_suffix(".sh")))
 
 
 async def at_the_ceiling[T](looking: Coroutine[Any, Any, T]) -> T:

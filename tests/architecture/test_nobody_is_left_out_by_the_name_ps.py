@@ -31,6 +31,11 @@ from typing import Final
 
 import pytest
 
+pytestmark = pytest.mark.no_cover
+"""It reads sources and never enters ``ela``: the whole of ``tests/`` in 4.6 seconds under the
+tracer, and in 2.4 without (M9.14), and the measure learns nothing.
+``test_no_cover_only_where_ela_is_not_imported.py`` holds that."""
+
 TESTS: Final = Path(__file__).parents[1]
 CALLED: Final = "p" + "s"
 NAMES: Final = frozenset({CALLED, f"({CALLED})", f"/bin/{CALLED}"})

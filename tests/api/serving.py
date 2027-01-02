@@ -67,7 +67,8 @@ STOPS = ("SIGINT", "SIGTERM", "SIGHUP")
 
 def main(mode: str, folder: Path, origin: str, port: str, grace: str | None = None) -> None:
     sys.path.insert(0, str(ROOT))
-    from tests.composition.closing import declare, started
+    from tests.browser_leftovers import started
+    from tests.composition.closing import declare
 
     declare(folder)
     os.environ["ELA_API_PORT"] = port
