@@ -16,14 +16,15 @@ gateway for the body a guided session wrote. Two rules make the bytes a bound an
   longest of the text as it is and of its four Unicode forms;
 * **a closed world**: a key, a kind of block or a beta that is not in this module may be billed for
   something that is not in the body — a picture, a tool of the provider's, a file — and what is not
-  known here is weighed on the window.
+  known here is weighed on the window, **and named** (M14.1e): who decides that a form is not known
+  is who says what it is, and a known one is one where there was nothing to name.
 """
 
 from __future__ import annotations
 
 import json
 import unicodedata
-from collections.abc import Callable, Mapping, Sequence
+from collections.abc import Callable, Iterator, Mapping
 from typing import Any, Final
 
 from ela.domain import WorstCase
@@ -55,6 +56,10 @@ BETAS: Final = frozenset(
 """What the Claude Code of the lock asks of the API beyond its version, all seven: none adds input
 that is not in the body."""
 
+NAME_CHARS: Final = 64
+"""The most of somebody else's name that enters a reason (M14.1e): a key, a type, a beta. The
+longest the SDK of the lock writes has 45 characters; a reason stays in the log for ever."""
+
 
 def longest_bytes(value: Any) -> int:
     """The UTF-8 bytes of ``value`` written as the SDK writes a body — no space, every character as
@@ -78,8 +83,12 @@ def counted_input(
     length, which no byte of the body limits and those outputs do — so it is only there that a
     thinking block is a known one.
     """
-    if not _known(body, thoughts=spoken is not None) or not _known_betas(beta):
+    if _unknown(body, beta=beta, thoughts=spoken is not None) is not None:
         return None
+    return _count(body, received=received, spoken=spoken)
+
+
+def _count(body: Any, *, received: int, spoken: int | None) -> int:
     return max(longest_bytes(body), received) + MARGIN_TOKENS + (spoken or 0)
 
 
@@ -95,16 +104,23 @@ def weigh(
     """The two worst cases of one call: on what it carries and on the window of its model. The gate
     of the Core chooses (:class:`~ela.ports.WorstCases`).
 
-    The two are the same one when the form of the body is not known, and when the model was not
-    measured since :data:`~ela.ports.COUNTED_SINCE` (:attr:`Model.measured_on`).
+    The two are the same one when the model was not measured since
+    :data:`~ela.ports.COUNTED_SINCE` (:attr:`Model.measured_on`), when a beta or the form of the
+    body is not known, and when the call is counted and is as long as the window leaves. Then, and
+    only then, ``uncounted`` says which of them it is: one, the first in this order (M14.1e).
     """
     room = max(model.context_window - output_tokens, 0)
     window = _worst(model, room, output_tokens)
-    measured = model.measured_on is not None and model.measured_on >= COUNTED_SINCE
-    counted = counted_input(body, received=received, beta=beta, spoken=spoken) if measured else None
-    if counted is None or counted >= room:
-        return WorstCases(counted=window, window=window)
-    return WorstCases(counted=_worst(model, counted, output_tokens), window=window)
+    if model.measured_on is None or model.measured_on < COUNTED_SINCE:
+        why = f"ELA has no measure of {model.id} since {COUNTED_SINCE}"
+    elif (unknown := _unknown(body, beta=beta, thoughts=spoken is not None)) is not None:
+        why = f"ELA does not know {unknown}"
+    else:
+        counted = _count(body, received=received, spoken=spoken)
+        if counted < room:
+            return WorstCases(counted=_worst(model, counted, output_tokens), window=window)
+        why = f"it is counted at {counted} input tokens, and the window leaves {room}"
+    return WorstCases(counted=window, window=window, uncounted=why)
 
 
 def _worst(model: Model, input_tokens: int, output_tokens: int) -> WorstCase:
@@ -121,79 +137,171 @@ def _worst(model: Model, input_tokens: int, output_tokens: int) -> WorstCase:
 # The closed world: every key, every kind of block, every beta ELA sends or lets through
 # --------------------------------------------------------------------------------------
 
-Known = Callable[[Any], bool]
+Finds = Callable[[Any, str], Iterator[str]]
+"""What a form that is known does with a value and the place it is in, in words: **it says, in the
+order they are written, the things it does not know**, and nothing for a value it knows. What it
+says holds names — of a key where every other key is known, of a ``type`` — and **never a value**;
+of a key whose value has another form it names the key (M14.1e, ADR 0091)."""
 
 
-def _is(kind: type) -> Known:
+def _named(name: str) -> str:
+    """A name somebody else wrote, as JSON writes it in ASCII: in quotes, and every character that
+    commands a terminal, turns a line round or is not text as an escape of its own. Harmless where
+    it is born, because the command line prints a reason as it is, and a lone surrogate would lose
+    the whole of it (``result.not_text``). Cut at :data:`NAME_CHARS`, and it says so."""
+    said = json.dumps(name[:NAME_CHARS])
+    if len(name) <= NAME_CHARS:
+        return said
+    return f"{said} (the first {NAME_CHARS} of its {len(name)} characters)"
+
+
+def _is(kind: type) -> Finds:
     """Exactly ``kind``: ``True`` is not a number here."""
-    return lambda value: type(value) is kind
+
+    def finds(value: Any, at: str) -> Iterator[str]:
+        if type(value) is not kind:
+            yield f"the form of {at}"
+
+    return finds
 
 
-def _one_of(*values: str) -> Known:
-    return lambda value: isinstance(value, str) and value in values
+def _one_of(*values: str) -> Finds:
+    def finds(value: Any, at: str) -> Iterator[str]:
+        if not (isinstance(value, str) and value in values):
+            yield f"the form of {at}"
+
+    return finds
 
 
-def _free(value: Any) -> bool:
-    """JSON the caller chooses — the input of a tool, its schema —: text, counted as text."""
-    return True
+def _free(value: Any, at: str) -> Iterator[str]:
+    """JSON the caller chooses — the input of a tool, its schema —: text, counted as text, and
+    **not looked at**: it is the person's and the page's, and not even a key of it is named."""
+    yield from ()
 
 
-def _shape(required: Mapping[str, Known], optional: Mapping[str, Known] | None = None) -> Known:
-    """An object with every key of ``required``, any of ``optional``, and **no other**."""
+def _shape(
+    what: str, required: Mapping[str, Finds], optional: Mapping[str, Finds] | None = None
+) -> Finds:
+    """An object, called ``what``, with every key of ``required``, any of ``optional``, and **no
+    other**."""
     known = {**required, **(optional or {})}
 
-    def check(value: Any) -> bool:
-        return (
-            isinstance(value, dict)
-            and required.keys() <= value.keys() <= known.keys()
-            and all(known[key](one) for key, one in value.items())
-        )
+    def finds(value: Any, at: str) -> Iterator[str]:
+        if not isinstance(value, dict):
+            yield f"the form of {at}"
+        else:
+            for key, one in value.items():
+                if key in known:
+                    yield from known[key](one, f'the key "{key}" of {what}')
+                else:
+                    yield f"the key {_named(key)} of {what}"
+            for key in required:
+                if key not in value:
+                    yield f'{what} with no "{key}"'
 
-    return check
-
-
-def _each(known: Known) -> Known:
-    return lambda value: isinstance(value, list) and all(known(one) for one in value)
-
-
-def _any(kinds: Sequence[Known]) -> Known:
-    return lambda value: any(known(value) for known in kinds)
+    return finds
 
 
-_TEXT: Final = _shape({"type": _one_of("text"), "text": _is(str)})
-_WORDS: Final = _any((_is(str), _each(_TEXT)))
-_EFFORT: Final = _shape({"effort": _is(str)})
-_TOOL_USE: Final = _shape(
-    {"type": _one_of("tool_use"), "id": _is(str), "name": _is(str), "input": _free}
+def _each(item: Finds) -> Finds:
+    def finds(value: Any, at: str) -> Iterator[str]:
+        if not isinstance(value, list):
+            yield f"the form of {at}"
+        else:
+            for one in value:
+                yield from item(one, f"an item of {at}")
+
+    return finds
+
+
+def _by_type(what: str, shapes: Mapping[str, Finds]) -> Finds:
+    """An object of one of ``shapes``, chosen by its ``type`` and not by trying them all: an unknown
+    type is named as a type, and an unknown key with the block it is in."""
+
+    def finds(value: Any, at: str) -> Iterator[str]:
+        if not isinstance(value, dict):
+            yield f"the form of {at}"
+        elif "type" not in value:
+            yield f'{what} with no "type"'
+        elif not isinstance(kind := value["type"], str):
+            yield f'the form of the key "type" of {what}'
+        elif kind not in shapes:
+            yield f"the type {_named(kind)} of {what}"
+        else:
+            yield from shapes[kind](value, at)
+
+    return finds
+
+
+def _words(blocks: Finds) -> Finds:
+    """Text, or a list of ``blocks``."""
+    each = _each(blocks)
+
+    def finds(value: Any, at: str) -> Iterator[str]:
+        if type(value) is not str:
+            yield from each(value, at)
+
+    return finds
+
+
+def _typed(
+    what: str, kind: str, required: Mapping[str, Finds], optional: Mapping[str, Finds] | None = None
+) -> dict[str, Finds]:
+    """One entry of :func:`_by_type`: its ``type`` is what chose it."""
+    return {kind: _shape(what, {"type": _is(str), **required}, optional)}
+
+
+_TEXT: Final = _typed('a "text" block', "text", {"text": _is(str)})
+
+
+def _text_in(where: str) -> Finds:
+    return _words(_by_type(f"a block in {where}", _TEXT))
+
+
+_EFFORT: Final = _shape('"output_config"', {"effort": _is(str)})
+_TOOL_USE: Final = _typed(
+    'a "tool_use" block', "tool_use", {"id": _is(str), "name": _is(str), "input": _free}
 )
-_TOOL_RESULT: Final = _shape(
-    {"type": _one_of("tool_result"), "tool_use_id": _is(str), "content": _WORDS},
+_TOOL_RESULT: Final = _typed(
+    'a "tool_result" block',
+    "tool_result",
+    {"tool_use_id": _is(str), "content": _text_in('a "tool_result" block')},
     {"is_error": _is(bool)},
 )
-_THOUGHT: Final = _shape({"type": _one_of("thinking"), "thinking": _is(str), "signature": _is(str)})
-_TOOL: Final = _shape({"name": _is(str), "description": _is(str), "input_schema": _free})
-_KEPT: Final = _shape({"type": _one_of("clear_thinking_20251015"), "keep": _one_of("all")})
+_THOUGHT: Final = _typed(
+    'a "thinking" block', "thinking", {"thinking": _is(str), "signature": _is(str)}
+)
+_TOOL: Final = _shape("a tool", {"name": _is(str), "description": _is(str), "input_schema": _free})
+_AN_EDIT: Final = 'an edit of "context_management"'
+_KEPT: Final = _by_type(
+    _AN_EDIT, _typed(_AN_EDIT, "clear_thinking_20251015", {"keep": _one_of("all")})
+)
+_THINKING: Final = _by_type(
+    '"thinking"', _typed('"thinking"', "adaptive", {}, {"display": _is(str)})
+)
 
 
-def _envelope(*blocks: Known) -> Known:
+def _envelope(*blocks: Mapping[str, Finds]) -> Finds:
     """The body of a call whose messages are made of ``blocks``."""
+    known = {kind: shape for one in blocks for kind, shape in one.items()}
     message = _shape(
+        "a message",
         {
             "role": _one_of("user", "assistant", "system"),
-            "content": _any((_is(str), _each(_any(blocks)))),
+            "content": _words(_by_type("a block in a message", known)),
         },
         {"output_config": _EFFORT},
     )
     return _shape(
+        "the call",
         {"model": _is(str), "max_tokens": _is(int), "messages": _each(message)},
         {
             "stream": _is(bool),
-            "system": _WORDS,
+            "system": _text_in('"system"'),
             "tools": _each(_TOOL),
-            "metadata": _shape({"user_id": _is(str)}),
+            "metadata": _shape('"metadata"', {"user_id": _is(str)}),
             "output_config": _EFFORT,
-            "thinking": _shape({"type": _one_of("adaptive")}, {"display": _is(str)}),
-            "context_management": _shape({"edits": _each(_KEPT)}),
+            "thinking": _THINKING,
+            "context_management": _shape('"context_management"', {"edits": _each(_KEPT)}),
         },
     )
 
@@ -202,10 +310,11 @@ _CALL: Final = _envelope(_TEXT, _TOOL_USE, _TOOL_RESULT)
 _CALL_OF_A_SESSION: Final = _envelope(_TEXT, _TOOL_USE, _TOOL_RESULT, _THOUGHT)
 
 
-def _known(body: Any, *, thoughts: bool) -> bool:
-    return (_CALL_OF_A_SESSION if thoughts else _CALL)(body)
-
-
-def _known_betas(beta: str | None) -> bool:
-    """Every name of an ``anthropic-beta``, one header with commas, is one of :data:`BETAS`."""
-    return {one.strip() for one in (beta or "").split(",")} - {""} <= BETAS
+def _unknown(body: Any, *, beta: str | None, thoughts: bool) -> str | None:
+    """The first thing of a call that is not in this module, or ``None``: a beta — one header with
+    commas —, and then the form of the body. One: a second is read only once the
+    first is in the list."""
+    for one in (beta or "").split(","):
+        if (name := one.strip()) and name not in BETAS:
+            return f"the beta {_named(name)}"
+    return next((_CALL_OF_A_SESSION if thoughts else _CALL)(body, "the call"), None)

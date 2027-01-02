@@ -475,7 +475,8 @@ class BrowserGuidedTool(Tool):
         """The most the session may spend — the cost the yes names — with the model and the tokens
         of one call at its most, the window: what each call carries is counted by the gateway, when
         there is one (M14.3, proposal 2; M14.1d, ADR 0091). One amount and no choice: whatever a
-        call is weighed on, the session may spend this."""
+        call is weighed on, the session may spend this. It is no window, so nobody says why it is
+        one: ``per_call`` is what tells the gate (M14.1e)."""
         prepared = await self._prepared(arguments)
         if isinstance(prepared, Outcome):
             return self._refusal(prepared)

@@ -99,6 +99,7 @@ le dà, e una fase senza nome è una fase che non ha ancora consegnato una miles
 | 7 — Il modello | `M7.3` | Implementata | Model Router |
 | 8 — La porta | `M8.1` | Implementata | Composition root, configurazione e API |
 | 8 — La porta | `M8.2` | Implementata | CLI |
+| 8 — La porta | `M8.2b` | Proposta | Una ragione arriva al terminale senza caratteri che lo comandano |
 | 8 — La porta | `M8.3` | Implementata | Debiti raccolti di Fase 8 |
 | 9 — Le liste che si accorgono di essere false | `M9.1` | Completata | Hardening: le difese |
 | 9 — Le liste che si accorgono di essere false | `M9.2` | Proposta | Le liste che restano scritte a mano |
@@ -186,7 +187,7 @@ le dà, e una fase senza nome è una fase che non ha ancora consegnato una miles
 | 14 — Il tetto, il Planner, e il modello che guarda e decide | `M14.1b` | Implementata | La docstring del tetto dice il secondo tetto giusto: il limite dell'organizzazione |
 | 14 — Il tetto, il Planner, e il modello che guarda e decide | `M14.1c` | Implementata | Il caso peggiore senza prezzo: un ramo e un rifiuto che nessun produttore raggiunge |
 | 14 — Il tetto, il Planner, e il modello che guarda e decide | `M14.1d` | In corso | Il caso peggiore vero: una chiamata persa tiene fermi due dollari fino a fine mese |
-| 14 — Il tetto, il Planner, e il modello che guarda e decide | `M14.1e` | Proposta | Una sessione che si ferma perché ELA non conosce la forma di una chiamata dice perché |
+| 14 — Il tetto, il Planner, e il modello che guarda e decide | `M14.1e` | Implementata | Una sessione che si ferma perché ELA non conosce la forma di una chiamata dice perché |
 | 14 — Il tetto, il Planner, e il modello che guarda e decide | `M14.2` | Implementata | Il Planner: ELA scrive i piani da sola |
 | 14 — Il tetto, il Planner, e il modello che guarda e decide | `M14.3` | Implementata | Il browser guidato dal modello: da una frase, il modello guarda la pagina e sceglie il gesto dopo |
 | 14 — Il tetto, il Planner, e il modello che guarda e decide | `M14.3b` | Implementata | «La sessione è chiusa» non può fallire in produzione |
@@ -223,7 +224,7 @@ dimensione del sistema oggi, non la dimensione che aveva quando qualcuno l'ha an
 | Che cosa | Quanti | Contati leggendo |
 |---|---|---|
 | ADR scritti | **91** | `docs/adr/NNNN-*.md` |
-| Milestone | **142, di cui 114 non più `Proposta`** | la riga `- **Stato:**` di ogni documento |
+| Milestone | **143, di cui 115 non più `Proposta`** | la riga `- **Stato:**` di ogni documento |
 | Regole di architettura | **88** | `RULES` in `tests/architecture/` |
 | Contratti import-linter | **16** | `pyproject.toml` |
 | Port | **43** | i `Protocol` di `src/ela/ports.py` |

@@ -24,7 +24,7 @@ router = APIRouter(tags=["spend"])
 async def spend(ela: ElaDep) -> SpendOut:
     """The month (calendar, UTC), when it resets, the cap and the line that sets it, what was
     spent, what is held reserved, and what is left — ``None`` without a cap, which lets nothing
-    out —, and the call that passed its counted limit, if one has (M14.1d, ADR 0091)."""
+    out —, and the call that took more input than it was weighed at, if one did (ADR 0091)."""
     month, held = await ela.spending.ledger(ela.clock.now())
     cap, found = ela.spending.cap, ela.spending.overrun
     return SpendOut(

@@ -3,7 +3,7 @@
 What the budget of a session has to know beyond ADR 0060: the output its calls have already
 written, because the thinking among it comes back as a summary and is billed at its full length;
 and how far the input of each call was from the one it was weighed with, which is what says that
-the counted limit is false. Numbers only, and the biggest of them goes into the result.
+the limit was false. Numbers only, and the biggest of them goes into the result.
 """
 
 from __future__ import annotations
@@ -15,7 +15,7 @@ import pytest
 from ela.domain import Admission, ProviderUsage, WorstCase
 from ela.executive.spending import BudgetRefusal, SessionBudget, SpendingGate
 from ela.testing.fakes import FakeClock, FakeExecutionResultStore
-from tests.executive.money import both
+from tests.executive.money import ON_THE_WINDOW, both
 from tests.executive.test_session_budget import TOOLS, call, reservation
 
 COUNTED = WorstCase(
@@ -33,7 +33,7 @@ def budget() -> SessionBudget:
 
 
 def admitted(opened: SessionBudget, worst: WorstCase = COUNTED) -> Admission:
-    let_out = opened.admit(call(max_tokens=100), worst)
+    let_out = opened.admit(call(max_tokens=100), worst, None)
     assert not isinstance(let_out, BudgetRefusal), let_out
     return let_out
 
@@ -119,9 +119,27 @@ async def test_from_there_the_session_is_weighed_on_the_window() -> None:
     gate = SpendingGate(FakeExecutionResultStore(), Decimal(5))
     await gate.at_start(FakeClock().now())
     opened = budget()
-    assert gate.choose(both(COUNTED, WINDOW), over=opened.over) == COUNTED
+    assert gate.choose(both(COUNTED, WINDOW), over=opened.over) == (COUNTED, None)
 
     opened.settle(admitted(opened), used(701))
 
-    assert gate.choose(both(COUNTED, WINDOW), over=opened.over) == WINDOW
+    assert gate.choose(both(COUNTED, WINDOW), over=opened.over) == (
+        WINDOW,
+        f"{ON_THE_WINDOW}an earlier call of this session took more input tokens than it was "
+        "weighed at",
+    )
     assert gate.overrun is None
+
+
+async def test_a_call_over_the_window_it_was_weighed_on_is_not_said_to_have_been_counted() -> None:
+    """The provider takes an input and a ``max_tokens`` that together pass the window (M14.1): a
+    call nobody counted may be billed for more than the window left it."""
+    gate = SpendingGate(FakeExecutionResultStore(), Decimal(5))
+    await gate.at_start(FakeClock().now())
+    opened = budget()
+    opened.settle(admitted(opened, WINDOW), used(WINDOW.input_tokens + 1))
+
+    worst, why = gate.choose(both(COUNTED, WINDOW), over=opened.over)
+
+    assert worst == WINDOW and why is not None
+    assert "than it was weighed at" in why and "counted" not in why

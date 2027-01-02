@@ -15,6 +15,7 @@
   **Rivista da ADR 0077 (M14.1c)** il 2026-12-02: §2 — la riga di `guided.cost` è «una chiamata che non ci sta»: nessun modello della prenotazione è senza prezzo, e una chiamata senza `max_tokens` con cui fare il conto è `guided.max_tokens` (ADR 0077 §3, §4).
   **Rivista da ADR 0083 (M14.7)** il 2026-12-25: §12 — la regola 65 ha una quarta parte: la gamba di una sessione su un progetto porta nove campi, e nessuno è un lasciapassare, una chiave o un gateway (ADR 0083 §7).
   **Rivista da ADR 0091 (M14.1d)** il 2026-12-29: §1, §2, §11 — la frase del caso peggiore di una sessione (ADR 0091 §9); il minimo sotto cui il costo massimo è rifiutato, e il peso di ogni chiamata sul suo corpo (ADR 0091 §7); `input_minus_weighed_max` nel risultato (ADR 0091 §7).
+  **Rivista da ADR 0091 (M14.1e)** il 2027-01-02: §2 — la ragione di `guided.cost` dice perché la chiamata è pesata sulla finestra, quando lo è (ADR 0091 §12).
 - **Data:** 2026-10-09
 - **Riferimenti spec:** §13, §19, §24, §25, §27, §30, §32, §33, §39, §57, §59, §62, §63
 - **Milestone:** M14.3
@@ -103,6 +104,7 @@ mese. Vale per ogni tool che spende — `model.complete` compreso — ed è la d
 chiude».
 
 *Dal 2026-12-29 (M14.1d) ogni chiamata si pesa sul corpo che porta, più ciò che la sessione ha già scritto (ADR 0091 §7).*
+*Dal 2027-01-02 (M14.1e) una che non ci sta ed è pesata sulla finestra dice anche perché (ADR 0091 §12).*
 
 ### 3. Il gateway, sulla porta di sempre
 

@@ -192,7 +192,7 @@ def known_body(plan: SessionPlan, **update: Any) -> dict[str, Any]:
 Step = Callable[["Script", SessionPlan, SessionHost], Awaitable[None]]
 
 
-def known_call(**update: Any) -> Step:
+def known_call(*, beta: str = CLAUDE_CODE_BETAS, **update: Any) -> Step:
     """A call to the gateway as Claude Code makes it: its body, its betas, the session's token."""
 
     async def step(script: Script, plan: SessionPlan, host: SessionHost) -> None:
@@ -201,7 +201,7 @@ def known_call(**update: Any) -> Step:
             content=json.dumps(
                 known_body(plan, **update), ensure_ascii=False, separators=(",", ":")
             ).encode(),
-            headers={"x-api-key": plan.token, "anthropic-beta": CLAUDE_CODE_BETAS},
+            headers={"x-api-key": plan.token, "anthropic-beta": beta},
         )
         script.answered.append((response.status_code, response.content))
 

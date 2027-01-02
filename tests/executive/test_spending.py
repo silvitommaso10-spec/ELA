@@ -183,25 +183,25 @@ def test_the_same_rows_give_the_same_ledger() -> None:
 
 
 def test_without_a_cap_nothing_that_spends_goes_out() -> None:
-    refused = judge(cap=None, worst=BOUND, month=OCTOBER, held=EMPTY)
+    refused = judge(cap=None, worst=BOUND, why=None, month=OCTOBER, held=EMPTY)
     assert isinstance(refused, Refusal) and refused.code is SpendingCode.NO_CAP
     assert refused.reason == f"no monthly cap: {CAP_VARIABLE} in the Core's .env sets it, in USD"
 
 
 def test_a_call_that_cannot_be_bounded_is_not_made() -> None:
     error = ErrorMetadata(code="routing.unknown_task_type", message="no route for 'x'")
-    refused = judge(cap=Decimal(5), worst=error, month=OCTOBER)
+    refused = judge(cap=Decimal(5), worst=error, why=None, month=OCTOBER)
     assert isinstance(refused, Refusal) and refused.code is SpendingCode.UNBOUNDED
     assert (
         refused.reason == "this call cannot be bounded: routing.unknown_task_type: no route for 'x'"
     )
-    bare = judge(cap=Decimal(5), worst=ErrorMetadata(code="x", message=""), month=OCTOBER)
+    bare = judge(cap=Decimal(5), worst=ErrorMetadata(code="x", message=""), why=None, month=OCTOBER)
     assert isinstance(bare, Refusal) and bare.reason == "this call cannot be bounded: x"
 
 
 def test_a_call_that_would_cross_the_cap_says_the_four_numbers() -> None:
     held = Ledger(spent=Decimal("4.5"), reserved=Decimal("0.3"))
-    refused = judge(cap=Decimal(5), worst=BOUND, month=OCTOBER, held=held)
+    refused = judge(cap=Decimal(5), worst=BOUND, why=None, month=OCTOBER, held=held)
     assert isinstance(refused, Refusal) and refused.code is SpendingCode.OVER_CAP
     assert refused.reason == (
         "the monthly cap would be crossed: spent 4.5 + reserved 0.3 + this call's worst case "
@@ -218,18 +218,33 @@ def test_a_call_that_would_cross_the_cap_says_the_four_numbers() -> None:
     }
 
 
+def test_a_call_over_the_cap_says_why_it_is_the_window_if_it_is() -> None:
+    """M14.1e, decision 13: after the four numbers, and not among the facts of the audit row,
+    which stay what they were."""
+    held = Ledger(spent=Decimal("4.5"), reserved=Decimal("0.3"))
+    plain, told = (
+        judge(cap=Decimal(5), worst=BOUND, why=why, month=OCTOBER, held=held)
+        for why in (None, "because of this")
+    )
+    assert isinstance(plain, Refusal) and isinstance(told, Refusal)
+    assert told.reason == f"{plain.reason}; because of this"
+    assert told.payload == plain.payload
+
+
 def test_a_call_that_reaches_the_cap_exactly_goes_out() -> None:
     held = Ledger(spent=Decimal("4.5"), reserved=Decimal("0.25"))
-    assert isinstance(judge(cap=Decimal(5), worst=BOUND, month=OCTOBER, held=held), Cleared)
+    assert isinstance(
+        judge(cap=Decimal(5), worst=BOUND, why=None, month=OCTOBER, held=held), Cleared
+    )
 
 
 def test_a_cap_of_zero_lets_nothing_out() -> None:
-    refused = judge(cap=Decimal(0), worst=BOUND, month=OCTOBER, held=EMPTY)
+    refused = judge(cap=Decimal(0), worst=BOUND, why=None, month=OCTOBER, held=EMPTY)
     assert isinstance(refused, Refusal) and refused.code is SpendingCode.OVER_CAP
 
 
 def test_the_payload_of_a_refusal_without_numbers() -> None:
-    refused = judge(cap=None, worst=ErrorMetadata(code="x", message="y"), month=OCTOBER)
+    refused = judge(cap=None, worst=ErrorMetadata(code="x", message="y"), why=None, month=OCTOBER)
     assert isinstance(refused, Refusal)
     assert refused.payload == {
         "code": "spending.no_cap",
