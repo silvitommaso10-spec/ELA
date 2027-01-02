@@ -71,7 +71,8 @@ async def test_it_is_the_providers_bound_and_no_call_is_made() -> None:
     )
     provider = Bounding(worst=bound)
 
-    assert await tool_over(provider).worst_case(ARGUMENTS) == both(bound)
+    weighed = both(bound, uncounted="a fake counts nothing")
+    assert await tool_over(provider).worst_case(ARGUMENTS) == weighed, "and its reason, as it is"
     assert provider.requests == (), "never the network"
 
 

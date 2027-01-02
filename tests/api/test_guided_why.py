@@ -143,8 +143,8 @@ TOO_LONG = [{"role": "user", "content": "ﷺ" * 40_000}]
             events(input_tokens=60_000),
             "0.05",
             "0.00602",
-            f"{ON_THE_WINDOW}an earlier call of this session took more input tokens than its "
-            "counted limit",
+            f"{ON_THE_WINDOW}an earlier call of this session took more input tokens than it was "
+            "weighed at",
         ),
         (
             lambda g: [known_call(), back_to_the_window(g), known_call(messages=saying(zz=1))],
@@ -278,8 +278,8 @@ async def test_the_whole_sentence_is_read_where_the_reason_is_and_from_away_its_
         pages = [(await mac.get("/console/task", params={"id": task})).text]
         pages.append((await mac.get("/console/")).text)
         far = [
-            (await away.get("/console/task", params={"id": task})).text,
-            (await phone.get("/companion/")).text,
+            await away.get("/console/task", params={"id": task}),
+            await phone.get("/companion/"),
         ]
         logged = [
             event
@@ -299,8 +299,9 @@ async def test_the_whole_sentence_is_read_where_the_reason_is_and_from_away_its_
         assert "\x1b" not in line.output and "\u202e" not in line.output
     shown = said.replace("\\", "\\\\")
     assert all(shown in page_text(page) for page in (*pages, from_away)), "the page's own rendering"
-    assert all(ON_THE_WINDOW not in page_text(page) for page in far)
-    assert GUIDED_COST in page_text(far[0])
+    assert [page.status_code for page in far] == [200, 200]
+    assert all(ON_THE_WINDOW not in page_text(page.text) for page in far)
+    assert all(GUIDED_COST in page_text(page.text) for page in far), "the task is there"
     assert {event.event_type for event in logged} == {
         AuditEventType.TOOL_EXECUTED,
         AuditEventType.STEP_FAILED,

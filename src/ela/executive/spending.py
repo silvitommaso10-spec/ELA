@@ -418,7 +418,7 @@ class SpendingGate:
         if self.window_said is not None:
             return worst.window, self.window_said
         if over:
-            why = "an earlier call of this session took more input tokens than its counted limit"
+            why = "an earlier call of this session took more input tokens than it was weighed at"
         elif not self._read:
             why = "ELA has not read yet whether a call passed its counted limit"
         elif worst.counted == worst.window:

@@ -125,7 +125,21 @@ async def test_from_there_the_session_is_weighed_on_the_window() -> None:
 
     assert gate.choose(both(COUNTED, WINDOW), over=opened.over) == (
         WINDOW,
-        f"{ON_THE_WINDOW}an earlier call of this session took more input tokens than its counted "
-        "limit",
+        f"{ON_THE_WINDOW}an earlier call of this session took more input tokens than it was "
+        "weighed at",
     )
     assert gate.overrun is None
+
+
+async def test_a_call_over_the_window_it_was_weighed_on_is_not_said_to_have_been_counted() -> None:
+    """The provider takes an input and a ``max_tokens`` that together pass the window (M14.1): a
+    call nobody counted may be billed for more than the window left it."""
+    gate = SpendingGate(FakeExecutionResultStore(), Decimal(5))
+    await gate.at_start(FakeClock().now())
+    opened = budget()
+    opened.settle(admitted(opened, WINDOW), used(WINDOW.input_tokens + 1))
+
+    worst, why = gate.choose(both(COUNTED, WINDOW), over=opened.over)
+
+    assert worst == WINDOW and why is not None
+    assert "than it was weighed at" in why and "counted" not in why

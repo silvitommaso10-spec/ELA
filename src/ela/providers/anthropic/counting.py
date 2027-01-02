@@ -312,7 +312,8 @@ _CALL_OF_A_SESSION: Final = _envelope(_TEXT, _TOOL_USE, _TOOL_RESULT, _THOUGHT)
 
 def _unknown(body: Any, *, beta: str | None, thoughts: bool) -> str | None:
     """The first thing of a call that is not in this module, or ``None``: a beta — one header with
-    commas —, and then the form of the body. One: the next is read at the next call."""
+    commas —, and then the form of the body. One: a second is read only once the
+    first is in the list."""
     for one in (beta or "").split(","):
         if (name := one.strip()) and name not in BETAS:
             return f"the beta {_named(name)}"

@@ -264,7 +264,7 @@ async def test_what_the_gate_says_of_it_names_the_day_the_model_and_the_tokens()
 # One answer: the amount, and why it is the window (M14.1e)
 # --------------------------------------------------------------------------------------
 
-OVER = "an earlier call of this session took more input tokens than its counted limit"
+OVER = "an earlier call of this session took more input tokens than it was weighed at"
 UNREAD = "ELA has not read yet whether a call passed its counted limit"
 UNSAID = "whoever weighed it did not say why"
 

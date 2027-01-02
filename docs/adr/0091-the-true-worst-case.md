@@ -257,15 +257,16 @@ leggeva vedeva una chiamata cara, e non che ELA aveva smesso di contare. Adesso 
 
 - **le forme dell'elenco di §3 rispondono con ciò che non conoscono**, e una forma conosciuta è una che non ha trovato niente da nominare. L'elenco resta
   uno, e nessuna forma è entrata o uscita;
-- **`WorstCases.uncounted`** è ciò che viene dopo «because», e lo scrive chi pesa: c'è se e solo se i due importi sono lo stesso;
+- **`WorstCases.uncounted`** è ciò che viene dopo «because», e lo scrive chi pesa una chiamata: c'è se e solo se i due importi sono lo stesso. Una sessione intera ha
+  un importo solo e nessuna ragione: lì nessuno ha pesato una chiamata;
 - **`SpendingGate.choose` dà l'importo e la ragione insieme**, e scrive lui l'attacco, in un posto solo.
 
 **Una ragione sola, la prima che vale.** L'ordine è una decisione: prima ciò che vale per ogni chiamata, poi ciò che è di questa.
 
 | Il caso | La ragione, dopo «the call is weighed on the whole window of its model, because» |
 |---|---|
-| ELA è tornata alla finestra (§6) | al posto dell'attacco, la frase di `ela spend`: «since `<istante>` every call is weighed on the whole window of its model, because a call to `<modello>` took `<token>` input tokens more than its counted limit (ela spend)» |
-| una chiamata di questa sessione ha passato il suo conto (§7) | «an earlier call of this session took more input tokens than its counted limit» |
+| ELA è tornata alla finestra (§6) | al posto dell'attacco, la frase che M14.1d diceva già prima del lancio, e che manda a `ela spend`: «since `<istante>` every call is weighed on the whole window of its model, because a call to `<modello>` took `<token>` input tokens more than its counted limit (ela spend)» |
+| una chiamata di questa sessione ha preso più token di quanti ne pesava (§7) | «an earlier call of this session took more input tokens than it was weighed at» |
 | il cancello non ha ancora letto il passato | «ELA has not read yet whether a call passed its counted limit» |
 | il modello non è misurato da `COUNTED_SINCE` (§5) | «ELA has no measure of claude-haiku-5-5 since 2026-12-27» |
 | un beta che non è nell'elenco | «ELA does not know the beta "zz"» |
@@ -342,7 +343,11 @@ Ciò che questo ADR dichiara e non risolve:
 - ***Aggiunti il 2027-01-02*** (M14.1e), i limiti di §12:
   - **la domanda non dice che l'importo è la finestra, né perché.** Chi dice sì a 4,065536 $ vede l'importo vero, e non che ELA quella chiamata non l'ha
     contata. È un limite dichiarato, e non un dettaglio: la ragione si legge solo quando la chiamata è rifiutata;
-  - **un nome solo**: se arrivano insieme due cose nuove, la seconda si legge alla sessione dopo;
+  - **un nome solo**: se arrivano insieme due cose nuove, la seconda si legge solo quando la prima è entrata nell'elenco;
+  - **il peso di un'altra chiamata.** Una chiamata contata può non starci perché un'altra, ancora in volo o senza un esito, tiene prenotata la finestra: la frase dice
+    quell'importo, «in flight» o «reserved», e non che è una finestra. La ragione è di questa chiamata, e questa è contata;
+  - **la frase di quando ELA è tornata alla finestra dice «than its counted limit»** anche se la chiamata che l'ha fatta tornare era già pesata sulla finestra. È
+    raro, c'era dal 2026-12-29, e la dice anche `ela spend`: qui non cambia;
   - **ELA non può provare che un nome non sia un contenuto**: sa dove sta e quanto è lungo. Quei nomi li scrivono il fornitore e Claude Code, mai la frase
     di chi usa ELA;
   - **il nodo** che rifiuta perché conta più del Core dice solo i due importi, e **`ela spend`** dice solo quando ELA è tornata alla finestra per tutti;
