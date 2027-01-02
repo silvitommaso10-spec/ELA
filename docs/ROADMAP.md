@@ -362,6 +362,9 @@ ha risposto» —, e **va con `M14.1e` e `M7.1c`, subito dopo `M13.4g`**.
 
 ***Annotato il 2027-01-01*** (decisioni 196 e 221 dello stesso branch): si registra fuori dalla fila **`M13.13f`** — se il disco non lascia togliere uno scaricamento andato male il file resta, e lo step dice che è stato tolto —, e **viene subito dopo `M13.9g`**.
 
+***Annotato il 2027-01-02*** (decisioni 13-25 del branch `m14.1e-perche-pesata-sulla-finestra`): **`M14.1e` è In corso**, con la SPEC approvata. Si registra fuori dalla fila **`M8.2b`** — la riga di comando stampa una ragione com'è, e
+un carattere che comanda il terminale ci arriva crudo —, e **viene dopo `M13.13f`**.
+
 ***Annotato il 2027-01-01*** (decisioni 203-205 dello stesso branch, dalla sessione principale): si registra fuori dalla fila **`M9.13`**, e si fa subito, su questo branch. Il job macOS è rosso alla punta del blocco 1 di `M15.4`, a `0664eaa`,
 giro 53188532930: il browser del profilo ci ha messo fino a 22,5 secondi a partire, e due prove ne aspettavano 20 e 6. **Il blocco 1 di `M15.4`, `M13.4g` e `M9.13` entrano in `main` con un push solo e un merge solo.**
 
@@ -436,6 +439,7 @@ Tommaso una milestone ha una sessione, una chat e un branch suoi: `M14.1e` e `M7
 - `M4.3b` — Implementata — Un sì che scade davvero
 - `M7.1b` — Implementata — Un test senza uno script sulla pila può aprire un socket verso il mondo
 - `M7.1c` — Proposta — La chiave va solo all'indirizzo di Anthropic
+- `M8.2b` — Proposta — Una ragione arriva al terminale senza caratteri che lo comandano
 - `M9.2` — Proposta — Le liste che restano scritte a mano
 - `M9.7` — Proposta — Ogni blocco della guida che mostra un'uscita della CLI è confrontato con la CLI
 - `M9.8` — Implementata — Le attese che nessun elenco conosceva
@@ -466,7 +470,7 @@ Tommaso una milestone ha una sessione, una chat e un branch suoi: `M14.1e` e `M7
 - `M13.24` — Proposta — Uno step su un nodo che sparisce: il task che nessuno sveglia
 - `M14.1c` — Implementata — Il caso peggiore senza prezzo: un ramo e un rifiuto che nessun produttore raggiunge
 - `M14.1d` — In corso — Il caso peggiore vero: una chiamata persa tiene fermi due dollari fino a fine mese
-- `M14.1e` — Proposta — Una sessione che si ferma perché ELA non conosce la forma di una chiamata dice perché
+- `M14.1e` — In corso — Una sessione che si ferma perché ELA non conosce la forma di una chiamata dice perché
 - `M14.3b` — Implementata — «La sessione è chiusa» non può fallire in produzione
 - `M14.3c` — Implementata — Gli errori di Claude Code di una sessione guidata finiscono sul terminale di ELA
 - `M14.3d` — riservata — Una frase che comincia con un comando di Claude Code finisce «riuscita» senza nessuna chiamata
