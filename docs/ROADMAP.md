@@ -430,6 +430,8 @@ giorno, a `061ca12`. **`M14.1d` resta In corso, ed entra in `main` così**: manc
 fuori dalla fila `M14.1e`** — una sessione che si ferma perché ELA non conosce la forma di una chiamata non dice perché — **e `M7.1c`** — la chiave del
 modello va all'indirizzo che una variabile dell'ambiente dice —, decisa dalla chat principale quel giorno. **Si fanno insieme, su un branch solo, dopo
 il merge di `M14.1d` e prima che ADR 0091 diventi Accettata.** L'ordine non cambia.
+***Corretto il 2027-01-02*** (punto 9 del blocco del revisore, sul branch `m14.1e-perche-pesata-sulla-finestra`): **non più su un branch solo.** Per regola di
+Tommaso una milestone ha una sessione, una chat e un branch suoi: `M14.1e` e `M7.1c` sono due. Vengono sempre prima che ADR 0091 diventi Accettata.
 
 - `M4.3b` — Implementata — Un sì che scade davvero
 - `M7.1b` — Implementata — Un test senza uno script sulla pila può aprire un socket verso il mondo
