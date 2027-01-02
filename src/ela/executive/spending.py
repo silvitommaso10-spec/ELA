@@ -26,9 +26,10 @@ beside the provider's refusal. A call counts in the month of its ``STARTED``.
 
 **The gate also chooses what a call is weighed on** (M14.1d, ADR 0091). A tool that spends says two
 worst cases — on what the call carries, and on the window of its model —, and the gate reserves the
-first until a call is billed for more input than was counted: from then on **every call is weighed
-on its window**, because the formula is one. The fact is in the rows, like the ledger: read once at
-the start, from :data:`~ela.ports.COUNTED_SINCE`, and then from each outcome before it is written.
+first until a call is billed for more input than it was weighed at: from then on **every call is
+weighed on its window**, because the formula is one. The fact is in the rows, like the ledger: read
+once at the start, from :data:`~ela.ports.COUNTED_SINCE`, and then from each outcome before it is
+written.
 **And it says why, in the same answer** (M14.1e): who chooses the window is who knows the reason,
 and the refusals of the cap and of a session carry it after their own sentence.
 
@@ -181,7 +182,7 @@ def ledger(rows: Iterable[ExecutionResult]) -> Ledger:
 @dataclass(frozen=True, slots=True, order=True)
 class Overrun:
     """A call that was billed for more input than it was weighed with (M14.1d, ADR 0091): when, on
-    which model, and by how many tokens. The counted limit was false."""
+    which model, and by how many tokens. Its limit was false, counted or the window."""
 
     at: datetime
     model: str
@@ -364,24 +365,26 @@ class SpendingGate:
 
     @property
     def overrun(self) -> Overrun | None:
-        """The first call, by the clock of its outcome, that passed its counted limit since
-        :data:`~ela.ports.COUNTED_SINCE`, or ``None`` (M14.1d, ADR 0091)."""
+        """The first call, by the clock of its outcome, that took more input tokens than it was
+        weighed at since :data:`~ela.ports.COUNTED_SINCE`, or ``None`` (M14.1d, ADR 0091)."""
         return self._overrun
 
     @property
     def window_said(self) -> str | None:
-        """Why every call is weighed on its window, in a sentence; ``None`` when none is."""
+        """Why every call is weighed on its window, in a sentence; ``None`` when none is. The call
+        it names may have been weighed on its window already: nobody had counted that one, and the
+        sentence does not say so (M14.1e)."""
         found = self._overrun
         if found is None:
             return None
         return (
             f"since {found.at.isoformat()} every call is weighed on the whole window of its model, "
-            f"because a call to {found.model} took {found.tokens} input tokens more than its "
-            "counted limit (ela spend)"
+            f"because a call to {found.model} took {found.tokens} input tokens more than it "
+            "was weighed at (ela spend)"
         )
 
     async def at_start(self, now: datetime) -> None:
-        """Read what the rows say of the counted limit, month by month from
+        """Read whether a call took more input than it was weighed at, month by month from
         :data:`~ela.ports.COUNTED_SINCE` to ``now`` (M14.1d, ADR 0091): once, at the start-up, so
         that a reservation does not cost more with the years. Until it is done the gate reserves
         the window (§33)."""
@@ -405,8 +408,8 @@ class SpendingGate:
 
     def choose(self, worst: WorstCases, *, over: bool = False) -> tuple[WorstCase, str | None]:
         """The worst case a call is reserved with, **and why it is the window's, when it is**: the
-        counted one — or the window's, when a call has passed its counted limit, when nobody has
-        read yet whether one has, and when ``over`` says that a call of the same session just did
+        counted one — or the window's, when a call took more input than it was weighed at, when
+        nobody has read yet whether one did, and when ``over`` says one of the same session just did
         (M14.1d, ADR 0091).
 
         One answer, so that what is said is what was decided (M14.1e). One reason, the first that
@@ -420,7 +423,9 @@ class SpendingGate:
         if over:
             why = "an earlier call of this session took more input tokens than it was weighed at"
         elif not self._read:
-            why = "ELA has not read yet whether a call passed its counted limit"
+            why = (
+                "ELA has not read yet whether a call took more input tokens than it was weighed at"
+            )
         elif worst.counted == worst.window:
             why = worst.uncounted or "whoever weighed it did not say why"
         else:
@@ -639,8 +644,8 @@ class SessionBudget:
 
     @property
     def over(self) -> bool:
-        """Whether a call of the session passed its counted limit: from there the others are
-        weighed on the window, before the row that tells the gate is written."""
+        """Whether a call of the session took more input than it was weighed at: from there the
+        others are weighed on the window, before the row that tells the gate is written."""
         most = self.input_minus_weighed_max
         return most is not None and most > 0
 

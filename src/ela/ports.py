@@ -1523,9 +1523,9 @@ COUNTED_SINCE: Final = date(2026, 12, 27)
 """The day, in UTC and included, the counted limit is trusted from (M14.1d, ADR 0091).
 
 The rows written from here on are the ones the gate looks at for a call that was billed for more
-input than was counted; a model measured before it is weighed on its window. **It moves by a commit
-and by nothing else**, and it moves with a repair: the day after the last row that passed its
-counted limit, and every model is measured again from there."""
+input than it was weighed at; a model measured before it is weighed on its window. **It moves by a
+commit and by nothing else**, and it moves with a repair: the day after the last row that took more
+than it was weighed at, and every model is measured again from there."""
 
 
 @runtime_checkable
@@ -1749,9 +1749,10 @@ class WorstCases:
 
     ``counted`` is on what the call carries, ``window`` on all the window of its model leaves to the
     input (ADR 0057 §2): a provider and a tool work out both, and **the gate reserves one** — the
-    first, until a call has been billed for more than was counted. The two are the same one when
-    nobody could count the call, and ``uncounted`` says why. **Never stored and never sent**: what
-    is written, and what a node receives, is the :class:`~ela.domain.WorstCase` that was chosen.
+    first, until a call has been billed for more than it was weighed at. The two are the same one
+    when nobody could count the call, and ``uncounted`` says why. **Never stored and never sent**:
+    what is written, and what a node receives, is the :class:`~ela.domain.WorstCase` that was
+    chosen.
     """
 
     counted: WorstCase
@@ -3971,7 +3972,7 @@ GUIDED_SESSION_GONE: Final = "guided.session_gone"
 INPUT_MINUS_WEIGHED_MAX: Final = "input_minus_weighed_max"
 """The key of the result of a guided session with the most its calls were billed for beyond what
 they were weighed with (M14.1d, ADR 0091): the row that closes a session sums its calls, and this is
-the one number of it the gate judges the counted limit on."""
+the one number of it that tells the gate a call took more than that."""
 GUIDED_ERROR_CODES: Final = frozenset(
     {
         GUIDED_LOOKS,
@@ -4181,7 +4182,7 @@ class SessionTally:
     input_minus_bytes_max: int | None
     input_minus_weighed_max: int | None
     """The most, over the calls, of the input billed minus the input the call was weighed with
-    (M14.1d, ADR 0091): above zero, the counted limit was false. ``None`` with no call known."""
+    (M14.1d, ADR 0091): above zero, the limit of a call was false. ``None`` with no call known."""
     looks: int
     refused: int
     acts: int

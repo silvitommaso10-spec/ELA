@@ -358,7 +358,8 @@ class SessionRoom:
     ) -> tuple[WorstCase | None, str | None]:
         """The worst case of one call of ``live``, on the body it wrote (M14.1d, ADR 0091), or
         ``None`` with no ``max_tokens`` to work it out with. The gate chooses and says why, and a
-        session that has a call over its counted limit is weighed on the window from there."""
+        session with a call that took more than it was weighed at is weighed on the window from
+        there."""
         budget, tokens = live.budget, request.max_tokens
         if tokens is None or tokens < 1:
             return None, None

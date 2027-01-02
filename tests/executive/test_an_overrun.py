@@ -1,4 +1,4 @@
-"""The day the counted limit is false (M14.1d, ADR 0091): every call goes back to the window.
+"""The day a call takes more than it was weighed at (M14.1d, ADR 0091): all go back to the window.
 
 The limit rests on something the provider does not write, so ELA checks it on every outcome: the
 input a ``STARTED`` record reserved against the one the call was billed for, the cache included. One
@@ -130,7 +130,8 @@ async def test_a_gate_that_has_not_read_the_history_yet_reserves_the_window() ->
     gate = SpendingGate(FakeExecutionResultStore(), CAP)
     assert gate.choose(CALL) == (
         WINDOW,
-        f"{ON_THE_WINDOW}ELA has not read yet whether a call passed its counted limit",
+        f"{ON_THE_WINDOW}ELA has not read yet whether a call took more input tokens than it was "
+        "weighed at",
     )
     assert gate.window_said is None, "nothing was found: there is nothing to say"
 
@@ -256,8 +257,22 @@ async def test_what_the_gate_says_of_it_names_the_day_the_model_and_the_tokens()
 
     assert gate.window_said == (
         f"since {NOW.isoformat()} every call is weighed on the whole window of its model, because "
-        "a call to m took 100 input tokens more than its counted limit (ela spend)"
+        "a call to m took 100 input tokens more than it was weighed at (ela spend)"
     )
+
+
+async def test_a_call_over_the_window_it_was_weighed_on_is_not_said_to_have_been_counted() -> None:
+    """The provider takes an input and a ``max_tokens`` that together pass the window (M14.1): a
+    call nobody counted brings every model back as well, and the sentence holds for it too."""
+    started = reserved(1, worst=WINDOW)
+    gate = await opened(started, closing(started, used(WINDOW.input_tokens + 12), at=NOW))
+
+    worst, why = gate.choose(CALL)
+
+    assert gate.overrun == Overrun(at=NOW, model="m", tokens=12)
+    assert worst == WINDOW and why is not None
+    assert why.endswith("a call to m took 12 input tokens more than it was weighed at (ela spend)")
+    assert "counted" not in why
 
 
 # --------------------------------------------------------------------------------------
@@ -265,7 +280,7 @@ async def test_what_the_gate_says_of_it_names_the_day_the_model_and_the_tokens()
 # --------------------------------------------------------------------------------------
 
 OVER = "an earlier call of this session took more input tokens than it was weighed at"
-UNREAD = "ELA has not read yet whether a call passed its counted limit"
+UNREAD = "ELA has not read yet whether a call took more input tokens than it was weighed at"
 UNSAID = "whoever weighed it did not say why"
 
 

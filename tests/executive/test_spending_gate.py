@@ -161,7 +161,7 @@ async def test_a_call_that_would_cross_the_cap_is_denied_with_the_four_numbers()
     assert payload["month"] == month
     assert str(payload["reason"]).endswith(
         f"> cap 0.3 USD ({CAP_VARIABLE}, {month}); {ON_THE_WINDOW}ELA has not read yet "
-        "whether a call passed its counted limit"
+        "whether a call took more input tokens than it was weighed at"
     ), "the gate of this world never read the rows before"
 
 

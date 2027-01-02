@@ -69,7 +69,7 @@ SINCE = datetime(2027, 1, 2, 9, tzinfo=UTC)
 BACK = Overrun(at=SINCE, model="claude-sonnet-5-6", tokens=812)
 ALL_BACK = (
     "since 2027-01-02T09:00:00+00:00 every call is weighed on the whole window of its model, "
-    "because a call to claude-sonnet-5-6 took 812 input tokens more than its counted limit "
+    "because a call to claude-sonnet-5-6 took 812 input tokens more than it was weighed at "
     "(ela spend)"
 )
 
@@ -87,7 +87,7 @@ def not_measured(monkeypatch: pytest.MonkeyPatch) -> None:
 
 
 def back_to_the_window(g: Guided) -> Step:
-    """Another call of ELA's passes its counted limit while the session is open."""
+    """Another call of ELA's takes more than it was weighed at while the session is open."""
 
     async def step(script: Script, plan: Any, host: Any) -> None:
         g.ela.spending._overrun = BACK  # noqa: SLF001

@@ -134,7 +134,8 @@ prenotazione non costa di più con gli anni; l'avvio sì, 0,7 secondi per ogni a
 
 **Il cancello del Core sceglie**, per ogni chiamata e in un posto solo, `SpendingGate.choose`: il contato, o la finestra se una chiamata ha
 passato il suo conto. Finché non ha letto il passato sceglie la finestra (§33).
-*Dal 2027-01-02 (M14.1e) con l'importo dà la ragione, in una risposta sola (§12).*
+*Dal 2027-01-02 (M14.1e) con l'importo dà la ragione, in una risposta sola (§12), e la frase non dice più che quella chiamata era contata: dice «than it was
+weighed at», qui e nella riga `window` di `ela spend`.*
 
 - **Torna alla finestra ogni modello**, non quello solo: la formula è una. ELA non si ferma: è il comportamento di prima.
 - **E lo è anche per le sessioni con un costo massimo sotto il caso peggiore della finestra**, che prima di M14.1d non si potevano chiedere:
@@ -247,7 +248,7 @@ dopo la connessione hanno un esito che nessuno sa.
 
 ### 12. Una chiamata pesata sulla finestra dice perché
 
-***Dal 2027-01-02***, con [M14.1e](../milestones/M14.1e.md) (blocchi 1–12 e 13–25 del revisore). Un rifiuto nato da quel peso diceva solo i numeri: chi
+***Dal 2027-01-02***, con [M14.1e](../milestones/M14.1e.md) (blocchi 1–12, 13–25 e 26–31 del revisore). Un rifiuto nato da quel peso diceva solo i numeri: chi
 leggeva vedeva una chiamata cara, e non che ELA aveva smesso di contare. Adesso la frase di prima ha un seguito:
 
 > the call does not fit: spent 0.00002 + in flight 0 + its worst case 0.516384 > the session's 0.05 USD; the call is weighed on the whole window of
@@ -265,14 +266,18 @@ leggeva vedeva una chiamata cara, e non che ELA aveva smesso di contare. Adesso 
 
 | Il caso | La ragione, dopo «the call is weighed on the whole window of its model, because» |
 |---|---|
-| ELA è tornata alla finestra (§6) | al posto dell'attacco, la frase che M14.1d diceva già prima del lancio, e che manda a `ela spend`: «since `<istante>` every call is weighed on the whole window of its model, because a call to `<modello>` took `<token>` input tokens more than its counted limit (ela spend)» |
+| ELA è tornata alla finestra (§6) | al posto dell'attacco, la frase che M14.1d diceva già prima del lancio, e che manda a `ela spend`: «since `<istante>` every call is weighed on the whole window of its model, because a call to `<modello>` took `<token>` input tokens more than it was weighed at (ela spend)» |
 | una chiamata di questa sessione ha preso più token di quanti ne pesava (§7) | «an earlier call of this session took more input tokens than it was weighed at» |
-| il cancello non ha ancora letto il passato | «ELA has not read yet whether a call passed its counted limit» |
+| il cancello non ha ancora letto il passato | «ELA has not read yet whether a call took more input tokens than it was weighed at» |
 | il modello non è misurato da `COUNTED_SINCE` (§5) | «ELA has no measure of claude-haiku-5-5 since 2026-12-27» |
 | un beta che non è nell'elenco | «ELA does not know the beta "zz"» |
 | una forma che non è nell'elenco | «ELA does not know the key "zz" of the call», e così un tipo, una chiave che manca, la forma di una chiave |
 | la chiamata, contata, è lunga quanto la finestra o di più | «it is counted at `<token>` input tokens, and the window leaves `<token>`»: **non è una forma sconosciuta** |
 | chi l'ha pesata non ha detto perché | «whoever weighed it did not say why»: nessun fornitore di oggi ci arriva (§33) |
+
+**Di una chiamata che ha preso più del suo peso non si dice che era contata.** Il fornitore accetta un'entrata e un `max_tokens` che insieme passano la finestra: anche
+una chiamata già pesata sulla finestra, che nessuno ha contato, può prenderne di più, e riporta indietro ELA come le altre. I primi tre casi hanno una parola sola,
+«than it was weighed at», e così la riga `window` di `ela spend`, che dal 2026-12-29 diceva «than its counted limit».
 
 **Dove non c'è una finestra non c'è una ragione.** Una chiamata contata davvero che non ci sta perché è cara dice la frase di prima, byte per byte. **La
 prenotazione di una sessione intera non ne ha mai una**, in nessun caso: il suo importo è il costo massimo che ha deciso chi ha detto sì, e il cancello la
@@ -344,10 +349,9 @@ Ciò che questo ADR dichiara e non risolve:
   - **la domanda non dice che l'importo è la finestra, né perché.** Chi dice sì a 4,065536 $ vede l'importo vero, e non che ELA quella chiamata non l'ha
     contata. È un limite dichiarato, e non un dettaglio: la ragione si legge solo quando la chiamata è rifiutata;
   - **un nome solo**: se arrivano insieme due cose nuove, la seconda si legge solo quando la prima è entrata nell'elenco;
-  - **il peso di un'altra chiamata.** Una chiamata contata può non starci perché un'altra, ancora in volo o senza un esito, tiene prenotata la finestra: la frase dice
-    quell'importo, «in flight» o «reserved», e non che è una finestra. La ragione è di questa chiamata, e questa è contata;
-  - **la frase di quando ELA è tornata alla finestra dice «than its counted limit»** anche se la chiamata che l'ha fatta tornare era già pesata sulla finestra. È
-    raro, c'era dal 2026-12-29, e la dice anche `ela spend`: qui non cambia;
+  - **il peso di un'altra chiamata.** Una chiamata contata può non starci perché un'altra tiene prenotata la finestra, e la frase dice quell'importo senza dire che è una
+    finestra. I posti sono tre: «in flight», una chiamata della sessione ancora in volo; «spent», una della sessione dall'esito ignoto, che conta per il suo caso
+    peggiore; «reserved», nel mese, una in volo o dall'esito ignoto. La ragione è di questa chiamata, e questa è contata;
   - **ELA non può provare che un nome non sia un contenuto**: sa dove sta e quanto è lungo. Quei nomi li scrivono il fornitore e Claude Code, mai la frase
     di chi usa ELA;
   - **il nodo** che rifiuta perché conta più del Core dice solo i due importi, e **`ela spend`** dice solo quando ELA è tornata alla finestra per tutti;

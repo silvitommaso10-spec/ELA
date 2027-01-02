@@ -22,10 +22,10 @@ NO_CAP: Final = (
 line is the API's, not written here twice (the form of ``ela voice``, M9.6)."""
 
 OVER: Final = (
-    "every call, since {at}: one to {model} took {tokens} input tokens more than its counted limit"
+    "every call, since {at}: one to {model} took {tokens} input tokens more than it was weighed at"
 )
-"""The ``window`` row, there only once a call has passed its counted limit (M14.1d, ADR 0091): from
-when every call is weighed on the whole window of its model, and why."""
+"""The ``window`` row, there only once a call took more input than it was weighed at (M14.1d, ADR
+0091): from when every call is weighed on the whole window of its model, and why."""
 
 
 def _rows(payload: dict[str, Any]) -> list[tuple[str, Any]]:

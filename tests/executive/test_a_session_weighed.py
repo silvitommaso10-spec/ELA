@@ -3,7 +3,7 @@
 What the budget of a session has to know beyond ADR 0060: the output its calls have already
 written, because the thinking among it comes back as a summary and is billed at its full length;
 and how far the input of each call was from the one it was weighed with, which is what says that
-the counted limit is false. Numbers only, and the biggest of them goes into the result.
+the limit was false. Numbers only, and the biggest of them goes into the result.
 """
 
 from __future__ import annotations
