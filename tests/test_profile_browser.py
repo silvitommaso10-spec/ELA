@@ -43,6 +43,7 @@ import pytest
 
 from ela.infrastructure.machine.account import SUPPORTED
 from tests import machines, profile_browser, profile_browser_cases
+from tests.awaited import WITH_A_BROWSER
 from tests.infrastructure.machine import test_account_browser as account
 from tests.infrastructure.machine import test_browser as shell
 from tests.infrastructure.machine import test_the_boundary as bounded
@@ -215,7 +216,7 @@ def cases_said(ci: str | None) -> str:
         capture_output=True,
         text=True,
         check=False,
-        timeout=120,
+        timeout=2 * WITH_A_BROWSER,
         env=environment,
     )
     del environment

@@ -50,7 +50,6 @@ from playwright.async_api import Error as PlaywrightError
 from playwright.async_api import Locator, async_playwright
 
 from ela.composition.node import ACL_SINCE, NodeBrowser, build_node
-from ela.composition.root import BROWSER_CLOSE_GRACE_SECONDS as CLOSING
 from ela.domain import (
     DecisionId,
     ExecutionStatus,
@@ -102,7 +101,7 @@ from ela.tools.verifiers import (
     BrowserReadVerifier,
 )
 from tests import machines
-from tests.awaited import CEILING, TURNS, ended, first, let_go
+from tests.awaited import CEILING, TURNS, WITH_A_BROWSER, ended, first, lasts, let_go
 from tests.browser_leftovers import RAN_LAST, collected, left, scratch, sweep
 from tests.node.support import config as node_config
 from tests.node.support import order as node_order
@@ -218,7 +217,7 @@ async def browser() -> AsyncIterator[PlaywrightBrowser]:
         environment={"PATH": "/usr/bin:/bin", "HOME": str(Path.home()), "LANG": "C.UTF-8"},
         kept=Kept(),
         system=SYSTEM,
-        closing=CLOSING,
+        closing=WITH_A_BROWSER,
     )
     if not await made.installed():
         pytest.fail(f"the browser ELA uses is not installed on this machine: run `{INSTALL}`")
@@ -314,10 +313,17 @@ def found_before(folder: Path, previous: str | None = None) -> str:
     return found
 
 
-async def settled_after(closings: set[asyncio.Task[Any]], *, ceiling: float = CEILING) -> None:
+async def settled_after(
+    closings: set[asyncio.Task[Any]],
+    *,
+    ceiling: float = lasts(CEILING, "its browsers are killed already: only the loop is waited for"),
+) -> None:
     """Give what is left of a test the loop before it is torn down, and **name what does not end**
     within the bound (M9.12: it was two seconds, and nobody said that they were over). The task
-    that waits for ELA's stop is let go after the others: no stop comes to a test that is over."""
+    that waits for ELA's stop is let go after the others: no stop comes to a test that is over.
+
+    The bound is spent twice on **each** task that hangs: with the one of a browser a red test took
+    more than seven minutes to say so (M9.13)."""
     waits = {task for task in closings if _named(task) == WAITS_FOR_THE_STOP}
     try:
         await ended("what a test left of its browser", *(closings - waits), ceiling=ceiling)
@@ -429,7 +435,9 @@ def decision(capability: str) -> PermissionDecision:
 def browsing(*sites: Site) -> Browsing:
     """The tool's view of the test's servers: each a declared site, with a local origin."""
     names = {f"sito{index}.example": made.origin for index, made in enumerate(sites)}
-    return Browsing(sites=tuple(names), origin=lambda name: names[name])
+    return Browsing(
+        sites=tuple(names), origin=lambda name: names[name], timeout_seconds=WITH_A_BROWSER
+    )
 
 
 # ----------------------------------------------------------------------------------------
@@ -829,7 +837,7 @@ async def test_a_button_that_is_not_there_is_awaited_and_the_field_before_it_is_
     loop = asyncio.get_running_loop()
     real = loop.time
     try:
-        await first(began.wait(), "the wait for the button began", acting)
+        await first(began.wait(), "the wait for the button began", acting, ceiling=WITH_A_BROWSER)
         step = deadlines.opened[-1]
         until = step.when()
         assert until is not None
@@ -841,16 +849,17 @@ async def test_a_button_that_is_not_there_is_awaited_and_the_field_before_it_is_
         assert "#manca" not in over and not acting.done(), "the wait ended before the step did"
         monkeypatch.setattr(loop, "time", real)
         step.reschedule(real())
-        result = await asyncio.wait_for(acting, CEILING)
+        result = await asyncio.wait_for(acting, WITH_A_BROWSER)
     finally:
         monkeypatch.setattr(loop, "time", real)
         acting.cancel()
-        await ended("the act on the page", acting)
+        await ended("the act on the page", acting, ceiling=WITH_A_BROWSER)
 
     assert handed == [{"state": "visible", "timeout": 0}], "with no time of its own"
     assert result.error is not None and result.error.code == ELEMENT_MISSING
     assert result.output == {"gestures": 1, "stopped_at": 2}
-    assert result.error.message.endswith("within the 30 s of the step; 1 gesture was made")
+    within = f"within the {WITH_A_BROWSER} s of the step; 1 gesture was made"
+    assert result.error.message.endswith(within)
     assert "input" in web.events and "click" not in web.events
     assert [line for line in web.requests if line.startswith("POST")] == []
 
@@ -887,7 +896,7 @@ async def test_an_element_that_appears_after_a_gesture_is_awaited_and_used(
     assert result.status is ExecutionStatus.SUCCEEDED, why_not(result)
     # The page tells of the click with a beacon, which leaves on its own time: waited for as the
     # event it is, before the page is closed (the CI of 2026-10-14 on ubuntu closed it first).
-    async with asyncio.timeout(20):
+    async with asyncio.timeout(WITH_A_BROWSER):
         while "click" not in web.events:
             await asyncio.sleep(0.02)
     await browser.close(str(result.output["page"]))
@@ -944,7 +953,7 @@ async def test_a_stop_while_an_element_is_awaited_ends_the_step_and_the_page_ans
             browsing(web), browser, CLOCK, FakeIdGenerator(), pages=FakeTaskPages()
         ).execute(decision(BROWSER_ACT), arguments, stop)
     )
-    async with asyncio.timeout(20):
+    async with asyncio.timeout(WITH_A_BROWSER):
         while "input" not in web.events:
             await asyncio.sleep(0.02)
 
@@ -1016,7 +1025,7 @@ async def test_the_stop_signal_closes_every_page_and_stops_what_runs(served: lis
     web = site(served, {"/": (200, {}, "<p>x</p>")})
     stopping = asyncio.Event()
     browser = PlaywrightBrowser(
-        stopping, environment={}, kept=Kept(), system=SYSTEM, closing=CLOSING
+        stopping, environment={}, kept=Kept(), system=SYSTEM, closing=WITH_A_BROWSER
     )
     opened = await browser.open(web.origin + "/", lambda url: True, FakeStop())
     watching = browser._watching  # noqa: SLF001 — the task the signal wakes
@@ -1073,7 +1082,9 @@ class RaisesTheStopOfElaWhenListenedTo(FakeStop):
 
 
 def stoppable(stopping: asyncio.Event) -> PlaywrightBrowser:
-    return PlaywrightBrowser(stopping, environment={}, kept=Kept(), system=SYSTEM, closing=CLOSING)
+    return PlaywrightBrowser(
+        stopping, environment={}, kept=Kept(), system=SYSTEM, closing=WITH_A_BROWSER
+    )
 
 
 async def test_a_stop_of_ela_raised_while_the_browser_starts_opens_no_page_and_sends_nothing(
@@ -1386,7 +1397,7 @@ async def test_after_the_stop_of_ela_no_closing_is_left_running(
     web = site(served, {"/": (200, {}, "<p>x</p>")})
     stopping = asyncio.Event()
     browser = PlaywrightBrowser(
-        stopping, environment={}, kept=Kept(), system=SYSTEM, closing=CLOSING
+        stopping, environment={}, kept=Kept(), system=SYSTEM, closing=WITH_A_BROWSER
     )
     only = await browser.open(web.origin + "/", lambda url: True, FakeStop())
     watching = browser._watching  # noqa: SLF001 — the task the signal wakes
@@ -1504,7 +1515,8 @@ async def test_a_browser_that_does_not_close_is_killed_when_the_grace_is_over(
         assert not settling.done(), "the browser has not closed, and nothing has been killed yet"
         assert all(known(pid) for pid, _ in before)
         grace.over.set()
-        async with asyncio.timeout(30):  # the test's guard: an adapter that kills nothing fails
+        # The test's guard: an adapter that kills nothing fails.
+        async with asyncio.timeout(WITH_A_BROWSER):
             killed = await settling
 
         assert killed.count("node") == 1, "the driver, called by the adapter what it is everywhere"
@@ -1559,7 +1571,7 @@ async def test_the_profile_of_what_was_killed_is_taken_away_only_once_the_kernel
     settling = asyncio.create_task(browser.settle(grace))
     await grace.asked.wait()
     grace.over.set()
-    async with asyncio.timeout(30):
+    async with asyncio.timeout(WITH_A_BROWSER):
         killed = await settling
 
     assert killed, "the browser had not closed: it was killed"
@@ -1630,7 +1642,7 @@ async def test_settled_returns_only_when_the_task_the_stop_woke_has_ended(
     settling = asyncio.create_task(browser.settle(grace))
     await grace.asked.wait()
     grace.over.set()
-    async with asyncio.timeout(30):
+    async with asyncio.timeout(WITH_A_BROWSER):
         assert await settling == ("node",)
 
     watching = browser._watching  # noqa: SLF001 — the task the stop wakes
@@ -1808,7 +1820,7 @@ async def test_a_page_handed_over_and_never_looked_at_is_closed_at_its_deadline(
     web = site(served, {"/": (200, {}, "<p>x</p>")})
     kept = Kept()
     browser = PlaywrightBrowser(
-        asyncio.Event(), environment={}, kept=kept, system=SYSTEM, closing=CLOSING
+        asyncio.Event(), environment={}, kept=kept, system=SYSTEM, closing=WITH_A_BROWSER
     )
     opened = await browser.open(web.origin + "/", lambda url: True, FakeStop())
     await browser.keep(opened.page)
@@ -1820,7 +1832,9 @@ async def test_a_page_handed_over_and_never_looked_at_is_closed_at_its_deadline(
 
     assert descendants() == []
     with pytest.raises(PageGone):
-        await browser.glance(opened.page, selector=None, expect=None, seconds=1.0)
+        await browser.glance(
+            opened.page, selector=None, expect=None, seconds=1.0, looked=lambda: None
+        )
 
 
 async def test_a_missing_browser_is_said_before_any_page(
@@ -1828,7 +1842,7 @@ async def test_a_missing_browser_is_said_before_any_page(
 ) -> None:
     monkeypatch.setenv("PLAYWRIGHT_BROWSERS_PATH", str(tmp_path / "nessun-browser"))
     browser = PlaywrightBrowser(
-        asyncio.Event(), environment={}, kept=Kept(), system=SYSTEM, closing=CLOSING
+        asyncio.Event(), environment={}, kept=Kept(), system=SYSTEM, closing=WITH_A_BROWSER
     )
 
     assert await browser.installed() is False
@@ -1851,7 +1865,7 @@ async def test_whether_the_shell_is_there_is_read_where_playwright_launches_it_s
             await playwright.chromium.launch(headless=True)
     (named,) = re.findall(r"Executable doesn't exist at (\S+)", str(missing.value))
     browser = PlaywrightBrowser(
-        asyncio.Event(), environment={}, kept=Kept(), system=SYSTEM, closing=CLOSING
+        asyncio.Event(), environment={}, kept=Kept(), system=SYSTEM, closing=WITH_A_BROWSER
     )
     assert await browser.installed() is False
 
@@ -1874,7 +1888,7 @@ async def test_on_a_system_whose_shell_it_cannot_place_it_says_it_did_not_look(
     to look, on any system, and the test below holds that half."""
     monkeypatch.delenv("PLAYWRIGHT_BROWSERS_PATH", raising=False)
     browser = PlaywrightBrowser(
-        asyncio.Event(), environment={}, kept=Kept(), system="Plan 9", closing=CLOSING
+        asyncio.Event(), environment={}, kept=Kept(), system="Plan 9", closing=WITH_A_BROWSER
     )
 
     with pytest.raises(BrowserUnsupported) as unsupported:
@@ -1905,7 +1919,7 @@ async def test_on_any_system_a_declared_folder_of_browsers_is_where_it_looks(
     else:
         monkeypatch.setenv("PLAYWRIGHT_BROWSERS_PATH", str(tmp_path / "browsers"))
     browser = PlaywrightBrowser(
-        asyncio.Event(), environment={}, kept=Kept(), system="Plan 9", closing=CLOSING
+        asyncio.Event(), environment={}, kept=Kept(), system="Plan 9", closing=WITH_A_BROWSER
     )
     folder = shell_folder(os.environ, "Plan 9")
     assert folder is not None and folder.is_relative_to(tmp_path)
@@ -1925,7 +1939,6 @@ async def test_on_any_system_a_declared_folder_of_browsers_is_where_it_looks(
 
 HOLDER = r"""
 import asyncio, platform, signal, sys
-from ela.composition.root import BROWSER_CLOSE_GRACE_SECONDS
 from ela.infrastructure.machine import PlaywrightBrowser
 from ela.testing.fakes import FakeStop
 
@@ -1933,7 +1946,7 @@ async def main() -> None:
     signal.signal(signal.SIGINT, signal.SIG_IGN)  # uvicorn keeps serving what is in flight
     browser = PlaywrightBrowser(
         asyncio.Event(), environment={}, kept=asyncio.Event().wait, system=platform.system(),
-        closing=BROWSER_CLOSE_GRACE_SECONDS,
+        closing=float(sys.argv[2]),
     )
     opened = await browser.open(sys.argv[1], lambda url: True, FakeStop())
     print("ready", flush=True)
@@ -1952,7 +1965,7 @@ asyncio.run(main())
 def test_a_sigint_to_the_process_group_does_not_close_the_page(served: list[Site]) -> None:
     web = site(served, {"/": (200, {}, "<title>t</title>")})
     holder = subprocess.Popen(
-        [sys.executable, "-c", HOLDER, web.origin + "/"],
+        [sys.executable, "-c", HOLDER, web.origin + "/", str(WITH_A_BROWSER)],
         stdin=subprocess.PIPE,
         stdout=subprocess.PIPE,
         text=True,
@@ -1966,4 +1979,4 @@ def test_a_sigint_to_the_process_group_does_not_close_the_page(served: list[Site
         holder.stdin.flush()
         assert holder.stdout.readline().strip() == "usable"
     finally:
-        holder.wait(timeout=60)
+        holder.wait(timeout=WITH_A_BROWSER)

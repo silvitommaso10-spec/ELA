@@ -54,7 +54,6 @@ from typing import Any
 import pytest
 from playwright.async_api import async_playwright
 
-from ela.composition.root import BROWSER_CLOSE_GRACE_SECONDS as CLOSING
 from ela.domain import ExecutionStatus
 from ela.infrastructure.machine import browser as adapter
 from ela.infrastructure.machine.account import AccountChrome
@@ -77,8 +76,9 @@ from ela.tools.verifiers import (
     BROWSER_EXPECT_VISIBLE,
     BrowserActVerifier,
 )
-from tests import machines, profile_browser
+from tests import launch_log, machines, profile_browser
 from tests.architecture.test_every_use_of_a_page_asks_the_boundary import ASKED_BEFORE_ONLY
+from tests.awaited import OF_THE_MACHINE, WITH_A_BROWSER, clock_in_hand, lasts, turns
 from tests.browser_leftovers import running
 from tests.infrastructure.machine import test_account_browser as account
 from tests.infrastructure.machine import test_browser as shell
@@ -100,9 +100,6 @@ GIF = [("Content-Type", "image/gif")]
 PIXEL = bytes.fromhex(
     "47494638396101000100800000000000ffffff21f90401000000002c00000000010001000002024401003b"
 )
-LONG = 20.0
-"""The bound of a wait for an event of a browser: past it the test fails, saying what it waited
-for. Never the measure of anything."""
 NO_TEST_WAITS_FOR_EVER = 180.0
 """The bound of every test of this file, put around each by the last lines of the file
 (decision 128): a test that waits for something that never comes is red **with the line it was
@@ -113,13 +110,14 @@ a test takes."""
 def empty(
     stopping: asyncio.Event | None = None,
     *,
-    closing: float = CLOSING,
+    closing: float = WITH_A_BROWSER,
     killed: Callable[[tuple[str, ...]], None] | None = None,
     **more: str,
 ) -> PlaywrightBrowser:
     """The empty browser of these tests, with ``more`` in its environment. **The limit of a
-    closing is ELA's own** unless the test gives one (M13.9d): a test that is not about the limit
-    never meets it; ``killed`` is who is told what a closing that passed it killed."""
+    closing is the ceiling of a real browser, and not ELA's five seconds** (M9.13): a healthy
+    closing may take what it takes, and one that was cut leaves its profile half written to the
+    test after. ``killed`` is who is told what a closing that passed it killed."""
     return PlaywrightBrowser(
         asyncio.Event() if stopping is None else stopping,
         environment={**ENVIRONMENT, **more},
@@ -156,20 +154,20 @@ async def with_the_profile(profile: Path) -> AsyncIterator[AccountChrome]:
 
 async def until(look: Callable[[], Any], what: str) -> Any:
     """Wait for something a test can only see by looking, and say what it was if it never came."""
-    deadline = asyncio.get_running_loop().time() + LONG
+    deadline = asyncio.get_running_loop().time() + WITH_A_BROWSER
     while not (found := look()):
         if asyncio.get_running_loop().time() > deadline:
-            pytest.fail(f"never happened within {LONG:g} s: {what}")
+            pytest.fail(f"never happened within {WITH_A_BROWSER:g} s: {what}")
         await asyncio.sleep(0.02)
     return found
 
 
 async def said_after(browser: Any, page: str, selector: str, waiting: str) -> str:
     """The text of an element once it is no longer what the page shows while it waits."""
-    deadline = asyncio.get_running_loop().time() + LONG
+    deadline = asyncio.get_running_loop().time() + WITH_A_BROWSER
     while (said := await browser.text(page, selector)) == waiting:
         if asyncio.get_running_loop().time() > deadline:
-            pytest.fail(f"the page still said {waiting!r} after {LONG:g} s")
+            pytest.fail(f"the page still said {waiting!r} after {WITH_A_BROWSER:g} s")
         await asyncio.sleep(0.02)
     return str(said)
 
@@ -420,7 +418,7 @@ async def test_what_a_site_receives_through_the_gate_is_what_the_browser_alone_s
     async with alone(browser, request) as page:
         await page.goto(a.origin + "/")
         await page.locator("#go").click()
-        await page.get_by_text("done").wait_for(timeout=LONG * 1000)
+        await page.get_by_text("done").wait_for(timeout=WITH_A_BROWSER * 1000)
     bare = {asked: a.headers(asked) for asked in walk}
     del a.seen[:]
     opened = await browser.open(a.origin + "/", only(a), FakeStop())
@@ -589,7 +587,7 @@ async def another(browser: Any, page: str, *, asked: bool = True) -> Any:
         found = await browser.another(page)
         return found if found is not None and (found.address is not None or not asked) else None
 
-    deadline = asyncio.get_running_loop().time() + LONG
+    deadline = asyncio.get_running_loop().time() + WITH_A_BROWSER
     while (found := await looked()) is None:
         if asyncio.get_running_loop().time() > deadline:
             pytest.fail("the adapter never said that the page had opened another")
@@ -788,7 +786,11 @@ async def test_a_read_of_a_page_that_opens_another_by_itself_succeeds_and_says_s
     )
     names = {"sito.example": a.origin}
     tool = BrowserReadTool(
-        Browsing(sites=("sito.example",), origin=lambda name: names[name]),
+        Browsing(
+            sites=("sito.example",),
+            origin=lambda name: names[name],
+            timeout_seconds=WITH_A_BROWSER,
+        ),
         browser,
         CLOCK,
         FakeIdGenerator(),
@@ -832,7 +834,11 @@ async def test_a_click_that_opens_another_page_is_said_by_the_step_and_by_its_ve
     a.pages[("GET", "/")] = (200, HTML, html.format(off=off.origin) + "<p>first</p>")
     names = {"sito.example": a.origin}
     tool = BrowserActTool(
-        Browsing(sites=("sito.example",), origin=lambda name: names[name]),
+        Browsing(
+            sites=("sito.example",),
+            origin=lambda name: names[name],
+            timeout_seconds=WITH_A_BROWSER,
+        ),
         browser,
         CLOCK,
         FakeIdGenerator(),
@@ -1041,7 +1047,7 @@ async def test_what_a_worker_left_in_the_profile_asks_of_another_site_does_not_l
     # The guard of a test that once stopped here: the gate asked the page for its frames while
     # the page waited for its worker, which waited for the gate. A worker is refused by what
     # the browser announced of it, and the page is not asked.
-    async with asyncio.timeout(LONG):
+    async with asyncio.timeout(WITH_A_BROWSER):
         opened = await made.open(web.origin + "/page", only(web), FakeStop())
     await decided(judged, off.origin + "/asked", leaves=False)
     said = await made.text(opened.page, "p")
@@ -1124,14 +1130,20 @@ async def test_a_session_that_never_answers_ends_the_step_in_its_time_and_leaves
         monkeypatch.setattr(adapter._Gate, "_told", lambda self, event: None)
     names = {"sito.example": web.origin}
     tool = BrowserReadTool(
-        Browsing(sites=("sito.example",), origin=lambda name: names[name], timeout_seconds=2),
+        Browsing(
+            sites=("sito.example",),
+            origin=lambda name: names[name],
+            timeout_seconds=lasts(
+                2, "the time of the tool is what ends it, whenever the launch arrives"
+            ),
+        ),
         browser,
         CLOCK,
         FakeIdGenerator(),
         pages=FakeTaskPages(),
     )
 
-    async with asyncio.timeout(60):
+    async with asyncio.timeout(WITH_A_BROWSER):
         result = await tool.execute(
             decision(BROWSER_READ),
             {"site": "sito.example", "path": "/", "purpose": "x"},
@@ -1167,7 +1179,11 @@ async def test_a_judge_that_raises_lets_nothing_leave_and_the_step_says_the_brow
         await browser.title(opened.page)
     await browser.close(opened.page)
     tool = BrowserActTool(
-        Browsing(sites=("sito.example",), origin=lambda name: names[name]),
+        Browsing(
+            sites=("sito.example",),
+            origin=lambda name: names[name],
+            timeout_seconds=WITH_A_BROWSER,
+        ),
         browser,
         CLOCK,
         FakeIdGenerator(),
@@ -1238,7 +1254,6 @@ async def test_from_ela_s_stop_on_not_even_the_hop_of_a_redirect_leaves(
 
 PAUSED = r"""
 import asyncio, platform, sys
-from ela.composition.root import BROWSER_CLOSE_GRACE_SECONDS
 from ela.infrastructure.machine import PlaywrightBrowser
 from ela.infrastructure.machine import browser as adapter
 from ela.testing.fakes import FakeStop
@@ -1256,7 +1271,7 @@ async def main() -> None:
     adapter._Gate._told = deaf
     browser = PlaywrightBrowser(
         asyncio.Event(), environment={}, kept=asyncio.Event().wait, system=platform.system(),
-        closing=BROWSER_CLOSE_GRACE_SECONDS,
+        closing=float(sys.argv[3]),
     )
     opened = await browser.open(inside + "/", lambda url: True, FakeStop())
     print(" ".join(str(pid) for pid in browser._driver_pids()), flush=True)
@@ -1274,7 +1289,7 @@ def test_a_driver_that_dies_with_a_request_paused_lets_it_never_leave(served: li
     other = site(served, {"/": (200, {}, "<p>altrove</p>")})
     web = site(served, {"/": (200, {}, f'<a id="go" href="{other.origin}/?k=1">go</a>')})
     holder = subprocess.Popen(
-        [sys.executable, "-c", PAUSED, web.origin, other.origin],
+        [sys.executable, "-c", PAUSED, web.origin, other.origin, str(WITH_A_BROWSER)],
         stdout=subprocess.PIPE,
         stderr=subprocess.DEVNULL,
         text=True,
@@ -1298,13 +1313,13 @@ def test_a_driver_that_dies_with_a_request_paused_lets_it_never_leave(served: li
 
         for pid in drivers:
             os.kill(pid, signal.SIGKILL)
-        deadline = time.monotonic() + LONG
+        deadline = time.monotonic() + WITH_A_BROWSER
         while any(running(pid) for pid in under) and time.monotonic() < deadline:
             time.sleep(0.05)
 
         assert not [pid for pid in under if running(pid)], "the browser outlived its driver"
     finally:
-        holder.wait(timeout=120)
+        holder.wait(timeout=2 * WITH_A_BROWSER)
     assert other.requests == [], "the request that was paused never left"
 
 
@@ -1346,7 +1361,9 @@ USES: dict[str, Callable[[Any, str, Path], Awaitable[Any]]] = {
     "unanswered": lambda b, p, into: b.unanswered(p),
     # Taken back with a boundary of its own, which the page is outside of (M13.10).
     "resume": lambda b, p, into: b.resume(p, lambda url: False),
-    "glance": lambda b, p, into: b.glance(p, selector=None, expect="x", seconds=1),
+    "glance": lambda b, p, into: b.glance(
+        p, selector=None, expect="x", seconds=1, looked=lambda: None
+    ),
     # A file given by its bytes, and a click with the door of the downloads open on a folder of
     # the test's (M13.13, ADR 0066): what was downloaded on a page that ended elsewhere meanwhile
     # is thrown away, as what was read there is.
@@ -1551,7 +1568,11 @@ async def test_a_tool_on_a_page_that_is_elsewhere_reads_nothing_and_says_where_b
     web = site(served, {"/": (200, {}, "<h1>secret of the page</h1>" + USED)})
     monkeypatch.setattr(adapter, "_where", lambda page: "https://altro.example/x?k=1")
     names = {"sito.example": web.origin}
-    browsing = Browsing(sites=("sito.example",), origin=lambda name: names[name])
+    browsing = Browsing(
+        sites=("sito.example",),
+        origin=lambda name: names[name],
+        timeout_seconds=WITH_A_BROWSER,
+    )
     reading = {"site": "sito.example", "path": "/", "selector": "h1", "purpose": "x"}
     acting = {
         "site": "sito.example",
@@ -1615,7 +1636,7 @@ async def test_a_certificate_the_browser_does_not_accept_opens_no_page_whatever_
     trusting = ssl.create_default_context(cafile=str(cert))
     trusting.check_hostname = False
     answered = await asyncio.to_thread(
-        lambda: urllib.request.urlopen(address, context=trusting, timeout=LONG).status
+        lambda: urllib.request.urlopen(address, context=trusting, timeout=WITH_A_BROWSER).status
     )
     assert answered == 200 and web.requests == ["GET /"]
     monkeypatch.setenv("NODE_TLS_REJECT_UNAUTHORIZED", "0")
@@ -1643,13 +1664,18 @@ attributes pytest takes for words a ``-k`` selects by."""
 
 
 def bounded(test: Any, seconds: float = NO_TEST_WAITS_FOR_EVER) -> Any:
-    """``test``, failed when it has lasted ``seconds``: the ``TimeoutError`` carries, as its
-    cause, the line the test was waiting at."""
+    """``test``, failed when it has lasted ``seconds`` of the machine's, whatever it does with the
+    clock of its loop: the ``TimeoutError`` carries, as its cause, the line the test was waiting
+    at."""
 
     @functools.wraps(test)
     async def within(*arguments: Any, **named: Any) -> None:
-        async with asyncio.timeout(seconds):
-            await test(*arguments, **named)
+        async with asyncio.timeout(seconds) as bound:
+            OF_THE_MACHINE.add(bound)
+            try:
+                await test(*arguments, **named)
+            finally:
+                OF_THE_MACHINE.discard(bound)
 
     BOUNDED.append(within)
     return within
@@ -1665,18 +1691,46 @@ def test_every_test_of_this_file_that_waits_is_bounded() -> None:
     assert unbounded == []
 
 
+def test_the_ceiling_of_a_wait_is_between_the_look_at_its_test_and_the_bound() -> None:
+    """**In this order** (M9.13): a test that is still is looked at, then its wait falls and says
+    what never came, and only then, with room for another, the bound ends it. And the ceiling is
+    four times the slowest launch that ever arrived."""
+    assert launch_log.TEST_LOOKS[0] < WITH_A_BROWSER
+    assert 2 * WITH_A_BROWSER <= NO_TEST_WAITS_FOR_EVER
+    assert WITH_A_BROWSER >= 4 * SLOWEST_LAUNCH
+
+
+SLOWEST_LAUNCH = 22.5
+"""Seconds: of a browser of the profile, in the macOS job of the giro 53188532930
+(``docs/milestones/M9.13.md``)."""
+
+
 async def test_a_test_that_waits_for_what_never_comes_is_red_where_it_waits() -> None:
     async def waits() -> None:
         await asyncio.Event().wait()
 
-    async with asyncio.timeout(LONG) as this_test:
+    async with asyncio.timeout(WITH_A_BROWSER) as this_test:
         with pytest.raises(TimeoutError) as ended:
-            await bounded(waits, 0.01)()
+            await bounded(
+                waits, lasts(0.01, "the bound itself is the subject, and nothing else ends")
+            )()
 
     assert not this_test.expired(), "ended by its own bound, not by the one around this test"
     waited_at = ended.value.__cause__
     assert isinstance(waited_at, asyncio.CancelledError)
     assert "Event().wait()" in "".join(traceback.format_exception(waited_at))
+
+
+async def test_a_test_that_moves_its_clock_is_no_nearer_to_its_bound() -> None:
+    """A closing whose limit goes by twice, in a tool whose time is over: three ceilings of a real
+    browser, and the bound of the whole test is two."""
+
+    async def moves() -> None:
+        clock_in_hand()(3 * WITH_A_BROWSER)
+        await turns()
+
+    assert 3 * WITH_A_BROWSER > NO_TEST_WAITS_FOR_EVER
+    await bounded(moves)()
 
 
 for _name, _test in list(globals().items()):

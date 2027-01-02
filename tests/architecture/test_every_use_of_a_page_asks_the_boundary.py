@@ -87,6 +87,9 @@ def _arguments(member: Any) -> dict[str, object]:
         "file": GivenFile("a-file.txt", "text/plain", b"the bytes of this test"),
         "stop": FakeStop(),
         "into": str(Path(tempfile.gettempdir()) / "a-folder-no-walk-of-this-test-makes"),
+        # Whom a look tells that it is over (M13.4g): who is told, and when, is a rule of its own
+        # (``test_every_browser_says_when_it_has_its_answer.py``).
+        "looked": lambda: None,
     }
     parameters = inspect.signature(member).parameters
     if "value" in parameters:

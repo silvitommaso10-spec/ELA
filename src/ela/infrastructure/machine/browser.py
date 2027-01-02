@@ -452,6 +452,10 @@ class PlaywrightBrowser:
         self._doomed: dict[int, asyncio.Future[None]] = {}
         """The drivers a kill of this adapter is ending now, by pid: a second kill waits for the
         first, and never kills or names them twice."""
+        self._settling = False
+        """Whether ELA's close of this browser has begun (:meth:`settle`): from then on the kill is
+        the grace's. The stop alone is not enough to say it (M13.4g, ADR 0098): between the two ELA
+        waits for what is in flight, and a closing may be in it."""
 
     def _launch(self) -> dict[str, Any]:
         launched: dict[str, Any] = {
@@ -575,9 +579,11 @@ class PlaywrightBrowser:
         What was killed, and what was left, is told — once; and **written under** ``opening``,
         when the closing is of one (M13.11, ADR 0075 §7), for the tool that chose the name."""
         await asyncio.wait({task}, timeout=self._limit)
-        if not task.done() and self._stopping.is_set():
-            # ELA is stopping: its own close kills what is left, past its grace, and says it as its
-            # own (M13.4e, :meth:`settle`). The limit of a closing does not race it.
+        if not task.done() and self._settling:
+            # ELA's own close kills what is left, past its grace, and says it as its own (M13.4e,
+            # :meth:`settle`). The limit of a closing does not race it — **once it has begun**: ELA
+            # closes its browsers after the requests in flight, and a closing that gave up its limit
+            # at the stop, inside one of them, would wait for a close that waits for it (M13.4g).
             await asyncio.wait({task})
         if task.done():
             _collected(task)
@@ -681,11 +687,12 @@ class PlaywrightBrowser:
     async def settle(self, grace: Callable[[], Awaitable[None]]) -> tuple[str, ...]:
         """What ELA's close waits for (M13.4e) — the composition's contract, beside the port:
         after the stop, nothing of this adapter runs when this returns. Past ``grace`` what the
-        adapter started is killed, and named."""
+        adapter started is killed, and named. **From here on** no limit of a closing kills."""
         if not self._stopping.is_set():
             raise RuntimeError(
                 "a browser is settled after ELA's stop: the stop is what closes its pages"
             )
+        self._settling = True
         watching = self._watching
         if watching is None or watching.done():
             return ()
@@ -1283,7 +1290,7 @@ class PlaywrightBrowser:
                 await opened.page.locator(selector).click()
                 return True
 
-            got = await self._downloaded(opened, click, stop, into)
+            got = await self._downloaded(opened, click, stop, into, _nobody_waits_for_the_arrival)
             if isinstance(got, Downloaded):
                 written.append(Path(into) / got.name)
             return got
@@ -1301,26 +1308,47 @@ class PlaywrightBrowser:
 
     @_guarded
     async def downloaded_from(
-        self, address: str, allowed: Callable[[str], bool], stop: TaskStop, into: str
+        self,
+        address: str,
+        allowed: Callable[[str], bool],
+        stop: TaskStop,
+        into: str,
+        arrived: Callable[[], None],
     ) -> Downloaded:
         self._refuse_if_stopping()
         self._watch()
         self._opening += 1
         self._settled.clear()
         try:
-            return await self._fetched(address, allowed, stop, into)
+            return await self._fetched(address, allowed, stop, into, arrived)
         finally:
             self._opening -= 1
             if not self._opening:
                 self._settled.set()
 
     async def _fetched(
-        self, address: str, allowed: Callable[[str], bool], stop: TaskStop, into: str
+        self,
+        address: str,
+        allowed: Callable[[str], bool],
+        stop: TaskStop,
+        into: str,
+        arrived: Callable[[], None],
     ) -> Downloaded:
         """A page of its own, the navigation to ``address`` made with the door open, and the
-        page closed before this returns — whatever it returns or raises."""
+        page closed before this returns — whatever it returns or raises, **and once** (M13.4g, ADR
+        0098): whoever is cancelled while it closes waits for that closing. A second one, on the
+        profile, would wait for the first and be waited for by it (criterion 28)."""
         playwright, driver = await self._driver()
         token = uuid4().hex
+        got: Downloaded | _NotStarted | None = None
+        closing: asyncio.Task[None] | None = None
+
+        def closed() -> asyncio.Future[None]:
+            nonlocal closing
+            if closing is None:
+                closing = self._closed(self._dropped(token, playwright), lambda: [driver])
+            return asyncio.shield(closing)
+
         try:
             made = await self._made(playwright, driver, token, allowed)
 
@@ -1337,18 +1365,20 @@ class PlaywrightBrowser:
                     raise SiteUnreachable(type(error).__name__) from None
                 return False  # a document was committed: the address answered a page
 
-            got = await self._downloaded(made, navigate, stop, into)
+            got = await self._downloaded(made, navigate, stop, into, arrived)
             if isinstance(got, _NotStarted):
                 raise DownloadNotStarted("the address answered a page, not a file", left=got.left)
             # A download that succeeded stays so, whatever its closing meets: within the limit,
             # or past it with the driver killed — and said (M13.9d, decision 93).
-            await asyncio.shield(self._closed(self._dropped(token, playwright), lambda: [driver]))
+            await closed()
             return got
         except asyncio.CancelledError:
-            await asyncio.shield(self._closed(self._dropped(token, playwright), lambda: [driver]))
+            if isinstance(got, Downloaded):
+                _nobody_takes(Path(into) / got.name)
+            await closed()
             raise
         except Exception as error:
-            await asyncio.shield(self._closed(self._dropped(token, playwright), lambda: [driver]))
+            await closed()
             raise self._translated(error) from None
 
     async def _downloaded(
@@ -1357,6 +1387,7 @@ class PlaywrightBrowser:
         gesture: Callable[[], Awaitable[bool]],
         stop: TaskStop,
         into: str,
+        arrived: Callable[[], None],
     ) -> Downloaded | _NotStarted:
         """**The door, open for one gesture** (M13.13, ADR 0066; measures (c) and (g) of M13.10).
 
@@ -1371,7 +1402,10 @@ class PlaywrightBrowser:
         commits a document — so the main frame committing one is «a page, not a file»; and a
         document the gate refused is the site sending the browser elsewhere. Whatever way this
         ends, the door is closed again; and a download that did not end completed is cancelled,
-        and what carries its name in the folder taken away — that, and nothing by resemblance."""
+        and what carries its name in the folder taken away — that, and nothing by resemblance.
+
+        ``arrived`` is called with the file whole and the door still to close (M13.4g, ADR 0098).
+        **Cancelled while the door closes**, the file goes too: nobody will know its name."""
         door, gate = opened.door, opened.gate
         opened.committed.clear()
         gate.turned_away.clear()
@@ -1393,15 +1427,22 @@ class PlaywrightBrowser:
             state = await self._stopped_or(opened, door.ended)
             if state != DOOR_ENDED:
                 raise BrowserFailed("the download was interrupted before its end")
+            arrived()  # before ``ended``: one that raised leaves a download nobody has
             ended = True
             return Downloaded(door.asked)
         finally:
             # The door's closing has its limit (M13.9d): past it the driver of the page is killed,
             # and what the browser had announced for the gesture is taken away from the disk all
             # the same, by identifier (decision 91).
-            await asyncio.shield(
-                self._closed(door.done(Path(into), kept=ended), lambda: [opened.driver], door.swept)
+            closing = self._closed(
+                door.done(Path(into), kept=ended), lambda: [opened.driver], door.swept
             )
+            try:
+                await asyncio.shield(closing)
+            except asyncio.CancelledError:
+                if ended:
+                    _nobody_takes(Path(into) / door.asked)
+                raise
 
     async def _first_of(self, opened: _Open, *events: asyncio.Event) -> None:
         """Wait for the first of ``events`` — or for ELA's stop, or for **the end of the browser**
@@ -1453,7 +1494,13 @@ class PlaywrightBrowser:
 
     @_guarded
     async def glance(
-        self, page: str, *, selector: str | None, expect: str | None, seconds: float
+        self,
+        page: str,
+        *,
+        selector: str | None,
+        expect: str | None,
+        seconds: float,
+        looked: Callable[[], None],
     ) -> Glanced:
         opened = self._page(page)
         opened.looking = True
@@ -1464,9 +1511,12 @@ class PlaywrightBrowser:
                 page, lambda found: self._looked(found, selector, expect, seconds)
             )
         finally:
-            opened.looking = False
-            if not opened.held:
-                await self.close(page)
+            try:
+                looked()
+            finally:
+                opened.looking = False
+                if not opened.held:
+                    await self.close(page)
 
     async def hold(self, page: str) -> None:
         """The page is a task's between two of its steps (M13.10, ADR 0065 §3): the deadline a
@@ -1524,6 +1574,20 @@ class PlaywrightBrowser:
         await asyncio.shield(
             self._closed(_shut(opened), lambda: [opened.driver], opening=opened.opening)
         )
+
+
+def _nobody_waits_for_the_arrival() -> None:
+    """With a click the page is the tool's to close, outside its time (M13.4g, ADR 0098): the word
+    of the arrival has nobody to reach. The door still closes inside it: one that never answers is
+    the tool's ``browser.timeout``, and the file goes (:func:`_nobody_takes`)."""
+
+
+def _nobody_takes(file: Path) -> None:
+    """A download that is whole, and whose name nobody will know: whoever asked for it was
+    cancelled while the door or the page closed. Taken away — by the name the browser gave it, as
+    everything ELA takes away of a download (M13.4g, ADR 0098)."""
+    with contextlib.suppress(OSError):
+        file.unlink()
 
 
 UNJUDGED: Final = "the boundary could not be asked about a request of the page: nothing was sent"

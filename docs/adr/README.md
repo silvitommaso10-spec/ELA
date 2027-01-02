@@ -99,6 +99,7 @@ cambia, si scrive un nuovo ADR che sostituisce il precedente.
 | [0091](0091-the-true-worst-case.md) | Il caso peggiore vero: una chiamata prenota ciò che porta, e la prima fatturata oltre il suo conto riporta ELA alla finestra | Proposta |
 | [0094](0094-the-tests-wait-for-an-event.md) | Le ventidue attese aspettano un evento, e un test della finestra che cade finisce e dice perché | Accettata |
 | [0097](0097-no-time-passes-in-silence.md) | Nessun test lascia passare del tempo in silenzio | Accettata |
+| [0098](0098-the-callers-time-ends-with-the-answer.md) | Il tempo di chi aspetta finisce con la risposta, non con la chiusura | Accettata |
 
 ## Template
 

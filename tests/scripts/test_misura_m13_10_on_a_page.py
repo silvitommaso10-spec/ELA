@@ -24,15 +24,13 @@ from playwright.async_api import async_playwright
 from ela.infrastructure.machine import browser as adapter
 from ela.testing.fakes import FakeStop
 from ela.tools.browser import boundary
+from tests.awaited import WITH_A_BROWSER
 from tests.infrastructure.machine import test_browser as shell
 from tests.scripts.test_misura_m13_10 import misura
 
 nothing_left_behind = shell.nothing_left_behind
 browser = shell.browser
 served = shell.served
-LONG = 20.0
-"""The bound of a wait for an event of the browser: past it the test fails, saying what it waited
-for. Never the measure of anything."""
 
 ENVIRONMENT = {"PATH": "/usr/bin:/bin", "HOME": str(Path.home()), "LANG": "C.UTF-8"}
 STYLE = "<style>[contenteditable] { display: block; min-height: 20px; width: 200px; }</style>"
@@ -95,10 +93,10 @@ async def test_the_box_is_the_element_written_into_wherever_it_is_and_its_select
 
 async def until(look: Any, what: str) -> None:
     """Wait for something a test can only see by looking, and say what it was if it never came."""
-    deadline = asyncio.get_running_loop().time() + LONG
+    deadline = asyncio.get_running_loop().time() + WITH_A_BROWSER
     while not look():
         if asyncio.get_running_loop().time() > deadline:
-            pytest.fail(f"never happened within {LONG:g} s: {what}")
+            pytest.fail(f"never happened within {WITH_A_BROWSER:g} s: {what}")
         await asyncio.sleep(0.02)
 
 

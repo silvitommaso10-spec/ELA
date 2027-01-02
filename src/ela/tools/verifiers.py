@@ -27,6 +27,7 @@ to create.
 from __future__ import annotations
 
 import asyncio
+import contextlib
 import hashlib
 import os
 import stat
@@ -1188,8 +1189,9 @@ ADR 0064 §5): ELA works on one page, and of the other no document left. Said in
 :data:`BROWSER_EXPECT_MISSING`, whose sentence — «what the click sent may have arrived all the
 same» — is false when what the click sent was addressed to another page."""
 LOOK_GRACE_SECONDS: Final = 5.0
-"""What the look may take beyond the wait for the text: counting the element, reading it, closing
-the browser. A decision, like the tool's thirty seconds, not a measure."""
+"""What the look may take beyond the wait for the text: counting the element, and reading it. A
+decision, like the tool's thirty seconds, not a measure. **The closing of the page is not in it**
+(M13.4g, ADR 0098): it has a limit of its own (ADR 0072)."""
 
 
 class _PageVerifier(Verifier):
@@ -1205,11 +1207,13 @@ class _PageVerifier(Verifier):
     carries the two of ``browser.read`` and ``browser.act``** and looks at the page of its own
     browser (ADR 0075 §2), and its verdict travels in the envelope.
 
-    **The look has one deadline**, around all of it: the wait for the text, and ``grace`` for the
-    rest. Past it the verifier raises ``TimeoutError`` and the executor records
-    ``verification.exception`` — a look that could not answer has not verified (§33). Without it, a
-    page that never answered held the verification for ever: the adapter cancels the deadline of a
-    kept page when the look starts, and no call of Playwright's has one (ADR 0052 §9).
+    **The look has one deadline**: the wait for the text, and ``grace`` for reading. Past it the
+    verifier raises ``TimeoutError`` and the executor records ``verification.exception`` — a look
+    that could not answer has not verified (§33). Without it, a page that never answered held the
+    verification for ever: the adapter cancels the deadline of a kept page when the look starts,
+    and no call of Playwright's has one (ADR 0052 §9). **The deadline ends with the look, before
+    the page is closed** (M13.4g, ADR 0098): the browser says when, and a closing that is slow, or
+    that never answers, no longer throws away what the look had found.
     """
 
     under_the_root: ClassVar[bool] = False
@@ -1240,10 +1244,17 @@ class _PageVerifier(Verifier):
         page = result.output.get("page")
         if not isinstance(page, str):
             return self._gone(condition, "the result names no page to look at")
+        deadline = asyncio.timeout(self._seconds + self._grace)
+
+        def looked() -> None:
+            # A deadline that has already run out stays so: the look had not answered in its time.
+            with contextlib.suppress(RuntimeError):
+                deadline.reschedule(None)
+
         try:
-            async with asyncio.timeout(self._seconds + self._grace):
+            async with deadline:
                 return await self._browser.glance(
-                    page, selector=selector, expect=expect, seconds=self._seconds
+                    page, selector=selector, expect=expect, seconds=self._seconds, looked=looked
                 )
         except (PageGone, BrowserStopped):
             return self._gone(

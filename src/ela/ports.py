@@ -3689,13 +3689,24 @@ class Browser(Protocol):
         verifier, which says so (``browser.page_gone``)."""
 
     async def glance(
-        self, page: str, *, selector: str | None, expect: str | None, seconds: float
+        self,
+        page: str,
+        *,
+        selector: str | None,
+        expect: str | None,
+        seconds: float,
+        looked: Callable[[], None],
     ) -> Glanced:
         """The verifier's one look, and the page is released with it — **unless it is held**
         (:meth:`hold`): a held page is looked at and stays.
 
         The text under ``selector`` when one is asked (or of the page, when ``selector`` is ``None``
         and ``expect`` is too), and whether ``expect`` appeared within ``seconds``.
+
+        ``looked`` is called **once the look is over, however it ended, and before the page is
+        closed** (M13.4g, ADR 0098): from there what is left is the closing, which has a limit of
+        its own, and whoever waits for the answer gives it no time of theirs. The page is closed
+        whatever ``looked`` does.
         """
 
     async def hold(self, page: str) -> None:
@@ -3751,13 +3762,24 @@ class Browser(Protocol):
         """
 
     async def downloaded_from(
-        self, address: str, allowed: Callable[[str], bool], stop: TaskStop, into: str
+        self,
+        address: str,
+        allowed: Callable[[str], bool],
+        stop: TaskStop,
+        into: str,
+        arrived: Callable[[], None],
     ) -> Downloaded:
         """Open a page with the door of the downloads closed, and **navigate to** ``address`` — the
         address that is the file — with the door open on ``into``: the opening's gate and its proof
         as for :meth:`open`, the stop listened at :data:`DOWNLOAD_GESTURE` right before the
         navigation, the door closed at the first word of progress, and the download awaited to its
         end. The page is closed before this returns (M13.13, ADR 0066).
+
+        ``arrived`` is called **once the file is whole, and before anything closes** (M13.4g, ADR
+        0098): from there the download has succeeded, and what is left — the door, the page — has
+        the limit of a closing, which is not the caller's time. An implementation that ends without
+        having called it has downloaded nothing. **Cancelled after it**, it takes the file away:
+        whoever cancelled will never know its name.
 
         :raises DownloadNotStarted: the address answered a page, not a file — nothing was written.
         :raises ToolStopped, BrowserNotInstalled, SiteUnreachable, BrowserStopped, BrowserFailed:
