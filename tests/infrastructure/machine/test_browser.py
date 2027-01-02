@@ -50,7 +50,6 @@ from playwright.async_api import Error as PlaywrightError
 from playwright.async_api import Locator, async_playwright
 
 from ela.composition.node import ACL_SINCE, NodeBrowser, build_node
-from ela.composition.root import BROWSER_CLOSE_GRACE_SECONDS as CLOSING
 from ela.domain import (
     DecisionId,
     ExecutionStatus,
@@ -218,7 +217,7 @@ async def browser() -> AsyncIterator[PlaywrightBrowser]:
         environment={"PATH": "/usr/bin:/bin", "HOME": str(Path.home()), "LANG": "C.UTF-8"},
         kept=Kept(),
         system=SYSTEM,
-        closing=CLOSING,
+        closing=WITH_A_BROWSER,
     )
     if not await made.installed():
         pytest.fail(f"the browser ELA uses is not installed on this machine: run `{INSTALL}`")
@@ -1026,7 +1025,7 @@ async def test_the_stop_signal_closes_every_page_and_stops_what_runs(served: lis
     web = site(served, {"/": (200, {}, "<p>x</p>")})
     stopping = asyncio.Event()
     browser = PlaywrightBrowser(
-        stopping, environment={}, kept=Kept(), system=SYSTEM, closing=CLOSING
+        stopping, environment={}, kept=Kept(), system=SYSTEM, closing=WITH_A_BROWSER
     )
     opened = await browser.open(web.origin + "/", lambda url: True, FakeStop())
     watching = browser._watching  # noqa: SLF001 — the task the signal wakes
@@ -1083,7 +1082,9 @@ class RaisesTheStopOfElaWhenListenedTo(FakeStop):
 
 
 def stoppable(stopping: asyncio.Event) -> PlaywrightBrowser:
-    return PlaywrightBrowser(stopping, environment={}, kept=Kept(), system=SYSTEM, closing=CLOSING)
+    return PlaywrightBrowser(
+        stopping, environment={}, kept=Kept(), system=SYSTEM, closing=WITH_A_BROWSER
+    )
 
 
 async def test_a_stop_of_ela_raised_while_the_browser_starts_opens_no_page_and_sends_nothing(
@@ -1396,7 +1397,7 @@ async def test_after_the_stop_of_ela_no_closing_is_left_running(
     web = site(served, {"/": (200, {}, "<p>x</p>")})
     stopping = asyncio.Event()
     browser = PlaywrightBrowser(
-        stopping, environment={}, kept=Kept(), system=SYSTEM, closing=CLOSING
+        stopping, environment={}, kept=Kept(), system=SYSTEM, closing=WITH_A_BROWSER
     )
     only = await browser.open(web.origin + "/", lambda url: True, FakeStop())
     watching = browser._watching  # noqa: SLF001 — the task the signal wakes
@@ -1819,7 +1820,7 @@ async def test_a_page_handed_over_and_never_looked_at_is_closed_at_its_deadline(
     web = site(served, {"/": (200, {}, "<p>x</p>")})
     kept = Kept()
     browser = PlaywrightBrowser(
-        asyncio.Event(), environment={}, kept=kept, system=SYSTEM, closing=CLOSING
+        asyncio.Event(), environment={}, kept=kept, system=SYSTEM, closing=WITH_A_BROWSER
     )
     opened = await browser.open(web.origin + "/", lambda url: True, FakeStop())
     await browser.keep(opened.page)
@@ -1841,7 +1842,7 @@ async def test_a_missing_browser_is_said_before_any_page(
 ) -> None:
     monkeypatch.setenv("PLAYWRIGHT_BROWSERS_PATH", str(tmp_path / "nessun-browser"))
     browser = PlaywrightBrowser(
-        asyncio.Event(), environment={}, kept=Kept(), system=SYSTEM, closing=CLOSING
+        asyncio.Event(), environment={}, kept=Kept(), system=SYSTEM, closing=WITH_A_BROWSER
     )
 
     assert await browser.installed() is False
@@ -1864,7 +1865,7 @@ async def test_whether_the_shell_is_there_is_read_where_playwright_launches_it_s
             await playwright.chromium.launch(headless=True)
     (named,) = re.findall(r"Executable doesn't exist at (\S+)", str(missing.value))
     browser = PlaywrightBrowser(
-        asyncio.Event(), environment={}, kept=Kept(), system=SYSTEM, closing=CLOSING
+        asyncio.Event(), environment={}, kept=Kept(), system=SYSTEM, closing=WITH_A_BROWSER
     )
     assert await browser.installed() is False
 
@@ -1887,7 +1888,7 @@ async def test_on_a_system_whose_shell_it_cannot_place_it_says_it_did_not_look(
     to look, on any system, and the test below holds that half."""
     monkeypatch.delenv("PLAYWRIGHT_BROWSERS_PATH", raising=False)
     browser = PlaywrightBrowser(
-        asyncio.Event(), environment={}, kept=Kept(), system="Plan 9", closing=CLOSING
+        asyncio.Event(), environment={}, kept=Kept(), system="Plan 9", closing=WITH_A_BROWSER
     )
 
     with pytest.raises(BrowserUnsupported) as unsupported:
@@ -1918,7 +1919,7 @@ async def test_on_any_system_a_declared_folder_of_browsers_is_where_it_looks(
     else:
         monkeypatch.setenv("PLAYWRIGHT_BROWSERS_PATH", str(tmp_path / "browsers"))
     browser = PlaywrightBrowser(
-        asyncio.Event(), environment={}, kept=Kept(), system="Plan 9", closing=CLOSING
+        asyncio.Event(), environment={}, kept=Kept(), system="Plan 9", closing=WITH_A_BROWSER
     )
     folder = shell_folder(os.environ, "Plan 9")
     assert folder is not None and folder.is_relative_to(tmp_path)
@@ -1938,7 +1939,6 @@ async def test_on_any_system_a_declared_folder_of_browsers_is_where_it_looks(
 
 HOLDER = r"""
 import asyncio, platform, signal, sys
-from ela.composition.root import BROWSER_CLOSE_GRACE_SECONDS
 from ela.infrastructure.machine import PlaywrightBrowser
 from ela.testing.fakes import FakeStop
 
@@ -1946,7 +1946,7 @@ async def main() -> None:
     signal.signal(signal.SIGINT, signal.SIG_IGN)  # uvicorn keeps serving what is in flight
     browser = PlaywrightBrowser(
         asyncio.Event(), environment={}, kept=asyncio.Event().wait, system=platform.system(),
-        closing=BROWSER_CLOSE_GRACE_SECONDS,
+        closing=float(sys.argv[2]),
     )
     opened = await browser.open(sys.argv[1], lambda url: True, FakeStop())
     print("ready", flush=True)
@@ -1965,7 +1965,7 @@ asyncio.run(main())
 def test_a_sigint_to_the_process_group_does_not_close_the_page(served: list[Site]) -> None:
     web = site(served, {"/": (200, {}, "<title>t</title>")})
     holder = subprocess.Popen(
-        [sys.executable, "-c", HOLDER, web.origin + "/"],
+        [sys.executable, "-c", HOLDER, web.origin + "/", str(WITH_A_BROWSER)],
         stdin=subprocess.PIPE,
         stdout=subprocess.PIPE,
         text=True,

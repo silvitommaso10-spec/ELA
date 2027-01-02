@@ -249,6 +249,7 @@ async def test_the_renderers_of_the_profile_are_closed_in_the_sandbox(
     found = await started(tmp_path)
     accounts = found.accounts
     assert isinstance(accounts, AccountChrome)
+    accounts._limit = WITH_A_BROWSER  # the node gives ELA's: a healthy closing takes what it takes
     try:
         opened = await accounts.open(f"{server}/", lambda a: a.startswith(server), FakeStop(), "p")
         (job,) = accounts._jobs.values()

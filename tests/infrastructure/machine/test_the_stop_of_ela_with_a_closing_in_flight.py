@@ -35,7 +35,7 @@ from ela.infrastructure.machine import browser as adapter
 from ela.permissions import BROWSER_ACT
 from ela.testing.fakes import FakeStop
 from ela.tools.verifiers import BROWSER_EXPECT_MISSING, BROWSER_EXPECT_VISIBLE, BrowserActVerifier
-from tests.awaited import TURNS, WITH_A_BROWSER, clock_in_hand, first
+from tests.awaited import WITH_A_BROWSER, clock_in_hand, first, turns
 from tests.infrastructure.machine import test_a_closing_has_a_limit as limits
 from tests.infrastructure.machine import test_account_browser as account
 from tests.infrastructure.machine import test_the_boundary as bounds
@@ -47,7 +47,7 @@ nothing_left_behind = bounds.nothing_left_behind
 judged = bounds.judged
 profile = limits.profile
 made = limits.made
-Made, LIMIT = limits.Made, limits.LIMIT
+Made = limits.Made
 ended_within, until = limits.ended_within, bounds.until
 
 OF_A_TOOL = "the page a tool closes"
@@ -148,7 +148,7 @@ async def test_ela_stops_at_the_first_signal_with_a_closing_of_a_step_in_flight(
 
         stopping.set()
         server.should_exit = True
-        clock_in_hand()(LIMIT)
+        clock_in_hand()(WITH_A_BROWSER)
         await first(asyncio.shield(serving), "the server, which has exited", ceiling=WITH_A_BROWSER)
 
         assert said == [SAYS[closing]]
@@ -167,8 +167,9 @@ async def test_once_ela_s_close_has_begun_the_kill_is_the_grace_s(
     made: Made, served: list[Any], monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """ADR 0072 §8, whole: from when ELA's close asks the browser to settle, the limit of a closing
-    does not race the grace. The limit goes by and nothing is killed; the grace ends, and what it
-    killed is named by the close — once, and never as the kill of a step."""
+    does not race the grace. The limit goes by and nothing is killed — the other tests of this file
+    are the control: there it kills —; the grace ends, and what it killed is named by the close —
+    once, and never as the kill of a step."""
     browser = made.browser
     page = await a_page(made, served)
     killing, kills = browser._kill_these, []
@@ -186,7 +187,7 @@ async def test_once_ela_s_close_has_begun_the_kill_is_the_grace_s(
     browser._stopping.set()
     settling = asyncio.ensure_future(browser.settle(over.wait))
     await turns()
-    clock_in_hand()(LIMIT)
+    clock_in_hand()(WITH_A_BROWSER)
     await turns()
 
     assert kills == [], "the limit of the closing went by, and raced the grace"
@@ -224,13 +225,6 @@ async def test_ela_s_close_ends_though_a_download_is_cancelled_while_it_closes_a
     assert made.killed == []
 
 
-async def turns() -> None:
-    """Whoever in this loop has something to do has done it: a limit that has gone by has woken who
-    waited for it. The other tests of this file are the control — there it kills."""
-    for _ in range(TURNS):
-        await asyncio.sleep(0)
-
-
 @pytest.mark.parametrize(
     "second", [bounds.EMPTY, pytest.param(bounds.PROFILE, marks=bounds.ON_A_MAC)]
 )
@@ -246,12 +240,12 @@ async def test_the_two_browsers_of_a_node_are_each_named_once_as_the_node_ends(
     stopping = asyncio.Event()
     said: list[tuple[str, ...]] = []
     of_the_first: list[tuple[str, ...]] = []
-    first_one: Any = bounds.empty(stopping, closing=LIMIT, killed=of_the_first.append)
+    first_one: Any = bounds.empty(stopping, closing=WITH_A_BROWSER, killed=of_the_first.append)
     other: Any = (
-        bounds.empty(stopping, closing=LIMIT, killed=said.append)
+        bounds.empty(stopping, closing=WITH_A_BROWSER, killed=said.append)
         if second == bounds.EMPTY
         else account.chrome(
-            request.getfixturevalue("profile"), stopping, closing=LIMIT, killed=said.append
+            request.getfixturevalue("profile"), stopping, closing=WITH_A_BROWSER, killed=said.append
         )
     )
     browsers = (first_one, other)
@@ -265,7 +259,7 @@ async def test_the_two_browsers_of_a_node_are_each_named_once_as_the_node_ends(
     over = asyncio.Event()
     closing = asyncio.ensure_future(node.closed(over.wait))
     await until(lambda: all(browser._limits for browser in browsers), "the two closings")
-    clock_in_hand()(LIMIT)
+    clock_in_hand()(WITH_A_BROWSER)
     await first(
         _told(said),
         "the kill of the second browser, said by its closing",

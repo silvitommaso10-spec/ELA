@@ -76,6 +76,24 @@ RED: dict[str, dict[str, str]] = {
             async def ended_within(step, seconds=6):
                 await asyncio.wait({step}, timeout=seconds)
         """,
+        "the limit of a closing, short": "PlaywrightBrowser(asyncio.Event(), closing=2.0)",
+        "the limit of a closing, ELA's": "AccountChrome(asyncio.Event(), closing=CLOSING)",
+        "the limit a browser is asked for with": "browser = bounds.empty(closing=LIMIT)",
+        "the limit a function has by itself": """
+            def empty(*, closing=CLOSING):
+                return PlaywrightBrowser(asyncio.Event(), closing=closing)
+        """,
+        "the limit a function hands on, or has by itself": """
+            def chrome(**options):
+                return AccountChrome(asyncio.Event(), closing=options.pop("closing", CLOSING))
+        """,
+        "a limit by its place, in a function that hands it on": """
+            def empty(closing):
+                return PlaywrightBrowser(asyncio.Event(), closing=closing)
+
+            def made():
+                return empty(2.0)
+        """,
     },
     ITS_OWN: {
         "a tool left to ELA's time": "Browsing(sites=sites, origin=origin)",
@@ -100,6 +118,17 @@ GREEN: dict[str, str] = {
     "a time that is the subject": (
         "await asyncio.wait({step}, timeout=lasts(1.0, 'who waits gives up here'))"
     ),
+    "a closing with it": "PlaywrightBrowser(asyncio.Event(), closing=WITH_A_BROWSER)",
+    "a closing whose time is the subject": (
+        "AccountChrome(asyncio.Event(), closing=lasts(2.0, 'the formula is what is tested'))"
+    ),
+    "a limit somebody gives": """
+        def empty(*, closing=WITH_A_BROWSER):
+            return PlaywrightBrowser(asyncio.Event(), closing=closing)
+
+        def made():
+            return empty()
+    """,
     "what somebody gives": """
         async def ended_within(step, seconds=WITH_A_BROWSER):
             await asyncio.wait({step}, timeout=seconds)
@@ -171,6 +200,20 @@ def test_a_ceiling_is_found_at_its_line_and_a_helper_in_the_module_it_is_of(tmp_
     uses = "async def test_a():\n    await limits.ended_within(step, 6)\n"
     said = reds(tmp_path, limits=of_a_browser(helper), test_a=of_a_browser(uses))
     assert said == {"limits.py": [(3, "")], "test_a.py": [(3, ANOTHER)]}
+
+
+def test_a_browser_left_to_the_limit_of_who_makes_it_is_red_where_it_is_asked_for(
+    tmp_path: Path,
+) -> None:
+    """``bounds.empty()``: its closings have the limit ``empty`` has by itself, in another module —
+    red there, and in every module that asks for one and says nothing."""
+    helper = (
+        "def empty(*, closing=CLOSING):\n"
+        "    return PlaywrightBrowser(asyncio.Event(), closing=closing)"
+    )
+    uses = "browser = bounds.empty()\nother = bounds.empty(closing=WITH_A_BROWSER)\n"
+    said = reds(tmp_path, bounds=of_a_browser(helper), test_a=of_a_browser(uses))
+    assert said == {"bounds.py": [(2, ANOTHER), (3, "")], "test_a.py": [(2, ITS_OWN), (3, "")]}
 
 
 @pytest.mark.parametrize(

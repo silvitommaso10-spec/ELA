@@ -3,7 +3,9 @@
 Until 2027-01-01 a browser was up in 15 seconds at the most; that day six in a row took from 18 to
 22, and a test that was right was red: it waited 20 seconds for something that came after a launch.
 So a fact of a real browser has **one ceiling**, ``tests.awaited.WITH_A_BROWSER``: wide, because all
-it does is make a red test fall.
+it does is make a red test fall. The day after it was the other end of a browser: a healthy closing
+had not ended in the two seconds its test gave it, and ELA killed it. So the limit of a closing is a
+ceiling too, and a test that wants it to go by moves the clock.
 
 **Which modules** is found and not listed: the ones that have ``nothing_left_behind`` among their
 names — the fixture that takes away what a real browser leaves —, and the ones of Windows that ask
@@ -11,8 +13,9 @@ for the browser of the node.
 
 **In them every ceiling names that one.** A ceiling is: ``asyncio.timeout``, a ``wait_for``, a
 ``timeout=`` of anything, a ``.wait`` of a number, a deadline made with a clock, the time a tool is
-given (``timeout_seconds``), a grace that only sleeps, and **what a function makes a ceiling of**,
-judged where it is called — and, where who calls says nothing, the one the function has by itself.
+given (``timeout_seconds``), a grace that only sleeps, **the limit a browser gives its closings**
+(``closing=``), and **what a function makes a ceiling of**, judged where it is called — and, where
+who calls says nothing, the one the function has by itself.
 Where the time is what the test is about, :func:`tests.awaited.lasts` says so in its place.
 
 It is not part of ``tests/passing_time.py``: that one reads time let pass, a module at a time, and
@@ -21,7 +24,9 @@ leaves the ceilings out on purpose; this has to know who has a browser, and who 
 **What it does not see**: a time written inside a text; the 30 seconds Playwright has of its own;
 how long ELA looks at a page that is open already; a deadline made with ``time.time``; the waits of
 a helper of a module that has no browser; a module that opens a real browser and does not take that
-fixture.
+fixture; **the limit of a browser the node makes by itself** (``the_node_s_browser``), which is
+ELA's — the two tests of Windows that close one healthy widen it by hand —; and a closing killed at
+its limit in a test that does not read who was killed.
 """
 
 from __future__ import annotations
@@ -43,6 +48,9 @@ BOUND: Final = "NO_TEST_WAITS_FOR_EVER"
 LEFTOVERS: Final = "nothing_left_behind"
 OF_THE_NODE: Final = frozenset({"the_node_s_browser", "WINDOWS"})
 DEFINED: Final = (ast.FunctionDef, ast.AsyncFunctionDef)
+SAID: Final = ("timeout", "closing")
+"""The names a ceiling is given by, whoever takes it: the time of a wait, and the limit ELA gives a
+closing of the browser (``closing=``) — past it ELA kills what it was closing."""
 CLOCKS: Final = frozenset({"time", "monotonic"})
 """What a deadline is made with: the loop's ``time`` too, and not ``time.time``, which says what day
 it is — a cookie that ends in a month is no wait."""
@@ -177,8 +185,9 @@ def _of_a_call(
 ) -> ast.expr | Taker | None:
     """The ceiling a call is given; the function itself, if it takes one and was given none."""
     written = {one.arg: one.value for one in call.keywords}
-    if "timeout" in written:
-        return written["timeout"]
+    for ceiling in SAID:
+        if ceiling in written:
+            return written[ceiling]
     name = named(call)
     of_a_thing = isinstance(call.func, ast.Attribute)
     of_asyncio = of_a_thing and named(call.func.value) == "asyncio"  # type: ignore[attr-defined]
