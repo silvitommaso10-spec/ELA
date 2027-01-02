@@ -100,6 +100,7 @@ __all__ = [
     "ApiSettings",
     "BrowserSettings",
     "CoreSettings",
+    "MemorySettings",
     "ProjectSettings",
     "Settings",
     "TAILNET_RANGES",
@@ -755,6 +756,28 @@ class ProjectSettings(BaseSettings):
         return self
 
 
+class MemorySettings(BaseSettings):
+    """Where the memory is (M15.4, ADR 0087 §1): one folder, optional, and only the Core's."""
+
+    model_config = SettingsConfigDict(
+        env_prefix="ELA_", env_file=".env", extra="ignore", env_ignore_empty=True
+    )
+
+    memory_dir: Path | None = None
+    """``ELA_MEMORY_DIR``: the files ELA and the user both write. ELA makes it at the first gesture
+    of the user, and never at a start."""
+
+    @field_validator("memory_dir")
+    @classmethod
+    def _a_whole_path(cls, value: Path | None) -> Path | None:
+        if value is not None and not value.is_absolute():
+            raise ValueError(
+                f"{str(value)!r} is not an absolute path. Write the whole path of the folder, "
+                "from the first slash: ELA does not expand ~"
+            )
+        return value
+
+
 class BrowserSettings(BaseSettings):
     """Which sites the browser of ELA may open (M13.4 form E, ADR 0052).
 
@@ -1264,6 +1287,29 @@ def refuse_the_profile(
             )
 
 
+def refuse_the_memory(
+    folder: Path, *, tree: Path | None, home: Path, theirs: Mapping[str, Path]
+) -> None:
+    """Refuse a folder for the memory that a version control system would read, that would leave
+    this machine by itself, or that is mixed with one ELA fills and empties (M15.4, ADR 0087 §1).
+    Every place is asked of the volume, as for the profile."""
+    resolved = folder.resolve()
+    if tree is not None and within(resolved, tree):
+        raise ValueError(f"ELA_MEMORY_DIR ({resolved}) is inside ELA's own source tree ({tree}).")
+    for copied in COPIED_ELSEWHERE:
+        if within(resolved, (home / copied).resolve()):
+            raise ValueError(
+                f"ELA_MEMORY_DIR ({resolved}) is inside ~/{copied}: what is kept there leaves this "
+                "machine, and what ELA remembers of you would leave with it."
+            )
+    for what, place in theirs.items():
+        if within(resolved, place) or within(place, resolved):
+            raise ValueError(
+                f"ELA_MEMORY_DIR ({resolved}) and {what} ({place}) contain one another: choose a "
+                "folder of its own."
+            )
+
+
 def _sqlite_file(db_url: str) -> Path | None:
     """The file a sqlite URL names, or ``None`` when the database is not a file at all."""
     prefix = "sqlite:///"
@@ -1377,6 +1423,8 @@ class Settings(BaseModel):
     """Which sites the browser may open (M13.4): required, and ``[]`` admitted."""
     projects: ProjectSettings
     """Where the sessions that work on a project live (M14.7): only the Core's."""
+    memory: MemorySettings
+    """Where the memory is (M15.4): only the Core's."""
     accounts: AccountSettings
     """The profile of the browser with the user's accounts and the vault's program (M13.9): both
     optional, without a default, and only the Core's — a node reads neither."""
@@ -1435,6 +1483,28 @@ class Settings(BaseModel):
         return self
 
     @model_validator(mode="after")
+    def _a_memory_in_a_folder_of_its_own(self) -> Settings:
+        """A declared memory is on this machine, outside ELA's code, and mixed with nothing (M15.4,
+        ADR 0087 §1). The one nobody declared is beside the capture store, and stops no start."""
+        if self.memory.memory_dir is not None:
+            own = self.ela_s_own()
+            refuse_the_memory(
+                self.memory.memory_dir,
+                tree=_ela_source_tree(),
+                home=Path.home(),
+                theirs={
+                    what: own[what]
+                    for what in (
+                        "the workspace",
+                        "the capture store",
+                        "the folders of the projects",
+                        "the login of the sessions on a project",
+                    )
+                },
+            )
+        return self
+
+    @model_validator(mode="after")
     def _a_vault_program_that_is_not_the_terminal_s(self) -> Settings:
         """The vault's program is not one of the terminal's (M13.9c, ADR 0066 §3): only the
         vault's adapter launches it, with its closed list of commands."""
@@ -1468,6 +1538,11 @@ class Settings(BaseModel):
         """The configuration of the sessions on a project: declared, or beside the capture
         store."""
         return self.projects.claude_config_dir or self.captures.capture_dir.parent / "claude"
+
+    @property
+    def memory_dir(self) -> Path:
+        """Where the memory is: declared, or beside the capture store."""
+        return self.memory.memory_dir or self.captures.capture_dir.parent / "memoria"
 
     @property
     def training_seen(self) -> SwitchSeen | None:
@@ -1508,6 +1583,7 @@ class Settings(BaseModel):
             "the folders of the projects": self.projects_dir,
             "the login of the sessions on a project": self.claude_config_dir,
             "the programs ELA carries for them": self.tools_dir,
+            "the memory": self.memory_dir,
             "the folder a node keeps its secret in": state,
             ELA_S_HOME: ela_home(),
             THE_ENV: env_path(),
@@ -1570,6 +1646,7 @@ class Settings(BaseModel):
             "terminal": TerminalSettings,
             "browser": BrowserSettings,
             "projects": ProjectSettings,
+            "memory": MemorySettings,
             "accounts": AccountSettings,
             "perception": PerceptionSettings,
             "captures": CaptureSettings,

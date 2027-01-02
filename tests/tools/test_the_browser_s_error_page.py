@@ -15,6 +15,7 @@ that the text is the browser's.
 
 from __future__ import annotations
 
+from collections.abc import Callable
 from datetime import timedelta
 from pathlib import Path
 
@@ -187,8 +188,15 @@ class OnTheBrowser_sPage(FakeBrowser):
         self.unanswered_address = unanswered
 
     async def glance(
-        self, page: str, *, selector: str | None, expect: str | None, seconds: float
+        self,
+        page: str,
+        *,
+        selector: str | None,
+        expect: str | None,
+        seconds: float,
+        looked: Callable[[], None],
     ) -> Glanced:
+        looked()
         return Glanced(
             text="This site can't be reached",
             shown=True,
@@ -203,8 +211,15 @@ class OnTheBrowser_sPageToo(FakeAccountBrowser):
     """The same, for the browser of the profile."""
 
     async def glance(
-        self, page: str, *, selector: str | None, expect: str | None, seconds: float
+        self,
+        page: str,
+        *,
+        selector: str | None,
+        expect: str | None,
+        seconds: float,
+        looked: Callable[[], None],
     ) -> Glanced:
+        looked()
         return Glanced(
             text="This site can't be reached",
             shown=True,

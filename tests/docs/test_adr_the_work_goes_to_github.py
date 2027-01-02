@@ -3,8 +3,8 @@
 Born «Proposta» with the code it describes, and accepted on 2026-12-29 with the proof by hand.
 
 The tables are the code's, both ways; the totals are
-today's, and every ADR before it keeps the ones it saw; what it does not do is written, and is true
-of the code.
+the ones it saw, and today's are ADR 0087's; what it does not do is written, and is true of the
+code.
 """
 
 from __future__ import annotations
@@ -193,19 +193,17 @@ def test_a_row_that_is_not_the_code_s_is_found(
 
 
 # ----------------------------------------------------------------------------------------
-# The totals of today
+# The totals it saw
 # ----------------------------------------------------------------------------------------
 
 
-def test_the_totals_are_the_ones_of_the_tree() -> None:
-    """The pin on today's totals, taken over from ADR 0084: it moves to the ADR that changes
-    them."""
+def test_the_totals_are_the_ones_it_saw() -> None:
+    """The pin on today's totals moved on to ADR 0087."""
     from ela.api.security import Kind
     from ela.permissions import production_catalogue
-    from tests.architecture.rules import RULES
-    from tests.contracts.protocols import port_protocols
-    from tests.docs.test_adr_cli import coded_commands
-    from tests.docs.test_adr_composition import coded_routes
+    from tests.docs.guided_ports import MEMORY_PORTS, ports_without
+    from tests.docs.test_adr_cli import coded_commands, commands_after_0085
+    from tests.docs.test_adr_composition import coded_routes, routes_after_0085
     from tests.docs.test_adr_placement import _rules_up_to
 
     conseguenze = adr_text().split("## Conseguenze", 1)[1]
@@ -213,16 +211,16 @@ def test_the_totals_are_the_ones_of_the_tree() -> None:
         "importlinter"
     ]["contracts"]
 
-    assert "**ottantadue**" in conseguenze and len(_rules_up_to(82)) == 82 <= len(RULES)
+    assert "**ottantadue**" in conseguenze and len(_rules_up_to(82)) == 82
     mine = {"github-is-reached-by-one-adapter", "what-a-step-says-of-github-is-only-compared"}
     assert set(_rules_up_to(82)) - set(_rules_up_to(80)) == mine
     assert "**Regola di architettura 81**, `github-is-reached-by-one-adapter`" in adr_text()
     assert (
         "**Regola di architettura 82**, `what-a-step-says-of-github-is-only-compared`" in adr_text()
     )
-    assert "**quarantuno**" in conseguenze and len(tuple(port_protocols())) == 41
-    assert "**centoventidue**" in conseguenze and len(coded_routes()) == 122
-    assert "**sessantuno**" in conseguenze and len(coded_commands()) == 61
+    assert "**quarantuno**" in conseguenze and len(ports_without(MEMORY_PORTS)) == 41
+    assert "**centoventidue**" in conseguenze and len(coded_routes() - routes_after_0085()) == 122
+    assert "**sessantuno**" in conseguenze and len(coded_commands() - commands_after_0085()) == 61
     assert "**sedici**" in conseguenze and len(contracts) == 16
     assert "**ventotto**" in conseguenze and len(production_catalogue().specs()) == 28
     assert "**sei**" in conseguenze and len(Kind) == 6

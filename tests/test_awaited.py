@@ -13,6 +13,8 @@ import pytest
 
 from tests.awaited import (
     AN_HOUR,
+    CEILING,
+    OF_THE_MACHINE,
     TURNS,
     clock_in_hand,
     ended,
@@ -92,6 +94,23 @@ async def test_the_clock_in_hand_goes_on_by_what_it_is_told_and_no_more() -> Non
 
     moves_on(60)
     await first(over.wait(), "the end of the hour")
+
+
+async def test_the_bound_of_a_whole_test_is_no_nearer_when_the_test_moves_the_clock() -> None:
+    """A test that lets two limits go by has moved its clock by more than its own bound: the bound
+    is of the seconds that go by for real, and a wait of the test's is over all the same."""
+    moves_on = clock_in_hand()
+    with pytest.raises(TimeoutError):
+        async with asyncio.timeout(CEILING) as bound:
+            OF_THE_MACHINE.add(bound)
+            try:
+                async with asyncio.timeout(CEILING) as a_wait:
+                    for _ in range(3):
+                        moves_on(CEILING)
+                    await asyncio.Event().wait()
+            finally:
+                OF_THE_MACHINE.discard(bound)
+    assert a_wait.expired() and not bound.expired()
 
 
 async def test_an_hour_later_every_time_of_the_loop_is_over_also_one_taken_by_steps() -> None:

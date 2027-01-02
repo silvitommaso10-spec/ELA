@@ -55,6 +55,7 @@ from ela.api.errors import (
     RevisionRequiredError,
     TaskAlreadyRunningError,
 )
+from ela.api.memory import MemoryNotLocalError
 from ela.api.policies import (
     PolicyNotLiveError,
     PolicyPreviewChangedError,
@@ -89,6 +90,7 @@ from ela.executive import (
     RunnerError,
     WorkNotYoursError,
 )
+from ela.memory import MemoryRefused
 from ela.permissions import PolicyRefusedError, PolicyRequest, authorization_from_policy
 from ela.ports import (
     AlreadyExistsError,
@@ -565,6 +567,16 @@ async def a_stop_of_a_project_that_is_stopped(live: Live) -> Response:
     return await live.client.post(path)
 
 
+async def a_search_in_a_memory_that_is_not_born_yet(live: Live) -> Response:
+    """It is born at the first gesture of the person, and this is not one."""
+    return await live.client.post("/memory/search", json={"words": "mare"})
+
+
+async def a_folder_opened_from_a_socket_that_is_not_this_machine_s(live: Live) -> Response:
+    """The client of this suite dials a name, not loopback: the folder is on another screen."""
+    return await live.client.post("/memory/open")
+
+
 RAISED: tuple[Raised, ...] = (
     Raised(
         NotFoundError,
@@ -881,6 +893,24 @@ RAISED: tuple[Raised, ...] = (
         "project.unreadable",
         a_project_written_by_a_newer_ela,
     ),
+    Raised(
+        MemoryRefused,
+        "POST",
+        "/memory/search",
+        409,
+        "memory.refused",
+        "non ha ancora una memoria",
+        a_search_in_a_memory_that_is_not_born_yet,
+    ),
+    Raised(
+        MemoryNotLocalError,
+        "POST",
+        "/memory/open",
+        403,
+        "memory.refused",
+        "si apre dal Mac",
+        a_folder_opened_from_a_socket_that_is_not_this_machine_s,
+    ),
 )
 
 
@@ -1074,6 +1104,7 @@ def test_every_route_the_two_tables_name_is_a_route_the_application_serves(app: 
 TOLD_APART = (
     "conflict",
     "invalid",
+    "memory.refused",
     "not_answerable",
     "policy.not_live",
     "project.refused",
@@ -1084,7 +1115,8 @@ console that cannot see the sites of a policy does not answer its preview, as on
 a task does not answer its question; and a policy no longer live is either ended or revoked
 already, the store's own refusal. M13.9 adds one: the vault that refused, and the key that was
 never tried because it did not come from this machine. M14.7 adds one: what cannot be asked of a
-project now, and a project this ELA cannot read, each with its own code as the first word."""
+project now, and a project this ELA cannot read, each with its own code as the first word. M15.4
+adds one: what the memory refuses, and its folder asked from another machine."""
 SAID_THE_SAME_WAY = ("not_assigned",)
 """And the one whose rows must **not** be (M12.2, ADR 0038 §12).
 

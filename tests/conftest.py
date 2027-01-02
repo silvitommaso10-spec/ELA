@@ -30,6 +30,10 @@ script of ``scripts/`` launches nothing, connects to nothing and resolves no nam
 test that did not replace it; no test reads the ``.env`` or the ``ELA_`` variables of whoever runs
 the suite, and every process works in a folder and with a home of the test's.
 
+**No test opens a window on the screen of whoever runs the suite** (M15.4, same file): the program
+of the Mac that opens one may not start, for a test that builds an ELA and walks its routes too, and
+what it asked is told that nothing was shown.
+
 **And before all of it, the session of the suite** (M9.5b, ADR 0076): on a Mac the suite does not
 start in the session of ``launchd``, where a child it stops makes the kernel hang up its whole
 process group — on the runner of the CI, the runner too. ``tests/own_session.py`` launches it in a
@@ -234,8 +238,10 @@ def pytest_runtest_setup(item: pytest.Item) -> Generator[None, None, None]:
     read and before its fixtures —, what it needs of the machine decides whether it is skipped,
     red, or let run. A wrapper, so it comes before every other part of the set-up. And before the
     guard, the first line of the test in the log of the suite (``tests/suite_log.py``, answer 63
-    (b)): a test that hangs is named by it."""
+    (b)): a test that hangs is named by it. And the log of the launches counts its time from here
+    (M9.13)."""
     suite_log.begun(item.nodeid)
+    launch_log.between_tests()
     machines.guard(item)
     return (yield)
 
@@ -247,3 +253,4 @@ def pytest_runtest_logfinish(nodeid: str, location: tuple[str, int | None, str])
     fixture counted, and only once torn down: on ubuntu, on 2026-10-29, eighty-six tests were told
     «no test ran before it on this worker», and it was false every time."""
     RAN_LAST[0] = nodeid
+    launch_log.between_tests()  # what it follows of a test ends with the test (M9.13)

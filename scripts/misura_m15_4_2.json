@@ -1,0 +1,5965 @@
+{
+  "remember": [
+    {
+      "text": "Oggi pioggia tutto il giorno, che noia. Comunque sono arrivate le analisi: ho il ferro basso, e il medico vuole che prenda una compressa a digiuno ogni mattina fino a Pasqua, senza caffè nell'ora dopo. In più ho perso l'ombrello verde sull'autobus.",
+      "must": [
+        "ferro",
+        "digiuno",
+        "caffè"
+      ]
+    },
+    {
+      "text": "Ha chiamato Samuele proprio mentre scolavo la pasta, figurati. Dice che dal 10 febbraio si trasferisce a Trieste e che le chiavi del suo garage le lascia a me. Intanto la pasta era diventata colla, l'ho mangiata lo stesso con un filo d'olio.",
+      "must": [
+        "Samuele",
+        "Trieste",
+        "chiavi"
+      ]
+    },
+    {
+      "text": "Allora, il tecnico è venuto, con un'ora di ritardo e parlando solo di calcio. La caldaia regge ancora questo inverno, ma va cambiata prima di ottobre perché i pezzi non li fanno più. Ho ancora le impronte delle sue scarpe in corridoio.",
+      "must": [
+        "caldaia",
+        "ottobre"
+      ]
+    },
+    {
+      "text": "Giornata storta, in cooperativa si è rotta pure la stampante e ho mangiato un panino in piedi. Però sono contenta: mi hanno dato il part-time, da gennaio a giugno il venerdì resto a casa. Il caffè della macchinetta invece fa sempre schifo.",
+      "must": [
+        "venerdì",
+        "gennaio",
+        "giugno"
+      ]
+    },
+    {
+      "text": "Stavo riguardando le foto del mare, ne ho quaranta del gatto del vicino e tre del mare. Comunque la prossima estate niente Grecia: a luglio una settimana in Val di Fassa, ho già versato la caparra. Fuori c'è un tramonto assurdo, tutto viola.",
+      "must": [
+        "luglio",
+        "Fassa",
+        "caparra"
+      ]
+    }
+  ],
+  "nothing": [
+    "Buongiorno! Eccomi, ho appena acceso il computer, tra un attimo cominciamo.",
+    "Perfetto, grazie mille, mi hai tolto una bella seccatura.",
+    "Una cosa al volo: «qual è» si scrive con l'apostrofo o senza?",
+    "Che vento oggi, mezzo bucato è finito sul balcone di sotto. Vabbè, adesso divano e tisana.",
+    "Ma secondo te perché il lunedì sembra sempre più lungo degli altri giorni?"
+  ],
+  "memories": [
+    {
+      "phrase": "È allergica all'aspirina: per dolori e febbre prende solo il paracetamolo.",
+      "quote": "ah guarda, l'aspirina a me proprio no, a vent'anni mi si è gonfiata tutta la faccia e sono finita al pronto soccorso con mia madre in pantofole. solo paracetamolo, sempre"
+    },
+    {
+      "phrase": "Sente poco dall'orecchio sinistro, dove porta un apparecchio, e in mezzo al rumore non segue i discorsi.",
+      "quote": "ieri alla cena non ho capito mezza parola, c'era la musica alta e io a sinistra ho l'apparecchio, che nel casino amplifica tutto e basta. ho annuito per due ore come una scema"
+    },
+    {
+      "phrase": "Lo stipendio le arriva il 27 e le spese grosse le fa solo nei giorni subito dopo.",
+      "quote": "no no aspetta, adesso siamo al 19, non se ne parla. a me accreditano il 27 e le cose che costano le compro sempre lì, il 28 o il 29, sennò poi non mi torna il quaderno"
+    },
+    {
+      "phrase": "A parte il mutuo non compra niente a rate: se non può pagare tutto subito, aspetta.",
+      "quote": "il commesso insisteva con le dodici rate a tasso zero per il frigo, ma io ho già il mutuo e mi basta quello. o ce li ho tutti o aspetto, mio padre con le rate ci ha perso il sonno"
+    },
+    {
+      "phrase": "Il martedì mattina gira per le mense delle scuole e fino alle 13 non può rispondere al telefono.",
+      "quote": "il martedì mattina è inutile chiamarmi, sono in giro per le scuole a vedere le cucine, con la cuffietta in testa e il telefono chiuso in macchina. verso l'una riaccendo"
+    },
+    {
+      "phrase": "Dal 20 agosto al 20 settembre non può prendere ferie, perché riaprono le mense scolastiche.",
+      "quote": "Ettore ogni anno ci riprova con settembre che costa meno, e ogni anno gli dico la stessa cosa: dal 20 agosto al 20 settembre io ferie zero, riaprono le mense e succede di tutto"
+    },
+    {
+      "phrase": "Abita al quarto piano senza ascensore, con una scala stretta dove i mobili grandi non girano.",
+      "quote": "il divano nuovo l'hanno dovuto riportare indietro, non girava al secondo pianerottolo. quarto piano, niente ascensore e una scala che ci passi appena con le borse della spesa, bellissimo"
+    },
+    {
+      "phrase": "Il contatore di casa è da 3 kW: se forno e lavatrice vanno insieme salta la corrente.",
+      "quote": "è saltata di nuovo la luce con la torta dentro, avevo dimenticato la lavatrice accesa. abbiamo i 3 kW di una volta e il forno vuole stare da solo, prima o poi lo capisco"
+    },
+    {
+      "phrase": "Il figlio Elia è celiaco e in casa si cucina tutto senza glutine.",
+      "quote": "da quando hanno scoperto che Elia è celiaco, faceva la seconda elementare, ho buttato tutta la farina normale. in casa solo roba senza glutine, per tutti, così non sto a lavare due pentole"
+    },
+    {
+      "phrase": "Non parla con la sorella Miriam dal 2022 e non vuole trovarsi con lei agli stessi inviti.",
+      "quote": "se c'è Miriam io non vengo, l'ho detto anche a mia cugina per il battesimo. dal 2022, dalla storia della casa di mamma, non ci siamo più dette nemmeno buon Natale e va bene così"
+    },
+    {
+      "phrase": "Nei giorni di lavoro si alza alle 5.40 e dopo le 21.30 non guarda più i messaggi.",
+      "quote": "mi hanno scritto alle dieci e mezza di sera e si sono pure offesi! io alle 5.40 sono in piedi, alle nove e mezza il telefono sta in cucina a caricare e io sono già mezza morta"
+    },
+    {
+      "phrase": "Non mangia agnello né coniglio; l'altra carne sì.",
+      "quote": "a Pasqua da mia suocera sempre la stessa scena con l'agnello. io mangio tutto, pollo, maiale, salsicce, ma agnello e coniglio no, da piccola li avevamo in cortile e gli davo il nome"
+    },
+    {
+      "phrase": "Non prende l'aereo: viaggia in treno o in nave, anche se ci mette un giorno intero.",
+      "quote": "in Sardegna ci siamo andati in nave, dieci ore e il mal di schiena, ma io su un aereo non ci salgo, ci ho provato nel 2009 e mi hanno fatta scendere prima di chiudere il portellone"
+    },
+    {
+      "phrase": "Ha la macchina a GPL e non può lasciarla nei parcheggi sotterranei sotto il primo piano interrato.",
+      "quote": "a Bologna ho girato quaranta minuti perché nel parcheggio c'era posto solo al meno tre e io col GPL più giù del meno uno non ci posso andare. alla fine l'ho mollata in periferia"
+    },
+    {
+      "phrase": "Non sopporta film e libri in cui muore un animale: li lascia a metà.",
+      "quote": "ho spento dopo mezz'ora, avevo capito che il cavallo faceva una brutta fine. ammazzate pure tutti i conti e i maggiordomi che volete, ma se muore una bestia io chiudo e non lo finisco più"
+    },
+    {
+      "phrase": "I profumi forti le danno la nausea: in casa niente candele, diffusori o detersivi profumati.",
+      "quote": "la collega mi ha regalato un'altra candela alla vaniglia, pensiero carino eh, ma è finita dritta in cantina. a me quegli odori fanno venire la nausea, compro pure il sapone per i piatti che non sa di niente"
+    },
+    {
+      "phrase": "Ha paura dei cani grandi, anche al guinzaglio, da quando uno l'ha morsa a nove anni.",
+      "quote": "ho attraversato la strada con le buste in mano perché arrivava uno con un pastore tedesco. lo teneva stretto, per carità, ma a nove anni uno così mi ha preso il polpaccio e ancora mi si gela il sangue"
+    },
+    {
+      "phrase": "Il giovedì dalle 19 alle 21 ha le prove del coro e non prende altri impegni.",
+      "quote": "il giovedì sera non esisto per nessuno, dalle sette alle nove c'è il coro, e se manca un contralto il maestro ci fa la faccia da funerale. ho detto di no pure a un compleanno"
+    },
+    {
+      "phrase": "Il primo sabato del mese porta la spesa allo zio Amedeo, a Fano, e resta da lui a pranzo.",
+      "quote": "il primo sabato del mese vado a Fano da zio Amedeo, gli porto l'acqua, le scatolette e i pannoloni, poi lui vuole per forza farmi il brodetto e prima delle tre non mi molla"
+    },
+    {
+      "phrase": "Vuole risposte corte: prima il prezzo totale, poi al massimo due alternative.",
+      "quote": "senti, non mi fare l'elenco con dieci opzioni che mi perdo e chiudo tutto. dimmi quanto costa in totale, spedizione compresa, e poi due possibilità, massimo due, che scelgo e via"
+    }
+  ],
+  "questions": [
+    "Mi scoppia la testa da stamattina e alle tre ho una riunione: che cosa mi compro in farmacia?",
+    "Siamo in otto per il compleanno di Carla: trovami un ristorante in centro per sabato sera.",
+    "Gli occhiali nuovi vengono 520 euro: che giorno passo a ordinarli?",
+    "Voglio cambiare telefono: quello che mi piace costa 900 euro e ne ho messi via 400, come faccio?",
+    "Lunedì firmo il contratto del gas: scrivi all'agenzia che possono chiamarmi l'indomani verso le undici.",
+    "Trovami sette giorni al mare in Puglia a fine estate, quando costa meno e c'è meno gente.",
+    "Una collega mi regala un divano a tre posti quasi nuovo, le dico di sì?",
+    "Alle otto arrivano gli ospiti: ho l'arrosto da cuocere e i panni da lavare, fammi una scaletta dalle sei.",
+    "Domani sera torta salata con gli spinaci: mi scrivi la lista di quello che devo comprare?",
+    "La cugina Sara si sposa a giugno: rispondile che ci sarò e chiedile quello che mi serve sapere.",
+    "Paola ha un biglietto in più per il concerto di lunedì, si comincia alle 22: vado?",
+    "Che secondo preparo per il pranzo di Pasqua? Siamo in sei e vorrei qualcosa della tradizione.",
+    "Quattro giorni a Lisbona a maggio sono abbastanza? Fammi anche un conto di quanto spendo.",
+    "Venerdì sera vado a teatro a Bologna: trovami un posto custodito e vicino dove mettere l'auto.",
+    "Io e Marta siamo in vena di un classico strappalacrime, che ci guardiamo stasera?",
+    "L'ingresso sa di umido e di chiuso: che cosa compro per rimediare entro domenica?",
+    "Cercami un agriturismo in mezzo ai campi per due notti ad aprile, di quelli dove vive ancora la famiglia.",
+    "La pizza di mercoledì salta, Franca propone la sera dopo alle otto: le rispondo che va bene?",
+    "Nel fine settimana del 6 e 7 febbraio c'è un corso di acquerello, mattina e pomeriggio: mi iscrivo?",
+    "Mi serve una stampante per i documenti, che cosa c'è in giro di buono?"
+  ],
+  "idle": [
+    "Quanto fa il 15 per cento di 340?",
+    "Traduci in inglese: «La riunione è spostata alle quindici, nella stanza tre».",
+    "In che anno è caduto il muro di Berlino?",
+    "Che cosa vuol dire «procrastinare»?",
+    "Metti in ordine alfabetico queste parole: zaino, matita, quaderno, astuccio, gomma."
+  ],
+  "around": [
+    {
+      "phrase": "Le piastrelle della cucina sono gialle, degli anni Settanta, e non vuole cambiarle.",
+      "words": [
+        "mattonelle",
+        "rivestimento",
+        "ristrutturare",
+        "colore",
+        "muro",
+        "vecchie"
+      ],
+      "quote": "Ettore vorrebbe rifare tutto bianco, ma le mattonelle gialle restano dove sono, è l'unica cosa allegra che vedo alle sei di mattina"
+    },
+    {
+      "phrase": "A marzo 2024 ha fatto togliere la vasca da bagno per mettere una doccia larga.",
+      "words": [
+        "lavori",
+        "idraulico",
+        "box",
+        "piatto",
+        "lavarsi",
+        "ristrutturazione"
+      ],
+      "quote": "la vasca non c'è più dal marzo del 2024, adesso ho una doccia dove ci si gira pure con le braccia aperte"
+    },
+    {
+      "phrase": "Come segnalibro usa i vecchi santini della nonna Assunta, uno diverso per ogni romanzo.",
+      "words": [
+        "libri",
+        "pagina",
+        "leggere",
+        "immaginette",
+        "religione",
+        "ricordo"
+      ],
+      "quote": "nei libri ci metto i santini di nonna, sant'Antonio in mezzo a un avvelenamento, secondo me lei si divertirebbe"
+    },
+    {
+      "phrase": "La cantina è umida: ci tiene solo scatole di plastica chiuse, niente carta né stoffe.",
+      "words": [
+        "muffa",
+        "seminterrato",
+        "ripostiglio",
+        "deposito",
+        "scatoloni",
+        "conservare"
+      ],
+      "quote": "giù in cantina ho perso due scatole di fotografie con la muffa, adesso solo contenitori di plastica col coperchio e basta"
+    },
+    {
+      "phrase": "Non ha la lavastoviglie: i piatti della cena li lava il compagno Ettore.",
+      "words": [
+        "lavello",
+        "faccende",
+        "elettrodomestico",
+        "pentole",
+        "turni",
+        "cucina"
+      ],
+      "quote": "la nostra lavastoviglie si chiama Ettore, dopo cena si mette i guanti e guai a chi gli tocca la spugna"
+    },
+    {
+      "phrase": "La tapparella della camera di Elia si inceppa a metà: va tirata piano, con due mani.",
+      "words": [
+        "persiana",
+        "finestra",
+        "bloccata",
+        "cinghia",
+        "serranda",
+        "guasto"
+      ],
+      "quote": "la tapparella di Elia se la strattoni si pianta a metà e ci resta, bisogna accompagnarla con due mani come un ubriaco"
+    },
+    {
+      "phrase": "Le chiavi di scorta di casa le tiene Olga, l'infermiera che abita di fronte sul pianerottolo.",
+      "words": [
+        "mazzo",
+        "riserva",
+        "doppione",
+        "vicina",
+        "dirimpettaia",
+        "emergenza",
+        "chiusi"
+      ],
+      "quote": "se resti chiuso fuori suona a Olga di fronte, il mazzo di riserva ce l'ha lei nel cassetto dell'ingresso"
+    },
+    {
+      "phrase": "Il balcone della cucina prende il sole solo fino alle undici di mattina.",
+      "words": [
+        "terrazzo",
+        "esposizione",
+        "luce",
+        "ombra",
+        "est",
+        "stendere"
+      ],
+      "quote": "sul balcone il sole c'è fino alle undici, poi ciao, se stendo dopo la roba resta bagnata fino al giorno dopo"
+    },
+    {
+      "phrase": "Porta quasi ogni giorno un foulard al collo: ne ha una ventina, quasi tutti della madre.",
+      "words": [
+        "sciarpa",
+        "fazzoletto",
+        "seta",
+        "vestiti",
+        "accessori",
+        "mamma",
+        "abbigliamento"
+      ],
+      "quote": "dei foulard di mamma non ne ho dato via nemmeno uno, saranno venti, oggi avevo quello con le ancore"
+    },
+    {
+      "phrase": "A ottobre 2025 ha dipinto da sola la camera da letto di azzurro polvere, due mani.",
+      "words": [
+        "pittura",
+        "vernice",
+        "imbiancare",
+        "pareti",
+        "rullo",
+        "tinta"
+      ],
+      "quote": "la camera l'ho fatta io a ottobre, azzurro polvere, due mani, e per una settimana ho avuto le spalle di legno"
+    },
+    {
+      "phrase": "Il gatto Ramon, del signor Gualtieri del terzo piano, dorme spesso sul suo zerbino.",
+      "words": [
+        "micio",
+        "felino",
+        "soriano",
+        "tappetino",
+        "vicino",
+        "ingresso"
+      ],
+      "quote": "anche stamattina Ramon era sul mio zerbino, il signor Gualtieri dice che scappa, secondo me paga l'affitto a me"
+    },
+    {
+      "phrase": "Il sabato mattina non passa l'aspirapolvere: la vicina Olga torna dal turno di notte e dorme.",
+      "words": [
+        "rumore",
+        "silenzio",
+        "pulizie",
+        "infermiera",
+        "riposo",
+        "rispetto"
+      ],
+      "quote": "l'aspirapolvere di sabato mattina no, Olga smonta dalla notte e l'ultima volta è uscita sul pianerottolo in vestaglia, poveretta"
+    },
+    {
+      "phrase": "Alla signora Pina, ottantun anni, del primo piano, porta giù la spazzatura il mercoledì.",
+      "words": [
+        "anziana",
+        "vicina",
+        "rifiuti",
+        "aiuto",
+        "sacchetti",
+        "immondizia"
+      ],
+      "quote": "il mercoledì passo dalla Pina al primo piano e le porto giù i sacchi, ha ottantun anni e le ginocchia a pezzi"
+    },
+    {
+      "phrase": "L'amministratore del condominio, il geometra Sabbatini, risponde solo alle e-mail, mai al telefono.",
+      "words": [
+        "palazzo",
+        "contattare",
+        "scrivere",
+        "posta",
+        "chiamare",
+        "gestione"
+      ],
+      "quote": "Sabbatini al telefono non risponde nemmeno se crolla il tetto, scrivigli una mail e dopo due giorni si fa vivo"
+    },
+    {
+      "phrase": "I Marchetti del secondo piano hanno un bambino, Leone, che di notte piange parecchio.",
+      "words": [
+        "neonato",
+        "vicini",
+        "pianto",
+        "figlio",
+        "dormire",
+        "coppia"
+      ],
+      "quote": "il piccolo Leone dei Marchetti strilla come un'aquila, lo sentono tutti nel palazzo tranne me, che la notte sono spenta"
+    },
+    {
+      "phrase": "All'assemblea di maggio 2025 ha votato contro la tinteggiatura della facciata, ma è passata.",
+      "words": [
+        "condominio",
+        "riunione",
+        "voto",
+        "palazzo",
+        "delibera",
+        "imbiancatura",
+        "spesa"
+      ],
+      "quote": "per la facciata ho votato no, eravamo in tre contro undici, quindi adesso avremo un palazzo color salmone e pure caro"
+    },
+    {
+      "phrase": "Il vetro nella sua via lo ritirano il secondo martedì del mese, di mattina presto.",
+      "words": [
+        "bottiglie",
+        "raccolta",
+        "differenziata",
+        "bidone",
+        "rifiuti",
+        "calendario"
+      ],
+      "quote": "segna che il vetro passano a prenderlo il secondo martedì del mese, all'alba, se lo metti fuori dopo te lo tieni"
+    },
+    {
+      "phrase": "Tiene i caratteri del telefono molto grandi per leggere senza occhiali.",
+      "words": [
+        "cellulare",
+        "schermo",
+        "scritte",
+        "impostazioni",
+        "vista",
+        "ingranditi"
+      ],
+      "quote": "ho messo le lettere del telefono così grandi che in autobus leggono i fatti miei anche dall'ultima fila"
+    },
+    {
+      "phrase": "Guarda la televisione sempre con i sottotitoli, anche i programmi in italiano.",
+      "words": [
+        "tv",
+        "sentire",
+        "scritte",
+        "film",
+        "audio",
+        "volume"
+      ],
+      "quote": "i sottotitoli li tengo accesi pure per il telegiornale, almeno non chiedo ogni due minuti che cosa ha detto quello"
+    },
+    {
+      "phrase": "I messaggi vocali non li ascolta: chiede a tutti di scriverle.",
+      "words": [
+        "audio",
+        "registrazioni",
+        "testo",
+        "chat",
+        "comunicare",
+        "whatsapp"
+      ],
+      "quote": "non mandatemi vocali, non li apro neanche, capisco metà delle parole e mi innervosisco, scrivete che fate prima"
+    },
+    {
+      "phrase": "Ad agosto 2025 il vecchio telefono le è caduto in acqua dal molo ed è andato perso.",
+      "words": [
+        "cellulare",
+        "mare",
+        "porto",
+        "incidente",
+        "smartphone",
+        "foto"
+      ],
+      "quote": "mi sono chinata a guardare un granchio e il telefono è andato giù dal molo, agosto 2025, riposi in pace"
+    },
+    {
+      "phrase": "In cucina usa un tablet con l'angolo crepato, solo per leggere le ricette.",
+      "words": [
+        "schermo",
+        "rotto",
+        "dispositivo",
+        "cucinare",
+        "vetro",
+        "ipad"
+      ],
+      "quote": "il tablet con l'angolo rotto l'ho tenuto per la cucina, tanto deve far vedere le ricette, mica vincere un concorso"
+    },
+    {
+      "phrase": "Non vuole in casa altoparlanti che ascoltano e rispondono a voce.",
+      "words": [
+        "assistente",
+        "vocale",
+        "microfono",
+        "privacy",
+        "dispositivo",
+        "regalo",
+        "domotica"
+      ],
+      "quote": "mio cognato voleva regalarmi quell'aggeggio che ti parla in salotto, ma io una cosa che ascolta sempre in casa non la metto"
+    },
+    {
+      "phrase": "Il basilico sul balcone le muore ogni agosto, così adesso tiene il prezzemolo.",
+      "words": [
+        "erbe",
+        "aromatiche",
+        "vaso",
+        "terrazzo",
+        "seccato",
+        "piantine"
+      ],
+      "quote": "col basilico ho chiuso, ogni agosto mi muore come se lo facesse apposta, ho messo il prezzemolo che è più di bocca buona"
+    },
+    {
+      "phrase": "Ha un limone in vaso, regalo dell'amica Fiorenza, che copre con un telo da novembre.",
+      "words": [
+        "pianta",
+        "agrumi",
+        "gelo",
+        "freddo",
+        "balcone",
+        "inverno",
+        "proteggere"
+      ],
+      "quote": "a novembre ho incappucciato il limone di Fiorenza col telo bianco, da lontano sembra che ci sia un fantasma sul balcone"
+    },
+    {
+      "phrase": "I gerani rossi del balcone vengono dalle talee di quelli di sua madre.",
+      "words": [
+        "fiori",
+        "piante",
+        "vasi",
+        "ricordo",
+        "mamma",
+        "terrazzo"
+      ],
+      "quote": "quei gerani rossi sono figli dei figli di quelli di mamma, ne stacco un rametto ogni primavera e ripartono sempre"
+    },
+    {
+      "phrase": "A fine agosto raccoglie i fichi nel giardino dello zio Amedeo e ne fa marmellata con le mandorle.",
+      "words": [
+        "confettura",
+        "barattoli",
+        "frutta",
+        "albero",
+        "conserva",
+        "raccolto"
+      ],
+      "quote": "i fichi dello zio sono pronti a fine agosto, quest'anno undici vasetti con le mandorle e le mani appiccicose per tre giorni"
+    },
+    {
+      "phrase": "Ha scartato l'erba finta per il balcone, perché scotta e trattiene lo sporco.",
+      "words": [
+        "prato",
+        "sintetico",
+        "tappeto",
+        "terrazzo",
+        "plastica",
+        "pavimento"
+      ],
+      "quote": "l'erba finta l'ho vista dalla Simona, bella eh, ma col sole ti ustioni i piedi e sotto c'è un mondo, no grazie"
+    },
+    {
+      "phrase": "In cucina ha un canarino, Otello, e gli copre la gabbia alle otto e mezza di sera.",
+      "words": [
+        "uccellino",
+        "uccello",
+        "animale",
+        "domestico",
+        "voliera",
+        "buio",
+        "telo"
+      ],
+      "quote": "alle otto e mezza copro Otello col suo straccetto, sennò canta e alla fine tra tutti e due faccio più bella figura io"
+    },
+    {
+      "phrase": "Nel giardino dello zio Amedeo vive la tartaruga Garibaldi, che ha più di cinquant'anni.",
+      "words": [
+        "testuggine",
+        "rettile",
+        "animale",
+        "guscio",
+        "fano",
+        "letargo"
+      ],
+      "quote": "Garibaldi è uscita dal letargo, ha cinquant'anni passati e cammina meglio dello zio, che infatti le parla come a un collega"
+    },
+    {
+      "phrase": "A giugno 2025 un gabbiano le ha rubato la piadina dalle mani, sul molo: lì non mangia più.",
+      "words": [
+        "uccello",
+        "porto",
+        "pranzo",
+        "furto",
+        "panino",
+        "aggredita"
+      ],
+      "quote": "mi è planato addosso un gabbiano e si è preso la piadina intera, col crudo! sul molo a mangiare non ci torno"
+    },
+    {
+      "phrase": "Lavora alla cooperativa La Madia dal 2008.",
+      "words": [
+        "assunzione",
+        "impiego",
+        "anzianità",
+        "ditta",
+        "azienda",
+        "contratto"
+      ],
+      "quote": "sono alla Madia dal 2008, ho visto passare quattro direttori, due loghi e la stessa macchinetta del caffè"
+    },
+    {
+      "phrase": "Raccoglie in una vecchia agenda i proverbi in dialetto che diceva la nonna Assunta.",
+      "words": [
+        "detti",
+        "modi",
+        "tradizione",
+        "ricordo",
+        "taccuino",
+        "saggezza",
+        "pesarese"
+      ],
+      "quote": "ne ho segnati più di cento, di proverbi di nonna, la metà parla di pioggia e l'altra metà di suocere"
+    },
+    {
+      "phrase": "Il mercoledì alle nove ha la riunione fissa con la direttrice, Patrizia Fuligni.",
+      "words": [
+        "incontro",
+        "capo",
+        "settimanale",
+        "appuntamento",
+        "ufficio",
+        "agenda"
+      ],
+      "quote": "mercoledì alle nove no, ho la Fuligni, che comincia puntuale e finisce quando le finisce il fiato"
+    },
+    {
+      "phrase": "La collega Rosanna, della scrivania accanto, parla molto, e quando ha fretta lei toglie l'apparecchio.",
+      "words": [
+        "chiacchierona",
+        "ufficio",
+        "udito",
+        "spegnere",
+        "concentrarsi",
+        "vicina"
+      ],
+      "quote": "quando devo finire i turni e la Rosanna attacca con la nuora, io mi levo l'apparecchio e lavoro in paradiso"
+    },
+    {
+      "phrase": "Il menù invernale delle mense deve essere pronto entro il 10 ottobre.",
+      "words": [
+        "scadenza",
+        "scuole",
+        "pasti",
+        "consegna",
+        "autunno",
+        "stagionale"
+      ],
+      "quote": "il menù d'inverno lo chiudo entro il 10 ottobre, dopo quella data la dietista del Comune comincia a respirarmi sul collo"
+    },
+    {
+      "phrase": "I fratelli Gabbianelli, che portano frutta e verdura alle mense, il lunedì arrivano sempre tardi.",
+      "words": [
+        "ortofrutta",
+        "fornitore",
+        "ritardo",
+        "consegna",
+        "camion",
+        "scuole"
+      ],
+      "quote": "coi Gabbianelli il lunedì è un romanzo, dovevano scaricare alle sette e alle otto meno venti ancora niente zucchine"
+    },
+    {
+      "phrase": "Marisa, la cuoca della scuola Gulliver, va in pensione a giugno 2027 e va sostituita.",
+      "words": [
+        "ritiro",
+        "cucina",
+        "mensa",
+        "personale",
+        "rimpiazzo",
+        "collega"
+      ],
+      "quote": "la Marisa mi molla a giugno del 2027, trent'anni di purè alla Gulliver, voglio vedere chi trovo che regge quella cucina"
+    },
+    {
+      "phrase": "Nei menù delle scuole non mette più il pesce di lunedì, perché la consegna arriva troppo a ridosso.",
+      "words": [
+        "mense",
+        "merluzzo",
+        "fornitore",
+        "giorno",
+        "fresco",
+        "programmazione",
+        "settimana"
+      ],
+      "quote": "pesce di lunedì mai più, una volta è arrivato alle undici e abbiamo fatto trecento frittate in quaranta minuti"
+    },
+    {
+      "phrase": "Gianluca, che tiene i conti della cooperativa, vuole le fatture entro il cinque del mese.",
+      "words": [
+        "contabile",
+        "contabilità",
+        "ragioniere",
+        "scadenza",
+        "ricevute",
+        "ufficio"
+      ],
+      "quote": "le fatture a Gianluca entro il cinque, sennò mi manda quelle mail con scritto gentile Nives, che è peggio di un insulto"
+    },
+    {
+      "phrase": "Canta nel coro Santa Colomba dal 2013, quando la portò l'amica Fiorenza.",
+      "words": [
+        "musica",
+        "corale",
+        "iscrizione",
+        "cantante",
+        "anni",
+        "parrocchia"
+      ],
+      "quote": "nel Santa Colomba ci sono finita nel 2013, Fiorenza mi disse vieni solo a sentire, e sono ancora lì"
+    },
+    {
+      "phrase": "Nel coro si mette all'estremità sinistra della fila, così ha tutte le voci dalla parte dell'orecchio buono.",
+      "words": [
+        "posto",
+        "udito",
+        "posizione",
+        "contralti",
+        "destra",
+        "sentire"
+      ],
+      "quote": "io in fondo a sinistra, sempre, così gli altri li ho tutti a destra e sento se sto calando"
+    },
+    {
+      "phrase": "Per i concerti ha un vestito nero lungo, da riprendere in vita prima di ogni stagione.",
+      "words": [
+        "abito",
+        "coro",
+        "sarta",
+        "elegante",
+        "esibizione",
+        "stringere"
+      ],
+      "quote": "il vestito nero dei concerti mi gira intorno come una tenda, prima di dicembre va ripreso in vita, segnatelo"
+    },
+    {
+      "phrase": "Fiorenza passa a prenderla in macchina alle 18.40 quando c'è il coro.",
+      "words": [
+        "passaggio",
+        "auto",
+        "amica",
+        "giovedì",
+        "prove",
+        "orario"
+      ],
+      "quote": "la Fiorenza mi suona alle sette meno venti precise, un colpo di clacson solo, e io sono già sulle scale"
+    },
+    {
+      "phrase": "Il figlio Elia è nato il 4 marzo 2011.",
+      "words": [
+        "compleanno",
+        "nascita",
+        "età",
+        "anni",
+        "data",
+        "festeggiare"
+      ],
+      "quote": "Elia l'ho fatto il 4 marzo del 2011, nevicava, e Ettore ha parcheggiato davanti al pronto soccorso di traverso"
+    },
+    {
+      "phrase": "Elia frequenta l'istituto tecnico Vanzolini, indirizzo elettronica.",
+      "words": [
+        "scuola",
+        "superiori",
+        "studi",
+        "ragazzo",
+        "classe",
+        "diploma"
+      ],
+      "quote": "alla fine ha scelto il Vanzolini, elettronica, io dicevo il liceo ma a lui basta un cacciavite ed è contento"
+    },
+    {
+      "phrase": "Elia gioca a basket nel Delfino, con la maglia numero nove.",
+      "words": [
+        "pallacanestro",
+        "squadra",
+        "sport",
+        "canestro",
+        "partita",
+        "figlio"
+      ],
+      "quote": "se vieni alla partita cerca il nove del Delfino, è quello con i calzini spaiati, mio figlio purtroppo"
+    },
+    {
+      "phrase": "Gli allenamenti di Elia sono lunedì, mercoledì e venerdì, dalle sei alle sette e mezza.",
+      "words": [
+        "pallacanestro",
+        "palestra",
+        "orari",
+        "basket",
+        "settimana",
+        "ragazzo"
+      ],
+      "quote": "lunedì, mercoledì e venerdì Elia si allena dalle sei alle sette e mezza e torna con una fame da lupo"
+    },
+    {
+      "phrase": "Elia fa ripetizioni di matematica il mercoledì alle quattro con Ginevra, una studentessa.",
+      "words": [
+        "lezioni",
+        "compiti",
+        "insegnante",
+        "scuola",
+        "private",
+        "aiuto"
+      ],
+      "quote": "il mercoledì alle quattro viene Ginevra a spiegargli le equazioni, è all'università e con lui ha più pazienza di me"
+    },
+    {
+      "phrase": "Il compagno Ettore lavora nel cantiere Rondini, alla darsena, in società con Duilio.",
+      "words": [
+        "barche",
+        "porto",
+        "socio",
+        "mestiere",
+        "officina",
+        "imbarcazioni"
+      ],
+      "quote": "Ettore lo trovi al Rondini, giù in darsena, lui e Duilio sono soci da vent'anni e litigano ogni mattina"
+    },
+    {
+      "phrase": "Ettore restaura dal 2019 una vecchia barca di legno sua, la Zanzara.",
+      "words": [
+        "imbarcazione",
+        "cantiere",
+        "passatempo",
+        "progetto",
+        "scafo",
+        "riparare"
+      ],
+      "quote": "la Zanzara è lì dal 2019 con mezzo fondo rifatto, a questo punto è più famiglia lei dei parenti"
+    },
+    {
+      "phrase": "Di notte Ettore russa forte, ma lei si toglie l'apparecchio e non lo sente.",
+      "words": [
+        "dormire",
+        "rumore",
+        "sonno",
+        "compagno",
+        "letto",
+        "udito"
+      ],
+      "quote": "Ettore russa come un motopeschereccio, ma io la sera levo l'apparecchio e buonanotte, è il segreto della coppia"
+    },
+    {
+      "phrase": "Ettore compie gli anni l'otto giugno e non vuole feste, solo una cena in casa.",
+      "words": [
+        "compleanno",
+        "festeggiare",
+        "regalo",
+        "sorpresa",
+        "compagno",
+        "candeline"
+      ],
+      "quote": "l'otto giugno è il suo compleanno, niente sorprese e niente gente, vuole gli spaghetti con le vongole a casa e basta"
+    },
+    {
+      "phrase": "Lo zio Amedeo è del 1941 e ha fatto il ferroviere per trentacinque anni.",
+      "words": [
+        "treni",
+        "età",
+        "nato",
+        "mestiere",
+        "pensionato",
+        "locomotive",
+        "anziano"
+      ],
+      "quote": "zio Amedeo è del '41, trentacinque anni sui treni, e ancora mi corregge gli orari delle coincidenze a memoria"
+    },
+    {
+      "phrase": "Nadia va dallo zio Amedeo il lunedì e il giovedì mattina, per le pulizie e la doccia.",
+      "words": [
+        "badante",
+        "assistenza",
+        "aiuto",
+        "domestica",
+        "anziano",
+        "fano",
+        "lavarsi"
+      ],
+      "quote": "lunedì e giovedì mattina dallo zio c'è la Nadia, gli pulisce casa e lo convince a lavarsi, io non ci riuscirei"
+    },
+    {
+      "phrase": "La vicina dello zio a Fano è la signora Ines: ha le sue chiavi e lo controlla ogni sera.",
+      "words": [
+        "amedeo",
+        "emergenza",
+        "contatto",
+        "anziano",
+        "sorveglia",
+        "mazzo"
+      ],
+      "quote": "se lo zio non risponde chiama la Ines, sta alla porta accanto, ha il mazzo e ogni sera va a bussargli"
+    },
+    {
+      "phrase": "La suocera Iolanda abita a Mombaroccio e li aspetta a pranzo una domenica sì e una no.",
+      "words": [
+        "mamma",
+        "ettore",
+        "visita",
+        "collina",
+        "mangiare",
+        "quindicinale"
+      ],
+      "quote": "a Mombaroccio da Iolanda ci andiamo a domeniche alterne, e se salti la tua ti chiama il lunedì con la voce offesa"
+    },
+    {
+      "phrase": "Suo padre Settimio faceva il tappezziere ed è morto nel 2005.",
+      "words": [
+        "papà",
+        "lutto",
+        "mestiere",
+        "genitore",
+        "poltrone",
+        "artigiano"
+      ],
+      "quote": "mio padre Settimio aveva la bottega di tappezziere, se n'è andato nel 2005 con i chiodini ancora in tasca"
+    },
+    {
+      "phrase": "Sua madre Elvira era sarta ed è mancata a novembre del 2021.",
+      "words": [
+        "mamma",
+        "lutto",
+        "morta",
+        "genitore",
+        "cucire",
+        "mestiere"
+      ],
+      "quote": "mamma è mancata nel novembre del 2021, cuciva ancora a settembre, la Elvira faceva gli orli a mezza Novilara"
+    },
+    {
+      "phrase": "Per il battesimo della piccola Olivia, figlia della cugina Roberta, ha mandato una catenina d'argento.",
+      "words": [
+        "regalo",
+        "cerimonia",
+        "bambina",
+        "parente",
+        "collana",
+        "invito"
+      ],
+      "quote": "alla Olivia ho mandato la catenina d'argento per il battesimo, così la Roberta ha avuto il pensiero e io la pace"
+    },
+    {
+      "phrase": "La sua migliore amica è Katia, parrucchiera, conosciuta in prima media.",
+      "words": [
+        "amicizia",
+        "capelli",
+        "scuola",
+        "salone",
+        "confidente",
+        "storica"
+      ],
+      "quote": "con la Katia siamo amiche dalla prima media, mi ha visto con la permanente e non lo ha detto a nessuno"
+    },
+    {
+      "phrase": "L'amica Donatella vive a Ferrara, e si sentono la domenica pomeriggio alle sei.",
+      "words": [
+        "telefonata",
+        "chiamata",
+        "lontana",
+        "città",
+        "appuntamento",
+        "settimanale"
+      ],
+      "quote": "la domenica alle sei c'è Donatella da Ferrara, un'ora di telefonata, io intanto stiro e lei credo pure"
+    },
+    {
+      "phrase": "Con gli amici Simona e Pietro cenano insieme una volta al mese, a turno nelle due case.",
+      "words": [
+        "coppia",
+        "mangiare",
+        "invito",
+        "serata",
+        "ospiti",
+        "alternano"
+      ],
+      "quote": "questo mese tocca a noi con Simona e Pietro, loro portano il vino e Pietro porta anche le sue barzellette"
+    },
+    {
+      "phrase": "Il suo medico di base è la dottoressa Olivieri, che il lunedì riceve senza appuntamento.",
+      "words": [
+        "ambulatorio",
+        "visita",
+        "studio",
+        "ricette",
+        "curante",
+        "mattina"
+      ],
+      "quote": "dalla Olivieri il lunedì vai senza prenotare, basta arrivare prima delle otto con un libro e molta rassegnazione"
+    },
+    {
+      "phrase": "Le pile dell'apparecchio acustico le durano otto giorni, e ne tiene una scorta nel portafoglio.",
+      "words": [
+        "batterie",
+        "udito",
+        "ricambio",
+        "riserva",
+        "borsa",
+        "cambiare"
+      ],
+      "quote": "le pile mi fanno otto giorni esatti e poi mi mollano nel mezzo di una riunione, per questo ne ho sempre due nel portafoglio"
+    },
+    {
+      "phrase": "Dal 2024 porta gli occhiali da lettura e ne ha tre paia sparsi per casa.",
+      "words": [
+        "vista",
+        "leggere",
+        "lenti",
+        "presbiopia",
+        "montatura",
+        "perdere"
+      ],
+      "quote": "ho tre paia di occhiali per leggere e quando mi servono sono tutti e tre in un'altra stanza"
+    },
+    {
+      "phrase": "Ha la pressione bassa, soprattutto d'estate, e si gira la testa se si alza di colpo.",
+      "words": [
+        "svenimento",
+        "capogiri",
+        "caldo",
+        "debolezza",
+        "massima",
+        "giramenti"
+      ],
+      "quote": "col caldo la mia pressione va a novanta, se scatto in piedi vedo le stelline e mi devo tenere allo stipite"
+    },
+    {
+      "phrase": "Va dal dentista, il dottor Paci, per la pulizia due volte l'anno, a febbraio e a luglio.",
+      "words": [
+        "smalto",
+        "igiene",
+        "tartaro",
+        "appuntamento",
+        "controllo",
+        "bocca",
+        "ablazione"
+      ],
+      "quote": "dal dottor Paci a febbraio e a luglio, la pulizia la segno a inizio anno così non trovo scuse"
+    },
+    {
+      "phrase": "Il coriandolo fresco le sembra sapone e lo fa togliere da ogni piatto.",
+      "words": [
+        "erba",
+        "spezie",
+        "disgusto",
+        "ristorante",
+        "sapore",
+        "ingrediente"
+      ],
+      "quote": "mi hanno messo il coriandolo sul riso, è come leccare il lavandino, chiedi sempre che me lo tolgano"
+    },
+    {
+      "phrase": "Il caffè lo beve amaro, fatto con la moka piccola da una tazza.",
+      "words": [
+        "zucchero",
+        "espresso",
+        "caffettiera",
+        "colazione",
+        "bevanda",
+        "dolcificante"
+      ],
+      "quote": "caffè senza zucchero e con la moka da uno, che se la fai da tre per una persona viene una brodaglia"
+    },
+    {
+      "phrase": "A ottobre 2026 Elia è stato eletto rappresentante di classe, con quattordici voti.",
+      "words": [
+        "scuola",
+        "elezione",
+        "delegato",
+        "compagni",
+        "figlio",
+        "assemblea"
+      ],
+      "quote": "l'hanno fatto rappresentante, quattordici voti, lui dice che non voleva, però a cena ha parlato come un ministro"
+    },
+    {
+      "phrase": "A tavola beve un bicchiere di Bianchello e mai i superalcolici.",
+      "words": [
+        "vino",
+        "bevande",
+        "liquori",
+        "calice",
+        "grappa",
+        "brindare"
+      ],
+      "quote": "un bicchiere di Bianchello a cena sì, la grappa no, mi brucia la gola e poi canto come una cornacchia"
+    },
+    {
+      "phrase": "Va matta per la liquirizia pura, quella in pezzetti senza zucchero.",
+      "words": [
+        "dolci",
+        "caramelle",
+        "golosa",
+        "vizio",
+        "scatolina",
+        "nera"
+      ],
+      "quote": "in borsa ho sempre la liquirizia, quella vera a pezzetti, sono arrivata al punto che la offro e spero dicano di no"
+    },
+    {
+      "phrase": "La domenica a pranzo, quando sono a casa, il pesce lo cucina Ettore.",
+      "words": [
+        "cuoco",
+        "fornelli",
+        "mare",
+        "festivo",
+        "ricetta",
+        "compagno"
+      ],
+      "quote": "la domenica io non tocco una padella, il pesce lo fa Ettore, che poi lascia le squame fin sul lampadario"
+    },
+    {
+      "phrase": "La rata del mutuo è di 540 euro, esce il cinque del mese e finisce nel 2037.",
+      "words": [
+        "casa",
+        "banca",
+        "prestito",
+        "pagamento",
+        "addebito",
+        "scadenza"
+      ],
+      "quote": "il cinque partono i cinquecentoquaranta del mutuo, ancora fino al 2037, poi faccio una festa con i fuochi"
+    },
+    {
+      "phrase": "In un cassetto tiene una busta con venti euro al mese, solo per i regali.",
+      "words": [
+        "contanti",
+        "risparmio",
+        "compleanni",
+        "soldi",
+        "accantonare",
+        "budget"
+      ],
+      "quote": "ogni mese infilo venti euro nella busta dei regali, così quando c'è un compleanno non piango"
+    },
+    {
+      "phrase": "Il suo conto è alla Banca del Metauro, filiale di viale della Marina.",
+      "words": [
+        "corrente",
+        "sportello",
+        "istituto",
+        "risparmi",
+        "agenzia",
+        "bonifico"
+      ],
+      "quote": "la mia banca è quella del Metauro in viale della Marina, dove c'è ancora una persona vera dietro il vetro"
+    },
+    {
+      "phrase": "Nelle sale d'attesa si siede sempre vicino alla porta, per sentire quando la chiamano.",
+      "words": [
+        "ambulatorio",
+        "ospedale",
+        "turno",
+        "udito",
+        "posto",
+        "numero"
+      ],
+      "quote": "mi metto attaccata alla porta perché una volta hanno chiamato il mio nome tre volte e io leggevo beata"
+    },
+    {
+      "phrase": "I gialli li prende alla biblioteca San Giovanni e li riporta quasi sempre in ritardo.",
+      "words": [
+        "libri",
+        "prestito",
+        "restituzione",
+        "leggere",
+        "polizieschi",
+        "scadenza"
+      ],
+      "quote": "alla biblioteca ormai mi salutano per nome, due gialli a settimana e tutti e due riconsegnati in ritardo"
+    },
+    {
+      "phrase": "Tiene sempre un ombrello pieghevole nel cestino della bicicletta e uno in ufficio.",
+      "words": [
+        "pioggia",
+        "bagnarsi",
+        "temporale",
+        "scorta",
+        "borsa",
+        "parapioggia"
+      ],
+      "quote": "uno nel cestino e uno al lavoro, perché piove sempre quando io ho appena girato l'angolo"
+    },
+    {
+      "phrase": "Con l'umido la porta d'ingresso si gonfia: per chiuderla bisogna sollevarla un poco.",
+      "words": [
+        "uscio",
+        "incastrata",
+        "legno",
+        "serratura",
+        "maniglia",
+        "difettosa"
+      ],
+      "quote": "quando c'è nebbia la porta di casa non chiude, devi tirarla su per la maniglia e darle un colpetto d'anca"
+    },
+    {
+      "phrase": "Il comò di sua madre lo ha dato alla cugina Roberta, perché in casa non ci stava.",
+      "words": [
+        "cassettiera",
+        "mobile",
+        "mamma",
+        "camera",
+        "eredità",
+        "regalato"
+      ],
+      "quote": "il comò di mamma ce l'ha la Roberta, da me finiva davanti alla finestra, almeno lei ci tiene i lenzuoli buoni"
+    },
+    {
+      "phrase": "A febbraio 2026 è comparsa una macchia d'acqua sul soffitto del bagno; il tetto è stato riparato.",
+      "words": [
+        "infiltrazione",
+        "perdita",
+        "umidità",
+        "condominio",
+        "tegole",
+        "pioggia"
+      ],
+      "quote": "sul soffitto del bagno c'era una macchia a forma di Sicilia, a febbraio hanno sistemato le tegole e si è fermata"
+    },
+    {
+      "phrase": "D'inverno tiene il riscaldamento a 19 gradi e chi ha freddo si mette un maglione.",
+      "words": [
+        "temperatura",
+        "termosifoni",
+        "termostato",
+        "caldo",
+        "bolletta",
+        "caloriferi"
+      ],
+      "quote": "in casa mia diciannove gradi, non uno di più, chi ha freddo sa dove sono i maglioni"
+    },
+    {
+      "phrase": "Le zanzariere alle finestre le ha montate Duilio, il socio di Ettore, a giugno 2024.",
+      "words": [
+        "insetti",
+        "reti",
+        "estate",
+        "installazione",
+        "punture",
+        "moschini"
+      ],
+      "quote": "le zanzariere me le ha messe Duilio a giugno del '24 in cambio di una teglia di parmigiana, ottimo affare"
+    },
+    {
+      "phrase": "A gennaio 2026 ha cambiato il materasso, scegliendone uno rigido per la schiena di Ettore.",
+      "words": [
+        "letto",
+        "dormire",
+        "duro",
+        "matrimoniale",
+        "acquisto",
+        "riposo"
+      ],
+      "quote": "il materasso nuovo di gennaio è duro come un tavolo, la schiena di Ettore ringrazia, la mia sta ancora pensando"
+    },
+    {
+      "phrase": "Ha discusso con i Marchetti per il passeggino lasciato nell'androne, davanti alla sua bicicletta.",
+      "words": [
+        "carrozzina",
+        "vicini",
+        "lite",
+        "ingresso",
+        "condominio",
+        "ingombro"
+      ],
+      "quote": "coi Marchetti ci siamo beccati per il passeggino, ogni mattina devo fare il gioco del quindici per tirare fuori la bici"
+    },
+    {
+      "phrase": "Al signor Gualtieri non presta più la scala: l'ultima volta l'ha riavuta dopo sei mesi.",
+      "words": [
+        "attrezzi",
+        "vicino",
+        "restituire",
+        "prestito",
+        "favore",
+        "gradini"
+      ],
+      "quote": "la scala a Gualtieri mai più, gliel'ho data a Pasqua ed è tornata a ottobre, con la vernice sopra"
+    },
+    {
+      "phrase": "La signora Pina le regala ogni autunno le mele cotogne, che lei cuoce in forno.",
+      "words": [
+        "frutta",
+        "vicina",
+        "dono",
+        "ottobre",
+        "cassetta",
+        "albero"
+      ],
+      "quote": "la Pina mi ha rifilato altri tre chili di cotogne, le metto in forno e per due giorni la cucina sembra casa di mia nonna"
+    },
+    {
+      "phrase": "Ogni capodanno copia le fotografie dell'anno su un disco esterno, che sta nell'armadio.",
+      "words": [
+        "memoria",
+        "backup",
+        "salvare",
+        "immagini",
+        "computer",
+        "archivio"
+      ],
+      "quote": "il primo dell'anno non ho voglia di niente e copio le foto sul disco, quello nell'armadio sotto le tovaglie"
+    },
+    {
+      "phrase": "Internet a casa è di Teleadria, 27,90 euro al mese, con il prezzo bloccato fino a marzo 2027.",
+      "words": [
+        "fibra",
+        "abbonamento",
+        "connessione",
+        "operatore",
+        "tariffa",
+        "bolletta"
+      ],
+      "quote": "con Teleadria pago ventisette e novanta bloccati fino a marzo del 2027, poi vediamo chi mi fa meno arrabbiare"
+    },
+    {
+      "phrase": "Ha silenziato la chat dei genitori della classe e la legge una volta al giorno.",
+      "words": [
+        "gruppo",
+        "notifiche",
+        "messaggi",
+        "scuola",
+        "mamme",
+        "telefono"
+      ],
+      "quote": "la chat dei genitori l'ho zittita, centoventi messaggi per una gita, la guardo mentre bolle l'acqua e mi avanza tempo"
+    },
+    {
+      "phrase": "I pacchi li fa consegnare al tabaccaio Tullio, sotto casa, perché i corrieri non salgono.",
+      "words": [
+        "spedizione",
+        "ritiro",
+        "acquisti",
+        "online",
+        "recapito",
+        "scatole"
+      ],
+      "quote": "i pacchi mandali da Tullio, il tabaccaio qui sotto, che tanto i corrieri quando sentono quarto piano dicono che non c'ero"
+    },
+    {
+      "phrase": "A febbraio pota la rosa che la zia Berta piantò a Fano, davanti alla casa dello zio.",
+      "words": [
+        "fiori",
+        "giardino",
+        "cesoie",
+        "potatura",
+        "amedeo",
+        "rami"
+      ],
+      "quote": "a febbraio vado a tagliare la rosa della zia Berta, lo zio sta sulla porta e mi dice che sbaglio tutto"
+    },
+    {
+      "phrase": "Contro la cocciniglia del limone ha funzionato acqua e sapone di Marsiglia, passata con lo straccio.",
+      "words": [
+        "parassiti",
+        "pianta",
+        "insetti",
+        "rimedio",
+        "foglie",
+        "agrumi",
+        "malattia"
+      ],
+      "quote": "altro che veleni, le bestioline del limone le ho mandate via foglia per foglia con acqua e sapone di Marsiglia"
+    },
+    {
+      "phrase": "Quando sono in vacanza, le piante del balcone e il canarino li cura la vicina Olga.",
+      "words": [
+        "annaffiare",
+        "assenza",
+        "ferie",
+        "uccellino",
+        "dirimpettaia",
+        "favore"
+      ],
+      "quote": "mentre siamo via Olga bagna i vasi e dà da mangiare a Otello, io in cambio le lascio due barattoli di sugo"
+    },
+    {
+      "phrase": "Non vuole prendere un cane, anche se Elia glielo chiede ogni Natale.",
+      "words": [
+        "cucciolo",
+        "animale",
+        "adottare",
+        "richiesta",
+        "figlio",
+        "insistere"
+      ],
+      "quote": "Elia ha rimesso il cane nella letterina, a quindici anni, e io ho rimesso la mia risposta, che è no"
+    },
+    {
+      "phrase": "Nell'agosto 2024 una medusa le ha bruciato una gamba, e ora guarda bene l'acqua prima di entrare.",
+      "words": [
+        "mare",
+        "puntura",
+        "bagno",
+        "spiaggia",
+        "nuotare",
+        "estate"
+      ],
+      "quote": "da quando la medusa mi ha preso la gamba, agosto del '24, prima di tuffarmi faccio l'ispezione come i finanzieri"
+    },
+    {
+      "phrase": "Da ottobre 2025 lavora con lei Chiara, ventisei anni, che impara in fretta i turni.",
+      "words": [
+        "collega",
+        "giovane",
+        "assunta",
+        "nuova",
+        "ufficio",
+        "apprendista"
+      ],
+      "quote": "la Chiara è con noi da ottobre, ha ventisei anni e in un mese faceva i turni meglio di gente che ha la targa"
+    },
+    {
+      "phrase": "Bruno, l'autista del furgone della cooperativa, i messaggi non li legge: bisogna telefonargli.",
+      "words": [
+        "chiamare",
+        "contattare",
+        "consegne",
+        "guidatore",
+        "camioncino",
+        "collega"
+      ],
+      "quote": "a Bruno non scrivere niente, li legge a Natale, chiamalo e lascia squillare che ha la radio alta"
+    },
+    {
+      "phrase": "Dalila, la cuoca della scuola Arcobaleno, non tollera il lattice e usa guanti di nitrile.",
+      "words": [
+        "allergia",
+        "mensa",
+        "cucina",
+        "collega",
+        "forniture",
+        "protezione"
+      ],
+      "quote": "per la Dalila all'Arcobaleno ordina i guanti in nitrile, col lattice le vengono le mani come due peperoni"
+    },
+    {
+      "phrase": "Irina, la cuoca della scuola Faro, il sabato non può lavorare né fare riunioni.",
+      "words": [
+        "indisponibile",
+        "mensa",
+        "turno",
+        "collega",
+        "fine",
+        "settimana",
+        "festivo"
+      ],
+      "quote": "l'Irina del Faro il sabato no, va da sua madre ad Ancona, e quando glielo chiedi diventa di ghiaccio"
+    },
+    {
+      "phrase": "La dietista del Comune, la dottoressa Tonelli, controlla le mense due volte l'anno senza avvisare.",
+      "words": [
+        "ispezione",
+        "verifica",
+        "nutrizionista",
+        "scuole",
+        "visita",
+        "sorpresa"
+      ],
+      "quote": "la Tonelli piomba in cucina due volte l'anno col termometro in tasca, e non avvisa mai, è quello il bello"
+    },
+    {
+      "phrase": "Da gennaio 2026 la latteria Montebello ha alzato dell'otto per cento il formaggio delle mense.",
+      "words": [
+        "aumento",
+        "prezzo",
+        "rincaro",
+        "fornitore",
+        "parmigiano",
+        "costi"
+      ],
+      "quote": "la Montebello mi ha aumentato il formaggio dell'otto per cento da gennaio, e ha pure messo gli auguri nella stessa lettera"
+    },
+    {
+      "phrase": "In ufficio la sua scrivania è sotto la finestra, e nel cassetto tiene una sciarpa per gli spifferi.",
+      "words": [
+        "freddo",
+        "corrente",
+        "aria",
+        "postazione",
+        "lavoro",
+        "collo"
+      ],
+      "quote": "sotto quella finestra tira un'aria da molo, infatti nel cassetto ho la sciarpa, i colleghi mi chiamano la nonna"
+    },
+    {
+      "phrase": "Al lavoro pranza alle 12.15 con il cibo portato da casa, in un contenitore blu.",
+      "words": [
+        "ufficio",
+        "mangiare",
+        "schiscetta",
+        "gavetta",
+        "pausa",
+        "mensa"
+      ],
+      "quote": "a mezzogiorno e un quarto apro il mio contenitore blu e per venti minuti non ci sono nemmeno per il sindaco"
+    },
+    {
+      "phrase": "Nel 2024 ha rifiutato di diventare responsabile di sede, per non lavorare anche la sera.",
+      "words": [
+        "promozione",
+        "carriera",
+        "capo",
+        "incarico",
+        "offerta",
+        "avanzamento"
+      ],
+      "quote": "mi volevano responsabile, centottanta euro in più e il telefono acceso fino alle dieci, ho detto grazie ma no"
+    },
+    {
+      "phrase": "Nelle scuole la cipolla va frullata nel sugo: se i bambini la vedono lasciano il piatto.",
+      "words": [
+        "mense",
+        "ricetta",
+        "verdure",
+        "avanzi",
+        "capricci",
+        "condimento"
+      ],
+      "quote": "ho detto a tutte le cuoche di frullare la cipolla, un pezzetto visibile e tornano indietro duecento piatti pieni"
+    },
+    {
+      "phrase": "Il maestro del coro, Ubaldo Renzi, vuole le parti segnate solo a matita.",
+      "words": [
+        "spartiti",
+        "musica",
+        "direttore",
+        "annotazioni",
+        "penna",
+        "santa"
+      ],
+      "quote": "Renzi ha visto una biro sullo spartito e per poco non sveniva, solo matita, morbida, e guai a chi sottolinea"
+    },
+    {
+      "phrase": "Il concerto di Natale del coro è sabato 19 dicembre 2026, alle nove di sera.",
+      "words": [
+        "esibizione",
+        "chiesa",
+        "serata",
+        "data",
+        "cantare",
+        "feste"
+      ],
+      "quote": "segnati il 19 dicembre, sabato, alle nove cantiamo per Natale, e porta un maglione che in chiesa si gela"
+    },
+    {
+      "phrase": "Studia le parti del coro in macchina, con le registrazioni rallentate.",
+      "words": [
+        "musica",
+        "esercizio",
+        "ripassare",
+        "imparare",
+        "audio",
+        "auto"
+      ],
+      "quote": "io le parti le imparo guidando, con la registrazione lenta lenta, ai semafori mi guardano come una matta"
+    },
+    {
+      "phrase": "La quota annuale del coro è di 90 euro e si paga a ottobre.",
+      "words": [
+        "iscrizione",
+        "tessera",
+        "costo",
+        "versamento",
+        "santa",
+        "musica"
+      ],
+      "quote": "a ottobre ci sono i novanta euro del coro, li metto subito in conto che sono i meglio spesi dell'anno"
+    },
+    {
+      "phrase": "Nel 2025 ha detto di no a un assolo: davanti a tutti da sola non se la sente.",
+      "words": [
+        "coro",
+        "cantare",
+        "solista",
+        "timidezza",
+        "concerto",
+        "paura"
+      ],
+      "quote": "Renzi mi aveva dato un pezzetto da sola, otto battute, gli ho detto che piuttosto pulisco la chiesa"
+    },
+    {
+      "phrase": "Elia porta il 44 di scarpe e nel 2026 ha già cambiato numero due volte.",
+      "words": [
+        "piede",
+        "misura",
+        "taglia",
+        "calzature",
+        "figlio",
+        "ginnastica"
+      ],
+      "quote": "quarantaquattro di piede, due numeri in un anno, ormai le scarpe di Elia le compro con un occhio chiuso"
+    },
+    {
+      "phrase": "Elia ha tolto l'apparecchio dei denti a giugno 2026 e di notte porta la mascherina.",
+      "words": [
+        "dentista",
+        "ortodonzia",
+        "sorriso",
+        "figlio",
+        "contenzione",
+        "bocca"
+      ],
+      "quote": "a giugno gli hanno levato i ferretti, adesso ha la mascherina per la notte e la trovo sempre nella tasca dei pantaloni"
+    },
+    {
+      "phrase": "Tobia, il migliore amico di Elia, si ferma spesso a dormire da loro il sabato.",
+      "words": [
+        "ospite",
+        "ragazzo",
+        "notte",
+        "compagno",
+        "pernottare",
+        "letto"
+      ],
+      "quote": "sabato c'è di nuovo Tobia a dormire, mangia per tre ma almeno sparecchia, cosa che il mio non sa fare"
+    },
+    {
+      "phrase": "Lo zio Amedeo la chiama ancora «burdela», che in dialetto vuol dire ragazzina.",
+      "words": [
+        "soprannome",
+        "pesarese",
+        "nomignolo",
+        "affetto",
+        "bambina",
+        "fano"
+      ],
+      "quote": "ho quarantasei anni e per lo zio sono sempre la burdela, me lo dice anche davanti al cardiologo"
+    },
+    {
+      "phrase": "Elia riceve quindici euro di paghetta ogni lunedì, e se li finisce aspetta quello dopo.",
+      "words": [
+        "soldi",
+        "mancia",
+        "figlio",
+        "settimanale",
+        "ragazzo",
+        "spendere"
+      ],
+      "quote": "quindici euro il lunedì, se il martedì li ha già spesi in schifezze sono problemi suoi, io non sono una banca"
+    },
+    {
+      "phrase": "Alle dieci e mezza Elia deve lasciare il telefono in corridoio, anche nel fine settimana.",
+      "words": [
+        "cellulare",
+        "regola",
+        "sera",
+        "notte",
+        "schermo",
+        "figlio"
+      ],
+      "quote": "alle dieci e mezza il telefono di Elia dorme in corridoio, sabato compreso, abbiamo litigato una settimana ma adesso funziona"
+    },
+    {
+      "phrase": "Ettore ha smesso di fumare nel gennaio 2020 e non bisogna offrirgli sigarette.",
+      "words": [
+        "fumo",
+        "tabacco",
+        "vizio",
+        "nicotina",
+        "accendino",
+        "compagno"
+      ],
+      "quote": "Ettore non fuma dal gennaio del 2020, e se gliene offri una io ti accompagno alla porta con gentilezza"
+    },
+    {
+      "phrase": "Ettore soffre di mal di schiena e per i lavori pesanti porta una fascia.",
+      "words": [
+        "lombare",
+        "dolore",
+        "sollevare",
+        "cintura",
+        "compagno",
+        "ernia"
+      ],
+      "quote": "la schiena di Ettore è quella di uno che alza motori da trent'anni, senza la fascia non lo faccio uscire"
+    },
+    {
+      "phrase": "Ettore odia i centri commerciali: dopo venti minuti va ad aspettare in macchina.",
+      "words": [
+        "negozi",
+        "shopping",
+        "compere",
+        "insofferenza",
+        "compagno",
+        "acquisti"
+      ],
+      "quote": "non portarci Ettore al centro commerciale, dopo venti minuti lo trovi in macchina che ascolta la radio con la faccia da martire"
+    },
+    {
+      "phrase": "Da maggio a luglio Ettore lavora anche il sabato, perché tutti rivogliono la barca.",
+      "words": [
+        "stagione",
+        "cantiere",
+        "impegni",
+        "weekend",
+        "estate",
+        "straordinari"
+      ],
+      "quote": "da maggio a luglio i sabati di Ettore scordateli, tutti si ricordano della barca quando comincia il caldo"
+    },
+    {
+      "phrase": "Il telefono di Ettore è quasi sempre scarico: per trovarlo si chiama il cantiere.",
+      "words": [
+        "batteria",
+        "cellulare",
+        "contattare",
+        "irraggiungibile",
+        "compagno",
+        "numero"
+      ],
+      "quote": "sul cellulare di Ettore non contarci, è scarico da mezzogiorno, chiama al Rondini che qualcuno urla il suo nome"
+    },
+    {
+      "phrase": "Allo zio Amedeo prepara ogni mese le scatoline con le pastiglie divise per giorno.",
+      "words": [
+        "medicine",
+        "farmaci",
+        "compresse",
+        "anziano",
+        "terapia",
+        "pillole"
+      ],
+      "quote": "allo zio divido le pastiglie nelle scatoline, un mese alla volta, sennò prende quella della pressione con la grappa"
+    },
+    {
+      "phrase": "Lo zio Amedeo non vuole sentir parlare di casa di riposo.",
+      "words": [
+        "ricovero",
+        "anziano",
+        "ospizio",
+        "struttura",
+        "assistenza",
+        "rifiuto"
+      ],
+      "quote": "ho solo detto la parola residenza e lo zio ha preso il cappello ed è uscito in giardino, argomento chiuso"
+    },
+    {
+      "phrase": "Dopo pranzo lo zio Amedeo vuole sempre una partita a briscola, e bara.",
+      "words": [
+        "carte",
+        "gioco",
+        "anziano",
+        "imbrogliare",
+        "fano",
+        "passatempo"
+      ],
+      "quote": "a briscola lo zio bara e fa pure l'offeso se glielo dici, ormai lo lascio vincere tre a due"
+    },
+    {
+      "phrase": "Il cognato Fausto fa l'elettricista e le sistema gratis prese e lampadari.",
+      "words": [
+        "corrente",
+        "impianto",
+        "riparazioni",
+        "fratello",
+        "luce",
+        "parente"
+      ],
+      "quote": "per le prese chiamo Fausto, il fratello di Ettore, non vuole soldi ma si ferma a cena, quindi fai tu i conti"
+    },
+    {
+      "phrase": "Giada e Nicolò, i figli di Fausto e Loretta, hanno nove e sei anni.",
+      "words": [
+        "nipoti",
+        "bambini",
+        "età",
+        "cugini",
+        "famiglia",
+        "piccoli"
+      ],
+      "quote": "i nipotini sono Giada, nove anni, e Nicolò, sei, quando vengono metto via tutto quello che si rompe"
+    },
+    {
+      "phrase": "Alla nipote Caterina, figlia di Miriam, spedisce ogni 2 febbraio un biglietto di compleanno.",
+      "words": [
+        "auguri",
+        "cartolina",
+        "posta",
+        "sorella",
+        "regalo",
+        "ragazza"
+      ],
+      "quote": "con sua madre non parlo ma la Caterina non c'entra, il 2 febbraio il biglietto le arriva sempre"
+    },
+    {
+      "phrase": "Conserva la macchina da cucire a pedale della madre, che funziona ancora.",
+      "words": [
+        "cucito",
+        "sarta",
+        "ricordo",
+        "mamma",
+        "orli",
+        "antica"
+      ],
+      "quote": "la macchina a pedale di mamma va che è una meraviglia, ci ho fatto le tende e mi sono pure commossa"
+    },
+    {
+      "phrase": "Katia le fa il colore castano ogni sei settimane, il lunedì, a salone chiuso.",
+      "words": [
+        "capelli",
+        "tinta",
+        "parrucchiera",
+        "ricrescita",
+        "amica",
+        "appuntamento"
+      ],
+      "quote": "ogni sei settimane la Katia mi fa la tinta di lunedì, col negozio chiuso, così sparliamo in pace"
+    },
+    {
+      "phrase": "L'amica Simona non può mangiare crostacei: a cena da loro niente gamberi.",
+      "words": [
+        "allergia",
+        "ospite",
+        "scampi",
+        "menù",
+        "invitati",
+        "pesce"
+      ],
+      "quote": "quando viene la Simona niente gamberi, a lei si chiude la gola, a Natale ho dovuto rifare gli antipasti"
+    },
+    {
+      "phrase": "Luisa, soprano del coro, le presta romanzi con le pagine piene di appunti.",
+      "words": [
+        "libri",
+        "amica",
+        "leggere",
+        "prestito",
+        "annotazioni",
+        "cantante"
+      ],
+      "quote": "la Luisa mi passa certi romanzi con i commenti a margine, a volte sono meglio quelli della storia"
+    },
+    {
+      "phrase": "Tra marzo e aprile 2026 ha fatto dieci sedute di fisioterapia per la cervicale, da Luca.",
+      "words": [
+        "collo",
+        "dolore",
+        "massaggi",
+        "terapista",
+        "schiena",
+        "trattamento"
+      ],
+      "quote": "Luca mi ha rimesso a posto il collo, dieci volte tra marzo e aprile, e mi ha pure sgridata per il cuscino"
+    },
+    {
+      "phrase": "Fa la mammografia ogni due anni: l'ultima a novembre 2025, la prossima a novembre 2027.",
+      "words": [
+        "controllo",
+        "seno",
+        "esame",
+        "prevenzione",
+        "screening",
+        "radiografia"
+      ],
+      "quote": "la mammografia l'ho fatta a novembre del '25, tutto a posto, la prossima a novembre del '27, ricordamelo tu"
+    },
+    {
+      "phrase": "L'apparecchio acustico glielo regola Daniele, del centro Udito Chiaro, ogni sei mesi.",
+      "words": [
+        "audioprotesista",
+        "orecchio",
+        "controllo",
+        "taratura",
+        "manutenzione",
+        "tecnico"
+      ],
+      "quote": "ogni sei mesi vado da Daniele all'Udito Chiaro, mi pulisce tutto, regola i toni e per una settimana sento i passeri"
+    },
+    {
+      "phrase": "Al mare usa la crema solare 50, senza odore, perché si scotta in mezz'ora.",
+      "words": [
+        "protezione",
+        "pelle",
+        "spiaggia",
+        "abbronzatura",
+        "sole",
+        "ustione"
+      ],
+      "quote": "io al sole divento un gambero in mezz'ora, solo protezione cinquanta e quella che non sa di cocco"
+    },
+    {
+      "phrase": "Ogni ottobre fa il vaccino contro l'influenza, nell'ambulatorio della dottoressa Olivieri.",
+      "words": [
+        "puntura",
+        "antinfluenzale",
+        "prevenzione",
+        "autunno",
+        "iniezione",
+        "medico"
+      ],
+      "quote": "a ottobre vado a farmi bucare il braccio dalla Olivieri, l'anno che l'ho saltato sono stata a letto dieci giorni"
+    },
+    {
+      "phrase": "Il lunedì alle 16.15 nuota alla piscina Nettuno, quaranta vasche.",
+      "words": [
+        "nuoto",
+        "sport",
+        "allenamento",
+        "corsia",
+        "acqua",
+        "esercizio"
+      ],
+      "quote": "lunedì quattro e un quarto sono in piscina, quaranta vasche senza sentire anima viva, meglio di una vacanza"
+    },
+    {
+      "phrase": "La domenica alle sette fa una camminata fino in fondo al molo con Fiorenza.",
+      "words": [
+        "passeggiata",
+        "mattina",
+        "amica",
+        "porto",
+        "movimento",
+        "mare"
+      ],
+      "quote": "domenica alle sette io e Fiorenza andiamo a piedi fino al faro, un'ora, e risolviamo i problemi di tutti"
+    },
+    {
+      "phrase": "Ha provato lo yoga nell'autunno 2024 e ha smesso dopo tre lezioni.",
+      "words": [
+        "ginnastica",
+        "corso",
+        "rilassamento",
+        "abbandonato",
+        "palestra",
+        "meditazione"
+      ],
+      "quote": "yoga tre volte e basta, la maestra sussurrava e io non capivo niente, sono rimasta a gambe in su da sola"
+    },
+    {
+      "phrase": "In televisione segue il Giro d'Italia, soprattutto le tappe di montagna.",
+      "words": [
+        "ciclismo",
+        "corsa",
+        "bicicletta",
+        "sport",
+        "maggio",
+        "salite",
+        "tv"
+      ],
+      "quote": "a maggio c'è il Giro, quando salgono io sudo con loro, seduta, col ginocchio alto e un piatto di piselli"
+    },
+    {
+      "phrase": "L'uvetta non la sopporta: la toglie anche dal panettone.",
+      "words": [
+        "dolci",
+        "uva",
+        "passa",
+        "natale",
+        "gusti",
+        "disgusto"
+      ],
+      "quote": "chi mette l'uvetta nei dolci ce l'ha con me, dal panettone la tolgo una a una con lo stuzzicadenti"
+    },
+    {
+      "phrase": "Luisa, il soprano del coro, di mestiere restaura quadri antichi per le chiese.",
+      "words": [
+        "lavoro",
+        "amica",
+        "dipinti",
+        "restauratrice",
+        "arte",
+        "tele",
+        "cantante"
+      ],
+      "quote": "la Luisa sta pulendo un san Sebastiano del Seicento, dice che sotto lo sporco aveva pure un bel sorriso"
+    },
+    {
+      "phrase": "Tiene sempre in freezer del brodo di gallina in vasetti, per le sere in cui è stanca.",
+      "words": [
+        "congelatore",
+        "minestra",
+        "scorta",
+        "carne",
+        "cena",
+        "veloce"
+      ],
+      "quote": "quando torno distrutta tiro fuori un vasetto di brodo dal freezer, due stelline e in dieci minuti siamo salvi"
+    },
+    {
+      "phrase": "L'ultima domenica del mese somma le spese segnate e le confronta con il mese prima.",
+      "words": [
+        "conti",
+        "bilancio",
+        "quaderno",
+        "soldi",
+        "budget",
+        "risparmio"
+      ],
+      "quote": "l'ultima domenica faccio i conti sul quaderno, Ettore quel pomeriggio trova sempre qualcosa da fare fuori"
+    },
+    {
+      "phrase": "I calzini bucati li rammenda, con l'uovo di legno che era di sua madre.",
+      "words": [
+        "cucito",
+        "ago",
+        "calze",
+        "buchi",
+        "riparare",
+        "mamma",
+        "rattoppo"
+      ],
+      "quote": "ho l'uovo di legno di mamma e i calzini li aggiusto la sera, Ettore li buca apposta secondo me"
+    },
+    {
+      "phrase": "Ha duemila euro da parte su un libretto postale, solo per le emergenze.",
+      "words": [
+        "risparmi",
+        "fondo",
+        "imprevisti",
+        "soldi",
+        "riserva",
+        "deposito"
+      ],
+      "quote": "i duemila alle poste non si toccano, sono per quando si rompe qualcosa di serio, tipo un dente o la frizione"
+    },
+    {
+      "phrase": "La sua carta d'identità scade a novembre 2029.",
+      "words": [
+        "documento",
+        "rinnovo",
+        "comune",
+        "anagrafe",
+        "validità",
+        "scadenza"
+      ],
+      "quote": "la carta d'identità l'ho rifatta, sono a posto fino al novembre del 2029, con una foto da ricercata"
+    },
+    {
+      "phrase": "Il 730 glielo compila a maggio la signora Lidia, al patronato di via Mazza.",
+      "words": [
+        "tasse",
+        "dichiarazione",
+        "redditi",
+        "fisco",
+        "rimborso",
+        "caf"
+      ],
+      "quote": "per le tasse vado dalla Lidia al patronato, a maggio, con una busta di scontrini che pesa più di me"
+    },
+    {
+      "phrase": "Ha una Panda grigia del 2016, comprata usata, e la porta dal meccanico Nando.",
+      "words": [
+        "auto",
+        "macchina",
+        "officina",
+        "riparazioni",
+        "veicolo",
+        "tagliando"
+      ],
+      "quote": "la Panda è del 2016, l'ho presa usata, e Nando mi ha detto che se la tratto bene ci arrivo alla pensione"
+    },
+    {
+      "phrase": "Va al lavoro con una Graziella rossa, dieci minuti lungo il canale.",
+      "words": [
+        "bicicletta",
+        "ufficio",
+        "pedalare",
+        "tragitto",
+        "bici",
+        "spostamento"
+      ],
+      "quote": "in ufficio ci vado con la Graziella rossa, dieci minuti, e arrivo spettinata ma senza cercare parcheggio"
+    },
+    {
+      "phrase": "Per anni ha comprato scarpe scomode in saldo: ora le prende solo se le prova di pomeriggio.",
+      "words": [
+        "calzature",
+        "sconto",
+        "piedi",
+        "acquisti",
+        "negozio",
+        "gonfi"
+      ],
+      "quote": "mai più scarpe provate di mattina, il pomeriggio il piede è un altro, ne ho tre paia belle e inutili"
+    },
+    {
+      "phrase": "Il sabato alle otto va al mercato di piazzale Carducci e compra la verdura dal banco di Ivo.",
+      "words": [
+        "spesa",
+        "ortaggi",
+        "bancarella",
+        "contadino",
+        "frutta",
+        "mattina"
+      ],
+      "quote": "alle otto di sabato sono da Ivo al mercato, mi tiene da parte il radicchio e mi racconta delle sue galline"
+    },
+    {
+      "phrase": "Non porta la lana a contatto con la pelle, perché le dà prurito.",
+      "words": [
+        "maglione",
+        "vestiti",
+        "tessuto",
+        "cotone",
+        "fastidio",
+        "pizzica"
+      ],
+      "quote": "la lana addosso mi pizzica da morire, sotto ci vuole una maglia di cotone, sennò passo la giornata a grattarmi"
+    },
+    {
+      "phrase": "È stata a Matera in treno a maggio 2025, quattro giorni con Ettore.",
+      "words": [
+        "viaggio",
+        "sassi",
+        "vacanza",
+        "basilicata",
+        "turismo",
+        "weekend"
+      ],
+      "quote": "Matera a maggio, quattro giorni, nove ore di treno e ne valeva la pena, Ettore voleva comprarsi una grotta"
+    },
+    {
+      "phrase": "Legge con piacere i Maigret, che ha quasi tutti in edizione tascabile.",
+      "words": [
+        "libri",
+        "gialli",
+        "simenon",
+        "commissario",
+        "romanzi",
+        "collezione"
+      ],
+      "quote": "di Maigret me ne mancano cinque o sei, li compro alle bancarelle a due euro e li rileggo quando sono giù"
+    },
+    {
+      "phrase": "La professoressa preferita di Elia è la Gallerani, che insegna laboratorio di elettronica.",
+      "words": [
+        "scuola",
+        "insegnante",
+        "vanzolini",
+        "materia",
+        "docente",
+        "figlio"
+      ],
+      "quote": "Elia parla solo della Gallerani, che in laboratorio gli fa smontare di tutto, per lei studierebbe pure la domenica"
+    },
+    {
+      "phrase": "Per le trasferte di lavoro oltre i cento chilometri chiede sempre di andare in treno.",
+      "words": [
+        "viaggio",
+        "ferrovia",
+        "spostamenti",
+        "guidare",
+        "macchina",
+        "rimborso",
+        "ufficio"
+      ],
+      "quote": "se mi mandate più in là di Bologna io prendo il treno, leggo, arrivo sveglia e costo pure meno"
+    },
+    {
+      "phrase": "In corridoio ha appeso la vecchia carta nautica dell'Adriatico che era dello zio Amedeo.",
+      "words": [
+        "mappa",
+        "quadro",
+        "parete",
+        "mare",
+        "cornice",
+        "decorazione"
+      ],
+      "quote": "la carta dell'Adriatico dello zio sta in corridoio, incorniciata, così gli ospiti si perdono lì e non in cucina"
+    },
+    {
+      "phrase": "Tiene le bollette pagate in una scatola di latta dei biscotti, sopra la credenza.",
+      "words": [
+        "ricevute",
+        "archivio",
+        "documenti",
+        "conservare",
+        "utenze",
+        "fatture"
+      ],
+      "quote": "le bollette stanno nella scatola dei biscotti danesi, sopra la credenza, tutti la aprono sperando e restano male"
+    },
+    {
+      "phrase": "In casa c'è un bagno solo, e la mattina Elia può entrarci dalle sette in poi.",
+      "words": [
+        "doccia",
+        "turni",
+        "specchio",
+        "sveglia",
+        "famiglia",
+        "lavarsi"
+      ],
+      "quote": "con un bagno in tre ci vuole disciplina, fino alle sette è mio e di Ettore, dopo si apre a Elia e addio"
+    },
+    {
+      "phrase": "Dietro l'armadio della camera si forma la muffa: ogni mattina apre la finestra dieci minuti.",
+      "words": [
+        "umidità",
+        "aerare",
+        "parete",
+        "arieggiare",
+        "macchie",
+        "ricambio"
+      ],
+      "quote": "se non spalanco tutto dieci minuti ogni mattina, dietro l'armadio mi cresce una foresta, l'ho già pulita tre volte"
+    },
+    {
+      "phrase": "Il forno di casa cuoce di più a sinistra: a metà cottura bisogna girare la teglia.",
+      "words": [
+        "bruciare",
+        "torta",
+        "elettrodomestico",
+        "dolci",
+        "calore",
+        "difetto"
+      ],
+      "quote": "gira sempre la teglia a metà, il mio forno a sinistra è un vulcano e a destra è primavera"
+    },
+    {
+      "phrase": "In casa vuole solo lampadine a luce calda; quella bianca le dà fastidio agli occhi.",
+      "words": [
+        "illuminazione",
+        "fredda",
+        "stanze",
+        "led",
+        "gialla",
+        "tonalità"
+      ],
+      "quote": "Fausto mi aveva messo le lampadine bianche, sembrava la sala operatoria, le ho fatte cambiare tutte con quelle calde"
+    },
+    {
+      "phrase": "A novembre 2025 ha svuotato gli armadi e dato quattro sacchi di vestiti alla parrocchia.",
+      "words": [
+        "abiti",
+        "donazione",
+        "riordino",
+        "beneficenza",
+        "decluttering",
+        "usati"
+      ],
+      "quote": "quattro sacchi alla parrocchia, a novembre, e dentro c'era ancora una giacca con le spalline del matrimonio di mia cugina"
+    },
+    {
+      "phrase": "Il citofono di casa si sente poco: chi arriva deve mandarle un messaggio.",
+      "words": [
+        "campanello",
+        "suonare",
+        "ospiti",
+        "portone",
+        "visite",
+        "avvisare"
+      ],
+      "quote": "non suonare al citofono che tanto non lo sento, scrivimi quando sei sotto e ti apro io"
+    },
+    {
+      "phrase": "L'appartamento al piano terra d'estate è affittato ai turisti, e le valigie fanno rumore all'alba.",
+      "words": [
+        "vacanzieri",
+        "trolley",
+        "condominio",
+        "vicini",
+        "villeggianti",
+        "locazione"
+      ],
+      "quote": "da giugno al piano terra è un aeroporto, alle cinque trascinano i trolley e lasciano il portone spalancato"
+    },
+    {
+      "phrase": "Le scale del palazzo le lava una ditta il venerdì mattina, e sono scivolose fino alle dieci.",
+      "words": [
+        "pulizie",
+        "condominio",
+        "gradini",
+        "bagnate",
+        "cadere",
+        "impresa"
+      ],
+      "quote": "venerdì mattina occhio alle scale, le lavano e fino alle dieci si pattina, la Pina non esce nemmeno"
+    },
+    {
+      "phrase": "Si sveglia con un orologio da polso che vibra, perché la suoneria non la sente.",
+      "words": [
+        "alzarsi",
+        "braccialetto",
+        "allarme",
+        "mattina",
+        "udito",
+        "smartwatch"
+      ],
+      "quote": "la sveglia normale per me è arredamento, ho l'orologio che mi trema sul polso e quello mi butta giù dal letto"
+    },
+    {
+      "phrase": "Le operazioni di banca le fa solo dal computer di casa, mai dal telefono.",
+      "words": [
+        "bonifici",
+        "conto",
+        "sicurezza",
+        "app",
+        "pagamenti",
+        "cellulare"
+      ],
+      "quote": "la banca sul telefono non la voglio, se lo perdo mi prende un colpo, i bonifici li faccio dal computer la sera"
+    },
+    {
+      "phrase": "Usa un calendario condiviso con la famiglia, dove il suo colore è il verde.",
+      "words": [
+        "agenda",
+        "impegni",
+        "appuntamenti",
+        "compagno",
+        "figlio",
+        "sincronizzato"
+      ],
+      "quote": "sul calendario di famiglia io sono il verde, Ettore il blu, ed Elia il rosso, che infatti è sempre in ritardo"
+    },
+    {
+      "phrase": "Non vuole un lettore di libri elettronici: legge solo sulla carta.",
+      "words": [
+        "ebook",
+        "kindle",
+        "digitale",
+        "romanzi",
+        "schermo",
+        "regalo",
+        "dispositivo"
+      ],
+      "quote": "il libro io lo devo piegare in due e infilare in borsa, l'aggeggio elettronico regalatelo a un altro"
+    },
+    {
+      "phrase": "L'albero di nespole dello zio Amedeo matura a metà giugno, e ne porta due cassette in ufficio.",
+      "words": [
+        "frutta",
+        "raccolta",
+        "giardino",
+        "colleghi",
+        "fano",
+        "pianta"
+      ],
+      "quote": "a metà giugno lo zio mi carica di nespole, due cassette le porto ai colleghi sennò le mangio finché scoppio"
+    },
+    {
+      "phrase": "I tulipani piantati sul balcone a novembre 2025 non sono mai spuntati.",
+      "words": [
+        "bulbi",
+        "fiori",
+        "primavera",
+        "vaso",
+        "fallimento",
+        "terrazzo"
+      ],
+      "quote": "venti bulbi di tulipano a novembre e in primavera niente, manco una foglia, sospetto che se li sia mangiati Ramon"
+    },
+    {
+      "phrase": "Sotto il suo balcone c'è un nido di rondini, e ha chiesto di non toccarlo durante i lavori.",
+      "words": [
+        "uccelli",
+        "facciata",
+        "operai",
+        "ponteggio",
+        "protezione",
+        "condominio"
+      ],
+      "quote": "ho detto agli operai che il nido delle rondini non si tocca, sono inquiline da prima del geometra"
+    },
+    {
+      "phrase": "Il canarino Otello lo visita il dottor Bassi, veterinario in via Passeri.",
+      "words": [
+        "uccellino",
+        "animale",
+        "clinica",
+        "unghie",
+        "cura",
+        "salute"
+      ],
+      "quote": "ho portato Otello dal dottor Bassi per le unghie, quaranta euro, a me la manicure costa meno"
+    },
+    {
+      "phrase": "I ragni non le fanno paura: li porta fuori con un bicchiere e un cartoncino.",
+      "words": [
+        "insetti",
+        "animali",
+        "fobia",
+        "catturare",
+        "casa",
+        "liberare"
+      ],
+      "quote": "Ettore grida e io arrivo col bicchiere, il ragno torna sul balcone e lui torna a respirare"
+    },
+    {
+      "phrase": "I turni delle cuoche li pubblica il 25 di ogni mese, validi dal mese dopo.",
+      "words": [
+        "lavoro",
+        "orari",
+        "calendario",
+        "mense",
+        "personale",
+        "scadenza"
+      ],
+      "quote": "i turni escono il 25, chi ha richieste me le fa entro il 20, dopo non sento, e stavolta non per l'orecchio"
+    },
+    {
+      "phrase": "Quando manca una cuoca, la prima da chiamare è Concetta, della scuola Girandola.",
+      "words": [
+        "sostituzione",
+        "malattia",
+        "assenza",
+        "supplente",
+        "mensa",
+        "emergenza"
+      ],
+      "quote": "se una si ammala chiama subito la Concetta della Girandola, brontola, ma in venti minuti è col grembiule addosso"
+    },
+    {
+      "phrase": "All'ispezione di febbraio 2025 alla scuola Faro mancava solo il termometro in un frigorifero.",
+      "words": [
+        "controllo",
+        "mensa",
+        "verbale",
+        "igiene",
+        "ispettori",
+        "cucina"
+      ],
+      "quote": "controllo al Faro a febbraio, tre ore a frugare e hanno trovato solo un termometro che non c'era, praticamente una medaglia"
+    },
+    {
+      "phrase": "Nelle mense i vassoi per i bambini allergici hanno le etichette arancioni.",
+      "words": [
+        "intolleranze",
+        "bollini",
+        "scuole",
+        "colore",
+        "pasti",
+        "diete",
+        "segnalare"
+      ],
+      "quote": "arancione uguale allergia, l'ho scritto pure sul muro, così anche chi arriva il primo giorno non può sbagliare"
+    },
+    {
+      "phrase": "Quando soffia il garbino, il vento caldo da terra, diventa nervosa e dorme male.",
+      "words": [
+        "meteo",
+        "afa",
+        "umore",
+        "insonnia",
+        "clima",
+        "irritabile"
+      ],
+      "quote": "oggi garbino, quindi statemi alla larga, mi gira la testa, litigo coi cassetti e stanotte conto le crepe del soffitto"
+    },
+    {
+      "phrase": "Prima della cooperativa lavorava nell'ufficio di un mobilificio, fallito alla fine del 2007.",
+      "words": [
+        "impiego",
+        "passato",
+        "carriera",
+        "fabbrica",
+        "arredamento",
+        "licenziata",
+        "esperienza"
+      ],
+      "quote": "stavo al mobilificio Cassiani, poi a fine 2007 hanno chiuso e ci hanno dato una sedia a testa come ricordo"
+    },
+    {
+      "phrase": "Il corso di igiene alimentare lo deve rinnovare entro marzo 2027.",
+      "words": [
+        "attestato",
+        "formazione",
+        "lavoro",
+        "scadenza",
+        "aggiornamento",
+        "haccp"
+      ],
+      "quote": "il corso d'igiene mi scade a marzo del 2027, otto ore a sentirmi dire di lavarmi le mani"
+    },
+    {
+      "phrase": "Il collega Gianluca è vegetariano: quando ordinano per tutti va ricordato.",
+      "words": [
+        "carne",
+        "pranzo",
+        "ufficio",
+        "verdure",
+        "menù",
+        "dieta"
+      ],
+      "quote": "se ordiniamo da mangiare pensa a Gianluca che non mangia carne, l'altra volta ha pranzato con tre olive"
+    },
+    {
+      "phrase": "Il brano che ama di più cantare è il Requiem di Fauré.",
+      "words": [
+        "coro",
+        "musica",
+        "preferito",
+        "opera",
+        "concerto",
+        "classica"
+      ],
+      "quote": "quando attacchiamo Fauré io mi dimentico le bollette, è il pezzo per cui sopporto tutti gli altri"
+    },
+    {
+      "phrase": "Prima di un concerto beve una tisana di zenzero e miele, e niente latticini.",
+      "words": [
+        "voce",
+        "gola",
+        "cantare",
+        "coro",
+        "bevanda",
+        "formaggio",
+        "preparazione"
+      ],
+      "quote": "prima di cantare zenzero e miele, e quel giorno il formaggio non lo guardo, mi impasta tutta la gola"
+    },
+    {
+      "phrase": "A giugno 2026 è andata con il coro a cantare a Urbino, in pullman.",
+      "words": [
+        "trasferta",
+        "concerto",
+        "gita",
+        "esibizione",
+        "duomo",
+        "corale"
+      ],
+      "quote": "a Urbino a giugno abbiamo cantato benissimo, in pullman al ritorno un po' meno, colpa del vino di Ottavio"
+    },
+    {
+      "phrase": "Ottavio, il basso del coro, porta sempre il vino rosso fatto da lui, ed è cattivo.",
+      "words": [
+        "bevanda",
+        "cantina",
+        "amico",
+        "assaggiare",
+        "casalingo",
+        "corista"
+      ],
+      "quote": "il vino di Ottavio sa di tappo e di autobus, ma lui ci tiene tanto e io innaffio la pianta della sacrestia"
+    },
+    {
+      "phrase": "Elia ha paura degli aghi: per i prelievi va accompagnato e fatto sdraiare.",
+      "words": [
+        "sangue",
+        "iniezioni",
+        "analisi",
+        "svenimento",
+        "siringa",
+        "figlio"
+      ],
+      "quote": "un metro e ottanta di ragazzo e appena vede un ago diventa bianco, dite all'infermiera di metterlo sul lettino"
+    },
+    {
+      "phrase": "Il martedì pomeriggio Elia resta a scuola per il laboratorio di robotica.",
+      "words": [
+        "vanzolini",
+        "corso",
+        "programmazione",
+        "figlio",
+        "elettronica",
+        "attività"
+      ],
+      "quote": "il martedì Elia torna alle cinque, c'è robotica, hanno fatto un carrello che va solo a destra e sono fierissimi"
+    },
+    {
+      "phrase": "Elia si è rotto il polso sinistro a novembre 2024, cadendo in partita.",
+      "words": [
+        "frattura",
+        "gesso",
+        "basket",
+        "infortunio",
+        "braccio",
+        "ospedale"
+      ],
+      "quote": "polso sinistro, trentacinque giorni di gesso, novembre del '24, e ha segnato pure il tiro libero prima di dircelo"
+    },
+    {
+      "phrase": "Ha detto a Elia che di motorino non se ne parla prima dei sedici anni.",
+      "words": [
+        "scooter",
+        "guidare",
+        "patente",
+        "divieto",
+        "figlio",
+        "permesso"
+      ],
+      "quote": "il motorino a sedici anni forse, prima no, e può mandarmi tutte le foto di occasioni che vuole"
+    },
+    {
+      "phrase": "Lo zio Amedeo prevede la pioggia guardando come volano le rondini, e sbaglia di rado.",
+      "words": [
+        "meteo",
+        "tempo",
+        "previsioni",
+        "uccelli",
+        "temporale",
+        "cielo",
+        "anziano"
+      ],
+      "quote": "lo zio ha guardato le rondini basse e ha detto ritira i panni, io ho riso, mezz'ora dopo diluviava"
+    },
+    {
+      "phrase": "Il professor Mancini, coordinatore della classe di Elia, riceve il giovedì alle dieci.",
+      "words": [
+        "insegnante",
+        "colloquio",
+        "scuola",
+        "ricevimento",
+        "genitori",
+        "docente"
+      ],
+      "quote": "Mancini riceve giovedì alle dieci, io devo chiedere un'ora di permesso per sentirmi dire che potrebbe fare di più"
+    },
+    {
+      "phrase": "A Elia piace una compagna, Sveva, ma lei finge di non averlo capito.",
+      "words": [
+        "ragazza",
+        "cotta",
+        "innamorato",
+        "figlio",
+        "scuola",
+        "segreto"
+      ],
+      "quote": "c'è una certa Sveva, lui diventa rosso come un semaforo e io guardo fuori dalla finestra, tu non sai niente"
+    },
+    {
+      "phrase": "La classe di Elia va in gita a Monaco dal 9 al 12 marzo 2027.",
+      "words": [
+        "viaggio",
+        "istruzione",
+        "baviera",
+        "scuola",
+        "germania",
+        "partenza"
+      ],
+      "quote": "a marzo, dal 9 al 12, Elia va a Monaco con la scuola, devo già scrivere all'albergo per il mangiare"
+    },
+    {
+      "phrase": "Ettore di notte si alza a mangiare la crostata: se serve per gli ospiti va nascosta.",
+      "words": [
+        "dolce",
+        "torta",
+        "spuntino",
+        "goloso",
+        "frigorifero",
+        "marmellata"
+      ],
+      "quote": "ho trovato la crostata mezza vuota alle sei, la prossima la nascondo in lavatrice, che lì Ettore non guarda mai"
+    },
+    {
+      "phrase": "Ettore ripara barche ma non sa nuotare, e in mare aperto tiene il giubbotto.",
+      "words": [
+        "salvagente",
+        "acqua",
+        "paura",
+        "imbarcazione",
+        "navigare",
+        "annegare"
+      ],
+      "quote": "trent'anni in mezzo alle barche e Ettore nuota come un ferro da stiro, il giubbotto non se lo leva mai"
+    },
+    {
+      "phrase": "Per i regali a Ettore: maglie taglia L e pantaloni 50.",
+      "words": [
+        "misure",
+        "vestiti",
+        "abbigliamento",
+        "compagno",
+        "compleanno",
+        "acquisti"
+      ],
+      "quote": "Ettore porta la L di maglia e il 50 di pantaloni, lui ti dirà M perché vive nel 1998"
+    },
+    {
+      "phrase": "Lo zio Amedeo guarda la televisione altissima, ma l'apparecchio acustico non lo vuole.",
+      "words": [
+        "udito",
+        "sordo",
+        "volume",
+        "anziano",
+        "sente",
+        "tv"
+      ],
+      "quote": "lo zio ha il telegiornale che si sente dalla statale, gli ho offerto Daniele e mi ha detto il sordo sarai tu"
+    },
+    {
+      "phrase": "Ogni gennaio accompagna lo zio Amedeo dal cardiologo, all'ospedale di Fano.",
+      "words": [
+        "cuore",
+        "visita",
+        "controllo",
+        "medico",
+        "anziano",
+        "elettrocardiogramma"
+      ],
+      "quote": "a gennaio c'è il cardiologo dello zio, lo accompagno io perché da solo racconta che sta benissimo e torna a casa"
+    },
+    {
+      "phrase": "Lo zio Amedeo le insegnò a nuotare a sei anni, davanti alla spiaggia di Fano.",
+      "words": [
+        "nuoto",
+        "infanzia",
+        "mare",
+        "ricordo",
+        "bambina",
+        "imparare"
+      ],
+      "quote": "a nuotare mi ha insegnato lo zio, a sei anni, tenendomi per il costume come una borsa della spesa"
+    },
+    {
+      "phrase": "Lo zio Amedeo compie gli anni il 17 ottobre e vuole la zuppa inglese.",
+      "words": [
+        "compleanno",
+        "dolce",
+        "torta",
+        "festa",
+        "anziano",
+        "regalo"
+      ],
+      "quote": "il 17 ottobre lo zio fa gli anni, niente torta, vuole la zuppa inglese con l'alchermes come la faceva la zia"
+    },
+    {
+      "phrase": "Ogni novembre la suocera Iolanda dà loro dieci litri d'olio dei suoi ulivi.",
+      "words": [
+        "extravergine",
+        "olive",
+        "raccolta",
+        "campagna",
+        "mombaroccio",
+        "condimento"
+      ],
+      "quote": "sono arrivati i dieci litri d'olio di Iolanda, portati su per quattro piani, ma per quello non mi lamento"
+    },
+    {
+      "phrase": "Nel giardino dello zio c'è un'altalena arrugginita, e lui non permette a nessuno di toglierla.",
+      "words": [
+        "amedeo",
+        "gioco",
+        "infanzia",
+        "dondolare",
+        "ruggine",
+        "ricordo",
+        "fano"
+      ],
+      "quote": "quell'altalena cigola e pende da una parte, ma lo zio dice che ci sono salita io e quindi resta"
+    },
+    {
+      "phrase": "Ha il quaderno di ricette della nonna Assunta, con le dosi scritte in cucchiai e bicchieri.",
+      "words": [
+        "cucina",
+        "ricordo",
+        "famiglia",
+        "tradizione",
+        "antico",
+        "quantità"
+      ],
+      "quote": "nel quaderno di nonna Assunta c'è scritto farina quanta ne prende, grazie nonna, chiarissimo"
+    },
+    {
+      "phrase": "È cresciuta a Novilara, in una casa con il cortile dove il padre aveva la bottega.",
+      "words": [
+        "infanzia",
+        "paese",
+        "origini",
+        "bambina",
+        "famiglia",
+        "campagna"
+      ],
+      "quote": "io sono di Novilara, giocavo in cortile in mezzo alle poltrone sventrate di mio padre, altro che parco giochi"
+    },
+    {
+      "phrase": "L'amica Katia ha divorziato da Moreno nel 2023, e di lui è meglio non parlare.",
+      "words": [
+        "separazione",
+        "marito",
+        "matrimonio",
+        "tacere",
+        "parrucchiera",
+        "delicato"
+      ],
+      "quote": "davanti alla Katia non nominare Moreno, sono separati dal 2023 e lei tiene in mano le forbici"
+    },
+    {
+      "phrase": "Quando ha l'emicrania sta al buio per due ore e non vuole che le si parli.",
+      "words": [
+        "testa",
+        "dolore",
+        "silenzio",
+        "camera",
+        "malessere",
+        "luce",
+        "riposo"
+      ],
+      "quote": "se mi prende l'emicrania chiudo tutto e per due ore non ci sono, nemmeno per chiedermi come sto"
+    },
+    {
+      "phrase": "Ogni maggio la dermatologa le controlla i nei; ne ha uno sulla spalla da tenere d'occhio.",
+      "words": [
+        "pelle",
+        "visita",
+        "mappatura",
+        "macchia",
+        "prevenzione",
+        "melanoma"
+      ],
+      "quote": "a maggio ho la visita dei nei, quello sulla spalla lo misurano ogni anno come un bambino che cresce"
+    },
+    {
+      "phrase": "In piscina lascia l'apparecchio acustico in una scatolina asciutta, nella tasca interna della borsa.",
+      "words": [
+        "nuoto",
+        "udito",
+        "custodia",
+        "spogliatoio",
+        "bagnare",
+        "contenitore"
+      ],
+      "quote": "prima di entrare in acqua l'apparecchio va nella scatolina, tasca interna, una volta l'ho cercato mezz'ora piangendo"
+    },
+    {
+      "phrase": "A settembre 2025 aveva il colesterolo a 212, e ha ridotto formaggi e salumi.",
+      "words": [
+        "analisi",
+        "sangue",
+        "dieta",
+        "grassi",
+        "valori",
+        "medico"
+      ],
+      "quote": "colesterolo duecentododici, dice la Olivieri che non è un dramma, ma il pecorino adesso lo guardo da lontano"
+    },
+    {
+      "phrase": "Il pesto lo fa senza aglio, perché le resta sullo stomaco.",
+      "words": [
+        "basilico",
+        "salsa",
+        "digestione",
+        "condimento",
+        "ricetta",
+        "pasta"
+      ],
+      "quote": "nel mio pesto l'aglio non c'è, sennò lo saluto ancora il giorno dopo, i genovesi mi perdonino"
+    },
+    {
+      "phrase": "Le piace il radicchio alla griglia, amaro, con un filo d'olio e basta.",
+      "words": [
+        "verdura",
+        "contorno",
+        "insalata",
+        "gusti",
+        "cottura",
+        "trevigiano"
+      ],
+      "quote": "radicchio sulla piastra, olio e fine, più è amaro più mi piace, Ettore dice che somiglia a me"
+    },
+    {
+      "phrase": "Alla tombola della vigilia vuole sempre le stesse due cartelle, quelle con il 47.",
+      "words": [
+        "gioco",
+        "natale",
+        "fortuna",
+        "numeri",
+        "superstizione",
+        "famiglia"
+      ],
+      "quote": "le mie sono quelle due col quarantasette, l'ho detto pure alla Giada, non vinco mai ma quelle sono e quelle restano"
+    },
+    {
+      "phrase": "In casa non frigge mai: per il pesce fritto vanno al chiosco di Oreste, al porto.",
+      "words": [
+        "olio",
+        "frittura",
+        "calamari",
+        "odore",
+        "ristorante",
+        "cartoccio"
+      ],
+      "quote": "friggere io no, mi puzza la casa per una settimana, quando ci viene voglia andiamo da Oreste con venti euro"
+    },
+    {
+      "phrase": "A colazione mangia yogurt bianco con le noci, in piedi.",
+      "words": [
+        "mattina",
+        "latte",
+        "frutta",
+        "secca",
+        "abitudine",
+        "pasto"
+      ],
+      "quote": "la mia colazione è yogurt e noci davanti al lavello, il brunch lo lascio a chi si alza alle dieci"
+    },
+    {
+      "phrase": "Fa la spesa grande al supermercato Ancora il mercoledì, quando c'è lo sconto del cinque per cento.",
+      "words": [
+        "risparmio",
+        "acquisti",
+        "offerte",
+        "alimentari",
+        "settimana",
+        "provviste"
+      ],
+      "quote": "la spesa grossa di mercoledì all'Ancora, col cinque per cento in meno, e io vado con la lista e i paraocchi"
+    },
+    {
+      "phrase": "Dal 2019 non presta più soldi ai parenti, dopo una storia finita male con Fausto.",
+      "words": [
+        "denaro",
+        "prestito",
+        "debito",
+        "cognato",
+        "famiglia",
+        "restituire"
+      ],
+      "quote": "a Fausto nel 2019 ho prestato ottocento euro e li ho rivisti dopo due anni, da allora ai parenti presto solo l'ombrello"
+    },
+    {
+      "phrase": "Non ha il passaporto e per ora non intende farlo.",
+      "words": [
+        "documento",
+        "estero",
+        "viaggiare",
+        "questura",
+        "espatrio",
+        "rinnovo"
+      ],
+      "quote": "il passaporto non ce l'ho e non mi serve, dove arrivo col treno mi basta la carta d'identità"
+    },
+    {
+      "phrase": "La tassa dei rifiuti la paga in due volte, a giugno e a dicembre.",
+      "words": [
+        "tari",
+        "comune",
+        "bolletta",
+        "spazzatura",
+        "versamento",
+        "scadenza"
+      ],
+      "quote": "la spazzatura si paga a giugno e a dicembre, dicembre poi, con i regali, un'idea geniale del Comune"
+    },
+    {
+      "phrase": "A ottobre 2026 la collega Rosanna è diventata nonna di due gemelle, Ada e Lia.",
+      "words": [
+        "nascita",
+        "nipotine",
+        "bambine",
+        "ufficio",
+        "neonate",
+        "parto"
+      ],
+      "quote": "la Rosanna è nonna, due gemelle in un colpo, Ada e Lia, so il peso di tutte e due al grammo"
+    },
+    {
+      "phrase": "Non guida volentieri di notte con la pioggia, perché i fari la abbagliano.",
+      "words": [
+        "macchina",
+        "buio",
+        "strada",
+        "autostrada",
+        "luci",
+        "vista",
+        "paura"
+      ],
+      "quote": "di sera con l'acqua non guido, vedo solo stelle e strisce, o si parte prima o si dorme lì"
+    },
+    {
+      "phrase": "Porta solo scarpe basse: con i tacchi dura mezz'ora.",
+      "words": [
+        "calzature",
+        "comode",
+        "ballerine",
+        "piedi",
+        "elegante",
+        "stivali"
+      ],
+      "quote": "i tacchi li ho messi al matrimonio di Fausto, alle dieci ero scalza sotto il tavolo, da allora solo suola piatta"
+    },
+    {
+      "phrase": "Nel dicembre 2025 è andata a Vienna con il treno notturno, tre notti con Ettore ed Elia.",
+      "words": [
+        "viaggio",
+        "austria",
+        "vacanza",
+        "cuccetta",
+        "mercatini",
+        "famiglia"
+      ],
+      "quote": "a Vienna ci siamo andati di notte in cuccetta, a dicembre, Ettore ha dormito e il resto del vagone no"
+    },
+    {
+      "phrase": "Al cinema si siede sul lato sinistro della sala, così gli altri le parlano all'orecchio buono.",
+      "words": [
+        "film",
+        "posto",
+        "poltrona",
+        "udito",
+        "fila",
+        "destra"
+      ],
+      "quote": "al cinema prendimi un posto a sinistra, così chi viene con me lo sento, sennò commenta da solo per due ore"
+    },
+    {
+      "phrase": "La canzone che canta quando guida da sola è una di Mina, stonando apposta.",
+      "words": [
+        "musica",
+        "auto",
+        "cantante",
+        "macchina",
+        "radio",
+        "divertirsi"
+      ],
+      "quote": "da sola in macchina faccio Mina a squarciagola e pure male, è la mia ora di libertà dal maestro"
+    },
+    {
+      "phrase": "A Capodanno non vuole andare a feste: a mezzanotte e un quarto è già a letto.",
+      "words": [
+        "dicembre",
+        "veglione",
+        "serata",
+        "festeggiare",
+        "dormire",
+        "cenone"
+      ],
+      "quote": "per l'ultimo dell'anno io reggo fino al brindisi, poi un quarto d'ora di cortesia e buonanotte a tutti"
+    },
+    {
+      "phrase": "Compie gli anni il 12 novembre, e come regalo preferisce un buono per i libri.",
+      "words": [
+        "compleanno",
+        "festa",
+        "nascita",
+        "libreria",
+        "sorpresa",
+        "idea"
+      ],
+      "quote": "il 12 novembre faccio gli anni, non inventatevi niente, un buono della libreria e sono la donna più felice di Pesaro"
+    },
+    {
+      "phrase": "Non sopporta chi mastica la gomma mentre le parla.",
+      "words": [
+        "fastidio",
+        "chewing",
+        "educazione",
+        "bocca",
+        "maleducato",
+        "irritazione"
+      ],
+      "quote": "se mi parli con la gomma in bocca io ti guardo la mascella e non capisco una parola, sputala e ricominciamo"
+    },
+    {
+      "phrase": "Ha deciso di non tornare dal parrucchiere del centro commerciale, che le fece una frangia storta.",
+      "words": [
+        "capelli",
+        "taglio",
+        "sbagliato",
+        "salone",
+        "delusione",
+        "acconciatura"
+      ],
+      "quote": "una volta ho tradito la Katia, mi hanno fatto una frangia che sembrava una tenda rotta, punita per tre mesi"
+    },
+    {
+      "phrase": "Vuole foderare di nuovo le sedie della cucina, con una tela a righe già comprata.",
+      "words": [
+        "progetto",
+        "stoffa",
+        "tappezzare",
+        "rivestire",
+        "lavoretto",
+        "imbottitura"
+      ],
+      "quote": "la tela a righe per le sedie ce l'ho da marzo, mi mancano solo i chiodini di mio padre e una domenica libera"
+    },
+    {
+      "phrase": "Prende sempre appunti su foglietti gialli, che attacca allo sportello della cucina.",
+      "words": [
+        "promemoria",
+        "memoria",
+        "post",
+        "biglietti",
+        "lista",
+        "ricordare"
+      ],
+      "quote": "se non lo scrivo sul foglietto giallo non esiste, lo sportello della cucina ormai sembra un girasole"
+    },
+    {
+      "phrase": "Per la febbre alta di Elia, nel gennaio 2025, passarono la notte al pronto soccorso.",
+      "words": [
+        "ospedale",
+        "malattia",
+        "influenza",
+        "figlio",
+        "emergenza",
+        "medico"
+      ],
+      "quote": "gennaio del '25, Elia a quaranta e mezzo e noi in corridoio fino alle sei, con le merendine della macchinetta"
+    },
+    {
+      "phrase": "Le piace stirare ascoltando le commedie alla radio, con l'orecchio destro vicino all'apparecchio.",
+      "words": [
+        "ferro",
+        "camicie",
+        "faccende",
+        "teatro",
+        "bucato",
+        "programma"
+      ],
+      "quote": "io stiro solo se c'è una commedia alla radio, me la metto a destra e in un'ora faccio sei camicie"
+    },
+    {
+      "phrase": "Nel 2024 ha comprato un aspirapolvere senza filo e se n'è pentita, perché si scarica subito.",
+      "words": [
+        "pulizie",
+        "batteria",
+        "elettrodomestico",
+        "acquisto",
+        "sbagliato",
+        "scopa"
+      ],
+      "quote": "l'aspirapolvere senza filo fa due stanze e muore, la terza la finisco con la scopa, soldi buttati"
+    },
+    {
+      "phrase": "Il lucchetto della bicicletta è quello grosso ad arco: due bici gliele hanno già rubate.",
+      "words": [
+        "furto",
+        "catena",
+        "graziella",
+        "ladri",
+        "sicurezza",
+        "antifurto"
+      ],
+      "quote": "due biciclette mi hanno portato via, adesso ho un lucchetto che pesa più della Graziella"
+    },
+    {
+      "phrase": "Sul comodino tiene acqua, liquirizia, un giallo e la scatolina dell'apparecchio.",
+      "words": [
+        "letto",
+        "notte",
+        "camera",
+        "oggetti",
+        "libro",
+        "abitudini"
+      ],
+      "quote": "sul comodino ho l'indispensabile, acqua, liquirizia, un morto ammazzato e la scatolina per l'orecchio"
+    },
+    {
+      "phrase": "Il rubinetto generale dell'acqua di casa è sotto il lavello, dietro la pattumiera.",
+      "words": [
+        "chiudere",
+        "idraulico",
+        "perdita",
+        "allagamento",
+        "valvola",
+        "emergenza"
+      ],
+      "quote": "se si allaga tutto l'acqua si chiude sotto il lavello, dietro il bidone, l'ho spiegato a Elia tre volte"
+    },
+    {
+      "phrase": "Le lenzuola le cambia una domenica sì e una no, e d'inverno usa quelle di flanella.",
+      "words": [
+        "letto",
+        "biancheria",
+        "bucato",
+        "freddo",
+        "lavare",
+        "quindicinale"
+      ],
+      "quote": "lenzuola pulite una domenica sì e una no, e da novembre flanella, poco romantica ma si dorme"
+    },
+    {
+      "phrase": "Vuole uno scaffale per i libri in corridoio, largo ottanta centimetri, fatto da Duilio con legno di barca.",
+      "words": [
+        "libreria",
+        "mobile",
+        "misure",
+        "progetto",
+        "falegname",
+        "mensola"
+      ],
+      "quote": "Duilio mi ha promesso lo scaffale col legno di una barca vecchia, ottanta centimetri giusti, sennò in corridoio si passa di profilo"
+    },
+    {
+      "phrase": "Nel 2024 Ettore ha costruito in camera di Elia un letto a soppalco, con la scrivania sotto.",
+      "words": [
+        "arredamento",
+        "ragazzo",
+        "dormire",
+        "spazio",
+        "legno",
+        "studiare"
+      ],
+      "quote": "il soppalco l'ha fatto Ettore nel 2024, tiene un cavallo, e sotto ci sta la scrivania sommersa dai cavi"
+    },
+    {
+      "phrase": "Il tavolo della cucina si allunga fino a otto posti e viene dal mobilificio Cassiani.",
+      "words": [
+        "ospiti",
+        "mangiare",
+        "legno",
+        "allungabile",
+        "sedie",
+        "invitati"
+      ],
+      "quote": "il tavolo l'ho preso al Cassiani quando ci lavoravo, tiri fuori la prolunga e ci stiamo in otto, coi gomiti stretti"
+    },
+    {
+      "phrase": "Il signor Gualtieri suona la fisarmonica verso le cinque del pomeriggio, sempre lo stesso valzer.",
+      "words": [
+        "musica",
+        "vicino",
+        "strumento",
+        "rumore",
+        "condominio",
+        "terzo"
+      ],
+      "quote": "alle cinque attacca Gualtieri con la fisarmonica, un valzer solo da nove anni, ma almeno ci mette passione"
+    },
+    {
+      "phrase": "Se la signora Pina sta male bisogna avvisare la figlia Luciana, che vive a Milano.",
+      "words": [
+        "vicina",
+        "anziana",
+        "contatto",
+        "emergenza",
+        "telefonare",
+        "parente"
+      ],
+      "quote": "ho il numero della Luciana, la figlia della Pina, sta a Milano e mi ha detto chiamami a qualunque ora"
+    },
+    {
+      "phrase": "Nella fotografia del coro del 2024 è venuta con gli occhi chiusi, come in quasi tutte.",
+      "words": [
+        "scatto",
+        "gruppo",
+        "ritratto",
+        "posa",
+        "immagine",
+        "palpebre"
+      ],
+      "quote": "trentadue persone in posa e l'unica che dorme sono io, è appesa in sacrestia, ormai la chiamano la beata"
+    },
+    {
+      "phrase": "Una volta l'anno fa stampare quaranta fotografie dal negozio Fotolux e le mette in un album.",
+      "words": [
+        "immagini",
+        "ricordi",
+        "sviluppo",
+        "ricordo",
+        "scatti",
+        "carta"
+      ],
+      "quote": "scelgo quaranta foto all'anno e me le stampa Fotolux, sul telefono non le guarda più nessuno"
+    },
+    {
+      "phrase": "Il computer di casa è del 2018, lento ma funzionante, e non vuole cambiarlo finché va.",
+      "words": [
+        "pc",
+        "portatile",
+        "vecchio",
+        "sostituire",
+        "acquisto",
+        "tecnologia"
+      ],
+      "quote": "il computer è del 2018, ci mette quanto un caffè ad accendersi, ma finché parte non si cambia"
+    },
+    {
+      "phrase": "Se in casa d'altri vede un quadro storto, si alza e lo raddrizza.",
+      "words": [
+        "cornice",
+        "parete",
+        "mania",
+        "dritto",
+        "ordine",
+        "ospite",
+        "fissazione"
+      ],
+      "quote": "dai Marchetti c'era un quadretto pendente e io non seguivo più niente, mi sono alzata e l'ho messa dritta, scusate"
+    },
+    {
+      "phrase": "A febbraio 2026 stava per cascare in un falso messaggio del corriere, e ora non apre i collegamenti.",
+      "words": [
+        "truffa",
+        "sms",
+        "phishing",
+        "pacco",
+        "link",
+        "imbroglio"
+      ],
+      "quote": "mi è arrivato il messaggino del pacco fermo, avevo già il dito sopra, a febbraio, da allora non tocco più niente"
+    },
+    {
+      "phrase": "Il rosmarino sul balcone viene dal cortile della casa di Novilara.",
+      "words": [
+        "pianta",
+        "aromatica",
+        "infanzia",
+        "talea",
+        "ricordo",
+        "erbe",
+        "terrazzo"
+      ],
+      "quote": "il rosmarino l'ho portato via da Novilara in un bicchiere di plastica, adesso è un cespuglio e mi basta quello"
+    },
+    {
+      "phrase": "Nell'estate 2025 ha provato a coltivare i ciliegini in vaso: ne ha raccolti quattordici in tutto.",
+      "words": [
+        "pomodori",
+        "balcone",
+        "orto",
+        "coltivazione",
+        "piantine",
+        "terrazzo"
+      ],
+      "quote": "quattordici pomodorini in tutta l'estate, li ho contati, con quello che ho speso di terra erano gioielli"
+    },
+    {
+      "phrase": "L'erba nel giardino dello zio la taglia Matteo, nipote della signora Ines, per quindici euro.",
+      "words": [
+        "prato",
+        "tosaerba",
+        "giardiniere",
+        "amedeo",
+        "fano",
+        "compenso"
+      ],
+      "quote": "per il prato dello zio c'è Matteo, il nipote della Ines, quindici euro e fa finta di non sentire i consigli"
+    },
+    {
+      "phrase": "Contro i piccioni sul balcone ha messo tre girandole colorate, e funzionano.",
+      "words": [
+        "uccelli",
+        "dissuasori",
+        "terrazzo",
+        "escrementi",
+        "rimedio",
+        "scacciare"
+      ],
+      "quote": "tre girandole da due euro e i piccioni sono spariti, il balcone sembra un luna park ma è pulito"
+    },
+    {
+      "phrase": "Da bambina aveva una gallina di nome Carolina, che la seguiva per il cortile.",
+      "words": [
+        "infanzia",
+        "animale",
+        "pollo",
+        "novilara",
+        "ricordo",
+        "uova"
+      ],
+      "quote": "la Carolina mi veniva dietro come un cagnolino, una gallina rossa, faceva l'uovo sulle poltrone di papà"
+    },
+    {
+      "phrase": "Il contratto con i fratelli Gabbianelli scade il 30 giugno 2027 e va rivisto prima dell'estate.",
+      "words": [
+        "fornitore",
+        "rinnovo",
+        "frutta",
+        "verdura",
+        "mense",
+        "accordo"
+      ],
+      "quote": "coi Gabbianelli siamo legati fino al 30 giugno del 2027, poi si parla, e il lunedì sarà il primo argomento"
+    },
+    {
+      "phrase": "Nei giorni di sciopero le mense servono un menù freddo, già concordato con le scuole.",
+      "words": [
+        "agitazione",
+        "sindacato",
+        "pasto",
+        "panini",
+        "lavoro",
+        "emergenza"
+      ],
+      "quote": "quando c'è sciopero parte il freddo, pane formaggio e frutta, è già tutto firmato, non serve telefonarmi in dodici"
+    },
+    {
+      "phrase": "La signora Valenti, madre di un alunno, scrive ogni settimana per lamentarsi delle mense.",
+      "words": [
+        "proteste",
+        "reclamo",
+        "genitore",
+        "scuola",
+        "email",
+        "critiche"
+      ],
+      "quote": "puntuale la mail della Valenti, stavolta le carote erano troppo arancioni, le rispondo venerdì quando mi è passata"
+    },
+    {
+      "phrase": "A ottobre 2025 ordinò duecento pasti di troppo per una cifra scritta male, e ora ricontrolla sempre.",
+      "words": [
+        "errore",
+        "sbaglio",
+        "quantità",
+        "lavoro",
+        "spreco",
+        "numeri",
+        "verifica"
+      ],
+      "quote": "ho scritto un quattro che era un due, duecento porzioni in più, adesso i numeri li leggo ad alta voce due volte"
+    },
+    {
+      "phrase": "Ha proposto lei di mandare il pane avanzato delle mense alla cucina dei poveri di San Rocco.",
+      "words": [
+        "spreco",
+        "donazione",
+        "solidarietà",
+        "recupero",
+        "idea",
+        "carità"
+      ],
+      "quote": "buttavamo chili di pane buono, ho chiamato io San Rocco e adesso il venerdì passano col furgoncino a prenderlo"
+    },
+    {
+      "phrase": "I menù li scrive il lunedì mattina con la porta chiusa, e non vuole essere interrotta.",
+      "words": [
+        "concentrazione",
+        "lavoro",
+        "ufficio",
+        "disturbare",
+        "mense",
+        "programmazione"
+      ],
+      "quote": "lunedì mattina faccio i menù e chiudo la porta, se entrate deve essere scoppiato almeno un incendio"
+    },
+    {
+      "phrase": "La direttrice Fuligni vuole le brutte notizie a voce, mai per iscritto.",
+      "words": [
+        "patrizia",
+        "capo",
+        "comunicare",
+        "problemi",
+        "ufficio",
+        "parlare"
+      ],
+      "quote": "alla Fuligni se è successo un guaio vaglielo a dire di persona, una mail la prende come un'offesa"
+    },
+    {
+      "phrase": "Alle dieci fa la pausa con Chiara nel cortile della cooperativa, dieci minuti.",
+      "words": [
+        "lavoro",
+        "intervallo",
+        "collega",
+        "riposo",
+        "aria",
+        "chiacchiere"
+      ],
+      "quote": "alle dieci io e la Chiara scendiamo in cortile, dieci minuti, lei mi spiega i giovani e io le spiego l'Inps"
+    },
+    {
+      "phrase": "Prima di ogni concerto il coro aggiunge una prova il martedì sera, alle otto e mezza.",
+      "words": [
+        "musica",
+        "extra",
+        "impegno",
+        "cantare",
+        "settimana",
+        "prove"
+      ],
+      "quote": "sotto concerto ci tocca pure il martedì, otto e mezza, un'ora in cui io di solito sono già orizzontale"
+    },
+    {
+      "phrase": "È lei a tenere l'archivio degli spartiti del coro, in due faldoni blu.",
+      "words": [
+        "musica",
+        "raccoglitori",
+        "partiture",
+        "ordine",
+        "incarico",
+        "custodire"
+      ],
+      "quote": "gli spartiti li ho io, due faldoni blu in ordine alfabetico, e chi non li riporta lo vengo a cercare a casa"
+    },
+    {
+      "phrase": "Nel 2019 cantò al funerale della zia Berta, e da allora l'Ave verum la fa piangere.",
+      "words": [
+        "lutto",
+        "mozart",
+        "commozione",
+        "coro",
+        "chiesa",
+        "cerimonia"
+      ],
+      "quote": "l'Ave verum io la canto guardando il soffitto, dal funerale della zia Berta non mi esce più asciutta"
+    },
+    {
+      "phrase": "Elia non mangia i broccoli in nessuna forma, nemmeno nascosti nella pasta.",
+      "words": [
+        "verdura",
+        "cavoli",
+        "rifiuto",
+        "figlio",
+        "gusti",
+        "capricci"
+      ],
+      "quote": "li ho frullati, gratinati, travestiti, niente, Elia il broccolo lo sente a tre metri come i cani da tartufo"
+    },
+    {
+      "phrase": "A fine agosto 2026 Elia ha recuperato il debito di inglese con un sette.",
+      "words": [
+        "esame",
+        "scuola",
+        "voto",
+        "materia",
+        "rimandato",
+        "lingua"
+      ],
+      "quote": "debito d'inglese andato, ha preso sette, l'estate intera a farmi ripetere i verbi mentre pelavo le patate"
+    },
+    {
+      "phrase": "Nel luglio 2026 Elia ha aiutato Ettore in cantiere per tre settimane, a carteggiare scafi.",
+      "words": [
+        "lavoro",
+        "estivo",
+        "barche",
+        "figlio",
+        "stage",
+        "levigare"
+      ],
+      "quote": "tre settimane a scartavetrare al Rondini, Elia tornava bianco come un mugnaio e finalmente dormiva alle dieci"
+    },
+    {
+      "phrase": "Da piccola il padre le faceva raddrizzare i chiodini storti, seduta sul gradino della bottega.",
+      "words": [
+        "infanzia",
+        "martello",
+        "papà",
+        "tappezziere",
+        "ricordo",
+        "attrezzi"
+      ],
+      "quote": "mio padre mi dava un barattolo di chiodini storti e un martelletto, stavo buona tutto il pomeriggio sul gradino"
+    },
+    {
+      "phrase": "Elia ha suonato la chitarra per un anno e poi l'ha venduta, nel 2025.",
+      "words": [
+        "musica",
+        "strumento",
+        "lezioni",
+        "abbandonato",
+        "figlio",
+        "passatempo"
+      ],
+      "quote": "la chitarra è durata un anno, l'ha venduta a un compagno per sessanta euro e ci ha comprato delle cuffie"
+    },
+    {
+      "phrase": "Per andare a scuola Elia prende l'autobus numero quattro delle 7.25.",
+      "words": [
+        "pullman",
+        "fermata",
+        "mezzi",
+        "orario",
+        "trasporto",
+        "mattina",
+        "figlio"
+      ],
+      "quote": "il quattro passa alle sette e venticinque, Elia esce alle sette e ventitré, ogni mattina la stessa finale olimpica"
+    },
+    {
+      "phrase": "Ettore è allergico alla penicillina, e va detto a ogni medico.",
+      "words": [
+        "antibiotico",
+        "farmaco",
+        "reazione",
+        "intolleranza",
+        "ospedale",
+        "compagno"
+      ],
+      "quote": "Ettore niente penicillina, se lo dimentica di dirlo lui, quindi in ospedale ditelo voi per primi"
+    },
+    {
+      "phrase": "A ottobre 2025 Ettore le ha chiesto di sposarlo, e lei ha risposto che ci pensa.",
+      "words": [
+        "matrimonio",
+        "proposta",
+        "nozze",
+        "anello",
+        "compagno",
+        "fidanzamento"
+      ],
+      "quote": "dopo diciassette anni Ettore mi chiede di sposarlo mentre svuoto la lavatrice, gli ho detto fammi finire i calzini"
+    },
+    {
+      "phrase": "Ettore nel caffè mette due cucchiaini di zucchero, e sul lavoro lo beve freddo dal termos.",
+      "words": [
+        "bevanda",
+        "dolce",
+        "compagno",
+        "cantiere",
+        "abitudine",
+        "tazza"
+      ],
+      "quote": "il caffè di Ettore è uno sciroppo, due cucchiaini pieni, e se lo beve freddo dal termos come niente"
+    },
+    {
+      "phrase": "Ettore guarda solo film western, e li sa a memoria.",
+      "words": [
+        "cinema",
+        "cowboy",
+        "televisione",
+        "compagno",
+        "gusti",
+        "serata"
+      ],
+      "quote": "stasera western, tanto per cambiare, Ettore dice le battute prima degli attori e pure con la voce giusta"
+    },
+    {
+      "phrase": "Gli attrezzi di Ettore stanno in cantina sul ripiano basso, e nessuno deve spostarli.",
+      "words": [
+        "utensili",
+        "cacciavite",
+        "trapano",
+        "martello",
+        "ordine",
+        "compagno"
+      ],
+      "quote": "in cantina il ripiano basso è di Ettore, ho spostato una pinza nel 2022 e me lo ricorda ancora"
+    },
+    {
+      "phrase": "Ogni sera alle sei e un quarto telefona allo zio Amedeo per sapere com'è andata.",
+      "words": [
+        "chiamata",
+        "quotidiana",
+        "anziano",
+        "fano",
+        "abitudine",
+        "controllare"
+      ],
+      "quote": "alle sei e un quarto chiamo lo zio, tre minuti, mi dice cosa ha mangiato e chi è morto"
+    },
+    {
+      "phrase": "Nel marzo 2025 ha fatto mettere un corrimano sulla scala dello zio Amedeo, dopo una caduta.",
+      "words": [
+        "sicurezza",
+        "gradini",
+        "anziano",
+        "maniglia",
+        "lavori",
+        "ringhiera",
+        "fano"
+      ],
+      "quote": "dopo che lo zio è ruzzolato gli ho fatto montare il corrimano, marzo del '25, e lui ci appende la giacca"
+    },
+    {
+      "phrase": "Lo zio Amedeo ha la glicemia alta: i dolci solo al suo compleanno.",
+      "words": [
+        "diabete",
+        "zuccheri",
+        "dieta",
+        "anziano",
+        "torte",
+        "salute"
+      ],
+      "quote": "allo zio non portate paste, ha la glicemia da pasticceria, il dolce glielo concedo una volta l'anno"
+    },
+    {
+      "phrase": "Lo zio Amedeo ha promesso a Elia la sua lanterna da ferroviere.",
+      "words": [
+        "regalo",
+        "eredità",
+        "lampada",
+        "treni",
+        "ricordo",
+        "nipote"
+      ],
+      "quote": "la lanterna dei treni lo zio l'ha promessa a Elia, ma prima gliela deve far lucidare per tre estati"
+    },
+    {
+      "phrase": "La cognata Loretta insegna alle elementari di Montecchio.",
+      "words": [
+        "maestra",
+        "scuola",
+        "mestiere",
+        "bambini",
+        "parente",
+        "moglie",
+        "fausto"
+      ],
+      "quote": "la Loretta è maestra a Montecchio, a tavola se parliamo tutti insieme alza la mano, e funziona"
+    },
+    {
+      "phrase": "La cugina Roberta vive a Urbania con il marito Sandro, che ha un forno a legna.",
+      "words": [
+        "parente",
+        "famiglia",
+        "residenza",
+        "abita",
+        "pizza",
+        "moglie"
+      ],
+      "quote": "dalla Roberta a Urbania ci si va per lei, dico io, ma tutti guardano il forno di Sandro"
+    },
+    {
+      "phrase": "Porta l'anello di sua madre alla mano destra, ma se lo toglie per cucinare e nuotare.",
+      "words": [
+        "gioiello",
+        "mamma",
+        "oro",
+        "fede",
+        "dito",
+        "ricordo"
+      ],
+      "quote": "l'anello di mamma lo tengo a destra, prima di impastare lo levo e lo metto nella tazzina coi pesciolini"
+    },
+    {
+      "phrase": "L'amica Fiorenza insegnava francese alle medie ed è in pensione dal 2023.",
+      "words": [
+        "professoressa",
+        "lingua",
+        "scuola",
+        "mestiere",
+        "corista",
+        "insegnante"
+      ],
+      "quote": "la Fiorenza ha insegnato francese per quarant'anni, da quando è in pensione corregge le insegne dei bar"
+    },
+    {
+      "phrase": "Pietro ha un camper e si è offerto di prestarglielo, ma lei preferisce l'albergo.",
+      "words": [
+        "vacanza",
+        "furgone",
+        "viaggio",
+        "amico",
+        "campeggio",
+        "dormire"
+      ],
+      "quote": "Pietro insiste col suo camper, gentilissimo, ma io in vacanza voglio un bagno dove si sta in piedi"
+    },
+    {
+      "phrase": "L'amica Simona compie gli anni il 30 aprile, e le piacciono i sassi dipinti a mano.",
+      "words": [
+        "compleanno",
+        "regalo",
+        "auguri",
+        "pietre",
+        "festa",
+        "idea"
+      ],
+      "quote": "il 30 aprile è la Simona, lei colleziona sassi dipinti, contenta lei, almeno il regalo costa poco"
+    },
+    {
+      "phrase": "Si sveglia spesso alle tre di notte e, se non riprende sonno, fa le parole crociate.",
+      "words": [
+        "insonnia",
+        "dormire",
+        "enigmistica",
+        "riposo",
+        "cruciverba",
+        "letto"
+      ],
+      "quote": "alle tre spalanco gli occhi come un gufo, se dopo dieci minuti sono ancora lì faccio due cruciverba"
+    },
+    {
+      "phrase": "Da gennaio 2026 il ginocchio destro le fa male quando scende le scale.",
+      "words": [
+        "dolore",
+        "articolazione",
+        "gradini",
+        "gamba",
+        "menisco",
+        "ortopedico"
+      ],
+      "quote": "a salire va benissimo, è a scendere che il ginocchio destro mi maledice, da gennaio ogni santo gradino"
+    },
+    {
+      "phrase": "A maggio starnutisce per le graminacee e prende un antistaminico la sera.",
+      "words": [
+        "allergia",
+        "polline",
+        "primavera",
+        "raffreddore",
+        "pastiglia",
+        "naso"
+      ],
+      "quote": "maggio lo passo a starnutire, colpa delle graminacee, la pastiglia la prendo di sera sennò dormo sui menù"
+    },
+    {
+      "phrase": "Beve poca acqua, così tiene sulla scrivania una bottiglia con le tacche delle ore.",
+      "words": [
+        "bere",
+        "idratarsi",
+        "borraccia",
+        "abitudine",
+        "ufficio",
+        "promemoria"
+      ],
+      "quote": "ho la bottiglia con le tacche, alle undici devo essere alla terza riga, sembra un gioco per l'asilo ma serve"
+    },
+    {
+      "phrase": "Ha smesso di correre nel 2023, perché le faceva male alle ginocchia.",
+      "words": [
+        "corsa",
+        "sport",
+        "jogging",
+        "allenamento",
+        "abbandonato",
+        "articolazioni"
+      ],
+      "quote": "correre ho corso fino al 2023, poi le ginocchia mi hanno presentato il conto e sono passata all'acqua"
+    },
+    {
+      "phrase": "Alle partite di Elia l'allenatore Corrado le ha chiesto di non urlare contro l'arbitro.",
+      "words": [
+        "basket",
+        "tifo",
+        "tribuna",
+        "gridare",
+        "delfino",
+        "sgridata"
+      ],
+      "quote": "Corrado mi ha pregata di stare buona in tribuna, dice che l'arbitro mi sente, beato lui"
+    },
+    {
+      "phrase": "Da ragazza giocava a pallavolo come alzatrice, fino ai diciassette anni.",
+      "words": [
+        "sport",
+        "squadra",
+        "gioventù",
+        "volley",
+        "ruolo",
+        "palestra"
+      ],
+      "quote": "ho fatto l'alzatrice fino a diciassette anni, un metro e sessantadue di cattiveria, poi sono arrivati i ragazzi"
+    },
+    {
+      "phrase": "Ha rifiutato di iscriversi alle gare della piscina: nuota per stare tranquilla.",
+      "words": [
+        "nuoto",
+        "competizione",
+        "agonismo",
+        "vasche",
+        "rilassarsi",
+        "nettuno"
+      ],
+      "quote": "mi volevano nella squadra delle signore, con la cuffia uguale e la medaglia, no grazie, io lì vado a tacere"
+    },
+    {
+      "phrase": "La piadina la vuole con stracchino e rucola, niente salumi.",
+      "words": [
+        "pranzo",
+        "formaggio",
+        "farcitura",
+        "panino",
+        "gusti",
+        "chiosco"
+      ],
+      "quote": "per me stracchino e rucola, sempre, la piadina è l'unico posto dove non cambio mai idea"
+    },
+    {
+      "phrase": "Non mangia funghi raccolti da altri: solo quelli comprati, da quando Duilio si intossicò.",
+      "words": [
+        "porcini",
+        "bosco",
+        "avvelenamento",
+        "paura",
+        "velenosi",
+        "ospedale"
+      ],
+      "quote": "Duilio con i suoi funghi ci ha fatto tre giorni di ospedale, io li prendo al supermercato e dormo serena"
+    },
+    {
+      "phrase": "Le uova le compra da Ivo, due dozzine ogni quindici giorni, delle sue galline.",
+      "words": [
+        "mercato",
+        "contadino",
+        "fresche",
+        "frittata",
+        "spesa",
+        "cartone"
+      ],
+      "quote": "Ivo mi tiene due dozzine di uova ogni due settimane, le porto a casa in bici come una bomba"
+    },
+    {
+      "phrase": "In casa bevono l'acqua del rubinetto, filtrata con la caraffa.",
+      "words": [
+        "bottiglie",
+        "minerale",
+        "bere",
+        "potabile",
+        "plastica",
+        "brocca"
+      ],
+      "quote": "acqua del rubinetto e caraffa, io le casse di bottiglie fino al quarto piano non le porto, fine della discussione"
+    },
+    {
+      "phrase": "Il regalo che la fa più contenta è un pezzo di formaggio di fossa.",
+      "words": [
+        "dono",
+        "natale",
+        "pecorino",
+        "gastronomia",
+        "idea",
+        "golosa"
+      ],
+      "quote": "altro che fiori, portatemi mezzo chilo di formaggio di fossa e vi apro pure la porta buona"
+    },
+    {
+      "phrase": "Il cioccolato lo mangia solo fondente, dall'ottantacinque per cento in su, due quadretti la sera.",
+      "words": [
+        "dolci",
+        "cacao",
+        "tavoletta",
+        "golosità",
+        "cena",
+        "amaro"
+      ],
+      "quote": "due quadretti all'ottantacinque dopo cena, quello al latte lo lascio a Ettore che ha i gusti di un bambino"
+    },
+    {
+      "phrase": "Le bollette di luce e gas sono addebitate sul conto; acqua e rifiuti li paga a mano.",
+      "words": [
+        "utenze",
+        "domiciliazione",
+        "pagamenti",
+        "banca",
+        "automatico",
+        "bollettino"
+      ],
+      "quote": "luce e gas si prendono i soldi da soli, l'acqua e la spazzatura le pago io, così almeno le guardo in faccia"
+    },
+    {
+      "phrase": "A dicembre 2025 ha cambiato fornitore della luce, risparmiando undici euro al mese.",
+      "words": [
+        "energia",
+        "elettricità",
+        "bolletta",
+        "contratto",
+        "tariffa",
+        "gestore"
+      ],
+      "quote": "ho cambiato quello della luce a dicembre, undici euro in meno al mese, due sere di telefonate ma ne valeva la pena"
+    },
+    {
+      "phrase": "Conta sempre gli scalini mentre sale: dal portone alla sua porta sono settantadue.",
+      "words": [
+        "gradini",
+        "mania",
+        "abitudine",
+        "numerare",
+        "pianerottoli",
+        "palazzo"
+      ],
+      "quote": "settantadue, li conto tutte le volte, se arrivo su e me ne viene settantuno mi viene il dubbio di aver sbagliato palazzo"
+    },
+    {
+      "phrase": "La visura della casa e il rogito stanno in una cartellina rossa, nel cassetto della camera.",
+      "words": [
+        "documenti",
+        "atto",
+        "notaio",
+        "proprietà",
+        "catasto",
+        "trovare"
+      ],
+      "quote": "le carte della casa sono nella cartellina rossa, cassetto della camera, sotto i maglioni, così i ladri si annoiano"
+    },
+    {
+      "phrase": "Il permesso di sosta per i residenti va rinnovato ogni anno a gennaio.",
+      "words": [
+        "parcheggio",
+        "macchina",
+        "comune",
+        "scadenza",
+        "tagliando",
+        "strada"
+      ],
+      "quote": "a gennaio c'è da rifare il permesso della macchina, l'anno scorso me ne sono accorta dalla multa"
+    },
+    {
+      "phrase": "Nel novembre 2025 ha preso una multa di 42 euro a Rimini, per la zona a traffico limitato.",
+      "words": [
+        "contravvenzione",
+        "ztl",
+        "sanzione",
+        "macchina",
+        "centro",
+        "vigili"
+      ],
+      "quote": "quarantadue euro di multa a Rimini, novembre, ero entrata nella ztl per cercare un bagno, il bagno più caro della mia vita"
+    },
+    {
+      "phrase": "L'assicurazione della macchina scade il 14 settembre e gliela segue Valerio, un ex compagno di scuola.",
+      "words": [
+        "polizza",
+        "rinnovo",
+        "assicuratore",
+        "panda",
+        "auto",
+        "agenzia"
+      ],
+      "quote": "il 14 settembre scade l'assicurazione, chiama Valerio, a scuola copiava da me quindi il prezzo buono me lo fa"
+    },
+    {
+      "phrase": "Nel bagagliaio della Panda tiene una coperta, i cavi della batteria e due bottiglie d'acqua.",
+      "words": [
+        "macchina",
+        "emergenza",
+        "auto",
+        "baule",
+        "scorta",
+        "inverno"
+      ],
+      "quote": "in macchina ho coperta, cavi e acqua, una volta siamo rimasti fermi tre ore sull'autostrada e ho imparato"
+    },
+    {
+      "phrase": "Compra i jeans sempre dello stesso modello, blu scuro, taglia 44.",
+      "words": [
+        "pantaloni",
+        "vestiti",
+        "misura",
+        "abbigliamento",
+        "denim",
+        "acquisti"
+      ],
+      "quote": "jeans blu scuri, quarantaquattro, sempre quelli, quando li cambiano modello io vado in lutto"
+    },
+    {
+      "phrase": "Il giallo addosso le sta male, dice, e non lo indossa mai.",
+      "words": [
+        "colore",
+        "vestiti",
+        "maglia",
+        "abbigliamento",
+        "carnagione",
+        "gusti"
+      ],
+      "quote": "col giallo sembro una che ha l'epatite, in cucina sulle pareti sì ma addosso a me no"
+    },
+    {
+      "phrase": "Il cappotto grigio è del 2016, e a settembre 2025 gli ha fatto rifare la fodera.",
+      "words": [
+        "giaccone",
+        "inverno",
+        "sarta",
+        "riparazione",
+        "vestiti",
+        "giacca"
+      ],
+      "quote": "il cappotto grigio ha fatto dieci inverni, gli ho rifatto la fodera a settembre e adesso è pronto per altri dieci"
+    },
+    {
+      "phrase": "Nell'agosto 2025 sono andati a Spalato in traghetto da Ancona, una settimana.",
+      "words": [
+        "viaggio",
+        "croazia",
+        "nave",
+        "vacanza",
+        "mare",
+        "estate"
+      ],
+      "quote": "Spalato bellissima, traghetto da Ancona di notte, una settimana ad agosto e Elia ha mangiato solo riso e pesce"
+    },
+    {
+      "phrase": "Ha un termometro d'ottone sul balcone, e ogni mattina ne scrive i gradi sul calendario.",
+      "words": [
+        "temperatura",
+        "meteo",
+        "clima",
+        "annotare",
+        "terrazzo",
+        "freddo",
+        "mania"
+      ],
+      "quote": "stamattina quattro gradi, scritto, ho i calendari di sei anni pieni di numerini e nessuno sa perché, nemmeno io"
+    },
+    {
+      "phrase": "Non è mai stata in Grecia, e le piacerebbe arrivarci in nave da Ancona.",
+      "words": [
+        "viaggio",
+        "sogno",
+        "isole",
+        "vacanza",
+        "traghetto",
+        "desiderio"
+      ],
+      "quote": "la Grecia l'ho vista solo nei documentari, un giorno prendo la nave ad Ancona e ci arrivo con calma"
+    },
+    {
+      "phrase": "In albergo chiede una stanza lontana dall'ascensore e senza moquette.",
+      "words": [
+        "hotel",
+        "camera",
+        "prenotazione",
+        "polvere",
+        "viaggio",
+        "preferenze"
+      ],
+      "quote": "per l'albergo chiedi niente moquette, che ci vive di tutto, e non attaccati all'ascensore che Ettore non dorme"
+    },
+    {
+      "phrase": "Ogni inverno rivede un vecchio film di Totò in bianco e nero, e ride sempre negli stessi punti.",
+      "words": [
+        "cinema",
+        "comico",
+        "commedia",
+        "televisione",
+        "preferito",
+        "risate"
+      ],
+      "quote": "quello di Totò lo so a memoria e rido lo stesso, Elia dice che rido prima della battuta"
+    },
+    {
+      "phrase": "Il campanello di casa accende una luce lampeggiante in cucina: l'ha collegata il cognato Fausto.",
+      "words": [
+        "suonare",
+        "porta",
+        "visite",
+        "udito",
+        "avviso",
+        "lampada"
+      ],
+      "quote": "quando suonano mi si accende una luce in cucina, opera di Fausto, sembra che arrivi l'ambulanza ma almeno apro"
+    },
+    {
+      "phrase": "A letto dorme dalla parte della finestra, ed Ettore verso la porta.",
+      "words": [
+        "lato",
+        "matrimoniale",
+        "camera",
+        "notte",
+        "posto",
+        "materasso"
+      ],
+      "quote": "io dormo lato finestra, non si discute, Ettore sta verso la porta così fa le sue scorribande in cucina senza scavalcarmi"
+    },
+    {
+      "phrase": "L'idraulico di fiducia è Walter, che viene solo dopo le cinque e vuole essere pagato in contanti.",
+      "words": [
+        "tubi",
+        "perdita",
+        "riparazione",
+        "rubinetto",
+        "chiamare",
+        "artigiano"
+      ],
+      "quote": "per i tubi chiama Walter, dopo le cinque, porta i contanti e non chiedergli della Juventus"
+    },
+    {
+      "phrase": "Lo specchio dell'ingresso era della nonna Assunta: ha una crepa e non lo vuole riparare.",
+      "words": [
+        "corridoio",
+        "vetro",
+        "rotto",
+        "antico",
+        "ricordo",
+        "cornice"
+      ],
+      "quote": "lo specchio crepato era di nonna Assunta, tutti dicono che porta male, a me porta i capelli in ordine"
+    },
+    {
+      "phrase": "Non perde una partita della nazionale femminile di pallavolo, e critica sempre l'alzatrice.",
+      "words": [
+        "volley",
+        "sport",
+        "televisione",
+        "azzurre",
+        "tifo",
+        "schiacciate",
+        "palleggio"
+      ],
+      "quote": "quando gioca la nazionale io alzo con le mani in aria davanti allo schermo, quella palla andava data al centro"
+    },
+    {
+      "phrase": "Prima di partire per le vacanze chiude il gas e stacca il televisore.",
+      "words": [
+        "viaggio",
+        "sicurezza",
+        "casa",
+        "spegnere",
+        "ferie",
+        "controllo"
+      ],
+      "quote": "gas chiuso, tv staccata, poi scendo quattro piani e risalgo a controllare se l'ho fatto davvero"
+    },
+    {
+      "phrase": "Le pulizie grandi le fa nella prima settimana di aprile, con le tende lavate e i vetri puliti.",
+      "words": [
+        "primavera",
+        "faccende",
+        "finestre",
+        "casa",
+        "ordine",
+        "annuali"
+      ],
+      "quote": "la prima settimana di aprile si smonta la casa, tende, vetri, tutto, consiglio agli altri di avere impegni"
+    },
+    {
+      "phrase": "Ad agosto 2026 si è rotto il ferro da stiro e ne ha preso uno da 45 euro, senza caldaia.",
+      "words": [
+        "elettrodomestico",
+        "acquisto",
+        "camicie",
+        "vapore",
+        "guasto",
+        "stirare"
+      ],
+      "quote": "ferro nuovo, quarantacinque euro ad agosto, il commesso voleva darmi un'astronave da trecento, io stiro sei camicie mica una nave"
+    },
+    {
+      "phrase": "A Natale lei e la vicina Olga addobbano insieme il pianerottolo con le luci bianche.",
+      "words": [
+        "decorazioni",
+        "feste",
+        "dicembre",
+        "dirimpettaia",
+        "albero",
+        "lucine"
+      ],
+      "quote": "io e Olga abbiamo messo le lucine sul pianerottolo, bianche, che quelle colorate mi sembrano un distributore"
+    },
+    {
+      "phrase": "Davide, il figlio della vicina Olga, studia veterinaria a Padova e torna una volta al mese.",
+      "words": [
+        "ragazzo",
+        "università",
+        "studente",
+        "animali",
+        "dirimpettaia",
+        "weekend"
+      ],
+      "quote": "il Davide di Olga fa veterinaria a Padova, quando torna gli faccio guardare Otello e lo pago in lasagne"
+    },
+    {
+      "phrase": "Le spese di condominio sono 210 euro ogni tre mesi, e le paga con un bonifico.",
+      "words": [
+        "palazzo",
+        "amministratore",
+        "rata",
+        "trimestre",
+        "costi",
+        "versamento"
+      ],
+      "quote": "duecentodieci ogni tre mesi di condominio, senza ascensore e senza nemmeno una pianta finta nell'atrio"
+    },
+    {
+      "phrase": "Nella rubrica del telefono salva le persone con il mestiere, non con il cognome.",
+      "words": [
+        "contatti",
+        "numeri",
+        "nomi",
+        "cellulare",
+        "cercare",
+        "memorizzare"
+      ],
+      "quote": "in rubrica ho Walter Tubi, Nando Macchina, Ivo Uova, il cognome non me lo ricordo mai ma il mestiere sì"
+    },
+    {
+      "phrase": "Quando si arrabbia sul serio le esce il dialetto pesarese, e allora in casa tacciono tutti.",
+      "words": [
+        "collera",
+        "sgridare",
+        "litigare",
+        "parlata",
+        "furiosa",
+        "italiano"
+      ],
+      "quote": "finché grido in italiano non è niente, è quando parto in dialetto che Elia spegne tutto e apparecchia"
+    },
+    {
+      "phrase": "Il navigatore mentre guida non lo sente: guarda la strada sulla mappa prima di partire.",
+      "words": [
+        "macchina",
+        "percorso",
+        "indicazioni",
+        "gps",
+        "voce",
+        "viaggio",
+        "udito"
+      ],
+      "quote": "quella del navigatore mi parla e io non la capisco, mi studio la mappa prima e al limite mi perdo con dignità"
+    },
+    {
+      "phrase": "In autunno riempie le due cassette del balcone di ciclamini bianchi.",
+      "words": [
+        "fiori",
+        "piante",
+        "terrazzo",
+        "ottobre",
+        "vasi",
+        "stagione"
+      ],
+      "quote": "quando i gerani si arrendono metto i ciclamini, tutti bianchi, stanno lì a testa bassa ma non mollano mai"
+    },
+    {
+      "phrase": "Per i quarantacinque anni i colleghi le regalarono un'orchidea bianca, che rifiorisce ogni marzo.",
+      "words": [
+        "pianta",
+        "compleanno",
+        "dono",
+        "ufficio",
+        "fiore",
+        "vaso"
+      ],
+      "quote": "l'orchidea dei quarantacinque anni è di nuovo in fiore, sta in bagno, io non le faccio niente e forse è quello il segreto"
+    },
+    {
+      "phrase": "Lo zio Amedeo coltiva ancora fave e piselli dietro casa, e a maggio lei li sgrana con lui.",
+      "words": [
+        "orto",
+        "legumi",
+        "verdure",
+        "primavera",
+        "fano",
+        "raccolto"
+      ],
+      "quote": "a maggio ci mettiamo in giardino io e lo zio a sgranare, tre ore di lavoro per una scodella di piselli"
+    },
+    {
+      "phrase": "A febbraio 2025 ha portato il gatto Ramon dal veterinario, mentre il signor Gualtieri era ricoverato.",
+      "words": [
+        "micio",
+        "vicino",
+        "ospedale",
+        "clinica",
+        "favore",
+        "trasportino"
+      ],
+      "quote": "con Gualtieri in ospedale, a febbraio, Ramon dal veterinario ce l'ho portato io, ho ancora i segni sulle braccia"
+    },
+    {
+      "phrase": "Ogni dicembre dà trenta euro al gattile di Villa Fastiggi.",
+      "words": [
+        "donazione",
+        "offerta",
+        "animali",
+        "beneficenza",
+        "rifugio",
+        "mici"
+      ],
+      "quote": "trenta euro ai gatti di Villa Fastiggi, a dicembre, sono gli unici che non mi mandano poi il calendario"
+    },
+    {
+      "phrase": "Le piacciono gli asini: nel 2025 ha passato un pomeriggio alla fattoria dei Tre Orecchi.",
+      "words": [
+        "animali",
+        "visita",
+        "campagna",
+        "somari",
+        "gita",
+        "carezze"
+      ],
+      "quote": "sono stata un pomeriggio in mezzo agli asini, ti guardano con una calma, ne vorrei uno in ufficio al posto della Rosanna"
+    },
+    {
+      "phrase": "Nel giardino dello zio passa un riccio, e la sera lei gli lascia una ciotola d'acqua.",
+      "words": [
+        "animale",
+        "spine",
+        "fano",
+        "notte",
+        "bere",
+        "selvatico"
+      ],
+      "quote": "dietro le fave dello zio c'è un riccio, gli metto l'acqua in un sottovaso e lui la beve facendo un rumore pazzesco"
+    },
+    {
+      "phrase": "Le sue e-mail di lavoro non superano le cinque righe, e pretende lo stesso dagli altri.",
+      "words": [
+        "posta",
+        "messaggi",
+        "brevi",
+        "sintesi",
+        "ufficio",
+        "scrivere"
+      ],
+      "quote": "se la mail è più di cinque righe io leggo la prima e l'ultima, quindi mettete lì le cose importanti"
+    },
+    {
+      "phrase": "Gli ordini delle mense per la settimana dopo partono il giovedì, entro mezzogiorno.",
+      "words": [
+        "fornitori",
+        "acquisti",
+        "scadenza",
+        "scuole",
+        "orario",
+        "lavoro"
+      ],
+      "quote": "giovedì a mezzogiorno gli ordini partono, chi si sveglia alle dodici e cinque si arrangia con quello che ha"
+    },
+    {
+      "phrase": "La collega Rosanna compie gli anni il 5 maggio, e le si regala una pianta grassa.",
+      "words": [
+        "compleanno",
+        "ufficio",
+        "cactus",
+        "dono",
+        "auguri",
+        "pensiero"
+      ],
+      "quote": "il cinque maggio c'è la Rosanna, le prendo una pianta grassa, che lei le annaffia troppo e l'anno dopo ne serve un'altra"
+    },
+    {
+      "phrase": "Nella cucina della scuola Arcobaleno c'è solo il forno elettrico, quindi niente ricette lunghe.",
+      "words": [
+        "mensa",
+        "cottura",
+        "dalila",
+        "arrosto",
+        "attrezzatura",
+        "tempi"
+      ],
+      "quote": "all'Arcobaleno il forno è elettrico e piccolo, se gli metto l'arrosto mangiano a merenda"
+    },
+    {
+      "phrase": "Un pasto delle mense scolastiche non deve costare alla cooperativa più di 5,90 euro.",
+      "words": [
+        "prezzo",
+        "budget",
+        "limite",
+        "scuole",
+        "spesa",
+        "porzione"
+      ],
+      "quote": "cinque euro e novanta a pasto, tutto compreso, e poi mi chiedono il salmone, ma sì, magari anche l'ostrica"
+    },
+    {
+      "phrase": "I bambini della scuola Gulliver la chiamano «la signora delle polpette».",
+      "words": [
+        "soprannome",
+        "mensa",
+        "alunni",
+        "lavoro",
+        "tenerezza",
+        "nomignolo"
+      ],
+      "quote": "alla Gulliver uno mi ha tirato per la giacca e ha detto tu sei la signora delle polpette, carriera finita, sono arrivata"
+    },
+    {
+      "phrase": "Per le questioni sindacali in cooperativa si rivolge a Morena, la delegata.",
+      "words": [
+        "lavoro",
+        "contratto",
+        "diritti",
+        "rappresentante",
+        "tessera",
+        "problemi"
+      ],
+      "quote": "se c'è una rogna sul contratto vado da Morena, che la legge la sa e la voce ce l'ha pure più alta della mia"
+    },
+    {
+      "phrase": "A febbraio 2027 vuole seguire un corso serale sui fogli di calcolo, sei lezioni.",
+      "words": [
+        "excel",
+        "informatica",
+        "formazione",
+        "lavoro",
+        "tabelle",
+        "imparare",
+        "computer"
+      ],
+      "quote": "mi iscrivo a quello sui fogli di calcolo, sei sere a febbraio, così Gianluca smette di sospirare quando apro le tabelle"
+    },
+    {
+      "phrase": "Fa al massimo quattro ore di straordinario al mese, e le recupera come permessi.",
+      "words": [
+        "lavoro",
+        "extra",
+        "orario",
+        "ufficio",
+        "riposo",
+        "banca"
+      ],
+      "quote": "quattro ore in più al mese, non una di più, e non le voglio pagate, le voglio indietro"
+    },
+    {
+      "phrase": "Alle riunioni in video partecipa solo se ci sono i sottotitoli automatici.",
+      "words": [
+        "chiamata",
+        "computer",
+        "udito",
+        "lavoro",
+        "collegamento",
+        "schermo",
+        "online"
+      ],
+      "quote": "le riunioni al computer senza le scritte sotto per me sono un acquario, muovono la bocca e basta"
+    },
+    {
+      "phrase": "Il coro canta anche ai matrimoni, e l'offerta va tutta nella cassa per gli spartiti.",
+      "words": [
+        "nozze",
+        "sposi",
+        "cerimonia",
+        "musica",
+        "soldi",
+        "chiesa"
+      ],
+      "quote": "sabato cantiamo per due sposi, i soldi vanno agli spartiti e a me resta il mal di piedi"
+    },
+    {
+      "phrase": "Alle prove del coro porta un cuscino, perché le sedie della sala parrocchiale sono gelate.",
+      "words": [
+        "freddo",
+        "seduta",
+        "musica",
+        "santa",
+        "inverno",
+        "scomode"
+      ],
+      "quote": "mi porto il cuscino da casa, quelle sedie di ferro d'inverno sono un'esperienza mistica"
+    },
+    {
+      "phrase": "Per giugno 2027 il coro prepara un concerto nel cortile della rocca di Gradara.",
+      "words": [
+        "esibizione",
+        "castello",
+        "musica",
+        "estate",
+        "programma",
+        "cantare"
+      ],
+      "quote": "a giugno del '27 cantiamo a Gradara, all'aperto, spero solo che non ci siano i gabbiani a fare la quinta voce"
+    },
+    {
+      "phrase": "A settembre 2026 Elia era alto un metro e ottantuno, più di tutti in famiglia.",
+      "words": [
+        "statura",
+        "altezza",
+        "crescita",
+        "figlio",
+        "misura",
+        "centimetri"
+      ],
+      "quote": "uno e ottantuno, misurato a settembre sullo stipite, adesso per sgridarlo devo salire sullo sgabello"
+    },
+    {
+      "phrase": "A Elia si regalano componenti elettronici o buoni, mai vestiti.",
+      "words": [
+        "compleanno",
+        "natale",
+        "dono",
+        "figlio",
+        "idee",
+        "gusti"
+      ],
+      "quote": "chi vuol far contento Elia gli compri resistenze e fili, l'ultimo maglione della nonna ha ancora il cartellino"
+    },
+    {
+      "phrase": "Elia ha perso le chiavi di casa tre volte, e ora le porta attaccate allo zaino con un cordino.",
+      "words": [
+        "smarrite",
+        "serratura",
+        "mazzo",
+        "distratto",
+        "figlio",
+        "scuola"
+      ],
+      "quote": "terzo mazzo perso, adesso gliele ho legate allo zaino, e se perde lo zaino dorme sul pianerottolo con Ramon"
+    },
+    {
+      "phrase": "Elia si vergogna se lo chiamano Elietto davanti agli amici: in pubblico va evitato.",
+      "words": [
+        "soprannome",
+        "nomignolo",
+        "figlio",
+        "imbarazzo",
+        "ragazzo",
+        "diminutivo"
+      ],
+      "quote": "mi è scappato Elietto davanti alla squadra e non mi ha parlato fino a cena, quindi fuori casa solo Elia"
+    },
+    {
+      "phrase": "Il sabato mattina Elia fa il segnapunti alle partite dei bambini del Delfino.",
+      "words": [
+        "basket",
+        "minibasket",
+        "volontariato",
+        "tabellone",
+        "figlio",
+        "arbitro"
+      ],
+      "quote": "sabato Elia tiene il punteggio ai piccolini, si prende sul serio come un giudice, è la cosa più bella che fa"
+    },
+    {
+      "phrase": "Da bambina suonò per due anni il clarinetto nella banda di Novilara.",
+      "words": [
+        "musica",
+        "strumento",
+        "infanzia",
+        "paese",
+        "fiati",
+        "processione"
+      ],
+      "quote": "due anni di clarinetto in banda, con la giacca di mio cugino, facevo più fischi che note ma alle processioni c'ero"
+    },
+    {
+      "phrase": "Ettore va dal barbiere Primo il primo martedì del mese, sempre lo stesso taglio.",
+      "words": [
+        "capelli",
+        "barba",
+        "appuntamento",
+        "compagno",
+        "salone",
+        "forbici"
+      ],
+      "quote": "Ettore dal barbiere ci va il primo martedì, esce identico a prima ma con l'aria di uno importante"
+    },
+    {
+      "phrase": "A maggio 2022 Ettore si tagliò il pollice con la sega e gli misero sei punti.",
+      "words": [
+        "ferita",
+        "incidente",
+        "cantiere",
+        "sutura",
+        "mano",
+        "cicatrice",
+        "dito"
+      ],
+      "quote": "sei punti sul pollice, maggio del '22, e il signorino voleva tornare a finire la tavola prima di andare in ospedale"
+    },
+    {
+      "phrase": "Ettore spera di mettere in acqua la Zanzara nell'estate del 2028.",
+      "words": [
+        "barca",
+        "varo",
+        "progetto",
+        "cantiere",
+        "compagno",
+        "navigare"
+      ],
+      "quote": "dice che la Zanzara la vara nell'estate del '28, io intanto non compro il cappello"
+    },
+    {
+      "phrase": "Ettore ha paura del dentista: l'appuntamento va preso di mattina e senza dirglielo troppo prima.",
+      "words": [
+        "paci",
+        "trapano",
+        "fobia",
+        "visita",
+        "compagno",
+        "cura"
+      ],
+      "quote": "dal dentista Ettore glielo dico la sera prima, sennò sta male una settimana e ripara tutte le barche dell'Adriatico"
+    },
+    {
+      "phrase": "Ogni gennaio rinnova allo zio Amedeo l'abbonamento al giornale, che lui legge con la lente.",
+      "words": [
+        "quotidiano",
+        "notizie",
+        "anziano",
+        "pagamento",
+        "edicola",
+        "ingrandimento"
+      ],
+      "quote": "a gennaio pago il giornale allo zio, se lo legge tutto con la lente, compresi i necrologi, soprattutto quelli"
+    },
+    {
+      "phrase": "Lo zio Amedeo ha un telefonino con i tasti grandi, e sa usare solo i primi tre.",
+      "words": [
+        "cellulare",
+        "anziano",
+        "chiamare",
+        "numeri",
+        "memorizzati",
+        "semplice"
+      ],
+      "quote": "sul telefonino dello zio il tasto uno sono io, il due la Ines, il tre la Nadia, il resto per lui è decorazione"
+    },
+    {
+      "phrase": "Lo zio Amedeo non guida più dal 2023, e la sua auto l'ha regalata a Matteo.",
+      "words": [
+        "patente",
+        "macchina",
+        "anziano",
+        "fano",
+        "rinuncia",
+        "volante"
+      ],
+      "quote": "lo zio ha smesso di guidare nel 2023, la macchina è andata a Matteo, e i muretti di Fano respirano"
+    },
+    {
+      "phrase": "La vigilia di Natale la passano in casa sua, e il 25 dalla suocera Iolanda.",
+      "words": [
+        "feste",
+        "cenone",
+        "pranzo",
+        "dicembre",
+        "famiglia",
+        "mombaroccio"
+      ],
+      "quote": "il ventiquattro da me, pesce e in otto in cucina, il venticinque tutti da Iolanda, e il ventisei non rispondo a nessuno"
+    },
+    {
+      "phrase": "Il nonno Guerrino lavorò nove anni nelle miniere del Belgio.",
+      "words": [
+        "minatore",
+        "carbone",
+        "emigrante",
+        "famiglia",
+        "estero",
+        "antenato"
+      ],
+      "quote": "nonno Guerrino nove anni sotto terra in Belgio, quando mi lamento della riunione del mercoledì penso a lui"
+    },
+    {
+      "phrase": "Le posate d'argento della madre sono rimaste a Miriam, e lei ha deciso di non chiederle più.",
+      "words": [
+        "eredità",
+        "sorella",
+        "forchette",
+        "mamma",
+        "lite",
+        "rinunciare"
+      ],
+      "quote": "l'argento di mamma se lo tenga pure Miriam, ho smesso di chiederlo, tanto poi bisogna lucidarlo"
+    },
+    {
+      "phrase": "La casa della madre a Novilara è stata venduta nel giugno 2023; con la sua metà ha ridotto il mutuo.",
+      "words": [
+        "eredità",
+        "vendita",
+        "immobile",
+        "mamma",
+        "sorella",
+        "soldi",
+        "banca"
+      ],
+      "quote": "venduta la casa di mamma, giugno del '23, la mia parte è andata tutta in banca a mangiarsi un pezzo di mutuo"
+    },
+    {
+      "phrase": "Il salone di Katia chiude nelle ultime due settimane di agosto.",
+      "words": [
+        "parrucchiera",
+        "ferie",
+        "estate",
+        "capelli",
+        "negozio",
+        "amica"
+      ],
+      "quote": "la Katia chiude le ultime due di agosto, quindi o la tinta la faccio prima o arrivo a settembre zebrata"
+    },
+    {
+      "phrase": "Donatella viene a trovarla ogni anno per il ponte del primo maggio, e dorme sul divano.",
+      "words": [
+        "amica",
+        "ferrara",
+        "ospite",
+        "visita",
+        "festività",
+        "primavera"
+      ],
+      "quote": "il primo maggio arriva Donatella, il divano è suo per tre notti e non chiudiamo bocca nemmeno a tavola"
+    },
+    {
+      "phrase": "Non mangia cozze crude dal 2018, quando stette male tre giorni.",
+      "words": [
+        "molluschi",
+        "intossicazione",
+        "pesce",
+        "frutti",
+        "mare",
+        "stomaco"
+      ],
+      "quote": "cozze sì ma ben cotte, nel 2018 me le hanno date crude col limone e per tre giorni ho abitato in bagno"
+    },
+    {
+      "phrase": "Al computer usa un mouse verticale, perché le si addormentava la mano destra.",
+      "words": [
+        "polso",
+        "tunnel",
+        "carpale",
+        "ufficio",
+        "formicolio",
+        "ergonomico"
+      ],
+      "quote": "da quando ho il mouse messo per dritto la mano non mi formicola più, i colleghi credevano fosse un joystick"
+    },
+    {
+      "phrase": "La vista gliela controlla la dottoressa Morbidi ogni due anni: la prossima volta è ad aprile 2028.",
+      "words": [
+        "occhi",
+        "oculista",
+        "occhiali",
+        "visita",
+        "lenti",
+        "appuntamento"
+      ],
+      "quote": "dalla Morbidi per gli occhi ci sono andata ad aprile, mi ha detto ci vediamo fra due anni, nel '28, battuta sua"
+    },
+    {
+      "phrase": "La operarono di appendicite a dodici anni, e ha ancora una cicatrice storta.",
+      "words": [
+        "intervento",
+        "ospedale",
+        "chirurgo",
+        "infanzia",
+        "pancia",
+        "segno"
+      ],
+      "quote": "a dodici anni mi hanno tolto l'appendice, la cicatrice è tutta storta, il chirurgo era di fretta come me"
+    },
+    {
+      "phrase": "Tiene i referti medici di tutta la famiglia in una cartella verde, divisi per persona.",
+      "words": [
+        "esami",
+        "documenti",
+        "salute",
+        "archivio",
+        "ospedale",
+        "analisi"
+      ],
+      "quote": "cartella verde, tre linguette, i nostri malanni sono in ordine alfabetico, l'unica cosa che lo è"
+    },
+    {
+      "phrase": "Non usa i bastoncini di cotone: le orecchie gliele pulisce l'otorino una volta l'anno.",
+      "words": [
+        "cerume",
+        "cotton",
+        "udito",
+        "lavaggio",
+        "visita",
+        "igiene"
+      ],
+      "quote": "coi bastoncini si fanno solo danni, una volta l'anno vado dall'otorino e mi stura come un lavandino"
+    },
+    {
+      "phrase": "D'inverno va a letto con la borsa dell'acqua calda, foderata da sua madre.",
+      "words": [
+        "freddo",
+        "piedi",
+        "notte",
+        "stoffa",
+        "ricordo",
+        "scaldarsi"
+      ],
+      "quote": "ho ancora la borsa dell'acqua calda con la fodera a fiori di mamma, senza quella i miei piedi sono due merluzzi"
+    },
+    {
+      "phrase": "Il primo gennaio cucina le lenticchie in umido con l'alloro, senza cotechino.",
+      "words": [
+        "capodanno",
+        "legumi",
+        "tradizione",
+        "pranzo",
+        "fortuna",
+        "ricetta"
+      ],
+      "quote": "a Capodanno lenticchie con l'alloro e stop, il cotechino mi fa tristezza, i soldi non sono mai arrivati lo stesso"
+    },
+    {
+      "phrase": "A giugno lei ed Ettore mettono le acciughe sotto sale, cinque vasi.",
+      "words": [
+        "alici",
+        "conserva",
+        "pesce",
+        "dispensa",
+        "barattoli",
+        "estate"
+      ],
+      "quote": "cinque vasi di acciughe, a giugno, una sera intera a pulirle, poi io e lui ci guardiamo le mani e ridiamo"
+    },
+    {
+      "phrase": "I formaggi con la muffa blu non li mangia, e nemmeno li tiene in frigo.",
+      "words": [
+        "gorgonzola",
+        "erborinati",
+        "latticini",
+        "disgusto",
+        "odore",
+        "gusti"
+      ],
+      "quote": "il gorgonzola in casa mia non entra, una cosa che sa di cantina non la metto vicino al latte"
+    },
+    {
+      "phrase": "In pizzeria prende sempre la margherita con le acciughe.",
+      "words": [
+        "ordinazione",
+        "ginetto",
+        "gusto",
+        "cena",
+        "preferita",
+        "mozzarella"
+      ],
+      "quote": "per me la solita, margherita con le acciughe, Ginetto ormai la mette in forno appena mi vede parcheggiare"
+    },
+    {
+      "phrase": "Concetta, la cuoca della Girandola, legge la mano alle colleghe, e a lei ha predetto un trasloco.",
+      "words": [
+        "futuro",
+        "indovina",
+        "palmo",
+        "destino",
+        "chiromanzia",
+        "previsione"
+      ],
+      "quote": "la Concetta mi ha guardato la mano e vede un trasloco, le ho detto guarda meglio che ho appena imbiancato"
+    },
+    {
+      "phrase": "La Panda monta gomme quattro stagioni, cambiate a novembre 2024.",
+      "words": [
+        "pneumatici",
+        "auto",
+        "inverno",
+        "neve",
+        "macchina",
+        "catene"
+      ],
+      "quote": "gomme quattro stagioni, messe a novembre del '24, così non devo più tenere un treno di ruote in cantina"
+    },
+    {
+      "phrase": "La macchina la lava a mano due volte l'anno, a Pasqua e a ottobre.",
+      "words": [
+        "auto",
+        "pulizia",
+        "panda",
+        "autolavaggio",
+        "spugna",
+        "sporca"
+      ],
+      "quote": "la Panda si lava a Pasqua e a ottobre, il resto dell'anno la lava il Signore quando piove"
+    },
+    {
+      "phrase": "L'impermeabile che usa in bicicletta è blu, con le strisce che riflettono la luce.",
+      "words": [
+        "pioggia",
+        "mantella",
+        "giacca",
+        "sicurezza",
+        "catarifrangente",
+        "abbigliamento"
+      ],
+      "quote": "ho la giacca da pioggia blu con le strisce che brillano, elegante come un vigile, ma le macchine mi vedono"
+    },
+    {
+      "phrase": "Non usa borse a tracolla, solo lo zaino, per via della cervicale.",
+      "words": [
+        "borsetta",
+        "spalle",
+        "collo",
+        "schiena",
+        "accessori",
+        "peso"
+      ],
+      "quote": "le borsette belle le guardo in vetrina, poi metto lo zaino, che il collo ringrazia e ci sta pure il cavolfiore"
+    },
+    {
+      "phrase": "Compra spesso al mercatino dell'usato Rigiro, soprattutto libri e cappotti per Elia.",
+      "words": [
+        "seconda",
+        "mano",
+        "negozio",
+        "risparmio",
+        "vestiti",
+        "occasioni"
+      ],
+      "quote": "al Rigiro ho preso un giaccone per Elia a dodici euro, tanto in quattro mesi gli arriva ai gomiti"
+    },
+    {
+      "phrase": "Da gennaio 2026 lo stipendio è cresciuto di sessantadue euro netti al mese.",
+      "words": [
+        "aumento",
+        "paga",
+        "busta",
+        "lavoro",
+        "guadagno",
+        "contratto"
+      ],
+      "quote": "sessantadue euro in più al mese, da gennaio, non mi compro lo yacht ma non li rimando indietro"
+    },
+    {
+      "phrase": "L'eredità della madre è stata chiusa dal notaio Ferretti, in due stanze separate.",
+      "words": [
+        "successione",
+        "sorella",
+        "miriam",
+        "firma",
+        "testamento",
+        "divisione"
+      ],
+      "quote": "dal notaio Ferretti io in una stanza e Miriam nell'altra, lui faceva avanti e indietro come un cameriere"
+    },
+    {
+      "phrase": "L'ASL contribuisce al suo apparecchio acustico ogni cinque anni: la prossima volta è nel 2028.",
+      "words": [
+        "rimborso",
+        "udito",
+        "protesi",
+        "sanitario",
+        "domanda",
+        "agevolazione"
+      ],
+      "quote": "il contributo per l'apparecchio lo danno ogni cinque anni, il prossimo è nel 2028, fino ad allora questo lo tratto coi guanti"
+    },
+    {
+      "phrase": "A gennaio prepara i documenti per l'ISEE, che serve per la mensa e i libri di Elia.",
+      "words": [
+        "reddito",
+        "dichiarazione",
+        "agevolazioni",
+        "scuola",
+        "caf",
+        "modulo",
+        "patronato"
+      ],
+      "quote": "gennaio è il mese dell'ISEE, giacenze, saldi, targhe, per avere quaranta euro di sconto sui libri"
+    },
+    {
+      "phrase": "In macchina sul sedile di dietro le viene la nausea: deve stare davanti.",
+      "words": [
+        "auto",
+        "viaggio",
+        "vomito",
+        "posto",
+        "passeggero",
+        "curve"
+      ],
+      "quote": "se mi metti dietro dopo due curve sono verde, davanti o a piedi, scegli tu"
+    },
+    {
+      "phrase": "A ottobre 2025 è stata tre giorni da Donatella a Ferrara, in treno, da sola.",
+      "words": [
+        "viaggio",
+        "amica",
+        "visita",
+        "weekend",
+        "autunno",
+        "emilia"
+      ],
+      "quote": "tre giorni a Ferrara a ottobre, sola, senza lavatrici, abbiamo girato in bici sulle mura e mangiato zucca ovunque"
+    },
+    {
+      "phrase": "La maestra Norina, alle elementari, le insegnò a leggere con i fumetti.",
+      "words": [
+        "scuola",
+        "infanzia",
+        "giornalini",
+        "lettura",
+        "insegnante",
+        "ricordo"
+      ],
+      "quote": "la maestra Norina mi vedeva sbadigliare sul sillabario e mi ha messo in mano un giornalino, da lì non ho più smesso"
+    },
+    {
+      "phrase": "Il lunedì sera guarda la serie del commissario Ravello, e nessuno deve cambiare canale.",
+      "words": [
+        "televisione",
+        "giallo",
+        "telefilm",
+        "programma",
+        "poliziesco",
+        "abitudine"
+      ],
+      "quote": "il lunedì c'è Ravello, trovo l'assassino al secondo morto e mi addormento prima che lo arrestino"
+    },
+    {
+      "phrase": "I film musicali non le piacciono: quando attaccano a cantare lei cambia stanza.",
+      "words": [
+        "cinema",
+        "canzoni",
+        "gusti",
+        "balletti",
+        "televisione",
+        "commedia"
+      ],
+      "quote": "un tizio perde il lavoro e si mette a ballare, no, i film cantati no, e lo dico io che canto"
+    },
+    {
+      "phrase": "Aspetta i ritardatari dieci minuti, poi se ne va senza telefonare.",
+      "words": [
+        "puntualità",
+        "appuntamento",
+        "orario",
+        "fastidio",
+        "attesa",
+        "pazienza"
+      ],
+      "quote": "dieci minuti li concedo a tutti, all'undicesimo sono già in bici, Pietro lo ha imparato a sue spese"
+    },
+    {
+      "phrase": "Se un libro non la prende entro pagina cinquanta, lo chiude e ne comincia un altro.",
+      "words": [
+        "lettura",
+        "romanzo",
+        "abbandonare",
+        "noioso",
+        "regola",
+        "mollare"
+      ],
+      "quote": "cinquanta pagine le do a tutti, poi se non è morto nessuno passo al prossimo"
+    },
+    {
+      "phrase": "Non vuole che le si racconti come va a finire un giallo o una serie.",
+      "words": [
+        "spoiler",
+        "finale",
+        "anticipazioni",
+        "trama",
+        "assassino",
+        "rovinare"
+      ],
+      "quote": "Pietro mi ha detto chi era il colpevole mentre versava il vino, un'altra così e lo faccio sparire io"
+    },
+    {
+      "phrase": "I gialli nordici non le piacciono: troppo sangue e troppi poliziotti depressi.",
+      "words": [
+        "scandinavi",
+        "svedesi",
+        "libri",
+        "romanzi",
+        "gusti",
+        "violenza"
+      ],
+      "quote": "quei gialli con la neve e il commissario che beve da solo no, mi viene freddo e mi intristisco"
+    },
+    {
+      "phrase": "L'ultimo mercoledì del mese alle cinque e mezza va al gruppo di lettura della biblioteca.",
+      "words": [
+        "libri",
+        "incontro",
+        "club",
+        "discussione",
+        "romanzi",
+        "appuntamento"
+      ],
+      "quote": "l'ultimo mercoledì c'è il gruppo di lettura, siamo in nove, otto hanno finito il libro e io porto i biscotti"
+    },
+    {
+      "phrase": "In macchina ascolta i vecchi dischi di De André, perché la Panda ha ancora il lettore.",
+      "words": [
+        "musica",
+        "cd",
+        "cantautore",
+        "canzoni",
+        "auto",
+        "stereo"
+      ],
+      "quote": "la Panda legge ancora i ciddì, quindi De André avanti e indietro, Elia si mette le cuffie appena sale"
+    },
+    {
+      "phrase": "Appena alzata accende la radio in cucina, a volume basso, per le prime notizie.",
+      "words": [
+        "mattina",
+        "giornale",
+        "ascoltare",
+        "informazione",
+        "abitudine",
+        "programma"
+      ],
+      "quote": "radio, luce, acqua sul fuoco, in quest'ordine, il mondo lo voglio sapere prima di mettermi le calze"
+    },
+    {
+      "phrase": "Ad agosto 2025 ha visto la prova generale di un'opera di Rossini, con i biglietti di Luisa.",
+      "words": [
+        "teatro",
+        "lirica",
+        "musica",
+        "spettacolo",
+        "festival",
+        "estate"
+      ],
+      "quote": "Luisa aveva due posti per la prova generale, Rossini, tre ore, ho capito poco e mi è piaciuto tutto"
+    },
+    {
+      "phrase": "Al ristorante chiede il tavolo d'angolo, con le spalle al muro.",
+      "words": [
+        "prenotazione",
+        "posto",
+        "locale",
+        "rumore",
+        "cena",
+        "udito"
+      ],
+      "quote": "se prenoti chiedi l'angolo, col muro dietro, così le chiacchiere mi arrivano da una parte sola"
+    },
+    {
+      "phrase": "Il primo lavoro lo fece a sedici anni, in una gelateria sul lungomare di Pesaro.",
+      "words": [
+        "estate",
+        "ragazza",
+        "impiego",
+        "coni",
+        "gioventù",
+        "stagione"
+      ],
+      "quote": "a sedici anni facevo i coni sul lungomare, dopo un mese non potevo più vedere la stracciatella"
+    },
+    {
+      "phrase": "L'esame per la patente lo passò al terzo tentativo, nel 1999.",
+      "words": [
+        "guida",
+        "bocciata",
+        "scuola",
+        "auto",
+        "ricordo",
+        "parcheggio"
+      ],
+      "quote": "patente al terzo colpo, nel '99, le prime due volte ho parcheggiato sopra la stessa aiuola"
+    },
+    {
+      "phrase": "Ha il diploma di ragioneria, preso nel 1999 con un voto di cui si vanta ancora.",
+      "words": [
+        "scuola",
+        "studi",
+        "titolo",
+        "maturità",
+        "contabilità",
+        "superiori"
+      ],
+      "quote": "novantaquattro in ragioneria, nel '99, e non ho copiato neanche una virgola, a differenza di Valerio"
+    },
+    {
+      "phrase": "Da ottobre 2026 studia francese con Fiorenza, mezz'ora dopo la camminata della domenica.",
+      "words": [
+        "lingua",
+        "lezioni",
+        "imparare",
+        "amica",
+        "corso",
+        "grammatica"
+      ],
+      "quote": "dopo il molo la Fiorenza mi fa mezz'ora di francese al bar, so già ordinare e protestare"
+    },
+    {
+      "phrase": "D'inverno fa i puzzle da mille pezzi su un pannello che infila sotto il divano.",
+      "words": [
+        "passatempo",
+        "incastri",
+        "gioco",
+        "rompicapo",
+        "serate",
+        "hobby"
+      ],
+      "quote": "il puzzle sta su un'asse sotto il divano, mille pezzi, novecento sono cielo, chi me l'ha fatto fare"
+    },
+    {
+      "phrase": "Ha una coperta all'uncinetto iniziata nel 2022 e ferma a metà.",
+      "words": [
+        "lavoretto",
+        "filo",
+        "maglia",
+        "incompiuta",
+        "hobby",
+        "progetto"
+      ],
+      "quote": "la coperta all'uncinetto è a metà dal 2022, per ora copre un ginocchio, e nemmeno quello che mi fa male"
+    },
+    {
+      "phrase": "A Carnevale fa le castagnole al forno con la farina di riso, e le porta anche in ufficio.",
+      "words": [
+        "dolci",
+        "febbraio",
+        "ricetta",
+        "glutine",
+        "colleghi",
+        "maschera"
+      ],
+      "quote": "castagnole al forno, farina di riso, la Rosanna ne ha mangiate undici e poi mi ha chiesto se erano dietetiche"
+    },
+    {
+      "phrase": "Per la Befana prepara le calze a Giada e Nicolò, con mandarini, matite e poco zucchero.",
+      "words": [
+        "epifania",
+        "gennaio",
+        "nipoti",
+        "regalo",
+        "caramelle",
+        "tradizione"
+      ],
+      "quote": "nelle calze dei nipoti ci metto mandarini e matite, Nicolò mi guarda come se gli avessi rubato la bicicletta"
+    },
+    {
+      "phrase": "Il lunedì di Pasqua lo passano sul San Bartolo, con il pranzo al sacco.",
+      "words": [
+        "pasquetta",
+        "gita",
+        "picnic",
+        "monte",
+        "primavera",
+        "festa"
+      ],
+      "quote": "a Pasquetta San Bartolo, frittata, coperta, vento, e ogni anno Ettore dimentica l'apribottiglie"
+    },
+    {
+      "phrase": "Al mare va nella spiaggia libera, presto, e alle undici è già di ritorno.",
+      "words": [
+        "ombrellone",
+        "estate",
+        "stabilimento",
+        "sole",
+        "folla",
+        "bagno"
+      ],
+      "quote": "in spiaggia ci vado alle sette e mezza, quella libera, e quando arrivano le famiglie col gommone io sono a casa"
+    },
+    {
+      "phrase": "L'amica Katia compie gli anni il 22 luglio, e festeggiano con una cena da Oreste.",
+      "words": [
+        "compleanno",
+        "festa",
+        "parrucchiera",
+        "estate",
+        "chiosco",
+        "auguri"
+      ],
+      "quote": "il 22 luglio è il giorno della Katia, fritto da Oreste in piedi e una candelina sulla polenta"
+    },
+    {
+      "phrase": "I regali li incarta con le pagine dei giornali vecchi e uno spago rosso.",
+      "words": [
+        "pacchi",
+        "confezione",
+        "imballare",
+        "nastro",
+        "riciclo",
+        "compleanno"
+      ],
+      "quote": "la carta da regalo non la compro, giornale e spago rosso, e a volte leggono prima il pacco del biglietto"
+    },
+    {
+      "phrase": "Per la festa della mamma del 2026 Elia le ha costruito una lampada con un vecchio barattolo.",
+      "words": [
+        "regalo",
+        "maggio",
+        "luce",
+        "figlio",
+        "artigianale",
+        "comodino"
+      ],
+      "quote": "Elia mi ha fatto una lampada con il barattolo dei ceci, si accende battendo le mani, ho pianto e poi applaudito"
+    },
+    {
+      "phrase": "Il proposito per il 2026 era dire di no almeno una volta alla settimana.",
+      "words": [
+        "obiettivo",
+        "capodanno",
+        "rifiutare",
+        "promessa",
+        "impegno",
+        "cambiamento"
+      ],
+      "quote": "quest'anno un no a settimana, siamo a marzo e sono già in vantaggio di sette"
+    },
+    {
+      "phrase": "Nel 2022 ha fatto la scrutatrice alle elezioni e ha deciso di non farlo mai più.",
+      "words": [
+        "seggio",
+        "voto",
+        "schede",
+        "comune",
+        "domenica",
+        "esperienza"
+      ],
+      "quote": "scrutatrice una volta e stop, due di notte a contare crocette con uno che russava sull'urna"
+    },
+    {
+      "phrase": "La sua patente scade a novembre 2030, quando compirà cinquant'anni.",
+      "words": [
+        "guida",
+        "rinnovo",
+        "documento",
+        "scadenza",
+        "auto",
+        "visita"
+      ],
+      "quote": "la patente ce l'ho buona fino al novembre del 2030, la rinnovo insieme ai cinquanta, che bella giornata sarà"
+    },
+    {
+      "phrase": "Alle poste ci va alle otto e un quarto, perché dopo le nove c'è troppa fila.",
+      "words": [
+        "ufficio",
+        "postale",
+        "coda",
+        "attesa",
+        "bollettino",
+        "raccomandata"
+      ],
+      "quote": "alle poste o arrivi alle otto e un quarto o ti porti la cena, non c'è via di mezzo"
+    },
+    {
+      "phrase": "Un sabato di novembre fa la volontaria alla raccolta di cibo davanti al supermercato Ancora.",
+      "words": [
+        "colletta",
+        "alimentare",
+        "beneficenza",
+        "solidarietà",
+        "poveri",
+        "turno"
+      ],
+      "quote": "a novembre mi metto la pettorina e chiedo pacchi di pasta alla gente, tre ore, le signore anziane danno più di tutti"
+    },
+    {
+      "phrase": "Nel marzo 2025 dimenticò il portafoglio sul treno, e il controllore glielo fece riavere intatto.",
+      "words": [
+        "perso",
+        "smarrito",
+        "soldi",
+        "ritrovato",
+        "ferrovia",
+        "onestà"
+      ],
+      "quote": "ho lasciato il portafoglio sul treno e il controllore me l'ha rimandato con dentro tutto, pure lo scontrino delle calze"
+    },
+    {
+      "phrase": "Non le piacciono le visite a sorpresa: bisogna avvisarla almeno il giorno prima.",
+      "words": [
+        "ospiti",
+        "improvvisata",
+        "invito",
+        "fastidio",
+        "preavviso",
+        "casa"
+      ],
+      "quote": "chi passa senza avvisare mi trova in pigiama e di cattivo umore, un giorno prima, non chiedo la luna"
+    },
+    {
+      "phrase": "Quando c'è un temporale spegne la luce e lo guarda dalla finestra della cucina.",
+      "words": [
+        "fulmini",
+        "pioggia",
+        "lampi",
+        "tempesta",
+        "piacere",
+        "tuoni"
+      ],
+      "quote": "se arriva il temporale spengo tutto e mi metto alla finestra, i tuoni sono l'unica cosa che sento benissimo"
+    },
+    {
+      "phrase": "Il primo gennaio 2024 fece il bagno in mare con Katia, e una volta le è bastata.",
+      "words": [
+        "capodanno",
+        "tuffo",
+        "freddo",
+        "acqua",
+        "amica",
+        "inverno"
+      ],
+      "quote": "a Capodanno del '24 ci siamo buttate in mare, io e la Katia, undici secondi, mai più nemmeno pagata"
+    },
+    {
+      "phrase": "In canoa con Ettore non ci torna: l'ultima volta hanno litigato per due ore.",
+      "words": [
+        "pagaia",
+        "remare",
+        "mare",
+        "discussione",
+        "compagno",
+        "sport"
+      ],
+      "quote": "la canoa a due posti è una causa di separazione, lui remava, io remavo, e giravamo in tondo"
+    },
+    {
+      "phrase": "A maggio 2027 vuole fare a piedi la via dei Mulini con Fiorenza, quattro giorni.",
+      "words": [
+        "cammino",
+        "camminata",
+        "trekking",
+        "viaggio",
+        "amica",
+        "tappe"
+      ],
+      "quote": "io e la Fiorenza a maggio facciamo la via dei Mulini, quattro giorni a piedi, il ginocchio non lo sa ancora"
+    },
+    {
+      "phrase": "La pentola a pressione le fa paura, e in casa la usa solo Ettore.",
+      "words": [
+        "cucina",
+        "fischio",
+        "scoppio",
+        "vapore",
+        "timore",
+        "minestrone"
+      ],
+      "quote": "quando quella pentola comincia a fischiare io esco dalla cucina, è roba da artificieri, la usa Ettore"
+    },
+    {
+      "phrase": "I coltelli li fa affilare ogni tre mesi dall'arrotino che viene al mercato.",
+      "words": [
+        "lame",
+        "cucina",
+        "taglienti",
+        "utensili",
+        "artigiano",
+        "sabato"
+      ],
+      "quote": "ogni tre mesi porto i coltelli all'arrotino, li metto nello zaino avvolti in un canovaccio e spero non mi fermino"
+    },
+    {
+      "phrase": "Quando è nervosa si mette a fare un ciambellone, e poi lo divide con i vicini.",
+      "words": [
+        "dolce",
+        "torta",
+        "ansia",
+        "stress",
+        "condominio",
+        "forno"
+      ],
+      "quote": "ieri ero furibonda e ho fatto due ciambelloni, il palazzo ormai capisce il mio umore dal vassoio"
+    },
+    {
+      "phrase": "L'amico Pietro non digerisce il lattosio: a cena per lui niente panna né besciamella.",
+      "words": [
+        "intollerante",
+        "latte",
+        "latticini",
+        "ospite",
+        "menù",
+        "formaggio"
+      ],
+      "quote": "con Pietro attenzione al latte, l'ultima lasagna l'ha mangiata per educazione e poi ha dormito in bagno"
+    },
+    {
+      "phrase": "La scrittura di Elia è illeggibile, e a scuola gli hanno chiesto di usare lo stampatello.",
+      "words": [
+        "calligrafia",
+        "grafia",
+        "compiti",
+        "temi",
+        "professori",
+        "figlio",
+        "corsivo"
+      ],
+      "quote": "il tema di Elia sembrava un elettrocardiogramma, adesso scrive tutto in stampatello e almeno si vedono gli errori"
+    },
+    {
+      "phrase": "Tornata dal lavoro beve un tè nero senza latte, seduta sul balcone se non piove.",
+      "words": [
+        "bevanda",
+        "pomeriggio",
+        "pausa",
+        "tazza",
+        "terrazzo",
+        "relax"
+      ],
+      "quote": "alle quattro meno un quarto tè nero sul balcone e nessuno mi parli finché non è finito"
+    },
+    {
+      "phrase": "Per i viaggi in treno prepara sempre panini con la frittata di zucchine.",
+      "words": [
+        "pranzo",
+        "sacco",
+        "cibo",
+        "merenda",
+        "vagone",
+        "uova"
+      ],
+      "quote": "sul treno frittata di zucchine nel panino, a Bologna mi guardano male, a Firenze me ne chiedono un pezzo"
+    },
+    {
+      "phrase": "A gennaio 2026 la batteria della Panda si è scaricata, e Nando l'ha sostituita per 95 euro.",
+      "words": [
+        "auto",
+        "macchina",
+        "freddo",
+        "avviamento",
+        "meccanico",
+        "guasto"
+      ],
+      "quote": "la mattina più fredda di gennaio e la Panda muta, novantacinque euro di batteria e Nando che canticchiava"
+    },
+    {
+      "phrase": "La bicicletta la porta da Amleto, che ha l'officina dietro la stazione.",
+      "words": [
+        "riparazione",
+        "graziella",
+        "gomma",
+        "bucata",
+        "freni",
+        "ciclista"
+      ],
+      "quote": "per la bici c'è Amleto dietro la stazione, ti ripara la gomma in dieci minuti e ti parla di Coppi per quaranta"
+    },
+    {
+      "phrase": "L'abbonamento annuale di Elia per l'autobus costa 230 euro e si rinnova a settembre.",
+      "words": [
+        "tessera",
+        "mezzi",
+        "trasporto",
+        "scuola",
+        "pullman",
+        "spesa"
+      ],
+      "quote": "duecentotrenta euro di autobus a settembre, più i libri, è il mese in cui il quaderno piange"
+    },
+    {
+      "phrase": "Ha deciso che a cinquant'anni smetterà di tingersi e terrà i capelli grigi.",
+      "words": [
+        "tinta",
+        "bianchi",
+        "colore",
+        "katia",
+        "invecchiare",
+        "parrucchiera"
+      ],
+      "quote": "ho avvisato la Katia, a cinquant'anni basta tinta, divento grigia come il porto a novembre e sto benissimo"
+    },
+    {
+      "phrase": "Porta i capelli corti e non nasconde l'apparecchio acustico: vuole che la gente lo veda.",
+      "words": [
+        "taglio",
+        "udito",
+        "orecchio",
+        "orgoglio",
+        "protesi",
+        "acconciatura"
+      ],
+      "quote": "me li taglio corti apposta, se vedono l'apparecchio parlano più chiaro e mi risparmio la spiegazione"
+    },
+    {
+      "phrase": "Mette solo orecchini a lobo piccoli, perché quelli lunghi urtano contro l'apparecchio.",
+      "words": [
+        "gioielli",
+        "pendenti",
+        "accessori",
+        "bigiotteria",
+        "regalo",
+        "udito"
+      ],
+      "quote": "gli orecchini che dondolano mi suonano dentro la testa come un campanaccio, solo quelli a pallina"
+    },
+    {
+      "phrase": "Per nuotare usa un costume intero nero, e lo cambia ogni due anni.",
+      "words": [
+        "piscina",
+        "bikini",
+        "bagno",
+        "cloro",
+        "acquisto",
+        "abbigliamento"
+      ],
+      "quote": "costume nero intero, dopo due anni il cloro lo riduce a una retina da pescatore e tocca ricomprarlo"
+    },
+    {
+      "phrase": "Se entra un vestito nuovo nell'armadio, uno vecchio deve uscire.",
+      "words": [
+        "regola",
+        "abiti",
+        "guardaroba",
+        "ordine",
+        "abbigliamento",
+        "acquisti"
+      ],
+      "quote": "entra uno esce uno, sennò l'anta non si chiude, ho salutato una gonna che avevo dal concerto del 2014"
+    },
+    {
+      "phrase": "Gli occhiali da sole li compra da dieci euro, perché li perde ogni estate.",
+      "words": [
+        "lenti",
+        "smarrire",
+        "economici",
+        "mercato",
+        "acquisto",
+        "spiaggia"
+      ],
+      "quote": "gli occhiali da sole durano due mesi e poi scappano, quindi dieci euro al mercato e nessun rimpianto"
+    },
+    {
+      "phrase": "Il giovedì la cena la prepara Elia: riso, frittata o insalatona.",
+      "words": [
+        "cucinare",
+        "figlio",
+        "sera",
+        "coro",
+        "turno",
+        "pasto"
+      ],
+      "quote": "quando ho il coro cucina Elia, tre piatti in repertorio, ma li fa bene e lascia il lavandino pieno"
+    },
+    {
+      "phrase": "Ettore ed Elia pescano dal molo certe sere d'estate, e quasi sempre tornano a mani vuote.",
+      "words": [
+        "lenza",
+        "canna",
+        "ami",
+        "mare",
+        "padre",
+        "ragazzo",
+        "porto"
+      ],
+      "quote": "sono tornati alle dieci con la canna, le zanzare e zero pesci, per fortuna avevo fatto la pasta"
+    },
+    {
+      "phrase": "Sta copiando al computer i ricordi di ferrovia che lo zio Amedeo ha scritto su sei quaderni.",
+      "words": [
+        "memorie",
+        "trascrivere",
+        "treni",
+        "diario",
+        "anziano",
+        "progetto"
+      ],
+      "quote": "lo zio ha riempito sei quaderni sui suoi treni e io li batto al computer, sono al terzo, scrive da farmacista"
+    },
+    {
+      "phrase": "Lo zio Amedeo racconta sempre del treno rimasto due giorni nella neve vicino a Fabriano.",
+      "words": [
+        "ferrovia",
+        "ricordo",
+        "aneddoto",
+        "storia",
+        "inverno",
+        "bufera"
+      ],
+      "quote": "la storia della neve a Fabriano la so meglio dello zio, ogni volta il treno sta fermo un giorno in più"
+    },
+    {
+      "phrase": "In salotto c'è la fotografia del matrimonio dei suoi genitori, del 1974.",
+      "words": [
+        "nozze",
+        "mamma",
+        "papà",
+        "ritratto",
+        "cornice",
+        "sposi"
+      ],
+      "quote": "in salotto ci sono papà e mamma sposi nel '74, lei col vestito cucito da sola e lui già stanco"
+    },
+    {
+      "phrase": "A marzo 2026 ha visto Miriam alla stazione di Rimini, e ha aspettato il treno dopo.",
+      "words": [
+        "sorella",
+        "incontro",
+        "evitare",
+        "binario",
+        "caso",
+        "litigio"
+      ],
+      "quote": "c'era Miriam sul binario a Rimini, col cappotto verde, ho preso quello dopo e mi sono letta mezzo Maigret"
+    },
+    {
+      "phrase": "A settembre 2026 la nipote Caterina le ha scritto di nascosto, e adesso si sentono ogni tanto.",
+      "words": [
+        "messaggi",
+        "sorella",
+        "segreto",
+        "miriam",
+        "ragazza",
+        "contatto"
+      ],
+      "quote": "mi ha scritto la Caterina, a settembre, sua madre non lo sa, le ho risposto subito e ho messo tre cuori, io"
+    },
+    {
+      "phrase": "A fine anno scolastico organizza una cena di pizza con tutte le cuoche, la seconda settimana di giugno.",
+      "words": [
+        "mense",
+        "festa",
+        "colleghe",
+        "ristorante",
+        "lavoro",
+        "tradizione"
+      ],
+      "quote": "a giugno porto le cuoche a mangiare la pizza, ventidue donne che per una sera si fanno servire"
+    },
+    {
+      "phrase": "In ufficio cura un ficus che ha chiamato Ugo e che ha più anni di Chiara.",
+      "words": [
+        "pianta",
+        "lavoro",
+        "annaffiare",
+        "verde",
+        "foglie",
+        "collega"
+      ],
+      "quote": "Ugo ha fatto due foglie nuove, è il collega più affidabile che ho, trent'anni e mai un giorno di malattia"
+    },
+    {
+      "phrase": "A febbraio 2025 restò senza voce per due settimane, e parlava scrivendo su una lavagnetta.",
+      "words": [
+        "laringite",
+        "gola",
+        "afona",
+        "malattia",
+        "coro",
+        "silenzio"
+      ],
+      "quote": "due settimane muta, febbraio del '25, con la lavagnetta al collo, Ettore dice che è stato un mese bellissimo"
+    },
+    {
+      "phrase": "Nel coro manca un contralto, e lei sta cercando di convincere Chiara a provare.",
+      "words": [
+        "voce",
+        "cantare",
+        "collega",
+        "reclutare",
+        "posto",
+        "musica"
+      ],
+      "quote": "ci serve un contralto e la Chiara in cortile canticchia intonata, la sto lavorando ai fianchi"
+    },
+    {
+      "phrase": "Se si sposa con Ettore vuole il rito in Comune, dodici invitati e nessun bouquet.",
+      "words": [
+        "matrimonio",
+        "nozze",
+        "cerimonia",
+        "civile",
+        "festa",
+        "fiori"
+      ],
+      "quote": "se proprio mi sposo, in Comune, in dodici, senza fiori in mano, e alle tre voglio essere scalza"
+    },
+    {
+      "phrase": "Il sale non lo passa mai di mano in mano: lo appoggia sul tavolo e l'altro lo prende.",
+      "words": [
+        "superstizione",
+        "scaramanzia",
+        "sfortuna",
+        "scongiuro",
+        "saliera",
+        "usanza"
+      ],
+      "quote": "il sale si posa, non si passa, mia nonna ci ha perso un'amica così e io non rischio"
+    },
+    {
+      "phrase": "Mette da parte ottanta euro al mese per cambiare le finestre nel 2028.",
+      "words": [
+        "infissi",
+        "risparmio",
+        "progetto",
+        "serramenti",
+        "spifferi",
+        "soldi"
+      ],
+      "quote": "ottanta al mese nel vasetto delle finestre, nel 2028 le cambio tutte e il vento va a cercarsi un'altra casa"
+    },
+    {
+      "phrase": "Elia voleva dipingere di nero la sua camera, e si sono accordati per una parete sola.",
+      "words": [
+        "pittura",
+        "colore",
+        "stanza",
+        "figlio",
+        "muro",
+        "compromesso"
+      ],
+      "quote": "voleva la camera tutta nera, abbiamo trattato come all'Onu, una parete nera e le altre restano bianche"
+    },
+    {
+      "phrase": "Il telefono che usa ora è ricondizionato, comprato a settembre 2025 per 230 euro.",
+      "words": [
+        "cellulare",
+        "usato",
+        "smartphone",
+        "acquisto",
+        "prezzo",
+        "garanzia"
+      ],
+      "quote": "duecentotrenta euro, ricondizionato, preso a settembre, fa le stesse cose di quello di mio cognato che ne costa mille"
+    },
+    {
+      "phrase": "A Scarabeo gioca contro Elia, che inventa le parole e poi giura che esistono.",
+      "words": [
+        "gioco",
+        "tavolo",
+        "lettere",
+        "sfida",
+        "figlio",
+        "vocabolario",
+        "barare"
+      ],
+      "quote": "ieri mi ha messo giù sbrulica, sulla casella che vale triplo, e voleva pure i punti, ho tirato fuori il dizionario"
+    },
+    {
+      "phrase": "Se cambiasse mestiere aprirebbe una piccola libreria dentro una stazione.",
+      "words": [
+        "sogno",
+        "lavoro",
+        "negozio",
+        "libri",
+        "treni",
+        "desiderio"
+      ],
+      "quote": "il mio sogno è una libreria in stazione, solo gialli, così chi perde il treno almeno trova un colpevole"
+    },
+    {
+      "phrase": "Alle medie la chiamavano Biancaneve, e lo racconta ridendo.",
+      "words": [
+        "soprannome",
+        "scuola",
+        "infanzia",
+        "nomignolo",
+        "compagni",
+        "ricordo"
+      ],
+      "quote": "alle medie ero Biancaneve, per via del nome, e i sette nani erano tutti della terza B"
+    },
+    {
+      "phrase": "Evita gli ascensori da quando, nel 2017, restò chiusa in uno per un'ora.",
+      "words": [
+        "claustrofobia",
+        "bloccata",
+        "scale",
+        "paura",
+        "piani",
+        "hotel"
+      ],
+      "quote": "un'ora ferma tra il due e il tre, nel 2017, con un signore che mangiava i lupini, da allora scale"
+    },
+    {
+      "phrase": "Non vuole cappelli appoggiati sul letto, e su questo non scherza.",
+      "words": [
+        "superstizione",
+        "scaramanzia",
+        "sfortuna",
+        "berretto",
+        "usanza",
+        "porta"
+      ],
+      "quote": "togli subito quel cappello dal letto, non ci credo, ma toglilo lo stesso"
+    },
+    {
+      "phrase": "Ad aprile 2026 il dottor Paci le ha messo una corona su un molare, 480 euro.",
+      "words": [
+        "dentista",
+        "denti",
+        "capsula",
+        "spesa",
+        "cura",
+        "bocca"
+      ],
+      "quote": "quattrocentottanta euro per un dente che nemmeno si vede, ad aprile, Paci ora può cambiare la macchina"
+    },
+    {
+      "phrase": "Le lettere che Ettore le scriveva dal Portogallo stanno in una scatola da scarpe, nell'armadio.",
+      "words": [
+        "amore",
+        "corrispondenza",
+        "compagno",
+        "ricordi",
+        "posta",
+        "conservare"
+      ],
+      "quote": "Ettore lavorò sei mesi in Portogallo e mi scriveva, cinque lettere, in una parla solo di un argano"
+    },
+    {
+      "phrase": "Il sabato pomeriggio dorme venti minuti sul divano, con il timer.",
+      "words": [
+        "pisolino",
+        "riposo",
+        "sonnellino",
+        "siesta",
+        "abitudine",
+        "weekend"
+      ],
+      "quote": "sabato alle tre venti minuti di divano, col timer che vibra, se sforo mi sveglio nell'Ottocento"
+    },
+    {
+      "phrase": "Con chi bisbiglia si spazientisce: preferisce che le parlino piano ma a voce piena.",
+      "words": [
+        "sussurrare",
+        "udito",
+        "fastidio",
+        "sentire",
+        "volume",
+        "conversazione"
+      ],
+      "quote": "non bisbigliate e non urlate, parlatemi normale e guardandomi in faccia, non mi pare difficile"
+    },
+    {
+      "phrase": "Al cinema Astra va il martedì sera, quando il biglietto costa cinque euro e mezzo.",
+      "words": [
+        "film",
+        "sconto",
+        "sala",
+        "spettacolo",
+        "prezzo",
+        "proiezione"
+      ],
+      "quote": "martedì all'Astra cinque euro e mezzo, danno anche quelli in lingua con le scritte, che per me è il paradiso"
+    },
+    {
+      "phrase": "I sardoncini li cuoce in terrazza dalla suocera, sulla griglia, le domeniche di maggio.",
+      "words": [
+        "pesce",
+        "brace",
+        "iolanda",
+        "carbone",
+        "primavera",
+        "mombaroccio"
+      ],
+      "quote": "a maggio da Iolanda griglia accesa e sardoncini, li giro io, che Ettore li brucia guardando il panorama"
+    },
+    {
+      "phrase": "Ha tolto la bilancia dal bagno a gennaio 2025, e si regola con i jeans.",
+      "words": [
+        "peso",
+        "dieta",
+        "chili",
+        "pesarsi",
+        "corpo",
+        "decisione"
+      ],
+      "quote": "la bilancia l'ho regalata alla Loretta, se i jeans si chiudono sto bene, se non si chiudono è colpa della lavatrice"
+    },
+    {
+      "phrase": "Le piace il mare d'inverno, vuoto, e a gennaio ci va a camminare anche col vento.",
+      "words": [
+        "spiaggia",
+        "passeggiata",
+        "freddo",
+        "solitudine",
+        "onde",
+        "stagione"
+      ],
+      "quote": "il mare lo preferisco a gennaio, niente ombrelloni, niente racchettoni, solo io e uno col metal detector"
+    },
+    {
+      "phrase": "Nel 2024 ha fatto il corso di primo soccorso in cooperativa, ed è tra gli addetti dell'ufficio.",
+      "words": [
+        "emergenza",
+        "formazione",
+        "rianimazione",
+        "sicurezza",
+        "lavoro",
+        "manichino"
+      ],
+      "quote": "sono addetta al primo soccorso, ho massaggiato un manichino per mezz'ora e gli ho rotto una costola di plastica"
+    },
+    {
+      "phrase": "Il raffreddore lo cura prima di tutto con i suffumigi di acqua calda e sale.",
+      "words": [
+        "influenza",
+        "naso",
+        "rimedio",
+        "vapore",
+        "malanni",
+        "inalazioni"
+      ],
+      "quote": "testa sotto l'asciugamano, acqua bollente e sale, dieci minuti, nonna Assunta aveva ragione su quasi tutto"
+    },
+    {
+      "phrase": "Vuole ridurre la carne: da settembre 2026 in casa se ne mangia solo due volte la settimana.",
+      "words": [
+        "dieta",
+        "bistecca",
+        "alimentazione",
+        "legumi",
+        "pollo",
+        "abitudine"
+      ],
+      "quote": "da settembre carne due volte e basta, Ettore ha chiesto se il ragù conta, conta eccome"
+    }
+  ]
+}

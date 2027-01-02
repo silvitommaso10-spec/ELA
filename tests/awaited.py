@@ -29,18 +29,28 @@ from typing import Any, Final
 __all__ = [
     "AN_HOUR",
     "CEILING",
+    "OF_THE_MACHINE",
     "TURNS",
+    "WITH_A_BROWSER",
     "clock_in_hand",
     "ended",
     "first",
     "lasts",
     "let_go",
     "much_later",
+    "turns",
 ]
 
 CEILING: Final = 20.0
 """How long an event is waited for: a deadline for a test that is red, never a time a green one
 takes."""
+WITH_A_BROWSER: Final = 90
+"""The same, **where the browser is a real one** (M9.13). One and wide: what is waited for most
+often comes after a launch, and it measures nothing. The slowest launch that ever arrived took 22.53
+seconds — of 35,023 in 139 runs, on 2027-01-01, in the macOS job of the giro 53188532930 —: this is
+four of them, and half of what a whole test has, so that two in a row still say what never came. And
+a test that is still is looked at before it falls (``tests/launch_log.py``). That no wait has
+another is a rule (``tests/browser_ceilings.py``)."""
 TURNS: Final = 2000
 """The turns of the loop :func:`much_later` lets go by: a product that gives up by small steps, each
 with a time of its own, has gone through some hundreds of them."""
@@ -76,19 +86,34 @@ async def first[T](
     raise AssertionError(f"this never came, within {ceiling:g} s: {what}")
 
 
+OF_THE_MACHINE: Final[set[asyncio.Timeout]] = set()
+"""The bounds of a whole test, which stay **the seconds that really go by**: a clock in the hand of
+the test moves them on with it, and a test that lets two limits go by is not at its own end."""
+
+
 def clock_in_hand() -> Callable[[float], None]:
     """What moves the clock of this loop on, by so many seconds: a limit that is measured on it is
     over when the test says so, and not when the machine gets there. The real seconds go by under
-    it as ever, and it is never moved back."""
+    it as ever, and it is never moved back. The bound of the whole test is no nearer
+    (:data:`OF_THE_MACHINE`)."""
     loop = asyncio.get_running_loop()
     real, ahead = loop.time, 0.0
 
     def moves_on(seconds: float) -> None:
         nonlocal ahead
         ahead += seconds
+        for bound in OF_THE_MACHINE:
+            bound.reschedule((bound.when() or 0.0) + seconds)
 
     loop.time = lambda: real() + ahead  # type: ignore[method-assign]
     return moves_on
+
+
+async def turns() -> None:
+    """Whoever in this loop has something to do has done it: what begins without waiting for
+    anybody outside has begun."""
+    for _ in range(TURNS):
+        await asyncio.sleep(0)
 
 
 async def much_later() -> None:

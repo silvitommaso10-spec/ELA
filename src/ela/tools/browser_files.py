@@ -34,6 +34,7 @@ None of the four continues on a page, none leaves one to the step after it, none
 from __future__ import annotations
 
 import asyncio
+import contextlib
 import hashlib
 import mimetypes
 import os
@@ -489,13 +490,27 @@ class BrowserDownloadTool(_BrowserTool):
     async def _ran(self, looked: _Call, stop: TaskStop) -> Outcome:
         """With a click, the run of every page: opened, and the click made in :meth:`_work`.
         Without one **the address is the file**, and the browser opens a page of its own for the
-        navigation that is the download — it falls in the ways a page falls."""
+        navigation that is the download — it falls in the ways a page falls.
+
+        **The time of the step is the download's, not the closing's** (M13.4g, ADR 0098): the
+        browser says when the file is whole, and from there this deadline is over and a stop of the
+        task cancels nothing — the download ended before either (ADR 0054 §3). What is left is the
+        closing of a page nobody needs, with its own limit (ADR 0072)."""
         assert isinstance(looked, _Download)  # noqa: S101 — built by ``_gestures``
         if looked.click is not None:
             return await super()._ran(looked, stop)
         site, done = looked.visit.site, _Done(total=1)
+        deadline, whole = asyncio.timeout(self._browsing.timeout_seconds), asyncio.Event()
+
+        def arrived() -> None:
+            whole.set()
+            # A deadline that has already run out stays so: the step has been told to end.
+            with contextlib.suppress(RuntimeError):
+                deadline.reschedule(None)
+
+        into = self._target(looked).parent
         try:
-            async with asyncio.timeout(self._browsing.timeout_seconds):
+            async with deadline:
                 if looked.task is not None:
                     # The same task opens another page: the one it keeps is closed first.
                     await self._pages.release(looked.task)
@@ -505,12 +520,11 @@ class BrowserDownloadTool(_BrowserTool):
                 done.made = 1  # see :meth:`_after`: from here the gesture counts as made
                 got = await self._unless_stopped(
                     self._browser.downloaded_from(
-                        looked.visit.address,
-                        looked.allowed,
-                        stop,
-                        str(self._target(looked).parent),
+                        looked.visit.address, looked.allowed, stop, str(into), arrived
                     ),
                     stop,
+                    into,
+                    whole,
                 )
         except DownloadNotStarted as none:
             return self._not_started(site, done, none.left)
@@ -543,12 +557,13 @@ class BrowserDownloadTool(_BrowserTool):
         if refused is not None:
             return refused
         done.made = 1  # see :meth:`_after`: from here the gesture counts as made
+        into = self._target(call).parent
         try:
             got = await self._unless_stopped(
-                self._browser.download(
-                    opened.page, call.click, stop, str(self._target(call).parent)
-                ),
+                self._browser.download(opened.page, call.click, stop, str(into)),
                 stop,
+                into,
+                asyncio.Event(),  # the page is the tool's to close: nobody says when it is whole
             )
         except DownloadNotStarted as none:
             return self._not_started(site, done, none.left, opened.status)
@@ -557,35 +572,51 @@ class BrowserDownloadTool(_BrowserTool):
         return await self._kept(call, got, opened.status)
 
     async def _unless_stopped(
-        self, downloading: Coroutine[Any, Any, Downloaded], stop: TaskStop
+        self,
+        downloading: Coroutine[Any, Any, Downloaded],
+        stop: TaskStop,
+        into: Path,
+        whole: asyncio.Event,
     ) -> Downloaded | None:
         """The download — or ``None`` when **its task was stopped while the file was arriving**:
         the browser's call is cancelled then, and cancelling it is what cancels the download and
         takes away what it had written. A task stopped before the gesture never gets here: the
-        browser hears it at the tool's point, and that leaves as ``ToolStopped``."""
+        browser hears it at the tool's point, and that leaves as ``ToolStopped``. **Once the file
+        is** ``whole`` the stop cancels nothing: the download ended before it, and what is awaited
+        is the closing of its page (M13.4g, ADR 0098).
+
+        **Whatever ends it, the download is waited for**, because cancelling it is what takes away
+        what the browser had written: a step that said «nothing stays» before that was done would
+        say it of a folder that still holds half a file (found by the test of the real browsers,
+        2026-11-10; and, when the time of the step comes after the stop, by the reading of
+        M13.4g). It is cancelled **once**: whoever waits in the browser lets go at a second
+        cancellation (:func:`~ela.infrastructure.machine.browser._guarded`), and the file would go
+        behind the step's back."""
         running = asyncio.ensure_future(downloading)
         halted = asyncio.ensure_future(stop.stopped())
         either: set[asyncio.Future[Any]] = {running, halted}
+        cancelled = False
         try:
             await asyncio.wait(either, return_when=asyncio.FIRST_COMPLETED)
+            if not running.done():  # the stop of the task, heard
+                if not whole.is_set():
+                    cancelled = running.cancel()
+                await asyncio.wait({running})
         except asyncio.CancelledError:
-            # The time of the step: the download is cancelled with it — **and waited for**,
-            # because cancelling it is what takes away what the browser had written: a step that
-            # said «nothing stays» before that was done would say it of a folder that still holds
-            # half a file (found by the test of the real browsers, 2026-11-10).
-            running.cancel()
+            # The time of the step, or a cancellation from outside.
+            if not cancelled:
+                running.cancel()
             await asyncio.wait({running})
             _retrieved(running)
+            if not running.cancelled() and running.exception() is None:
+                # It had ended in the turn of the cancellation: nobody takes this answer, and the
+                # browser, which has given it, takes its file away no more (M13.4g, answer 183).
+                _removed(into / running.result().name)
             raise
         finally:
             halted.cancel()
-        if running.done():
-            return running.result()
-        running.cancel()
-        try:
-            return await running  # it ended while the stop was being heard: a download that ended
-        except asyncio.CancelledError:
-            return None
+        # One that ended all the same, while the stop was being heard, is a download that ended.
+        return None if running.cancelled() else running.result()
 
     def _stopped_while_arriving(self, site: str, done: _Done, status: int | None = None) -> Outcome:
         made: dict[str, JsonValue] = self._partial(done)

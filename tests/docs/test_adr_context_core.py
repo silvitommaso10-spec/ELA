@@ -145,8 +145,9 @@ def test_the_context_package_joined_the_gate_in_this_milestone() -> None:
 
     assert "ela.context" in packages
     # Fifteen until M14.7: the package of the fences joined in the commit that gave it its code,
-    # and the adapter of GitHub, which holds a key, four commits after its own.
-    assert len(packages) == 17
+    # and the adapter of GitHub, which holds a key, four commits after its own. The memory joined in
+    # the block that gave it its code (M15.4).
+    assert len(packages) == 18
     assert "ela.infrastructure.machine.fences" in packages
 
 

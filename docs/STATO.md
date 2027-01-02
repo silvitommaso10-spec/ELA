@@ -113,6 +113,7 @@ le dà, e una fase senza nome è una fase che non ha ancora consegnato una miles
 | 9 — Le liste che si accorgono di essere false | `M9.9` | Implementata | Il log dei lanci: un lancio del browser che non arriva dice dove si è fermato |
 | 9 — Le liste che si accorgono di essere false | `M9.10` | Implementata | La suite non rifà lo stesso lavoro a ogni prova |
 | 9 — Le liste che si accorgono di essere false | `M9.12` | Implementata | La regola delle attese nuove, le letture dell'uscita, e il costo dei test di M13.9 |
+| 9 — Le liste che si accorgono di essere false | `M9.13` | Implementata | Le attese che comprendono il lancio di un browser, e la fotografia di uno che non risponde |
 | 10 — La percezione | `M10.1` | Completata | Perception Core: fondamenta |
 | 10 — La percezione | `M10.2` | Completata | Screen awareness: la prima lettura di contenuto |
 | 10 — La percezione | `M10.3` | Implementata | Comprendere ciò che si vede: il contesto che non costa niente, e il testo che non esce |
@@ -147,7 +148,7 @@ le dà, e una fase senza nome è una fase che non ha ancora consegnato una miles
 | 13 — Il permesso prima dell'azione | `M13.4d` | Proposta | Lo shell del browser vuoto gira senza il sandbox di Chromium |
 | 13 — Il permesso prima dell'azione | `M13.4e` | Implementata | Alla chiusura di ELA nessuno aspetta il browser, e il processo può non uscire |
 | 13 — Il permesso prima dell'azione | `M13.4f` | Implementata | Il confine del browser: i tool guardano dove la pagina è, e il cancello guarda le richieste del browser invece di rifarle |
-| 13 — Il permesso prima dell'azione | `M13.4g` | Proposta | Il click che apre un'altra pagina, con il browser del profilo: un'azione che a volte non dice la sua pagina |
+| 13 — Il permesso prima dell'azione | `M13.4g` | Implementata | Il click che apre un'altra pagina, con il browser del profilo: un'azione che a volte non dice la sua pagina |
 | 13 — Il permesso prima dell'azione | `M13.5` | Proposta | Computer control: il muro dichiarato prima di cominciare |
 | 13 — Il permesso prima dell'azione | `M13.6` | Proposta | Spostare un lavoro già in corso: il ripiazzamento, quando due capability sanno dichiararsi ripetibili |
 | 13 — Il permesso prima dell'azione | `M13.7` | Proposta | Il terminale su un nodo: il Job Object, e `argv` che su Windows diventa una stringa |
@@ -158,6 +159,7 @@ le dà, e una fase senza nome è una fase che non ha ancora consegnato una miles
 | 13 — Il permesso prima dell'azione | `M13.9d` | Implementata | Un lancio del browser del profilo che a volte non arriva |
 | 13 — Il permesso prima dell'azione | `M13.9e` | Proposta | Un lancio del browser del profilo che in un test, una volta, non è arrivato |
 | 13 — Il permesso prima dell'azione | `M13.9f` | Proposta | Un test che manda un segnale a un pid letto prima, senza guardare di chi è |
+| 13 — Il permesso prima dell'azione | `M13.9g` | Proposta | `ela serve` esce al primo segnale, qualunque richiesta sia in volo |
 | 13 — Il permesso prima dell'azione | `M13.10` | Implementata | Più passi e i file: una sessione del browser fra gli step, una sequenza di gesti, e i file che entrano ed escono |
 | 13 — Il permesso prima dell'azione | `M13.10b` | Implementata | La domanda a occhio del login, nella prova di M13.10, chiede ciò che non mostra |
 | 13 — Il permesso prima dell'azione | `M13.10c` | Implementata | Un sì non ancora speso chiudeva la pagina tenuta fra due step |
@@ -169,6 +171,7 @@ le dà, e una fase senza nome è una fase che non ha ancora consegnato una miles
 | 13 — Il permesso prima dell'azione | `M13.13c` | Implementata | Il browser del profilo che cade allo scaricamento, dal terzo sullo stesso profilo |
 | 13 — Il permesso prima dell'azione | `M13.13d` | Implementata | Un test che non può diventare rosso: gli id delle capability dei file contro i nomi dei tool |
 | 13 — Il permesso prima dell'azione | `M13.13e` | Proposta | Il file del browser lasciato quando la posa di uno scaricamento trova il tetto delle attese del disco |
+| 13 — Il permesso prima dell'azione | `M13.13f` | Proposta | Uno scaricamento che il disco non lascia togliere |
 | 13 — Il permesso prima dell'azione | `M13.14` | Implementata | Le policy di Tommaso arrivano alle azioni HIGH |
 | 13 — Il permesso prima dell'azione | `M13.14b` | Implementata | Il modello sente dire che il gesto chiede sempre, e da M13.14 non è vero |
 | 13 — Il permesso prima dell'azione | `M13.15` | Implementata | Le policy di Tommaso arrivano al login e ai file dal browser |
@@ -194,9 +197,12 @@ le dà, e una fase senza nome è una fase che non ha ancora consegnato una miles
 | 14 — Il tetto, il Planner, e il modello che guarda e decide | `M14.6b` | Implementata | Haiku 4.5 esce dal listino: il modello che nessun profilo nomina, e le due prove che poggiano solo su di lui |
 | 14 — Il tetto, il Planner, e il modello che guarda e decide | `M14.7` | Implementata | Il lavoro su un progetto: una sessione di Claude Code in un worktree, e il diff che si approva prima del branch |
 | 14 — Il tetto, il Planner, e il modello che guarda e decide | `M14.7b` | Implementata | Le prove dei recinti cadono per un nome che non è loro |
+| 14 — Il tetto, il Planner, e il modello che guarda e decide | `M14.7c` | Proposta | Il tempo di una domanda al modello non comprende il saluto |
 | 14 — Il tetto, il Planner, e il modello che guarda e decide | `M14.8` | In corso | ELA passa a Opus 5.6 e Sonnet 5.6 |
-| 15 — *senza nome* | `M15.2` | Proposta | Le skill: un lavoro già riuscito, salvato con il suo verifier, da cui il Planner riparte |
-| 15 — *senza nome* | `M15.3` | Proposta | ELA conosce il nome di chi la usa |
+| 15 — La memoria e la proattività | `M15.2` | Proposta | Le skill: un lavoro già riuscito, salvato con il suo verifier, da cui il Planner riparte |
+| 15 — La memoria e la proattività | `M15.3` | Proposta | ELA conosce il nome di chi la usa |
+| 15 — La memoria e la proattività | `M15.4` | In corso | La memoria: ELA ricorda chi la usa, in file che si possono leggere e correggere |
+| 15 — La memoria e la proattività | `M15.9` | Proposta | La copia della memoria e il recupero |
 | 17 — Design | `M17.1` | Implementata | Il Design System: l'identità minima, e le regole che ogni superficie di ELA eredita |
 | 17 — Design | `M17.2` | Implementata | Il Command Center v1: un client dell'API, quattro viste, e la terza identità del registro |
 | 17 — Design | `M17.2b` | Implementata | Un esito finale sparisce dalle superfici che elencano i task |
@@ -216,14 +222,14 @@ dimensione del sistema oggi, non la dimensione che aveva quando qualcuno l'ha an
 
 | Che cosa | Quanti | Contati leggendo |
 |---|---|---|
-| ADR scritti | **89** | `docs/adr/NNNN-*.md` |
-| Milestone | **136, di cui 111 non più `Proposta`** | la riga `- **Stato:**` di ogni documento |
-| Regole di architettura | **84** | `RULES` in `tests/architecture/` |
+| ADR scritti | **91** | `docs/adr/NNNN-*.md` |
+| Milestone | **142, di cui 114 non più `Proposta`** | la riga `- **Stato:**` di ogni documento |
+| Regole di architettura | **88** | `RULES` in `tests/architecture/` |
 | Contratti import-linter | **16** | `pyproject.toml` |
-| Port | **41** | i `Protocol` di `src/ela/ports.py` |
+| Port | **43** | i `Protocol` di `src/ela/ports.py` |
 | Capability di produzione | **28** | `production_catalogue()` |
-| Rotte dell'API | **122** | i `router` di `ela.api` |
-| Comandi della CLI | **61** | l'albero Typer di `ela.cli` |
+| Rotte dell'API | **147** | i `router` di `ela.api` |
+| Comandi della CLI | **69** | l'albero Typer di `ela.cli` |
 | Vincoli dichiarati negli ADR | **200** | le sezioni «Vincoli dichiarati» |
 
 <!-- fine del blocco generato: i numeri -->
@@ -370,7 +376,6 @@ una prova. È successo il 2026-09-21, ed è il motivo per cui questa riga esiste
 
 | Fase | Documenti che la nominano |
 |---|---|
-| 15 | 23 |
 | 16 | 1 |
 
 <!-- fine del blocco generato: le fasi che un documento nomina -->

@@ -1,4 +1,5 @@
-"""**The log of the launches**: where a launch of a browser that did not arrive had got to (M9.9).
+"""**The log of the launches**: where a launch of a browser that did not arrive had got to (M9.9);
+and what the browsers of a test that does not end are doing (M9.13).
 
 What a red of M13.9e did not say. A launch of the browser of the profile that Playwright declares
 ``TimeoutError`` after its 180 seconds reaches the red as ``BrowserFailed: TimeoutError`` and
@@ -22,10 +23,13 @@ comes back leaves its first. Each line has **two clocks**, the system's and the 
 a Mac that sleeps the two part ways.
 
 **While a launch is still**, at the times of :data:`LOOKS`, the processes are looked at, each look
-on its own: by default **only the tree of the driver of that launch**. After the first look, if it
-named the main process of the browser, its stack, once. The wide look — the browsers and the
-drivers of the other workers, the load — is turned on by a variable of its own, :data:`WIDE`, and by
-nothing else.
+on its own: by default **only the tree of the driver of that launch**. **And while a test that
+launched a browser is running**, at the times of :data:`TEST_LOOKS`, whether its launch arrived or
+not: the trees of the drivers of that test. After the first look of either, if it named the main
+process of the browser, its stack, once — and **the stack is let end**: of a launch that arrives
+meanwhile it still says what it was waiting for, and the end of the test stops it. The wide look —
+the browsers and the drivers of the other workers, the load — is turned on by a variable of its own,
+:data:`WIDE`, and by nothing else.
 
 **It is an instrument with an end**: M13.9e is its owner, and the commit that closes that diagnosis
 takes this file away, or an ADR says why it stays (``tests/docs/test_the_launch_log_has_an_owner``).
@@ -51,17 +55,33 @@ from typing import Any, Final
 
 from tests import suite_log
 
-__all__ = ["FOLDER", "LOOKS", "PLACES", "WIDE", "Instrument", "clean", "configured", "place"]
+__all__ = [
+    "FOLDER",
+    "LOOKS",
+    "PLACES",
+    "TEST_LOOKS",
+    "WIDE",
+    "Instrument",
+    "between_tests",
+    "clean",
+    "configured",
+    "place",
+]
 
 WIDE: Final = "SUITE_LOG_WIDE"
 """Turns the wide look on. The job of ``make check`` in ``.github/workflows/ci.yml`` sets it, and a
 diagnosis run of M13.9e; nothing else does."""
 FOLDER: Final = "launches"
 """The folder of these lines, inside the folder of the log of the suite."""
-LOOKS: Final = (60.0, 150.0)
-"""When a launch that has not come back is looked at, in seconds from its beginning: above every
-call ever seen of a test of a few launches (33.1 s), and half a minute before Playwright's 180. No
-threshold of a test: a launch that arrives later leaves a line more."""
+LOOKS: Final = (10.0, 150.0)
+"""When a launch that has not come back is looked at, in seconds from its beginning: above what a
+launch takes — in 139 runs, until 2027-01-01, thirteen launches of a browser took more, and six of
+them are the ones of the red of that day, of which nothing said what they were waiting for —, and
+half a minute before Playwright's 180. No threshold of a test: a launch that arrives later leaves a
+line more. The first was at 60, and no launch of a browser ever got there (M9.13)."""
+TEST_LOOKS: Final = (60.0, 150.0)
+"""When a test that launched a browser and is not over is looked at, in seconds from its beginning:
+before a wait of it falls (``tests.awaited.WITH_A_BROWSER``) and before its bound."""
 PS: Final = "/bin/ps"
 PS_SECONDS: Final = 15.0
 """How long a ``ps`` is let run: then it is killed, and the look is a fault."""
@@ -69,12 +89,15 @@ SAMPLE: Final = "/usr/bin/sample"
 MARGIN: Final = 5.0
 """What a thread is given to kill its child and write its line. The stack, asked after the first
 look, is killed this long before the second look begins; when a launch ends, its call waits for the
-thread this long. On Chrome for Testing ``sample`` took 14 s on the Mac of 2026-12-04, one on the
-process and the others for the symbols."""
+thread this long, and so does the end of a test for each of its own. On Chrome for Testing
+``sample`` took 14 s on the Mac of 2026-12-04, one on the process and the others for the symbols;
+from 1.3 to 2.2 on that of 2027-01-01; 36.3 on the macOS runner (M9.9, run 47894955355)."""
 STEP: Final = 0.1
-"""How often a thread that waits for a child of its own sees whether the launch has ended."""
+"""How often a thread that waits for a child of its own sees whether what it is of has ended."""
 THREAD: Final = "launch-log"
 COLUMNS: Final = "pid=,ppid=,pgid=,stat=,etime=,time=,comm="
+TYPE = re.compile(r"--(?:type|utility-sub-type)=([\w.-]+)")
+"""What a process of a browser says it is, in its command line: of which nothing else is kept."""
 BROWSERS_AND_DRIVERS: Final = (
     "Google Chrome for Testing",
     "chrome",
@@ -90,6 +113,8 @@ LAUNCHES: Final = ("launch", "launch_persistent_context")
 """The launches of Playwright's ``BrowserType`` that are followed."""
 WRAPPED: Final = "_ela_launch_log"
 """The attribute of a function this module wrapped."""
+IN_THIS_PROCESS: Final[list[Instrument]] = []
+"""The instrument of this process of the suite, once it is on."""
 
 _wall = time.time
 _mono = time.monotonic
@@ -207,6 +232,13 @@ def rows(said: str) -> list[Process]:
     return found
 
 
+def types(said: str) -> dict[int, str]:
+    """What each process of a browser is — ``renderer``, ``gpu-process``, ``utility`` and of what —,
+    from what ``ps`` said of their command lines; the main one says nothing."""
+    found = (line.strip().partition(" ") for line in said.splitlines())
+    return {int(pid): " ".join(TYPE.findall(said)) for pid, _, said in found if pid.isdigit()}
+
+
 def tree(known: Sequence[Process], driver: int) -> set[int]:
     """The pids of the tree of a driver in one table of ``ps``, on its own: the driver, its
     descendants, and whoever is in the group of one of them — Playwright gives each browser a group
@@ -246,20 +278,25 @@ def stack(said: str, private: Mapping[str, str]) -> list[str]:
 
 @dataclass
 class Call:
-    """One start of a driver, or one launch, while the instrument follows it."""
+    """One start of a driver, one launch, or one test that launched, while the instrument follows
+    it."""
 
     kind: str
     number: int
     said: dict[str, Any]
     driver: int | None = None
     folder: str | None = None
-    began: float = field(default_factory=_mono)
+    began: float = field(default_factory=lambda: _mono())
     test: str = field(default_factory=lambda: os.environ.get("PYTEST_CURRENT_TEST", ""))
     """The test and its phase when the call began: what every line of it says, also one written
     later."""
     spent: float = 0.0
     over: threading.Event = field(default_factory=threading.Event)
     watch: threading.Thread | None = None
+    drivers: list[int] = field(default_factory=list)
+    """Of a test: the drivers of its launches, in their order."""
+    stacks: list[threading.Thread] = field(default_factory=list)
+    """Of a test: the threads that wait for a stack, of its launches and its own."""
 
 
 class Instrument:
@@ -273,6 +310,7 @@ class Instrument:
         worker: str = "main",
         wide: bool = False,
         looks: Sequence[float] = LOOKS,
+        test_looks: Sequence[float] = TEST_LOOKS,
         ps: str = PS,
         sample: str = SAMPLE,
         temporary: Iterable[Path] = (),
@@ -281,13 +319,14 @@ class Instrument:
         self.file = folder / f"{worker}-{os.getpid()}.jsonl"
         self.wide = wide
         self.faults = 0
-        self._looks = tuple(looks)
+        self._looks = {"launch": tuple(looks), "test": tuple(test_looks)}
         self._ps = ps
         self._sample = sample
         self._temporary = [os.path.realpath(one) for one in temporary]
         self._private = private_names() if private is None else dict(private)
         self._numbers = itertools.count(1)
         self._lock = threading.Lock()
+        self._test = Call("test", 0, {})
 
     # The lines ------------------------------------------------------------------------------
 
@@ -323,11 +362,8 @@ class Instrument:
         try:
             self._written(call, "begin")
             if kind == "launch":
-                watch = threading.Thread(
-                    target=self._watched, args=(call,), name=THREAD, daemon=True
-                )
-                watch.start()
-                call.watch = watch
+                call.watch = self._thread(self._watched, call, self._test)
+                self._launched(call)
         except Exception:  # noqa: BLE001 — whatever it was, it is the instrument's
             self.faults += 1
         call.spent += _cost() - started
@@ -353,6 +389,27 @@ class Instrument:
         call.spent += _cost() - started
         self._written(call, "end", **more)
 
+    def _launched(self, launch: Call) -> None:
+        """A launch of this test: its driver is one a look at the test sees, and the first starts
+        the thread that looks. A test that launches nothing has no thread and no line."""
+        test = self._test
+        if launch.driver is not None and launch.driver not in test.drivers:
+            test.drivers.append(launch.driver)
+        if test.watch is None:
+            test.test = launch.test
+            test.watch = self._thread(self._watched, test, test)
+
+    def between_tests(self) -> None:
+        """A test is over, or another begins: what was followed of the one before is told, and
+        waited for as a launch's is; and the time of the next starts from here."""
+        before, self._test = self._test, Call("test", 0, {})
+        try:
+            self._collected(before)
+            for stack_of in before.stacks:
+                self._joined(stack_of)
+        except Exception:  # noqa: BLE001 — whatever it was, it is the instrument's
+            self.faults += 1
+
     def said_that_it_is_not_there(self, error: Exception) -> None:
         """Nothing was wrapped: one line, in the place of every other."""
         self.faults += 1
@@ -360,33 +417,47 @@ class Instrument:
 
     # The looks ------------------------------------------------------------------------------
 
-    def _watched(self, call: Call) -> None:
-        """The thread of a launch: a look at each of its times, until it is over; after the first,
-        if it named the main process of the browser and a look comes after it, the stack of that
-        process, killed a margin before the next look begins."""
-        for number, at in enumerate(self._looks):
+    def _thread(self, does: Callable[..., None], *given: Any) -> threading.Thread:
+        thread = threading.Thread(target=does, args=given, name=THREAD, daemon=True)
+        thread.start()
+        return thread
+
+    def _watched(self, call: Call, test: Call) -> None:
+        """The thread of a launch, or of a test: a look at each of its times, until it is over;
+        after the first, if it named the main process of the browser and a look comes after it, the
+        stack of that process — in a thread of its own, which ends with the **test**, and is killed
+        a margin before the next look begins."""
+        looks = self._looks[call.kind]
+        for number, at in enumerate(looks):
             if call.over.wait(max(0.0, call.began + at - _mono())):
                 return
             main = self._looked(call, at)
-            if number > 0 or main is None or len(self._looks) == 1 or call.over.is_set():
+            if number > 0 or main is None or len(looks) == 1 or call.over.is_set():
                 continue
-            self._sampled(call, main, at, call.began + self._looks[1] - MARGIN - _mono())
+            limit = call.began + looks[1] - MARGIN - _mono()
+            try:
+                test.stacks.append(self._thread(self._sampled, call, test, main, at, limit))
+            except RuntimeError:  # no thread to be had
+                self.faults += 1
 
     def _collected(self, call: Call) -> None:
-        """Tell the thread of a launch that it is over, and wait for it: the thread kills the child
-        it has, writes its line and comes back. One that does not come back within the margin is a
-        fault, and a line it writes later is still its test's."""
+        """Tell the thread of a launch, or of a test, that it is over, and wait for it: the thread
+        kills the child it has, writes its line and comes back."""
         call.over.set()
-        if call.watch is None:
-            return
-        call.watch.join(MARGIN)
-        if call.watch.is_alive():
+        if call.watch is not None:
+            self._joined(call.watch)
+
+    def _joined(self, thread: threading.Thread) -> None:
+        """One that does not come back within the margin is a fault, and a line it writes later is
+        still its test's."""
+        thread.join(MARGIN)
+        if thread.is_alive():
             self.faults += 1
 
-    def _output(self, call: Call, argv: Sequence[str], limit: float) -> str | None:
+    def _output(self, of: Call, argv: Sequence[str], limit: float) -> str | None:
         """What a program of the system said when it ended by itself, or ``None`` if it was killed:
-        at ``limit``, or because the launch ended — a killed program has said nothing. Only this
-        thread kills it, and it sees the end of the launch within a :data:`STEP`."""
+        at ``limit``, or because what it is ``of`` ended — a killed program has said nothing. Only
+        this thread kills it, and it sees that end within a :data:`STEP`."""
         deadline = _mono() + limit
         running = _Popen(
             list(argv),
@@ -395,7 +466,7 @@ class Instrument:
             stderr=subprocess.DEVNULL,
             env={"PATH": "/usr/bin:/bin", "LC_ALL": "C"},
         )
-        while not call.over.is_set() and _mono() < deadline:
+        while not of.over.is_set() and _mono() < deadline:
             try:
                 said, _ = running.communicate(timeout=min(STEP, max(0.0, deadline - _mono())))
             except subprocess.TimeoutExpired:
@@ -408,8 +479,8 @@ class Instrument:
         return None
 
     def _looked(self, call: Call, at: float) -> Process | None:
-        """One look at the processes of a launch, on its own, and its line — with the folder of the
-        profile. The main process of the browser, if the look named it."""
+        """One look at the processes of a launch, or of a test, on its own, and its line — with the
+        folder of the profile of a launch. The main process of the browser, if the look named it."""
         started = _cost()
         more: dict[str, Any] = {"at": at, "after": round(_mono() - call.began, 3)}
         main: Process | None = None
@@ -417,15 +488,20 @@ class Instrument:
             known = rows(self._output(call, [self._ps, "-axo", COLUMNS], PS_SECONDS) or "")
             if not known:
                 raise LookupError("ps said nothing")
-            if call.driver is None:
+            drivers = [*call.drivers] if call.driver is None else [call.driver]
+            if not drivers:
                 raise LookupError("no driver")
-            mine = tree(known, call.driver)
+            mine = {pid for driver in drivers for pid in tree(known, driver)}
+            if call.kind == "test":
+                more["drivers"] = drivers
+            asked = [self._ps, "-ww", "-o", "pid=,args=", "-p", ",".join(map(str, sorted(mine)))]
+            named = types(self._output(call, asked, PS_SECONDS) or "") if mine else {}
             more["processes"] = [
-                self._process(one, one.pid in mine)
+                {**self._process(one, one.pid in mine), "type": named.get(one.pid, "")}
                 for one in known
                 if one.pid in mine or (self.wide and one.name.startswith(BROWSERS_AND_DRIVERS))
             ]
-            mains = [one for one in known if one.parent == call.driver and one.group == one.pid]
+            mains = [one for one in known if one.parent in drivers and one.group == one.pid]
             main = max(mains, key=lambda one: one.pid, default=None)
             more["profile"] = self._profile(call.folder)
             if self.wide:
@@ -438,7 +514,7 @@ class Instrument:
         self._written(call, "look", **more, took=round(took, 4))
         return main
 
-    def _sampled(self, call: Call, main: Process, at: float, limit: float) -> None:
+    def _sampled(self, call: Call, test: Call, main: Process, at: float, limit: float) -> None:
         """The stack of the main process of the browser the first look named — the youngest child of
         the driver that leads a group of its own —, and its line, with the pid of that process:
         after the look's, which does not wait for it. It is the browser of this launch when the
@@ -446,7 +522,7 @@ class Instrument:
         that of ``<launched> pid=…`` in the story the line says which it was."""
         started = _cost()
         try:
-            told = self._stack(call, main, limit)
+            told = self._stack(test, main, limit)
         except Exception as error:  # noqa: BLE001 — whatever it was, it is the instrument's
             self.faults += 1
             told = type(error).__name__
@@ -485,13 +561,13 @@ class Instrument:
                 found.append([clean(entry.name, self._private, width=80), round(now - changed, 1)])
         return sorted(found)
 
-    def _stack(self, call: Call, main: Process, limit: float) -> list[str] | str:
+    def _stack(self, test: Call, main: Process, limit: float) -> list[str] | str:
         """What ``sample`` says of that process, where the system gives it: its call graph, all of
         it; that it gave none — a refusal, or nothing —; or that it was killed."""
         if not os.access(self._sample, os.X_OK):
             return "no sample on this system"
         argv = [self._sample, str(main.pid), "1", "-mayDie", "-file", "/dev/stdout"]
-        said = self._output(call, argv, limit)
+        said = self._output(test, argv, limit)
         if said is None:
             return "sample was cut"
         return stack(said, self._private) or "sample gave no call graph"
@@ -601,6 +677,14 @@ def configured(base: Path) -> None:
         installed(instrument)
     except Exception as error:  # noqa: BLE001 — a Playwright of another shape: no run stops for it
         instrument.said_that_it_is_not_there(error)
+        return
+    IN_THIS_PROCESS.append(instrument)
+
+
+def between_tests() -> None:
+    """A test of the suite is over, or another begins: ``tests/conftest.py``, at each of the two."""
+    for instrument in IN_THIS_PROCESS:
+        instrument.between_tests()
 
 
 # ----------------------------------------------------------------------------------------

@@ -31,11 +31,14 @@ from ela.api import (
     audit,
     browser,
     companion,
+    companion_memory,
     companion_projects,
     console,
+    console_memory,
     console_projects,
     context,
     devices,
+    memory,
     nodes,
     pages,
     perception,
@@ -75,6 +78,7 @@ from ela.executive import (
     RunnerError,
     WorkNotYoursError,
 )
+from ela.memory import MemoryRefused
 from ela.permissions import PolicyRefusedError
 from ela.ports import (
     AlreadyExistsError,
@@ -158,6 +162,8 @@ FAILURES: tuple[Failure, ...] = (
     Failure(browser.BrowserRefusedError, 409, WireCode.BROWSER_REFUSED),
     Failure(projects.ProjectRefusedError, 409, WireCode.PROJECT_REFUSED),
     Failure(ProjectUnreadableError, 409, WireCode.PROJECT_REFUSED),
+    Failure(MemoryRefused, 409, WireCode.MEMORY_REFUSED),
+    Failure(memory.MemoryNotLocalError, 403, WireCode.MEMORY_REFUSED),
     Failure(RequestValidationError, 422, WireCode.INVALID),
     Failure(ValueError, 422, WireCode.INVALID),
 )
@@ -299,6 +305,9 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
     # is what a session goes on from —, what a crash left alive of them is ended, the leg it cut has
     # its last fact, and every project goes on from where its facts say.
     app.state.projects_alive = await ela.projects.at_start()
+    # And the memory (M15.4, ADR 0087 §1): opened if there is one, and never made here. What cannot
+    # be opened stops no start: the page of the memory says why.
+    await ela.memory.begin()
     await ela.perception.tick()
     watching = asyncio.create_task(ela.perception.run())
     # And the heartbeat of ``local`` on its period (M13.3, ADR 0048 §2): what keeps the Device
@@ -312,6 +321,7 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
             loop.cancel()
             with suppress(asyncio.CancelledError):
                 await loop
+        await ela.memory.close()
 
 
 def create_app(ela: Ela) -> FastAPI:
@@ -356,10 +366,13 @@ def create_app(ela: Ela) -> FastAPI:
         audit.router,
         browser.router,
         companion.router,
+        companion_memory.router,
         companion_projects.router,
         console.router,
+        console_memory.router,
         console_projects.router,
         devices.router,
+        memory.router,
         nodes.router,
         context.router,
         perception.router,

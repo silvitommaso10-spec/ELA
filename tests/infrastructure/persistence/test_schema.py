@@ -60,7 +60,7 @@ POLICY: Final = ("authorizations.bounds", "authorizations.revoked_at")
         ("0015", ()),
     ],
 )
-async def test_a_database_left_behind_lacks_its_columns_and_the_tables_of_m14_7(
+async def test_a_database_left_behind_lacks_its_columns_and_the_tables_since(
     tmp_path: Path, revision: str, lacking: tuple[str, ...]
 ) -> None:
     """M17.2b decisione 6: the precondition built as it happens — a database that ``alembic`` took
@@ -68,7 +68,7 @@ async def test_a_database_left_behind_lacks_its_columns_and_the_tables_of_m14_7(
     And ``0012``, the revision before the reservation's amount (M14.1), ``0013``, the revision
     before the author of a plan (M14.2), and ``0014``, the revision before the policies (M13.12):
     every database that ran before this branch. ``0015`` is the one before the questions of the
-    sessions (M14.7), and lacks nothing but their table — as every one before it does.
+    sessions (M14.7), and lacks nothing but the tables since — as every one before it does.
 
     The columns are what the check of the tables cannot see, and what the start-up has to name.
     """
@@ -81,7 +81,8 @@ async def test_a_database_left_behind_lacks_its_columns_and_the_tables_of_m14_7(
     command.upgrade(config_for(database), revision)
     engine = make_engine(f"sqlite:///{database.as_posix()}")
     try:
-        assert await missing_tables(engine) == ("project_events", "projects", "questions")
+        since = ("memory_identity", "project_events", "projects", "questions")
+        assert await missing_tables(engine) == since
         assert await missing_columns(engine) == lacking
     finally:
         await engine.dispose()

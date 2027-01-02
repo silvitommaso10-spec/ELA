@@ -61,6 +61,7 @@ graph TD
     api --> devices
     api --> domain
     api --> executive
+    api --> memory
     api --> permissions
     api --> ports
     api --> tasks
@@ -76,6 +77,7 @@ graph TD
     composition --> domain
     composition --> executive
     composition --> infrastructure
+    composition --> memory
     composition --> perception
     composition --> permissions
     composition --> ports
@@ -99,6 +101,7 @@ graph TD
     infrastructure --> domain
     infrastructure --> ports
     infrastructure --> providers
+    memory --> ports
     node --> composition
     node --> domain
     node --> permissions

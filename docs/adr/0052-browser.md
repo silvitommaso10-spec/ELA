@@ -25,6 +25,7 @@
   **Rivista da ADR 0069 (M9.5)** il 2026-11-17: §16 — per una milestone che porta un binario vero la soglia del 10 % vale due volte, per la parte dei suoi test che non lancia il binario e per quella che lo lancia, ciascuna dentro il giro all'ultimo commit della milestone; la parte del binario si deriva dalle marche del posto solo (ADR 0069 §3).
   **Rivista da ADR 0072 (M13.9d)** il 2026-11-18: §10 — dopo la scadenza del tool la chiusura ha il suo limite, di ELA e non di Playwright; al limite il driver è ucciso (ADR 0072 §1).
   **Rivista da ADR 0075 (M13.11)** il 2026-12-10: §2, §10, §14 — il perimetro: il Core, e un nodo con la riga del browser; l'ambiente chiuso su Windows, con il `PATH` vuoto e ciò che libuv aggiunge; «il nodo non lo fa: non costruisce il browser» non vale per un nodo che lo costruisce (ADR 0075 §2).
+  **Rivista da ADR 0098 (M13.4g)** il 2027-01-01: §9 — la scadenza dello sguardo copre aspettare, contare e leggere, e non più chiudere: la chiusura ha il suo limite (ADR 0098 §1).
 - **Data:** 2026-09-29
 - **Riferimenti spec:** §10, §18, §19, §20, §27, §28, §29, §30, §32, §33, §39, §57, §59, §62, §63
 - **Milestone:** M13.4
@@ -258,6 +259,10 @@ implementando: senza, una pagina che non rispondeva teneva la verifica per sempr
 al `run` dopo; lo step fallisce, non ritentabile — la risposta di `terminal.program_gone`.
 L'adapter chiude da sé una pagina consegnata e mai guardata, allo scadere del tempo del tool contato
 dalla consegna.
+
+***Rivista da ADR 0098 (M13.4g), il 2027-01-01.*** *«`LOOK_GRACE_SECONDS`, 5 s, per contare, leggere e chiudere» è adesso «per contare e leggere». La
+scadenza finisce con lo sguardo, prima che la pagina si chiuda: il browser lo dice al verifier. Con la chiusura dentro, un driver che non rispondeva faceva scadere
+il verifier insieme al limite di ADR 0072, e la ragione che lo sguardo aveva già trovato era buttata.*
 
 ### 10. Il figlio che non è nostro
 

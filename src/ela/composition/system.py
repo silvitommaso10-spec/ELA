@@ -42,6 +42,7 @@ from ela.infrastructure.machine import (
     pmset_charge,
     pmset_source,
     power_status,
+    shown_in_finder,
     spawn,
     spawn_powershell,
 )
@@ -62,6 +63,7 @@ from ela.tools.terminal import ArgumentLimits
 __all__ = [
     "ChargeReading",
     "DRIVER_WRITES",
+    "FolderShower",
     "LINUX_PAGES_IN_ONE_ARGUMENT",
     "NODE_PREFIX",
     "PowerReading",
@@ -75,6 +77,8 @@ __all__ = [
     "charge_nobody_reads",
     "charge_of_a_mac",
     "charge_reading",
+    "folder_shower",
+    "nobody_shows",
     "own_command",
     "power_nobody_reads",
     "power_of_a_mac",
@@ -173,6 +177,22 @@ def power_reading(system: str) -> PowerReading:
     if system == "Windows":
         return power_of_a_pc
     return power_nobody_reads
+
+
+FolderShower = Callable[[Path], Awaitable[bool]]
+"""What shows a folder to who is at this machine, and says whether it did (M15.4, ADR 0087 §8)."""
+
+
+async def nobody_shows(folder: Path) -> bool:
+    """A system ELA has no window for: the folder is there, and nothing was shown."""
+    return False
+
+
+def folder_shower(system: str) -> FolderShower:
+    """The shower for the system named, as :func:`power_reading`."""
+    if system == "Darwin":
+        return shown_in_finder
+    return nobody_shows
 
 
 WINDOWS_COMMAND_LINE: Final = 32767

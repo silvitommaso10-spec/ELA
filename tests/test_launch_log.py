@@ -30,8 +30,9 @@ from playwright.async_api import Error as PlaywrightError
 from playwright.async_api import TimeoutError as PlaywrightTimeout
 from playwright.async_api._context_manager import PlaywrightContextManager
 
-from tests import launch_log, suite_log
-from tests.launch_log import Instrument, Process, clean, place, stack, story, tree
+from tests import conftest, launch_log, suite_log
+from tests.browser_leftovers import RAN_LAST
+from tests.launch_log import Instrument, Process, clean, place, stack, story, tree, types
 
 REPO = Path(__file__).resolve().parent.parent
 CASES = "tests/launch_log_cases.py"
@@ -181,7 +182,7 @@ class Log:
         given.setdefault("looks", LOOKS)
         given.setdefault("sample", NO_SAMPLE)
         made = Instrument(given.pop("folder", self.folder), **given)
-        self._undone.append(launch_log.installed(made))
+        self._undone += [made.between_tests, launch_log.installed(made)]
         return made
 
     def off(self) -> None:
@@ -389,7 +390,9 @@ async def test_the_first_look_has_its_stack_after_it_if_it_named_the_browser(
     if order == ORDERS[0]:
         assert written == [("look", 0.1), ("look", 0.4)]
     else:
-        assert written == [("look", 0.1), ("stack", 0.1), ("look", 0.4)]
+        # The stack has a thread of its own, and the second look does not wait for it (M9.13).
+        assert written[0] == ("look", 0.1)
+        assert sorted(written) == [("look", 0.1), ("look", 0.4), ("stack", 0.1)]
         assert log.stacks() == ["no sample on this system"]
         assert pid in {one["pid"] for one in log.looks()[0]["processes"]}
         assert [one.get("pid") for one in log.lines("launch", "stack")] == [pid]
@@ -592,27 +595,52 @@ async def test_the_folder_of_the_profile_is_listed_one_level_with_its_ages(
     assert "Cookies" not in json.dumps(log.lines()) and "nowhere" not in json.dumps(log.lines())
 
 
-async def test_the_thread_is_stopped_and_collected_before_the_call_comes_back(
+async def test_a_stack_outlives_its_launch(
     tmp_path: Path, log: Log, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """Even with a ``sample`` in flight: when the call comes back, its thread has killed it and is
-    gone — within the margin, which here is the test's bound."""
-    monkeypatch.setattr(launch_log, "MARGIN", BOUND)
+    """With a ``sample`` in flight (M9.13): when the call comes back the thread that looks at the
+    launch is gone, and the ``sample`` goes on — a launch that took twenty seconds arrives while its
+    stack is read, and the stack still says what it was waiting for. Here it says it once the
+    launch is over, and not before. That the end of the test kills it is a test below."""
     silent = program(tmp_path, "silent", SILENT)
-    sampling = in_python(tmp_path, "sampling", "born()\ntime.sleep(120)\n")
+    sampling = in_python(
+        tmp_path,
+        "sampling",
+        f"""
+        born()
+        for _ in range(3000):
+            if os.path.exists({str(tmp_path / "go")!r}):
+                break
+            time.sleep(0.02)
+        print("Call graph:\\n    1 Thread_1", flush=True)
+        """,
+    )
     born_file = Path(f"{silent}.born")
-    log.on(looks=(0.1, 3 * BOUND), sample=str(sampling), ps=ps_after(tmp_path, born_file))
-    before = {one for one in threading.enumerate() if one.name == launch_log.THREAD}
+    made = log.on(looks=(0.1, 3 * BOUND), sample=str(sampling), ps=ps_after(tmp_path, born_file))
 
+    started, thread = [], made._thread  # of this instrument: in the CI the suite's follows this too
+
+    def told(does: Callable[..., None], *given: Any) -> threading.Thread:
+        started.append(thread(does, *given))
+        return started[-1]
+
+    def mine() -> int:
+        return sum(one.is_alive() for one in started)
+
+    monkeypatch.setattr(made, "_thread", told)
     async with async_playwright() as playwright:
         async with following(playwright.chromium.launch(executable_path=silent)) as launching:
-            pid = await born_at_last(sampling)
-        assert launching.cancelled()
-        assert not alive(pid)
-        assert {one for one in threading.enumerate() if one.name == launch_log.THREAD} <= before
+            await born_at_last(sampling)
+            assert mine() == 3, "of the launch, of the test, and of the stack"
+        assert launching.cancelled() and mine() == 2
+        assert [one["event"] for one in log.lines("launch")][-1] == "end"
 
-    assert log.stacks() == [CUT]
-    assert [one["event"] for one in log.lines("launch")][-1] == "end"
+        (tmp_path / "go").touch()
+        await soon(log.stacks)
+
+    assert log.stacks() == [["1 Thread_1"]]
+    made.between_tests()
+    assert mine() == 0 and made.faults == 0
 
 
 CUT = "sample was cut"
@@ -699,7 +727,7 @@ async def test_a_fault_of_the_instrument_is_not_seen(tmp_path: Path, log: Log, b
     silent = program(tmp_path, "silent", SILENT)
     after = ps_after(tmp_path, Path(f"{silent}.born"))
     counted = tmp_path / "counted"
-    counting = program(tmp_path, "counting", f"echo one >> '{counted}'\nexec /bin/ps \"$@\"")
+    counting = program(tmp_path, "counting", f"echo $1 >> '{counted}'\nexec /bin/ps \"$@\"")
     given: dict[str, Any] = {
         "folder": {"folder": tmp_path / "file" / "log", "ps": str(counting)},
         "ps": {"ps": str(tmp_path / "no-ps")},
@@ -716,7 +744,7 @@ async def test_a_fault_of_the_instrument_is_not_seen(tmp_path: Path, log: Log, b
             if broken == "folder":
                 # A line that cannot be written stops nothing that comes after it: both looks of
                 # this launch are taken.
-                await soon(lambda: counted.exists() and len(counted.read_text().split()) == 2)
+                await soon(lambda: counted.exists() and counted.read_text().count("-axo") == 2)
             elif "sample" in broken:
                 wanted = "sample gave no call graph" if broken == "sample" else NO_SAMPLE_SAID
                 await soon(lambda: wanted in log.stacks())
@@ -791,12 +819,14 @@ def test_the_limit_of_the_stack_is_the_second_look_less_the_margin(
     asked: list[tuple[int, float, float]] = []
     made = Instrument(tmp_path / "log", looks=(60.0, 150.0), ps=table(tmp_path, ROWS))
 
-    def sampled(call: launch_log.Call, main: Process, at: float, limit: float) -> None:
+    def sampled(
+        call: launch_log.Call, test: launch_log.Call, main: Process, at: float, limit: float
+    ) -> None:
         asked.append((main.pid, at, limit))
         call.over.set()
 
     monkeypatch.setattr(made, "_sampled", sampled)
-    made._watched(launch_log.Call("launch", 1, {}, driver=10, began=940.0))
+    made._watched(launch_log.Call("launch", 1, {}, driver=10, began=940.0), TEST)
 
     assert asked == [(11, 60.0, 150.0 - 60.0 - launch_log.MARGIN)]
 
@@ -845,6 +875,30 @@ def test_a_look_at_nobody_s_tree_is_a_fault_and_not_a_look_that_saw_nobody(log: 
     assert os.getpid() in {one["pid"] for one in somebody["processes"]}, "the table was read"
     assert nobody["fault"] == "LookupError" and "processes" not in nobody
     assert launch_log._pid_of(object()) is None
+
+
+def test_a_look_at_a_healthy_tree_says_the_type_of_each_process(tmp_path: Path) -> None:
+    """Asked of the processes of that tree alone, by their pids; a ``ps`` that does not say it
+    leaves the rest of the look as it is."""
+    says = "11 /a/Chromium --type=gpu-process --user-data-dir=/Users/mario"
+    both = program(
+        tmp_path,
+        "ps-both",
+        f"""case "$1" in
+  -axo) printf '{ROWS}' ;;
+  *) echo "$5" > '{tmp_path}/asked'; echo '{says}' ;;
+esac""",
+    )
+    made = Instrument(tmp_path / "log", ps=str(both))
+    made._looked(launch_log.Call("launch", 1, {}, driver=10), 10.0)
+
+    (look,) = lines_of(made)
+    assert [(one["pid"], one["type"]) for one in look["processes"]] == [
+        (10, ""),
+        (11, "gpu-process"),
+    ]
+    assert (tmp_path / "asked").read_text().strip() == "10,11"
+    assert "mario" not in json.dumps(look)
 
 
 def test_a_playwright_of_another_shape_stops_no_run(
@@ -1175,6 +1229,24 @@ def test_what_ps_says_is_read_with_the_name_alone() -> None:
     ]
 
 
+def test_of_a_command_line_only_the_type_stays() -> None:
+    """208: of the commands the name and the type. The rest of a line — a folder, an address, a word
+    of somebody's — is not kept anywhere."""
+    said = (
+        "   10 /a/folder of mario/node cli.js run-driver\n"
+        "   11 /a/Chromium --headless --user-data-dir=/Users/mario/profile\n"
+        "  12 /a/Chromium --type=renderer --lang=it https://segreto.example/?q=mario\n"
+        "  13 /a/Chromium --type=utility --utility-sub-type=network.mojom.NetworkService --x=y\n"
+        "ps: a word of its own\n"
+    )
+    assert types(said) == {
+        10: "",
+        11: "",
+        12: "renderer",
+        13: "utility network.mojom.NetworkService",
+    }
+
+
 def test_of_a_sample_only_the_call_graph_stays_and_no_address() -> None:
     said = (
         "Path: /Users/mario/x\nCall graph:\n"
@@ -1287,6 +1359,15 @@ ROWS = (
 """A table of the test's: a driver, 10, and the main process of its browser, 11."""
 
 
+HELD = """n=0
+while [ ! -e '{go}' ] && [ $n -lt 3000 ]; do sleep 0.02; n=$((n+1)); done
+printf '{rows}'"""
+"""A ``ps`` of the test's that says ``rows`` once the test lets it — and that ends by itself: one
+with no end outlived a red of its test, and its worker (2027-01-01)."""
+TEST = launch_log.Call("test", 0, {})
+"""The test a launch of these is of, where nothing is asked of it."""
+
+
 def table(folder: Path, rows: str) -> str:
     """A ``ps`` of the test's that says ``rows`` and ends."""
     return str(program(folder, "ps-table", f"printf '{rows}'"))
@@ -1300,10 +1381,11 @@ def lines_of(made: Instrument) -> list[dict[str, Any]]:
     return [json.loads(one) for one in written if one.endswith("\n")]
 
 
-def watching(made: Instrument, call: launch_log.Call) -> threading.Thread:
+def watching(
+    made: Instrument, call: launch_log.Call, test: launch_log.Call | None = None
+) -> threading.Thread:
     """The thread of a launch of the test's, started as the instrument starts its own."""
-    call.watch = threading.Thread(target=made._watched, args=(call,), daemon=True)
-    call.watch.start()
+    call.watch = made._thread(made._watched, call, made._test if test is None else test)
     return call.watch
 
 
@@ -1358,7 +1440,8 @@ def test_a_first_look_that_did_not_name_the_browser_asks_no_stack(
     made = Instrument(
         tmp_path / "log", looks=(0.01, 0.4), ps=table(tmp_path, rows), sample=str(sampling)
     )
-    made._watched(launch_log.Call("launch", 1, {}, driver=None if named == "no driver" else 10))
+    driver = None if named == "no driver" else 10
+    made._watched(launch_log.Call("launch", 1, {}, driver=driver), TEST)
 
     assert [(one["event"], one["at"]) for one in lines_of(made)] == [("look", 0.01), ("look", 0.4)]
     assert not asked.exists()
@@ -1388,12 +1471,12 @@ def test_a_first_look_that_named_the_browser_asks_its_stack_once(tmp_path: Path)
     assert [one.get("pid") for one in lines_of(made) if one["event"] == "stack"] == [11]
 
 
-def test_a_sample_in_flight_when_the_launch_ends_is_killed_by_its_thread_and_said_nothing(
+def test_a_sample_in_flight_when_the_test_ends_is_killed_by_its_thread_and_said_nothing(
     tmp_path: Path,
 ) -> None:
-    """Answers 49 (c) and 50: the call signals and waits; the thread kills its child and comes
-    back. A ``sample`` that would have said its stack once interrupted — as the one of the Mac
-    does — is killed, and has said nothing."""
+    """Answers 49 (c) and 50: who ends the test signals and waits; the thread kills its child and
+    comes back. A ``sample`` that would have said its stack once interrupted — as the one of the Mac
+    does — is killed, and has said nothing. Until M9.13 the end of its launch did the same."""
     sampling = in_python(
         tmp_path,
         "sampling",
@@ -1405,17 +1488,17 @@ def test_a_sample_in_flight_when_the_launch_ends_is_killed_by_its_thread_and_sai
         """,
     )
     made = Instrument(
-        tmp_path / "log", looks=(0.01, BOUND), ps=table(tmp_path, ROWS), sample=str(sampling)
+        tmp_path / "log", looks=(0.01, 3 * BOUND), ps=table(tmp_path, ROWS), sample=str(sampling)
     )
     call = launch_log.Call("launch", 1, {}, driver=10)
     thread = watching(made, call)
     pid = born(sampling)
     try:
         made._collected(call)
-        thread.join(BOUND)
-        assert not thread.is_alive() and not alive(pid)
+        assert not thread.is_alive() and alive(pid)
+        made.between_tests()
+        assert not alive(pid)
     finally:
-        call.over.set()
         if alive(pid):
             os.kill(pid, 9)
 
@@ -1531,7 +1614,7 @@ def test_with_a_single_look_no_stack_is_asked(tmp_path: Path) -> None:
         tmp_path / "log", looks=(0.01,), ps=table(tmp_path, ROWS), sample=str(sampling)
     )
 
-    made._watched(launch_log.Call("launch", 1, {}, driver=10))
+    made._watched(launch_log.Call("launch", 1, {}, driver=10), TEST)
 
     assert [(one["event"], one["at"]) for one in lines_of(made)] == [("look", 0.01)]
     assert not asked.exists()
@@ -1544,7 +1627,7 @@ def test_a_ps_killed_by_another_after_part_of_its_table_has_said_nothing(tmp_pat
     cut = program(tmp_path, "ps-cut", f"printf '{driver_only}'; kill -9 $$")
     made = Instrument(tmp_path / "log", looks=(0.01,), ps=str(cut))
 
-    made._watched(launch_log.Call("launch", 1, {}, driver=10))
+    made._watched(launch_log.Call("launch", 1, {}, driver=10), TEST)
 
     (look,) = lines_of(made)
     assert look["fault"] == "LookupError" and "processes" not in look and made.faults == 1
@@ -1567,7 +1650,7 @@ def test_a_launch_that_ended_as_its_first_look_was_written_asks_no_stack(
         return main
 
     monkeypatch.setattr(made, "_looked", looked_and_ended)
-    made._watched(launch_log.Call("launch", 1, {}, driver=10))
+    made._watched(launch_log.Call("launch", 1, {}, driver=10), TEST)
 
     assert [(one["event"], one["at"]) for one in lines_of(made)] == [("look", 0.01)]
 
@@ -1589,3 +1672,218 @@ def test_a_fault_of_the_instrument_as_a_launch_ends_is_counted_and_the_end_is_wr
     (end,) = lines_of(made)
     assert (end["event"], end["outcome"], end["error"]) == ("end", "failed", "RuntimeError")
     assert end["faults"] == 1 and "story" not in end
+
+
+# ----------------------------------------------------------------------------------------
+# A test that launched and is not over (M9.13)
+# ----------------------------------------------------------------------------------------
+
+
+def launched(made: Instrument, driver: int = 10, *, arrived: bool = True) -> launch_log.Call:
+    """A launch of this test's, on a driver of the test's."""
+    call = made.begun("launch", driver=driver)
+    if arrived:
+        made.ended(call, None)
+    return call
+
+
+def of_the_test(made: Instrument, event: str) -> list[dict[str, Any]]:
+    return [one for one in lines_of(made) if (one["kind"], one["event"]) == ("test", event)]
+
+
+@pytest.mark.parametrize("arrived", [True, False], ids=["arrived", "not arrived"])
+def test_a_test_that_launched_and_is_not_over_is_looked_at(tmp_path: Path, arrived: bool) -> None:
+    """**What the red of 2027-01-01 did not say**: a launch arrived in 1.3 seconds, and then a click
+    never came back. The line has the drivers of the test, the processes of their trees with the
+    parent, the state, the age and how much each has worked; the stack of the main one comes after,
+    once. It is the test's whether its launch arrived or not."""
+    asked = tmp_path / "asked"
+    sampling = program(tmp_path, "sampling", f"echo \"$@\" >> '{asked}'; echo 'Call graph: a'")
+    made = Instrument(
+        tmp_path / "log",
+        looks=(3 * BOUND,),
+        test_looks=(0.01, 3 * BOUND),
+        ps=table(tmp_path, ROWS),
+        sample=str(sampling),
+    )
+    call = launched(made, arrived=arrived)
+    try:
+        until(lambda: of_the_test(made, "stack"))
+    finally:
+        made._collected(call)
+        made.between_tests()
+
+    (look,) = of_the_test(made, "look")
+    assert (look["at"], look["drivers"]) == (0.01, [10])
+    assert look["test"] == os.environ["PYTEST_CURRENT_TEST"]
+    assert [
+        {name: one[name] for name in ("pid", "parent", "state", "age", "cpu", "name", "ours")}
+        for one in look["processes"]
+    ] == [
+        {
+            "pid": pid,
+            "parent": parent,
+            "state": "S",
+            "age": age,
+            "cpu": "0:00.01",
+            "name": name,
+            "ours": True,
+        }
+        for pid, parent, age, name in ((10, 5, "00:20", "node"), (11, 10, "00:05", "browser"))
+    ]
+    assert asked.read_text().split()[0] == "11" and len(asked.read_text().splitlines()) == 1
+    assert [one["stack"] for one in of_the_test(made, "stack")] == [["a"]]
+    assert made.faults == 0
+
+
+def test_a_look_at_a_test_sees_each_driver_of_it_and_none_of_the_one_before(tmp_path: Path) -> None:
+    """Two openings of a test are two drivers; the one of the test before is not of this one."""
+    rows = ROWS + "   20     5     5 S    00:09   0:00.01 node\n"
+    rows += "   21    20    21 S    00:08   0:00.01 browser\n"
+    rows += "   30     5     5 S    09:09   0:00.01 node\n"
+    held = program(tmp_path, "ps-held", HELD.format(go=tmp_path / "go", rows=rows))
+    made = Instrument(tmp_path / "log", test_looks=(0.01,), ps=str(held))
+    launched(made, 30)
+    made.between_tests()
+    before = {one for one in threading.enumerate() if one.name == launch_log.THREAD}
+    try:
+        launched(made, 10)
+        launched(made, 20)
+        now = {one for one in threading.enumerate() if one.name == launch_log.THREAD}
+        assert len(now - before) == 1, "one thread looks at a test, however many it launched"
+        (tmp_path / "go").touch()
+        until(lambda: any("processes" in one for one in of_the_test(made, "look")))
+    finally:
+        (tmp_path / "go").touch()
+        made.between_tests()
+
+    look = of_the_test(made, "look")[-1]
+    assert look["drivers"] == [10, 20]
+    assert {one["pid"] for one in look["processes"]} == {10, 11, 20, 21}
+
+
+def test_a_stack_is_the_test_s_and_not_its_launch_s(tmp_path: Path) -> None:
+    """Of a launch that is over, in a test that is not: what ``sample`` says is taken whole."""
+    sampling = program(tmp_path, "sampling", "echo 'Call graph: a'")
+    made = Instrument(tmp_path / "log", sample=str(sampling))
+    call = launch_log.Call("launch", 1, {}, driver=10)
+    call.over.set()
+
+    made._sampled(call, launch_log.Call("test", 0, {}), process(11, 10, 11), 10.0, BOUND)
+
+    assert [one["stack"] for one in lines_of(made)] == [["a"]]
+
+
+def test_the_end_of_a_test_waits_for_what_looks_at_it_and_for_each_stack(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    made = Instrument(tmp_path / "log")
+    waited: list[object] = []
+    monkeypatch.setattr(made, "_joined", waited.append)
+    looks, one, another = (threading.Thread() for _ in range(3))
+    made._test.watch = looks
+    made._test.stacks += [one, another]
+    over = made._test.over
+
+    made.between_tests()
+
+    assert over.is_set() and waited == [looks, one, another]
+
+
+def test_the_time_of_a_test_is_counted_from_its_beginning(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """And not from its launch, which may come late: on a clock of the test's — begun at 1000, the
+    launch at 1700, a look at 600 — it is looked at once it launches."""
+    now = [1000.0]
+    made = Instrument(tmp_path / "log", test_looks=(600.0,), ps=table(tmp_path, ROWS))
+    with monkeypatch.context() as patched:
+        patched.setattr(launch_log, "_mono", lambda: now[0])
+        made.between_tests()
+        now[0] = 1700.0
+        launched(made)
+        until(lambda: of_the_test(made, "look"))
+    made.between_tests()
+
+    (look,) = of_the_test(made, "look")
+    assert (look["at"], look["after"]) == (600.0, 700.0)
+
+
+def test_a_test_that_is_over_is_not_looked_at(tmp_path: Path) -> None:
+    """Nor one that launched nothing: no thread, no line."""
+    before = {one for one in threading.enumerate() if one.name == launch_log.THREAD}
+    made = Instrument(tmp_path / "log", test_looks=(3 * BOUND,), ps=table(tmp_path, ROWS))
+    made.between_tests()
+    made.ended(made.begun("driver"), None)
+    assert {one for one in threading.enumerate() if one.name == launch_log.THREAD} <= before
+
+    launched(made)
+    (thread,) = {one for one in threading.enumerate() if one.name == launch_log.THREAD} - before
+    made.between_tests()
+    assert not thread.is_alive()
+    assert of_the_test(made, "look") == [] and made.faults == 0
+
+
+@pytest.mark.parametrize("broken", ["no ps", "no thread for the stack", "the end"])
+def test_a_fault_of_a_look_at_a_test_is_counted_and_nothing_else(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, broken: str
+) -> None:
+    """208: if it breaks it says so, and that is all — the launch and the end of the test go on."""
+    made = Instrument(
+        tmp_path / "log",
+        test_looks=(0.01, 3 * BOUND),
+        ps=str(tmp_path / "no-ps") if broken == "no ps" else table(tmp_path, ROWS),
+    )
+    thread = made._thread
+
+    def refused(does: Callable[..., None], *given: Any) -> threading.Thread:
+        if does == made._sampled:
+            raise RuntimeError("can't start new thread")
+        return thread(does, *given)
+
+    if broken == "no thread for the stack":
+        monkeypatch.setattr(made, "_thread", refused)
+    launched(made)
+    if broken == "the end":
+        until(lambda: of_the_test(made, "stack"))
+        monkeypatch.setattr(made, "_joined", lambda thread: 1 / 0)
+        made.between_tests()
+        assert made.faults == 1
+        return
+    until(lambda: of_the_test(made, "look") and made.faults)
+    made.between_tests()
+
+    (look,) = of_the_test(made, "look")
+    assert look.get("fault") == ("FileNotFoundError" if broken == "no ps" else None)
+    assert made.faults == 1 and of_the_test(made, "stack") == []
+
+
+def test_the_suite_says_when_a_test_begins_and_when_it_is_over(
+    request: pytest.FixtureRequest, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    """The two hooks of ``tests/conftest.py``, on the instrument :func:`launch_log.configured` put
+    in this process; without the variable of the log there is none, and nothing is told."""
+    told: list[str] = []
+    monkeypatch.setattr(launch_log, "IN_THIS_PROCESS", [])
+    monkeypatch.setattr(launch_log, "installed", lambda instrument: None)
+    monkeypatch.setattr(suite_log, "begun", lambda nodeid: None)
+    monkeypatch.delenv(suite_log.VARIABLE, raising=False)
+    launch_log.configured(tmp_path)
+    assert launch_log.IN_THIS_PROCESS == []
+    monkeypatch.setenv(suite_log.VARIABLE, str(tmp_path))
+    launch_log.configured(tmp_path)
+    (made,) = launch_log.IN_THIS_PROCESS
+    monkeypatch.setattr(made, "between_tests", lambda: told.append("between"))
+
+    next(conftest.pytest_runtest_setup(request.node))
+    assert told == ["between"]
+    conftest.pytest_runtest_logfinish(RAN_LAST[0], ("", 0, ""))
+    assert told == ["between", "between"]
+
+
+def test_when_a_launch_and_a_test_are_looked_at() -> None:
+    """208: a launch at 10 seconds, a test at 60; and each again, before the 180 that end both."""
+    assert launch_log.LOOKS == (10.0, 150.0)
+    assert launch_log.TEST_LOOKS == (60.0, 150.0)
+    made = Instrument(Path("nowhere"))
+    assert made._looks == {"launch": launch_log.LOOKS, "test": launch_log.TEST_LOOKS}

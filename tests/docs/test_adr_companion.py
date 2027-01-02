@@ -144,7 +144,10 @@ def test_the_event_the_bell_writes_is_the_one_the_domain_has() -> None:
     assert AuditEventType.BELL_RUNG.value in adr_text()
 
 
-LATER_ADR = ADR_PATH.with_name("0084-a-project-from-a-sentence-to-its-last-stage.md")
+LATER_ADRS = (
+    ADR_PATH.with_name("0084-a-project-from-a-sentence-to-its-last-stage.md"),
+    ADR_PATH.with_name("0087-the-memory-in-the-files-of-the-person.md"),
+)
 
 
 def documented_pages(text: str) -> set[tuple[str, str]]:
@@ -155,10 +158,12 @@ def documented_pages(text: str) -> set[tuple[str, str]]:
 
 
 def test_the_pages_it_documents_are_the_ones_the_middleware_lets_through() -> None:
-    """The route table of §5, and the one of ADR 0084 §9 with the projects (M14.7), against the two
-    closed lists of ``api/security.py``: a page added to one and not the other answers ``404`` to
-    the iPhone, which is safe and inexplicable."""
-    seen, added = documented_pages(adr_text()), documented_pages(LATER_ADR.read_text("utf-8"))
+    """The route table of §5, the one of ADR 0084 §9 with the projects (M14.7) and the one of ADR
+    0087 §8 with the memory (M15.4), against the two closed lists of ``api/security.py``: a page
+    added to one and not the other answers ``404`` to the iPhone, which is safe and inexplicable."""
+    seen = documented_pages(adr_text())
+    projects, memory = (documented_pages(path.read_text("utf-8")) for path in LATER_ADRS)
 
-    assert len(seen) == 8 and len(added) == 7 and not seen & added
-    assert seen | added == COMPANION_ROUTES | COMPANION_CODE_ROUTES
+    assert [len(one) for one in (seen, projects, memory)] == [8, 7, 7]
+    assert not seen & projects and not (seen | projects) & memory
+    assert seen | projects | memory == COMPANION_ROUTES | COMPANION_CODE_ROUTES

@@ -33,7 +33,6 @@ from pathlib import Path
 import pytest
 from playwright.async_api import async_playwright
 
-from ela.composition.root import BROWSER_CLOSE_GRACE_SECONDS as CLOSING
 from ela.infrastructure.machine.account import (
     LAUNCH_ARGUMENTS,
     WINDOW_ARGUMENTS,
@@ -56,7 +55,7 @@ from ela.ports import (
 )
 from ela.testing.fakes import FakeStop
 from tests import profile_browser
-from tests.awaited import much_later
+from tests.awaited import WITH_A_BROWSER, lasts, much_later
 from tests.browser_leftovers import named
 from tests.infrastructure.machine import test_account_window as program
 from tests.infrastructure.machine import test_browser as shell
@@ -105,10 +104,15 @@ def profile(nothing_left_behind: None, the_browser_of_the_profile: None) -> Path
 
 
 def chrome(
-    profile: Path, stopping: asyncio.Event | None = None, **options: object
+    profile: Path,
+    stopping: asyncio.Event | None = None,
+    *,
+    closing: float = WITH_A_BROWSER,
+    **options: object,
 ) -> AccountChrome:
     """The real browser of the profile — built only in a test that took the fixture of
-    :func:`profile`: outside one this raises, on every system."""
+    :func:`profile`: outside one this raises, on every system. A healthy closing of it may take
+    what it takes: its limit is the ceiling of a real browser (M9.13)."""
     profile_browser.built_through_the_fixture()
     return AccountChrome(
         asyncio.Event() if stopping is None else stopping,
@@ -117,7 +121,7 @@ def chrome(
         system=SYSTEM,
         profile=profile,
         shown=options.pop("shown", lambda: False),  # type: ignore[arg-type]
-        closing=options.pop("closing", CLOSING),  # type: ignore[arg-type]
+        closing=closing,
         **options,  # type: ignore[arg-type]
     )
 
@@ -478,7 +482,9 @@ async def test_the_look_says_whether_the_page_asks_for_a_one_time_code(
     opened = await browser.open(web.origin + "/", everywhere, FakeStop())
     await browser.keep(opened.page)
 
-    glanced = await browser.glance(opened.page, selector=None, expect=None, seconds=1.0)
+    glanced = await browser.glance(
+        opened.page, selector=None, expect=None, seconds=1.0, looked=lambda: None
+    )
 
     assert glanced.second_factor is asks
     assert await browser.occupied() is None, "the look releases the page, and the folder with it"
@@ -521,7 +527,9 @@ async def planted(browser: AccountChrome, web: Site) -> None:
         try:
             page = context.pages[0]
             await page.goto(web.origin + "/register")
-            await page.get_by_text("registered").wait_for(state="visible", timeout=20_000)
+            await page.get_by_text("registered").wait_for(
+                state="visible", timeout=WITH_A_BROWSER * 1000
+            )
         finally:
             await context.close()
 
@@ -719,7 +727,7 @@ async def test_a_profile_s_browser_that_does_not_close_is_killed_at_the_grace_an
         await grace.asked.wait()
         assert not settling.done()
         grace.over.set()
-        async with asyncio.timeout(30):
+        async with asyncio.timeout(WITH_A_BROWSER):
             killed = await settling
 
         assert killed.count("node") == 1 and len(killed) == len(before)
@@ -759,7 +767,7 @@ class Ended:
 
 async def on_the_folder(profile: Path) -> int:
     """The window's main process, once it is on the folder: its lock names it."""
-    async with asyncio.timeout(20):
+    async with asyncio.timeout(WITH_A_BROWSER):
         while not os.path.lexists(profile / "SingletonLock"):
             await asyncio.sleep(0.05)
     return int(os.readlink(profile / "SingletonLock").rpartition("-")[2])
@@ -793,7 +801,7 @@ async def test_the_window_has_nothing_attached_and_at_ela_s_stop_closes_by_itsel
     with pytest.raises(ProfileBusy) as busy:
         await browser.open(web.origin + "/", everywhere, FakeStop())
     assert busy.value.by == PROFILE_WINDOW
-    async with asyncio.timeout(20):
+    async with asyncio.timeout(WITH_A_BROWSER):
         while "GET /" not in web.requests:
             await asyncio.sleep(0.05)
     assert (profile / "Crashpad").is_dir() and collectors_of(profile), (
@@ -802,7 +810,7 @@ async def test_the_window_has_nothing_attached_and_at_ela_s_stop_closes_by_itsel
 
     stopping.set()
     grace = Grace()
-    async with asyncio.timeout(30):
+    async with asyncio.timeout(WITH_A_BROWSER):
         killed = await browser.settle(grace)
 
     assert killed == (), "told, it left by itself: nothing was killed"
@@ -834,7 +842,7 @@ async def test_a_window_that_does_not_close_is_killed_at_the_grace_and_never_lef
     browser = chrome(profile, stopping)
     await browser.window(web.origin + "/")
     pid = await on_the_folder(profile)
-    async with asyncio.timeout(20):
+    async with asyncio.timeout(WITH_A_BROWSER):
         while "GET /" not in web.requests:
             await asyncio.sleep(0.05)
     os.kill(pid, signal.SIGSTOP)
@@ -849,7 +857,7 @@ async def test_a_window_that_does_not_close_is_killed_at_the_grace_and_never_lef
         assert asks == [], "while the grace lasts nothing is asked of the system"
         assert not settling.done() and signals == [signal.SIGTERM], "told, and not killed yet"
         grace.over.set()
-        async with asyncio.timeout(30):
+        async with asyncio.timeout(WITH_A_BROWSER):
             killed = await settling
 
         assert killed == ("Google Chrome for Testing",)
@@ -877,7 +885,7 @@ async def test_a_window_another_ela_left_is_seen_for_what_it_is_and_ended_by_the
     first = chrome(profile, ended=ended)
     await first.window(web.origin + "/")
     pid = await on_the_folder(profile)
-    async with asyncio.timeout(20):
+    async with asyncio.timeout(WITH_A_BROWSER):
         while "GET /" not in web.requests:  # up: a browser told to quit as it starts may not hear
             await asyncio.sleep(0.05)
     another = chrome(profile)
@@ -887,7 +895,7 @@ async def test_a_window_another_ela_left_is_seen_for_what_it_is_and_ended_by_the
         await another.open(web.origin + "/", everywhere, FakeStop())
     assert busy.value.by == PROFILE_PROCESS
     grace = Grace()
-    async with asyncio.timeout(30):
+    async with asyncio.timeout(WITH_A_BROWSER):
         how = await another.shut(grace)
         await ended.heard.wait()
 
@@ -908,12 +916,12 @@ async def test_a_window_the_user_closes_is_told_and_the_folder_is_free(
     browser = chrome(profile, ended=ended)
     await browser.window(web.origin + "/")
     pid = await on_the_folder(profile)
-    async with asyncio.timeout(20):
+    async with asyncio.timeout(WITH_A_BROWSER):
         while "GET /" not in web.requests:  # up: a browser told to quit as it starts may not hear
             await asyncio.sleep(0.05)
 
     os.kill(pid, signal.SIGTERM)
-    async with asyncio.timeout(30):
+    async with asyncio.timeout(WITH_A_BROWSER):
         await ended.heard.wait()
 
     assert ended.said[0][0] == web.origin + "/"
@@ -1015,7 +1023,7 @@ async def test_a_field_that_is_gone_holds_nothing_and_is_not_waited_for(
     await browser.fill_secret(opened.page, "#word", Secret(SENTINEL))
     await browser._pages[opened.page].page.evaluate("document.querySelector('#word').remove()")
 
-    async with asyncio.timeout(20):
+    async with asyncio.timeout(lasts(20, "less than the 30 s Playwright waits for a field")):
         held = await browser.holds(opened.page, "#word", Secret(SENTINEL))
 
     assert held == NOT_HELD

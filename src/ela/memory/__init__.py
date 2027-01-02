@@ -1,0 +1,48 @@
+"""What ELA remembers of who uses it, in files they can read and correct (M15.4, ADR 0087; spec §21,
+§22).
+
+Pure but for one port: it opens no file itself, knows no model and writes no word anywhere but in
+the folder of the memory. ``README.md`` says which module does what.
+"""
+
+from ela.memory.book import Book, Forgotten, Found, One, Overview, born, seen_of
+from ela.memory.forms import form_of_a_secret
+from ela.memory.hand import FIXED, Absent, Item, Place, Shown, TopicSeen
+from ela.memory.model import (
+    OUT_FOR,
+    WAIT,
+    Lasts,
+    Memory,
+    MemoryRefused,
+    Refusal,
+    Source,
+    Sure,
+)
+from ela.memory.room import MemoryRoom, Standing
+
+__all__ = [
+    "FIXED",
+    "OUT_FOR",
+    "WAIT",
+    "Absent",
+    "Book",
+    "Forgotten",
+    "Found",
+    "Item",
+    "Lasts",
+    "Memory",
+    "MemoryRefused",
+    "MemoryRoom",
+    "One",
+    "Overview",
+    "Place",
+    "Refusal",
+    "Shown",
+    "Source",
+    "Standing",
+    "Sure",
+    "TopicSeen",
+    "born",
+    "form_of_a_secret",
+    "seen_of",
+]

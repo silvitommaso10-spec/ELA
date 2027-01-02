@@ -43,6 +43,7 @@ from ela.infrastructure.machine.account import DOWNLOAD_TABLES, HISTORY_FILE, Ac
 from ela.permissions import BROWSER_DOWNLOAD_AS_YOU
 from ela.testing.fakes import FakeIdGenerator, FakeStop, FakeTaskPages
 from ela.tools.browser_files import AccountDownloadTool
+from tests.awaited import WITH_A_BROWSER
 from tests.infrastructure.machine import test_account_browser as account
 from tests.infrastructure.machine import test_the_boundary as bounds
 from tests.infrastructure.machine.test_browser import CLOCK, decision
@@ -146,7 +147,7 @@ async def downloads(
     holds completed downloads when it is asked for — the trigger, built."""
     tool = AccountDownloadTool(
         under,
-        browsing(origin, 30),
+        browsing(origin),
         browser,
         CLOCK,
         FakeIdGenerator(),
@@ -369,7 +370,7 @@ async def test_the_reason_is_told_and_the_launch_is_not_refused(folder: Path) ->
         system="Darwin",
         profile=folder,
         shown=lambda: False,
-        closing=1.0,
+        closing=WITH_A_BROWSER,
         unforgotten=told.append,
     )
 

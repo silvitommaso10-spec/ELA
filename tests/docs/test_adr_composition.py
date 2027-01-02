@@ -201,6 +201,12 @@ def github_adr_text() -> str:
     return path.read_text(encoding="utf-8")
 
 
+def memory_adr_text() -> str:
+    """ADR 0087, which adds the routes of the memory and of its pages, and two failures (M15.4)."""
+    path = ADR_PATH.with_name("0087-the-memory-in-the-files-of-the-person.md")
+    return path.read_text(encoding="utf-8")
+
+
 def node_macos_adr_text() -> str:
     """ADR 0039, which adds the one route a node that restarted reads itself with."""
     return ADR_PATH.with_name("0039-node-macos.md").read_text(encoding="utf-8")
@@ -311,9 +317,17 @@ def routes_after_0083() -> set[tuple[str, str]]:
 
 def routes_after_0084() -> set[tuple[str, str]]:
     """The routes the ADRs after ADR 0084 added, read from them: what its test takes away to keep
-    counting the hundred and sixteen it saw — ADR 0085's (M14.7)."""
+    counting the hundred and sixteen it saw — ADR 0085's (M14.7), and the ones after it."""
     found = documented_routes(github_adr_text())
     assert found, "ADR 0085 documents a route"
+    return found | routes_after_0085()
+
+
+def routes_after_0085() -> set[tuple[str, str]]:
+    """The routes the ADRs after ADR 0085 added, read from them: what its test takes away to keep
+    counting the hundred and twenty-two it saw — ADR 0087's (M15.4)."""
+    found = documented_routes(memory_adr_text())
+    assert found, "ADR 0087 documents a route"
     return found
 
 
@@ -355,6 +369,7 @@ def test_the_routes_of_the_adrs_are_the_routes_of_the_code() -> None:
             | documented_routes(projects_adr_text())
             | documented_routes(stages_adr_text())
             | documented_routes(github_adr_text())
+            | documented_routes(memory_adr_text())
         )
     )
     assert documented == coded_routes()
@@ -405,10 +420,11 @@ def test_there_are_a_hundred_and_nine_of_them() -> None:
     and the five pages of their view, seventy-two until ADR 0083 added the two of the questions,
     seventy-four until ADR 0084 added the ones of the projects and the pages of them, on the
     Command Center and on the phone, and a hundred and sixteen until ADR 0085 added the three of
-    where the work goes on GitHub and the three of their pages;
+    where the work goes on GitHub and the three of their pages, and a hundred and twenty-two until
+    ADR 0087 added the nine of the memory and its pages on the two surfaces;
     ``tests/api/test_security.py`` proves that every one of them is behind the middleware, and
     which identity reaches which."""
-    assert len(coded_routes()) == 122
+    assert len(coded_routes()) == 147
 
 
 def test_the_route_of_m14_1_is_the_one_adr_0057_adds() -> None:
@@ -513,6 +529,7 @@ def test_the_error_table_is_the_one_the_application_installs() -> None:
         | documented_errors(accounts_adr_text())
         | documented_errors(projects_adr_text())
         | documented_errors(stages_adr_text())
+        | documented_errors(memory_adr_text())
     ) == {failure.exception.__name__: failure.status for failure in FAILURES}
 
 
