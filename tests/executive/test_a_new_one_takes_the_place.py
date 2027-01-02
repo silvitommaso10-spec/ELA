@@ -138,6 +138,24 @@ async def test_with_nothing_near_nobody_is_asked(tmp_path: Path) -> None:
         assert len(one.model.requests) == 1
 
 
+async def test_what_ela_deduces_stays_beside_what_the_person_said(tmp_path: Path) -> None:
+    """«Credo che viva a Milano» does not take the place of «vive a Torino», which is known: **it is
+    not lost**, both are in use, and no model is asked which of the two is over."""
+    async with learner(tmp_path) as one:
+        await _with_turin(one)
+        one.model.says(answer(NEW | {"sure": "credo che sia così"}))
+        one.model.says(over(1))
+        await one.says(SAID)
+        await one.rests()
+        assert len(one.model.requests) == 1 and await _overs(one) == []
+        used = (await one.home.room.search("vive", archive=False)).items
+        assert {item.memory.phrase: str(item.memory.sure) for item in used} == {
+            TURIN: "lo so",
+            MILAN: "credo che sia così",
+        }
+        assert await one.home.numbers() == (2, 0, 0, 0)
+
+
 async def test_a_line_written_by_hand_asks_nobody(tmp_path: Path) -> None:
     async with learner(tmp_path) as one:
         await _with_turin(one)

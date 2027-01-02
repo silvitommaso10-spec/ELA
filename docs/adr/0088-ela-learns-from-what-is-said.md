@@ -153,6 +153,9 @@ solo, e fallendo farebbe fallire un imparare già riuscito.
 - **I vicini** sono i primi otto che l'indice trova con la frase nuova, fra quelli detti, in uso, di un'altra fonte, **e che nessuno ha toccato dopo che
   la fonte è arrivata**: una correzione fatta nel frattempo è più nuova di ciò che ELA sta ancora imparando. Se l'indice ne trova meno di otto, i posti
   liberi sono di chi riempie la stessa voce, a cominciare dagli ultimi detti. Non prima: dei cinque superati della misura uno era all'ottavo posto.
+- **Chi è meno sicuro non prende il posto di chi è più sicuro**: fra i vicini non c'è nessuno con un grado più alto di quello del ricordo nuovo, e se
+  non resta nessuno il compito non nasce. Una credenza non decide un'azione, e mettere da parte è un'azione: un «credo che sia così» resta in uso accanto
+  al «lo so», e al modello, che i gradi non li vede, nessuno chiede di scegliere.
 - **Chi è venuto prima non lo dice il giorno**, che è troppo lungo: lo dice un contatore nel processo, uno scatto per ogni cosa detta e per ogni ricordo
   che cambia. Di un ricordo che ELA ha imparato vale lo scatto in cui la persona l'ha detto, e non quello in cui è nato: con due fonti che aspettano il
   mese, la seconda può essere imparata per prima. **Un riavvio lo perde**: un ricordo nato prima non chiede più niente, e restano buoni tutti e due.

@@ -24,6 +24,7 @@ from ela.memory import (
     MemoryRefused,
     Near,
     Refusal,
+    Sure,
     TakenOver,
     form_of_a_secret,
 )
@@ -124,11 +125,11 @@ def test_who_is_set_aside_throws_nothing_away(tmp_path: Path) -> None:
 # Which ones it is shown ---------------------------------------------------------------------------
 
 
-def _rewrites(world: World, phrase: str, old: str, new: str) -> None:
+def _rewrites(world: World, phrase: str, old: str, new: str, name: str = GUSTI) -> None:
     """The person changes the second line of one memory."""
-    line = line_of(world.text(), phrase)
+    line = line_of(world.text(name), phrase)
     assert old in line
-    world.change(f"- {phrase}\n  {line}", f"- {phrase}\n  {line.replace(old, new)}")
+    world.change(f"- {phrase}\n  {line}", f"- {phrase}\n  {line.replace(old, new)}", name)
 
 
 def test_what_is_read_or_over_or_stopped_is_never_shown(tmp_path: Path) -> None:
@@ -255,6 +256,48 @@ def test_a_memory_that_answers_nothing_has_not_the_others_that_answer_nothing_ne
     world.remember("Ama il mare.")
     memory = learned(world)
     assert refused(lambda: near(world, memory)) is Refusal.NOTHING_NEAR
+
+
+KNOWN, THINK, UNRELIABLE = Sure
+MAY_TAKE_ITS_PLACE: Final = {
+    (KNOWN, KNOWN),
+    (KNOWN, THINK),
+    (KNOWN, UNRELIABLE),
+    (THINK, THINK),
+    (THINK, UNRELIABLE),
+    (UNRELIABLE, UNRELIABLE),
+}
+"""The grade of the new one, and that of the older one."""
+
+
+@pytest.mark.parametrize("older", Sure)
+@pytest.mark.parametrize("new", Sure)
+def test_who_is_less_sure_does_not_take_the_place_of_who_is_surer(
+    tmp_path: Path, new: Sure, older: Sure
+) -> None:
+    """«Lavora a Milano», deduced, and «vive a Torino», said: a belief decides nothing. Whether it
+    is near by its words or by what it answers. **No model may propose the last grade**: here it is
+    given to the new one by hand, so that the order is looked at whole."""
+    world = World(tmp_path)
+    world.remember(TURIN)
+    _with_entry(world, "Asti")
+    for one in (TURIN, "Sta in Asti."):
+        _rewrites(world, one, KNOWN, older)
+    world.look()
+    memory = learned(world, topic="Chi sei", fills=CITY, sure=min(new, THINK, key=[*Sure].index))
+    if new is UNRELIABLE:
+        sources = world.book.held().sources
+        turn = sources.learned[memory]
+        _rewrites(world, MILAN, THINK, new, name="chi-sei.md")
+        world.look()
+        sources.was_learned(memory, turn)
+    used = world.used()
+    assert (used[MILAN].sure, used[TURIN].sure, used["Sta in Asti."].sure) == (new, older, older)
+
+    if (new, older) in MAY_TAKE_ITS_PLACE:
+        assert set(phrases(near(world, memory))) == {TURIN, "Sta in Asti."}
+    else:
+        assert refused(lambda: near(world, memory)) is Refusal.NOTHING_NEAR
 
 
 def test_with_more_than_eight_that_say_the_same_the_nearest_are_shown(tmp_path: Path) -> None:

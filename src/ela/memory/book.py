@@ -598,9 +598,9 @@ class Book:
 
     def near(self, identifier: str, now: datetime) -> Near:
         """What one ELA has just learned could take the place of (ADR 0088 §5): what the person
-        said, that is in use, and that nobody touched since they said this. First the ones that
-        say the same words; then, in the places that are left, the ones that answer the same
-        thing, the last ones first."""
+        said, that is in use, and that nobody touched since they said this. **None that ELA is surer
+        of**: a belief decides nothing, and both stay. First the ones that say the same words; then,
+        in the places that are left, the ones that answer the same thing, the last ones first."""
         self.look(now)
         turn = self._held.sources.learned.get(identifier)
         used = self._used()
@@ -610,7 +610,9 @@ class Book:
         older = {
             one.id: one
             for one in used.values()
-            if one.source is Source.SAID and touched[one.id] < turn
+            if one.source is Source.SAID
+            and touched[one.id] < turn
+            and not one.sure.is_above(new.sure)
         }
         alike = [one.id for one in self._held.used.find(new.phrase) if one.id in older]
         fills = new.use.fills

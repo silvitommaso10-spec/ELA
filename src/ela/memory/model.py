@@ -35,11 +35,16 @@ class Source(StrEnum):
 
 
 class Sure(StrEnum):
-    """How sure ELA is of it, in the words of the files."""
+    """How sure ELA is of it, in the words of the files. **The surest first, and the order is this
+    one**: nothing else says it."""
 
     KNOWN = "lo so"
     THINK = "credo che sia così"
     UNRELIABLE = "da una fonte poco affidabile"
+
+    def is_above(self, other: Sure) -> bool:
+        grades = tuple(Sure)
+        return grades.index(self) < grades.index(other)
 
 
 class Lasts(StrEnum):
