@@ -2113,8 +2113,9 @@ class FakeTaskPages:
 
 
 def _both(worst: WorstCase) -> WorstCases:
-    """One worst case as both of a call's: a test that does not look at which the gate chooses."""
-    return WorstCases(counted=worst, window=worst)
+    """One worst case as both of a call's: a test that does not look at which the gate chooses. A
+    fake that counts nothing says so, as whoever weighs a call does (M14.1e)."""
+    return WorstCases(counted=worst, window=worst, uncounted="a fake counts nothing")
 
 
 class FakeTool:

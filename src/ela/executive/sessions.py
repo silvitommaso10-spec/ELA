@@ -339,7 +339,8 @@ class SessionRoom:
         with contextlib.suppress(TimeoutError):
             await asyncio.wait_for(live.checked.wait(), START_WAIT_SECONDS)
         request = await self._gateway.read(body)
-        admitted = live.budget.admit(request, await self._weighed(live, request, body, beta))
+        worst, why = await self._weighed(live, request, body, beta)
+        admitted = live.budget.admit(request, worst, why)
         if isinstance(admitted, BudgetRefusal):
             error = _error(admitted)
             await self.halt(session, error)
@@ -354,20 +355,21 @@ class SessionRoom:
 
     async def _weighed(
         self, live: _Live, request: CallRequest, body: bytes, beta: str | None
-    ) -> WorstCase | None:
+    ) -> tuple[WorstCase | None, str | None]:
         """The worst case of one call of ``live``, on the body it wrote (M14.1d, ADR 0091), or
-        ``None`` with no ``max_tokens`` to work it out with. The gate chooses, and a session that
-        has a call over its counted limit is weighed on the window from there."""
+        ``None`` with no ``max_tokens`` to work it out with. The gate chooses and says why, and a
+        session with a call that took more than it was weighed at is weighed on the window from
+        there."""
         budget, tokens = live.budget, request.max_tokens
         if tokens is None or tokens < 1:
-            return None
+            return None, None
         worst = await self._gateway.worst(
             budget.reservation.model, tokens, body=body, beta=beta, spoken=budget.spoken
         )
         return self._spending.choose(worst, over=budget.over)
 
     async def chosen(self, worst: WorstCases) -> tuple[WorstCase, str | None]:
-        return self._spending.choose(worst), self._spending.window_said
+        return self._spending.choose(worst)
 
     @staticmethod
     async def _settled(

@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import json
 import re
+from dataclasses import replace
 from datetime import UTC, date, datetime
 from decimal import Decimal
 from pathlib import Path
@@ -18,13 +19,18 @@ import pytest
 
 from ela.domain import WorstCase
 from ela.executive.executor import _refusal
-from ela.executive.spending import worst_said
+from ela.executive.spending import ON_THE_WINDOW, Overrun, SpendingGate, worst_said
 from ela.ports import COUNTED_SINCE, PROVIDER_TIMEOUT, PROVIDER_UNREACHABLE, WorstCases
-from ela.providers.anthropic.counting import FORMS, MARGIN_TOKENS
+from ela.providers.anthropic.counting import FORMS, MARGIN_TOKENS, NAME_CHARS, weigh
 from ela.providers.anthropic.errors import NEVER_CONNECTED
-from ela.providers.anthropic.models import HAIKU_5_5, MODELS, OPUS_5_6, SONNET_5_6
+from ela.providers.anthropic.models import HAIKU_5_5, MODELS, OPUS_5_6, SONNET_5_6, Model
 from ela.providers.anthropic.pricing import worst_cost
-from ela.testing.fakes import FakeClock, FakeIdGenerator, FakeTool
+from ela.testing.fakes import (
+    FakeClock,
+    FakeExecutionResultStore,
+    FakeIdGenerator,
+    FakeTool,
+)
 from ela.tools import MODEL_COMPLETE, ModelCompleteTool
 from ela.tools.guided import GUIDED_MAX_TOKENS
 from tests.architecture.rules import RULES
@@ -63,6 +69,11 @@ REVISED = {
     "0086-opus-5-6-and-sonnet-5-6.md": "§1, §2, §3 — quei casi peggiori sono quelli della finestra",
 }
 """What each revised ADR says on its «Stato:» line, beside the name of this one."""
+REVISED_AGAIN = {
+    "0060-guided-browser.md": "§2 — la ragione di `guided.cost`",
+    "0077-the-worst-case-always-has-an-amount.md": "§4 — la frase di `spending.over_cap`",
+}
+"""And the two that M14.1e reads again, on a mark of its own."""
 
 
 def text() -> str:
@@ -185,6 +196,40 @@ def test_the_sentence_of_a_session_is_the_one_its_question_shows() -> None:
     assert quoted(9) == worst_said(worst)
 
 
+async def test_the_cases_of_a_call_weighed_on_the_window_are_the_ones_the_code_says() -> None:
+    """§12: every row of its table, said by the gate and by whoever weighs, in this order."""
+    said = section(12)
+    gate = SpendingGate(FakeExecutionResultStore(), Decimal(5))
+    never = replace(MODELS[HAIKU_5_5], measured_on=None)
+    known = {"model": "m", "max_tokens": 9, "messages": []}
+    unread = gate.choose(weigh(never, known, output_tokens=9))[1]
+    await gate.at_start(datetime(2027, 1, 2, tzinfo=UTC))
+
+    def why(model: Model, body: object, beta: str | None = None, *, over: bool = False) -> str:
+        found = gate.choose(weigh(model, body, output_tokens=9, beta=beta), over=over)[1]
+        assert found is not None and found.startswith(ON_THE_WINDOW)
+        return found.removeprefix(ON_THE_WINDOW)
+
+    tight = replace(MODELS[HAIKU_5_5], context_window=20)
+    window = weigh(never, known, output_tokens=9).window
+    gate_cases = [why(never, known, over=True), str(unread).removeprefix(ON_THE_WINDOW)]
+    gate_cases += [why(never, known), why(MODELS[HAIKU_5_5], known, "zz")]
+    gate_cases += [why(MODELS[HAIKU_5_5], {**known, "zz": 1})]
+    gate_cases += [re.sub(r"\d+", "`<token>`", why(tight, known))]
+    silent = gate.choose(WorstCases(counted=window, window=window))[1]
+    gate_cases += [str(silent).removeprefix(ON_THE_WINDOW)]
+    gate._overrun = Overrun(at=datetime(2027, 1, 2, tzinfo=UTC), model="m", tokens=7)  # noqa: SLF001
+    back = str(gate.choose(weigh(never, known, output_tokens=9))[1])
+    back = back.replace("2027-01-02T00:00:00+00:00", "`<istante>`").replace(
+        " to m ", " to `<modello>` "
+    )
+    at = [said.index(f"«{one}»") for one in (back.replace(" 7 ", " `<token>` "), *gate_cases)]
+
+    assert at == sorted(at), "and the table is in the order they are named"
+    assert f"dopo «{ON_THE_WINDOW.strip()}»" in said
+    assert f"al più {NAME_CHARS} caratteri" in said
+
+
 def test_every_amount_of_the_table_is_the_function_s() -> None:
     rows = AMOUNT.findall(text())
 
@@ -281,9 +326,14 @@ def test_the_adrs_it_revises_carry_the_mark_and_are_the_ones_it_lists() -> None:
         status = " ".join(status_of((ADRS / name).read_text(encoding="utf-8")).split())
         assert "**Rivista da ADR 0091 (M14.1d)** il 2026-12-29" in status, name
         assert revised in status, name
-    marked = {
-        path.name
-        for path in ADRS.glob("[0-9]*.md")
-        if "**Rivista da ADR 0091 (M14.1d)**" in path.read_text(encoding="utf-8")
-    }
-    assert marked == set(REVISED)
+    for name, revised in REVISED_AGAIN.items():
+        status = " ".join(status_of((ADRS / name).read_text(encoding="utf-8")).split())
+        assert f"**Rivista da ADR 0091 (M14.1e)** il 2027-01-02: {revised}" in status, name
+        row = next(one for one in listed.splitlines() if one.startswith(f"- **ADR {name[:4]}**"))
+        assert f"*Dal 2027-01-02 (M14.1e)*: {revised[:2]}" in row, name
+    for milestone, its in (("M14.1d", REVISED), ("M14.1e", REVISED_AGAIN)):
+        mark = f"**Rivista da ADR 0091 ({milestone})**"
+        marked = {
+            path.name for path in ADRS.glob("[0-9]*.md") if mark in path.read_text(encoding="utf-8")
+        }
+        assert marked == set(its)

@@ -271,8 +271,8 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
     five minutes because nothing happened is exactly the accumulation §57 forbids.
     """
     ela: Ela = app.state.ela
-    # Whether a call has been billed for more input than was counted, since the day the count is
-    # trusted from (M14.1d, ADR 0091): read before anything can reserve. Until it is read, a call
+    # Whether a call has been billed for more input than it was weighed at, since the day the count
+    # is trusted from (M14.1d, ADR 0091): read before anything can reserve. Until it is read, a call
     # that spends is weighed on the whole window of its model.
     await ela.spending.at_start(ela.clock.now())
     app.state.recovery = await ela.engine.recover()

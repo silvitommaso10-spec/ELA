@@ -1626,8 +1626,8 @@ class PlanningOut(BaseModel):
 
 
 class OverrunOut(BaseModel):
-    """The first call billed for more input than was counted (M14.1d, ADR 0091): when, on which
-    model, by how many tokens. From there every call is weighed on the window of its model."""
+    """The first call billed for more input than it was weighed at (M14.1d, ADR 0091): when, on
+    which model, by how many tokens. From there every call is weighed on the window of its model."""
 
     at: datetime
     model: str
@@ -1642,7 +1642,7 @@ class SpendOut(BaseModel):
     the gate's own formatting: exact, never rounded. ``open`` counts the reservations nothing closed
     — in flight, or ended without an outcome, held until the month turns —, ``unknown`` the ones an
     outcome closed without a known cost: both are inside ``reserved``. ``overrun`` is ``None`` while
-    no call has passed its counted limit.
+    no call took more input than it was weighed at.
     """
 
     month: str

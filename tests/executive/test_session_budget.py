@@ -83,7 +83,7 @@ def test_only_a_started_record_with_a_worst_case_is_a_reservation() -> None:
 def test_an_admitted_call_is_minted_with_its_worst_case_and_its_bytes() -> None:
     opened = budget()
 
-    admitted = opened.admit(call(), WORST)
+    admitted = opened.admit(call(), WORST, None)
 
     assert not isinstance(admitted, BudgetRefusal)
     assert (admitted.session, admitted.call, admitted.model) == (STEP_ID, 1, MODEL)
@@ -91,11 +91,25 @@ def test_an_admitted_call_is_minted_with_its_worst_case_and_its_bytes() -> None:
     assert opened.flying == WORST.amount
 
 
+def test_a_call_that_does_not_fit_says_why_it_is_weighed_on_the_window_if_it_is() -> None:
+    """The sentence of every day, byte for byte, and what the gate said after it (M14.1e): a call
+    that was counted and is only dear has no second half to read."""
+    dear = WORST.model_copy(update={"amount": Decimal("0.06")})
+    today = (
+        "the call does not fit: spent 0 + in flight 0 + its worst case 0.06 > the session's "
+        "0.05 USD"
+    )
+    for why, said in ((None, today), ("because of this", f"{today}; because of this")):
+        refused = budget().admit(call(), dear, why)
+        assert isinstance(refused, BudgetRefusal) and refused.code is BudgetCode.COST
+        assert refused.reason == said
+
+
 def test_no_call_before_the_tools_of_the_start_are_checked() -> None:
     """Decision 22: the start is checked before the first call, and a call before it is refused."""
     opened = SessionBudget(reservation(), TOOLS)
 
-    refused = opened.admit(call(), WORST)
+    refused = opened.admit(call(), WORST, None)
 
     assert isinstance(refused, BudgetRefusal) and refused.code is BudgetCode.UNCHECKED
 
@@ -116,7 +130,7 @@ def test_tools_that_are_not_exactly_the_session_s_are_refused(
 ) -> None:
     """Decision 22, at every call and at the start: neither one more, nor one less, nor none."""
     opened = budget()
-    refused = opened.admit(call(tools=tools), WORST)
+    refused = opened.admit(call(tools=tools), WORST, None)
     assert isinstance(refused, BudgetRefusal) and refused.code is BudgetCode.TOOLS
 
     fresh = SessionBudget(reservation(), TOOLS)
@@ -128,7 +142,7 @@ def test_tools_that_are_not_exactly_the_session_s_are_refused(
 def test_exactly_the_session_s_tools_pass_in_any_order() -> None:
     opened = budget()
     assert not isinstance(
-        opened.admit(call(tools=("mcp__ela__read", "mcp__ela__act")), WORST), BudgetRefusal
+        opened.admit(call(tools=("mcp__ela__read", "mcp__ela__act")), WORST, None), BudgetRefusal
     )
 
 
@@ -147,7 +161,7 @@ def test_exactly_the_session_s_tools_pass_in_any_order() -> None:
 def test_what_the_worst_case_would_not_hold_is_refused(
     update: dict[str, object], code: BudgetCode
 ) -> None:
-    refused = budget().admit(call(**update), WORST)
+    refused = budget().admit(call(**update), WORST, None)
     assert isinstance(refused, BudgetRefusal) and refused.code is code
 
 
@@ -158,17 +172,17 @@ def test_a_call_whose_worst_case_could_not_be_worked_out_is_refused_as_its_max_t
     """``None`` is what the relay passes when the request has no ``max_tokens`` of at least 1 to
     work the worst case out with (M14.1c, ADR 0077) — the state built here: the reservation's
     model always has a price, and the call is refused for what it lacks, before the cost."""
-    refused = budget().admit(call(max_tokens=tokens), None)
+    refused = budget().admit(call(max_tokens=tokens), None, None)
     assert isinstance(refused, BudgetRefusal) and refused.code is BudgetCode.MAX_TOKENS
 
 
 def test_a_call_that_does_not_fit_beside_the_ones_in_flight_is_refused() -> None:
     """«In volo» because the session can have two requests at once (proposal 2)."""
     opened = budget("0.02")
-    first, second = opened.admit(call(), WORST), opened.admit(call(), WORST)
+    first, second = opened.admit(call(), WORST, None), opened.admit(call(), WORST, None)
     assert not isinstance(first, BudgetRefusal) and not isinstance(second, BudgetRefusal)
 
-    third = opened.admit(call(), WORST)
+    third = opened.admit(call(), WORST, None)
 
     assert isinstance(third, BudgetRefusal) and third.code is BudgetCode.COST
     assert "in flight 0.02" in third.reason
@@ -176,10 +190,10 @@ def test_a_call_that_does_not_fit_beside_the_ones_in_flight_is_refused() -> None
 
 def test_what_a_call_cost_frees_the_rest_of_its_worst_case() -> None:
     opened = budget("0.02")
-    first = opened.admit(call(), WORST)
+    first = opened.admit(call(), WORST, None)
     assert not isinstance(first, BudgetRefusal)
     opened.settle(first, used("0.002"))
-    second, third = opened.admit(call(), WORST), opened.admit(call(), WORST)
+    second, third = opened.admit(call(), WORST, None), opened.admit(call(), WORST, None)
 
     assert not isinstance(second, BudgetRefusal)
     assert isinstance(third, BudgetRefusal), "0.002 + 0.01 + 0.01 > 0.02"
@@ -188,7 +202,7 @@ def test_what_a_call_cost_frees_the_rest_of_its_worst_case() -> None:
 def test_the_session_closes_with_the_sum_and_an_unknown_call_at_its_worst_case() -> None:
     """Decision 11 (a): the cost is the sum, a call with no known outcome at its worst case."""
     opened = budget()
-    known, lost, never, open_ = (opened.admit(call(), WORST) for _ in range(4))
+    known, lost, never, open_ = (opened.admit(call(), WORST, None) for _ in range(4))
     for admitted in (known, lost, never, open_):
         assert not isinstance(admitted, BudgetRefusal)
     opened.settle(known, used("0.002", tokens=500))  # type: ignore[arg-type]
@@ -208,7 +222,7 @@ def test_the_session_closes_with_the_sum_and_an_unknown_call_at_its_worst_case()
 
 def test_a_call_settled_twice_or_after_the_close_counts_once() -> None:
     opened = budget()
-    admitted = opened.admit(call(), WORST)
+    admitted = opened.admit(call(), WORST, None)
     assert not isinstance(admitted, BudgetRefusal)
     opened.settle(admitted, used("0.002"))
     opened.settle(admitted, used("0.009"))

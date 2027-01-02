@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import pytest
+
 from ela.domain import ErrorMetadata, ProviderResult, ProviderStatus
 from ela.ports import PROVIDER_ERROR_CODES, PROVIDER_UNAVAILABLE, ModelProvider, WorstCases
 from tests.domain.examples import PROVIDER_REQUEST
@@ -62,6 +64,18 @@ async def test_a_bound_is_a_worst_case_or_the_reason_there_is_none(
         assert bound.code in PROVIDER_ERROR_CODES
     if provider.status is ProviderStatus.UNAVAILABLE:
         assert isinstance(bound, ErrorMetadata) and bound.code == PROVIDER_UNAVAILABLE
+
+
+@pytest.mark.parametrize("long", [1, 2_000_000], ids=["short", "longer-than-any-window"])
+async def test_a_call_weighed_on_the_window_says_why_and_a_counted_one_says_nothing(
+    provider: ModelProvider, long: int
+) -> None:
+    """M14.1e: ``uncounted`` has a default, and a default may hide a silence. A provider whose two
+    amounts are one says what it could not count; one that counted has nothing to say. The long
+    request is there for the second half: whoever counts the short one may not count that."""
+    bound = await provider.worst_case(PROVIDER_REQUEST.model_copy(update={"input": "x" * long}))
+    if isinstance(bound, WorstCases):
+        assert bool(bound.uncounted) == (bound.counted == bound.window)
 
 
 async def test_an_answer_never_costs_more_than_the_worst_case_of_its_request(
