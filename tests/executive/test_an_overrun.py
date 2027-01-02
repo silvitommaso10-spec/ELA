@@ -25,11 +25,18 @@ from ela.domain import (
     WorstCase,
 )
 from ela.executive.executor import ASKED
-from ela.executive.spending import Foresight, Overrun, SpendingGate
+from ela.executive.spending import (
+    CAP_VARIABLE,
+    Foresight,
+    Overrun,
+    Refusal,
+    SpendingCode,
+    SpendingGate,
+)
 from ela.ports import COUNTED_SINCE, INPUT_MINUS_WEIGHED_MAX, STARTED_ID
 from ela.testing.fakes import FakeClock, FakeExecutionResultStore
 from tests.contracts.test_execution_result_store import OTHER, STARTED
-from tests.executive.money import both
+from tests.executive.money import NOT_COUNTED, ON_THE_WINDOW, both
 from tests.executive.support import OK, World
 from tests.executive.test_executor_remote import answered
 from tests.executive.test_spending_gate import a_world, handed
@@ -111,7 +118,7 @@ async def test_a_gate_that_read_no_overrun_reserves_what_was_counted() -> None:
     gate = await opened()
 
     assert gate.overrun is None and gate.window_said is None
-    assert gate.choose(CALL) == COUNTED
+    assert gate.choose(CALL) == (COUNTED, None)
     seen = await gate.foresee(CALL, NOW)
     assert isinstance(seen, Foresight) and seen.worst == COUNTED
     written = await gate.reserve(reserved(1, worst=None), CALL)
@@ -121,7 +128,10 @@ async def test_a_gate_that_read_no_overrun_reserves_what_was_counted() -> None:
 async def test_a_gate_that_has_not_read_the_history_yet_reserves_the_window() -> None:
     """§33: until ELA has looked, nobody knows whether the limit is false."""
     gate = SpendingGate(FakeExecutionResultStore(), CAP)
-    assert gate.choose(CALL) == WINDOW
+    assert gate.choose(CALL) == (
+        WINDOW,
+        f"{ON_THE_WINDOW}ELA has not read yet whether a call passed its counted limit",
+    )
     assert gate.window_said is None, "nothing was found: there is nothing to say"
 
 
@@ -133,8 +143,8 @@ async def test_a_call_over_its_limit_brings_every_model_back_to_the_window() -> 
     assert await gate.counted(outcome, NOW, started) == outcome, "the outcome is not touched"
 
     assert gate.overrun == Overrun(at=outcome.created_at, model="m", tokens=1)
-    assert gate.choose(CALL) == WINDOW
-    assert gate.choose(ANOTHER_MODEL) == ANOTHER_MODEL.window, "the formula is one"
+    assert gate.choose(CALL) == (WINDOW, gate.window_said)
+    assert gate.choose(ANOTHER_MODEL) == (ANOTHER_MODEL.window, gate.window_said), "one formula"
     written = await gate.reserve(reserved(2, worst=None), CALL)
     assert isinstance(written, ExecutionResult) and written.worst_case == WINDOW
 
@@ -208,7 +218,7 @@ async def test_after_a_restart_the_fact_is_the_same(later: timedelta) -> None:
 
     assert live.overrun == Overrun(at=rows[3].created_at, model="m", tokens=50), "the first one"
     assert again.overrun == live.overrun
-    assert again.choose(CALL) == WINDOW
+    assert again.choose(CALL) == (WINDOW, again.window_said)
 
 
 @pytest.mark.parametrize("after", [timedelta(days=40), timedelta(days=400)])
@@ -248,6 +258,85 @@ async def test_what_the_gate_says_of_it_names_the_day_the_model_and_the_tokens()
         f"since {NOW.isoformat()} every call is weighed on the whole window of its model, because "
         "a call to m took 100 input tokens more than its counted limit (ela spend)"
     )
+
+
+# --------------------------------------------------------------------------------------
+# One answer: the amount, and why it is the window (M14.1e)
+# --------------------------------------------------------------------------------------
+
+OVER = "an earlier call of this session took more input tokens than its counted limit"
+UNREAD = "ELA has not read yet whether a call passed its counted limit"
+UNSAID = "whoever weighed it did not say why"
+
+
+async def test_a_call_whose_two_amounts_are_one_says_what_who_weighed_it_says() -> None:
+    gate = await opened()
+    assert gate.choose(both(WINDOW, WINDOW, 'ELA does not know the beta "zz"')) == (
+        WINDOW,
+        f'{ON_THE_WINDOW}ELA does not know the beta "zz"',
+    )
+
+
+@pytest.mark.parametrize("said", [None, ""], ids=["no-word", "an-empty-one"])
+async def test_the_silence_of_whoever_weighed_the_call_is_said(said: str | None) -> None:
+    """§33, and it is no provider of today's: the default of ``uncounted`` is not a silence."""
+    gate = await opened()
+    assert gate.choose(both(WINDOW, WINDOW, said)) == (WINDOW, f"{ON_THE_WINDOW}{UNSAID}")
+
+
+async def test_a_call_that_was_counted_has_no_reason_even_if_somebody_gave_one() -> None:
+    gate = await opened()
+    assert gate.choose(both(COUNTED, WINDOW, NOT_COUNTED)) == (COUNTED, None)
+
+
+async def test_the_gate_names_one_case_the_first_that_holds() -> None:
+    """All of them at once, and then one less at a time: what the gate knows of its own comes
+    before what is wrong with the call."""
+    unread = SpendingGate(FakeExecutionResultStore(), CAP)
+    await an_overrun(unread)
+    call = both(WINDOW, WINDOW, NOT_COUNTED)
+
+    assert unread.choose(call, over=True) == (WINDOW, unread.window_said)
+    unread = SpendingGate(FakeExecutionResultStore(), CAP)
+    assert unread.choose(call, over=True) == (WINDOW, f"{ON_THE_WINDOW}{OVER}")
+    assert unread.choose(call) == (WINDOW, f"{ON_THE_WINDOW}{UNREAD}")
+    gate = await opened()
+    assert gate.choose(call, over=True) == (WINDOW, f"{ON_THE_WINDOW}{OVER}")
+    assert gate.choose(call) == (WINDOW, f"{ON_THE_WINDOW}{NOT_COUNTED}")
+
+
+async def test_the_reservation_of_a_whole_session_never_has_a_reason() -> None:
+    """It is the most the person who said yes lets it spend, and not a window: «because ELA does
+    not know…», or «since … every call is weighed…», would be false of it, in every case."""
+    unread = SpendingGate(FakeExecutionResultStore(), CAP)
+    overrun = await opened()
+    await an_overrun(overrun)
+
+    for gate in (await opened(), unread, overrun):
+        for over in (False, True):
+            for said in (None, NOT_COUNTED):
+                assert gate.choose(both(SESSION, SESSION, said), over=over) == (SESSION, None)
+
+
+async def test_what_the_gate_chose_says_why_where_the_cap_refuses_it() -> None:
+    """Before the question, and where the ``STARTED`` is written: the same gate, the same words
+    (decision 13) — and none for a call that was counted, which is only dear."""
+    for call, more in (
+        (both(WINDOW, WINDOW, NOT_COUNTED), f"; {ON_THE_WINDOW}{NOT_COUNTED}"),
+        (both(WINDOW, WINDOW.model_copy(update={"amount": Decimal(9)})), ""),
+        (both(SESSION.model_copy(update={"amount": WINDOW.amount})), ""),
+    ):
+        gate = SpendingGate(FakeExecutionResultStore(), Decimal("0.1"))
+        await gate.at_start(NOW)
+        said = (
+            "the monthly cap would be crossed: spent 0 + reserved 0 + this call's worst case 0.5 "
+            f"> cap 0.1 USD ({CAP_VARIABLE}, 2026-12){more}"
+        )
+        seen = await gate.foresee(call, NOW)
+        written = await gate.reserve(reserved(1, worst=None), call)
+        assert isinstance(seen, Refusal) and isinstance(written, Refusal)
+        assert seen.reason == written.reason == said
+        assert seen.code is written.code is SpendingCode.OVER_CAP
 
 
 # --------------------------------------------------------------------------------------

@@ -33,6 +33,7 @@ from ela.executive.executor import ASKED
 from ela.executive.spending import CAP_VARIABLE, SpendingCode, SpendingGate, month_of
 from ela.ports import PROVIDER_SPEND_LIMIT, AssignmentStateError, WorstCases
 from ela.testing.fakes import FakeClock, FakeExecutionResultStore, FakeTool
+from tests.executive.money import ON_THE_WINDOW
 from tests.executive.support import OK, World, fake_tools, world
 from tests.executive.test_executor_remote import answered
 from tests.permissions.support import ECHO, NOTE
@@ -158,7 +159,10 @@ async def test_a_call_that_would_cross_the_cap_is_denied_with_the_four_numbers()
         "0.3",
     )
     assert payload["month"] == month
-    assert str(payload["reason"]).endswith(f"> cap 0.3 USD ({CAP_VARIABLE}, {month})")
+    assert str(payload["reason"]).endswith(
+        f"> cap 0.3 USD ({CAP_VARIABLE}, {month}); {ON_THE_WINDOW}ELA has not read yet "
+        "whether a call passed its counted limit"
+    ), "the gate of this world never read the rows before"
 
 
 def open_reservation(w: World, amount: Decimal = Decimal("0.25")) -> ExecutionResult:

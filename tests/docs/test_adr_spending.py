@@ -113,7 +113,7 @@ def test_the_sentences_of_a_denial_are_the_gate_s_with_their_codes() -> None:
     today = " ".join(ADR_0077.read_text(encoding="utf-8").split())
     month = month_of(datetime(2026, 10, 6, tzinfo=UTC))
     worst = WorstCase(amount=Decimal(4), currency="USD", model="m", input_tokens=1, output_tokens=1)
-    no_cap = judge(cap=None, worst=worst, month=month)
+    no_cap = judge(cap=None, worst=worst, why=None, month=month)
     assert isinstance(no_cap, Refusal)
     assert f"`{SpendingCode.NO_CAP.value}`: «{no_cap.reason}»" in today
     assert f"`{SpendingCode.UNBOUNDED.value}`: «this call cannot be bounded:" in today

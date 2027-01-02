@@ -1750,12 +1750,20 @@ class WorstCases:
     ``counted`` is on what the call carries, ``window`` on all the window of its model leaves to the
     input (ADR 0057 §2): a provider and a tool work out both, and **the gate reserves one** — the
     first, until a call has been billed for more than was counted. The two are the same one when
-    nobody could count the call. **Never stored and never sent**: what is written, and what a node
-    receives, is the :class:`~ela.domain.WorstCase` that was chosen.
+    nobody could count the call, and ``uncounted`` says why. **Never stored and never sent**: what
+    is written, and what a node receives, is the :class:`~ela.domain.WorstCase` that was chosen.
     """
 
     counted: WorstCase
     window: WorstCase
+    uncounted: str | None = None
+    """Why ``counted`` is the window's, in the words of whoever weighed the call (M14.1e): **there
+    if and only if the two are the same one**, and only what follows «because» — the gate writes the
+    rest. It is read by a person and stays in the log, so it holds **names and numbers, never a
+    value** of the request (§57), and a name somebody else wrote is harmless and has a limit. That
+    holds for a provider that comes later too. ``None`` beside two equal amounts is a silence, and
+    the gate says that one as well — but for a whole session, whose amount is no window: it is the
+    most a person lets it spend (:attr:`~ela.domain.WorstCase.per_call`)."""
 
 
 @dataclass(frozen=True, slots=True)
@@ -4032,9 +4040,10 @@ class ModelGateway(Protocol):
     ) -> WorstCases:
         """The worst case of the call in ``body`` to ``model`` with ``max_tokens``, with the
         function the provider weighs its own calls with (M14.1d, ADR 0091): on what the body carries
-        and on the window. ``model`` is the reservation's, a model of the list: it always has a
-        price (M14.1c, ADR 0077). ``beta`` is what the session asks of the API beside the body, and
-        ``spoken`` the output tokens of the calls the session has already made."""
+        and on the window, and why when the two are one (M14.1e). ``model`` is the reservation's, a
+        model of the list: it always has a price (M14.1c, ADR 0077). ``beta`` is what the session
+        asks of the API beside the body, and ``spoken`` the output tokens of the calls the session
+        has already made."""
 
     async def forward(self, admission: Admission, body: bytes, beta: str | None) -> Forwarded:
         """Send ``body`` as it is to the provider with the key, and hand its answer back event by
@@ -4268,8 +4277,8 @@ class Gestures(Protocol):
 
     async def chosen(self, worst: WorstCases) -> tuple[WorstCase, str | None]:
         """Which of the two worst cases of a call the gate of the Core reserves today, and why it is
-        the window, when a call has passed its counted limit (M14.1d, ADR 0091): what the tool holds
-        the most a session may spend against."""
+        the window, when it is (M14.1d, M14.1e, ADR 0091): what the tool holds the most a session
+        may spend against, and what it says of a session that could not make one call."""
 
     async def gesture_ids(self, task_id: TaskId, session: StepId, count: int) -> tuple[TaskId, ...]:
         """The ids of the first ``count`` gestures of ``session``: derived, never stored."""

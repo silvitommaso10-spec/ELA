@@ -15,7 +15,7 @@ import pytest
 from ela.domain import Admission, ProviderUsage, WorstCase
 from ela.executive.spending import BudgetRefusal, SessionBudget, SpendingGate
 from ela.testing.fakes import FakeClock, FakeExecutionResultStore
-from tests.executive.money import both
+from tests.executive.money import ON_THE_WINDOW, both
 from tests.executive.test_session_budget import TOOLS, call, reservation
 
 COUNTED = WorstCase(
@@ -33,7 +33,7 @@ def budget() -> SessionBudget:
 
 
 def admitted(opened: SessionBudget, worst: WorstCase = COUNTED) -> Admission:
-    let_out = opened.admit(call(max_tokens=100), worst)
+    let_out = opened.admit(call(max_tokens=100), worst, None)
     assert not isinstance(let_out, BudgetRefusal), let_out
     return let_out
 
@@ -119,9 +119,13 @@ async def test_from_there_the_session_is_weighed_on_the_window() -> None:
     gate = SpendingGate(FakeExecutionResultStore(), Decimal(5))
     await gate.at_start(FakeClock().now())
     opened = budget()
-    assert gate.choose(both(COUNTED, WINDOW), over=opened.over) == COUNTED
+    assert gate.choose(both(COUNTED, WINDOW), over=opened.over) == (COUNTED, None)
 
     opened.settle(admitted(opened), used(701))
 
-    assert gate.choose(both(COUNTED, WINDOW), over=opened.over) == WINDOW
+    assert gate.choose(both(COUNTED, WINDOW), over=opened.over) == (
+        WINDOW,
+        f"{ON_THE_WINDOW}an earlier call of this session took more input tokens than its counted "
+        "limit",
+    )
     assert gate.overrun is None

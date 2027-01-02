@@ -29,6 +29,8 @@ worst cases — on what the call carries, and on the window of its model —, an
 first until a call is billed for more input than was counted: from then on **every call is weighed
 on its window**, because the formula is one. The fact is in the rows, like the ledger: read once at
 the start, from :data:`~ela.ports.COUNTED_SINCE`, and then from each outcome before it is written.
+**And it says why, in the same answer** (M14.1e): who chooses the window is who knows the reason,
+and the refusals of the cap and of a session carry it after their own sentence.
 
 The cap is one line of the Core's ``.env``, :data:`CAP_VARIABLE`, in dollars like the price list
 and the console. Without it no call that spends goes out (decision B), and every refusal names
@@ -270,11 +272,13 @@ class Refusal:
 @dataclass(frozen=True, slots=True)
 class Cleared:
     """A call the cap lets out, as far as the cap, the bound and the price go: what the rest of the
-    gate needs, typed."""
+    gate needs, typed. ``why`` is the reason it is weighed on its window, for :func:`crossed`, and
+    ``None`` for a call that is not: nobody builds one without saying which (M14.1e)."""
 
     cap: Decimal
     worst: WorstCase
     amount: Decimal
+    why: str | None
 
 
 @dataclass(frozen=True, slots=True)
@@ -291,11 +295,13 @@ def judge(
     *,
     cap: Decimal | None,
     worst: WorstCase | ErrorMetadata,
+    why: str | None,
     month: Month,
     held: Ledger | None = None,
 ) -> Refusal | Cleared:
     """Whether a call may go out. The order is the order of what is missing: a cap, a bound, room —
-    the last only when ``held`` is given. A bound always has a price (M14.1c, ADR 0077)."""
+    the last only when ``held`` is given. A bound always has a price (M14.1c, ADR 0077), and
+    ``why`` is what the gate that chose it said of it (:meth:`SpendingGate.choose`)."""
     if cap is None:
         reason = f"no monthly cap: {CAP_VARIABLE} in the Core's .env sets it, in {CURRENCY}"
         return Refusal(SpendingCode.NO_CAP, reason, month, None, worst, held)
@@ -303,7 +309,7 @@ def judge(
         said = f"{worst.code}: {worst.message}" if worst.message else worst.code
         reason = f"this call cannot be bounded: {said}"
         return Refusal(SpendingCode.UNBOUNDED, reason, month, cap, worst, held)
-    cleared = Cleared(cap=cap, worst=worst, amount=worst.amount)
+    cleared = Cleared(cap=cap, worst=worst, amount=worst.amount, why=why)
     if held is not None and not fits(held, cleared):
         return crossed(cleared, month, held)
     return cleared
@@ -314,14 +320,28 @@ def fits(held: Ledger, cleared: Cleared) -> bool:
     return held.spent + held.reserved + cleared.amount <= cleared.cap
 
 
+def _with(said: str, why: str | None) -> str:
+    """The sentence of a refusal, and why the call was weighed on its window, if it was: one that
+    was counted says what it said before M14.1e, byte for byte."""
+    return said if why is None else f"{said}; {why}"
+
+
 def crossed(cleared: Cleared, month: Month, held: Ledger) -> Refusal:
-    """The refusal of a call that would cross the cap, with the four numbers."""
+    """The refusal of a call that would cross the cap, with the four numbers — and, for a call
+    weighed on its window, why it was."""
     reason = (
         f"the monthly cap would be crossed: spent {dollars(held.spent)} + reserved "
         f"{dollars(held.reserved)} + this call's worst case {dollars(cleared.amount)} > cap "
         f"{dollars(cleared.cap)} {CURRENCY} ({CAP_VARIABLE}, {month.label})"
     )
+    reason = _with(reason, cleared.why)
     return Refusal(SpendingCode.OVER_CAP, reason, month, cleared.cap, cleared.worst, held)
+
+
+ON_THE_WINDOW: Final = "the call is weighed on the whole window of its model, because "
+"""How every reason of the gate begins (M14.1e), here and nowhere else — but for the one that holds
+for every call, :attr:`SpendingGate.window_said`. What follows is the gate's, or comes from whoever
+weighed the call (:attr:`~ela.ports.WorstCases.uncounted`)."""
 
 
 class SpendingGate:
@@ -383,13 +403,29 @@ class SpendingGate:
         if found is not None:
             self._overrun = found if self._overrun is None else min(self._overrun, found)
 
-    def choose(self, worst: WorstCases, *, over: bool = False) -> WorstCase:
-        """The worst case a call is reserved with: the counted one — or the window's, when a call
-        has passed its counted limit, when nobody has read yet whether one has, and when ``over``
-        says that a call of the same session just did (M14.1d, ADR 0091)."""
-        if over or not self._read or self._overrun is not None:
-            return worst.window
-        return worst.counted
+    def choose(self, worst: WorstCases, *, over: bool = False) -> tuple[WorstCase, str | None]:
+        """The worst case a call is reserved with, **and why it is the window's, when it is**: the
+        counted one — or the window's, when a call has passed its counted limit, when nobody has
+        read yet whether one has, and when ``over`` says that a call of the same session just did
+        (M14.1d, ADR 0091).
+
+        One answer, so that what is said is what was decided (M14.1e). One reason, the first that
+        holds: what the gate knows of every call, then what whoever weighed this one says of it —
+        and that nobody said it, if nobody did (§33). **A whole session has none, ever**: its amount
+        is the most a person lets it spend, and no window of any model (``per_call``)."""
+        if worst.window.per_call:
+            return worst.window, None
+        if self.window_said is not None:
+            return worst.window, self.window_said
+        if over:
+            why = "an earlier call of this session took more input tokens than its counted limit"
+        elif not self._read:
+            why = "ELA has not read yet whether a call passed its counted limit"
+        elif worst.counted == worst.window:
+            why = worst.uncounted or "whoever weighed it did not say why"
+        else:
+            return worst.counted, None
+        return worst.window, f"{ON_THE_WINDOW}{why}"
 
     async def counted(
         self, outcome: ExecutionResult, now: datetime, started: ExecutionResult | None
@@ -429,8 +465,10 @@ class SpendingGate:
         month = month_of(now)
         return month, ledger(await self._results.spending(month.since, month.until))
 
-    def _bound(self, worst: WorstCases | ErrorMetadata) -> WorstCase | ErrorMetadata:
-        return worst if isinstance(worst, ErrorMetadata) else self.choose(worst)
+    def _bound(
+        self, worst: WorstCases | ErrorMetadata
+    ) -> tuple[WorstCase | ErrorMetadata, str | None]:
+        return (worst, None) if isinstance(worst, ErrorMetadata) else self.choose(worst)
 
     async def foresee(
         self, worst: WorstCases | ErrorMetadata, now: datetime
@@ -438,7 +476,8 @@ class SpendingGate:
         """Would this call fit **now**? Read-only: what a question shows before anybody answers
         it, and the denial of a question a "yes" could not make pass (review decision 7)."""
         month, held = await self.ledger(now)
-        judged = judge(cap=self._cap, worst=self._bound(worst), month=month, held=held)
+        bound, why = self._bound(worst)
+        judged = judge(cap=self._cap, worst=bound, why=why, month=month, held=held)
         if isinstance(judged, Refusal):
             return judged
         left = judged.cap - held.spent - held.reserved
@@ -452,7 +491,8 @@ class SpendingGate:
         nothing and say why. The check is one operation with the read
         (:meth:`~ela.ports.ExecutionResultStore.reserve`)."""
         month = month_of(record.created_at)
-        judged = judge(cap=self._cap, worst=self._bound(worst), month=month)
+        bound, why = self._bound(worst)
+        judged = judge(cap=self._cap, worst=bound, why=why, month=month)
         if isinstance(judged, Refusal):
             return judged
         seen: list[Ledger] = []
@@ -520,8 +560,10 @@ class BudgetCode(StrEnum):
 
 @dataclass(frozen=True, slots=True)
 class BudgetRefusal:
-    """A call of the session not let out: the code, and a sentence in ELA's words — never a word
-    of the request, which is the user's content (§57)."""
+    """A call of the session not let out: the code, and a sentence in ELA's words. **Of the request
+    it may hold a name and never a value**, which is the user's content (§57): of a key where ELA
+    knows every other, of a ``type``, of a beta — what made the call unknown (M14.1e). Nothing of
+    the input of a tool, nor of its schema."""
 
     code: BudgetCode
     reason: str
@@ -619,11 +661,15 @@ class SessionBudget:
             )
         return None
 
-    def admit(self, request: CallRequest, worst: WorstCase | None) -> Admission | BudgetRefusal:
+    def admit(
+        self, request: CallRequest, worst: WorstCase | None, why: str | None
+    ) -> Admission | BudgetRefusal:
         """An :class:`~ela.domain.Admission` for this call, or why it does not go out. ``worst`` is
         the worst case of this call to the reservation's model with the request's ``max_tokens`` —
         ``None`` when the request has no ``max_tokens`` to work it out with, refused as its
-        ``max_tokens``. The reservation's model always has a price (M14.1c, ADR 0077)."""
+        ``max_tokens``. The reservation's model always has a price (M14.1c, ADR 0077). ``why`` is
+        what the gate said with ``worst`` (:meth:`SpendingGate.choose`): the refusal of a call that
+        does not fit carries it."""
         if not self.checked:
             return BudgetRefusal(
                 BudgetCode.UNCHECKED, "a call before the tools of the start were checked"
@@ -656,12 +702,12 @@ class SessionBudget:
                 "the call asks for the cache, whose writes the worst case does not price",
             )
         if self.spent + self.flying + worst.amount > self.reservation.amount:
-            return BudgetRefusal(
-                BudgetCode.COST,
+            said = (
                 f"the call does not fit: spent {dollars(self.spent)} + in flight "
                 f"{dollars(self.flying)} + its worst case {dollars(worst.amount)} > the session's "
-                f"{dollars(self.reservation.amount)} {CURRENCY}",
+                f"{dollars(self.reservation.amount)} {CURRENCY}"
             )
+            return BudgetRefusal(BudgetCode.COST, _with(said, why))
         self.calls += 1
         admission = Admission(
             session=self.reservation.step_id,

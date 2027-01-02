@@ -6,9 +6,10 @@
   del Mac, prima del merge, e la chiamata dal PC, dal 6 gennaio 2027. **Entra in `main` Proposta** (la 58).
   ***Annotato il 2026-12-30***: **la parte del Mac è passata** quel giorno, a `061ca12`, con tre chiamate vere per 0,0010852 $; i numeri sono in §5,
   l'esito in `docs/milestones/M14.1d.md`. **Mancano la chiamata dal PC e [M14.1e](../milestones/M14.1e.md)**, e fino ad allora resta Proposta.
+  ***Annotato il 2027-01-02***: il codice di M14.1e c'è, ed è §12. **Resta Proposta**: aspetta la chiamata dal PC e [M7.1c](../milestones/M7.1c.md).
 - **Data:** 2026-12-29
 - **Riferimenti spec:** §30, §33, §57
-- **Milestone:** [M14.1d](../milestones/M14.1d.md)
+- **Milestone:** [M14.1d](../milestones/M14.1d.md), e §12 di [M14.1e](../milestones/M14.1e.md)
 
 ## Contesto
 
@@ -62,6 +63,7 @@ pesa sulla finestra**, e non è un errore. Così un blocco del pensiero fuori da
 L'elenco è ciò che ELA manda e ciò che scrive il Claude Code del lock al 2026-12-29, 2.1.358: un binario nuovo che scrive una chiave nuova
 torna alla finestra da sé, finché qualcuno la legge e la aggiunge.
 *Dal 2026-12-30: e così un campo nuovo nelle risposte del fornitore, senza un binario nuovo («Ciò che questo ADR dichiara e non risolve»).*
+*Dal 2027-01-02 (M14.1e): ciò che non è nell'elenco si pesa sulla finestra e si nomina (§12).*
 
 ### 4. Una funzione sola
 
@@ -71,6 +73,7 @@ non si importa e non si legge fuori da quel modulo, e in `ela.providers` nessun 
 
 Restituisce **due importi**, `WorstCases`: quello contato e quello della finestra. Il tipo non si salva e non viaggia; ciò che si scrive e
 ciò che un nodo riceve resta un `WorstCase`, che non cambia forma. Nessuna migrazione.
+*Dal 2027-01-02 (M14.1e) porta anche, quando i due sono lo stesso, perché (§12).*
 
 Port estesi:
 
@@ -131,6 +134,7 @@ prenotazione non costa di più con gli anni; l'avvio sì, 0,7 secondi per ogni a
 
 **Il cancello del Core sceglie**, per ogni chiamata e in un posto solo, `SpendingGate.choose`: il contato, o la finestra se una chiamata ha
 passato il suo conto. Finché non ha letto il passato sceglie la finestra (§33).
+*Dal 2027-01-02 (M14.1e) con l'importo dà la ragione, in una risposta sola (§12).*
 
 - **Torna alla finestra ogni modello**, non quello solo: la formula è una. ELA non si ferma: è il comportamento di prima.
 - **E lo è anche per le sessioni con un costo massimo sotto il caso peggiore della finestra**, che prima di M14.1d non si potevano chiedere:
@@ -166,7 +170,8 @@ fornitore con tabelle più nuove potrebbe leggere più byte. Il margine li copre
   una riga, il primo fa 4302 byte contro 2559, e 5711 contro 3560 con il profilo; lo tiene un test che lancia il binario vero.
   Su Haiku il costo massimo più piccolo che si può chiedere va da 0,516384 $ a circa mezzo centesimo. **È un limite inferiore, e non promette
   che una chiamata parta**: un costo massimo appena sopra supera il controllo, e la sessione si ferma alla prima chiamata senza spendere.
-  **Quando ELA è tornata alla finestra torna anche quel minimo**, e il rifiuto dice perché.
+  **Quando ELA è tornata alla finestra torna anche quel minimo**, e il rifiuto dice perché. *Dal 2027-01-02 (M14.1e) lo dice ogni volta che quella
+  chiamata è pesata sulla finestra, e così `guided.cost` (§12).*
 
 ### 8. Un rifiuto chiude la sua prenotazione, e dice perché
 
@@ -240,6 +245,46 @@ Se il primo tentativo ha avuto un `429` e il secondo non ha fatto la connessione
 prima di eseguire. **Ogni altro errore del trasporto resta com'era**: un errore di lettura, una connessione chiusa dal server, un tempo finito
 dopo la connessione hanno un esito che nessuno sa.
 
+### 12. Una chiamata pesata sulla finestra dice perché
+
+***Dal 2027-01-02***, con [M14.1e](../milestones/M14.1e.md) (blocchi 1–12 e 13–25 del revisore). Un rifiuto nato da quel peso diceva solo i numeri: chi
+leggeva vedeva una chiamata cara, e non che ELA aveva smesso di contare. Adesso la frase di prima ha un seguito:
+
+> the call does not fit: spent 0.00002 + in flight 0 + its worst case 0.516384 > the session's 0.05 USD; the call is weighed on the whole window of
+> its model, because ELA does not know the key "citations" of a "text" block
+
+**Chi decide il peso è chi lo spiega**, con la stessa struttura:
+
+- **le forme dell'elenco di §3 rispondono con ciò che non conoscono**, e una forma conosciuta è una che non ha trovato niente da nominare. L'elenco resta
+  uno, e nessuna forma è entrata o uscita;
+- **`WorstCases.uncounted`** è ciò che viene dopo «because», e lo scrive chi pesa: c'è se e solo se i due importi sono lo stesso;
+- **`SpendingGate.choose` dà l'importo e la ragione insieme**, e scrive lui l'attacco, in un posto solo.
+
+**Una ragione sola, la prima che vale.** L'ordine è una decisione: prima ciò che vale per ogni chiamata, poi ciò che è di questa.
+
+| Il caso | La ragione, dopo «the call is weighed on the whole window of its model, because» |
+|---|---|
+| ELA è tornata alla finestra (§6) | al posto dell'attacco, la frase di `ela spend`: «since `<istante>` every call is weighed on the whole window of its model, because a call to `<modello>` took `<token>` input tokens more than its counted limit (ela spend)» |
+| una chiamata di questa sessione ha passato il suo conto (§7) | «an earlier call of this session took more input tokens than its counted limit» |
+| il cancello non ha ancora letto il passato | «ELA has not read yet whether a call passed its counted limit» |
+| il modello non è misurato da `COUNTED_SINCE` (§5) | «ELA has no measure of claude-haiku-5-5 since 2026-12-27» |
+| un beta che non è nell'elenco | «ELA does not know the beta "zz"» |
+| una forma che non è nell'elenco | «ELA does not know the key "zz" of the call», e così un tipo, una chiave che manca, la forma di una chiave |
+| la chiamata, contata, è lunga quanto la finestra o di più | «it is counted at `<token>` input tokens, and the window leaves `<token>`»: **non è una forma sconosciuta** |
+| chi l'ha pesata non ha detto perché | «whoever weighed it did not say why»: nessun fornitore di oggi ci arriva (§33) |
+
+**Dove non c'è una finestra non c'è una ragione.** Una chiamata contata davvero che non ci sta perché è cara dice la frase di prima, byte per byte. **La
+prenotazione di una sessione intera non ne ha mai una**, in nessun caso: il suo importo è il costo massimo che ha deciso chi ha detto sì, e il cancello la
+riconosce da `per_call`, non dai due importi uguali.
+
+**Un nome è un testo di qualcun altro.** Nella ragione entra il nome di una chiave, di un tipo o di un beta, **mai un valore**; di una chiave che ELA conosce con
+un valore di un'altra forma si nomina la chiave. Dentro `input` e `input_schema` non si guarda: non ne esce nemmeno una chiave. Il nome si scrive com'è in JSON con
+soli caratteri ASCII: un carattere che comanda un terminale, comincia una riga o non è testo diventa innocuo **dove il nome nasce**, perché la riga di comando
+stampa una ragione com'è. Ne entrano al più 64 caratteri, e se è più lungo la frase lo dice: la ragione sta nel registro, che non si cancella.
+
+**Chi la porta**: `guided.cost` e `guided.cap_below_one_call`, e **il rifiuto del tetto del mese**, `spending.over_cap`, prima della domanda e dopo il sì. È lo stesso
+cancello, e una ragione già in mano non si butta. Il payload dell'audit non cambia: la ragione sta nella frase.
+
 ## Alternative considerate
 
 - **Il conteggio dei token del fornitore**, prima di ogni chiamata: ADR 0057 l'ha rifiutato, e resta rifiutato.
@@ -268,11 +313,11 @@ ADR a cui guardare.
 - **ADR 0054** §4 — la forma `CANCELLED` di uno step che non ha agito vale anche per un rifiuto in un task vivo, dove lo step fallisce (§8).
 - **ADR 0057** §2, §6, §8, §9, §10 — l'ingresso del caso peggiore è il più piccolo fra la finestra e ciò che la chiamata porta (§1), e la misura per rivederlo è fatta (§5); il cancello sceglie fra i due, e il nodo confronta il suo più basso (§6, §9); la domanda e `ela spend` dicono ciò che è in §9; una connessione mai fatta chiude la prenotazione a zero (§11).
 - **ADR 0058** §2 — una pianificazione prenota ciò che porta: 0,439592 $ con il catalogo del 2026-12-29 (§10).
-- **ADR 0060** §1, §2, §11 — la frase del caso peggiore di una sessione (§9); il minimo sotto cui il costo massimo è rifiutato, e il peso di ogni chiamata sul suo corpo (§7); il risultato porta anche `input_minus_weighed_max` (§7).
+- **ADR 0060** §1, §2, §11 — la frase del caso peggiore di una sessione (§9); il minimo sotto cui il costo massimo è rifiutato, e il peso di ogni chiamata sul suo corpo (§7); il risultato porta anche `input_minus_weighed_max` (§7). *Dal 2027-01-02 (M14.1e)*: §2 — la riga di `guided.cost` resta vera, e la sua ragione dice perché la chiamata è pesata sulla finestra, quando lo è (§12).
 - **ADR 0061** §4, §5 — «Nessun limite preso dalla richiesta»: ora c'è, e la fascia si sceglie su quell'ingresso (§1); `request_bytes` è `None` anche per una connessione mai fatta (§11).
 - **ADR 0062** §7 — l'anteprima di una policy di sessione non nomina più il caso peggiore di una chiamata, e un tetto di costo di 0,05 $ su Haiku si può chiedere (§7, §9).
 - **ADR 0067** §2 — quei casi peggiori sono quelli della finestra (§10).
-- **ADR 0077** §1 — `worst` del gateway non restituisce più un `Decimal`, ma i due casi peggiori (§4).
+- **ADR 0077** §1 — `worst` del gateway non restituisce più un `Decimal`, ma i due casi peggiori (§4). *Dal 2027-01-02 (M14.1e)*: §4 — la frase di `spending.over_cap` ha lo stesso seguito (§12).
 - **ADR 0086** §1, §2, §3 — con il listino si rilegge anche la tabella di M (§2); quei casi peggiori sono quelli della finestra, e una pianificazione prenota 0,439592 $; una chiamata di Sonnet scaduta lascia ciò che portava, e non 2,032768 $ (§10).
 
 **ADR 0090 §4 non è fra le righe riviste**: le due cose che metteva in conto a M14.1d sono fatte, in §8, e lo dice una nota datata lì, che sulla
@@ -285,7 +330,7 @@ Ciò che questo ADR dichiara e non risolve:
 
 - **Il limite non è dimostrato** (§5): lo tengono il controllo e, per i soldi veri, il limite dell'organizzazione nella console.
 - **Quando un binario nuovo di Claude Code scrive una chiave nuova, le sessioni con un costo massimo piccolo partono e si fermano alla prima
-  chiamata**, con `guided.cost` e senza spendere, finché l'elenco di §3 non la conosce; la ragione non nomina la chiave. Il test che lancia il
+  chiamata**, con `guided.cost` e senza spendere, finché l'elenco di §3 non la conosce; ~~la ragione non nomina la chiave~~ *dal 2027-01-02 la ragione la nomina (§12)*. Il test che lancia il
   binario vero diventa rosso quando il lock porta un binario che scrive una forma nuova, e lo dice prima.
 - ***Aggiunto il 2026-12-30*** (decisione 68 di M14.1d): **la voce qui sopra è vera per un binario nuovo, e falsa per un campo nuovo del fornitore.**
   Claude Code rimanda nella chiamata dopo i blocchi che ha ricevuto, anche con chiavi che non conosce: **basta un campo nuovo nelle risposte del
@@ -293,6 +338,15 @@ Ciò che questo ADR dichiara e non risolve:
   prima**, e il test con il binario vero non lo dice prima, perché il suo modello finto risponde con i blocchi di oggi. Non si spende oltre il costo
   massimo. L'ha misurato il revisore quel giorno, con il binario del lock e un modello finto. **Lo ripara [M14.1e](../milestones/M14.1e.md)**, prima
   che questo ADR diventi Accettata: la ragione dirà quale campo è; la sessione si ferma lo stesso, finché l'elenco di §3 non lo conosce.
+  *Dal 2027-01-02 la ragione dice quale campo è (§12)*, e lo tiene un test con il binario vero, il cui modello finto risponde con un campo in più.
+- ***Aggiunti il 2027-01-02*** (M14.1e), i limiti di §12:
+  - **la domanda non dice che l'importo è la finestra, né perché.** Chi dice sì a 4,065536 $ vede l'importo vero, e non che ELA quella chiamata non l'ha
+    contata. È un limite dichiarato, e non un dettaglio: la ragione si legge solo quando la chiamata è rifiutata;
+  - **un nome solo**: se arrivano insieme due cose nuove, la seconda si legge alla sessione dopo;
+  - **ELA non può provare che un nome non sia un contenuto**: sa dove sta e quanto è lungo. Quei nomi li scrivono il fornitore e Claude Code, mai la frase
+    di chi usa ELA;
+  - **il nodo** che rifiuta perché conta più del Core dice solo i due importi, e **`ela spend`** dice solo quando ELA è tornata alla finestra per tutti;
+  - **da lontano**, di un task che resta sul Mac, si legge solo il codice (ADR 0059): non cambia.
 - **Gli importi delle prove a mano già fatte restano quelli del loro giorno** nelle sezioni della guida. Con una nota datata hanno invece la
   riga nuova il passo del PC di M14.8, che si fa con questo codice, la domanda di una sessione (sezione 26) e il terzo rifiuto di una policy
   (sezione 27), che a 0,05 $ non sarebbe più un rifiuto.

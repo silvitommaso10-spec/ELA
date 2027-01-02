@@ -64,6 +64,16 @@ async def test_a_bound_is_a_worst_case_or_the_reason_there_is_none(
         assert isinstance(bound, ErrorMetadata) and bound.code == PROVIDER_UNAVAILABLE
 
 
+async def test_a_call_weighed_on_the_window_says_why_and_a_counted_one_says_nothing(
+    provider: ModelProvider,
+) -> None:
+    """M14.1e: ``uncounted`` has a default, and a default may hide a silence. A provider whose two
+    amounts are one says what it could not count; one that counted has nothing to say."""
+    bound = await provider.worst_case(PROVIDER_REQUEST)
+    if isinstance(bound, WorstCases):
+        assert bool(bound.uncounted) == (bound.counted == bound.window)
+
+
 async def test_an_answer_never_costs_more_than_the_worst_case_of_its_request(
     provider: ModelProvider,
 ) -> None:

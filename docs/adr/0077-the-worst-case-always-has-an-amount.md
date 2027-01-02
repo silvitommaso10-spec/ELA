@@ -13,6 +13,7 @@
   `tests/docs/test_adr_worst_case.py` e `tests/docs/test_adr_no_test_reaches.py` —, e i documenti della chiusura: le
   cinque milestone, il CHANGELOG, la ROADMAP e `docs/STATO.md`.
   **Rivista da ADR 0091 (M14.1d)** il 2026-12-29: §1 — `worst` del gateway restituisce i due casi peggiori, e non un `Decimal` (ADR 0091 §4).
+  **Rivista da ADR 0091 (M14.1e)** il 2027-01-02: §4 — la frase di `spending.over_cap` ha un seguito quando la chiamata è pesata sulla finestra, e dice perché (ADR 0091 §12).
 - **Data:** 2026-12-02
 - **Riferimenti spec:** §30, §33
 - **Milestone:** [M14.1c](../milestones/M14.1c.md)
@@ -87,6 +88,8 @@ La ragione nomina la riga, sempre. **Le frasi**, ciascuna con il suo codice nel 
 
 Le righe del bilancio di una sessione sono quelle di ADR 0060 §2, salvo una: `guided.cost` è «una chiamata che non ci
 sta».
+
+*Dal 2027-01-02 (M14.1e) la frase di `spending.over_cap` ha un seguito quando la chiamata è pesata sulla finestra del suo modello, e dice perché (ADR 0091 §12).*
 
 ### 5. Ciò che resta
 

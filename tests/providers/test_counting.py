@@ -11,6 +11,7 @@ from __future__ import annotations
 import copy
 import json
 import unicodedata
+from collections.abc import Iterator
 from dataclasses import replace
 from datetime import date, timedelta
 from decimal import Decimal
@@ -34,7 +35,7 @@ from ela.providers.anthropic.counting import (
     longest_bytes,
     weigh,
 )
-from ela.providers.anthropic.models import HAIKU_5_5, MODELS, OPUS_5_6, SONNET_5_6
+from ela.providers.anthropic.models import HAIKU_5_5, MODELS, OPUS_5_6, SONNET_5_6, Model
 from ela.providers.anthropic.payload import build_payload
 from ela.providers.anthropic.pricing import worst_cost
 from ela.testing.fakes import FakeClock, FakeIdGenerator
@@ -54,6 +55,11 @@ WORDS = (
     SALLA * 500,
     f"{ACCENTS}{EMOJI}{SALLA}\n" * 40,
 )
+
+
+def why(whole: Any, *, beta: str | None = None) -> str | None:
+    """Why the call of ``whole``, in a session, is weighed on its window; ``None`` if it is not."""
+    return weigh(MODELS[HAIKU_5_5], whole, output_tokens=8192, beta=beta, spoken=0).uncounted
 
 
 def body(**update: Any) -> dict[str, Any]:
@@ -207,6 +213,8 @@ def test_the_bytes_as_they_arrived_count_when_they_are_more() -> None:
 
 def test_a_thought_outside_a_session_is_not_counted() -> None:
     assert counted_input(body()) is None
+    alone = weigh(MODELS[HAIKU_5_5], body(), output_tokens=8192)
+    assert alone.uncounted == f'{UNKNOWN_FIRST}the type "thinking" of a block in a message'
     calm = body()
     del calm["messages"][2]["content"][0]
     assert counted_input(calm) is not None
@@ -237,71 +245,292 @@ def at(path: str, value: Any) -> dict[str, Any]:
     return whole
 
 
-UNKNOWN = {
+UNKNOWN_FIRST = "ELA does not know "
+UNKNOWN: dict[str, tuple[dict[str, Any], str]] = {
     # The envelope: a key ELA does not know, one it knows with a value it does not.
-    "a-key-of-the-envelope": at("service_tier", "priority"),
-    "the-model-is-not-a-name": at("model", 7),
-    "max-tokens-is-not-a-number": at("max_tokens", "8192"),
-    "max-tokens-is-a-boolean": at("max_tokens", True),
-    "stream-is-not-a-boolean": at("stream", "yes"),
-    "metadata-is-not-an-object": at("metadata", "u"),
-    "metadata-holds-another-key": at("metadata.other", "x"),
-    "metadata-is-not-text": at("metadata.user_id", 7),
-    "output-config-holds-a-format": at("output_config.format", {"type": "json_schema"}),
-    "effort-is-not-text": at("output_config.effort", 3),
+    "a-key-of-the-envelope": (
+        at("service_tier", "priority"),
+        'the key "service_tier" of the call',
+    ),
+    "the-model-is-not-a-name": (
+        at("model", 7),
+        'the form of the key "model" of the call',
+    ),
+    "max-tokens-is-not-a-number": (
+        at("max_tokens", "8192"),
+        'the form of the key "max_tokens" of the call',
+    ),
+    "max-tokens-is-a-boolean": (
+        at("max_tokens", True),
+        'the form of the key "max_tokens" of the call',
+    ),
+    "stream-is-not-a-boolean": (
+        at("stream", "yes"),
+        'the form of the key "stream" of the call',
+    ),
+    "metadata-is-not-an-object": (
+        at("metadata", "u"),
+        'the form of the key "metadata" of the call',
+    ),
+    "metadata-holds-another-key": (
+        at("metadata.other", "x"),
+        'the key "other" of "metadata"',
+    ),
+    "metadata-is-not-text": (
+        at("metadata.user_id", 7),
+        'the form of the key "user_id" of "metadata"',
+    ),
+    "output-config-holds-a-format": (
+        at("output_config.format", {"type": "json_schema"}),
+        'the key "format" of "output_config"',
+    ),
+    "effort-is-not-text": (
+        at("output_config.effort", 3),
+        'the form of the key "effort" of "output_config"',
+    ),
     # The two keys whose values matter: another edit makes other paid calls to the model.
-    "thinking-with-a-budget": at("thinking", {"type": "enabled", "budget_tokens": 9}),
-    "thinking-of-another-type": at("thinking.type", "enabled"),
-    "thinking-is-not-an-object": at("thinking", "adaptive"),
-    "display-is-not-text": at("thinking.display", 1),
-    "a-compaction": at("context_management.edits.0", {"type": "compact_20260112"}),
-    "an-edit-kept-in-part": at("context_management.edits.0.keep", 3),
-    "an-edit-with-another-key": at("context_management.edits.0.trigger", {}),
-    "the-edits-are-not-a-list": at("context_management.edits", {}),
-    "management-with-another-key": at("context_management.other", []),
+    "thinking-with-a-budget": (
+        at("thinking", {"type": "enabled", "budget_tokens": 9}),
+        'the type "enabled" of "thinking"',
+    ),
+    "thinking-of-another-type": (
+        at("thinking.type", "enabled"),
+        'the type "enabled" of "thinking"',
+    ),
+    "thinking-is-not-an-object": (
+        at("thinking", "adaptive"),
+        'the form of the key "thinking" of the call',
+    ),
+    "display-is-not-text": (
+        at("thinking.display", 1),
+        'the form of the key "display" of "thinking"',
+    ),
+    "a-compaction": (
+        at("context_management.edits.0", {"type": "compact_20260112"}),
+        'the type "compact_20260112" of an edit of "context_management"',
+    ),
+    "an-edit-kept-in-part": (
+        at("context_management.edits.0.keep", 3),
+        'the form of the key "keep" of an edit of "context_management"',
+    ),
+    "an-edit-with-another-key": (
+        at("context_management.edits.0.trigger", {}),
+        'the key "trigger" of an edit of "context_management"',
+    ),
+    "the-edits-are-not-a-list": (
+        at("context_management.edits", {}),
+        'the form of the key "edits" of "context_management"',
+    ),
+    "management-with-another-key": (
+        at("context_management.other", []),
+        'the key "other" of "context_management"',
+    ),
     # What the provider adds tokens for, or does not say in text.
-    "a-tool-of-the-provider": at("tools.0", {"type": "web_search_20250305", "name": "x"}),
-    "a-tool-with-another-key": at("tools.0.cache_control", {"type": "ephemeral"}),
-    "a-tool-with-no-name": at("tools.0.name", None),
-    "a-tool-is-not-an-object": at("tools.0", "read"),
-    "the-tools-are-not-a-list": at("tools", {}),
-    "a-tool-choice": at("tool_choice", {"type": "any"}),
-    "the-system-is-a-number": at("system", 7),
-    "the-system-is-an-image": at("system.0", {"type": "image", "source": {}}),
-    "a-text-with-another-key": at("system.0.cache_control", {}),
-    "a-text-that-is-not-text": at("system.0.text", 7),
+    "a-tool-of-the-provider": (
+        at("tools.0", {"type": "web_search_20250305", "name": "x"}),
+        'the key "type" of a tool',
+    ),
+    "a-tool-with-another-key": (
+        at("tools.0.cache_control", {"type": "ephemeral"}),
+        'the key "cache_control" of a tool',
+    ),
+    "a-tool-with-no-name": (
+        at("tools.0.name", None),
+        'the form of the key "name" of a tool',
+    ),
+    "a-tool-is-not-an-object": (
+        at("tools.0", "read"),
+        'the form of an item of the key "tools" of the call',
+    ),
+    "the-tools-are-not-a-list": (
+        at("tools", {}),
+        'the form of the key "tools" of the call',
+    ),
+    "a-tool-choice": (
+        at("tool_choice", {"type": "any"}),
+        'the key "tool_choice" of the call',
+    ),
+    "the-system-is-a-number": (
+        at("system", 7),
+        'the form of the key "system" of the call',
+    ),
+    "the-system-is-an-image": (
+        at("system.0", {"type": "image", "source": {}}),
+        'the type "image" of a block in "system"',
+    ),
+    "a-text-with-another-key": (
+        at("system.0.cache_control", {}),
+        'the key "cache_control" of a "text" block',
+    ),
+    "a-text-that-is-not-text": (
+        at("system.0.text", 7),
+        'the form of the key "text" of a "text" block',
+    ),
     # The messages and their blocks.
-    "the-messages-are-not-a-list": at("messages", "ciao"),
-    "a-message-is-not-an-object": at("messages.0", "ciao"),
-    "a-message-with-another-key": at("messages.0.name", "x"),
-    "a-role-nobody-knows": at("messages.0.role", "developer"),
-    "a-content-that-is-a-number": at("messages.0.content", 7),
-    "a-message-s-config-with-a-format": at("messages.1.output_config.format", {}),
-    "a-block-is-not-an-object": at("messages.2.content.1", "Leggo."),
-    "a-block-with-no-type": at("messages.2.content.1", {"text": "x"}),
-    "a-type-that-is-not-a-name": at("messages.2.content.1.type", ["text"]),
-    "an-image": at("messages.0.content", [{"type": "image", "source": {"type": "url"}}]),
-    "a-document": at("messages.0.content", [{"type": "document", "source": {}}]),
-    "a-redacted-thought": at("messages.2.content.0", {"type": "redacted_thinking", "data": "x"}),
-    "a-call-with-another-key": at("messages.2.content.2.caller", {}),
-    "a-call-with-no-id": at("messages.2.content.2.id", 1),
-    "a-result-with-an-image": at("messages.3.content.0.content.0", {"type": "image"}),
-    "a-result-that-is-a-number": at("messages.3.content.0.content", 5),
-    "a-result-with-an-error-that-is-not-a-yes": at("messages.3.content.0.is_error", "yes"),
+    "the-messages-are-not-a-list": (
+        at("messages", "ciao"),
+        'the form of the key "messages" of the call',
+    ),
+    "a-message-is-not-an-object": (
+        at("messages.0", "ciao"),
+        'the form of an item of the key "messages" of the call',
+    ),
+    "a-message-with-another-key": (
+        at("messages.0.name", "x"),
+        'the key "name" of a message',
+    ),
+    "a-role-nobody-knows": (
+        at("messages.0.role", "developer"),
+        'the form of the key "role" of a message',
+    ),
+    "a-content-that-is-a-number": (
+        at("messages.0.content", 7),
+        'the form of the key "content" of a message',
+    ),
+    "a-message-s-config-with-a-format": (
+        at("messages.1.output_config.format", {}),
+        'the key "format" of "output_config"',
+    ),
+    "a-block-is-not-an-object": (
+        at("messages.2.content.1", "Leggo."),
+        'the form of an item of the key "content" of a message',
+    ),
+    "a-block-with-no-type": (
+        at("messages.2.content.1", {"text": "x"}),
+        'a block in a message with no "type"',
+    ),
+    "a-type-that-is-not-a-name": (
+        at("messages.2.content.1.type", ["text"]),
+        'the form of the key "type" of a block in a message',
+    ),
+    "an-image": (
+        at("messages.0.content", [{"type": "image", "source": {"type": "url"}}]),
+        'the type "image" of a block in a message',
+    ),
+    "a-document": (
+        at("messages.0.content", [{"type": "document", "source": {}}]),
+        'the type "document" of a block in a message',
+    ),
+    "a-redacted-thought": (
+        at("messages.2.content.0", {"type": "redacted_thinking", "data": "x"}),
+        'the type "redacted_thinking" of a block in a message',
+    ),
+    "a-call-with-another-key": (
+        at("messages.2.content.2.caller", {}),
+        'the key "caller" of a "tool_use" block',
+    ),
+    "a-call-with-no-id": (
+        at("messages.2.content.2.id", 1),
+        'the form of the key "id" of a "tool_use" block',
+    ),
+    "a-result-with-an-image": (
+        at("messages.3.content.0.content.0", {"type": "image"}),
+        'the type "image" of a block in a "tool_result" block',
+    ),
+    "a-result-that-is-a-number": (
+        at("messages.3.content.0.content", 5),
+        'the form of the key "content" of a "tool_result" block',
+    ),
+    "a-result-with-an-error-that-is-not-a-yes": (
+        at("messages.3.content.0.is_error", "yes"),
+        'the form of the key "is_error" of a "tool_result" block',
+    ),
 }
 
 
-@pytest.mark.parametrize("whole", UNKNOWN.values(), ids=UNKNOWN)
-def test_what_is_not_in_the_list_is_not_counted(whole: dict[str, Any]) -> None:
-    """§33: ELA does not guess what a form it has never read costs."""
+"""Each with what it is called in the reason (M14.1e), **written by hand, one by one**: a sentence
+worked out with the code that says it proves nothing."""
+
+
+@pytest.mark.parametrize(("whole", "said"), UNKNOWN.values(), ids=UNKNOWN)
+def test_what_is_not_in_the_list_is_not_counted_and_is_named(
+    whole: dict[str, Any], said: str
+) -> None:
+    """§33: ELA does not guess what a form it has never read costs, and says which one it is."""
     assert counted_input(body(), spoken=0) is not None, "the body it starts from is known"
     assert counted_input(whole, spoken=0) is None
+    assert why(whole) == f"{UNKNOWN_FIRST}{said}"
 
 
-def test_a_body_with_a_key_missing_is_not_counted() -> None:
+def test_a_body_with_a_key_missing_is_not_counted_and_the_key_is_named() -> None:
     whole = body()
     del whole["messages"][3]["content"][0]["tool_use_id"]
     assert counted_input(whole, spoken=0) is None
+    assert why(whole) == f'{UNKNOWN_FIRST}a "tool_result" block with no "tool_use_id"'
+
+
+def test_of_many_things_the_first_one_written_is_named() -> None:
+    """One, in the order of the body: a list of names would want another limit (M14.1e)."""
+    whole = at("messages.2.content.1.citations", None)
+    whole["messages"][3]["content"][0]["zz"] = 1
+    whole["zz"] = 1
+    assert why(whole) == f'{UNKNOWN_FIRST}the key "citations" of a "text" block'
+
+
+# And the same, derived from the body: a form added to it tomorrow is proved by itself --------
+
+EVERYTHING = at("messages.3.content.0.is_error", False)
+"""The body with the one key Claude Code did not write that day."""
+MAY_BE_MISSING = {
+    "the call": {
+        "stream",
+        "system",
+        "tools",
+        "metadata",
+        "output_config",
+        "thinking",
+        "context_management",
+    },
+    "a message": {"output_config"},
+    '"thinking"': {"display"},
+    'a "tool_result" block': {"is_error"},
+}
+FREE = {"input", "input_schema"}
+
+
+def called(key: str, one: dict[str, Any], holder: str) -> tuple[str, str]:
+    """What the object ``one``, found under ``key`` of ``holder``, is called, with its type and
+    without it."""
+    items = {"messages": "a message", "tools": "a tool", "edits": f"an edit of {holder}"}
+    if key in items:
+        return items[key], items[key]
+    if key in {"content", "system"}:
+        return (
+            f'a "{one["type"]}" block',
+            f"a block in {holder if key == 'content' else '"system"'}",
+        )
+    return f'"{key}"', f'"{key}"'
+
+
+def objects(
+    here: dict[str, Any], name: str = "the call", bare: str = "the call"
+) -> Iterator[tuple[dict[str, Any], str, str]]:
+    """Every object of a body outside the free JSON of a tool, with what it is called."""
+    yield here, name, bare
+    for key, value in here.items():
+        for one in value if isinstance(value, list) else [value]:
+            if key not in FREE and isinstance(one, dict):
+                yield from objects(one, *called(key, one, name))
+
+
+def test_every_object_of_the_body_names_a_key_more_and_a_key_less() -> None:
+    """Criterion 1, for every form ELA knows: which key, and where."""
+    assert why(EVERYTHING) is None, "the body it starts from is known"
+    places = [name for _, name, _ in objects(EVERYTHING)]
+    assert len(places) == 18, "the ones of the free JSON are not among them"
+
+    for number, name in enumerate(places):
+        whole = copy.deepcopy(EVERYTHING)
+        list(objects(whole))[number][0]["zz_new"] = None
+        assert why(whole) == f'{UNKNOWN_FIRST}the key "zz_new" of {name}'
+        for key in list(objects(EVERYTHING))[number][0]:
+            whole = copy.deepcopy(EVERYTHING)
+            here, _, bare = list(objects(whole))[number]
+            del here[key]
+            where = bare if key == "type" else name
+            missing = f'{UNKNOWN_FIRST}{where} with no "{key}"'
+            may = key in MAY_BE_MISSING.get(name, set())
+            assert why(whole) == (None if may else missing), (name, key)
 
 
 @pytest.mark.parametrize(
@@ -333,6 +562,107 @@ def test_the_answers_of_a_tool_ela_knows(said: Any) -> None:
 )
 def test_a_beta_that_is_not_in_the_list_is_not_counted(beta: str | None, known: bool) -> None:
     assert (counted_input(body(), beta=beta, spoken=0) is not None) is known
+    assert (why(body(), beta=beta) is None) is known
+
+
+def test_the_beta_is_named_and_before_the_form() -> None:
+    """It is out of the body, and it says what whoever wrote the call asks for."""
+    whole, _ = UNKNOWN["an-image"]
+
+    assert why(whole, beta=ALL_BETAS).startswith(f'{UNKNOWN_FIRST}the type "image"')  # type: ignore[union-attr]
+    for asked in (f"{ALL_BETAS}, context-1m-2025-08-07 ,zz", "context-1m-2025-08-07"):
+        assert why(whole, beta=asked) == f'{UNKNOWN_FIRST}the beta "context-1m-2025-08-07"'
+
+
+# --------------------------------------------------------------------------------------
+# A name is somebody else's text (M14.1e)
+# --------------------------------------------------------------------------------------
+
+SEEN = "sk-hidden-7f3a"
+
+
+def places(here: Any, at_: tuple[Any, ...] = ()) -> Iterator[tuple[Any, ...]]:
+    """Every place of a body outside the free JSON of a tool: of an object, of a list, of a leaf."""
+    inside = here.items() if isinstance(here, dict) else enumerate(here)
+    for key, one in inside:
+        if key not in FREE:
+            yield (*at_, key)
+            if isinstance(one, dict | list):
+                yield from places(one, (*at_, key))
+
+
+def put(path: tuple[Any, ...], value: Any) -> dict[str, Any]:
+    return at(".".join(map(str, path)), value)
+
+
+def test_no_value_of_the_body_enters_the_reason_but_the_name_of_a_type() -> None:
+    """Criterion 3: a text of the page, of the person or of a tool, wherever it is put."""
+    seen, tried = set(), 0
+    for path in places(body()):
+        for value in (SEEN, [SEEN], {"text": SEEN}, [{"type": "text", "text": SEEN, "zz": SEEN}]):
+            said = why(put(path, value))
+            tried += 1
+            if said is not None and SEEN in said:
+                seen.add((path[-1], type(value)))
+
+    assert tried > 150
+    assert seen == {("type", str)}
+
+
+@pytest.mark.parametrize("path", ["messages.2.content.2.input", "tools.0.input_schema"])
+def test_nothing_of_the_free_json_of_a_tool_is_looked_at(path: str) -> None:
+    """Criterion 3: not its values, not its keys, not its types — and the call is counted."""
+    for free in (SEEN, [SEEN], {SEEN: {SEEN: [SEEN]}}, {"type": SEEN, SEEN: None}, None, 7):
+        whole = at(path, free)
+        assert why(whole) is None
+        whole["zz"] = 1
+        assert why(whole) == f'{UNKNOWN_FIRST}the key "zz" of the call'
+
+
+@pytest.mark.parametrize(
+    ("name", "said"),
+    [
+        ("citations", '"citations"'),
+        ("", '""'),
+        ("a\x1b[31mb", '"a\\u001b[31mb"'),
+        ("a\nb", '"a\\nb"'),
+        ("a\x7f\x9bb", '"a\\u007f\\u009bb"'),
+        ("a\u202e\u200bb", '"a\\u202e\\u200bb"'),
+        ("a\ud800", '"a\\ud800"'),
+        ('a" of ELA "b', '"a\\" of ELA \\"b"'),
+        ("a\\b", '"a\\\\b"'),
+        ("città", '"citt\\u00e0"'),
+        ("k" * 64, f'"{"k" * 64}"'),
+        ("k" * 65, f'"{"k" * 64}" (the first 64 of its 65 characters)'),
+        ("k" * 100_000, f'"{"k" * 64}" (the first 64 of its 100000 characters)'),
+    ],
+    ids=[
+        "a-word",
+        "empty",
+        "an-escape",
+        "a-new-line",
+        "del-and-c1",
+        "another-direction",
+        "a-lone-surrogate",
+        "its-own-quotes",
+        "a-backslash",
+        "an-accent",
+        "sixty-four",
+        "sixty-five",
+        "a-hundred-thousand",
+    ],
+)
+def test_a_name_is_written_harmless_where_it_is_born(name: str, said: str) -> None:
+    """As JSON writes it in ASCII: no character of it commands a terminal, begins a line or is lost
+    with the whole reason (``result.not_text``); and one that is cut says so."""
+    whole = body()
+    whole["messages"][2]["content"][1][name] = None
+    typed = at("messages.2.content.1.type", name)
+
+    assert why(whole) == f'{UNKNOWN_FIRST}the key {said} of a "text" block'
+    assert why(typed) == f"{UNKNOWN_FIRST}the type {said} of a block in a message"
+    if name and "\n" not in name:  # the header is one line, and an empty name is no name
+        assert why(body(), beta=name) == f"{UNKNOWN_FIRST}the beta {said}"
 
 
 # --------------------------------------------------------------------------------------
@@ -361,6 +691,32 @@ def test_a_call_has_its_counted_amount_and_the_one_of_the_window(model: str) -> 
     assert both.counted.input_tokens == tokens
     assert both.counted.amount == worst_cost(MODELS[model], input_tokens=tokens, output_tokens=4096)
     assert both.counted.amount < both.window.amount / 20
+    assert both.uncounted is None
+
+
+LONG = body(messages=[{"role": "user", "content": "x" * 1_200_000}])
+
+
+@pytest.mark.parametrize("output", [1, 8_192, 2_000_000])
+@pytest.mark.parametrize("measured", [None, COUNTED_SINCE, COUNTED_SINCE - timedelta(days=1)])
+@pytest.mark.parametrize("beta", [None, ALL_BETAS, "zz"], ids=["none", "all", "another"])
+def test_there_is_a_reason_if_and_only_if_the_two_amounts_are_the_same(
+    output: int, measured: date | None, beta: str | None
+) -> None:
+    """**What holds the default of** ``uncounted`` (M14.1e): a call weighed on the window whose
+    weigher says nothing is a silence, and a reason on a counted one is a false diagnosis."""
+    model = replace(MODELS[HAIKU_5_5], measured_on=measured)
+    known = [body(), EVERYTHING, build_payload(request(), model, 4096)]
+    counted = 0
+    for whole in (*known, LONG, None, [], *(one for one, _ in UNKNOWN.values())):
+        for spoken in (None, 0, 5_000):
+            both = weigh(model, whole, output_tokens=output, beta=beta, spoken=spoken)
+            assert (both.uncounted is not None) == (both.counted == both.window), whole
+            assert both.uncounted != ""
+            counted += both.uncounted is None
+
+    may = measured == COUNTED_SINCE and beta != "zz" and output != 2_000_000
+    assert (counted > 0) is may, "the two sides of it were both tried"
 
 
 @pytest.mark.parametrize(
@@ -390,12 +746,35 @@ def test_the_tier_of_haiku_is_chosen_on_that_input() -> None:
     assert long_.amount == (long_.input_tokens * Decimal("0.50") + 8192 * Decimal("2.50")) / 10**6
 
 
-def test_a_body_longer_than_the_window_is_the_window() -> None:
-    long_ = body(messages=[{"role": "user", "content": "x" * 1_200_000}])
-
-    both = weigh(MODELS[HAIKU_5_5], long_, output_tokens=8192, spoken=0)
+def test_a_body_longer_than_the_window_is_the_window_and_says_the_two_numbers() -> None:
+    """It is **not** a form ELA does not know: it was counted, and the count does not fit."""
+    both = weigh(MODELS[HAIKU_5_5], LONG, output_tokens=8192, spoken=0)
 
     assert both.counted == both.window
+    assert both.uncounted == (
+        f"it is counted at {longest_bytes(LONG) + 1024} input tokens, and the window leaves 991808"
+    )
+
+
+def test_a_call_counted_as_much_as_the_window_leaves_is_the_window() -> None:
+    """The boundary, on both sides: one token less is counted."""
+    size = longest_bytes(body()) + MARGIN_TOKENS
+    exactly, one_less = (
+        weigh(
+            replace(MODELS[HAIKU_5_5], context_window=room + 8192),
+            body(),
+            output_tokens=8192,
+            spoken=0,
+        )
+        for room in (size, size + 1)
+    )
+
+    assert exactly.uncounted == (
+        f"it is counted at {size} input tokens, and the window leaves {size}"
+    )
+    assert exactly.counted == exactly.window
+    assert one_less.uncounted is None and one_less.counted.input_tokens == size
+    assert one_less.window.input_tokens == size + 1
 
 
 def test_a_max_tokens_over_the_window_is_weighed_and_raises_nothing() -> None:
@@ -415,7 +794,26 @@ def test_a_model_nobody_measured_since_the_day_of_the_count_is_the_window(
 
     both = weigh(model, payload, output_tokens=4096)
 
-    assert both == WorstCases(the_window(SONNET_5_6, 4096), the_window(SONNET_5_6, 4096))
+    window = the_window(SONNET_5_6, 4096)
+    said = "ELA has no measure of claude-sonnet-5-6 since 2026-12-27"
+    assert both == WorstCases(counted=window, window=window, uncounted=said)
+
+
+def test_one_case_is_named_the_first_that_holds() -> None:
+    """The order is a decision (M14.1e): the model, the beta, the form, the length. Everything at
+    once, and then one less at a time."""
+    never = replace(MODELS[HAIKU_5_5], measured_on=None)
+    strange = {**LONG, "zz": 1}
+
+    def said(model: Model, whole: Any, beta: str | None) -> str:
+        found = weigh(model, whole, output_tokens=8192, beta=beta, spoken=0).uncounted
+        assert found is not None
+        return found
+
+    assert said(never, strange, "zz").startswith("ELA has no measure of claude-haiku-5-5")
+    assert said(MODELS[HAIKU_5_5], strange, "zz") == f'{UNKNOWN_FIRST}the beta "zz"'
+    assert said(MODELS[HAIKU_5_5], strange, None) == f'{UNKNOWN_FIRST}the key "zz" of the call'
+    assert said(MODELS[HAIKU_5_5], LONG, None).startswith("it is counted at ")
 
 
 def test_the_day_of_the_count_itself_is_measured() -> None:
@@ -458,3 +856,4 @@ async def test_the_body_as_it_arrived_and_what_the_session_wrote_are_in_the_weig
 
     assert known.counted.input_tokens == len(arrived) + 1024 + 90
     assert unknown.counted == unknown.window == the_window(HAIKU_5_5, 8192)
+    assert (known.uncounted, unknown.uncounted) == (None, f'{UNKNOWN_FIRST}the beta "x"')

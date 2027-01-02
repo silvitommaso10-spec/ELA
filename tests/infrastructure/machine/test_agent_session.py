@@ -397,7 +397,7 @@ async def _events(model: str, contents: list[dict[str, Any]], stop: str) -> Asyn
                 {"type": "signature_delta", "signature": content["signature"]},
             ]
         else:
-            block = {"type": "text", "text": ""}
+            block = dict(content, text="")
             deltas = [{"type": "text_delta", "text": content["text"]}]
         where = {"index": index}
         yield event(
