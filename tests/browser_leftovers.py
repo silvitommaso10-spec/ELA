@@ -49,6 +49,7 @@ import signal
 import subprocess
 import tempfile
 import time
+from collections.abc import Collection
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -164,16 +165,19 @@ def started(*, children: bool = False) -> list[tuple[int, str]]:
     return [(pid, one.name) for pid, one in _below(_seen("-A"), children=children)]
 
 
-async def remained() -> list[tuple[int, str]]:
-    """**What is left to the test after**: the photograph, and who is ending in it let end.
+async def remained(*, apart_from: Collection[int] = ()) -> list[tuple[int, str]]:
+    """**What is left to the test after**: the photograph, and who is ending in it let end —
+    ``apart_from`` the pids that were there before, for who asks what it left itself.
 
-    Nobody is left out by a name, and who runs is told at once. Three are not told yet, and are
-    asked for by their pid, a look at a time: who is **ending**, or has ended; a ``ps`` of somebody
-    else's, which is as often seen alive as ending; and who has **the name of its parent**, which
-    is what a child is called between its birth and its ``exec``. At the next look each is what it
-    is: gone, or ending still, or alive — and then it is told, unless it is a ``ps``. Who is there
-    when :data:`tests.awaited.CEILING` is over has not ended: it is told, with the name it had while
-    it was alive, or the first.
+    Nobody is left out by a name. Three are not told yet, and are asked for by their pid, a look at
+    a time: who is **ending**, or has ended; a ``ps`` of somebody else's, which is as often seen
+    alive as ending; and who has **the name of its parent**, which is what a child is called between
+    its birth and its ``exec``. At the next look each is what it is: gone, or ending still, or alive
+    — and then it is told, unless it is a ``ps``. Who is there when :data:`tests.awaited.CEILING` is
+    over has not ended: it is told, with the name it had while it was alive, or the first.
+
+    **Somebody alive is the answer, and ends the wait**, and everybody is told with it: a list of
+    twenty seconds ago is not who is there when the guard names it and kills it.
 
     **Between two looks the loop turns**: a ``ps`` of the loop's own, whose pipe is full, ends only
     if it does; and on Linux it is the loop that collects its children (M9.14)."""
@@ -181,13 +185,15 @@ async def remained() -> list[tuple[int, str]]:
     told: list[tuple[int, str]] = []
     doubtful: dict[int, str] = {}
     for pid, one in _below(table):
+        if pid in apart_from:
+            continue
         if one.ending or one.name in ("ps", table[one.parent].name):
             doubtful[pid] = one.name
         else:
             told.append((pid, one.name))
     loop = asyncio.get_running_loop()
     over = loop.time() + CEILING
-    while doubtful and loop.time() < over:
+    while doubtful and not told and loop.time() < over:
         await asyncio.sleep(LOOK_SECONDS)
         table = _seen("-p", ",".join(map(str, (os.getpid(), *doubtful))))
         for pid in list(doubtful):

@@ -37,8 +37,10 @@ from tests.browser_leftovers import (
     sweep,
 )
 from tests.prepared_ps import (
+    A_PS,
     CHILD,
     GRANDCHILD,
+    THAT_IS_ENDING,
     WORKER,
     at_the_ceiling,
     prepared,
@@ -200,7 +202,7 @@ NOT_YET_LEFT: dict[str, State] = {
     "in parentheses: it was ending when it was asked who it was": ("S", "(bash)"),
     "ended, as macOS says it": ("Z", "<defunct>"),
     "ended, as Linux says it": ("Z", "ps <defunct>"),
-    "a ps of somebody else's": ("R", "ps"),
+    "a ps of somebody else's": ("R", A_PS),
     "not born yet: it has the name of its parent": ("S", WORKER),
 }
 
@@ -227,10 +229,10 @@ async def test_who_is_gone_at_the_next_look_was_ending_and_is_not_left(
         pytest.param(("S", "(bash)"), ("S", "(bash)"), "(bash)", id="it does not end"),
         pytest.param(("Z", "<defunct>"), ("Z", "<defunct>"), "<defunct>", id="nobody collects it"),
         pytest.param(("Z", "ps <defunct>"), ("Z", "ps <defunct>"), "ps <defunct>", id="on Linux"),
-        pytest.param(("R", "ps"), ("S", "ps"), "ps", id="a ps that stays"),
-        pytest.param(("R", "ps"), ("Z", "<defunct>"), "ps", id="a ps that ended, uncollected"),
-        pytest.param(("S", WORKER), ("S", "ps"), "ps", id="born a ps, and it stays"),
-        pytest.param(("S", WORKER), ("S", "(ps)"), WORKER, id="born, and it does not end"),
+        pytest.param(("R", A_PS), ("S", A_PS), A_PS, id="a ps that stays"),
+        pytest.param(("R", A_PS), ("Z", "<defunct>"), A_PS, id="a ps that ended, uncollected"),
+        pytest.param(("S", WORKER), ("S", A_PS), A_PS, id="born a ps, and it stays"),
+        pytest.param(("S", WORKER), ("S", THAT_IS_ENDING), WORKER, id="born, and it does not end"),
     ],
 )
 async def test_who_is_there_at_the_ceiling_is_left_and_is_named(
@@ -273,9 +275,45 @@ async def test_who_had_the_name_of_its_parent_is_what_it_is_at_the_next_look(
 async def test_who_runs_under_a_parent_that_is_ending_is_left(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
-    prepared(monkeypatch, tmp_path, [child(("S", "(sh)")), (GRANDCHILD, CHILD, "S", "sleep")], [])
+    there = [child(("S", "(sh)")), (GRANDCHILD, CHILD, "S", "sleep")]
+    ps = prepared(monkeypatch, tmp_path, there, [])
 
-    assert await remained() == [(GRANDCHILD, "sleep")]
+    assert await remained() == [(GRANDCHILD, "sleep"), (CHILD, "(sh)")]
+    assert len(ps.asked()) == 1
+
+
+async def test_somebody_alive_is_the_answer_and_ends_the_wait(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    """Beside one that nobody collects, which would be waited for until the ceiling: a list of
+    twenty seconds ago would be named and killed, and who the live one had launched meanwhile left,
+    and told to nobody. So everybody is told at once — at the first look, or at the one that says
+    that somebody is alive."""
+    ended = (GRANDCHILD, os.getpid(), "Z", "<defunct>")
+    ps = prepared(monkeypatch, tmp_path, [child(("S", "node")), ended])
+    with pytest.raises(StopIteration) as answered:
+        remained().send(None)
+    assert answered.value.value == [(CHILD, "node"), (GRANDCHILD, "<defunct>")]
+    assert len(ps.asked()) == 1
+
+    ps = prepared(monkeypatch, tmp_path, [child(("S", WORKER)), ended])
+    assert await remained() == [(CHILD, WORKER), (GRANDCHILD, "<defunct>")]
+    assert len(ps.asked()) == 2
+
+
+async def test_who_was_there_before_is_not_told_nor_waited_for(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    """Who asks for what **it** left says who was there: a live one does not end the wait for a
+    ``ps`` of somebody else's, and one nobody collects is not waited for."""
+    there = [child(("S", "node")), (GRANDCHILD, os.getpid(), "S", THAT_IS_ENDING)]
+    ps = prepared(monkeypatch, tmp_path, there, there[:1])
+    assert await remained(apart_from={CHILD}) == []
+    assert len(ps.asked()) == 2
+
+    ps = prepared(monkeypatch, tmp_path, [child(("Z", "<defunct>"))])
+    assert await remained(apart_from={CHILD}) == []
+    assert len(ps.asked()) == 1
 
 
 NO_ANSWER = {

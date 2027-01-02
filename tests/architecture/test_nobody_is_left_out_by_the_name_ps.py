@@ -6,16 +6,20 @@ the one of its parent before its ``exec`` —, and was «a process of a test»; 
 name ends in «ps», left for good, was told to nobody. Who asks knows the **pid** of the ``ps`` it
 launched, and ``tests/browser_leftovers.py`` is the one place that asks.
 
-**What is red**: a text put beside «ps», «(ps)» or «/bin/ps» — ``==``, ``!=``, ``in``, ``not in``,
-``startswith``, ``endswith``, a ``case``, a set taken away from another, a ``remove`` —, written
-there or through the name of a constant. **The comparison alone, whoever read the table**: a filter
-cut in two, one function that reads and another that compares, is one filter, and so is one on what
-``started()`` gave.
+**What is red**, in any function, and whatever it reads — so a filter cut in two, one function that
+reads and another that compares, is one, and so is one on what ``started()`` gave:
 
-**Who may, and why, is in** :data:`MAY`, by function; **one that compares no more is red too**.
+* **the text «ps», or «(ps)», written at all**, in a comparison, a set, a dictionary, a default, a
+  ``case``, an argument: the two things it may be are the program of a command, ``("ps", "-A")``,
+  and the last step of a path, ``folder / "ps"``;
+* «/bin/ps», or a constant that holds one of the three, **in a comparison**: ``==``, ``in``,
+  ``startswith`` and their like, a set taken away from another. Written elsewhere it is a launch.
+
+**Who may, and why, is in** :data:`MAY`, by function; **one that has no more need is red too**.
 
 **What it does not see**: a filter by pid; one on the parentheses, or on ``<defunct>``; a regular
-expression; a name put together from pieces, as the ones of this file are.
+expression; a filter inside a command of the shell; a constant that holds the path, handed to a
+function that compares; a name put together from pieces, as the ones of this file are.
 
 It is a rule on ``tests/``, as M9.12's and M9.13's, and not one of the numbered ones of
 ``rules.py``.
@@ -25,7 +29,7 @@ from __future__ import annotations
 
 import ast
 import textwrap
-from collections.abc import Iterator
+from collections.abc import Collection, Iterator, Mapping
 from pathlib import Path
 from typing import Final
 
@@ -38,96 +42,123 @@ tracer, and in 2.4 without (M9.14), and the measure learns nothing.
 
 TESTS: Final = Path(__file__).parents[1]
 CALLED: Final = "p" + "s"
-NAMES: Final = frozenset({CALLED, f"({CALLED})", f"/bin/{CALLED}"})
+NAMES: Final = frozenset({CALLED, f"({CALLED})"})
+PATH: Final = f"/bin/{CALLED}"
 """The three, written so that this file does not say them of itself."""
-MAY: Final = {
+
+Where = tuple[str, str]
+"""A module, and a function of it: the outermost, or the class and the method; ``""`` is the top."""
+MAY: Final[Mapping[Where, str]] = {
     ("browser_leftovers.py", "remained"): (
         "a live one of somebody else's is let end, and told if it does not: nobody is left out"
     ),
+    ("prepared_ps.py", ""): "the names of the processes in the tables a test writes",
     ("test_launch_log.py", "test_a_fault_of_the_instrument_is_not_seen"): (
         "it is the name of a case of the test, and not of a process"
     ),
 }
-"""Who compares a text with one of them: the module, the function, and why nobody is left out."""
-
+"""Who says one of them all the same, and why nobody is left out."""
 ASKS: Final = frozenset({"startswith", "endswith", "remove", "discard", "difference"})
-COLLECTIONS: Final = frozenset({"set", "frozenset", "tuple", "list"})
 DEFINED: Final = (ast.FunctionDef, ast.AsyncFunctionDef)
 
 
-def says(node: ast.expr, known: frozenset[str]) -> bool:
-    """Whether ``node`` is one of the names, a collection that holds one, or a name given to
-    either."""
+def is_a_command(node: ast.AST) -> bool:
+    """``["/bin/…", "-A", …]``: what follows the program is an option."""
+    return (
+        isinstance(node, ast.List | ast.Tuple)
+        and len(node.elts) > 1
+        and isinstance(node.elts[1], ast.Constant)
+        and str(node.elts[1].value).startswith("-")
+    )
+
+
+def is_written(node: ast.AST, above: ast.AST) -> bool:
+    """One of the two names, where ``above`` makes neither a program nor a path of it."""
+    if not (isinstance(node, ast.Constant) and node.value in NAMES):
+        return False
+    if isinstance(above, ast.BinOp) and isinstance(above.op, ast.Div):
+        return above.left is node
+    return not (is_a_command(above) and above.elts[0] is node)  # type: ignore[attr-defined]
+
+
+def says(node: ast.AST, known: Collection[str]) -> bool:
+    """Whether the path, or a constant that holds one of the three, is anywhere in ``node``, but
+    for a whole command: ``argv == ["/bin/…", "-A"]`` compares no name."""
+    if is_a_command(node):
+        return False
     if isinstance(node, ast.Constant):
-        return node.value in NAMES
-    if isinstance(node, ast.Tuple | ast.List | ast.Set):
-        return any(says(one, known) for one in node.elts)
-    if isinstance(node, ast.Call) and isinstance(node.func, ast.Name):
-        return node.func.id in COLLECTIONS and any(says(one, known) for one in node.args)
-    if isinstance(node, ast.Name):
-        return node.id in known
-    return isinstance(node, ast.Attribute) and node.attr in known
-
-
-def given_to(body: list[ast.AST]) -> frozenset[str]:
-    """The names that an assignment of ``body`` gives to one of them."""
-    found: set[str] = set()
-    for one in body:
-        if isinstance(one, ast.Assign) and says(one.value, frozenset()):
-            found |= {target.id for target in one.targets if isinstance(target, ast.Name)}
-        elif isinstance(one, ast.AnnAssign) and one.value and says(one.value, frozenset()):
-            found |= {one.target.id} if isinstance(one.target, ast.Name) else set()
-    return frozenset(found)
-
-
-def compares(node: ast.AST, known: frozenset[str]) -> bool:
-    if isinstance(node, ast.Compare):
-        sides = [node.left, *node.comparators]
-        of_a_list = any(isinstance(one, ast.In | ast.NotIn) for one in node.ops)
-        # A whole command beside a whole command is no name: ``argv == ["/bin/…", "-A"]``.
-        return any(
-            says(one, known) and (of_a_list or not isinstance(one, ast.List | ast.Tuple))
-            for one in sides
+        return node.value == PATH
+    if isinstance(node, ast.Name | ast.Attribute):
+        return (node.id if isinstance(node, ast.Name) else node.attr) in known or (
+            isinstance(node, ast.Attribute) and says(node.value, known)
         )
-    if isinstance(node, ast.Call) and isinstance(node.func, ast.Attribute):
-        return node.func.attr in ASKS and any(says(one, known) for one in node.args)
-    if isinstance(node, ast.BinOp) and isinstance(node.op, ast.Sub):
-        return says(node.right, known)
-    return isinstance(node, ast.MatchValue) and says(node.value, known)
+    return any(says(one, known) for one in ast.iter_child_nodes(node))
 
 
-def compared(tree: ast.Module, known: frozenset[str]) -> Iterator[tuple[str, int]]:
-    """Every comparison of ``tree`` with one of them: the function it is in — the outermost, or
-    the class and the method —, and its line."""
-    known |= given_to(list(ast.walk(tree)))
+def compares(node: ast.AST, known: Collection[str]) -> bool:
+    beside: list[ast.expr] = []
+    if isinstance(node, ast.Compare):
+        beside = [node.left, *node.comparators]
+    elif isinstance(node, ast.Call) and isinstance(node.func, ast.Attribute):
+        beside = node.args if node.func.attr in ASKS else []
+    elif isinstance(node, ast.BinOp) and isinstance(node.op, ast.Sub):
+        beside = [node.right]
+    elif (
+        isinstance(node, ast.AugAssign)
+        and isinstance(node.op, ast.Sub)
+        or isinstance(node, ast.MatchValue)
+    ):
+        beside = [node.value]
+    return any(says(one, known) for one in beside)
 
-    def inside(node: ast.AST, where: str) -> Iterator[tuple[str, int]]:
+
+def constants(body: list[ast.stmt]) -> Iterator[str]:
+    """The names ``body`` gives to one of the three."""
+    for one in body:
+        if isinstance(one, ast.Assign | ast.AnnAssign) and isinstance(one.value, ast.Constant):
+            targets = one.targets if isinstance(one, ast.Assign) else [one.target]
+            if one.value.value in {*NAMES, PATH}:
+                yield from (target.id for target in targets if isinstance(target, ast.Name))
+
+
+def walked(tree: ast.Module) -> Iterator[tuple[str, ast.AST, ast.AST]]:
+    """Everything of ``tree``: the function it is in, itself, and what is right above it."""
+
+    def inside(node: ast.AST, where: str) -> Iterator[tuple[str, ast.AST, ast.AST]]:
         for one in ast.iter_child_nodes(node):
             name = where
             if isinstance(one, ast.ClassDef):
                 name = f"{where}{one.name}."
             elif isinstance(one, DEFINED) and (not where or where.endswith(".")):
                 name = f"{where}{one.name}"
-            if compares(one, known):
-                yield name, getattr(one, "lineno", 0)
+            yield name.removesuffix("."), one, node
             yield from inside(one, name)
 
-    yield from inside(tree, "")
+    return inside(tree, "")
 
 
-def every(root: Path) -> dict[tuple[str, str], list[int]]:
-    """Under ``root``: the module and the function of every comparison, with its lines. A constant
-    at the top of a module is known in all of them: it may be imported."""
+def every(root: Path) -> dict[Where, set[int]]:
+    """Under ``root``: every function that says one of them, with its lines. A constant at the top
+    of a module is known in all of them: it may be imported."""
     trees = {
         path.relative_to(root).as_posix(): ast.parse(path.read_text(encoding="utf-8"))
         for path in sorted(root.rglob("*.py"))
     }
-    known = frozenset().union(*(given_to(list(tree.body)) for tree in trees.values()))
-    found: dict[tuple[str, str], list[int]] = {}
+    known = {name for tree in trees.values() for name in constants(tree.body)}
+    found: dict[Where, set[int]] = {}
     for path, tree in trees.items():
-        for function, line in compared(tree, known):
-            found.setdefault((path, function), []).append(line)
+        for function, one, above in walked(tree):
+            if is_written(one, above) or compares(one, known):
+                found.setdefault((path, function), set()).add(one.lineno)  # type: ignore[attr-defined]
     return found
+
+
+def judged(
+    found: Mapping[Where, set[int]], may: Collection[Where]
+) -> tuple[dict[Where, set[int]], set[Where]]:
+    """The second filters, and the exemptions that exempt nobody any more."""
+    second = {where: lines for where, lines in found.items() if where not in may}
+    return second, {*may} - set(found)
 
 
 READS = """
@@ -152,40 +183,43 @@ RED = {
     """,
     "one that is ending": "def f():\n    return [n for p, n in started() if n != '(@)']",
     "the two of them": "def f():\n    return [n for p, n in started() if n not in ('@', '(@)')]",
-    "by its path": "def f():\n    return [p for p, line in rows if line.startswith('/bin/@')]",
-    "one of more endings": "def f():\n    return [n for n in names if not n.endswith(('@', 'sh'))]",
-    "by an equal, and a pass": """
-        def f():
-            for pid, name in started():
-                if "@" == name:
-                    continue
-    """,
+    "one of more endings": "def f():\n    return [n for n in all if not n.endswith(('@', 'sh'))]",
     "a case": """
         def f():
             match name:
                 case "@":
                     return None
     """,
-    "a set taken away": "def f():\n    return set(shell.descendants()) - {'@'}",
-    "a set taken away, by its name": "def f():\n    return names.difference({'@'})",
-    "one taken out": "def f():\n    names.remove('@')",
-    "a constant of the module": "ITSELF: Final = '@'\ndef f():\n    return name != ITSELF",
-    "a set of the module": """
-        NOT_OURS = frozenset({"@", "sh"})
+    "a dictionary with its reasons": """
         def f():
-            return [n for p, n in started() if n not in NOT_OURS]
+            skipped = {"@": "it is who asks"}
+            return [n for p, n in started() if n not in skipped]
     """,
-    "a name of the function": "def f():\n    its = '@'\n    return [n for n in names if n != its]",
+    "two sets put together": "def f():\n    return set(shell.descendants()) - ({'sh'} | {'@'})",
+    "a set taken away in its place": "def f():\n    names -= {'@'}",
+    "one of two names at once": "def f():\n    a, b = '@', 'sh'\n    return n not in (a, b)",
+    "one at a time": "def f():\n    for its in ('@', 'sh'):\n        names.remove(its)",
+    "a default": "def f(its='@'):\n    return [n for n in names if n != its]",
+    "an argument": "def f():\n    return [n for n in names if operator.ne(n, '@')]",
+    "by its path": "def f():\n    return [p for p, line in rows if line.startswith('/bin/@')]",
+    "by the name of its path": "def f():\n    return n != Path('/bin/@').name",
+    "by a constant that holds the path": """
+        WHO: Final = "/bin/@"
+        def f():
+            return [n for p, n in started() if n != Path(WHO).name]
+    """,
+    "a set of the paths": "def f():\n    return set(names) - {'/bin/@', '/bin/sh'}",
 }
 GREEN = {
-    "a command, whole": "def f():\n    return argv == ['/bin/@', '-A'] or argv[:1] == ('/bin/@',)",
+    "a command, whole": "def f():\n    return argv == ['/bin/@', '-A'] or argv == ('@', '-axo')",
     "the launch of one": "def f():\n    return subprocess.run(['/bin/@', '-p', str(pid)])",
+    "one of the test's, in its folder": "def f():\n    return folder / '@'",
     "another name": "def f():\n    return [n for p, n in started() if n != 'pstree']",
     "by its pid": "def f():\n    return [p for p, n in started() if p != asking.pid]",
 }
 
 
-def suite(root: Path, **sources: str) -> dict[tuple[str, str], list[int]]:
+def suite(root: Path, **sources: str) -> dict[Where, set[int]]:
     for name, source in sources.items():
         text = textwrap.dedent(source).replace("@", CALLED)
         (root / f"{name}.py").write_text(text, encoding="utf-8")
@@ -193,32 +227,48 @@ def suite(root: Path, **sources: str) -> dict[tuple[str, str], list[int]]:
 
 
 @pytest.mark.parametrize("source", [pytest.param(one, id=name) for name, one in RED.items()])
-def test_a_second_filter_is_red_where_it_compares(tmp_path: Path, source: str) -> None:
+def test_a_second_filter_is_red_in_its_function(tmp_path: Path, source: str) -> None:
     found = suite(tmp_path, test_a=READS + textwrap.dedent(source))
 
     assert list(found) == [("test_a.py", "f")]
 
 
 @pytest.mark.parametrize("source", [pytest.param(one, id=name) for name, one in GREEN.items()])
-def test_what_compares_no_name_of_a_process_is_not(tmp_path: Path, source: str) -> None:
+def test_what_names_no_process_is_not(tmp_path: Path, source: str) -> None:
     assert suite(tmp_path, test_a=READS + textwrap.dedent(source)) == {}
 
 
-def test_a_constant_is_known_where_it_is_imported(tmp_path: Path) -> None:
+def test_a_constant_is_red_where_it_is_written_and_where_it_is_compared(tmp_path: Path) -> None:
+    """In the module that imports it too, by its name or after the one of the module."""
     found = suite(
         tmp_path,
-        names="ITSELF = '@'\n",
-        test_a="from names import ITSELF\ndef f():\n    return [n for n in all if n != ITSELF]\n",
-        test_b="import names\nclass A:\n    def f(self):\n        return n != names.ITSELF\n",
+        names="ITS_NAME = '@'\n",
+        test_a="from names import ITS_NAME\ndef f():\n    return [n for n in a if n != ITS_NAME]\n",
+        test_b="import names\nclass A:\n    def f(self):\n        return n != names.ITS_NAME\n",
     )
 
-    assert found == {("test_a.py", "f"): [3], ("test_b.py", "A.f"): [4]}
+    assert found == {
+        ("names.py", ""): {1},
+        ("test_a.py", "f"): {3},
+        ("test_b.py", "A.f"): {4},
+    }
+
+
+def test_an_exemption_is_of_one_function_and_says_when_it_is_of_no_use(tmp_path: Path) -> None:
+    found = suite(
+        tmp_path,
+        test_a="def f():\n    return n == '@'\ndef g():\n    return n == '@'\n",
+        test_b="def f():\n    return asking.pid\n",
+    )
+
+    second, of_no_use = judged(found, {("test_a.py", "f"), ("test_b.py", "f")})
+
+    assert second == {("test_a.py", "g"): {4}}, "beside one that may"
+    assert of_no_use == {("test_b.py", "f")}
 
 
 def test_nobody_is_left_out_by_that_name() -> None:
-    """Both ways: a second filter, and an exemption nobody needs any more."""
-    found = every(TESTS)
+    second, of_no_use = judged(every(TESTS), MAY)
 
-    second = {where: lines for where, lines in found.items() if where not in MAY}
     assert second == {}, "a process is left out by its pid, by who launched it: see this module"
-    assert set(MAY) - set(found) == set(), "these compare no more: take them off the list"
+    assert of_no_use == set(), "these say it no more: take them off the list"

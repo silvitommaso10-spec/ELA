@@ -41,7 +41,15 @@ from tests import browser_leftovers, machines
 from tests.awaited import CEILING, lasts
 from tests.browser_leftovers import collected, running, scratch
 from tests.infrastructure.machine import test_browser as shell
-from tests.prepared_ps import CHILD, GRANDCHILD, WORKER, at_the_ceiling, prepared
+from tests.prepared_ps import (
+    A_PS,
+    CHILD,
+    GRANDCHILD,
+    THAT_IS_ENDING,
+    WORKER,
+    at_the_ceiling,
+    prepared,
+)
 
 
 @pytest.fixture
@@ -176,7 +184,7 @@ async def test_who_is_ending_before_a_test_is_let_end_and_not_named(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
     """The red of 2027-01-02, as the guard said it: «88432 ((ps)): (gone)»."""
-    prepared(monkeypatch, tmp_path, [(CHILD, os.getpid(), "S", "(ps)")], [])
+    prepared(monkeypatch, tmp_path, [(CHILD, os.getpid(), "S", THAT_IS_ENDING)], [])
 
     assert await shell.found_before(tmp_path, "tests/x.py::test_the_one_before") == ""
 
@@ -210,7 +218,9 @@ def test_a_child_that_ended_and_nobody_collected_is_there_when_a_product_returns
 
 
 @machines.needs(machines.POSIX, why="a ps of the test's is a script of its shell")
-@pytest.mark.parametrize("name", ["(ps)", "<defunct>", "ps <defunct>", "ps", WORKER, "sleep"])
+@pytest.mark.parametrize(
+    "name", [THAT_IS_ENDING, "<defunct>", "ps <defunct>", A_PS, WORKER, "sleep"]
+)
 def test_what_a_test_of_a_product_asks_is_who_is_there_now(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path, name: str
 ) -> None:

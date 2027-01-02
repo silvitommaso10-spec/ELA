@@ -367,7 +367,7 @@ async def test_two_processes_at_once_lose_nothing(tmp_path: Path) -> None:
     begins, and be red for it."""
     before = {pid for pid, _ in started()}
     _raced(tmp_path, MOST)
-    assert [one for one in await remained() if one[0] not in before] == []
+    assert await remained(apart_from=before) == []
 
 
 @pytest.mark.parametrize(

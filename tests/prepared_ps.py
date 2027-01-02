@@ -20,7 +20,17 @@ import pytest
 from tests import browser_leftovers
 from tests.awaited import CEILING, clock_in_hand, first
 
-__all__ = ["CHILD", "GRANDCHILD", "WORKER", "Prepared", "at_the_ceiling", "prepared", "program"]
+__all__ = [
+    "A_PS",
+    "CHILD",
+    "GRANDCHILD",
+    "THAT_IS_ENDING",
+    "WORKER",
+    "Prepared",
+    "at_the_ceiling",
+    "prepared",
+    "program",
+]
 
 NOBODY: Final = 2**22
 """Above every pid of macOS and of Linux: a row of these is never somebody's process, whatever the
@@ -29,6 +39,10 @@ CHILD: Final = NOBODY + 1
 GRANDCHILD: Final = NOBODY + 2
 WORKER: Final = "worker"
 """The name of this process in the tables of a test."""
+A_PS: Final = "ps"
+"""The name of a ``ps`` in them, and of one that is ending, as a Mac says it. **Written here alone**
+(``tests/architecture/test_nobody_is_left_out_by_the_name_ps.py``)."""
+THAT_IS_ENDING: Final = "(ps)"
 
 Row = tuple[int, int, str, str]
 """A process: its pid, the one of its parent, its state, its name."""
