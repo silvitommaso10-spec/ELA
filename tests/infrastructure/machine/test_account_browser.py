@@ -33,7 +33,6 @@ from pathlib import Path
 import pytest
 from playwright.async_api import async_playwright
 
-from ela.composition.root import BROWSER_CLOSE_GRACE_SECONDS as CLOSING
 from ela.infrastructure.machine.account import (
     LAUNCH_ARGUMENTS,
     WINDOW_ARGUMENTS,
@@ -105,10 +104,15 @@ def profile(nothing_left_behind: None, the_browser_of_the_profile: None) -> Path
 
 
 def chrome(
-    profile: Path, stopping: asyncio.Event | None = None, **options: object
+    profile: Path,
+    stopping: asyncio.Event | None = None,
+    *,
+    closing: float = WITH_A_BROWSER,
+    **options: object,
 ) -> AccountChrome:
     """The real browser of the profile — built only in a test that took the fixture of
-    :func:`profile`: outside one this raises, on every system."""
+    :func:`profile`: outside one this raises, on every system. A healthy closing of it may take
+    what it takes: its limit is the ceiling of a real browser (M9.13)."""
     profile_browser.built_through_the_fixture()
     return AccountChrome(
         asyncio.Event() if stopping is None else stopping,
@@ -117,7 +121,7 @@ def chrome(
         system=SYSTEM,
         profile=profile,
         shown=options.pop("shown", lambda: False),  # type: ignore[arg-type]
-        closing=options.pop("closing", CLOSING),  # type: ignore[arg-type]
+        closing=closing,
         **options,  # type: ignore[arg-type]
     )
 

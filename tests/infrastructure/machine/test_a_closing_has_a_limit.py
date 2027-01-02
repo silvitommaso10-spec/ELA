@@ -25,8 +25,11 @@ without an answer a call in flight on a session of the browser when the browser 
 * the announced file taken away even when the closing of the door does not end;
 * the worst case after the «ferma», against the formula written from the constants (answer 107).
 
-The limit is the test's own, short (:data:`LIMIT`): the composition gives ELA's,
-``BROWSER_CLOSE_GRACE_SECONDS``.
+**The limit these tests give their browsers is the ceiling of a real browser**, and who wants it to
+go by moves the clock (M9.13): a healthy closing may take what it takes. Until 2027-01-02 it was two
+seconds, and the macOS runner took longer over a closing that nobody had stopped. One test has a
+limit of its own that goes by for real, the one of the formula (:func:`made_short`). The composition
+gives ELA's, ``BROWSER_CLOSE_GRACE_SECONDS``.
 """
 
 from __future__ import annotations
@@ -58,9 +61,10 @@ from ela.testing.fakes import FakeIdGenerator, FakeStop, FakeTaskPages
 from ela.tools.account import AccountReadTool
 from ela.tools.browser import FAILED, STOPPED, TIMEOUT, BrowserReadTool
 from ela.tools.browser_files import AccountDownloadTool, BrowserDownloadTool
-from tests.awaited import WITH_A_BROWSER, clock_in_hand, lasts
+from tests.awaited import CEILING, WITH_A_BROWSER, clock_in_hand, lasts, turns
 from tests.browser_leftovers import running
 from tests.infrastructure.machine import test_account_browser as account
+from tests.infrastructure.machine import test_browser as shell
 from tests.infrastructure.machine import test_the_boundary as bounds
 from tests.infrastructure.machine.test_browser import CLOCK, decision
 from tests.infrastructure.machine.test_the_files_of_a_page import (
@@ -79,9 +83,6 @@ judged = bounds.judged
 profile = account.profile
 only, until = bounds.only, bounds.until
 
-LIMIT: Final = 2.0
-"""The limit of a closing these tests give their browsers, in seconds. Short, and above the
-longest healthy closing measured under the load of the suite (decision 92 of M13.9d)."""
 OTHERS: Final = "di-qualcun-altro.crdownload"
 """A file of somebody else's in the folder of the download, whose name ends as the browser's
 files do while they arrive: it stays — what ELA takes away it takes by identifier, never by
@@ -98,26 +99,48 @@ DENY: Final = '"behavior":"deny"'
 
 @dataclass
 class Made:
-    """A browser of these tests, with its limit, and what it said it killed."""
+    """A browser of these tests, and what it said it killed."""
 
     browser: Any
     killed: list[tuple[str, ...]] = field(default_factory=list)
 
 
-@pytest.fixture(params=[bounds.EMPTY, pytest.param(bounds.PROFILE, marks=bounds.ON_A_MAC)])
-async def made(request: pytest.FixtureRequest, nothing_left_behind: None) -> AsyncIterator[Made]:
-    """Each of the two browsers, with :data:`LIMIT`: the folder of the profile is taken only for
-    the browser of the profile."""
+@contextlib.asynccontextmanager
+async def making(request: pytest.FixtureRequest, *, closing: float) -> AsyncIterator[Made]:
+    """Each of the two browsers, with its limit: the folder of the profile is taken only for the
+    browser of the profile."""
     said: list[tuple[str, ...]] = []
     if request.param == bounds.EMPTY:
-        browser: Any = bounds.empty(closing=LIMIT, killed=said.append)
+        browser: Any = bounds.empty(closing=closing, killed=said.append)
     else:
         browser = account.chrome(
-            request.getfixturevalue("profile"), closing=LIMIT, killed=said.append
+            request.getfixturevalue("profile"), closing=closing, killed=said.append
         )
     yield Made(browser, said)
     for page in list(browser._pages):
         await browser.close(page)
+
+
+BOTH: Final = [bounds.EMPTY, pytest.param(bounds.PROFILE, marks=bounds.ON_A_MAC)]
+
+
+@pytest.fixture(params=BOTH)
+async def made(request: pytest.FixtureRequest, nothing_left_behind: None) -> AsyncIterator[Made]:
+    """Each of the two browsers, whose closings take what they take."""
+    async with making(request, closing=WITH_A_BROWSER) as one:
+        yield one
+
+
+@pytest.fixture(params=BOTH)
+async def made_short(
+    request: pytest.FixtureRequest, nothing_left_behind: None
+) -> AsyncIterator[Made]:
+    """The same with a short limit, **which goes by for real**: for the test of the formula, whose
+    browser is stopped — no healthy closing has to fit in it."""
+    async with making(
+        request, closing=lasts(2.0, "the browser is stopped, and the formula is what is tested")
+    ) as one:
+        yield one
 
 
 def _parents() -> dict[int, int]:
@@ -158,29 +181,63 @@ def left_running(pids: list[int]) -> list[int]:
     return [pid for pid in pids if running(pid)]
 
 
-async def past_the_limit(browser: Any) -> None:
+async def past_the_limit(browser: Any, seconds: float = WITH_A_BROWSER) -> None:
     """The limit of the closings in flight is over, **because the clock of the test says so**
-    (M9.13). Whether it did its part is read in what was killed, and not in how long it took: on a
-    slow machine the programs a kill asks of the system took longer than a closing was given, and a
-    right step was red."""
+    (M9.13) — and with it, where it is ``seconds``, the time of whoever waits. Whether it did its
+    part is read in what was killed, and not in how long it took: on a slow machine the programs a
+    kill asks of the system took longer than a closing was given, and a right step was red.
+
+    **Every limit that is to begin has begun**: a cancellation begins two, the guard's and the
+    closing's, a few turns one after the other."""
     await until(lambda: browser._limits, "a closing with its limit")
-    await asyncio.sleep(0)  # its timer is set in its first turn
-    clock_in_hand()(LIMIT)
+    await turns()
+    clock_in_hand()(seconds)
+
+
+async def past_the_limit_twice(browser: Any, seconds: float = WITH_A_BROWSER) -> None:
+    """The same, for a closing that does not end **even once its browser is killed**: what waits for
+    it has the limit again, and that one begins when the kill has returned."""
+    killing = browser._kill_these
+    asked, answered = [], []
+
+    async def heard(drivers: Any) -> Any:
+        asked.append(drivers)
+        try:
+            return await killing(drivers)
+        finally:
+            answered.append(drivers)
+
+    browser._kill_these = heard
+    await past_the_limit(browser, seconds)
+    await until(lambda: answered and len(answered) == len(asked), "the kill at the limit")
+    await turns()
+    clock_in_hand()(WITH_A_BROWSER)
 
 
 async def ended_within(
     step: asyncio.Future[Any], seconds: float, frozen: list[int], what: str
 ) -> None:
     """``step`` ended within ``seconds`` — **or ELA stayed hung**: then what was frozen is killed
-    by pid, so that the test ends, and the test fails saying so. With nobody to kill, nothing would
-    end it now, and it is not waited for twice."""
+    by pid, so that the test ends, and the test fails saying so, and **who was left**. With nobody
+    to kill, nothing would end it now, and it is not waited for twice."""
     done, _ = await asyncio.wait({step}, timeout=seconds)
     if done:
         return
+    left = who_is_left()
     if frozen:
         signalled(frozen, signal.SIGKILL)
-        await asyncio.wait({step}, timeout=WITH_A_BROWSER)
-    pytest.fail(f"ELA stayed hung: {what} had not ended {seconds:g} s after its cause")
+        await asyncio.wait(
+            {step}, timeout=lasts(CEILING, "they are killed already: only the loop is waited for")
+        )
+    pytest.fail(f"ELA stayed hung: {what} had not ended {seconds:g} s after its cause; {left}")
+
+
+def who_is_left() -> str:
+    """What is still at work: each task of the loop, by the name of what it does, and the processes
+    of the browsers."""
+    others = asyncio.all_tasks() - {asyncio.current_task()}
+    waiting = sorted({getattr(one.get_coro(), "__name__", "") for one in others})
+    return f"still waiting: {waiting}; still running: {sorted(set(shell.descendants()))}"
 
 
 def download_tool(browser: Any, origin: str, seconds: int, tmp_path: Path) -> tuple[Any, str, Path]:
@@ -213,12 +270,13 @@ async def started(tool: Any, capability: str, stop: FakeStop) -> asyncio.Future[
 
 
 def over(ended_by: str, stop: FakeStop) -> None:
-    """The cause a step ends by, now: the stop of its task, or the whole time of its tool — and then
-    the bound of the test is nearer by as much, and a step that hangs is said by it, at its line."""
+    """The cause a step ends by, now: the stop of its task, or the whole time of its tool — **twice
+    the limit of a closing**, so that what ends a step that was stopped is the limit: a tool of
+    ELA's has more time than a closing (ADR 0072 §1)."""
     if ended_by == "the stop of the task":
         stop.event.set()
     else:
-        clock_in_hand()(WITH_A_BROWSER)
+        clock_in_hand()(2 * WITH_A_BROWSER)
 
 
 def door_of(browser: Any) -> Any:
@@ -266,7 +324,7 @@ async def test_a_browser_that_dies_with_the_deny_in_flight_is_said_at_once_and_i
     slow = Slow()
     served.append(slow)
     browser = made.browser
-    tool, capability, into = download_tool(browser, slow.origin, WITH_A_BROWSER, tmp_path)
+    tool, capability, into = download_tool(browser, slow.origin, 2 * WITH_A_BROWSER, tmp_path)
     denying = adapter._Door.shut
     sending: list[asyncio.Future[Any]] = []
     killed_at: list[float] = []
@@ -305,6 +363,7 @@ async def test_a_browser_that_dies_with_the_deny_in_flight_is_said_at_once_and_i
     left = [*browser._driver_pids(), *frozen]
     await ended_within(step, WITH_A_BROWSER, left, "the step of a browser that died")
 
+    assert made.killed == [], "nobody had to be killed: the browser was dead already"
     assert unanswered == [True], (
         "the precondition was not built: Playwright answered the deny in flight before ELA "
         "stopped the driver — the fact ADR 0072 stands on is gone"
@@ -315,7 +374,6 @@ async def test_a_browser_that_dies_with_the_deny_in_flight_is_said_at_once_and_i
     assert result.error is not None and result.error.code == FAILED, result.error
     assert adapter.ENDED in result.error.message
     assert sorted(os.listdir(into)) == [OTHERS]
-    assert made.killed == []
 
 
 # ----------------------------------------------------------------------------------------------
@@ -336,7 +394,7 @@ async def test_a_driver_and_a_browser_that_answer_no_more_are_killed_at_the_limi
     served.append(slow)
     browser = made.browser
     kept = sentinel(browser)
-    tool, capability, into = download_tool(browser, slow.origin, WITH_A_BROWSER, tmp_path)
+    tool, capability, into = download_tool(browser, slow.origin, 2 * WITH_A_BROWSER, tmp_path)
     stop = FakeStop()
 
     step = await started(tool, capability, stop)
@@ -369,7 +427,7 @@ async def test_a_driver_that_never_answers_the_launch_is_killed_at_the_limit(
     and at the limit the driver is killed."""
     browser = made.browser
     a, _ = sites(served)
-    tool, capability, _into = download_tool(browser, a.origin, WITH_A_BROWSER, tmp_path)
+    tool, capability, _into = download_tool(browser, a.origin, 2 * WITH_A_BROWSER, tmp_path)
     kind = type(browser)
     launching = kind._begun
     frozen: list[int] = []
@@ -408,7 +466,7 @@ async def test_an_opening_kills_only_its_own_driver(
     ever. The browser of the profile holds one opening at a time (``ProfileBusy``): the case is
     not there."""
     said: list[tuple[str, ...]] = []
-    browser = bounds.empty(closing=LIMIT, killed=said.append)
+    browser = bounds.empty(closing=WITH_A_BROWSER, killed=said.append)
     a, _ = sites(served)
     a.pages[("GET", "/")] = (200, bounds.HTML, '<p id="x">uno</p>')
     first = await browser.open(a.origin + "/", only(a), FakeStop())
@@ -425,7 +483,8 @@ async def test_an_opening_kills_only_its_own_driver(
     assert left_running(frozen) == []
     assert running(theirs)
     assert await browser.text(second.page, "#x") == "uno"
-    await browser.close(second.page)
+    healthy = asyncio.ensure_future(browser.close(second.page))
+    await ended_within(healthy, WITH_A_BROWSER, [], "the close of the second page, a healthy one")
     assert len(said) == 1 and said[0].count(adapter.DRIVER) == 1, said
 
 
@@ -485,7 +544,7 @@ async def test_a_closing_that_does_not_end_even_after_the_kill_is_left_and_said(
     what was left; and **ELA's close does not wait for it**: the grace it is given never ends."""
     said: list[tuple[str, ...]] = []
     stopping = asyncio.Event()
-    browser = bounds.empty(stopping, closing=LIMIT, killed=said.append)
+    browser = bounds.empty(stopping, closing=WITH_A_BROWSER, killed=said.append)
     a, _ = sites(served)
     opened = await browser.open(a.origin + "/links", only(a), FakeStop())
     never = asyncio.Event()
@@ -501,7 +560,7 @@ async def test_a_closing_that_does_not_end_even_after_the_kill_is_left_and_said(
 
     closing = asyncio.ensure_future(browser.close(opened.page))
     try:
-        await past_the_limit(browser)
+        await past_the_limit_twice(browser)
         what = "the close of a page whose closing never ends"
         await ended_within(closing, WITH_A_BROWSER, killed, what)
         assert left_running(killed) == []
@@ -585,7 +644,7 @@ async def test_a_use_of_a_page_whose_driver_answers_no_more_is_killed_at_its_lim
 
 
 async def test_the_worst_case_after_the_stop_ends_within_the_written_formula(
-    made: Made, served: list[Any]
+    made_short: Made, served: list[Any]
 ) -> None:
     """Answer 107 of the review of M13.9d: **the worst case from the «ferma» to the end of the
     step**, built. A tool that hears the «ferma» only at its own point — a read, whose call in
@@ -593,10 +652,11 @@ async def test_the_worst_case_after_the_stop_ends_within_the_written_formula(
     and the «ferma» then. The step ends within the formula of ADR 0072 §1, from the «ferma»,
     written from the constants and not as a number: the tool's time, the limit, the kernel's wait
     after the kill, the limit again. The tool's time is the clock's, which the test moves; **the
-    rest goes by for real**: it is the one closing of these tests whose time is the subject."""
+    rest goes by for real**, with a limit of this test's own: it is the one closing of these tests
+    whose time is the subject."""
     slow = Slow()
     served.append(slow)
-    browser = made.browser
+    made, browser = made_short, made_short.browser
     profiled = isinstance(browser, AccountChrome)
     kind = AccountReadTool if profiled else BrowserReadTool
     capability = BROWSER_READ_AS_YOU if profiled else BROWSER_READ
@@ -630,7 +690,8 @@ async def test_the_worst_case_after_the_stop_ends_within_the_written_formula(
     assert asked and frozen, "the worst case was not built"
 
     clock_in_hand()(WITH_A_BROWSER)
-    worst = WITH_A_BROWSER + LIMIT + adapter.GONE_SECONDS + LIMIT
+    limit = browser._limit
+    worst = WITH_A_BROWSER + limit + adapter.GONE_SECONDS + limit
     await ended_within(
         step,
         lasts(asked[0] + worst - loop.time(), "the formula of ADR 0072 §1 is what is tested"),
@@ -648,7 +709,8 @@ async def test_the_announced_file_goes_even_when_the_door_s_closing_does_not_end
     """The file arrives, the download is cancelled, and the door's closing does not end — not
     even once the browser is killed: injected. **What the browser had announced goes all the
     same**, from the disk, by the limit (decision 91); a file of somebody else's stays. Red in the
-    macOS job of 2027-01-01, for the launch and for the kill: both of the machine (M9.13)."""
+    macOS job of 2027-01-01, for the launch and for the kill: both of the machine (M9.13). The
+    limit goes by twice, and the clock of the test is moved both times."""
     slow = Slow()
     served.append(slow)
     browser = made.browser
@@ -672,7 +734,7 @@ async def test_the_announced_file_goes_even_when_the_door_s_closing_does_not_end
         await until(lambda: slow.half_sent.is_set() and arriving(browser, into), "half a file")
         killed = tree(browser._driver_pids())
         downloading.cancel()
-        await past_the_limit(browser)
+        await past_the_limit_twice(browser)
         await ended_within(
             downloading, WITH_A_BROWSER, killed, "a download whose door never closes"
         )

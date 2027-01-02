@@ -133,6 +133,7 @@ async def test_the_installed_chrome_reads_a_page_in_its_job_with_every_renderer_
     )
     assert found.browser is not None, found.said
     browser = found.browser
+    browser._limit = WITH_A_BROWSER  # the node gives ELA's: a healthy closing takes what it takes
     try:
         opened = await browser.open(
             f"{server}/", lambda address: address.startswith(server), FakeStop(), "una-prova"

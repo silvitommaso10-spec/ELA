@@ -51,8 +51,8 @@ nothing_left_behind = bounds.nothing_left_behind
 judged = bounds.judged
 profile = limits.profile
 made = limits.made
-Made, LIMIT, OTHERS = limits.Made, limits.LIMIT, limits.OTHERS
-ended_within, until = limits.ended_within, bounds.until
+Made, OTHERS = limits.Made, limits.OTHERS
+ended_within, past_the_limit, until = limits.ended_within, limits.past_the_limit, bounds.until
 
 LOOK: Final = 0.2
 """How long the look waits for a text that does not appear."""
@@ -142,6 +142,7 @@ async def test_an_action_says_its_reason_though_its_closing_never_answers(
     await until(lambda: frozen or looking.done(), "the closing of the page, which has begun")
     assert frozen, "the closing did not begin: the precondition was not built"
     clock_in_hand()(LOOK + GRACE)
+    await past_the_limit(browser)
     await ended_within(looking, WITH_A_BROWSER, frozen, "the look of the verifier")
 
     (failure,) = looking.result()
@@ -162,22 +163,26 @@ A_CLICK: Final = {**limits.ARGUMENTS, "path": "/links", "click": "#dl"}
 async def begun(
     made: Made, served: list[Any], tmp_path: Path, arguments: dict[str, Any], stop: FakeStop
 ) -> tuple[asyncio.Future[ExecutionResult], Path]:
-    """A download of the real tool, under way, and the folder its file goes to."""
+    """A download of the real tool, under way, and the folder its file goes to. The tool has more
+    time than the closing in it, as ELA's have."""
     a, _ = sites(served)
-    tool, capability, into = limits.download_tool(made.browser, a.origin, WITH_A_BROWSER, tmp_path)
+    tool, capability, into = limits.download_tool(
+        made.browser, a.origin, 2 * WITH_A_BROWSER, tmp_path
+    )
     prospect = await tool.prospect(arguments)
     assert prospect.refusal is None, prospect.refusal
     step = tool.execute(decision(capability), arguments, stop, prospect.named or {})
     return asyncio.ensure_future(step), into
 
 
-def interrupted(step: asyncio.Future[Any], stop: FakeStop, by: str) -> None:
-    """What comes while the closing is in flight — and the limit of that closing is over too."""
+def interrupted(step: asyncio.Future[Any], stop: FakeStop, by: str) -> float:
+    """What comes while the closing is in flight, and how long it is until **the limit of that
+    closing** is over too: the time of the tool, when it is the time that comes."""
     if by == STOP:
         stop.event.set()
     elif by == OUTSIDE:
         step.cancel()
-    clock_in_hand()(WITH_A_BROWSER if by == TIME else LIMIT)
+    return 2 * WITH_A_BROWSER if by == TIME else WITH_A_BROWSER
 
 
 @pytest.mark.parametrize("by", [TIME, STOP])
@@ -194,7 +199,7 @@ async def test_a_download_that_arrived_whole_succeeds_whatever_comes_during_its_
     await until(lambda: frozen or step.done(), "the closing of the page, which has begun")
     assert frozen, "the closing did not begin: the precondition was not built"
 
-    interrupted(step, stop, by)
+    await past_the_limit(made.browser, interrupted(step, stop, by))
     await ended_within(step, WITH_A_BROWSER, frozen, "the download whose closing never answers")
 
     result = step.result()
@@ -217,7 +222,7 @@ async def test_a_download_cancelled_from_outside_during_its_closing_leaves_nothi
     await until(lambda: frozen or step.done(), "the closing of the page, which has begun")
     assert frozen, "the closing did not begin: the precondition was not built"
 
-    interrupted(step, stop, OUTSIDE)
+    await past_the_limit(made.browser, interrupted(step, stop, OUTSIDE))
     await ended_within(step, WITH_A_BROWSER, frozen, "the download cancelled during its closing")
 
     assert step.cancelled()
@@ -284,7 +289,9 @@ async def test_a_click_whose_door_never_answers_leaves_no_file(
     await until(lambda: deaf_door or step.done(), "the closing of the door, which has begun")
     assert deaf_door, "the door did not begin to close: the precondition was not built"
 
-    interrupted(step, stop, by)
+    seconds = interrupted(step, stop, by)
+    if by == TIME:  # else the page closes, in the time it takes, and its door ends with it
+        await limits.past_the_limit_twice(made.browser, seconds)
     await ended_within(step, WITH_A_BROWSER, [], "the download whose door never answers")
 
     if by == OUTSIDE:
@@ -306,7 +313,7 @@ async def test_an_address_whose_door_never_answers_succeeds(
     await until(lambda: deaf_door or step.done(), "the closing of the door, which has begun")
     assert deaf_door, "the door did not begin to close: the precondition was not built"
 
-    interrupted(step, stop, TIME)
+    await limits.past_the_limit_twice(made.browser, interrupted(step, stop, TIME))
     await ended_within(step, WITH_A_BROWSER, [], "the download whose door never answers")
 
     assert step.result().status is ExecutionStatus.SUCCEEDED, why_not(step.result())
@@ -331,16 +338,21 @@ async def test_the_real_browsers_say_when_they_have_their_answer(
         doors.extend(one.door for one in browser._pages.values() if one.door not in doors)
         return list(browser._pages)
 
-    assert await rule.unsaid_by_a_look(made.browser, page, pages) == []
+    looking = asyncio.ensure_future(rule.unsaid_by_a_look(made.browser, page, pages))
+    await ended_within(looking, WITH_A_BROWSER, [], "the walk of the looks")
+    assert looking.result() == []
     del doors[:]
-    found = await rule.unsaid_by_a_download(
-        lambda how: made.browser,
-        {"arrives": file, "nothing": page, "raises": file},
-        into,
-        pages,
-        open_then=1,
+    downloading = asyncio.ensure_future(
+        rule.unsaid_by_a_download(
+            lambda how: made.browser,
+            {"arrives": file, "nothing": page, "raises": file},
+            into,
+            pages,
+            open_then=1,
+        )
     )
-    assert found == []
+    await ended_within(downloading, WITH_A_BROWSER, [], "the walk of the downloads")
+    assert downloading.result() == []
     assert [door._state for door in doors] == ["closed", "closed"], "of the two that arrived"
     assert made.killed == []
 

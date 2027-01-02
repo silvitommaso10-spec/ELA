@@ -218,8 +218,12 @@ allo stesso modo, e il test apre una pagina di nuovo dopo l'uccisione.
 
 ### 11. I test
 
-- `tests/infrastructure/machine/test_a_closing_has_a_limit.py`, sui due browser dove il caso c'è, con un limite corto
-  dato dal test, 2 s, quasi tre volte la chiusura sana più lunga. I casi:
+- `tests/infrastructure/machine/test_a_closing_has_a_limit.py`, sui due browser dove il caso c'è, ~~con un limite corto
+  dato dal test, 2 s, quasi tre volte la chiusura sana più lunga~~.
+  ***Rivisto il 2027-01-02*** ([M9.13](../milestones/M9.13.md), decisione 235): il limite che danno i test è **quello largo
+  di chi aspetta un browser vero**, e chi vuole che passi muove l'orologio. Sul runner macOS una chiusura che nessuno aveva
+  fermato non ha finito in due secondi. Resta corto, 2 s, e passa davvero, nel solo caso peggiore dopo il «ferma»: lì il
+  browser è fermato, e il tempo è la cosa provata. I casi:
   - il browser che muore con il `deny` in volo;
   - il driver e il browser fermati mentre il file arriva, con il tempo del tool e con il «ferma»;
   - il driver fermato al lancio;
@@ -264,8 +268,9 @@ Le altre conseguenze:
 
 - **Il port** non cambia: nessun membro e nessun campo. Cambiano gli argomenti con cui la composizione costruisce i due
   adapter — il limite e chi è avvisato di un'uccisione — e `build`, che prende `said`.
-- **Ogni costruzione degli adapter**, nei test e negli script, passa un limite: quello di ELA, o uno corto che il test
-  dà da sé (§11).
+- **Ogni costruzione degli adapter**, nei test e negli script, passa un limite: quello di ELA, o uno ~~corto~~ che il test
+  dà da sé (§11). ***Dal 2027-01-02*** un test col browser vero dà il suo, e una regola lo legge
+  (`tests/browser_ceilings.py`).
 
 Con questo ADR le regole di architettura restano **settantaquattro**, i contratti di import-linter **sedici**, i port
 **trentasei**, le rotte dell'API **settantadue**, i comandi della CLI **trentanove**, le capability **ventidue**, le

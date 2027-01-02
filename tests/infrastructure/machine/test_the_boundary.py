@@ -54,7 +54,6 @@ from typing import Any
 import pytest
 from playwright.async_api import async_playwright
 
-from ela.composition.root import BROWSER_CLOSE_GRACE_SECONDS as CLOSING
 from ela.domain import ExecutionStatus
 from ela.infrastructure.machine import browser as adapter
 from ela.infrastructure.machine.account import AccountChrome
@@ -79,7 +78,7 @@ from ela.tools.verifiers import (
 )
 from tests import launch_log, machines, profile_browser
 from tests.architecture.test_every_use_of_a_page_asks_the_boundary import ASKED_BEFORE_ONLY
-from tests.awaited import WITH_A_BROWSER, lasts
+from tests.awaited import OF_THE_MACHINE, WITH_A_BROWSER, clock_in_hand, lasts, turns
 from tests.browser_leftovers import running
 from tests.infrastructure.machine import test_account_browser as account
 from tests.infrastructure.machine import test_browser as shell
@@ -111,13 +110,14 @@ a test takes."""
 def empty(
     stopping: asyncio.Event | None = None,
     *,
-    closing: float = CLOSING,
+    closing: float = WITH_A_BROWSER,
     killed: Callable[[tuple[str, ...]], None] | None = None,
     **more: str,
 ) -> PlaywrightBrowser:
     """The empty browser of these tests, with ``more`` in its environment. **The limit of a
-    closing is ELA's own** unless the test gives one (M13.9d): a test that is not about the limit
-    never meets it; ``killed`` is who is told what a closing that passed it killed."""
+    closing is the ceiling of a real browser, and not ELA's five seconds** (M9.13): a healthy
+    closing may take what it takes, and one that was cut leaves its profile half written to the
+    test after. ``killed`` is who is told what a closing that passed it killed."""
     return PlaywrightBrowser(
         asyncio.Event() if stopping is None else stopping,
         environment={**ENVIRONMENT, **more},
@@ -1254,7 +1254,6 @@ async def test_from_ela_s_stop_on_not_even_the_hop_of_a_redirect_leaves(
 
 PAUSED = r"""
 import asyncio, platform, sys
-from ela.composition.root import BROWSER_CLOSE_GRACE_SECONDS
 from ela.infrastructure.machine import PlaywrightBrowser
 from ela.infrastructure.machine import browser as adapter
 from ela.testing.fakes import FakeStop
@@ -1272,7 +1271,7 @@ async def main() -> None:
     adapter._Gate._told = deaf
     browser = PlaywrightBrowser(
         asyncio.Event(), environment={}, kept=asyncio.Event().wait, system=platform.system(),
-        closing=BROWSER_CLOSE_GRACE_SECONDS,
+        closing=float(sys.argv[3]),
     )
     opened = await browser.open(inside + "/", lambda url: True, FakeStop())
     print(" ".join(str(pid) for pid in browser._driver_pids()), flush=True)
@@ -1290,7 +1289,7 @@ def test_a_driver_that_dies_with_a_request_paused_lets_it_never_leave(served: li
     other = site(served, {"/": (200, {}, "<p>altrove</p>")})
     web = site(served, {"/": (200, {}, f'<a id="go" href="{other.origin}/?k=1">go</a>')})
     holder = subprocess.Popen(
-        [sys.executable, "-c", PAUSED, web.origin, other.origin],
+        [sys.executable, "-c", PAUSED, web.origin, other.origin, str(WITH_A_BROWSER)],
         stdout=subprocess.PIPE,
         stderr=subprocess.DEVNULL,
         text=True,
@@ -1665,13 +1664,18 @@ attributes pytest takes for words a ``-k`` selects by."""
 
 
 def bounded(test: Any, seconds: float = NO_TEST_WAITS_FOR_EVER) -> Any:
-    """``test``, failed when it has lasted ``seconds``: the ``TimeoutError`` carries, as its
-    cause, the line the test was waiting at."""
+    """``test``, failed when it has lasted ``seconds`` of the machine's, whatever it does with the
+    clock of its loop: the ``TimeoutError`` carries, as its cause, the line the test was waiting
+    at."""
 
     @functools.wraps(test)
     async def within(*arguments: Any, **named: Any) -> None:
-        async with asyncio.timeout(seconds):
-            await test(*arguments, **named)
+        async with asyncio.timeout(seconds) as bound:
+            OF_THE_MACHINE.add(bound)
+            try:
+                await test(*arguments, **named)
+            finally:
+                OF_THE_MACHINE.discard(bound)
 
     BOUNDED.append(within)
     return within
@@ -1715,6 +1719,18 @@ async def test_a_test_that_waits_for_what_never_comes_is_red_where_it_waits() ->
     waited_at = ended.value.__cause__
     assert isinstance(waited_at, asyncio.CancelledError)
     assert "Event().wait()" in "".join(traceback.format_exception(waited_at))
+
+
+async def test_a_test_that_moves_its_clock_is_no_nearer_to_its_bound() -> None:
+    """A closing whose limit goes by twice, in a tool whose time is over: three ceilings of a real
+    browser, and the bound of the whole test is two."""
+
+    async def moves() -> None:
+        clock_in_hand()(3 * WITH_A_BROWSER)
+        await turns()
+
+    assert 3 * WITH_A_BROWSER > NO_TEST_WAITS_FOR_EVER
+    await bounded(moves)()
 
 
 for _name, _test in list(globals().items()):
