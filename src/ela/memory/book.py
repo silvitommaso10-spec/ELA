@@ -581,11 +581,11 @@ class Book:
         try:
             self._settle(now, lesson=lesson)
         except (OSError, MemoryRefused):  # all at once, or none: some may be in a file already
-            self._forget([one.memory.id for one in newborn], anyway=True)
+            self._forget([one.memory.id for one in newborn], undone=True)
             raise
         ids = [one.memory.id for one in newborn if one.memory.id in held.state.known]
         if source not in held.sources.waiting:
-            self._forget(ids, anyway=True)
+            self._forget(ids, undone=True)
             self.look(now)
             raise MemoryRefused(Refusal.NOT_WAITING)
         for memory in (one.memory for one in newborn):
@@ -983,18 +983,18 @@ class Book:
             except OSError:
                 self._taken_up = False
 
-    def _forget(self, ids: Collection[str], *, anyway: bool = False) -> None:
+    def _forget(self, ids: Collection[str], *, undone: bool = False) -> None:
         """The one place where an id is marked as forgotten. **The sources go first**, before
         anything is written: also if the disk then says no. And the ones that came from the same
-        words lose their quote, by the same writing. ``anyway``: of the ones that were being born.
-        Nobody took them away, so nothing else is thrown; and where the disk says no here too, it is
-        in the process, and the next look that can write writes it."""
+        words lose their quote, by the same writing. ``undone``: of the ones that were being born.
+        Nobody took them away, so nothing is thrown and nobody loses their words; and where the disk
+        says no here too, it is in the process, and the next look that can write writes it."""
         held = self._held
         gone = set(ids)
-        if gone and not anyway:
+        if gone and not undone:
             held.sources.are_thrown()
         state = held.state
-        quoting = self._quoting(gone)
+        quoting = frozenset[str]() if undone else self._quoting(gone)
         held.gone |= {one: known for one, known in state.known.items() if one in gone}
         state = replace(
             state,
@@ -1009,7 +1009,7 @@ class Book:
         try:
             self._write_state(state)
         except OSError:
-            if not anyway:
+            if not undone:
                 raise
             held.state = state
         held.sources.are_forgotten(gone)

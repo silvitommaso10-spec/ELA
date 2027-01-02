@@ -371,6 +371,38 @@ def test_a_hand_that_takes_it_away_and_then_a_disk_that_says_no(
             world.restart()
 
 
+def test_a_birth_that_is_undone_takes_its_words_from_nobody(tmp_path: Path) -> None:
+    """Nobody forgot anything: an older one with the same quote keeps it, and what waits goes on
+    waiting."""
+
+    def full() -> None:
+        raise OSError("disk full")
+
+    def again(root: Path) -> tuple[World, Hand, str, str]:
+        world, hand, _, source = _learning(root)
+        found = world.learns(source, AGAIN)
+        assert found is not None and len(found.born) == 1
+        world.later(seconds=OUT_FOR.total_seconds())
+        return world, hand, world.says(SAID), world.says("E il giovedì nuoto.")
+
+    world, hand, source, _ = again(tmp_path / "count")
+    hand.arm(-1, lambda: None)
+    hand.moment = -1
+    world.learns(source, AGAIN | {"phrase": OTHER}, CLASS)
+    for at in range(hand.moment + 1):
+        world, hand, source, waits = again(tmp_path / str(at))
+        before = world.used()
+        hand.arm(at, full)
+        try:
+            world.learns(source, AGAIN | {"phrase": OTHER}, CLASS)
+        except OSError:
+            hand.arm(-1, lambda: None)
+            assert world.used() == before, at
+            assert list(world.book.held().sources.waiting) in ([waits], [source, waits]), at
+        world.restart()
+        assert world.used()[AGAIN["phrase"]].quote == AGAIN["quote"], at
+
+
 NOT_ONE_OF_ELA_S = b"\xff\xfe\x00"
 
 
