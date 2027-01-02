@@ -189,15 +189,15 @@ def _shape(
     def finds(value: Any, at: str) -> Iterator[str]:
         if not isinstance(value, dict):
             yield f"the form of {at}"
-            return
-        for key, one in value.items():
-            if key in known:
-                yield from known[key](one, f'the key "{key}" of {what}')
-            else:
-                yield f"the key {_named(key)} of {what}"
-        for key in required:
-            if key not in value:
-                yield f'{what} with no "{key}"'
+        else:
+            for key, one in value.items():
+                if key in known:
+                    yield from known[key](one, f'the key "{key}" of {what}')
+                else:
+                    yield f"the key {_named(key)} of {what}"
+            for key in required:
+                if key not in value:
+                    yield f'{what} with no "{key}"'
 
     return finds
 
@@ -206,9 +206,9 @@ def _each(item: Finds) -> Finds:
     def finds(value: Any, at: str) -> Iterator[str]:
         if not isinstance(value, list):
             yield f"the form of {at}"
-            return
-        for one in value:
-            yield from item(one, f"an item of {at}")
+        else:
+            for one in value:
+                yield from item(one, f"an item of {at}")
 
     return finds
 
