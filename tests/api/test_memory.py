@@ -170,6 +170,7 @@ async def test_before_the_first_gesture_there_is_nothing_and_it_is_said(kept: Ke
     async with kept.core() as core:
         seen = (await core.get("/memory")).json()
     assert (seen["standing"], seen["topics"], seen["total"]) == ("NOT_YET", [], 0)
+    assert (seen["waiting"], seen["lost"], seen["thrown"], seen["kept_out"]) == (0, 0, 0, 0)
     assert not kept.folder.exists()
     async with kept.browser() as console:
         page = await console.get("/console/memory")
@@ -362,6 +363,8 @@ async def test_only_what_was_shown_as_missing_is_answered(kept: Kept, do: str) -
         )
         if do == "put back":
             assert (kept.folder / GUSTI).read_text(encoding="utf-8").count(PHRASE) == 1
+            again = await core.post("/memory/absent", json={"do": do, "ids": [seen]})
+            assert again.json() == {"left_in": [], "thrown": 0}
             back = await core.post("/memory/absent", json={"do": "forget", "ids": [seen]})
             assert back.status_code == 200
             assert (await core.get(f"/memory/items/{seen}")).status_code == 200

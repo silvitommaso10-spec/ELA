@@ -43,6 +43,7 @@ from ela.tools.memory import (
     MEMORY_UNREADABLE,
     MEMORY_WRITTEN,
 )
+from tests.awaited import first
 from tests.executive.learning import COST, HERS, SAID, Learner, learner
 from tests.memory.support import answer, proposed
 
@@ -412,6 +413,26 @@ async def test_a_walk_that_breaks_ends_its_task_and_keeps_the_name_alone(tmp_pat
         assert await one.home.numbers() == (1, 0, 1, 0)
 
 
+async def test_a_walk_that_breaks_closes_the_step_it_left_open(tmp_path: Path) -> None:
+    """At once, and not at the next start."""
+    async with learner(tmp_path) as one:
+        complete, broke = one.world.engine.complete_step, []
+
+        async def breaks(*given: Any) -> object:
+            if not broke:
+                broke.append(True)
+                raise RuntimeError("the database does not answer")
+            return await complete(*given)
+
+        one.world.engine.complete_step = breaks  # type: ignore[assignment, method-assign]
+        await one.learns()
+        task, step, _ = await _the_only_result(one)
+        assert task.state is TaskState.CANCELLED
+        states = (await one.world.engine.graph(task.id)).states
+        assert broke and states[step.id] is not StepState.RUNNING
+        assert one.errands._waiting == [] and one.running == set()
+
+
 async def test_a_call_nobody_could_weigh_is_not_made_and_is_not_asked_again(tmp_path: Path) -> None:
     """It could be weighed a moment before. **It is not a full month**, and the two look alike: the
     task is denied. What broke may have a word of the person's, and its name is all that is said."""
@@ -489,8 +510,8 @@ async def test_a_stop_leaves_what_goes_to_the_next_start(tmp_path: Path) -> None
         one.model.waits_then(hangs, answer(HERS))
         sent = await one.says()
         waits = await one.says("Amo il mare.")
-        await arrived.wait()
-        await one.errands.stopped()
+        await first(arrived.wait(), "the call has left")
+        await one.stops()
         assert await one.states() == [TaskState.EXECUTING, TaskState.QUEUED]
         assert one.running == set()
 
@@ -508,7 +529,7 @@ async def test_a_stop_leaves_what_goes_to_the_next_start(tmp_path: Path) -> None
 
 async def test_after_a_stop_nothing_begins(tmp_path: Path) -> None:
     async with learner(tmp_path) as one:
-        await one.errands.stopped()
+        await one.stops()
         await one.says()
         assert one.errands._going is None
         assert await one.states() == [TaskState.QUEUED]

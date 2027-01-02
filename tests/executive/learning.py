@@ -3,7 +3,9 @@ ADR 0088).
 
 The engine, the executor, the runner, the gate of the month, the tool and the memory on its folder
 are the real ones; the provider, the stores and the clock are the test's. Nothing waits for real
-time: the walker is asked to look again, and the test goes on when it has nothing to do.
+time: the walker is asked to look again, and the test goes on when it has nothing to do. **Every
+wait has a ceiling and a message** (``tests/awaited.py``), and so has a walker that never lets go of
+the loop, which no ceiling of the loop's could see.
 """
 
 from __future__ import annotations
@@ -11,7 +13,7 @@ from __future__ import annotations
 import asyncio
 from collections.abc import AsyncIterator, Awaitable, Callable
 from contextlib import asynccontextmanager
-from datetime import timedelta
+from datetime import datetime, timedelta
 from decimal import Decimal
 from pathlib import Path
 from typing import Any, Final
@@ -37,7 +39,7 @@ from ela.executive.spending import SpendingGate
 from ela.permissions import memory_learn, memory_supersede, model_complete
 from ela.ports import PROVIDER_UNREACHABLE, WorstCases
 from ela.routing import DEFAULT_ROUTES
-from ela.testing.fakes import FakeExecutionResultStore, FakeTaskRepository
+from ela.testing.fakes import FakeClock, FakeExecutionResultStore, FakeTaskRepository
 from ela.tools import MODEL_COMPLETE, ModelCompleteTool, ModelCompleteVerifier
 from ela.tools.memory import (
     LearnTool,
@@ -46,6 +48,7 @@ from ela.tools.memory import (
     SupersedeTool,
     SupersedeVerifier,
 )
+from tests.awaited import first
 from tests.executive.money import both
 from tests.executive.support import world
 from tests.memory.support import answer, proposed
@@ -134,6 +137,27 @@ class Model:
         self.gives.append(give)
 
 
+class _Patient:
+    """The clock of the walker, which reads it once at every turn of its own. **One that reads it
+    again and again, and never lets the loop turn**, would hold the test for ever: here it falls,
+    and says so."""
+
+    MOST: Final = 1000
+
+    def __init__(self, clock: FakeClock) -> None:
+        self._clock, self._read = clock, 0
+
+    def now(self) -> datetime:
+        if self._read == 0:
+            asyncio.get_running_loop().call_soon(self._turned)
+        self._read += 1
+        assert self._read < self.MOST, "who walks the tasks never lets go of the loop"
+        return self._clock.now()
+
+    def _turned(self) -> None:
+        self._read = 0
+
+
 class Learner:
     """One ELA, with the memory of ``home``."""
 
@@ -185,7 +209,7 @@ class Learner:
             overs=self.supersede,
             a_plan=self.planner.worst_case,
             running=self.running,
-            clock=home.clock,
+            clock=_Patient(home.clock),
         )
 
     async def says(self, text: str = SAID) -> str:
@@ -194,12 +218,34 @@ class Learner:
         await self.errands.learn(source)
         return source
 
+    async def until(self, what: str, seen: Callable[[], object]) -> None:
+        """Until ``seen`` is true, which the message calls ``what``."""
+
+        async def comes() -> None:
+            while not seen():
+                await asyncio.sleep(0)
+
+        await first(comes(), what)
+
     async def rests(self) -> None:
-        """Until the walker has nothing it can do now."""
-        while (going := self.errands._going) is not None and not going.done():
-            if any(not one.done() for one in self.errands._woken._waiters):
-                return
-            await asyncio.sleep(0)
+        """Until the walker has nothing it can do now. One that broke says what broke it."""
+
+        def nothing_to_do() -> bool:
+            going = self.errands._going
+            return (
+                going is None
+                or going.done()
+                or any(not one.done() for one in self.errands._woken._waiters)
+            )
+
+        await self.until("who walks the tasks of ELA's own has nothing it can do", nothing_to_do)
+        going = self.errands._going
+        if going is not None and going.done() and not going.cancelled():
+            going.result()
+
+    async def stops(self) -> None:
+        """ELA is closing."""
+        await first(self.errands.stopped(), "who walks the tasks of ELA's own has stopped")
 
     async def later(self, by: timedelta) -> None:
         """Time goes by, and the walker looks at the clock."""
@@ -249,4 +295,4 @@ async def learner(
         try:
             yield one
         finally:
-            await one.errands.stopped()
+            await one.stops()

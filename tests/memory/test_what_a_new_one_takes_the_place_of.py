@@ -13,6 +13,7 @@ import json
 from collections.abc import Callable
 from datetime import date, timedelta
 from functools import partial
+from itertools import groupby
 from pathlib import Path
 from typing import Any, Final
 
@@ -32,6 +33,7 @@ from ela.memory.book import MOST_NEAR
 from ela.memory.hand import MOST_ALWAYS
 from tests.memory.support import GUSTI, World, line_of, proposed
 from tests.memory.test_forgotten_while_it_learns import Falls, _falls
+from tests.memory.test_nothing_of_the_person_s_is_lost import CannotNow
 from tests.memory.test_the_exchange import Hand, Interrupted
 
 TURIN, MILAN = "Vive a Torino.", "Vive a Milano."
@@ -334,6 +336,35 @@ def test_an_answer_nobody_can_read_does_nothing(tmp_path: Path, said: str) -> No
     assert set(world.used()) == {TURIN, MILAN}
 
 
+def test_a_number_is_of_the_one_that_had_it(tmp_path: Path) -> None:
+    world = World(tmp_path)
+    world.remember(TURIN, "Vive a Roma.", "Vive a Bari.")
+    seen = near(world, learned(world))
+    _, second, _ = seen.older
+    done = answers(world, seen, over(2))
+    assert done.over == (second.id,) and set(world.archived()) == {second.phrase}
+
+
+def test_where_ela_cannot_write_it_says_so_and_sets_nothing_aside(tmp_path: Path) -> None:
+    """And where it can again, it asks the disk before saying no."""
+    files: list[CannotNow] = []
+
+    def through(inner: Any) -> CannotNow:
+        files.append(CannotNow(inner, Hand()))
+        files[-1].can = True
+        return files[-1]
+
+    world = World(tmp_path, through=through)
+    world.remember(TURIN)
+    seen = near(world, learned(world))
+    files[-1].can, world.book._refuses = False, Refusal.CANNOT_WRITE
+    assert refused(lambda: answers(world, seen, over(1))) is Refusal.CANNOT_WRITE
+    assert set(world.used()) == {TURIN, MILAN}
+    files[-1].can = True
+    assert len(answers(world, seen, over(1)).over) == 1
+    assert set(world.used()) == {MILAN}
+
+
 def test_an_older_one_that_changed_since_stays_as_it_is(tmp_path: Path) -> None:
     world = World(tmp_path)
     used = world.remember(TURIN, "Vive a Roma.", "Vive a Bari.")
@@ -429,11 +460,11 @@ def test_a_fall_while_it_is_asked_leaves_both(tmp_path: Path) -> None:
     assert set(world.used()) == {TURIN, MILAN} and world.archived() == {}
 
 
-def _beside(root: Path) -> tuple[World, Hand, Near]:
+def _beside(root: Path, *more: str) -> tuple[World, Hand, Near]:
     """The new one in a file, and the older one in another."""
     hand = Hand()
     world = World(root, through=lambda files: Interrupted(files, hand))
-    world.remember(TURIN)
+    world.remember(TURIN, *more)
     seen = near(world, learned(world, topic="Le giornate"))
     world.later(seconds=OUT_FOR.total_seconds())
     return world, hand, seen
@@ -493,10 +524,11 @@ def test_a_save_while_it_is_set_aside_leaves_one_of_it(tmp_path: Path) -> None:
 
 def test_a_hand_that_takes_the_new_one_away_meanwhile_wins(tmp_path: Path) -> None:
     """**As long as ELA has written nothing**: then the older one stays in use, because nothing
-    took its place."""
-    kept = []
+    took its place. Whatever else there is in use, and **also after the new one was looked at**:
+    between that look and the writing there is another."""
+    ends = []
     for at in range(_moments(tmp_path / "count")):
-        world, hand, seen = _beside(tmp_path / str(at))
+        world, hand, seen = _beside(tmp_path / str(at), "Ama il mare.")
         file = next(one.file for one in world.book.in_use() if one.memory.phrase == MILAN)
         hand.arm(at, lambda world=world, file=file: world.take_away(MILAN, name=file))  # type: ignore[misc]
         try:
@@ -507,10 +539,9 @@ def test_a_hand_that_takes_the_new_one_away_meanwhile_wins(tmp_path: Path) -> No
         hand.arm(-1, lambda: None)
         stays = TURIN in world.used()
         assert stays is not (TURIN in world.archived()), at
-        assert done is None or bool(done.over) is not stays, at
-        kept.append(stays)
-    assert kept[0] and not kept[-1]
-    assert kept == sorted(kept, reverse=True), "from one moment on, and not by chance"
+        assert stays is not (done is not None and bool(done.over)), at
+        ends.append("refused" if done is None else "given up" if stays else "over")
+    assert [one for one, _ in groupby(ends)] == ["refused", "given up", "over"]
 
 
 def test_the_months_that_go_by_change_nothing_of_it(tmp_path: Path) -> None:

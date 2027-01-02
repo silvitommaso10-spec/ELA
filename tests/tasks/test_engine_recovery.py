@@ -19,6 +19,7 @@ from ela.domain import (
     ApprovalId,
     ApprovalStatus,
     AuditEventType,
+    CapabilityId,
     Task,
     TaskEvent,
     TaskEventType,
@@ -390,6 +391,25 @@ async def waiting_on(h: Harness, *, ttl: timedelta | None = ONE_SECOND * 60) -> 
     )
     await h.approvals.add(request)
     return await h.engine.request_approval(task.id, request), request
+
+
+async def test_a_task_of_ela_s_own_that_waits_on_an_expired_request_is_expired(
+    h: Harness,
+) -> None:
+    """It is in no list of the person's, and a recovery looks at every task there is (ADR 0088
+    §1)."""
+    task = await h.engine.create_errand(
+        CapabilityId("memory.learn"), about="an id", attempt=1, goal="Learn."
+    )
+    await h.engine.start_planning(task.id)
+    await h.engine.plan(task.id, plan_for(task.id))
+    request = approval_for(task.id, ApprovalStatus.PENDING, responded_by=None).model_copy(
+        update={"expires_at": h.clock.now() + ONE_SECOND}
+    )
+    await h.approvals.add(request)
+    await h.engine.request_approval(task.id, request)
+    h.clock.advance(ONE_SECOND)
+    assert [one.id for one in (await h.engine.recover()).expired] == [task.id]
 
 
 async def test_a_task_waiting_on_an_expired_request_is_expired(h: Harness) -> None:

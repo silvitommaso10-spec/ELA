@@ -34,7 +34,7 @@ persona ha detto, in una volta: nella 2B, un messaggio della stanza.
 - **Una chiamata di cui non si sa l'esito non si rifà**: può essere stata pagata. La fonte è persa, e la vista lo dice. Così anche una risposta che non
   si legge.
 - **Con il mese pieno il compito resta in coda** e non cammina: prima di farlo partire, ELA guarda che nel mese restino il caso peggiore di chi
-  impara e quello di un piano. `memory.supersede` non aspetta: se non c'è posto non nasce.
+  impara e quello di un piano, e se non ci stanno lo riguarda ogni ora. `memory.supersede` non aspetta: se non c'è posto non nasce.
 - **Uno alla volta.** Chi li fa camminare sta in `ela.executive`, è la **quinta porta** della regola 62, scrive il piano con un autore suo, `ERRAND`, e
   **non vede una parola**: la memoria gli dà solo degli id.
 

@@ -4,7 +4,6 @@ where the connection was never made."""
 
 from __future__ import annotations
 
-import asyncio
 from datetime import timedelta
 from decimal import Decimal
 from pathlib import Path
@@ -14,7 +13,9 @@ import pytest
 from ela.domain import AuditEventType, ErrorMetadata, TaskState
 from ela.executive import errands as module
 from ela.executive.errands import AGAIN_AFTER, LOOKS_AGAIN
+from ela.permissions.capabilities import MEMORY_LEARN
 from ela.ports import PROVIDER_TIMEOUT, PROVIDER_UNREACHABLE, WorstCases
+from ela.tasks.engine import errand_id
 from tests.executive.learning import CAP, COST, HERS, Learner, learner
 from tests.memory.support import answer, proposed
 
@@ -148,6 +149,8 @@ async def test_a_race_for_the_last_place_is_not_one_of_the_three(tmp_path: Path)
         assert one.model.requests == []
         (waiting,) = one.errands._waiting
         assert (waiting.attempt, waiting.cut_off) == (2, 0)
+        assert waiting.task == errand_id(MEMORY_LEARN, waiting.source, 2), "the second one of it"
+        assert waiting.after == one.clock.now() + AGAIN_AFTER[0], "the first of the two"
         await one.later(AGAIN_AFTER[0])
         assert await one.states() == [DENIED, QUEUED], "it waits for the month like the others"
 
@@ -270,14 +273,8 @@ async def test_it_reads_the_clock_of_the_wall_again_every_minute(
         one.model.has_no_network(1)
         one.model.says(answer(HERS))
         await one.says()
-        for _ in range(200):
-            await _turn()
+        (waiting,) = one.errands._waiting
+        await one.until("the one that found nobody has its minute", lambda: waiting.after)
         assert len(one.model.requests) == 1
         one.clock.advance(AGAIN_AFTER[0])
-        for _ in range(200):
-            await _turn()
-        assert len(one.model.requests) == 2
-
-
-async def _turn() -> None:
-    await asyncio.sleep(0)
+        await one.until("the second call has left", lambda: len(one.model.requests) == 2)

@@ -44,6 +44,14 @@ def test_the_seven_are_born_with_theirs_and_the_eighth_is_not_there(world: World
     assert not (world.folder / "altro.md").exists()
 
 
+def test_a_topic_that_is_ela_s_says_so_and_one_of_the_person_s_does_not(world: World) -> None:
+    (world.folder / "barche.md").write_text("# Barche\n\n- Ama la vela.\n", encoding="utf-8")
+    world.look()
+    topics = world.book.overview(NOON).topics
+    assert {one.name for one in topics if one.fixed} == {*FIXED.values()}
+    assert {one.name for one in topics if not one.fixed} == {"Barche"}
+
+
 def test_a_file_the_person_renames_is_still_the_one_it_was(world: World) -> None:
     world.remember("Odia il finocchio.")
     (world.folder / GUSTI).rename(world.folder / "cibi.md")

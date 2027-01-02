@@ -239,7 +239,7 @@ class Learned:
     phrase: str
     told: Told
     use: Use
-    unlisted: bool = False
+    unlisted: bool
     """Whether the thing it was said to fill is not one of its topic's: it is worth none."""
 
     def memory(self, identifier: str) -> Memory:

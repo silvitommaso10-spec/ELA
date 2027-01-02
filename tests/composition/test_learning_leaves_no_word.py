@@ -38,6 +38,7 @@ from ela.ports import (
 from ela.providers.anthropic.models import HAIKU_5_5, SONNET_5_6
 from ela.tools.memory import MEMORY_CODES, MEMORY_UNREADABLE, LearnTool
 from tests.api.planning import with_a_model
+from tests.awaited import first
 from tests.memory.support import answer as memories
 from tests.memory.support import proposed
 from tests.memory.test_without_a_yes import every_method, refused
@@ -87,11 +88,14 @@ class House:
     async def rests(self) -> None:
         """Until who walks the tasks has nothing it can do now."""
         errands = self.ela.errands
-        async with asyncio.timeout(20):
+
+        async def nothing_to_do() -> None:
             while (going := errands._going) is not None and not going.done():
                 if any(not one.done() for one in errands._woken._waiters):
                     return
                 await asyncio.sleep(0.002)
+
+        await first(nothing_to_do(), "who walks the tasks of ELA's own has nothing it can do")
 
     async def overs(self) -> list[Task]:
         """The tasks that looked at what was learned beside the older ones."""
@@ -100,11 +104,14 @@ class House:
 
     async def ended(self, task: TaskId) -> None:
         """Until the task has come to its end, and who walked it has let go of it."""
-        async with asyncio.timeout(20):
+
+        async def over() -> None:
             while (await self.ela.repository.get(task)).state not in ENDED:
                 await asyncio.sleep(0.002)
             while task in self.ela.running:
                 await asyncio.sleep(0.002)
+
+        await first(over(), f"the task {task} is over")
 
     async def end_of(self, task: Task) -> str:
         """The code of the step that failed; where none did, the state the task ended in."""

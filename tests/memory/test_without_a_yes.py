@@ -234,6 +234,25 @@ async def test_a_yes_that_was_not_written_is_not_one(tmp_path: Path) -> None:
         await _all_refuse(one, "a-source")
 
 
+async def test_a_start_that_cannot_ask_for_the_yes_has_none(tmp_path: Path) -> None:
+    """There was one, and the database does not answer: until it does, nobody said yes."""
+
+    class Broken(FakeMemoryYesStore):
+        async def last(self) -> MemoryYes | None:
+            raise OSError("the database does not answer")
+
+    async with house(tmp_path) as one:
+        await one.says_yes()
+        await one.learning.hears(SAID)
+        one.clock.advance(OUT_FOR)
+        await one.room.close()
+        one.yeses = Broken()
+        one.room = one.another()
+        with pytest.raises(OSError, match="does not answer"):
+            await one.room.begin()
+        await _all_refuse(one, "a-source")
+
+
 async def test_without_a_memory_there_is_nothing_to_learn_in(tmp_path: Path) -> None:
     """A yes is not a folder: that one is born when the person opens it."""
     one = House(tmp_path)
@@ -271,6 +290,11 @@ async def test_a_memory_that_was_closed_is_not_opened_again(tmp_path: Path) -> N
 def test_one_word_changed_is_another_text() -> None:
     assert mark_of(TEXT) == mark_of(f"{TEXT}") == TODAY
     assert mark_of(TEXT.replace("30 giorni", "31 giorni")) != TODAY
+
+
+def test_a_text_has_the_mark_it_had() -> None:
+    """It is in the database beside every yes: made in another way, it takes them all back."""
+    assert mark_of("Un testo.") == "5b717354f02c6801"  # pragma: allowlist secret
 
 
 @pytest.mark.parametrize(

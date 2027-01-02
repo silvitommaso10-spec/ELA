@@ -24,6 +24,7 @@ from ela.memory.the_yes import TEXT, mark_of
 from ela.ports import Clock, IdGenerator
 from ela.providers.anthropic import AnthropicProvider, AnthropicSettings
 from ela.testing.fakes import FakeClock, FakePower
+from tests.awaited import first
 from tests.composition.support import create_schema, database_url, declare
 from tests.memory.support import NOON, answer, proposed
 from tests.providers.support import SECRET, FakeAnthropic
@@ -63,6 +64,11 @@ async def _numbers(ela: Ela) -> tuple[int, int, int]:
     return seen.total, seen.waiting, seen.lost
 
 
+async def _are(ela: Ela, numbers: tuple[int, int, int]) -> None:
+    while await _numbers(ela) != numbers:
+        await asyncio.sleep(0.002)
+
+
 async def _the_task(ela: Ela) -> Any:
     (task,) = await ela.repository.tasks(errands=True)
     return task
@@ -88,8 +94,7 @@ async def test_what_ela_was_learning_from_is_lost_and_said(
         await ela.memory.open()
         await ela.memory.say_yes(mark_of(TEXT), "mac")
         await ela.errands.learn(await ela.memory.learning.hears(SAID))
-        async with asyncio.timeout(20):
-            await arrived.wait()
+        await first(arrived.wait(), "the call has left")
         assert await _numbers(ela) == (0, 1, 0)
 
     clock.advance(later)
@@ -108,6 +113,4 @@ async def test_what_ela_was_learning_from_is_lost_and_said(
 
         # And from here on it learns, like any other day.
         await ela.errands.learn(await ela.memory.learning.hears(SAID))
-        async with asyncio.timeout(20):
-            while await _numbers(ela) != (1, 0, 1):
-                await asyncio.sleep(0.002)
+        await first(_are(ela, (1, 0, 1)), "what was said again is a memory")

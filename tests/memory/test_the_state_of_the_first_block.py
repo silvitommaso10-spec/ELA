@@ -97,6 +97,7 @@ def test_it_says_nothing_of_its_form_and_is_read(folder: Path) -> None:
     seen = book.overview(THEN)
     assert [(one.line, one.file) for one in seen.strange] == [(7, "obiettivi.md")]
     assert [one.id for one in seen.absent] == [WAITS]
+    assert seen.kept_out == 0, "that ELA learned from nothing, and counted nothing"
 
 
 def test_opening_it_changes_no_file_and_takes_no_memory_for_corrected(folder: Path) -> None:

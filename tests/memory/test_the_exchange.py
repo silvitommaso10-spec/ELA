@@ -30,7 +30,13 @@ THEN = "Ama il mare."
 
 
 class Interrupted:
-    """The folder, and what happens at the ``at``-th call of it: before the call, or after."""
+    """The folder, and what happens at the ``at``-th call of it: before the call, or after.
+
+    **An ``OSError`` after a call that went is a world harder than the real one.** ``swap`` and
+    ``rename`` of ``DiskMemoryFiles`` are one call of the kernel with nothing after it: it is done,
+    or it answers an error and it is not. So what is wrong only there is nothing to repair: a block
+    the person took away comes back when ``swap`` went and then the disk says no. At that point
+    there can be a fall, and the next start takes it up (``_take_up``)."""
 
     def __init__(self, files: MemoryFiles, hand: Hand) -> None:
         self._files = files

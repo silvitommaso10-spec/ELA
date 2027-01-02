@@ -23,6 +23,7 @@ import pytest
 from ela.memory import OUT_FOR, WAIT, MemoryRefused, Near, Refusal
 from ela.memory.state import STATE
 from ela.ports import FileStamp, MemoryFiles
+from tests.awaited import first
 from tests.memory.support import GUSTI, NOON, World, answer, proposed
 from tests.memory.test_forgotten_stays_forgotten import A_BLOCK, FORGETS, ID, WORD
 from tests.memory.test_the_exchange import Hand, Interrupted
@@ -257,6 +258,57 @@ def test_it_throws_them_away_also_if_the_disk_says_no(tmp_path: Path) -> None:
     assert seen == {("done", True), ("the disk said no", True), ("the disk said no", False)}
 
 
+class NoState(Interrupted):
+    """A disk that has no room for the state, when the test says so."""
+
+    full = False
+
+    def exchange(self, name: str, data: bytes, mark: str) -> str | None:
+        if self.full and name == STATE:
+            raise OSError("disk full")
+        return super().exchange(name, data, mark)
+
+
+def test_who_is_told_no_has_forgotten_nothing_and_what_waited_is_gone(tmp_path: Path) -> None:
+    """The id could not be written: who asked knows it, and the memory is there as it was."""
+    files: list[NoState] = []
+
+    def through(inner: MemoryFiles) -> NoState:
+        files.append(NoState(inner, Hand()))
+        return files[-1]
+
+    world = World(tmp_path, through=through)
+    world.add(A_BLOCK)
+    world.look()
+    world.says(SAID)
+    files[-1].full = True
+    with pytest.raises(OSError, match="disk full"):
+        world.book.forget([ID], world.clock.now())
+    assert world.book.held().sources.waiting == {}
+    files[-1].full = False
+    assert not world.book.forgotten(ID) and HAS in world.used()
+
+
+def _asks_for_the_words(world: World, source: str) -> object:
+    return world.book.said(source, world.clock.now())
+
+
+def _brings_what_nobody_can_read(world: World, source: str) -> object:
+    return world.book.learn(source, "Ecco!", "end_turn", world.clock.now())
+
+
+@pytest.mark.parametrize("asks", [_asks_for_the_words, _brings_what_nobody_can_read])
+def test_the_files_are_looked_at_before_anything_is_said_of_it(
+    tmp_path: Path, asks: Callable[[World, str], object]
+) -> None:
+    """The person took something away a moment ago, and nobody has looked since."""
+    world, _, _, source = _learning(tmp_path)
+    world.take_away(HAS)
+    with pytest.raises(MemoryRefused) as refused:
+        asks(world, source)
+    assert refused.value.code is Refusal.NOT_WAITING
+
+
 async def test_a_gesture_comes_before_a_birth_or_after_it(tmp_path: Path) -> None:
     """The lock is one. After it, the new one is there like any other, and the page of the forgotten
     one shows it: «others with the same words»."""
@@ -285,6 +337,11 @@ async def test_a_gesture_comes_before_a_birth_or_after_it(tmp_path: Path) -> Non
             assert item.memory.phrase == OTHER
 
 
+async def _is_locked(lock: asyncio.Lock) -> None:
+    while not lock.locked():
+        await asyncio.sleep(0)
+
+
 async def test_who_stops_waiting_leaves_neither_half_a_birth_nor_its_source(tmp_path: Path) -> None:
     async with house(tmp_path) as one:
         await one.says_yes()
@@ -292,8 +349,7 @@ async def test_who_stops_waiting_leaves_neither_half_a_birth_nor_its_source(tmp_
         task = asyncio.create_task(
             one.learning.learns(source, answer(AGAIN, CLASS), "end_turn")  # type: ignore[arg-type]
         )
-        while not one.room._lock.locked():
-            await asyncio.sleep(0)
+        await first(_is_locked(one.room._lock), "the birth has the lock of the memory", task)
         task.cancel()
         with pytest.raises(asyncio.CancelledError):
             await task
@@ -401,6 +457,71 @@ def test_a_birth_that_is_undone_takes_its_words_from_nobody(tmp_path: Path) -> N
             assert list(world.book.held().sources.waiting) in ([waits], [source, waits]), at
         world.restart()
         assert world.used()[AGAIN["phrase"]].quote == AGAIN["quote"], at
+
+
+def test_a_hand_that_undoes_a_birth_takes_the_words_of_nobody_else(tmp_path: Path) -> None:
+    """The person takes away a line of theirs while another of the same words is being born: it is
+    not born, and the one that was there keeps its quote. What was written of it goes at once, and
+    not at the next look."""
+    hers = "Ama il mare."
+
+    def again(root: Path) -> tuple[World, Hand, str]:
+        world, hand, _, source = _learning(root)
+        world.add(f"- {hers}", DAYS)
+        assert world.learns(source, AGAIN) is not None
+        world.later(seconds=OUT_FOR.total_seconds())
+        return world, hand, world.says(SAID)
+
+    world, hand, source = again(tmp_path / "count")
+    hand.arm(-1, lambda: None)
+    hand.moment = -1
+    world.learns(source, AGAIN | {"phrase": OTHER}, CLASS)
+    undone = 0
+    for at in range(hand.moment + 1):
+        world, hand, source = again(tmp_path / str(at))
+        hand.arm(at, lambda world=world: world.take_away(hers, name=DAYS))  # type: ignore[misc]
+        try:
+            world.learns(source, AGAIN | {"phrase": OTHER}, CLASS)
+        except MemoryRefused as refused:
+            assert refused.code is Refusal.NOT_WAITING, at
+            hand.arm(-1, lambda: None)
+            there = [one for one in world.holding([OTHER, "ceramica"]) if not one.startswith(".")]
+            assert there == [], at
+            undone += 1
+        assert world.used()[AGAIN["phrase"]].quote == AGAIN["quote"], at
+    assert undone > 1
+
+
+def test_who_has_another_quote_now_takes_the_one_of_before_from_nobody(tmp_path: Path) -> None:
+    """Two that had the same, and the person has written another in the first."""
+    world, _, _, source = _learning(tmp_path)
+    found = world.learns(source, AGAIN)
+    assert found is not None
+    world.learns(world.says(SAID), AGAIN | {"phrase": OTHER, "topic": "Le giornate"})
+    world.change(f": «{AGAIN['quote']}»", ": «mai più, grazie»")
+    world.book.forget(found.born, world.clock.now())
+    assert world.used()[OTHER].quote == AGAIN["quote"]
+
+
+def test_what_ela_keeps_to_put_a_file_back_has_nothing_of_who_was_forgotten(
+    tmp_path: Path,
+) -> None:
+    """The whole file is gone, and of what was in it the person forgets one: its words are in the
+    process no more, and another that had the same quote goes back without it, where it was."""
+    world, _, _, source = _learning(tmp_path, GOALS)
+    first = world.learns(source, AGAIN)
+    other = world.learns(world.says(SAID), AGAIN | {"phrase": OTHER})
+    assert first is not None and other is not None
+    (world.folder / GUSTI).unlink()
+    world.look()
+    assert AGAIN["quote"] in repr(world.book.held())
+    world.book.forget(first.born, world.clock.now(), missing=True)
+    for gone in (AGAIN["phrase"], AGAIN["quote"]):
+        assert gone not in repr(world.book.held())
+    world.book.put_back(other.born, world.clock.now())
+    assert world.used()[OTHER].quote is None
+    world.later(seconds=OUT_FOR.total_seconds())
+    assert world.holding([AGAIN["phrase"], AGAIN["quote"]]) == []
 
 
 NOT_ONE_OF_ELA_S = b"\xff\xfe\x00"

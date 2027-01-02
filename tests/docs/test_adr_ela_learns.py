@@ -7,6 +7,7 @@ makes it true. The totals are the code's of today, where this ADR changed them.
 from __future__ import annotations
 
 import re
+from datetime import UTC, datetime
 from pathlib import Path
 from typing import Final
 
@@ -59,6 +60,26 @@ def test_every_section_the_code_names_is_there() -> None:
                 named |= {int(one) for one in re.findall(r"\d+", said)}
 
     assert named <= there == set(range(1, 11))
+
+
+def test_the_numbers_it_writes_are_the_ones_of_the_code() -> None:
+    from ela.executive import errands
+    from ela.memory import book, hand, sources
+
+    again = [one.total_seconds() for one in errands.AGAIN_AFTER]
+    assert again == [60, 600] and "la seconda dopo un minuto, la terza dopo dieci" in section(1)
+    assert errands.LOOKS_AGAIN.total_seconds() == 3600 and "lo riguarda ogni ora" in section(1)
+    assert book.MOST_NEAR == 8 and "sono i primi otto che l'indice trova" in section(5)
+    assert hand.MOST_ALWAYS == 8 and "non lo dà a più di otto" in section(8)
+    assert sources.MOST_WAITING == 20 and "ne aspettano anche venti" in section(9)
+
+
+def test_its_day_is_the_one_its_capabilities_are_born_on() -> None:
+    from ela.permissions import memory_learn, memory_supersede
+
+    (day,) = re.findall(r"^- \*\*Data:\*\* (\S+)", adr_text(), re.M)
+    for born in (memory_learn(), memory_supersede()):
+        assert born.created_at == datetime.fromisoformat(day).replace(tzinfo=UTC)
 
 
 def test_its_rules_bring_them_to_the_ones_of_today() -> None:

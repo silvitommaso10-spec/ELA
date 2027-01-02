@@ -44,9 +44,12 @@ async def test_it_is_in_no_list_of_the_person_s(clocked: Clocked) -> None:
     assert ([one["id"] for one in finished["tasks"]], finished["total"]) == ([mine], 1)
     counted = (await client.get("/diagnostics")).json()["tasks"]
     assert counted == {"CREATED": 1, "COMPLETED": 1}
-    around = (await client.get("/context")).text
-    assert other in around
-    assert str(alive.id) not in around and str(ended.id) not in around
+    around = await client.get("/context")
+    assert other in around.text
+    assert str(alive.id) not in around.text and str(ended.id) not in around.text
+    work, due = around.json()["work"], around.json()["deadlines"]
+    assert (work["shown"], work["total"], work["states"]) == (1, 1, {"CREATED": 1})
+    assert (due["shown"], due["total"]) == (0, 0), "nothing of the person's is due"
 
     page = (await client.get(f"/tasks/{alive.id}")).json()
     assert (page["id"], page["goal"]) == (str(alive.id), "Learn.")

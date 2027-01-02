@@ -144,13 +144,13 @@ class Overview:
     elsewhere: tuple[Place, ...]
     refuses: Refusal | None
     """Why ELA does not write in the files now, where it does not."""
-    waiting: int = 0
+    waiting: int
     """How many things the person said ELA has still to learn from."""
-    lost: int = 0
+    lost: int
     """How many taught it nothing, since the memory was opened, because something went wrong."""
-    thrown: int = 0
+    thrown: int
     """How many a «dimentica» threw away, since then."""
-    kept_out: int = 0
+    kept_out: int
     """How many memories it would have learned had the form of a secret, since it was born."""
 
     @property
@@ -196,7 +196,7 @@ class Forgotten:
     learn from."""
 
     left_in: tuple[str, ...]
-    thrown: int = 0
+    thrown: int
 
 
 @dataclass(frozen=True, slots=True)
@@ -1058,7 +1058,7 @@ class Book:
         return tuple(one for one in known if _one_in_the_other(self._quote_of(one), its))
 
     def _quote_of(self, identifier: str) -> str:
-        memory = self._held.seen.get(identifier) or self._held.last.get(identifier)
+        memory = self._held.seen.get(identifier)
         return _words_of(memory.quote if memory is not None else None)
 
     # What came out -------------------------------------------------------------------------------

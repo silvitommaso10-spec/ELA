@@ -31,6 +31,7 @@ from ela.tools.memory import (
     MEMORY_WRITTEN,
     SUPERSEDE_PROFILE,
 )
+from tests.awaited import first
 from tests.executive.learning import CAP, COST, Learner, learner
 from tests.memory.support import answer, proposed
 
@@ -304,7 +305,9 @@ async def test_before_the_sending_no_word_leaves_and_nothing_is_paid(
         assert len(one.model.requests) == 1
         done = await _result(one)
         assert done.error is not None and done.error.code == code
-        assert done.usage is not None and not done.usage.sent
+        usage = done.usage
+        assert usage is not None and not usage.sent
+        assert (usage.input_tokens, usage.output_tokens) == (0, 0)
         _, held = await one.errands._spending.ledger(one.clock.now())
         assert (held.reserved, held.spent) == (0, COST), "the two that taught something"
 
@@ -389,8 +392,8 @@ async def test_cut_by_a_stop_it_is_ended_and_nothing_was_lost(tmp_path: Path) ->
         one.model.says(answer(NEW))
         one.model.waits_then(hangs, over(1))
         await one.says(SAID)
-        await arrived.wait()
-        await one.errands.stopped()
+        await first(arrived.wait(), "the call has left")
+        await one.stops()
         assert await _overs(one) == [TaskState.EXECUTING] and one.running == set()
 
         cut = await one.errands.close_orphans()

@@ -7,13 +7,16 @@ from __future__ import annotations
 
 from datetime import timedelta
 from pathlib import Path
+from uuid import UUID
 
 import pytest
 
-from ela.memory import OUT_FOR, MemoryRefused, Refusal, Source, Sure, Use
+from ela.memory import OUT_FOR, MemoryRefused, Presence, Refusal, Source, Sure, Use
 from ela.memory.hand import MOST_ALWAYS, ROLES
 from ela.memory.learning import TOPICS_SAID, Fell
 from ela.memory.sources import MOST_WAITING
+from ela.memory.state import MEMORY_ID, new_id
+from ela.testing.fakes import FakeIdGenerator
 from tests.memory.support import GUSTI, NOON, World, proposed
 from tests.memory.test_nothing_of_the_person_s_is_lost import CannotNow
 from tests.memory.test_the_exchange import Hand, Interrupted
@@ -79,7 +82,8 @@ def test_what_is_of_no_topic_goes_in_one_that_appears_then(tmp_path: Path) -> No
     assert not (world.folder / "altro.md").exists()
     said = "Ho un gatto, e una bici."
     world.learns(world.says(said), OTHER)
-    assert world.text("altro.md").startswith("# Altro · ")
+    first = world.text("altro.md").split("\n", 1)[0]
+    assert first.startswith("# Altro · ") and first.endswith(" · 1"), "its first version"
     world.learns(world.says(said), proposed("Ha una bici.", "una bici", topic="altro"))
     assert {one.file for one in world.book.in_use()} == {"altro.md"}
     assert world.book.overview(NOON).total == 2
@@ -237,6 +241,70 @@ def test_where_ela_cannot_write_it_hears_nothing_and_loses_what_it_had(tmp_path:
         assert refused.value.code is Refusal.CANNOT_WRITE
     above = world.book.overview(NOON)
     assert (above.waiting, above.lost, above.total) == (0, 1, 0)
+
+
+class Repeats(FakeIdGenerator):
+    """Gives ``again`` first, and then everything twice."""
+
+    def __init__(self, again: UUID) -> None:
+        super().__init__()
+        self._left = [again]
+
+    def new_uuid(self) -> UUID:
+        if not self._left:
+            self._left = [super().new_uuid()] * 2
+        return self._left.pop()
+
+
+@pytest.mark.parametrize("where", ["in a line that is stopped", "in a file ela does not read"])
+def test_each_one_that_is_born_has_an_id_nobody_has(tmp_path: Path, where: str) -> None:
+    """Neither the one beside it, nor what is written where ELA uses nothing of it: the person may
+    put it right one day, and there would be two."""
+    world = World(tmp_path)
+    again = FakeIdGenerator().new_uuid()
+    taken = new_id(Repeats(again), lambda _: False, MEMORY_ID)
+    if where == "in a line that is stopped":
+        world.add(f"- Il PIN della cantina è 4821.\n  detto da te il 2026-12-28\n  {taken}")
+    else:
+        (world.folder / "vecchio.txt").write_text(f"- Una riga.\n  {taken}\n", encoding="utf-8")
+    assert world.used() == {} and taken not in world.book.held().state.known
+    source = world.says(SAID)
+    world.book._ids = Repeats(again)
+    found = world.learns(source, TASTE, CLASS)
+    assert found is not None
+    assert len({*found.born, taken}) == 3
+
+
+def test_what_there_is_of_it_is_said_by_its_id(tmp_path: Path) -> None:
+    """For who checks what was written: as the files are now, and with no word of it."""
+    world = World(tmp_path)
+    found = world.learns(world.says(SAID), TASTE)
+    assert found is not None
+    (one,) = found.born
+
+    def there() -> Presence:
+        return world.book.presence(one, world.clock.now())
+
+    assert world.book.presence("k7m2p4qd", world.clock.now()) is Presence.NEVER
+    assert there() is Presence.THERE
+    as_it_was = world.text()
+    world.take_away(TASTE["phrase"])
+    assert there() is Presence.THERE, "nothing is decided yet"
+    world.save(as_it_was)
+    world.change("finché non cambia", "fino al 2026-12-27")
+    assert there() is Presence.OVER
+    world.book.forget([one], world.clock.now())
+    assert there() is Presence.TAKEN
+
+
+def test_a_disk_that_had_no_room_is_asked_again_before_saying_no(tmp_path: Path) -> None:
+    """Who says something, and who brings what a model answered."""
+    world = World(tmp_path)
+    world.book._refuses = Refusal.CANNOT_WRITE
+    source = world.says(SAID)
+    world.book._refuses = Refusal.CANNOT_WRITE
+    found = world.learns(source, TASTE)
+    assert found is not None and set(world.used()) == {TASTE["phrase"]}
 
 
 def _moments(root: Path) -> int:
