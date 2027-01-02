@@ -16,6 +16,10 @@ the fixture's (decision 86 of the review after the proof): **the test before is 
 worker ran, of any module** — recorded by ``tests/conftest.py`` as each test ends —; and **a child
 of the worker that has ended is named and then collected**, so that one test fails, not every
 test after it.
+
+On 2027-01-02 the process found was a ``ps`` that was ending (M9.14). **Who is ending is let end
+before it is named**, within a ceiling: the tests that want it over move the clock of the loop.
+What is asked of a product, instead, is asked of now — ``shell.descendants()``, ``drivers()``.
 """
 
 from __future__ import annotations
@@ -37,6 +41,7 @@ from tests import browser_leftovers, machines
 from tests.awaited import CEILING, lasts
 from tests.browser_leftovers import collected, running, scratch
 from tests.infrastructure.machine import test_browser as shell
+from tests.prepared_ps import CHILD, GRANDCHILD, WORKER, at_the_ceiling, prepared
 
 
 @pytest.fixture
@@ -145,7 +150,7 @@ def test_on_linux_it_is_named_by_its_state_and_by_the_parent_that_should_collect
     assert "python" in said.lower()
 
 
-def test_the_test_before_is_the_last_one_the_worker_ran_whatever_its_module() -> None:
+async def test_the_test_before_is_the_last_one_the_worker_ran_whatever_its_module() -> None:
     """Decision 86 (a) of the review of M13.10: the test that ran before on the worker is any test
     of any module, as each one ends — not only one of those that ask for the fixture, and not only
     one that reached its teardown. On ubuntu, on 2026-10-29, «no test ran before it on this worker»
@@ -157,7 +162,7 @@ def test_the_test_before_is_the_last_one_the_worker_ran_whatever_its_module() ->
     child = subprocess.Popen(["/bin/sleep", "61"])
     folder = scratch()
     try:
-        said = shell.found_before(folder)
+        said = await shell.found_before(folder)
     finally:
         child.kill()
         child.wait()
@@ -166,7 +171,61 @@ def test_the_test_before_is_the_last_one_the_worker_ran_whatever_its_module() ->
     assert f"left by {other}: " in said
 
 
-def test_a_child_of_the_worker_that_ended_is_named_once_and_then_collected(
+@machines.needs(machines.POSIX, why="a ps of the test's is a script of its shell")
+async def test_who_is_ending_before_a_test_is_let_end_and_not_named(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    """The red of 2027-01-02, as the guard said it: «88432 ((ps)): (gone)»."""
+    prepared(monkeypatch, tmp_path, [(CHILD, os.getpid(), "S", "(ps)")], [])
+
+    assert await shell.found_before(tmp_path, "tests/x.py::test_the_one_before") == ""
+
+
+async def test_one_that_somebody_collects_after_the_first_look_is_not_named(
+    ended: subprocess.Popen[bytes], tmp_path: Path
+) -> None:
+    """Ended, and still there at the first look: who launched it had not had its turn yet."""
+
+    async def collects() -> None:
+        ended.wait()
+
+    collecting = asyncio.ensure_future(collects())
+    assert ended.pid in dict(shell.started()), "the precondition: nobody has collected it"
+
+    assert await shell.found_before(tmp_path, "tests/x.py::test_the_one_before") == ""
+
+    await collecting
+
+
+def test_a_child_that_ended_and_nobody_collected_is_there_when_a_product_returns(
+    ended: subprocess.Popen[bytes],
+) -> None:
+    """Decision 11 of M9.14: a product that kills its child and returns without waiting for it has
+    left it there. Who looked a moment later would find nobody — the loop collects it meanwhile —,
+    and would say that the product is right: 200 times out of 200, measured on Linux. So the looks a
+    test of a product has are plain functions: no turn of the loop goes by in them."""
+    assert ended.pid in dict(shell.started())
+    assert ended.pid in shell.drivers()
+    assert shell.descendants() != []
+
+
+@machines.needs(machines.POSIX, why="a ps of the test's is a script of its shell")
+@pytest.mark.parametrize("name", ["(ps)", "<defunct>", "ps <defunct>", "ps", WORKER, "sleep"])
+def test_what_a_test_of_a_product_asks_is_who_is_there_now(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, name: str
+) -> None:
+    """Whoever it is, at the first look and with no other."""
+    there = [(CHILD, os.getpid(), "S", name), (GRANDCHILD, CHILD, "S", name)]
+    ps = prepared(monkeypatch, tmp_path, there, [])
+    assert shell.descendants() == [name, name]
+    assert len(ps.asked()) == 1
+
+    ps = prepared(monkeypatch, tmp_path, there, [])
+    assert shell.drivers() == [CHILD], "its own children, and not theirs"
+    assert len(ps.asked()) == 1
+
+
+async def test_a_child_of_the_worker_that_ended_is_named_once_and_then_collected(
     ended: subprocess.Popen[bytes],
 ) -> None:
     """Decision 86 (b): a process that ended and is the worker's own child is the worker's to
@@ -175,8 +234,8 @@ def test_a_child_of_the_worker_that_ended_is_named_once_and_then_collected(
     ubuntu the same one failed eighty-six tests, and hid the one that left it."""
     folder = scratch()
     try:
-        first = shell.found_before(folder, "tests/x.py::test_the_one_before")
-        then = shell.found_before(folder, "tests/x.py::test_the_one_before")
+        first = await at_the_ceiling(shell.found_before(folder, "tests/x.py::test_the_one_before"))
+        then = await shell.found_before(folder, "tests/x.py::test_the_one_before")
     finally:
         shutil.rmtree(folder, ignore_errors=True)
 
@@ -251,7 +310,9 @@ def test_a_process_that_is_not_a_child_of_the_worker_is_left_alone(
     assert running(os.getppid())
 
 
-def test_what_runs_before_a_test_begins_is_named_whole_with_the_test_before_and_swept() -> None:
+async def test_what_runs_before_a_test_begins_is_named_whole_with_the_test_before_and_swept() -> (
+    None
+):
     """What the fixture does before every test of the real browser, on a process of its own: a
     child of the worker, so swept **and collected** — its status is the fixture's, and ``child``
     cannot read it any more (decision 86 (b)); that it was killed, and not ended by itself, is that
@@ -259,7 +320,7 @@ def test_what_runs_before_a_test_begins_is_named_whole_with_the_test_before_and_
     child = subprocess.Popen(["/bin/sleep", "61"])
     folder = scratch()
     try:
-        said = shell.found_before(folder, "tests/x.py::test_the_one_before")
+        said = await shell.found_before(folder, "tests/x.py::test_the_one_before")
         still = running(child.pid)
         with pytest.raises(ChildProcessError):
             os.waitpid(child.pid, os.WNOHANG)

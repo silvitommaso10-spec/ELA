@@ -52,8 +52,10 @@ __all__ = [
     "collected",
     "left",
     "named",
+    "remained",
     "running",
     "scratch",
+    "started",
     "sweep",
 ]
 
@@ -84,6 +86,32 @@ def _table() -> list[tuple[int, str, str]]:
         if len(fields) == 3 and fields[0].isdigit():
             rows.append((int(fields[0]), fields[1], fields[2]))
     return rows
+
+
+def started(*, children: bool = False) -> list[tuple[int, str]]:
+    """What this process has started and the kernel still knows — ``ps`` itself aside."""
+    out = subprocess.run(
+        [PS, "-A", "-o", "pid=,ppid=,stat=,comm="], capture_output=True, text=True, check=True
+    ).stdout
+    below: dict[int, list[tuple[int, str]]] = {}
+    for line in out.split("\n"):
+        fields = line.split(None, 3)
+        if len(fields) == 4 and fields[0].isdigit() and fields[1].isdigit():
+            name = fields[3].rsplit("/", 1)[-1]
+            below.setdefault(int(fields[1]), []).append((int(fields[0]), name))
+    found: list[tuple[int, str]] = []
+    todo = [os.getpid()]
+    while todo:
+        for pid, name in below.get(todo.pop(), []):
+            if name != "ps":
+                found.append((pid, name))
+                todo += [] if children else [pid]
+    return found
+
+
+async def remained() -> list[tuple[int, str]]:
+    """What this process has started and is left to the test after."""
+    return started()
 
 
 def running(pid: int) -> bool:

@@ -3,23 +3,47 @@
 Built **without a browser**: a process that names a folder in its arguments is all a browser is to
 :mod:`tests.browser_leftovers`, and what is asserted here is the helper — that it sees what was
 left, in the two cases a walk of the test's own descendants misses, and that after it nothing is.
+
+**And the two looks at what this worker has started** (M9.14): the photograph, which waits for
+nobody, and the one that lets who is ending end. What they are held to is on tables a test wrote
+(``tests/prepared_ps.py``), and on two real crowds.
 """
 
 from __future__ import annotations
 
+import asyncio
 import os
 import shutil
 import signal
 import subprocess
 import sys
+import threading
 import time
 from collections.abc import Iterator
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 import pytest
 
 from tests import machines
-from tests.browser_leftovers import PROFILE, Left, left, named, scratch, sweep
+from tests.browser_leftovers import (
+    PROFILE,
+    Left,
+    left,
+    named,
+    remained,
+    scratch,
+    started,
+    sweep,
+)
+from tests.prepared_ps import (
+    CHILD,
+    GRANDCHILD,
+    WORKER,
+    at_the_ceiling,
+    prepared,
+    program,
+)
 
 pytestmark = machines.needs(machines.POSIX, why="ps, SIGSTOP and SIGKILL are POSIX's")
 
@@ -158,3 +182,192 @@ def test_only_a_profile_of_playwright_s_is_taken_away_and_a_link_is_never_follow
 
 def test_a_folder_that_is_not_there_has_nothing_left(tmp_path: Path) -> None:
     assert not left(tmp_path / "never-made")
+
+
+# ----------------------------------------------------------------------------------------
+# What this worker has started: now, and what is left of it to the test after
+# ----------------------------------------------------------------------------------------
+
+State = tuple[str, str]
+"""What ``ps`` says of a process besides whose it is: its state, and its name."""
+
+
+def child(said: State) -> tuple[int, int, str, str]:
+    return (CHILD, os.getpid(), *said)
+
+
+NOT_YET_LEFT: dict[str, State] = {
+    "in parentheses: it was ending when it was asked who it was": ("S", "(bash)"),
+    "ended, as macOS says it": ("Z", "<defunct>"),
+    "ended, as Linux says it": ("Z", "ps <defunct>"),
+    "a ps of somebody else's": ("R", "ps"),
+    "not born yet: it has the name of its parent": ("S", WORKER),
+}
+
+
+@pytest.mark.parametrize(
+    "said", [pytest.param(said, id=name) for name, said in NOT_YET_LEFT.items()]
+)
+async def test_who_is_gone_at_the_next_look_was_ending_and_is_not_left(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, said: State
+) -> None:
+    """The red of 2027-01-02: a ``ps`` that was ending was «a process of a test», and the test after
+    fell before it began. It is asked for by its pid, and so is who asks: a ``ps`` that does not
+    answer is not «nobody is there»."""
+    ps = prepared(monkeypatch, tmp_path, [child(said)], [])
+
+    assert await remained() == []
+    assert [look[:2] for look in ps.asked()] == [["-A", "-o"], ["-p", f"{os.getpid()},{CHILD}"]]
+
+
+@pytest.mark.parametrize(
+    ("at_first", "then", "name"),
+    [
+        pytest.param(("S", "(bash)"), ("Z", "<defunct>"), "(bash)", id="it ended, uncollected"),
+        pytest.param(("S", "(bash)"), ("S", "(bash)"), "(bash)", id="it does not end"),
+        pytest.param(("Z", "<defunct>"), ("Z", "<defunct>"), "<defunct>", id="nobody collects it"),
+        pytest.param(("Z", "ps <defunct>"), ("Z", "ps <defunct>"), "ps <defunct>", id="on Linux"),
+        pytest.param(("R", "ps"), ("S", "ps"), "ps", id="a ps that stays"),
+        pytest.param(("R", "ps"), ("Z", "<defunct>"), "ps", id="a ps that ended, uncollected"),
+        pytest.param(("S", WORKER), ("S", "ps"), "ps", id="born a ps, and it stays"),
+        pytest.param(("S", WORKER), ("S", "(ps)"), WORKER, id="born, and it does not end"),
+    ],
+)
+async def test_who_is_there_at_the_ceiling_is_left_and_is_named(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, at_first: State, then: State, name: str
+) -> None:
+    """The contrary, whatever its name: with the one it had while it was alive, or the first."""
+    prepared(monkeypatch, tmp_path, [child(at_first)], [child(then)])
+
+    assert await at_the_ceiling(remained()) == [(CHILD, name)]
+
+
+@pytest.mark.parametrize("name", ["sleep", "gossips", "psql", "Google Chrome f"])
+async def test_who_runs_is_left_and_nobody_is_waited_for(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, name: str
+) -> None:
+    """**Not one turn of the loop**: a coroutine driven by hand gives back here if it waits. And a
+    name that ends in «ps» is a name as the others: until M9.14 one of four filters skipped it."""
+    ps = prepared(monkeypatch, tmp_path, [child(("S", name))], [])
+
+    with pytest.raises(StopIteration) as answered:
+        remained().send(None)
+
+    assert answered.value.value == [(CHILD, name)]
+    assert len(ps.asked()) == 1
+
+
+@pytest.mark.parametrize("name", ["node", "gossips", WORKER])
+@pytest.mark.parametrize("at_first", [WORKER, f"({WORKER})"])
+async def test_who_had_the_name_of_its_parent_is_what_it_is_at_the_next_look(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, at_first: str, name: str
+) -> None:
+    """A child looked at between its birth and its ``exec`` has the name of its parent, and nobody
+    knows what it will be. Looked at once more, and no more than once: alive, it is left."""
+    ps = prepared(monkeypatch, tmp_path, [child(("S", at_first))], [child(("S", name))])
+
+    assert await remained() == [(CHILD, name)]
+    assert len(ps.asked()) == 2
+
+
+async def test_who_runs_under_a_parent_that_is_ending_is_left(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    prepared(monkeypatch, tmp_path, [child(("S", "(sh)")), (GRANDCHILD, CHILD, "S", "sleep")], [])
+
+    assert await remained() == [(GRANDCHILD, "sleep")]
+
+
+NO_ANSWER = {
+    "it says that it failed": ("echo boom >&2; exit 1", "boom"),
+    "it says nothing": ("exit 0", "ended with 0"),
+    "it says of others": ("echo '1 0 S launchd'", "launchd"),
+    "it fails half way": (f"echo '{os.getpid()} 1 S {WORKER}'; exit 3", "ended with 3"),
+}
+
+
+@pytest.mark.parametrize(
+    ("body", "said"), [pytest.param(*one, id=name) for name, one in NO_ANSWER.items()]
+)
+async def test_a_ps_that_does_not_answer_is_not_nobody(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, body: str, said: str
+) -> None:
+    """Who asks is in every answer, and one without is an error that says what ``ps`` did say: at
+    the photograph, and when who is ending is asked for by its pid."""
+    program(monkeypatch, tmp_path, body)
+    with pytest.raises(AssertionError, match=said):
+        started()
+    with pytest.raises(AssertionError, match=said):
+        await remained()
+
+    everybody = f"printf '{os.getpid()} 1 S {WORKER}\\n{CHILD} {os.getpid()} S (bash)\\n'"
+    program(monkeypatch, tmp_path, f'if [ "$1" = -A ]; then {everybody}; exit 0; fi\n{body}')
+    assert started() == [(CHILD, "(bash)")], "the precondition: the photograph is answered"
+    with pytest.raises(AssertionError, match=said):
+        await remained()
+
+
+def test_the_photograph_counts_whoever_is_there_and_looks_once(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    """The contrary of the look that waits, and what a test of the product asks: «when the close
+    returns» nobody is there **now**, not a moment later (decision 11). Only the ``ps`` that
+    answers is left out, by its pid."""
+    names = [name for _, name in NOT_YET_LEFT.values()] + ["sleep", "gossips"]
+    rows = [(CHILD + n, os.getpid(), "S", name) for n, name in enumerate(names)]
+    below = (CHILD + len(rows), CHILD, "Z", "<defunct>")
+    ps = prepared(monkeypatch, tmp_path, [*rows, below], [])
+
+    there = started()
+
+    assert sorted(there) == [(pid, name) for pid, _, _, name in [*rows, below]]
+    assert len(ps.asked()) == 1
+
+    prepared(monkeypatch, tmp_path, [*rows, below], [])
+    assert sorted(started(children=True)) == [(pid, name) for pid, _, _, name in rows]
+
+
+async def test_the_ps_of_others_that_go_by_meanwhile_are_not_left() -> None:
+    """Real ones, of two threads that launch nothing else: born, running, ending and waiting to be
+    collected while this looks. On the Mac the filter of before counted one in 128 looks of 179."""
+    over = threading.Event()
+    asked = ["/bin/ps", "-A", "-o", "pid=,ppid=,comm="]
+
+    def launches() -> int:
+        launched = 0
+        while not over.is_set():
+            subprocess.run(asked, capture_output=True, check=True)
+            launched += 1
+        return launched
+
+    with ThreadPoolExecutor(2) as threads:
+        launching = [threads.submit(launches) for _ in range(2)]
+        try:
+            found = [one for _ in range(20) for one in await remained()]
+        finally:
+            over.set()
+
+    assert found == []
+    assert all(one.result() for one in launching), "the precondition: each launched its own"
+
+
+KILOBYTES = 1024
+"""More than a pipe and the buffer of its reader hold, on any system: who writes this much cannot
+end until the loop has read it."""
+
+
+async def test_a_ps_of_the_loop_whose_pipe_is_full_is_let_end(tmp_path: Path) -> None:
+    """Who waits without giving way to the loop waits for somebody who waits for the loop: the
+    table of a Mac is more than a pipe holds, and a ``ps`` the loop had launched ended only once the
+    loop turned (2027-01-02). Named ``ps`` by a link, which is the name a kernel gives it."""
+    ps = tmp_path / "ps"
+    ps.symlink_to("/bin/bash")
+    writes = f"for ((n = 0; n < {KILOBYTES}; n++)); do echo {'x' * 1023}; done"
+    writing = await asyncio.create_subprocess_exec(ps, "-c", writes, stdout=asyncio.subprocess.PIPE)
+    read = asyncio.ensure_future(writing.communicate())
+    assert dict(started())[writing.pid] == ps.name, "the precondition: it cannot have ended"
+
+    assert await remained() == []
+
+    said, _ = await read
+    assert len(said) == KILOBYTES * 1024
