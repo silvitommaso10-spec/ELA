@@ -369,6 +369,9 @@ giro 53188532930: il browser del profilo ci ha messo fino a 22,5 secondi a parti
 
 ***Annotato il 2027-01-02*** (decisioni 234-240 dello stesso branch): il primo push, a `88e994c`, è verde su ubuntu e su windows e **rosso su macOS, per una prova** (giro 53217929547): dava due secondi a una chiusura sana. La riparazione è qui, in `tests/` e `docs/`, e chiede un secondo push. Il merge resta uno.
 
+***Annotato il 2027-01-02*** (branch `m9.14-la-guardia-e-il-ps-che-esce`, blocco 1-10 della sessione principale): si registra fuori dalla fila **`M9.14`** — la guardia delle prove del browser conta un `ps` che sta finendo, e la prova
+dopo cade senza cominciare; trovata dal primo `make check` di `M14.1e` —, e **viene dopo `M13.13f`**. Ha un branch suo, e la SPEC. Solo `tests/` e `docs/`.
+
 ***Annotato il 2026-12-27*** (decisioni 192 e 194 dello stesso branch): **`M9.8` passa davanti**, per la regola scritta qui sopra: uno dei suoi test è rosso per l'attesa che eredita. È
 `test_a_browser_ela_did_not_start_is_told_once_too`, in `tests/infrastructure/machine/test_account_window.py`, nel giro 52134186879 della CI, a `3e740c6`, sul job macOS: aspetta 0,2 secondi fissi, e se
 `ps` ci mette di più il controllo arriva prima del segnale, com'è riprodotto sul Mac. **Si fa in una sessione e su un branch suoi, dopo il codice del branch `m4.3b-un-si-che-scade` e prima del merge di `M14.7`**, che prende `main` con lei dentro. Sul branch di `M14.7` non si ripara niente.
@@ -445,6 +448,7 @@ il merge di `M14.1d` e prima che ADR 0091 diventi Accettata.** L'ordine non camb
 - `M9.11` — riservata — ELA che si spegne mentre lancia un programma può non finire di chiudersi
 - `M9.12` — Implementata — La regola delle attese nuove, le letture dell'uscita, e il costo dei test di M13.9
 - `M9.13` — Implementata — Le attese che comprendono il lancio di un browser, e la fotografia di uno che non risponde
+- `M9.14` — Proposta — La guardia delle prove non conta un `ps` che sta uscendo
 - `M10.3b` — Implementata — Una riga che `ela init` scrive, tolto il `#`, ferma l'avvio
 - `M13.2b` — Implementata — Un comando annullato mentre parte non lascia vivo niente
 - `M13.3b` — Implementata — Un merge in main il cui titolo non comincia con Merge: il test non lo vede
