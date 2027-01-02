@@ -26,34 +26,11 @@ import asyncio
 import json
 import os
 import signal
-import subprocess
 import sys
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
 INTERRUPTED = 130
-
-
-def started() -> list[tuple[int, str]]:
-    """What this process has started and the kernel still knows — ``ps`` itself aside."""
-    out = subprocess.run(
-        ["/bin/ps", "-A", "-o", "pid=,ppid=,comm="], capture_output=True, text=True, check=True
-    ).stdout
-    children: dict[int, list[tuple[int, str]]] = {}
-    for line in out.split("\n"):
-        fields = line.split(None, 2)
-        if len(fields) == 3 and fields[0].isdigit() and fields[1].isdigit():
-            children.setdefault(int(fields[1]), []).append(
-                (int(fields[0]), fields[2].rsplit("/", 1)[-1])
-            )
-    found: list[tuple[int, str]] = []
-    todo = [os.getpid()]
-    while todo:
-        for pid, name in children.get(todo.pop(), []):
-            if name != "ps":
-                found.append((pid, name))
-                todo.append(pid)
-    return found
 
 
 def declare(folder: Path) -> None:
@@ -83,6 +60,7 @@ async def main(mode: str, folder: Path, origin: str) -> None:
     from ela.composition import Settings, build
     from ela.permissions import BROWSER_READ
     from ela.testing.fakes import FakePower, FakeStop
+    from tests.browser_leftovers import started
     from tests.composition.support import create_schema
 
     what, _, interrupted = mode.partition("-")
@@ -115,6 +93,7 @@ async def main(mode: str, folder: Path, origin: str) -> None:
             # One turn, and one more: the call has been handed to the driver, and is in flight.
             await asyncio.sleep(0)
             await asyncio.sleep(0)
+        # A look that waits for nobody: the closing just asked for is still in flight after it.
         print(json.dumps({"started": started()}), flush=True)
         if interrupted:
             signal.raise_signal(signal.SIGINT)

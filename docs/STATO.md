@@ -115,6 +115,7 @@ le dà, e una fase senza nome è una fase che non ha ancora consegnato una miles
 | 9 — Le liste che si accorgono di essere false | `M9.10` | Implementata | La suite non rifà lo stesso lavoro a ogni prova |
 | 9 — Le liste che si accorgono di essere false | `M9.12` | Implementata | La regola delle attese nuove, le letture dell'uscita, e il costo dei test di M13.9 |
 | 9 — Le liste che si accorgono di essere false | `M9.13` | Implementata | Le attese che comprendono il lancio di un browser, e la fotografia di uno che non risponde |
+| 9 — Le liste che si accorgono di essere false | `M9.14` | Implementata | La guardia delle prove non conta un `ps` che sta uscendo |
 | 10 — La percezione | `M10.1` | Completata | Perception Core: fondamenta |
 | 10 — La percezione | `M10.2` | Completata | Screen awareness: la prima lettura di contenuto |
 | 10 — La percezione | `M10.3` | Implementata | Comprendere ciò che si vede: il contesto che non costa niente, e il testo che non esce |
@@ -224,7 +225,7 @@ dimensione del sistema oggi, non la dimensione che aveva quando qualcuno l'ha an
 | Che cosa | Quanti | Contati leggendo |
 |---|---|---|
 | ADR scritti | **91** | `docs/adr/NNNN-*.md` |
-| Milestone | **143, di cui 115 non più `Proposta`** | la riga `- **Stato:**` di ogni documento |
+| Milestone | **144, di cui 116 non più `Proposta`** | la riga `- **Stato:**` di ogni documento |
 | Regole di architettura | **88** | `RULES` in `tests/architecture/` |
 | Contratti import-linter | **16** | `pyproject.toml` |
 | Port | **43** | i `Protocol` di `src/ela/ports.py` |

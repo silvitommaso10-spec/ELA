@@ -32,18 +32,28 @@ path does not fit in one.
 (decision 86 of the review of M13.10): :data:`RAN_LAST` is the test the worker ran last, of any
 module; :func:`collected` collects what of it is the worker's own child and has ended — which only
 the worker can do, and which on ubuntu nobody did for eighty-six tests.
+
+**And the two looks at what this process has started** (M9.14), over one reading of the table:
+:func:`started`, the photograph, for a test of a product, which asks who is there **now**; and
+:func:`remained`, for who asks whether something is left **to the test after**, which lets who is
+ending end. In neither is anybody left out by a name, and nobody in ``tests/`` may
+(``tests/architecture/test_nobody_is_left_out_by_the_name_ps.py``).
 """
 
 from __future__ import annotations
 
+import asyncio
 import os
 import shutil
 import signal
 import subprocess
 import tempfile
 import time
+from collections.abc import Collection
 from dataclasses import dataclass
 from pathlib import Path
+
+from tests.awaited import CEILING
 
 __all__ = [
     "PROFILE",
@@ -52,8 +62,10 @@ __all__ = [
     "collected",
     "left",
     "named",
+    "remained",
     "running",
     "scratch",
+    "started",
     "sweep",
 ]
 
@@ -84,6 +96,115 @@ def _table() -> list[tuple[int, str, str]]:
         if len(fields) == 3 and fields[0].isdigit():
             rows.append((int(fields[0]), fields[1], fields[2]))
     return rows
+
+
+@dataclass(frozen=True)
+class _Seen:
+    """A process, as one look at the table says it."""
+
+    parent: int
+    name: str
+    ending: bool
+
+
+def _seen(*which: str) -> dict[int, _Seen]:
+    """One look at the table — ``-A``, or ``-p`` and the pids —, without the ``ps`` that gives it:
+    **left out by its pid**, which who launched it knows, and never by its name.
+
+    Who is ending has one of two looks: its state is ``Z``, or its name is in parentheses, which is
+    how ``ps`` on a Mac says that the process was in the table and was gone when it was asked for
+    its arguments. A row of three fields is a process that gave itself **no name**, and it is there
+    as the others. **Who asks is in every answer, and has to be**: a ``ps`` that failed would be
+    read as «nobody is there» (decision 16)."""
+    asking = subprocess.Popen(
+        [PS, *which, "-o", "pid=,ppid=,stat=,comm="],
+        stdout=subprocess.PIPE,
+        stderr=subprocess.PIPE,
+        text=True,
+    )
+    said, complaint = asking.communicate()
+    table: dict[int, _Seen] = {}
+    for line in said.split("\n"):
+        fields = line.split(None, 3)
+        if len(fields) > 2 and fields[0].isdigit() and fields[1].isdigit():
+            pid, parent, state = int(fields[0]), int(fields[1]), fields[2]
+            name = "".join(fields[3:]).rsplit("/", 1)[-1].strip()
+            ending = state.startswith("Z") or name.startswith("(")
+            table[pid] = _Seen(parent, name, ending)
+    if asking.returncode or os.getpid() not in table:
+        raise AssertionError(
+            f"ps did not say who is there: it was asked {which} by {os.getpid()}, ended with "
+            f"{asking.returncode}, and said {said!r} {complaint!r}"
+        )
+    table.pop(asking.pid, None)
+    return table
+
+
+def _below(table: dict[int, _Seen], *, children: bool = False) -> list[tuple[int, _Seen]]:
+    """What this process has started, and what that started."""
+    under: dict[int, list[int]] = {}
+    for pid, one in table.items():
+        under.setdefault(one.parent, []).append(pid)
+    found: list[tuple[int, _Seen]] = []
+    todo = [os.getpid()]
+    while todo:
+        for pid in under.get(todo.pop(), []):
+            found.append((pid, table[pid]))
+            if not children:
+                todo.append(pid)
+    return found
+
+
+def started(*, children: bool = False) -> list[tuple[int, str]]:
+    """**The photograph**: what this process has started and the kernel still knows, **now** — its
+    own ``children`` alone, if asked —, pids and names. Whoever it is: running, ending, ended and
+    not collected yet, a ``ps`` of somebody else's.
+
+    What a test of a product asks: «when the close returns» nobody is there. **So it is no
+    coroutine and waits for nobody**: a look that gave the loop a turn would let it collect the very
+    child the product left, and a wrong product would be right (decision 11 of M9.14)."""
+    return [(pid, one.name) for pid, one in _below(_seen("-A"), children=children)]
+
+
+async def remained(*, apart_from: Collection[int] = ()) -> list[tuple[int, str]]:
+    """**What is left to the test after**: the photograph, and who is ending in it let end —
+    ``apart_from`` the pids that were there before, for who asks what it left itself.
+
+    Nobody is left out by a name. Three are not told yet, and are asked for by their pid, a look at
+    a time: who is **ending**, or has ended; a ``ps`` of somebody else's, which is as often seen
+    alive as ending; and who has **the name of its parent**, which is what a child is called between
+    its birth and its ``exec``. At the next look each is what it is: gone, or ending still, or alive
+    — and then it is told, unless it is a ``ps``. Who is there when :data:`tests.awaited.CEILING` is
+    over has not ended: it is told, with the name it had while it was alive, or the first.
+
+    **Somebody alive is the answer, and ends the wait**, and everybody is told with it: a list of
+    twenty seconds ago is not who is there when the guard names it and kills it.
+
+    **Between two looks the loop turns**: a ``ps`` of the loop's own, whose pipe is full, ends only
+    if it does; and on Linux it is the loop that collects its children (M9.14)."""
+    table = _seen("-A")
+    told: list[tuple[int, str]] = []
+    doubtful: dict[int, str] = {}
+    for pid, one in _below(table):
+        if pid in apart_from:
+            continue
+        if one.ending or one.name in ("ps", table[one.parent].name):
+            doubtful[pid] = one.name
+        else:
+            told.append((pid, one.name))
+    loop = asyncio.get_running_loop()
+    over = loop.time() + CEILING
+    while doubtful and not told and loop.time() < over:
+        await asyncio.sleep(LOOK_SECONDS)
+        table = _seen("-p", ",".join(map(str, (os.getpid(), *doubtful))))
+        for pid in list(doubtful):
+            if pid not in table:
+                del doubtful[pid]
+            elif not table[pid].ending:
+                doubtful[pid] = table[pid].name
+                if doubtful[pid] != "ps":
+                    told.append((pid, doubtful.pop(pid)))
+    return told + list(doubtful.items())
 
 
 def running(pid: int) -> bool:

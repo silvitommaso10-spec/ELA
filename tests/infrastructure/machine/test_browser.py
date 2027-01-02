@@ -102,7 +102,15 @@ from ela.tools.verifiers import (
 )
 from tests import machines
 from tests.awaited import CEILING, TURNS, WITH_A_BROWSER, ended, first, lasts, let_go
-from tests.browser_leftovers import RAN_LAST, collected, left, scratch, sweep
+from tests.browser_leftovers import (
+    RAN_LAST,
+    collected,
+    left,
+    remained,
+    scratch,
+    started,
+    sweep,
+)
 from tests.node.support import config as node_config
 from tests.node.support import order as node_order
 from tests.results import why_not
@@ -226,26 +234,8 @@ async def browser() -> AsyncIterator[PlaywrightBrowser]:
         await made.close(page)
 
 
-def started() -> list[tuple[int, str]]:
-    """What this worker has started and the kernel still knows — ``ps`` itself aside."""
-    out = subprocess.run(
-        ["/bin/ps", "-A", "-o", "pid=,ppid=,comm="], capture_output=True, text=True, check=True
-    ).stdout
-    children: dict[int, list[tuple[int, str]]] = {}
-    for pid, (ppid, name) in _listed(out).items():
-        children.setdefault(ppid, []).append((pid, name))
-    found: list[tuple[int, str]] = []
-    todo = [os.getpid()]
-    while todo:
-        for pid, name in children.get(todo.pop(), []):
-            if name != "ps":
-                found.append((pid, name))
-                todo.append(pid)
-    return found
-
-
 def descendants() -> list[str]:
-    """The same, by name."""
+    """What this worker has started and is there now, by name."""
     return [name for _, name in started()]
 
 
@@ -254,13 +244,7 @@ def drivers() -> list[int]:
     ``node`` is what macOS calls the process; a Linux kernel calls it by the name of its main
     thread, ``MainThread``, and a test that looked for ``node`` passed on one runner and failed on
     the other (the CI of 2026-10-10)."""
-    out = subprocess.run(
-        ["/bin/ps", "-A", "-o", "pid=,ppid=,comm="], capture_output=True, text=True, check=True
-    ).stdout
-    mine = os.getpid()
-    return sorted(
-        pid for pid, (parent, name) in _listed(out).items() if parent == mine and name != "ps"
-    )
+    return sorted(pid for pid, _ in started(children=True))
 
 
 def command_line(pid: int) -> str:
@@ -300,11 +284,11 @@ def left_before(
     return f"a process of a test was running before this test began — left by {who}: {named}"
 
 
-def found_before(folder: Path, previous: str | None = None) -> str:
+async def found_before(folder: Path, previous: str | None = None) -> str:
     """What this worker still runs before a test begins — named first, then swept, then what of it
     is the worker's own child collected —, or ``""``. ``previous`` is the test the worker ran last,
     of any module (:data:`tests.browser_leftovers.RAN_LAST`, decision 86 (a))."""
-    before = started()
+    before = await remained()
     if not before:
         return ""
     found = left_before(before, RAN_LAST[0] if previous is None else previous)
@@ -359,7 +343,7 @@ async def nothing_left_behind(monkeypatch: pytest.MonkeyPatch) -> AsyncIterator[
     worker ran, of any module, and a child of the worker that has ended is collected once named**
     (decision 86): one test fails, not the eighty-six of 2026-10-29."""
     folder = scratch()
-    found = found_before(folder)
+    found = await found_before(folder)
     if found:
         shutil.rmtree(folder, ignore_errors=True)
         pytest.fail(found)

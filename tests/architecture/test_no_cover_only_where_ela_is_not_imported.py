@@ -39,12 +39,14 @@ MARK = "_".join(("no", "cover"))
 READ_SOURCES = {
     "tests/architecture/test_exemptions.py",
     "tests/architecture/test_no_time_is_let_pass.py",
+    "tests/architecture/test_nobody_is_left_out_by_the_name_ps.py",
     "tests/architecture/test_rules_detect_violations.py",
     "tests/architecture/test_skips_are_written_in_one_place.py",
     "tests/scripts/test_every_way_a_test_runs_a_script.py",
 }
-"""Those of the measure of M9.10, and the rule of M9.12 on the time a test lets pass, which the
-tracer made 6 or 7 seconds longer: a new one is measured first, and then written here."""
+"""Those of the measure of M9.10, the rule of M9.12 on the time a test lets pass, which the tracer
+made 6 or 7 seconds longer, and the one of M9.14 on the name of ``ps``, 2 seconds: a new one is
+measured first, and then written here."""
 
 
 def names_the_mark(tree: ast.Module) -> bool:

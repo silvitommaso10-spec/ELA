@@ -8,7 +8,6 @@ free Mac, from the same function (``races``).
 
 from __future__ import annotations
 
-import os
 import select
 import subprocess
 import sys
@@ -23,6 +22,7 @@ from ela.infrastructure.machine import DiskMemoryFiles
 from ela.memory import OUT_FOR
 from ela.ports import FileStamp, MemoryFiles
 from tests.awaited import CEILING
+from tests.browser_leftovers import remained, started
 from tests.memory.support import GUSTI, NOON, World
 
 HERS = "Odia il coriandolo."
@@ -344,15 +344,6 @@ def _saved(person: subprocess.Popen[bytes]) -> None:
     assert person.stdout.read(1) == b".", "the person is not there any more"
 
 
-def _children() -> set[tuple[str, ...]]:
-    """What this process has started and is still there, but for the ``ps`` that says it."""
-    table = subprocess.run(
-        ["/bin/ps", "-A", "-o", "ppid=,pid=,comm="], capture_output=True, text=True, check=True
-    )
-    found = (tuple(line.split(None, 2)) for line in table.stdout.splitlines())
-    return {one for one in found if one[0] == str(os.getpid()) and not one[2].endswith("ps")}
-
-
 def _raced(root: Path, most: int, *, in_turn: bool = False) -> None:
     """The proof: nothing is lost, in races known to have met. **Not** that another way of writing
     would have lost: 40 races of the one that does lost nothing 10 times out of 40."""
@@ -371,12 +362,12 @@ def _raced(root: Path, most: int, *, in_turn: bool = False) -> None:
     )
 
 
-def test_two_processes_at_once_lose_nothing(tmp_path: Path) -> None:
+async def test_two_processes_at_once_lose_nothing(tmp_path: Path) -> None:
     """And neither is left behind: a test of the browser on the same worker would find it before it
     begins, and be red for it."""
-    before = _children()
+    before = {pid for pid, _ in started()}
     _raced(tmp_path, MOST)
-    assert _children() <= before
+    assert await remained(apart_from=before) == []
 
 
 @pytest.mark.parametrize(
