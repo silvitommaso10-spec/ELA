@@ -892,6 +892,9 @@ class Days:
     def holds(self) -> None:
         there = [*self.world.used().values(), *self.world.archived().values()]
         assert not self.forgotten & {one.id for one in there}
+        sources = self.world.book.held().sources
+        kept = {*sources.touched, *sources.learned}
+        assert not self.forgotten & kept, "what nobody asks for any more would grow for ever"
         self.world.later(seconds=OUT_FOR.total_seconds())
         self.world.later(seconds=OUT_FOR.total_seconds())
         everywhere = [
