@@ -108,8 +108,10 @@ def test_a_topic_the_person_has_renamed_is_still_the_one(tmp_path: Path) -> None
 def test_a_file_that_is_not_there_is_made_again_without_its_notes(tmp_path: Path) -> None:
     """Who threw it away threw the notes too."""
     world = World(tmp_path)
-    world.add("Una nota mia.")
+    world.add("Una nota mia\n- Odia il finocchio.")
     world.look()
+    world.book.forget([world.used()["Odia il finocchio."].id], NOON)
+    assert "\nUna nota mia\n" in world.text()
     (world.folder / GUSTI).unlink()
     world.look()
     world.learns(world.says(SAID), TASTE)

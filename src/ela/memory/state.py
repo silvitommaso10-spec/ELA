@@ -132,6 +132,9 @@ class Known:
     unquoted: bool = False
     """Whether a «dimentica» of another took its quote away. **It stays**: an editor left open, a
     block that is put back or a line that is put right months later would bring it again."""
+    shares: tuple[str, ...] = ()
+    """The ids of the ones that had its quote inside theirs, or theirs in it, when it was learned:
+    where ELA has the words of one of them no more, this is what tells."""
 
     def had(self, phrase: str) -> bool:
         """Whether ``phrase`` is its last one, or one of before."""
@@ -181,6 +184,7 @@ class State:
                     "left": dict(sorted(known.left.items())),
                     "source": known.source,
                     "unquoted": known.unquoted,
+                    "shares": known.shares,
                 }
                 for one, known in sorted(self.known.items())
             },
@@ -251,6 +255,7 @@ def _known(read: _Fields, written: int) -> Known:
         left={one: _is(int, version) for one, version in _is(dict, read["left"]).items()},
         source=read.text_or_none("source") if written > 1 else None,
         unquoted=written > 1 and read.flag("unquoted"),
+        shares=read.texts("shares") if written > 1 else (),
     )
 
 

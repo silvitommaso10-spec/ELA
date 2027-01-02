@@ -468,6 +468,28 @@ async def test_a_disk_that_does_not_answer_at_a_start_is_asked_again(tmp_path: P
     await house.room.close()
 
 
+async def test_what_a_start_had_cut_is_said_when_the_memory_opens(tmp_path: Path) -> None:
+    """Also where the disk did not answer at the start: once, and not at every look."""
+
+    def broken() -> None:
+        raise OSError(errno.EIO, "no")
+
+    async with _house(tmp_path) as house:
+        house.files.before["read"] = broken
+        again = _again(house)
+        await again.begin(["one", "two"])
+        assert again.standing is Standing.STUCK
+        house.files.before.clear()
+        for _ in range(2):
+            seen = await again.overview()
+            assert seen is not None and seen.lost == 2
+        await again.close()
+        await again.begin()
+        seen = await again.overview()
+        assert seen is not None and seen.lost == 0
+        await again.close()
+
+
 async def test_a_start_while_somebody_goes_on_saving_does_not_blame_the_disk(
     tmp_path: Path,
 ) -> None:

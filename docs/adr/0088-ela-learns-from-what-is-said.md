@@ -105,6 +105,9 @@ quanti. Se ELA cade fra il 7 e il 9 i ricordi ci sono: `.stato.json` dice da qua
 può lasciare un blocco che torna come nato da un file: è tutto lì, citazione compresa, ma non sa più da quale fonte viene. Due nati così non sono più
 fratelli: se se ne dimentica uno, l'altro tiene la sua citazione, salvo che stia in quella dimenticata o la contenga (§9).
 
+**Se invece è il disco a negare, o i file cambiano senza sosta, non nasce niente**: i blocchi già scritti si tolgono al primo sguardo che può scrivere,
+e la fonte è persa. Dirla persa non chiede di guardare i file: un disco che nega non tiene nel processo le parole di nessuno.
+
 **Un compito fermato mentre la chiamata è fuori impara lo stesso**: il punto del «ferma» è la richiesta, ed è passato (ADR 0054 §3). La chiamata è
 pagata, e ciò che ne nasce la persona lo vede e lo può togliere. Chi vuole che non resti niente ha «dimentica» e il ritiro del sì: quelli buttano la
 risposta.
@@ -207,12 +210,12 @@ uno, e passerebbe.
 
 Ogni riga nomina le sue prove in un test, che cade se una di loro sparisce.
 
-**Il verifier ha due condizioni**: `memory.written`, ogni id che il risultato dice nato è nella memoria, o la persona l'ha tolto da allora, e ogni
-ricordo che dice superato è scaduto, o non c'è più; `memory.as_measured`, il profilo della chiamata è quello della capability. **Non dice mai che un
-ricordo è vero.** Non passa dalla porta di §7: ha un lettore suo, che di un id risponde solo «c'è», «è scaduto», «l'hai tolto» o «non c'è mai stato», e vale anche senza
-il sì. È l'ultimo che fa cadere la prima condizione.
-Se no un ritiro arrivato fra la nascita e la verifica darebbe per fallito un imparare riuscito. Se la memoria non si apre non può rispondere, e il
-compito risulta non verificato: è vero.
+**Il verifier ha due condizioni**: `memory.written`, ogni id che il risultato dice nato è nella memoria, o la persona l'ha tolto da allora, e ogni ricordo
+che dice superato è scaduto, o non c'è più; `memory.as_measured`, il profilo della chiamata è quello della capability. **Non dice mai che un ricordo è
+vero.** Non passa dalla porta di §7: ha un lettore suo, che di un id risponde solo «c'è», «è scaduto», «l'hai tolto» o «non c'è mai stato», e vale anche
+senza il sì. È l'ultimo che fa cadere la prima condizione. **Oggi la seconda non può cadere**: il Model Router rende sempre il profilo che il tool nomina
+(ADR 0022). Cade il giorno che uno dei due cambia. Senza il lettore a parte un ritiro arrivato fra la nascita e la verifica darebbe per fallito un imparare
+riuscito. Se la memoria non si apre non può rispondere, e il compito risulta non verificato: è vero.
 
 ### 7. Il sì
 
@@ -235,7 +238,7 @@ Port introdotti:
 Vale l'ultima riga, se è un sì e l'impronta è quella di oggi. ELA lo guarda **quando arriva la fonte, quando gli id diventano parole, e subito prima di
 mandare**. Lì non può chiedere al database, perché fra il punto del «ferma» e l'invio non ci può essere un'attesa: guarda una copia nel processo, che si
 legge all'avvio e cambia sotto il lucchetto della memoria insieme alla riga. **Il ritiro** butta ogni fonte che aspetta, sotto lo stesso lucchetto; ciò
-che è già partito torna e non insegna niente.
+che è già partito torna e non insegna niente, anche se intanto il sì è stato ridato: né una fonte, né la domanda su che cosa supera un ricordo (§5).
 
 **La porta.** Chi non è una superficie non riceve `MemoryRoom` ma un oggetto più stretto, `Learning`: il port di §2, i due tool e chi fa camminare i
 compiti hanno solo quello, e **ogni suo metodo guarda il sì prima di fare qualunque cosa**.
@@ -256,6 +259,8 @@ togliere:
   persona ha già fatto è lui.
 - **Lo stato ricorda quale argomento è un file**, anche quando la persona gli cambia nome: un ricordo sui gusti va nel file che era `gusti.md`. Un file
   nell'archivio non è nessuno degli otto, perché lì non nasce niente.
+- **Finché ELA chiede dei ricordi di un file che non c'è più, quel file non rinasce**: un ricordo nuovo che ci andrebbe va in «Altro». Chi lo fa rimettere
+  lo riha com'era, con le sue note; uno nato al suo posto non le avrebbe.
 - **La terza riga** ha tre parti, tutte facoltative, in quest'ordine, e poi l'id:
 
 ```text
@@ -264,9 +269,10 @@ togliere:
 
   Una voce che la persona scrive e non è nell'elenco resta com'è, e vale come nessuna. «Sempre davanti» ELA non lo dà a più di otto. Per una riga senza le
   due parti nuove l'impronta è quella di prima.
-- **`.stato.json` dice il suo formato**, `2`. Guadagna la fonte di un ricordo, il segno di chi ha perso la citazione (§9), quale argomento è un file, e
-  quanti ricordi il codice ha fermato. **Uno senza formato è del blocco 1, e si legge com'è**: quale argomento è un file lo dice il suo nome, o la sua
-  prima riga, e nessun ricordo risulta corretto. Uno con un formato più nuovo non si apre, e ELA dice che l'ha scritto un'ELA più nuova.
+- **`.stato.json` dice il suo formato**, `2`. Guadagna la fonte di un ricordo, gli id di chi aveva le stesse parole quando è nato e il segno di chi ha
+  perso la citazione (§9), quale argomento è un file, e quanti ricordi il codice ha fermato. **Uno senza formato è del blocco 1, e si legge com'è**: quale
+  argomento è un file lo dice il suo nome, o la sua prima riga, e nessun ricordo risulta corretto. Uno con un formato più nuovo non si apre, e ELA dice che
+  l'ha scritto un'ELA più nuova.
 - **«-Gli piace il tè.» è un ricordo**: il trattino senza lo spazio vale quando dopo c'è una lettera. «-5 gradi» e un trattino da solo restano
   com'erano, e una frase che la persona ha spezzato prima di un trattino si rimette insieme prima di guardare qui. Se le righe di ELA passerebbero dalla
   frase di sopra, che non ne ha, a quella sotto il trattino, non si indovina di chi sono: il blocco resta com'è, e ELA lo mostra.
@@ -282,15 +288,17 @@ non si rifà.
    rimesso al suo posto. Vale anche se il disco poi nega, o se chi ha chiesto è già andato via. Lo stesso lucchetto tiene i gesti e le nascite, quindi
    un gesto viene prima o dopo una nascita, mai in mezzo.
 2. **Vale la mano nei file, senza aspettare i dieci minuti**: appena un ricordo in uso non lo è più, e non perché è scaduto o superato, le fonti si
-   buttano. Qualunque sia la ragione: manca, sta in un file che ELA non legge, è diventato una riga che ELA non capisce, la cartella non c'è più. ELA
-   guarda i file prima di ogni nascita, e **riguarda a ogni giro della scrittura**: se fra lo sguardo e lo scambio la persona ha tolto qualcosa, non
-   nasce niente.
+   buttano. Qualunque sia la ragione: manca, sta in un file che ELA non legge, è diventato una riga che ELA non capisce, la cartella non c'è più. ELA lo fa
+   anche per uno dell'archivio che sparisce. Guarda i file prima di ogni nascita, e **riguarda a ogni giro della scrittura**: se fra lo sguardo e lo
+   scambio la persona ha tolto qualcosa, non nasce niente.
 3. **Ricominciare** con una memoria nuova butta le fonti: stanno insieme ai ricordi della memoria in cui sono arrivate, e un'altra non le ha.
 4. **Gli altri ricordi della stessa fonte perdono la citazione**, e così quelli la cui citazione sta in quella dimenticata, o la contiene. È **un segno
    nello stato che resta**, scritto insieme all'id dimenticato, e vale a ogni lettura: da un editor rimasto aperto, da un blocco rimesso al suo posto,
    da una riga che la persona aggiusta mesi dopo. La citazione va via anche da ciò che ELA tiene nel processo. Una che la persona scrive lì a mano va
-   via anche lei.
+   via anche lei. **Vale anche quando ELA non ha più le parole di quello tolto**, perché nel frattempo è ripartita: chi le aveva lo dice lo stato, con
+   degli id.
 5. Un `memory.supersede` in volo torna e scrive solo sui ricordi che ci sono ancora, com'erano. Se quello nuovo è stato dimenticato non scrive niente.
+   La frase di uno dimenticato non parte neanche se il suo blocco è ancora nel file, perché il disco ha negato.
 
 **Passo per passo**, e una prova per casella (`tests/memory/test_every_moment_has_its_test.py`, che le conta):
 
@@ -301,7 +309,7 @@ non si rifà.
 | si scrive nei file | ogni blocco già scritto è un ricordo nato da un file, intero; quelli che mancano non nascono | il gesto aspetta; la mano nei file vince, fino all'ultimo sguardo di ELA |
 | scritti, e l'esito non registrato | i ricordi ci sono, e lo stato dice da quale fonte | sono ricordi come gli altri |
 | chiesto che cosa supera, e la risposta non c'è ancora | restano buoni tutti e due, e non si richiede | se è il nuovo la risposta non tocca niente; se è uno di prima, non tocca quello |
-| il superato si mette da parte | è ancora in uso, o è nell'archivio: mai perso, e mai in due posti | il gesto aspetta; la mano nei file vince, fino all'ultimo sguardo di ELA |
+| il superato si mette da parte | è ancora in uso, o è nell'archivio: mai perso, e mai in due posti, perché l'avvio finisce di spostarlo | il gesto aspetta; la mano nei file vince, fino all'ultimo sguardo di ELA |
 | «dimentica» stesso | o non è successo niente, o è tutto fatto: l'avvio finisce di toglierli | — |
 
 ### 10. Le istruzioni misurate
@@ -367,6 +375,8 @@ Con questo ADR le regole di architettura diventano **novantuno**, i port **quara
 ### Ciò che questo ADR dichiara e non risolve
 
 - **Un riavvio perde le fonti che aspettavano**, e con il mese pieno possono essere molte. ELA ne tiene al più venti, poi la più vecchia è persa.
+- **Di una citazione che la persona ha scritto o cambiato a mano** lo stato non sa chi ha le stesse parole. Se quel ricordo lo si toglie e ELA riparte
+  prima che sia dimenticato, gli altri tengono la loro.
 - **La frase la scrive un modello.** La citazione prova che la persona ha detto quelle parole, e non che la frase ne segue. La vista le mostra accanto.
 - **Un testo d'altri, corto e senza segni, mandato come proprio passa per detto** (M15.4 §2).
 - **Una cosa detta dopo il «dimentica» è una frase nuova**, e ELA la impara.

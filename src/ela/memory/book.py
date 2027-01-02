@@ -265,6 +265,14 @@ class Held:
     sources: Sources = field(default_factory=Sources)
 
 
+def _words_of(quote: str | None) -> str:
+    """The words of a quote one after the other, with a space at each end; nothing, when they say
+    nothing."""
+    if quote is None or not terms(quote):
+        return ""
+    return f" {' '.join(_A_WORD.findall(unicodedata.normalize('NFC', quote).casefold()))} "
+
+
 def _one_in_the_other(quote: str, others: Collection[str]) -> bool:
     return bool(quote) and any(quote in one or one in quote for one in others)
 
@@ -567,15 +575,22 @@ class Book:
         for one in answer.born:
             identifier = new_id(self._ids, taken.__contains__, MEMORY_ID)
             taken.add(identifier)
-            newborn.append(Newborn(one.role, one.memory(identifier)))
-        self._settle(now, lesson=Lesson(source, tuple(newborn), answer.fallen.count(Fell.SECRET)))
+            memory = one.memory(identifier)
+            newborn.append(Newborn(one.role, memory, self._sharing(memory)))
+        lesson = Lesson(source, tuple(newborn), answer.fallen.count(Fell.SECRET))
+        try:
+            self._settle(now, lesson=lesson)
+        except (OSError, MemoryRefused):  # all at once, or none: some may be in a file already
+            self._forget([one.memory.id for one in newborn], anyway=True)
+            raise
         ids = [one.memory.id for one in newborn if one.memory.id in held.state.known]
         if source not in held.sources.waiting:
-            self._forget(ids)
+            self._forget(ids, anyway=True)
             self.look(now)
             raise MemoryRefused(Refusal.NOT_WAITING)
         for memory in (one.memory for one in newborn):
-            if held.seen.get(memory.id) == memory:
+            there = held.seen.get(memory.id)  # it may not be «sempre davanti» as it was to be
+            if there is not None and replace(there, use=memory.use) == memory:
                 held.sources.was_learned(memory.id, said.turn)
         nowhere = (Fell.PLACE,) * (len(newborn) - len(ids))
         unlisted = sum(one.unlisted for one in answer.born)
@@ -607,10 +622,11 @@ class Book:
 
     def stand(self, these: Mapping[str, str]) -> None:
         """Whether each is in use and is still what somebody saw: of what is in the process, with no
-        look at the files."""
-        used = self._used()
-        if any(one not in used or seen_of(used[one]) != seen for one, seen in these.items()):
-            raise MemoryRefused(Refusal.CHANGED)
+        look at the files. One may be forgotten and still in its file, where the disk said no."""
+        used, forgotten = self._used(), self._held.state.forgotten
+        for one, seen in these.items():
+            if one in forgotten or one not in used or seen_of(used[one]) != seen:
+                raise MemoryRefused(Refusal.CHANGED)
 
     def takes_over(
         self,
@@ -623,11 +639,14 @@ class Book:
         """What a model answered of a new memory and the ones near it, in the order they were
         numbered: the ones that are over end the day before the new one was said, and go to the
         archive. ``None`` when nobody can read it. **Only what is still what it was when it left**,
-        and nothing at all where the new one is not."""
+        and nothing at all where the new one is not, or is not new any more: the yes was taken back
+        in the meantime."""
         self._ask_the_disk()
         self.look(now)
         self._can_write()
         self.stand({new[0]: new[1]})
+        if new[0] not in self._held.sources.learned:
+            raise MemoryRefused(Refusal.CHANGED)
         if (numbers := read_over(output, finish)) is None:
             return None
         used = self._used()
@@ -776,14 +795,15 @@ class Book:
     def _one_left(self, plan: Settled, today: date) -> bool:
         """Whether a memory that was in use is not any more, **for whatever reason but its time**:
         the hand of the person in a file counts at once, without the ten minutes. Who only moves a
-        block loses the sources for nothing, and that is the right mistake of the two."""
+        block loses the sources for nothing, and that is the right mistake of the two. One that is
+        in the archive counts too, when it is nowhere any more."""
         now = {one.memory.id: one for one in plan.items}
         for before in self.in_use():
             there = now.get(before.memory.id, before)
             in_use = before.memory.id in now and not there.archived
             if not in_use and not there.memory.is_over(today):
                 return True
-        return False
+        return any(one.memory.id not in now for one in self.in_the_archive())
 
     def _read(self) -> bool:
         """Read what changed since the last look, and nothing else; ``False`` with no folder."""
@@ -963,29 +983,35 @@ class Book:
             except OSError:
                 self._taken_up = False
 
-    def _forget(self, ids: Collection[str]) -> None:
+    def _forget(self, ids: Collection[str], *, anyway: bool = False) -> None:
         """The one place where an id is marked as forgotten. **The sources go first**, before
         anything is written: also if the disk then says no. And the ones that came from the same
-        words lose their quote, by the same writing."""
+        words lose their quote, by the same writing. ``anyway``: of the ones that were being born.
+        Nobody took them away, so nothing else is thrown; and where the disk says no here too, it is
+        in the process, and the next look that can write writes it."""
         held = self._held
         gone = set(ids)
-        if gone:
+        if gone and not anyway:
             held.sources.are_thrown()
         state = held.state
         quoting = self._quoting(gone)
         held.gone |= {one: known for one, known in state.known.items() if one in gone}
-        self._write_state(
-            replace(
-                state,
-                forgotten=state.forgotten | gone,
-                known={
-                    one: replace(known, unquoted=True) if one in quoting else known
-                    for one, known in state.known.items()
-                    if one not in gone
-                },
-                missing={one: left for one, left in state.missing.items() if one not in gone},
-            )
+        state = replace(
+            state,
+            forgotten=state.forgotten | gone,
+            known={
+                one: replace(known, unquoted=True) if one in quoting else known
+                for one, known in state.known.items()
+                if one not in gone
+            },
+            missing={one: left for one, left in state.missing.items() if one not in gone},
         )
+        try:
+            self._write_state(state)
+        except OSError:
+            if not anyway:
+                raise
+            held.state = state
         held.sources.are_forgotten(gone)
         for one in gone:
             held.last.pop(one, None)
@@ -1004,25 +1030,34 @@ class Book:
 
     def _quoting(self, gone: Collection[str]) -> frozenset[str]:
         """Who has the words these had: the ones learned from the same source, and the ones whose
-        quote is in theirs or has it inside."""
-        known = self._held.state.known
+        quote is in theirs or has it inside. Of one whose words ELA has no more — it was taken away
+        before the last start — its state says who they were."""
+        held, known = self._held, self._held.state.known
         sources = {known[one].source for one in gone if one in known} - {None}
         quotes = {quote for one in gone if (quote := self._quote_of(one))}
+        unsaid = {one for one in gone if one in known and one not in held.seen}
+        shared = {other for one in unsaid for other in known[one].shares}
         return frozenset(
             one
             for one, its in known.items()
             if one not in gone
-            and (its.source in sources or _one_in_the_other(self._quote_of(one), quotes))
+            and (
+                its.source in sources
+                or one in shared
+                or not unsaid.isdisjoint(its.shares)
+                or _one_in_the_other(self._quote_of(one), quotes)
+            )
         )
 
+    def _sharing(self, memory: Memory) -> tuple[str, ...]:
+        """The ids of the ones whose quote is in this one's, or has it inside."""
+        its = {_words_of(memory.quote)}
+        known = self._held.state.known
+        return tuple(one for one in known if _one_in_the_other(self._quote_of(one), its))
+
     def _quote_of(self, identifier: str) -> str:
-        """Its words one after the other, with a space at each end; nothing, when they say
-        nothing."""
         memory = self._held.seen.get(identifier) or self._held.last.get(identifier)
-        quote = memory.quote if memory is not None else None
-        if quote is None or not terms(quote):
-            return ""
-        return f" {' '.join(_A_WORD.findall(unicodedata.normalize('NFC', quote).casefold()))} "
+        return _words_of(memory.quote if memory is not None else None)
 
     # What came out -------------------------------------------------------------------------------
 

@@ -50,6 +50,7 @@ from ela.executive.runner import Run, RunOutcome, TaskRunner
 from ela.executive.spending import Refusal, SpendingCode, SpendingGate
 from ela.permissions import MEMORY_LEARN, MEMORY_SUPERSEDE, are_references
 from ela.ports import (
+    PROVIDER_TIMEOUT,
     PROVIDER_UNREACHABLE,
     CapabilityRegistryPort,
     Clock,
@@ -76,6 +77,8 @@ CUT: Final = "ELA was closed before it was done"
 
 AGAIN_AFTER: Final = (timedelta(minutes=1), timedelta(minutes=10))
 """How long after a connection that was never made ELA tries again. After the last, it does not."""
+_NOBODY_THERE: Final = frozenset({PROVIDER_UNREACHABLE, PROVIDER_TIMEOUT})
+"""How a connection that was never made ends, where the request says that nothing was sent."""
 LOOKS_AGAIN: Final = timedelta(hours=1)
 """How often, at the least, ELA looks whether the month has room."""
 _SLEEPS: Final = 60.0
@@ -233,7 +236,9 @@ class Errands:
         task, born = one.task, tuple[str, ...]()
         self._running.add(task)
         try:
-            if await self._room(await self._lessons.weighs(one.source)) is _Room.NOT_NOW:
+            stopped = (await self._repository.get(task)).state in TERMINAL_STATES
+            weighed = await self._lessons.weighs(one.source)
+            if not stopped and await self._room(weighed) is _Room.NOT_NOW:
                 one.after = self._clock.now() + LOOKS_AGAIN
                 return
             run = await self._runner.run(task)
@@ -289,7 +294,7 @@ class Errands:
         never_left = (
             result is not None
             and result.error is not None
-            and result.error.code == PROVIDER_UNREACHABLE
+            and result.error.code in _NOBODY_THERE
             and result.usage is not None
             and not result.usage.sent
         )

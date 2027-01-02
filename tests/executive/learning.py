@@ -120,9 +120,9 @@ class Model:
         error = ErrorMetadata(code=code, message=message)
         self.says("", sent=sent, error=error, finish_reason="error")
 
-    def has_no_network(self, times: int = 1) -> None:
+    def has_no_network(self, times: int = 1, code: str = PROVIDER_UNREACHABLE) -> None:
         for _ in range(times):
-            self.fails(PROVIDER_UNREACHABLE, sent=False)
+            self.fails(code, sent=False)
 
     def waits_then(self, does: Callable[[], Awaitable[object]], output: str) -> None:
         """Before it answers, something else happens."""

@@ -8,6 +8,7 @@ true is never lost: at the worst it is in the archive, where the person reads it
 
 from __future__ import annotations
 
+import contextlib
 import json
 from collections.abc import Callable
 from datetime import date, timedelta
@@ -27,6 +28,7 @@ from ela.memory import (
     form_of_a_secret,
 )
 from ela.memory.book import MOST_NEAR
+from ela.memory.hand import MOST_ALWAYS
 from tests.memory.support import GUSTI, World, line_of, proposed
 from tests.memory.test_forgotten_while_it_learns import Falls, _falls
 from tests.memory.test_the_exchange import Hand, Interrupted
@@ -329,6 +331,47 @@ def test_where_the_new_one_is_not_what_it_was_nothing_is_set_aside(
     assert TURIN in world.used() and world.archived() == {}
 
 
+def test_one_more_than_ela_keeps_in_front_has_its_neighbours_too(tmp_path: Path) -> None:
+    """It is written without «sempre davanti», and it is what the person has just said all the
+    same."""
+    world = World(tmp_path)
+    world.remember(TURIN)
+    for one in range(MOST_ALWAYS):
+        world.add(f"- Numero {one}.\n  sempre davanti")
+    assert sum(one.use.always for one in world.used().values()) == MOST_ALWAYS
+    new = learned(world, always=True)
+    assert not world.used()[MILAN].use.always
+    assert phrases(near(world, new)) == [TURIN]
+
+
+def test_one_that_was_forgotten_does_not_leave_also_if_the_disk_says_no_then(
+    tmp_path: Path,
+) -> None:
+    """The id is in the state and the block still in its file: its words may not leave any more."""
+
+    def full() -> None:
+        raise OSError("disk full")
+
+    world, hand, seen = _beside(tmp_path / "count")
+    hand.arm(-1, lambda: None)
+    hand.moment = -1
+    world.book.forget([seen.older[0].id], world.clock.now())
+    seen_at = set()
+    for at in range(hand.moment + 1):
+        world, hand, seen = _beside(tmp_path / str(at))
+        (old,) = seen.older
+        hand.arm(at, full)
+        with contextlib.suppress(OSError):
+            world.book.forget([old.id], world.clock.now())
+        stand = partial(world.book.stand, {old.id: old.seen})
+        if world.book.forgotten(old.id):
+            assert refused(stand) is Refusal.CHANGED, at
+        else:
+            stand()
+        seen_at.add(world.book.forgotten(old.id))
+    assert seen_at == {False, True}
+
+
 # The hand and a fall, at every moment ---------------------------------------------------------
 
 
@@ -376,7 +419,33 @@ def test_a_fall_while_it_is_set_aside_loses_neither(tmp_path: Path) -> None:
         assert MILAN in used and ((TURIN in used) is not (TURIN in archived)), at
         places.add(TURIN in archived)
         assert world.book.overview(world.clock.now()).absent == ()
+        assert len(_blocks(world, seen.older[0].id)) == 1, at
+        assert world.book.overview(world.clock.now()).strange == (), at
     assert places == {True, False}
+
+
+def _blocks(world: World, identifier: str) -> list[str]:
+    """Every file with a block of that id, once for each."""
+    return [
+        one.name
+        for one in sorted(world.folder.rglob("*.md"))
+        for _ in range(one.read_text(encoding="utf-8").count(identifier))
+    ]
+
+
+def test_a_save_while_it_is_set_aside_leaves_one_of_it(tmp_path: Path) -> None:
+    """The person writes another line in the file the older one is going out of."""
+    for at in range(_moments(tmp_path / "count")):
+        world, hand, seen = _beside(tmp_path / str(at))
+        hand.arm(at, lambda world=world: world.add("- Ama il mare."))  # type: ignore[misc]
+        done = answers(world, seen, over(1))
+        hand.arm(-1, lambda: None)
+        assert done is not None and done.over == (seen.older[0].id,), at
+        world.later(seconds=OUT_FOR.total_seconds())
+        assert set(world.used()) == {MILAN, "Ama il mare."}, at
+        assert set(world.archived()) == {TURIN}, at
+        assert _blocks(world, seen.older[0].id) == [GUSTI], at
+        assert world.book.overview(world.clock.now()).strange == (), at
 
 
 def test_a_hand_that_takes_the_new_one_away_meanwhile_wins(tmp_path: Path) -> None:

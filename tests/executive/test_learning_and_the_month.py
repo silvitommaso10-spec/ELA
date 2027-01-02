@@ -14,7 +14,7 @@ import pytest
 from ela.domain import AuditEventType, ErrorMetadata, TaskState
 from ela.executive import errands as module
 from ela.executive.errands import AGAIN_AFTER, LOOKS_AGAIN
-from ela.ports import PROVIDER_UNREACHABLE, WorstCases
+from ela.ports import PROVIDER_TIMEOUT, PROVIDER_UNREACHABLE, WorstCases
 from tests.executive.learning import CAP, COST, HERS, Learner, learner
 from tests.memory.support import answer, proposed
 
@@ -96,6 +96,19 @@ async def test_when_the_month_turns_it_goes_by_itself(tmp_path: Path) -> None:
         assert await one.home.numbers() == (1, 0, 0, 0)
 
 
+async def test_who_the_person_stops_does_not_wait_for_the_month(tmp_path: Path) -> None:
+    """Its words go away at the next look, and not when there is room for a call nobody makes."""
+    async with learner(tmp_path) as one:
+        await one.spends(CAP)
+        await one.says()
+        await one.rests()
+        (task,) = await one.tasks()
+        await one.world.engine.cancel(task.id, reason="the person said so")
+        await one.later(LOOKS_AGAIN)
+        assert await one.home.numbers() == (0, 0, 1, 0)
+        assert one.errands._waiting == [] and one.model.requests == []
+
+
 async def test_it_looks_at_the_month_every_hour_and_not_before(tmp_path: Path) -> None:
     async with learner(tmp_path) as one:
         await one.spends(CAP)
@@ -171,11 +184,13 @@ async def test_a_plan_nobody_can_bound_leaves_no_room_to_keep(tmp_path: Path) ->
 # The connection that was never made ---------------------------------------------------------------
 
 
+@pytest.mark.parametrize("code", [PROVIDER_UNREACHABLE, PROVIDER_TIMEOUT])
 async def test_it_tries_after_one_minute_and_after_ten_and_then_it_is_lost(
-    tmp_path: Path,
+    tmp_path: Path, code: str
 ) -> None:
+    """Nobody answers, or nobody answers in time: a network that leads nowhere is the second."""
     async with learner(tmp_path) as one:
-        one.model.has_no_network(3)
+        one.model.has_no_network(3, code)
         source = await one.says()
         await one.rests()
         seen = [(len(one.model.requests), await one.states())]
@@ -231,10 +246,11 @@ async def test_who_waits_for_the_month_is_not_woken_by_a_call_that_went(tmp_path
         assert waiting.after == one.clock.now() + LOOKS_AGAIN
 
 
-async def test_a_call_that_may_have_arrived_is_not_made_again(tmp_path: Path) -> None:
+@pytest.mark.parametrize("code", [PROVIDER_UNREACHABLE, PROVIDER_TIMEOUT])
+async def test_a_call_that_may_have_arrived_is_not_made_again(tmp_path: Path, code: str) -> None:
     """The same code, and a connection that broke after the request had left."""
     async with learner(tmp_path) as one:
-        one.model.fails(PROVIDER_UNREACHABLE, sent=True)
+        one.model.fails(code, sent=True)
         await one.says()
         await one.rests()
         await one.later(timedelta(days=1))

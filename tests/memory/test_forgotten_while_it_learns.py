@@ -14,6 +14,7 @@ import json
 import random
 import re
 from collections.abc import Callable
+from itertools import product
 from pathlib import Path
 from typing import Final
 
@@ -329,6 +330,47 @@ def test_a_hand_that_takes_it_away_while_it_is_written_wins(tmp_path: Path, wher
         _is_gone(world)
 
 
+@pytest.mark.parametrize("again", [False, True], ids=["once", "until it is asked again"])
+def test_a_hand_that_takes_it_away_and_then_a_disk_that_says_no(
+    tmp_path: Path, again: bool
+) -> None:
+    """Some of the new ones are in a file already, and ELA cannot take them out now: it does at the
+    next look that can write."""
+    counted, hand, noted, source = _learning(tmp_path / "count")
+    hand.arm(-1, lambda: None)
+    hand.moment = -1
+    counted.learns(source, AGAIN, CLASS)
+    for at, after in product(range(noted.last_look), (1, 3, 5)):
+        world, hand, _, source = _learning(tmp_path / f"{at}-{after}")
+        editor = world.text().replace(f"\n{A_BLOCK}\n", "")
+
+        def full(hand: Hand = hand) -> None:
+            if again:
+                hand.at = hand.moment + 1
+            raise OSError("disk full")
+
+        def takes(
+            world: World = world,
+            hand: Hand = hand,
+            editor: str = editor,
+            full: Callable[[], None] = full,
+            after: int = after,
+        ) -> None:
+            world.save(editor)
+            hand.at, hand.does = hand.moment + after, full
+
+        hand.arm(at, takes)
+        with pytest.raises((MemoryRefused, OSError)):
+            world.learns(source, AGAIN, CLASS)
+        hand.arm(-1, lambda: None)
+        for _ in range(2):
+            assert not {AGAIN["phrase"], CLASS["phrase"]} & set(world.used()), (at, after)
+            world.later(seconds=OUT_FOR.total_seconds())
+            world.later(seconds=OUT_FOR.total_seconds())
+            assert world.holding(["Detesta", "ceramica"]) == [], (at, after)
+            world.restart()
+
+
 NOT_ONE_OF_ELA_S = b"\xff\xfe\x00"
 
 
@@ -373,6 +415,19 @@ def test_a_memory_that_is_not_in_use_any_more_throws_them_away(tmp_path: Path, w
     with pytest.raises(MemoryRefused) as refused:
         world.learns(source, AGAIN)
     assert refused.value.code is Refusal.NOT_WAITING
+
+
+def test_the_hand_that_takes_one_out_of_the_archive_throws_them_away(tmp_path: Path) -> None:
+    """It is over, and taken away all the same: what waits may say it again."""
+    world, _, _, source = _learning(tmp_path)
+    world.change(f": «mai {WORD}» · per sempre", " · fino al 2026-12-27")
+    assert HAS in world.archived()
+    assert world.book.overview(NOON).thrown == 0
+    world.take_away(HAS, name=f"archivio/{GUSTI}")
+    world.look()
+    assert world.book.overview(NOON).thrown == 1
+    _learns_nothing(world, source)
+    _is_gone(world)
 
 
 def test_what_takes_nothing_away_throws_nothing_away(tmp_path: Path) -> None:
@@ -511,6 +566,35 @@ def test_a_quote_that_is_in_the_forgotten_one_goes_too(
     world.book.forget([found.born[0]], world.clock.now())
     (left,) = world.used().values()
     assert (left.quote is None) is loses
+
+
+@pytest.mark.parametrize("when", ["before the fall", "while ela is not there"])
+def test_a_quote_of_another_time_goes_too_after_a_fall(tmp_path: Path, when: str) -> None:
+    """ELA has not the words of the one that was taken away any more, and knows all the same who
+    has them: ids, which its state keeps."""
+    world = World(tmp_path)
+    found = world.learns(world.says(SAID), AGAIN)
+    for phrase, quote in (
+        (CLASS["phrase"], f"lo {WORD} non lo posso vedere, e poi"),
+        ("Un'altra cosa.", "compro il pane"),
+    ):
+        other = world.learns(world.says(f"Ecco: {quote}."), proposed(phrase, quote))
+        assert found is not None and other is not None
+    if when == "before the fall":
+        world.take_away(AGAIN["phrase"])
+        world.look()
+        world.restart()
+    else:
+        world.restart()
+        world.take_away(AGAIN["phrase"])
+        world.restart()
+    world.later(seconds=WAIT.total_seconds())
+    for one in world.book.overview(world.clock.now()).absent:
+        world.book.forget([one.id], world.clock.now())
+    world.later(seconds=OUT_FOR.total_seconds())
+    used = world.used()
+    assert used[CLASS["phrase"]].quote is None and used["Un'altra cosa."].quote == "compro il pane"
+    assert world.holding([WORD]) == []
 
 
 # Days at random ---------------------------------------------------------------------------------

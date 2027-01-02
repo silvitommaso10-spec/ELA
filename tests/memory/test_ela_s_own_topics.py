@@ -14,7 +14,8 @@ import pytest
 
 from ela.memory.hand import FIXED, ROLES
 from ela.memory.state import STATE, State
-from tests.memory.support import GUSTI, World
+from tests.memory.support import GUSTI, NOON, World
+from tests.memory.test_what_is_said_becomes_a_memory import SAID, TASTE
 
 
 @pytest.fixture
@@ -71,6 +72,31 @@ def test_a_file_that_goes_away_and_comes_back_is_the_one_it_was(world: World) ->
     world.look()
     (world.folder.parent / "cibi.md").rename(world.folder / "cibi.md")
     assert _roles(world) == _but(GUSTI, cibi=GUSTI)
+
+
+def test_while_ela_asks_about_a_file_what_it_learns_goes_elsewhere(world: World) -> None:
+    """Who puts the file back has it back as it was: a file born in its place would be without the
+    notes of the person, and the one of before is nowhere any more."""
+    world.save(f"{world.text()}\nUna nota mia\n- Odia il finocchio.\n")
+    world.look()
+    (world.folder / GUSTI).unlink()
+    absent = world.book.overview(NOON).absent
+    found = world.learns(world.says(SAID), TASTE)
+    assert found is not None and len(found.born) == 1
+    assert TASTE["phrase"] in world.text("altro.md")
+    assert not (world.folder / GUSTI).exists()
+    world.book.put_back([one.id for one in absent], NOON)
+    assert "\nUna nota mia\n" in world.text()
+    assert set(world.used()) == {"Odia il finocchio.", TASTE["phrase"]}
+
+
+def test_once_ela_asks_no_more_the_file_is_born_again(world: World) -> None:
+    world.remember("Odia il finocchio.")
+    (world.folder / GUSTI).unlink()
+    world.book.forget([one.id for one in world.book.overview(NOON).absent], NOON)
+    world.learns(world.says(SAID), TASTE)
+    assert TASTE["phrase"] in world.text()
+    assert _roles(world) == OF_A_BIRTH
 
 
 def test_a_file_in_the_archive_is_none_of_them(world: World) -> None:

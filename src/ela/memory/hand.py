@@ -185,6 +185,8 @@ class Newborn:
 
     role: str
     memory: Memory
+    shares: tuple[str, ...]
+    """The ids of the ones that have its quote, or a part of it."""
 
 
 @dataclass(frozen=True, slots=True)
@@ -737,6 +739,10 @@ class _Settling:
                 same = _plain
             else:
                 own = min(slots, key=lambda one: self._distance(one, known))
+                over = next((one for one in slots if self._is_half_gone(own, one, known)), None)
+                if over is not None:
+                    own.gone = own.sheet.dirty = True
+                    own = over
                 prints = frozenset({known.phrase, *known.before})
                 left = known.left
                 self._is_known(own, identifier, known)
@@ -745,7 +751,7 @@ class _Settling:
                     return print_of(key, _phrase(slot))
 
             for slot in slots:
-                if slot is own:
+                if slot is own or slot.gone:
                     continue
                 if same(slot) not in prints:
                     newborn.append((slot, self._told_before(identifier, own)))
@@ -787,6 +793,22 @@ class _Settling:
         told = slot.entry.told if slot.entry else None
         over = told is not None and self._is_over(told.lasts)
         return over and own.sheet.archived and not slot.sheet.archived
+
+    def _is_half_gone(self, slot: _Slot, there: _Slot, known: Known) -> bool:
+        """The same, of one that something newer has set aside: the block in its file is as ELA left
+        it, without the end that the one in the archive says."""
+        told = slot.entry.told if slot.entry else None
+        over = there.entry.told if there.entry else None
+        return (
+            told is not None
+            and over is not None
+            and there.sheet.archived
+            and not slot.sheet.archived
+            and self._is_over(over.lasts)
+            and replace(told, lasts=over.lasts) == over
+            and print_of_told(known.key, told) == known.told
+            and _phrase(there) == _phrase(slot)
+        )
 
     def _is_over(self, lasts: Lasts | date | None) -> bool:
         return isinstance(lasts, date) and lasts < self.today
@@ -958,11 +980,15 @@ class _Settling:
                 slot = sheet.add(memory)
                 self._is_new(memory.id, slot, sheet.next)
             slot.by_gesture = True
-            self.known[memory.id] = replace(self.known[memory.id], source=self.lesson.source)
+            self.known[memory.id] = replace(
+                self.known[memory.id], source=self.lesson.source, shares=one.shares
+            )
 
     def _sheet_of(self, role: str) -> _Sheet | None:
         """The file of one of ELA's own topics, whatever it is called now; a new one where there is
-        none. ``None`` where it is there and ELA cannot read it."""
+        none. ``None`` where it is there and ELA cannot read it, and where it is not and the state
+        remembers it: ELA is asking about what was in it, and who puts that back has the file as it
+        was, notes too."""
         topic = next((one for one, its in self.state.topics.items() if its.role == role), None)
         sheet = self.sheets.get(topic or "") or next(
             (one for one in self.sheets.values() if one.file == role), None
@@ -970,9 +996,7 @@ class _Settling:
         if sheet is not None:
             return None if sheet.blind else sheet
         if topic is not None:
-            sheet = self._file_again(topic)
-            sheet.parts = []  # the notes that were in it went away with it
-            return sheet
+            return None
         taken = {*self.sheets, *self.state.topics}
         topic = new_id(self.ids, taken.__contains__, TOPIC_ID)
         file = f"{_NEUTRAL}{topic}.md" if self._is_taken(role) else role

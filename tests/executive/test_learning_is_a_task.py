@@ -7,6 +7,7 @@ from __future__ import annotations
 import asyncio
 from collections.abc import Callable
 from pathlib import Path
+from typing import Any
 from uuid import uuid4
 
 import pytest
@@ -340,6 +341,25 @@ async def test_what_goes_wrong_is_lost_and_not_asked_again(
         assert await one.states() == [TaskState.FAILED]
         assert await one.home.numbers() == (0, 0, 1, 0)
         assert one.errands._waiting == []
+
+
+async def test_a_disk_that_says_no_leaves_no_word_that_waits(tmp_path: Path) -> None:
+    """The memory cannot be looked at, and what was said goes out of the process all the same."""
+    async with learner(tmp_path) as one:
+
+        def denies() -> None:
+            raise OSError("no")
+
+        source = await one.home.learning.hears(SAID)
+        files: Any = one.home.room._files
+        look, files.look = files.look, denies
+        await one.errands.learn(source)
+        await one.rests()
+        assert await one.states() == [TaskState.FAILED]
+        assert one.errands._waiting == []
+        assert "zafferanone" not in repr(one.home.room._book)
+        files.look = look
+        assert await one.home.numbers() == (0, 0, 1, 0)
 
 
 async def test_an_answer_nobody_can_read_says_so_and_quotes_nothing(tmp_path: Path) -> None:

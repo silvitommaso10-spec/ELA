@@ -184,6 +184,26 @@ async def test_taken_back_it_stops_at_every_step(tmp_path: Path) -> None:
         assert WORD not in repr(one.room._book)
 
 
+async def test_what_was_asked_before_it_was_taken_back_sets_nothing_aside(tmp_path: Path) -> None:
+    """Of the second call too: a yes given again is for what is asked from then on."""
+    async with house(tmp_path) as one:
+        await one.says_yes()
+        first = await one.learning.hears(SAID)
+        assert await one.learning.learns(first, answer(TASTE), "end_turn") is not None
+        source = await one.learning.hears("Adesso il coriandolo lo voglio.")
+        now = proposed("Vuole il coriandolo.", "Adesso il coriandolo lo voglio")
+        found = await one.learning.learns(source, answer(now), "end_turn")
+        assert found is not None
+        seen = await one.learning.near(found.born[0])
+        new, older = (seen.new.id, seen.new.seen), [(one.id, one.seen) for one in seen.older]
+        over = lambda: one.learning.takes_over(new, older, '{"over": [1]}', "end_turn")  # noqa: E731
+        await one.room.take_back_the_yes(TODAY, "phone")
+        await one.says_yes()
+        assert await refused(over) is Refusal.CHANGED
+        assert await refused(lambda: one.learning.near(found.born[0])) is Refusal.CHANGED
+        assert await one.numbers() == (2, 0, 0, 0)
+
+
 async def test_a_yes_whose_taking_back_was_not_written_is_taken_back_now(tmp_path: Path) -> None:
     """The database says no: nothing is learned from there on, and who asked is told."""
 
@@ -221,7 +241,7 @@ async def test_without_a_memory_there_is_nothing_to_learn_in(tmp_path: Path) -> 
     await one.says_yes()
     methods = every_method(one.learning, "a-source")
     each = {name: await refused(call) for name, call in methods.items()}
-    assert each.pop("still") is Refusal.NOT_WAITING
+    assert each.pop("still") is each.pop("loses") is Refusal.NOT_WAITING
     assert each.pop("stand") is Refusal.CHANGED
     assert set(each.values()) == {Refusal.NOT_YET}
     await one.room.take_back_the_yes(TODAY, "mac")

@@ -112,6 +112,8 @@ class MemoryRoom:
         self._sooner = asyncio.Event()
         """Something was done: what the keeper sleeps for may not be the first thing any more."""
         self._closed = False
+        self._cut: Collection[str] = ()
+        """What a start found cut, until there is a memory that can say how many."""
         self.learning: Final = Learning(self)
         self.presences: Final = Presences(self)
 
@@ -136,12 +138,11 @@ class MemoryRoom:
         """Open what there is, and the one thing that opens a memory that was closed. A folder that
         cannot be opened does not stop a start: the memory says why, and the rest of ELA works.
         ``cut`` is what ELA was learning from when it was closed: nobody has those words now, and
-        the memory says how many."""
+        the memory says how many, now or when it opens."""
         async with self._lock:
-            self._closed = False
+            self._closed, self._cut = False, cut
             self._yes = is_worth(await self._yeses.last())
-            if (book := await self._opened()) is not None:
-                book.were_cut(cut)
+            await self._opened()
 
     async def close(self) -> None:
         """Wait for the second look at what came out — a second, and another where somebody was
@@ -250,6 +251,7 @@ class MemoryRoom:
             self._yes = False
             if self._book is not None:
                 self._book.held().sources.are_thrown()
+                self._book.held().sources.learned.clear()
             await self._yeses.add(MemoryYes(given=False, text=text, by=by, at=self._clock.now()))
 
     # Opening -------------------------------------------------------------------------------------
@@ -301,6 +303,9 @@ class MemoryRoom:
 
     def _stands(self, book: Book | None, standing: Standing) -> None:
         self._book, self._standing = book, standing
+        if book is not None:
+            book.were_cut(self._cut)
+            self._cut = ()
         self._keep()
 
     async def _begun(self) -> None:
@@ -422,8 +427,10 @@ class Learning:
         )
 
     async def loses(self, source: str) -> None:
-        """Nobody will learn from it any more."""
-        await self._room._gesture(lambda book, _: book.held().sources.loses(source), yes=True)
+        """Nobody will learn from it any more. **With no look at the files**: a disk that says no
+        does not keep here what a person said."""
+        async with self._room._lock:
+            self._at_hand(Refusal.NOT_WAITING).held().sources.loses(source)
 
     # What a new one takes the place of ------------------------------------------------------------
 
