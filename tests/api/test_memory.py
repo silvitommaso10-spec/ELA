@@ -44,7 +44,7 @@ from tests.api.test_console import (
 from tests.architecture.violations import PACKAGE_ROOT
 from tests.composition.support import create_schema, database_url, declare
 from tests.design import markup
-from tests.memory.support import GUSTI, NOON
+from tests.memory.support import GUSTI, NOON, answer, proposed
 from tests.memory.who_looks import who_looks, wrong_with
 
 HERE = ("127.0.0.1", 50123)
@@ -929,17 +929,21 @@ async def test_what_waits_to_be_learned_is_said_in_numbers(kept: Kept) -> None:
     await memory.say_yes(mark_of(TEXT), "mac")
     lost = await memory.learning.hears("Una prova di passaggio.")
     await memory.learning.loses(lost)
+    secret = "la password è Girasole_77"  # pragma: allowlist secret
+    source = await memory.learning.hears(f"Allora, {secret}.")
+    await memory.learning.learns(source, answer(proposed("Ne ha una.", secret)), "end_turn")
     for one in ("Il martedì ho ceramica.", "Domani piove."):
         await memory.learning.hears(one)
     async with kept.browser() as browser, kept.core() as core:
         answered = await core.get("/memory")
         seen = answered.json()
-        assert (seen["waiting"], seen["lost"], seen["thrown"], seen["kept_out"]) == (2, 1, 0, 0)
+        assert (seen["waiting"], seen["lost"], seen["thrown"], seen["kept_out"]) == (2, 1, 0, 1)
         page = _said(await browser.get("/console/memory"))
         assert "Cose che hai detto, da cui deve ancora imparare 2" in page
         assert "Cose che hai detto e non ha imparato, da quando è partita 1" in page
+        assert "Ricordi che non ha scritto: avevano la forma di un segreto 1" in page
         assert "buttate via" not in page
-        for word in ("passaggio", "ceramica", "piove"):
+        for word in ("passaggio", "ceramica", "piove", "Girasole"):
             assert word not in answered.text + page
         sea = await kept.id_of("Ama il mare.")
         as_read = (await core.get(f"/memory/items/{sea}")).json()["seen"]
