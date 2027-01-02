@@ -113,7 +113,8 @@ def _seen(*which: str) -> dict[int, _Seen]:
 
     Who is ending has one of two looks: its state is ``Z``, or its name is in parentheses, which is
     how ``ps`` on a Mac says that the process was in the table and was gone when it was asked for
-    its arguments. **Who asks is in every answer, and has to be**: a ``ps`` that failed would be
+    its arguments. A row of three fields is a process that gave itself **no name**, and it is there
+    as the others. **Who asks is in every answer, and has to be**: a ``ps`` that failed would be
     read as «nobody is there» (decision 16)."""
     asking = subprocess.Popen(
         [PS, *which, "-o", "pid=,ppid=,stat=,comm="],
@@ -125,9 +126,9 @@ def _seen(*which: str) -> dict[int, _Seen]:
     table: dict[int, _Seen] = {}
     for line in said.split("\n"):
         fields = line.split(None, 3)
-        if len(fields) == 4 and fields[0].isdigit() and fields[1].isdigit():
-            pid, parent, state, whole = int(fields[0]), int(fields[1]), *fields[2:]
-            name = whole.rsplit("/", 1)[-1].strip()
+        if len(fields) > 2 and fields[0].isdigit() and fields[1].isdigit():
+            pid, parent, state = int(fields[0]), int(fields[1]), fields[2]
+            name = "".join(fields[3:]).rsplit("/", 1)[-1].strip()
             ending = state.startswith("Z") or name.startswith("(")
             table[pid] = _Seen(parent, name, ending)
     if asking.returncode or os.getpid() not in table:
