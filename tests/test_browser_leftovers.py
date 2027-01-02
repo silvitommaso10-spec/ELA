@@ -26,7 +26,9 @@ from pathlib import Path
 import pytest
 
 from tests import machines
+from tests.awaited import CEILING, turns
 from tests.browser_leftovers import (
+    LOOK_SECONDS,
     PROFILE,
     Left,
     left,
@@ -244,12 +246,43 @@ async def test_who_is_there_at_the_ceiling_is_left_and_is_named(
     assert await at_the_ceiling(remained()) == [(CHILD, name)]
 
 
-@pytest.mark.parametrize("name", ["node", "gossips", "psql", "Google Chrome f"])
+async def test_who_is_ending_for_many_looks_is_waited_for_until_the_ceiling(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    """A slow machine: nothing is said a moment before the ceiling, and who is gone by the next look
+    was not left. With a short ceiling the red of 2027-01-02 would be back where the machine is
+    slow, and no other test would say so (the review, 27). **The clock of the loop stands still, and
+    only the test moves it**: how long the looks take here decides nothing."""
+    loop = asyncio.get_running_loop()
+    now = began = loop.time()
+    ending = [child(("S", "(bash)"))]
+    ps = prepared(monkeypatch, tmp_path, ending, ending, ending, ending, [])
+
+    with monkeypatch.context() as hand:
+        hand.setattr(loop, "time", lambda: now)
+        looking = asyncio.ensure_future(remained())
+        await turns()
+        for after in (LOOK_SECONDS, CEILING / 2, CEILING - LOOK_SECONDS / 2):
+            before = len(ps.asked())
+            now = began + after
+            await turns()
+            assert len(ps.asked()) == before + 1, "the precondition: it has looked again"
+            assert not looking.done(), f"told {after:g} s after the first look"
+        now += LOOK_SECONDS
+        await turns()
+        assert looking.done() and looking.result() == []
+
+
+@pytest.mark.parametrize(
+    "name", ["node", "gossips", "psql", "Google Chrome f", pytest.param("", id="no name")]
+)
 async def test_who_runs_is_left_and_nobody_is_waited_for(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path, name: str
 ) -> None:
     """**Not one turn of the loop**: a coroutine driven by hand gives back here if it waits. And a
-    name that ends in «ps» is a name as the others: until M9.14 one of four filters skipped it."""
+    name that ends in «ps» is a name as the others: until M9.14 one of four filters skipped it. So
+    is **no name**, which a process may give itself: ``ps`` writes a row of three fields, and it was
+    told to nobody (the review, 28)."""
     ps = prepared(monkeypatch, tmp_path, [child(("S", name))], [])
 
     with pytest.raises(StopIteration) as answered:
@@ -259,7 +292,7 @@ async def test_who_runs_is_left_and_nobody_is_waited_for(
     assert len(ps.asked()) == 1
 
 
-@pytest.mark.parametrize("name", ["node", "gossips", WORKER])
+@pytest.mark.parametrize("name", ["node", "gossips", WORKER, pytest.param("", id="no name")])
 @pytest.mark.parametrize("at_first", [WORKER, f"({WORKER})"])
 async def test_who_had_the_name_of_its_parent_is_what_it_is_at_the_next_look(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path, at_first: str, name: str
@@ -351,7 +384,7 @@ def test_the_photograph_counts_whoever_is_there_and_looks_once(
     """The contrary of the look that waits, and what a test of the product asks: «when the close
     returns» nobody is there **now**, not a moment later (decision 11). Only the ``ps`` that
     answers is left out, by its pid."""
-    names = [name for _, name in NOT_YET_LEFT.values()] + ["node", "gossips"]
+    names = [name for _, name in NOT_YET_LEFT.values()] + ["node", "gossips", ""]
     rows = [(CHILD + n, os.getpid(), "S", name) for n, name in enumerate(names)]
     below = (CHILD + len(rows), CHILD, "Z", "<defunct>")
     ps = prepared(monkeypatch, tmp_path, [*rows, below], [])

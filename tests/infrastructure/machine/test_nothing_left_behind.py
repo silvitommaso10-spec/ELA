@@ -219,7 +219,16 @@ def test_a_child_that_ended_and_nobody_collected_is_there_when_a_product_returns
 
 @machines.needs(machines.POSIX, why="a ps of the test's is a script of its shell")
 @pytest.mark.parametrize(
-    "name", [THAT_IS_ENDING, "<defunct>", "ps <defunct>", A_PS, WORKER, "sleep"]
+    "name",
+    [
+        THAT_IS_ENDING,
+        "<defunct>",
+        "ps <defunct>",
+        A_PS,
+        WORKER,
+        "sleep",
+        pytest.param("", id="no name"),
+    ],
 )
 def test_what_a_test_of_a_product_asks_is_who_is_there_now(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path, name: str
